@@ -161,6 +161,8 @@ describe('DataTablePagination — products-visual marker hooks (T2 / S2)', () =>
 
     const sizeButton = wrapper.get('.hf-pagination-size')
     expect(sizeButton.text()).toContain('10 por página')
+    // small-pending-2 P2: the page-size trigger is a 44px control (design/system.md control height).
+    expect(sizeButton.classes()).toContain('min-h-11')
 
     const navigation = wrapper.get('.hf-pagination-navigation')
     expect(navigation.attributes('data-page')).toBe('1')

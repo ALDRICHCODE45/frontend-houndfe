@@ -320,6 +320,13 @@
 }
 
 /* ── Save bar / read-only notice ─────────────────────────────────────────── */
+/* The bar sticks to the bottom of the dashboard's scroll panel (about 70px, 97px when it wraps on
+ * phones). A control focused by keyboard scrolls into view with this much room under it, so it lands
+ * above the bar instead of under it (small-pending-2 P8). */
+.notifications-visual .nc-groups :where(button, input, select, textarea, a[href], [tabindex]) {
+  scroll-margin-bottom: 7.5rem;
+}
+
 .notifications-visual .nc-save-bar,
 .notifications-visual .nc-readonly {
   margin-inline: -1px;

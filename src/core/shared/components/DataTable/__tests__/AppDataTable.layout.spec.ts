@@ -329,6 +329,52 @@ describe('AppDataTable pinned edge', () => {
   })
 })
 
+// small-pending-2 P4: a table wider than its surface says so in words (the pinned edge shadow alone
+// was not discoverable), and only while it really scrolls sideways.
+describe('AppDataTable side-scroll hint', () => {
+  const hint = (wrapper: Wrapper) => wrapper.find('[data-testid="table-scroll-hint"]')
+
+  it('stays hidden while the table fits its surface', async () => {
+    const wrapper = mountTable()
+    await nextTick()
+    const el = root(wrapper).element as HTMLElement
+    Object.defineProperty(el, 'scrollWidth', { configurable: true, value: 600 })
+    Object.defineProperty(el, 'clientWidth', { configurable: true, value: 600 })
+    el.dispatchEvent(new Event('scroll'))
+    await nextTick()
+    expect(hint(wrapper).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows a short readable hint, tied to the table, while it scrolls sideways', async () => {
+    const wrapper = mountTable()
+    await nextTick()
+    const el = root(wrapper).element as HTMLElement
+    Object.defineProperty(el, 'scrollWidth', { configurable: true, value: 1200 })
+    Object.defineProperty(el, 'clientWidth', { configurable: true, value: 600 })
+    el.dispatchEvent(new Event('scroll'))
+    await nextTick()
+    expect(hint(wrapper).exists()).toBe(true)
+    expect(hint(wrapper).text()).toBe('Desplaza la tabla de lado para ver todas las columnas')
+    expect(hint(wrapper).attributes('aria-hidden')).toBeUndefined()
+    expect(root(wrapper).attributes('aria-describedby')).toBe(hint(wrapper).attributes('id'))
+
+    // Still shown at the far end: the columns to the left are out of view.
+    el.scrollLeft = 600
+    el.dispatchEvent(new Event('scroll'))
+    await nextTick()
+    expect(hint(wrapper).exists()).toBe(true)
+
+    Object.defineProperty(el, 'scrollWidth', { configurable: true, value: 600 })
+    el.scrollLeft = 0
+    el.dispatchEvent(new Event('scroll'))
+    await nextTick()
+    expect(hint(wrapper).exists()).toBe(false)
+    expect(root(wrapper).attributes('aria-describedby')).toBeUndefined()
+    wrapper.unmount()
+  })
+})
+
 describe('AppDataTable density', () => {
   it('exposes the density on the table, comfortable by default', async () => {
     const wrapper = mountTable()

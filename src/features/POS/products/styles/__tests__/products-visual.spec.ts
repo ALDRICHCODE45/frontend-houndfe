@@ -446,7 +446,8 @@ describe('Products pilot adapter', () => {
 
     const size = exactRule(products, '.products-visual .hf-pagination-size')!
     expect(size.style.getPropertyValue('width').trim()).toBe('auto')
-    expect(size.style.getPropertyValue('min-height').trim()).toBe('36px')
+    // small-pending-2 P2: the page-size trigger is a 44px control, not the 36px footer size.
+    expect(size.style.getPropertyValue('min-height').trim()).toBe('var(--hf-control-height)')
 
     const navigation = exactRule(products, '.products-visual .hf-pagination-navigation')!
     expect(navigation.style.getPropertyValue('margin-inline-start').trim()).toBe('auto')
@@ -456,7 +457,7 @@ describe('Products pilot adapter', () => {
       styleRules(products).some((rule) => rule.selectorText.includes('pagination-controls')),
     ).toBe(false)
 
-    // Footer navigation buttons stay compact like the page-size trigger, not
+    // Footer navigation buttons stay compact (36px), not
     // the 44px toolbar height.
     const navButtons = styleRules(products).find(
       (rule) =>

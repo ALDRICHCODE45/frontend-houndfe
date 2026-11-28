@@ -11,6 +11,7 @@ import {
   reactive,
   ref,
   watch,
+  useId,
   type PropType,
   type VNode,
 } from 'vue'
@@ -382,6 +383,9 @@ const mobileListVariant = computed<'rows' | 'cards' | null>(() => {
   return null
 })
 const isLoading = computed(() => props.loading || props.fetching)
+// Phone rows / cards: like the desktop table, only a load with nothing on screen yet draws the
+// skeletons; a background refetch (or a reload) keeps the current records and marks them busy.
+const showListSkeleton = computed(() => isLoading.value && props.data.length === 0)
 
 // Shared empty / no-match state: only for a settled, successful, empty list.
 // A consumer `#empty` slot always wins, and with neither prop set the plain
@@ -630,6 +634,8 @@ const surfaceEl = computed<HTMLElement | undefined>(
 )
 const scrolledLeft = ref(false)
 const scrolledRight = ref(false)
+/** The table is wider than its surface: it scrolls sideways (P4 hint and edge fade). */
+const canScrollX = ref(false)
 function measureSurface() {
   const el = surfaceEl.value
   if (!el) return
@@ -642,17 +648,30 @@ function measureSurface() {
   const max = el.scrollWidth - el.clientWidth
   scrolledLeft.value = el.scrollLeft > 0
   scrolledRight.value = max > 1 && el.scrollLeft < max - 1
+  canScrollX.value = max > 1
 }
 useEventListener(surfaceEl, 'scroll', measureSurface, { passive: true })
 useResizeObserver(surfaceEl, measureSurface)
 onMounted(measureSurface)
 watch(tableWidth, () => nextTick(measureSurface))
+// A side with a visible pinned column already shows its edge shadow; the other sides fade instead,
+// so hidden columns read as "more this way" on every table.
+const hasVisiblePinned = (side: 'left' | 'right') =>
+  (effectivePinning.value[side] ?? []).some(id => columnVisibility.value[id] !== false)
 // A string: UTable merges `class` through tailwind-variants, which drops object syntax.
 const surfaceClasses = computed(() =>
-  [scrolledLeft.value ? 'hf-table-scrolled-left' : '', scrolledRight.value ? 'hf-table-scrolled-right' : '']
+  [
+    scrolledLeft.value ? 'hf-table-scrolled-left' : '',
+    scrolledRight.value ? 'hf-table-scrolled-right' : '',
+    scrolledLeft.value && !hasVisiblePinned('left') ? 'hf-table-fade-left' : '',
+    scrolledRight.value && !hasVisiblePinned('right') ? 'hf-table-fade-right' : '',
+  ]
     .filter(Boolean)
     .join(' '),
 )
+// P4: a table wider than its surface says so in words, tied to the table as its description.
+const scrollHintId = useId()
+const showScrollHint = computed(() => canScrollX.value && !isListMode.value && !props.error && !showTableSkeleton.value)
 
 // C2: the loading skeleton keeps the real header row and `min(pageSize, 5)` rows, so the surface
 // does not change height when the data arrives.
@@ -1381,6 +1400,17 @@ defineExpose({
     <!-- Extra content above table -->
     <slot name="above-table" />
 
+    <!-- Side-scroll hint: only while the table is wider than its surface -->
+    <p
+      v-if="showScrollHint"
+      :id="scrollHintId"
+      class="hf-table-scroll-hint"
+      data-testid="table-scroll-hint"
+    >
+      <UIcon name="i-lucide-move-horizontal" class="hf-table-scroll-hint__icon" aria-hidden="true" />
+      Desplaza la tabla de lado para ver todas las columnas
+    </p>
+
     <!-- Table -->
     <!-- All slots are forwarded to UTable dynamically:
          - Named column slots: #name-cell, #status-cell, #actions-header, etc.
@@ -1415,7 +1445,7 @@ defineExpose({
       <template v-else>
         <!-- Row skeletons with the final shape (72px row: lead, two lines, figure) -->
         <div
-          v-if="isLoading && mobileListVariant === 'rows'"
+          v-if="showListSkeleton && mobileListVariant === 'rows'"
           class="hf-mrows hf-mrows--skeleton"
           aria-busy="true"
           data-testid="mobile-rows-loading"
@@ -1438,7 +1468,7 @@ defineExpose({
         </div>
 
         <div
-          v-else-if="isLoading"
+          v-else-if="showListSkeleton"
           class="grid w-full min-w-0 max-w-full gap-3"
           aria-busy="true"
           data-testid="mobile-cards-loading"
@@ -1506,6 +1536,7 @@ defineExpose({
         <DataTableMobileList
           v-else-if="mobileListVariant"
           :variant="mobileListVariant"
+          :aria-busy="isLoading || undefined"
           :data="props.data"
           :columns="props.columns"
           :column-visibility="columnVisibility"
@@ -1523,7 +1554,12 @@ defineExpose({
           </template>
         </DataTableMobileList>
 
-        <div v-else class="grid w-full min-w-0 max-w-full gap-3" data-testid="mobile-cards-list">
+        <div
+          v-else
+          class="grid w-full min-w-0 max-w-full gap-3"
+          :aria-busy="isLoading || undefined"
+          data-testid="mobile-cards-list"
+        >
           <!-- Row marks (cards mode + selection): «Seleccionar todos» above, a leading mark per
                card in its own 44px column, outside the card so it never opens it. -->
           <!-- The <label> makes the caption part of the target (a click on the text activates the
@@ -1693,6 +1729,7 @@ defineExpose({
         :class="['w-full min-w-0 max-w-full flex-1', surfaceClasses]"
         :style="widthVars"
         :data-density="density"
+        :aria-describedby="showScrollHint ? scrollHintId : undefined"
         data-testid="table-view"
         @update:column-order="setColumnOrder"
         @update:column-pinning="setColumnPinning"

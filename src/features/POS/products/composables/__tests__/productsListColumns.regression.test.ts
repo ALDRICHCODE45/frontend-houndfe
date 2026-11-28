@@ -54,6 +54,13 @@ describe('useProductColumns contract', () => {
     }
   })
 
+  // small-pending-2 T4: at 768–1024px the default widths shrink toward a 96px floor, which cut a
+  // seven-digit price («$1,234,567.89») with «…». The price keeps its full default width instead.
+  it('never shrinks the price below its 128px default, so a seven-digit amount stays whole', () => {
+    const price = useProductColumns().columns.find((col) => (col as ColumnLike).accessorKey === 'priceCents')
+    expect((price as { minSize?: number } | undefined)?.minSize).toBe(128)
+  })
+
   it('does NOT export a defaultColumnVisibility (all columns visible by default)', () => {
     expect((productColumnsModule as Record<string, unknown>)['defaultColumnVisibility']).toBeUndefined()
   })

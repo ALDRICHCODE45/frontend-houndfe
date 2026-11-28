@@ -60,6 +60,14 @@ describe('Notificaciones presentation adapter (artboard 01 + 04)', () => {
     expect(narrowRule('.notifications-visual .nc-notice__action')).toMatch(/margin: 0 0 -0\.25rem 1\.5rem;/)
   })
 
+  // small-pending-2 P8: a control focused by keyboard scrolls into view above the sticky save bar
+  // (about 70px tall on desktop, 97px when it wraps on phones) instead of sitting under it.
+  it('keeps every focusable control clear of the sticky save bar when it scrolls into view', () => {
+    const rule = css.match(/\.notifications-visual \.nc-groups :where\(([^)]*)\) \{([^}]*)\}/)
+    expect(rule?.[1]).toBe("button, input, select, textarea, a[href], [tabindex]")
+    expect(rule?.[2]).toMatch(/scroll-margin-bottom: 7\.5rem;/)
+  })
+
   it('uses the shared selection primitives and HfSaveBar, never UCheckbox, USwitch or USelectMenu', () => {
     const all = [view, ...components].join('\n')
     expect(all).toContain('HfSwitchRow')

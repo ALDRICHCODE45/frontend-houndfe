@@ -54,6 +54,14 @@ describe('EmptyState', () => {
     expect(wrapper.emitted('action')).toHaveLength(1)
   })
 
+  // small-pending-2 P1: the action is a full control (design/system.md control height, 44px) at every
+  // width, not Nuxt's 32px default button.
+  it('gives the action the 44px control height', () => {
+    for (const props of [{ kind: 'error', actionLabel: 'Reintentar' }, { actionLabel: 'Crear', actionVariant: 'solid' }]) {
+      expect(mountState(props).get('button').classes()).toContain('min-h-11')
+    }
+  })
+
   it('renders no button without an actionLabel', () => {
     expect(mountState({ actionIcon: 'i-lucide-plus' }).find('button').exists()).toBe(false)
   })

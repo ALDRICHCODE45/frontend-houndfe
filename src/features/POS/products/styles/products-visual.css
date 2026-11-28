@@ -32,7 +32,8 @@
 /* ── Pagination ──────────────────────────────────────────────────────────── */
 
 /* Compact footer: the summary never wraps and the page-size trigger sizes to
- * its label instead of stretching across the row. The shared
+ * its label instead of stretching across the row; it keeps the 44px control
+ * height (small-pending-2 P2: the 36px trigger was below the target floor). The shared
  * `[data-testid='pagination-controls']` wrapper already centers its children
  * from `sm` up, so its mobile column layout stays untouched. */
 .products-visual .hf-pagination-summary {
@@ -41,15 +42,15 @@
 
 .products-visual .hf-pagination-size {
   width: auto;
-  min-height: 36px;
+  min-height: var(--hf-control-height);
 }
 
 .products-visual .hf-pagination-navigation {
   margin-inline-start: auto;
 }
 
-/* Footer navigation buttons are compact like the page-size trigger (36px),
- * not the 44px toolbar control height. */
+/* Footer navigation buttons stay compact (36px), not the 44px toolbar control
+ * height. */
 .products-visual .hf-pagination-navigation :where(button) {
   min-height: 36px;
 }

@@ -243,6 +243,30 @@ describe('states match the final shape', () => {
     expect(cards.findAll('[data-testid="mobile-card-skeleton"]').length).toBeGreaterThan(0)
   })
 
+  // small-pending-2 P3: like the desktop table, a background refetch keeps the current records on
+  // screen (marked busy); only the first load, with nothing to show yet, draws the skeletons.
+  it.each(['rows', 'cards'] as const)('a background refetch keeps the current %s instead of skeletons', (mobileRender) => {
+    const { wrapper } = mountList({ fetching: true, mobileRender })
+    const list = wrapper.get(`[data-testid="mobile-list-${mobileRender}"]`)
+    expect(list.text()).toContain('Clínica Veterinaria Huellitas del Valle')
+    expect(list.attributes('aria-busy')).toBe('true')
+    expect(wrapper.find('[data-testid="mobile-rows-loading"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="mobile-cards-loading"]').exists()).toBe(false)
+  })
+
+  it('a loading flag with rows already on screen keeps them too; a settled list is not busy', () => {
+    const { wrapper } = mountList({ loading: true })
+    expect(wrapper.findAll('[data-testid="mobile-list-row"]')).toHaveLength(2)
+    expect(wrapper.find('[data-testid="mobile-row-skeleton"]').exists()).toBe(false)
+    const settled = mountList().wrapper
+    expect(settled.get('[data-testid="mobile-list-rows"]').attributes('aria-busy')).toBeUndefined()
+  })
+
+  it('the first refetch with no rows yet still draws the skeletons', () => {
+    const { wrapper } = mountList({ data: [], fetching: true })
+    expect(wrapper.find('[data-testid="mobile-rows-loading"]').exists()).toBe(true)
+  })
+
   it('no results keeps the toolbar (search) and offers «Limpiar filtros»', () => {
     const { wrapper } = mountList({ data: [], totalCount: 0, filtered: true, globalFilter: 'zz' })
     expect(wrapper.find('.hf-toolbar-search').exists()).toBe(true)

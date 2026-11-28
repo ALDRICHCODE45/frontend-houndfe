@@ -376,7 +376,7 @@ const CLIPPED_PAGE = PAGE_WRAP('<div data-testid="owner" style="width:375px;over
 
 const LONG_TOKEN = 'PRODUCT-SKU-0000000000000000000000000099'
 
-const longPage = (overflow: string) => PAGE_WRAP(`<div data-testid="token" style="width:300px;white-space:nowrap;overflow:${overflow};font-size:20px">${LONG_TOKEN}</div>`)
+const longPage = (overflow: string, attributes = '', after = '') => PAGE_WRAP(`<div data-testid="token" ${attributes} style="width:300px;white-space:nowrap;overflow:${overflow};text-overflow:ellipsis;font-size:20px">${LONG_TOKEN}</div>${after}`)
 
 const tablePage = (headerSticky: boolean, bodyPinSticky: boolean) => {
   const stickyTop = headerSticky ? 'position:sticky;top:0;' : ''
@@ -439,6 +439,24 @@ test.describe('@responsive-harness geometry assertions', () => {
     await page.setContent(longPage('hidden'))
     expect(await assertLongDataContract([{ label: 'sku', locator: page.getByTestId('token'), critical: true }]))
       .toMatchObject({ status: 'fail', failure: { taxonomy: 'long-data-clipping', actual: { scrollWidth: expect.any(Number), text: LONG_TOKEN } } })
+  })
+
+  test('accepts a truncated critical token only when its full value is exposed accessibly', async ({ page }) => {
+    const critical = () => assertLongDataContract([{ label: 'sku', locator: page.getByTestId('token'), critical: true }])
+    // The full value as the title (hover tooltip and accessible description), as an aria-label, or in a described-by tooltip.
+    for (const [attributes, after, via] of [
+      [`title="${LONG_TOKEN}"`, '', 'title'],
+      [`aria-label="${LONG_TOKEN}"`, '', 'aria-label'],
+      ['aria-describedby="sku-tip"', `<div id="sku-tip" role="tooltip" hidden>${LONG_TOKEN}</div>`, 'aria-describedby'],
+    ] as const) {
+      await page.setContent(longPage('hidden', attributes, after))
+      expect(await critical(), via).toMatchObject({ status: 'pass', measurements: { tokens: { sku: { clipped: true, fullValueExposed: via } } } })
+    }
+    // A partial or unrelated exposure is still a cut without the full value.
+    for (const attributes of ['title="PRODUCT-SKU"', 'aria-label="Código"', 'aria-describedby="missing-tip"']) {
+      await page.setContent(longPage('hidden', attributes))
+      expect(await critical(), attributes).toMatchObject({ status: 'fail', failure: { taxonomy: 'long-data-clipping' } })
+    }
   })
 
   test('reaches both scroll extremes and verifies essential reachability', async ({ page }) => {
