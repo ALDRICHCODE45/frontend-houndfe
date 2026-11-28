@@ -229,7 +229,8 @@ const rowOpen = computed(() => (props.canRead ? open : undefined))
         {{ row.original.name }}
       </button>
       <span v-else class="hf-row-primary">{{ row.original.name }}</span>
-      <span v-if="row.original.sku" class="hf-row-secondary">{{ row.original.sku }}</span>
+      <!-- One line with «…» keeps the rows even; the full SKU shows on hover (owner, small-pending-2 L3). -->
+      <span v-if="row.original.sku" class="hf-row-secondary" :title="row.original.sku">{{ row.original.sku }}</span>
     </template>
 
     <template #status-cell="{ row }">

@@ -81,7 +81,7 @@ const pageSizeItems = computed(() =>
         <UButton
           color="neutral"
           variant="outline"
-          class="hf-pagination-size"
+          class="hf-pagination-size min-h-11"
           :label="`${pageSize} por página`"
           trailing-icon="i-lucide-chevron-down"
           size="sm"

@@ -326,3 +326,147 @@ describe('DataTableViews — mobile', () => {
     expect(announced(wrapper)).toBe('Vista Cobranza')
   })
 })
+
+/*
+ * small-pending-2 T6: at 1280 a long view name («Nuevos este mes») was cut at the strip's edge with
+ * no hint. Like the table's side scroll (T4), the strip fades a side only while more tabs sit that
+ * way, and the active tab is scrolled fully into the strip. jsdom has no layout, so the geometry
+ * is stubbed on the prototype (the strip exists from mount) and the real look is pinned by
+ * e2e/responsive/specs/night-visual.spec.ts.
+ */
+describe('DataTableViews — overflowing tabs strip', () => {
+  type Geometry = { scrollWidth: number; clientWidth: number; tabs: Record<string, [number, number]> }
+  const geometry: Geometry = { scrollWidth: 0, clientWidth: 0, tabs: {} }
+  const scrollLefts = new WeakMap<Element, number>()
+  const patched = ['scrollWidth', 'clientWidth', 'scrollLeft', 'getBoundingClientRect'] as const
+  const isStrip = (el: Element) => el.getAttribute('role') === 'tablist'
+  const rect = (left: number, right: number) =>
+    ({ left, right, width: right - left, top: 0, bottom: 44, height: 44, x: left, y: 0 }) as DOMRect
+
+  beforeEach(() => {
+    geometry.scrollWidth = 0
+    geometry.clientWidth = 0
+    geometry.tabs = {}
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+      configurable: true,
+      get() {
+        return isStrip(this) ? geometry.scrollWidth : 0
+      },
+    })
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get() {
+        return isStrip(this) ? geometry.clientWidth : 0
+      },
+    })
+    Object.defineProperty(HTMLElement.prototype, 'scrollLeft', {
+      configurable: true,
+      get() {
+        return scrollLefts.get(this) ?? 0
+      },
+      set(value: number) {
+        scrollLefts.set(this, value)
+      },
+    })
+    Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value(this: HTMLElement) {
+        if (isStrip(this)) return rect(0, geometry.clientWidth)
+        const box = this.dataset.viewId ? geometry.tabs[this.dataset.viewId] : undefined
+        // A tab moves left as the strip scrolls.
+        const offset = this.dataset.viewId ? (scrollLefts.get(this.parentElement!) ?? 0) : 0
+        return box ? rect(box[0] - offset, box[1] - offset) : rect(0, 0)
+      },
+    })
+  })
+  afterEach(() => {
+    patched.forEach(name => delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name])
+  })
+
+  const strip = (wrapper: Wrapper) => wrapper.get('[role="tablist"]')
+  async function scrollStrip(wrapper: Wrapper, left: number) {
+    const el = strip(wrapper).element as HTMLElement
+    el.scrollLeft = left
+    el.dispatchEvent(new Event('scroll'))
+    await nextTick()
+  }
+
+  it('shows no fade while every tab fits', async () => {
+    geometry.scrollWidth = 300
+    geometry.clientWidth = 300
+    const { wrapper } = mountBar()
+    await flushPromises()
+    expect(strip(wrapper).classes()).not.toContain('hf-views__tabs--fade-left')
+    expect(strip(wrapper).classes()).not.toContain('hf-views__tabs--fade-right')
+  })
+
+  it('fades only the side that still has tabs past the edge', async () => {
+    geometry.scrollWidth = 600
+    geometry.clientWidth = 300
+    geometry.tabs = { all: [0, 100], debt: [100, 220], pending: [220, 600] }
+    const { wrapper } = mountBar()
+    await flushPromises()
+    expect(strip(wrapper).classes()).toContain('hf-views__tabs--fade-right')
+    expect(strip(wrapper).classes()).not.toContain('hf-views__tabs--fade-left')
+
+    await scrollStrip(wrapper, 150)
+    expect(strip(wrapper).classes()).toEqual(
+      expect.arrayContaining(['hf-views__tabs--fade-left', 'hf-views__tabs--fade-right']),
+    )
+
+    await scrollStrip(wrapper, 300)
+    expect(strip(wrapper).classes()).toContain('hf-views__tabs--fade-left')
+    expect(strip(wrapper).classes()).not.toContain('hf-views__tabs--fade-right')
+  })
+
+  it('scrolls an active tab past the right edge fully into the strip, clear of the fade', async () => {
+    geometry.scrollWidth = 600
+    geometry.clientWidth = 300
+    geometry.tabs = { all: [0, 100], debt: [100, 220], pending: [320, 420] }
+    const { wrapper } = mountBar()
+    await flushPromises()
+    await tab(wrapper, 'pending').trigger('click')
+    await flushPromises()
+    // 420 - 300 visible + 24px fade = 144.
+    expect((strip(wrapper).element as HTMLElement).scrollLeft).toBe(144)
+  })
+
+  it('scrolls back to an active tab hidden past the left edge', async () => {
+    geometry.scrollWidth = 600
+    geometry.clientWidth = 300
+    geometry.tabs = { all: [0, 100], debt: [100, 220], pending: [320, 420] }
+    const { wrapper } = mountBar()
+    await flushPromises()
+    await scrollStrip(wrapper, 250)
+    await tab(wrapper, 'debt').trigger('click')
+    await flushPromises()
+    // The tab starts at 100 in the content: 100 - 24px fade = 76.
+    expect((strip(wrapper).element as HTMLElement).scrollLeft).toBe(76)
+  })
+
+  it('shows a persisted active view at the far end on mount', async () => {
+    geometry.scrollWidth = 600
+    geometry.clientWidth = 300
+    geometry.tabs = { all: [0, 100], debt: [100, 220], pending: [320, 420] }
+    const ctx = setupViews()
+    ctx.views.select('pending')
+    const wrapper = mount(DataTableViews, {
+      props: { views: ctx.views },
+      attachTo: document.body,
+      global: { stubs: { UDropdownMenu: MenuProbe, UModal: ModalProbe, USelect: SelectProbe } },
+    })
+    await flushPromises()
+    expect((wrapper.get('[role="tablist"]').element as HTMLElement).scrollLeft).toBe(144)
+  })
+
+  it('leaves the strip still when the active tab is already visible', async () => {
+    geometry.scrollWidth = 600
+    geometry.clientWidth = 300
+    geometry.tabs = { all: [0, 100], debt: [100, 220], pending: [320, 420] }
+    const { wrapper } = mountBar()
+    await flushPromises()
+    await tab(wrapper, 'debt').trigger('click')
+    await flushPromises()
+    expect((strip(wrapper).element as HTMLElement).scrollLeft).toBe(0)
+  })
+})

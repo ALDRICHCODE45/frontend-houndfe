@@ -2,15 +2,16 @@
  * PCA-5 — full sale cancellation through the real `/pos/ventas/:id`.
  *
  * Plain Playwright checks (no responsive inventory/evidence surface IDs). The
- * CONFIRMED sale renders a mobile-safe header action dropdown; activating
- * `Cancelar venta` opens the destructive confirmation, and confirming by
- * keyboard POSTs the exact `CUSTOMER_REQUEST` body and surfaces the
+ * CONFIRMED sale renders a mobile-safe header ⋮ actions menu («Más acciones de
+ * la venta»); activating `Cancelar venta…` opens the destructive confirmation,
+ * and confirming by keyboard POSTs the exact `CUSTOMER_REQUEST` body and surfaces the
  * authoritative refund plus the summed restocked quantities.
  */
 import type { Page } from '@playwright/test'
 import { expect, test, RESPONSIVE_ORIGIN } from '../fixtures/test'
 import { seedAuthSession } from '../fixtures/auth'
 import type { DeclaredRoute } from '../fixtures/network'
+import { withAppShell } from '../fixtures/app-shell'
 import { assertBoxesWithinOwner, assertDocumentNoHorizontalOverflow } from '../assertions/geometry'
 import { assertKeyboardAction } from '../assertions/accessibility'
 import { assertReadableContrast } from '../assertions/readability'
@@ -26,6 +27,10 @@ const SALE_ROUTE = `/pos/ventas/${SALE_ID}`
 const SALE_API_PATH = `/sales/${SALE_ID}`
 const CANCEL_PATH = `${SALE_API_PATH}/cancel`
 const CANCEL_REASON = 'CUSTOMER_REQUEST'
+/** The header ⋮ menu (RowActionsMenu) that holds the sale actions. */
+const ACTIONS_MENU_NAME = 'Más acciones de la venta'
+/** The «…» marks an item that opens a confirmation before acting. */
+const CANCEL_ITEM_NAME = 'Cancelar venta…'
 const CONFIRM_COPY =
   'Esta acción cancela la venta completa: se restauran el stock de los productos y el cupo consumido de las promociones. No es un reembolso parcial y no se puede deshacer.'
 
@@ -92,7 +97,7 @@ async function openSaleDetail(page: Page): Promise<void> {
 
 for (const viewport of PROMOTION_CAPACITY_VIEWPORTS) {
   test.describe(`${viewport.key} full sale cancellation`, () => {
-    test.use({ declaredRoutes: { routes: ROUTES } })
+    test.use({ declaredRoutes: { routes: withAppShell(ROUTES) } })
 
     test.afterEach(async ({ strictNetwork }) => {
       expect(strictNetwork.violations(), 'strict network must stay clean').toEqual([])
@@ -107,7 +112,7 @@ for (const viewport of PROMOTION_CAPACITY_VIEWPORTS) {
       await openSaleDetail(page)
 
       const owner = page.locator(PROMOTION_CAPACITY_OWNER)
-      const trigger = page.getByRole('button', { name: 'Acciones de venta' })
+      const trigger = page.getByRole('button', { name: ACTIONS_MENU_NAME })
       await expect(trigger).toBeVisible()
 
       // Mobile-safe geometry: the trigger stays inside its owner and the viewport.
@@ -131,7 +136,7 @@ for (const viewport of PROMOTION_CAPACITY_VIEWPORTS) {
       })
 
       await trigger.click()
-      const cancelItem = page.getByRole('menuitem', { name: 'Cancelar venta' })
+      const cancelItem = page.getByRole('menuitem', { name: CANCEL_ITEM_NAME, exact: true })
       await expect(cancelItem).toBeVisible()
       await cancelItem.click()
 

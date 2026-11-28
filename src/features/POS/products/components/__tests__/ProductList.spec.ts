@@ -85,6 +85,16 @@ describe('ProductList — data', () => {
     wrapper.unmount()
   })
 
+  // small-pending-2 P5 (owner L3): the SKU stays one line with «…» so rows stay even; the full SKU
+  // shows on hover (title, also the accessible description of the cut text).
+  it('cuts a long SKU to one line but exposes the full value on hover', () => {
+    const sku = 'SKU-E2E-0000000000000001'
+    const wrapper = mountList({ items: [{ ...product, sku }] })
+    expect(wrapper.get('.hf-row-secondary').attributes('title')).toBe(sku)
+    expect(wrapper.get('.hf-row-secondary').text()).toBe(sku)
+    wrapper.unmount()
+  })
+
   it('draws no secondary line when the product has no SKU', () => {
     const wrapper = mountList({ items: [{ ...product, sku: null }] })
     expect(wrapper.find('.hf-row-secondary').exists()).toBe(false)

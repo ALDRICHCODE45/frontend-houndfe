@@ -186,6 +186,7 @@
 
 /* A · Lista densa: rows of 72px+, hairline from the text to the edge, edge to edge of the surface */
 .hf-mrows {
+  container-type: inline-size;
   margin: 0 -12px;
   padding: 0;
   list-style: none;
@@ -352,6 +353,30 @@
   color: var(--hf-muted);
   font-size: 12px;
   line-height: 1.35;
+}
+
+/* The narrowest phones (320px, small-pending-2 P7): beside a 9rem figure column the name had ~77px
+ * and ran a dozen lines tall. Below 22rem of row the figure, note and badges drop to one line under
+ * the name, which keeps the whole width beside the lead. */
+@container (max-width: 22rem) {
+  .hf-mrow {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
+  }
+
+  .hf-mrow.has-lead {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+
+  .hf-mrow__fig {
+    grid-column: -2 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    max-width: none;
+    text-align: left;
+  }
 }
 
 :is(.hf-mrow__figure, .hf-mrow__note, .hf-mcard__stat dd)[data-tone='warning'] {

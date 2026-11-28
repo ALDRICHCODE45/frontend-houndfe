@@ -11,6 +11,7 @@ import type { Page } from '@playwright/test'
 import { expect, test, RESPONSIVE_ORIGIN } from '../fixtures/test'
 import { seedAuthSession } from '../fixtures/auth'
 import type { DeclaredRoute } from '../fixtures/network'
+import { withAppShell } from '../fixtures/app-shell'
 import { assertDocumentNoHorizontalOverflow } from '../assertions/geometry'
 import { assertKeyboardAction } from '../assertions/accessibility'
 import { assertReadableContrast } from '../assertions/readability'
@@ -147,7 +148,7 @@ async function openCharge(page: Page, viewportWidth: number): Promise<void> {
 
 for (const viewport of PROMOTION_CAPACITY_VIEWPORTS) {
   test.describe(`${viewport.key} capacity-safe charge re-quote`, () => {
-    test.use({ declaredRoutes: { routes: ROUTES } })
+    test.use({ declaredRoutes: { routes: withAppShell(ROUTES) } })
 
     test.afterEach(async ({ strictNetwork }) => {
       expect(strictNetwork.violations(), 'strict network must stay clean').toEqual([])

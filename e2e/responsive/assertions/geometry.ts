@@ -125,25 +125,34 @@ export async function assertOverflowContract(input: OverflowContractInput): Prom
 
 export interface LongDataToken { label: string; locator: Locator; critical?: boolean; disclosure?: Locator }
 
+/**
+ * A visually truncated token is still reachable when its FULL value is exposed accessibly on the element itself:
+ * its `title` (hover tooltip and accessible description), its `aria-label`, or an `aria-describedby` tooltip whose
+ * text contains it. A partial or unrelated exposure does not count (owner decision, odd/tasks/small-pending-2.md L3).
+ */
 export async function assertLongDataContract(tokens: readonly LongDataToken[]): Promise<GeometryResult> {
   const tokenMeasurements: Record<string, unknown> = {}
   for (const token of tokens) {
     const metrics = await token.locator.evaluate((el) => {
       const style = getComputedStyle(el)
+      const text = (el.textContent ?? '').trim()
+      const exposes = (value: string | null | undefined) => !!value && text.length > 0 && value.includes(text)
+      const describedBy = (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? '').join(' ')
+      const fullValueExposed = exposes(el.getAttribute('title')) ? 'title' : exposes(el.getAttribute('aria-label')) ? 'aria-label' : exposes(describedBy) ? 'aria-describedby' : null
       return {
         scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight,
-        whiteSpace: style.whiteSpace, overflowX: style.overflowX, textOverflow: style.textOverflow, overflowWrap: style.overflowWrap, text: (el.textContent ?? '').trim(),
+        whiteSpace: style.whiteSpace, overflowX: style.overflowX, textOverflow: style.textOverflow, overflowWrap: style.overflowWrap, text, fullValueExposed,
       }
     })
     const rendered = metrics.clientWidth > 0 && metrics.clientHeight > 0 && metrics.text.length > 0
     const clipped = metrics.scrollWidth > metrics.clientWidth + TOL
     const disclosureVisible = token.disclosure ? await token.disclosure.isVisible() : false
-    const reachable = isScrollable(metrics.overflowX) || disclosureVisible
+    const reachable = isScrollable(metrics.overflowX) || disclosureVisible || metrics.fullValueExposed !== null
     tokenMeasurements[token.label] = { ...metrics, rendered, clipped, reachable, disclosureVisible }
     if (token.critical && !rendered)
       return fail('long-data', 'long-data-clipping', `critical token ${token.label} is not rendered with measurable content`, 'positive geometry and non-empty text', metrics, { tokens: tokenMeasurements, tolerancePx: TOL })
     if (clipped && !reachable && token.critical)
-      return fail('long-data', 'long-data-clipping', `critical token ${token.label} is clipped without scroll reachability or disclosure`, 'reachable or disclosed text', metrics, { tokens: tokenMeasurements, tolerancePx: TOL })
+      return fail('long-data', 'long-data-clipping', `critical token ${token.label} is clipped without scroll reachability, disclosure, or its full value exposed accessibly`, 'reachable, disclosed, or accessibly exposed full text', metrics, { tokens: tokenMeasurements, tolerancePx: TOL })
   }
   return pass('long-data', { tokens: tokenMeasurements, tolerancePx: TOL })
 }

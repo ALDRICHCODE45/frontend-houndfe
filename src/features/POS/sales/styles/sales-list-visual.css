@@ -87,22 +87,23 @@
 /* ── Pagination ──────────────────────────────────────────────────────────── */
 
 /* Compact footer: the summary never wraps and the page-size trigger sizes to
- * its label instead of stretching across the row. */
+ * its label instead of stretching across the row; it keeps the 44px control
+ * height (small-pending-2 P2: the 36px trigger was below the target floor). */
 .sales-list-visual .hf-pagination-summary {
   white-space: nowrap;
 }
 
 .sales-list-visual .hf-pagination-size {
   width: auto;
-  min-height: 36px;
+  min-height: var(--hf-control-height);
 }
 
 .sales-list-visual .hf-pagination-navigation {
   margin-inline-start: auto;
 }
 
-/* Footer navigation buttons are compact like the page-size trigger (36px),
- * not the 44px toolbar control height. */
+/* Footer navigation buttons stay compact (36px), not the 44px toolbar control
+ * height. */
 .sales-list-visual .hf-pagination-navigation :where(button) {
   min-height: 36px;
 }

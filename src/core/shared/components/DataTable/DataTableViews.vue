@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="Q">
-import { computed, nextTick, ref, useId } from 'vue'
-import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
+import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
+import { breakpointsTailwind, useBreakpoints, useEventListener, useResizeObserver } from '@vueuse/core'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useConfirm } from '../../composables/useConfirm'
 import { TABLE_VIEW_NAME_MAX, type TableViewsController } from '../../composables/useTableViews'
@@ -65,6 +65,53 @@ function focusTab(id: string) {
     tabs.find(tab => tab.dataset.viewId === id)?.focus()
   })
 }
+
+// More views than room (small-pending-2 T6): the strip fades a side only while more tabs sit that
+// way, and the active tab is always scrolled fully into the strip, clear of the 24px fade. Only the
+// strip scrolls (no scrollIntoView), so the page never jumps.
+const STRIP_FADE = 24
+const fadeLeft = ref(false)
+const fadeRight = ref(false)
+function measureStrip() {
+  const el = tabsEl.value
+  if (!el) return
+  const max = el.scrollWidth - el.clientWidth
+  fadeLeft.value = max > 1 && el.scrollLeft > 0
+  fadeRight.value = max > 1 && el.scrollLeft < max - 1
+}
+function revealActiveTab() {
+  const el = tabsEl.value
+  const activeTab = Array.from(el?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []).find(
+    tab => tab.dataset.viewId === active.value.id,
+  )
+  if (!el || !activeTab || el.scrollWidth - el.clientWidth <= 1) return
+  const strip = el.getBoundingClientRect()
+  const box = activeTab.getBoundingClientRect()
+  if (box.left < strip.left + (el.scrollLeft > 0 ? STRIP_FADE : 0)) {
+    el.scrollLeft = Math.max(0, el.scrollLeft + box.left - strip.left - STRIP_FADE)
+  } else if (box.right > strip.right) {
+    el.scrollLeft = el.scrollLeft + box.right - strip.right + STRIP_FADE
+  }
+  measureStrip()
+}
+const tabsClass = computed(() =>
+  ['hf-views__tabs', fadeLeft.value ? 'hf-views__tabs--fade-left' : '', fadeRight.value ? 'hf-views__tabs--fade-right' : '']
+    .filter(Boolean)
+    .join(' '),
+)
+useEventListener(tabsEl, 'scroll', measureStrip, { passive: true })
+useResizeObserver(tabsEl, measureStrip)
+onMounted(() => {
+  measureStrip()
+  revealActiveTab()
+})
+watch(
+  () => [active.value.id, items.value.length, isMobile.value],
+  () => nextTick(() => {
+    measureStrip()
+    revealActiveTab()
+  }),
+)
 
 function selectView(id: string) {
   if (!props.views.select(id)) return
@@ -204,7 +251,7 @@ async function deleteView() {
       ref="tabsEl"
       role="tablist"
       :aria-label="props.label"
-      class="hf-views__tabs"
+      :class="tabsClass"
       @keydown="onTabsKeydown"
     >
       <button

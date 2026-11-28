@@ -16,6 +16,8 @@
  *   actionTestId  — data-testid of the button (default "empty-state-action")
  *   actionLoading — the action is running: the button shows a spinner and is disabled
  *
+ * The action is a 44px control at every width (design/system.md control height).
+ *
  * Events:
  *   action        — the button was clicked
  */
@@ -83,6 +85,7 @@ const isSolid = computed(() => props.actionVariant === 'solid')
       :icon="resolvedActionIcon"
       :color="isSolid ? 'primary' : 'neutral'"
       :variant="isSolid ? 'solid' : 'outline'"
+      class="min-h-11"
       :data-testid="actionTestId"
       :loading="actionLoading"
       :disabled="actionLoading"

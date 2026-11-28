@@ -446,7 +446,8 @@ describe('Products pilot adapter', () => {
 
     const size = exactRule(products, '.products-visual .hf-pagination-size')!
     expect(size.style.getPropertyValue('width').trim()).toBe('auto')
-    expect(size.style.getPropertyValue('min-height').trim()).toBe('36px')
+    // small-pending-2 P2: the page-size trigger is a 44px control, not the 36px footer size.
+    expect(size.style.getPropertyValue('min-height').trim()).toBe('var(--hf-control-height)')
 
     const navigation = exactRule(products, '.products-visual .hf-pagination-navigation')!
     expect(navigation.style.getPropertyValue('margin-inline-start').trim()).toBe('auto')
@@ -456,7 +457,7 @@ describe('Products pilot adapter', () => {
       styleRules(products).some((rule) => rule.selectorText.includes('pagination-controls')),
     ).toBe(false)
 
-    // Footer navigation buttons stay compact like the page-size trigger, not
+    // Footer navigation buttons stay compact (36px), not
     // the 44px toolbar height.
     const navButtons = styleRules(products).find(
       (rule) =>
@@ -477,5 +478,24 @@ describe('Products pilot adapter', () => {
 
     const primary = rules.find((rule) => rule.selectorText.includes('.hf-primary-control'))!
     expect(primary.style.getPropertyValue('min-height').trim()).toBe('var(--hf-control-height)')
+  })
+})
+
+describe('Tipo cell at the shrink floor (small-pending-2 T5)', () => {
+  // The CSSOM serializes attribute values with double quotes.
+  const TYPE_LABEL = '.products-visual .hf-data-table td[data-slot="td"] > span.inline-flex:has(> .iconify:first-child)'
+
+  it('lays the icon and the label out inline so the cell ellipsis reaches the label', () => {
+    // At 768 the 96px Tipo column clipped the inline-flex «▢ Producto» mid-glyph: an inline-flex
+    // box is atomic, so the cell's text-overflow never reached its text.
+    const label = exactRule(products, TYPE_LABEL)
+    expect(label).toBeDefined()
+    expect(label!.style.getPropertyValue('display').trim()).toBe('inline')
+
+    const icon = exactRule(products, `${TYPE_LABEL} > .iconify`)
+    expect(icon).toBeDefined()
+    expect(icon!.style.getPropertyValue('display').trim()).toBe('inline-block')
+    // The old 6px gap (gap-1.5) moves onto the icon.
+    expect(icon!.style.getPropertyValue('margin-inline-end').trim()).toBe('0.375rem')
   })
 })

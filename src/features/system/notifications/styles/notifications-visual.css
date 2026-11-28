@@ -320,6 +320,13 @@
 }
 
 /* ── Save bar / read-only notice ─────────────────────────────────────────── */
+/* The bar sticks to the bottom of the dashboard's scroll panel (about 70px, 97px when it wraps on
+ * phones). A control focused by keyboard scrolls into view with this much room under it, so it lands
+ * above the bar instead of under it (small-pending-2 P8). */
+.notifications-visual .nc-groups :where(button, input, select, textarea, a[href], [tabindex]) {
+  scroll-margin-bottom: 7.5rem;
+}
+
 .notifications-visual .nc-save-bar,
 .notifications-visual .nc-readonly {
   margin-inline: -1px;
@@ -329,7 +336,6 @@
 }
 .notifications-visual .nc-readonly {
   position: sticky;
-  bottom: 0;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -340,6 +346,23 @@
   font-size: 0.8125rem;
   color: var(--hf-muted);
 }
+
+/* small-pending-2 T5: the dashboard scroll panel is `p-4 sm:p-6` and a sticky `bottom: 0` respects
+ * that padding, so the bar floated 16/24px above the edge with the form scrolling past under it.
+ * It sticks into the padding instead, flush on the panel bottom like the tray its top corners draw;
+ * the read-only notice (same tray) too. */
+.notifications-visual .hf-save-bar.nc-save-bar,
+.notifications-visual .nc-readonly {
+  bottom: -1rem;
+}
+
+@media (min-width: 640px) {
+  .notifications-visual .hf-save-bar.nc-save-bar,
+  .notifications-visual .nc-readonly {
+    bottom: -1.5rem;
+  }
+}
+
 .notifications-visual .nc-readonly__icon {
   flex: none;
   width: 1rem;

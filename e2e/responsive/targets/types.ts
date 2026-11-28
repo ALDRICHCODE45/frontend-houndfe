@@ -125,7 +125,7 @@ export interface ResponsiveTarget {
   exclusions: readonly AssertionExclusion[]
 }
 
-export type TargetMode = 'table' | 'cards' | 'stacked'
+export type TargetMode = 'table' | 'cards' | 'rows' | 'stacked'
 export interface TargetStateDriver { scenario: string; status: 'ready' | 'strict-red' | 'excluded'; note?: string }
 export interface ResolvedTarget<A extends Record<string, Locator>, S extends Record<string, Locator>> {
   target: ResponsiveTarget; anchor: Locator; mode: TargetMode; preferences: readonly string[]; actions: A; states: S

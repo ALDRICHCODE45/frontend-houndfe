@@ -303,6 +303,37 @@ body.hf-app {
   box-shadow: inset 1px 0 0 var(--hf-border), -8px 0 8px -6px color-mix(in srgb, var(--hf-ink) 14%, transparent);
 }
 
+/* Side scroll (small-pending-2 P4): a side without a pinned column fades its last 24px while more
+ * columns sit that way (AppDataTable sets the classes), and a muted line above the table says it in
+ * words. Both show only while the table is wider than its surface. */
+.hf-ui .hf-table-fade-right {
+  mask-image: linear-gradient(to left, transparent, black 1.5rem);
+}
+
+.hf-ui .hf-table-fade-left {
+  mask-image: linear-gradient(to right, transparent, black 1.5rem);
+}
+
+.hf-ui .hf-table-fade-left.hf-table-fade-right {
+  mask-image: linear-gradient(to right, transparent, black 1.5rem, black calc(100% - 1.5rem), transparent);
+}
+
+.hf-ui .hf-table-scroll-hint {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.375rem;
+  margin: -0.5rem 0;
+  color: var(--hf-muted);
+  font-size: 0.8125rem;
+}
+
+.hf-ui .hf-table-scroll-hint__icon {
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
+}
+
 /* Totals row (artboard 02): a 40px footer fixed to the bottom of the surface, on the header's wash,
  * 13px/600 with tabular figures aligned like their column. Every cell is opaque (pinned ones keep
  * their offsets), and a hairline on top separates it from the last row. */
@@ -436,6 +467,15 @@ body.hf-app {
   white-space: nowrap;
   cursor: default;
   outline: none;
+}
+
+/* small-pending-2 T5: text-overflow never reaches a bare text node in the flex target (an
+ * anonymous flex item), so a plain-text header was cut mid-word at the shrink floor. A header made
+ * of text only becomes a one-line block that honours the ellipsis above; `text-align` follows the
+ * cell (right-aligned figure columns keep their edge). */
+.hf-ui .hf-th-target:not(:has(> *)) {
+  display: block;
+  line-height: 2rem;
 }
 
 .hf-ui .hf-th-target:focus-visible {
@@ -1078,6 +1118,21 @@ body.hf-app {
   scrollbar-width: none;
 }
 
+/* More views than room (small-pending-2 T6): like the table side scroll, a side fades its last
+ * 24px only while more tabs sit that way (DataTableViews sets the classes); the active tab is
+ * scrolled clear of the fade. */
+.hf-ui .hf-views__tabs--fade-right {
+  mask-image: linear-gradient(to left, transparent, black 1.5rem);
+}
+
+.hf-ui .hf-views__tabs--fade-left {
+  mask-image: linear-gradient(to right, transparent, black 1.5rem);
+}
+
+.hf-ui .hf-views__tabs--fade-left.hf-views__tabs--fade-right {
+  mask-image: linear-gradient(to right, transparent, black 1.5rem, black calc(100% - 1.5rem), transparent);
+}
+
 .hf-ui .hf-views__tab {
   position: relative;
   display: inline-flex;
@@ -1437,6 +1492,13 @@ body.hf-app {
   color: var(--hf-muted);
 }
 
+/* The ghost button only tints on focus; the keyboard stop gets the shared ring (small-pending-2 P6),
+ * inset so the pinned Acciones cell never clips it. */
+.hf-ui .hf-row-actions-trigger:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: -2px;
+}
+
 .hf-ui .hf-row-action-danger,
 .hf-ui .hf-row-action-danger [data-slot='itemLeadingIcon'] {
   color: var(--hf-danger);
@@ -1556,6 +1618,20 @@ body.hf-app {
 
   .hf-ui.hf-form-overlay:is([data-side='right'], [data-side='left']) > [data-slot='footer'] > div:only-child > :is(button, a) {
     justify-content: center;
+    min-height: 44px;
+  }
+
+  /* small-pending-2 T5: phone touch targets. Nuxt's header ✕ is a 28px ghost at top/end 16px;
+   * 44px at 8px keeps the icon centre in place. Form tabs («Datos básicos»…) were 32px. */
+  .hf-ui.hf-form-overlay > [data-slot='header'] > button[data-slot='base'] {
+    top: 0.5rem;
+    inset-inline-end: 0.5rem;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .hf-ui.hf-form-overlay [role='tablist'] > [role='tab'] {
     min-height: 44px;
   }
 }

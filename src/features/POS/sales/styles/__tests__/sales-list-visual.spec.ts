@@ -192,6 +192,13 @@ describe('Sales listing adapter — scope and tokens (S1/S3/S4)', () => {
     expect(css).toContain('.sales-list-visual .hf-pagination-navigation')
   })
 
+  it('keeps the page-size trigger at the shared 44px control height (small-pending-2 P2)', () => {
+    const sizeRule = css.match(/\.sales-list-visual \.hf-pagination-size\s*\{([^}]*)\}/)
+    expect(sizeRule).not.toBeNull()
+    expect(sizeRule![1]).toMatch(/min-height:\s*var\(--hf-control-height\)/)
+    expect(sizeRule![1]).not.toMatch(/min-height:\s*36px/)
+  })
+
   it('carries no card grid, view toggle or legacy card paint (one list layout)', () => {
     expect(css).not.toContain('sales-card')
     expect(css).not.toContain('sales-view-toggle')

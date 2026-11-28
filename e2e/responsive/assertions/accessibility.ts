@@ -128,10 +128,20 @@ export async function assertKeyboardSequence(page: Page, start: Locator, steps: 
   }
   return pass('keyboard', { direction, order })
 }
+/**
+ * Focus indicator of the focused element: its own outline/box-shadow, or one drawn by its rendered `::after`/`::before`
+ * (stretched-link rows draw the ring on the overlay that covers the whole row, design-system §Accessibility checklist).
+ */
 const focusIndicator = (locator: Locator) =>
   locator.evaluate((el) => {
+    const drawn = (style: CSSStyleDeclaration) => (style.outlineStyle !== 'none' && style.outlineWidth !== '0px') || style.boxShadow !== 'none'
     const style = getComputedStyle(el)
-    return { focusVisible: el.matches(':focus-visible'), indicator: (style.outlineStyle !== 'none' && style.outlineWidth !== '0px') || style.boxShadow !== 'none', outline: `${style.outlineStyle} ${style.outlineWidth}`, boxShadow: style.boxShadow }
+    const pseudo = (['::after', '::before'] as const).map((which) => ({ which, style: getComputedStyle(el, which) }))
+      .find(({ style: pseudoStyle }) => pseudoStyle.content !== 'none' && pseudoStyle.content !== 'normal' && drawn(pseudoStyle))
+    return {
+      focusVisible: el.matches(':focus-visible'), indicator: drawn(style) || pseudo !== undefined, outline: `${style.outlineStyle} ${style.outlineWidth}`, boxShadow: style.boxShadow,
+      ...(pseudo ? { pseudo: { element: pseudo.which, outline: `${pseudo.style.outlineStyle} ${pseudo.style.outlineWidth}`, boxShadow: pseudo.style.boxShadow } } : {}),
+    }
   })
 /** Bounded post-activation outcome poll: absorbs the render race after a keypress without hiding a persistent product failure. */
 const BOUNDED_VERIFY_MS = 1_000

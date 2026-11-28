@@ -546,6 +546,32 @@
   height: 44px;
 }
 
+/* Phones (small-pending-2 T6): design/system.md asks ≥ 44px touch targets, so below md
+ * the icon buttons grow their hit area to 44px. The glyph keeps its size (leadingIcon is
+ * sized apart), and the gap goes, because 44px boxes already space 18px glyphs 26px apart
+ * and the row must still fit a 320px phone beside the menu toggle and the page name. The
+ * menu toggle sits in the left slot (UButton rewrites its data-slot to `base`), and at 320
+ * the page name squeezed it to 42.5px, so these boxes never shrink. */
+@media (max-width: 767px) {
+  .hf-shell-navbar [data-slot='left'] :where(button),
+  .hf-shell-actions :where(button) {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+  }
+
+  .hf-shell-actions {
+    gap: 0;
+    margin-inline-end: -10px;
+  }
+
+  /* The outer boxes reach 10px into the 16px bar padding: the glyphs (13px inside the box)
+   * line up near the 16px content gutter, and the page name gets that room back. */
+  .hf-shell-navbar [data-slot='left'] {
+    margin-inline-start: -10px;
+  }
+}
+
 /* ── Chrome controls: icon buttons, branch switcher, menus ──────────────── */
 
 /* The shell root declares only `--shell-*` variables, so Nuxt's ghost buttons

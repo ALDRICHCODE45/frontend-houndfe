@@ -4,14 +4,17 @@
  * Plain Playwright checks (no responsive inventory/evidence surface IDs): the
  * real `/pos/promociones/crear/ORDER_DISCOUNT` route is exercised at the three
  * required matrix widths. The capacity tri-state control must start
- * unlimited/OFF, stay keyboard-operable, reveal the numeric limit only when it
- * is enabled, expose accessible names plus a real target, and never fabricate
- * the server-owned consumed/remaining counters (they only exist in edit mode).
+ * unlimited/OFF, stay keyboard-operable (it is a whole-row HfSwitchRow: the
+ * label, the state word and the track are one native `role="switch"` button),
+ * reveal the numeric limit only when it is enabled, expose accessible names
+ * plus a real target, and never fabricate the server-owned consumed/remaining
+ * counters (they only exist in edit mode).
  */
 import type { Page } from '@playwright/test'
 import { expect, test, RESPONSIVE_ORIGIN } from '../fixtures/test'
 import { seedAuthSession } from '../fixtures/auth'
 import type { DeclaredRoute } from '../fixtures/network'
+import { withAppShell } from '../fixtures/app-shell'
 import { assertBoxesWithinOwner, assertDocumentNoHorizontalOverflow } from '../assertions/geometry'
 import {
   assertKeyboardActivation,
@@ -26,13 +29,21 @@ import {
 } from '../fixtures/promotion-capacity-alerts'
 
 const CREATE_ROUTE = '/pos/promociones/crear/ORDER_DISCOUNT'
-const SWITCH_NAME = 'Limitar la cantidad de unidades de la promoción'
+/** HfSwitchRow names the switch with its visible label (aria-labelledby). */
+const SWITCH_NAME = 'Limitar la cantidad de unidades'
 const INPUT_NAME = 'Límite de unidades'
 const LABEL_TEXT = 'Limitar la cantidad de unidades'
 /** Project touch-target floor: the numeric field must measure at least 44px on both axes. */
 const MIN_TARGET_PX = 44
-/** The create view issues no API call; any request would be an undeclared route. */
-const ROUTES: readonly DeclaredRoute[] = []
+/**
+ * The create view's only API read is the WhatsApp bot-eligibility capabilities
+ * (PromotionForm → usePromotionBotEligibility); no rules keeps the chatbot
+ * switch unavailable and leaves the capacity control untouched. Any other
+ * request would be an undeclared route.
+ */
+const ROUTES: readonly DeclaredRoute[] = [
+  { method: 'GET', path: '/promotions/bot-eligibility-capabilities', json: { rules: [] } },
+]
 
 async function openCreatePage(page: Page): Promise<void> {
   await page.goto(`${RESPONSIVE_ORIGIN}${CREATE_ROUTE}`)
@@ -41,7 +52,7 @@ async function openCreatePage(page: Page): Promise<void> {
 
 for (const viewport of PROMOTION_CAPACITY_VIEWPORTS) {
   test.describe(`${viewport.key} promotion capacity create`, () => {
-    test.use({ declaredRoutes: { routes: ROUTES } })
+    test.use({ declaredRoutes: { routes: withAppShell(ROUTES) } })
 
     test.afterEach(async ({ strictNetwork }) => {
       expect(strictNetwork.violations(), 'strict network must stay clean').toEqual([])
@@ -60,9 +71,9 @@ for (const viewport of PROMOTION_CAPACITY_VIEWPORTS) {
       const input = page.getByTestId('capacity-input')
 
       // Unlimited/OFF by default and the numeric limit does not exist yet.
-      await expect(page.getByRole('switch', { name: SWITCH_NAME })).toHaveAttribute(
-        'data-state',
-        'unchecked',
+      await expect(page.getByRole('switch', { name: SWITCH_NAME, exact: true })).toHaveAttribute(
+        'aria-checked',
+        'false',
       )
       await expect(input).toHaveCount(0)
 
@@ -77,10 +88,8 @@ for (const viewport of PROMOTION_CAPACITY_VIEWPORTS) {
       ])
       expect(semantics.status, semantics.failure?.message).toBe('pass')
 
-      const switchRow = page.locator('div.min-h-11').filter({ has: capacitySwitch })
-      const target = await assertMinimumTargets([
-        { id: 'capacity-switch', locator: capacitySwitch, hitArea: switchRow },
-      ])
+      // The whole row is the switch button, so its own box is the hit area.
+      const target = await assertMinimumTargets([{ id: 'capacity-switch', locator: capacitySwitch }])
       expect(target.status, target.failure?.message).toBe('pass')
 
       // Keyboard activation reveals the numeric input.
@@ -90,9 +99,9 @@ for (const viewport of PROMOTION_CAPACITY_VIEWPORTS) {
       })
       expect(activation.status, activation.failure?.message).toBe('pass')
 
-      await expect(page.getByRole('switch', { name: SWITCH_NAME })).toHaveAttribute(
-        'data-state',
-        'checked',
+      await expect(page.getByRole('switch', { name: SWITCH_NAME, exact: true })).toHaveAttribute(
+        'aria-checked',
+        'true',
       )
       await expect(input).toBeVisible()
       await expect(input).toHaveAccessibleName(INPUT_NAME)

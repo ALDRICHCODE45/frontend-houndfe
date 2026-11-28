@@ -18,6 +18,8 @@ export function useProductColumns() {
     {
       accessorKey: 'priceCents',
       header: 'Precio',
+      // Keeps its 128px default when the table shrinks to fit: a seven-digit price is never cut.
+      minSize: 128,
       meta: { class: { th: 'text-right', td: 'text-right' } },
     },
     {
