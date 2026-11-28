@@ -5,41 +5,50 @@ import {
   type ResponsiveTargetAdapter,
 } from './types'
 
-type NotificationActions = { masterToggle: Locator; recipientTrigger: Locator; recipientRemove: Locator; save: Locator }
-type NotificationStates = { accordion: Locator; actionRows: Locator; recipients: Locator; footer: Locator }
+/**
+ * HY-04 is the notification settings screen in rows (design/notification-config/01, 04): «Estado» (the master
+ * whole-row switch), «Usuarios a notificar» (a multi-select listbox with a search) and «Acciones a notificar»
+ * (one group of whole-row switches per module), then the shared save bar. The former accordion, recipient
+ * popup and chips no longer exist.
+ */
+export const HY04_SAVE_BAR = '.nc-save-bar'
+
+type NotificationActions = { masterToggle: Locator; recipientSearch: Locator; recipientOption: Locator; staleRemove: Locator; save: Locator }
+type NotificationStates = { actionsGroup: Locator; actionRows: Locator; recipients: Locator; footer: Locator }
 
 export const HY04_NOTIFICATIONS: ResponsiveTargetAdapter<NotificationActions, NotificationStates> = {
   surfaceId: 'HY-04', archetype: 'HY', route: '/sistema/configuracion/notificaciones', containerOwner: 'dashboard-panel',
   strategy: 'stacked-list', fixtureId: 'notifications-config',
   essentialFields: ['notification action', 'enabled state', 'assigned recipients', 'save action'],
-  supportedStates: ['loading', 'success', 'error-4xx', 'error-5xx', 'overlay-open'], preferenceKeys: [], risks: ['R3', 'R5', 'R6', 'R7', 'R8'],
+  supportedStates: ['loading', 'success', 'error-4xx', 'error-5xx'], preferenceKeys: [], risks: ['R3', 'R5', 'R6', 'R7', 'R8'],
   exclusions: [
     { assertionId: 'scroll-extremes', reason: 'HY-04 is a stacked no-horizontal-scroll settings matrix', followUp: 'Keep no-horizontal-scroll geometry monitored in future responsive passes' },
     { assertionId: 'sticky-pinned-alignment', reason: 'HY-04 has no table header or pinned column', followUp: 'No follow-up unless presentation changes' },
     { assertionId: 'preference-compatibility', reason: 'HY-04 stores no table/card preference', followUp: 'No follow-up unless a preference is introduced' },
-    { assertionId: 'overlay-lifecycle', reason: 'Recipient popup open/close is exercised through keyboard interactions in the interaction unit; focus-trap and containment evidence is deferred', followUp: 'WU-4d overlay coverage' },
+    { assertionId: 'overlay-lifecycle', reason: 'HY-04 opens no overlay: recipients are an inline listbox and actions are inline switch rows', followUp: 'No follow-up unless an overlay is introduced' },
   ],
   stateDrivers: {
     loading: { scenario: 'loading', status: 'ready' }, success: { scenario: 'success', status: 'ready' },
-    error: { scenario: 'error-5xx', status: 'strict-red', note: 'Error page renders no query-error or retry DOM; strict conformance preserves this product RED.' },
-    'error-4xx': { scenario: 'error-4xx', status: 'strict-red', note: 'Same missing recovery surface as error-5xx; strict conformance preserves this product RED.' },
-    recipientOverlay: { scenario: 'overlay-open', status: 'excluded', note: 'Popup open/close is exercised through keyboard interactions; focus-trap and containment evidence is deferred.' },
+    error: { scenario: 'error-5xx', status: 'ready', note: 'The error state renders notifications-error (role="alert") with a Reintentar retry.' },
+    'error-4xx': { scenario: 'error-4xx', status: 'ready', note: 'Same error state and retry as error-5xx.' },
   },
   async resolve(page: Page) {
-    const anchor = await uniqueAnchor(page.getByTestId('notifications-card-actions'), 'HY-04 actions card owner')
+    const anchor = await uniqueAnchor(page.getByTestId('notifications-group-actions'), 'HY-04 actions group owner')
     await stampEvidenceSurface(anchor, 'HY-04')
+    const recipients = await uniqueAnchor(page.getByRole('listbox', { name: 'Usuarios a notificar' }), 'HY-04 recipients listbox')
     return {
       target: HY04_NOTIFICATIONS, anchor, mode: 'stacked', preferences: HY04_NOTIFICATIONS.preferenceKeys,
       actions: {
-        masterToggle: await uniqueAnchor(page.getByTestId('master-toggle'), 'HY-04 master toggle'),
-        recipientTrigger: await uniqueAnchor(page.getByTestId('recipient-select-trigger'), 'HY-04 recipient trigger'),
-        recipientRemove: page.locator('[data-testid^="recipient-chip-remove-"]'),
-        save: await uniqueAnchor(page.getByTestId('save-button'), 'HY-04 save action'),
+        masterToggle: await uniqueAnchor(page.getByTestId('master-toggle').getByRole('switch'), 'HY-04 master switch'),
+        recipientSearch: await uniqueAnchor(page.getByRole('searchbox', { name: 'Buscar usuarios' }), 'HY-04 recipient search'),
+        recipientOption: recipients.getByRole('option'),
+        staleRemove: page.locator('[data-testid^="recipient-stale-"]').getByRole('button'),
+        save: await uniqueAnchor(page.getByRole('button', { name: 'Guardar cambios' }), 'HY-04 save action'),
       },
       states: {
-        accordion: await uniqueAnchor(anchor.getByTestId('actions-accordion'), 'HY-04 actions accordion'),
-        actionRows: anchor.locator('[data-testid^="action-row-"]'), recipients: await uniqueAnchor(page.getByTestId('recipient-chips'), 'HY-04 recipient chips'),
-        footer: await uniqueAnchor(page.getByTestId('notifications-footer'), 'HY-04 sticky footer'),
+        actionsGroup: anchor,
+        actionRows: anchor.locator('[data-testid^="action-row-"]'), recipients,
+        footer: await uniqueAnchor(page.locator(HY04_SAVE_BAR), 'HY-04 sticky save bar'),
       },
     }
   },

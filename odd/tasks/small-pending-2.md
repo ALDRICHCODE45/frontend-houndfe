@@ -7,8 +7,9 @@
 
 ## Tasks
 - [x] T1 S2 Delete CustomerMobileCard.vue + spec — parent
-- [ ] T2 S3 Repair the responsive conformance harness — worker
+- [x] T2 S3 (harness updated; product findings remain) Repair the responsive conformance harness — worker
 - [ ] T3 Full suite, merge — parent
 
 ## Log
 - L1 Owner S1. T1: grep showed only `CustomerMobileCard.spec.ts` imports the component; both deleted.
+- L2 T2 (worker mx07n7f7-12-hhor): conformance 64/64 failing → 21 failing / 43 passing; all stale expectations fixed without weakening checks (lazy route owner wait; declared app-shell GET /notifications/unread-count in fixtures/app-shell.ts; products table vs phone rows by width; redesigned notifications page; exact toast locator; focus ring via ::after/::before). harness 50 passed, type-check:responsive clean. Remaining 21 = product findings: P1 EmptyState «Reintentar» 112×32 (<44px, 12 tests); P2 pager page-size button 119×36 (4); P3 REGRESSION phone rows show skeletons during background refetch (`AppDataTable.vue:384` fetching treated as loading → `:1418`), desktop keeps rows (2); P4 table side scroll at 768/1024 without hint (pre-existing); P5 SKU cut to one line in the name cell (design ellipsis vs harness «no cut key data») — owner decision; P6 table ⋮ no focus ring at 768/1024; P7 320px long product name column 77px, focused name off-screen; P8 notifications sticky save bar covers focused switches. Also promotion-alerts.spec.ts likely stale (removed accordion).

@@ -64,7 +64,7 @@ import { EXPECTED_BLOCKED_STARTUP_EXTERNALS, EXCEEDED_REQUEST_COUNT, EXTERNAL_RE
 import { SCENARIO_CATALOG, SCENARIO_STATES, parseScenarioSelection, scenarioRoute } from '../fixtures/scenarios'
 import { STRESS_ROWS, STRESS_TOKENS } from '../fixtures/stress-data'
 import { RESPONSIVE_ORIGIN } from '../fixtures/test'
-import { DT01_PRODUCTS } from '../targets/dt01-products'
+import { DT01_PRODUCTS, DT01_SURFACE_IDS, presentationFor } from '../targets/dt01-products'
 import { HY04_NOTIFICATIONS } from '../targets/hy04-notifications'
 
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url))
@@ -158,7 +158,7 @@ test.describe('@responsive-harness runner wiring', () => {
         // GREEN: counts are derived from discovered cases — the declared contract below is validated against
         // real spec discovery, and any future state/suite/viewport addition fails this drift guard.
         const declaredCases: ResponsiveCase[] = RESPONSIVE_VIEWPORTS.flatMap(({ width }) => [
-          ...['success', 'loading', 'fetching', 'empty', 'no-match', 'error-5xx', 'paginated', 'table and cards', 'fetching cards', 'long dense'].map((stateId) => ({ surfaceId: 'DT-01', stateId, viewport: width })),
+          ...['success', 'loading', 'fetching', 'empty', 'no-match', 'error-5xx', 'paginated', 'table and rows', 'fetching list', 'long dense'].map((stateId) => ({ surfaceId: 'DT-01', stateId, viewport: width })),
           ...['loading', 'success', 'error-4xx', 'error-5xx', 'interaction', 'save recovery'].map((stateId) => ({ surfaceId: 'HY-04', stateId, viewport: width })),
         ])
         const discoveredCases = (Object.entries(specSources) as ['DT-01' | 'HY-04', string][]).flatMap(([surfaceId, source]) => discoverConformanceCases(surfaceId, source))
@@ -166,9 +166,10 @@ test.describe('@responsive-harness runner wiring', () => {
         expect(validateDiscoveredCaseManifest(manifest, discoveredCases)).toEqual({ ok: true, value: { ids: manifest.ids } })
         expect(manifest.ids).toHaveLength(discoveredCases.length)
         expect(validateDiscoveredCaseManifest(manifest, [...discoveredCases, { surfaceId: 'DT-01', stateId: 'invented', viewport: 320 }])).toMatchObject({ ok: false })
+        // `${RUN_TESTS:-}` routes the command through the machine-wide run-tests queue (f31d5141); it expands to nothing without it.
         const commands = {
-          'test:responsive:conformance': 'playwright test --config=playwright.responsive.config.ts e2e/responsive/specs/dt01-products.spec.ts e2e/responsive/specs/hy04-notifications.spec.ts',
-          'test:responsive:headed': 'playwright test --headed --config=playwright.responsive.config.ts e2e/responsive/specs/dt01-products.spec.ts e2e/responsive/specs/hy04-notifications.spec.ts',
+          'test:responsive:conformance': '${RUN_TESTS:-} playwright test --config=playwright.responsive.config.ts e2e/responsive/specs/dt01-products.spec.ts e2e/responsive/specs/hy04-notifications.spec.ts',
+          'test:responsive:headed': '${RUN_TESTS:-} playwright test --headed --config=playwright.responsive.config.ts e2e/responsive/specs/dt01-products.spec.ts e2e/responsive/specs/hy04-notifications.spec.ts',
         }
         for (const [script, command] of Object.entries(commands)) {
           expect(packageJson.scripts[script]).toBe(command)
@@ -609,13 +610,11 @@ test.describe('@responsive-harness deterministic fixtures', () => {
         expect(await outcome(page, 'https://fonts.googleapis.com/css2?family=Roboto')).toBe('rejected')
         expect(await outcome(page, 'https://fonts.googleapis.com/unexpected.css')).toBe('rejected')
         const expected = controller.expectedBlockedExternals()
-        expect(expected).toEqual(expect.arrayContaining([
-          'GET https://fonts.googleapis.com/css2?family=Roboto',
-          'GET https://api.iconify.design/lucide.json?icons=bell%2Cchevrons-up-down%2Clayout-dashboard%2Cmenu%2Cmoon%2Cpanel-left-close%2Csearch%2Csun',
-          'GET https://api.unisvg.com/lucide.json?icons=bell%2Cchevrons-up-down%2Clayout-dashboard%2Cmenu%2Cmoon%2Cpanel-left-close%2Csearch%2Csun',
-          'GET https://api.simplesvg.com/lucide.json?icons=bell%2Cchevrons-up-down%2Clayout-dashboard%2Cmenu%2Cmoon%2Cpanel-left-close%2Csearch%2Csun',
-        ]))
-        expect(expected).toHaveLength(5)
+        // Icons are served locally since e0b14931 (vite.config.ts `virtual:hf-local-icons`), so startup no longer
+        // fetches Lucide from the Iconify hosts; the induced Roboto request is the declared external logged here.
+        // Every logged entry must still match a declared startup rule; anything else stays a violation below.
+        expect(expected).toEqual(['GET https://fonts.googleapis.com/css2?family=Roboto'])
+        for (const entry of expected) expect(EXPECTED_BLOCKED_STARTUP_EXTERNALS.some(({ origin, pathPrefix }) => entry.startsWith(`GET ${origin}${pathPrefix}`))).toBe(true)
         expect(controller.violations()).toEqual([`${EXTERNAL_REQUEST} GET https://fonts.googleapis.com/unexpected.css`])
       })
 
@@ -737,70 +736,84 @@ test.describe('@responsive-harness evidence aggregation', () => {
       })
 
       test.describe('@responsive-harness representative target adapters', () => {
-        const productSurface = (mode: 'table' | 'cards' = 'table') => PAGE_WRAP(`<main id="hound-dashboard-panel-main-panel"><h1>Productos</h1><div role="tablist" aria-label="Seleccionar vista de productos"></div>${mode === 'table' ? '<div data-testid="table-view"><table><tbody><tr><td>SKU-01</td><td data-pinned="right"><button aria-label="Acciones del producto">acciones</button></td></tr></tbody></table><button data-testid="table-error-retry">Reintentar</button><div data-testid="mobile-cards-loading"></div></div>' : '<ul data-testid="product-cards-grid"><li>Producto</li></ul>'}</main>`)
-        const notificationSurface = () => PAGE_WRAP('<main data-testid="notifications-shell"><section data-testid="notifications-card-actions"><div data-testid="actions-accordion"><div data-testid="action-row-order-created"><button data-testid="master-toggle">Notificaciones</button></div></div></section><section data-testid="notifications-card-recipients"><button data-testid="recipient-select-trigger">Destinatarios</button><div data-testid="recipient-chips"><span data-testid="recipient-chip-u1"><button data-testid="recipient-chip-remove-u1">Quitar</button></span></div></section><footer data-testid="notifications-footer"><button data-testid="save-button">Guardar</button></footer></main>')
+        const productSurface = (mode: 'table' | 'rows' = 'table') => PAGE_WRAP(`<main id="hound-dashboard-panel-main-panel"><h1>Productos</h1><input placeholder="Buscar productos...">${mode === 'table' ? '<div data-testid="table-view"><table><tbody><tr><td>SKU-01</td><td data-pinned="right"><button aria-label="Acciones de Producto">acciones</button></td></tr></tbody></table><button data-testid="table-error-retry">Reintentar</button></div>' : '<ul data-testid="mobile-list-rows" aria-label="Productos"><li data-testid="mobile-list-row"><button data-testid="mobile-row-primary">Producto</button></li></ul>'}</main>`)
+        const notificationSurface = () => PAGE_WRAP('<main data-testid="notifications-shell"><section data-testid="notifications-group-status"><div data-testid="master-toggle"><button role="switch" aria-checked="true" aria-label="Notificaciones por correo">Notificaciones por correo</button></div></section><section data-testid="notifications-group-recipients"><input type="search" aria-label="Buscar usuarios"><div role="listbox" aria-label="Usuarios a notificar" aria-multiselectable="true"><div role="option" aria-selected="true" tabindex="0">Usuario</div></div></section><section data-testid="notifications-group-actions"><div data-testid="action-row-low-stock"><button role="switch" aria-checked="true">Bajo inventario</button></div></section><div class="nc-save-bar"><button disabled>Guardar cambios</button></div></main>')
 
         test('resolves declared DT-01/HY-04 anchors with target-specific actions, state drivers, preferences, and exclusions', async ({ page }) => {
           await page.setContent(productSurface())
           const products = await DT01_PRODUCTS.resolve(page)
           expect(await products.anchor.getAttribute('data-evidence-surface-id')).toBe('DT-01')
-          expect(products).toMatchObject({ mode: 'table', preferences: ['products-view-mode', 'table-preferences-pos-products'] })
-          expect(await products.actions.rowMenu.count()).toBe(1); expect(await products.states.errorRetry.count()).toBe(1)
+          expect(products).toMatchObject({ mode: 'table', preferences: ['table-preferences-pos-products'] })
+          expect(await products.actions.rowAction.count()).toBe(1); expect(await products.states.errorRetry.count()).toBe(1)
           expect(DT01_PRODUCTS.exclusions.some(({ assertionId }) => assertionId === 'overlay-lifecycle')).toBe(true)
           await page.setContent(notificationSurface())
           const notifications = await HY04_NOTIFICATIONS.resolve(page)
           expect(await notifications.anchor.getAttribute('data-evidence-surface-id')).toBe('HY-04')
           expect(notifications.target.strategy).toBe('stacked-list'); expect(await notifications.actions.save.count()).toBe(1)
-          expect(await notifications.states.recipients.count()).toBe(1); expect(HY04_NOTIFICATIONS.stateDrivers.error).toMatchObject({ scenario: 'error-5xx', status: 'strict-red' })
+          expect(await notifications.states.recipients.count()).toBe(1); expect(await notifications.actions.recipientOption.count()).toBe(1)
+          expect(HY04_NOTIFICATIONS.stateDrivers.error).toMatchObject({ scenario: 'error-5xx', status: 'ready' })
         })
 
         test('rejects missing, ambiguous, duplicate, and wrong in-memory adapter stamps without selector fallbacks', async ({ page }) => {
+          await page.setContent(PAGE_WRAP('<h1>Productos</h1>'))
+          await expect(DT01_PRODUCTS.resolve(page)).rejects.toThrow('DT-01 dashboard owner must resolve exactly once; found 0')
           await page.setContent(PAGE_WRAP('<main id="hound-dashboard-panel-main-panel"><h1>Productos</h1></main>'))
-          await expect(DT01_PRODUCTS.resolve(page)).rejects.toThrow('DT-01 table or cards anchor')
+          await expect(DT01_PRODUCTS.resolve(page)).rejects.toThrow('DT-01 table or rows anchor')
           await page.setContent(PAGE_WRAP('<main id="hound-dashboard-panel-main-panel"><h1>Productos</h1><div data-testid="table-view"></div><div data-testid="table-view"></div></main>'))
+          await expect(DT01_PRODUCTS.resolve(page)).rejects.toThrow('must resolve exactly once')
+          await page.setContent(PAGE_WRAP('<main id="hound-dashboard-panel-main-panel"><h1>Productos</h1><div data-testid="table-view"></div><ul data-testid="mobile-list-rows"></ul></main>'))
           await expect(DT01_PRODUCTS.resolve(page)).rejects.toThrow('must resolve exactly once')
           await page.setContent(productSurface())
           await DT01_PRODUCTS.resolve(page)
           await expect(DT01_PRODUCTS.resolve(page)).rejects.toThrow('duplicate evidence stamp')
-          await page.setContent(notificationSurface().replace('notifications-card-actions"', 'notifications-card-actions" data-evidence-surface-id="DT-01"'))
+          await page.setContent(notificationSurface().replace('notifications-group-actions"', 'notifications-group-actions" data-evidence-surface-id="DT-01"'))
           await expect(HY04_NOTIFICATIONS.resolve(page)).rejects.toThrow('wrong evidence stamp')
         })
 
         test('waits for target content inside the uniquely rendered dashboard panel', async ({ page }) => {
           await page.setContent(PAGE_WRAP('<main id="hound-dashboard-panel-main-panel"></main>'))
-          await page.evaluate(() => setTimeout(() => { document.querySelector('main')!.innerHTML = '<h1>Productos</h1><div role="tablist" aria-label="Seleccionar vista de productos"></div><div data-testid="table-view"><button aria-label="Acciones del producto"></button></div>' }, 20))
+          await page.evaluate(() => setTimeout(() => { document.querySelector('main')!.innerHTML = '<h1>Productos</h1><div data-testid="table-view"><button aria-label="Acciones de Producto"></button></div>' }, 20))
           expect(await DT01_PRODUCTS.resolve(page)).toMatchObject({ mode: 'table' })
+        })
+
+        test('waits for a lazily mounted dashboard panel before requiring it exactly once', async ({ page }) => {
+          await page.setContent(PAGE_WRAP('<div id="app"></div>'))
+          await page.evaluate(() => setTimeout(() => { document.querySelector('#app')!.innerHTML = '<main id="hound-dashboard-panel-main-panel"><h1>Productos</h1><ul data-testid="mobile-list-rows"><li data-testid="mobile-list-row"><button data-testid="mobile-row-primary">Producto</button></li></ul></main>' }, 50))
+          expect(await DT01_PRODUCTS.resolve(page)).toMatchObject({ mode: 'rows' })
         })
 
         test('binds containment to runtime-distinct rendered owner and surface nodes', async ({ page }) => {
           const specs = ['dt01-products.spec.ts', 'hy04-notifications.spec.ts'].map((file) => readFileSync(`${repoRoot}e2e/responsive/specs/${file}`, 'utf8'))
           for (const spec of specs) expect(spec).toContain('assertBoxesWithinOwner(owner, { surface })')
-          expect(specs[0]).toContain("owner.getByTestId('table-error-state')")
-          expect(specs[1]).toContain("owner.getByTestId('notifications-query-error')")
+          expect(specs[0]).toContain('owner.getByTestId(ids.error)')
+          expect(DT01_SURFACE_IDS.table.error).toBe('table-error-state'); expect(DT01_SURFACE_IDS.rows.error).toBe('cards-error-state')
+          expect(specs[1]).toContain(`const ERROR_SURFACE = '[data-testid="notifications-error"]'`)
           await page.setContent(productSurface())
           expect(await page.locator('#hound-dashboard-panel-main-panel').evaluate((owner) => owner === owner.querySelector('[data-testid="table-view"]'))).toBe(false)
           await page.setContent(PAGE_WRAP('<main id="hound-dashboard-panel-main-panel"><div data-testid="table-error-state"></div></main>'))
           expect(await page.locator('#hound-dashboard-panel-main-panel').evaluate((owner) => owner === owner.querySelector('[data-testid="table-error-state"]'))).toBe(false)
           await page.setContent(notificationSurface())
-          expect(await page.getByTestId('notifications-shell').evaluate((owner) => owner === owner.querySelector('[data-testid="notifications-card-actions"]'))).toBe(false)
-          await page.setContent(PAGE_WRAP('<main data-testid="notifications-shell"><div data-testid="notifications-query-error"></div></main>'))
-          expect(await page.getByTestId('notifications-shell').evaluate((owner) => owner === owner.querySelector('[data-testid="notifications-query-error"]'))).toBe(false)
+          expect(await page.getByTestId('notifications-shell').evaluate((owner) => owner === owner.querySelector('[data-testid="notifications-group-actions"]'))).toBe(false)
+          await page.setContent(PAGE_WRAP('<main data-testid="notifications-shell"><div data-testid="notifications-error"></div></main>'))
+          expect(await page.getByTestId('notifications-shell').evaluate((owner) => owner === owner.querySelector('[data-testid="notifications-error"]'))).toBe(false)
         })
 
-        test('triangulates DT-01 card mode and HY-04 exact declared owner stamping', async ({ page }) => {
-          await page.setContent(productSurface('cards'))
-          expect((await DT01_PRODUCTS.resolve(page)).mode).toBe('cards')
+        test('triangulates DT-01 phone rows and HY-04 exact declared owner stamping', async ({ page }) => {
+          await page.setContent(productSurface('rows'))
+          const rows = await DT01_PRODUCTS.resolve(page)
+          expect(rows.mode).toBe('rows'); expect(await rows.actions.rowAction.count()).toBe(1)
+          expect(presentationFor(767)).toBe('rows'); expect(presentationFor(768)).toBe('table')
           await page.setContent(notificationSurface())
           const notifications = await HY04_NOTIFICATIONS.resolve(page)
-          expect(await notifications.anchor.getAttribute('data-testid')).toBe('notifications-card-actions')
+          expect(await notifications.anchor.getAttribute('data-testid')).toBe('notifications-group-actions')
         })
       })
 
       test('keeps adapter declarations parseable and their preference/overlay applicability explicit', () => {
         expect(parseResponsiveTarget(DT01_PRODUCTS).ok).toBe(true)
         expect(parseResponsiveTarget(HY04_NOTIFICATIONS).ok).toBe(true)
-        expect(DT01_PRODUCTS.preferenceKeys).toEqual(['products-view-mode', 'table-preferences-pos-products'])
-        expect(HY04_NOTIFICATIONS.exclusions.find(({ assertionId }) => assertionId === 'overlay-lifecycle')).toMatchObject({ followUp: 'WU-4d overlay coverage' })
+        expect(DT01_PRODUCTS.preferenceKeys).toEqual(['table-preferences-pos-products'])
+        expect(HY04_NOTIFICATIONS.exclusions.find(({ assertionId }) => assertionId === 'overlay-lifecycle')).toMatchObject({ followUp: 'No follow-up unless an overlay is introduced' })
       })
 
       test('writes deterministic sorted overwrite JSONL, summary, and coverage artifacts', () => {
