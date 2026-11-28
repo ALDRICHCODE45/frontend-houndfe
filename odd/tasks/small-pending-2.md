@@ -9,7 +9,7 @@
 - [x] T1 S2 Delete CustomerMobileCard.vue + spec — parent
 - [x] T2 S3 (harness updated; product findings remain) Repair the responsive conformance harness — worker
 - [x] T4 L2 findings: P3 regression, P1/P2/P6/P8 accessibility, P4 scroll hint, P7 320px name column, P5 SKU (ellipsis + full text on hover; harness accepts truncation with accessible full text), promotion-alerts suite update — worker
-- [ ] T3 Full suite, merge — parent
+- [x] T3 Full suite, merge — parent
 
 ## Log
 - L1 Owner S1. T1: grep showed only `CustomerMobileCard.spec.ts` imports the component; both deleted.
@@ -21,3 +21,4 @@
 - L6 T5 (worker mx0ac1eh-14-3deh): Ventas page-size 44px (sales-list-visual.css); promotion-capacity / requote / sale-cancellation specs updated to current equivalents (HfSwitchRow «Limitar la cantidad de unidades», «Más acciones de la venta» → «Cancelar venta…», withAppShell + legitimate GET /promotions/bot-eligibility-capabilities) 12/12; visual pass spec `night-visual.spec.ts` (@night-visual, 34 screenshots 320/390/768/1280, light+dark) — 7 defects fixed with CSS tests first: customers table phone ellipsis, plain-text header ellipsis (all tables), products Tipo cell, phone form sheet ✕ and tabs 44px, customer page KPI wrap and «Ver mascotas» 44px, notifications sticky save bar flush. conformance 64, harness 51, promotion-capacity 12, @mobile-tables 20; core/shared+sales 3961; related 912 (+456 CSS readers); type-check (+responsive) clean. Parent spot-checked screenshots (customers 1280, new customer 390, customer detail 390). Not fixed: app bar icon buttons 32px on phones (unified-shell.css), saved-view tabs strip without a scroll fade at 1280.
 - [x] T6 App bar icon buttons 44px on phones + saved-view tabs scroll fade — worker
 - L7 T6 (worker mx0bd1wr-15-fhnv): app bar icon buttons 44×44 below 768px (unified-shell.css phone block; desktop 32px unchanged); saved-view tabs strip edge fade only on the overflowing side + active tab scrolled into view (DataTableViews.vue, houndfe-ui.css). RED 6 (+2) → GREEN; @night-visual 41, conformance 64, harness 51; src/app+core/shared 2342; related 1660 (+375 CSS readers); type-check (+responsive) clean. Parent checked /tmp/night-visual-2/app-bar-390-light.png.
+- L8 Full suite 1185/1185 files green (e800cff1); Playwright: conformance 64, harness 51, promotion-capacity 12, @mobile-tables 20, @night-visual 41. Merged to local main under the owner's L4 authorization.
