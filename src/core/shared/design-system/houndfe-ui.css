@@ -1118,6 +1118,21 @@ body.hf-app {
   scrollbar-width: none;
 }
 
+/* More views than room (small-pending-2 T6): like the table side scroll, a side fades its last
+ * 24px only while more tabs sit that way (DataTableViews sets the classes); the active tab is
+ * scrolled clear of the fade. */
+.hf-ui .hf-views__tabs--fade-right {
+  mask-image: linear-gradient(to left, transparent, black 1.5rem);
+}
+
+.hf-ui .hf-views__tabs--fade-left {
+  mask-image: linear-gradient(to right, transparent, black 1.5rem);
+}
+
+.hf-ui .hf-views__tabs--fade-left.hf-views__tabs--fade-right {
+  mask-image: linear-gradient(to right, transparent, black 1.5rem, black calc(100% - 1.5rem), transparent);
+}
+
 .hf-ui .hf-views__tab {
   position: relative;
   display: inline-flex;

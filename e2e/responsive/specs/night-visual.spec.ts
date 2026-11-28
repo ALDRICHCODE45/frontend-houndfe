@@ -5,6 +5,7 @@
  * clipped text without an accessible full value, and the radii of cards / controls / sheets
  * (design/system.md: 12px cards, 6px controls, 16px sheet tops).
  * Run on demand: `pnpm exec playwright test --config=playwright.responsive.config.ts --grep @night-visual`.
+ * T6 adds the app bar 44px phone targets and the saved-view tabs edge fade (shots in /tmp/night-visual-2/).
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import type { Page, Route } from '@playwright/test'
@@ -12,6 +13,7 @@ import { expect, test, RESPONSIVE_ORIGIN } from '../fixtures/test'
 import { seedAuthSession } from '../fixtures/auth'
 
 const SHOTS = '/tmp/night-visual'
+const SHOTS_T6 = '/tmp/night-visual-2'
 const WIDTHS = [320, 390, 768, 1280] as const
 const PHONE_MAX = 767
 const TOTAL = 86
@@ -301,6 +303,110 @@ test.describe('small-pending-2 visual pass @night-visual', () => {
     expect.soft(info.overflowing, 'table overflows sideways at 768').toBe(true)
     await expect.soft(hint.first()).toBeVisible()
   })
+
+  // T6: design/system.md asks ≥ 44px touch targets on phones; the app bar icon buttons were 32px.
+  for (const width of [320, 390]) {
+    for (const scheme of ['light', 'dark'] as const) {
+      test(`app bar 44px targets ${width} ${scheme}`, async ({ page }) => {
+        await open(page, '/pos/customers', width, scheme)
+        await page.getByTestId('mobile-list-row').first().waitFor()
+        await page.waitForTimeout(300)
+        const bar = page.locator('.hf-shell-navbar')
+        const names = ['Buscar', 'Abrir menú de usuario']
+        const info = await bar.evaluate((nav) => {
+          const box = nav.getBoundingClientRect()
+          const buttons = Array.from(nav.querySelectorAll('button')).filter((el) => {
+            const r = el.getBoundingClientRect()
+            return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none'
+          })
+          return {
+            bar: { height: Math.round(box.height), top: box.top, bottom: box.bottom, right: box.right },
+            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            buttons: buttons.map((el) => {
+              const r = el.getBoundingClientRect()
+              return { name: (el.getAttribute('aria-label') || el.textContent || '').trim(), width: r.width, height: r.height, top: r.top, bottom: r.bottom, left: r.left, right: r.right }
+            }),
+          }
+        })
+        mkdirSync(SHOTS_T6, { recursive: true })
+        writeFileSync(`${SHOTS_T6}/app-bar-${width}-${scheme}.json`, JSON.stringify(info, null, 2))
+        await page.screenshot({ path: `${SHOTS_T6}/app-bar-${width}-${scheme}.png`, clip: { x: 0, y: 0, width, height: 120 } })
+        // Menu, search, bell, theme and avatar: at least 5 visible buttons, every one 44×44.
+        expect(info.buttons.length).toBeGreaterThanOrEqual(5)
+        for (const name of names) expect(info.buttons.map((b) => b.name)).toContain(name)
+        for (const button of info.buttons) {
+          expect.soft(button.width, `${button.name} width`).toBeGreaterThanOrEqual(44)
+          expect.soft(button.height, `${button.name} height`).toBeGreaterThanOrEqual(44)
+          // Inside the bar and on screen.
+          expect.soft(button.top, `${button.name} top`).toBeGreaterThanOrEqual(info.bar.top - 0.5)
+          expect.soft(button.bottom, `${button.name} bottom`).toBeLessThanOrEqual(info.bar.bottom + 0.5)
+          expect.soft(button.left, `${button.name} left`).toBeGreaterThanOrEqual(0)
+          expect.soft(button.right, `${button.name} right`).toBeLessThanOrEqual(width)
+        }
+        expect.soft(info.bar.height, 'bar height unchanged on phones').toBe(60)
+        expect.soft(info.overflow, 'no document overflow').toBeLessThanOrEqual(0)
+        // The page name still reads beside the buttons.
+        const current = await page.locator('.hf-shell-breadcrumb-current').boundingBox()
+        expect.soft(current?.width ?? 0, 'page name keeps room').toBeGreaterThan(40)
+      })
+    }
+  }
+
+  test('app bar desktop 1280 keeps 32px icon buttons', async ({ page }) => {
+    await open(page, '/pos/customers', 1280)
+    await page.locator('table tbody tr').first().waitFor()
+    const search = (await page.locator('.hf-shell-navbar').getByRole('button', { name: 'Buscar', exact: true }).boundingBox())!
+    mkdirSync(SHOTS_T6, { recursive: true })
+    await page.screenshot({ path: `${SHOTS_T6}/app-bar-1280.png`, clip: { x: 0, y: 0, width: 1280, height: 120 } })
+    expect(search.width).toBe(32)
+    expect(search.height).toBe(32)
+    expect((await page.locator('.hf-shell-navbar').boundingBox())!.height).toBe(65)
+  })
+
+  // T6: «Nuevos este mes» was cut at the strip's edge at 1280 with no hint.
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`customers saved-view tabs fade 1280 ${scheme}`, async ({ page }) => {
+      await open(page, '/pos/customers', 1280, scheme)
+      await page.locator('table tbody tr').first().waitFor()
+      await page.waitForTimeout(300)
+      const strip = page.getByRole('tablist', { name: 'Vistas guardadas' })
+      const state = () => strip.evaluate((el) => ({
+        overflow: el.scrollWidth - el.clientWidth,
+        scrollLeft: el.scrollLeft,
+        className: el.className,
+        mask: getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage,
+      }))
+      const atStart = await state()
+      mkdirSync(SHOTS_T6, { recursive: true })
+      await page.screenshot({ path: `${SHOTS_T6}/customers-views-1280-${scheme}-start.png`, clip: { x: 0, y: 0, width: 1280, height: 320 } })
+      // The fade shows only while the strip overflows, on the side with more tabs.
+      if (atStart.overflow > 1) {
+        expect.soft(atStart.className).toContain('hf-views__tabs--fade-right')
+        expect.soft(atStart.className).not.toContain('hf-views__tabs--fade-left')
+        expect.soft(atStart.mask).toContain('linear-gradient')
+      } else {
+        expect.soft(atStart.className).not.toMatch(/fade-(left|right)/)
+      }
+
+      // Selecting the last view scrolls it fully into the strip, clear of the fade.
+      const last = page.getByRole('tab', { name: /Nuevos este mes/ })
+      await last.click()
+      await page.waitForTimeout(300)
+      const atEnd = await state()
+      const tabBox = (await last.boundingBox())!
+      const stripBox = (await strip.boundingBox())!
+      await page.screenshot({ path: `${SHOTS_T6}/customers-views-1280-${scheme}-end.png`, clip: { x: 0, y: 0, width: 1280, height: 320 } })
+      writeFileSync(`${SHOTS_T6}/customers-views-1280-${scheme}.json`, JSON.stringify({ atStart, atEnd, tabBox, stripBox }, null, 2))
+      expect.soft(tabBox.x, 'active tab starts inside the strip').toBeGreaterThanOrEqual(stripBox.x - 0.5)
+      expect.soft(tabBox.x + tabBox.width, 'active tab ends inside the strip').toBeLessThanOrEqual(stripBox.x + stripBox.width + 0.5)
+      if (atStart.overflow > 1) {
+        expect.soft(atEnd.className).toContain('hf-views__tabs--fade-left')
+        expect.soft(atEnd.className).not.toContain('hf-views__tabs--fade-right')
+      }
+      // At 1280 the strip did overflow (the reported clip); fail loudly if the fixture stops proving it.
+      expect(atStart.overflow, 'strip overflows at 1280').toBeGreaterThan(1)
+    })
+  }
 
   test('keyboard focus ring on customers controls (1280 and 390)', async ({ page }) => {
     await open(page, '/pos/customers', 1280)

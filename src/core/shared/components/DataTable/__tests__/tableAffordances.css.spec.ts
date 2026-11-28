@@ -61,3 +61,17 @@ describe('plain-text header labels (small-pending-2 T5)', () => {
     expect(target).toMatch(/white-space: nowrap/)
   })
 })
+
+describe('saved-view tabs strip edge fade (small-pending-2 T6)', () => {
+  it('fades the last 24px of a side with more tabs, like the table side scroll', () => {
+    expect(block(ui, '.hf-ui .hf-views__tabs--fade-right')).toMatch(
+      /mask-image: linear-gradient\(to left, transparent, black 1\.5rem\)/,
+    )
+    expect(block(ui, '.hf-ui .hf-views__tabs--fade-left')).toMatch(
+      /mask-image: linear-gradient\(to right, transparent, black 1\.5rem\)/,
+    )
+    expect(block(ui, '.hf-ui .hf-views__tabs--fade-left.hf-views__tabs--fade-right')).toMatch(
+      /mask-image: linear-gradient\(to right, transparent, black 1\.5rem, black calc\(100% - 1\.5rem\), transparent\)/,
+    )
+  })
+})

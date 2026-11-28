@@ -662,6 +662,46 @@ describe('compact rail, group hierarchy and shell token scoping', () => {
     )
     expect(toggle).toBeDefined()
   })
+
+  // small-pending-2 T6: design/system.md asks ≥ 44px touch targets on phones. Below md the
+  // icon buttons (search, bell, theme, avatar) grow their hit area to 44px; the glyph keeps
+  // its size, and the actions drop their gap so the row still fits a 320px phone.
+  it('grows the navbar icon buttons to a 44px hit area below md only', () => {
+    const phone = rulesInMedia(shell, 'max-width: 767')
+    const buttons = phone.find(
+      (rule) =>
+        rule.selectorText.includes('.hf-shell-actions') &&
+        rule.selectorText.includes('button') &&
+        rule.style.getPropertyValue('width').trim() === '44px' &&
+        rule.style.getPropertyValue('height').trim() === '44px',
+    )
+    expect(buttons).toBeDefined()
+    expect(attrIs(buttons!, 'data-slot', 'left')).toBe(true)
+
+    const actions = phone.find(
+      (rule) =>
+        rule.selectorText.trim() === '.hf-shell-actions' &&
+        rule.style.getPropertyValue('gap').trim() === '0px',
+    )
+    expect(actions).toBeDefined()
+    // The outer 44px boxes reach 10px into the bar's 16px padding: the glyphs sit near the
+    // 16px content gutter and the page name gets the room back.
+    expect(actions!.style.getPropertyValue('margin-inline-end').trim()).toBe('-10px')
+    const left = phone.find(
+      (rule) =>
+        attrIs(rule, 'data-slot', 'left') &&
+        !rule.selectorText.includes('button') &&
+        rule.style.getPropertyValue('margin-inline-start').trim() === '-10px',
+    )
+    expect(left).toBeDefined()
+
+    // At 320 the page name squeezed the menu toggle (a left-slot button) to 42.5px.
+    expect(buttons!.style.getPropertyValue('flex-shrink').trim()).toBe('0')
+
+    // Desktop keeps the 32px reference rule outside any media query.
+    const desktop = exactRule(shell, '.hf-shell-actions')
+    expect(desktop!.style.getPropertyValue('gap').trim()).toBe('9px')
+  })
 })
 
 describe('compact nav portal rows and icon roles', () => {
