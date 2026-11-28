@@ -71,9 +71,16 @@
   white-space: nowrap;
 }
 
+/* small-pending-2 T5: at the 160px name floor the phone used to be cut mid-digit
+ * by the cell; it now ends in an ellipsis inside the name column (the full value
+ * stays in the DOM text and in the customer page). */
 .clients-visual .clients-cell-secondary {
+  max-width: 100%;
+  overflow: hidden;
   color: var(--hf-muted);
   font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .clients-visual .clients-cell-date {

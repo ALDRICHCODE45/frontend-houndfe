@@ -56,6 +56,11 @@
   .customer-detail-title {
     font-size: 17px;
   }
+
+  /* small-pending-2 T5: a section's link-like action («Ver mascotas») is a 44px target on phones. */
+  .customer-section-head > button {
+    min-height: var(--hf-control-height);
+  }
 }
 
 /* ── KPI strip: one surface with hairline cells; scrolls sideways below md ── */
@@ -97,12 +102,14 @@
   white-space: nowrap;
 }
 
+/* small-pending-2 T5: a long note («1 vencida · desde 12/08/2026») wraps inside its cell; with
+ * `nowrap` it painted over the next KPI on phones. */
 .customer-kpi-note {
   display: block;
   color: var(--hf-muted);
   font-size: 12px;
   font-weight: 500;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .customer-kpi[data-tone='warning'] {

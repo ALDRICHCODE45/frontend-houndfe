@@ -469,6 +469,15 @@ body.hf-app {
   outline: none;
 }
 
+/* small-pending-2 T5: text-overflow never reaches a bare text node in the flex target (an
+ * anonymous flex item), so a plain-text header was cut mid-word at the shrink floor. A header made
+ * of text only becomes a one-line block that honours the ellipsis above; `text-align` follows the
+ * cell (right-aligned figure columns keep their edge). */
+.hf-ui .hf-th-target:not(:has(> *)) {
+  display: block;
+  line-height: 2rem;
+}
+
 .hf-ui .hf-th-target:focus-visible {
   box-shadow: inset 0 0 0 2px var(--hf-focus);
 }
@@ -1594,6 +1603,20 @@ body.hf-app {
 
   .hf-ui.hf-form-overlay:is([data-side='right'], [data-side='left']) > [data-slot='footer'] > div:only-child > :is(button, a) {
     justify-content: center;
+    min-height: 44px;
+  }
+
+  /* small-pending-2 T5: phone touch targets. Nuxt's header ✕ is a 28px ghost at top/end 16px;
+   * 44px at 8px keeps the icon centre in place. Form tabs («Datos básicos»…) were 32px. */
+  .hf-ui.hf-form-overlay > [data-slot='header'] > button[data-slot='base'] {
+    top: 0.5rem;
+    inset-inline-end: 0.5rem;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .hf-ui.hf-form-overlay [role='tablist'] > [role='tab'] {
     min-height: 44px;
   }
 }

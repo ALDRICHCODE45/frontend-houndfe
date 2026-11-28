@@ -110,3 +110,28 @@ describe('form sections on phones', () => {
     expect(form).toMatch(/@media \(min-width: 768px\) \{\s*\.hf-ui \.hf-section-card \{\s*padding: 24px;/)
   })
 })
+
+describe('form overlay touch targets on phones (small-pending-2 T5)', () => {
+  const phone = media(ui, '(max-width: 639px)')
+
+  it('grows the header ✕ to a 44px target, its icon centre kept where it was', () => {
+    // Nuxt's close button is a 28px `p-1.5` ghost at top/end 16px; 44px at 8px keeps the centre.
+    const close = rule(phone, ".hf-ui.hf-form-overlay > [data-slot='header'] > button[data-slot='base']")
+    expect(close).toMatch(/min-width: 44px/)
+    expect(close).toMatch(/min-height: 44px/)
+    expect(close).toMatch(/justify-content: center/)
+    expect(close).toMatch(/top: 0\.5rem/)
+    expect(close).toMatch(/inset-inline-end: 0\.5rem/)
+  })
+
+  it('gives the form tabs («Datos básicos», «Datos de facturación») a 44px row', () => {
+    const tab = rule(phone, ".hf-ui.hf-form-overlay [role='tablist'] > [role='tab']")
+    expect(tab).toMatch(/min-height: 44px/)
+  })
+
+  it('leaves the desktop panel header and tabs alone', () => {
+    const outside = ui.replace(phone, '')
+    expect(outside).not.toContain(".hf-ui.hf-form-overlay > [data-slot='header'] > button[data-slot='base']")
+    expect(outside).not.toContain(".hf-ui.hf-form-overlay [role='tablist'] > [role='tab']")
+  })
+})

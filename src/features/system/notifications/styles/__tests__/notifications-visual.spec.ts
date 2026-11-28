@@ -76,3 +76,22 @@ describe('Notificaciones presentation adapter (artboard 01 + 04)', () => {
     expect(all).not.toMatch(/<UCheckbox|<USwitch|<USelectMenu|type="checkbox"/)
   })
 })
+
+describe('sticky save bar sits flush on the panel bottom (small-pending-2 T5)', () => {
+  // The dashboard scroll panel is `p-4 sm:p-6`, and a sticky `bottom: 0` respects the scroller's
+  // padding: the bar floated 16/24px above the edge with the form scrolling past underneath it.
+  const SELECTOR = String.raw`\.notifications-visual \.hf-save-bar\.nc-save-bar,\s*\.notifications-visual \.nc-readonly`
+
+  it('sticks the bar and the read-only notice into the panel padding: 1rem on phones, 1.5rem from sm', () => {
+    const phone = css.match(new RegExp(`\\n${SELECTOR} \\{([^}]*)\\}`))
+    expect(phone?.[1]).toMatch(/bottom: -1rem;/)
+    const sm = css.match(new RegExp(`@media \\(min-width: 640px\\) \\{\\s*${SELECTOR} \\{([^}]*)\\}`))
+    expect(sm?.[1]).toMatch(/bottom: -1\.5rem;/)
+  })
+
+  it('leaves no competing `bottom: 0` on the read-only notice', () => {
+    const notice = css.match(/\.notifications-visual \.nc-readonly \{\s*position: sticky;([^}]*)\}/)
+    expect(notice).not.toBeNull()
+    expect(notice![1]).not.toMatch(/bottom:/)
+  })
+})

@@ -263,3 +263,16 @@ describe('Clients form overlay adapter (S1-S3)', () => {
     expect(selectors).toContain('.clients-form-portal .clients-form-switch-group')
   })
 })
+
+describe('Clients table secondary line (small-pending-2 T5)', () => {
+  it('ends a secondary line that does not fit the name column with an ellipsis instead of a hard cut', () => {
+    // The phone under the name sat in a shrink-to-content flex column, so at the 160px name
+    // floor (768/1280 with the sidebar) the td clipped it mid-digit.
+    const rule = exactRule(css, '.clients-visual .clients-cell-secondary')!
+    expect(rule).toBeDefined()
+    expect(rule.style.getPropertyValue('max-width')).toBe('100%')
+    expect(rule.style.getPropertyValue('overflow')).toBe('hidden')
+    expect(rule.style.getPropertyValue('text-overflow')).toBe('ellipsis')
+    expect(rule.style.getPropertyValue('white-space')).toBe('nowrap')
+  })
+})

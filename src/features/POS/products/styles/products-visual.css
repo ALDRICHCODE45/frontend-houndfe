@@ -29,6 +29,21 @@
   min-height: var(--hf-control-height);
 }
 
+/* ── Table cells ─────────────────────────────────────────────────────────── */
+
+/* small-pending-2 T5: the Tipo cell («▢ Producto») is an inline-flex box, which is atomic, so at
+ * the 96px shrink floor the cell clipped it mid-glyph instead of ending it in «…». Laid out inline,
+ * the cell's shared ellipsis reaches the label; the 6px gap moves onto the icon. */
+.products-visual .hf-data-table td[data-slot='td'] > span.inline-flex:has(> .iconify:first-child) {
+  display: inline;
+}
+
+.products-visual .hf-data-table td[data-slot='td'] > span.inline-flex:has(> .iconify:first-child) > .iconify {
+  display: inline-block;
+  margin-inline-end: 0.375rem;
+  vertical-align: -0.1875rem;
+}
+
 /* ── Pagination ──────────────────────────────────────────────────────────── */
 
 /* Compact footer: the summary never wraps and the page-size trigger sizes to

@@ -45,3 +45,19 @@ describe('phone rows on the narrowest phones (P7)', () => {
     expect(query).toMatch(/\.hf-mrow__fig \{[^}]*grid-column: -2 \/ -1;[^}]*display: flex;[^}]*flex-wrap: wrap;[^}]*max-width: none;[^}]*text-align: left;/)
   })
 })
+
+describe('plain-text header labels (small-pending-2 T5)', () => {
+  it('end in an ellipsis at a narrow width instead of a hard cut', () => {
+    // `.hf-th-target` is a flex box, and text-overflow never reaches a bare text node there (an
+    // anonymous flex item): «Lista de precios» at the 96px shrink floor read «Lista de pre».
+    // A header made of text only (no SortableHeader element) becomes a one-line block.
+    const rule = block(ui, '.hf-ui .hf-th-target:not(:has(> *))')
+    expect(rule).toMatch(/display: block/)
+    expect(rule).toMatch(/line-height: 2rem/)
+    // The shared target keeps the clip + ellipsis the block now honours.
+    const target = block(ui, '.hf-ui .hf-th-target')
+    expect(target).toMatch(/overflow: hidden/)
+    expect(target).toMatch(/text-overflow: ellipsis/)
+    expect(target).toMatch(/white-space: nowrap/)
+  })
+})
