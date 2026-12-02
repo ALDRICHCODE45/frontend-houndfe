@@ -150,7 +150,7 @@ describe('OrderReselectDialog', () => {
     const wrapper = mountWithUApp(OrderReselectDialog, { props: { open: true, sale }, attachTo: document.body })
     await flushPromises()
 
-    expect(reselect.requote).toHaveBeenCalledWith(null)
+    expect(reselect.requote).toHaveBeenCalledWith()
     expect(text()).toContain('El cobro al cliente no cambia')
     expect(q<HTMLButtonElement>('reselect-option-opt_1')!.disabled).toBe(true)
     expect(text()).toContain('recolección')
@@ -174,7 +174,7 @@ describe('OrderReselectDialog', () => {
     reselect.select.mockResolvedValue({ ok: true })
     mountWithUApp(OrderReselectDialog, { props: { open: true, sale: insured }, attachTo: document.body })
     await flushPromises()
-    expect(reselect.requote).toHaveBeenCalledWith(150000)
+    expect(reselect.requote).toHaveBeenCalledWith()
     expect(q<HTMLButtonElement>('reselect-option-opt_2')!.disabled).toBe(true)
     await click('reselect-option-opt_3')
     await type('reselect-reason', 'Otra paquetería')
@@ -182,39 +182,27 @@ describe('OrderReselectDialog', () => {
     expect(reselect.select).toHaveBeenCalledWith(expect.objectContaining({ optionId: 'opt_3', insurance: { enabled: true, chargeToCustomer: true } }))
   })
 
-  // L18: the declared value comes from the last shipment's insurance, else the original selection;
-  // it is never guessed from the merchandise total (that would add store cost or 422 INSURANCE_CHARGE_LOCKED).
-  describe('declared value of the re-quote (L18)', () => {
+  // T7 (handoff 39 §4): the re-quote is always {} — the backend reuses the original declared value —
+  // and order.shipping.declaredValueCents is only displayed. Never the merchandise total.
+  describe('declared value of the re-quote (handoff 39 §4)', () => {
     const insuredShipping = { ...order.shipping, insuranceCostCents: 4500, insuranceChargedToCustomer: false }
     const failedInsured = { ...unknown, id: 'shp-0', status: 'FAILED', insurance: { declaredValueCents: 120000, costCents: 4500, policyNumber: null, policyAvailable: false } }
     beforeEach(() => reselect.requote.mockResolvedValue({ ok: true, quote: { quoteId: 'shq_9', options, ownRoute: null, unavailableProviders: [] } }))
 
-    it('uses the last shipment insurance declared value first', async () => {
+    it('an insured order quotes {} and shows the original declared value from order.shipping', async () => {
       const insured = { ...sale, order: { ...order, shipments: [failedInsured], shipping: { ...insuredShipping, declaredValueCents: 180000 } } }
       mountWithUApp(OrderReselectDialog, { props: { open: true, sale: insured }, attachTo: document.body })
       await flushPromises()
-      expect(reselect.requote).toHaveBeenCalledWith(120000)
+      expect(reselect.requote).toHaveBeenCalledWith()
+      expect(q('reselect-declared-value')!.textContent).toContain('$1,800.00')
     })
 
-    it('without a shipment uses the original selection declared value (order.shipping)', async () => {
-      const insured = { ...sale, order: { ...order, shipping: { ...insuredShipping, declaredValueCents: 180000 } } }
-      mountWithUApp(OrderReselectDialog, { props: { open: true, sale: insured }, attachTo: document.body })
-      await flushPromises()
-      expect(reselect.requote).toHaveBeenCalledWith(180000)
-    })
-
-    it('an insured order with no known declared value quotes {} — never the merchandise total', async () => {
-      const insured = { ...sale, order: { ...order, shipping: insuredShipping } }
-      mountWithUApp(OrderReselectDialog, { props: { open: true, sale: insured }, attachTo: document.body })
-      await flushPromises()
-      expect(reselect.requote).toHaveBeenCalledWith(null)
-    })
-
-    it('an order without insurance quotes {} even when a past shipment carried a declared value', async () => {
+    it('without a declared value nothing is shown and the re-quote is still {}', async () => {
       const plain = { ...sale, order: { ...order, shipments: [failedInsured] } }
       mountWithUApp(OrderReselectDialog, { props: { open: true, sale: plain }, attachTo: document.body })
       await flushPromises()
-      expect(reselect.requote).toHaveBeenCalledWith(null)
+      expect(reselect.requote).toHaveBeenCalledWith()
+      expect(q('reselect-declared-value')).toBeNull()
     })
   })
 

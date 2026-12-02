@@ -38,11 +38,14 @@ export function useOrderReselection(saleId: MaybeRefOrGetter<string>) {
     void queryClient.invalidateQueries({ queryKey: saleQueryKeys.confirmedPrefix(tenant) })
   }
 
-  async function requote(declaredValueCents: number | null = null): Promise<RequoteResult> {
+  /**
+   * Always `{}` (handoff 39 §4, L18): on a charged order the backend reuses the declared value of the
+   * selected quote, so the POS never sends one (never the merchandise total).
+   */
+  async function requote(): Promise<RequoteResult> {
     quoting.value = true
     try {
-      const body = declaredValueCents !== null && declaredValueCents > 0 ? { declaredValueCents } : {}
-      return { ok: true, quote: await posOrderApi.quote(toValue(saleId), body) }
+      return { ok: true, quote: await posOrderApi.quote(toValue(saleId), {}) }
     } catch (error) {
       const read = readShipmentError(error)
       return { ok: false, code: read.code, message: reselectErrorMessage(read) }

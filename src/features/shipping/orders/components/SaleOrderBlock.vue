@@ -11,6 +11,10 @@
  *
  * «Cobrar saldo» is emitted so the page opens its existing payment sheet (POST /sales/:id/payments);
  * the handover and label dialogs live here.
+ *
+ * Slice 6 (handoff 39): «Pedir recolección» / «Cancelar guía» from the label panel open their dialogs;
+ * after a cancel the backend offers `buy_label` again and «Cambiar tarifa» reappears (no active
+ * label). `revealCancelLabel()` is exposed for the sale-cancel guard (409 SHIPMENT_ACTIVE).
  */
 import { computed, ref } from 'vue'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
@@ -39,6 +43,8 @@ import LabelPurchaseDialog from './LabelPurchaseDialog.vue'
 import LabelReprintDialog from './LabelReprintDialog.vue'
 import OrderReselectDialog from './OrderReselectDialog.vue'
 import OrderShipmentPanel from './OrderShipmentPanel.vue'
+import PickupRequestDialog from './PickupRequestDialog.vue'
+import ShipmentCancelDialog from './ShipmentCancelDialog.vue'
 import ShipmentReconcileDialog from './ShipmentReconcileDialog.vue'
 
 interface OrderBlockSale {
@@ -155,6 +161,17 @@ const purchaseOpen = ref(false)
 const reprintOpen = ref(false)
 const reconcileOpen = ref(false)
 const reselectOpen = ref(false)
+const cancelLabelOpen = ref(false)
+const pickupOpen = ref(false)
+const panel = ref<InstanceType<typeof OrderShipmentPanel> | null>(null)
+
+/** Points the cashier at «Cancelar guía» (focus + scroll); `false` when the backend does not offer it. */
+function revealCancelLabel(): boolean {
+  return panel.value?.focusCancelLabel() ?? false
+}
+
+defineExpose({ revealCancelLabel })
+
 const handoverTitle = computed(() => {
   const folio = props.sale.folio ? `Venta ${extractFolioNumber(props.sale.folio)}` : 'Venta'
   return props.sale.customer?.name ? `${folio} · ${props.sale.customer.name}` : folio
@@ -270,12 +287,15 @@ function runAction(key: string) {
 
     <OrderShipmentPanel
       v-if="shipment"
+      ref="panel"
       :shipment="shipment"
       :actions="backendActions"
       :sale-id="sale.id"
       :estimated-delivery-at="sale.estimatedDeliveryAt ?? null"
       @reprint="reprintOpen = true"
       @reconcile="reconcileOpen = true"
+      @cancel-label="cancelLabelOpen = true"
+      @request-pickup="pickupOpen = true"
     />
 
     <div v-if="actions.length > 0" class="sale-order-block__actions">
@@ -324,6 +344,22 @@ function runAction(key: string) {
       v-model:open="reconcileOpen"
       :sale-id="sale.id"
       :shipment="shipment"
+      :portal-class="portalClass"
+    />
+    <!-- Kept mounted while open: the answer refreshes the sale (and drops the action) under the dialog. -->
+    <ShipmentCancelDialog
+      v-if="shipment && (backendActions.includes('cancel_label') || cancelLabelOpen)"
+      v-model:open="cancelLabelOpen"
+      :sale-id="sale.id"
+      :shipment="shipment"
+      :portal-class="portalClass"
+    />
+    <PickupRequestDialog
+      v-if="shipment && (backendActions.includes('request_pickup') || pickupOpen)"
+      v-model:open="pickupOpen"
+      :sale-id="sale.id"
+      :shipment="shipment"
+      :shipping="shipping"
       :portal-class="portalClass"
     />
     <!-- Kept mounted while open: a saved change refreshes the sale under the dialog. -->

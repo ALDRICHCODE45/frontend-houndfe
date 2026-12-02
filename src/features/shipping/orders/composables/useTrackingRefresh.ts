@@ -75,8 +75,10 @@ function retryAfterSeconds(error: unknown, details: Record<string, unknown> | nu
 
 /**
  * «Actualizar rastreo» (handoff 38 §2, backend action `refresh_tracking`): POST
- * /shipments/:id/tracking/refresh, then the sale and the order lists are read again. A `429` starts
- * a countdown from `Retry-After` («Podrás actualizar en N s») shared by every screen of the session.
+ * /shipments/:id/tracking/refresh, then the sale and the order lists are read again. A success starts
+ * the 60 s countdown of the slot it spent; a `429` starts one from `Retry-After` («Podrás actualizar en
+ * N s»). Countdowns are shared by every screen of the session. Also allowed while CANCEL_REQUESTED
+ * (handoff 39 §5: it reconciles the cancel).
  */
 export function useTrackingRefresh() {
   const queryClient = useQueryClient()
@@ -106,6 +108,8 @@ export function useTrackingRefresh() {
     try {
       const shipment = await shipmentsApi.refreshTracking(shipmentId)
       refreshedAtById.set(shipmentId, new Date().toISOString())
+      // The pull spent this minute's slot: count it down here instead of waiting for a 429.
+      startCooldown(shipmentId, SLOT_SECONDS)
       refreshSale(saleId)
       return { kind: 'refreshed', shipment }
     } catch (error) {

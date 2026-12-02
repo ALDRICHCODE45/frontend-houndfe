@@ -218,10 +218,12 @@ describe('trackingTimeline', () => {
 describe('lastEventSummary (list rows)', () => {
   const now = new Date('2026-12-02T18:00:00Z')
 
-  it('a tracking event reads by its status with relative time', () => {
+  // T7 polish (handoff 38 §3.2): an unknown provider status is stored with the kept status, so every
+  // movement shows its provider description when it says more than the label.
+  it('a tracking event reads by its status with relative time and the provider description', () => {
     expect(lastEventSummary({ status: 'IN_TRANSIT', description: 'Llegó a Querétaro', occurredAt: '2026-12-02T15:00:00Z' }, now)).toEqual({
       title: 'En tránsito',
-      detail: null,
+      detail: 'Llegó a Querétaro',
       when: 'hace 3 h',
       alert: false,
     })

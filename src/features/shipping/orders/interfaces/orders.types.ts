@@ -1,4 +1,4 @@
-import type { RowShipment, Shipment, ShipmentStatusFilter } from './shipments.types'
+import type { PickupRules, RowShipment, Shipment, ShipmentStatusFilter } from './shipments.types'
 
 /**
  * «Pedidos» wire shapes (backend handoff 36, slice 3; handoff 37, slice 4; contract §3, §5.1, §10.3–§10.5, §11.1).
@@ -14,16 +14,16 @@ export type OrderAction =
   | 'collect_balance'
   | 'buy_label'
   | 'reprint_label'
-  | 'cancel_shipment'
+  | 'cancel_label'
   | 'request_pickup'
   | 'refresh_tracking'
   | 'reconcile'
 
-/** The actions the POS can run today (slices 3–5); any other is hidden until its slice ships. */
-export type SliceOrderAction = Extract<
-  OrderAction,
-  'handover' | 'collect_balance' | 'buy_label' | 'reprint_label' | 'refresh_tracking' | 'reconcile'
->
+/** The actions the POS can run today (slices 3–6); any other is hidden until its slice ships. */
+export type SliceOrderAction = OrderAction
+
+/** Row-menu actions that load the sale and open a label dialog (OrderRowLabelHost). */
+export type OrderRowLabelAction = Extract<OrderAction, 'buy_label' | 'reconcile' | 'cancel_label' | 'request_pickup'>
 
 /** `order` on each GET /sales row (§4); `null` for counter and bot sales. */
 export interface OrderRowBlock {
@@ -125,8 +125,10 @@ export interface OrderShipping {
   creditCents: number | null
   insuranceCostCents: number | null
   insuranceChargedToCustomer: boolean | null
-  /** Declared value of the original selection (backend slice 6, L18); `null` until then. */
+  /** Declared value of the selected quote (handoff 39 §4); `null` when none. Display only. */
   declaredValueCents: number | null
+  /** Pickup rules of the selected option (contract §10.6), when the read carries them. */
+  pickup?: PickupRules | null
   computedChargeCents: number | null
   chargeCents: number | null
   adjustments: OrderAdjustment[]

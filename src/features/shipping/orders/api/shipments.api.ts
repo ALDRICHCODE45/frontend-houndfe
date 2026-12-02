@@ -7,7 +7,11 @@
 import { http } from '@/core/shared/api/http'
 import { parseContentDispositionFileName } from '@/core/shared/utils/downloadFile'
 import type {
+  CancelShipmentPayload,
+  CancelShipmentResponse,
   LabelFormat,
+  PickupRequestPayload,
+  PickupRequestResponse,
   PurchaseLabelPayload,
   PurchaseLabelResponse,
   ReconcilePayload,
@@ -92,6 +96,29 @@ async function refreshTracking(shipmentId: string): Promise<Shipment> {
   return data
 }
 
+/**
+ * Handoff 39 §1 (`delete:Shipment`): cancel the label; the refund goes to the provider balance.
+ * `200` CANCELLED / `202` CANCEL_REQUESTED (in review or uncertain: never retried automatically).
+ * The key is owned by useShipmentCancel (one per attempt, reused only after an uncertain result).
+ */
+async function cancel(shipmentId: string, payload: CancelShipmentPayload, idempotencyKey: string): Promise<CancelShipmentResponse> {
+  const response = await http.post<Shipment>(`/shipments/${id(shipmentId)}/cancel`, payload, {
+    headers: { 'Idempotency-Key': idempotencyKey },
+  })
+  return { httpStatus: response.status === 202 ? 202 : 200, shipment: response.data }
+}
+
+/**
+ * Handoff 39 §2 (`create:Shipment`): ask the carrier to pick the package up (may be charged).
+ * `200` REQUESTED / `202` pickup UNKNOWN (never retried). Key owned by usePickupRequest.
+ */
+async function requestPickup(shipmentId: string, payload: PickupRequestPayload, idempotencyKey: string): Promise<PickupRequestResponse> {
+  const response = await http.post<Shipment>(`/shipments/${id(shipmentId)}/pickup`, payload, {
+    headers: { 'Idempotency-Key': idempotencyKey },
+  })
+  return { httpStatus: response.status === 202 ? 202 : 200, shipment: response.data }
+}
+
 /** The label PDF; without `format` the bought one. */
 function getLabel(shipmentId: string, format?: LabelFormat): Promise<ShipmentFile> {
   return getPdf(`/shipments/${id(shipmentId)}/label`, format ? { format } : {}, `guia-${safeName(shipmentId)}.pdf`)
@@ -101,4 +128,4 @@ function getInsurancePolicy(shipmentId: string): Promise<ShipmentFile> {
   return getPdf(`/shipments/${id(shipmentId)}/insurance-policy`, null, `poliza-${safeName(shipmentId)}.pdf`)
 }
 
-export const shipmentsApi = { purchase, reconcile, refreshTracking, getLabel, getInsurancePolicy }
+export const shipmentsApi = { purchase, reconcile, refreshTracking, cancel, requestPickup, getLabel, getInsurancePolicy }

@@ -244,8 +244,10 @@ export interface LastEventSummary {
 }
 
 /**
- * «Último evento» of a list row: a movement reads by its status (an incident also gives the provider
- * text); a purchase event (uncertain, failed…) keeps its own description.
+ * «Último evento» of a list row: a movement reads by its status plus the provider text when it says
+ * more than the label (handoff 38 §3.2: an unknown provider status is stored with the status the
+ * shipment kept, so only its description tells what happened); a purchase event (uncertain,
+ * failed…) keeps its own description.
  */
 export function lastEventSummary(event: ShipmentLastEvent | null | undefined, now: Date = new Date()): LastEventSummary | null {
   if (!event) return null
@@ -255,7 +257,7 @@ export function lastEventSummary(event: ShipmentLastEvent | null | undefined, no
   const label = shipmentStatusLabel(event.status)
   return {
     title: movement ? label : description ?? label,
-    detail: alert && description && description.toLowerCase() !== label.toLowerCase() ? description : null,
+    detail: movement && description && description.toLowerCase() !== label.toLowerCase() ? description : null,
     when: relativeTimeText(event.occurredAt, now),
     alert,
   }
@@ -281,6 +283,18 @@ export function trackingStaleSince(
   const time = toDate(reference)?.getTime()
   if (!reference || time === undefined) return null
   return now.getTime() - time > STALE_AFTER_MS ? reference : null
+}
+
+/**
+ * «Rastreo desactualizado» note (design 07). Older than a week `relativeTimeText` already gives the
+ * date, so it is not repeated in parentheses.
+ */
+export function trackingStaleText(since: string, now: Date = new Date()): string {
+  const relative = relativeTimeText(since, now)
+  const date = toDate(since)
+  const day = date ? dayMonth(date) : null
+  const when = !relative ? '' : relative.startsWith('hace') ? ` ${relative}${day ? ` (${day})` : ''}` : ` el ${relative}`
+  return `Último evento recibido${when}. La paquetería pudo no reportar todavía.`
 }
 
 // ─── Formats per provider (GET /shipping/providers `labelFormats`) ───────────

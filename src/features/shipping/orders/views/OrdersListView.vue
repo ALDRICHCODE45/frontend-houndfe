@@ -31,7 +31,7 @@ import { lastEventSummary, shipmentCarrierText } from '../utils/shipmentFormat'
 import { createOrdersFiltersSchema } from '../config/ordersFiltersSchema'
 import { useOrdersList } from '../composables/useOrdersList'
 import { ORDERS_DEFAULT_VISIBILITY, ORDERS_VIEWS, useOrdersViews, type OrdersViewId } from '../composables/useOrdersViews'
-import type { OrderListRow } from '../interfaces/orders.types'
+import type { OrderListRow, OrderRowLabelAction } from '../interfaces/orders.types'
 import {
   businessToday,
   calendarDateText,
@@ -261,7 +261,7 @@ const handoverOpen = ref(false)
 const collectRow = ref<OrderListRow | null>(null)
 const collectOpen = ref(false)
 const labelRow = ref<OrderListRow | null>(null)
-const labelAction = ref<'buy_label' | 'reconcile'>('buy_label')
+const labelAction = ref<OrderRowLabelAction>('buy_label')
 const labelOpen = ref(false)
 
 const toast = useToast()
@@ -281,7 +281,7 @@ function onRowAction(key: string, row: OrderListRow) {
   } else if (key === 'collect_balance') {
     collectRow.value = row
     collectOpen.value = true
-  } else if (key === 'buy_label' || key === 'reconcile') {
+  } else if (key === 'buy_label' || key === 'reconcile' || key === 'cancel_label' || key === 'request_pickup') {
     labelRow.value = row
     labelAction.value = key
     labelOpen.value = true

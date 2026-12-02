@@ -168,13 +168,34 @@ describe('useLabelPurchase — cost increase (Q4)', () => {
     const { composable } = mountComposable()
 
     const changed = await composable.purchase(body)
-    expect(changed).toEqual({ kind: 'cost_changed', quotedCostCents: 17680, currentCostCents: 19130 })
+    expect(changed).toEqual({ kind: 'cost_changed', quotedCostCents: 17680, currentCostCents: 19130, shipping: null, insurance: null })
     expect(api.purchase).toHaveBeenCalledTimes(1)
 
     const result = await composable.confirmCostChange()
     expect(result).toEqual({ kind: 'purchased', shipment: bought })
     expect(bodiesSent()[1]).toEqual({ ...body, acceptCostCents: 19130 })
     expect(keysSent()).toEqual(['key-1', 'key-2'])
+  })
+
+  it('handoff 39 §7: carries the shipping / insurance breakdown; acceptCostCents is still the total', async () => {
+    api.purchase
+      .mockRejectedValueOnce(
+        httpError(409, {
+          code: 'SHIPPING_COST_CHANGED',
+          details: { quotedCostCents: 22180, currentCostCents: 24130, shipping: { quotedCents: 17680, currentCents: 19130 }, insurance: null },
+        }),
+      )
+      .mockResolvedValueOnce({ httpStatus: 201, shipment: bought })
+    const { composable } = mountComposable()
+    expect(await composable.purchase(body)).toEqual({
+      kind: 'cost_changed',
+      quotedCostCents: 22180,
+      currentCostCents: 24130,
+      shipping: { quotedCents: 17680, currentCents: 19130 },
+      insurance: null,
+    })
+    await composable.confirmCostChange()
+    expect(bodiesSent()[1]).toEqual({ ...body, acceptCostCents: 24130 })
   })
 
   it('a network failure on the confirmed resend keeps the confirmed body and its key for retry()', async () => {

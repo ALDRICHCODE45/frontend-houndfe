@@ -51,18 +51,12 @@ const insurance = computed<InsuranceChoice | null>(() =>
   insuranceMode.value === 'none' ? null : { enabled: true, chargeToCustomer: insuranceMode.value === 'charged' },
 )
 /**
- * Declared value of the re-quote (backend L18): the newest shipment's insurance, else the original
- * selection's (`order.shipping.declaredValueCents`, slice 6). Never guessed from the merchandise
- * total: a different value changes the insurance cost (store cost, or 422 INSURANCE_CHARGE_LOCKED).
- * Without insurance, or when the value is unknown, the re-quote is `{}` (slice 6 reuses the
- * original declared value on `{}`).
+ * Handoff 39 §4: the re-quote is always `{}` and the backend reuses the declared value of the
+ * selected quote; `order.shipping.declaredValueCents` is only shown. Never the merchandise total.
  */
 const declaredValueCents = computed<number | null>(() => {
-  if (insuranceMode.value === 'none') return null
-  const fromShipment = order.value?.shipments.find((s) => (s.insurance?.declaredValueCents ?? 0) > 0)?.insurance?.declaredValueCents
-  if (fromShipment) return fromShipment
-  const fromSelection = shipping.value?.declaredValueCents ?? null
-  return fromSelection !== null && fromSelection > 0 ? fromSelection : null
+  const value = shipping.value?.declaredValueCents ?? null
+  return value !== null && value > 0 ? value : null
 })
 const originalCostCents = computed(() => shipping.value?.costCents ?? null)
 const currentText = computed(() => {
@@ -103,7 +97,7 @@ async function loadQuote() {
   errorMessage.value = null
   quote.value = null
   selectedId.value = null
-  const result = await requote(declaredValueCents.value)
+  const result = await requote()
   if (result.ok) quote.value = result.quote
   else errorMessage.value = result.message
 }
@@ -163,6 +157,9 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
         </p>
         <p v-if="insuranceMode === 'charged'" class="text-xs text-(--hf-muted)">El cliente pagó seguro: la nueva tarifa debe llevar seguro.</p>
         <p v-else-if="insuranceMode === 'absorbed'" class="text-xs text-(--hf-muted)">El seguro lo absorbe la tienda y se mantiene.</p>
+        <p v-if="declaredValueCents !== null" class="text-xs text-(--hf-muted)" data-testid="reselect-declared-value">
+          Valor declarado: <span class="hf-figure">{{ formatCentsMXN(declaredValueCents) }}</span> (se conserva el del pedido).
+        </p>
 
         <p v-if="isQuoting" class="text-sm text-(--hf-muted)" data-testid="reselect-quoting">Cotizando…</p>
 

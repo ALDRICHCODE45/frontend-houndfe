@@ -34,13 +34,13 @@ const quote = { quoteId: 'shq_1', options: [], ownRoute: null, unavailableProvid
 beforeEach(() => vi.clearAllMocks())
 
 describe('useOrderReselection', () => {
-  it('re-quotes the charged order with {} (or the declared value)', async () => {
+  // T7 (handoff 39 §4, L18): the backend reuses the original declared value on {}; the POS never sends one.
+  it('re-quotes the charged order with {} always', async () => {
     api.quote.mockResolvedValue(quote)
     const { composable } = setup()
     expect(await composable.requote()).toEqual({ ok: true, quote })
     expect(api.quote).toHaveBeenCalledWith('sale-1', {})
-    await composable.requote(150000)
-    expect(api.quote).toHaveBeenLastCalledWith('sale-1', { declaredValueCents: 150000 })
+    expect(api.quote).toHaveBeenCalledTimes(1)
   })
 
   it('selects the option with the mandatory reason and refreshes the sale', async () => {

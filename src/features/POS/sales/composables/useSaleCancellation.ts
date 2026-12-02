@@ -24,7 +24,18 @@ declare const useToast: () => {
 
 interface DomainErrorResponse {
   error?: string
+  code?: string
   message?: string
+  details?: { shipmentId?: unknown } | null
+}
+
+export interface SaleCancellationOptions {
+  /**
+   * ODD pos-orders-shipping T7 (handoff 39 §3): the sale has an active carrier label (`409
+   * SHIPMENT_ACTIVE { shipmentId }`); nothing was cancelled. The caller may point at the order
+   * block's «Cancelar guía».
+   */
+  onShipmentActive?: (shipmentId: string | null) => void
 }
 
 /**
@@ -54,8 +65,13 @@ interface DomainErrorResponse {
  * `cancelSale()` resolves to the response on success and to `undefined` on any
  * failure (the toast is already dispatched), so the caller can keep the
  * confirmation modal open for recovery.
+ *
+ * A carrier order with an active label is refused with `409 SHIPMENT_ACTIVE`
+ * (handoff 39 §3): «Primero cancela la guía de este pedido», only the sale is
+ * re-read, and `options.onShipmentActive` lets the caller point at «Cancelar
+ * guía». Every other sale cancels exactly as before.
  */
-export function useSaleCancellation(saleId: MaybeRefOrGetter<string>) {
+export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: SaleCancellationOptions = {}) {
   const queryClient = useQueryClient()
   const tenantId = useSafeTenantId()
   const toast = useToast()
@@ -110,7 +126,22 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>) {
       })
     },
     onError: (error: unknown) => {
-      const code = (error as AxiosError<DomainErrorResponse>)?.response?.data?.error
+      const data = (error as AxiosError<DomainErrorResponse>)?.response?.data
+      const code = data?.error
+
+      if (code === 'SHIPMENT_ACTIVE' || data?.code === 'SHIPMENT_ACTIVE') {
+        // Nothing was cancelled (stock and promotions untouched): re-read only the sale, whose label
+        // state may be newer than the screen.
+        refreshSaleState()
+        toast.add({
+          title: 'Primero cancela la guía de este pedido',
+          description: 'La venta tiene una guía de paquetería activa. Cancélala en el bloque «Pedido» y después cancela la venta.',
+          color: 'warning',
+        })
+        const shipmentId = data?.details?.shipmentId
+        options.onShipmentActive?.(typeof shipmentId === 'string' ? shipmentId : null)
+        return
+      }
 
       if (code === 'RESTOCK_TARGET_HAS_VARIANTS') {
         toast.add({

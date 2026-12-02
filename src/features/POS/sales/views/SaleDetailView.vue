@@ -74,8 +74,23 @@ const sellerSlideoverOpen = ref(false)
 const { isSubmitting } = useDebtPayment(saleId.value)
 // PCA-3: full confirmed-sale cancellation. The composable hard-codes the
 // backend reason (`CUSTOMER_REQUEST`) — the view never chooses one.
-const { cancelSale, isPending: cancellationPending } = useSaleCancellation(saleId)
 const cancelModalOpen = ref(false)
+// ODD pos-orders-shipping T7 (handoff 39 §3): an order with an active carrier label is refused
+// with 409 SHIPMENT_ACTIVE (nothing cancelled). The confirmation closes and a notice points at the
+// order block's «Cancelar guía». Every other sale behaves exactly as before.
+const shipmentGuard = ref<{ shipmentId: string | null } | null>(null)
+const orderBlock = ref<{ revealCancelLabel: () => boolean } | null>(null)
+const { cancelSale, isPending: cancellationPending } = useSaleCancellation(saleId, {
+  onShipmentActive: (shipmentId) => {
+    cancelModalOpen.value = false
+    shipmentGuard.value = { shipmentId }
+  },
+})
+const guardCanReveal = ref(true)
+
+function goToCancelLabel() {
+  guardCanReveal.value = orderBlock.value?.revealCancelLabel() ?? false
+}
 const canCancelSale = computed(
   () => sale.value?.status === SALE_STATUS.CONFIRMED && authStore.userCan('delete', 'Sale'),
 )
@@ -279,6 +294,8 @@ function onSaleAction(key: string) {
 // recover (retry) or dismiss without losing context. The composable owns the
 // success/error toasts and the cache invalidation.
 async function handleConfirmCancellation() {
+  shipmentGuard.value = null
+  guardCanReveal.value = true
   const result = await cancelSale()
   if (result) cancelModalOpen.value = false
 }
@@ -626,7 +643,36 @@ watch(
             class="order-first lg:order-none"
             data-testid="sale-detail-section-order"
           >
+            <div
+              v-if="shipmentGuard && !isCanceled"
+              class="sale-detail-shipment-guard"
+              role="alert"
+              data-testid="sale-cancel-shipment-guard"
+            >
+              <UIcon name="i-lucide-triangle-alert" class="size-5 shrink-0" aria-hidden="true" />
+              <div class="min-w-0 flex-1 space-y-2">
+                <p class="font-semibold">Primero cancela la guía de este pedido</p>
+                <p class="text-sm">
+                  La venta tiene una guía de paquetería activa. Cuando la guía quede cancelada podrás cancelar la venta.
+                </p>
+                <p v-if="!guardCanReveal" class="text-xs" data-testid="sale-cancel-guard-no-action">
+                  La guía no se puede cancelar desde aquí ahora (cancelación o compra en curso, o tu rol no puede). Revisa el bloque «Pedido».
+                </p>
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-arrow-down"
+                  class="min-h-11 sm:min-h-0"
+                  data-testid="sale-cancel-go-to-cancel-label"
+                  @click="goToCancelLabel"
+                >
+                  Ir a «Cancelar guía»
+                </UButton>
+              </div>
+            </div>
             <SaleOrderBlock
+              ref="orderBlock"
               :sale="sale"
               portal-class="hf-theme hf-ui hf-form-overlay sales-detail-portal"
               @collect-balance="debtModalOpen = true"
@@ -794,3 +840,9 @@ watch(
     description="Pide acceso a quien administra tu cuenta."
   />
 </template>
+
+<style scoped>
+/* ODD pos-orders-shipping T7: notice of the sale-cancel guard (409 SHIPMENT_ACTIVE). */
+.sale-detail-shipment-guard { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 16px; padding: 12px 16px; border: 1px solid color-mix(in srgb, var(--hf-warning) 30%, var(--hf-warning-soft)); border-radius: var(--hf-radius-card); background: var(--hf-warning-soft); color: var(--hf-ink); font-size: 14px; }
+.sale-detail-shipment-guard > :first-child, .sale-detail-shipment-guard .font-semibold { color: var(--hf-warning); }
+</style>

@@ -23,7 +23,7 @@ import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
 import { useShippingProviders } from '@/features/shipping/shipping-providers/composables/useShippingProviders'
 import { useInsuranceCommodities, COMMODITY_MIN_QUERY } from '@/features/shipping/shipping-providers/composables/useInsuranceCommodities'
 import { useShippingOrigin } from '@/features/shipping/shipping-settings/composables/useShippingOrigin'
-import { useLabelPurchase, type LabelPurchaseResult } from '../composables/useLabelPurchase'
+import { useLabelPurchase, type CostPair, type LabelPurchaseResult } from '../composables/useLabelPurchase'
 import { useShipmentDocuments } from '../composables/useShipmentDocuments'
 import type { InsuranceBeneficiary, InsuranceCommodity, LabelFormat, PurchaseLabelPayload, Shipment } from '../interfaces/shipments.types'
 import { providerLabel, readOrderDetail } from '../utils/orderFormat'
@@ -112,7 +112,7 @@ const commodityResults = computed(() =>
 
 type Phase = 'form' | 'cost' | 'done' | 'unknown'
 const phase = ref<Phase>('form')
-const costInfo = ref<{ quoted: number; current: number } | null>(null)
+const costInfo = ref<{ quoted: number; current: number; shipping: CostPair | null; insurance: CostPair | null } | null>(null)
 const errorMessage = ref<string | null>(null)
 const errorCode = ref<string | null>(null)
 const balanceDue = ref<number | null>(null)
@@ -234,7 +234,7 @@ function apply(outcome: LabelPurchaseResult) {
       phase.value = 'unknown'
       return
     case 'cost_changed':
-      costInfo.value = { quoted: outcome.quotedCostCents, current: outcome.currentCostCents }
+      costInfo.value = { quoted: outcome.quotedCostCents, current: outcome.currentCostCents, shipping: outcome.shipping, insurance: outcome.insurance }
       phase.value = 'cost'
       return
     case 'balance_due':
@@ -365,6 +365,15 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
             <p class="font-semibold">La tarifa subió</p>
             <p class="text-sm">La tarifa subió de {{ formatCentsMXN(costInfo.quoted) }} a {{ formatCentsMXN(costInfo.current) }}. La diferencia la absorbe la tienda.</p>
             <dl class="label-dialog__sum">
+              <!-- Handoff 39 §7: shipping and insurance are compared separately. -->
+              <div v-if="costInfo.shipping" data-testid="label-cost-shipping">
+                <dt>Envío</dt>
+                <dd class="hf-figure">{{ formatCentsMXN(costInfo.shipping.quotedCents) }} → {{ formatCentsMXN(costInfo.shipping.currentCents) }}</dd>
+              </div>
+              <div v-if="costInfo.insurance" data-testid="label-cost-insurance">
+                <dt>Seguro</dt>
+                <dd class="hf-figure">{{ formatCentsMXN(costInfo.insurance.quotedCents) }} → {{ formatCentsMXN(costInfo.insurance.currentCents) }}</dd>
+              </div>
               <div v-if="shipping.chargeCents !== null">
                 <dt>Cobrado al cliente</dt>
                 <dd class="hf-figure">{{ formatCentsMXN(shipping.chargeCents) }} (sin cambio)</dd>

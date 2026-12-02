@@ -405,7 +405,9 @@ describe('SaleOrderBlock — tracking', () => {
       ),
     })
     expect(wrapper.get('[data-testid="tracking-eta"]').text()).toContain('Entrega estimada: 4 dic')
-    expect(wrapper.get('[data-testid="tracking-checked"]').text()).toContain('Actualizado 1 dic, 11:30')
+    // T7: lastTrackedAt reads as «Actualizado hace …» (full time in the title).
+    expect(wrapper.get('[data-testid="tracking-checked"]').text()).toContain('Actualizado hace 30 min')
+    expect(wrapper.get('[data-testid="tracking-checked"]').attributes('title')).toBe('1 dic, 11:30')
   })
 
   it('«Actualizar rastreo» only with the backend refresh_tracking action; success says so', async () => {

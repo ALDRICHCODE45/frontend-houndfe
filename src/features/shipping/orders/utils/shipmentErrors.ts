@@ -14,7 +14,7 @@
  */
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { orderErrorMessage, REQUOTE_CODES } from '@/features/shipping/pos-order/utils/posOrderErrors'
-import { providerLabel } from './orderFormat'
+import { calendarDateText, providerLabel } from './orderFormat'
 import { labelFormatLabel } from './shipmentFormat'
 
 export interface ShipmentApiError {
@@ -249,6 +249,149 @@ export function reselectErrorMessage(error: Pick<ShipmentApiError, 'status' | 'c
 
 export function reselectNeedsRequote(code: string): boolean {
   return REQUOTE_CODES.has(code)
+}
+
+// ─── «Cancelar guía» (handoff 39 §1, §9) ────────────────────────────────────────────
+
+function providerMessage(details: Record<string, unknown> | null): string | null {
+  return typeof details?.message === 'string' && details.message.trim() ? details.message.trim() : null
+}
+
+const UNCERTAIN_CANCEL = 'No supimos si la cancelación llegó a la paquetería. Revisa tu conexión y usa «Reintentar»: no se cancelará dos veces.'
+
+const CANCEL_MESSAGES: Record<string, string> = {
+  CANCEL_REASON_REQUIRED: 'El motivo lleva de 3 a 200 caracteres.',
+  SHIPMENT_CANCEL_IN_PROGRESS: 'Ya hay una cancelación en curso para esta guía. Actualizamos el pedido.',
+  IDEMPOTENCY_KEY_IN_FLIGHT: 'Todavía estamos procesando la cancelación. Espera un momento y usa «Reintentar».',
+  IDEMPOTENCY_KEY_CONFLICT: 'Esa cancelación ya se envió con otro motivo. Actualizamos el pedido.',
+  IDEMPOTENCY_KEY_REQUIRED: 'No pudimos enviar la cancelación. Intenta de nuevo.',
+  PRODUCTION_PURCHASE_BLOCKED: 'Este ambiente no puede cancelar guías reales.',
+  SHIPMENT_NOT_FOUND: 'No encontramos esta guía. Actualizamos el pedido.',
+  INSUFFICIENT_PERMISSIONS: 'Tu rol no puede cancelar guías.',
+  FORBIDDEN: 'Tu rol no puede cancelar guías.',
+  NETWORK: UNCERTAIN_CANCEL,
+  SERVER_ERROR: UNCERTAIN_CANCEL,
+}
+
+/** Answers after which sending again cannot help: the dialog hides «Cancelar guía». */
+const CANCEL_STOP_CODES: ReadonlySet<string> = new Set([
+  'SHIPMENT_NOT_CANCELLABLE',
+  'SHIPMENT_CANCEL_IN_PROGRESS',
+  'IDEMPOTENCY_KEY_CONFLICT',
+  'PRODUCTION_PURCHASE_BLOCKED',
+  'PROVIDER_NOT_CONNECTED',
+  'PROVIDER_AUTH_FAILED',
+  'SHIPMENT_NOT_FOUND',
+  'INSUFFICIENT_PERMISSIONS',
+  'FORBIDDEN',
+])
+
+export function cancelErrorStops(code: string): boolean {
+  return CANCEL_STOP_CODES.has(code)
+}
+
+/** `provider` = the shipment provider (the 409 does not carry it). */
+export function cancelErrorMessage(code: string, details: Record<string, unknown> | null, provider: string | null): string {
+  const name = providerLabel(provider) ?? 'La paquetería'
+  const message = providerMessage(details)
+  switch (code) {
+    case 'SHIPMENT_NOT_CANCELLABLE':
+      switch (details?.reason) {
+        case 'IN_TRANSIT':
+          return `La paquetería ya tiene el paquete (recolectado o en camino): la guía ya no se puede cancelar.${message ? ` ${name}: ${message}` : ''}`
+        case 'PROVIDER_REFUSED':
+          return message ? `${name} rechazó la cancelación: ${message}` : `${name} rechazó la cancelación.`
+        case 'CANCELLATIONS_DISABLED':
+          return `La cuenta de ${name} no tiene habilitadas las cancelaciones. Actívalas en su panel o pide ayuda a la paquetería.`
+        case 'NOT_PURCHASED':
+          return 'Esta guía no está comprada (compra en curso, incierta o fallida): no hay nada que cancelar. Actualizamos el pedido.'
+        case 'ALREADY_CANCELLED':
+          return 'Esta guía ya estaba cancelada. Actualizamos el pedido.'
+        default:
+          return 'La guía no se puede cancelar en su estado actual. Actualizamos el pedido.'
+      }
+    case 'PROVIDER_ERROR':
+      return `${providerText(details, name)} respondió con un error. No se canceló la guía: usa «Reintentar».`
+    case 'PROVIDER_NOT_CONNECTED':
+      return `${providerText(details, name)} no está conectado. Revisa Envíos → Proveedores.`
+    case 'PROVIDER_AUTH_FAILED':
+      return `${providerText(details, name)} rechazó las credenciales del servidor. Avisa al administrador.`
+    default:
+      return CANCEL_MESSAGES[code] ?? 'No se pudo cancelar la guía. Intenta de nuevo.'
+  }
+}
+
+// ─── «Pedir recolección» (handoff 39 §2, §9) ───────────────────────────────────────────
+
+const UNCERTAIN_PICKUP = 'No supimos si la solicitud llegó a la paquetería. Revisa tu conexión y usa «Reintentar»: no se pedirá dos veces.'
+
+const PICKUP_MESSAGES: Record<string, string> = {
+  IDEMPOTENCY_KEY_IN_FLIGHT: 'Todavía estamos procesando la solicitud. Espera un momento y usa «Reintentar».',
+  IDEMPOTENCY_KEY_CONFLICT: 'Esa solicitud ya se envió con otros datos. Actualizamos el pedido.',
+  IDEMPOTENCY_KEY_REQUIRED: 'No pudimos enviar la solicitud. Intenta de nuevo.',
+  PRODUCTION_PURCHASE_BLOCKED: 'Este ambiente no puede pedir recolecciones reales.',
+  SHIPMENT_NOT_FOUND: 'No encontramos esta guía. Actualizamos el pedido.',
+  INSUFFICIENT_PERMISSIONS: 'Tu rol no puede pedir recolecciones.',
+  FORBIDDEN: 'Tu rol no puede pedir recolecciones.',
+  NETWORK: UNCERTAIN_PICKUP,
+  SERVER_ERROR: UNCERTAIN_PICKUP,
+}
+
+const PICKUP_STOP_CODES: ReadonlySet<string> = new Set([
+  'PICKUP_NOT_AVAILABLE',
+  'PICKUP_ALREADY_REQUESTED',
+  'SHIPMENT_NOT_ACTIVE',
+  'IDEMPOTENCY_KEY_CONFLICT',
+  'PRODUCTION_PURCHASE_BLOCKED',
+  'PROVIDER_NOT_CONNECTED',
+  'PROVIDER_AUTH_FAILED',
+  'SHIPMENT_NOT_FOUND',
+  'INSUFFICIENT_PERMISSIONS',
+  'FORBIDDEN',
+])
+
+export function pickupErrorStops(code: string): boolean {
+  return PICKUP_STOP_CODES.has(code)
+}
+
+function dateText(value: unknown): string | null {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value) ? calendarDateText(value) : null
+}
+
+export function pickupErrorMessage(code: string, details: Record<string, unknown> | null, provider: string | null): string {
+  const name = providerLabel(provider) ?? 'La paquetería'
+  const message = providerMessage(details)
+  const suffix = message ? ` ${name}: ${message}` : ''
+  switch (code) {
+    case 'PICKUP_NOT_AVAILABLE': {
+      const service = [details?.carrier, details?.service].filter((part): part is string => typeof part === 'string' && !!part).join(' ') || 'Este servicio'
+      return `${service} no ofrece recolección desde el punto de venta. Lleva el paquete a una sucursal de la paquetería.${suffix}`
+    }
+    case 'PICKUP_DATE_OUT_OF_RANGE': {
+      const from = dateText(details?.earliestDate)
+      const to = dateText(details?.latestDate)
+      const range = from && to ? ` Elige una fecha del ${from} al ${to}.` : from ? ` Elige una fecha desde el ${from}.` : ''
+      return `La paquetería no recoge en esa fecha u horario.${range}${suffix}`
+    }
+    case 'PICKUP_ALREADY_REQUESTED': {
+      const date = dateText(details?.pickupDate)
+      return `Esta guía ya tiene una recolección pedida${date ? ` para el ${date}` : ''}. Actualizamos el pedido.${suffix}`
+    }
+    case 'SHIPMENT_NOT_ACTIVE':
+      return details?.status === 'CANCEL_REQUESTED'
+        ? 'La guía tiene una cancelación en curso: no se puede pedir recolección.'
+        : 'La guía ya no está activa para pedir recolección. Actualizamos el pedido.'
+    case 'PROVIDER_VALIDATION':
+      return message ? `${providerText(details, name)} rechazó la solicitud: ${message}` : `${providerText(details, name)} rechazó la solicitud.`
+    case 'PROVIDER_ERROR':
+      return `${providerText(details, name)} respondió con un error. No se pidió la recolección: usa «Reintentar».`
+    case 'PROVIDER_NOT_CONNECTED':
+      return `${providerText(details, name)} no está conectado. Revisa Envíos → Proveedores.`
+    case 'PROVIDER_AUTH_FAILED':
+      return `${providerText(details, name)} rechazó las credenciales del servidor. Avisa al administrador.`
+    default:
+      return PICKUP_MESSAGES[code] ?? 'No se pudo pedir la recolección. Intenta de nuevo.'
+  }
 }
 
 // ─── «Actualizar rastreo» (handoff 38 §2) ───────────────────────────────────────

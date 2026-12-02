@@ -11,11 +11,31 @@ export type LabelPurchaseResult =
   | { kind: 'purchased'; shipment: Shipment }
   /** 202: the provider may or may not have made the label. Never retried; a manager reconciles. */
   | { kind: 'unknown'; shipment: Shipment }
-  | { kind: 'cost_changed'; quotedCostCents: number; currentCostCents: number }
+  | {
+      kind: 'cost_changed'
+      /** Totals; `acceptCostCents` must equal `currentCostCents`. */
+      quotedCostCents: number
+      currentCostCents: number
+      /** Handoff 39 §7: shipping vs shipping and insurance vs insurance; `null` when not sent. */
+      shipping: CostPair | null
+      insurance: CostPair | null
+    }
   | { kind: 'balance_due'; openDebtCents: number | null; message: string }
   | { kind: 'error'; code: string; message: string; uncertain: boolean; details: Record<string, unknown> | null }
   /** Nothing was sent (a purchase is in flight, or there is nothing to retry / confirm). */
   | { kind: 'pending' }
+
+export interface CostPair {
+  quotedCents: number
+  currentCents: number
+}
+
+function costPair(value: unknown): CostPair | null {
+  const pair = value as { quotedCents?: unknown; currentCents?: unknown } | null | undefined
+  return pair && typeof pair.quotedCents === 'number' && typeof pair.currentCents === 'number'
+    ? { quotedCents: pair.quotedCents, currentCents: pair.currentCents }
+    : null
+}
 
 interface Attempt {
   key: string
@@ -74,7 +94,7 @@ export function useLabelPurchase(saleId: MaybeRefOrGetter<string>) {
         const current = typeof details?.currentCostCents === 'number' ? details.currentCostCents : null
         if (quoted !== null && current !== null) {
           costChange = { payload: attempt.payload, currentCostCents: current }
-          return { kind: 'cost_changed', quotedCostCents: quoted, currentCostCents: current }
+          return { kind: 'cost_changed', quotedCostCents: quoted, currentCostCents: current, shipping: costPair(details?.shipping), insurance: costPair(details?.insurance) }
         }
       }
       const message = purchaseErrorMessage(code, details)

@@ -51,6 +51,51 @@ export interface ShipmentFailure {
   message: string | null
 }
 
+export interface PickupWindow {
+  from: string
+  to: string
+}
+
+/**
+ * Contract §10.6: pickup rules of the option; the shipment repeats them under `pickup.rules` with the
+ * dates recomputed from the label date. Any field may be missing (Skydropx dates until confirmed).
+ */
+export interface PickupRules {
+  available?: boolean | null
+  requiredAtPurchase?: boolean | null
+  earliestDate?: string | null
+  latestDate?: string | null
+  weekdaysOnly?: boolean | null
+  windows?: PickupWindow[] | null
+}
+
+/** Handoff 39 §6: `null` when no pickup was asked. */
+export interface ShipmentPickup {
+  status: 'REQUESTING' | 'REQUESTED' | 'UNKNOWN' | (string & {}) | null
+  /** `YYYY-MM-DD` (Mexico City calendar). */
+  date: string | null
+  windowFrom: string | null
+  windowTo: string | null
+  /** Envios Perros `folio` / Skydropx `request_number`. */
+  ref: string | null
+  rules?: PickupRules | null
+}
+
+/** Handoff 39 §6: `null` until a cancel is confirmed or pending. The refund goes to the provider balance. */
+export interface ShipmentRefund {
+  status: 'PENDING' | 'REFUNDED' | 'REJECTED' | (string & {})
+  refundedCents: number | null
+}
+
+/** Handoff 39 §6: `null` until a cancel is requested; a refused cancel clears it. */
+export interface ShipmentCancellation {
+  reason: string | null
+  userId: string | null
+  requestedAt: string | null
+  /** `null` while `CANCEL_REQUESTED`. */
+  cancelledAt: string | null
+}
+
 export interface ShipmentReconciliation {
   resolution: 'provider_found' | 'provider_absent' | 'purchased' | 'not_purchased' | (string & {})
   reason: string | null
@@ -81,10 +126,11 @@ export interface Shipment {
   events: ShipmentEvent[]
   purchasedAt: string | null
   createdAt: string | null
-  /**
-   * Last provider pull (poll or manual refresh). Not in the handoff 38 body yet (the backend keeps it
-   * as `lastTrackedAt`); read when present so «Actualizado …» can show it.
-   */
+  /** Handoff 39 §6 (optional so older payloads and fixtures still read). */
+  pickup?: ShipmentPickup | null
+  refund?: ShipmentRefund | null
+  cancellation?: ShipmentCancellation | null
+  /** Last provider pull (poll or manual refresh), even without news (handoff 39 §6). */
   lastTrackedAt?: string | null
 }
 
@@ -96,6 +142,8 @@ export interface RowShipment {
   carrier: string | null
   trackingNumber: string | null
   lastEvent: ShipmentLastEvent | null
+  /** Handoff 39 §6 / L20. */
+  lastTrackedAt?: string | null
 }
 
 export interface CartaPorteInput {
@@ -127,6 +175,30 @@ export interface PurchaseLabelPayload {
 /** `201` bought, `202` uncertain (PURCHASE_UNKNOWN); same body. */
 export interface PurchaseLabelResponse {
   httpStatus: 201 | 202
+  shipment: Shipment
+}
+
+/** `POST /shipments/:id/cancel` body (handoff 39 §1): 3–200 characters. */
+export interface CancelShipmentPayload {
+  reason: string
+}
+
+/** `200` cancelled / `202` cancel requested (uncertain or in review); same body. */
+export interface CancelShipmentResponse {
+  httpStatus: 200 | 202
+  shipment: Shipment
+}
+
+/** `POST /shipments/:id/pickup` body (handoff 39 §2); windows optional, `HH:MM`. */
+export interface PickupRequestPayload {
+  date: string
+  windowFrom?: string
+  windowTo?: string
+}
+
+/** `200` requested / `202` uncertain (`pickup.status: UNKNOWN`); same body. */
+export interface PickupRequestResponse {
+  httpStatus: 200 | 202
   shipment: Shipment
 }
 

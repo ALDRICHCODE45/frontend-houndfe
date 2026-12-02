@@ -56,7 +56,10 @@ describe('useTrackingRefresh', () => {
       ['sales', 'tenant-1', 'confirmed'],
     ])
     expect(result.refreshedAt('shp-1')).toBe('2026-12-02T18:00:00.000Z')
-    expect(result.secondsLeft('shp-1')).toBe(0)
+    // T7 polish: the backend allows one pull a minute, so a success starts the shared 60 s countdown.
+    expect(result.secondsLeft('shp-1')).toBe(60)
+    expect(await result.refresh('shp-1', 'sale-1')).toEqual({ kind: 'cooldown', retryAfterSeconds: 60 })
+    expect(api.refreshTracking).toHaveBeenCalledTimes(1)
   })
 
   it('429 TRACKING_REFRESH_TOO_SOON: counts down from Retry-After and blocks a new call meanwhile', async () => {

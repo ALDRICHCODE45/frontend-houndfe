@@ -151,6 +151,9 @@ const SLICE_ACTIONS: Record<SliceOrderAction, Omit<RowAction, 'key'>> = {
   buy_label: { label: 'Generar guía…', icon: 'i-lucide-file-plus-2' },
   reprint_label: { label: 'Reimprimir guía', icon: 'i-lucide-printer' },
   refresh_tracking: { label: 'Actualizar rastreo', icon: 'i-lucide-refresh-cw' },
+  request_pickup: { label: 'Pedir recolección…', icon: 'i-lucide-calendar-clock' },
+  // Handoff 39 §1: triggers a provider refund; destructive, confirmed in its dialog.
+  cancel_label: { label: 'Cancelar guía…', icon: 'i-lucide-file-x-2', destructive: true },
   reconcile: { label: 'Conciliar…', icon: 'i-lucide-scale' },
   handover: { label: 'Entregar…', icon: 'i-lucide-package-check' },
   collect_balance: { label: 'Cobrar saldo', icon: 'i-lucide-hand-coins' },
@@ -169,6 +172,29 @@ export function orderActionsForSlice(actions: readonly string[] | null | undefin
 
 const nullableString = z.string().nullish().transform((value) => value ?? null)
 const nullableNumber = z.number().nullish().transform((value) => value ?? null)
+
+const PickupRulesSchema = z
+  .object({
+    available: z.boolean().nullish(),
+    requiredAtPurchase: z.boolean().nullish(),
+    earliestDate: nullableString,
+    latestDate: nullableString,
+    weekdaysOnly: z.boolean().nullish(),
+    windows: z
+      .array(z.object({ from: z.string(), to: z.string() }))
+      .nullish()
+      .transform((value) => value ?? null),
+  })
+  .partial()
+
+/** A malformed optional block reads as absent instead of hiding the whole order block. */
+function lenient<T extends z.ZodTypeAny>(schema: T) {
+  return z.unknown().transform((value): z.infer<T> | null => {
+    if (value == null) return null
+    const parsed = schema.safeParse(value)
+    return parsed.success ? (parsed.data as z.infer<T>) : null
+  })
+}
 
 const AdjustmentSchema = z.object({
   kind: z.string(),
@@ -192,8 +218,9 @@ const ShippingSchema = z.object({
   creditCents: nullableNumber,
   insuranceCostCents: nullableNumber,
   insuranceChargedToCustomer: z.boolean().nullish().transform((value) => value ?? null),
-  /** Declared value of the original selection (backend slice 6; absent before). */
+  /** Declared value of the selected quote (handoff 39 §4); display only. */
   declaredValueCents: nullableNumber,
+  pickup: lenient(PickupRulesSchema).optional(),
   computedChargeCents: nullableNumber,
   chargeCents: nullableNumber,
   adjustments: z.array(AdjustmentSchema).nullish().transform((value) => value ?? []),
@@ -269,6 +296,21 @@ const ShipmentSchema = z.object({
   events: z.array(ShipmentEventSchema).nullish().transform((value) => value ?? []),
   purchasedAt: nullableString,
   createdAt: nullableString,
+  // Handoff 39 §6.
+  pickup: lenient(
+    z.object({
+      status: nullableString,
+      date: nullableString,
+      windowFrom: nullableString,
+      windowTo: nullableString,
+      ref: nullableString,
+      rules: lenient(PickupRulesSchema).optional(),
+    }),
+  ).optional(),
+  refund: lenient(z.object({ status: z.string(), refundedCents: nullableNumber })).optional(),
+  cancellation: lenient(
+    z.object({ reason: nullableString, userId: nullableString, requestedAt: nullableString, cancelledAt: nullableString }),
+  ).optional(),
   lastTrackedAt: nullableString,
 })
 

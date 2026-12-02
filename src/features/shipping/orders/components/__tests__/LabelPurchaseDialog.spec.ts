@@ -216,6 +216,29 @@ describe('LabelPurchaseDialog — never buy twice', () => {
     expect(api.purchase.mock.calls[1]![2]).toBe('key-2')
   })
 
+  // T7 (handoff 39 §7): the 409 now splits shipping vs insurance; the confirm shows both.
+  it('a cost increase with the shipping / insurance breakdown shows both lines', async () => {
+    api.purchase.mockRejectedValueOnce(
+      httpError(409, {
+        code: 'SHIPPING_COST_CHANGED',
+        details: {
+          quotedCostCents: 22180,
+          currentCostCents: 24130,
+          shipping: { quotedCents: 17680, currentCents: 19130 },
+          insurance: { quotedCents: 4500, currentCents: 5000 },
+        },
+      }),
+    )
+    mountDialog()
+    await flushPromises()
+    await click('label-purchase-confirm')
+    const panel = q('label-cost-changed').textContent ?? ''
+    expect(q('label-cost-shipping').textContent).toContain('$176.80 → $191.30')
+    expect(q('label-cost-insurance').textContent).toContain('$45.00 → $50.00')
+    expect(panel).toContain('Envío')
+    expect(panel).toContain('Seguro')
+  })
+
   it('declining the cost increase buys nothing', async () => {
     api.purchase.mockRejectedValueOnce(httpError(409, { code: 'SHIPPING_COST_CHANGED', details: { quotedCostCents: 17680, currentCostCents: 19130 } }))
     const wrapper = mountDialog()

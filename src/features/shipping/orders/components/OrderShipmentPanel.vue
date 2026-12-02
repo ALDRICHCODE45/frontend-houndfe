@@ -11,15 +11,20 @@
  * Tracking (handoff 38; design 05 frame 3, design 07 «Rastreo desactualizado»): the provider events
  * newest first (status, description, location, date/time in America/Mexico_City), the last check,
  * the sale's estimated delivery, an EXCEPTION / RETURNED highlight and «Actualizar rastreo» only with
- * the backend `refresh_tracking` action (429 → countdown from Retry-After).
+ * the backend `refresh_tracking` action (429 → countdown from Retry-After; also while
+ * CANCEL_REQUESTED, where it reconciles the cancel).
+ *
+ * After the purchase (handoff 39): «Pedir recolección» (backend `request_pickup`, never once a
+ * pickup was asked, even uncertain) and «Cancelar guía» (backend `cancel_label`, last and red); the
+ * pickup status; the cancel progression CANCEL_REQUESTED → CANCELLED with the refund to the provider
+ * balance. A cancelled label stays visible (history + refund) until the order buys another one.
  */
-import { computed, ref, useId } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
-import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import { useShipmentDocuments } from '../composables/useShipmentDocuments'
 import { useTrackingRefresh } from '../composables/useTrackingRefresh'
 import type { Shipment } from '../interfaces/shipments.types'
-import { businessToday, calendarDateText, providerLabel } from '../utils/orderFormat'
+import { providerLabel } from '../utils/orderFormat'
 import { PURCHASE_UNKNOWN_MESSAGE, purchaseErrorMessage } from '../utils/shipmentErrors'
 import {
   estimatedDeliveryText,
@@ -32,8 +37,10 @@ import {
   shipmentStatusBadge,
   trackingDateTime,
   trackingStaleSince,
+  trackingStaleText,
   trackingTimeline,
 } from '../utils/shipmentFormat'
+import { cancellationSummary, pickupAlreadyAsked, pickupSummary, refundSummary } from '../utils/shipmentLifecycle'
 
 const props = defineProps<{
   shipment: Shipment
@@ -44,12 +51,16 @@ const props = defineProps<{
   estimatedDeliveryAt?: string | null
 }>()
 
-const emit = defineEmits<{ reprint: []; reconcile: [] }>()
+const emit = defineEmits<{ reprint: []; reconcile: []; 'cancel-label': []; 'request-pickup': [] }>()
 
 const documents = useShipmentDocuments()
 const downloadError = ref<string | null>(null)
+const root = ref<HTMLElement | null>(null)
 
 const bought = computed(() => isBoughtShipmentStatus(props.shipment.status))
+const cancelled = computed(() => props.shipment.status === 'CANCELLED')
+/** A label exists or existed: bought, or cancelled (kept as history with its refund). */
+const labelShown = computed(() => bought.value || cancelled.value)
 const uncertain = computed(() => isUncertainShipmentStatus(props.shipment.status))
 const failed = computed(() => props.shipment.status === 'FAILED')
 const badge = computed(() => shipmentStatusBadge(props.shipment.status))
@@ -59,7 +70,32 @@ const canReprint = computed(() => bought.value && props.actions.includes('reprin
 const canReconcile = computed(() => uncertain.value && props.actions.includes('reconcile'))
 const hasPolicy = computed(() => bought.value && !!props.shipment.insurance?.policyAvailable)
 const providerName = computed(() => providerLabel(props.shipment.provider) ?? 'La paquetería')
-const startedAt = computed(() => (props.shipment.createdAt ? formatShortDateTime(props.shipment.createdAt) : null))
+/** Business time zone (T6 polish), like every tracking time. */
+const startedAt = computed(() => trackingDateTime(props.shipment.createdAt))
+
+// ─── Pickup / cancel (handoff 39) ─────────────────────────────────────────────────
+
+const canRequestPickup = computed(
+  () => bought.value && props.actions.includes('request_pickup') && !pickupAlreadyAsked(props.shipment.pickup),
+)
+/** Never offered while a cancel is already out (CANCEL_REQUESTED): `refresh_tracking` reconciles it. */
+const canCancelLabel = computed(
+  () => bought.value && props.shipment.status !== 'CANCEL_REQUESTED' && props.actions.includes('cancel_label'),
+)
+const pickupInfo = computed(() => (labelShown.value ? pickupSummary(props.shipment) : null))
+const cancellation = computed(() => cancellationSummary(props.shipment))
+const refund = computed(() => refundSummary(props.shipment))
+
+/** Scrolls to and focuses «Cancelar guía» (sale-cancel guard, handoff 39 §3); `false` when not offered. */
+function focusCancelLabel(): boolean {
+  const button = root.value?.querySelector<HTMLElement>('[data-testid="shipment-cancel-label"]')
+  if (!button) return false
+  button.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+  button.focus()
+  return true
+}
+
+defineExpose({ focusCancelLabel })
 
 const failureText = computed(() => {
   const failure = props.shipment.failure
@@ -73,7 +109,7 @@ const failureText = computed(() => {
 
 const tracking = useTrackingRefresh()
 const trackingTitleId = useId()
-const refreshOutcome = ref<{ tone: 'status' | 'error'; message: string } | null>(null)
+const refreshOutcome = ref<{ tone: 'status' | 'error'; message: string; tooSoon?: true } | null>(null)
 
 const timeline = computed(() => trackingTimeline(props.shipment.events))
 const hasProviderEvents = computed(() => props.shipment.events.some((event) => event.source === 'POLL' || event.source === 'WEBHOOK'))
@@ -82,14 +118,13 @@ const canRefresh = computed(() => bought.value && props.actions.includes('refres
 const secondsLeft = computed(() => tracking.secondsLeft(props.shipment.id))
 const cooldownText = computed(() => tracking.cooldownText(props.shipment.id))
 const refreshing = computed(() => tracking.isRefreshing(props.shipment.id))
-const checkedAt = computed(() => trackingDateTime(props.shipment.lastTrackedAt ?? tracking.refreshedAt(props.shipment.id)))
-const etaText = computed(() => (props.shipment.status === 'DELIVERED' ? null : estimatedDeliveryText(props.estimatedDeliveryAt)))
+/** `lastTrackedAt` (handoff 39 §6): the last provider check, even without news. */
+const checkedSource = computed(() => props.shipment.lastTrackedAt ?? tracking.refreshedAt(props.shipment.id))
+const checkedAt = computed(() => relativeTimeText(checkedSource.value))
+const checkedTitle = computed(() => trackingDateTime(checkedSource.value) ?? undefined)
+const etaText = computed(() => (props.shipment.status === 'DELIVERED' || cancelled.value ? null : estimatedDeliveryText(props.estimatedDeliveryAt)))
 const staleSince = computed(() => trackingStaleSince(props.shipment))
-const staleText = computed(() => {
-  const since = staleSince.value
-  if (!since) return null
-  return `Último evento recibido ${relativeTimeText(since)} (${calendarDateText(businessToday(new Date(since)))}). La paquetería pudo no reportar todavía.`
-})
+const staleText = computed(() => (staleSince.value ? trackingStaleText(staleSince.value) : null))
 const showEmptyNotice = computed(() => trackable.value && !hasProviderEvents.value && !staleSince.value)
 const formatLine = computed(() => {
   const description = timeline.value.length === 0 ? props.shipment.lastEvent?.description : null
@@ -121,9 +156,14 @@ async function refreshTracking() {
   refreshOutcome.value = null
   const outcome = await tracking.refresh(props.shipment.id, props.saleId || props.shipment.saleId)
   if (outcome.kind === 'refreshed') refreshOutcome.value = { tone: 'status', message: 'Rastreo actualizado.' }
-  else if (outcome.kind === 'too_soon') refreshOutcome.value = { tone: 'status', message: outcome.message }
+  else if (outcome.kind === 'too_soon') refreshOutcome.value = { tone: 'status', message: outcome.message, tooSoon: true }
   else if (outcome.kind === 'error') refreshOutcome.value = { tone: 'error', message: outcome.message }
 }
+
+// T6 polish: the 429 note belongs to its countdown; it goes when the countdown ends.
+watch(secondsLeft, (seconds, previous) => {
+  if (seconds === 0 && previous > 0 && refreshOutcome.value?.tooSoon) refreshOutcome.value = null
+})
 
 async function downloadLabel() {
   downloadError.value = null
@@ -139,8 +179,8 @@ async function downloadPolicy() {
 </script>
 
 <template>
-  <div class="order-shipment" data-testid="order-shipment">
-    <template v-if="bought">
+  <div ref="root" class="order-shipment" data-testid="order-shipment">
+    <template v-if="labelShown">
       <div class="order-shipment__head">
         <div class="min-w-0 flex-1">
           <p class="font-semibold text-(--hf-heading)">{{ serviceText }}</p>
@@ -163,7 +203,38 @@ async function downloadPolicy() {
           <p v-if="trackingAlert.note" class="text-xs text-(--hf-muted)">{{ trackingAlert.note }}</p>
         </div>
       </div>
-      <div v-if="canReprint || hasPolicy || canRefresh" class="order-shipment__actions">
+      <div
+        v-if="cancellation || refund"
+        class="order-shipment__panel"
+        :data-tone="refund?.tone === 'danger' ? 'danger' : cancelled && refund?.tone === 'success' ? 'success' : 'warning'"
+        data-testid="shipment-cancellation"
+        role="status"
+      >
+        <UIcon :name="cancelled ? 'i-lucide-file-x-2' : 'i-lucide-hourglass'" class="size-5 shrink-0" aria-hidden="true" />
+        <div class="min-w-0 flex-1 space-y-1">
+          <p v-if="cancellation" class="font-semibold">{{ cancellation.title }}</p>
+          <p v-if="cancellation?.reason || cancellation?.when" class="text-sm">
+            <template v-if="cancellation.reason">Motivo: {{ cancellation.reason }}</template>
+            <template v-if="cancellation.reason && cancellation.when"> · </template>
+            <span v-if="cancellation.when" class="hf-figure">{{ cancellation.when }}</span>
+          </p>
+          <p v-if="refund" class="text-sm" data-testid="shipment-refund">{{ refund.title }}</p>
+          <p v-if="refund?.note" class="text-xs text-(--hf-muted)">{{ refund.note }}</p>
+          <p v-if="refund" class="text-xs text-(--hf-muted)">El reembolso va al saldo de la paquetería, no al cliente.</p>
+          <p v-if="cancellation?.note" class="text-xs text-(--hf-muted)">{{ cancellation.note }}</p>
+        </div>
+      </div>
+      <div
+        v-if="pickupInfo"
+        class="order-shipment__panel"
+        :data-tone="pickupInfo.tone === 'warning' ? 'warning' : 'info'"
+        data-testid="shipment-pickup"
+        role="status"
+      >
+        <UIcon :name="pickupInfo.tone === 'warning' ? 'i-lucide-circle-help' : 'i-lucide-calendar-check'" class="size-5 shrink-0" aria-hidden="true" />
+        <p class="min-w-0 flex-1 text-sm">{{ pickupInfo.text }}</p>
+      </div>
+      <div v-if="canReprint || hasPolicy || canRefresh || canRequestPickup || canCancelLabel" class="order-shipment__actions">
         <UButton
           v-if="canReprint"
           icon="i-lucide-download"
@@ -216,6 +287,31 @@ async function downloadPolicy() {
         >
           Actualizar rastreo
         </UButton>
+        <UButton
+          v-if="canRequestPickup"
+          icon="i-lucide-calendar-clock"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          class="min-h-11 sm:min-h-0"
+          data-testid="shipment-request-pickup"
+          @click="emit('request-pickup')"
+        >
+          Pedir recolección
+        </UButton>
+        <!-- Design 07: «Cancelar guía» last and in red (it triggers a provider refund). -->
+        <UButton
+          v-if="canCancelLabel"
+          icon="i-lucide-file-x-2"
+          size="sm"
+          color="error"
+          variant="ghost"
+          class="min-h-11 sm:min-h-0"
+          data-testid="shipment-cancel-label"
+          @click="emit('cancel-label')"
+        >
+          Cancelar guía
+        </UButton>
       </div>
       <p v-if="downloadError" class="text-sm font-semibold text-(--hf-danger)" role="alert">{{ downloadError }}</p>
       <div v-if="canRefresh" aria-live="polite" class="order-shipment__refresh">
@@ -234,7 +330,7 @@ async function downloadPolicy() {
       <section class="order-shipment__tracking" data-testid="tracking" :aria-labelledby="trackingTitleId">
         <div class="order-shipment__tracking-head">
           <h4 :id="trackingTitleId" class="text-sm font-semibold text-(--hf-heading)">Rastreo</h4>
-          <span v-if="checkedAt" class="text-xs text-(--hf-muted)" data-testid="tracking-checked">Actualizado {{ checkedAt }}</span>
+          <span v-if="checkedAt" class="text-xs text-(--hf-muted)" :title="checkedTitle" data-testid="tracking-checked">Actualizado {{ checkedAt }}</span>
         </div>
         <p v-if="etaText" class="text-sm" data-testid="tracking-eta">Entrega estimada: <span class="hf-figure">{{ etaText }}</span></p>
         <div v-if="staleText" class="order-shipment__panel" data-tone="warning" data-testid="tracking-stale" role="status">
@@ -300,6 +396,10 @@ async function downloadPolicy() {
 .order-shipment__panel > :first-child, .order-shipment__panel .font-semibold { color: var(--hf-danger); }
 .order-shipment__panel[data-tone='warning'] { border-color: var(--hf-border); background: var(--hf-warning-soft); }
 .order-shipment__panel[data-tone='warning'] > :first-child, .order-shipment__panel[data-tone='warning'] .font-semibold { color: var(--hf-warning); }
+.order-shipment__panel[data-tone='info'] { border-color: var(--hf-border); background: var(--hf-surface-muted); }
+.order-shipment__panel[data-tone='info'] > :first-child { color: var(--hf-active); }
+.order-shipment__panel[data-tone='success'] { border-color: color-mix(in srgb, var(--hf-success) 30%, var(--hf-surface)); background: color-mix(in srgb, var(--hf-success) 12%, var(--hf-surface)); }
+.order-shipment__panel[data-tone='success'] > :first-child, .order-shipment__panel[data-tone='success'] .font-semibold { color: var(--hf-success); }
 .order-shipment__refresh:empty { display: none; }
 .order-shipment__tracking { display: grid; gap: 8px; margin-top: 4px; }
 .order-shipment__tracking-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }

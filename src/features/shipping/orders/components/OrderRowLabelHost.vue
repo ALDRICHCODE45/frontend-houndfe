@@ -3,14 +3,18 @@
  * Label actions from the «Pedidos» row menu (design 04): a row only carries the summary
  * (`order.shipment`, `actions`), so «Generar guía…» and «Conciliar…» load the sale detail (same
  * query as the detail page, so both stay in sync) and open the same dialogs as the order block.
+ * Slice 6: «Pedir recolección…» and «Cancelar guía…» open the same dialogs too, for the newest label.
  */
 import { computed, ref, watch } from 'vue'
 import { useSaleDetail } from '@/features/POS/sales/composables/useSaleDetail'
+import type { OrderRowLabelAction } from '../interfaces/orders.types'
 import { readOrderDetail } from '../utils/orderFormat'
 import { currentShipment, hasActiveShipment } from '../utils/shipmentFormat'
 import { usePosOrderPermissions } from '@/features/shipping/pos-order/composables/usePosOrderPermissions'
 import LabelPurchaseDialog from './LabelPurchaseDialog.vue'
 import OrderReselectDialog from './OrderReselectDialog.vue'
+import PickupRequestDialog from './PickupRequestDialog.vue'
+import ShipmentCancelDialog from './ShipmentCancelDialog.vue'
 import ShipmentReconcileDialog from './ShipmentReconcileDialog.vue'
 
 // useToast is auto-imported by the @nuxt/ui/vite plugin (unplugin-auto-import).
@@ -19,7 +23,7 @@ declare const useToast: () => { add: (options: { title: string; description?: st
 const props = defineProps<{
   open: boolean
   saleId: string
-  action: 'buy_label' | 'reconcile'
+  action: OrderRowLabelAction
   portalClass?: string
 }>()
 
@@ -86,6 +90,23 @@ function update(open: boolean) {
     :open="open && !isError"
     :sale-id="saleId"
     :shipment="shipment"
+    :portal-class="portalClass"
+    @update:open="update"
+  />
+  <ShipmentCancelDialog
+    v-if="action === 'cancel_label' && shipment"
+    :open="open && !isError"
+    :sale-id="saleId"
+    :shipment="shipment"
+    :portal-class="portalClass"
+    @update:open="update"
+  />
+  <PickupRequestDialog
+    v-if="action === 'request_pickup' && shipment"
+    :open="open && !isError"
+    :sale-id="saleId"
+    :shipment="shipment"
+    :shipping="order?.shipping ?? null"
     :portal-class="portalClass"
     @update:open="update"
   />
