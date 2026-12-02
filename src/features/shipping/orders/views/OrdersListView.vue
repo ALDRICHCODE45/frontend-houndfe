@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /**
- * «Pedidos» (design 04, slice 3): sales delivered later — by carrier, own route or store pickup.
- * GET /sales restricted to orders (handoff 36 §4) on the shared AppDataTable, with saved views per
- * task, method and delivery filters, and the ⋮ actions the backend computes per row (only the ones
- * this slice can run: «Entregar…» and «Cobrar saldo»). The whole row opens the sale detail, where
- * the «Pedido» block lives.
+ * «Pedidos» (design 04): sales delivered later — by carrier, own route or store pickup. GET /sales
+ * restricted to orders (handoff 36 §4, 37 §6) on the shared AppDataTable, with saved views per task,
+ * method / guide / delivery filters, carrier + tracking and the last event per row, and the ⋮
+ * actions the backend computes per row (the ones the POS can run: «Generar guía…», «Reimprimir
+ * guía», «Conciliar…», «Entregar…», «Cobrar saldo»). The whole row opens the sale detail, where the
+ * «Pedido» block lives.
  */
 import { computed, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -22,6 +23,9 @@ import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import DebtPaymentModal from '@/features/POS/sales/components/DebtPaymentModal.vue'
 import { extractFolioNumber } from '@/features/POS/sales/utils/saleFolio.utils'
 import OrderHandoverDialog from '../components/OrderHandoverDialog.vue'
+import OrderRowLabelHost from '../components/OrderRowLabelHost.vue'
+import { useShipmentDocuments } from '../composables/useShipmentDocuments'
+import { shipmentCarrierText } from '../utils/shipmentFormat'
 import { createOrdersFiltersSchema } from '../config/ordersFiltersSchema'
 import { useOrdersList } from '../composables/useOrdersList'
 import { ORDERS_DEFAULT_VISIBILITY, ORDERS_VIEWS, useOrdersViews, type OrdersViewId } from '../composables/useOrdersViews'
@@ -36,6 +40,9 @@ import {
   orderStatusBadge,
   overdueLabel,
 } from '../utils/orderFormat'
+
+// useToast is auto-imported by the @nuxt/ui/vite plugin (unplugin-auto-import).
+declare const useToast: () => { add: (options: { title: string; description?: string; color?: 'success' | 'error' | 'warning' }) => void }
 
 const PORTAL = 'hf-theme hf-ui orders-list-portal'
 
@@ -97,6 +104,19 @@ function deliveryText(row: OrderListRow): string | null {
   return pickupBy ? `Recoger antes de ${calendarDateText(pickupBy)}` : 'Sin fecha para recoger'
 }
 
+/** Carrier rows with a shipment: «FedEx» + «Skydropx · 7714 3389 0122». */
+function guideText(row: OrderListRow): { carrier: string; detail: string } | null {
+  const shipment = row.order?.shipment
+  if (methodOf(row) !== 'CARRIER' || !shipment) return null
+  return shipmentCarrierText(shipment)
+}
+
+function lastEventText(row: OrderListRow): { description: string; when: string | null } | null {
+  const event = row.order?.shipment?.lastEvent
+  if (!event?.description) return null
+  return { description: event.description, when: event.occurredAt ? formatShortDateTime(event.occurredAt) : null }
+}
+
 function statusOf(row: OrderListRow): { label: string; tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger'; urgent?: boolean } {
   if (overdue(row) && row.order?.pickupBy) return { label: overdueLabel(row.order.pickupBy, today), tone: 'warning', urgent: true }
   return orderStatusBadge({
@@ -104,6 +124,7 @@ function statusOf(row: OrderListRow): { label: string; tone: 'neutral' | 'info' 
     deliveryStatus: row.deliveryStatus,
     deliveryMethod: methodOf(row),
     hasShipment: row.order?.shipment != null,
+    shipmentStatus: row.order?.shipment?.status ?? null,
   })
 }
 
@@ -115,7 +136,14 @@ const MOBILE: Record<string, TableMobileField<OrderListRow>[]> = {
   method: [{ role: 'lead', icon: (row) => orderMethodIcon(methodOf(row)) }],
   customer: [
     { role: 'primary', value: customerName },
-    { role: 'secondary', value: (row) => `${deliveryText(row) ?? orderMethodLabel(methodOf(row))} · ${folioText(row)}` },
+    {
+      role: 'secondary',
+      value: (row) => {
+        const guide = guideText(row)
+        const lead = deliveryText(row) ?? (guide ? `${guide.carrier} · ${guide.detail}` : orderMethodLabel(methodOf(row)))
+        return `${lead} · ${folioText(row)}`
+      },
+    },
   ],
   orderStatus: [{ role: 'status', value: (row) => statusOf(row).label, tone: (row) => statusOf(row).tone }],
   debtCents: [
@@ -224,6 +252,19 @@ const handoverRow = ref<OrderListRow | null>(null)
 const handoverOpen = ref(false)
 const collectRow = ref<OrderListRow | null>(null)
 const collectOpen = ref(false)
+const labelRow = ref<OrderListRow | null>(null)
+const labelAction = ref<'buy_label' | 'reconcile'>('buy_label')
+const labelOpen = ref(false)
+
+const toast = useToast()
+const documents = useShipmentDocuments()
+
+async function reprint(row: OrderListRow) {
+  const shipmentId = row.order?.shipment?.id
+  if (!shipmentId) return
+  const outcome = await documents.downloadLabel(shipmentId)
+  if (!outcome.ok && outcome.code !== 'PENDING') toast.add({ title: 'No se pudo descargar la guía', description: outcome.message, color: 'error' })
+}
 
 function onRowAction(key: string, row: OrderListRow) {
   if (key === 'handover') {
@@ -232,7 +273,20 @@ function onRowAction(key: string, row: OrderListRow) {
   } else if (key === 'collect_balance') {
     collectRow.value = row
     collectOpen.value = true
+  } else if (key === 'buy_label' || key === 'reconcile') {
+    labelRow.value = row
+    labelAction.value = key
+    labelOpen.value = true
+  } else if (key === 'reprint_label') {
+    void reprint(row)
   }
+}
+
+function collectFromLabel() {
+  const row = labelRow.value
+  if (!row) return
+  collectRow.value = row
+  collectOpen.value = true
 }
 
 const handoverTitle = computed(() => {
@@ -352,11 +406,19 @@ const handoverTitle = computed(() => {
 
             <template #delivery-cell="{ row }">
               <span v-if="deliveryText(row.original)" class="orders-list__delivery">{{ deliveryText(row.original) }}</span>
+              <span v-else-if="guideText(row.original)" class="orders-list__guide">
+                <span class="orders-list__guide-carrier">{{ guideText(row.original)!.carrier }}</span>
+                <span class="orders-list__sub hf-figure">{{ guideText(row.original)!.detail }}</span>
+              </span>
               <span v-else class="text-(--hf-muted)">—</span>
             </template>
 
-            <template #lastEvent-cell>
-              <span class="text-(--hf-muted)">—</span>
+            <template #lastEvent-cell="{ row }">
+              <span v-if="lastEventText(row.original)" class="orders-list__event">
+                <span class="block">{{ lastEventText(row.original)!.description }}</span>
+                <span v-if="lastEventText(row.original)!.when" class="orders-list__sub">{{ lastEventText(row.original)!.when }}</span>
+              </span>
+              <span v-else class="text-(--hf-muted)">—</span>
             </template>
 
             <template #orderStatus-cell="{ row }">
@@ -392,6 +454,15 @@ const handoverTitle = computed(() => {
         :title="handoverTitle"
         :portal-class="`${PORTAL} hf-form-overlay`"
       />
+      <OrderRowLabelHost
+        v-if="labelRow"
+        :key="`${labelRow.id}-${labelAction}`"
+        v-model:open="labelOpen"
+        :sale-id="labelRow.id"
+        :action="labelAction"
+        :portal-class="`${PORTAL} hf-form-overlay`"
+        @collect-balance="collectFromLabel"
+      />
       <!-- DebtPaymentModal binds its sale once, so it remounts per order. -->
       <DebtPaymentModal
         v-if="collectRow"
@@ -420,6 +491,9 @@ const handoverTitle = computed(() => {
 .orders-list__sub { display: block; color: var(--hf-muted); font-size: 12px; white-space: nowrap; }
 .orders-list__method { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
 .orders-list__delivery { font-size: 13px; white-space: normal; }
+.orders-list__guide { display: block; min-width: 0; }
+.orders-list__guide-carrier { display: block; font-size: 13px; font-weight: 600; color: var(--hf-heading); }
+.orders-list__event { display: block; font-size: 13px; white-space: normal; }
 .orders-list__debt { color: var(--hf-warning); font-weight: 600; }
 .orders-list__sort-label { color: var(--hf-muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
 :deep(td[data-slot='td']) { height: 64px; padding-block: 10px; vertical-align: middle; }

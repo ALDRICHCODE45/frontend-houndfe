@@ -1,12 +1,16 @@
 <script setup lang="ts">
 /**
- * «Pedido» block of the sale detail (design 05, slice 3: no label, tracking or cancel yet). Reads
- * the `order` block of GET /sales/:id (handoff 36 §3): method, ship-to address or pickup location,
- * informative pickup date, shipping charge breakdown with the manager's adjustments, delivery
- * state, contact note and the backend actions of this slice («Entregar pedido», «Cobrar saldo»).
+ * «Pedido» block of the sale detail (design 05). Reads the `order` block of GET /sales/:id (handoff
+ * 36 §3, 37 §6): method, ship-to address or pickup location, informative pickup date, shipping
+ * charge breakdown with the manager's adjustments and option changes, delivery state, contact note,
+ * the newest label (OrderShipmentPanel) and the backend actions («Generar guía», «Entregar pedido»,
+ * «Cobrar saldo»; «Reimprimir» / «Conciliar» inside the label panel).
+ *
+ * «Cambiar tarifa» (handoff 37 §2.6) has no backend action: it is offered on a charged CARRIER order
+ * without an active label when the caller has create:Shipment and update:Sale.
  *
  * «Cobrar saldo» is emitted so the page opens its existing payment sheet (POST /sales/:id/payments);
- * the handover dialog lives here.
+ * the handover and label dialogs live here.
  */
 import { computed, ref } from 'vue'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
@@ -14,7 +18,9 @@ import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { formatAddress, type AddressFormatInput } from '@/core/shared/utils/formatAddress'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { extractFolioNumber } from '@/features/POS/sales/utils/saleFolio.utils'
+import { usePosOrderPermissions } from '@/features/shipping/pos-order/composables/usePosOrderPermissions'
 import type { OrderAdjustment } from '../interfaces/orders.types'
+import { currentShipment, hasActiveShipment } from '../utils/shipmentFormat'
 import {
   businessToday,
   calendarDateText,
@@ -29,12 +35,19 @@ import {
   readOrderDetail,
 } from '../utils/orderFormat'
 import OrderHandoverDialog from './OrderHandoverDialog.vue'
+import LabelPurchaseDialog from './LabelPurchaseDialog.vue'
+import LabelReprintDialog from './LabelReprintDialog.vue'
+import OrderReselectDialog from './OrderReselectDialog.vue'
+import OrderShipmentPanel from './OrderShipmentPanel.vue'
+import ShipmentReconcileDialog from './ShipmentReconcileDialog.vue'
 
 interface OrderBlockSale {
   id: string
   status: string
   deliveryStatus: string
   debtCents: number
+  totalCents?: number | null
+  shippingChargeCents?: number | null
   folio?: string | null
   customer?: { name: string } | null
   shippingAddress?: AddressFormatInput | null
@@ -53,8 +66,15 @@ const method = computed(() => order.value?.deliveryMethod ?? '')
 const isPickup = computed(() => method.value === 'STORE_PICKUP')
 const today = businessToday()
 
+const shipment = computed(() => (method.value === 'CARRIER' ? currentShipment(order.value?.shipments) : null))
+
 const statusBadge = computed(() =>
-  orderStatusBadge({ status: props.sale.status, deliveryStatus: props.sale.deliveryStatus, deliveryMethod: method.value }),
+  orderStatusBadge({
+    status: props.sale.status,
+    deliveryStatus: props.sale.deliveryStatus,
+    deliveryMethod: method.value,
+    shipmentStatus: shipment.value?.status ?? null,
+  }),
 )
 
 const shipTo = computed(() => {
@@ -90,10 +110,13 @@ const insuranceNote = computed(() =>
   shipping.value?.insuranceChargedToCustomer === false ? 'lo absorbe la tienda' : 'cobrado al cliente',
 )
 const chargeAdjustments = computed(() =>
-  (shipping.value?.adjustments ?? []).filter((row) => row.kind === 'CHARGE' && row.newCents !== null),
+  (shipping.value?.adjustments ?? []).filter(
+    (row) => (row.kind === 'CHARGE' && row.newCents !== null) || row.kind === 'OPTION_CHANGE',
+  ),
 )
 function adjustmentText(row: OrderAdjustment): string {
-  const parts = [`${formatCentsMXN(row.previousCents ?? 0)} → ${formatCentsMXN(row.newCents ?? 0)}`]
+  // An option change keeps the charge (handoff 37 §2.6): only the reason and who.
+  const parts = row.kind === 'OPTION_CHANGE' ? ['cobro sin cambio'] : [`${formatCentsMXN(row.previousCents ?? 0)} → ${formatCentsMXN(row.newCents ?? 0)}`]
   if (row.reason) parts.push(row.reason)
   if (row.userName) parts.push(row.userName)
   return parts.join(' · ')
@@ -104,8 +127,32 @@ const contactWarning = computed(
   () => method.value === 'CARRIER' && !!contact.value?.usesStoreEmail && !contact.value.storeEmailConfigured,
 )
 
-const actions = computed(() => orderActionsForSlice(order.value?.actions))
+const permissions = usePosOrderPermissions()
+const BAR_ACTIONS: ReadonlySet<string> = new Set(['buy_label', 'handover', 'collect_balance'])
+const ACTION_LABELS: Record<string, string> = { buy_label: 'Generar guía', handover: 'Entregar pedido' }
+const canReselect = computed(
+  () =>
+    props.sale.status === 'CONFIRMED' &&
+    props.sale.deliveryStatus === 'PENDING' &&
+    method.value === 'CARRIER' &&
+    !!shipping.value &&
+    !hasActiveShipment(order.value?.shipments) &&
+    permissions.canCreateShipment.value &&
+    permissions.canUseOrders.value,
+)
+const actions = computed(() => {
+  const list = orderActionsForSlice(order.value?.actions)
+    .filter((action) => BAR_ACTIONS.has(action.key))
+    .map((action) => ({ key: action.key as string, icon: action.icon, label: ACTION_LABELS[action.key] ?? action.label }))
+  if (canReselect.value) list.push({ key: 'reselect', icon: 'i-lucide-repeat', label: 'Cambiar tarifa' })
+  return list
+})
+const backendActions = computed(() => order.value?.actions ?? [])
 const handoverOpen = ref(false)
+const purchaseOpen = ref(false)
+const reprintOpen = ref(false)
+const reconcileOpen = ref(false)
+const reselectOpen = ref(false)
 const handoverTitle = computed(() => {
   const folio = props.sale.folio ? `Venta ${extractFolioNumber(props.sale.folio)}` : 'Venta'
   return props.sale.customer?.name ? `${folio} · ${props.sale.customer.name}` : folio
@@ -114,6 +161,8 @@ const handoverTitle = computed(() => {
 function runAction(key: string) {
   if (key === 'handover') handoverOpen.value = true
   else if (key === 'collect_balance') emit('collect-balance')
+  else if (key === 'buy_label') purchaseOpen.value = true
+  else if (key === 'reselect') reselectOpen.value = true
 }
 </script>
 
@@ -208,7 +257,7 @@ function runAction(key: string) {
         class="sale-order-block__charge"
         data-testid="order-adjustment"
       >
-        <dt>Ajuste del cobro</dt>
+        <dt>{{ row.kind === 'OPTION_CHANGE' ? 'Cambio de tarifa' : 'Ajuste del cobro' }}</dt>
         <dd class="text-right">{{ adjustmentText(row) }}</dd>
       </div>
       <div v-if="shipping.chargeCents !== null" class="sale-order-block__charge sale-order-block__charge--total">
@@ -216,6 +265,14 @@ function runAction(key: string) {
         <dd class="hf-figure">{{ formatCentsMXN(shipping.chargeCents) }}</dd>
       </div>
     </dl>
+
+    <OrderShipmentPanel
+      v-if="shipment"
+      :shipment="shipment"
+      :actions="backendActions"
+      @reprint="reprintOpen = true"
+      @reconcile="reconcileOpen = true"
+    />
 
     <div v-if="actions.length > 0" class="sale-order-block__actions">
       <UButton
@@ -230,7 +287,7 @@ function runAction(key: string) {
         :data-testid="`order-action-${action.key}`"
         @click="runAction(action.key)"
       >
-        {{ action.key === 'handover' ? 'Entregar pedido' : action.label }}
+        {{ action.label }}
       </UButton>
     </div>
 
@@ -240,6 +297,35 @@ function runAction(key: string) {
       :sale-id="sale.id"
       :open-debt-cents="Math.max(0, sale.debtCents)"
       :title="handoverTitle"
+      :portal-class="portalClass"
+    />
+    <LabelPurchaseDialog
+      v-if="backendActions.includes('buy_label') || purchaseOpen"
+      v-model:open="purchaseOpen"
+      :sale="sale"
+      :can-reselect="canReselect"
+      :portal-class="portalClass"
+      @collect-balance="emit('collect-balance')"
+      @reselect="reselectOpen = true"
+    />
+    <LabelReprintDialog
+      v-if="shipment && (backendActions.includes('reprint_label') || reprintOpen)"
+      v-model:open="reprintOpen"
+      :shipment="shipment"
+      :portal-class="portalClass"
+    />
+    <ShipmentReconcileDialog
+      v-if="shipment && (backendActions.includes('reconcile') || reconcileOpen)"
+      v-model:open="reconcileOpen"
+      :sale-id="sale.id"
+      :shipment="shipment"
+      :portal-class="portalClass"
+    />
+    <!-- Kept mounted while open: a saved change refreshes the sale under the dialog. -->
+    <OrderReselectDialog
+      v-if="canReselect || reselectOpen"
+      v-model:open="reselectOpen"
+      :sale="sale"
       :portal-class="portalClass"
     />
   </HfSectionCard>

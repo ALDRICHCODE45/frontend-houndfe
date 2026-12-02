@@ -21,6 +21,15 @@ export interface ShippingProviderCapabilities {
   webhooks: boolean
 }
 
+/**
+ * Label formats per provider (handoff 37 §3, slice 4). `reprint: "any"` (Envíos Perros) downloads a
+ * bought label in either format; `"purchased_only"` (Skydropx) only in the format it was bought in.
+ */
+export interface ShippingProviderLabelFormats {
+  purchase: Array<'thermal_4x6' | 'letter' | (string & {})>
+  reprint: 'any' | 'purchased_only' | (string & {})
+}
+
 export interface ShippingProviderBalance {
   amountCents: number
   currency: string
@@ -32,6 +41,8 @@ export interface ShippingProviderInfo {
   status: ShippingProviderStatus
   environment: ShippingProviderEnvironment | null
   capabilities: ShippingProviderCapabilities
+  /** Slice 4; absent on older payloads. */
+  labelFormats?: ShippingProviderLabelFormats | null
   webhookConfigured: boolean
   /** Only with `withBalance=true`; `null` without it, on failure or when the provider does not report it. */
   balance: ShippingProviderBalance | null
@@ -55,5 +66,11 @@ export interface ShippingLocations {
   municipality: string
   /** `[]` for an unknown zip code (200). */
   neighborhoods: string[]
+  source: string
+}
+
+/** `GET /shipping/insurance/commodities?q=` (handoff 35 §6): Envíos Perros insurance catalog. */
+export interface InsuranceCommoditiesResponse {
+  commodities: Array<{ id: number; description: string; category?: string | null }>
   source: string
 }

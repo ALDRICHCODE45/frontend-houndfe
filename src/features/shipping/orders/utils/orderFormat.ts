@@ -7,6 +7,7 @@ import { z } from 'zod'
 import type { RowAction } from '@/core/shared/components/RowActionsMenu.vue'
 import type { StatusBadgeTone } from '@/core/shared/utils/badge.utils'
 import type { OrderDetailBlock, SliceOrderAction } from '../interfaces/orders.types'
+import type { Shipment } from '../interfaces/shipments.types'
 
 export const BUSINESS_TIME_ZONE = 'America/Mexico_City'
 
@@ -92,14 +93,17 @@ export interface OrderStatusBadge {
 }
 
 /**
- * The delivery state of an order in words. Slice 3 has no shipments: a pending carrier order is
- * «Sin guía». «Entregado» only when the backend says DELIVERED.
+ * The delivery state of an order in words. «Entregado» only when the backend says DELIVERED. A
+ * pending carrier order reads by its newest shipment (handoff 37): none or only a failed/cancelled
+ * one → «Sin guía»; buying → «Comprando»; uncertain → «Resultado incierto»; bought → «Guía activa».
  */
 export function orderStatusBadge(input: {
   status: string
   deliveryStatus: string
   deliveryMethod: string
   hasShipment?: boolean
+  /** Status of the newest shipment (slice 4); omitted / `null` when none. */
+  shipmentStatus?: string | null
 }): OrderStatusBadge {
   if (input.status === 'CANCELED') return { label: 'Cancelado', tone: 'neutral' }
   if (input.deliveryStatus === 'DELIVERED') return { label: 'Entregado', tone: 'success' }
@@ -107,13 +111,32 @@ export function orderStatusBadge(input: {
     return { label: input.deliveryMethod === 'OWN_ROUTE' ? 'En ruta' : 'Enviado', tone: 'info' }
   }
   if (input.deliveryMethod === 'STORE_PICKUP') return { label: 'Por entregar', tone: 'info' }
-  if (input.deliveryMethod === 'CARRIER' && !input.hasShipment) return { label: 'Sin guía', tone: 'warning' }
+  if (input.deliveryMethod === 'CARRIER') {
+    switch (input.shipmentStatus) {
+      case 'PURCHASING':
+        return { label: 'Comprando', tone: 'info' }
+      case 'PURCHASE_UNKNOWN':
+        return { label: 'Resultado incierto', tone: 'danger' }
+      case 'FAILED':
+      case 'CANCELLED':
+        return { label: 'Sin guía', tone: 'warning' }
+      case null:
+      case undefined:
+        if (!input.hasShipment) return { label: 'Sin guía', tone: 'warning' }
+        break
+      default:
+        return { label: 'Guía activa', tone: 'info' }
+    }
+  }
   return { label: 'Pendiente', tone: 'warning' }
 }
 
 // ─── Actions ───────────────────────────────────────────────────────────────────
 
 const SLICE_ACTIONS: Record<SliceOrderAction, Omit<RowAction, 'key'>> = {
+  buy_label: { label: 'Generar guía…', icon: 'i-lucide-file-plus-2' },
+  reprint_label: { label: 'Reimprimir guía', icon: 'i-lucide-printer' },
+  reconcile: { label: 'Conciliar…', icon: 'i-lucide-scale' },
   handover: { label: 'Entregar…', icon: 'i-lucide-package-check' },
   collect_balance: { label: 'Cobrar saldo', icon: 'i-lucide-hand-coins' },
 }
@@ -182,6 +205,66 @@ const PickupLocationSchema = z.object({
   location: z.unknown().optional(),
 })
 
+const ShipmentEventSchema = z.object({
+  status: z.string(),
+  description: nullableString,
+  occurredAt: nullableString,
+  location: nullableString,
+  source: z.string().nullish().transform((value) => value ?? 'SYSTEM'),
+})
+
+const ShipmentSchema = z.object({
+  id: z.string(),
+  saleId: z.string().nullish().transform((value) => value ?? ''),
+  provider: z.string().nullish().transform((value) => value ?? ''),
+  carrier: nullableString,
+  service: nullableString,
+  trackingNumber: nullableString,
+  trackingUrl: nullableString,
+  status: z.string(),
+  labelFormat: nullableString,
+  labelAvailable: z.boolean().nullish().transform((value) => value ?? false),
+  quotedCostCents: nullableNumber,
+  costCents: nullableNumber,
+  insurance: z
+    .object({
+      declaredValueCents: nullableNumber,
+      costCents: nullableNumber,
+      policyNumber: nullableString,
+      policyAvailable: z.boolean().nullish().transform((value) => value ?? false),
+    })
+    .nullish()
+    .transform((value) => value ?? null),
+  failure: z
+    .object({ code: z.string(), message: nullableString })
+    .nullish()
+    .transform((value) => value ?? null),
+  reconciliation: z
+    .object({ resolution: z.string(), reason: nullableString, userId: nullableString, at: nullableString })
+    .nullish()
+    .transform((value) => value ?? null),
+  lastEvent: z
+    .object({ status: z.string(), description: nullableString, occurredAt: nullableString })
+    .nullish()
+    .transform((value) => value ?? null),
+  labelUrl: nullableString,
+  insurancePolicyUrl: nullableString,
+  events: z.array(ShipmentEventSchema).nullish().transform((value) => value ?? []),
+  purchasedAt: nullableString,
+  createdAt: nullableString,
+})
+
+/** Shipments that do not decode are dropped one by one, so a new field never hides the block. */
+const ShipmentsSchema = z
+  .array(z.unknown())
+  .nullish()
+  .transform((value): Shipment[] =>
+    (value ?? []).flatMap((raw) => {
+      const parsed = ShipmentSchema.safeParse(raw)
+      return parsed.success ? [parsed.data as Shipment] : []
+    }),
+  )
+
 const OrderDetailSchema = z.object({
   deliveryMethod: z.string(),
   pickupBy: nullableString,
@@ -196,6 +279,7 @@ const OrderDetailSchema = z.object({
     .transform((value) => value ?? null),
   pickupLocation: PickupLocationSchema.nullish().transform((value) => value ?? null),
   shipping: ShippingSchema.nullish().transform((value) => value ?? null),
+  shipments: ShipmentsSchema,
   actions: z.array(z.string()).nullish().transform((value) => value ?? []),
 })
 

@@ -1,12 +1,14 @@
+import type { RowShipment, Shipment, ShipmentStatusFilter } from './shipments.types'
+
 /**
- * «Pedidos» wire shapes (backend handoff 36, slice 3; contract §3, §5.1, §10.3–§10.5, §11.1).
+ * «Pedidos» wire shapes (backend handoff 36, slice 3; handoff 37, slice 4; contract §3, §5.1, §10.3–§10.5, §11.1).
  * Read as the backend sends them; unknown codes stay strings so a value added by a later slice
  * still renders (and an unknown action is simply not offered).
  */
 
 export type OrderDeliveryMethod = 'CARRIER' | 'OWN_ROUTE' | 'STORE_PICKUP'
 
-/** Backend-computed actions. Slice 3 only sends `handover` and `collect_balance`. */
+/** Backend-computed actions (state + caller permissions). */
 export type OrderAction =
   | 'handover'
   | 'collect_balance'
@@ -17,8 +19,8 @@ export type OrderAction =
   | 'refresh_tracking'
   | 'reconcile'
 
-/** The actions this slice can run; any other is hidden until its slice ships. */
-export type SliceOrderAction = Extract<OrderAction, 'handover' | 'collect_balance'>
+/** The actions the POS can run today (slices 3–4); any other is hidden until its slice ships. */
+export type SliceOrderAction = Extract<OrderAction, 'handover' | 'collect_balance' | 'buy_label' | 'reprint_label' | 'reconcile'>
 
 /** `order` on each GET /sales row (§4); `null` for counter and bot sales. */
 export interface OrderRowBlock {
@@ -26,8 +28,8 @@ export interface OrderRowBlock {
   /** `YYYY-MM-DD`, STORE_PICKUP only (informative). */
   pickupBy: string | null
   openDebtCents: number
-  /** Always `null` in slice 3. */
-  shipment: unknown
+  /** The newest shipment (slice 4), `null` when none. */
+  shipment: RowShipment | null
   actions: (OrderAction | (string & {}))[]
 }
 
@@ -59,8 +61,8 @@ export interface OrdersListParams {
   /** CSV of methods, or `ANY` (= every order). */
   deliveryMethod: string
   deliveryStatus?: string
-  /** Slice 3 accepts only `NONE`. */
-  shipmentStatus?: 'NONE'
+  /** CSV of shipment statuses (OR-ed, handoff 37 §6). */
+  shipmentStatus?: ShipmentStatusFilter | (string & {})
   pickupOverdue?: boolean
   status?: string
   paymentStatus?: string
@@ -132,6 +134,8 @@ export interface OrderDetailBlock {
   contact: OrderContact | null
   pickupLocation: PickupLocation | null
   shipping: OrderShipping | null
+  /** CARRIER orders: every shipment, newest first (handoff 37 §6); `[]` otherwise. */
+  shipments: Shipment[]
   actions: (OrderAction | (string & {}))[]
 }
 

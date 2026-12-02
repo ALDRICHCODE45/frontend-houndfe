@@ -1,8 +1,8 @@
 import { defineFiltersSchema, filter } from '@/core/shared/data-table-filters'
 
 /**
- * Filters of «Pedidos» (design 04): method and delivery state. The guide state («Guía») arrives with
- * shipments in slice 4; until then «Sin guía» is a saved view (shipmentStatus=NONE).
+ * Filters of «Pedidos» (design 04): method, guide state (GET /sales `shipmentStatus`, handoff 37 §6;
+ * carrier orders only) and delivery state.
  */
 export function createOrdersFiltersSchema() {
   return defineFiltersSchema([
@@ -14,6 +14,19 @@ export function createOrdersFiltersSchema() {
         { value: 'CARRIER', label: 'Paquetería' },
         { value: 'OWN_ROUTE', label: 'Reparto propio' },
         { value: 'STORE_PICKUP', label: 'Recoger en tienda' },
+      ],
+    }),
+    filter.multiEnum({
+      id: 'shipmentStatus',
+      label: 'Guía',
+      param: 'shipmentStatus',
+      options: [
+        { value: 'NONE', label: 'Sin guía' },
+        { value: 'PURCHASING', label: 'Comprando' },
+        { value: 'PURCHASE_UNKNOWN', label: 'Resultado incierto' },
+        { value: 'ACTIVE', label: 'Activa' },
+        { value: 'DELIVERED', label: 'Entregada' },
+        { value: 'CANCELLED', label: 'Cancelada' },
       ],
     }),
     filter.multiEnum({

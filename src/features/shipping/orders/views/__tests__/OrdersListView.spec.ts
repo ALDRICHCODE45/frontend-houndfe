@@ -49,8 +49,8 @@ const carrierRow: OrderListRow = {
   debtCents: 0,
   confirmedAt: '2026-12-01T18:46:00.000Z',
   customer: { id: 'c-2', name: 'Mariana López Ortega' },
-  // A later slice's action must never reach the menu in slice 3.
-  order: { deliveryMethod: 'CARRIER', pickupBy: null, openDebtCents: 0, shipment: null, actions: ['buy_label'] },
+  // A later slice's action (cancel_shipment, slice 6) must never reach the menu.
+  order: { deliveryMethod: 'CARRIER', pickupBy: null, openDebtCents: 0, shipment: null, actions: ['buy_label', 'cancel_shipment'] },
 }
 
 const state = {
@@ -91,6 +91,16 @@ vi.mock('../../composables/useOrdersList', () => ({
   },
 }))
 
+const docs = vi.hoisted(() => ({ downloadLabel: vi.fn(), downloadPolicy: vi.fn() }))
+vi.mock('../../composables/useShipmentDocuments', async () => {
+  const { ref } = await import('vue')
+  return { useShipmentDocuments: () => ({ ...docs, downloading: ref(null) }) }
+})
+vi.mock('@nuxt/ui/composables/useToast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@nuxt/ui/composables/useToast')>()),
+  useToast: () => ({ add: vi.fn() }),
+}))
+
 const ROW_MENU = 'button[aria-haspopup="menu"]:not([aria-label^="Opciones de la columna"])'
 
 const mounted: VueWrapper[] = []
@@ -103,6 +113,7 @@ function mountList() {
         DataTablePagination: { template: '<div data-testid="pagination" />' },
         DataTableFilters: true,
         OrderHandoverDialog: { props: ['open', 'saleId', 'openDebtCents'], template: '<div data-testid="handover-dialog-stub" :data-open="String(open)" :data-sale="saleId" :data-debt="openDebtCents" />' },
+        OrderRowLabelHost: { props: ['open', 'saleId', 'action'], template: '<div data-testid="label-host-stub" :data-open="String(open)" :data-sale="saleId" :data-action="action" />' },
         DebtPaymentModal: { props: ['open', 'saleId', 'debtCents'], template: '<div data-testid="debt-modal-stub" :data-open="String(open)" :data-sale="saleId" :data-debt="debtCents" />' },
       },
     },
@@ -133,7 +144,7 @@ describe('OrdersListView — page', () => {
     await flushPromises()
     expect(wrapper.get('h1').text()).toBe('Pedidos')
     const tabs = wrapper.findAll('[role="tab"]').map((tab) => tab.text())
-    expect(tabs).toEqual(['Todos', 'Sin guía', 'Recoger vencidos', 'Por cobrar'])
+    expect(tabs).toEqual(['Todos', 'Sin guía', 'En camino', 'Por conciliar', 'Recoger vencidos', 'Por cobrar'])
   })
 
   it('switching a view hands its id to the list query', async () => {
@@ -210,14 +221,16 @@ describe('OrdersListView — rows', () => {
     expect(push).toHaveBeenCalledWith('/pos/ventas/sale-1')
   })
 
-  it('renders a ⋮ menu only for rows with actions of this slice', async () => {
-    state.data.value = [pickupRow, carrierRow]
+  it('renders a ⋮ menu only for rows with actions the POS can run', async () => {
+    const counterLike = { ...carrierRow, id: 'sale-9', order: { ...carrierRow.order!, actions: ['cancel_shipment'] } }
+    state.data.value = [pickupRow, carrierRow, counterLike]
     const wrapper = mountList()
     await flushPromises()
     const rows = wrapper.findAll('tbody tr')
     expect(rows[0]!.findAll(ROW_MENU)).toHaveLength(1)
-    // buy_label is slice 4: no menu at all.
-    expect(rows[1]!.findAll(ROW_MENU)).toHaveLength(0)
+    expect(rows[1]!.findAll(ROW_MENU)).toHaveLength(1)
+    // cancel_shipment is slice 6: no menu at all.
+    expect(rows[2]!.findAll(ROW_MENU)).toHaveLength(0)
   })
 
   it('«Entregar…» opens the handover dialog and «Cobrar saldo» the existing payment sheet', async () => {
@@ -245,5 +258,86 @@ describe('OrdersListView — rows', () => {
     expect(debt.attributes('data-open')).toBe('true')
     expect(debt.attributes('data-sale')).toBe('sale-1')
     expect(debt.attributes('data-debt')).toBe('152600')
+  })
+})
+
+// ─── T5 (S4, S11): shipments in the list (handoff 37 §6) ───────────────────────
+
+const activeRow: OrderListRow = {
+  ...carrierRow,
+  id: 'sale-3',
+  customer: { id: 'c-3', name: 'Ricardo Sánchez Vega' },
+  order: {
+    deliveryMethod: 'CARRIER', pickupBy: null, openDebtCents: 0,
+    shipment: { id: 'shp-3', status: 'PURCHASED', provider: 'SKYDROPX', carrier: 'FedEx', trackingNumber: '771433890122', lastEvent: { status: 'PURCHASED', description: 'Guía generada', occurredAt: '2026-12-01T16:00:00.000Z' } },
+    actions: ['reprint_label'],
+  },
+}
+const unknownRow: OrderListRow = {
+  ...carrierRow,
+  id: 'sale-4',
+  customer: { id: 'c-4', name: 'Clínica Veterinaria Patitas' },
+  order: {
+    deliveryMethod: 'CARRIER', pickupBy: null, openDebtCents: 0,
+    shipment: { id: 'shp-4', status: 'PURCHASE_UNKNOWN', provider: 'SKYDROPX', carrier: 'DHL', trackingNumber: null, lastEvent: null },
+    actions: ['reconcile'],
+  },
+}
+
+async function openMenu(wrapper: VueWrapper, rowIndex: number) {
+  await wrapper.findAll('tbody tr')[rowIndex]!.get(ROW_MENU).trigger('click')
+  await flushPromises()
+  return [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+}
+
+describe('OrdersListView — shipments', () => {
+  it('shows carrier + tracking, the last event and the guide status per row', async () => {
+    state.data.value = [activeRow, unknownRow, carrierRow]
+    const wrapper = mountList()
+    await flushPromises()
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows[0]!.text()).toContain('FedEx')
+    expect(rows[0]!.text()).toContain('Skydropx · 771433890122')
+    expect(rows[0]!.text()).toContain('Guía generada')
+    expect(rows[0]!.text()).toContain('Guía activa')
+    expect(rows[1]!.text()).toContain('Resultado incierto')
+    expect(rows[2]!.text()).toContain('Sin guía')
+  })
+
+  it('«Generar guía…» opens the label host for that sale', async () => {
+    state.data.value = [carrierRow]
+    const wrapper = mountList()
+    await flushPromises()
+    const items = await openMenu(wrapper, 0)
+    expect(items.map((item) => item.textContent?.trim())).toEqual(['Generar guía…'])
+    items[0]!.click()
+    await flushPromises()
+    const host = wrapper.get('[data-testid="label-host-stub"]')
+    expect(host.attributes('data-open')).toBe('true')
+    expect(host.attributes('data-sale')).toBe('sale-2')
+    expect(host.attributes('data-action')).toBe('buy_label')
+  })
+
+  it('«Conciliar…» opens the label host in reconcile mode', async () => {
+    state.data.value = [unknownRow]
+    const wrapper = mountList()
+    await flushPromises()
+    const items = await openMenu(wrapper, 0)
+    expect(items.map((item) => item.textContent?.trim())).toEqual(['Conciliar…'])
+    items[0]!.click()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="label-host-stub"]').attributes('data-action')).toBe('reconcile')
+  })
+
+  it('«Reimprimir guía» downloads the label in its bought format', async () => {
+    docs.downloadLabel.mockResolvedValue({ ok: true })
+    state.data.value = [activeRow]
+    const wrapper = mountList()
+    await flushPromises()
+    const items = await openMenu(wrapper, 0)
+    expect(items.map((item) => item.textContent?.trim())).toEqual(['Reimprimir guía'])
+    items[0]!.click()
+    await flushPromises()
+    expect(docs.downloadLabel).toHaveBeenCalledWith('shp-3')
   })
 })

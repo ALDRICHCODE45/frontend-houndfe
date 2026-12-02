@@ -20,6 +20,18 @@ export function etaText(etaDays: number | null | undefined): string {
   return etaDays === 1 ? '1 día' : `${etaDays} días`
 }
 
+/**
+ * Why an option cannot be bought (handoff 37 §2.3): Envíos Perros «Económica con Recolección»
+ * (PaqueteExpress / TresGuerras) needs the pickup scheduled at purchase, which v1 cannot send
+ * (422 PICKUP_REQUIRED_AT_PURCHASE). `null` when the option can be bought.
+ */
+export function optionPurchaseBlockReason(option: { pickup?: OptionPickup | null }): string | null {
+  if (option.pickup?.requiredAtPurchase) {
+    return 'Pide agendar la recolección al comprar la guía y todavía no se puede desde el punto de venta. Elige otra tarifa.'
+  }
+  return null
+}
+
 export function pickupText(pickup: OptionPickup | null | undefined): string {
   if (!pickup || !pickup.available) return 'Sin recolección'
   if (pickup.requiredAtPurchase) return 'Se agenda al comprar'

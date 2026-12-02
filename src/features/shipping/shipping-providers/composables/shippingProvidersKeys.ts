@@ -3,4 +3,5 @@ export const shippingProvidersKeys = {
   all: ['shipping-providers'] as const,
   providers: (withBalance: boolean) => ['shipping-providers', 'status', { withBalance }] as const,
   locations: (zipCode: string) => ['shipping-providers', 'locations', zipCode] as const,
+  commodities: (q: string) => ['shipping-providers', 'insurance-commodities', q] as const,
 }

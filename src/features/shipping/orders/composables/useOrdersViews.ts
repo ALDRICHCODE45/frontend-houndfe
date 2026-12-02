@@ -12,18 +12,21 @@ import type { ServerTableParams } from '@/core/shared/types/table.types'
 import type { OrdersListParams } from '../interfaces/orders.types'
 
 /**
- * Saved views of «Pedidos» (design 04), only the ones the backend supports in slice 3. «En camino»
- * and «Por conciliar» need shipments (slice 4) and are added then.
+ * Saved views of «Pedidos» (design 04). «En camino» and «Por conciliar» read the shipment status
+ * (handoff 37 §6); «Por conciliar» also lists PURCHASING, so a purchase that died mid-way (which
+ * the backend lets a manager reconcile after 10 minutes) is not lost.
  */
-export type OrdersViewId = 'todos' | 'sin-guia' | 'recoger-vencidos' | 'por-cobrar'
+export type OrdersViewId = 'todos' | 'sin-guia' | 'en-camino' | 'por-conciliar' | 'recoger-vencidos' | 'por-cobrar'
 export interface OrdersViewQuery {
   view: OrdersViewId
 }
 
-/** The backend filter each view adds on top of `deliveryMethod` (handoff 36 §4). */
+/** The backend filter each view adds on top of `deliveryMethod` (handoff 36 §4, 37 §6). */
 const VIEW_FILTERS: Record<OrdersViewId, Partial<OrdersListParams>> = {
   todos: {},
   'sin-guia': { shipmentStatus: 'NONE' },
+  'en-camino': { shipmentStatus: 'ACTIVE' },
+  'por-conciliar': { shipmentStatus: 'PURCHASE_UNKNOWN,PURCHASING' },
   'recoger-vencidos': { pickupOverdue: true },
   // Open debt: the existing payment-status filter, on confirmed orders only.
   'por-cobrar': { status: 'CONFIRMED', paymentStatus: 'PARTIAL,CREDIT' },
@@ -46,6 +49,9 @@ export const ORDERS_DEFAULT_VISIBILITY: VisibilityState = {
 export const ORDERS_VIEWS: TableViewDefinition<OrdersViewQuery>[] = [
   { id: 'todos', name: 'Todos', query: { view: 'todos' } },
   { id: 'sin-guia', name: 'Sin guía', query: { view: 'sin-guia' } },
+  { id: 'en-camino', name: 'En camino', query: { view: 'en-camino' } },
+  // Oldest uncertain purchase first: it has waited the longest.
+  { id: 'por-conciliar', name: 'Por conciliar', sorting: [{ id: 'confirmedAt', desc: false }], query: { view: 'por-conciliar' } },
   // Oldest pickup first: the longest overdue leads.
   { id: 'recoger-vencidos', name: 'Recoger vencidos', sorting: [{ id: 'confirmedAt', desc: false }], query: { view: 'recoger-vencidos' } },
   { id: 'por-cobrar', name: 'Por cobrar', sorting: [{ id: 'debtCents', desc: true }], query: { view: 'por-cobrar' } },
@@ -64,8 +70,9 @@ function csv(value: unknown): string | undefined {
 }
 
 /**
- * GET /sales params of the list: page, sort and search from the table, the method and delivery
- * filters, and the view's own filter. Without a method filter every order is listed (`ANY`), so a
+ * GET /sales params of the list: page, sort and search from the table, the method, delivery and
+ * guide filters, and the view's own filter (a view with its own shipment status wins over the
+ * «Guía» filter: views are explicit tasks). Without a method filter every order is listed (`ANY`), so a
  * counter sale never shows here.
  */
 export function buildOrdersListParams(
@@ -78,6 +85,7 @@ export function buildOrdersListParams(
   const sortOrder: 'asc' | 'desc' = first && ALLOWED_SORT_BY.has(first.id) ? (first.desc ? 'desc' : 'asc') : 'desc'
   const q = table.globalFilter?.trim()
   const deliveryStatus = csv(filters.deliveryStatus)
+  const shipmentStatus = csv(filters.shipmentStatus)
   return {
     page: table.pageIndex + 1,
     limit: table.pageSize,
@@ -86,6 +94,7 @@ export function buildOrdersListParams(
     ...(q ? { q } : {}),
     deliveryMethod: csv(filters.deliveryMethod) ?? 'ANY',
     ...(deliveryStatus ? { deliveryStatus } : {}),
+    ...(shipmentStatus ? { shipmentStatus } : {}),
     ...VIEW_FILTERS[view],
   }
 }

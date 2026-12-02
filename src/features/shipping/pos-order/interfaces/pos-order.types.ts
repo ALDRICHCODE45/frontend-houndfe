@@ -136,8 +136,12 @@ export interface InsuranceChoice {
   chargeToCustomer: boolean
 }
 
+/**
+ * `reason` (3–200 chars) is required only on a CONFIRMED carrier order without an active label
+ * (handoff 37 §2.6, audited as OPTION_CHANGE; the charge never changes); drafts ignore it.
+ */
 export type SelectionPayload =
-  | { quoteId: string; optionId: string; insurance?: InsuranceChoice | null }
+  | { quoteId: string; optionId: string; insurance?: InsuranceChoice | null; reason?: string }
   | { quoteId: string; ownRoute: true }
 
 export interface ChargeAdjustment {
@@ -210,7 +214,8 @@ export interface PickupLocation {
 }
 
 export interface OrderShippingAdjustment {
-  kind: 'CHARGE' | 'PACKAGE_OVERRIDE' | (string & {})
+  /** `OPTION_CHANGE`: re-selection on a charged order (handoff 37 §2.6), charge unchanged. */
+  kind: 'CHARGE' | 'PACKAGE_OVERRIDE' | 'OPTION_CHANGE' | (string & {})
   previousCents: number | null
   newCents: number | null
   reason: string

@@ -1,0 +1,95 @@
+// shipments.api.ts — carrier labels (backend handoff 37). Buying needs `create:Shipment` and an
+// `Idempotency-Key` owned by the caller (one per purchase attempt, reused only to retry that same
+// attempt after an uncertain result; useLabelPurchase owns that rule). PDFs need the JWT, so they
+// are always fetched through the shared client as blobs, from paths built here from the shipment id
+// (never from a URL in a response, so the token never travels to another path or host).
+
+import { http } from '@/core/shared/api/http'
+import { parseContentDispositionFileName } from '@/core/shared/utils/downloadFile'
+import type {
+  LabelFormat,
+  PurchaseLabelPayload,
+  PurchaseLabelResponse,
+  ReconcilePayload,
+  Shipment,
+} from '../interfaces/shipments.types'
+
+/** A label download may make the backend fetch the PDF from the provider first (15 s there). */
+const PDF_TIMEOUT_MS = 30_000
+const MAX_ERROR_BYTES = 64 * 1024
+
+export interface ShipmentFile {
+  blob: Blob
+  fileName: string
+}
+
+const id = (value: string) => encodeURIComponent(value)
+
+function safeName(value: string): string {
+  return value.replace(/[^A-Za-z0-9_-]/g, '') || 'guia'
+}
+
+/**
+ * With `responseType: 'blob'` an error envelope arrives inside a Blob. Read it (bounded) back into
+ * `response.data` so the error readers can switch on `code`; anything else is returned untouched.
+ */
+async function normalizeBlobError(error: unknown): Promise<unknown> {
+  const response = (error as { response?: Record<string, unknown> } | null)?.response
+  const data = response?.data
+  if (!(data instanceof Blob) || data.size > MAX_ERROR_BYTES) return error
+  try {
+    const parsed: unknown = JSON.parse(await data.text())
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return error
+    return Object.assign(Object.create(Object.getPrototypeOf(error) as object) as object, error, {
+      response: { ...response, data: parsed },
+    })
+  } catch {
+    return error
+  }
+}
+
+function headerOf(headers: unknown, name: string): string | null {
+  if (!headers || typeof headers !== 'object') return null
+  const getter = (headers as { get?: (key: string) => unknown }).get
+  const viaGetter = typeof getter === 'function' ? getter.call(headers, name) : undefined
+  const value = viaGetter ?? (headers as Record<string, unknown>)[name]
+  return typeof value === 'string' ? value : null
+}
+
+async function getPdf(path: string, params: Record<string, string> | null, fallback: string): Promise<ShipmentFile> {
+  try {
+    const config = params === null
+      ? { responseType: 'blob' as const, timeout: PDF_TIMEOUT_MS }
+      : { params, responseType: 'blob' as const, timeout: PDF_TIMEOUT_MS }
+    const response = await http.get<Blob>(path, config)
+    const disposition = headerOf(response.headers, 'content-disposition')
+    return { blob: response.data, fileName: parseContentDispositionFileName(disposition, fallback, '.pdf') }
+  } catch (error) {
+    throw await normalizeBlobError(error)
+  }
+}
+
+/** `201` bought / `202` uncertain (PURCHASE_UNKNOWN). Errors are rethrown for the composable. */
+async function purchase(saleId: string, payload: PurchaseLabelPayload, idempotencyKey: string): Promise<PurchaseLabelResponse> {
+  const response = await http.post<Shipment>(`/sales/${id(saleId)}/shipments`, payload, {
+    headers: { 'Idempotency-Key': idempotencyKey },
+  })
+  return { httpStatus: response.status === 202 ? 202 : 201, shipment: response.data }
+}
+
+/** `{}` asks the provider; a manual resolution needs a reason (and the tracking number when bought). Never buys. */
+async function reconcile(shipmentId: string, payload: ReconcilePayload): Promise<Shipment> {
+  const { data } = await http.post<Shipment>(`/shipments/${id(shipmentId)}/reconcile`, payload)
+  return data
+}
+
+/** The label PDF; without `format` the bought one. */
+function getLabel(shipmentId: string, format?: LabelFormat): Promise<ShipmentFile> {
+  return getPdf(`/shipments/${id(shipmentId)}/label`, format ? { format } : {}, `guia-${safeName(shipmentId)}.pdf`)
+}
+
+function getInsurancePolicy(shipmentId: string): Promise<ShipmentFile> {
+  return getPdf(`/shipments/${id(shipmentId)}/insurance-policy`, null, `poliza-${safeName(shipmentId)}.pdf`)
+}
+
+export const shipmentsApi = { purchase, reconcile, getLabel, getInsurancePolicy }

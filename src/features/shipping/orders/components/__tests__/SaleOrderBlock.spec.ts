@@ -5,6 +5,30 @@ import SaleOrderBlock from '../SaleOrderBlock.vue'
 
 vi.useFakeTimers({ toFake: ['Date'] })
 
+const perms = vi.hoisted(() => ({ createShipment: false, updateSale: false }))
+vi.mock('@/features/shipping/pos-order/composables/usePosOrderPermissions', async () => {
+  const { computed } = await import('vue')
+  return {
+    usePosOrderPermissions: () => ({
+      canUseOrders: computed(() => perms.updateSale),
+      canAdjustCharge: computed(() => false),
+      canReadShipment: computed(() => true),
+      canEditCustomerAddress: computed(() => false),
+      canCreateShipment: computed(() => perms.createShipment),
+      canManageShipment: computed(() => false),
+    }),
+  }
+})
+const docs = vi.hoisted(() => ({ downloadLabel: vi.fn(), downloadPolicy: vi.fn() }))
+vi.mock('../../composables/useShipmentDocuments', async () => {
+  const { ref } = await import('vue')
+  return { useShipmentDocuments: () => ({ ...docs, downloading: ref(null) }) }
+})
+vi.mock('@nuxt/ui/composables/useToast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@nuxt/ui/composables/useToast')>()),
+  useToast: () => ({ add: vi.fn() }),
+}))
+
 const pickupOrder = {
   deliveryMethod: 'STORE_PICKUP',
   pickupBy: '2026-11-28',
@@ -70,12 +94,22 @@ function sale(order: unknown, extra: Record<string, unknown> = {}) {
 function mountBlock(props: Record<string, unknown>) {
   return mountWithUApp(SaleOrderBlock, {
     props,
-    global: { stubs: { OrderHandoverDialog: { props: ['open', 'saleId', 'openDebtCents'], template: '<div data-testid="handover-dialog-stub" :data-open="String(open)" :data-debt="openDebtCents" />' } } },
+    global: {
+      stubs: {
+        OrderHandoverDialog: { props: ['open', 'saleId', 'openDebtCents'], template: '<div data-testid="handover-dialog-stub" :data-open="String(open)" :data-debt="openDebtCents" />' },
+        LabelPurchaseDialog: { props: ['open', 'sale', 'canReselect'], emits: ['collect-balance', 'reselect'], template: '<div data-testid="purchase-dialog-stub" :data-open="String(open)" :data-reselect="String(!!canReselect)"><button data-testid="stub-collect" @click="$emit(\'collect-balance\')" /><button data-testid="stub-reselect" @click="$emit(\'reselect\')" /></div>' },
+        ShipmentReconcileDialog: { props: ['open', 'shipment'], template: '<div data-testid="reconcile-dialog-stub" :data-open="String(open)" :data-shipment="shipment && shipment.id" />' },
+        LabelReprintDialog: { props: ['open', 'shipment'], template: '<div data-testid="reprint-dialog-stub" :data-open="String(open)" :data-shipment="shipment && shipment.id" />' },
+        OrderReselectDialog: { props: ['open', 'sale'], template: '<div data-testid="reselect-dialog-stub" :data-open="String(open)" />' },
+      },
+    },
   })
 }
 
 beforeEach(() => {
   vi.setSystemTime(new Date('2026-12-01T18:00:00Z'))
+  perms.createShipment = false
+  perms.updateSale = false
 })
 afterEach(() => {
   vi.clearAllMocks()
@@ -187,5 +221,108 @@ describe('SaleOrderBlock — own route', () => {
     })
     expect(wrapper.text()).toContain('Reparto propio')
     expect(wrapper.get('[data-testid="order-charges"]').text()).not.toContain('Seguro')
+  })
+})
+
+// ─── T5 (S4, S9, S10, S11): labels inside the order block (handoff 37) ─────────
+
+const purchasedShipment = {
+  id: 'shp-1', saleId: 'sale-1', provider: 'ENVIOS_PERROS', carrier: 'Estafeta', service: 'Terrestre',
+  trackingNumber: '0010000000112720015435', trackingUrl: null, status: 'PURCHASED', labelFormat: 'thermal_4x6', labelAvailable: true,
+  quotedCostCents: 17680, costCents: 15000,
+  insurance: { declaredValueCents: 150000, costCents: 2500, policyNumber: 'POL-123456', policyAvailable: true },
+  failure: null, reconciliation: null, lastEvent: { status: 'PURCHASED', description: 'Guía generada', occurredAt: '2026-12-01T18:30:00Z' },
+  labelUrl: '/shipments/shp-1/label', insurancePolicyUrl: '/shipments/shp-1/insurance-policy', events: [], purchasedAt: '2026-12-01T18:30:00Z', createdAt: '2026-12-01T18:29:00Z',
+}
+
+describe('SaleOrderBlock — labels', () => {
+  it('regression: a carrier order without shipments renders as before (Sin guía, no shipment panel)', () => {
+    const wrapper = mountBlock({ sale: sale(carrierOrder, { debtCents: 0 }) })
+    expect(wrapper.get('[data-testid="order-delivery-status"]').text()).toContain('Sin guía')
+    expect(wrapper.find('[data-testid="order-shipment"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="order-action-buy_label"]').exists()).toBe(false)
+  })
+
+  it('«Generar guía» (buy_label) opens the purchase dialog; its «Cobrar saldo» reuses the collect flow', async () => {
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, actions: ['buy_label'] }, { debtCents: 0 }) })
+    const button = wrapper.get('[data-testid="order-action-buy_label"]')
+    expect(button.text()).toBe('Generar guía')
+    await button.trigger('click')
+    expect(wrapper.get('[data-testid="purchase-dialog-stub"]').attributes('data-open')).toBe('true')
+    await wrapper.get('[data-testid="stub-collect"]').trigger('click')
+    expect(wrapper.emitted('collect-balance')).toHaveLength(1)
+  })
+
+  it('an active label shows carrier + tracking, «Descargar guía», «Reimprimir» and the policy', async () => {
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipments: [purchasedShipment], actions: ['reprint_label'] }, { debtCents: 0 }) })
+    const panel = wrapper.get('[data-testid="order-shipment"]').text()
+    expect(panel).toContain('Estafeta Terrestre')
+    expect(panel).toContain('Envíos Perros · 0010000000112720015435')
+    expect(panel).toContain('Guía activa')
+    expect(panel).toContain('Térmica 4 × 6')
+    expect(wrapper.get('[data-testid="order-delivery-status"]').text()).toContain('Guía activa')
+
+    docs.downloadLabel.mockResolvedValue({ ok: true })
+    await wrapper.get('[data-testid="shipment-download-label"]').trigger('click')
+    expect(docs.downloadLabel).toHaveBeenCalledWith('shp-1')
+
+    await wrapper.get('[data-testid="shipment-reprint"]').trigger('click')
+    expect(wrapper.get('[data-testid="reprint-dialog-stub"]').attributes('data-open')).toBe('true')
+
+    docs.downloadPolicy.mockResolvedValue({ ok: true })
+    await wrapper.get('[data-testid="shipment-download-policy"]').trigger('click')
+    expect(docs.downloadPolicy).toHaveBeenCalledWith('shp-1')
+  })
+
+  it('without reprint_label there is no download button', () => {
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipments: [purchasedShipment], actions: [] }, { debtCents: 0 }) })
+    expect(wrapper.find('[data-testid="shipment-download-label"]').exists()).toBe(false)
+  })
+
+  it('an uncertain purchase warns everyone; «Conciliar» only with the backend reconcile action', async () => {
+    const unknown = { ...purchasedShipment, status: 'PURCHASE_UNKNOWN', trackingNumber: null, labelAvailable: false, insurance: null }
+    const cashier = mountBlock({ sale: sale({ ...carrierOrder, shipments: [unknown], actions: [] }, { debtCents: 0 }) })
+    expect(cashier.get('[data-testid="order-shipment-unknown"]').text()).toContain('Resultado incierto: un gerente debe conciliar')
+    expect(cashier.find('[data-testid="shipment-reconcile"]').exists()).toBe(false)
+    expect(cashier.get('[data-testid="order-delivery-status"]').text()).toContain('Resultado incierto')
+
+    const manager = mountBlock({ sale: sale({ ...carrierOrder, shipments: [unknown], actions: ['reconcile'] }, { debtCents: 0 }) })
+    await manager.get('[data-testid="shipment-reconcile"]').trigger('click')
+    const dialog = manager.get('[data-testid="reconcile-dialog-stub"]')
+    expect(dialog.attributes('data-open')).toBe('true')
+    expect(dialog.attributes('data-shipment')).toBe('shp-1')
+  })
+
+  it('a failed last purchase is shown as history and the order can buy again', () => {
+    const failed = { ...purchasedShipment, status: 'FAILED', trackingNumber: null, insurance: null, failure: { code: 'PROVIDER_VALIDATION', message: 'El nombre es muy largo' } }
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipments: [failed], actions: ['buy_label'] }, { debtCents: 0 }) })
+    expect(wrapper.get('[data-testid="order-shipment-failed"]').text()).toContain('El nombre es muy largo')
+    expect(wrapper.get('[data-testid="order-delivery-status"]').text()).toContain('Sin guía')
+    expect(wrapper.find('[data-testid="order-action-buy_label"]').exists()).toBe(true)
+  })
+
+  it('«Cambiar tarifa» appears on a charged carrier order without active label only with create:Shipment + update:Sale', async () => {
+    const none = mountBlock({ sale: sale(carrierOrder, { debtCents: 0 }) })
+    expect(none.find('[data-testid="order-action-reselect"]').exists()).toBe(false)
+
+    perms.createShipment = true
+    perms.updateSale = true
+    const allowed = mountBlock({ sale: sale(carrierOrder, { debtCents: 0 }) })
+    await allowed.get('[data-testid="order-action-reselect"]').trigger('click')
+    expect(allowed.get('[data-testid="reselect-dialog-stub"]').attributes('data-open')).toBe('true')
+
+    const withLabel = mountBlock({ sale: sale({ ...carrierOrder, shipments: [purchasedShipment] }, { debtCents: 0 }) })
+    expect(withLabel.find('[data-testid="order-action-reselect"]').exists()).toBe(false)
+  })
+
+  it('shows an option change in the adjustments history', () => {
+    const shipping = {
+      ...carrierOrder.shipping,
+      adjustments: [{ kind: 'OPTION_CHANGE', previousCents: 8000, newCents: 8000, reason: 'La tarifa ya no se ofrece', userId: 'u', userName: 'Gerente Laura', createdAt: '2026-12-02T10:00:00Z' }],
+    }
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipping }, { debtCents: 0 }) })
+    const charges = wrapper.get('[data-testid="order-charges"]').text()
+    expect(charges).toContain('Cambio de tarifa')
+    expect(charges).toContain('La tarifa ya no se ofrece')
   })
 })

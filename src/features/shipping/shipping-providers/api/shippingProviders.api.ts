@@ -3,7 +3,11 @@
 // the server .env (S5). Responses are returned as the backend sends them.
 
 import { http } from '@/core/shared/api/http'
-import type { ShippingLocations, ShippingProvidersResponse } from '../interfaces/shipping-providers.types'
+import type {
+  InsuranceCommoditiesResponse,
+  ShippingLocations,
+  ShippingProvidersResponse,
+} from '../interfaces/shipping-providers.types'
 
 /** Never quotes. Without `withBalance` no provider is called; with it each connected one is asked (5 s timeout). */
 async function getProviders(options: { withBalance?: boolean } = {}): Promise<ShippingProvidersResponse> {
@@ -18,4 +22,14 @@ async function getLocations(zipCode: string): Promise<ShippingLocations> {
   return data
 }
 
-export const shippingProvidersApi = { getProviders, getLocations }
+/**
+ * Envíos Perros insurance catalog (handoff 35 §6, `read:Shipment`): its labels need the exact `id` +
+ * `description`. `q` matches description or category; at most 100 rows. 503
+ * INSURANCE_COMMODITIES_UNAVAILABLE when the provider cannot answer.
+ */
+async function getInsuranceCommodities(q: string, options: { signal?: AbortSignal } = {}): Promise<InsuranceCommoditiesResponse> {
+  const { data } = await http.get<InsuranceCommoditiesResponse>('/shipping/insurance/commodities', { params: { q }, signal: options.signal })
+  return data
+}
+
+export const shippingProvidersApi = { getProviders, getLocations, getInsuranceCommodities }

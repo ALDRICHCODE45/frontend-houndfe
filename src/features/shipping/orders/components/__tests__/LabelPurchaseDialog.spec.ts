@@ -1,0 +1,285 @@
+// T5 (S4, S9, S10; risk 1): «Generar guía» dialog against the real purchase composable. Only the
+// HTTP layer, the provider/origin reads and the key generator are mocked.
+import { AxiosError, AxiosHeaders } from 'axios'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
+import { computed, ref } from 'vue'
+import { mountWithUApp } from '@/test/mountWithUApp'
+import LabelPurchaseDialog from '../LabelPurchaseDialog.vue'
+
+const api = vi.hoisted(() => ({ purchase: vi.fn(), getLabel: vi.fn(), getInsurancePolicy: vi.fn(), reconcile: vi.fn() }))
+vi.mock('../../api/shipments.api', () => ({ shipmentsApi: api }))
+vi.mock('@/features/auth/composables/useSafeTenantId', () => ({ useSafeTenantId: () => computed(() => 'tenant-1') }))
+let keySeq = 0
+vi.mock('@/features/POS/sales/utils/idempotency.utils', () => ({ newIdempotencyKey: () => `key-${++keySeq}` }))
+vi.mock('@nuxt/ui/composables/useToast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@nuxt/ui/composables/useToast')>()),
+  useToast: () => ({ add: vi.fn() }),
+}))
+
+const providers = ref([
+  { provider: 'ENVIOS_PERROS', status: 'connected', labelFormats: { purchase: ['thermal_4x6', 'letter'], reprint: 'any' } },
+  { provider: 'SKYDROPX', status: 'connected', labelFormats: { purchase: ['thermal_4x6', 'letter'], reprint: 'purchased_only' } },
+])
+vi.mock('@/features/shipping/shipping-providers/composables/useShippingProviders', () => ({
+  useShippingProviders: () => ({ query: { data: computed(() => ({ providers: providers.value, warnings: [] })), isLoading: computed(() => false) } }),
+}))
+const origin = ref<Record<string, unknown> | null>({ defaultSatProductCode: '10121800', defaultSatUnitCode: 'H87', defaultSkydropxPackageType: '4G' })
+vi.mock('@/features/shipping/shipping-settings/composables/useShippingOrigin', () => ({
+  useShippingOrigin: () => ({ query: { data: computed(() => ({ configured: true, origin: origin.value })) } }),
+}))
+const commodities = vi.hoisted(() => vi.fn())
+vi.mock('@/features/shipping/shipping-providers/api/shippingProviders.api', () => ({
+  shippingProvidersApi: { getInsuranceCommodities: commodities },
+}))
+
+function httpError(status: number | null, data?: unknown): AxiosError {
+  const error = new AxiosError('fail', status === null ? 'ERR_NETWORK' : 'ERR_BAD_RESPONSE')
+  if (status !== null) error.response = { status, data, statusText: '', headers: {}, config: { headers: new AxiosHeaders() } }
+  return error
+}
+
+function order(overrides: Record<string, unknown> = {}, shipping: Record<string, unknown> = {}) {
+  return {
+    deliveryMethod: 'CARRIER',
+    pickupBy: null,
+    shippingAddressId: 'addr-1',
+    contact: null,
+    pickupLocation: null,
+    shipping: {
+      quoteId: 'q-1', quoteExpiresAt: null, selectedOptionId: 'opt_1', provider: 'ENVIOS_PERROS', carrier: 'Estafeta', service: 'Terrestre',
+      etaDays: 3, costCents: 17680, creditCents: 12000, insuranceCostCents: null, insuranceChargedToCustomer: null,
+      computedChargeCents: 5680, chargeCents: 5680, adjustments: [], ...shipping,
+    },
+    shipments: [],
+    actions: ['buy_label'],
+    ...overrides,
+  }
+}
+
+function sale(o: unknown = order()) {
+  return { id: 'sale-1', status: 'CONFIRMED', deliveryStatus: 'PENDING', debtCents: 0, totalCents: 210280, folio: 'A-1', order: o }
+}
+
+const bought = { id: 'shp-1', status: 'PURCHASED', provider: 'ENVIOS_PERROS', carrier: 'Estafeta', service: 'Terrestre', trackingNumber: '0010000000112720015435', labelFormat: 'thermal_4x6', insurance: null }
+
+function mountDialog(props: Record<string, unknown> = {}) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  return mountWithUApp(LabelPurchaseDialog, {
+    props: { open: true, sale: sale(), ...props },
+    attachTo: document.body,
+    global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+  })
+}
+
+const q = <T extends Element = HTMLElement>(testId: string) => document.body.querySelector<T>(`[data-testid="${testId}"]`) as unknown as T
+const text = () => document.body.textContent ?? ''
+async function click(testId: string) {
+  q<HTMLButtonElement>(testId).click()
+  await flushPromises()
+}
+async function type(testId: string, value: string) {
+  const input = q<HTMLInputElement>(testId)
+  input.value = value
+  input.dispatchEvent(new Event('input'))
+  await flushPromises()
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  keySeq = 0
+  localStorage.clear()
+  document.body.innerHTML = ''
+  origin.value = { defaultSatProductCode: '10121800', defaultSatUnitCode: 'H87', defaultSkydropxPackageType: '4G' }
+})
+
+describe('LabelPurchaseDialog — form', () => {
+  it('names the rate, offers the provider formats and prefills Carta Porte from the origin defaults', async () => {
+    mountDialog()
+    await flushPromises()
+    expect(text()).toContain('Generar guía')
+    expect(text()).toContain('Estafeta Terrestre · Envíos Perros · cotizada en $176.80')
+    expect(q('label-format-thermal_4x6').getAttribute('aria-checked')).toBe('true')
+    expect(q('label-format-letter')).toBeTruthy()
+    expect(q<HTMLInputElement>('carta-porte-product').value).toBe('10121800')
+    expect(q<HTMLInputElement>('carta-porte-unit').value).toBe('H87')
+    // Package type is a Skydropx field only.
+    expect(q('carta-porte-package')).toBeNull()
+    // Not insured: no commodity.
+    expect(q('insurance-commodity-search')).toBeNull()
+    expect(text()).toContain('Se cobra del saldo de Envíos Perros')
+  })
+
+  it('remembers the last format per branch and preselects it next time', async () => {
+    api.purchase.mockResolvedValue({ httpStatus: 201, shipment: bought })
+    mountDialog()
+    await flushPromises()
+    await click('label-format-letter')
+    await click('label-purchase-confirm')
+    expect(api.purchase.mock.calls[0]![1]).toMatchObject({ labelFormat: 'letter' })
+    expect(localStorage.getItem('hf:pos-orders:label-format:tenant-1')).toBe('letter')
+    document.body.innerHTML = ''
+
+    mountDialog()
+    await flushPromises()
+    expect(q('label-format-letter').getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('Skydropx asks for the package type (prefilled) and sends the Carta Porte codes', async () => {
+    api.purchase.mockResolvedValue({ httpStatus: 201, shipment: { ...bought, provider: 'SKYDROPX' } })
+    mountDialog({ sale: sale(order({}, { provider: 'SKYDROPX', carrier: 'FedEx', service: 'Express' })) })
+    await flushPromises()
+    expect(q<HTMLInputElement>('carta-porte-package').value).toBe('4G')
+    await click('label-purchase-confirm')
+    expect(api.purchase).toHaveBeenCalledWith(
+      'sale-1',
+      { labelFormat: 'thermal_4x6', cartaPorte: { satProductCode: '10121800', satUnitCode: 'H87', packageType: '4G' } },
+      'key-1',
+    )
+  })
+
+  it('Skydropx without codes in the form nor origin defaults cannot buy (nothing is sent)', async () => {
+    origin.value = { defaultSatProductCode: null, defaultSatUnitCode: null, defaultSkydropxPackageType: null }
+    mountDialog({ sale: sale(order({}, { provider: 'SKYDROPX', carrier: 'FedEx', service: 'Express' })) })
+    await flushPromises()
+    expect(q('carta-porte-error').textContent).toContain('Skydropx pide la clave de producto y el tipo de empaque')
+    expect(q<HTMLButtonElement>('label-purchase-confirm').disabled).toBe(true)
+    expect(api.purchase).not.toHaveBeenCalled()
+  })
+
+  it('Envíos Perros with insurance needs the commodity (search) and the beneficiary before buying', async () => {
+    commodities.mockResolvedValue({ commodities: [{ id: 1669, description: 'Alimento para perro', category: 'ALIMENTOS' }], source: 'ENVIOS_PERROS' })
+    api.purchase.mockResolvedValue({ httpStatus: 201, shipment: bought })
+    mountDialog({ sale: sale(order({}, { insuranceCostCents: 4500, insuranceChargedToCustomer: true })) })
+    await flushPromises()
+
+    expect(q<HTMLButtonElement>('label-purchase-confirm').disabled).toBe(true)
+    vi.useFakeTimers()
+    await type('insurance-commodity-search', 'perro')
+    await vi.advanceTimersByTimeAsync(400)
+    vi.useRealTimers()
+    await flushPromises()
+    expect(commodities).toHaveBeenCalledWith('perro', expect.anything())
+    await click('insurance-commodity-1669')
+    await click('insurance-beneficiary-recipient')
+    expect(q<HTMLButtonElement>('label-purchase-confirm').disabled).toBe(false)
+
+    await click('label-purchase-confirm')
+    expect(api.purchase.mock.calls[0]![1]).toMatchObject({
+      insurance: { commodityId: 1669, commodityDescription: 'Alimento para perro', beneficiary: 'recipient', condition: 'new' },
+    })
+  })
+})
+
+describe('LabelPurchaseDialog — never buy twice', () => {
+  it('disables «Comprar guía» while the purchase is in flight', async () => {
+    let resolve!: (v: unknown) => void
+    api.purchase.mockReturnValue(new Promise((r) => (resolve = r)))
+    mountDialog()
+    await flushPromises()
+    q<HTMLButtonElement>('label-purchase-confirm').click()
+    await flushPromises()
+    expect(q<HTMLButtonElement>('label-purchase-confirm').disabled).toBe(true)
+    q<HTMLButtonElement>('label-purchase-confirm').click()
+    resolve({ httpStatus: 201, shipment: bought })
+    await flushPromises()
+    expect(api.purchase).toHaveBeenCalledTimes(1)
+  })
+
+  it('a network failure locks the form and «Reintentar» resends the same key and body', async () => {
+    api.purchase.mockRejectedValueOnce(httpError(null)).mockResolvedValueOnce({ httpStatus: 201, shipment: bought })
+    mountDialog()
+    await flushPromises()
+    await click('label-purchase-confirm')
+    expect(text()).toContain('No supimos si se compró')
+    expect(q<HTMLInputElement>('carta-porte-product').disabled).toBe(true)
+    await click('label-purchase-retry')
+    expect(api.purchase.mock.calls.map((c) => c[2])).toEqual(['key-1', 'key-1'])
+    expect(api.purchase.mock.calls[1]![1]).toEqual(api.purchase.mock.calls[0]![1])
+  })
+
+  it('a cost increase asks to confirm with both amounts; confirming resends with acceptCostCents (new key)', async () => {
+    api.purchase
+      .mockRejectedValueOnce(httpError(409, { code: 'SHIPPING_COST_CHANGED', details: { quotedCostCents: 17680, currentCostCents: 19130 } }))
+      .mockResolvedValueOnce({ httpStatus: 201, shipment: bought })
+    mountDialog()
+    await flushPromises()
+    await click('label-purchase-confirm')
+
+    expect(q('label-cost-changed').textContent).toContain('La tarifa subió de $176.80 a $191.30. La diferencia la absorbe la tienda.')
+    expect(q('label-cost-changed').textContent).toContain('$14.50')
+    await click('label-cost-accept')
+
+    expect(api.purchase).toHaveBeenCalledTimes(2)
+    expect(api.purchase.mock.calls[1]![1]).toMatchObject({ acceptCostCents: 19130 })
+    expect(api.purchase.mock.calls[1]![2]).toBe('key-2')
+  })
+
+  it('declining the cost increase buys nothing', async () => {
+    api.purchase.mockRejectedValueOnce(httpError(409, { code: 'SHIPPING_COST_CHANGED', details: { quotedCostCents: 17680, currentCostCents: 19130 } }))
+    const wrapper = mountDialog()
+    await flushPromises()
+    await click('label-purchase-confirm')
+    await click('label-cost-decline')
+    expect(api.purchase).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('update:open')?.slice(-1)[0]).toEqual([false])
+  })
+
+  it('202 PURCHASE_UNKNOWN: «Resultado incierto», no buy button, no retry', async () => {
+    api.purchase.mockResolvedValue({ httpStatus: 202, shipment: { ...bought, status: 'PURCHASE_UNKNOWN', trackingNumber: null } })
+    mountDialog()
+    await flushPromises()
+    await click('label-purchase-confirm')
+    expect(q('label-purchase-unknown').textContent).toContain('Resultado incierto: un gerente debe conciliar')
+    expect(text()).toContain('No la vuelvas a generar')
+    expect(q('label-purchase-confirm')).toBeNull()
+    expect(q('label-purchase-retry')).toBeNull()
+    expect(api.purchase).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('LabelPurchaseDialog — results', () => {
+  it('success shows carrier, tracking number and «Descargar guía»', async () => {
+    api.purchase.mockResolvedValue({ httpStatus: 201, shipment: bought })
+    api.getLabel.mockResolvedValue({ blob: new Blob(['%PDF']), fileName: 'guia.pdf' })
+    const wrapper = mountDialog()
+    await flushPromises()
+    await click('label-purchase-confirm')
+    const done = q('label-purchase-done').textContent
+    expect(done).toContain('Estafeta')
+    expect(done).toContain('0010000000112720015435')
+    expect(wrapper.emitted('purchased')).toHaveLength(1)
+    vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() })
+    await click('label-download')
+    expect(api.getLabel).toHaveBeenCalledWith('shp-1')
+    vi.unstubAllGlobals()
+  })
+
+  it('ORDER_BALANCE_DUE shows the balance and «Cobrar saldo» opens the existing collect flow', async () => {
+    api.purchase.mockRejectedValue(httpError(422, { code: 'ORDER_BALANCE_DUE', details: { openDebtCents: 5680 } }))
+    const wrapper = mountDialog()
+    await flushPromises()
+    await click('label-purchase-confirm')
+    expect(text()).toContain('$56.80')
+    await click('label-collect-balance')
+    expect(wrapper.emitted('collect-balance')).toHaveLength(1)
+  })
+
+  it.each(['PICKUP_REQUIRED_AT_PURCHASE', 'SHIPPING_OPTION_UNAVAILABLE'])('%s offers «Cambiar tarifa» when allowed', async (code) => {
+    api.purchase.mockRejectedValue(httpError(code === 'SHIPPING_OPTION_UNAVAILABLE' ? 409 : 422, { code }))
+    const wrapper = mountDialog({ canReselect: true })
+    await flushPromises()
+    await click('label-purchase-confirm')
+    await click('label-reselect')
+    expect(wrapper.emitted('reselect')).toHaveLength(1)
+  })
+
+  it('PRODUCTION_PURCHASE_BLOCKED reads in Spanish', async () => {
+    api.purchase.mockRejectedValue(httpError(403, { code: 'PRODUCTION_PURCHASE_BLOCKED', details: { provider: 'SKYDROPX', environment: 'production' } }))
+    mountDialog()
+    await flushPromises()
+    await click('label-purchase-confirm')
+    expect(q('label-purchase-error').textContent).toContain('Este ambiente no puede comprar guías reales')
+  })
+})

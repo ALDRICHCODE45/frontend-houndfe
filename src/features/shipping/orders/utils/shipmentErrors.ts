@@ -1,0 +1,225 @@
+/**
+ * Spanish copy and classification of the label errors (handoff 37 §7). Body:
+ * `{ statusCode, error, code, message, details? }` (`error` = `code`); the permission guard sends only
+ * `error: "INSUFFICIENT_PERMISSIONS"`. Raw codes never reach the screen.
+ *
+ * `uncertain` drives the Idempotency-Key rule of a purchase (risk 1): with no response, any 5xx or
+ * `IDEMPOTENCY_KEY_IN_FLIGHT` we cannot know whether a label was bought, so the same attempt (same
+ * key, same body) is the only thing that may be sent again.
+ */
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
+import { orderErrorMessage, REQUOTE_CODES } from '@/features/shipping/pos-order/utils/posOrderErrors'
+import { providerLabel } from './orderFormat'
+import { labelFormatLabel } from './shipmentFormat'
+
+export interface ShipmentApiError {
+  status: number | null
+  /** The domain code; `NETWORK` without a response; `SERVER_ERROR` for a 5xx without one. */
+  code: string
+  details: Record<string, unknown> | null
+  uncertain: boolean
+}
+
+const DOMAIN_CODE = /^[A-Z][A-Z0-9_]*$/
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+}
+
+function codeOf(value: unknown): string | null {
+  return typeof value === 'string' && DOMAIN_CODE.test(value) ? value : null
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
+
+export function readShipmentError(error: unknown): ShipmentApiError {
+  const response = asRecord(asRecord(error)?.response)
+  const status = typeof response?.status === 'number' ? response.status : null
+  if (!response || status === null) return { status: null, code: 'NETWORK', details: null, uncertain: true }
+  const data = asRecord(response.data)
+  const message = data?.message
+  const code =
+    codeOf(data?.code) ??
+    codeOf(data?.error) ??
+    (message === 'IDEMPOTENCY_KEY_REQUIRED' || (Array.isArray(message) && message.includes('IDEMPOTENCY_KEY_REQUIRED'))
+      ? 'IDEMPOTENCY_KEY_REQUIRED'
+      : null) ??
+    (status >= 500 ? 'SERVER_ERROR' : status === 403 ? 'INSUFFICIENT_PERMISSIONS' : 'UNKNOWN')
+  return {
+    status,
+    code,
+    details: asRecord(data?.details),
+    uncertain: status >= 500 || code === 'IDEMPOTENCY_KEY_IN_FLIGHT',
+  }
+}
+
+function providerText(details: Record<string, unknown> | null, fallback = 'El proveedor'): string {
+  return typeof details?.provider === 'string' ? providerLabel(details.provider) ?? fallback : fallback
+}
+
+const ADDRESS_FIELDS: Record<string, string> = {
+  street: 'calle',
+  zipCode: 'código postal',
+  state: 'estado',
+  municipality: 'municipio',
+  neighborhood: 'colonia',
+}
+const CARTA_PORTE_FIELDS: Record<string, string> = {
+  satProductCode: 'clave de producto SAT',
+  satUnitCode: 'clave de unidad SAT',
+  packageType: 'tipo de empaque',
+}
+const INSURANCE_FIELDS: Record<string, string> = {
+  commodityId: 'tipo de mercancía',
+  commodityDescription: 'tipo de mercancía',
+  beneficiary: 'beneficiario',
+}
+
+function fieldList(details: Record<string, unknown> | null, names: Record<string, string>): string {
+  const labels = stringList(details?.missing).map((field) => names[field] ?? field)
+  return [...new Set(labels)].join(', ')
+}
+
+function formatsText(details: Record<string, unknown> | null): string {
+  const formats = stringList(details?.supported).map(labelFormatLabel)
+  return formats.length ? formats.join(' o ') : 'el formato comprado'
+}
+
+const UNCERTAIN_PURCHASE = 'No supimos si se compró la guía. Revisa tu conexión y usa «Reintentar»: no se comprará dos veces.'
+
+const PURCHASE_MESSAGES: Record<string, string> = {
+  PRODUCTION_PURCHASE_BLOCKED: 'Este ambiente no puede comprar guías reales.',
+  SHIPMENT_ALREADY_ACTIVE: 'Este pedido ya tiene una guía (o una compra en curso). Actualizamos la información.',
+  ORDER_NOT_CARRIER: 'Este pedido no es por paquetería: no lleva guía.',
+  SALE_NOT_CONFIRMED: 'La guía se genera cuando el pedido ya está cobrado.',
+  SALE_NOT_FOUND: 'No encontramos este pedido. Actualizamos la información.',
+  SHIPPING_SELECTION_REQUIRED: 'El pedido no tiene tarifa elegida. Usa «Cambiar tarifa» para elegir una.',
+  SHIPPING_ORIGIN_NOT_CONFIGURED: 'Falta configurar el origen de envíos (Envíos → Origen).',
+  PICKUP_REQUIRED_AT_PURCHASE:
+    'Este servicio («Económica con Recolección») pide agendar la recolección al comprar y todavía no se puede desde el punto de venta. Elige otra tarifa con «Cambiar tarifa».',
+  SHIPPING_OPTION_UNAVAILABLE: 'La paquetería ya no ofrece esta tarifa. Usa «Cambiar tarifa» para elegir otra; el cobro al cliente no cambia.',
+  SHIPPING_SELECTION_CHANGED: 'La tarifa del pedido cambió mientras comprabas. Actualizamos el pedido: revisa la tarifa y vuelve a comprar.',
+  IDEMPOTENCY_KEY_IN_FLIGHT: 'Todavía estamos procesando la compra. Espera un momento y usa «Reintentar».',
+  IDEMPOTENCY_KEY_CONFLICT: 'Esa compra ya se envió con otros datos. Cierra y vuelve a abrir «Generar guía».',
+  IDEMPOTENCY_KEY_REQUIRED: 'No pudimos enviar la compra. Intenta de nuevo.',
+  INSUFFICIENT_PERMISSIONS: 'Tu rol no puede generar guías.',
+  FORBIDDEN: 'Tu rol no puede generar guías.',
+  NETWORK: UNCERTAIN_PURCHASE,
+  SERVER_ERROR: UNCERTAIN_PURCHASE,
+}
+
+export function purchaseErrorMessage(code: string, details: Record<string, unknown> | null): string {
+  switch (code) {
+    case 'ORDER_BALANCE_DUE': {
+      const open = typeof details?.openDebtCents === 'number' ? details.openDebtCents : null
+      return open === null
+        ? 'Aún hay saldo por cobrar. Cóbralo completo para generar la guía.'
+        : `Aún falta cobrar ${formatCentsMXN(open)}. Cobra el saldo completo para generar la guía.`
+    }
+    case 'CARTA_PORTE_REQUIRED': {
+      const fields = fieldList(details, CARTA_PORTE_FIELDS)
+      return fields ? `Falta la Carta Porte: ${fields}.` : 'Faltan claves de la Carta Porte.'
+    }
+    case 'INSURANCE_DETAILS_REQUIRED': {
+      const fields = fieldList(details, INSURANCE_FIELDS)
+      return fields ? `Faltan datos del seguro: ${fields}.` : 'Faltan datos del seguro.'
+    }
+    case 'INSURANCE_RFC_REQUIRED':
+      return details?.beneficiary === 'recipient'
+        ? 'El seguro a nombre del cliente necesita el RFC del cliente. Agrégalo en su ficha o elige a la tienda como beneficiaria.'
+        : 'El seguro a nombre de la tienda necesita el RFC de la tienda (Envíos → Origen).'
+    case 'INSURANCE_NOT_AVAILABLE':
+      return `${providerText(details)} no permite el seguro en esta tarifa desde el punto de venta.`
+    case 'CONTACT_EMAIL_REQUIRED':
+      return 'Falta el correo de contacto de la tienda. Agrégalo en Envíos → Origen y vuelve a intentar. No se cobró nada al proveedor.'
+    case 'SHIPPING_ADDRESS_INCOMPLETE': {
+      const fields = fieldList(details, ADDRESS_FIELDS)
+      return fields ? `A la dirección de envío le falta: ${fields}.` : 'La dirección de envío está incompleta.'
+    }
+    case 'LABEL_FORMAT_NOT_SUPPORTED':
+      return `${providerText(details, 'Esta paquetería')} solo acepta ${formatsText(details)} para esta guía.`
+    case 'PROVIDER_INSUFFICIENT_BALANCE':
+      return `No hay saldo suficiente en el saldo de ${providerText(details, 'la paquetería')}. Recarga la cuenta y vuelve a intentar.`
+    case 'PROVIDER_VALIDATION': {
+      const message = typeof details?.message === 'string' && details.message.trim() ? details.message.trim() : null
+      return message
+        ? `${providerText(details)} rechazó los datos: ${message}`
+        : `${providerText(details)} rechazó los datos de la guía. Revisa la dirección y el contacto.`
+    }
+    case 'PROVIDER_ERROR':
+      return `${providerText(details)} respondió con un error. No se compró la guía: usa «Reintentar».`
+    case 'PROVIDER_NOT_CONNECTED':
+      return `${providerText(details)} no está conectado. Revisa Envíos → Proveedores.`
+    case 'PROVIDER_AUTH_FAILED':
+      return `${providerText(details)} rechazó las credenciales del servidor. Avisa al administrador.`
+    default:
+      return PURCHASE_MESSAGES[code] ?? 'No se pudo generar la guía. Intenta de nuevo.'
+  }
+}
+
+const LABEL_MESSAGES: Record<string, string> = {
+  LABEL_NOT_AVAILABLE: 'La guía todavía no está disponible para descargar.',
+  POLICY_NOT_AVAILABLE: 'La póliza del seguro todavía no está disponible.',
+  SHIPMENT_NOT_FOUND: 'No encontramos esta guía. Actualiza el pedido.',
+  PROVIDER_ERROR: 'La paquetería no entregó el PDF. Intenta de nuevo.',
+  PROVIDER_NOT_CONNECTED: 'La paquetería no está conectada. Revisa Envíos → Proveedores.',
+  INSUFFICIENT_PERMISSIONS: 'Tu rol no puede descargar guías.',
+  NETWORK: 'No se pudo descargar. Revisa tu conexión e intenta de nuevo.',
+  SERVER_ERROR: 'No se pudo descargar. Intenta de nuevo.',
+}
+
+export function labelErrorMessage(code: string, details: Record<string, unknown> | null): string {
+  if (code === 'LABEL_FORMAT_NOT_SUPPORTED') return `Esta guía solo se puede imprimir en ${formatsText(details)}.`
+  return LABEL_MESSAGES[code] ?? 'No se pudo descargar el PDF. Intenta de nuevo.'
+}
+
+const RECONCILE_MESSAGES: Record<string, string> = {
+  SHIPMENT_NOT_UNKNOWN: 'Esta compra ya no está pendiente de conciliar. Actualizamos el pedido.',
+  RECONCILE_REASON_REQUIRED: 'El motivo lleva de 3 a 200 caracteres.',
+  TRACKING_NUMBER_REQUIRED: 'Escribe el número de guía (3 a 64 letras, números o guiones).',
+  SHIPMENT_NOT_FOUND: 'No encontramos esta guía. Actualizamos el pedido.',
+  INSUFFICIENT_PERMISSIONS: 'Solo un gerente puede conciliar guías.',
+  FORBIDDEN: 'Solo un gerente puede conciliar guías.',
+  PROVIDER_ERROR: 'La paquetería no respondió. Intenta de nuevo o resuelve a mano.',
+  PROVIDER_NOT_CONNECTED: 'La paquetería no está conectada. Resuelve a mano después de revisar su panel.',
+  NETWORK: 'No se pudo conciliar. Revisa tu conexión e intenta de nuevo.',
+  SERVER_ERROR: 'No se pudo conciliar. Intenta de nuevo.',
+}
+
+export function reconcileErrorMessage(code: string, _details: Record<string, unknown> | null): string {
+  return RECONCILE_MESSAGES[code] ?? 'No se pudo conciliar. Intenta de nuevo.'
+}
+
+/** Re-quote / re-selection on a charged order (§2.6): the new codes, then the draft catalog. */
+export function reselectErrorMessage(error: Pick<ShipmentApiError, 'status' | 'code' | 'details'>): string {
+  switch (error.code) {
+    case 'DELIVERY_METHOD_LOCKED':
+      return 'Este pedido es solo paquetería: no se puede cambiar a reparto propio.'
+    case 'INSURANCE_CHARGE_LOCKED':
+      return error.details?.insuranceChargedToCustomer === true
+        ? 'El cliente pagó el seguro: la nueva tarifa debe llevar seguro cobrado al cliente.'
+        : 'No se puede cobrar seguro al cliente en un pedido ya cobrado: el seguro solo puede absorberlo la tienda.'
+    case 'SHIPMENT_ALREADY_ACTIVE':
+      return 'Este pedido ya tiene una guía (o una compra en curso): no se puede cambiar la tarifa.'
+    case 'INSUFFICIENT_PERMISSIONS':
+    case 'FORBIDDEN':
+      return 'Necesitas el permiso de generar guías para cambiar la tarifa.'
+    case 'SALE_NOT_FOUND':
+      return 'No encontramos este pedido.'
+    case 'NETWORK':
+    case 'SERVER_ERROR':
+      return 'No se pudo completar. Revisa tu conexión e intenta de nuevo.'
+    case 'SHIPPING_QUOTE_NOT_FOUND':
+    case 'SHIPPING_QUOTE_EXPIRED':
+    case 'SHIPPING_QUOTE_STALE':
+      return 'La cotización venció o cambió. Volvimos a cotizar: elige la tarifa de nuevo.'
+    default:
+      return orderErrorMessage({ status: error.status, code: error.code, details: error.details, aborted: false }, 'selection')
+  }
+}
+
+export function reselectNeedsRequote(code: string): boolean {
+  return REQUOTE_CODES.has(code)
+}

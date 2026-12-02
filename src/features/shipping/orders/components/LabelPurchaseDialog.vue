@@ -1,0 +1,602 @@
+<script setup lang="ts">
+/**
+ * «Generar guía» (design 05 frame 1–2; handoff 37 §2; risk 1: a label spends provider balance).
+ *
+ * - Format: Térmica 4×6 / Carta from the provider's `labelFormats` (GET /shipping/providers); the
+ *   last choice is remembered per branch (Q9).
+ * - Carta Porte (SAT): prefilled from the shipping-origin defaults; the package type only for
+ *   Skydropx, where it and the product code are required.
+ * - Insurance data (Envíos Perros, insured orders only): commodity from the provider catalog and the
+ *   beneficiary. Whether the order is insured comes from its selection, never from this form.
+ *
+ * Money rules live in useLabelPurchase: one key per attempt; after an uncertain result the form is
+ * locked and only «Reintentar» (same body, same key) is offered; a cost increase always asks first
+ * (store absorbs); a 202 is shown as «Resultado incierto» and is never retried.
+ */
+import { computed, ref, watch } from 'vue'
+import { refDebounced } from '@vueuse/core'
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
+import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
+import { useShippingProviders } from '@/features/shipping/shipping-providers/composables/useShippingProviders'
+import { useInsuranceCommodities, COMMODITY_MIN_QUERY } from '@/features/shipping/shipping-providers/composables/useInsuranceCommodities'
+import { useShippingOrigin } from '@/features/shipping/shipping-settings/composables/useShippingOrigin'
+import { useLabelPurchase, type LabelPurchaseResult } from '../composables/useLabelPurchase'
+import { useShipmentDocuments } from '../composables/useShipmentDocuments'
+import type { InsuranceBeneficiary, InsuranceCommodity, LabelFormat, PurchaseLabelPayload, Shipment } from '../interfaces/shipments.types'
+import { providerLabel, readOrderDetail } from '../utils/orderFormat'
+import {
+  labelFormatLabel,
+  purchaseFormats,
+  rememberLabelFormat,
+  rememberedLabelFormat,
+  shipmentCarrierText,
+} from '../utils/shipmentFormat'
+
+interface PurchaseSale {
+  id: string
+  order?: unknown
+}
+
+const props = defineProps<{
+  open: boolean
+  /** `null` while the sale loads (row menu of «Pedidos»). */
+  sale: PurchaseSale | null
+  /** The caller may re-select the rate (create:Shipment + update:Sale, no active label). */
+  canReselect?: boolean
+  portalClass?: string
+}>()
+
+const emit = defineEmits<{
+  'update:open': [value: boolean]
+  'collect-balance': []
+  reselect: []
+  purchased: [shipment: Shipment]
+}>()
+
+const FORMAT_HINTS: Record<LabelFormat, string> = {
+  thermal_4x6: 'Impresora de etiquetas',
+  letter: 'Hoja tamaño carta',
+}
+const RESELECT_CODES: ReadonlySet<string> = new Set(['PICKUP_REQUIRED_AT_PURCHASE', 'SHIPPING_OPTION_UNAVAILABLE', 'SHIPPING_SELECTION_REQUIRED'])
+const SAT_PRODUCT = /^\d{8}$/
+const SAT_UNIT = /^[A-Z0-9]{1,3}$/
+const PACKAGE_TYPE = /^[A-Z0-9]{1,10}$/
+
+const tenantId = useSafeTenantId()
+const saleId = computed(() => props.sale?.id ?? '')
+const purchaser = useLabelPurchase(saleId)
+const documents = useShipmentDocuments()
+const { query: providersQuery } = useShippingProviders({ canRead: () => props.open })
+const { query: originQuery } = useShippingOrigin(() => tenantId.value, () => props.open)
+
+const order = computed(() => readOrderDetail(props.sale))
+const shipping = computed(() => order.value?.shipping ?? null)
+const provider = computed(() => shipping.value?.provider ?? null)
+const providerName = computed(() => providerLabel(provider.value) ?? 'la paquetería')
+const isSkydropx = computed(() => provider.value === 'SKYDROPX')
+const insured = computed(
+  () => !!shipping.value && (shipping.value.insuranceChargedToCustomer !== null || (shipping.value.insuranceCostCents ?? 0) > 0),
+)
+const needsInsuranceData = computed(() => insured.value && provider.value === 'ENVIOS_PERROS')
+
+const rateText = computed(() => {
+  const s = shipping.value
+  if (!s) return undefined
+  const service = [s.carrier, s.service].filter(Boolean).join(' ')
+  const cost = s.costCents !== null ? `cotizada en ${formatCentsMXN(s.costCents)}` : null
+  return [service, providerLabel(s.provider), cost].filter(Boolean).join(' · ') || undefined
+})
+
+// ─── Form ─────────────────────────────────────────────────────────────────────
+
+const formats = computed(() => purchaseFormats(provider.value, providersQuery.data.value?.providers))
+const format = ref<LabelFormat>('thermal_4x6')
+const productCode = ref('')
+const unitCode = ref('')
+const packageType = ref('')
+const cartaPorteTouched = ref(false)
+const commoditySearch = ref('')
+const commodity = ref<InsuranceCommodity | null>(null)
+const beneficiary = ref<InsuranceBeneficiary>('sender')
+
+const debouncedSearch = refDebounced(commoditySearch, 300)
+const { query: commoditiesQuery } = useInsuranceCommodities(debouncedSearch, () => props.open && needsInsuranceData.value && !commodity.value)
+const commodityResults = computed(() =>
+  (commoditiesQuery.data.value ?? []).slice(0, 8).map((row) => ({ id: row.id, description: row.description, category: row.category ?? null })),
+)
+
+type Phase = 'form' | 'cost' | 'done' | 'unknown'
+const phase = ref<Phase>('form')
+const costInfo = ref<{ quoted: number; current: number } | null>(null)
+const errorMessage = ref<string | null>(null)
+const errorCode = ref<string | null>(null)
+const balanceDue = ref<number | null>(null)
+const result = ref<Shipment | null>(null)
+const downloadError = ref<string | null>(null)
+
+const locked = computed(() => purchaser.uncertain.value || purchaser.isPending.value)
+
+function pickInitialFormat() {
+  const remembered = rememberedLabelFormat(tenantId.value)
+  format.value = remembered && formats.value.includes(remembered) ? remembered : (formats.value[0] ?? 'thermal_4x6')
+}
+
+function prefillCartaPorte() {
+  if (cartaPorteTouched.value || locked.value) return
+  const origin = originQuery.data.value?.origin
+  productCode.value = origin?.defaultSatProductCode ?? ''
+  unitCode.value = origin?.defaultSatUnitCode ?? ''
+  packageType.value = origin?.defaultSkydropxPackageType ?? ''
+}
+
+function reset() {
+  purchaser.reset()
+  phase.value = 'form'
+  costInfo.value = null
+  errorMessage.value = null
+  errorCode.value = null
+  balanceDue.value = null
+  result.value = null
+  downloadError.value = null
+  cartaPorteTouched.value = false
+  commoditySearch.value = ''
+  commodity.value = null
+  beneficiary.value = 'sender'
+  pickInitialFormat()
+  prefillCartaPorte()
+}
+
+watch(
+  () => props.open,
+  (open) => {
+    if (open) reset()
+  },
+  { immediate: true },
+)
+watch(() => originQuery.data.value, prefillCartaPorte)
+watch(formats, (list) => {
+  if (!list.includes(format.value) && !locked.value) pickInitialFormat()
+})
+
+function touchCartaPorte() {
+  cartaPorteTouched.value = true
+}
+
+const cartaPorteError = computed(() => {
+  const product = productCode.value.trim()
+  const unit = unitCode.value.trim().toUpperCase()
+  const pkg = packageType.value.trim().toUpperCase()
+  if (product && !SAT_PRODUCT.test(product)) return 'La clave de producto lleva 8 dígitos.'
+  if (unit && !SAT_UNIT.test(unit)) return 'La clave de unidad lleva de 1 a 3 letras o números.'
+  if (isSkydropx.value && pkg && !PACKAGE_TYPE.test(pkg)) return 'El tipo de empaque lleva de 1 a 10 letras o números.'
+  // An empty field falls back to the origin default on the server, so it is only missing when the
+  // origin (read) has no default either; an unreadable origin leaves the check to the backend.
+  const origin = originQuery.data.value?.origin
+  if (isSkydropx.value && origin !== undefined) {
+    const missingProduct = !product && !origin?.defaultSatProductCode
+    const missingPackage = !pkg && !origin?.defaultSkydropxPackageType
+    if (missingProduct || missingPackage) return 'Skydropx pide la clave de producto y el tipo de empaque.'
+  }
+  return null
+})
+
+const insuranceReady = computed(() => !needsInsuranceData.value || commodity.value !== null)
+const canSubmit = computed(
+  () => !!props.sale && !!shipping.value && phase.value === 'form' && !locked.value && !cartaPorteError.value && insuranceReady.value,
+)
+
+function payload(): PurchaseLabelPayload {
+  const body: PurchaseLabelPayload = { labelFormat: format.value }
+  const cartaPorte: NonNullable<PurchaseLabelPayload['cartaPorte']> = {}
+  const product = productCode.value.trim()
+  const unit = unitCode.value.trim().toUpperCase()
+  const pkg = packageType.value.trim().toUpperCase()
+  if (product) cartaPorte.satProductCode = product
+  if (unit) cartaPorte.satUnitCode = unit
+  if (isSkydropx.value && pkg) cartaPorte.packageType = pkg
+  if (Object.keys(cartaPorte).length > 0) body.cartaPorte = cartaPorte
+  if (needsInsuranceData.value && commodity.value) {
+    body.insurance = {
+      commodityId: commodity.value.id,
+      commodityDescription: commodity.value.description,
+      beneficiary: beneficiary.value,
+      condition: 'new',
+    }
+  }
+  return body
+}
+
+function apply(outcome: LabelPurchaseResult) {
+  switch (outcome.kind) {
+    case 'pending':
+      return
+    case 'purchased':
+      result.value = outcome.shipment
+      phase.value = 'done'
+      emit('purchased', outcome.shipment)
+      return
+    case 'unknown':
+      result.value = outcome.shipment
+      phase.value = 'unknown'
+      return
+    case 'cost_changed':
+      costInfo.value = { quoted: outcome.quotedCostCents, current: outcome.currentCostCents }
+      phase.value = 'cost'
+      return
+    case 'balance_due':
+      phase.value = 'form'
+      balanceDue.value = outcome.openDebtCents
+      errorCode.value = 'ORDER_BALANCE_DUE'
+      errorMessage.value = outcome.message
+      return
+    case 'error':
+      phase.value = 'form'
+      errorCode.value = outcome.code
+      errorMessage.value = outcome.message
+  }
+}
+
+function clearError() {
+  errorMessage.value = null
+  errorCode.value = null
+  balanceDue.value = null
+}
+
+async function submit() {
+  if (!canSubmit.value) return
+  clearError()
+  rememberLabelFormat(tenantId.value, format.value)
+  apply(await purchaser.purchase(payload()))
+}
+
+async function retry() {
+  if (purchaser.isPending.value) return
+  clearError()
+  apply(await purchaser.retry())
+}
+
+async function acceptCost() {
+  if (purchaser.isPending.value) return
+  clearError()
+  apply(await purchaser.confirmCostChange())
+}
+
+function close() {
+  emit('update:open', false)
+}
+
+function collectBalance() {
+  emit('collect-balance')
+  close()
+}
+
+function reselect() {
+  emit('reselect')
+  close()
+}
+
+async function download() {
+  if (!result.value) return
+  downloadError.value = null
+  const outcome = await documents.downloadLabel(result.value.id)
+  if (!outcome.ok && outcome.code !== 'PENDING') downloadError.value = outcome.message
+}
+
+function chooseCommodity(row: InsuranceCommodity) {
+  commodity.value = row
+}
+
+function clearCommodity() {
+  commodity.value = null
+}
+
+const offersReselect = computed(() => !!props.canReselect && !!errorCode.value && RESELECT_CODES.has(errorCode.value))
+const resultCarrier = computed(() => (result.value ? shipmentCarrierText(result.value) : null))
+const costDifference = computed(() => (costInfo.value ? Math.max(0, costInfo.value.current - costInfo.value.quoted) : 0))
+const searching = computed(() => commoditiesQuery.isFetching?.value ?? false)
+const commodityError = computed(() => (commoditiesQuery.isError?.value ? 'No pudimos consultar el catálogo de Envíos Perros. Intenta de nuevo.' : null))
+
+const modalUi = computed(() => (props.portalClass ? { content: props.portalClass } : undefined))
+</script>
+
+<template>
+  <UModal
+    :open="open"
+    title="Generar guía"
+    :description="rateText"
+    :dismissible="!purchaser.isPending.value"
+    :content="{ class: 'sm:max-w-lg' }"
+    :ui="modalUi"
+    @update:open="emit('update:open', $event)"
+  >
+    <template #body>
+      <div class="space-y-4" data-testid="label-purchase-dialog">
+        <p v-if="!sale" class="text-sm text-(--hf-muted)" data-testid="label-purchase-loading">Cargando pedido…</p>
+        <p v-else-if="!shipping" class="text-sm text-(--hf-muted)">Este pedido no tiene tarifa de paquetería.</p>
+
+        <!-- ── Bought ── -->
+        <div v-else-if="phase === 'done' && result" class="label-dialog__panel" data-tone="success" data-testid="label-purchase-done">
+          <UIcon name="i-lucide-circle-check" class="size-5 shrink-0" aria-hidden="true" />
+          <div class="min-w-0 space-y-1">
+            <p class="font-semibold text-(--hf-heading)">Guía generada</p>
+            <p class="text-sm">
+              <span class="font-semibold">{{ resultCarrier?.carrier }}</span>
+              <span class="block text-(--hf-muted) hf-figure">{{ resultCarrier?.detail }}</span>
+            </p>
+            <p class="text-xs text-(--hf-muted)">{{ labelFormatLabel(result.labelFormat) }}</p>
+          </div>
+        </div>
+
+        <!-- ── Uncertain (202) ── -->
+        <div v-else-if="phase === 'unknown'" class="label-dialog__panel" data-tone="danger" data-testid="label-purchase-unknown" role="alert">
+          <UIcon name="i-lucide-circle-help" class="size-5 shrink-0" aria-hidden="true" />
+          <div class="min-w-0 space-y-1">
+            <p class="font-semibold">Resultado incierto: un gerente debe conciliar</p>
+            <p class="text-sm">No pudimos confirmar si la guía se generó. No la vuelvas a generar: la estamos verificando.</p>
+          </div>
+        </div>
+
+        <!-- ── Cost increase (Q4) ── -->
+        <div v-else-if="phase === 'cost' && costInfo" class="label-dialog__panel" data-tone="warning" data-testid="label-cost-changed" role="alert">
+          <UIcon name="i-lucide-trending-up" class="size-5 shrink-0" aria-hidden="true" />
+          <div class="min-w-0 flex-1 space-y-2">
+            <p class="font-semibold">La tarifa subió</p>
+            <p class="text-sm">La tarifa subió de {{ formatCentsMXN(costInfo.quoted) }} a {{ formatCentsMXN(costInfo.current) }}. La diferencia la absorbe la tienda.</p>
+            <dl class="label-dialog__sum">
+              <div v-if="shipping.chargeCents !== null">
+                <dt>Cobrado al cliente</dt>
+                <dd class="hf-figure">{{ formatCentsMXN(shipping.chargeCents) }} (sin cambio)</dd>
+              </div>
+              <div>
+                <dt>Diferencia para la tienda</dt>
+                <dd class="hf-figure">{{ formatCentsMXN(costDifference) }}</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+
+        <!-- ── Form ── -->
+        <form v-else id="label-purchase-form" class="space-y-4" @submit.prevent="submit">
+          <fieldset class="space-y-2">
+            <legend class="text-sm font-semibold text-(--hf-heading)">Formato de la guía</legend>
+            <div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Formato de la guía">
+              <button
+                v-for="option in formats"
+                :key="option"
+                type="button"
+                role="radio"
+                class="label-dialog__choice"
+                :aria-checked="format === option"
+                :data-selected="format === option ? 'true' : undefined"
+                :disabled="locked"
+                :data-testid="`label-format-${option}`"
+                @click="format = option"
+              >
+                <span class="font-semibold">{{ labelFormatLabel(option) }}</span>
+                <span class="text-xs text-(--hf-muted)">{{ FORMAT_HINTS[option] }}</span>
+              </button>
+            </div>
+            <p class="text-xs text-(--hf-muted)">Se recuerda el último formato usado en esta sucursal.</p>
+          </fieldset>
+
+          <fieldset class="space-y-2">
+            <legend class="text-sm font-semibold text-(--hf-heading)">Carta Porte (SAT)</legend>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <UFormField label="Clave de producto" name="carta-porte-product">
+                <UInput
+                  v-model="productCode"
+                  class="w-full"
+                  inputmode="numeric"
+                  maxlength="8"
+                  :disabled="locked"
+                  data-testid="carta-porte-product"
+                  @update:model-value="touchCartaPorte"
+                />
+              </UFormField>
+              <UFormField label="Clave de unidad" name="carta-porte-unit">
+                <UInput v-model="unitCode" class="w-full" maxlength="3" :disabled="locked" data-testid="carta-porte-unit" @update:model-value="touchCartaPorte" />
+              </UFormField>
+              <UFormField v-if="isSkydropx" label="Tipo de empaque (Skydropx)" name="carta-porte-package" class="sm:col-span-2">
+                <UInput v-model="packageType" class="w-full" maxlength="10" :disabled="locked" data-testid="carta-porte-package" @update:model-value="touchCartaPorte" />
+              </UFormField>
+            </div>
+            <p class="text-xs text-(--hf-muted)">Prellenado con los valores por defecto del origen.</p>
+            <p v-if="cartaPorteError" class="text-xs font-semibold text-(--hf-danger)" data-testid="carta-porte-error">{{ cartaPorteError }}</p>
+          </fieldset>
+
+          <fieldset v-if="needsInsuranceData" class="space-y-2" data-testid="insurance-section">
+            <legend class="text-sm font-semibold text-(--hf-heading)">Seguro (Envíos Perros)</legend>
+            <div v-if="commodity" class="label-dialog__selected" data-testid="insurance-commodity-selected">
+              <span class="min-w-0 flex-1">
+                <span class="block text-xs text-(--hf-muted)">Tipo de mercancía</span>
+                <span class="font-semibold text-(--hf-heading)">{{ commodity.description }}</span>
+              </span>
+              <UButton color="neutral" variant="ghost" size="sm" :disabled="locked" data-testid="insurance-commodity-change" @click="clearCommodity">
+                Cambiar
+              </UButton>
+            </div>
+            <template v-else>
+              <UFormField label="Tipo de mercancía" name="insurance-commodity" :help="`Escribe al menos ${COMMODITY_MIN_QUERY} letras (por ejemplo «perro»).`">
+                <UInput
+                  v-model="commoditySearch"
+                  class="w-full"
+                  icon="i-lucide-search"
+                  :loading="searching"
+                  :disabled="locked"
+                  autocomplete="off"
+                  data-testid="insurance-commodity-search"
+                />
+              </UFormField>
+              <ul v-if="commodityResults.length" class="label-dialog__results" role="listbox" aria-label="Tipos de mercancía">
+                <li v-for="row in commodityResults" :key="row.id">
+                  <button
+                    type="button"
+                    role="option"
+                    :aria-selected="false"
+                    class="label-dialog__result"
+                    :data-testid="`insurance-commodity-${row.id}`"
+                    @click="chooseCommodity(row)"
+                  >
+                    <span>{{ row.description }}</span>
+                    <span v-if="row.category" class="text-xs text-(--hf-muted)">{{ row.category }}</span>
+                  </button>
+                </li>
+              </ul>
+              <p v-if="commodityError" class="text-xs font-semibold text-(--hf-danger)">{{ commodityError }}</p>
+            </template>
+
+            <div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Beneficiario del seguro">
+              <button
+                v-for="option in (['sender', 'recipient'] as const)"
+                :key="option"
+                type="button"
+                role="radio"
+                class="label-dialog__choice"
+                :aria-checked="beneficiary === option"
+                :data-selected="beneficiary === option ? 'true' : undefined"
+                :disabled="locked"
+                :data-testid="`insurance-beneficiary-${option}`"
+                @click="beneficiary = option"
+              >
+                <span class="font-semibold">{{ option === 'sender' ? 'Tienda (remitente)' : 'Cliente (destinatario)' }}</span>
+                <span class="text-xs text-(--hf-muted)">{{ option === 'sender' ? 'Usa el RFC del origen' : 'Usa el RFC del cliente' }}</span>
+              </button>
+            </div>
+          </fieldset>
+
+          <p class="text-xs text-(--hf-muted)">
+            Se cobra del saldo de {{ providerName }}. Si la tarifa cambió, te avisamos antes de comprar.
+          </p>
+        </form>
+
+        <div v-if="errorMessage" class="label-dialog__panel" :data-tone="purchaser.uncertain.value ? 'warning' : 'danger'" data-testid="label-purchase-error" role="alert">
+          <UIcon name="i-lucide-triangle-alert" class="size-5 shrink-0" aria-hidden="true" />
+          <div class="min-w-0 flex-1 space-y-2">
+            <p class="text-sm">{{ errorMessage }}</p>
+            <div v-if="balanceDue !== null || offersReselect" class="flex flex-wrap gap-2">
+              <UButton
+                v-if="errorCode === 'ORDER_BALANCE_DUE'"
+                size="sm"
+                icon="i-lucide-hand-coins"
+                class="min-h-11 sm:min-h-0"
+                data-testid="label-collect-balance"
+                @click="collectBalance"
+              >
+                Cobrar saldo
+              </UButton>
+              <UButton
+                v-if="offersReselect"
+                size="sm"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-repeat"
+                class="min-h-11 sm:min-h-0"
+                data-testid="label-reselect"
+                @click="reselect"
+              >
+                Cambiar tarifa
+              </UButton>
+            </div>
+          </div>
+        </div>
+        <p v-if="downloadError" class="text-sm font-semibold text-(--hf-danger)" role="alert">{{ downloadError }}</p>
+      </div>
+    </template>
+
+    <template #footer>
+      <div class="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <template v-if="phase === 'done'">
+          <UButton color="neutral" variant="ghost" class="min-h-11 justify-center sm:min-h-0" data-testid="label-done-close" @click="close">Listo</UButton>
+          <UButton
+            icon="i-lucide-download"
+            class="hf-primary-control min-h-11 justify-center sm:min-h-0"
+            :loading="documents.downloading.value === 'label'"
+            data-testid="label-download"
+            @click="download"
+          >
+            Descargar guía
+          </UButton>
+        </template>
+        <template v-else-if="phase === 'unknown'">
+          <UButton color="neutral" variant="outline" class="min-h-11 justify-center sm:min-h-0" data-testid="label-unknown-close" @click="close">Cerrar</UButton>
+        </template>
+        <template v-else-if="phase === 'cost' && costInfo">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            class="min-h-11 justify-center sm:min-h-0"
+            :disabled="purchaser.isPending.value"
+            data-testid="label-cost-decline"
+            @click="close"
+          >
+            No comprar
+          </UButton>
+          <UButton
+            class="hf-primary-control min-h-11 justify-center sm:min-h-0"
+            :disabled="purchaser.isPending.value"
+            :loading="purchaser.isPending.value"
+            data-testid="label-cost-accept"
+            @click="acceptCost"
+          >
+            Comprar en {{ formatCentsMXN(costInfo.current) }}
+          </UButton>
+        </template>
+        <template v-else>
+          <UButton
+            color="neutral"
+            variant="ghost"
+            class="min-h-11 justify-center sm:min-h-0"
+            :disabled="purchaser.isPending.value"
+            data-testid="label-purchase-cancel"
+            @click="close"
+          >
+            Cancelar
+          </UButton>
+          <UButton
+            v-if="purchaser.uncertain.value"
+            icon="i-lucide-rotate-cw"
+            class="hf-primary-control min-h-11 justify-center sm:min-h-0"
+            :disabled="purchaser.isPending.value"
+            :loading="purchaser.isPending.value"
+            data-testid="label-purchase-retry"
+            @click="retry"
+          >
+            Reintentar
+          </UButton>
+          <UButton
+            v-else
+            type="submit"
+            form="label-purchase-form"
+            class="hf-primary-control min-h-11 justify-center sm:min-h-0"
+            :disabled="!canSubmit"
+            :loading="purchaser.isPending.value"
+            data-testid="label-purchase-confirm"
+          >
+            Comprar guía
+          </UButton>
+        </template>
+      </div>
+    </template>
+  </UModal>
+</template>
+
+<style scoped>
+.label-dialog__choice { display: grid; gap: 2px; min-height: 44px; padding: 10px 12px; border: 1px solid var(--hf-field-border); border-radius: var(--hf-radius-control); background: var(--hf-field); color: var(--hf-ink); font-size: 14px; text-align: left; cursor: pointer; }
+.label-dialog__choice[data-selected='true'] { border-color: var(--hf-active); background: var(--hf-active-soft); color: var(--hf-active); }
+.label-dialog__choice:disabled { cursor: not-allowed; opacity: 0.7; }
+.label-dialog__choice:focus-visible, .label-dialog__result:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; }
+.label-dialog__panel { display: flex; gap: 10px; align-items: flex-start; padding: 12px 16px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface-muted); color: var(--hf-ink); font-size: 14px; }
+.label-dialog__panel[data-tone='success'] { border-color: color-mix(in srgb, var(--hf-success) 30%, var(--hf-surface)); background: color-mix(in srgb, var(--hf-success) 12%, var(--hf-surface)); }
+.label-dialog__panel[data-tone='success'] > :first-child { color: var(--hf-success); }
+.label-dialog__panel[data-tone='warning'] { border-color: color-mix(in srgb, var(--hf-warning) 30%, var(--hf-warning-soft)); background: var(--hf-warning-soft); }
+.label-dialog__panel[data-tone='warning'] > :first-child { color: var(--hf-warning); }
+.label-dialog__panel[data-tone='danger'] { border-color: var(--hf-danger-border); background: var(--hf-danger-soft); }
+.label-dialog__panel[data-tone='danger'] > :first-child, .label-dialog__panel[data-tone='danger'] .font-semibold { color: var(--hf-danger); }
+.label-dialog__sum { display: grid; gap: 4px; font-size: 13px; }
+.label-dialog__sum > div { display: flex; justify-content: space-between; gap: 12px; }
+.label-dialog__sum dt { color: var(--hf-muted); }
+.label-dialog__selected { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-control); background: var(--hf-surface-muted); }
+.label-dialog__results { display: grid; gap: 2px; max-height: 14rem; overflow: auto; padding: 4px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); }
+.label-dialog__result { display: flex; width: 100%; align-items: baseline; justify-content: space-between; gap: 8px; min-height: 40px; padding: 6px 10px; border: 0; border-radius: var(--hf-radius-control); background: transparent; color: var(--hf-ink); font-size: 14px; text-align: left; cursor: pointer; }
+.label-dialog__result:hover { background: var(--hf-active-soft); }
+</style>

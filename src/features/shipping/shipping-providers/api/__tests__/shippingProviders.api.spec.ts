@@ -27,4 +27,13 @@ describe('shippingProvidersApi (handoff 34 §1–§2)', () => {
     await expect(shippingProvidersApi.getLocations('44630')).resolves.toEqual(body)
     expect(http.get).toHaveBeenCalledWith('/shipping/locations', { params: { zipCode: '44630' } })
   })
+
+  // T5 (S9): insurance commodity search for Envíos Perros labels (handoff 35 §6, handoff 37 §2).
+  it('searches the insurance commodities with q and forwards the abort signal', async () => {
+    const body = { commodities: [{ id: 1669, description: 'Alimento para perro', category: 'ALIMENTOS' }], source: 'ENVIOS_PERROS' }
+    vi.mocked(http.get).mockResolvedValue({ data: body })
+    const signal = new AbortController().signal
+    await expect(shippingProvidersApi.getInsuranceCommodities('perro', { signal })).resolves.toEqual(body)
+    expect(http.get).toHaveBeenCalledWith('/shipping/insurance/commodities', { params: { q: 'perro' }, signal })
+  })
 })

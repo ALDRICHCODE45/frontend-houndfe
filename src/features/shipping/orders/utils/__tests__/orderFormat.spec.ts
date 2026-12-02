@@ -43,10 +43,10 @@ describe('isPickupOverdue / overdueDays', () => {
 })
 
 describe('orderActionsForSlice', () => {
-  it('keeps only the backend actions this slice can run, in backend order, with Spanish labels', () => {
-    const actions = orderActionsForSlice(['buy_label', 'handover', 'refresh_tracking', 'collect_balance'])
-    expect(actions.map((action) => action.key)).toEqual(['handover', 'collect_balance'])
-    expect(actions.map((action) => action.label)).toEqual(['Entregar…', 'Cobrar saldo'])
+  it('keeps only the backend actions the POS can run (slices 3–4), in backend order, with Spanish labels', () => {
+    const actions = orderActionsForSlice(['buy_label', 'handover', 'refresh_tracking', 'collect_balance', 'reprint_label', 'cancel_shipment', 'reconcile'])
+    expect(actions.map((action) => action.key)).toEqual(['buy_label', 'handover', 'collect_balance', 'reprint_label', 'reconcile'])
+    expect(actions.map((action) => action.label)).toEqual(['Generar guía…', 'Entregar…', 'Cobrar saldo', 'Reimprimir guía', 'Conciliar…'])
   })
 
   it('returns nothing for an empty or missing list', () => {
@@ -59,6 +59,23 @@ describe('readOrderDetail', () => {
   it('returns null for a counter sale (no or null order)', () => {
     expect(readOrderDetail({})).toBeNull()
     expect(readOrderDetail({ order: null })).toBeNull()
+  })
+
+  // T5 (handoff 37 §5–§6): shipments decode one by one; a broken one never hides the block.
+  it('reads order.shipments newest first, drops an undecodable one, and defaults to []', () => {
+    const base = { deliveryMethod: 'CARRIER', pickupBy: null, shippingAddressId: 'a', actions: ['reprint_label'] }
+    const order = readOrderDetail({
+      order: {
+        ...base,
+        shipments: [
+          { id: 'shp-2', status: 'PURCHASED', provider: 'SKYDROPX', carrier: 'FedEx', trackingNumber: '77', labelFormat: 'letter', labelAvailable: true, events: [{ status: 'PURCHASED', description: 'Guía generada', occurredAt: null, source: 'SYSTEM' }] },
+          { status: 'FAILED' },
+        ],
+      },
+    })
+    expect(order?.shipments).toHaveLength(1)
+    expect(order?.shipments[0]).toMatchObject({ id: 'shp-2', carrier: 'FedEx', insurance: null, failure: null, labelFormat: 'letter' })
+    expect(readOrderDetail({ order: base })?.shipments).toEqual([])
   })
 
   it('reads a store pickup order with the bot pickupLocation shape', () => {

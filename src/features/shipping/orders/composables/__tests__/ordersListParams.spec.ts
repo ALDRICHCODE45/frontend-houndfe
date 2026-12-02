@@ -23,8 +23,20 @@ describe('buildOrdersListParams', () => {
     expect(params.deliveryStatus).toBe('PENDING')
   })
 
-  it('«Sin guía» sends shipmentStatus=NONE (the only value slice 3 accepts)', () => {
+  it('«Sin guía» sends shipmentStatus=NONE', () => {
     expect(buildOrdersListParams(table, {}, 'sin-guia')).toMatchObject({ deliveryMethod: 'ANY', shipmentStatus: 'NONE' })
+  })
+
+  // T5 (S11, handoff 37 §6): shipment status views and filter.
+  it('«En camino» sends shipmentStatus=ACTIVE and «Por conciliar» the uncertain purchases', () => {
+    expect(buildOrdersListParams(table, {}, 'en-camino')).toMatchObject({ shipmentStatus: 'ACTIVE' })
+    expect(buildOrdersListParams(table, {}, 'por-conciliar')).toMatchObject({ shipmentStatus: 'PURCHASE_UNKNOWN,PURCHASING' })
+  })
+
+  it('the «Guía» filter sends its statuses as CSV; a view with its own status wins', () => {
+    expect(buildOrdersListParams(table, { shipmentStatus: ['NONE', 'DELIVERED'] }, 'todos')).toMatchObject({ shipmentStatus: 'NONE,DELIVERED' })
+    expect(buildOrdersListParams(table, { shipmentStatus: 'DELIVERED' }, 'por-conciliar')).toMatchObject({ shipmentStatus: 'PURCHASE_UNKNOWN,PURCHASING' })
+    expect(buildOrdersListParams(table, {}, 'todos')).not.toHaveProperty('shipmentStatus')
   })
 
   it('«Recoger vencidos» sends pickupOverdue=true', () => {
@@ -47,13 +59,14 @@ describe('buildOrdersListParams', () => {
 })
 
 describe('ORDERS_VIEWS', () => {
-  it('offers only the views the backend supports now, in design order', () => {
-    expect(ORDERS_VIEWS.map((view) => view.name)).toEqual(['Todos', 'Sin guía', 'Recoger vencidos', 'Por cobrar'])
+  it('offers the views of design 04 in order', () => {
+    expect(ORDERS_VIEWS.map((view) => view.name)).toEqual(['Todos', 'Sin guía', 'En camino', 'Por conciliar', 'Recoger vencidos', 'Por cobrar'])
   })
 
   it('sanitizes a stored view query', () => {
     expect(sanitizeOrdersViewQuery({ view: 'sin-guia' })).toEqual({ view: 'sin-guia' })
-    expect(sanitizeOrdersViewQuery({ view: 'en-camino' })).toBeUndefined()
+    expect(sanitizeOrdersViewQuery({ view: 'por-conciliar' })).toEqual({ view: 'por-conciliar' })
+    expect(sanitizeOrdersViewQuery({ view: 'no-existe' })).toBeUndefined()
     expect(sanitizeOrdersViewQuery(null)).toBeUndefined()
   })
 })
