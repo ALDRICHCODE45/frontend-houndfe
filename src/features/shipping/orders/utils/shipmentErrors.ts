@@ -54,11 +54,15 @@ export function readShipmentError(error: unknown): ShipmentApiError {
     (message === 'IDEMPOTENCY_KEY_REQUIRED' || (Array.isArray(message) && message.includes('IDEMPOTENCY_KEY_REQUIRED'))
       ? 'IDEMPOTENCY_KEY_REQUIRED'
       : null) ??
-    (status >= 500 ? 'SERVER_ERROR' : status === 403 ? 'INSUFFICIENT_PERMISSIONS' : 'UNKNOWN')
+    (status >= 500 ? 'SERVER_ERROR' : status === 403 ? 'INSUFFICIENT_PERMISSIONS' : status === 400 ? 'VALIDATION' : 'UNKNOWN')
+  // L28: a framework validation 400 carries no domain code; keep its first message so the
+  // cashier never sees a mute error.
+  const firstMessage = (Array.isArray(message) ? stringList(message)[0] : typeof message === 'string' ? message : '')?.trim()
+  const details = asRecord(data?.details) ?? (code === 'VALIDATION' && firstMessage ? { validation: firstMessage.slice(0, 300) } : null)
   return {
     status,
     code,
-    details: asRecord(data?.details),
+    details,
     uncertain: (status >= 500 && !DEFINITE_SERVER_CODES.has(code)) || code === 'IDEMPOTENCY_KEY_IN_FLIGHT',
   }
 }
@@ -255,6 +259,9 @@ export function purchaseErrorMessage(code: string, details: Record<string, unkno
     case 'PROVIDER_AUTH_FAILED':
       return `${providerText(details)} rechazó las credenciales del servidor. Avisa al administrador.`
     default:
+      if (code === 'VALIDATION' && typeof details?.validation === 'string') {
+        return `El servidor rechazó los datos de la guía: ${details.validation}. No se compró nada.`
+      }
       return PURCHASE_MESSAGES[code] ?? 'No se pudo generar la guía. Intenta de nuevo.'
   }
 }

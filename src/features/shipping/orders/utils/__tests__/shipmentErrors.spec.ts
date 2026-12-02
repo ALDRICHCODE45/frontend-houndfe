@@ -47,6 +47,22 @@ describe('readShipmentError', () => {
     expect(changed).toEqual({ status: 409, code: 'SHIPPING_COST_CHANGED', details: { quotedCostCents: 17680, currentCostCents: 19130 }, uncertain: false })
   })
 
+  // L28: a Nest validation 400 has no domain code; its first message must reach the cashier.
+  it('a 400 validation without code keeps its first message as VALIDATION details', () => {
+    const read = readShipmentError(
+      httpError(400, { statusCode: 400, error: 'Bad Request', message: ['cartaPorte.satProductCode must be 8 digits (SAT catalog)', 'other'] }),
+    )
+    expect(read).toEqual({
+      status: 400,
+      code: 'VALIDATION',
+      details: { validation: 'cartaPorte.satProductCode must be 8 digits (SAT catalog)' },
+      uncertain: false,
+    })
+    expect(purchaseErrorMessage(read.code, read.details)).toBe(
+      'El servidor rechazó los datos de la guía: cartaPorte.satProductCode must be 8 digits (SAT catalog). No se compró nada.',
+    )
+  })
+
   it('the permission guard (error only) reads as INSUFFICIENT_PERMISSIONS', () => {
     expect(readShipmentError(httpError(403, { statusCode: 403, error: 'INSUFFICIENT_PERMISSIONS', message: 'x' })).code).toBe('INSUFFICIENT_PERMISSIONS')
   })
