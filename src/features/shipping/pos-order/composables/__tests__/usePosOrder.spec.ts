@@ -378,6 +378,108 @@ describe('usePosOrder', () => {
     expect(order.chargeError).toBe('Necesitas el permiso de ajustar cobro de envío.')
   })
 
+  it('a Skydropx option never sends insurance on; an Envíos Perros option keeps the cashier’s choice (L14)', async () => {
+    const { order } = setup()
+    api.quote.mockResolvedValue(quote('shq_1'))
+    api.select.mockImplementation(async (_id, payload) =>
+      selection({ quoteId: payload.quoteId, selectedOptionId: 'optionId' in payload ? payload.optionId : null }),
+    )
+    await enterCarrier(order)
+    order.setDeclaredValue(120000)
+    await flush()
+    vi.advanceTimersByTime(800)
+    await flush()
+    await order.setInsuranceEnabled(true)
+    await flush()
+    expect(api.select).toHaveBeenLastCalledWith('s1', { quoteId: 'shq_1', optionId: 'opt_1', insurance: { enabled: true, chargeToCustomer: true } })
+    await order.selectOption('opt_2')
+    expect(api.select).toHaveBeenLastCalledWith('s1', { quoteId: 'shq_1', optionId: 'opt_2', insurance: { enabled: false, chargeToCustomer: true } })
+    expect(order.insurance.enabled).toBe(true)
+    await order.selectOption('opt_1')
+    expect(api.select).toHaveBeenLastCalledWith('s1', { quoteId: 'shq_1', optionId: 'opt_1', insurance: { enabled: true, chargeToCustomer: true } })
+  })
+
+  it('INSURANCE_NOT_AVAILABLE keeps the cashier’s insurance choice and only flags that option', async () => {
+    const { order } = setup()
+    const options = [option('opt_1', { recommended: true }), option('opt_3', { carrier: 'DHL', service: 'Express' })]
+    api.quote.mockResolvedValue(quote('shq_1', { options }))
+    api.select.mockImplementation(async (_id, payload) => {
+      if ('optionId' in payload && payload.optionId === 'opt_3' && payload.insurance?.enabled) {
+        throw { response: { status: 422, data: { code: 'INSURANCE_NOT_AVAILABLE', details: { provider: 'ENVIOS_PERROS' } } } }
+      }
+      return selection({ quoteId: payload.quoteId, selectedOptionId: 'optionId' in payload ? payload.optionId : null })
+    })
+    await enterCarrier(order)
+    order.setDeclaredValue(120000)
+    await flush()
+    vi.advanceTimersByTime(800)
+    await flush()
+    await order.setInsuranceEnabled(true)
+    await order.selectOption('opt_3')
+    expect(order.insurance.enabled).toBe(true)
+    expect(order.insuranceError).toContain('no permite asegurar')
+    await order.selectOption('opt_1')
+    expect(api.select).toHaveBeenLastCalledWith('s1', { quoteId: 'shq_1', optionId: 'opt_1', insurance: { enabled: true, chargeToCustomer: true } })
+    expect(order.insuranceError).toBeNull()
+  })
+
+  it('a backend answering STALE forever is re-quoted at most twice, then asks the cashier', async () => {
+    const { order } = setup()
+    let n = 0
+    api.quote.mockImplementation(async () => quote(`shq_${++n}`))
+    api.select.mockRejectedValue({ response: { status: 409, data: { code: 'SHIPPING_QUOTE_STALE', details: { changed: ['LINES'] } } } })
+    await enterCarrier(order)
+    for (let i = 0; i < 5; i++) {
+      vi.advanceTimersByTime(800)
+      await flush()
+    }
+    expect(api.quote).toHaveBeenCalledTimes(3)
+    expect(order.requoteLimitMessage).toBe('La cotización cambió varias veces. Vuelve a cotizar.')
+    // «Volver a cotizar» asks by hand and starts the count over: 1 manual + 2 automatic.
+    order.requote()
+    expect(order.requoteLimitMessage).toBeNull()
+    for (let i = 0; i < 5; i++) {
+      vi.advanceTimersByTime(800)
+      await flush()
+    }
+    expect(api.quote).toHaveBeenCalledTimes(6)
+    expect(order.requoteLimitMessage).toBe('La cotización cambió varias veces. Vuelve a cotizar.')
+  })
+
+  it('a draft refetch whose total changes (shipping added) but whose lines are equal does not re-quote', async () => {
+    const { order, sale } = setup()
+    api.quote.mockResolvedValue(quote('shq_1'))
+    api.select.mockResolvedValue(selection())
+    await enterCarrier(order)
+    sale.value = { ...sale.value!, totalCents: 123000, updatedAt: 'y' }
+    await flush()
+    vi.advanceTimersByTime(800)
+    await flush()
+    expect(api.quote).toHaveBeenCalledTimes(1)
+  })
+
+  it('opening a draft the server holds as an order sends no PUT fulfillment and quotes from the server state', async () => {
+    const { order } = setup(
+      draft({
+        deliveryMethod: 'CARRIER',
+        shippingAddress: {
+          id: 'a1', customerId: 'c1', street: 'Av', exteriorNumber: '1', interiorNumber: null, zipCode: '44630', neighborhood: 'Providencia 1a Secc',
+          municipality: 'Guadalajara', city: 'Guadalajara', state: 'Jalisco', createdAt: 'x', updatedAt: 'x',
+        } as unknown as Sale['shippingAddress'],
+      }),
+    )
+    api.quote.mockResolvedValue(quote('shq_1'))
+    api.select.mockResolvedValue(selection())
+    await flush()
+    vi.advanceTimersByTime(800)
+    await flush()
+    expect(order.active).toBe(true)
+    expect(order.method).toBe('CARRIER')
+    expect(api.setFulfillment).not.toHaveBeenCalled()
+    expect(order.fulfillment?.destination?.zipCode).toBe('44630')
+    expect(api.quote).toHaveBeenCalledTimes(1)
+  })
+
   it('lists what is missing before the order could be charged', async () => {
     const { order } = setup()
     order.enter()

@@ -8,8 +8,11 @@
 // `useShippingQuote` (L8 rules) and the recommended (cheapest) option is
 // preselected with `PUT /sales/:id/shipping-selection`. Choosing another
 // option, toggling insurance or adjusting the charge never re-quotes; a
-// stale / expired quote does. «Volver a venta» sends DELETE only when the
-// server holds a method.
+// stale / expired quote does, at most MAX_AUTO_REQUOTES times in a row for
+// the same inputs before asking the cashier. «Volver a venta» sends DELETE only
+// when the server holds a method. A draft the server already holds as an order
+// opens from its own state: no PUT fulfillment until the cashier changes the
+// method or the address (a PUT clears the selection and the manager's adjustment).
 //
 // Charging the order waits for backend slice 3 (422 ORDER_CHARGE_NOT_AVAILABLE):
 // this controller never charges.
@@ -38,6 +41,14 @@ import { useShippingQuote } from './useShippingQuote'
 /** Envíos Perros insurance range (handoff 35 §3): 20–300000 MXN. */
 export const DECLARED_VALUE_MIN_CENTS = 2000
 export const DECLARED_VALUE_MAX_CENTS = 30000000
+/** Automatic re-quotes after a stale / expired / missing quote before the cashier is asked. */
+export const MAX_AUTO_REQUOTES = 2
+export const REQUOTE_LIMIT_MESSAGE = 'La cotización cambió varias veces. Vuelve a cotizar.'
+/** Skydropx insurance is bought after the label (price unknown): not offered in v1 (ODD L14). */
+export const INSURANCE_UNAVAILABLE_PROVIDERS: ReadonlySet<string> = new Set(['SKYDROPX'])
+export const isInsuranceAvailable = (option: Pick<QuoteOption, 'provider'> | null | undefined): boolean =>
+  !option || !INSURANCE_UNAVAILABLE_PROVIDERS.has(option.provider)
+
 const DECLARED_VALUE_RANGE_ERROR = `El valor declarado va de ${formatCentsMXN(DECLARED_VALUE_MIN_CENTS)} a ${formatCentsMXN(DECLARED_VALUE_MAX_CENTS)}.`
 
 const ZONE_REASONS: Record<string, string> = {
@@ -77,6 +88,28 @@ function newSession(method: DeliveryMethod | null): OrderSession {
 const isDelivery = (method: DeliveryMethod | null | undefined): method is 'CARRIER' | 'OWN_ROUTE' =>
   method === 'CARRIER' || method === 'OWN_ROUTE'
 
+/**
+ * The fulfillment of a draft the server already holds as an order, read from
+ * the draft itself (no PUT). Zone and allowed methods are unknown until the
+ * cashier sets a method again; the quote answers for the zone.
+ */
+function fulfillmentFromDraft(sale: Sale, method: DeliveryMethod): FulfillmentResponse {
+  const address = method === 'STORE_PICKUP' ? null : sale.shippingAddress ?? null
+  return {
+    saleId: sale.id,
+    deliveryMethod: method,
+    fulfillmentMode: method === 'STORE_PICKUP' ? 'PICKUP' : 'DELIVERY',
+    pickupBy: null,
+    shippingAddressId: address?.id ?? null,
+    destination: address
+      ? { zipCode: address.zipCode, state: address.state, municipality: address.municipality, neighborhood: address.neighborhood }
+      : null,
+    zoneStatus: null,
+    allowedMethods: [],
+    shipping: null,
+  }
+}
+
 export interface UsePosOrderOptions {
   draft: MaybeRefOrGetter<Sale | null>
   /** The draft changed on the server (address copied, method cleared): reread the drafts. */
@@ -104,6 +137,8 @@ export function usePosOrder(options: UsePosOrderOptions) {
   const selectionPending = ref(false)
   const selectionError = ref<string | null>(null)
   const insuranceError = ref<string | null>(null)
+  /** Option the insurance error belongs to (INSURANCE_NOT_AVAILABLE is per option). */
+  let insuranceErrorOptionId: string | null = null
   const addressPending = ref(false)
   const addressError = ref<string | null>(null)
   const exitPending = ref(false)
@@ -121,10 +156,12 @@ export function usePosOrder(options: UsePosOrderOptions) {
     methodError.value = null
     selectionError.value = null
     insuranceError.value = null
+    insuranceErrorOptionId = null
     addressError.value = null
     exitError.value = null
     chargeError.value = null
     lastChosen = null
+    cashierActed()
   }
 
   // ── Quote (L8) ─────────────────────────────────────────────────────────────
@@ -133,6 +170,9 @@ export function usePosOrder(options: UsePosOrderOptions) {
     const sale = draft.value
     const current = session.value
     if (!sale || !current) return ''
+    // Only what the backend signs (409 SHIPPING_QUOTE_STALE): net lines, address,
+    // declared value and package. Never the draft total or a charge: they move
+    // when shipping is added and would re-quote for nothing.
     const lines = sale.items
       .map((item) =>
         [item.productId, item.variantId, item.quantity, item.unitPriceCents, item.subtotalCents ?? null, item.discountAmountCents ?? null].join('|'),
@@ -140,7 +180,7 @@ export function usePosOrder(options: UsePosOrderOptions) {
       .sort()
     return JSON.stringify({
       lines,
-      totalCents: sale.totalCents ?? null,
+      // A draft-level discount changes the net line prices.
       discountCents: sale.discountCents ?? null,
       addressId: current.fulfillment?.shippingAddressId ?? null,
       destination: current.fulfillment?.destination ?? null,
@@ -178,17 +218,58 @@ export function usePosOrder(options: UsePosOrderOptions) {
     debounceMs: options.debounceMs,
   })
 
+  // ── Automatic re-quote cap ──────────────────────────────────────────────────
+  // A stale / expired / missing quote re-quotes on its own, but a backend that
+  // keeps answering STALE must not loop: after MAX_AUTO_REQUOTES in a row for the
+  // same inputs the cashier re-quotes by hand. The count starts over when the
+  // inputs change or the cashier acts.
+  let autoRequotes = 0
+  let autoRequoteSignature: string | null = null
+  const requoteLimitSignature = ref<string | null>(null)
+  const requoteLimitReached = computed(
+    () => requoteLimitSignature.value !== null && requoteLimitSignature.value === signature.value,
+  )
+
+  function cashierActed() {
+    autoRequotes = 0
+    autoRequoteSignature = null
+    requoteLimitSignature.value = null
+  }
+
+  /** Re-quotes after a stale quote; `false` when the cap is reached and the cashier must act. */
+  function autoRequote(): boolean {
+    const current = signature.value
+    if (autoRequoteSignature !== current) {
+      autoRequoteSignature = current
+      autoRequotes = 0
+    }
+    if (autoRequotes >= MAX_AUTO_REQUOTES) {
+      requoteLimitSignature.value = current
+      return false
+    }
+    autoRequotes += 1
+    quoteApi.requote()
+    return true
+  }
+
+  /** «Volver a cotizar» / «Reintentar»: the cashier asks, so the automatic count starts over. */
+  function requote() {
+    cashierActed()
+    quoteApi.requote()
+  }
+
   // ── Session lifecycle ───────────────────────────────────────────────────────
 
   watch(
     () => [draftId.value, draft.value?.deliveryMethod ?? null] as const,
     ([id, serverMethod], previous) => {
       if (previous && previous[0] !== id) resetTransient()
-      // A draft the server already holds as an order opens in order mode, and its
-      // method is set again so this screen learns the destination and zone.
+      // A draft the server already holds as an order opens in order mode from its
+      // own state; a PUT here would clear the selection and the manager's adjustment.
       if (id && serverMethod && !sessions.has(id) && !dismissed.has(id)) {
-        sessions.set(id, newSession(serverMethod))
-        void setMethod(serverMethod)
+        const opened = newSession(serverMethod)
+        opened.fulfillment = fulfillmentFromDraft(draft.value!, serverMethod)
+        sessions.set(id, opened)
       }
     },
     { immediate: true },
@@ -254,6 +335,7 @@ export function usePosOrder(options: UsePosOrderOptions) {
   async function setMethod(method: DeliveryMethod) {
     const current = session.value
     if (!current || methodPending.value) return
+    cashierActed()
     methodPending.value = true
     pendingMethod.value = method
     methodError.value = null
@@ -290,6 +372,7 @@ export function usePosOrder(options: UsePosOrderOptions) {
   async function setAddress(shippingAddressId: string) {
     const current = session.value
     if (!current) return
+    cashierActed()
     addressPending.value = true
     addressError.value = null
     const method: DeliveryMethod = isDelivery(current.method) ? current.method : 'CARRIER'
@@ -355,9 +438,11 @@ export function usePosOrder(options: UsePosOrderOptions) {
   function insurancePayload(option: QuoteOption, manual: boolean): InsuranceChoice | null {
     const current = session.value
     if (!current || !current.insurance.touched) return null
+    // Skydropx never insures in v1 (L14); the cashier's choice stays for the other rates.
     // An automatic preselection only asks insurance where the option prices it;
     // a cashier's own choice is sent as is and the backend answers.
-    const enabled = current.insurance.enabled && (manual || option.insuranceCostCents != null)
+    const enabled =
+      current.insurance.enabled && isInsuranceAvailable(option) && (manual || option.insuranceCostCents != null)
     return { enabled, chargeToCustomer: current.insurance.chargeToCustomer }
   }
 
@@ -372,14 +457,20 @@ export function usePosOrder(options: UsePosOrderOptions) {
       if (token !== selectToken) return false
       selection.value = response
       insuranceError.value = null
+      insuranceErrorOptionId = null
       return true
     } catch (err) {
       if (token !== selectToken) return false
       const parsed = readOrderError(err)
       if (parsed.code && REQUOTE_CODES.has(parsed.code)) {
-        quoteApi.requote()
-      } else if (parsed.code === 'INSURANCE_NOT_AVAILABLE' || parsed.code === 'DECLARED_VALUE_REQUIRED') {
+        autoRequote()
+      } else if (parsed.code === 'INSURANCE_NOT_AVAILABLE') {
+        // Only this rate cannot be insured: keep the cashier's choice for the others.
+        insuranceErrorOptionId = 'optionId' in payload ? payload.optionId : null
+        insuranceError.value = orderErrorMessage(parsed, 'selection')
+      } else if (parsed.code === 'DECLARED_VALUE_REQUIRED') {
         if (session.value) session.value.insurance.enabled = false
+        insuranceErrorOptionId = null
         insuranceError.value = orderErrorMessage(parsed, 'selection')
       } else {
         selectionError.value = orderErrorMessage(parsed, 'selection')
@@ -424,6 +515,11 @@ export function usePosOrder(options: UsePosOrderOptions) {
     const quote = quoteApi.quote.value
     const option = quote?.options.find((o) => o.optionId === optionId)
     if (!quote || !option) return
+    cashierActed()
+    if (insuranceErrorOptionId && insuranceErrorOptionId !== optionId) {
+      insuranceError.value = null
+      insuranceErrorOptionId = null
+    }
     lastChosen = { provider: option.provider, carrier: option.carrier, service: option.service }
     pendingOptionId.value = optionId
     await writeSelection({ quoteId: quote.quoteId, optionId, insurance: insurancePayload(option, true) })
@@ -457,9 +553,11 @@ export function usePosOrder(options: UsePosOrderOptions) {
   async function setInsuranceEnabled(enabled: boolean) {
     const current = session.value
     if (!current) return
+    cashierActed()
     current.insurance.enabled = enabled
     current.insurance.touched = true
     insuranceError.value = null
+    insuranceErrorOptionId = null
     if (enabled && current.declaredValueCents == null) {
       const merchandise = draft.value?.totalCents ?? 0
       if (merchandise >= DECLARED_VALUE_MIN_CENTS && merchandise <= DECLARED_VALUE_MAX_CENTS) {
@@ -476,6 +574,7 @@ export function usePosOrder(options: UsePosOrderOptions) {
   async function setInsuranceChargeToCustomer(chargeToCustomer: boolean) {
     const current = session.value
     if (!current) return
+    cashierActed()
     current.insurance.chargeToCustomer = chargeToCustomer
     current.insurance.touched = true
     if (current.insurance.enabled) await reselectCurrent()
@@ -496,6 +595,7 @@ export function usePosOrder(options: UsePosOrderOptions) {
   async function adjustCharge(chargeCents: number, reason: string): Promise<boolean> {
     const id = draftId.value
     if (!id) return false
+    cashierActed()
     chargePending.value = true
     chargeError.value = null
     try {
@@ -503,8 +603,8 @@ export function usePosOrder(options: UsePosOrderOptions) {
       return true
     } catch (err) {
       const parsed = readOrderError(err)
-      if (parsed.code && REQUOTE_CODES.has(parsed.code)) quoteApi.requote()
-      chargeError.value = orderErrorMessage(parsed, 'charge')
+      const requoted = parsed.code && REQUOTE_CODES.has(parsed.code) ? autoRequote() : true
+      chargeError.value = requoted ? orderErrorMessage(parsed, 'charge') : REQUOTE_LIMIT_MESSAGE
       return false
     } finally {
       chargePending.value = false
@@ -579,6 +679,7 @@ export function usePosOrder(options: UsePosOrderOptions) {
     selectedOption,
     selectionPending,
     selectionError,
+    requoteLimitMessage: computed(() => (requoteLimitReached.value ? REQUOTE_LIMIT_MESSAGE : null)),
     insurance: computed<InsuranceChoice>(() => ({
       enabled: session.value?.insurance.enabled ?? false,
       chargeToCustomer: session.value?.insurance.chargeToCustomer ?? true,
@@ -606,7 +707,7 @@ export function usePosOrder(options: UsePosOrderOptions) {
     setAddress,
     correctNeighborhood,
     correctAddress,
-    requote: quoteApi.requote,
+    requote,
     selectOption,
     setInsuranceEnabled,
     setInsuranceChargeToCustomer,

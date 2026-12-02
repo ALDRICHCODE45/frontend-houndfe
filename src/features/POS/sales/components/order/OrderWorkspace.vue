@@ -174,6 +174,23 @@ function commitPickupBy() {
         />
       </div>
 
+      <div v-if="isDelivery && hasFulfillment && order.requoteLimitMessage" class="sales-pos-order__section">
+        <div class="sales-pos-order__notice" data-tone="warning" role="alert" data-testid="order-requote-limit">
+          <UIcon name="i-lucide-triangle-alert" class="sales-pos-order__notice-icon" aria-hidden="true" />
+          <span class="min-w-0 flex-1">{{ order.requoteLimitMessage }}</span>
+          <UButton
+            data-testid="order-requote-limit-retry"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-refresh-cw"
+            label="Volver a cotizar"
+            :disabled="order.quoteStatus === 'loading'"
+            @click="order.requote()"
+          />
+        </div>
+      </div>
+
       <div v-if="order.method === 'CARRIER' && hasFulfillment" class="sales-pos-order__section">
         <OrderPackageBlock
           :pkg="quote?.package ?? null"

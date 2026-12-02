@@ -90,6 +90,7 @@ export function makeOrder(overrides: Partial<PosOrderController> = {}): PosOrder
     selectedOption: null,
     selectionPending: false,
     selectionError: null,
+    requoteLimitMessage: null,
     insurance: { enabled: false, chargeToCustomer: true },
     declaredValueCents: null,
     insuranceError: null,

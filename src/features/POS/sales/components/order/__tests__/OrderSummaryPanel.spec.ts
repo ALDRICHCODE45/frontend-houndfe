@@ -102,12 +102,24 @@ describe('OrderSummaryPanel — insurance', () => {
     expect(order.setDeclaredValue).toHaveBeenCalledWith(200000)
   })
 
-  it('a Skydropx option without an insurance price says it is known when the label is bought', () => {
+  it('a Skydropx option disables insurance with the reason (L14) and the switch does nothing', async () => {
+    const quote = makeQuote({ options: [makeOption('opt_3', { provider: 'SKYDROPX', insuranceCostCents: null })] })
+    const order = selectedOrder({ quote, selectedOption: quote.options[0]!, selectedOptionId: 'opt_3' })
+    const wrapper = mountSummary(order)
+    const toggle = wrapper.get('[data-testid="order-insurance-switch"]')
+    expect(toggle.attributes('aria-disabled')).toBe('true')
+    expect(wrapper.get('[data-testid="order-insurance"]').text()).toContain('Seguro no disponible con esta paquetería')
+    await toggle.trigger('click')
+    expect(order.setInsuranceEnabled).not.toHaveBeenCalled()
+  })
+
+  it('a Skydropx option shows insurance off even when the cashier turned it on for another rate', () => {
     const quote = makeQuote({ options: [makeOption('opt_3', { provider: 'SKYDROPX', insuranceCostCents: null })] })
     const wrapper = mountSummary(
       selectedOrder({ quote, selectedOption: quote.options[0]!, insurance: { enabled: true, chargeToCustomer: true }, declaredValueCents: 186700 }),
     )
-    expect(wrapper.get('[data-testid="order-insurance"]').text()).toContain('Costo al comprar la guía')
+    expect(wrapper.get('[data-testid="order-insurance-switch"]').attributes('aria-checked')).toBe('false')
+    expect(wrapper.find('[data-testid="order-declared-value"]').exists()).toBe(false)
   })
 
   it('shows the insurance error (DECLARED_VALUE_REQUIRED / INSURANCE_NOT_AVAILABLE)', () => {

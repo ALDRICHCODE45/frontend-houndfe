@@ -196,6 +196,20 @@ describe('OrderWorkspace — rate table', () => {
     await wrapper.get('[data-testid="order-requote"]').trigger('click')
     expect(order.requote).toHaveBeenCalled()
   })
+
+  it('after too many automatic re-quotes it stops and offers «Volver a cotizar»', async () => {
+    const order = carrierOrder({ requoteLimitMessage: 'La cotización cambió varias veces. Vuelve a cotizar.' })
+    const wrapper = mountWorkspace(order)
+    const notice = wrapper.get('[data-testid="order-requote-limit"]')
+    expect(notice.text()).toContain('La cotización cambió varias veces. Vuelve a cotizar.')
+    await notice.get('[data-testid="order-requote-limit-retry"]').trigger('click')
+    expect(order.requote).toHaveBeenCalled()
+  })
+
+  it('shows no re-quote limit notice normally', () => {
+    const wrapper = mountWorkspace(carrierOrder())
+    expect(wrapper.find('[data-testid="order-requote-limit"]').exists()).toBe(false)
+  })
 })
 
 describe('OrderWorkspace — unavailable providers', () => {

@@ -18,6 +18,7 @@ import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import {
   DECLARED_VALUE_MAX_CENTS,
   DECLARED_VALUE_MIN_CENTS,
+  isInsuranceAvailable,
   type PosOrderController,
 } from '@/features/shipping/pos-order/composables/usePosOrder'
 import type { Sale, SaleItem } from '../../interfaces/sale.types'
@@ -68,13 +69,15 @@ const shipping = computed(() => {
   return null
 })
 
+/** Skydropx rates cannot be insured in v1 (ODD L14): the switch is off and locked for them. */
+const insuranceAvailable = computed(() => isInsuranceAvailable(option.value))
+const insuranceOn = computed(() => props.order.insurance.enabled && insuranceAvailable.value)
 const insuranceCost = computed(() => selection.value?.insurance?.costCents ?? option.value?.insuranceCostCents ?? null)
 const insuranceCharged = computed(
-  () => props.order.insurance.enabled && props.order.insurance.chargeToCustomer && !!selection.value?.insurance?.enabled,
+  () => insuranceOn.value && props.order.insurance.chargeToCustomer && !!selection.value?.insurance?.enabled,
 )
 const insuranceCostText = computed(() => {
   if (insuranceCost.value != null) return formatCentsMXN(insuranceCost.value)
-  if (option.value?.provider === 'SKYDROPX') return 'Costo al comprar la guía'
   if (props.order.declaredValueCents == null) return 'Se cotiza con el valor declarado'
   return 'Esta tarifa no tiene seguro'
 })
@@ -249,14 +252,16 @@ async function submitAdjust() {
       <!-- Insurance (paquetería) -->
       <div v-if="method === 'CARRIER' && order.quote" class="sales-pos-order-summary__block" data-testid="order-insurance">
         <HfSwitchRow
-          :model-value="order.insurance.enabled"
+          :model-value="insuranceOn"
           label="Asegurar el envío"
           :description="order.declaredValueCents != null ? `Valor declarado ${formatCentsMXN(order.declaredValueCents)}` : 'Con el valor de la mercancía'"
           :saving="order.selectionPending"
+          :disabled="!insuranceAvailable"
+          disabled-reason="Seguro no disponible con esta paquetería"
           test-id="order-insurance-switch"
           @update:model-value="order.setInsuranceEnabled($event)"
         />
-        <template v-if="order.insurance.enabled">
+        <template v-if="insuranceOn">
           <label class="sales-pos-order__field" for="order-declared-value">
             Valor declarado
             <HfMoneyInput
