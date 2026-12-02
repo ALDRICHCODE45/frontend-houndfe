@@ -3,6 +3,11 @@
  * ShippingOriginPanel — the Origen tab (handoff §6). Loading, error, not
  * configured («Configurar origen» for editors) and the address: a form for
  * update:ShippingSettings, a description list otherwise (S6).
+ *
+ * ODD pos-orders-shipping T2 (S10, owner Q3): contact, RFC and Carta Porte
+ * defaults; a notice when the origin has no contact email (labels need it
+ * when the customer has none). `canReadShipment` lets the form look up the
+ * Sepomex colonias of the zip code.
  */
 import { computed, shallowRef, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables/useToast'
@@ -17,7 +22,7 @@ import {
 } from '../utils/shippingOriginForm'
 import ShippingOriginForm from './ShippingOriginForm.vue'
 
-const props = defineProps<{ tenantId: string; canUpdate: boolean }>()
+const props = defineProps<{ tenantId: string; canUpdate: boolean; canReadShipment?: boolean }>()
 const emit = defineEmits<{ dirty: [dirty: boolean] }>()
 
 const toast = useToast()
@@ -34,6 +39,7 @@ const response = computed(() => query.data.value)
 const origin = computed(() => (response.value?.configured ? response.value.origin : null))
 const showForm = computed(() => props.canUpdate && (origin.value !== null || configuring.value))
 const initial = computed(() => originToDraft(origin.value))
+const emailMissing = computed(() => origin.value !== null && !origin.value.contactEmail?.trim())
 
 const readRows = computed(() => {
   const value = origin.value
@@ -46,8 +52,20 @@ const readRows = computed(() => {
     { label: 'Estado', value: value.state },
     { label: 'Código postal', value: value.postalCode },
     { label: 'Teléfono de contacto', value: value.contactPhone },
+    ...optionalRows([
+      ['Nombre de contacto', value.contactName],
+      ['Correo de contacto', value.contactEmail],
+      ['RFC', value.rfc],
+      ['Clave de producto SAT', value.defaultSatProductCode],
+      ['Clave de unidad SAT', value.defaultSatUnitCode],
+      ['Tipo de empaque Skydropx', value.defaultSkydropxPackageType],
+    ]),
   ]
 })
+
+function optionalRows(rows: Array<[string, string | null | undefined]>) {
+  return rows.filter(([, value]) => !!value?.trim()).map(([label, value]) => ({ label, value: value as string, wide: false }))
+}
 
 function configure() {
   configuring.value = true
@@ -58,7 +76,7 @@ async function onSave(draft: OriginDraft) {
   serverErrors.value = {}
   message.value = null
   try {
-    await save.mutateAsync(draftToOriginBody(draft))
+    await save.mutateAsync(draftToOriginBody(draft, initial.value))
     configuring.value = false
     dirty.value = false
     formKey.value++
@@ -82,6 +100,11 @@ function onDiscard() {
     <div class="shipping-panel__head">
       <h2 id="shipping-origin-title" class="shipping-panel__title">Origen de envíos</h2>
     </div>
+
+    <p v-if="emailMissing" class="origin-notice" role="status" data-testid="origin-email-missing">
+      <UIcon name="i-lucide-triangle-alert" class="origin-notice__icon" aria-hidden="true" />
+      <span><strong>Falta el correo de contacto del origen</strong> · Se usa en las guías cuando el cliente no tiene correo.</span>
+    </p>
 
     <div v-if="query.isLoading.value" data-testid="origin-loading" class="shipping-panel__skeleton" aria-busy="true">
       <USkeleton class="h-5 w-48" />
@@ -109,6 +132,7 @@ function onDiscard() {
       :saved-at="origin?.updatedAt ?? null"
       :server-errors="serverErrors"
       :message="message"
+      :can-lookup-colonias="canReadShipment === true"
       @save="onSave"
       @discard="onDiscard"
       @dirty="dirty = $event"
@@ -141,6 +165,10 @@ function onDiscard() {
 .shipping-panel__title { color: var(--hf-heading); font-size: 16px; font-weight: 600; }
 .shipping-panel__skeleton, .shipping-panel__surface { display: grid; gap: 12px; border: 1px solid var(--hf-border); border-radius: 12px; background: var(--hf-surface); padding: 24px; }
 .origin-read { display: grid; gap: 16px; }
+/* Inline notice with icon (design/system.md): warning ink, icon on the first line. */
+.origin-notice { display: flex; align-items: flex-start; gap: 8px; border-radius: 12px; background: var(--hf-warning-soft); padding: 12px 16px; color: var(--hf-ink); font-size: 13px; }
+.origin-notice strong { color: var(--hf-warning); font-weight: 600; }
+.origin-notice__icon { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--hf-warning); }
 .origin-read__row { display: grid; gap: 2px; min-width: 0; }
 .origin-read dt { color: var(--hf-muted); font-size: 13px; }
 .origin-read dd { overflow-wrap: anywhere; color: var(--hf-ink); font-size: 14px; }

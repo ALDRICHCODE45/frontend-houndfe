@@ -1,0 +1,59 @@
+/**
+ * Shapes of the shipping-provider routes (backend handoff 34 §1–§2, contract
+ * §10.1–§10.2). Credentials live only in the server .env (S5): these reads
+ * never carry or edit them.
+ */
+
+export type ShippingProviderCode = 'SKYDROPX' | 'ENVIOS_PERROS'
+
+export type ShippingProviderStatus = 'connected' | 'not_configured'
+
+/** `custom` = any other host; the backend guards treat it as production. */
+export type ShippingProviderEnvironment = 'staging' | 'production' | 'custom'
+
+export interface ShippingProviderCapabilities {
+  quote: boolean
+  label: boolean
+  track: boolean
+  cancel: boolean
+  pickup: boolean
+  insurance: boolean
+  webhooks: boolean
+}
+
+export interface ShippingProviderBalance {
+  amountCents: number
+  currency: string
+}
+
+export interface ShippingProviderInfo {
+  /** Typed as string so a provider added later still renders. */
+  provider: ShippingProviderCode | (string & {})
+  status: ShippingProviderStatus
+  environment: ShippingProviderEnvironment | null
+  capabilities: ShippingProviderCapabilities
+  webhookConfigured: boolean
+  /** Only with `withBalance=true`; `null` without it, on failure or when the provider does not report it. */
+  balance: ShippingProviderBalance | null
+  /** `PROVIDER_TIMEOUT`, `PROVIDER_AUTH_FAILED`, `PROVIDER_ERROR`, `PRODUCTION_BLOCKED_IN_NON_PRODUCTION`, … */
+  balanceError: string | null
+}
+
+/** `ORIGIN_CONTACT_EMAIL_MISSING`, `PRODUCTION_PROVIDER_IN_NON_PRODUCTION`, … */
+export type ShippingProvidersWarning = string
+
+export interface ShippingProvidersResponse {
+  providers: ShippingProviderInfo[]
+  /** Absent on older payloads (contract §10.1 example); read as `[]`. */
+  warnings?: ShippingProvidersWarning[]
+}
+
+/** `GET /shipping/locations?zipCode=` — colonias spelled as Envíos Perros (Sepomex) needs them. */
+export interface ShippingLocations {
+  zipCode: string
+  state: string
+  municipality: string
+  /** `[]` for an unknown zip code (200). */
+  neighborhoods: string[]
+  source: string
+}

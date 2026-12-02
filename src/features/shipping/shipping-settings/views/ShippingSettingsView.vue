@@ -14,6 +14,7 @@ import DeliveryZonesPanel from '@/features/shipping/delivery-zones/components/De
 import OpeningHoursPanel from '../components/OpeningHoursPanel.vue'
 import ShippingBoxesPanel from '../components/ShippingBoxesPanel.vue'
 import ShippingOriginPanel from '../components/ShippingOriginPanel.vue'
+import ShippingProvidersPanel from '@/features/shipping/shipping-providers/components/ShippingProvidersPanel.vue'
 import { resolveShippingTab, visibleShippingTabs, type ShippingTabKey } from '../utils/shippingTabs'
 
 const route = useRoute()
@@ -22,7 +23,10 @@ const auth = useAuthStore()
 const tenantId = useSafeTenantId()
 
 const canUpdate = computed(() => auth.userCan('update', 'ShippingSettings'))
-const tabs = computed(() => visibleShippingTabs({ canReadZones: auth.userCan('read', 'DeliveryZone') }))
+const canReadShipment = computed(() => auth.userCan('read', 'Shipment'))
+const tabs = computed(() =>
+  visibleShippingTabs({ canReadZones: auth.userCan('read', 'DeliveryZone'), canReadShipment: canReadShipment.value }),
+)
 const activeTab = computed(() => resolveShippingTab(route.query.tab, tabs.value))
 const activeTabLabel = computed(() => tabs.value.find((tab) => tab.key === activeTab.value)?.label ?? '')
 
@@ -62,7 +66,14 @@ async function setTab(key: ShippingTabKey) {
     <div class="min-w-0" role="tabpanel" :aria-label="activeTabLabel">
       <DeliveryZonesPanel v-if="activeTab === 'zonas'" />
       <ShippingBoxesPanel v-else-if="activeTab === 'cajas'" :tenant-id="tenantId" :can-update="canUpdate" @dirty="dirty = $event" />
-      <ShippingOriginPanel v-else-if="activeTab === 'origen'" :tenant-id="tenantId" :can-update="canUpdate" @dirty="dirty = $event" />
+      <ShippingOriginPanel
+        v-else-if="activeTab === 'origen'"
+        :tenant-id="tenantId"
+        :can-update="canUpdate"
+        :can-read-shipment="canReadShipment"
+        @dirty="dirty = $event"
+      />
+      <ShippingProvidersPanel v-else-if="activeTab === 'proveedores'" :can-update-origin="canUpdate" @open-origin="setTab('origen')" />
       <OpeningHoursPanel v-else :tenant-id="tenantId" :can-update="canUpdate" @dirty="dirty = $event" />
     </div>
   </div>

@@ -911,3 +911,39 @@ describe('ability with HumanDecision subject (ODD human-decisions-restock-inbox 
     expect(subject).toBe('HumanDecision')
   })
 })
+
+// ODD pos-orders-shipping T2 (S5): the shipping-provider codes (handoff 34 §4,
+// contract §10.7). `read:Shipment` gates the «Proveedores» tab and the colonia
+// picker; create/delete/manage:Shipment and update:ShippingCharge arrive with
+// later slices. Both subjects must live in the AppSubject union AND in the
+// runtime APP_SUBJECTS registry, otherwise the grant drops silently.
+describe('ability with Shipment and ShippingCharge subjects (ODD pos-orders-shipping T2)', () => {
+  beforeEach(() => {
+    resetAbility()
+  })
+
+  it.each(['read', 'create', 'delete', 'manage'] as const)('does NOT silently drop %s:Shipment', (action) => {
+    updateAbilityFromPermissionCodes([`${action}:Shipment`])
+    expect(ability.can(action, 'Shipment')).toBe(true)
+  })
+
+  it('does NOT silently drop update:ShippingCharge and keeps it off Shipment', () => {
+    updateAbilityFromPermissionCodes(['update:ShippingCharge'])
+    expect(ability.can('update', 'ShippingCharge')).toBe(true)
+    expect(ability.can('read', 'Shipment')).toBe(false)
+  })
+
+  it('read:Shipment does not widen to create/delete nor bleed into ShippingSettings or Sale', () => {
+    updateAbilityFromPermissionCodes(['read:Shipment'])
+    expect(ability.can('create', 'Shipment')).toBe(false)
+    expect(ability.can('delete', 'Shipment')).toBe(false)
+    expect(ability.can('read', 'ShippingSettings')).toBe(false)
+    expect(ability.can('read', 'Sale')).toBe(false)
+  })
+
+  it('rejects malformed Shipment codes without revoking the valid sibling grant', () => {
+    updateAbilityFromPermissionCodes(['read:Shipment:extra', 'cancel:Shipment', 'read:Shipment'])
+    expect(ability.can('read', 'Shipment')).toBe(true)
+    expect(ability.rules).toEqual([{ action: 'read', subject: 'Shipment' }])
+  })
+})

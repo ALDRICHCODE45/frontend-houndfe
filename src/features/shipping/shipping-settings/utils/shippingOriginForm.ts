@@ -1,9 +1,20 @@
 /**
  * Shipping origin form (handoff §6): the address carriers pick up from. Field
  * rules mirror the DTO; backend errors land on their field in Spanish (S6).
+ *
+ * ODD pos-orders-shipping T2 (backend handoff 34 §3) adds six optional keys:
+ * contact name and email, RFC and the Carta Porte defaults. The PUT keeps a
+ * stored key when it is omitted and clears it with `null`, so the body only
+ * carries the ones the user changed: an address-only save sends exactly the
+ * body it sent before (Risk 3).
  */
 import { readApiErrorEnvelope } from '@/core/shared/utils/api-error-envelope'
-import type { ShippingOrigin, ShippingOriginBody } from '../interfaces/shipping-settings.types'
+import {
+  ORIGIN_EXTRA_FIELDS,
+  type OriginExtraField,
+  type ShippingOrigin,
+  type ShippingOriginBody,
+} from '../interfaces/shipping-settings.types'
 
 export interface OriginDraft {
   addressLine1: string
@@ -13,6 +24,12 @@ export interface OriginDraft {
   state: string
   postalCode: string
   contactPhone: string
+  contactName: string
+  contactEmail: string
+  rfc: string
+  defaultSatProductCode: string
+  defaultSatUnitCode: string
+  defaultSkydropxPackageType: string
 }
 
 export type OriginField = keyof OriginDraft
@@ -22,6 +39,13 @@ const POSTAL_CODE = /^\d{5}$/
 const PHONE = /^\+?\d{10,15}$/
 // Spaces, dashes, dots and parentheses people type in a phone; the rest stays.
 const PHONE_SEPARATORS = /[\s\-().]/g
+// Handoff 34 §3. The backend rejects lowercase; the form uppercases first.
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const RFC = /^[A-ZÑ&0-9]{12,13}$/
+const SAT_PRODUCT_CODE = /^\d{8}$/
+const SAT_UNIT_CODE = /^[A-Z0-9]{1,3}$/
+const PACKAGE_TYPE = /^[A-Z0-9]{1,10}$/
+const EMAIL_MAX = 254
 
 const REQUIRED: Partial<Record<OriginField, string>> = {
   addressLine1: 'Escribe la calle y el número.',
@@ -35,11 +59,32 @@ const MAX: Partial<Record<OriginField, number>> = {
   neighborhood: 120,
   municipality: 120,
   state: 120,
+  contactName: 120,
 }
 const POSTAL_CODE_ERROR = 'El código postal tiene 5 dígitos.'
 const PHONE_ERROR = 'Escribe un teléfono de 10 a 15 dígitos; puede empezar con +.'
+const EMAIL_ERROR = 'Escribe un correo válido, como ventas@tutienda.mx.'
+const RFC_ERROR = 'El RFC tiene 12 o 13 letras y números.'
+const SAT_PRODUCT_ERROR = 'La clave de producto SAT tiene 8 dígitos.'
+const SAT_UNIT_ERROR = 'La clave de unidad SAT tiene de 1 a 3 letras o números, como H87.'
+const PACKAGE_TYPE_ERROR = 'El tipo de empaque tiene de 1 a 10 letras o números, como 4G.'
+
+/** Optional coded fields: blank is fine; a value must match after trim + uppercase. */
+const CODED: ReadonlyArray<[OriginExtraField, RegExp, string]> = [
+  ['rfc', RFC, RFC_ERROR],
+  ['defaultSatProductCode', SAT_PRODUCT_CODE, SAT_PRODUCT_ERROR],
+  ['defaultSatUnitCode', SAT_UNIT_CODE, SAT_UNIT_ERROR],
+  ['defaultSkydropxPackageType', PACKAGE_TYPE, PACKAGE_TYPE_ERROR],
+]
+const UPPERCASE_FIELDS: ReadonlySet<OriginExtraField> = new Set(['rfc', 'defaultSatUnitCode', 'defaultSkydropxPackageType'])
 
 const normalizePhone = (phone: string) => phone.replace(PHONE_SEPARATORS, '')
+
+/** Trimmed, and uppercased where the backend only takes uppercase. */
+function normalizeExtra(field: OriginExtraField, value: string): string {
+  const trimmed = value.trim()
+  return UPPERCASE_FIELDS.has(field) ? trimmed.toUpperCase() : trimmed
+}
 
 export function originToDraft(origin: ShippingOrigin | null): OriginDraft {
   return {
@@ -50,6 +95,12 @@ export function originToDraft(origin: ShippingOrigin | null): OriginDraft {
     state: origin?.state ?? '',
     postalCode: origin?.postalCode ?? '',
     contactPhone: origin?.contactPhone ?? '',
+    contactName: origin?.contactName ?? '',
+    contactEmail: origin?.contactEmail ?? '',
+    rfc: origin?.rfc ?? '',
+    defaultSatProductCode: origin?.defaultSatProductCode ?? '',
+    defaultSatUnitCode: origin?.defaultSatUnitCode ?? '',
+    defaultSkydropxPackageType: origin?.defaultSkydropxPackageType ?? '',
   }
 }
 
@@ -69,12 +120,23 @@ export function validateOriginDraft(draft: OriginDraft): OriginErrors {
   }
   if (!POSTAL_CODE.test(draft.postalCode.trim())) errors.postalCode = POSTAL_CODE_ERROR
   if (!PHONE.test(normalizePhone(draft.contactPhone))) errors.contactPhone = PHONE_ERROR
+  const email = draft.contactEmail.trim()
+  if (email && (email.length > EMAIL_MAX || !EMAIL.test(email))) errors.contactEmail = EMAIL_ERROR
+  for (const [field, pattern, message] of CODED) {
+    const value = normalizeExtra(field, draft[field])
+    if (value && !pattern.test(value)) errors[field] = message
+  }
   return errors
 }
 
-export function draftToOriginBody(draft: OriginDraft): ShippingOriginBody {
+/**
+ * The PUT body. The address fields always go (the PUT replaces them); each of
+ * the six optional keys goes only when it differs from `initial` (the loaded
+ * origin, or a blank draft when creating): changed → trimmed value, cleared → null.
+ */
+export function draftToOriginBody(draft: OriginDraft, initial: OriginDraft = originToDraft(null)): ShippingOriginBody {
   const line2 = draft.addressLine2.trim()
-  return {
+  const body: ShippingOriginBody = {
     addressLine1: draft.addressLine1.trim(),
     addressLine2: line2 === '' ? null : line2,
     neighborhood: draft.neighborhood.trim(),
@@ -83,6 +145,12 @@ export function draftToOriginBody(draft: OriginDraft): ShippingOriginBody {
     postalCode: draft.postalCode.trim(),
     contactPhone: normalizePhone(draft.contactPhone),
   }
+  for (const field of ORIGIN_EXTRA_FIELDS) {
+    const next = normalizeExtra(field, draft[field])
+    if (next === normalizeExtra(field, initial[field])) continue
+    body[field] = next === '' ? null : next
+  }
+  return body
 }
 
 const SERVER_MESSAGE: Record<OriginField, string> = {
@@ -93,6 +161,12 @@ const SERVER_MESSAGE: Record<OriginField, string> = {
   state: 'Revisa el estado: de 1 a 120 caracteres.',
   postalCode: POSTAL_CODE_ERROR,
   contactPhone: PHONE_ERROR,
+  contactName: 'Revisa el nombre de contacto: hasta 120 caracteres.',
+  contactEmail: EMAIL_ERROR,
+  rfc: RFC_ERROR,
+  defaultSatProductCode: SAT_PRODUCT_ERROR,
+  defaultSatUnitCode: SAT_UNIT_ERROR,
+  defaultSkydropxPackageType: PACKAGE_TYPE_ERROR,
 }
 
 export function mapOriginError(err: unknown): { fields: OriginErrors; message: string | null } {
