@@ -20,7 +20,7 @@ describe('shipmentsApi.purchase', () => {
 
     const result = await shipmentsApi.purchase('sale/1', body, 'key-1')
 
-    expect(http.post).toHaveBeenCalledWith('/sales/sale%2F1/shipments', body, { headers: { 'Idempotency-Key': 'key-1' }, timeout: 90_000 })
+    expect(http.post).toHaveBeenCalledWith('/sales/sale%2F1/shipments', body, { headers: { 'Idempotency-Key': 'key-1' }, timeout: 120_000 })
     expect(result).toEqual({ httpStatus: 201, shipment })
   })
 

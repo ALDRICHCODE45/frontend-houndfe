@@ -22,6 +22,8 @@ import type {
 const PDF_TIMEOUT_MS = 30_000
 /** Backend waits up to 60 s for the provider on buy/cancel/pickup (L31); the POS waits at least 90 s. */
 const PROVIDER_WRITE_TIMEOUT_MS = 90_000
+/** Purchase = re-quote (≤30 s) + buy (≤60 s) on the backend (L33): wait 120 s. */
+const PURCHASE_TIMEOUT_MS = 120_000
 const MAX_ERROR_BYTES = 64 * 1024
 
 export interface ShipmentFile {
@@ -79,7 +81,7 @@ async function getPdf(path: string, params: Record<string, string> | null, fallb
 async function purchase(saleId: string, payload: PurchaseLabelPayload, idempotencyKey: string): Promise<PurchaseLabelResponse> {
   const response = await http.post<Shipment>(`/sales/${id(saleId)}/shipments`, payload, {
     headers: { 'Idempotency-Key': idempotencyKey },
-    timeout: PROVIDER_WRITE_TIMEOUT_MS,
+    timeout: PURCHASE_TIMEOUT_MS,
   })
   return { httpStatus: response.status === 202 ? 202 : 201, shipment: response.data }
 }
