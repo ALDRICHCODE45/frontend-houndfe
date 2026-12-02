@@ -1,0 +1,218 @@
+/**
+ * Display helpers of the «Pedidos» screen and the sale-detail order block (Spanish, México). Pure.
+ * Dates: `pickupBy` is a calendar date (`YYYY-MM-DD`) compared with «today» in the business time
+ * zone, the same cut-off the backend uses for `pickupOverdue` (handoff 36 §4).
+ */
+import { z } from 'zod'
+import type { RowAction } from '@/core/shared/components/RowActionsMenu.vue'
+import type { StatusBadgeTone } from '@/core/shared/utils/badge.utils'
+import type { OrderDetailBlock, SliceOrderAction } from '../interfaces/orders.types'
+
+export const BUSINESS_TIME_ZONE = 'America/Mexico_City'
+
+const METHOD_LABELS: Record<string, string> = {
+  CARRIER: 'Paquetería',
+  OWN_ROUTE: 'Reparto propio',
+  STORE_PICKUP: 'Recoger en tienda',
+}
+
+const METHOD_ICONS: Record<string, string> = {
+  CARRIER: 'i-lucide-package',
+  OWN_ROUTE: 'i-lucide-truck',
+  STORE_PICKUP: 'i-lucide-store',
+}
+
+export function orderMethodLabel(method: string | null | undefined): string {
+  return (method && METHOD_LABELS[method]) || 'Pedido'
+}
+
+export function orderMethodIcon(method: string | null | undefined): string {
+  return (method && METHOD_ICONS[method]) || 'i-lucide-package'
+}
+
+const PROVIDER_NAMES: Record<string, string> = { SKYDROPX: 'Skydropx', ENVIOS_PERROS: 'Envíos Perros' }
+
+export function providerLabel(provider: string | null | undefined): string | null {
+  if (!provider) return null
+  return PROVIDER_NAMES[provider] ?? provider
+}
+
+/** Today as `YYYY-MM-DD` in the business time zone. */
+export function businessToday(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: BUSINESS_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now)
+}
+
+function dayNumber(isoDate: string): number {
+  return Date.UTC(Number(isoDate.slice(0, 4)), Number(isoDate.slice(5, 7)) - 1, Number(isoDate.slice(8, 10))) / 86_400_000
+}
+
+/** A pending store pickup whose informative date is before today. Never cancels anything. */
+export function isPickupOverdue(
+  order: { deliveryMethod: string; pickupBy: string | null } | null | undefined,
+  deliveryStatus: string | null | undefined,
+  today: string,
+): boolean {
+  if (!order || order.deliveryMethod !== 'STORE_PICKUP' || !order.pickupBy) return false
+  if (deliveryStatus !== 'PENDING') return false
+  return order.pickupBy.slice(0, 10) < today
+}
+
+export function overdueDays(pickupBy: string, today: string): number {
+  return Math.max(0, Math.round(dayNumber(today) - dayNumber(pickupBy)))
+}
+
+export function overdueLabel(pickupBy: string, today: string): string {
+  const days = overdueDays(pickupBy, today)
+  return days === 1 ? 'Vencido hace 1 día' : `Vencido hace ${days} días`
+}
+
+const SHORT_DATE = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+
+/** `2026-11-28` → `28 nov` (a calendar date: read in UTC so it never shifts a day). */
+export function calendarDateText(isoDate: string): string {
+  const date = new Date(`${isoDate.slice(0, 10)}T00:00:00Z`)
+  return Number.isNaN(date.getTime()) ? isoDate : SHORT_DATE.format(date).replace('.', '')
+}
+
+export function etaText(etaDays: number | null | undefined): string | null {
+  if (etaDays == null) return null
+  return etaDays === 1 ? '1 día' : `${etaDays} días`
+}
+
+// ─── Status ────────────────────────────────────────────────────────────────────
+
+export interface OrderStatusBadge {
+  label: string
+  tone: StatusBadgeTone
+}
+
+/**
+ * The delivery state of an order in words. Slice 3 has no shipments: a pending carrier order is
+ * «Sin guía». «Entregado» only when the backend says DELIVERED.
+ */
+export function orderStatusBadge(input: {
+  status: string
+  deliveryStatus: string
+  deliveryMethod: string
+  hasShipment?: boolean
+}): OrderStatusBadge {
+  if (input.status === 'CANCELED') return { label: 'Cancelado', tone: 'neutral' }
+  if (input.deliveryStatus === 'DELIVERED') return { label: 'Entregado', tone: 'success' }
+  if (input.deliveryStatus === 'SHIPPED') {
+    return { label: input.deliveryMethod === 'OWN_ROUTE' ? 'En ruta' : 'Enviado', tone: 'info' }
+  }
+  if (input.deliveryMethod === 'STORE_PICKUP') return { label: 'Por entregar', tone: 'info' }
+  if (input.deliveryMethod === 'CARRIER' && !input.hasShipment) return { label: 'Sin guía', tone: 'warning' }
+  return { label: 'Pendiente', tone: 'warning' }
+}
+
+// ─── Actions ───────────────────────────────────────────────────────────────────
+
+const SLICE_ACTIONS: Record<SliceOrderAction, Omit<RowAction, 'key'>> = {
+  handover: { label: 'Entregar…', icon: 'i-lucide-package-check' },
+  collect_balance: { label: 'Cobrar saldo', icon: 'i-lucide-hand-coins' },
+}
+
+export function isSliceAction(action: string): action is SliceOrderAction {
+  return Object.prototype.hasOwnProperty.call(SLICE_ACTIONS, action)
+}
+
+/** The backend's actions this slice can run, in backend order; the rest stay hidden. */
+export function orderActionsForSlice(actions: readonly string[] | null | undefined): (RowAction & { key: SliceOrderAction })[] {
+  return (actions ?? []).filter(isSliceAction).map((key) => ({ key, ...SLICE_ACTIONS[key] }))
+}
+
+// ─── Detail block decoder ─────────────────────────────────────────────────────
+
+const nullableString = z.string().nullish().transform((value) => value ?? null)
+const nullableNumber = z.number().nullish().transform((value) => value ?? null)
+
+const AdjustmentSchema = z.object({
+  kind: z.string(),
+  previousCents: nullableNumber,
+  newCents: nullableNumber,
+  reason: nullableString,
+  userId: nullableString,
+  userName: nullableString,
+  createdAt: nullableString,
+})
+
+const ShippingSchema = z.object({
+  quoteId: nullableString,
+  quoteExpiresAt: nullableString,
+  selectedOptionId: nullableString,
+  provider: nullableString,
+  carrier: nullableString,
+  service: nullableString,
+  etaDays: nullableNumber,
+  costCents: nullableNumber,
+  creditCents: nullableNumber,
+  insuranceCostCents: nullableNumber,
+  insuranceChargedToCustomer: z.boolean().nullish().transform((value) => value ?? null),
+  computedChargeCents: nullableNumber,
+  chargeCents: nullableNumber,
+  adjustments: z.array(AdjustmentSchema).nullish().transform((value) => value ?? []),
+})
+
+const PickupLocationSchema = z.object({
+  name: nullableString,
+  address: z
+    .object({
+      addressLine1: nullableString,
+      addressLine2: nullableString,
+      neighborhood: nullableString,
+      municipality: nullableString,
+      state: nullableString,
+      postalCode: nullableString,
+      formatted: nullableString,
+    })
+    .partial()
+    .nullish()
+    .transform((value) => value ?? null),
+  hours: z
+    .object({ summary: nullableString })
+    .partial()
+    .nullish()
+    .transform((value) => value ?? null),
+  location: z.unknown().optional(),
+})
+
+const OrderDetailSchema = z.object({
+  deliveryMethod: z.string(),
+  pickupBy: nullableString,
+  shippingAddressId: nullableString,
+  contact: z
+    .object({
+      customerEmail: nullableString,
+      usesStoreEmail: z.boolean(),
+      storeEmailConfigured: z.boolean(),
+    })
+    .nullish()
+    .transform((value) => value ?? null),
+  pickupLocation: PickupLocationSchema.nullish().transform((value) => value ?? null),
+  shipping: ShippingSchema.nullish().transform((value) => value ?? null),
+  actions: z.array(z.string()).nullish().transform((value) => value ?? []),
+})
+
+/**
+ * The `order` block of GET /sales/:id (passed through by the sale detail decoder). `null` for a
+ * counter sale and for a block that does not decode, so the detail renders exactly as before.
+ */
+export function readOrderDetail(sale: unknown): OrderDetailBlock | null {
+  const raw = (sale as { order?: unknown } | null | undefined)?.order
+  if (raw == null) return null
+  const parsed = OrderDetailSchema.safeParse(raw)
+  if (!parsed.success) return null
+  const { pickupLocation, ...rest } = parsed.data
+  return {
+    ...rest,
+    pickupLocation: pickupLocation
+      ? { name: pickupLocation.name, address: pickupLocation.address, hours: pickupLocation.hours, location: pickupLocation.location ?? null }
+      : null,
+  }
+}

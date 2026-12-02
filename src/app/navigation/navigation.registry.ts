@@ -1,5 +1,8 @@
 import type { NavAction, NavGroup } from './navigation.types'
 import { BACKORDERS_PATH } from '@/features/POS/backorders/constants'
+import { ORDERS_PATH } from '@/features/shipping/orders/constants'
+
+export { ORDERS_PATH }
 
 /**
  * Single source of truth for the app module tree.
@@ -27,6 +30,15 @@ export const navigationGroups: NavGroup[] = [
         label: 'Ventas',
         icon: 'i-lucide-shopping-cart',
         to: '/pos/ventas',
+        permission: ['read', 'Sale'],
+      },
+      // ODD pos-orders-shipping T4b (S11): «Pedidos» (carrier, own route, store pickup) next to
+      // Ventas, gated by read:Sale; the route guard repeats the check at /pos/pedidos.
+      {
+        id: 'pos-orders',
+        label: 'Pedidos',
+        icon: 'i-lucide-package-open',
+        to: ORDERS_PATH,
         permission: ['read', 'Sale'],
       },
       // T19: money still owed for cancelled sales, gated by read:SaleRefund.

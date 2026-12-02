@@ -1,0 +1,249 @@
+/**
+ * T4b (S6, S11): the «Pedidos» list (design 04) against the real view and the real AppDataTable.
+ * Only the data source (useOrdersList), auth and router are mocked.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { computed, ref } from 'vue'
+import OrdersListView from '../OrdersListView.vue'
+import type { OrderListRow } from '../../interfaces/orders.types'
+
+vi.useFakeTimers({ toFake: ['Date'] })
+vi.setSystemTime(new Date('2026-12-01T18:00:00Z'))
+
+const isMobile = ref(false)
+vi.mock('@vueuse/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@vueuse/core')>()
+  return { ...actual, useBreakpoints: () => ({ smaller: () => isMobile }) }
+})
+
+const push = vi.fn()
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push, replace: vi.fn() }),
+  useRoute: () => ({ query: {}, path: '/pos/pedidos' }),
+}))
+
+const authMock = { userCan: vi.fn((_action: string, _subject?: string) => true), currentTenantId: 'tenant-1' }
+vi.mock('@/features/auth/stores/useAuthStore', () => ({ useAuthStore: () => authMock }))
+
+const pickupRow: OrderListRow = {
+  id: 'sale-1',
+  folio: 'A-202611-000031',
+  status: 'CONFIRMED',
+  paymentStatus: 'PARTIAL',
+  deliveryStatus: 'PENDING',
+  totalCents: 200000,
+  debtCents: 152600,
+  confirmedAt: '2026-11-21T17:00:00.000Z',
+  customer: { id: 'c-1', name: 'Jorge Gutiérrez' },
+  order: { deliveryMethod: 'STORE_PICKUP', pickupBy: '2026-11-28', openDebtCents: 152600, shipment: null, actions: ['handover', 'collect_balance'] },
+}
+
+const carrierRow: OrderListRow = {
+  id: 'sale-2',
+  folio: 'A-202612-000048',
+  status: 'CONFIRMED',
+  paymentStatus: 'PAID',
+  deliveryStatus: 'PENDING',
+  totalCents: 210280,
+  debtCents: 0,
+  confirmedAt: '2026-12-01T18:46:00.000Z',
+  customer: { id: 'c-2', name: 'Mariana López Ortega' },
+  // A later slice's action must never reach the menu in slice 3.
+  order: { deliveryMethod: 'CARRIER', pickupBy: null, openDebtCents: 0, shipment: null, actions: ['buy_label'] },
+}
+
+const state = {
+  data: ref<OrderListRow[]>([]),
+  isLoading: ref(false),
+  isError: ref(false),
+  globalFilter: ref(''),
+  refresh: vi.fn(),
+}
+
+const listArgs = vi.hoisted(() => ({ view: null as null | { value: string } }))
+vi.mock('../../composables/useOrdersList', () => ({
+  useOrdersList: (_filters: unknown, view: { value: string }) => {
+    listArgs.view = view
+    return {
+      pagination: ref({ pageIndex: 0, pageSize: 20 }),
+      sorting: ref([{ id: 'confirmedAt', desc: true }]),
+      globalFilter: state.globalFilter,
+      rowSelection: ref({}),
+      columnPinning: ref({ left: [], right: [] }),
+      columnVisibility: ref<Record<string, boolean>>({}),
+      columnOrder: ref<string[]>([]),
+      columnSizing: ref<Record<string, number>>({}),
+      density: ref('comfortable'),
+      resetLayout: vi.fn(),
+      data: computed(() => state.data.value),
+      totalCount: computed(() => state.data.value.length),
+      pageCount: computed(() => (state.data.value.length ? 1 : 0)),
+      isLoading: computed(() => state.isLoading.value),
+      isFetching: computed(() => false),
+      isError: computed(() => state.isError.value),
+      refresh: state.refresh,
+      pageSizeOptions: [10, 20, 50],
+      showingFrom: computed(() => 1),
+      showingTo: computed(() => state.data.value.length),
+      filterErrors: computed(() => ({})),
+    }
+  },
+}))
+
+const ROW_MENU = 'button[aria-haspopup="menu"]:not([aria-label^="Opciones de la columna"])'
+
+const mounted: VueWrapper[] = []
+function mountList() {
+  const wrapper = mount(OrdersListView, {
+    attachTo: document.body,
+    global: {
+      stubs: {
+        DataTableToolbar: { template: '<div data-testid="toolbar"><slot name="filters" /></div>' },
+        DataTablePagination: { template: '<div data-testid="pagination" />' },
+        DataTableFilters: true,
+        OrderHandoverDialog: { props: ['open', 'saleId', 'openDebtCents'], template: '<div data-testid="handover-dialog-stub" :data-open="String(open)" :data-sale="saleId" :data-debt="openDebtCents" />' },
+        DebtPaymentModal: { props: ['open', 'saleId', 'debtCents'], template: '<div data-testid="debt-modal-stub" :data-open="String(open)" :data-sale="saleId" :data-debt="debtCents" />' },
+      },
+    },
+  })
+  mounted.push(wrapper)
+  return wrapper
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  localStorage.clear()
+  isMobile.value = false
+  authMock.userCan.mockReturnValue(true)
+  state.data.value = []
+  state.isLoading.value = false
+  state.isError.value = false
+  state.globalFilter.value = ''
+})
+
+afterEach(() => {
+  mounted.splice(0).forEach((wrapper) => wrapper.unmount())
+  document.body.innerHTML = ''
+})
+
+describe('OrdersListView — page', () => {
+  it('titles the page and offers the saved views the backend supports now', async () => {
+    const wrapper = mountList()
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('Pedidos')
+    const tabs = wrapper.findAll('[role="tab"]').map((tab) => tab.text())
+    expect(tabs).toEqual(['Todos', 'Sin guía', 'Recoger vencidos', 'Por cobrar'])
+  })
+
+  it('switching a view hands its id to the list query', async () => {
+    const wrapper = mountList()
+    await flushPromises()
+    expect(listArgs.view?.value).toBe('todos')
+    const tab = wrapper.findAll('[role="tab"]').find((t) => t.text() === 'Recoger vencidos')!
+    await tab.trigger('click')
+    await flushPromises()
+    expect(listArgs.view?.value).toBe('recoger-vencidos')
+  })
+
+  it('shows the no-permission state without read:Sale', async () => {
+    authMock.userCan.mockImplementation((action: string, subject?: string) => !(action === 'read' && subject === 'Sale'))
+    const wrapper = mountList()
+    await flushPromises()
+    const empty = wrapper.get('.hf-empty-state')
+    expect(empty.attributes('data-kind')).toBe('forbidden')
+    expect(empty.text()).toContain('No tienes acceso a Pedidos')
+  })
+})
+
+describe('OrdersListView — states', () => {
+  it('first use: «Aún no hay pedidos» with a way to the sale', async () => {
+    const wrapper = mountList()
+    await flushPromises()
+    const empty = wrapper.get('.hf-empty-state')
+    expect(empty.text()).toContain('Aún no hay pedidos')
+    await wrapper.get('[data-testid="empty-state-action"]').trigger('click')
+    expect(push).toHaveBeenCalledWith('/pos/ventas/nueva')
+  })
+
+  it('error: a human title, never the server message', async () => {
+    state.isError.value = true
+    const wrapper = mountList()
+    await flushPromises()
+    expect(wrapper.text()).toContain('No se pudieron cargar los pedidos')
+  })
+
+  it('no match: names the search', async () => {
+    state.globalFilter.value = '7714'
+    const wrapper = mountList()
+    await flushPromises()
+    expect(wrapper.get('.hf-empty-state').attributes('data-kind')).toBe('no-match')
+  })
+})
+
+describe('OrdersListView — rows', () => {
+  it('shows customer, folio, method, pickup/guide, status and balance', async () => {
+    state.data.value = [pickupRow, carrierRow]
+    const wrapper = mountList()
+    await flushPromises()
+
+    const rows = wrapper.findAll('tbody tr')
+    const pickup = rows[0]!.text()
+    expect(pickup).toContain('Jorge Gutiérrez')
+    expect(pickup).toContain('#31')
+    expect(pickup).toContain('Recoger en tienda')
+    expect(pickup).toContain('Recoger antes de 28 nov')
+    expect(pickup).toContain('Vencido hace 3 días')
+    expect(pickup).toContain('$1,526.00')
+
+    const carrier = rows[1]!.text()
+    expect(carrier).toContain('Paquetería')
+    expect(carrier).toContain('Sin guía')
+    expect(carrier).toContain('$0.00')
+  })
+
+  it('opens the sale detail on row click', async () => {
+    state.data.value = [pickupRow]
+    const wrapper = mountList()
+    await flushPromises()
+    await wrapper.get('[data-testid="order-link-sale-1"]').trigger('click')
+    expect(push).toHaveBeenCalledWith('/pos/ventas/sale-1')
+  })
+
+  it('renders a ⋮ menu only for rows with actions of this slice', async () => {
+    state.data.value = [pickupRow, carrierRow]
+    const wrapper = mountList()
+    await flushPromises()
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows[0]!.findAll(ROW_MENU)).toHaveLength(1)
+    // buy_label is slice 4: no menu at all.
+    expect(rows[1]!.findAll(ROW_MENU)).toHaveLength(0)
+  })
+
+  it('«Entregar…» opens the handover dialog and «Cobrar saldo» the existing payment sheet', async () => {
+    state.data.value = [pickupRow]
+    const wrapper = mountList()
+    await flushPromises()
+
+    await wrapper.get(`tbody tr ${ROW_MENU}`).trigger('click')
+    await flushPromises()
+    const items = [...document.body.querySelectorAll('[role="menuitem"]')]
+    expect(items.map((item) => item.textContent?.trim())).toEqual(['Entregar…', 'Cobrar saldo'])
+
+    ;(items[0] as HTMLElement).click()
+    await flushPromises()
+    const dialog = wrapper.get('[data-testid="handover-dialog-stub"]')
+    expect(dialog.attributes('data-open')).toBe('true')
+    expect(dialog.attributes('data-sale')).toBe('sale-1')
+    expect(dialog.attributes('data-debt')).toBe('152600')
+
+    await wrapper.get(`tbody tr ${ROW_MENU}`).trigger('click')
+    await flushPromises()
+    ;([...document.body.querySelectorAll('[role="menuitem"]')][1] as HTMLElement).click()
+    await flushPromises()
+    const debt = wrapper.get('[data-testid="debt-modal-stub"]')
+    expect(debt.attributes('data-open')).toBe('true')
+    expect(debt.attributes('data-sale')).toBe('sale-1')
+    expect(debt.attributes('data-debt')).toBe('152600')
+  })
+})

@@ -1,0 +1,163 @@
+/**
+ * «Pedidos» wire shapes (backend handoff 36, slice 3; contract §3, §5.1, §10.3–§10.5, §11.1).
+ * Read as the backend sends them; unknown codes stay strings so a value added by a later slice
+ * still renders (and an unknown action is simply not offered).
+ */
+
+export type OrderDeliveryMethod = 'CARRIER' | 'OWN_ROUTE' | 'STORE_PICKUP'
+
+/** Backend-computed actions. Slice 3 only sends `handover` and `collect_balance`. */
+export type OrderAction =
+  | 'handover'
+  | 'collect_balance'
+  | 'buy_label'
+  | 'reprint_label'
+  | 'cancel_shipment'
+  | 'request_pickup'
+  | 'refresh_tracking'
+  | 'reconcile'
+
+/** The actions this slice can run; any other is hidden until its slice ships. */
+export type SliceOrderAction = Extract<OrderAction, 'handover' | 'collect_balance'>
+
+/** `order` on each GET /sales row (§4); `null` for counter and bot sales. */
+export interface OrderRowBlock {
+  deliveryMethod: OrderDeliveryMethod | (string & {})
+  /** `YYYY-MM-DD`, STORE_PICKUP only (informative). */
+  pickupBy: string | null
+  openDebtCents: number
+  /** Always `null` in slice 3. */
+  shipment: unknown
+  actions: (OrderAction | (string & {}))[]
+}
+
+export interface OrderActorRef {
+  id: string
+  name: string
+}
+
+/** One GET /sales row as the «Pedidos» list reads it. */
+export interface OrderListRow {
+  id: string
+  folio: string | null
+  status: string
+  paymentStatus: string | null
+  deliveryStatus: string
+  totalCents: number
+  debtCents: number
+  confirmedAt: string | null
+  customer: OrderActorRef | null
+  order: OrderRowBlock | null
+}
+
+export interface OrdersListParams {
+  page: number
+  limit: number
+  sortBy?: 'confirmedAt' | 'totalCents' | 'createdAt' | 'debtCents'
+  sortOrder?: 'asc' | 'desc'
+  q?: string
+  /** CSV of methods, or `ANY` (= every order). */
+  deliveryMethod: string
+  deliveryStatus?: string
+  /** Slice 3 accepts only `NONE`. */
+  shipmentStatus?: 'NONE'
+  pickupOverdue?: boolean
+  status?: string
+  paymentStatus?: string
+}
+
+export interface OrdersListResponse {
+  data: OrderListRow[]
+  pagination: { page: number; limit: number; total: number; totalPages: number }
+}
+
+// ─── GET /sales/:id `order` block (§3) ──────────────────────────────────────────
+
+export interface OrderContact {
+  customerEmail: string | null
+  usesStoreEmail: boolean
+  storeEmailConfigured: boolean
+}
+
+export interface PickupLocationAddress {
+  addressLine1?: string | null
+  addressLine2?: string | null
+  neighborhood?: string | null
+  municipality?: string | null
+  state?: string | null
+  postalCode?: string | null
+  formatted?: string | null
+}
+
+/** The bot's `pickupLocation` object, built by the same backend service. */
+export interface PickupLocation {
+  name: string | null
+  address: PickupLocationAddress | null
+  hours: { summary?: string | null } | null
+  location: unknown
+}
+
+export interface OrderAdjustment {
+  kind: 'CHARGE' | 'PACKAGE_OVERRIDE' | (string & {})
+  previousCents: number | null
+  newCents: number | null
+  reason: string | null
+  userId: string | null
+  userName: string | null
+  createdAt: string | null
+}
+
+export interface OrderShipping {
+  quoteId: string | null
+  quoteExpiresAt: string | null
+  /** `own_route` for the own route. */
+  selectedOptionId: string | null
+  provider: string | null
+  carrier: string | null
+  service: string | null
+  etaDays: number | null
+  costCents: number | null
+  creditCents: number | null
+  insuranceCostCents: number | null
+  insuranceChargedToCustomer: boolean | null
+  computedChargeCents: number | null
+  chargeCents: number | null
+  adjustments: OrderAdjustment[]
+}
+
+export interface OrderDetailBlock {
+  deliveryMethod: OrderDeliveryMethod | (string & {})
+  pickupBy: string | null
+  shippingAddressId: string | null
+  contact: OrderContact | null
+  pickupLocation: PickupLocation | null
+  shipping: OrderShipping | null
+  actions: (OrderAction | (string & {}))[]
+}
+
+// ─── POST /sales/:id/handover (§2) ──────────────────────────────────────────────
+
+/** Same tenders as POST /sales/:id/payments, without `credit`. */
+export type HandoverPaymentMethod = 'cash' | 'card_debit' | 'card_credit' | 'transfer'
+
+export interface HandoverPayment {
+  method: HandoverPaymentMethod
+  amountCents: number
+  reference?: string
+  paymentMethodId?: string
+}
+
+export interface HandoverPayload {
+  payments?: HandoverPayment[]
+  cashSessionId?: string
+}
+
+export interface HandoverResponse {
+  saleId: string
+  deliveryStatus: string
+  totalCents: number
+  paidCents: number
+  debtCents: number
+  paymentStatus: string
+  paymentIds: string[]
+}

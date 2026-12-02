@@ -39,6 +39,8 @@ import {
   saleHoldLine,
 } from '../utils/saleHold.utils'
 import SettleRefundSlideover from '@/features/POS/refunds/components/SettleRefundSlideover.vue'
+// ODD pos-orders-shipping T4b: the «Pedido» block (only for orders; `order` is passed through).
+import SaleOrderBlock from '@/features/shipping/orders/components/SaleOrderBlock.vue'
 import type { PendingRefundListRow } from '@/features/POS/refunds/composables/usePendingRefundsList'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import DetailPageFrame from '@/core/shared/components/DetailPageFrame.vue'
@@ -145,6 +147,8 @@ async function handleConfirmExpire() {
 // T20: a cancelled sale opens read-only, with its cancellation and refunds.
 const isCanceled = computed(() => sale.value?.status === SALE_STATUS.CANCELED)
 const isHoldExpiredCancel = computed(() => !!sale.value && isSaleHoldExpiredCancel(sale.value))
+// Handoff 36 §3: `order` is null for counter and bot sales; the block decodes the rest itself.
+const isOrder = computed(() => (sale.value as { order?: unknown } | null | undefined)?.order != null)
 const canSettleRefunds = computed(() => authStore.userCan('update', 'SaleRefund'))
 
 // «Liquidar» reuses the refunds settle slideover. The row is rebuilt from the detail on every
@@ -616,6 +620,18 @@ watch(
              takes its `order-N`: Productos, Totales, Pagos, Datos, Historial.
              From lg the columns are back and the order is neutral. -->
         <div class="contents lg:block lg:space-y-6" data-testid="sale-detail-column-main">
+          <!-- An order leads the page: what happens next (deliver, collect) is decided here. -->
+          <div
+            v-if="isOrder"
+            class="order-first lg:order-none"
+            data-testid="sale-detail-section-order"
+          >
+            <SaleOrderBlock
+              :sale="sale"
+              portal-class="hf-theme hf-ui hf-form-overlay sales-detail-portal"
+              @collect-balance="debtModalOpen = true"
+            />
+          </div>
           <div
             v-if="isCanceled"
             :class="sectionOrder.cancellation"

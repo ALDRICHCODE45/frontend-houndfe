@@ -400,7 +400,7 @@ describe('useSidebar — module groups start closed (S6)', () => {
     const pos = sidebar.getNavigationItems(true).find((item) => item.label === 'POS')
 
     expect(pos?.defaultOpen).toBe(false)
-    expect(pos?.children?.map((child) => child.to)).toEqual(['/pos/ventas'])
+    expect(pos?.children?.map((child) => child.to)).toEqual(['/pos/ventas', '/pos/pedidos'])
   })
 })
 
@@ -424,7 +424,7 @@ describe('useSidebar — collapsed rail keeps authorized destinations (S2/S4)', 
 
     // The collapsed rail renders groups through the native NavigationMenu
     // popover, so the authorized children must still be present in the items.
-    expect(pos?.children?.map((child) => child.to)).toEqual(['/pos/ventas'])
+    expect(pos?.children?.map((child) => child.to)).toEqual(['/pos/ventas', '/pos/pedidos'])
   })
 
   it('still drops groups with no accessible children when collapsed', async () => {

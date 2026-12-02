@@ -1,0 +1,264 @@
+<script setup lang="ts">
+/**
+ * «Pedido» block of the sale detail (design 05, slice 3: no label, tracking or cancel yet). Reads
+ * the `order` block of GET /sales/:id (handoff 36 §3): method, ship-to address or pickup location,
+ * informative pickup date, shipping charge breakdown with the manager's adjustments, delivery
+ * state, contact note and the backend actions of this slice («Entregar pedido», «Cobrar saldo»).
+ *
+ * «Cobrar saldo» is emitted so the page opens its existing payment sheet (POST /sales/:id/payments);
+ * the handover dialog lives here.
+ */
+import { computed, ref } from 'vue'
+import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
+import StatusBadge from '@/core/shared/components/StatusBadge.vue'
+import { formatAddress, type AddressFormatInput } from '@/core/shared/utils/formatAddress'
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
+import { extractFolioNumber } from '@/features/POS/sales/utils/saleFolio.utils'
+import type { OrderAdjustment } from '../interfaces/orders.types'
+import {
+  businessToday,
+  calendarDateText,
+  etaText,
+  isPickupOverdue,
+  orderActionsForSlice,
+  orderMethodIcon,
+  orderMethodLabel,
+  orderStatusBadge,
+  overdueLabel,
+  providerLabel,
+  readOrderDetail,
+} from '../utils/orderFormat'
+import OrderHandoverDialog from './OrderHandoverDialog.vue'
+
+interface OrderBlockSale {
+  id: string
+  status: string
+  deliveryStatus: string
+  debtCents: number
+  folio?: string | null
+  customer?: { name: string } | null
+  shippingAddress?: AddressFormatInput | null
+  order?: unknown
+}
+
+const props = defineProps<{
+  sale: OrderBlockSale
+  portalClass?: string
+}>()
+
+const emit = defineEmits<{ 'collect-balance': [] }>()
+
+const order = computed(() => readOrderDetail(props.sale))
+const method = computed(() => order.value?.deliveryMethod ?? '')
+const isPickup = computed(() => method.value === 'STORE_PICKUP')
+const today = businessToday()
+
+const statusBadge = computed(() =>
+  orderStatusBadge({ status: props.sale.status, deliveryStatus: props.sale.deliveryStatus, deliveryMethod: method.value }),
+)
+
+const shipTo = computed(() => {
+  const address = props.sale.shippingAddress
+  if (isPickup.value || !address) return null
+  return formatAddress({ ...address, label: null }) || null
+})
+
+const pickup = computed(() => (isPickup.value ? order.value?.pickupLocation ?? null : null))
+const pickupAddress = computed(() => {
+  const address = pickup.value?.address
+  if (!address) return null
+  if (address.formatted) return address.formatted
+  return [address.addressLine1, address.addressLine2, address.neighborhood, address.municipality, address.state, address.postalCode && `C.P. ${address.postalCode}`]
+    .filter(Boolean)
+    .join(', ') || null
+})
+
+const pickupBy = computed(() => (isPickup.value ? order.value?.pickupBy ?? null : null))
+const overdue = computed(() => isPickupOverdue(order.value, props.sale.deliveryStatus, today))
+
+const shipping = computed(() => order.value?.shipping ?? null)
+const isOwnRoute = computed(() => method.value === 'OWN_ROUTE' || shipping.value?.selectedOptionId === 'own_route')
+const rateText = computed(() => {
+  const s = shipping.value
+  if (!s) return null
+  if (isOwnRoute.value) return 'Reparto propio'
+  const service = [s.carrier, s.service].filter(Boolean).join(' ')
+  return [service, providerLabel(s.provider), etaText(s.etaDays)].filter(Boolean).join(' · ') || null
+})
+const hasInsurance = computed(() => !isOwnRoute.value && (shipping.value?.insuranceCostCents ?? 0) > 0)
+const insuranceNote = computed(() =>
+  shipping.value?.insuranceChargedToCustomer === false ? 'lo absorbe la tienda' : 'cobrado al cliente',
+)
+const chargeAdjustments = computed(() =>
+  (shipping.value?.adjustments ?? []).filter((row) => row.kind === 'CHARGE' && row.newCents !== null),
+)
+function adjustmentText(row: OrderAdjustment): string {
+  const parts = [`${formatCentsMXN(row.previousCents ?? 0)} → ${formatCentsMXN(row.newCents ?? 0)}`]
+  if (row.reason) parts.push(row.reason)
+  if (row.userName) parts.push(row.userName)
+  return parts.join(' · ')
+}
+
+const contact = computed(() => order.value?.contact ?? null)
+const contactWarning = computed(
+  () => method.value === 'CARRIER' && !!contact.value?.usesStoreEmail && !contact.value.storeEmailConfigured,
+)
+
+const actions = computed(() => orderActionsForSlice(order.value?.actions))
+const handoverOpen = ref(false)
+const handoverTitle = computed(() => {
+  const folio = props.sale.folio ? `Venta ${extractFolioNumber(props.sale.folio)}` : 'Venta'
+  return props.sale.customer?.name ? `${folio} · ${props.sale.customer.name}` : folio
+})
+
+function runAction(key: string) {
+  if (key === 'handover') handoverOpen.value = true
+  else if (key === 'collect_balance') emit('collect-balance')
+}
+</script>
+
+<template>
+  <HfSectionCard v-if="order" title="Pedido" class="sale-order-block" data-testid="sale-order-block">
+    <template #meta>
+      <span class="sale-order-block__method" data-testid="order-method">
+        <UIcon :name="orderMethodIcon(method)" class="size-4" aria-hidden="true" />
+        {{ orderMethodLabel(method) }}
+      </span>
+    </template>
+
+    <dl class="sale-order-block__rows">
+      <div class="sale-order-block__row">
+        <dt>Estado</dt>
+        <dd data-testid="order-delivery-status">
+          <StatusBadge v-bind="statusBadge" aria-prefix="Pedido:" />
+        </dd>
+      </div>
+
+      <div v-if="shipTo" class="sale-order-block__row">
+        <dt>Envía a</dt>
+        <dd data-testid="order-ship-to">{{ shipTo }}</dd>
+      </div>
+
+      <template v-if="isPickup">
+        <div class="sale-order-block__row">
+          <dt>Recoge en</dt>
+          <dd data-testid="order-pickup-location">
+            <template v-if="pickup?.name || pickupAddress">
+              <span v-if="pickup?.name" class="block font-semibold text-(--hf-heading)">{{ pickup.name }}</span>
+              <span v-if="pickupAddress" class="block">{{ pickupAddress }}</span>
+              <span v-if="pickup?.hours?.summary" class="block text-(--hf-muted)">{{ pickup.hours.summary }}</span>
+            </template>
+            <span v-else class="text-(--hf-muted)">Sucursal sin dirección configurada</span>
+          </dd>
+        </div>
+        <div class="sale-order-block__row">
+          <dt>Recoger antes de</dt>
+          <dd data-testid="order-pickup-by">
+            <template v-if="pickupBy">
+              <span class="hf-figure">{{ calendarDateText(pickupBy) }}</span>
+              <StatusBadge
+                v-if="overdue"
+                class="ml-2"
+                tone="warning"
+                urgent
+                :label="overdueLabel(pickupBy, today)"
+                aria-prefix="Recoger:"
+                data-testid="order-pickup-overdue"
+              />
+            </template>
+            <span v-else class="text-(--hf-muted)">Sin fecha</span>
+            <span class="block text-xs text-(--hf-muted)">Fecha informativa: el pedido no se cancela solo.</span>
+          </dd>
+        </div>
+      </template>
+
+      <div v-if="rateText" class="sale-order-block__row">
+        <dt>{{ isOwnRoute ? 'Entrega' : 'Tarifa elegida' }}</dt>
+        <dd data-testid="order-rate">{{ rateText }}</dd>
+      </div>
+
+      <div v-if="contact" class="sale-order-block__row">
+        <dt>Contacto</dt>
+        <dd data-testid="order-contact">
+          <span v-if="contact.customerEmail">{{ contact.customerEmail }}</span>
+          <span v-else class="text-(--hf-muted)">Sin correo del cliente: se usará el de la tienda.</span>
+          <span v-if="contactWarning" class="block text-xs font-semibold text-(--hf-warning)">
+            La tienda no tiene correo de contacto. Agrégalo en Envíos → Origen antes de generar la guía.
+          </span>
+        </dd>
+      </div>
+    </dl>
+
+    <dl v-if="shipping" class="sale-order-block__charges" data-testid="order-charges">
+      <div v-if="shipping.costCents !== null" class="sale-order-block__charge">
+        <dt>Costo del envío</dt>
+        <dd class="hf-figure">{{ formatCentsMXN(shipping.costCents) }}</dd>
+      </div>
+      <div v-if="(shipping.creditCents ?? 0) > 0" class="sale-order-block__charge">
+        <dt>Apoyo de envío</dt>
+        <dd class="hf-figure">−{{ formatCentsMXN(shipping.creditCents ?? 0) }}</dd>
+      </div>
+      <div v-if="hasInsurance" class="sale-order-block__charge">
+        <dt>Seguro <span class="text-(--hf-muted)">· {{ insuranceNote }}</span></dt>
+        <dd class="hf-figure">{{ formatCentsMXN(shipping.insuranceCostCents ?? 0) }}</dd>
+      </div>
+      <div
+        v-for="(row, index) in chargeAdjustments"
+        :key="`${row.createdAt}-${index}`"
+        class="sale-order-block__charge"
+        data-testid="order-adjustment"
+      >
+        <dt>Ajuste del cobro</dt>
+        <dd class="text-right">{{ adjustmentText(row) }}</dd>
+      </div>
+      <div v-if="shipping.chargeCents !== null" class="sale-order-block__charge sale-order-block__charge--total">
+        <dt>Cobrado al cliente por envío</dt>
+        <dd class="hf-figure">{{ formatCentsMXN(shipping.chargeCents) }}</dd>
+      </div>
+    </dl>
+
+    <div v-if="actions.length > 0" class="sale-order-block__actions">
+      <UButton
+        v-for="(action, index) in actions"
+        :key="action.key"
+        :icon="action.icon"
+        :color="index === 0 ? 'primary' : 'neutral'"
+        :variant="index === 0 ? 'solid' : 'outline'"
+        size="sm"
+        :class="index === 0 ? 'hf-primary-control' : undefined"
+        class="min-h-11 sm:min-h-0"
+        :data-testid="`order-action-${action.key}`"
+        @click="runAction(action.key)"
+      >
+        {{ action.key === 'handover' ? 'Entregar pedido' : action.label }}
+      </UButton>
+    </div>
+
+    <OrderHandoverDialog
+      v-if="actions.some((action) => action.key === 'handover')"
+      v-model:open="handoverOpen"
+      :sale-id="sale.id"
+      :open-debt-cents="Math.max(0, sale.debtCents)"
+      :title="handoverTitle"
+      :portal-class="portalClass"
+    />
+  </HfSectionCard>
+</template>
+
+<style scoped>
+.sale-order-block__method { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--hf-ink); }
+.sale-order-block__rows { display: grid; gap: 12px; font-size: 14px; }
+.sale-order-block__row { display: grid; grid-template-columns: minmax(7.5rem, 9rem) 1fr; gap: 4px 16px; align-items: baseline; }
+.sale-order-block__row dt { color: var(--hf-muted); }
+.sale-order-block__row dd { color: var(--hf-ink); min-width: 0; overflow-wrap: anywhere; }
+.sale-order-block__charges { display: grid; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--hf-border); font-size: 14px; }
+.sale-order-block__charge { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.sale-order-block__charge dt { color: var(--hf-muted); }
+.sale-order-block__charge dd { color: var(--hf-ink); }
+.sale-order-block__charge--total dt, .sale-order-block__charge--total dd { color: var(--hf-heading); font-weight: 600; }
+.sale-order-block__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--hf-border); }
+@media (max-width: 639px) {
+  .sale-order-block__row { grid-template-columns: 1fr; }
+  .sale-order-block__actions > * { flex: 1 1 100%; justify-content: center; }
+}
+</style>
