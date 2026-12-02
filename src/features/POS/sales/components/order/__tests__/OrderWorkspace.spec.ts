@@ -259,6 +259,86 @@ describe('OrderWorkspace — unavailable providers', () => {
   })
 })
 
+describe('OrderWorkspace — NO_RATES (live quote, unverified Envíos Perros account)', () => {
+  const unverified = 'Tu cuenta no está verificada, verifica tu identidad para seguir enviando.'
+  const skydropxOnly = Array.from({ length: 10 }, (_, i) =>
+    makeOption(`opt_${i + 1}`, { provider: 'SKYDROPX', carrier: `Carrier ${i + 1}`, recommended: i === 0 }),
+  )
+
+  function noRatesOrder() {
+    const quote = makeQuote({
+      options: skydropxOnly,
+      unavailableProviders: [
+        {
+          provider: 'ENVIOS_PERROS',
+          reason: 'NO_RATES',
+          details: {
+            rejections: [
+              { service: 'Estafeta Terrestre', message: unverified },
+              { service: 'J&T Estándar', message: unverified },
+            ],
+          },
+        },
+      ],
+    })
+    return carrierOrder({ quote, quotedAt: '2026-12-01T18:41:00.000Z', selectedOption: quote.options[0]! })
+  }
+
+  it('names the provider that returned no rates and lists the deduped rejections verbatim', () => {
+    const wrapper = mountWorkspace(noRatesOrder())
+    const row = wrapper.get('[data-testid="order-unavailable"]')
+    expect(row.text()).toContain('Envíos Perros no devolvió tarifas')
+    expect(row.text()).not.toContain('NO_RATES')
+    const items = row.findAll('[data-testid="order-unavailable-rejection"]')
+    expect(items.map((i) => i.text())).toEqual([`Estafeta Terrestre, J&T Estándar: ${unverified}`])
+  })
+
+  it('renders the unavailable block right below the rate rows, inside the table', () => {
+    const wrapper = mountWorkspace(noRatesOrder())
+    const table = wrapper.get('[data-testid="order-rates"]').element
+    const last = table.lastElementChild as HTMLElement
+    expect(last.dataset.testid).toBe('order-unavailable')
+    expect((last.previousElementSibling as HTMLElement).dataset.testid).toBe('order-rate-row')
+  })
+
+  it('counts options per provider and the providers without rates in the header', () => {
+    const wrapper = mountWorkspace(noRatesOrder())
+    expect(wrapper.text()).toContain('10 opciones de 1 proveedor · 1 sin tarifas')
+  })
+
+  it('without any option the header says how many providers had no rates', () => {
+    const quote = makeQuote({
+      options: [],
+      unavailableProviders: [
+        { provider: 'ENVIOS_PERROS', reason: 'NO_RATES', details: { rejections: [{ service: 'Estafeta', message: unverified }] } },
+        { provider: 'SKYDROPX', reason: 'PROVIDER_TIMEOUT' },
+      ],
+    })
+    const wrapper = mountWorkspace(carrierOrder({ quote, quotedAt: '2026-12-01T18:41:00.000Z', selectedOption: null, selectedOptionId: null }))
+    expect(wrapper.text()).toContain('2 proveedores sin tarifas')
+    expect(wrapper.findAll('[data-testid="order-unavailable"]')).toHaveLength(2)
+  })
+
+  it('the header without unavailable providers stays as before', () => {
+    const wrapper = mountWorkspace(carrierOrder({ quotedAt: '2026-12-01T18:41:00.000Z' }))
+    expect(wrapper.text()).toContain('3 opciones de 2 proveedores · cotizado')
+    expect(wrapper.text()).not.toContain('sin tarifas')
+  })
+})
+
+describe('OrderWorkspace — own route apoyo', () => {
+  it('hides the apoyo row when the own-route credit is 0', () => {
+    const quote = makeQuote({ ownRoute: { costCents: 15000, creditCents: 0, customerChargeCents: 15000 } })
+    const wrapper = mountWorkspace(
+      makeOrder({ method: 'OWN_ROUTE', fulfillment: { ...carrierFulfillment, deliveryMethod: 'OWN_ROUTE' }, quote, quoteStatus: 'ready' }),
+    )
+    const block = wrapper.get('[data-testid="order-own-route"]')
+    expect(block.text()).toContain('Cargo de la zona')
+    expect(block.text()).not.toContain('Apoyo de envío')
+    expect(block.text()).not.toContain('−$0.00')
+  })
+})
+
 describe('OrderWorkspace — quote problems', () => {
   it('PACKAGING_DATA_MISSING lists the products and missing fields', () => {
     const wrapper = mountWorkspace(

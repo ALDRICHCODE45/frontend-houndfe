@@ -69,6 +69,24 @@ describe('OrderSummaryPanel — charges', () => {
     expect(wrapper.get('[data-testid="order-total"]').text()).toContain('$1,923.80')
   })
 
+  it('hides the apoyo row when there is no shipping credit (never «−$0.00»)', () => {
+    const quote = makeQuote({ options: [makeOption('opt_1', { creditCents: 0, customerChargeCents: 17680 })] })
+    const wrapper = mountSummary(selectedOrder({ quote, selectedOption: quote.options[0]! }))
+    const charges = wrapper.get('[data-testid="order-charges"]')
+    expect(charges.text()).toContain('Costo del envío')
+    expect(charges.text()).not.toContain('Apoyo de envío')
+    expect(charges.text()).not.toContain('−$0.00')
+    expect(charges.find('[data-kind="credit"]').exists()).toBe(false)
+  })
+
+  it('hides the own-route apoyo row when its credit is 0', () => {
+    const quote = makeQuote({ ownRoute: { costCents: 15000, creditCents: 0, customerChargeCents: 15000 } })
+    const wrapper = mountSummary(makeOrder({ method: 'OWN_ROUTE', quote, quoteStatus: 'ready' }))
+    const charges = wrapper.get('[data-testid="order-charges"]')
+    expect(charges.text()).toContain('Envío · Reparto propio')
+    expect(charges.text()).not.toContain('Apoyo de envío')
+  })
+
   it('store pickup has no shipping lines', () => {
     const wrapper = mountSummary(makeOrder({ method: 'STORE_PICKUP' }))
     expect(wrapper.find('[data-testid="order-charges"]').exists()).toBe(false)

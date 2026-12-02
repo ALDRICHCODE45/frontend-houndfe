@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { orderErrorMessage, readOrderError, unavailableProviderText } from '../posOrderErrors'
+import {
+  noRatesRejections,
+  orderErrorMessage,
+  readOrderError,
+  unavailableProviderText,
+  unavailableProviderTitle,
+} from '../posOrderErrors'
 
 function axiosError(status: number, data: Record<string, unknown>) {
   return { isAxiosError: true, response: { status, data } }
@@ -90,5 +96,57 @@ describe('unavailableProviderText', () => {
     expect(
       unavailableProviderText({ provider: 'ENVIOS_PERROS', reason: 'NEIGHBORHOOD_NOT_RECOGNIZED', neighborhood: 'Axotla', suggestions: ['Axotla Pueblo'] }),
     ).toBe('No reconoce la colonia «Axotla».')
+  })
+})
+
+describe('NO_RATES (the provider answered but returned no rates)', () => {
+  const unverified = 'Tu cuenta no está verificada, verifica tu identidad para seguir enviando.'
+
+  it('titles the provider by name: «Envíos Perros no devolvió tarifas»', () => {
+    expect(unavailableProviderTitle({ provider: 'ENVIOS_PERROS', reason: 'NO_RATES', details: { rejections: [] } })).toBe(
+      'Envíos Perros no devolvió tarifas',
+    )
+    expect(unavailableProviderTitle({ provider: 'SKYDROPX', reason: 'PROVIDER_TIMEOUT' })).toBe('Skydropx no disponible')
+  })
+
+  it('lists each rejection as «{service}: {message}» with the provider text verbatim', () => {
+    expect(
+      noRatesRejections({
+        provider: 'ENVIOS_PERROS',
+        reason: 'NO_RATES',
+        details: { rejections: [{ service: 'Estafeta Terrestre', message: unverified }, { service: 'DHL Express', message: 'Sin cobertura en el CP.' }] },
+      }),
+    ).toEqual([`Estafeta Terrestre: ${unverified}`, 'DHL Express: Sin cobertura en el CP.'])
+  })
+
+  it('dedupes identical messages (services joined) and caps the list at 5', () => {
+    const rejections = [
+      { service: 'Estafeta', message: unverified },
+      { service: 'DHL', message: unverified },
+      ...['A', 'B', 'C', 'D', 'E', 'F'].map((s) => ({ service: s, message: `Mensaje ${s}` })),
+    ]
+    const lines = noRatesRejections({ provider: 'ENVIOS_PERROS', reason: 'NO_RATES', details: { rejections } })
+    expect(lines).toHaveLength(5)
+    expect(lines[0]).toBe(`Estafeta, DHL: ${unverified}`)
+    expect(lines.filter((l) => l.includes(unverified))).toHaveLength(1)
+    expect(lines[4]).toBe('D: Mensaje D')
+  })
+
+  it('tolerates a missing or malformed details payload', () => {
+    expect(noRatesRejections({ provider: 'ENVIOS_PERROS', reason: 'NO_RATES' })).toEqual([])
+    expect(
+      noRatesRejections({
+        provider: 'ENVIOS_PERROS',
+        reason: 'NO_RATES',
+        details: { rejections: [{ service: '', message: 'Solo mensaje' }, { service: 'X', message: '' }] } as never,
+      }),
+    ).toEqual(['Solo mensaje'])
+    expect(noRatesRejections({ provider: 'SKYDROPX', reason: 'PROVIDER_ERROR' })).toEqual([])
+  })
+
+  it('has a Spanish fallback sentence and never shows the raw code', () => {
+    const text = unavailableProviderText({ provider: 'ENVIOS_PERROS', reason: 'NO_RATES' })
+    expect(text).not.toContain('NO_RATES')
+    expect(text).toBe('No ofreció tarifas para este envío.')
   })
 })

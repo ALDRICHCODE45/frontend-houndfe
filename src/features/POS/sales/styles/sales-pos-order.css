@@ -45,6 +45,7 @@
 /* ── Header ───────────────────────────────────────────────────────────── */
 
 .sales-pos-order__header {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -65,10 +66,16 @@
   color: var(--hf-muted);
 }
 
+/* The column is header · body · footer: the body is the ONLY flexible and
+ * scrolling region, so nothing below it can be covered (T3 live fix: the
+ * insurance block was cut off under the summary footer). */
 .sales-pos-order__body {
-  flex: 1;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .sales-pos-order-mobile .sales-pos-order__body {
@@ -443,7 +450,16 @@
   color: var(--hf-heading);
 }
 
+.sales-pos-order-summary__body {
+  padding-bottom: 16px;
+}
+
+/* The footer keeps its height (never shrinks into the body) but is capped:
+ * pendientes and notes can grow, the scrolling summary always keeps room. */
 .sales-pos-order-summary__foot {
+  flex-shrink: 0;
+  max-height: 55%;
+  overflow-y: auto;
   margin-top: auto;
   display: grid;
   gap: 10px;
@@ -455,6 +471,8 @@
 .sales-pos-order-mobile .sales-pos-order-summary__foot {
   position: sticky;
   bottom: 0;
+  max-height: none;
+  overflow: visible;
 }
 
 .sales-pos-order-summary__total {

@@ -5,9 +5,14 @@
  * whole quote (owner D1/S2). NEIGHBORHOOD_NOT_RECOGNIZED offers the Sepomex
  * colonias the provider knows; choosing one corrects the colonia of the
  * customer's address and quotes again (only with `update:Customer`).
+ * NO_RATES (the provider answered without rates) lists each rejection as
+ * «{service}: {message}» with the provider's own text (deduped, at most 5).
  */
-import { providerName } from '@/features/shipping/shipping-providers/utils/providerStatus'
-import { unavailableProviderText } from '@/features/shipping/pos-order/utils/posOrderErrors'
+import {
+  noRatesRejections,
+  unavailableProviderText,
+  unavailableProviderTitle,
+} from '@/features/shipping/pos-order/utils/posOrderErrors'
 import type { UnavailableProvider } from '@/features/shipping/pos-order/interfaces/pos-order.types'
 
 defineProps<{
@@ -26,8 +31,14 @@ const emit = defineEmits<{ suggest: [neighborhood: string] }>()
     class="sales-pos-order-unavailable"
     data-testid="order-unavailable"
   >
-    <p>
-      <span class="sales-pos-order__strong">{{ providerName(entry.provider) }} no disponible.</span>
+    <template v-if="entry.reason === 'NO_RATES' && noRatesRejections(entry).length">
+      <p class="sales-pos-order__strong">{{ unavailableProviderTitle(entry) }}.</p>
+      <ul class="sales-pos-order__list">
+        <li v-for="line in noRatesRejections(entry)" :key="line" data-testid="order-unavailable-rejection">{{ line }}</li>
+      </ul>
+    </template>
+    <p v-else>
+      <span class="sales-pos-order__strong">{{ unavailableProviderTitle(entry) }}.</span>
       {{ unavailableProviderText(entry) }}
     </p>
     <template v-if="entry.reason === 'NEIGHBORHOOD_NOT_RECOGNIZED' && entry.suggestions?.length">

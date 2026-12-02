@@ -139,7 +139,9 @@ async function submitAdjust() {
       <UBadge color="primary" variant="soft" size="sm" label="Pedido" />
     </header>
 
-    <div class="sales-pos-order__body">
+    <!-- The only scrolling region: header and footer keep their height, the footer
+         is capped so it never covers or squeezes out the insurance block. -->
+    <div class="sales-pos-order__body sales-pos-order-summary__body">
       <div class="sales-pos-order-summary__block">
         <p class="sales-pos-order__strong">{{ customerName }}</p>
       </div>
@@ -169,7 +171,7 @@ async function submitAdjust() {
             <div class="sales-pos-order-sum__row" data-kind="sub">
               <span>Costo del envío</span><span>{{ formatCentsMXN(shipping.costCents) }}</span>
             </div>
-            <div class="sales-pos-order-sum__row" data-kind="credit">
+            <div v-if="shipping.creditCents > 0" class="sales-pos-order-sum__row" data-kind="credit">
               <span>Apoyo de envío</span><span>−{{ formatCentsMXN(shipping.creditCents) }}</span>
             </div>
             <div class="sales-pos-order-sum__row" data-kind="strong">

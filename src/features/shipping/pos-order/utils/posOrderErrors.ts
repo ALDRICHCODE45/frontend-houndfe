@@ -156,6 +156,40 @@ const UNAVAILABLE: Record<string, string> = {
   PROVIDER_TIMEOUT: 'No respondió a tiempo.',
   PROVIDER_ERROR: 'Respondió con un error.',
   PRODUCTION_BLOCKED_IN_NON_PRODUCTION: 'Usa la cuenta de producción y este servidor es de pruebas: no se cotiza con ella.',
+  NO_RATES: 'No ofreció tarifas para este envío.',
+}
+
+/** Bold lead of an unavailable provider row: «Envíos Perros no devolvió tarifas» / «Skydropx no disponible». */
+export function unavailableProviderTitle(entry: UnavailableProvider): string {
+  const name = providerName(entry.provider)
+  return entry.reason === 'NO_RATES' ? `${name} no devolvió tarifas` : `${name} no disponible`
+}
+
+const MAX_REJECTIONS = 5
+
+/**
+ * NO_RATES rejections as «{service}: {message}» with the provider's message
+ * verbatim. Identical messages collapse into one line (their services joined),
+ * at most 5 lines; malformed entries are skipped.
+ */
+export function noRatesRejections(entry: UnavailableProvider): string[] {
+  if (entry.reason !== 'NO_RATES') return []
+  const list = asRecord(entry.details)?.rejections
+  if (!Array.isArray(list)) return []
+  const byMessage = new Map<string, string[]>()
+  for (const item of list) {
+    const record = asRecord(item)
+    const message = typeof record?.message === 'string' ? record.message.trim() : ''
+    if (!message) continue
+    const service = typeof record?.service === 'string' ? record.service.trim() : ''
+    const services = byMessage.get(message) ?? []
+    if (service && !services.includes(service)) services.push(service)
+    byMessage.set(message, services)
+  }
+  return Array.from(byMessage, ([message, services]) => (services.length ? `${services.join(', ')}: ${message}` : message)).slice(
+    0,
+    MAX_REJECTIONS,
+  )
 }
 
 export function unavailableProviderText(entry: UnavailableProvider): string {

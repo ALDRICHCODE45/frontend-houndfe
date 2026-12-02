@@ -101,6 +101,14 @@ export type UnavailableReason =
   | 'PROVIDER_ERROR'
   | 'NEIGHBORHOOD_NOT_RECOGNIZED'
   | 'PRODUCTION_BLOCKED_IN_NON_PRODUCTION'
+  /** The provider answered but returned no rates; `details.rejections` carries why (provider text, Spanish). */
+  | 'NO_RATES'
+
+/** One service the provider rejected (NO_RATES): `message` is the provider's text verbatim. */
+export interface NoRatesRejection {
+  service: string
+  message: string
+}
 
 export interface UnavailableProvider {
   provider: ShippingProviderCode | (string & {})
@@ -108,6 +116,8 @@ export interface UnavailableProvider {
   /** NEIGHBORHOOD_NOT_RECOGNIZED only. */
   neighborhood?: string | null
   suggestions?: string[] | null
+  /** NO_RATES only. */
+  details?: { rejections?: NoRatesRejection[] | null } | null
 }
 
 export interface ShippingQuote {

@@ -65,10 +65,15 @@ const hasFulfillment = computed(() => !!props.order.fulfillment && props.order.f
 const quote = computed(() => props.order.quote)
 const options = computed(() => quote.value?.options ?? [])
 const providerCount = computed(() => new Set(options.value.map((o) => o.provider)).size)
+/** Providers that answered without rates or could not quote (each provider once). */
+const unavailableCount = computed(() => new Set((quote.value?.unavailableProviders ?? []).map((u) => u.provider)).size)
 const optionsSummary = computed(() => {
   const n = options.value.length
   const p = providerCount.value
-  return `${n} ${n === 1 ? 'opción' : 'opciones'} de ${p} ${p === 1 ? 'proveedor' : 'proveedores'}`
+  const u = unavailableCount.value
+  if (n === 0) return u ? `${u} ${u === 1 ? 'proveedor' : 'proveedores'} sin tarifas` : 'Sin tarifas'
+  const rates = `${n} ${n === 1 ? 'opción' : 'opciones'} de ${p} ${p === 1 ? 'proveedor' : 'proveedores'}`
+  return u ? `${rates} · ${u} sin tarifas` : rates
 })
 const quotedTime = computed(() => {
   const at = props.order.quotedAt
@@ -283,7 +288,7 @@ function commitPickupBy() {
           <div class="sales-pos-order-sum__row">
             <span>Cargo de la zona</span><span>{{ formatCentsMXN(quote.ownRoute.costCents) }}</span>
           </div>
-          <div class="sales-pos-order-sum__row" data-kind="credit">
+          <div v-if="quote.ownRoute.creditCents > 0" class="sales-pos-order-sum__row" data-kind="credit">
             <span>Apoyo de envío</span><span>−{{ formatCentsMXN(quote.ownRoute.creditCents) }}</span>
           </div>
           <div class="sales-pos-order-sum__row" data-kind="strong">
