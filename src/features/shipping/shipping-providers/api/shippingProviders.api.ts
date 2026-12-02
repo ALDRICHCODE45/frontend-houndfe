@@ -4,6 +4,10 @@
 
 import { http } from '@/core/shared/api/http'
 import type {
+  CartaPorteCatalogResponse,
+  CartaPortePackaging,
+  CartaPorteProductCode,
+  CartaPorteUnitCode,
   InsuranceCommoditiesResponse,
   ShippingLocations,
   ShippingProvidersResponse,
@@ -32,4 +36,39 @@ async function getInsuranceCommodities(q: string, options: { signal?: AbortSigna
   return data
 }
 
-export const shippingProvidersApi = { getProviders, getLocations, getInsuranceCommodities }
+/**
+ * Carta Porte product / service keys (handoff 37 §10): `q` ≥ 2 characters (400 QUERY_TOO_SHORT
+ * otherwise, never sent); 8 digits = exact code lookup, else a description search (≤ 30 items).
+ * 503 CARTA_PORTE_CATALOG_UNAVAILABLE `{ provider, reason }` when Skydropx cannot answer.
+ */
+async function getCartaPorteProductCodes(
+  q: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<CartaPorteCatalogResponse<CartaPorteProductCode>> {
+  const { data } = await http.get<CartaPorteCatalogResponse<CartaPorteProductCode>>('/shipping/carta-porte/product-codes', {
+    params: { q },
+    signal: options.signal,
+  })
+  return data
+}
+
+/** Skydropx packaging catalog, whole (filtered locally). 503 CARTA_PORTE_CATALOG_UNAVAILABLE. */
+async function getCartaPortePackagings(): Promise<CartaPorteCatalogResponse<CartaPortePackaging>> {
+  const { data } = await http.get<CartaPorteCatalogResponse<CartaPortePackaging>>('/shipping/carta-porte/packagings')
+  return data
+}
+
+/** SAT unit codes: a short static list; never 503. */
+async function getCartaPorteUnitCodes(): Promise<CartaPorteCatalogResponse<CartaPorteUnitCode>> {
+  const { data } = await http.get<CartaPorteCatalogResponse<CartaPorteUnitCode>>('/shipping/carta-porte/unit-codes')
+  return data
+}
+
+export const shippingProvidersApi = {
+  getProviders,
+  getLocations,
+  getInsuranceCommodities,
+  getCartaPorteProductCodes,
+  getCartaPortePackagings,
+  getCartaPorteUnitCodes,
+}

@@ -4,6 +4,7 @@ import {
   currentShipment,
   estimatedDeliveryText,
   hasActiveShipment,
+  isLabelPending,
   isTrackableShipmentStatus,
   isTrackingAlertStatus,
   labelFormatLabel,
@@ -264,5 +265,23 @@ describe('trackingStaleSince', () => {
 
   it('falls back to the purchase time when there is no event', () => {
     expect(trackingStaleSince({ ...base, status: 'PURCHASED', lastEvent: null }, now)).toBe('2026-11-27T18:00:00Z')
+  })
+})
+
+// T9 (handoff 37 §2.1.1, L35): Skydropx label bought and paid, still being generated.
+describe('LABEL_PENDING (Skydropx async label)', () => {
+  it('isLabelPending only for an uncertain purchase with pendingReason LABEL_PENDING', () => {
+    expect(isLabelPending({ status: 'PURCHASE_UNKNOWN', pendingReason: 'LABEL_PENDING' })).toBe(true)
+    expect(isLabelPending({ status: 'PURCHASING', pendingReason: 'LABEL_PENDING' })).toBe(true)
+    expect(isLabelPending({ status: 'PURCHASE_UNKNOWN', pendingReason: null })).toBe(false)
+    expect(isLabelPending({ status: 'PURCHASE_UNKNOWN' })).toBe(false)
+    expect(isLabelPending({ status: 'PURCHASED', pendingReason: 'LABEL_PENDING' })).toBe(false)
+    expect(isLabelPending(null)).toBe(false)
+  })
+
+  it('the label badge reads «Generando guía» (info) instead of «Resultado incierto»', () => {
+    expect(shipmentStatusBadge('PURCHASE_UNKNOWN', 'LABEL_PENDING')).toEqual({ label: 'Generando guía', tone: 'info' })
+    expect(shipmentStatusBadge('PURCHASE_UNKNOWN', null)).toEqual({ label: 'Resultado incierto', tone: 'danger' })
+    expect(shipmentStatusBadge('PURCHASED', 'LABEL_PENDING')).toEqual({ label: 'Guía generada', tone: 'info' })
   })
 })

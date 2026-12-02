@@ -130,3 +130,29 @@ describe('orderStatusBadge with tracking', () => {
     expect(orderStatusBadge({ status: 'CONFIRMED', deliveryMethod: 'STORE_PICKUP', deliveryStatus: 'PENDING' })).toEqual({ label: 'Por entregar', tone: 'info' })
   })
 })
+
+// T9 (handoff 37 §2.1.1, L35): Skydropx label bought and paid, still being generated.
+describe('LABEL_PENDING (Skydropx async label)', () => {
+  it('keeps shipment.pendingReason (null when absent)', () => {
+    const base = { deliveryMethod: 'CARRIER', pickupBy: null, shippingAddressId: 'a', actions: [] }
+    const order = readOrderDetail({
+      order: {
+        ...base,
+        shipments: [
+          { id: 'shp-2', status: 'PURCHASE_UNKNOWN', provider: 'SKYDROPX', pendingReason: 'LABEL_PENDING' },
+          { id: 'shp-1', status: 'FAILED', provider: 'SKYDROPX' },
+        ],
+      },
+    })
+    expect(order?.shipments[0]?.pendingReason).toBe('LABEL_PENDING')
+    expect(order?.shipments[1]?.pendingReason).toBeNull()
+  })
+
+  it('the sale-detail state reads «Generando guía» (info), not «Resultado incierto»', () => {
+    const input = { status: 'CONFIRMED', deliveryStatus: 'PENDING', deliveryMethod: 'CARRIER', shipmentStatus: 'PURCHASE_UNKNOWN' }
+    expect(orderStatusBadge({ ...input, shipmentPendingReason: 'LABEL_PENDING' })).toEqual({ label: 'Generando guía', tone: 'info' })
+    expect(orderStatusBadge({ ...input, shipmentPendingReason: null })).toEqual({ label: 'Resultado incierto', tone: 'danger' })
+    // A list row has no pendingReason: the generic badge stays.
+    expect(orderStatusBadge(input)).toEqual({ label: 'Resultado incierto', tone: 'danger' })
+  })
+})

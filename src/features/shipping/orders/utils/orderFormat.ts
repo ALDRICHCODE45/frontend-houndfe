@@ -113,6 +113,8 @@ export function orderStatusBadge(input: {
   hasShipment?: boolean
   /** Status of the newest shipment (slice 4); omitted / `null` when none. */
   shipmentStatus?: string | null
+  /** Its `pendingReason` (handoff 37 §2.1.1); only the sale detail has it, never a list row. */
+  shipmentPendingReason?: string | null
 }): OrderStatusBadge {
   if (input.status === 'CANCELED') return { label: 'Cancelado', tone: 'neutral' }
   if (input.deliveryStatus === 'DELIVERED') return { label: 'Entregado', tone: 'success' }
@@ -128,8 +130,11 @@ export function orderStatusBadge(input: {
         // Handoff 38 §3.1: back to PENDING; the order may buy a new label.
         return { label: 'Devuelto', tone: 'warning' }
       case 'PURCHASING':
+        if (input.shipmentPendingReason === 'LABEL_PENDING') return { label: 'Generando guía', tone: 'info' }
         return { label: 'Comprando', tone: 'info' }
       case 'PURCHASE_UNKNOWN':
+        // T9: bought and paid, Skydropx still generating the label (resolves on its own).
+        if (input.shipmentPendingReason === 'LABEL_PENDING') return { label: 'Generando guía', tone: 'info' }
         return { label: 'Resultado incierto', tone: 'danger' }
       case 'FAILED':
       case 'CANCELLED':
@@ -280,7 +285,7 @@ const ShipmentSchema = z.object({
     .nullish()
     .transform((value) => value ?? null),
   failure: z
-    .object({ code: z.string(), message: nullableString })
+    .object({ code: z.string(), message: nullableString, at: nullableString })
     .nullish()
     .transform((value) => value ?? null),
   reconciliation: z
@@ -312,6 +317,8 @@ const ShipmentSchema = z.object({
     z.object({ reason: nullableString, userId: nullableString, requestedAt: nullableString, cancelledAt: nullableString }),
   ).optional(),
   lastTrackedAt: nullableString,
+  // Handoff 37 §2.1.1 (T9): LABEL_PENDING while Skydropx generates a bought label.
+  pendingReason: nullableString,
 })
 
 /** Shipments that do not decode are dropped one by one, so a new field never hides the block. */

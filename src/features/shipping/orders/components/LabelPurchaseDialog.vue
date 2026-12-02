@@ -5,7 +5,8 @@
  * - Format: Térmica 4×6 / Carta from the provider's `labelFormats` (GET /shipping/providers); the
  *   last choice is remembered per branch (Q9).
  * - Carta Porte (SAT): prefilled from the shipping-origin defaults; the package type only for
- *   Skydropx, where it and the product code are required.
+ *   Skydropx, where it and the product code are required. T9 (handoff 37 §10): picked from the
+ *   catalogs (CartaPortePicker); free text with a notice when the catalog cannot answer.
  * - Insurance data (Envíos Perros, insured orders only): commodity from the provider catalog and the
  *   beneficiary. Whether the order is insured comes from its selection, never from this form.
  *
@@ -15,6 +16,10 @@
  * provider not connected / credentials refused offer no retry; a cost increase always asks first
  * (store absorbs); a 202 is shown as «Resultado incierto» with the L18 copy, never retried, and
  * «Conciliar» is offered only with the backend `reconcile` action (manager).
+ *
+ * T9 (handoff 37 §2.1.1): a 202 with `pendingReason: LABEL_PENDING` (Skydropx bought and charged
+ * it, the label is generated afterwards) reads «Generando guía en Skydropx…» (info, spinner): same
+ * blocking rules (never buy again), no «Conciliar» (it resolves on its own).
  *
  * T8 (EP audit): `CONTACT_PHONE_INVALID` / `LABEL_FIELD_INVALID` name who (cliente / origen) and what;
  * the error offers the place to fix it (the customer's «Datos y direcciones» with update:Customer, or
@@ -31,12 +36,21 @@ import { useShippingProviders } from '@/features/shipping/shipping-providers/com
 import { useInsuranceCommodities, COMMODITY_MIN_QUERY } from '@/features/shipping/shipping-providers/composables/useInsuranceCommodities'
 import { useShippingOrigin } from '@/features/shipping/shipping-settings/composables/useShippingOrigin'
 import { usePosOrderPermissions } from '@/features/shipping/pos-order/composables/usePosOrderPermissions'
+import CartaPortePicker from '@/features/shipping/shipping-providers/components/CartaPortePicker.vue'
 import { useLabelPurchase, type CostPair, type LabelPurchaseResult } from '../composables/useLabelPurchase'
 import { useShipmentDocuments } from '../composables/useShipmentDocuments'
 import type { InsuranceBeneficiary, InsuranceCommodity, LabelFormat, PurchaseLabelPayload, Shipment } from '../interfaces/shipments.types'
 import { providerLabel, readOrderDetail } from '../utils/orderFormat'
-import { labelDataFix, PURCHASE_UNKNOWN_MESSAGE, providerVerbatim, purchaseRetryOffer } from '../utils/shipmentErrors'
 import {
+  LABEL_PENDING_MESSAGE,
+  labelDataFix,
+  labelPendingTitle,
+  PURCHASE_UNKNOWN_MESSAGE,
+  providerVerbatim,
+  purchaseRetryOffer,
+} from '../utils/shipmentErrors'
+import {
+  isLabelPending,
   labelFormatLabel,
   purchaseFormats,
   rememberLabelFormat,
@@ -116,6 +130,9 @@ const cartaPorteTouched = ref(false)
 const commoditySearch = ref('')
 const commodity = ref<InsuranceCommodity | null>(null)
 const beneficiary = ref<InsuranceBeneficiary>('sender')
+
+/** T9 (handoff 37 §10): the Carta Porte catalogs need read:Shipment; without it, free text. */
+const catalogsEnabled = computed(() => props.open && permissions.canReadShipment.value)
 
 const debouncedSearch = refDebounced(commoditySearch, 300)
 const { query: commoditiesQuery } = useInsuranceCommodities(debouncedSearch, () => props.open && needsInsuranceData.value && !commodity.value)
@@ -312,7 +329,9 @@ function reconcile() {
   close()
 }
 
-const canReconcile = computed(() => phase.value === 'unknown' && (order.value?.actions ?? []).includes('reconcile'))
+/** T9: bought and paid, Skydropx still generating the label (from the 202 or the refreshed sale). */
+const labelPending = computed(() => phase.value === 'unknown' && (isLabelPending(result.value) || isLabelPending(order.value?.shipments?.[0])))
+const canReconcile = computed(() => phase.value === 'unknown' && !labelPending.value && (order.value?.actions ?? []).includes('reconcile'))
 
 async function download() {
   if (!result.value) return
@@ -386,6 +405,15 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
           </div>
         </div>
 
+        <!-- ── Label pending (202 LABEL_PENDING, T9) ── -->
+        <div v-else-if="labelPending" class="label-dialog__panel" data-tone="info" data-testid="label-purchase-label-pending" role="status">
+          <UIcon name="i-lucide-loader-circle" class="size-5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          <div class="min-w-0 space-y-1">
+            <p class="font-semibold text-(--hf-heading)">{{ labelPendingTitle(result?.provider ?? provider) }}</p>
+            <p class="text-sm">{{ LABEL_PENDING_MESSAGE }}</p>
+          </div>
+        </div>
+
         <!-- ── Uncertain (202) ── -->
         <div v-else-if="phase === 'unknown'" class="label-dialog__panel" data-tone="danger" data-testid="label-purchase-unknown" role="alert">
           <UIcon name="i-lucide-circle-help" class="size-5 shrink-0" aria-hidden="true" />
@@ -450,22 +478,45 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
           <fieldset class="space-y-2">
             <legend class="text-sm font-semibold text-(--hf-heading)">Carta Porte (SAT)</legend>
             <div class="grid gap-3 sm:grid-cols-2">
-              <UFormField label="Clave de producto" name="carta-porte-product">
-                <UInput
+              <UFormField label="Clave de producto" name="carta-porte-product" class="sm:col-span-2">
+                <CartaPortePicker
+                  id="carta-porte-product"
                   v-model="productCode"
-                  class="w-full"
+                  kind="product"
+                  label="Clave de producto"
+                  test-id="carta-porte-product"
+                  :enabled="catalogsEnabled"
                   inputmode="numeric"
-                  maxlength="8"
+                  :maxlength="8"
                   :disabled="locked"
-                  data-testid="carta-porte-product"
                   @update:model-value="touchCartaPorte"
                 />
               </UFormField>
               <UFormField label="Clave de unidad" name="carta-porte-unit">
-                <UInput v-model="unitCode" class="w-full" maxlength="3" :disabled="locked" data-testid="carta-porte-unit" @update:model-value="touchCartaPorte" />
+                <CartaPortePicker
+                  id="carta-porte-unit"
+                  v-model="unitCode"
+                  kind="unit"
+                  label="Clave de unidad"
+                  test-id="carta-porte-unit"
+                  :enabled="catalogsEnabled"
+                  :maxlength="3"
+                  :disabled="locked"
+                  @update:model-value="touchCartaPorte"
+                />
               </UFormField>
-              <UFormField v-if="isSkydropx" label="Tipo de empaque (Skydropx)" name="carta-porte-package" class="sm:col-span-2">
-                <UInput v-model="packageType" class="w-full" maxlength="10" :disabled="locked" data-testid="carta-porte-package" @update:model-value="touchCartaPorte" />
+              <UFormField v-if="isSkydropx" label="Tipo de empaque (Skydropx)" name="carta-porte-package">
+                <CartaPortePicker
+                  id="carta-porte-package"
+                  v-model="packageType"
+                  kind="packaging"
+                  label="Tipo de empaque"
+                  test-id="carta-porte-package"
+                  :enabled="catalogsEnabled"
+                  :maxlength="10"
+                  :disabled="locked"
+                  @update:model-value="touchCartaPorte"
+                />
               </UFormField>
             </div>
             <p class="text-xs text-(--hf-muted)">Prellenado con los valores por defecto del origen.</p>
@@ -692,6 +743,7 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
 .label-dialog__choice:disabled { cursor: not-allowed; opacity: 0.7; }
 .label-dialog__choice:focus-visible, .label-dialog__result:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; }
 .label-dialog__panel { display: flex; gap: 10px; align-items: flex-start; padding: 12px 16px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface-muted); color: var(--hf-ink); font-size: 14px; }
+.label-dialog__panel[data-tone='info'] > :first-child { color: var(--hf-active); }
 .label-dialog__panel[data-tone='success'] { border-color: color-mix(in srgb, var(--hf-success) 30%, var(--hf-surface)); background: color-mix(in srgb, var(--hf-success) 12%, var(--hf-surface)); }
 .label-dialog__panel[data-tone='success'] > :first-child { color: var(--hf-success); }
 .label-dialog__panel[data-tone='warning'] { border-color: color-mix(in srgb, var(--hf-warning) 30%, var(--hf-warning-soft)); background: var(--hf-warning-soft); }

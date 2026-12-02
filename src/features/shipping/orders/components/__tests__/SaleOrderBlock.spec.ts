@@ -45,6 +45,16 @@ vi.mock('../../composables/useTrackingRefresh', async () => {
     }),
   }
 })
+const labelPending = vi.hoisted(() => ({ calls: [] as Array<{ saleId: unknown; active: unknown }> }))
+vi.mock('../../composables/useLabelPendingRefresh', async () => {
+  const { toValue } = await import('vue')
+  return {
+    LABEL_PENDING_REFRESH_MS: 60_000,
+    useLabelPendingRefresh: (saleId: unknown, active: unknown) => {
+      labelPending.calls.push({ saleId: toValue(saleId as never), active: toValue(active as never) })
+    },
+  }
+})
 vi.mock('@nuxt/ui/composables/useToast', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@nuxt/ui/composables/useToast')>()),
   useToast: () => ({ add: vi.fn() }),
@@ -331,12 +341,82 @@ describe('SaleOrderBlock — labels', () => {
     expect(manager.get('[data-testid="reconcile-dialog-stub"]').attributes('data-open')).toBe('true')
   })
 
-  it('a failed last purchase is shown as history and the order can buy again', () => {
-    const failed = { ...purchasedShipment, status: 'FAILED', trackingNumber: null, insurance: null, failure: { code: 'PROVIDER_VALIDATION', message: 'El nombre es muy largo' } }
+  // T9 (handoff 37 §5): a FAILED label carries the provider reason in failure.message.
+  it('a failed last purchase: «La paquetería no generó la guía», the provider text verbatim, not charged, and the order can buy again', async () => {
+    const message = 'No hay servicios disponibles para esta paquetería. Elige otra para continuar.'
+    const failed = {
+      ...purchasedShipment, provider: 'SKYDROPX', status: 'FAILED', trackingNumber: null, insurance: null,
+      failure: { code: 'RECONCILED_NOT_PURCHASED', message, at: '2026-12-02T10:00:00Z' },
+    }
+    perms.createShipment = true
+    perms.updateSale = true
     const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipments: [failed], actions: ['buy_label'] }, { debtCents: 0 }) })
-    expect(wrapper.get('[data-testid="order-shipment-failed"]').text()).toContain('El nombre es muy largo')
+    const panel = wrapper.get('[data-testid="order-shipment-failed"]')
+    expect(panel.text()).toContain('La paquetería no generó la guía')
+    expect(wrapper.get('[data-testid="order-shipment-failed-reason"]').text()).toBe(`«${message}»`)
+    expect(panel.text()).toContain('No se cobró: puedes elegir otra tarifa')
     expect(wrapper.get('[data-testid="order-delivery-status"]').text()).toContain('Sin guía')
-    expect(wrapper.find('[data-testid="order-action-buy_label"]').exists()).toBe(true)
+
+    // The panel owns «Generar guía» / «Cambiar tarifa» (no duplicate in the action bar).
+    expect(wrapper.find('[data-testid="order-action-buy_label"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="order-action-reselect"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="shipment-failed-buy-label"]').trigger('click')
+    expect(wrapper.get('[data-testid="purchase-dialog-stub"]').attributes('data-open')).toBe('true')
+    await wrapper.get('[data-testid="shipment-failed-reselect"]').trigger('click')
+    expect(wrapper.get('[data-testid="reselect-dialog-stub"]').attributes('data-open')).toBe('true')
+  })
+
+  it('a failed purchase without provider text keeps a Spanish reason; buttons only per actions / permissions', () => {
+    const long = 'x'.repeat(400)
+    const failed = { ...purchasedShipment, status: 'FAILED', trackingNumber: null, insurance: null, failure: { code: 'PROVIDER_VALIDATION', message: long } }
+    const capped = mountBlock({ sale: sale({ ...carrierOrder, shipments: [failed], actions: [] }, { debtCents: 0 }) })
+    expect(capped.get('[data-testid="order-shipment-failed-reason"]').text()).toBe(`«${'x'.repeat(300)}»`)
+    expect(capped.find('[data-testid="shipment-failed-buy-label"]').exists()).toBe(false)
+    expect(capped.find('[data-testid="shipment-failed-reselect"]').exists()).toBe(false)
+
+    const manual = { ...failed, failure: { code: 'RECONCILED_NOT_PURCHASED', message: null } }
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipments: [manual], actions: ['buy_label'] }, { debtCents: 0 }) })
+    expect(wrapper.get('[data-testid="order-shipment-failed"]').text()).toContain('Un gerente concilió la última compra: la guía no se compró.')
+    expect(wrapper.find('[data-testid="order-shipment-failed-reason"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="shipment-failed-buy-label"]').exists()).toBe(true)
+  })
+
+  // T9 (handoff 37 §2.1.1, L35): Skydropx bought and charged the label and is still generating it.
+  it('LABEL_PENDING reads «Generando guía en Skydropx…» (info, spinner), never «Resultado incierto»; refreshes the sale', () => {
+    const pending = {
+      ...purchasedShipment, provider: 'SKYDROPX', carrier: 'FedEx', service: 'Express', status: 'PURCHASE_UNKNOWN', pendingReason: 'LABEL_PENDING',
+      trackingNumber: null, labelAvailable: false, insurance: null, lastTrackedAt: '2026-12-01T17:57:00Z',
+    }
+    labelPending.calls = []
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipping: { ...carrierOrder.shipping, provider: 'SKYDROPX' }, shipments: [pending], actions: [] }, { debtCents: 0 }) })
+    const panel = wrapper.get('[data-testid="order-shipment-label-pending"]')
+    expect(panel.attributes('data-tone')).toBe('info')
+    expect(panel.text()).toContain('Generando guía en Skydropx…')
+    expect(panel.text()).toContain('Ya está pagada')
+    expect(panel.text()).toContain('cada pocos minutos')
+    expect(panel.text()).toContain('PDF')
+    expect(panel.text()).toContain('hace 3 min')
+    expect(panel.find('.animate-spin').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('Resultado incierto')
+    expect(wrapper.find('[data-testid="order-shipment-unknown"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="order-delivery-status"]').text()).toContain('Generando guía')
+    expect(labelPending.calls[labelPending.calls.length - 1]).toEqual({ saleId: 'sale-1', active: true })
+  })
+
+  it('LABEL_PENDING with the backend reconcile action: «Conciliar» is only a secondary action', async () => {
+    const pending = { ...purchasedShipment, provider: 'SKYDROPX', status: 'PURCHASE_UNKNOWN', pendingReason: 'LABEL_PENDING', trackingNumber: null, insurance: null }
+    const manager = mountBlock({ sale: sale({ ...carrierOrder, shipments: [pending], actions: ['reconcile'] }, { debtCents: 0 }) })
+    const button = manager.get('[data-testid="shipment-reconcile"]')
+    expect(button.classes()).not.toContain('hf-primary-control')
+    await button.trigger('click')
+    expect(manager.get('[data-testid="reconcile-dialog-stub"]').attributes('data-open')).toBe('true')
+  })
+
+  it('regression: a real uncertain purchase does not poll the sale', () => {
+    const unknown = { ...purchasedShipment, status: 'PURCHASE_UNKNOWN', trackingNumber: null, labelAvailable: false, insurance: null }
+    labelPending.calls = []
+    mountBlock({ sale: sale({ ...carrierOrder, shipments: [unknown], actions: [] }, { debtCents: 0 }) })
+    expect(labelPending.calls[labelPending.calls.length - 1]).toEqual({ saleId: 'sale-1', active: false })
   })
 
   it('«Cambiar tarifa» appears on a charged carrier order without active label only with create:Shipment + update:Sale', async () => {

@@ -4,17 +4,21 @@
  * only when the backend sends the `reconcile` action). First the provider is asked (`{}`); when it
  * cannot tell (Envíos Perros has no label listing) the manager checks the provider panel and
  * decides: «Sí se compró» (tracking number + reason) or «No se compró» (reason). Never buys.
+ *
+ * T9 (handoff 37 §2.1.1 / §4; risk 1): a LABEL_PENDING shipment (or one the provider answers with
+ * `409 SHIPMENT_LABEL_PENDING`) is bought and charged: «No se compró» is never offered for it.
  */
 import { computed, ref, watch } from 'vue'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import { useShipmentReconcile } from '../composables/useShipmentReconcile'
 import type { ReconcilePayload, Shipment } from '../interfaces/shipments.types'
 import { providerLabel } from '../utils/orderFormat'
+import { isLabelPending } from '../utils/shipmentFormat'
 
 const props = defineProps<{
   open: boolean
   saleId: string
-  shipment: Pick<Shipment, 'id' | 'provider' | 'carrier' | 'service' | 'createdAt'> | null
+  shipment: (Pick<Shipment, 'id' | 'provider' | 'carrier' | 'service' | 'createdAt'> & Pick<Partial<Shipment>, 'status' | 'pendingReason'>) | null
   portalClass?: string
 }>()
 
@@ -31,6 +35,14 @@ const tracking = ref('')
 const reason = ref('')
 const errorMessage = ref<string | null>(null)
 const outcome = ref<Shipment | null>(null)
+/** The provider answered `409 SHIPMENT_LABEL_PENDING` in this dialog (before the sale refreshed). */
+const pendingAnswered = ref(false)
+
+/** Bought and paid, label still being generated: «No se compró» would be false (risk 1). */
+const labelPending = computed(
+  () => pendingAnswered.value || (!!props.shipment && isLabelPending({ status: props.shipment.status ?? 'PURCHASE_UNKNOWN', pendingReason: props.shipment.pendingReason })),
+)
+const choices = computed(() => (labelPending.value ? (['purchased'] as const) : (['purchased', 'not_purchased'] as const)))
 
 const providerName = computed(() => providerLabel(props.shipment?.provider) ?? 'la paquetería')
 const description = computed(() => {
@@ -51,6 +63,7 @@ watch(
     reason.value = ''
     errorMessage.value = null
     outcome.value = null
+    pendingAnswered.value = false
   },
   { immediate: true },
 )
@@ -61,7 +74,8 @@ const reasonValid = computed(() => {
 })
 const canSubmit = computed(() => {
   if (isPending.value || !choice.value || !reasonValid.value) return false
-  return choice.value === 'not_purchased' || TRACKING.test(tracking.value.trim())
+  if (choice.value === 'not_purchased') return !labelPending.value
+  return TRACKING.test(tracking.value.trim())
 })
 
 async function run(payload: ReconcilePayload) {
@@ -80,6 +94,10 @@ async function run(payload: ReconcilePayload) {
     return
   }
   errorMessage.value = result.message
+  if (result.code === 'SHIPMENT_LABEL_PENDING') {
+    pendingAnswered.value = true
+    if (choice.value === 'not_purchased') choice.value = null
+  }
   if (result.closes) step.value = 'done'
 }
 
@@ -89,6 +107,8 @@ function askProvider() {
 
 function submitManual() {
   if (!canSubmit.value) return
+  // Risk 1: a label being generated was bought and charged; never resolve it as not purchased.
+  if (choice.value === 'not_purchased' && labelPending.value) return
   const why = reason.value.trim()
   void run(
     choice.value === 'purchased'
@@ -122,7 +142,10 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
     <template #body>
       <div class="space-y-4" data-testid="reconcile-dialog">
         <template v-if="step === 'ask'">
-          <p class="text-sm text-(--hf-ink)">
+          <p v-if="labelPending" class="text-sm text-(--hf-ink)" data-testid="reconcile-label-pending">
+            {{ providerName }} ya cobró la guía y la está generando: se completa sola y el PDF aparece en el pedido en cuanto esté lista. No hace falta conciliarla.
+          </p>
+          <p v-else class="text-sm text-(--hf-ink)">
             {{ providerName }} no confirmó si la guía se compró. Primero le preguntamos; si no sabe, decides tú después de revisar su panel.
           </p>
           <p class="text-xs text-(--hf-muted)">Conciliar nunca compra una guía.</p>
@@ -134,7 +157,7 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
           </p>
           <div class="grid gap-2" role="radiogroup" aria-label="Resultado de la compra">
             <button
-              v-for="option in (['purchased', 'not_purchased'] as const)"
+              v-for="option in choices"
               :key="option"
               type="button"
               role="radio"

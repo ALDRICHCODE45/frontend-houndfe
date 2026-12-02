@@ -37,3 +37,25 @@ describe('shippingProvidersApi (handoff 34 §1–§2)', () => {
     expect(http.get).toHaveBeenCalledWith('/shipping/insurance/commodities', { params: { q: 'perro' }, signal })
   })
 })
+
+// T9 (S9; handoff 37 §10): Carta Porte catalogs for the label dialog and the origin defaults.
+describe('shippingProvidersApi — Carta Porte catalogs (handoff 37 §10)', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('searches the product codes with q and forwards the abort signal', async () => {
+    const body = { items: [{ code: '10121800', description: 'Alimento para perros y gatos' }], source: 'SKYDROPX' }
+    vi.mocked(http.get).mockResolvedValue({ data: body })
+    const signal = new AbortController().signal
+    await expect(shippingProvidersApi.getCartaPorteProductCodes('perro', { signal })).resolves.toEqual(body)
+    expect(http.get).toHaveBeenCalledWith('/shipping/carta-porte/product-codes', { params: { q: 'perro' }, signal })
+  })
+
+  it('reads the whole packaging catalog and the unit codes', async () => {
+    vi.mocked(http.get).mockResolvedValueOnce({ data: { items: [{ code: '4G', name: 'Caja de cartón' }], source: 'SKYDROPX' } })
+    vi.mocked(http.get).mockResolvedValueOnce({ data: { items: [{ code: 'H87', name: 'Pieza' }], source: 'SAT' } })
+    await expect(shippingProvidersApi.getCartaPortePackagings()).resolves.toEqual({ items: [{ code: '4G', name: 'Caja de cartón' }], source: 'SKYDROPX' })
+    await expect(shippingProvidersApi.getCartaPorteUnitCodes()).resolves.toEqual({ items: [{ code: 'H87', name: 'Pieza' }], source: 'SAT' })
+    expect(http.get).toHaveBeenNthCalledWith(1, '/shipping/carta-porte/packagings')
+    expect(http.get).toHaveBeenNthCalledWith(2, '/shipping/carta-porte/unit-codes')
+  })
+})

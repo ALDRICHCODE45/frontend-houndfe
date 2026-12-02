@@ -9,6 +9,11 @@
  * the Sepomex list of the zip code when the user may look it up
  * (`canLookupColonias` = read:Shipment); otherwise, or when the list is not
  * available, it stays free text as before.
+ *
+ * T9 (handoff 37 §10): the three Carta Porte defaults are picked from the catalogs with the same
+ * read:Shipment (CartaPortePicker, «Sin valor por defecto» clears one); free text when the catalog
+ * cannot answer or without the permission. Validation and the omit-keeps / null-clears body are
+ * unchanged: the draft still holds plain strings.
  */
 import { computed, reactive, shallowRef, watch } from 'vue'
 import ColoniaPicker from '@/core/shared/components/ColoniaPicker.vue'
@@ -16,7 +21,9 @@ import HfFieldGrid from '@/core/shared/components/form/HfFieldGrid.vue'
 import HfFormField from '@/core/shared/components/form/HfFormField.vue'
 import HfSaveBar from '@/core/shared/components/form/HfSaveBar.vue'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
+import CartaPortePicker from '@/features/shipping/shipping-providers/components/CartaPortePicker.vue'
 import { useShippingLocations } from '@/features/shipping/shipping-providers/composables/useShippingLocations'
+import type { CartaPorteKind } from '@/features/shipping/shipping-providers/utils/cartaPorteCatalog'
 import {
   validateOriginDraft,
   type OriginDraft,
@@ -128,6 +135,13 @@ const SECTIONS: ReadonlyArray<{ key: string; title: string; description?: string
   },
 ]
 
+/** T9: the Carta Porte defaults and the catalog each one is picked from. */
+const CARTA_PORTE_KINDS: Partial<Record<OriginField, CartaPorteKind>> = {
+  defaultSatProductCode: 'product',
+  defaultSatUnitCode: 'unit',
+  defaultSkydropxPackageType: 'packaging',
+}
+
 const ALL_FIELDS = Object.keys(props.initial) as OriginField[]
 
 const dirtyCount = computed(
@@ -185,6 +199,23 @@ function discard() {
             :describedby="`${id(item.field)}-message`"
             @retry="locations.query.refetch()"
           />
+          <CartaPortePicker
+            v-else-if="CARTA_PORTE_KINDS[item.field]"
+            :id="id(item.field)"
+            v-model="draft[item.field]"
+            :kind="CARTA_PORTE_KINDS[item.field]!"
+            :label="item.label"
+            :test-id="id(item.field)"
+            :name="item.field"
+            :enabled="canLookupColonias === true"
+            clear-label="Sin valor por defecto"
+            :inputmode="item.inputmode === 'numeric' ? 'numeric' : undefined"
+            :maxlength="item.maxlength"
+            :input-class="{ 'hf-figure': item.inputmode === 'numeric', 'origin-form__upper': !!item.uppercase }"
+            :disabled="saving"
+            :invalid="!!errors[item.field]"
+            :describedby="`${id(item.field)}-message`"
+          />
           <UInput
             v-else
             :id="id(item.field)"
@@ -220,5 +251,5 @@ function discard() {
 .origin-form { display: grid; gap: 16px; min-width: 0; }
 .origin-form__section-note { margin: -4px 0 12px; color: var(--hf-muted); font-size: 13px; }
 /* RFC and SAT/Skydropx keys are uppercase on the wire; show them as they will be saved. */
-.origin-form__upper :deep(input) { text-transform: uppercase; }
+.origin-form :deep(.origin-form__upper input) { text-transform: uppercase; }
 </style>

@@ -12,8 +12,17 @@ vi.mock('../../api/shippingSettings.api', () => ({
   shippingSettingsApi: { getOrigin: vi.fn(), putOrigin: vi.fn() },
 }))
 vi.mock('@/features/shipping/shipping-providers/api/shippingProviders.api', () => ({
-  shippingProvidersApi: { getProviders: vi.fn(), getLocations: vi.fn() },
+  shippingProvidersApi: {
+    getProviders: vi.fn(),
+    getLocations: vi.fn(),
+    getCartaPorteProductCodes: vi.fn(),
+    getCartaPortePackagings: vi.fn(),
+    getCartaPorteUnitCodes: vi.fn(),
+  },
 }))
+
+// jsdom does not implement `scrollIntoView`, which Reka calls on the highlighted item.
+if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {}
 
 const origin: ShippingOrigin = {
   addressLine1: 'Av. Insurgentes Sur 1458',
@@ -257,5 +266,62 @@ describe('ShippingOriginPanel (handoff §6, S6)', () => {
     await button(wrapper, 'Guardar')!.trigger('click')
     await flushPromises()
     expect(shippingSettingsApi.putOrigin).toHaveBeenCalledWith('t-1', expect.objectContaining({ neighborhood: 'Del Valle Norte' }))
+  })
+  // T9 (S9; handoff 37 §10): Carta Porte defaults are picked from the catalogs (read:Shipment).
+  const catalogsReady = () => {
+    vi.mocked(shippingProvidersApi.getLocations).mockResolvedValue({ zipCode: '03100', state: 'CDMX', municipality: 'Benito Juárez', neighborhoods: ['Del Valle Centro'], source: 'ENVIOS_PERROS' })
+    vi.mocked(shippingProvidersApi.getCartaPorteProductCodes).mockResolvedValue({ items: [{ code: '10121800', description: 'Alimento para perros y gatos' }], source: 'SKYDROPX' })
+    vi.mocked(shippingProvidersApi.getCartaPortePackagings).mockResolvedValue({ items: [{ code: '4G', name: 'Caja de cartón' }, { code: '1A', name: 'Tambor de acero' }], source: 'SKYDROPX' })
+    vi.mocked(shippingProvidersApi.getCartaPorteUnitCodes).mockResolvedValue({ items: [{ code: 'H87', name: 'Pieza' }, { code: 'XBX', name: 'Caja' }], source: 'SAT' })
+  }
+  const pick = async (testId: string, label: string) => {
+    document.querySelector<HTMLElement>(`[data-testid="${testId}-picker"] [data-slot="base"]`)!.click()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    await flushPromises()
+    Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((option) => option.textContent?.includes(label))!.click()
+    await flushPromises()
+  }
+
+  it('with read:Shipment the Carta Porte defaults are pickers; untouched keys are omitted, a cleared one goes as null', async () => {
+    catalogsReady()
+    vi.mocked(shippingSettingsApi.getOrigin).mockResolvedValue({ configured: true, origin: extended })
+    vi.mocked(shippingSettingsApi.putOrigin).mockResolvedValue({ configured: true, origin: extended })
+    const wrapper = setup(true, true)
+    await flushPromises()
+    expect(wrapper.find('input[name="defaultSatProductCode"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="origin-defaultSatProductCode-picker"]').text()).toContain('10121800 · Alimento para perros y gatos')
+    expect(wrapper.get('[data-testid="origin-defaultSkydropxPackageType-picker"]').text()).toContain('4G · Caja de cartón')
+    expect(wrapper.get('[data-testid="origin-defaultSatUnitCode-picker"]').text()).toContain('H87 · Pieza')
+
+    await pick('origin-defaultSkydropxPackageType', '1A · Tambor de acero')
+    await pick('origin-defaultSatUnitCode', 'Sin valor por defecto')
+    await button(wrapper, 'Guardar')!.trigger('click')
+    await flushPromises()
+    const body = vi.mocked(shippingSettingsApi.putOrigin).mock.calls[0]![1]
+    expect(body.defaultSkydropxPackageType).toBe('1A')
+    expect(body.defaultSatUnitCode).toBeNull()
+    expect(body).not.toHaveProperty('defaultSatProductCode')
+    expect(body).not.toHaveProperty('rfc')
+  })
+
+  it('Carta Porte catalog unavailable (503): the product and packaging defaults stay typeable and say why', async () => {
+    catalogsReady()
+    const unavailable = { response: { status: 503, data: { statusCode: 503, code: 'CARTA_PORTE_CATALOG_UNAVAILABLE', details: { provider: 'SKYDROPX', reason: 'PROVIDER_NOT_CONNECTED' } } } }
+    vi.mocked(shippingProvidersApi.getCartaPorteProductCodes).mockRejectedValue(unavailable)
+    vi.mocked(shippingProvidersApi.getCartaPortePackagings).mockRejectedValue(unavailable)
+    vi.mocked(shippingSettingsApi.getOrigin).mockResolvedValue({ configured: true, origin: extended })
+    vi.mocked(shippingSettingsApi.putOrigin).mockResolvedValue({ configured: true, origin: extended })
+    const wrapper = setup(true, true)
+    await flushPromises()
+    expect(wrapper.text()).toContain('Catálogo de claves no disponible: Skydropx no está conectado.')
+    await wrapper.get('input[name="defaultSatProductCode"]').setValue('1012')
+    await button(wrapper, 'Guardar')!.trigger('click')
+    await flushPromises()
+    expect(shippingSettingsApi.putOrigin).not.toHaveBeenCalled()
+    expect(wrapper.get('#origin-defaultSatProductCode-message').text()).toBe('La clave de producto SAT tiene 8 dígitos.')
+    await wrapper.get('input[name="defaultSatProductCode"]').setValue('10121801')
+    await button(wrapper, 'Guardar')!.trigger('click')
+    await flushPromises()
+    expect(vi.mocked(shippingSettingsApi.putOrigin).mock.calls[0]![1]).toMatchObject({ defaultSatProductCode: '10121801' })
   })
 })

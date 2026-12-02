@@ -74,3 +74,29 @@ export interface InsuranceCommoditiesResponse {
   commodities: Array<{ id: number; description: string; category?: string | null }>
   source: string
 }
+
+// ─── Carta Porte catalogs (handoff 37 §10, `read:Shipment`) ─────────────────────────
+
+/** SAT c_ClaveProdServCP → `cartaPorte.satProductCode` / `defaultSatProductCode` (8 digits). */
+export interface CartaPorteProductCode {
+  code: string
+  description: string
+}
+
+/** Skydropx packaging → `cartaPorte.packageType` / `defaultSkydropxPackageType`. */
+export interface CartaPortePackaging {
+  code: string
+  name: string
+}
+
+/** SAT c_ClaveUnidad → `cartaPorte.satUnitCode` / `defaultSatUnitCode` (Envíos Perros, optional). */
+export interface CartaPorteUnitCode {
+  code: string
+  name: string
+}
+
+export interface CartaPorteCatalogResponse<T> {
+  items: T[]
+  /** `SKYDROPX` (product codes, packagings) or `SAT` (unit codes). */
+  source: string
+}

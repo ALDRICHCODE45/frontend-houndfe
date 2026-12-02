@@ -154,6 +154,13 @@ describe('reconcileErrorMessage', () => {
   ])('%s → Spanish', (code, expected) => {
     expect(reconcileErrorMessage(code, null)).toContain(expected)
   })
+
+  // T9 (handoff 37 §4, L35): Skydropx bought it and is still generating the label.
+  it('SHIPMENT_LABEL_PENDING says it completes on its own', () => {
+    expect(reconcileErrorMessage('SHIPMENT_LABEL_PENDING', { providerShipmentId: '01afda5b', workflowStatus: 'in_progress' })).toBe(
+      'Skydropx todavía está generando la guía. Se completará sola.',
+    )
+  })
 })
 
 describe('reselectErrorMessage', () => {

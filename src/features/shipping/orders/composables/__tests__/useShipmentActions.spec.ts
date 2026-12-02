@@ -3,9 +3,10 @@ import { AxiosError, AxiosHeaders } from 'axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { mount } from '@vue/test-utils'
-import { computed, defineComponent, h } from 'vue'
+import { computed, defineComponent, h, ref } from 'vue'
 import { useShipmentReconcile } from '../useShipmentReconcile'
 import { useShipmentDocuments } from '../useShipmentDocuments'
+import { useLabelPendingRefresh } from '../useLabelPendingRefresh'
 
 const api = vi.hoisted(() => ({ reconcile: vi.fn(), getLabel: vi.fn(), getInsurancePolicy: vi.fn() }))
 vi.mock('../../api/shipments.api', () => ({ shipmentsApi: api }))
@@ -64,6 +65,37 @@ describe('useShipmentReconcile', () => {
     expect((first as { message: string }).message).toContain('número de guía')
 
     expect(await result.reconcile('shp-1', body)).toMatchObject({ kind: 'error', code: 'SHIPMENT_NOT_UNKNOWN', closes: true })
+  })
+})
+
+// T9 (handoff 37 §4, L35): Skydropx bought the label and is still generating it.
+describe('useShipmentReconcile — SHIPMENT_LABEL_PENDING', () => {
+  it('409 SHIPMENT_LABEL_PENDING is a Spanish error that keeps the dialog and refreshes the sale', async () => {
+    api.reconcile.mockRejectedValue(httpError(409, { code: 'SHIPMENT_LABEL_PENDING', details: { providerShipmentId: '01afda5b', workflowStatus: 'in_progress' } }))
+    const { result, invalidateQueries } = withSetup(() => useShipmentReconcile(() => 'sale-1'))
+    expect(await result.reconcile('shp-1', {})).toEqual({
+      kind: 'error',
+      code: 'SHIPMENT_LABEL_PENDING',
+      message: 'Skydropx todavía está generando la guía. Se completará sola.',
+    })
+    expect(invalidateQueries).toHaveBeenCalled()
+  })
+})
+
+// T9: while LABEL_PENDING the sale is refreshed every 60 s so the label shows up when ready.
+describe('useLabelPendingRefresh', () => {
+  it('invalidates the sale detail every 60 s only while active, and stops when it resolves', async () => {
+    vi.useFakeTimers()
+    const active = ref(true)
+    const { invalidateQueries } = withSetup(() => useLabelPendingRefresh(() => 'sale-1', active))
+    expect(invalidateQueries).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(invalidateQueries).toHaveBeenCalledTimes(1)
+    expect(invalidateQueries.mock.calls[0]![0]).toMatchObject({ queryKey: expect.arrayContaining(['sale-1']) })
+    active.value = false
+    await vi.advanceTimersByTimeAsync(180_000)
+    expect(invalidateQueries).toHaveBeenCalledTimes(1)
+    vi.useRealTimers()
   })
 })
 

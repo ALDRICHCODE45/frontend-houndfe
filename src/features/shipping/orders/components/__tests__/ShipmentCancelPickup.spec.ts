@@ -76,6 +76,8 @@ vi.mock('@/features/shipping/pos-order/composables/usePosOrderPermissions', asyn
     }),
   }
 })
+// T9: the LABEL_PENDING sale refresh is covered in useShipmentActions.spec / SaleOrderBlock.spec.
+vi.mock('../../composables/useLabelPendingRefresh', () => ({ useLabelPendingRefresh: () => {} }))
 vi.mock('@nuxt/ui/composables/useToast', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@nuxt/ui/composables/useToast')>()),
   useToast: () => ({ add: vi.fn() }),

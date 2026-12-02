@@ -48,8 +48,14 @@ export interface ShipmentInsurance {
 
 export interface ShipmentFailure {
   code: string
+  /** The provider text (Spanish from Envíos Perros, Skydropx's own text), `null` when none. */
   message: string | null
+  /** When the failure was recorded, when the backend sends it. */
+  at?: string | null
 }
+
+/** Handoff 37 §2.1.1: `LABEL_PENDING` = bought and paid at Skydropx, label still being generated. */
+export type ShipmentPendingReason = 'LABEL_PENDING' | (string & {})
 
 export interface PickupWindow {
   from: string
@@ -137,6 +143,11 @@ export interface Shipment {
   cancellation?: ShipmentCancellation | null
   /** Last provider pull (poll or manual refresh), even without news (handoff 39 §6). */
   lastTrackedAt?: string | null
+  /**
+   * Handoff 37 §2.1.1: `LABEL_PENDING` while a bought Skydropx label is still being generated
+   * (`PURCHASE_UNKNOWN` / `PURCHASING` only); `null` otherwise. Never in the `GET /sales` row.
+   */
+  pendingReason?: ShipmentPendingReason | null
 }
 
 /** `GET /sales` row → `order.shipment`: the newest shipment, `null` when none. */

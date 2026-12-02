@@ -168,6 +168,19 @@ export function providerVerbatim(code: string, details: Record<string, unknown> 
   return message ? message.slice(0, PROVIDER_TEXT_MAX) : null
 }
 
+/** 409 SHIPMENT_LABEL_PENDING on reconcile (handoff 37 §4, T9). */
+export const LABEL_PENDING_RECONCILE_MESSAGE = 'Skydropx todavía está generando la guía. Se completará sola.'
+
+/**
+ * 202 with `pendingReason: LABEL_PENDING` (handoff 37 §2.1.1, T9): bought and paid, the label is
+ * generated after the answer. Shown in the purchase dialog and the order block.
+ */
+export function labelPendingTitle(provider: string | null | undefined): string {
+  return `Generando guía en ${providerLabel(provider) ?? 'la paquetería'}…`
+}
+export const LABEL_PENDING_MESSAGE =
+  'Ya está pagada. Se completa sola: revisamos cada pocos minutos y el PDF de la guía aparece aquí en cuanto esté lista. No la vuelvas a generar.'
+
 /** 202 PURCHASE_UNKNOWN (handoff 37 §2.1 / L18), verbatim in the purchase dialog and the order block. */
 export const PURCHASE_UNKNOWN_MESSAGE = 'No pudimos confirmar si la guía se generó. No la vuelvas a generar: la estamos verificando.'
 
@@ -284,6 +297,8 @@ export function labelErrorMessage(code: string, details: Record<string, unknown>
 
 const RECONCILE_MESSAGES: Record<string, string> = {
   SHIPMENT_NOT_UNKNOWN: 'Esta compra ya no está pendiente de conciliar. Actualizamos el pedido.',
+  // T9 (handoff 37 §4): Skydropx bought it and is still generating the label; it resolves alone.
+  SHIPMENT_LABEL_PENDING: LABEL_PENDING_RECONCILE_MESSAGE,
   RECONCILE_REASON_REQUIRED: 'El motivo lleva de 3 a 200 caracteres.',
   TRACKING_NUMBER_REQUIRED: 'Escribe el número de guía (3 a 64 letras, números o guiones).',
   SHIPMENT_NOT_FOUND: 'No encontramos esta guía. Actualizamos el pedido.',

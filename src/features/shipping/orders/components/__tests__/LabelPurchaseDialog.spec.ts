@@ -46,9 +46,15 @@ vi.mock('@/features/shipping/pos-order/composables/usePosOrderPermissions', asyn
   }
 })
 const commodities = vi.hoisted(() => vi.fn())
+// T9: the Carta Porte catalogs (handoff 37 §10). Unavailable by default, so the older tests keep the
+// free-text fallback; the picker tests resolve them.
+const catalogs = vi.hoisted(() => ({ getCartaPorteProductCodes: vi.fn(), getCartaPortePackagings: vi.fn(), getCartaPorteUnitCodes: vi.fn() }))
 vi.mock('@/features/shipping/shipping-providers/api/shippingProviders.api', () => ({
-  shippingProvidersApi: { getInsuranceCommodities: commodities },
+  shippingProvidersApi: { getInsuranceCommodities: commodities, ...catalogs },
 }))
+const catalogUnavailable = () => ({
+  response: { status: 503, data: { statusCode: 503, code: 'CARTA_PORTE_CATALOG_UNAVAILABLE', details: { provider: 'SKYDROPX', reason: 'PROVIDER_NOT_CONNECTED' } } },
+})
 
 function httpError(status: number | null, data?: unknown): AxiosError {
   const error = new AxiosError('fail', status === null ? 'ERR_NETWORK' : 'ERR_BAD_RESPONSE')
@@ -122,6 +128,9 @@ beforeEach(() => {
   origin.value = { defaultSatProductCode: '10121800', defaultSatUnitCode: 'H87', defaultSkydropxPackageType: '4G' }
   perms.editCustomer = true
   perms.editOrigin = true
+  catalogs.getCartaPorteProductCodes.mockRejectedValue(catalogUnavailable())
+  catalogs.getCartaPortePackagings.mockRejectedValue(catalogUnavailable())
+  catalogs.getCartaPorteUnitCodes.mockResolvedValue({ items: [{ code: 'H87', name: 'Pieza' }, { code: 'XBX', name: 'Caja' }], source: 'SAT' })
 })
 
 describe('LabelPurchaseDialog — form', () => {
@@ -133,7 +142,8 @@ describe('LabelPurchaseDialog — form', () => {
     expect(q('label-format-thermal_4x6').getAttribute('aria-checked')).toBe('true')
     expect(q('label-format-letter')).toBeTruthy()
     expect(q<HTMLInputElement>('carta-porte-product').value).toBe('10121800')
-    expect(q<HTMLInputElement>('carta-porte-unit').value).toBe('H87')
+    // T9: the unit code is a picker (static SAT list), never free text.
+    expect(q('carta-porte-unit-picker').textContent).toContain('H87 · Pieza')
     // Package type is a Skydropx field only.
     expect(q('carta-porte-package')).toBeNull()
     // Not insured: no commodity.
@@ -167,6 +177,38 @@ describe('LabelPurchaseDialog — form', () => {
       { labelFormat: 'thermal_4x6', cartaPorte: { satProductCode: '10121800', satUnitCode: 'H87', packageType: '4G' } },
       'key-1',
     )
+  })
+
+  // T9 (S9; handoff 37 §10): searchable pickers instead of free-text SAT codes.
+  it('Skydropx with the catalogs: product code, packaging and unit are pickers, prefilled and sent as codes', async () => {
+    catalogs.getCartaPorteProductCodes.mockResolvedValue({ items: [{ code: '10121800', description: 'Alimento para perros y gatos' }], source: 'SKYDROPX' })
+    catalogs.getCartaPortePackagings.mockResolvedValue({ items: [{ code: '4G', name: 'Caja de cartón' }], source: 'SKYDROPX' })
+    api.purchase.mockResolvedValue({ httpStatus: 201, shipment: { ...bought, provider: 'SKYDROPX' } })
+    mountDialog({ sale: sale(order({}, { provider: 'SKYDROPX', carrier: 'FedEx', service: 'Express' })) })
+    await flushPromises()
+    expect(q('carta-porte-product')).toBeNull()
+    expect(q('carta-porte-package')).toBeNull()
+    expect(q('carta-porte-unit')).toBeNull()
+    expect(q('carta-porte-product-picker').textContent).toContain('10121800 · Alimento para perros y gatos')
+    expect(q('carta-porte-package-picker').textContent).toContain('4G · Caja de cartón')
+    expect(q('carta-porte-unit-picker').textContent).toContain('H87 · Pieza')
+    await click('label-purchase-confirm')
+    expect(api.purchase).toHaveBeenCalledWith(
+      'sale-1',
+      { labelFormat: 'thermal_4x6', cartaPorte: { satProductCode: '10121800', satUnitCode: 'H87', packageType: '4G' } },
+      'key-1',
+    )
+  })
+
+  it('catalog unavailable (503): free-text inputs with a notice, validation unchanged', async () => {
+    mountDialog({ sale: sale(order({}, { provider: 'SKYDROPX', carrier: 'FedEx', service: 'Express' })) })
+    await flushPromises()
+    expect(q<HTMLInputElement>('carta-porte-product').value).toBe('10121800')
+    expect(q('carta-porte-product-notice').textContent).toContain('Skydropx no está conectado')
+    expect(q<HTMLInputElement>('carta-porte-package').value).toBe('4G')
+    await type('carta-porte-product', '1012')
+    expect(q('carta-porte-error').textContent).toContain('La clave de producto lleva 8 dígitos.')
+    expect(q<HTMLButtonElement>('label-purchase-confirm').disabled).toBe(true)
   })
 
   it('Skydropx without codes in the form nor origin defaults cannot buy (nothing is sent)', async () => {
@@ -289,6 +331,31 @@ describe('LabelPurchaseDialog — never buy twice', () => {
     )
     expect(q('label-purchase-confirm')).toBeNull()
     expect(q('label-purchase-retry')).toBeNull()
+    expect(q('label-purchase-reconcile')).toBeNull()
+    expect(api.purchase).toHaveBeenCalledTimes(1)
+  })
+
+  // T9 (handoff 37 §2.1.1, L35): Skydropx bought and charged the label; it is still being generated.
+  it('202 LABEL_PENDING: «Generando guía en Skydropx…» (info), no «Resultado incierto», no buy/retry, no «Conciliar» even for a manager', async () => {
+    const pending = { ...bought, provider: 'SKYDROPX', status: 'PURCHASE_UNKNOWN', pendingReason: 'LABEL_PENDING', trackingNumber: null }
+    api.purchase.mockResolvedValue({ httpStatus: 202, shipment: pending })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const props = reactive<Record<string, unknown>>({ open: true, sale: sale(order({}, { provider: 'SKYDROPX', carrier: 'FedEx', service: 'Express' })) })
+    mountWithUApp(LabelPurchaseDialog, { props, attachTo: document.body, global: { plugins: [[VueQueryPlugin, { queryClient }]] } })
+    await flushPromises()
+    await click('label-purchase-confirm')
+    const panel = q('label-purchase-label-pending')
+    expect(panel.getAttribute('data-tone')).toBe('info')
+    expect(panel.textContent).toContain('Generando guía en Skydropx…')
+    expect(panel.textContent).toContain('Ya está pagada')
+    expect(panel.textContent).toContain('PDF')
+    expect(panel.querySelector('.animate-spin')).toBeTruthy()
+    expect(q('label-purchase-unknown')).toBeNull()
+    expect(text()).not.toContain('Resultado incierto')
+    expect(q('label-purchase-confirm')).toBeNull()
+    expect(q('label-purchase-retry')).toBeNull()
+    props.sale = sale(order({ actions: ['reconcile'], shipments: [pending] }, { provider: 'SKYDROPX' }))
+    await flushPromises()
     expect(q('label-purchase-reconcile')).toBeNull()
     expect(api.purchase).toHaveBeenCalledTimes(1)
   })

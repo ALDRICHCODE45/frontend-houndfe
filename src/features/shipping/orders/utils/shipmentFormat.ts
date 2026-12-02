@@ -73,9 +73,26 @@ const BADGES: Record<string, ShipmentBadge> = {
   FAILED: { label: 'Sin guía', tone: 'warning' },
 }
 
-export function shipmentStatusBadge(status: string | null | undefined): ShipmentBadge {
+/** Handoff 37 §2.1.1 (T9): bought and paid at Skydropx, label still being generated. */
+const LABEL_PENDING_BADGE: ShipmentBadge = { label: 'Generando guía', tone: 'info' }
+
+/**
+ * `pendingReason` (sale detail only) turns an uncertain purchase into «Generando guía»: the label
+ * is bought and paid, and the backend resolves it on its own.
+ */
+export function shipmentStatusBadge(status: string | null | undefined, pendingReason?: string | null): ShipmentBadge {
   if (!status) return { label: 'Sin guía', tone: 'warning' }
+  if (pendingReason === 'LABEL_PENDING' && UNCERTAIN.has(status)) return LABEL_PENDING_BADGE
   return BADGES[status] ?? { label: 'Guía activa', tone: 'info' }
+}
+
+/**
+ * Handoff 37 §2.1.1 (T9; risk 1): Skydropx confirmed and charged the purchase and is still
+ * generating the label. Same blocking rules as an uncertain purchase (never buy again, never «no
+ * se compró»), but it resolves on its own (PURCHASED with the PDF, or FAILED).
+ */
+export function isLabelPending(shipment: { status: string | null | undefined; pendingReason?: string | null } | null | undefined): boolean {
+  return !!shipment && shipment.pendingReason === 'LABEL_PENDING' && isUncertainShipmentStatus(shipment.status)
 }
 
 /** The «Guía» status of a list row (`order.shipment` is the newest one, `null` when none). */

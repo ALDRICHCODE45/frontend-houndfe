@@ -59,9 +59,31 @@ beforeEach(() => {
 })
 
 describe('ShipmentReconcileDialog', () => {
-  function mountDialog() {
-    return mountWithUApp(ShipmentReconcileDialog, { props: { open: true, saleId: 'sale-1', shipment: unknown }, attachTo: document.body })
+  function mountDialog(shipment: Record<string, unknown> = unknown) {
+    return mountWithUApp(ShipmentReconcileDialog, { props: { open: true, saleId: 'sale-1', shipment }, attachTo: document.body })
   }
+
+  // T9 (handoff 37 §2.1.1 / §4, L35; risk 1): a LABEL_PENDING label is bought and charged.
+  it('LABEL_PENDING: explains the label is being generated and never offers «No se compró»', async () => {
+    mountDialog({ ...unknown, provider: 'SKYDROPX', pendingReason: 'LABEL_PENDING' })
+    await flushPromises()
+    expect(text()).toContain('Skydropx ya cobró la guía y la está generando')
+    await click('reconcile-go-manual')
+    expect(q('reconcile-choice-purchased')).toBeTruthy()
+    expect(q('reconcile-choice-not_purchased')).toBeNull()
+    expect(text()).not.toContain('No se compró')
+  })
+
+  it('409 SHIPMENT_LABEL_PENDING: shows that it completes on its own and drops «No se compró»', async () => {
+    reconcile.mockResolvedValueOnce({ kind: 'error', code: 'SHIPMENT_LABEL_PENDING', message: 'Skydropx todavía está generando la guía. Se completará sola.' })
+    mountDialog({ ...unknown, provider: 'SKYDROPX' })
+    await flushPromises()
+    await click('reconcile-ask-provider')
+    expect(q('reconcile-error')!.textContent).toContain('Skydropx todavía está generando la guía. Se completará sola.')
+    await click('reconcile-go-manual')
+    expect(q('reconcile-choice-not_purchased')).toBeNull()
+    expect(q('reconcile-choice-purchased')).toBeTruthy()
+  })
 
   it('asks the provider first and shows a found label', async () => {
     reconcile.mockResolvedValue({ kind: 'resolved', shipment: { ...unknown, status: 'PURCHASED', carrier: 'DHL', trackingNumber: '4410229031' } })

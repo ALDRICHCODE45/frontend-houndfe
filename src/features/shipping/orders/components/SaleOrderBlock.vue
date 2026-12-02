@@ -82,6 +82,7 @@ const statusBadge = computed(() =>
     deliveryStatus: props.sale.deliveryStatus,
     deliveryMethod: method.value,
     shipmentStatus: shipment.value?.status ?? null,
+    shipmentPendingReason: shipment.value?.pendingReason ?? null,
   }),
 )
 
@@ -148,12 +149,15 @@ const canReselect = computed(
     permissions.canCreateShipment.value &&
     permissions.canUseOrders.value,
 )
+/** T9: after a failed purchase the label panel offers «Generar guía» / «Cambiar tarifa» itself. */
+const failedPanel = computed(() => shipment.value?.status === 'FAILED')
+const PANEL_ACTIONS: ReadonlySet<string> = new Set(['buy_label', 'reselect'])
 const actions = computed(() => {
   const list = orderActionsForSlice(order.value?.actions)
     .filter((action) => BAR_ACTIONS.has(action.key))
     .map((action) => ({ key: action.key as string, icon: action.icon, label: ACTION_LABELS[action.key] ?? action.label }))
   if (canReselect.value) list.push({ key: 'reselect', icon: 'i-lucide-repeat', label: 'Cambiar tarifa' })
-  return list
+  return failedPanel.value ? list.filter((action) => !PANEL_ACTIONS.has(action.key)) : list
 })
 const backendActions = computed(() => order.value?.actions ?? [])
 const handoverOpen = ref(false)
@@ -292,6 +296,9 @@ function runAction(key: string) {
       :actions="backendActions"
       :sale-id="sale.id"
       :estimated-delivery-at="sale.estimatedDeliveryAt ?? null"
+      :can-reselect="canReselect"
+      @buy-label="purchaseOpen = true"
+      @reselect="reselectOpen = true"
       @reprint="reprintOpen = true"
       @reconcile="reconcileOpen = true"
       @cancel-label="cancelLabelOpen = true"

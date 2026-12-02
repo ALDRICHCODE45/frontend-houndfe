@@ -6,7 +6,11 @@
  *   `reprint_label`) and the insurance policy when there is one;
  * - uncertain (PURCHASE_UNKNOWN / PURCHASING): «Resultado incierto» for everyone, «Conciliar» only
  *   with the backend `reconcile` action (manager);
- * - failed: the reason, as history (the order may buy again).
+ * - label pending (T9, handoff 37 §2.1.1): Skydropx bought and charged it and is still generating
+ *   it → «Generando guía en Skydropx…» (info, spinner), the last check, the sale refreshed every
+ *   60 s; «Conciliar» only as a secondary action (backend `reconcile`), never «Resultado incierto»;
+ * - failed (T9): «La paquetería no generó la guía» + the provider text verbatim (≤ 300) + «No se
+ *   cobró», with «Generar guía» (backend `buy_label`) and «Cambiar tarifa» (`canReselect`).
  *
  * Tracking (handoff 38; design 05 frame 3, design 07 «Rastreo desactualizado»): the provider events
  * newest first (status, description, location, date/time in America/Mexico_City), the last check,
@@ -24,14 +28,16 @@
  */
 import { computed, ref, useId, watch } from 'vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
+import { useLabelPendingRefresh } from '../composables/useLabelPendingRefresh'
 import { useShipmentDocuments } from '../composables/useShipmentDocuments'
 import { useTrackingRefresh } from '../composables/useTrackingRefresh'
 import type { Shipment } from '../interfaces/shipments.types'
 import { businessToday, providerLabel } from '../utils/orderFormat'
-import { PURCHASE_UNKNOWN_MESSAGE, purchaseErrorMessage } from '../utils/shipmentErrors'
+import { LABEL_PENDING_MESSAGE, labelPendingTitle, PURCHASE_UNKNOWN_MESSAGE, purchaseErrorMessage } from '../utils/shipmentErrors'
 import {
   estimatedDeliveryText,
   isBoughtShipmentStatus,
+  isLabelPending,
   isTrackableShipmentStatus,
   isUncertainShipmentStatus,
   labelFormatLabel,
@@ -52,9 +58,11 @@ const props = defineProps<{
   saleId?: string
   /** Sale `estimatedDeliveryAt` (filled from tracking, Envíos Perros estimate). */
   estimatedDeliveryAt?: string | null
+  /** «Cambiar tarifa» after a failed purchase (create:Shipment + update:Sale, no active label). */
+  canReselect?: boolean
 }>()
 
-const emit = defineEmits<{ reprint: []; reconcile: []; 'cancel-label': []; 'request-pickup': [] }>()
+const emit = defineEmits<{ reprint: []; reconcile: []; 'cancel-label': []; 'request-pickup': []; 'buy-label': []; reselect: [] }>()
 
 const documents = useShipmentDocuments()
 const downloadError = ref<string | null>(null)
@@ -66,6 +74,11 @@ const cancelled = computed(() => props.shipment.status === 'CANCELLED')
 const labelShown = computed(() => bought.value || cancelled.value)
 const uncertain = computed(() => isUncertainShipmentStatus(props.shipment.status))
 const failed = computed(() => props.shipment.status === 'FAILED')
+/** T9: bought and paid at Skydropx, the label is still being generated (resolves on its own). */
+const labelPending = computed(() => isLabelPending(props.shipment))
+const pendingTitle = computed(() => labelPendingTitle(props.shipment.provider))
+const pendingCheckedAt = computed(() => relativeTimeText(props.shipment.lastTrackedAt))
+useLabelPendingRefresh(() => props.saleId || props.shipment.saleId, labelPending)
 const badge = computed(() => shipmentStatusBadge(props.shipment.status))
 const carrier = computed(() => shipmentCarrierText(props.shipment))
 const serviceText = computed(() => [props.shipment.carrier, props.shipment.service].filter(Boolean).join(' ') || carrier.value.carrier)
@@ -108,13 +121,20 @@ function focusCancelLabel(): boolean {
 
 defineExpose({ focusCancelLabel })
 
+/** Provider texts are capped at 300 characters by the backend; the UI keeps the same bound. */
+const FAILURE_TEXT_MAX = 300
+/** T9 (handoff 37 §5): the provider reason, verbatim, when it sent one. */
+const failureReason = computed(() => props.shipment.failure?.message?.trim().slice(0, FAILURE_TEXT_MAX) || null)
+/** Without a provider text: a Spanish reason. */
 const failureText = computed(() => {
+  if (failureReason.value) return null
   const failure = props.shipment.failure
   if (!failure) return 'La última compra de guía no se completó.'
   if (failure.code === 'RECONCILED_NOT_PURCHASED') return 'Un gerente concilió la última compra: la guía no se compró.'
-  if (failure.message) return `La última compra no se completó: ${failure.message}`
-  return `La última compra no se completó. ${purchaseErrorMessage(failure.code, { provider: props.shipment.provider })}`
+  return purchaseErrorMessage(failure.code, { provider: props.shipment.provider })
 })
+const canBuyAgain = computed(() => failed.value && props.actions.includes('buy_label'))
+const canReselectAfterFailure = computed(() => failed.value && !!props.canReselect)
 
 // ─── Tracking ─────────────────────────────────────────────────────────────────
 
@@ -374,6 +394,31 @@ async function downloadPolicy() {
       </section>
     </template>
 
+    <div v-else-if="labelPending" class="order-shipment__panel" data-tone="info" data-testid="order-shipment-label-pending" role="status">
+      <UIcon name="i-lucide-loader-circle" class="size-5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+      <div class="min-w-0 flex-1 space-y-2">
+        <p class="font-semibold text-(--hf-heading)">{{ pendingTitle }}</p>
+        <p class="text-sm">{{ LABEL_PENDING_MESSAGE }}</p>
+        <p v-if="startedAt || pendingCheckedAt" class="text-xs text-(--hf-muted)" data-testid="order-shipment-label-pending-checked">
+          <template v-if="startedAt">Comprada {{ startedAt }}</template>
+          <template v-if="startedAt && pendingCheckedAt"> · </template>
+          <template v-if="pendingCheckedAt">Última consulta a {{ providerName }} {{ pendingCheckedAt }}</template>
+        </p>
+        <UButton
+          v-if="canReconcile"
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-scale"
+          class="min-h-11 sm:min-h-0"
+          data-testid="shipment-reconcile"
+          @click="emit('reconcile')"
+        >
+          Conciliar…
+        </UButton>
+      </div>
+    </div>
+
     <div v-else-if="uncertain" class="order-shipment__panel" data-tone="danger" data-testid="order-shipment-unknown" role="status">
       <UIcon name="i-lucide-circle-help" class="size-5 shrink-0" aria-hidden="true" />
       <div class="min-w-0 flex-1 space-y-2">
@@ -395,10 +440,39 @@ async function downloadPolicy() {
       </div>
     </div>
 
-    <p v-else-if="failed" class="order-shipment__failed" data-testid="order-shipment-failed">
-      <UIcon name="i-lucide-info" class="size-4 shrink-0" aria-hidden="true" />
-      <span>{{ failureText }}</span>
-    </p>
+    <div v-else-if="failed" class="order-shipment__panel" data-tone="warning" data-testid="order-shipment-failed" role="status">
+      <UIcon name="i-lucide-file-x-2" class="size-5 shrink-0" aria-hidden="true" />
+      <div class="min-w-0 flex-1 space-y-2">
+        <p class="font-semibold">La paquetería no generó la guía</p>
+        <p v-if="failureReason" class="text-sm" data-testid="order-shipment-failed-reason">«{{ failureReason }}»</p>
+        <p v-else-if="failureText" class="text-sm">{{ failureText }}</p>
+        <p class="text-xs text-(--hf-muted)">No se cobró: puedes elegir otra tarifa.</p>
+        <div v-if="canBuyAgain || canReselectAfterFailure" class="order-shipment__actions">
+          <UButton
+            v-if="canBuyAgain"
+            size="sm"
+            icon="i-lucide-file-plus-2"
+            class="hf-primary-control min-h-11 sm:min-h-0"
+            data-testid="shipment-failed-buy-label"
+            @click="emit('buy-label')"
+          >
+            Generar guía
+          </UButton>
+          <UButton
+            v-if="canReselectAfterFailure"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-repeat"
+            class="min-h-11 sm:min-h-0"
+            data-testid="shipment-failed-reselect"
+            @click="emit('reselect')"
+          >
+            Cambiar tarifa
+          </UButton>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -412,6 +486,7 @@ async function downloadPolicy() {
 .order-shipment__panel[data-tone='warning'] > :first-child, .order-shipment__panel[data-tone='warning'] .font-semibold { color: var(--hf-warning); }
 .order-shipment__panel[data-tone='info'] { border-color: var(--hf-border); background: var(--hf-surface-muted); }
 .order-shipment__panel[data-tone='info'] > :first-child { color: var(--hf-active); }
+.order-shipment__panel[data-tone='info'] .font-semibold { color: var(--hf-heading); }
 .order-shipment__panel[data-tone='success'] { border-color: color-mix(in srgb, var(--hf-success) 30%, var(--hf-surface)); background: color-mix(in srgb, var(--hf-success) 12%, var(--hf-surface)); }
 .order-shipment__panel[data-tone='success'] > :first-child, .order-shipment__panel[data-tone='success'] .font-semibold { color: var(--hf-success); }
 .order-shipment__refresh:empty { display: none; }
@@ -430,7 +505,6 @@ async function downloadPolicy() {
 .order-shipment__timeline li[data-alert='true'] .order-shipment__event { color: var(--hf-danger); }
 .order-shipment__where { font-size: 12px; color: var(--hf-muted); overflow-wrap: anywhere; }
 .order-shipment__when { font-size: 12px; color: var(--hf-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.order-shipment__failed { display: flex; gap: 8px; align-items: flex-start; color: var(--hf-muted); font-size: 13px; }
 @media (max-width: 639px) {
   .order-shipment__actions > * { flex: 1 1 100%; justify-content: center; }
 }
