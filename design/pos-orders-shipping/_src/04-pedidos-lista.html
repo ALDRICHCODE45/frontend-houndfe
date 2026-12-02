@@ -1,0 +1,114 @@
+<!-- title: B · Pantalla Pedidos -->
+<style>
+.fsel{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border:1px solid var(--hf-border);border-radius:6px;background:var(--hf-field);font-size:14px;cursor:pointer;white-space:nowrap}
+.fsel b{font-weight:600;color:var(--hf-heading)}
+.fsel.on{border-color:var(--hf-active);background:var(--hf-active-soft)}
+.activef{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--hf-border);flex-wrap:wrap;font-size:13px}
+.achip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 6px 0 10px;border-radius:999px;background:var(--hf-active-soft);color:var(--hf-active);font-weight:600}
+.achip button{width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:inherit;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.mth{display:inline-flex;align-items:center;gap:6px;font-size:13px}
+.mth .icon{color:var(--hf-muted)}
+.ev{font-size:13px}
+.ev .s{white-space:normal}
+.menuwrap{position:relative}
+.pager{display:flex;align-items:center;gap:8px;padding:10px 16px;border-top:1px solid var(--hf-border);font-size:13px;color:var(--hf-muted)}
+.legend{width:100%;border-collapse:collapse;font-size:13px}
+.legend th,.legend td{padding:8px 12px;border-top:1px solid var(--hf-border);text-align:left;vertical-align:top}
+.legend th{background:var(--table-head);color:var(--hf-muted);font-weight:600;border-top:0}
+</style>
+<main class="board">
+  <header class="board-head">
+    <h1>Pedidos · lista (dirección B)</h1>
+    <p>Una pantalla nueva en el menú, con la tabla estándar (AppDataTable). Vistas guardadas por tarea, filtros por método, estado de guía y entrega; cada fila muestra cliente, método, paquetería y guía, el último evento de rastreo y el saldo. Las acciones del ⋮ las calcula el backend por fila: la pantalla solo muestra las que llegan.</p>
+  </header>
+
+  <section class="frame" aria-labelledby="l1">
+    <div class="cap"><span class="n">1</span><h2 id="l1">Pedidos · vista «Todos» con filtros y menú de fila</h2><span class="spec">S4 · S6 · S11</span>
+      <p>El menú abierto es de un pedido con guía activa: Reimprimir, Actualizar rastreo, Pedir recolección y, al final, Cancelar guía (solo gerente, destructiva).</p></div>
+    <div class="app tall" style="height:960px">
+      <!--SIDE:pedidos-->
+      <div class="col">
+        <div class="topbar"><nav class="crumbs" aria-label="Ruta"><span aria-current="page">Pedidos</span></nav><span class="spacer"></span></div>
+        <div class="scroll"><div class="page">
+          <div class="phead"><h1 class="page-title">Pedidos</h1><p class="page-sub">Ventas que se entregan después: por paquetería, reparto propio o para recoger en tienda.</p></div>
+          <div class="surface" style="overflow:visible">
+            <div class="views" role="tablist" aria-label="Vistas">
+              <button role="tab" aria-selected="true" type="button">Todos <span class="ct">38</span></button>
+              <button role="tab" aria-selected="false" type="button">Sin guía <span class="ct w">3</span></button>
+              <button role="tab" aria-selected="false" type="button">En camino <span class="ct">9</span></button>
+              <button role="tab" aria-selected="false" type="button">Por conciliar <span class="ct w">1</span></button>
+              <button role="tab" aria-selected="false" type="button">Recoger vencidos <span class="ct w">2</span></button>
+              <button role="tab" aria-selected="false" type="button">Por cobrar <span class="ct">4</span></button>
+            </div>
+            <div class="toolbar">
+              <div class="search"><svg class="icon sm" aria-hidden="true"><use href="#i-search"/></svg><div class="ctl"><span class="ph">Buscar por cliente, folio o guía</span></div></div>
+              <button class="fsel on" type="button" aria-haspopup="listbox">Método · <b>Paquetería</b><svg class="icon sm muted"><use href="#i-chev"/></svg></button>
+              <button class="fsel" type="button" aria-haspopup="listbox">Guía · <b>Todas</b><svg class="icon sm muted"><use href="#i-chev"/></svg></button>
+              <button class="fsel" type="button" aria-haspopup="listbox">Entrega · <b>Todas</b><svg class="icon sm muted"><use href="#i-chev"/></svg></button>
+              <span class="grow"></span>
+              <button class="btn btn-outline" type="button"><svg class="icon sm" aria-hidden="true"><use href="#i-refresh"/></svg>Actualizar rastreos</button>
+            </div>
+            <div class="activef"><span class="muted">6 de 38 pedidos</span><span class="achip">Método: Paquetería<button type="button" aria-label="Quitar filtro Método"><svg class="icon xs"><use href="#i-x"/></svg></button></span><button class="btn btn-link" type="button" style="font-size:13px">Limpiar filtros</button></div>
+            <table class="dtable" aria-label="Pedidos">
+              <colgroup><col style="width:220px"><col style="width:150px"><col style="width:220px"><col><col style="width:150px"><col style="width:110px"><col style="width:64px"></colgroup>
+              <thead><tr><th>Cliente</th><th>Método</th><th>Paquetería y guía</th><th>Último evento</th><th>Guía</th><th class="num">Saldo</th><th><span class="sr">Acciones</span></th></tr></thead>
+              <tbody>
+                <tr><td><span class="p">Mariana López Ortega</span><span class="s">P-1048 · 1 dic, 12:46</span></td><td><span class="mth"><svg class="icon sm"><use href="#i-truck"/></svg>Paquetería</span></td><td><span class="p">Estafeta Terrestre</span><span class="s">Envíos Perros · sin guía</span></td><td class="ev muted">—</td><td><span class="badge dot warning">Sin guía</span></td><td class="num">$0.00</td><td><button class="rowact" type="button" aria-label="Acciones del pedido P-1048"><svg class="icon"><use href="#i-dots"/></svg></button></td></tr>
+                <tr class="sel"><td><span class="p">Ricardo Sánchez Vega</span><span class="s">P-1047 · 30 nov, 17:10</span></td><td><span class="mth"><svg class="icon sm"><use href="#i-truck"/></svg>Paquetería</span></td><td><span class="p">FedEx Express Saver</span><span class="s fig">Skydropx · 7714 3389 0122</span></td><td class="ev"><span class="p" style="font-weight:500;color:var(--hf-ink)">En tránsito</span><span class="s">Querétaro, QRO · hoy 09:12</span></td><td><span class="badge dot info">Activa</span></td><td class="num">$0.00</td>
+                  <td class="menuwrap"><button class="rowact" type="button" aria-label="Acciones del pedido P-1047" aria-expanded="true" style="outline:2px solid var(--hf-focus);outline-offset:-2px"><svg class="icon"><use href="#i-dots"/></svg></button>
+                    <div class="menu" role="menu" aria-label="Acciones del pedido P-1047" style="right:8px;top:52px">
+                      <div class="mi hl" role="menuitem"><svg class="icon sm"><use href="#i-printer"/></svg>Reimprimir guía</div>
+                      <div class="mi" role="menuitem"><svg class="icon sm"><use href="#i-refresh"/></svg>Actualizar rastreo</div>
+                      <div class="mi" role="menuitem"><svg class="icon sm"><use href="#i-cal"/></svg>Pedir recolección…</div>
+                      <div class="mi" role="menuitem"><svg class="icon sm"><use href="#i-ext"/></svg>Abrir pedido</div>
+                      <div class="sep"></div>
+                      <div class="mi danger" role="menuitem"><svg class="icon sm"><use href="#i-undo"/></svg>Cancelar guía…</div>
+                    </div></td></tr>
+                <tr><td><span class="p">Clínica Veterinaria Patitas</span><span class="s">P-1046 · 30 nov, 13:22</span></td><td><span class="mth"><svg class="icon sm"><use href="#i-truck"/></svg>Paquetería</span></td><td><span class="p">DHL Express</span><span class="s">Skydropx · sin confirmar</span></td><td class="ev"><span class="s" style="white-space:normal">La compra no respondió a tiempo</span></td><td><span class="badge urgent"><svg class="icon xs"><use href="#i-warn"/></svg>Resultado incierto</span></td><td class="num">$0.00</td><td><button class="rowact" type="button" aria-label="Acciones del pedido P-1046"><svg class="icon"><use href="#i-dots"/></svg></button></td></tr>
+                <tr><td><span class="p">Luis Cárdenas Ibarra</span><span class="s">P-1045 · 1 dic, 12:58</span></td><td><span class="mth"><svg class="icon sm"><use href="#i-truck"/></svg>Paquetería</span></td><td><span class="p">J&amp;T Express Estándar</span><span class="s">Envíos Perros</span></td><td class="ev muted">—</td><td><span class="badge dot info">Comprando…</span></td><td class="num">$0.00</td><td><button class="rowact" type="button" aria-label="Acciones del pedido P-1045"><svg class="icon"><use href="#i-dots"/></svg></button></td></tr>
+                <tr><td><span class="p">Ana Belén Torres</span><span class="s">P-1039 · 27 nov, 11:05</span></td><td><span class="mth"><svg class="icon sm"><use href="#i-truck"/></svg>Paquetería</span></td><td><span class="p">Estafeta Terrestre</span><span class="s fig">Envíos Perros · 3015 8820 4471</span></td><td class="ev"><span class="p" style="font-weight:500;color:var(--hf-ink)">Entregado</span><span class="s">Puebla, PUE · 29 nov 14:05</span></td><td><span class="badge dot success">Entregada</span></td><td class="num">$0.00</td><td><button class="rowact" type="button" aria-label="Acciones del pedido P-1039"><svg class="icon"><use href="#i-dots"/></svg></button></td></tr>
+                <tr><td><span class="p">Héctor Domínguez</span><span class="s">P-1036 · 26 nov, 16:40</span></td><td><span class="mth"><svg class="icon sm"><use href="#i-truck"/></svg>Paquetería</span></td><td><span class="p">Redpack Express</span><span class="s">Envíos Perros · reembolsada</span></td><td class="ev"><span class="s" style="white-space:normal">$229.00 devueltos al saldo de Envíos Perros</span></td><td><span class="badge dot">Cancelada</span></td><td class="num">$0.00</td><td><button class="rowact" type="button" aria-label="Acciones del pedido P-1036"><svg class="icon"><use href="#i-dots"/></svg></button></td></tr>
+              </tbody>
+            </table>
+            <div class="pager"><span>Página 1 de 1</span><span class="grow"></span><span>Ordenado por: más recientes</span></div>
+          </div>
+        </div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="frame" aria-labelledby="l2">
+    <div class="cap"><span class="n">2</span><h2 id="l2">Vista «Recoger vencidos» y reparto propio</h2><span class="spec">S6 (Q2) · S11</span>
+      <p>Sin método filtrado aparecen los tres. Recoger vencido: badge de urgencia en la fecha, nunca se cancela solo. Reparto propio usa el estado de entrega (Pendiente, En ruta, Entregado) en la misma columna.</p></div>
+    <div class="surface" style="overflow:visible">
+      <table class="dtable" aria-label="Pedidos">
+        <colgroup><col style="width:240px"><col style="width:170px"><col style="width:240px"><col><col style="width:170px"><col style="width:120px"><col style="width:64px"></colgroup>
+        <thead><tr><th>Cliente</th><th>Método</th><th>Entrega</th><th>Último evento</th><th>Estado</th><th class="num">Saldo</th><th><span class="sr">Acciones</span></th></tr></thead>
+        <tbody>
+          <tr><td><span class="p">Jorge Gutiérrez</span><span class="s">P-1031 · 21 nov</span></td><td><span class="mth"><svg class="icon sm"><use href="#i-store"/></svg>Recoger en tienda</span></td><td><span class="p">Coyoacán</span><span class="s">Recoger antes de 28 nov</span></td><td class="ev muted">Apartado el 21 nov</td><td><span class="badge urgent"><svg class="icon xs"><use href="#i-clock"/></svg>Vencido hace 3 días</span></td><td class="num" style="color:var(--hf-warning);font-weight:600">$1,526.00</td><td class="menuwrap"><button class="rowact" type="button" aria-label="Acciones del pedido P-1031" aria-expanded="true"><svg class="icon"><use href="#i-dots"/></svg></button>
+            <div class="menu" role="menu" style="right:8px;top:52px"><div class="mi" role="menuitem"><svg class="icon sm"><use href="#i-hand"/></svg>Entregar…</div><div class="mi" role="menuitem"><svg class="icon sm"><use href="#i-cash"/></svg>Cobrar saldo</div><div class="mi" role="menuitem"><svg class="icon sm"><use href="#i-ext"/></svg>Abrir pedido</div></div></td></tr>
+          <tr><td><span class="p">Fernanda Ruiz Olvera</span><span class="s">P-1044 · 1 dic</span></td><td><span class="mth"><svg class="icon sm"><use href="#i-route"/></svg>Reparto propio</span></td><td><span class="p">Zona Sur</span><span class="s">Col. Florida · ruta del martes</span></td><td class="ev muted">—</td><td><span class="badge dot warning">Pendiente</span></td><td class="num" style="color:var(--hf-warning);font-weight:600">$1,056.00</td><td><button class="rowact" type="button" aria-label="Acciones del pedido P-1044"><svg class="icon"><use href="#i-dots"/></svg></button></td></tr>
+          <tr><td><span class="p">Patricia Morales</span><span class="s">P-1029 · 20 nov</span></td><td><span class="mth"><svg class="icon sm"><use href="#i-store"/></svg>Recoger en tienda</span></td><td><span class="p">Coyoacán</span><span class="s">Recoger antes de 27 nov</span></td><td class="ev muted">Apartado el 20 nov</td><td><span class="badge urgent"><svg class="icon xs"><use href="#i-clock"/></svg>Vencido hace 4 días</span></td><td class="num">$0.00</td><td style="height:110px"><button class="rowact" type="button" aria-label="Acciones del pedido P-1029"><svg class="icon"><use href="#i-dots"/></svg></button></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="frame" aria-labelledby="l3">
+    <div class="cap"><span class="n">3</span><h2 id="l3">Qué acciones llegan del backend (referencia para el ⋮)</h2><span class="spec">S11 · permisos</span>
+      <p>La pantalla no decide: pinta lo que el backend calcula por pedido y rol. Esta tabla es solo guía de diseño para los textos e íconos.</p></div>
+    <div class="surface" style="overflow:hidden">
+      <table class="legend">
+        <thead><tr><th>Estado</th><th>Acciones en el ⋮ (orden)</th><th>Quién</th></tr></thead>
+        <tbody>
+          <tr><td><span class="badge dot warning">Sin guía</span></td><td>Generar guía… · Abrir pedido</td><td>Cajera y gerente</td></tr>
+          <tr><td><span class="badge dot info">Comprando…</span></td><td>Abrir pedido (la fila se actualiza sola)</td><td>—</td></tr>
+          <tr><td><span class="badge urgent"><svg class="icon xs"><use href="#i-warn"/></svg>Resultado incierto</span></td><td>Conciliar… · Abrir pedido</td><td>Gerente</td></tr>
+          <tr><td><span class="badge dot info">Activa</span></td><td>Reimprimir guía · Actualizar rastreo · Pedir recolección… · Abrir pedido · <span style="color:var(--hf-danger)">Cancelar guía…</span></td><td>Cancelar: gerente</td></tr>
+          <tr><td><span class="badge dot success">Entregada</span></td><td>Reimprimir guía · Abrir pedido</td><td>Todos</td></tr>
+          <tr><td>Reparto propio / Recoger</td><td>Entregar… · Cobrar saldo (si hay saldo) · Abrir pedido</td><td>Cajera y gerente</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>

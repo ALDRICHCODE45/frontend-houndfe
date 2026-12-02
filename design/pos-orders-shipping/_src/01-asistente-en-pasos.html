@@ -1,0 +1,220 @@
+<!-- title: A · Asistente en pasos -->
+<style>
+.dlg.static{position:relative;left:auto;top:auto;transform:none;max-height:none;box-shadow:var(--shadow-soft)}
+.wiz{width:880px}
+.wiz .dlg-h{align-items:center}
+.wiz .steps{margin-top:10px}
+.addr-card{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid var(--hf-border);border-radius:12px}
+.colonia{position:relative}
+.colonia .pop{top:74px;left:0;right:0}
+.pkg{display:flex;gap:16px;align-items:center;padding:12px 14px;border:1px solid var(--hf-border);border-radius:12px;background:var(--hf-page)}
+.pkg .facts{display:flex;gap:20px;font-size:13px}
+.pkg .facts b{display:block;color:var(--hf-heading);font-variant-numeric:tabular-nums}
+.ctx{filter:saturate(.9)}
+</style>
+<main class="board">
+  <header class="board-head">
+    <h1>A · Asistente en pasos</h1>
+    <p>«Pasar a pedido» abre un diálogo grande sobre la venta con cuatro pasos fijos: <b>Entrega → Paquete y tarifa → Cargos y seguro → Cobrar</b>. Cada paso valida antes de avanzar; los errores del backend aparecen en el paso donde se corrigen.</p>
+    <div class="tradeoff">
+      <div><b>Gana</b>Foco y orden: una decisión a la vez, ideal para cajeras nuevas; el diálogo de 880 px deja espacio para la tabla de tarifas completa.</div>
+      <div><b>Pierde</b>Contexto y velocidad: tapa el carrito; cambiar la dirección en el paso 3 obliga a volver atrás y recotizar; 4 clics mínimos aun en «Recoger en tienda».</div>
+    </div>
+  </header>
+
+  <!-- Frame 1 -->
+  <section class="frame" aria-labelledby="a1">
+    <div class="cap"><span class="n">1</span><h2 id="a1">Disparador y paso 1 · Entrega</h2><span class="spec">S1 · S6 · S10 (correo)</span>
+      <p>El botón «Pasar a pedido» vive junto a «Pasar a cotización» en la banda del carrito, con el mismo estilo outline. Paso 1: método con reglas de zona y dirección tomada del cliente; la colonia se elige de la lista de Sepomex del código postal.</p></div>
+    <div class="app">
+      <!--SIDE:ventas-->
+      <div class="col">
+        <div class="topbar"><nav class="crumbs" aria-label="Ruta"><span>Venta</span><svg class="icon xs" aria-hidden="true"><use href="#i-chev-r"/></svg><span aria-current="page">Venta 3</span></nav><span class="spacer"></span><span class="badge dot success">Caja abierta</span></div>
+        <div class="pos ctx">
+          <div class="catalog" aria-hidden="true">
+            <div class="ctl"><svg class="icon sm muted"><use href="#i-search"/></svg><span class="ph">Buscar producto, SKU o código</span></div>
+            <div class="cat-grid">
+              <div class="pcard"><div class="media"></div><div class="b"><b>Alimento seco adulto 15 kg</b><span class="muted">$1,289.00</span></div></div>
+              <div class="pcard"><div class="media"></div><div class="b"><b>Arena aglomerante 10 kg</b><span class="muted">$289.00</span></div></div>
+              <div class="pcard"><div class="media"></div><div class="b"><b>Collar ajustable M</b><span class="muted">$159.00</span></div></div>
+              <div class="pcard"><div class="media"></div><div class="b"><b>Shampoo avena 500 ml</b><span class="muted">$145.00</span></div></div>
+            </div>
+          </div>
+          <aside class="cart" aria-label="Carrito">
+            <div class="cart-h"><h2 style="font-size:16px">Venta 3</h2><span class="spacer grow"></span><button class="btn btn-ghost btn-sm btn-icon" type="button" aria-label="Opciones de venta"><svg class="icon sm"><use href="#i-dots"/></svg></button></div>
+            <div class="cart-band">
+              <button class="btn btn-outline btn-sm" type="button"><svg class="icon sm" aria-hidden="true"><use href="#i-file"/></svg>Pasar a cotización</button>
+              <button class="btn btn-outline btn-sm" type="button" style="border-color:var(--hf-active);color:var(--hf-active)"><svg class="icon sm" aria-hidden="true"><use href="#i-truck"/></svg>Pasar a pedido</button>
+              <span class="grow"></span><span class="small muted">Lista: Público</span>
+            </div>
+            <div class="cust"><span class="avatar" aria-hidden="true">ML</span><div class="grow"><b style="color:var(--hf-heading)">Mariana López Ortega</b><div class="muted xsmall">55 4821 3390 · Col. Axotla</div></div></div>
+            <div class="cart-items">
+              <div class="ci"><span class="th"></span><div class="grow"><b>Alimento seco adulto raza mediana 15 kg</b><span class="muted">1 × $1,289.00</span></div><b class="fig">$1,289.00</b></div>
+              <div class="ci"><span class="th"></span><div class="grow"><b>Arena aglomerante 10 kg</b><span class="muted">2 × $289.00</span></div><b class="fig">$578.00</b></div>
+              <div class="ci"><span class="th"></span><div class="grow"><b>Collar ajustable M</b><span class="muted">1 × $159.00</span></div><b class="fig">$159.00</b></div>
+            </div>
+            <div class="cart-f"><div class="sum"><div class="r total"><span>Total</span><span class="v">$2,026.00</span></div></div><button class="btn btn-primary btn-block" type="button">Cobrar</button></div>
+          </aside>
+        </div>
+      </div>
+      <div class="scrim"></div>
+      <div class="dlg wiz" role="dialog" aria-modal="true" aria-labelledby="a1t" style="height:800px">
+        <div class="dlg-h">
+          <div class="grow">
+            <h2 id="a1t">Pasar a pedido</h2>
+            <p>Venta 3 · Mariana López Ortega · 4 artículos · $2,026.00</p>
+            <ol class="steps" aria-label="Pasos del pedido">
+              <li class="cur" aria-current="step"><span class="c">1</span>Entrega</li>
+              <li><span class="c">2</span>Paquete y tarifa</li>
+              <li><span class="c">3</span>Cargos y seguro</li>
+              <li><span class="c">4</span>Cobrar</li>
+            </ol>
+          </div>
+          <button class="btn btn-ghost btn-icon" type="button" aria-label="Cerrar"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="dlg-b">
+          <fieldset style="border:0;padding:0;margin:0" class="stack g12">
+            <legend class="lbl" style="margin-bottom:8px">¿Cómo llega el pedido al cliente?</legend>
+            <div class="rcards h" role="radiogroup" aria-label="Método de entrega">
+              <button class="rcard on" type="button" role="radio" aria-checked="true"><span class="mark on" aria-hidden="true"></span><div><div class="t"><svg class="icon sm ic" aria-hidden="true"><use href="#i-truck"/></svg>Paquetería</div><div class="d">Skydropx o Envíos Perros. Se cobra completo antes de la guía.</div></div></button>
+              <button class="rcard" type="button" role="radio" aria-checked="false"><span class="mark" aria-hidden="true"></span><div><div class="t"><svg class="icon sm ic" aria-hidden="true"><use href="#i-route"/></svg>Reparto propio</div><div class="d">Zona Sur · con recargo. Puede quedar saldo al entregar.</div></div></button>
+              <button class="rcard" type="button" role="radio" aria-checked="false"><span class="mark" aria-hidden="true"></span><div><div class="t"><svg class="icon sm ic" aria-hidden="true"><use href="#i-store"/></svg>Recoger en tienda</div><div class="d">Se aparta en Coyoacán. Paga el saldo al recoger.</div></div></button>
+            </div>
+            <p class="note"><svg class="icon xs" aria-hidden="true"><use href="#i-info"/></svg>La dirección está en «Zona Sur» (con recargo): se permiten reparto propio y paquetería.</p>
+          </fieldset>
+          <hr class="hair">
+          <div class="stack g12">
+            <div class="row"><h3 style="font-size:15px">Dirección de envío</h3><span class="badge info">Del cliente</span><span class="grow"></span><button class="btn btn-link" type="button">Usar otra dirección</button></div>
+            <div class="grid2">
+              <div class="field span2"><label class="lbl">Calle y número</label><div class="ctl">Av. Universidad 1450</div></div>
+              <div class="field"><label class="lbl">Interior o referencia (opcional)</label><div class="ctl">Int. 3B · portón negro</div></div>
+              <div class="field"><label class="lbl">Código postal</label><div class="ctl fig">01030</div></div>
+              <div class="field colonia"><label class="lbl" id="col-l">Colonia</label><div class="ctl focus" role="combobox" aria-expanded="true" aria-labelledby="col-l">Axotla<svg class="icon sm chev" aria-hidden="true"><use href="#i-chev"/></svg></div>
+                <div class="pop" role="listbox" aria-label="Colonias del CP 01030">
+                  <p class="pop-h">Colonias del CP 01030 · Sepomex</p>
+                  <div class="opt hl" role="option" aria-selected="true">Axotla <small>Colonia</small><span class="mark on" aria-hidden="true"></span></div>
+                  <div class="opt" role="option" aria-selected="false">Florida <small>Colonia</small></div>
+                  <div class="opt" role="option" aria-selected="false">Guadalupe Inn <small>Colonia</small></div>
+                </div>
+              </div>
+              <div class="field"><label class="lbl">Alcaldía o municipio</label><div class="ctl ro">Álvaro Obregón</div><span class="help">Se llena con el código postal.</span></div>
+            </div>
+            <div class="grid2">
+              <div class="field"><label class="lbl">Recibe</label><div class="ctl">Mariana López Ortega</div></div>
+              <div class="field"><label class="lbl">Teléfono</label><div class="ctl fig">55 4821 3390</div></div>
+            </div>
+            <p class="note"><svg class="icon xs" aria-hidden="true"><use href="#i-info"/></svg>El cliente no tiene correo: la paquetería usará el correo de contacto de la tienda (ventas@houndfe-coyoacan.mx).</p>
+          </div>
+        </div>
+        <div class="dlg-f"><span class="grow">Los cambios de dirección no modifican la ficha del cliente.</span><button class="btn btn-outline" type="button">Cancelar</button><button class="btn btn-primary" type="button">Cotizar envío<svg class="icon sm" aria-hidden="true"><use href="#i-chev-r"/></svg></button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Frame 2 -->
+  <section class="frame" aria-labelledby="a2">
+    <div class="cap"><span class="n">2</span><h2 id="a2">Paso 2 · Paquete y tarifa</h2><span class="spec">S2 · S7 · S10 (paquete)</span>
+      <p>El paquete lo arma el backend (caja, peso, medidas). Todas las tarifas de ambos proveedores en una tabla, la más barata preseleccionada y marcada «Recomendada»; un proveedor caído es una fila, no un error de la cotización.</p></div>
+    <div class="dlg static wiz" role="dialog" aria-labelledby="a2t">
+      <div class="dlg-h"><div class="grow"><h2 id="a2t">Pasar a pedido</h2><p>Paquetería · Av. Universidad 1450, Axotla, 01030</p>
+        <ol class="steps" aria-label="Pasos del pedido"><li class="done"><span class="c"><svg class="icon xs"><use href="#i-check"/></svg></span>Entrega</li><li class="cur" aria-current="step"><span class="c">2</span>Paquete y tarifa</li><li><span class="c">3</span>Cargos y seguro</li><li><span class="c">4</span>Cobrar</li></ol></div>
+        <button class="btn btn-ghost btn-icon" type="button" aria-label="Cerrar"><svg class="icon"><use href="#i-x"/></svg></button></div>
+      <div class="dlg-b">
+        <div class="pkg"><svg class="icon muted" aria-hidden="true"><use href="#i-package"/></svg><div class="grow"><b style="color:var(--hf-heading)">Caja mediana</b><div class="small muted">Armado automático con 4 artículos</div></div>
+          <div class="facts"><div><span class="muted xsmall">Peso</span><b>17.8 kg</b></div><div><span class="muted xsmall">Medidas</span><b>40 × 30 × 30 cm</b></div></div>
+          <button class="btn btn-outline btn-sm" type="button"><svg class="icon sm" aria-hidden="true"><use href="#i-lock"/></svg>Cambiar paquete</button></div>
+        <div class="row"><h3 style="font-size:15px">Tarifas</h3><span class="small muted">7 opciones · cotizado hace 1 min</span><span class="grow"></span><button class="btn btn-ghost btn-sm" type="button"><svg class="icon sm" aria-hidden="true"><use href="#i-refresh"/></svg>Volver a cotizar</button></div>
+        <div class="rates">
+          <table aria-label="Tarifas de envío">
+            <thead><tr><th style="width:44px"><span class="sr">Selección</span></th><th>Paquetería</th><th>Proveedor</th><th>Entrega</th><th>Recolección</th><th class="num">Costo</th></tr></thead>
+            <tbody role="listbox" aria-label="Elige una tarifa">
+              <tr class="opt-row sel" role="option" aria-selected="true"><td><span class="mark on"></span></td><td><span class="carrier">Estafeta</span> <span class="badge success" style="margin-left:6px">Recomendada · más barata</span><div class="svc">Terrestre</div></td><td><span class="prov">Envíos Perros</span></td><td>3 a 5 días</td><td class="small">Desde 2 dic</td><td class="num price">$176.80</td></tr>
+              <tr class="opt-row" role="option" aria-selected="false"><td><span class="mark"></span></td><td><span class="carrier">J&amp;T Express</span><div class="svc">Estándar</div></td><td><span class="prov">Envíos Perros</span></td><td>3 a 4 días</td><td class="small">Al comprar la guía</td><td class="num price">$182.00</td></tr>
+              <tr class="opt-row" role="option" aria-selected="false"><td><span class="mark"></span></td><td><span class="carrier">Estafeta</span><div class="svc">Terrestre</div></td><td><span class="prov">Skydropx</span></td><td>3 a 5 días</td><td class="small">Desde 2 dic</td><td class="num price">$189.40</td></tr>
+              <tr class="opt-row" role="option" aria-selected="false"><td><span class="mark"></span></td><td><span class="carrier">Paquetexpress</span><div class="svc">Estándar</div></td><td><span class="prov">Skydropx</span></td><td>2 a 3 días</td><td class="small muted">Sin recolección</td><td class="num price">$214.90</td></tr>
+              <tr class="opt-row" role="option" aria-selected="false"><td><span class="mark"></span></td><td><span class="carrier">Redpack</span><div class="svc">Express</div></td><td><span class="prov">Envíos Perros</span></td><td>2 días</td><td class="small">Desde 2 dic</td><td class="num price">$229.00</td></tr>
+              <tr class="opt-row" role="option" aria-selected="false"><td><span class="mark"></span></td><td><span class="carrier">FedEx</span><div class="svc">Express Saver</div></td><td><span class="prov">Skydropx</span></td><td>2 días</td><td class="small">Desde 2 dic</td><td class="num price">$312.00</td></tr>
+              <tr class="opt-row" role="option" aria-selected="false"><td><span class="mark"></span></td><td><span class="carrier">DHL</span><div class="svc">Express</div></td><td><span class="prov">Skydropx</span></td><td>1 día</td><td class="small">Desde 2 dic</td><td class="num price">$398.50</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="dlg-f"><span class="grow">Elegida: Estafeta Terrestre · Envíos Perros · $176.80</span><button class="btn btn-outline" type="button"><svg class="icon sm" aria-hidden="true"><use href="#i-chev-l"/></svg>Entrega</button><button class="btn btn-primary" type="button">Continuar a cargos<svg class="icon sm" aria-hidden="true"><use href="#i-chev-r"/></svg></button></div>
+    </div>
+  </section>
+
+  <!-- Frame 3 -->
+  <section class="frame" aria-labelledby="a3">
+    <div class="cap"><span class="n">3</span><h2 id="a3">Pasos 3 y 4 · Cargos, seguro y cobro</h2><span class="spec">S3 · S7 · S9</span>
+      <p>Costo de envío, apoyo y cobro al cliente en filas simples; el ajuste es solo de gerente y pide motivo. Seguro opcional. En el paso 4 se reusa la hoja de pago: con paquetería no existe «Dejar saldo».</p></div>
+    <div class="duo">
+      <div class="dlg static" style="width:100%" role="dialog" aria-labelledby="a3t">
+        <div class="dlg-h"><div class="grow"><h2 id="a3t">Cargos y seguro</h2><ol class="steps" aria-label="Pasos del pedido"><li class="done"><span class="c"><svg class="icon xs"><use href="#i-check"/></svg></span>Entrega</li><li class="done"><span class="c"><svg class="icon xs"><use href="#i-check"/></svg></span>Tarifa</li><li class="cur" aria-current="step"><span class="c">3</span>Cargos</li><li><span class="c">4</span>Cobrar</li></ol></div></div>
+        <div class="dlg-b">
+          <div class="sum">
+            <div class="r"><span>Costo del envío <span class="muted small">· Estafeta Terrestre</span></span><span class="v">$176.80</span></div>
+            <div class="r neg"><span>Apoyo de envío <span class="muted small">· 1 artículo de más de $500</span></span><span class="v">−$120.00</span></div>
+            <div class="r total"><span>Cobro de envío al cliente</span><span class="v">$56.80</span></div>
+          </div>
+          <div class="panel"><svg class="icon sm muted" aria-hidden="true"><use href="#i-lock"/></svg><div class="grow"><b>Ajustar cobro de envío</b><div class="muted">Solo un gerente puede cambiarlo; queda registrado con su motivo.</div></div><button class="btn btn-outline btn-sm" type="button">Pedir autorización</button></div>
+          <hr class="hair">
+          <div class="swrow"><svg class="icon muted" aria-hidden="true"><use href="#i-shield"/></svg><div class="grow"><div class="t">Asegurar el envío</div><div class="d">Cubre pérdida o daño hasta el valor declarado.</div></div><span class="state on">Activado</span><span class="track on" role="switch" aria-checked="true" aria-label="Asegurar el envío"></span></div>
+          <div class="grid2">
+            <div class="field"><label class="lbl">Valor declarado</label><div class="ctl fig"><span class="muted">$</span>2,026.00</div><span class="help">Por defecto, el total de los artículos.</span></div>
+            <div class="field"><label class="lbl">Costo del seguro</label><div class="ctl ro fig">$45.00</div></div>
+          </div>
+          <div class="swrow"><div class="grow"><div class="t">Cobrar seguro al cliente</div><div class="d">Si lo apagas, la tienda absorbe los $45.00.</div></div><span class="state on">Activado</span><span class="track on" role="switch" aria-checked="true" aria-label="Cobrar seguro al cliente"></span></div>
+        </div>
+        <div class="dlg-f"><span class="grow">Pedido: $2,127.80</span><button class="btn btn-outline" type="button">Atrás</button><button class="btn btn-primary" type="button">Ir a cobrar</button></div>
+      </div>
+      <div class="dlg static" style="width:100%" role="dialog" aria-labelledby="a4t">
+        <div class="dlg-h"><div class="grow"><h2 id="a4t">Cobrar pedido</h2><ol class="steps" aria-label="Pasos del pedido"><li class="done"><span class="c"><svg class="icon xs"><use href="#i-check"/></svg></span>Entrega</li><li class="done"><span class="c"><svg class="icon xs"><use href="#i-check"/></svg></span>Tarifa</li><li class="done"><span class="c"><svg class="icon xs"><use href="#i-check"/></svg></span>Cargos</li><li class="cur" aria-current="step"><span class="c">4</span>Cobrar</li></ol></div></div>
+        <div class="dlg-b">
+          <div style="padding:16px;border-radius:12px;background:var(--hf-page)" class="sum">
+            <div class="r sub"><span>Artículos</span><span class="v">$2,026.00</span></div>
+            <div class="r sub"><span>Envío al cliente</span><span class="v">$56.80</span></div>
+            <div class="r sub"><span>Seguro</span><span class="v">$45.00</span></div>
+            <div class="r total"><span>Total a cobrar</span><span class="v">$2,127.80</span></div>
+          </div>
+          <div class="panel" data-tone="info"><svg class="icon sm" aria-hidden="true"><use href="#i-info"/></svg><div>Con paquetería se cobra <b>completo</b> antes de generar la guía.</div></div>
+          <div class="grid3">
+            <button class="btn btn-outline" type="button" aria-pressed="true" style="background:var(--hf-active-soft);border-color:var(--hf-action);color:var(--hf-active)"><svg class="icon sm" aria-hidden="true"><use href="#i-cash"/></svg>Efectivo</button>
+            <button class="btn btn-outline" type="button" aria-pressed="false"><svg class="icon sm" aria-hidden="true"><use href="#i-wallet"/></svg>Tarjeta</button>
+            <button class="btn btn-outline" type="button" aria-pressed="false"><svg class="icon sm" aria-hidden="true"><use href="#i-receipt"/></svg>Transferencia</button>
+          </div>
+          <div class="field"><label class="lbl">Recibido</label><div class="ctl fig" style="font-weight:600;font-size:16px;color:var(--hf-heading)"><span class="muted">$</span>2,200.00</div></div>
+          <div class="sum"><div class="r"><span>Cambio</span><span class="v strong">$72.20</span></div></div>
+        </div>
+        <div class="dlg-f"><span class="grow">Después podrás generar la guía desde Pedidos.</span><button class="btn btn-outline" type="button">Atrás</button><button class="btn btn-primary" type="button">Cobrar $2,127.80</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Frame 4 -->
+  <section class="frame" aria-labelledby="a4">
+    <div class="cap"><span class="n">4</span><h2 id="a4">Estados del asistente</h2><span class="spec">S2 · S6 · S10 · errores PACKAGING_DATA_MISSING, NEIGHBORHOOD_NOT_RECOGNIZED, DELIVERY_METHOD_NOT_ALLOWED</span>
+      <p>Cada error vive en el paso donde se corrige y dice qué hacer; el botón de avanzar sigue disponible cuando hay salida.</p></div>
+    <div class="trio">
+      <div class="section stack g12">
+        <h3 style="font-size:15px">Faltan medidas</h3>
+        <div class="panel" data-tone="warning"><svg class="icon sm" aria-hidden="true"><use href="#i-warn"/></svg><div class="stack g4"><b>Faltan medidas en «Arena aglomerante 10 kg»</b><span>Sin largo, ancho y alto no se puede armar el paquete ni cotizar.</span><a href="#" class="small strong">Completar en el producto</a></div></div>
+        <div class="panel"><svg class="icon sm muted" aria-hidden="true"><use href="#i-lock"/></svg><div class="grow"><b>Usar otro paquete</b><div class="muted">Solo gerente, con motivo.</div></div></div>
+      </div>
+      <div class="section stack g12">
+        <h3 style="font-size:15px">Proveedor no disponible</h3>
+        <div class="rates"><table><tbody>
+          <tr class="unav"><td style="width:44px"><svg class="icon sm" aria-hidden="true"><use href="#i-alert"/></svg></td><td><b>Envíos Perros no disponible</b><div class="svc">Envíos Perros no reconoce la colonia «Axotla».</div><div class="row wrap" style="margin-top:6px"><span class="xsmall">¿Quisiste decir?</span><button class="chip" type="button" style="min-height:32px">Axotla Pueblo</button></div></td></tr>
+          <tr class="unav"><td><svg class="icon sm" aria-hidden="true"><use href="#i-clock"/></svg></td><td><b>Skydropx no respondió</b><div class="svc">Puedes elegir de Envíos Perros o volver a cotizar.</div></td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="section stack g12">
+        <h3 style="font-size:15px">Zona solo paquetería</h3>
+        <div class="rcards">
+          <div class="rcard off" aria-disabled="true"><span class="mark" aria-hidden="true"></span><div><div class="t"><svg class="icon sm ic"><use href="#i-route"/></svg>Reparto propio</div><div class="d">No disponible: «Zona Norte» es solo paquetería.</div></div></div>
+          <div class="rcard on"><span class="mark on" aria-hidden="true"></span><div><div class="t"><svg class="icon sm ic"><use href="#i-truck"/></svg>Paquetería</div></div></div>
+        </div>
+        <p class="note"><svg class="icon xs"><use href="#i-info"/></svg>Sin zona configurada también queda solo paquetería o recoger en tienda.</p>
+      </div>
+    </div>
+  </section>
+</main>

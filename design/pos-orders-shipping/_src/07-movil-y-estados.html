@@ -1,0 +1,178 @@
+<!-- title: B · Móvil 390 y estados -->
+<style>
+.phones{display:grid;grid-template-columns:repeat(3,390px);gap:40px;justify-content:start}
+.pcap{font-size:13px;color:var(--hf-muted);margin-top:8px;max-width:390px}
+.pcap b{color:var(--hf-ink)}
+.mrate{display:grid;grid-template-columns:24px 1fr auto;gap:2px 12px;align-items:center;min-height:64px;padding:10px 16px;border-top:1px solid var(--hf-border)}
+.mrate.sel{background:var(--hf-active-soft)}
+.mrate .p{font-weight:600;color:var(--hf-heading);font-variant-numeric:tabular-nums}
+.mrate .m{grid-column:2 / 4;font-size:12px;color:var(--hf-muted)}
+.mrow{position:relative;display:flex;gap:12px;align-items:flex-start;min-height:72px;padding:10px 16px;background:var(--hf-surface)}
+.mrow + .mrow{border-top:1px solid var(--hf-border)}
+.mrow .lead{width:40px;height:40px;border-radius:999px;background:var(--hf-surface-muted);color:var(--hf-muted);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:inset 0 0 0 1px var(--hf-border)}
+.mrow .nm{font-weight:600;color:var(--hf-heading);line-height:1.35}
+.mrow .sc{font-size:13px;color:var(--hf-muted);line-height:1.4}
+.mrow .fg{text-align:right;flex-shrink:0}
+.mrow .fg b{display:block;color:var(--hf-heading);font-variant-numeric:tabular-nums}
+.mtool{padding:12px 12px 0;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.mbar{display:flex;align-items:center;min-height:44px;font-size:13px;color:var(--hf-muted)}
+.mbar b{color:var(--hf-ink)}
+.states{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:40px 16px;min-height:8rem}
+.empty .icon{width:24px;height:24px;color:var(--hf-muted)}
+.empty h3{font-size:15px}
+.empty p{font-size:13px;color:var(--hf-muted);max-width:28rem}
+.empty.error{background:var(--hf-danger-soft);border:1px solid var(--hf-danger-border);border-radius:12px}
+.empty.error .icon,.empty.error h3{color:var(--hf-danger)}
+</style>
+<main class="board">
+  <header class="board-head">
+    <h1>B · Móvil 390 y estados</h1>
+    <p>En teléfono el espacio del pedido es una página completa: las secciones se apilan (método, dirección, tarifa, cargos) y el total con «Cobrar pedido» queda en la barra fija inferior. La lista de Pedidos usa la lista densa de las tablas móviles.</p>
+  </header>
+
+  <section class="frame" aria-labelledby="m1">
+    <div class="cap"><span class="n">1</span><h2 id="m1">Flujo «Pasar a pedido» en 390</h2><span class="spec">S1 · S2 · S3 · S6 · S7 · S9</span></div>
+    <div class="phones">
+      <div>
+        <div class="phone" aria-label="Carrito en teléfono">
+          <div class="bar"><button class="btn btn-ghost btn-icon" type="button" aria-label="Volver al catálogo"><svg class="icon"><use href="#i-chev-l"/></svg></button><h2>Venta 3</h2><button class="btn btn-ghost btn-icon" type="button" aria-label="Opciones de venta"><svg class="icon"><use href="#i-dots"/></svg></button></div>
+          <div class="body">
+            <div class="psec" style="grid-template-columns:1fr 1fr;gap:8px">
+              <button class="btn btn-outline" type="button" style="padding:0 8px"><svg class="icon sm" aria-hidden="true"><use href="#i-file"/></svg>Pasar a cotización</button>
+              <button class="btn btn-outline" type="button" style="padding:0 8px;border-color:var(--hf-active);color:var(--hf-active)"><svg class="icon sm" aria-hidden="true"><use href="#i-truck"/></svg>Pasar a pedido</button>
+            </div>
+            <div class="psec"><div class="row"><span class="avatar">ML</span><div class="grow"><b style="color:var(--hf-heading)">Mariana López Ortega</b><div class="xsmall muted">55 4821 3390</div></div></div></div>
+            <div class="mrow"><span class="lead" style="border-radius:8px"><svg class="icon sm"><use href="#i-package"/></svg></span><div class="grow"><div class="nm">Alimento seco adulto raza mediana 15 kg</div><div class="sc">1 × $1,289.00</div></div><div class="fg"><b>$1,289.00</b></div></div>
+            <div class="mrow"><span class="lead" style="border-radius:8px"><svg class="icon sm"><use href="#i-package"/></svg></span><div class="grow"><div class="nm">Arena aglomerante 10 kg</div><div class="sc">2 × $289.00</div></div><div class="fg"><b>$578.00</b></div></div>
+            <div class="mrow"><span class="lead" style="border-radius:8px"><svg class="icon sm"><use href="#i-package"/></svg></span><div class="grow"><div class="nm">Collar ajustable M</div><div class="sc">1 × $159.00</div></div><div class="fg"><b>$159.00</b></div></div>
+          </div>
+          <div class="sticky" style="grid-auto-flow:row"><div class="sum"><div class="r total" style="border:0;margin:0;padding:0"><span>Total</span><span class="v">$2,026.00</span></div></div><button class="btn btn-primary" type="button">Cobrar</button></div>
+        </div>
+        <p class="pcap"><b>Carrito.</b> Los dos botones en una fila propia, mismo peso; «Pasar a pedido» abre la página del pedido.</p>
+      </div>
+      <div>
+        <div class="phone" aria-label="Pedido en teléfono, entrega">
+          <div class="bar"><button class="btn btn-ghost btn-icon" type="button" aria-label="Volver a la venta"><svg class="icon"><use href="#i-chev-l"/></svg></button><h2>Pedido · Venta 3</h2></div>
+          <div class="body">
+            <div class="psec">
+              <h3>Entrega</h3>
+              <div class="rcards" role="radiogroup" aria-label="Método de entrega">
+                <button class="rcard on" type="button" role="radio" aria-checked="true"><span class="mark on"></span><div><div class="t"><svg class="icon sm ic"><use href="#i-truck"/></svg>Paquetería</div><div class="d">Se paga completo antes de la guía</div></div></button>
+                <button class="rcard" type="button" role="radio" aria-checked="false"><span class="mark"></span><div><div class="t"><svg class="icon sm ic"><use href="#i-route"/></svg>Reparto propio</div><div class="d">Zona Sur · con recargo</div></div></button>
+                <button class="rcard" type="button" role="radio" aria-checked="false"><span class="mark"></span><div><div class="t"><svg class="icon sm ic"><use href="#i-store"/></svg>Recoger en tienda</div><div class="d">Se aparta en Coyoacán</div></div></button>
+              </div>
+            </div>
+            <div class="psec">
+              <div class="row"><h3 class="grow">Dirección</h3><button class="btn btn-outline btn-sm" type="button" style="min-height:44px">Cambiar</button></div>
+              <div class="small"><b style="color:var(--hf-heading)">Av. Universidad 1450, Int. 3B</b><br>Col. Axotla, Álvaro Obregón, CDMX, 01030</div>
+              <span class="note"><svg class="icon xs"><use href="#i-info"/></svg>Sin correo del cliente: se usará el de la tienda.</span>
+            </div>
+            <div class="psec">
+              <div class="row"><h3 class="grow">Paquete</h3><span class="tag-lock"><svg class="icon xs"><use href="#i-lock"/></svg>Cambiar: gerente</span></div>
+              <div class="small">Caja mediana · <b class="fig">17.8 kg</b> · <b class="fig">40 × 30 × 30 cm</b></div>
+            </div>
+          </div>
+          <div class="sticky" style="grid-auto-flow:row"><div class="row small"><span class="grow muted">Total del pedido</span><b class="fig" style="color:var(--hf-heading);font-size:16px">$2,127.80</b></div><button class="btn btn-primary" type="button">Cobrar pedido</button></div>
+        </div>
+        <p class="pcap"><b>Entrega.</b> Radio cards de ancho completo (≥ 48 px); la dirección se edita en una hoja a pantalla completa con la colonia de Sepomex.</p>
+      </div>
+      <div>
+        <div class="phone" aria-label="Pedido en teléfono, tarifa y cargos">
+          <div class="bar"><button class="btn btn-ghost btn-icon" type="button" aria-label="Volver a la venta"><svg class="icon"><use href="#i-chev-l"/></svg></button><h2>Pedido · Venta 3</h2></div>
+          <div class="body">
+            <div class="psec" style="padding-bottom:4px"><div class="row"><h3 class="grow">Tarifa</h3><span class="xsmall muted">3 opciones · 1 proveedor</span></div></div>
+            <div role="radiogroup" aria-label="Elige una tarifa" style="background:var(--hf-surface)">
+              <div class="mrate sel" role="radio" aria-checked="true"><span class="mark on"></span><span><b style="color:var(--hf-heading)">Estafeta Terrestre</b></span><span class="p">$176.80</span><span class="m">Envíos Perros · 3 a 5 días · <span style="color:var(--hf-success);font-weight:600">Recomendada</span></span></div>
+              <div class="mrate" role="radio" aria-checked="false"><span class="mark"></span><b style="color:var(--hf-heading)">J&amp;T Express Estándar</b><span class="p">$182.00</span><span class="m">Envíos Perros · 3 a 4 días</span></div>
+              <div class="mrate" role="radio" aria-checked="false"><span class="mark"></span><b style="color:var(--hf-heading)">Redpack Express</b><span class="p">$229.00</span><span class="m">Envíos Perros · 2 días</span></div>
+              <div class="mrate" style="grid-template-columns:24px 1fr auto;background:var(--hf-page)"><svg class="icon sm" style="color:var(--hf-warning)" aria-hidden="true"><use href="#i-warn"/></svg><b>Skydropx no disponible</b><button class="btn btn-ghost btn-sm" type="button" style="min-height:44px">Reintentar</button><span class="m">No respondió a tiempo. Puedes seguir con Envíos Perros.</span></div>
+            </div>
+            <div class="psec">
+              <h3>Cargos</h3>
+              <div class="sum"><div class="r sub"><span>Costo del envío</span><span class="v">$176.80</span></div><div class="r sub neg"><span>Apoyo (1 × $120)</span><span class="v">−$120.00</span></div><div class="r"><span class="strong">Cobro al cliente</span><span class="v strong">$56.80</span></div></div>
+              <div class="swrow" style="padding:10px 12px"><div class="grow"><div class="t">Asegurar por $2,026.00</div><div class="d">$45.00 · cobrado al cliente</div></div><span class="track on" role="switch" aria-checked="true" aria-label="Asegurar el envío"></span></div>
+            </div>
+          </div>
+          <div class="sticky" style="grid-auto-flow:row"><div class="row small"><span class="grow muted">Total del pedido</span><b class="fig" style="color:var(--hf-heading);font-size:16px">$2,127.80</b></div><button class="btn btn-primary" type="button">Cobrar pedido</button></div>
+        </div>
+        <p class="pcap"><b>Tarifa y cargos.</b> Filas apiladas: paquetería y precio en la primera línea, proveedor y días en la segunda; recolección queda en el detalle de la tarifa.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="frame" aria-labelledby="m2">
+    <div class="cap"><span class="n">2</span><h2 id="m2">Pedidos y detalle en 390</h2><span class="spec">S4 · S11</span></div>
+    <div class="phones">
+      <div>
+        <div class="phone" aria-label="Pedidos en teléfono">
+          <div class="bar"><button class="btn btn-ghost btn-icon" type="button" aria-label="Abrir menú"><svg class="icon"><use href="#i-menu"/></svg></button><h2>Pedidos</h2></div>
+          <div class="mtool">
+            <div class="row"><div class="ctl grow"><svg class="icon sm muted"><use href="#i-search"/></svg><span class="ph">Cliente, folio o guía</span></div><button class="btn btn-outline" type="button" style="border-color:var(--hf-active);background:var(--hf-active-soft);color:var(--hf-active)">Filtros <span class="badge" style="background:var(--hf-active);color:var(--hf-on-action);height:20px;border-radius:999px">1</span></button></div>
+            <div class="mbar"><span class="grow"><b>6</b> pedidos · Sin guía</span><button class="btn btn-ghost btn-sm" type="button" style="min-height:44px">Ordenar</button></div>
+          </div>
+          <div class="body">
+            <div class="mrow"><span class="lead"><svg class="icon sm"><use href="#i-truck"/></svg></span><div class="grow"><div class="nm">Mariana López Ortega</div><div class="sc">Estafeta Terrestre · P-1048</div><div style="margin-top:4px"><span class="badge dot warning">Sin guía</span></div></div><div class="fg"><b>$0.00</b><span class="xsmall muted">1 dic</span></div></div>
+            <div class="mrow"><span class="lead"><svg class="icon sm"><use href="#i-truck"/></svg></span><div class="grow"><div class="nm">Clínica Veterinaria Patitas</div><div class="sc">DHL Express · P-1046</div><div style="margin-top:4px"><span class="badge urgent"><svg class="icon xs"><use href="#i-warn"/></svg>Resultado incierto</span></div></div><div class="fg"><b>$0.00</b><span class="xsmall muted">30 nov</span></div></div>
+            <div class="mrow"><span class="lead"><svg class="icon sm"><use href="#i-store"/></svg></span><div class="grow"><div class="nm">Jorge Gutiérrez</div><div class="sc">Recoger antes de 28 nov · P-1031</div><div style="margin-top:4px"><span class="badge urgent"><svg class="icon xs"><use href="#i-clock"/></svg>Vencido</span></div></div><div class="fg"><b style="color:var(--hf-warning)">$1,526.00</b><span class="xsmall" style="color:var(--hf-warning);font-weight:600">Debe</span></div></div>
+            <div class="mrow"><span class="lead"><svg class="icon sm"><use href="#i-route"/></svg></span><div class="grow"><div class="nm">Fernanda Ruiz Olvera</div><div class="sc">Reparto · Zona Sur · P-1044</div><div style="margin-top:4px"><span class="badge dot warning">Pendiente</span></div></div><div class="fg"><b style="color:var(--hf-warning)">$1,056.00</b><span class="xsmall" style="color:var(--hf-warning);font-weight:600">Debe</span></div></div>
+          </div>
+        </div>
+        <p class="pcap"><b>Lista densa.</b> Ícono del método como guía visual; estado con texto; saldo a la derecha. Las acciones están en el detalle (la fila entera abre).</p>
+      </div>
+      <div>
+        <div class="phone" aria-label="Detalle del pedido en teléfono">
+          <div class="bar"><button class="btn btn-ghost btn-icon" type="button" aria-label="Cerrar"><svg class="icon"><use href="#i-x"/></svg></button><div class="grow"><div class="xsmall muted">P-1047 · Activa</div><h2 style="font-size:16px">Ricardo Sánchez Vega</h2></div><button class="btn btn-ghost btn-icon" type="button" aria-label="Más acciones"><svg class="icon"><use href="#i-dots"/></svg></button></div>
+          <div class="body">
+            <div class="psec">
+              <div class="row"><span class="logo">FX</span><div class="grow"><b style="color:var(--hf-heading)">FedEx Express Saver</b><div class="xsmall muted fig">Skydropx · 7714 3389 0122</div></div></div>
+              <div class="row" style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn btn-outline" type="button"><svg class="icon sm"><use href="#i-download"/></svg>Guía PDF</button><button class="btn btn-outline" type="button"><svg class="icon sm"><use href="#i-refresh"/></svg>Rastreo</button></div>
+            </div>
+            <div class="psec">
+              <h3>Rastreo</h3>
+              <ol class="tl" aria-label="Eventos de rastreo">
+                <li class="now"><span class="dotc"></span><div><div class="ev">En tránsito</div><div class="where">Querétaro, QRO</div></div><span class="when">09:12</span></li>
+                <li class="ok"><span class="dotc"><svg class="icon xs"><use href="#i-check"/></svg></span><div><div class="ev">Recolectado</div><div class="where">Coyoacán, CDMX</div></div><span class="when">30 nov</span></li>
+                <li class="ok"><span class="dotc"><svg class="icon xs"><use href="#i-check"/></svg></span><div><div class="ev">Guía creada</div><div class="where">Laura Ríos</div></div><span class="when">30 nov</span></li>
+              </ol>
+            </div>
+            <div class="psec"><h3>Entrega</h3><div class="small">Blvd. Bernardo Quintana 4100, Querétaro, QRO, 76090</div></div>
+          </div>
+          <div class="sticky"><button class="btn btn-outline" type="button">Pedir recolección</button><button class="btn btn-primary" type="button">Reimprimir</button></div>
+        </div>
+        <p class="pcap"><b>Detalle.</b> Las acciones del backend: una primaria en la barra fija, el resto en ⋮ (Cancelar guía al final en rojo).</p>
+      </div>
+      <div>
+        <div class="phone" aria-label="Generar guía en teléfono">
+          <div class="bar"><button class="btn btn-ghost btn-icon" type="button" aria-label="Cerrar"><svg class="icon"><use href="#i-x"/></svg></button><h2>Generar guía</h2></div>
+          <div class="body">
+            <div class="psec"><span class="lbl">Formato</span><div class="seg" role="group" aria-label="Formato" style="width:100%"><button type="button" aria-pressed="true" style="flex:1;min-height:40px">Térmica 4 × 6</button><button type="button" aria-pressed="false" style="flex:1;min-height:40px">Carta</button></div></div>
+            <div class="psec"><h3>Carta Porte</h3><div class="field"><label class="lbl">Clave de producto</label><div class="ctl">10121800 · Alimento para…<svg class="icon sm chev"><use href="#i-chev"/></svg></div></div><div class="field"><label class="lbl">Clave de unidad</label><div class="ctl">H87 · Pieza<svg class="icon sm chev"><use href="#i-chev"/></svg></div></div></div>
+            <div class="psec"><div class="panel" data-tone="warning"><svg class="icon sm"><use href="#i-warn"/></svg><div>La tarifa subió de <b>$176.80</b> a <b>$191.30</b>. La diferencia la absorbe la tienda.</div></div></div>
+          </div>
+          <div class="sticky"><button class="btn btn-outline" type="button">No comprar</button><button class="btn btn-primary" type="button">Comprar en $191.30</button></div>
+        </div>
+        <p class="pcap"><b>Guía.</b> Hoja a pantalla completa; la confirmación del aumento reemplaza los botones del pie hasta que se decide.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="frame" aria-labelledby="m3">
+    <div class="cap"><span class="n">3</span><h2 id="m3">Estados (escritorio y teléfono comparten texto)</h2><span class="spec">S2 · S5 · S11</span></div>
+    <div class="states">
+      <div class="section stack g12"><h3 style="font-size:14px" class="muted">Cotizando</h3>
+        <div class="rates"><table aria-busy="true"><tbody>
+          <tr><td style="width:44px"><span class="sk" style="width:24px;height:24px;border-radius:50%"></span></td><td><span class="sk" style="width:60%"></span></td><td class="num"><span class="sk" style="width:64px;margin-left:auto"></span></td></tr>
+          <tr><td><span class="sk" style="width:24px;height:24px;border-radius:50%"></span></td><td><span class="sk" style="width:45%"></span></td><td class="num"><span class="sk" style="width:64px;margin-left:auto"></span></td></tr>
+        </tbody></table></div>
+        <p class="note" role="status"><svg class="icon xs"><use href="#i-refresh"/></svg>Cotizando con Skydropx y Envíos Perros… «Cobrar pedido» espera la tarifa.</p></div>
+      <div class="section"><div class="empty"><svg class="icon" aria-hidden="true"><use href="#i-truck"/></svg><h3>Aún no hay pedidos</h3><p>Los pedidos se crean desde la venta con «Pasar a pedido».</p><button class="btn btn-outline" type="button">Ir a Venta</button></div></div>
+      <div class="section"><div class="empty"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><h3>Ningún pedido coincide con «7714 0000»</h3><p>Filtro activo: Método Paquetería.</p><button class="btn btn-outline" type="button">Limpiar búsqueda y filtros</button></div></div>
+      <div class="section"><div class="empty error" role="alert"><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg><h3>No se pudieron cargar los pedidos</h3><p>Revisa la conexión. Ningún pedido cambió.</p><button class="btn btn-outline" type="button">Reintentar</button></div></div>
+      <div class="section"><div class="empty"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><h3>No tienes acceso a Pedidos</h3><p>Pide a un gerente el permiso de ver pedidos.</p></div></div>
+      <div class="section stack g12"><h3 style="font-size:14px" class="muted">Rastreo desactualizado</h3>
+        <div class="panel" data-tone="warning"><svg class="icon sm"><use href="#i-clock"/></svg><div class="grow">Último evento recibido hace 3 días (28 nov). La paquetería pudo no reportar todavía.</div><button class="btn btn-outline btn-sm" type="button">Actualizar</button></div>
+        <p class="note"><svg class="icon xs"><use href="#i-info"/></svg>Nunca se muestra «Entregada» sin el evento del proveedor.</p></div>
+    </div>
+  </section>
+</main>

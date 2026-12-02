@@ -1,0 +1,120 @@
+<!-- title: Envíos · proveedores y origen -->
+<style>
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--hf-border)}
+.tabs button{position:relative;min-height:44px;padding:0 14px;border:0;background:transparent;font-size:14px;font-weight:500;color:var(--hf-muted);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.tabs button[aria-selected="true"]{color:var(--hf-heading);font-weight:600}
+.tabs button[aria-selected="true"]::after{content:"";position:absolute;left:8px;right:8px;bottom:-1px;height:2px;background:var(--hf-action)}
+.tabs .w{width:8px;height:8px;border-radius:50%;background:var(--hf-warning)}
+.provs{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.prov-card{display:grid;gap:14px}
+.prov-card .hd{display:flex;gap:12px;align-items:center}
+.prov-card dl{grid-template-columns:140px 1fr}
+.savebar{display:flex;align-items:center;gap:8px;padding:12px 32px;background:var(--hf-surface);border-top:1px solid var(--hf-border)}
+.dirty{width:8px;height:8px;border-radius:50%;background:var(--hf-warning)}
+.formcol{max-width:880px;display:grid;gap:20px}
+.colonia{position:relative}
+</style>
+<main class="board">
+  <header class="board-head">
+    <h1>Envíos · proveedores y origen</h1>
+    <p>Las credenciales viven solo en el servidor; aquí se ve si cada proveedor está conectado, en qué ambiente, su saldo y el webhook. El origen gana contacto, correo, RFC y los valores por defecto de Carta Porte, con el aviso que bloquea guías cuando falta el correo.</p>
+  </header>
+
+  <section class="frame" aria-labelledby="e1">
+    <div class="cap"><span class="n">1</span><h2 id="e1">Pestaña nueva «Proveedores»</h2><span class="spec">S5 · S1</span>
+      <p>Dos tarjetas con el mismo orden de datos. Sin campos de credenciales ni botones de «Guardar»: no hay nada que editar aquí. El aviso del origen aparece arriba si falta algo que impida comprar guías.</p></div>
+    <div class="app">
+      <!--SIDE:envios-->
+      <div class="col">
+        <div class="topbar"><nav class="crumbs" aria-label="Ruta"><span>Configuración</span><svg class="icon xs" aria-hidden="true"><use href="#i-chev-r"/></svg><span aria-current="page">Envíos</span></nav><span class="spacer"></span></div>
+        <div class="scroll"><div class="page">
+          <div class="phead"><h1 class="page-title">Envíos</h1></div>
+          <div class="tabs" role="tablist" aria-label="Secciones de envíos">
+            <button role="tab" aria-selected="false" type="button">Zonas</button>
+            <button role="tab" aria-selected="false" type="button">Cajas</button>
+            <button role="tab" aria-selected="false" type="button">Origen <span class="w" aria-label="Falta un dato"></span></button>
+            <button role="tab" aria-selected="false" type="button">Horario</button>
+            <button role="tab" aria-selected="true" type="button">Proveedores</button>
+          </div>
+          <div class="panel" data-tone="warning" role="status"><svg class="icon sm" aria-hidden="true"><use href="#i-warn"/></svg><div class="grow"><b>Falta el correo de contacto del origen</b> · Sin él no se pueden comprar guías para clientes sin correo.</div><a href="#" class="btn btn-outline btn-sm">Completar origen</a></div>
+          <div class="provs">
+            <article class="section prov-card" aria-labelledby="p-sky">
+              <div class="hd"><span class="logo" aria-hidden="true">SK</span><div class="grow"><h2 id="p-sky" style="font-size:16px">Skydropx</h2><span class="small muted">Revisado hoy 12:40</span></div><span class="badge dot success">Conectado</span></div>
+              <dl class="kv">
+                <dt>Ambiente</dt><dd><span class="badge success">Producción</span></dd>
+                <dt>Saldo</dt><dd class="fig strong" style="color:var(--hf-heading)">$4,812.50</dd>
+                <dt>Webhook de rastreo</dt><dd><span class="note ok" style="display:inline-flex"><svg class="icon xs"><use href="#i-check"/></svg>Recibiendo · último evento hoy 09:12</span></dd>
+              </dl>
+              <div class="row"><button class="btn btn-outline btn-sm" type="button"><svg class="icon sm"><use href="#i-refresh"/></svg>Revisar conexión</button></div>
+            </article>
+            <article class="section prov-card" aria-labelledby="p-ep">
+              <div class="hd"><span class="logo" aria-hidden="true">EP</span><div class="grow"><h2 id="p-ep" style="font-size:16px">Envíos Perros</h2><span class="small muted">Revisado hoy 12:40</span></div><span class="badge dot success">Conectado</span></div>
+              <dl class="kv">
+                <dt>Ambiente</dt><dd><span class="badge warning">Pruebas (staging)</span></dd>
+                <dt>Saldo</dt><dd class="fig strong" style="color:var(--hf-heading)">$350.00 <span class="small" style="color:var(--hf-warning);font-weight:600">· bajo</span></dd>
+                <dt>Webhook de rastreo</dt><dd><span class="note warn" style="display:inline-flex"><svg class="icon xs"><use href="#i-warn"/></svg>Sin eventos en 7 días</span></dd>
+              </dl>
+              <p class="note"><svg class="icon xs"><use href="#i-info"/></svg>En pruebas las guías no son reales. Para producción, cambia las credenciales en el servidor.</p>
+              <div class="row"><button class="btn btn-outline btn-sm" type="button"><svg class="icon sm"><use href="#i-refresh"/></svg>Revisar conexión</button></div>
+            </article>
+          </div>
+          <p class="note"><svg class="icon xs"><use href="#i-lock"/></svg>Las credenciales de cada proveedor se configuran en el servidor, no en esta pantalla.</p>
+        </div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="frame" aria-labelledby="e2">
+    <div class="cap"><span class="n">2</span><h2 id="e2">Pestaña «Origen» con campos nuevos</h2><span class="spec">S5 · S9 · S10</span>
+      <p>Los campos actuales siguen igual (con la colonia ahora elegida de Sepomex); se agregan «Contacto» y «Carta Porte · valores por defecto». El correo falta: error bajo el campo y aviso arriba.</p></div>
+    <div class="app" style="height:1260px">
+      <!--SIDE:envios-->
+      <div class="col">
+        <div class="topbar"><nav class="crumbs" aria-label="Ruta"><span>Configuración</span><svg class="icon xs" aria-hidden="true"><use href="#i-chev-r"/></svg><span aria-current="page">Envíos</span></nav><span class="spacer"></span></div>
+        <div class="scroll"><div class="page">
+          <div class="phead"><h1 class="page-title">Envíos</h1></div>
+          <div class="tabs" role="tablist" aria-label="Secciones de envíos">
+            <button role="tab" aria-selected="false" type="button">Zonas</button><button role="tab" aria-selected="false" type="button">Cajas</button><button role="tab" aria-selected="true" type="button">Origen <span class="w" aria-label="Falta un dato"></span></button><button role="tab" aria-selected="false" type="button">Horario</button><button role="tab" aria-selected="false" type="button">Proveedores</button>
+          </div>
+          <div class="formcol">
+            <div class="panel" data-tone="warning" role="status"><svg class="icon sm" aria-hidden="true"><use href="#i-warn"/></svg><div><b>Falta el correo de contacto del origen</b> · Se usa cuando el cliente no tiene correo.</div></div>
+            <section class="section" aria-labelledby="o1"><div class="section-h"><h3 id="o1">Dirección de recolección</h3></div>
+              <div class="grid2">
+                <div class="field span2"><label class="lbl">Calle y número</label><div class="ctl">Av. Miguel Ángel de Quevedo 687</div></div>
+                <div class="field"><label class="lbl">Código postal</label><div class="ctl fig">04310</div></div>
+                <div class="field colonia"><label class="lbl">Colonia</label><div class="ctl">Barrio de San Lucas<svg class="icon sm chev"><use href="#i-chev"/></svg></div><span class="help">De la lista de Sepomex para el CP.</span></div>
+                <div class="field"><label class="lbl">Alcaldía o municipio</label><div class="ctl ro">Coyoacán</div></div>
+                <div class="field"><label class="lbl">Estado</label><div class="ctl ro">Ciudad de México</div></div>
+              </div>
+            </section>
+            <section class="section" aria-labelledby="o2"><div class="section-h"><h3 id="o2">Contacto</h3><span class="badge info">Nuevo</span></div>
+              <div class="grid2">
+                <div class="field"><label class="lbl">Nombre de contacto</label><div class="ctl">Óscar Méndez</div></div>
+                <div class="field"><label class="lbl">Teléfono de contacto</label><div class="ctl fig">55 5658 2201</div></div>
+                <div class="field"><label class="lbl" for="mail">Correo de contacto</label><div class="ctl invalid" id="mail" aria-invalid="true" aria-describedby="mail-e"><span class="ph">ventas@tutienda.mx</span></div><span class="err" id="mail-e"><svg class="icon xs"><use href="#i-alert"/></svg>Escribe el correo: las paqueterías lo piden si el cliente no tiene.</span></div>
+                <div class="field"><label class="lbl">RFC</label><div class="ctl">HMA190312KZ4</div><span class="help">Para la Carta Porte.</span></div>
+              </div>
+            </section>
+            <section class="section" aria-labelledby="o3"><div class="section-h"><h3 id="o3">Carta Porte · valores por defecto</h3><span class="badge info">Nuevo</span></div>
+              <div class="grid2">
+                <div class="field"><label class="lbl">Clave de producto (SAT)</label><div class="ctl">10121800 · Alimento para perros y gatos<svg class="icon sm chev"><use href="#i-chev"/></svg></div></div>
+                <div class="field"><label class="lbl">Clave de unidad (SAT)</label><div class="ctl">H87 · Pieza<svg class="icon sm chev"><use href="#i-chev"/></svg></div></div>
+              </div>
+              <p class="note" style="margin-top:10px"><svg class="icon xs"><use href="#i-info"/></svg>Se prellenan al generar cada guía; la cajera puede cambiarlos ahí.</p>
+            </section>
+          </div>
+        </div></div>
+        <div class="savebar"><span class="dirty" aria-hidden="true"></span><span class="small strong">Cambios sin guardar</span><span class="grow"></span><button class="btn btn-ghost" type="button">Descartar</button><button class="btn btn-primary" type="button">Guardar</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="frame" aria-labelledby="e3">
+    <div class="cap"><span class="n">3</span><h2 id="e3">Estados de proveedor</h2><span class="spec">S5</span><p>No configurado, error al revisar y saldo no disponible (cuando el proveedor no lo informa).</p></div>
+    <div class="trio">
+      <article class="section prov-card"><div class="hd"><span class="logo">EP</span><div class="grow"><h3 style="font-size:15px">Envíos Perros</h3></div><span class="badge dot">No configurado</span></div><p class="small muted">Falta la clave de API en el servidor. Mientras tanto, la venta solo cotiza con Skydropx y muestra «Envíos Perros no disponible».</p></article>
+      <article class="section prov-card"><div class="hd"><span class="logo">SK</span><div class="grow"><h3 style="font-size:15px">Skydropx</h3></div><span class="badge dot danger">Error de conexión</span></div><p class="small">Las credenciales fueron rechazadas (revisado hoy 12:40).</p><button class="btn btn-outline btn-sm" type="button" style="justify-self:start"><svg class="icon sm"><use href="#i-refresh"/></svg>Revisar otra vez</button></article>
+      <article class="section prov-card"><div class="hd"><span class="logo">SK</span><div class="grow"><h3 style="font-size:15px">Skydropx</h3></div><span class="badge dot success">Conectado</span></div><dl class="kv"><dt>Saldo</dt><dd class="muted">No disponible</dd></dl><p class="note"><svg class="icon xs"><use href="#i-info"/></svg>El proveedor no informó el saldo; no es $0.</p></article>
+    </div>
+  </section>
+</main>
