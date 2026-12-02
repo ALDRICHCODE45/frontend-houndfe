@@ -12,8 +12,9 @@ import type { ServerTableParams } from '@/core/shared/types/table.types'
 import type { OrdersListParams } from '../interfaces/orders.types'
 
 /**
- * Saved views of «Pedidos» (design 04). «En camino» and «Por conciliar» read the shipment status
- * (handoff 37 §6); «Por conciliar» also lists PURCHASING, so a purchase that died mid-way (which
+ * Saved views of «Pedidos» (design 04). «En camino» lists carrier orders in SHIPPED: the backend sets
+ * SHIPPED only while the current label is IN_TRANSIT, OUT_FOR_DELIVERY or EXCEPTION (odd L20), so
+ * incidents show here too. «Por conciliar» reads the shipment status (handoff 37 §6) and also lists PURCHASING, so a purchase that died mid-way (which
  * the backend lets a manager reconcile after 10 minutes) is not lost.
  */
 export type OrdersViewId = 'todos' | 'sin-guia' | 'en-camino' | 'por-conciliar' | 'recoger-vencidos' | 'por-cobrar'
@@ -25,7 +26,7 @@ export interface OrdersViewQuery {
 const VIEW_FILTERS: Record<OrdersViewId, Partial<OrdersListParams>> = {
   todos: {},
   'sin-guia': { shipmentStatus: 'NONE' },
-  'en-camino': { shipmentStatus: 'ACTIVE' },
+  'en-camino': { deliveryMethod: 'CARRIER', deliveryStatus: 'SHIPPED' },
   'por-conciliar': { shipmentStatus: 'PURCHASE_UNKNOWN,PURCHASING' },
   'recoger-vencidos': { pickupOverdue: true },
   // Open debt: the existing payment-status filter, on confirmed orders only.

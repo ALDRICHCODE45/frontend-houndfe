@@ -28,8 +28,11 @@ describe('buildOrdersListParams', () => {
   })
 
   // T5 (S11, handoff 37 §6): shipment status views and filter.
-  it('«En camino» sends shipmentStatus=ACTIVE and «Por conciliar» the uncertain purchases', () => {
-    expect(buildOrdersListParams(table, {}, 'en-camino')).toMatchObject({ shipmentStatus: 'ACTIVE' })
+  it('«En camino» sends carrier orders in SHIPPED and «Por conciliar» the uncertain purchases', () => {
+    // Backend L20: the sale is SHIPPED only while its current label is IN_TRANSIT, OUT_FOR_DELIVERY or EXCEPTION.
+    const enCamino = buildOrdersListParams(table, { deliveryMethod: ['OWN_ROUTE'], deliveryStatus: ['PENDING'] }, 'en-camino')
+    expect(enCamino).toMatchObject({ deliveryMethod: 'CARRIER', deliveryStatus: 'SHIPPED' })
+    expect(enCamino).not.toHaveProperty('shipmentStatus')
     expect(buildOrdersListParams(table, {}, 'por-conciliar')).toMatchObject({ shipmentStatus: 'PURCHASE_UNKNOWN,PURCHASING' })
   })
 
