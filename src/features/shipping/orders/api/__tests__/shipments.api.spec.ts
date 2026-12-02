@@ -20,7 +20,7 @@ describe('shipmentsApi.purchase', () => {
 
     const result = await shipmentsApi.purchase('sale/1', body, 'key-1')
 
-    expect(http.post).toHaveBeenCalledWith('/sales/sale%2F1/shipments', body, { headers: { 'Idempotency-Key': 'key-1' } })
+    expect(http.post).toHaveBeenCalledWith('/sales/sale%2F1/shipments', body, { headers: { 'Idempotency-Key': 'key-1' }, timeout: 90_000 })
     expect(result).toEqual({ httpStatus: 201, shipment })
   })
 
@@ -37,7 +37,7 @@ describe('shipmentsApi.cancel / requestPickup', () => {
   it('cancel POSTs the reason with the caller key; 200 cancelled, 202 requested', async () => {
     http.post.mockResolvedValueOnce({ status: 200, data: { ...shipment, status: 'CANCELLED' } })
     const done = await shipmentsApi.cancel('shp/1', { reason: 'Cliente canceló' }, 'key-1')
-    expect(http.post).toHaveBeenCalledWith('/shipments/shp%2F1/cancel', { reason: 'Cliente canceló' }, { headers: { 'Idempotency-Key': 'key-1' } })
+    expect(http.post).toHaveBeenCalledWith('/shipments/shp%2F1/cancel', { reason: 'Cliente canceló' }, { headers: { 'Idempotency-Key': 'key-1' }, timeout: 90_000 })
     expect(done.httpStatus).toBe(200)
     http.post.mockResolvedValueOnce({ status: 202, data: { ...shipment, status: 'CANCEL_REQUESTED' } })
     expect((await shipmentsApi.cancel('shp-1', { reason: 'Cliente canceló' }, 'key-1')).httpStatus).toBe(202)
@@ -47,7 +47,7 @@ describe('shipmentsApi.cancel / requestPickup', () => {
     http.post.mockResolvedValueOnce({ status: 202, data: shipment })
     const body = { date: '2026-12-03', windowFrom: '11:00', windowTo: '16:00' }
     const result = await shipmentsApi.requestPickup('shp-1', body, 'key-2')
-    expect(http.post).toHaveBeenCalledWith('/shipments/shp-1/pickup', body, { headers: { 'Idempotency-Key': 'key-2' } })
+    expect(http.post).toHaveBeenCalledWith('/shipments/shp-1/pickup', body, { headers: { 'Idempotency-Key': 'key-2' }, timeout: 90_000 })
     expect(result.httpStatus).toBe(202)
   })
 })
