@@ -9,6 +9,7 @@ import { isRealtimeEnabled } from '@/core/realtime/config'
 import { abilitiesPlugin } from '@casl/vue'
 import ui from '@nuxt/ui/vue-plugin'
 import router from '@/app/router'
+import { browserRouterErrorDeps, handleRouterError } from '@/app/router/chunkErrorRecovery'
 import { ability } from '@/features/auth/authorization/ability'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { onSessionExpired } from '@/features/auth/services/session-events'
@@ -21,6 +22,17 @@ const stored = typeof localStorage !== 'undefined' && localStorage.getItem('vueu
 if (!stored) {
   document.documentElement.classList.add('dark')
 }
+
+// A stale preload (deploy replaced the hashed chunks) reloads the current page once instead of
+// leaving the app half-broken; the same loop guard as router.onError applies.
+window.addEventListener('vite:preloadError', (event) => {
+  event.preventDefault()
+  handleRouterError(
+    event.payload instanceof Error ? event.payload : new Error('Unable to preload CSS or module'),
+    window.location.pathname + window.location.search,
+    browserRouterErrorDeps(),
+  )
+})
 
 const app = createApp(App)
 const pinia = createPinia()

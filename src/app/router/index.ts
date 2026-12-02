@@ -2,6 +2,7 @@ import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import type { AppAction, AppSubject } from '@/features/auth/interfaces/auth.types'
 import { defineComponent } from 'vue'
 import { createRouter, createWebHistory, type RouteMeta } from 'vue-router'
+import { browserRouterErrorDeps, handleRouterError } from './chunkErrorRecovery'
 import {
   isRememberableLandingLocation,
   resolveLandingDestination,
@@ -837,6 +838,11 @@ router.afterEach((to, _from, failure) => {
     { userId: authStore.user?.id, tenantId: authStore.currentTenant?.id },
     to.path,
   )
+})
+
+// A failed lazy chunk used to drop navigations silently (sidebar stuck until reload).
+router.onError((error, to) => {
+  handleRouterError(error, to.fullPath, browserRouterErrorDeps())
 })
 
 export default router
