@@ -55,7 +55,7 @@ interface OrderBlockSale {
   totalCents?: number | null
   shippingChargeCents?: number | null
   folio?: string | null
-  customer?: { name: string } | null
+  customer?: { id?: string; name: string } | null
   shippingAddress?: AddressFormatInput | null
   /** Filled from tracking (handoff 38 §3.1); passed through by the sale detail decoder. */
   estimatedDeliveryAt?: string | null

@@ -13,7 +13,7 @@
 import { computed, ref, watch } from 'vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import type { InsuranceChoice, QuoteOption, ShippingQuote } from '@/features/shipping/pos-order/interfaces/pos-order.types'
-import { unavailableProviderText, unavailableProviderTitle } from '@/features/shipping/pos-order/utils/posOrderErrors'
+import { unavailableProviderMessage, unavailableProviderText, unavailableProviderTitle } from '@/features/shipping/pos-order/utils/posOrderErrors'
 import { etaText, optionPurchaseBlockReason } from '@/features/shipping/pos-order/utils/posOrderFormat'
 import { useOrderReselection } from '../composables/useOrderReselection'
 import { providerLabel, readOrderDetail } from '../utils/orderFormat'
@@ -191,6 +191,7 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
           <ul v-if="unavailable.length" class="space-y-1 text-xs text-(--hf-muted)">
             <li v-for="entry in unavailable" :key="`${entry.provider}-${entry.reason}`">
               <span class="font-semibold">{{ unavailableProviderTitle(entry) }}:</span> {{ unavailableProviderText(entry) }}
+              <span v-if="unavailableProviderMessage(entry)" class="block">{{ unavailableProviderMessage(entry) }}</span>
             </li>
           </ul>
           <p v-if="extraCost > 0" class="text-xs font-semibold text-(--hf-warning)" data-testid="reselect-extra-cost">

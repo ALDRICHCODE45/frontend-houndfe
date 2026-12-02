@@ -55,7 +55,10 @@ const canReselect = computed(
     permissions.canUseOrders.value,
 )
 
-const purchaseSale = computed(() => (sale.value ? { id: sale.value.id, order: (sale.value as { order?: unknown }).order } : null))
+const purchaseSale = computed(() => {
+  const value = sale.value as { id: string; customer?: { id?: string } | null; order?: unknown } | undefined
+  return value ? { id: value.id, customer: value.customer ?? null, order: value.order } : null
+})
 const reselectSale = computed(() => {
   const value = sale.value as { id: string; totalCents?: number; shippingChargeCents?: number | null; order?: unknown } | undefined
   return value ? { id: value.id, totalCents: value.totalCents ?? null, shippingChargeCents: value.shippingChargeCents ?? null, order: value.order } : null

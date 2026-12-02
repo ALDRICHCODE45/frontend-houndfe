@@ -85,6 +85,11 @@ export interface ShipmentPickup {
 export interface ShipmentRefund {
   status: 'PENDING' | 'REFUNDED' | 'REJECTED' | (string & {})
   refundedCents: number | null
+  /**
+   * EP audit: days until a PENDING refund reaches the provider balance, when the provider said it
+   * (already counted down by the backend, never below 0); `null` / absent otherwise.
+   */
+  daysRemaining?: number | null
 }
 
 /** Handoff 39 §6: `null` until a cancel is requested; a refused cancel clears it. */

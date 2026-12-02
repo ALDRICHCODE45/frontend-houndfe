@@ -91,17 +91,49 @@ describe('pickup rules (handoff 39 §2, contract §10.6)', () => {
     expect(rules).toMatchObject({ available: true, earliestDate: '2026-12-03', latestDate: '2026-12-06', weekdaysOnly: true, windows: [{ from: '10:00', to: '14:00' }] })
   })
 
-  it('Envíos Perros without rules: from the day after the label (not before today), at most 4 days after, Mon–Fri, 11:00–19:00', () => {
+  // T8 (EP audit): the four documented windows and latest = min(label + 4, today + 3).
+  it('Envíos Perros without rules: day after the label (not before today) … min(label + 4, today + 3), Mon–Fri, the 4 windows', () => {
     // Label 1 dic (Mexico City); today 2 dic → 2 dic … 5 dic.
     expect(pickupRulesFor(ep, null, '2026-12-02')).toMatchObject({
       available: true,
       earliestDate: '2026-12-02',
       latestDate: '2026-12-05',
       weekdaysOnly: true,
-      windows: [{ from: '11:00', to: '19:00' }],
+      windows: [
+        { from: '11:00', to: '16:00' },
+        { from: '12:00', to: '17:00' },
+        { from: '13:00', to: '18:00' },
+        { from: '14:00', to: '19:00' },
+      ],
+      closed: null,
     })
     // Today later than the day after the label.
     expect(pickupRulesFor(ep, null, '2026-12-04')).toMatchObject({ earliestDate: '2026-12-04', latestDate: '2026-12-05' })
+    // Label bought today: never more than 3 days ahead (label + 4 would be 6 dic).
+    expect(pickupRulesFor({ ...ep, purchasedAt: '2026-12-02T18:30:00Z' }, null, '2026-12-02')).toMatchObject({ earliestDate: '2026-12-03', latestDate: '2026-12-05' })
+    // The window passed: closed as expired.
+    expect(pickupRulesFor(ep, null, '2026-12-07')).toMatchObject({ closed: 'expired' })
+  })
+
+  it('closed: shipment rules available=false after a service that had pickup → expired; a service without pickup → not offered', () => {
+    const own = (rules: Record<string, unknown>) => ({ ...ep, pickup: { status: null, date: null, windowFrom: null, windowTo: null, ref: null, rules } })
+    const optionWithPickup = { pickup: { available: true, requiredAtPurchase: false, earliestDate: '2026-11-30', latestDate: '2026-12-03', weekdaysOnly: true, windows: [{ from: '11:00', to: '16:00' }] } }
+    // Paquetexpress past its window: the option had pickup, the label rules no longer.
+    expect(pickupRulesFor(own({ available: false, requiredAtPurchase: false, earliestDate: null, latestDate: null, weekdaysOnly: null, windows: null }), optionWithPickup, '2026-12-08')).toMatchObject({
+      available: false,
+      closed: 'expired',
+    })
+    // The backend still lists dates / windows on an expired rule set.
+    expect(pickupRulesFor(own({ available: false, requiredAtPurchase: false, earliestDate: '2026-12-06', latestDate: '2026-12-05', weekdaysOnly: true, windows: [{ from: '11:00', to: '16:00' }] }), null, '2026-12-08').closed).toBe('expired')
+    // earliestDate > latestDate with available=true (handoff 39 §6.1).
+    expect(pickupRulesFor(own({ available: true, earliestDate: '2026-12-06', latestDate: '2026-12-05', weekdaysOnly: true, windows: [] }), null, '2026-12-06').closed).toBe('expired')
+    // Estafeta / J&T (no pickup at Envíos Perros): available=false, dates and windows null.
+    expect(pickupRulesFor(own({ available: false, requiredAtPurchase: false, earliestDate: null, latestDate: null, weekdaysOnly: null, windows: null }), null, '2026-12-02').closed).toBe('not_offered')
+    expect(pickupRulesFor(own({ available: false, requiredAtPurchase: false, earliestDate: null, latestDate: null, weekdaysOnly: null, windows: null }), { pickup: { available: false } }, '2026-12-02').closed).toBe('not_offered')
+    // «Económica con Recolección»: only at purchase.
+    expect(pickupRulesFor(own({ available: false, requiredAtPurchase: true, earliestDate: null, latestDate: null, weekdaysOnly: null, windows: null }), optionWithPickup, '2026-12-02').closed).toBe('not_offered')
+    // Open rules.
+    expect(pickupRulesFor(own({ available: true, earliestDate: '2026-12-03', latestDate: '2026-12-05', weekdaysOnly: true, windows: [] }), null, '2026-12-02').closed).toBeNull()
   })
 
   it('the option rules keep availability / weekdays / windows, but the dates follow the label', () => {
@@ -110,7 +142,7 @@ describe('pickup rules (handoff 39 §2, contract §10.6)', () => {
   })
 
   it('an option without pickup is not available', () => {
-    expect(pickupRulesFor(ep, { pickup: { available: false, requiredAtPurchase: false } }, '2026-12-02').available).toBe(false)
+    expect(pickupRulesFor(ep, { pickup: { available: false, requiredAtPurchase: false } }, '2026-12-02')).toMatchObject({ available: false, closed: 'not_offered' })
   })
 
   it('Skydropx without rules: only a past date is refused (no latest date, coverage checked by the backend)', () => {
@@ -139,6 +171,35 @@ describe('pickup rules (handoff 39 §2, contract §10.6)', () => {
     expect(isPickupDateAllowed(rules, '2026-12-05')).toBe(false)
     expect(isPickupDateAllowed(rules, '2026-12-07')).toBe(true)
     expect(isPickupDateAllowed(rules, 'not-a-date')).toBe(false)
+  })
+})
+
+describe('refund.daysRemaining (T8, EP audit)', () => {
+  it('a PENDING refund with daysRemaining says «El reembolso llega en ~N días»', () => {
+    const summary = refundSummary({ provider: 'ENVIOS_PERROS', status: 'CANCELLED', refund: { status: 'PENDING', refundedCents: null, daysRemaining: 7 } })!
+    expect(summary.title).toBe('Reembolso al saldo de Envíos Perros pendiente')
+    expect(summary.note).toBe('El reembolso llega en ~7 días.')
+    expect(refundSummary({ provider: 'ENVIOS_PERROS', status: 'CANCELLED', refund: { status: 'PENDING', refundedCents: null, daysRemaining: 1 } })!.note).toBe('El reembolso llega en ~1 día.')
+    expect(refundSummary({ provider: 'ENVIOS_PERROS', status: 'CANCELLED', refund: { status: 'PENDING', refundedCents: null, daysRemaining: 0 } })!.note).toBe('El reembolso debería llegar hoy.')
+  })
+
+  it('null daysRemaining keeps the grace-period note', () => {
+    expect(refundSummary({ provider: 'ENVIOS_PERROS', status: 'CANCELLED', refund: { status: 'PENDING', refundedCents: null, daysRemaining: null } })!.note).toContain('periodo de gracia')
+  })
+})
+
+describe('cancel window (T8, EP audit: CANCEL_WINDOW_EXPIRED)', () => {
+  it('names the last day it could be cancelled (Mexico City calendar date)', () => {
+    expect(cancelErrorMessage('SHIPMENT_NOT_CANCELLABLE', { status: 'PURCHASED', reason: 'CANCEL_WINDOW_EXPIRED', cancellableUntil: '2026-12-04', message: null }, 'ENVIOS_PERROS')).toBe(
+      'Ya pasó el plazo para cancelar esta guía (hasta 4 dic).',
+    )
+  })
+
+  it('without cancellableUntil explains the 3-day rule', () => {
+    expect(cancelErrorMessage('SHIPMENT_NOT_CANCELLABLE', { status: 'PURCHASED', reason: 'CANCEL_WINDOW_EXPIRED' }, 'ENVIOS_PERROS')).toBe(
+      'Ya pasó el plazo para cancelar esta guía: Envíos Perros solo permite cancelar dentro de los 3 días siguientes a la guía.',
+    )
+    expect(cancelErrorStops('SHIPMENT_NOT_CANCELLABLE')).toBe(true)
   })
 })
 

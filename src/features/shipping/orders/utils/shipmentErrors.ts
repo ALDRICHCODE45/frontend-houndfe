@@ -95,6 +95,75 @@ function formatsText(details: Record<string, unknown> | null): string {
   return formats.length ? formats.join(' o ') : 'el formato comprado'
 }
 
+// ─── Label data limits (EP audit 2026-12-02, handoff 37 §2) ───────────────────────────
+//
+// `422 CONTACT_PHONE_INVALID { party, field: 'phone' }` and `422 LABEL_FIELD_INVALID { party, field,
+// rule, limit? }` are checked before the price check, any shipment row and any provider call: nothing
+// is written or bought. They are definite (no held key), so the next «Comprar guía» is a new attempt.
+
+type LabelParty = 'sender' | 'recipient'
+
+function partyOf(details: Record<string, unknown> | null): LabelParty | null {
+  return details?.party === 'sender' || details?.party === 'recipient' ? details.party : null
+}
+
+/** Spanish noun (with its article) and grammatical gender of each address field. */
+const LABEL_FIELDS: Record<string, { noun: string; feminine: boolean }> = {
+  phone: { noun: 'teléfono', feminine: false },
+  street: { noun: 'calle', feminine: true },
+  exteriorNumber: { noun: 'número exterior', feminine: false },
+  interiorNumber: { noun: 'número interior', feminine: false },
+  neighborhood: { noun: 'colonia', feminine: true },
+  postalCode: { noun: 'código postal', feminine: false },
+  zipCode: { noun: 'código postal', feminine: false },
+}
+
+const PARTY_TEXT: Record<LabelParty, string> = { recipient: 'del cliente', sender: 'del origen' }
+const NOTHING_BOUGHT = 'No se compró la guía: corrígelo y vuelve a comprar.'
+
+function labelFieldText(details: Record<string, unknown> | null): string {
+  const party = partyOf(details)
+  const who = party ? PARTY_TEXT[party] : 'de la dirección'
+  const field = typeof details?.field === 'string' ? LABEL_FIELDS[details.field] : undefined
+  if (!field) return party ? `Un dato de la dirección ${who} no es válido para la paquetería.` : 'Un dato de la dirección no es válido para la paquetería.'
+  const subject = `${field.feminine ? 'La' : 'El'} ${field.noun} ${who}`
+  const limit = typeof details?.limit === 'number' && details.limit > 0 ? details.limit : null
+  switch (details?.rule) {
+    case 'MIN_LENGTH':
+      return limit ? `${subject} debe tener al menos ${limit} caracteres.` : `${subject} es demasiado ${field.feminine ? 'corta' : 'corto'}.`
+    case 'MAX_LENGTH':
+      return `${subject} es demasiado ${field.feminine ? 'larga' : 'largo'}${limit ? ` (máx. ${limit})` : ''}.`
+    case 'FORMAT':
+      return field.noun === 'código postal' ? `${subject} no es válido (5 dígitos).` : `${subject} no tiene un formato válido.`
+    default:
+      return `${subject} no es válid${field.feminine ? 'a' : 'o'} para la paquetería.`
+  }
+}
+
+/**
+ * Where the cashier fixes a label data error: `customer` (the customer's address / phone) for the
+ * recipient, `origin` (Envíos → Origen) for the sender, `null` for any other error.
+ */
+export function labelDataFix(code: string, details: Record<string, unknown> | null): 'customer' | 'origin' | null {
+  if (code !== 'CONTACT_PHONE_INVALID' && code !== 'LABEL_FIELD_INVALID') return null
+  const party = partyOf(details)
+  return party === 'recipient' ? 'customer' : party === 'sender' ? 'origin' : null
+}
+
+/** Provider texts are capped by the backend at 300 characters; the UI keeps the same bound. */
+const PROVIDER_TEXT_MAX = 300
+const VERBATIM_CODES: ReadonlySet<string> = new Set(['PROVIDER_ERROR', 'PROVIDER_VALIDATION'])
+
+/**
+ * EP audit: `PROVIDER_ERROR` / `PROVIDER_VALIDATION` carry the provider text verbatim in
+ * `details.message` (Spanish from Envíos Perros, may be `null`). Shown under the Spanish summary.
+ */
+export function providerVerbatim(code: string, details: Record<string, unknown> | null): string | null {
+  if (!VERBATIM_CODES.has(code)) return null
+  const message = typeof details?.message === 'string' ? details.message.trim() : ''
+  return message ? message.slice(0, PROVIDER_TEXT_MAX) : null
+}
+
 /** 202 PURCHASE_UNKNOWN (handoff 37 §2.1 / L18), verbatim in the purchase dialog and the order block. */
 export const PURCHASE_UNKNOWN_MESSAGE = 'No pudimos confirmar si la guía se generó. No la vuelvas a generar: la estamos verificando.'
 
@@ -169,12 +238,16 @@ export function purchaseErrorMessage(code: string, details: Record<string, unkno
       return `${providerText(details, 'Esta paquetería')} solo acepta ${formatsText(details)} para esta guía.`
     case 'PROVIDER_INSUFFICIENT_BALANCE':
       return `No hay saldo suficiente en el saldo de ${providerText(details, 'la paquetería')}. Recarga la cuenta y vuelve a intentar.`
-    case 'PROVIDER_VALIDATION': {
-      const message = typeof details?.message === 'string' && details.message.trim() ? details.message.trim() : null
-      return message
-        ? `${providerText(details)} rechazó los datos: ${message}`
-        : `${providerText(details)} rechazó los datos de la guía. Revisa la dirección y el contacto.`
+    case 'CONTACT_PHONE_INVALID': {
+      const party = partyOf(details)
+      const who = party ? PARTY_TEXT[party] : 'de contacto'
+      return `El teléfono ${who} debe tener 10 dígitos. ${NOTHING_BOUGHT}`
     }
+    case 'LABEL_FIELD_INVALID':
+      return `${labelFieldText(details)} ${NOTHING_BOUGHT}`
+    // The provider text (providerVerbatim) is shown under this summary, never inside it.
+    case 'PROVIDER_VALIDATION':
+      return `${providerText(details)} rechazó los datos de la guía. Revisa la dirección y el contacto.`
     case 'PROVIDER_ERROR':
       return `${providerText(details)} respondió con un error. No se compró la guía: usa «Reintentar».`
     case 'PROVIDER_NOT_CONNECTED':
@@ -303,6 +376,13 @@ export function cancelErrorMessage(code: string, details: Record<string, unknown
           return message ? `${name} rechazó la cancelación: ${message}` : `${name} rechazó la cancelación.`
         case 'CANCELLATIONS_DISABLED':
           return `La cuenta de ${name} no tiene habilitadas las cancelaciones. Actívalas en su panel o pide ayuda a la paquetería.`
+        case 'CANCEL_WINDOW_EXPIRED': {
+          // EP audit: `cancellableUntil` = the last Mexico City calendar day it could be cancelled.
+          const until = dateText(details?.cancellableUntil)
+          return until
+            ? `Ya pasó el plazo para cancelar esta guía (hasta ${until}).`
+            : `Ya pasó el plazo para cancelar esta guía: ${name} solo permite cancelar dentro de los 3 días siguientes a la guía.`
+        }
         case 'NOT_PURCHASED':
           return 'Esta guía no está comprada (compra en curso, incierta o fallida): no hay nada que cancelar. Actualizamos el pedido.'
         case 'ALREADY_CANCELLED':
@@ -381,8 +461,9 @@ export function pickupErrorMessage(code: string, details: Record<string, unknown
       return details?.status === 'CANCEL_REQUESTED'
         ? 'La guía tiene una cancelación en curso: no se puede pedir recolección.'
         : 'La guía ya no está activa para pedir recolección. Actualizamos el pedido.'
+    // The provider text (providerVerbatim) is shown under this summary.
     case 'PROVIDER_VALIDATION':
-      return message ? `${providerText(details, name)} rechazó la solicitud: ${message}` : `${providerText(details, name)} rechazó la solicitud.`
+      return `${providerText(details, name)} rechazó la solicitud.`
     case 'PROVIDER_ERROR':
       return `${providerText(details, name)} respondió con un error. No se pidió la recolección: puedes intentarlo de nuevo con «Pedir recolección».`
     case 'PROVIDER_NOT_CONNECTED':

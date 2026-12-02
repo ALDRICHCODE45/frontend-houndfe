@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { computed, reactive, ref } from 'vue'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { mountWithUApp } from '@/test/mountWithUApp'
 import LabelPurchaseDialog from '../LabelPurchaseDialog.vue'
 
@@ -29,6 +30,21 @@ const origin = ref<Record<string, unknown> | null>({ defaultSatProductCode: '101
 vi.mock('@/features/shipping/shipping-settings/composables/useShippingOrigin', () => ({
   useShippingOrigin: () => ({ query: { data: computed(() => ({ configured: true, origin: origin.value })) } }),
 }))
+const perms = vi.hoisted(() => ({ editCustomer: true, editOrigin: true }))
+vi.mock('@/features/shipping/pos-order/composables/usePosOrderPermissions', async () => {
+  const { computed } = await import('vue')
+  return {
+    usePosOrderPermissions: () => ({
+      canUseOrders: computed(() => true),
+      canAdjustCharge: computed(() => false),
+      canReadShipment: computed(() => true),
+      canEditCustomerAddress: computed(() => perms.editCustomer),
+      canEditShippingOrigin: computed(() => perms.editOrigin),
+      canCreateShipment: computed(() => true),
+      canManageShipment: computed(() => false),
+    }),
+  }
+})
 const commodities = vi.hoisted(() => vi.fn())
 vi.mock('@/features/shipping/shipping-providers/api/shippingProviders.api', () => ({
   shippingProvidersApi: { getInsuranceCommodities: commodities },
@@ -64,12 +80,24 @@ function sale(o: unknown = order()) {
 
 const bought = { id: 'shp-1', status: 'PURCHASED', provider: 'ENVIOS_PERROS', carrier: 'Estafeta', service: 'Terrestre', trackingNumber: '0010000000112720015435', labelFormat: 'thermal_4x6', insurance: null }
 
-function mountDialog(props: Record<string, unknown> = {}) {
+function makeRouter(): Router {
+  const page = { template: '<div />' }
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', component: page },
+      { path: '/pos/customers/:id', name: 'pos-customer-detail', component: page },
+      { path: '/sistema/envios', name: 'sistema-shipping', component: page },
+    ],
+  })
+}
+
+function mountDialog(props: Record<string, unknown> = {}, router?: Router) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return mountWithUApp(LabelPurchaseDialog, {
     props: { open: true, sale: sale(), ...props },
     attachTo: document.body,
-    global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+    global: { plugins: router ? [[VueQueryPlugin, { queryClient }], router] : [[VueQueryPlugin, { queryClient }]] },
   })
 }
 
@@ -92,6 +120,8 @@ beforeEach(() => {
   localStorage.clear()
   document.body.innerHTML = ''
   origin.value = { defaultSatProductCode: '10121800', defaultSatUnitCode: 'H87', defaultSkydropxPackageType: '4G' }
+  perms.editCustomer = true
+  perms.editOrigin = true
 })
 
 describe('LabelPurchaseDialog — form', () => {
@@ -352,5 +382,100 @@ describe('LabelPurchaseDialog — results', () => {
     await flushPromises()
     await click('label-purchase-confirm')
     expect(q('label-purchase-error').textContent).toContain('Este ambiente no puede comprar guías reales')
+  })
+})
+
+// T8 (EP audit, handoff 37 §2 label limits): checked before any provider call; nothing written or bought.
+describe('LabelPurchaseDialog — label data errors (T8)', () => {
+  const saleWithCustomer = () => ({ ...sale(), customer: { id: 'cus-9', name: 'Ana' } })
+
+  it('CONTACT_PHONE_INVALID recipient: names who and what, and «Corregir datos del cliente» opens the customer page', async () => {
+    api.purchase.mockRejectedValueOnce(httpError(422, { code: 'CONTACT_PHONE_INVALID', details: { party: 'recipient', field: 'phone' } }))
+    const router = makeRouter()
+    const wrapper = mountDialog({ sale: saleWithCustomer() }, router)
+    await flushPromises()
+    await click('label-purchase-confirm')
+    expect(q('label-purchase-error').textContent).toContain('El teléfono del cliente debe tener 10 dígitos.')
+    expect(q('label-fix-origin')).toBeNull()
+    await click('label-fix-customer')
+    expect(router.currentRoute.value.name).toBe('pos-customer-detail')
+    expect(router.currentRoute.value.params.id).toBe('cus-9')
+    expect(router.currentRoute.value.query.tab).toBe('datos')
+    expect(wrapper.emitted('update:open')?.slice(-1)[0]).toEqual([false])
+  })
+
+  it('LABEL_FIELD_INVALID sender: «La colonia del origen es demasiado larga (máx. 35)» and a link to Envíos → Origen', async () => {
+    api.purchase.mockRejectedValueOnce(httpError(422, { code: 'LABEL_FIELD_INVALID', details: { party: 'sender', field: 'neighborhood', rule: 'MAX_LENGTH', limit: 35 } }))
+    const router = makeRouter()
+    mountDialog({}, router)
+    await flushPromises()
+    await click('label-purchase-confirm')
+    expect(q('label-purchase-error').textContent).toContain('La colonia del origen es demasiado larga (máx. 35).')
+    expect(q('label-fix-customer')).toBeNull()
+    await click('label-fix-origin')
+    expect(router.currentRoute.value.name).toBe('sistema-shipping')
+    expect(router.currentRoute.value.query.tab).toBe('origen')
+  })
+
+  it('no link without the permission (or without the customer id); the message still says what to fix', async () => {
+    perms.editCustomer = false
+    perms.editOrigin = false
+    api.purchase
+      .mockRejectedValueOnce(httpError(422, { code: 'LABEL_FIELD_INVALID', details: { party: 'recipient', field: 'street', rule: 'MIN_LENGTH', limit: 3 } }))
+      .mockRejectedValueOnce(httpError(422, { code: 'CONTACT_PHONE_INVALID', details: { party: 'sender', field: 'phone' } }))
+    mountDialog({ sale: saleWithCustomer() }, makeRouter())
+    await flushPromises()
+    await click('label-purchase-confirm')
+    expect(q('label-purchase-error').textContent).toContain('La calle del cliente debe tener al menos 3 caracteres.')
+    expect(q('label-fix-customer')).toBeNull()
+    await click('label-purchase-confirm')
+    expect(q('label-purchase-error').textContent).toContain('El teléfono del origen debe tener 10 dígitos.')
+    expect(q('label-fix-origin')).toBeNull()
+
+    perms.editCustomer = true
+    document.body.innerHTML = ''
+    api.purchase.mockRejectedValueOnce(httpError(422, { code: 'CONTACT_PHONE_INVALID', details: { party: 'recipient', field: 'phone' } }))
+    mountDialog({}, makeRouter()) // sale without customer
+    await flushPromises()
+    await click('label-purchase-confirm')
+    expect(q('label-fix-customer')).toBeNull()
+  })
+
+  it('is definite: the form stays editable and the next «Comprar guía» is a new attempt (fresh key)', async () => {
+    api.purchase
+      .mockRejectedValueOnce(httpError(422, { code: 'CONTACT_PHONE_INVALID', details: { party: 'recipient', field: 'phone' } }))
+      .mockResolvedValueOnce({ httpStatus: 201, shipment: bought })
+    mountDialog({ sale: saleWithCustomer() }, makeRouter())
+    await flushPromises()
+    await click('label-purchase-confirm')
+    expect(q('label-purchase-retry')).toBeNull()
+    expect(q<HTMLInputElement>('carta-porte-product').disabled).toBe(false)
+    expect(q('label-purchase-confirm').textContent).toContain('Comprar guía')
+    await click('label-purchase-confirm')
+    expect(api.purchase.mock.calls.map((c) => c[2])).toEqual(['key-1', 'key-2'])
+  })
+})
+
+// T8 (EP audit): the provider text arrives verbatim in `message`; shown under the Spanish summary.
+describe('LabelPurchaseDialog — provider text (T8)', () => {
+  it.each([
+    [502, 'PROVIDER_ERROR'],
+    [422, 'PROVIDER_VALIDATION'],
+  ])('%i %s shows the provider text under the summary', async (status, code) => {
+    api.purchase.mockRejectedValueOnce(httpError(status, { code, details: { provider: 'ENVIOS_PERROS', message: 'El campo peso del paquete debe ser de al menos 1.' } }))
+    mountDialog()
+    await flushPromises()
+    await click('label-purchase-confirm')
+    expect(q('label-purchase-error').textContent).toContain('Envíos Perros')
+    expect(q('label-purchase-provider-text').textContent).toContain('El campo peso del paquete debe ser de al menos 1.')
+  })
+
+  it('without provider text there is no extra line', async () => {
+    api.purchase.mockRejectedValueOnce(httpError(502, { code: 'PROVIDER_ERROR', details: { provider: 'SKYDROPX', message: null } }))
+    mountDialog()
+    await flushPromises()
+    await click('label-purchase-confirm')
+    expect(q('label-purchase-error')).toBeTruthy()
+    expect(q('label-purchase-provider-text')).toBeNull()
   })
 })

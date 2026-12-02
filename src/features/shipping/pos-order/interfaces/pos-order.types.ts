@@ -116,8 +116,11 @@ export interface UnavailableProvider {
   /** NEIGHBORHOOD_NOT_RECOGNIZED only. */
   neighborhood?: string | null
   suggestions?: string[] | null
-  /** NO_RATES only. */
-  details?: { rejections?: NoRatesRejection[] | null } | null
+  /**
+   * NO_RATES: `rejections`. PROVIDER_ERROR (EP audit): `{ status, message }` with the provider's
+   * own text verbatim when it sent one.
+   */
+  details?: { rejections?: NoRatesRejection[] | null; status?: number | null; message?: string | null } | null
 }
 
 export interface ShippingQuote {

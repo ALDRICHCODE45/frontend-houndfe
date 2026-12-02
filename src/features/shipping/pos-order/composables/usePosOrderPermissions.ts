@@ -5,6 +5,7 @@
 //   update:Customer        — correcting the colonia of the customer address
 //   create:Shipment        — buy labels; with update:Sale, re-select a charged order's rate (handoff 37 §2.6)
 //   manage:Shipment        — reconcile an uncertain purchase (the backend `reconcile` action already says so)
+//   update:ShippingSettings — fix the shipping origin (Envíos → Origen) after a label data error (T8)
 import { computed } from 'vue'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import type { AppAction, AppSubject } from '@/features/auth/interfaces/auth.types'
@@ -27,5 +28,6 @@ export function usePosOrderPermissions() {
     canEditCustomerAddress: computed(() => safeUserCan('update', 'Customer')),
     canCreateShipment: computed(() => safeUserCan('create', 'Shipment')),
     canManageShipment: computed(() => safeUserCan('manage', 'Shipment')),
+    canEditShippingOrigin: computed(() => safeUserCan('update', 'ShippingSettings')),
   }
 }

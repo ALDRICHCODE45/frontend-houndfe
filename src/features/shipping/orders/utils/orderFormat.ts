@@ -307,7 +307,7 @@ const ShipmentSchema = z.object({
       rules: lenient(PickupRulesSchema).optional(),
     }),
   ).optional(),
-  refund: lenient(z.object({ status: z.string(), refundedCents: nullableNumber })).optional(),
+  refund: lenient(z.object({ status: z.string(), refundedCents: nullableNumber, daysRemaining: nullableNumber })).optional(),
   cancellation: lenient(
     z.object({ reason: nullableString, userId: nullableString, requestedAt: nullableString, cancelledAt: nullableString }),
   ).optional(),

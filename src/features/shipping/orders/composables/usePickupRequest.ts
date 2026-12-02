@@ -4,7 +4,7 @@ import { saleQueryKeys } from '@/core/shared/constants/query-keys'
 import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
 import { shipmentsApi } from '../api/shipments.api'
 import type { PickupRequestPayload, PickupRequestResponse, PickupWindow, Shipment } from '../interfaces/shipments.types'
-import { pickupErrorMessage, pickupErrorStops } from '../utils/shipmentErrors'
+import { pickupErrorMessage, pickupErrorStops, providerVerbatim } from '../utils/shipmentErrors'
 import { useHeldAttempt, type AttemptOutcome } from './useHeldAttempt'
 
 export interface PickupOfferedRange {
@@ -18,7 +18,16 @@ export type PickupRequestResult =
   | { kind: 'requested'; shipment: Shipment }
   /** 202 `pickup.status: UNKNOWN`: never retried; check the provider panel. */
   | { kind: 'unknown'; shipment: Shipment }
-  | { kind: 'error'; code: string; message: string; uncertain: boolean; stop: boolean; range?: PickupOfferedRange }
+  | {
+      kind: 'error'
+      code: string
+      message: string
+      /** EP audit: the provider text of PROVIDER_ERROR / PROVIDER_VALIDATION, shown under `message`. */
+      providerText?: string | null
+      uncertain: boolean
+      stop: boolean
+      range?: PickupOfferedRange
+    }
   | { kind: 'pending' }
 
 function offeredRange(details: Record<string, unknown> | null): PickupOfferedRange {
@@ -60,7 +69,14 @@ export function usePickupRequest(saleId: MaybeRefOrGetter<string>) {
       return httpStatus === 202 ? { kind: 'unknown', shipment } : { kind: 'requested', shipment }
     }
     const { code, details, uncertain } = outcome.error
-    const result: PickupRequestResult = { kind: 'error', code, message: pickupErrorMessage(code, details, provider), uncertain, stop: pickupErrorStops(code) }
+    const result: PickupRequestResult = {
+      kind: 'error',
+      code,
+      message: pickupErrorMessage(code, details, provider),
+      providerText: providerVerbatim(code, details),
+      uncertain,
+      stop: pickupErrorStops(code),
+    }
     if (code === 'PICKUP_DATE_OUT_OF_RANGE') result.range = offeredRange(details)
     return result
   }

@@ -18,13 +18,16 @@
  * pickup was asked, even uncertain) and «Cancelar guía» (backend `cancel_label`, last and red); the
  * pickup status; the cancel progression CANCEL_REQUESTED → CANCELLED with the refund to the provider
  * balance. A cancelled label stays visible (history + refund) until the order buys another one.
+ *
+ * T8 (EP audit): «Pedir recolección» is hidden when the label's own pickup rules are closed (expired
+ * → a short note; a service without pickup → nothing); a pending refund shows `daysRemaining`.
  */
 import { computed, ref, useId, watch } from 'vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { useShipmentDocuments } from '../composables/useShipmentDocuments'
 import { useTrackingRefresh } from '../composables/useTrackingRefresh'
 import type { Shipment } from '../interfaces/shipments.types'
-import { providerLabel } from '../utils/orderFormat'
+import { businessToday, providerLabel } from '../utils/orderFormat'
 import { PURCHASE_UNKNOWN_MESSAGE, purchaseErrorMessage } from '../utils/shipmentErrors'
 import {
   estimatedDeliveryText,
@@ -40,7 +43,7 @@ import {
   trackingStaleText,
   trackingTimeline,
 } from '../utils/shipmentFormat'
-import { cancellationSummary, pickupAlreadyAsked, pickupSummary, refundSummary } from '../utils/shipmentLifecycle'
+import { cancellationSummary, pickupAlreadyAsked, pickupRulesFor, pickupSummary, refundSummary } from '../utils/shipmentLifecycle'
 
 const props = defineProps<{
   shipment: Shipment
@@ -75,8 +78,16 @@ const startedAt = computed(() => trackingDateTime(props.shipment.createdAt))
 
 // ─── Pickup / cancel (handoff 39) ─────────────────────────────────────────────────
 
+/**
+ * T8 (EP audit): the label's own `pickup.rules` (recomputed by the backend from the purchase date)
+ * may say no pickup can be asked any more; the `request_pickup` action does not know them.
+ */
+const pickupClosed = computed(() => (props.shipment.pickup?.rules ? pickupRulesFor(props.shipment, null, businessToday()).closed ?? null : null))
 const canRequestPickup = computed(
-  () => bought.value && props.actions.includes('request_pickup') && !pickupAlreadyAsked(props.shipment.pickup),
+  () => bought.value && props.actions.includes('request_pickup') && !pickupAlreadyAsked(props.shipment.pickup) && pickupClosed.value === null,
+)
+const pickupExpired = computed(
+  () => bought.value && props.actions.includes('request_pickup') && !pickupAlreadyAsked(props.shipment.pickup) && pickupClosed.value === 'expired',
 )
 /** Never offered while a cancel is already out (CANCEL_REQUESTED): `refresh_tracking` reconciles it. */
 const canCancelLabel = computed(
@@ -234,6 +245,9 @@ async function downloadPolicy() {
         <UIcon :name="pickupInfo.tone === 'warning' ? 'i-lucide-circle-help' : 'i-lucide-calendar-check'" class="size-5 shrink-0" aria-hidden="true" />
         <p class="min-w-0 flex-1 text-sm">{{ pickupInfo.text }}</p>
       </div>
+      <p v-if="pickupExpired" class="text-xs text-(--hf-muted)" data-testid="shipment-pickup-expired">
+        El plazo para pedir recolección ya venció. Lleva el paquete a una sucursal de la paquetería.
+      </p>
       <div v-if="canReprint || hasPolicy || canRefresh || canRequestPickup || canCancelLabel" class="order-shipment__actions">
         <UButton
           v-if="canReprint"

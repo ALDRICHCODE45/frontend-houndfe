@@ -80,6 +80,18 @@ describe('usePickupRequest', () => {
     expect(keysSent()).toEqual(['key-1', 'key-2'])
   })
 
+  // T8 (EP audit): provider text apart from the Spanish summary.
+  it.each([
+    [502, 'PROVIDER_ERROR'],
+    [422, 'PROVIDER_VALIDATION'],
+  ])('%i %s with provider text: providerText carries it verbatim', async (status, code) => {
+    api.requestPickup.mockRejectedValueOnce(httpError(status, { code, details: { provider: 'ENVIOS_PERROS', message: 'La fecha de recolección debe estar entre…' } }))
+    const { composable } = setup()
+    const result = await composable.request(shipment, body)
+    expect(result).toMatchObject({ kind: 'error', code, uncertain: false, providerText: 'La fecha de recolección debe estar entre…' })
+    expect((result as { message: string }).message).not.toContain('La fecha de recolección debe estar entre')
+  })
+
   it('422 PICKUP_DATE_OUT_OF_RANGE returns the offered dates and windows', async () => {
     api.requestPickup.mockRejectedValue(
       httpError(422, { code: 'PICKUP_DATE_OUT_OF_RANGE', details: { earliestDate: '2026-12-04', latestDate: '2026-12-08', windows: [{ from: '11:00', to: '19:00' }] } }),

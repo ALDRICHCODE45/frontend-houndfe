@@ -192,6 +192,20 @@ export function noRatesRejections(entry: UnavailableProvider): string[] {
   )
 }
 
+const PROVIDER_TEXT_MAX = 300
+
+/**
+ * EP audit (handoff 35 §3): an unavailable provider may carry `details: { status, message }` with
+ * the provider's text verbatim (e.g. an Envíos Perros 422). Shown under the Spanish summary.
+ * NO_RATES lists its rejections instead.
+ */
+export function unavailableProviderMessage(entry: UnavailableProvider): string | null {
+  if (entry.reason === 'NO_RATES') return null
+  const message = asRecord(entry.details)?.message
+  const text = typeof message === 'string' ? message.trim() : ''
+  return text ? text.slice(0, PROVIDER_TEXT_MAX) : null
+}
+
 export function unavailableProviderText(entry: UnavailableProvider): string {
   if (entry.reason === 'NEIGHBORHOOD_NOT_RECOGNIZED') {
     return entry.neighborhood ? `No reconoce la colonia «${entry.neighborhood}».` : 'No reconoce la colonia de la dirección.'

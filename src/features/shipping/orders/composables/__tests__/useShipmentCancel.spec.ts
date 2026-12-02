@@ -139,6 +139,27 @@ describe('useShipmentCancel — Idempotency-Key', () => {
 })
 
 describe('useShipmentCancel — errors', () => {
+  // T8 (EP audit): the provider text travels apart from the Spanish summary; the key rule is unchanged.
+  it('502 PROVIDER_ERROR with provider text: providerText carries it verbatim, still definite', async () => {
+    api.cancel.mockRejectedValueOnce(httpError(502, { code: 'PROVIDER_ERROR', details: { provider: 'ENVIOS_PERROS', message: 'Servicio no disponible' } }))
+    const { composable } = setup()
+    const result = await composable.cancel(shipment, 'Motivo válido')
+    expect(result).toMatchObject({ kind: 'error', code: 'PROVIDER_ERROR', uncertain: false, providerText: 'Servicio no disponible' })
+    expect((result as { message: string }).message).not.toContain('Servicio no disponible')
+    expect(composable.uncertain.value).toBe(false)
+  })
+
+  it('409 CANCEL_WINDOW_EXPIRED names the last day and stops', async () => {
+    api.cancel.mockRejectedValueOnce(httpError(409, { code: 'SHIPMENT_NOT_CANCELLABLE', details: { status: 'PURCHASED', reason: 'CANCEL_WINDOW_EXPIRED', cancellableUntil: '2026-12-04', message: null } }))
+    const { composable } = setup()
+    expect(await composable.cancel(shipment, 'Motivo válido')).toMatchObject({
+      kind: 'error',
+      stop: true,
+      message: 'Ya pasó el plazo para cancelar esta guía (hasta 4 dic).',
+      providerText: null,
+    })
+  })
+
   it.each([
     ['IN_TRANSIT', 'ya no se puede cancelar'],
     ['PROVIDER_REFUSED', 'Skydropx rechazó la cancelación: Paquete recolectado'],

@@ -185,6 +185,28 @@ describe('ShipmentCancelDialog', () => {
     expect(q<HTMLButtonElement>('cancel-label-confirm')!.disabled).toBe(true)
   })
 
+  // T8 (EP audit): provider text verbatim under the Spanish summary.
+  it('PROVIDER_ERROR with provider text shows it under the summary', async () => {
+    cancelApi.cancel.mockResolvedValue({
+      kind: 'error', code: 'PROVIDER_ERROR', message: 'Envíos Perros respondió con un error. No se canceló la guía.', providerText: 'Servicio no disponible momentáneamente', uncertain: false, stop: false,
+    })
+    mountDialog()
+    await flushPromises()
+    await type('cancel-label-reason', 'Motivo válido')
+    await click('cancel-label-confirm')
+    expect(q('cancel-label-error')!.textContent).toContain('No se canceló la guía')
+    expect(q('cancel-label-provider-text')!.textContent).toContain('Servicio no disponible momentáneamente')
+  })
+
+  it('CANCELLED with refund.daysRemaining: «El reembolso llega en ~N días»', async () => {
+    cancelApi.cancel.mockResolvedValue({ kind: 'cancelled', shipment: { ...purchased, status: 'CANCELLED', refund: { status: 'PENDING', refundedCents: null, daysRemaining: 7 } } })
+    mountDialog()
+    await flushPromises()
+    await type('cancel-label-reason', 'Motivo válido')
+    await click('cancel-label-confirm')
+    expect(q('cancel-label-done')!.textContent).toContain('El reembolso llega en ~7 días.')
+  })
+
   it('a refusal (SHIPMENT_NOT_CANCELLABLE) shows the message and hides the confirm', async () => {
     cancelApi.cancel.mockResolvedValue({ kind: 'error', code: 'SHIPMENT_NOT_CANCELLABLE', message: 'Envíos Perros rechazó la cancelación: Ya recolectado', uncertain: false, stop: true })
     mountDialog()
@@ -210,7 +232,7 @@ describe('PickupRequestDialog', () => {
     await flushPromises()
   }
 
-  it('Envíos Perros: only the allowed weekdays (day after the label … 4 days, Mon–Fri) and the 11–19 window', async () => {
+  it('Envíos Perros: only the allowed weekdays (day after the label … min(label + 4, today + 3), Mon–Fri) and the rule windows', async () => {
     pickupApi.request.mockResolvedValue({ kind: 'requested', shipment: { ...purchased, status: 'PICKUP_REQUESTED', pickup: { status: 'REQUESTED', date: '2026-12-03', windowFrom: '11:00', windowTo: '16:00', ref: 'F-9' } } })
     mountDialog()
     await flushPromises()
@@ -223,19 +245,60 @@ describe('PickupRequestDialog', () => {
     expect(q<HTMLButtonElement>('pickup-confirm')!.disabled).toBe(true)
 
     await click('pickup-date-2026-12-03')
-    await click('pickup-window-0')
+    await click('pickup-window-2')
     await click('pickup-confirm')
-    expect(pickupApi.request).toHaveBeenCalledWith(expect.objectContaining({ id: 'shp-1' }), { date: '2026-12-03', windowFrom: '11:00', windowTo: '19:00' })
+    expect(pickupApi.request).toHaveBeenCalledWith(expect.objectContaining({ id: 'shp-1' }), { date: '2026-12-03', windowFrom: '13:00', windowTo: '18:00' })
     expect(q('pickup-done')!.textContent).toContain('Recolección pedida: 3 dic, 11:00 a 16:00. Folio F-9.')
   })
 
-  it('without a window preference sends only the date', async () => {
+  // T8 (EP audit): the requested window must fit one of the rule windows; no free / «Sin preferencia» choice.
+  it('offers only the rule windows (11–16, 12–17, 13–18, 14–19), the first preselected', async () => {
     pickupApi.request.mockResolvedValue({ kind: 'requested', shipment: purchased })
     mountDialog()
     await flushPromises()
+    expect(q('pickup-window-none')).toBeNull()
+    const windows = Array.from(document.body.querySelectorAll('[data-testid^="pickup-window-"]')).map((el) => el.textContent?.trim())
+    expect(windows).toEqual(['11:00 a 16:00', '12:00 a 17:00', '13:00 a 18:00', '14:00 a 19:00'])
+    expect(q('pickup-window-0')!.getAttribute('aria-checked')).toBe('true')
     await click('pickup-date-2026-12-02')
     await click('pickup-confirm')
-    expect(pickupApi.request).toHaveBeenCalledWith(expect.anything(), { date: '2026-12-02' })
+    expect(pickupApi.request).toHaveBeenCalledWith(expect.anything(), { date: '2026-12-02', windowFrom: '11:00', windowTo: '16:00' })
+  })
+
+  it('Skydropx without rule windows sends only the date (the coverage decides)', async () => {
+    pickupApi.request.mockResolvedValue({ kind: 'requested', shipment: purchased })
+    const wrapper = mountDialog({ ...purchased, provider: 'SKYDROPX' })
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid^="pickup-window-"]')).toBeNull()
+    await pickDate(wrapper, '2026-12-03')
+    await click('pickup-confirm')
+    expect(pickupApi.request).toHaveBeenCalledWith(expect.anything(), { date: '2026-12-03' })
+  })
+
+  it('label rules available=false after a service with pickup: «El plazo para pedir recolección ya venció», no request button', async () => {
+    const expiredRules = { status: null, date: null, windowFrom: null, windowTo: null, ref: null, rules: { available: false, requiredAtPurchase: false, earliestDate: null, latestDate: null, weekdaysOnly: null, windows: null } }
+    mountDialog({ ...purchased, carrier: 'Paquetexpress', pickup: expiredRules }, { pickup: { available: true, requiredAtPurchase: false, weekdaysOnly: true, windows: [{ from: '11:00', to: '16:00' }] } })
+    await flushPromises()
+    expect(q('pickup-expired')!.textContent).toContain('El plazo para pedir recolección ya venció')
+    expect(q('pickup-not-available')).toBeNull()
+    expect(q('pickup-confirm')).toBeNull()
+    expect(q('pickup-close')).toBeTruthy()
+  })
+
+  it('the Envíos Perros window passed (earliest > latest): the same expired message', async () => {
+    vi.setSystemTime(new Date('2026-12-08T18:00:00Z'))
+    mountDialog()
+    await flushPromises()
+    expect(q('pickup-expired')!.textContent).toContain('El plazo para pedir recolección ya venció')
+    expect(q('pickup-confirm')).toBeNull()
+  })
+
+  it('J&T / Estafeta (rules available=false, nothing else): no pickup service, no request button', async () => {
+    const none = { status: null, date: null, windowFrom: null, windowTo: null, ref: null, rules: { available: false, requiredAtPurchase: false, earliestDate: null, latestDate: null, weekdaysOnly: null, windows: null } }
+    mountDialog({ ...purchased, carrier: 'J&T', pickup: none })
+    await flushPromises()
+    expect(q('pickup-not-available')).toBeTruthy()
+    expect(q('pickup-confirm')).toBeNull()
   })
 
   it('Skydropx: a free date from today on; a past date cannot be sent', async () => {
@@ -338,6 +401,24 @@ describe('OrderShipmentPanel — cancel / pickup / polish', () => {
     expect(unknown.find('[data-testid="shipment-request-pickup"]').exists()).toBe(false)
   })
 
+  it('refund.daysRemaining in the label panel', () => {
+    const wrapper = mountPanel({ ...purchased, status: 'CANCELLED', labelUrl: null, refund: { status: 'PENDING', refundedCents: null, daysRemaining: 3 } })
+    expect(wrapper.get('[data-testid="shipment-refund"]').text()).toContain('Reembolso al saldo de Envíos Perros pendiente')
+    expect(wrapper.get('[data-testid="shipment-cancellation"]').text()).toContain('El reembolso llega en ~3 días.')
+  })
+
+  it('label pickup rules closed: no «Pedir recolección»; expired says so', () => {
+    const rules = (r: Record<string, unknown>) => ({ ...purchased, pickup: { status: null, date: null, windowFrom: null, windowTo: null, ref: null, rules: r } })
+    const expired = mountPanel(rules({ available: true, earliestDate: '2026-12-06', latestDate: '2026-12-05', weekdaysOnly: true, windows: [] }), ['request_pickup'])
+    expect(expired.find('[data-testid="shipment-request-pickup"]').exists()).toBe(false)
+    expect(expired.get('[data-testid="shipment-pickup-expired"]').text()).toContain('El plazo para pedir recolección ya venció')
+    const noService = mountPanel(rules({ available: false, requiredAtPurchase: false, earliestDate: null, latestDate: null, weekdaysOnly: null, windows: null }), ['request_pickup'])
+    expect(noService.find('[data-testid="shipment-request-pickup"]').exists()).toBe(false)
+    expect(noService.find('[data-testid="shipment-pickup-expired"]').exists()).toBe(false)
+    const open = mountPanel(rules({ available: true, earliestDate: '2026-12-03', latestDate: '2026-12-05', weekdaysOnly: true, windows: [] }), ['request_pickup'])
+    expect(open.find('[data-testid="shipment-request-pickup"]').exists()).toBe(true)
+  })
+
   it('lastTrackedAt reads «Actualizado hace …»', () => {
     const wrapper = mountPanel({ ...purchased, lastTrackedAt: '2026-12-02T17:30:00Z' }, ['refresh_tracking'])
     expect(wrapper.get('[data-testid="tracking-checked"]').text()).toBe('Actualizado hace 30 min')
@@ -391,6 +472,12 @@ describe('SaleOrderBlock — cancel / pickup wiring', () => {
     await wrapper.get('[data-testid="shipment-request-pickup"]').trigger('click')
     expect(wrapper.get('[data-testid="pickup-dialog-stub"]').attributes('data-open')).toBe('true')
     expect(wrapper.get('[data-testid="pickup-dialog-stub"]').attributes('data-provider')).toBe('ENVIOS_PERROS')
+  })
+
+  it('the sale read keeps refund.daysRemaining (decoder)', () => {
+    const cancelledOrder = { ...carrierOrder, actions: [], shipments: [{ ...purchased, status: 'CANCELLED', labelUrl: null, refund: { status: 'PENDING', refundedCents: null, daysRemaining: 5 } }] }
+    const wrapper = mountWithUApp(SaleOrderBlock, { props: { sale: { ...sale, order: cancelledOrder } }, global: { stubs } })
+    expect(wrapper.get('[data-testid="shipment-cancellation"]').text()).toContain('El reembolso llega en ~5 días.')
   })
 
   it('revealCancelLabel() focuses «Cancelar guía» when the backend offers it', async () => {

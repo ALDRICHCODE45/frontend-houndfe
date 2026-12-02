@@ -11,6 +11,7 @@ import {
   packagingFieldsText,
   packagingMissingItems,
   unavailableFromError,
+  unavailableProviderMessage,
   unavailableProviderText,
   type OrderApiError,
 } from '@/features/shipping/pos-order/utils/posOrderErrors'
@@ -58,6 +59,7 @@ const suggestOverride = computed(
       <ul v-else-if="providers.length" class="sales-pos-order__list">
         <li v-for="(entry, index) in providers" :key="index">
           {{ providerName(entry.provider) }}: {{ unavailableProviderText(entry) }}
+          <span v-if="unavailableProviderMessage(entry)" class="block text-xs">{{ unavailableProviderMessage(entry) }}</span>
         </li>
       </ul>
       <p v-else>{{ message }}</p>

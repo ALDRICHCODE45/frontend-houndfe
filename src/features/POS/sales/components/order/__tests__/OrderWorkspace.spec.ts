@@ -247,6 +247,23 @@ describe('OrderWorkspace — unavailable providers', () => {
     expect(wrapper.findAll('[data-testid="order-rate-row"]')).toHaveLength(1)
   })
 
+  // T8 (EP audit, handoff 35 §3): PROVIDER_ERROR with the provider's own text.
+  it('shows the provider text of an unavailable provider under the Spanish summary', () => {
+    const quote = makeQuote({
+      options: [makeOption('opt_1', { recommended: true })],
+      unavailableProviders: [
+        { provider: 'ENVIOS_PERROS', reason: 'PROVIDER_ERROR', details: { status: 422, message: 'El campo peso del paquete debe ser de al menos 1.' } },
+        { provider: 'SKYDROPX', reason: 'PROVIDER_ERROR' },
+      ] as never,
+    })
+    const wrapper = mountWorkspace(carrierOrder({ quote }))
+    const rows = wrapper.findAll('[data-testid="order-unavailable"]')
+    expect(rows[0]!.text()).toContain('Envíos Perros no disponible')
+    expect(rows[0]!.text()).toContain('Respondió con un error.')
+    expect(rows[0]!.get('[data-testid="order-unavailable-provider-message"]').text()).toContain('El campo peso del paquete debe ser de al menos 1.')
+    expect(rows[1]!.find('[data-testid="order-unavailable-provider-message"]').exists()).toBe(false)
+  })
+
   it('offers the colonia suggestions and applies the chosen one', async () => {
     const quote = makeQuote({
       unavailableProviders: [

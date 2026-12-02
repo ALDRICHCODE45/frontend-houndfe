@@ -2,7 +2,9 @@
 import { AxiosError, AxiosHeaders } from 'axios'
 import { describe, expect, it } from 'vitest'
 import {
+  labelDataFix,
   labelErrorMessage,
+  providerVerbatim,
   purchaseErrorMessage,
   purchaseRetryOffer,
   readShipmentError,
@@ -63,7 +65,7 @@ describe('purchaseErrorMessage', () => {
     ['PICKUP_REQUIRED_AT_PURCHASE', null, 'Económica con Recolección'],
     ['SHIPPING_ADDRESS_INCOMPLETE', { missing: ['street', 'neighborhood'] }, 'calle, colonia'],
     ['PROVIDER_INSUFFICIENT_BALANCE', { provider: 'ENVIOS_PERROS', message: 'Saldo insuficiente' }, 'saldo de Envíos Perros'],
-    ['PROVIDER_VALIDATION', { provider: 'ENVIOS_PERROS', message: 'El nombre es muy largo', fields: {} }, 'El nombre es muy largo'],
+    ['PROVIDER_VALIDATION', { provider: 'ENVIOS_PERROS', message: 'El nombre es muy largo', fields: {} }, 'Envíos Perros rechazó los datos de la guía'],
     ['PROVIDER_ERROR', { provider: 'SKYDROPX' }, 'No se compró la guía'],
     ['PROVIDER_NOT_CONNECTED', { provider: 'SKYDROPX' }, 'Skydropx no está conectado'],
     ['PROVIDER_AUTH_FAILED', { provider: 'SKYDROPX' }, 'credenciales'],
@@ -179,5 +181,71 @@ describe('trackingRefreshErrorMessage', () => {
     expect(trackingRefreshErrorMessage('INSUFFICIENT_PERMISSIONS', null)).toBe('Tu rol no puede consultar el rastreo.')
     expect(trackingRefreshErrorMessage('NETWORK', null)).toBe('No se pudo actualizar el rastreo. Revisa tu conexión e intenta de nuevo.')
     expect(trackingRefreshErrorMessage('WHATEVER', null)).toBe('No se pudo actualizar el rastreo. Intenta de nuevo.')
+  })
+})
+
+// T8 (EP audit, handoff 37 §2 label limits): pre-purchase validation, nothing written or bought.
+describe('label data errors (CONTACT_PHONE_INVALID / LABEL_FIELD_INVALID)', () => {
+  it.each([
+    ['CONTACT_PHONE_INVALID', { party: 'recipient', field: 'phone' }, 'El teléfono del cliente debe tener 10 dígitos.'],
+    ['CONTACT_PHONE_INVALID', { party: 'sender', field: 'phone' }, 'El teléfono del origen debe tener 10 dígitos.'],
+    ['LABEL_FIELD_INVALID', { party: 'sender', field: 'neighborhood', rule: 'MAX_LENGTH', limit: 35 }, 'La colonia del origen es demasiado larga (máx. 35).'],
+    ['LABEL_FIELD_INVALID', { party: 'recipient', field: 'neighborhood', rule: 'MAX_LENGTH', limit: 35 }, 'La colonia del cliente es demasiado larga (máx. 35).'],
+    ['LABEL_FIELD_INVALID', { party: 'recipient', field: 'street', rule: 'MIN_LENGTH', limit: 3 }, 'La calle del cliente debe tener al menos 3 caracteres.'],
+    ['LABEL_FIELD_INVALID', { party: 'recipient', field: 'exteriorNumber', rule: 'MAX_LENGTH', limit: 16 }, 'El número exterior del cliente es demasiado largo (máx. 16).'],
+    ['LABEL_FIELD_INVALID', { party: 'recipient', field: 'interiorNumber', rule: 'MAX_LENGTH', limit: 16 }, 'El número interior del cliente es demasiado largo (máx. 16).'],
+    ['LABEL_FIELD_INVALID', { party: 'sender', field: 'postalCode', rule: 'FORMAT' }, 'El código postal del origen no es válido (5 dígitos).'],
+    ['LABEL_FIELD_INVALID', { party: 'recipient', field: 'zipCode', rule: 'FORMAT' }, 'El código postal del cliente no es válido (5 dígitos).'],
+  ])('%s %j → «%s»', (code, details, expected) => {
+    expect(purchaseErrorMessage(code, details)).toContain(expected)
+    // Nothing was bought: the copy says so and never shows the raw code / field.
+    expect(purchaseErrorMessage(code, details)).toContain('No se compró la guía')
+    expect(purchaseErrorMessage(code, details)).not.toMatch(/CONTACT_PHONE_INVALID|LABEL_FIELD_INVALID|MAX_LENGTH|neighborhood/)
+  })
+
+  it('an unknown field or rule still names who', () => {
+    expect(purchaseErrorMessage('LABEL_FIELD_INVALID', { party: 'recipient', field: 'somethingNew', rule: 'WEIRD' })).toContain('Un dato de la dirección del cliente no es válido')
+    expect(purchaseErrorMessage('LABEL_FIELD_INVALID', { party: 'sender', field: 'street', rule: 'MAX_LENGTH' })).toContain('La calle del origen es demasiado larga.')
+  })
+
+  it('are definite (no held key): the next «Comprar guía» is a new attempt', () => {
+    for (const code of ['CONTACT_PHONE_INVALID', 'LABEL_FIELD_INVALID']) {
+      expect(readShipmentError(httpError(422, { statusCode: 422, code, details: { party: 'recipient', field: 'phone' } })).uncertain).toBe(false)
+      expect(purchaseRetryOffer(code)).toBeNull()
+    }
+  })
+
+  it('labelDataFix: where the cashier fixes it (customer address vs Envíos → Origen)', () => {
+    expect(labelDataFix('CONTACT_PHONE_INVALID', { party: 'recipient', field: 'phone' })).toBe('customer')
+    expect(labelDataFix('LABEL_FIELD_INVALID', { party: 'recipient', field: 'street', rule: 'MIN_LENGTH', limit: 3 })).toBe('customer')
+    expect(labelDataFix('CONTACT_PHONE_INVALID', { party: 'sender', field: 'phone' })).toBe('origin')
+    expect(labelDataFix('LABEL_FIELD_INVALID', { party: 'sender', field: 'neighborhood', rule: 'MAX_LENGTH', limit: 35 })).toBe('origin')
+    expect(labelDataFix('LABEL_FIELD_INVALID', { field: 'street' })).toBeNull()
+    expect(labelDataFix('PROVIDER_VALIDATION', { party: 'recipient' })).toBeNull()
+  })
+})
+
+// T8 (EP audit): PROVIDER_ERROR / PROVIDER_VALIDATION carry the provider text verbatim in `message`.
+describe('providerVerbatim', () => {
+  it('returns the provider text of PROVIDER_ERROR / PROVIDER_VALIDATION, trimmed and capped at 300', () => {
+    expect(providerVerbatim('PROVIDER_ERROR', { provider: 'ENVIOS_PERROS', message: '  El campo peso del paquete debe ser de al menos 1. ' })).toBe(
+      'El campo peso del paquete debe ser de al menos 1.',
+    )
+    expect(providerVerbatim('PROVIDER_VALIDATION', { provider: 'ENVIOS_PERROS', message: 'Nombre inválido' })).toBe('Nombre inválido')
+    expect(providerVerbatim('PROVIDER_ERROR', { provider: 'ENVIOS_PERROS', message: 'x'.repeat(400) })).toHaveLength(300)
+  })
+
+  it('null without text, for other codes, or for a non-string message', () => {
+    expect(providerVerbatim('PROVIDER_ERROR', { provider: 'SKYDROPX', message: null })).toBeNull()
+    expect(providerVerbatim('PROVIDER_ERROR', { provider: 'SKYDROPX', message: '   ' })).toBeNull()
+    expect(providerVerbatim('PROVIDER_ERROR', null)).toBeNull()
+    expect(providerVerbatim('CARTA_PORTE_REQUIRED', { message: 'x' })).toBeNull()
+    expect(providerVerbatim('PROVIDER_VALIDATION', { message: 42 })).toBeNull()
+  })
+
+  it('the Spanish summary does not repeat the provider text', () => {
+    const details = { provider: 'ENVIOS_PERROS', message: 'El campo peso del paquete debe ser de al menos 1.' }
+    expect(purchaseErrorMessage('PROVIDER_ERROR', details)).not.toContain(details.message)
+    expect(purchaseErrorMessage('PROVIDER_VALIDATION', details)).not.toContain(details.message)
   })
 })

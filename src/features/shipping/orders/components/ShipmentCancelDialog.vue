@@ -10,6 +10,9 @@
  * - `202 CANCEL_REQUESTED` → «Cancelación en proceso con la paquetería», never sent again from here
  *   (tracking reconciles it); `200 CANCELLED` → the refund status. Refusals (SHIPMENT_NOT_CANCELLABLE,
  *   SHIPMENT_CANCEL_IN_PROGRESS…) show their reason and hide the confirm; the sale is re-read.
+ * - T8 (EP audit): `CANCEL_WINDOW_EXPIRED` names the last day (`cancellableUntil`); the shipment read
+ *   does not expose that date, so «Cancelar guía» is not hidden ahead of time (the 409 explains it).
+ *   A pending refund shows `daysRemaining` when the provider said it.
  */
 import { computed, ref, watch } from 'vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
@@ -33,7 +36,7 @@ const canceller = useShipmentCancel(() => props.saleId)
 const reason = ref('')
 const phase = ref<'form' | 'cancelled' | 'requested'>('form')
 const result = ref<Shipment | null>(null)
-const error = ref<{ code: string; message: string; stop: boolean } | null>(null)
+const error = ref<{ code: string; message: string; providerText: string | null; stop: boolean } | null>(null)
 
 const providerName = computed(() => providerLabel(props.shipment.provider) ?? 'la paquetería')
 const carrier = computed(() => shipmentCarrierText(props.shipment))
@@ -86,7 +89,7 @@ function apply(outcome: ShipmentCancelResult) {
       phase.value = 'requested'
       return
     case 'error':
-      error.value = { code: outcome.code, message: outcome.message, stop: outcome.stop }
+      error.value = { code: outcome.code, message: outcome.message, providerText: outcome.providerText ?? null, stop: outcome.stop }
   }
 }
 
@@ -167,7 +170,13 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
           role="alert"
         >
           <UIcon name="i-lucide-triangle-alert" class="size-5 shrink-0" aria-hidden="true" />
-          <p class="min-w-0 flex-1 text-sm">{{ error.message }}</p>
+          <div class="min-w-0 flex-1 space-y-1">
+            <p class="text-sm">{{ error.message }}</p>
+            <!-- EP audit: the provider text verbatim, under the Spanish summary. -->
+            <p v-if="error.providerText" class="text-xs text-(--hf-muted)" data-testid="cancel-label-provider-text">
+              {{ providerName }}: «{{ error.providerText }}»
+            </p>
+          </div>
         </div>
       </div>
     </template>

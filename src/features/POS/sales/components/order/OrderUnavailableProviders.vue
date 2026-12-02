@@ -7,9 +7,12 @@
  * customer's address and quotes again (only with `update:Customer`).
  * NO_RATES (the provider answered without rates) lists each rejection as
  * «{service}: {message}» with the provider's own text (deduped, at most 5).
+ * Other reasons (EP audit: PROVIDER_ERROR `details.message`) show the provider's
+ * text verbatim under the Spanish summary.
  */
 import {
   noRatesRejections,
+  unavailableProviderMessage,
   unavailableProviderText,
   unavailableProviderTitle,
 } from '@/features/shipping/pos-order/utils/posOrderErrors'
@@ -37,10 +40,15 @@ const emit = defineEmits<{ suggest: [neighborhood: string] }>()
         <li v-for="line in noRatesRejections(entry)" :key="line" data-testid="order-unavailable-rejection">{{ line }}</li>
       </ul>
     </template>
-    <p v-else>
-      <span class="sales-pos-order__strong">{{ unavailableProviderTitle(entry) }}.</span>
-      {{ unavailableProviderText(entry) }}
-    </p>
+    <template v-else>
+      <p>
+        <span class="sales-pos-order__strong">{{ unavailableProviderTitle(entry) }}.</span>
+        {{ unavailableProviderText(entry) }}
+      </p>
+      <p v-if="unavailableProviderMessage(entry)" class="text-xs" data-testid="order-unavailable-provider-message">
+        {{ unavailableProviderMessage(entry) }}
+      </p>
+    </template>
     <template v-if="entry.reason === 'NEIGHBORHOOD_NOT_RECOGNIZED' && entry.suggestions?.length">
       <template v-if="canCorrect">
         <p>Elige la colonia que reconoce y volvemos a cotizar:</p>

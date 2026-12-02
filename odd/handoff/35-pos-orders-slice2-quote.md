@@ -2,7 +2,7 @@
 
 Contract: `docs/proposals/pos-orders-shipping-contract.md` v1 (§1, §2, §10.5, §10.6, §10.8, §11.1, §11.3, §11.6). Previous slice: [34-pos-orders-slice1-providers.md](34-pos-orders-slice1-providers.md). Everything is additive: `PUT/DELETE /sales/drafts/:id/shipping-address` and the bot routes keep their exact behaviour; `POST /sales/drafts/:id/charge` is unchanged for drafts without a delivery method (below).
 
-**Not yet (slice 3): charging an order.** The selection writes the shipping charge on the draft, but the charge does not include it yet. Until slice 3, `POST /sales/drafts/:id/charge` on a draft with a `deliveryMethod` (CARRIER, OWN_ROUTE or STORE_PICKUP) answers **`422 ORDER_CHARGE_NOT_AVAILABLE`** `{ details: { deliveryMethod } }` and writes nothing (no folio, stock, payment or cash movement; the idempotency key is not marked succeeded). This code is **temporary**: slice 3 replaces it with the real order charge. To charge such a draft as a plain counter sale today, `DELETE /sales/:id/fulfillment` first. Drafts without a delivery method and the legacy `delivery: true` flag charge exactly as before. The `totalCents` in these responses is for display (`merchandiseTotalCents + shippingChargeCents`).
+**Superseded by slice 3 ([36-pos-orders-slice3-charge.md](36-pos-orders-slice3-charge.md)): `422 ORDER_CHARGE_NOT_AVAILABLE` is gone.** `POST /sales/drafts/:id/charge` on a draft with a `deliveryMethod` now charges the order (`totalCents = merchandiseTotalCents + shippingChargeCents`, selection/quote checks, partial payment allowed). Drafts without a delivery method and the legacy `delivery: true` flag charge exactly as before. Also from slice 3: `PUT /sales/:id/fulfillment` is a no-op when nothing changes (same method, resolved address and `pickupBy`: the selection and adjustment are kept), and draft reads carry `merchandiseTotalCents`, `shippingChargeCents`, `totalCents` (merchandise + shipping) and the `order` block.
 
 All routes work on a **draft** of the caller's tenant (`404 SALE_NOT_FOUND` for another tenant, and for an `:id` that is not a UUID).
 
@@ -42,7 +42,7 @@ Store pickup: step 2 with `STORE_PICKUP` (no address, optional `pickupBy`), no q
 
 - Zones (owner Q1): FREE and SURCHARGE → `CARRIER`, `OWN_ROUTE`, `STORE_PICKUP`; CARRIER_ONLY, DENIED and no/inactive zone (`PENDING`) → `CARRIER`, `STORE_PICKUP`.
 - `STORE_PICKUP`: `fulfillmentMode: "PICKUP"`, `destination: null`, `zoneStatus: null`; the draft address is left untouched (not used).
-- Every call clears the previous selection and charge (re-quote after changing the method).
+- Every call that changes something clears the previous selection and charge (re-quote after changing the method). Since slice 3, re-sending the same method, resolved address and `pickupBy` is a no-op that keeps them (handoff 36 §6).
 - The chosen address is copied to the draft the same way as `PUT /sales/drafts/:id/shipping-address`, and when it sets or changes the draft address it records the same `sale.shipping-address.set` timeline event.
 
 `DELETE /sales/:id/fulfillment` (`update:Sale`) → `204`: back to a counter sale (method, selection and charge cleared; the address stays).
@@ -106,8 +106,15 @@ All optional. `packageOverride` (integers, cm / g) also needs `update:ShippingCh
 - Credit: same engine and config as the bot ($120 per unit priced over $500, from the **POS draft prices**: line net totals with the order discount spread over the lines). Carrier options always get it (never above the cost); the own route gets it only while the credit applies to surcharges (current config: yes).
 - `ownRoute`: present for FREE/SURCHARGE zones only (FREE costs 0, SURCHARGE `surchargeCents`), else `null`.
 - `customerChargeCents` excludes insurance. `insuranceCostCents` is the price for `declaredValueCents` (Envíos Perros only, when 20–300000 MXN; Skydropx always `null` for now). Without a declared value, or outside 20–300000 MXN, every option has `insuranceCostCents: null`.
-- `pickup` (§10.6): Envíos Perros from its documented rules (Estafeta none; «Económica con Recolección» `requiredAtPurchase: true`; otherwise tomorrow → today + 4 days, Mon–Fri 11:00–19:00, assuming the label is bought today). Skydropx: `available: true`, dates/windows `null` until confirmed in sandbox.
-- `unavailableProviders[].reason`: `PROVIDER_NOT_CONNECTED`, `PROVIDER_TIMEOUT`, `PROVIDER_ERROR`, `NEIGHBORHOOD_NOT_RECOGNIZED` (with `neighborhood` and `suggestions`: offer `GET /shipping/locations` and correct the address, then re-quote), `PRODUCTION_BLOCKED_IN_NON_PRODUCTION` (dev pointing at a production account without the owner flag).
+- `pickup` (§10.6): Envíos Perros from its documented rules (Estafeta and J&T none; the rate's own `details.pickup` when Envíos Perros sends it; «Económica con Recolección» `requiredAtPurchase: true`; otherwise tomorrow → today + 3 days (never more than 3 days ahead, never after label + 4 days), Mon–Fri, `windows` = the four documented windows `11:00–16:00`, `12:00–17:00`, `13:00–18:00`, `14:00–19:00`, assuming the label is bought today). Skydropx: `available: true`, dates/windows `null` until confirmed in sandbox. *(EP audit 2026-12-02: was today + 4 days and a single 11:00–19:00 window.)*
+- `unavailableProviders[].reason`: `PROVIDER_NOT_CONNECTED`, `PROVIDER_TIMEOUT`, `PROVIDER_ERROR` (EP audit: when the provider sent its own text, e.g. an Envíos Perros `422`, the entry carries `details: { status, message }` with the text verbatim — show it), `NEIGHBORHOOD_NOT_RECOGNIZED` (with `neighborhood` and `suggestions`: offer `GET /shipping/locations` and correct the address, then re-quote), `PRODUCTION_BLOCKED_IN_NON_PRODUCTION` (dev pointing at a production account without the owner flag), `NO_RATES` (the provider answered but gave zero usable options; `details.rejections` lists the rates it refused as `{ service, message }`, texts verbatim from the provider and possibly `null`, deduplicated, at most 10, `[]` when it listed none — show them to the cashier, e.g. Envíos Perros «Tu cuenta no está verificada, verifica tu identidad para seguir enviando.»). A provider with some usable rates lists only those and is not reported, even if it refused others. `suggestions` are deduplicated (the provider may repeat a colonia).
+
+  ```json
+  { "provider": "ENVIOS_PERROS", "reason": "NO_RATES", "details": { "rejections": [
+    { "service": "PaqueteExpress Económica", "message": "Tu cuenta no está verificada, verifica tu identidad para seguir enviando." },
+    { "service": "Estafeta Express", "message": "El peso declarado excede el valor permitido" }
+  ] } }
+  ```
 - `package.source`: `BOX` (smallest standard box that fits) or `OVERRIDE` (`boxId`/`boxName` null).
 - Validity: 30 min, capped by the shortest provider validity.
 - A new quote resets a manual charge adjustment of the current selection back to the computed charge (logged); the current selection otherwise stays until you select again.
@@ -194,12 +201,14 @@ Body: `{ statusCode, error, code, message, details? }` (`error` = `code`). Malfo
 | 〃 | 422 | `ADJUSTMENT_REASON_REQUIRED` | `{ minLength: 3, maxLength: 200 }` |
 | 〃 | 422 | `SHIPPING_SELECTION_REQUIRED` | — |
 
-| `POST /sales/drafts/:id/charge` | 422 | `ORDER_CHARGE_NOT_AVAILABLE` | `{ deliveryMethod }` — **temporary until slice 3**; the draft has a delivery method |
+| ~~`POST /sales/drafts/:id/charge`~~ | ~~422~~ | ~~`ORDER_CHARGE_NOT_AVAILABLE`~~ | **Removed in slice 3** (see handoff 36): order drafts are charged as orders |
 
 Three different `403`s: the permission guard (`error: "INSUFFICIENT_PERMISSIONS"`, no `code`), `SALE_UPDATE_FORBIDDEN` (draft owner rule) and `FORBIDDEN` (package override). Tell them apart by `code` / `error`.
 
 `DELIVERY_ZONE_DENIED` is never returned: a DENIED zone gets carrier options (owner Q1).
 
 ## 8. Provider data still to confirm
+
+**Envíos Perros compliance audit (2026-12-02, docs + live staging):** the backend now always sends `holdAtLocation: false` (the documented default `true` means «ocurre only»; every option is home delivery), 5-digit postal codes (a 4-digit code gets its leading zero), and the package weight as `max(1, kg)` with 2 decimals rounded up (staging answered `422 «El campo peso del paquete debe ser de al menos 1.»` at 0.8 kg). Envíos Perros charges the larger of the real and the volumetric weight (L×W×H / 5000), so a light but large box is priced by volume; the box choice is unchanged. An unverified Envíos Perros account may refuse heavier parcels (Estafeta «El peso declarado excede el valor permitido» at 30×20×15 cm / 1.3 kg = 1.8 kg volumetric, while 20×20×10 cm / 1 kg was available): that arrives as `NO_RATES` rejections.
 
 Neither provider has been called live from this backend for quotes (built from the public docs, tested with fakes). To confirm in Skydropx sandbox / Envíos Perros staging: Envíos Perros `shippingTotal` vs `total`, `insuranceTotal`, `deliveryCommitment` text → `etaDays` (largest number in the text); Skydropx per-rate insurance price (none today → `null`) and pickup availability/windows per carrier.

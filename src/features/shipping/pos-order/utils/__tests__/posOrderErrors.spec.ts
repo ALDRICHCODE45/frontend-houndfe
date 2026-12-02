@@ -5,6 +5,7 @@ import {
   orderChargeErrorMessage,
   orderErrorMessage,
   readOrderError,
+  unavailableProviderMessage,
   unavailableProviderText,
   unavailableProviderTitle,
 } from '../posOrderErrors'
@@ -207,5 +208,21 @@ describe('NO_RATES with the slice-3 backend shape (contract §2: details.rejecti
     }
     expect(unavailableProviderTitle(entry)).toBe('Envíos Perros no devolvió tarifas')
     expect(noRatesRejections(entry)).toEqual(['Estafeta Terrestre: Tu cuenta no está verificada.', 'Estafeta Express: peso declarado excede'])
+  })
+})
+
+// T8 (EP audit, handoff 35 §3): PROVIDER_ERROR entries may carry `details: { status, message }`.
+describe('unavailableProviderMessage', () => {
+  it('returns the provider text verbatim (trimmed, at most 300) when present', () => {
+    expect(
+      unavailableProviderMessage({ provider: 'ENVIOS_PERROS', reason: 'PROVIDER_ERROR', details: { status: 422, message: ' El campo peso del paquete debe ser de al menos 1. ' } }),
+    ).toBe('El campo peso del paquete debe ser de al menos 1.')
+    expect(unavailableProviderMessage({ provider: 'ENVIOS_PERROS', reason: 'PROVIDER_ERROR', details: { status: 500, message: 'y'.repeat(320) } })).toHaveLength(300)
+  })
+
+  it('null without a message, and never for NO_RATES (its rejections are listed instead)', () => {
+    expect(unavailableProviderMessage({ provider: 'SKYDROPX', reason: 'PROVIDER_ERROR' })).toBeNull()
+    expect(unavailableProviderMessage({ provider: 'SKYDROPX', reason: 'PROVIDER_ERROR', details: { status: 502, message: null } })).toBeNull()
+    expect(unavailableProviderMessage({ provider: 'ENVIOS_PERROS', reason: 'NO_RATES', details: { rejections: [], message: 'x' } as never })).toBeNull()
   })
 })

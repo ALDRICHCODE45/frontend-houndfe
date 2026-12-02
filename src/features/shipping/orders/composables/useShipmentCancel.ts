@@ -4,7 +4,7 @@ import { saleQueryKeys } from '@/core/shared/constants/query-keys'
 import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
 import { shipmentsApi } from '../api/shipments.api'
 import type { CancelShipmentPayload, CancelShipmentResponse, Shipment } from '../interfaces/shipments.types'
-import { cancelErrorMessage, cancelErrorStops } from '../utils/shipmentErrors'
+import { cancelErrorMessage, cancelErrorStops, providerVerbatim } from '../utils/shipmentErrors'
 import { CANCEL_REASON_MAX, CANCEL_REASON_MIN } from '../utils/shipmentLifecycle'
 import { useHeldAttempt, type AttemptOutcome } from './useHeldAttempt'
 
@@ -13,7 +13,15 @@ export type ShipmentCancelResult =
   | { kind: 'cancelled'; shipment: Shipment }
   /** 202: in review or uncertain. Never retried: tracking (or a manager) reconciles it. */
   | { kind: 'requested'; shipment: Shipment }
-  | { kind: 'error'; code: string; message: string; uncertain: boolean; stop: boolean }
+  | {
+      kind: 'error'
+      code: string
+      message: string
+      /** EP audit: the provider text of PROVIDER_ERROR, shown under `message`. */
+      providerText?: string | null
+      uncertain: boolean
+      stop: boolean
+    }
   | { kind: 'pending' }
 
 /**
@@ -48,7 +56,14 @@ export function useShipmentCancel(saleId: MaybeRefOrGetter<string>) {
       return httpStatus === 202 ? { kind: 'requested', shipment } : { kind: 'cancelled', shipment }
     }
     const { code, details, uncertain } = outcome.error
-    return { kind: 'error', code, message: cancelErrorMessage(code, details, provider), uncertain, stop: cancelErrorStops(code) }
+    return {
+      kind: 'error',
+      code,
+      message: cancelErrorMessage(code, details, provider),
+      providerText: providerVerbatim(code, details),
+      uncertain,
+      stop: cancelErrorStops(code),
+    }
   }
 
   async function cancel(shipment: Pick<Shipment, 'id' | 'provider'>, reason: string): Promise<ShipmentCancelResult> {

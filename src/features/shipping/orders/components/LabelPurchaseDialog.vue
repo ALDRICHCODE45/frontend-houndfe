@@ -15,19 +15,27 @@
  * provider not connected / credentials refused offer no retry; a cost increase always asks first
  * (store absorbs); a 202 is shown as «Resultado incierto» with the L18 copy, never retried, and
  * «Conciliar» is offered only with the backend `reconcile` action (manager).
+ *
+ * T8 (EP audit): `CONTACT_PHONE_INVALID` / `LABEL_FIELD_INVALID` name who (cliente / origen) and what;
+ * the error offers the place to fix it (the customer's «Datos y direcciones» with update:Customer, or
+ * Envíos → Origen with update:ShippingSettings). They are definite like any 4xx: nothing was bought,
+ * the next «Comprar guía» is a new attempt. `PROVIDER_ERROR` / `PROVIDER_VALIDATION` show the provider
+ * text verbatim under the Spanish summary.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
+import { routerKey } from 'vue-router'
 import { refDebounced } from '@vueuse/core'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
 import { useShippingProviders } from '@/features/shipping/shipping-providers/composables/useShippingProviders'
 import { useInsuranceCommodities, COMMODITY_MIN_QUERY } from '@/features/shipping/shipping-providers/composables/useInsuranceCommodities'
 import { useShippingOrigin } from '@/features/shipping/shipping-settings/composables/useShippingOrigin'
+import { usePosOrderPermissions } from '@/features/shipping/pos-order/composables/usePosOrderPermissions'
 import { useLabelPurchase, type CostPair, type LabelPurchaseResult } from '../composables/useLabelPurchase'
 import { useShipmentDocuments } from '../composables/useShipmentDocuments'
 import type { InsuranceBeneficiary, InsuranceCommodity, LabelFormat, PurchaseLabelPayload, Shipment } from '../interfaces/shipments.types'
 import { providerLabel, readOrderDetail } from '../utils/orderFormat'
-import { PURCHASE_UNKNOWN_MESSAGE, purchaseRetryOffer } from '../utils/shipmentErrors'
+import { labelDataFix, PURCHASE_UNKNOWN_MESSAGE, providerVerbatim, purchaseRetryOffer } from '../utils/shipmentErrors'
 import {
   labelFormatLabel,
   purchaseFormats,
@@ -38,6 +46,8 @@ import {
 
 interface PurchaseSale {
   id: string
+  /** The sale's customer, for «Corregir datos del cliente» after a recipient label data error. */
+  customer?: { id?: string | null } | null
   order?: unknown
 }
 
@@ -71,6 +81,9 @@ const tenantId = useSafeTenantId()
 const saleId = computed(() => props.sale?.id ?? '')
 const purchaser = useLabelPurchase(saleId)
 const documents = useShipmentDocuments()
+const permissions = usePosOrderPermissions()
+/** Optional: isolated mounts have no router, and then no fix links are offered. */
+const router = inject(routerKey, null)
 const { query: providersQuery } = useShippingProviders({ canRead: () => props.open })
 const { query: originQuery } = useShippingOrigin(() => tenantId.value, () => props.open)
 
@@ -115,6 +128,7 @@ const phase = ref<Phase>('form')
 const costInfo = ref<{ quoted: number; current: number; shipping: CostPair | null; insurance: CostPair | null } | null>(null)
 const errorMessage = ref<string | null>(null)
 const errorCode = ref<string | null>(null)
+const errorDetails = ref<Record<string, unknown> | null>(null)
 const balanceDue = ref<number | null>(null)
 const result = ref<Shipment | null>(null)
 const downloadError = ref<string | null>(null)
@@ -140,6 +154,7 @@ function reset() {
   costInfo.value = null
   errorMessage.value = null
   errorCode.value = null
+  errorDetails.value = null
   balanceDue.value = null
   result.value = null
   downloadError.value = null
@@ -246,6 +261,7 @@ function apply(outcome: LabelPurchaseResult) {
     case 'error':
       phase.value = 'form'
       errorCode.value = outcome.code
+      errorDetails.value = outcome.details
       errorMessage.value = outcome.message
   }
 }
@@ -253,6 +269,7 @@ function apply(outcome: LabelPurchaseResult) {
 function clearError() {
   errorMessage.value = null
   errorCode.value = null
+  errorDetails.value = null
   balanceDue.value = null
 }
 
@@ -310,6 +327,26 @@ function chooseCommodity(row: InsuranceCommodity) {
 
 function clearCommodity() {
   commodity.value = null
+}
+
+// ─── T8: where to fix a label data error; the provider text ────────────────────────
+
+const providerDetail = computed(() => (errorCode.value ? providerVerbatim(errorCode.value, errorDetails.value) : null))
+const dataFix = computed(() => (errorCode.value ? labelDataFix(errorCode.value, errorDetails.value) : null))
+const customerId = computed(() => props.sale?.customer?.id || null)
+const offersCustomerFix = computed(() => !!router && dataFix.value === 'customer' && !!customerId.value && permissions.canEditCustomerAddress.value)
+const offersOriginFix = computed(() => !!router && dataFix.value === 'origin' && permissions.canEditShippingOrigin?.value === true)
+
+function fixCustomer() {
+  if (!router || !customerId.value) return
+  close()
+  void router.push({ name: 'pos-customer-detail', params: { id: customerId.value }, query: { tab: 'datos' } })
+}
+
+function fixOrigin() {
+  if (!router) return
+  close()
+  void router.push({ name: 'sistema-shipping', query: { tab: 'origen' } })
 }
 
 const offersReselect = computed(() => !!props.canReselect && !!errorCode.value && RESELECT_CODES.has(errorCode.value))
@@ -504,7 +541,34 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
           <UIcon name="i-lucide-triangle-alert" class="size-5 shrink-0" aria-hidden="true" />
           <div class="min-w-0 flex-1 space-y-2">
             <p class="text-sm">{{ errorMessage }}</p>
-            <div v-if="balanceDue !== null || offersReselect" class="flex flex-wrap gap-2">
+            <p v-if="providerDetail" class="text-xs text-(--hf-muted)" data-testid="label-purchase-provider-text">
+              {{ providerName }}: «{{ providerDetail }}»
+            </p>
+            <div v-if="balanceDue !== null || offersReselect || offersCustomerFix || offersOriginFix" class="flex flex-wrap gap-2">
+              <UButton
+                v-if="offersCustomerFix"
+                size="sm"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-user-pen"
+                class="min-h-11 sm:min-h-0"
+                data-testid="label-fix-customer"
+                @click="fixCustomer"
+              >
+                Corregir datos del cliente
+              </UButton>
+              <UButton
+                v-if="offersOriginFix"
+                size="sm"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-map-pin-house"
+                class="min-h-11 sm:min-h-0"
+                data-testid="label-fix-origin"
+                @click="fixOrigin"
+              >
+                Ir a Envíos → Origen
+              </UButton>
               <UButton
                 v-if="errorCode === 'ORDER_BALANCE_DUE'"
                 size="sm"

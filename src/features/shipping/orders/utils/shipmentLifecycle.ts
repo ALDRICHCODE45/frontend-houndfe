@@ -39,7 +39,11 @@ export function refundSummary(shipment: { provider: string | null; status: strin
       return { tone: 'danger', title: `${name} rechazó el reembolso. Revísalo con la paquetería.`, note: null }
     default: {
       let note: string | null = null
-      if (shipment.provider === 'ENVIOS_PERROS') {
+      const days = refund.daysRemaining
+      if (typeof days === 'number' && days >= 0) {
+        // EP audit: the provider said when the refund reaches the balance (already counted down).
+        note = days === 0 ? 'El reembolso debería llegar hoy.' : `El reembolso llega en ~${days} ${days === 1 ? 'día' : 'días'}.`
+      } else if (shipment.provider === 'ENVIOS_PERROS') {
         note = 'Envíos Perros lo acredita en tu saldo después de un periodo de gracia y no avisa cuándo: aquí seguirá como pendiente.'
       } else if (shipment.status === 'CANCEL_REQUESTED') {
         note = `${name} está revisando la cancelación.`
@@ -133,12 +137,27 @@ export interface PickupRulesView {
   latestDate: string | null
   weekdaysOnly: boolean
   windows: PickupWindow[]
+  /**
+   * Why no pickup can be asked: `expired` (the service had pickup but its window passed),
+   * `not_offered` (the service never takes one after the label: Estafeta / J&T, «Económica con
+   * Recolección»), `null` / absent when a request is possible.
+   */
+  closed?: 'expired' | 'not_offered' | null
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
-/** Envíos Perros documented rules: day after the label … 4 days after it, Mon–Fri, 11:00–19:00. */
-const EP_WINDOWS: PickupWindow[] = [{ from: '11:00', to: '19:00' }]
-const EP_MAX_DAYS = 4
+/**
+ * Envíos Perros documented rules (EP audit 2026-12-02): day after the label (never before today) …
+ * the earlier of label + 4 and today + 3, Mon–Fri, one of four windows (the request must fit one).
+ */
+const EP_WINDOWS: PickupWindow[] = [
+  { from: '11:00', to: '16:00' },
+  { from: '12:00', to: '17:00' },
+  { from: '13:00', to: '18:00' },
+  { from: '14:00', to: '19:00' },
+]
+const EP_MAX_DAYS_AFTER_LABEL = 4
+const EP_MAX_DAYS_AHEAD = 3
 /** Never list more chips than this (a provider range is days, not weeks). */
 const MAX_LISTED_DAYS = 31
 
@@ -149,6 +168,15 @@ function addDays(isoDate: string, days: number): string {
 
 function maxDate(a: string, b: string): string {
   return a > b ? a : b
+}
+
+function minDate(a: string, b: string): string {
+  return a < b ? a : b
+}
+
+/** A closed range with no day left (handoff 39 §6.1: `earliestDate > latestDate` once it passed). */
+function rangeExpired(earliest: string, latest: string | null): boolean {
+  return latest !== null && earliest > latest
 }
 
 function isoDate(value: string | null | undefined): string | null {
@@ -181,25 +209,26 @@ export function pickupRulesFor(
   today: string,
 ): PickupRulesView {
   const own = shipment.pickup?.rules ?? null
-  if (own) {
-    return {
-      available: own.available !== false,
-      earliestDate: maxDate(isoDate(own.earliestDate) ?? today, today),
-      latestDate: isoDate(own.latestDate),
-      weekdaysOnly: own.weekdaysOnly === true,
-      windows: windowsOf(own.windows) ?? [],
-    }
-  }
   const option = shipping?.pickup ?? null
+  if (own) {
+    const available = own.available !== false
+    const earliestDate = maxDate(isoDate(own.earliestDate) ?? today, today)
+    const latestDate = isoDate(own.latestDate)
+    const windows = windowsOf(own.windows) ?? []
+    return { available, earliestDate, latestDate, weekdaysOnly: own.weekdaysOnly === true, windows, closed: ownClosed(own, option, available, earliestDate, latestDate, windows) }
+  }
   const available = option?.available !== false
   if (shipment.provider === 'ENVIOS_PERROS') {
     const day = labelDay(shipment)
+    const earliestDate = day ? maxDate(addDays(day, 1), today) : today
+    const latestDate = day ? minDate(addDays(day, EP_MAX_DAYS_AFTER_LABEL), addDays(today, EP_MAX_DAYS_AHEAD)) : null
     return {
       available,
-      earliestDate: day ? maxDate(addDays(day, 1), today) : today,
-      latestDate: day ? addDays(day, EP_MAX_DAYS) : null,
+      earliestDate,
+      latestDate,
       weekdaysOnly: option?.weekdaysOnly ?? true,
       windows: windowsOf(option?.windows) ?? EP_WINDOWS,
+      closed: !available ? 'not_offered' : rangeExpired(earliestDate, latestDate) ? 'expired' : null,
     }
   }
   return {
@@ -208,7 +237,28 @@ export function pickupRulesFor(
     latestDate: null,
     weekdaysOnly: option?.weekdaysOnly === true,
     windows: windowsOf(option?.windows) ?? [],
+    closed: available ? null : 'not_offered',
   }
+}
+
+/**
+ * The label's own rules. `available: false` means either «the window passed» (L26) or «this service
+ * has no pickup» (Estafeta / J&T: dates and windows `null`; «Económica con Recolección»:
+ * `requiredAtPurchase`). It reads as expired when the quoted option had pickup or the rules still
+ * carry dates / windows.
+ */
+function ownClosed(
+  own: PickupRules,
+  option: PickupRules | null,
+  available: boolean,
+  earliestDate: string,
+  latestDate: string | null,
+  windows: PickupWindow[],
+): 'expired' | 'not_offered' | null {
+  if (available) return rangeExpired(earliestDate, latestDate) ? 'expired' : null
+  if (own.requiredAtPurchase === true) return 'not_offered'
+  const hadPickup = (option?.available === true && option.requiredAtPurchase !== true) || windows.length > 0 || isoDate(own.earliestDate) !== null
+  return hadPickup ? 'expired' : 'not_offered'
 }
 
 /** `422 PICKUP_DATE_OUT_OF_RANGE { earliestDate, latestDate, windows }`: what the provider offers. */
@@ -216,11 +266,14 @@ export function rulesFromOutOfRange(base: PickupRulesView, details: Record<strin
   const earliest = isoDate(typeof details?.earliestDate === 'string' ? details.earliestDate : null)
   const latest = isoDate(typeof details?.latestDate === 'string' ? details.latestDate : null)
   const windows = windowsOf(Array.isArray(details?.windows) ? (details.windows as PickupWindow[]) : null)
+  const earliestDate = maxDate(earliest ?? base.earliestDate, today)
+  const latestDate = earliest || latest ? latest : base.latestDate
   return {
     ...base,
-    earliestDate: maxDate(earliest ?? base.earliestDate, today),
-    latestDate: earliest || latest ? latest : base.latestDate,
+    earliestDate,
+    latestDate,
     windows: windows ?? base.windows,
+    closed: base.closed ?? (rangeExpired(earliestDate, latestDate) ? 'expired' : null),
   }
 }
 
