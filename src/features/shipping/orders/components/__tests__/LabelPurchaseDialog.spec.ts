@@ -4,7 +4,7 @@ import { AxiosError, AxiosHeaders } from 'axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
-import { computed, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { mountWithUApp } from '@/test/mountWithUApp'
 import LabelPurchaseDialog from '../LabelPurchaseDialog.vue'
 
@@ -226,15 +226,63 @@ describe('LabelPurchaseDialog — never buy twice', () => {
     expect(wrapper.emitted('update:open')?.slice(-1)[0]).toEqual([false])
   })
 
-  it('202 PURCHASE_UNKNOWN: «Resultado incierto», no buy button, no retry', async () => {
+  it('202 PURCHASE_UNKNOWN: the L18 copy, no buy button, no retry, no reconcile without the backend action', async () => {
     api.purchase.mockResolvedValue({ httpStatus: 202, shipment: { ...bought, status: 'PURCHASE_UNKNOWN', trackingNumber: null } })
     mountDialog()
     await flushPromises()
     await click('label-purchase-confirm')
-    expect(q('label-purchase-unknown').textContent).toContain('Resultado incierto: un gerente debe conciliar')
-    expect(text()).toContain('No la vuelvas a generar')
+    expect(q('label-purchase-unknown').textContent).toContain(
+      'No pudimos confirmar si la guía se generó. No la vuelvas a generar: la estamos verificando.',
+    )
     expect(q('label-purchase-confirm')).toBeNull()
     expect(q('label-purchase-retry')).toBeNull()
+    expect(q('label-purchase-reconcile')).toBeNull()
+    expect(api.purchase).toHaveBeenCalledTimes(1)
+  })
+
+  it('202 PURCHASE_UNKNOWN: a manager (backend reconcile action) gets «Conciliar», which hands over and closes', async () => {
+    api.purchase.mockResolvedValue({ httpStatus: 202, shipment: { ...bought, status: 'PURCHASE_UNKNOWN', trackingNumber: null } })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const props = reactive<Record<string, unknown>>({ open: true, sale: sale() })
+    const wrapper = mountWithUApp(LabelPurchaseDialog, { props, attachTo: document.body, global: { plugins: [[VueQueryPlugin, { queryClient }]] } })
+    await flushPromises()
+    await click('label-purchase-confirm')
+    expect(q('label-purchase-reconcile')).toBeNull()
+    // The refreshed sale now carries the uncertain shipment and the backend `reconcile` action.
+    props.sale = sale(order({ actions: ['reconcile'], shipments: [{ ...bought, status: 'PURCHASE_UNKNOWN', trackingNumber: null }] }))
+    await flushPromises()
+    expect(q('label-purchase-unknown').textContent).toContain('No la vuelvas a generar')
+    await click('label-purchase-reconcile')
+    expect(wrapper.emitted('reconcile')).toHaveLength(1)
+    expect(wrapper.emitted('update:open')?.slice(-1)[0]).toEqual([false])
+    expect(api.purchase).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [502, 'PROVIDER_ERROR'],
+    [422, 'PROVIDER_INSUFFICIENT_BALANCE'],
+    [422, 'PROVIDER_VALIDATION'],
+  ])('%i %s is definite: the form stays editable and «Reintentar» sends a new attempt (fresh key)', async (status, code) => {
+    api.purchase.mockRejectedValueOnce(httpError(status, { code, details: { provider: 'ENVIOS_PERROS', message: 'Saldo insuficiente' } })).mockResolvedValueOnce({ httpStatus: 201, shipment: bought })
+    mountDialog()
+    await flushPromises()
+    await click('label-purchase-confirm')
+    expect(q('label-purchase-error')).toBeTruthy()
+    expect(q<HTMLInputElement>('carta-porte-product').disabled).toBe(false)
+    expect(q('label-purchase-retry')).toBeNull()
+    expect(q('label-purchase-confirm').textContent).toContain('Reintentar')
+    await click('label-purchase-confirm')
+    expect(api.purchase.mock.calls.map((c) => c[2])).toEqual(['key-1', 'key-2'])
+  })
+
+  it.each(['PROVIDER_NOT_CONNECTED', 'PROVIDER_AUTH_FAILED'])('503 %s: Spanish message and no retry nor buy button', async (code) => {
+    api.purchase.mockRejectedValue(httpError(503, { code, details: { provider: 'SKYDROPX' } }))
+    mountDialog()
+    await flushPromises()
+    await click('label-purchase-confirm')
+    expect(q('label-purchase-error').textContent).toContain('Skydropx')
+    expect(q('label-purchase-retry')).toBeNull()
+    expect(q('label-purchase-confirm')).toBeNull()
     expect(api.purchase).toHaveBeenCalledTimes(1)
   })
 })

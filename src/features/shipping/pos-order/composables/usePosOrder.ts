@@ -52,6 +52,7 @@ import {
   readOrderError,
   REQUOTE_CODES,
 } from '../utils/posOrderErrors'
+import { optionPurchaseBlockReason } from '../utils/posOrderFormat'
 import { useShippingQuote } from './useShippingQuote'
 
 /** Envíos Perros insurance range (handoff 35 §3): 20–300000 MXN. */
@@ -639,12 +640,19 @@ export function usePosOrder(options: UsePosOrderOptions) {
     }
   }
 
+  /**
+   * The option to preselect: the cashier's last carrier/service, else the recommended, else the
+   * cheapest — among the options the POS can buy a label for. Envíos Perros «Económica con
+   * Recolección» (pickup required at purchase, L17/L18) is never preselected.
+   */
   function preferredOption(quote: ShippingQuote): QuoteOption | null {
+    const purchasable = quote.options.filter((o) => !optionPurchaseBlockReason(o))
     const wanted = lastChosen
     const same = wanted
-      ? quote.options.find((o) => o.provider === wanted.provider && o.carrier === wanted.carrier && o.service === wanted.service)
+      ? purchasable.find((o) => o.provider === wanted.provider && o.carrier === wanted.carrier && o.service === wanted.service)
       : undefined
-    return same ?? quote.options.find((o) => o.recommended) ?? quote.options[0] ?? null
+    const cheapest = purchasable.reduce<QuoteOption | null>((best, o) => (best === null || o.costCents < best.costCents ? o : best), null)
+    return same ?? purchasable.find((o) => o.recommended) ?? cheapest
   }
 
   async function autoSelect() {
@@ -669,7 +677,7 @@ export function usePosOrder(options: UsePosOrderOptions) {
   async function selectOption(optionId: string) {
     const quote = quoteApi.quote.value
     const option = quote?.options.find((o) => o.optionId === optionId)
-    if (!quote || !option) return
+    if (!quote || !option || optionPurchaseBlockReason(option)) return
     cashierActed()
     chargeNotice.value = null
     if (insuranceErrorOptionId && insuranceErrorOptionId !== optionId) {

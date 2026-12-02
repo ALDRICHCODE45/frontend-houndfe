@@ -1,5 +1,6 @@
 // T4b (S3, S6, S11): the «Pedido» block of the sale detail (design 05, without labels).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick, reactive } from 'vue'
 import { mountWithUApp } from '@/test/mountWithUApp'
 import SaleOrderBlock from '../SaleOrderBlock.vue'
 
@@ -97,7 +98,7 @@ function mountBlock(props: Record<string, unknown>) {
     global: {
       stubs: {
         OrderHandoverDialog: { props: ['open', 'saleId', 'openDebtCents'], template: '<div data-testid="handover-dialog-stub" :data-open="String(open)" :data-debt="openDebtCents" />' },
-        LabelPurchaseDialog: { props: ['open', 'sale', 'canReselect'], emits: ['collect-balance', 'reselect'], template: '<div data-testid="purchase-dialog-stub" :data-open="String(open)" :data-reselect="String(!!canReselect)"><button data-testid="stub-collect" @click="$emit(\'collect-balance\')" /><button data-testid="stub-reselect" @click="$emit(\'reselect\')" /></div>' },
+        LabelPurchaseDialog: { props: ['open', 'sale', 'canReselect'], emits: ['collect-balance', 'reselect', 'reconcile'], template: '<div data-testid="purchase-dialog-stub" :data-open="String(open)" :data-reselect="String(!!canReselect)"><button data-testid="stub-collect" @click="$emit(\'collect-balance\')" /><button data-testid="stub-reselect" @click="$emit(\'reselect\')" /><button data-testid="stub-reconcile" @click="$emit(\'reconcile\')" /></div>' },
         ShipmentReconcileDialog: { props: ['open', 'shipment'], template: '<div data-testid="reconcile-dialog-stub" :data-open="String(open)" :data-shipment="shipment && shipment.id" />' },
         LabelReprintDialog: { props: ['open', 'shipment'], template: '<div data-testid="reprint-dialog-stub" :data-open="String(open)" :data-shipment="shipment && shipment.id" />' },
         OrderReselectDialog: { props: ['open', 'sale'], template: '<div data-testid="reselect-dialog-stub" :data-open="String(open)" />' },
@@ -283,6 +284,9 @@ describe('SaleOrderBlock — labels', () => {
     const unknown = { ...purchasedShipment, status: 'PURCHASE_UNKNOWN', trackingNumber: null, labelAvailable: false, insurance: null }
     const cashier = mountBlock({ sale: sale({ ...carrierOrder, shipments: [unknown], actions: [] }, { debtCents: 0 }) })
     expect(cashier.get('[data-testid="order-shipment-unknown"]').text()).toContain('Resultado incierto: un gerente debe conciliar')
+    expect(cashier.get('[data-testid="order-shipment-unknown"]').text()).toContain(
+      'No pudimos confirmar si la guía se generó. No la vuelvas a generar: la estamos verificando.',
+    )
     expect(cashier.find('[data-testid="shipment-reconcile"]').exists()).toBe(false)
     expect(cashier.get('[data-testid="order-delivery-status"]').text()).toContain('Resultado incierto')
 
@@ -291,6 +295,18 @@ describe('SaleOrderBlock — labels', () => {
     const dialog = manager.get('[data-testid="reconcile-dialog-stub"]')
     expect(dialog.attributes('data-open')).toBe('true')
     expect(dialog.attributes('data-shipment')).toBe('shp-1')
+  })
+
+  it('«Conciliar» from the purchase dialog (after a 202) opens the reconcile dialog', async () => {
+    const unknown = { ...purchasedShipment, status: 'PURCHASE_UNKNOWN', trackingNumber: null, labelAvailable: false, insurance: null }
+    const props = reactive<Record<string, unknown>>({ sale: sale({ ...carrierOrder, shipments: [], actions: ['buy_label'] }, { debtCents: 0 }) })
+    const manager = mountBlock(props)
+    await manager.get('[data-testid="order-action-buy_label"]').trigger('click')
+    // The purchase answered 202: the refreshed sale carries the uncertain shipment and `reconcile`.
+    props.sale = sale({ ...carrierOrder, shipments: [unknown], actions: ['reconcile'] }, { debtCents: 0 })
+    await nextTick()
+    await manager.get('[data-testid="stub-reconcile"]').trigger('click')
+    expect(manager.get('[data-testid="reconcile-dialog-stub"]').attributes('data-open')).toBe('true')
   })
 
   it('a failed last purchase is shown as history and the order can buy again', () => {

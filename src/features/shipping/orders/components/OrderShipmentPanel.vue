@@ -14,7 +14,7 @@ import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import { useShipmentDocuments } from '../composables/useShipmentDocuments'
 import type { Shipment } from '../interfaces/shipments.types'
 import { providerLabel } from '../utils/orderFormat'
-import { purchaseErrorMessage } from '../utils/shipmentErrors'
+import { PURCHASE_UNKNOWN_MESSAGE, purchaseErrorMessage } from '../utils/shipmentErrors'
 import {
   isBoughtShipmentStatus,
   isUncertainShipmentStatus,
@@ -126,8 +126,9 @@ async function downloadPolicy() {
       <UIcon name="i-lucide-circle-help" class="size-5 shrink-0" aria-hidden="true" />
       <div class="min-w-0 flex-1 space-y-2">
         <p class="font-semibold">Resultado incierto: un gerente debe conciliar</p>
-        <p class="text-sm">
-          {{ providerName }} no confirmó la compra<template v-if="startedAt"> ({{ startedAt }})</template>. No vuelvas a comprar: primero concilia para no pagar dos guías.
+        <p class="text-sm">{{ PURCHASE_UNKNOWN_MESSAGE }}</p>
+        <p v-if="startedAt" class="text-xs text-(--hf-muted)" data-testid="order-shipment-unknown-started">
+          {{ providerName }} · compra iniciada {{ startedAt }}
         </p>
         <UButton
           v-if="canReconcile"

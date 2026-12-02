@@ -173,9 +173,25 @@ describe('OrderWorkspace — rate table', () => {
     const wrapper = mountWorkspace(order)
     const rows = wrapper.findAll('[data-testid="order-rate-row"]')
     expect(rows[0]!.attributes('aria-checked')).toBe('true')
-    expect(rows[1]!.attributes('aria-checked')).toBe('false')
+    expect(rows[2]!.attributes('aria-checked')).toBe('false')
+    await rows[2]!.trigger('click')
+    expect(order.selectOption).toHaveBeenCalledWith('opt_3')
+  })
+
+  // L17/L18: Envíos Perros «Económica con Recolección» (pickup required at purchase) cannot be
+  // bought from the POS in v1 (422 PICKUP_REQUIRED_AT_PURCHASE): disabled here, with the reason.
+  it('disables a pickup-required option with the reason and never selects it', async () => {
+    const order = carrierOrder()
+    const wrapper = mountWorkspace(order)
+    const rows = wrapper.findAll('[data-testid="order-rate-row"]')
+    expect(rows[1]!.attributes('aria-disabled')).toBe('true')
+    expect(rows[1]!.attributes('data-blocked')).toBe('true')
+    expect(rows[1]!.get('[data-testid="order-rate-block-reason"]').text()).toContain('Pide agendar la recolección al comprar la guía')
+    expect(rows[0]!.find('[data-testid="order-rate-block-reason"]').exists()).toBe(false)
+    expect(rows[0]!.attributes('aria-disabled')).toBeUndefined()
     await rows[1]!.trigger('click')
-    expect(order.selectOption).toHaveBeenCalledWith('opt_2')
+    await rows[1]!.trigger('keydown', { key: 'Enter' })
+    expect(order.selectOption).not.toHaveBeenCalled()
   })
 
   it('keeps the old options visible marked «Actualizando…» while re-quoting', () => {

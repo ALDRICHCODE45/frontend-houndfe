@@ -50,14 +50,19 @@ const insuranceMode = computed<'charged' | 'absorbed' | 'none'>(() => {
 const insurance = computed<InsuranceChoice | null>(() =>
   insuranceMode.value === 'none' ? null : { enabled: true, chargeToCustomer: insuranceMode.value === 'charged' },
 )
-/** Declared value to quote the insurance: the last shipment's, else the merchandise total. */
+/**
+ * Declared value of the re-quote (backend L18): the newest shipment's insurance, else the original
+ * selection's (`order.shipping.declaredValueCents`, slice 6). Never guessed from the merchandise
+ * total: a different value changes the insurance cost (store cost, or 422 INSURANCE_CHARGE_LOCKED).
+ * Without insurance, or when the value is unknown, the re-quote is `{}` (slice 6 reuses the
+ * original declared value on `{}`).
+ */
 const declaredValueCents = computed<number | null>(() => {
   if (insuranceMode.value === 'none') return null
   const fromShipment = order.value?.shipments.find((s) => (s.insurance?.declaredValueCents ?? 0) > 0)?.insurance?.declaredValueCents
   if (fromShipment) return fromShipment
-  const total = props.sale.totalCents ?? 0
-  const merchandise = total - (props.sale.shippingChargeCents ?? shipping.value?.chargeCents ?? 0)
-  return merchandise > 0 ? merchandise : null
+  const fromSelection = shipping.value?.declaredValueCents ?? null
+  return fromSelection !== null && fromSelection > 0 ? fromSelection : null
 })
 const originalCostCents = computed(() => shipping.value?.costCents ?? null)
 const currentText = computed(() => {

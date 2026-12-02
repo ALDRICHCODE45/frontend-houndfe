@@ -86,7 +86,8 @@ describe('useLabelPurchase — bought', () => {
 describe('useLabelPurchase — Idempotency-Key reuse', () => {
   it.each([
     ['network', httpError(null)],
-    ['5xx', httpError(502, { statusCode: 502, code: 'PROVIDER_ERROR', details: { provider: 'SKYDROPX' } })],
+    ['5xx', httpError(500, { statusCode: 500, message: 'Internal server error' })],
+    ['504 without a provider code', httpError(504)],
     ['in flight', httpError(409, { statusCode: 409, code: 'IDEMPOTENCY_KEY_IN_FLIGHT' })],
   ])('%s: the attempt is uncertain and retry() resends the SAME body with the SAME key', async (_label, error) => {
     api.purchase.mockRejectedValueOnce(error).mockResolvedValueOnce({ httpStatus: 201, shipment: bought })
@@ -121,6 +122,24 @@ describe('useLabelPurchase — Idempotency-Key reuse', () => {
     const { composable } = mountComposable()
     await composable.purchase(body)
     await composable.purchase(body)
+    expect(keysSent()).toEqual(['key-1', 'key-2'])
+  })
+
+  // L18: 502 / provider 4xx are definite (nothing bought). «Reintentar» is a NEW attempt (fresh key),
+  // so a stored error is never replayed in a loop; retry() (same key) is only for uncertain results.
+  it.each([
+    [502, 'PROVIDER_ERROR'],
+    [422, 'PROVIDER_INSUFFICIENT_BALANCE'],
+    [503, 'PROVIDER_NOT_CONNECTED'],
+    [503, 'PROVIDER_AUTH_FAILED'],
+  ])('%i %s is definite: no held key, the next attempt gets a fresh key', async (status, code) => {
+    api.purchase.mockRejectedValueOnce(httpError(status, { statusCode: status, code, details: { provider: 'SKYDROPX' } })).mockResolvedValueOnce({ httpStatus: 201, shipment: bought })
+    const { composable } = mountComposable()
+
+    expect(await composable.purchase(body)).toMatchObject({ kind: 'error', code, uncertain: false })
+    expect(composable.uncertain.value).toBe(false)
+    expect(await composable.retry()).toEqual({ kind: 'pending' })
+    expect(await composable.purchase(body)).toEqual({ kind: 'purchased', shipment: bought })
     expect(keysSent()).toEqual(['key-1', 'key-2'])
   })
 

@@ -177,6 +177,8 @@ const ShippingSchema = z.object({
   creditCents: nullableNumber,
   insuranceCostCents: nullableNumber,
   insuranceChargedToCustomer: z.boolean().nullish().transform((value) => value ?? null),
+  /** Declared value of the original selection (backend slice 6; absent before). */
+  declaredValueCents: nullableNumber,
   computedChargeCents: nullableNumber,
   chargeCents: nullableNumber,
   adjustments: z.array(AdjustmentSchema).nullish().transform((value) => value ?? []),

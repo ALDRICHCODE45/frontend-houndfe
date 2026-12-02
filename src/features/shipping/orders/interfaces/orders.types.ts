@@ -122,6 +122,8 @@ export interface OrderShipping {
   creditCents: number | null
   insuranceCostCents: number | null
   insuranceChargedToCustomer: boolean | null
+  /** Declared value of the original selection (backend slice 6, L18); `null` until then. */
+  declaredValueCents: number | null
   computedChargeCents: number | null
   chargeCents: number | null
   adjustments: OrderAdjustment[]

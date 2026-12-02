@@ -166,7 +166,7 @@ describe('OrderReselectDialog', () => {
   })
 
   it('an insurance paid by the customer is kept (enabled, charged) and options without insurance are disabled', async () => {
-    const insured = { ...sale, order: { ...order, shipping: { ...order.shipping, insuranceCostCents: 4500, insuranceChargedToCustomer: true } } }
+    const insured = { ...sale, order: { ...order, shipping: { ...order.shipping, insuranceCostCents: 4500, insuranceChargedToCustomer: true, declaredValueCents: 150000 } } }
     reselect.requote.mockResolvedValue({
       ok: true,
       quote: { quoteId: 'shq_9', options: [{ ...options[1]!, insuranceCostCents: null }, { ...options[1]!, optionId: 'opt_3', provider: 'ENVIOS_PERROS', insuranceCostCents: 4000 }], ownRoute: null, unavailableProviders: [] },
@@ -174,12 +174,48 @@ describe('OrderReselectDialog', () => {
     reselect.select.mockResolvedValue({ ok: true })
     mountWithUApp(OrderReselectDialog, { props: { open: true, sale: insured }, attachTo: document.body })
     await flushPromises()
-    expect(reselect.requote).toHaveBeenCalledWith(expect.any(Number))
+    expect(reselect.requote).toHaveBeenCalledWith(150000)
     expect(q<HTMLButtonElement>('reselect-option-opt_2')!.disabled).toBe(true)
     await click('reselect-option-opt_3')
     await type('reselect-reason', 'Otra paquetería')
     await click('reselect-confirm')
     expect(reselect.select).toHaveBeenCalledWith(expect.objectContaining({ optionId: 'opt_3', insurance: { enabled: true, chargeToCustomer: true } }))
+  })
+
+  // L18: the declared value comes from the last shipment's insurance, else the original selection;
+  // it is never guessed from the merchandise total (that would add store cost or 422 INSURANCE_CHARGE_LOCKED).
+  describe('declared value of the re-quote (L18)', () => {
+    const insuredShipping = { ...order.shipping, insuranceCostCents: 4500, insuranceChargedToCustomer: false }
+    const failedInsured = { ...unknown, id: 'shp-0', status: 'FAILED', insurance: { declaredValueCents: 120000, costCents: 4500, policyNumber: null, policyAvailable: false } }
+    beforeEach(() => reselect.requote.mockResolvedValue({ ok: true, quote: { quoteId: 'shq_9', options, ownRoute: null, unavailableProviders: [] } }))
+
+    it('uses the last shipment insurance declared value first', async () => {
+      const insured = { ...sale, order: { ...order, shipments: [failedInsured], shipping: { ...insuredShipping, declaredValueCents: 180000 } } }
+      mountWithUApp(OrderReselectDialog, { props: { open: true, sale: insured }, attachTo: document.body })
+      await flushPromises()
+      expect(reselect.requote).toHaveBeenCalledWith(120000)
+    })
+
+    it('without a shipment uses the original selection declared value (order.shipping)', async () => {
+      const insured = { ...sale, order: { ...order, shipping: { ...insuredShipping, declaredValueCents: 180000 } } }
+      mountWithUApp(OrderReselectDialog, { props: { open: true, sale: insured }, attachTo: document.body })
+      await flushPromises()
+      expect(reselect.requote).toHaveBeenCalledWith(180000)
+    })
+
+    it('an insured order with no known declared value quotes {} — never the merchandise total', async () => {
+      const insured = { ...sale, order: { ...order, shipping: insuredShipping } }
+      mountWithUApp(OrderReselectDialog, { props: { open: true, sale: insured }, attachTo: document.body })
+      await flushPromises()
+      expect(reselect.requote).toHaveBeenCalledWith(null)
+    })
+
+    it('an order without insurance quotes {} even when a past shipment carried a declared value', async () => {
+      const plain = { ...sale, order: { ...order, shipments: [failedInsured] } }
+      mountWithUApp(OrderReselectDialog, { props: { open: true, sale: plain }, attachTo: document.body })
+      await flushPromises()
+      expect(reselect.requote).toHaveBeenCalledWith(null)
+    })
   })
 
   it('shows a selection error in Spanish (INSURANCE_CHARGE_LOCKED)', async () => {

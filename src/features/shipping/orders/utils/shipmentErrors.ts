@@ -3,9 +3,14 @@
  * `{ statusCode, error, code, message, details? }` (`error` = `code`); the permission guard sends only
  * `error: "INSUFFICIENT_PERMISSIONS"`. Raw codes never reach the screen.
  *
- * `uncertain` drives the Idempotency-Key rule of a purchase (risk 1): with no response, any 5xx or
- * `IDEMPOTENCY_KEY_IN_FLIGHT` we cannot know whether a label was bought, so the same attempt (same
- * key, same body) is the only thing that may be sent again.
+ * `uncertain` drives the Idempotency-Key rule of a purchase (risk 1): with no response, a 5xx
+ * without a definite provider code or `IDEMPOTENCY_KEY_IN_FLIGHT` we cannot know whether a label was
+ * bought, so the same attempt (same key, same body) is the only thing that may be sent again.
+ *
+ * Backend L18: provider rejections are definite — nothing was bought: `502 PROVIDER_ERROR`, the
+ * provider 4xx codes (`PROVIDER_VALIDATION`, `PROVIDER_INSUFFICIENT_BALANCE`, …) and `503
+ * PROVIDER_NOT_CONNECTED` / `PROVIDER_AUTH_FAILED`. A doubtful outcome always comes as `202
+ * PURCHASE_UNKNOWN` (a shipment, never an error), so these never hold the key.
  */
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { orderErrorMessage, REQUOTE_CODES } from '@/features/shipping/pos-order/utils/posOrderErrors'
@@ -21,6 +26,9 @@ export interface ShipmentApiError {
 }
 
 const DOMAIN_CODE = /^[A-Z][A-Z0-9_]*$/
+
+/** 5xx answers that are definite provider failures (L18): nothing was bought. */
+const DEFINITE_SERVER_CODES: ReadonlySet<string> = new Set(['PROVIDER_ERROR', 'PROVIDER_NOT_CONNECTED', 'PROVIDER_AUTH_FAILED'])
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
@@ -51,7 +59,7 @@ export function readShipmentError(error: unknown): ShipmentApiError {
     status,
     code,
     details: asRecord(data?.details),
-    uncertain: status >= 500 || code === 'IDEMPOTENCY_KEY_IN_FLIGHT',
+    uncertain: (status >= 500 && !DEFINITE_SERVER_CODES.has(code)) || code === 'IDEMPOTENCY_KEY_IN_FLIGHT',
   }
 }
 
@@ -85,6 +93,25 @@ function fieldList(details: Record<string, unknown> | null, names: Record<string
 function formatsText(details: Record<string, unknown> | null): string {
   const formats = stringList(details?.supported).map(labelFormatLabel)
   return formats.length ? formats.join(' o ') : 'el formato comprado'
+}
+
+/** 202 PURCHASE_UNKNOWN (handoff 37 §2.1 / L18), verbatim in the purchase dialog and the order block. */
+export const PURCHASE_UNKNOWN_MESSAGE = 'No pudimos confirmar si la guía se generó. No la vuelvas a generar: la estamos verificando.'
+
+/** Definite provider failures where «Reintentar» (a new attempt) makes sense (L18: 4xx / 502). */
+const PURCHASE_RETRY_CODES: ReadonlySet<string> = new Set(['PROVIDER_ERROR', 'PROVIDER_VALIDATION', 'PROVIDER_INSUFFICIENT_BALANCE'])
+/** Definite failures a retry cannot fix from the POS (server setup): no retry, no buy button. */
+const PURCHASE_STOP_CODES: ReadonlySet<string> = new Set(['PROVIDER_NOT_CONNECTED', 'PROVIDER_AUTH_FAILED', 'PRODUCTION_PURCHASE_BLOCKED'])
+
+/**
+ * What the purchase dialog offers after a definite error: `retry` relabels «Comprar guía» as
+ * «Reintentar» (a new attempt with a fresh key, see useLabelPurchase), `stop` hides it, `null`
+ * keeps the form as is. Uncertain results use the same-key retry instead.
+ */
+export function purchaseRetryOffer(code: string): 'retry' | 'stop' | null {
+  if (PURCHASE_RETRY_CODES.has(code)) return 'retry'
+  if (PURCHASE_STOP_CODES.has(code)) return 'stop'
+  return null
 }
 
 const UNCERTAIN_PURCHASE = 'No supimos si se compró la guía. Revisa tu conexión y usa «Reintentar»: no se comprará dos veces.'

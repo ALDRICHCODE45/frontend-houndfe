@@ -307,6 +307,7 @@ function runAction(key: string) {
       :portal-class="portalClass"
       @collect-balance="emit('collect-balance')"
       @reselect="reselectOpen = true"
+      @reconcile="reconcileOpen = true"
     />
     <LabelReprintDialog
       v-if="shipment && (backendActions.includes('reprint_label') || reprintOpen)"

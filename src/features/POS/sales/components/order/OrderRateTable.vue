@@ -9,12 +9,16 @@
  *
  * While a newer quote is on its way the rows stay, dimmed, with `aria-busy`
  * (L8 «actualizando»). Unavailable providers render below the rows (slot).
+ *
+ * Options the POS cannot buy a label for (Envíos Perros «Económica con
+ * Recolección», pickup required at purchase — L17/L18) stay listed but
+ * disabled, with the reason under the service; they are never chosen.
  */
 import { computed, ref } from 'vue'
 import HfSelectionMark from '@/core/shared/components/selection/HfSelectionMark.vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { providerName } from '@/features/shipping/shipping-providers/utils/providerStatus'
-import { etaText, pickupText } from '@/features/shipping/pos-order/utils/posOrderFormat'
+import { etaText, optionPurchaseBlockReason, pickupText } from '@/features/shipping/pos-order/utils/posOrderFormat'
 import type { QuoteOption } from '@/features/shipping/pos-order/interfaces/pos-order.types'
 
 const props = defineProps<{
@@ -32,8 +36,10 @@ const rows = ref<HTMLButtonElement[]>([])
 const selectedIndex = computed(() => props.options.findIndex((o) => o.optionId === props.selectedId))
 const tabStop = computed(() => Math.max(0, selectedIndex.value))
 
-function choose(option: QuoteOption) {
-  if (props.disabled || option.optionId === props.selectedId) return
+const blockReasons = computed(() => props.options.map((option) => optionPurchaseBlockReason(option)))
+
+function choose(option: QuoteOption, index: number) {
+  if (props.disabled || blockReasons.value[index] || option.optionId === props.selectedId) return
   emit('select', option.optionId)
 }
 
@@ -81,9 +87,11 @@ function insuranceText(option: QuoteOption): string {
       data-testid="order-rate-row"
       :data-option-id="option.optionId"
       :aria-checked="option.optionId === selectedId ? 'true' : 'false'"
-      :aria-disabled="disabled ? 'true' : undefined"
+      :aria-disabled="disabled || blockReasons[index] ? 'true' : undefined"
+      :data-blocked="blockReasons[index] ? 'true' : undefined"
+      :aria-describedby="blockReasons[index] ? `order-rate-block-${option.optionId}` : undefined"
       :tabindex="index === tabStop ? 0 : -1"
-      @click="choose(option)"
+      @click="choose(option, index)"
       @keydown="onKeydown($event, index)"
     >
       <HfSelectionMark :state="option.optionId === selectedId ? 'checked' : 'unchecked'" />
@@ -100,6 +108,14 @@ function insuranceText(option: QuoteOption): string {
         />
         <span class="sales-pos-order-rate__meta">
           {{ providerName(option.provider) }} · {{ etaText(option.etaDays) }} · {{ pickupText(option.pickup) }}
+        </span>
+        <span
+          v-if="blockReasons[index]"
+          :id="`order-rate-block-${option.optionId}`"
+          class="sales-pos-order-rate__blocked"
+          data-testid="order-rate-block-reason"
+        >
+          {{ blockReasons[index] }}
         </span>
       </span>
       <span data-column="provider">
@@ -118,3 +134,10 @@ function insuranceText(option: QuoteOption): string {
     <slot />
   </div>
 </template>
+
+<style scoped>
+.sales-pos-order-rate[data-blocked='true'] { cursor: not-allowed; background-color: var(--hf-surface-muted); }
+.sales-pos-order-rate[data-blocked='true'] .sales-pos-order-rate__carrier,
+.sales-pos-order-rate[data-blocked='true'] .sales-pos-order-rate__price { color: var(--hf-muted); }
+.sales-pos-order-rate__blocked { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--hf-warning); }
+</style>

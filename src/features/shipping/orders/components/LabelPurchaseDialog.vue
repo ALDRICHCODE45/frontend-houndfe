@@ -10,8 +10,11 @@
  *   beneficiary. Whether the order is insured comes from its selection, never from this form.
  *
  * Money rules live in useLabelPurchase: one key per attempt; after an uncertain result the form is
- * locked and only «Reintentar» (same body, same key) is offered; a cost increase always asks first
- * (store absorbs); a 202 is shown as «Resultado incierto» and is never retried.
+ * locked and only «Reintentar» (same body, same key) is offered; after a definite provider error
+ * (L18: 4xx / 502) the form stays editable and «Reintentar» is a new attempt (fresh key); 503
+ * provider not connected / credentials refused offer no retry; a cost increase always asks first
+ * (store absorbs); a 202 is shown as «Resultado incierto» with the L18 copy, never retried, and
+ * «Conciliar» is offered only with the backend `reconcile` action (manager).
  */
 import { computed, ref, watch } from 'vue'
 import { refDebounced } from '@vueuse/core'
@@ -24,6 +27,7 @@ import { useLabelPurchase, type LabelPurchaseResult } from '../composables/useLa
 import { useShipmentDocuments } from '../composables/useShipmentDocuments'
 import type { InsuranceBeneficiary, InsuranceCommodity, LabelFormat, PurchaseLabelPayload, Shipment } from '../interfaces/shipments.types'
 import { providerLabel, readOrderDetail } from '../utils/orderFormat'
+import { PURCHASE_UNKNOWN_MESSAGE, purchaseRetryOffer } from '../utils/shipmentErrors'
 import {
   labelFormatLabel,
   purchaseFormats,
@@ -50,6 +54,7 @@ const emit = defineEmits<{
   'update:open': [value: boolean]
   'collect-balance': []
   reselect: []
+  reconcile: []
   purchased: [shipment: Shipment]
 }>()
 
@@ -181,8 +186,17 @@ const cartaPorteError = computed(() => {
 })
 
 const insuranceReady = computed(() => !needsInsuranceData.value || commodity.value !== null)
+/** After a definite error: «Reintentar» (new attempt), or stop (server setup, retry cannot help). */
+const retryOffer = computed(() => (errorCode.value && !purchaser.uncertain.value ? purchaseRetryOffer(errorCode.value) : null))
 const canSubmit = computed(
-  () => !!props.sale && !!shipping.value && phase.value === 'form' && !locked.value && !cartaPorteError.value && insuranceReady.value,
+  () =>
+    !!props.sale &&
+    !!shipping.value &&
+    phase.value === 'form' &&
+    !locked.value &&
+    retryOffer.value !== 'stop' &&
+    !cartaPorteError.value &&
+    insuranceReady.value,
 )
 
 function payload(): PurchaseLabelPayload {
@@ -275,6 +289,14 @@ function reselect() {
   close()
 }
 
+/** After a 202: hand over to the reconcile dialog (only offered with the backend action). */
+function reconcile() {
+  emit('reconcile')
+  close()
+}
+
+const canReconcile = computed(() => phase.value === 'unknown' && (order.value?.actions ?? []).includes('reconcile'))
+
 async function download() {
   if (!result.value) return
   downloadError.value = null
@@ -332,7 +354,7 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
           <UIcon name="i-lucide-circle-help" class="size-5 shrink-0" aria-hidden="true" />
           <div class="min-w-0 space-y-1">
             <p class="font-semibold">Resultado incierto: un gerente debe conciliar</p>
-            <p class="text-sm">No pudimos confirmar si la guía se generó. No la vuelvas a generar: la estamos verificando.</p>
+            <p class="text-sm">{{ PURCHASE_UNKNOWN_MESSAGE }}</p>
           </div>
         </div>
 
@@ -519,6 +541,15 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
         </template>
         <template v-else-if="phase === 'unknown'">
           <UButton color="neutral" variant="outline" class="min-h-11 justify-center sm:min-h-0" data-testid="label-unknown-close" @click="close">Cerrar</UButton>
+          <UButton
+            v-if="canReconcile"
+            icon="i-lucide-scale"
+            class="hf-primary-control min-h-11 justify-center sm:min-h-0"
+            data-testid="label-purchase-reconcile"
+            @click="reconcile"
+          >
+            Conciliar con {{ providerName }}
+          </UButton>
         </template>
         <template v-else-if="phase === 'cost' && costInfo">
           <UButton
@@ -564,15 +595,16 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
             Reintentar
           </UButton>
           <UButton
-            v-else
+            v-else-if="retryOffer !== 'stop'"
             type="submit"
             form="label-purchase-form"
+            :icon="retryOffer === 'retry' ? 'i-lucide-rotate-cw' : undefined"
             class="hf-primary-control min-h-11 justify-center sm:min-h-0"
             :disabled="!canSubmit"
             :loading="purchaser.isPending.value"
             data-testid="label-purchase-confirm"
           >
-            Comprar guía
+            {{ retryOffer === 'retry' ? 'Reintentar' : 'Comprar guía' }}
           </UButton>
         </template>
       </div>

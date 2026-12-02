@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   labelErrorMessage,
   purchaseErrorMessage,
+  purchaseRetryOffer,
   readShipmentError,
   reconcileErrorMessage,
   reselectErrorMessage,
@@ -20,10 +21,21 @@ describe('readShipmentError', () => {
     expect(readShipmentError(httpError(null))).toEqual({ status: null, code: 'NETWORK', details: null, uncertain: true })
   })
 
-  it('a 5xx keeps its code (PROVIDER_ERROR) but is still uncertain for the key', () => {
-    const read = readShipmentError(httpError(502, { statusCode: 502, code: 'PROVIDER_ERROR', details: { provider: 'SKYDROPX' } }))
-    expect(read).toMatchObject({ status: 502, code: 'PROVIDER_ERROR', uncertain: true })
+  it('a 5xx without a definite provider code is uncertain for the key', () => {
     expect(readShipmentError(httpError(500, 'oops'))).toMatchObject({ code: 'SERVER_ERROR', uncertain: true })
+    expect(readShipmentError(httpError(504, { statusCode: 504, code: 'GATEWAY_TIMEOUT' }))).toMatchObject({ code: 'GATEWAY_TIMEOUT', uncertain: true })
+    expect(readShipmentError(httpError(503))).toMatchObject({ code: 'SERVER_ERROR', uncertain: true })
+  })
+
+  // L18: provider rejections are definite (nothing bought); doubtful outcomes always come as 202.
+  it.each([
+    [502, 'PROVIDER_ERROR'],
+    [503, 'PROVIDER_NOT_CONNECTED'],
+    [503, 'PROVIDER_AUTH_FAILED'],
+    [422, 'PROVIDER_VALIDATION'],
+    [422, 'PROVIDER_INSUFFICIENT_BALANCE'],
+  ])('%i %s is definite (not uncertain)', (status, code) => {
+    expect(readShipmentError(httpError(status, { statusCode: status, code, details: { provider: 'SKYDROPX' } }))).toMatchObject({ status, code, uncertain: false })
   })
 
   it('IDEMPOTENCY_KEY_IN_FLIGHT is uncertain; a definite 4xx is not', () => {
@@ -78,6 +90,24 @@ describe('purchaseErrorMessage', () => {
 
   it('an unknown code reads as a generic Spanish failure', () => {
     expect(purchaseErrorMessage('SOMETHING_NEW', null)).toBe('No se pudo generar la guía. Intenta de nuevo.')
+  })
+})
+
+describe('purchase retry rule (L18)', () => {
+  it.each(['PROVIDER_ERROR', 'PROVIDER_VALIDATION', 'PROVIDER_INSUFFICIENT_BALANCE'])('%s offers «Reintentar» (a new attempt)', (code) => {
+    expect(purchaseRetryOffer(code)).toBe('retry')
+  })
+  it.each(['PROVIDER_NOT_CONNECTED', 'PROVIDER_AUTH_FAILED', 'PRODUCTION_PURCHASE_BLOCKED'])('%s stops: no retry, no buy button', (code) => {
+    expect(purchaseRetryOffer(code)).toBe('stop')
+  })
+  it.each(['CARTA_PORTE_REQUIRED', 'NETWORK', 'SHIPPING_COST_CHANGED'])('%s keeps the default buttons', (code) => {
+    expect(purchaseRetryOffer(code)).toBeNull()
+  })
+  it('503 messages are Spanish and do not invite a retry', () => {
+    for (const code of ['PROVIDER_NOT_CONNECTED', 'PROVIDER_AUTH_FAILED']) {
+      expect(purchaseErrorMessage(code, { provider: 'ENVIOS_PERROS' })).toMatch(/Envíos Perros/)
+      expect(purchaseErrorMessage(code, { provider: 'ENVIOS_PERROS' })).not.toContain('Reintentar')
+    }
   })
 })
 

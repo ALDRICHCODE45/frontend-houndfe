@@ -184,6 +184,33 @@ describe('usePosOrder', () => {
     expect(order.totalCents).toBe(123000)
   })
 
+  // L17/L18: EP «Económica con Recolección» (pickup required at purchase) cannot be bought from the
+  // POS in v1, so it is never preselected nor selected, even when it is the recommended (cheapest).
+  it('skips a pickup-required option when preselecting: the cheapest purchasable one is chosen', async () => {
+    const { order } = setup()
+    const pickupRequired = option('opt_1', { recommended: true, costCents: 9000, service: 'Económica con Recolección', carrier: 'PaqueteExpress', pickup: { available: true, requiredAtPurchase: true } })
+    api.quote.mockResolvedValue(quote('shq_1', {
+      options: [
+        pickupRequired,
+        option('opt_2', { provider: 'SKYDROPX', carrier: 'FedEx', service: 'Express', costCents: 30000 }),
+        option('opt_3', { carrier: 'DHL', service: 'Terrestre', costCents: 16000 }),
+      ],
+    }))
+    api.select.mockResolvedValue(selection({ selectedOptionId: 'opt_3' }))
+    await enterCarrier(order)
+    expect(api.select).toHaveBeenCalledTimes(1)
+    expect(api.select).toHaveBeenCalledWith('s1', { quoteId: 'shq_1', optionId: 'opt_3', insurance: null })
+  })
+
+  it('preselects nothing when every option needs pickup at purchase, and refuses to select one', async () => {
+    const { order } = setup()
+    api.quote.mockResolvedValue(quote('shq_1', { options: [option('opt_1', { recommended: true, pickup: { available: true, requiredAtPurchase: true } })] }))
+    await enterCarrier(order)
+    expect(api.select).not.toHaveBeenCalled()
+    await order.selectOption('opt_1')
+    expect(api.select).not.toHaveBeenCalled()
+  })
+
   it('choosing another option is a selection PUT, never a new quote', async () => {
     const { order } = setup()
     api.quote.mockResolvedValue(quote('shq_1'))

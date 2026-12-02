@@ -30,6 +30,8 @@ const permissions = usePosOrderPermissions()
 const order = computed(() => readOrderDetail(sale.value))
 const shipment = computed(() => currentShipment(order.value?.shipments))
 const reselectOpen = ref(false)
+/** «Conciliar» from the purchase dialog after a 202 (backend `reconcile` action only). */
+const reconcileOpen = ref(false)
 const toast = useToast()
 
 watch(isError, (failed) => {
@@ -70,9 +72,17 @@ function update(open: boolean) {
     @update:open="update"
     @collect-balance="emit('collect-balance')"
     @reselect="reselectOpen = true"
+    @reconcile="reconcileOpen = true"
   />
   <ShipmentReconcileDialog
-    v-else
+    v-if="action === 'buy_label' && shipment && reconcileOpen"
+    v-model:open="reconcileOpen"
+    :sale-id="saleId"
+    :shipment="shipment"
+    :portal-class="portalClass"
+  />
+  <ShipmentReconcileDialog
+    v-if="action === 'reconcile'"
     :open="open && !isError"
     :sale-id="saleId"
     :shipment="shipment"
