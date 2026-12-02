@@ -200,7 +200,8 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
 </template>
 
 <style scoped>
-.reconcile-dialog__choice { display: grid; gap: 2px; min-height: 48px; padding: 10px 12px; border: 1px solid var(--hf-field-border); border-radius: var(--hf-radius-control); background: var(--hf-field); color: var(--hf-ink); font-size: 14px; text-align: left; cursor: pointer; }
+.reconcile-dialog__choice { display: grid; gap: 2px; min-height: 48px; padding: 10px 12px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-control); background: var(--hf-field); color: var(--hf-ink); font-size: 14px; text-align: left; cursor: pointer; }
+.reconcile-dialog__choice:hover:not(:disabled):not([data-selected='true']) { border-color: var(--hf-field-border); }
 .reconcile-dialog__choice[data-selected='true'] { border-color: var(--hf-active); background: var(--hf-active-soft); color: var(--hf-active); }
 .reconcile-dialog__choice:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; }
 </style>

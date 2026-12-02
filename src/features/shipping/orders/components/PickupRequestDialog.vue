@@ -12,6 +12,8 @@
  *   «Reintentar» (same body, same key) is offered. A `202` UNKNOWN is never retried.
  */
 import { computed, ref, watch } from 'vue'
+import type { CalendarDate } from '@internationalized/date'
+import { calendarPartsToDateString, parseMexicoCityCalendarDate } from '@/core/shared/utils/mexicoCityCalendar'
 import { usePickupRequest, type PickupRequestResult } from '../composables/usePickupRequest'
 import type { PickupRequestPayload, PickupRules, Shipment } from '../interfaces/shipments.types'
 import { businessToday, providerLabel } from '../utils/orderFormat'
@@ -49,6 +51,9 @@ const windowIndex = ref(-1)
 const phase = ref<'form' | 'requested' | 'unknown'>('form')
 const result = ref<Shipment | null>(null)
 const error = ref<{ code: string; message: string; stop: boolean } | null>(null)
+
+/** `YYYY-MM-DD` ↔ the system date field (no JS Date, so no zone shift). */
+const toCalendar = (value: string): CalendarDate | undefined => parseMexicoCityCalendarDate(value) ?? undefined
 
 const providerName = computed(() => providerLabel(props.shipment.provider) ?? 'la paquetería')
 const description = computed(() => {
@@ -188,15 +193,16 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
                   {{ pickupDayLabel(day) }}
                 </button>
               </div>
-              <UInput
+              <UInputDate
                 v-else
-                v-model="date"
-                type="date"
+                :model-value="toCalendar(date)"
+                :min-value="toCalendar(rules.earliestDate)"
                 class="w-full sm:w-56"
-                :min="rules.earliestDate"
+                :ui="{ base: 'min-h-11' }"
                 :disabled="locked"
                 aria-label="Fecha de recolección"
                 data-testid="pickup-date-input"
+                @update:model-value="date = calendarPartsToDateString($event) ?? ''"
               />
               <p class="text-xs text-(--hf-muted)" data-testid="pickup-range">
                 {{ pickupRangeText(rules) }}
@@ -295,7 +301,8 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
 </template>
 
 <style scoped>
-.pickup-dialog__choice { min-height: 44px; padding: 8px 12px; border: 1px solid var(--hf-field-border); border-radius: var(--hf-radius-control); background: var(--hf-field); color: var(--hf-ink); font-size: 14px; cursor: pointer; }
+.pickup-dialog__choice { min-height: 44px; padding: 8px 12px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-control); background: var(--hf-field); color: var(--hf-ink); font-size: 14px; cursor: pointer; }
+.pickup-dialog__choice:hover:not(:disabled):not([data-selected='true']) { border-color: var(--hf-field-border); }
 .pickup-dialog__choice[data-selected='true'] { border-color: var(--hf-active); background: var(--hf-active-soft); color: var(--hf-active); font-weight: 600; }
 .pickup-dialog__choice:disabled { cursor: not-allowed; opacity: 0.7; }
 .pickup-dialog__choice:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; }

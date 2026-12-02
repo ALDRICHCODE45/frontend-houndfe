@@ -121,7 +121,8 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
 </template>
 
 <style scoped>
-.reprint-dialog__choice { min-height: 44px; padding: 0 12px; border: 1px solid var(--hf-field-border); border-radius: var(--hf-radius-control); background: var(--hf-field); color: var(--hf-ink); font-size: 14px; font-weight: 600; cursor: pointer; }
+.reprint-dialog__choice { min-height: 44px; padding: 0 12px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-control); background: var(--hf-field); color: var(--hf-ink); font-size: 14px; font-weight: 600; cursor: pointer; }
+.reprint-dialog__choice:hover:not(:disabled):not([data-selected='true']) { border-color: var(--hf-field-border); }
 .reprint-dialog__choice[data-selected='true'] { border-color: var(--hf-active); background: var(--hf-active-soft); color: var(--hf-active); }
 .reprint-dialog__choice:disabled { cursor: not-allowed; background: var(--hf-page); color: var(--hf-muted); border-color: var(--hf-border); }
 .reprint-dialog__choice:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; }

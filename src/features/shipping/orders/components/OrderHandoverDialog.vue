@@ -246,7 +246,8 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
 
 <style scoped>
 .order-handover__balance { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface-muted); }
-.order-handover__method { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--hf-field-border); border-radius: var(--hf-radius-control); background: var(--hf-field); color: var(--hf-ink); font-size: 14px; text-align: left; cursor: pointer; }
+.order-handover__method { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-control); background: var(--hf-field); color: var(--hf-ink); font-size: 14px; text-align: left; cursor: pointer; }
+.order-handover__method:hover:not(:disabled):not([data-selected='true']) { border-color: var(--hf-field-border); }
 .order-handover__method[data-selected='true'] { border-color: var(--hf-active); background: var(--hf-active-soft); color: var(--hf-active); font-weight: 600; }
 .order-handover__method:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; }
 </style>

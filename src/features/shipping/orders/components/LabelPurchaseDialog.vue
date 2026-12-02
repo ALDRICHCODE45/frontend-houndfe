@@ -622,7 +622,8 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
 </template>
 
 <style scoped>
-.label-dialog__choice { display: grid; gap: 2px; min-height: 44px; padding: 10px 12px; border: 1px solid var(--hf-field-border); border-radius: var(--hf-radius-control); background: var(--hf-field); color: var(--hf-ink); font-size: 14px; text-align: left; cursor: pointer; }
+.label-dialog__choice { display: grid; gap: 2px; min-height: 44px; padding: 10px 12px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-control); background: var(--hf-field); color: var(--hf-ink); font-size: 14px; text-align: left; cursor: pointer; }
+.label-dialog__choice:hover:not(:disabled):not([data-selected='true']) { border-color: var(--hf-field-border); }
 .label-dialog__choice[data-selected='true'] { border-color: var(--hf-active); background: var(--hf-active-soft); color: var(--hf-active); }
 .label-dialog__choice:disabled { cursor: not-allowed; opacity: 0.7; }
 .label-dialog__choice:focus-visible, .label-dialog__result:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; }

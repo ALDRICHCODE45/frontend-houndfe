@@ -16,8 +16,10 @@
  * selection shown without a quote (`order.restored`).
  */
 import { computed, ref, watch } from 'vue'
+import type { CalendarDate } from '@internationalized/date'
 import { HfRadioCards, type HfRadioCardItem } from '@/core/shared/components/selection'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
+import { calendarPartsToDateString, parseMexicoCityCalendarDate } from '@/core/shared/utils/mexicoCityCalendar'
 import { etaText, longDate, pickupAddressText, todayIso } from '@/features/shipping/pos-order/utils/posOrderFormat'
 import { providerName } from '@/features/shipping/shipping-providers/utils/providerStatus'
 import type { PosOrderController } from '@/features/shipping/pos-order/composables/usePosOrder'
@@ -115,6 +117,17 @@ const pickupHours = computed(() => props.order.pickupLocation?.hours?.summary?.t
 function commitPickupBy() {
   if ((pickupBy.value || null) === (props.order.pickupBy ?? null)) return
   void props.order.setPickupBy(pickupBy.value || null)
+}
+
+/** `YYYY-MM-DD` ↔ the system date field (no JS Date, so no zone shift). */
+function toCalendar(value: string): CalendarDate | undefined {
+  return parseMexicoCityCalendarDate(value) ?? undefined
+}
+
+/** A complete day commits at once (as the native `change` did); a cleared or partial field commits on blur. */
+function pickupByPicked(value: unknown) {
+  pickupBy.value = calendarPartsToDateString(value) ?? ''
+  if (pickupBy.value) commitPickupBy()
 }
 </script>
 
@@ -371,13 +384,14 @@ function commitPickupBy() {
         <p class="sales-pos-order__muted">No se pide dirección. El pedido se aparta para el cliente.</p>
         <label class="sales-pos-order__field max-w-xs" for="order-pickup-by">
           Recoger antes de (opcional)
-          <UInput
+          <UInputDate
             id="order-pickup-by"
-            v-model="pickupBy"
-            type="date"
-            :min="minPickup"
+            :model-value="toCalendar(pickupBy)"
+            :min-value="toCalendar(minPickup)"
+            class="w-full"
+            :ui="{ base: 'min-h-11' }"
             data-testid="order-pickup-by"
-            @change="commitPickupBy"
+            @update:model-value="pickupByPicked"
             @blur="commitPickupBy"
           />
         </label>

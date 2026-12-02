@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
+import { CalendarDate } from '@internationalized/date'
 import { mountWithUApp } from '@/test/mountWithUApp'
 import OrderWorkspace from '../OrderWorkspace.vue'
 import { makeDraft, makeOption, makeOrder, makeQuote } from './orderFixtures'
@@ -420,9 +421,11 @@ describe('OrderWorkspace — own route and store pickup', () => {
     })
     const wrapper = mountWorkspace(order)
     expect(wrapper.find('[data-testid="order-address"]').exists()).toBe(false)
-    const input = wrapper.get('[data-testid="order-pickup-by"]')
-    await input.setValue('2026-12-08')
-    await input.trigger('change')
+    // The system date field (UInputDate), never a native date input (S7 guard).
+    const field = wrapper.findComponent({ name: 'InputDate' })
+    expect(wrapper.find('[data-testid="order-pickup-by"]').exists()).toBe(true)
+    expect(wrapper.find('input[type="date"]:not([aria-hidden="true"])').exists()).toBe(false)
+    field.vm.$emit('update:modelValue', new CalendarDate(2026, 12, 8))
     await flushPromises()
     expect(order.setPickupBy).toHaveBeenCalledWith('2026-12-08')
     expect(wrapper.text()).toContain('no se cancela solo')

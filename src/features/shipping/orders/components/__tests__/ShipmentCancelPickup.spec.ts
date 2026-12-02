@@ -3,6 +3,7 @@
 // rules have their own specs (useShipmentCancel / usePickupRequest).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
+import { CalendarDate } from '@internationalized/date'
 import { nextTick } from 'vue'
 import { mountWithUApp } from '@/test/mountWithUApp'
 import ShipmentCancelDialog from '../ShipmentCancelDialog.vue'
@@ -202,6 +203,13 @@ describe('PickupRequestDialog', () => {
     return mountWithUApp(PickupRequestDialog, { props: { open: true, saleId: 'sale-1', shipment, shipping }, attachTo: document.body })
   }
 
+  /** Picks a day in the system date field (UInputDate; S7 guard forbids a native date input). */
+  async function pickDate(wrapper: ReturnType<typeof mountDialog>, iso: string) {
+    const [year, month, day] = iso.split('-').map(Number) as [number, number, number]
+    wrapper.findComponent({ name: 'InputDate' }).vm.$emit('update:modelValue', new CalendarDate(year, month, day))
+    await flushPromises()
+  }
+
   it('Envíos Perros: only the allowed weekdays (day after the label … 4 days, Mon–Fri) and the 11–19 window', async () => {
     pickupApi.request.mockResolvedValue({ kind: 'requested', shipment: { ...purchased, status: 'PICKUP_REQUESTED', pickup: { status: 'REQUESTED', date: '2026-12-03', windowFrom: '11:00', windowTo: '16:00', ref: 'F-9' } } })
     mountDialog()
@@ -231,13 +239,15 @@ describe('PickupRequestDialog', () => {
   })
 
   it('Skydropx: a free date from today on; a past date cannot be sent', async () => {
-    mountDialog({ ...purchased, provider: 'SKYDROPX' })
+    const wrapper = mountDialog({ ...purchased, provider: 'SKYDROPX' })
     await flushPromises()
-    const input = q<HTMLInputElement>('pickup-date-input')!
-    expect(input.getAttribute('min')).toBe('2026-12-02')
-    await type('pickup-date-input', '2026-12-01')
+    const field = wrapper.findComponent({ name: 'InputDate' })
+    expect(q('pickup-date-input')).toBeTruthy()
+    expect(document.body.querySelector('input[type="date"]:not([aria-hidden="true"])')).toBeNull()
+    expect(String(field.props('minValue'))).toBe('2026-12-02')
+    await pickDate(wrapper, '2026-12-01')
     expect(q<HTMLButtonElement>('pickup-confirm')!.disabled).toBe(true)
-    await type('pickup-date-input', '2026-12-03')
+    await pickDate(wrapper, '2026-12-03')
     expect(q<HTMLButtonElement>('pickup-confirm')!.disabled).toBe(false)
   })
 
@@ -246,9 +256,9 @@ describe('PickupRequestDialog', () => {
       kind: 'error', code: 'PICKUP_DATE_OUT_OF_RANGE', message: 'La paquetería no recoge en esa fecha u horario.', uncertain: false, stop: false,
       range: { earliestDate: '2026-12-04', latestDate: '2026-12-07', windows: [{ from: '09:00', to: '13:00' }] },
     })
-    mountDialog({ ...purchased, provider: 'SKYDROPX' })
+    const wrapper = mountDialog({ ...purchased, provider: 'SKYDROPX' })
     await flushPromises()
-    await type('pickup-date-input', '2026-12-03')
+    await pickDate(wrapper, '2026-12-03')
     await click('pickup-confirm')
     expect(q('pickup-error')!.textContent).toContain('no recoge en esa fecha')
     expect(q('pickup-date-2026-12-04')).toBeTruthy()
