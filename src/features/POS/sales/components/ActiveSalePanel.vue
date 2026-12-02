@@ -52,6 +52,11 @@ const props = defineProps<{
    * answers 403 otherwise); SalesView owns the check and the dialog.
    */
   canConvertToQuotation?: boolean
+  /**
+   * T3 (pos-orders-shipping): the user holds update:Sale. Absent/false hides
+   * «Pasar a pedido»; SalesView owns the check and the order mode.
+   */
+  canConvertToOrder?: boolean
   /** Handoff 27 §5.2: ACTIVE pets of the draft customer and the line pet write (SalesView owns both). */
   customerPets?: Pet[]
   /** read:Customer: the line pet picker needs it (archived-line-pet S2). */
@@ -92,6 +97,7 @@ const emit = defineEmits<{
   'remove-manual-promo': [promotionId: string]
   'change-price-list': [globalPriceListId: string | null]
   'convert-to-quotation': []
+  'convert-to-order': []
 }>()
 
 // ── State ─────────────────────────────────────────────────────────────────────
@@ -181,6 +187,24 @@ const quotationUnavailableReason = computed<string | null>(() => {
 function handleConvertToQuotation() {
   if (quotationUnavailableReason.value) return
   emit('convert-to-quotation')
+}
+
+// T3 (pos-orders-shipping): «Pasar a pedido», same gating style as the
+// quotation trigger. An order also needs a customer (the backend answers
+// 422 CUSTOMER_REQUIRED_FOR_ORDER otherwise).
+const ORDER_REASON_ID = `sale-to-order-reason-${useId()}`
+const orderUnavailableReason = computed<string | null>(() => {
+  if (!props.activeDraft || props.activeDraft.items.length === 0) {
+    return 'Agrega productos para pasar la venta a pedido.'
+  }
+  if (!props.activeDraft.customer) return 'Asigna un cliente para pasar la venta a pedido.'
+  if (props.isMutating) return 'Espera a que se guarde el cambio en la venta.'
+  return null
+})
+
+function handleConvertToOrder() {
+  if (orderUnavailableReason.value) return
+  emit('convert-to-order')
 }
 
 function handleConfirmCloseTab() {
@@ -298,7 +322,7 @@ function handleConfirmPriceListChange() {
            (`cart-type-toggle` on desktop) and gets its own row inside the
            mobile sheet, so it is reachable on every layout. -->
       <div
-        v-if="!mobileSheet || canConvertToQuotation"
+        v-if="!mobileSheet || canConvertToQuotation || canConvertToOrder"
         :data-testid="mobileSheet ? 'cart-quotation-action' : 'cart-type-toggle'"
         class="flex items-center gap-1 px-3 py-2 md:border-0 md:bg-transparent md:p-0 md:shrink-0"
       >
@@ -318,6 +342,24 @@ function handleConfirmPriceListChange() {
           />
           <span v-if="quotationUnavailableReason" :id="QUOTATION_REASON_ID" class="sr-only">
             {{ quotationUnavailableReason }}
+          </span>
+        </template>
+        <template v-if="canConvertToOrder">
+          <UButton
+            data-testid="sale-to-order-trigger"
+            class="sales-pos-quotation-trigger"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-truck"
+            label="Pasar a pedido"
+            :aria-disabled="orderUnavailableReason ? 'true' : undefined"
+            :aria-describedby="orderUnavailableReason ? ORDER_REASON_ID : undefined"
+            :title="orderUnavailableReason ?? undefined"
+            @click="handleConvertToOrder"
+          />
+          <span v-if="orderUnavailableReason" :id="ORDER_REASON_ID" class="sr-only">
+            {{ orderUnavailableReason }}
           </span>
         </template>
       </div>

@@ -1,0 +1,46 @@
+/** Display helpers of the order workspace (Spanish, Mexico). Pure. */
+import type { OptionPickup, QuotePackage } from '../interfaces/pos-order.types'
+
+const SHORT_DATE = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+const LONG_DATE = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+/** `2026-12-02` → `2 dic` (a calendar date: read in UTC so it never shifts a day). */
+export function shortDate(isoDate: string): string {
+  const date = new Date(`${isoDate.slice(0, 10)}T00:00:00Z`)
+  return Number.isNaN(date.getTime()) ? isoDate : SHORT_DATE.format(date).replace('.', '')
+}
+
+export function longDate(isoDate: string): string {
+  const date = new Date(`${isoDate.slice(0, 10)}T00:00:00Z`)
+  return Number.isNaN(date.getTime()) ? isoDate : LONG_DATE.format(date).replace('.', '')
+}
+
+export function etaText(etaDays: number | null | undefined): string {
+  if (etaDays == null) return 'Sin estimado'
+  return etaDays === 1 ? '1 día' : `${etaDays} días`
+}
+
+export function pickupText(pickup: OptionPickup | null | undefined): string {
+  if (!pickup || !pickup.available) return 'Sin recolección'
+  if (pickup.requiredAtPurchase) return 'Se agenda al comprar'
+  if (pickup.earliestDate) return `Desde ${shortDate(pickup.earliestDate)}`
+  return 'Disponible'
+}
+
+/** 17800 g → `17.8 kg`; under 1 kg in grams. */
+export function weightText(grams: number): string {
+  if (grams < 1000) return `${grams} g`
+  const kg = Math.round(grams / 100) / 10
+  return `${kg} kg`
+}
+
+export function dimensionsText(pkg: Pick<QuotePackage, 'lengthCm' | 'widthCm' | 'heightCm'>): string {
+  return `${pkg.lengthCm} × ${pkg.widthCm} × ${pkg.heightCm} cm`
+}
+
+/** Today in the browser's calendar as `YYYY-MM-DD` (min of the pickup date). */
+export function todayIso(now: Date = new Date()): string {
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${now.getFullYear()}-${month}-${day}`
+}

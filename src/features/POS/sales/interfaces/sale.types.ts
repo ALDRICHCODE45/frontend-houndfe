@@ -769,6 +769,11 @@ export interface Sale {
   appliedOrderPromotion?: AppliedOrderPromotion | null
   /** Handoff 23 §3: the quotation this draft came from; absent when it did not come from one. */
   quotationId?: string
+  /**
+   * Handoff 35 (pos-orders-shipping slice 2): set when the draft is an order
+   * («Pasar a pedido»). Optional: draft reads may not expose it yet.
+   */
+  deliveryMethod?: 'CARRIER' | 'OWN_ROUTE' | 'STORE_PICKUP' | null
 }
 
 // promotions-in-sale: ORDER_DISCOUNT snapshot embedded in the Sale response.

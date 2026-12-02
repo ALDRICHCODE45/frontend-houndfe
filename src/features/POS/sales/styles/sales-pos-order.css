@@ -1,0 +1,493 @@
+@import '../../../../core/shared/design-system/houndfe-ui.css';
+
+/*
+ * «Pasar a pedido» (ODD pos-orders-shipping T3, direction B —
+ * design/pos-orders-shipping/02-espacio-de-pedido.html, phone states from 07).
+ *
+ * The catalog area becomes the order workspace and the cart becomes the order
+ * summary. Each one is a single 12px surface (design/system.md «No nested
+ * decorative cards»): sections are separated by hairlines, never boxed again.
+ * Every rule is under `.sales-pos-order`, so the counter sale is untouched.
+ * Tokens only (houndfe-theme.css); no palette literal.
+ */
+
+.sales-pos-order {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background-color: var(--hf-surface);
+  color: var(--hf-ink);
+  border: 1px solid var(--hf-border);
+  border-radius: var(--hf-radius-card);
+  overflow: hidden;
+}
+
+.sales-pos-order-workspace,
+.sales-pos-order-summary {
+  height: 100%;
+}
+
+/* Phone: workspace and summary stack in one scroll (07 «página completa»). */
+.sales-pos-order-mobile {
+  display: grid;
+  gap: 12px;
+  height: 100%;
+  overflow-y: auto;
+  padding-bottom: 16px;
+}
+
+.sales-pos-order-mobile > .sales-pos-order {
+  height: auto;
+  overflow: visible;
+}
+
+/* ── Header ───────────────────────────────────────────────────────────── */
+
+.sales-pos-order__header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--hf-border);
+  flex-wrap: wrap;
+}
+
+.sales-pos-order__title {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--hf-heading);
+}
+
+.sales-pos-order__subtitle {
+  font-size: 13px;
+  color: var(--hf-muted);
+}
+
+.sales-pos-order__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.sales-pos-order-mobile .sales-pos-order__body {
+  overflow: visible;
+}
+
+/* ── Sections (hairline separated, not boxed) ─────────────────────────── */
+
+.sales-pos-order__section {
+  display: grid;
+  gap: 12px;
+  padding: 16px 20px;
+}
+
+.sales-pos-order__section + .sales-pos-order__section {
+  border-top: 1px solid var(--hf-border);
+}
+
+.sales-pos-order__section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sales-pos-order__section-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--hf-heading);
+}
+
+.sales-pos-order__aside {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--hf-muted);
+}
+
+.sales-pos-order__muted {
+  color: var(--hf-muted);
+  font-size: 13px;
+}
+
+.sales-pos-order__fig {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Notices (inline, icon on the first line) ─────────────────────────── */
+
+.sales-pos-order__notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--hf-radius-control);
+  font-size: 13px;
+  line-height: 1.45;
+  background-color: var(--hf-surface-muted);
+  color: var(--hf-ink);
+}
+
+.sales-pos-order__notice > .sales-pos-order__notice-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+
+.sales-pos-order__notice[data-tone='danger'] {
+  background-color: var(--hf-danger-soft);
+  color: var(--hf-danger);
+}
+
+.sales-pos-order__notice[data-tone='warning'] {
+  background-color: var(--hf-warning-soft);
+  color: var(--hf-warning);
+}
+
+.sales-pos-order__notice[data-tone='info'] {
+  background-color: var(--hf-active-soft);
+  color: var(--hf-ink);
+}
+
+.sales-pos-order__notice-title {
+  font-weight: 600;
+}
+
+.sales-pos-order__list {
+  display: grid;
+  gap: 2px;
+  margin-top: 4px;
+  padding-left: 16px;
+  list-style: disc;
+}
+
+/* ── Address and package lines ────────────────────────────────────────── */
+
+.sales-pos-order__line {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.sales-pos-order__line-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  color: var(--hf-muted);
+}
+
+.sales-pos-order__strong {
+  font-weight: 600;
+  color: var(--hf-heading);
+}
+
+.sales-pos-order__lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hf-muted);
+}
+
+.sales-pos-order__form {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--hf-active);
+  border-radius: var(--hf-radius-card);
+}
+
+.sales-pos-order__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 12px;
+}
+
+.sales-pos-order__field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.sales-pos-order__error {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--hf-danger);
+}
+
+.sales-pos-order__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ── Rate table (radiogroup of rows; stacks on narrow widths) ─────────── */
+
+.sales-pos-order-rates {
+  border: 1px solid var(--hf-border);
+  border-radius: var(--hf-radius-card);
+  overflow: hidden;
+}
+
+.sales-pos-order-rates[aria-busy='true'] .sales-pos-order-rate {
+  opacity: 0.6;
+}
+
+.sales-pos-order-rates__head,
+.sales-pos-order-rate {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(88px, auto);
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+}
+
+.sales-pos-order-rates__head {
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--hf-muted);
+  background-color: color-mix(in srgb, var(--hf-ink) 4%, var(--hf-surface));
+}
+
+.sales-pos-order-rate {
+  width: 100%;
+  min-height: 52px;
+  text-align: left;
+  font-size: 13px;
+  border-top: 1px solid var(--hf-border);
+  background-color: var(--hf-surface);
+  cursor: pointer;
+}
+
+.sales-pos-order-rate:hover {
+  background-color: color-mix(in srgb, var(--hf-surface-muted) 45%, var(--hf-surface));
+}
+
+.sales-pos-order-rate[aria-checked='true'] {
+  background-color: var(--hf-active-soft);
+}
+
+.sales-pos-order-rate:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: -2px;
+}
+
+.sales-pos-order-rate__carrier {
+  font-weight: 600;
+  color: var(--hf-heading);
+}
+
+.sales-pos-order-rate__price {
+  text-align: right;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--hf-heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-pos-order-rate__sub {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--hf-muted);
+}
+
+.sales-pos-order-rates__num {
+  text-align: right;
+}
+
+.sales-pos-order-provider {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background-color: var(--hf-surface-muted);
+  color: var(--hf-muted);
+}
+
+.sales-pos-order-unavailable {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-top: 1px solid var(--hf-border);
+  background-color: var(--hf-page);
+  color: var(--hf-muted);
+  font-size: 13px;
+}
+
+.sales-pos-order-rates > .sales-pos-order-unavailable:first-child {
+  border-top: 0;
+}
+
+.sales-pos-order-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sales-pos-order-rate__meta {
+  display: none;
+}
+
+@container (max-width: 640px) {
+  .sales-pos-order-rates__head {
+    display: none;
+  }
+
+  .sales-pos-order-rate {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+  }
+
+  .sales-pos-order-rate > [data-column='provider'],
+  .sales-pos-order-rate > [data-column='eta'],
+  .sales-pos-order-rate > [data-column='pickup'] {
+    display: none;
+  }
+
+  .sales-pos-order-rate__meta {
+    display: block;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--hf-muted);
+  }
+}
+
+.sales-pos-order__body {
+  container-type: inline-size;
+}
+
+/* ── Summary ──────────────────────────────────────────────────────────── */
+
+.sales-pos-order-summary__block {
+  display: grid;
+  gap: 10px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--hf-border);
+}
+
+.sales-pos-order-summary__block-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--hf-heading);
+}
+
+.sales-pos-order-summary__items {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.sales-pos-order-summary__item {
+  display: flex;
+  gap: 8px;
+}
+
+.sales-pos-order-summary__item > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sales-pos-order-sum {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.sales-pos-order-sum__row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.sales-pos-order-sum__row > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.sales-pos-order-sum__row > span:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-pos-order-sum__row[data-kind='sub'] {
+  font-size: 13px;
+  color: var(--hf-muted);
+}
+
+.sales-pos-order-sum__row[data-kind='credit'] > span:last-child {
+  color: var(--hf-success);
+}
+
+.sales-pos-order-sum__row[data-kind='strong'] {
+  font-weight: 600;
+  color: var(--hf-heading);
+}
+
+.sales-pos-order-summary__foot {
+  margin-top: auto;
+  display: grid;
+  gap: 10px;
+  padding: 16px 20px;
+  border-top: 1px solid var(--hf-border);
+  background-color: var(--hf-surface);
+}
+
+.sales-pos-order-mobile .sales-pos-order-summary__foot {
+  position: sticky;
+  bottom: 0;
+}
+
+.sales-pos-order-summary__total {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--hf-heading);
+}
+
+.sales-pos-order-summary__total > span:last-child {
+  margin-left: auto;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-pos-order-pending {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--hf-warning);
+  font-weight: 600;
+}
+
+.sales-pos-order-pending > li {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.sales-pos-order-skeleton {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+}
