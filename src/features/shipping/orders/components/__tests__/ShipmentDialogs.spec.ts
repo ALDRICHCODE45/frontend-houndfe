@@ -2,7 +2,7 @@
 // rate on a charged order (mandatory reason, store absorbs). Composables mocked at their boundary.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
-import { computed, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { mountWithUApp } from '@/test/mountWithUApp'
 import ShipmentReconcileDialog from '../ShipmentReconcileDialog.vue'
 import LabelReprintDialog from '../LabelReprintDialog.vue'
@@ -76,13 +76,48 @@ describe('ShipmentReconcileDialog', () => {
 
   it('409 SHIPMENT_LABEL_PENDING: shows that it completes on its own and drops «No se compró»', async () => {
     reconcile.mockResolvedValueOnce({ kind: 'error', code: 'SHIPMENT_LABEL_PENDING', message: 'Skydropx todavía está generando la guía. Se completará sola.' })
-    mountDialog({ ...unknown, provider: 'SKYDROPX' })
+    // Own id: the 409 answer is remembered for the session per shipment.
+    mountDialog({ ...unknown, id: 'shp-pending-409', provider: 'SKYDROPX' })
     await flushPromises()
     await click('reconcile-ask-provider')
     expect(q('reconcile-error')!.textContent).toContain('Skydropx todavía está generando la guía. Se completará sola.')
     await click('reconcile-go-manual')
     expect(q('reconcile-choice-not_purchased')).toBeNull()
     expect(q('reconcile-choice-purchased')).toBeTruthy()
+  })
+
+  // Risk 1: the 409 answer is remembered per shipment for the session, even when the refreshed sale
+  // lacks pendingReason and the dialog is reopened or mounted again.
+  it('409 SHIPMENT_LABEL_PENDING is remembered per shipment: reopening (or a new dialog) still hides «No se compró»', async () => {
+    reconcile.mockResolvedValueOnce({ kind: 'error', code: 'SHIPMENT_LABEL_PENDING', message: 'Skydropx todavía está generando la guía. Se completará sola.' })
+    const skydropx = { ...unknown, id: 'shp-pending-memory', provider: 'SKYDROPX' }
+    const props = reactive<Record<string, unknown>>({ open: true, saleId: 'sale-1', shipment: skydropx })
+    const first = mountWithUApp(ShipmentReconcileDialog, { props, attachTo: document.body })
+    await flushPromises()
+    await click('reconcile-ask-provider')
+    props.open = false
+    await flushPromises()
+    // The refreshed sale still reads PURCHASE_UNKNOWN without pendingReason.
+    props.shipment = { ...skydropx }
+    props.open = true
+    await flushPromises()
+    await click('reconcile-go-manual')
+    expect(q('reconcile-choice-purchased')).toBeTruthy()
+    expect(q('reconcile-choice-not_purchased')).toBeNull()
+
+    // Unmounted (not wiped): a wiped DOM under a live instance crashes Vue on the next render.
+    first.vm.$.appContext.app.unmount()
+    const second = mountDialog({ ...skydropx })
+    await flushPromises()
+    await click('reconcile-go-manual')
+    expect(q('reconcile-choice-not_purchased')).toBeNull()
+
+    // Another shipment is not affected.
+    second.vm.$.appContext.app.unmount()
+    mountDialog({ ...unknown, id: 'shp-other', provider: 'SKYDROPX' })
+    await flushPromises()
+    await click('reconcile-go-manual')
+    expect(q('reconcile-choice-not_purchased')).toBeTruthy()
   })
 
   it('asks the provider first and shows a found label', async () => {

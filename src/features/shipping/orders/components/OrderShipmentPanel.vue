@@ -133,6 +133,19 @@ const failureText = computed(() => {
   if (failure.code === 'RECONCILED_NOT_PURCHASED') return 'Un gerente concilió la última compra: la guía no se compró.'
   return purchaseErrorMessage(failure.code, { provider: props.shipment.provider })
 })
+/**
+ * L37 / handoff 37 §5: FAILED does not guarantee no charge (Skydropx async error with the payment
+ * taken). «No se cobró» only for Envíos Perros with `providerPaymentStatus: null`: a Skydropx FAILED
+ * with `null` may still have been charged (backend edge case), so it, an unknown provider and older
+ * data without the field keep the prudent text.
+ */
+const failureChargeText = computed(() => {
+  const status = props.shipment.failure?.providerPaymentStatus
+  if (status === null && props.shipment.provider === 'ENVIOS_PERROS') return 'No se cobró. Puedes elegir otra tarifa.'
+  if (status === 'refunded') return `${providerName.value} reembolsó el cobro. Puedes elegir otra tarifa.`
+  if (status === 'paid') return `Reembolso pendiente en ${providerName.value}: se actualiza solo. Puedes elegir otra tarifa.`
+  return 'Si el proveedor cobró, el monto vuelve a su saldo. Puedes elegir otra tarifa.'
+})
 const canBuyAgain = computed(() => failed.value && props.actions.includes('buy_label'))
 const canReselectAfterFailure = computed(() => failed.value && !!props.canReselect)
 
@@ -446,7 +459,7 @@ async function downloadPolicy() {
         <p class="font-semibold">La paquetería no generó la guía</p>
         <p v-if="failureReason" class="text-sm" data-testid="order-shipment-failed-reason">«{{ failureReason }}»</p>
         <p v-else-if="failureText" class="text-sm">{{ failureText }}</p>
-        <p class="text-xs text-(--hf-muted)">No se cobró: puedes elegir otra tarifa.</p>
+        <p class="text-xs text-(--hf-muted)" data-testid="order-shipment-failed-charge">{{ failureChargeText }}</p>
         <div v-if="canBuyAgain || canReselectAfterFailure" class="order-shipment__actions">
           <UButton
             v-if="canBuyAgain"

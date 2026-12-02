@@ -14,6 +14,7 @@ import { useShipmentReconcile } from '../composables/useShipmentReconcile'
 import type { ReconcilePayload, Shipment } from '../interfaces/shipments.types'
 import { providerLabel } from '../utils/orderFormat'
 import { isLabelPending } from '../utils/shipmentFormat'
+import { rememberLabelPending, wasLabelPendingAnswered } from '../utils/labelPendingMemory'
 
 const props = defineProps<{
   open: boolean
@@ -35,8 +36,11 @@ const tracking = ref('')
 const reason = ref('')
 const errorMessage = ref<string | null>(null)
 const outcome = ref<Shipment | null>(null)
-/** The provider answered `409 SHIPMENT_LABEL_PENDING` in this dialog (before the sale refreshed). */
-const pendingAnswered = ref(false)
+/**
+ * The provider answered `409 SHIPMENT_LABEL_PENDING` for this shipment during the session (kept per
+ * shipment id across reopenings, even when the refreshed sale lacks `pendingReason`).
+ */
+const pendingAnswered = computed(() => wasLabelPendingAnswered(props.shipment?.id))
 
 /** Bought and paid, label still being generated: «No se compró» would be false (risk 1). */
 const labelPending = computed(
@@ -63,7 +67,6 @@ watch(
     reason.value = ''
     errorMessage.value = null
     outcome.value = null
-    pendingAnswered.value = false
   },
   { immediate: true },
 )
@@ -95,7 +98,7 @@ async function run(payload: ReconcilePayload) {
   }
   errorMessage.value = result.message
   if (result.code === 'SHIPMENT_LABEL_PENDING') {
-    pendingAnswered.value = true
+    rememberLabelPending(props.shipment.id)
     if (choice.value === 'not_purchased') choice.value = null
   }
   if (result.closes) step.value = 'done'

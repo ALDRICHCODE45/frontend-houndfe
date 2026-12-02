@@ -79,6 +79,23 @@ describe('readOrderDetail', () => {
     expect(readOrderDetail({ order: base })?.shipments).toEqual([])
   })
 
+  // L37: FAILED does not guarantee no charge; the backend says whether the provider charged.
+  it('reads failure.providerPaymentStatus: paid / refunded / null kept, absent or unknown stays absent', () => {
+    const base = { deliveryMethod: 'CARRIER', pickupBy: null, shippingAddressId: 'a', actions: [] }
+    const failureOf = (failure: Record<string, unknown>) =>
+      readOrderDetail({ order: { ...base, shipments: [{ id: 'shp-1', status: 'FAILED', provider: 'SKYDROPX', failure }] } })?.shipments[0]?.failure
+    expect(failureOf({ code: 'PROVIDER_ERROR', message: null, providerPaymentStatus: 'paid' })?.providerPaymentStatus).toBe('paid')
+    expect(failureOf({ code: 'PROVIDER_ERROR', message: null, providerPaymentStatus: 'refunded' })?.providerPaymentStatus).toBe('refunded')
+    expect(failureOf({ code: 'PROVIDER_ERROR', message: null, providerPaymentStatus: null })?.providerPaymentStatus).toBeNull()
+    const older = failureOf({ code: 'PROVIDER_ERROR', message: null })
+    expect(older).toMatchObject({ code: 'PROVIDER_ERROR' })
+    expect(older?.providerPaymentStatus).toBeUndefined()
+    // An unknown value never reads as «not charged» and never drops the failure.
+    const unknown = failureOf({ code: 'PROVIDER_ERROR', message: 'x', providerPaymentStatus: 'chargeback' })
+    expect(unknown).toMatchObject({ code: 'PROVIDER_ERROR', message: 'x' })
+    expect(unknown?.providerPaymentStatus).toBeUndefined()
+  })
+
   it('reads a store pickup order with the bot pickupLocation shape', () => {
     const order = readOrderDetail({
       order: {

@@ -52,7 +52,16 @@ export interface ShipmentFailure {
   message: string | null
   /** When the failure was recorded, when the backend sends it. */
   at?: string | null
+  /**
+   * L37: FAILED does not guarantee no charge. `paid` = the provider charged and the refund is pending
+   * (re-checked by the backend), `refunded` = charged and given back, `null` = no charge known — only
+   * trusted for Envíos Perros (a Skydropx FAILED with `null` may still have been charged). Absent on
+   * data recorded before the backend sent it (or an unknown value): nothing is claimed.
+   */
+  providerPaymentStatus?: ShipmentProviderPaymentStatus | null
 }
+
+export type ShipmentProviderPaymentStatus = 'paid' | 'refunded'
 
 /** Handoff 37 §2.1.1: `LABEL_PENDING` = bought and paid at Skydropx, label still being generated. */
 export type ShipmentPendingReason = 'LABEL_PENDING' | (string & {})

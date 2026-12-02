@@ -1,12 +1,12 @@
 // T5 (S4, S9, S10; risk 1): «Generar guía» dialog against the real purchase composable. Only the
 // HTTP layer, the provider/origin reads and the key generator are mocked.
 import { AxiosError, AxiosHeaders } from 'axios'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { computed, reactive, ref } from 'vue'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
-import { mountWithUApp } from '@/test/mountWithUApp'
+import { mountWithUApp as mountInUApp } from '@/test/mountWithUApp'
 import LabelPurchaseDialog from '../LabelPurchaseDialog.vue'
 
 const api = vi.hoisted(() => ({ purchase: vi.fn(), getLabel: vi.fn(), getInsurancePolicy: vi.fn(), reconcile: vi.fn() }))
@@ -86,6 +86,20 @@ function sale(o: unknown = order()) {
 
 const bought = { id: 'shp-1', status: 'PURCHASED', provider: 'ENVIOS_PERROS', carrier: 'Estafeta', service: 'Terrestre', trackingNumber: '0010000000112720015435', labelFormat: 'thermal_4x6', insurance: null }
 
+// Every dialog is unmounted before the DOM is cleared. Wiping `document.body` under a live instance
+// left it mounted on detached nodes: the next shared-ref write (e.g. `origin` in beforeEach) re-rendered
+// it and Vue crashed removing a fragment («Cannot read properties of null (reading 'nextSibling')»).
+const mounted: Array<ReturnType<typeof mountInUApp>> = []
+const mountWithUApp: typeof mountInUApp = (component, options) => {
+  const wrapper = mountInUApp(component, options)
+  mounted.push(wrapper)
+  return wrapper
+}
+function resetDom() {
+  for (const wrapper of mounted.splice(0)) wrapper.vm.$.appContext.app.unmount()
+  document.body.innerHTML = ''
+}
+
 function makeRouter(): Router {
   const page = { template: '<div />' }
   return createRouter({
@@ -120,11 +134,13 @@ async function type(testId: string, value: string) {
   await flushPromises()
 }
 
+afterEach(resetDom)
+
 beforeEach(() => {
   vi.clearAllMocks()
   keySeq = 0
   localStorage.clear()
-  document.body.innerHTML = ''
+  resetDom()
   origin.value = { defaultSatProductCode: '10121800', defaultSatUnitCode: 'H87', defaultSkydropxPackageType: '4G' }
   perms.editCustomer = true
   perms.editOrigin = true
@@ -159,7 +175,7 @@ describe('LabelPurchaseDialog — form', () => {
     await click('label-purchase-confirm')
     expect(api.purchase.mock.calls[0]![1]).toMatchObject({ labelFormat: 'letter' })
     expect(localStorage.getItem('hf:pos-orders:label-format:tenant-1')).toBe('letter')
-    document.body.innerHTML = ''
+    resetDom()
 
     mountDialog()
     await flushPromises()
@@ -500,7 +516,7 @@ describe('LabelPurchaseDialog — label data errors (T8)', () => {
     expect(q('label-fix-origin')).toBeNull()
 
     perms.editCustomer = true
-    document.body.innerHTML = ''
+    resetDom()
     api.purchase.mockRejectedValueOnce(httpError(422, { code: 'CONTACT_PHONE_INVALID', details: { party: 'recipient', field: 'phone' } }))
     mountDialog({}, makeRouter()) // sale without customer
     await flushPromises()

@@ -7,7 +7,7 @@ import { z } from 'zod'
 import type { RowAction } from '@/core/shared/components/RowActionsMenu.vue'
 import type { StatusBadgeTone } from '@/core/shared/utils/badge.utils'
 import type { OrderDetailBlock, SliceOrderAction } from '../interfaces/orders.types'
-import type { Shipment } from '../interfaces/shipments.types'
+import type { Shipment, ShipmentProviderPaymentStatus } from '../interfaces/shipments.types'
 
 export const BUSINESS_TIME_ZONE = 'America/Mexico_City'
 
@@ -285,7 +285,17 @@ const ShipmentSchema = z.object({
     .nullish()
     .transform((value) => value ?? null),
   failure: z
-    .object({ code: z.string(), message: nullableString, at: nullableString })
+    .object({
+      code: z.string(),
+      message: nullableString,
+      at: nullableString,
+      // L37: kept only when known; absent (older data) or an unknown value stays absent, never «not charged».
+      providerPaymentStatus: z
+        .unknown()
+        .transform((value): ShipmentProviderPaymentStatus | null | undefined =>
+          value === null ? null : value === 'paid' || value === 'refunded' ? value : undefined,
+        ),
+    })
     .nullish()
     .transform((value) => value ?? null),
   reconciliation: z

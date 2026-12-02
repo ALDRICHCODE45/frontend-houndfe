@@ -354,7 +354,9 @@ describe('SaleOrderBlock — labels', () => {
     const panel = wrapper.get('[data-testid="order-shipment-failed"]')
     expect(panel.text()).toContain('La paquetería no generó la guía')
     expect(wrapper.get('[data-testid="order-shipment-failed-reason"]').text()).toBe(`«${message}»`)
-    expect(panel.text()).toContain('No se cobró: puedes elegir otra tarifa')
+    // Older data without failure.providerPaymentStatus: the prudent text (L37), never «No se cobró».
+    expect(wrapper.get('[data-testid="order-shipment-failed-charge"]').text()).toBe('Si el proveedor cobró, el monto vuelve a su saldo. Puedes elegir otra tarifa.')
+    expect(panel.text()).not.toContain('No se cobró')
     expect(wrapper.get('[data-testid="order-delivery-status"]').text()).toContain('Sin guía')
 
     // The panel owns «Generar guía» / «Cambiar tarifa» (no duplicate in the action bar).
@@ -364,6 +366,28 @@ describe('SaleOrderBlock — labels', () => {
     expect(wrapper.get('[data-testid="purchase-dialog-stub"]').attributes('data-open')).toBe('true')
     await wrapper.get('[data-testid="shipment-failed-reselect"]').trigger('click')
     expect(wrapper.get('[data-testid="reselect-dialog-stub"]').attributes('data-open')).toBe('true')
+  })
+
+  // L37 + handoff 37 §5: FAILED does not guarantee no charge. A Skydropx FAILED with
+  // providerPaymentStatus null may still have been charged (backend edge case): only Envíos Perros
+  // with null may say «No se cobró».
+  const PRUDENT = 'Si el proveedor cobró, el monto vuelve a su saldo. Puedes elegir otra tarifa.'
+  it.each([
+    ['absent', 'SKYDROPX', undefined, PRUDENT, false],
+    ['absent', 'ENVIOS_PERROS', undefined, PRUDENT, false],
+    ['null', 'SKYDROPX', null, PRUDENT, false],
+    ['null', 'ENVIOS_PERROS', null, 'No se cobró. Puedes elegir otra tarifa.', true],
+    ['refunded', 'SKYDROPX', 'refunded', 'Skydropx reembolsó el cobro. Puedes elegir otra tarifa.', false],
+    ['refunded', 'ENVIOS_PERROS', 'refunded', 'Envíos Perros reembolsó el cobro. Puedes elegir otra tarifa.', false],
+    ['paid', 'SKYDROPX', 'paid', 'Reembolso pendiente en Skydropx: se actualiza solo. Puedes elegir otra tarifa.', false],
+  ])('a failed purchase with providerPaymentStatus %s (%s) says whether the provider charged', (_case, provider, providerPaymentStatus, copy, saysNotCharged) => {
+    const failure: Record<string, unknown> = { code: 'PROVIDER_ERROR', message: 'Sin servicios', at: null }
+    if (providerPaymentStatus !== undefined) failure.providerPaymentStatus = providerPaymentStatus
+    const failed = { ...purchasedShipment, provider, status: 'FAILED', trackingNumber: null, insurance: null, failure }
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipments: [failed], actions: [] }, { debtCents: 0 }) })
+    expect(wrapper.get('[data-testid="order-shipment-failed-charge"]').text()).toBe(copy)
+    // Only an explicit `null` may claim «No se cobró».
+    expect(wrapper.get('[data-testid="order-shipment-failed"]').text().includes('No se cobró')).toBe(saysNotCharged)
   })
 
   it('a failed purchase without provider text keeps a Spanish reason; buttons only per actions / permissions', () => {
