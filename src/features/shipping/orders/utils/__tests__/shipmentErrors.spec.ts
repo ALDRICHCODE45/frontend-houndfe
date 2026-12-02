@@ -8,6 +8,7 @@ import {
   readShipmentError,
   reconcileErrorMessage,
   reselectErrorMessage,
+  trackingRefreshErrorMessage,
 } from '../shipmentErrors'
 
 function httpError(status: number | null, data?: unknown): AxiosError {
@@ -147,5 +148,36 @@ describe('reselectErrorMessage', () => {
     ['SHIPPING_OPTION_NOT_FOUND', 'Elige otra'],
   ])('%s → Spanish', (code, expected) => {
     expect(reselectErrorMessage({ status: 422, code, details: null })).toContain(expected)
+  })
+})
+
+// T6 (S4): «Actualizar rastreo» errors (handoff 38 §2).
+describe('trackingRefreshErrorMessage', () => {
+  it('409 SHIPMENT_NOT_TRACKABLE explains why there is nothing to track', () => {
+    expect(trackingRefreshErrorMessage('SHIPMENT_NOT_TRACKABLE', { status: 'DELIVERED' })).toBe(
+      'Esta guía ya terminó su recorrido: no hay más rastreo que consultar. Actualizamos el pedido.',
+    )
+    expect(trackingRefreshErrorMessage('SHIPMENT_NOT_TRACKABLE', { status: 'PURCHASE_UNKNOWN' })).toBe(
+      'Esta guía todavía no está comprada: no hay rastreo que consultar. Actualizamos el pedido.',
+    )
+    expect(trackingRefreshErrorMessage('SHIPMENT_NOT_TRACKABLE', null)).toBe('Esta guía no se puede rastrear ahora. Actualizamos el pedido.')
+  })
+
+  it('503 TRACKING_UNAVAILABLE names the reason, never the raw code', () => {
+    const blocked = trackingRefreshErrorMessage('TRACKING_UNAVAILABLE', { provider: 'SKYDROPX', reason: 'PRODUCTION_BLOCKED_IN_NON_PRODUCTION' })
+    expect(blocked).toBe('El rastreo de Skydropx no está disponible en este ambiente de pruebas: apunta a la cuenta real de la paquetería.')
+    expect(trackingRefreshErrorMessage('TRACKING_UNAVAILABLE', { provider: 'ENVIOS_PERROS', reason: 'OTHER' })).toBe(
+      'El rastreo de Envíos Perros no está disponible por ahora. Intenta más tarde.',
+    )
+    expect(blocked).not.toContain('PRODUCTION_BLOCKED')
+  })
+
+  it('provider, permission and network errors', () => {
+    expect(trackingRefreshErrorMessage('PROVIDER_ERROR', { provider: 'ENVIOS_PERROS' })).toBe('Envíos Perros no respondió. Intenta de nuevo en un minuto.')
+    expect(trackingRefreshErrorMessage('PROVIDER_NOT_CONNECTED', { provider: 'SKYDROPX' })).toBe('Skydropx no está conectado. Revisa Envíos → Proveedores.')
+    expect(trackingRefreshErrorMessage('SHIPMENT_NOT_FOUND', null)).toBe('No encontramos esta guía. Actualizamos el pedido.')
+    expect(trackingRefreshErrorMessage('INSUFFICIENT_PERMISSIONS', null)).toBe('Tu rol no puede consultar el rastreo.')
+    expect(trackingRefreshErrorMessage('NETWORK', null)).toBe('No se pudo actualizar el rastreo. Revisa tu conexión e intenta de nuevo.')
+    expect(trackingRefreshErrorMessage('WHATEVER', null)).toBe('No se pudo actualizar el rastreo. Intenta de nuevo.')
   })
 })

@@ -1,6 +1,7 @@
 // T4b (S3, S6, S11): the «Pedido» block of the sale detail (design 05, without labels).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, reactive } from 'vue'
+import { flushPromises } from '@vue/test-utils'
 import { mountWithUApp } from '@/test/mountWithUApp'
 import SaleOrderBlock from '../SaleOrderBlock.vue'
 
@@ -24,6 +25,25 @@ const docs = vi.hoisted(() => ({ downloadLabel: vi.fn(), downloadPolicy: vi.fn()
 vi.mock('../../composables/useShipmentDocuments', async () => {
   const { ref } = await import('vue')
   return { useShipmentDocuments: () => ({ ...docs, downloading: ref(null) }) }
+})
+const tracking = vi.hoisted(() => ({
+  refresh: vi.fn(),
+  seconds: { value: 0 },
+  refreshedAt: null as string | null,
+}))
+vi.mock('../../composables/useTrackingRefresh', async () => {
+  const { ref } = await import('vue')
+  const seconds = ref(0)
+  tracking.seconds = seconds
+  return {
+    useTrackingRefresh: () => ({
+      refresh: tracking.refresh,
+      secondsLeft: () => seconds.value,
+      cooldownText: () => (seconds.value > 0 ? `Podrás actualizar en ${seconds.value} s` : null),
+      isRefreshing: () => false,
+      refreshedAt: () => tracking.refreshedAt,
+    }),
+  }
 })
 vi.mock('@nuxt/ui/composables/useToast', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@nuxt/ui/composables/useToast')>()),
@@ -111,6 +131,8 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-12-01T18:00:00Z'))
   perms.createShipment = false
   perms.updateSale = false
+  tracking.seconds.value = 0
+  tracking.refreshedAt = null
 })
 afterEach(() => {
   vi.clearAllMocks()
@@ -259,7 +281,7 @@ describe('SaleOrderBlock — labels', () => {
     const panel = wrapper.get('[data-testid="order-shipment"]').text()
     expect(panel).toContain('Estafeta Terrestre')
     expect(panel).toContain('Envíos Perros · 0010000000112720015435')
-    expect(panel).toContain('Guía activa')
+    expect(panel).toContain('Guía generada')
     expect(panel).toContain('Térmica 4 × 6')
     expect(wrapper.get('[data-testid="order-delivery-status"]').text()).toContain('Guía activa')
 
@@ -340,5 +362,142 @@ describe('SaleOrderBlock — labels', () => {
     const charges = wrapper.get('[data-testid="order-charges"]').text()
     expect(charges).toContain('Cambio de tarifa')
     expect(charges).toContain('La tarifa ya no se ofrece')
+  })
+})
+
+// ─── T6 (S4, S11): tracking inside the order block (handoff 38) ─────────────────
+
+const movingShipment = {
+  ...purchasedShipment,
+  status: 'IN_TRANSIT',
+  lastEvent: { status: 'IN_TRANSIT', description: 'Llegó al centro de distribución', occurredAt: '2026-12-01T15:12:00Z' },
+  events: [
+    { status: 'PURCHASED', description: 'Guía generada', location: null, occurredAt: '2026-11-30T23:12:00Z', source: 'SYSTEM' },
+    { status: 'IN_TRANSIT', description: 'Llegó al centro de distribución', location: 'Querétaro, QRO', occurredAt: '2026-12-01T15:12:00Z', source: 'POLL' },
+    { status: 'IN_TRANSIT', description: 'Recolectado', location: 'Coyoacán, CDMX', occurredAt: '2026-12-01T00:40:00Z', source: 'WEBHOOK' },
+  ],
+}
+
+describe('SaleOrderBlock — tracking', () => {
+  it('shows the timeline newest first with status, description, location and Mexico City time', () => {
+    const wrapper = mountBlock({
+      sale: sale({ ...carrierOrder, shipments: [movingShipment], actions: ['reprint_label', 'refresh_tracking'] }, { debtCents: 0, deliveryStatus: 'SHIPPED' }),
+    })
+    const items = wrapper.findAll('[data-testid="tracking-event"]')
+    expect(items).toHaveLength(3)
+    expect(items[0]!.text()).toContain('En tránsito')
+    expect(items[0]!.text()).toContain('Llegó al centro de distribución')
+    expect(items[0]!.text()).toContain('Querétaro, QRO')
+    expect(items[0]!.text()).toContain('1 dic, 09:12')
+    expect(items[1]!.text()).toContain('Recolectado')
+    expect(items[1]!.text()).toContain('30 nov, 18:40')
+    expect(items[2]!.text()).toContain('Guía generada')
+    expect(items[2]!.text()).toContain('30 nov, 17:12')
+    expect(wrapper.get('[data-testid="order-shipment"]').text()).toContain('En tránsito')
+    expect(wrapper.get('[data-testid="order-delivery-status"]').text()).toContain('En tránsito')
+  })
+
+  it('shows the estimated delivery (sale estimatedDeliveryAt) and the last check time', () => {
+    const wrapper = mountBlock({
+      sale: sale(
+        { ...carrierOrder, shipments: [{ ...movingShipment, lastTrackedAt: '2026-12-01T17:30:00Z' }], actions: ['refresh_tracking'] },
+        { debtCents: 0, deliveryStatus: 'SHIPPED', estimatedDeliveryAt: '2026-12-04' },
+      ),
+    })
+    expect(wrapper.get('[data-testid="tracking-eta"]').text()).toContain('Entrega estimada: 4 dic')
+    expect(wrapper.get('[data-testid="tracking-checked"]').text()).toContain('Actualizado 1 dic, 11:30')
+  })
+
+  it('«Actualizar rastreo» only with the backend refresh_tracking action; success says so', async () => {
+    const without = mountBlock({ sale: sale({ ...carrierOrder, shipments: [movingShipment], actions: ['reprint_label'] }, { debtCents: 0 }) })
+    expect(without.find('[data-testid="shipment-refresh-tracking"]').exists()).toBe(false)
+
+    tracking.refresh.mockResolvedValue({ kind: 'refreshed', shipment: movingShipment })
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipments: [movingShipment], actions: ['reprint_label', 'refresh_tracking'] }, { debtCents: 0 }) })
+    const button = wrapper.get('[data-testid="shipment-refresh-tracking"]')
+    expect(button.text()).toContain('Actualizar rastreo')
+    await button.trigger('click')
+    await flushPromises()
+    expect(tracking.refresh).toHaveBeenCalledWith('shp-1', 'sale-1')
+    expect(wrapper.get('[data-testid="tracking-refresh-status"]').text()).toContain('Rastreo actualizado')
+  })
+
+  it('429: the button is disabled with «Podrás actualizar en N s»', async () => {
+    tracking.refresh.mockImplementation(async () => {
+      tracking.seconds.value = 42
+      return { kind: 'too_soon', retryAfterSeconds: 42, message: 'El rastreo se actualizó hace un momento.' }
+    })
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipments: [movingShipment], actions: ['refresh_tracking'] }, { debtCents: 0 }) })
+    await wrapper.get('[data-testid="shipment-refresh-tracking"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="shipment-refresh-tracking"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="tracking-cooldown"]').text()).toBe('Podrás actualizar en 42 s')
+    expect(wrapper.get('[data-testid="tracking-refresh-status"]').text()).toContain('se actualizó hace un momento')
+
+    tracking.seconds.value = 0
+    await nextTick()
+    expect(wrapper.get('[data-testid="shipment-refresh-tracking"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('[data-testid="tracking-cooldown"]').exists()).toBe(false)
+  })
+
+  it('409 / 503 show the Spanish message as an alert', async () => {
+    tracking.refresh.mockResolvedValue({ kind: 'error', code: 'TRACKING_UNAVAILABLE', message: 'El rastreo de Skydropx no está disponible en este ambiente de pruebas: apunta a la cuenta real de la paquetería.' })
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipments: [movingShipment], actions: ['refresh_tracking'] }, { debtCents: 0 }) })
+    await wrapper.get('[data-testid="shipment-refresh-tracking"]').trigger('click')
+    await flushPromises()
+    const alert = wrapper.get('[data-testid="tracking-refresh-error"]')
+    expect(alert.attributes('role')).toBe('alert')
+    expect(alert.text()).toContain('ambiente de pruebas')
+  })
+
+  it('highlights an incident with the provider description', () => {
+    const exception = {
+      ...movingShipment,
+      status: 'EXCEPTION',
+      lastEvent: { status: 'EXCEPTION', description: 'Domicilio no encontrado', occurredAt: '2026-12-01T17:00:00Z' },
+      events: [{ status: 'EXCEPTION', description: 'Domicilio no encontrado', location: 'Puebla, PUE', occurredAt: '2026-12-01T17:00:00Z', source: 'POLL' }, ...movingShipment.events],
+    }
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipments: [exception], actions: ['refresh_tracking'] }, { debtCents: 0, deliveryStatus: 'SHIPPED' }) })
+    const alert = wrapper.get('[data-testid="tracking-alert"]')
+    expect(alert.attributes('data-tone')).toBe('danger')
+    expect(alert.text()).toContain('Incidencia con la paquetería')
+    expect(alert.text()).toContain('Domicilio no encontrado')
+    expect(wrapper.findAll('[data-testid="tracking-event"]')[0]!.attributes('data-alert')).toBe('true')
+    expect(wrapper.get('[data-testid="order-delivery-status"]').text()).toContain('Incidencia')
+  })
+
+  it('a returned package is highlighted and the order may buy a new label', () => {
+    const returned = { ...movingShipment, status: 'RETURNED', lastEvent: { status: 'RETURNED', description: 'Devuelto al remitente', occurredAt: '2026-12-01T17:00:00Z' } }
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipments: [returned], actions: ['reprint_label', 'buy_label'] }, { debtCents: 0 }) })
+    const alert = wrapper.get('[data-testid="tracking-alert"]')
+    expect(alert.attributes('data-tone')).toBe('warning')
+    expect(alert.text()).toContain('devolvió el paquete')
+    expect(wrapper.find('[data-testid="order-action-buy_label"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="order-delivery-status"]').text()).toContain('Devuelto')
+  })
+
+  it('stale tracking: no news for more than 2 days says so', () => {
+    const stale = {
+      ...movingShipment,
+      lastEvent: { status: 'IN_TRANSIT', description: 'Recolectado', occurredAt: '2026-11-28T18:00:00Z' },
+      events: [{ status: 'IN_TRANSIT', description: 'Recolectado', location: 'Coyoacán, CDMX', occurredAt: '2026-11-28T18:00:00Z', source: 'POLL' }],
+    }
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipments: [stale], actions: ['refresh_tracking'] }, { debtCents: 0, deliveryStatus: 'SHIPPED' }) })
+    const panel = wrapper.get('[data-testid="tracking-stale"]')
+    expect(panel.text()).toContain('Último evento recibido hace 3 días (28 nov)')
+    expect(panel.text()).toContain('La paquetería pudo no reportar todavía')
+  })
+
+  it('a freshly bought label without provider events explains the wait; no stale warning', () => {
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipments: [purchasedShipment], actions: ['reprint_label', 'refresh_tracking'] }, { debtCents: 0 }) })
+    expect(wrapper.get('[data-testid="tracking-empty"]').text()).toContain('La paquetería todavía no reporta movimientos')
+    expect(wrapper.find('[data-testid="tracking-stale"]').exists()).toBe(false)
+  })
+
+  it('regression: an uncertain or failed purchase shows no tracking section', () => {
+    const unknown = { ...purchasedShipment, status: 'PURCHASE_UNKNOWN', trackingNumber: null, labelAvailable: false, insurance: null }
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipments: [unknown], actions: ['reconcile'] }, { debtCents: 0 }) })
+    expect(wrapper.find('[data-testid="tracking"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="shipment-refresh-tracking"]').exists()).toBe(false)
   })
 })

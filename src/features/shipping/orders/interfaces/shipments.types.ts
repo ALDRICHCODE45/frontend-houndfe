@@ -1,5 +1,6 @@
 /**
- * Carrier label wire shapes (backend handoff 37, slice 4; contract §4, §10.3–§10.5, §11.6–§11.7).
+ * Carrier label wire shapes (backend handoff 37, slice 4; handoff 38, slice 5 tracking; contract §4,
+ * §10.3–§10.5, §11.6–§11.8).
  * Read as the backend sends them; unknown statuses / codes stay strings so a value added by a later
  * slice (tracking, cancel) still renders.
  */
@@ -80,6 +81,11 @@ export interface Shipment {
   events: ShipmentEvent[]
   purchasedAt: string | null
   createdAt: string | null
+  /**
+   * Last provider pull (poll or manual refresh). Not in the handoff 38 body yet (the backend keeps it
+   * as `lastTrackedAt`); read when present so «Actualizado …» can show it.
+   */
+  lastTrackedAt?: string | null
 }
 
 /** `GET /sales` row → `order.shipment`: the newest shipment, `null` when none. */

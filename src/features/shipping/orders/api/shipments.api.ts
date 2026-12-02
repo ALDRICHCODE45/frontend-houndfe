@@ -1,4 +1,4 @@
-// shipments.api.ts — carrier labels (backend handoff 37). Buying needs `create:Shipment` and an
+// shipments.api.ts — carrier labels (backend handoff 37) and their tracking refresh (handoff 38). Buying needs `create:Shipment` and an
 // `Idempotency-Key` owned by the caller (one per purchase attempt, reused only to retry that same
 // attempt after an uncertain result; useLabelPurchase owns that rule). PDFs need the JWT, so they
 // are always fetched through the shared client as blobs, from paths built here from the shipment id
@@ -83,6 +83,15 @@ async function reconcile(shipmentId: string, payload: ReconcilePayload): Promise
   return data
 }
 
+/**
+ * Handoff 38 §2 (`read:Shipment`): ask the provider now; `200` is the shipment with every event. At most
+ * one pull per shipment per minute (`429 TRACKING_REFRESH_TOO_SOON` + `Retry-After`). No body.
+ */
+async function refreshTracking(shipmentId: string): Promise<Shipment> {
+  const { data } = await http.post<Shipment>(`/shipments/${id(shipmentId)}/tracking/refresh`)
+  return data
+}
+
 /** The label PDF; without `format` the bought one. */
 function getLabel(shipmentId: string, format?: LabelFormat): Promise<ShipmentFile> {
   return getPdf(`/shipments/${id(shipmentId)}/label`, format ? { format } : {}, `guia-${safeName(shipmentId)}.pdf`)
@@ -92,4 +101,4 @@ function getInsurancePolicy(shipmentId: string): Promise<ShipmentFile> {
   return getPdf(`/shipments/${id(shipmentId)}/insurance-policy`, null, `poliza-${safeName(shipmentId)}.pdf`)
 }
 
-export const shipmentsApi = { purchase, reconcile, getLabel, getInsurancePolicy }
+export const shipmentsApi = { purchase, reconcile, refreshTracking, getLabel, getInsurancePolicy }

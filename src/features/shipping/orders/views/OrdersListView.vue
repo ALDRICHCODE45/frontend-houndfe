@@ -4,7 +4,8 @@
  * restricted to orders (handoff 36 §4, 37 §6) on the shared AppDataTable, with saved views per task,
  * method / guide / delivery filters, carrier + tracking and the last event per row, and the ⋮
  * actions the backend computes per row (the ones the POS can run: «Generar guía…», «Reimprimir
- * guía», «Conciliar…», «Entregar…», «Cobrar saldo»). The whole row opens the sale detail, where the
+ * guía», «Actualizar rastreo», «Conciliar…», «Entregar…», «Cobrar saldo»). The last event reads by its
+ * normalized tracking status with relative time (handoff 38). The whole row opens the sale detail, where the
  * «Pedido» block lives.
  */
 import { computed, ref, useId, watch } from 'vue'
@@ -25,7 +26,8 @@ import { extractFolioNumber } from '@/features/POS/sales/utils/saleFolio.utils'
 import OrderHandoverDialog from '../components/OrderHandoverDialog.vue'
 import OrderRowLabelHost from '../components/OrderRowLabelHost.vue'
 import { useShipmentDocuments } from '../composables/useShipmentDocuments'
-import { shipmentCarrierText } from '../utils/shipmentFormat'
+import { useTrackingRefresh } from '../composables/useTrackingRefresh'
+import { lastEventSummary, shipmentCarrierText } from '../utils/shipmentFormat'
 import { createOrdersFiltersSchema } from '../config/ordersFiltersSchema'
 import { useOrdersList } from '../composables/useOrdersList'
 import { ORDERS_DEFAULT_VISIBILITY, ORDERS_VIEWS, useOrdersViews, type OrdersViewId } from '../composables/useOrdersViews'
@@ -111,11 +113,7 @@ function guideText(row: OrderListRow): { carrier: string; detail: string } | nul
   return shipmentCarrierText(shipment)
 }
 
-function lastEventText(row: OrderListRow): { description: string; when: string | null } | null {
-  const event = row.order?.shipment?.lastEvent
-  if (!event?.description) return null
-  return { description: event.description, when: event.occurredAt ? formatShortDateTime(event.occurredAt) : null }
-}
+const lastEventText = (row: OrderListRow) => lastEventSummary(row.order?.shipment?.lastEvent)
 
 function statusOf(row: OrderListRow): { label: string; tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger'; urgent?: boolean } {
   if (overdue(row) && row.order?.pickupBy) return { label: overdueLabel(row.order.pickupBy, today), tone: 'warning', urgent: true }
@@ -128,7 +126,17 @@ function statusOf(row: OrderListRow): { label: string; tone: 'neutral' | 'info' 
   })
 }
 
-const actionsOf = (row: OrderListRow) => orderActionsForSlice(row.order?.actions)
+const tracking = useTrackingRefresh()
+
+/** «Actualizar rastreo» is disabled while the shared 429 countdown of that shipment runs. */
+function actionsOf(row: OrderListRow) {
+  const shipmentId = row.order?.shipment?.id
+  return orderActionsForSlice(row.order?.actions).map((action) => {
+    if (action.key !== 'refresh_tracking' || !shipmentId) return action
+    const cooldown = tracking.cooldownText(shipmentId)
+    return cooldown ? { ...action, label: cooldown, disabled: true } : { ...action, disabled: tracking.isRefreshing(shipmentId) }
+  })
+}
 
 // ─── Columns ───────────────────────────────────────────────────────────────────
 
@@ -279,7 +287,18 @@ function onRowAction(key: string, row: OrderListRow) {
     labelOpen.value = true
   } else if (key === 'reprint_label') {
     void reprint(row)
+  } else if (key === 'refresh_tracking') {
+    void refreshTracking(row)
   }
+}
+
+async function refreshTracking(row: OrderListRow) {
+  const shipmentId = row.order?.shipment?.id
+  if (!shipmentId) return
+  const outcome = await tracking.refresh(shipmentId, row.id)
+  if (outcome.kind === 'refreshed') toast.add({ title: 'Rastreo actualizado', color: 'success' })
+  else if (outcome.kind === 'too_soon') toast.add({ title: outcome.message, description: tracking.cooldownText(shipmentId) ?? undefined, color: 'warning' })
+  else if (outcome.kind === 'error') toast.add({ title: 'No se pudo actualizar el rastreo', description: outcome.message, color: 'error' })
 }
 
 function collectFromLabel() {
@@ -414,8 +433,14 @@ const handoverTitle = computed(() => {
             </template>
 
             <template #lastEvent-cell="{ row }">
-              <span v-if="lastEventText(row.original)" class="orders-list__event">
-                <span class="block">{{ lastEventText(row.original)!.description }}</span>
+              <span
+                v-if="lastEventText(row.original)"
+                class="orders-list__event"
+                :data-alert="String(lastEventText(row.original)!.alert)"
+                data-testid="order-last-event"
+              >
+                <span class="orders-list__event-title">{{ lastEventText(row.original)!.title }}</span>
+                <span v-if="lastEventText(row.original)!.detail" class="orders-list__sub orders-list__event-detail">{{ lastEventText(row.original)!.detail }}</span>
                 <span v-if="lastEventText(row.original)!.when" class="orders-list__sub">{{ lastEventText(row.original)!.when }}</span>
               </span>
               <span v-else class="text-(--hf-muted)">—</span>
@@ -494,6 +519,9 @@ const handoverTitle = computed(() => {
 .orders-list__guide { display: block; min-width: 0; }
 .orders-list__guide-carrier { display: block; font-size: 13px; font-weight: 600; color: var(--hf-heading); }
 .orders-list__event { display: block; font-size: 13px; white-space: normal; }
+.orders-list__event-title { display: block; font-weight: 500; color: var(--hf-ink); }
+.orders-list__event[data-alert='true'] .orders-list__event-title { color: var(--hf-danger); font-weight: 600; }
+.orders-list__event-detail { white-space: normal; }
 .orders-list__debt { color: var(--hf-warning); font-weight: 600; }
 .orders-list__sort-label { color: var(--hf-muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
 :deep(td[data-slot='td']) { height: 64px; padding-block: 10px; vertical-align: middle; }

@@ -5,6 +5,7 @@ import {
   isPickupOverdue,
   orderActionsForSlice,
   orderMethodLabel,
+  orderStatusBadge,
   overdueDays,
   readOrderDetail,
 } from '../orderFormat'
@@ -43,10 +44,10 @@ describe('isPickupOverdue / overdueDays', () => {
 })
 
 describe('orderActionsForSlice', () => {
-  it('keeps only the backend actions the POS can run (slices 3–4), in backend order, with Spanish labels', () => {
+  it('keeps only the backend actions the POS can run (slices 3–5), in backend order, with Spanish labels', () => {
     const actions = orderActionsForSlice(['buy_label', 'handover', 'refresh_tracking', 'collect_balance', 'reprint_label', 'cancel_shipment', 'reconcile'])
-    expect(actions.map((action) => action.key)).toEqual(['buy_label', 'handover', 'collect_balance', 'reprint_label', 'reconcile'])
-    expect(actions.map((action) => action.label)).toEqual(['Generar guía…', 'Entregar…', 'Cobrar saldo', 'Reimprimir guía', 'Conciliar…'])
+    expect(actions.map((action) => action.key)).toEqual(['buy_label', 'handover', 'refresh_tracking', 'collect_balance', 'reprint_label', 'reconcile'])
+    expect(actions.map((action) => action.label)).toEqual(['Generar guía…', 'Entregar…', 'Actualizar rastreo', 'Cobrar saldo', 'Reimprimir guía', 'Conciliar…'])
   })
 
   it('returns nothing for an empty or missing list', () => {
@@ -104,5 +105,28 @@ describe('readOrderDetail', () => {
 
   it('treats a malformed block as no order (the detail renders as before)', () => {
     expect(readOrderDetail({ order: { deliveryMethod: 42 } })).toBeNull()
+  })
+})
+
+// T6 (handoff 38 §3.1): the order state follows its current shipment.
+describe('orderStatusBadge with tracking', () => {
+  const carrier = { status: 'CONFIRMED', deliveryMethod: 'CARRIER' }
+  it.each([
+    ['SHIPPED', 'IN_TRANSIT', 'En tránsito', 'info'],
+    ['SHIPPED', 'OUT_FOR_DELIVERY', 'En ruta de entrega', 'info'],
+    ['SHIPPED', 'EXCEPTION', 'Incidencia', 'danger'],
+    ['SHIPPED', null, 'Enviado', 'info'],
+    ['DELIVERED', 'DELIVERED', 'Entregado', 'success'],
+    ['PENDING', 'RETURNED', 'Devuelto', 'warning'],
+    ['PENDING', 'PURCHASED', 'Guía activa', 'info'],
+    ['PENDING', 'PICKUP_REQUESTED', 'Guía activa', 'info'],
+    ['PENDING', 'CANCELLED', 'Sin guía', 'warning'],
+  ])('%s + %s → %s', (deliveryStatus, shipmentStatus, label, tone) => {
+    expect(orderStatusBadge({ ...carrier, deliveryStatus, shipmentStatus })).toEqual({ label, tone })
+  })
+
+  it('own route keeps «En ruta» and a store pickup «Por entregar» (unchanged)', () => {
+    expect(orderStatusBadge({ status: 'CONFIRMED', deliveryMethod: 'OWN_ROUTE', deliveryStatus: 'SHIPPED' })).toEqual({ label: 'En ruta', tone: 'info' })
+    expect(orderStatusBadge({ status: 'CONFIRMED', deliveryMethod: 'STORE_PICKUP', deliveryStatus: 'PENDING' })).toEqual({ label: 'Por entregar', tone: 'info' })
   })
 })

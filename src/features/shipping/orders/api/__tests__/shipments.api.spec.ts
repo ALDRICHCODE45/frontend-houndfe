@@ -85,3 +85,13 @@ describe('shipmentsApi PDFs', () => {
     expect(file.fileName).toBe('poliza-shp-1.pdf')
   })
 })
+
+// T6 (S4): manual tracking refresh (handoff 38 §2).
+describe('shipmentsApi.refreshTracking', () => {
+  it('POSTs without body to /shipments/:id/tracking/refresh and returns the shipment', async () => {
+    const tracked = { ...shipment, status: 'IN_TRANSIT', events: [] }
+    http.post.mockResolvedValue({ status: 200, data: tracked })
+    await expect(shipmentsApi.refreshTracking('shp/1')).resolves.toBe(tracked)
+    expect(http.post).toHaveBeenCalledWith('/shipments/shp%2F1/tracking/refresh')
+  })
+})

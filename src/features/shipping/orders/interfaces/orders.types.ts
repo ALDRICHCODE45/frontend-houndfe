@@ -19,8 +19,11 @@ export type OrderAction =
   | 'refresh_tracking'
   | 'reconcile'
 
-/** The actions the POS can run today (slices 3–4); any other is hidden until its slice ships. */
-export type SliceOrderAction = Extract<OrderAction, 'handover' | 'collect_balance' | 'buy_label' | 'reprint_label' | 'reconcile'>
+/** The actions the POS can run today (slices 3–5); any other is hidden until its slice ships. */
+export type SliceOrderAction = Extract<
+  OrderAction,
+  'handover' | 'collect_balance' | 'buy_label' | 'reprint_label' | 'refresh_tracking' | 'reconcile'
+>
 
 /** `order` on each GET /sales row (§4); `null` for counter and bot sales. */
 export interface OrderRowBlock {

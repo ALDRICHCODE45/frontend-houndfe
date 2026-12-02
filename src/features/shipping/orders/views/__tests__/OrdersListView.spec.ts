@@ -96,9 +96,20 @@ vi.mock('../../composables/useShipmentDocuments', async () => {
   const { ref } = await import('vue')
   return { useShipmentDocuments: () => ({ ...docs, downloading: ref(null) }) }
 })
+const toastAdd = vi.hoisted(() => vi.fn())
 vi.mock('@nuxt/ui/composables/useToast', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@nuxt/ui/composables/useToast')>()),
-  useToast: () => ({ add: vi.fn() }),
+  useToast: () => ({ add: toastAdd }),
+}))
+const tracking = vi.hoisted(() => ({ refresh: vi.fn(), seconds: 0 }))
+vi.mock('../../composables/useTrackingRefresh', () => ({
+  useTrackingRefresh: () => ({
+    refresh: tracking.refresh,
+    secondsLeft: () => tracking.seconds,
+    cooldownText: () => (tracking.seconds > 0 ? `Podrás actualizar en ${tracking.seconds} s` : null),
+    isRefreshing: () => false,
+    refreshedAt: () => null,
+  }),
 }))
 
 const ROW_MENU = 'button[aria-haspopup="menu"]:not([aria-label^="Opciones de la columna"])'
@@ -131,6 +142,7 @@ beforeEach(() => {
   state.isLoading.value = false
   state.isError.value = false
   state.globalFilter.value = ''
+  tracking.seconds = 0
 })
 
 afterEach(() => {
@@ -339,5 +351,95 @@ describe('OrdersListView — shipments', () => {
     items[0]!.click()
     await flushPromises()
     expect(docs.downloadLabel).toHaveBeenCalledWith('shp-3')
+  })
+})
+
+// ─── T6 (S4, S11): tracking in the list (handoff 38 §1, §4) ─────────────────────
+
+const movingRow: OrderListRow = {
+  ...carrierRow,
+  id: 'sale-5',
+  deliveryStatus: 'SHIPPED',
+  customer: { id: 'c-5', name: 'Ana Belén Torres' },
+  order: {
+    deliveryMethod: 'CARRIER', pickupBy: null, openDebtCents: 0,
+    shipment: { id: 'shp-5', status: 'OUT_FOR_DELIVERY', provider: 'ENVIOS_PERROS', carrier: 'Estafeta', trackingNumber: '3015882044', lastEvent: { status: 'OUT_FOR_DELIVERY', description: 'En reparto', occurredAt: '2026-12-01T15:00:00.000Z' } },
+    actions: ['reprint_label', 'refresh_tracking'],
+  },
+}
+const incidentRow: OrderListRow = {
+  ...movingRow,
+  id: 'sale-6',
+  order: {
+    ...movingRow.order!,
+    shipment: { ...movingRow.order!.shipment!, id: 'shp-6', status: 'EXCEPTION', lastEvent: { status: 'EXCEPTION', description: 'Domicilio no encontrado', occurredAt: '2026-12-01T17:30:00.000Z' } },
+  },
+}
+const deliveredRow: OrderListRow = {
+  ...movingRow,
+  id: 'sale-7',
+  deliveryStatus: 'DELIVERED',
+  order: {
+    ...movingRow.order!,
+    shipment: { ...movingRow.order!.shipment!, id: 'shp-7', status: 'DELIVERED', lastEvent: { status: 'DELIVERED', description: 'Entregado a Ana', occurredAt: '2026-11-29T20:05:00.000Z' } },
+    actions: ['reprint_label'],
+  },
+}
+
+describe('OrdersListView — tracking', () => {
+  it('the last event column shows the status label and the relative time', async () => {
+    state.data.value = [movingRow, incidentRow, deliveredRow]
+    const wrapper = mountList()
+    await flushPromises()
+    const cells = wrapper.findAll('[data-testid="order-last-event"]')
+    expect(cells[0]!.text()).toContain('En ruta de entrega')
+    expect(cells[0]!.text()).toContain('hace 3 h')
+    expect(cells[1]!.text()).toContain('Incidencia')
+    expect(cells[1]!.text()).toContain('Domicilio no encontrado')
+    expect(cells[1]!.text()).toContain('hace 30 min')
+    expect(cells[2]!.text()).toContain('Entregado')
+    expect(cells[2]!.text()).toContain('hace 1 día')
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows[0]!.text()).toContain('En ruta de entrega')
+    expect(rows[2]!.get('[data-testid="order-status"]').text()).toContain('Entregado')
+  })
+
+  it('«Actualizar rastreo» in the row menu refreshes that shipment and confirms', async () => {
+    tracking.refresh.mockResolvedValue({ kind: 'refreshed', shipment: { id: 'shp-5' } })
+    state.data.value = [movingRow]
+    const wrapper = mountList()
+    await flushPromises()
+    const items = await openMenu(wrapper, 0)
+    expect(items.map((item) => item.textContent?.trim())).toEqual(['Reimprimir guía', 'Actualizar rastreo'])
+    items[1]!.click()
+    await flushPromises()
+    expect(tracking.refresh).toHaveBeenCalledWith('shp-5', 'sale-5')
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Rastreo actualizado', color: 'success' }))
+  })
+
+  it('a 429 or an error is told in Spanish; during the countdown the item is disabled', async () => {
+    tracking.refresh.mockResolvedValue({ kind: 'error', code: 'SHIPMENT_NOT_TRACKABLE', message: 'Esta guía ya terminó su recorrido: no hay más rastreo que consultar. Actualizamos el pedido.' })
+    state.data.value = [movingRow]
+    const wrapper = mountList()
+    await flushPromises()
+    let items = await openMenu(wrapper, 0)
+    items[1]!.click()
+    await flushPromises()
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'No se pudo actualizar el rastreo', description: expect.stringContaining('ya terminó'), color: 'error' }))
+
+    tracking.seconds = 25
+    state.data.value = [{ ...movingRow }]
+    await flushPromises()
+    items = await openMenu(wrapper, 0)
+    const refresh = items.find((item) => item.textContent?.includes('Podrás actualizar en 25 s'))
+    expect(refresh).toBeDefined()
+    expect(refresh!.getAttribute('aria-disabled') ?? refresh!.getAttribute('data-disabled')).not.toBeNull()
+  })
+
+  it('regression: rows without shipment keep «—» in the last event column', async () => {
+    state.data.value = [pickupRow, carrierRow]
+    const wrapper = mountList()
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="order-last-event"]')).toHaveLength(0)
   })
 })

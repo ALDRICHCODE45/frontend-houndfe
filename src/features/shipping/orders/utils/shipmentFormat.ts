@@ -1,11 +1,13 @@
 /**
- * Display helpers of carrier labels (handoff 37; design 04 / 05). Pure, except the remembered label
- * format per branch (Q9), which lives in localStorage keyed by tenant (a tenant is a «sucursal»).
+ * Display helpers of carrier labels and their tracking (handoffs 37 / 38; design 04 / 05 / 07). Pure,
+ * except the remembered label format per branch (Q9), which lives in localStorage keyed by tenant (a
+ * tenant is a «sucursal»). Tracking times are shown in the business time zone (America/Mexico_City).
  */
 import type { StatusBadgeTone } from '@/core/shared/utils/badge.utils'
-import type { LabelFormat, RowShipment, Shipment } from '../interfaces/shipments.types'
+import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
+import type { LabelFormat, RowShipment, Shipment, ShipmentEvent, ShipmentLastEvent } from '../interfaces/shipments.types'
 import { LABEL_FORMATS } from '../interfaces/shipments.types'
-import { providerLabel } from './orderFormat'
+import { BUSINESS_TIME_ZONE, calendarDateText, providerLabel } from './orderFormat'
 
 const FORMAT_LABELS: Record<LabelFormat, string> = { thermal_4x6: 'Térmica 4 × 6', letter: 'Carta' }
 
@@ -52,23 +54,28 @@ export function isBoughtShipmentStatus(status: string | null | undefined): boole
   return !!status && BOUGHT.has(status)
 }
 
+/**
+ * The «Guía» badge (feminine: it qualifies the label). Normalized tracking statuses (handoff 38 §3)
+ * read by name; a status added later still reads «Guía activa».
+ */
+const BADGES: Record<string, ShipmentBadge> = {
+  PURCHASING: { label: 'Comprando', tone: 'info' },
+  PURCHASE_UNKNOWN: { label: 'Resultado incierto', tone: 'danger' },
+  PURCHASED: { label: 'Guía generada', tone: 'info' },
+  PICKUP_REQUESTED: { label: 'Recolección solicitada', tone: 'info' },
+  IN_TRANSIT: { label: 'En tránsito', tone: 'info' },
+  OUT_FOR_DELIVERY: { label: 'En ruta de entrega', tone: 'info' },
+  DELIVERED: { label: 'Entregada', tone: 'success' },
+  EXCEPTION: { label: 'Incidencia', tone: 'danger' },
+  RETURNED: { label: 'Devuelta', tone: 'warning' },
+  CANCEL_REQUESTED: { label: 'Cancelación solicitada', tone: 'warning' },
+  CANCELLED: { label: 'Cancelada', tone: 'neutral' },
+  FAILED: { label: 'Sin guía', tone: 'warning' },
+}
+
 export function shipmentStatusBadge(status: string | null | undefined): ShipmentBadge {
-  switch (status) {
-    case 'PURCHASING':
-      return { label: 'Comprando', tone: 'info' }
-    case 'PURCHASE_UNKNOWN':
-      return { label: 'Resultado incierto', tone: 'danger' }
-    case 'DELIVERED':
-      return { label: 'Entregada', tone: 'success' }
-    case 'CANCELLED':
-      return { label: 'Cancelada', tone: 'neutral' }
-    case 'FAILED':
-    case null:
-    case undefined:
-      return { label: 'Sin guía', tone: 'warning' }
-    default:
-      return { label: 'Guía activa', tone: 'info' }
-  }
+  if (!status) return { label: 'Sin guía', tone: 'warning' }
+  return BADGES[status] ?? { label: 'Guía activa', tone: 'info' }
 }
 
 /** The «Guía» status of a list row (`order.shipment` is the newest one, `null` when none). */
@@ -96,6 +103,184 @@ export function shipmentCarrierText(shipment: {
   const tracking = shipment.trackingNumber || 'Sin número de guía'
   const detail = shipment.carrier && provider ? `${provider} · ${tracking}` : tracking
   return { carrier, detail }
+}
+
+// ─── Tracking (handoff 38) ───────────────────────────────────────────────────────────
+
+/** Event labels: the handoff 38 §3.3 wording for movements, plus the purchase statuses. */
+const EVENT_LABELS: Record<string, string> = {
+  PURCHASING: 'Comprando',
+  PURCHASE_UNKNOWN: 'Resultado incierto',
+  FAILED: 'Compra fallida',
+  PURCHASED: 'Guía generada',
+  PICKUP_REQUESTED: 'Recolección solicitada',
+  IN_TRANSIT: 'En tránsito',
+  OUT_FOR_DELIVERY: 'En ruta de entrega',
+  DELIVERED: 'Entregado',
+  EXCEPTION: 'Incidencia',
+  RETURNED: 'Devuelto',
+  CANCEL_REQUESTED: 'Cancelación solicitada',
+  CANCELLED: 'Cancelada',
+}
+
+/** Movement statuses the carrier reports (as opposed to the purchase ones). */
+const MOVEMENT: ReadonlySet<string> = new Set([
+  'PURCHASED',
+  'PICKUP_REQUESTED',
+  'IN_TRANSIT',
+  'OUT_FOR_DELIVERY',
+  'DELIVERED',
+  'EXCEPTION',
+  'RETURNED',
+  'CANCEL_REQUESTED',
+  'CANCELLED',
+])
+/** Handoff 38 §4: a refresh makes sense only while the label is bought and not final. */
+const TRACKABLE: ReadonlySet<string> = new Set(['PURCHASED', 'PICKUP_REQUESTED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'EXCEPTION'])
+const ALERT: ReadonlySet<string> = new Set(['EXCEPTION', 'RETURNED'])
+/** No news for this long on a moving label reads as «Rastreo desactualizado» (design 07). */
+const STALE_AFTER_MS = 48 * 3_600_000
+
+export function shipmentStatusLabel(status: string | null | undefined): string {
+  return (status && EVENT_LABELS[status]) || 'Movimiento'
+}
+
+export function isTrackableShipmentStatus(status: string | null | undefined): boolean {
+  return !!status && TRACKABLE.has(status)
+}
+
+export function isTrackingAlertStatus(status: string | null | undefined): boolean {
+  return !!status && ALERT.has(status)
+}
+
+function toDate(value: string | null | undefined): Date | null {
+  if (!value) return null
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+/** «2 dic, 09:12» in Mexico City (the year only when it is not the current one). */
+export function trackingDateTime(value: string | null | undefined, now: Date = new Date()): string | null {
+  return toDate(value) ? formatShortDateTime(value, { timeZone: BUSINESS_TIME_ZONE, now }) : null
+}
+
+const DAY_MONTH = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', timeZone: BUSINESS_TIME_ZONE })
+
+function dayMonth(date: Date): string {
+  return DAY_MONTH.format(date).replace('.', '')
+}
+
+/** «hace un momento», «hace 25 min», «hace 3 h», «hace 2 días»; older than a week, the date. */
+export function relativeTimeText(value: string | null | undefined, now: Date = new Date()): string | null {
+  const date = toDate(value)
+  if (!date) return null
+  const minutes = Math.floor((now.getTime() - date.getTime()) / 60_000)
+  if (minutes < 1) return 'hace un momento'
+  if (minutes < 60) return `hace ${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `hace ${hours} h`
+  const days = Math.floor(hours / 24)
+  if (days <= 7) return days === 1 ? 'hace 1 día' : `hace ${days} días`
+  return dayMonth(date)
+}
+
+/** Sale `estimatedDeliveryAt`: a calendar date as is, a datetime by its Mexico City day. */
+export function estimatedDeliveryText(value: string | null | undefined): string | null {
+  if (!value) return null
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return calendarDateText(value)
+  const date = toDate(value)
+  return date ? dayMonth(date) : null
+}
+
+export interface TrackingTimelineEntry {
+  key: string
+  status: string
+  label: string
+  /** The provider text; `null` when it only repeats the label. */
+  description: string | null
+  location: string | null
+  when: string | null
+  /** The newest event. */
+  current: boolean
+  alert: boolean
+}
+
+function timeOf(event: Pick<ShipmentEvent, 'occurredAt'>): number | null {
+  return toDate(event.occurredAt)?.getTime() ?? null
+}
+
+/** Events newest first (stable; events without time last), labelled for the timeline. */
+export function trackingTimeline(
+  events: readonly ShipmentEvent[] | null | undefined,
+  now: Date = new Date(),
+): TrackingTimelineEntry[] {
+  const sorted = [...(events ?? [])]
+    .map((event, index) => ({ event, index, time: timeOf(event) }))
+    .sort((a, b) => {
+      if (a.time === null || b.time === null) return a.time === b.time ? a.index - b.index : a.time === null ? 1 : -1
+      return b.time - a.time || a.index - b.index
+    })
+  return sorted.map(({ event, index }, position) => {
+    const label = shipmentStatusLabel(event.status)
+    const description = event.description?.trim() || null
+    return {
+      key: `${event.occurredAt ?? 'none'}-${index}`,
+      status: event.status,
+      label,
+      description: description && description.toLowerCase() !== label.toLowerCase() ? description : null,
+      location: event.location?.trim() || null,
+      when: trackingDateTime(event.occurredAt, now),
+      current: position === 0,
+      alert: isTrackingAlertStatus(event.status),
+    }
+  })
+}
+
+export interface LastEventSummary {
+  title: string
+  detail: string | null
+  when: string | null
+  alert: boolean
+}
+
+/**
+ * «Último evento» of a list row: a movement reads by its status (an incident also gives the provider
+ * text); a purchase event (uncertain, failed…) keeps its own description.
+ */
+export function lastEventSummary(event: ShipmentLastEvent | null | undefined, now: Date = new Date()): LastEventSummary | null {
+  if (!event) return null
+  const description = event.description?.trim() || null
+  const movement = MOVEMENT.has(event.status)
+  const alert = isTrackingAlertStatus(event.status)
+  const label = shipmentStatusLabel(event.status)
+  return {
+    title: movement ? label : description ?? label,
+    detail: alert && description && description.toLowerCase() !== label.toLowerCase() ? description : null,
+    when: relativeTimeText(event.occurredAt, now),
+    alert,
+  }
+}
+
+/**
+ * The time of the last news when a moving label has had none for 48 h (design 07 «Rastreo
+ * desactualizado»), else `null`. News = newest of `lastEvent` and the events; without any, the
+ * purchase time.
+ */
+export function trackingStaleSince(
+  shipment: Pick<Shipment, 'status' | 'lastEvent' | 'purchasedAt'> & { events?: readonly ShipmentEvent[] | null },
+  now: Date = new Date(),
+): string | null {
+  if (!isTrackableShipmentStatus(shipment.status)) return null
+  const candidates = [shipment.lastEvent?.occurredAt, ...(shipment.events ?? []).map((event) => event.occurredAt)]
+  let newest: { value: string; time: number } | null = null
+  for (const value of candidates) {
+    const time = toDate(value)?.getTime()
+    if (value && time !== undefined && (!newest || time > newest.time)) newest = { value, time }
+  }
+  const reference = newest?.value ?? shipment.purchasedAt
+  const time = toDate(reference)?.getTime()
+  if (!reference || time === undefined) return null
+  return now.getTime() - time > STALE_AFTER_MS ? reference : null
 }
 
 // ─── Formats per provider (GET /shipping/providers `labelFormats`) ───────────

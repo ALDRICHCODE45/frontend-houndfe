@@ -250,3 +250,40 @@ export function reselectErrorMessage(error: Pick<ShipmentApiError, 'status' | 'c
 export function reselectNeedsRequote(code: string): boolean {
   return REQUOTE_CODES.has(code)
 }
+
+// ─── «Actualizar rastreo» (handoff 38 §2) ───────────────────────────────────────
+
+/** Not bought yet: nothing to ask the carrier. Any other status in the 409 is final or cancelling. */
+const NOT_BOUGHT: ReadonlySet<string> = new Set(['PURCHASING', 'PURCHASE_UNKNOWN', 'FAILED'])
+
+const TRACKING_MESSAGES: Record<string, string> = {
+  SHIPMENT_NOT_FOUND: 'No encontramos esta guía. Actualizamos el pedido.',
+  INSUFFICIENT_PERMISSIONS: 'Tu rol no puede consultar el rastreo.',
+  FORBIDDEN: 'Tu rol no puede consultar el rastreo.',
+  NETWORK: 'No se pudo actualizar el rastreo. Revisa tu conexión e intenta de nuevo.',
+}
+
+export function trackingRefreshErrorMessage(code: string, details: Record<string, unknown> | null): string {
+  switch (code) {
+    case 'SHIPMENT_NOT_TRACKABLE': {
+      const status = typeof details?.status === 'string' ? details.status : null
+      if (!status) return 'Esta guía no se puede rastrear ahora. Actualizamos el pedido.'
+      if (status === 'CANCEL_REQUESTED') return 'Esta guía tiene una cancelación en curso: no se consulta el rastreo. Actualizamos el pedido.'
+      return NOT_BOUGHT.has(status)
+        ? 'Esta guía todavía no está comprada: no hay rastreo que consultar. Actualizamos el pedido.'
+        : 'Esta guía ya terminó su recorrido: no hay más rastreo que consultar. Actualizamos el pedido.'
+    }
+    case 'TRACKING_UNAVAILABLE': {
+      const provider = providerText(details, 'la paquetería')
+      return details?.reason === 'PRODUCTION_BLOCKED_IN_NON_PRODUCTION'
+        ? `El rastreo de ${provider} no está disponible en este ambiente de pruebas: apunta a la cuenta real de la paquetería.`
+        : `El rastreo de ${provider} no está disponible por ahora. Intenta más tarde.`
+    }
+    case 'PROVIDER_ERROR':
+      return `${providerText(details, 'La paquetería')} no respondió. Intenta de nuevo en un minuto.`
+    case 'PROVIDER_NOT_CONNECTED':
+      return `${providerText(details, 'La paquetería')} no está conectado. Revisa Envíos → Proveedores.`
+    default:
+      return TRACKING_MESSAGES[code] ?? 'No se pudo actualizar el rastreo. Intenta de nuevo.'
+  }
+}

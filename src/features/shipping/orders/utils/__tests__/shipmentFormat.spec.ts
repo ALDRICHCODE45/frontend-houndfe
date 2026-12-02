@@ -2,8 +2,17 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   currentShipment,
+  estimatedDeliveryText,
   hasActiveShipment,
+  isTrackableShipmentStatus,
+  isTrackingAlertStatus,
   labelFormatLabel,
+  lastEventSummary,
+  relativeTimeText,
+  shipmentStatusLabel,
+  trackingDateTime,
+  trackingStaleSince,
+  trackingTimeline,
   purchaseFormats,
   rememberLabelFormat,
   rememberedLabelFormat,
@@ -27,11 +36,17 @@ describe('labels and statuses', () => {
   it.each([
     ['PURCHASING', 'Comprando', 'info'],
     ['PURCHASE_UNKNOWN', 'Resultado incierto', 'danger'],
-    ['PURCHASED', 'Guía activa', 'info'],
-    ['IN_TRANSIT', 'Guía activa', 'info'],
+    ['PURCHASED', 'Guía generada', 'info'],
+    ['PICKUP_REQUESTED', 'Recolección solicitada', 'info'],
+    ['IN_TRANSIT', 'En tránsito', 'info'],
+    ['OUT_FOR_DELIVERY', 'En ruta de entrega', 'info'],
     ['DELIVERED', 'Entregada', 'success'],
+    ['EXCEPTION', 'Incidencia', 'danger'],
+    ['RETURNED', 'Devuelta', 'warning'],
+    ['CANCEL_REQUESTED', 'Cancelación solicitada', 'warning'],
     ['CANCELLED', 'Cancelada', 'neutral'],
     ['FAILED', 'Sin guía', 'warning'],
+    ['SOMETHING_NEW', 'Guía activa', 'info'],
   ])('%s → %s', (status, label, tone) => {
     expect(shipmentStatusBadge(status)).toEqual({ label, tone })
   })
@@ -96,5 +111,156 @@ describe('remembered format per branch (Q9)', () => {
     expect(rememberedLabelFormat('t-2')).toBeNull()
     localStorage.setItem('hf:pos-orders:label-format:t-2', 'pdf')
     expect(rememberedLabelFormat('t-2')).toBeNull()
+  })
+})
+
+// ─── T6 (S4, S11): tracking (handoff 38 §3–§5) ─────────────────────────────────
+
+describe('tracking statuses', () => {
+  it.each([
+    ['PURCHASED', 'Guía generada'],
+    ['PICKUP_REQUESTED', 'Recolección solicitada'],
+    ['IN_TRANSIT', 'En tránsito'],
+    ['OUT_FOR_DELIVERY', 'En ruta de entrega'],
+    ['DELIVERED', 'Entregado'],
+    ['EXCEPTION', 'Incidencia'],
+    ['RETURNED', 'Devuelto'],
+    ['CANCELLED', 'Cancelada'],
+    ['PURCHASE_UNKNOWN', 'Resultado incierto'],
+    ['PURCHASING', 'Comprando'],
+    ['FAILED', 'Compra fallida'],
+  ])('event status %s reads «%s»', (status, label) => {
+    expect(shipmentStatusLabel(status)).toBe(label)
+  })
+
+  it('an unknown status never shows the raw code', () => {
+    expect(shipmentStatusLabel('weird_code')).toBe('Movimiento')
+    expect(shipmentStatusLabel(null)).toBe('Movimiento')
+  })
+
+  it('only bought, not final shipments are trackable; EXCEPTION and RETURNED are alerts', () => {
+    for (const status of ['PURCHASED', 'PICKUP_REQUESTED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'EXCEPTION']) {
+      expect(isTrackableShipmentStatus(status)).toBe(true)
+    }
+    for (const status of ['PURCHASING', 'PURCHASE_UNKNOWN', 'FAILED', 'DELIVERED', 'RETURNED', 'CANCELLED', 'CANCEL_REQUESTED', null]) {
+      expect(isTrackableShipmentStatus(status)).toBe(false)
+    }
+    expect(isTrackingAlertStatus('EXCEPTION')).toBe(true)
+    expect(isTrackingAlertStatus('RETURNED')).toBe(true)
+    expect(isTrackingAlertStatus('IN_TRANSIT')).toBe(false)
+  })
+})
+
+describe('tracking dates (America/Mexico_City)', () => {
+  const now = new Date('2026-12-02T18:00:00Z')
+
+  it('shows the event time in Mexico City, whatever the runtime zone', () => {
+    // 03:30 UTC on 2 Dec is still 1 Dec 21:30 in Mexico City (UTC−6).
+    expect(trackingDateTime('2026-12-02T03:30:00Z', now)).toBe('1 dic, 21:30')
+    expect(trackingDateTime('2026-12-02T15:12:00Z', now)).toBe('2 dic, 09:12')
+    expect(trackingDateTime(null, now)).toBeNull()
+    expect(trackingDateTime('not a date', now)).toBeNull()
+  })
+
+  it('relative time: a moment, minutes, hours, days, then the date', () => {
+    expect(relativeTimeText('2026-12-02T17:59:40Z', now)).toBe('hace un momento')
+    expect(relativeTimeText('2026-12-02T17:35:00Z', now)).toBe('hace 25 min')
+    expect(relativeTimeText('2026-12-02T15:00:00Z', now)).toBe('hace 3 h')
+    expect(relativeTimeText('2026-12-01T12:00:00Z', now)).toBe('hace 1 día')
+    expect(relativeTimeText('2026-11-28T12:00:00Z', now)).toBe('hace 4 días')
+    expect(relativeTimeText('2026-11-10T12:00:00Z', now)).toBe('10 nov')
+    expect(relativeTimeText(null, now)).toBeNull()
+  })
+
+  it('estimated delivery: a calendar date never shifts a day; a datetime reads in Mexico City', () => {
+    expect(estimatedDeliveryText('2026-12-04')).toBe('4 dic')
+    expect(estimatedDeliveryText('2026-12-05T03:00:00Z')).toBe('4 dic')
+    expect(estimatedDeliveryText(null)).toBeNull()
+    expect(estimatedDeliveryText('garbage')).toBeNull()
+  })
+})
+
+describe('trackingTimeline', () => {
+  const now = new Date('2026-12-02T18:00:00Z')
+  const events = [
+    { status: 'PURCHASED', description: 'Guía generada', location: null, occurredAt: '2026-11-30T23:12:00Z', source: 'SYSTEM' },
+    { status: 'IN_TRANSIT', description: 'Llegó al centro de distribución', location: 'Querétaro, QRO', occurredAt: '2026-12-02T15:12:00Z', source: 'POLL' },
+    { status: 'IN_TRANSIT', description: 'Recolectado', location: 'Coyoacán, CDMX', occurredAt: '2026-12-01T00:40:00Z', source: 'WEBHOOK' },
+  ]
+
+  it('orders events newest first and labels them, with location and Mexico City time', () => {
+    const timeline = trackingTimeline(events, now)
+    expect(timeline.map((entry) => entry.description)).toEqual(['Llegó al centro de distribución', 'Recolectado', null])
+    expect(timeline[0]).toMatchObject({ label: 'En tránsito', location: 'Querétaro, QRO', when: '2 dic, 09:12', current: true, alert: false })
+    expect(timeline[1]).toMatchObject({ when: '30 nov, 18:40', current: false })
+    // A description equal to the label is not repeated.
+    expect(timeline[2]).toMatchObject({ label: 'Guía generada', description: null, when: '30 nov, 17:12' })
+  })
+
+  it('marks an incident as an alert and keeps events without time at the end', () => {
+    const timeline = trackingTimeline(
+      [
+        { status: 'IN_TRANSIT', description: 'Sin hora', location: null, occurredAt: null, source: 'WEBHOOK' },
+        { status: 'EXCEPTION', description: 'Domicilio no encontrado', location: 'Puebla, PUE', occurredAt: '2026-12-02T16:00:00Z', source: 'POLL' },
+      ],
+      now,
+    )
+    expect(timeline[0]).toMatchObject({ label: 'Incidencia', description: 'Domicilio no encontrado', alert: true })
+    expect(timeline[1]).toMatchObject({ description: 'Sin hora', when: null })
+  })
+
+  it('an empty or missing list is an empty timeline', () => {
+    expect(trackingTimeline([], now)).toEqual([])
+    expect(trackingTimeline(null, now)).toEqual([])
+  })
+})
+
+describe('lastEventSummary (list rows)', () => {
+  const now = new Date('2026-12-02T18:00:00Z')
+
+  it('a tracking event reads by its status with relative time', () => {
+    expect(lastEventSummary({ status: 'IN_TRANSIT', description: 'Llegó a Querétaro', occurredAt: '2026-12-02T15:00:00Z' }, now)).toEqual({
+      title: 'En tránsito',
+      detail: null,
+      when: 'hace 3 h',
+      alert: false,
+    })
+  })
+
+  it('an incident adds the provider description', () => {
+    expect(lastEventSummary({ status: 'EXCEPTION', description: 'Domicilio no encontrado', occurredAt: '2026-12-02T17:00:00Z' }, now)).toMatchObject({
+      title: 'Incidencia',
+      detail: 'Domicilio no encontrado',
+      alert: true,
+    })
+  })
+
+  it('a purchase event keeps its own text', () => {
+    expect(lastEventSummary({ status: 'PURCHASE_UNKNOWN', description: 'La compra no respondió a tiempo', occurredAt: null }, now)).toEqual({
+      title: 'La compra no respondió a tiempo',
+      detail: null,
+      when: null,
+      alert: false,
+    })
+    expect(lastEventSummary(null, now)).toBeNull()
+  })
+})
+
+describe('trackingStaleSince', () => {
+  const now = new Date('2026-12-02T18:00:00Z')
+  const base = { status: 'IN_TRANSIT', lastEvent: { status: 'IN_TRANSIT', description: null, occurredAt: '2026-11-28T18:00:00Z' }, purchasedAt: '2026-11-27T18:00:00Z' }
+
+  it('a moving shipment without news for 48 h is stale (returns the last time)', () => {
+    expect(trackingStaleSince(base, now)).toBe('2026-11-28T18:00:00Z')
+  })
+
+  it('recent news, a final shipment or a purchase in course is never stale', () => {
+    expect(trackingStaleSince({ ...base, lastEvent: { ...base.lastEvent, occurredAt: '2026-12-01T18:00:00Z' } }, now)).toBeNull()
+    expect(trackingStaleSince({ ...base, status: 'DELIVERED' }, now)).toBeNull()
+    expect(trackingStaleSince({ ...base, status: 'PURCHASE_UNKNOWN' }, now)).toBeNull()
+  })
+
+  it('falls back to the purchase time when there is no event', () => {
+    expect(trackingStaleSince({ ...base, status: 'PURCHASED', lastEvent: null }, now)).toBe('2026-11-27T18:00:00Z')
   })
 })

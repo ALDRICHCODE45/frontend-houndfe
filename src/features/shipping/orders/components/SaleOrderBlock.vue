@@ -3,7 +3,7 @@
  * «Pedido» block of the sale detail (design 05). Reads the `order` block of GET /sales/:id (handoff
  * 36 §3, 37 §6): method, ship-to address or pickup location, informative pickup date, shipping
  * charge breakdown with the manager's adjustments and option changes, delivery state, contact note,
- * the newest label (OrderShipmentPanel) and the backend actions («Generar guía», «Entregar pedido»,
+ * the newest label with its tracking (OrderShipmentPanel) and the backend actions («Generar guía», «Entregar pedido»,
  * «Cobrar saldo»; «Reimprimir» / «Conciliar» inside the label panel).
  *
  * «Cambiar tarifa» (handoff 37 §2.6) has no backend action: it is offered on a charged CARRIER order
@@ -51,6 +51,8 @@ interface OrderBlockSale {
   folio?: string | null
   customer?: { name: string } | null
   shippingAddress?: AddressFormatInput | null
+  /** Filled from tracking (handoff 38 §3.1); passed through by the sale detail decoder. */
+  estimatedDeliveryAt?: string | null
   order?: unknown
 }
 
@@ -270,6 +272,8 @@ function runAction(key: string) {
       v-if="shipment"
       :shipment="shipment"
       :actions="backendActions"
+      :sale-id="sale.id"
+      :estimated-delivery-at="sale.estimatedDeliveryAt ?? null"
       @reprint="reprintOpen = true"
       @reconcile="reconcileOpen = true"
     />

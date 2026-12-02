@@ -92,10 +92,19 @@ export interface OrderStatusBadge {
   tone: StatusBadgeTone
 }
 
+/** A carrier order on its way (sale SHIPPED) reads by the movement of its shipment (handoff 38 §3.1). */
+const SHIPPED_BY_SHIPMENT: Record<string, OrderStatusBadge> = {
+  IN_TRANSIT: { label: 'En tránsito', tone: 'info' },
+  OUT_FOR_DELIVERY: { label: 'En ruta de entrega', tone: 'info' },
+  EXCEPTION: { label: 'Incidencia', tone: 'danger' },
+}
+
 /**
  * The delivery state of an order in words. «Entregado» only when the backend says DELIVERED. A
  * pending carrier order reads by its newest shipment (handoff 37): none or only a failed/cancelled
- * one → «Sin guía»; buying → «Comprando»; uncertain → «Resultado incierto»; bought → «Guía activa».
+ * one → «Sin guía»; buying → «Comprando»; uncertain → «Resultado incierto»; bought → «Guía activa»;
+ * returned → «Devuelto». A shipped carrier order reads «En tránsito» / «En ruta de entrega» /
+ * «Incidencia» by its shipment (slice 5), «Enviado» otherwise.
  */
 export function orderStatusBadge(input: {
   status: string
@@ -108,11 +117,16 @@ export function orderStatusBadge(input: {
   if (input.status === 'CANCELED') return { label: 'Cancelado', tone: 'neutral' }
   if (input.deliveryStatus === 'DELIVERED') return { label: 'Entregado', tone: 'success' }
   if (input.deliveryStatus === 'SHIPPED') {
-    return { label: input.deliveryMethod === 'OWN_ROUTE' ? 'En ruta' : 'Enviado', tone: 'info' }
+    if (input.deliveryMethod === 'OWN_ROUTE') return { label: 'En ruta', tone: 'info' }
+    const moving = input.deliveryMethod === 'CARRIER' && input.shipmentStatus ? SHIPPED_BY_SHIPMENT[input.shipmentStatus] : undefined
+    return moving ?? { label: 'Enviado', tone: 'info' }
   }
   if (input.deliveryMethod === 'STORE_PICKUP') return { label: 'Por entregar', tone: 'info' }
   if (input.deliveryMethod === 'CARRIER') {
     switch (input.shipmentStatus) {
+      case 'RETURNED':
+        // Handoff 38 §3.1: back to PENDING; the order may buy a new label.
+        return { label: 'Devuelto', tone: 'warning' }
       case 'PURCHASING':
         return { label: 'Comprando', tone: 'info' }
       case 'PURCHASE_UNKNOWN':
@@ -136,6 +150,7 @@ export function orderStatusBadge(input: {
 const SLICE_ACTIONS: Record<SliceOrderAction, Omit<RowAction, 'key'>> = {
   buy_label: { label: 'Generar guía…', icon: 'i-lucide-file-plus-2' },
   reprint_label: { label: 'Reimprimir guía', icon: 'i-lucide-printer' },
+  refresh_tracking: { label: 'Actualizar rastreo', icon: 'i-lucide-refresh-cw' },
   reconcile: { label: 'Conciliar…', icon: 'i-lucide-scale' },
   handover: { label: 'Entregar…', icon: 'i-lucide-package-check' },
   collect_balance: { label: 'Cobrar saldo', icon: 'i-lucide-hand-coins' },
@@ -254,6 +269,7 @@ const ShipmentSchema = z.object({
   events: z.array(ShipmentEventSchema).nullish().transform((value) => value ?? []),
   purchasedAt: nullableString,
   createdAt: nullableString,
+  lastTrackedAt: nullableString,
 })
 
 /** Shipments that do not decode are dropped one by one, so a new field never hides the block. */
