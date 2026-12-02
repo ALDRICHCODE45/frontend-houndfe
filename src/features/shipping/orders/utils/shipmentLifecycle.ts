@@ -66,7 +66,7 @@ export function cancellationSummary(
       title: 'Cancelación en proceso con la paquetería',
       reason: cancellation?.reason ?? null,
       when: trackingDateTime(cancellation?.requestedAt, now),
-      note: 'La paquetería ya la recibió: no la vuelvas a pedir. Usa «Actualizar rastreo» para confirmarla.',
+      note: 'La solicitud ya se envió o está por confirmarse: no la vuelvas a pedir. Usa «Actualizar rastreo» para confirmar el resultado.',
     }
   }
   if (shipment.status === 'CANCELLED') {

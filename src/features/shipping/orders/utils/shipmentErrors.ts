@@ -311,7 +311,7 @@ export function cancelErrorMessage(code: string, details: Record<string, unknown
           return 'La guía no se puede cancelar en su estado actual. Actualizamos el pedido.'
       }
     case 'PROVIDER_ERROR':
-      return `${providerText(details, name)} respondió con un error. No se canceló la guía: usa «Reintentar».`
+      return `${providerText(details, name)} respondió con un error. No se canceló la guía: puedes intentarlo de nuevo con «Cancelar guía».`
     case 'PROVIDER_NOT_CONNECTED':
       return `${providerText(details, name)} no está conectado. Revisa Envíos → Proveedores.`
     case 'PROVIDER_AUTH_FAILED':
@@ -384,7 +384,7 @@ export function pickupErrorMessage(code: string, details: Record<string, unknown
     case 'PROVIDER_VALIDATION':
       return message ? `${providerText(details, name)} rechazó la solicitud: ${message}` : `${providerText(details, name)} rechazó la solicitud.`
     case 'PROVIDER_ERROR':
-      return `${providerText(details, name)} respondió con un error. No se pidió la recolección: usa «Reintentar».`
+      return `${providerText(details, name)} respondió con un error. No se pidió la recolección: puedes intentarlo de nuevo con «Pedir recolección».`
     case 'PROVIDER_NOT_CONNECTED':
       return `${providerText(details, name)} no está conectado. Revisa Envíos → Proveedores.`
     case 'PROVIDER_AUTH_FAILED':
