@@ -13,6 +13,10 @@ import type {
 import type { PaymentMethodCategory } from '@/core/shared/constants/payment-method-category'
 import type { PendingRefundRow } from './pending-refund.types'
 import type { SaleShippingAddressSnapshot } from './sale-shipping-address.schema'
+import type {
+  OrderChargeResponseFields,
+  SaleOrderBlock,
+} from '@/features/shipping/pos-order/interfaces/pos-order.types'
 import { z } from 'zod'
 
 // Union types below are derived from the matching `as const` object in
@@ -591,7 +595,12 @@ export type DebtPaymentDomainErrorCode =
   | 'IDEMPOTENCY_KEY_IN_FLIGHT'
   | 'IDEMPOTENCY_KEY_REQUIRED'
 
-export interface ChargeSaleResponse {
+/**
+ * Handoff 36 §1: an order adds `shippingChargeCents`, `deliveryMethod`,
+ * `fulfillmentMode` and `deliveryStatus` (and `totalCents` includes shipping);
+ * a counter sale keeps the exact previous shape.
+ */
+export interface ChargeSaleResponse extends OrderChargeResponseFields {
   saleId: string
   folio: string
   subtotalCents: number
@@ -774,6 +783,15 @@ export interface Sale {
    * («Pasar a pedido»). Optional: draft reads may not expose it yet.
    */
   deliveryMethod?: 'CARRIER' | 'OWN_ROUTE' | 'STORE_PICKUP' | null
+  /**
+   * Handoff 36 §5 (slice 3): the preview total of the lines. `totalCents` =
+   * `merchandiseTotalCents + shippingChargeCents` (a counter draft: shipping 0,
+   * total unchanged). Optional: older responses omit them.
+   */
+  merchandiseTotalCents?: number
+  shippingChargeCents?: number
+  /** Handoff 36 §5: restores order mode after a reload; `null` without a delivery method. */
+  order?: SaleOrderBlock | null
 }
 
 // promotions-in-sale: ORDER_DISCOUNT snapshot embedded in the Sale response.

@@ -1,6 +1,6 @@
 // T3 (direction B): the cart turned into the order summary — charges, insurance,
 // manager adjustment (update:ShippingCharge), pendientes and «Cobrar pedido»
-// (disabled until backend slice 3: ORDER_CHARGE_NOT_AVAILABLE).
+// (backend slice 3: charges merchandise + shipping through the shared payment sheet).
 import { afterEach, describe, expect, it } from 'vitest'
 import { mountWithUApp } from '@/test/mountWithUApp'
 import OrderSummaryPanel from '../OrderSummaryPanel.vue'
@@ -183,19 +183,53 @@ describe('OrderSummaryPanel — manager adjustment (update:ShippingCharge)', () 
   })
 })
 
-describe('OrderSummaryPanel — «Cobrar pedido» (slice 3 not deployed)', () => {
-  it('is disabled with «Disponible pronto» and never asks to charge', async () => {
-    const wrapper = mountSummary(selectedOrder())
+describe('OrderSummaryPanel — «Cobrar pedido» (slice 3)', () => {
+  it('is enabled when the order can be charged and asks to charge with the order total', async () => {
+    const wrapper = mountSummary(selectedOrder({ canCharge: true }))
     const button = wrapper.get('[data-testid="order-charge"]')
-    expect(button.text()).toContain('Cobrar pedido')
-    expect(button.attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('Disponible pronto')
+    expect(button.text()).toContain('Cobrar pedido · $1,923.80')
+    expect(button.attributes('disabled')).toBeUndefined()
     await button.trigger('click')
-    expect(wrapper.emitted('charge')).toBeUndefined()
+    expect(wrapper.emitted('charge')).toHaveLength(1)
+    expect(wrapper.text()).not.toContain('Disponible pronto')
+    expect(wrapper.find('[data-testid="order-charge-soon"]').exists()).toBe(false)
   })
 
-  it('lists what is still pending', () => {
-    const wrapper = mountSummary(makeOrder({ method: 'CARRIER', pending: ['Elige una tarifa de envío.'] }))
+  it('stays disabled while something is pending and the pending list explains why', async () => {
+    const wrapper = mountSummary(makeOrder({ method: 'CARRIER', canCharge: false, pending: ['Elige una tarifa de envío.'] }))
+    const button = wrapper.get('[data-testid="order-charge"]')
+    expect(button.attributes('disabled')).toBeDefined()
+    await button.trigger('click')
+    expect(wrapper.emitted('charge')).toBeUndefined()
     expect(wrapper.get('[data-testid="order-pending"]').text()).toContain('Elige una tarifa de envío.')
+  })
+
+  it('paquetería: a balance may remain, but the label needs the order fully paid', () => {
+    const wrapper = mountSummary(selectedOrder({ canCharge: true }))
+    expect(wrapper.text()).toContain('Puede quedar saldo, pero la guía se genera solo con el pedido pagado completo.')
+  })
+
+  it('shows why the charge asked to choose the rate again', () => {
+    const wrapper = mountSummary(selectedOrder({ chargeNotice: 'La cotización venció. Volvimos a cotizar: revisa la tarifa y cobra de nuevo.' }))
+    expect(wrapper.get('[data-testid="order-charge-notice"]').text()).toContain('La cotización venció')
+  })
+
+  it('a reopened order (no quote yet) still shows its insurance and charges', () => {
+    const option = makeOption('opt_1', { insuranceCostCents: 4500 })
+    const wrapper = mountSummary(
+      makeOrder({
+        method: 'CARRIER',
+        restored: true,
+        selection: { ...SELECTION, insurance: { enabled: true, chargeToCustomer: true, costCents: 4500 } },
+        selectedOption: option,
+        insurance: { enabled: true, chargeToCustomer: true },
+        declaredValueCents: 186700,
+        shippingChargeCents: 5680,
+        totalCents: 192380,
+        canCharge: true,
+      }),
+    )
+    expect(wrapper.get('[data-testid="order-charges"]').text()).toContain('Envío · Estafeta Terrestre')
+    expect(wrapper.get('[data-testid="order-insurance"]').text()).toContain('$45.00')
   })
 })

@@ -1,5 +1,5 @@
 /** Display helpers of the order workspace (Spanish, Mexico). Pure. */
-import type { OptionPickup, QuotePackage } from '../interfaces/pos-order.types'
+import type { OptionPickup, PickupLocationAddress, QuotePackage } from '../interfaces/pos-order.types'
 
 const SHORT_DATE = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const LONG_DATE = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -43,4 +43,26 @@ export function todayIso(now: Date = new Date()): string {
   const month = String(now.getMonth() + 1).padStart(2, '0')
   const day = String(now.getDate()).padStart(2, '0')
   return `${now.getFullYear()}-${month}-${day}`
+}
+
+/**
+ * One line for the branch address of a store pickup (handoff 36 §3
+ * `pickupLocation.address`): the backend `formatted` text, else built from the
+ * fields («Calle 5, Industrial, Monterrey, Nuevo León, C.P. 64000»); `null` when empty.
+ */
+export function pickupAddressText(address: PickupLocationAddress | null | undefined): string | null {
+  if (!address) return null
+  const formatted = address.formatted?.trim()
+  if (formatted) return formatted
+  const parts = [
+    address.addressLine1,
+    address.addressLine2,
+    address.neighborhood,
+    address.municipality,
+    address.state,
+    address.postalCode ? `C.P. ${address.postalCode}` : null,
+  ]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+  return parts.length ? parts.join(', ') : null
 }

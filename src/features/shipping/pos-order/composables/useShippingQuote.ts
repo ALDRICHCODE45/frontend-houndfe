@@ -35,6 +35,8 @@ export function useShippingQuote(options: UseShippingQuoteOptions) {
 
   let timer: ReturnType<typeof setTimeout> | null = null
   let controller: AbortController | null = null
+  /** Signature of the request in flight, so a watcher run for the same inputs does not restart it. */
+  let inflightSignature: string | null = null
 
   function clearTimer() {
     if (timer) clearTimeout(timer)
@@ -54,6 +56,7 @@ export function useShippingQuote(options: UseShippingQuoteOptions) {
     const own = new AbortController()
     controller = own
     const signature = toValue(options.signature)
+    inflightSignature = signature
     status.value = 'loading'
     try {
       const result = await posOrderApi.quote(saleId, options.request(), own.signal)
@@ -111,6 +114,8 @@ export function useShippingQuote(options: UseShippingQuoteOptions) {
         status.value = quote.value ? 'ready' : 'idle'
         return
       }
+      // `requote()` already asked for these exact inputs (e.g. right as the quote got enabled).
+      if (controller && !timer && signature === inflightSignature) return
       if (signature === answeredSignature.value) {
         clearTimer()
         abort()

@@ -86,6 +86,8 @@ export function makeOrder(overrides: Partial<PosOrderController> = {}): PosOrder
     quoteErrorMessage: null,
     quotedAt: null,
     selection: null,
+    restored: false,
+    ownRoute: null,
     selectedOptionId: null,
     selectedOption: null,
     selectionPending: false,
@@ -106,6 +108,10 @@ export function makeOrder(overrides: Partial<PosOrderController> = {}): PosOrder
     exitError: null,
     chargePending: false,
     chargeError: null,
+    canCharge: false,
+    chargeNotice: null,
+    contact: null,
+    pickupLocation: null,
     isMethodAllowed: vi.fn(() => true),
     methodBlockedReason: vi.fn(() => null),
     enter: vi.fn(),
@@ -123,6 +129,10 @@ export function makeOrder(overrides: Partial<PosOrderController> = {}): PosOrder
     setPackageOverride: vi.fn(),
     clearPackageOverride: vi.fn(),
     adjustCharge: vi.fn(async () => true),
+    recoverFromCharge: vi.fn(),
+    forget: vi.fn(),
   }
-  return reactive({ ...base, ...overrides }) as unknown as PosOrderController
+  // Like the controller, the own route block comes from the quote unless given.
+  const ownRoute = 'ownRoute' in overrides ? overrides.ownRoute : (overrides.quote?.ownRoute ?? null)
+  return reactive({ ...base, ...overrides, ownRoute }) as unknown as PosOrderController
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   noRatesRejections,
+  ORDER_CHARGE_REQUOTE_CODES,
+  orderChargeErrorMessage,
   orderErrorMessage,
   readOrderError,
   unavailableProviderText,
@@ -148,5 +150,62 @@ describe('NO_RATES (the provider answered but returned no rates)', () => {
     const text = unavailableProviderText({ provider: 'ENVIOS_PERROS', reason: 'NO_RATES' })
     expect(text).not.toContain('NO_RATES')
     expect(text).toBe('No ofreció tarifas para este envío.')
+  })
+})
+
+// Slice 3 (handoff 36 §1, §8): the order charge errors, checked in this order by the backend.
+describe('orderChargeErrorMessage (POST /sales/drafts/:id/charge on an order)', () => {
+  const read = (status: number, code: string, details?: Record<string, unknown>) =>
+    readOrderError(axiosError(status, { statusCode: status, error: code, code, message: 'x', ...(details ? { details } : {}) }))
+
+  it('maps every order charge code to Spanish, never the raw code', () => {
+    const cases: Array<[number, string, Record<string, unknown> | undefined, string]> = [
+      [422, 'DELIVERY_FLAG_CONFLICT', undefined, 'Un pedido no se marca como «Entrega a domicilio»: quita esa opción y cobra de nuevo.'],
+      [422, 'CUSTOMER_REQUIRED_FOR_ORDER', undefined, 'El pedido necesita un cliente. Asigna uno y cobra de nuevo.'],
+      [422, 'SHIPPING_SELECTION_REQUIRED', undefined, 'Falta elegir la tarifa de envío. Volvimos a cotizar: revisa la tarifa y cobra de nuevo.'],
+      [409, 'SHIPPING_QUOTE_EXPIRED', { expiredAt: '2026-12-01T19:30:00.000Z' }, 'La cotización venció. Volvimos a cotizar: revisa la tarifa y cobra de nuevo.'],
+      [422, 'TOTAL_OUT_OF_RANGE', undefined, 'El total del pedido (productos + envío) pasa del máximo permitido. Revisa las cantidades o el cobro de envío.'],
+    ]
+    for (const [status, code, details, text] of cases) {
+      expect(orderChargeErrorMessage(read(status, code, details))).toBe(text)
+    }
+  })
+
+  it('SHIPPING_QUOTE_STALE says what changed and asks to choose the rate again', () => {
+    expect(orderChargeErrorMessage(read(409, 'SHIPPING_QUOTE_STALE', { changed: ['LINES', 'DESTINATION'] }))).toBe(
+      'La cotización ya no coincide con el pedido (cambiaron los productos y la dirección). Volvimos a cotizar: elige la tarifa de nuevo.',
+    )
+    expect(orderChargeErrorMessage(read(409, 'SHIPPING_QUOTE_STALE', { changed: ['PACKAGE'] }))).toBe(
+      'La cotización ya no coincide con el pedido (cambió el paquete). Volvimos a cotizar: elige la tarifa de nuevo.',
+    )
+    expect(orderChargeErrorMessage(read(409, 'SHIPPING_QUOTE_STALE'))).toBe(
+      'La cotización ya no coincide con el pedido. Volvimos a cotizar: elige la tarifa de nuevo.',
+    )
+  })
+
+  it('is null for a counter/payment code and for the removed ORDER_CHARGE_NOT_AVAILABLE', () => {
+    expect(orderChargeErrorMessage(read(422, 'PAYMENT_AMOUNT_INVALID'))).toBeNull()
+    expect(orderChargeErrorMessage(read(422, 'ORDER_CHARGE_NOT_AVAILABLE', { deliveryMethod: 'CARRIER' }))).toBeNull()
+  })
+
+  it('re-quotes after a missing, expired or stale selection only', () => {
+    expect([...ORDER_CHARGE_REQUOTE_CODES].sort()).toEqual(['SHIPPING_QUOTE_EXPIRED', 'SHIPPING_QUOTE_STALE', 'SHIPPING_SELECTION_REQUIRED'])
+  })
+})
+
+describe('NO_RATES with the slice-3 backend shape (contract §2: details.rejections [{service, message}])', () => {
+  it('renders the unavailable provider exactly as the backend sends it', () => {
+    const entry = {
+      provider: 'ENVIOS_PERROS',
+      reason: 'NO_RATES',
+      details: {
+        rejections: [
+          { service: 'Estafeta Terrestre', message: 'Tu cuenta no está verificada.' },
+          { service: 'Estafeta Express', message: 'peso declarado excede' },
+        ],
+      },
+    }
+    expect(unavailableProviderTitle(entry)).toBe('Envíos Perros no devolvió tarifas')
+    expect(noRatesRejections(entry)).toEqual(['Estafeta Terrestre: Tu cuenta no está verificada.', 'Estafeta Express: peso declarado excede'])
   })
 })

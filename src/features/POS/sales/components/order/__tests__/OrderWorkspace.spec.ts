@@ -412,3 +412,102 @@ describe('OrderWorkspace — own route and store pickup', () => {
     expect(wrapper.text()).toContain('no se cancela solo')
   })
 })
+
+// Slice 3 (handoff 36 §3, §5): contact (owner Q3), branch for store pickup, reopened order.
+describe('OrderWorkspace — contact for the label (owner Q3)', () => {
+  it('without customer email says the carrier will notify the store email', () => {
+    const wrapper = mountWorkspace(carrierOrder({ contact: { customerEmail: null, usesStoreEmail: true, storeEmailConfigured: true } }))
+    const contact = wrapper.get('[data-testid="order-contact"]')
+    expect(contact.text()).toContain('El cliente no tiene correo; la paquetería avisará al correo de la tienda')
+    expect(wrapper.find('[data-testid="order-contact-origin"]').exists()).toBe(false)
+  })
+
+  it('without the store email configured warns and links to Envíos → Origen', async () => {
+    const wrapper = mountWorkspace(carrierOrder({ contact: { customerEmail: null, usesStoreEmail: true, storeEmailConfigured: false } }))
+    const contact = wrapper.get('[data-testid="order-contact"]')
+    expect(contact.text()).toContain('Envíos → Origen')
+    await wrapper.get('[data-testid="order-contact-origin"]').trigger('click')
+    expect(wrapper.emitted('open-shipping-origin')).toHaveLength(1)
+  })
+
+  it('with a customer email shows where the carrier will notify', () => {
+    const wrapper = mountWorkspace(carrierOrder({ contact: { customerEmail: 'mariana@correo.mx', usesStoreEmail: false, storeEmailConfigured: false } }))
+    expect(wrapper.get('[data-testid="order-contact"]').text()).toContain('mariana@correo.mx')
+    expect(wrapper.find('[data-testid="order-contact-origin"]').exists()).toBe(false)
+  })
+
+  it('shows nothing about contact before the server reports it', () => {
+    const wrapper = mountWorkspace(carrierOrder())
+    expect(wrapper.find('[data-testid="order-contact"]').exists()).toBe(false)
+  })
+})
+
+describe('OrderWorkspace — store pickup branch (pickupLocation)', () => {
+  const pickupFulfillment = { ...carrierFulfillment, deliveryMethod: 'STORE_PICKUP' as const, fulfillmentMode: 'PICKUP' as const, destination: null, zoneStatus: null, shippingAddressId: null }
+
+  it('shows the branch name, the formatted address and the hours summary', () => {
+    const wrapper = mountWorkspace(
+      makeOrder({
+        method: 'STORE_PICKUP',
+        fulfillment: pickupFulfillment,
+        pickupLocation: {
+          name: 'Sucursal Centro',
+          address: { addressLine1: 'Av. Juárez 123', addressLine2: null, neighborhood: 'Centro', municipality: 'Cuauhtémoc', state: 'Ciudad de México', postalCode: '06000', formatted: 'Av. Juárez 123, Centro, Cuauhtémoc, Ciudad de México, C.P. 06000' },
+          hours: { timeZone: 'America/Mexico_City', days: [], summary: 'Lunes a sábado: 09:00–18:00. Domingo: cerrado.' },
+          location: null,
+        },
+      }),
+    )
+    const branch = wrapper.get('[data-testid="order-pickup-location"]')
+    expect(branch.text()).toContain('Sucursal Centro')
+    expect(branch.text()).toContain('Av. Juárez 123, Centro, Cuauhtémoc, Ciudad de México, C.P. 06000')
+    expect(branch.text()).toContain('Lunes a sábado: 09:00–18:00. Domingo: cerrado.')
+  })
+
+  it('builds the address from its fields when there is no formatted text, and tolerates missing hours', () => {
+    const wrapper = mountWorkspace(
+      makeOrder({
+        method: 'STORE_PICKUP',
+        fulfillment: pickupFulfillment,
+        pickupLocation: {
+          name: 'Sucursal Norte',
+          address: { addressLine1: 'Calle 5', addressLine2: null, neighborhood: 'Industrial', municipality: 'Monterrey', state: 'Nuevo León', postalCode: '64000', formatted: null },
+          hours: null,
+          location: null,
+        },
+      }),
+    )
+    const branch = wrapper.get('[data-testid="order-pickup-location"]')
+    expect(branch.text()).toContain('Calle 5, Industrial, Monterrey, Nuevo León, C.P. 64000')
+  })
+})
+
+describe('OrderWorkspace — reopened order (server selection, no quote yet)', () => {
+  it('shows the chosen rate and offers «Volver a cotizar» to change it', async () => {
+    const order = makeOrder({
+      method: 'CARRIER',
+      fulfillment: carrierFulfillment,
+      restored: true,
+      selectedOption: makeOption('opt_2', { provider: 'SKYDROPX', carrier: 'FedEx', service: 'Express', customerChargeCents: 6000 }),
+    })
+    const wrapper = mountWorkspace(order)
+    const chosen = wrapper.get('[data-testid="order-restored-rate"]')
+    expect(chosen.text()).toContain('FedEx')
+    expect(chosen.text()).toContain('Express')
+    expect(chosen.text()).toContain('$60.00')
+    await wrapper.get('[data-testid="order-requote"]').trigger('click')
+    expect(order.requote).toHaveBeenCalled()
+  })
+
+  it('own route shows the restored zone charge', () => {
+    const wrapper = mountWorkspace(
+      makeOrder({
+        method: 'OWN_ROUTE',
+        fulfillment: { ...carrierFulfillment, deliveryMethod: 'OWN_ROUTE' },
+        restored: true,
+        ownRoute: { costCents: 15000, creditCents: 12000, customerChargeCents: 3000 },
+      }),
+    )
+    expect(wrapper.get('[data-testid="order-own-route"]').text()).toContain('$30.00')
+  })
+})

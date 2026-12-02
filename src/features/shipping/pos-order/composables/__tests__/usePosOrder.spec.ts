@@ -7,7 +7,14 @@ import { posOrderApi } from '../../api/posOrder.api'
 import { customerApi } from '@/features/POS/customers/api/customer.api'
 import { usePosOrder } from '../usePosOrder'
 import type { Sale } from '@/features/POS/sales/interfaces/sale.types'
-import type { FulfillmentResponse, QuoteOption, SelectionResponse, ShippingQuote } from '../../interfaces/pos-order.types'
+import type {
+  FulfillmentResponse,
+  OrderShipping,
+  QuoteOption,
+  SaleOrderBlock,
+  SelectionResponse,
+  ShippingQuote,
+} from '../../interfaces/pos-order.types'
 
 vi.mock('../../api/posOrder.api', () => ({
   posOrderApi: { setFulfillment: vi.fn(), clearFulfillment: vi.fn(), quote: vi.fn(), select: vi.fn(), adjustCharge: vi.fn() },
@@ -484,5 +491,288 @@ describe('usePosOrder', () => {
     const { order } = setup()
     order.enter()
     expect(order.pending).toEqual(['Elige cómo se entrega el pedido.'])
+  })
+})
+
+// ── Slice 3 (handoff 36 §1, §5, §6): reopen from the `order` block, charge readiness ──
+
+const ADDRESS = {
+  id: 'a1', customerId: 'c1', street: 'Av', exteriorNumber: '1', interiorNumber: null, zipCode: '44630', neighborhood: 'Providencia 1a Secc',
+  municipality: 'Guadalajara', city: 'Guadalajara', state: 'Jalisco', createdAt: 'x', updatedAt: 'x',
+} as unknown as Sale['shippingAddress']
+
+function serverShipping(extra: Partial<OrderShipping> = {}): OrderShipping {
+  return {
+    quoteId: 'qrec_1',
+    quoteExpiresAt: '2999-01-01T00:00:00.000Z',
+    selectedOptionId: 'opt_2',
+    provider: 'SKYDROPX',
+    carrier: 'FedEx',
+    service: 'Express',
+    etaDays: 1,
+    costCents: 30000,
+    creditCents: 24000,
+    insuranceCostCents: null,
+    insuranceChargedToCustomer: null,
+    computedChargeCents: 6000,
+    chargeCents: 6000,
+    adjustments: [],
+    ...extra,
+  }
+}
+
+function orderBlock(extra: Partial<SaleOrderBlock> = {}): SaleOrderBlock {
+  return {
+    deliveryMethod: 'CARRIER',
+    pickupBy: null,
+    shippingAddressId: 'a1',
+    contact: { customerEmail: null, usesStoreEmail: true, storeEmailConfigured: false },
+    pickupLocation: null,
+    shipping: serverShipping(),
+    shipments: [],
+    actions: [],
+    ...extra,
+  }
+}
+
+/** A draft the server holds as an order: `totalCents` already includes the shipping charge. */
+function serverOrder(order: SaleOrderBlock, shippingChargeCents = order.shipping?.chargeCents ?? 0): Sale {
+  return draft({
+    deliveryMethod: order.deliveryMethod,
+    shippingAddress: order.deliveryMethod === 'STORE_PICKUP' ? null : ADDRESS,
+    merchandiseTotalCents: 120000,
+    shippingChargeCents,
+    totalCents: 120000 + shippingChargeCents,
+    order,
+  })
+}
+
+async function settle() {
+  await flush()
+  vi.advanceTimersByTime(5000)
+  await flush()
+}
+
+describe('usePosOrder — reopen from the server `order` block (slice 3)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    Object.values(api).forEach((fn) => fn.mockReset())
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('restores method, selected rate and the manager adjustment without any PUT or quote', async () => {
+    const shipping = serverShipping({
+      chargeCents: 2000,
+      adjustments: [{ kind: 'CHARGE', previousCents: 6000, newCents: 2000, reason: 'Cliente frecuente', userId: 'm1', userName: 'Gerente', createdAt: 'x' }],
+    })
+    const { order } = setup(serverOrder(orderBlock({ shipping })))
+    await settle()
+    expect(api.setFulfillment).not.toHaveBeenCalled()
+    expect(api.quote).not.toHaveBeenCalled()
+    expect(api.select).not.toHaveBeenCalled()
+    expect(order.active).toBe(true)
+    expect(order.method).toBe('CARRIER')
+    expect(order.selectedOption).toMatchObject({ provider: 'SKYDROPX', carrier: 'FedEx', service: 'Express', costCents: 30000, creditCents: 24000, customerChargeCents: 6000 })
+    expect(order.selection).toMatchObject({ shippingChargeCents: 2000, shippingChargeComputedCents: 6000 })
+    expect(order.isChargeAdjusted).toBe(true)
+    expect(order.merchandiseCents).toBe(120000)
+    expect(order.shippingChargeCents).toBe(2000)
+    expect(order.totalCents).toBe(122000)
+    expect(order.pending).toEqual([])
+    expect(order.canCharge).toBe(true)
+  })
+
+  it('restores the insurance choice of the server selection', async () => {
+    const shipping = serverShipping({
+      provider: 'ENVIOS_PERROS', carrier: 'Estafeta', service: 'Económica', selectedOptionId: 'opt_1',
+      insuranceCostCents: 2500, insuranceChargedToCustomer: false, computedChargeCents: 3000, chargeCents: 3000,
+    })
+    const { order } = setup(serverOrder(orderBlock({ shipping })))
+    await settle()
+    expect(order.insurance).toEqual({ enabled: true, chargeToCustomer: false })
+    expect(order.selection?.insurance).toEqual({ enabled: true, chargeToCustomer: false, costCents: 2500 })
+    expect(order.selectedOption?.customerChargeCents).toBe(3000)
+  })
+
+  it('restores the own route charge', async () => {
+    const shipping = serverShipping({
+      selectedOptionId: 'own_route', provider: null, carrier: null, service: null, etaDays: null,
+      costCents: 15000, creditCents: 12000, computedChargeCents: 3000, chargeCents: 3000,
+    })
+    const { order } = setup(serverOrder(orderBlock({ deliveryMethod: 'OWN_ROUTE', shipping })))
+    await settle()
+    expect(api.quote).not.toHaveBeenCalled()
+    expect(order.ownRoute).toEqual({ costCents: 15000, creditCents: 12000, customerChargeCents: 3000 })
+    expect(order.totalCents).toBe(123000)
+    expect(order.canCharge).toBe(true)
+  })
+
+  it('restores store pickup with its date, branch and contact, chargeable at once', async () => {
+    const pickupLocation = {
+      name: 'Sucursal Centro',
+      address: { addressLine1: 'Av. Juárez 123', addressLine2: null, neighborhood: 'Centro', municipality: 'Cuauhtémoc', state: 'Ciudad de México', postalCode: '06000', formatted: 'Av. Juárez 123, Centro, Cuauhtémoc, Ciudad de México, C.P. 06000' },
+      hours: { timeZone: 'America/Mexico_City', days: [], summary: 'Lunes a sábado: 09:00–18:00. Domingo: cerrado.' },
+      location: null,
+    }
+    const { order } = setup(
+      serverOrder(orderBlock({ deliveryMethod: 'STORE_PICKUP', pickupBy: '2026-12-10', shippingAddressId: null, shipping: null, pickupLocation }), 0),
+    )
+    await settle()
+    expect(api.setFulfillment).not.toHaveBeenCalled()
+    expect(order.method).toBe('STORE_PICKUP')
+    expect(order.pickupBy).toBe('2026-12-10')
+    expect(order.pickupLocation?.name).toBe('Sucursal Centro')
+    expect(order.contact).toEqual({ customerEmail: null, usesStoreEmail: true, storeEmailConfigured: false })
+    expect(order.totalCents).toBe(120000)
+    expect(order.canCharge).toBe(true)
+  })
+
+  it('a line change after reopening quotes again and keeps the carrier the server had', async () => {
+    const { sale } = setup(serverOrder(orderBlock()))
+    await settle()
+    api.quote.mockResolvedValue(quote('shq_9'))
+    api.select.mockImplementation(async (_id, payload) =>
+      selection({ quoteId: payload.quoteId, selectedOptionId: 'optionId' in payload ? payload.optionId : null }),
+    )
+    sale.value = { ...sale.value!, items: [{ ...sale.value!.items[0]!, quantity: 2 }] }
+    await settle()
+    expect(api.quote).toHaveBeenCalledTimes(1)
+    expect(api.select).toHaveBeenCalledWith('s1', { quoteId: 'shq_9', optionId: 'opt_2', insurance: null })
+  })
+
+  it('«Volver a cotizar» on a reopened order quotes and selects again', async () => {
+    const { order } = setup(serverOrder(orderBlock()))
+    await settle()
+    api.quote.mockResolvedValue(quote('shq_9'))
+    api.select.mockImplementation(async (_id, payload) =>
+      selection({ quoteId: payload.quoteId, selectedOptionId: 'optionId' in payload ? payload.optionId : null }),
+    )
+    order.requote()
+    await settle()
+    expect(api.quote).toHaveBeenCalledTimes(1)
+    expect(api.select).toHaveBeenCalledWith('s1', { quoteId: 'shq_9', optionId: 'opt_2', insurance: null })
+    expect(order.selectedOptionId).toBe('opt_2')
+  })
+
+  it('an expired server quote is quoted again at once', async () => {
+    api.quote.mockResolvedValue(quote('shq_9'))
+    api.select.mockResolvedValue(selection({ quoteId: 'shq_9' }))
+    setup(serverOrder(orderBlock({ shipping: serverShipping({ quoteExpiresAt: '2000-01-01T00:00:00.000Z' }) })))
+    await settle()
+    expect(api.quote).toHaveBeenCalledTimes(1)
+  })
+
+  it('switching tabs and back restores the server selection again instead of re-quoting', async () => {
+    const other = draft({ id: 's2' })
+    const { order, sale } = setup(serverOrder(orderBlock()))
+    await settle()
+    const first = sale.value
+    sale.value = other
+    await settle()
+    sale.value = first
+    await settle()
+    expect(api.quote).not.toHaveBeenCalled()
+    expect(order.selectedOption?.carrier).toBe('FedEx')
+  })
+
+  it('uses merchandiseTotalCents for the products line and the default declared value', async () => {
+    const { order } = setup(serverOrder(orderBlock()))
+    await settle()
+    api.quote.mockResolvedValue(quote('shq_9', { options: [option('opt_1', { recommended: true, insuranceCostCents: 2500 })] }))
+    api.select.mockResolvedValue(selection({ quoteId: 'shq_9' }))
+    await order.setInsuranceEnabled(true)
+    await settle()
+    expect(order.merchandiseCents).toBe(120000)
+    expect(api.quote).toHaveBeenLastCalledWith('s1', { declaredValueCents: 120000 }, expect.any(AbortSignal))
+  })
+})
+
+describe('usePosOrder — charge readiness and recovery (slice 3)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    Object.values(api).forEach((fn) => fn.mockReset())
+    vi.mocked(customerApi.updateAddress).mockReset()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('can charge only with a current selection and nothing in flight', async () => {
+    const { order } = setup()
+    order.enter()
+    expect(order.canCharge).toBe(false)
+    api.quote.mockResolvedValue(quote('shq_1'))
+    api.select.mockResolvedValue(selection())
+    await enterCarrier(order)
+    expect(order.canCharge).toBe(true)
+  })
+
+  it('cannot charge without a customer', async () => {
+    const { order, sale } = setup()
+    api.setFulfillment.mockResolvedValueOnce(fulfillment('STORE_PICKUP'))
+    order.enter()
+    await order.setMethod('STORE_PICKUP')
+    expect(order.canCharge).toBe(true)
+    sale.value = { ...sale.value!, customer: null }
+    await flush()
+    expect(order.canCharge).toBe(false)
+    expect(order.pending).toContain('Asigna un cliente al pedido.')
+  })
+
+  it('after a colonia correction the old rate is dropped: re-quote, the recommended is preselected and charging waits', async () => {
+    const { order } = setup()
+    api.quote.mockResolvedValueOnce(quote('shq_1')).mockResolvedValueOnce(quote('shq_2'))
+    api.select.mockImplementation(async (_id, payload) =>
+      selection({ quoteId: payload.quoteId, selectedOptionId: 'optionId' in payload ? payload.optionId : null }),
+    )
+    await enterCarrier(order)
+    await order.selectOption('opt_2')
+    expect(order.canCharge).toBe(true)
+    vi.mocked(customerApi.updateAddress).mockResolvedValueOnce({} as never)
+    api.setFulfillment.mockResolvedValueOnce(
+      fulfillment('CARRIER', { destination: { zipCode: '44630', state: 'Jalisco', municipality: 'Guadalajara', neighborhood: 'Providencia 2a Secc' } }),
+    )
+    await order.correctNeighborhood('Providencia 2a Secc')
+    await flush()
+    expect(order.canCharge).toBe(false)
+    vi.advanceTimersByTime(800)
+    await flush()
+    expect(api.quote).toHaveBeenCalledTimes(2)
+    expect(api.select).toHaveBeenLastCalledWith('s1', { quoteId: 'shq_2', optionId: 'opt_1', insurance: null })
+    expect(order.canCharge).toBe(true)
+  })
+
+  it('a stale quote at the charge re-quotes, preselects the recommended and tells why', async () => {
+    const { order } = setup()
+    api.quote.mockResolvedValueOnce(quote('shq_1')).mockResolvedValueOnce(quote('shq_2'))
+    api.select.mockImplementation(async (_id, payload) =>
+      selection({ quoteId: payload.quoteId, selectedOptionId: 'optionId' in payload ? payload.optionId : null }),
+    )
+    await enterCarrier(order)
+    await order.selectOption('opt_2')
+    order.recoverFromCharge('SHIPPING_QUOTE_STALE', 'La cotización ya no coincide con el pedido. Volvimos a cotizar: elige la tarifa de nuevo.')
+    expect(order.canCharge).toBe(false)
+    expect(order.chargeNotice).toContain('elige la tarifa de nuevo')
+    await settle()
+    expect(api.quote).toHaveBeenCalledTimes(2)
+    expect(api.select).toHaveBeenLastCalledWith('s1', { quoteId: 'shq_2', optionId: 'opt_1', insurance: null })
+  })
+
+  it('an expired quote at the charge re-quotes and keeps the chosen carrier', async () => {
+    const { order } = setup()
+    api.quote.mockResolvedValueOnce(quote('shq_1')).mockResolvedValueOnce(quote('shq_2'))
+    api.select.mockImplementation(async (_id, payload) =>
+      selection({ quoteId: payload.quoteId, selectedOptionId: 'optionId' in payload ? payload.optionId : null }),
+    )
+    await enterCarrier(order)
+    await order.selectOption('opt_2')
+    order.recoverFromCharge('SHIPPING_QUOTE_EXPIRED', 'La cotización venció.')
+    await settle()
+    expect(api.select).toHaveBeenLastCalledWith('s1', { quoteId: 'shq_2', optionId: 'opt_2', insurance: null })
+  })
+
+  it('forget() drops order mode for a charged draft', async () => {
+    const { order } = setup(serverOrder(orderBlock()))
+    await settle()
+    order.forget('s1')
+    expect(order.active).toBe(false)
   })
 })

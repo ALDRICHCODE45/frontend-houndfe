@@ -6,10 +6,11 @@
  * the manager charge adjustment (update:ShippingCharge, mandatory reason), the
  * order total and «Cobrar pedido».
  *
- * «Cobrar pedido» stays disabled with «Disponible pronto»: charging an order
- * arrives with backend slice 3 (until then the charge answers 422
- * ORDER_CHARGE_NOT_AVAILABLE), so it never emits a charge. The counter charge
- * is not reachable from here.
+ * «Cobrar pedido» (backend slice 3, handoff 36 §1) emits `charge` when the
+ * controller says the order can be charged (`canCharge`); SalesView opens the
+ * shared payment sheet for merchandise + shipping. While something is pending
+ * the list above the button is the only explanation of the disabled button.
+ * A reopened order shows the server selection (`order.restored`) without a quote.
  */
 import { computed, reactive, ref } from 'vue'
 import HfMoneyInput from '@/core/shared/components/form/HfMoneyInput.vue'
@@ -32,7 +33,7 @@ const props = defineProps<{
   compact?: boolean
 }>()
 
-defineEmits<{ charge: [] }>()
+const emit = defineEmits<{ charge: [] }>()
 
 const customerName = computed(() => {
   const customer = props.draft.customer
@@ -45,7 +46,7 @@ function lineTotal(item: SaleItem): number {
 
 const method = computed(() => props.order.method)
 const option = computed(() => props.order.selectedOption)
-const ownRoute = computed(() => (method.value === 'OWN_ROUTE' ? props.order.quote?.ownRoute ?? null : null))
+const ownRoute = computed(() => (method.value === 'OWN_ROUTE' ? props.order.ownRoute : null))
 const selection = computed(() => props.order.selection)
 
 /** Cost / credit / customer charge of what is chosen now (carrier option or own route). */
@@ -90,7 +91,8 @@ function onDeclared(cents: number | null) {
 const methodNote = computed(() => {
   switch (method.value) {
     case 'CARRIER':
-      return 'Paquetería: se cobra completo; la guía se genera después del cobro.'
+      // Owner D2: enforced at label purchase (slice 4), not at the charge.
+      return 'Puede quedar saldo, pero la guía se genera solo con el pedido pagado completo.'
     case 'OWN_ROUTE':
       return 'Reparto propio: puede quedar saldo para cobrar al entregar.'
     case 'STORE_PICKUP':
@@ -252,7 +254,11 @@ async function submitAdjust() {
       </div>
 
       <!-- Insurance (paquetería) -->
-      <div v-if="method === 'CARRIER' && order.quote" class="sales-pos-order-summary__block" data-testid="order-insurance">
+      <div
+        v-if="method === 'CARRIER' && (order.quote || order.restored)"
+        class="sales-pos-order-summary__block"
+        data-testid="order-insurance"
+      >
         <HfSwitchRow
           :model-value="insuranceOn"
           label="Asegurar el envío"
@@ -312,17 +318,24 @@ async function submitAdjust() {
           <span>{{ item }}</span>
         </li>
       </ul>
+      <p
+        v-if="order.chargeNotice"
+        class="sales-pos-order__notice"
+        data-tone="warning"
+        role="alert"
+        data-testid="order-charge-notice"
+      >
+        <UIcon name="i-lucide-triangle-alert" class="sales-pos-order__notice-icon" aria-hidden="true" />
+        <span>{{ order.chargeNotice }}</span>
+      </p>
       <UButton
         data-testid="order-charge"
         block
         size="lg"
         :label="`Cobrar pedido · ${formatCentsMXN(order.totalCents)}`"
-        disabled
-        aria-describedby="order-charge-soon"
+        :disabled="!order.canCharge"
+        @click="emit('charge')"
       />
-      <p id="order-charge-soon" class="sales-pos-order__muted" data-testid="order-charge-soon">
-        Disponible pronto: el cobro de pedidos llega en la siguiente actualización. Para cobrar en mostrador, usa «Volver a venta».
-      </p>
     </footer>
   </aside>
 </template>

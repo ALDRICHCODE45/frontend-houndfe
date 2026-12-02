@@ -21,6 +21,10 @@ import OrderWorkspace from '../components/order/OrderWorkspace.vue'
 import OrderSummaryPanel from '../components/order/OrderSummaryPanel.vue'
 import { usePosOrder } from '@/features/shipping/pos-order/composables/usePosOrder'
 import { usePosOrderPermissions } from '@/features/shipping/pos-order/composables/usePosOrderPermissions'
+import {
+  orderChargeErrorMessage,
+  readOrderError,
+} from '@/features/shipping/pos-order/utils/posOrderErrors'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import AppResponsiveDrawer from '@/core/shared/components/AppResponsiveDrawer.vue'
@@ -286,18 +290,63 @@ function openSaleToOrder() {
   posOrder.enter()
 }
 
-// Backend slice 2: a draft that the server holds as an order cannot be charged
-// at the counter yet (422 ORDER_CHARGE_NOT_AVAILABLE, nothing written). Show the
-// order instead of a payment failure; «Volver a venta» makes it a counter sale.
-function handleOrderChargeNotAvailable(saleId: string) {
-  paymentModalOpen.value = false
-  if (canUseOrders.value && activeDraft.value?.id === saleId) posOrder.enter()
+// ── T4a (pos-orders-shipping slice 3, handoff 36 §1): «Cobrar pedido» ──────
+// The order is charged through the SAME payment sheet and POST /sales/drafts/:id/charge
+// as a counter sale; only the total (merchandise + shipping), the sheet title and
+// the hidden legacy delivery toggle differ. A counter sale passes exactly what it
+// passed before (draft total, no order method).
+const paymentOrderMethod = computed(() => (orderModeActive.value ? posOrder.method : null))
+const paymentTotalCents = computed(() =>
+  orderModeActive.value ? posOrder.totalCents : (activeDraft.value?.totalCents ?? 0),
+)
+
+function openOrderPayment() {
+  if (!orderModeActive.value || !posOrder.canCharge) return
+  if (isMutating.value || isChargeTemporarilyBlocked.value) return
+  paymentModalOpen.value = true
+}
+
+function openShippingOrigin() {
+  void router.push({ name: 'sistema-shipping', query: { tab: 'origen' } })
+}
+
+/** A charged order: leave order mode and link to the sale detail (labels arrive with slice 4). */
+function notifyOrderCharged(saleId: string, response: ChargeSaleResponse) {
+  posOrder.forget(saleId)
+  const id = response.saleId ?? saleId
+  const balance = response.debtCents > 0 ? ` · Saldo pendiente ${formatCents(response.debtCents)}` : ''
   toast.add({
-    title: 'Esta venta es un pedido',
-    description:
-      'Cobrar pedidos estará disponible pronto. Para cobrarla en mostrador, usa «Volver a venta» en el pedido.',
-    color: 'warning',
+    title: 'Pedido creado',
+    description: `Folio ${response.folio}${balance}.`,
+    color: 'success',
+    actions: [{ label: 'Ver pedido', onClick: () => void router.push({ name: 'pos-sale-detail', params: { id } }) }],
   })
+}
+
+/**
+ * The errors only an order charge answers (handoff 36 §1 checks, nothing was
+ * written). A missing / expired / stale selection closes the sheet, quotes again
+ * and selects again before the next charge; a total out of range or the legacy
+ * delivery flag stay in the sheet. Every other code keeps the counter handling.
+ */
+function handleOrderChargeError(saleId: string, code: string, message: string) {
+  if (code === 'TOTAL_OUT_OF_RANGE' || code === 'DELIVERY_FLAG_CONFLICT') {
+    inlineAmountError.value = message
+    return
+  }
+  paymentModalOpen.value = false
+  if (code === 'CUSTOMER_REQUIRED_FOR_ORDER') {
+    void queryClient.invalidateQueries({ queryKey: saleQueryKeys.drafts(tenantId.value) })
+    toast.add({
+      title: 'Cobro no completado',
+      description: message,
+      color: 'error',
+      actions: [{ label: 'Asignar cliente', onClick: handleOpenCustomerAssignment }],
+    })
+    return
+  }
+  if (posOrder.active && posOrder.saleId === saleId) posOrder.recoverFromCharge(code, message)
+  toast.add({ title: 'Cobro no completado', description: message, color: 'warning' })
 }
 
 const isChargeTemporarilyBlocked = computed(() => Date.now() < inFlightUntil.value)
@@ -644,11 +693,13 @@ async function handleChargeDraft(
   idempotencyKey: string,
 ) {
   inlineAmountError.value = null
+  const chargingOrder = posOrder.active && posOrder.saleId === saleId
   try {
     const response = await chargeDraft(saleId, payload, idempotencyKey)
     paymentModalOpen.value = false
     latestChargeSuccess.value = response
     successModalOpen.value = true
+    if (chargingOrder || response.deliveryMethod) notifyOrderCharged(saleId, response)
 
     // The charged draft is already evicted from cache by useSalesDrafts. Close local tab state too.
     if (activeDraft.value?.id === saleId) {
@@ -664,8 +715,11 @@ async function handleChargeDraft(
       DomainApiError & { error?: ChargeDomainErrorCode; available?: number; reserved?: number }
     >
 
-    if ((err.response?.data?.error as string | undefined) === 'ORDER_CHARGE_NOT_AVAILABLE') {
-      handleOrderChargeNotAvailable(saleId)
+    // T4a: the order charge codes resolve first (they never come from a counter sale).
+    const orderError = readOrderError(error)
+    const orderMessage = orderChargeErrorMessage(orderError)
+    if (orderMessage && orderError.code) {
+      handleOrderChargeError(saleId, orderError.code, orderMessage)
       return
     }
 
@@ -832,7 +886,7 @@ watch(paymentModalOpen, (open) => {
 
 function openPaymentModal() {
   if (!activeDraft.value || activeDraft.value.items.length === 0) return
-  // An order is charged from its summary (backend slice 3), never through the counter payment.
+  // An order is charged from its summary («Cobrar pedido»), never through the counter entry points.
   if (orderModeActive.value) return
   if (isMutating.value || isChargeTemporarilyBlocked.value) return
   if (cartDrawerOpen.value) {
@@ -1160,12 +1214,14 @@ async function handleChangePriceList(globalPriceListId: string | null) {
                   :can-adjust-charge="canAdjustShippingCharge"
                   :can-read-shipment="canReadShipment"
                   :can-edit-customer-address="canEditCustomerAddress"
+                  @open-shipping-origin="openShippingOrigin"
                 />
                 <OrderSummaryPanel
                   :order="posOrder"
                   :draft="activeDraft"
                   :can-adjust-charge="canAdjustShippingCharge"
                   compact
+                  @charge="openOrderPayment"
                 />
               </div>
               <OrderWorkspace
@@ -1175,6 +1231,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
                 :can-adjust-charge="canAdjustShippingCharge"
                 :can-read-shipment="canReadShipment"
                 :can-edit-customer-address="canEditCustomerAddress"
+                @open-shipping-origin="openShippingOrigin"
               />
             </template>
           </div>
@@ -1191,6 +1248,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
               :order="posOrder"
               :draft="activeDraft"
               :can-adjust-charge="canAdjustShippingCharge"
+              @charge="openOrderPayment"
             />
             <ActiveSalePanel
               v-else
@@ -1347,7 +1405,8 @@ async function handleChangePriceList(globalPriceListId: string | null) {
       :sale-id="activeDraft.id"
       :customer="activeDraft.customer ?? null"
       :shipping-address="activeDraft.shippingAddress ?? null"
-      :total-cents="activeDraft.totalCents ?? 0"
+      :total-cents="paymentTotalCents"
+      :order-method="paymentOrderMethod"
       :is-submitting="isMutating || isChargeTemporarilyBlocked"
       :external-error="inlineAmountError"
       :catalog-clear-signal="catalogClearSignal"

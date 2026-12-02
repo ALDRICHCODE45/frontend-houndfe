@@ -201,3 +201,53 @@ export function unavailableProviderText(entry: UnavailableProvider): string {
 
 /** Codes after which the current quote is no longer usable: quote again. */
 export const REQUOTE_CODES = new Set(['SHIPPING_QUOTE_STALE', 'SHIPPING_QUOTE_EXPIRED', 'SHIPPING_QUOTE_NOT_FOUND'])
+
+// ── Order charge (handoff 36 §1, §8) ─────────────────────────────────────────
+
+/** Order charge codes after which the order quotes again and a rate is selected again. */
+export const ORDER_CHARGE_REQUOTE_CODES: ReadonlySet<string> = new Set([
+  'SHIPPING_SELECTION_REQUIRED',
+  'SHIPPING_QUOTE_EXPIRED',
+  'SHIPPING_QUOTE_STALE',
+])
+
+const STALE_PARTS: Record<string, { one: string; many: string }> = {
+  LINES: { one: 'cambiaron los productos', many: 'los productos' },
+  DESTINATION: { one: 'cambió la dirección', many: 'la dirección' },
+  PACKAGE: { one: 'cambió el paquete', many: 'el paquete' },
+}
+
+function staleChangeText(changed: string[]): string | null {
+  const known = changed.filter((part) => STALE_PARTS[part])
+  if (known.length === 0) return null
+  if (known.length === 1) return STALE_PARTS[known[0]!]!.one
+  const names = known.map((part) => STALE_PARTS[part]!.many)
+  return `cambiaron ${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`
+}
+
+/**
+ * Spanish copy of the errors only an ORDER charge answers (DELIVERY_FLAG_CONFLICT,
+ * CUSTOMER_REQUIRED_FOR_ORDER, SHIPPING_SELECTION_REQUIRED, SHIPPING_QUOTE_EXPIRED,
+ * SHIPPING_QUOTE_STALE, TOTAL_OUT_OF_RANGE); `null` for every other code, which
+ * keeps the counter charge handling (payment, stock, promotions…).
+ */
+export function orderChargeErrorMessage(error: OrderApiError): string | null {
+  switch (error.code) {
+    case 'DELIVERY_FLAG_CONFLICT':
+      return 'Un pedido no se marca como «Entrega a domicilio»: quita esa opción y cobra de nuevo.'
+    case 'CUSTOMER_REQUIRED_FOR_ORDER':
+      return 'El pedido necesita un cliente. Asigna uno y cobra de nuevo.'
+    case 'SHIPPING_SELECTION_REQUIRED':
+      return 'Falta elegir la tarifa de envío. Volvimos a cotizar: revisa la tarifa y cobra de nuevo.'
+    case 'SHIPPING_QUOTE_EXPIRED':
+      return 'La cotización venció. Volvimos a cotizar: revisa la tarifa y cobra de nuevo.'
+    case 'SHIPPING_QUOTE_STALE': {
+      const what = staleChangeText(stringList(error.details?.changed))
+      return `La cotización ya no coincide con el pedido${what ? ` (${what})` : ''}. Volvimos a cotizar: elige la tarifa de nuevo.`
+    }
+    case 'TOTAL_OUT_OF_RANGE':
+      return 'El total del pedido (productos + envío) pasa del máximo permitido. Revisa las cantidades o el cobro de envío.'
+    default:
+      return null
+  }
+}

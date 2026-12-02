@@ -14,8 +14,15 @@
 // opens from its own state: no PUT fulfillment until the cashier changes the
 // method or the address (a PUT clears the selection and the manager's adjustment).
 //
-// Charging the order waits for backend slice 3 (422 ORDER_CHARGE_NOT_AVAILABLE):
-// this controller never charges.
+// Slice 3 (handoff 36): draft reads carry the `order` block. A server selection
+// is restored as it is (rate, insurance, manager adjustment) and NOT quoted
+// again while the quote inputs stay the same: a new quote would reset the
+// manager's adjustment, and the `shq_…` token of the old quote is not returned,
+// so it cannot be re-selected either. Any input change, «Volver a cotizar», an
+// insurance change or an expired quote leaves the restored selection and quotes.
+// The charge itself is SalesView's (shared payment sheet, POST /sales/drafts/:id/charge);
+// this controller says when the order can be charged (`canCharge`) and recovers
+// from the order charge errors (`recoverFromCharge`).
 
 import { computed, reactive, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
@@ -23,19 +30,28 @@ import { customerApi } from '@/features/POS/customers/api/customer.api'
 import type { UpdateCustomerAddressPayload } from '@/features/POS/customers/interfaces/customer.types'
 import type { Sale } from '@/features/POS/sales/interfaces/sale.types'
 import { posOrderApi } from '../api/posOrder.api'
-import type {
-  DeliveryMethod,
-  FulfillmentResponse,
-  InsuranceChoice,
-  PackageDimensions,
-  QuoteOption,
-  QuoteRequest,
-  SelectionPayload,
-  SelectionResponse,
-  SetFulfillmentPayload,
-  ShippingQuote,
+import {
+  OWN_ROUTE_OPTION_ID,
+  type DeliveryMethod,
+  type FulfillmentResponse,
+  type InsuranceChoice,
+  type OrderContact,
+  type OwnRouteQuote,
+  type PackageDimensions,
+  type PickupLocation,
+  type QuoteOption,
+  type QuoteRequest,
+  type SelectionPayload,
+  type SelectionResponse,
+  type SetFulfillmentPayload,
+  type ShippingQuote,
 } from '../interfaces/pos-order.types'
-import { orderErrorMessage, readOrderError, REQUOTE_CODES } from '../utils/posOrderErrors'
+import {
+  ORDER_CHARGE_REQUOTE_CODES,
+  orderErrorMessage,
+  readOrderError,
+  REQUOTE_CODES,
+} from '../utils/posOrderErrors'
 import { useShippingQuote } from './useShippingQuote'
 
 /** Envíos Perros insurance range (handoff 35 §3): 20–300000 MXN. */
@@ -62,6 +78,15 @@ interface PackageOverride {
   reason: string
 }
 
+/** The selection the server already holds (draft `order.shipping`), shown without a quote. */
+interface RestoredSelection {
+  selection: SelectionResponse
+  option: QuoteOption | null
+  ownRoute: OwnRouteQuote | null
+  /** Quote inputs when it was restored: any change leaves it and quotes again. */
+  signature: string
+}
+
 interface OrderSession {
   method: DeliveryMethod | null
   fulfillment: FulfillmentResponse | null
@@ -71,6 +96,7 @@ interface OrderSession {
   packageOverride: PackageOverride | null
   /** Methods the backend refused for the current address, with the reason shown on the card. */
   blocked: Partial<Record<DeliveryMethod, string>>
+  restored: RestoredSelection | null
 }
 
 function newSession(method: DeliveryMethod | null): OrderSession {
@@ -82,11 +108,20 @@ function newSession(method: DeliveryMethod | null): OrderSession {
     insurance: { enabled: false, chargeToCustomer: true, touched: false },
     packageOverride: null,
     blocked: {},
+    restored: null,
   }
 }
 
 const isDelivery = (method: DeliveryMethod | null | undefined): method is 'CARRIER' | 'OWN_ROUTE' =>
   method === 'CARRIER' || method === 'OWN_ROUTE'
+
+/** The method the server holds for the draft (slice 3 `order` block, else the slice-2 field). */
+const serverMethodOf = (sale: Sale | null | undefined): DeliveryMethod | null =>
+  sale?.order?.deliveryMethod ?? sale?.deliveryMethod ?? null
+
+/** Handoff 36 §5: `totalCents` includes the shipping charge; the products line is `merchandiseTotalCents`. */
+const merchandiseOf = (sale: Sale | null | undefined): number | null =>
+  sale?.merchandiseTotalCents ?? null
 
 /**
  * The fulfillment of a draft the server already holds as an order, read from
@@ -99,14 +134,65 @@ function fulfillmentFromDraft(sale: Sale, method: DeliveryMethod): FulfillmentRe
     saleId: sale.id,
     deliveryMethod: method,
     fulfillmentMode: method === 'STORE_PICKUP' ? 'PICKUP' : 'DELIVERY',
-    pickupBy: null,
-    shippingAddressId: address?.id ?? null,
+    pickupBy: sale.order?.pickupBy ?? null,
+    shippingAddressId: method === 'STORE_PICKUP' ? null : sale.order?.shippingAddressId ?? address?.id ?? null,
     destination: address
       ? { zipCode: address.zipCode, state: address.state, municipality: address.municipality, neighborhood: address.neighborhood }
       : null,
     zoneStatus: null,
     allowedMethods: [],
     shipping: null,
+  }
+}
+
+/**
+ * The server selection of an order draft as the controller shows it, or `null`
+ * when there is none, it is for another method, or its quote already expired.
+ */
+function selectionFromDraft(sale: Sale, method: DeliveryMethod | null): Omit<RestoredSelection, 'signature'> | null {
+  const shipping = sale.order?.shipping
+  if (!shipping || !isDelivery(method) || sale.order?.deliveryMethod !== method) return null
+  const expiresAt = Date.parse(shipping.quoteExpiresAt)
+  if (!Number.isNaN(expiresAt) && expiresAt <= Date.now()) return null
+  const isOwnRoute = shipping.selectedOptionId === OWN_ROUTE_OPTION_ID
+  if (isOwnRoute !== (method === 'OWN_ROUTE')) return null
+  const insured = shipping.insuranceChargedToCustomer !== null
+  const insuranceCharged = shipping.insuranceChargedToCustomer === true ? shipping.insuranceCostCents ?? 0 : 0
+  // `computedChargeCents` includes insurance charged to the customer; the option charge excludes it.
+  const customerChargeCents = Math.max(0, shipping.computedChargeCents - insuranceCharged)
+  const merchandise = merchandiseOf(sale) ?? Math.max(0, (sale.totalCents ?? 0) - (sale.shippingChargeCents ?? 0))
+  return {
+    selection: {
+      saleId: sale.id,
+      quoteId: shipping.quoteId,
+      deliveryMethod: method,
+      selectedOptionId: isOwnRoute ? null : shipping.selectedOptionId,
+      insurance: insured
+        ? { enabled: true, chargeToCustomer: shipping.insuranceChargedToCustomer === true, costCents: shipping.insuranceCostCents }
+        : null,
+      merchandiseTotalCents: merchandise,
+      shippingChargeComputedCents: shipping.computedChargeCents,
+      shippingChargeCents: shipping.chargeCents,
+      totalCents: merchandise + shipping.chargeCents,
+    },
+    option: isOwnRoute
+      ? null
+      : {
+          optionId: shipping.selectedOptionId,
+          provider: shipping.provider ?? '',
+          carrier: shipping.carrier ?? '',
+          service: shipping.service ?? '',
+          etaDays: shipping.etaDays,
+          costCents: shipping.costCents,
+          insuranceCostCents: shipping.insuranceCostCents,
+          creditCents: shipping.creditCents,
+          customerChargeCents,
+          pickup: { available: false, requiredAtPurchase: false },
+          recommended: false,
+        },
+    ownRoute: isOwnRoute
+      ? { costCents: shipping.costCents, creditCents: shipping.creditCents, customerChargeCents }
+      : null,
   }
 }
 
@@ -145,6 +231,8 @@ export function usePosOrder(options: UsePosOrderOptions) {
   const exitError = ref<string | null>(null)
   const chargePending = ref(false)
   const chargeError = ref<string | null>(null)
+  /** Why the last order charge sent the cashier back to the rate (expired / stale quote…). */
+  const chargeNotice = ref<string | null>(null)
   /** Carrier/service the cashier wants: kept across re-quotes when it is still offered. */
   let lastChosen: Pick<QuoteOption, 'provider' | 'carrier' | 'service'> | null = null
   let selectToken = 0
@@ -160,6 +248,7 @@ export function usePosOrder(options: UsePosOrderOptions) {
     addressError.value = null
     exitError.value = null
     chargeError.value = null
+    chargeNotice.value = null
     lastChosen = null
     cashierActed()
   }
@@ -189,6 +278,44 @@ export function usePosOrder(options: UsePosOrderOptions) {
     })
   })
 
+  // ── Restored server selection (slice 3) ────────────────────────────────────
+  const restoredActive = computed(() => {
+    const current = session.value
+    const restored = current?.restored
+    return (
+      !!current
+      && !!restored
+      && restored.signature === signature.value
+      && restored.selection.deliveryMethod === current.method
+    )
+  })
+  const restored = computed(() => (restoredActive.value ? session.value!.restored : null))
+
+  function releaseRestored() {
+    if (session.value?.restored) session.value.restored = null
+  }
+
+  /** Shows the server selection of the draft (rate, insurance, manager adjustment) without quoting. */
+  function applyRestore(current: OrderSession, sale: Sale) {
+    const found = selectionFromDraft(sale, current.method)
+    if (!found) {
+      current.restored = null
+      return
+    }
+    const shipping = sale.order!.shipping!
+    if (found.option) lastChosen = { provider: found.option.provider, carrier: found.option.carrier, service: found.option.service }
+    if (shipping.insuranceChargedToCustomer !== null) {
+      current.insurance = { enabled: true, chargeToCustomer: shipping.insuranceChargedToCustomer, touched: true }
+      const merchandise = found.selection.merchandiseTotalCents
+      if (current.declaredValueCents == null && merchandise >= DECLARED_VALUE_MIN_CENTS && merchandise <= DECLARED_VALUE_MAX_CENTS) {
+        current.declaredValueCents = merchandise
+      }
+    }
+    current.restored = { ...found, signature: '' }
+    // After the insurance state above: the declared value is a quote input.
+    current.restored.signature = signature.value
+  }
+
   const quoteEnabled = computed(() => {
     const current = session.value
     return (
@@ -196,6 +323,7 @@ export function usePosOrder(options: UsePosOrderOptions) {
       && isDelivery(current.method)
       && isDelivery(current.fulfillment?.deliveryMethod)
       && !methodPending.value
+      && !restoredActive.value
     )
   })
 
@@ -248,6 +376,7 @@ export function usePosOrder(options: UsePosOrderOptions) {
       return false
     }
     autoRequotes += 1
+    releaseRestored()
     quoteApi.requote()
     return true
   }
@@ -255,21 +384,40 @@ export function usePosOrder(options: UsePosOrderOptions) {
   /** «Volver a cotizar» / «Reintentar»: the cashier asks, so the automatic count starts over. */
   function requote() {
     cashierActed()
+    chargeNotice.value = null
+    releaseRestored()
     quoteApi.requote()
   }
+
+  // Leaving the restored selection (an input changed) drops it for good: coming
+  // back to the same inputs must not show it again over a newer selection.
+  watch(
+    () => [draftId.value, restoredActive.value] as const,
+    ([id, now], previous) => {
+      if (previous && previous[0] === id && previous[1] && !now) releaseRestored()
+    },
+  )
 
   // ── Session lifecycle ───────────────────────────────────────────────────────
 
   watch(
-    () => [draftId.value, draft.value?.deliveryMethod ?? null] as const,
+    () => [draftId.value, serverMethodOf(draft.value)] as const,
     ([id, serverMethod], previous) => {
-      if (previous && previous[0] !== id) resetTransient()
+      const switched = !!previous && previous[0] !== id
+      if (switched) resetTransient()
+      const sale = draft.value
+      if (!id || !sale) return
       // A draft the server already holds as an order opens in order mode from its
       // own state; a PUT here would clear the selection and the manager's adjustment.
-      if (id && serverMethod && !sessions.has(id) && !dismissed.has(id)) {
+      if (serverMethod && !sessions.has(id) && !dismissed.has(id)) {
         const opened = newSession(serverMethod)
-        opened.fulfillment = fulfillmentFromDraft(draft.value!, serverMethod)
+        opened.fulfillment = fulfillmentFromDraft(sale, serverMethod)
+        opened.pickupBy = sale.order?.pickupBy ?? null
         sessions.set(id, opened)
+        applyRestore(sessions.get(id)!, sale)
+      } else if (switched && sessions.has(id)) {
+        // Back on this tab: the local selection was dropped, the server one is shown again.
+        applyRestore(sessions.get(id)!, sale)
       }
     },
     { immediate: true },
@@ -288,7 +436,7 @@ export function usePosOrder(options: UsePosOrderOptions) {
     const current = session.value
     if (!id || !current) return
     exitError.value = null
-    if (current.fulfillment || current.method || draft.value?.deliveryMethod) {
+    if (current.fulfillment || current.method || serverMethodOf(draft.value)) {
       exitPending.value = true
       try {
         await posOrderApi.clearFulfillment(id)
@@ -318,7 +466,8 @@ export function usePosOrder(options: UsePosOrderOptions) {
       current.method = response.deliveryMethod
       current.pickupBy = response.pickupBy ?? current.pickupBy
       delete current.blocked[response.deliveryMethod]
-      // Every call clears the previous selection and charge on the server.
+      // A real change clears the previous selection and charge on the server.
+      current.restored = null
       selection.value = null
       notifyDraftChanged()
       return true
@@ -407,6 +556,10 @@ export function usePosOrder(options: UsePosOrderOptions) {
       return
     }
     addressPending.value = false
+    // The rates of the old address no longer apply: choose again from the
+    // recommended one of the new quote (handoff 36 §6, a corrected address is a change).
+    lastChosen = null
+    selection.value = null
     await setAddress(addressId)
   }
 
@@ -458,6 +611,8 @@ export function usePosOrder(options: UsePosOrderOptions) {
       selection.value = response
       insuranceError.value = null
       insuranceErrorOptionId = null
+      // The draft total and its `order` block changed: keep the drafts in step.
+      notifyDraftChanged()
       return true
     } catch (err) {
       if (token !== selectToken) return false
@@ -516,6 +671,7 @@ export function usePosOrder(options: UsePosOrderOptions) {
     const option = quote?.options.find((o) => o.optionId === optionId)
     if (!quote || !option) return
     cashierActed()
+    chargeNotice.value = null
     if (insuranceErrorOptionId && insuranceErrorOptionId !== optionId) {
       insuranceError.value = null
       insuranceErrorOptionId = null
@@ -559,13 +715,18 @@ export function usePosOrder(options: UsePosOrderOptions) {
     insuranceError.value = null
     insuranceErrorOptionId = null
     if (enabled && current.declaredValueCents == null) {
-      const merchandise = draft.value?.totalCents ?? 0
+      const merchandise = merchandiseCents.value
       if (merchandise >= DECLARED_VALUE_MIN_CENTS && merchandise <= DECLARED_VALUE_MAX_CENTS) {
         // A new declared value changes the quote inputs: the re-quote preselects with insurance.
         current.declaredValueCents = merchandise
       } else {
         insuranceError.value = DECLARED_VALUE_RANGE_ERROR
       }
+      return
+    }
+    // A restored selection has no quote token to select on again: quote, then preselect with insurance.
+    if (restoredActive.value) {
+      releaseRestored()
       return
     }
     await reselectCurrent()
@@ -577,7 +738,12 @@ export function usePosOrder(options: UsePosOrderOptions) {
     cashierActed()
     current.insurance.chargeToCustomer = chargeToCustomer
     current.insurance.touched = true
-    if (current.insurance.enabled) await reselectCurrent()
+    if (!current.insurance.enabled) return
+    if (restoredActive.value) {
+      releaseRestored()
+      return
+    }
+    await reselectCurrent()
   }
 
   // ── Package override and charge adjustment (update:ShippingCharge) ──────────
@@ -599,7 +765,11 @@ export function usePosOrder(options: UsePosOrderOptions) {
     chargePending.value = true
     chargeError.value = null
     try {
-      selection.value = await posOrderApi.adjustCharge(id, { chargeCents, reason: reason.trim() })
+      const response = await posOrderApi.adjustCharge(id, { chargeCents, reason: reason.trim() })
+      // A restored selection stays restored (same quote); otherwise it is the current one.
+      if (restoredActive.value && session.value?.restored) session.value.restored.selection = response
+      else selection.value = response
+      notifyDraftChanged()
       return true
     } catch (err) {
       const parsed = readOrderError(err)
@@ -615,34 +785,44 @@ export function usePosOrder(options: UsePosOrderOptions) {
 
   const method = computed<DeliveryMethod | null>(() => pendingMethod.value ?? session.value?.method ?? null)
 
+  /** The selection shown: the restored server one, else the last one written in this screen. */
+  const currentSelection = computed<SelectionResponse | null>(() => restored.value?.selection ?? selection.value)
+
   const selectedOptionId = computed(() => {
+    if (restored.value) return restored.value.option?.optionId ?? null
     if (pendingOptionId.value) return pendingOptionId.value
     const current = selection.value
     if (!current || current.quoteId !== quoteApi.quote.value?.quoteId) return null
     return current.selectedOptionId
   })
 
-  const selectedOption = computed(
-    () => quoteApi.quote.value?.options.find((o) => o.optionId === selectedOptionId.value) ?? null,
+  const selectedOption = computed(() => {
+    if (restored.value) return restored.value.option
+    return quoteApi.quote.value?.options.find((o) => o.optionId === selectedOptionId.value) ?? null
+  })
+
+  const ownRoute = computed<OwnRouteQuote | null>(() =>
+    restored.value ? restored.value.ownRoute : quoteApi.quote.value?.ownRoute ?? null,
   )
 
   const hasCurrentSelection = computed(() => {
+    if (restoredActive.value) return true
     const quote = quoteApi.quote.value
     return !!quote && selection.value?.quoteId === quote.quoteId && selection.value.deliveryMethod === session.value?.method
   })
 
   const merchandiseCents = computed(
-    () => selection.value?.merchandiseTotalCents ?? draft.value?.totalCents ?? 0,
+    () => merchandiseOf(draft.value) ?? selection.value?.merchandiseTotalCents ?? draft.value?.totalCents ?? 0,
   )
   const shippingChargeCents = computed(() =>
-    isDelivery(session.value?.method) && hasCurrentSelection.value ? selection.value!.shippingChargeCents : 0,
+    isDelivery(session.value?.method) && hasCurrentSelection.value ? currentSelection.value!.shippingChargeCents : 0,
   )
-  const totalCents = computed(() =>
-    isDelivery(session.value?.method) && hasCurrentSelection.value ? selection.value!.totalCents : merchandiseCents.value,
-  )
-  const isChargeAdjusted = computed(
-    () => !!selection.value && selection.value.shippingChargeCents !== selection.value.shippingChargeComputedCents,
-  )
+  /** Handoff 36 §1: what the charge collects = merchandise + shipping charge. */
+  const totalCents = computed(() => merchandiseCents.value + shippingChargeCents.value)
+  const isChargeAdjusted = computed(() => {
+    const current = currentSelection.value
+    return !!current && current.shippingChargeCents !== current.shippingChargeComputedCents
+  })
 
   const quoteErrorMessage = computed(() =>
     quoteApi.error.value ? orderErrorMessage(quoteApi.error.value, 'quote') : null,
@@ -651,14 +831,66 @@ export function usePosOrder(options: UsePosOrderOptions) {
   const pending = computed<string[]>(() => {
     const current = session.value
     if (!current) return []
-    if (!current.method) return ['Elige cómo se entrega el pedido.']
-    if (current.method === 'STORE_PICKUP') return []
-    if (quoteApi.status.value === 'error') return ['Resuelve el problema de la cotización.']
+    const sale = draft.value
+    const items: string[] = []
+    if (!sale?.customer) items.push('Asigna un cliente al pedido.')
+    if (!sale?.items.length) items.push('Agrega productos al pedido.')
+    if (!current.method) return [...items, 'Elige cómo se entrega el pedido.']
+    if (current.method === 'STORE_PICKUP') return items
+    if (quoteApi.status.value === 'error') return [...items, 'Resuelve el problema de la cotización.']
     if (!hasCurrentSelection.value) {
-      return [current.method === 'CARRIER' ? 'Elige una tarifa de envío.' : 'Espera el cargo del reparto propio.']
+      return [...items, current.method === 'CARRIER' ? 'Elige una tarifa de envío.' : 'Espera el cargo del reparto propio.']
     }
-    return []
+    // The selection on screen belongs to the quote being replaced.
+    if (quoteApi.status.value === 'loading') return [...items, 'Espera la cotización actualizada.']
+    return items
   })
+
+  /** «Cobrar pedido»: nothing pending and nothing being written. */
+  const canCharge = computed(
+    () =>
+      active.value
+      && pending.value.length === 0
+      && !methodPending.value
+      && !selectionPending.value
+      && !chargePending.value
+      && !addressPending.value
+      && !exitPending.value,
+  )
+
+  // ── Order charge (slice 3) ──────────────────────────────────────────────────
+
+  /**
+   * After an order charge error: shows why, and for a missing / expired / stale
+   * selection quotes again and selects again before the next charge. An expired
+   * quote keeps the chosen carrier; a stale one (lines, address, package changed)
+   * or a missing one starts from the recommended rate.
+   */
+  function recoverFromCharge(code: string, message: string | null) {
+    chargeNotice.value = message
+    const current = session.value
+    if (!ORDER_CHARGE_REQUOTE_CODES.has(code) || !current || !isDelivery(current.method)) return
+    if (code !== 'SHIPPING_QUOTE_EXPIRED') lastChosen = null
+    cashierActed()
+    releaseRestored()
+    selection.value = null
+    quoteApi.requote()
+  }
+
+  /** The draft was charged (it is a confirmed sale now): leave order mode like a confirmed counter sale. */
+  function forget(saleId: string) {
+    sessions.delete(saleId)
+    dismissed.add(saleId)
+    if (saleId === draftId.value) {
+      quoteApi.reset()
+      resetTransient()
+    }
+  }
+
+  const contact = computed<OrderContact | null>(() => (session.value ? draft.value?.order?.contact ?? null : null))
+  const pickupLocation = computed<PickupLocation | null>(() =>
+    session.value?.method === 'STORE_PICKUP' ? draft.value?.order?.pickupLocation ?? null : null,
+  )
 
   return reactive({
     active,
@@ -674,7 +906,10 @@ export function usePosOrder(options: UsePosOrderOptions) {
     quoteError: quoteApi.error,
     quoteErrorMessage,
     quotedAt: quoteApi.quotedAt,
-    selection,
+    selection: currentSelection,
+    /** A server selection is shown without a quote (reopened order). */
+    restored: restoredActive,
+    ownRoute,
     selectedOptionId,
     selectedOption,
     selectionPending,
@@ -698,6 +933,10 @@ export function usePosOrder(options: UsePosOrderOptions) {
     exitError,
     chargePending,
     chargeError,
+    canCharge,
+    chargeNotice,
+    contact,
+    pickupLocation,
     isMethodAllowed,
     methodBlockedReason,
     enter,
@@ -715,6 +954,8 @@ export function usePosOrder(options: UsePosOrderOptions) {
     setPackageOverride,
     clearPackageOverride,
     adjustCharge,
+    recoverFromCharge,
+    forget,
   })
 }
 

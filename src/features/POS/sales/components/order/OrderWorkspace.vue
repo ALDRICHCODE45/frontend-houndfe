@@ -9,11 +9,17 @@
  * Props: order (controller), draft, canAdjustCharge (update:ShippingCharge),
  * canReadShipment (read:Shipment, colonia list), canEditCustomerAddress
  * (update:Customer, colonia correction).
+ *
+ * Slice 3 (handoff 36 §3, §5): who the carrier notifies (`order.contact`, owner
+ * Q3; emits `open-shipping-origin` when the store email is missing), the branch
+ * of a store pickup (`order.pickupLocation`) and a reopened order's server
+ * selection shown without a quote (`order.restored`).
  */
 import { computed, ref, watch } from 'vue'
 import { HfRadioCards, type HfRadioCardItem } from '@/core/shared/components/selection'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
-import { longDate, todayIso } from '@/features/shipping/pos-order/utils/posOrderFormat'
+import { etaText, longDate, pickupAddressText, todayIso } from '@/features/shipping/pos-order/utils/posOrderFormat'
+import { providerName } from '@/features/shipping/shipping-providers/utils/providerStatus'
 import type { PosOrderController } from '@/features/shipping/pos-order/composables/usePosOrder'
 import type { DeliveryMethod, PackageDimensions } from '@/features/shipping/pos-order/interfaces/pos-order.types'
 import type { Sale } from '../../interfaces/sale.types'
@@ -31,6 +37,8 @@ const props = defineProps<{
   canReadShipment: boolean
   canEditCustomerAddress: boolean
 }>()
+
+const emit = defineEmits<{ 'open-shipping-origin': [] }>()
 
 const customerName = computed(() => {
   const customer = props.draft.customer
@@ -98,6 +106,11 @@ watch(
   },
 )
 const minPickup = todayIso()
+
+const contact = computed(() => (props.order.method === 'CARRIER' ? props.order.contact : null))
+const restoredOption = computed(() => (props.order.restored ? props.order.selectedOption : null))
+const pickupAddress = computed(() => pickupAddressText(props.order.pickupLocation?.address))
+const pickupHours = computed(() => props.order.pickupLocation?.hours?.summary?.trim() || null)
 
 function commitPickupBy() {
   if ((pickupBy.value || null) === (props.order.pickupBy ?? null)) return
@@ -177,6 +190,35 @@ function commitPickupBy() {
           :can-read-shipment="canReadShipment"
           :can-edit-customer-address="canEditCustomerAddress"
         />
+        <!-- Owner Q3: the label carries the customer email, else the store email. -->
+        <div v-if="contact" class="grid gap-2" data-testid="order-contact">
+          <p v-if="!contact.usesStoreEmail && contact.customerEmail" class="sales-pos-order__muted">
+            La paquetería avisará a {{ contact.customerEmail }}.
+          </p>
+          <p
+            v-else-if="contact.usesStoreEmail && contact.storeEmailConfigured"
+            class="sales-pos-order__notice"
+            data-tone="info"
+            role="status"
+          >
+            <UIcon name="i-lucide-info" class="sales-pos-order__notice-icon" aria-hidden="true" />
+            <span>El cliente no tiene correo; la paquetería avisará al correo de la tienda.</span>
+          </p>
+          <div v-else-if="contact.usesStoreEmail" class="sales-pos-order__notice" data-tone="warning" role="alert">
+            <UIcon name="i-lucide-triangle-alert" class="sales-pos-order__notice-icon" aria-hidden="true" />
+            <span class="min-w-0 flex-1">
+              El cliente no tiene correo y falta el correo de la tienda en Envíos → Origen: sin él no se podrá generar la guía.
+            </span>
+            <UButton
+              data-testid="order-contact-origin"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              label="Ir a Envíos → Origen"
+              @click="emit('open-shipping-origin')"
+            />
+          </div>
+        </div>
       </div>
 
       <div v-if="isDelivery && hasFulfillment && order.requoteLimitMessage" class="sales-pos-order__section">
@@ -247,6 +289,19 @@ function commitPickupBy() {
           @retry="order.requote()"
         />
 
+        <!-- Reopened order: the rate the server holds, without quoting again (a new
+             quote would reset a manager adjustment). «Volver a cotizar» changes it. -->
+        <div v-else-if="restoredOption" class="sales-pos-order-sum" data-testid="order-restored-rate">
+          <div class="sales-pos-order-sum__row" data-kind="strong">
+            <span>{{ restoredOption.carrier }} · {{ restoredOption.service }}</span>
+            <span>{{ formatCentsMXN(restoredOption.customerChargeCents) }}</span>
+          </div>
+          <p class="sales-pos-order__muted">
+            {{ providerName(restoredOption.provider) }} · {{ etaText(restoredOption.etaDays) }}. Tarifa elegida
+            antes; para cambiarla, vuelve a cotizar.
+          </p>
+        </div>
+
         <template v-else-if="quote">
           <p v-if="options.length === 0 && quote.unavailableProviders.length === 0" class="sales-pos-order__muted">
             Ninguna paquetería ofreció tarifa para esta dirección.
@@ -284,15 +339,15 @@ function commitPickupBy() {
           :can-override-package="false"
           @retry="order.requote()"
         />
-        <div v-else-if="quote?.ownRoute" class="sales-pos-order-sum" data-testid="order-own-route">
+        <div v-else-if="order.ownRoute" class="sales-pos-order-sum" data-testid="order-own-route">
           <div class="sales-pos-order-sum__row">
-            <span>Cargo de la zona</span><span>{{ formatCentsMXN(quote.ownRoute.costCents) }}</span>
+            <span>Cargo de la zona</span><span>{{ formatCentsMXN(order.ownRoute.costCents) }}</span>
           </div>
-          <div v-if="quote.ownRoute.creditCents > 0" class="sales-pos-order-sum__row" data-kind="credit">
-            <span>Apoyo de envío</span><span>−{{ formatCentsMXN(quote.ownRoute.creditCents) }}</span>
+          <div v-if="order.ownRoute.creditCents > 0" class="sales-pos-order-sum__row" data-kind="credit">
+            <span>Apoyo de envío</span><span>−{{ formatCentsMXN(order.ownRoute.creditCents) }}</span>
           </div>
           <div class="sales-pos-order-sum__row" data-kind="strong">
-            <span>Cobro de envío al cliente</span><span>{{ formatCentsMXN(quote.ownRoute.customerChargeCents) }}</span>
+            <span>Cobro de envío al cliente</span><span>{{ formatCentsMXN(order.ownRoute.customerChargeCents) }}</span>
           </div>
           <p class="sales-pos-order__muted">Puede quedar saldo: se cobra al entregar, como hoy en Entregas.</p>
         </div>
@@ -305,6 +360,14 @@ function commitPickupBy() {
       <!-- Recoger en tienda -->
       <div v-if="order.method === 'STORE_PICKUP' && hasFulfillment" class="sales-pos-order__section">
         <h3 class="sales-pos-order__section-title">Recoger en tienda</h3>
+        <div v-if="order.pickupLocation" class="sales-pos-order__line" data-testid="order-pickup-location">
+          <UIcon name="i-lucide-store" class="sales-pos-order__line-icon" aria-hidden="true" />
+          <div class="min-w-0 flex-1">
+            <p v-if="order.pickupLocation.name" class="sales-pos-order__strong">{{ order.pickupLocation.name }}</p>
+            <p v-if="pickupAddress">{{ pickupAddress }}</p>
+            <p v-if="pickupHours" class="sales-pos-order__muted">{{ pickupHours }}</p>
+          </div>
+        </div>
         <p class="sales-pos-order__muted">No se pide dirección. El pedido se aparta para el cliente.</p>
         <label class="sales-pos-order__field max-w-xs" for="order-pickup-by">
           Recoger antes de (opcional)

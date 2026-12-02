@@ -38,6 +38,7 @@ import { PAYMENT_METHOD_CATEGORY_ICONS } from '@/core/shared/constants/payment-m
 import TenderSplitControl from '@/core/shared/components/payments/TenderSplitControl.vue'
 import TenderRemainingButton from '@/core/shared/components/payments/TenderRemainingButton.vue'
 import type { SplitControlTender } from '@/core/shared/components/payments/splitControl.types'
+import type { DeliveryMethod } from '@/features/shipping/pos-order/interfaces/pos-order.types'
 import { remainingDueCents } from '@/core/shared/payments/tenderSplit'
 // T3 (checkout composition): the owned checkout/support-window adapter (sheet,
 // body, footer, supporting windows). It is imported from this statically
@@ -84,6 +85,14 @@ const props = defineProps<{
    * CashSaleSessionPicker.
    */
   portalClass?: string
+  /**
+   * pos-orders-shipping T4a (handoff 36 §1): set when the draft is charged as an
+   * order («Cobrar pedido»). `totalCents` is then merchandise + shipping; the
+   * legacy «Entrega a domicilio» toggle is hidden (an order never sends
+   * `delivery`, 422 DELIVERY_FLAG_CONFLICT) and a balance may remain for every
+   * method. Absent for a counter sale: the sheet is exactly as before.
+   */
+  orderMethod?: DeliveryMethod | null
 }>()
 
 const emit = defineEmits<{
@@ -163,6 +172,14 @@ function tileTestId(tile: PaymentMethodTile): string {
 }
 
 const totalFormatted = computed(() => formatCentsMXN(props.totalCents))
+
+const isOrder = computed(() => !!props.orderMethod)
+const ORDER_PAYMENT_HINTS: Record<DeliveryMethod, string> = {
+  CARRIER: 'Puede quedar saldo, pero la guía de paquetería se genera solo con el pedido pagado completo.',
+  OWN_ROUTE: 'Puede quedar saldo: se cobra al entregar, en «Entregas».',
+  STORE_PICKUP: 'Puede quedar saldo: el cliente lo paga al recoger.',
+}
+const orderPaymentHint = computed(() => (props.orderMethod ? ORDER_PAYMENT_HINTS[props.orderMethod] : null))
 
 // T6/S3: the optional explicit Caja session link. The composable owns the
 // eligible own/OPEN rows and the selected id; the charge payload carries the
@@ -440,7 +457,8 @@ function buildPayload(): ChargeSalePayload {
   // for the delivery patch. `{}` when off → key absent → legacy charges
   // stay byte-identical (no `delivery: false` ever emitted, per spec).
   // `{ delivery: true }` when on → spread into BOTH branches below.
-  const deliveryPatch = delivery.value ? { delivery: true } : {}
+  // An order never sends the legacy flag (422 DELIVERY_FLAG_CONFLICT).
+  const deliveryPatch = delivery.value && !isOrder.value ? { delivery: true } : {}
   // T6/S3: the explicit Caja link is an OPTIONAL top-level key on BOTH payload
   // shapes. `{}` when no explicit selection → key absent → byte-identical
   // legacy charges (never `null`, never an empty string). The backend accepts
@@ -662,7 +680,7 @@ const slideoverUi = computed(() => ({
         <div class="shrink-0 space-y-4 border-b border-default px-5 py-4 sales-pos-checkout-header">
           <div class="flex items-center justify-between">
             <div>
-              <p class="text-lg font-semibold text-highlighted">Cobrar venta</p>
+              <p class="text-lg font-semibold text-highlighted">{{ isOrder ? 'Cobrar pedido' : 'Cobrar venta' }}</p>
               <p class="text-xs text-muted">Selecciona los métodos de pago</p>
             </div>
             <UButton
@@ -678,6 +696,14 @@ const slideoverUi = computed(() => ({
             <p class="hf-pay-total-label">Total a cobrar</p>
             <p class="hf-figure hf-pay-total-value">{{ totalFormatted }}</p>
           </div>
+          <p
+            v-if="orderPaymentHint"
+            data-testid="order-payment-hint"
+            data-tone="info"
+            class="hf-pay-panel text-xs text-muted"
+          >
+            {{ orderPaymentHint }}
+          </p>
         </div>
 
         <!-- Scrollable body -->
@@ -894,7 +920,7 @@ const slideoverUi = computed(() => ({
                  Placed immediately after the due-date section per design
                  §2/Q1 (due-date + delivery are the two optional charge
                  modifiers that only make sense after a customer is assigned). -->
-          <section data-testid="delivery-section" class="space-y-2 sales-pos-checkout-delivery">
+          <section v-if="!isOrder" data-testid="delivery-section" class="space-y-2 sales-pos-checkout-delivery">
             <USwitch
               v-model="delivery"
               :disabled="!hasShippingAddress || isSubmitting"

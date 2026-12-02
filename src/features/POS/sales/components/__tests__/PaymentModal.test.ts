@@ -2352,3 +2352,45 @@ describe('PaymentModal — split the total across methods (payment-split)', () =
     })
   })
 })
+
+// pos-orders-shipping T4a (handoff 36 §1): «Cobrar pedido» reuses this sheet.
+describe('PaymentModal — order charge (orderMethod)', () => {
+  beforeEach(() => {
+    projectionData.value = []
+    idempotencyCounter = 0
+  })
+
+  const customer = { id: 'cust-1', firstName: 'Mariana', lastName: null }
+
+  it('titles the sheet «Cobrar pedido», hides the legacy delivery toggle and never sends `delivery`', async () => {
+    const wrapper = mount(PaymentModal, {
+      props: { open: true, totalCents: 15000, saleId: 'sale-1', customer, shippingAddress: SHIPPING_ADDRESS_FIXTURE, orderMethod: 'OWN_ROUTE' },
+      global: mountGlobal,
+    })
+    expect(wrapper.text()).toContain('Cobrar pedido')
+    expect(wrapper.find('[data-testid="delivery-section"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="confirm-charge"]').trigger('click')
+    const event = emittedSubmit(wrapper)
+    expect(event.payload).not.toHaveProperty('delivery')
+  })
+
+  it('paquetería: a balance may remain, with the hint that the label needs full payment', () => {
+    const wrapper = mount(PaymentModal, {
+      props: { open: true, totalCents: 15000, saleId: 'sale-1', customer, orderMethod: 'CARRIER' },
+      global: mountGlobal,
+    })
+    expect(wrapper.get('[data-testid="order-payment-hint"]').text()).toContain(
+      'Puede quedar saldo, pero la guía de paquetería se genera solo con el pedido pagado completo.',
+    )
+  })
+
+  it('a counter sale (no orderMethod) keeps «Cobrar venta» and the delivery toggle', () => {
+    const wrapper = mount(PaymentModal, {
+      props: { open: true, totalCents: 15000, saleId: 'sale-1', customer, shippingAddress: SHIPPING_ADDRESS_FIXTURE },
+      global: mountGlobal,
+    })
+    expect(wrapper.text()).toContain('Cobrar venta')
+    expect(wrapper.find('[data-testid="delivery-section"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="order-payment-hint"]').exists()).toBe(false)
+  })
+})
