@@ -125,16 +125,35 @@ vi.mock('../../components/PaymentsListSection.vue', () => ({
 
 const cancelSaleMock = vi.fn()
 const cancelPendingRef = ref(false)
+// T7: the view passes `onShipmentActive` so a 409 SHIPMENT_ACTIVE can point at «Cancelar guía».
+const cancellationOptions = vi.hoisted(() => ({ value: null as { onShipmentActive?: (shipmentId: string | null) => void } | null }))
 // hold-expire-now T2: the detail also mounts «Vencer apartado ahora» (its own spec covers it).
 vi.mock('../../composables/useSaleHoldExpire', () => ({
   useSaleHoldExpire: () => ({ expireHold: vi.fn(), resetAttempt: vi.fn(), isPending: computed(() => false) }),
 }))
 vi.mock('../../composables/useSaleCancellation', () => ({
-  useSaleCancellation: () => ({
-    cancelSale: cancelSaleMock,
-    isPending: computed(() => cancelPendingRef.value),
-  }),
+  useSaleCancellation: (_id: unknown, options?: { onShipmentActive?: (shipmentId: string | null) => void }) => {
+    cancellationOptions.value = options ?? null
+    return {
+      cancelSale: cancelSaleMock,
+      isPending: computed(() => cancelPendingRef.value),
+    }
+  },
 }))
+const revealCancelLabel = vi.hoisted(() => vi.fn(() => true))
+vi.mock('@/features/shipping/orders/components/SaleOrderBlock.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      name: 'SaleOrderBlock',
+      props: ['sale', 'portalClass'],
+      setup(_props, { expose }) {
+        expose({ revealCancelLabel })
+        return () => h('div', { 'data-testid': 'sale-order-block-stub' })
+      },
+    }),
+  }
+})
 
 const userCanMock = vi.hoisted(() =>
   vi.fn<(action: string, subject: string) => boolean>(() => true),
@@ -357,6 +376,57 @@ describe('SaleDetailView cancellation (PCA-3)', () => {
     await nextTick()
 
     expect(addToast).not.toHaveBeenCalled()
+  })
+
+  // ODD pos-orders-shipping T7 (handoff 39 §3).
+  describe('sale with an active carrier label (409 SHIPMENT_ACTIVE)', () => {
+    function mountOrder() {
+      mockSaleDetail.value = { ...defaultSale, deliveryStatus: 'PENDING', order: { deliveryMethod: 'CARRIER', actions: ['cancel_label'] } }
+      return mountWithUApp(SaleDetailView, {
+        global: {
+          stubs: {
+            ConfirmModal: confirmModalStub(),
+            DebtPaymentModal: { template: '<div />' },
+            AssignSellerSlideover: { template: '<div />' },
+            SaleDetailItemsList: { template: '<div />' },
+            SaleDetailTotalsCard: { template: '<div />' },
+          },
+        },
+      })
+    }
+
+    it('closes the confirmation and points at «Cancelar guía» of the order block', async () => {
+      cancelSaleMock.mockImplementation(async () => {
+        cancellationOptions.value?.onShipmentActive?.('shp-1')
+        return undefined
+      })
+      const wrapper = mountOrder()
+      expect(wrapper.find('[data-testid="sale-cancel-shipment-guard"]').exists()).toBe(false)
+      await openCancelModal(wrapper)
+      await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+      await Promise.resolve()
+      await Promise.resolve()
+      await nextTick()
+
+      expect(wrapper.get('[data-testid="confirm-modal"]').attributes('data-open')).toBe('false')
+      const guard = wrapper.get('[data-testid="sale-cancel-shipment-guard"]')
+      expect(guard.attributes('role')).toBe('alert')
+      expect(guard.text()).toContain('Primero cancela la guía de este pedido')
+      await wrapper.get('[data-testid="sale-cancel-go-to-cancel-label"]').trigger('click')
+      expect(revealCancelLabel).toHaveBeenCalledTimes(1)
+    })
+
+    it('regression: a counter sale failure keeps the modal open and shows no shipment guard', async () => {
+      cancelSaleMock.mockResolvedValue(undefined)
+      const wrapper = mountView('CONFIRMED')
+      await openCancelModal(wrapper)
+      await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+      await Promise.resolve()
+      await Promise.resolve()
+      await nextTick()
+      expect(wrapper.get('[data-testid="confirm-modal"]').attributes('data-open')).toBe('true')
+      expect(wrapper.find('[data-testid="sale-cancel-shipment-guard"]').exists()).toBe(false)
+    })
   })
 
   it('marks the confirm button as loading while the cancellation is pending', async () => {

@@ -161,6 +161,11 @@ export type AppSubject =
   // ODD restock-backorder T1 (S2): «Pedidos por reposición» (read; update = cancel). The runtime
   // half is APP_SUBJECTS in authorization/ability.ts.
   | 'Backorder'
+  // ODD pos-orders-shipping T2 (S5): carrier labels (read/create/delete/manage:Shipment) and the
+  // manager-only shipping charge adjustment (update:ShippingCharge). The runtime half is
+  // APP_SUBJECTS in authorization/ability.ts.
+  | 'Shipment'
+  | 'ShippingCharge'
   | 'all'
 
 interface EffectivePermission {

@@ -17,6 +17,14 @@ import AssignCustomerSlideover from '../components/AssignCustomerSlideover.vue'
 import SaleToQuotationModal from '../components/SaleToQuotationModal.vue'
 import { useSaleToQuotationPermission } from '../composables/useSaleToQuotation'
 import type { CreateQuotationFromSaleResponse } from '@/features/POS/quotations/interfaces/quotation.types'
+import OrderWorkspace from '../components/order/OrderWorkspace.vue'
+import OrderSummaryPanel from '../components/order/OrderSummaryPanel.vue'
+import { usePosOrder } from '@/features/shipping/pos-order/composables/usePosOrder'
+import { usePosOrderPermissions } from '@/features/shipping/pos-order/composables/usePosOrderPermissions'
+import {
+  orderChargeErrorMessage,
+  readOrderError,
+} from '@/features/shipping/pos-order/utils/posOrderErrors'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import AppResponsiveDrawer from '@/core/shared/components/AppResponsiveDrawer.vue'
@@ -253,6 +261,92 @@ async function handleQuotationCreated(result: CreateQuotationFromSaleResponse) {
       : {}),
   })
   if (staying && remaining.length === 0) await handleCreateTab()
+}
+
+// ── T3 (pos-orders-shipping, direction B): «Pasar a pedido» ────────────────
+// Order mode is per draft: the catalog area becomes the order workspace and the
+// cart its summary. Nothing reaches the server until a method is chosen, and a
+// counter sale never sees any of it (both panes render exactly as before).
+const {
+  canUseOrders,
+  canAdjustCharge: canAdjustShippingCharge,
+  canReadShipment,
+  canEditCustomerAddress,
+} = usePosOrderPermissions()
+const posOrder = usePosOrder({
+  draft: () => activeDraft.value,
+  onDraftChanged: () => void queryClient.invalidateQueries({ queryKey: saleQueryKeys.drafts(tenantId.value) }),
+})
+const orderModeActive = computed(() => !!activeDraft.value && posOrder.active)
+
+function openSaleToOrder() {
+  const draft = activeDraft.value
+  if (!canUseOrders.value || !draft || draft.items.length === 0 || !draft.customer || isMutating.value) return
+  if (cartDrawerOpen.value) {
+    pendingCartCharge.value = false
+    pendingCartQuotation.value = false
+    cartDrawerOpen.value = false
+  }
+  posOrder.enter()
+}
+
+// ── T4a (pos-orders-shipping slice 3, handoff 36 §1): «Cobrar pedido» ──────
+// The order is charged through the SAME payment sheet and POST /sales/drafts/:id/charge
+// as a counter sale; only the total (merchandise + shipping), the sheet title and
+// the hidden legacy delivery toggle differ. A counter sale passes exactly what it
+// passed before (draft total, no order method).
+const paymentOrderMethod = computed(() => (orderModeActive.value ? posOrder.method : null))
+const paymentTotalCents = computed(() =>
+  orderModeActive.value ? posOrder.totalCents : (activeDraft.value?.totalCents ?? 0),
+)
+
+function openOrderPayment() {
+  if (!orderModeActive.value || !posOrder.canCharge) return
+  if (isMutating.value || isChargeTemporarilyBlocked.value) return
+  paymentModalOpen.value = true
+}
+
+function openShippingOrigin() {
+  void router.push({ name: 'sistema-shipping', query: { tab: 'origen' } })
+}
+
+/** A charged order: leave order mode and link to the sale detail (labels arrive with slice 4). */
+function notifyOrderCharged(saleId: string, response: ChargeSaleResponse) {
+  posOrder.forget(saleId)
+  const id = response.saleId ?? saleId
+  const balance = response.debtCents > 0 ? ` · Saldo pendiente ${formatCents(response.debtCents)}` : ''
+  toast.add({
+    title: 'Pedido creado',
+    description: `Folio ${response.folio}${balance}.`,
+    color: 'success',
+    actions: [{ label: 'Ver pedido', onClick: () => void router.push({ name: 'pos-sale-detail', params: { id } }) }],
+  })
+}
+
+/**
+ * The errors only an order charge answers (handoff 36 §1 checks, nothing was
+ * written). A missing / expired / stale selection closes the sheet, quotes again
+ * and selects again before the next charge; a total out of range or the legacy
+ * delivery flag stay in the sheet. Every other code keeps the counter handling.
+ */
+function handleOrderChargeError(saleId: string, code: string, message: string) {
+  if (code === 'TOTAL_OUT_OF_RANGE' || code === 'DELIVERY_FLAG_CONFLICT') {
+    inlineAmountError.value = message
+    return
+  }
+  paymentModalOpen.value = false
+  if (code === 'CUSTOMER_REQUIRED_FOR_ORDER') {
+    void queryClient.invalidateQueries({ queryKey: saleQueryKeys.drafts(tenantId.value) })
+    toast.add({
+      title: 'Cobro no completado',
+      description: message,
+      color: 'error',
+      actions: [{ label: 'Asignar cliente', onClick: handleOpenCustomerAssignment }],
+    })
+    return
+  }
+  if (posOrder.active && posOrder.saleId === saleId) posOrder.recoverFromCharge(code, message)
+  toast.add({ title: 'Cobro no completado', description: message, color: 'warning' })
 }
 
 const isChargeTemporarilyBlocked = computed(() => Date.now() < inFlightUntil.value)
@@ -599,11 +693,13 @@ async function handleChargeDraft(
   idempotencyKey: string,
 ) {
   inlineAmountError.value = null
+  const chargingOrder = posOrder.active && posOrder.saleId === saleId
   try {
     const response = await chargeDraft(saleId, payload, idempotencyKey)
     paymentModalOpen.value = false
     latestChargeSuccess.value = response
     successModalOpen.value = true
+    if (chargingOrder || response.deliveryMethod) notifyOrderCharged(saleId, response)
 
     // The charged draft is already evicted from cache by useSalesDrafts. Close local tab state too.
     if (activeDraft.value?.id === saleId) {
@@ -618,6 +714,14 @@ async function handleChargeDraft(
     const err = error as AxiosError<
       DomainApiError & { error?: ChargeDomainErrorCode; available?: number; reserved?: number }
     >
+
+    // T4a: the order charge codes resolve first (they never come from a counter sale).
+    const orderError = readOrderError(error)
+    const orderMessage = orderChargeErrorMessage(orderError)
+    if (orderMessage && orderError.code) {
+      handleOrderChargeError(saleId, orderError.code, orderMessage)
+      return
+    }
 
     // sdd custom-payment-methods S5A (REQ-CAT-011): catalog charge errors
     // resolve FIRST — clear/refetch/toast per design §8.2 — and
@@ -782,6 +886,8 @@ watch(paymentModalOpen, (open) => {
 
 function openPaymentModal() {
   if (!activeDraft.value || activeDraft.value.items.length === 0) return
+  // An order is charged from its summary («Cobrar pedido»), never through the counter entry points.
+  if (orderModeActive.value) return
   if (isMutating.value || isChargeTemporarilyBlocked.value) return
   if (cartDrawerOpen.value) {
     pendingCartCharge.value = true
@@ -1092,11 +1198,42 @@ async function handleChangePriceList(globalPriceListId: string | null) {
         >
           <div class="h-full sales-entry-panel sales-pos-catalog-shell">
             <ProductSearchPanel
+              v-show="!orderModeActive"
               ref="productSearchPanelRef"
               class="sales-entry-product-search sales-pos-catalog"
               :portal-class="ENTRY_PORTAL_CLASS"
               @add-product="handleAddProduct"
             />
+            <!-- T3: «Pasar a pedido» — the catalog area becomes the order workspace.
+                 Phone: the summary follows it in the same scroll (07 «página completa»). -->
+            <template v-if="orderModeActive && activeDraft">
+              <div v-if="isMobileViewport" class="sales-pos-order-mobile">
+                <OrderWorkspace
+                  :order="posOrder"
+                  :draft="activeDraft"
+                  :can-adjust-charge="canAdjustShippingCharge"
+                  :can-read-shipment="canReadShipment"
+                  :can-edit-customer-address="canEditCustomerAddress"
+                  @open-shipping-origin="openShippingOrigin"
+                />
+                <OrderSummaryPanel
+                  :order="posOrder"
+                  :draft="activeDraft"
+                  :can-adjust-charge="canAdjustShippingCharge"
+                  compact
+                  @charge="openOrderPayment"
+                />
+              </div>
+              <OrderWorkspace
+                v-else
+                :order="posOrder"
+                :draft="activeDraft"
+                :can-adjust-charge="canAdjustShippingCharge"
+                :can-read-shipment="canReadShipment"
+                :can-edit-customer-address="canEditCustomerAddress"
+                @open-shipping-origin="openShippingOrigin"
+              />
+            </template>
           </div>
         </div>
 
@@ -1106,7 +1243,15 @@ async function handleChangePriceList(globalPriceListId: string | null) {
           class="sales-pos-cart-pane hidden lg:block lg:w-[40%] xl:w-[25%] shrink-0 px-3 lg:px-4 pt-1.5 lg:pt-2 pb-3 lg:pb-4"
         >
           <div class="h-full w-full sales-entry-panel sales-pos-cart-shell">
+            <OrderSummaryPanel
+              v-if="orderModeActive && activeDraft && !isMobileViewport"
+              :order="posOrder"
+              :draft="activeDraft"
+              :can-adjust-charge="canAdjustShippingCharge"
+              @charge="openOrderPayment"
+            />
             <ActiveSalePanel
+              v-else
               :drafts="drafts"
               :active-draft="activeDraft"
               :active-tab-id="activeTabId"
@@ -1128,8 +1273,10 @@ async function handleChangePriceList(globalPriceListId: string | null) {
               :on-apply-global-discount="handleApplyGlobalDiscount"
               :on-remove-global-discount="handleRemoveGlobalDiscount"
               :can-convert-to-quotation="canConvertToQuotation"
+              :can-convert-to-order="canUseOrders"
               @charge-click="openPaymentModal"
               @convert-to-quotation="openSaleToQuotation"
+              @convert-to-order="openSaleToOrder"
               @open-customer-assignment="handleOpenCustomerAssignment"
               @unassign-customer="handleUnassignCustomer"
               @remove-order-promo="handleVetoRequest"
@@ -1149,7 +1296,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
         <!-- Mobile-only cart CTA and bottom slideover. The slideover stays
            mounted below lg so its after:leave event can sequence payment. -->
         <button
-          v-if="isMobileViewport"
+          v-if="isMobileViewport && !orderModeActive"
           type="button"
           class="sales-pos-cart-fab fixed z-30 left-3 right-3 bottom-0 flex items-center justify-between gap-3 bg-primary text-(--hf-on-action) shadow-lg rounded-t-2xl px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] min-h-[48px] font-semibold text-sm active:scale-[0.99] transition-transform"
           data-testid="mobile-cart-fab"
@@ -1223,8 +1370,10 @@ async function handleChangePriceList(globalPriceListId: string | null) {
               :on-apply-global-discount="handleApplyGlobalDiscount"
               :on-remove-global-discount="handleRemoveGlobalDiscount"
               :can-convert-to-quotation="canConvertToQuotation"
+              :can-convert-to-order="canUseOrders"
               @charge-click="openPaymentModal"
               @convert-to-quotation="openSaleToQuotation"
+              @convert-to-order="openSaleToOrder"
               @open-customer-assignment="handleOpenCustomerAssignment"
               @unassign-customer="handleUnassignCustomer"
               @remove-order-promo="handleVetoRequest"
@@ -1256,7 +1405,8 @@ async function handleChangePriceList(globalPriceListId: string | null) {
       :sale-id="activeDraft.id"
       :customer="activeDraft.customer ?? null"
       :shipping-address="activeDraft.shippingAddress ?? null"
-      :total-cents="activeDraft.totalCents ?? 0"
+      :total-cents="paymentTotalCents"
+      :order-method="paymentOrderMethod"
       :is-submitting="isMutating || isChargeTemporarilyBlocked"
       :external-error="inlineAmountError"
       :catalog-clear-signal="catalogClearSignal"

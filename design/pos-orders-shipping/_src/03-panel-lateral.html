@@ -1,0 +1,130 @@
+<!-- title: C · Panel lateral compacto -->
+<style>
+.sheet{width:480px}
+.sh-h{display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid var(--hf-border)}
+.sh-h h2{font-size:18px}
+.sh-b{flex:1;overflow:auto}
+.acc{border-bottom:1px solid var(--hf-border)}
+.acc-h{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:10px 20px;border:0;background:transparent;text-align:left;cursor:pointer}
+.acc-h .n{width:24px;height:24px;border-radius:50%;background:var(--hf-surface-muted);color:var(--hf-heading);font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.acc-h .n.done{background:var(--hf-success);color:var(--hf-surface)}
+.acc-h .t{font-weight:600;color:var(--hf-heading)}
+.acc-h .s{display:block;font-size:13px;color:var(--hf-muted)}
+.acc-b{padding:0 20px 16px 56px;display:grid;gap:10px}
+.rate{display:grid;grid-template-columns:24px 1fr auto;gap:4px 12px;align-items:center;padding:12px 14px;border:1px solid var(--hf-border);border-radius:12px;cursor:pointer;background:var(--hf-surface)}
+.rate.on{border-color:var(--hf-active);background:var(--hf-active-soft)}
+.rate .p{font-size:16px;font-weight:600;color:var(--hf-heading);font-variant-numeric:tabular-nums}
+.rate .meta{grid-column:2 / 4;font-size:12px;color:var(--hf-muted);display:flex;gap:10px;flex-wrap:wrap}
+.rate.off{background:var(--hf-page);cursor:default}
+.sh-f{padding:14px 20px;border-top:1px solid var(--hf-border);display:grid;gap:10px}
+.sheet.static{position:relative;width:auto;min-width:0;height:auto;border:1px solid var(--hf-border);border-radius:12px;box-shadow:var(--shadow-soft)}
+</style>
+<main class="board">
+  <header class="board-head">
+    <h1>C · Panel lateral compacto</h1>
+    <p>«Pasar a pedido» abre un panel de 480 px a la derecha, sobre el carrito, con secciones plegables (Entrega, Tarifa, Cargos) que se resumen en una línea al completarse. Las tarifas son tarjetas apiladas con el precio grande; el total y «Cobrar pedido» quedan fijos abajo.</p>
+    <div class="tradeoff">
+      <div><b>Gana</b>Ligereza y tablet: funciona igual en 1024 px y en teléfono (mismo panel a pantalla completa); el catálogo queda visible a la izquierda para agregar algo de último minuto.</div>
+      <div><b>Pierde</b>Comparación: 7 tarifas en tarjetas obligan a desplazar y no se ven proveedor, entrega y recolección alineados; las secciones plegadas esconden datos (p. ej. la dirección) mientras eliges la tarifa.</div>
+    </div>
+  </header>
+
+  <section class="frame" aria-labelledby="c1">
+    <div class="cap"><span class="n">1</span><h2 id="c1">Panel abierto · elegir tarifa</h2><span class="spec">S1 · S2 · S6</span>
+      <p>Entrega ya resuelta (línea resumen con «Cambiar»), tarifa abierta con la recomendada primero. El catálogo sigue visible y usable a la izquierda.</p></div>
+    <div class="app">
+      <!--SIDE:ventas-->
+      <div class="col">
+        <div class="topbar"><nav class="crumbs" aria-label="Ruta"><span>Venta</span><svg class="icon xs" aria-hidden="true"><use href="#i-chev-r"/></svg><span aria-current="page">Venta 3</span></nav><span class="spacer"></span></div>
+        <div class="pos">
+          <div class="catalog">
+            <div class="ctl"><svg class="icon sm muted" aria-hidden="true"><use href="#i-search"/></svg><span class="ph">Buscar producto, SKU o código</span></div>
+            <div class="cat-grid" style="grid-template-columns:repeat(3,1fr)">
+              <div class="pcard"><div class="media"></div><div class="b"><b>Alimento seco adulto 15 kg</b><span class="muted">$1,289.00</span></div></div>
+              <div class="pcard"><div class="media"></div><div class="b"><b>Arena aglomerante 10 kg</b><span class="muted">$289.00</span></div></div>
+              <div class="pcard"><div class="media"></div><div class="b"><b>Collar ajustable M</b><span class="muted">$159.00</span></div></div>
+            </div>
+          </div>
+          <div style="width:420px"></div>
+        </div>
+      </div>
+      <aside class="sheet" role="dialog" aria-labelledby="c1t">
+        <div class="sh-h"><button class="btn btn-ghost btn-icon" type="button" aria-label="Cerrar y volver al carrito"><svg class="icon"><use href="#i-x"/></svg></button><div class="grow"><h2 id="c1t">Pasar a pedido</h2><span class="small muted">Venta 3 · Mariana López Ortega</span></div></div>
+        <div class="sh-b">
+          <div class="acc">
+            <button class="acc-h" type="button" aria-expanded="false"><span class="n done"><svg class="icon xs"><use href="#i-check"/></svg></span><span class="grow"><span class="t">Paquetería</span><span class="s">Av. Universidad 1450, Axotla, 01030 · Caja mediana 17.8 kg</span></span><span class="small strong" style="color:var(--hf-action)">Cambiar</span></button>
+          </div>
+          <div class="acc">
+            <button class="acc-h" type="button" aria-expanded="true"><span class="n">2</span><span class="grow"><span class="t">Tarifa</span><span class="s">7 opciones · 2 proveedores</span></span><svg class="icon sm muted" style="transform:rotate(180deg)"><use href="#i-chev"/></svg></button>
+            <div class="acc-b" role="radiogroup" aria-label="Elige una tarifa">
+              <div class="rate on" role="radio" aria-checked="true"><span class="mark on"></span><div><b style="color:var(--hf-heading)">Estafeta · Terrestre</b> <span class="badge success">Recomendada</span></div><span class="p">$176.80</span><div class="meta"><span>Envíos Perros</span><span>3 a 5 días</span><span>Recolección desde 2 dic</span></div></div>
+              <div class="rate" role="radio" aria-checked="false"><span class="mark"></span><b style="color:var(--hf-heading)">J&amp;T Express · Estándar</b><span class="p">$182.00</span><div class="meta"><span>Envíos Perros</span><span>3 a 4 días</span><span>Se agenda al comprar</span></div></div>
+              <div class="rate" role="radio" aria-checked="false"><span class="mark"></span><b style="color:var(--hf-heading)">Estafeta · Terrestre</b><span class="p">$189.40</span><div class="meta"><span>Skydropx</span><span>3 a 5 días</span><span>Recolección desde 2 dic</span></div></div>
+              <div class="rate" role="radio" aria-checked="false"><span class="mark"></span><b style="color:var(--hf-heading)">Paquetexpress · Estándar</b><span class="p">$214.90</span><div class="meta"><span>Skydropx</span><span>2 a 3 días</span><span>Sin recolección</span></div></div>
+              <button class="btn btn-ghost btn-sm" type="button" style="justify-self:start">Ver 3 más (hasta $398.50)</button>
+            </div>
+          </div>
+          <div class="acc">
+            <button class="acc-h" type="button" aria-expanded="false"><span class="n">3</span><span class="grow"><span class="t">Cargos y seguro</span><span class="s">Cobro al cliente $56.80 · sin seguro</span></span><svg class="icon sm muted"><use href="#i-chev"/></svg></button>
+          </div>
+        </div>
+        <div class="sh-f">
+          <div class="sum"><div class="r sub"><span>Artículos</span><span class="v">$2,026.00</span></div><div class="r sub"><span>Envío al cliente</span><span class="v">$56.80</span></div><div class="r total"><span>Total</span><span class="v">$2,082.80</span></div></div>
+          <button class="btn btn-primary btn-block" type="button">Cobrar pedido · $2,082.80</button>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <section class="frame" aria-labelledby="c2">
+    <div class="cap"><span class="n">2</span><h2 id="c2">Secciones abiertas: entrega, cargos y seguro</h2><span class="spec">S6 · S7 · S9 · S10</span>
+      <p>La entrega abierta muestra método y dirección; cargos y seguro en la tercera sección. Recoger en tienda pliega la tarifa y los cargos.</p></div>
+    <div class="trio">
+      <aside class="sheet static" aria-label="Entrega abierta">
+        <div class="acc"><button class="acc-h" type="button" aria-expanded="true"><span class="n">1</span><span class="grow"><span class="t">Entrega</span></span></button>
+          <div class="acc-b" style="padding-left:20px">
+            <div class="seg" role="group" aria-label="Método de entrega"><button type="button" aria-pressed="true">Paquetería</button><button type="button" aria-pressed="false">Reparto propio</button><button type="button" aria-pressed="false">Recoger</button></div>
+            <p class="note"><svg class="icon xs"><use href="#i-info"/></svg>Zona Sur (con recargo): reparto propio disponible.</p>
+            <div class="field"><label class="lbl">Calle y número</label><div class="ctl">Av. Universidad 1450</div></div>
+            <div class="grid2"><div class="field"><label class="lbl">CP</label><div class="ctl fig">01030</div></div><div class="field"><label class="lbl">Colonia</label><div class="ctl">Axotla<svg class="icon sm chev"><use href="#i-chev"/></svg></div></div></div>
+            <div class="row" style="padding:10px 12px;border-radius:12px;background:var(--hf-page);font-size:13px"><svg class="icon sm muted"><use href="#i-package"/></svg><span class="grow">Caja mediana · 17.8 kg · 40×30×30</span><span class="tag-lock"><svg class="icon xs"><use href="#i-lock"/></svg>Gerente</span></div>
+            <button class="btn btn-primary" type="button">Cotizar</button>
+          </div></div>
+      </aside>
+      <aside class="sheet static" aria-label="Cargos abiertos">
+        <div class="acc"><button class="acc-h" type="button" aria-expanded="true"><span class="n">3</span><span class="grow"><span class="t">Cargos y seguro</span></span></button>
+          <div class="acc-b" style="padding-left:20px">
+            <div class="sum"><div class="r sub"><span>Costo del envío</span><span class="v">$176.80</span></div><div class="r sub neg"><span>Apoyo (1 × $120)</span><span class="v">−$120.00</span></div><div class="r"><span class="strong">Cobro al cliente</span><span class="v strong">$56.80</span></div></div>
+            <span class="tag-lock"><svg class="icon xs" aria-hidden="true"><use href="#i-lock"/></svg>Ajustar cobro · solo gerente</span>
+            <div class="swrow" style="padding:10px 12px"><div class="grow"><div class="t">Asegurar envío</div><div class="d">Valor declarado $2,026.00 · $45.00</div></div><span class="track on" role="switch" aria-checked="true" aria-label="Asegurar envío"></span></div>
+            <div class="swrow" style="padding:10px 12px"><div class="grow"><div class="t">Cobrar seguro al cliente</div></div><span class="track" role="switch" aria-checked="false" aria-label="Cobrar seguro al cliente"></span></div>
+            <p class="note"><svg class="icon xs"><use href="#i-info"/></svg>Seguro sin cobrar: la tienda absorbe $45.00.</p>
+          </div></div>
+      </aside>
+      <aside class="sheet static" aria-label="Recoger en tienda">
+        <div class="acc"><button class="acc-h" type="button" aria-expanded="true"><span class="n done"><svg class="icon xs"><use href="#i-check"/></svg></span><span class="grow"><span class="t">Recoger en tienda</span><span class="s">Sucursal Coyoacán</span></span></button>
+          <div class="acc-b" style="padding-left:20px">
+            <div class="field"><label class="lbl">Recoger antes de</label><div class="ctl"><svg class="icon sm muted"><use href="#i-cal"/></svg>8 dic 2026</div><span class="help">Informativo; no cancela el pedido.</span></div>
+          </div></div>
+        <div class="sh-f"><div class="sum"><div class="r total"><span>Total</span><span class="v">$2,026.00</span></div><div class="r sub"><span>Saldo al recoger permitido</span><span class="v"></span></div></div><button class="btn btn-primary btn-block" type="button">Cobrar pedido</button></div>
+      </aside>
+    </div>
+  </section>
+
+  <section class="frame" aria-labelledby="c3">
+    <div class="cap"><span class="n">3</span><h2 id="c3">Estados en tarjetas</h2><span class="spec">S2 · S10</span>
+      <p>Un proveedor caído es una tarjeta apagada al final; las medidas faltantes bloquean la sección de tarifa con su salida.</p></div>
+    <div class="trio">
+      <div class="section stack g12">
+        <div class="rate off"><svg class="icon sm" style="color:var(--hf-warning)" aria-hidden="true"><use href="#i-warn"/></svg><b>Envíos Perros no disponible</b><span></span><div class="meta">No reconoce la colonia «Axotla». <button class="btn-link btn" type="button" style="min-height:24px;padding:0;font-size:12px">Usar «Axotla Pueblo»</button></div></div>
+      </div>
+      <div class="section stack g12">
+        <div class="panel" data-tone="warning"><svg class="icon sm"><use href="#i-warn"/></svg><div class="stack g4"><b>Faltan medidas en «Arena aglomerante 10 kg»</b><a href="#" class="small strong">Completar en el producto</a></div></div>
+      </div>
+      <div class="section stack g12">
+        <div class="rate"><span class="sk" style="width:24px;height:24px;border-radius:50%"></span><span class="sk" style="width:60%"></span><span class="sk" style="width:56px"></span><div class="meta"><span class="sk" style="width:180px"></span></div></div>
+        <p class="note" role="status"><svg class="icon xs"><use href="#i-refresh"/></svg>Cotizando con Skydropx y Envíos Perros…</p>
+      </div>
+    </div>
+  </section>
+</main>

@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { SHIPPING_TABS, resolveShippingTab, visibleShippingTabs } from '../shippingTabs'
 
 describe('shippingTabs', () => {
-  it('lists Zonas, Cajas, Origen and Horario in that order', () => {
+  it('lists Zonas, Cajas, Origen, Horario and Proveedores in that order', () => {
     expect(SHIPPING_TABS.map((tab) => [tab.key, tab.label])).toEqual([
       ['zonas', 'Zonas'],
       ['cajas', 'Cajas'],
       ['origen', 'Origen'],
       ['horario', 'Horario'],
+      ['proveedores', 'Proveedores'],
     ])
   })
 
@@ -26,5 +27,16 @@ describe('shippingTabs', () => {
     expect(resolveShippingTab('zonas', visible)).toBe('cajas')
     expect(resolveShippingTab(undefined, visible)).toBe('cajas')
     expect(resolveShippingTab('horario', visible)).toBe('horario')
+  })
+
+  it('Proveedores needs read:Shipment (ODD pos-orders-shipping S5); hidden, ?tab=proveedores opens the first tab', () => {
+    expect(visibleShippingTabs({ canReadZones: true, canReadShipment: true }).map((tab) => tab.key))
+      .toEqual(['zonas', 'cajas', 'origen', 'horario', 'proveedores'])
+    expect(visibleShippingTabs({ canReadZones: false, canReadShipment: true }).map((tab) => tab.key))
+      .toEqual(['cajas', 'origen', 'horario', 'proveedores'])
+    const withoutShipment = visibleShippingTabs({ canReadZones: true, canReadShipment: false })
+    expect(withoutShipment.map((tab) => tab.key)).not.toContain('proveedores')
+    expect(resolveShippingTab('proveedores', withoutShipment)).toBe('zonas')
+    expect(resolveShippingTab('proveedores', visibleShippingTabs({ canReadZones: true, canReadShipment: true }))).toBe('proveedores')
   })
 })

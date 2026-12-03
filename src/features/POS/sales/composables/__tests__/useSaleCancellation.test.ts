@@ -46,7 +46,7 @@ const response: SaleCancellationResponse = {
   canceledAt: '2026-09-21T18:04:11.482Z',
 }
 
-function mountComposable(saleIdRef: () => string) {
+function mountComposable(saleIdRef: () => string, options?: Parameters<typeof useSaleCancellation>[1]) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
@@ -58,7 +58,7 @@ function mountComposable(saleIdRef: () => string) {
 
   const TestComponent = defineComponent({
     setup() {
-      result = useSaleCancellation(computed(() => saleIdRef()))
+      result = useSaleCancellation(computed(() => saleIdRef()), options)
       return () => h('div')
     },
   })
@@ -264,6 +264,59 @@ describe('useSaleCancellation (PCA-3)', () => {
     const toast = toastAddMock.mock.calls[0]?.[0] as { color: string; description?: string }
     expect(toast.color).toBe('error')
     expect(`${toast.description ?? ''}`.toLowerCase()).not.toMatch(/restaurad|restored/)
+  })
+
+  // ODD pos-orders-shipping T7 (handoff 39 §3): a sale with an active carrier label refuses the
+  // cancel with 409 SHIPMENT_ACTIVE { shipmentId }; nothing was cancelled.
+  describe('SHIPMENT_ACTIVE (active carrier label)', () => {
+    const shipmentActive = {
+      response: {
+        status: 409,
+        data: { statusCode: 409, error: 'SHIPMENT_ACTIVE', code: 'SHIPMENT_ACTIVE', message: 'Cancel the shipment first', details: { shipmentId: 'shp-1' } },
+      },
+    }
+
+    it('says «Primero cancela la guía de este pedido», never claims a cancellation and refreshes the sale', async () => {
+      vi.mocked(saleApi.cancelSale).mockRejectedValue(shipmentActive)
+      const { composable, invalidateQueries } = mountComposable(() => 'sale-1')
+
+      expect(await composable.cancelSale()).toBeUndefined()
+      expect(toastAddMock).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ title: 'Primero cancela la guía de este pedido', color: 'warning' }),
+      )
+      const toast = toastAddMock.mock.calls[0]?.[0] as { description: string }
+      expect(toast.description.toLowerCase()).not.toMatch(/reembolsad|restaurad/)
+      const keys = invalidatedKeys(invalidateQueries)
+      expect(keys).toContainEqual(['sales', 'tenant-1', 'detail', 'sale-1'])
+      // Stock / promotions were not touched: their slots are not invalidated.
+      expect(keys).not.toContainEqual(['promotions', 'tenant-1'])
+    })
+
+    it('hands the shipment id to the caller so it can point at «Cancelar guía»', async () => {
+      vi.mocked(saleApi.cancelSale).mockRejectedValue(shipmentActive)
+      const onShipmentActive = vi.fn()
+      const { composable } = mountComposable(() => 'sale-1', { onShipmentActive })
+      await composable.cancelSale()
+      expect(onShipmentActive).toHaveBeenCalledExactlyOnceWith('shp-1')
+    })
+
+    it('also reads the code from `error` alone (no details → null shipment id)', async () => {
+      vi.mocked(saleApi.cancelSale).mockRejectedValue({ response: { status: 409, data: { error: 'SHIPMENT_ACTIVE' } } })
+      const onShipmentActive = vi.fn()
+      const { composable } = mountComposable(() => 'sale-1', { onShipmentActive })
+      await composable.cancelSale()
+      expect(onShipmentActive).toHaveBeenCalledExactlyOnceWith(null)
+    })
+
+    it('regression: a counter sale cancellation never calls the shipment callback', async () => {
+      vi.mocked(saleApi.cancelSale).mockResolvedValue(response)
+      const onShipmentActive = vi.fn()
+      const { composable } = mountComposable(() => 'sale-1', { onShipmentActive })
+      expect(await composable.cancelSale()).toEqual(response)
+      expect(saleApi.cancelSale).toHaveBeenCalledWith('sale-1', { reason: 'CUSTOMER_REQUEST' })
+      expect(onShipmentActive).not.toHaveBeenCalled()
+      expect(toastAddMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'Venta cancelada', color: 'success' }))
+    })
   })
 
   it('keeps the pending flag reactive while the request is in flight', async () => {

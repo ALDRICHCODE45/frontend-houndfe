@@ -39,7 +39,31 @@ export interface ShippingOriginBody {
   state: string
   postalCode: string
   contactPhone: string
+  /*
+   * ODD pos-orders-shipping T2 (backend handoff 34 §3): contact, RFC and Carta
+   * Porte defaults. All optional in the PUT: an omitted key keeps the stored
+   * value, `null` (or blank) clears it.
+   */
+  contactName?: string | null
+  /** Sender email on labels and the recipient fallback when the customer has none (owner Q3). */
+  contactEmail?: string | null
+  rfc?: string | null
+  defaultSatProductCode?: string | null
+  defaultSatUnitCode?: string | null
+  defaultSkydropxPackageType?: string | null
 }
+
+/** The six keys added by slice 1; the GET returns them as `null` when unset. */
+export const ORIGIN_EXTRA_FIELDS = [
+  'contactName',
+  'contactEmail',
+  'rfc',
+  'defaultSatProductCode',
+  'defaultSatUnitCode',
+  'defaultSkydropxPackageType',
+] as const
+
+export type OriginExtraField = (typeof ORIGIN_EXTRA_FIELDS)[number]
 
 export interface ShippingOrigin extends ShippingOriginBody {
   updatedAt: string

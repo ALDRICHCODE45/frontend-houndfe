@@ -2,6 +2,7 @@ import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import type { AppAction, AppSubject } from '@/features/auth/interfaces/auth.types'
 import { defineComponent } from 'vue'
 import { createRouter, createWebHistory, type RouteMeta } from 'vue-router'
+import { browserRouterErrorDeps, handleRouterError } from './chunkErrorRecovery'
 import {
   isRememberableLandingLocation,
   resolveLandingDestination,
@@ -19,6 +20,7 @@ import {
 } from '@/app/navigation/navigation.memory'
 
 import { canReadEditorial } from '@/features/POS/products/authorization/editorial-access'
+import { ORDERS_PATH, ORDERS_ROUTE_NAME } from '@/features/shipping/orders/constants'
 
 type RoutePermission = [AppAction, AppSubject]
 
@@ -49,6 +51,9 @@ const CashReceptionView = () => import('@/features/POS/cash-register/views/CashR
 const SalesView = () => import('@/features/POS/sales/views/SalesView.vue')
 const SalesListView = () => import('@/features/POS/sales/views/SalesListView.vue')
 const SaleDetailView = () => import('@/features/POS/sales/views/SaleDetailView.vue')
+// «Pedidos» (ODD pos-orders-shipping T4b, S11): orders delivered later, guarded by read:Sale. Its own
+// path (not under /pos/ventas), so the Ventas item does not light up for it.
+const OrdersListView = () => import('@/features/shipping/orders/views/OrdersListView.vue')
 // T19: pending refunds and their devoluciones (handoff 06). Its own path, so the Ventas
 // item does not light up and `/pos/ventas/:id` never captures it.
 const PendingRefundsView = () => import('@/features/POS/refunds/views/PendingRefundsView.vue')
@@ -269,6 +274,16 @@ const router = createRouter({
       component: SaleDetailView,
       meta: {
         layout: 'dashboard',
+        permission: ['read', 'Sale'] as RoutePermission,
+      },
+    },
+    {
+      path: ORDERS_PATH,
+      name: ORDERS_ROUTE_NAME,
+      component: OrdersListView,
+      meta: {
+        layout: 'dashboard',
+        rememberAsLanding: true,
         permission: ['read', 'Sale'] as RoutePermission,
       },
     },
@@ -823,6 +838,11 @@ router.afterEach((to, _from, failure) => {
     { userId: authStore.user?.id, tenantId: authStore.currentTenant?.id },
     to.path,
   )
+})
+
+// A failed lazy chunk used to drop navigations silently (sidebar stuck until reload).
+router.onError((error, to) => {
+  handleRouterError(error, to.fullPath, browserRouterErrorDeps())
 })
 
 export default router

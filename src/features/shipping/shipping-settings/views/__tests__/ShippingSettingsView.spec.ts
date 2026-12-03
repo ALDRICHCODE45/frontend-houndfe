@@ -27,11 +27,16 @@ const { panel } = vi.hoisted(() => ({
     return {
       default: defineComponent({
         name,
-        props: ['tenantId', 'canUpdate'],
+        props: ['tenantId', 'canUpdate', 'canReadShipment'],
         emits: ['dirty'],
         setup(props, { emit }) {
           return () =>
-            h('div', { 'data-panel': name, 'data-can-update': String(props.canUpdate), 'data-tenant': props.tenantId }, [
+            h('div', {
+              'data-panel': name,
+              'data-can-update': String(props.canUpdate),
+              'data-tenant': props.tenantId,
+              'data-can-read-shipment': String(props.canReadShipment ?? false),
+            }, [
               h('button', { 'data-testid': `${name}-dirty`, onClick: () => emit('dirty', true) }),
             ])
         },
@@ -44,6 +49,22 @@ vi.mock('@/features/shipping/delivery-zones/components/DeliveryZonesPanel.vue', 
 vi.mock('../../components/ShippingBoxesPanel.vue', () => panel('boxes'))
 vi.mock('../../components/ShippingOriginPanel.vue', () => panel('origin'))
 vi.mock('../../components/OpeningHoursPanel.vue', () => panel('hours'))
+vi.mock('@/features/shipping/shipping-providers/components/ShippingProvidersPanel.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      name: 'ProvidersPanelStub',
+      props: ['canUpdateOrigin'],
+      emits: ['open-origin'],
+      setup(props, { emit }) {
+        return () =>
+          h('div', { 'data-panel': 'providers', 'data-can-update-origin': String(props.canUpdateOrigin) }, [
+            h('button', { 'data-testid': 'providers-open-origin', onClick: () => emit('open-origin') }),
+          ])
+      },
+    }),
+  }
+})
 
 const dispose: Array<() => void> = []
 async function setup(tab?: string) {
@@ -88,6 +109,31 @@ describe('ShippingSettingsView (S2)', () => {
       expect(found.attributes('data-tenant')).toBe('t-1')
       expect(found.attributes('data-can-update')).toBe('true')
     }
+  })
+
+  it('Proveedores (read:Shipment) renders the providers panel; «Completar origen» switches to Origen', async () => {
+    holder.grants = [...holder.grants, 'read:Shipment']
+    const { wrapper, router } = await setup('proveedores')
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['Zonas', 'Cajas', 'Origen', 'Horario', 'Proveedores'])
+    expect(wrapper.get('[data-panel="providers"]').attributes('data-can-update-origin')).toBe('true')
+    await wrapper.get('[data-testid="providers-open-origin"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.tab).toBe('origen')
+  })
+
+  it('without read:Shipment there is no Proveedores tab and ?tab=proveedores opens the first tab', async () => {
+    const { wrapper } = await setup('proveedores')
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).not.toContain('Proveedores')
+    expect(wrapper.find('[data-panel="providers"]').exists()).toBe(false)
+    expect(wrapper.find('[data-panel="zones"]').exists()).toBe(true)
+  })
+
+  it('the Origen panel learns whether it may look up colonias (read:Shipment)', async () => {
+    const without = await setup('origen')
+    expect(without.wrapper.get('[data-panel="origin"]').attributes('data-can-read-shipment')).toBe('false')
+    holder.grants = [...holder.grants, 'read:Shipment']
+    const withGrant = await setup('origen')
+    expect(withGrant.wrapper.get('[data-panel="origin"]').attributes('data-can-read-shipment')).toBe('true')
   })
 
   it('switching tabs with unsaved changes asks first and stays when the user keeps editing', async () => {

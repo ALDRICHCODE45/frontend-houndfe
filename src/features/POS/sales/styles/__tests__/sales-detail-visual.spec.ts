@@ -248,12 +248,12 @@ describe('Sales detail visual wiring', () => {
   })
 
   it('routes every owned overlay through the detail portal opt-in', () => {
-    // Five owned children receive the portal class (the pay-in-store deadline dialog is the
-    // fifth); ConfirmModal keeps its existing shared `ui` opt-in and the action menu gets its own boundary.
+    // Six owned children receive the portal class (the pay-in-store deadline dialog is the
+    // fifth; the order block's handover dialog, ODD pos-orders-shipping T4b, is the sixth); ConfirmModal keeps its existing shared `ui` opt-in and the action menu gets its own boundary.
     const portalPropCount = (
       view.match(/portal-class="hf-theme hf-ui hf-form-overlay sales-detail-portal"/g) ?? []
     ).length
-    expect(portalPropCount).toBe(5)
+    expect(portalPropCount).toBe(6)
     expect(view).toContain(`:ui="{ content: '${PORTAL}' }"`)
     expect(view).toContain(":ui=\"{ content: 'hf-theme hf-ui sales-detail-portal' }\"")
   })

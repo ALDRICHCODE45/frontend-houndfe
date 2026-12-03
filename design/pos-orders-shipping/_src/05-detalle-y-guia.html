@@ -1,0 +1,144 @@
+<!-- title: B · Detalle del pedido y guía -->
+<style>
+.dlg.static{position:relative;left:auto;top:auto;transform:none;max-height:none;box-shadow:var(--shadow-soft);width:100%}
+.dhead{display:flex;align-items:flex-start;gap:16px;padding:20px 32px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.dmeta{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--hf-muted)}
+.dtitle{font-size:22px;letter-spacing:-0.02em;margin-top:4px}
+.dgrid{display:grid;grid-template-columns:1fr 380px;gap:20px;padding:24px 32px;align-items:start}
+.ship{display:grid;gap:16px}
+.shiprow{display:flex;gap:12px;align-items:center}
+.label-prev{width:100%;aspect-ratio:4/6;max-height:220px;border:1px dashed var(--hf-field-border);border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--hf-muted);font-size:12px}
+.windows{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+</style>
+<main class="board">
+  <header class="board-head">
+    <h1>Detalle del pedido y compra de guía (dirección B)</h1>
+    <p>El bloque «Pedido» vive en el detalle de la venta (página de detalle estándar). La guía se compra en un diálogo corto; los riesgos de dinero (tarifa que subió, compra sin respuesta, cancelación con reembolso) siempre se confirman con números concretos.</p>
+  </header>
+
+  <section class="frame" aria-labelledby="d1">
+    <div class="cap"><span class="n">1</span><h2 id="d1">Bloque «Pedido» sin guía + diálogo «Generar guía»</h2><span class="spec">S4 · S9 · S10 (correo)</span>
+      <p>Formato recordado por sucursal; claves SAT de Carta Porte prellenadas con los valores por defecto del origen; «Tipo de mercancía» solo aparece si la tarifa es de Envíos Perros y lleva seguro.</p></div>
+    <div class="app" style="height:900px">
+      <!--SIDE:pedidos-->
+      <div class="col">
+        <div class="dhead">
+          <div class="grow">
+            <div class="dmeta"><span class="badge dot warning">Sin guía</span><span>P-1048 · Venta 3 · Coyoacán · cobrada 1 dic, 12:46</span></div>
+            <h1 class="dtitle">Mariana López Ortega</h1>
+          </div>
+          <button class="btn btn-primary" type="button"><svg class="icon sm" aria-hidden="true"><use href="#i-file"/></svg>Generar guía</button>
+          <button class="btn btn-ghost btn-icon" type="button" aria-label="Más acciones del pedido"><svg class="icon"><use href="#i-dots"/></svg></button>
+          <button class="btn btn-ghost btn-icon" type="button" aria-label="Cerrar"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="scroll"><div class="dgrid">
+          <section class="section stack g16" aria-labelledby="ped">
+            <div class="row"><h2 id="ped" style="font-size:16px">Pedido</h2><span class="badge"><svg class="icon xs"><use href="#i-truck"/></svg>Paquetería</span></div>
+            <dl class="kv">
+              <dt>Envía a</dt><dd>Av. Universidad 1450, Int. 3B, Col. Axotla, Álvaro Obregón, CDMX, 01030</dd>
+              <dt>Recibe</dt><dd>Mariana López Ortega · 55 4821 3390</dd>
+              <dt>Tarifa elegida</dt><dd>Estafeta Terrestre · Envíos Perros · 3 a 5 días · $176.80</dd>
+              <dt>Paquete</dt><dd>Caja mediana · 17.8 kg · 40 × 30 × 30 cm</dd>
+              <dt>Seguro</dt><dd>Valor declarado $2,026.00 · cobrado al cliente</dd>
+            </dl>
+            <hr class="hair">
+            <div class="sum"><div class="r sub"><span>Costo del envío</span><span class="v">$176.80</span></div><div class="r sub neg"><span>Apoyo de envío</span><span class="v">−$120.00</span></div><div class="r sub"><span>Cobrado al cliente por envío</span><span class="v">$56.80</span></div><div class="r"><span class="strong">Saldo</span><span class="v strong">$0.00 · pagado</span></div></div>
+          </section>
+          <section class="section stack g12" aria-labelledby="art">
+            <h2 id="art" style="font-size:16px">Artículos</h2>
+            <div class="mini" style="display:grid;gap:6px;font-size:13px">
+              <div class="row"><span class="grow">Alimento seco adulto 15 kg</span><span class="fig">$1,289.00</span></div>
+              <div class="row"><span class="grow">Arena aglomerante 10 kg × 2</span><span class="fig">$578.00</span></div>
+              <div class="row"><span class="grow">Collar ajustable M</span><span class="fig">$159.00</span></div>
+            </div>
+          </section>
+        </div></div>
+      </div>
+      <div class="scrim"></div>
+      <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="g1" style="width:620px">
+        <div class="dlg-h"><div class="grow"><h2 id="g1">Generar guía</h2><p>Estafeta Terrestre · Envíos Perros · cotizada en $176.80</p></div><button class="btn btn-ghost btn-icon" type="button" aria-label="Cerrar"><svg class="icon"><use href="#i-x"/></svg></button></div>
+        <div class="dlg-b">
+          <div class="field"><span class="lbl" id="fmt">Formato de la guía</span>
+            <div class="seg" role="group" aria-labelledby="fmt"><button type="button" aria-pressed="true">Térmica 4 × 6</button><button type="button" aria-pressed="false">Carta</button></div>
+            <span class="help">Último usado en Coyoacán.</span></div>
+          <fieldset style="border:0;margin:0;padding:0" class="stack g12"><legend class="lbl" style="margin-bottom:6px">Carta Porte (SAT)</legend>
+            <div class="grid2">
+              <div class="field"><label class="lbl">Clave de producto</label><div class="ctl">10121800 · Alimento para perros y gatos<svg class="icon sm chev"><use href="#i-chev"/></svg></div></div>
+              <div class="field"><label class="lbl">Clave de unidad</label><div class="ctl">H87 · Pieza<svg class="icon sm chev"><use href="#i-chev"/></svg></div></div>
+            </div>
+            <span class="help">Prellenado con los valores por defecto del origen.</span>
+          </fieldset>
+          <div class="field"><label class="lbl">Tipo de mercancía para el seguro (Envíos Perros)</label><div class="ctl">Alimentos y accesorios para mascotas<svg class="icon sm chev"><use href="#i-chev"/></svg></div></div>
+          <p class="note"><svg class="icon xs"><use href="#i-info"/></svg>Se cobra del saldo de Envíos Perros. Si la tarifa cambió, te avisamos antes de comprar.</p>
+        </div>
+        <div class="dlg-f"><span class="grow"></span><button class="btn btn-outline" type="button">Cancelar</button><button class="btn btn-primary" type="button">Comprar guía</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="frame" aria-labelledby="d2">
+    <div class="cap"><span class="n">2</span><h2 id="d2">Riesgos al comprar</h2><span class="spec">S10 · SHIPPING_COST_CHANGED · PURCHASE_UNKNOWN (202) · CONTACT_EMAIL_REQUIRED</span>
+      <p>La tarifa que sube siempre pide confirmar y la diferencia es de la tienda. Si la compra no responde, el pedido queda en «Resultado incierto» y nadie puede volver a comprar hasta conciliar.</p></div>
+    <div class="trio">
+      <div class="dlg static" role="alertdialog" aria-labelledby="g2" aria-describedby="g2d">
+        <div class="dlg-h"><div class="grow"><h2 id="g2">La tarifa subió</h2></div></div>
+        <div class="dlg-b"><p id="g2d">La tarifa subió de <b class="fig">$176.80</b> a <b class="fig">$191.30</b>. La diferencia la absorbe la tienda.</p>
+          <div class="sum"><div class="r sub"><span>Cobrado al cliente</span><span class="v">$56.80 (sin cambio)</span></div><div class="r sub"><span>Diferencia para la tienda</span><span class="v">$14.50</span></div></div></div>
+        <div class="dlg-f"><span class="grow"></span><button class="btn btn-outline" type="button">No comprar</button><button class="btn btn-primary" type="button">Comprar en $191.30</button></div>
+      </div>
+      <div class="section stack g12">
+        <div class="dmeta"><span class="badge urgent"><svg class="icon xs"><use href="#i-warn"/></svg>Resultado incierto</span><span>P-1046</span></div>
+        <div class="panel" data-tone="warning"><svg class="icon sm"><use href="#i-warn"/></svg><div class="stack g4"><b>No sabemos si la guía se compró</b><span>Skydropx no respondió a tiempo (1 dic, 13:24). No vuelvas a comprar: primero concilia para no pagar dos guías.</span></div></div>
+        <button class="btn btn-primary" type="button"><svg class="icon sm"><use href="#i-refresh"/></svg>Conciliar con Skydropx</button>
+        <span class="tag-lock"><svg class="icon xs"><use href="#i-lock"/></svg>Solo gerente. La cajera ve el aviso sin el botón.</span>
+        <hr class="hair">
+        <span class="note ok"><svg class="icon xs"><use href="#i-check"/></svg>Conciliado: la guía sí se compró (DHL 4410 2290 31). Ya está activa.</span>
+        <span class="note"><svg class="icon xs"><use href="#i-info"/></svg>Si no se compró, el pedido regresa a «Sin guía».</span>
+      </div>
+      <div class="section stack g12">
+        <h3 style="font-size:15px">Falta el correo de contacto</h3>
+        <div class="panel" data-tone="danger" role="alert"><svg class="icon sm"><use href="#i-alert"/></svg><div class="stack g4"><b>No se compró la guía</b><span>El cliente no tiene correo y el origen tampoco tiene correo de contacto. Agrégalo en Envíos → Origen y vuelve a intentar.</span><a href="#" class="small strong">Ir a Envíos · Origen</a></div></div>
+        <p class="note"><svg class="icon xs"><use href="#i-info"/></svg>No se cobró nada al proveedor.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="frame" aria-labelledby="d3">
+    <div class="cap"><span class="n">3</span><h2 id="d3">Guía activa: rastreo, recolección y cancelación</h2><span class="spec">S4 · S11</span>
+      <p>Bloque de envío con la guía (descargar PDF y reimprimir), línea de tiempo del rastreo y dos diálogos: pedir recolección (fecha y ventana que ofrece la paquetería) y cancelar con reembolso al saldo del proveedor.</p></div>
+    <div class="trio">
+      <section class="section ship" aria-labelledby="sh">
+        <div class="shiprow"><span class="logo" aria-hidden="true">FX</span><div class="grow"><h3 id="sh" style="font-size:15px">FedEx Express Saver</h3><span class="small muted fig">Skydropx · 7714 3389 0122</span></div><span class="badge dot info">Activa</span></div>
+        <div class="row wrap"><button class="btn btn-outline btn-sm" type="button"><svg class="icon sm"><use href="#i-download"/></svg>Guía PDF</button><button class="btn btn-outline btn-sm" type="button"><svg class="icon sm"><use href="#i-printer"/></svg>Reimprimir</button><button class="btn btn-ghost btn-sm" type="button"><svg class="icon sm"><use href="#i-refresh"/></svg>Actualizar rastreo</button></div>
+        <div class="row"><h4 style="font-size:14px">Rastreo</h4><span class="grow"></span><span class="xsmall muted">Actualizado hoy 09:14</span></div>
+        <ol class="tl" aria-label="Eventos de rastreo">
+          <li class="now"><span class="dotc"></span><div><div class="ev">En tránsito</div><div class="where">Querétaro, QRO</div></div><span class="when">hoy 09:12</span></li>
+          <li class="ok"><span class="dotc"><svg class="icon xs"><use href="#i-check"/></svg></span><div><div class="ev">Recolectado</div><div class="where">Coyoacán, CDMX</div></div><span class="when">30 nov 18:40</span></li>
+          <li class="ok"><span class="dotc"><svg class="icon xs"><use href="#i-check"/></svg></span><div><div class="ev">Guía creada</div><div class="where">por Laura Ríos</div></div><span class="when">30 nov 17:12</span></li>
+        </ol>
+        <p class="note"><svg class="icon xs"><use href="#i-info"/></svg>Recolección pedida: 30 nov, 16:00 a 19:00.</p>
+      </section>
+      <div class="dlg static" role="dialog" aria-labelledby="g3">
+        <div class="dlg-h"><div class="grow"><h2 id="g3">Pedir recolección</h2><p>FedEx · Sucursal Coyoacán</p></div></div>
+        <div class="dlg-b">
+          <div class="field"><label class="lbl">Fecha</label><div class="ctl"><svg class="icon sm muted"><use href="#i-cal"/></svg>Martes 2 dic 2026<svg class="icon sm chev"><use href="#i-chev"/></svg></div><span class="help">Disponible del 2 al 5 dic.</span></div>
+          <div class="field"><span class="lbl" id="win">Ventana</span>
+            <div class="rcards windows" role="radiogroup" aria-labelledby="win">
+              <button class="rcard on" type="button" role="radio" aria-checked="true"><span class="mark on"></span><div class="t">10:00 a 14:00</div></button>
+              <button class="rcard" type="button" role="radio" aria-checked="false"><span class="mark"></span><div class="t">14:00 a 18:00</div></button>
+            </div></div>
+        </div>
+        <div class="dlg-f"><span class="grow"></span><button class="btn btn-outline" type="button">Cancelar</button><button class="btn btn-primary" type="button">Pedir recolección</button></div>
+      </div>
+      <div class="dlg static" role="alertdialog" aria-labelledby="g4">
+        <div class="dlg-h"><div class="grow"><h2 id="g4">¿Cancelar la guía?</h2><p>FedEx 7714 3389 0122</p></div></div>
+        <div class="dlg-b">
+          <p>Se devuelven <b class="fig">$312.00</b> al saldo de Skydropx (no al cliente). El pedido regresa a «Sin guía» y podrás generar otra.</p>
+          <div class="field"><label class="lbl">Motivo (obligatorio)</label><div class="ctl">El cliente cambió la dirección</div></div>
+          <p class="note"><svg class="icon xs"><use href="#i-info"/></svg>Si el paquete ya fue recolectado, la paquetería puede rechazar la cancelación.</p>
+        </div>
+        <div class="dlg-f"><span class="grow"></span><button class="btn btn-outline" type="button">Conservar guía</button><button class="btn btn-danger" type="button">Cancelar guía</button></div>
+      </div>
+    </div>
+  </section>
+</main>

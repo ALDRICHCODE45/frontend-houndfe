@@ -97,6 +97,11 @@ const APP_SUBJECTS: AppSubject[] = [
   // ODD restock-backorder T1 (S2): without this entry parsePermissionCode returns null and the
   // read/update:Backorder grants drop silently — the route and menu entry would never open.
   'Backorder',
+  // ODD pos-orders-shipping T2 (S5): without these entries parsePermissionCode returns null and
+  // read/create/delete/manage:Shipment and update:ShippingCharge drop silently — the «Proveedores»
+  // tab and the colonia picker would never open.
+  'Shipment',
+  'ShippingCharge',
   'all',
 ]
 

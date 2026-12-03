@@ -1,5 +1,5 @@
 /** Envíos tabs (S2). The active tab lives in the `?tab=` query of /sistema/envios. */
-export type ShippingTabKey = 'zonas' | 'cajas' | 'origen' | 'horario'
+export type ShippingTabKey = 'zonas' | 'cajas' | 'origen' | 'horario' | 'proveedores'
 
 export interface ShippingTab {
   key: ShippingTabKey
@@ -11,11 +11,19 @@ export const SHIPPING_TABS: ReadonlyArray<ShippingTab> = [
   { key: 'cajas', label: 'Cajas' },
   { key: 'origen', label: 'Origen' },
   { key: 'horario', label: 'Horario' },
+  { key: 'proveedores', label: 'Proveedores' },
 ]
 
-/** Zonas needs read:DeliveryZone; the other tabs come with the route's read:ShippingSettings. */
-export function visibleShippingTabs(access: { canReadZones: boolean }): ReadonlyArray<ShippingTab> {
-  return access.canReadZones ? SHIPPING_TABS : SHIPPING_TABS.filter((tab) => tab.key !== 'zonas')
+/**
+ * Zonas needs read:DeliveryZone; Proveedores needs read:Shipment (ODD
+ * pos-orders-shipping S5); the other tabs come with the route's read:ShippingSettings.
+ */
+export function visibleShippingTabs(access: { canReadZones: boolean; canReadShipment?: boolean }): ReadonlyArray<ShippingTab> {
+  return SHIPPING_TABS.filter((tab) => {
+    if (tab.key === 'zonas') return access.canReadZones
+    if (tab.key === 'proveedores') return access.canReadShipment === true
+    return true
+  })
 }
 
 /** Reads a route query value (string, repeated or absent); unknown or hidden values open the first visible tab. */

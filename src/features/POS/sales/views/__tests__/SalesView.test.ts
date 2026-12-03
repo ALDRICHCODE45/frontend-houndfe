@@ -165,6 +165,28 @@ function resetApplicablePromotionsMock() {
 
 vi.mock('../../api/sale.api', () => ({ saleApi: { getProductDetail: vi.fn() } }))
 
+// T3 (pos-orders-shipping): «Pasar a pedido» permissions and the order routes.
+const orderPermissions = vi.hoisted(() => ({ canUseOrders: { value: false } }))
+vi.mock('@/features/shipping/pos-order/composables/usePosOrderPermissions', async () => {
+  const { computed } = await import('vue')
+  return {
+    usePosOrderPermissions: () => ({
+      canUseOrders: computed(() => orderPermissions.canUseOrders.value),
+      canAdjustCharge: computed(() => false),
+      canReadShipment: computed(() => false),
+      canEditCustomerAddress: computed(() => false),
+    }),
+  }
+})
+const posOrderApiMock = vi.hoisted(() => ({
+  setFulfillment: vi.fn(),
+  clearFulfillment: vi.fn(),
+  quote: vi.fn(),
+  select: vi.fn(),
+  adjustCharge: vi.fn(),
+}))
+vi.mock('@/features/shipping/pos-order/api/posOrder.api', () => ({ posOrderApi: posOrderApiMock }))
+
 // T2 (quotation-sale-conversion): the «Pasar a cotización» permission and the
 // router used to open the new quotation. The dialog itself is stubbed below.
 const { canConvertToQuotation, routerPush } = vi.hoisted(() => ({
@@ -244,6 +266,7 @@ const globalStubs = {
       'mobileSheet',
       'portalClass',
       'canConvertToQuotation',
+      'canConvertToOrder',
       'customerPets',
       'canReadPets',
       'onSetItemPet',
@@ -252,6 +275,7 @@ const globalStubs = {
     // alongside the existing `remove-order-promo` (order-level).
     emits: [
       'convert-to-quotation',
+      'convert-to-order',
       'charge-click',
       'unassign-customer',
       'remove-order-promo',
@@ -271,7 +295,21 @@ const globalStubs = {
       '<p data-testid="is-loading-promotions">{{ isLoadingPromotions }}</p>' +
       '<p data-testid="can-convert-to-quotation">{{ canConvertToQuotation }}</p>' +
       '<button data-testid="convert-to-quotation" @click="$emit(\'convert-to-quotation\')">quote</button>' +
+      '<p data-testid="can-convert-to-order">{{ canConvertToOrder }}</p>' +
+      '<button data-testid="convert-to-order" @click="$emit(\'convert-to-order\')">order</button>' +
       '</div>',
+  },
+  OrderWorkspace: {
+    name: 'OrderWorkspace',
+    props: ['order', 'draft', 'canAdjustCharge', 'canReadShipment', 'canEditCustomerAddress', 'portalClass'],
+    template: '<div data-testid="order-workspace-stub">{{ draft?.id }}</div>',
+  },
+  OrderSummaryPanel: {
+    name: 'OrderSummaryPanel',
+    props: ['order', 'draft', 'canAdjustCharge', 'compact'],
+    emits: ['charge'],
+    template:
+      '<div><p data-testid="order-summary-stub">{{ draft?.id }}</p><p data-testid="order-can-charge">{{ order.canCharge }}</p><button data-testid="order-charge-stub" @click="$emit(\'charge\')">charge</button></div>',
   },
   SaleToQuotationModal: {
     name: 'SaleToQuotationModal',
@@ -296,10 +334,11 @@ const globalStubs = {
       'shippingAddress',
       'requoteAcceptSignal',
       'portalClass',
+      'orderMethod',
     ],
     emits: ['submit', 'update:open', 'request-assign-customer'],
     template:
-      '<div><p data-testid="payment-modal-open">{{ open }}</p><p data-testid="payment-modal-total-cents">{{ totalCents }}</p><p data-testid="payment-modal-catalog-clear-signal">{{ catalogClearSignal }}</p><p data-testid="payment-modal-requote-signal">{{ requoteAcceptSignal }}</p><p data-testid="payment-modal-shipping-address-id">{{ shippingAddress?.id }}</p><button data-testid="submit-charge" :disabled="isSubmitting" @click="$emit(\'submit\', { saleId, payload: { method: \'cash\', amountCents: totalCents }, idempotencyKey: \'idem-1\' })">submit</button><button data-testid="submit-bound-charge" @click="$emit(\'submit\', { saleId, payload: { method: \'cash\', amountCents: totalCents, cashSessionId: \'11111111-1111-4111-8111-111111111111\' }, idempotencyKey: \'idem-bound\' })">submit-bound</button><button data-testid="request-assign-customer" @click="$emit(\'request-assign-customer\')">assign</button><p data-testid="external-error">{{ externalError }}</p><p data-testid="modal-customer-id">{{ customer?.id }}</p></div>',
+      '<div><p data-testid="payment-modal-order-method">{{ orderMethod }}</p><p data-testid="payment-modal-open">{{ open }}</p><p data-testid="payment-modal-total-cents">{{ totalCents }}</p><p data-testid="payment-modal-catalog-clear-signal">{{ catalogClearSignal }}</p><p data-testid="payment-modal-requote-signal">{{ requoteAcceptSignal }}</p><p data-testid="payment-modal-shipping-address-id">{{ shippingAddress?.id }}</p><button data-testid="submit-charge" :disabled="isSubmitting" @click="$emit(\'submit\', { saleId, payload: { method: \'cash\', amountCents: totalCents }, idempotencyKey: \'idem-1\' })">submit</button><button data-testid="submit-bound-charge" @click="$emit(\'submit\', { saleId, payload: { method: \'cash\', amountCents: totalCents, cashSessionId: \'11111111-1111-4111-8111-111111111111\' }, idempotencyKey: \'idem-bound\' })">submit-bound</button><button data-testid="request-assign-customer" @click="$emit(\'request-assign-customer\')">assign</button><p data-testid="external-error">{{ externalError }}</p><p data-testid="modal-customer-id">{{ customer?.id }}</p></div>',
   },
   PromotionCapacityRequoteModal: {
     name: 'PromotionCapacityRequoteModal',
@@ -2483,5 +2522,296 @@ describe('SalesView D6 — requested active tab (pos:active-tab)', () => {
 
     expect(activeTabId.value).toBe('old-1')
     expect(refetchDraftsMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('SalesView T3 — «Pasar a pedido» order mode (counter sale untouched)', () => {
+  const customer = { id: 'c1', firstName: 'Mariana', lastName: null }
+  const makeSale = (id: string, withCustomer = true): Sale => ({
+    id,
+    userId: 'user-1',
+    status: 'DRAFT',
+    items: [
+      {
+        id: `${id}-item`,
+        productId: 'prod-1',
+        variantId: null,
+        productName: 'A',
+        variantName: null,
+        quantity: 1,
+        unitPriceCents: 10000,
+        unitPriceCurrency: 'MXN',
+      },
+    ],
+    customer: withCustomer ? customer : null,
+    createdAt: 'x',
+    updatedAt: 'x',
+    totalCents: 10000,
+  })
+  let wrappers: Array<{ unmount: () => void }> = []
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mobileViewport.value = false
+    isMutating.value = false
+    isLoadingList.value = false
+    isListError.value = false
+    canConvertToQuotation.value = true
+    orderPermissions.canUseOrders.value = false
+    activeTabId.value = 'sale-1'
+    drafts.value = [makeSale('sale-1'), makeSale('sale-2')]
+  })
+
+  afterEach(() => {
+    for (const w of wrappers) w.unmount()
+    wrappers = []
+    orderPermissions.canUseOrders.value = false
+  })
+
+  function mountTracked() {
+    const wrapper = mountView()
+    wrappers.push(wrapper as unknown as { unmount: () => void })
+    return wrapper
+  }
+
+  it('without update:Sale the panel gets no order action and the counter workspace is unchanged', async () => {
+    const wrapper = mountTracked()
+    expect(wrapper.get('[data-testid="can-convert-to-order"]').text()).toBe('false')
+    await wrapper.get('[data-testid="convert-to-order"]').trigger('click')
+    expect(wrapper.find('[data-testid="order-workspace-stub"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="order-summary-stub"]').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'ProductSearchPanel' }).isVisible()).toBe(true)
+    expect(wrapper.findAllComponents({ name: 'ActiveSalePanel' })).toHaveLength(1)
+  })
+
+  it('«Pasar a pedido» turns the catalog into the order workspace and the cart into its summary', async () => {
+    orderPermissions.canUseOrders.value = true
+    const wrapper = mountTracked()
+    expect(wrapper.get('[data-testid="can-convert-to-order"]').text()).toBe('true')
+    await wrapper.get('[data-testid="convert-to-order"]').trigger('click')
+    expect(wrapper.get('[data-testid="order-workspace-stub"]').text()).toBe('sale-1')
+    expect(wrapper.get('[data-testid="order-summary-stub"]').text()).toBe('sale-1')
+    expect(wrapper.findComponent({ name: 'ProductSearchPanel' }).isVisible()).toBe(false)
+    expect(wrapper.findAllComponents({ name: 'ActiveSalePanel' })).toHaveLength(0)
+    expect(posOrderApiMock.setFulfillment).not.toHaveBeenCalled()
+  })
+
+  it('order mode is per sale: another tab stays a counter sale', async () => {
+    orderPermissions.canUseOrders.value = true
+    const wrapper = mountTracked()
+    await wrapper.get('[data-testid="convert-to-order"]').trigger('click')
+    activeTabId.value = 'sale-2'
+    await flushPromises()
+    expect(wrapper.find('[data-testid="order-workspace-stub"]').exists()).toBe(false)
+    expect(wrapper.findAllComponents({ name: 'ActiveSalePanel' })).toHaveLength(1)
+    activeTabId.value = 'sale-1'
+    await flushPromises()
+    expect(wrapper.find('[data-testid="order-workspace-stub"]').exists()).toBe(true)
+  })
+
+  it('does not enter order mode without a customer', async () => {
+    orderPermissions.canUseOrders.value = true
+    drafts.value = [makeSale('sale-1', false)]
+    const wrapper = mountTracked()
+    await wrapper.get('[data-testid="convert-to-order"]').trigger('click')
+    expect(wrapper.find('[data-testid="order-workspace-stub"]').exists()).toBe(false)
+  })
+
+  it('F8 does not open the counter payment while in order mode', async () => {
+    orderPermissions.canUseOrders.value = true
+    const wrapper = mountTracked()
+    await wrapper.get('[data-testid="convert-to-order"]').trigger('click')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F8' }))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="payment-modal-open"]').text()).toBe('false')
+  })
+
+  it('ORDER_CHARGE_NOT_AVAILABLE no longer exists: a counter charge never turns into an order', async () => {
+    orderPermissions.canUseOrders.value = true
+    chargeDraft.mockRejectedValueOnce({
+      response: { status: 422, data: { statusCode: 422, error: 'ORDER_CHARGE_NOT_AVAILABLE', code: 'ORDER_CHARGE_NOT_AVAILABLE', message: 'x' } },
+    })
+    const wrapper = mountTracked()
+    await wrapper.get('[data-testid="charge-click"]').trigger('click')
+    await wrapper.get('[data-testid="submit-charge"]').trigger('click')
+    await flushPromises()
+    expect(addToast).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Esta venta es un pedido' }))
+    expect(wrapper.find('[data-testid="order-workspace-stub"]').exists()).toBe(false)
+  })
+
+  it('a normal counter charge still goes through chargeDraft unchanged', async () => {
+    orderPermissions.canUseOrders.value = true
+    chargeDraft.mockResolvedValueOnce({
+      folio: 'F-1',
+      totalCents: 10000,
+      paidCents: 10000,
+      changeDueCents: 0,
+      debtCents: 0,
+      paymentStatus: 'PAID',
+      confirmedAt: 'x',
+    })
+    const wrapper = mountTracked()
+    await wrapper.get('[data-testid="charge-click"]').trigger('click')
+    await wrapper.get('[data-testid="submit-charge"]').trigger('click')
+    await flushPromises()
+    expect(chargeDraft).toHaveBeenCalledWith('sale-1', { method: 'cash', amountCents: 10000 }, 'idem-1')
+    expect(wrapper.find('[data-testid="order-workspace-stub"]').exists()).toBe(false)
+  })
+})
+
+// ── T4a (pos-orders-shipping slice 3): «Cobrar pedido» through the shared payment sheet ──
+describe('SalesView T4a — charge an order (handoff 36 §1)', () => {
+  const orderDraft = (): Sale => ({
+    id: 'sale-1',
+    userId: 'user-1',
+    status: 'DRAFT',
+    items: [{ ...chargeableItem }],
+    customer: { id: 'c1', firstName: 'Mariana', lastName: null },
+    createdAt: 'x',
+    updatedAt: 'x',
+    deliveryMethod: 'CARRIER',
+    merchandiseTotalCents: 10000,
+    shippingChargeCents: 3000,
+    totalCents: 13000,
+    order: {
+      deliveryMethod: 'CARRIER',
+      pickupBy: null,
+      shippingAddressId: 'a1',
+      contact: { customerEmail: 'm@correo.mx', usesStoreEmail: false, storeEmailConfigured: true },
+      pickupLocation: null,
+      shipping: {
+        quoteId: 'qrec_1', quoteExpiresAt: '2999-01-01T00:00:00.000Z', selectedOptionId: 'opt_1',
+        provider: 'ENVIOS_PERROS', carrier: 'Estafeta', service: 'Económica', etaDays: 3,
+        costCents: 15000, creditCents: 12000, insuranceCostCents: null, insuranceChargedToCustomer: null,
+        computedChargeCents: 3000, chargeCents: 3000, adjustments: [],
+      },
+      shipments: [],
+      actions: [],
+    },
+  })
+  let wrappers: Array<{ unmount: () => void }> = []
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mobileViewport.value = false
+    isMutating.value = false
+    isLoadingList.value = false
+    isListError.value = false
+    orderPermissions.canUseOrders.value = true
+    activeTabId.value = 'sale-1'
+    drafts.value = [orderDraft()]
+    posOrderApiMock.quote.mockReturnValue(new Promise(() => {}))
+  })
+
+  afterEach(() => {
+    for (const w of wrappers) w.unmount()
+    wrappers = []
+    orderPermissions.canUseOrders.value = false
+  })
+
+  function mountTracked() {
+    const wrapper = mountView()
+    wrappers.push(wrapper as unknown as { unmount: () => void })
+    return wrapper
+  }
+
+  async function openOrderCharge() {
+    const wrapper = mountTracked()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="order-can-charge"]').text()).toBe('true')
+    await wrapper.get('[data-testid="order-charge-stub"]').trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
+  it('a reopened order opens from the server state with no PUT, and «Cobrar pedido» opens the shared sheet for merchandise + shipping', async () => {
+    const wrapper = await openOrderCharge()
+    expect(posOrderApiMock.setFulfillment).not.toHaveBeenCalled()
+    expect(posOrderApiMock.quote).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="payment-modal-open"]').text()).toBe('true')
+    expect(wrapper.get('[data-testid="payment-modal-total-cents"]').text()).toBe('13000')
+    expect(wrapper.get('[data-testid="payment-modal-order-method"]').text()).toBe('CARRIER')
+  })
+
+  it('a successful charge leaves order mode and toasts with a link to the sale detail', async () => {
+    chargeDraft.mockResolvedValueOnce({
+      saleId: 'sale-1', folio: 'A-1', subtotalCents: 10000, discountCents: 0, totalCents: 13000, paidCents: 5000, debtCents: 8000,
+      changeDueCents: 0, paymentStatus: 'PARTIAL', confirmedAt: 'x', shippingChargeCents: 3000, deliveryMethod: 'CARRIER',
+      fulfillmentMode: 'DELIVERY', deliveryStatus: 'PENDING',
+    })
+    const wrapper = await openOrderCharge()
+    await wrapper.get('[data-testid="submit-charge"]').trigger('click')
+    await flushPromises()
+    expect(chargeDraft).toHaveBeenCalledWith('sale-1', { method: 'cash', amountCents: 13000 }, 'idem-1')
+    expect(wrapper.get('[data-testid="payment-modal-open"]').text()).toBe('false')
+    const toast = addToast.mock.calls.map(([arg]) => arg).find((arg) => arg.title === 'Pedido creado')
+    expect(toast).toMatchObject({ color: 'success' })
+    expect(toast.description).toContain('A-1')
+    expect(toast.actions[0].label).toBe('Ver pedido')
+    toast.actions[0].onClick()
+    expect(routerPush).toHaveBeenCalledWith({ name: 'pos-sale-detail', params: { id: 'sale-1' } })
+    expect(wrapper.find('[data-testid="order-workspace-stub"]').exists()).toBe(false)
+  })
+
+  it('SHIPPING_QUOTE_EXPIRED closes the sheet, explains it and quotes again', async () => {
+    chargeDraft.mockRejectedValueOnce({
+      response: { status: 409, data: { statusCode: 409, error: 'SHIPPING_QUOTE_EXPIRED', code: 'SHIPPING_QUOTE_EXPIRED', details: { expiredAt: 'x' } } },
+    })
+    const wrapper = await openOrderCharge()
+    await wrapper.get('[data-testid="submit-charge"]').trigger('click')
+    await flushPromises()
+    expect(legacyErrorDispatch).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="payment-modal-open"]').text()).toBe('false')
+    expect(addToast).toHaveBeenCalledWith(
+      expect.objectContaining({ color: 'warning', description: 'La cotización venció. Volvimos a cotizar: revisa la tarifa y cobra de nuevo.' }),
+    )
+    expect(posOrderApiMock.quote).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-testid="order-can-charge"]').text()).toBe('false')
+  })
+
+  it('SHIPPING_QUOTE_STALE closes the sheet and asks to choose the rate again', async () => {
+    chargeDraft.mockRejectedValueOnce({
+      response: { status: 409, data: { statusCode: 409, error: 'SHIPPING_QUOTE_STALE', code: 'SHIPPING_QUOTE_STALE', details: { changed: ['DESTINATION'] } } },
+    })
+    const wrapper = await openOrderCharge()
+    await wrapper.get('[data-testid="submit-charge"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="payment-modal-open"]').text()).toBe('false')
+    expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ color: 'warning', description: expect.stringContaining('elige la tarifa de nuevo') }))
+    expect(posOrderApiMock.quote).toHaveBeenCalledTimes(1)
+  })
+
+  it('TOTAL_OUT_OF_RANGE stays in the sheet with the reason', async () => {
+    chargeDraft.mockRejectedValueOnce({
+      response: { status: 422, data: { statusCode: 422, error: 'TOTAL_OUT_OF_RANGE', code: 'TOTAL_OUT_OF_RANGE' } },
+    })
+    const wrapper = await openOrderCharge()
+    await wrapper.get('[data-testid="submit-charge"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="payment-modal-open"]').text()).toBe('true')
+    expect(wrapper.get('[data-testid="external-error"]').text()).toContain('pasa del máximo permitido')
+  })
+
+  it('CUSTOMER_REQUIRED_FOR_ORDER closes the sheet and offers to assign a customer', async () => {
+    chargeDraft.mockRejectedValueOnce({
+      response: { status: 422, data: { statusCode: 422, error: 'CUSTOMER_REQUIRED_FOR_ORDER', code: 'CUSTOMER_REQUIRED_FOR_ORDER' } },
+    })
+    const wrapper = await openOrderCharge()
+    await wrapper.get('[data-testid="submit-charge"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="payment-modal-open"]').text()).toBe('false')
+    const toast = addToast.mock.calls.map(([arg]) => arg).find((arg) => arg.description?.includes('necesita un cliente'))
+    expect(toast).toMatchObject({ color: 'error' })
+    expect(toast.actions[0].label).toBe('Asignar cliente')
+  })
+
+  it('a counter sale keeps the counter sheet: no order method and the draft total', async () => {
+    drafts.value = [{ ...orderDraft(), id: 'sale-1', deliveryMethod: null, order: null, merchandiseTotalCents: 10000, shippingChargeCents: 0, totalCents: 10000 }]
+    const wrapper = mountTracked()
+    await flushPromises()
+    await wrapper.get('[data-testid="charge-click"]').trigger('click')
+    expect(wrapper.get('[data-testid="payment-modal-open"]').text()).toBe('true')
+    expect(wrapper.get('[data-testid="payment-modal-order-method"]').text()).toBe('')
+    expect(wrapper.get('[data-testid="payment-modal-total-cents"]').text()).toBe('10000')
   })
 })
