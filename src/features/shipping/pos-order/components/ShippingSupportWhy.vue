@@ -10,7 +10,7 @@
 import { computed, ref, useId } from 'vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import type { ShippingSupport } from '../interfaces/pos-order.types'
-import { supportCapText, supportRuleLabel } from '../utils/shippingSupport'
+import { supportCapText, supportRuleLabel, supportRuleNote } from '../utils/shippingSupport'
 
 const props = defineProps<{ support: ShippingSupport }>()
 
@@ -57,9 +57,12 @@ const policyText = computed(() =>
           :data-winner="index === winnerIndex ? 'true' : undefined"
         >
           <span class="hf-support-why__label">
-            {{ supportRuleLabel(row.type) }}<template v-if="!row.applies"> · No aplica a esta entrega</template>
+            {{ supportRuleLabel(row.type) }}
+            <span v-if="supportRuleNote(row, support.freeShippingRemainingCents)" class="hf-support-why__why">
+              {{ supportRuleNote(row, support.freeShippingRemainingCents) }}
+            </span>
           </span>
-          <span class="hf-support-why__fig">{{ formatCentsMXN(row.amountCents) }}</span>
+          <span class="hf-support-why__fig">{{ row.amountCents > 0 ? formatCentsMXN(row.amountCents) : '—' }}</span>
           <span v-if="index === winnerIndex" class="hf-support-why__win">Gana</span>
         </li>
         <li class="hf-support-why__note">{{ policyText }}</li>
@@ -83,6 +86,7 @@ const policyText = computed(() =>
 .hf-support-why__rule[data-winner='true'] { font-weight: 600; color: var(--hf-heading); }
 .hf-support-why__rule[data-applies='false'] { color: var(--hf-muted); }
 .hf-support-why__label { flex: 1; min-width: 0; }
+.hf-support-why__why { display: block; color: var(--hf-muted); font-weight: 400; }
 .hf-support-why__fig { font-variant-numeric: tabular-nums; }
 .hf-support-why__win {
   display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 6px;

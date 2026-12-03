@@ -40,13 +40,30 @@ export function readShippingSupport(value: unknown): ShippingSupport | null {
 const RULE_LABELS: Record<string, string> = {
   NONE: 'Sin apoyo',
   PER_PIECE: 'Por pieza',
-  FREE_FROM_TOTAL: 'Envío gratis desde',
+  // The breakdown has no rule parameters (no threshold), so never «Envío gratis desde» + an amount.
+  FREE_FROM_TOTAL: 'Envío gratis por total del pedido',
   PERCENT_OF_COST: '% del envío',
   FIXED_PER_ORDER: 'Monto fijo',
 }
 
 export function supportRuleLabel(type: string): string {
   return RULE_LABELS[type] ?? 'Otra regla'
+}
+
+/**
+ * Why a rule gives nothing, so a bare «$0.00» is never read as a threshold (owner live test).
+ * `null` when the rule gives support.
+ */
+export function supportRuleNote(
+  row: { type: string; amountCents: number; applies: boolean },
+  freeShippingRemainingCents: number | null | undefined,
+): string | null {
+  if (!row.applies) return 'No aplica a esta entrega'
+  if (row.amountCents > 0) return null
+  if (row.type === 'FREE_FROM_TOTAL' && freeShippingRemainingCents != null && freeShippingRemainingCents > 0) {
+    return `No aplica: te faltan ${formatCentsMXN(freeShippingRemainingCents)}`
+  }
+  return 'No aplica a este pedido'
 }
 
 const CAP_TEXT: Record<string, string> = {

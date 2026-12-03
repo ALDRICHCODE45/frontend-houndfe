@@ -8,6 +8,7 @@ import {
   readShippingSupport,
   supportCapText,
   supportRuleLabel,
+  supportRuleNote,
 } from '../shippingSupport'
 
 describe('readShippingSupport (lenient)', () => {
@@ -61,7 +62,7 @@ describe('readShippingSupport (lenient)', () => {
 describe('support labels', () => {
   it('names every rule type in Spanish and keeps an unknown one readable', () => {
     expect(supportRuleLabel('PER_PIECE')).toBe('Por pieza')
-    expect(supportRuleLabel('FREE_FROM_TOTAL')).toBe('Envío gratis desde')
+    expect(supportRuleLabel('FREE_FROM_TOTAL')).toBe('Envío gratis por total del pedido')
     expect(supportRuleLabel('PERCENT_OF_COST')).toBe('% del envío')
     expect(supportRuleLabel('FIXED_PER_ORDER')).toBe('Monto fijo')
     expect(supportRuleLabel('NONE')).toBe('Sin apoyo')
@@ -117,5 +118,20 @@ describe('presetChargePreview (owner B: presets apply only to the shipping cost)
     expect(presetChargePreview({ ...fedex, preset: 'PERCENT', value: 0 })).toBeNull()
     expect(presetChargePreview({ ...fedex, preset: 'PERCENT', value: 101 })).toBeNull()
     expect(presetChargePreview({ ...fedex, preset: 'AMOUNT', value: -1 })).toBeNull()
+  })
+})
+
+// Owner live test: «Envío gratis desde $0.00» read as if the threshold were $0. The breakdown has no
+// rule parameters, so a rule that gives nothing must say why instead of showing a bare $0.00.
+describe('supportRuleNote', () => {
+  it('free-shipping rule that did not apply says how much is missing', () => {
+    expect(supportRuleNote({ type: 'FREE_FROM_TOTAL', amountCents: 0, applies: true }, 64500)).toBe('No aplica: te faltan $645.00')
+  })
+  it('a rule that gives nothing for this order says so', () => {
+    expect(supportRuleNote({ type: 'PER_PIECE', amountCents: 0, applies: true }, null)).toBe('No aplica a este pedido')
+  })
+  it('out of scope keeps its own wording and a rule with support has no note', () => {
+    expect(supportRuleNote({ type: 'PER_PIECE', amountCents: 0, applies: false }, null)).toBe('No aplica a esta entrega')
+    expect(supportRuleNote({ type: 'PER_PIECE', amountCents: 12000, applies: true }, 64500)).toBeNull()
   })
 })

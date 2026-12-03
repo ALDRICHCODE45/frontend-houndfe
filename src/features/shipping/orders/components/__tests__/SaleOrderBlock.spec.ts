@@ -267,7 +267,7 @@ describe('SaleOrderBlock — apoyo de envío', () => {
     const rows = charges.findAll('[data-testid="support-why-rule"]')
     expect(rows).toHaveLength(2)
     expect(rows[0]!.text()).toContain('Gana')
-    expect(rows[1]!.text()).toContain('Envío gratis desde')
+    expect(rows[1]!.text()).toContain('Envío gratis por total del pedido')
     // The sale is done: no upsell on the detail.
     expect(wrapper.find('[data-testid="support-upsell"]').exists()).toBe(false)
   })
