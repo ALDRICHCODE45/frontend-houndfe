@@ -1,0 +1,252 @@
+<!-- title: A · Reglas con prueba al lado (recomendada) -->
+<style>
+.sgrid{display:grid;grid-template-columns:minmax(0,1fr) 404px;gap:24px;align-items:start}
+.sgrid > .stack{min-width:0}
+.pvcard{position:sticky;top:0;display:grid;gap:14px;padding:18px}
+.pvcard h3{font-size:16px}
+.verline{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--hf-muted)}
+.ruleedit{display:grid;gap:12px;padding:14px 16px;border-top:1px solid var(--hf-border);background:var(--hf-surface)}
+.typegrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.menu.types{width:340px}
+.menu.types .mi{align-items:flex-start;padding:10px;min-height:56px}
+.menu.types .mi .icon{margin-top:2px}
+.menu.types .mi small{display:block;font-size:12px;color:var(--hf-muted);font-weight:400}
+.menu.types .mi.off{color:var(--hf-muted)}
+</style>
+<main class="board">
+  <header class="board-head">
+    <h1>A · Reglas con prueba al lado <span class="badge success" style="vertical-align:middle">Recomendada</span></h1>
+    <p>Pestaña nueva «Apoyo de envío» en Envíos. Una sola página: a la izquierda la política (reglas, a qué aplica, tope, límites del chatbot); a la derecha, fija, «Prueba con un pedido» que recalcula con tus cambios <b>antes</b> de publicar. Publicar crea una versión nueva; lo ya cotizado o vendido no cambia.</p>
+    <div class="tradeoff">
+      <div><b>Gana</b>Causa y efecto a la vista: cada cambio de regla mueve la prueba en el mismo instante, y la regla ganadora (la más alta, nunca sumadas) se ve marcada. Reusa la barra de guardado de Ajustes del chatbot y la pestaña de Envíos; se publica en un clic más la confirmación.</div>
+      <div><b>Pierde</b>Ancho: la prueba fija se come 404 px, así que en tablet baja debajo de las reglas y deja de verse al editar. Página larga: el historial vive en un panel aparte para no alargarla más.</div>
+    </div>
+  </header>
+
+  <!-- Frame 1 -->
+  <section class="frame" aria-labelledby="a1">
+    <div class="cap"><span class="n">1</span><h2 id="a1">Editando la política: borrador con una regla nueva</h2><span class="spec">S1 · S2 · S3 · S4 · S5 · S8 · S10</span>
+      <p>Vigente: versión 2 (Por pieza $120 con precio final mayor a $500 + Envío gratis desde $2,500). Patricia agrega «50 % del costo del envío»; la prueba muestra que con este pedido sigue ganando «Por pieza» ($120 contra $88.40), así que la regla nueva no cambia nada aquí.</p></div>
+    <div class="app tall">
+      <!--SIDE:envios-->
+      <div class="col">
+        <div class="topbar"><nav class="crumbs" aria-label="Ruta"><span>Configuración</span><svg class="icon xs" aria-hidden="true"><use href="#i-chev-r"/></svg><span aria-current="page">Envíos</span></nav><span class="spacer"></span></div>
+        <div class="scroll"><div class="page">
+          <div class="phead"><h1 class="page-title">Envíos</h1></div>
+          <div class="tabs" role="tablist" aria-label="Secciones de envíos">
+            <button role="tab" aria-selected="false" type="button">Zonas</button><button role="tab" aria-selected="false" type="button">Cajas</button><button role="tab" aria-selected="false" type="button">Origen</button><button role="tab" aria-selected="false" type="button">Horario</button><button role="tab" aria-selected="false" type="button">Proveedores</button><button role="tab" aria-selected="true" type="button">Apoyo de envío</button>
+          </div>
+          <div class="verline">
+            <span class="badge dot success">Versión 2 vigente</span>
+            <span>Publicada el 18 nov 2026, 18:05 por Patricia Gómez · la usan el punto de venta y el chatbot</span>
+            <span class="grow"></span>
+            <button class="btn btn-outline btn-sm" type="button"><svg class="icon sm" aria-hidden="true"><use href="#i-history"/></svg>Historial de versiones</button>
+          </div>
+          <div class="sgrid">
+            <div class="stack g24">
+              <section class="section" aria-labelledby="a1-r">
+                <div class="section-h"><h3 id="a1-r">Reglas de apoyo</h3><span class="aside">3 reglas</span></div>
+                <p class="small muted" style="margin:-6px 0 12px">El apoyo es lo que la tienda paga del envío; el cliente paga el resto.</p>
+                <div class="rules" role="list" aria-label="Reglas de apoyo">
+                  <div class="rule" role="listitem">
+                    <span class="ri" aria-hidden="true"><svg class="icon sm"><use href="#i-tag"/></svg></span>
+                    <div><div class="rt">Por pieza</div><div class="rd">$120 por cada pieza con precio final mayor a $500</div></div>
+                    <span class="badge">Desde v1</span>
+                    <button class="rowact" type="button" aria-label="Acciones de la regla Por pieza"><svg class="icon"><use href="#i-dots"/></svg></button>
+                  </div>
+                  <div class="rule" role="listitem">
+                    <span class="ri" aria-hidden="true"><svg class="icon sm"><use href="#i-gift"/></svg></span>
+                    <div><div class="rt">Envío gratis desde $2,500</div><div class="rd">Si el pedido llega a $2,500, la tienda paga todo el envío</div></div>
+                    <span class="badge">Desde v2</span>
+                    <button class="rowact" type="button" aria-label="Acciones de la regla Envío gratis"><svg class="icon"><use href="#i-dots"/></svg></button>
+                  </div>
+                  <div class="rule new" role="listitem">
+                    <span class="ri" aria-hidden="true"><svg class="icon sm"><use href="#i-percent"/></svg></span>
+                    <div><div class="rt">Porcentaje del costo de envío</div><div class="rd">La tienda paga el 50 % del costo del envío</div></div>
+                    <span class="badge warning dot">Sin publicar</span>
+                    <button class="rowact" type="button" aria-label="Acciones de la regla Porcentaje"><svg class="icon"><use href="#i-dots"/></svg></button>
+                  </div>
+                  <div class="max-note"><svg class="icon sm" aria-hidden="true"><use href="#i-info"/></svg><span>Si varias reglas aplican, <b>se da el apoyo más alto</b>; nunca se suman. El apoyo nunca pasa del costo del envío.</span></div>
+                </div>
+                <button class="btn btn-outline btn-sm" type="button" style="margin-top:12px"><svg class="icon sm" aria-hidden="true"><use href="#i-plus"/></svg>Agregar regla</button>
+              </section>
+
+              <section class="section" aria-labelledby="a1-a">
+                <div class="section-h"><h3 id="a1-a">Aplica a</h3></div>
+                <div class="stack">
+                  <div class="swrow"><svg class="icon muted" aria-hidden="true"><use href="#i-truck"/></svg><div class="grow"><div class="t">Paquetería</div><div class="d">Guías de Skydropx y Envíos Perros</div></div><span class="state on">Activado</span><span class="track on" role="switch" aria-checked="true" aria-label="Aplicar a paquetería"></span></div>
+                  <div class="swrow"><svg class="icon muted" aria-hidden="true"><use href="#i-route"/></svg><div class="grow"><div class="t">Recargo de reparto propio</div><div class="d">Solo el recargo de las zonas que lo tienen; las zonas sin recargo ya son gratis</div></div><span class="state on">Activado</span><span class="track on" role="switch" aria-checked="true" aria-label="Aplicar al recargo de reparto propio"></span></div>
+                </div>
+              </section>
+
+              <section class="section" aria-labelledby="a1-t">
+                <div class="section-h"><h3 id="a1-t">Tope por pedido</h3><span class="badge">Opcional</span></div>
+                <div class="grid2">
+                  <div class="field"><label class="lbl" for="a1-tope">Apoyo máximo por pedido</label><div class="ctl money" id="a1-tope"><span class="pre">$</span><span class="ph">Sin tope</span></div><span class="help">Vacío = sin tope. De todos modos, el apoyo nunca pasa del costo del envío.</span></div>
+                </div>
+              </section>
+
+              <section class="section" aria-labelledby="a1-b">
+                <div class="section-h"><svg class="icon muted" aria-hidden="true"><use href="#i-bot"/></svg><h3 id="a1-b">Chatbot: cuándo pasar a una persona</h3></div>
+                <p class="small muted" style="margin:-6px 0 14px">El chatbot usa estas mismas reglas. Fuera de estos límites no confirma el envío: lo pasa a una persona en «Solicitudes».</p>
+                <div class="grid2">
+                  <div class="field"><label class="lbl" for="a1-bt">Si el pedido supera</label><div class="ctl money" id="a1-bt"><span class="pre">$</span><span class="ph">Nunca</span></div></div>
+                  <div class="field"><label class="lbl" for="a1-bs">Si el apoyo supera</label><div class="ctl money" id="a1-bs"><span class="pre">$</span><span class="ph">Nunca</span></div></div>
+                </div>
+                <p class="help" style="margin-top:8px">Vacío = nunca pasa por ese motivo.</p>
+              </section>
+            </div>
+
+            <aside class="section pvcard" aria-labelledby="a1-p">
+              <div class="row"><svg class="icon muted" aria-hidden="true"><use href="#i-flask"/></svg><h3 id="a1-p" class="grow">Prueba con un pedido</h3></div>
+              <div class="seg" role="group" aria-label="Política a probar"><button type="button" aria-pressed="true">Con tus cambios</button><button type="button" aria-pressed="false">Versión 2 vigente</button></div>
+              <div class="chips" data-single role="group" aria-label="Pedidos de ejemplo"><button class="chip" type="button" aria-pressed="true">1 bulto grande</button><button class="chip" type="button" aria-pressed="false">2 bultos</button><button class="chip" type="button" aria-pressed="false">Solo accesorios</button></div>
+              <div class="items-edit" aria-label="Artículos del pedido de prueba">
+                <div class="it xsmall muted"><span>Artículo</span><span>Piezas</span><span class="right">Precio final</span></div>
+                <div class="it"><span class="nm">Alimento seco adulto 15 kg<span class="flag"> · más de $500</span></span><span class="inl" style="justify-content:center">1</span><span class="inl" style="justify-content:flex-end"><span class="pre">$</span>1,289.00</span></div>
+                <div class="it"><span class="nm">Arena aglomerante 10 kg</span><span class="inl" style="justify-content:center">2</span><span class="inl" style="justify-content:flex-end"><span class="pre">$</span>289.00</span></div>
+                <div class="it"><span class="nm">Collar ajustable M</span><span class="inl" style="justify-content:center">1</span><span class="inl" style="justify-content:flex-end"><span class="pre">$</span>159.00</span></div>
+                <button class="btn btn-link" type="button" style="justify-self:start"><svg class="icon sm" aria-hidden="true"><use href="#i-plus"/></svg>Agregar artículo</button>
+              </div>
+              <div class="grid2">
+                <div class="field"><span class="lbl">Total del pedido</span><div class="ctl ro money">$2,026.00</div></div>
+                <div class="field"><label class="lbl" for="a1-cost">Costo del envío</label><div class="ctl money" id="a1-cost"><span class="pre">$</span>176.80</div></div>
+              </div>
+              <div class="seg" role="group" aria-label="Tipo de envío"><button type="button" aria-pressed="true">Paquetería</button><button type="button" aria-pressed="false">Recargo de reparto propio</button></div>
+              <div class="rates" role="region" aria-label="Apoyo por regla">
+                <table class="pv-tab">
+                  <thead><tr><th>Regla</th><th class="num">Apoyo</th></tr></thead>
+                  <tbody>
+                    <tr class="win"><td><b>Por pieza</b> <span class="win-badge"><svg class="icon xs" aria-hidden="true"><use href="#i-check"/></svg>Gana</span><span class="why">1 pieza de más de $500 × $120</span></td><td class="num strong">$120.00</td></tr>
+                    <tr class="na"><td>Envío gratis desde $2,500<span class="why">No aplica: te faltan $474.00</span></td><td class="num">$0.00</td></tr>
+                    <tr><td>50 % del costo <span class="badge warning" style="height:20px">Nueva</span><span class="why">50 % de $176.80</span></td><td class="num">$88.40</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="sum">
+                <div class="r sub"><span>Costo del envío</span><span class="v">$176.80</span></div>
+                <div class="r sub neg"><span>Apoyo (el más alto)</span><span class="v">−$120.00</span></div>
+                <div class="r total"><span>Cobro al cliente</span><span class="v">$56.80</span></div>
+              </div>
+              <span class="upsell" style="justify-self:start"><svg class="icon sm" aria-hidden="true"><use href="#i-gift"/></svg>Te faltan $474.00 para envío gratis</span>
+              <p class="note"><svg class="icon xs" aria-hidden="true"><use href="#i-bot"/></svg>El chatbot lo resolvería solo: no supera ningún límite.</p>
+            </aside>
+          </div>
+        </div></div>
+        <div class="savebar"><span class="dirty" aria-hidden="true"></span><span class="small strong">1 cambio sin publicar</span><span class="small muted">· los pedidos siguen con la versión 2 hasta que publiques</span><span class="grow"></span><button class="btn btn-ghost" type="button">Descartar</button><button class="btn btn-primary" type="button">Publicar versión 3…</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Frame 2 -->
+  <section class="frame" aria-labelledby="a2">
+    <div class="cap"><span class="n">2</span><h2 id="a2">Agregar y editar una regla</h2><span class="spec">S2 · S3</span>
+      <p>«Agregar regla» abre un menú con los 4 tipos y una línea que explica cada uno; un tipo ya usado sale deshabilitado con el motivo. La regla se edita en su lugar, como frase con sus campos; la prueba de la derecha se mueve mientras escribes.</p></div>
+    <div class="duo">
+      <div class="section" style="position:relative;min-height:470px">
+        <div class="section-h"><h3>Reglas de apoyo</h3></div>
+        <div class="rules">
+          <div class="rule"><span class="ri" aria-hidden="true"><svg class="icon sm"><use href="#i-tag"/></svg></span><div><div class="rt">Por pieza</div><div class="rd">$120 por cada pieza con precio final mayor a $500</div></div><span></span><button class="rowact" type="button" aria-label="Acciones de la regla Por pieza"><svg class="icon"><use href="#i-dots"/></svg></button></div>
+        </div>
+        <button class="btn btn-outline btn-sm" type="button" aria-expanded="true" aria-haspopup="menu" style="margin-top:12px"><svg class="icon sm" aria-hidden="true"><use href="#i-plus"/></svg>Agregar regla</button>
+        <div class="menu types" role="menu" aria-label="Tipo de regla" style="top:176px;left:20px">
+          <p class="mh">¿Qué apoyo quieres dar?</p>
+          <div class="mi off" role="menuitem" aria-disabled="true"><svg class="icon sm" aria-hidden="true"><use href="#i-tag"/></svg><span>Por pieza<small>Ya está en la lista: edítala ahí</small></span></div>
+          <div class="mi hl" role="menuitem"><svg class="icon sm" aria-hidden="true"><use href="#i-gift"/></svg><span>Envío gratis desde un monto<small>La tienda paga todo el envío si el pedido llega al monto</small></span></div>
+          <div class="mi" role="menuitem"><svg class="icon sm" aria-hidden="true"><use href="#i-percent"/></svg><span>Porcentaje del costo de envío<small>La tienda paga una parte, p. ej. 50 %</small></span></div>
+          <div class="mi" role="menuitem"><svg class="icon sm" aria-hidden="true"><use href="#i-coins"/></svg><span>Monto fijo por pedido<small>La misma cantidad en cada pedido con envío</small></span></div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-h"><h3>Reglas de apoyo</h3></div>
+        <div class="rules">
+          <div class="rule edit" style="grid-template-columns:36px minmax(0,1fr)">
+            <span class="ri" aria-hidden="true"><svg class="icon sm"><use href="#i-tag"/></svg></span>
+            <div class="rt">Por pieza</div>
+          </div>
+          <div class="ruleedit" role="group" aria-label="Editar regla Por pieza">
+            <p style="line-height:2.4">Da <label class="sr" for="a2-x">Monto por pieza</label><span class="inl focus" id="a2-x"><span class="pre">$</span>150</span> por cada pieza con precio final mayor a <label class="sr" for="a2-y">Precio mínimo por pieza</label><span class="inl" id="a2-y"><span class="pre">$</span>500</span></p>
+            <p class="note"><svg class="icon xs" aria-hidden="true"><use href="#i-info"/></svg>Precio final = el que paga el cliente por la pieza, ya con descuentos. Ej.: 2 piezas de $650 dan $300.</p>
+            <div class="row" style="justify-content:flex-end"><button class="btn btn-ghost btn-sm" type="button">Cancelar</button><button class="btn btn-outline btn-sm" type="button"><svg class="icon sm" aria-hidden="true"><use href="#i-check"/></svg>Listo</button></div>
+          </div>
+          <div class="rule"><span class="ri" aria-hidden="true"><svg class="icon sm"><use href="#i-gift"/></svg></span><div><div class="rt">Envío gratis desde $2,500</div><div class="rd">Si el pedido llega a $2,500, la tienda paga todo el envío</div></div><span></span><button class="rowact" type="button" aria-label="Acciones de la regla Envío gratis"><svg class="icon"><use href="#i-dots"/></svg></button></div>
+        </div>
+        <div class="stack" style="margin-top:14px">
+          <p class="small strong" style="color:var(--hf-heading)">Así se escriben los otros tipos</p>
+          <p class="small" style="line-height:2.4">Envío gratis si el pedido llega a <span class="inl"><span class="pre">$</span>2,500</span></p>
+          <p class="small" style="line-height:2.4">La tienda paga el <span class="inl">50<span class="pre">%</span></span> del costo del envío</p>
+          <p class="small" style="line-height:2.4">Da <span class="inl"><span class="pre">$</span>80</span> por pedido con envío</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Frame 3 -->
+  <section class="frame" aria-labelledby="a3">
+    <div class="cap"><span class="n">3</span><h2 id="a3">Publicar: confirmar la versión nueva</h2><span class="spec">S10 · PUT /shipping/support-policy</span>
+      <p>La confirmación lista lo que cambia contra la versión vigente y dice qué <b>no</b> cambia. Al publicar: aviso de éxito con el número de versión y la barra de guardado desaparece.</p></div>
+    <div class="app" style="height:640px">
+      <!--SIDE:envios-->
+      <div class="col"><div class="topbar"><nav class="crumbs" aria-label="Ruta"><span>Configuración</span><svg class="icon xs" aria-hidden="true"><use href="#i-chev-r"/></svg><span aria-current="page">Envíos</span></nav></div><div class="scroll"><div class="page"><div class="phead"><h1 class="page-title">Envíos</h1></div></div></div></div>
+      <div class="scrim" aria-hidden="true"></div>
+      <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="a3-t" style="width:560px">
+        <div class="dlg-h"><div class="grow"><h2 id="a3-t">¿Publicar la versión 3?</h2><p>Reemplaza a la versión 2 en el punto de venta y en el chatbot.</p></div><button class="btn btn-ghost btn-sm btn-icon" type="button" aria-label="Cerrar"><svg class="icon sm"><use href="#i-x"/></svg></button></div>
+        <div class="dlg-b">
+          <ul class="diff" aria-label="Cambios">
+            <li><span class="op add" aria-label="Se agrega">+</span><span>Regla nueva: <ins>la tienda paga el 50 % del costo del envío</ins></span></li>
+            <li><span class="op" aria-label="Cambia">~</span><span>Por pieza: <del>$120</del> → <ins>$150</ins> por pieza con precio final mayor a $500</span></li>
+          </ul>
+          <div class="panel" data-tone="info"><svg class="icon sm" aria-hidden="true"><use href="#i-info"/></svg><div>Las cotizaciones, pedidos y ventas que ya existen <b>se quedan con la versión 2</b>. Solo lo que se cotice desde ahora usa la versión 3.</div></div>
+        </div>
+        <div class="dlg-f"><span class="grow"></span><button class="btn btn-outline" type="button">Cancelar</button><button class="btn btn-primary" type="button">Publicar versión 3</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Frame 4 -->
+  <section class="frame" aria-labelledby="a4">
+    <div class="cap"><span class="n">4</span><h2 id="a4">Historial de versiones</h2><span class="spec">S10 · GET /shipping/support-policy/versions</span>
+      <p>Panel lateral desde «Historial de versiones»: quién publicó, cuándo y qué cambió, en palabras. «Ver» abre la versión en solo lectura y permite probarla en la misma prueba.</p></div>
+    <div class="app" style="height:560px">
+      <!--SIDE:envios-->
+      <div class="col"><div class="topbar"><nav class="crumbs" aria-label="Ruta"><span>Configuración</span><svg class="icon xs" aria-hidden="true"><use href="#i-chev-r"/></svg><span aria-current="page">Envíos</span></nav></div><div class="scroll"><div class="page"><div class="phead"><h1 class="page-title">Envíos</h1></div></div></div></div>
+      <div class="scrim" aria-hidden="true"></div>
+      <aside class="sheet" role="dialog" aria-modal="true" aria-labelledby="a4-t" style="width:620px">
+        <div class="dlg-h"><div class="grow"><h2 id="a4-t">Historial de versiones</h2><p>3 versiones · la más reciente arriba</p></div><button class="btn btn-ghost btn-sm btn-icon" type="button" aria-label="Cerrar historial"><svg class="icon sm"><use href="#i-x"/></svg></button></div>
+        <div style="overflow:auto">
+          <table class="ptable" style="font-size:13px">
+            <thead><tr><th style="width:84px">Versión</th><th style="width:150px">Publicada</th><th>Cambios</th><th style="width:64px"><span class="sr">Acciones</span></th></tr></thead>
+            <tbody>
+              <tr class="ver-cur"><td><b style="color:var(--hf-heading)">v3</b><div><span class="badge success" style="height:20px">Vigente</span></div></td><td>2 dic 2026, 10:14<div class="muted">Patricia Gómez</div></td><td>Agregó «50 % del costo del envío». Por pieza: $120 → $150.</td><td><button class="btn btn-ghost btn-sm" type="button">Ver</button></td></tr>
+              <tr><td><b style="color:var(--hf-heading)">v2</b></td><td>18 nov 2026, 18:05<div class="muted">Patricia Gómez</div></td><td>Agregó «Envío gratis desde $2,500».</td><td><button class="btn btn-ghost btn-sm" type="button">Ver</button></td></tr>
+              <tr><td><b style="color:var(--hf-heading)">v1</b></td><td>1 oct 2026, 09:00<div class="muted">Sistema</div></td><td>Versión inicial, la regla de siempre: $120 por pieza con precio final mayor a $500, en paquetería y recargo de reparto propio. Sin tope; el chatbot nunca pasa a una persona.</td><td><button class="btn btn-ghost btn-sm" type="button">Ver</button></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- Frame 5 -->
+  <section class="frame" aria-labelledby="a5">
+    <div class="cap"><span class="n">5</span><h2 id="a5">Permisos: solo lectura y pestaña oculta</h2><span class="spec">S6 · read:ShippingSupport · manage:ShippingSupport</span>
+      <p>Sin «Administrar apoyo de envío» la política se lee como texto: sin menús, sin campos y sin barra de guardado; la prueba sigue disponible. Sin «Ver apoyo de envío» la pestaña no existe. No hay roles: solo permisos.</p></div>
+    <div class="duo">
+      <div class="section stack g16">
+        <div class="tabs" role="tablist" aria-label="Secciones de envíos"><button role="tab" aria-selected="false" type="button">Cajas</button><button role="tab" aria-selected="false" type="button">Origen</button><button role="tab" aria-selected="false" type="button">Horario</button><button role="tab" aria-selected="true" type="button">Apoyo de envío</button></div>
+        <div class="panel"><svg class="icon sm muted" aria-hidden="true"><use href="#i-lock"/></svg><div><b>Solo lectura</b> · Para cambiar la política necesitas el permiso «Administrar apoyo de envío».</div></div>
+        <div class="rules">
+          <div class="rule" style="grid-template-columns:36px 1fr"><span class="ri" aria-hidden="true"><svg class="icon sm"><use href="#i-tag"/></svg></span><div><div class="rt">Por pieza</div><div class="rd">$120 por cada pieza con precio final mayor a $500</div></div></div>
+          <div class="rule" style="grid-template-columns:36px 1fr"><span class="ri" aria-hidden="true"><svg class="icon sm"><use href="#i-gift"/></svg></span><div><div class="rt">Envío gratis desde $2,500</div><div class="rd">Si el pedido llega a $2,500, la tienda paga todo el envío</div></div></div>
+          <div class="max-note"><svg class="icon sm" aria-hidden="true"><use href="#i-info"/></svg><span>Se da el apoyo más alto; nunca se suman.</span></div>
+        </div>
+        <dl class="kv"><dt>Aplica a</dt><dd>Paquetería y recargo de reparto propio</dd><dt>Tope por pedido</dt><dd class="muted">Sin tope</dd><dt>Chatbot pasa a una persona</dt><dd class="muted">Nunca</dd></dl>
+        <p class="note"><svg class="icon xs" aria-hidden="true"><use href="#i-flask"/></svg>«Prueba con un pedido» y el historial siguen visibles.</p>
+      </div>
+      <div class="section stack g16">
+        <div class="tabs" role="tablist" aria-label="Secciones de envíos"><button role="tab" aria-selected="true" type="button">Cajas</button><button role="tab" aria-selected="false" type="button">Origen</button><button role="tab" aria-selected="false" type="button">Horario</button></div>
+        <p class="small muted">Sin «Ver apoyo de envío»: la pestaña no aparece y <code>?tab=apoyo</code> abre la primera visible (como hoy con Zonas y Proveedores). En el punto de venta la cajera sigue viendo el apoyo calculado en cada pedido, porque viene con la cotización.</p>
+      </div>
+    </div>
+  </section>
+</main>

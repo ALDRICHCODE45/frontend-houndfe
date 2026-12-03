@@ -1,0 +1,133 @@
+<!-- title: Reporte · Apoyo de envío otorgado -->
+<style>
+.rtool{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.figs{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.figc{padding:16px 20px;display:grid;gap:2px}
+.figc .k{font-size:13px;color:var(--hf-muted)}
+.figc .v{font-size:28px;font-weight:600;color:var(--hf-heading);letter-spacing:-0.02em;font-variant-numeric:tabular-nums}
+.figc .s{font-size:12px;color:var(--hf-muted)}
+.chartwrap{padding:16px 20px;display:grid;gap:10px}
+.chart svg{display:block;width:100%;height:220px}
+.chart .gl{stroke:var(--hf-border);stroke-width:1}
+.chart .b{fill:var(--hf-action)}
+.chart .b.we{fill:color-mix(in srgb,var(--hf-action) 55%,var(--hf-surface))}
+.chart text{fill:var(--hf-muted);font-size:11px;font-family:var(--hf-font)}
+.legend{display:flex;gap:16px;font-size:12px;color:var(--hf-muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.hbar{height:8px;border-radius:999px;background:var(--hf-surface-muted);overflow:hidden;min-width:120px}
+.hbar > span{display:block;height:100%;background:var(--hf-action);border-radius:999px}
+tfoot td{height:40px;padding:0 12px;background:var(--table-head);font-size:13px;font-weight:600;border-top:1px solid var(--hf-border)}
+.tscroll{max-height:330px;overflow:auto}
+</style>
+<main class="board">
+  <header class="board-head">
+    <h1>Reporte · Apoyo de envío otorgado</h1>
+    <p>Cuánto apoyo de envío dio la tienda en un periodo, agrupado por día, canal (punto de venta, chatbot) o regla (incluye los ajustes de gerente). Responde «¿cuánto nos cuesta la política?» y «¿qué regla pesa más?». Cada pedido cuenta con la versión de la política con la que se cotizó.</p>
+    <div class="tradeoff">
+      <div><b>Gana</b>Una sola pantalla con tres totales que sí deciden algo (total, pedidos con apoyo, promedio), una gráfica simple y la tabla con las mismas cifras, que es la versión accesible de la gráfica.</div>
+      <div><b>Pierde</b>No cruza canal × regla a la vez (el endpoint agrupa por una sola dimensión) ni compara contra el periodo anterior; para eso habría que pedirlo dos veces.</div>
+    </div>
+  </header>
+
+  <section class="frame" aria-labelledby="r1">
+    <div class="cap"><span class="n">1</span><h2 id="r1">Por día · últimos 30 días</h2><span class="spec">S9 · GET /shipping/support-policy/report?from&amp;to&amp;groupBy=day</span>
+      <p>Periodo con atajos y rango personalizado; «Agrupar por» como control segmentado. Gráfica de barras por día (fines de semana en tono claro, con leyenda) y la tabla debajo con su fila de totales.</p></div>
+    <div class="app tall">
+      <!--SIDE:reportes-->
+      <div class="col">
+        <div class="topbar"><nav class="crumbs" aria-label="Ruta"><span>Reportes</span><svg class="icon xs" aria-hidden="true"><use href="#i-chev-r"/></svg><span aria-current="page">Apoyo de envío</span></nav><span class="spacer"></span></div>
+        <div class="scroll"><div class="page">
+          <div class="phead"><h1 class="page-title">Apoyo de envío otorgado</h1><p class="page-sub">Lo que la tienda pagó del envío en pedidos cobrados del punto de venta y del chatbot.</p></div>
+          <div class="rtool">
+            <div class="chips" data-single role="group" aria-label="Periodo"><button class="chip" type="button" aria-pressed="false">Hoy</button><button class="chip" type="button" aria-pressed="false">7 días</button><button class="chip" type="button" aria-pressed="true">30 días</button><button class="chip" type="button" aria-pressed="false">Este mes</button></div>
+            <div class="ctl" style="width:auto"><svg class="icon sm muted" aria-hidden="true"><use href="#i-cal"/></svg>2 nov – 1 dic 2026</div>
+            <span class="grow"></span>
+            <span class="small muted" id="r1-g">Agrupar por</span>
+            <div class="seg" role="group" aria-labelledby="r1-g"><button type="button" aria-pressed="true">Día</button><button type="button" aria-pressed="false">Canal</button><button type="button" aria-pressed="false">Regla</button></div>
+          </div>
+          <div class="figs">
+            <div class="surface figc"><span class="k">Apoyo otorgado</span><span class="v">$38,460.00</span><span class="s">en 30 días</span></div>
+            <div class="surface figc"><span class="k">Pedidos con apoyo</span><span class="v">214</span><span class="s">de 251 pedidos con envío</span></div>
+            <div class="surface figc"><span class="k">Promedio por pedido</span><span class="v">$179.72</span><span class="s">solo pedidos con apoyo</span></div>
+          </div>
+          <div class="surface chartwrap">
+            <div class="row"><h2 style="font-size:16px" class="grow" id="r1-c">Apoyo por día</h2><div class="legend" aria-hidden="true"><span><i style="background:var(--hf-action)"></i>Entre semana</span><span><i style="background:color-mix(in srgb,var(--hf-action) 55%,var(--hf-surface))"></i>Sábado y domingo</span></div></div>
+            <div class="chart" id="chart" role="img" aria-label="Barras del apoyo por día, del 2 nov al 1 dic 2026; el día más alto fue el 20 nov con $1,844.84. Las cifras están en la tabla de abajo."></div>
+          </div>
+          <div class="surface" style="overflow:hidden">
+            <div class="tscroll">
+              <table class="dtable" aria-labelledby="r1-c">
+                <thead><tr><th>Día</th><th class="num" style="width:180px">Pedidos con apoyo</th><th class="num" style="width:200px">Apoyo otorgado</th><th class="num" style="width:200px">Promedio</th></tr></thead>
+                <tbody id="rows"></tbody>
+                <tfoot><tr><td>Total del periodo</td><td class="num">214</td><td class="num">$38,460.00</td><td class="num">$179.72</td></tr></tfoot>
+              </table>
+            </div>
+          </div>
+        </div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="frame" aria-labelledby="r2">
+    <div class="cap"><span class="n">2</span><h2 id="r2">Por canal y por regla</h2><span class="spec">S9 · groupBy=channel · groupBy=rule</span>
+      <p>Con pocas filas la gráfica se vuelve una barra por fila dentro de la misma tabla. «Por regla» incluye los ajustes de gerente como su propia fila y dice desde qué versión existe cada regla.</p></div>
+    <div class="duo">
+      <div class="surface" style="overflow:hidden">
+        <div class="toolbar"><h3 style="font-size:15px" class="grow">Por canal</h3><span class="small muted">2 nov – 1 dic 2026</span></div>
+        <table class="ptable" style="font-size:14px">
+          <thead><tr><th>Canal</th><th class="num">Pedidos</th><th class="num">Apoyo</th><th style="width:150px"><span class="sr">Parte del total</span></th></tr></thead>
+          <tbody>
+            <tr><td><span class="row"><svg class="icon sm muted" aria-hidden="true"><use href="#i-store"/></svg><b style="color:var(--hf-heading)">Punto de venta</b></span></td><td class="num">162</td><td class="num">$29,140.00</td><td><div class="row"><div class="hbar grow"><span style="width:75.8%"></span></div><span class="xsmall muted fig">76 %</span></div></td></tr>
+            <tr><td><span class="row"><svg class="icon sm muted" aria-hidden="true"><use href="#i-bot"/></svg><b style="color:var(--hf-heading)">Chatbot</b></span></td><td class="num">52</td><td class="num">$9,320.00</td><td><div class="row"><div class="hbar grow"><span style="width:24.2%"></span></div><span class="xsmall muted fig">24 %</span></div></td></tr>
+          </tbody>
+          <tfoot><tr><td>Total</td><td class="num">214</td><td class="num">$38,460.00</td><td></td></tr></tfoot>
+        </table>
+      </div>
+      <div class="surface" style="overflow:hidden">
+        <div class="toolbar"><h3 style="font-size:15px" class="grow">Por regla</h3><span class="small muted">2 nov – 1 dic 2026</span></div>
+        <table class="ptable" style="font-size:14px">
+          <thead><tr><th>Regla que dio el apoyo</th><th class="num">Pedidos</th><th class="num">Apoyo</th><th style="width:150px"><span class="sr">Parte del total</span></th></tr></thead>
+          <tbody>
+            <tr><td><b style="color:var(--hf-heading)">Por pieza</b><div class="xsmall muted">$120 por pieza de más de $500 · v1 y v2</div></td><td class="num">168</td><td class="num">$24,960.00</td><td><div class="row"><div class="hbar grow"><span style="width:64.9%"></span></div><span class="xsmall muted fig">65 %</span></div></td></tr>
+            <tr><td><b style="color:var(--hf-heading)">Envío gratis desde $2,500</b><div class="xsmall muted">desde v2 · 18 nov</div></td><td class="num">31</td><td class="num">$7,820.50</td><td><div class="row"><div class="hbar grow"><span style="width:20.3%"></span></div><span class="xsmall muted fig">20 %</span></div></td></tr>
+            <tr><td><b style="color:var(--hf-heading)">Ajuste de gerente</b><div class="xsmall muted">atajos y montos con motivo</div></td><td class="num">15</td><td class="num">$5,679.50</td><td><div class="row"><div class="hbar grow"><span style="width:14.8%"></span></div><span class="xsmall muted fig">15 %</span></div></td></tr>
+          </tbody>
+          <tfoot><tr><td>Total</td><td class="num">214</td><td class="num">$38,460.00</td><td></td></tr></tfoot>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="frame" aria-labelledby="r3">
+    <div class="cap"><span class="n">3</span><h2 id="r3">Estados</h2><span class="spec">S9 · S6</span>
+      <p>Cargando conserva el espacio de totales y tabla; vacío dice que no hubo apoyo en el periodo (no que falló) y ofrece ampliar el periodo; error dice qué falló y que reintentar es seguro; sin «Ver apoyo de envío», candado.</p></div>
+    <div class="duo">
+      <div class="surface stack g16" style="padding:20px" aria-busy="true" aria-label="Cargando reporte">
+        <div class="figs"><div class="figc"><span class="sk" style="width:60%"></span><span class="sk" style="height:28px;width:80%;margin-top:8px"></span></div><div class="figc"><span class="sk" style="width:60%"></span><span class="sk" style="height:28px;width:50%;margin-top:8px"></span></div><div class="figc"><span class="sk" style="width:60%"></span><span class="sk" style="height:28px;width:70%;margin-top:8px"></span></div></div>
+        <span class="sk" style="height:160px;border-radius:8px"></span>
+        <p class="small muted" role="status">Cargando el apoyo del 2 nov al 1 dic…</p>
+      </div>
+      <div class="surface"><div class="empty"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg><h3>Sin apoyo de envío en este periodo</h3><p>Hoy, 2 dic 2026, aún no hay pedidos con apoyo. Los totales en $0.00 son reales, no un error.</p><button class="btn btn-outline" type="button">Ver últimos 30 días</button></div></div>
+      <div class="empty error" role="alert"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><h3>No pudimos cargar el reporte</h3><p>El servidor no respondió. No se cambió nada; puedes reintentar sin riesgo.</p><button class="btn btn-outline" type="button"><svg class="icon sm" aria-hidden="true"><use href="#i-refresh"/></svg>Reintentar</button></div>
+      <div class="surface"><div class="empty"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><h3>No tienes acceso a este reporte</h3><p>Necesitas el permiso «Ver apoyo de envío». Pídeselo a quien administra los permisos de tu tienda.</p></div></div>
+    </div>
+  </section>
+</main>
+<script>
+(() => {
+  const v = [1105.75,927.62,1442.57,846.88,1787.54,1550.95,832.01,1294.81,810.9,1218.83,844.22,1168.7,1632.73,1623.72,899.77,1002.17,1418.37,1748.17,1844.84,1594.03,1777.56,820.26,1656.27,1070.51,920.83,1206.34,1471.42,1612.67,958.39,1371.17];
+  const o = [6,5,8,5,10,9,5,7,5,7,5,7,9,9,5,6,8,10,10,9,10,5,9,6,5,7,8,9,5,5];
+  const dows = ['dom','lun','mar','mié','jue','vie','sáb'];
+  const money = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const start = new Date(2026, 10, 2);
+  const days = v.map((_, i) => { const d = new Date(start); d.setDate(d.getDate() + i); return d; });
+  const label = (d) => `${dows[d.getDay()]} ${d.getDate()} ${d.getMonth() === 10 ? 'nov' : 'dic'}`;
+  const W = 1200, H = 220, pl = 52, pb = 24, pt = 8, max = 2000;
+  const bw = (W - pl) / v.length;
+  let s = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true" focusable="false">`;
+  [0, 500, 1000, 1500, 2000].forEach((t) => { const y = pt + (H - pt - pb) * (1 - t / max); s += `<line class="gl" x1="${pl}" x2="${W}" y1="${y}" y2="${y}"/><text x="${pl - 8}" y="${y + 4}" text-anchor="end">$${t.toLocaleString('en-US')}</text>`; });
+  v.forEach((n, i) => { const h = (H - pt - pb) * n / max; const x = pl + i * bw + 4; const we = [0, 6].includes(days[i].getDay()); s += `<rect class="b${we ? ' we' : ''}" x="${x}" y="${H - pb - h}" width="${bw - 8}" height="${h}" rx="2"/>`; if (i % 3 === 0) s += `<text x="${x + (bw - 8) / 2}" y="${H - 6}" text-anchor="middle">${days[i].getDate()} ${days[i].getMonth() === 10 ? 'nov' : 'dic'}</text>`; });
+  document.getElementById('chart').innerHTML = s + '</svg>';
+  document.getElementById('rows').innerHTML = v.map((n, i) => `<tr><td><span class="p">${label(days[i])}</span></td><td class="num">${o[i]}</td><td class="num">${money(n)}</td><td class="num">${money(n / o[i])}</td></tr>`).reverse().join('');
+})();
+</script>
