@@ -59,4 +59,15 @@ describe('supportPolicyApi (handoff 40)', () => {
     await expect(supportPolicyApi.preview(body, signal)).resolves.toEqual(result)
     expect(http.post).toHaveBeenCalledWith('/shipping/support-policy/preview', body, { signal })
   })
+
+  it('reads the report with from (inclusive), to (exclusive) and groupBy (§8)', async () => {
+    const report = { from: '2026-12-01', to: '2026-12-02', groupBy: 'channel', groups: [], totals: {} }
+    vi.mocked(http.get).mockResolvedValue({ data: report })
+    const signal = new AbortController().signal
+    await expect(supportPolicyApi.report({ from: '2026-12-01', to: '2026-12-02', groupBy: 'channel' }, signal)).resolves.toEqual(report)
+    expect(http.get).toHaveBeenCalledWith('/shipping/support-policy/report', {
+      params: { from: '2026-12-01', to: '2026-12-02', groupBy: 'channel' },
+      signal,
+    })
+  })
 })

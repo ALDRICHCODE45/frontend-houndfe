@@ -189,6 +189,14 @@ describe('ShippingSettingsView (S2)', () => {
     expect(manager.wrapper.get('[data-panel="support"]').attributes('data-can-manage')).toBe('true')
   })
 
+  it('Apoyo de envío offers «Configuración | Reporte» and opens on the policy (T4)', async () => {
+    holder.grants = [...holder.grants, 'read:ShippingSupport']
+    const { wrapper } = await setup('apoyo')
+    const panel = wrapper.get('[role="tabpanel"]')
+    expect(panel.findAll('[role="radio"]').map((item) => item.text())).toEqual(['Configuración', 'Reporte'])
+    expect(panel.get('[data-panel="support"]').attributes('data-tenant')).toBe('t-1')
+  })
+
   it('manage:ShippingSupport alone (without an explicit read) still opens the tab', async () => {
     holder.grants = ['read:ShippingSettings', 'manage:ShippingSupport']
     const { wrapper } = await setup('apoyo')

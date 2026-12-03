@@ -4,7 +4,8 @@
  * Cajas / Origen / Horario / Proveedores / Apoyo de envío, the active one in
  * `?tab=`. Zonas needs read:DeliveryZone; edits in Cajas, Origen and Horario
  * need update:ShippingSettings. Apoyo de envío (ODD shipping-support-policy T2)
- * needs read:ShippingSupport and is editable with manage:ShippingSupport.
+ * needs read:ShippingSupport and is editable with manage:ShippingSupport; it
+ * holds «Configuración | Reporte» (T4, SupportPolicyTab).
  * Leaving a tab with unsaved changes asks first.
  */
 import { computed, shallowRef } from 'vue'
@@ -17,7 +18,7 @@ import OpeningHoursPanel from '../components/OpeningHoursPanel.vue'
 import ShippingBoxesPanel from '../components/ShippingBoxesPanel.vue'
 import ShippingOriginPanel from '../components/ShippingOriginPanel.vue'
 import ShippingProvidersPanel from '@/features/shipping/shipping-providers/components/ShippingProvidersPanel.vue'
-import SupportPolicyPanel from '@/features/shipping/support-policy/components/SupportPolicyPanel.vue'
+import SupportPolicyTab from '@/features/shipping/support-policy/components/SupportPolicyTab.vue'
 import { resolveShippingTab, visibleShippingTabs, type ShippingTabKey } from '../utils/shippingTabs'
 
 const route = useRoute()
@@ -83,7 +84,7 @@ async function setTab(key: ShippingTabKey) {
         @dirty="dirty = $event"
       />
       <ShippingProvidersPanel v-else-if="activeTab === 'proveedores'" :can-update-origin="canUpdate" @open-origin="setTab('origen')" />
-      <SupportPolicyPanel
+      <SupportPolicyTab
         v-else-if="activeTab === 'apoyo'"
         :tenant-id="tenantId"
         :can-manage="canManageSupport"

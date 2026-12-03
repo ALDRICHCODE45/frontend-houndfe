@@ -95,3 +95,38 @@ export interface SupportPreviewResult {
 }
 
 export type SupportPolicyInvalidRule = 'EMPTY' | 'NONE_NOT_ALONE' | 'DUPLICATE_TYPE' | 'OUT_OF_RANGE' | 'NEGATIVE' | 'REQUIRED'
+
+/** GET /shipping/support-policy/report (handoff 40 §8). */
+export type SupportReportGroupBy = 'day' | 'channel' | 'rule'
+
+export type SupportReportRuleKey = SupportRuleKind | 'NO_SUPPORT' | 'LEGACY' | 'MANUAL_ADJUSTMENT'
+export type SupportReportChannelKey = 'POS' | 'CHATBOT'
+
+/** `from` inclusive, `to` exclusive: local `YYYY-MM-DD` dates in America/Mexico_City, at most 366 days. */
+export interface SupportReportQuery {
+  from: string
+  to: string
+  groupBy: SupportReportGroupBy
+}
+
+export interface SupportReportAmounts {
+  orders: number
+  costCents: number
+  supportCents: number
+  chargedCents: number
+  manualAdjustmentCents: number
+}
+
+/** `key`: a local date (day), a channel or a rule key. Groups are dense: zeros included. */
+export interface SupportReportGroup extends SupportReportAmounts {
+  key: string
+}
+
+export interface SupportReport {
+  from: string
+  to: string
+  groupBy: SupportReportGroupBy
+  timeZone: string
+  groups: SupportReportGroup[]
+  totals: SupportReportAmounts
+}

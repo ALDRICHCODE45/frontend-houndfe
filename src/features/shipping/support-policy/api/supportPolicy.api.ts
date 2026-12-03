@@ -1,4 +1,4 @@
-// supportPolicy.api.ts — /shipping/support-policy (handoff 40, slice 1). The
+// supportPolicy.api.ts — /shipping/support-policy (handoff 40, slices 1 and 3). The
 // tenant comes from the session; bodies go out as built by utils/policyDraft.
 
 import { http } from '@/core/shared/api/http'
@@ -9,6 +9,8 @@ import type {
   SupportPolicyView,
   SupportPreviewBody,
   SupportPreviewResult,
+  SupportReport,
+  SupportReportQuery,
 } from '../interfaces/support-policy.types'
 
 const BASE = '/shipping/support-policy'
@@ -37,4 +39,13 @@ async function preview(body: SupportPreviewBody, signal?: AbortSignal): Promise<
   return data
 }
 
-export const supportPolicyApi = { getPolicy, publish, listVersions, preview }
+/** Support granted in `[from, to)` (CDMX dates), grouped by day, channel or rule (§8). */
+async function report(query: SupportReportQuery, signal?: AbortSignal): Promise<SupportReport> {
+  const { data } = await http.get<SupportReport>(`${BASE}/report`, {
+    params: { from: query.from, to: query.to, groupBy: query.groupBy },
+    signal,
+  })
+  return data
+}
+
+export const supportPolicyApi = { getPolicy, publish, listVersions, preview, report }
