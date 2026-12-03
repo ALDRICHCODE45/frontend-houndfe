@@ -28,6 +28,22 @@ describe('refundSummary (handoff 39 §1.1, §6)', () => {
     expect(summary.note).toContain('pendiente')
   })
 
+  // L42: the EP DELETE returned no daysRemaining (CANCEL_REQUESTED → CANCELLED by the poller).
+  it('Envíos Perros PENDING without daysRemaining: pending with no deadline, in review and once cancelled', () => {
+    for (const status of ['CANCEL_REQUESTED', 'CANCELLED']) {
+      for (const refund of [
+        { status: 'PENDING', refundedCents: null },
+        { status: 'PENDING', refundedCents: null, daysRemaining: null },
+      ] as const) {
+        const summary = refundSummary({ provider: 'ENVIOS_PERROS', status, refund })!
+        expect(summary.title).toBe('Reembolso al saldo de Envíos Perros pendiente')
+        expect(summary.tone).toBe('warning')
+        expect(summary.note).toContain('no avisa cuándo')
+        expect(summary.note).not.toMatch(/llega|hoy|~\d/)
+      }
+    }
+  })
+
   it('PENDING on a Skydropx cancel in review says the provider is reviewing it', () => {
     const summary = refundSummary({ provider: 'SKYDROPX', status: 'CANCEL_REQUESTED', refund: { status: 'PENDING', refundedCents: null } })!
     expect(summary.title).toBe('Reembolso al saldo de Skydropx pendiente')

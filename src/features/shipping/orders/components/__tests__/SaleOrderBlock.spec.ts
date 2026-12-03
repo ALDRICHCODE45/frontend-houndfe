@@ -436,6 +436,21 @@ describe('SaleOrderBlock — labels', () => {
     expect(manager.get('[data-testid="reconcile-dialog-stub"]').attributes('data-open')).toBe('true')
   })
 
+  // L42: EP went CANCEL_REQUESTED → CANCELLED by the poller 55 s later; the open screen must follow.
+  it('CANCEL_REQUESTED refreshes the sale every 60 s (same refetch as LABEL_PENDING); CANCELLED stops it', () => {
+    const requested = {
+      ...purchasedShipment, status: 'CANCEL_REQUESTED', refund: { status: 'PENDING', refundedCents: null },
+      cancellation: { reason: 'Cliente canceló', userId: 'u', requestedAt: '2026-12-01T18:00:00Z', cancelledAt: null },
+    }
+    labelPending.calls = []
+    mountBlock({ sale: sale({ ...carrierOrder, shipments: [requested], actions: ['refresh_tracking'] }, { debtCents: 0 }) })
+    expect(labelPending.calls[labelPending.calls.length - 1]).toEqual({ saleId: 'sale-1', active: true })
+
+    labelPending.calls = []
+    mountBlock({ sale: sale({ ...carrierOrder, shipments: [{ ...requested, status: 'CANCELLED' }], actions: [] }, { debtCents: 0 }) })
+    expect(labelPending.calls[labelPending.calls.length - 1]).toEqual({ saleId: 'sale-1', active: false })
+  })
+
   it('regression: a real uncertain purchase does not poll the sale', () => {
     const unknown = { ...purchasedShipment, status: 'PURCHASE_UNKNOWN', trackingNumber: null, labelAvailable: false, insurance: null }
     labelPending.calls = []
@@ -499,6 +514,33 @@ describe('SaleOrderBlock — tracking', () => {
     expect(items[2]!.text()).toContain('30 nov, 17:12')
     expect(wrapper.get('[data-testid="order-shipment"]').text()).toContain('En tránsito')
     expect(wrapper.get('[data-testid="order-delivery-status"]').text()).toContain('En tránsito')
+  })
+
+  // L41/L42: the EP cancel no longer reads «Cancelación solicitada» twice.
+  it('cancel events read as distinguishable rows; the SYSTEM text is the title and the status stays as a badge', () => {
+    const cancelled = {
+      ...purchasedShipment, status: 'CANCELLED', refund: { status: 'PENDING', refundedCents: null },
+      cancellation: { reason: 'Cliente canceló', userId: 'u', requestedAt: '2026-12-01T18:10:36Z', cancelledAt: '2026-12-01T18:10:37Z' },
+      events: [
+        { status: 'CANCEL_REQUESTED', description: 'Cancelación solicitada', location: null, occurredAt: '2026-12-01T18:10:36Z', source: 'SYSTEM' },
+        { status: 'CANCELLED', description: 'El envío ha sido cancelado', location: null, occurredAt: '2026-12-01T18:10:37Z', source: 'POLL' },
+        { status: 'CANCEL_REQUESTED', description: 'Cancelación en revisión del proveedor', location: null, occurredAt: '2026-12-01T18:10:37Z', source: 'SYSTEM' },
+      ],
+    }
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipments: [cancelled], actions: [] }, { debtCents: 0 }) })
+    const items = wrapper.findAll('[data-testid="tracking-event"]')
+    expect(items.map((item) => item.get('.order-shipment__event').text())).toEqual([
+      'Cancelada',
+      'Cancelación en revisión del proveedor',
+      'Cancelación solicitada',
+    ])
+    expect(items[0]!.text()).toContain('El envío ha sido cancelado')
+    expect(items[0]!.find('[data-testid="tracking-event-badge"]').exists()).toBe(false)
+    const badge = items[1]!.get('[data-testid="tracking-event-badge"]')
+    expect(badge.text()).toBe('Cancelación solicitada')
+    expect(badge.attributes('data-tone')).toBe('warning')
+    expect(items[2]!.find('[data-testid="tracking-event-badge"]').exists()).toBe(false)
+    expect(items[2]!.findAll('.order-shipment__where')).toHaveLength(0)
   })
 
   it('shows the estimated delivery (sale estimatedDeliveryAt) and the last check time', () => {

@@ -215,6 +215,15 @@ export interface TrackingTimelineEntry {
   label: string
   /** The provider text; `null` when it only repeats the label. */
   description: string | null
+  /**
+   * The row title: the status label, or the event text when the label alone would not tell the row
+   * apart (a SYSTEM text that says more than the status, or an adjacent event with the same label).
+   */
+  title: string
+  /** The status (event label + badge tone) when the title is the event text; `null` otherwise. */
+  badge: ShipmentBadge | null
+  /** Text shown below the title (`description` unless it already is the title). */
+  detail: string | null
   location: string | null
   when: string | null
   /** The newest event. */
@@ -237,14 +246,22 @@ export function trackingTimeline(
       if (a.time === null || b.time === null) return a.time === b.time ? a.index - b.index : a.time === null ? 1 : -1
       return b.time - a.time || a.index - b.index
     })
+  const labels = sorted.map(({ event }) => shipmentStatusLabel(event.status))
   return sorted.map(({ event, index }, position) => {
-    const label = shipmentStatusLabel(event.status)
-    const description = event.description?.trim() || null
+    const label = labels[position]!
+    const text = event.description?.trim() || null
+    const description = text && text.toLowerCase() !== label.toLowerCase() ? text : null
+    // L41/L42: two events of one status (e.g. the cancel request and its 202 review) must not read alike.
+    const sameLabelNext = labels[position - 1] === label || labels[position + 1] === label
+    const titled = !!description && (event.source === 'SYSTEM' || sameLabelNext)
     return {
       key: `${event.occurredAt ?? 'none'}-${index}`,
       status: event.status,
       label,
-      description: description && description.toLowerCase() !== label.toLowerCase() ? description : null,
+      description,
+      title: titled ? description! : label,
+      badge: titled ? { label, tone: shipmentStatusBadge(event.status).tone } : null,
+      detail: titled ? null : description,
       location: event.location?.trim() || null,
       when: trackingDateTime(event.occurredAt, now),
       current: position === 0,

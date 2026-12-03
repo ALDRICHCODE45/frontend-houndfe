@@ -210,6 +210,61 @@ describe('trackingTimeline', () => {
     expect(timeline[1]).toMatchObject({ description: 'Sin hora', when: null })
   })
 
+  // L41/L42 (EP live cancel): two CANCEL_REQUESTED events with different SYSTEM texts plus the POLL
+  // CANCELLED read as distinguishable rows; the status stays as a badge with its tone.
+  it('a SYSTEM event whose text differs from the status label is titled by its text, keeping the status badge', () => {
+    const cancel = [
+      { status: 'CANCEL_REQUESTED', description: 'Cancelación solicitada', location: null, occurredAt: '2026-12-03T00:10:36Z', source: 'SYSTEM' },
+      { status: 'CANCELLED', description: 'El envío ha sido cancelado', location: null, occurredAt: '2026-12-03T00:10:37Z', source: 'POLL' },
+      { status: 'CANCEL_REQUESTED', description: 'Cancelación en revisión del proveedor', location: null, occurredAt: '2026-12-03T00:10:37Z', source: 'SYSTEM' },
+    ]
+    const timeline = trackingTimeline(cancel, now)
+    // Strictly newest first; same time keeps the backend order.
+    expect(timeline.map((entry) => entry.title)).toEqual(['Cancelada', 'Cancelación en revisión del proveedor', 'Cancelación solicitada'])
+    expect(new Set(timeline.map((entry) => entry.title)).size).toBe(3)
+    // A movement keeps its status title and the provider text below.
+    expect(timeline[0]).toMatchObject({ status: 'CANCELLED', badge: null, detail: 'El envío ha sido cancelado', current: true })
+    // The SYSTEM text is the title; the status is still told by the badge (with its tone), not repeated below.
+    expect(timeline[1]).toMatchObject({ status: 'CANCEL_REQUESTED', badge: { label: 'Cancelación solicitada', tone: 'warning' }, detail: null })
+    // A description that repeats the label is not duplicated.
+    expect(timeline[2]).toMatchObject({ title: 'Cancelación solicitada', badge: null, detail: null, description: null })
+  })
+
+  it('adjacent events with the same status label are titled by their own texts', () => {
+    const timeline = trackingTimeline(events, now)
+    expect(timeline.map((entry) => entry.title)).toEqual(['Llegó al centro de distribución', 'Recolectado', 'Guía generada'])
+    expect(timeline[0]).toMatchObject({ badge: { label: 'En tránsito', tone: 'info' }, detail: null, location: 'Querétaro, QRO' })
+    expect(timeline[1]).toMatchObject({ badge: { label: 'En tránsito', tone: 'info' }, detail: null })
+    expect(timeline[2]).toMatchObject({ badge: null, detail: null })
+  })
+
+  it('an adjacent same-label event without its own text keeps the status title', () => {
+    const timeline = trackingTimeline(
+      [
+        { status: 'IN_TRANSIT', description: null, location: null, occurredAt: '2026-12-02T10:00:00Z', source: 'POLL' },
+        { status: 'IN_TRANSIT', description: 'Salió de la sucursal', location: null, occurredAt: '2026-12-02T11:00:00Z', source: 'POLL' },
+        { status: 'EXCEPTION', description: 'Domicilio no encontrado', location: null, occurredAt: '2026-12-02T12:00:00Z', source: 'POLL' },
+      ],
+      now,
+    )
+    expect(timeline.map((entry) => entry.title)).toEqual(['Incidencia', 'Salió de la sucursal', 'En tránsito'])
+    expect(timeline[0]).toMatchObject({ badge: null, detail: 'Domicilio no encontrado', description: 'Domicilio no encontrado', alert: true })
+    expect(timeline[2]).toMatchObject({ badge: null, detail: null })
+  })
+
+  it('same occurredAt keeps the backend order (stable tiebreak)', () => {
+    const at = '2026-12-02T12:00:00Z'
+    const timeline = trackingTimeline(
+      [
+        { status: 'PURCHASED', description: 'A', location: null, occurredAt: at, source: 'POLL' },
+        { status: 'IN_TRANSIT', description: 'B', location: null, occurredAt: '2026-12-02T13:00:00Z', source: 'POLL' },
+        { status: 'DELIVERED', description: 'C', location: null, occurredAt: at, source: 'POLL' },
+      ],
+      now,
+    )
+    expect(timeline.map((entry) => entry.status)).toEqual(['IN_TRANSIT', 'PURCHASED', 'DELIVERED'])
+  })
+
   it('an empty or missing list is an empty timeline', () => {
     expect(trackingTimeline([], now)).toEqual([])
     expect(trackingTimeline(null, now)).toEqual([])

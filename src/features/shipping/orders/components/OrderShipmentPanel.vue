@@ -78,7 +78,12 @@ const failed = computed(() => props.shipment.status === 'FAILED')
 const labelPending = computed(() => isLabelPending(props.shipment))
 const pendingTitle = computed(() => labelPendingTitle(props.shipment.provider))
 const pendingCheckedAt = computed(() => relativeTimeText(props.shipment.lastTrackedAt))
-useLabelPendingRefresh(() => props.saleId || props.shipment.saleId, labelPending)
+/**
+ * L42: a cancel in review (CANCEL_REQUESTED) is resolved by the backend poller (EP took 55 s), so the
+ * open sale follows it with the same 60 s refetch as LABEL_PENDING. Only reads; stops on leaving it.
+ */
+const cancelInReview = computed(() => props.shipment.status === 'CANCEL_REQUESTED')
+useLabelPendingRefresh(() => props.saleId || props.shipment.saleId, () => labelPending.value || cancelInReview.value)
 const badge = computed(() => shipmentStatusBadge(props.shipment.status))
 const carrier = computed(() => shipmentCarrierText(props.shipment))
 const serviceText = computed(() => [props.shipment.carrier, props.shipment.service].filter(Boolean).join(' ') || carrier.value.carrier)
@@ -397,8 +402,15 @@ async function downloadPolicy() {
           >
             <span class="order-shipment__dot" aria-hidden="true" />
             <div class="min-w-0">
-              <p class="order-shipment__event">{{ entry.label }}</p>
-              <p v-if="entry.description" class="order-shipment__where">{{ entry.description }}</p>
+              <p class="order-shipment__event">{{ entry.title }}</p>
+              <StatusBadge
+                v-if="entry.badge"
+                v-bind="entry.badge"
+                aria-prefix="Estado del evento:"
+                class="order-shipment__event-badge"
+                data-testid="tracking-event-badge"
+              />
+              <p v-if="entry.detail" class="order-shipment__where">{{ entry.detail }}</p>
               <p v-if="entry.location" class="order-shipment__where">{{ entry.location }}</p>
             </div>
             <span v-if="entry.when" class="order-shipment__when">{{ entry.when }}</span>
@@ -509,6 +521,7 @@ async function downloadPolicy() {
 .order-shipment__timeline li { position: relative; display: grid; grid-template-columns: 20px 1fr auto; gap: 12px; padding-bottom: 14px; }
 .order-shipment__timeline li::before { content: ''; position: absolute; left: 9px; top: 20px; bottom: 0; width: 2px; background: var(--hf-border); }
 .order-shipment__timeline li:last-child { padding-bottom: 0; }
+.order-shipment__event-badge { margin-top: 4px; }
 .order-shipment__timeline li:last-child::before { display: none; }
 .order-shipment__dot { width: 20px; height: 20px; border-radius: 50%; background: var(--hf-surface); box-shadow: inset 0 0 0 2px var(--hf-border); }
 .order-shipment__timeline li[data-current='true'] .order-shipment__dot { box-shadow: inset 0 0 0 2px var(--hf-active), inset 0 0 0 6px var(--hf-surface), inset 0 0 0 10px var(--hf-active); }
