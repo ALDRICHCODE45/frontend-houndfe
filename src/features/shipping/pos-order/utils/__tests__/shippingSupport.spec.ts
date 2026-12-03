@@ -9,6 +9,7 @@ import {
   supportCapText,
   supportRuleLabel,
   supportRuleNote,
+  supportRowLabel,
 } from '../shippingSupport'
 
 describe('readShippingSupport (lenient)', () => {
@@ -133,5 +134,34 @@ describe('supportRuleNote', () => {
   it('out of scope keeps its own wording and a rule with support has no note', () => {
     expect(supportRuleNote({ type: 'PER_PIECE', amountCents: 0, applies: false }, null)).toBe('No aplica a esta entrega')
     expect(supportRuleNote({ type: 'PER_PIECE', amountCents: 12000, applies: true }, 64500)).toBeNull()
+  })
+})
+
+// Backend handoff 41 §1: each breakdown row now carries `rule` with the version's parameters
+// (null for quotes stored before). With it the POS names the rule as the owner wrote it.
+describe('breakdown rule parameters', () => {
+  const support = (rule: unknown, type = 'FREE_FROM_TOTAL', amountCents = 0) =>
+    readShippingSupport({ policyVersion: 2, breakdown: [{ type, amountCents, applies: true, rule }], winningRule: null })!.breakdown[0]!
+
+  it('decodes the rule and labels each type with its parameters', () => {
+    expect(supportRowLabel(support({ minOrderTotalCents: 150000 }))).toBe('Envío gratis desde $1,500')
+    expect(supportRowLabel(support({ amountCents: 12000, minUnitPriceCents: 50000, qualifyingUnits: 1 }, 'PER_PIECE', 12000))).toBe(
+      '$120 por pieza de más de $500',
+    )
+    expect(supportRowLabel(support({ percent: 50 }, 'PERCENT_OF_COST'))).toBe('50 % del envío')
+    expect(supportRowLabel(support({ amountCents: 5000 }, 'FIXED_PER_ORDER'))).toBe('Monto fijo de $50')
+  })
+
+  it('a quote without rule parameters keeps the generic label', () => {
+    expect(support(null).rule).toBeUndefined()
+    expect(supportRowLabel(support(null))).toBe('Envío gratis por total del pedido')
+    expect(supportRowLabel(support({ minOrderTotalCents: 'x' }))).toBe('Envío gratis por total del pedido')
+  })
+
+  it('per piece says how many pieces qualified', () => {
+    const row = support({ amountCents: 12000, minUnitPriceCents: 50000, qualifyingUnits: 2 }, 'PER_PIECE', 24000)
+    expect(supportRuleNote(row, null)).toBe('2 piezas × $120')
+    const none = support({ amountCents: 12000, minUnitPriceCents: 50000, qualifyingUnits: 0 }, 'PER_PIECE', 0)
+    expect(supportRuleNote(none, null)).toBe('No aplica: ninguna pieza de más de $500')
   })
 })

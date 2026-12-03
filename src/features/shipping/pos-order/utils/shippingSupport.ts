@@ -5,7 +5,8 @@
  * charged to the customer stays on top); after saving, the backend's value is what shows. Pure.
  */
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
-import type { ShippingChargePreset, ShippingSupport, SupportBreakdownItem } from '../interfaces/pos-order.types'
+import { formatMoneyShort } from '@/features/shipping/support-policy/utils/policyDraft'
+import type { ShippingChargePreset, ShippingSupport, SupportBreakdownItem, SupportRuleParams } from '../interfaces/pos-order.types'
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
@@ -14,11 +15,26 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 const numberOrNull = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
 const stringOrNull = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
 
+const RULE_PARAM_KEYS = ['amountCents', 'minUnitPriceCents', 'qualifyingUnits', 'minOrderTotalCents', 'percent'] as const
+
+/** Lenient: keeps only finite numeric parameters; `null` when there is none (old quotes). */
+function readRuleParams(value: unknown): SupportRuleParams | null {
+  const record = asRecord(value)
+  if (!record) return null
+  const params: SupportRuleParams = {}
+  for (const key of RULE_PARAM_KEYS) {
+    const number = numberOrNull(record[key])
+    if (number !== null) params[key] = number
+  }
+  return Object.keys(params).length ? params : null
+}
+
 function readBreakdownItem(value: unknown): SupportBreakdownItem[] {
   const record = asRecord(value)
   const amountCents = numberOrNull(record?.amountCents)
   if (!record || typeof record.type !== 'string' || amountCents === null) return []
-  return [{ type: record.type, amountCents, applies: record.applies !== false }]
+  const rule = readRuleParams(record.rule)
+  return [{ type: record.type, amountCents, applies: record.applies !== false, ...(rule ? { rule } : {}) }]
 }
 
 /**
@@ -51,14 +67,38 @@ export function supportRuleLabel(type: string): string {
 }
 
 /**
+ * The rule as the owner wrote it («Envío gratis desde $1,500») when the row carries its parameters;
+ * otherwise the generic label (quotes stored before handoff 41 §1 bring `rule: null`).
+ */
+export function supportRowLabel(row: Pick<SupportBreakdownItem, 'type' | 'rule'>): string {
+  const rule = row.rule
+  if (row.type === 'PER_PIECE' && rule?.amountCents != null && rule.minUnitPriceCents != null) {
+    return `${formatMoneyShort(rule.amountCents)} por pieza de más de ${formatMoneyShort(rule.minUnitPriceCents)}`
+  }
+  if (row.type === 'FREE_FROM_TOTAL' && rule?.minOrderTotalCents != null) {
+    return `Envío gratis desde ${formatMoneyShort(rule.minOrderTotalCents)}`
+  }
+  if (row.type === 'PERCENT_OF_COST' && rule?.percent != null) return `${rule.percent} % del envío`
+  if (row.type === 'FIXED_PER_ORDER' && rule?.amountCents != null) return `Monto fijo de ${formatMoneyShort(rule.amountCents)}`
+  return supportRuleLabel(row.type)
+}
+
+/**
  * Why a rule gives nothing, so a bare «$0.00» is never read as a threshold (owner live test).
  * `null` when the rule gives support.
  */
 export function supportRuleNote(
-  row: { type: string; amountCents: number; applies: boolean },
+  row: { type: string; amountCents: number; applies: boolean; rule?: SupportRuleParams | null },
   freeShippingRemainingCents: number | null | undefined,
 ): string | null {
   if (!row.applies) return 'No aplica a esta entrega'
+  const rule = row.rule
+  if (row.type === 'PER_PIECE' && rule?.qualifyingUnits != null && rule.amountCents != null && rule.minUnitPriceCents != null) {
+    if (rule.qualifyingUnits > 0) {
+      return `${rule.qualifyingUnits} ${rule.qualifyingUnits === 1 ? 'pieza' : 'piezas'} × ${formatMoneyShort(rule.amountCents)}`
+    }
+    return `No aplica: ninguna pieza de más de ${formatMoneyShort(rule.minUnitPriceCents)}`
+  }
   if (row.amountCents > 0) return null
   if (row.type === 'FREE_FROM_TOTAL' && freeShippingRemainingCents != null && freeShippingRemainingCents > 0) {
     return `No aplica: te faltan ${formatCentsMXN(freeShippingRemainingCents)}`

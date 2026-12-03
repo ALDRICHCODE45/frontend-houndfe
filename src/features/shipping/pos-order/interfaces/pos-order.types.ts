@@ -68,6 +68,17 @@ export interface SupportBreakdownItem {
   amountCents: number
   /** `false` when the policy does not cover this delivery (then the amount is informative). */
   applies: boolean
+  /** The version's parameters for this rule (handoff 41 §1); absent for quotes stored before. */
+  rule?: SupportRuleParams
+}
+
+/** Parameters of one rule as the policy version had them; any key may be missing. */
+export interface SupportRuleParams {
+  amountCents?: number
+  minUnitPriceCents?: number
+  qualifyingUnits?: number
+  minOrderTotalCents?: number
+  percent?: number
 }
 
 /**

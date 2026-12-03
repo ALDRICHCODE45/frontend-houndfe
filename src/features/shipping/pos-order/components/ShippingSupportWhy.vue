@@ -10,7 +10,7 @@
 import { computed, ref, useId } from 'vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import type { ShippingSupport } from '../interfaces/pos-order.types'
-import { supportCapText, supportRuleLabel, supportRuleNote } from '../utils/shippingSupport'
+import { supportCapText, supportRowLabel, supportRuleNote } from '../utils/shippingSupport'
 
 const props = defineProps<{ support: ShippingSupport }>()
 
@@ -57,7 +57,7 @@ const policyText = computed(() =>
           :data-winner="index === winnerIndex ? 'true' : undefined"
         >
           <span class="hf-support-why__label">
-            {{ supportRuleLabel(row.type) }}
+            {{ supportRowLabel(row) }}
             <span v-if="supportRuleNote(row, support.freeShippingRemainingCents)" class="hf-support-why__why">
               {{ supportRuleNote(row, support.freeShippingRemainingCents) }}
             </span>
