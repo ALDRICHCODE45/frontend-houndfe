@@ -1,0 +1,217 @@
+<!-- title: POS · Resumen con apoyo, aviso y ajuste -->
+<style>
+.rail{width:64px;flex-shrink:0;background:var(--hf-surface);border-right:1px solid var(--hf-border);display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 0}
+.rail .brand-mark{margin-bottom:10px}
+.rail a{width:44px;height:44px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;color:var(--hf-muted)}
+.rail a[aria-current="page"]{background:var(--hf-active-soft);color:var(--hf-active)}
+.ws{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;background:var(--hf-page)}
+.ws-h{display:flex;align-items:center;gap:12px;padding:14px 24px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.ws-h h2{font-size:18px;letter-spacing:-0.01em}
+.ws-b{flex:1;overflow:auto;padding:20px 24px 32px;display:grid;gap:16px;align-content:start}
+.ordsum{width:420px;flex-shrink:0;background:var(--hf-surface);border-left:1px solid var(--hf-border);display:flex;flex-direction:column;min-height:0}
+.ordsum .blk{padding:16px 20px;border-bottom:1px solid var(--hf-border);display:grid;gap:10px}
+.ordsum .blk h3{font-size:14px;display:flex;align-items:center;gap:8px}
+.ordsum .foot{margin-top:auto;padding:16px 20px;border-top:1px solid var(--hf-border);display:grid;gap:10px}
+.mini-items{display:grid;gap:4px;font-size:13px}
+.mini-items div{display:flex;gap:8px}
+.mini-items span:first-child{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.adj{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:600;color:var(--hf-action);background:none;border:0;padding:0;min-height:32px;cursor:pointer}
+.adj:disabled{color:var(--hf-muted);cursor:default}
+.why-list{display:grid;gap:6px;padding:10px 12px;border-radius:8px;background:var(--hf-page);font-size:12px}
+.why-list li{display:flex;gap:8px;align-items:baseline}
+.why-list li > span:first-child{flex:1;min-width:0}
+.why-list .w{font-weight:600;color:var(--hf-heading)}
+.why-list .na{color:var(--hf-muted)}
+.disc{display:inline-flex;align-items:center;gap:4px;border:0;background:none;padding:0;font-size:12px;font-weight:600;color:var(--hf-muted);cursor:pointer;min-height:28px}
+.disc .icon{transform:rotate(180deg)}
+.snip{background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;overflow:hidden}
+.snip .blk{padding:16px 20px;display:grid;gap:10px}
+.snip .blk + .blk{border-top:1px solid var(--hf-border)}
+.adjbox{display:grid;gap:12px;padding:16px;border:1px solid var(--hf-active);border-radius:12px;background:var(--hf-surface)}
+.presets{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.preset{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-control);background:var(--hf-surface);font-size:13px;font-weight:600;color:var(--hf-ink);cursor:pointer;text-align:left}
+.preset:hover{border-color:var(--hf-field-border)}
+.preset[aria-pressed="true"]{background:var(--hf-active-soft);border-color:var(--hf-active);color:var(--hf-active)}
+.preset[aria-disabled="true"]{background:var(--hf-page);color:var(--hf-muted);cursor:not-allowed}
+.preset .icon{color:currentColor}
+.res{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:10px 12px;border-radius:8px;background:var(--hf-page);font-size:13px}
+.res .v{text-align:right;font-variant-numeric:tabular-nums}
+.chat{display:grid;gap:10px;padding:16px;background:var(--hf-page)}
+.bub{max-width:86%;padding:10px 12px;border-radius:12px;font-size:14px;background:var(--hf-surface);border:1px solid var(--hf-border)}
+.bub.me{justify-self:end;background:var(--hf-active-soft);border-color:color-mix(in srgb,var(--hf-active) 30%,var(--hf-active-soft))}
+.bub small{display:block;font-size:12px;color:var(--hf-muted);margin-top:4px}
+</style>
+<main class="board">
+  <header class="board-head">
+    <h1>POS · Resumen con apoyo, aviso y ajuste</h1>
+    <p>Sobre la dirección B de «Pasar a pedido» (design/pos-orders-shipping/02). El bloque de envío del resumen dice <b>qué regla dio el apoyo</b> y por qué, si se topó, cuánto falta para envío gratis, y deja al gerente ajustar con atajos («Envío gratis», «% de apoyo», «Monto», «Volver al predeterminado») y motivo obligatorio. Los atajos los calcula el servidor.</p>
+    <div class="tradeoff">
+      <div><b>Gana</b>La cajera puede explicarle el cobro al cliente sin abrir nada: una línea «Apoyo · Por pieza» y el aviso de cuánto falta para envío gratis. El ajuste más común (envío gratis) es 1 clic + motivo, en el mismo resumen.</div>
+      <div><b>Pierde</b>Altura: el desglose abierto y el aviso empujan el seguro hacia abajo en pantallas de 768 px; por eso el desglose arranca cerrado y solo el aviso queda siempre visible.</div>
+    </div>
+  </header>
+
+  <section class="frame" aria-labelledby="p1">
+    <div class="cap"><span class="n">1</span><h2 id="p1">Pedido por paquetería: desglose del apoyo y aviso de envío gratis</h2><span class="spec">S3 · S8 · S10 · quote option support {policyVersion, breakdown, freeShippingRemainingCents}</span>
+      <p>Mismo pedido que en 02 ($2,026.00, Estafeta $176.80). «Por qué» abre el desglose: cada regla con su resultado, la ganadora marcada y la versión de la política. El aviso aparece solo si existe una regla de envío gratis y aún no se alcanza.</p></div>
+    <div class="app" style="width:1360px">
+      <nav class="rail" aria-label="Navegación principal (colapsada)">
+        <span class="brand-mark" aria-hidden="true"><svg class="icon sm"><use href="#i-store"/></svg></span>
+        <a href="#" aria-current="page" aria-label="Venta"><svg class="icon"><use href="#i-sale"/></svg></a>
+        <a href="#" aria-label="Pedidos"><svg class="icon"><use href="#i-truck"/></svg></a>
+        <a href="#" aria-label="Cotizaciones"><svg class="icon"><use href="#i-file"/></svg></a>
+        <a href="#" aria-label="Clientes"><svg class="icon"><use href="#i-users"/></svg></a>
+      </nav>
+      <section class="ws" aria-labelledby="p1t">
+        <div class="ws-h"><button class="btn btn-ghost btn-sm" type="button"><svg class="icon sm" aria-hidden="true"><use href="#i-chev-l"/></svg>Volver a la venta</button><h2 id="p1t">Pedido · Venta 3</h2><span class="grow"></span><span class="small muted">Mariana López Ortega · 4 artículos</span></div>
+        <div class="ws-b">
+          <div class="rcards h" role="radiogroup" aria-label="Método de entrega">
+            <button class="rcard on" type="button" role="radio" aria-checked="true"><span class="mark on" aria-hidden="true"></span><div><div class="t"><svg class="icon sm ic" aria-hidden="true"><use href="#i-truck"/></svg>Paquetería</div><div class="d">Se paga completo antes de la guía</div></div></button>
+            <button class="rcard" type="button" role="radio" aria-checked="false"><span class="mark" aria-hidden="true"></span><div><div class="t"><svg class="icon sm ic" aria-hidden="true"><use href="#i-route"/></svg>Reparto propio</div><div class="d">Zona Sur · con recargo</div></div></button>
+            <button class="rcard" type="button" role="radio" aria-checked="false"><span class="mark" aria-hidden="true"></span><div><div class="t"><svg class="icon sm ic" aria-hidden="true"><use href="#i-store"/></svg>Recoger en tienda</div><div class="d">Se aparta en Coyoacán</div></div></button>
+          </div>
+          <div class="section" style="padding:16px 20px"><div class="row"><svg class="icon muted" aria-hidden="true"><use href="#i-pin"/></svg><div class="grow"><b style="color:var(--hf-heading)">Av. Universidad 1450, Int. 3B</b><div class="small">Col. Axotla, Álvaro Obregón, CDMX, CP 01030</div></div><button class="btn btn-outline btn-sm" type="button">Cambiar</button></div></div>
+          <div class="stack g8">
+            <div class="row"><h3 style="font-size:15px">Elige la tarifa</h3><span class="small muted">7 opciones · cotizado 12:41 · apoyo con la política v2</span></div>
+            <div class="rates"><table aria-label="Tarifas de envío">
+              <thead><tr><th style="width:44px"><span class="sr">Selección</span></th><th>Paquetería y servicio</th><th>Entrega</th><th class="num">Costo</th><th class="num">Apoyo</th><th class="num">Paga el cliente</th></tr></thead>
+              <tbody role="listbox" aria-label="Elige una tarifa">
+                <tr class="opt-row sel" role="option" aria-selected="true"><td><span class="mark on"></span></td><td><span class="carrier">Estafeta</span> · Terrestre <span class="prov">Envíos Perros</span></td><td>3 a 5 días</td><td class="num">$176.80</td><td class="num" style="color:var(--hf-success)">−$120.00</td><td class="num price">$56.80</td></tr>
+                <tr class="opt-row" role="option" aria-selected="false"><td><span class="mark"></span></td><td><span class="carrier">J&amp;T Express</span> · Estándar <span class="prov">Envíos Perros</span></td><td>3 a 4 días</td><td class="num">$182.00</td><td class="num" style="color:var(--hf-success)">−$120.00</td><td class="num price">$62.00</td></tr>
+                <tr class="opt-row" role="option" aria-selected="false"><td><span class="mark"></span></td><td><span class="carrier">Paquetexpress</span> · Estándar <span class="prov">Skydropx</span></td><td>2 a 3 días</td><td class="num">$214.90</td><td class="num" style="color:var(--hf-success)">−$120.00</td><td class="num price">$94.90</td></tr>
+                <tr class="opt-row" role="option" aria-selected="false"><td><span class="mark"></span></td><td><span class="carrier">FedEx</span> · Express Saver <span class="prov">Skydropx</span></td><td>2 días</td><td class="num">$312.00</td><td class="num" style="color:var(--hf-success)">−$120.00</td><td class="num price">$192.00</td></tr>
+              </tbody></table></div>
+            <p class="note"><svg class="icon xs" aria-hidden="true"><use href="#i-info"/></svg>Columna nueva «Paga el cliente»: así se compara lo que de verdad cuesta cada opción al cliente.</p>
+          </div>
+        </div>
+      </section>
+      <aside class="ordsum" aria-label="Resumen del pedido">
+        <div class="cart-h"><h2 style="font-size:16px">Resumen</h2><span class="badge info" style="margin-left:auto"><svg class="icon xs" aria-hidden="true"><use href="#i-truck"/></svg>Pedido</span></div>
+        <div class="blk"><h3>Artículos <span class="muted small" style="font-weight:400">4</span></h3>
+          <div class="mini-items"><div><span>Alimento seco adulto raza mediana 15 kg</span><span class="fig">$1,289.00</span></div><div><span>Arena aglomerante 10 kg × 2</span><span class="fig">$578.00</span></div><div><span>Collar ajustable M</span><span class="fig">$159.00</span></div></div>
+        </div>
+        <div class="blk">
+          <h3><svg class="icon sm muted" aria-hidden="true"><use href="#i-truck"/></svg>Envío · Estafeta Terrestre</h3>
+          <div class="sum">
+            <div class="r sub"><span>Costo del envío</span><span class="v">$176.80</span></div>
+            <div class="r sub neg"><span>Apoyo · Por pieza</span><span class="v">−$120.00</span></div>
+          </div>
+          <button class="disc" type="button" aria-expanded="true" aria-controls="p1-why"><svg class="icon xs" aria-hidden="true"><use href="#i-chev"/></svg>Por qué este apoyo</button>
+          <ul class="why-list" id="p1-why">
+            <li><span class="w">Por pieza · 1 pieza de más de $500 × $120</span><span class="fig w">$120.00</span><span class="win-badge">Gana</span></li>
+            <li class="na"><span>Envío gratis desde $2,500 · faltan $474.00</span><span class="fig">$0.00</span></li>
+            <li class="na"><span>Política v2 · se da la más alta, no se suman</span></li>
+          </ul>
+          <div class="sum"><div class="r"><span class="strong">Cobro de envío al cliente</span><span class="v strong">$56.80</span></div></div>
+          <span class="upsell" style="justify-self:start" role="status"><svg class="icon sm" aria-hidden="true"><use href="#i-gift"/></svg>Te faltan $474.00 para envío gratis</span>
+          <button class="adj" type="button"><svg class="icon xs" aria-hidden="true"><use href="#i-pencil"/></svg>Ajustar apoyo</button>
+        </div>
+        <div class="blk"><div class="row"><svg class="icon sm muted" aria-hidden="true"><use href="#i-shield"/></svg><span class="grow strong small">Asegurar por $2,026.00</span><span class="state small strong" style="color:var(--hf-active)">Activado</span><span class="track on" role="switch" aria-checked="true" aria-label="Asegurar el envío"></span></div><div class="row"><span class="grow small">Cobrar seguro al cliente <span class="muted">($45.00)</span></span><span class="track on" role="switch" aria-checked="true" aria-label="Cobrar seguro al cliente"></span></div></div>
+        <div class="foot"><div class="sum"><div class="r total"><span>Total del pedido</span><span class="v">$2,127.80</span></div></div><button class="btn btn-primary btn-block" type="button">Cobrar pedido · $2,127.80</button></div>
+      </aside>
+    </div>
+  </section>
+
+  <section class="frame" aria-labelledby="p2">
+    <div class="cap"><span class="n">2</span><h2 id="p2">Topes y casos sin apoyo</h2><span class="spec">S3 · S4 · cappedBy: COST | MAX_PER_ORDER</span>
+      <p>Cuando el apoyo se topa, la línea lo dice con el número original («$240 → topado al costo»). Si la política no cubre el recargo de reparto propio, se ve «Sin apoyo» con el motivo, no un $0 mudo.</p></div>
+    <div class="trio">
+      <div class="snip">
+        <div class="blk"><h3 style="font-size:14px">2 bultos · pedido $2,867.00</h3>
+          <div class="sum"><div class="r sub"><span>Costo del envío</span><span class="v">$248.50</span></div><div class="r sub neg"><span>Apoyo · Envío gratis</span><span class="v">−$248.50</span></div></div>
+          <ul class="why-list"><li><span class="w">Envío gratis desde $2,500 · todo el envío</span><span class="fig w">$248.50</span><span class="win-badge">Gana</span></li><li class="na"><span>Por pieza · 2 × $120 = $240.00</span><span class="fig">$240.00</span></li></ul>
+          <div class="sum"><div class="r"><span class="strong">Cobro de envío al cliente</span><span class="v strong" style="color:var(--hf-success)">$0.00 · gratis</span></div></div>
+        </div>
+      </div>
+      <div class="snip">
+        <div class="blk"><h3 style="font-size:14px">3 bultos de $815 · pedido $2,445.00</h3>
+          <div class="sum"><div class="r sub"><span>Costo del envío</span><span class="v">$289.00</span></div><div class="r sub neg"><span>Apoyo · Por pieza</span><span class="v">−$250.00</span></div></div>
+          <span class="capnote"><svg class="icon xs" aria-hidden="true"><use href="#i-shield"/></svg>3 × $120 = $360.00 → topado a $250 por pedido</span>
+          <p class="xsmall muted">Con un tope por pedido de $250 en la política. Si el envío costara menos que el apoyo, diría «topado al costo del envío».</p>
+          <div class="sum"><div class="r"><span class="strong">Cobro de envío al cliente</span><span class="v strong">$39.00</span></div></div>
+          <span class="upsell" style="justify-self:start"><svg class="icon sm" aria-hidden="true"><use href="#i-gift"/></svg>Te faltan $55.00 para envío gratis</span>
+        </div>
+      </div>
+      <div class="snip">
+        <div class="blk"><h3 style="font-size:14px">Reparto propio · Zona Sur con recargo</h3>
+          <div class="sum"><div class="r sub"><span>Recargo de la zona</span><span class="v">$150.00</span></div><div class="r sub"><span>Apoyo</span><span class="v muted">Sin apoyo</span></div></div>
+          <p class="note"><svg class="icon xs" aria-hidden="true"><use href="#i-info"/></svg>La política v3 no da apoyo en el recargo de reparto propio (solo paquetería).</p>
+          <div class="sum"><div class="r"><span class="strong">Cobro de envío al cliente</span><span class="v strong">$150.00</span></div></div>
+          <button class="adj" type="button"><svg class="icon xs" aria-hidden="true"><use href="#i-pencil"/></svg>Ajustar apoyo</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="frame" aria-labelledby="p3">
+    <div class="cap"><span class="n">3</span><h2 id="p3">Gerente: ajustar con atajos y motivo obligatorio</h2><span class="spec">S7 · update:ShippingCharge · PUT /sales/:id/shipping-charge {preset, value?, reason}</span>
+      <p>«Ajustar apoyo» abre el ajuste en el mismo bloque. Cuatro atajos; «% de apoyo» y «Monto» piden un valor y muestran al instante el apoyo y el cobro resultantes. El motivo es obligatorio y queda en el historial del pedido. «Cobrar pedido» espera a que termines.</p></div>
+    <div class="trio">
+      <div class="adjbox" role="group" aria-labelledby="p3a">
+        <div class="row"><h3 id="p3a" class="grow" style="font-size:15px">Ajustar apoyo de envío</h3><span class="tag-lock"><svg class="icon xs" aria-hidden="true"><use href="#i-user"/></svg>Óscar Méndez</span></div>
+        <div class="presets" role="group" aria-label="Atajo de ajuste">
+          <button class="preset" type="button" aria-pressed="false"><svg class="icon sm" aria-hidden="true"><use href="#i-gift"/></svg>Envío gratis</button>
+          <button class="preset" type="button" aria-pressed="true"><svg class="icon sm" aria-hidden="true"><use href="#i-percent"/></svg>% de apoyo</button>
+          <button class="preset" type="button" aria-pressed="false"><svg class="icon sm" aria-hidden="true"><use href="#i-coins"/></svg>Monto</button>
+          <button class="preset" type="button" aria-pressed="false" aria-disabled="true" aria-describedby="p3-def"><svg class="icon sm" aria-hidden="true"><use href="#i-undo"/></svg>Volver al predeterminado</button>
+        </div>
+        <span id="p3-def" class="help">«Volver al predeterminado» se activa cuando ya hay un ajuste.</span>
+        <div class="field"><label class="lbl" for="p3-pct">Porcentaje del envío que paga la tienda</label><div class="ctl focus money" id="p3-pct" style="max-width:140px">75<span class="pre" style="margin-left:auto">%</span></div></div>
+        <div class="res" aria-live="polite"><span>Apoyo</span><span class="v">$120.00 → <b>$132.60</b></span><span class="strong">Cobro al cliente</span><span class="v strong">$56.80 → $44.20</span></div>
+        <div class="field"><label class="lbl" for="p3-r">Motivo (obligatorio)</label><textarea class="ctl" id="p3-r">Cliente frecuente, segundo pedido de la semana</textarea><span class="help">Queda en el historial del pedido con tu nombre.</span></div>
+        <div class="row" style="justify-content:flex-end"><button class="btn btn-outline" type="button">Cancelar</button><button class="btn btn-primary" type="button">Aplicar ajuste</button></div>
+      </div>
+      <div class="adjbox" role="group" aria-labelledby="p3b">
+        <div class="row"><h3 id="p3b" class="grow" style="font-size:15px">Ajustar apoyo de envío</h3><span class="tag-lock"><svg class="icon xs" aria-hidden="true"><use href="#i-user"/></svg>Óscar Méndez</span></div>
+        <div class="presets" role="group" aria-label="Atajo de ajuste">
+          <button class="preset" type="button" aria-pressed="true"><svg class="icon sm" aria-hidden="true"><use href="#i-gift"/></svg>Envío gratis</button>
+          <button class="preset" type="button" aria-pressed="false"><svg class="icon sm" aria-hidden="true"><use href="#i-percent"/></svg>% de apoyo</button>
+          <button class="preset" type="button" aria-pressed="false"><svg class="icon sm" aria-hidden="true"><use href="#i-coins"/></svg>Monto</button>
+          <button class="preset" type="button" aria-pressed="false" aria-disabled="true"><svg class="icon sm" aria-hidden="true"><use href="#i-undo"/></svg>Volver al predeterminado</button>
+        </div>
+        <div class="res"><span>Apoyo</span><span class="v">$120.00 → <b>$176.80</b></span><span class="strong">Cobro al cliente</span><span class="v strong">$56.80 → $0.00</span></div>
+        <div class="field"><label class="lbl" for="p3-r2">Motivo (obligatorio)</label><textarea class="ctl invalid" id="p3-r2" aria-invalid="true" aria-describedby="p3-r2e" placeholder="Ej. compensación por retraso del pedido anterior"></textarea><span class="err" id="p3-r2e"><svg class="icon xs" aria-hidden="true"><use href="#i-alert"/></svg>Escribe el motivo para aplicar el ajuste.</span></div>
+        <div class="row" style="justify-content:flex-end"><button class="btn btn-outline" type="button">Cancelar</button><button class="btn btn-primary" type="button">Aplicar ajuste</button></div>
+      </div>
+      <div class="snip">
+        <div class="blk"><h3 style="font-size:14px">Ajuste aplicado</h3>
+          <div class="sum"><div class="r sub"><span>Costo del envío</span><span class="v">$176.80</span></div><div class="r sub neg"><span>Apoyo · Ajuste: Envío gratis</span><span class="v">−$176.80</span></div><div class="r"><span class="strong">Cobro de envío al cliente</span><span class="v strong" style="color:var(--hf-success)">$0.00</span></div></div>
+          <div class="panel" style="padding:10px 12px"><svg class="icon sm muted" aria-hidden="true"><use href="#i-user"/></svg><div class="small">Óscar Méndez, 12:46 · «Compensación por retraso del pedido anterior»<div class="muted xsmall">Predeterminado: $120.00 (Por pieza, v2)</div></div></div>
+          <div class="row"><button class="adj" type="button"><svg class="icon xs" aria-hidden="true"><use href="#i-pencil"/></svg>Cambiar ajuste</button><span class="grow"></span><button class="adj" type="button"><svg class="icon xs" aria-hidden="true"><use href="#i-undo"/></svg>Volver al predeterminado</button></div>
+        </div>
+        <div class="blk"><h3 style="font-size:14px">Errores del ajuste</h3>
+          <div class="field"><label class="lbl" for="p3-m">Monto de apoyo</label><div class="ctl invalid money" id="p3-m" aria-invalid="true" aria-describedby="p3-me"><span class="pre">$</span>220.00</div><span class="err" id="p3-me"><svg class="icon xs" aria-hidden="true"><use href="#i-alert"/></svg>El apoyo no puede pasar del costo del envío ($176.80). Usa «Envío gratis».</span></div>
+          <div class="field"><label class="lbl" for="p3-p">Porcentaje</label><div class="ctl invalid money" id="p3-p" aria-invalid="true" aria-describedby="p3-pe" style="max-width:140px">120<span class="pre" style="margin-left:auto">%</span></div><span class="err" id="p3-pe"><svg class="icon xs" aria-hidden="true"><use href="#i-alert"/></svg>Escribe un porcentaje de 1 a 100.</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="frame" aria-labelledby="p4">
+    <div class="cap"><span class="n">4</span><h2 id="p4">Cajera sin permiso, y el mismo apoyo en el chatbot</h2><span class="spec">S5 · S6 · S8</span>
+      <p>Sin «Ajustar cobro de envío» el enlace se ve con candado y el motivo, y la cajera puede usar el aviso de envío gratis para sugerir otro artículo. El chatbot calcula con la misma política, dice cuánto falta para envío gratis y, fuera de los límites, pasa a una persona.</p></div>
+    <div class="trio">
+      <div class="snip"><div class="blk">
+        <h3 style="font-size:14px"><svg class="icon sm muted" aria-hidden="true"><use href="#i-truck"/></svg>Envío · Estafeta Terrestre</h3>
+        <div class="sum"><div class="r sub"><span>Costo del envío</span><span class="v">$176.80</span></div><div class="r sub neg"><span>Apoyo · Por pieza</span><span class="v">−$120.00</span></div><div class="r"><span class="strong">Cobro de envío al cliente</span><span class="v strong">$56.80</span></div></div>
+        <span class="upsell" style="justify-self:start"><svg class="icon sm" aria-hidden="true"><use href="#i-gift"/></svg>Te faltan $474.00 para envío gratis</span>
+        <button class="adj" type="button" disabled aria-describedby="p4-r"><svg class="icon xs" aria-hidden="true"><use href="#i-lock"/></svg>Ajustar apoyo</button><span id="p4-r" class="help">Necesitas el permiso «Ajustar cobro de envío». Pide a un gerente.</span>
+      </div></div>
+      <div class="snip">
+        <div class="blk" style="padding-bottom:0"><h3 style="font-size:14px"><svg class="icon sm muted" aria-hidden="true"><use href="#i-bot"/></svg>Chatbot · WhatsApp</h3></div>
+        <div class="chat">
+          <div class="bub me">¿Cuánto sale el envío a Álvaro Obregón?</div>
+          <div class="bub">El envío por Estafeta (3 a 5 días) cuesta $176.80. Te apoyamos con $120.00, así que pagas <b>$56.80</b>.<br>Si agregas $474.00 más a tu pedido, <b>el envío es gratis</b>.<small>Apoyo con la política v2</small></div>
+        </div>
+      </div>
+      <div class="snip">
+        <div class="blk"><h3 style="font-size:14px"><svg class="icon sm muted" aria-hidden="true"><use href="#i-hand"/></svg>Solicitud del chatbot</h3>
+          <div class="row"><span class="badge warning dot">Decidir cobro de envío</span><span class="grow"></span><span class="xsmall muted">hace 2 min</span></div>
+          <p class="small">Jorge Ramírez · pedido de <b>$9,340.00</b>. Supera el límite de <b>$8,000</b> para que el chatbot confirme solo.</p>
+          <div class="sum"><div class="r sub"><span>Costo del envío</span><span class="v">$412.00</span></div><div class="r sub neg"><span>Apoyo calculado · Envío gratis</span><span class="v">−$412.00</span></div></div>
+          <p class="note"><svg class="icon xs" aria-hidden="true"><use href="#i-info"/></svg>La pantalla de solicitudes es del chatbot; aquí solo se ve qué recibe la persona.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>

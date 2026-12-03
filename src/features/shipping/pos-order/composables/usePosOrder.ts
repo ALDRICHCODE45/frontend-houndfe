@@ -32,6 +32,9 @@ import type { Sale } from '@/features/POS/sales/interfaces/sale.types'
 import { posOrderApi } from '../api/posOrder.api'
 import {
   OWN_ROUTE_OPTION_ID,
+  type ChargeAdjustment,
+  type ChargePresetTarget,
+  type ChargeResponse,
   type DeliveryMethod,
   type FulfillmentResponse,
   type InsuranceChoice,
@@ -53,6 +56,7 @@ import {
   REQUOTE_CODES,
 } from '../utils/posOrderErrors'
 import { optionPurchaseBlockReason } from '../utils/posOrderFormat'
+import { readShippingSupport } from '../utils/shippingSupport'
 import { useShippingQuote } from './useShippingQuote'
 
 /** Envíos Perros insurance range (handoff 35 §3): 20–300000 MXN. */
@@ -162,6 +166,8 @@ function selectionFromDraft(sale: Sale, method: DeliveryMethod | null): Omit<Res
   // `computedChargeCents` includes insurance charged to the customer; the option charge excludes it.
   const customerChargeCents = Math.max(0, shipping.computedChargeCents - insuranceCharged)
   const merchandise = merchandiseOf(sale) ?? Math.max(0, (sale.totalCents ?? 0) - (sale.shippingChargeCents ?? 0))
+  // Handoff 41 §3: the selected option's support snapshot, only when the read carries the key.
+  const support = 'support' in shipping ? { support: readShippingSupport(shipping.support) } : {}
   return {
     selection: {
       saleId: sale.id,
@@ -175,6 +181,7 @@ function selectionFromDraft(sale: Sale, method: DeliveryMethod | null): Omit<Res
       shippingChargeComputedCents: shipping.computedChargeCents,
       shippingChargeCents: shipping.chargeCents,
       totalCents: merchandise + shipping.chargeCents,
+      ...presetAdjustmentOf(shipping),
     },
     option: isOwnRoute
       ? null
@@ -190,10 +197,51 @@ function selectionFromDraft(sale: Sale, method: DeliveryMethod | null): Omit<Res
           customerChargeCents,
           pickup: { available: false, requiredAtPurchase: false },
           recommended: false,
+          ...support,
         },
     ownRoute: isOwnRoute
-      ? { costCents: shipping.costCents, creditCents: shipping.creditCents, customerChargeCents }
+      ? { costCents: shipping.costCents, creditCents: shipping.creditCents, customerChargeCents, ...support }
       : null,
+  }
+}
+
+/**
+ * The selection after a charge adjustment. The adjustment never changes the quote nor the option,
+ * but the backend answers it without `quoteId` (its charge view gets `null`) and with insurance
+ * `costCents: null`: without the quote id the option no longer matches the current quote and the
+ * rate looks unselected (ODD shipping-support-policy L18). The selection identity and the known
+ * insurance cost are kept; the charge, totals and adjustment are the backend's.
+ */
+function mergeChargeAnswer(previous: SelectionResponse | null, response: ChargeResponse): SelectionResponse {
+  if (!previous) return { ...response, quoteId: response.quoteId ?? '' }
+  const insurance =
+    response.insurance && response.insurance.costCents == null && previous.insurance?.costCents != null
+      ? { ...response.insurance, costCents: previous.insurance.costCents }
+      : response.insurance
+  return {
+    ...response,
+    quoteId: response.quoteId ?? previous.quoteId,
+    deliveryMethod: previous.deliveryMethod,
+    selectedOptionId: previous.selectedOptionId,
+    insurance,
+  }
+}
+
+/** The preset of the manager adjustment still in force on a reopened order, so its label shows. */
+function presetAdjustmentOf(shipping: NonNullable<NonNullable<Sale['order']>['shipping']>): { adjustment?: ChargeAdjustment } {
+  if (shipping.chargeCents === shipping.computedChargeCents) return {}
+  const last = [...(shipping.adjustments ?? [])].reverse().find((row) => row.kind === 'CHARGE')
+  if (!last?.preset) return {}
+  return {
+    adjustment: {
+      previousCents: last.previousCents ?? shipping.computedChargeCents,
+      newCents: last.newCents ?? shipping.chargeCents,
+      computedCents: shipping.computedChargeCents,
+      reason: last.reason,
+      userId: last.userId,
+      preset: last.preset,
+      value: last.value ?? null,
+    },
   }
 }
 
@@ -766,17 +814,28 @@ export function usePosOrder(options: UsePosOrderOptions) {
     if (session.value) session.value.packageOverride = null
   }
 
-  async function adjustCharge(chargeCents: number, reason: string): Promise<boolean> {
+  /**
+   * Manager adjustment: a manual charge (`chargeCents`) or a server-side preset (handoff 41 §4).
+   * The screen previews a preset; what shows afterwards is always the backend's answer.
+   */
+  async function adjustCharge(target: number | ChargePresetTarget, reason: string): Promise<boolean> {
     const id = draftId.value
     if (!id) return false
     cashierActed()
     chargePending.value = true
     chargeError.value = null
+    const trimmed = reason.trim()
     try {
-      const response = await posOrderApi.adjustCharge(id, { chargeCents, reason: reason.trim() })
+      const response = await posOrderApi.adjustCharge(
+        id,
+        typeof target === 'number' ? { chargeCents: target, reason: trimmed } : { ...target, reason: trimmed },
+      )
       // A restored selection stays restored (same quote); otherwise it is the current one.
-      if (restoredActive.value && session.value?.restored) session.value.restored.selection = response
-      else selection.value = response
+      if (restoredActive.value && session.value?.restored) {
+        session.value.restored.selection = mergeChargeAnswer(session.value.restored.selection, response)
+      } else {
+        selection.value = mergeChargeAnswer(selection.value, response)
+      }
       notifyDraftChanged()
       return true
     } catch (err) {

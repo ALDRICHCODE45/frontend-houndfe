@@ -1,7 +1,8 @@
 // router.shipping.spec.ts — «Envíos» and «Validaciones de zona» (ODD shipping-settings T1, S2).
 //
 // Route contract:
-//   /sistema/envios               name sistema-shipping          ['read', 'ShippingSettings']
+//   /sistema/envios               name sistema-shipping          any of read:ShippingSettings,
+//                                                                read:ShippingSupport, manage:ShippingSupport (T5)
 //     tab in the query: ?tab=zonas | cajas | origen | horario (default zonas)
 //   /sistema/envios/validaciones  name sistema-zone-validations  ['validate', 'DeliveryZone']
 
@@ -70,7 +71,7 @@ describe('router — /sistema/envios and /sistema/envios/validaciones', () => {
     mockAuthStore.userCan.mockReturnValue(false)
   })
 
-  it('resolves Envíos in the dashboard layout, guarded by read:ShippingSettings, keeping the tab query', async () => {
+  it('resolves Envíos in the dashboard layout, guarded by its any-of permission, keeping the tab query', async () => {
     authenticate((action, subject) => action === 'read' && subject === 'ShippingSettings')
     const { default: router } = await import('../index')
 
@@ -80,7 +81,11 @@ describe('router — /sistema/envios and /sistema/envios/validaciones', () => {
     expect(router.currentRoute.value.path).toBe('/sistema/envios')
     expect(router.currentRoute.value.query.tab).toBe('cajas')
     expect(router.currentRoute.value.meta.layout).toBe('dashboard')
-    expect(router.currentRoute.value.meta.permission).toEqual(['read', 'ShippingSettings'])
+    expect(router.currentRoute.value.meta.permission).toEqual([
+      ['read', 'ShippingSettings'],
+      ['read', 'ShippingSupport'],
+      ['manage', 'ShippingSupport'],
+    ])
     expect(router.currentRoute.value.meta.skipTenantCheck).toBeUndefined()
     expect(await resolvedComponent(router)).toBe(
       (await import('@/features/shipping/shipping-settings/views/ShippingSettingsView.vue')).default,

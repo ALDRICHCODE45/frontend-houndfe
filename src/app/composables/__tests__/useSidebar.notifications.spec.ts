@@ -38,7 +38,13 @@ vi.mock('@/features/auth/stores/useAuthStore', () => ({
       }
       // Shipping and chatbot settings share the Sistema group; follow the catalog
       // flag so the group-absence case still has no children.
-      if (subject === 'ShippingSettings' || subject === 'DeliveryZone' || subject === 'ChatbotSettings') {
+      // «Envíos» also opens with read/manage:ShippingSupport (ODD shipping-support-policy T5).
+      if (
+        subject === 'ShippingSettings' ||
+        subject === 'ShippingSupport' ||
+        subject === 'DeliveryZone' ||
+        subject === 'ChatbotSettings'
+      ) {
         return state.tenantCatalogReturn
       }
       return true

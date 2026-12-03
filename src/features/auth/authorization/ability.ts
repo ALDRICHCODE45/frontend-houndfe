@@ -102,6 +102,9 @@ const APP_SUBJECTS: AppSubject[] = [
   // tab and the colonia picker would never open.
   'Shipment',
   'ShippingCharge',
+  // ODD shipping-support-policy T2 (S6): without this entry parsePermissionCode returns null and
+  // read/manage:ShippingSupport drop silently — the «Apoyo de envío» tab would never open.
+  'ShippingSupport',
   'all',
 ]
 

@@ -32,7 +32,8 @@ describe('navigation registry — POS "Caja" entry (cash-register-ui T2)', () =>
     const codes = new Set(['read:CashHandover', 'update:CashHandover'])
     const userCan = (action: string, subject: string) => codes.has(`${action}:${subject}`)
     const filtered = filterAccessibleGroups(navigationGroups, (permission) =>
-      Boolean(permission && userCan(...permission)),
+      // Single-tuple entries only; any-of entries (an array of tuples) never match these codes.
+      Boolean(permission && userCan(...(permission as [string, string]))),
     )
     expect(findPosGroup(filtered)?.children.map((child) => child.to)).toEqual([
       '/pos/caja/recepciones',

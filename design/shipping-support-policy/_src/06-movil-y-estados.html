@@ -1,0 +1,159 @@
+<!-- title: Móvil 390 y estados -->
+<style>
+.phones{display:grid;grid-template-columns:repeat(3,390px);gap:24px;justify-content:start}
+.phone .tabs{overflow:hidden;padding:0 8px;background:var(--hf-surface);white-space:nowrap;-webkit-mask-image:linear-gradient(90deg,transparent 0,var(--hf-ink) 24px);mask-image:linear-gradient(90deg,transparent 0,var(--hf-ink) 24px)}
+.phone .tabs button{flex-shrink:0}
+.phone .rule{grid-template-columns:36px minmax(0,1fr) auto;padding:10px 4px 10px 12px}
+.phone .sticky .btn{min-height:44px}
+.why-list{display:grid;gap:6px;padding:10px 12px;border-radius:8px;background:var(--hf-page);font-size:12px}
+.why-list li{display:flex;gap:8px;align-items:baseline}
+.why-list li > span:first-child{flex:1;min-width:0}
+.why-list .w{font-weight:600;color:var(--hf-heading)}
+.why-list .na{color:var(--hf-muted)}
+.sheet-m{position:absolute;left:0;right:0;bottom:0;top:72px;z-index:21;background:var(--hf-surface);border-radius:16px 16px 0 0;border-top:1px solid var(--hf-border);display:flex;flex-direction:column;box-shadow:0 -12px 32px color-mix(in srgb,var(--hf-ink) 16%,transparent)}
+.sheet-m .hd{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 16px;border-bottom:1px solid var(--hf-border)}
+.sheet-m .hd h2{font-size:16px;flex:1}
+.sheet-m .bd{flex:1;overflow:auto;padding:16px;display:grid;gap:14px;align-content:start}
+.states{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start}
+.checklist{display:grid;gap:8px;padding:12px 16px;border:1px solid var(--hf-border);border-radius:12px;background:var(--hf-surface-muted);font-size:13px}
+</style>
+<main class="board">
+  <header class="board-head">
+    <h1>Móvil 390 y estados</h1>
+    <p>La dirección A en un teléfono: la política apilada con «Publicar» fijo abajo y la prueba como hoja que sube desde «Probar»; el resumen del pedido del POS con desglose y aviso. Después, los estados límite de la pantalla de política: sin reglas, valores inválidos, conflicto al publicar y error de la prueba.</p>
+  </header>
+
+  <section class="frame" aria-labelledby="m1">
+    <div class="cap"><span class="n">1</span><h2 id="m1">Teléfono: política, prueba y resumen del pedido</h2><span class="spec">S2 · S3 · S7 · S8 · S10</span>
+      <p>Las pestañas de Envíos se desplazan de lado con el borde desvanecido. «Probar» abre la prueba en una hoja de 16 px de radio; el resultado y el aviso caben sin desplazar. En el POS, el total y «Cobrar pedido» quedan fijos.</p></div>
+    <div class="phones">
+      <div class="phone">
+        <div class="bar"><button class="btn btn-ghost btn-icon" type="button" aria-label="Menú"><svg class="icon"><use href="#i-menu"/></svg></button><h2>Envíos</h2></div>
+        <div class="tabs" role="tablist" aria-label="Secciones de envíos"><button role="tab" aria-selected="false" type="button">Horario</button><button role="tab" aria-selected="false" type="button">Proveedores</button><button role="tab" aria-selected="true" type="button">Apoyo de envío</button></div>
+        <div class="body">
+          <div class="psec">
+            <div class="row wrap"><span class="badge dot success">Versión 2 vigente</span><button class="btn btn-link" type="button" style="margin-left:auto"><svg class="icon sm" aria-hidden="true"><use href="#i-history"/></svg>Historial</button></div>
+            <h3>Reglas de apoyo</h3>
+            <div class="rules">
+              <div class="rule"><span class="ri" aria-hidden="true"><svg class="icon sm"><use href="#i-tag"/></svg></span><div><div class="rt">Por pieza</div><div class="rd">$120 por pieza con precio final mayor a $500</div></div><button class="rowact" type="button" aria-label="Acciones de Por pieza"><svg class="icon"><use href="#i-dots"/></svg></button></div>
+              <div class="rule"><span class="ri" aria-hidden="true"><svg class="icon sm"><use href="#i-gift"/></svg></span><div><div class="rt">Envío gratis desde $2,500</div><div class="rd">La tienda paga todo el envío</div></div><button class="rowact" type="button" aria-label="Acciones de Envío gratis"><svg class="icon"><use href="#i-dots"/></svg></button></div>
+              <div class="rule new"><span class="ri" aria-hidden="true"><svg class="icon sm"><use href="#i-percent"/></svg></span><div><div class="rt">50 % del costo</div><div class="rd"><span style="color:var(--hf-warning);font-weight:600">Sin publicar</span></div></div><button class="rowact" type="button" aria-label="Acciones de Porcentaje"><svg class="icon"><use href="#i-dots"/></svg></button></div>
+              <div class="max-note"><svg class="icon sm" aria-hidden="true"><use href="#i-info"/></svg><span>Se da el apoyo más alto; nunca se suman.</span></div>
+            </div>
+            <div class="row"><button class="btn btn-outline btn-sm" type="button"><svg class="icon sm" aria-hidden="true"><use href="#i-plus"/></svg>Agregar regla</button><button class="btn btn-outline btn-sm" type="button"><svg class="icon sm" aria-hidden="true"><use href="#i-flask"/></svg>Probar</button></div>
+          </div>
+          <div class="psec">
+            <h3>Aplica a</h3>
+            <div class="swrow" style="padding:10px 12px"><div class="grow"><div class="t">Paquetería</div></div><span class="state on">Activado</span><span class="track on" role="switch" aria-checked="true" aria-label="Paquetería"></span></div>
+            <div class="swrow" style="padding:10px 12px"><div class="grow"><div class="t">Recargo de reparto propio</div></div><span class="state on">Activado</span><span class="track on" role="switch" aria-checked="true" aria-label="Recargo de reparto propio"></span></div>
+          </div>
+          <div class="psec">
+            <h3>Tope por pedido</h3>
+            <div class="ctl money"><span class="pre">$</span><span class="ph">Sin tope</span></div>
+          </div>
+        </div>
+        <div class="sticky"><button class="btn btn-ghost" type="button">Descartar</button><button class="btn btn-primary" type="button">Publicar v3…</button></div>
+      </div>
+
+      <div class="phone">
+        <div class="bar"><button class="btn btn-ghost btn-icon" type="button" aria-label="Menú"><svg class="icon"><use href="#i-menu"/></svg></button><h2>Envíos</h2></div>
+        <div class="body" style="background:var(--hf-surface)"></div>
+        <div class="scrim" aria-hidden="true"></div>
+        <div class="sheet-m" role="dialog" aria-modal="true" aria-labelledby="m1-p">
+          <div class="hd"><h2 id="m1-p">Prueba con un pedido</h2><button class="btn btn-ghost btn-icon" type="button" aria-label="Cerrar prueba"><svg class="icon"><use href="#i-x"/></svg></button></div>
+          <div class="bd">
+            <div class="chips" data-single role="group" aria-label="Pedidos de ejemplo"><button class="chip" type="button" aria-pressed="true" style="min-height:44px">1 bulto grande</button><button class="chip" type="button" aria-pressed="false" style="min-height:44px">2 bultos</button></div>
+            <p class="small muted">Alimento 15 kg ($1,289) · arena 10 kg × 2 ($289 c/u) · collar ($159) <button class="btn btn-link" type="button">Editar</button></p>
+            <div class="grid2"><div class="field"><span class="lbl">Pedido</span><div class="ctl ro money">$2,026.00</div></div><div class="field"><label class="lbl" for="m1-c">Costo del envío</label><div class="ctl money" id="m1-c"><span class="pre">$</span>176.80</div></div></div>
+            <div class="rates"><table class="pv-tab">
+              <thead><tr><th>Regla</th><th class="num">Apoyo</th></tr></thead>
+              <tbody>
+                <tr class="win"><td><b>Por pieza</b> <span class="win-badge">Gana</span><span class="why">1 × $120</span></td><td class="num strong">$120.00</td></tr>
+                <tr class="na"><td>Envío gratis<span class="why">Faltan $474.00</span></td><td class="num">$0.00</td></tr>
+                <tr><td>50 % del costo</td><td class="num">$88.40</td></tr>
+              </tbody></table></div>
+            <div class="sum"><div class="r sub"><span>Costo del envío</span><span class="v">$176.80</span></div><div class="r sub neg"><span>Apoyo</span><span class="v">−$120.00</span></div><div class="r total"><span>Cobro al cliente</span><span class="v">$56.80</span></div></div>
+            <span class="upsell" style="justify-self:start"><svg class="icon sm" aria-hidden="true"><use href="#i-gift"/></svg>Te faltan $474.00 para envío gratis</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="phone">
+        <div class="bar"><button class="btn btn-ghost btn-icon" type="button" aria-label="Volver a la venta"><svg class="icon"><use href="#i-chev-l"/></svg></button><h2>Pedido · Venta 3</h2></div>
+        <div class="body">
+          <div class="psec"><div class="row"><svg class="icon sm muted" aria-hidden="true"><use href="#i-truck"/></svg><div class="grow"><b style="color:var(--hf-heading)">Estafeta Terrestre</b><div class="xsmall muted">3 a 5 días · Envíos Perros</div></div><button class="btn btn-outline btn-sm" type="button">Cambiar</button></div></div>
+          <div class="psec">
+            <h3>Envío</h3>
+            <div class="sum"><div class="r sub"><span>Costo del envío</span><span class="v">$176.80</span></div><div class="r sub neg"><span>Apoyo · Por pieza</span><span class="v">−$120.00</span></div></div>
+            <ul class="why-list"><li><span class="w">1 pieza de más de $500 × $120</span><span class="win-badge">Gana</span></li><li class="na"><span>Envío gratis desde $2,500 · faltan $474.00</span></li></ul>
+            <div class="sum"><div class="r"><span class="strong">Cobro de envío</span><span class="v strong">$56.80</span></div></div>
+            <span class="upsell" style="justify-self:start"><svg class="icon sm" aria-hidden="true"><use href="#i-gift"/></svg>Te faltan $474.00 para envío gratis</span>
+            <button class="btn btn-outline btn-sm" type="button" style="justify-self:start;min-height:44px"><svg class="icon sm" aria-hidden="true"><use href="#i-pencil"/></svg>Ajustar apoyo</button>
+          </div>
+          <div class="psec"><h3>Artículos · 4</h3><p class="small muted">Alimento seco 15 kg, arena 10 kg × 2, collar M</p></div>
+        </div>
+        <div class="psec" style="border-top:1px solid var(--hf-border);padding:12px 16px;gap:8px"><div class="sum"><div class="r total" style="border:0;margin:0;padding:0"><span>Total</span><span class="v">$2,127.80</span></div></div><button class="btn btn-primary btn-block" type="button">Cobrar pedido</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="frame" aria-labelledby="m2">
+    <div class="cap"><span class="n">2</span><h2 id="m2">Sin reglas = «Sin apoyo», y valores inválidos</h2><span class="spec">S2 (NONE) · S3 · S4 · S5</span>
+      <p>Quitar todas las reglas es válido: la política queda en «Sin apoyo» y la prueba lo muestra con el cobro completo; publicar pide confirmarlo. Los valores inválidos se marcan bajo cada campo y la lista de pendientes es la única explicación de «Publicar» deshabilitado.</p></div>
+    <div class="states">
+      <div class="section stack g16">
+        <div class="section-h" style="margin:0"><h3>Reglas de apoyo</h3></div>
+        <div class="rules"><div class="empty"><svg class="icon" aria-hidden="true"><use href="#i-coins"/></svg><h3>Sin apoyo de envío</h3><p>Sin reglas, el cliente paga el envío completo en el punto de venta y en el chatbot. El aviso de envío gratis deja de mostrarse.</p><button class="btn btn-outline" type="button"><svg class="icon sm" aria-hidden="true"><use href="#i-plus"/></svg>Agregar regla</button></div></div>
+        <div class="sum"><div class="r sub"><span>Prueba: costo del envío</span><span class="v">$176.80</span></div><div class="r sub"><span>Apoyo</span><span class="v muted">Sin apoyo</span></div><div class="r"><span class="strong">Cobro al cliente</span><span class="v strong">$176.80</span></div></div>
+        <div class="panel" data-tone="warning"><svg class="icon sm" aria-hidden="true"><use href="#i-warn"/></svg><div><b>¿Publicar sin apoyo?</b> · Desde la versión 3 ningún pedido nuevo tendrá apoyo. Lo ya cotizado no cambia.</div></div>
+        <div class="panel" data-tone="warning"><svg class="icon sm" aria-hidden="true"><use href="#i-warn"/></svg><div><b>«Aplica a» está vacío</b> · Con paquetería y recargo apagados, las reglas no aplican a nada. Es lo mismo que «Sin apoyo».</div></div>
+      </div>
+      <div class="section stack g16">
+        <div class="rules">
+          <div class="rule edit" style="grid-template-columns:36px minmax(0,1fr)"><span class="ri" aria-hidden="true"><svg class="icon sm"><use href="#i-tag"/></svg></span><div class="rt">Por pieza</div></div>
+          <div style="padding:14px 16px;border-top:1px solid var(--hf-border);display:grid;gap:8px">
+            <p style="line-height:2.4">Da <span class="inl invalid" aria-invalid="true" aria-describedby="m2-e1"><span class="pre">$</span><span class="muted" style="font-weight:500">0</span></span> por cada pieza con precio final mayor a <span class="inl"><span class="pre">$</span>500</span></p>
+            <span class="err" id="m2-e1"><svg class="icon xs" aria-hidden="true"><use href="#i-alert"/></svg>Escribe un monto por pieza mayor a $0.</span>
+          </div>
+          <div class="rule edit" style="grid-template-columns:36px minmax(0,1fr)"><span class="ri" aria-hidden="true"><svg class="icon sm"><use href="#i-percent"/></svg></span><div class="rt">Porcentaje del costo</div></div>
+          <div style="padding:14px 16px;border-top:1px solid var(--hf-border);display:grid;gap:8px">
+            <p style="line-height:2.4">La tienda paga el <span class="inl invalid" aria-invalid="true" aria-describedby="m2-e2">150<span class="pre">%</span></span> del costo del envío</p>
+            <span class="err" id="m2-e2"><svg class="icon xs" aria-hidden="true"><use href="#i-alert"/></svg>Escribe un porcentaje de 1 a 100.</span>
+          </div>
+        </div>
+        <div class="field"><label class="lbl" for="m2-t">Apoyo máximo por pedido</label><div class="ctl money invalid" id="m2-t" aria-invalid="true" aria-describedby="m2-e3"><span class="pre">$</span>-50</div><span class="err" id="m2-e3"><svg class="icon xs" aria-hidden="true"><use href="#i-alert"/></svg>El tope debe ser mayor a $0, o déjalo vacío para no tener tope.</span></div>
+        <div class="checklist" role="group" aria-label="Pendientes para publicar">
+          <span class="note warn"><svg class="icon xs" aria-hidden="true"><use href="#i-warn"/></svg>Por pieza: monto mayor a $0</span>
+          <span class="note warn"><svg class="icon xs" aria-hidden="true"><use href="#i-warn"/></svg>Porcentaje: de 1 a 100</span>
+          <span class="note warn"><svg class="icon xs" aria-hidden="true"><use href="#i-warn"/></svg>Tope por pedido: mayor a $0 o vacío</span>
+        </div>
+        <div class="savebar" style="padding:12px 0 0;border:0"><span class="dirty" aria-hidden="true"></span><span class="small strong">3 cambios sin publicar</span><span class="grow"></span><button class="btn btn-ghost" type="button">Descartar</button><button class="btn btn-primary" type="button" aria-disabled="true">Publicar versión 3…</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="frame" aria-labelledby="m3">
+    <div class="cap"><span class="n">3</span><h2 id="m3">Conflicto al publicar y error de la prueba</h2><span class="spec">S10 · 409 en PUT · error en POST …/preview</span>
+      <p>Si alguien publicó mientras editabas, nada se pierde: se dice quién y cuándo, y se ofrece revisar tus cambios encima de la versión nueva (con la prueba otra vez). Si la prueba falla, el borrador sigue intacto y publicar no depende de ella.</p></div>
+    <div class="states">
+      <div class="section stack g16" style="box-shadow:var(--shadow-pop)" role="alertdialog" aria-labelledby="m3-t" aria-describedby="m3-d">
+        <div class="row"><svg class="icon" style="color:var(--hf-warning)" aria-hidden="true"><use href="#i-warn"/></svg><h3 id="m3-t" style="font-size:18px" class="grow">Alguien publicó una versión nueva</h3></div>
+        <p id="m3-d" class="small">Óscar Méndez publicó la <b>versión 3</b> hoy a las 10:12, mientras editabas. Tus cambios no se publicaron y siguen aquí.</p>
+        <div class="duo" style="gap:12px">
+          <div class="panel" style="display:grid;gap:6px"><b>Versión 3 (de Óscar)</b><ul class="diff"><li><span class="op" aria-label="Cambia">~</span><span>Envío gratis desde <del>$2,500</del> → <ins>$3,000</ins></span></li></ul></div>
+          <div class="panel" data-tone="info" style="display:grid;gap:6px"><b>Tus cambios</b><ul class="diff"><li><span class="op add" aria-label="Se agrega">+</span><span>50 % del costo del envío</span></li></ul></div>
+        </div>
+        <div class="row" style="justify-content:flex-end"><button class="btn btn-outline" type="button">Descartar mis cambios</button><button class="btn btn-primary" type="button">Revisar sobre la versión 3</button></div>
+      </div>
+      <div class="section stack g12" aria-labelledby="m3-p">
+        <div class="row"><svg class="icon muted" aria-hidden="true"><use href="#i-flask"/></svg><h3 id="m3-p" class="grow" style="font-size:16px">Prueba con un pedido</h3></div>
+        <div class="grid2"><div class="field"><span class="lbl">Total del pedido</span><div class="ctl ro money">$2,026.00</div></div><div class="field"><span class="lbl">Costo del envío</span><div class="ctl money"><span class="pre">$</span>176.80</div></div></div>
+        <div class="empty error" role="alert" style="padding:24px 16px"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><h3>No pudimos calcular la prueba</h3><p>Tus cambios siguen en el borrador y puedes publicar sin probar. Reintentar es seguro.</p><button class="btn btn-outline" type="button"><svg class="icon sm" aria-hidden="true"><use href="#i-refresh"/></svg>Reintentar</button></div>
+        <hr class="hair">
+        <p class="small strong" style="color:var(--hf-heading)">Mientras calcula</p>
+        <div class="rates" aria-busy="true"><table class="pv-tab"><thead><tr><th>Regla</th><th class="num">Apoyo</th></tr></thead><tbody><tr><td><span class="sk" style="width:70%"></span></td><td class="num"><span class="sk" style="width:60px;margin-left:auto"></span></td></tr><tr><td><span class="sk" style="width:55%"></span></td><td class="num"><span class="sk" style="width:60px;margin-left:auto"></span></td></tr></tbody></table></div>
+        <p class="note" role="status"><svg class="icon xs" aria-hidden="true"><use href="#i-clock"/></svg>Calculando con tus cambios…</p>
+      </div>
+    </div>
+  </section>
+</main>

@@ -243,6 +243,59 @@ describe('SaleOrderBlock — carrier', () => {
   })
 })
 
+// Shipping support T3 (handoff 41 §3–§4): the support snapshot and preset adjustments.
+describe('SaleOrderBlock — apoyo de envío', () => {
+  const support = {
+    policyVersion: 2,
+    breakdown: [
+      { type: 'PER_PIECE', amountCents: 24000, applies: true },
+      { type: 'FREE_FROM_TOTAL', amountCents: 0, applies: true },
+    ],
+    winningRule: 'PER_PIECE',
+    cappedBy: 'COST',
+    freeShippingRemainingCents: 30000,
+  }
+
+  it('names the winning rule, the cap and explains it under «Por qué»', async () => {
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipping: { ...carrierOrder.shipping, support, adjustments: [] } }) })
+    const charges = wrapper.get('[data-testid="order-charges"]')
+    expect(charges.text()).toContain('Apoyo · Por pieza')
+    expect(charges.text()).toContain('−$120.00')
+    expect(charges.text()).not.toContain('Apoyo de envío')
+    expect(charges.get('[data-testid="support-cap"]').text()).toContain('limitado al costo del envío')
+    await charges.get('[data-testid="support-why-toggle"]').trigger('click')
+    const rows = charges.findAll('[data-testid="support-why-rule"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.text()).toContain('Gana')
+    expect(rows[1]!.text()).toContain('Envío gratis por total del pedido')
+    // The sale is done: no upsell on the detail.
+    expect(wrapper.find('[data-testid="support-upsell"]').exists()).toBe(false)
+  })
+
+  it('says «Sin apoyo» when no rule gave anything', () => {
+    const none = { ...support, winningRule: null, cappedBy: null, breakdown: [{ type: 'PER_PIECE', amountCents: 24000, applies: false }] }
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipping: { ...carrierOrder.shipping, creditCents: 0, support: none, adjustments: [] } }) })
+    expect(wrapper.get('[data-testid="support-none"]').text()).toContain('Sin apoyo')
+  })
+
+  it('a malformed support block falls back to the plain apoyo row instead of hiding the order', () => {
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipping: { ...carrierOrder.shipping, support: 'broken' } }) })
+    expect(wrapper.get('[data-testid="order-charges"]').text()).toContain('Apoyo de envío')
+  })
+
+  it('labels a preset adjustment with its preset', () => {
+    const adjustments = [
+      { kind: 'CHARGE', previousCents: 10180, newCents: 4500, reason: 'Compensación', userId: 'u-9', userName: 'Gerente Laura', createdAt: '2026-12-01T18:00:00Z', preset: 'FREE', value: null },
+      { kind: 'CHARGE', previousCents: 4500, newCents: 13340, reason: 'Medio apoyo', userId: 'u-9', userName: 'Gerente Laura', createdAt: '2026-12-01T18:10:00Z', preset: 'PERCENT', value: 50 },
+    ]
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipping: { ...carrierOrder.shipping, adjustments } }) })
+    const rows = wrapper.findAll('[data-testid="order-adjustment"]')
+    expect(rows[0]!.text()).toContain('Ajuste del cobro · Envío gratis')
+    expect(rows[0]!.text()).toContain('$101.80 → $45.00')
+    expect(rows[1]!.text()).toContain('Ajuste del cobro · 50 % de apoyo')
+  })
+})
+
 describe('SaleOrderBlock — own route', () => {
   it('names the own route instead of a carrier', () => {
     const wrapper = mountBlock({

@@ -169,6 +169,24 @@ describe('OrderWorkspace — rate table', () => {
     expect(wrapper.text()).toContain('3 opciones de 2 proveedores')
   })
 
+  // Shipping support T3 (design 04): compare what each option really costs the customer.
+  it('shows «Paga el cliente» per option and the apoyo under the cost', () => {
+    const quote = makeQuote({
+      options: [
+        makeOption('opt_1', { recommended: true }),
+        makeOption('opt_3', { provider: 'SKYDROPX', carrier: 'DHL', service: 'Express', costCents: 39850, creditCents: 0, customerChargeCents: 39850 }),
+      ],
+    })
+    const wrapper = mountWorkspace(carrierOrder({ quote }))
+    expect(wrapper.get('[data-testid="order-rates"]').text()).toContain('Paga el cliente')
+    const rows = wrapper.findAll('[data-testid="order-rate-row"]')
+    expect(rows[0]!.get('[data-column="cost"]').text()).toContain('$176.80')
+    expect(rows[0]!.get('[data-column="cost"]').text()).toContain('Apoyo −$120.00')
+    expect(rows[0]!.get('[data-column="customer"]').text()).toBe('$56.80')
+    expect(rows[1]!.get('[data-column="cost"]').text()).not.toContain('Apoyo')
+    expect(rows[1]!.get('[data-column="customer"]').text()).toBe('$398.50')
+  })
+
   it('marks the selected option and selects another one on click', async () => {
     const order = carrierOrder()
     const wrapper = mountWorkspace(order)

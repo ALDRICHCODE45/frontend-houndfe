@@ -1,11 +1,18 @@
 import type { AppAction, AppSubject } from '@/features/auth/interfaces/auth.types'
 
-/** Permission required to see a navigation entry: [action, subject]. */
+/** One permission: [action, subject]. */
 export type PermissionTuple = [AppAction, AppSubject]
+
+/**
+ * Permission required to see a navigation entry or enter a route: either one
+ * tuple (that exact permission) or an array of tuples, meaning ANY of them
+ * (ODD shipping-support-policy T5, S6). An empty any-of list fails closed.
+ */
+export type PermissionRequirement = PermissionTuple | readonly PermissionTuple[]
 
 /** Access-control metadata shared by every guarded navigation entry. */
 export interface AccessMeta {
-  permission?: PermissionTuple
+  permission?: PermissionRequirement
   requiresSuperAdmin?: boolean
 }
 

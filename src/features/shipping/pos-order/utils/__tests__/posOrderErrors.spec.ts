@@ -79,6 +79,29 @@ describe('orderErrorMessage (Spanish, tú)', () => {
     )
   })
 
+  // Shipping support T3 (S7, handoff 41 §4.1): preset errors of PUT /sales/:id/shipping-charge.
+  it.each([
+    ['body', 'EXCLUSIVE', 'Usa un atajo o un monto a cobrar, no los dos.'],
+    ['body', 'REQUIRED', 'Elige un atajo o escribe el monto a cobrar.'],
+    ['preset', 'REQUIRED', 'Ese atajo no existe. Elige otro.'],
+    ['preset', 'OUT_OF_RANGE', 'Ese atajo no existe. Elige otro.'],
+    ['value', 'REQUIRED', 'Escribe el valor del atajo.'],
+    ['value', 'NEGATIVE', 'El valor no puede ser negativo.'],
+    ['value', 'OUT_OF_RANGE', 'El valor está fuera de rango: el porcentaje va de 1 a 100 y el monto de apoyo, de $0.00 a $1,000,000.00.'],
+    ['value', 'NOT_ALLOWED', '«Envío gratis» y «Volver al predeterminado» no llevan valor.'],
+  ])('SHIPPING_CHARGE_PRESET_INVALID %s/%s in Spanish', (field, rule, text) => {
+    expect(msg(400, { code: 'SHIPPING_CHARGE_PRESET_INVALID', details: { field, rule } }, 'charge')).toBe(text)
+  })
+
+  it('an unknown preset rule still reads as an invalid adjustment, and a non-draft charge says why', () => {
+    expect(msg(400, { code: 'SHIPPING_CHARGE_PRESET_INVALID', details: { field: 'x', rule: 'NEW' } }, 'charge')).toBe(
+      'Revisa el ajuste: el atajo o su valor no son válidos.',
+    )
+    expect(msg(409, { code: 'SALE_NOT_DRAFT', details: { status: 'CONFIRMED' } }, 'charge')).toBe(
+      'Esta venta ya se cobró: el cobro de envío solo se ajusta en un borrador.',
+    )
+  })
+
   it('never shows a raw code for an unknown error', () => {
     expect(msg(500, { code: 'SOMETHING_NEW' })).toBe('No pudimos completar la operación. Intenta de nuevo.')
   })

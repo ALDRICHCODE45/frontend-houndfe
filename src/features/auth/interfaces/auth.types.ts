@@ -166,6 +166,8 @@ export type AppSubject =
   // APP_SUBJECTS in authorization/ability.ts.
   | 'Shipment'
   | 'ShippingCharge'
+  // ODD shipping-support-policy T2 (S6): configurable shipping support policy (read/manage:ShippingSupport).
+  | 'ShippingSupport'
   | 'all'
 
 interface EffectivePermission {
