@@ -1,9 +1,11 @@
 <script setup lang="ts">
 /**
  * ShippingSettingsView — «Envíos» (ODD shipping-settings S2): tabs Zonas /
- * Cajas / Origen / Horario, the active one in `?tab=`. Zonas needs
- * read:DeliveryZone; edits in Cajas, Origen and Horario need
- * update:ShippingSettings. Leaving a tab with unsaved changes asks first.
+ * Cajas / Origen / Horario / Proveedores / Apoyo de envío, the active one in
+ * `?tab=`. Zonas needs read:DeliveryZone; edits in Cajas, Origen and Horario
+ * need update:ShippingSettings. Apoyo de envío (ODD shipping-support-policy T2)
+ * needs read:ShippingSupport and is editable with manage:ShippingSupport.
+ * Leaving a tab with unsaved changes asks first.
  */
 import { computed, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -15,6 +17,7 @@ import OpeningHoursPanel from '../components/OpeningHoursPanel.vue'
 import ShippingBoxesPanel from '../components/ShippingBoxesPanel.vue'
 import ShippingOriginPanel from '../components/ShippingOriginPanel.vue'
 import ShippingProvidersPanel from '@/features/shipping/shipping-providers/components/ShippingProvidersPanel.vue'
+import SupportPolicyPanel from '@/features/shipping/support-policy/components/SupportPolicyPanel.vue'
 import { resolveShippingTab, visibleShippingTabs, type ShippingTabKey } from '../utils/shippingTabs'
 
 const route = useRoute()
@@ -24,8 +27,14 @@ const tenantId = useSafeTenantId()
 
 const canUpdate = computed(() => auth.userCan('update', 'ShippingSettings'))
 const canReadShipment = computed(() => auth.userCan('read', 'Shipment'))
+const canManageSupport = computed(() => auth.userCan('manage', 'ShippingSupport'))
+const canReadSupport = computed(() => canManageSupport.value || auth.userCan('read', 'ShippingSupport'))
 const tabs = computed(() =>
-  visibleShippingTabs({ canReadZones: auth.userCan('read', 'DeliveryZone'), canReadShipment: canReadShipment.value }),
+  visibleShippingTabs({
+    canReadZones: auth.userCan('read', 'DeliveryZone'),
+    canReadShipment: canReadShipment.value,
+    canReadSupport: canReadSupport.value,
+  }),
 )
 const activeTab = computed(() => resolveShippingTab(route.query.tab, tabs.value))
 const activeTabLabel = computed(() => tabs.value.find((tab) => tab.key === activeTab.value)?.label ?? '')
@@ -74,6 +83,12 @@ async function setTab(key: ShippingTabKey) {
         @dirty="dirty = $event"
       />
       <ShippingProvidersPanel v-else-if="activeTab === 'proveedores'" :can-update-origin="canUpdate" @open-origin="setTab('origen')" />
+      <SupportPolicyPanel
+        v-else-if="activeTab === 'apoyo'"
+        :tenant-id="tenantId"
+        :can-manage="canManageSupport"
+        @dirty="dirty = $event"
+      />
       <OpeningHoursPanel v-else :tenant-id="tenantId" :can-update="canUpdate" @dirty="dirty = $event" />
     </div>
   </div>

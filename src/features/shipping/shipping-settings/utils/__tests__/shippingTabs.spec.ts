@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { SHIPPING_TABS, resolveShippingTab, visibleShippingTabs } from '../shippingTabs'
 
 describe('shippingTabs', () => {
-  it('lists Zonas, Cajas, Origen, Horario and Proveedores in that order', () => {
+  it('lists Zonas, Cajas, Origen, Horario, Proveedores and Apoyo de envío in that order', () => {
     expect(SHIPPING_TABS.map((tab) => [tab.key, tab.label])).toEqual([
       ['zonas', 'Zonas'],
       ['cajas', 'Cajas'],
       ['origen', 'Origen'],
       ['horario', 'Horario'],
       ['proveedores', 'Proveedores'],
+      ['apoyo', 'Apoyo de envío'],
     ])
   })
 
@@ -38,5 +39,16 @@ describe('shippingTabs', () => {
     expect(withoutShipment.map((tab) => tab.key)).not.toContain('proveedores')
     expect(resolveShippingTab('proveedores', withoutShipment)).toBe('zonas')
     expect(resolveShippingTab('proveedores', visibleShippingTabs({ canReadZones: true, canReadShipment: true }))).toBe('proveedores')
+  })
+
+  it('Apoyo de envío needs read:ShippingSupport (ODD shipping-support-policy S6); hidden, ?tab=apoyo opens the first tab', () => {
+    const all = visibleShippingTabs({ canReadZones: true, canReadShipment: true, canReadSupport: true })
+    expect(all.map((tab) => tab.key)).toEqual(['zonas', 'cajas', 'origen', 'horario', 'proveedores', 'apoyo'])
+    expect(resolveShippingTab('apoyo', all)).toBe('apoyo')
+    const without = visibleShippingTabs({ canReadZones: false, canReadSupport: false })
+    expect(without.map((tab) => tab.key)).toEqual(['cajas', 'origen', 'horario'])
+    expect(resolveShippingTab('apoyo', without)).toBe('cajas')
+    expect(visibleShippingTabs({ canReadZones: false, canReadSupport: true }).map((tab) => tab.key))
+      .toEqual(['cajas', 'origen', 'horario', 'apoyo'])
   })
 })

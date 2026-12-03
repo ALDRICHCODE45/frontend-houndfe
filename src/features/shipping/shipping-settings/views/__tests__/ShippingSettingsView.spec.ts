@@ -66,6 +66,23 @@ vi.mock('@/features/shipping/shipping-providers/components/ShippingProvidersPane
   }
 })
 
+vi.mock('@/features/shipping/support-policy/components/SupportPolicyPanel.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      name: 'SupportPanelStub',
+      props: ['tenantId', 'canManage'],
+      emits: ['dirty'],
+      setup(props, { emit }) {
+        return () =>
+          h('div', { 'data-panel': 'support', 'data-can-manage': String(props.canManage), 'data-tenant': props.tenantId }, [
+            h('button', { 'data-testid': 'support-dirty', onClick: () => emit('dirty', true) }),
+          ])
+      },
+    }),
+  }
+})
+
 const dispose: Array<() => void> = []
 async function setup(tab?: string) {
   const router = createRouter({
@@ -149,5 +166,49 @@ describe('ShippingSettingsView (S2)', () => {
     await wrapper.get('[data-testid="shipping-tab-horario"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query.tab).toBe('horario')
+  })
+
+  it('Apoyo de envío (ODD shipping-support-policy S6) is hidden without read:ShippingSupport', async () => {
+    const { wrapper } = await setup('apoyo')
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).not.toContain('Apoyo de envío')
+    expect(wrapper.find('[data-panel="support"]').exists()).toBe(false)
+    expect(wrapper.find('[data-panel="zones"]').exists()).toBe(true)
+  })
+
+  it('read:ShippingSupport shows the tab last and read-only; manage:ShippingSupport makes it editable', async () => {
+    holder.grants = [...holder.grants, 'read:Shipment', 'read:ShippingSupport']
+    const reader = await setup('apoyo')
+    expect(reader.wrapper.findAll('[role="tab"]').map((tab) => tab.text()))
+      .toEqual(['Zonas', 'Cajas', 'Origen', 'Horario', 'Proveedores', 'Apoyo de envío'])
+    const panel = reader.wrapper.get('[data-panel="support"]')
+    expect(panel.attributes('data-can-manage')).toBe('false')
+    expect(panel.attributes('data-tenant')).toBe('t-1')
+
+    holder.grants = [...holder.grants, 'manage:ShippingSupport']
+    const manager = await setup('apoyo')
+    expect(manager.wrapper.get('[data-panel="support"]').attributes('data-can-manage')).toBe('true')
+  })
+
+  it('manage:ShippingSupport alone (without an explicit read) still opens the tab', async () => {
+    holder.grants = ['read:ShippingSettings', 'manage:ShippingSupport']
+    const { wrapper } = await setup('apoyo')
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['Cajas', 'Origen', 'Horario', 'Apoyo de envío'])
+    expect(wrapper.get('[data-panel="support"]').attributes('data-can-manage')).toBe('true')
+  })
+
+  it('unpublished policy edits ask before switching to another tab; other tabs keep their panels', async () => {
+    holder.grants = [...holder.grants, 'manage:ShippingSupport']
+    holder.confirm.mockResolvedValue(false)
+    const { wrapper, router } = await setup('apoyo')
+    await wrapper.get('[data-testid="support-dirty"]').trigger('click')
+    await wrapper.get('[data-testid="shipping-tab-cajas"]').trigger('click')
+    await flushPromises()
+    expect(holder.confirm).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.query.tab).toBe('apoyo')
+    holder.confirm.mockResolvedValue(true)
+    await wrapper.get('[data-testid="shipping-tab-cajas"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.tab).toBe('cajas')
+    expect(wrapper.get('[data-panel="boxes"]').attributes('data-can-update')).toBe('true')
   })
 })
