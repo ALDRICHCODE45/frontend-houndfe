@@ -1,5 +1,7 @@
 # POS orders («Pasar a pedido») with shipping providers — POS side
 
+Status: DONE — merged to local main 2026-12-03 (owner pushes).
+
 Owner wants a «Pasar a pedido» option next to «Pasar a cotización» in the sale: orders not delivered at the counter, shipped by carrier (Skydropx / Envíos Perros), own delivery route, or picked up later in store, managed in-system as much as possible.
 Backend contract: `houndfe-backend/docs/proposals/pos-orders-shipping-contract.md` v1 (§11 overrides §10 overrides §1-§9). Backend delivers in slices 1-7 to main/dev :3003; the POS builds on each slice. Chatbot: no changes in v1.
 
@@ -75,4 +77,5 @@ Backend contract: `houndfe-backend/docs/proposals/pos-orders-shipping-contract.m
 - L41 2026-12-03 LIVE: owner tested cancellations — Skydropx cancel immediate; EP (sale #4, tracking 21168698842) 202 CANCEL_REQUESTED with refund pending to EP balance; timeline shows «Cancelación solicitada» twice (asked backend: transition to CANCELLED, duplicate label, daysRemaining). Owner-approved deletion of 9 stray worker test logs in houndfe/ (checked: vitest/vue-tsc output only).
 - L42 Backend: EP cancel went CANCEL_REQUESTED → CANCELLED by the poller 55 s later (tracking status canceled); the «duplicate» is two CANCEL_REQUESTED events with different descriptions (SYSTEM request + SYSTEM 202) plus POLL CANCELLED; EP DELETE returned no daysRemaining (refund pending without deadline; staging balance $4,772, refund not yet credited). FE polish worker: distinguishable timeline titles, 60 s refetch while CANCEL_REQUESTED.
 - L43 Skydropx sandbox does NOT simulate tracking (tracking API 404 «No se encontró eventos…», package status created); adapter uses package status as the only event, so timeline stays «Guía generada» in sandbox (real events in production). Duplicate «Guía generada» = POLL fallback (description null) + SYSTEM resolver; backend now gives the fallback text «Guía creada en Skydropx (sin eventos de la paquetería todavía)». FE timeline already titles by description when it adds info (L42 polish).
+- L44 2026-12-03 owner: «Vamos a mergear la rama por favor hermano.» Pre-merge full suite 1225 files / 20117 tests PASS on 58aca6d1. Merged design/pos-orders-shipping into local main (--no-ff); owner pushes. Open after merge: stuck-navigation root cause (owner diagnostic pending), optional tie-order tweak (terminal status first on same timestamp), Q6 credit confirmation and production credentials before go-live; next feature: online catalog v1.
 - L6 Skydropx credentials: production credential revoked 2026-09 (chatbot memory #9602); backend dev .env has SKYDROPX_* pointing to pro.skydropx.com (unknown if revoked one). Owner to check active credentials in panel; sandbox is a separate domain.
