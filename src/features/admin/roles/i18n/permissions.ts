@@ -81,6 +81,13 @@ const SUBJECT_LABELS: Record<string, string> = {
   CustomerPhone: 'Teléfono completo del cliente',
   ChatbotSettings: 'Configuración del chatbot',
   ChatbotSettingsAllBranches: 'Configuración del chatbot en todas las sucursales',
+  // ODD pos-orders-shipping / shipping-support-policy: shipping subjects. Must stay in sync with
+  // auth.types.ts AppSubject + ability.ts APP_SUBJECTS.
+  ShippingSettings: 'Configuración de envíos',
+  DeliveryZone: 'Zonas de entrega',
+  Shipment: 'Guías de envío',
+  ShippingCharge: 'Cobro de envío de pedidos',
+  ShippingSupport: 'Apoyo de envío',
 }
 
 export function getSubjectLabel(subject: string): string {
@@ -740,6 +747,45 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       label: 'Aplicar configuración del chatbot a todas las sucursales',
       description:
         'Copiar la configuración del chatbot a cada sucursal donde se tiene este mismo permiso.',
+    },
+  },
+
+  Shipment: {
+    read: {
+      label: 'Ver guías de envío',
+      description: 'Ver las guías de paquetería de los pedidos, su rastreo y descargar el PDF.',
+    },
+    create: {
+      label: 'Generar guías de envío',
+      description: 'Comprar guías con el saldo del proveedor, pedir recolecciones y cambiar la tarifa de un pedido cobrado.',
+    },
+    delete: {
+      label: 'Cancelar guías de envío',
+      description: 'Cancelar una guía comprada; el reembolso va al saldo del proveedor.',
+    },
+    manage: {
+      label: 'Gestión completa de guías',
+      description: 'Todo lo anterior y conciliar compras con resultado incierto.',
+    },
+  },
+
+  ShippingCharge: {
+    update: {
+      label: 'Ajustar cobro de envío de pedidos',
+      description:
+        'Cambiar lo que paga el cliente por el envío de un pedido (envío gratis, porcentaje, monto) y corregir las medidas del paquete, con motivo.',
+    },
+  },
+
+  ShippingSupport: {
+    read: {
+      label: 'Ver apoyo de envío',
+      description: 'Ver la política de apoyo de envío, probarla con un pedido, su historial y el reporte de apoyo otorgado.',
+    },
+    manage: {
+      label: 'Configurar apoyo de envío',
+      description:
+        'Cambiar y publicar la política de apoyo de envío que usan el punto de venta y el chatbot. Incluye ver.',
     },
   },
 }

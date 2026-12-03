@@ -585,3 +585,24 @@ describe('permissions i18n — export:Customer (customers-bulk-actions)', () => 
     expect(description).toContain('Gestión completa de clientes')
   })
 })
+
+// ODD shipping-support-policy (owner could not find «ver apoyo de envío» in Admin → Roles):
+// the shipping subjects must read in Spanish, never as raw codes.
+describe('shipping permissions copy', () => {
+  it.each([
+    ['ShippingSupport', 'Apoyo de envío'],
+    ['ShippingCharge', 'Cobro de envío de pedidos'],
+    ['Shipment', 'Guías de envío'],
+    ['ShippingSettings', 'Configuración de envíos'],
+    ['DeliveryZone', 'Zonas de entrega'],
+  ])('%s has the subject label %s', (subject, label) => {
+    expect(getSubjectLabel(subject)).toBe(label)
+  })
+
+  it('names the support policy permissions', () => {
+    expect(getPermissionLabel('ShippingSupport', 'read')).toBe('Ver apoyo de envío')
+    expect(getPermissionLabel('ShippingSupport', 'manage')).toBe('Configurar apoyo de envío')
+    expect(getPermissionLabel('ShippingCharge', 'update')).toBe('Ajustar cobro de envío de pedidos')
+    expect(getPermissionDescription('ShippingSupport', 'manage')).not.toBe('')
+  })
+})
