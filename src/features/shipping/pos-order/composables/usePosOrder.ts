@@ -34,6 +34,7 @@ import {
   OWN_ROUTE_OPTION_ID,
   type ChargeAdjustment,
   type ChargePresetTarget,
+  type ChargeResponse,
   type DeliveryMethod,
   type FulfillmentResponse,
   type InsuranceChoice,
@@ -201,6 +202,28 @@ function selectionFromDraft(sale: Sale, method: DeliveryMethod | null): Omit<Res
     ownRoute: isOwnRoute
       ? { costCents: shipping.costCents, creditCents: shipping.creditCents, customerChargeCents, ...support }
       : null,
+  }
+}
+
+/**
+ * The selection after a charge adjustment. The adjustment never changes the quote nor the option,
+ * but the backend answers it without `quoteId` (its charge view gets `null`) and with insurance
+ * `costCents: null`: without the quote id the option no longer matches the current quote and the
+ * rate looks unselected (ODD shipping-support-policy L18). The selection identity and the known
+ * insurance cost are kept; the charge, totals and adjustment are the backend's.
+ */
+function mergeChargeAnswer(previous: SelectionResponse | null, response: ChargeResponse): SelectionResponse {
+  if (!previous) return { ...response, quoteId: response.quoteId ?? '' }
+  const insurance =
+    response.insurance && response.insurance.costCents == null && previous.insurance?.costCents != null
+      ? { ...response.insurance, costCents: previous.insurance.costCents }
+      : response.insurance
+  return {
+    ...response,
+    quoteId: response.quoteId ?? previous.quoteId,
+    deliveryMethod: previous.deliveryMethod,
+    selectedOptionId: previous.selectedOptionId,
+    insurance,
   }
 }
 
@@ -808,8 +831,11 @@ export function usePosOrder(options: UsePosOrderOptions) {
         typeof target === 'number' ? { chargeCents: target, reason: trimmed } : { ...target, reason: trimmed },
       )
       // A restored selection stays restored (same quote); otherwise it is the current one.
-      if (restoredActive.value && session.value?.restored) session.value.restored.selection = response
-      else selection.value = response
+      if (restoredActive.value && session.value?.restored) {
+        session.value.restored.selection = mergeChargeAnswer(session.value.restored.selection, response)
+      } else {
+        selection.value = mergeChargeAnswer(selection.value, response)
+      }
       notifyDraftChanged()
       return true
     } catch (err) {

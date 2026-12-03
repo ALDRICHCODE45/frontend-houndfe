@@ -6,6 +6,7 @@
 import { http } from '@/core/shared/api/http'
 import type {
   AdjustChargePayload,
+  ChargeResponse,
   FulfillmentResponse,
   QuoteRequest,
   SelectionPayload,
@@ -59,8 +60,8 @@ async function select(saleId: string, payload: SelectionPayload): Promise<Select
  * Manager adjustment of the shipping charge, audited with the reason: a manual `chargeCents` or a
  * server-side preset `{ preset, value? }` (handoff 41 §4), never both.
  */
-async function adjustCharge(saleId: string, payload: AdjustChargePayload): Promise<SelectionResponse> {
-  const { data } = await http.put<SelectionResponse>(`/sales/${saleId}/shipping-charge`, payload)
+async function adjustCharge(saleId: string, payload: AdjustChargePayload): Promise<ChargeResponse> {
+  const { data } = await http.put<ChargeResponse>(`/sales/${saleId}/shipping-charge`, payload)
   return data
 }
 

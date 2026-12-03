@@ -208,6 +208,12 @@ export interface SelectionResponse {
   adjustment?: ChargeAdjustment
 }
 
+/**
+ * `PUT /sales/:id/shipping-charge` 200: the selection shape, but the backend omits `quoteId`
+ * (the adjustment keeps the quote) and sends insurance `costCents: null` (ODD shipping-support-policy L18).
+ */
+export type ChargeResponse = Omit<SelectionResponse, 'quoteId'> & { quoteId?: string }
+
 /** `PUT /sales/:id/shipping-charge`: either a manual charge or a preset (exclusive). */
 export type AdjustChargePayload =
   | { chargeCents: number; reason: string }

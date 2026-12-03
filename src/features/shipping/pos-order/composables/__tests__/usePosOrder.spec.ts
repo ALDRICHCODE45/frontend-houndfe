@@ -389,6 +389,78 @@ describe('usePosOrder', () => {
     expect(api.quote).toHaveBeenCalledTimes(1)
   })
 
+  // Live bug (ODD shipping-support-policy L18): the backend answers PUT shipping-charge through
+  // `chargeView(sale, null, …)`, so the 200 has NO `quoteId` (and insurance `costCents: null`).
+  // The adjustment never changes the quote or the option: the selection must stay on screen.
+  function chargeResponse(extra: Partial<SelectionResponse> = {}): SelectionResponse {
+    const { quoteId: _omitted, ...rest } = selection(extra)
+    return rest as SelectionResponse
+  }
+
+  it('a preset adjustment answered without quoteId keeps the selected option and shows the backend charge', async () => {
+    const { order } = setup()
+    api.quote.mockResolvedValue(quote('shq_1'))
+    api.select
+      .mockResolvedValueOnce(selection())
+      .mockResolvedValueOnce(selection({ selectedOptionId: 'opt_2', shippingChargeComputedCents: 6000, shippingChargeCents: 6000, totalCents: 126000 }))
+    await enterCarrier(order)
+    await order.selectOption('opt_2')
+    api.adjustCharge.mockResolvedValueOnce(
+      chargeResponse({
+        selectedOptionId: 'opt_2',
+        shippingChargeComputedCents: 6000,
+        shippingChargeCents: 0,
+        totalCents: 120000,
+        adjustment: { previousCents: 6000, newCents: 0, computedCents: 6000, reason: 'Compensación', userId: 'm1', preset: 'FREE', value: null },
+      }),
+    )
+    await expect(order.adjustCharge({ preset: 'FREE' }, 'Compensación')).resolves.toBe(true)
+    await flush()
+    expect(order.selectedOptionId).toBe('opt_2')
+    expect(order.selectedOption?.carrier).toBe('FedEx')
+    expect(order.selection?.shippingChargeCents).toBe(0)
+    expect(order.selection?.adjustment?.preset).toBe('FREE')
+    expect(order.isChargeAdjusted).toBe(true)
+    expect(order.shippingChargeCents).toBe(0)
+    expect(order.totalCents).toBe(120000)
+    expect(order.pending).toEqual([])
+    expect(order.canCharge).toBe(true)
+    expect(api.quote).toHaveBeenCalledTimes(1)
+  })
+
+  it('an adjustment answered with insurance costCents null keeps the insurance cost already known', async () => {
+    const { order } = setup()
+    api.quote.mockResolvedValue(quote('shq_1'))
+    api.select.mockResolvedValueOnce(
+      selection({ insurance: { enabled: true, chargeToCustomer: true, costCents: 2500 }, shippingChargeComputedCents: 5500, shippingChargeCents: 5500, totalCents: 125500 }),
+    )
+    await enterCarrier(order)
+    api.adjustCharge.mockResolvedValueOnce(
+      chargeResponse({ insurance: { enabled: true, chargeToCustomer: true, costCents: null }, shippingChargeComputedCents: 5500, shippingChargeCents: 2500, totalCents: 122500 }),
+    )
+    await order.adjustCharge({ preset: 'FREE' }, 'Envío gratis')
+    expect(order.selectedOptionId).toBe('opt_1')
+    expect(order.selection?.insurance?.costCents).toBe(2500)
+    expect(order.selection?.shippingChargeCents).toBe(2500)
+  })
+
+  it('a failed preset adjustment keeps the selected option and shows the error', async () => {
+    const { order } = setup()
+    api.quote.mockResolvedValue(quote('shq_1'))
+    api.select.mockResolvedValue(selection())
+    await enterCarrier(order)
+    api.adjustCharge.mockRejectedValueOnce({
+      response: { status: 400, data: { statusCode: 400, error: 'SHIPPING_CHARGE_PRESET_INVALID', code: 'SHIPPING_CHARGE_PRESET_INVALID', details: { field: 'value', rule: 'NOT_ALLOWED' } } },
+    })
+    await expect(order.adjustCharge({ preset: 'FREE' }, 'Compensación')).resolves.toBe(false)
+    await flush()
+    expect(order.chargeError).toBeTruthy()
+    expect(order.selectedOptionId).toBe('opt_1')
+    expect(order.selection?.shippingChargeCents).toBe(3000)
+    expect(order.pending).toEqual([])
+    expect(api.quote).toHaveBeenCalledTimes(1)
+  })
+
   it('a package override re-quotes with the dimensions and the reason', async () => {
     const { order } = setup()
     api.quote.mockResolvedValue(quote('shq_1'))
@@ -670,6 +742,35 @@ describe('usePosOrder — reopen from the server `order` block (slice 3)', () =>
     expect(second.order.ownRoute?.support).toEqual({
       policyVersion: null, breakdown: [], winningRule: null, cappedBy: null, freeShippingRemainingCents: null,
     })
+  })
+
+  it('a preset adjustment on a reopened order (answer without quoteId) keeps the rate and shows the new charge after the reread', async () => {
+    const { order, sale, onDraftChanged } = setup(serverOrder(orderBlock()))
+    await settle()
+    const { quoteId: _omitted, ...answer } = selection({
+      selectedOptionId: 'opt_2',
+      shippingChargeComputedCents: 6000,
+      shippingChargeCents: 0,
+      totalCents: 120000,
+      adjustment: { previousCents: 6000, newCents: 0, computedCents: 6000, reason: 'Compensación', userId: 'm1', preset: 'FREE', value: null },
+    })
+    api.adjustCharge.mockResolvedValueOnce(answer as SelectionResponse)
+    await expect(order.adjustCharge({ preset: 'FREE' }, 'Compensación')).resolves.toBe(true)
+    expect(onDraftChanged).toHaveBeenCalled()
+    // The drafts are read again: the server now holds the adjusted charge.
+    sale.value = serverOrder(orderBlock({
+      shipping: serverShipping({
+        chargeCents: 0,
+        adjustments: [{ kind: 'CHARGE', previousCents: 6000, newCents: 0, reason: 'Compensación', userId: 'm1', userName: 'Gerente', createdAt: 'x', preset: 'FREE', value: null }],
+      }),
+    }))
+    await settle()
+    expect(api.quote).not.toHaveBeenCalled()
+    expect(order.selectedOption?.carrier).toBe('FedEx')
+    expect(order.selection?.shippingChargeCents).toBe(0)
+    expect(order.isChargeAdjusted).toBe(true)
+    expect(order.pending).toEqual([])
+    expect(order.canCharge).toBe(true)
   })
 
   it('restores the insurance choice of the server selection', async () => {
