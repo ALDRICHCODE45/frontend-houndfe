@@ -204,6 +204,28 @@ describe('ShippingSettingsView (S2)', () => {
     expect(wrapper.get('[data-panel="support"]').attributes('data-can-manage')).toBe('true')
   })
 
+  it.each([['read:ShippingSupport', 'false'], ['manage:ShippingSupport', 'true']])(
+    'only %s (no ShippingSettings, ODD shipping-support-policy T5) opens on Apoyo de envío with no other tab',
+    async (grant, canManage) => {
+      holder.grants = [grant, 'read:DeliveryZone', 'read:Shipment', 'update:ShippingSettings']
+      for (const tab of [undefined, 'cajas', 'zonas', 'proveedores']) {
+        const { wrapper } = await setup(tab)
+        expect(wrapper.findAll('[role="tab"]').map((item) => item.text())).toEqual(['Apoyo de envío'])
+        expect(wrapper.get('[data-testid="shipping-tab-apoyo"]').attributes('aria-selected')).toBe('true')
+        expect(wrapper.get('[data-panel="support"]').attributes('data-can-manage')).toBe(canManage)
+        for (const other of ['zones', 'boxes', 'origin', 'hours', 'providers']) {
+          expect(wrapper.find(`[data-panel="${other}"]`).exists()).toBe(false)
+        }
+      }
+    },
+  )
+
+  it('read:ShippingSettings without support keeps today\'s tabs and default (regression)', async () => {
+    const { wrapper } = await setup()
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['Zonas', 'Cajas', 'Origen', 'Horario'])
+    expect(wrapper.find('[data-panel="zones"]').exists()).toBe(true)
+  })
+
   it('unpublished policy edits ask before switching to another tab; other tabs keep their panels', async () => {
     holder.grants = [...holder.grants, 'manage:ShippingSupport']
     holder.confirm.mockResolvedValue(false)

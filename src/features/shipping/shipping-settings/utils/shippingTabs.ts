@@ -16,19 +16,24 @@ export const SHIPPING_TABS: ReadonlyArray<ShippingTab> = [
 ]
 
 /**
- * Zonas needs read:DeliveryZone; Proveedores needs read:Shipment (ODD
- * pos-orders-shipping S5); Apoyo de envío needs read:ShippingSupport (ODD
- * shipping-support-policy S6); the other tabs come with the route's read:ShippingSettings.
+ * Every tab except Apoyo de envío needs read:ShippingSettings (the route opens
+ * with settings OR support permissions, ODD shipping-support-policy T5);
+ * `canReadSettings` defaults to true when omitted. On top of it, Zonas needs
+ * read:DeliveryZone and Proveedores read:Shipment (ODD pos-orders-shipping S5).
+ * Apoyo de envío needs only read:ShippingSupport (ODD shipping-support-policy S6).
  */
 export function visibleShippingTabs(access: {
+  canReadSettings?: boolean
   canReadZones: boolean
   canReadShipment?: boolean
   canReadSupport?: boolean
 }): ReadonlyArray<ShippingTab> {
+  const canReadSettings = access.canReadSettings !== false
   return SHIPPING_TABS.filter((tab) => {
+    if (tab.key === 'apoyo') return access.canReadSupport === true
+    if (!canReadSettings) return false
     if (tab.key === 'zonas') return access.canReadZones
     if (tab.key === 'proveedores') return access.canReadShipment === true
-    if (tab.key === 'apoyo') return access.canReadSupport === true
     return true
   })
 }

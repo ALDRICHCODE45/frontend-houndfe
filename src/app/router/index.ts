@@ -23,6 +23,8 @@ import { canReadEditorial } from '@/features/POS/products/authorization/editoria
 import { ORDERS_PATH, ORDERS_ROUTE_NAME } from '@/features/shipping/orders/constants'
 
 type RoutePermission = [AppAction, AppSubject]
+/** «Any of» route permission (ODD shipping-support-policy T5, S6): entry with ANY listed tuple. */
+type RoutePermissionAnyOf = RoutePermission[]
 
 // Resolver-only root route: the global guard always redirects it (replace) to
 // the remembered destination or the permission-aware default. It renders
@@ -607,7 +609,13 @@ const router = createRouter({
       meta: {
         layout: 'dashboard',
         rememberAsLanding: true,
-        permission: ['read', 'ShippingSettings'] as RoutePermission,
+        // Opens with the settings OR the shipping-support permissions (S6: permissions, never roles);
+        // each tab inside the view keeps its own gate.
+        permission: [
+          ['read', 'ShippingSettings'],
+          ['read', 'ShippingSupport'],
+          ['manage', 'ShippingSupport'],
+        ] as RoutePermissionAnyOf,
       },
     },
     {
@@ -805,8 +813,9 @@ router.beforeEach(async (to) => {
     return '/403'
   }
 
-  const requiredPermission = to.meta.permission as RoutePermission | undefined
-  if (requiredPermission && !authStore.userCan(requiredPermission[0], requiredPermission[1])) {
+  // One tuple keeps its exact meaning; an array of tuples is «any of» (shared canAccess predicate).
+  const requiredPermission = to.meta.permission as RoutePermission | RoutePermissionAnyOf | undefined
+  if (requiredPermission && !canAccess(requiredPermission)) {
     return '/403'
   }
 

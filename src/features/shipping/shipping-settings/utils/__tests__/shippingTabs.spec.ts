@@ -51,4 +51,17 @@ describe('shippingTabs', () => {
     expect(visibleShippingTabs({ canReadZones: false, canReadSupport: true }).map((tab) => tab.key))
       .toEqual(['cajas', 'origen', 'horario', 'apoyo'])
   })
+
+  it('without read:ShippingSettings only Apoyo de envío remains and is the default (T5)', () => {
+    const supportOnly = visibleShippingTabs({
+      canReadSettings: false,
+      canReadZones: true,
+      canReadShipment: true,
+      canReadSupport: true,
+    })
+    expect(supportOnly.map((tab) => tab.key)).toEqual(['apoyo'])
+    expect(resolveShippingTab(undefined, supportOnly)).toBe('apoyo')
+    expect(resolveShippingTab('cajas', supportOnly)).toBe('apoyo')
+    expect(visibleShippingTabs({ canReadSettings: false, canReadZones: true, canReadSupport: false })).toEqual([])
+  })
 })

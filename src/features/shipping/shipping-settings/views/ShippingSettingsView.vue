@@ -5,7 +5,9 @@
  * `?tab=`. Zonas needs read:DeliveryZone; edits in Cajas, Origen and Horario
  * need update:ShippingSettings. Apoyo de envío (ODD shipping-support-policy T2)
  * needs read:ShippingSupport and is editable with manage:ShippingSupport; it
- * holds «Configuración | Reporte» (T4, SupportPolicyTab).
+ * holds «Configuración | Reporte» (T4, SupportPolicyTab). The route opens with
+ * read:ShippingSettings OR read/manage:ShippingSupport (T5); every other tab
+ * needs read:ShippingSettings, so a support-only user sees only Apoyo de envío.
  * Leaving a tab with unsaved changes asks first.
  */
 import { computed, shallowRef } from 'vue'
@@ -32,6 +34,7 @@ const canManageSupport = computed(() => auth.userCan('manage', 'ShippingSupport'
 const canReadSupport = computed(() => canManageSupport.value || auth.userCan('read', 'ShippingSupport'))
 const tabs = computed(() =>
   visibleShippingTabs({
+    canReadSettings: auth.userCan('read', 'ShippingSettings'),
     canReadZones: auth.userCan('read', 'DeliveryZone'),
     canReadShipment: canReadShipment.value,
     canReadSupport: canReadSupport.value,
@@ -73,7 +76,7 @@ async function setTab(key: ShippingTabKey) {
       </button>
     </div>
 
-    <div class="min-w-0" role="tabpanel" :aria-label="activeTabLabel">
+    <div v-if="tabs.length > 0" class="min-w-0" role="tabpanel" :aria-label="activeTabLabel">
       <DeliveryZonesPanel v-if="activeTab === 'zonas'" />
       <ShippingBoxesPanel v-else-if="activeTab === 'cajas'" :tenant-id="tenantId" :can-update="canUpdate" @dirty="dirty = $event" />
       <ShippingOriginPanel

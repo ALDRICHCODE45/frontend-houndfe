@@ -30,7 +30,12 @@ describe('navigation registry — Envíos and Validaciones de zona', () => {
         label: 'Envíos',
         icon: 'i-lucide-truck',
         to: '/sistema/envios',
-        permission: ['read', 'ShippingSettings'],
+        // Any of (ODD shipping-support-policy T5).
+        permission: [
+          ['read', 'ShippingSettings'],
+          ['read', 'ShippingSupport'],
+          ['manage', 'ShippingSupport'],
+        ],
       },
       {
         id: 'sistema-zone-validations',

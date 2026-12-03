@@ -274,7 +274,12 @@ export const navigationGroups: NavGroup[] = [
         label: 'Envíos',
         icon: 'i-lucide-truck',
         to: SHIPPING_SETTINGS_PATH,
-        permission: ['read', 'ShippingSettings'],
+        // Any of (ODD shipping-support-policy T5): settings OR shipping-support permissions.
+        permission: [
+          ['read', 'ShippingSettings'],
+          ['read', 'ShippingSupport'],
+          ['manage', 'ShippingSupport'],
+        ],
       },
       {
         id: 'sistema-zone-validations',

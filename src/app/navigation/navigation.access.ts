@@ -1,12 +1,18 @@
 import type { CommandPaletteItem } from '@nuxt/ui'
-import type { AccessMeta, NavAction, NavGroup, PermissionTuple } from './navigation.types'
+import type {
+  AccessMeta,
+  NavAction,
+  NavGroup,
+  PermissionRequirement,
+  PermissionTuple,
+} from './navigation.types'
 
 /**
  * Access guard predicate. Consumers build this once from the auth store and
  * pass it in — these helpers stay pure and store-agnostic (Dependency
  * Inversion), so they are trivially unit-testable.
  */
-export type CanAccess = (permission?: PermissionTuple, requiresSuperAdmin?: boolean) => boolean
+export type CanAccess = (permission?: PermissionRequirement, requiresSuperAdmin?: boolean) => boolean
 
 /**
  * Minimal structural view of the auth store these helpers depend on. Kept as a
@@ -16,6 +22,27 @@ export type CanAccess = (permission?: PermissionTuple, requiresSuperAdmin?: bool
 export interface AccessAuthStore {
   readonly isSuperAdmin: boolean
   userCan: (action: PermissionTuple[0], subject: PermissionTuple[1]) => boolean
+}
+
+/** Whether a requirement is the «any of» form (an array of tuples) rather than one tuple. */
+export function isAnyOfRequirement(
+  permission: PermissionRequirement,
+): permission is readonly PermissionTuple[] {
+  return permission.length === 0 || Array.isArray(permission[0])
+}
+
+/**
+ * Whether `userCan` satisfies a requirement: one tuple must be held; an any-of
+ * list needs at least one held tuple (an empty list fails closed).
+ */
+export function satisfiesPermission(
+  permission: PermissionRequirement,
+  userCan: AccessAuthStore['userCan'],
+): boolean {
+  if (isAnyOfRequirement(permission)) {
+    return permission.some(([action, subject]) => userCan(action, subject))
+  }
+  return userCan(permission[0], permission[1])
 }
 
 /**
@@ -29,7 +56,7 @@ export function buildCanAccess(authStore: AccessAuthStore): CanAccess {
   return (permission, requiresSuperAdmin) => {
     if (requiresSuperAdmin && !authStore.isSuperAdmin) return false
     if (!permission) return true
-    return authStore.userCan(permission[0], permission[1])
+    return satisfiesPermission(permission, (action, subject) => authStore.userCan(action, subject))
   }
 }
 
