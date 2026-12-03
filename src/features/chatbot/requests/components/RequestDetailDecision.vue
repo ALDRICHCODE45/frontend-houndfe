@@ -9,7 +9,7 @@
 import { computed, ref, useId } from 'vue'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import ReceiptSaleSummaryModal from './ReceiptSaleSummaryModal.vue'
-import type { ChatbotRequestDetail } from '../interfaces/chatbot-request.types'
+import type { ChatbotRequestDetail, ShippingChargeDecision } from '../interfaces/chatbot-request.types'
 import {
   customerChargeText,
   formatMoney,
@@ -138,18 +138,31 @@ const fileMeta = computed(() => {
   return [f.mimeType, kb].filter(Boolean).join(' · ') || null
 })
 
-/** Handoff 42 §4 `resolution`: `outcome`, `resolvedBy.name` and the approved quote. */
+/**
+ * The shipping `resolution` in either shape: handoff 42 §4 (`outcome`, `quote.customerChargeCents`,
+ * `resolvedBy.name`) or the inbox shape the live backend sends on the request detail (`action`,
+ * `customerChargeCents`, `resolvedBy.displayName`).
+ */
 const shippingResolution = computed(() => {
-  const r = shipping.value?.resolution
+  const r = shipping.value?.resolution as
+    | (NonNullable<ShippingChargeDecision['resolution']> & {
+        action?: string
+        customerChargeCents?: number
+        resolvedBy?: { name?: string; displayName?: string } | null
+      })
+    | null
+    | undefined
   if (!r || typeof r !== 'object') return null
-  const charge = r.outcome === 'APPROVED' ? customerChargeText(r.quote?.customerChargeCents) : null
-  const action =
-    r.outcome === 'APPROVED'
-      ? `${resolutionActionLabel('APPROVE_SHIPPING_CHARGE')}${charge ? `: ${charge}` : ''}`
-      : r.outcome === 'REJECTED'
-        ? resolutionActionLabel('REJECT_SHIPPING_CHARGE')
-        : 'Resuelta'
-  const by = typeof r.resolvedBy?.name === 'string' && r.resolvedBy.name.trim() ? r.resolvedBy.name.trim() : null
+  const approved = r.outcome === 'APPROVED' || r.action === 'APPROVE_SHIPPING_CHARGE'
+  const rejected = r.outcome === 'REJECTED' || r.action === 'REJECT_SHIPPING_CHARGE'
+  const charge = approved ? customerChargeText(r.quote?.customerChargeCents ?? r.customerChargeCents) : null
+  const action = approved
+    ? `${resolutionActionLabel('APPROVE_SHIPPING_CHARGE')}${charge ? `: ${charge}` : ''}`
+    : rejected
+      ? resolutionActionLabel('REJECT_SHIPPING_CHARGE')
+      : 'Resuelta'
+  const rawBy = r.resolvedBy?.name ?? r.resolvedBy?.displayName
+  const by = typeof rawBy === 'string' && rawBy.trim() ? rawBy.trim() : null
   return [action, by ? `por ${by}` : null, when(r.resolvedAt)].filter(Boolean).join(' · ')
 })
 

@@ -677,6 +677,32 @@ describe('RequestDetailDecision', () => {
 })
 
 describe('RequestDetailDecision — SHIPPING_CHARGE (handoff 42 §4, §6)', () => {
+  it('reads the inbox resolution shape the live backend sends (action, customerChargeCents, displayName)', () => {
+    const wrapper = mountDecision(
+      makeShippingChargeDetail({
+        resolution: {
+          action: 'APPROVE_SHIPPING_CHARGE',
+          customerChargeCents: 0,
+          resolvedBy: { id: 'u-9', displayName: 'UX Audit (dev)' },
+          resolvedAt: '2026-12-03T20:17:21.216Z',
+        } as never,
+      }),
+    )
+    const text = wrapper.text()
+    expect(text).toContain('Aprobó el cobro de envío: envío gratis')
+    expect(text).toContain('por UX Audit (dev)')
+  })
+
+  it('reads a rejection in the inbox resolution shape', () => {
+    const wrapper = mountDecision(
+      makeShippingChargeDetail({
+        resolution: { action: 'REJECT_SHIPPING_CHARGE', resolvedBy: { id: 'u-9', displayName: 'Ana' }, resolvedAt: '2026-12-03T20:17:21.216Z' } as never,
+      }),
+    )
+    expect(wrapper.text()).toContain('Rechazó el cobro de envío')
+    expect(wrapper.text()).toContain('por Ana')
+  })
+
   it('a zero policy charge reads «Envío gratis», never $0.00', () => {
     const wrapper = mountDecision(makeShippingChargeDetail({ computedSupportCents: 6900, computedChargeCents: 0 }))
     expect(wrapper.get('[data-testid="shipping-charge"]').text()).toBe('Envío gratis')
