@@ -1,3 +1,4 @@
+import type { ShippingSupport } from '@/features/shipping/pos-order/interfaces/pos-order.types'
 import type { PickupRules, RowShipment, Shipment, ShipmentStatusFilter } from './shipments.types'
 
 /**
@@ -110,6 +111,9 @@ export interface OrderAdjustment {
   userId: string | null
   userName: string | null
   createdAt: string | null
+  /** Handoff 41 §4: the manager preset (`FREE` | `PERCENT` | `AMOUNT` | `DEFAULT`), `null` otherwise. */
+  preset?: string | null
+  value?: number | null
 }
 
 export interface OrderShipping {
@@ -132,6 +136,9 @@ export interface OrderShipping {
   computedChargeCents: number | null
   chargeCents: number | null
   adjustments: OrderAdjustment[]
+  /** Handoff 41 §3: the selected option's support snapshot; `null` without one or pre-policy. */
+  support?: ShippingSupport | null
+  freeShippingRemainingCents?: number | null
 }
 
 export interface OrderDetailBlock {

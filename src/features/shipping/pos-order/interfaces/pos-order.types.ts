@@ -58,10 +58,38 @@ export interface QuotePackage extends PackageDimensions {
   boxName: string | null
 }
 
+// ── Shipping support policy (handoff 41 §1): why the option has the apoyo it has ──
+
+export type SupportRuleType = 'NONE' | 'PER_PIECE' | 'FREE_FROM_TOTAL' | 'PERCENT_OF_COST' | 'FIXED_PER_ORDER'
+
+/** One rule of the policy version with what it gives BEFORE the MAX and the caps. */
+export interface SupportBreakdownItem {
+  type: SupportRuleType | (string & {})
+  amountCents: number
+  /** `false` when the policy does not cover this delivery (then the amount is informative). */
+  applies: boolean
+}
+
+/**
+ * The `support` block of a quote option, the own route and `order.shipping`. The money stays in
+ * `creditCents` / `customerChargeCents`; this explains it. `null` for a quote stored before the policy.
+ */
+export interface ShippingSupport {
+  policyVersion: number | null
+  breakdown: SupportBreakdownItem[]
+  /** Rule that won the MAX (first on ties); `null` when the applied support is 0. */
+  winningRule: SupportRuleType | (string & {}) | null
+  cappedBy: 'COST' | 'MAX_PER_ORDER' | (string & {}) | null
+  /** Merchandise still missing for an unmet FREE_FROM_TOTAL rule; `null` when not applicable. */
+  freeShippingRemainingCents: number | null
+}
+
 export interface OwnRouteQuote {
   costCents: number
   creditCents: number
   customerChargeCents: number
+  /** Handoff 41: absent on older payloads, `null` for a pre-policy quote. */
+  support?: ShippingSupport | null
 }
 
 export interface PickupWindow {
@@ -93,6 +121,8 @@ export interface QuoteOption {
   customerChargeCents: number
   pickup: OptionPickup
   recommended: boolean
+  /** Handoff 41: absent on older payloads, `null` for a pre-policy quote. */
+  support?: ShippingSupport | null
 }
 
 export type UnavailableReason =
@@ -147,12 +177,21 @@ export type SelectionPayload =
   | { quoteId: string; optionId: string; insurance?: InsuranceChoice | null; reason?: string }
   | { quoteId: string; ownRoute: true }
 
+/** Handoff 41 §4: manager presets, computed by the server; they apply to the shipping cost only. */
+export type ShippingChargePreset = 'FREE' | 'PERCENT' | 'AMOUNT' | 'DEFAULT'
+
+/** A preset with its value: PERCENT 1–100 (% the store absorbs), AMOUNT support cents. */
+export type ChargePresetTarget = { preset: 'FREE' | 'DEFAULT' } | { preset: 'PERCENT' | 'AMOUNT'; value: number }
+
 export interface ChargeAdjustment {
   previousCents: number
   newCents: number
   computedCents: number
   reason: string
   userId: string
+  /** Only when a preset was sent (`value` null for FREE / DEFAULT). */
+  preset?: ShippingChargePreset | (string & {}) | null
+  value?: number | null
 }
 
 export interface SelectionResponse {
@@ -169,10 +208,10 @@ export interface SelectionResponse {
   adjustment?: ChargeAdjustment
 }
 
-export interface AdjustChargePayload {
-  chargeCents: number
-  reason: string
-}
+/** `PUT /sales/:id/shipping-charge`: either a manual charge or a preset (exclusive). */
+export type AdjustChargePayload =
+  | { chargeCents: number; reason: string }
+  | ({ reason: string } & ChargePresetTarget)
 
 /** One line of `PACKAGING_DATA_MISSING.details.items`. */
 export interface PackagingMissingItem {
@@ -225,6 +264,9 @@ export interface OrderShippingAdjustment {
   userId: string
   userName: string | null
   createdAt: string
+  /** Handoff 41 §4: present when the adjustment was a preset. */
+  preset?: ShippingChargePreset | (string & {}) | null
+  value?: number | null
 }
 
 /**
@@ -248,6 +290,9 @@ export interface OrderShipping {
   computedChargeCents: number
   chargeCents: number
   adjustments: OrderShippingAdjustment[]
+  /** Handoff 41 §3: the selected option's support snapshot (read leniently). */
+  support?: ShippingSupport | null
+  freeShippingRemainingCents?: number | null
 }
 
 export const OWN_ROUTE_OPTION_ID = 'own_route'

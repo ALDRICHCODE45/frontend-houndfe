@@ -11,17 +11,35 @@
  * shared payment sheet for merchandise + shipping. While something is pending
  * the list above the button is the only explanation of the disabled button.
  * A reopened order shows the server selection (`order.restored`) without a quote.
+ *
+ * Shipping support policy (handoff 41, design 04): when the option carries `support`, the apoyo
+ * line names the winning rule («Apoyo · Por pieza») with a closed «Por qué» breakdown and the cap,
+ * or says «Sin apoyo»; «Te faltan $X para envío gratis» shows while a free-shipping rule is unmet.
+ * Without `support` (pre-policy quote) the block renders as before. The manager adjustment offers
+ * four server-side presets plus the manual amount to charge; a preset is previewed here (owner
+ * option B: only the shipping cost; insurance charged to the customer stays on top) and, once
+ * saved, the charge shown is the backend's.
  */
 import { computed, reactive, ref } from 'vue'
 import HfMoneyInput from '@/core/shared/components/form/HfMoneyInput.vue'
 import { HfSwitchRow } from '@/core/shared/components/selection'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
+import ShippingSupportWhy from '@/features/shipping/pos-order/components/ShippingSupportWhy.vue'
 import {
   DECLARED_VALUE_MAX_CENTS,
   DECLARED_VALUE_MIN_CENTS,
   isInsuranceAvailable,
   type PosOrderController,
 } from '@/features/shipping/pos-order/composables/usePosOrder'
+import type { ChargePresetTarget, ShippingChargePreset, ShippingSupport } from '@/features/shipping/pos-order/interfaces/pos-order.types'
+import {
+  chargePresetLabel,
+  freeShippingUpsellText,
+  PERCENT_MAX,
+  PERCENT_MIN,
+  presetChargePreview,
+  supportRuleLabel,
+} from '@/features/shipping/pos-order/utils/shippingSupport'
 import type { Sale, SaleItem } from '../../interfaces/sale.types'
 import '../../styles/sales-pos-order.css'
 
@@ -49,14 +67,24 @@ const option = computed(() => props.order.selectedOption)
 const ownRoute = computed(() => (method.value === 'OWN_ROUTE' ? props.order.ownRoute : null))
 const selection = computed(() => props.order.selection)
 
+interface ShippingLines {
+  title: string
+  costCents: number
+  creditCents: number
+  customerChargeCents: number
+  /** `null` for a pre-policy quote: the block renders as before. */
+  support: ShippingSupport | null
+}
+
 /** Cost / credit / customer charge of what is chosen now (carrier option or own route). */
-const shipping = computed(() => {
+const shipping = computed<ShippingLines | null>(() => {
   if (method.value === 'CARRIER' && option.value) {
     return {
       title: `Envío · ${option.value.carrier} ${option.value.service}`,
       costCents: option.value.costCents,
       creditCents: option.value.creditCents,
       customerChargeCents: option.value.customerChargeCents,
+      support: option.value.support ?? null,
     }
   }
   if (ownRoute.value) {
@@ -65,9 +93,21 @@ const shipping = computed(() => {
       costCents: ownRoute.value.costCents,
       creditCents: ownRoute.value.creditCents,
       customerChargeCents: ownRoute.value.customerChargeCents,
+      support: ownRoute.value.support ?? null,
     }
   }
   return null
+})
+
+const support = computed(() => shipping.value?.support ?? null)
+const supportTitle = computed(() =>
+  support.value?.winningRule ? `Apoyo · ${supportRuleLabel(support.value.winningRule)}` : 'Apoyo de envío',
+)
+const upsellText = computed(() => freeShippingUpsellText(support.value?.freeShippingRemainingCents))
+const adjustedLabel = computed(() => {
+  const adjustment = selection.value?.adjustment
+  const preset = chargePresetLabel(adjustment?.preset, adjustment?.value)
+  return preset ? `Cobro ajustado por gerente · ${preset}` : 'Cobro ajustado por gerente'
 })
 
 /** Skydropx rates cannot be insured in v1 (ODD L14): the switch is off and locked for them. */
@@ -103,21 +143,118 @@ const methodNote = computed(() => {
 })
 
 // ── Manager adjustment ──────────────────────────────────────────────────────
+// Presets (handoff 41 §4). `MANUAL` is the unchanged «monto a cobrar» (`chargeCents`).
+type AdjustMode = ShippingChargePreset | 'MANUAL'
+
+const ADJUST_MODES: ReadonlyArray<{ mode: AdjustMode; label: string; icon: string }> = [
+  { mode: 'FREE', label: 'Envío gratis', icon: 'i-lucide-gift' },
+  { mode: 'PERCENT', label: '% de apoyo', icon: 'i-lucide-percent' },
+  { mode: 'AMOUNT', label: 'Monto de apoyo', icon: 'i-lucide-hand-coins' },
+  { mode: 'DEFAULT', label: 'Volver al predeterminado', icon: 'i-lucide-rotate-ccw' },
+  { mode: 'MANUAL', label: 'Monto a cobrar', icon: 'i-lucide-pencil' },
+]
+
 const adjusting = ref(false)
-const adjust = reactive<{ cents: number | null; reason: string; error: string | null }>({ cents: null, reason: '', error: null })
+const adjust = reactive<{
+  mode: AdjustMode
+  cents: number | null
+  percent: string
+  supportCents: number | null
+  reason: string
+  error: string | null
+}>({ mode: 'MANUAL', cents: null, percent: '', supportCents: null, reason: '', error: null })
 const canOpenAdjust = computed(() => !!selection.value && (method.value === 'CARRIER' || method.value === 'OWN_ROUTE'))
 
 function openAdjust() {
+  adjust.mode = 'MANUAL'
   adjust.cents = selection.value?.shippingChargeCents ?? null
+  adjust.percent = ''
+  adjust.supportCents = null
   adjust.reason = ''
   adjust.error = null
   adjusting.value = true
 }
 
+function modeDisabled(mode: AdjustMode): boolean {
+  // Nothing to undo until the charge was adjusted.
+  return mode === 'DEFAULT' && !props.order.isChargeAdjusted
+}
+
+function chooseMode(mode: AdjustMode) {
+  if (modeDisabled(mode)) return
+  adjust.mode = mode
+  adjust.error = null
+}
+
+const percentValue = computed<number | null>(() => {
+  const text = adjust.percent.trim()
+  return /^\d+$/.test(text) ? Number(text) : null
+})
+
+/** Insurance charged to the customer: kept on top of any preset (owner option B). */
+const insuranceChargedCents = computed(() => {
+  const insurance = selection.value?.insurance
+  return method.value === 'CARRIER' && insurance?.enabled && insurance.chargeToCustomer ? insurance.costCents ?? 0 : 0
+})
+
+function presetValue(): number | null {
+  if (adjust.mode === 'PERCENT') return percentValue.value
+  if (adjust.mode === 'AMOUNT') return adjust.supportCents
+  return null
+}
+
+/** Client-side preview of a preset; the backend's answer replaces it after saving. */
+const preview = computed(() => {
+  const lines = shipping.value
+  const current = selection.value
+  if (adjust.mode === 'MANUAL' || !lines || !current) return null
+  const insurance = insuranceChargedCents.value
+  const next = presetChargePreview({
+    preset: adjust.mode,
+    value: presetValue(),
+    costCents: lines.costCents,
+    insuranceCents: insurance,
+    computedCents: current.shippingChargeComputedCents,
+  })
+  if (next === null) return null
+  const supportOf = (charge: number) => Math.max(0, lines.costCents - Math.max(0, charge - insurance))
+  return {
+    supportFrom: supportOf(current.shippingChargeCents),
+    supportTo: supportOf(next),
+    chargeFrom: current.shippingChargeCents,
+    chargeTo: next,
+    insurance,
+  }
+})
+
+/** The request target, or the Spanish reason it cannot be sent yet. */
+function adjustTarget(): { target: number | ChargePresetTarget } | { error: string } {
+  switch (adjust.mode) {
+    case 'MANUAL':
+      if (adjust.cents == null || adjust.cents < 0) return { error: 'Escribe el nuevo cobro (puede ser $0.00).' }
+      return { target: adjust.cents }
+    case 'PERCENT': {
+      const value = percentValue.value
+      if (value == null || value < PERCENT_MIN || value > PERCENT_MAX) return { error: 'Escribe un porcentaje de 1 a 100.' }
+      return { target: { preset: 'PERCENT', value } }
+    }
+    case 'AMOUNT': {
+      const value = adjust.supportCents
+      if (value == null || value < 0) return { error: 'Escribe el monto de apoyo (puede ser $0.00).' }
+      const cost = shipping.value?.costCents ?? 0
+      if (value > cost) return { error: `El apoyo no puede pasar del costo del envío (${formatCentsMXN(cost)}). Usa «Envío gratis».` }
+      return { target: { preset: 'AMOUNT', value } }
+    }
+    default:
+      return { target: { preset: adjust.mode } }
+  }
+}
+
 async function submitAdjust() {
   const reason = adjust.reason.trim()
-  if (adjust.cents == null || adjust.cents < 0) {
-    adjust.error = 'Escribe el nuevo cobro (puede ser $0.00).'
+  const result = adjustTarget()
+  if ('error' in result) {
+    adjust.error = result.error
     return
   }
   if (reason.length < 3 || reason.length > 200) {
@@ -125,7 +262,7 @@ async function submitAdjust() {
     return
   }
   adjust.error = null
-  if (await props.order.adjustCharge(adjust.cents, reason)) adjusting.value = false
+  if (await props.order.adjustCharge(result.target, reason)) adjusting.value = false
 }
 </script>
 
@@ -173,19 +310,36 @@ async function submitAdjust() {
             <div class="sales-pos-order-sum__row" data-kind="sub">
               <span>Costo del envío</span><span>{{ formatCentsMXN(shipping.costCents) }}</span>
             </div>
-            <div v-if="shipping.creditCents > 0" class="sales-pos-order-sum__row" data-kind="credit">
-              <span>Apoyo de envío</span><span>−{{ formatCentsMXN(shipping.creditCents) }}</span>
+            <div
+              v-if="support && !support.winningRule"
+              class="sales-pos-order-sum__row"
+              data-kind="sub"
+              data-testid="support-none"
+            >
+              <span>Apoyo</span><span class="sales-pos-order__muted">Sin apoyo</span>
             </div>
+            <div v-else-if="shipping.creditCents > 0" class="sales-pos-order-sum__row" data-kind="credit">
+              <span>{{ supportTitle }}</span><span>−{{ formatCentsMXN(shipping.creditCents) }}</span>
+            </div>
+          </div>
+          <ShippingSupportWhy v-if="support" :support="support" />
+          <div class="sales-pos-order-sum">
             <div class="sales-pos-order-sum__row" data-kind="strong">
               <span>Cobro al cliente</span><span>{{ formatCentsMXN(shipping.customerChargeCents) }}</span>
             </div>
             <div v-if="insuranceCharged && insuranceCost != null" class="sales-pos-order-sum__row" data-kind="sub">
               <span>Seguro cobrado al cliente</span><span>{{ formatCentsMXN(insuranceCost) }}</span>
             </div>
-            <div v-if="order.isChargeAdjusted && selection" class="sales-pos-order-sum__row" data-kind="strong">
-              <span>Cobro ajustado por gerente</span><span>{{ formatCentsMXN(selection.shippingChargeCents) }}</span>
+            <div
+              v-if="order.isChargeAdjusted && selection"
+              class="sales-pos-order-sum__row"
+              data-kind="strong"
+              data-testid="order-adjusted"
+            >
+              <span>{{ adjustedLabel }}</span><span>{{ formatCentsMXN(selection.shippingChargeCents) }}</span>
             </div>
           </div>
+          <span v-if="upsellText" class="order-summary-upsell" role="status" data-testid="support-upsell">{{ upsellText }}</span>
         </template>
         <p v-else class="sales-pos-order__muted">
           {{ method === 'CARRIER' ? 'Elige una tarifa para ver el cobro del envío.' : 'Calculando el cargo del reparto…' }}
@@ -207,11 +361,30 @@ async function submitAdjust() {
           />
           <form v-else class="sales-pos-order__form" data-testid="order-adjust-form" @submit.prevent="submitAdjust">
             <p class="sales-pos-order__section-title">Ajustar cobro de envío</p>
+            <div class="order-adjust-presets" role="group" aria-label="Atajo de ajuste" data-testid="order-adjust-presets">
+              <button
+                v-for="entry in ADJUST_MODES"
+                :key="entry.mode"
+                type="button"
+                class="order-adjust-preset"
+                :class="{ 'order-adjust-preset--compact': compact }"
+                :data-testid="`order-adjust-preset-${entry.mode}`"
+                :aria-pressed="adjust.mode === entry.mode ? 'true' : 'false'"
+                :disabled="modeDisabled(entry.mode)"
+                @click="chooseMode(entry.mode)"
+              >
+                <UIcon :name="entry.icon" class="size-4 shrink-0" aria-hidden="true" />
+                <span>{{ entry.label }}</span>
+              </button>
+            </div>
+            <p v-if="!order.isChargeAdjusted" class="sales-pos-order__muted text-xs">
+              «Volver al predeterminado» se activa cuando ya hay un ajuste.
+            </p>
             <div class="sales-pos-order-sum__row" data-kind="sub">
               <span>Cobro calculado</span>
               <span>{{ formatCentsMXN(selection?.shippingChargeComputedCents ?? 0) }}</span>
             </div>
-            <label class="sales-pos-order__field" for="order-adjust-amount">
+            <label v-if="adjust.mode === 'MANUAL'" class="sales-pos-order__field" for="order-adjust-amount">
               Nuevo cobro al cliente
               <HfMoneyInput
                 id="order-adjust-amount"
@@ -220,6 +393,39 @@ async function submitAdjust() {
                 :min-cents="0"
               />
             </label>
+            <label v-else-if="adjust.mode === 'PERCENT'" class="sales-pos-order__field" for="order-adjust-percent">
+              Porcentaje del envío que paga la tienda
+              <UInput
+                id="order-adjust-percent"
+                v-model="adjust.percent"
+                data-testid="order-adjust-percent"
+                inputmode="numeric"
+                autocomplete="off"
+                class="max-w-36"
+              >
+                <template #trailing><span class="sales-pos-order__muted">%</span></template>
+              </UInput>
+            </label>
+            <label v-else-if="adjust.mode === 'AMOUNT'" class="sales-pos-order__field" for="order-adjust-support">
+              Monto de apoyo
+              <HfMoneyInput
+                id="order-adjust-support"
+                v-model="adjust.supportCents"
+                data-testid="order-adjust-support"
+                :min-cents="0"
+              />
+            </label>
+            <div v-if="preview" class="order-adjust-preview" aria-live="polite" data-testid="order-adjust-preview">
+              <span>Apoyo</span>
+              <span class="order-adjust-preview__fig">{{ formatCentsMXN(preview.supportFrom) }} → {{ formatCentsMXN(preview.supportTo) }}</span>
+              <span class="sales-pos-order__strong">Cobro al cliente</span>
+              <span class="order-adjust-preview__fig sales-pos-order__strong">
+                {{ formatCentsMXN(preview.chargeFrom) }} → {{ formatCentsMXN(preview.chargeTo) }}
+              </span>
+              <span v-if="preview.insurance > 0" class="order-adjust-preview__note">
+                Seguro {{ formatCentsMXN(preview.insurance) }} a cargo del cliente
+              </span>
+            </div>
             <label class="sales-pos-order__field" for="order-adjust-reason">
               Motivo (obligatorio)
               <UTextarea
@@ -339,3 +545,52 @@ async function submitAdjust() {
     </footer>
   </aside>
 </template>
+
+<style scoped>
+.order-summary-upsell {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--hf-active) 30%, var(--hf-active-soft));
+  background-color: var(--hf-active-soft);
+  color: var(--hf-active);
+  font-size: 13px;
+  font-weight: 600;
+}
+.order-adjust-presets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.order-adjust-preset {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--hf-border);
+  border-radius: var(--hf-radius-control);
+  background-color: var(--hf-surface);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--hf-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.order-adjust-preset--compact { min-height: 44px; }
+.order-adjust-preset:last-child { grid-column: 1 / -1; }
+.order-adjust-preset:hover:not(:disabled) { border-color: var(--hf-field-border); }
+.order-adjust-preset:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; }
+.order-adjust-preset[aria-pressed='true'] { background-color: var(--hf-active-soft); border-color: var(--hf-active); color: var(--hf-active); }
+.order-adjust-preset:disabled { background-color: var(--hf-page); color: var(--hf-muted); cursor: not-allowed; }
+.order-adjust-preview {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background-color: var(--hf-page);
+  font-size: 13px;
+}
+.order-adjust-preview__fig { text-align: right; font-variant-numeric: tabular-nums; }
+.order-adjust-preview__note { grid-column: 1 / -1; font-size: 12px; color: var(--hf-muted); }
+</style>

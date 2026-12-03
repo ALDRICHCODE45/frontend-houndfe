@@ -79,6 +79,30 @@ describe('readOrderDetail', () => {
     expect(readOrderDetail({ order: base })?.shipments).toEqual([])
   })
 
+  // Shipping support T3 (handoff 41 §3–§4): support snapshot, upsell and preset adjustments, lenient.
+  it('reads order.shipping.support, freeShippingRemainingCents and the preset of an adjustment', () => {
+    const base = { deliveryMethod: 'CARRIER', pickupBy: null, shippingAddressId: 'a', actions: [] }
+    const shipping = {
+      costCents: 17680,
+      creditCents: 12000,
+      support: { policyVersion: 1, breakdown: [{ type: 'PER_PIECE', amountCents: 12000, applies: true }], winningRule: 'PER_PIECE', cappedBy: null, freeShippingRemainingCents: 30000 },
+      freeShippingRemainingCents: 30000,
+      adjustments: [
+        { kind: 'CHARGE', previousCents: 5680, newCents: 0, reason: 'x', preset: 'FREE', value: null },
+        { kind: 'CHARGE', previousCents: 0, newCents: 5680, reason: 'y' },
+      ],
+    }
+    const read = readOrderDetail({ order: { ...base, shipping } })?.shipping
+    expect(read?.support).toEqual(shipping.support)
+    expect(read?.freeShippingRemainingCents).toBe(30000)
+    expect(read?.adjustments[0]).toMatchObject({ preset: 'FREE', value: null })
+    expect(read?.adjustments[1]).toMatchObject({ preset: null, value: null })
+    // Pre-policy quote or a broken block: null, never a hidden order block.
+    const old = readOrderDetail({ order: { ...base, shipping: { costCents: 1, support: 7 } } })
+    expect(old?.shipping?.support).toBeNull()
+    expect(old?.shipping?.freeShippingRemainingCents).toBeNull()
+  })
+
   // L37: FAILED does not guarantee no charge; the backend says whether the provider charged.
   it('reads failure.providerPaymentStatus: paid / refunded / null kept, absent or unknown stays absent', () => {
     const base = { deliveryMethod: 'CARRIER', pickupBy: null, shippingAddressId: 'a', actions: [] }

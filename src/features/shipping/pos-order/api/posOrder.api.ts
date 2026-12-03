@@ -13,6 +13,21 @@ import type {
   SetFulfillmentPayload,
   ShippingQuote,
 } from '../interfaces/pos-order.types'
+import { readShippingSupport } from '../utils/shippingSupport'
+
+/** Handoff 41 §1–§2: reads `support` leniently where it is sent; an older payload stays as it is. */
+function withSupport<T>(block: T): T {
+  if (block === null || typeof block !== 'object' || !('support' in block)) return block
+  return { ...block, support: readShippingSupport((block as { support: unknown }).support) }
+}
+
+function readQuote(data: ShippingQuote): ShippingQuote {
+  if (data === null || typeof data !== 'object') return data
+  const quote = { ...data }
+  if (quote.ownRoute) quote.ownRoute = withSupport(quote.ownRoute)
+  if (Array.isArray(quote.options)) quote.options = quote.options.map(withSupport)
+  return quote
+}
 
 /** Sets the delivery method (and address / pickup date). Clears any previous selection and charge. */
 async function setFulfillment(saleId: string, payload: SetFulfillmentPayload): Promise<FulfillmentResponse> {
@@ -31,7 +46,7 @@ async function clearFulfillment(saleId: string): Promise<void> {
  */
 async function quote(saleId: string, body: QuoteRequest, signal?: AbortSignal): Promise<ShippingQuote> {
   const { data } = await http.post<ShippingQuote>(`/sales/${saleId}/shipping-quotes`, body, { signal })
-  return data
+  return readQuote(data)
 }
 
 /** Writes the chosen option (or the own route) and the customer charge. No re-quote. */
@@ -40,7 +55,10 @@ async function select(saleId: string, payload: SelectionPayload): Promise<Select
   return data
 }
 
-/** Manager adjustment of the shipping charge, audited with the reason. */
+/**
+ * Manager adjustment of the shipping charge, audited with the reason: a manual `chargeCents` or a
+ * server-side preset `{ preset, value? }` (handoff 41 §4), never both.
+ */
 async function adjustCharge(saleId: string, payload: AdjustChargePayload): Promise<SelectionResponse> {
   const { data } = await http.put<SelectionResponse>(`/sales/${saleId}/shipping-charge`, payload)
   return data

@@ -15,6 +15,11 @@
  * Slice 6 (handoff 39): «Pedir recolección» / «Cancelar guía» from the label panel open their dialogs;
  * after a cancel the backend offers `buy_label` again and «Cambiar tarifa» reappears (no active
  * label). `revealCancelLabel()` is exposed for the sale-cancel guard (409 SHIPMENT_ACTIVE).
+ *
+ * Shipping support policy (handoff 41 §3–§4): with `order.shipping.support` the apoyo line names the
+ * winning rule («Apoyo · Por pieza») with its cap and «Por qué» breakdown, or says «Sin apoyo»; a
+ * preset adjustment reads «Ajuste del cobro · Envío gratis». Without `support` it renders as before.
+ * No upsell here: the sale is already made.
  */
 import { computed, ref } from 'vue'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
@@ -22,7 +27,9 @@ import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { formatAddress, type AddressFormatInput } from '@/core/shared/utils/formatAddress'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { extractFolioNumber } from '@/features/POS/sales/utils/saleFolio.utils'
+import ShippingSupportWhy from '@/features/shipping/pos-order/components/ShippingSupportWhy.vue'
 import { usePosOrderPermissions } from '@/features/shipping/pos-order/composables/usePosOrderPermissions'
+import { chargePresetLabel, supportRuleLabel } from '@/features/shipping/pos-order/utils/shippingSupport'
 import type { OrderAdjustment } from '../interfaces/orders.types'
 import { currentShipment, hasActiveShipment } from '../utils/shipmentFormat'
 import {
@@ -123,6 +130,15 @@ const chargeAdjustments = computed(() =>
     (row) => (row.kind === 'CHARGE' && row.newCents !== null) || row.kind === 'OPTION_CHANGE',
   ),
 )
+const support = computed(() => shipping.value?.support ?? null)
+const supportTitle = computed(() =>
+  support.value?.winningRule ? `Apoyo · ${supportRuleLabel(support.value.winningRule)}` : 'Apoyo de envío',
+)
+function adjustmentTitle(row: OrderAdjustment): string {
+  if (row.kind === 'OPTION_CHANGE') return 'Cambio de tarifa'
+  const preset = chargePresetLabel(row.preset, row.value)
+  return preset ? `Ajuste del cobro · ${preset}` : 'Ajuste del cobro'
+}
 function adjustmentText(row: OrderAdjustment): string {
   // An option change keeps the charge (handoff 37 §2.6): only the reason and who.
   const parts = row.kind === 'OPTION_CHANGE' ? ['cobro sin cambio'] : [`${formatCentsMXN(row.previousCents ?? 0)} → ${formatCentsMXN(row.newCents ?? 0)}`]
@@ -266,9 +282,17 @@ function runAction(key: string) {
         <dt>Costo del envío</dt>
         <dd class="hf-figure">{{ formatCentsMXN(shipping.costCents) }}</dd>
       </div>
-      <div v-if="(shipping.creditCents ?? 0) > 0" class="sale-order-block__charge">
-        <dt>Apoyo de envío</dt>
+      <div v-if="support && !support.winningRule" class="sale-order-block__charge" data-testid="support-none">
+        <dt>Apoyo</dt>
+        <dd class="text-(--hf-muted)">Sin apoyo</dd>
+      </div>
+      <div v-else-if="(shipping.creditCents ?? 0) > 0" class="sale-order-block__charge">
+        <dt>{{ supportTitle }}</dt>
         <dd class="hf-figure">−{{ formatCentsMXN(shipping.creditCents ?? 0) }}</dd>
+      </div>
+      <div v-if="support" class="sale-order-block__support">
+        <dt class="sr-only">Por qué este apoyo</dt>
+        <dd><ShippingSupportWhy :support="support" /></dd>
       </div>
       <div v-if="hasInsurance" class="sale-order-block__charge">
         <dt>Seguro <span class="text-(--hf-muted)">· {{ insuranceNote }}</span></dt>
@@ -280,7 +304,7 @@ function runAction(key: string) {
         class="sale-order-block__charge"
         data-testid="order-adjustment"
       >
-        <dt>{{ row.kind === 'OPTION_CHANGE' ? 'Cambio de tarifa' : 'Ajuste del cobro' }}</dt>
+        <dt>{{ adjustmentTitle(row) }}</dt>
         <dd class="text-right">{{ adjustmentText(row) }}</dd>
       </div>
       <div v-if="shipping.chargeCents !== null" class="sale-order-block__charge sale-order-block__charge--total">
@@ -389,6 +413,7 @@ function runAction(key: string) {
 .sale-order-block__charge { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .sale-order-block__charge dt { color: var(--hf-muted); }
 .sale-order-block__charge dd { color: var(--hf-ink); }
+.sale-order-block__support { margin-top: -4px; }
 .sale-order-block__charge--total dt, .sale-order-block__charge--total dd { color: var(--hf-heading); font-weight: 600; }
 .sale-order-block__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--hf-border); }
 @media (max-width: 639px) {

@@ -2,8 +2,10 @@
 /**
  * OrderRateTable — every priced rate of every provider (owner D1: all options,
  * cheapest preselected), one row per option: carrier · service, provider, ETA,
- * pickup and cost, with the charge to the customer under the cost when the
- * shipping credit applies. A radiogroup of row buttons: the chosen row is the
+ * pickup, cost (with the apoyo under it when the option has one) and «Paga el
+ * cliente» (the option's `customerChargeCents` = cost − apoyo, design 04 of the
+ * shipping support policy) so the cashier compares what each option really costs
+ * the customer. A radiogroup of row buttons: the chosen row is the
  * only tab stop; arrows move the focus, Enter / Space / click choose (each
  * choice is a server write, so moving the focus never writes).
  *
@@ -76,6 +78,7 @@ function insuranceText(option: QuoteOption): string {
       <span>Entrega</span>
       <span>Recolección</span>
       <span class="sales-pos-order-rates__num">Costo</span>
+      <span class="sales-pos-order-rates__num">Paga el cliente</span>
     </div>
     <button
       v-for="(option, index) in options"
@@ -123,21 +126,33 @@ function insuranceText(option: QuoteOption): string {
       </span>
       <span data-column="eta" class="sales-pos-order__fig">{{ etaText(option.etaDays) }}</span>
       <span data-column="pickup">{{ pickupText(option.pickup) }}</span>
-      <span class="sales-pos-order-rate__price">
+      <span data-column="cost" class="sales-pos-order-rate__cost">
         {{ formatCentsMXN(option.costCents) }}
-        <span v-if="option.customerChargeCents !== option.costCents" class="sales-pos-order-rate__sub">
-          Cliente paga {{ formatCentsMXN(option.customerChargeCents) }}
+        <span v-if="option.creditCents > 0" class="sales-pos-order-rate__sub sales-pos-order-rate__support">
+          Apoyo −{{ formatCentsMXN(option.creditCents) }}
         </span>
         <span v-if="showInsurance" class="sales-pos-order-rate__sub">{{ insuranceText(option) }}</span>
       </span>
+      <span data-column="customer" class="sales-pos-order-rate__price">{{ formatCentsMXN(option.customerChargeCents) }}</span>
     </button>
     <slot />
   </div>
 </template>
 
 <style scoped>
+/* One more column than the shared grid: «Costo» (with the apoyo) and «Paga el cliente». */
+.sales-pos-order-rates__head,
+.sales-pos-order-rate {
+  grid-template-columns: 32px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(84px, auto) minmax(88px, auto);
+}
+.sales-pos-order-rate__cost { text-align: right; font-variant-numeric: tabular-nums; color: var(--hf-ink); }
+.sales-pos-order-rate__support { color: var(--hf-success); }
+@container (max-width: 640px) {
+  .sales-pos-order-rate { grid-template-columns: 32px minmax(0, 1fr) auto auto; }
+}
 .sales-pos-order-rate[data-blocked='true'] { cursor: not-allowed; background-color: var(--hf-surface-muted); }
 .sales-pos-order-rate[data-blocked='true'] .sales-pos-order-rate__carrier,
-.sales-pos-order-rate[data-blocked='true'] .sales-pos-order-rate__price { color: var(--hf-muted); }
+.sales-pos-order-rate[data-blocked='true'] .sales-pos-order-rate__price,
+.sales-pos-order-rate[data-blocked='true'] .sales-pos-order-rate__cost { color: var(--hf-muted); }
 .sales-pos-order-rate__blocked { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--hf-warning); }
 </style>

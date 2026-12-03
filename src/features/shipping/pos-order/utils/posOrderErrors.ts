@@ -85,6 +85,22 @@ function stringList(value: unknown): string[] {
 
 const GENERIC = 'No pudimos completar la operación. Intenta de nuevo.'
 
+/** Handoff 41 §4.1: `400 SHIPPING_CHARGE_PRESET_INVALID { field, rule }`. */
+const PRESET_ERRORS: Record<string, string> = {
+  'body:EXCLUSIVE': 'Usa un atajo o un monto a cobrar, no los dos.',
+  'body:REQUIRED': 'Elige un atajo o escribe el monto a cobrar.',
+  'preset:REQUIRED': 'Ese atajo no existe. Elige otro.',
+  'preset:OUT_OF_RANGE': 'Ese atajo no existe. Elige otro.',
+  'value:REQUIRED': 'Escribe el valor del atajo.',
+  'value:NEGATIVE': 'El valor no puede ser negativo.',
+  'value:OUT_OF_RANGE': `El valor está fuera de rango: el porcentaje va de 1 a 100 y el monto de apoyo, de ${formatCentsMXN(0)} a ${formatCentsMXN(100_000_000)}.`,
+  'value:NOT_ALLOWED': '«Envío gratis» y «Volver al predeterminado» no llevan valor.',
+}
+
+function presetErrorText(field: unknown, rule: unknown): string {
+  return PRESET_ERRORS[`${String(field)}:${String(rule)}`] ?? 'Revisa el ajuste: el atajo o su valor no son válidos.'
+}
+
 export function orderErrorMessage(error: OrderApiError, context: OrderErrorContext = 'fulfillment'): string {
   const details = error.details ?? {}
   switch (error.code) {
@@ -97,7 +113,11 @@ export function orderErrorMessage(error: OrderApiError, context: OrderErrorConte
     case 'SALE_NOT_FOUND':
       return 'Esta venta ya no existe. Recarga las ventas.'
     case 'SALE_NOT_DRAFT':
-      return 'Esta venta ya no es un borrador: no se puede cambiar su entrega.'
+      return context === 'charge'
+        ? 'Esta venta ya se cobró: el cobro de envío solo se ajusta en un borrador.'
+        : 'Esta venta ya no es un borrador: no se puede cambiar su entrega.'
+    case 'SHIPPING_CHARGE_PRESET_INVALID':
+      return presetErrorText(details.field, details.rule)
     case 'CUSTOMER_REQUIRED_FOR_ORDER':
       return 'Asigna un cliente para pasar la venta a pedido.'
     case 'SHIPPING_ADDRESS_REQUIRED':

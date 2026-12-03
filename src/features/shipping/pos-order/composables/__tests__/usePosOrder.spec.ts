@@ -351,6 +351,44 @@ describe('usePosOrder', () => {
     expect(api.quote).toHaveBeenCalledTimes(1)
   })
 
+  // Shipping support T3 (S7, handoff 41 §4): server-side presets, the backend's value is what shows.
+  it('manager preset adjustment sends {preset, value, reason} and shows the charge the backend returned', async () => {
+    const { order } = setup()
+    api.quote.mockResolvedValue(quote('shq_1'))
+    api.select.mockResolvedValue(selection())
+    api.adjustCharge.mockResolvedValueOnce(
+      selection({
+        shippingChargeCents: 7400,
+        totalCents: 127400,
+        adjustment: { previousCents: 3000, newCents: 7400, computedCents: 3000, reason: 'Apoyo del 50 %', userId: 'm1', preset: 'PERCENT', value: 50 },
+      }),
+    )
+    await enterCarrier(order)
+    await expect(order.adjustCharge({ preset: 'PERCENT', value: 50 }, '  Apoyo del 50 %  ')).resolves.toBe(true)
+    expect(api.adjustCharge).toHaveBeenCalledWith('s1', { preset: 'PERCENT', value: 50, reason: 'Apoyo del 50 %' })
+    expect(order.selection?.shippingChargeCents).toBe(7400)
+    expect(order.selection?.adjustment?.preset).toBe('PERCENT')
+    expect(api.quote).toHaveBeenCalledTimes(1)
+
+    api.adjustCharge.mockResolvedValueOnce(selection())
+    await order.adjustCharge({ preset: 'DEFAULT' }, 'Volver al predeterminado')
+    expect(api.adjustCharge).toHaveBeenLastCalledWith('s1', { preset: 'DEFAULT', reason: 'Volver al predeterminado' })
+  })
+
+  it('a rejected preset shows the Spanish reason and keeps the charge', async () => {
+    const { order } = setup()
+    api.quote.mockResolvedValue(quote('shq_1'))
+    api.select.mockResolvedValue(selection())
+    await enterCarrier(order)
+    api.adjustCharge.mockRejectedValueOnce({
+      response: { status: 400, data: { statusCode: 400, error: 'SHIPPING_CHARGE_PRESET_INVALID', code: 'SHIPPING_CHARGE_PRESET_INVALID', details: { field: 'value', rule: 'OUT_OF_RANGE' } } },
+    })
+    await expect(order.adjustCharge({ preset: 'PERCENT', value: 120 }, 'Prueba')).resolves.toBe(false)
+    expect(order.chargeError).toContain('el porcentaje va de 1 a 100')
+    expect(order.selection?.shippingChargeCents).toBe(3000)
+    expect(api.quote).toHaveBeenCalledTimes(1)
+  })
+
   it('a package override re-quotes with the dimensions and the reason', async () => {
     const { order } = setup()
     api.quote.mockResolvedValue(quote('shq_1'))
@@ -607,6 +645,31 @@ describe('usePosOrder — reopen from the server `order` block (slice 3)', () =>
     expect(order.totalCents).toBe(122000)
     expect(order.pending).toEqual([])
     expect(order.canCharge).toBe(true)
+  })
+
+  // Shipping support T3 (handoff 41 §3): the selected option's support snapshot is restored too.
+  it('restores the support snapshot of the server selection (lenient)', async () => {
+    const support = {
+      policyVersion: 2,
+      breakdown: [{ type: 'PER_PIECE', amountCents: 24000, applies: true }, { type: 'FREE_FROM_TOTAL', amountCents: 0, applies: true }],
+      winningRule: 'PER_PIECE',
+      cappedBy: null,
+      freeShippingRemainingCents: 47400,
+    }
+    const { order } = setup(serverOrder(orderBlock({ shipping: serverShipping({ support, freeShippingRemainingCents: 47400 }) })))
+    await settle()
+    expect(order.selectedOption?.support).toEqual(support)
+
+    const own = serverShipping({
+      selectedOptionId: 'own_route', provider: null, carrier: null, service: null, etaDays: null,
+      costCents: 15000, creditCents: 0, computedChargeCents: 15000, chargeCents: 15000,
+      support: { breakdown: 'x', winningRule: null } as never,
+    })
+    const second = setup(serverOrder(orderBlock({ deliveryMethod: 'OWN_ROUTE', shipping: own })))
+    await settle()
+    expect(second.order.ownRoute?.support).toEqual({
+      policyVersion: null, breakdown: [], winningRule: null, cappedBy: null, freeShippingRemainingCents: null,
+    })
   })
 
   it('restores the insurance choice of the server selection', async () => {

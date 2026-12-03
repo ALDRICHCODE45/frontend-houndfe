@@ -6,6 +6,7 @@
 import { z } from 'zod'
 import type { RowAction } from '@/core/shared/components/RowActionsMenu.vue'
 import type { StatusBadgeTone } from '@/core/shared/utils/badge.utils'
+import { readShippingSupport } from '@/features/shipping/pos-order/utils/shippingSupport'
 import type { OrderDetailBlock, SliceOrderAction } from '../interfaces/orders.types'
 import type { Shipment, ShipmentProviderPaymentStatus } from '../interfaces/shipments.types'
 
@@ -201,6 +202,8 @@ function lenient<T extends z.ZodTypeAny>(schema: T) {
   })
 }
 
+const finiteOrNull = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
+
 const AdjustmentSchema = z.object({
   kind: z.string(),
   previousCents: nullableNumber,
@@ -209,6 +212,9 @@ const AdjustmentSchema = z.object({
   userId: nullableString,
   userName: nullableString,
   createdAt: nullableString,
+  // Handoff 41 §4: preset adjustments; an unexpected type reads as absent.
+  preset: z.unknown().transform((value) => (typeof value === 'string' ? value : null)),
+  value: z.unknown().transform(finiteOrNull),
 })
 
 const ShippingSchema = z.object({
@@ -229,6 +235,9 @@ const ShippingSchema = z.object({
   computedChargeCents: nullableNumber,
   chargeCents: nullableNumber,
   adjustments: z.array(AdjustmentSchema).nullish().transform((value) => value ?? []),
+  // Handoff 41 §3: read leniently, a broken block is `null` and never hides the order.
+  support: z.unknown().transform(readShippingSupport),
+  freeShippingRemainingCents: z.unknown().transform(finiteOrNull),
 })
 
 const PickupLocationSchema = z.object({
