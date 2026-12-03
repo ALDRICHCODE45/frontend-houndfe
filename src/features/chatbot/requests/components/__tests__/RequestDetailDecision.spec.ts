@@ -677,6 +677,12 @@ describe('RequestDetailDecision', () => {
 })
 
 describe('RequestDetailDecision — SHIPPING_CHARGE (handoff 42 §4, §6)', () => {
+  it('a zero policy charge reads «Envío gratis», never $0.00', () => {
+    const wrapper = mountDecision(makeShippingChargeDetail({ computedSupportCents: 6900, computedChargeCents: 0 }))
+    expect(wrapper.get('[data-testid="shipping-charge"]').text()).toBe('Envío gratis')
+    expect(wrapper.text()).not.toContain('$0.00')
+  })
+
   it('shows reason, order total, items, destination, zone type, cost, policy support, customer charge and deadline', () => {
     const wrapper = mountDecision(makeShippingChargeDetail())
     const text = panel(wrapper).text()

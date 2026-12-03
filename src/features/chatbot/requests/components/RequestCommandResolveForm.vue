@@ -173,7 +173,7 @@ function submit(): void {
 
       <template v-if="subtype === 'SHIPPING_CHARGE' && draft.option === 'APPROVE'">
         <p v-if="costCents !== null" class="rc-lead" data-testid="shipping-charge-cost">
-          El envío cuesta {{ formatMoney(costCents) }}: el cliente puede pagar de $0.00 hasta esa cantidad.
+          El envío cuesta {{ formatMoney(costCents) }}: puedes cobrarle hasta esa cantidad, o 0 para envío gratis.
         </p>
         <RequestCommandField
           v-model="draft.customerCharge"
@@ -181,7 +181,9 @@ function submit(): void {
           inputmode="decimal"
           prefix="$"
           :help="
-            policyChargeCents !== null
+            policyChargeCents === 0
+              ? 'La política daría envío gratis.'
+              : policyChargeCents !== null
               ? `La política cobraría ${formatMoney(policyChargeCents)}. Usa 0 para envío gratis.`
               : 'Usa 0 para envío gratis.'
           "

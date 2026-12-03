@@ -1283,6 +1283,14 @@ describe('RequestCommandHost — reschedule (handoff 21)', () => {
 
 
 describe('RequestCommandHost — resolve SHIPPING_CHARGE (handoff 42 §6)', () => {
+  it('a zero policy charge and the range never print $0.00', async () => {
+    const wrapper = mountHost(makeShippingChargeDetail({ computedSupportCents: 6900, computedChargeCents: 0 }))
+    await start(wrapper, 'RESOLVE')
+    expect(wrapper.text()).toContain('La política daría envío gratis.')
+    expect(byId(wrapper, 'shipping-charge-cost').text()).toBe('El envío cuesta $69.00: puedes cobrarle hasta esa cantidad, o 0 para envío gratis.')
+    expect(wrapper.text()).not.toContain('$0.00')
+  })
+
   it('titles the sheet with the subtype and shows the cost and the policy charge, prefilled', async () => {
     const wrapper = mountHost(makeShippingChargeDetail())
     await start(wrapper, 'RESOLVE')

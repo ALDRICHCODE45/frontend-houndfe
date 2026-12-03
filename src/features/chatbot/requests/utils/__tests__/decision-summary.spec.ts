@@ -261,6 +261,12 @@ describe('generatedNeeds — SHIPPING_CHARGE (handoff 42 §4)', () => {
     )
   })
 
+  it('a zero policy charge reads as free shipping, never $0.00 (bot contract)', () => {
+    const text = generatedNeeds(makeShippingChargeDecision({ computedSupportCents: 6900, computedChargeCents: 0 }))
+    expect(text).toContain('el envío le saldría gratis al cliente')
+    expect(text).not.toContain('$0.00')
+  })
+
   it('a saved address has no place fields: it says so instead of printing the id', () => {
     const text = generatedNeeds(makeShippingChargeDecision({ destination: { shippingAddressId: 'addr-1' } }))
     expect(text).toContain('a una dirección guardada del cliente')

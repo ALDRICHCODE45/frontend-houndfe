@@ -183,7 +183,7 @@ function shippingNeeds(decision: Record<string, unknown>): string {
   const facts = [
     cost !== null ? `el envío cuesta ${formatMoney(cost)}` : null,
     support !== null ? `la política apoyaría ${formatMoney(support)}` : null,
-    charge !== null ? `el cliente pagaría ${formatMoney(charge)}` : null,
+    charge !== null ? (charge === 0 ? 'el envío le saldría gratis al cliente' : `el cliente pagaría ${formatMoney(charge)}`) : null,
   ].filter((part): part is string => !!part)
   const list = facts.length > 1 ? `${facts.slice(0, -1).join(', ')} y ${facts[facts.length - 1]}` : facts[0]
   return `Revisar el cobro de envío${where}${list ? `: ${list}` : ''}.`

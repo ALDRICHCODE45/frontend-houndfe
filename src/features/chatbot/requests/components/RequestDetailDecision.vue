@@ -403,7 +403,7 @@ const resolution = computed(() => {
         <dd data-testid="shipping-support">{{ shippingSupport }}</dd>
         <dt>Pagaría el cliente</dt>
         <dd>
-          <b class="rd-fig" data-testid="shipping-charge">{{ formatMoney(shipping.computedChargeCents) }}</b>
+          <b class="rd-fig" data-testid="shipping-charge">{{ shipping.computedChargeCents === 0 ? 'Envío gratis' : formatMoney(shipping.computedChargeCents) }}</b>
         </dd>
       </dl>
       <p class="rd-sub">Montos de cuando preguntó el bot: al aprobar se vuelve a cotizar el envío.</p>
