@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * RequestDetailDecision — read view of the per-subtype decision data (RESTOCK, EXPIRATION,
- * DELIVERY_ZONE with its impact, TRANSFER_RECEIPT with the file preview). Read side only: the
+ * DELIVERY_ZONE with its impact, TRANSFER_RECEIPT with the file preview, SHIPPING_CHARGE with the
+ * cart, destination, cost and what the policy would give). Read side only: the
  * resolve forms are unit 4. Every field is optional on purpose: a snapshot the server left
  * incomplete, a shape a later unit adds, or a hostile URL must never crash or inject the page.
  */
@@ -10,6 +11,7 @@ import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import ReceiptSaleSummaryModal from './ReceiptSaleSummaryModal.vue'
 import type { ChatbotRequestDetail } from '../interfaces/chatbot-request.types'
 import {
+  customerChargeText,
   formatMoney,
   previewStatusLabel,
   resolutionActionLabel,
@@ -22,8 +24,12 @@ import {
   extractedReading,
   isDestinationMismatch,
   isMismatchFlagged,
+  shippingDestinationParts,
+  shippingItemLines,
+  shippingReasonLabel,
+  shippingZoneTypeLabel,
 } from '../utils/decision-summary'
-import { formatWhen, SUBTYPE_LABELS } from '../utils/requestLabels'
+import { formatWhen, subtypeLabel } from '../utils/requestLabels'
 
 const props = defineProps<{
   request: ChatbotRequestDetail
@@ -48,12 +54,38 @@ const zone = computed(() => (decision.value?.subtype === 'DELIVERY_ZONE' ? decis
 const receipt = computed(() =>
   decision.value?.subtype === 'TRANSFER_RECEIPT' ? decision.value : null,
 )
-const known = computed(() => !!(restock.value || expiration.value || zone.value || receipt.value))
+const shipping = computed(() =>
+  decision.value?.subtype === 'SHIPPING_CHARGE' ? decision.value : null,
+)
+const known = computed(
+  () => !!(restock.value || expiration.value || zone.value || receipt.value || shipping.value),
+)
 
 const title = computed(() => {
   const subtype = decision.value?.subtype
-  const label = subtype ? SUBTYPE_LABELS[subtype] : undefined
-  return label && known.value ? `${label}: datos de la solicitud` : 'Datos de la solicitud'
+  return subtype && known.value ? `${subtypeLabel(subtype)}: datos de la solicitud` : 'Datos de la solicitud'
+})
+
+const shippingItems = computed(() => shippingItemLines(shipping.value?.items))
+const shippingDestination = computed(() => {
+  const parts = shippingDestinationParts(shipping.value?.destination)
+  if (parts.savedAddress) return 'Dirección guardada del cliente'
+  const place = parts.place.join(', ')
+  return [parts.zip, place || null].filter(Boolean).join(' · ') || '—'
+})
+const shippingSupport = computed(() => {
+  const s = shipping.value
+  if (!s) return '—'
+  const version = typeof s.supportPolicyVersion === 'number' ? ` · política v${s.supportPolicyVersion}` : ''
+  return `${formatMoney(s.computedSupportCents)}${version}`
+})
+/** PENDING only: «Responder antes de mañana 10:30 · quedan 23 h» (the customer waits in WhatsApp). */
+const shippingDeadline = computed(() => {
+  const urgency = shipping.value?.urgency
+  if (!isOpen.value || !urgency || typeof urgency !== 'object') return null
+  const at = when(urgency.deadlineAt)
+  const left = typeof urgency.hoursLeft === 'number' ? `quedan ${Math.max(0, Math.floor(urgency.hoursLeft))} h` : null
+  return [at ? `Responder antes de ${at}` : null, left].filter(Boolean).join(' · ') || null
 })
 
 const place = computed(() => {
@@ -106,9 +138,25 @@ const fileMeta = computed(() => {
   return [f.mimeType, kb].filter(Boolean).join(' · ') || null
 })
 
+/** Handoff 42 §4 `resolution`: `outcome`, `resolvedBy.name` and the approved quote. */
+const shippingResolution = computed(() => {
+  const r = shipping.value?.resolution
+  if (!r || typeof r !== 'object') return null
+  const charge = r.outcome === 'APPROVED' ? customerChargeText(r.quote?.customerChargeCents) : null
+  const action =
+    r.outcome === 'APPROVED'
+      ? `${resolutionActionLabel('APPROVE_SHIPPING_CHARGE')}${charge ? `: ${charge}` : ''}`
+      : r.outcome === 'REJECTED'
+        ? resolutionActionLabel('REJECT_SHIPPING_CHARGE')
+        : 'Resuelta'
+  const by = typeof r.resolvedBy?.name === 'string' && r.resolvedBy.name.trim() ? r.resolvedBy.name.trim() : null
+  return [action, by ? `por ${by}` : null, when(r.resolvedAt)].filter(Boolean).join(' · ')
+})
+
 const resolution = computed(() => {
+  if (shipping.value) return shippingResolution.value
   const r = decision.value?.resolution
-  if (!r) return null
+  if (!r || !('action' in r)) return null
   const by = r.resolvedBy?.displayName
   return [
     resolutionActionLabel(r.action) ?? 'Resuelta',
@@ -326,6 +374,46 @@ const resolution = computed(() => {
         :sale-id="receipt.saleId"
         :folio="receipt.saleFolio"
       />
+    </template>
+
+    <template v-else-if="shipping">
+      <dl class="rd-kv">
+        <dt>Motivo</dt>
+        <dd data-testid="shipping-reason">{{ shippingReasonLabel(shipping.reasonCode) ?? '—' }}</dd>
+        <dt>Total del pedido</dt>
+        <dd>
+          <span class="rd-fig" data-testid="shipping-order-total">{{ formatMoney(shipping.expectedTotalCents) }}</span>
+        </dd>
+        <dt>Productos</dt>
+        <dd data-testid="shipping-items">
+          <template v-if="shippingItems.length">
+            <span v-for="(line, index) in shippingItems" :key="index" class="rd-extracted-line">{{ line }}</span>
+          </template>
+          <template v-else>—</template>
+        </dd>
+        <dt>Destino</dt>
+        <dd data-testid="shipping-destination">{{ shippingDestination }}</dd>
+        <dt>Tipo de entrega</dt>
+        <dd data-testid="shipping-zone-type">{{ shippingZoneTypeLabel(shipping.zoneType) ?? '—' }}</dd>
+        <dt>Costo del envío</dt>
+        <dd>
+          <span class="rd-fig" data-testid="shipping-cost">{{ formatMoney(shipping.costCents) }}</span>
+        </dd>
+        <dt>Apoyo de la política</dt>
+        <dd data-testid="shipping-support">{{ shippingSupport }}</dd>
+        <dt>Pagaría el cliente</dt>
+        <dd>
+          <b class="rd-fig" data-testid="shipping-charge">{{ formatMoney(shipping.computedChargeCents) }}</b>
+        </dd>
+      </dl>
+      <p class="rd-sub">Montos de cuando preguntó el bot: al aprobar se vuelve a cotizar el envío.</p>
+      <div v-if="shippingDeadline" class="rd-alert rd-alert--warn" role="note">
+        <UIcon name="i-lucide-clock" aria-hidden="true" />
+        <div data-testid="shipping-deadline">
+          <strong>{{ shippingDeadline }}</strong>
+          El cliente espera la respuesta en WhatsApp.
+        </div>
+      </div>
     </template>
 
     <p v-else class="rd-sub">Esta solicitud trae datos que esta versión no sabe mostrar.</p>

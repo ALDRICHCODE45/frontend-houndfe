@@ -7,7 +7,60 @@ import type {
   ChatbotRequestAuditItem,
   ChatbotRequestDetail,
   ChatbotRequestDetailCustomer,
+  ShippingChargeDecision,
 } from '../interfaces/chatbot-request.types'
+
+/**
+ * A PENDING `SHIPPING_CHARGE` decision as handoff 42 §4/§6 shows it (`subtype` instead of `type`).
+ * Shaped after S-000029: own-route surcharge to CP 04000 with a $69.00 shipping cost.
+ */
+export function makeShippingChargeDecision(
+  overrides: Partial<ShippingChargeDecision> = {},
+): ShippingChargeDecision {
+  return {
+    subtype: 'SHIPPING_CHARGE',
+    id: 'scd-1',
+    status: 'PENDING',
+    version: 1,
+    createdAt: '2026-11-11T16:31:00.000Z',
+    branchName: 'Sucursal Centro',
+    reasonCode: 'ORDER_OVER_LIMIT',
+    expectedTotalCents: 600000,
+    items: [
+      { productId: 'p-1', variantId: null, quantity: 2, productName: 'Croquetas 20 kg' },
+      { productId: 'p-2', variantId: 'v-1', quantity: 1, productName: 'Arena para gato 10 kg' },
+    ],
+    destination: { zipCode: '04000', state: 'Ciudad de México', municipality: 'Coyoacán', neighborhood: 'Coyoacán Centro' },
+    zoneType: 'SURCHARGE',
+    costCents: 6900,
+    computedSupportCents: 2900,
+    computedChargeCents: 4000,
+    supportPolicyVersion: 3,
+    lastCustomerMessageAt: '2026-11-11T16:30:00.000Z',
+    urgency: { deadlineAt: '2026-11-12T16:30:00.000Z', hoursLeft: 23 },
+    resolution: null,
+    ...overrides,
+  }
+}
+
+/** An IN_PROGRESS `SHIPPING_CHARGE` request held by `u-1`, with {@link makeShippingChargeDecision}. */
+export function makeShippingChargeDetail(
+  decision: Partial<ShippingChargeDecision> = {},
+  overrides: Partial<ChatbotRequestDetail> = {},
+): ChatbotRequestDetail {
+  return makeDetail({
+    subtype: 'SHIPPING_CHARGE',
+    summary: 'Revisión de cobro de envío',
+    needs: null,
+    status: 'IN_PROGRESS',
+    displayStatus: 'IN_PROGRESS',
+    assignee: { id: 'u-1', displayName: 'Laura' },
+    version: 4,
+    decision: makeShippingChargeDecision(decision),
+    zoneImpact: null,
+    ...overrides,
+  })
+}
 
 export function makeCustomer(
   overrides: Partial<ChatbotRequestDetailCustomer> = {},

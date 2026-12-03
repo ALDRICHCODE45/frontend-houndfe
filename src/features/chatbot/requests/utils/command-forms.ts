@@ -7,6 +7,7 @@
  * optional fields left out, and the fields of one action only (the backend answers `400` to any
  * extra or missing key).
  */
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { parseMoneyInput } from '@/core/shared/utils/money-input.utils'
 import {
   ETA_MAX_DAYS,
@@ -194,7 +195,7 @@ export function buildFinishBody(
 /**
  * Answers of the resolve form of any subtype. `option` is the radio of the subtype:
  * RESTOCK / EXPIRATION `GIVE | NONE`, DELIVERY_ZONE `APPROVE | REJECT`,
- * TRANSFER_RECEIPT `CONFIRM | REJECT`.
+ * TRANSFER_RECEIPT `CONFIRM | REJECT`, SHIPPING_CHARGE `APPROVE | REJECT`.
  */
 export interface ResolveDraft {
   option: string
@@ -208,6 +209,17 @@ export interface ResolveDraft {
   amount: string
   reason: string
   customerReason: string
+  /** SHIPPING_CHARGE: what the customer pays for shipping, pesos as typed (`0` = free). */
+  customerCharge: string
+}
+
+/** What a resolve form knows beyond the draft (from the decision on screen). */
+export interface ResolveContext {
+  /**
+   * SHIPPING_CHARGE: the highest charge the customer may pay, the decision's shipping `costCents`
+   * (handoff 42 §5: `0 ≤ charge ≤ cost`). Without it only `≥ 0` is checked; the backend still caps it.
+   */
+  maxChargeCents?: number | null
 }
 
 export const emptyResolveDraft = (): ResolveDraft => ({
@@ -220,6 +232,7 @@ export const emptyResolveDraft = (): ResolveDraft => ({
   amount: '',
   reason: '',
   customerReason: '',
+  customerCharge: '',
 })
 
 export function defaultResolveOption(subtype: ChatbotRequestSubtype): string {
@@ -228,6 +241,7 @@ export function defaultResolveOption(subtype: ChatbotRequestSubtype): string {
     case 'EXPIRATION':
       return 'GIVE'
     case 'DELIVERY_ZONE':
+    case 'SHIPPING_CHARGE':
       return 'APPROVE'
     case 'TRANSFER_RECEIPT':
       return 'CONFIRM'
@@ -255,7 +269,25 @@ function surchargeCents(draft: ResolveDraft): number | null {
   return 'cents' in parsed ? parsed.cents : null
 }
 
-export function validateResolve(subtype: ChatbotRequestSubtype, draft: ResolveDraft): FieldErrors {
+export const CUSTOMER_CHARGE_REQUIRED = 'Escribe cuánto pagará el cliente de envío. Usa 0 para envío gratis.'
+
+/** The typed charge in cents, or the es-MX error of the field. */
+function customerChargeOf(draft: ResolveDraft, context: ResolveContext): { cents: number } | { error: string } {
+  if (text(draft.customerCharge) === '') return { error: CUSTOMER_CHARGE_REQUIRED }
+  const parsed = parseMoneyInput(draft.customerCharge)
+  if ('error' in parsed) return { error: parsed.error }
+  const max = context.maxChargeCents
+  if (typeof max === 'number' && Number.isFinite(max) && max >= 0 && parsed.cents > max) {
+    return { error: `El cobro no puede ser mayor que el costo del envío (${formatCentsMXN(max)}).` }
+  }
+  return { cents: parsed.cents }
+}
+
+export function validateResolve(
+  subtype: ChatbotRequestSubtype,
+  draft: ResolveDraft,
+  context: ResolveContext = {},
+): FieldErrors {
   const option = optionOf(subtype, draft)
   const errors: FieldErrors = {}
 
@@ -278,6 +310,11 @@ export function validateResolve(subtype: ChatbotRequestSubtype, draft: ResolveDr
       const error = etaDaysError(draft.etaDays)
       if (error) errors.etaDays = error
     }
+  }
+
+  if (subtype === 'SHIPPING_CHARGE' && option === 'APPROVE') {
+    const charge = customerChargeOf(draft, context)
+    if ('error' in charge) errors.customerChargeCents = charge.error
   }
 
   if (subtype === 'TRANSFER_RECEIPT') {
@@ -313,9 +350,10 @@ export function buildResolveBody(
   draft: ResolveDraft,
   expectedVersion: number,
   zoneSetVersion?: number,
+  context: ResolveContext = {},
 ): ResolveRequestBody | null {
   const option = optionOf(subtype, draft)
-  if (Object.keys(validateResolve(subtype, draft)).length > 0) return null
+  if (Object.keys(validateResolve(subtype, draft, context)).length > 0) return null
 
   switch (subtype) {
     case 'RESTOCK':
@@ -341,6 +379,13 @@ export function buildResolveBody(
       if (uses.surcharge) body.surchargeCents = surchargeCents(draft)!
       if (uses.eta) body.etaDays = Math.min(etaDays(draft), ETA_MAX_DAYS)
       return body
+    }
+    case 'SHIPPING_CHARGE': {
+      if (option !== 'APPROVE') return { expectedVersion, action: 'REJECT_SHIPPING_CHARGE' }
+      const charge = customerChargeOf(draft, context)
+      return 'cents' in charge
+        ? { expectedVersion, action: 'APPROVE_SHIPPING_CHARGE', customerChargeCents: charge.cents }
+        : null
     }
     case 'TRANSFER_RECEIPT': {
       if (option === 'CONFIRM') {

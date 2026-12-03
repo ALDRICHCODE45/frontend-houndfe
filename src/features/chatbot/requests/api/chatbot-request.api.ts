@@ -101,6 +101,9 @@ const RESOLVE_FIELDS: Record<ResolveRequestAction, readonly string[]> = {
   REJECT_DELIVERY_ZONE: ['expectedVersion', 'action', 'expectedZoneSetVersion'],
   CONFIRM_RECEIPT: ['expectedVersion', 'action', 'amountCents'],
   REJECT_RECEIPT: ['expectedVersion', 'action', 'reason', 'customerReason'],
+  // Handoff 42 §6: the FE approves with the customer charge only (never `supportCents`).
+  APPROVE_SHIPPING_CHARGE: ['expectedVersion', 'action', 'customerChargeCents'],
+  REJECT_SHIPPING_CHARGE: ['expectedVersion', 'action'],
 }
 
 function idempotent(key: string) {

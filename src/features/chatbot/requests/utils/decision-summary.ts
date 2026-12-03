@@ -107,6 +107,88 @@ export function isMismatchFlagged(value: unknown): boolean {
   )
 }
 
+// ─── SHIPPING_CHARGE (handoff 42 §4) ──────────────────────────────────────────
+
+const SHIPPING_REASON_LABELS: Record<string, string> = {
+  ORDER_OVER_LIMIT: 'Pedido mayor al límite',
+  SUPPORT_OVER_LIMIT: 'Apoyo mayor al límite',
+}
+
+/** Handoff 42 §4 copy; `null` for an unknown code (never printed raw). */
+export function shippingReasonLabel(code: unknown): string | null {
+  return typeof code === 'string' ? (SHIPPING_REASON_LABELS[code] ?? null) : null
+}
+
+const SHIPPING_ZONE_TYPE_LABELS: Record<string, string> = {
+  FREE: 'Ruta propia sin cargo',
+  SURCHARGE: 'Ruta propia con cargo',
+  CARRIER_ONLY: 'Paquetería',
+}
+
+export function shippingZoneTypeLabel(zoneType: unknown): string | null {
+  return typeof zoneType === 'string' ? (SHIPPING_ZONE_TYPE_LABELS[zoneType] ?? null) : null
+}
+
+export interface ShippingDestinationParts {
+  /** `CP 04000`, or `null`. */
+  zip: string | null
+  /** Neighborhood, municipality and state that are present. */
+  place: string[]
+  /** The bot sent a saved address of the customer (its id is never shown). */
+  savedAddress: boolean
+}
+
+export function shippingDestinationParts(value: unknown): ShippingDestinationParts {
+  const raw = value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+  const zip = text(raw.zipCode)
+  return {
+    zip: zip ? `CP ${zip}` : null,
+    place: [text(raw.neighborhood), text(raw.municipality), text(raw.state)].filter((p): p is string => !!p),
+    savedAddress: !zip && text(raw.shippingAddressId) !== null,
+  }
+}
+
+/** «2 × Croquetas 20 kg» per well-formed item; an item without a name or quantity is skipped. */
+export function shippingItemLines(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    const raw = item && typeof item === 'object' ? (item as Record<string, unknown>) : {}
+    const name = text(raw.productName)
+    const quantity = cents(raw.quantity)
+    return name && quantity !== null ? [`${quantity} × ${name}`] : []
+  })
+}
+
+function shippingNeeds(decision: Record<string, unknown>): string {
+  const raw =
+    decision.destination && typeof decision.destination === 'object'
+      ? (decision.destination as Record<string, unknown>)
+      : {}
+  const zip = text(raw.zipCode)
+  const neighborhood = text(raw.neighborhood)
+  const place = [
+    zip ? `CP ${zip}` : null,
+    neighborhood ? `Col. ${neighborhood}` : null,
+    text(raw.municipality),
+    text(raw.state),
+  ].filter((part): part is string => !!part)
+  const where = shippingDestinationParts(raw).savedAddress
+    ? ' a una dirección guardada del cliente'
+    : place.length
+      ? ` a ${place.join(', ')}`
+      : ''
+  const cost = cents(decision.costCents)
+  const support = cents(decision.computedSupportCents)
+  const charge = cents(decision.computedChargeCents)
+  const facts = [
+    cost !== null ? `el envío cuesta ${formatMoney(cost)}` : null,
+    support !== null ? `la política apoyaría ${formatMoney(support)}` : null,
+    charge !== null ? `el cliente pagaría ${formatMoney(charge)}` : null,
+  ].filter((part): part is string => !!part)
+  const list = facts.length > 1 ? `${facts.slice(0, -1).join(', ')} y ${facts[facts.length - 1]}` : facts[0]
+  return `Revisar el cobro de envío${where}${list ? `: ${list}` : ''}.`
+}
+
 /** The summary for an empty `needs`, or `null` for the subtypes that keep the quiet line. */
 export function generatedNeeds(decision: ChatbotRequestDecision | null | undefined): string | null {
   if (!decision || typeof decision !== 'object') return null
@@ -138,6 +220,9 @@ export function generatedNeeds(decision: ChatbotRequestDecision | null | undefin
     const read = readExtracted(decision.extracted)?.amountCents
     if (read !== undefined) facts.push(`la imagen dice ${formatMoney(read)}`)
     return `Revisar comprobante de la venta${folio ? ` ${folio}` : ''}: ${facts.join(', ')}.`
+  }
+  if (decision.subtype === 'SHIPPING_CHARGE') {
+    return shippingNeeds(decision as unknown as Record<string, unknown>)
   }
   return null
 }

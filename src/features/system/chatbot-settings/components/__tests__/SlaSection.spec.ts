@@ -92,4 +92,24 @@ describe('SlaSection', () => {
       'Descuento',
     ])
   })
+
+  it('SHIPPING_CHARGE (handoff 42 §6) gets its own editable row when the server sends it', async () => {
+    const draft = settingsFixture()
+    draft.slas.push({ subtype: 'SHIPPING_CHARGE', claimMinutes: 60, resolveMinutes: 240 })
+    const w = mountSla({ draft })
+    const shipping = row(w, 'SHIPPING_CHARGE')
+    expect(shipping.text()).toContain('Revisión de cobro de envío')
+    await shipping.findAll('[data-testid="duration-input"]')[0]!.setValue('2')
+    const calls = w.emitted('set-sla')!
+    expect(calls[calls.length - 1]).toEqual(['SHIPPING_CHARGE', 'claimMinutes', 120])
+  })
+
+  it('a future subtype it does not know renders no row and never breaks the table', () => {
+    const draft = settingsFixture()
+    draft.slas.push({ subtype: 'NEW_SUBTYPE', claimMinutes: 15, resolveMinutes: 30 })
+    const w = mountSla({ draft })
+    expect(w.find('[data-testid="sla-NEW_SUBTYPE"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('NEW_SUBTYPE')
+    expect(w.find('[data-testid="sla-RESTOCK"]').exists()).toBe(true)
+  })
 })

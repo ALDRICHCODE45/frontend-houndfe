@@ -37,6 +37,13 @@ describe('parseListQuery — the URL is the state', () => {
     ).toEqual(state({ tab: 'resolved', q: 'Ana', mine: true, overdue: true, windowClosingSoon: true, subtype: 'RESTOCK' }))
   })
 
+  it('SHIPPING_CHARGE (handoff 42 §6) is a known subtype: it reaches the groups and history filters', () => {
+    const parsed = parseListQuery({ subtype: 'SHIPPING_CHARGE' })
+    expect(parsed.subtype).toBe('SHIPPING_CHARGE')
+    expect(groupsFiltersOf(parsed)).toEqual({ status: 'open', subtype: 'SHIPPING_CHARGE' })
+    expect(historyFiltersOf(parsed)).toEqual({ subtype: 'SHIPPING_CHARGE' })
+  })
+
   it('an unknown tab or subtype falls back instead of reaching the API', () => {
     expect(parseListQuery({ tab: 'nope', subtype: 'HACK' })).toEqual(base)
   })

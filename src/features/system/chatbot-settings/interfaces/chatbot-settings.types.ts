@@ -20,7 +20,10 @@ export const CHATBOT_WEEKDAYS = [
 ] as const
 export type ChatbotWeekday = (typeof CHATBOT_WEEKDAYS)[number]
 
-/** The eight request subtypes, in the order the API always returns them (§3). */
+/**
+ * The request subtypes this screen knows, in the order the API returns them (§3); `SHIPPING_CHARGE` is
+ * the 9th (handoff 42 §6, default 60/240 min like DELIVERY_ZONE).
+ */
 export const CHATBOT_SETTINGS_SUBTYPES = [
   'RESTOCK',
   'EXPIRATION',
@@ -30,14 +33,26 @@ export const CHATBOT_SETTINGS_SUBTYPES = [
   'COMPLAINT',
   'UNKNOWN_QUESTION',
   'DISCOUNT',
+  'SHIPPING_CHARGE',
 ] as const
 export type ChatbotSettingsSubtype = (typeof CHATBOT_SETTINGS_SUBTYPES)[number]
 
+/**
+ * A subtype as the server sends it: one this screen knows, or one a later backend unit adds. An unknown
+ * one is kept and sent back unchanged on the full-replace PUT, and gets no row on screen.
+ */
+export type ChatbotSlaSubtype = ChatbotSettingsSubtype | (string & {})
+
+export function isKnownSettingsSubtype(subtype: string): subtype is ChatbotSettingsSubtype {
+  return (CHATBOT_SETTINGS_SUBTYPES as readonly string[]).includes(subtype)
+}
+
 const weekdaySchema = z.enum(CHATBOT_WEEKDAYS)
-const subtypeSchema = z.enum(CHATBOT_SETTINGS_SUBTYPES)
+// Text, not an enum: a subtype added by a later backend unit must never break the whole screen.
+const subtypeSchema = z.string().min(1)
 
 // Tolerant on purpose (`passthrough` at every level): a key this screen does not know is kept and sent back
-// unchanged on the full-replace PUT. Unknown values of an enumerated field (subtype, weekday) still fail.
+// unchanged on the full-replace PUT. So is a subtype it does not know; an unknown weekday still fails.
 const rangeSchema = z.object({ open: z.string(), close: z.string() }).passthrough()
 const openingHoursSchema = z
   .object({
@@ -109,7 +124,7 @@ export interface ChatbotOpeningHours {
 }
 /** `null` is «no deadline of this kind». */
 export interface ChatbotSla {
-  subtype: ChatbotSettingsSubtype
+  subtype: ChatbotSlaSubtype
   claimMinutes: number | null
   resolveMinutes: number | null
 }
@@ -140,8 +155,8 @@ export interface ChatbotSettings {
   /** Stored only. `null` = not configured. */
   templateName: string | null
   templateCostText: string
-  /** Stored only; this screen never edits it and sends it back untouched. */
-  enabledSubtypes: ChatbotSettingsSubtype[]
+  /** Stored only; this screen never edits it and sends it back untouched (unknown subtypes included). */
+  enabledSubtypes: ChatbotSlaSubtype[]
   receiptCloseMarginMinutes: number
   /** Whole seconds, 30 to 600 (default 120): how long a claim of a live conversation waits for the bot to confirm. Applies to the next claim only. */
   startTimeoutSeconds: number
@@ -180,7 +195,7 @@ export interface ChatbotSettingsPutBody {
   windowWarningMinutes: number
   templateName: string | null
   templateCostText: string
-  enabledSubtypes: ChatbotSettingsSubtype[]
+  enabledSubtypes: ChatbotSlaSubtype[]
   receiptCloseMarginMinutes: number
   startTimeoutSeconds: number
   templateLanguageCode: string

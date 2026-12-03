@@ -48,6 +48,33 @@ describe('RequestGroupRow — table layout', () => {
     expect(row.get('[data-testid="request-age"]').text()).toBe('5 min')
   })
 
+  it('SHIPPING_CHARGE (handoff 42 §6) shows in the list with its label and icon', async () => {
+    const { wrapper } = await mountRow({
+      subtype: 'SHIPPING_CHARGE',
+      folio: 'S-000029',
+      summary: 'Envío a 04000 por arriba del límite',
+    })
+    const row = wrapper.get('[data-testid="request-row"]')
+    expect(row.text()).toContain('S-000029')
+    expect(row.text()).toContain('Envío a 04000 por arriba del límite')
+    expect(row.get('.chatbot-row__secondary').text()).toContain('Revisión de cobro de envío')
+    expect(row.attributes('aria-label')).toContain('Revisión de cobro de envío')
+    expect(row.text()).not.toContain('SHIPPING_CHARGE')
+  })
+
+  it('a future subtype this version does not know still renders, with a readable fallback', async () => {
+    const { wrapper } = await mountRow({
+      subtype: 'SOMETHING_NEW' as ChatbotRequestRow['subtype'],
+      folio: 'S-000031',
+      summary: 'Algo que el bot escaló',
+    })
+    const row = wrapper.get('[data-testid="request-row"]')
+    expect(row.text()).toContain('S-000031')
+    expect(row.text()).toContain('Algo que el bot escaló')
+    expect(row.text()).toContain('Solicitud')
+    expect(row.text()).not.toContain('SOMETHING_NEW')
+  })
+
   it('renders the bot summary as text, never as HTML', async () => {
     const { wrapper } = await mountRow({ summary: '<b>Hola</b> <img src=x onerror=alert(1)>' })
     expect(wrapper.text()).toContain('<b>Hola</b>')

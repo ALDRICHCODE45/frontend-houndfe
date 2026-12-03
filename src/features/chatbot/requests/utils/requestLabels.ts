@@ -24,6 +24,12 @@ export const SUBTYPE_LABELS: Record<ChatbotRequestSubtype, string> = {
   COMPLAINT: 'Queja',
   UNKNOWN_QUESTION: 'Pregunta del bot',
   DISCOUNT: 'Descuento',
+  SHIPPING_CHARGE: 'Revisión de cobro de envío',
+}
+
+/** What a subtype reads as; an unknown one (a later backend unit) is «Solicitud», never the raw code. */
+export function subtypeLabel(subtype: string): string {
+  return SUBTYPE_LABELS[subtype as ChatbotRequestSubtype] ?? 'Solicitud'
 }
 
 /** Lucide names (Nuxt UI `i-lucide-*`) matching the design's subtype icons. */
@@ -36,6 +42,7 @@ export const SUBTYPE_ICONS: Record<ChatbotRequestSubtype, string> = {
   COMPLAINT: 'i-lucide-triangle-alert',
   UNKNOWN_QUESTION: 'i-lucide-circle-help',
   DISCOUNT: 'i-lucide-receipt',
+  SHIPPING_CHARGE: 'i-lucide-truck',
 }
 
 export const DISPLAY_STATUS_LABELS: Record<ChatbotRequestDisplayStatus, string> = {

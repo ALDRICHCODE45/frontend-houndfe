@@ -11,7 +11,12 @@
  */
 import type { ChatbotRequestAction, ChatbotRequestStaffCancelReason } from '../interfaces/chatbot-request.types'
 import { zoneImpactText } from './detail-format'
-import { requestErrorMessage, type ChatbotRequestError, type ErrorCopyOptions } from './requestErrors'
+import {
+  requestErrorMessage,
+  shippingChargeOutOfRangeMessage,
+  type ChatbotRequestError,
+  type ErrorCopyOptions,
+} from './requestErrors'
 import { formatAvailableFrom, formatScheduledFor } from './requestLabels'
 
 export type CommandNoticeAction = 'refresh' | 'retry' | 'dismiss' | 'reconfirm'
@@ -37,6 +42,7 @@ const FIELD_NAMES: ReadonlySet<string> = new Set([
   'surchargeCents',
   'etaDays',
   'amountCents',
+  'customerChargeCents',
   'intoRequestId',
   'customerId',
   'text',
@@ -84,6 +90,10 @@ export function commandFieldErrors(error: ChatbotRequestError): Record<string, s
   if (error.code === 'USER_NOT_ASSIGNABLE') return { toUserId: requestErrorMessage(error) }
   if (error.code === 'CUSTOMER_PHONE_MISMATCH') return { customerId: requestErrorMessage(error) }
   if (error.code === 'COMPLAINT_OUTCOME_REQUIRED') return { complaintOutcome: COMPLAINT_OUTCOME_MESSAGE }
+  // Handoff 42 §6: the amount is above the current shipping cost; `costCents` is the new maximum.
+  if (error.code === 'SHIPPING_CHARGE_OUT_OF_RANGE') {
+    return { customerChargeCents: shippingChargeOutOfRangeMessage(error.costCents) }
+  }
   if (error.status !== 400 && error.status !== 422) return {}
   const errors: Record<string, string> = {}
   for (const property of Object.keys(error.fieldErrors)) {

@@ -432,6 +432,31 @@ describe('chatbotRequestApi commands', () => {
     })
   })
 
+  it('resolve: SHIPPING_CHARGE approve carries customerChargeCents (0 included); reject is the bare action (handoff 42 §6)', async () => {
+    await chatbotRequestApi.resolve(
+      'req-1',
+      { expectedVersion: 4, action: 'APPROVE_SHIPPING_CHARGE', customerChargeCents: 4050 },
+      KEY,
+    )
+    expect(post).toHaveBeenLastCalledWith(
+      '/chatbot-requests/req-1/resolve',
+      { expectedVersion: 4, action: 'APPROVE_SHIPPING_CHARGE', customerChargeCents: 4050 },
+      { headers: { 'Idempotency-Key': KEY } },
+    )
+    await chatbotRequestApi.resolve(
+      'req-1',
+      { expectedVersion: 4, action: 'APPROVE_SHIPPING_CHARGE', customerChargeCents: 0 },
+      KEY,
+    )
+    expect(post.mock.calls[1]![1]).toEqual({ expectedVersion: 4, action: 'APPROVE_SHIPPING_CHARGE', customerChargeCents: 0 })
+    await chatbotRequestApi.resolve(
+      'req-1',
+      { expectedVersion: 4, action: 'REJECT_SHIPPING_CHARGE', customerChargeCents: 10 } as never,
+      KEY,
+    )
+    expect(post.mock.calls[2]![1]).toEqual({ expectedVersion: 4, action: 'REJECT_SHIPPING_CHARGE' })
+  })
+
   it('every command sends the exact key it was given, one header, nothing else', async () => {
     const other = '11111111-2222-4333-8444-555555555555'
     await chatbotRequestApi.claim('r', { expectedVersion: 1 }, other)

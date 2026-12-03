@@ -23,6 +23,7 @@ import {
   validateResolve,
   type ResolveDraft,
 } from '../command-forms'
+import { MONEY_INPUT_ERRORS } from '@/core/shared/utils/money-input.utils'
 
 const resolveDraft = (overrides: Partial<ResolveDraft> = {}): ResolveDraft => ({
   ...emptyResolveDraft(),
@@ -306,6 +307,55 @@ describe('resolve — TRANSFER_RECEIPT', () => {
       action: 'REJECT_RECEIPT',
       reason: 'monto distinto',
       customerReason: 'El monto no coincide.',
+    })
+  })
+})
+
+describe('resolve — SHIPPING_CHARGE (handoff 42 §6)', () => {
+  const limits = { maxChargeCents: 6900 }
+
+  it('defaults to approving', () => {
+    expect(defaultResolveOption('SHIPPING_CHARGE')).toBe('APPROVE')
+  })
+
+  it('approve needs a charge: required, a valid amount, ≥ 0 and ≤ the shipping cost', () => {
+    const errorOf = (customerCharge: string) =>
+      validateResolve('SHIPPING_CHARGE', resolveDraft({ option: 'APPROVE', customerCharge }), limits).customerChargeCents
+    expect(errorOf('')).toBe('Escribe cuánto pagará el cliente de envío. Usa 0 para envío gratis.')
+    expect(errorOf('-5')).toBe(MONEY_INPUT_ERRORS.format)
+    expect(errorOf('abc')).toBe(MONEY_INPUT_ERRORS.format)
+    expect(errorOf('10.555')).toBe(MONEY_INPUT_ERRORS.fraction)
+    expect(errorOf('69.01')).toBe('El cobro no puede ser mayor que el costo del envío ($69.00).')
+    expect(errorOf('69')).toBeUndefined()
+    expect(errorOf('0')).toBeUndefined()
+  })
+
+  it('sends exactly {expectedVersion, action, customerChargeCents} in cents', () => {
+    expect(
+      buildResolveBody('SHIPPING_CHARGE', resolveDraft({ option: 'APPROVE', customerCharge: '40.50' }), 4, undefined, limits),
+    ).toEqual({ expectedVersion: 4, action: 'APPROVE_SHIPPING_CHARGE', customerChargeCents: 4050 })
+    expect(
+      buildResolveBody('SHIPPING_CHARGE', resolveDraft({ option: 'APPROVE', customerCharge: '0' }), 4, undefined, limits),
+    ).toEqual({ expectedVersion: 4, action: 'APPROVE_SHIPPING_CHARGE', customerChargeCents: 0 })
+  })
+
+  it('an invalid charge builds nothing', () => {
+    expect(
+      buildResolveBody('SHIPPING_CHARGE', resolveDraft({ option: 'APPROVE', customerCharge: '70' }), 4, undefined, limits),
+    ).toBeNull()
+    expect(buildResolveBody('SHIPPING_CHARGE', resolveDraft({ option: 'APPROVE', customerCharge: '' }), 4)).toBeNull()
+  })
+
+  it('without a known cost only the lower bound is checked (the backend still caps it)', () => {
+    expect(validateResolve('SHIPPING_CHARGE', resolveDraft({ option: 'APPROVE', customerCharge: '500' }))).toEqual({})
+  })
+
+  it('reject sends the bare action, never the typed charge', () => {
+    const draft = resolveDraft({ option: 'REJECT', customerCharge: '999' })
+    expect(validateResolve('SHIPPING_CHARGE', draft, limits)).toEqual({})
+    expect(buildResolveBody('SHIPPING_CHARGE', draft, 4, undefined, limits)).toEqual({
+      expectedVersion: 4,
+      action: 'REJECT_SHIPPING_CHARGE',
     })
   })
 })

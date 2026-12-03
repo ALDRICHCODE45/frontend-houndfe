@@ -23,6 +23,8 @@ export type ChatbotRequestSubtype =
   | 'COMPLAINT'
   | 'UNKNOWN_QUESTION'
   | 'DISCOUNT'
+  /** Handoff 42 §6 (T5b): the bot's shipping-charge review, a wrapped decision like DELIVERY_ZONE. */
+  | 'SHIPPING_CHARGE'
 
 export type ChatbotRequestStatus = 'NEW' | 'IN_PROGRESS' | 'RESOLVED' | 'CANCELLED'
 
@@ -464,12 +466,77 @@ export interface TransferReceiptDecision {
   resolution: ChatbotRequestResolution
 }
 
+/** Handoff 42 §4: why the bot did not price the quote and asked a person. */
+export type ShippingChargeReasonCode = 'ORDER_OVER_LIMIT' | 'SUPPORT_OVER_LIMIT'
+
+export interface ShippingChargeItem {
+  productId: string
+  variantId: string | null
+  quantity: number
+  productName: string
+}
+
+/** As the bot sent it: the four place fields, or a saved address of the customer. */
+export type ShippingChargeDestination =
+  | { zipCode: string; state: string | null; municipality: string | null; neighborhood: string | null }
+  | { shippingAddressId: string }
+
+/** Handoff 42 §4 `resolution.quote`, only on an approval. `option` is `null` for own route. */
+export interface ShippingChargeQuote {
+  zoneStatus: string
+  costCents: number
+  creditCents: number
+  customerChargeCents: number
+  option: { carrier: string; service: string; etaDays: number } | null
+  expiresAt: string
+}
+
+/** Handoff 42 §4 `resolution` (not the inbox's `ChatbotRequestResolution` shape). */
+export interface ShippingChargeResolution {
+  outcome: 'APPROVED' | 'REJECTED'
+  resolvedAt: string
+  resolvedBy: { id: string; name: string } | null
+  /** Absent on `REJECTED`. */
+  quote?: ShippingChargeQuote
+  applyBefore: string | null
+  botApplication: string | null
+}
+
+/**
+ * Handoff 42 §6: the inbox detail carries the §4 `Decision` with `subtype` instead of `type`. Amounts
+ * are reference only (the approval re-prices). No phone, no conversation. Read every field defensively.
+ */
+export interface ShippingChargeDecision {
+  subtype: 'SHIPPING_CHARGE'
+  id: string
+  status: 'PENDING' | 'RESOLVED'
+  version: number
+  createdAt: string
+  branchName: string | null
+  reasonCode: ShippingChargeReasonCode
+  /** Merchandise total of the cart (after discounts), not shipping. */
+  expectedTotalCents: number
+  items: ShippingChargeItem[]
+  destination: ShippingChargeDestination
+  zoneType: ZoneType
+  costCents: number
+  computedSupportCents: number
+  /** What the customer would pay with the policy (`cost − support`). */
+  computedChargeCents: number
+  supportPolicyVersion: number
+  lastCustomerMessageAt: string | null
+  /** PENDING only; `null` once resolved. */
+  urgency: { deadlineAt: string; hoursLeft: number } | null
+  resolution: ShippingChargeResolution | null
+}
+
 /** `null` on the request for CLARIFICATION and CONVERSATION; discriminated by `subtype`. */
 export type ChatbotRequestDecision =
   | RestockDecision
   | ExpirationDecision
   | DeliveryZoneDecision
   | TransferReceiptDecision
+  | ShippingChargeDecision
 
 export type ChatbotRequestDeliveryOutcome =
   | 'PENDING'
@@ -699,6 +766,9 @@ export type ResolveRequestBody =
     })
   | (ChatbotRequestVersionedBody & { action: 'REJECT_DELIVERY_ZONE'; expectedZoneSetVersion: number })
   | (ChatbotRequestVersionedBody & { action: 'CONFIRM_RECEIPT'; amountCents: number })
+  /** Handoff 42 §6: the FE always sends the customer charge (never `supportCents`), integer ≥ 0. */
+  | (ChatbotRequestVersionedBody & { action: 'APPROVE_SHIPPING_CHARGE'; customerChargeCents: number })
+  | (ChatbotRequestVersionedBody & { action: 'REJECT_SHIPPING_CHARGE' })
   | (ChatbotRequestVersionedBody & {
       action: 'REJECT_RECEIPT'
       /** Internal, 1..1000 chars. */

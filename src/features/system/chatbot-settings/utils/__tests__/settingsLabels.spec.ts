@@ -14,6 +14,13 @@ describe('settingsLabels', () => {
     expect(MAX_RANGES_PER_DAY).toBe(6)
   })
 
+  it('SHIPPING_CHARGE (handoff 42 §6) is the 9th subtype, labelled like the inbox', () => {
+    expect(CHATBOT_SETTINGS_SUBTYPES).toContain('SHIPPING_CHARGE')
+    expect(SUBTYPE_COPY.SHIPPING_CHARGE.name).toBe('Revisión de cobro de envío')
+    expect(SUBTYPE_COPY.SHIPPING_CHARGE.icon).toBe('i-lucide-truck')
+    expect(SUBTYPE_COPY.SHIPPING_CHARGE.hint.length).toBeGreaterThan(10)
+  })
+
   it('timeZoneOptions keeps a zone the fixed list does not know', () => {
     expect(timeZoneOptions('America/Mexico_City').map((o) => o.value)).toContain('America/Tijuana')
     const extra = timeZoneOptions('America/Chihuahua')

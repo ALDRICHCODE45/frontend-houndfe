@@ -32,9 +32,16 @@ describe('readSettingsError', () => {
     expect(error.current).toEqual(current)
   })
 
-  it('a current with an unknown subtype is not usable', () => {
+  it('a current with a subtype this screen does not know is still usable (kept as sent)', () => {
     const current = settingsFixture({ version: 4 })
-    current.slas[0]!.subtype = 'NEW' as never
+    current.slas.push({ subtype: 'NEW', claimMinutes: 15, resolveMinutes: 30 })
+    const error = readSettingsError(axiosError(409, { code: 'VERSION_CONFLICT', current }))
+    expect(error.current?.slas[error.current.slas.length - 1]).toEqual({ subtype: 'NEW', claimMinutes: 15, resolveMinutes: 30 })
+  })
+
+  it('a current whose subtype is not text is not usable', () => {
+    const current = settingsFixture({ version: 4 })
+    current.slas[0]!.subtype = 7 as never
     const error = readSettingsError(axiosError(409, { code: 'VERSION_CONFLICT', current }))
     expect(error.current).toBeNull()
   })

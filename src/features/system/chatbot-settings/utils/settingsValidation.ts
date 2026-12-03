@@ -4,7 +4,11 @@
  * `h:<DAY>` `h:week` `h:tz` · `d:list` · `r:<DATE>` · `s:<SUBTYPE>:claim|resolve` · `x:margin` `x:window`
  * `x:template` `x:templateCost` `x:startTimeout` `x:templateLanguage` · `c:slot` `c:offered` `c:max`.
  */
-import type { ChatbotOpeningRange, ChatbotSettings } from '../interfaces/chatbot-settings.types'
+import {
+  isKnownSettingsSubtype,
+  type ChatbotOpeningRange,
+  type ChatbotSettings,
+} from '../interfaces/chatbot-settings.types'
 import { MAX_RANGES_PER_DAY } from './settingsLabels'
 import { formatDuration } from './settingsUnits'
 
@@ -75,6 +79,8 @@ export function validateSettings(settings: ChatbotSettings): SettingsErrors {
   }
 
   for (const sla of settings.slas) {
+    // A subtype with no row on screen is the server's to judge: an invisible error would block the save.
+    if (!isKnownSettingsSubtype(sla.subtype)) continue
     const bound = 'Usa un número entre 1 min y 168 h.'
     const claimBad = sla.claimMinutes !== null && !inRange(sla.claimMinutes, 1, 10080)
     const resolveBad = sla.resolveMinutes !== null && !inRange(sla.resolveMinutes, 1, 10080)

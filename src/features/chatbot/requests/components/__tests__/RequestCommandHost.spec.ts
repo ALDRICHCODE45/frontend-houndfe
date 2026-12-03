@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { axiosError } from '../../composables/__tests__/withQuery'
-import { makeCustomer, makeDetail } from '../../utils/detail-fixture'
+import { makeCustomer, makeDetail, makeShippingChargeDetail } from '../../utils/detail-fixture'
 import { makeRow } from '../../interfaces/__tests__/chatbot-request.fixture'
 import type {
   ChatbotRequestAction,
@@ -1281,3 +1281,86 @@ describe('RequestCommandHost — reschedule (handoff 21)', () => {
   })
 })
 
+
+describe('RequestCommandHost — resolve SHIPPING_CHARGE (handoff 42 §6)', () => {
+  it('titles the sheet with the subtype and shows the cost and the policy charge, prefilled', async () => {
+    const wrapper = mountHost(makeShippingChargeDetail())
+    await start(wrapper, 'RESOLVE')
+
+    expect(byId(wrapper, 'drawer-title').text()).toBe('Resolver · Revisión de cobro de envío')
+    expect(byId(wrapper, 'shipping-charge-cost').text()).toContain('$69.00')
+    expect((byId(wrapper, 'shipping-charge-amount').element as HTMLInputElement).value).toBe('40.00')
+    expect(wrapper.text()).toContain('La política cobraría $40.00.')
+    expect(wrapper.text()).toContain('Usa 0 para envío gratis.')
+    expect(api.getZoneImpact).not.toHaveBeenCalled()
+  })
+
+  it('approve blocks a charge above the cost or below 0 inline, then sends exactly the contract body in cents', async () => {
+    api.resolve.mockResolvedValue(ok(5))
+    const wrapper = mountHost(makeShippingChargeDetail())
+    await start(wrapper, 'RESOLVE')
+
+    await type(wrapper, 'shipping-charge-amount', '69.01')
+    await submit(wrapper)
+    expect(api.resolve).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('El cobro no puede ser mayor que el costo del envío ($69.00).')
+
+    await type(wrapper, 'shipping-charge-amount', '-1')
+    await submit(wrapper)
+    expect(api.resolve).not.toHaveBeenCalled()
+
+    await type(wrapper, 'shipping-charge-amount', '')
+    await submit(wrapper)
+    expect(api.resolve).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Escribe cuánto pagará el cliente de envío. Usa 0 para envío gratis.')
+
+    await type(wrapper, 'shipping-charge-amount', '35.5')
+    await submit(wrapper)
+    expect(api.resolve).toHaveBeenCalledTimes(1)
+    expect(api.resolve).toHaveBeenCalledWith(
+      'req-1',
+      { expectedVersion: 4, action: 'APPROVE_SHIPPING_CHARGE', customerChargeCents: 3550 },
+      KEY,
+    )
+    expect(toastAdd.mock.calls[0]![0].title).toBe('Solicitud resuelta')
+  })
+
+  it('reject sends only expectedVersion and the action', async () => {
+    api.resolve.mockResolvedValue(ok(5))
+    const wrapper = mountHost(makeShippingChargeDetail())
+    await start(wrapper, 'RESOLVE')
+    await pick(wrapper, 'REJECT')
+    expect(wrapper.find('[data-testid="shipping-charge-amount"]').exists()).toBe(false)
+    await submit(wrapper)
+
+    expect(api.resolve.mock.calls[0]![1]).toEqual({ expectedVersion: 4, action: 'REJECT_SHIPPING_CHARGE' })
+  })
+
+  it('422 SHIPPING_CHARGE_OUT_OF_RANGE lands under the amount with the current cost as the maximum', async () => {
+    api.resolve.mockRejectedValueOnce(
+      axiosError(422, { statusCode: 422, code: 'SHIPPING_CHARGE_OUT_OF_RANGE', message: 'x', costCents: 5000 }),
+    )
+    const wrapper = mountHost(makeShippingChargeDetail())
+    await start(wrapper, 'RESOLVE')
+    await type(wrapper, 'shipping-charge-amount', '60')
+    await submit(wrapper)
+
+    expect(wrapper.text()).toContain('El costo del envío cambió: ahora el cobro puede ser de hasta $50.00.')
+    expect(wrapper.find('[data-testid="command-notice"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('SHIPPING_CHARGE_OUT_OF_RANGE')
+  })
+
+  it('a shipping error of the inbox resolve reads in Spanish, never as the raw code', async () => {
+    api.resolve.mockRejectedValueOnce(
+      axiosError(422, { statusCode: 422, code: 'EXPECTED_TOTAL_MISMATCH', message: 'x', currentTotalCents: 610000 }),
+    )
+    const wrapper = mountHost(makeShippingChargeDetail())
+    await start(wrapper, 'RESOLVE')
+    await submit(wrapper)
+
+    const notice = byId(wrapper, 'command-notice')
+    expect(byId(wrapper, 'command-notice-title').text()).toBe('No se pudo completar la acción')
+    expect(notice.text()).toContain('Cambiaron los precios del carrito desde que el bot preguntó')
+    expect(byId(wrapper, 'command-notice-title').text()).not.toContain('EXPECTED_TOTAL_MISMATCH')
+  })
+})
