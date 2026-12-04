@@ -563,7 +563,7 @@ function charge() {
   text-align: left;
 }
 .order-charge-row--control {
-  border-color: var(--hf-field-border, var(--hf-border));
+  border-color: var(--hf-border);
   cursor: pointer;
 }
 .order-charge-row--control:hover:not(:disabled) {
