@@ -47,6 +47,11 @@ const customerName = computed(() => {
   return customer ? [customer.firstName, customer.lastName ?? ''].join(' ').trim() : 'Sin cliente'
 })
 const units = computed(() => props.draft.items.reduce((sum, item) => sum + item.quantity, 0))
+/** «productos / unidades» everywhere (ODD pos-sale-ux-redesign S10, audit «artículos»). */
+const countText = computed(() => {
+  const n = props.draft.items.length
+  return `${n} ${n === 1 ? 'producto' : 'productos'} · ${units.value} ${units.value === 1 ? 'unidad' : 'unidades'}`
+})
 
 const METHOD_TEXT: Record<DeliveryMethod, { label: string; description: string }> = {
   CARRIER: { label: 'Paquetería', description: 'Se paga completo antes de generar la guía.' },
@@ -147,7 +152,7 @@ function pickupByPicked(value: unknown) {
       <div class="min-w-0">
         <h2 id="order-workspace-title" class="sales-pos-order__title">Pedido</h2>
         <p class="sales-pos-order__subtitle">
-          {{ customerName }} · {{ units }} {{ units === 1 ? 'artículo' : 'artículos' }}
+          {{ customerName }} · {{ countText }}
         </p>
       </div>
     </header>

@@ -65,7 +65,7 @@ describe('OrderWorkspace — header and method', () => {
     const order = makeOrder()
     const wrapper = mountWorkspace(order)
     expect(wrapper.text()).toContain('Pedido')
-    expect(wrapper.text()).toContain('Mariana López Ortega · 3 artículos')
+    expect(wrapper.text()).toContain('Mariana López Ortega · 2 productos · 3 unidades')
     await wrapper.get('[data-testid="order-exit"]').trigger('click')
     expect(order.exit).toHaveBeenCalled()
   })

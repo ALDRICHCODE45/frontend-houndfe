@@ -108,6 +108,7 @@ export function makeOrder(overrides: Partial<PosOrderController> = {}): PosOrder
     exitError: null,
     chargePending: false,
     chargeError: null,
+    chargeUnchangedNotice: null,
     canCharge: false,
     chargeNotice: null,
     contact: null,

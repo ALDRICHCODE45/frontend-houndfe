@@ -1,23 +1,64 @@
 // T3 (direction B): the cart turned into the order summary — charges, insurance,
 // manager adjustment (update:ShippingCharge), pendientes and «Cobrar pedido»
 // (backend slice 3: charges merchandise + shipping through the shared payment sheet).
-import { afterEach, describe, expect, it } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mountWithUApp } from '@/test/mountWithUApp'
 import OrderSummaryPanel from '../OrderSummaryPanel.vue'
 import { makeDraft, makeOption, makeOrder, makeQuote } from './orderFixtures'
 import type { PosOrderController } from '@/features/shipping/pos-order/composables/usePosOrder'
 import type { SelectionResponse, ShippingSupport } from '@/features/shipping/pos-order/interfaces/pos-order.types'
 
-afterEach(() => {
+const unmounts: Array<() => void> = []
+afterEach(async () => {
+  unmounts.splice(0).forEach((fn) => fn())
+  await flushPromises()
   document.body.innerHTML = ''
 })
 
 function mountSummary(order: PosOrderController, props: Record<string, unknown> = {}) {
+  const container = document.createElement('div')
+  document.body.append(container)
   const wrapper = mountWithUApp(OrderSummaryPanel, {
     props: { order, draft: makeDraft(), canAdjustCharge: false, ...props },
-    attachTo: document.body,
+    attachTo: container,
   })
+  unmounts.push(() => wrapper.vm.$.appContext.app.unmount())
   return wrapper
+}
+
+async function settle() {
+  await flushPromises()
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  await flushPromises()
+}
+
+const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"]')
+const dialogText = () => dialog()?.textContent ?? ''
+const radio = (value: string) => dialog()!.querySelector<HTMLElement>(`[role="radio"][data-value="${value}"]`)!
+const previewText = () => dialog()!.querySelector('[data-testid="order-adjust-preview"]')!.textContent!.replace(/\s+/g, '')
+
+async function openAdjust(order: PosOrderController) {
+  const wrapper = mountSummary(order, { canAdjustCharge: true })
+  await wrapper.get('[data-testid="order-adjust-open"]').trigger('click')
+  await settle()
+  return wrapper
+}
+
+async function choose(value: string) {
+  radio(value).click()
+  await settle()
+}
+
+function fill(testId: string, value: string) {
+  const el = dialog()!.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-testid="${testId}"]`)!
+  el.value = value
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+  el.dispatchEvent(new Event('change', { bubbles: true }))
+}
+
+function submit() {
+  dialog()!.querySelector<HTMLButtonElement>('[data-testid="order-adjust-submit"]')!.click()
 }
 
 const SELECTION: SelectionResponse = {
@@ -64,8 +105,8 @@ describe('OrderSummaryPanel — charges', () => {
     expect(charges.text()).toContain('$176.80')
     expect(charges.text()).toContain('Apoyo de envío')
     expect(charges.text()).toContain('−$120.00')
-    expect(charges.text()).toContain('Cobro al cliente')
-    expect(charges.text()).toContain('$56.80')
+    expect(charges.text()).toContain('Cobro de envío al cliente')
+    expect(charges.get('[data-testid="order-charge-row"]').text()).toContain('$56.80')
     expect(wrapper.get('[data-testid="order-total"]').text()).toContain('$1,923.80')
   })
 
@@ -147,24 +188,27 @@ describe('OrderSummaryPanel — insurance', () => {
 })
 
 describe('OrderSummaryPanel — manager adjustment (update:ShippingCharge)', () => {
-  it('a cashier sees the control locked with the reason', () => {
+  it('a cashier sees the charge without the control and the lock reason', () => {
     const wrapper = mountSummary(selectedOrder())
     expect(wrapper.find('[data-testid="order-adjust-open"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="order-adjust-locked"]').text()).toContain('Necesitas el permiso de ajustar cobro de envío')
+    expect(wrapper.get('[data-testid="order-adjust-locked"]').text()).toContain('Solo un gerente puede ajustarlo.')
   })
 
-  it('a manager adjusts the charge in place with a mandatory reason', async () => {
+  it('a manager sets the amount to charge in the modal with a mandatory reason', async () => {
     const order = selectedOrder()
-    const wrapper = mountSummary(order, { canAdjustCharge: true })
-    await wrapper.get('[data-testid="order-adjust-open"]').trigger('click')
-    expect(wrapper.text()).toContain('Cobro calculado')
-    await wrapper.get('[data-testid="order-adjust-amount"]').setValue('0')
-    await wrapper.get('[data-testid="order-adjust-reason"]').setValue('ok')
-    await wrapper.get('[data-testid="order-adjust-submit"]').trigger('click')
+    await openAdjust(order)
+    await choose('MANUAL')
+    fill('order-adjust-amount', '0')
+    fill('order-adjust-reason', 'ok')
+    await settle()
+    submit()
+    await settle()
     expect(order.adjustCharge).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('El motivo lleva de 3 a 200 caracteres.')
-    await wrapper.get('[data-testid="order-adjust-reason"]').setValue('Cliente frecuente')
-    await wrapper.get('[data-testid="order-adjust-submit"]').trigger('click')
+    expect(dialogText()).toContain('El motivo lleva de 3 a 200 caracteres.')
+    fill('order-adjust-reason', 'Cliente frecuente')
+    await settle()
+    submit()
+    await settle()
     expect(order.adjustCharge).toHaveBeenCalledWith(0, 'Cliente frecuente')
   })
 
@@ -282,34 +326,45 @@ describe('OrderSummaryPanel — apoyo de envío (support policy)', () => {
 })
 
 describe('OrderSummaryPanel — manager presets (S7, update:ShippingCharge)', () => {
-  async function openAdjust(order: PosOrderController) {
-    const wrapper = mountSummary(order, { canAdjustCharge: true })
-    await wrapper.get('[data-testid="order-adjust-open"]').trigger('click')
-    return wrapper
-  }
-
   it('offers the four quick options plus the manual amount to charge', async () => {
-    const wrapper = await openAdjust(supportOrder(PER_PIECE))
-    const presets = wrapper.findAll('[data-testid="order-adjust-presets"] button')
-    expect(presets.map((b) => b.text())).toEqual(['Envío gratis', '% de apoyo', 'Monto de apoyo', 'Volver al predeterminado', 'Monto a cobrar'])
+    await openAdjust(supportOrder(PER_PIECE))
+    const titles = Array.from(dialog()!.querySelectorAll('[role="radio"] .hf-radio-card__title')).map((el) => el.textContent?.trim())
+    expect(titles).toEqual(['Envío gratis', '% de apoyo', 'Monto de apoyo', 'Monto a cobrar', 'Volver al predeterminado'])
     // Nothing adjusted yet: «Volver al predeterminado» has nothing to undo.
-    expect(wrapper.get('[data-testid="order-adjust-preset-DEFAULT"]').attributes('disabled')).toBeDefined()
+    expect(radio('DEFAULT').getAttribute('aria-disabled')).toBe('true')
   })
 
   it('«Envío gratis» previews the charge and needs a reason', async () => {
     const order = supportOrder(PER_PIECE)
-    const wrapper = await openAdjust(order)
-    await wrapper.get('[data-testid="order-adjust-preset-FREE"]').trigger('click')
-    expect(wrapper.get('[data-testid="order-adjust-preset-FREE"]').attributes('aria-pressed')).toBe('true')
-    const preview = wrapper.get('[data-testid="order-adjust-preview"]')
-    expect(preview.text()).toContain('$120.00 → $176.80')
-    expect(preview.text()).toContain('$56.80 → $0.00')
-    await wrapper.get('[data-testid="order-adjust-submit"]').trigger('click')
+    await openAdjust(order)
+    await choose('FREE')
+    expect(radio('FREE').getAttribute('aria-checked')).toBe('true')
+    const preview = previewText()
+    // Apoyo $120.00 → $176.80, cobro $56.80 → $0.00.
+    expect(preview).toMatch(/Apoyodelatienda\$120\.00a\$176\.80/)
+    expect(preview).toMatch(/Cobrodeenvíoalcliente\$56\.80a\$0\.00/)
+    submit()
+    await settle()
     expect(order.adjustCharge).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('El motivo lleva de 3 a 200 caracteres.')
-    await wrapper.get('[data-testid="order-adjust-reason"]').setValue('Compensación por retraso')
-    await wrapper.get('[data-testid="order-adjust-submit"]').trigger('click')
+    expect(dialogText()).toContain('El motivo lleva de 3 a 200 caracteres.')
+    fill('order-adjust-reason', 'Compensación por retraso')
+    await settle()
+    submit()
+    await settle()
     expect(order.adjustCharge).toHaveBeenCalledWith({ preset: 'FREE' }, 'Compensación por retraso')
+  })
+
+  it('a frequent reason chip fills the reason', async () => {
+    const order = supportOrder(PER_PIECE)
+    await openAdjust(order)
+    await choose('FREE')
+    const chip = Array.from(dialog()!.querySelectorAll<HTMLButtonElement>('.hf-toggle-chip')).find((b) => b.textContent?.trim() === 'Cliente frecuente')!
+    chip.click()
+    await settle()
+    expect(chip.getAttribute('aria-pressed')).toBe('true')
+    submit()
+    await settle()
+    expect(order.adjustCharge).toHaveBeenCalledWith({ preset: 'FREE' }, 'Cliente frecuente')
   })
 
   it('«Envío gratis» keeps the insurance charged to the customer on top (owner option B)', async () => {
@@ -318,55 +373,76 @@ describe('OrderSummaryPanel — manager presets (S7, update:ShippingCharge)', ()
       declaredValueCents: 186700,
       selection: { ...SELECTION, shippingChargeComputedCents: 10180, shippingChargeCents: 10180, insurance: { enabled: true, chargeToCustomer: true, costCents: 4500 } },
     })
-    const wrapper = await openAdjust(order)
-    await wrapper.get('[data-testid="order-adjust-preset-FREE"]').trigger('click')
-    const preview = wrapper.get('[data-testid="order-adjust-preview"]')
-    expect(preview.text()).toContain('$101.80 → $45.00')
-    expect(preview.text()).toContain('Seguro $45.00 a cargo del cliente')
+    await openAdjust(order)
+    await choose('FREE')
+    const preview = previewText()
+    expect(preview).toMatch(/Cobrodeenvíoalcliente\$101\.80a\$45\.00/)
+    expect(preview).toContain('Seguro$45.00acargodelcliente')
   })
 
   it('«% de apoyo» validates 1–100 and previews the result', async () => {
     const order = supportOrder(PER_PIECE)
-    const wrapper = await openAdjust(order)
-    await wrapper.get('[data-testid="order-adjust-preset-PERCENT"]').trigger('click')
-    await wrapper.get('[data-testid="order-adjust-reason"]').setValue('Cliente frecuente')
-    await wrapper.get('[data-testid="order-adjust-percent"]').setValue('120')
-    await wrapper.get('[data-testid="order-adjust-submit"]').trigger('click')
+    await openAdjust(order)
+    await choose('PERCENT')
+    fill('order-adjust-reason', 'Cliente frecuente')
+    fill('order-adjust-percent', '120')
+    await settle()
+    submit()
+    await settle()
     expect(order.adjustCharge).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('Escribe un porcentaje de 1 a 100.')
-    await wrapper.get('[data-testid="order-adjust-percent"]').setValue('75')
-    const preview = wrapper.get('[data-testid="order-adjust-preview"]')
-    expect(preview.text()).toContain('$120.00 → $132.60')
-    expect(preview.text()).toContain('$56.80 → $44.20')
-    await wrapper.get('[data-testid="order-adjust-submit"]').trigger('click')
+    expect(dialogText()).toContain('Escribe un porcentaje de 1 a 100.')
+    fill('order-adjust-percent', '75')
+    await settle()
+    expect(previewText()).toMatch(/Apoyodelatienda\$120\.00a\$132\.60/)
+    expect(previewText()).toMatch(/Cobrodeenvíoalcliente\$56\.80a\$44\.20/)
+    submit()
+    await settle()
     expect(order.adjustCharge).toHaveBeenCalledWith({ preset: 'PERCENT', value: 75 }, 'Cliente frecuente')
   })
 
   it('«Monto de apoyo» sends the support amount in cents and refuses more than the shipping cost', async () => {
     const order = supportOrder(PER_PIECE)
-    const wrapper = await openAdjust(order)
-    await wrapper.get('[data-testid="order-adjust-preset-AMOUNT"]').trigger('click')
-    await wrapper.get('[data-testid="order-adjust-reason"]').setValue('Cliente frecuente')
-    await wrapper.get('[data-testid="order-adjust-support"]').setValue('220')
-    await wrapper.get('[data-testid="order-adjust-submit"]').trigger('click')
+    await openAdjust(order)
+    await choose('AMOUNT')
+    fill('order-adjust-reason', 'Cliente frecuente')
+    fill('order-adjust-support', '220')
+    await settle()
+    submit()
+    await settle()
     expect(order.adjustCharge).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('El apoyo no puede pasar del costo del envío ($176.80). Usa «Envío gratis».')
-    await wrapper.get('[data-testid="order-adjust-support"]').setValue('150')
-    expect(wrapper.get('[data-testid="order-adjust-preview"]').text()).toContain('$56.80 → $26.80')
-    await wrapper.get('[data-testid="order-adjust-submit"]').trigger('click')
+    expect(dialogText()).toContain('El apoyo no puede pasar del costo del envío ($176.80). Usa «Envío gratis».')
+    fill('order-adjust-support', '150')
+    await settle()
+    expect(previewText()).toMatch(/Cobrodeenvíoalcliente\$56\.80a\$26\.80/)
+    submit()
+    await settle()
     expect(order.adjustCharge).toHaveBeenCalledWith({ preset: 'AMOUNT', value: 15000 }, 'Cliente frecuente')
   })
 
   it('«Volver al predeterminado» goes back to the computed charge once adjusted', async () => {
     const order = supportOrder(PER_PIECE, {}, { isChargeAdjusted: true, selection: { ...SELECTION, shippingChargeCents: 0, totalCents: 186700 }, shippingChargeCents: 0 })
-    const wrapper = await openAdjust(order)
-    const back = wrapper.get('[data-testid="order-adjust-preset-DEFAULT"]')
-    expect(back.attributes('disabled')).toBeUndefined()
-    await back.trigger('click')
-    expect(wrapper.get('[data-testid="order-adjust-preview"]').text()).toContain('$0.00 → $56.80')
-    await wrapper.get('[data-testid="order-adjust-reason"]').setValue('Se canceló la promoción')
-    await wrapper.get('[data-testid="order-adjust-submit"]').trigger('click')
+    await openAdjust(order)
+    expect(radio('DEFAULT').getAttribute('aria-disabled')).toBeNull()
+    await choose('DEFAULT')
+    expect(previewText()).toMatch(/Cobrodeenvíoalcliente\$0\.00a\$56\.80/)
+    fill('order-adjust-reason', 'Se canceló la promoción')
+    await settle()
+    submit()
+    await settle()
     expect(order.adjustCharge).toHaveBeenCalledWith({ preset: 'DEFAULT' }, 'Se canceló la promoción')
+  })
+
+  it('a failed save keeps the modal open with the server error (sent once, never retried)', async () => {
+    const order = supportOrder(PER_PIECE, {}, { adjustCharge: vi.fn(async () => false), chargeError: 'La cotización venció.' })
+    await openAdjust(order)
+    await choose('FREE')
+    fill('order-adjust-reason', 'Cliente frecuente')
+    await settle()
+    submit()
+    await settle()
+    expect(order.adjustCharge).toHaveBeenCalledTimes(1)
+    expect(dialog()).not.toBeNull()
+    expect(dialogText()).toContain('La cotización venció.')
   })
 
   it('after saving shows the value the backend returned with the preset label', () => {
@@ -379,9 +455,8 @@ describe('OrderSummaryPanel — manager presets (S7, update:ShippingCharge)', ()
         totalCents: 191121,
       }),
     )
-    const row = wrapper.get('[data-testid="order-adjusted"]')
-    expect(row.text()).toContain('Cobro ajustado por gerente · 75 % de apoyo')
-    expect(row.text()).toContain('$44.21')
+    expect(wrapper.get('[data-testid="order-adjusted"]').text()).toContain('Cobro ajustado por gerente · 75 % de apoyo')
+    expect(wrapper.get('[data-testid="order-charge-row"]').text()).toContain('$44.21')
   })
 })
 
