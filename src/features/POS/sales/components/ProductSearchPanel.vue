@@ -3,7 +3,7 @@ import { hasSalesEntryToken } from '../utils/salesEntryPortal'
 import { ref, computed, nextTick } from 'vue'
 import ProductSearchResults from './ProductSearchResults.vue'
 import CatalogFilterBar from './catalog/CatalogFilterBar.vue'
-import { filterInStock, productCountLabel as countLabel } from './catalog/catalogFilters'
+import { productCountLabel as countLabel } from './catalog/catalogFilters'
 import VariantPickerModal from './VariantPickerModal.vue'
 import ProductDetailModal from './ProductDetailModal.vue'
 import { useProductSearch } from '../composables/useProductSearch'
@@ -34,24 +34,23 @@ const isSaleWorkspace = computed(
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
-const { query, items, total, isLoading, isError, isEmpty, hasQuery, categoryId, categories, totalUnfiltered, refetch } = useProductSearch()
+const search = useProductSearch()
+const { query, items, isLoading, isError, isEmpty, hasQuery, categoryId, categories, totalUnfiltered, refetch } = search
 
-// ── Filters (T4e S3/S4) ───────────────────────────────────────────────────────
+// ── Filters (T4e S3/S4, T4j) ────────────────────────────────────────────────
 // The category keeps writing the composable's `categoryId` (same query param
-// and API as before). «Con existencias» has no API param, so it filters the
-// loaded page on the client.
+// and API as before). «Con existencias» writes `inStockOnly`, which the
+// composable sends as `inStock=true`: the server filters, the list and the
+// count come back as-is. Fields added by T4j are read defensively because
+// partial composable doubles in older specs omit them.
+
+const inStockOnly = search.inStockOnly ?? ref(false)
+const allCategoriesTotal = computed(() => search.allCategoriesTotal?.value ?? totalUnfiltered.value)
 
 const activeCategory = computed(() => categoryId.value ?? null)
-const inStockOnly = ref(false)
 const filtersActive = computed(() => activeCategory.value !== null || inStockOnly.value)
 
-const visibleItems = computed(() => filterInStock(items.value, inStockOnly.value))
-const resultsEmpty = computed(() => isEmpty.value || (!isLoading.value && visibleItems.value.length === 0))
-// With «Con existencias» the server total no longer describes the list: count what is shown.
-// (`total` is read defensively: partial composable doubles in older specs omit it.)
-const resultCount = computed(() =>
-  inStockOnly.value ? visibleItems.value.length : ((total as typeof total | undefined)?.value ?? visibleItems.value.length),
-)
+const resultCount = computed(() => search.total?.value ?? items.value.length)
 
 function setCategory(id: string | null) {
   categoryId.value = id ?? undefined
@@ -168,7 +167,7 @@ function handleAddVariant(productId: string, variantId: string) {
           :categories="categories"
           :category-id="activeCategory"
           :in-stock-only="inStockOnly"
-          :total-unfiltered="totalUnfiltered"
+          :all-categories-total="allCategoriesTotal"
           :result-count="resultCount"
           :portal-class="portalClass"
           @update:category-id="setCategory"
@@ -180,9 +179,9 @@ function handleAddVariant(productId: string, variantId: string) {
 
     <!-- Results (card grid) -->
     <ProductSearchResults
-      :items="visibleItems"
+      :items="items"
       :is-loading="isLoading"
-      :is-empty="resultsEmpty"
+      :is-empty="isEmpty"
       :has-query="hasQuery"
       :is-error="isError"
       :composition="isSaleWorkspace"

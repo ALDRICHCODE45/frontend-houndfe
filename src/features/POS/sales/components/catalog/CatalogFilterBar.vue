@@ -16,7 +16,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import HfCombobox from '@/core/shared/components/form/HfCombobox.vue'
 import HfToggleChips from '@/core/shared/components/selection/HfToggleChips.vue'
-import type { CategoryChip } from '../../composables/useProductSearch'
+import type { CategoryChip } from '../../api/posCatalog'
 import CatalogFiltersSheet from './CatalogFiltersSheet.vue'
 import { ALL_CATEGORIES, FREQUENT_CATEGORY_COUNT } from './catalogFilters'
 
@@ -24,7 +24,8 @@ const props = defineProps<{
   categories: readonly CategoryChip[]
   categoryId: string | null
   inStockOnly: boolean
-  totalUnfiltered: number
+  /** Server total for the current search without the category (not the sum of the counts). */
+  allCategoriesTotal: number
   resultCount: number
   portalClass?: string
 }>()
@@ -40,7 +41,7 @@ const activeCount = computed(() => (props.categoryId ? 1 : 0) + (props.inStockOn
 // ── Desktop: «Categoría» ──────────────────────────────────────────────────────
 
 const comboItems = computed(() => [
-  { value: ALL_CATEGORIES, label: `Todas las categorías · ${props.totalUnfiltered}` },
+  { value: ALL_CATEGORIES, label: `Todas las categorías · ${props.allCategoriesTotal}` },
   ...props.categories.map((cat) => ({ value: cat.id, label: `${cat.name} · ${cat.count}` })),
 ])
 

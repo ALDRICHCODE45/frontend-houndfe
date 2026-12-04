@@ -7,8 +7,8 @@ import type { PosCatalogItem } from '../../interfaces/sale.types'
 
 // ProductSearchPanel owns its search state via `useProductSearch`; the
 // composable is stubbed so category/query state is driven without network.
-// The composable (query params, API) is NOT changed by T4e: the panel keeps
-// writing the same `query` and `categoryId` refs it wrote before.
+// The panel keeps writing the same `query` and `categoryId` refs it wrote
+// before; T4j adds `inStockOnly` (sent as `inStock=true` by the composable).
 
 const mockCategories = ref<CategoryChip[]>([])
 const mockCategoryId = ref<string | undefined>(undefined)
@@ -19,6 +19,8 @@ const mockIsEmpty = ref(false)
 const mockHasQuery = ref(false)
 const mockTotalUnfiltered = ref(0)
 const mockTotal = ref(0)
+const mockInStockOnly = ref(false)
+const mockAllCategoriesTotal = ref(0)
 
 vi.mock('../../composables/useProductSearch', () => ({
   useProductSearch: () => ({
@@ -33,6 +35,8 @@ vi.mock('../../composables/useProductSearch', () => ({
     categoryId: mockCategoryId,
     categories: computed(() => mockCategories.value),
     totalUnfiltered: computed(() => mockTotalUnfiltered.value),
+    inStockOnly: mockInStockOnly,
+    allCategoriesTotal: computed(() => mockAllCategoriesTotal.value),
   }),
 }))
 
@@ -98,6 +102,8 @@ function resetMockState() {
   mockHasQuery.value = false
   mockTotalUnfiltered.value = 0
   mockTotal.value = 0
+  mockInStockOnly.value = false
+  mockAllCategoriesTotal.value = 0
 }
 
 function mountPanel(props: Record<string, unknown> = {}, attachTo?: HTMLElement) {
@@ -164,7 +170,10 @@ describe('ProductSearchPanel — T4e catalog filters (S3, S4, S7)', () => {
 
   it('S3 — desktop «Categoría» lists every category with its count (combobox, not a native select)', () => {
     mockCategories.value = FOUR_CATEGORIES
-    mockTotalUnfiltered.value = 40
+    mockTotalUnfiltered.value = 99
+    // T4j: «Todas» is the server total for the current search without the
+    // category (uncategorized products are in it), not the sum of the chips (33).
+    mockAllCategoriesTotal.value = 40
     const wrapper = mountWithCleanup()
 
     expect(wrapper.find('select').exists()).toBe(false)
@@ -208,28 +217,41 @@ describe('ProductSearchPanel — T4e catalog filters (S3, S4, S7)', () => {
     expect(mockCategoryId.value).toBeUndefined()
   })
 
-  it('S3 — «Con existencias» hides out-of-stock products without touching the query params', async () => {
+  it('T4j — «Con existencias» turns on the server filter (inStockOnly) and shows the server page as-is', async () => {
     mockItems.value = [
       item('a'),
       item('b', { stock: { quantity: 0, minQuantity: 1 } }),
       item('c', { useStock: false, stock: null }),
-      item('d', { stock: null, variants: [{ id: 'v', stock: { quantity: 0, minQuantity: 0 } } as never] }),
     ]
-    mockTotal.value = 4
+    mockTotal.value = 3
     const wrapper = mountWithCleanup()
     const results = () => wrapper.findComponent({ name: 'ProductSearchResults' })
-    expect(results().props('items')).toHaveLength(4)
 
     const toggle = wrapper.get('[data-testid="catalog-stock-toggle"] button[aria-pressed]')
     expect(toggle.text()).toContain('Con existencias')
     await toggle.trigger('click')
 
+    expect(mockInStockOnly.value).toBe(true)
     expect(toggle.attributes('aria-pressed')).toBe('true')
-    expect(results().props('items').map((i: PosCatalogItem) => i.id)).toEqual(['a', 'c'])
+    // No client-side page filter: whatever the server returned is listed.
+    expect(results().props('items').map((i: PosCatalogItem) => i.id)).toEqual(['a', 'b', 'c'])
     expect(results().props('filtersActive')).toBe(true)
     expect(mockCategoryId.value).toBeUndefined()
     expect(mockQuery.value).toBe('')
+
+    await toggle.trigger('click')
+    expect(mockInStockOnly.value).toBe(false)
   })
+
+  it('T4j — with «Con existencias» the count is the server total, not the loaded page length', async () => {
+    mockTotalUnfiltered.value = 103
+    mockItems.value = [item('a'), item('b')]
+    mockTotal.value = 57
+    mockInStockOnly.value = true
+    const wrapper = mountWithCleanup({ portalClass: 'sales-entry-portal' })
+    expect(wrapper.get('.sales-pos-catalog-count').text()).toBe('57 de 103 productos')
+  })
+
 
   it('S3 — «Limpiar» appears only with active filters and clears category and stock', async () => {
     mockCategories.value = FOUR_CATEGORIES
@@ -274,7 +296,7 @@ describe('ProductSearchPanel — T4e catalog filters (S3, S4, S7)', () => {
 
   it('S4 — mobile: «Filtros» opens the sheet with all categories and «Con existencias», and applies them', async () => {
     mockCategories.value = FOUR_CATEGORIES
-    mockItems.value = [item('a'), item('b', { stock: { quantity: 0, minQuantity: 0 } })]
+    mockItems.value = [item('a'), item('b')]
     mockTotal.value = 2
     const wrapper = mountWithCleanup()
     expect(wrapper.find('[data-testid="catalog-filters-sheet"]').exists()).toBe(false)
@@ -291,7 +313,10 @@ describe('ProductSearchPanel — T4e catalog filters (S3, S4, S7)', () => {
     expect(sw.text()).toContain('Solo con existencias')
     await sw.trigger('click')
     expect(sw.attributes('aria-checked')).toBe('true')
-    expect(wrapper.findComponent({ name: 'ProductSearchResults' }).props('items')).toHaveLength(1)
+    expect(mockInStockOnly.value).toBe(true)
+    // The server answers the in-stock query with its own total.
+    mockTotal.value = 1
+    await nextTick()
 
     // The trigger reports the active filters; «Ver N productos» closes the sheet.
     expect(wrapper.get('[data-testid="catalog-filters-trigger"]').text()).toContain('2')
@@ -316,6 +341,7 @@ describe('ProductSearchPanel — T4e catalog filters (S3, S4, S7)', () => {
     await nextTick()
 
     expect(mockCategoryId.value).toBeUndefined()
+    expect(mockInStockOnly.value).toBe(false)
     expect(results.props('filtersActive')).toBe(false)
     expect(mockQuery.value).toBe('collar')
   })
