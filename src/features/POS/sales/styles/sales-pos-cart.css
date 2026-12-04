@@ -320,13 +320,76 @@
   font-size: 0.75rem;
 }
 
-/* Line badges keep their StatusBadge look (T4c redoes them); they stay on the
- * meta line and above the stretched toggle so the promo ✕ and tooltips work. */
+/* Line badges stay on the meta line and above the stretched toggle so the promo
+ * ✕ and tooltips work. */
 .sales-pos-cart-composition .sales-pos-line-badges {
   position: relative;
   z-index: 1;
   flex-wrap: nowrap;
   min-width: 0;
+}
+
+/* T4c (S6, board 04): the line discount — icon, title and amount; text always
+ * beside the color. Promotions and rewards on the success tint, the cashier's
+ * manual discount neutral. A long title truncates, the amount never. */
+.sales-pos-cart-composition .sales-pos-line-discount {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  max-width: 100%;
+  height: 1.25rem;
+  padding: 0 0.375rem;
+  border-radius: 5px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  background-color: color-mix(in srgb, var(--hf-success) 12%, var(--hf-surface));
+  color: var(--hf-success);
+}
+
+.sales-pos-cart-composition .sales-pos-line-discount-manual {
+  background-color: var(--hf-surface-muted);
+  color: var(--hf-heading);
+}
+
+.sales-pos-cart-composition .sales-pos-line-discount-icon {
+  flex-shrink: 0;
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.sales-pos-cart-composition .sales-pos-line-discount-kind {
+  flex-shrink: 0;
+  font-weight: 500;
+}
+
+.sales-pos-cart-composition .sales-pos-line-discount-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sales-pos-cart-composition .sales-pos-line-discount-remove {
+  flex-shrink: 0;
+}
+
+/* T4c (handoff 43 §4): «Sin precio en Mayoreo: se usa PUBLICO» — muted, it only
+ * explains a fallback (inline notice rule). */
+.sales-pos-cart-composition .sales-pos-line-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.25rem;
+  min-width: 0;
+  font-size: 0.75rem;
+  color: var(--hf-muted);
+}
+
+.sales-pos-cart-composition .sales-pos-line-note-icon {
+  flex-shrink: 0;
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-top: 1px;
 }
 
 .sales-pos-cart-composition .sales-pos-line-above {
@@ -462,16 +525,108 @@
   color: var(--hf-success);
 }
 
-.sales-pos-cart-composition .sales-pos-totals-order-promo {
-  min-height: 1.75rem;
+.sales-pos-cart-composition .sales-pos-discount-toggle {
+  width: calc(100% + 0.75rem);
+  min-height: 2rem;
+  margin-inline: -0.375rem;
+  padding: 0 0.375rem;
+  border: 0;
+  border-radius: var(--hf-radius-control);
+  background-color: transparent;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sales-pos-cart-composition .sales-pos-discount-toggle:hover {
+  background-color: color-mix(in srgb, var(--hf-success) 12%, var(--hf-surface));
+}
+
+.sales-pos-cart-composition .sales-pos-discount-toggle:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: 2px;
+}
+
+.sales-pos-cart-composition .sales-pos-discount-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.sales-pos-cart-composition .sales-pos-discount-chevron {
+  transition: transform 150ms ease;
+}
+
+.sales-pos-cart-composition .sales-pos-discount-chevron-open {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sales-pos-cart-composition .sales-pos-discount-chevron {
+    transition: none;
+  }
+}
+
+/* The breakdown: one row per promotion on the quiet page wash (board 04). */
+.sales-pos-cart-composition .sales-pos-discount-list {
+  display: grid;
+  gap: 0.5rem;
+  max-height: 12rem;
+  margin: 0.125rem 0 0.375rem;
+  padding: 0.625rem 0.75rem;
+  overflow-y: auto;
+  border-radius: 8px;
+  background-color: var(--hf-page);
   font-size: 0.75rem;
-  font-weight: 500;
+  list-style: none;
+}
+
+.sales-pos-cart-composition .sales-pos-discount-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: 0.125rem 0.5rem;
+  line-height: 1.35;
+}
+
+.sales-pos-cart-composition .sales-pos-discount-item-icon {
+  margin-top: 2px;
   color: var(--hf-success);
 }
 
-.sales-pos-cart-composition .sales-pos-totals-order-promo button {
+.sales-pos-cart-composition .sales-pos-discount-item-other .sales-pos-discount-item-icon {
+  color: var(--hf-warning);
+}
+
+.sales-pos-cart-composition .sales-pos-discount-item-text {
+  display: grid;
+  min-width: 0;
+}
+
+.sales-pos-cart-composition .sales-pos-discount-item-text b {
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--hf-heading);
+}
+
+.sales-pos-cart-composition .sales-pos-discount-item-why {
+  overflow-wrap: anywhere;
+  color: var(--hf-muted);
+}
+
+.sales-pos-cart-composition .sales-pos-discount-item-amount {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--hf-success);
+}
+
+.sales-pos-cart-composition .sales-pos-discount-item-remove {
   width: 1.75rem;
   height: 1.75rem;
+  margin-top: -0.25rem;
   justify-content: center;
 }
 

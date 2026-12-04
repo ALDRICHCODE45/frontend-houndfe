@@ -11,6 +11,7 @@ import ItemDiscountModal from './ItemDiscountModal.vue'
 import ProductDetailModal from './ProductDetailModal.vue'
 import SaleLinePetLabel from './SaleLinePetLabel.vue'
 import SaleLinePetPicker from './SaleLinePetPicker.vue'
+import { lineTotalsWithDiscount, priceFallbackNote, readLineDiscount } from './discounts/saleDiscounts'
 import type { Pet } from '@/features/POS/customers/pets/pet.types'
 
 // ── Props ─────────────────────────────────────────────────────────────────────
@@ -144,7 +145,23 @@ const showDiscountOrigin = computed(
     props.item.prePriceCentsBeforeDiscount > props.item.unitPriceCents,
 )
 
+// T4c (S6/S12, board 04, handoff 43): the line's discount and why. `undefined`
+// = a draft from before the field (the old chips stay); null = no discount.
+const lineDiscount = computed(() => readLineDiscount(props.item))
+const fallbackNote = computed(() => priceFallbackNote(props.item))
+const LINE_DISCOUNT_ICON = { promotion: 'i-lucide-tag', reward: 'i-lucide-gift', manual: 'i-lucide-hand-coins' } as const
+
+function handleRemoveLinePromotion() {
+  const promotionId = lineDiscount.value?.promotionId
+  if (promotionId) emit('remove-promo', promotionId)
+}
+
 const lineDisplay = computed(() => {
+  const discount = lineDiscount.value
+  if (discount) {
+    const { netLine, grossLine } = lineTotalsWithDiscount(discount, props.item)
+    return { grossPerUnit: props.item.unitPriceCents, grossLine, netLine, showStruckGross: netLine < grossLine }
+  }
   const grossPerUnit = props.item.prePriceCentsBeforeDiscount ?? props.item.unitPriceCents
   const grossLine = lineCents(grossPerUnit, props.item.quantity)
   const netLine = props.item.subtotalCents ?? grossLine
@@ -155,9 +172,10 @@ const lineDisplay = computed(() => {
 const unitTimesQty = computed(
   () => `${props.item.quantity} × ${formatCentsMXN(props.item.unitPriceCents)}`,
 )
-const rowLabel = computed(
-  () => `${props.item.productName}, ${unitTimesQty.value}, total ${formatCentsMXN(lineDisplay.value.netLine)}`,
-)
+const rowLabel = computed(() => {
+  const discount = lineDiscount.value ? `, ${lineDiscount.value.description}` : ''
+  return `${props.item.productName}, ${unitTimesQty.value}${discount}, total ${formatCentsMXN(lineDisplay.value.netLine)}`
+})
 
 // Inline badge computed (phase 14b — draft surface renders badges inline instead of SaleItemBadges)
 
@@ -191,12 +209,15 @@ const inlineRewardLabel = computed(() =>
   getRewardBadgeLabel(props.item.rewardKind, props.item.rewardDiscountPercent),
 )
 
+/** The old promotion / discount / reward chips, only for drafts without `appliedPromotion`. */
+const showLegacyDiscountChips = computed(() => lineDiscount.value === undefined)
+
 const inlineHasAnyBadge = computed(
   () =>
     inlinePriceSourceBadge.value !== null ||
-    props.item.discountType != null ||
-    props.item.promotionId != null ||
-    inlineRewardLabel.value != null,
+    !!lineDiscount.value ||
+    (showLegacyDiscountChips.value &&
+      (props.item.discountType != null || props.item.promotionId != null || inlineRewardLabel.value != null)),
 )
 
 function handleInlineRemovePromo() {
@@ -282,7 +303,8 @@ function handleQtyCommit() {
           </span>
           <SaleLinePetLabel v-if="item.pet" :pet="item.pet" class="sales-pos-line-pet" />
 
-          <!-- Draft inline badges (phase 14b — unchanged until T4c redoes them). -->
+          <!-- Draft inline badges: price source, then the line discount (T4c) or, on drafts from
+               before handoff 43, the phase 14b chips. -->
           <span
             v-if="isDraft && inlineHasAnyBadge"
             data-testid="sale-item-badge-group"
@@ -294,8 +316,35 @@ function handleQtyCommit() {
               :label="inlinePriceSourceBadge.label"
               :aria-label="inlinePriceSourceBadge.label"
             />
+            <!-- T4c: «Premios de temporada −$20.00», «Manual · Cortesía −$3.00», 🎁 «3 × 2 en latas −$46.00». -->
             <span
-              v-if="item.promotionId"
+              v-if="lineDiscount"
+              data-testid="sale-item-discount-badge"
+              :data-kind="lineDiscount.kind"
+              class="sales-pos-line-discount"
+              :class="`sales-pos-line-discount-${lineDiscount.kind}`"
+              :title="lineDiscount.description"
+            >
+              <UIcon :name="LINE_DISCOUNT_ICON[lineDiscount.kind]" class="sales-pos-line-discount-icon" aria-hidden="true" />
+              <span v-if="lineDiscount.kind === 'reward'" class="sr-only">Recompensa:</span>
+              <span v-else-if="lineDiscount.kind === 'promotion'" class="sr-only">Promoción:</span>
+              <span v-if="lineDiscount.kind === 'manual'" class="sales-pos-line-discount-kind">Manual ·</span>
+              <span class="sales-pos-line-discount-title">{{ lineDiscount.title }}</span>
+              <span class="tabular-nums">−{{ formatCentsMXN(lineDiscount.cents) }}</span>
+            </span>
+            <UButton
+              v-if="lineDiscount && lineDiscount.kind !== 'manual' && lineDiscount.promotionId"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-x"
+              :aria-label="`Quitar promoción ${lineDiscount.title}`"
+              data-testid="sale-item-remove-promo"
+              class="sales-pos-line-above sales-pos-line-discount-remove"
+              @click.stop="handleRemoveLinePromotion"
+            />
+            <span
+              v-if="showLegacyDiscountChips && item.promotionId"
               data-testid="sale-item-promo-badge"
               class="inline-flex items-center gap-0.5"
             >
@@ -319,20 +368,20 @@ function handleQtyCommit() {
               />
             </span>
             <UTooltip
-              v-if="item.discountType && item.discountTitle"
+              v-if="showLegacyDiscountChips && item.discountType && item.discountTitle"
               :text="item.discountTitle"
               :ui="portalClass ? { content: portalClass } : undefined"
             >
               <StatusBadge tone="success" :label="inlineDiscountLabel ?? ''" :aria-label="inlineDiscountLabel ?? ''" />
             </UTooltip>
             <StatusBadge
-              v-else-if="item.discountType"
+              v-else-if="showLegacyDiscountChips && item.discountType"
               tone="success"
               :label="inlineDiscountLabel ?? ''"
               :aria-label="inlineDiscountLabel ?? ''"
             />
             <StatusBadge
-              v-if="inlineRewardLabel != null"
+              v-if="showLegacyDiscountChips && inlineRewardLabel != null"
               tone="success"
               :label="inlineRewardLabel"
               :aria-label="inlineRewardLabel"
@@ -340,6 +389,11 @@ function handleQtyCommit() {
             />
           </span>
         </div>
+
+        <!-- T4c (handoff 43 §4): the list had no price; the line uses the default one. -->
+        <span v-if="fallbackNote" data-testid="sale-item-price-fallback" class="sales-pos-line-note">
+          <UIcon name="i-lucide-info" class="sales-pos-line-note-icon" aria-hidden="true" />{{ fallbackNote }}
+        </span>
       </div>
 
       <span class="sales-pos-line-total">

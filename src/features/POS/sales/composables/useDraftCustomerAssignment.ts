@@ -8,9 +8,15 @@ import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
 import type { DraftCustomerAssignmentErrorCode, Sale } from '../interfaces/sale.types'
 import { replaceSaleInCache } from './useSalesDrafts'
 import { PETS_CLEARED_NOTICE } from '../utils/saleLinePet.utils'
+import {
+  describeOrderPromotionChange,
+  readOrderPromotion,
+  type CustomerChangeCause,
+  type OrderPromotionInfo,
+} from '../components/discounts/saleDiscounts'
 
 declare const useToast: () => {
-  add: (options: { title: string; description?: string; color?: 'warning' }) => void
+  add: (options: { title: string; description?: string; color?: 'warning' | 'info'; icon?: string }) => void
 }
 
 interface DomainErrorResponse {
@@ -53,6 +59,22 @@ export function useDraftCustomerAssignment(saleId: MaybeRefOrGetter<string>) {
   const draftsKey = computed(() => saleQueryKeys.drafts(tenantId.value))
   const toast = useToast()
 
+  // T4c (pos-sale-ux-redesign S6, handoff 43 §2): a customer can bring or take
+  // an order promotion (e.g. «Regalo de bienvenida», REGISTERED_ONLY). Compare
+  // the order promotion before and after the server answer and say it.
+  function notifyOrderPromotionChange(
+    before: OrderPromotionInfo | null,
+    after: OrderPromotionInfo | null,
+    cause: CustomerChangeCause,
+  ) {
+    const notice = describeOrderPromotionChange(before, after, cause)
+    if (notice) toast.add({ ...notice, color: 'info', icon: 'i-lucide-badge-percent' })
+  }
+
+  function cachedDraft(id: string): Sale | undefined {
+    return (queryClient.getQueryData<Sale[]>(draftsKey.value) ?? []).find((draft) => draft.id === id)
+  }
+
   const assignCustomerMutation = useMutation({
     mutationFn: async ({ customerId, preserveShipping }: { customerId: string; preserveShipping?: boolean }) => {
       try {
@@ -75,7 +97,9 @@ export function useDraftCustomerAssignment(saleId: MaybeRefOrGetter<string>) {
     onSuccess: async ({ petsCleared, ...updatedSale }) => {
       lastError.value = null
       const drafts = queryClient.getQueryData<Sale[]>(draftsKey.value) ?? []
+      const promotionBefore = readOrderPromotion(drafts.find((draft) => draft.id === updatedSale.id))
       queryClient.setQueryData(draftsKey.value, replaceSaleInCache(drafts, updatedSale))
+      notifyOrderPromotionChange(promotionBefore, readOrderPromotion(updatedSale), 'assign')
       // Handoff 27 §5.3: the line pets belonged to the previous customer.
       if (petsCleared) {
         toast.add({ title: 'Cliente cambiado', description: PETS_CLEARED_NOTICE, color: 'warning' })
@@ -117,7 +141,13 @@ export function useDraftCustomerAssignment(saleId: MaybeRefOrGetter<string>) {
         queryClient.setQueryData(draftsKey.value, replaceSaleInCache(drafts, updatedDraft))
       }
       // Handoff 27 §5.3: the 204 has no body; refetch the drafts to read the cleared lines.
-      void queryClient.invalidateQueries({ queryKey: draftsKey.value })
+      // Handoff 43 §2: the refetch also brings the recomputed promotions (T4c notice).
+      const promotionBefore = readOrderPromotion(currentDraft)
+      void queryClient.invalidateQueries({ queryKey: draftsKey.value }).then(() => {
+        const refetched = cachedDraft(resolvedSaleId)
+        if (!refetched || refetched.customer) return
+        notifyOrderPromotionChange(promotionBefore, readOrderPromotion(refetched), 'remove')
+      })
       // Customer-scoped promos no longer match when the customer is dropped.
       queryClient.invalidateQueries({
         queryKey: saleQueryKeys.applicablePromotions(tenantId.value, resolvedSaleId),

@@ -360,7 +360,9 @@ describe('SaleTotalsFooter — T4a pay bar', () => {
     const wrapper = mountFooter(makeSale(TOTALS))
     expect(wrapper.find('[data-testid="totals-clear"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="totals-currency"]').exists()).toBe(false)
-    expect(wrapper.findAll('button')).toHaveLength(1)
+    // T4c: besides «Cobrar», only the «Descuentos» breakdown toggle.
+    const buttons = wrapper.findAll('button').filter((b) => b.attributes('data-testid') !== 'totals-discount-toggle')
+    expect(buttons).toHaveLength(1)
   })
 
   it('hides the F8 hint when asked (phone sheet)', () => {
