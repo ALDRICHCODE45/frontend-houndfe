@@ -532,6 +532,9 @@ describe('PriceOverrideModal', () => {
     const confirm = wrapper.findAll('button').find((b) => b.text().includes('Autorizar y aplicar'))!
     await confirm.trigger('click')
     await flushPromises()
+    // The re-send and the close go through several microtask hops; under a loaded full-suite run a
+    // single flush was not always enough (flaky failure in the full run, green alone).
+    await vi.waitFor(() => expect(wrapper.emitted('update:open')).toEqual([[false]]))
 
     expect(onSubmit).toHaveBeenCalledTimes(2)
     expect(onSubmit.mock.calls[1]![0]).toBe('item-1')
