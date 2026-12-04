@@ -32,142 +32,109 @@
  * prior paint and behavior. No palette literal, no `:root`, no wildcard.
  */
 
-/* ── Bounded, centered workspace and two-pane proportions ──────────────────── */
-
-/* The accepted v0 composition bounds the working area and centers it, so an
- * ultrawide monitor gets a readable column of work with quiet margins instead
- * of a stretched catalog. Applies to both the loaded row and the loading
- * skeleton row (`.sales-pos-split`), and to the draft strip above them. */
-.sales-pos-workspace .sales-pos-split,
-.sales-pos-workspace .sales-pos-workspace-header,
-.sales-pos-workspace .sales-pos-draft-strip {
-  width: 100%;
-  max-width: 118.75rem; /* 1900px — the accepted v0 workspace bound */
-  margin-inline: auto;
-}
-
-/* S11: one shared edge. The dashboard shell body already pads the routed page
- * (16px, 24px from `sm`), so the heading, the draft strip and the split add
- * NO horizontal gutter of their own below `lg` and only the 8px that completes
- * v0's 32px gutter from `lg`. All three are declared together, before any
- * media block, so a later base rule can never silently defeat a breakpoint
- * (the rejected candidate shifted the draft strip 16px off the heading). */
-.sales-pos-workspace .sales-pos-workspace-header {
-  padding: 0 0 1.25rem;
-}
-
-.sales-pos-workspace .sales-pos-draft-strip {
-  gap: 0.5rem;
-  padding: 0 0 1rem;
-}
-
+/* ── T4a: full-height, edge-to-edge workspace (S1, board 01 · A) ───────────
+ *
+ * The owner: «no me gusta el espacio tan cerrado… en ultrawide lo único que se
+ * ve mejor es el espacio, pero no debería ser así». So the workspace is no
+ * longer a bounded, centred 1900px column with a page title: the dashboard body
+ * is flush on this route (DashboardLayout), the panes run edge to edge and full
+ * height, the catalog takes every extra pixel as more columns, and the cart is
+ * a full-height column with its totals and «Cobrar» pinned. No max-width: extra
+ * width never becomes gutters. */
 .sales-pos-workspace .sales-pos-split {
-  padding: 0 0 1rem;
-}
-
-@media (min-width: 64rem) {
-  .sales-pos-workspace .sales-pos-workspace-header {
-    padding: 0 0.5rem 1.5rem;
-  }
-
-  .sales-pos-workspace .sales-pos-draft-strip,
-  .sales-pos-workspace .sales-pos-split {
-    padding: 0 0.5rem 1rem;
-  }
-}
-
-/* ── Workspace heading ─────────────────────────────────────────────────── */
-
-/* S8: the `Nueva venta` heading sits on the page canvas before the draft
- * strip. The uppercase `PUNTO DE VENTA` eyebrow of the v0 prototype is retired
- * (Page header pattern: a title and at most one short subtitle), and so is its
- * decorative gold dot. */
-.sales-pos-workspace .sales-pos-workspace-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.sales-pos-workspace .sales-pos-workspace-title {
-  color: var(--hf-heading);
-  font-size: 1.75rem;
-  font-weight: 600;
-  line-height: 1.25;
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
+  padding: 0;
 }
 
 /* Legacy responsive width utilities that remain in the markup (catalog
  * `lg:w-[60%]` / `xl:w-[75%]`, cart `lg:w-[40%]` / `xl:w-[25%]`) are inert by
- * construction, not by luck: each pane owns a `width` in EVERY range — this
- * unconditional rule for the stacked range and the `width` declarations in the
- * media blocks from `lg` up — and every owned selector (two classes, 0-2-0)
- * outranks a single Tailwind utility (0-1-0). So no share of the viewport can
- * ever reach the sales composition, and the utilities can be removed later
- * without changing a single rendered pixel. */
+ * construction: each pane owns a `width` in EVERY range (this rule below `lg`,
+ * the media blocks from `lg`), and every owned selector (two classes, 0-2-0)
+ * outranks a single Tailwind utility (0-1-0). */
 .sales-pos-workspace .sales-pos-catalog-pane,
 .sales-pos-workspace .sales-pos-cart-pane {
   width: 100%;
-  /* Neutralizes the legacy `px-3 lg:px-4` wrapper gutters at every width: the
-   * shared edge above is the only horizontal inset (S11). */
   padding: 0;
 }
 
-/* The desktop catalog takes the remaining bounded width and the cart keeps a
- * readable, absolute rail: a percentage rail either collapsed into a narrow
- * strip or took over a wide viewport. The responsive split contract (two panes
- * at lg, catalog-first below) and the mobile drawer sequencing are untouched. */
+/* The catalog pane scrolls inside itself; its controls and grid keep a 16px
+ * inner edge (12px on phones). */
+.sales-pos-workspace .sales-pos-catalog-pane {
+  min-height: 0;
+  padding: 0.75rem 0.75rem 0;
+}
+
 @media (min-width: 64rem) {
-  /* The column gap lives on the bounded workspace (like the accepted
-   * reference), so both panes are neutral, padding-free wrappers: the VISIBLE
-   * cart surface equals the pane width instead of a padded wrapper. */
   .sales-pos-workspace .sales-pos-split {
-    gap: 1.5rem;
+    gap: 0;
   }
 
   .sales-pos-workspace .sales-pos-catalog-pane {
     flex: 1 1 auto;
     width: auto; /* neutralizes lg:w-[60%] / xl:w-[75%] */
     min-width: 0;
+    padding: 1rem 1rem 0;
   }
 
-  /* Ordinary desktop keeps the reference's 388px cart column; the wider 420px
-   * column only opens once the viewport can pay for it. */
+  /* Full-height cart column on the surface, separated by one hairline. */
   .sales-pos-workspace .sales-pos-cart-pane {
     flex: 0 0 auto;
-    width: 24.25rem; /* 388px — the reference's ordinary desktop cart */
-    min-width: 24.25rem;
-    max-width: 26.25rem; /* 420px — the reference's >=1500px cart */
+    width: 26.25rem; /* 420px from lg */
+    min-width: 26.25rem;
+    max-width: 26.25rem;
+    height: 100%;
+    background-color: var(--hf-surface);
+    border-left: 1px solid var(--hf-border);
   }
 }
 
-/* 1500px — the reference's own cart-column boundary. */
+/* Wider screens grow the cart a little (≈16 lines at 1080); the rest goes to
+ * catalog columns. */
 @media (min-width: 93.75rem) {
   .sales-pos-workspace .sales-pos-cart-pane {
-    width: 26.25rem; /* 420px visible cart surface */
+    width: 28.75rem; /* 460px */
+    min-width: 28.75rem;
+    max-width: 28.75rem;
   }
 }
 
-/* ── Draft strip ────────────────────────────────────────────────────────── */
-
-.sales-pos-workspace .sales-pos-draft-tab {
-  min-height: var(--hf-control-height);
-  border-radius: var(--hf-radius-control);
+@media (min-width: 118.75rem) {
+  .sales-pos-workspace .sales-pos-cart-pane {
+    width: 31.25rem; /* 500px */
+    min-width: 31.25rem;
+    max-width: 31.25rem;
+  }
 }
 
-.sales-pos-workspace .sales-pos-draft-tab[data-sales-pos-state='active'] {
-  background-color: var(--hf-surface);
-  border-color: var(--hf-border);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--hf-ink) 6%, transparent);
+/* The visually hidden h1 keeps one page heading without spending height. */
+.sales-pos-workspace .sales-entry-page > h1.sr-only {
+  position: absolute;
 }
 
-.sales-pos-workspace .sales-pos-draft-tab[data-sales-pos-state='idle'] {
-  background-color: transparent;
-  border-color: transparent;
-}
+/* ── «Pasar a pedido» on phones: a real stacked page (T4f hand-off) ────────
+ *
+ * Below lg the order workspace and its summary are one page that scrolls in
+ * the dashboard body (not in an inner 100%-height box). The summary's own
+ * fixed bottom bar (position: fixed) stays above the content; nothing on this
+ * path sets transform/filter/contain, so `fixed` resolves to the viewport. */
+@media (max-width: 63.99rem) {
+  .sales-pos-workspace.sales-pos-order-page,
+  .sales-pos-workspace.sales-pos-order-page .sales-entry-page,
+  .sales-pos-workspace.sales-pos-order-page .sales-pos-split,
+  .sales-pos-workspace.sales-pos-order-page .sales-pos-catalog-pane,
+  .sales-pos-workspace.sales-pos-order-page .sales-pos-catalog-shell {
+    height: auto;
+    min-height: 0;
+    flex: 0 0 auto;
+    overflow: visible;
+  }
 
-.sales-pos-workspace .sales-pos-draft-count {
-  background-color: var(--hf-surface-muted);
-  color: var(--hf-muted);
+  .sales-pos-workspace.sales-pos-order-page .sales-pos-order-mobile {
+    height: auto;
+    overflow: visible;
+  }
 }
 
 /* ── Catalog controls surface, panes and results grid ───────────────────── */
@@ -204,8 +171,14 @@
   gap: 0.5rem;
 }
 
+/* Every filter control keeps the 44px touch height; only the non-chip controls
+ * take the 6px control radius, so the HfToggleChips keep the design-system
+ * pill shape (T4e catalog filters). */
 .sales-pos-workspace .sales-pos-categories button {
   min-height: var(--hf-control-height);
+}
+
+.sales-pos-workspace .sales-pos-categories button:not(.hf-toggle-chip) {
   border-radius: var(--hf-radius-control);
 }
 
@@ -235,10 +208,9 @@
   gap: 0.75rem;
 }
 
-/* S8: the accepted v0 catalog is spacious — three columns on desktop, two
- * when the visible cart narrows the catalog, and never a denser grid just
- * because the viewport is wider. Shared result utilities stay unchanged
- * outside this opt-in, so quotations keep their own defaults. */
+/* T4a (S1): the catalog spends the width on columns, never on gutters — as
+ * many ≥ 184px tiles as fit (4 at 1366, 5 at 1920, 13 at 3440). Below `lg`
+ * the phone keeps its single-column horizontal cards and tablets three. */
 @media (min-width: 40rem) {
   .sales-pos-workspace .sales-pos-product-grid {
     gap: 1rem;
@@ -246,24 +218,15 @@
   }
 }
 
-/* Narrower desktop: the visible cart rail takes part of the catalog width, so
- * the reference drops to two columns instead of crowding three. */
 @media (min-width: 64rem) {
   .sales-pos-workspace .sales-pos-product-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-/* Spacious desktop: three columns through the bounded 1900px workspace. */
-@media (min-width: 72rem) {
-  .sales-pos-workspace .sales-pos-product-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
   }
 }
 
 @media (min-width: 93.75rem) {
   .sales-pos-workspace .sales-pos-product-grid {
-    gap: 1.5rem; /* 24px — the reference's >=1500px catalog gap */
+    gap: 1.25rem;
   }
 }
 
@@ -430,6 +393,20 @@
 .sales-pos-cart .sales-pos-charge-button {
   min-height: var(--hf-control-height);
   font-size: 1rem;
+}
+
+/* T4g (L13): the phone cart sheet gives its chrome back to the lines. The shared
+ * drawer's handle and title rows are tightened only inside the cart boundary;
+ * the 44px close target stays. (The drawer's content root carries the caller's
+ * data-testid, so the rows are matched by their own children.) */
+.sales-pos-cart :has(> [data-testid='mobile-drawer-handle']) {
+  padding-top: 0.375rem;
+  padding-bottom: 0;
+}
+
+.sales-pos-cart :has(> [data-testid='mobile-drawer-close']) {
+  padding-top: 0.125rem;
+  padding-bottom: 0.125rem;
 }
 
 /* ── Mobile persistent cart affordance ──────────────────────────────────── */

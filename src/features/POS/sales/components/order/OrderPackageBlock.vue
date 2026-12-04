@@ -5,8 +5,12 @@
  * (`update:ShippingCharge`, owner Q8): the form opens in place, asks the
  * measures in cm, the weight in kg and a mandatory reason, and quotes again
  * with the override. A cashier sees the control locked with its reason.
+ *
+ * Board 07 (T4k-B): one line «Caja mediana · 13.9 kg · 45 × 35 × 30 cm» under
+ * the address in the same card; «✎ Cambiar paquete» and «↶ Usar caja
+ * automática» are outline icon + label buttons (no text-only buttons).
  */
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import { dimensionsText, weightText } from '@/features/shipping/pos-order/utils/posOrderFormat'
 import type { PackageDimensions, QuotePackage } from '@/features/shipping/pos-order/interfaces/pos-order.types'
 
@@ -24,6 +28,14 @@ const emit = defineEmits<{
 }>()
 
 const open = ref(false)
+const root = ref<HTMLElement | null>(null)
+
+/** Closes the form and gives the focus back to «Cambiar paquete» (Cancelar, Esc, submit). */
+async function closeForm() {
+  open.value = false
+  await nextTick()
+  root.value?.querySelector<HTMLElement>('[data-testid="order-package-change"]')?.focus()
+}
 const form = reactive({ length: '', width: '', height: '', weight: '', reason: '' })
 const errors = reactive<{ measures: string | null; reason: string | null }>({ measures: null, reason: null })
 
@@ -39,6 +51,12 @@ function startEdit() {
   errors.measures = null
   errors.reason = null
   open.value = true
+}
+
+function onFormEscape(event: KeyboardEvent) {
+  if (event.defaultPrevented) return
+  event.stopPropagation()
+  void closeForm()
 }
 
 function positiveInt(text: string): number | null {
@@ -58,17 +76,17 @@ function submit() {
   errors.reason = reason.length >= 3 && reason.length <= 200 ? null : 'Escribe el motivo para usar este paquete.'
   if (errors.measures || errors.reason) return
   emit('override', { lengthCm: lengthCm!, widthCm: widthCm!, heightCm: heightCm!, weightGrams: weightGrams! }, reason)
-  open.value = false
+  void closeForm()
 }
 </script>
 
 <template>
-  <div class="grid gap-3" data-testid="order-package">
-    <div class="sales-pos-order__line">
+  <div ref="root" class="grid gap-3" data-testid="order-package">
+    <div class="sales-pos-order__line sales-pos-order__line-actions">
       <UIcon name="i-lucide-package" class="sales-pos-order__line-icon" aria-hidden="true" />
-      <div class="min-w-0 flex-1">
+      <div class="min-w-0 flex-1 sales-pos-order__line-text">
         <p v-if="shown">
-          <span class="sales-pos-order__muted">Paquete:</span>
+          <span class="sr-only">Paquete: </span>
           <span class="sales-pos-order__strong">
             {{ shown.source === 'OVERRIDE' ? 'Capturado a mano' : shown.boxName ?? 'Caja estándar' }}
           </span>
@@ -83,8 +101,9 @@ function submit() {
           v-if="override"
           data-testid="order-package-clear"
           color="neutral"
-          variant="ghost"
+          variant="outline"
           size="sm"
+          icon="i-lucide-undo-2"
           label="Usar caja automática"
           @click="emit('clear')"
         />
@@ -94,6 +113,7 @@ function submit() {
           color="neutral"
           variant="outline"
           size="sm"
+          icon="i-lucide-pencil"
           label="Cambiar paquete"
           @click="startEdit"
         />
@@ -104,7 +124,13 @@ function submit() {
       </span>
     </div>
 
-    <form v-if="open" class="sales-pos-order__form" data-testid="order-package-form" @submit.prevent="submit">
+    <form
+      v-if="open"
+      class="sales-pos-order__form"
+      data-testid="order-package-form"
+      @submit.prevent="submit"
+      @keydown.esc="onFormEscape"
+    >
       <p class="sales-pos-order__section-title">Cambiar paquete</p>
       <div class="sales-pos-order__grid">
         <label class="sales-pos-order__field">
@@ -138,8 +164,15 @@ function submit() {
       <p v-if="errors.reason" class="sales-pos-order__error" role="alert">{{ errors.reason }}</p>
       <p class="sales-pos-order__muted">Queda en el historial del pedido.</p>
       <div class="sales-pos-order__actions">
-        <UButton color="neutral" variant="ghost" label="Cancelar" @click="open = false" />
-        <UButton type="submit" data-testid="pkg-submit" label="Usar y cotizar" @click.prevent="submit" />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-x"
+          label="Cancelar"
+          data-testid="pkg-cancel"
+          @click="closeForm"
+        />
+        <UButton type="submit" data-testid="pkg-submit" icon="i-lucide-check" label="Usar y cotizar" @click.prevent="submit" />
       </div>
     </form>
   </div>

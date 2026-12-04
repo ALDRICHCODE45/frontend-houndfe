@@ -5,11 +5,14 @@
  * design/notifications/02-panel-lateral «Preferencias /perfil» and its mobile frame. Composition
  * surface only: the account block (name and email from the session, read-only) and the
  * notifications block (server preferences as switch rows + the per-device browser permission).
+ * With `validate:PriceOverride` (permission, never a role) it also shows the manager's own
+ * approval PIN block (handoff 44 §3).
  */
 import { computed } from 'vue'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import ProfileAccountSection from '../components/ProfileAccountSection.vue'
 import NotificationPreferencesSection from '../components/NotificationPreferencesSection.vue'
+import ApprovalPinSection from '../components/ApprovalPinSection.vue'
 import { useBrowserNotificationPermission } from '../composables/useBrowserNotificationPermission'
 import { useNotificationPreferences } from '../composables/useNotificationPreferences'
 import '../styles/profile.css'
@@ -17,6 +20,7 @@ import '../styles/profile.css'
 const auth = useAuthStore()
 const name = computed(() => auth.user?.name ?? '')
 const email = computed(() => auth.user?.email ?? '')
+const canApprovePrices = computed(() => auth.userCan('validate', 'PriceOverride'))
 
 const preferences = useNotificationPreferences()
 const browser = useBrowserNotificationPermission()
@@ -30,6 +34,8 @@ const browser = useBrowserNotificationPermission()
     </header>
 
     <ProfileAccountSection :name="name" :email="email" />
+
+    <ApprovalPinSection v-if="canApprovePrices" />
 
     <NotificationPreferencesSection
       :preferences="preferences.preferences.value"

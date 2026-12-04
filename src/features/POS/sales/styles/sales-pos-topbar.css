@@ -1,0 +1,269 @@
+@import '../../../../core/shared/design-system/houndfe-ui.css';
+
+/*
+ * Sales entry — open-sale tabs in the dashboard top bar (T4a, pos-sale-ux-redesign
+ * S1 + audit #2/#10, board 01 · A and board 08).
+ *
+ * Imported only from `SalesView.vue`. The tabs are teleported into the shell
+ * navbar (outside `.sales-pos-workspace`), so every rule hangs off the owned
+ * `.sales-pos-topbar` root, which also carries `hf-theme hf-ui` so the HF roles
+ * resolve there. Without the layout slot the same root renders inline at the
+ * top of the view (`.sales-pos-topbar-inline`).
+ */
+
+.sales-pos-topbar {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  color: var(--hf-ink);
+  background: transparent;
+}
+
+.sales-pos-topbar.sales-pos-topbar-inline {
+  flex: 0 0 auto;
+  height: 3.25rem;
+  padding: 0 0.75rem;
+  background-color: var(--hf-surface);
+  border-bottom: 1px solid var(--hf-border);
+}
+
+.sales-pos-topbar .sales-pos-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+}
+
+.sales-pos-topbar .sales-pos-tabs-list {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+/* One tab: label button + 28px close, 36px tall (WCAG 2.5.8 needs ≥ 24px). */
+.sales-pos-topbar .sales-pos-draft-tab {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 0.125rem;
+  height: 2.25rem;
+  max-width: 15rem;
+  border: 1px solid transparent;
+  border-radius: var(--hf-radius-control);
+  color: var(--hf-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.sales-pos-topbar .sales-pos-draft-tab:hover {
+  background-color: color-mix(in srgb, var(--hf-surface-muted) 55%, var(--hf-surface));
+  color: var(--hf-ink);
+}
+
+.sales-pos-topbar .sales-pos-draft-tab[data-sales-pos-state='active'] {
+  background-color: var(--hf-active-soft);
+  border-color: color-mix(in srgb, var(--hf-active) 30%, var(--hf-active-soft));
+  color: var(--hf-active);
+  font-weight: 600;
+}
+
+.sales-pos-topbar .sales-pos-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  height: 100%;
+  padding: 0 0.25rem 0 0.625rem;
+  border: 0;
+  border-radius: var(--hf-radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sales-pos-topbar .sales-pos-tab-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sales-pos-topbar .sales-pos-draft-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.375rem;
+  border-radius: 999px;
+  background-color: var(--hf-surface-muted);
+  color: var(--hf-heading);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-pos-topbar .sales-pos-draft-tab[data-sales-pos-state='active'] .sales-pos-draft-count {
+  background-color: var(--hf-surface);
+  color: var(--hf-active);
+}
+
+.sales-pos-topbar .sales-pos-tab-empty {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--hf-muted);
+}
+
+.sales-pos-topbar .sales-pos-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-right: 0.25rem;
+  border: 0;
+  border-radius: 0.3125rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.sales-pos-topbar .sales-pos-tab-close:hover {
+  background-color: color-mix(in srgb, var(--hf-ink) 8%, transparent);
+  color: var(--hf-ink);
+}
+
+.sales-pos-topbar .sales-pos-tab-label:focus-visible,
+.sales-pos-topbar .sales-pos-tab-close:focus-visible,
+.sales-pos-topbar .sales-pos-switcher-trigger:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: -2px;
+}
+
+.sales-pos-topbar .sales-pos-tab-create {
+  width: 2.25rem;
+  height: 2.25rem;
+  justify-content: center;
+  border-radius: var(--hf-radius-control);
+}
+
+/* ── Phones: one switcher button (board 08 frame 5) ───────────────────── */
+
+.sales-pos-topbar .sales-pos-switcher {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.sales-pos-topbar .sales-pos-switcher-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  max-width: 100%;
+  height: 2.75rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--hf-border);
+  border-radius: var(--hf-radius-control);
+  background-color: var(--hf-surface);
+  color: var(--hf-heading);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+/* The «Ventas abiertas» sheet is teleported with the entry portal marker. */
+.sales-entry-portal .sales-pos-switcher-list {
+  display: grid;
+}
+
+.sales-entry-portal .sales-pos-switcher-head {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--hf-border);
+}
+
+.sales-entry-portal .sales-pos-switcher-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 4rem;
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  border-bottom: 1px solid var(--hf-border);
+}
+
+.sales-entry-portal .sales-pos-switcher-row[data-sales-pos-state='active'] {
+  background-color: var(--hf-active-soft);
+}
+
+.sales-entry-portal .sales-pos-switcher-pick {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--hf-ink);
+  font: inherit;
+}
+
+.sales-entry-portal .sales-pos-switcher-pick b {
+  color: var(--hf-heading);
+  font-weight: 600;
+}
+
+.sales-entry-portal .sales-pos-switcher-pick span {
+  font-size: 0.75rem;
+  color: var(--hf-muted);
+}
+
+.sales-entry-portal .sales-pos-switcher-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  border-radius: var(--hf-radius-control);
+  background: transparent;
+  color: var(--hf-muted);
+}
+
+/* ── Close-sale dialog footer (teleported with the entry portal marker) ─ */
+
+.sales-entry-portal .sales-pos-close-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+@media (max-width: 39.99rem) {
+  .sales-entry-portal .sales-pos-close-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .sales-entry-portal .sales-pos-close-actions > * {
+    justify-content: center;
+    min-height: var(--hf-control-height);
+  }
+
+  /* Board 08: on phones the destructive choice reads first, full width. */
+  .sales-entry-portal .sales-pos-close-actions > [data-testid='close-sale-discard'] {
+    order: -1;
+  }
+}

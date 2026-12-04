@@ -42,6 +42,7 @@ function mountPanel(
     emits: ['click'],
     template: '<button :disabled="disabled" @click="$emit(\'click\', $event)"><slot />{{ label }}</button>',
   }
+  const menuStub = { name: 'DropdownMenu', props: ['items', 'ui', 'content'], template: '<div><slot /></div>' }
   return mount(ActiveSalePanel, {
     props: {
       drafts: [draft],
@@ -68,9 +69,9 @@ function mountPanel(
         PriceListSelector: { template: '<div />' },
         PromocionesDisponiblesAccordion: { template: '<div />' },
         UTooltip: { template: '<div><slot /></div>' },
-        UDropdownMenu: { template: '<div><slot /></div>' },
+        UDropdownMenu: menuStub,
         Tooltip: { template: '<div><slot /></div>' },
-        DropdownMenu: { template: '<div><slot /></div>' },
+        DropdownMenu: menuStub,
         UButton: buttonStub,
         Button: buttonStub,
         USkeleton: { template: '<div />' },
@@ -81,60 +82,55 @@ function mountPanel(
   })
 }
 
-const trigger = (wrapper: ReturnType<typeof mountPanel>) =>
-  wrapper.find('[data-testid="sale-to-quotation-trigger"]')
+// T4a (S5): «Pasar a cotización…» moved from a header button into the ⋯ sale menu.
+type MenuItem = { label: string; icon?: string; description?: string; disabled?: boolean; onSelect?: () => void }
+const menuItems = (wrapper: ReturnType<typeof mountPanel>) =>
+  ((wrapper.findAllComponents({ name: 'DropdownMenu' }).reverse()[0]?.props('items') ?? []) as MenuItem[][]).flat()
+const item = (wrapper: ReturnType<typeof mountPanel>) =>
+  menuItems(wrapper).find((entry) => entry.label === 'Pasar a cotización…')
 
 describe('ActiveSalePanel — «Pasar a cotización»', () => {
   it('is hidden without the permission (create:Quotation + delete:Sale)', () => {
-    expect(trigger(mountPanel()).exists()).toBe(false)
-    expect(trigger(mountPanel({ canConvertToQuotation: false })).exists()).toBe(false)
+    expect(item(mountPanel())).toBeUndefined()
+    expect(item(mountPanel({ canConvertToQuotation: false }))).toBeUndefined()
   })
 
-  it('replaces the disabled «Pedido» tab', () => {
+  it('is the first entry of the ⋯ sale menu, with its icon', () => {
     const wrapper = mountPanel({ canConvertToQuotation: true })
-    expect(wrapper.text()).not.toContain('Pedido')
-    expect(wrapper.find('[data-testid="cart-type-toggle"] [data-testid="sale-to-quotation-trigger"]').exists()).toBe(
-      true,
-    )
+    expect(menuItems(wrapper)[0]?.label).toBe('Pasar a cotización…')
+    expect(menuItems(wrapper)[0]?.icon).toBe('i-lucide-file-text')
+    expect(wrapper.find('[data-testid="sale-to-quotation-trigger"]').exists()).toBe(false)
   })
 
-  it('is a real button that emits convert-to-quotation for a draft with items', async () => {
+  it('emits convert-to-quotation for a draft with items', () => {
     const wrapper = mountPanel({ canConvertToQuotation: true })
-    const button = trigger(wrapper)
-
-    expect(button.element.tagName).toBe('BUTTON')
-    expect(button.text()).toBe('Pasar a cotización')
-    expect(button.attributes('aria-disabled')).toBeUndefined()
-    expect(button.attributes('disabled')).toBeUndefined()
-    await button.trigger('click')
+    expect(item(wrapper)!.disabled).toBe(false)
+    expect(item(wrapper)!.description).toBeUndefined()
+    item(wrapper)!.onSelect!()
     expect(wrapper.emitted('convert-to-quotation')).toEqual([[]])
   })
 
-  it('stays focusable but disabled with the reason on an empty draft', async () => {
+  it('is disabled with the reason on an empty draft and does not emit', () => {
     const wrapper = mountPanel({ canConvertToQuotation: true, items: [] })
-    const button = trigger(wrapper)
-
-    expect(button.attributes('disabled')).toBeUndefined()
-    expect(button.attributes('aria-disabled')).toBe('true')
-    const reasonId = button.attributes('aria-describedby')
-    expect(reasonId).toBeTruthy()
-    expect(wrapper.find(`#${reasonId}`).text()).toBe('Agrega productos para pasar la venta a cotización.')
-    await button.trigger('click')
+    expect(item(wrapper)!.disabled).toBe(true)
+    // T4g: the reason rides on the menu item (no orphan sr-only span with an unreferenced id).
+    expect(item(wrapper)!.description).toBe('Agrega productos para pasar la venta a cotización.')
+    expect(wrapper.find('[id^="sale-to-quotation-reason-"]').exists()).toBe(false)
+    item(wrapper)!.onSelect!()
     expect(wrapper.emitted('convert-to-quotation')).toBeUndefined()
   })
 
-  it('is disabled while the cart is saving a change', async () => {
+  it('is disabled while the cart is saving a change', () => {
     const wrapper = mountPanel({ canConvertToQuotation: true, isMutating: true })
-    expect(trigger(wrapper).attributes('aria-disabled')).toBe('true')
-    await trigger(wrapper).trigger('click')
+    expect(item(wrapper)!.disabled).toBe(true)
+    expect(item(wrapper)!.description).toBe('Espera a que se guarde el cambio en la venta.')
+    item(wrapper)!.onSelect!()
     expect(wrapper.emitted('convert-to-quotation')).toBeUndefined()
   })
 
-  it('is reachable in the mobile sheet too, without the desktop toggle', async () => {
+  it('is reachable in the mobile sheet too (same header menu)', () => {
     const wrapper = mountPanel({ canConvertToQuotation: true, mobileSheet: true })
-
-    expect(wrapper.find('[data-testid="cart-type-toggle"]').exists()).toBe(false)
-    await trigger(wrapper).trigger('click')
+    item(wrapper)!.onSelect!()
     expect(wrapper.emitted('convert-to-quotation')).toEqual([[]])
   })
 })

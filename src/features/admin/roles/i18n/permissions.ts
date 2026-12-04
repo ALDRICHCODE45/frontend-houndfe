@@ -88,6 +88,13 @@ const SUBJECT_LABELS: Record<string, string> = {
   Shipment: 'Guías de envío',
   ShippingCharge: 'Cobro de envío de pedidos',
   ShippingSupport: 'Apoyo de envío',
+  // ODD pos-sale-ux-redesign T4h1 (handoff 44 §1). Must stay in sync with auth.types.ts AppSubject +
+  // ability.ts APP_SUBJECTS.
+  PosSettings: 'Ajustes del punto de venta',
+  PriceOverride: 'Autorización de precios',
+  // ODD pos-sale-ux-redesign T4i (handoff 44 §6.1). Must stay in sync with auth.types.ts AppSubject +
+  // ability.ts APP_SUBJECTS.
+  SalePromotion: 'Promociones en la venta',
 }
 
 export function getSubjectLabel(subject: string): string {
@@ -786,6 +793,34 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       label: 'Configurar apoyo de envío',
       description:
         'Cambiar y publicar la política de apoyo de envío que usan el punto de venta y el chatbot. Incluye ver.',
+    },
+  },
+
+  PosSettings: {
+    read: {
+      label: 'Ver ajustes del punto de venta',
+      description: 'Ver desde qué porcentaje de baja de precio la venta pide la autorización de un gerente.',
+    },
+    update: {
+      label: 'Editar ajustes del punto de venta',
+      description:
+        'Cambiar o quitar el porcentaje de baja de precio que pide la autorización de un gerente en esta sucursal.',
+    },
+  },
+
+  PriceOverride: {
+    validate: {
+      label: 'Autorizar precios y descuentos manuales',
+      description:
+        'Aprobar con un PIN personal los precios y descuentos manuales que bajan más del límite, y crear o cambiar ese PIN.',
+    },
+  },
+
+  SalePromotion: {
+    delete: {
+      label: 'Quitar promociones automáticas de una venta',
+      description:
+        'Quitar de una venta una promoción que se aplicó sola, escribiendo el motivo, y volver a aplicarla. Queda registrado quién y por qué.',
     },
   },
 }

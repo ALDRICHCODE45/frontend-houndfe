@@ -151,6 +151,10 @@ const convertMock = vi.hoisted(() => ({
   pending: { value: false },
   failure: { value: null as unknown },
   reset: vi.fn(),
+  // T4h2 (handoff 44 §4.2): manager approval of the conversion.
+  approvalRequest: { value: null as unknown },
+  convertWithApproval: vi.fn(),
+  cancelApproval: vi.fn(),
 }))
 
 vi.mock('../../composables/useConvertQuotationToSale', async (importOriginal) => {
@@ -163,11 +167,16 @@ vi.mock('../../composables/useConvertQuotationToSale', async (importOriginal) =>
       convertMock.failure = failure as unknown as { value: unknown }
       const pending = vueRef(convertMock.pending.value)
       convertMock.pending = pending as unknown as { value: boolean }
+      const approvalRequest = vueRef(convertMock.approvalRequest.value)
+      convertMock.approvalRequest = approvalRequest as unknown as { value: unknown }
       return {
         convert: convertMock.convert,
         isPending: vueComputed(() => pending.value),
         failure,
         reset: convertMock.reset,
+        approvalRequest,
+        convertWithApproval: convertMock.convertWithApproval,
+        cancelApproval: convertMock.cancelApproval,
       }
     },
   }
@@ -459,6 +468,17 @@ const stubs = {
       </div>
     `,
   },
+  ManagerApprovalDialog: {
+    name: 'ManagerApprovalDialog',
+    props: ['open', 'details', 'body', 'send', 'portalClass'],
+    emits: ['update:open', 'approved'],
+    template:
+      '<div v-if="open" data-testid="convert-approval-dialog">' +
+      '<p data-testid="convert-approval-body">{{ JSON.stringify(body) }}</p>' +
+      '<button data-testid="convert-approval-send" type="button" @click="send({ ...body, reason: \'Precio pactado\', approval: { approverUserId: \'mgr-1\', pin: \'4821\' } }).catch(() => {})">send</button>' +
+      '<button data-testid="convert-approval-cancel" type="button" @click="$emit(\'update:open\', false)">cancel</button>' +
+      '</div>',
+  },
   QuotationCancelDialog: {
     props: ['quotation', 'open', 'cancel'],
     emits: ['close', 'cancelled'],
@@ -587,6 +607,9 @@ beforeEach(() => {
   convertMock.reset.mockReset()
   convertMock.pending = { value: false }
   convertMock.failure = { value: null }
+  convertMock.approvalRequest = { value: null }
+  convertMock.convertWithApproval.mockReset().mockResolvedValue(true)
+  convertMock.cancelApproval.mockReset()
 })
 
 describe('QuotationDetailView header', () => {
@@ -2604,6 +2627,57 @@ describe('QuotationDetailView — «Convertir en venta» (T3 / S4)', () => {
     await flushPromises()
 
     expect(convertMock.convert).toHaveBeenCalledWith('quotation-12345678')
+  })
+
+  // T4h2 (handoff 44 §4.2): 422 APPROVAL_REQUIRED opens the manager step over the convert dialog.
+  it('APPROVAL_REQUIRED opens the manager step; its one re-send goes through convertWithApproval', async () => {
+    state.quotation.value = makeQuotation({ status: 'SENT', effectiveStatus: 'SENT', expiresAt: null })
+    convertMock.convert.mockImplementation(async () => {
+      convertMock.approvalRequest.value = {
+        details: { requestedReductionPercent: 40, thresholdPercent: 15, referencePriceCents: 1000, kind: 'PRICE_OVERRIDE' },
+        body: {},
+      }
+      return false
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="convert-approval-dialog"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="convert-to-sale-button"]').trigger('click')
+    await wrapper.get('[data-testid="convert-dialog-stub-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="convert-approval-body"]').text()).toBe('{}')
+    await wrapper.get('[data-testid="convert-approval-send"]').trigger('click')
+    await flushPromises()
+    expect(convertMock.convertWithApproval).toHaveBeenCalledTimes(1)
+    expect(convertMock.convertWithApproval).toHaveBeenCalledWith({
+      reason: 'Precio pactado',
+      approval: { approverUserId: 'mgr-1', pin: '4821' },
+    })
+    // Success opened the POS: the convert dialog closes.
+    expect(wrapper.find('[data-testid="quotation-convert-dialog"]').exists()).toBe(false)
+  })
+
+  it('cancelling the manager step forgets the pending approval and keeps the convert dialog', async () => {
+    state.quotation.value = makeQuotation({ status: 'SENT', effectiveStatus: 'SENT', expiresAt: null })
+    convertMock.convert.mockImplementation(async () => {
+      convertMock.approvalRequest.value = {
+        details: { requestedReductionPercent: 40, thresholdPercent: 15, referencePriceCents: 1000, kind: 'PRICE_OVERRIDE' },
+        body: {},
+      }
+      return false
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="convert-to-sale-button"]').trigger('click')
+    await wrapper.get('[data-testid="convert-dialog-stub-confirm"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="convert-approval-cancel"]').trigger('click')
+    expect(convertMock.cancelApproval).toHaveBeenCalledTimes(1)
+    expect(convertMock.convertWithApproval).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="quotation-convert-dialog"]').exists()).toBe(true)
   })
 
   it('DRAFT: «Convertir en venta…» lives in the ⋮ menu (the summary keeps the one primary)', async () => {

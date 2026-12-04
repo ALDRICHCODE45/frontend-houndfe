@@ -18,3 +18,19 @@ export type NotificationPreferencesPatch = Partial<NotificationPreferences>
 
 /** Per-device browser permission, or `unsupported` when there is no Notification API. */
 export type BrowserNotificationState = 'default' | 'granted' | 'denied' | 'unsupported'
+
+/**
+ * The caller's own approval PIN status (handoff 44 §3, `GET /pos-settings/approval-pin`). The PIN
+ * itself is never returned. `lockedUntil` is an ISO date while locked; `pinSetAt` is when it was set.
+ */
+export interface ApprovalPinStatus {
+  hasPin: boolean
+  lockedUntil: string | null
+  pinSetAt: string | null
+}
+
+/** `PUT /pos-settings/approval-pin`. `pin` is a 4–6 digit string. Never stored or logged. */
+export interface ApprovalPinPutBody {
+  currentPassword: string
+  pin: string
+}

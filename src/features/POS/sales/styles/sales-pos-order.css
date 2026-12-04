@@ -28,9 +28,11 @@
   height: 100%;
 }
 
-/* Phone: workspace and summary stack in one scroll (07 «página completa»). */
+/* Phone: workspace and summary stack in one scroll (07 «página completa»).
+ * T4g: rows packed at the top and sized by their content. */
 .sales-pos-order-mobile {
   display: grid;
+  align-content: start;
   gap: 12px;
   height: 100%;
   overflow-y: auto;
@@ -40,6 +42,314 @@
 .sales-pos-order-mobile > .sales-pos-order {
   height: auto;
   overflow: visible;
+}
+
+/* ── Order workspace (board 07 frame 1, board 08 frame 3; T4k-B) ──────────
+ *
+ * Not one white card any more: the header sits on the page and the body holds
+ * separate 12px cards (Entrega · dirección y paquete · Tarifa). The workspace
+ * is the `order-workspace` container, so its pieces follow the column width
+ * (desktop column, tablet, 390 phone stack) instead of the viewport. Every rule
+ * is scoped to `.sales-pos-order-workspace`: the summary keeps its own chrome. */
+
+.sales-pos-order.sales-pos-order-workspace {
+  container: order-workspace / inline-size;
+  background-color: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.sales-pos-order-workspace > .sales-pos-order__header {
+  min-height: 60px;
+  padding: 4px 0 12px;
+  border-bottom: 0;
+  flex-wrap: nowrap;
+}
+
+.sales-pos-order-workspace .sales-pos-order__heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.sales-pos-order-workspace .sales-pos-order__title {
+  font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sales-pos-order-workspace .sales-pos-order__subtitle {
+  font-size: 12px;
+}
+
+.sales-pos-order-workspace .sales-pos-order__exit {
+  flex: none;
+}
+
+.sales-pos-order-workspace .sales-pos-order__exit-short {
+  display: none;
+}
+
+.sales-pos-order-workspace > .sales-pos-order__body {
+  display: grid;
+  align-content: start;
+  grid-auto-rows: max-content;
+  gap: 16px;
+  padding: 0 0 16px;
+}
+
+.sales-pos-order-workspace .sales-pos-order__card {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 16px;
+  background-color: var(--hf-surface);
+  border: 1px solid var(--hf-border);
+  border-radius: var(--hf-radius-card);
+}
+
+.sales-pos-order-workspace .sales-pos-order__card--tight {
+  gap: 8px;
+}
+
+.sales-pos-order-workspace .sales-pos-order__card--flush {
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.sales-pos-order-workspace .sales-pos-order__card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 8px 12px 8px 16px;
+}
+
+.sales-pos-order-workspace .sales-pos-order__card-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.sales-pos-order-workspace .sales-pos-order__card-meta {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--hf-muted);
+}
+
+.sales-pos-order-workspace .sales-pos-order__card-pad {
+  padding: 12px 16px;
+}
+
+.sales-pos-order-workspace .sales-pos-order__card-head .sales-pos-order__aside {
+  margin-left: 0;
+}
+
+.sales-pos-order-workspace .sales-pos-order__section-title {
+  font-size: 14px;
+}
+
+.sales-pos-order-workspace .sales-pos-order__divider {
+  border: 0;
+  border-top: 1px solid var(--hf-border);
+  margin: 2px 0;
+}
+
+/* Address and package lines: icon · text · action, centred like the board. */
+.sales-pos-order-workspace .sales-pos-order__card--tight .sales-pos-order__line {
+  align-items: center;
+  font-size: 13px;
+}
+
+.sales-pos-order-workspace .sales-pos-order__card--tight .sales-pos-order__line-icon {
+  width: 16px;
+  height: 16px;
+  margin-top: 0;
+}
+
+.sales-pos-order-workspace .sales-pos-order__contact {
+  display: grid;
+  gap: 4px;
+  padding-left: 28px;
+}
+
+.sales-pos-order-workspace .sales-pos-order__inline-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--hf-muted);
+}
+
+.sales-pos-order-workspace .sales-pos-order__inline-notice-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 1px;
+}
+
+/* Board buttons: outline, icon + label, 36px, 13px/600 heading ink. */
+.sales-pos-order-workspace button[data-slot='base'] {
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sales-pos-order-workspace .sales-pos-order__icon-btn-label {
+  white-space: nowrap;
+}
+
+/* Delivery methods: three choice cards in one row on --hf-border. */
+.sales-pos-order-methods {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sales-pos-order-method {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 14px;
+  border: 1px solid var(--hf-border);
+  border-radius: var(--hf-radius-card);
+  background-color: var(--hf-surface);
+  color: var(--hf-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sales-pos-order-method:hover:not([aria-disabled='true']) {
+  border-color: var(--hf-field-border);
+}
+
+.sales-pos-order-method:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: 2px;
+}
+
+.sales-pos-order-method[aria-checked='true'] {
+  background-color: var(--hf-active-soft);
+  border-color: var(--hf-active);
+}
+
+.sales-pos-order-method[aria-disabled='true'] {
+  background-color: var(--hf-page);
+  cursor: not-allowed;
+}
+
+.sales-pos-order-method__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sales-pos-order-method__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--hf-heading);
+}
+
+.sales-pos-order-method[aria-checked='true'] .sales-pos-order-method__title {
+  color: var(--hf-active);
+}
+
+.sales-pos-order-method[aria-disabled='true'] .sales-pos-order-method__title {
+  color: var(--hf-muted);
+}
+
+.sales-pos-order-method__icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.sales-pos-order-method__desc {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--hf-muted);
+}
+
+.sales-pos-order-method__desc-narrow {
+  display: none;
+}
+
+/* Phone-wide column (390 stack, board 08 frame 3): methods stack as 56px
+ * cards with the short line, the header is one row («← Venta» + title), the
+ * address action is a 44px pencil (its label stays the accessible name) and
+ * every control is at least 44px. */
+@container order-workspace (max-width: 559px) {
+  .sales-pos-order-methods {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sales-pos-order-method {
+    min-height: 56px;
+    padding: 10px 14px;
+  }
+
+  .sales-pos-order-method__desc-wide:not(:only-child) {
+    display: none;
+  }
+
+  .sales-pos-order-method__desc-narrow {
+    display: inline;
+  }
+
+  .sales-pos-order-workspace .sales-pos-order__exit-long { display: none; }
+
+  .sales-pos-order-workspace .sales-pos-order__exit-short {
+    display: inline;
+  }
+
+  .sales-pos-order-workspace > .sales-pos-order__header {
+    min-height: 56px;
+    padding: 4px 0 8px;
+  }
+
+  .sales-pos-order-workspace .sales-pos-order__card {
+    padding: 12px;
+  }
+
+  .sales-pos-order-workspace .sales-pos-order__card--flush {
+    padding: 0;
+  }
+
+  .sales-pos-order-workspace > .sales-pos-order__body {
+    gap: 12px;
+  }
+
+  .sales-pos-order-workspace button[data-slot='base'] {
+    min-height: 44px;
+  }
+
+  .sales-pos-order-workspace .sales-pos-order__icon-btn {
+    justify-content: center;
+    min-width: 44px;
+    padding-inline: 0;
+  }
+
+  .sales-pos-order-workspace .sales-pos-order__icon-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .sales-pos-order-workspace .sales-pos-order__contact {
+    padding-left: 0;
+  }
 }
 
 /* ── Header ───────────────────────────────────────────────────────────── */
@@ -78,21 +388,15 @@
   overscroll-behavior: contain;
 }
 
+/* T4g (audit #3): the desktop `flex-basis: 0` made the workspace row as short as
+ * its header on phones; the body overflowed under the summary bar spacer, which
+ * then took the taps meant for «Paquetería». Here the body is as tall as it is. */
 .sales-pos-order-mobile .sales-pos-order__body {
+  flex-basis: auto;
   overflow: visible;
 }
 
-/* ── Sections (hairline separated, not boxed) ─────────────────────────── */
-
-.sales-pos-order__section {
-  display: grid;
-  gap: 12px;
-  padding: 16px 20px;
-}
-
-.sales-pos-order__section + .sales-pos-order__section {
-  border-top: 1px solid var(--hf-border);
-}
+/* ── Section heads (workspace cards, forms) ─────────────────────────────── */
 
 .sales-pos-order__section-head {
   display: flex;
@@ -181,6 +485,16 @@
   gap: 12px;
 }
 
+/* T4g live check (390): the package actions wrap under the text instead of
+ * pushing «Cambiar paquete» past the right edge. */
+.sales-pos-order-mobile .sales-pos-order__line-actions {
+  flex-wrap: wrap;
+}
+
+.sales-pos-order-mobile .sales-pos-order__line-actions > .sales-pos-order__line-text {
+  flex-basis: calc(100% - 32px);
+}
+
 .sales-pos-order__line-icon {
   flex: none;
   width: 20px;
@@ -238,106 +552,160 @@
   flex-wrap: wrap;
 }
 
-/* ── Rate table (radiogroup of rows; stacks on narrow widths) ─────────── */
+/* ── Rate table (board 07: Servicio | Entrega | Precio | ✓) ─────────────── */
 
-.sales-pos-order-rates {
-  border: 1px solid var(--hf-border);
-  border-radius: var(--hf-radius-card);
-  overflow: hidden;
+.sales-pos-order-workspace .sales-pos-order-rates {
+  border-top: 1px solid var(--hf-border);
 }
 
-.sales-pos-order-rates[aria-busy='true'] .sales-pos-order-rate {
+.sales-pos-order-workspace .sales-pos-order-rates[aria-busy='true'] .sales-pos-order-rate {
   opacity: 0.6;
 }
 
-.sales-pos-order-rates__head,
-.sales-pos-order-rate {
+.sales-pos-order-workspace .sales-pos-order-rates__head,
+.sales-pos-order-workspace .sales-pos-order-rate {
   display: grid;
-  grid-template-columns: 32px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(88px, auto);
+  grid-template-columns: minmax(0, 1fr) 96px 112px 24px;
   align-items: center;
   gap: 12px;
-  padding: 8px 12px;
+  padding: 6px 14px 6px 16px;
 }
 
-.sales-pos-order-rates__head {
+.sales-pos-order-workspace .sales-pos-order-rates__head {
   min-height: 36px;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--hf-muted);
   background-color: color-mix(in srgb, var(--hf-ink) 4%, var(--hf-surface));
 }
 
-.sales-pos-order-rate {
+.sales-pos-order-workspace .sales-pos-order-rates__num {
+  text-align: right;
+}
+
+.sales-pos-order-workspace .sales-pos-order-rate {
   width: 100%;
   min-height: 52px;
   text-align: left;
   font-size: 13px;
+  color: var(--hf-ink);
   border-top: 1px solid var(--hf-border);
   background-color: var(--hf-surface);
   cursor: pointer;
 }
 
-.sales-pos-order-rate:hover {
+.sales-pos-order-workspace .sales-pos-order-rate:hover {
   background-color: color-mix(in srgb, var(--hf-surface-muted) 45%, var(--hf-surface));
 }
 
-.sales-pos-order-rate[aria-checked='true'] {
+.sales-pos-order-workspace .sales-pos-order-rate[aria-selected='true'] {
   background-color: var(--hf-active-soft);
+  box-shadow: inset 0 0 0 1px var(--hf-active);
 }
 
-.sales-pos-order-rate:focus-visible {
+.sales-pos-order-workspace .sales-pos-order-rate:focus-visible {
   outline: 2px solid var(--hf-focus);
-  outline-offset: -2px;
+  outline-offset: -3px;
 }
 
-.sales-pos-order-rate__carrier {
+.sales-pos-order-workspace .sales-pos-order-rate__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.sales-pos-order-workspace .sales-pos-order-rate__carrier {
   font-weight: 600;
   color: var(--hf-heading);
 }
 
-.sales-pos-order-rate__price {
-  text-align: right;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--hf-heading);
-  font-variant-numeric: tabular-nums;
-}
-
-.sales-pos-order-rate__sub {
+.sales-pos-order-workspace .sales-pos-order-rate__meta,
+.sales-pos-order-workspace .sales-pos-order-rate__meta-narrow {
   display: block;
   font-size: 12px;
   font-weight: 400;
   color: var(--hf-muted);
 }
 
-.sales-pos-order-rates__num {
-  text-align: right;
+.sales-pos-order-workspace .sales-pos-order-rate__meta-narrow {
+  display: none;
 }
 
-.sales-pos-order-provider {
+.sales-pos-order-workspace .sales-pos-order-rate__eta {
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-pos-order-workspace .sales-pos-order-rate__price-cell {
+  display: grid;
+  justify-items: end;
+  text-align: right;
+  line-height: 1.3;
+}
+
+.sales-pos-order-workspace .sales-pos-order-rate__price {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--hf-heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-pos-order-workspace .sales-pos-order-rate__sub {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--hf-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-pos-order-workspace .sales-pos-order-rate__support {
+  color: var(--hf-success);
+}
+
+.sales-pos-order-workspace .sales-pos-order-rate__check {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: var(--hf-active);
+}
+
+.sales-pos-order-workspace .sales-pos-order-rate__check > * {
+  width: 20px;
   height: 20px;
-  padding: 0 6px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  background-color: var(--hf-surface-muted);
+}
+
+.sales-pos-order-workspace .sales-pos-order-rate__check[data-visible='false'] {
+  visibility: hidden;
+}
+
+.sales-pos-order-workspace .sales-pos-order-rate[data-blocked='true'] {
+  cursor: not-allowed;
+  background-color: var(--hf-page);
+}
+
+.sales-pos-order-workspace .sales-pos-order-rate[data-blocked='true'] .sales-pos-order-rate__carrier,
+.sales-pos-order-workspace .sales-pos-order-rate[data-blocked='true'] .sales-pos-order-rate__price {
   color: var(--hf-muted);
+}
+
+.sales-pos-order-workspace .sales-pos-order-rate__blocked {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hf-warning);
 }
 
 .sales-pos-order-unavailable {
   display: grid;
   gap: 8px;
-  padding: 12px;
+  padding: 12px 16px;
   border-top: 1px solid var(--hf-border);
   background-color: var(--hf-page);
   color: var(--hf-muted);
   font-size: 13px;
-}
-
-.sales-pos-order-rates > .sales-pos-order-unavailable:first-child {
-  border-top: 0;
 }
 
 .sales-pos-order-chips {
@@ -346,35 +714,27 @@
   gap: 8px;
 }
 
-.sales-pos-order-rate__meta {
-  display: none;
-}
-
-@container (max-width: 640px) {
-  .sales-pos-order-rates__head {
+/* Board 08 frame 3: on a phone-wide column the ETA joins the secondary line
+ * («Skydropx · 2 días») and the row is Servicio | Precio | ✓. */
+@container order-workspace (max-width: 639px) {
+  .sales-pos-order-workspace .sales-pos-order-rates__head {
     display: none;
   }
 
-  .sales-pos-order-rate {
-    grid-template-columns: 32px minmax(0, 1fr) auto;
+  .sales-pos-order-workspace .sales-pos-order-rate {
+    grid-template-columns: minmax(0, 1fr) auto 24px;
+    min-height: 56px;
+    padding: 8px 12px;
   }
 
-  .sales-pos-order-rate > [data-column='provider'],
-  .sales-pos-order-rate > [data-column='eta'],
-  .sales-pos-order-rate > [data-column='pickup'] {
+  .sales-pos-order-workspace .sales-pos-order-rate > [data-column='eta'],
+  .sales-pos-order-workspace .sales-pos-order-rate__meta {
     display: none;
   }
 
-  .sales-pos-order-rate__meta {
+  .sales-pos-order-workspace .sales-pos-order-rate__meta-narrow {
     display: block;
-    font-size: 12px;
-    font-weight: 400;
-    color: var(--hf-muted);
   }
-}
-
-.sales-pos-order__body {
-  container-type: inline-size;
 }
 
 /* ── Summary ──────────────────────────────────────────────────────────── */

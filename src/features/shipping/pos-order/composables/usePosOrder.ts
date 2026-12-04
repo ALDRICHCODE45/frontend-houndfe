@@ -211,16 +211,30 @@ function selectionFromDraft(sale: Sale, method: DeliveryMethod | null): Omit<Res
  * `costCents: null`: without the quote id the option no longer matches the current quote and the
  * rate looks unselected (ODD shipping-support-policy L18). The selection identity and the known
  * insurance cost are kept; the charge, totals and adjustment are the backend's.
+ *
+ * A no-op (`unchanged: true`, handoff 41 §4) comes without `adjustment` and wrote nothing: the
+ * adjustment already in force stays, so its «Cobro ajustado por gerente · …» label does not vanish.
+ * Except for «Volver al predeterminado» (`DEFAULT`, `clearsAdjustment`): its purpose is to clear the
+ * adjustment and its label, so an answer without `adjustment` clears it whether `unchanged` is
+ * true or false.
  */
-function mergeChargeAnswer(previous: SelectionResponse | null, response: ChargeResponse): SelectionResponse {
-  if (!previous) return { ...response, quoteId: response.quoteId ?? '' }
+function mergeChargeAnswer(
+  previous: SelectionResponse | null,
+  response: ChargeResponse,
+  clearsAdjustment = false,
+): SelectionResponse {
+  const { unchanged, ...answer } = response
+  if (!previous) return { ...answer, quoteId: answer.quoteId ?? '' }
   const insurance =
-    response.insurance && response.insurance.costCents == null && previous.insurance?.costCents != null
-      ? { ...response.insurance, costCents: previous.insurance.costCents }
-      : response.insurance
+    answer.insurance && answer.insurance.costCents == null && previous.insurance?.costCents != null
+      ? { ...answer.insurance, costCents: previous.insurance.costCents }
+      : answer.insurance
+  const kept =
+    unchanged === true && !clearsAdjustment && !answer.adjustment && previous.adjustment ? { adjustment: previous.adjustment } : {}
   return {
-    ...response,
-    quoteId: response.quoteId ?? previous.quoteId,
+    ...answer,
+    ...kept,
+    quoteId: answer.quoteId ?? previous.quoteId,
     deliveryMethod: previous.deliveryMethod,
     selectedOptionId: previous.selectedOptionId,
     insurance,
@@ -280,6 +294,8 @@ export function usePosOrder(options: UsePosOrderOptions) {
   const exitError = ref<string | null>(null)
   const chargePending = ref(false)
   const chargeError = ref<string | null>(null)
+  /** The last adjustment was a no-op (`unchanged: true`): nothing was written. */
+  const chargeUnchangedNotice = ref<string | null>(null)
   /** Why the last order charge sent the cashier back to the rate (expired / stale quote…). */
   const chargeNotice = ref<string | null>(null)
   /** Carrier/service the cashier wants: kept across re-quotes when it is still offered. */
@@ -297,6 +313,7 @@ export function usePosOrder(options: UsePosOrderOptions) {
     addressError.value = null
     exitError.value = null
     chargeError.value = null
+    chargeUnchangedNotice.value = null
     chargeNotice.value = null
     lastChosen = null
     cashierActed()
@@ -824,17 +841,24 @@ export function usePosOrder(options: UsePosOrderOptions) {
     cashierActed()
     chargePending.value = true
     chargeError.value = null
+    chargeUnchangedNotice.value = null
     const trimmed = reason.trim()
     try {
       const response = await posOrderApi.adjustCharge(
         id,
         typeof target === 'number' ? { chargeCents: target, reason: trimmed } : { ...target, reason: trimmed },
       )
+      const clearsAdjustment = typeof target !== 'number' && target.preset === 'DEFAULT'
       // A restored selection stays restored (same quote); otherwise it is the current one.
       if (restoredActive.value && session.value?.restored) {
-        session.value.restored.selection = mergeChargeAnswer(session.value.restored.selection, response)
+        session.value.restored.selection = mergeChargeAnswer(session.value.restored.selection, response, clearsAdjustment)
       } else {
-        selection.value = mergeChargeAnswer(selection.value, response)
+        selection.value = mergeChargeAnswer(selection.value, response, clearsAdjustment)
+      }
+      if (response.unchanged === true) {
+        // Nothing was written: no draft reread, never a retry (money path).
+        chargeUnchangedNotice.value = `El cobro ya era ${formatCentsMXN(response.shippingChargeCents)}; sin cambios.`
+        return true
       }
       notifyDraftChanged()
       return true
@@ -886,9 +910,16 @@ export function usePosOrder(options: UsePosOrderOptions) {
   )
   /** Handoff 36 §1: what the charge collects = merchandise + shipping charge. */
   const totalCents = computed(() => merchandiseCents.value + shippingChargeCents.value)
+  /**
+   * A manager fixed the charge: it differs from the policy charge, or a saved adjustment is in force
+   * even when it lands on the policy value (the label stays: a person set it). «Volver al
+   * predeterminado» (DEFAULT) is the manager undoing it.
+   */
   const isChargeAdjusted = computed(() => {
     const current = currentSelection.value
-    return !!current && current.shippingChargeCents !== current.shippingChargeComputedCents
+    if (!current) return false
+    if (current.shippingChargeCents !== current.shippingChargeComputedCents) return true
+    return !!current.adjustment && current.adjustment.preset !== 'DEFAULT'
   })
 
   const quoteErrorMessage = computed(() =>
@@ -1000,6 +1031,7 @@ export function usePosOrder(options: UsePosOrderOptions) {
     exitError,
     chargePending,
     chargeError,
+    chargeUnchangedNotice,
     canCharge,
     chargeNotice,
     contact,

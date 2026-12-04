@@ -1,23 +1,46 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, useId } from 'vue'
 import type { Sale } from '../interfaces/sale.types'
 import { formatCentsMXN } from '../utils/currency.utils'
+import {
+  buildDiscountBreakdown,
+  excludedPromotionLabel,
+  readExcludedPromotions,
+  type DiscountBreakdownRow,
+  type DiscountRowKind,
+} from './discounts/saleDiscounts'
+import { canRemovePromotion, NO_PROMOTION_REMOVAL, type PromotionRemovalGate } from './discounts/promotionRemoval'
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   sale: Sale
   isChargePending?: boolean
   /** Optional native tooltip boundary; independent of the charge styling. */
   portalClass?: string
-}>()
+  /** T4a: the «F8» hint on «Cobrar» (hidden in the phone sheet, where there is no F8). */
+  showShortcut?: boolean
+  /**
+   * T4i/T4g (handoff 44 §6.1–6.2): «Volver a aplicar» and the ✕ of an AUTOMATIC order promotion need
+   * `delete:SalePromotion`; a MANUAL one (draft `method`) always keeps its ✕. Defaults to no automatic
+   * removal; SalesView passes the real gate.
+   */
+  promotionRemoval?: PromotionRemovalGate
+}>(), {
+  isChargePending: false,
+  portalClass: undefined,
+  showShortcut: true,
+  promotionRemoval: () => ({ ...NO_PROMOTION_REMOVAL }),
+})
 
 // ── Emits ─────────────────────────────────────────────────────────────────────
 
+// T4a: «Vaciar venta…» moved to the cart header's ⋯ menu (board 01 · A).
 const emit = defineEmits<{
   'charge-click': []
-  'clear-click': []
   'remove-order-promo': [promotionId: string]
+  /** T4i (§6.3): «Volver a aplicar» a removed promotion. */
+  'restore-promotion': [promotionId: string]
 }>()
 
 // ── Computed ──────────────────────────────────────────────────────────────────
@@ -25,6 +48,12 @@ const emit = defineEmits<{
 const items = computed(() => props.sale.items)
 
 const lineCount = computed(() => items.value.length)
+
+const countText = computed(() => {
+  const lines = lineCount.value
+  const units = totalQuantity.value
+  return `${lines} ${lines === 1 ? 'producto' : 'productos'} · ${units} ${units === 1 ? 'unidad' : 'unidades'}`
+})
 
 const totalQuantity = computed(() =>
   items.value.reduce((sum, item) => sum + item.quantity, 0),
@@ -43,121 +72,184 @@ const chargeTooltip = computed(() => {
 })
 
 const subtotalFormatted = computed(() => formatCentsMXN(subtotalCents.value))
-const discountFormatted = computed(() => formatCentsMXN(discountCents.value))
 const totalFormatted = computed(() => formatCentsMXN(totalCents.value))
 
+// T4c (S6/S12, board 04, handoff 43 §1): «Descuentos» never stands alone — it
+// opens one row per line promotion (grouped by title), the order promotion with
+// its value and «Otros descuentos» when the backend could not attribute an amount.
+const breakdown = computed(() => buildDiscountBreakdown(props.sale))
 const hasDiscounts = computed(() => discountCents.value > 0)
+const discountsOpen = ref(false)
+const breakdownId = `sale-discounts-${useId()}`
 
-const orderPromotion = computed(() => props.sale.appliedOrderPromotion ?? null)
-const hasOrderPromotion = computed(() => orderPromotion.value !== null)
+const ROW_ICON: Record<DiscountRowKind, string> = {
+  promotion: 'i-lucide-tag',
+  reward: 'i-lucide-gift',
+  manual: 'i-lucide-hand-coins',
+  order: 'i-lucide-badge-percent',
+  other: 'i-lucide-circle-help',
+}
 
-function handleRemoveOrderPromo() {
-  if (orderPromotion.value) {
-    emit('remove-order-promo', orderPromotion.value.promotionId)
-  }
+function rowTestId(kind: DiscountRowKind) {
+  return kind === 'other' ? 'totals-discount-other' : 'totals-discount-row'
+}
+
+// T4i (handoff 44 §6.4): removed promotions stay visible (even with no discount left), each with
+// who removed it and why, and «Volver a aplicar» for whoever may remove promotions.
+const excludedPromotions = computed(() =>
+  readExcludedPromotions(props.sale).map((entry) => ({ ...entry, label: excludedPromotionLabel(entry) })),
+)
+const canRestorePromotions = computed(() => props.promotionRemoval.canRemoveAutomatic)
+
+function canRemoveRow(row: DiscountBreakdownRow) {
+  return canRemovePromotion(row.promotionId, row.method, props.promotionRemoval)
+}
+
+function handleRemoveOrderPromo(promotionId: string | null) {
+  if (promotionId) emit('remove-order-promo', promotionId)
 }
 </script>
 
 <template>
-  <div class="mt-auto px-5 py-4 sales-pos-totals sales-pos-totals-composition">
-    <!-- Phase 14b: items/units count line in the accepted v0 wording, beside the
-         single «Vaciar» clear action. -->
-    <div data-testid="totals-summary" class="sales-pos-totals-summary">
-      <p data-testid="totals-count" class="text-xs text-muted sales-pos-totals-count">
-        {{ lineCount }} {{ lineCount === 1 ? 'artículo' : 'artículos' }} · {{ totalQuantity }} {{ totalQuantity === 1 ? 'unidad' : 'unidades' }}
-      </p>
-      <UButton
-        data-testid="totals-clear"
-        class="sales-pos-summary-clear"
-        color="neutral"
-        variant="ghost"
-        icon="i-lucide-trash-2"
-        :disabled="isChargeDisabled"
-        @click="emit('clear-click')"
-      >Vaciar</UButton>
-    </div>
-
-    <!-- Subtotal row -->
-    <div class="flex items-center justify-between mb-1.5">
-      <span class="text-sm text-muted">Subtotal</span>
-      <span class="text-sm text-muted tabular-nums">{{ subtotalFormatted }}</span>
-    </div>
-
-    <!-- Discounts row (only when there are discounts) -->
-    <div v-if="hasDiscounts" class="flex items-center justify-between mb-1.5">
-      <span class="text-sm text-primary flex items-center gap-1">
-        <UIcon name="i-lucide-badge-percent" class="h-3.5 w-3.5" />
-        Descuentos
+  <div class="sales-pos-totals sales-pos-totals-composition">
+    <!-- T4a (S1/S2, board 01 · A): compact totals pinned under the lines —
+         «Subtotal · N productos · U unidades», the discount rows, then one pay bar
+         with «Total a cobrar» (announced) beside «Cobrar». -->
+    <div data-testid="totals-summary" class="sales-pos-totals-row sales-pos-totals-summary">
+      <span class="text-muted">
+        Subtotal ·
+        <span data-testid="totals-count" class="sales-pos-totals-count">{{ countText }}</span>
       </span>
-      <span class="text-sm font-medium text-primary tabular-nums">-{{ discountFormatted }}</span>
+      <span class="tabular-nums text-muted">{{ subtotalFormatted }}</span>
     </div>
 
-    <USeparator class="my-3 opacity-70" />
-
-    <!-- Total row — Phase 14b: large, bold, adaptive to surface -->
-    <div class="flex items-baseline justify-between mb-1">
-      <div class="flex flex-col">
-        <p class="text-xs font-semibold text-muted sales-pos-totals-label">
-          Total a cobrar
-        </p>
-        <span
-          data-testid="totals-currency"
-          class="sales-pos-totals-currency text-muted"
-        >Moneda MXN</span>
-      </div>
-      <span
-        data-testid="total-amount"
-        class="text-2xl font-semibold text-highlighted tabular-nums sales-pos-total-amount"
-      >{{ totalFormatted }}</span>
-    </div>
-
-    <!-- Order promotion (BACKEND-PROVIDED) -->
-    <div
-      v-if="hasOrderPromotion && orderPromotion"
-      data-testid="order-promotion-row"
-      class="flex items-center justify-between mb-1.5 mt-2 rounded-md bg-success/10 dark:bg-success/15 px-2 py-1.5"
-    >
-      <div class="flex items-center gap-2 min-w-0">
-        <UIcon name="i-lucide-badge-percent" class="h-3.5 w-3.5 text-success shrink-0" />
-        <span class="text-xs font-medium text-success truncate">{{ orderPromotion.discountTitle }}</span>
-        <span class="text-xs text-success/80 tabular-nums shrink-0">−{{ formatCentsMXN(orderPromotion.discountAmountCents) }}</span>
-      </div>
-      <UButton
-        data-testid="order-promo-remove"
-        icon="i-lucide-x"
-        size="xs"
-        color="success"
-        variant="ghost"
-        aria-label="Quitar promoción"
-        @click="handleRemoveOrderPromo"
-      />
-    </div>
-
-    <!-- Cobrar button — Phase 14b: w-full -->
-    <div class="mt-4 sales-pos-charge">
-      <UTooltip
-        :text="chargeTooltip"
-        :ui="portalClass ? { content: portalClass } : undefined"
-        class="w-full"
+    <!-- T4c: the discounts toggle opens the breakdown (board 04). -->
+    <template v-if="hasDiscounts">
+      <button
+        type="button"
+        data-testid="totals-discount-toggle"
+        class="sales-pos-totals-row sales-pos-totals-discount sales-pos-discount-toggle"
+        :aria-expanded="discountsOpen ? 'true' : 'false'"
+        :aria-controls="breakdownId"
+        @click="discountsOpen = !discountsOpen"
       >
-        <UButton
-          color="primary"
-          block
-          size="xl"
-          :loading="isChargePending"
-          :disabled="isChargeDisabled"
-          class="relative sales-entry-primary-action sales-pos-charge-button rounded-xl font-semibold shadow-sm w-full"
-          @click="emit('charge-click')"
+        <span class="sales-pos-discount-toggle-label">
+          <UIcon name="i-lucide-badge-percent" class="size-3.5 shrink-0" aria-hidden="true" />
+          <span class="truncate">{{ breakdown.summary }}</span>
+          <UIcon
+            name="i-lucide-chevron-down"
+            class="size-3.5 shrink-0 sales-pos-discount-chevron"
+            :class="{ 'sales-pos-discount-chevron-open': discountsOpen }"
+            aria-hidden="true"
+          />
+        </span>
+        <span class="tabular-nums shrink-0">−{{ formatCentsMXN(breakdown.totalCents) }}</span>
+      </button>
+
+      <ul
+        v-show="discountsOpen"
+        :id="breakdownId"
+        data-testid="totals-discount-breakdown"
+        class="sales-pos-discount-list"
+        aria-label="Desglose de descuentos"
+      >
+        <li
+          v-for="row in breakdown.rows"
+          :key="row.key"
+          :data-testid="rowTestId(row.kind)"
+          :data-kind="row.kind"
+          class="sales-pos-discount-item"
+          :class="{ 'sales-pos-discount-item-other': row.kind === 'other' }"
         >
-          <template #leading>
-            <UIcon name="i-lucide-credit-card" class="h-5 w-5" />
-          </template>
-          Cobrar
-          <template #trailing>
-            <UKbd class="ml-auto">F8</UKbd>
-          </template>
-        </UButton>
-      </UTooltip>
+          <UIcon :name="ROW_ICON[row.kind]" class="size-3.5 sales-pos-discount-item-icon" aria-hidden="true" />
+          <span class="sales-pos-discount-item-text">
+            <b data-testid="totals-discount-row-title">{{ row.title }}</b>
+            <span class="sales-pos-discount-item-why">{{ row.detail }}</span>
+          </span>
+          <span data-testid="totals-discount-row-amount" class="sales-pos-discount-item-amount tabular-nums">
+            −{{ formatCentsMXN(row.cents) }}
+          </span>
+          <UButton
+            v-if="row.kind === 'order' && row.promotionId && canRemoveRow(row)"
+            data-testid="order-promo-remove"
+            icon="i-lucide-x"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            :aria-label="`Quitar promoción ${row.title}`"
+            class="sales-pos-discount-item-remove"
+            @click="handleRemoveOrderPromo(row.promotionId)"
+          />
+        </li>
+      </ul>
+    </template>
+
+    <!-- T4i (handoff 44 §6.4): «Quitada: … · por …: "…"» / «Quitada antes: …» + «Volver a aplicar». -->
+    <ul
+      v-if="excludedPromotions.length > 0"
+      data-testid="totals-excluded-promotions"
+      class="sales-pos-discount-list"
+      aria-label="Promociones quitadas"
+    >
+      <li
+        v-for="entry in excludedPromotions"
+        :key="entry.promotionId"
+        data-testid="totals-excluded-promotion"
+        class="sales-pos-discount-item"
+      >
+        <UIcon name="i-lucide-tag" class="size-3.5 sales-pos-discount-item-icon" aria-hidden="true" />
+        <span class="sales-pos-discount-item-text">
+          <span class="sales-pos-discount-item-why">{{ entry.label }}</span>
+        </span>
+        <UButton
+          v-if="canRestorePromotions"
+          data-testid="totals-excluded-restore"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-undo-2"
+          label="Volver a aplicar"
+          :disabled="isChargePending"
+          :aria-label="`Volver a aplicar ${entry.title}`"
+          @click="emit('restore-promotion', entry.promotionId)"
+        />
+      </li>
+    </ul>
+
+    <div class="sales-pos-paybar">
+      <div class="sales-pos-paybar-total" role="status" aria-live="polite" aria-atomic="true">
+        <span class="sales-pos-totals-label">Total a cobrar</span>
+        <span
+          data-testid="total-amount"
+          class="text-highlighted tabular-nums sales-pos-total-amount"
+        >{{ totalFormatted }}</span>
+      </div>
+
+      <div class="sales-pos-charge">
+        <UTooltip
+          :text="chargeTooltip"
+          :ui="portalClass ? { content: portalClass } : undefined"
+          class="w-full"
+        >
+          <UButton
+            color="primary"
+            block
+            size="xl"
+            :loading="isChargePending"
+            :disabled="isChargeDisabled"
+            class="relative sales-entry-primary-action sales-pos-charge-button font-semibold w-full"
+            @click="emit('charge-click')"
+          >
+            <template #leading>
+              <UIcon name="i-lucide-wallet" class="h-5 w-5" />
+            </template>
+            Cobrar
+            <template v-if="showShortcut" #trailing>
+              <UKbd class="ml-auto">F8</UKbd>
+            </template>
+          </UButton>
+        </UTooltip>
+      </div>
     </div>
   </div>
 </template>

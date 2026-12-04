@@ -168,6 +168,14 @@ export type AppSubject =
   | 'ShippingCharge'
   // ODD shipping-support-policy T2 (S6): configurable shipping support policy (read/manage:ShippingSupport).
   | 'ShippingSupport'
+  // ODD pos-sale-ux-redesign T4h1 (handoff 44 §1): POS settings (read/update:PosSettings) and the
+  // manager approval of manual prices/discounts with a personal PIN (validate:PriceOverride).
+  // The runtime half is APP_SUBJECTS in authorization/ability.ts.
+  | 'PosSettings'
+  | 'PriceOverride'
+  // ODD pos-sale-ux-redesign T4i (handoff 44 §6.1): removing / re-applying an automatic promotion
+  // on a sale draft (delete:SalePromotion). The runtime half is APP_SUBJECTS in authorization/ability.ts.
+  | 'SalePromotion'
   | 'all'
 
 interface EffectivePermission {

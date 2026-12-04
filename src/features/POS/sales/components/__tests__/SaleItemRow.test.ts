@@ -205,22 +205,22 @@ describe('SaleItemRow', () => {
     expect(vm.localQty).toBe(5)
   })
 
-  it('should show item actions dropdown only for draft rows', () => {
+  // T4a: the ⋮ item menu became the in-place line detail (board 01 · A).
+  it('should show the line actions only for draft rows', () => {
     const draftWrapper = mount(SaleItemRow, {
       props: { item: mockItem, saleId: 'sale-1', isDraft: true, onSubmitPriceOverride, onApplyDiscount, onRemoveDiscount },
       global: { stubs },
     })
 
-    const vm = draftWrapper.vm as unknown as { itemActions: Array<Array<{ label?: string }>> }
-    expect(vm.itemActions.length).toBeGreaterThan(0)
-    expect(vm.itemActions[0]?.some((a) => a.label === 'Cambiar precio')).toBe(true)
+    const detail = draftWrapper.get('[data-testid="sale-item-expanded"]')
+    expect(detail.get('[data-testid="sale-item-change-price"]').text()).toBe('Cambiar precio')
 
     const nonDraftWrapper = mount(SaleItemRow, {
       props: { item: mockItem, saleId: 'sale-1', isDraft: false, onSubmitPriceOverride, onApplyDiscount, onRemoveDiscount },
       global: { stubs },
     })
-    const nonDraftVm = nonDraftWrapper.vm as unknown as { itemActions: Array<Array<{ label?: string }>> }
-    expect(nonDraftVm.itemActions).toHaveLength(0)
+    expect(nonDraftWrapper.find('[data-testid="sale-item-expanded"]').exists()).toBe(false)
+    expect(nonDraftWrapper.find('[data-testid="sale-item-toggle"]').exists()).toBe(false)
   })
 
   it('should pass onSubmit callback and saleId to modal', async () => {
@@ -310,10 +310,9 @@ describe('SaleItemRow', () => {
       global: { stubs },
     })
 
-    const noActions = (noDiscount.vm as unknown as { itemActions: Array<Array<{ label: string }>> }).itemActions
-    const withActions = (withDiscount.vm as unknown as { itemActions: Array<Array<{ label: string }>> }).itemActions
-    expect(noActions[0]?.map((action) => action.label)).toContain('Agregar descuento')
-    expect(withActions[0]?.map((action) => action.label)).toContain('Quitar descuento')
+    // T4a: «Descuento» opens the discount dialog, «Quitar descuento» removes it.
+    expect(noDiscount.get('[data-testid="sale-item-discount"]').text()).toBe('Descuento')
+    expect(withDiscount.get('[data-testid="sale-item-discount"]').text()).toBe('Quitar descuento')
   })
 
   it('hides add discount action when unitPriceCents is zero', () => {
@@ -322,8 +321,7 @@ describe('SaleItemRow', () => {
       global: { stubs },
     })
 
-    const actions = (wrapper.vm as unknown as { itemActions: Array<Array<{ label: string }>> }).itemActions
-    expect(actions[0]?.map((action) => action.label)).not.toContain('Agregar descuento')
+    expect(wrapper.find('[data-testid="sale-item-discount"]').exists()).toBe(false)
   })
 
   it('renders discount badge, crossed pre-discount price, and title tooltip', () => {
@@ -356,27 +354,27 @@ describe('SaleItemRow', () => {
     expect(grossStrike.text()).toContain('$200.00')
   })
 
-  it('includes Eliminar producto action with error color for draft items', () => {
+  it('includes «Quitar» with error color for draft items', () => {
     const wrapper = mount(SaleItemRow, {
       props: { item: mockItem, saleId: 'sale-1', isDraft: true, onSubmitPriceOverride, onApplyDiscount, onRemoveDiscount, onRemoveItem },
       global: { stubs },
     })
 
-    const actions = (wrapper.vm as unknown as { itemActions: Array<Array<{ label: string; color?: string }>> }).itemActions
-    const labels = actions[0]?.map((action) => action.label)
-    expect(labels).toContain('Cambiar precio')
-    expect(labels).toContain('Eliminar producto')
-    expect(actions[0]?.find((action) => action.label === 'Eliminar producto')?.color).toBe('error')
+    expect(wrapper.get('[data-testid="sale-item-change-price"]').text()).toBe('Cambiar precio')
+    const remove = wrapper.get('[data-testid="sale-item-remove"]')
+    expect(remove.text()).toBe('Quitar')
+    // Real Nuxt UButton (the U-prefixed stub does not match it): the error tone paints its classes.
+    expect(remove.classes().some((name) => name.includes('error'))).toBe(true)
+    expect(remove.attributes('aria-label')).toBe('Quitar Aspirina 100mg')
   })
 
-  it('hides Eliminar producto action for non-draft items', () => {
+  it('hides «Quitar» for non-draft items', () => {
     const wrapper = mount(SaleItemRow, {
       props: { item: mockItem, saleId: 'sale-1', isDraft: false, onSubmitPriceOverride, onApplyDiscount, onRemoveDiscount, onRemoveItem },
       global: { stubs },
     })
 
-    const actions = (wrapper.vm as unknown as { itemActions: Array<Array<{ label: string }>> }).itemActions
-    expect(actions).toEqual([])
+    expect(wrapper.find('[data-testid="sale-item-remove"]').exists()).toBe(false)
   })
 
   it('renders promotionId badge inline for draft rows and emits remove-promo', () => {
@@ -471,7 +469,7 @@ describe('SaleItemRow', () => {
      expect(wrapper.find('[data-testid="sale-item-unit-strike-original"]').exists()).toBe(false)
      expect(wrapper.find('[data-testid="sale-item-unit-strike-pre-discount"]').exists()).toBe(false)
 
-     expect(wrapper.text()).toContain('$200.00 c/u')
+     expect(wrapper.text()).toContain('2 × $200.00')
 
      // GRATIS reward badge rendered inline
      const rewardBadge = wrapper.find('[data-testid="sale-item-reward-badge"]')
@@ -769,8 +767,9 @@ describe('SaleItemRow', () => {
     const netLine = wrapper.find('[data-testid="sale-item-line-net"]')
     expect(netLine.exists()).toBe(true)
     expect(netLine.classes()).toContain('sales-pos-cart-row-line')
-    // The line total sits in the quantity row (T11), not a separate price column.
-    expect(wrapper.get('[data-testid="sale-item-qty-row"]').find('[data-testid="sale-item-line-net"]').exists()).toBe(true)
+    // T4a: the line total sits at the end of the compact line head, visible while collapsed.
+    expect(wrapper.get('[data-testid="sale-item-head"]').find('[data-testid="sale-item-line-net"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="sale-item-qty-row"]').find('[data-testid="sale-item-line-net"]').exists()).toBe(false)
   })
 
   it('renders sale-item-unit-strike-original in the specs line', () => {
@@ -839,7 +838,9 @@ describe('SaleItemRow', () => {
       onRemoveItem,
     }
 
-    it('reserves quantity space only in the mobile sheet', () => {
+    // T4a: the same compact line on desktop and in the phone sheet (board 08);
+    // the sheet only adds its modifier (56 px line, 44 px targets in sales-pos-cart.css).
+    it('uses the same stepper hook in the sheet and on desktop', () => {
       const mobile = mount(SaleItemRow, {
         props: baseMobileProps,
         global: { stubs },
@@ -849,15 +850,11 @@ describe('SaleItemRow', () => {
         global: { stubs },
       })
 
-      expect(mobile.findComponent({ name: 'InputNumber' }).classes()).toEqual(
-        expect.arrayContaining(['w-24', 'shrink-0']),
-      )
-      const desktopClasses = desktop.findComponent({ name: 'InputNumber' }).classes()
-      expect(desktopClasses).not.toContain('w-24')
-      expect(desktopClasses).not.toContain('shrink-0')
+      expect(mobile.findComponent({ name: 'InputNumber' }).classes()).toContain('sales-pos-line-stepper')
+      expect(desktop.findComponent({ name: 'InputNumber' }).classes()).toContain('sales-pos-line-stepper')
     })
 
-    it('mobile sheet: divider row, larger thumbnail, readable name, 44px action targets', () => {
+    it('mobile sheet: divider line with the sheet modifier and no thumbnail', () => {
       const wrapper = mount(SaleItemRow, {
         props: baseMobileProps,
         global: { stubs },
@@ -866,22 +863,12 @@ describe('SaleItemRow', () => {
       // A divider row, not a nested card (style-cleanup U4; spacing lives in sales-pos-cart.css).
       const card = wrapper.get('[data-testid="sale-item-card"]')
       expect(card.classes()).toContain('sales-pos-cart-row-composition')
-
-      // Comfortably sized thumbnail.
-      expect(wrapper.get('[data-testid="sale-item-thumbnail"]').classes()).toContain('h-14')
-
-      // Readable product name.
-      expect(wrapper.get('[data-testid="sale-item-name"]').classes()).toContain('text-base')
-
-      // 44px tap targets on the qty-row primary controls (trash + more).
-      const oversized = wrapper
-        .findAll('button')
-        .filter((b) => b.classes().includes('min-h-[44px]'))
-      expect(oversized.length).toBeGreaterThanOrEqual(2)
-      expect(oversized.length).toBeLessThanOrEqual(3)
+      expect(card.classes()).toContain('sales-pos-line-sheet')
+      expect(wrapper.find('[data-testid="sale-item-thumbnail"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="sale-item-name"]').classes()).toContain('sales-pos-line-name')
     })
 
-    it('desktop defaults preserved: divider row, 48px thumbnail, small name, no 44px overrides', () => {
+    it('desktop: the same divider line without the sheet modifier', () => {
       const wrapper = mount(SaleItemRow, {
         props: baseDesktopProps,
         global: { stubs },
@@ -889,10 +876,8 @@ describe('SaleItemRow', () => {
 
       const card = wrapper.get('[data-testid="sale-item-card"]')
       expect(card.classes()).toContain('sales-pos-cart-row-composition')
-
-      expect(wrapper.get('[data-testid="sale-item-thumbnail"]').classes()).toContain('h-12')
-      expect(wrapper.get('[data-testid="sale-item-name"]').classes()).toContain('text-sm')
-      expect(wrapper.html()).not.toContain('min-h-[44px]')
+      expect(card.classes()).not.toContain('sales-pos-line-sheet')
+      expect(wrapper.find('[data-testid="sale-item-thumbnail"]').exists()).toBe(false)
     })
   })
 

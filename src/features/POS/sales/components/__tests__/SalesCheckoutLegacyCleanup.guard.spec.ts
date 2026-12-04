@@ -61,9 +61,11 @@ describe('U3 guard — no dead `portalClass ?` class branches in the Venta check
 
   it('ActiveSalePanel drops the legacy footer accordion and toolbar branches', () => {
     const source = withoutComments(component('ActiveSalePanel'))
-    // One promotions accordion (in the scroll body) and one actions toolbar (in the heading).
+    // One promotions accordion (in the scroll body) and one sale options trigger
+    // (T4a: in the one-row header; the old heading toolbar is gone).
     expect(source.match(/<PromocionesDisponiblesAccordion\b/g)).toHaveLength(1)
-    expect(source.match(/data-testid="cart-actions-toolbar"/g)).toHaveLength(1)
+    expect(source.match(/data-testid="sale-options-trigger"/g)).toHaveLength(1)
+    expect(source.match(/data-testid="cart-actions-toolbar"/g)).toBeNull()
   })
 })
 

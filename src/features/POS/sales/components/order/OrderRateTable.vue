@@ -1,12 +1,15 @@
 <script setup lang="ts">
 /**
  * OrderRateTable — every priced rate of every provider (owner D1: all options,
- * cheapest preselected), one row per option: carrier · service, provider, ETA,
- * pickup, cost (with the apoyo under it when the option has one) and «Paga el
- * cliente» (the option's `customerChargeCents` = cost − apoyo, design 04 of the
- * shipping support policy) so the cashier compares what each option really costs
- * the customer. A radiogroup of row buttons: the chosen row is the
- * only tab stop; arrows move the focus, Enter / Space / click choose (each
+ * cheapest preselected), drawn as board 07 frame 1: Servicio | Entrega | Precio.
+ * «Servicio» carries carrier · service, the «Recomendada» badge and a secondary
+ * line with the provider and the pickup («Skydropx · recolección hoy»). «Precio»
+ * is ONE figure, what the customer pays (`customerChargeCents`); only when the
+ * option has apoyo the cost and the apoyo go on a small line under it (pin 4:
+ * no «$147.18 $147.18»). The chosen rate wears a ✓ (no radio circles).
+ *
+ * A listbox of row buttons (`role="option"`, `aria-selected`): the chosen row is
+ * the only tab stop; arrows move the focus, Enter / Space / click choose (each
  * choice is a server write, so moving the focus never writes).
  *
  * While a newer quote is on its way the rows stay, dimmed, with `aria-busy`
@@ -15,13 +18,15 @@
  * Options the POS cannot buy a label for (Envíos Perros «Económica con
  * Recolección», pickup required at purchase — L17/L18) stay listed but
  * disabled, with the reason under the service; they are never chosen.
+ *
+ * On a phone-wide column (board 08 frame 3) the ETA joins the secondary line
+ * («Skydropx · 2 días») and the row is Servicio | Precio | ✓.
  */
 import { computed, ref } from 'vue'
-import HfSelectionMark from '@/core/shared/components/selection/HfSelectionMark.vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { providerName } from '@/features/shipping/shipping-providers/utils/providerStatus'
-import { etaText, optionPurchaseBlockReason, pickupText } from '@/features/shipping/pos-order/utils/posOrderFormat'
-import type { QuoteOption } from '@/features/shipping/pos-order/interfaces/pos-order.types'
+import { etaText, optionPurchaseBlockReason, shortDate, todayIso } from '@/features/shipping/pos-order/utils/posOrderFormat'
+import type { OptionPickup, QuoteOption } from '@/features/shipping/pos-order/interfaces/pos-order.types'
 
 const props = defineProps<{
   options: readonly QuoteOption[]
@@ -57,6 +62,16 @@ function onKeydown(event: KeyboardEvent, index: number) {
   rows.value[next]?.focus()
 }
 
+/** Pickup as the board's secondary line: «recolección hoy», «recolección desde 4 dic», «sin recolección». */
+function pickupLine(pickup: OptionPickup | null | undefined): string {
+  if (!pickup || !pickup.available) return 'sin recolección'
+  if (pickup.requiredAtPurchase) return 'recolección al comprar la guía'
+  if (pickup.earliestDate) {
+    return pickup.earliestDate.slice(0, 10) === todayIso() ? 'recolección hoy' : `recolección desde ${shortDate(pickup.earliestDate)}`
+  }
+  return 'recolección disponible'
+}
+
 function insuranceText(option: QuoteOption): string {
   if (option.insuranceCostCents != null) return `Seguro ${formatCentsMXN(option.insuranceCostCents)}`
   return option.provider === 'SKYDROPX' ? 'Seguro: costo al comprar la guía' : 'Sin seguro'
@@ -64,95 +79,69 @@ function insuranceText(option: QuoteOption): string {
 </script>
 
 <template>
-  <div
-    class="sales-pos-order-rates"
-    role="radiogroup"
-    aria-label="Tarifas de envío"
-    data-testid="order-rates"
-    :aria-busy="updating ? 'true' : 'false'"
-  >
+  <div class="sales-pos-order-rates" data-testid="order-rates" :aria-busy="updating ? 'true' : 'false'">
     <div class="sales-pos-order-rates__head" aria-hidden="true">
-      <span />
-      <span>Paquetería y servicio</span>
-      <span>Proveedor</span>
+      <span>Servicio</span>
       <span>Entrega</span>
-      <span>Recolección</span>
-      <span class="sales-pos-order-rates__num">Costo</span>
-      <span class="sales-pos-order-rates__num">Paga el cliente</span>
+      <span class="sales-pos-order-rates__num">Precio</span>
+      <span />
     </div>
-    <button
-      v-for="(option, index) in options"
-      :key="option.optionId"
-      ref="rows"
-      type="button"
-      role="radio"
-      class="sales-pos-order-rate"
-      data-testid="order-rate-row"
-      :data-option-id="option.optionId"
-      :aria-checked="option.optionId === selectedId ? 'true' : 'false'"
-      :aria-disabled="disabled || blockReasons[index] ? 'true' : undefined"
-      :data-blocked="blockReasons[index] ? 'true' : undefined"
-      :aria-describedby="blockReasons[index] ? `order-rate-block-${option.optionId}` : undefined"
-      :tabindex="index === tabStop ? 0 : -1"
-      @click="choose(option, index)"
-      @keydown="onKeydown($event, index)"
-    >
-      <HfSelectionMark :state="option.optionId === selectedId ? 'checked' : 'unchecked'" />
-      <span class="min-w-0">
-        <span class="sales-pos-order-rate__carrier">{{ option.carrier }}</span>
-        · {{ option.service }}
-        <UBadge
-          v-if="option.recommended"
-          class="ml-1"
-          color="success"
-          variant="soft"
-          size="sm"
-          label="Recomendada"
-        />
-        <span class="sales-pos-order-rate__meta">
-          {{ providerName(option.provider) }} · {{ etaText(option.etaDays) }} · {{ pickupText(option.pickup) }}
+    <div role="listbox" aria-label="Tarifas de envío" class="sales-pos-order-rates__list">
+      <button
+        v-for="(option, index) in options"
+        :key="option.optionId"
+        ref="rows"
+        type="button"
+        role="option"
+        class="sales-pos-order-rate"
+        data-testid="order-rate-row"
+        :data-option-id="option.optionId"
+        :aria-selected="option.optionId === selectedId ? 'true' : 'false'"
+        :aria-disabled="disabled || blockReasons[index] ? 'true' : undefined"
+        :data-blocked="blockReasons[index] ? 'true' : undefined"
+        :aria-describedby="blockReasons[index] ? `order-rate-block-${option.optionId}` : undefined"
+        :tabindex="index === tabStop ? 0 : -1"
+        @click="choose(option, index)"
+        @keydown="onKeydown($event, index)"
+      >
+        <span data-column="service" class="min-w-0">
+          <span class="sales-pos-order-rate__name">
+            <span class="sales-pos-order-rate__carrier">{{ option.carrier }} · {{ option.service }}</span>
+            <UBadge v-if="option.recommended" color="success" variant="soft" size="sm" label="Recomendada" />
+          </span>
+          <span class="sales-pos-order-rate__meta" data-testid="order-rate-meta">
+            {{ providerName(option.provider) }} · {{ pickupLine(option.pickup) }}
+          </span>
+          <span class="sales-pos-order-rate__meta-narrow" data-testid="order-rate-meta-narrow">
+            {{ providerName(option.provider) }} · {{ etaText(option.etaDays) }}
+          </span>
+          <span
+            v-if="blockReasons[index]"
+            :id="`order-rate-block-${option.optionId}`"
+            class="sales-pos-order-rate__blocked"
+            data-testid="order-rate-block-reason"
+          >
+            {{ blockReasons[index] }}
+          </span>
+        </span>
+        <span data-column="eta" class="sales-pos-order-rate__eta">{{ etaText(option.etaDays) }}</span>
+        <span data-column="price" class="sales-pos-order-rate__price-cell">
+          <span class="sales-pos-order-rate__price" data-testid="order-rate-price">{{ formatCentsMXN(option.customerChargeCents) }}</span>
+          <span v-if="option.creditCents > 0" class="sales-pos-order-rate__sub" data-testid="order-rate-support">
+            Cuesta {{ formatCentsMXN(option.costCents) }} ·
+            <span class="sales-pos-order-rate__support">apoyo −{{ formatCentsMXN(option.creditCents) }}</span>
+          </span>
+          <span v-if="showInsurance" class="sales-pos-order-rate__sub">{{ insuranceText(option) }}</span>
         </span>
         <span
-          v-if="blockReasons[index]"
-          :id="`order-rate-block-${option.optionId}`"
-          class="sales-pos-order-rate__blocked"
-          data-testid="order-rate-block-reason"
+          class="sales-pos-order-rate__check"
+          data-testid="order-rate-check"
+          :data-visible="option.optionId === selectedId ? 'true' : 'false'"
         >
-          {{ blockReasons[index] }}
+          <UIcon name="i-lucide-check" aria-hidden="true" />
         </span>
-      </span>
-      <span data-column="provider">
-        <span class="sales-pos-order-provider">{{ providerName(option.provider) }}</span>
-      </span>
-      <span data-column="eta" class="sales-pos-order__fig">{{ etaText(option.etaDays) }}</span>
-      <span data-column="pickup">{{ pickupText(option.pickup) }}</span>
-      <span data-column="cost" class="sales-pos-order-rate__cost">
-        {{ formatCentsMXN(option.costCents) }}
-        <span v-if="option.creditCents > 0" class="sales-pos-order-rate__sub sales-pos-order-rate__support">
-          Apoyo −{{ formatCentsMXN(option.creditCents) }}
-        </span>
-        <span v-if="showInsurance" class="sales-pos-order-rate__sub">{{ insuranceText(option) }}</span>
-      </span>
-      <span data-column="customer" class="sales-pos-order-rate__price">{{ formatCentsMXN(option.customerChargeCents) }}</span>
-    </button>
+      </button>
+    </div>
     <slot />
   </div>
 </template>
-
-<style scoped>
-/* One more column than the shared grid: «Costo» (with the apoyo) and «Paga el cliente». */
-.sales-pos-order-rates__head,
-.sales-pos-order-rate {
-  grid-template-columns: 32px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(84px, auto) minmax(88px, auto);
-}
-.sales-pos-order-rate__cost { text-align: right; font-variant-numeric: tabular-nums; color: var(--hf-ink); }
-.sales-pos-order-rate__support { color: var(--hf-success); }
-@container (max-width: 640px) {
-  .sales-pos-order-rate { grid-template-columns: 32px minmax(0, 1fr) auto auto; }
-}
-.sales-pos-order-rate[data-blocked='true'] { cursor: not-allowed; background-color: var(--hf-surface-muted); }
-.sales-pos-order-rate[data-blocked='true'] .sales-pos-order-rate__carrier,
-.sales-pos-order-rate[data-blocked='true'] .sales-pos-order-rate__price,
-.sales-pos-order-rate[data-blocked='true'] .sales-pos-order-rate__cost { color: var(--hf-muted); }
-.sales-pos-order-rate__blocked { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--hf-warning); }
-</style>

@@ -50,6 +50,7 @@ function mountPanel(
     emits: ['click'],
     template: '<button :disabled="disabled" @click="$emit(\'click\', $event)"><slot />{{ label }}</button>',
   }
+  const menuStub = { name: 'DropdownMenu', props: ['items', 'ui', 'content'], template: '<div><slot /></div>' }
   return mount(ActiveSalePanel, {
     props: {
       drafts: [draft],
@@ -76,7 +77,8 @@ function mountPanel(
         ConfirmModal: { template: '<div />' },
         PriceListSelector: { template: '<div />' },
         PromocionesDisponiblesAccordion: { template: '<div />' },
-        UDropdownMenu: { template: '<div><slot /></div>' },
+        UDropdownMenu: menuStub,
+        DropdownMenu: menuStub,
         UButton: buttonStub,
         USkeleton: { template: '<div />' },
         UIcon: { template: '<i />' },
@@ -86,8 +88,16 @@ function mountPanel(
 }
 
 const orderTrigger = (wrapper: ReturnType<typeof mountPanel>) => wrapper.find('[data-testid="sale-to-order-trigger"]')
-const quotationTrigger = (wrapper: ReturnType<typeof mountPanel>) =>
-  wrapper.find('[data-testid="sale-to-quotation-trigger"]')
+// T4a (S5): «Pasar a cotización…» lives in the cart header's ⋯ sale menu.
+type MenuItem = { label: string; disabled?: boolean; onSelect?: () => void }
+const quotationItem = (wrapper: ReturnType<typeof mountPanel>) =>
+  ((wrapper.findAllComponents({ name: 'DropdownMenu' }).reverse()[0]?.props('items') ?? []) as MenuItem[][])
+    .flat()
+    .find((item) => item.label === 'Pasar a cotización…')
+
+type SheetMenuItem = { label: string; icon?: string; description?: string; disabled?: boolean; onSelect?: () => void }
+const sheetMenuItems = (wrapper: ReturnType<typeof mountPanel>) =>
+  ((wrapper.findAllComponents({ name: 'DropdownMenu' }).reverse()[0]?.props('items') ?? []) as SheetMenuItem[][]).flat()
 
 describe('ActiveSalePanel — «Pasar a pedido»', () => {
   it('is hidden without update:Sale', () => {
@@ -95,11 +105,11 @@ describe('ActiveSalePanel — «Pasar a pedido»', () => {
     expect(orderTrigger(mountPanel({ canConvertToQuotation: true, canConvertToOrder: false })).exists()).toBe(false)
   })
 
-  it('sits next to «Pasar a cotización» in the same group and emits convert-to-order', async () => {
+  it('is the «Pedido» entry of the one-row header (quotation in ⋯) and emits convert-to-order', async () => {
     const wrapper = mountPanel({ canConvertToQuotation: true, canConvertToOrder: true })
-    const group = wrapper.get('[data-testid="cart-type-toggle"]')
-    const buttons = group.findAll('button').map((b) => b.text())
-    expect(buttons).toEqual(['Pasar a cotización', 'Pasar a pedido'])
+    const header = wrapper.get('[data-testid="cart-header"]')
+    expect(header.find('[data-testid="sale-to-order-trigger"]').text()).toBe('Pedido')
+    expect(quotationItem(wrapper)).toBeDefined()
     const button = orderTrigger(wrapper)
     expect(button.attributes('aria-disabled')).toBeUndefined()
     await button.trigger('click')
@@ -110,7 +120,7 @@ describe('ActiveSalePanel — «Pasar a pedido»', () => {
   it('shows even without the quotation permission', () => {
     const wrapper = mountPanel({ canConvertToOrder: true })
     expect(orderTrigger(wrapper).exists()).toBe(true)
-    expect(quotationTrigger(wrapper).exists()).toBe(false)
+    expect(quotationItem(wrapper)).toBeUndefined()
   })
 
   it.each([
@@ -128,26 +138,44 @@ describe('ActiveSalePanel — «Pasar a pedido»', () => {
     expect(wrapper.emitted('convert-to-order')).toBeUndefined()
   })
 
-  it('is reachable in the mobile sheet', async () => {
-    const wrapper = mountPanel({ canConvertToOrder: true, mobileSheet: true })
-    await orderTrigger(wrapper).trigger('click')
+  // T4g (L13, 390 sheet): one header row — «Pedido» moves into the ⋯ menu of the phone sheet.
+  it('is the first ⋯ entry in the mobile sheet (no header button) and emits convert-to-order', async () => {
+    const wrapper = mountPanel({ canConvertToQuotation: true, canConvertToOrder: true, mobileSheet: true })
+    expect(orderTrigger(wrapper).exists()).toBe(false)
+    const items = sheetMenuItems(wrapper)
+    expect(items[0]).toMatchObject({ label: 'Pasar a pedido…', icon: 'i-lucide-truck', disabled: false })
+    expect(items[0]!.description).toBeUndefined()
+    items[0]!.onSelect!()
     expect(wrapper.emitted('convert-to-order')).toEqual([[]])
+  })
+
+  it('the sheet ⋯ entry is disabled with the reason and does not emit', () => {
+    const wrapper = mountPanel({ canConvertToOrder: true, mobileSheet: true, customer: false })
+    const entry = sheetMenuItems(wrapper).find((item) => item.label === 'Pasar a pedido…')!
+    expect(entry.disabled).toBe(true)
+    expect(entry.description).toBe('Asigna un cliente para pasar la venta a pedido.')
+    entry.onSelect!()
+    expect(wrapper.emitted('convert-to-order')).toBeUndefined()
+  })
+
+  it('the desktop ⋯ menu has no order entry (the header keeps «Pedido»)', () => {
+    const wrapper = mountPanel({ canConvertToOrder: true })
+    expect(sheetMenuItems(wrapper).some((item) => item.label === 'Pasar a pedido…')).toBe(false)
   })
 })
 
 describe('ActiveSalePanel — counter sale regression', () => {
-  it('without the order prop the header group holds only «Pasar a cotización», which still works', async () => {
+  it('without the order prop the header has no «Pedido» and «Pasar a cotización…» still works', async () => {
     const wrapper = mountPanel({ canConvertToQuotation: true })
-    const group = wrapper.get('[data-testid="cart-type-toggle"]')
-    expect(group.findAll('button').map((b) => b.text())).toEqual(['Pasar a cotización'])
-    await quotationTrigger(wrapper).trigger('click')
+    expect(orderTrigger(wrapper).exists()).toBe(false)
+    quotationItem(wrapper)!.onSelect!()
     expect(wrapper.emitted('convert-to-quotation')).toEqual([[]])
   })
 
   it('a draft without customer can still go to quotation (the customer rule is only for orders)', async () => {
     const wrapper = mountPanel({ canConvertToQuotation: true, canConvertToOrder: true, customer: false })
-    expect(quotationTrigger(wrapper).attributes('aria-disabled')).toBeUndefined()
-    await quotationTrigger(wrapper).trigger('click')
+    expect(quotationItem(wrapper)!.disabled).toBe(false)
+    quotationItem(wrapper)!.onSelect!()
     expect(wrapper.emitted('convert-to-quotation')).toEqual([[]])
   })
 

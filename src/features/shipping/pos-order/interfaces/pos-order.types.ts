@@ -200,6 +200,10 @@ export interface ChargeAdjustment {
   computedCents: number
   reason: string
   userId: string
+  /** Handoff 41 (save answer): who saved it; `null` when the actor isn't a branch member. */
+  userName?: string | null
+  /** Handoff 41 (save answer): when the row was saved (ISO), same as in the draft. */
+  createdAt?: string
   /** Only when a preset was sent (`value` null for FREE / DEFAULT). */
   preset?: ShippingChargePreset | (string & {}) | null
   value?: number | null
@@ -223,7 +227,14 @@ export interface SelectionResponse {
  * `PUT /sales/:id/shipping-charge` 200: the selection shape, but the backend omits `quoteId`
  * (the adjustment keeps the quote) and sends insurance `costCents: null` (ODD shipping-support-policy L18).
  */
-export type ChargeResponse = Omit<SelectionResponse, 'quoteId'> & { quoteId?: string }
+export type ChargeResponse = Omit<SelectionResponse, 'quoteId'> & {
+  quoteId?: string
+  /**
+   * Handoff 41 §4 «No-op»: `true` when the resulting charge equals the current one; then there is
+   * no `adjustment` key and nothing was written (no audit row). `false` (or absent) otherwise.
+   */
+  unchanged?: boolean
+}
 
 /** `PUT /sales/:id/shipping-charge`: either a manual charge or a preset (exclusive). */
 export type AdjustChargePayload =

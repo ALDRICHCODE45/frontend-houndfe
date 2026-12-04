@@ -120,6 +120,84 @@ export function freeShippingUpsellText(remainingCents: number | null | undefined
   return remainingCents != null && remainingCents > 0 ? `Te faltan ${formatCentsMXN(remainingCents)} para envío gratis` : null
 }
 
+/**
+ * The smallest `FREE_FROM_TOTAL` threshold that is still unmet, for «(desde $1,500.00)»; `null` when
+ * the rows carry no parameters (quotes stored before handoff 41 §1) or nothing is missing.
+ */
+export function freeShippingThresholdCents(support: Pick<ShippingSupport, 'breakdown' | 'freeShippingRemainingCents'> | null | undefined): number | null {
+  if (!support || support.freeShippingRemainingCents == null || support.freeShippingRemainingCents <= 0) return null
+  const thresholds = support.breakdown
+    .filter((row) => row.type === 'FREE_FROM_TOTAL' && row.applies && row.rule?.minOrderTotalCents != null)
+    .map((row) => row.rule!.minOrderTotalCents!)
+  return thresholds.length ? Math.min(...thresholds) : null
+}
+
+/**
+ * Board 07 notice: «Te faltan $855.90 en productos para envío gratis (desde $1,500.00)»; the threshold
+ * part only when it is known. `null` when nothing is missing.
+ */
+export function freeShippingNoticeText(remainingCents: number | null | undefined, thresholdCents: number | null | undefined): string | null {
+  if (remainingCents == null || remainingCents <= 0) return null
+  const base = `Te faltan ${formatCentsMXN(remainingCents)} en productos para envío gratis`
+  return thresholdCents != null && thresholdCents > 0 ? `${base} (desde ${formatCentsMXN(thresholdCents)})` : base
+}
+
+/** Why one rule gives what it gives, as a sentence (board 07 «Por qué este cobro»). */
+function chargeWhyRuleText(row: SupportBreakdownItem, winner: boolean, remainingCents: number | null): string {
+  const label = supportRowLabel(row)
+  if (!row.applies) return `${label} — no aplica a esta entrega.`
+  if (row.amountCents > 0) return `${label} — da ${formatCentsMXN(row.amountCents)}${winner ? ' y es el que se aplica' : ''}.`
+  const rule = row.rule
+  if (row.type === 'PER_PIECE' && rule?.minUnitPriceCents != null) {
+    return `${label} — no aplica: ninguna pieza pasa de ${formatMoneyShort(rule.minUnitPriceCents)}.`
+  }
+  if (row.type === 'FREE_FROM_TOTAL' && remainingCents != null && remainingCents > 0) {
+    return `${label} — no aplica: te faltan ${formatCentsMXN(remainingCents)}.`
+  }
+  return `${label} — no aplica a este pedido.`
+}
+
+export interface ChargeWhyLine {
+  text: string
+  muted?: boolean
+}
+
+/**
+ * «Por qué este cobro» of a policy charge: one sentence per rule of the version, the cap when there
+ * is one and the MAX rule. Empty for a pre-policy quote (no breakdown).
+ */
+export function chargeWhyLines(support: ShippingSupport | null | undefined): ChargeWhyLine[] {
+  if (!support || !support.breakdown.length) return []
+  const winnerIndex = support.winningRule === null ? -1 : support.breakdown.findIndex((row) => row.type === support.winningRule)
+  const lines: ChargeWhyLine[] = support.breakdown.map((row, index) => ({
+    text: chargeWhyRuleText(row, index === winnerIndex, support.freeShippingRemainingCents),
+  }))
+  const cap = supportCapText(support.cappedBy)
+  if (cap) lines.push({ text: `El apoyo está ${cap}.` })
+  lines.push({ text: policyMaxText(support.policyVersion), muted: true })
+  return lines
+}
+
+/** «Política v3 · se da el apoyo más alto, no se suman.» */
+export function policyMaxText(policyVersion: number | null | undefined): string {
+  return policyVersion != null ? `Política v${policyVersion} · se da el apoyo más alto, no se suman.` : 'Se da el apoyo más alto, no se suman.'
+}
+
+/** What a manager adjustment does, after «Ajuste de gerente ·» (board 07 «Estados»). */
+export function adjustmentWhyText(preset: string | null | undefined, value: number | null | undefined, chargeCents: number): string {
+  switch (preset) {
+    case 'FREE':
+      return 'el cliente no paga envío'
+    case 'PERCENT':
+      if (value != null) return `la tienda paga el ${value} % del envío`
+      break
+    case 'AMOUNT':
+      if (value != null) return `la tienda paga ${formatCentsMXN(value)} del envío`
+      break
+  }
+  return `el cliente paga ${formatCentsMXN(chargeCents)} de envío`
+}
+
 /** How a preset adjustment reads in the summary and the sale detail; `null` when there is none. */
 export function chargePresetLabel(preset: string | null | undefined, value: number | null | undefined): string | null {
   switch (preset) {

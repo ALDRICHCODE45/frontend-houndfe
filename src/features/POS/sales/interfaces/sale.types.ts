@@ -12,6 +12,7 @@ import type {
 } from '../constants/sale.constants'
 import type { PaymentMethodCategory } from '@/core/shared/constants/payment-method-category'
 import type { PendingRefundRow } from './pending-refund.types'
+import type { ManualPriceApprovalFields } from './approval.types'
 import type { SaleShippingAddressSnapshot } from './sale-shipping-address.schema'
 import type {
   OrderChargeResponseFields,
@@ -792,6 +793,21 @@ export interface Sale {
   shippingChargeCents?: number
   /** Handoff 36 §5: restores order mode after a reload; `null` without a delivery method. */
   order?: SaleOrderBlock | null
+  /**
+   * Handoff 44 §6.4 (DRAFT responses only): promotions removed from this draft, oldest first.
+   * Optional: older drafts omit it. Read through `readExcludedPromotions` (lenient).
+   */
+  excludedPromotions?: SaleExcludedPromotion[]
+}
+
+/** One entry of `excludedPromotions` (handoff 44 §6.4). */
+export interface SaleExcludedPromotion {
+  promotionId: string
+  title: string | null
+  scope: 'ORDER' | 'LINE' | null
+  excludedBy: { id: string; name: string } | null
+  reason: string | null
+  excludedAt: string | null
 }
 
 // promotions-in-sale: ORDER_DISCOUNT snapshot embedded in the Sale response.
@@ -801,7 +817,15 @@ export interface AppliedOrderPromotion {
   discountValue: number
   discountAmountCents: number
   discountTitle: string
+  /**
+   * T4g (handoff 43 §method, 44 §6.2): how it got onto the draft. MANUAL = the cashier opted it in
+   * (removed without permission or reason); AUTOMATIC = delete:SalePromotion + reason; null = deleted
+   * promotion. Absent on drafts from before the field.
+   */
+  method?: PromotionMethod
 }
+
+export type PromotionMethod = 'AUTOMATIC' | 'MANUAL' | null
 
 // promotions-in-sale: item on the "Promociones disponibles" list returned by
 // GET /sales/drafts/:id/applicable-promotions.
@@ -837,9 +861,9 @@ export interface AddItemPayload {
   petId?: string | null
 }
 
-export interface UpdateQtyPayload {
-  quantity: number
-}
+// Handoff 44 §4.1: a custom-priced / manually discounted line may need `reason` + `approval`
+// when its quantity changes (same fields as the manual price routes).
+export type UpdateQtyPayload = { quantity: number } & ManualPriceApprovalFields
 
 export interface AvailablePriceOption {
   priceListId: string
@@ -856,17 +880,23 @@ export interface AvailablePricesResponse {
   prices: AvailablePriceOption[]
 }
 
-export type OverrideItemPricePayload =
+// Handoff 44 §4: the manual price routes take an optional top-level `reason` and `approval`.
+// A price list choice (`priceListId`) never needs approval.
+export type OverrideItemPricePayload = (
   | { priceListId: string; customPriceCents?: never }
   | { customPriceCents: number; priceListId?: never }
+) &
+  ManualPriceApprovalFields
 
-export type ApplyItemDiscountPayload =
+export type ApplyItemDiscountPayload = (
   | { type: 'amount'; amountCents: number; title?: string }
   | { type: 'percentage'; percent: number; title?: string }
+) &
+  ManualPriceApprovalFields
 
 export type GlobalDiscountStrategy = 'replace' | 'skip'
 
-export type ApplyGlobalDiscountPayload =
+export type ApplyGlobalDiscountPayload = (
   | {
       type: 'amount'
       amountCents: number
@@ -879,6 +909,8 @@ export type ApplyGlobalDiscountPayload =
       discountTitle?: string
       strategy?: GlobalDiscountStrategy
     }
+) &
+  ManualPriceApprovalFields
 
 interface GlobalDiscountSkippedItem {
   itemId: string

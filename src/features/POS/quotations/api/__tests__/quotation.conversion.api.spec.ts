@@ -166,6 +166,19 @@ describe('quotationApi.convertToSale — POST /quotations/:id/convert-to-sale', 
     })
   })
 
+  // Handoff 44 §4.2: the approved re-send carries `{ reason, approval }` with the SAME key.
+  it('posts the optional { reason, approval } body with the same Idempotency-Key', async () => {
+    vi.mocked(http.post).mockResolvedValue({ data: convertBody })
+    const body = { reason: 'Precio pactado en la cotización', approval: { approverUserId: 'mgr-1', pin: '4821' } }
+
+    await quotationApi.convertToSale('q-1', 'key-2', body)
+
+    expect(http.post).toHaveBeenCalledTimes(1)
+    expect(http.post).toHaveBeenCalledWith('/quotations/q-1/convert-to-sale', body, {
+      headers: { 'Idempotency-Key': 'key-2' },
+    })
+  })
+
   it('decodes the converted quotation and the new sale draft', async () => {
     vi.mocked(http.post).mockResolvedValue({ data: convertBody })
 

@@ -191,11 +191,12 @@ describe('R1 — the cart adapter owns its boundary', () => {
 describe('R2 — colour resolves through the foundation roles', () => {
   it('declares no raw colour literal', () => {
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}/)
-    for (const { property, value } of allDeclarations(css)) {
-      expect(`${property}:${value}`).not.toMatch(/\brgba?\(/i)
-      expect(`${property}:${value}`).not.toMatch(/\bhsla?\(/i)
-      expect(`${property}:${value}`).not.toMatch(/\boklch\(/i)
-      expect(`${property}:${value}`).not.toMatch(/\b(?:white|black)\b/i)
+    // T4a: check the values only (`white-space: nowrap` is not a colour).
+    for (const { value } of allDeclarations(css)) {
+      expect(value).not.toMatch(/\brgba?\(/i)
+      expect(value).not.toMatch(/\bhsla?\(/i)
+      expect(value).not.toMatch(/\boklch\(/i)
+      expect(value).not.toMatch(/\b(?:white|black)\b/i)
     }
   })
 
@@ -225,12 +226,15 @@ describe('R2 — colour resolves through the foundation roles', () => {
 // ── R3 — the cart panel is the single bounded 12px surface ──────────────────
 
 describe('R3 — the composition root is the sole cart surface', () => {
-  it('owns the 12px card surface and never forces a fixed min-height', () => {
+  // T4a (S1): the cart is a full-height, edge-to-edge column; the workspace pane
+  // draws its left hairline, so the root no longer draws a 12px card.
+  it('owns the surface as a full-height column without a card and never forces a fixed min-height', () => {
     const surface = exactRule(css, `.${root}`)!
     expect(surface, 'the composition root needs an owned surface rule').toBeDefined()
     expect(surface.style.getPropertyValue('background-color').trim()).toBe('var(--hf-surface)')
-    expect(surface.style.getPropertyValue('border-color').trim()).toBe('var(--hf-border)')
-    expect(surface.style.getPropertyValue('border-radius').trim()).toBe('var(--hf-radius-card)')
+    expect(surface.style.getPropertyValue('flex-direction').trim()).toBe('column')
+    expect(isZero(surface.style.getPropertyValue('border-width').trim())).toBe(true)
+    expect(isZero(surface.style.getPropertyValue('border-radius').trim())).toBe(true)
     expect(surface.style.getPropertyValue('overflow').trim()).toBe('hidden')
     // A fixed min-height would break a short viewport; the cart fills its pane.
     for (const property of ['min-height', 'height']) {
@@ -250,7 +254,8 @@ describe('R3 — the composition root is the sole cart surface', () => {
 // ── R4 — rows are dividers, not nested rounded cards ────────────────────────
 
 describe('R4 — cart rows read as divider-separated lines', () => {
-  const rowSelector = `.${root} .sales-pos-cart-row`
+  // T4a: the row is the compact line (`.sales-pos-line`).
+  const rowSelector = `.${root} .sales-pos-cart-row.sales-pos-line`
 
   it('removes the nested card box and separates the rows with a divider', () => {
     const row = exactRule(css, rowSelector)!
@@ -260,61 +265,59 @@ describe('R4 — cart rows read as divider-separated lines', () => {
     expect(declared(row, 'border-bottom', 'border-bottom-color')).toContain('var(--hf-border)')
   })
 
-  it('keeps the row media a bounded square and the line total readable', () => {
-    const media = exactRule(css, `.${root} .sales-pos-cart-row .sales-pos-cart-row-media`)!
-    expect(media, 'the row media needs a bounded size').toBeDefined()
-    expect(remValue(media.style.getPropertyValue('width').trim()) || 3).toBeGreaterThanOrEqual(2.5)
+  it('keeps the line at 48 px (56 px in the sheet) with a readable line total, no thumbnail', () => {
+    // T4a (S2): the 48px thumbnail is gone; the line itself is 3rem tall.
+    expect(exactRule(css, `.${root} .sales-pos-cart-row .sales-pos-cart-row-media`)).toBeUndefined()
+    const main = exactRule(css, `.${root} .sales-pos-line-main`)!
+    expect(main).toBeDefined()
+    expect(main.style.getPropertyValue('min-height').trim()).toBe('calc(3rem - 1px)')
+    const sheet = exactRule(css, `.${root} .sales-pos-line-sheet .sales-pos-line-main`)!
+    expect(sheet.style.getPropertyValue('min-height').trim()).toBe('calc(3.5rem - 1px)')
 
     const line = exactRule(css, `.${root} .sales-pos-cart-row-line`)!
     expect(line, 'the line total needs an owned rule').toBeDefined()
-    expect(remValue(line.style.getPropertyValue('font-size').trim())).toBeGreaterThanOrEqual(0.9375)
+    expect(remValue(line.style.getPropertyValue('font-size').trim())).toBeGreaterThanOrEqual(0.875)
   })
 })
 
 // ── R5 — heading, price-list band and cart chrome ───────────────────────────
 
-describe('R5 — heading and price-list band follow the accepted composition', () => {
-  it('styles the heading, its count and the supporting line', () => {
-    expect(componentSources.ActiveSalePanel).toContain('sales-pos-cart-heading')
-    const heading = exactRule(css, `.${root} .sales-pos-cart-heading`)!
-    expect(heading).toBeDefined()
-    expect(heading.style.getPropertyValue('padding').trim()).not.toBe('')
-
-    const title = exactRule(css, `.${root} .sales-pos-cart-title`)!
-    expect(title).toBeDefined()
-    expect(remValue(title.style.getPropertyValue('font-size').trim())).toBeGreaterThanOrEqual(1)
-
-    const count = exactRule(css, `.${root} .sales-pos-cart-count`)!
-    expect(count).toBeDefined()
-    expect(count.style.getPropertyValue('background-color').trim()).toBe('var(--hf-surface-muted)')
-
-    const support = exactRule(css, `.${root} .sales-pos-cart-support`)!
-    expect(support).toBeDefined()
-    expect(remValue(support.style.getPropertyValue('font-size').trim())).toBeGreaterThanOrEqual(0.75)
+describe('R5 — one-row header follows the accepted composition (T4a S5)', () => {
+  it('styles the one-row header (no «Tu venta» heading band any more)', () => {
+    expect(componentSources.ActiveSalePanel).not.toContain('sales-pos-cart-heading')
+    expect(componentSources.ActiveSalePanel).toContain('sales-pos-cart-bar')
+    const bar = exactRule(css, `.${root} .sales-pos-cart-bar`)!
+    expect(bar).toBeDefined()
+    expect(bar.style.getPropertyValue('display').trim()).toBe('flex')
+    expect(remValue(bar.style.getPropertyValue('min-height').trim())).toBe(3.5)
+    expect(declared(bar, 'border-bottom', 'border-bottom-color')).toContain('var(--hf-border)')
   })
 
-  it('separates the price-list band with a border block', () => {
-    expect(componentSources.ActiveSalePanel).toContain('sales-pos-price-list-band')
-    const band = exactRule(css, `.${root} .sales-pos-price-list-band`)!
-    expect(band).toBeDefined()
-    expect(declared(band, 'border-block', 'border-top-color', 'border-bottom-color')).toContain(
-      'var(--hf-border)',
-    )
-    expect(band.style.getPropertyValue('background-color').trim().startsWith('color-mix(in srgb,')).toBe(
-      true,
-    )
+  // T4g (L13): the phone sheet keeps ONE header row (customer · list · ⋯) so 9 of 10 lines fit at 390.
+  it('keeps the phone sheet header on one row', () => {
+    const sheetBar = exactRule(css, `.${root}.${root}-sheet .sales-pos-cart-bar`)
+    expect(sheetBar?.style.getPropertyValue('flex-wrap').trim() ?? '').not.toBe('wrap')
+    const sheetCustomer = exactRule(css, `.${root}.${root}-sheet .sales-pos-cart-customer`)
+    expect(sheetCustomer?.style.getPropertyValue('flex-basis').trim() ?? '').not.toBe('100%')
+    // The avatar gives its width to the name in the sheet.
+    const avatar = exactRule(css, `.${root}.${root}-sheet .sales-pos-cart-avatar`)
+    expect(avatar?.style.getPropertyValue('display').trim()).toBe('none')
   })
 
-  it('keeps the customer context a divider band, not another rounded card', () => {
-    const summary = exactRule(
-      css,
-      `.${root} .sales-pos-cart-footer .sales-pos-customer-summary`,
-    )!
-    expect(summary, 'the customer summary needs an owned divider rule').toBeDefined()
-    expect(isZero(summary.style.getPropertyValue('border-radius').trim())).toBe(true)
+  it('drops the separate price-list band: the list sits in the header row', () => {
+    expect(componentSources.ActiveSalePanel).not.toContain('sales-pos-price-list-band')
+    expect(exactRule(css, `.${root} .sales-pos-price-list-band`)).toBeUndefined()
+    expect(exactRule(css, `.${root} .sales-pos-price-list-compact`)).toBeDefined()
+  })
+
+  it('keeps the customer a quiet control in the header, not another rounded card', () => {
+    const customer = exactRule(css, `.${root} .sales-pos-cart-customer-button`)!
+    expect(customer).toBeDefined()
+    expect(customer.style.getPropertyValue('border-color').trim()).toBe('transparent')
     expect(['transparent', 'rgba(0, 0, 0, 0)']).toContain(
-      summary.style.getPropertyValue('background-color').trim(),
+      customer.style.getPropertyValue('background-color').trim(),
     )
+    expect(customer.style.getPropertyValue('min-height').trim()).toBe('var(--hf-control-height)')
   })
 })
 
@@ -325,7 +328,8 @@ describe('R6 — the body scrolls and the actions stay available', () => {
     const body = exactRule(css, `.sales-pos-cart-panel.${root} .sales-pos-cart-body`)!
     expect(body).toBeDefined()
     expect(isZero(body.style.getPropertyValue('min-height').trim())).toBe(true)
-    expect(body.style.getPropertyValue('padding-inline').trim()).not.toBe('')
+    // T4a: the compact lines run edge to edge (the line owns its 12px inset).
+    expect(isZero(body.style.getPropertyValue('padding-left').trim())).toBe(true)
 
     const empty = exactRule(css, `.${root} .sales-pos-cart-empty`)!
     expect(empty, 'the empty state must not keep a full-height box').toBeDefined()

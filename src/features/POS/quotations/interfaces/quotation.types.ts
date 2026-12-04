@@ -5,6 +5,7 @@
  * L). They are two different backend contracts.
  */
 
+import type { ManualPriceApprovalFields } from '@/features/POS/sales/interfaces/approval.types'
 import type {
   CANCEL_REASONS,
   QUOTATION_STATUS,
@@ -245,6 +246,12 @@ export interface CreateQuotationFromSaleResponse {
   discardedSaleId: string
   droppedAdjustments: DroppedAdjustment[]
 }
+
+/**
+ * Optional body of POST /quotations/:id/convert-to-sale (handoff 44 §4.2): only the manager-approved
+ * re-send carries it, with the SAME Idempotency-Key. Never stored.
+ */
+export type ConvertQuotationToSalePayload = ManualPriceApprovalFields
 
 /** 201 of POST /quotations/:id/convert-to-sale: open the POS with `sale.id`. */
 export interface ConvertQuotationToSaleResponse {

@@ -16,17 +16,30 @@
  * On a rejection, `failure` holds the decoded code (`decodeQuotationConversionError`) and the
  * detail is refreshed (it may have been converted by someone else meanwhile); copy for the UI comes
  * from `conversionFailureCopy`.
+ *
+ * Manager approval (handoff 44 §4.2, odd pos-sale-ux-redesign T4h2): `422 APPROVAL_REQUIRED` is not a
+ * failure. `approvalRequest` holds its numbers (and the empty original body) for ManagerApprovalDialog,
+ * and `convertWithApproval({ reason, approval })` re-sends ONCE with the SAME Idempotency-Key. An
+ * approval error is re-thrown for the dialog to explain; any other error closes the step and lands
+ * in `failure`. Nothing is retried automatically and the PIN is never kept here.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useRouter } from 'vue-router'
 import { quotationQueryKeys, saleQueryKeys } from '@/core/shared/constants/query-keys'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { POS_ACTIVE_TAB_STORAGE_KEY } from '@/features/POS/sales/constants/sale.constants'
 import { rememberSuppressedPromotions } from '@/features/POS/sales/composables/useSuppressedPromotions'
+import {
+  isApprovalFlowError,
+  readApprovalRequired,
+} from '@/features/POS/sales/components/approval/managerApproval'
+import type { ApprovalRequiredDetails } from '@/features/POS/sales/interfaces/approval.types'
 import type { Sale } from '@/features/POS/sales/interfaces/sale.types'
 import { quotationApi } from '../api/quotation.api'
 import type {
+  ConvertQuotationToSalePayload,
+  ConvertQuotationToSaleResponse,
   QuotationConversionFailure,
   QuotationResponseDto,
   UnavailableLine,
@@ -170,9 +183,18 @@ export function useConvertQuotationToSale() {
 
   const pending = ref(false)
   const failure = ref<QuotationConversionFailure | null>(null)
+  /** §4.2: what the manager must approve, plus the original (empty) body the dialog re-sends. */
+  const approvalRequest = shallowRef<{ details: ApprovalRequiredDetails; body: object } | null>(null)
+  // The attempt waiting for approval: its quotation and Idempotency-Key (reused on the re-send).
+  let approvalAttempt: { quotationId: string; idempotencyKey: string } | null = null
 
   function reset(): void {
     failure.value = null
+  }
+
+  function cancelApproval(): void {
+    approvalRequest.value = null
+    approvalAttempt = null
   }
 
   /** Resolves `true` when the sale draft was created and the POS was opened. */
@@ -180,19 +202,66 @@ export function useConvertQuotationToSale() {
     if (pending.value) return false
     pending.value = true
     failure.value = null
+    cancelApproval()
     const detailKey = quotationQueryKeys.detail(tenantId.value, quotationId)
-    let response: Awaited<ReturnType<typeof quotationApi.convertToSale>>
+    // One key per attempt: the backend turns a double conversion into
+    // QUOTATION_ALREADY_CONVERTED, so a new press never creates a second sale.
+    const idempotencyKey = crypto.randomUUID()
+    let response: ConvertQuotationToSaleResponse
     try {
-      // One key per attempt: the backend turns a double conversion into
-      // QUOTATION_ALREADY_CONVERTED, so a new press never creates a second sale.
-      response = await quotationApi.convertToSale(quotationId, crypto.randomUUID())
+      response = await quotationApi.convertToSale(quotationId, idempotencyKey)
     } catch (error) {
+      pending.value = false
+      const details = readApprovalRequired(error)
+      if (details) {
+        // Nothing was created and the quotation stays DRAFT/SENT: ask for the manager.
+        approvalAttempt = { quotationId, idempotencyKey }
+        approvalRequest.value = { details, body: {} }
+        return false
+      }
       failure.value = decodeQuotationConversionError(error)
       void queryClient.invalidateQueries({ queryKey: detailKey })
-      pending.value = false
       return false
     }
 
+    return await openConvertedSale(quotationId, response)
+  }
+
+  /**
+   * The manager dialog's one re-send: `{ reason, approval }` with the SAME Idempotency-Key.
+   * Rejects for the dialog on an approval error; any other error closes the step into `failure`.
+   */
+  async function convertWithApproval(body: object): Promise<boolean> {
+    const attempt = approvalAttempt
+    if (!attempt || pending.value) throw new Error('No conversion waiting for approval')
+    pending.value = true
+    const detailKey = quotationQueryKeys.detail(tenantId.value, attempt.quotationId)
+    let response: ConvertQuotationToSaleResponse
+    try {
+      response = await quotationApi.convertToSale(
+        attempt.quotationId,
+        attempt.idempotencyKey,
+        body as ConvertQuotationToSalePayload,
+      )
+    } catch (error) {
+      pending.value = false
+      if (!isApprovalFlowError(error)) {
+        cancelApproval()
+        failure.value = decodeQuotationConversionError(error)
+        void queryClient.invalidateQueries({ queryKey: detailKey })
+      }
+      throw error
+    }
+    cancelApproval()
+    return await openConvertedSale(attempt.quotationId, response)
+  }
+
+  async function openConvertedSale(
+    quotationId: string,
+    response: ConvertQuotationToSaleResponse,
+  ): Promise<boolean> {
+    pending.value = true
+    const detailKey = quotationQueryKeys.detail(tenantId.value, quotationId)
     queryClient.setQueryData(detailKey, response.quotation)
     void queryClient.invalidateQueries({ queryKey: quotationQueryKeys.list(tenantId.value) })
     void queryClient.invalidateQueries({ queryKey: detailKey })
@@ -217,5 +286,8 @@ export function useConvertQuotationToSale() {
     isPending: computed(() => pending.value),
     failure,
     reset,
+    approvalRequest,
+    convertWithApproval,
+    cancelApproval,
   }
 }

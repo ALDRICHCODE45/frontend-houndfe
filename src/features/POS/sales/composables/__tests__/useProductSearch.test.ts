@@ -513,4 +513,83 @@ describe('useProductSearch', () => {
       )
     })
   })
+
+  // T4j (handoff 45): server-side «Con existencias» + categoryCounts.
+  describe('T4j — inStock and categoryCounts from GET /sales/pos-catalog', () => {
+    const page = (extra: Record<string, unknown> = {}) =>
+      ({ items: [], total: 0, limit: 36, offset: 0, ...extra }) as PosCatalogResponse
+
+    it('sends inStock: true only while inStockOnly is on (and refetches: the key includes it)', async () => {
+      vi.mocked(saleApi.searchPosCatalog).mockResolvedValue(page())
+      const { result } = mountComposable(() => useProductSearch())
+
+      await vi.waitFor(() => expect(saleApi.searchPosCatalog).toHaveBeenCalled())
+      for (const [params] of vi.mocked(saleApi.searchPosCatalog).mock.calls) {
+        expect(params).not.toHaveProperty('inStock')
+      }
+
+      vi.mocked(saleApi.searchPosCatalog).mockClear()
+      result.inStockOnly.value = true
+      await vi.waitFor(() =>
+        expect(saleApi.searchPosCatalog).toHaveBeenCalledWith(
+          expect.objectContaining({ q: undefined, limit: 36, offset: 0, inStock: true }),
+        ),
+      )
+    })
+
+    it('reads category counts from categoryCounts of the same response', async () => {
+      vi.mocked(saleApi.searchPosCatalog).mockResolvedValue(
+        page({
+          total: 12,
+          categoryCounts: [
+            { categoryId: 'cat-a', name: 'Accesorios', count: 3 },
+            { categoryId: 'cat-p', name: 'Perro', count: 8 },
+          ],
+        }),
+      )
+      const { result } = mountComposable(() => useProductSearch())
+
+      await vi.waitFor(() =>
+        expect(result.categories.value).toEqual([
+          { id: 'cat-p', name: 'Perro', count: 8 },
+          { id: 'cat-a', name: 'Accesorios', count: 3 },
+        ]),
+      )
+    })
+
+    it('no longer runs the separate 50-item tally query', async () => {
+      vi.mocked(saleApi.searchPosCatalog).mockResolvedValue(page())
+      mountComposable(() => useProductSearch())
+      await vi.waitFor(() => expect(saleApi.searchPosCatalog).toHaveBeenCalled())
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      for (const [params] of vi.mocked(saleApi.searchPosCatalog).mock.calls) {
+        expect(params.limit).not.toBe(50)
+      }
+      // Idle: the main, «Todas» and catalog-size queries share one key → one request.
+      expect(saleApi.searchPosCatalog).toHaveBeenCalledTimes(1)
+    })
+
+    it('total comes from the server; «Todas las categorías» uses the server total without the category', async () => {
+      vi.mocked(saleApi.searchPosCatalog).mockImplementation(async (params) =>
+        page(params.categoryId ? { total: 4 } : { total: 30 }),
+      )
+      const { result } = mountComposable(() => useProductSearch())
+      await vi.waitFor(() => {
+        expect(result.total.value).toBe(30)
+        expect(result.allCategoriesTotal.value).toBe(30)
+        expect(result.totalUnfiltered.value).toBe(30)
+      })
+
+      result.categoryId.value = 'cat-a'
+      await vi.waitFor(() => expect(result.total.value).toBe(4))
+      expect(result.allCategoriesTotal.value).toBe(30)
+    })
+
+    it('an old response without categoryCounts yields no chips instead of crashing', async () => {
+      vi.mocked(saleApi.searchPosCatalog).mockResolvedValue(page({ total: 3 }))
+      const { result } = mountComposable(() => useProductSearch())
+      await vi.waitFor(() => expect(result.total.value).toBe(3))
+      expect(result.categories.value).toEqual([])
+    })
+  })
 })

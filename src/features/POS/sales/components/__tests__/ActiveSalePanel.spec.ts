@@ -212,15 +212,16 @@ describe('ActiveSalePanel customer slot', () => {
   it('renders empty state with Asignar cliente trigger as solid button and opens slideover event', async () => {
     const wrapper = mountPanel(makeDraft())
 
-    expect(wrapper.text()).toContain('Sin asignar')
-    const assignButton = wrapper.get('[data-testid="assign-customer-trigger"]')
+    // T4a (S5): the customer is the first control of the one-row cart header.
+    const assignButton = wrapper.get('[data-testid="cart-header"] [data-testid="assign-customer-trigger"]')
+    expect(assignButton.text()).toContain('Venta sin cliente')
     expect(assignButton.text()).toContain('Asignar cliente')
 
     await assignButton.trigger('click')
     expect(wrapper.emitted('open-customer-assignment')).toHaveLength(1)
   })
 
-  it('renders assigned customer with inline Cambiar and Quitar link actions', async () => {
+  it('renders the assigned customer as the change control plus a named ✕ to remove', async () => {
     const wrapper = mountPanel(makeDraft({
       customer: { id: 'customer-1', firstName: 'Ada', lastName: 'Lovelace' },
       shippingAddress: {
@@ -245,9 +246,9 @@ describe('ActiveSalePanel customer slot', () => {
     const changeButton = wrapper.get('[data-testid="change-customer-trigger"]')
     const removeButton = wrapper.get('[data-testid="unassign-customer-trigger"]')
     
-    // Should be link-style buttons, not large buttons
-    expect(changeButton.text()).toContain('Cambiar')
-    expect(removeButton.text()).toContain('Quitar')
+    // T4a: the customer itself is the «Cambiar» control; the ✕ removes, both named.
+    expect(changeButton.attributes('aria-label')).toBe('Cliente: Ada Lovelace. Cambiar cliente')
+    expect(removeButton.attributes('aria-label')).toBe('Quitar cliente Ada Lovelace')
 
     await changeButton.trigger('click')
     expect(wrapper.emitted('open-customer-assignment')).toHaveLength(1)
@@ -552,48 +553,32 @@ describe('ActiveSalePanel — PriceListSelector wiring (pos-price-list-tiers)', 
 
 // ── Phase 14b — Cart header compaction + toolbar ────────────────────────────
 
-describe('ActiveSalePanel — Phase 14b header compaction', () => {
-  it('header contains UTabs and PriceListSelector, no trash or ellipsis buttons', () => {
-    const draft = makeDraft({
+describe('ActiveSalePanel — T4a one-row header (replaces Phase 14b compaction)', () => {
+  const oneItem = () =>
+    makeDraft({
       items: [{ id: 'item-1', productId: 'prod-1', variantId: null, productName: 'A', variantName: null, quantity: 1, unitPriceCents: 1000, unitPriceCurrency: 'MXN' }],
     })
-    const wrapper = mountPanel(draft)
+
+  it('header contains the customer, the PriceListSelector and the ⋯ sale menu', () => {
+    const wrapper = mountPanel(oneItem())
 
     const header = wrapper.find('[data-testid="cart-header"]')
     expect(header.exists()).toBe(true)
-
-    // Header should contain PriceListSelector stub
     expect(header.html()).toContain('price-list-selector-stub')
-
-    // No trash or ellipsis buttons in the header
-    // The trash/ellipsis actions have moved to a footer toolbar
-    expect(header.text()).not.toContain('Vaciar venta')
-    expect(header.text()).not.toContain('i-lucide-trash-2')
+    expect(header.find('[data-testid="assign-customer-trigger"]').exists()).toBe(true)
+    expect(header.find('[data-testid="sale-options-trigger"]').exists()).toBe(true)
   })
 
-  it('renders cart-actions-toolbar at the bottom of the cart before totals', () => {
-    const draft = makeDraft({
-      items: [{ id: 'item-1', productId: 'prod-1', variantId: null, productName: 'A', variantName: null, quantity: 1, unitPriceCents: 1000, unitPriceCurrency: 'MXN' }],
-    })
-    const wrapper = mountPanel(draft)
+  it('has no separate heading band or toolbar: the lines sit right under the header', () => {
+    const wrapper = mountPanel(oneItem())
 
-    const toolbar = wrapper.find('[data-testid="cart-actions-toolbar"]')
-    expect(toolbar.exists()).toBe(true)
-
-    // Toolbar should come before the totals footer in DOM order
-    const footerNode = wrapper.find('[data-testid="sale-totals-footer-stub"]').element
-    const toolbarNode = toolbar.element
-    expect(toolbarNode.compareDocumentPosition(footerNode) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  })
-
-  it('toolbar contains a More dropdown with clear items and close tab actions', () => {
-    const draft = makeDraft({
-      items: [{ id: 'item-1', productId: 'prod-1', variantId: null, productName: 'A', variantName: null, quantity: 1, unitPriceCents: 1000, unitPriceCurrency: 'MXN' }],
-    })
-    const wrapper = mountPanel(draft)
-
-    const toolbar = wrapper.find('[data-testid="cart-actions-toolbar"]')
-    expect(toolbar.exists()).toBe(true)
+    expect(wrapper.find('[data-testid="cart-heading"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="cart-actions-toolbar"]').exists()).toBe(false)
+    const header = wrapper.get('[data-testid="cart-header"]').element
+    const body = wrapper.get('[data-testid="cart-body"]').element
+    const footer = wrapper.get('[data-testid="sale-totals-footer-stub"]').element
+    expect(header.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(body.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
 
@@ -616,19 +601,19 @@ describe('ActiveSalePanel — mobileSheet presentation (work unit C)', () => {
       ],
     })
 
-  it('hides the redundant Venta/Pedido type toggle in the mobile sheet but keeps the price-list selector', () => {
+  it('uses the same one-row header in the mobile sheet, with the price-list selector', () => {
     const wrapper = mountPanel(oneItemDraft(), false, {}, true)
 
     expect(wrapper.find('[data-testid="cart-type-toggle"]').exists()).toBe(false)
     // Price-list selection stays visible/readable inside the sheet.
-    expect(wrapper.find('[data-testid="price-list-selector-stub"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="cart-header"] [data-testid="price-list-selector-stub"]').exists()).toBe(true)
   })
 
-  it('keeps the type toggle and price-list selector with desktop defaults (no mobileSheet)', () => {
+  it('keeps the price-list selector in the header on desktop (no mobileSheet)', () => {
     const wrapper = mountPanel(oneItemDraft())
 
-    expect(wrapper.find('[data-testid="cart-type-toggle"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="price-list-selector-stub"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="cart-type-toggle"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="cart-header"] [data-testid="price-list-selector-stub"]').exists()).toBe(true)
   })
 
   it('forwards mobileSheet down to SaleItemRow rows (and stays falsy on desktop)', () => {

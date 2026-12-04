@@ -1,0 +1,346 @@
+<script setup lang="ts">
+/**
+ * ManagerApprovalDialog — the manager step of a manual price or discount (handoff 44 §4, T4h1, S8/S11).
+ *
+ * Opened by the caller when its change answers `422 APPROVAL_REQUIRED`. It shows what needs approval
+ * (kind, requested reduction vs. the threshold, reference price), who approves, the approver's PIN and
+ * the reason (required). «Autorizar y aplicar» re-sends the SAME original body plus the top-level
+ * `reason` and `approval: { approverUserId, pin }` exactly once per click (handoff 44 §4 «UI flow»);
+ * an error is explained inline and nothing is retried automatically.
+ *
+ * Security (risk item 2): the PIN lives only in a local ref and in the one body built at send time.
+ * The ref is cleared as soon as the body is built and on close; the body's PIN is blanked and the
+ * axios error's serialized request dropped once the request ends. Never logged, emitted, stored,
+ * put in a URL, a query key or a toast.
+ */
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { useAuthStore } from '@/features/auth/stores/useAuthStore'
+import { loadApprovers } from '../../api/approval.api'
+import type { ApprovalRequiredDetails, ApproverOption, ApproversSource } from '../../interfaces/approval.types'
+import { hasSalesEntryToken } from '../../utils/salesEntryPortal'
+import {
+  APPROVAL_GENERIC_ERROR,
+  REASON_MAX,
+  approvalErrorMessage,
+  approverAvailability,
+  describeApprovalRequest,
+  isValidPin,
+  isValidReason,
+  readApprovalError,
+  sanitizePinInput,
+  scrubApprovalRequest,
+  withApproval,
+} from './managerApproval'
+
+const props = defineProps<{
+  open: boolean
+  details: ApprovalRequiredDetails
+  /** The original request body, re-sent unchanged plus `reason` and `approval`. */
+  body: object
+  /** Sends one request with the given body (the caller's own submit). */
+  send: (body: object) => Promise<unknown>
+  /** Reason already chosen in the caller (e.g. the price dialog's chip). */
+  initialReason?: string
+  portalClass?: string
+}>()
+
+const emit = defineEmits<{ 'update:open': [value: boolean]; approved: [] }>()
+
+const auth = useAuthStore()
+const uid = useId()
+const pinId = `${uid}-pin`
+const reasonId = `${uid}-reason`
+
+const approvers = ref<ApproverOption[]>([])
+const source = ref<ApproversSource>('approvers')
+const loadState = ref<'idle' | 'loading' | 'error' | 'ready'>('idle')
+const selectedId = ref('')
+const pin = ref('')
+const reason = ref('')
+const errorText = ref<string | null>(null)
+const submitting = ref(false)
+
+const summary = computed(() => describeApprovalRequest(props.details))
+const currentUserId = computed(() => auth.user?.id ?? '')
+const currentUserCanApprove = computed(() => auth.userCan('validate', 'PriceOverride'))
+
+const rows = computed(() =>
+  approvers.value.map((option) => ({
+    ...option,
+    ...approverAvailability(option),
+    isMe: option.id === currentUserId.value,
+  })),
+)
+const selected = computed(() => rows.value.find((row) => row.id === selectedId.value && row.selectable) ?? null)
+
+const reasonValid = computed(() => isValidReason(reason.value))
+const canSubmit = computed(
+  () => !submitting.value && selected.value !== null && isValidPin(pin.value) && reasonValid.value,
+)
+const reasonError = computed(() =>
+  reason.value.length > 0 && !reasonValid.value ? `Escribe de 3 a ${REASON_MAX} caracteres.` : undefined,
+)
+
+const modalUi = computed(() => {
+  if (!props.portalClass) return undefined
+  const content = hasSalesEntryToken(props.portalClass) ? `${props.portalClass} sales-pos-checkout` : props.portalClass
+  return { content }
+})
+
+const modalContent = {
+  class: [
+    'sm:max-w-lg',
+    'max-sm:left-0 max-sm:top-auto max-sm:bottom-0 max-sm:translate-x-0 max-sm:translate-y-0',
+    'max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none max-sm:max-h-[90dvh]',
+  ].join(' '),
+}
+
+async function fetchApprovers() {
+  loadState.value = 'loading'
+  try {
+    const result = await loadApprovers()
+    let list = result.approvers
+    const me = auth.user
+    // Fallback list: the backend does not filter it; the current user may approve only with the permission.
+    if (result.source === 'assignable' && me && currentUserCanApprove.value && !list.some((row) => row.id === me.id)) {
+      list = [{ id: me.id, name: me.name, hasPin: null, lockedUntil: null }, ...list]
+    }
+    approvers.value = list
+    source.value = result.source
+    loadState.value = 'ready'
+    const mine = rows.value.find((row) => row.isMe && row.selectable)
+    const mayPreselectMe = result.source === 'approvers' || currentUserCanApprove.value
+    selectedId.value = mine && mayPreselectMe ? mine.id : ''
+  } catch {
+    loadState.value = 'error'
+  }
+}
+
+function selectApprover(id: string) {
+  const row = rows.value.find((candidate) => candidate.id === id)
+  if (!row?.selectable) return
+  selectedId.value = id
+  errorText.value = null
+}
+
+function onPin(value: string | number | null | undefined) {
+  pin.value = sanitizePinInput(String(value ?? ''))
+  void nextTick(() => {
+    const el = document.getElementById(pinId) as HTMLInputElement | null
+    if (el && el.value !== pin.value) el.value = pin.value
+  })
+}
+
+function clearPin() {
+  pin.value = ''
+  const el = typeof document !== 'undefined' ? (document.getElementById(pinId) as HTMLInputElement | null) : null
+  if (el) el.value = ''
+}
+
+/** Reflect what the backend just told about the approver, so the picker does not offer it again. */
+function markApprover(id: string, patch: Partial<ApproverOption>) {
+  approvers.value = approvers.value.map((row) => (row.id === id ? { ...row, ...patch } : row))
+  if (!rows.value.find((row) => row.id === id)?.selectable) selectedId.value = ''
+}
+
+async function submit() {
+  if (!canSubmit.value || !selected.value) return
+  submitting.value = true
+  errorText.value = null
+  const approver = selected.value
+  const body = withApproval(props.body, reason.value, { approverUserId: approver.id, pin: pin.value })
+  clearPin()
+  try {
+    await props.send(body)
+    emit('approved')
+    emit('update:open', false)
+  } catch (error) {
+    scrubApprovalRequest(body, error)
+    const parsed = readApprovalError(error)
+    errorText.value = parsed ? approvalErrorMessage(parsed, { approverName: approver.name }) : APPROVAL_GENERIC_ERROR
+    if (parsed?.code === 'APPROVAL_PIN_LOCKED') markApprover(approver.id, { lockedUntil: parsed.unlockAt })
+    if (parsed?.code === 'APPROVAL_PIN_NOT_SET') markApprover(approver.id, { hasPin: false })
+    await nextTick()
+    const focusTarget = parsed?.code === 'APPROVAL_REASON_REQUIRED' ? reasonId : pinId
+    document.getElementById(focusTarget)?.focus()
+  } finally {
+    scrubApprovalRequest(body)
+    submitting.value = false
+  }
+}
+
+// Security verify F2: with a request in flight the dialog cannot vanish (Cancel, ✕, Esc and an
+// outside click are all ignored until the request ends).
+const modalClose = computed(() => (submitting.value ? { disabled: true } : true))
+
+function close() {
+  if (submitting.value) return
+  clearPin()
+  emit('update:open', false)
+}
+
+function onOpenChange(value: boolean) {
+  if (!value) close()
+}
+
+watch(
+  () => props.open,
+  (isOpen) => {
+    clearPin()
+    if (!isOpen) return
+    reason.value = props.initialReason ?? ''
+    errorText.value = null
+    submitting.value = false
+    selectedId.value = ''
+    void fetchApprovers()
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(clearPin)
+</script>
+
+<template>
+  <UModal
+    :open="open"
+    title="Autorización de gerente"
+    description="Este cambio baja el precio más de lo que se permite sin autorización."
+    :content="modalContent"
+    :ui="modalUi"
+    :dismissible="!submitting"
+    :close="modalClose"
+    @update:open="onOpenChange"
+  >
+    <template #body>
+      <div class="space-y-4 sales-pos-checkout-window" data-testid="manager-approval">
+        <section
+          class="space-y-1 rounded-sm bg-(--hf-page) px-3 py-2.5 text-[13px]"
+          data-testid="approval-summary"
+          aria-label="Qué necesita autorización"
+        >
+          <p class="flex items-baseline justify-between gap-2">
+            <span class="text-(--hf-muted)">{{ summary.kindLabel }}</span>
+            <span class="font-semibold tabular-nums text-(--hf-heading)">Baja {{ summary.reduction }}</span>
+          </p>
+          <p class="flex items-baseline justify-between gap-2">
+            <span class="text-(--hf-muted)">Sin autorización se permite hasta</span>
+            <span class="tabular-nums text-(--hf-ink)">{{ summary.threshold }}</span>
+          </p>
+          <p class="flex items-baseline justify-between gap-2">
+            <span class="text-(--hf-muted)">Precio de referencia (lista de la venta)</span>
+            <span class="tabular-nums text-(--hf-ink)">{{ summary.reference }}</span>
+          </p>
+          <p v-if="summary.linesNote" class="text-(--hf-muted)">{{ summary.linesNote }}</p>
+        </section>
+
+        <fieldset class="space-y-2">
+          <legend :id="`${uid}-approver`" class="mb-2 text-[13px] font-semibold text-(--hf-ink)">Quién autoriza</legend>
+
+          <p v-if="loadState === 'loading'" class="text-sm text-(--hf-muted)" role="status">Cargando quién puede autorizar…</p>
+
+          <div v-else-if="loadState === 'error'" class="space-y-2">
+            <UAlert color="error" variant="soft" description="No se pudo cargar quién puede autorizar." />
+            <UButton type="button" variant="soft" label="Reintentar" @click="fetchApprovers" />
+          </div>
+
+          <p v-else-if="loadState === 'ready' && rows.length === 0" class="text-sm text-(--hf-muted)" data-testid="approvers-empty">
+            No hay nadie en esta sucursal que pueda autorizar precios. Pide que den a un gerente el permiso «Autorizar
+            precios y descuentos manuales».
+          </p>
+
+          <div
+            v-else-if="loadState === 'ready'"
+            class="overflow-hidden rounded-xl border border-(--hf-border)"
+            role="group"
+            :aria-labelledby="`${uid}-approver`"
+          >
+            <button
+              v-for="row in rows"
+              :key="row.id"
+              type="button"
+              :data-testid="`approver-${row.id}`"
+              :aria-pressed="row.id === selectedId && row.selectable ? 'true' : 'false'"
+              :disabled="!row.selectable"
+              class="grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto_24px] items-center gap-3 border-b border-(--hf-border) px-3.5 py-2 text-left last:border-b-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--hf-focus)"
+              :class="
+                !row.selectable
+                  ? 'cursor-not-allowed bg-(--hf-page)'
+                  : row.id === selectedId
+                    ? 'bg-(--hf-active-soft) shadow-[inset_0_0_0_1px_var(--hf-active)]'
+                    : 'bg-(--hf-surface) hover:bg-(--hf-surface-muted)/45'
+              "
+              @click="selectApprover(row.id)"
+            >
+              <span
+                class="truncate text-sm"
+                :class="row.selectable ? (row.id === selectedId ? 'font-semibold text-(--hf-heading)' : 'font-medium text-(--hf-ink)') : 'font-medium text-(--hf-muted)'"
+              >{{ row.name }}<template v-if="row.isMe"> (tú)</template></span>
+              <span class="text-xs text-(--hf-muted)">{{ row.note ?? '' }}</span>
+              <span class="inline-flex size-6 items-center justify-center text-(--hf-active)">
+                <UIcon v-if="row.id === selectedId && row.selectable" name="i-lucide-check" class="size-5" aria-hidden="true" />
+              </span>
+            </button>
+          </div>
+
+          <p v-if="loadState === 'ready' && source === 'assignable'" class="text-xs text-(--hf-muted)">
+            Solo puede aprobar quien tiene permiso para autorizar precios.
+          </p>
+        </fieldset>
+
+        <UFormField :label="selected ? `PIN de ${selected.name}` : 'PIN del gerente'" :ui="{ label: 'text-[13px] font-semibold' }">
+          <UInput
+            :id="pinId"
+            :model-value="pin"
+            data-testid="approval-pin"
+            type="password"
+            inputmode="numeric"
+            pattern="[0-9]*"
+            autocomplete="off"
+            maxlength="6"
+            placeholder="4 a 6 dígitos"
+            class="w-full"
+            @update:model-value="onPin"
+            @keydown.enter.prevent="submit"
+          />
+        </UFormField>
+
+        <UFormField label="Motivo (obligatorio)" :error="reasonError" :ui="{ label: 'text-[13px] font-semibold' }">
+          <UInput
+            :id="reasonId"
+            v-model="reason"
+            data-testid="approval-reason"
+            :maxlength="REASON_MAX"
+            placeholder="Por qué se cambia el precio"
+            class="w-full"
+            @keydown.enter.prevent="submit"
+          />
+        </UFormField>
+
+        <UAlert v-if="errorText" color="error" variant="soft" :description="errorText" data-testid="approval-error" role="alert" />
+      </div>
+    </template>
+
+    <template #footer>
+      <div class="flex w-full items-center justify-end gap-2">
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          label="Cancelar"
+          :disabled="submitting"
+          class="justify-center max-sm:min-h-12 max-sm:flex-1"
+          @click="close"
+        />
+        <UButton
+          type="button"
+          color="primary"
+          label="Autorizar y aplicar"
+          :loading="submitting"
+          :disabled="!canSubmit"
+          class="justify-center max-sm:min-h-12 max-sm:flex-1"
+          @click="submit"
+        />
+      </div>
+    </template>
+  </UModal>
+</template>

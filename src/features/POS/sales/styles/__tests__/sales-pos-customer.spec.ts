@@ -387,16 +387,18 @@ describe('CSS-R6 — the sale token is the only gate', () => {
     ]) {
       expect(sheetSource, hook).toContain(hook)
     }
+    // T4a (S5): the customer moved into the one-row cart header; the panel keeps
+    // the state/name/address hooks and the header control replaces the summary slot.
     for (const hook of [
-      'sales-pos-customer-summary',
-      'sales-pos-customer-trigger',
-      'sales-pos-customer-label',
-      'sales-pos-customer-value',
+      'sales-pos-customer-state',
       'sales-pos-customer-name',
       'sales-pos-customer-address',
-      'sales-pos-customer-action',
+      'sales-pos-cart-customer-button',
     ]) {
       expect(panelSource, hook).toContain(hook)
+    }
+    for (const hook of ['sales-pos-customer-summary', 'sales-pos-customer-trigger']) {
+      expect(panelSource).not.toContain(hook)
     }
   })
 })

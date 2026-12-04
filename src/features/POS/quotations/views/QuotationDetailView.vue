@@ -41,6 +41,7 @@ import QuotationProgressStepper from '../components/QuotationProgressStepper.vue
 import QuotationCustomerCard from '../components/QuotationCustomerCard.vue'
 import QuotationPromotionCard from '../components/QuotationPromotionCard.vue'
 import QuotationConvertDialog from '../components/QuotationConvertDialog.vue'
+import ManagerApprovalDialog from '@/features/POS/sales/components/approval/ManagerApprovalDialog.vue'
 import {
   canConvertQuotation,
   useConvertQuotationToSale,
@@ -792,6 +793,18 @@ async function handleConvertConfirm(): Promise<void> {
   if (ok) isConvertDialogOpen.value = false
 }
 
+// T4h2 (handoff 44 §4.2): lines over the manager threshold answer 422 APPROVAL_REQUIRED; the manager
+// step re-sends once with the same Idempotency-Key. Errors stay inside the dialog; nothing retries.
+async function sendConvertApproval(body: object): Promise<boolean> {
+  const ok = await conversion.convertWithApproval(body)
+  if (ok) isConvertDialogOpen.value = false
+  return ok
+}
+
+function onConvertApprovalOpen(open: boolean): void {
+  if (!open) conversion.cancelApproval()
+}
+
 // odd T3b — «Ver venta» by the sale's live status (DRAFT → POS if it is mine, else a notice).
 const saleOpener = useOpenQuotationSale()
 const showSaleLink = computed(() => !!quotation.value && hasSaleLink(quotation.value))
@@ -1498,6 +1511,17 @@ function onHeaderAction(key: string): void {
             @confirm="handleConvertConfirm"
             @close="closeConvertDialog"
             @view-sale="viewRejectedSale"
+          />
+
+          <!-- T4h2 (handoff 44 §4.2): manager approval of the conversion. -->
+          <ManagerApprovalDialog
+            v-if="conversion.approvalRequest.value"
+            :open="true"
+            :details="conversion.approvalRequest.value.details"
+            :body="conversion.approvalRequest.value.body"
+            :send="sendConvertApproval"
+            portal-class="quotations-workspace-portal"
+            @update:open="onConvertApprovalOpen"
           />
 
           <!-- Product search slideover — opens from the right, contains the

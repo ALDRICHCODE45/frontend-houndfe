@@ -93,6 +93,31 @@ describe('ProductSearchResults.vue', () => {
     expect(state.text()).toContain('Ningún resultado')
   })
 
+  // T4e S3/S4: with an active category or «Con existencias», an empty result says so and offers
+  // one clear way out («Quitar filtros»); the search text is the panel's, it is never cleared here.
+  it('shows «Quitar filtros» on an empty filtered result and emits clear-filters', async () => {
+    const wrapper = mount(ProductSearchResults, {
+      props: { items: [], isLoading: false, isEmpty: true, hasQuery: false, filtersActive: true },
+    })
+
+    const state = wrapper.get('.hf-empty-state')
+    expect(state.attributes('data-kind')).toBe('no-match')
+    expect(state.text()).toContain('Ningún producto con estos filtros')
+    const clear = wrapper.get('[data-testid="catalog-clear-filters"]')
+    expect(clear.text()).toContain('Quitar filtros')
+    await clear.trigger('click')
+    expect(wrapper.emitted('clear-filters')).toHaveLength(1)
+  })
+
+  it('keeps the plain no-match state (no filter action) when only the search finds nothing', () => {
+    const wrapper = mount(ProductSearchResults, {
+      props: { items: [], isLoading: false, isEmpty: true, hasQuery: true, filtersActive: false },
+    })
+
+    expect(wrapper.find('[data-testid="catalog-clear-filters"]').exists()).toBe(false)
+    expect(wrapper.get('.hf-empty-state').text()).toContain('Ningún resultado')
+  })
+
   it('shows the error state with Reintentar instead of the empty design', async () => {
     const wrapper = mount(ProductSearchResults, {
       props: { items: [], isLoading: false, isEmpty: true, hasQuery: false, isError: true },

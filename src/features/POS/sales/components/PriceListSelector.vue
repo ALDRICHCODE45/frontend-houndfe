@@ -64,6 +64,12 @@ const props = defineProps<{
    * original presentation and behavior.
    */
   portalClass?: string
+  /**
+   * T4a (POS cart header, one row): no visible «Lista:» caption, a narrower
+   * field and an accessible name that carries the active list. Absent keeps the
+   * previous presentation for every other caller (quotations).
+   */
+  compact?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -96,6 +102,10 @@ const menuItems = computed(() => [
 // using PUBLICO (the system default), so we bind to the PUBLICO sentinel.
 const modelValue = computed<string | null>(() =>
   props.activeDraft?.globalPriceListId ?? PUBLICO_SENTINEL,
+)
+
+const activeListLabel = computed(
+  () => menuItems.value.find((item) => item.value === modelValue.value)?.label ?? PUBLICO_LABEL,
 )
 
 // T3: optional, inert unless the caller supplies the marker. The owned checkout
@@ -135,7 +145,11 @@ defineExpose({ handleUpdate })
 </script>
 
 <template>
-  <div class="flex items-center gap-2" data-testid="price-list-selector">
+  <div
+    class="flex items-center gap-2"
+    :class="{ 'sales-pos-price-list-compact': compact }"
+    data-testid="price-list-selector"
+  >
     <!--
       Active-list badge: the label shows only "Lista:" — the active list
       NAME is rendered inside the dropdown itself (PUBLICO or custom list),
@@ -145,6 +159,7 @@ defineExpose({ handleUpdate })
     <div
       data-testid="price-list-active-label"
       class="flex items-center gap-1 text-xs text-muted shrink-0 whitespace-nowrap"
+      :class="{ 'sr-only': compact }"
     >
       <UIcon name="i-lucide-tags" class="size-3.5" />
       <span>Lista:</span>
@@ -162,7 +177,9 @@ defineExpose({ handleUpdate })
       :disabled="isMutating || priceListsQuery.isFetching.value || priceListsQuery.isError.value"
       :loading="priceListsQuery.isFetching.value"
       value-key="value"
-      class="w-[150px]"
+      :class="compact ? 'w-[7.25rem]' : 'w-[150px]'"
+      :aria-label="compact ? `Lista de precios: ${activeListLabel}` : undefined"
+      :title="compact ? 'Lista de precios' : undefined"
       :ui="menuUi"
       data-testid="price-list-menu"
       @update:model-value="handleUpdate"

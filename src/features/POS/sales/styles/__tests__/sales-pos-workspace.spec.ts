@@ -241,33 +241,31 @@ describe('R3 — two-pane desktop keeps a readable cart column', () => {
   const CATALOG_PANE = '.sales-pos-workspace .sales-pos-catalog-pane'
   const WORKSPACE_MAX_PX = 118.75 * 16 // 1900px content bound
 
-  it('bounds the cart to the reference 388px / 420px visible columns', () => {
-    // S8: the accepted reference uses a 388px ordinary desktop cart column and
-    // a 420px column from 1500px. The pane is now a neutral wrapper with no
-    // padding, so the pane width IS the visible cart surface.
+  it('gives the cart a full-height 420 / 460 / 500px column and the workspace no width bound (T4a S1)', () => {
+    // T4a (owner S1: «no debería ser así» on ultrawide): no centred 1900px
+    // column any more; the cart grows in three steps and the rest of the width
+    // goes to catalog columns. The pane width IS the visible cart surface.
     const railSteps = rulesFor(css, CART_PANE, 'width')
       .filter((entry) => entry.minWidthPx !== null)
       .sort((a, b) => (a.minWidthPx ?? 0) - (b.minWidthPx ?? 0))
 
     expect(railSteps.map((step) => [step.minWidthPx, step.value])).toEqual([
-      [UTILITY_BREAKPOINTS.lg! * 16, '24.25rem'],
-      [1500, '26.25rem'],
+      [UTILITY_BREAKPOINTS.lg! * 16, '26.25rem'],
+      [1500, '28.75rem'],
+      [1900, '31.25rem'],
     ])
 
-    // The workspace stays bounded and centered like the reference.
+    // No width bound on the workspace: extra width never becomes gutters.
     const splitMax = rulesFor(css, '.sales-pos-workspace .sales-pos-split', 'max-width')[0]
-    expect(splitMax).toBeDefined()
-    expect(remValue(splitMax!.value) * 16).toBeCloseTo(WORKSPACE_MAX_PX, 0)
+    expect(splitMax?.value).toBe('none')
+    expect(WORKSPACE_MAX_PX).toBe(1900) // the retired bound, kept for the record
 
-    // Bounded on both sides: never a wide takeover, never a narrow rail.
-    const max = rulesFor(css, CART_PANE, 'max-width')[0]
-    const min = rulesFor(css, CART_PANE, 'min-width')[0]
-    expect(max).toBeDefined()
-    expect(min).toBeDefined()
-    expect(remValue(min!.value) * 16).toBe(388)
-    expect(remValue(max!.value) * 16).toBe(420)
-    // The ceiling equals the widest step, so the max-width cannot fake a step.
-    expect(max!.value, 'max-width must match the widest rail step').toBe(railSteps[railSteps.length - 1]!.value)
+    // Each step pins min = max = width, so the column never stretches.
+    const maxes = rulesFor(css, CART_PANE, 'max-width').map((entry) => entry.value)
+    const mins = rulesFor(css, CART_PANE, 'min-width').map((entry) => entry.value)
+    expect(maxes).toEqual(['26.25rem', '28.75rem', '31.25rem'])
+    expect(mins).toEqual(['26.25rem', '28.75rem', '31.25rem'])
+    expect(rulesFor(css, CART_PANE, 'border-left').map((entry) => entry.value).join(' ')).toContain('var(--hf-border)')
 
     const catalog = rulesFor(css, CATALOG_PANE, 'flex')[0]
     expect(catalog).toBeDefined()
@@ -426,8 +424,8 @@ describe('R4 — catalog cards stay bounded and readable', () => {
     expect(surface.style.getPropertyValue('background-color').trim()).toBe('var(--hf-surface)')
     expect(surface.style.getPropertyValue('border-radius').trim()).toBe('var(--hf-radius-card)')
 
-    // The workspace grid is the reference's spacious 3/2/3 contract, never the
-    // denser 4/5/6 steps that were rejected.
+    // T4a (S1): tablets keep three columns; from lg the catalog fits as many
+    // ≥ 184px tiles as the width allows (4 at 1366, 13 at 3440) — no gutters.
     const gridSteps = rulesFor(
       css,
       '.sales-pos-workspace .sales-pos-product-grid',
@@ -437,8 +435,7 @@ describe('R4 — catalog cards stay bounded and readable', () => {
       .sort((a, b) => (a.minWidthPx ?? 0) - (b.minWidthPx ?? 0))
     expect(gridSteps.map((step) => [step.minWidthPx, step.value])).toEqual([
       [640, 'repeat(3, minmax(0, 1fr))'],
-      [1024, 'repeat(2, minmax(0, 1fr))'],
-      [1152, 'repeat(3, minmax(0, 1fr))'],
+      [1024, 'repeat(auto-fill, minmax(11.5rem, 1fr))'],
     ])
   })
 
@@ -458,8 +455,13 @@ describe('R4 — catalog cards stay bounded and readable', () => {
       ),
     )
     expect(chip).toBeDefined()
-    expect(chip!.style.getPropertyValue('border-radius').trim()).toBe('var(--hf-radius-control)')
+    // T4e/T4a: every filter control keeps the 44px target, but the 6px radius
+    // only reaches non-chip buttons so HfToggleChips keep their pill.
+    expect(chip!.style.getPropertyValue('border-radius').trim()).toBe('')
     expect(chip!.style.getPropertyValue('min-height').trim()).toBe('var(--hf-control-height)')
+    const nonChip = exactRule(css, '.sales-pos-workspace .sales-pos-categories button:not(.hf-toggle-chip)')!
+    expect(nonChip).toBeDefined()
+    expect(nonChip.style.getPropertyValue('border-radius').trim()).toBe('var(--hf-radius-control)')
   })
 
   it('hooks the shared catalog additively, without changing its default paint', () => {
@@ -483,8 +485,9 @@ describe('R5 — cart chrome stays readable above the fixed totals', () => {
     const hooks: Array<[string, string]> = [
       ['ActiveSalePanel', 'sales-pos-cart-panel'],
       ['ActiveSalePanel', 'sales-pos-cart-body'],
-      ['ActiveSalePanel', 'sales-pos-customer-summary'],
-      ['ActiveSalePanel', 'sales-pos-cart-toolbar'],
+      // T4a: the customer slot and the toolbar became the one-row header.
+      ['ActiveSalePanel', 'sales-pos-cart-bar'],
+      ['ActiveSalePanel', 'sales-pos-cart-customer'],
       ['SaleItemRow', 'sales-pos-cart-row'],
       ['SaleTotalsFooter', 'sales-pos-totals'],
       ['PromocionesDisponiblesAccordion', 'sales-pos-promotions'],
@@ -525,6 +528,21 @@ describe('R6 — the mobile cart root and FAB use the action pair', () => {
     expect(fab.style.getPropertyValue('color').trim()).toBe('var(--hf-on-action)')
   })
 
+  // T4g (L13): the phone cart sheet gives its chrome back to the lines (≥ 9 of 10 at 390×844).
+  it('compacts the cart drawer title row (one line, 44 px close kept) inside the cart boundary', () => {
+    const titleRow = exactRule(
+      css,
+      ".sales-pos-cart :has(> [data-testid='mobile-drawer-close'])",
+    )
+    // The drawer title row needs a compact rule.
+    expect(titleRow).toBeDefined()
+    expect(remValue(titleRow!.style.getPropertyValue('padding-top').trim())).toBeLessThanOrEqual(0.25)
+    expect(remValue(titleRow!.style.getPropertyValue('padding-bottom').trim())).toBeLessThanOrEqual(0.25)
+    // The SalesView title is a single line: «Carrito · N productos · $total».
+    expect(view).toContain('data-testid="mobile-cart-title"')
+    expect(view).not.toMatch(/<template #title>\s*<div class="flex min-w-0 flex-col">/)
+  })
+
   it('paints the mobile cart root inside the owned cart boundary', () => {
     const cart = exactRule(css, '.sales-pos-cart', 'background-color')!
     expect(cart).toBeDefined()
@@ -554,7 +572,8 @@ describe('R7 — SalesView keeps the accepted contracts', () => {
     expect(view).toContain('xl:w-[75%]')
     expect(view).toContain('xl:w-[25%]')
     expect(view).toContain('handleF8')
-    expect(view).toContain('handleSearchShortcut')
+    // T4a / owner S7: the page Ctrl K handler is gone.
+    expect(view).not.toContain('handleSearchShortcut')
     expect(view).toContain('handleCartAfterLeave')
     expect(view).toContain('pendingCartCharge')
     expect(view).toContain('data-testid="mobile-cart-fab"')

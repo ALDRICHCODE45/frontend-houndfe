@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { AxiosError } from 'axios'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useRouter } from 'vue-router'
 import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import { useSalesDrafts } from '../composables/useSalesDrafts'
+import { useSaleTabLabels } from '../composables/useSaleTabLabels'
+import { SHELL_NAVBAR_SLOT_KEY } from '@/app/layouts/shellNavbarSlot'
 import { useApplicablePromotions } from '../composables/useApplicablePromotions'
 import { saleApi } from '../api/sale.api'
 import ProductSearchPanel from '../components/ProductSearchPanel.vue'
@@ -27,9 +29,23 @@ import {
 } from '@/features/shipping/pos-order/utils/posOrderErrors'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
+import ManagerApprovalDialog from '../components/approval/ManagerApprovalDialog.vue'
+import { isApprovalFlowError, readApprovalRequired } from '../components/approval/managerApproval'
+import PromotionRemovalDialog from '../components/discounts/PromotionRemovalDialog.vue'
+import { promotionRemovalFlow, promotionRestoreErrorMessage } from '../components/discounts/promotionRemoval'
+import {
+  UNTITLED_PROMOTION,
+  isPromotionApplied,
+  promotionMethodOf,
+  readLineDiscount,
+  readOrderPromotion,
+} from '../components/discounts/saleDiscounts'
+import { usePromotionRemovalPermission } from '../composables/usePromotionRemoval'
+import type { ApprovalRequiredDetails } from '../interfaces/approval.types'
 import AppResponsiveDrawer from '@/core/shared/components/AppResponsiveDrawer.vue'
 import '../styles/sales-entry-visual.css' // T3: feature-owned Sales-entry presentation boundary.
 import '../styles/sales-pos-workspace.css' // T2: workspace/catalog/cart composition boundary.
+import '../styles/sales-pos-topbar.css' // T4a: open-sale tabs in the dashboard top bar.
 import type {
   ApplyItemDiscountPayload,
   ApplyGlobalDiscountPayload,
@@ -38,6 +54,7 @@ import type {
   ChargeDomainErrorCode,
   OverrideItemPricePayload,
   Sale,
+  UpdateQtyPayload,
 } from '../interfaces/sale.types'
 import { useDraftCustomerAssignment } from '../composables/useDraftCustomerAssignment'
 import { mapCustomerAssignmentErrorMessage } from '../utils/customerAssignmentErrors'
@@ -90,6 +107,10 @@ const queryClient = useQueryClient()
 const tenantId = useSafeTenantId()
 const router = useRouter()
 
+// T4a (S1): the open-sale tabs go to the dashboard top bar when the layout lends
+// its slot; without it (tests, other layouts) they stay at the top of the view.
+const navbarSlot = inject(SHELL_NAVBAR_SLOT_KEY, ref<HTMLElement | null>(null))
+
 const {
   drafts,
   activeDraft,
@@ -117,6 +138,8 @@ const {
   // (ConfirmModal → vetoAutoPromotion → toast). Both order-level
   // `remove-order-promo` and per-line `remove-promo` route here.
   vetoAutoPromotion,
+  // T4i (handoff 44 §6.3): «Volver a aplicar» a removed promotion.
+  restorePromotion,
   // promotions-in-sale C.4: manual-promo apply/remove handlers consumed by
   // the "Promociones disponibles" accordion. No toast yet — C.5 adds toasts.
   applyManualPromotion,
@@ -126,6 +149,17 @@ const {
   // PriceListSelector (after the confirm-gate for non-empty carts).
   setPriceList,
 } = useSalesDrafts()
+
+// T4a (audit #2): stable tab names — the customer, otherwise «Venta N» given once.
+const tabLabels = useSaleTabLabels(drafts, tenantId)
+// The tabs keep their creation order too: the drafts list does not come back in
+// a fixed order, so after a reload the tabs used to change places.
+const tabDrafts = computed(() =>
+  [...drafts.value].sort((a, b) => {
+    const diff = Date.parse(a.createdAt) - Date.parse(b.createdAt)
+    return Number.isFinite(diff) && diff !== 0 ? diff : a.id.localeCompare(b.id)
+  }),
+)
 
 // promotions-in-sale C.4: applicable-promo list for the active draft.
 // Adapts to MaybeRefOrGetter via toValue inside the composable, so passing
@@ -363,12 +397,6 @@ const { pets: customerPets, canReadPets, setLinePet } = useDraftLinePets(
   () => activeDraft.value?.customer?.id ?? null,
 )
 
-// 14a.1 (sales-screen-redesign — R6): template ref to ProductSearchPanel so
-// the global Ctrl+K / ⌘K shortcut can request focus on its UInput.
-const productSearchPanelRef = ref<{
-  searchInputRef?: { focus?: () => void } | HTMLInputElement | null
-} | null>(null)
-
 // ── Lifecycle ─────────────────────────────────────────────────────────────────
 
 let initDone = false
@@ -545,6 +573,12 @@ async function handleAddProduct(
   try {
     notifyStockWarnings(await addItem(productId, variantId, 1))
   } catch (error) {
+    // T4h2 (handoff 44 §4.1): adding units onto a custom-priced / manually discounted line can need
+    // a manager, and POST …/items takes no approval. Never retried: the quantity PATCH carries it.
+    if (readApprovalRequired(error)) {
+      toast.add({ title: 'Necesita autorización', description: ADD_UNITS_NEEDS_APPROVAL, color: 'warning' })
+      return
+    }
     const err = error as AxiosError<DomainApiError>
     if (err.response?.status === 422) {
       const message = err.response?.data?.message ?? 'Stock insuficiente'
@@ -560,6 +594,14 @@ async function handleUpdateQty(itemId: string, quantity: number) {
   try {
     notifyStockWarnings(await updateQty(itemId, quantity))
   } catch (error) {
+    // T4h2 (handoff 44 §4.1): the line has a manual price or discount over the threshold at the
+    // new quantity. The manager step re-sends the same body once; the stepper keeps the server value.
+    const details = readApprovalRequired(error)
+    if (details) {
+      qtyApproval.value = { itemId, details, body: { quantity } }
+      qtyApprovalOpen.value = true
+      return
+    }
     const err = error as AxiosError<DomainApiError>
     if (err.response?.status === 422) {
       const message = err.response?.data?.message ?? 'Stock insuficiente'
@@ -568,9 +610,40 @@ async function handleUpdateQty(itemId: string, quantity: number) {
       const message = err.response?.data?.message ?? 'No se pudo actualizar la cantidad'
       toast.add({ title: 'Error', description: message, color: 'error' })
     }
-    throw error // Re-throw so SaleItemRow can revert the input
+    // No re-throw: an emit handler's rejection goes nowhere (SaleItemRow cannot await it) and only
+    // surfaced as an unhandled error. SaleItemRow falls back to the server quantity on its own
+    // once the cart stops updating (T4h2).
   }
 }
+
+// ── T4h2 (handoff 44 §4.1): manager approval of a quantity change ──────────
+const ADD_UNITS_NEEDS_APPROVAL =
+  'Este producto ya está en la venta con precio manual o descuento. Para agregar más, cambia la cantidad en su línea y pide la autorización del gerente.'
+
+const qtyApproval = shallowRef<{
+  itemId: string
+  details: ApprovalRequiredDetails
+  body: UpdateQtyPayload
+} | null>(null)
+const qtyApprovalOpen = ref(false)
+
+/** The dialog's one re-send: the same `{ quantity }` plus `reason` + `approval` (PIN never stored here). */
+async function sendQtyApproval(body: object): Promise<unknown> {
+  const pending = qtyApproval.value
+  if (!pending) throw new Error('No pending quantity approval')
+  const { quantity, ...approvalFields } = body as UpdateQtyPayload
+  const sale = await updateQty(pending.itemId, quantity, approvalFields)
+  notifyStockWarnings(sale)
+  return sale
+}
+
+function onQtyApprovalOpen(open: boolean) {
+  qtyApprovalOpen.value = open
+  if (!open) qtyApproval.value = null
+}
+
+// The pending line belongs to the active sale: switching sales drops the request.
+watch(activeTabId, () => onQtyApprovalOpen(false))
 
 async function handleClearItems() {
   try {
@@ -587,6 +660,8 @@ async function handleSubmitPriceOverride(itemId: string, payload: OverrideItemPr
   try {
     await updateItemPrice(itemId, payload)
   } catch (error) {
+    // T4h1: the manager dialog explains approval errors inline; no raw-code toast over it.
+    if (isApprovalFlowError(error)) throw error
     const err = error as AxiosError<DomainApiError>
     const message = err.response?.data?.message ?? 'No se pudo aplicar el cambio de precio'
     toast.add({ title: 'Error', description: message, color: 'error' })
@@ -598,6 +673,8 @@ async function handleApplyDiscount(itemId: string, payload: ApplyItemDiscountPay
   try {
     await applyItemDiscount(itemId, payload)
   } catch (error) {
+    // T4h1: the manager dialog explains approval errors inline; no raw-code toast over it.
+    if (isApprovalFlowError(error)) throw error
     const err = error as AxiosError<DomainApiError>
     const message = err.response?.data?.message ?? 'No se pudo aplicar el descuento'
     toast.add({ title: 'Error', description: message, color: 'error' })
@@ -649,6 +726,8 @@ async function handleApplyGlobalDiscount(payload: ApplyGlobalDiscountPayload) {
       toast.add({ title: 'Descuento global aplicado', color: 'success' })
     }
   } catch (error) {
+    // T4h1: the manager dialog explains approval errors inline; no raw-code toast over it.
+    if (isApprovalFlowError(error)) throw error
     const err = error as AxiosError<DomainApiError>
     const message = err.response?.data?.message ?? 'No se pudo aplicar el descuento global'
     toast.add({ title: 'Error', description: message, color: 'error' })
@@ -675,6 +754,84 @@ async function handleCloseTab(saleId: string) {
     const message = err.response?.data?.message ?? 'No se pudo cerrar la venta'
     toast.add({ title: 'Error', description: message, color: 'error' })
   }
+}
+
+// ── T4a (audit #2): closing a sale tab with content asks first ─────────────
+// An empty sale closes at once. A sale with products, a customer or an order
+// opens a dialog that says what is lost and offers three ways out: discard
+// (danger), save it as a quotation (when allowed and it has products) or keep it.
+const closeDialogSaleId = ref<string | null>(null)
+const closeDialogOpen = computed({
+  get: () => closeDialogSaleId.value !== null,
+  set: (open: boolean) => {
+    if (!open) closeDialogSaleId.value = null
+  },
+})
+const closeDialogDraft = computed(
+  () => drafts.value.find((draft) => draft.id === closeDialogSaleId.value) ?? null,
+)
+
+function draftCustomerName(draft: Sale): string {
+  const customer = draft.customer
+  return customer ? [customer.firstName, customer.lastName ?? ''].join(' ').trim() : ''
+}
+
+function hasSaleContent(draft: Sale): boolean {
+  return draft.items.length > 0 || !!draft.customer || !!draft.deliveryMethod
+}
+
+const closeDialogTitle = computed(() => {
+  const draft = closeDialogDraft.value
+  if (!draft) return 'Cerrar venta'
+  const customer = draftCustomerName(draft)
+  return customer ? `¿Cerrar la venta de ${customer}?` : `¿Cerrar ${tabLabels.value[draft.id] ?? 'la venta'}?`
+})
+
+const closeDialogDescription = computed(() => {
+  const draft = closeDialogDraft.value
+  if (!draft) return ''
+  const parts: string[] = []
+  const count = draft.items.length
+  if (count > 0) {
+    parts.push(
+      `${count} ${count === 1 ? 'producto' : 'productos'} (${formatCents(draft.totalCents ?? 0)})`,
+    )
+  }
+  const customer = draftCustomerName(draft)
+  if (customer && count > 0) parts.push(`el cliente ${customer}`)
+  if (draft.deliveryMethod) parts.push('un pedido sin cobrar')
+  const content = parts.length > 0 ? `Tiene ${parts.join(', ')}.` : `Tiene asignado al cliente ${customer}.`
+  return `${content} Si la cierras se descarta y no se puede recuperar.`
+})
+
+const canQuoteClosingSale = computed(
+  () => canConvertToQuotation.value && (closeDialogDraft.value?.items.length ?? 0) > 0,
+)
+
+function requestCloseTab(saleId: string) {
+  const draft = drafts.value.find((d) => d.id === saleId)
+  if (!draft || !hasSaleContent(draft)) {
+    void handleCloseTab(saleId)
+    return
+  }
+  closeDialogSaleId.value = saleId
+}
+
+function confirmDiscardClosingSale() {
+  const saleId = closeDialogSaleId.value
+  closeDialogSaleId.value = null
+  if (saleId) void handleCloseTab(saleId)
+}
+
+function quoteClosingSale() {
+  // T4g (L13): same guard as openSaleToQuotation — wait for the pending change to land.
+  if (isMutating.value) return
+  const draft = closeDialogDraft.value
+  closeDialogSaleId.value = null
+  if (!draft || !canConvertToQuotation.value || draft.items.length === 0) return
+  quotationDialogSaleId.value = draft.id
+  quotationDialogItemCount.value = draft.items.length
+  quotationDialogOpen.value = true
 }
 
 async function handleCreateTab() {
@@ -904,34 +1061,14 @@ function handleF8(event: KeyboardEvent) {
   openPaymentModal()
 }
 
-// 14a.1 (sales-screen-redesign — R6): global Ctrl+K / ⌘K keyboard shortcut
-// focuses the product search input. Accepts EITHER ctrlKey OR metaKey so
-// that the seller can use whichever modifier matches their platform;
-// isMac gates the visible `⌘` vs `Ctrl` label in ProductSearchPanel
-// (preserved as-is — see ProductSearchPanel.vue).
-function handleSearchShortcut(event: KeyboardEvent) {
-  if (event.key.toLowerCase() !== 'k') return
-  if (!event.ctrlKey && !event.metaKey) return
-  event.preventDefault()
-  // Production: defineExpose({ searchInputRef }) on a <script setup> child
-  // returns the Vue ref, so `.value` is the HTMLInputElement. Tests may
-  // expose a plain `{ focus }` object — handle both shapes uniformly.
-  const exposed = productSearchPanelRef.value?.searchInputRef
-  if (!exposed) return
-  const input = (exposed as { value?: unknown }).value ?? exposed
-  if (input && typeof (input as { focus?: () => void }).focus === 'function') {
-    ;(input as { focus: () => void }).focus()
-  }
-}
-
+// T4a / owner S7: the page Ctrl K → product-search shortcut is gone (the global
+// page palette owned Ctrl K, so it never worked: «si no sirve hay que quitarlo»).
 onMounted(() => {
   window.addEventListener('keydown', handleF8)
-  window.addEventListener('keydown', handleSearchShortcut)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleF8)
-  window.removeEventListener('keydown', handleSearchShortcut)
 })
 
 function handleSwitchTab(saleId: string) {
@@ -967,18 +1104,80 @@ async function handleUnassignCustomer() {
 //
 // Both the order-level `remove-order-promo` (from SaleTotalsFooter) and the
 // per-line `remove-promo` (from SaleItemRow's badge remove control) MUST
-// route through the same confirmation + veto + toast UX. A veto is permanent
-// for the draft — there is no "restore" path on the backend. Spec §7a:
-// "Esta acción es permanente para este borrador", confirm-color: error.
+// route through the same confirmation + veto + toast UX. Since T4g the
+// confirm serves only MANUAL promotions (an opt-out: the promotion goes back
+// to «Promociones disponibles»), so its copy no longer says «permanente».
 //
 // One ConfirmModal instance serves both kinds — we only need to know which
 // promotionId is being vetoed (kind is irrelevant: both call vetoAutoPromotion).
 const vetoConfirmOpen = ref(false)
 const promoToVeto = ref<string | null>(null)
 
+// T4i/T4g (pos-sale-ux-redesign S11, L20, handoff 44 §6.2): the draft's `method` decides the flow.
+// MANUAL (the cashier opted it in) → the confirm-only opt-out above, empty-body DELETE, no permission.
+// AUTOMATIC — or a draft from before the field — → delete:SalePromotion and a reason
+// (PromotionRemovalDialog). null is a cashier discount / deleted promotion: no promotion ✕.
+const canRemoveAutomaticPromotions = usePromotionRemovalPermission()
+const promotionRemovalGate = computed(() => ({ canRemoveAutomatic: canRemoveAutomaticPromotions.value }))
+
+/** The title the cashier sees on the ✕: the order promotion or the line badge. */
+function promotionTitleOf(promotionId: string): string {
+  const draft = activeDraft.value
+  const order = readOrderPromotion(draft)
+  if (order?.promotionId === promotionId) return order.title
+  for (const item of draft?.items ?? []) {
+    const discount = readLineDiscount(item)
+    if (discount?.promotionId === promotionId) return discount.title
+    if (discount === undefined && item.promotionId === promotionId) return item.discountTitle || UNTITLED_PROMOTION
+  }
+  return UNTITLED_PROMOTION
+}
+
+const promotionRemoval = shallowRef<{ promotionId: string; title: string } | null>(null)
+const promotionRemovalOpen = ref(false)
+
 function handleVetoRequest(promotionId: string) {
+  if (promotionRemovalFlow(promotionMethodOf(activeDraft.value, promotionId)) === 'exclusion') {
+    promotionRemoval.value = { promotionId, title: promotionTitleOf(promotionId) }
+    promotionRemovalOpen.value = true
+    return
+  }
   promoToVeto.value = promotionId
   vetoConfirmOpen.value = true
+}
+
+/** The dialog's one DELETE with the reason (errors are explained inside the dialog). */
+function sendPromotionRemoval(reason: string): Promise<unknown> {
+  const pending = promotionRemoval.value
+  if (!pending) return Promise.reject(new Error('No pending promotion removal'))
+  return vetoAutoPromotion(pending.promotionId, reason)
+}
+
+function onPromotionRemovalOpen(open: boolean) {
+  promotionRemovalOpen.value = open
+  if (!open) promotionRemoval.value = null
+}
+
+function handlePromotionRemoved() {
+  toast.add({ title: 'Promoción quitada', color: 'success' })
+}
+
+// §6.3: the promotion comes back only if it is still eligible; say which one happened.
+async function handleRestorePromotion(promotionId: string) {
+  try {
+    const sale = await restorePromotion(promotionId)
+    if (isPromotionApplied(sale, promotionId)) {
+      toast.add({ title: 'Promoción aplicada de nuevo', color: 'success' })
+    } else {
+      toast.add({
+        title: 'La promoción ya no aplica',
+        description: 'Se quitó de la lista de promociones quitadas, pero esta venta ya no cumple sus condiciones.',
+        color: 'warning',
+      })
+    }
+  } catch (error) {
+    toast.add({ title: 'Error', description: promotionRestoreErrorMessage(error), color: 'error' })
+  }
 }
 
 async function handleConfirmVeto() {
@@ -1059,7 +1258,10 @@ async function handleChangePriceList(globalPriceListId: string | null) {
 </script>
 
 <template>
-  <div class="h-full flex bg-default hf-theme hf-ui sales-entry-visual sales-pos-workspace">
+  <div
+    class="h-full flex bg-default hf-theme hf-ui sales-entry-visual sales-pos-workspace"
+    :class="{ 'sales-pos-order-page': orderModeActive && isMobileViewport }"
+  >
     <!-- Loading skeleton.
          S6: the loading composition mirrors the loaded geometry — the same
          bounded, centered `.sales-pos-split` row, the same pane hooks (so the
@@ -1169,27 +1371,32 @@ async function handleChangePriceList(globalPriceListId: string | null) {
       v-else
       class="h-full w-full flex flex-col bg-(--hf-page) sales-entry-page"
     >
-      <!-- S8 (fidelity): the accepted v0 workspace heading sits on the page
-           canvas BEFORE the draft strip: the title and one short subtitle, no
-           eyebrow (Page header pattern); the draft strip, Caja binding and every
-           shortcut/navigation contract below are untouched. -->
-      <header class="shrink-0 sales-pos-workspace-header">
-        <div class="min-w-0">
-          <h1 class="sales-pos-workspace-title">Nueva venta</h1>
-        </div>
-      </header>
+      <!-- T4a (S1, board 01 · A): no visible page title — the screen gives its
+           height to the work. The page keeps one (screen-reader) h1. -->
+      <h1 class="sr-only">Nueva venta</h1>
 
-      <!-- View-level tab strip. The ActiveSalePanel instances below no
-           longer render their own strip — they were double-mounted and
-           could desync on rapid tab switches. -->
-      <SalesTabsStrip
-        class="shrink-0"
-        :drafts="drafts"
-        :active-tab-id="activeTabId"
-        @switch="handleSwitchTab"
-        @close="handleCloseTab"
-        @create="handleCreateTab"
-      />
+      <!-- View-level tab strip (single source of truth for both cart
+           instances). T4a: it lives in the dashboard top bar when the layout
+           lends its slot; phones get the «Ventas abiertas» switcher. Closing
+           a sale with content asks first (requestCloseTab). -->
+      <Teleport :to="navbarSlot" :disabled="!navbarSlot">
+        <div
+          class="hf-theme hf-ui sales-pos-topbar"
+          :class="{ 'sales-pos-topbar-inline': !navbarSlot }"
+          data-testid="sales-topbar"
+        >
+          <SalesTabsStrip
+            :drafts="tabDrafts"
+            :active-tab-id="activeTabId"
+            :labels="tabLabels"
+            :variant="isMobileViewport ? 'switcher' : 'tabs'"
+            :portal-class="ENTRY_PORTAL_CLASS"
+            @switch="handleSwitchTab"
+            @close="requestCloseTab"
+            @create="handleCreateTab"
+          />
+        </div>
+      </Teleport>
 
       <div class="flex-1 flex flex-col lg:flex-row w-full min-h-0 sales-pos-split">
         <!-- Left panel: Product catalog (60% lg, 75% xl, full-width on mobile). -->
@@ -1199,7 +1406,6 @@ async function handleChangePriceList(globalPriceListId: string | null) {
           <div class="h-full sales-entry-panel sales-pos-catalog-shell">
             <ProductSearchPanel
               v-show="!orderModeActive"
-              ref="productSearchPanelRef"
               class="sales-entry-product-search sales-pos-catalog"
               :portal-class="ENTRY_PORTAL_CLASS"
               @add-product="handleAddProduct"
@@ -1274,6 +1480,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
               :on-remove-global-discount="handleRemoveGlobalDiscount"
               :can-convert-to-quotation="canConvertToQuotation"
               :can-convert-to-order="canUseOrders"
+              :promotion-removal="promotionRemovalGate"
               @charge-click="openPaymentModal"
               @convert-to-quotation="openSaleToQuotation"
               @convert-to-order="openSaleToOrder"
@@ -1281,6 +1488,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
               @unassign-customer="handleUnassignCustomer"
               @remove-order-promo="handleVetoRequest"
               @remove-promo="handleVetoRequest"
+              @restore-promotion="handleRestorePromotion"
               @apply-manual-promo="handleApplyManualPromo"
               @remove-manual-promo="handleRemoveManualPromo"
               @change-price-list="handleChangePriceList"
@@ -1328,7 +1536,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
           v-if="isMobileViewport"
           :open="cartDrawerOpen"
           title="Carrito"
-          :description="`${activeDraftItemsCount} ${activeDraftItemsCount === 1 ? 'artículo' : 'artículos'} · ${formatCents(activeDraftTotalCents)}`"
+          :description="`${activeDraftItemsCount} ${activeDraftItemsCount === 1 ? 'producto' : 'productos'} · ${formatCents(activeDraftTotalCents)}`"
           close-aria-label="Cerrar carrito"
           mobile-body-class="overflow-hidden"
           data-testid="mobile-cart-drawer"
@@ -1336,15 +1544,16 @@ async function handleChangePriceList(globalPriceListId: string | null) {
           @update:open="cartDrawerOpen = $event"
           @after:leave="handleCartAfterLeave"
         >
+          <!-- T4g (L13): one line, so the sheet gives its height to the cart lines. -->
           <template #title>
-            <div class="flex min-w-0 flex-col">
+            <p data-testid="mobile-cart-title" class="flex min-w-0 items-baseline gap-1.5 truncate">
               <span class="text-base font-semibold leading-tight text-highlighted">Carrito</span>
-              <span class="text-xs tabular-nums text-muted">
-                {{ activeDraftItemsCount }}
-                {{ activeDraftItemsCount === 1 ? 'artículo' : 'artículos' }} ·
+              <span class="truncate text-xs tabular-nums text-muted">
+                · {{ activeDraftItemsCount }}
+                {{ activeDraftItemsCount === 1 ? 'producto' : 'productos' }} ·
                 {{ formatCents(activeDraftTotalCents) }}
               </span>
-            </div>
+            </p>
           </template>
           <template #body>
             <ActiveSalePanel
@@ -1371,6 +1580,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
               :on-remove-global-discount="handleRemoveGlobalDiscount"
               :can-convert-to-quotation="canConvertToQuotation"
               :can-convert-to-order="canUseOrders"
+              :promotion-removal="promotionRemovalGate"
               @charge-click="openPaymentModal"
               @convert-to-quotation="openSaleToQuotation"
               @convert-to-order="openSaleToOrder"
@@ -1378,6 +1588,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
               @unassign-customer="handleUnassignCustomer"
               @remove-order-promo="handleVetoRequest"
               @remove-promo="handleVetoRequest"
+              @restore-promotion="handleRestorePromotion"
               @apply-manual-promo="handleApplyManualPromo"
               @remove-manual-promo="handleRemoveManualPromo"
               @change-price-list="handleChangePriceList"
@@ -1458,17 +1669,89 @@ async function handleChangePriceList(globalPriceListId: string | null) {
       @open-quotation="openQuotation"
     />
 
+    <!-- T4a (audit #2, board 08): closing a sale with content. -->
+    <UModal
+      v-model:open="closeDialogOpen"
+      :title="closeDialogTitle"
+      :description="closeDialogDescription"
+      :close="{ 'aria-label': 'Seguir con la venta', class: 'size-11 justify-center' }"
+      :ui="{ content: ENTRY_PORTAL_CLASS }"
+    >
+      <!-- The dialog keeps its accessible description; the body shows it once. -->
+      <template #description>
+        <span class="sr-only">{{ closeDialogDescription }}</span>
+      </template>
+      <template #body>
+        <div data-testid="close-sale-dialog" class="sales-pos-close-dialog">
+          <p data-testid="close-sale-description" class="text-sm text-(--hf-ink)">
+            {{ closeDialogDescription }}
+          </p>
+        </div>
+      </template>
+      <template #footer>
+        <div class="sales-pos-close-actions">
+          <UButton
+            data-testid="close-sale-keep"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-arrow-left"
+            label="Seguir con la venta"
+            @click="closeDialogOpen = false"
+          />
+          <UButton
+            v-if="canQuoteClosingSale"
+            data-testid="close-sale-quote"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-file-text"
+            label="Guardar como cotización"
+            :disabled="isMutating"
+            @click="quoteClosingSale"
+          />
+          <UButton
+            data-testid="close-sale-discard"
+            color="error"
+            icon="i-lucide-trash-2"
+            label="Cerrar y descartar"
+            @click="confirmDiscardClosingSale"
+          />
+        </div>
+      </template>
+    </UModal>
+
     <!-- promotions-in-sale C.5: auto-promo veto confirmation.
          Serves BOTH the order-level `remove-order-promo` and the per-line
          `remove-promo` (kind is irrelevant — both call vetoAutoPromotion). -->
     <ConfirmModal
       v-model:open="vetoConfirmOpen"
       title="Quitar promoción"
-      description="Esta acción es permanente para este borrador."
+      description="La promoción vuelve a «Promociones disponibles»; puedes aplicarla de nuevo."
       confirm-label="Quitar promoción"
       confirm-color="error"
       :ui="{ content: ENTRY_PORTAL_CLASS }"
       @confirm="handleConfirmVeto"
+    />
+
+    <!-- T4i (handoff 44 §6.2): removing an AUTOMATIC promotion asks for a reason. -->
+    <PromotionRemovalDialog
+      v-if="promotionRemoval"
+      :open="promotionRemovalOpen"
+      :promotion-title="promotionRemoval.title"
+      :send="sendPromotionRemoval"
+      :portal-class="ENTRY_PORTAL_CLASS"
+      @update:open="onPromotionRemovalOpen"
+      @removed="handlePromotionRemoved"
+    />
+
+    <!-- T4h2 (handoff 44 §4.1): a quantity change on a manual line over the threshold. -->
+    <ManagerApprovalDialog
+      v-if="qtyApproval"
+      :open="qtyApprovalOpen"
+      :details="qtyApproval.details"
+      :body="qtyApproval.body"
+      :send="sendQtyApproval"
+      :portal-class="ENTRY_PORTAL_CLASS"
+      @update:open="onQtyApprovalOpen"
     />
   </div>
 </template>

@@ -267,6 +267,14 @@ export const navigationGroups: NavGroup[] = [
         to: '/sistema/atencion-chatbot',
         permission: ['read', 'ChatbotSettings'],
       },
+      // ODD pos-sale-ux-redesign T4h1 (handoff 44 §2): the route guard repeats read:PosSettings.
+      {
+        id: 'sistema-pos-settings',
+        label: 'Punto de venta',
+        icon: 'i-lucide-store',
+        to: '/sistema/punto-de-venta',
+        permission: ['read', 'PosSettings'],
+      },
       // ODD shipping-settings T1 (S2 «Envíos + Validaciones aparte»): the route
       // guards repeat both checks; the Zonas tab also needs read:DeliveryZone.
       {

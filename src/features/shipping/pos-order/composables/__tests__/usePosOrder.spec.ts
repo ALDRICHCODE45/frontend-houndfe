@@ -461,6 +461,76 @@ describe('usePosOrder', () => {
     expect(api.quote).toHaveBeenCalledTimes(1)
   })
 
+  // ODD pos-sale-ux-redesign T4f / shipping-support-policy L19: handoff 41 §4 «No-op» —
+  // `unchanged: true`, no `adjustment` key, nothing written. The manager's label stays.
+  it('a no-op answer (`unchanged: true`) keeps the previous adjustment, says so and is not retried', async () => {
+    const { order } = setup()
+    api.quote.mockResolvedValue(quote('shq_1'))
+    api.select.mockResolvedValue(selection())
+    await enterCarrier(order)
+    api.adjustCharge.mockResolvedValueOnce(
+      chargeResponse({
+        shippingChargeCents: 0,
+        totalCents: 120000,
+        adjustment: { previousCents: 3000, newCents: 0, computedCents: 3000, reason: 'Compensación', userId: 'm1', preset: 'FREE', value: null },
+      }),
+    )
+    await order.adjustCharge({ preset: 'FREE' }, 'Compensación')
+    api.adjustCharge.mockResolvedValueOnce({
+      ...chargeResponse({ shippingChargeCents: 0, totalCents: 120000 }),
+      unchanged: true,
+    } as SelectionResponse)
+    await expect(order.adjustCharge({ preset: 'FREE' }, 'Otra vez')).resolves.toBe(true)
+    expect(api.adjustCharge).toHaveBeenCalledTimes(2)
+    expect(order.selection?.adjustment?.preset).toBe('FREE')
+    expect(order.selection?.adjustment?.reason).toBe('Compensación')
+    expect(order.isChargeAdjusted).toBe(true)
+    expect(order.chargeUnchangedNotice).toBe('El cobro ya era $0.00; sin cambios.')
+    expect(order.selectedOptionId).toBe('opt_1')
+    // The next real adjustment clears the notice.
+    api.adjustCharge.mockResolvedValueOnce(selection())
+    await order.adjustCharge({ preset: 'DEFAULT' }, 'Volver')
+    expect(order.chargeUnchangedNotice).toBeNull()
+  })
+
+  it('a saved manual adjustment that lands on the computed charge still reads as adjusted; DEFAULT clears it', async () => {
+    const { order } = setup()
+    api.quote.mockResolvedValue(quote('shq_1'))
+    api.select.mockResolvedValue(selection())
+    await enterCarrier(order)
+    api.adjustCharge.mockResolvedValueOnce(
+      chargeResponse({ adjustment: { previousCents: 0, newCents: 3000, computedCents: 3000, reason: 'Corrección', userId: 'm1' } }),
+    )
+    await order.adjustCharge(3000, 'Corrección')
+    expect(order.selection?.shippingChargeCents).toBe(3000)
+    expect(order.isChargeAdjusted).toBe(true)
+    // Handoff 41 §4: DEFAULT clears the adjustment; the answer carries no `adjustment`.
+    api.adjustCharge.mockResolvedValueOnce(chargeResponse())
+    await order.adjustCharge({ preset: 'DEFAULT' }, 'Volver')
+    expect(order.selection?.adjustment).toBeUndefined()
+    expect(order.isChargeAdjusted).toBe(false)
+  })
+
+  // T4f verify follow-up (a): DEFAULT always clears the local adjustment and its label, even when
+  // the backend answers `unchanged: true` (same charge). Sent once, never retried.
+  it('DEFAULT answered `unchanged: true` without `adjustment` still clears the local adjustment', async () => {
+    const { order } = setup()
+    api.quote.mockResolvedValue(quote('shq_1'))
+    api.select.mockResolvedValue(selection())
+    await enterCarrier(order)
+    api.adjustCharge.mockResolvedValueOnce(
+      chargeResponse({ adjustment: { previousCents: 0, newCents: 3000, computedCents: 3000, reason: 'Corrección', userId: 'm1' } }),
+    )
+    await order.adjustCharge(3000, 'Corrección')
+    expect(order.isChargeAdjusted).toBe(true)
+    api.adjustCharge.mockResolvedValueOnce({ ...chargeResponse(), unchanged: true } as SelectionResponse)
+    await expect(order.adjustCharge({ preset: 'DEFAULT' }, 'Volver')).resolves.toBe(true)
+    expect(api.adjustCharge).toHaveBeenCalledTimes(2)
+    expect(order.selection?.adjustment).toBeUndefined()
+    expect(order.isChargeAdjusted).toBe(false)
+    expect(order.selectedOptionId).toBe('opt_1')
+  })
+
   it('a package override re-quotes with the dimensions and the reason', async () => {
     const { order } = setup()
     api.quote.mockResolvedValue(quote('shq_1'))

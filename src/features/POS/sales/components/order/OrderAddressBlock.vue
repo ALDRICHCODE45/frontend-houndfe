@@ -5,8 +5,12 @@
  * «Cambiar» opens in place the customer's addresses (picking one sets it on the
  * order) and, with `update:Customer`, a colonia correction with the Sepomex
  * list of the zip code (ColoniaPicker + GET /shipping/locations).
+ *
+ * Board 07 (T4k-B): street in heading ink, area muted, «✎ Cambiar dirección»
+ * as an outline icon + label button (a 44px pencil on a phone-wide column,
+ * board 08 frame 3; the label stays its accessible name). No text-only buttons.
  */
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import ColoniaPicker from '@/core/shared/components/ColoniaPicker.vue'
 import { HfRadioCards, type HfRadioCardItem } from '@/core/shared/components/selection'
@@ -27,6 +31,7 @@ const props = defineProps<{
 }>()
 
 const tenantId = useSafeTenantId()
+const root = ref<HTMLElement | null>(null)
 const queryClient = useQueryClient()
 const open = ref(false)
 const correcting = ref(false)
@@ -72,9 +77,24 @@ const addressItems = computed<HfRadioCardItem[]>(() =>
   (addressesQuery.data.value ?? []).map((a) => ({ value: a.id, label: formatAddress(a) || 'Dirección sin datos' })),
 )
 
+/** Closes the panel and gives the focus back to «Cambiar dirección» (Cerrar, Esc, a saved choice). */
+async function closePanel() {
+  open.value = false
+  correcting.value = false
+  await nextTick()
+  root.value?.querySelector<HTMLElement>('[data-testid="order-address-change"]')?.focus()
+}
+
+/** Esc closes the panel unless an inner control (the colonia list) already used it. */
+function onPanelEscape(event: KeyboardEvent) {
+  if (event.defaultPrevented) return
+  event.stopPropagation()
+  void closePanel()
+}
+
 async function pick(addressId: string) {
   await props.order.setAddress(addressId)
-  if (!props.order.addressError) open.value = false
+  if (!props.order.addressError) await closePanel()
 }
 
 // ── Colonia correction ─────────────────────────────────────────────────────
@@ -111,19 +131,18 @@ async function saveCorrection() {
   }
   await props.order.correctAddress(patch)
   if (props.order.addressError) return
-  correcting.value = false
-  open.value = false
+  await closePanel()
   void queryClient.invalidateQueries({ queryKey: customerQueryKeys.addresses(tenantId.value, customerId.value) })
 }
 </script>
 
 <template>
-  <div class="grid gap-3" data-testid="order-address">
+  <div ref="root" class="grid gap-3" data-testid="order-address">
     <div class="sales-pos-order__line">
       <UIcon name="i-lucide-map-pin" class="sales-pos-order__line-icon" aria-hidden="true" />
       <div class="min-w-0 flex-1">
         <p v-if="streetLine" class="sales-pos-order__strong">{{ streetLine }}</p>
-        <p v-if="areaLine">{{ areaLine }}</p>
+        <p v-if="areaLine" class="sales-pos-order__muted">{{ areaLine }}</p>
         <p v-if="!streetLine && !areaLine" class="sales-pos-order__muted">
           La dirección se toma del cliente al elegir paquetería o reparto propio.
         </p>
@@ -131,20 +150,23 @@ async function saveCorrection() {
       <UButton
         v-if="!open"
         data-testid="order-address-change"
+        class="sales-pos-order__icon-btn"
         color="neutral"
         variant="outline"
         size="sm"
-        label="Cambiar"
+        icon="i-lucide-pencil"
         :disabled="order.addressPending"
         @click="open = true"
-      />
+      >
+        <span class="sales-pos-order__icon-btn-label">Cambiar dirección</span>
+      </UButton>
     </div>
 
     <p v-if="order.addressError" class="sales-pos-order__error" role="alert" data-testid="order-address-error">
       {{ order.addressError }}
     </p>
 
-    <div v-if="open" class="sales-pos-order__form" data-testid="order-address-panel">
+    <div v-if="open" class="sales-pos-order__form" data-testid="order-address-panel" @keydown.esc="onPanelEscape">
       <p class="sales-pos-order__section-title">Dirección de envío</p>
       <USkeleton v-if="addressesQuery.isPending.value && !!customerId" class="h-12 w-full" />
       <p v-else-if="addressesQuery.isError.value" class="sales-pos-order__error">
@@ -167,9 +189,10 @@ async function saveCorrection() {
           v-if="!correcting"
           data-testid="order-address-correct"
           class="justify-self-start"
-          color="primary"
-          variant="link"
+          color="neutral"
+          variant="outline"
           size="sm"
+          icon="i-lucide-map-pin-pen"
           label="Corregir colonia de esta dirección"
           @click="startCorrection"
         />
@@ -201,9 +224,10 @@ async function saveCorrection() {
           <p v-if="fixError" class="sales-pos-order__error" role="alert">{{ fixError }}</p>
           <p class="sales-pos-order__muted">Se guarda en la dirección del cliente y se vuelve a cotizar.</p>
           <div class="sales-pos-order__actions">
-            <UButton color="neutral" variant="ghost" label="Cancelar" @click="correcting = false" />
+            <UButton color="neutral" variant="outline" icon="i-lucide-x" label="Cancelar" @click="correcting = false" />
             <UButton
               data-testid="order-fix-save"
+              icon="i-lucide-check"
               label="Usar dirección y cotizar"
               :loading="order.addressPending"
               @click="saveCorrection"
@@ -213,7 +237,14 @@ async function saveCorrection() {
       </template>
 
       <div class="sales-pos-order__actions">
-        <UButton color="neutral" variant="ghost" label="Cerrar" @click="open = false; correcting = false" />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-x"
+          label="Cerrar"
+          data-testid="order-address-close"
+          @click="closePanel"
+        />
       </div>
     </div>
   </div>

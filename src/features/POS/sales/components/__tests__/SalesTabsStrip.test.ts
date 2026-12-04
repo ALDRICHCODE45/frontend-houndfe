@@ -98,8 +98,58 @@ describe('SalesTabsStrip', () => {
       },
     })
 
+    // T4a: the active state is a data hook (painted by sales-pos-topbar.css) plus aria-selected.
     const activeTab = wrapper.find('[data-testid="tab-sale-2"]')
-    expect(activeTab.classes()).toContain('bg-elevated')
-    expect(activeTab.classes()).toContain('shadow-sm')
+    expect(activeTab.attributes('data-sales-pos-state')).toBe('active')
+    expect(activeTab.get('[role="tab"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.get('[data-testid="tab-sale-1"] [role="tab"]').attributes('aria-selected')).toBe('false')
+  })
+
+  it('uses the stable labels it receives and names each close button', () => {
+    const wrapper = mount(SalesTabsStrip, {
+      props: { drafts: mockDrafts, activeTabId: 'sale-1', labels: { 'sale-1': 'Venta 7', 'sale-2': 'Bruno Hernández' } },
+      global: { stubs: { UIcon: true, UButton: true } },
+    })
+
+    expect(wrapper.get('[data-testid="tab-sale-1"]').text()).toContain('Venta 7')
+    expect(wrapper.get('[data-testid="close-tab-sale-2"]').attributes('aria-label')).toBe('Cerrar Bruno Hernández')
+    expect(wrapper.get('[role="tablist"]').attributes('aria-label')).toBe('Ventas abiertas')
+  })
+
+  it('phones: one switcher button with the active sale', () => {
+    const wrapper = mount(SalesTabsStrip, {
+      props: { drafts: mockDrafts, activeTabId: 'sale-2', variant: 'switcher' },
+      global: { stubs: { UIcon: true, UButton: true, AppResponsiveDrawer: true } },
+    })
+
+    const trigger = wrapper.get('[data-testid="sales-switcher-trigger"]')
+    expect(trigger.text()).toContain('Venta 2')
+    expect(trigger.attributes('aria-label')).toBe('Venta actual: Venta 2, 1 producto. Cambiar de venta')
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(false)
+  })
+
+  it('phones: closing a sale from «Ventas abiertas» closes the sheet first, then asks', async () => {
+    const wrapper = mount(SalesTabsStrip, {
+      props: { drafts: mockDrafts, activeTabId: 'sale-2', variant: 'switcher' },
+      global: {
+        stubs: {
+          UIcon: true,
+          UButton: true,
+          AppResponsiveDrawer: {
+            name: 'AppResponsiveDrawer',
+            props: ['open'],
+            template: '<div v-if="open" data-testid="sheet"><slot name="body" /></div>',
+          },
+        },
+      },
+    })
+
+    await wrapper.get('[data-testid="sales-switcher-trigger"]').trigger('click')
+    expect(wrapper.find('[data-testid="sheet"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="switcher-close-sale-2"]').trigger('click')
+
+    // The sheet's overlay would otherwise sit over the confirmation dialog.
+    expect(wrapper.find('[data-testid="sheet"]').exists()).toBe(false)
+    expect(wrapper.emitted('close')).toEqual([['sale-2']])
   })
 })

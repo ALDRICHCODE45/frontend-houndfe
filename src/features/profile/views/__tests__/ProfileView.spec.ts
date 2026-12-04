@@ -8,10 +8,20 @@ vi.mock('../../api/notification-preferences.api', () => ({
   notificationPreferencesApi: { get: vi.fn(), patch: vi.fn() },
 }))
 
+const permissions = vi.hoisted(() => ({ codes: new Set<string>() }))
+
 vi.mock('@/features/auth/stores/useAuthStore', () => ({
   useAuthStore: () => ({
     user: { id: 'user-1', name: 'Laura Méndez', email: 'laura.mendez@ejemplo.mx' },
+    userCan: (action: string, subject: string) => permissions.codes.has(`${action}:${subject}`),
   }),
+}))
+
+vi.mock('../../api/approval-pin.api', () => ({
+  approvalPinApi: {
+    getStatus: vi.fn(async () => ({ hasPin: false, lockedUntil: null, pinSetAt: null })),
+    setPin: vi.fn(),
+  },
 }))
 
 import { notificationPreferencesApi } from '../../api/notification-preferences.api'
@@ -50,6 +60,7 @@ const row = (wrapper: ReturnType<typeof mountView>['wrapper'], key: string) =>
   wrapper.find(`[data-testid="pref-${key}"]`)
 
 beforeEach(() => {
+  permissions.codes = new Set()
   get.mockReset()
   patch.mockReset()
   get.mockResolvedValue({ emailEnabled: true, soundEnabled: true })
@@ -262,5 +273,20 @@ describe('ProfileView — browser notifications (per device)', () => {
 
     expect(fake.requestPermission).toHaveBeenCalled()
     expect(patch).not.toHaveBeenCalled()
+  })
+})
+
+// ODD pos-sale-ux-redesign T4h1 (handoff 44 §3): the approval PIN block is gated by validate:PriceOverride.
+describe('ProfileView — approval PIN gate', () => {
+  it('hides «PIN de autorización» without validate:PriceOverride', async () => {
+    const { wrapper } = await mountLoaded()
+    expect(wrapper.find('[data-testid="profile-approval-pin"]').exists()).toBe(false)
+  })
+
+  it('shows it with validate:PriceOverride', async () => {
+    permissions.codes = new Set(['validate:PriceOverride'])
+    const { wrapper } = await mountLoaded()
+    expect(wrapper.find('[data-testid="profile-approval-pin"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('PIN de autorización')
   })
 })

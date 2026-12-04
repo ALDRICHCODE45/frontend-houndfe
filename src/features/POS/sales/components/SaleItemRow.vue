@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import type { SaleItem } from '../interfaces/sale.types'
 import type { ApplyItemDiscountPayload, OverrideItemPricePayload } from '../interfaces/sale.types'
 import { formatCentsMXN, lineCents } from '../utils/currency.utils'
@@ -11,6 +11,8 @@ import ItemDiscountModal from './ItemDiscountModal.vue'
 import ProductDetailModal from './ProductDetailModal.vue'
 import SaleLinePetLabel from './SaleLinePetLabel.vue'
 import SaleLinePetPicker from './SaleLinePetPicker.vue'
+import { lineTotalsWithDiscount, priceFallbackNote, readLineDiscount } from './discounts/saleDiscounts'
+import { canRemovePromotion, NO_PROMOTION_REMOVAL, type PromotionRemovalGate } from './discounts/promotionRemoval'
 import type { Pet } from '@/features/POS/customers/pets/pet.types'
 
 // ── Props ─────────────────────────────────────────────────────────────────────
@@ -42,6 +44,14 @@ const props = withDefaults(
       /** read:Customer on a draft with a customer; without it no picker (archived-line-pet S2). */
       canReadPets?: boolean
       onSetPet?: (itemId: string, petId: string | null) => Promise<unknown>
+      /** T4a: controlled open state of the in-place detail; absent = the row keeps its own. */
+      expanded?: boolean
+      /**
+       * T4i/T4g (handoff 44 §6.1–6.2): who may remove the line promotion. The draft's `method` decides:
+       * MANUAL always shows the ✕; AUTOMATIC (or an old draft without it) needs `delete:SalePromotion`.
+       * Defaults to no automatic removal; SalesView passes the real gate.
+       */
+      promotionRemoval?: PromotionRemovalGate
      }>(),
   {
     pets: () => [],
@@ -54,10 +64,10 @@ const props = withDefaults(
     onApplyDiscount: async () => undefined,
     onRemoveDiscount: async () => undefined,
     onRemoveItem: async () => undefined,
+    expanded: undefined,
+    promotionRemoval: () => ({ ...NO_PROMOTION_REMOVAL }),
   },
 )
-
-const imageBroken = ref(false)
 
 const showPetPicker = computed(
   () =>
@@ -71,15 +81,21 @@ function handleSelectPet(petId: string | null) {
   void props.onSetPet?.(props.item.id, petId)
 }
 
-// T11 (unit B): the v0 cart composition is a divider-separated row
-// (small-pending S4: the only markup; the old nested-card branch was removed).
-const cardClass = 'sales-pos-cart-row sales-pos-cart-row-composition transition-all duration-150'
+// T4a (pos-sale-ux-redesign S2, board 01 · A «Lista compacta»): a 48 px line
+// (quantity · name · «2 × $89.00» + small badges · line total). The whole line
+// toggles an in-place detail with the quantity stepper, the pet, «Cambiar precio»
+// (the existing PriceOverrideModal), the discount, «Ver detalles» and «Quitar».
+// The legacy hooks stay on the root so the cart adapters keep their reach.
+const cardClass =
+  'sales-pos-cart-row sales-pos-cart-row-composition sales-pos-line transition-colors duration-150'
 
 // ── Emits ─────────────────────────────────────────────────────────────────────
 
 const emit = defineEmits<{
   'update-qty': [itemId: string, quantity: number]
   'remove-promo': [promotionId: string]
+  /** The line opened (true) or closed (false); ActiveSalePanel keeps one open at a time. */
+  toggle: [itemId: string, open: boolean]
 }>()
 
 // ── Local state ───────────────────────────────────────────────────────────────
@@ -89,57 +105,40 @@ const previousQty = ref(props.item.quantity)
 const isPriceModalOpen = ref(false)
 const isDiscountModalOpen = ref(false)
 const isDetailModalOpen = ref(false)
-const itemActions = computed(() => {
-  if (!props.isDraft) return []
 
-  const hasDiscount = !!props.item.discountType
-  const canAddDiscount = props.item.unitPriceCents > 0
-  const discountAction = hasDiscount
-    ? {
-        label: 'Quitar descuento',
-        icon: 'i-lucide-percent-circle',
-        onSelect: () => {
-          void props.onRemoveDiscount(props.item.id)
-        },
-      }
-    : canAddDiscount
-      ? {
-          label: 'Agregar descuento',
-          icon: 'i-lucide-percent',
-          onSelect: () => {
-            isDiscountModalOpen.value = true
-          },
-        }
-      : null
+// Open state: the parent controls it through `expanded`; alone, the row keeps its own.
+const openLocal = ref(false)
+const isOpen = computed(() => props.expanded ?? openLocal.value)
+const detailId = `sale-line-detail-${useId()}`
+const toggleRef = ref<HTMLButtonElement | null>(null)
 
-  return [
-    [
-      {
-        label: 'Ver detalles',
-        icon: 'i-lucide-info',
-        onSelect: () => {
-          isDetailModalOpen.value = true
-        },
-      },
-      {
-        label: 'Cambiar precio',
-        icon: 'i-lucide-badge-dollar-sign',
-        onSelect: () => {
-          isPriceModalOpen.value = true
-        },
-      },
-      ...(discountAction ? [discountAction] : []),
-      {
-        label: 'Eliminar producto',
-        icon: 'i-lucide-trash-2',
-        color: 'error' as const,
-        onSelect: () => {
-          void props.onRemoveItem?.(props.item.id)
-        },
-      },
-    ],
-  ]
-})
+function setOpen(next: boolean) {
+  openLocal.value = next
+  emit('toggle', props.item.id, next)
+}
+
+function handleToggle() {
+  if (!props.isDraft) return
+  setOpen(!isOpen.value)
+}
+
+function handleDetailKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || event.defaultPrevented || !isOpen.value) return
+  event.stopPropagation()
+  setOpen(false)
+  void nextTick(() => toggleRef.value?.focus())
+}
+
+const hasDiscount = computed(() => !!props.item.discountType)
+const canAddDiscount = computed(() => props.item.unitPriceCents > 0)
+
+function handleDiscountAction() {
+  if (hasDiscount.value) {
+    void props.onRemoveDiscount(props.item.id)
+    return
+  }
+  if (canAddDiscount.value) isDiscountModalOpen.value = true
+}
 
 const showPriceOrigin = computed(
   () =>
@@ -154,12 +153,44 @@ const showDiscountOrigin = computed(
     props.item.prePriceCentsBeforeDiscount > props.item.unitPriceCents,
 )
 
+// T4c (S6/S12, board 04, handoff 43): the line's discount and why. `undefined`
+// = a draft from before the field (the old chips stay); null = no discount.
+const lineDiscount = computed(() => readLineDiscount(props.item))
+const fallbackNote = computed(() => priceFallbackNote(props.item))
+const LINE_DISCOUNT_ICON = { promotion: 'i-lucide-tag', reward: 'i-lucide-gift', manual: 'i-lucide-hand-coins' } as const
+
+const canRemoveLinePromotion = computed(() =>
+  canRemovePromotion(lineDiscount.value?.promotionId, lineDiscount.value?.method, props.promotionRemoval),
+)
+// A draft from before handoff 43 has no `method`: the automatic rule applies.
+const canRemoveLegacyPromotion = computed(() =>
+  canRemovePromotion(props.item.promotionId, undefined, props.promotionRemoval),
+)
+
+function handleRemoveLinePromotion() {
+  const promotionId = lineDiscount.value?.promotionId
+  if (promotionId) emit('remove-promo', promotionId)
+}
+
 const lineDisplay = computed(() => {
+  const discount = lineDiscount.value
+  if (discount) {
+    const { netLine, grossLine } = lineTotalsWithDiscount(discount, props.item)
+    return { grossPerUnit: props.item.unitPriceCents, grossLine, netLine, showStruckGross: netLine < grossLine }
+  }
   const grossPerUnit = props.item.prePriceCentsBeforeDiscount ?? props.item.unitPriceCents
   const grossLine = lineCents(grossPerUnit, props.item.quantity)
   const netLine = props.item.subtotalCents ?? grossLine
   const showStruckGross = netLine < grossLine
   return { grossPerUnit, grossLine, netLine, showStruckGross }
+})
+
+const unitTimesQty = computed(
+  () => `${props.item.quantity} × ${formatCentsMXN(props.item.unitPriceCents)}`,
+)
+const rowLabel = computed(() => {
+  const discount = lineDiscount.value ? `, ${lineDiscount.value.description}` : ''
+  return `${props.item.productName}, ${unitTimesQty.value}${discount}, total ${formatCentsMXN(lineDisplay.value.netLine)}`
 })
 
 // Inline badge computed (phase 14b — draft surface renders badges inline instead of SaleItemBadges)
@@ -194,12 +225,15 @@ const inlineRewardLabel = computed(() =>
   getRewardBadgeLabel(props.item.rewardKind, props.item.rewardDiscountPercent),
 )
 
+/** The old promotion / discount / reward chips, only for drafts without `appliedPromotion`. */
+const showLegacyDiscountChips = computed(() => lineDiscount.value === undefined)
+
 const inlineHasAnyBadge = computed(
   () =>
     inlinePriceSourceBadge.value !== null ||
-    props.item.discountType != null ||
-    props.item.promotionId != null ||
-    inlineRewardLabel.value != null,
+    !!lineDiscount.value ||
+    (showLegacyDiscountChips.value &&
+      (props.item.discountType != null || props.item.promotionId != null || inlineRewardLabel.value != null)),
 )
 
 function handleInlineRemovePromo() {
@@ -213,6 +247,18 @@ watch(
   (newQty) => {
     localQty.value = newQty
     previousQty.value = newQty
+  },
+)
+
+// T4h2 (handoff 44 §4.1): a quantity that did not land (rejected, or waiting for a manager's
+// approval) must not stay on the stepper. When the cart stops updating, the server value wins.
+// The stepper is disabled while updating, so no typing is lost.
+watch(
+  () => props.isUpdating,
+  (updating, wasUpdating) => {
+    if (updating || !wasUpdating) return
+    localQty.value = props.item.quantity
+    previousQty.value = props.item.quantity
   },
 )
 
@@ -238,202 +284,243 @@ function handleQtyCommit() {
 </script>
 
 <template>
-  <!-- Phase 14b / T11 — divider row: left thumbnail; center name + menu,
-       variant, unit price, qty row with the line total, inline badges. -->
-  <div data-testid="sale-item-card" :class="cardClass">
-    <div class="flex items-start gap-3">
-      <!-- LEFT — Thumbnail (48px square) -->
-      <div
-        data-testid="sale-item-thumbnail"
-        class="shrink-0 rounded-lg flex items-center justify-center overflow-hidden sales-pos-cart-row-media"
-        :class="[
-          mobileSheet ? 'h-14 w-14' : 'h-12 w-12',
-          !imageUrl || imageBroken ? 'bg-primary/8 border border-primary/15' : 'bg-elevated border border-default',
-        ]"
-      >
-        <UIcon
-          v-if="!imageUrl || imageBroken"
-          name="i-lucide-package"
-          class="h-6 w-6 text-primary/60"
-        />
-        <img
-          v-else
-          :src="imageUrl"
-          :alt="item.productName"
-          class="h-full w-full object-cover"
-          loading="lazy"
-          @error="imageBroken = true"
-        />
-      </div>
+  <div
+    data-testid="sale-item-card"
+    :class="[cardClass, { 'sales-pos-line-open': isOpen, 'sales-pos-line-sheet': mobileSheet }]"
+    role="listitem"
+  >
+    <!-- T4a — compact line: quantity · name + «unit × qty» and badges · line total.
+         The toggle stretches over the whole line; the badge ✕ stays above it. -->
+    <div data-testid="sale-item-head" class="sales-pos-line-main">
+      <span data-testid="sale-item-qty-badge" class="sales-pos-line-qty" aria-hidden="true">{{ item.quantity }}</span>
 
-      <!-- CENTER — stacked info (name → specs → qty row → inline badges) -->
-      <div class="flex-1 min-w-0 flex flex-col sales-pos-cart-row-content" :class="mobileSheet ? 'gap-1' : 'gap-0.5'">
-        <!-- Composition head: clean name + item menu on the same line. -->
-        <div
-          data-testid="sale-item-head"
-          class="min-w-0 flex items-start justify-between gap-2 sales-pos-cart-row-head"
-        >
-          <p
-            data-testid="sale-item-name"
-            class="font-medium text-highlighted truncate sales-pos-cart-row-name"
-            :class="mobileSheet ? 'text-base' : 'text-sm'"
-          >
-            {{ item.productName }}
-          </p>
-          <UDropdownMenu
-            v-if="isDraft"
-            :items="itemActions"
-            :ui="portalClass ? { content: portalClass } : undefined"
-          >
-            <UButton
-              data-testid="sale-item-menu"
-              :size="mobileSheet ? 'sm' : 'xs'"
-              :class="mobileSheet ? 'min-h-[44px] min-w-[44px]' : undefined"
-              color="neutral"
-              variant="ghost"
-              icon="i-lucide-ellipsis-vertical"
-              :aria-label="`Opciones de ${item.productName}`"
-            />
-          </UDropdownMenu>
-        </div>
-
-        <!-- Composition detail line: the available identity only. -->
-        <p
-          v-if="item.variantName"
-          data-testid="sale-item-detail"
-          class="sales-pos-cart-row-detail"
-        >
-          {{ item.variantName }}
-        </p>
-
-        <!-- Composition unit-price line: original/current price context. -->
-        <p data-testid="sale-item-unit" class="sales-pos-cart-row-unit">
-          <span
-            v-if="showPriceOrigin"
-            data-testid="sale-item-unit-strike-original"
-            class="line-through"
-          >{{ formatCentsMXN(item.originalPriceCents ?? 0) }}</span>
-          <span
-            v-if="showDiscountOrigin"
-            data-testid="sale-item-unit-strike-pre-discount"
-            class="line-through"
-          >{{ formatCentsMXN(item.prePriceCentsBeforeDiscount ?? 0) }}</span>
-          <span class="sales-pos-cart-row-unit-current">{{ formatCentsMXN(item.unitPriceCents) }} c/u</span>
-        </p>
-
-        <!-- Handoff 27 §5–§6: «Para: <nombre>» and the line pet picker. -->
-        <div
-          v-if="item.pet || showPetPicker"
-          data-testid="sale-item-pet-row"
-          class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
-        >
-          <SaleLinePetLabel v-if="item.pet" :pet="item.pet" />
-          <SaleLinePetPicker
-            v-if="showPetPicker"
-            :pets="pets"
-            :pet-id="item.pet?.id ?? null"
-            :current-pet="item.pet"
-            :disabled="isUpdating"
-            :portal-class="portalClass"
-            @select="handleSelectPet"
-          />
-        </div>
-
-        <!-- Qty row: stepper + trash + actions dropdown (draft only) -->
-        <div
+      <div class="sales-pos-line-body">
+        <button
           v-if="isDraft"
-          data-testid="sale-item-qty-row"
-          class="flex items-center sales-pos-cart-row-qty"
-          :class="mobileSheet ? 'gap-1.5 mt-1.5' : 'gap-1 mt-0.5'"
+          ref="toggleRef"
+          type="button"
+          data-testid="sale-item-toggle"
+          class="sales-pos-line-toggle"
+          :aria-expanded="isOpen ? 'true' : 'false'"
+          :aria-controls="detailId"
+          :aria-label="rowLabel"
+          @click="handleToggle"
+          @keydown="handleDetailKeydown"
         >
-          <UInputNumber
-            v-model="localQty"
-            :size="mobileSheet ? 'sm' : 'xs'"
-            :min="1"
-            :format-options="{ maximumFractionDigits: 0, useGrouping: false }"
-            :disabled="isUpdating"
-            :class="mobileSheet ? 'w-24 shrink-0' : undefined"
-            @blur="handleQtyCommit"
-            @change="handleQtyCommit"
-          />
-          <UButton
-            data-testid="sale-item-remove"
-            icon="i-lucide-trash-2"
-            :size="mobileSheet ? 'sm' : 'xs'"
-            :class="mobileSheet ? 'min-h-[44px] min-w-[44px]' : undefined"
-            color="neutral"
-            variant="ghost"
-            @click="void props.onRemoveItem?.(props.item.id)"
-          />
-          <strong
-            data-testid="sale-item-line-net"
-            class="sales-pos-cart-row-line tabular-nums"
-          >{{ formatCentsMXN(lineDisplay.netLine) }}</strong>
-          <span
-            v-if="lineDisplay.showStruckGross"
-            data-testid="sale-item-line-gross-strike"
-            class="text-[10px] text-muted line-through tabular-nums"
-          >{{ formatCentsMXN(lineDisplay.grossLine) }}</span>
-        </div>
+          <span data-testid="sale-item-name" class="sales-pos-line-name sales-pos-cart-row-name">{{ item.productName }}</span>
+        </button>
+        <p v-else data-testid="sale-item-name" class="sales-pos-line-name sales-pos-cart-row-name">
+          {{ item.productName }}
+        </p>
 
-        <!-- Draft inline badges (phase 14b — promo/discount/reward rendered inline, NOT via SaleItemBadges) -->
-        <div
-          v-if="isDraft && inlineHasAnyBadge"
-          data-testid="sale-item-badge-group"
-          class="flex flex-wrap items-center gap-1 mt-0.5 sales-pos-cart-row-badges"
-        >
-          <StatusBadge
-            v-if="inlinePriceSourceBadge"
-            :tone="inlinePriceSourceBadge.tone"
-            :label="inlinePriceSourceBadge.label"
-            :aria-label="inlinePriceSourceBadge.label"
-          />
+        <div class="sales-pos-line-meta">
+          <span data-testid="sale-item-unit" class="sales-pos-line-unit sales-pos-cart-row-unit">
+            <s
+              v-if="showPriceOrigin"
+              data-testid="sale-item-unit-strike-original"
+              class="line-through"
+            >{{ formatCentsMXN(item.originalPriceCents ?? 0) }}</s>
+            <s
+              v-if="showDiscountOrigin"
+              data-testid="sale-item-unit-strike-pre-discount"
+              class="line-through"
+            >{{ formatCentsMXN(item.prePriceCentsBeforeDiscount ?? 0) }}</s>
+            <span class="sales-pos-cart-row-unit-current">{{ unitTimesQty }}</span>
+          </span>
+          <span v-if="item.variantName" data-testid="sale-item-detail" class="sales-pos-line-variant sales-pos-cart-row-detail">
+            {{ item.variantName }}
+          </span>
+          <SaleLinePetLabel v-if="item.pet" :pet="item.pet" class="sales-pos-line-pet" />
+
+          <!-- Draft inline badges: price source, then the line discount (T4c) or, on drafts from
+               before handoff 43, the phase 14b chips. -->
           <span
-            v-if="item.promotionId"
-            data-testid="sale-item-promo-badge"
-            class="inline-flex items-center gap-0.5"
+            v-if="isDraft && inlineHasAnyBadge"
+            data-testid="sale-item-badge-group"
+            class="flex flex-wrap items-center gap-1 sales-pos-line-badges sales-pos-cart-row-badges"
           >
-            <UTooltip
-              v-if="inlinePromotionTitle"
-              :text="inlinePromotionTitle"
-              :ui="portalClass ? { content: portalClass } : undefined"
+            <StatusBadge
+              v-if="inlinePriceSourceBadge"
+              :tone="inlinePriceSourceBadge.tone"
+              :label="inlinePriceSourceBadge.label"
+              :aria-label="inlinePriceSourceBadge.label"
+            />
+            <!-- T4c: «Premios de temporada −$20.00», «Manual · Cortesía −$3.00», 🎁 «3 × 2 en latas −$46.00». -->
+            <span
+              v-if="lineDiscount"
+              data-testid="sale-item-discount-badge"
+              :data-kind="lineDiscount.kind"
+              class="sales-pos-line-discount"
+              :class="`sales-pos-line-discount-${lineDiscount.kind}`"
+              :title="lineDiscount.description"
             >
-              <StatusBadge tone="info" :label="inlinePromotionTitle" :aria-label="inlinePromotionTitle" />
-            </UTooltip>
-            <StatusBadge v-else tone="info" label="Promoción" aria-label="Promoción" />
+              <UIcon :name="LINE_DISCOUNT_ICON[lineDiscount.kind]" class="sales-pos-line-discount-icon" aria-hidden="true" />
+              <span v-if="lineDiscount.kind === 'reward'" class="sr-only">Recompensa:</span>
+              <span v-else-if="lineDiscount.kind === 'promotion'" class="sr-only">Promoción:</span>
+              <span v-if="lineDiscount.kind === 'manual'" class="sales-pos-line-discount-kind">Manual ·</span>
+              <span class="sales-pos-line-discount-title">{{ lineDiscount.title }}</span>
+              <span class="tabular-nums">−{{ formatCentsMXN(lineDiscount.cents) }}</span>
+            </span>
             <UButton
+              v-if="lineDiscount && lineDiscount.kind !== 'manual' && lineDiscount.promotionId && canRemoveLinePromotion"
               size="xs"
               color="neutral"
               variant="ghost"
               icon="i-lucide-x"
-              aria-label="Quitar promoción"
+              :aria-label="`Quitar promoción ${lineDiscount.title}`"
               data-testid="sale-item-remove-promo"
-              @click.stop="handleInlineRemovePromo"
+              class="sales-pos-line-above sales-pos-line-discount-remove"
+              @click.stop="handleRemoveLinePromotion"
+            />
+            <span
+              v-if="showLegacyDiscountChips && item.promotionId"
+              data-testid="sale-item-promo-badge"
+              class="inline-flex items-center gap-0.5"
+            >
+              <UTooltip
+                v-if="inlinePromotionTitle"
+                :text="inlinePromotionTitle"
+                :ui="portalClass ? { content: portalClass } : undefined"
+              >
+                <StatusBadge tone="info" :label="inlinePromotionTitle" :aria-label="inlinePromotionTitle" />
+              </UTooltip>
+              <StatusBadge v-else tone="info" label="Promoción" aria-label="Promoción" />
+              <UButton
+                v-if="canRemoveLegacyPromotion"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-x"
+                aria-label="Quitar promoción"
+                data-testid="sale-item-remove-promo"
+                class="sales-pos-line-above"
+                @click.stop="handleInlineRemovePromo"
+              />
+            </span>
+            <UTooltip
+              v-if="showLegacyDiscountChips && item.discountType && item.discountTitle"
+              :text="item.discountTitle"
+              :ui="portalClass ? { content: portalClass } : undefined"
+            >
+              <StatusBadge tone="success" :label="inlineDiscountLabel ?? ''" :aria-label="inlineDiscountLabel ?? ''" />
+            </UTooltip>
+            <StatusBadge
+              v-else-if="showLegacyDiscountChips && item.discountType"
+              tone="success"
+              :label="inlineDiscountLabel ?? ''"
+              :aria-label="inlineDiscountLabel ?? ''"
+            />
+            <StatusBadge
+              v-if="showLegacyDiscountChips && inlineRewardLabel != null"
+              tone="success"
+              :label="inlineRewardLabel"
+              :aria-label="inlineRewardLabel"
+              data-testid="sale-item-reward-badge"
             />
           </span>
-          <UTooltip
-            v-if="item.discountType && item.discountTitle"
-            :text="item.discountTitle"
-            :ui="portalClass ? { content: portalClass } : undefined"
-          >
-            <StatusBadge tone="success" :label="inlineDiscountLabel ?? ''" :aria-label="inlineDiscountLabel ?? ''" />
-          </UTooltip>
-          <StatusBadge
-            v-else-if="item.discountType"
-            tone="success"
-            :label="inlineDiscountLabel ?? ''"
-            :aria-label="inlineDiscountLabel ?? ''"
-          />
-          <StatusBadge
-            v-if="inlineRewardLabel != null"
-            tone="success"
-            :label="inlineRewardLabel"
-            :aria-label="inlineRewardLabel"
-            data-testid="sale-item-reward-badge"
-          />
         </div>
+
+        <!-- T4c (handoff 43 §4): the list had no price; the line uses the default one. -->
+        <span v-if="fallbackNote" data-testid="sale-item-price-fallback" class="sales-pos-line-note">
+          <UIcon name="i-lucide-info" class="sales-pos-line-note-icon" aria-hidden="true" />{{ fallbackNote }}
+        </span>
       </div>
 
+      <span class="sales-pos-line-total">
+        <s
+          v-if="lineDisplay.showStruckGross"
+          data-testid="sale-item-line-gross-strike"
+          class="line-through tabular-nums"
+        >{{ formatCentsMXN(lineDisplay.grossLine) }}</s>
+        <strong
+          data-testid="sale-item-line-net"
+          class="sales-pos-cart-row-line tabular-nums"
+        >{{ formatCentsMXN(lineDisplay.netLine) }}</strong>
+      </span>
+    </div>
+
+    <!-- In-place detail (one open line at a time; Esc closes it). -->
+    <div
+      v-if="isDraft"
+      v-show="isOpen"
+      :id="detailId"
+      data-testid="sale-item-expanded"
+      class="sales-pos-line-detail"
+      role="group"
+      :aria-label="`Detalle de ${item.productName}`"
+      @keydown="handleDetailKeydown"
+    >
+      <div data-testid="sale-item-qty-row" class="sales-pos-line-field sales-pos-cart-row-qty">
+        <span class="sales-pos-line-label">Cantidad</span>
+        <UInputNumber
+          v-model="localQty"
+          size="md"
+          :min="1"
+          :format-options="{ maximumFractionDigits: 0, useGrouping: false }"
+          :disabled="isUpdating"
+          :aria-label="`Cantidad de ${item.productName}`"
+          :increment="{ 'aria-label': 'Agregar uno' }"
+          :decrement="{ 'aria-label': 'Quitar uno' }"
+          class="sales-pos-line-stepper"
+          @blur="handleQtyCommit"
+          @change="handleQtyCommit"
+        />
+      </div>
+
+      <!-- Handoff 27 §5–§6: the line pet picker. -->
+      <div v-if="showPetPicker" data-testid="sale-item-pet-row" class="sales-pos-line-field">
+        <span class="sales-pos-line-label">Mascota</span>
+        <SaleLinePetPicker
+          :pets="pets"
+          :pet-id="item.pet?.id ?? null"
+          :current-pet="item.pet"
+          :disabled="isUpdating"
+          :portal-class="portalClass"
+          @select="handleSelectPet"
+        />
+      </div>
+
+      <div class="sales-pos-line-actions">
+        <UButton
+          data-testid="sale-item-change-price"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-badge-dollar-sign"
+          label="Cambiar precio"
+          @click="isPriceModalOpen = true"
+        />
+        <UButton
+          v-if="hasDiscount || canAddDiscount"
+          data-testid="sale-item-discount"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          :icon="hasDiscount ? 'i-lucide-percent-circle' : 'i-lucide-percent'"
+          :label="hasDiscount ? 'Quitar descuento' : 'Descuento'"
+          @click="handleDiscountAction"
+        />
+        <UButton
+          data-testid="sale-item-details"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-info"
+          label="Ver detalles"
+          @click="isDetailModalOpen = true"
+        />
+        <UButton
+          data-testid="sale-item-remove"
+          color="error"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-trash-2"
+          label="Quitar"
+          :aria-label="`Quitar ${item.productName}`"
+          class="sales-pos-line-remove"
+          @click="void props.onRemoveItem?.(props.item.id)"
+        />
+      </div>
     </div>
 
     <!-- Non-draft (confirmed sale) — render SaleItemBadges as before -->
@@ -463,6 +550,9 @@ function handleQtyCommit() {
       :item-id="item.id"
       :portal-class="portalClass"
       :on-submit="onSubmitPriceOverride"
+      :product-name="item.productName"
+      :quantity="item.quantity"
+      :current-unit-price-cents="item.unitPriceCents"
     />
 
     <ItemDiscountModal

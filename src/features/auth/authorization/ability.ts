@@ -105,6 +105,13 @@ const APP_SUBJECTS: AppSubject[] = [
   // ODD shipping-support-policy T2 (S6): without this entry parsePermissionCode returns null and
   // read/manage:ShippingSupport drop silently — the «Apoyo de envío» tab would never open.
   'ShippingSupport',
+  // ODD pos-sale-ux-redesign T4h1 (handoff 44 §1): without these entries read/update:PosSettings and
+  // validate:PriceOverride drop silently — «Punto de venta» and the manager PIN would never open.
+  'PosSettings',
+  'PriceOverride',
+  // ODD pos-sale-ux-redesign T4i (handoff 44 §6.1): without it delete:SalePromotion drops silently and
+  // nobody could remove an automatic promotion from a sale.
+  'SalePromotion',
   'all',
 ]
 

@@ -535,7 +535,8 @@
 
 /* Icon controls match the reference 32px target; the native mobile sidebar
  * trigger keeps its 44px accessible hit area. */
-.hf-shell-navbar [data-slot='left'] :where(button),
+/* The POS sale tabs teleported into the left side (T4a) size themselves. */
+.hf-shell-navbar [data-slot='left'] :where(button:not(.hf-shell-navbar-slot *)),
 .hf-shell-actions :where(button) {
   width: 32px;
   height: 32px;
@@ -553,7 +554,7 @@
  * menu toggle sits in the left slot (UButton rewrites its data-slot to `base`), and at 320
  * the page name squeezed it to 42.5px, so these boxes never shrink. */
 @media (max-width: 767px) {
-  .hf-shell-navbar [data-slot='left'] :where(button),
+  .hf-shell-navbar [data-slot='left'] :where(button:not(.hf-shell-navbar-slot *)),
   .hf-shell-actions :where(button) {
     flex-shrink: 0;
     width: 44px;
@@ -839,6 +840,39 @@ button.hf-shell-tenant:focus-visible {
 /* The workspace owns the page plane only; routed controls stay untouched. */
 .hf-shell-workspace {
   background-color: var(--shell-page);
+}
+
+/* ── POS sale screen (T4a, pos-sale-ux-redesign S1) ─────────────────────── */
+
+/* The sale screen runs its panes edge to edge and full height: no body
+ * padding, no gap, and the panes own their scrolling. Only that route adds the
+ * modifier (DashboardLayout), so every other screen keeps its padded plane. */
+.hf-shell-workspace.hf-shell-workspace--flush {
+  padding: 0;
+  gap: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* From lg the two panes fill the body exactly and scroll inside themselves. */
+@media (min-width: 64rem) {
+  .hf-shell-workspace.hf-shell-workspace--flush {
+    overflow: hidden;
+  }
+}
+
+/* The navbar's left side hosts the open-sale tabs instead of the breadcrumb. */
+.hf-shell-navbar [data-slot='left']:has(> .hf-shell-navbar-slot) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.hf-shell-navbar-slot {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
 }
 
 /* ── Compact rail (native [data-collapsed="true"]) ──────────────────────── */

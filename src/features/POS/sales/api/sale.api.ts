@@ -526,9 +526,21 @@ export const saleApi = {
 
   /** DELETE /sales/drafts/:saleId/promotions/:promotionId
    * → veto a previously AUTO-applied promotion. Sticky per draft. Idempotent.
-   * Same endpoint is used for both per-line and order-level vetoes. */
-  async vetoAutoPromotion(saleId: string, promotionId: string): Promise<Sale> {
-    const { data } = await http.delete<Sale>(`/sales/drafts/${saleId}/promotions/${promotionId}`)
+   * Same endpoint is used for both per-line and order-level vetoes.
+   * Handoff 44 §6.2: an AUTOMATIC promotion needs `delete:SalePromotion` and `{ reason }` (3–200);
+   * a manual opt-out keeps the bodiless call. */
+  async vetoAutoPromotion(saleId: string, promotionId: string, reason?: string): Promise<Sale> {
+    const url = `/sales/drafts/${saleId}/promotions/${promotionId}`
+    const { data } = reason
+      ? await http.delete<Sale>(url, { data: { reason } })
+      : await http.delete<Sale>(url)
+    return data
+  },
+
+  /** POST /sales/drafts/:saleId/promotions/:promotionId/restore (handoff 44 §6.3) → the draft; the
+   *  promotion comes back only if it is still eligible (compare the applied promotions). */
+  async restorePromotion(saleId: string, promotionId: string): Promise<Sale> {
+    const { data } = await http.post<Sale>(`/sales/drafts/${saleId}/promotions/${promotionId}/restore`, {})
     return data
   },
 
