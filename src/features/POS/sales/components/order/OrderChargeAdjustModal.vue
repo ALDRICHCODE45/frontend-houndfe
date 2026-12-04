@@ -1,20 +1,24 @@
 <script setup lang="ts">
 /**
- * OrderChargeAdjustModal — «Ajustar cobro de envío» (ODD pos-sale-ux-redesign T4f, S9; design
- * 07-pedido-ajuste-envio.html frame 2). Opened from the «Cobro de envío al cliente» row of the
- * order summary (update:ShippingCharge). The five shortcuts are choice cards; the value of a
- * percentage / amount / charge is typed inside the chosen card. A live before → after shows the
- * store support, the customer charge and the order total. The reason is required. «Guardar
- * ajuste» stays disabled until a card is chosen and the charge would change («Este ajuste no
- * cambia el cobro»): the backend answers a no-op with `unchanged: true` and writes nothing.
- * «Volver al predeterminado» is the exception: with an adjustment in force it can always be saved,
- * even when the charge stays the same, because it clears the adjustment and its label.
+ * OrderChargeAdjustModal — «Ajustar cobro de envío» (ODD pos-sale-ux-redesign T4f + T4k, S9, owner
+ * L22; board 07-pedido-ajuste-envio.html frame 2 and «Sin cambio»). Opened from the «Cobro de envío
+ * al cliente» row of the order summary (update:ShippingCharge).
+ *
+ * Board 07: 620 px; the five shortcuts are choice cards in 2 columns whose description is the live
+ * result («50 % del envío → cobra $73.59»); the value of a percentage / support / fixed charge stays
+ * editable inside the chosen card (50 % and $100.00 by default, as the board). It opens on «Cobrar
+ * un monto fijo» at today's charge, so «Después» always has values and «Guardar ajuste» starts
+ * disabled («Este ajuste no cambia el cobro.»). The preview reads Cobro → Apoyo → (Seguro) → Total.
+ * The reason is required: 4 chips, «Otro» reveals the text field.
+ *
+ * «Guardar ajuste» stays disabled while the charge would not change: the backend answers a no-op
+ * with `unchanged: true` and writes nothing. «Volver al predeterminado» is the exception: with an
+ * adjustment in force it can always be saved, because it clears the adjustment and its label.
  *
  * «Cobro de envío al cliente» is the shipping charge WITHOUT insurance, as in the summary row. The
  * insurance charged to the customer is its own «Seguro del envío» line and is part of the total.
- *
- * T4g (L11): «Monto a cobrar» is typed as that same shipping charge (insurance shown apart as
- * «+ $45.00 de seguro» and added), then sent as today's `chargeCents` = shipping + insurance.
+ * T4g (L11): «Monto que paga el cliente» is typed as that same shipping charge (insurance shown apart
+ * as «+ $45.00 de seguro» and added), then sent as today's `chargeCents` = shipping + insurance.
  *
  * The preview follows owner option B (presets apply to the shipping cost only; insurance charged
  * to the customer stays on top); after saving, the summary shows the backend's value. The request
@@ -23,7 +27,7 @@
  *
  * UModal (Reka dialog): Esc and ✕ close, focus is trapped and goes back to the row.
  */
-import { computed, reactive, watch } from 'vue'
+import { computed, nextTick, reactive, watch } from 'vue'
 import HfMoneyInput from '@/core/shared/components/form/HfMoneyInput.vue'
 import { HfRadioCards, type HfRadioCardItem } from '@/core/shared/components/selection'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
@@ -46,20 +50,26 @@ const props = defineProps<{
 
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
-/** `MANUAL` is «Monto a cobrar» (shipping only; sent as `chargeCents` + insurance); the rest are the server presets (handoff 41 §4). */
+/** `MANUAL` is «Cobrar un monto fijo» (shipping only; sent as `chargeCents` + insurance); the rest are the server presets (handoff 41 §4). */
 type AdjustMode = ShippingChargePreset | 'MANUAL'
 
 const REASONS = ['Cliente frecuente', 'Compensación por retraso', 'Error en la cotización'] as const
+const OTHER = 'OTHER'
+/** Board 07 card values. */
+const DEFAULT_PERCENT = '50'
+const DEFAULT_SUPPORT_CENTS = 10_000
 
 const form = reactive<{
   mode: AdjustMode | null
-  /** «Monto a cobrar»: the shipping charge only (insurance excluded). */
+  /** «Cobrar un monto fijo»: the shipping charge only (insurance excluded). */
   cents: number | null
   percent: string
   supportCents: number | null
-  reason: string
+  /** A frequent reason, or `OTHER` (then `otherText` is the reason). */
+  reasonChoice: string | null
+  otherText: string
   error: string | null
-}>({ mode: null, cents: null, percent: '', supportCents: null, reason: '', error: null })
+}>({ mode: null, cents: null, percent: DEFAULT_PERCENT, supportCents: DEFAULT_SUPPORT_CENTS, reasonChoice: null, otherText: '', error: null })
 
 /** The whole selection charge (shipping + insurance charged to the customer), as the backend holds it. */
 const beforeCents = computed(() => props.order.selection?.shippingChargeCents ?? 0)
@@ -71,35 +81,67 @@ watch(
   () => props.open,
   (open) => {
     if (!open) return
-    form.mode = null
+    // Board «Sin cambio»: a card is always chosen; today's charge changes nothing yet.
+    form.mode = 'MANUAL'
     form.cents = shippingOnly(beforeCents.value)
-    form.percent = ''
-    form.supportCents = null
-    form.reason = ''
+    form.percent = DEFAULT_PERCENT
+    form.supportCents = DEFAULT_SUPPORT_CENTS
+    form.reasonChoice = null
+    form.otherText = ''
     form.error = null
   },
   { immediate: true },
 )
 
+const percentValue = computed<number | null>(() => {
+  const text = form.percent.trim()
+  return /^\d+$/.test(text) ? Number(text) : null
+})
+
+function presetPreview(preset: ShippingChargePreset, value: number | null): number | null {
+  return presetChargePreview({
+    preset,
+    value,
+    costCents: props.costCents,
+    insuranceCents: props.insuranceCents,
+    computedCents: computedCents.value,
+  })
+}
+
+const percentCharge = computed(() => presetPreview('PERCENT', percentValue.value))
+const supportTooHigh = computed(() => form.supportCents != null && form.supportCents > props.costCents)
+const amountCharge = computed(() => (supportTooHigh.value ? null : presetPreview('AMOUNT', form.supportCents)))
+
 const items = computed<HfRadioCardItem[]>(() => [
   {
     value: 'FREE',
     label: 'Envío gratis',
-    description: props.insuranceCents > 0 ? 'El cliente no paga el envío; solo el seguro.' : 'El cliente no paga el envío.',
+    description: props.insuranceCents > 0 ? 'El cliente no paga envío; solo el seguro' : 'El cliente no paga envío',
   },
-  { value: 'PERCENT', label: '% de apoyo', description: 'La tienda paga un porcentaje del envío.' },
-  { value: 'AMOUNT', label: 'Monto de apoyo', description: 'La tienda paga un monto del envío.' },
   {
-    value: 'MANUAL',
-    label: 'Monto a cobrar',
-    description: props.insuranceCents > 0 ? 'Escribe cuánto paga el cliente de envío; el seguro va aparte.' : 'Escribe cuánto paga el cliente.',
+    value: 'PERCENT',
+    label: 'Apoyo en porcentaje',
+    description:
+      percentCharge.value == null
+        ? `Escribe un porcentaje de ${PERCENT_MIN} a ${PERCENT_MAX}`
+        : `${percentValue.value} % del envío → cobra ${formatCentsMXN(shippingOnly(percentCharge.value))}`,
   },
+  {
+    value: 'AMOUNT',
+    label: 'Apoyo en monto',
+    description: supportTooHigh.value
+      ? `El apoyo no puede pasar de ${formatCentsMXN(props.costCents)}`
+      : amountCharge.value == null
+        ? 'Escribe el monto de apoyo'
+        : `${formatCentsMXN(form.supportCents!)} de apoyo → cobra ${formatCentsMXN(shippingOnly(amountCharge.value))}`,
+  },
+  { value: 'MANUAL', label: 'Cobrar un monto fijo', description: 'Escribe cuánto paga el cliente' },
   {
     value: 'DEFAULT',
     label: 'Volver al predeterminado',
     description: props.order.isChargeAdjusted
-      ? `Regresa al cobro de la política (${formatCentsMXN(computedCents.value)}).`
-      : 'No hay ajuste guardado.',
+      ? `Regresa a la política → cobra ${formatCentsMXN(shippingOnly(computedCents.value))}`
+      : 'No hay ajuste guardado',
     disabled: !props.order.isChargeAdjusted,
   },
 ])
@@ -109,28 +151,25 @@ function chooseMode(value: string) {
   form.error = null
 }
 
-const percentValue = computed<number | null>(() => {
-  const text = form.percent.trim()
-  return /^\d+$/.test(text) ? Number(text) : null
-})
-
-/** «Monto a cobrar» as the request's `chargeCents`: the typed shipping plus the insurance on top. */
+/** «Cobrar un monto fijo» as the request's `chargeCents`: the typed shipping plus the insurance on top. */
 const manualChargeCents = computed<number | null>(() =>
   form.cents != null && form.cents >= 0 ? form.cents + props.insuranceCents : null,
 )
 
 /** The customer charge the chosen card would give, or `null` while its value is missing / invalid. */
 const afterCents = computed<number | null>(() => {
-  const mode = form.mode
-  if (!mode) return null
-  if (mode === 'MANUAL') return manualChargeCents.value
-  return presetChargePreview({
-    preset: mode,
-    value: mode === 'PERCENT' ? percentValue.value : mode === 'AMOUNT' ? form.supportCents : null,
-    costCents: props.costCents,
-    insuranceCents: props.insuranceCents,
-    computedCents: computedCents.value,
-  })
+  switch (form.mode) {
+    case null:
+      return null
+    case 'MANUAL':
+      return manualChargeCents.value
+    case 'PERCENT':
+      return percentCharge.value
+    case 'AMOUNT':
+      return amountCharge.value
+    default:
+      return presetPreview(form.mode, null)
+  }
 })
 
 const supportOf = (charge: number) => Math.max(0, props.costCents - shippingOnly(charge))
@@ -159,6 +198,16 @@ const hint = computed(() => {
   if (clearsAdjustment.value) return 'Quita el ajuste del gerente y su etiqueta.'
   return null
 })
+
+const reasonText = computed(() => (form.reasonChoice === OTHER ? form.otherText.trim() : form.reasonChoice ?? ''))
+
+async function chooseReason(choice: string) {
+  form.reasonChoice = choice
+  form.error = null
+  if (choice !== OTHER) return
+  await nextTick()
+  document.getElementById('order-adjust-reason')?.focus()
+}
 
 /** The request target, or the Spanish reason it cannot be sent yet. */
 function target(): { target: number | ChargePresetTarget } | { error: string } {
@@ -194,7 +243,11 @@ async function submit() {
     form.error = result.error
     return
   }
-  const reason = form.reason.trim()
+  if (!form.reasonChoice) {
+    form.error = 'Elige el motivo del ajuste.'
+    return
+  }
+  const reason = reasonText.value
   if (reason.length < 3 || reason.length > 200) {
     form.error = 'El motivo lleva de 3 a 200 caracteres.'
     return
@@ -204,8 +257,10 @@ async function submit() {
 }
 
 const description = computed(() => {
-  const head = `${props.serviceName} cuesta ${formatCentsMXN(props.costCents)} · hoy el cliente paga ${formatCentsMXN(shippingOnly(beforeCents.value))} de envío`
-  return props.insuranceCents > 0 ? `${head} y ${formatCentsMXN(props.insuranceCents)} de seguro` : head
+  const paid = props.insuranceCents > 0
+    ? `${formatCentsMXN(shippingOnly(beforeCents.value))} de envío y ${formatCentsMXN(props.insuranceCents)} de seguro`
+    : formatCentsMXN(shippingOnly(beforeCents.value))
+  return `${props.serviceName} cuesta ${formatCentsMXN(props.costCents)} · hoy el cliente paga ${paid} · solo gerentes`
 })
 
 const fmt = (cents: number | null) => (cents == null ? '—' : formatCentsMXN(cents))
@@ -219,12 +274,13 @@ const fmt = (cents: number | null) => (cents == null ? '—' : formatCentsMXN(ce
     :fullscreen="fullscreen"
     :dismissible="!order.chargePending"
     :close="order.chargePending ? false : { class: 'size-11 justify-center', 'aria-label': 'Cerrar' }"
-    :ui="{ content: 'hf-theme hf-ui sm:max-w-xl', body: 'grid gap-4' }"
+    :ui="{ content: 'hf-theme hf-ui sm:max-w-[620px]', header: 'sm:py-3', body: 'grid gap-3 sm:py-3', footer: 'sm:py-3' }"
     @update:open="emit('update:open', $event)"
   >
     <template #body>
-      <form id="order-adjust-form" class="grid gap-4" data-testid="order-adjust-form" @submit.prevent="submit">
+      <form id="order-adjust-form" class="grid gap-3" data-testid="order-adjust-form" @submit.prevent="submit">
         <HfRadioCards
+          class="order-adjust-cards"
           :items="items"
           :model-value="form.mode"
           label="Tipo de ajuste"
@@ -234,29 +290,36 @@ const fmt = (cents: number | null) => (cents == null ? '—' : formatCentsMXN(ce
         >
           <template #selected="{ item }">
             <label v-if="item.value === 'PERCENT'" class="order-adjust__field" for="order-adjust-percent">
-              Porcentaje del envío que paga la tienda
+              <span class="sr-only">Porcentaje que paga la tienda</span>
               <UInput
                 id="order-adjust-percent"
                 v-model="form.percent"
                 data-testid="order-adjust-percent"
                 inputmode="numeric"
                 autocomplete="off"
-                class="max-w-36"
+                class="max-w-32"
               >
                 <template #trailing><span class="order-adjust__muted">%</span></template>
               </UInput>
             </label>
             <label v-else-if="item.value === 'AMOUNT'" class="order-adjust__field" for="order-adjust-support">
-              Monto de apoyo
-              <HfMoneyInput id="order-adjust-support" v-model="form.supportCents" data-testid="order-adjust-support" :min-cents="0" />
+              <span class="sr-only">Monto de apoyo</span>
+              <HfMoneyInput
+                id="order-adjust-support"
+                v-model="form.supportCents"
+                class="max-w-40"
+                data-testid="order-adjust-support"
+                :min-cents="0"
+              />
             </label>
             <div v-else-if="item.value === 'MANUAL'" class="order-adjust__field">
-              <label for="order-adjust-amount">
-                {{ insuranceCents > 0 ? 'Cobro de envío al cliente (sin seguro)' : 'Cobro de envío al cliente' }}
+              <label for="order-adjust-amount" class="sr-only">
+                {{ insuranceCents > 0 ? 'Monto que paga el cliente (sin seguro)' : 'Monto que paga el cliente' }}
               </label>
               <HfMoneyInput
                 id="order-adjust-amount"
                 v-model="form.cents"
+                class="max-w-40"
                 data-testid="order-adjust-amount"
                 :min-cents="0"
               />
@@ -277,53 +340,62 @@ const fmt = (cents: number | null) => (cents == null ? '—' : formatCentsMXN(ce
           <span aria-hidden="true" />
           <span class="order-adjust-preview__head order-adjust-preview__fig">Después</span>
 
-          <span>Apoyo de la tienda</span>
-          <span class="order-adjust-preview__fig order-adjust__muted">{{ fmt(preview.supportFrom) }}</span>
-          <span class="order-adjust-preview__arrow"><UIcon name="i-lucide-arrow-right" class="size-3.5" aria-hidden="true" /><span class="sr-only">a</span></span>
-          <span class="order-adjust-preview__fig">{{ fmt(preview.supportTo) }}</span>
-
-          <span class="order-adjust__strong">Cobro de envío al cliente</span>
+          <span data-row="charge">Cobro de envío al cliente</span>
           <span class="order-adjust-preview__fig order-adjust__muted">{{ fmt(preview.chargeFrom) }}</span>
           <span class="order-adjust-preview__arrow"><UIcon name="i-lucide-arrow-right" class="size-3.5" aria-hidden="true" /><span class="sr-only">a</span></span>
           <span class="order-adjust-preview__fig order-adjust__strong">{{ fmt(preview.chargeTo) }}</span>
 
+          <span data-row="support">Apoyo de la tienda</span>
+          <span class="order-adjust-preview__fig order-adjust__muted">{{ fmt(preview.supportFrom) }}</span>
+          <span class="order-adjust-preview__arrow"><UIcon name="i-lucide-arrow-right" class="size-3.5" aria-hidden="true" /><span class="sr-only">a</span></span>
+          <span class="order-adjust-preview__fig order-adjust__strong">{{ fmt(preview.supportTo) }}</span>
+
           <template v-if="insuranceCents > 0">
-            <span data-testid="order-adjust-insurance">Seguro del envío</span>
+            <span data-row="insurance" data-testid="order-adjust-insurance">Seguro del envío</span>
             <span class="order-adjust-preview__fig order-adjust__muted">{{ fmt(insuranceCents) }}</span>
             <span class="order-adjust-preview__arrow"><UIcon name="i-lucide-arrow-right" class="size-3.5" aria-hidden="true" /><span class="sr-only">a</span></span>
-            <span class="order-adjust-preview__fig">{{ fmt(insuranceCents) }}</span>
+            <span class="order-adjust-preview__fig order-adjust__strong">{{ fmt(insuranceCents) }}</span>
           </template>
 
-          <span class="order-adjust__strong">Total del pedido</span>
+          <span data-row="total" class="order-adjust__strong">Total del pedido</span>
           <span class="order-adjust-preview__fig order-adjust__muted">{{ fmt(preview.totalFrom) }}</span>
           <span class="order-adjust-preview__arrow"><UIcon name="i-lucide-arrow-right" class="size-3.5" aria-hidden="true" /><span class="sr-only">a</span></span>
           <span class="order-adjust-preview__fig order-adjust__strong">{{ fmt(preview.totalTo) }}</span>
-
         </div>
 
         <div class="order-adjust__field">
-          <label for="order-adjust-reason">Motivo <span class="order-adjust__muted">(obligatorio)</span></label>
-          <div class="hf-toggle-chips" role="group" aria-label="Motivos frecuentes">
+          <span class="order-adjust__label">Motivo <span class="order-adjust__muted">(obligatorio)</span></span>
+          <div class="hf-toggle-chips" role="group" aria-label="Motivo">
             <button
               v-for="reason in REASONS"
               :key="reason"
               type="button"
-              class="hf-toggle-chip"
-              :aria-pressed="form.reason.trim() === reason ? 'true' : 'false'"
-              @click="form.reason = reason"
+              class="hf-toggle-chip order-adjust__chip"
+              :aria-pressed="form.reasonChoice === reason ? 'true' : 'false'"
+              @click="chooseReason(reason)"
             >
               {{ reason }}
             </button>
+            <button
+              type="button"
+              class="hf-toggle-chip order-adjust__chip"
+              :aria-pressed="form.reasonChoice === OTHER ? 'true' : 'false'"
+              aria-controls="order-adjust-reason"
+              @click="chooseReason(OTHER)"
+            >
+              Otro
+            </button>
           </div>
-          <UTextarea
+          <UInput
+            v-if="form.reasonChoice === OTHER"
             id="order-adjust-reason"
-            v-model="form.reason"
+            v-model="form.otherText"
+            aria-label="Escribe el motivo"
             data-testid="order-adjust-reason"
-            :rows="2"
+            autocomplete="off"
             :maxlength="200"
-            placeholder="Escribe el motivo o elige uno"
+            placeholder="Escribe el motivo (queda en el historial del pedido)"
           />
-          <span class="order-adjust__muted">Queda en el historial del pedido.</span>
         </div>
 
         <p v-if="form.error" class="order-adjust__error" role="alert">{{ form.error }}</p>
@@ -337,7 +409,7 @@ const fmt = (cents: number | null) => (cents == null ? '—' : formatCentsMXN(ce
           <UIcon name="i-lucide-info" class="size-4 shrink-0" aria-hidden="true" />
           <span>Este ajuste no cambia el cobro.</span>
         </p>
-        <p v-else-if="hint" class="order-adjust__muted order-adjust__hint">{{ hint }}</p>
+        <p v-else-if="hint" class="order-adjust__same">{{ hint }}</p>
         <div class="order-adjust__actions">
           <UButton
             color="neutral"
@@ -366,12 +438,53 @@ const fmt = (cents: number | null) => (cents == null ? '—' : formatCentsMXN(ce
 </template>
 
 <style scoped>
+/* Board 07: the five shortcuts in 2 columns (one on narrow phones). */
+.order-adjust-cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+@media (max-width: 479px) {
+  .order-adjust-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.order-adjust-cards :deep(.hf-radio-card__button) {
+  gap: 10px;
+  min-height: 60px;
+  padding: 10px 14px;
+}
+.order-adjust-cards :deep(.hf-radio-card__desc) {
+  font-size: 12px;
+}
+.order-adjust-cards :deep(.hf-radio-card__extra) {
+  padding: 0 14px 10px 48px;
+}
+/* Disabled «Volver al predeterminado»: page tone and a muted title, not a faded card. */
+.order-adjust-cards :deep(.hf-radio-card:has(> [aria-disabled='true'])) {
+  background-color: var(--hf-page);
+}
+.order-adjust-cards :deep(.hf-radio-card__button[aria-disabled='true']) {
+  opacity: 1;
+}
+.order-adjust-cards :deep(.hf-radio-card__button[aria-disabled='true'] .hf-radio-card__title) {
+  color: var(--hf-muted);
+}
+/* Board 07 chip size: the four reasons fit one row at 620 px. */
+.order-adjust__chip {
+  padding: 0 12px;
+  font-size: 13px;
+}
 .order-adjust__field {
   display: grid;
   gap: 6px;
   min-width: 0;
   font-size: 13px;
   font-weight: 500;
+  color: var(--hf-ink);
+}
+.order-adjust__label {
+  font-size: 13px;
+  font-weight: 600;
   color: var(--hf-ink);
 }
 .order-adjust__muted {
@@ -388,14 +501,15 @@ const fmt = (cents: number | null) => (cents == null ? '—' : formatCentsMXN(ce
   font-weight: 500;
   color: var(--hf-danger);
 }
+/* Before → after on the page tone (board 07 `.panel-muted`). */
 .order-adjust-preview {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto 16px auto;
   align-items: center;
-  gap: 6px 10px;
-  padding: 12px 14px;
-  border-radius: var(--hf-radius-control);
-  background-color: var(--hf-surface-muted);
+  gap: 4px 10px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background-color: var(--hf-page);
   font-size: 13px;
 }
 .order-adjust-preview__head {
@@ -420,19 +534,13 @@ const fmt = (cents: number | null) => (cents == null ? '—' : formatCentsMXN(ce
   gap: 8px 12px;
   width: 100%;
 }
-.order-adjust__same,
-.order-adjust__hint {
+.order-adjust__same {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: 8px;
   margin-right: auto;
-  font-size: 13px;
-}
-.order-adjust__same {
-  padding: 6px 10px;
-  border-radius: var(--hf-radius-control);
-  background-color: var(--hf-active-soft);
-  color: var(--hf-ink);
+  font-size: 12px;
+  color: var(--hf-muted);
 }
 .order-adjust__actions {
   display: flex;

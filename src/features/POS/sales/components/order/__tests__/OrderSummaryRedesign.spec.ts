@@ -95,12 +95,25 @@ async function choose(value: string) {
   await settle()
 }
 
+/** «Otro» reveals the reason field (T4k, board 07: 4 chips). */
+async function writeReason(value: string) {
+  const other = Array.from(dialog()!.querySelectorAll<HTMLButtonElement>('.hf-toggle-chip')).find((b) => b.textContent?.trim() === 'Otro')!
+  if (other.getAttribute('aria-pressed') !== 'true') {
+    other.click()
+    await settle()
+  }
+  const reason = inDialog('[data-testid="order-adjust-reason"]') as HTMLTextAreaElement
+  reason.value = value
+  reason.dispatchEvent(new Event('input'))
+  await settle()
+}
+
 describe('T4f — the charge row is the control', () => {
-  it('the «Cobro de envío al cliente» row is a button named «Ajustar cobro de envío» with the amount', () => {
+  it('the «Cobro de envío al cliente» row is a button named with the amount and «Ajustar cobro»', () => {
     const wrapper = mountSummary(carrierOrder())
     const row = wrapper.get('[data-testid="order-adjust-open"]')
     expect(row.element.tagName).toBe('BUTTON')
-    expect(row.attributes('aria-label')).toBe('Ajustar cobro de envío')
+    expect(row.attributes('aria-label')).toBe('Cobro de envío al cliente: $56.80. Ajustar cobro')
     expect(row.text()).toContain('Cobro de envío al cliente')
     expect(row.text()).toContain('$56.80')
     // No icon-free text button anywhere (owner: «nunca me han gustado los botones texto»).
@@ -122,7 +135,7 @@ describe('T4f — adjust modal', () => {
     expect(dialog()).not.toBeNull()
     expect(dialog()!.textContent).toContain('Ajustar cobro de envío')
     const labels = Array.from(dialog()!.querySelectorAll('[role="radio"]')).map((el) => el.querySelector('.hf-radio-card__title')?.textContent?.trim())
-    expect(labels).toEqual(['Envío gratis', '% de apoyo', 'Monto de apoyo', 'Monto a cobrar', 'Volver al predeterminado'])
+    expect(labels).toEqual(['Envío gratis', 'Apoyo en porcentaje', 'Apoyo en monto', 'Cobrar un monto fijo', 'Volver al predeterminado'])
     // Nothing to undo yet.
     expect(inDialog('[role="radio"][data-value="DEFAULT"]')!.getAttribute('aria-disabled')).toBe('true')
   })
@@ -155,9 +168,7 @@ describe('T4f — adjust modal', () => {
     const order = carrierOrder()
     await openAdjust(order)
     await choose('FREE')
-    const reason = inDialog('[data-testid="order-adjust-reason"]') as HTMLTextAreaElement
-    reason.value = 'Cliente frecuente'
-    reason.dispatchEvent(new Event('input'))
+    Array.from(dialog()!.querySelectorAll<HTMLButtonElement>('.hf-toggle-chip')).find((b) => b.textContent?.trim() === 'Cliente frecuente')!.click()
     await settle()
     saveButton()!.click()
     await settle()
@@ -199,29 +210,30 @@ describe('T4f — summary consistency after «Envío gratis» (audit #9)', () =>
   it('support, charge, upsell and total all read the adjusted state', () => {
     const wrapper = mountSummary(freeAdjusted())
     const charges = wrapper.get('[data-testid="order-charges"]')
-    expect(charges.text()).not.toContain('Sin apoyo')
+    expect(charges.text()).not.toContain('no aplica a este pedido')
     expect(charges.text()).not.toContain('$56.80')
     const support = wrapper.get('[data-testid="order-support-line"]')
     expect(support.text()).toContain('Ajuste de gerente')
     expect(support.text()).toContain('−$176.80')
     expect(wrapper.get('[data-testid="order-adjust-open"]').text()).toContain('$0.00')
-    expect(wrapper.get('[data-testid="order-adjusted"]').text()).toContain('Cobro ajustado por gerente · Envío gratis')
+    expect(wrapper.get('[data-testid="order-adjusted"]').text()).toBe('Cobro ajustado por gerente')
+    expect(wrapper.get('[data-testid="charge-why"]').text()).toContain('el cliente no paga envío')
     expect(wrapper.find('[data-testid="support-upsell"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="order-total"]').text()).toContain('$1,867.00')
   })
 
-  it('a no-op keeps the «Cobro ajustado por gerente · …» label and says nothing changed', () => {
+  it('a no-op keeps the «Cobro ajustado por gerente» label and says nothing changed', () => {
     const order = freeAdjusted()
     Object.assign(order, { chargeUnchangedNotice: 'El cobro ya era $0.00; sin cambios.' })
     const wrapper = mountSummary(order)
-    expect(wrapper.get('[data-testid="order-adjusted"]').text()).toContain('Cobro ajustado por gerente · Envío gratis')
+    expect(wrapper.get('[data-testid="order-adjusted"]').text()).toBe('Cobro ajustado por gerente')
     expect(wrapper.get('[data-testid="order-charge-unchanged"]').text()).toContain('El cobro ya era $0.00; sin cambios.')
   })
 
   it('unadjusted: the upsell shows and the support line follows the policy', () => {
     const wrapper = mountSummary(carrierOrder({}, NO_SUPPORT_UPSELL))
-    expect(wrapper.get('[data-testid="support-none"]').text()).toContain('Sin apoyo')
-    expect(wrapper.get('[data-testid="support-upsell"]').text()).toContain('Te faltan $855.90 para envío gratis')
+    expect(wrapper.get('[data-testid="support-none"]').text()).toContain('Política v3 · no aplica a este pedido')
+    expect(wrapper.get('[data-testid="support-upsell"]').text()).toContain('Te faltan $855.90 en productos para envío gratis')
     expect(wrapper.find('[data-testid="order-adjusted"]').exists()).toBe(false)
   })
 })
@@ -276,10 +288,7 @@ describe('T4f verify — follow-ups', () => {
     await choose('DEFAULT')
     expect(saveButton()!.disabled).toBe(false)
     expect(inDialog('[data-testid="order-adjust-same"]')).toBeNull()
-    const reason = inDialog('[data-testid="order-adjust-reason"]') as HTMLTextAreaElement
-    reason.value = 'Quitar el ajuste'
-    reason.dispatchEvent(new Event('input'))
-    await settle()
+    await writeReason('Quitar el ajuste')
     saveButton()!.click()
     await settle()
     expect(order.adjustCharge).toHaveBeenCalledExactlyOnceWith({ preset: 'DEFAULT' }, 'Quitar el ajuste')
@@ -314,7 +323,7 @@ describe('T4f verify — follow-ups', () => {
   it('(b) summary: «Cobro de envío al cliente» excludes insurance; «Seguro del envío» is its own line', () => {
     const wrapper = mountSummary(insuredOrder())
     expect(wrapper.get('[data-testid="order-adjust-open"]').text()).toContain('$56.80')
-    const line = wrapper.get('[data-testid="order-insurance-line"]')
+    const line = wrapper.get('[data-testid="order-insurance-toggle"]')
     expect(line.text()).toContain('Seguro del envío')
     expect(line.text()).toContain('$45.00')
     expect(wrapper.get('[data-testid="order-total"]').text()).toContain('$1,968.80')
@@ -330,14 +339,14 @@ describe('T4f verify — follow-ups', () => {
   })
 
   // T4g (L11): «Monto a cobrar» is the shipping charge only; the insurance is shown apart and added.
-  it('(T4g) «Monto a cobrar» with insurance: the field is the shipping only; the PUT body adds the insurance', async () => {
+  it('(T4g) «Cobrar un monto fijo» with insurance: the field is the shipping only; the PUT body adds the insurance', async () => {
     const order = insuredOrder()
     await openAdjust(order)
     await choose('MANUAL')
     const amount = inDialog('[data-testid="order-adjust-amount"]') as HTMLInputElement
     // Starts at today's shipping charge without insurance, and saving it would change nothing.
     expect(amount.value).toContain('56.80')
-    expect(flat(inDialog('label[for="order-adjust-amount"]')?.textContent)).toBe('Cobrodeenvíoalcliente(sinseguro)')
+    expect(flat(inDialog('label[for="order-adjust-amount"]')?.textContent)).toBe('Montoquepagaelcliente(sinseguro)')
     expect(flat(inDialog('[data-testid="order-adjust-amount-insurance"]')?.textContent)).toBe('+$45.00deseguro')
     expect(saveButton()!.disabled).toBe(true)
 
@@ -350,10 +359,7 @@ describe('T4f verify — follow-ups', () => {
     expect(preview).toMatch(/Segurodelenvío\$45\.00a\$45\.00/)
     expect(preview).toMatch(/Totaldelpedido\$1,968\.80a\$1,942\.00/)
 
-    const reason = inDialog('[data-testid="order-adjust-reason"]') as HTMLTextAreaElement
-    reason.value = 'Cliente frecuente'
-    reason.dispatchEvent(new Event('input'))
-    await settle()
+    await writeReason('Cliente frecuente')
     saveButton()!.click()
     await settle()
     // Same request as before: `chargeCents` is the whole selection charge (shipping + insurance).
@@ -434,5 +440,211 @@ describe('T4f — phone: summary in a bottom bar that opens as a sheet (audit #3
     expect(sheet!.querySelector('[data-testid="order-charges"]')).not.toBeNull()
     await bar.get('[data-testid="order-charge"]').trigger('click')
     expect(wrapper.emitted('charge')).toHaveLength(1)
+  })
+})
+
+// ── T4k (S9, S10; owner L22; board07-gap.md tables 1, 2, 5) ──────────────────
+describe('T4k — summary as board 07', () => {
+  const flatText = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, ' ').trim()
+  const sfc = readFileSync('src/features/POS/sales/components/order/OrderSummaryPanel.vue', 'utf8')
+
+  const POLICY: ShippingSupport = {
+    policyVersion: 3,
+    breakdown: [
+      { type: 'PER_PIECE', amountCents: 0, applies: true, rule: { amountCents: 12000, minUnitPriceCents: 50000, qualifyingUnits: 0 } },
+      { type: 'FREE_FROM_TOTAL', amountCents: 0, applies: true, rule: { minOrderTotalCents: 150000 } },
+    ],
+    winningRule: null,
+    cappedBy: null,
+    freeShippingRemainingCents: 85590,
+  }
+
+  function adjustedFree(extra: Partial<PosOrderController> = {}) {
+    return carrierOrder(
+      {
+        isChargeAdjusted: true,
+        selection: {
+          ...SELECTION,
+          shippingChargeComputedCents: 17680,
+          shippingChargeCents: 0,
+          totalCents: 186700,
+          adjustment: { previousCents: 17680, newCents: 0, computedCents: 17680, reason: 'Cliente frecuente', userId: 'm1', preset: 'FREE', value: null },
+        },
+        shippingChargeCents: 0,
+        totalCents: 186700,
+        ...extra,
+      },
+      POLICY,
+    )
+  }
+
+  /** The draft as the server reread it after the save: the adjustment row has who and when. */
+  function adjustedDraft(createdAt: string) {
+    return makeDraft({
+      order: {
+        deliveryMethod: 'CARRIER',
+        shipping: {
+          quoteId: 'shq_1',
+          quoteExpiresAt: '2099-01-01T00:00:00.000Z',
+          selectedOptionId: 'opt_1',
+          provider: 'ENVIOS_PERROS',
+          carrier: 'Estafeta',
+          service: 'Terrestre',
+          etaDays: 5,
+          costCents: 17680,
+          creditCents: 0,
+          insuranceCostCents: null,
+          insuranceChargedToCustomer: null,
+          computedChargeCents: 17680,
+          chargeCents: 0,
+          adjustments: [
+            { kind: 'CHARGE', previousCents: 17680, newCents: 0, reason: 'Cliente frecuente', userId: 'm1', userName: 'Patricia Gómez', createdAt, preset: 'FREE', value: null },
+          ],
+        },
+      },
+    } as unknown as Partial<ReturnType<typeof makeDraft>>)
+  }
+
+  it('header: «Resumen del pedido» with the delivery method badge, no customer subtitle', () => {
+    const wrapper = mountSummary(carrierOrder({}, POLICY))
+    const header = wrapper.get('[data-testid="order-summary"] > header')
+    expect(header.get('[data-testid="order-summary-method"]').text()).toBe('Paquetería')
+    expect(header.text()).not.toContain('Mariana')
+    expect(header.text()).not.toContain('Pedido\n')
+  })
+
+  it('the items list is open, with each line total', () => {
+    const wrapper = mountSummary(carrierOrder({}, POLICY))
+    const toggle = wrapper.get('[data-testid="order-items-toggle"]')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(toggle.text()).toBe('2 productos · 3 unidades')
+    const items = wrapper.get(`#${toggle.attributes('aria-controls')}`)
+    expect((items.element as HTMLElement).style.display).not.toBe('none')
+    expect(items.text()).toContain('Arena aglomerante 10 kg × 2')
+    expect(items.text()).toContain('$578.00')
+  })
+
+  it('row order: Envío → Apoyo de envío → charge row → notice → «Por qué este cobro»', () => {
+    const wrapper = mountSummary(carrierOrder({}, POLICY))
+    const charges = wrapper.get('[data-testid="order-charges"]').element
+    const order = Array.from(charges.querySelectorAll('[data-testid]'))
+      .map((el) => el.getAttribute('data-testid'))
+      .filter((id) => ['order-shipping-line', 'support-none', 'order-adjust-open', 'support-upsell', 'charge-why-toggle'].includes(id!))
+    expect(order).toEqual(['order-shipping-line', 'support-none', 'order-adjust-open', 'support-upsell', 'charge-why-toggle'])
+    expect(charges.textContent).not.toContain('Costo del envío')
+    expect(charges.textContent).not.toContain('Por qué este apoyo')
+  })
+
+  it('«Envío» names the service and the delivery time; «Apoyo de envío» names the policy', () => {
+    const wrapper = mountSummary(carrierOrder({}, POLICY))
+    const shipping = wrapper.get('[data-testid="order-shipping-line"]')
+    expect(shipping.text()).toBe('EnvíoEstafeta · Terrestre · 5 días$176.80')
+    const support = wrapper.get('[data-testid="support-none"]')
+    expect(support.text()).toBe('Apoyo de envío Política v3 · no aplica a este pedido$0.00')
+  })
+
+  it('charge row: «Toca para ajustar (gerente)», the amount in the accessible name, amount 16 px centred, 36 px pen', () => {
+    const wrapper = mountSummary(carrierOrder({}, POLICY))
+    const row = wrapper.get('[data-testid="order-adjust-open"]')
+    expect(row.text()).toContain('Toca para ajustar (gerente)')
+    expect(row.attributes('aria-label')).toBe('Cobro de envío al cliente: $176.80. Ajustar cobro')
+    const amount = sfc.match(/\.order-charge-row__amount\s*\{([^}]*)\}/)![1]!
+    expect(amount).toMatch(/font-size:\s*16px/)
+    const grid = sfc.match(/\.order-charge-row\s*\{([^}]*)\}/)![1]!
+    expect(grid).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+36px/)
+    expect(grid).toMatch(/align-items:\s*center/)
+  })
+
+  it('free-shipping notice: gold, «en productos» and the threshold', () => {
+    const wrapper = mountSummary(carrierOrder({}, POLICY))
+    expect(wrapper.get('[data-testid="support-upsell"]').text()).toBe('Te faltan $855.90 en productos para envío gratis (desde $1,500.00)')
+    const rule = sfc.match(/\.order-summary-upsell\s*\{([^}]*)\}/)![1]!
+    expect(rule).toMatch(/background-color:\s*var\(--hf-gold-soft\)/)
+    expect(rule).toMatch(/color:\s*var\(--hf-gold-ink\)/)
+  })
+
+  it('«Por qué este cobro» explains each rule in a sentence', async () => {
+    const wrapper = mountSummary(carrierOrder({}, POLICY))
+    const toggle = wrapper.get('[data-testid="charge-why-toggle"]')
+    expect(toggle.text()).toBe('Por qué este cobro')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    await toggle.trigger('click')
+    const lines = wrapper.findAll('[data-testid="charge-why"] li').map((li) => flatText(li.text()))
+    expect(lines).toEqual([
+      '$120 por pieza de más de $500 — no aplica: ninguna pieza pasa de $500.',
+      'Envío gratis desde $1,500 — no aplica: te faltan $855.90.',
+      'Política v3 · se da el apoyo más alto, no se suman.',
+    ])
+  })
+
+  it('insurance is a compact «Seguro del envío» row under the charge row; its options open from it', async () => {
+    const wrapper = mountSummary(carrierOrder({}, POLICY))
+    const charges = wrapper.get('[data-testid="order-charges"]').element
+    const ids = Array.from(charges.querySelectorAll('[data-testid]')).map((el) => el.getAttribute('data-testid'))
+    expect(ids.indexOf('order-insurance')).toBe(ids.indexOf('order-adjust-open') + 1)
+    const toggle = wrapper.get('[data-testid="order-insurance-toggle"]')
+    expect(toggle.text()).toContain('Seguro del envío')
+    expect(toggle.text()).toContain('Sin seguro')
+    expect(wrapper.find('[data-testid="order-insurance-switch"]').exists()).toBe(false)
+    await toggle.trigger('click')
+    expect(wrapper.find('[data-testid="order-insurance-switch"]').exists()).toBe(true)
+  })
+
+  it('footer: total, «Puede quedar saldo…» note and «Cobrar pedido»; the note is not in the body', () => {
+    const wrapper = mountSummary(carrierOrder({ canCharge: true }, POLICY))
+    const foot = wrapper.get('.sales-pos-order-summary__foot')
+    expect(foot.get('[data-testid="order-summary-note"]').text()).toBe('Puede quedar saldo; la guía se genera cuando el pedido esté pagado completo.')
+    expect(wrapper.get('.sales-pos-order-summary__body').text()).not.toContain('Puede quedar saldo')
+  })
+
+  it('adjusted: who and when on the charge row, the plain tag, the apoyo reason and «Por qué» explaining it', () => {
+    const at = new Date(2026, 11, 4, 13, 58).toISOString()
+    const wrapper = mountSummary(adjustedFree(), { draft: adjustedDraft(at) })
+    const row = wrapper.get('[data-testid="order-adjust-open"]')
+    expect(row.get('[data-testid="order-adjusted-by"]').text()).toBe('Patricia Gómez · 13:58')
+    expect(row.get('[data-testid="order-adjusted"]').text()).toBe('Cobro ajustado por gerente')
+    expect(row.attributes('aria-label')).toBe('Cobro de envío al cliente: $0.00. Ajustar cobro')
+    const support = wrapper.get('[data-testid="order-support-line"]')
+    expect(support.text()).toBe('Apoyo de envío Ajuste de gerente · Cliente frecuente−$176.80')
+    const why = wrapper.get('[data-testid="charge-why"]')
+    expect(flatText(why.text())).toContain('Ajuste de gerente · el cliente no paga envío. Reemplaza la política de apoyo en este pedido.')
+    expect(flatText(why.text())).toContain('Política v3 · se da el apoyo más alto, no se suman.')
+  })
+
+  it('«Por qué este cobro» opens on its own after an adjustment, even if it was closed by hand before', async () => {
+    const order = carrierOrder({}, POLICY)
+    const wrapper = mountSummary(order)
+    const toggle = wrapper.get('[data-testid="charge-why-toggle"]')
+    await toggle.trigger('click')
+    await toggle.trigger('click')
+    expect(wrapper.find('[data-testid="charge-why"]').exists()).toBe(false)
+    Object.assign(order, {
+      isChargeAdjusted: true,
+      selection: { ...order.selection!, shippingChargeCents: 0, adjustment: { previousCents: 17680, newCents: 0, computedCents: 17680, reason: 'x', userId: 'm1', preset: 'FREE', value: null } },
+    })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="charge-why"]').text()).toContain('el cliente no paga envío')
+  })
+
+  it('adjusted without the reread yet: no who/when, the tag still shows', () => {
+    const wrapper = mountSummary(adjustedFree())
+    expect(wrapper.find('[data-testid="order-adjusted-by"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="order-adjusted"]').text()).toBe('Cobro ajustado por gerente')
+  })
+
+  it('phone sheet: the summary body gets a real height (never the 16 px flex-basis collapse)', async () => {
+    const wrapper = mountSummary(carrierOrder({ canCharge: true }, POLICY), { compact: true })
+    await wrapper.get('[data-testid="order-summary-toggle"]').trigger('click')
+    await settle()
+    const aside = dialog()!.querySelector('[data-testid="order-summary"]')!
+    expect(aside.classList.contains('sales-pos-order-summary--sheet')).toBe(true)
+    const body = aside.querySelector('.sales-pos-order-summary__body')!
+    expect(body.classList.contains('order-summary-body--sheet')).toBe(true)
+    const sheetBody = sfc.match(/\.order-summary-body--sheet\s*\{([^}]*)\}/)![1]!
+    expect(sheetBody).toMatch(/flex:\s*0 1 auto/)
+    expect(sheetBody).toMatch(/overflow-y:\s*auto/)
+    const sheet = sfc.match(/\.sales-pos-order-summary--sheet\s*\{([^}]*)\}/)![1]!
+    expect(sheet).toMatch(/height:\s*auto/)
+    expect(aside.querySelector('[data-testid="order-summary-grab"]')).not.toBeNull()
   })
 })

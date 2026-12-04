@@ -15,6 +15,15 @@ export function longDate(isoDate: string): string {
   return Number.isNaN(date.getTime()) ? isoDate : LONG_DATE.format(date).replace('.', '')
 }
 
+const CLOCK = new Intl.DateTimeFormat('es-MX', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+
+/** `2026-12-04T19:58:00Z` → `13:58` in the device time zone (24 h); `null` when it cannot be read. */
+export function clockTime(iso: string | null | undefined): string | null {
+  if (!iso) return null
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? null : CLOCK.format(date)
+}
+
 export function etaText(etaDays: number | null | undefined): string {
   if (etaDays == null) return 'Sin estimado'
   return etaDays === 1 ? '1 día' : `${etaDays} días`

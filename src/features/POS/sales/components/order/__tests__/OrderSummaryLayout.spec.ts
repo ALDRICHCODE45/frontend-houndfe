@@ -42,12 +42,12 @@ describe('OrderSummaryPanel — layout (insurance never hidden under the footer)
       attachTo: document.body,
     })
     const aside = wrapper.get('[data-testid="order-summary"]').element
-    const children = Array.from(aside.children).map((el) => el.className)
-    expect(children).toEqual([
-      'sales-pos-order__header',
-      'sales-pos-order__body sales-pos-order-summary__body',
-      'sales-pos-order-summary__foot',
-    ])
+    const children = Array.from(aside.children)
+    expect(children).toHaveLength(3)
+    expect(children[0]!.classList.contains('sales-pos-order__header')).toBe(true)
+    expect(children[1]!.classList.contains('sales-pos-order__body')).toBe(true)
+    expect(children[1]!.classList.contains('sales-pos-order-summary__body')).toBe(true)
+    expect(children[2]!.classList.contains('sales-pos-order-summary__foot')).toBe(true)
     const body = aside.querySelector('.sales-pos-order-summary__body')!
     expect(body.querySelector('[data-testid="order-insurance"]')).not.toBeNull()
     expect(aside.querySelector('.sales-pos-order-summary__foot [data-testid="order-insurance"]')).toBeNull()

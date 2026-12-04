@@ -2,7 +2,11 @@
 // its Spanish labels and the client-side preview of a manager preset (owner option B).
 import { describe, expect, it } from 'vitest'
 import {
+  adjustmentWhyText,
   chargePresetLabel,
+  chargeWhyLines,
+  freeShippingNoticeText,
+  freeShippingThresholdCents,
   freeShippingUpsellText,
   presetChargePreview,
   readShippingSupport,
@@ -163,5 +167,57 @@ describe('breakdown rule parameters', () => {
     expect(supportRuleNote(row, null)).toBe('2 piezas × $120')
     const none = support({ amountCents: 12000, minUnitPriceCents: 50000, qualifyingUnits: 0 }, 'PER_PIECE', 0)
     expect(supportRuleNote(none, null)).toBe('No aplica: ninguna pieza de más de $500')
+  })
+})
+
+// ODD pos-sale-ux-redesign T4k (board 07): notice threshold, «Por qué este cobro» sentences, adjustment text.
+describe('T4k — board 07 copy helpers', () => {
+  const base = { policyVersion: 3, winningRule: null, cappedBy: null, freeShippingRemainingCents: 85590 }
+
+  it('freeShippingThresholdCents: the smallest applicable FREE_FROM_TOTAL threshold, null without parameters', () => {
+    const rows = [
+      { type: 'FREE_FROM_TOTAL', amountCents: 0, applies: true, rule: { minOrderTotalCents: 250000 } },
+      { type: 'FREE_FROM_TOTAL', amountCents: 0, applies: true, rule: { minOrderTotalCents: 150000 } },
+      { type: 'FREE_FROM_TOTAL', amountCents: 0, applies: false, rule: { minOrderTotalCents: 90000 } },
+    ]
+    expect(freeShippingThresholdCents({ ...base, breakdown: rows })).toBe(150000)
+    expect(freeShippingThresholdCents({ ...base, breakdown: [{ type: 'FREE_FROM_TOTAL', amountCents: 0, applies: true }] })).toBeNull()
+    expect(freeShippingThresholdCents({ ...base, freeShippingRemainingCents: 0, breakdown: rows })).toBeNull()
+    expect(freeShippingThresholdCents(null)).toBeNull()
+  })
+
+  it('freeShippingNoticeText: «en productos», the threshold only when known, null when nothing is missing', () => {
+    expect(freeShippingNoticeText(85590, 150000)).toBe('Te faltan $855.90 en productos para envío gratis (desde $1,500.00)')
+    expect(freeShippingNoticeText(85590, null)).toBe('Te faltan $855.90 en productos para envío gratis')
+    expect(freeShippingNoticeText(0, 150000)).toBeNull()
+    expect(freeShippingNoticeText(null, null)).toBeNull()
+  })
+
+  it('chargeWhyLines: one sentence per rule, the cap, then the MAX rule; empty for a pre-policy quote', () => {
+    const lines = chargeWhyLines({
+      ...base,
+      winningRule: 'PERCENT_OF_COST',
+      cappedBy: 'COST',
+      breakdown: [
+        { type: 'PERCENT_OF_COST', amountCents: 8840, applies: true, rule: { percent: 50 } },
+        { type: 'PER_PIECE', amountCents: 24000, applies: false },
+      ],
+    })
+    expect(lines.map((line) => line.text)).toEqual([
+      '50 % del envío — da $88.40 y es el que se aplica.',
+      'Por pieza — no aplica a esta entrega.',
+      'El apoyo está limitado al costo del envío.',
+      'Política v3 · se da el apoyo más alto, no se suman.',
+    ])
+    expect(lines[lines.length - 1]!.muted).toBe(true)
+    expect(chargeWhyLines({ ...base, breakdown: [] })).toEqual([])
+    expect(chargeWhyLines(null)).toEqual([])
+  })
+
+  it('adjustmentWhyText: what each preset does; a manual charge names the amount', () => {
+    expect(adjustmentWhyText('FREE', null, 0)).toBe('el cliente no paga envío')
+    expect(adjustmentWhyText('PERCENT', 50, 8840)).toBe('la tienda paga el 50 % del envío')
+    expect(adjustmentWhyText('AMOUNT', 10000, 7680)).toBe('la tienda paga $100.00 del envío')
+    expect(adjustmentWhyText(null, null, 3000)).toBe('el cliente paga $30.00 de envío')
   })
 })
