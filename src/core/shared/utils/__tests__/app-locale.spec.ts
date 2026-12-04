@@ -34,7 +34,7 @@ async function type(wrapper: ReturnType<typeof mount>, text: string) {
 describe('appLocale', () => {
   it('is the Spanish UI copy with the Mexican number code', () => {
     expect(appLocale.code).toBe('es-MX')
-    expect(appLocale.messages).toBe(es.messages)
+    expect(appLocale.messages).toMatchObject(es.messages)
   })
 
   it.each([
@@ -65,5 +65,16 @@ describe('appLocale', () => {
     await type(wrapper, '1.5')
     expect(value.value).toBe(expected)
     wrapper.unmount()
+  })
+})
+
+// pos-sale-ux-redesign T4g live check: the global search dialog's accessible name read as the raw
+// key «dashboardSearch.title» because Nuxt UI's Spanish locale has no title/description for it.
+describe('appLocale dashboard search copy', () => {
+  it('names the global search dialog in Spanish', async () => {
+    const { appLocale } = await import('../app-locale')
+    expect(appLocale.messages.dashboardSearch.title).toBe('Buscar en el sistema')
+    expect(appLocale.messages.dashboardSearch.description).toBe('Busca páginas y acciones.')
+    expect(appLocale.messages.dashboardSearch.theme).toBe('Tema')
   })
 })
