@@ -1,0 +1,21 @@
+# Global search (command palette) — next level
+
+Owner wants the global search (Ctrl K, UDashboardSearch in DashboardLayout) improved. Design first on the canvas (2–3 directions), owner picks, then implement.
+Branch: design/global-search.
+
+## Specs
+
+- S1 Owner (verbatim): «Lo del buscador general tambien es algo que me gustaria mejorar: [Image#39] que consideras que se puede cambiar para llevarla al siguiente nivel?» Today: a list of pages only («Páginas: Resumen, POS / Ventas, POS / Pedidos, …»), placeholder «Buscar páginas, acciones…».
+- S2 Proposal accepted for design (owner chose «Diseños en el canvas (recomendado)»): (1) search business data — products (name/SKU/barcode, price, stock, «Agregar a la venta»), customers (name/phone/pet, «Abrir ficha», «Asignar a esta venta»), sales/quotations/orders by folio, shipments by tracking; (2) actions gated by permission (Nueva venta, Abrir/cerrar caja, Nueva cotización, Crear producto, Ajustar inventario, Cambiar sucursal, Tema); (3) context group «En esta venta» on the sale screen (asignar cliente, pasar a pedido, cambiar lista, descuento global, cobrar F8); (4) recents and frequents when empty; (5) clearer rows (title + context line + module icon, match highlight, visible shortcut, accent/typo tolerance); (6) scope filters (Todo · Productos · Clientes · Ventas · Páginas) or prefixes («>» actions, «#» folios); (7) footer key hints, full screen on phones, accessible.
+- S3 Everything gated by permissions, never by role (owner rule).
+
+## Tasks
+
+- T1 S1–S3 — Design directions on the canvas (design/global-search/), 2–3 directions + phone + states (empty/recents, typing, no results, loading, error, no permission). Route: worker (gentle-design) — commit: —
+- T2 — Backend: global search endpoint contract (asked). — commit: —
+- T3 — Implementation of the chosen direction. — commit: —
+
+## Log
+
+- L1 Owner: «Lo del buscador general tambien es algo que me gustaria mejorar: [Image#39] que consideras que se puede cambiar para llevarla al siguiente nivel?»
+- L2 Owner chose «Diseños en el canvas (recomendado)».
