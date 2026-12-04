@@ -20,6 +20,8 @@ const SHEET_ALLOWLIST = [
   'src/features/catalog/components/CatalogAnimalSpeciesSheet.vue',
   // Mobile cart bar docked to the bottom edge; opens the cart sheet.
   'src/features/POS/sales/views/SalesView.vue',
+  // «Pasar a pedido» summary sheet on phones (pos-sale-ux-redesign T4f).
+  'src/features/POS/sales/components/order/OrderSummaryPanel.vue',
 ]
 
 const FEATURE_RADIUS_DEFINITION = /--radius-(?:xl|2xl|3xl)\s*:/g
