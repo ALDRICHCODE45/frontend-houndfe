@@ -5,6 +5,8 @@ import { excludedPromotionLabel, isPromotionApplied, readExcludedPromotions } fr
 import {
   PROMOTION_REMOVAL_REASONS,
   canRemovePromotion,
+  NO_PROMOTION_REMOVAL,
+  promotionRemovalFlow,
   promotionRemovalErrorMessage,
   promotionRestoreErrorMessage,
 } from '../promotionRemoval'
@@ -102,11 +104,27 @@ describe('promotionRemoval helpers', () => {
     expect(PROMOTION_REMOVAL_REASONS).toEqual(['Cliente no aplica', 'Error de captura', 'Autorizado por gerente'])
   })
 
-  it('a known manual opt-in is always removable; an automatic one needs delete:SalePromotion', () => {
-    expect(canRemovePromotion('p-1', { canRemoveAutomatic: false, manualIds: ['p-1'] })).toBe(true)
-    expect(canRemovePromotion('p-2', { canRemoveAutomatic: false, manualIds: ['p-1'] })).toBe(false)
-    expect(canRemovePromotion('p-2', { canRemoveAutomatic: true, manualIds: [] })).toBe(true)
-    expect(canRemovePromotion(null, { canRemoveAutomatic: true, manualIds: [] })).toBe(false)
+  // T4g (L20, handoff 44 §6.2): the draft's `method` decides the ✕.
+  it('MANUAL is always removable; AUTOMATIC needs delete:SalePromotion; null is not a promotion', () => {
+    const denied = { canRemoveAutomatic: false }
+    const allowed = { canRemoveAutomatic: true }
+    expect(canRemovePromotion('p-1', 'MANUAL', denied)).toBe(true)
+    expect(canRemovePromotion('p-1', 'AUTOMATIC', denied)).toBe(false)
+    expect(canRemovePromotion('p-1', 'AUTOMATIC', allowed)).toBe(true)
+    expect(canRemovePromotion('p-1', null, allowed)).toBe(false)
+    expect(canRemovePromotion(null, 'MANUAL', allowed)).toBe(false)
+  })
+
+  it('a draft without `method` keeps the automatic rule (permission + reason)', () => {
+    expect(canRemovePromotion('p-1', undefined, { canRemoveAutomatic: false })).toBe(false)
+    expect(canRemovePromotion('p-1', undefined, { canRemoveAutomatic: true })).toBe(true)
+    expect(promotionRemovalFlow('MANUAL')).toBe('opt-out')
+    expect(promotionRemovalFlow('AUTOMATIC')).toBe('exclusion')
+    expect(promotionRemovalFlow(undefined)).toBe('exclusion')
+  })
+
+  it('the default gate allows no automatic removal', () => {
+    expect(NO_PROMOTION_REMOVAL).toEqual({ canRemoveAutomatic: false })
   })
 
   it('maps the removal errors to Spanish', () => {

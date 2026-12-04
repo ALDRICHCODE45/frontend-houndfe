@@ -13,6 +13,9 @@
  * «Cobro de envío al cliente» is the shipping charge WITHOUT insurance, as in the summary row. The
  * insurance charged to the customer is its own «Seguro del envío» line and is part of the total.
  *
+ * T4g (L11): «Monto a cobrar» is typed as that same shipping charge (insurance shown apart as
+ * «+ $45.00 de seguro» and added), then sent as today's `chargeCents` = shipping + insurance.
+ *
  * The preview follows owner option B (presets apply to the shipping cost only; insurance charged
  * to the customer stays on top); after saving, the summary shows the backend's value. The request
  * bodies are unchanged: `{ chargeCents, reason }` or `{ preset, value?, reason }`, sent once
@@ -43,13 +46,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
-/** `MANUAL` is «Monto a cobrar» (`chargeCents`); the rest are the server presets (handoff 41 §4). */
+/** `MANUAL` is «Monto a cobrar» (shipping only; sent as `chargeCents` + insurance); the rest are the server presets (handoff 41 §4). */
 type AdjustMode = ShippingChargePreset | 'MANUAL'
 
 const REASONS = ['Cliente frecuente', 'Compensación por retraso', 'Error en la cotización'] as const
 
 const form = reactive<{
   mode: AdjustMode | null
+  /** «Monto a cobrar»: the shipping charge only (insurance excluded). */
   cents: number | null
   percent: string
   supportCents: number | null
@@ -68,7 +72,7 @@ watch(
   (open) => {
     if (!open) return
     form.mode = null
-    form.cents = beforeCents.value
+    form.cents = shippingOnly(beforeCents.value)
     form.percent = ''
     form.supportCents = null
     form.reason = ''
@@ -85,7 +89,11 @@ const items = computed<HfRadioCardItem[]>(() => [
   },
   { value: 'PERCENT', label: '% de apoyo', description: 'La tienda paga un porcentaje del envío.' },
   { value: 'AMOUNT', label: 'Monto de apoyo', description: 'La tienda paga un monto del envío.' },
-  { value: 'MANUAL', label: 'Monto a cobrar', description: 'Escribe cuánto paga el cliente.' },
+  {
+    value: 'MANUAL',
+    label: 'Monto a cobrar',
+    description: props.insuranceCents > 0 ? 'Escribe cuánto paga el cliente de envío; el seguro va aparte.' : 'Escribe cuánto paga el cliente.',
+  },
   {
     value: 'DEFAULT',
     label: 'Volver al predeterminado',
@@ -106,11 +114,16 @@ const percentValue = computed<number | null>(() => {
   return /^\d+$/.test(text) ? Number(text) : null
 })
 
+/** «Monto a cobrar» as the request's `chargeCents`: the typed shipping plus the insurance on top. */
+const manualChargeCents = computed<number | null>(() =>
+  form.cents != null && form.cents >= 0 ? form.cents + props.insuranceCents : null,
+)
+
 /** The customer charge the chosen card would give, or `null` while its value is missing / invalid. */
 const afterCents = computed<number | null>(() => {
   const mode = form.mode
   if (!mode) return null
-  if (mode === 'MANUAL') return form.cents != null && form.cents >= 0 ? form.cents : null
+  if (mode === 'MANUAL') return manualChargeCents.value
   return presetChargePreview({
     preset: mode,
     value: mode === 'PERCENT' ? percentValue.value : mode === 'AMOUNT' ? form.supportCents : null,
@@ -151,8 +164,8 @@ const hint = computed(() => {
 function target(): { target: number | ChargePresetTarget } | { error: string } {
   switch (form.mode) {
     case 'MANUAL':
-      if (form.cents == null || form.cents < 0) return { error: 'Escribe el nuevo cobro (puede ser $0.00).' }
-      return { target: form.cents }
+      if (manualChargeCents.value == null) return { error: 'Escribe el nuevo cobro (puede ser $0.00).' }
+      return { target: manualChargeCents.value }
     case 'PERCENT': {
       const value = percentValue.value
       if (value == null || value < PERCENT_MIN || value > PERCENT_MAX) return { error: 'Escribe un porcentaje de 1 a 100.' }
@@ -237,10 +250,24 @@ const fmt = (cents: number | null) => (cents == null ? '—' : formatCentsMXN(ce
               Monto de apoyo
               <HfMoneyInput id="order-adjust-support" v-model="form.supportCents" data-testid="order-adjust-support" :min-cents="0" />
             </label>
-            <label v-else-if="item.value === 'MANUAL'" class="order-adjust__field" for="order-adjust-amount">
-              {{ insuranceCents > 0 ? 'Monto que paga el cliente, seguro incluido' : 'Monto que paga el cliente' }}
-              <HfMoneyInput id="order-adjust-amount" v-model="form.cents" data-testid="order-adjust-amount" :min-cents="0" />
-            </label>
+            <div v-else-if="item.value === 'MANUAL'" class="order-adjust__field">
+              <label for="order-adjust-amount">
+                {{ insuranceCents > 0 ? 'Cobro de envío al cliente (sin seguro)' : 'Cobro de envío al cliente' }}
+              </label>
+              <HfMoneyInput
+                id="order-adjust-amount"
+                v-model="form.cents"
+                data-testid="order-adjust-amount"
+                :min-cents="0"
+              />
+              <span
+                v-if="insuranceCents > 0"
+                class="order-adjust__muted"
+                data-testid="order-adjust-amount-insurance"
+              >
+                + {{ formatCentsMXN(insuranceCents) }} de seguro
+              </span>
+            </div>
           </template>
         </HfRadioCards>
 

@@ -4,6 +4,7 @@ import {
   buildDiscountBreakdown,
   describeOrderPromotionChange,
   priceFallbackNote,
+  promotionMethodOf,
   readLineDiscount,
   readOrderPromotion,
 } from '../saleDiscounts'
@@ -72,6 +73,57 @@ describe('readLineDiscount', () => {
     expect(readLineDiscount({ appliedPromotion: { promotionId: 'p', title: '  ', discountCents: 100 } })?.title).toBe(
       'Promoción sin nombre',
     )
+  })
+})
+
+// T4g (L20, handoff 43 §method): how the promotion got onto the draft decides the ✕.
+describe('promotion `method`', () => {
+  it('reads MANUAL / AUTOMATIC / null on a line and on the order promotion', () => {
+    expect(
+      readLineDiscount({ appliedPromotion: { promotionId: 'p', title: 'X', discountCents: 100, method: 'MANUAL' } })?.method,
+    ).toBe('MANUAL')
+    expect(
+      readLineDiscount({ appliedPromotion: { promotionId: 'p', title: 'X', discountCents: 100, method: 'AUTOMATIC' } })
+        ?.method,
+    ).toBe('AUTOMATIC')
+    expect(
+      readLineDiscount({ appliedPromotion: { promotionId: null, title: 'Cortesía', discountCents: 100, method: null } })
+        ?.method,
+    ).toBeNull()
+    expect(readOrderPromotion({ appliedOrderPromotion: { promotionId: 'o', method: 'MANUAL' } })?.method).toBe('MANUAL')
+  })
+
+  it('an old draft without `method` (or junk) reads undefined, so the old rule applies', () => {
+    expect(readLineDiscount({ appliedPromotion: { promotionId: 'p', title: 'X', discountCents: 100 } })?.method).toBeUndefined()
+    expect(
+      readLineDiscount({ appliedPromotion: { promotionId: 'p', title: 'X', discountCents: 100, method: 'oops' } })?.method,
+    ).toBeUndefined()
+    expect(readOrderPromotion({ appliedOrderPromotion: { promotionId: 'o' } })?.method).toBeUndefined()
+  })
+
+  it('the breakdown order row carries the method', () => {
+    const { rows } = buildDiscountBreakdown({
+      discountCents: 500,
+      unattributedDiscountCents: 0,
+      appliedOrderPromotion: { promotionId: 'o', discountAmountCents: 500, discountTitle: 'Bienvenida', method: 'AUTOMATIC' },
+      items: [],
+    })
+    expect(rows[0]).toMatchObject({ kind: 'order', promotionId: 'o', method: 'AUTOMATIC' })
+  })
+
+  it('promotionMethodOf finds the method of an applied promotion on the order or a line', () => {
+    const sale = {
+      appliedOrderPromotion: { promotionId: 'o', method: 'AUTOMATIC' },
+      items: [
+        { appliedPromotion: { promotionId: 'm', title: 'Manual', discountCents: 100, method: 'MANUAL' } },
+        { promotionId: 'legacy', discountTitle: 'Vieja' },
+      ],
+    }
+    expect(promotionMethodOf(sale, 'o')).toBe('AUTOMATIC')
+    expect(promotionMethodOf(sale, 'm')).toBe('MANUAL')
+    expect(promotionMethodOf(sale, 'legacy')).toBeUndefined()
+    expect(promotionMethodOf(sale, 'missing')).toBeUndefined()
+    expect(promotionMethodOf(null, 'o')).toBeUndefined()
   })
 })
 

@@ -12,7 +12,7 @@ import ProductDetailModal from './ProductDetailModal.vue'
 import SaleLinePetLabel from './SaleLinePetLabel.vue'
 import SaleLinePetPicker from './SaleLinePetPicker.vue'
 import { lineTotalsWithDiscount, priceFallbackNote, readLineDiscount } from './discounts/saleDiscounts'
-import { canRemovePromotion, type PromotionRemovalGate } from './discounts/promotionRemoval'
+import { canRemovePromotion, NO_PROMOTION_REMOVAL, type PromotionRemovalGate } from './discounts/promotionRemoval'
 import type { Pet } from '@/features/POS/customers/pets/pet.types'
 
 // ── Props ─────────────────────────────────────────────────────────────────────
@@ -47,8 +47,9 @@ const props = withDefaults(
       /** T4a: controlled open state of the in-place detail; absent = the row keeps its own. */
       expanded?: boolean
       /**
-       * T4i (handoff 44 §6.1): who may remove the line promotion. Without `delete:SalePromotion` an
-       * automatic promotion shows no ✕; a manual opt-in keeps it. SalesView passes the real gate.
+       * T4i/T4g (handoff 44 §6.1–6.2): who may remove the line promotion. The draft's `method` decides:
+       * MANUAL always shows the ✕; AUTOMATIC (or an old draft without it) needs `delete:SalePromotion`.
+       * Defaults to no automatic removal; SalesView passes the real gate.
        */
       promotionRemoval?: PromotionRemovalGate
      }>(),
@@ -64,7 +65,7 @@ const props = withDefaults(
     onRemoveDiscount: async () => undefined,
     onRemoveItem: async () => undefined,
     expanded: undefined,
-    promotionRemoval: () => ({ canRemoveAutomatic: true, manualIds: [] }),
+    promotionRemoval: () => ({ ...NO_PROMOTION_REMOVAL }),
   },
 )
 
@@ -159,9 +160,12 @@ const fallbackNote = computed(() => priceFallbackNote(props.item))
 const LINE_DISCOUNT_ICON = { promotion: 'i-lucide-tag', reward: 'i-lucide-gift', manual: 'i-lucide-hand-coins' } as const
 
 const canRemoveLinePromotion = computed(() =>
-  canRemovePromotion(lineDiscount.value?.promotionId, props.promotionRemoval),
+  canRemovePromotion(lineDiscount.value?.promotionId, lineDiscount.value?.method, props.promotionRemoval),
 )
-const canRemoveLegacyPromotion = computed(() => canRemovePromotion(props.item.promotionId, props.promotionRemoval))
+// A draft from before handoff 43 has no `method`: the automatic rule applies.
+const canRemoveLegacyPromotion = computed(() =>
+  canRemovePromotion(props.item.promotionId, undefined, props.promotionRemoval),
+)
 
 function handleRemoveLinePromotion() {
   const promotionId = lineDiscount.value?.promotionId
@@ -301,6 +305,7 @@ function handleQtyCommit() {
           :aria-controls="detailId"
           :aria-label="rowLabel"
           @click="handleToggle"
+          @keydown="handleDetailKeydown"
         >
           <span data-testid="sale-item-name" class="sales-pos-line-name sales-pos-cart-row-name">{{ item.productName }}</span>
         </button>

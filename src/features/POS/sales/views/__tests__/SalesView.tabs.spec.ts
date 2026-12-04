@@ -35,6 +35,7 @@ vi.mock('@vueuse/core', async (importOriginal) => {
 const closeTabMock = vi.fn()
 const activeTabId = ref<string | null>('sale-a')
 const drafts = ref<Sale[]>([])
+const isMutating = ref(false)
 
 vi.mock('../../composables/useSalesDrafts', () => ({
   useSalesDrafts: () => ({
@@ -43,7 +44,7 @@ vi.mock('../../composables/useSalesDrafts', () => ({
     activeTabId,
     isLoadingList: ref(false),
     isListError: ref(false),
-    isMutating: ref(false),
+    isMutating,
     openNewTab: vi.fn(),
     closeTab: closeTabMock,
     switchTab: vi.fn((id: string) => (activeTabId.value = id)),
@@ -158,6 +159,7 @@ function mountView() {
 
 beforeEach(() => {
   localStorage.clear()
+  isMutating.value = false
   closeTabMock.mockReset()
   closeTabMock.mockResolvedValue(undefined)
   activeTabId.value = 'sale-a'
@@ -245,6 +247,22 @@ describe('SalesView — closing a sale tab (T4a, audit #2)', () => {
     expect(closeTabMock).not.toHaveBeenCalled()
     expect(wrapper.get('[data-testid="quotation-open"]').text()).toBe('true')
     expect(wrapper.get('[data-testid="quotation-sale-id"]').text()).toBe('sale-b')
+    wrapper.unmount()
+  })
+
+  // T4g (L13): same guard as «Pasar a cotización» from the ⋯ menu.
+  it('does not open the quotation while the sale is saving a change', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="close-tab-sale-b"]').trigger('click')
+    isMutating.value = true
+    await flushPromises()
+    await wrapper.get('[data-testid="close-sale-quote"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="quotation-open"]').text()).toBe('false')
+    expect(closeTabMock).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 })

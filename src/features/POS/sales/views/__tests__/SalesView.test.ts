@@ -1011,6 +1011,8 @@ describe('SalesView B.3 — totals + order-promo event wiring', () => {
           discountValue: 500,
           discountAmountCents: 500,
           discountTitle: 'Cupón Test',
+          // T4g (L20): the draft says the cashier opted it in.
+          method: 'MANUAL',
         },
         createdAt: 'x',
         updatedAt: 'x',
@@ -1019,8 +1021,6 @@ describe('SalesView B.3 — totals + order-promo event wiring', () => {
     activeTabId.value = 'sale-1'
 
     const wrapper = mountView()
-    // T4i: the confirm-only flow is the MANUAL opt-out; opt in first (automatic ones ask a reason).
-    await optInManually(wrapper, 'order-promo-uuid')
     // Wrap toast.add so we can spy on it (the real @nuxt/ui useToast isn't
     // affected by vi.stubGlobal — see C.5 manual success-toast tests below).
     const toastRef = (
@@ -1045,7 +1045,7 @@ describe('SalesView B.3 — totals + order-promo event wiring', () => {
     expect(wrapper.get('[data-testid="confirm-modal-open"]').text()).toBe('true')
     expect(wrapper.get('[data-testid="confirm-modal-title"]').text()).toBe('Quitar promoción')
     expect(wrapper.get('[data-testid="confirm-modal-description"]').text()).toBe(
-      'Esta acción es permanente para este borrador.',
+      'La promoción vuelve a «Promociones disponibles»; puedes aplicarla de nuevo.',
     )
     expect(wrapper.get('[data-testid="confirm-modal-confirm-color"]').text()).toBe('error')
 
@@ -1080,6 +1080,8 @@ describe('SalesView B.3 — totals + order-promo event wiring', () => {
           discountValue: 500,
           discountAmountCents: 500,
           discountTitle: 'Cupón Test',
+          // T4g (L20): the draft says the cashier opted it in.
+          method: 'MANUAL',
         },
         createdAt: 'x',
         updatedAt: 'x',
@@ -1088,8 +1090,6 @@ describe('SalesView B.3 — totals + order-promo event wiring', () => {
     activeTabId.value = 'sale-1'
 
     const wrapper = mountView()
-    // T4i: the confirm-only flow is the MANUAL opt-out; opt in first (automatic ones ask a reason).
-    await optInManually(wrapper, 'order-promo-uuid')
     const toastRef = (
       wrapper.vm as unknown as {
         toast: { add: (opts: { title: string; color: string }) => unknown }
@@ -1261,10 +1261,20 @@ describe('SalesView C.5 — veto confirm flow + manual success toasts', () => {
 
   it('C.5 — opens ConfirmModal on the per-line `remove-promo` event and only vetoes after confirm', async () => {
     vetoAutoPromotionMock.mockResolvedValueOnce({ id: 'sale-1', items: [] })
+    // T4g (L20): a MANUAL line promotion (the cashier opted it in) is a confirm-only opt-out.
+    drafts.value = [
+      {
+        ...drafts.value[0]!,
+        items: [
+          {
+            ...drafts.value[0]!.items[0]!,
+            appliedPromotion: { promotionId: 'line-promo-uuid', title: 'Manual', discountCents: 100, method: 'MANUAL' },
+          } as Sale['items'][number],
+        ],
+      },
+    ]
 
     const wrapper = mountView()
-    // T4i: the confirm-only flow is the MANUAL opt-out; opt in first (automatic ones ask a reason).
-    await optInManually(wrapper, 'line-promo-uuid')
     const panel = wrapper.findComponent({ name: 'ActiveSalePanel' })
     expect(panel.exists()).toBe(true)
     // Wrap toast.add so we can spy on it (the real @nuxt/ui useToast isn't
@@ -1293,7 +1303,7 @@ describe('SalesView C.5 — veto confirm flow + manual success toasts', () => {
     expect(wrapper.get('[data-testid="confirm-modal-open"]').text()).toBe('true')
     expect(wrapper.get('[data-testid="confirm-modal-title"]').text()).toBe('Quitar promoción')
     expect(wrapper.get('[data-testid="confirm-modal-description"]').text()).toBe(
-      'Esta acción es permanente para este borrador.',
+      'La promoción vuelve a «Promociones disponibles»; puedes aplicarla de nuevo.',
     )
     expect(wrapper.get('[data-testid="confirm-modal-confirm-color"]').text()).toBe('error')
 
@@ -3053,13 +3063,13 @@ describe('SalesView — T4i promotion removal with a reason (§6)', () => {
     isMutating.value = false
   })
 
-  it('hands delete:SalePromotion and the manual opt-ins to the cart', async () => {
+  it('hands delete:SalePromotion to the cart; opting in no longer tracks ids in the session (T4g)', async () => {
     promotionPermission.canRemove.value = false
     const wrapper = mountView()
     const panel = wrapper.findComponent({ name: 'ActiveSalePanel' })
-    expect(panel.props('promotionRemoval')).toEqual({ canRemoveAutomatic: false, manualIds: [] })
+    expect(panel.props('promotionRemoval')).toEqual({ canRemoveAutomatic: false })
     await optInManually(wrapper, 'manual-1')
-    expect(panel.props('promotionRemoval')).toEqual({ canRemoveAutomatic: false, manualIds: ['manual-1'] })
+    expect(panel.props('promotionRemoval')).toEqual({ canRemoveAutomatic: false })
   })
 
   it('the ✕ of an automatic promotion opens the reason dialog and sends DELETE with the reason once', async () => {
@@ -3080,16 +3090,51 @@ describe('SalesView — T4i promotion removal with a reason (§6)', () => {
     expect(toastTitles()).toEqual([expect.objectContaining({ title: 'Promoción quitada', color: 'success' })])
   })
 
-  it('a manual opt-in keeps the confirm-only removal without a reason', async () => {
+  it('method MANUAL keeps the confirm-only removal without a reason (empty-body DELETE)', async () => {
+    const manual = orderPromoDraft()
+    drafts.value = [{ ...manual, appliedOrderPromotion: { ...manual.appliedOrderPromotion!, method: 'MANUAL' } } as Sale]
     vetoAutoPromotionMock.mockResolvedValueOnce(orderPromoDraft())
     const wrapper = mountView()
-    await optInManually(wrapper, 'order-promo-uuid')
     await wrapper.get('[data-testid="remove-order-promo"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="promotion-removal-stub"]').exists()).toBe(false)
     await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
     await flushPromises()
     expect(vetoAutoPromotionMock).toHaveBeenCalledWith('order-promo-uuid')
+  })
+
+  it('method AUTOMATIC asks the reason even right after the cashier opted the same id in (session ignored)', async () => {
+    const auto = orderPromoDraft()
+    drafts.value = [{ ...auto, appliedOrderPromotion: { ...auto.appliedOrderPromotion!, method: 'AUTOMATIC' } } as Sale]
+    const wrapper = mountView()
+    await optInManually(wrapper, 'order-promo-uuid')
+    await wrapper.get('[data-testid="remove-order-promo"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="promotion-removal-open"]').text()).toBe('true')
+    expect(wrapper.get('[data-testid="confirm-modal-open"]').text()).toBe('false')
+  })
+
+  it('a MANUAL line promotion removes through the confirm, without a reason', async () => {
+    drafts.value = [
+      {
+        ...orderPromoDraft(),
+        appliedOrderPromotion: null,
+        items: [
+          {
+            ...chargeableItem,
+            appliedPromotion: { promotionId: 'line-m', title: 'Latas', discountCents: 100, method: 'MANUAL' },
+          } as Sale['items'][number],
+        ],
+      } as Sale,
+    ]
+    vetoAutoPromotionMock.mockResolvedValueOnce(orderPromoDraft())
+    const wrapper = mountView()
+    wrapper.findComponent({ name: 'ActiveSalePanel' }).vm.$emit('remove-promo', 'line-m')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="promotion-removal-stub"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(vetoAutoPromotionMock).toHaveBeenCalledWith('line-m')
   })
 
   it('«Volver a aplicar» restores and confirms when the promotion is back', async () => {

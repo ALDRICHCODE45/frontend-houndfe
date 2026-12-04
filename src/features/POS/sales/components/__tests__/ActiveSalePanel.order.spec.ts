@@ -95,6 +95,10 @@ const quotationItem = (wrapper: ReturnType<typeof mountPanel>) =>
     .flat()
     .find((item) => item.label === 'Pasar a cotización…')
 
+type SheetMenuItem = { label: string; icon?: string; description?: string; disabled?: boolean; onSelect?: () => void }
+const sheetMenuItems = (wrapper: ReturnType<typeof mountPanel>) =>
+  ((wrapper.findAllComponents({ name: 'DropdownMenu' }).reverse()[0]?.props('items') ?? []) as SheetMenuItem[][]).flat()
+
 describe('ActiveSalePanel — «Pasar a pedido»', () => {
   it('is hidden without update:Sale', () => {
     expect(orderTrigger(mountPanel({ canConvertToQuotation: true })).exists()).toBe(false)
@@ -134,10 +138,29 @@ describe('ActiveSalePanel — «Pasar a pedido»', () => {
     expect(wrapper.emitted('convert-to-order')).toBeUndefined()
   })
 
-  it('is reachable in the mobile sheet', async () => {
-    const wrapper = mountPanel({ canConvertToOrder: true, mobileSheet: true })
-    await orderTrigger(wrapper).trigger('click')
+  // T4g (L13, 390 sheet): one header row — «Pedido» moves into the ⋯ menu of the phone sheet.
+  it('is the first ⋯ entry in the mobile sheet (no header button) and emits convert-to-order', async () => {
+    const wrapper = mountPanel({ canConvertToQuotation: true, canConvertToOrder: true, mobileSheet: true })
+    expect(orderTrigger(wrapper).exists()).toBe(false)
+    const items = sheetMenuItems(wrapper)
+    expect(items[0]).toMatchObject({ label: 'Pasar a pedido…', icon: 'i-lucide-truck', disabled: false })
+    expect(items[0]!.description).toBeUndefined()
+    items[0]!.onSelect!()
     expect(wrapper.emitted('convert-to-order')).toEqual([[]])
+  })
+
+  it('the sheet ⋯ entry is disabled with the reason and does not emit', () => {
+    const wrapper = mountPanel({ canConvertToOrder: true, mobileSheet: true, customer: false })
+    const entry = sheetMenuItems(wrapper).find((item) => item.label === 'Pasar a pedido…')!
+    expect(entry.disabled).toBe(true)
+    expect(entry.description).toBe('Asigna un cliente para pasar la venta a pedido.')
+    entry.onSelect!()
+    expect(wrapper.emitted('convert-to-order')).toBeUndefined()
+  })
+
+  it('the desktop ⋯ menu has no order entry (the header keeps «Pedido»)', () => {
+    const wrapper = mountPanel({ canConvertToOrder: true })
+    expect(sheetMenuItems(wrapper).some((item) => item.label === 'Pasar a pedido…')).toBe(false)
   })
 })
 

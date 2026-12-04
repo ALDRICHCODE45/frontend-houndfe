@@ -64,9 +64,9 @@ function submit() {
 
 <template>
   <div class="grid gap-3" data-testid="order-package">
-    <div class="sales-pos-order__line">
+    <div class="sales-pos-order__line sales-pos-order__line-actions">
       <UIcon name="i-lucide-package" class="sales-pos-order__line-icon" aria-hidden="true" />
-      <div class="min-w-0 flex-1">
+      <div class="min-w-0 flex-1 sales-pos-order__line-text">
         <p v-if="shown">
           <span class="sales-pos-order__muted">Paquete:</span>
           <span class="sales-pos-order__strong">

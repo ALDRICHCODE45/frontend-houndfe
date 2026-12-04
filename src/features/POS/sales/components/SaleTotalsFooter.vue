@@ -6,9 +6,10 @@ import {
   buildDiscountBreakdown,
   excludedPromotionLabel,
   readExcludedPromotions,
+  type DiscountBreakdownRow,
   type DiscountRowKind,
 } from './discounts/saleDiscounts'
-import { canRemovePromotion, type PromotionRemovalGate } from './discounts/promotionRemoval'
+import { canRemovePromotion, NO_PROMOTION_REMOVAL, type PromotionRemovalGate } from './discounts/promotionRemoval'
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -20,15 +21,16 @@ const props = withDefaults(defineProps<{
   /** T4a: the «F8» hint on «Cobrar» (hidden in the phone sheet, where there is no F8). */
   showShortcut?: boolean
   /**
-   * T4i (handoff 44 §6.1): the order promotion ✕ and «Volver a aplicar» need `delete:SalePromotion`
-   * (a manual opt-in keeps its ✕). SalesView passes the real gate.
+   * T4i/T4g (handoff 44 §6.1–6.2): «Volver a aplicar» and the ✕ of an AUTOMATIC order promotion need
+   * `delete:SalePromotion`; a MANUAL one (draft `method`) always keeps its ✕. Defaults to no automatic
+   * removal; SalesView passes the real gate.
    */
   promotionRemoval?: PromotionRemovalGate
 }>(), {
   isChargePending: false,
   portalClass: undefined,
   showShortcut: true,
-  promotionRemoval: () => ({ canRemoveAutomatic: true, manualIds: [] }),
+  promotionRemoval: () => ({ ...NO_PROMOTION_REMOVAL }),
 })
 
 // ── Emits ─────────────────────────────────────────────────────────────────────
@@ -99,8 +101,8 @@ const excludedPromotions = computed(() =>
 )
 const canRestorePromotions = computed(() => props.promotionRemoval.canRemoveAutomatic)
 
-function canRemoveRow(promotionId: string | null) {
-  return canRemovePromotion(promotionId, props.promotionRemoval)
+function canRemoveRow(row: DiscountBreakdownRow) {
+  return canRemovePromotion(row.promotionId, row.method, props.promotionRemoval)
 }
 
 function handleRemoveOrderPromo(promotionId: string | null) {
@@ -168,7 +170,7 @@ function handleRemoveOrderPromo(promotionId: string | null) {
             −{{ formatCentsMXN(row.cents) }}
           </span>
           <UButton
-            v-if="row.kind === 'order' && row.promotionId && canRemoveRow(row.promotionId)"
+            v-if="row.kind === 'order' && row.promotionId && canRemoveRow(row)"
             data-testid="order-promo-remove"
             icon="i-lucide-x"
             size="xs"

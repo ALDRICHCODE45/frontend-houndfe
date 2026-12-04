@@ -157,6 +157,25 @@ describe('ApprovalPinSection — set the PIN', () => {
     expectSecretsNowhere(wrapper)
   })
 
+  // T4g (L18): the axios error keeps the serialized request (password + PIN) in config.data.
+  it('drops config.data from the rejected request once the error is mapped', async () => {
+    const error = Object.assign(
+      rejection(422, { statusCode: 422, error: 'CURRENT_PASSWORD_INVALID', message: 'CURRENT_PASSWORD_INVALID' }),
+      { config: { url: '/pos-settings/approval-pin', data: JSON.stringify({ currentPassword: PASSWORD, pin: PIN }) } },
+    )
+    api.setPin.mockRejectedValueOnce(error)
+    const wrapper = mountSection()
+    await flushPromises()
+    await openAndFill(wrapper)
+    await byTestId(wrapper, 'approval-pin-form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('La contraseña no es correcta.')
+    expect(error.config.data).toBeUndefined()
+    expect(JSON.stringify(error.config)).not.toContain(PIN)
+    expect(JSON.stringify(error.config)).not.toContain(PASSWORD)
+  })
+
   it('shows 429 APPROVAL_PIN_PASSWORD_RATE_LIMITED with the wait', async () => {
     api.setPin.mockRejectedValueOnce(
       rejection(429, { statusCode: 429, error: 'Too Many Requests', code: 'APPROVAL_PIN_PASSWORD_RATE_LIMITED', retryAfter: 812 }),

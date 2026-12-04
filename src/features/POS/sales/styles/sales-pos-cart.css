@@ -161,24 +161,23 @@
   flex-shrink: 0;
 }
 
-/* Phone sheet (≈358px): the customer takes the first row, then the list,
- * «Pedido» and ⋯ — nothing is pushed out of the sheet (board 08). */
+/* Phone sheet (≈358px), T4g: ONE row — customer · list · ⋯ («Pedido» lives in
+ * the ⋯ menu here) — so the lines get the height back (≥ 9 of 10 at 390×844).
+ * The avatar gives its width to the name. */
 .sales-pos-cart-composition.sales-pos-cart-composition-sheet .sales-pos-cart-bar {
-  flex-wrap: wrap;
-  padding-inline: 1rem;
+  padding-inline: 0.5rem;
 }
 
 .sales-pos-cart-composition.sales-pos-cart-composition-sheet .sales-pos-cart-customer {
-  flex-basis: 100%;
   min-width: 0;
 }
 
-.sales-pos-cart-composition.sales-pos-cart-composition-sheet .sales-pos-price-list-compact {
-  flex: 1 1 auto;
+.sales-pos-cart-composition.sales-pos-cart-composition-sheet .sales-pos-cart-avatar {
+  display: none;
 }
 
-.sales-pos-cart-composition.sales-pos-cart-composition-sheet .sales-pos-price-list-compact > [data-testid='price-list-menu'] {
-  width: 100%;
+.sales-pos-cart-composition.sales-pos-cart-composition-sheet .sales-pos-cart-customer-button {
+  padding-inline: 0.5rem;
 }
 
 .sales-pos-cart-composition.sales-pos-cart-composition-sheet .sales-pos-charge {

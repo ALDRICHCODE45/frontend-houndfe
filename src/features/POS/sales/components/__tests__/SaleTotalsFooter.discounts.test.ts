@@ -65,7 +65,8 @@ function makeSale(extra: Record<string, unknown> = {}): Sale {
 }
 
 function mountFooter(sale: Sale) {
-  return mount(SaleTotalsFooter, { props: { sale }, global: { stubs } })
+  // T4g: the order ✕ needs the real gate (the default allows no automatic removal).
+  return mount(SaleTotalsFooter, { props: { sale, promotionRemoval: { canRemoveAutomatic: true } }, global: { stubs } })
 }
 
 describe('SaleTotalsFooter — «Descuentos» breakdown (T4c)', () => {

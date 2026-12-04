@@ -69,10 +69,16 @@ function mountPanel(props: Record<string, unknown> = {}) {
 
 describe('ActiveSalePanel — promotion removal gate (§6.1)', () => {
   it('passes the gate to the lines and the totals', () => {
-    const gate = { canRemoveAutomatic: false, manualIds: ['m-1'] }
+    const gate = { canRemoveAutomatic: true }
     const wrapper = mountPanel({ promotionRemoval: gate })
     expect(wrapper.findComponent({ name: 'SaleItemRow' }).props('promotionRemoval')).toEqual(gate)
     expect(wrapper.findComponent({ name: 'SaleTotalsFooter' }).props('promotionRemoval')).toEqual(gate)
+  })
+
+  it('T4g: without a gate the lines and the totals get «no automatic removal»', () => {
+    const wrapper = mountPanel()
+    expect(wrapper.findComponent({ name: 'SaleItemRow' }).props('promotionRemoval')).toEqual({ canRemoveAutomatic: false })
+    expect(wrapper.findComponent({ name: 'SaleTotalsFooter' }).props('promotionRemoval')).toEqual({ canRemoveAutomatic: false })
   })
 
   it('forwards restore-promotion from the totals', async () => {

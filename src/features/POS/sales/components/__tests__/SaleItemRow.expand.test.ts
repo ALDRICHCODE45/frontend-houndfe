@@ -200,6 +200,21 @@ describe('SaleItemRow — compact line (T4a S2)', () => {
     wrapper.unmount()
   })
 
+  // T4g live check: Enter on the row opens it; Esc with the focus still on the row closes it.
+  it('closes with Esc while the focus is still on the row toggle', async () => {
+    const wrapper = mountRow()
+    const toggle = wrapper.get('[data-testid="sale-item-toggle"]')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+
+    await toggle.trigger('keydown', { key: 'Escape' })
+    await nextTick()
+
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(toggle.element)
+    wrapper.unmount()
+  })
+
   it('names the row for assistive tech with quantity, unit price and total', () => {
     const wrapper = mountRow()
     expect(wrapper.get('[data-testid="sale-item-toggle"]').attributes('aria-label')).toBe(

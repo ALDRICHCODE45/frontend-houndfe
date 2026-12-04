@@ -329,6 +329,37 @@ describe('T4f verify — follow-ups', () => {
     expect(preview).toMatch(/Totaldelpedido\$1,968\.80a\$1,912\.00/)
   })
 
+  // T4g (L11): «Monto a cobrar» is the shipping charge only; the insurance is shown apart and added.
+  it('(T4g) «Monto a cobrar» with insurance: the field is the shipping only; the PUT body adds the insurance', async () => {
+    const order = insuredOrder()
+    await openAdjust(order)
+    await choose('MANUAL')
+    const amount = inDialog('[data-testid="order-adjust-amount"]') as HTMLInputElement
+    // Starts at today's shipping charge without insurance, and saving it would change nothing.
+    expect(amount.value).toContain('56.80')
+    expect(flat(inDialog('label[for="order-adjust-amount"]')?.textContent)).toBe('Cobrodeenvíoalcliente(sinseguro)')
+    expect(flat(inDialog('[data-testid="order-adjust-amount-insurance"]')?.textContent)).toBe('+$45.00deseguro')
+    expect(saveButton()!.disabled).toBe(true)
+
+    amount.value = '30'
+    amount.dispatchEvent(new Event('input', { bubbles: true }))
+    amount.dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+    const preview = previewFlat()
+    expect(preview).toMatch(/Cobrodeenvíoalcliente\$56\.80a\$30\.00/)
+    expect(preview).toMatch(/Segurodelenvío\$45\.00a\$45\.00/)
+    expect(preview).toMatch(/Totaldelpedido\$1,968\.80a\$1,942\.00/)
+
+    const reason = inDialog('[data-testid="order-adjust-reason"]') as HTMLTextAreaElement
+    reason.value = 'Cliente frecuente'
+    reason.dispatchEvent(new Event('input'))
+    await settle()
+    saveButton()!.click()
+    await settle()
+    // Same request as before: `chargeCents` is the whole selection charge (shipping + insurance).
+    expect(order.adjustCharge).toHaveBeenCalledExactlyOnceWith(3000 + 4500, 'Cliente frecuente')
+  })
+
   it('(c) the order promotion row shows its own amount; the rest is «Otros descuentos»', () => {
     const draft = makeDraft({
       merchandiseTotalCents: 172365,

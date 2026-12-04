@@ -14,6 +14,7 @@
  *                 + unattributedDiscountCents
  */
 import { formatCentsMXN } from '../../utils/currency.utils'
+import type { PromotionMethod } from '../../interfaces/sale.types'
 
 export const UNTITLED_PROMOTION = 'Promoción sin nombre'
 export const MANUAL_DISCOUNT = 'Descuento manual'
@@ -31,6 +32,17 @@ function asCents(value: unknown): number {
 
 function asText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
+}
+
+/**
+ * T4g (handoff 43 §method): AUTOMATIC | MANUAL | null; `undefined` when the draft predates the
+ * field or sends something else, so callers keep the old rule.
+ */
+function asMethod(record: Dict): PromotionMethod | undefined {
+  if (!('method' in record)) return undefined
+  const value = record.method
+  if (value === null || value === 'AUTOMATIC' || value === 'MANUAL') return value
+  return undefined
 }
 
 function money(cents: number): string {
@@ -51,6 +63,8 @@ export interface LineDiscount {
   promotionId: string | null
   /** «Recompensa de «3 × 2 en latas»: −$46.00» — tooltip and accessible wording. */
   description: string
+  /** How the promotion got onto the draft; `undefined` on drafts from before the field. */
+  method: PromotionMethod | undefined
 }
 
 /**
@@ -67,6 +81,7 @@ export function readLineDiscount(item: unknown): LineDiscount | null | undefined
 
   const promotionId = asText(applied.promotionId) || null
   const label = asText(applied.title)
+  const method = asMethod(applied)
   const amount = `−${money(cents)}`
 
   if (promotionId === null) {
@@ -77,6 +92,7 @@ export function readLineDiscount(item: unknown): LineDiscount | null | undefined
       cents,
       promotionId,
       description: label ? `${MANUAL_DISCOUNT} «${label}»: ${amount}` : `${MANUAL_DISCOUNT}: ${amount}`,
+      method,
     }
   }
 
@@ -88,6 +104,7 @@ export function readLineDiscount(item: unknown): LineDiscount | null | undefined
     cents,
     promotionId,
     description: isReward ? `Recompensa de «${title}»: ${amount}` : `Promoción «${title}»: ${amount}`,
+    method,
   }
 }
 
@@ -126,6 +143,8 @@ export interface OrderPromotionInfo {
   /** «5 %» or «$150.00»; '' when the backend sends no usable value. */
   valueLabel: string
   amountCents: number
+  /** How the promotion got onto the draft; `undefined` on drafts from before the field. */
+  method: PromotionMethod | undefined
 }
 
 export function readOrderPromotion(sale: unknown): OrderPromotionInfo | null {
@@ -144,7 +163,25 @@ export function readOrderPromotion(sale: unknown): OrderPromotionInfo | null {
     title: asText(promo.discountTitle) || UNTITLED_PROMOTION,
     valueLabel,
     amountCents: Math.max(0, asCents(promo.discountAmountCents)),
+    method: asMethod(promo),
   }
+}
+
+/**
+ * The `method` of an applied promotion (order or line) on the draft; `undefined` when the draft
+ * predates the field or the promotion is not there (callers keep the automatic rule).
+ */
+export function promotionMethodOf(sale: unknown, promotionId: string): PromotionMethod | undefined {
+  const source = asDict(sale)
+  if (!source) return undefined
+  const order = asDict(source.appliedOrderPromotion)
+  if (order && asText(order.promotionId) === promotionId) return asMethod(order)
+  const items = Array.isArray(source.items) ? (source.items as unknown[]) : []
+  for (const raw of items) {
+    const applied = asDict(asDict(raw)?.appliedPromotion)
+    if (applied && asText(applied.promotionId) === promotionId) return asMethod(applied)
+  }
+  return undefined
 }
 
 /** «Regalo de bienvenida · 5 %» (title alone without a value). */
@@ -165,6 +202,8 @@ export interface DiscountBreakdownRow {
   cents: number
   /** Order promotion only: the id the ✕ (veto) sends; null when it cannot be removed. */
   promotionId: string | null
+  /** Order promotion only: its `method` (decides the ✕); `undefined` otherwise or on old drafts. */
+  method?: PromotionMethod
 }
 
 export interface DiscountBreakdown {
@@ -231,6 +270,7 @@ export function buildDiscountBreakdown(sale: unknown): DiscountBreakdown {
       detail: 'Promoción de la venta',
       cents: order.amountCents,
       promotionId: order.promotionId,
+      method: order.method,
     })
   }
 

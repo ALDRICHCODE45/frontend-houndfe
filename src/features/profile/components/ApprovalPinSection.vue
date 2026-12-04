@@ -134,6 +134,13 @@ function cancel() {
   formOpen.value = false
 }
 
+/** T4g (L18): an axios error keeps the serialized request (password + PIN) in `config.data`; drop it. */
+function dropRequestBody(error: unknown) {
+  if (!error || typeof error !== 'object') return
+  const config = (error as { config?: { data?: unknown } }).config
+  if (config && typeof config === 'object' && 'data' in config) config.data = undefined
+}
+
 async function save() {
   if (!canSave.value) return
   submitting.value = true
@@ -148,6 +155,7 @@ async function save() {
     savedNotice.value = true
   } catch (error) {
     const view = approvalPinErrorMessage(error)
+    dropRequestBody(error)
     if (view.field === 'currentPassword') passwordError.value = view.message
     else formError.value = view.message
     await nextTick()

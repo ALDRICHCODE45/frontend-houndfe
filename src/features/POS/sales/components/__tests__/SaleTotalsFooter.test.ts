@@ -72,7 +72,8 @@ const TOTALS = { subtotalCents: 10000, discountCents: 1500, totalCents: 8500 }
 
 function mountFooter(sale: Sale) {
   return mount(SaleTotalsFooter, {
-    props: { sale, isChargePending: false },
+    // T4g: the ✕ needs the real gate now (the default allows no automatic removal).
+    props: { sale, isChargePending: false, promotionRemoval: { canRemoveAutomatic: true } },
     global: { stubs },
   })
 }

@@ -13,6 +13,7 @@ const stubs = {
     template: '<button :disabled="disabled" @click="$emit(\'click\', $event)"><slot />{{ label }}</button>',
   },
   UTooltip: { props: ['text'], template: '<div><slot />{{ text }}</div>' },
+  Tooltip: { props: ['text'], template: '<div><slot />{{ text }}</div>' },
   PriceOverrideModal: true,
   ItemDiscountModal: true,
   ProductDetailModal: true,
@@ -37,7 +38,7 @@ function line(extra: Record<string, unknown>): SaleItem {
 
 const noop = async () => undefined
 
-function mountRow(item: SaleItem) {
+function mountRow(item: SaleItem, extra: Record<string, unknown> = {}) {
   return mount(SaleItemRow, {
     props: {
       item,
@@ -46,6 +47,7 @@ function mountRow(item: SaleItem) {
       onSubmitPriceOverride: noop,
       onApplyDiscount: noop,
       onRemoveDiscount: noop,
+      ...extra,
     },
     global: { stubs },
   })
@@ -61,6 +63,7 @@ describe('SaleItemRow — discount badge (T4c)', () => {
         subtotalCents: 15800,
         appliedPromotion: { promotionId: 'p1', title: 'Premios de temporada', discountCents: 2000 },
       }),
+      { promotionRemoval: { canRemoveAutomatic: true } },
     )
     const badge = wrapper.get('[data-testid="sale-item-discount-badge"]')
     expect(badge.attributes('data-kind')).toBe('promotion')
@@ -144,5 +147,46 @@ describe('SaleItemRow — discount badge (T4c)', () => {
     expect(wrapper.find('[data-testid="sale-item-badge-group"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="sale-item-price-fallback"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="sale-item-line-net"]').text()).toBe('$158.00')
+  })
+})
+
+// T4g (L20, handoff 44 §6.2): the draft's `method` decides the line ✕; the default gate allows nothing automatic.
+describe('SaleItemRow — promotion ✕ by method (T4g)', () => {
+  const promoLine = (method?: unknown) =>
+    line({
+      promotionId: 'p1',
+      prePriceCentsBeforeDiscount: 8900,
+      subtotalCents: 15800,
+      appliedPromotion: {
+        promotionId: 'p1',
+        title: 'Premios de temporada',
+        discountCents: 2000,
+        ...(method === undefined ? {} : { method }),
+      },
+    })
+  const removeButton = (wrapper: ReturnType<typeof mountRow>) => wrapper.find('[data-testid="sale-item-remove-promo"]')
+
+  it('MANUAL: ✕ always, even without delete:SalePromotion', async () => {
+    const wrapper = mountRow(promoLine('MANUAL'))
+    expect(removeButton(wrapper).exists()).toBe(true)
+    await removeButton(wrapper).trigger('click')
+    expect(wrapper.emitted('remove-promo')).toEqual([['p1']])
+  })
+
+  it('AUTOMATIC: ✕ only with delete:SalePromotion', () => {
+    expect(removeButton(mountRow(promoLine('AUTOMATIC'))).exists()).toBe(false)
+    expect(removeButton(mountRow(promoLine('AUTOMATIC'), { promotionRemoval: { canRemoveAutomatic: false } })).exists()).toBe(false)
+    expect(removeButton(mountRow(promoLine('AUTOMATIC'), { promotionRemoval: { canRemoveAutomatic: true } })).exists()).toBe(true)
+  })
+
+  it('without `method` (old draft) the default gate hides the ✕; the real gate shows it', () => {
+    expect(removeButton(mountRow(promoLine())).exists()).toBe(false)
+    expect(removeButton(mountRow(promoLine(), { promotionRemoval: { canRemoveAutomatic: true } })).exists()).toBe(true)
+  })
+
+  it('a legacy line (no appliedPromotion) is not removable by default', () => {
+    const legacy = line({ promotionId: 'p1', discountTitle: 'Vieja', prePriceCentsBeforeDiscount: 8900, discountType: 'percentage' })
+    expect(removeButton(mountRow(legacy)).exists()).toBe(false)
+    expect(removeButton(mountRow(legacy, { promotionRemoval: { canRemoveAutomatic: true } })).exists()).toBe(true)
   })
 })

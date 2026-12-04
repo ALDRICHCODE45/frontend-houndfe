@@ -528,6 +528,21 @@ describe('R6 — the mobile cart root and FAB use the action pair', () => {
     expect(fab.style.getPropertyValue('color').trim()).toBe('var(--hf-on-action)')
   })
 
+  // T4g (L13): the phone cart sheet gives its chrome back to the lines (≥ 9 of 10 at 390×844).
+  it('compacts the cart drawer title row (one line, 44 px close kept) inside the cart boundary', () => {
+    const titleRow = exactRule(
+      css,
+      ".sales-pos-cart :has(> [data-testid='mobile-drawer-close'])",
+    )
+    // The drawer title row needs a compact rule.
+    expect(titleRow).toBeDefined()
+    expect(remValue(titleRow!.style.getPropertyValue('padding-top').trim())).toBeLessThanOrEqual(0.25)
+    expect(remValue(titleRow!.style.getPropertyValue('padding-bottom').trim())).toBeLessThanOrEqual(0.25)
+    // The SalesView title is a single line: «Carrito · N productos · $total».
+    expect(view).toContain('data-testid="mobile-cart-title"')
+    expect(view).not.toMatch(/<template #title>\s*<div class="flex min-w-0 flex-col">/)
+  })
+
   it('paints the mobile cart root inside the owned cart boundary', () => {
     const cart = exactRule(css, '.sales-pos-cart', 'background-color')!
     expect(cart).toBeDefined()

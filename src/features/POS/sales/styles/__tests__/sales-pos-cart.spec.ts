@@ -293,6 +293,17 @@ describe('R5 — one-row header follows the accepted composition (T4a S5)', () =
     expect(declared(bar, 'border-bottom', 'border-bottom-color')).toContain('var(--hf-border)')
   })
 
+  // T4g (L13): the phone sheet keeps ONE header row (customer · list · ⋯) so 9 of 10 lines fit at 390.
+  it('keeps the phone sheet header on one row', () => {
+    const sheetBar = exactRule(css, `.${root}.${root}-sheet .sales-pos-cart-bar`)
+    expect(sheetBar?.style.getPropertyValue('flex-wrap').trim() ?? '').not.toBe('wrap')
+    const sheetCustomer = exactRule(css, `.${root}.${root}-sheet .sales-pos-cart-customer`)
+    expect(sheetCustomer?.style.getPropertyValue('flex-basis').trim() ?? '').not.toBe('100%')
+    // The avatar gives its width to the name in the sheet.
+    const avatar = exactRule(css, `.${root}.${root}-sheet .sales-pos-cart-avatar`)
+    expect(avatar?.style.getPropertyValue('display').trim()).toBe('none')
+  })
+
   it('drops the separate price-list band: the list sits in the header row', () => {
     expect(componentSources.ActiveSalePanel).not.toContain('sales-pos-price-list-band')
     expect(exactRule(css, `.${root} .sales-pos-price-list-band`)).toBeUndefined()

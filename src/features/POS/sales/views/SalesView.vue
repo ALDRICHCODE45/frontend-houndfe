@@ -32,10 +32,11 @@ import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import ManagerApprovalDialog from '../components/approval/ManagerApprovalDialog.vue'
 import { isApprovalFlowError, readApprovalRequired } from '../components/approval/managerApproval'
 import PromotionRemovalDialog from '../components/discounts/PromotionRemovalDialog.vue'
-import { promotionRestoreErrorMessage } from '../components/discounts/promotionRemoval'
+import { promotionRemovalFlow, promotionRestoreErrorMessage } from '../components/discounts/promotionRemoval'
 import {
   UNTITLED_PROMOTION,
   isPromotionApplied,
+  promotionMethodOf,
   readLineDiscount,
   readOrderPromotion,
 } from '../components/discounts/saleDiscounts'
@@ -823,6 +824,8 @@ function confirmDiscardClosingSale() {
 }
 
 function quoteClosingSale() {
+  // T4g (L13): same guard as openSaleToQuotation — wait for the pending change to land.
+  if (isMutating.value) return
   const draft = closeDialogDraft.value
   closeDialogSaleId.value = null
   if (!draft || !canConvertToQuotation.value || draft.items.length === 0) return
@@ -1101,40 +1104,21 @@ async function handleUnassignCustomer() {
 //
 // Both the order-level `remove-order-promo` (from SaleTotalsFooter) and the
 // per-line `remove-promo` (from SaleItemRow's badge remove control) MUST
-// route through the same confirmation + veto + toast UX. A veto is permanent
-// for the draft — there is no "restore" path on the backend. Spec §7a:
-// "Esta acción es permanente para este borrador", confirm-color: error.
+// route through the same confirmation + veto + toast UX. Since T4g the
+// confirm serves only MANUAL promotions (an opt-out: the promotion goes back
+// to «Promociones disponibles»), so its copy no longer says «permanente».
 //
 // One ConfirmModal instance serves both kinds — we only need to know which
 // promotionId is being vetoed (kind is irrelevant: both call vetoAutoPromotion).
 const vetoConfirmOpen = ref(false)
 const promoToVeto = ref<string | null>(null)
 
-// T4i (pos-sale-ux-redesign S11, handoff 44 §6): an AUTOMATIC promotion leaves the draft only with
-// delete:SalePromotion and a reason (PromotionRemovalDialog). The draft does not tell manual from
-// automatic, so only the promotions the cashier opted into on this draft (this session) keep the
-// confirm-only manual opt-out above.
+// T4i/T4g (pos-sale-ux-redesign S11, L20, handoff 44 §6.2): the draft's `method` decides the flow.
+// MANUAL (the cashier opted it in) → the confirm-only opt-out above, empty-body DELETE, no permission.
+// AUTOMATIC — or a draft from before the field — → delete:SalePromotion and a reason
+// (PromotionRemovalDialog). null is a cashier discount / deleted promotion: no promotion ✕.
 const canRemoveAutomaticPromotions = usePromotionRemovalPermission()
-const manualPromotionIds = ref<Record<string, string[]>>({})
-const activeManualPromotionIds = computed(() => manualPromotionIds.value[activeTabId.value ?? ''] ?? [])
-const promotionRemovalGate = computed(() => ({
-  canRemoveAutomatic: canRemoveAutomaticPromotions.value,
-  manualIds: activeManualPromotionIds.value,
-}))
-
-function rememberManualPromotion(saleId: string | null, promotionId: string) {
-  if (!saleId) return
-  const current = manualPromotionIds.value[saleId] ?? []
-  if (current.includes(promotionId)) return
-  manualPromotionIds.value = { ...manualPromotionIds.value, [saleId]: [...current, promotionId] }
-}
-
-function forgetManualPromotion(saleId: string | null, promotionId: string) {
-  if (!saleId) return
-  const current = manualPromotionIds.value[saleId] ?? []
-  if (!current.includes(promotionId)) return
-  manualPromotionIds.value = { ...manualPromotionIds.value, [saleId]: current.filter((id) => id !== promotionId) }
-}
+const promotionRemovalGate = computed(() => ({ canRemoveAutomatic: canRemoveAutomaticPromotions.value }))
 
 /** The title the cashier sees on the ✕: the order promotion or the line badge. */
 function promotionTitleOf(promotionId: string): string {
@@ -1153,7 +1137,7 @@ const promotionRemoval = shallowRef<{ promotionId: string; title: string } | nul
 const promotionRemovalOpen = ref(false)
 
 function handleVetoRequest(promotionId: string) {
-  if (!activeManualPromotionIds.value.includes(promotionId)) {
+  if (promotionRemovalFlow(promotionMethodOf(activeDraft.value, promotionId)) === 'exclusion') {
     promotionRemoval.value = { promotionId, title: promotionTitleOf(promotionId) }
     promotionRemovalOpen.value = true
     return
@@ -1204,10 +1188,8 @@ async function handleConfirmVeto() {
   // pending state is cleared so a follow-up request can open the modal again.
   vetoConfirmOpen.value = false
   promoToVeto.value = null
-  const saleId = activeTabId.value
   try {
     await vetoAutoPromotion(id)
-    forgetManualPromotion(saleId, id)
     toast.add({ title: 'Promoción quitada', color: 'success' })
   } catch (error) {
     const err = error as AxiosError<DomainApiError>
@@ -1229,10 +1211,8 @@ async function handleConfirmVeto() {
 //
 // C.5 adds success toasts; the error-toast catch was already wired in C.4.
 async function handleApplyManualPromo(promotionId: string) {
-  const saleId = activeTabId.value
   try {
     await applyManualPromotion(promotionId)
-    rememberManualPromotion(saleId, promotionId)
     toast.add({ title: 'Promoción aplicada', color: 'success' })
   } catch (error) {
     const err = error as AxiosError<DomainApiError>
@@ -1242,10 +1222,8 @@ async function handleApplyManualPromo(promotionId: string) {
 }
 
 async function handleRemoveManualPromo(promotionId: string) {
-  const saleId = activeTabId.value
   try {
     await removeManualPromotion(promotionId)
-    forgetManualPromotion(saleId, promotionId)
     toast.add({ title: 'Promoción quitada', color: 'success' })
   } catch (error) {
     const err = error as AxiosError<DomainApiError>
@@ -1566,15 +1544,16 @@ async function handleChangePriceList(globalPriceListId: string | null) {
           @update:open="cartDrawerOpen = $event"
           @after:leave="handleCartAfterLeave"
         >
+          <!-- T4g (L13): one line, so the sheet gives its height to the cart lines. -->
           <template #title>
-            <div class="flex min-w-0 flex-col">
+            <p data-testid="mobile-cart-title" class="flex min-w-0 items-baseline gap-1.5 truncate">
               <span class="text-base font-semibold leading-tight text-highlighted">Carrito</span>
-              <span class="text-xs tabular-nums text-muted">
-                {{ activeDraftItemsCount }}
+              <span class="truncate text-xs tabular-nums text-muted">
+                · {{ activeDraftItemsCount }}
                 {{ activeDraftItemsCount === 1 ? 'producto' : 'productos' }} ·
                 {{ formatCents(activeDraftTotalCents) }}
               </span>
-            </div>
+            </p>
           </template>
           <template #body>
             <ActiveSalePanel
@@ -1726,6 +1705,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
             variant="outline"
             icon="i-lucide-file-text"
             label="Guardar como cotización"
+            :disabled="isMutating"
             @click="quoteClosingSale"
           />
           <UButton
@@ -1745,7 +1725,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
     <ConfirmModal
       v-model:open="vetoConfirmOpen"
       title="Quitar promoción"
-      description="Esta acción es permanente para este borrador."
+      description="La promoción vuelve a «Promociones disponibles»; puedes aplicarla de nuevo."
       confirm-label="Quitar promoción"
       confirm-color="error"
       :ui="{ content: ENTRY_PORTAL_CLASS }"

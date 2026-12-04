@@ -60,29 +60,34 @@ function mountRow(props: Record<string, unknown> = {}) {
 
 describe('SaleItemRow — promotion ✕ gate', () => {
   it('without delete:SalePromotion an automatic promotion has no ✕', () => {
-    const wrapper = mountRow({ promotionRemoval: { canRemoveAutomatic: false, manualIds: [] } })
+    const wrapper = mountRow({ promotionRemoval: { canRemoveAutomatic: false } })
     expect(wrapper.find('[data-testid="sale-item-remove-promo"]').exists()).toBe(false)
     // The badge still explains the discount.
     expect(wrapper.get('[data-testid="sale-item-discount-badge"]').text()).toContain('Premios de temporada')
   })
 
   it('with the permission the ✕ emits remove-promo with the promotion id', async () => {
-    const wrapper = mountRow({ promotionRemoval: { canRemoveAutomatic: true, manualIds: [] } })
+    const wrapper = mountRow({ promotionRemoval: { canRemoveAutomatic: true } })
     await wrapper.get('[data-testid="sale-item-remove-promo"]').trigger('click')
     expect(wrapper.emitted('remove-promo')).toEqual([['promo-1']])
   })
 
-  it('a manual opt-in keeps its ✕ without the permission', () => {
-    const wrapper = mountRow({ promotionRemoval: { canRemoveAutomatic: false, manualIds: ['promo-1'] } })
+  // T4g (L20): the draft's `method` replaces the session opt-in list.
+  it('a MANUAL promotion keeps its ✕ without the permission', () => {
+    const manual = {
+      ...promoLine,
+      appliedPromotion: { promotionId: 'promo-1', title: 'Premios de temporada', discountCents: 2000, method: 'MANUAL' },
+    } as unknown as SaleItem
+    const wrapper = mountRow({ item: manual, promotionRemoval: { canRemoveAutomatic: false } })
     expect(wrapper.find('[data-testid="sale-item-remove-promo"]').exists()).toBe(true)
   })
 
   it('a legacy draft (no appliedPromotion) follows the same gate', () => {
     const legacy = { ...promoLine, appliedPromotion: undefined } as unknown as SaleItem
     delete (legacy as unknown as Record<string, unknown>).appliedPromotion
-    const hidden = mountRow({ item: legacy, promotionRemoval: { canRemoveAutomatic: false, manualIds: [] } })
+    const hidden = mountRow({ item: legacy, promotionRemoval: { canRemoveAutomatic: false } })
     expect(hidden.find('[data-testid="sale-item-remove-promo"]').exists()).toBe(false)
-    const shown = mountRow({ item: legacy, promotionRemoval: { canRemoveAutomatic: true, manualIds: [] } })
+    const shown = mountRow({ item: legacy, promotionRemoval: { canRemoveAutomatic: true } })
     expect(shown.find('[data-testid="sale-item-remove-promo"]').exists()).toBe(true)
   })
 })

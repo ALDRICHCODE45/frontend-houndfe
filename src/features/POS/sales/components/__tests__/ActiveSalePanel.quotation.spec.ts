@@ -83,7 +83,7 @@ function mountPanel(
 }
 
 // T4a (S5): «Pasar a cotización…» moved from a header button into the ⋯ sale menu.
-type MenuItem = { label: string; icon?: string; disabled?: boolean; onSelect?: () => void }
+type MenuItem = { label: string; icon?: string; description?: string; disabled?: boolean; onSelect?: () => void }
 const menuItems = (wrapper: ReturnType<typeof mountPanel>) =>
   ((wrapper.findAllComponents({ name: 'DropdownMenu' }).reverse()[0]?.props('items') ?? []) as MenuItem[][]).flat()
 const item = (wrapper: ReturnType<typeof mountPanel>) =>
@@ -105,6 +105,7 @@ describe('ActiveSalePanel — «Pasar a cotización»', () => {
   it('emits convert-to-quotation for a draft with items', () => {
     const wrapper = mountPanel({ canConvertToQuotation: true })
     expect(item(wrapper)!.disabled).toBe(false)
+    expect(item(wrapper)!.description).toBeUndefined()
     item(wrapper)!.onSelect!()
     expect(wrapper.emitted('convert-to-quotation')).toEqual([[]])
   })
@@ -112,7 +113,9 @@ describe('ActiveSalePanel — «Pasar a cotización»', () => {
   it('is disabled with the reason on an empty draft and does not emit', () => {
     const wrapper = mountPanel({ canConvertToQuotation: true, items: [] })
     expect(item(wrapper)!.disabled).toBe(true)
-    expect(wrapper.text()).toContain('Agrega productos para pasar la venta a cotización.')
+    // T4g: the reason rides on the menu item (no orphan sr-only span with an unreferenced id).
+    expect(item(wrapper)!.description).toBe('Agrega productos para pasar la venta a cotización.')
+    expect(wrapper.find('[id^="sale-to-quotation-reason-"]').exists()).toBe(false)
     item(wrapper)!.onSelect!()
     expect(wrapper.emitted('convert-to-quotation')).toBeUndefined()
   })
@@ -120,6 +123,7 @@ describe('ActiveSalePanel — «Pasar a cotización»', () => {
   it('is disabled while the cart is saving a change', () => {
     const wrapper = mountPanel({ canConvertToQuotation: true, isMutating: true })
     expect(item(wrapper)!.disabled).toBe(true)
+    expect(item(wrapper)!.description).toBe('Espera a que se guarde el cambio en la venta.')
     item(wrapper)!.onSelect!()
     expect(wrapper.emitted('convert-to-quotation')).toBeUndefined()
   })

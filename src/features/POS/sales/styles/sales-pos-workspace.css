@@ -395,6 +395,20 @@
   font-size: 1rem;
 }
 
+/* T4g (L13): the phone cart sheet gives its chrome back to the lines. The shared
+ * drawer's handle and title rows are tightened only inside the cart boundary;
+ * the 44px close target stays. (The drawer's content root carries the caller's
+ * data-testid, so the rows are matched by their own children.) */
+.sales-pos-cart :has(> [data-testid='mobile-drawer-handle']) {
+  padding-top: 0.375rem;
+  padding-bottom: 0;
+}
+
+.sales-pos-cart :has(> [data-testid='mobile-drawer-close']) {
+  padding-top: 0.125rem;
+  padding-bottom: 0.125rem;
+}
+
 /* ── Mobile persistent cart affordance ──────────────────────────────────── */
 
 /* The FAB paired its action background with a literal white foreground; under

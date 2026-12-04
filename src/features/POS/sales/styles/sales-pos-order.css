@@ -28,9 +28,11 @@
   height: 100%;
 }
 
-/* Phone: workspace and summary stack in one scroll (07 «página completa»). */
+/* Phone: workspace and summary stack in one scroll (07 «página completa»).
+ * T4g: rows packed at the top and sized by their content. */
 .sales-pos-order-mobile {
   display: grid;
+  align-content: start;
   gap: 12px;
   height: 100%;
   overflow-y: auto;
@@ -78,7 +80,11 @@
   overscroll-behavior: contain;
 }
 
+/* T4g (audit #3): the desktop `flex-basis: 0` made the workspace row as short as
+ * its header on phones; the body overflowed under the summary bar spacer, which
+ * then took the taps meant for «Paquetería». Here the body is as tall as it is. */
 .sales-pos-order-mobile .sales-pos-order__body {
+  flex-basis: auto;
   overflow: visible;
 }
 
@@ -179,6 +185,16 @@
   display: flex;
   align-items: flex-start;
   gap: 12px;
+}
+
+/* T4g live check (390): the package actions wrap under the text instead of
+ * pushing «Cambiar paquete» past the right edge. */
+.sales-pos-order-mobile .sales-pos-order__line-actions {
+  flex-wrap: wrap;
+}
+
+.sales-pos-order-mobile .sales-pos-order__line-actions > .sales-pos-order__line-text {
+  flex-basis: calc(100% - 32px);
 }
 
 .sales-pos-order__line-icon {

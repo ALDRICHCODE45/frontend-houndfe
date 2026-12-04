@@ -1,12 +1,15 @@
 /**
- * T4i (pos-sale-ux-redesign S11, handoff 44 §6) — removing an automatic promotion from a draft.
+ * T4i (pos-sale-ux-redesign S11, handoff 44 §6) — removing a promotion from a draft.
  *
- * An automatic promotion leaves the draft only with `delete:SalePromotion` and a reason (3–200),
- * through `DELETE /sales/drafts/:id/promotions/:promotionId { reason }`. A manual opt-in keeps
- * today's flow (no reason). The draft does not say whether an applied promotion is manual, so the
- * POS only treats as manual the ones the cashier opted into in this session (`manualIds`).
+ * T4g (L20, handoff 43 §method, 44 §6.2): the draft says how each applied promotion got there
+ * (`method` on `appliedOrderPromotion` / `items[].appliedPromotion`):
+ *   MANUAL    → the cashier opted it in: ✕ always, no permission, no reason, empty-body DELETE.
+ *   AUTOMATIC → exclusion: ✕ only with `delete:SalePromotion`, and a reason (3–200).
+ *   null      → not a promotion (cashier discount / deleted promotion): no promotion ✕.
+ * A draft from before the field (`undefined`) keeps the automatic rule.
  */
 import { REASON_MAX, REASON_MIN } from '../approval/managerApproval'
+import type { PromotionMethod } from '../../interfaces/sale.types'
 
 export const PROMOTION_REMOVAL_REASONS = ['Cliente no aplica', 'Error de captura', 'Autorizado por gerente'] as const
 
@@ -16,14 +19,25 @@ export const PROMOTION_REASON_MAX = REASON_MAX
 export interface PromotionRemovalGate {
   /** The user holds `delete:SalePromotion`. */
   canRemoveAutomatic: boolean
-  /** Promotions the cashier opted into on this draft (manual: removable without the permission). */
-  manualIds: readonly string[]
 }
 
-/** Whether the ✕ of `promotionId` is offered. */
-export function canRemovePromotion(promotionId: string | null | undefined, gate: PromotionRemovalGate): boolean {
-  if (!promotionId) return false
-  return gate.manualIds.includes(promotionId) || gate.canRemoveAutomatic
+/** The safe default for components mounted without the real gate: no automatic removal. */
+export const NO_PROMOTION_REMOVAL: Readonly<PromotionRemovalGate> = Object.freeze({ canRemoveAutomatic: false })
+
+/** Whether the ✕ of `promotionId` is offered, given its `method` (`undefined` = old draft). */
+export function canRemovePromotion(
+  promotionId: string | null | undefined,
+  method: PromotionMethod | undefined,
+  gate: PromotionRemovalGate,
+): boolean {
+  if (!promotionId || method === null) return false
+  if (method === 'MANUAL') return true
+  return gate.canRemoveAutomatic
+}
+
+/** MANUAL = plain opt-out (confirm, empty body); anything else = exclusion (reason dialog). */
+export function promotionRemovalFlow(method: PromotionMethod | undefined): 'opt-out' | 'exclusion' {
+  return method === 'MANUAL' ? 'opt-out' : 'exclusion'
 }
 
 function responseOf(error: unknown): { status: number; code: string } | null {

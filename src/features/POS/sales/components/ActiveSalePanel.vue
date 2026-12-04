@@ -17,7 +17,7 @@ import type {
 } from '../interfaces/sale.types'
 import { SALE_STATUS } from '../constants/sale.constants' // sdd/magic-string-constants slice 3
 import type { Pet } from '@/features/POS/customers/pets/pet.types'
-import type { PromotionRemovalGate } from './discounts/promotionRemoval'
+import { NO_PROMOTION_REMOVAL, type PromotionRemovalGate } from './discounts/promotionRemoval'
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -64,11 +64,13 @@ const props = defineProps<{
   canReadPets?: boolean
   onSetItemPet?: (itemId: string, petId: string | null) => Promise<unknown>
   /**
-   * T4i (handoff 44 §6.1): who may remove / re-apply promotions (delete:SalePromotion, plus the
-   * manual opt-ins of this draft). SalesView owns the check; absent keeps the rows' defaults.
+   * T4i/T4g (handoff 44 §6.1): who may remove / re-apply automatic promotions (delete:SalePromotion).
+   * SalesView owns the check; absent = no automatic removal (MANUAL ones keep their ✕ by `method`).
    */
   promotionRemoval?: PromotionRemovalGate
 }>()
+
+const promotionRemovalGate = computed<PromotionRemovalGate>(() => props.promotionRemoval ?? { ...NO_PROMOTION_REMOVAL })
 
 // ── Emits ─────────────────────────────────────────────────────────────────────
 
@@ -177,14 +179,26 @@ const saleMenuItems = computed(() => {
     label: string
     icon: string
     color?: 'error'
+    description?: string
     disabled?: boolean
     onSelect: () => void
   }
   const main: Item[] = []
+  // T4g (L13): the phone sheet keeps one header row, so «Pedido» is the first ⋯ entry there.
+  if (props.mobileSheet && props.canConvertToOrder) {
+    main.push({
+      label: 'Pasar a pedido…',
+      icon: 'i-lucide-truck',
+      ...(orderUnavailableReason.value ? { description: orderUnavailableReason.value } : {}),
+      disabled: orderUnavailableReason.value !== null,
+      onSelect: handleConvertToOrder,
+    })
+  }
   if (props.canConvertToQuotation) {
     main.push({
       label: 'Pasar a cotización…',
       icon: 'i-lucide-file-text',
+      ...(quotationUnavailableReason.value ? { description: quotationUnavailableReason.value } : {}),
       disabled: quotationUnavailableReason.value !== null,
       onSelect: handleConvertToQuotation,
     })
@@ -222,10 +236,8 @@ const saleMenuItems = computed(() => {
 // ── Handlers ──────────────────────────────────────────────────────────────────
 
 // T2 (quotation-sale-conversion): why «Pasar a cotización» is unavailable, or
-// null when it can run. The trigger stays focusable (aria-disabled) and points
-// at this reason, so a keyboard or screen-reader user learns what is missing.
-// useId: the desktop and mobile-sheet instances can be mounted together.
-const QUOTATION_REASON_ID = `sale-to-quotation-reason-${useId()}`
+// null when it can run. T4g: the ⋯ menu item shows it as its description (the
+// old sr-only span had an id nothing referenced).
 const quotationUnavailableReason = computed<string | null>(() => {
   if (!props.activeDraft || props.activeDraft.items.length === 0) {
     return 'Agrega productos para pasar la venta a cotización.'
@@ -364,7 +376,7 @@ function handleConfirmPriceListChange() {
       />
 
       <!-- T3 (pos-orders-shipping): «Pasar a pedido», now the «Pedido» entry. -->
-      <template v-if="canConvertToOrder">
+      <template v-if="canConvertToOrder && !mobileSheet">
         <UButton
           data-testid="sale-to-order-trigger"
           class="sales-pos-quotation-trigger sales-pos-cart-order"
@@ -397,9 +409,6 @@ function handleConfirmPriceListChange() {
           title="Más opciones de la venta"
         />
       </UDropdownMenu>
-      <span v-if="canConvertToQuotation && quotationUnavailableReason" :id="QUOTATION_REASON_ID" class="sr-only">
-        {{ quotationUnavailableReason }}
-      </span>
     </header>
 
     <!-- cart-body — the only scrolling region: compact lines, then the
@@ -439,7 +448,7 @@ function handleConfirmPriceListChange() {
           :pets="linePets"
           :can-read-pets="canReadLinePets"
           :on-set-pet="onSetItemPet"
-          :promotion-removal="promotionRemoval"
+          :promotion-removal="promotionRemovalGate"
           @toggle="handleRowToggle"
           @update-qty="(itemId, quantity) => emit('update-qty', itemId, quantity)"
           @remove-promo="(promotionId) => emit('remove-promo', promotionId)"
@@ -465,7 +474,7 @@ function handleConfirmPriceListChange() {
         :is-charge-pending="isMutating"
         :portal-class="portalClass"
         :show-shortcut="!mobileSheet"
-        :promotion-removal="promotionRemoval"
+        :promotion-removal="promotionRemovalGate"
         @charge-click="emit('charge-click')"
         @remove-order-promo="(promotionId) => emit('remove-order-promo', promotionId)"
         @restore-promotion="(promotionId) => emit('restore-promotion', promotionId)"

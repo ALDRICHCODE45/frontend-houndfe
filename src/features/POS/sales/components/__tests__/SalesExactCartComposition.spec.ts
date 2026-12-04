@@ -437,8 +437,9 @@ describe('Exact cart composition — row behavior is preserved', () => {
   })
 
   it('keeps promotion controls and emits the public remove-promo event', async () => {
+    // T4g: the ✕ of a promotion without `method` needs the real gate (the default allows none).
     const wrapper = mountRow(
-      {},
+      { promotionRemoval: { canRemoveAutomatic: true } },
       makeItem({ promotionId: 'promo-1', discountTitle: 'Descuento local' }),
     )
 

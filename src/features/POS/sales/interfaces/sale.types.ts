@@ -817,7 +817,15 @@ export interface AppliedOrderPromotion {
   discountValue: number
   discountAmountCents: number
   discountTitle: string
+  /**
+   * T4g (handoff 43 §method, 44 §6.2): how it got onto the draft. MANUAL = the cashier opted it in
+   * (removed without permission or reason); AUTOMATIC = delete:SalePromotion + reason; null = deleted
+   * promotion. Absent on drafts from before the field.
+   */
+  method?: PromotionMethod
 }
+
+export type PromotionMethod = 'AUTOMATIC' | 'MANUAL' | null
 
 // promotions-in-sale: item on the "Promociones disponibles" list returned by
 // GET /sales/drafts/:id/applicable-promotions.

@@ -75,7 +75,7 @@ describe('SaleTotalsFooter — removed promotions (§6.4)', () => {
     const wrapper = mount(SaleTotalsFooter, {
       props: {
         sale: makeSale({ excludedPromotions: excluded }),
-        promotionRemoval: { canRemoveAutomatic: true, manualIds: [] },
+        promotionRemoval: { canRemoveAutomatic: true },
       },
       global: { stubs },
     })
@@ -90,7 +90,7 @@ describe('SaleTotalsFooter — removed promotions (§6.4)', () => {
     const wrapper = mount(SaleTotalsFooter, {
       props: {
         sale: makeSale({ excludedPromotions: excluded }),
-        promotionRemoval: { canRemoveAutomatic: false, manualIds: [] },
+        promotionRemoval: { canRemoveAutomatic: false },
       },
       global: { stubs },
     })
@@ -115,14 +115,52 @@ describe('SaleTotalsFooter — removed promotions (§6.4)', () => {
       },
     }
     const hidden = mount(SaleTotalsFooter, {
-      props: { sale: makeSale(order), promotionRemoval: { canRemoveAutomatic: false, manualIds: [] } },
+      props: { sale: makeSale(order), promotionRemoval: { canRemoveAutomatic: false } },
       global: { stubs },
     })
     expect(hidden.find('[data-testid="order-promo-remove"]').exists()).toBe(false)
     const shown = mount(SaleTotalsFooter, {
-      props: { sale: makeSale(order), promotionRemoval: { canRemoveAutomatic: true, manualIds: [] } },
+      props: { sale: makeSale(order), promotionRemoval: { canRemoveAutomatic: true } },
       global: { stubs },
     })
     expect(shown.find('[data-testid="order-promo-remove"]').exists()).toBe(true)
+  })
+})
+
+// T4g (L20, handoff 44 §6.2): the order promotion ✕ follows the draft's `method`; the default gate allows nothing automatic.
+describe('SaleTotalsFooter — order promotion ✕ by method (T4g)', () => {
+  const orderWith = (method?: unknown) => ({
+    discountCents: 500,
+    appliedOrderPromotion: {
+      promotionId: 'w',
+      discountType: 'percentage',
+      discountValue: 5,
+      discountAmountCents: 500,
+      discountTitle: 'Regalo',
+      ...(method === undefined ? {} : { method }),
+    },
+  })
+  const mountWith = (sale: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    mount(SaleTotalsFooter, { props: { sale: makeSale(sale), ...extra }, global: { stubs } })
+
+  it('MANUAL: ✕ without delete:SalePromotion, emitting the id', async () => {
+    const wrapper = mountWith(orderWith('MANUAL'), { promotionRemoval: { canRemoveAutomatic: false } })
+    await wrapper.get('[data-testid="order-promo-remove"]').trigger('click')
+    expect(wrapper.emitted('remove-order-promo')).toEqual([['w']])
+  })
+
+  it('AUTOMATIC: ✕ only with delete:SalePromotion', () => {
+    expect(mountWith(orderWith('AUTOMATIC'), { promotionRemoval: { canRemoveAutomatic: false } }).find('[data-testid="order-promo-remove"]').exists()).toBe(false)
+    expect(mountWith(orderWith('AUTOMATIC'), { promotionRemoval: { canRemoveAutomatic: true } }).find('[data-testid="order-promo-remove"]').exists()).toBe(true)
+  })
+
+  it('method null (deleted promotion): no ✕ even with the permission', () => {
+    expect(mountWith(orderWith(null), { promotionRemoval: { canRemoveAutomatic: true } }).find('[data-testid="order-promo-remove"]').exists()).toBe(false)
+  })
+
+  it('default gate: no ✕ on an automatic promotion and no «Volver a aplicar»', () => {
+    const wrapper = mountWith({ ...orderWith('AUTOMATIC'), excludedPromotions: excluded })
+    expect(wrapper.find('[data-testid="order-promo-remove"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="totals-excluded-restore"]').exists()).toBe(false)
   })
 })
