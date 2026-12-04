@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1446">
+<title>HoundFe · POS rediseño · A · Lista compacta (recomendada)</title>
+<style>
+/* Tokens: design/system.md (src/core/shared/design-system/houndfe-theme.css). Nothing else paints. */
+:root{
+--hf-page:#f5f6f8;--hf-surface:#ffffff;--hf-surface-muted:#e7eef7;--hf-field:#ffffff;--hf-field-border:#8593a3;
+--hf-ink:#24313d;--hf-heading:#173968;--hf-muted:#576574;--hf-border:#dce2e8;
+--hf-action:#2442f6;--hf-on-action:#ffffff;--hf-active:#2442f6;--hf-active-soft:#edf0ff;--hf-focus:#2442f6;
+--hf-gold:#f6bb13;--hf-gold-soft:#fff5d6;--hf-gold-ink:#443218;
+--hf-warning:#805511;--hf-warning-soft:#fff5d6;--hf-success:#236044;
+--hf-danger:#b42318;--hf-danger-soft:#fef3f2;--hf-danger-border:#f4b8b2;
+--hf-font:'Geist', ui-sans-serif, system-ui, sans-serif;
+--hf-radius-card:12px;--hf-radius-control:6px;--hf-radius-sheet:16px;
+--table-head:color-mix(in srgb,var(--hf-ink) 4%,var(--hf-surface));
+--row-hover:color-mix(in srgb,var(--hf-surface-muted) 45%,var(--hf-surface));
+--success-soft:color-mix(in srgb,var(--hf-success) 12%,var(--hf-surface));
+--shadow-soft:0 1px 2px color-mix(in srgb,var(--hf-ink) 5%,transparent);
+--shadow-pop:0 12px 32px -12px color-mix(in srgb,var(--hf-ink) 24%,transparent),0 2px 6px color-mix(in srgb,var(--hf-ink) 8%,transparent);
+--scrim:color-mix(in srgb,var(--hf-ink) 32%,transparent);
+color-scheme:light;
+}
+html.dark{
+--hf-page:#0e1520;--hf-surface:#192332;--hf-surface-muted:#202e43;--hf-field:#121d2c;--hf-field-border:#64758d;
+--hf-ink:#edf2fa;--hf-heading:#edf2fa;--hf-muted:#adbcd0;--hf-border:#354459;
+--hf-action:#91b0ff;--hf-on-action:#132344;--hf-active:#b3caff;--hf-active-soft:#223555;--hf-focus:#a6c1ff;
+--hf-gold:#f2c456;--hf-gold-soft:#3b311d;--hf-gold-ink:#f2cb71;
+--hf-warning:#f2cb71;--hf-warning-soft:#3b311d;--hf-success:#a2d9b9;
+--hf-danger:#ffb4ab;--hf-danger-soft:#3d2220;--hf-danger-border:#7a3f3b;
+--shadow-soft:0 1px 2px color-mix(in srgb,var(--hf-page) 40%,transparent);
+--shadow-pop:0 12px 32px -12px color-mix(in srgb,var(--hf-page) 90%,transparent),0 2px 6px color-mix(in srgb,var(--hf-page) 60%,transparent);
+--scrim:color-mix(in srgb,var(--hf-page) 70%,transparent);
+color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:color-mix(in srgb,var(--hf-surface-muted) 45%,var(--hf-page));color:var(--hf-ink);font:400 14px/1.5 var(--hf-font);font-feature-settings:"cv11","ss01","tnum"}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+h1,h2,h3,h4,p{margin:0}
+h1,h2,h3,h4{color:var(--hf-heading);font-weight:600}
+a{color:var(--hf-action)}
+ul,ol{margin:0;padding:0;list-style:none}
+:focus-visible{outline:2px solid var(--hf-focus);outline-offset:2px}
+.icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.icon.sm{width:16px;height:16px}
+.icon.xs{width:14px;height:14px}
+.icon.lg{width:24px;height:24px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.fig{font-variant-numeric:tabular-nums}
+.muted{color:var(--hf-muted)}
+.small{font-size:13px}
+.xsmall{font-size:12px}
+.strong{font-weight:600}
+.grow{flex:1;min-width:0}
+.row{display:flex;align-items:center;gap:8px}
+.row.wrap{flex-wrap:wrap}
+.row.top{align-items:flex-start}
+.stack{display:grid;gap:8px}
+.g4{gap:4px}.g12{gap:12px}.g16{gap:16px}.g24{gap:24px}
+.right{text-align:right}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.strike{text-decoration:line-through;color:var(--hf-muted);font-weight:400}
+.warn-ink{color:var(--hf-warning)}
+.ok-ink{color:var(--hf-success)}
+.danger-ink{color:var(--hf-danger)}
+.active-ink{color:var(--hf-active)}
+
+/* ── Board chrome (outside the mock) ── */
+.tools{position:fixed;top:12px;right:16px;z-index:100;display:flex;gap:4px;padding:4px;background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;box-shadow:var(--shadow-pop)}
+.tools button{height:36px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:var(--hf-ink);font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:8px}
+.tools button:hover{background:var(--hf-surface-muted)}
+.board{width:1446px;margin:0 auto;padding:32px 40px 64px;display:grid;gap:36px}
+.board-head{display:grid;gap:10px;max-width:1080px}
+.board-head h1{font-size:28px;letter-spacing:-0.03em;line-height:1.25}
+.board-head .lead{font-size:15px;color:var(--hf-ink);max-width:88ch}
+.kick{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tag-rec{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:6px;background:var(--hf-gold-soft);color:var(--hf-gold-ink);font-size:12px;font-weight:600}
+.tag-fix{display:inline-flex;align-items:center;height:24px;padding:0 8px;border-radius:6px;background:var(--hf-surface);border:1px solid var(--hf-border);font-size:12px;font-weight:600;color:var(--hf-heading)}
+.sect{display:grid;gap:14px}
+.sect > h2{font-size:18px;letter-spacing:-0.01em}
+.sect > p{max-width:92ch}
+.frame-wrap{display:grid;gap:10px}
+.frame-label{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;font-size:13px;color:var(--hf-muted)}
+.frame-label b{color:var(--hf-heading);font-size:14px;font-weight:600}
+.frame{position:relative;overflow:hidden;border:1px solid var(--hf-border);border-radius:12px;background:var(--hf-page);box-shadow:var(--shadow-pop)}
+.f1366{width:1366px;height:768px}
+.f390{width:390px;height:844px}
+.frames-m{display:flex;flex-wrap:wrap;gap:48px 48px}
+.legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 32px;font-size:13px;max-width:1366px}
+.legend li{display:flex;gap:10px;align-items:flex-start}
+.legend.one{grid-template-columns:1fr}
+.pin{position:absolute;z-index:40;width:24px;height:24px;border-radius:999px;background:var(--hf-gold);color:var(--hf-gold-ink);font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px var(--hf-surface);pointer-events:none}
+.legend .pin{position:static;flex-shrink:0;box-shadow:none}
+.cards3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.cards2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.ncard{background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;padding:16px 18px;display:grid;gap:8px;align-content:start;font-size:13px}
+.ncard h3{font-size:14px;display:flex;gap:8px;align-items:center}
+.ncard ul{display:grid;gap:6px;padding-left:18px;list-style:disc}
+.ncard ul li::marker{color:var(--hf-muted)}
+.specimens{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
+.spec{display:grid;gap:8px}
+.spec > .cap{font-size:13px;color:var(--hf-muted)}
+.spec > .cap b{color:var(--hf-heading)}
+.spec-box{background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;overflow:hidden;box-shadow:var(--shadow-soft)}
+/* wide-screen schematics */
+.wide{display:flex;gap:32px;flex-wrap:wrap;align-items:flex-start}
+.mini{display:grid;gap:8px;font-size:12px}
+.mini .scr{display:flex;border:1px solid var(--hf-field-border);border-radius:8px;overflow:hidden;background:var(--hf-page)}
+.mini .scr > div{display:flex;align-items:center;justify-content:center;text-align:center;padding:4px;font-size:11px;font-weight:600;color:var(--hf-heading);border-right:1px solid var(--hf-border);line-height:1.25}
+.mini .scr > div:last-child{border-right:0}
+.mini .r{background:var(--hf-surface);color:var(--hf-muted)!important}
+.mini .c{background:var(--hf-page)}
+.mini .k{background:var(--hf-surface)}
+.mini .x{background:var(--hf-active-soft);color:var(--hf-active)!important}
+.mini p{max-width:44ch;color:var(--hf-ink)}
+
+/* ── Controls ── */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 14px;border-radius:var(--hf-radius-control);border:1px solid var(--hf-border);background:var(--hf-surface);color:var(--hf-heading);font-size:14px;font-weight:600;white-space:nowrap}
+.btn:hover{border-color:var(--hf-field-border)}
+.btn.sm{min-height:36px;padding:0 10px;font-size:13px}
+.btn.primary{background:var(--hf-action);border-color:var(--hf-action);color:var(--hf-on-action)}
+.btn.danger{color:var(--hf-danger);border-color:var(--hf-danger-border)}
+.btn.solid-danger{background:var(--hf-danger);border-color:var(--hf-danger);color:var(--hf-surface)}
+html.dark .btn.solid-danger{color:var(--hf-page)}
+.btn[disabled],.btn.is-disabled{background:var(--hf-page);color:var(--hf-muted);border-color:var(--hf-border);cursor:not-allowed}
+html.dark .btn[disabled],html.dark .btn.is-disabled{color:color-mix(in srgb,var(--hf-muted) 60%,var(--hf-page))}
+.btn.block{width:100%}
+.btn .kbd{margin-left:4px}
+.ibtn{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:var(--hf-radius-control);border:1px solid transparent;background:transparent;color:var(--hf-muted);position:relative;flex-shrink:0}
+.ibtn:hover{background:var(--hf-surface-muted);color:var(--hf-heading)}
+.ibtn.out{border-color:var(--hf-border);background:var(--hf-surface);color:var(--hf-heading)}
+.ibtn.sm{width:36px;height:36px}
+.ibtn.xs{width:28px;height:28px}
+.tip{position:absolute;z-index:45;background:var(--hf-heading);color:var(--hf-surface);font-size:12px;font-weight:600;padding:6px 8px;border-radius:6px;white-space:nowrap;box-shadow:var(--shadow-pop)}
+html.dark .tip{background:var(--hf-ink);color:var(--hf-page)}
+.kbd{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:5px;border:1px solid var(--hf-border);background:var(--hf-page);color:var(--hf-muted);font-size:12px;font-weight:600}
+.btn.primary .kbd{background:color-mix(in srgb,var(--hf-on-action) 18%,var(--hf-action));border-color:color-mix(in srgb,var(--hf-on-action) 40%,var(--hf-action));color:var(--hf-on-action)}
+.field{display:grid;gap:6px}
+.field > label,.field > .lbl{font-size:13px;font-weight:600;color:var(--hf-ink)}
+.input{height:44px;width:100%;border:1px solid var(--hf-border);border-radius:var(--hf-radius-control);background:var(--hf-field);padding:0 12px;font-size:14px;color:var(--hf-ink);display:flex;align-items:center;gap:8px}
+.input.focus{outline:2px solid var(--hf-focus);outline-offset:-1px;border-color:var(--hf-focus)}
+.input .ph{color:var(--hf-muted)}
+.input.big{height:56px;font-size:24px;font-weight:600;color:var(--hf-heading)}
+textarea.input{height:64px;padding:10px 12px;resize:none}
+.search{position:relative;flex:1;min-width:0}
+.search .icon{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--hf-muted);pointer-events:none}
+.search input{height:44px;width:100%;border:1px solid var(--hf-border);border-radius:var(--hf-radius-control);background:var(--hf-field);padding:0 12px 0 40px;font-size:14px;color:var(--hf-ink)}
+.search input::placeholder{color:var(--hf-muted);opacity:1}
+.search.lg input{height:48px;font-size:15px}
+.search .in-end{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:flex;gap:4px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--hf-muted);background:var(--hf-surface);color:var(--hf-ink);font-size:13px;font-weight:500;white-space:nowrap;flex-shrink:0}
+.chip .n{font-size:12px;color:var(--hf-muted);font-weight:600}
+.chip[aria-pressed="true"]{background:var(--hf-active-soft);border-color:var(--hf-active);color:var(--hf-active);font-weight:600}
+.chip[aria-pressed="true"] .n{color:var(--hf-active)}
+.chip.mob{height:44px}
+.chip.drop{border-color:var(--hf-border);border-radius:var(--hf-radius-control);height:36px;font-weight:600;color:var(--hf-heading)}
+.chip.filled{background:var(--hf-active-soft);border-color:var(--hf-active);color:var(--hf-active);font-weight:600}
+.chip .cnt{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--hf-active);color:var(--hf-on-action);font-size:12px;font-weight:600}
+.seg{display:inline-flex;padding:2px;border-radius:8px;background:var(--hf-surface-muted);gap:2px}
+.seg button{height:36px;padding:0 14px;border-radius:6px;border:1px solid transparent;background:transparent;font-size:13px;font-weight:500;color:var(--hf-muted);display:inline-flex;align-items:center;gap:6px}
+.seg button[aria-pressed="true"]{background:var(--hf-surface);border-color:var(--hf-border);color:var(--hf-heading);font-weight:600}
+.seg.full{display:flex}.seg.full button{flex:1;justify-content:center}
+.seg.tall button{height:40px}
+.badge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--hf-surface-muted);color:var(--hf-muted)}
+.badge::before{content:"";width:6px;height:6px;border-radius:999px;background:currentColor}
+.badge.nodot::before{display:none}
+.badge.info{background:var(--hf-active-soft);color:var(--hf-active)}
+.badge.success{background:var(--success-soft);color:var(--hf-success)}
+.badge.warning{background:var(--hf-warning-soft);color:var(--hf-warning)}
+.badge.danger{background:var(--hf-danger-soft);color:var(--hf-danger)}
+.badge.gold{background:var(--hf-gold-soft);color:var(--hf-gold-ink)}
+.ptag{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;border-radius:5px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--success-soft);color:var(--hf-success)}
+.ptag.pet{background:var(--hf-surface-muted);color:var(--hf-heading)}
+.ptag.warn{background:var(--hf-warning-soft);color:var(--hf-warning)}
+.ptag.price{background:var(--hf-active-soft);color:var(--hf-active)}
+.ptag .icon{width:12px;height:12px}
+.mark{width:24px;height:24px;border-radius:999px;border:1.5px solid var(--hf-muted);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:transparent}
+.mark.on{background:var(--hf-active);border-color:var(--hf-active);color:var(--hf-on-action)}
+.mark .icon{width:14px;height:14px;stroke-width:2.5}
+.notice{display:flex;gap:8px;align-items:flex-start;font-size:12px;line-height:1.45}
+.notice .icon{width:14px;height:14px;margin-top:1px}
+.notice.warn{color:var(--hf-warning);font-weight:600}
+.notice.info{color:var(--hf-muted)}
+.panel-warn{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:8px;background:var(--hf-warning-soft);color:var(--hf-ink);font-size:13px}
+.panel-warn .icon{color:var(--hf-warning);margin-top:1px}
+.panel-info{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:8px;background:var(--hf-active-soft);color:var(--hf-ink);font-size:13px}
+.panel-info .icon{color:var(--hf-active);margin-top:1px}
+.panel-muted{padding:10px 12px;border-radius:8px;background:var(--hf-page);font-size:13px}
+
+/* ── App shell in the mock ── */
+.app{display:flex;height:100%;width:100%;background:var(--hf-page);position:relative}
+.rail{width:64px;flex-shrink:0;background:var(--hf-surface);border-right:1px solid var(--hf-border);display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0}
+.rail .logo{width:40px;height:40px;border-radius:10px;background:var(--hf-gold-soft);color:var(--hf-gold-ink);display:inline-flex;align-items:center;justify-content:center;margin-bottom:8px}
+.rail a{text-decoration:none;width:44px;height:44px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;color:var(--hf-muted)}
+.rail a[aria-current="page"]{background:var(--hf-active-soft);color:var(--hf-active)}
+.rail .sp{flex:1}
+.rail .av{width:32px;height:32px;border-radius:999px;background:var(--hf-surface-muted);color:var(--hf-heading);font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.topbar{height:52px;flex-shrink:0;display:flex;align-items:center;gap:6px;padding:0 8px 0 12px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.stabs{display:flex;align-items:center;gap:4px;flex:1;min-width:0;overflow:hidden}
+.stab{display:inline-flex;align-items:center;gap:2px;height:36px;border-radius:6px;border:1px solid transparent;color:var(--hf-muted);font-size:13px;font-weight:500;flex-shrink:0}
+.stab > .lbl{display:inline-flex;align-items:center;gap:6px;height:100%;padding:0 4px 0 10px;border:0;background:transparent;color:inherit;font:inherit;border-radius:6px}
+.stab .n{font-size:12px;font-weight:600;padding:0 6px;height:20px;border-radius:999px;background:var(--hf-surface-muted);color:var(--hf-heading);display:inline-flex;align-items:center}
+.stab.on{background:var(--hf-active-soft);color:var(--hf-active);font-weight:600;border-color:color-mix(in srgb,var(--hf-active) 30%,var(--hf-active-soft))}
+.stab.on .n{background:var(--hf-surface);color:var(--hf-active)}
+.stab .x{width:28px;height:28px;margin-right:4px;border-radius:5px;border:0;background:transparent;color:inherit;display:inline-flex;align-items:center;justify-content:center}
+.stab .x:hover{background:color-mix(in srgb,var(--hf-ink) 8%,transparent)}
+.top-r{display:flex;align-items:center;gap:2px}
+.work{flex:1;display:flex;min-height:0;position:relative}
+
+/* catalog pane */
+.cat{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;background:var(--hf-page)}
+.cat-h{padding:12px 16px 10px;display:grid;gap:10px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.cat-f{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cat-f .cnt{margin-left:auto;font-size:13px;color:var(--hf-muted)}
+.cat-f .cnt b{color:var(--hf-ink);font-weight:600}
+.grid{flex:1;overflow:hidden;padding:12px 16px;display:grid;grid-auto-rows:max-content;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-content:start}
+.tile{background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.tile .img{height:84px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;font-weight:600;position:relative}
+.tile .img .icon{width:28px;height:28px}
+.tile .img .var{position:absolute;left:8px;top:8px;height:20px;padding:0 6px;border-radius:5px;background:var(--hf-surface);color:var(--hf-heading);font-size:12px;font-weight:600;display:inline-flex;align-items:center}
+.tile .bd{padding:10px 12px 12px;display:grid;gap:4px;flex:1;align-content:start}
+.tile .br{font-size:12px;color:var(--hf-muted)}
+.tile .nm{font-size:13px;font-weight:600;color:var(--hf-heading);line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:35px}
+.tile .pr{display:grid;gap:0;margin-top:2px}
+.tile .pr b{font-size:15px;font-weight:600;color:var(--hf-ink)}
+.tile .st{font-size:12px;color:var(--hf-muted);display:inline-flex;align-items:center;gap:5px}
+.tile .st::before{content:"";width:6px;height:6px;border-radius:999px;background:var(--hf-success)}
+.tile .st.low{color:var(--hf-warning)}.tile .st.low::before{background:var(--hf-warning)}
+.tile .st.out{color:var(--hf-danger)}.tile .st.out::before{background:var(--hf-danger)}
+.tile .ft{padding:0 12px 12px}
+.t1{background:var(--hf-active-soft);color:var(--hf-active)}
+.t2{background:var(--hf-gold-soft);color:var(--hf-gold-ink)}
+.t3{background:var(--success-soft);color:var(--hf-success)}
+.t4{background:var(--hf-surface-muted);color:var(--hf-heading)}
+.t5{background:var(--hf-warning-soft);color:var(--hf-warning)}
+.t6{background:var(--hf-danger-soft);color:var(--hf-danger)}
+
+/* cart pane (direction A base) */
+.cart{width:472px;flex-shrink:0;display:flex;flex-direction:column;min-height:0;background:var(--hf-surface);border-left:1px solid var(--hf-border);position:relative}
+.cart-h{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 12px;border-bottom:1px solid var(--hf-border);min-height:60px}
+.cust{font:inherit;color:inherit;display:flex;align-items:center;gap:10px;flex:1;min-width:0;height:48px;padding:0 8px;border-radius:8px;border:1px solid transparent;background:transparent;text-align:left}
+.cust:hover{background:var(--row-hover);border-color:var(--hf-border)}
+.cust .av{width:32px;height:32px;border-radius:999px;background:var(--hf-active-soft);color:var(--hf-active);font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.cust .av.none{background:var(--hf-surface-muted);color:var(--hf-muted)}
+.cust .t{display:grid;min-width:0;line-height:1.3}
+.cust .t b{font-size:14px;font-weight:600;color:var(--hf-heading)}
+.cust .t span{font-size:12px;color:var(--hf-muted)}
+.lines{flex:1;overflow:hidden;min-height:0}
+.lines.scroll{overflow:auto}
+.ln{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:48px;padding:4px 12px;border:0;border-bottom:1px solid var(--hf-border);font:inherit;color:inherit;cursor:pointer;position:relative;width:100%;text-align:left;background:var(--hf-surface)}
+.ln:hover{background:var(--row-hover)}
+.ln .q{width:36px;height:32px;border-radius:6px;background:var(--hf-page);border:1px solid var(--hf-border);display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;color:var(--hf-heading)}
+.ln .b{min-width:0;display:grid;line-height:1.3}
+.ln .nm{font-size:13px;font-weight:600;color:var(--hf-heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ln .mt{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--hf-muted);min-width:0;white-space:nowrap;overflow:hidden}
+.ln .tt{display:grid;justify-items:end;line-height:1.25}
+.ln .tt b{font-size:14px;font-weight:600;color:var(--hf-ink)}
+.ln .tt s{font-size:12px;color:var(--hf-muted)}
+.ln.sel{background:var(--hf-active-soft);box-shadow:inset 3px 0 0 var(--hf-active)}
+.ln.focus{outline:2px solid var(--hf-focus);outline-offset:-2px}
+.ln.warn{background:color-mix(in srgb,var(--hf-warning-soft) 60%,var(--hf-surface))}
+.lnx{border-bottom:1px solid var(--hf-border);background:var(--hf-active-soft)}
+.lnx .ln{background:transparent;border-bottom:0}
+.lnx .ex{padding:4px 12px 12px 58px;display:grid;gap:10px}
+.lnx .ex .r{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lnx .ex .lbl{font-size:12px;font-weight:600;color:var(--hf-muted);width:64px}
+.stepper{display:inline-flex;align-items:center;border:1px solid var(--hf-border);border-radius:6px;background:var(--hf-field);height:44px}
+.stepper button{width:44px;height:42px;border:0;background:transparent;color:var(--hf-action);display:inline-flex;align-items:center;justify-content:center}
+.stepper input,.stepper span{width:48px;text-align:center;border:0;background:transparent;font-weight:600;font-size:15px;color:var(--hf-heading)}
+.stepper.sm{height:32px}.stepper.sm button{width:32px;height:30px}.stepper.sm span{width:30px;font-size:13px}
+.tots{border-top:1px solid var(--hf-border);padding:10px 16px 12px;display:grid;gap:4px;background:var(--hf-surface)}
+.tots .tr{display:flex;align-items:center;justify-content:space-between;font-size:13px;min-height:24px}
+.tots .tr .v{font-variant-numeric:tabular-nums}
+.disc-btn{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:32px;margin:0 -6px;padding:0 6px;width:calc(100% + 12px);border:0;border-radius:6px;background:transparent;font-size:13px;color:var(--hf-success);font-weight:600;text-align:left}
+.disc-btn:hover{background:var(--success-soft)}
+.disc-btn .l{display:inline-flex;align-items:center;gap:6px}
+.disc-btn.warn{color:var(--hf-warning)}
+.disc-btn.warn:hover{background:var(--hf-warning-soft)}
+.disc-list{display:grid;gap:8px;padding:10px 12px;border-radius:8px;background:var(--hf-page);margin:2px 0 6px;font-size:12px}
+.disc-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:baseline;line-height:1.35}
+.disc-item b{font-size:13px;font-weight:600;color:var(--hf-heading)}
+.disc-item .v{font-weight:600;color:var(--hf-success);font-size:13px}
+.disc-item .why{grid-column:1 / -1;color:var(--hf-muted);font-weight:400}
+.paybar{display:flex;align-items:center;gap:12px;padding-top:6px}
+.paybar .tot{flex:1;min-width:0;display:grid;line-height:1.2}
+.paybar .tot span{font-size:12px;color:var(--hf-muted);font-weight:600}
+.paybar .tot b{font-size:26px;font-weight:600;color:var(--hf-heading);letter-spacing:-0.02em}
+.paybar .btn.primary{min-height:52px;padding:0 18px;font-size:15px;min-width:176px}
+.ctx-row{display:flex;align-items:center;gap:6px;padding:6px 12px;border-bottom:1px solid var(--hf-border);font-size:12px;color:var(--hf-muted)}
+
+/* menus, popovers, dialogs, toasts */
+.menu{position:absolute;z-index:30;min-width:240px;background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;box-shadow:var(--shadow-pop);padding:6px;display:grid}
+.menu .mi{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border-radius:6px;border:0;background:transparent;font-size:14px;font-weight:500;color:var(--hf-ink);text-align:left;width:100%}
+.menu .mi .icon{color:var(--hf-muted)}
+.menu .mi:hover,.menu .mi.hl{background:var(--row-hover)}
+.menu .mi .k{margin-left:auto}
+.menu .mi.danger{color:var(--hf-danger)}
+.menu .mi.danger .icon{color:var(--hf-danger)}
+.menu .mi.sel{font-weight:600;color:var(--hf-heading)}
+.menu .mi .sub{display:block;font-size:12px;color:var(--hf-muted);font-weight:400}
+.menu hr{border:0;border-top:1px solid var(--hf-border);margin:6px 0}
+.menu .mh{font-size:12px;font-weight:600;color:var(--hf-muted);padding:6px 10px 4px}
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:20}
+.dialog{position:absolute;z-index:25;background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;box-shadow:var(--shadow-pop);display:flex;flex-direction:column;overflow:hidden}
+.dlg-h{display:flex;align-items:flex-start;gap:12px;padding:16px 16px 12px 20px;border-bottom:1px solid var(--hf-border)}
+.dlg-h h3{font-size:16px}
+.dlg-h p{font-size:13px;color:var(--hf-muted)}
+.dlg-b{padding:16px 20px;display:grid;gap:14px;overflow:auto}
+.dlg-f{display:flex;align-items:center;gap:8px;padding:12px 20px;border-top:1px solid var(--hf-border);background:var(--hf-surface)}
+.dlg-f .hint{flex:1;display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--hf-muted);align-items:center}
+.toast{position:absolute;z-index:35;width:360px;background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;box-shadow:var(--shadow-pop);padding:16px;display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:12px;overflow:hidden}
+.toast .ti{width:36px;height:36px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center}
+.toast b{display:block;font-size:14px;font-weight:600;color:var(--hf-heading)}
+.toast p{font-size:13px;color:var(--hf-ink)}
+.toast .bar{position:absolute;left:0;bottom:0;height:3px;width:62%;background:var(--hf-success)}
+/* selectable rows (no radios) */
+.srows{display:grid;border:1px solid var(--hf-border);border-radius:12px;overflow:hidden}
+.srow{font:inherit;color:inherit;display:grid;grid-template-columns:minmax(0,1fr) auto 24px;gap:12px;align-items:center;min-height:56px;padding:8px 14px;border:0;border-bottom:1px solid var(--hf-border);background:var(--hf-surface);text-align:left;width:100%}
+.srow:last-child{border-bottom:0}
+.srow:hover{background:var(--row-hover)}
+.srow .n{font-size:14px;font-weight:500;color:var(--hf-ink);display:flex;gap:8px;align-items:center}
+.srow .s{font-size:12px;color:var(--hf-muted)}
+.srow .p{font-size:15px;font-weight:600;color:var(--hf-ink);text-align:right;display:grid;justify-items:end;line-height:1.25}
+.srow .p small{font-size:12px;font-weight:500;color:var(--hf-muted)}
+.srow .ck{width:24px;height:24px;color:var(--hf-active);display:inline-flex;align-items:center;justify-content:center}
+.srow[aria-selected="true"]{background:var(--hf-active-soft);box-shadow:inset 0 0 0 1px var(--hf-active)}
+.srow[aria-selected="true"] .n{font-weight:600;color:var(--hf-heading)}
+.srow.focus{outline:2px solid var(--hf-focus);outline-offset:-3px}
+.srow[aria-disabled="true"]{background:var(--hf-page);cursor:not-allowed}
+.srow[aria-disabled="true"] .n,.srow[aria-disabled="true"] .p{color:var(--hf-muted);font-weight:500}
+/* choice cards */
+.ccards{display:grid;gap:8px}
+.ccards.c2{grid-template-columns:1fr 1fr}
+.ccards.c3{grid-template-columns:repeat(3,1fr)}
+.ccard{font:inherit;color:inherit;display:grid;grid-template-columns:24px minmax(0,1fr);gap:4px 10px;align-items:start;padding:12px 14px;border:1px solid var(--hf-border);border-radius:12px;background:var(--hf-surface);text-align:left;width:100%;min-height:64px}
+.ccard:hover{border-color:var(--hf-field-border)}
+.ccard .mark{grid-row:span 2}
+.ccard b{font-size:14px;font-weight:600;color:var(--hf-heading);display:flex;align-items:center;gap:8px}
+.ccard span{font-size:12px;color:var(--hf-muted)}
+.ccard.on{background:var(--hf-active-soft);border-color:var(--hf-active)}
+.ccard.on b{color:var(--hf-active)}
+.ccard.off{background:var(--hf-page);cursor:not-allowed}
+.ccard.off b{color:var(--hf-muted)}
+.ccard.icn{grid-template-columns:24px minmax(0,1fr)}
+/* order summary */
+.osum{width:400px;flex-shrink:0;background:var(--hf-surface);border-left:1px solid var(--hf-border);display:flex;flex-direction:column;min-height:0}
+.osum-h{display:flex;align-items:center;gap:8px;padding:0 12px 0 16px;min-height:56px;border-bottom:1px solid var(--hf-border)}
+.osum-h h3{font-size:15px}
+.osum-b{flex:1;overflow:auto;min-height:0;padding:12px 16px;display:grid;gap:4px;align-content:start}
+.orow{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:13px;min-height:26px}
+.orow .l{min-width:0}
+.orow .l small{display:block;font-size:12px;color:var(--hf-muted)}
+.orow .v{font-variant-numeric:tabular-nums;font-weight:500;white-space:nowrap}
+.orow.sub{color:var(--hf-muted)}
+.sep{border:0;border-top:1px solid var(--hf-border);margin:8px 0}
+.charge{font:inherit;color:inherit;display:grid;grid-template-columns:minmax(0,1fr) auto 36px;gap:10px;align-items:center;width:100%;min-height:60px;padding:8px 6px 8px 12px;border:1px solid var(--hf-border);border-radius:8px;background:var(--hf-field);text-align:left;margin:4px 0}
+.charge:hover{border-color:var(--hf-field-border)}
+.charge .l b{display:block;font-size:13px;font-weight:600;color:var(--hf-heading)}
+.charge .l span{font-size:12px;color:var(--hf-muted)}
+.charge .v{font-size:16px;font-weight:600;color:var(--hf-heading)}
+.charge .pen{width:36px;height:36px;border-radius:6px;background:var(--hf-active-soft);color:var(--hf-active);display:inline-flex;align-items:center;justify-content:center}
+.charge.adj{border-color:var(--hf-active)}
+.upsell{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-radius:8px;background:var(--hf-gold-soft);color:var(--hf-gold-ink);font-size:12px;font-weight:600;line-height:1.4}
+.upsell .icon{width:14px;height:14px;margin-top:1px}
+.osum-f{border-top:1px solid var(--hf-border);padding:12px 16px 14px;display:grid;gap:8px}
+.why{display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:0 6px;margin:0 -6px;width:calc(100% + 12px);border:0;border-radius:6px;background:transparent;font-size:13px;font-weight:600;color:var(--hf-heading);text-align:left}
+.why:hover{background:var(--row-hover)}
+.why .icon{color:var(--hf-muted)}
+/* order workspace */
+.ows{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.ows-h{display:flex;align-items:center;gap:12px;padding:8px 16px;min-height:60px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.ows-b{flex:1;overflow:hidden;padding:16px;display:grid;gap:16px;align-content:start}
+.blk{background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;padding:14px 16px;display:grid;gap:10px}
+.blk > h3{font-size:14px;display:flex;align-items:center;gap:8px}
+.rates{display:grid;border:1px solid var(--hf-border);border-radius:10px;overflow:hidden}
+.rate{font:inherit;color:inherit;display:grid;grid-template-columns:minmax(0,1fr) 120px 96px 24px;gap:12px;align-items:center;min-height:52px;padding:6px 14px;border:0;border-bottom:1px solid var(--hf-border);background:var(--hf-surface);text-align:left;width:100%}
+.rate:last-child{border-bottom:0}
+.rate .s b{font-weight:600;color:var(--hf-heading);font-size:13px}
+.rate .s small{display:block;font-size:12px;color:var(--hf-muted)}
+.rate .p{font-weight:600;text-align:right;font-size:14px}
+.rate[aria-selected="true"]{background:var(--hf-active-soft);box-shadow:inset 0 0 0 1px var(--hf-active)}
+.rate .ck{color:var(--hf-active)}
+.rates-h{display:grid;grid-template-columns:minmax(0,1fr) 120px 96px 24px;gap:12px;padding:8px 14px;background:var(--table-head);font-size:12px;font-weight:600;color:var(--hf-muted);border-bottom:1px solid var(--hf-border)}
+/* table cart (direction B) */
+.tcart{width:100%;border-collapse:collapse;font-size:13px}
+.tcart th{height:36px;background:var(--table-head);color:var(--hf-muted);font-size:12px;font-weight:600;text-align:left;padding:0 10px;border-bottom:1px solid var(--hf-border);white-space:nowrap}
+.tcart td{height:44px;padding:0 10px;border-bottom:1px solid var(--hf-border);white-space:nowrap}
+.tcart tr:hover td{background:var(--row-hover)}
+.tcart .num{text-align:right;font-variant-numeric:tabular-nums}
+.tcart .nmc{max-width:0;width:100%}
+.tcart .nmc b{font-weight:600;color:var(--hf-heading);display:block;overflow:hidden;text-overflow:ellipsis}
+.pricebtn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 8px;border-radius:6px;border:1px solid var(--hf-border);background:var(--hf-surface);font-weight:600;color:var(--hf-ink);font-size:13px}
+.pricebtn .icon{color:var(--hf-muted);width:14px;height:14px}
+.petbtn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 8px;border-radius:6px;border:1px solid var(--hf-border);background:var(--hf-surface);font-size:12px;font-weight:600;color:var(--hf-heading)}
+.petbtn.none{color:var(--hf-muted);font-weight:500;border-style:dashed}
+/* mobile */
+.m{display:flex;flex-direction:column;height:100%;background:var(--hf-page);position:relative}
+.m-top{height:56px;flex-shrink:0;display:flex;align-items:center;gap:4px;padding:0 6px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.m-switch{display:flex;align-items:center;gap:6px;height:44px;padding:0 10px;border-radius:8px;border:1px solid var(--hf-border);background:var(--hf-surface);font-size:14px;font-weight:600;color:var(--hf-heading);min-width:0;flex:1}
+.m-switch .n{font-size:12px;font-weight:600;padding:0 6px;height:20px;border-radius:999px;background:var(--hf-active-soft);color:var(--hf-active);display:inline-flex;align-items:center}
+.m-tool{padding:10px 16px;display:grid;gap:10px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.chiprow{position:relative;display:flex;gap:8px;overflow:hidden;margin:0 -16px;padding:0 16px}
+.chiprow .fade{position:absolute;right:0;top:0;bottom:0;width:56px;background:linear-gradient(to right,transparent,var(--hf-surface) 80%);pointer-events:none;display:flex;align-items:center;justify-content:flex-end;padding-right:6px;color:var(--hf-muted)}
+.m-grid{flex:1;overflow:hidden;padding:12px 16px;display:grid;grid-auto-rows:max-content;grid-template-columns:1fr 1fr;gap:12px;align-content:start}
+.m-bar{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 16px;background:var(--hf-surface);border-top:1px solid var(--hf-border)}
+.m-bar .btn{min-height:48px}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:25;background:var(--hf-surface);border-radius:16px 16px 0 0;box-shadow:0 -12px 32px color-mix(in srgb,var(--hf-ink) 16%,transparent);display:flex;flex-direction:column;overflow:hidden}
+.grab{width:40px;height:4px;border-radius:999px;background:var(--hf-border);margin:8px auto 2px}
+.sheet-h{display:flex;align-items:center;gap:8px;padding:4px 8px 8px 16px;border-bottom:1px solid var(--hf-border)}
+.sheet-h h3{font-size:16px;flex:1}
+.m .ln{min-height:56px}
+.m-sec{padding:14px 16px;display:grid;gap:10px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.m-sec h3{font-size:14px}
+@media (prefers-reduced-motion:no-preference){.ln,.srow,.ccard,.chip,.btn{transition:background-color .12s,border-color .12s}}
+.ln .nt{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--hf-muted);white-space:nowrap}
+.orow .l small{font-weight:400}
+.dlg-k{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:0 20px 12px;font-size:12px;color:var(--hf-muted)}
+.frames-m .frame-wrap{width:392px}
+.m .ln .mt{flex-wrap:wrap;white-space:normal;row-gap:2px}
+html.dark .pin{color:var(--hf-page)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<symbol id="i-truck" viewBox="0 0 24 24"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></symbol>
+<symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></symbol>
+<symbol id="i-store" viewBox="0 0 24 24"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"/></symbol>
+<symbol id="i-package" viewBox="0 0 24 24"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="m7.5 4.27 9 5.15"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.99-5.54 10.19-7.4 11.8a1 1 0 0 1-1.2 0C9.54 20.19 4 14.99 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8"/></symbol>
+<symbol id="i-printer" viewBox="0 0 24 24"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="i-cal" viewBox="0 0 24 24"><path d="M8 2v4M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></symbol>
+<symbol id="i-dots" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.17 6.81a2.83 2.83 0 0 0-4-4L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5Z"/></symbol>
+<symbol id="i-ext" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+<symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+<symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
+<symbol id="i-webhook" viewBox="0 0 24 24"><path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2"/><path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06"/><path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8"/></symbol>
+<symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
+<symbol id="i-cash" viewBox="0 0 24 24"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+<symbol id="i-scale" viewBox="0 0 24 24"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1ZM2 16l3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1ZM7 21h10M12 3v18M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></symbol>
+<symbol id="i-filter" viewBox="0 0 24 24"><path d="M22 3H2l8 9.46V19l4 2v-8.54z"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+<symbol id="i-hand" viewBox="0 0 24 24"><path d="M11 12h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 14"/><path d="m7 18 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"/><path d="m2 13 6 6"/></symbol>
+<symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .71-1.53l7-6a2 2 0 0 1 2.58 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="i-receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8M12 17.5v-11"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 12h16M4 6h16M4 18h16"/></symbol>
+<symbol id="i-sale" viewBox="0 0 24 24"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-percent" viewBox="0 0 24 24"><line x1="19" x2="5" y1="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></symbol>
+<symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></symbol>
+<symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+<symbol id="i-bot" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
+<symbol id="i-coins" viewBox="0 0 24 24"><circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/><path d="m16.71 13.88.7.71-2.82 2.82"/></symbol>
+<symbol id="i-tag" viewBox="0 0 24 24"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5"/></symbol>
+<symbol id="i-flask" viewBox="0 0 24 24"><path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-paw" viewBox="0 0 24 24"><circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z"/></symbol>
+<symbol id="i-note" viewBox="0 0 24 24"><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/></symbol>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></symbol>
+<symbol id="i-arrow-r" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+<symbol id="i-arrow-l" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+<symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+<symbol id="i-panel" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></symbol>
+<symbol id="i-kbd" viewBox="0 0 24 24"><path d="M10 8h.01M12 12h.01M14 8h.01M16 12h.01M18 8h.01M6 8h.01M7 16h10M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></symbol>
+<symbol id="i-bag" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></symbol>
+<symbol id="i-fish" viewBox="0 0 24 24"><path d="M6.5 12c.94-3.46 4.94-6 8.5-6 3.56 0 6.06 2.54 7 6-.94 3.47-3.44 6-7 6s-7.56-2.53-8.5-6Z"/><path d="M18 12v.5"/><path d="M16 17.93a9.77 9.77 0 0 1 0-11.86"/><path d="M7 10.67C7 8 5.58 5.97 2.73 5.5c-1 1.5-1 5 .23 6.5-1.24 1.5-1.24 5-.23 6.5C5.58 18.03 7 16 7 13.33"/></symbol>
+<symbol id="i-bone" viewBox="0 0 24 24"><path d="M17 10c.7-.7 1.69 0 2.5 0a2.5 2.5 0 1 0 0-5 .5.5 0 0 1-.5-.5 2.5 2.5 0 1 0-5 0c0 .81.7 1.8 0 2.5l-7 7c-.7.7-1.69 0-2.5 0a2.5 2.5 0 0 0 0 5c.28 0 .5.22.5.5a2.5 2.5 0 1 0 5 0c0-.81-.7-1.8 0-2.5Z"/></symbol>
+<symbol id="i-cat" viewBox="0 0 24 24"><path d="M12 5c.67 0 1.35.09 2 .26 1.78-2 5.03-2.84 6.42-2.26 1.4.58-.42 7-.42 7 .57 1.07 1 2.24 1 3.44C21 17.9 16.97 21 12 21s-9-3-9-7.56c0-1.25.5-2.4 1-3.44 0 0-1.89-6.42-.5-7 1.39-.58 4.72.23 6.5 2.23A9.04 9.04 0 0 1 12 5Z"/><path d="M8 14v.5M16 14v.5"/></symbol>
+<symbol id="i-bowl" viewBox="0 0 24 24"><path d="M3 11h18a9 9 0 0 1-18 0Z"/><path d="M7 7c0-1.5 1-2 1-3M12 7c0-1.5 1-2 1-3M17 7c0-1.5 1-2 1-3"/></symbol>
+<symbol id="i-ball" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6c3.6 3.6 3.6 9.2 0 12.8M18.4 5.6c-3.6 3.6-3.6 9.2 0 12.8"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></symbol>
+</svg>
+<main class="board">
+<header class="board-head"><div class="kick"><span class="tag-rec"><svg class="icon xs" aria-hidden="true"><use href="#i-check"/></svg>Recomendada</span><span class="muted small">Resuelve:</span><span class="tag-fix">S1</span><span class="tag-fix">S2</span><span class="tag-fix">S3</span><span class="tag-fix">S5</span><span class="tag-fix">S7</span><span class="tag-fix">Auditoría #1</span><span class="tag-fix">#2</span><span class="tag-fix">#8</span><span class="tag-fix">#10</span></div><h1>A · Lista compacta con detalle en la línea</h1><p class="lead">Mantiene la división que la cajera ya conoce (catálogo a la izquierda, venta a la derecha) pero le quita todo el «cromo»: sin título «Nueva venta», pestañas de venta en la barra superior, menú lateral contraído en POS. Cada producto ocupa una fila de 48 px (cantidad · nombre · mascota · total); tocarla abre en su lugar cantidad, mascota, precio, nota y quitar. A 1366 × 768 caben las 10 líneas completas con el total y «Cobrar» siempre visibles (hoy: 0 px de líneas).</p></header><section class="sect"><h2>Por qué la recomiendo</h2><div class="cards3"><div class="ncard"><h3>Arregla el problema más grave sin cambiar el modelo mental</h3><p>Las 10 líneas caben a 1366 × 768 (10 × 48 px = 480 px de 508 disponibles) con el total y «Cobrar» fijos. Es la misma pantalla de dos columnas que ya usan; no hay que reaprender dónde está el catálogo.</p></div><div class="ncard"><h3>Un solo patrón para escritorio y teléfono</h3><p>La fila compacta y el detalle desplegable son idénticos en la hoja del carrito a 390 px (tablero 08). B necesita una tabla que en teléfono no sirve; C necesita un panel extra que en 1366 tapa el catálogo.</p></div><div class="ncard"><h3>Menor costo de implementación</h3><p>Reutiliza el catálogo, el carrito y los diálogos actuales; cambia la fila, la cabecera y el contenedor. El tercer panel de 3440 es opcional y puede llegar después.</p></div></div></section><div class="frame-wrap"><div class="frame-label"><b>1 · Carrito lleno a 1366 × 768</b><span>10 líneas, 12 unidades, cliente con promoción. Todo visible sin desplazarse.</span></div><div class="frame f1366" style=""><div class="app"><nav class="rail" aria-label="Navegación principal (contraída en POS)"><span class="logo" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-paw"/></svg></span><a href="#" aria-label="Venta" aria-current="page"><svg class="icon " aria-hidden="true"><use href="#i-sale"/></svg></a><a href="#" aria-label="Ventas"><svg class="icon " aria-hidden="true"><use href="#i-receipt"/></svg></a><a href="#" aria-label="Pedidos"><svg class="icon " aria-hidden="true"><use href="#i-truck"/></svg></a><a href="#" aria-label="Cotizaciones"><svg class="icon " aria-hidden="true"><use href="#i-file"/></svg></a><a href="#" aria-label="Clientes"><svg class="icon " aria-hidden="true"><use href="#i-users"/></svg></a><a href="#" aria-label="Reportes"><svg class="icon " aria-hidden="true"><use href="#i-chart"/></svg></a><a href="#" aria-label="Ajustes"><svg class="icon " aria-hidden="true"><use href="#i-settings"/></svg></a><span class="sp"></span><a href="#" aria-label="Expandir menú"><svg class="icon " aria-hidden="true"><use href="#i-panel"/></svg></a><span class="av" aria-hidden="true">PG</span></nav><div class="main"><header class="topbar"><div class="stabs" role="tablist" aria-label="Ventas abiertas"><div class="stab on" role="presentation"><button type="button" class="lbl" role="tab" aria-selected="true">Bruno Hernández <span class="n">10</span></button><button type="button" class="x" aria-label="Cerrar Bruno Hernández"><svg class="icon xs" aria-hidden="true"><use href="#i-x"/></svg></button></div><div class="stab" role="presentation"><button type="button" class="lbl" role="tab" aria-selected="false">Venta 2 <span class="n">2</span></button><button type="button" class="x" aria-label="Cerrar Venta 2"><svg class="icon xs" aria-hidden="true"><use href="#i-x"/></svg></button></div><div class="stab" role="presentation"><button type="button" class="lbl" role="tab" aria-selected="false">Venta 3 <span class="muted xsmall">vacía</span></button><button type="button" class="x" aria-label="Cerrar Venta 3"><svg class="icon xs" aria-hidden="true"><use href="#i-x"/></svg></button></div><button type="button" class="ibtn sm" aria-label="Nueva venta" title="Nueva venta"><svg class="icon sm" aria-hidden="true"><use href="#i-plus"/></svg></button></div><div class="top-r"><button type="button" class="ibtn sm" aria-label="Buscar en HoundFe"><svg class="icon sm" aria-hidden="true"><use href="#i-search"/></svg></button><button type="button" class="ibtn sm" aria-label="Notificaciones"><svg class="icon sm" aria-hidden="true"><use href="#i-bell"/></svg></button><button type="button" class="ibtn sm" aria-label="Tema"><svg class="icon sm" aria-hidden="true"><use href="#i-sun"/></svg></button></div></header><div class="work"><section class="cat" aria-label="Catálogo"><div class="cat-h"><div class="search "><svg class="icon sm" aria-hidden="true"><use href="#i-search"/></svg><input type="search" aria-label="Buscar productos" placeholder="Busca por nombre, SKU o código de barras"></div><div class="cat-f"><button type="button" class="chip drop" aria-haspopup="listbox" aria-expanded="false"><svg class="icon xs" aria-hidden="true"><use href="#i-grid"/></svg>Categoría: Todas<svg class="icon xs" aria-hidden="true"><use href="#i-chev"/></svg></button><span role="group" aria-label="Categorías frecuentes" class="row"><button type="button" class="chip" aria-pressed="false">Alimento para perro</button><button type="button" class="chip" aria-pressed="false">Alimento para gato</button><button type="button" class="chip" aria-pressed="false">Accesorios y correas</button></span><button type="button" class="chip" aria-pressed="false">Con existencias</button><span class="cnt" role="status"><b>103</b> productos</span></div></div><div class="grid"><article class="tile"><div class="img t2" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-bone"/></svg></div><div class="bd"><span class="br">Pro Plan</span><h4 class="nm">Alimento Premium para Perro Adulto 15 kg</h4><div class="pr"><b class="fig">$1,249.00</b><span class="st">66 disponibles</span></div></div><div class="ft"><button type="button" class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</button></div></article><article class="tile"><div class="img t5" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-bone"/></svg></div><div class="bd"><span class="br">Pet Snacks</span><h4 class="nm">Premios de Entrenamiento Mini Hígado 200 g</h4><div class="pr"><b class="fig">$79.00 <s class="strike xsmall">$89.00</s></b><span class="st">30 disponibles</span></div></div><div class="ft"><button type="button" class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</button></div></article><article class="tile"><div class="img t4" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-cat"/></svg></div><div class="bd"><span class="br">Ever Clean</span><h4 class="nm">Arena aglutinante para gato Ever Clean 9 kg</h4><div class="pr"><b class="fig">$459.00</b><span class="st">16 disponibles</span></div></div><div class="ft"><button type="button" class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</button></div></article><article class="tile"><div class="img t3" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-shield"/></svg></div><div class="bd"><span class="br">Frontline</span><h4 class="nm">Antipulgas y Garrapatas para Perro Mediano</h4><div class="pr"><b class="fig">$389.00</b><span class="st">33 disponibles</span></div></div><div class="ft"><button type="button" class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</button></div></article><article class="tile"><div class="img t1" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-fish"/></svg></div><div class="bd"><span class="br">Tetra</span><h4 class="nm">Alimento para Peces Tropicales 100 g</h4><div class="pr"><b class="fig">$89.00</b><span class="st">21 disponibles</span></div></div><div class="ft"><button type="button" class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</button></div></article><article class="tile"><div class="img t6" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-cat"/></svg></div><div class="bd"><span class="br">Hill&#x27;s</span><h4 class="nm">Alimento Esterilizado para Gato 2 kg</h4><div class="pr"><b class="fig">$389.00</b><span class="st out">Sin existencias</span></div></div><div class="ft"><button type="button" class="btn sm block" disabled><svg class="icon xs" aria-hidden="true"><use href="#i-x"/></svg>Sin existencias</button></div></article><article class="tile"><div class="img t1" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-fish"/></svg></div><div class="bd"><span class="br">Tetra</span><h4 class="nm">Acondicionador de Agua 250 ml</h4><div class="pr"><b class="fig">$129.00</b><span class="st low">Solo 3 disponibles</span></div></div><div class="ft"><button type="button" class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</button></div></article><article class="tile"><div class="img t4" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-bowl"/></svg></div><div class="bd"><span class="br">Sin marca</span><h4 class="nm">Plato de acero inoxidable antiderrapante M</h4><div class="pr"><b class="fig">$119.00</b><span class="st">24 disponibles</span></div></div><div class="ft"><button type="button" class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</button></div></article><article class="tile"><div class="img t3" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-paw"/></svg><span class="var">3 variantes</span></div><div class="bd"><span class="br">Ruffwear</span><h4 class="nm">Arnés Acolchado</h4><div class="pr"><b class="fig"><span class="muted xsmall">desde</span> $329.00</b></div></div><div class="ft"><button type="button" class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-grid"/></svg>Elegir variante</button></div></article><article class="tile"><div class="img t2" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-ball"/></svg></div><div class="bd"><span class="br">Kong</span><h4 class="nm">Pelota de hule resistente M</h4><div class="pr"><b class="fig">$69.00</b><span class="st">18 disponibles</span></div></div><div class="ft"><button type="button" class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</button></div></article><article class="tile"><div class="img t6" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-flask"/></svg></div><div class="bd"><span class="br">Sin marca</span><h4 class="nm">Antibiótico Veterinario Amoxicilina 250 mg</h4><div class="pr"><b class="fig">$245.00</b><span class="st">11 disponibles</span></div></div><div class="ft"><button type="button" class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</button></div></article><article class="tile"><div class="img t5" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-cat"/></svg></div><div class="bd"><span class="br">Whiskas</span><h4 class="nm">Lata alimento húmedo para gato 156 g</h4><div class="pr"><b class="fig">$46.00</b><span class="st">48 disponibles</span></div></div><div class="ft"><button type="button" class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</button></div></article></div></section><aside class="cart" aria-label="Venta actual"><div class="cart-h"><button type="button" class="cust" aria-label="Cliente: Bruno Hernández. Cambiar o quitar"><span class="av">BH</span><span class="t"><b class="ell">Bruno Hernández</b><span class="ell">Mascotas: Toby y Nala</span></span></button><button type="button" class="chip drop" aria-haspopup="listbox" aria-label="Lista de precios: PUBLICO" title="Lista de precios">PUBLICO<svg class="icon xs" aria-hidden="true"><use href="#i-chev"/></svg></button><button type="button" class="btn sm"><svg class="icon xs" aria-hidden="true"><use href="#i-truck"/></svg>Pedido</button><button type="button" class="ibtn" aria-label="Más opciones de la venta" aria-expanded="false"><svg class="icon " aria-hidden="true"><use href="#i-dots"/></svg></button></div><div class="lines" role="list" aria-label="Productos de la venta"><button type="button" class="ln" aria-expanded="false" aria-label="Alimento Premium para Perro Adulto 15 kg, 1 por $1,249.00, total $1,249.00"><span class="q fig">1</span><span class="b"><span class="nm">Alimento Premium para Perro Adulto 15 kg</span><span class="mt"><span class="fig">1 × $1,249.00</span><span class="ptag pet"><svg class="icon sm" aria-hidden="true"><use href="#i-paw"/></svg>Toby</span></span></span><span class="tt"><b class="fig">$1,249.00</b></span></button><button type="button" class="ln" aria-expanded="false" aria-label="Premios de Entrenamiento Mini Hígado 200 g, 2 por $89.00, total $158.00"><span class="q fig">2</span><span class="b"><span class="nm">Premios de Entrenamiento Mini Hígado 200 g</span><span class="mt"><span class="fig">2 × $89.00</span><span class="ptag pet"><svg class="icon sm" aria-hidden="true"><use href="#i-paw"/></svg>Toby</span><span class="ptag"><svg class="icon sm" aria-hidden="true"><use href="#i-tag"/></svg>Premios de temporada −$20.00</span></span></span><span class="tt"><s class="fig">$178.00</s><b class="fig">$158.00</b></span></button><button type="button" class="ln" aria-expanded="false" aria-label="Plato de acero inoxidable antiderrapante M, 1 por $119.00, total $119.00"><span class="q fig">1</span><span class="b"><span class="nm">Plato de acero inoxidable antiderrapante M</span><span class="mt"><span class="fig">1 × $119.00</span></span></span><span class="tt"><b class="fig">$119.00</b></span></button><button type="button" class="ln" aria-expanded="false" aria-label="Alimento para Peces Tropicales 100 g, 1 por $89.00, total $89.00"><span class="q fig">1</span><span class="b"><span class="nm">Alimento para Peces Tropicales 100 g</span><span class="mt"><span class="fig">1 × $89.00</span></span></span><span class="tt"><b class="fig">$89.00</b></span></button><button type="button" class="ln" aria-expanded="false" aria-label="Bolsas biodegradables para popó 4 rollos, 2 por $45.00, total $90.00"><span class="q fig">2</span><span class="b"><span class="nm">Bolsas biodegradables para popó 4 rollos</span><span class="mt"><span class="fig">2 × $45.00</span></span></span><span class="tt"><b class="fig">$90.00</b></span></button><button type="button" class="ln" aria-expanded="false" aria-label="Pelota de hule resistente M, 1 por $69.00, total $69.00"><span class="q fig">1</span><span class="b"><span class="nm">Pelota de hule resistente M</span><span class="mt"><span class="fig">1 × $69.00</span><span class="ptag pet"><svg class="icon sm" aria-hidden="true"><use href="#i-paw"/></svg>Toby</span></span></span><span class="tt"><b class="fig">$69.00</b></span></button><button type="button" class="ln" aria-expanded="false" aria-label="Snack dental para perro 7 piezas, 1 por $58.00, total $58.00"><span class="q fig">1</span><span class="b"><span class="nm">Snack dental para perro 7 piezas</span><span class="mt"><span class="fig">1 × $58.00</span><span class="ptag pet"><svg class="icon sm" aria-hidden="true"><use href="#i-paw"/></svg>Toby</span></span></span><span class="tt"><b class="fig">$58.00</b></span></button><button type="button" class="ln" aria-expanded="false" aria-label="Peine para pulgas de acero, 1 por $39.00, total $39.00"><span class="q fig">1</span><span class="b"><span class="nm">Peine para pulgas de acero</span><span class="mt"><span class="fig">1 × $39.00</span></span></span><span class="tt"><b class="fig">$39.00</b></span></button><button type="button" class="ln" aria-expanded="false" aria-label="Juguete ratón con catnip, 1 por $49.00, total $49.00"><span class="q fig">1</span><span class="b"><span class="nm">Juguete ratón con catnip</span><span class="mt"><span class="fig">1 × $49.00</span><span class="ptag pet"><svg class="icon sm" aria-hidden="true"><use href="#i-paw"/></svg>Nala</span></span></span><span class="tt"><b class="fig">$49.00</b></span></button><button type="button" class="ln" aria-expanded="false" aria-label="Lata alimento húmedo para gato 156 g, 1 por $46.00, total $46.00"><span class="q fig">1</span><span class="b"><span class="nm">Lata alimento húmedo para gato 156 g</span><span class="mt"><span class="fig">1 × $46.00</span><span class="ptag pet"><svg class="icon sm" aria-hidden="true"><use href="#i-paw"/></svg>Nala</span></span></span><span class="tt"><b class="fig">$46.00</b></span></button></div><div class="tots"><div class="tr"><span class="muted">Subtotal · 12 unidades</span><span class="v">$1,986.00</span></div><button type="button" class="disc-btn" data-disclose aria-expanded="false" aria-controls="a1d"><span class="l"><svg class="icon sm" aria-hidden="true"><use href="#i-gift"/></svg>Descuentos · 2 promociones<svg class="icon xs" aria-hidden="true"><use href="#i-chev"/></svg></span><span class="fig">−$118.30</span></button><div class="disc-list" id="a1d" hidden><div class="disc-item"><b>Premios de temporada</b><span class="v fig">−$20.00</span><span class="why">Promoción de producto · Premios de Entrenamiento Mini Hígado 200 g</span></div><div class="disc-item"><b>Regalo de bienvenida para clientes registrados · 5 %</b><span class="v fig">−$98.30</span><span class="why">Promoción de la venta</span></div></div><div class="paybar"><div class="tot" role="status" aria-live="polite"><span>Total a cobrar</span><b class="fig">$1,867.70</b></div><button type="button" class="btn primary"><svg class="icon sm" aria-hidden="true"><use href="#i-wallet"/></svg>Cobrar<span class=kbd>F8</span></button></div></div></aside></div></div><span class="pin" style="top:14px;left:576px" aria-hidden="true">1</span><span class="pin" style="top:692px;left:20px" aria-hidden="true">2</span><span class="pin" style="top:64px;left:560px" aria-hidden="true">3</span><span class="pin" style="top:114px;left:246px" aria-hidden="true">4</span><span class="pin" style="top:74px;left:882px" aria-hidden="true">5</span><span class="pin" style="top:330px;left:882px" aria-hidden="true">6</span><span class="pin" style="top:660px;left:882px" aria-hidden="true">7</span><span class="pin" style="top:716px;left:882px" aria-hidden="true">8</span></div></div></div><ol class="legend"><li><span class="pin">1</span><span>Pestañas en la barra superior con <b>nombre estable</b>: el cliente cuando hay uno, si no «Venta N» con el número que recibió al crearse (nunca se renumera). La ✕ pide confirmar si la venta tiene productos (tablero 08).</span></li><li><span class="pin">2</span><span>En POS el menú lateral se contrae a un riel de 64 px por debajo de 1600 px de ancho; se expande con el botón del riel.</span></li><li><span class="pin">3</span><span>La búsqueda es lo primero y recupera el foco después de cada «Agregar» o escaneo. <b>Sin «CTRL K»</b>: no funcionaba y el dueño pidió quitarlo (tablero 06).</span></li><li><span class="pin">4</span><span>«Categoría» abre una lista con conteos (no un select nativo) + 3 categorías frecuentes y «Con existencias» como chips con <code>aria-pressed</code>. El conteo cambia con el filtro.</span></li><li><span class="pin">5</span><span>Cabecera de una sola fila: cliente (tocar para cambiar o quitar), lista de precios, «Pedido» y ⋯ (cotización, descuento a la venta, nota, vaciar). Desaparecen la banda gris y los 186 px de antes.</span></li><li><span class="pin">6</span><span>Fila de 48 px: cantidad, nombre, «2 × $89.00», mascota, promoción de la línea y total (tachado si hay promoción). Toda la fila es un botón que despliega el detalle; Supr quita, + y − cambian cantidad con la fila enfocada.</span></li><li><span class="pin">7</span><span>«Descuentos» dice de dónde viene y se despliega con el desglose (tablero 04).</span></li><li><span class="pin">8</span><span>Total con <code>role="status"</code> y «Cobrar F8» siempre fijos abajo.</span></li></ol><div class="frame-wrap"><div class="frame-label"><b>2 · Línea abierta y menú ⋯</b><span>El detalle crece en su lugar; las demás líneas se desplazan dentro del carrito. El ⋯ junta lo que hoy está repartido.</span></div><div class="frame f1366" style=""><div class="app"><nav class="rail" aria-label="Navegación principal (contraída en POS)"><span class="logo" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-paw"/></svg></span><a href="#" aria-label="Venta" aria-current="page"><svg class="icon " aria-hidden="true"><use href="#i-sale"/></svg></a><a href="#" aria-label="Ventas"><svg class="icon " aria-hidden="true"><use href="#i-receipt"/></svg></a><a href="#" aria-label="Pedidos"><svg class="icon " aria-hidden="true"><use href="#i-truck"/></svg></a><a href="#" aria-label="Cotizaciones"><svg class="icon " aria-hidden="true"><use href="#i-file"/></svg></a><a href="#" aria-label="Clientes"><svg class="icon " aria-hidden="true"><use href="#i-users"/></svg></a><a href="#" aria-label="Reportes"><svg class="icon " aria-hidden="true"><use href="#i-chart"/></svg></a><a href="#" aria-label="Ajustes"><svg class="icon " aria-hidden="true"><use href="#i-settings"/></svg></a><span class="sp"></span><a href="#" aria-label="Expandir menú"><svg class="icon " aria-hidden="true"><use href="#i-panel"/></svg></a><span class="av" aria-hidden="true">PG</span></nav><div class="main"><header class="topbar"><div class="stabs" role="tablist" aria-label="Ventas abiertas"><div class="stab on" role="presentation"><button type="button" class="lbl" role="tab" aria-selected="true">Bruno Hernández <span class="n">10</span></button><button type="button" class="x" aria-label="Cerrar Bruno Hernández"><svg class="icon xs" aria-hidden="true"><use href="#i-x"/></svg></button></div><div class="stab" role="presentation"><button type="button" class="lbl" role="tab" aria-selected="false">Venta 2 <span class="n">2</span></button><button type="button" class="x" aria-label="Cerrar Venta 2"><svg class="icon xs" aria-hidden="true"><use href="#i-x"/></svg></button></div><div class="stab" role="presentation"><button type="button" class="lbl" role="tab" aria-selected="false">Venta 3 <span class="muted xsmall">vacía</span></button><button type="button" class="x" aria-label="Cerrar Venta 3"><svg class="icon xs" aria-hidden="true"><use href="#i-x"/></svg></button></div><button type="button" class="ibtn sm" aria-label="Nueva venta" title="Nueva venta"><svg class="icon sm" aria-hidden="true"><use href="#i-plus"/></svg></button></div><div class="top-r"><button type="button" class="ibtn sm" aria-label="Buscar en HoundFe"><svg class="icon sm" aria-hidden="true"><use href="#i-search"/></svg></button><button type="button" class="ibtn sm" aria-label="Notificaciones"><svg class="icon sm" aria-hidden="true"><use href="#i-bell"/></svg></button><button type="button" class="ibtn sm" aria-label="Tema"><svg class="icon sm" aria-hidden="true"><use href="#i-sun"/></svg></button></div></header><div class="work"><section class="cat" aria-label="Catálogo"><div class="cat-h"><div class="search "><svg class="icon sm" aria-hidden="true"><use href="#i-search"/></svg><input type="search" aria-label="Buscar productos" placeholder="Busca por nombre, SKU o código de barras"></div><div class="cat-f"><button type="button" class="chip drop filled" aria-haspopup="listbox" aria-expanded="false"><svg class="icon xs" aria-hidden="true"><use href="#i-grid"/></svg>Categoría: Alimento para perro<svg class="icon xs" aria-hidden="true"><use href="#i-chev"/></svg></button><span role="group" aria-label="Categorías frecuentes" class="row"><button type="button" class="chip" aria-pressed="false">Alimento para gato</button><button type="button" class="chip" aria-pressed="false">Accesorios y correas</button></span><button type="button" class="chip" aria-pressed="true"><svg class="icon xs" aria-hidden="true"><use href="#i-check"/></svg>Con existencias</button><button type="button" class="btn sm"><svg class="icon xs" aria-hidden="true"><use href="#i-x"/></svg>Limpiar</button><span class="cnt" role="status"><b>14</b> de 103</span></div></div><div class="grid"><article class="tile"><div class="img t2" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-bone"/></svg></div><div class="bd"><span class="br">Pro Plan</span><h4 class="nm">Alimento Premium para Perro Adulto 15 kg</h4><div class="pr"><b class="fig">$1,249.00</b><span class="st">66 disponibles</span></div></div><div class="ft"><button type="button" class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</button></div></article><article class="tile"><div class="img t5" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-bone"/></svg></div><div class="bd"><span class="br">Pet Snacks</span><h4 class="nm">Premios de Entrenamiento Mini Hígado 200 g</h4><div class="pr"><b class="fig">$79.00 <s class="strike xsmall">$89.00</s></b><span class="st">30 disponibles</span></div></div><div class="ft"><button type="button" class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</button></div></article><article class="tile"><div class="img t3" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-shield"/></svg></div><div class="bd"><span class="br">Frontline</span><h4 class="nm">Antipulgas y Garrapatas para Perro Mediano</h4><div class="pr"><b class="fig">$389.00</b><span class="st">33 disponibles</span></div></div><div class="ft"><button type="button" class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</button></div></article><article class="tile"><div class="img t4" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-bowl"/></svg></div><div class="bd"><span class="br">Sin marca</span><h4 class="nm">Plato de acero inoxidable antiderrapante M</h4><div class="pr"><b class="fig">$119.00</b><span class="st">24 disponibles</span></div></div><div class="ft"><button type="button" class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</button></div></article><article class="tile"><div class="img t3" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-paw"/></svg><span class="var">3 variantes</span></div><div class="bd"><span class="br">Ruffwear</span><h4 class="nm">Arnés Acolchado</h4><div class="pr"><b class="fig"><span class="muted xsmall">desde</span> $329.00</b></div></div><div class="ft"><button type="button" class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-grid"/></svg>Elegir variante</button></div></article><article class="tile"><div class="img t2" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-ball"/></svg></div><div class="bd"><span class="br">Kong</span><h4 class="nm">Pelota de hule resistente M</h4><div class="pr"><b class="fig">$69.00</b><span class="st">18 disponibles</span></div></div><div class="ft"><button type="button" class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</button></div></article></div></section><aside class="cart" aria-label="Venta actual"><div class="cart-h"><button type="button" class="cust" aria-label="Cliente: Bruno Hernández. Cambiar o quitar"><span class="av">BH</span><span class="t"><b class="ell">Bruno Hernández</b><span class="ell">Mascotas: Toby y Nala</span></span></button><button type="button" class="chip drop" aria-haspopup="listbox" aria-label="Lista de precios: PUBLICO" title="Lista de precios">PUBLICO<svg class="icon xs" aria-hidden="true"><use href="#i-chev"/></svg></button><button type="button" class="btn sm"><svg class="icon xs" aria-hidden="true"><use href="#i-truck"/></svg>Pedido</button><button type="button" class="ibtn" aria-label="Más opciones de la venta" aria-expanded="true"><svg class="icon " aria-hidden="true"><use href="#i-dots"/></svg></button></div><div class="lines scroll" role="list" aria-label="Productos de la venta"><button type="button" class="ln" aria-expanded="false" aria-label="Alimento Premium para Perro Adulto 15 kg, 1 por $1,249.00, total $1,249.00"><span class="q fig">1</span><span class="b"><span class="nm">Alimento Premium para Perro Adulto 15 kg</span><span class="mt"><span class="fig">1 × $1,249.00</span><span class="ptag pet"><svg class="icon sm" aria-hidden="true"><use href="#i-paw"/></svg>Toby</span></span></span><span class="tt"><b class="fig">$1,249.00</b></span></button><div class="lnx"><button type="button" class="ln sel" aria-expanded="true" aria-label="Premios de Entrenamiento Mini Hígado 200 g, 2 por $89.00, total $158.00"><span class="q fig">2</span><span class="b"><span class="nm">Premios de Entrenamiento Mini Hígado 200 g</span><span class="mt"><span class="fig">2 × $89.00</span><span class="ptag pet"><svg class="icon sm" aria-hidden="true"><use href="#i-paw"/></svg>Toby</span><span class="ptag"><svg class="icon sm" aria-hidden="true"><use href="#i-tag"/></svg>Premios de temporada −$20.00</span></span></span><span class="tt"><s class="fig">$178.00</s><b class="fig">$158.00</b></span></button><div class="ex" role="group" aria-label="Detalle de Premios de Entrenamiento Mini Hígado 200 g"><div class="r"><span class="lbl">Cantidad</span><div class="stepper"><button type="button" aria-label="Quitar uno"><svg class="icon sm" aria-hidden="true"><use href="#i-minus"/></svg></button><span class="fig" aria-live="polite">2</span><button type="button" aria-label="Agregar uno"><svg class="icon sm" aria-hidden="true"><use href="#i-plus"/></svg></button></div><span class="xsmall muted">30 disponibles</span></div><div class="r"><span class="lbl">Mascota</span><span class="row" data-single role="group" aria-label="Mascota de la línea"><button type="button" class="chip" aria-pressed="true"><svg class="icon xs" aria-hidden="true"><use href="#i-paw"/></svg>Toby</button><button type="button" class="chip" aria-pressed="false"><svg class="icon xs" aria-hidden="true"><use href="#i-paw"/></svg>Nala</button><button type="button" class="chip" aria-pressed="false">Sin mascota</button></span></div><div class="r"><span class="lbl">Promoción</span><span class="ptag"><svg class="icon sm" aria-hidden="true"><use href="#i-tag"/></svg>Premios de temporada</span><span class="xsmall muted fig">−$20.00 en esta línea</span></div><div class="r"><button type="button" class="btn sm"><svg class="icon xs" aria-hidden="true"><use href="#i-tag"/></svg>Cambiar precio</button><button type="button" class="btn sm"><svg class="icon xs" aria-hidden="true"><use href="#i-note"/></svg>Nota</button><button type="button" class="btn sm danger"><svg class="icon xs" aria-hidden="true"><use href="#i-trash"/></svg>Quitar</button></div></div></div><button type="button" class="ln" aria-expanded="false" aria-label="Plato de acero inoxidable antiderrapante M, 1 por $119.00, total $119.00"><span class="q fig">1</span><span class="b"><span class="nm">Plato de acero inoxidable antiderrapante M</span><span class="mt"><span class="fig">1 × $119.00</span></span></span><span class="tt"><b class="fig">$119.00</b></span></button><button type="button" class="ln" aria-expanded="false" aria-label="Alimento para Peces Tropicales 100 g, 1 por $89.00, total $89.00"><span class="q fig">1</span><span class="b"><span class="nm">Alimento para Peces Tropicales 100 g</span><span class="mt"><span class="fig">1 × $89.00</span></span></span><span class="tt"><b class="fig">$89.00</b></span></button><button type="button" class="ln" aria-expanded="false" aria-label="Bolsas biodegradables para popó 4 rollos, 2 por $45.00, total $90.00"><span class="q fig">2</span><span class="b"><span class="nm">Bolsas biodegradables para popó 4 rollos</span><span class="mt"><span class="fig">2 × $45.00</span></span></span><span class="tt"><b class="fig">$90.00</b></span></button><button type="button" class="ln" aria-expanded="false" aria-label="Pelota de hule resistente M, 1 por $69.00, total $69.00"><span class="q fig">1</span><span class="b"><span class="nm">Pelota de hule resistente M</span><span class="mt"><span class="fig">1 × $69.00</span><span class="ptag pet"><svg class="icon sm" aria-hidden="true"><use href="#i-paw"/></svg>Toby</span></span></span><span class="tt"><b class="fig">$69.00</b></span></button><button type="button" class="ln" aria-expanded="false" aria-label="Snack dental para perro 7 piezas, 1 por $58.00, total $58.00"><span class="q fig">1</span><span class="b"><span class="nm">Snack dental para perro 7 piezas</span><span class="mt"><span class="fig">1 × $58.00</span><span class="ptag pet"><svg class="icon sm" aria-hidden="true"><use href="#i-paw"/></svg>Toby</span></span></span><span class="tt"><b class="fig">$58.00</b></span></button><button type="button" class="ln" aria-expanded="false" aria-label="Peine para pulgas de acero, 1 por $39.00, total $39.00"><span class="q fig">1</span><span class="b"><span class="nm">Peine para pulgas de acero</span><span class="mt"><span class="fig">1 × $39.00</span></span></span><span class="tt"><b class="fig">$39.00</b></span></button><button type="button" class="ln" aria-expanded="false" aria-label="Juguete ratón con catnip, 1 por $49.00, total $49.00"><span class="q fig">1</span><span class="b"><span class="nm">Juguete ratón con catnip</span><span class="mt"><span class="fig">1 × $49.00</span><span class="ptag pet"><svg class="icon sm" aria-hidden="true"><use href="#i-paw"/></svg>Nala</span></span></span><span class="tt"><b class="fig">$49.00</b></span></button><button type="button" class="ln" aria-expanded="false" aria-label="Lata alimento húmedo para gato 156 g, 1 por $46.00, total $46.00"><span class="q fig">1</span><span class="b"><span class="nm">Lata alimento húmedo para gato 156 g</span><span class="mt"><span class="fig">1 × $46.00</span><span class="ptag pet"><svg class="icon sm" aria-hidden="true"><use href="#i-paw"/></svg>Nala</span></span></span><span class="tt"><b class="fig">$46.00</b></span></button></div><div class="tots"><div class="tr"><span class="muted">Subtotal · 12 unidades</span><span class="v">$1,986.00</span></div><button type="button" class="disc-btn" data-disclose aria-expanded="false" aria-controls="a2d"><span class="l"><svg class="icon sm" aria-hidden="true"><use href="#i-gift"/></svg>Descuentos · 2 promociones<svg class="icon xs" aria-hidden="true"><use href="#i-chev"/></svg></span><span class="fig">−$118.30</span></button><div class="disc-list" id="a2d" hidden><div class="disc-item"><b>Premios de temporada</b><span class="v fig">−$20.00</span><span class="why">Promoción de producto · Premios de Entrenamiento Mini Hígado 200 g</span></div><div class="disc-item"><b>Regalo de bienvenida para clientes registrados · 5 %</b><span class="v fig">−$98.30</span><span class="why">Promoción de la venta</span></div></div><div class="paybar"><div class="tot" role="status" aria-live="polite"><span>Total a cobrar</span><b class="fig">$1,867.70</b></div><button type="button" class="btn primary"><svg class="icon sm" aria-hidden="true"><use href="#i-wallet"/></svg>Cobrar<span class=kbd>F8</span></button></div></div><div class="menu" role="menu" style="top:56px;right:8px"><button class="mi" role="menuitem"><svg class="icon sm" aria-hidden="true"><use href="#i-file"/></svg>Pasar a cotización…</button><button class="mi" role="menuitem"><svg class="icon sm" aria-hidden="true"><use href="#i-percent"/></svg>Descuento a toda la venta…</button><button class="mi" role="menuitem"><svg class="icon sm" aria-hidden="true"><use href="#i-note"/></svg>Nota de la venta</button><hr><button class="mi danger" role="menuitem"><svg class="icon sm" aria-hidden="true"><use href="#i-trash"/></svg>Vaciar venta…</button></div></aside></div></div><span class="pin" style="top:230px;left:882px" aria-hidden="true">9</span><span class="pin" style="top:64px;left:1290px" aria-hidden="true">10</span></div></div></div><ol class="legend"><li><span class="pin">9</span><span>Detalle en la línea: cantidad con botones de 44 px, mascota como chips (no un select), la promoción de la línea, «Cambiar precio», «Nota» y «Quitar», todos con icono y texto. Solo una línea abierta a la vez; Esc la cierra y regresa el foco a la fila.</span></li><li><span class="pin">10</span><span>Menú ⋯ de la venta: «Pasar a cotización…», «Descuento a toda la venta…», «Nota de la venta», y «Vaciar venta…» al final en rojo. Antes tenía una sola opción y «Vaciar» vivía en los totales.</span></li></ol><section class="sect"><h2>Pantallas anchas</h2><div class="wide"><div class="mini"><b class="small" style="color:var(--hf-heading)">1920 × 1080</b><div class="scr" style="width:320px;height:180px"><div class="r" style="width:43px">Menú</div><div class="c" style="width:197px">Catálogo · 5–6 columnas</div><div class="k" style="width:80px">Venta 500 px · ~16 líneas</div></div><p class="small">El menú lateral puede volver a abrirse (hay espacio). El catálogo gana columnas, no márgenes; el carrito crece a 500 px y muestra unas 16 líneas de 48 px.</p></div><div class="mini"><b class="small" style="color:var(--hf-heading)">3440 × 1440</b><div class="scr" style="width:573px;height:240px"><div class="r" style="width:43px">Menú</div><div class="c" style="width:340px">Catálogo · 8–9 columnas (máx. 220 px por tarjeta)</div><div class="x" style="width:70px">Contexto</div><div class="k" style="width:87px">Venta 520 px</div></div><p class="small">Sin tope de ancho: nada de 650 px vacíos a los lados. Aparece un tercer panel «Contexto» (cliente, mascotas, compras recientes y detalle de la línea elegida); en pantallas menores ese detalle vive dentro de la línea.</p></div></div></section>
+</main>
+<script>
+(() => {
+/* Board tools: theme toggle + demo interactions (static mock, no data). */
+const tools = document.createElement('div');
+tools.className = 'tools';
+tools.innerHTML = '<button type="button" data-theme-toggle aria-pressed="false"><svg class="icon sm" aria-hidden="true"><use href="#i-sun"/></svg>Tema oscuro</button>';
+document.body.prepend(tools);
+tools.querySelector('[data-theme-toggle]').addEventListener('click', (e) => {
+  const on = document.documentElement.classList.toggle('dark');
+  e.currentTarget.setAttribute('aria-pressed', String(on));
+});
+const fmt = (n) => (n < 0 ? '−' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+document.addEventListener('click', (e) => {
+  const seg = e.target.closest('.seg button, [data-single] > .chip');
+  if (seg) seg.parentElement.querySelectorAll(':scope > button').forEach((b) => b.setAttribute('aria-pressed', String(b === seg)));
+  const chip = e.target.closest('.chips-multi > .chip');
+  if (chip) chip.setAttribute('aria-pressed', String(chip.getAttribute('aria-pressed') !== 'true'));
+  const srow = e.target.closest('.srows > .srow:not([aria-disabled="true"])');
+  if (srow) srow.parentElement.querySelectorAll('.srow').forEach((r) => {
+    const on = r === srow; r.setAttribute('aria-selected', String(on));
+    const ck = r.querySelector('.ck'); if (ck) ck.style.visibility = on ? 'visible' : 'hidden';
+  });
+  const rate = e.target.closest('.rates > .rate');
+  if (rate) rate.parentElement.querySelectorAll('.rate').forEach((r) => {
+    const on = r === rate; r.setAttribute('aria-selected', String(on));
+    const ck = r.querySelector('.ck'); if (ck) ck.style.visibility = on ? 'visible' : 'hidden';
+  });
+  const card = e.target.closest('.ccards > .ccard:not(.off)');
+  if (card) {
+    card.parentElement.querySelectorAll('.ccard').forEach((c) => {
+      const on = c === card; c.classList.toggle('on', on); c.setAttribute('aria-checked', String(on));
+      const m = c.querySelector('.mark'); if (m) m.classList.toggle('on', on);
+    });
+    const dlg = card.closest('[data-adjust]');
+    if (dlg) updateAdjust(dlg, card);
+  }
+  const disc = e.target.closest('[data-disclose]');
+  if (disc) {
+    const t = document.getElementById(disc.getAttribute('aria-controls'));
+    const open = disc.getAttribute('aria-expanded') !== 'true';
+    disc.setAttribute('aria-expanded', String(open));
+    if (t) t.hidden = !open;
+  }
+});
+/* «Ajustar cobro de envío»: before → after preview and the unchanged guard */
+function updateAdjust(dlg, card) {
+  const before = Number(dlg.dataset.before);
+  const cost = Number(dlg.dataset.cost);
+  const products = Number(dlg.dataset.products);
+  const after = Number(card.dataset.charge);
+  dlg.querySelector('[data-after-charge]').textContent = fmt(after);
+  dlg.querySelector('[data-after-support]').textContent = fmt(cost - after);
+  dlg.querySelector('[data-after-total]').textContent = fmt(products + after);
+  const same = after === before;
+  const save = dlg.querySelector('[data-save]');
+  save.disabled = same;
+  dlg.querySelector('[data-same]').hidden = !same;
+}
+/* «Cambiar precio · Manual»: live difference */
+document.querySelectorAll('[data-live-price]').forEach((inp) => {
+  const box = inp.closest('[data-price-box]');
+  const base = Number(box.dataset.base);
+  const qty = Number(box.dataset.qty);
+  inp.addEventListener('input', () => {
+    const v = Number(String(inp.value).replace(/[^0-9.]/g, ''));
+    if (!Number.isFinite(v) || !v) return;
+    const d = v - base;
+    box.querySelector('[data-diff]').textContent = fmt(d) + ' · ' + (d / base * 100).toFixed(1).replace('-', '−') + ' %';
+    box.querySelector('[data-after]').textContent = fmt(v * qty);
+  });
+});
+
+})();
+</script>
+</body>
+</html>
