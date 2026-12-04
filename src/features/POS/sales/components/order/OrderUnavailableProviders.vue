@@ -60,6 +60,7 @@ const emit = defineEmits<{ suggest: [neighborhood: string] }>()
             color="neutral"
             variant="outline"
             size="sm"
+            icon="i-lucide-map-pin"
             :label="suggestion"
             :disabled="busy"
             @click="emit('suggest', suggestion)"

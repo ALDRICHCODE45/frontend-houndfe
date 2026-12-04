@@ -71,6 +71,7 @@ const suggestOverride = computed(
       color="neutral"
       variant="outline"
       size="sm"
+      icon="i-lucide-refresh-cw"
       label="Reintentar"
       @click="emit('retry')"
     />

@@ -6,7 +6,7 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { CalendarDate } from '@internationalized/date'
 import { mountWithUApp } from '@/test/mountWithUApp'
 import OrderWorkspace from '../OrderWorkspace.vue'
-import { makeDraft, makeOption, makeOrder, makeQuote } from './orderFixtures'
+import { makeDraft, makeOption, makeOrder, makeQuote } from './workspaceFixtures'
 import type { PosOrderController } from '@/features/shipping/pos-order/composables/usePosOrder'
 import type { FulfillmentResponse } from '@/features/shipping/pos-order/interfaces/pos-order.types'
 
@@ -61,11 +61,13 @@ function carrierOrder(extra: Partial<PosOrderController> = {}) {
 }
 
 describe('OrderWorkspace — header and method', () => {
-  it('titles the order with the customer and item count and leaves with «Volver a venta»', async () => {
+  // T4k-B (board 07): «Pedido de …» and «… · se guarda solo»; the exit reads «Volver a la venta».
+  it('titles the order with the customer and item count and leaves with «Volver a la venta»', async () => {
     const order = makeOrder()
     const wrapper = mountWorkspace(order)
-    expect(wrapper.text()).toContain('Pedido')
-    expect(wrapper.text()).toContain('Mariana López Ortega · 2 productos · 3 unidades')
+    expect(wrapper.text()).toContain('Pedido de Mariana López Ortega')
+    expect(wrapper.text()).toContain('2 productos · 3 unidades · se guarda solo')
+    expect(wrapper.get('[data-testid="order-exit"]').attributes('aria-label')).toBe('Volver a la venta')
     await wrapper.get('[data-testid="order-exit"]').trigger('click')
     expect(order.exit).toHaveBeenCalled()
   })
@@ -159,18 +161,19 @@ describe('OrderWorkspace — rate table', () => {
     expect(rows[0]!.text()).toContain('Terrestre')
     expect(rows[0]!.text()).toContain('Envíos Perros')
     expect(rows[0]!.text()).toContain('5 días')
-    expect(rows[0]!.text()).toContain('Desde 2 dic')
-    expect(rows[0]!.text()).toContain('$176.80')
+    expect(rows[0]!.text()).toContain('recolección desde 2 dic')
+    expect(rows[0]!.text()).toContain('$56.80')
     expect(rows[0]!.text()).toContain('Recomendada')
-    expect(rows[1]!.text()).toContain('Se agenda al comprar')
+    expect(rows[1]!.text()).toContain('recolección al comprar la guía')
     expect(rows[2]!.text()).toContain('Skydropx')
     expect(rows[2]!.text()).toContain('1 día')
-    expect(rows[2]!.text()).toContain('Sin recolección')
+    expect(rows[2]!.text()).toContain('sin recolección')
     expect(wrapper.text()).toContain('3 opciones de 2 proveedores')
   })
 
   // Shipping support T3 (design 04): compare what each option really costs the customer.
-  it('shows «Paga el cliente» per option and the apoyo under the cost', () => {
+  // T4k-B (board 07 pin 4): ONE «Precio» = what the customer pays; cost and apoyo under it only with apoyo.
+  it('shows what the customer pays per option, with the cost and the apoyo under it', () => {
     const quote = makeQuote({
       options: [
         makeOption('opt_1', { recommended: true }),
@@ -178,21 +181,19 @@ describe('OrderWorkspace — rate table', () => {
       ],
     })
     const wrapper = mountWorkspace(carrierOrder({ quote }))
-    expect(wrapper.get('[data-testid="order-rates"]').text()).toContain('Paga el cliente')
     const rows = wrapper.findAll('[data-testid="order-rate-row"]')
-    expect(rows[0]!.get('[data-column="cost"]').text()).toContain('$176.80')
-    expect(rows[0]!.get('[data-column="cost"]').text()).toContain('Apoyo −$120.00')
-    expect(rows[0]!.get('[data-column="customer"]').text()).toBe('$56.80')
-    expect(rows[1]!.get('[data-column="cost"]').text()).not.toContain('Apoyo')
-    expect(rows[1]!.get('[data-column="customer"]').text()).toBe('$398.50')
+    expect(rows[0]!.get('[data-testid="order-rate-price"]').text()).toBe('$56.80')
+    expect(rows[0]!.get('[data-testid="order-rate-support"]').text()).toBe('Cuesta $176.80 · apoyo −$120.00')
+    expect(rows[1]!.find('[data-testid="order-rate-support"]').exists()).toBe(false)
+    expect(rows[1]!.get('[data-column="price"]').text()).toBe('$398.50')
   })
 
   it('marks the selected option and selects another one on click', async () => {
     const order = carrierOrder()
     const wrapper = mountWorkspace(order)
     const rows = wrapper.findAll('[data-testid="order-rate-row"]')
-    expect(rows[0]!.attributes('aria-checked')).toBe('true')
-    expect(rows[2]!.attributes('aria-checked')).toBe('false')
+    expect(rows[0]!.attributes('aria-selected')).toBe('true')
+    expect(rows[2]!.attributes('aria-selected')).toBe('false')
     await rows[2]!.trigger('click')
     expect(order.selectOption).toHaveBeenCalledWith('opt_3')
   })
@@ -350,7 +351,10 @@ describe('OrderWorkspace — NO_RATES (live quote, unverified Envíos Perros acc
     const table = wrapper.get('[data-testid="order-rates"]').element
     const last = table.lastElementChild as HTMLElement
     expect(last.dataset.testid).toBe('order-unavailable')
-    expect((last.previousElementSibling as HTMLElement).dataset.testid).toBe('order-rate-row')
+    // The rows live in the listbox; the unavailable block follows it (never inside the listbox).
+    const listbox = last.previousElementSibling as HTMLElement
+    expect(listbox.getAttribute('role')).toBe('listbox')
+    expect((listbox.lastElementChild as HTMLElement).dataset.testid).toBe('order-rate-row')
   })
 
   it('counts options per provider and the providers without rates in the header', () => {
