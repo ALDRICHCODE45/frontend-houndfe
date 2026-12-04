@@ -204,27 +204,31 @@ function mountView() {
 
 // ── E1 — the requested workspace heading, before the draft strip ────────────
 
-describe('E1 — Nueva venta heading', () => {
+// T4a (pos-sale-ux-redesign S1, board 01 · A): no visible page title — the
+// sale screen gives that height to the work. One screen-reader h1 stays, and
+// the open-sale tabs come first (top bar, or the top of the view in tests).
+describe('E1 — Nueva venta heading (T4a: screen-reader only)', () => {
   beforeEach(() => {
     mobileViewport.value = false
     listLoading.value = false
     activeTabId.value = 'sale-1'
   })
 
-  it('renders the reference heading inside the sale workspace', () => {
+  it('keeps one h1 «Nueva venta» for assistive tech, with no visible title block', () => {
     const wrapper = mountView()
 
-    const header = wrapper.get('.sales-pos-workspace-header')
-    // The uppercase eyebrow is retired (Page header pattern).
-    expect(header.find('.sales-pos-workspace-eyebrow').exists()).toBe(false)
-    expect(header.text()).not.toContain('PUNTO DE VENTA')
-    expect(header.get('.sales-pos-workspace-title').text()).toBe('Nueva venta')
+    expect(wrapper.find('.sales-pos-workspace-header').exists()).toBe(false)
+    expect(wrapper.find('.sales-pos-workspace-eyebrow').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('PUNTO DE VENTA')
+    const h1 = wrapper.get('h1')
+    expect(h1.text()).toBe('Nueva venta')
+    expect(h1.classes()).toContain('sr-only')
   })
 
   it('places the heading before the draft strip in document order', () => {
     const wrapper = mountView()
 
-    const header = wrapper.get('.sales-pos-workspace-header').element
+    const header = wrapper.get('h1').element
     const strip = wrapper.get('[data-testid="draft-strip-stub"]').element
 
     expect(header.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -350,7 +354,9 @@ describe('E2 — titled catalog controls surface', () => {
     const surface = wrapper.get('.sales-pos-catalog-controls-surface')
     // Search control and category controls live INSIDE the titled surface.
     expect(surface.find('input').exists()).toBe(true)
-    expect(surface.find('[data-testid="category-chip-todo"]').exists()).toBe(true)
+    // T4e: the «Todo» chip is gone; the CatalogFilterBar lives inside the surface.
+    expect(surface.find('[data-testid="catalog-filters-desktop"]').exists()).toBe(true)
+    expect(surface.find('[data-testid="catalog-stock-toggle"]').exists()).toBe(true)
     // The product grid is a sibling on the page canvas, never inside the card.
     expect(surface.find('.sales-pos-product-grid').exists()).toBe(false)
     expect(wrapper.find('.sales-pos-results').exists()).toBe(true)
@@ -381,6 +387,8 @@ describe('E2 — titled catalog controls surface', () => {
     expect(surface.find('input').attributes('id')).toBeUndefined()
     // The existing shared chrome is untouched.
     expect(wrapper.find('.sales-pos-catalog-controls').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="category-chip-todo"]').exists()).toBe(true)
+    // T4e: the filter bar replaces the «Todo» chip row.
+    expect(wrapper.find('[data-testid="catalog-filters-desktop"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="catalog-filters-trigger"]').exists()).toBe(true)
   })
 })

@@ -24,10 +24,7 @@ const stubs = {
   },
 }
 
-/**
- * The Cobrar action is the last button: the summary «Vaciar» clear action precedes it since the
- * Venta composition became the only footer (style-cleanup U3).
- */
+/** The Cobrar action is the last button (T4a: «Vaciar» moved to the cart ⋯ menu). */
 function chargeButton(wrapper: VueWrapper) {
   const buttons = wrapper.findAll('button')
   return buttons[buttons.length - 1]!
@@ -107,8 +104,8 @@ describe('SaleTotalsFooter — totals binding (work-unit B)', () => {
 
   it('renders line and product counts from the sale items list', () => {
     const wrapper = mountFooter(makeSale(TOTALS))
-    // v0 wording (items count first, units second); the old «Artic · Unidad» branch is gone.
-    expect(wrapper.get('[data-testid="totals-count"]').text()).toBe('2 artículos · 5 unidades')
+    // T4a: «productos / unidades» everywhere (audit: counts disagreed on «artículos»).
+    expect(wrapper.get('[data-testid="totals-count"]').text()).toBe('2 productos · 5 unidades')
   })
 
   it('renders the TOTALS fixture cents verbatim — backend values, no client recompute', () => {
@@ -304,12 +301,14 @@ describe('SaleTotalsFooter — charge button (preserved non-totals behavior)', (
 // ── Phase 14b — totals breakdown ────────────────────────────────────────────
 
 describe('SaleTotalsFooter — Phase 14b breakdown', () => {
-  it('renders the artículos / unidades count line at the top', () => {
+  it('renders the productos / unidades count on the Subtotal line, first', () => {
     // 2 items with quantities 2 + 3 = 5 units
     const wrapper = mountFooter(makeSale(TOTALS))
-    const html = wrapper.html()
-    expect(html).toContain('2 artículos · 5 unidades')
-    expect(html.indexOf('totals-count')).toBeLessThan(html.indexOf('Subtotal'))
+    const summary = wrapper.get('[data-testid="totals-summary"]')
+    expect(summary.text()).toContain('Subtotal')
+    expect(summary.text()).toContain('2 productos · 5 unidades')
+    const status = wrapper.get('[role="status"]').element
+    expect(summary.element.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('renders Subtotal as separate line before discount', () => {
@@ -342,5 +341,43 @@ describe('SaleTotalsFooter — Phase 14b breakdown', () => {
     const wrapper = mountFooter(makeSale(TOTALS))
     // The button should be block/full-width
     expect(wrapper.html()).toContain('w-full')
+  })
+})
+
+// ── T4a — pinned pay bar ─────────────────────────────────────────────────────
+
+describe('SaleTotalsFooter — T4a pay bar', () => {
+  it('announces the total in a status region beside «Cobrar»', () => {
+    const wrapper = mountFooter(makeSale(TOTALS))
+    const status = wrapper.get('[role="status"]')
+    expect(status.attributes('aria-live')).toBe('polite')
+    expect(status.text()).toContain('Total a cobrar')
+    expect(status.text()).toContain('$85.00')
+    expect(wrapper.get('.sales-pos-paybar').text()).toContain('Cobrar')
+  })
+
+  it('no longer holds «Vaciar» (moved to the cart ⋯ menu) nor the «Moneda MXN» caption', () => {
+    const wrapper = mountFooter(makeSale(TOTALS))
+    expect(wrapper.find('[data-testid="totals-clear"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="totals-currency"]').exists()).toBe(false)
+    expect(wrapper.findAll('button')).toHaveLength(1)
+  })
+
+  it('hides the F8 hint when asked (phone sheet)', () => {
+    const kbdStubs = {
+      ...stubs,
+      UButton: { template: '<button><slot /><slot name="trailing" /></button>' },
+      UKbd: { template: '<kbd>F8</kbd>' },
+    }
+    const withHint = mount(SaleTotalsFooter, {
+      props: { sale: makeSale(TOTALS) },
+      global: { stubs: kbdStubs },
+    })
+    const without = mount(SaleTotalsFooter, {
+      props: { sale: makeSale(TOTALS), showShortcut: false },
+      global: { stubs: kbdStubs },
+    })
+    expect(withHint.find('kbd').exists()).toBe(true)
+    expect(without.find('kbd').exists()).toBe(false)
   })
 })

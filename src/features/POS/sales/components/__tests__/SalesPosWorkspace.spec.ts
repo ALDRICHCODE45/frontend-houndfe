@@ -407,8 +407,12 @@ describe('D2 — catalog hooks (shared components stay inert by default)', () =>
     expect(wrapper.classes()).toContain('sales-pos-catalog')
     expect(wrapper.find('.sales-pos-catalog-controls').exists()).toBe(true)
     expect(wrapper.find('.sales-pos-categories').exists()).toBe(true)
-    // Prior testids and the nested portal forward stay exactly as they were.
-    expect(wrapper.find('[data-testid="category-chip-todo"]').exists()).toBe(true)
+    // T4e: the «Todo» chip is gone; the CatalogFilterBar (desktop row + phone
+    // chip row with «Filtros») sits inside the same categories hook.
+    const categories = wrapper.get('.sales-pos-categories')
+    expect(categories.find('[data-testid="catalog-filters-desktop"]').exists()).toBe(true)
+    expect(categories.find('[data-testid="catalog-stock-toggle"]').exists()).toBe(true)
+    expect(categories.find('[data-testid="catalog-filters-trigger"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="variant-modal-stub"]').attributes('data-portal-class')).toBe(
       ENTRY_PORTAL,
     )
@@ -592,9 +596,9 @@ describe('D3 — cart hooks and public events', () => {
     )
 
     expect(wrapper.get('[data-testid="sale-item-card"]').classes()).toContain('sales-pos-cart-row')
-    expect(wrapper.get('[data-testid="sale-item-thumbnail"]').classes()).toContain(
-      'sales-pos-cart-row-media',
-    )
+    // T4a (S2): the 48px thumbnail is gone; the compact line carries the hook instead.
+    expect(wrapper.find('[data-testid="sale-item-thumbnail"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="sale-item-card"]').classes()).toContain('sales-pos-line')
     expect(wrapper.get('[data-testid="sale-item-name"]').classes()).toContain(
       'sales-pos-cart-row-name',
     )
@@ -658,10 +662,10 @@ describe('D3 — cart hooks and public events', () => {
     expect(wrapper.find('.sales-pos-cart-panel').exists()).toBe(true)
     expect(wrapper.get('[data-testid="cart-body"]').classes()).toContain('sales-pos-cart-body')
     expect(wrapper.get('[data-testid="cart-footer"]').classes()).toContain('sales-pos-cart-footer')
-    expect(wrapper.find('.sales-pos-customer-summary').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="cart-actions-toolbar"]').classes()).toContain(
-      'sales-pos-cart-toolbar',
-    )
+    // T4a (S5): the customer slot and the toolbar became the one-row header.
+    expect(wrapper.get('[data-testid="cart-header"]').classes()).toContain('sales-pos-cart-bar')
+    expect(wrapper.find('[data-testid="cart-header"] .sales-pos-customer-state').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="cart-header"] [data-testid="sale-options-trigger"]').exists()).toBe(true)
 
     await wrapper.get('[data-testid="assign-customer-trigger"]').trigger('click')
     expect(wrapper.emitted('open-customer-assignment')).toHaveLength(1)
@@ -692,9 +696,8 @@ describe('D4 — draft strip hooks', () => {
     expect(wrapper.classes()).toContain('sales-pos-draft-strip')
     const activeTab = wrapper.get('[data-testid="tab-sale-2"]')
     expect(activeTab.classes()).toContain('sales-pos-draft-tab')
-    // The prior active treatment (asserted by the component's own spec) stays.
-    expect(activeTab.classes()).toContain('bg-elevated')
-    expect(activeTab.classes()).toContain('shadow-sm')
+    // T4a: the active treatment is the data hook (sales-pos-topbar.css) + aria-selected.
+    expect(activeTab.get('[role="tab"]').attributes('aria-selected')).toBe('true')
     expect(activeTab.attributes('data-sales-pos-state')).toBe('active')
     expect(wrapper.get('[data-testid="tab-sale-1"]').attributes('data-sales-pos-state')).toBe(
       'idle',
@@ -782,17 +785,19 @@ describe('D6 — bounded composition and skeleton parity (S6)', () => {
     expect(wrapper.html()).toContain('grid-cols-1')
   })
 
-  it('keeps the customer summary in the fixed cart region, not the scrolling body', () => {
+  it('keeps the customer in the fixed header and the totals in the fixed footer, not the scrolling body', () => {
     const wrapper = mountCartPanel()
 
+    const header = wrapper.get('[data-testid="cart-header"]')
     const footer = wrapper.get('[data-testid="cart-footer"]')
     const body = wrapper.get('[data-testid="cart-body"]')
-    const summary = wrapper.get('.sales-pos-customer-summary')
+    const customer = wrapper.get('.sales-pos-customer-state')
 
-    // The summary lives in the shrink-proof footer, so a long cart can never
-    // scroll it (or the totals/charge below it) out of the rail.
-    expect(footer.element.contains(summary.element)).toBe(true)
-    expect(body.element.contains(summary.element)).toBe(false)
+    // T4a: the customer lives in the shrink-proof header and the totals in the
+    // shrink-proof footer, so a long cart can never scroll either out of the column.
+    expect(header.element.contains(customer.element)).toBe(true)
+    expect(body.element.contains(customer.element)).toBe(false)
+    expect(header.classes()).toContain('shrink-0')
     expect(footer.classes()).toContain('shrink-0')
     expect(body.classes()).toEqual(expect.arrayContaining(['overflow-y-auto', 'min-h-0']))
   })

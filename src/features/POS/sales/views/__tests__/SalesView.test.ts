@@ -413,6 +413,14 @@ const globalStubs = {
   },
 }
 
+// T4a: on phones the «Ventas abiertas» switcher is a second AppResponsiveDrawer;
+// the cart drawer is the one titled «Carrito».
+function cartDrawerOf(wrapper: ReturnType<typeof mount>) {
+  return wrapper
+    .findAllComponents({ name: 'AppResponsiveDrawerStub' })
+    .find((drawer) => drawer.props('title') === 'Carrito')!
+}
+
 function mountView() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -1414,7 +1422,7 @@ describe('SalesView — setPriceList wiring (pos-price-list-tiers)', () => {
   })
 })
 
-// ─── 14a.1 — sales-screen-redesign: 75/25 split + Ctrl+K/⌘K shortcut ─────────
+// ─── 14a.1 — sales-screen-redesign: split markup + (removed) Ctrl+K/⌘K shortcut ──
 //
 // Each test in this block captures the wrapper and unmounts it in afterEach
 // so the SalesView's `onMounted` keydown listener doesn't accumulate across
@@ -1485,50 +1493,19 @@ describe('SalesView 14a.1 — layout proportion + keyboard shortcut', () => {
     expect(html).not.toContain('lg:w-[33%]')
   })
 
-  it('14a.1 — Ctrl+K focuses the search input (R6 shortcut half)', () => {
-    // R6 — Ctrl+K MUST focus the search input. Other tests in this file
-    // mount a SalesView and don't unmount it, so prior keydown listeners
-    // also fire on `window.dispatchEvent` — we assert "called at least
-    // once" rather than counting, which is what the spec requires.
+  // T4a / owner S7: the page Ctrl K / ⌘K → product-search handler was removed
+  // (the global page palette owns Ctrl K, so it never focused the search).
+  it.each([
+    ['Ctrl+K', { ctrlKey: true }],
+    ['⌘K', { metaKey: true }],
+    ['bare k', {}],
+  ])('S7 — %s is no longer handled by the sale page', (_label, modifiers) => {
     focusSearchSpy.mockReset()
     mountWithCleanup()
-    const event = new KeyboardEvent('keydown', {
-      key: 'k',
-      ctrlKey: true,
-      cancelable: true,
-    })
-    window.dispatchEvent(event)
-    expect(focusSearchSpy).toHaveBeenCalled()
-    expect(event.defaultPrevented).toBe(true)
-  })
-
-  it('14a.1 — ⌘K (metaKey) focuses the search input on Mac (R6 shortcut half)', () => {
-    // R6 — ⌘K MUST also focus the search input (Mac users).
-    focusSearchSpy.mockReset()
-    mountWithCleanup()
-    const event = new KeyboardEvent('keydown', {
-      key: 'k',
-      metaKey: true,
-      cancelable: true,
-    })
-    window.dispatchEvent(event)
-    expect(focusSearchSpy).toHaveBeenCalled()
-    expect(event.defaultPrevented).toBe(true)
-  })
-
-  it('14a.1 — bare "k" does NOT focus the search input (no modifier ignored)', () => {
-    // Sanity guard: the handler must require a Ctrl/⌘ modifier.
-    // Other tests' SalesView listeners (still on window) ARE attached and
-    // would also be invoked, but ALL of them require a modifier, so the
-    // assertion that the spy was NOT called holds across leaked listeners.
-    focusSearchSpy.mockReset()
-    mountWithCleanup()
-    const event = new KeyboardEvent('keydown', {
-      key: 'k',
-      cancelable: true,
-    })
+    const event = new KeyboardEvent('keydown', { key: 'k', cancelable: true, ...modifiers })
     window.dispatchEvent(event)
     expect(focusSearchSpy).not.toHaveBeenCalled()
+    expect(event.defaultPrevented).toBe(false)
   })
 })
 
@@ -1895,7 +1872,7 @@ describe('SalesView work units B+C — mobile cart CTA, payment sequencing, shee
 
     // Open the mobile cart drawer.
     await wrapper.get('[data-testid="mobile-cart-fab"]').trigger('click')
-    const slideover = wrapper.findComponent({ name: 'AppResponsiveDrawerStub' })
+    const slideover = cartDrawerOf(wrapper)
     expect(slideover.props('open')).toBe(true)
 
     // Charge requested inside the open drawer: cart closes, no payment yet.
@@ -1925,7 +1902,7 @@ describe('SalesView work units B+C — mobile cart CTA, payment sequencing, shee
     const wrapper = mountWithCleanup()
 
     await wrapper.get('[data-testid="mobile-cart-fab"]').trigger('click')
-    const slideover = wrapper.findComponent({ name: 'AppResponsiveDrawerStub' })
+    const slideover = cartDrawerOf(wrapper)
     await wrapper
       .get('[data-testid="mobile-cart-drawer"]')
       .get('[data-testid="charge-click"]')
@@ -1952,7 +1929,8 @@ describe('SalesView work units B+C — mobile cart CTA, payment sequencing, shee
     // Centered drag handle + stronger header (title + count/total summary).
     expect(drawer.get('[data-testid="mobile-drawer-handle"]').classes()).toContain('mx-auto')
     expect(drawer.text()).toContain('Carrito')
-    expect(drawer.text()).toContain('1 artículo')
+    // T4a: «productos / unidades» everywhere (audit: counts said «artículos»).
+    expect(drawer.text()).toContain('1 producto')
     expect(drawer.text()).toContain('$125.00')
 
     // Close accessibility preserved (≥44px touch target).
@@ -2339,7 +2317,7 @@ describe('SalesView T2 — sale draft → quotation', () => {
     mobileViewport.value = true
     const wrapper = mountTracked()
     await wrapper.get('[data-testid="mobile-cart-fab"]').trigger('click')
-    const drawer = wrapper.findComponent({ name: 'AppResponsiveDrawerStub' })
+    const drawer = cartDrawerOf(wrapper)
 
     await wrapper.get('[data-testid="mobile-cart-drawer"]').get('[data-testid="convert-to-quotation"]').trigger('click')
     expect(drawer.props('open')).toBe(false)
@@ -2594,6 +2572,34 @@ describe('SalesView T3 — «Pasar a pedido» order mode (counter sale untouched
     expect(wrapper.findComponent({ name: 'ProductSearchPanel' }).isVisible()).toBe(false)
     expect(wrapper.findAllComponents({ name: 'ActiveSalePanel' })).toHaveLength(0)
     expect(posOrderApiMock.setFulfillment).not.toHaveBeenCalled()
+  })
+
+  // T4a (T4f hand-off): on phones «Pasar a pedido» is a real stacked page — the
+  // view drops its 100%-height boxes so the dashboard body scrolls, and the
+  // summary's own fixed bar stays above it (no transform/filter on the path).
+  it('phones: order mode turns the view into a stacked page that the body scrolls', async () => {
+    orderPermissions.canUseOrders.value = true
+    mobileViewport.value = true
+    const wrapper = mountTracked()
+    const root = () => wrapper.get('.sales-pos-workspace')
+    expect(root().classes()).not.toContain('sales-pos-order-page')
+
+    await wrapper.get('[data-testid="convert-to-order"]').trigger('click')
+    expect(root().classes()).toContain('sales-pos-order-page')
+    expect(wrapper.find('.sales-pos-order-mobile [data-testid="order-summary-stub"]').exists()).toBe(true)
+
+    const { readFileSync } = await import('node:fs')
+    const css = readFileSync('src/features/POS/sales/styles/sales-pos-workspace.css', 'utf8')
+    const block = css.slice(css.indexOf('@media (max-width: 63.99rem)'))
+    expect(block).toMatch(/\.sales-pos-workspace\.sales-pos-order-page \.sales-pos-order-mobile \{[^}]*height: auto;[^}]*overflow: visible;/)
+    expect(css).not.toMatch(/sales-pos-order-page[^{]*\{[^}]*(transform|filter|contain)\s*:/)
+  })
+
+  it('desktop: order mode keeps the two-pane workspace (no stacked page)', async () => {
+    orderPermissions.canUseOrders.value = true
+    const wrapper = mountTracked()
+    await wrapper.get('[data-testid="convert-to-order"]').trigger('click')
+    expect(wrapper.get('.sales-pos-workspace').classes()).not.toContain('sales-pos-order-page')
   })
 
   it('order mode is per sale: another tab stays a counter sale', async () => {

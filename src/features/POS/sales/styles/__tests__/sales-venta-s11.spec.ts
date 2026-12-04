@@ -107,10 +107,11 @@ describe('S11 — Venta workspace edges and gutters', () => {
     }
   })
 
-  it('keeps the panes and the results grid flush with the catalog controls', () => {
+  it('keeps the cart pane and the results grid flush; the edge-to-edge catalog pane owns the inner edge', () => {
+    // T4a (S1): the body is flush on the sale screen, so the catalog pane carries
+    // the only inner edge (12px on phones, 16px from lg); cart and grid stay at 0.
     for (const width of WIDTHS) {
       for (const selector of [
-        '.sales-pos-workspace .sales-pos-catalog-pane',
         '.sales-pos-workspace .sales-pos-cart-pane',
         '.sales-pos-workspace .sales-pos-results',
       ]) {
@@ -118,6 +119,8 @@ describe('S11 — Venta workspace edges and gutters', () => {
         expect(left, `${selector} at ${width}px`).not.toBe('')
         expect(toPx(left), `${selector} at ${width}px`).toBe(0)
       }
+      const catalog = toPx(effective(workspaceCss, '.sales-pos-workspace .sales-pos-catalog-pane', 'padding-left', width))
+      expect(catalog).toBe(width >= 1024 ? 16 : 12)
     }
   })
 })
@@ -132,13 +135,13 @@ describe('S11 — cart rows and dividers', () => {
     }
   })
 
-  it('separates totals and the heading toolbar without extra full-bleed rules', () => {
-    for (const selector of [
-      '.sales-pos-cart-panel.sales-pos-cart-composition .sales-pos-totals',
-      '.sales-pos-cart-panel.sales-pos-cart-composition .sales-pos-cart-toolbar',
-    ]) {
-      expect(effective(cartCss, selector, 'border-top-style', 1600), selector).toBe('none')
-    }
+  it('separates the pinned totals with one hairline and has no heading toolbar rule (T4a)', () => {
+    expect(
+      effective(cartCss, '.sales-pos-cart-panel.sales-pos-cart-composition .sales-pos-totals', 'border-top', 1600),
+    ).toContain('solid')
+    expect(
+      effective(cartCss, '.sales-pos-cart-panel.sales-pos-cart-composition .sales-pos-cart-toolbar', 'border-top-style', 1600),
+    ).toBe('')
   })
 })
 
@@ -171,13 +174,15 @@ describe('S11 — Venta checkout paint', () => {
 describe('S11 — verifier follow-ups: cascade and touch targets', () => {
   it('outranks the workspace row-name size in either stylesheet order', () => {
     expect(
-      effective(cartCss, '.sales-pos-cart-panel.sales-pos-cart-composition .sales-pos-cart-row-name', 'font-size', 1600),
-    ).toBe('0.875rem')
+      // T4a: the compact line name (0-3-0) outranks the workspace 0-2-0 size.
+      effective(cartCss, '.sales-pos-cart-panel.sales-pos-cart-composition .sales-pos-line-name', 'font-size', 1600),
+    ).toBe('0.8125rem')
   })
 
   it('keeps the heading options and the due-date link on the 44px target', () => {
     expect(
-      effective(cartCss, '.sales-pos-cart-panel.sales-pos-cart-composition .sales-pos-cart-toolbar button', 'min-height', 1600),
+      // T4a: the heading options are the header's icon buttons (⋯, quitar cliente).
+      effective(cartCss, '.sales-pos-cart-composition .sales-pos-cart-icon-button', 'height', 1600),
     ).toBe('var(--hf-control-height)')
     expect(
       effective(checkoutCss, '.sales-pos-checkout [data-testid="expand-due-date"]', 'min-height', 1280),

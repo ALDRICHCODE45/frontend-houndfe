@@ -298,7 +298,9 @@ describe('Sales entry visual wiring — caller class and portal opt-ins', () => 
     expect(view).toContain('handleCartAfterLeave')
     expect(view).toContain('pendingCartCharge')
     expect(view).toContain('handleF8')
-    expect(view).toContain('handleSearchShortcut')
+    // T4a / owner S7: the page Ctrl K handler is removed; closing a sale asks first.
+    expect(view).not.toContain('handleSearchShortcut')
+    expect(view).toContain('requestCloseTab')
     expect(view).toContain('data-testid="mobile-cart-fab"')
   })
 

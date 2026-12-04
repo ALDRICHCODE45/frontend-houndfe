@@ -144,11 +144,13 @@ function mountPanel(options: {
         // Nuxt UI resolves the prefixed tags to components named `Tooltip` /
         // `DropdownMenu`, so the working stub keys are the unprefixed names.
         Tooltip: { template: '<div><slot /></div>' },
-        DropdownMenu: { template: '<div><slot /></div>' },
+        // T4a: the ⋯ sale menu items are read from the stub's `items` prop.
+        DropdownMenu: { name: 'DropdownMenu', props: ['items', 'ui', 'content'], template: '<div><slot /></div>' },
         UButton: {
+          inheritAttrs: false,
           props: ['label', 'disabled'],
           emits: ['click'],
-          template: '<button :disabled="disabled" @click="$emit(\'click\')"><slot />{{ label }}</button>',
+          template: '<button v-bind="$attrs" :disabled="disabled" @click="$emit(\'click\')"><slot />{{ label }}</button>',
         },
         USkeleton: { template: '<div />' },
         UIcon: { template: '<i />' },
@@ -163,14 +165,15 @@ describe('Exact cart composition — promotions placement and callbacks', () => 
   it.each([
     { label: 'desktop', portalClass: ENTRY, mobileSheet: false },
     { label: 'mobile', portalClass: MOBILE_ENTRY, mobileSheet: true },
-  ])('puts eligible promotions in the scrolling body before customer context on $label', (options) => {
+  ])('puts eligible promotions in the scrolling body after the customer header on $label', (options) => {
+    // T4a (S5): the customer moved from above the totals into the one-row header.
     const wrapper = mountPanel({ ...options, items: [makeItem()], promotions: [promotion] })
     const body = wrapper.get('[data-testid="cart-body"]')
     const promos = body.get('[data-testid="promociones-disponibles-accordion"]')
-    const customer = wrapper.get('.sales-pos-customer-state')
+    const customer = wrapper.get('[data-testid="cart-header"] .sales-pos-customer-state')
     expect(wrapper.findAll('[data-testid="promociones-disponibles-accordion"]')).toHaveLength(1)
     expect(wrapper.get('[data-testid="cart-footer"]').find('[data-testid="promociones-disponibles-accordion"]').exists()).toBe(false)
-    expect(promos.element.compareDocumentPosition(customer.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(customer.element.compareDocumentPosition(promos.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(body.classes()).toContain('overflow-y-auto')
   })
 
@@ -205,22 +208,22 @@ describe('Exact cart composition — promotions placement and callbacks', () => 
 })
 
 describe('Exact cart composition — root marker is exact-token only', () => {
-  it('marks the panel and renders the Tu venta heading with the real counts when opted in', () => {
+  it('marks the panel and renders the one-row header (no «Tu venta» heading) when opted in', () => {
+    // T4a (S5): the counts moved to the totals («Subtotal · 2 productos · 5
+    // unidades», SaleTotalsFooter spec) and the header is one row.
     const wrapper = mountPanel({
       portalClass: ENTRY,
       items: [makeItem({ quantity: 2 }), makeItem({ id: 'item-2', quantity: 3 })],
     })
 
     expect(wrapper.get('.sales-pos-cart-panel').classes()).toContain('sales-pos-cart-composition')
-
-    const heading = wrapper.get('[data-testid="cart-heading"]')
-    expect(heading.text()).toContain('Tu venta')
-    // Real line count, not a demo literal.
-    expect(wrapper.get('[data-testid="cart-heading-count"]').text()).toBe('2')
-    // Real unit context in the supporting line.
-    const support = wrapper.get('[data-testid="cart-heading-support"]')
-    expect(support.text()).toContain('5')
-    expect(support.text()).toContain('unidades')
+    expect(wrapper.find('[data-testid="cart-heading"]').exists()).toBe(false)
+    const header = wrapper.get('[data-testid="cart-header"]')
+    expect(header.classes()).toContain('sales-pos-cart-bar')
+    expect(header.find('[data-testid="assign-customer-trigger"]').exists()).toBe(true)
+    expect(header.find('[data-testid="price-list-selector-stub"]').exists()).toBe(true)
+    // The full sale (both lines) still reaches the totals footer.
+    expect((wrapper.findComponent({ name: 'SaleTotalsFooter' }).props('sale') as Sale).items).toHaveLength(2)
   })
 
   // style-cleanup U3: SalesView (the only caller) always passes the sales entry portal, so the
@@ -229,8 +232,8 @@ describe('Exact cart composition — root marker is exact-token only', () => {
     const wrapper = mountPanel({ portalClass, items: [makeItem()] })
 
     expect(wrapper.get('.sales-pos-cart-panel').classes()).toContain('sales-pos-cart-composition')
-    expect(wrapper.find('[data-testid="cart-heading"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="cart-header"]').classes()).toContain('sales-pos-price-list-band')
+    expect(wrapper.find('[data-testid="cart-heading"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="cart-header"]').classes()).toContain('sales-pos-cart-bar')
     expect(wrapper.findComponent({ name: 'SaleItemRow' }).exists()).toBe(true)
   })
 
@@ -240,30 +243,27 @@ describe('Exact cart composition — root marker is exact-token only', () => {
     const root = wrapper.get('.sales-pos-cart-panel')
     expect(root.classes()).toContain('sales-pos-cart-composition')
     expect(root.classes()).toContain('sales-pos-cart-composition-sheet')
-    expect(wrapper.find('[data-testid="cart-heading"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="cart-header"]').classes()).toContain('sales-pos-cart-bar')
     // The redundant Venta/Pedido toggle stays hidden inside the mobile sheet.
     expect(wrapper.find('[data-testid="cart-type-toggle"]').exists()).toBe(false)
   })
 })
 
 describe('Exact cart composition — bands, bands order and forwarded props', () => {
-  it('renders the heading, then the price-list band, then the scroll body and footer', () => {
+  it('renders the one-row header, then the scroll body and footer', () => {
     const wrapper = mountPanel({ portalClass: ENTRY, items: [makeItem()] })
 
-    const heading = wrapper.get('[data-testid="cart-heading"]').element
-    const band = wrapper.get('[data-testid="cart-header"]').element
+    const header = wrapper.get('[data-testid="cart-header"]').element
     const body = wrapper.get('[data-testid="cart-body"]').element
     const footer = wrapper.get('[data-testid="cart-footer"]').element
 
-    expect(wrapper.get('[data-testid="cart-header"]').classes()).toContain('sales-pos-price-list-band')
-    // DOM order contract: heading → price-list band → rows → footer.
-    expect(heading.compareDocumentPosition(band) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(band.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // DOM order contract (T4a): header → rows → footer.
+    expect(header.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(body.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-    // The price-list control and the Venta/Pedido toggle stay reachable.
-    expect(wrapper.find('[data-testid="price-list-selector-stub"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="cart-type-toggle"]').exists()).toBe(true)
+    // The price-list control and the ⋯ sale menu stay reachable in the header.
+    expect(wrapper.find('[data-testid="cart-header"] [data-testid="price-list-selector-stub"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="cart-header"] [data-testid="sale-options-trigger"]').exists()).toBe(true)
   })
 
   it('renders the row and the totals footer without composition opt-ins (their only markup)', () => {
@@ -351,14 +351,16 @@ function mountRow(extra: Partial<InstanceType<typeof SaleItemRow>['$props']> = {
   })
 }
 
-function menuLabels(wrapper: ReturnType<typeof mountRow>): string[] {
-  const menu = wrapper.findComponent({ name: 'DropdownMenu' })
-  const items = (menu.props('items') ?? []) as Array<Array<{ label?: string }>>
-  return items.flat().map((entry) => entry.label ?? '')
+/** T4a: the row ⋮ menu became the in-place line actions; read their labels. */
+function lineActionLabels(wrapper: ReturnType<typeof mountRow>): string[] {
+  return wrapper
+    .get('[data-testid="sale-item-expanded"]')
+    .findAll('.sales-pos-line-actions button')
+    .map((button) => button.text())
 }
 
 describe('Exact cart composition — row hierarchy', () => {
-  it('turns the row into a divider line with a clean name + menu and a unit-price line', () => {
+  it('turns the row into a compact divider line with a clean name toggle and a «qty × unit» line', () => {
     const wrapper = mountRow(
       {},
       makeItem({
@@ -373,12 +375,13 @@ describe('Exact cart composition — row hierarchy', () => {
     expect(card.classes()).toContain('sales-pos-cart-row-composition')
     expect(card.classes()).not.toContain('rounded-xl')
 
-    // Clean name with the item menu in the same head line.
+    // T4a: clean name inside the line toggle (the whole line opens the detail),
+    // no ⋮ item menu any more.
+    expect(card.classes()).toContain('sales-pos-line')
     const head = wrapper.get('[data-testid="sale-item-head"]')
-    expect(head.get('[data-testid="sale-item-name"]').text()).toContain('Aspirina 100mg')
-    expect(head.findAll('[data-testid="sale-item-menu"]').length).toBe(1)
-    // Exactly one item menu for the composed row (no duplicate control).
-    expect(wrapper.findAllComponents({ name: 'DropdownMenu' })).toHaveLength(1)
+    expect(head.get('[data-testid="sale-item-toggle"] [data-testid="sale-item-name"]').text()).toContain('Aspirina 100mg')
+    expect(head.findAll('[data-testid="sale-item-menu"]').length).toBe(0)
+    expect(wrapper.findAllComponents({ name: 'DropdownMenu' })).toHaveLength(0)
 
     // Available identity only: the variant, never an invented description.
     expect(wrapper.get('[data-testid="sale-item-detail"]').text()).toContain('500mg')
@@ -386,20 +389,21 @@ describe('Exact cart composition — row hierarchy', () => {
     // Original + current unit price context.
     const unit = wrapper.get('[data-testid="sale-item-unit"]')
     expect(unit.get('[data-testid="sale-item-unit-strike-original"]').text()).toContain('$70.00')
-    expect(unit.text()).toContain('$50.00 c/u')
+    expect(unit.text()).toContain('2 × $50.00')
   })
 
-  it('keeps quantity controls and the actual line total on the quantity row', () => {
+  it('keeps quantity controls in the open detail and the actual line total on the line', () => {
     const wrapper = mountRow(
       {},
       makeItem({ quantity: 2, unitPriceCents: 5000, subtotalCents: 9500 }),
     )
 
-    const qtyRow = wrapper.get('[data-testid="sale-item-qty-row"]')
+    const detail = wrapper.get('[data-testid="sale-item-expanded"]')
+    const qtyRow = detail.get('[data-testid="sale-item-qty-row"]')
     expect(qtyRow.find('input[role="spinbutton"]').exists()).toBe(true)
-    expect(qtyRow.find('[data-testid="sale-item-remove"]').exists()).toBe(true)
-    // Line total reads the backend subtotal, not a local recompute.
-    expect(qtyRow.get('[data-testid="sale-item-line-net"]').text()).toContain('$95.00')
+    expect(detail.find('[data-testid="sale-item-remove"]').exists()).toBe(true)
+    // Line total reads the backend subtotal, not a local recompute (visible while collapsed).
+    expect(wrapper.get('[data-testid="sale-item-head"] [data-testid="sale-item-line-net"]').text()).toContain('$95.00')
   })
 })
 
@@ -414,14 +418,14 @@ describe('Exact cart composition — row behavior is preserved', () => {
     expect(wrapper.emitted('update-qty')).toEqual([['item-1', 5]])
   })
 
-  it('keeps the remove, details, price and discount menu actions', () => {
+  it('keeps the remove, details, price and discount actions in the open line', () => {
     const wrapper = mountRow()
 
-    const labels = menuLabels(wrapper)
+    const labels = lineActionLabels(wrapper)
     expect(labels).toContain('Ver detalles')
     expect(labels).toContain('Cambiar precio')
-    expect(labels).toContain('Agregar descuento')
-    expect(labels).toContain('Eliminar producto')
+    expect(labels).toContain('Descuento')
+    expect(labels).toContain('Quitar')
   })
 
   it('calls the real remove callback from the row control', async () => {
@@ -471,45 +475,44 @@ function mountFooter(overrides: Partial<Sale> = {}) {
   })
 }
 
-describe('Exact cart composition — summary clear action', () => {
-  it('places Vaciar beside the real count and requests clear without changing the sale', async () => {
+describe('Exact cart composition — «Vaciar venta…» (T4a: moved from the totals to the ⋯ menu)', () => {
+  type MenuItem = { label: string; color?: string; disabled?: boolean; onSelect?: () => void }
+  function vaciar(wrapper: ReturnType<typeof mountPanel>) {
+    const menus = wrapper.get('[data-testid="cart-header"]').findAllComponents({ name: 'DropdownMenu' })
+    return ((menus[menus.length - 1]!.props('items') ?? []) as MenuItem[][])
+      .flat()
+      .find((item) => item.label === 'Vaciar venta…')!
+  }
+
+  it('keeps the real count beside the Subtotal and no clear control in the totals', async () => {
     const wrapper = mountFooter()
     const before = JSON.parse(JSON.stringify(wrapper.props('sale')))
     const summary = wrapper.get('[data-testid="totals-summary"]')
     const count = summary.get('[data-testid="totals-count"]')
-    const clear = summary.get('[data-testid="totals-clear"]')
 
-    expect(clear.text()).toBe('Vaciar')
-    expect(clear.element.parentElement).toBe(count.element.parentElement)
-    expect(count.text()).toContain('2 artículos')
+    expect(summary.find('[data-testid="totals-clear"]').exists()).toBe(false)
+    expect(summary.text()).toContain('Subtotal')
+    expect(count.text()).toContain('2 productos')
     expect(count.text()).toContain('5 unidades')
-    await clear.trigger('click')
-    expect(wrapper.emitted('clear-click')).toEqual([[]])
     expect(wrapper.emitted('charge-click')).toBeUndefined()
     expect(wrapper.props('sale')).toEqual(before)
   })
 
   it('prevents clear while the sale is mutating or empty', async () => {
-    const wrapper = mountFooter()
-    const before = JSON.parse(JSON.stringify(wrapper.props('sale')))
-    await wrapper.setProps({ isChargePending: true })
-    expect(wrapper.get('[data-testid="totals-clear"]').attributes('disabled')).toBeDefined()
-    await wrapper.get('[data-testid="totals-clear"]').trigger('click')
-    expect(wrapper.emitted('clear-click')).toBeUndefined()
-    expect(wrapper.props('sale')).toEqual(before)
+    const busy = mountPanel({ portalClass: ENTRY, items: [makeItem()] })
+    await busy.setProps({ isMutating: true })
+    expect(vaciar(busy).disabled).toBe(true)
 
-    await wrapper.setProps({ isChargePending: false, sale: makeDraft({ items: [], ...TOTALS }) })
-    const empty = JSON.parse(JSON.stringify(wrapper.props('sale')))
-    expect(wrapper.get('[data-testid="totals-clear"]').attributes('disabled')).toBeDefined()
-    await wrapper.get('[data-testid="totals-clear"]').trigger('click')
-    expect(wrapper.emitted('clear-click')).toBeUndefined()
-    expect(wrapper.props('sale')).toEqual(empty)
+    const empty = mountPanel({ portalClass: ENTRY, items: [] })
+    expect(vaciar(empty).disabled).toBe(true)
+    expect(vaciar(empty).color).toBe('error')
   })
 
   it('uses the existing panel confirmation and does not clear on cancel', async () => {
     const wrapper = mountPanel({ portalClass: ENTRY, items: [makeItem()] })
     const before = JSON.parse(JSON.stringify(wrapper.props('activeDraft')))
-    await wrapper.get('[data-testid="summary-clear-stub"]').trigger('click')
+    vaciar(wrapper).onSelect!()
+    await wrapper.vm.$nextTick()
     expect(wrapper.get('[role="dialog"]').text()).toContain('Quitar todos los productos')
     expect(wrapper.emitted('clear-items')).toBeUndefined()
     expect(wrapper.props('activeDraft')).toEqual(before)
@@ -519,7 +522,8 @@ describe('Exact cart composition — summary clear action', () => {
     expect(wrapper.emitted('clear-items')).toBeUndefined()
     expect(wrapper.props('activeDraft')).toEqual(before)
 
-    await wrapper.get('[data-testid="summary-clear-stub"]').trigger('click')
+    vaciar(wrapper).onSelect!()
+    await wrapper.vm.$nextTick()
     const confirm = wrapper.get('[role="dialog"]').findAll('button')[1]!
     expect(confirm.text()).toBe('Quitar todos')
     await confirm.trigger('click')
@@ -530,7 +534,7 @@ describe('Exact cart composition — summary clear action', () => {
 })
 
 describe('Exact cart composition — totals footer', () => {
-  it('reads the count line in the accepted wording and labels the currency when opted in', () => {
+  it('reads the count line in the «productos / unidades» wording, without a currency caption', () => {
     const sale = makeDraft({
       items: [makeItem({ quantity: 2 }), makeItem({ id: 'item-2', quantity: 3 })],
       ...TOTALS,
@@ -539,11 +543,13 @@ describe('Exact cart composition — totals footer', () => {
       props: { sale },
       global: { stubs: footerStubs },
     })
-    expect(wrapper.classes()).toContain('sales-pos-totals-composition')
+    expect(wrapper.get('.sales-pos-totals').classes()).toContain('sales-pos-totals-composition')
     const count = wrapper.get('[data-testid="totals-count"]').text()
-    expect(count).toContain('2 artículos')
+    expect(count).toContain('2 productos')
     expect(count).toContain('5 unidades')
-    expect(wrapper.get('[data-testid="totals-currency"]').text()).toContain('Moneda MXN')
+    // T4a: «Moneda MXN» dropped (height for lines); the total sits in a status region.
+    expect(wrapper.find('[data-testid="totals-currency"]').exists()).toBe(false)
+    expect(wrapper.get('[role="status"]').text()).toContain('$85.00')
   })
 
   it('still renders the backend totals and emits charge-click in the composition variant', async () => {
@@ -569,25 +575,31 @@ describe('Exact cart composition — totals footer', () => {
   })
 })
 
-describe('Exact cart composition — S11 sale options live in the heading', () => {
-  it('places the sale options menu in the heading without a duplicate clear icon', () => {
+describe('Exact cart composition — sale options live in the one-row header (T4a, was S11 heading)', () => {
+  it('places the ⋯ sale menu in the header, with no toolbar and no clear in the totals', () => {
     const wrapper = mountPanel({ portalClass: ENTRY, items: [makeItem()] })
 
-    const heading = wrapper.get('[data-testid="cart-heading"]')
-    const toolbar = heading.get('[data-testid="cart-actions-toolbar"]')
-    expect(toolbar.classes()).toContain('sales-pos-cart-toolbar')
-    expect(wrapper.get('[data-testid="cart-footer"]').find('[data-testid="cart-actions-toolbar"]').exists()).toBe(false)
-
-    // Only the options trigger: "Vaciar" in the totals is the single clear action.
-    const buttons = toolbar.findAll('button')
-    expect(buttons).toHaveLength(1)
-    expect(buttons[0]!.attributes('aria-label')).toBe('Opciones de venta')
-    expect(wrapper.findAll('[data-testid="summary-clear-stub"]')).toHaveLength(1)
+    const header = wrapper.get('[data-testid="cart-header"]')
+    const trigger = header.get('[data-testid="sale-options-trigger"]')
+    expect(trigger.attributes('aria-label')).toBe('Más opciones de la venta')
+    expect(wrapper.find('[data-testid="cart-actions-toolbar"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="cart-footer"]').find('[data-testid="sale-options-trigger"]').exists()).toBe(false)
+    // «Vaciar venta…» is the single clear action, last in the menu.
+    const menus = header.findAllComponents({ name: 'DropdownMenu' })
+    const labels = ((menus[menus.length - 1]!.props('items') ?? []) as Array<Array<{ label: string }>>)
+      .flat()
+      .map((item) => item.label)
+    expect(labels.filter((label) => label === 'Vaciar venta…')).toHaveLength(1)
+    expect(labels[labels.length - 1]).toBe('Vaciar venta…')
   })
 
-  it('hides the heading options while the cart is empty, like the legacy toolbar', () => {
+  it('keeps the header options on an empty cart, with the actions disabled', () => {
     const wrapper = mountPanel({ portalClass: ENTRY, items: [] })
 
-    expect(wrapper.get('[data-testid="cart-heading"]').find('[data-testid="cart-actions-toolbar"]').exists()).toBe(false)
+    const header = wrapper.get('[data-testid="cart-header"]')
+    expect(header.find('[data-testid="sale-options-trigger"]').exists()).toBe(true)
+    const menus = header.findAllComponents({ name: 'DropdownMenu' })
+    const items = ((menus[menus.length - 1]!.props('items') ?? []) as Array<Array<{ disabled?: boolean }>>).flat()
+    expect(items.every((item) => item.disabled === true)).toBe(true)
   })
 })

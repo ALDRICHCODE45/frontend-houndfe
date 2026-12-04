@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import './styles/unified-shell.css'
 
-import { computed, nextTick, watch } from 'vue'
+import { computed, nextTick, provide, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { createReusableTemplate } from '@vueuse/core'
 import type { NavigationMenuItem } from '@nuxt/ui'
@@ -15,6 +15,8 @@ import { BACKORDERS_PATH, useReservedBackordersCount } from '@/features/POS/back
 import { usePendingZoneValidationsCount } from '@/features/shipping/delivery-zones/composables/usePendingZoneValidationsCount'
 import NotificationsHost from '@/features/notifications/components/NotificationsHost.vue'
 import { withNavBadges } from './navBadges'
+import { usePosSidebarRail } from './usePosSidebarRail'
+import { SHELL_NAVBAR_SLOT_KEY } from './shellNavbarSlot'
 
 const {
   currentTenantLabel,
@@ -33,6 +35,25 @@ const { isSidebarOpen, isSidebarCollapsed, isSearchOpen, searchGroups, openSearc
 const { breadcrumb } = useBreadcrumb()
 
 const route = useRoute()
+
+// T4a (pos-sale-ux-redesign S1 + S11): on the POS sale screen below 1600 px the
+// sidebar is an icon rail (expanded on click, remembered); the bound value is
+// the general preference everywhere else. The sale screen also takes the
+// navbar's left side for its open-sale tabs and a flush, full-height workspace.
+const {
+  isPosWorkspace,
+  collapsed: sidebarCollapsed,
+  sidebarId,
+} = usePosSidebarRail(route, isSidebarCollapsed)
+
+const navbarSlot = ref<HTMLElement | null>(null)
+provide(SHELL_NAVBAR_SLOT_KEY, navbarSlot)
+
+const workspaceBodyClass = computed(() =>
+  isPosWorkspace.value
+    ? 'overflow-x-hidden hf-shell-workspace hf-shell-workspace--flush'
+    : 'overflow-x-hidden hf-shell-workspace',
+)
 
 // Pending refunds count on its nav entry; no request without SaleRefund read.
 const { count: pendingRefundsCount } = usePendingRefundsCount()
@@ -103,7 +124,7 @@ function navigationFor(collapsed: boolean): NavigationMenuItem[] {
 // `t`, they are ignored while focus is in a text field.
 defineShortcuts(
   computed(() => ({
-    o: () => (isSidebarCollapsed.value = !isSidebarCollapsed.value),
+    o: () => (sidebarCollapsed.value = !sidebarCollapsed.value),
     t: () => changeColorMode(),
     ...tenantShortcuts.value,
   })),
@@ -227,9 +248,10 @@ watch(isSearchOpen, async (open) => {
 
     <!-- Sidebar (desktop rail + mobile drawer) -->
     <UDashboardSidebar
-      id="shell"
+      :id="sidebarId"
+      :key="sidebarId"
       v-model:open="isSidebarOpen"
-      v-model:collapsed="isSidebarCollapsed"
+      v-model:collapsed="sidebarCollapsed"
       resizable
       collapsible
       :min-size="232"
@@ -267,7 +289,7 @@ watch(isSearchOpen, async (open) => {
     </UDashboardSidebar>
 
     <!-- Main panel: workspace plane on the body, routed content untouched -->
-    <UDashboardPanel id="main-panel" :ui="{ body: 'overflow-x-hidden hf-shell-workspace' }">
+    <UDashboardPanel id="main-panel" :ui="{ body: workspaceBodyClass }">
       <template #header>
         <!--
           The installed native UDashboardSidebarToggle stays enabled (`toggle`
@@ -285,7 +307,15 @@ watch(isSearchOpen, async (open) => {
               class="hf-shell-icon-button hf-shell-collapse shrink-0"
             />
 
-            <nav aria-label="breadcrumb" class="hf-shell-breadcrumb">
+            <!-- T4a: the POS sale screen teleports its open-sale tabs here. -->
+            <div
+              v-if="isPosWorkspace"
+              ref="navbarSlot"
+              class="hf-shell-navbar-slot"
+              data-hf-shell-navbar-slot
+            />
+
+            <nav v-else aria-label="breadcrumb" class="hf-shell-breadcrumb">
               <template v-for="(item, index) in breadcrumb" :key="index">
                 <UIcon
                   v-if="index > 0"

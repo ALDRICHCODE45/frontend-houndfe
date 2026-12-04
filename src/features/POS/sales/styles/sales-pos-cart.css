@@ -29,7 +29,14 @@
  * and the visual acceptance of the cart stay user-owned.
  */
 
-/* ── The cart panel is the single 12px surface ───────────────────────────── */
+/*
+ * T4a (pos-sale-ux-redesign S2 + S5, board 01 · A «Lista compacta»): the cart
+ * is a full-height column (the workspace pane draws its edge), with ONE header
+ * row, compact 48 px lines that open in place, and the totals + «Cobrar»
+ * pinned at the bottom. At 1366 × 768 ten lines fit (audit #1: 0 px before).
+ */
+
+/* ── The cart panel: a full-height column, no nested card ────────────────── */
 
 .sales-pos-cart-composition {
   display: flex;
@@ -37,74 +44,149 @@
   min-width: 0;
   background-color: var(--hf-surface);
   color: var(--hf-ink);
-  border-width: 1px;
-  border-style: solid;
-  border-color: var(--hf-border);
-  border-radius: var(--hf-radius-card);
+  border-width: 0;
+  border-radius: 0;
   overflow: hidden;
 }
 
-/* Inside the mobile drawer the sheet root is already the surface, so the
-   panel drops its own card instead of nesting a second one. */
+/* Inside the mobile drawer the sheet root is already the surface. */
 .sales-pos-cart-composition.sales-pos-cart-composition-sheet {
   border-width: 0;
   border-radius: 0;
 }
 
-/* ── Heading: Tu venta + real count + supporting line ────────────────────── */
+/* ── One header row: customer · list · «Pedido» · ⋯ ─────────────────────── */
 
-.sales-pos-cart-composition .sales-pos-cart-heading {
+.sales-pos-cart-composition .sales-pos-cart-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 1.25rem 1.25rem 1rem;
+  gap: 0.375rem;
+  min-height: 3.5rem;
+  padding: 0.375rem 0.5rem;
+  border-bottom: 1px solid var(--hf-border);
 }
 
-.sales-pos-cart-composition .sales-pos-cart-title {
+.sales-pos-cart-composition .sales-pos-cart-customer {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  margin: 0;
-  font-size: 1.0625rem;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--hf-heading);
+  flex: 1 1 auto;
+  gap: 0.125rem;
+  min-width: 9rem; /* «Venta sin cliente» stays readable beside the list and «Pedido» */
 }
 
-.sales-pos-cart-composition .sales-pos-cart-count {
+.sales-pos-cart-composition .sales-pos-cart-customer-button {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  gap: 0.625rem;
+  min-width: 0;
+  min-height: var(--hf-control-height);
+  padding: 0 0.5rem;
+  border-width: 1px;
+  border-style: solid;
+  border-color: transparent;
+  border-radius: var(--hf-radius-control);
+  background-color: transparent;
+  color: currentColor;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sales-pos-cart-composition .sales-pos-cart-customer-button:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--hf-active-soft) 55%, var(--hf-surface));
+  border-color: var(--hf-border);
+}
+
+.sales-pos-cart-composition .sales-pos-cart-customer-button:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: -2px;
+}
+
+.sales-pos-cart-composition .sales-pos-cart-avatar {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 1.5rem;
-  padding: 0.125rem 0.375rem;
+  flex-shrink: 0;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  background-color: var(--hf-active-soft);
+  color: var(--hf-active);
   font-size: 0.75rem;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--hf-action);
-  background-color: var(--hf-surface-muted);
-  border-radius: var(--hf-radius-control);
 }
 
-.sales-pos-cart-composition .sales-pos-cart-support {
-  margin: 0.25rem 0 0;
-  font-size: 0.75rem;
-  line-height: 1.4;
+.sales-pos-cart-composition .sales-pos-cart-avatar.sales-pos-cart-avatar-none {
+  background-color: var(--hf-surface-muted);
   color: var(--hf-muted);
 }
 
-/* ── Price-list band: its own divider band, not a second card ────────────── */
+.sales-pos-cart-composition .sales-pos-cart-customer-text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.3;
+}
 
-.sales-pos-cart-composition .sales-pos-price-list-band {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
+.sales-pos-cart-composition .sales-pos-cart-customer-text > b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--hf-heading);
+}
+
+.sales-pos-cart-composition .sales-pos-cart-customer-text > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.75rem;
+  color: var(--hf-muted);
+}
+
+.sales-pos-cart-composition .sales-pos-cart-icon-button {
+  justify-content: center;
+  flex-shrink: 0;
+  width: var(--hf-control-height);
+  height: var(--hf-control-height);
+}
+
+.sales-pos-cart-composition .sales-pos-cart-order {
+  flex-shrink: 0;
   min-height: var(--hf-control-height);
-  padding: 0.25rem 1.25rem;
-  background-color: color-mix(in srgb, var(--hf-page) 65%, var(--hf-surface));
-  border-block: 1px solid var(--hf-border);
+}
+
+.sales-pos-cart-composition .sales-pos-price-list-compact {
+  flex-shrink: 0;
+}
+
+/* Phone sheet (≈358px): the customer takes the first row, then the list,
+ * «Pedido» and ⋯ — nothing is pushed out of the sheet (board 08). */
+.sales-pos-cart-composition.sales-pos-cart-composition-sheet .sales-pos-cart-bar {
+  flex-wrap: wrap;
+  padding-inline: 1rem;
+}
+
+.sales-pos-cart-composition.sales-pos-cart-composition-sheet .sales-pos-cart-customer {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.sales-pos-cart-composition.sales-pos-cart-composition-sheet .sales-pos-price-list-compact {
+  flex: 1 1 auto;
+}
+
+.sales-pos-cart-composition.sales-pos-cart-composition-sheet .sales-pos-price-list-compact > [data-testid='price-list-menu'] {
+  width: 100%;
+}
+
+.sales-pos-cart-composition.sales-pos-cart-composition-sheet .sales-pos-charge {
+  min-width: 9rem;
+}
+
+.sales-pos-cart-composition .sales-pos-price-list-compact [data-slot='base'] {
+  min-height: var(--hf-control-height);
 }
 
 /* ── Body: the only scrolling region ─────────────────────────────────────── */
@@ -112,7 +194,7 @@
 .sales-pos-cart-panel.sales-pos-cart-composition .sales-pos-cart-body {
   flex: 1 1 auto;
   min-height: 0;
-  padding-inline: 1.25rem;
+  padding: 0;
   padding-block: 0;
 }
 
@@ -122,165 +204,313 @@
   padding-block: 2rem;
 }
 
-/* ── Rows: dividers, not nested rounded cards ────────────────────────────── */
+/* ── Compact line (48 px) ────────────────────────────────────────────────── */
 
-.sales-pos-cart-composition .sales-pos-cart-row {
+.sales-pos-cart-composition .sales-pos-cart-row.sales-pos-line {
+  margin: 0;
   margin-inline: 0;
-  padding: 1rem 0;
+  padding: 0;
   border: 0;
   border-bottom: 1px solid var(--hf-border);
   border-radius: 0;
 }
 
-.sales-pos-cart-composition .sales-pos-cart-row .sales-pos-cart-row-media {
-  width: 3rem;
-  height: 3rem;
-  border-color: var(--hf-border);
+.sales-pos-cart-composition .sales-pos-line-main {
+  position: relative;
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: calc(3rem - 1px); /* + the 1px divider = a 48px line */
+  padding: 0.25rem 0.75rem;
+}
+
+.sales-pos-cart-composition .sales-pos-line:hover .sales-pos-line-main {
+  background-color: color-mix(in srgb, var(--hf-active-soft) 55%, var(--hf-surface));
+}
+
+.sales-pos-cart-composition .sales-pos-line-qty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 1.75rem;
+  border: 1px solid var(--hf-border);
   border-radius: var(--hf-radius-control);
-  background-color: var(--hf-surface-muted);
+  background-color: var(--hf-page);
+  color: var(--hf-heading);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
-.sales-pos-cart-composition-sheet .sales-pos-cart-row .sales-pos-cart-row-media {
-  width: 3.5rem;
-  height: 3.5rem;
-}
-
-.sales-pos-cart-composition .sales-pos-cart-row-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.5rem;
+.sales-pos-cart-composition .sales-pos-line-body {
+  display: grid;
   min-width: 0;
+  line-height: 1.3;
 }
 
-/* 0-3-0: outranks the workspace adapter's 0-2-0 row-name size in either order. */
-.sales-pos-cart-panel.sales-pos-cart-composition .sales-pos-cart-row-name {
-  font-size: 0.875rem;
+/* The toggle stretches over the whole line (the line is one big button);
+ * interactive badge controls sit above it. */
+.sales-pos-cart-composition .sales-pos-line-toggle {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+  color: currentColor;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sales-pos-cart-composition .sales-pos-line-toggle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.sales-pos-cart-composition .sales-pos-line-toggle:focus-visible {
+  outline-style: none;
+}
+
+.sales-pos-cart-composition .sales-pos-line-toggle:focus-visible::after {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: -2px;
+}
+
+/* 0-3-0: outranks the workspace adapter's 0-2-0 row-name size. */
+.sales-pos-cart-panel.sales-pos-cart-composition .sales-pos-line-name {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.8125rem;
   font-weight: 600;
   color: var(--hf-heading);
 }
 
-.sales-pos-cart-composition .sales-pos-cart-row-detail {
-  margin-top: 0.125rem;
-  font-size: 0.75rem;
-  color: var(--hf-muted);
-}
-
-.sales-pos-cart-composition .sales-pos-cart-row-unit {
+.sales-pos-cart-composition .sales-pos-line-meta {
   display: flex;
   align-items: center;
   gap: 0.375rem;
-  margin: 0.5rem 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   font-size: 0.75rem;
   color: var(--hf-muted);
 }
 
-.sales-pos-cart-composition .sales-pos-cart-row-unit-current {
-  font-weight: 600;
-  color: var(--hf-ink);
-}
-
-.sales-pos-cart-composition .sales-pos-cart-row-qty {
-  display: flex;
+.sales-pos-cart-composition .sales-pos-line-unit {
+  display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
+  gap: 0.25rem;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
-.sales-pos-cart-composition .sales-pos-cart-row-qty button {
-  min-height: var(--hf-control-height);
-  border-radius: var(--hf-radius-control);
+.sales-pos-cart-composition .sales-pos-line-variant {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* v0's compact stepper: the quantity control keeps its own width instead of
- * stretching across the row, so the line total reads on the same line. */
-.sales-pos-cart-composition .sales-pos-cart-row-qty > :first-child {
-  flex: 0 0 auto;
-  width: 7.5rem;
+.sales-pos-cart-composition .sales-pos-line-pet {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+}
+
+/* Line badges keep their StatusBadge look (T4c redoes them); they stay on the
+ * meta line and above the stretched toggle so the promo ✕ and tooltips work. */
+.sales-pos-cart-composition .sales-pos-line-badges {
+  position: relative;
+  z-index: 1;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.sales-pos-cart-composition .sales-pos-line-above {
+  position: relative;
+  z-index: 1;
+}
+
+.sales-pos-cart-composition .sales-pos-line-total {
+  display: grid;
+  justify-items: end;
+  line-height: 1.25;
+}
+
+.sales-pos-cart-composition .sales-pos-line-total s {
+  font-size: 0.75rem;
+  color: var(--hf-muted);
 }
 
 .sales-pos-cart-composition .sales-pos-cart-row-line {
-  margin-left: auto;
-  font-size: 0.9375rem;
-  font-weight: 700;
+  font-size: 0.875rem;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--hf-heading);
+  color: var(--hf-ink);
 }
 
-/* ── Customer context: divider band, not another rounded card ────────────── */
+/* ── Open line: in-place detail ──────────────────────────────────────────── */
 
-.sales-pos-cart-composition .sales-pos-cart-footer .sales-pos-customer-summary {
-  margin-inline: 1.25rem;
-  padding: 0.75rem 0;
+.sales-pos-cart-composition .sales-pos-line.sales-pos-line-open {
+  background-color: var(--hf-active-soft);
+}
+
+.sales-pos-cart-composition .sales-pos-line-open .sales-pos-line-main {
+  box-shadow: inset 3px 0 0 var(--hf-active);
+}
+
+.sales-pos-cart-composition .sales-pos-line-open:hover .sales-pos-line-main {
   background-color: transparent;
-  border-radius: 0;
-  border-block: 1px solid var(--hf-border);
 }
 
-/* ── Toolbar, totals and the full-width charge action ────────────────────── */
-
-/* S11: dividers inside the cart are either the full-bleed heading/price-list
- * bands or rules inset to the 20px content edge — never a mix that steps in
- * and out. The sale options now sit in the heading (no extra full-bleed row)
- * and the totals rely on the customer band's inset bottom rule. The 0-3-0
- * selectors outrank the workspace adapter's 0-2-0 `border-top` in either
- * stylesheet order. */
-.sales-pos-cart-panel.sales-pos-cart-composition .sales-pos-cart-toolbar {
-  padding: 0;
-  border-top: none;
+.sales-pos-cart-composition .sales-pos-line-detail {
+  display: grid;
+  gap: 0.625rem;
+  padding: 0.25rem 0.75rem 0.75rem 3.375rem;
 }
 
-.sales-pos-cart-panel.sales-pos-cart-composition .sales-pos-cart-toolbar button {
-  min-width: var(--hf-control-height);
+.sales-pos-cart-composition .sales-pos-line-field {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.sales-pos-cart-composition .sales-pos-line-label {
+  width: 4.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--hf-muted);
+}
+
+.sales-pos-cart-composition .sales-pos-line-stepper {
+  width: 8.5rem;
+}
+
+.sales-pos-cart-composition .sales-pos-line-stepper input {
   min-height: var(--hf-control-height);
-  justify-content: center;
+  background-color: var(--hf-field);
 }
+
+.sales-pos-cart-composition .sales-pos-line-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.sales-pos-cart-composition .sales-pos-line-actions button {
+  min-height: 2.25rem;
+  background-color: var(--hf-surface);
+}
+
+/* Phone sheet: the same line, 56 px, and 44 px targets (board 08). */
+.sales-pos-cart-composition .sales-pos-line-sheet .sales-pos-line-main {
+  grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+  min-height: calc(3.5rem - 1px); /* + divider = 56px */
+  padding-inline: 1rem;
+}
+
+.sales-pos-cart-composition .sales-pos-line-sheet .sales-pos-line-qty {
+  width: 2.25rem;
+  height: 2rem;
+}
+
+.sales-pos-cart-panel.sales-pos-cart-composition .sales-pos-line-sheet .sales-pos-line-name {
+  font-size: 0.875rem;
+}
+
+.sales-pos-cart-composition .sales-pos-line-sheet .sales-pos-line-detail {
+  padding-left: 1rem;
+}
+
+.sales-pos-cart-composition .sales-pos-line-sheet .sales-pos-line-actions button {
+  min-height: var(--hf-control-height);
+}
+
+/* ── Totals and the pay bar, pinned ──────────────────────────────────────── */
 
 .sales-pos-cart-panel.sales-pos-cart-composition .sales-pos-totals {
-  padding: 0.75rem 1.25rem 1.25rem;
-  border-top: none;
+  display: grid;
+  /* minmax(0, 1fr): a long promotion title truncates instead of widening the column. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0.5rem 1rem 0.75rem;
+  border-top: 1px solid var(--hf-border);
 }
 
-.sales-pos-cart-composition .sales-pos-totals-summary {
+.sales-pos-cart-composition .sales-pos-totals-row {
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  margin-bottom: 0.75rem;
-}
-
-.sales-pos-cart-composition .sales-pos-summary-clear {
-  min-height: var(--hf-control-height);
-  border-radius: var(--hf-radius-control);
+  min-height: 1.5rem;
+  font-size: 0.8125rem;
 }
 
 .sales-pos-cart-composition .sales-pos-totals-count {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   color: var(--hf-muted);
 }
 
+.sales-pos-cart-composition .sales-pos-totals-discount {
+  font-weight: 600;
+  color: var(--hf-success);
+}
+
+.sales-pos-cart-composition .sales-pos-totals-order-promo {
+  min-height: 1.75rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--hf-success);
+}
+
+.sales-pos-cart-composition .sales-pos-totals-order-promo button {
+  width: 1.75rem;
+  height: 1.75rem;
+  justify-content: center;
+}
+
+.sales-pos-cart-composition .sales-pos-paybar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-top: 0.375rem;
+}
+
+.sales-pos-cart-composition .sales-pos-paybar-total {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.2;
+}
+
 .sales-pos-cart-composition .sales-pos-totals-label {
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
   color: var(--hf-muted);
 }
 
-.sales-pos-cart-composition .sales-pos-totals-currency {
-  margin-top: 0.125rem;
-  font-size: 0.75rem;
-  color: var(--hf-muted);
+.sales-pos-cart-composition .sales-pos-total-amount {
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--hf-heading);
 }
 
-.sales-pos-cart-composition .sales-pos-total-amount {
-  font-size: 1.6875rem;
-  letter-spacing: -1px;
-  color: var(--hf-heading);
+.sales-pos-cart-composition .sales-pos-charge {
+  flex: 0 0 auto;
+  min-width: 10.5rem;
 }
 
 .sales-pos-cart-composition .sales-pos-charge-button {
   width: 100%;
-  min-height: var(--hf-control-height);
+  min-height: 3rem;
   font-size: 1rem;
 }

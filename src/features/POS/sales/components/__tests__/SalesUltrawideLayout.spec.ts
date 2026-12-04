@@ -219,141 +219,143 @@ function gapAt(widthPx: number): number {
   return lengthToPx(value ?? '') ?? 16
 }
 
-// ── U1 — the accepted bounded, centered v0 workspace (not full-bleed) ────────
+// ── U1 — T4a: the workspace is full width and full height (no bound) ────────
+//
+// Owner S1 (pos-sale-ux-redesign): «en ultrawide lo único que se ve mejor es el
+// espacio, pero no debería ser así». The bounded, centred 1900px column (and the
+// heading + draft strip inside it) is retired: the panes run edge to edge, the
+// open-sale tabs live in the dashboard top bar, and extra width becomes catalog
+// columns — never gutters.
 
-describe('U1 — the ultrawide workspace is bounded and centered', () => {
-  it('bounds and centers the two-pane composition instead of stretching it edge to edge', () => {
+describe('U1 — the ultrawide workspace runs edge to edge (T4a)', () => {
+  it('drops the 1900px bound and the centring margins in both compositions', () => {
     expect(css.length).toBeGreaterThan(0)
-    const maxWidth = valueAt('.sales-pos-workspace .sales-pos-split', 'max-width', 3440)
-    expect(maxWidth, 'the workspace needs the accepted bounded v0 max-width').toBe(`${RAIL_WIDTH_PX / 16}rem`)
-    expect(valueAt('.sales-pos-workspace .sales-pos-split', 'margin-inline', 3440)).toBe('auto')
+    expect(valueAt('.sales-pos-workspace .sales-pos-split', 'max-width', 3440)).toBe('none')
+    expect(valueAt('.sales-pos-workspace .sales-pos-split', 'margin-inline', 3440)).toMatch(/^0(px)?$/)
     expect(valueAt('.sales-pos-workspace .sales-pos-split', 'width', 3440)).toBe('100%')
+    expect(RAIL_WIDTH_PX).toBe(1900) // the retired bound
 
-    // SalesView must actually carry the hook in BOTH compositions (loaded +
-    // loading skeleton); one branch alone would leave loading full-bleed.
+    // SalesView still carries the hook in BOTH compositions (loaded + loading).
     const occurrences = view.match(/sales-pos-split/g) ?? []
-    expect(occurrences.length, 'both the loaded and the loading composition are bounded').toBeGreaterThanOrEqual(
+    expect(occurrences.length).toBeGreaterThanOrEqual(
       2,
     )
   })
 
-  it('keeps the draft strip inside the same bounded column', () => {
-    const maxWidth = valueAt('.sales-pos-workspace .sales-pos-draft-strip', 'max-width', 3440)
-    expect(maxWidth).toBe(`${RAIL_WIDTH_PX / 16}rem`)
-    expect(valueAt('.sales-pos-workspace .sales-pos-draft-strip', 'margin-inline', 3440)).toBe('auto')
+  it('moves the open-sale tabs to the dashboard top bar instead of a bounded strip', () => {
+    expect(valueAt('.sales-pos-workspace .sales-pos-draft-strip', 'max-width', 3440)).toBeNull()
+    expect(view).toContain('<Teleport :to="navbarSlot"')
+    expect(view.indexOf('<Teleport :to="navbarSlot"')).toBeLessThan(view.indexOf('<SalesTabsStrip'))
   })
 
-  it('bounds the accepted heading and places it before the draft strip', () => {
-    // S8: the `Nueva venta` heading shares the same bounded,
-    // centered column and precedes the draft strip in the view markup.
-    expect(valueAt('.sales-pos-workspace .sales-pos-workspace-header', 'max-width', 3440)).toBe(
-      `${RAIL_WIDTH_PX / 16}rem`,
-    )
-    expect(valueAt('.sales-pos-workspace .sales-pos-workspace-header', 'margin-inline', 3440)).toBe(
-      'auto',
-    )
-    const headerIndex = view.indexOf('sales-pos-workspace-header')
-    expect(headerIndex).toBeGreaterThan(-1)
-    expect(headerIndex).toBeLessThan(view.indexOf('<SalesTabsStrip'))
+  it('has no visible page title (one screen-reader h1 only)', () => {
+    expect(view).not.toContain('sales-pos-workspace-header')
+    expect(view).toContain('<h1 class="sr-only">Nueva venta</h1>')
+    expect(valueAt('.sales-pos-workspace .sales-pos-workspace-header', 'max-width', 3440)).toBeNull()
   })
 })
 
-// ── U2 — the cart rail stays a bounded, readable column ─────────────────────
+// ── U2 — the cart is a full-height column of fixed steps ────────────────────
 
-describe('U2 — the cart rail is bounded, never viewport-proportional', () => {
-  it('uses the reference 388px / 420px columns and a padding-free wrapper', () => {
+describe('U2 — the cart column is bounded, never viewport-proportional', () => {
+  it('uses 420 / 460 / 500px steps and lets the catalog pane own the inner edge', () => {
     const widths = stepsOf('.sales-pos-workspace .sales-pos-cart-pane', 'width')
-    expect(widths.length).toBeGreaterThanOrEqual(2)
     for (const step of widths) {
       expect(step.value, `rail step ${step.value} must be rem-based`).toMatch(/^[\d.]+rem$/)
     }
-
-    // S8: exactly two bounded steps — the reference's ordinary desktop cart
-    // column from `lg`, and its wider column from 1500px.
     expect(widths.map((step) => [step.minWidthPx, step.value])).toEqual([
-      [1024, '24.25rem'],
-      [1500, '26.25rem'],
+      [1024, '26.25rem'],
+      [1500, '28.75rem'],
+      [1900, '31.25rem'],
     ])
 
-    // The pane is a NEUTRAL wrapper, so the visible cart surface equals the
-    // pane width: 388px ordinary desktop, 420px from 1500px.
-    expect(railWidthAt(1024)).toBe(388)
-    expect(railWidthAt(1440)).toBe(388)
-    expect(railWidthAt(1920)).toBe(420)
-    expect(railWidthAt(3440)).toBe(420)
+    expect(railWidthAt(1024)).toBe(420)
+    expect(railWidthAt(1440)).toBe(420)
+    expect(railWidthAt(1920)).toBe(500)
+    expect(railWidthAt(3440)).toBe(500)
     expect(railWidthAt(3440)).toBeGreaterThanOrEqual(railWidthAt(1024))
-    expect(railWidthAt(3440)).toBeLessThanOrEqual(448)
 
-    // No padded wrapper can masquerade as the cart surface.
-    expect(valueAt('.sales-pos-workspace .sales-pos-cart-pane', 'padding', 1440)).toMatch(
-      /^0(px)?$/,
-    )
-    expect(valueAt('.sales-pos-workspace .sales-pos-catalog-pane', 'padding', 1440)).toMatch(
-      /^0(px)?$/,
-    )
+    // The cart pane is padding-free; the catalog pane carries the 16px inner edge.
+    expect(valueAt('.sales-pos-workspace .sales-pos-cart-pane', 'padding', 1440)).toMatch(/^0(px)?$/)
+    expect(valueAt('.sales-pos-workspace .sales-pos-catalog-pane', 'padding', 1440)).toBe('1rem 1rem 0px')
   })
 
-  it('leaves the cart surface to the cart panel (no wrapper border/rounding)', () => {
+  it('leaves the cart surface to the pane edge and the cart panel (no wrapper border/rounding)', () => {
     const shell =
       '.sales-pos-workspace .sales-pos-cart-pane > .sales-entry-panel.sales-pos-cart-shell'
     expect(valueAt(shell, 'background-color', 1440)).toBe('transparent')
     expect(valueAt(shell, 'border-style', 1440)).toBe('none')
     expect(valueAt(shell, 'border-width', 1440)).toMatch(/^0(px)?$/)
     expect(valueAt(shell, 'border-radius', 1440)).toMatch(/^0(px)?$/)
-    // The protected caller hook stays on the wrapper in the view markup.
     expect(view).toContain('sales-entry-panel sales-pos-cart-shell')
+    // T4a: the pane itself is the full-height column with one left hairline.
+    expect(valueAt('.sales-pos-workspace .sales-pos-cart-pane', 'height', 1440)).toBe('100%')
+    expect(valueAt('.sales-pos-workspace .sales-pos-cart-pane', 'border-left', 1440)).toContain('var(--hf-border)')
   })
 
-  it('lets the catalog take the remaining bounded width', () => {
+  it('lets the catalog take all the remaining width', () => {
     const flex = valueAt('.sales-pos-workspace .sales-pos-catalog-pane', 'flex', 1440)
-    expect(flex, 'the catalog pane must flex to fill the bounded workspace').toMatch(/^1\s/)
+    expect(flex).toMatch(/^1\s/)
     expect(valueAt('.sales-pos-workspace .sales-pos-catalog-pane', 'min-width', 1440)).toMatch(/^0(px)?$/)
   })
 })
 
-// ── U3 — the responsive grid is monotonic and the cards stay bounded ────────
+// ── U3 — the responsive grid is monotonic and spends width on columns ───────
 
-describe('U3 — catalog columns never step backwards and cards stay bounded', () => {
+/** T4a: from lg the owned grid is `repeat(auto-fill, minmax(11.5rem, 1fr))`. */
+const MIN_TILE_PX = 184
+
+/** Sidebar width the POS screen shows: the icon rail (76px) below 1600px, the general 256px from 1600. */
+function sidebarAt(widthPx: number): number {
+  if (widthPx < 1024) return 0
+  return widthPx < 1600 ? 76 : 256
+}
+
+function catalogWidthAt(widthPx: number): number {
+  return widthPx - sidebarAt(widthPx) - railWidthAt(widthPx) - 32 // catalog pane 16 + 16
+}
+
+function autoFillColumns(widthPx: number): number {
+  const gap = gapAt(widthPx)
+  return Math.max(1, Math.floor((catalogWidthAt(widthPx) + gap) / (MIN_TILE_PX + gap)))
+}
+
+function columnsAt(widthPx: number): number | null {
+  const owned = ownedSteps.filter((step) => step.minWidthPx <= widthPx)
+  const value = owned.length ? owned[owned.length - 1]!.value : null
+  if (value?.includes('auto-fill')) return autoFillColumns(widthPx)
+  return resolvedColumns(widthPx)
+}
+
+describe('U3 — catalog columns never step backwards and fill the width', () => {
   it('shares the same responsive column contract between skeleton and results', () => {
-    // Both grids are governed by the owned boundary; the shared defaults that
-    // quotations still consume stay byte-identical.
     expect(resultsSource).toContain('sales-pos-product-grid')
     expect(sharedSteps.map((step) => step.columns)).toEqual([1, 3, 4, 4])
+    expect(ownedSteps.map((step) => [step.minWidthPx, step.value])).toEqual([
+      [640, 'repeat(3, minmax(0, 1fr))'],
+      [1024, 'repeat(auto-fill, minmax(11.5rem, 1fr))'],
+    ])
   })
 
-  it('never renders fewer columns at a larger viewport width', () => {
-    const expected: Array<[number, number]> = [
-      [375, 1],
-      [640, 3],
-      [768, 3],
-      [900, 3],
-      [1024, 2],
-      [1216, 3],
-      [1280, 3],
-      [1440, 3],
-      [1536, 3],
-      [1792, 3],
-      [1920, 3],
-      [2560, 3],
-      [3440, 3],
-    ]
-    for (const [width, columns] of expected) {
-      expect(resolvedColumns(width), `columns at ${width}px`).toBe(columns)
+  it('gives wider screens more columns (4 at 1366, 13 at 3440)', () => {
+    expect(columnsAt(375)).toBe(1)
+    expect(columnsAt(768)).toBe(3)
+    expect(columnsAt(1366)).toBe(4)
+    expect(columnsAt(1920)).toBe(5)
+    expect(columnsAt(3440)).toBe(13)
+    let previous = 0
+    for (const width of [1600, 1792, 1920, 2560, 3440]) {
+      const columns = columnsAt(width) ?? 0
+      expect(columns).toBeGreaterThanOrEqual(previous)
+      previous = columns
     }
-    // S8: the visible cart (not the viewport) drives the two-column band, and
-    // the desktop grid never grows past the reference's three columns.
-    expect(resolvedColumns(3440)).toBe(3)
   })
 
-  it('keeps every desktop/ultrawide product card inside a bounded band', () => {
-    // Bounded workspace content = min(width, 1900) - split gutters (32+32) -
-    // pane gap (24) - visible cart rail - results padding (20+20).
+  it('keeps every desktop/ultrawide product card between 184 and 460px', () => {
     for (const width of [1024, 1216, 1440, 1536, 1792, 1920, 2560, 3440]) {
-      const columns = resolvedColumns(width) ?? 1
-      const rail = railWidthAt(width)
-      const content = Math.min(width, RAIL_WIDTH_PX) - 64 - 24 - rail - 40
-      const card = (content - (columns - 1) * gapAt(width)) / columns
-      expect(card, `card width at ${width}px`).toBeGreaterThanOrEqual(180)
+      const columns = columnsAt(width) ?? 1
+      const card = (catalogWidthAt(width) - (columns - 1) * gapAt(width)) / columns
+      expect(card).toBeGreaterThanOrEqual(MIN_TILE_PX)
       expect(card, `card width at ${width}px`).toBeLessThanOrEqual(460)
     }
   })

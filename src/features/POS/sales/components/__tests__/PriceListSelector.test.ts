@@ -242,3 +242,22 @@ describe('PriceListSelector — optional portalClass opt-in', () => {
     expect(primaryInput.attributes('disabled')).toBeDefined()
   })
 })
+// T4a (pos-sale-ux-redesign S5): the POS cart header is one row, so the sale
+// opts into a compact selector; every other caller keeps the previous one.
+describe('PriceListSelector — compact (POS one-row cart header)', () => {
+  it('hides the «Lista:» caption visually and names the field with the active list', () => {
+    const draft = makeDraft({ globalPriceListId: 'list-mayoreo' })
+    const wrapper = mountSelector({ activeDraft: draft, compact: true }, { preSeedLists: sampleLists })
+
+    expect(wrapper.get('[data-testid="price-list-active-label"]').classes()).toContain('sr-only')
+    expect(wrapper.get('[data-testid="price-list-selector"]').classes()).toContain('sales-pos-price-list-compact')
+    expect(wrapper.html()).toContain('aria-label="Lista de precios: MAYOREO"')
+  })
+
+  it('keeps the previous presentation without the prop', () => {
+    const wrapper = mountSelector({}, { preSeedLists: sampleLists })
+
+    expect(wrapper.get('[data-testid="price-list-active-label"]').classes()).not.toContain('sr-only')
+    expect(wrapper.html()).not.toContain('Lista de precios:')
+  })
+})

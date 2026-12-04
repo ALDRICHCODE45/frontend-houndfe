@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { AxiosError } from 'axios'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useRouter } from 'vue-router'
 import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import { useSalesDrafts } from '../composables/useSalesDrafts'
+import { useSaleTabLabels } from '../composables/useSaleTabLabels'
+import { SHELL_NAVBAR_SLOT_KEY } from '@/app/layouts/shellNavbarSlot'
 import { useApplicablePromotions } from '../composables/useApplicablePromotions'
 import { saleApi } from '../api/sale.api'
 import ProductSearchPanel from '../components/ProductSearchPanel.vue'
@@ -30,6 +32,7 @@ import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import AppResponsiveDrawer from '@/core/shared/components/AppResponsiveDrawer.vue'
 import '../styles/sales-entry-visual.css' // T3: feature-owned Sales-entry presentation boundary.
 import '../styles/sales-pos-workspace.css' // T2: workspace/catalog/cart composition boundary.
+import '../styles/sales-pos-topbar.css' // T4a: open-sale tabs in the dashboard top bar.
 import type {
   ApplyItemDiscountPayload,
   ApplyGlobalDiscountPayload,
@@ -90,6 +93,10 @@ const queryClient = useQueryClient()
 const tenantId = useSafeTenantId()
 const router = useRouter()
 
+// T4a (S1): the open-sale tabs go to the dashboard top bar when the layout lends
+// its slot; without it (tests, other layouts) they stay at the top of the view.
+const navbarSlot = inject(SHELL_NAVBAR_SLOT_KEY, ref<HTMLElement | null>(null))
+
 const {
   drafts,
   activeDraft,
@@ -126,6 +133,17 @@ const {
   // PriceListSelector (after the confirm-gate for non-empty carts).
   setPriceList,
 } = useSalesDrafts()
+
+// T4a (audit #2): stable tab names — the customer, otherwise «Venta N» given once.
+const tabLabels = useSaleTabLabels(drafts, tenantId)
+// The tabs keep their creation order too: the drafts list does not come back in
+// a fixed order, so after a reload the tabs used to change places.
+const tabDrafts = computed(() =>
+  [...drafts.value].sort((a, b) => {
+    const diff = Date.parse(a.createdAt) - Date.parse(b.createdAt)
+    return Number.isFinite(diff) && diff !== 0 ? diff : a.id.localeCompare(b.id)
+  }),
+)
 
 // promotions-in-sale C.4: applicable-promo list for the active draft.
 // Adapts to MaybeRefOrGetter via toValue inside the composable, so passing
@@ -362,12 +380,6 @@ const { pets: customerPets, canReadPets, setLinePet } = useDraftLinePets(
   activeDraftId,
   () => activeDraft.value?.customer?.id ?? null,
 )
-
-// 14a.1 (sales-screen-redesign — R6): template ref to ProductSearchPanel so
-// the global Ctrl+K / ⌘K shortcut can request focus on its UInput.
-const productSearchPanelRef = ref<{
-  searchInputRef?: { focus?: () => void } | HTMLInputElement | null
-} | null>(null)
 
 // ── Lifecycle ─────────────────────────────────────────────────────────────────
 
@@ -677,6 +689,82 @@ async function handleCloseTab(saleId: string) {
   }
 }
 
+// ── T4a (audit #2): closing a sale tab with content asks first ─────────────
+// An empty sale closes at once. A sale with products, a customer or an order
+// opens a dialog that says what is lost and offers three ways out: discard
+// (danger), save it as a quotation (when allowed and it has products) or keep it.
+const closeDialogSaleId = ref<string | null>(null)
+const closeDialogOpen = computed({
+  get: () => closeDialogSaleId.value !== null,
+  set: (open: boolean) => {
+    if (!open) closeDialogSaleId.value = null
+  },
+})
+const closeDialogDraft = computed(
+  () => drafts.value.find((draft) => draft.id === closeDialogSaleId.value) ?? null,
+)
+
+function draftCustomerName(draft: Sale): string {
+  const customer = draft.customer
+  return customer ? [customer.firstName, customer.lastName ?? ''].join(' ').trim() : ''
+}
+
+function hasSaleContent(draft: Sale): boolean {
+  return draft.items.length > 0 || !!draft.customer || !!draft.deliveryMethod
+}
+
+const closeDialogTitle = computed(() => {
+  const draft = closeDialogDraft.value
+  if (!draft) return 'Cerrar venta'
+  const customer = draftCustomerName(draft)
+  return customer ? `¿Cerrar la venta de ${customer}?` : `¿Cerrar ${tabLabels.value[draft.id] ?? 'la venta'}?`
+})
+
+const closeDialogDescription = computed(() => {
+  const draft = closeDialogDraft.value
+  if (!draft) return ''
+  const parts: string[] = []
+  const count = draft.items.length
+  if (count > 0) {
+    parts.push(
+      `${count} ${count === 1 ? 'producto' : 'productos'} (${formatCents(draft.totalCents ?? 0)})`,
+    )
+  }
+  const customer = draftCustomerName(draft)
+  if (customer && count > 0) parts.push(`el cliente ${customer}`)
+  if (draft.deliveryMethod) parts.push('un pedido sin cobrar')
+  const content = parts.length > 0 ? `Tiene ${parts.join(', ')}.` : `Tiene asignado al cliente ${customer}.`
+  return `${content} Si la cierras se descarta y no se puede recuperar.`
+})
+
+const canQuoteClosingSale = computed(
+  () => canConvertToQuotation.value && (closeDialogDraft.value?.items.length ?? 0) > 0,
+)
+
+function requestCloseTab(saleId: string) {
+  const draft = drafts.value.find((d) => d.id === saleId)
+  if (!draft || !hasSaleContent(draft)) {
+    void handleCloseTab(saleId)
+    return
+  }
+  closeDialogSaleId.value = saleId
+}
+
+function confirmDiscardClosingSale() {
+  const saleId = closeDialogSaleId.value
+  closeDialogSaleId.value = null
+  if (saleId) void handleCloseTab(saleId)
+}
+
+function quoteClosingSale() {
+  const draft = closeDialogDraft.value
+  closeDialogSaleId.value = null
+  if (!draft || !canConvertToQuotation.value || draft.items.length === 0) return
+  quotationDialogSaleId.value = draft.id
+  quotationDialogItemCount.value = draft.items.length
+  quotationDialogOpen.value = true
+}
+
 async function handleCreateTab() {
   try {
     await openNewTab()
@@ -904,34 +992,14 @@ function handleF8(event: KeyboardEvent) {
   openPaymentModal()
 }
 
-// 14a.1 (sales-screen-redesign — R6): global Ctrl+K / ⌘K keyboard shortcut
-// focuses the product search input. Accepts EITHER ctrlKey OR metaKey so
-// that the seller can use whichever modifier matches their platform;
-// isMac gates the visible `⌘` vs `Ctrl` label in ProductSearchPanel
-// (preserved as-is — see ProductSearchPanel.vue).
-function handleSearchShortcut(event: KeyboardEvent) {
-  if (event.key.toLowerCase() !== 'k') return
-  if (!event.ctrlKey && !event.metaKey) return
-  event.preventDefault()
-  // Production: defineExpose({ searchInputRef }) on a <script setup> child
-  // returns the Vue ref, so `.value` is the HTMLInputElement. Tests may
-  // expose a plain `{ focus }` object — handle both shapes uniformly.
-  const exposed = productSearchPanelRef.value?.searchInputRef
-  if (!exposed) return
-  const input = (exposed as { value?: unknown }).value ?? exposed
-  if (input && typeof (input as { focus?: () => void }).focus === 'function') {
-    ;(input as { focus: () => void }).focus()
-  }
-}
-
+// T4a / owner S7: the page Ctrl K → product-search shortcut is gone (the global
+// page palette owned Ctrl K, so it never worked: «si no sirve hay que quitarlo»).
 onMounted(() => {
   window.addEventListener('keydown', handleF8)
-  window.addEventListener('keydown', handleSearchShortcut)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleF8)
-  window.removeEventListener('keydown', handleSearchShortcut)
 })
 
 function handleSwitchTab(saleId: string) {
@@ -1059,7 +1127,10 @@ async function handleChangePriceList(globalPriceListId: string | null) {
 </script>
 
 <template>
-  <div class="h-full flex bg-default hf-theme hf-ui sales-entry-visual sales-pos-workspace">
+  <div
+    class="h-full flex bg-default hf-theme hf-ui sales-entry-visual sales-pos-workspace"
+    :class="{ 'sales-pos-order-page': orderModeActive && isMobileViewport }"
+  >
     <!-- Loading skeleton.
          S6: the loading composition mirrors the loaded geometry — the same
          bounded, centered `.sales-pos-split` row, the same pane hooks (so the
@@ -1169,27 +1240,32 @@ async function handleChangePriceList(globalPriceListId: string | null) {
       v-else
       class="h-full w-full flex flex-col bg-(--hf-page) sales-entry-page"
     >
-      <!-- S8 (fidelity): the accepted v0 workspace heading sits on the page
-           canvas BEFORE the draft strip: the title and one short subtitle, no
-           eyebrow (Page header pattern); the draft strip, Caja binding and every
-           shortcut/navigation contract below are untouched. -->
-      <header class="shrink-0 sales-pos-workspace-header">
-        <div class="min-w-0">
-          <h1 class="sales-pos-workspace-title">Nueva venta</h1>
-        </div>
-      </header>
+      <!-- T4a (S1, board 01 · A): no visible page title — the screen gives its
+           height to the work. The page keeps one (screen-reader) h1. -->
+      <h1 class="sr-only">Nueva venta</h1>
 
-      <!-- View-level tab strip. The ActiveSalePanel instances below no
-           longer render their own strip — they were double-mounted and
-           could desync on rapid tab switches. -->
-      <SalesTabsStrip
-        class="shrink-0"
-        :drafts="drafts"
-        :active-tab-id="activeTabId"
-        @switch="handleSwitchTab"
-        @close="handleCloseTab"
-        @create="handleCreateTab"
-      />
+      <!-- View-level tab strip (single source of truth for both cart
+           instances). T4a: it lives in the dashboard top bar when the layout
+           lends its slot; phones get the «Ventas abiertas» switcher. Closing
+           a sale with content asks first (requestCloseTab). -->
+      <Teleport :to="navbarSlot" :disabled="!navbarSlot">
+        <div
+          class="hf-theme hf-ui sales-pos-topbar"
+          :class="{ 'sales-pos-topbar-inline': !navbarSlot }"
+          data-testid="sales-topbar"
+        >
+          <SalesTabsStrip
+            :drafts="tabDrafts"
+            :active-tab-id="activeTabId"
+            :labels="tabLabels"
+            :variant="isMobileViewport ? 'switcher' : 'tabs'"
+            :portal-class="ENTRY_PORTAL_CLASS"
+            @switch="handleSwitchTab"
+            @close="requestCloseTab"
+            @create="handleCreateTab"
+          />
+        </div>
+      </Teleport>
 
       <div class="flex-1 flex flex-col lg:flex-row w-full min-h-0 sales-pos-split">
         <!-- Left panel: Product catalog (60% lg, 75% xl, full-width on mobile). -->
@@ -1199,7 +1275,6 @@ async function handleChangePriceList(globalPriceListId: string | null) {
           <div class="h-full sales-entry-panel sales-pos-catalog-shell">
             <ProductSearchPanel
               v-show="!orderModeActive"
-              ref="productSearchPanelRef"
               class="sales-entry-product-search sales-pos-catalog"
               :portal-class="ENTRY_PORTAL_CLASS"
               @add-product="handleAddProduct"
@@ -1328,7 +1403,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
           v-if="isMobileViewport"
           :open="cartDrawerOpen"
           title="Carrito"
-          :description="`${activeDraftItemsCount} ${activeDraftItemsCount === 1 ? 'artículo' : 'artículos'} · ${formatCents(activeDraftTotalCents)}`"
+          :description="`${activeDraftItemsCount} ${activeDraftItemsCount === 1 ? 'producto' : 'productos'} · ${formatCents(activeDraftTotalCents)}`"
           close-aria-label="Cerrar carrito"
           mobile-body-class="overflow-hidden"
           data-testid="mobile-cart-drawer"
@@ -1341,7 +1416,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
               <span class="text-base font-semibold leading-tight text-highlighted">Carrito</span>
               <span class="text-xs tabular-nums text-muted">
                 {{ activeDraftItemsCount }}
-                {{ activeDraftItemsCount === 1 ? 'artículo' : 'artículos' }} ·
+                {{ activeDraftItemsCount === 1 ? 'producto' : 'productos' }} ·
                 {{ formatCents(activeDraftTotalCents) }}
               </span>
             </div>
@@ -1457,6 +1532,55 @@ async function handleChangePriceList(globalPriceListId: string | null) {
       @converted="(result) => void handleQuotationCreated(result)"
       @open-quotation="openQuotation"
     />
+
+    <!-- T4a (audit #2, board 08): closing a sale with content. -->
+    <UModal
+      v-model:open="closeDialogOpen"
+      :title="closeDialogTitle"
+      :description="closeDialogDescription"
+      :close="{ 'aria-label': 'Seguir con la venta', class: 'size-11 justify-center' }"
+      :ui="{ content: ENTRY_PORTAL_CLASS }"
+    >
+      <!-- The dialog keeps its accessible description; the body shows it once. -->
+      <template #description>
+        <span class="sr-only">{{ closeDialogDescription }}</span>
+      </template>
+      <template #body>
+        <div data-testid="close-sale-dialog" class="sales-pos-close-dialog">
+          <p data-testid="close-sale-description" class="text-sm text-(--hf-ink)">
+            {{ closeDialogDescription }}
+          </p>
+        </div>
+      </template>
+      <template #footer>
+        <div class="sales-pos-close-actions">
+          <UButton
+            data-testid="close-sale-keep"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-arrow-left"
+            label="Seguir con la venta"
+            @click="closeDialogOpen = false"
+          />
+          <UButton
+            v-if="canQuoteClosingSale"
+            data-testid="close-sale-quote"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-file-text"
+            label="Guardar como cotización"
+            @click="quoteClosingSale"
+          />
+          <UButton
+            data-testid="close-sale-discard"
+            color="error"
+            icon="i-lucide-trash-2"
+            label="Cerrar y descartar"
+            @click="confirmDiscardClosingSale"
+          />
+        </div>
+      </template>
+    </UModal>
 
     <!-- promotions-in-sale C.5: auto-promo veto confirmation.
          Serves BOTH the order-level `remove-order-promo` and the per-line

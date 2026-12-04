@@ -103,8 +103,12 @@ const emit = defineEmits<{
 // ── State ─────────────────────────────────────────────────────────────────────
 
 const trashConfirmOpen = ref(false)
-const closeTabConfirmOpen = ref(false)
-const tabToClose = ref<string | null>(null)
+// T4a: one open line at a time (the row toggles, the panel decides).
+const expandedItemId = ref<string | null>(null)
+
+function handleRowToggle(itemId: string, open: boolean) {
+  expandedItemId.value = open ? itemId : expandedItemId.value === itemId ? null : expandedItemId.value
+}
 const globalDiscountModalOpen = ref(false)
 // pos-price-list-tiers: confirm modal state for price-list change. Holds
 // the pending list id while the dialog is open so the confirm handler can
@@ -122,12 +126,6 @@ const hasGlobalDiscount = computed(() =>
   props.activeDraft?.items.some((item) => !!item.discountType) ?? false,
 )
 
-// Real cart context for the heading band: derived from the active draft only.
-const itemCount = computed(() => props.activeDraft?.items.length ?? 0)
-const unitCount = computed(
-  () => props.activeDraft?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0,
-)
-
 const customerFullName = computed(() => {
   const customer = props.activeDraft?.customer
   if (!customer) return ''
@@ -142,31 +140,75 @@ const customerAddressSummary = computed(() => {
     .join(', ')
 })
 
-const moreMenuItems = computed(() => {
-  if (!props.activeDraft || props.activeDraft.items.length === 0) return []
+const customerInitials = computed(() => {
+  const customer = props.activeDraft?.customer
+  if (!customer) return ''
+  return [customer.firstName, customer.lastName ?? '']
+    .map((part) => part.trim().charAt(0))
+    .join('')
+    .toUpperCase()
+})
 
-  const items: Array<{ label: string; icon: string; color?: 'error'; onSelect: () => void }> = []
+// Pets (when readable) or the address under the customer name, one short line.
+const customerSubline = computed(() => {
+  if (!props.activeDraft?.customer) return ''
+  const pets = linePets.value.map((pet) => pet.name)
+  if (pets.length > 0) {
+    const list = pets.length === 1 ? pets[0] : `${pets.slice(0, -1).join(', ')} y ${pets[pets.length - 1]}`
+    return `${pets.length === 1 ? 'Mascota' : 'Mascotas'}: ${list}`
+  }
+  return customerAddressSummary.value ?? 'Sin dirección de envío'
+})
 
-  items.push({
-    label: 'Aplicar descuento global',
+// T4a (S5): the ⋯ sale menu gathers what was spread over the heading, the grey
+// band and the totals. Confirm items end in «…»; the destructive one goes last.
+const saleMenuItems = computed(() => {
+  const empty = !props.activeDraft || props.activeDraft.items.length === 0
+  const busy = props.isMutating
+  type Item = {
+    label: string
+    icon: string
+    color?: 'error'
+    disabled?: boolean
+    onSelect: () => void
+  }
+  const main: Item[] = []
+  if (props.canConvertToQuotation) {
+    main.push({
+      label: 'Pasar a cotización…',
+      icon: 'i-lucide-file-text',
+      disabled: quotationUnavailableReason.value !== null,
+      onSelect: handleConvertToQuotation,
+    })
+  }
+  main.push({
+    label: 'Descuento a toda la venta…',
     icon: 'i-lucide-badge-percent',
+    disabled: empty || busy,
     onSelect: () => {
       globalDiscountModalOpen.value = true
     },
   })
-
   if (hasGlobalDiscount.value) {
-    items.push({
+    main.push({
       label: 'Quitar descuentos',
       icon: 'i-lucide-percent-circle',
-      color: 'error',
+      disabled: busy,
       onSelect: () => {
         void props.onRemoveGlobalDiscount()
       },
     })
   }
-
-  return [items]
+  const danger: Item[] = [
+    {
+      label: 'Vaciar venta…',
+      icon: 'i-lucide-trash-2',
+      color: 'error',
+      disabled: empty || busy,
+      onSelect: handleTrashClick,
+    },
+  ]
+  return [main, danger]
 })
 
 // ── Handlers ──────────────────────────────────────────────────────────────────
@@ -207,14 +249,6 @@ function handleConvertToOrder() {
   emit('convert-to-order')
 }
 
-function handleConfirmCloseTab() {
-  if (tabToClose.value) {
-    emit('close-tab', tabToClose.value)
-  }
-  closeTabConfirmOpen.value = false
-  tabToClose.value = null
-}
-
 function handleTrashClick() {
   trashConfirmOpen.value = true
 }
@@ -222,18 +256,6 @@ function handleTrashClick() {
 function handleConfirmTrash() {
   emit('clear-items')
   trashConfirmOpen.value = false
-}
-
-function getCloseTabDescription(): string {
-  if (!tabToClose.value) return ''
-  const draft = props.drafts.find((d) => d.id === tabToClose.value)
-  if (!draft) return '¿Cerrar esta venta?'
-  
-  if (draft.items.length === 0) {
-    return '¿Cerrar esta venta vacía?'
-  }
-  return `Vas a cerrar una venta con ${draft.items.length} productos. Esta acción no se puede deshacer.`
-
 }
 
 // pos-price-list-tiers: PriceListSelector hands the chosen id to the
@@ -261,127 +283,119 @@ function handleConfirmPriceListChange() {
     class="h-full flex flex-col min-w-0 sales-pos-cart-panel sales-pos-cart-composition"
     :class="{ 'sales-pos-cart-composition-sheet': mobileSheet }"
   >
-    <!-- Exact v0 cart heading: Tu venta + the real count over a supporting line. -->
+    <!-- T4a (S5, board 01 · A): ONE header row — customer (tap to change, ✕ to
+         remove), price list, «Pedido» and the ⋯ sale menu. It replaces the
+         «Tu venta» heading, the grey action band and the customer slot that sat
+         above the totals (186 px → 56 px). -->
     <header
-      data-testid="cart-heading"
-      class="shrink-0 sales-pos-cart-heading"
+      data-testid="cart-header"
+      class="shrink-0 sales-pos-cart-bar sales-pos-cart-header"
     >
-      <div class="min-w-0">
-        <h2 class="sales-pos-cart-title">
-          Tu venta
-          <span class="sales-pos-cart-count" data-testid="cart-heading-count">{{ itemCount }}</span>
-        </h2>
-        <p class="sales-pos-cart-support" data-testid="cart-heading-support">
-          {{ unitCount }} {{ unitCount === 1 ? 'unidad' : 'unidades' }} · Revisa los productos antes de cobrar
-        </p>
-      </div>
-      <!-- S11: v0 keeps the sale options (···) in the heading. The summary's
-           "Vaciar" is the single clear action, so no duplicate trash row
-           sits between the customer and the totals. -->
-      <div
-        v-if="activeDraft && activeDraft.items.length > 0"
-        data-testid="cart-actions-toolbar"
-        class="shrink-0 flex items-center sales-pos-cart-toolbar"
-      >
-        <UDropdownMenu
-          :items="moreMenuItems"
-          :ui="portalClass ? { content: portalClass } : undefined"
-        >
+      <div class="sales-pos-cart-customer sales-pos-customer-state">
+        <template v-if="!activeDraft?.customer">
+          <button
+            type="button"
+            data-testid="assign-customer-trigger"
+            class="sales-pos-cart-customer-button"
+            :disabled="!activeDraft || isCustomerMutationPending"
+            @click="emit('open-customer-assignment')"
+          >
+            <span class="sales-pos-cart-avatar sales-pos-cart-avatar-none" aria-hidden="true">
+              <UIcon name="i-lucide-user-round" class="size-4" data-testid="customer-state-icon" />
+            </span>
+            <USkeleton v-if="isCustomerMutationPending" class="h-4 w-32" data-testid="customer-slot-loading" />
+            <span v-else class="sales-pos-cart-customer-text">
+              <b>Venta sin cliente</b>
+              <span>Asignar cliente</span>
+            </span>
+          </button>
+        </template>
+        <template v-else>
+          <button
+            type="button"
+            data-testid="change-customer-trigger"
+            class="sales-pos-cart-customer-button sales-pos-customer-state-assigned"
+            :aria-label="`Cliente: ${customerFullName}. Cambiar cliente`"
+            :title="customerFullName"
+            :disabled="isCustomerMutationPending"
+            @click="emit('open-customer-assignment')"
+          >
+            <span class="sales-pos-cart-avatar" aria-hidden="true">{{ customerInitials }}</span>
+            <USkeleton v-if="isCustomerMutationPending" class="h-4 w-40" data-testid="customer-slot-loading" />
+            <span v-else class="sales-pos-cart-customer-text">
+              <b class="sales-pos-customer-name">{{ customerFullName }}</b>
+              <span
+                class="sales-pos-customer-address"
+                :class="{ 'sales-pos-customer-empty-address': !customerAddressSummary && linePets.length === 0 }"
+                :data-testid="customerAddressSummary || linePets.length > 0 ? 'customer-subline' : 'customer-address-empty'"
+              >{{ customerSubline }}</span>
+            </span>
+          </button>
           <UButton
+            data-testid="unassign-customer-trigger"
+            class="sales-pos-cart-icon-button"
             color="neutral"
             variant="ghost"
-            icon="i-lucide-ellipsis"
-            aria-label="Opciones de venta"
-            :disabled="isMutating"
+            icon="i-lucide-x"
+            :aria-label="`Quitar cliente ${customerFullName}`"
+            :title="`Quitar cliente ${customerFullName}`"
+            :disabled="isCustomerMutationPending"
+            @click="emit('unassign-customer')"
           />
-        </UDropdownMenu>
+        </template>
       </div>
+
+      <PriceListSelector
+        v-if="activeDraft"
+        compact
+        :active-draft="activeDraft"
+        :is-mutating="isMutating"
+        :portal-class="portalClass"
+        @change-price-list="emit('change-price-list', $event)"
+        @request-confirm="handleRequestPriceListConfirm"
+      />
+
+      <!-- T3 (pos-orders-shipping): «Pasar a pedido», now the «Pedido» entry. -->
+      <template v-if="canConvertToOrder">
+        <UButton
+          data-testid="sale-to-order-trigger"
+          class="sales-pos-quotation-trigger sales-pos-cart-order"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-truck"
+          label="Pedido"
+          :aria-disabled="orderUnavailableReason ? 'true' : undefined"
+          :aria-describedby="orderUnavailableReason ? ORDER_REASON_ID : undefined"
+          :title="orderUnavailableReason ?? 'Pasar a pedido con entrega'"
+          @click="handleConvertToOrder"
+        />
+        <span v-if="orderUnavailableReason" :id="ORDER_REASON_ID" class="sr-only">
+          {{ orderUnavailableReason }}
+        </span>
+      </template>
+
+      <UDropdownMenu
+        :items="saleMenuItems"
+        :content="{ align: 'end' }"
+        :ui="portalClass ? { content: portalClass } : undefined"
+      >
+        <UButton
+          data-testid="sale-options-trigger"
+          class="sales-pos-cart-icon-button"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-ellipsis"
+          aria-label="Más opciones de la venta"
+          title="Más opciones de la venta"
+        />
+      </UDropdownMenu>
+      <span v-if="canConvertToQuotation && quotationUnavailableReason" :id="QUOTATION_REASON_ID" class="sr-only">
+        {{ quotationUnavailableReason }}
+      </span>
     </header>
 
-    <!-- cart-header (sdd-4 sales-layout-redesign T3) — type toggle + trash
-         + ⋮ menu + price-list selector. NO bg-* classes: stays transparent
-         and inherits from UDashboardPanel body bg (SDD-3 doble-fondo rule).
-
-         Layout (revised fix): three top-level groups so the header stays
-         readable on laptop widths where the previous `md:flex-1` on the
-         first child + internal spacer collapsed the action buttons into
-         the gap before the price-list selector.
-           [Group 1] [spacer → right] [Group 2]
-         - Group 1: type toggle + action buttons (kept together, shrink-0).
-         - Spacer: a dedicated `md:flex-1` div between groups pushes the
-           selector to the extreme right (only renders on md+).
-         - Group 2: price-list selector (shrink-0 so the label + dropdown
-           are never visually overlapped). -->
-    <section
-      data-testid="cart-header"
-      class="shrink-0 flex flex-col md:flex-row md:flex-wrap md:items-center md:gap-2 md:px-2 md:py-2 sales-pos-cart-header sales-pos-price-list-band"
-    >
-      <!-- Group 1 (T2 quotation-sale-conversion): the old disabled
-           Venta/Pedido tabs became the «Pedido» flow itself, one real button
-           that turns this draft into a quotation. It keeps the group's slot
-           (`cart-type-toggle` on desktop) and gets its own row inside the
-           mobile sheet, so it is reachable on every layout. -->
-      <div
-        v-if="!mobileSheet || canConvertToQuotation || canConvertToOrder"
-        :data-testid="mobileSheet ? 'cart-quotation-action' : 'cart-type-toggle'"
-        class="flex items-center gap-1 px-3 py-2 md:border-0 md:bg-transparent md:p-0 md:shrink-0"
-      >
-        <template v-if="canConvertToQuotation">
-          <UButton
-            data-testid="sale-to-quotation-trigger"
-            class="sales-pos-quotation-trigger"
-            color="neutral"
-            variant="outline"
-            size="sm"
-            icon="i-lucide-file-text"
-            label="Pasar a cotización"
-            :aria-disabled="quotationUnavailableReason ? 'true' : undefined"
-            :aria-describedby="quotationUnavailableReason ? QUOTATION_REASON_ID : undefined"
-            :title="quotationUnavailableReason ?? undefined"
-            @click="handleConvertToQuotation"
-          />
-          <span v-if="quotationUnavailableReason" :id="QUOTATION_REASON_ID" class="sr-only">
-            {{ quotationUnavailableReason }}
-          </span>
-        </template>
-        <template v-if="canConvertToOrder">
-          <UButton
-            data-testid="sale-to-order-trigger"
-            class="sales-pos-quotation-trigger"
-            color="neutral"
-            variant="outline"
-            size="sm"
-            icon="i-lucide-truck"
-            label="Pasar a pedido"
-            :aria-disabled="orderUnavailableReason ? 'true' : undefined"
-            :aria-describedby="orderUnavailableReason ? ORDER_REASON_ID : undefined"
-            :title="orderUnavailableReason ?? undefined"
-            @click="handleConvertToOrder"
-          />
-          <span v-if="orderUnavailableReason" :id="ORDER_REASON_ID" class="sr-only">
-            {{ orderUnavailableReason }}
-          </span>
-        </template>
-      </div>
-
-      <!-- Spacer -->
-      <div class="hidden md:block md:flex-1" aria-hidden="true"></div>
-
-      <!-- Price list selector -->
-      <div v-if="activeDraft" class="px-4 py-2 md:border-0 md:bg-transparent md:p-0 md:shrink-0">
-        <PriceListSelector
-          :active-draft="activeDraft"
-          :is-mutating="isMutating"
-          :portal-class="portalClass"
-          @change-price-list="emit('change-price-list', $event)"
-          @request-confirm="handleRequestPriceListConfirm"
-        />
-      </div>
-    </section>
-
-    <!-- cart-body (sdd-4 sales-layout-redesign T3) — scrollable items list
-         (or empty state). NO bg-* classes: stays transparent and inherits
-         from UDashboardPanel body bg (SDD-3 doble-fondo rule). -->
+    <!-- cart-body — the only scrolling region: compact lines, then the
+         available promotions. -->
     <section data-testid="cart-body" class="flex-1 min-h-0 overflow-y-auto sales-pos-cart-body">
       <!-- Empty state -->
       <div
@@ -398,7 +412,7 @@ function handleConfirmPriceListChange() {
       </div>
 
       <!-- Items -->
-      <div v-else class="py-1">
+      <div v-else class="sales-pos-lines" role="list" aria-label="Productos de la venta">
         <SaleItemRow
           v-for="item in activeDraft.items"
           :key="item.id"
@@ -409,6 +423,7 @@ function handleConfirmPriceListChange() {
           :is-updating="isMutating"
           :mobile-sheet="mobileSheet"
           :portal-class="portalClass"
+          :expanded="expandedItemId === item.id"
           :on-submit-price-override="onSubmitPriceOverride"
           :on-apply-discount="onApplyDiscount"
           :on-remove-discount="onRemoveDiscount"
@@ -416,13 +431,13 @@ function handleConfirmPriceListChange() {
           :pets="linePets"
           :can-read-pets="canReadLinePets"
           :on-set-pet="onSetItemPet"
+          @toggle="handleRowToggle"
           @update-qty="(itemId, quantity) => emit('update-qty', itemId, quantity)"
           @remove-promo="(promotionId) => emit('remove-promo', promotionId)"
         />
       </div>
 
-      <!-- Venta composition: eligible promotions scroll with the items and
-           precede customer context. -->
+      <!-- Venta composition: eligible promotions scroll after the items. -->
       <PromocionesDisponiblesAccordion
         v-if="(applicablePromotions?.length ?? 0) > 0"
         :promotions="applicablePromotions ?? []"
@@ -433,105 +448,15 @@ function handleConfirmPriceListChange() {
       />
     </section>
 
-    <!-- cart-footer (sdd-4 sales-layout-redesign T3) — customer slot,
-         manual-promo accordion, totals footer. NO bg-* classes: stays
-         transparent and inherits from UDashboardPanel body bg (SDD-3
-         doble-fondo rule). -->
+    <!-- cart-footer — totals and «Cobrar», pinned at the bottom. -->
     <section data-testid="cart-footer" class="shrink-0 flex flex-col sales-pos-cart-footer">
-      <!-- Customer slot (slim line above totals) -->
-      <div
-        class="px-4 py-2 flex items-center justify-between gap-3 text-sm sales-pos-customer-summary"
-      >
-        <div v-if="!activeDraft?.customer" class="sales-pos-customer-state flex items-center gap-2">
-          <USkeleton v-if="isCustomerMutationPending" class="h-4 w-32" data-testid="customer-slot-loading" />
-          <template v-else>
-            <UIcon
-              name="i-lucide-user-round"
-              class="sales-pos-customer-icon size-4 shrink-0 text-muted"
-              data-testid="customer-state-icon"
-            />
-            <span class="sales-pos-customer-label text-muted">Cliente:</span>
-            <span class="sales-pos-customer-value text-muted">Sin asignar</span>
-            <UButton
-              data-testid="assign-customer-trigger"
-              class="sales-pos-customer-trigger"
-              color="neutral"
-              variant="outline"
-              size="sm"
-              label="Asignar cliente"
-              @click="emit('open-customer-assignment')"
-            />
-          </template>
-        </div>
-        <div v-else class="sales-pos-customer-state sales-pos-customer-state-assigned flex items-center justify-between gap-3 w-full">
-          <div class="sales-pos-customer-identity flex min-w-0 items-center gap-2">
-            <UIcon
-              name="i-lucide-user-round"
-              class="sales-pos-customer-icon size-4 shrink-0 text-muted"
-              data-testid="customer-state-icon"
-            />
-            <div class="flex flex-col gap-0.5 min-w-0">
-              <USkeleton v-if="isCustomerMutationPending" class="h-4 w-48" data-testid="customer-slot-loading" />
-              <template v-else>
-                <p class="sales-pos-customer-name text-sm font-medium truncate">
-                  <span class="sales-pos-customer-label text-muted font-normal">Cliente:</span>
-                  {{ customerFullName }}
-                </p>
-                <p
-                  v-if="customerAddressSummary"
-                  class="sales-pos-customer-address text-xs text-muted truncate"
-                >
-                  <UIcon
-                    name="i-lucide-map-pin"
-                    class="sales-pos-customer-address-icon size-3.5 shrink-0"
-                    data-testid="customer-address-icon"
-                  />
-                  Dirección: {{ customerAddressSummary }}
-                </p>
-                <p
-                  v-else
-                  class="sales-pos-customer-address sales-pos-customer-empty-address text-xs text-muted"
-                  data-testid="customer-address-empty"
-                >
-                  Sin dirección de envío
-                </p>
-              </template>
-            </div>
-          </div>
-          <div class="sales-pos-customer-actions flex items-center gap-2 shrink-0">
-            <UButton
-              data-testid="change-customer-trigger"
-              class="sales-pos-customer-action"
-              variant="link"
-              color="primary"
-              size="xs"
-              label="Cambiar"
-              :disabled="isCustomerMutationPending"
-              @click="emit('open-customer-assignment')"
-            />
-            <UButton
-              data-testid="unassign-customer-trigger"
-              class="sales-pos-customer-action sales-pos-customer-action-destructive"
-              variant="link"
-              color="error"
-              size="xs"
-              label="Quitar"
-              :disabled="isCustomerMutationPending"
-              @click="emit('unassign-customer')"
-            />
-          </div>
-        </div>
-      </div>
-
-      <!-- Totals footer (sticky bottom) — B.2 binds the full sale so the
-           footer can read backend totals + appliedOrderPromotion directly. -->
       <SaleTotalsFooter
         v-if="activeDraft"
         :sale="activeDraft"
         :is-charge-pending="isMutating"
         :portal-class="portalClass"
+        :show-shortcut="!mobileSheet"
         @charge-click="emit('charge-click')"
-        @clear-click="handleTrashClick"
         @remove-order-promo="(promotionId) => emit('remove-order-promo', promotionId)"
       />
     </section>
@@ -547,16 +472,6 @@ function handleConfirmPriceListChange() {
     />
 
     <!-- Confirm modals -->
-    <ConfirmModal
-      v-model:open="closeTabConfirmOpen"
-      title="Cerrar venta"
-      :description="getCloseTabDescription()"
-      confirm-label="Cerrar venta"
-      confirm-color="error"
-      :ui="portalClass ? { content: portalClass } : undefined"
-      @confirm="handleConfirmCloseTab"
-    />
-
     <ConfirmModal
       v-model:open="trashConfirmOpen"
       title="Quitar todos los productos"

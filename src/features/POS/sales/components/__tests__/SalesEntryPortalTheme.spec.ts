@@ -19,6 +19,7 @@ import PaymentModal from '../PaymentModal.vue'
 import AssignCustomerSlideover from '../AssignCustomerSlideover.vue'
 import type { CashSession } from '@/features/POS/cash-register/interfaces/cash.types'
 import type { SaleItem } from '../../interfaces/sale.types'
+import type { Pet } from '@/features/POS/customers/pets/pet.types'
 import type { Customer, CustomerAddress, CustomerDetail } from '@/features/POS/customers/interfaces/customer.types'
 import type { PaginatedResponse } from '@/core/shared/types/table.types'
 
@@ -342,37 +343,60 @@ describe('Sales entry portal opt-in — installed native content roots', () => {
     expect(inert.findComponent({ name: 'Select' }).props('ui')).toBeUndefined()
   })
 
-  it('SaleItemRow forwards the marker to its installed row menu only when opted in', async () => {
-    const optedIn = track(
-      mount(SaleItemRow, {
-        props: {
-          item, saleId: 'sale-1', portalClass: PORTAL,
-          onSubmitPriceOverride: vi.fn(async () => undefined),
-          onApplyDiscount: vi.fn(async () => undefined),
-          onRemoveDiscount: vi.fn(async () => undefined),
-        },
-        attachTo: document.body,
-      }),
-    )
+  // T4a (S2): the row ⋮ menu became in-place line actions, so the marker now has
+  // to reach every teleported child the line can open: the price, discount and
+  // detail dialogs, the pet picker popover and the badge tooltip. Without the
+  // opt-in each of them keeps its native default (no marker).
+  it('SaleItemRow forwards the marker to every teleported child it opens only when opted in', async () => {
+    const childStubs = {
+      PriceOverrideModal: { name: 'PriceOverrideModal', props: ['open', 'portalClass'], template: '<div />' },
+      ItemDiscountModal: { name: 'ItemDiscountModal', props: ['open', 'portalClass'], template: '<div />' },
+      ProductDetailModal: { name: 'ProductDetailModal', props: ['open', 'portalClass'], template: '<div />' },
+      SaleLinePetPicker: { name: 'SaleLinePetPicker', props: ['portalClass'], template: '<div />' },
+      Tooltip: { name: 'Tooltip', props: ['text', 'ui'], template: '<div><slot /></div>' },
+    }
+    function mountRow(portalClass?: string) {
+      return track(
+        mount(SaleItemRow, {
+          props: {
+            item: { ...item, promotionId: 'promo-1', discountTitle: 'Promo' },
+            saleId: 'sale-1',
+            portalClass,
+            expanded: true,
+            pets: [{ id: 'pet-1', name: 'Toby' }] as unknown as Pet[],
+            canReadPets: true,
+            onSetPet: vi.fn(async () => undefined),
+            onSubmitPriceOverride: vi.fn(async () => undefined),
+            onApplyDiscount: vi.fn(async () => undefined),
+            onRemoveDiscount: vi.fn(async () => undefined),
+          },
+          global: { stubs: childStubs },
+          attachTo: document.body,
+        }),
+      )
+    }
+    async function openAll(wrapper: VueWrapper) {
+      for (const testid of ['sale-item-change-price', 'sale-item-discount', 'sale-item-details']) {
+        await wrapper.get(`[data-testid="${testid}"]`).trigger('click')
+      }
+    }
+    const teleported = ['PriceOverrideModal', 'ItemDiscountModal', 'ProductDetailModal', 'SaleLinePetPicker']
 
-    expect(optedIn.findComponent({ name: 'DropdownMenu' }).props('ui')).toEqual({
-      content: PORTAL,
-    })
+    const optedIn = mountRow(PORTAL)
+    await openAll(optedIn)
+    for (const name of teleported) {
+      expect(optedIn.findComponent({ name }).props('portalClass')).toBe(PORTAL)
+    }
+    expect(optedIn.findComponent({ name: 'Tooltip' }).props('ui')).toEqual({ content: PORTAL })
 
     cleanup()
 
-    const inert = track(
-      mount(SaleItemRow, {
-        props: {
-          item, saleId: 'sale-1',
-          onSubmitPriceOverride: vi.fn(async () => undefined),
-          onApplyDiscount: vi.fn(async () => undefined),
-          onRemoveDiscount: vi.fn(async () => undefined),
-        },
-        attachTo: document.body,
-      }),
-    )
-    expect(inert.findComponent({ name: 'DropdownMenu' }).props('ui')).toBeUndefined()
+    const inert = mountRow()
+    await openAll(inert)
+    for (const name of teleported) {
+      expect(inert.findComponent({ name }).props('portalClass')).toBeUndefined()
+    }
+    expect(inert.findComponent({ name: 'Tooltip' }).props('ui')).toBeUndefined()
   })
 
   it('PaymentModal keeps its prior slideover ui and Caja binding when opted in', async () => {

@@ -632,29 +632,27 @@ function mountPanel(activeDraft: Sale | null, isCustomerMutationPending = false,
 describe('SalesPosCustomer summary — cart trigger and assigned state', () => {
   // style-cleanup U3: SalesView (the only caller) always passes the sales entry portal, so the
   // themed customer summary is the only presentation; the unthemed branch is gone.
-  it('renders the themed customer summary even without a portal class', () => {
+  // T4a (S5): the customer moved from the slot above the totals into the one-row
+  // cart header: the customer itself is the «Cambiar» control, a named ✕ removes.
+  it('renders the customer control in the header even without a portal class', () => {
     const wrapper = mountPanel(makeDraft())
-    const footer = wrapper.get('[data-testid="cart-footer"]')
-    expect(footer.find('.sales-pos-customer-summary').exists()).toBe(true)
-    expect(footer.find('[data-testid="customer-state-icon"]').exists()).toBe(true)
-    const trigger = footer.get('[data-testid="assign-customer-trigger"]')
+    const header = wrapper.get('[data-testid="cart-header"]')
+    expect(wrapper.get('[data-testid="cart-footer"]').find('.sales-pos-customer-summary').exists()).toBe(false)
+    expect(header.find('[data-testid="customer-state-icon"]').exists()).toBe(true)
+    const trigger = header.get('[data-testid="assign-customer-trigger"]')
     expect(trigger.classes().join(' ')).not.toContain('bg-primary')
-    expect(footer.text()).toContain('Sin asignar')
+    expect(header.text()).toContain('Venta sin cliente')
   })
 
   it('presents the unassigned state as a labelled, icon-led quiet trigger', async () => {
     const wrapper = mountPanel(makeDraft(), false, ENTRY_PORTAL)
-    const summary = wrapper.get('.sales-pos-customer-summary')
-    expect(summary.get('[data-testid="customer-state-icon"]').classes()).toContain(
-      'sales-pos-customer-icon',
-    )
-    expect(summary.get('.sales-pos-customer-label').text()).toContain('Cliente')
-    expect(summary.text()).toContain('Sin asignar')
+    const state = wrapper.get('[data-testid="cart-header"] .sales-pos-customer-state')
+    expect(state.find('[data-testid="customer-state-icon"]').exists()).toBe(true)
 
     const trigger = wrapper.get('[data-testid="assign-customer-trigger"]')
-    expect(trigger.classes()).toContain('sales-pos-customer-trigger')
-    // quieter than the cart's primary charge action
-    expect(trigger.classes()).toContain('ring-accented')
+    // quiet: a transparent header control, never the cart's primary charge action
+    expect(trigger.classes()).toContain('sales-pos-cart-customer-button')
+    expect(trigger.text()).toContain('Venta sin cliente')
     expect(trigger.text()).toContain('Asignar cliente')
     await trigger.trigger('click')
     expect(wrapper.emitted('open-customer-assignment')).toHaveLength(1)
@@ -669,18 +667,16 @@ describe('SalesPosCustomer summary — cart trigger and assigned state', () => {
       false,
       ENTRY_PORTAL,
     )
-    const summary = wrapper.get('.sales-pos-customer-summary')
-    expect(summary.get('[data-testid="customer-state-icon"]').classes()).toContain(
-      'sales-pos-customer-icon',
-    )
-    expect(summary.get('.sales-pos-customer-name').text()).toContain('Ada Lovelace')
-    expect(summary.get('.sales-pos-customer-address').text()).toContain('Main St')
-    expect(summary.find('[data-testid="customer-address-icon"]').exists()).toBe(true)
+    const state = wrapper.get('[data-testid="cart-header"] .sales-pos-customer-state')
+    expect(state.get('.sales-pos-customer-name').text()).toContain('Ada Lovelace')
+    expect(state.get('.sales-pos-customer-address').text()).toContain('Main St')
 
-    const actions = summary.get('.sales-pos-customer-actions')
-    expect(actions.findAll('.sales-pos-customer-action')).toHaveLength(2)
-    await actions.get('[data-testid="change-customer-trigger"]').trigger('click')
-    await actions.get('[data-testid="unassign-customer-trigger"]').trigger('click')
+    const change = state.get('[data-testid="change-customer-trigger"]')
+    const remove = state.get('[data-testid="unassign-customer-trigger"]')
+    expect(change.attributes('aria-label')).toBe('Cliente: Ada Lovelace. Cambiar cliente')
+    expect(remove.attributes('aria-label')).toBe('Quitar cliente Ada Lovelace')
+    await change.trigger('click')
+    await remove.trigger('click')
     expect(wrapper.emitted('open-customer-assignment')).toHaveLength(1)
     expect(wrapper.emitted('unassign-customer')).toHaveLength(1)
   })
