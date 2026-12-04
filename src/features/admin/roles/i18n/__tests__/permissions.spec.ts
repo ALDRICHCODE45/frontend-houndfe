@@ -606,3 +606,28 @@ describe('shipping permissions copy', () => {
     expect(getPermissionDescription('ShippingSupport', 'manage')).not.toBe('')
   })
 })
+
+// ODD pos-sale-ux-redesign T4h1 (handoff 44 §1): POS settings and manager approval permissions.
+describe('POS manager approval permissions copy', () => {
+  it.each([
+    ['PosSettings', 'Ajustes del punto de venta'],
+    ['PriceOverride', 'Autorización de precios'],
+  ])('%s has the subject label %s and is visible', (subject, label) => {
+    expect(getSubjectLabel(subject)).toBe(label)
+    expect(isSubjectHidden(subject)).toBe(false)
+  })
+
+  it('names read/update:PosSettings and validate:PriceOverride with Spanish descriptions', () => {
+    expect(getPermissionLabel('PosSettings', 'read')).toBe('Ver ajustes del punto de venta')
+    expect(getPermissionLabel('PosSettings', 'update')).toBe('Editar ajustes del punto de venta')
+    expect(getPermissionLabel('PriceOverride', 'validate')).toBe('Autorizar precios y descuentos manuales')
+    for (const [subject, action] of [
+      ['PosSettings', 'read'],
+      ['PosSettings', 'update'],
+      ['PriceOverride', 'validate'],
+    ] as const) {
+      expect(getPermissionDescription(subject, action).length).toBeGreaterThan(20)
+    }
+    expect(getPermissionDescription('PriceOverride', 'validate')).toContain('PIN')
+  })
+})

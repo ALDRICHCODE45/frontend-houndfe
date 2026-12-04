@@ -10,9 +10,14 @@
  *   Lists whose price for this product is 0 or missing are disabled with
  *   «Sin precio en esta lista»: the backend prices them at PUBLICO (handoff 43
  *   §3), so offering them would apply a price the cashier never saw.
- * - Manual: a large money field, the live difference and a required reason.
- *   The reason is asked for but not sent: the override endpoint has no reason
- *   field yet, and the request body stays exactly `{ customPriceCents }`.
+ * - Manual: a large money field, the live difference and a required reason,
+ *   sent as the top-level `reason` (handoff 44 §4, L8):
+ *   `{ customPriceCents, reason }`. A price list choice stays `{ priceListId }`
+ *   and never asks for a manager (handoff 44 §4: configured lists are approved).
+ *
+ * Manager approval (T4h1, S11): when the manual price answers
+ * `422 APPROVAL_REQUIRED`, ManagerApprovalDialog asks for the approver, PIN and
+ * reason and re-sends the same body plus `reason` and `approval` once.
  *
  * «Aplicar» is disabled while nothing changes. Keyboard: ↑ ↓ (Home/End) move
  * the selection, Enter applies, M / L switch mode, Esc closes; focus goes back
@@ -23,7 +28,10 @@ import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
 import HfMoneyInput from '@/core/shared/components/form/HfMoneyInput.vue'
 import HfSegmented from '@/core/shared/components/form/HfSegmented.vue'
 import { saleApi } from '../api/sale.api'
+import type { ApprovalRequiredDetails } from '../interfaces/approval.types'
 import type { AvailablePriceOption, OverrideItemPricePayload } from '../interfaces/sale.types'
+import ManagerApprovalDialog from './approval/ManagerApprovalDialog.vue'
+import { REASON_MAX, isValidReason, normalizeReason, readApprovalRequired } from './approval/managerApproval'
 import { formatCentsMXN } from '../utils/currency.utils'
 import { hasSalesEntryToken } from '../utils/salesEntryPortal'
 
@@ -80,14 +88,10 @@ const isSubmitting = ref(false)
 const listFocused = ref(false)
 const options = ref<AvailablePriceOption[]>([])
 
-/**
- * Seam for the manager-code step (S11, owner: «Sí, si baja más de un % que
- * configuras»). The configurable threshold needs a backend contract that does
- * not exist yet; until it lands there is no threshold and nothing is gated.
- */
-const managerApprovalThresholdPercent = computed<number | null>(() => null)
-
-defineExpose({ managerApprovalThresholdPercent })
+// Manager step (handoff 44 §4): the numbers of the 422 and the body that got it.
+const approvalDetails = ref<ApprovalRequiredDetails | null>(null)
+const approvalBody = ref<OverrideItemPricePayload | null>(null)
+const approvalOpen = ref(false)
 
 function hasPrice(option: AvailablePriceOption): boolean {
   return Number.isFinite(option.priceCents) && option.priceCents > 0
@@ -133,9 +137,13 @@ function differenceText(targetCents: number): string | null {
 const manualValid = computed(
   () => !customPriceError.value && Number.isInteger(customPriceCents.value) && (customPriceCents.value ?? 0) >= 1,
 )
-const reasonValid = computed(
-  () => reasonChoice.value !== null && (reasonChoice.value !== 'other' || reasonOther.value.trim().length > 0),
-)
+/** The reason as sent: the chip's label, or the written text for «Otro». */
+const reasonText = computed(() => {
+  if (reasonChoice.value === null) return ''
+  if (reasonChoice.value === 'other') return normalizeReason(reasonOther.value)
+  return REASONS.find((reason) => reason.value === reasonChoice.value)?.label ?? ''
+})
+const reasonValid = computed(() => reasonChoice.value !== null && isValidReason(reasonText.value))
 
 /** The chosen price, when it is a valid one. */
 const targetCents = computed<number | null>(() => {
@@ -159,7 +167,9 @@ const canSubmit = computed(() => {
 
 const blockedHint = computed(() => {
   if (isUnchanged.value && targetCents.value !== null) return 'Es el precio actual. Elige otra lista o escribe otro precio.'
-  if (mode.value === 'custom' && manualValid.value && !reasonValid.value) return 'Elige el motivo del cambio.'
+  if (mode.value === 'custom' && manualValid.value && !reasonValid.value) {
+    return reasonChoice.value === 'other' ? 'Escribe el motivo (al menos 3 caracteres).' : 'Elige el motivo del cambio.'
+  }
   return null
 })
 
@@ -291,18 +301,44 @@ async function submit() {
   }
 
   isSubmitting.value = true
+  const isManual = mode.value === 'custom'
+  const body: OverrideItemPricePayload = isManual
+    ? { customPriceCents: customPriceCents.value ?? 0, reason: reasonText.value }
+    : { priceListId: selectedPriceListId.value }
   try {
-    if (mode.value === 'price_list') {
-      await props.onSubmit(props.itemId, { priceListId: selectedPriceListId.value })
-    } else {
-      await props.onSubmit(props.itemId, { customPriceCents: customPriceCents.value ?? 0 })
-    }
+    await props.onSubmit(props.itemId, body)
     setOpen(false)
-  } catch {
-    apiError.value = 'No se pudo aplicar el cambio de precio.'
+  } catch (error) {
+    // Only a manual price can need a manager; a price list choice never does.
+    const details = isManual ? readApprovalRequired(error) : null
+    if (details) {
+      approvalBody.value = body
+      approvalDetails.value = details
+      approvalOpen.value = true
+    } else {
+      apiError.value = 'No se pudo aplicar el cambio de precio.'
+    }
   } finally {
     isSubmitting.value = false
   }
+}
+
+/** One re-send of the approved body through the caller's own submit. */
+function sendApproved(body: object) {
+  return props.onSubmit(props.itemId, body as OverrideItemPricePayload)
+}
+
+function onApprovalOpen(value: boolean) {
+  approvalOpen.value = value
+  if (!value) {
+    approvalDetails.value = null
+    approvalBody.value = null
+  }
+}
+
+function onApproved() {
+  onApprovalOpen(false)
+  setOpen(false)
 }
 
 // ── Keyboard ─────────────────────────────────────────────────────────────
@@ -377,6 +413,7 @@ function reset() {
   reasonChoice.value = null
   reasonOther.value = ''
   validationError.value = null
+  onApprovalOpen(false)
 }
 
 onMounted(() => {
@@ -550,6 +587,7 @@ watch(
               <UInput
                 v-if="reasonChoice === 'other'"
                 v-model="reasonOther"
+                :maxlength="REASON_MAX"
                 data-testid="price-override-reason-other"
                 aria-label="Escribe el motivo"
                 placeholder="Escribe el motivo"
@@ -576,6 +614,18 @@ watch(
           <UAlert v-if="apiError" color="error" variant="soft" :description="apiError" />
         </div>
       </form>
+
+      <ManagerApprovalDialog
+        v-if="approvalDetails && approvalBody"
+        :open="approvalOpen"
+        :details="approvalDetails"
+        :body="approvalBody"
+        :send="sendApproved"
+        :initial-reason="reasonText"
+        :portal-class="portalClass"
+        @update:open="onApprovalOpen"
+        @approved="onApproved"
+      />
     </template>
 
     <template #footer>

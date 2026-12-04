@@ -12,6 +12,7 @@ import type {
 } from '../constants/sale.constants'
 import type { PaymentMethodCategory } from '@/core/shared/constants/payment-method-category'
 import type { PendingRefundRow } from './pending-refund.types'
+import type { ManualPriceApprovalFields } from './approval.types'
 import type { SaleShippingAddressSnapshot } from './sale-shipping-address.schema'
 import type {
   OrderChargeResponseFields,
@@ -856,17 +857,23 @@ export interface AvailablePricesResponse {
   prices: AvailablePriceOption[]
 }
 
-export type OverrideItemPricePayload =
+// Handoff 44 §4: the manual price routes take an optional top-level `reason` and `approval`.
+// A price list choice (`priceListId`) never needs approval.
+export type OverrideItemPricePayload = (
   | { priceListId: string; customPriceCents?: never }
   | { customPriceCents: number; priceListId?: never }
+) &
+  ManualPriceApprovalFields
 
-export type ApplyItemDiscountPayload =
+export type ApplyItemDiscountPayload = (
   | { type: 'amount'; amountCents: number; title?: string }
   | { type: 'percentage'; percent: number; title?: string }
+) &
+  ManualPriceApprovalFields
 
 export type GlobalDiscountStrategy = 'replace' | 'skip'
 
-export type ApplyGlobalDiscountPayload =
+export type ApplyGlobalDiscountPayload = (
   | {
       type: 'amount'
       amountCents: number
@@ -879,6 +886,8 @@ export type ApplyGlobalDiscountPayload =
       discountTitle?: string
       strategy?: GlobalDiscountStrategy
     }
+) &
+  ManualPriceApprovalFields
 
 interface GlobalDiscountSkippedItem {
   itemId: string

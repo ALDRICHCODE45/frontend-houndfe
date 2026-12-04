@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { ability, updateAbilityFromPermissionCodes, resetAbility } from '../ability'
 import type { AppSubject } from '../../interfaces/auth.types'
 
@@ -945,5 +945,34 @@ describe('ability with Shipment and ShippingCharge subjects (ODD pos-orders-ship
     updateAbilityFromPermissionCodes(['read:Shipment:extra', 'cancel:Shipment', 'read:Shipment'])
     expect(ability.can('read', 'Shipment')).toBe(true)
     expect(ability.rules).toEqual([{ action: 'read', subject: 'Shipment' }])
+  })
+})
+
+// ODD pos-sale-ux-redesign T4h1 (handoff 44 §1): read/update:PosSettings and validate:PriceOverride
+// are their own permissions; without APP_SUBJECTS entries they would drop silently.
+describe('POS manager approval permissions (handoff 44 §1)', () => {
+  afterEach(() => resetAbility())
+
+  it('parses and grants read:PosSettings and update:PosSettings', () => {
+    updateAbilityFromPermissionCodes(['read:PosSettings', 'update:PosSettings'])
+    expect(ability.can('read', 'PosSettings')).toBe(true)
+    expect(ability.can('update', 'PosSettings')).toBe(true)
+    expect(ability.can('validate', 'PriceOverride')).toBe(false)
+    expect(ability.rules).toEqual([
+      { action: 'read', subject: 'PosSettings' },
+      { action: 'update', subject: 'PosSettings' },
+    ])
+  })
+
+  it('parses and grants validate:PriceOverride without implying the settings', () => {
+    updateAbilityFromPermissionCodes(['validate:PriceOverride'])
+    expect(ability.can('validate', 'PriceOverride')).toBe(true)
+    expect(ability.can('read', 'PosSettings')).toBe(false)
+    expect(ability.rules).toEqual([{ action: 'validate', subject: 'PriceOverride' }])
+  })
+
+  it('still drops an unknown subject and keeps an existing one (ShippingSupport)', () => {
+    updateAbilityFromPermissionCodes(['read:PosSetting', 'validate:PriceOverrides', 'read:ShippingSupport'])
+    expect(ability.rules).toEqual([{ action: 'read', subject: 'ShippingSupport' }])
   })
 })

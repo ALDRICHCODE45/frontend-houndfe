@@ -6,6 +6,37 @@ import type { AvailablePriceOption } from '../../interfaces/sale.types'
 
 const onSubmit = vi.fn()
 
+vi.mock('../../api/approval.api', () => ({
+  loadApprovers: vi.fn(async () => ({
+    source: 'approvers',
+    approvers: [{ id: 'u-ana', name: 'Ana López', hasPin: true, lockedUntil: null }],
+  })),
+}))
+
+vi.mock('@/features/auth/stores/useAuthStore', () => ({
+  useAuthStore: () => ({ user: { id: 'u-me', name: 'Paola' }, userCan: () => false }),
+}))
+
+function approvalRequired() {
+  return Object.assign(new Error('Request failed'), {
+    isAxiosError: true,
+    response: {
+      status: 422,
+      data: {
+        statusCode: 422,
+        error: 'APPROVAL_REQUIRED',
+        message: 'APPROVAL_REQUIRED',
+        requestedReductionPercent: 30,
+        thresholdPercent: 20,
+        referencePriceCents: 100000,
+        kind: 'PRICE_OVERRIDE',
+        itemId: 'item-1',
+        itemIds: ['item-1'],
+      },
+    },
+  })
+}
+
 vi.mock('../../api/sale.api', () => ({
   saleApi: {
     getAvailablePrices: vi.fn(),
@@ -300,7 +331,7 @@ describe('PriceOverrideModal', () => {
     expect(applyButton(wrapper).attributes('disabled')).toBeUndefined()
   })
 
-  it('sends exactly the same manual body as before: { customPriceCents } only', async () => {
+  it('sends the manual body with the chosen reason at the top level (handoff 44 §4, L8)', async () => {
     const wrapper = await openModal()
     await toManual(wrapper)
     await wrapper.get('[data-testid="price-override-input"]').setValue('500')
@@ -308,7 +339,27 @@ describe('PriceOverrideModal', () => {
 
     await wrapper.find('form').trigger('submit')
     expect(onSubmit).toHaveBeenCalledTimes(1)
-    expect(onSubmit.mock.calls[0]).toEqual(['item-1', { customPriceCents: 50000 }])
+    expect(onSubmit.mock.calls[0]).toEqual(['item-1', { customPriceCents: 50000, reason: 'Cliente frecuente' }])
+  })
+
+  it('sends the written «Otro» reason trimmed, and needs at least 3 characters', async () => {
+    const wrapper = await openModal()
+    await toManual(wrapper)
+    await wrapper.get('[data-testid="price-override-input"]').setValue('500')
+    await pickReason(wrapper, 'Otro')
+    await wrapper.get('[data-testid="price-override-reason-other"]').setValue(' ab ')
+    expect(applyButton(wrapper).attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-testid="price-override-reason-other"]').setValue('  Ajuste de caja ')
+    await wrapper.find('form').trigger('submit')
+    expect(onSubmit.mock.calls[0]).toEqual(['item-1', { customPriceCents: 50000, reason: 'Ajuste de caja' }])
+  })
+
+  it('caps the written reason at 200 characters', async () => {
+    const wrapper = await openModal()
+    await toManual(wrapper)
+    await pickReason(wrapper, 'Otro')
+    expect(wrapper.get('[data-testid="price-override-reason-other"]').attributes('maxlength')).toBe('200')
   })
 
   it('keeps Aplicar disabled when the manual price equals the current price', async () => {
@@ -339,7 +390,7 @@ describe('PriceOverrideModal', () => {
     await input.setValue('500')
     await input.trigger('keydown', { key: 'Enter' })
 
-    expect(onSubmit).toHaveBeenCalledWith('item-1', { customPriceCents: 50000 })
+    expect(onSubmit).toHaveBeenCalledWith('item-1', { customPriceCents: 50000, reason: 'Cliente frecuente' })
   })
 
   // T22/S18: the custom price is read with the one money rule, never 100×.
@@ -355,7 +406,7 @@ describe('PriceOverrideModal', () => {
     await wrapper.get('[data-testid="price-override-input"]').setValue(text)
     await wrapper.find('form').trigger('submit')
 
-    expect(onSubmit).toHaveBeenCalledWith('item-1', { customPriceCents: cents })
+    expect(onSubmit).toHaveBeenCalledWith('item-1', { customPriceCents: cents, reason: 'Cliente frecuente' })
   })
 
   it.each([
@@ -395,7 +446,7 @@ describe('PriceOverrideModal', () => {
     expect((wrapper.get('[data-testid="price-override-input"]').element as HTMLInputElement).value).toBe('500.00')
     expect(applyButton(wrapper).attributes('disabled')).toBeUndefined()
     await wrapper.find('form').trigger('submit')
-    expect(onSubmit).toHaveBeenCalledWith('item-1', { customPriceCents: 50000 })
+    expect(onSubmit).toHaveBeenCalledWith('item-1', { customPriceCents: 50000, reason: 'Cliente frecuente' })
   })
 
   // ── Errors ──────────────────────────────────────────────────────────────
@@ -436,10 +487,72 @@ describe('PriceOverrideModal', () => {
     expect(onSubmit).toHaveBeenCalledTimes(2)
   })
 
-  it('leaves the manager-approval step as an inert seam (no threshold yet)', async () => {
+  // ── Manager approval (handoff 44 §4) ────────────────────────────────────
+
+  it('shows no manager step until the server asks for it', async () => {
     const wrapper = await openModal()
-    const vm = wrapper.vm as unknown as { managerApprovalThresholdPercent: number | null }
-    expect(vm.managerApprovalThresholdPercent).toBeNull()
+    expect(wrapper.find('[data-testid="manager-approval"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('gerente')
+  })
+
+  async function manualRejectedWithApproval(prices = BOARD_PRICES) {
+    onSubmit.mockRejectedValueOnce(approvalRequired())
+    const wrapper = await openModal(prices)
+    await toManual(wrapper)
+    await wrapper.get('[data-testid="price-override-input"]').setValue('700')
+    await pickReason(wrapper, 'Igualar precio de otra tienda')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    return wrapper
+  }
+
+  it('opens the manager step on 422 APPROVAL_REQUIRED, with the numbers and the chosen reason', async () => {
+    const wrapper = await manualRejectedWithApproval()
+
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="manager-approval"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="approval-summary"]').text()).toContain('30 %')
+    expect(wrapper.get('[data-testid="approval-summary"]').text()).toContain('20 %')
+    expect((wrapper.get('[data-testid="approval-reason"]').element as HTMLInputElement).value).toBe(
+      'Igualar precio de otra tienda',
+    )
+    expect(wrapper.text()).not.toContain('No se pudo aplicar el cambio de precio.')
+    expect(wrapper.emitted('update:open')).toBeUndefined()
+  })
+
+  it('re-sends the same body plus reason and approval exactly once, then closes', async () => {
+    const wrapper = await manualRejectedWithApproval()
+    const sent: string[] = []
+    onSubmit.mockImplementationOnce(async (_id: string, body: unknown) => {
+      sent.push(JSON.stringify(body))
+    })
+
+    await wrapper.get('[data-testid="approver-u-ana"]').trigger('click')
+    await wrapper.get('[data-testid="approval-pin"]').setValue('4821')
+    const confirm = wrapper.findAll('button').find((b) => b.text().includes('Autorizar y aplicar'))!
+    await confirm.trigger('click')
+    await flushPromises()
+
+    expect(onSubmit).toHaveBeenCalledTimes(2)
+    expect(onSubmit.mock.calls[1]![0]).toBe('item-1')
+    expect(JSON.parse(sent[0]!)).toEqual({
+      customPriceCents: 70000,
+      reason: 'Igualar precio de otra tienda',
+      approval: { approverUserId: 'u-ana', pin: '4821' },
+    })
+    expect(wrapper.emitted('update:open')).toEqual([[false]])
+    expect(JSON.stringify(wrapper.emitted())).not.toContain('4821')
+  })
+
+  it('never opens the manager step for a price list choice', async () => {
+    onSubmit.mockRejectedValueOnce(approvalRequired())
+    const wrapper = await openModal()
+    await row(wrapper, 'l-may').trigger('click')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(onSubmit.mock.calls[0]).toEqual(['item-1', { priceListId: 'l-may' }])
+    expect(wrapper.find('[data-testid="manager-approval"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('No se pudo aplicar el cambio de precio.')
   })
 })

@@ -128,6 +128,10 @@ const TenantCatalogSettingsView = () =>
 // are gated inside the view (update:ChatbotSettings, update:ChatbotSettingsAllBranches).
 const ChatbotSettingsView = () =>
   import('@/features/system/chatbot-settings/views/ChatbotSettingsView.vue')
+// ─── POS settings (ODD pos-sale-ux-redesign T4h1, handoff 44 §2) ───────────
+// Tenant-scoped Sistema route guarded by read:PosSettings; editing is gated inside the view
+// (update:PosSettings).
+const PosSettingsView = () => import('@/features/system/pos-settings/views/PosSettingsView.vue')
 // ─── Shipping settings (ODD shipping-settings T1, S2) ─────────────────────
 // Envíos keeps its tab in the query (?tab=zonas|cajas|origen|horario); the
 // zone validations queue has its own entry, guarded by validate:DeliveryZone.
@@ -599,6 +603,17 @@ const router = createRouter({
         layout: 'dashboard',
         rememberAsLanding: true,
         permission: ['read', 'ChatbotSettings'] as RoutePermission,
+      },
+    },
+    // ─── POS settings (ODD pos-sale-ux-redesign T4h1) ─────────────────────────────
+    {
+      path: '/sistema/punto-de-venta',
+      name: 'sistema-pos-settings',
+      component: PosSettingsView,
+      meta: {
+        layout: 'dashboard',
+        rememberAsLanding: true,
+        permission: ['read', 'PosSettings'] as RoutePermission,
       },
     },
     // ─── Shipping settings (ODD shipping-settings T1, S2) ────────────────────
