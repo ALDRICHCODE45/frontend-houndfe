@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { hasSalesEntryToken } from '../utils/salesEntryPortal'
-import { ref, computed } from 'vue'
+import { ref, computed, nextTick } from 'vue'
 import ProductSearchResults from './ProductSearchResults.vue'
+import CatalogFilterBar from './catalog/CatalogFilterBar.vue'
+import { filterInStock, productCountLabel as countLabel } from './catalog/catalogFilters'
 import VariantPickerModal from './VariantPickerModal.vue'
 import ProductDetailModal from './ProductDetailModal.vue'
 import { useProductSearch } from '../composables/useProductSearch'
@@ -32,16 +34,41 @@ const isSaleWorkspace = computed(
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
-const { query, items, isLoading, isError, isEmpty, hasQuery, categoryId, categories, totalUnfiltered, refetch } = useProductSearch()
+const { query, items, total, isLoading, isError, isEmpty, hasQuery, categoryId, categories, totalUnfiltered, refetch } = useProductSearch()
 
-// Real catalog count already exposed by the composable — the title row never
-// invents a prototype literal or a second query.
-const productCountLabel = computed(
-  () => `${totalUnfiltered.value} ${totalUnfiltered.value === 1 ? 'producto' : 'productos'}`,
+// ── Filters (T4e S3/S4) ───────────────────────────────────────────────────────
+// The category keeps writing the composable's `categoryId` (same query param
+// and API as before). «Con existencias» has no API param, so it filters the
+// loaded page on the client.
+
+const activeCategory = computed(() => categoryId.value ?? null)
+const inStockOnly = ref(false)
+const filtersActive = computed(() => activeCategory.value !== null || inStockOnly.value)
+
+const visibleItems = computed(() => filterInStock(items.value, inStockOnly.value))
+const resultsEmpty = computed(() => isEmpty.value || (!isLoading.value && visibleItems.value.length === 0))
+// With «Con existencias» the server total no longer describes the list: count what is shown.
+// (`total` is read defensively: partial composable doubles in older specs omit it.)
+const resultCount = computed(() =>
+  inStockOnly.value ? visibleItems.value.length : ((total as typeof total | undefined)?.value ?? visibleItems.value.length),
 )
 
-const isMac = computed(() =>
-  typeof globalThis.navigator !== 'undefined' && globalThis.navigator.platform?.includes('Mac'),
+function setCategory(id: string | null) {
+  categoryId.value = id ?? undefined
+}
+
+function clearFilters() {
+  categoryId.value = undefined
+  inStockOnly.value = false
+}
+
+// Real catalog count already exposed by the composable — the title row never
+// invents a prototype literal or a second query. With a filter it reads
+// «14 de 103 productos» (board 06 #4) and is announced.
+const productCountLabel = computed(() =>
+  filtersActive.value
+    ? `${resultCount.value} de ${countLabel(totalUnfiltered.value)}`
+    : countLabel(totalUnfiltered.value),
 )
 
 const variantModalOpen = ref(false)
@@ -56,28 +83,30 @@ function handleViewDetail(item: PosCatalogItem) {
   detailOpen.value = true
 }
 
-// 14a.1 (sales-screen-redesign — R6): template ref + expose so SalesView's
-// global Ctrl+K / ⌘K handler can request focus on the search input.
+// Template ref kept exposed for page-level consumers that focus the search.
+// T4e S7: the panel shows no shortcut hint and owns no key handler.
 const searchInputRef = ref<HTMLInputElement | { focus: () => void } | null>(null)
 defineExpose({ searchInputRef })
 
-// ── Category filters ──────────────────────────────────────────────────────────
+// ── Scanner flow: the search keeps focus after an add if it had it ───────────
 
-const activeCategory = ref<string | null>(null)
+const rootRef = ref<HTMLElement | null>(null)
+let searchHadFocus = false
 
-function handleCategoryClick(catId: string) {
-  if (activeCategory.value === catId) {
-    activeCategory.value = null
-    categoryId.value = undefined
-  } else {
-    activeCategory.value = catId
-    categoryId.value = catId
-  }
+function searchEl(): HTMLInputElement | null {
+  return rootRef.value?.querySelector<HTMLInputElement>('input[aria-label="Buscar producto"]') ?? null
 }
 
-function clearCategoryFilter() {
-  activeCategory.value = null
-  categoryId.value = undefined
+// Captured before the press moves focus to the card button.
+function rememberSearchFocus() {
+  const input = searchEl()
+  searchHadFocus = input !== null && globalThis.document?.activeElement === input
+}
+
+function restoreSearchFocus() {
+  if (!searchHadFocus) return
+  searchHadFocus = false
+  nextTick(() => searchEl()?.focus())
 }
 
 // ── Handlers ──────────────────────────────────────────────────────────────────
@@ -88,6 +117,7 @@ function handleItemSelect(item: PosCatalogItem) {
     variantModalOpen.value = true
   } else {
     emit('add-product', item.id, null, item.mainImage)
+    restoreSearchFocus()
   }
 }
 
@@ -97,11 +127,12 @@ function handleAddVariant(productId: string, variantId: string) {
   emit('add-product', productId, variantId, imageUrl)
   variantModalOpen.value = false
   selectedItem.value = null
+  restoreSearchFocus()
 }
 </script>
 
 <template>
-  <div class="h-full flex flex-col">
+  <div ref="rootRef" class="h-full flex flex-col">
     <!-- Header section (sticky) -->
     <div
       class="sticky top-0 z-10 bg-(--hf-page)/80 backdrop-blur supports-[backdrop-filter]:bg-(--hf-page)/70 border-b border-default sales-pos-catalog-controls-surface"
@@ -112,93 +143,55 @@ function handleAddVariant(productId: string, variantId: string) {
           <h2 class="text-sm font-semibold text-highlighted sales-pos-catalog-title">
             Catálogo de productos
           </h2>
-          <span class="text-xs text-muted tabular-nums sales-pos-catalog-count">
+          <span class="text-xs text-muted tabular-nums sales-pos-catalog-count" role="status">
             {{ productCountLabel }}
           </span>
         </div>
-        <!-- Search input (full width) -->
-        <div class="flex items-center gap-3">
-          <UInput
-            :id="isSaleWorkspace ? 'sales-pos-product-search' : undefined"
-            ref="searchInputRef"
-            v-model="query"
-            icon="i-lucide-search"
-            placeholder="Nombre, SKU o código"
-            aria-label="Buscar producto"
-            size="lg"
-            class="flex-1 sales-pos-catalog-search"
-            :ui="{ base: 'rounded-xl' }"
-          />
-          <!-- The shortcut hint is for keyboards: it only shows from md. -->
-          <div class="hidden md:flex items-center gap-1 text-xs text-muted shrink-0">
-            <UKbd>{{ isMac ? '⌘' : 'Ctrl' }}</UKbd>
-            <UKbd>K</UKbd>
-          </div>
-        </div>
+        <!-- Search input (full width). T4e S7: no «CTRL K» hint — the shortcut
+             never reached this field (the global palette took it). -->
+        <UInput
+          :id="isSaleWorkspace ? 'sales-pos-product-search' : undefined"
+          ref="searchInputRef"
+          v-model="query"
+          icon="i-lucide-search"
+          placeholder="Nombre, SKU o código"
+          aria-label="Buscar producto"
+          size="lg"
+          class="w-full sales-pos-catalog-search"
+          :ui="{ base: 'rounded-xl' }"
+        />
 
-        <!-- Category filter chips (derived from unfiltered catalog) -->
-        <div
-          v-if="categories.length > 0"
-          class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 sales-pos-categories"
-        >
-          <button
-            :class="[
-              'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer border',
-              !activeCategory
-                ? 'bg-primary text-(--hf-on-action) border-primary'
-                : 'bg-elevated/50 text-muted border-default hover:bg-elevated hover:text-highlighted',
-            ]"
-            data-testid="category-chip-todo"
-            @click="clearCategoryFilter"
-          >
-            Todo
-            <span
-              :class="[
-                'inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md text-[10px] font-semibold tabular-nums',
-                !activeCategory ? 'bg-(--hf-on-action)/20 text-(--hf-on-action)' : 'bg-default text-muted',
-              ]"
-            >
-              {{ totalUnfiltered }}
-            </span>
-          </button>
-
-          <button
-            v-for="cat in categories"
-            :key="cat.id"
-            :class="[
-              'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer border',
-              activeCategory === cat.id
-                ? 'bg-primary text-(--hf-on-action) border-primary'
-                : 'bg-elevated/50 text-muted border-default hover:bg-elevated hover:text-highlighted',
-            ]"
-            :data-testid="`category-chip-${cat.id}`"
-            @click="handleCategoryClick(cat.id)"
-          >
-            {{ cat.name }}
-            <span
-              :class="[
-                'inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md text-[10px] font-semibold tabular-nums',
-                activeCategory === cat.id ? 'bg-(--hf-on-action)/20 text-(--hf-on-action)' : 'bg-default text-muted',
-              ]"
-            >
-              {{ cat.count }}
-            </span>
-          </button>
-        </div>
+        <!-- T4e S3/S4: «Categoría» + frequent chips + «Con existencias» (md+);
+             «Filtros» + swipeable chips + sheet (phones). -->
+        <CatalogFilterBar
+          class="sales-pos-categories"
+          :categories="categories"
+          :category-id="activeCategory"
+          :in-stock-only="inStockOnly"
+          :total-unfiltered="totalUnfiltered"
+          :result-count="resultCount"
+          :portal-class="portalClass"
+          @update:category-id="setCategory"
+          @update:in-stock-only="inStockOnly = $event"
+          @clear="clearFilters"
+        />
       </div>
     </div>
 
     <!-- Results (card grid) -->
     <ProductSearchResults
-      :items="items"
+      :items="visibleItems"
       :is-loading="isLoading"
-      :is-empty="isEmpty"
+      :is-empty="resultsEmpty"
       :has-query="hasQuery"
       :is-error="isError"
       :composition="isSaleWorkspace"
+      :filters-active="filtersActive"
+      @pointerdown.capture="rememberSearchFocus"
       @retry="refetch()"
       @select="handleItemSelect"
       @view-detail="handleViewDetail"
+      @clear-filters="clearFilters"
     />
 
     <!-- S12: catalog product detail (Venta opt-in only). -->
@@ -221,14 +214,3 @@ function handleAddVariant(productId: string, variantId: string) {
     />
   </div>
 </template>
-
-<style scoped>
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-</style>

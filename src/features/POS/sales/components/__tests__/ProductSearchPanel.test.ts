@@ -1,47 +1,91 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, VueWrapper } from '@vue/test-utils'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import ProductSearchPanel from '../ProductSearchPanel.vue'
 import type { CategoryChip } from '../../composables/useProductSearch'
+import type { PosCatalogItem } from '../../interfaces/sale.types'
 
-// 14a.3 (sales-screen-redesign) — R6 panel half:
-// category chips MUST live inside a `bg-coco-neutral-900 rounded-xl p-2`
-// dark panel. This file lives separately from the wider sales view tests
-// because ProductSearchPanel owns its own search state via
-// `useProductSearch`; we stub the composable here so we can drive
-// category state without touching the network.
+// ProductSearchPanel owns its search state via `useProductSearch`; the
+// composable is stubbed so category/query state is driven without network.
+// The composable (query params, API) is NOT changed by T4e: the panel keeps
+// writing the same `query` and `categoryId` refs it wrote before.
 
 const mockCategories = ref<CategoryChip[]>([])
 const mockCategoryId = ref<string | undefined>(undefined)
 const mockQuery = ref('')
-const mockItems = ref<unknown[]>([])
+const mockItems = ref<PosCatalogItem[]>([])
 const mockIsLoading = ref(false)
 const mockIsEmpty = ref(false)
 const mockHasQuery = ref(false)
 const mockTotalUnfiltered = ref(0)
+const mockTotal = ref(0)
 
 vi.mock('../../composables/useProductSearch', () => ({
   useProductSearch: () => ({
     query: mockQuery,
     items: computed(() => mockItems.value),
+    total: computed(() => mockTotal.value),
     isLoading: computed(() => mockIsLoading.value),
     isEmpty: computed(() => mockIsEmpty.value),
     hasQuery: computed(() => mockHasQuery.value),
+    isError: computed(() => false),
+    refetch: vi.fn(),
     categoryId: mockCategoryId,
     categories: computed(() => mockCategories.value),
     totalUnfiltered: computed(() => mockTotalUnfiltered.value),
   }),
 }))
 
-// product search results + variant picker are stubbed because they
-// require runtime data; only the wrapper chrome is exercised here.
+const slideoverStub = {
+  name: 'USlideover',
+  props: ['open'],
+  emits: ['update:open'],
+  template: '<div v-if="open" data-testid="slideover-stub"><slot name="content" :close="() => $emit(\'update:open\', false)" /></div>',
+}
+
+// Results + variant picker are stubbed: only the panel chrome and the props it
+// forwards are exercised. The sheet stub renders its content inline while open.
 const globalStubs = {
-  ProductSearchResults: { template: '<div data-testid="results-stub" />' },
+  ProductSearchResults: {
+    name: 'ProductSearchResults',
+    props: ['items', 'isLoading', 'isEmpty', 'hasQuery', 'isError', 'composition', 'filtersActive'],
+    emits: ['select', 'view-detail', 'retry', 'clear-filters'],
+    template: '<div data-testid="results-stub"><button v-for="i in items" :key="i.id" type="button" :data-testid="`add-${i.id}`" @click="$emit(\'select\', i)">{{ i.name }}</button></div>',
+  },
   VariantPickerModal: {
     name: 'VariantPickerModal',
     props: ['portalClass'],
     template: '<div data-testid="variant-modal-stub" :data-portal-class="portalClass" />',
   },
+  ProductDetailModal: true,
+  HfCombobox: {
+    name: 'HfCombobox',
+    props: ['items', 'modelValue', 'label', 'placeholder'],
+    emits: ['update:modelValue'],
+    template: '<div data-testid="combobox-stub" :data-label="label" :data-value="modelValue"><span v-for="i in items" :key="i.value" class="opt">{{ i.label }}</span></div>',
+  },
+  USlideover: slideoverStub,
+  Slideover: slideoverStub,
+}
+
+function item(id: string, overrides: Partial<PosCatalogItem> = {}): PosCatalogItem {
+  return {
+    id,
+    name: `Producto ${id}`,
+    sku: null,
+    barcode: null,
+    unit: null,
+    hasVariants: false,
+    useStock: true,
+    category: null,
+    brand: null,
+    mainImage: null,
+    images: [],
+    price: null,
+    stock: { quantity: 5, minQuantity: 1 },
+    variants: [],
+    ...overrides,
+  }
 }
 
 function resetMockState() {
@@ -53,16 +97,25 @@ function resetMockState() {
   mockIsEmpty.value = false
   mockHasQuery.value = false
   mockTotalUnfiltered.value = 0
+  mockTotal.value = 0
 }
 
-function mountPanel(props: Record<string, unknown> = {}) {
+function mountPanel(props: Record<string, unknown> = {}, attachTo?: HTMLElement) {
   return mount(ProductSearchPanel, {
     props,
+    attachTo,
     global: { stubs: globalStubs },
   })
 }
 
-describe('ProductSearchPanel — 14a.3 dark category panel (R6 panel half)', () => {
+const FOUR_CATEGORIES: CategoryChip[] = [
+  { id: 'cat-dog', name: 'Alimento para perro', count: 14 },
+  { id: 'cat-cat', name: 'Alimento para gato', count: 9 },
+  { id: 'cat-acc', name: 'Accesorios', count: 6 },
+  { id: 'cat-med', name: 'Medicamentos', count: 4 },
+]
+
+describe('ProductSearchPanel — T4e catalog filters (S3, S4, S7)', () => {
   let wrappers: VueWrapper[] = []
 
   beforeEach(() => {
@@ -72,9 +125,6 @@ describe('ProductSearchPanel — 14a.3 dark category panel (R6 panel half)', () 
   })
 
   afterEach(() => {
-    // Clean up any data-testid-bearing DOM between tests so the
-    // `expect(wrapper.html()).toContain(...)` assertions in test A see
-    // a fresh tree (and listeners from previous mounts don't leak).
     for (const w of wrappers) {
       try {
         w.unmount()
@@ -82,73 +132,235 @@ describe('ProductSearchPanel — 14a.3 dark category panel (R6 panel half)', () 
         // ignore
       }
     }
+    document.body.innerHTML = ''
   })
 
-  function mountWithCleanup() {
-    const w = mountPanel()
+  function mountWithCleanup(props: Record<string, unknown> = {}, attach = false) {
+    const host = attach ? document.body.appendChild(document.createElement('div')) : undefined
+    const w = mountPanel(props, host)
     wrappers.push(w)
     return w
   }
 
-  it('renders category chips as free-floating buttons (no dark panel wrapper)', () => {
-    // Seed at least one category so the chips section renders.
-    mockCategories.value = [{ id: 'cat-1', name: 'Medicamentos', count: 4 }]
-    mockTotalUnfiltered.value = 12
+  it('S7 — shows no «CTRL K» hint (owner: «si no sirve hay que quitarlo»)', () => {
+    mockCategories.value = FOUR_CATEGORIES
+    const wrapper = mountWithCleanup({ portalClass: 'sales-entry-portal' })
 
-    const wrapper = mountWithCleanup()
-    const html = wrapper.html()
-
-    // Chips are direct buttons, not wrapped in a dark panel
-    expect(html).toContain('Medicamentos')
-    expect(html).toContain('category-chip-todo')
-    expect(html).not.toContain('bg-coco-neutral-900')
+    expect(wrapper.find('kbd').exists()).toBe(false)
+    expect(wrapper.text()).not.toMatch(/Ctrl|⌘/)
+    // The search input itself stays (the owner likes it).
+    expect(wrapper.find('input[aria-label="Buscar producto"]').exists()).toBe(true)
   })
 
-  it('14a.3.1 — exposes the Ctrl+K / ⌘K keyboard hint (preserves existing isMac pattern)', () => {
-    // R6 — search bar shows KBD indicator. Either ⌘ or Ctrl is rendered
-    // depending on navigator.platform; on jsdom the default is Win32-like
-    // (no "Mac" in the platform), so we expect Ctrl. The check on ⌘ is
-    // handled in the input/handler layer, not the visual.
-    const wrapper = mountWithCleanup()
-    const html = wrapper.html()
-    // KBD pattern is preserved. At least one KBD shows the modifier.
-    expect(html).toMatch(/Ctrl|⌘/)
-    // The K key indicator is always shown.
-    expect(html).toContain('K')
+  it('S7 — the panel registers no Ctrl/⌘ K key handler of its own', async () => {
+    const wrapper = mountWithCleanup({}, true)
+    const input = wrapper.get('input[aria-label="Buscar producto"]').element as HTMLInputElement
+    const ev = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true })
+    window.dispatchEvent(ev)
+    await nextTick()
+    expect(ev.defaultPrevented).toBe(false)
+    expect(document.activeElement).not.toBe(input)
   })
 
-  it('14a.3.1 — toggles activeCategory when a chip is clicked (existing behavior preserved)', () => {
-    mockCategories.value = [
-      { id: 'cat-1', name: 'Medicamentos', count: 4 },
-      { id: 'cat-2', name: 'Ropa', count: 7 },
-    ]
-    mockTotalUnfiltered.value = 12
-
+  it('S3 — desktop «Categoría» lists every category with its count (combobox, not a native select)', () => {
+    mockCategories.value = FOUR_CATEGORIES
+    mockTotalUnfiltered.value = 40
     const wrapper = mountWithCleanup()
-    // Click the first chip
-    const buttons = wrapper.findAll('button')
-    const medButton = buttons.find((b) => b.text().includes('Medicamentos'))
-    expect(medButton).toBeDefined()
-    medButton!.trigger('click')
-    expect(mockCategoryId.value).toBe('cat-1')
-    // Click again to deselect
-    medButton!.trigger('click')
+
+    expect(wrapper.find('select').exists()).toBe(false)
+    const combo = wrapper.get('[data-testid="combobox-stub"]')
+    expect(combo.attributes('data-label')).toBe('Categoría')
+    const options = combo.findAll('.opt').map((o) => o.text())
+    expect(options).toContain('Todas las categorías · 40')
+    expect(options).toContain('Alimento para perro · 14')
+    expect(options).toContain('Medicamentos · 4')
+  })
+
+  it('S3 — choosing a category in «Categoría» writes the same categoryId as before; «Todas» clears it', async () => {
+    mockCategories.value = FOUR_CATEGORIES
+    const wrapper = mountWithCleanup()
+    const combo = wrapper.findComponent({ name: 'HfCombobox' })
+
+    combo.vm.$emit('update:modelValue', 'cat-med')
+    await nextTick()
+    expect(mockCategoryId.value).toBe('cat-med')
+
+    combo.vm.$emit('update:modelValue', '__all__')
+    await nextTick()
     expect(mockCategoryId.value).toBeUndefined()
   })
 
-  it('14a.3.1 — Todo chip clears the active category (existing behavior preserved)', () => {
-    mockCategories.value = [
-      { id: 'cat-1', name: 'Medicamentos', count: 4 },
-    ]
-    mockTotalUnfiltered.value = 12
-    mockCategoryId.value = 'cat-1' // pre-set so Todo click clears
-
+  it('S3 — shows up to 3 frequent category chips that toggle the same categoryId (aria-pressed)', async () => {
+    mockCategories.value = FOUR_CATEGORIES
     const wrapper = mountWithCleanup()
-    const buttons = wrapper.findAll('button')
-    const todoButton = buttons.find((b) => b.text().includes('Todo'))
-    expect(todoButton).toBeDefined()
-    todoButton!.trigger('click')
+    const group = wrapper.get('[data-testid="catalog-frequent-categories"]')
+    const chips = group.findAll('button[aria-pressed]')
+    expect(chips.map((c) => c.text())).toEqual(['Alimento para perro', 'Alimento para gato', 'Accesorios'])
+
+    await chips[1]!.trigger('click')
+    expect(mockCategoryId.value).toBe('cat-cat')
+    expect(group.get('[data-value="cat-cat"]').attributes('aria-pressed')).toBe('true')
+
+    // Pressing another frequent chip switches (single choice), pressing it again clears.
+    await group.get('[data-value="cat-dog"]').trigger('click')
+    expect(mockCategoryId.value).toBe('cat-dog')
+    await group.get('[data-value="cat-dog"]').trigger('click')
     expect(mockCategoryId.value).toBeUndefined()
+  })
+
+  it('S3 — «Con existencias» hides out-of-stock products without touching the query params', async () => {
+    mockItems.value = [
+      item('a'),
+      item('b', { stock: { quantity: 0, minQuantity: 1 } }),
+      item('c', { useStock: false, stock: null }),
+      item('d', { stock: null, variants: [{ id: 'v', stock: { quantity: 0, minQuantity: 0 } } as never] }),
+    ]
+    mockTotal.value = 4
+    const wrapper = mountWithCleanup()
+    const results = () => wrapper.findComponent({ name: 'ProductSearchResults' })
+    expect(results().props('items')).toHaveLength(4)
+
+    const toggle = wrapper.get('[data-testid="catalog-stock-toggle"] button[aria-pressed]')
+    expect(toggle.text()).toContain('Con existencias')
+    await toggle.trigger('click')
+
+    expect(toggle.attributes('aria-pressed')).toBe('true')
+    expect(results().props('items').map((i: PosCatalogItem) => i.id)).toEqual(['a', 'c'])
+    expect(results().props('filtersActive')).toBe(true)
+    expect(mockCategoryId.value).toBeUndefined()
+    expect(mockQuery.value).toBe('')
+  })
+
+  it('S3 — «Limpiar» appears only with active filters and clears category and stock', async () => {
+    mockCategories.value = FOUR_CATEGORIES
+    const wrapper = mountWithCleanup()
+    expect(wrapper.find('[data-testid="catalog-filters-clear"]').exists()).toBe(false)
+
+    mockCategoryId.value = 'cat-acc'
+    await wrapper.get('[data-testid="catalog-stock-toggle"] button[aria-pressed]').trigger('click')
+    await wrapper.get('[data-testid="catalog-filters-clear"]').trigger('click')
+
+    expect(mockCategoryId.value).toBeUndefined()
+    expect(wrapper.findComponent({ name: 'ProductSearchResults' }).props('filtersActive')).toBe(false)
+  })
+
+  it('S3 — the sale count reads «N de M productos» while a filter is active', async () => {
+    mockCategories.value = FOUR_CATEGORIES
+    mockTotalUnfiltered.value = 103
+    mockTotal.value = 14
+    const wrapper = mountWithCleanup({ portalClass: 'sales-entry-portal' })
+    const count = wrapper.get('.sales-pos-catalog-count')
+    expect(count.text()).toBe('103 productos')
+    expect(count.attributes('role')).toBe('status')
+
+    mockCategoryId.value = 'cat-dog'
+    await nextTick()
+    expect(count.text()).toBe('14 de 103 productos')
+  })
+
+  it('S4 — mobile: «Filtros» comes first in a horizontally scrollable chip row with an edge fade', () => {
+    mockCategories.value = FOUR_CATEGORIES
+    const wrapper = mountWithCleanup()
+    const row = wrapper.get('[data-testid="catalog-mobile-chips"]')
+    const first = row.find('button')
+    expect(first.attributes('data-testid')).toBe('catalog-filters-trigger')
+    expect(first.text()).toContain('Filtros')
+    expect(first.attributes('aria-haspopup')).toBe('dialog')
+    expect(row.classes()).toContain('sales-pos-chip-scroller')
+    expect(wrapper.find('[data-testid="catalog-mobile-fade"]').exists()).toBe(true)
+    // Every category is reachable from the row too.
+    expect(row.findAll('button[aria-pressed]')).toHaveLength(FOUR_CATEGORIES.length)
+  })
+
+  it('S4 — mobile: «Filtros» opens the sheet with all categories and «Con existencias», and applies them', async () => {
+    mockCategories.value = FOUR_CATEGORIES
+    mockItems.value = [item('a'), item('b', { stock: { quantity: 0, minQuantity: 0 } })]
+    mockTotal.value = 2
+    const wrapper = mountWithCleanup()
+    expect(wrapper.find('[data-testid="catalog-filters-sheet"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="catalog-filters-trigger"]').trigger('click')
+    const sheet = wrapper.get('[data-testid="catalog-filters-sheet"]')
+    const sheetChips = sheet.findAll('[data-testid="catalog-sheet-categories"] button[aria-pressed]')
+    expect(sheetChips).toHaveLength(4)
+
+    await sheet.get('[data-testid="catalog-sheet-categories"] [data-value="cat-med"]').trigger('click')
+    expect(mockCategoryId.value).toBe('cat-med')
+
+    const sw = sheet.get('[data-testid="catalog-sheet-stock"]')
+    expect(sw.text()).toContain('Solo con existencias')
+    await sw.trigger('click')
+    expect(sw.attributes('aria-checked')).toBe('true')
+    expect(wrapper.findComponent({ name: 'ProductSearchResults' }).props('items')).toHaveLength(1)
+
+    // The trigger reports the active filters; «Ver N productos» closes the sheet.
+    expect(wrapper.get('[data-testid="catalog-filters-trigger"]').text()).toContain('2')
+    const apply = sheet.get('[data-testid="catalog-sheet-apply"]')
+    expect(apply.text()).toContain('Ver 1 producto')
+    await apply.trigger('click')
+    expect(wrapper.find('[data-testid="catalog-filters-sheet"]').exists()).toBe(false)
+  })
+
+  it('S3/S4 — the empty filtered state «Quitar filtros» clears category and stock but keeps the search', async () => {
+    mockCategories.value = FOUR_CATEGORIES
+    mockCategoryId.value = 'cat-med'
+    mockQuery.value = 'collar'
+    mockIsEmpty.value = true
+    const wrapper = mountWithCleanup()
+    await wrapper.get('[data-testid="catalog-stock-toggle"] button[aria-pressed]').trigger('click')
+    const results = wrapper.findComponent({ name: 'ProductSearchResults' })
+    expect(results.props('filtersActive')).toBe(true)
+    expect(results.props('isEmpty')).toBe(true)
+
+    results.vm.$emit('clear-filters')
+    await nextTick()
+
+    expect(mockCategoryId.value).toBeUndefined()
+    expect(results.props('filtersActive')).toBe(false)
+    expect(mockQuery.value).toBe('collar')
+  })
+
+  it('search behavior unchanged — typing writes the same query ref, filters untouched', async () => {
+    mockCategories.value = FOUR_CATEGORIES
+    const wrapper = mountWithCleanup()
+    const input = wrapper.get('input[aria-label="Buscar producto"]')
+    expect(input.attributes('placeholder')).toBe('Nombre, SKU o código')
+
+    await input.setValue('7501')
+    expect(mockQuery.value).toBe('7501')
+    expect(mockCategoryId.value).toBeUndefined()
+    // The panel still exposes searchInputRef (page-level consumers keep working).
+    expect((wrapper.vm as unknown as { searchInputRef: unknown }).searchInputRef).toBeTruthy()
+  })
+
+  it('scanner flow — search keeps focus after adding a product when it already had it', async () => {
+    mockItems.value = [item('a')]
+    const wrapper = mountWithCleanup({}, true)
+    const input = wrapper.get('input[aria-label="Buscar producto"]').element as HTMLInputElement
+    input.focus()
+    expect(document.activeElement).toBe(input)
+
+    const add = wrapper.get('[data-testid="add-a"]')
+    await add.trigger('pointerdown')
+    ;(add.element as HTMLButtonElement).focus()
+    await add.trigger('click')
+    await nextTick()
+
+    expect(wrapper.emitted('add-product')).toEqual([['a', null, null]])
+    expect(document.activeElement).toBe(input)
+  })
+
+  it('scanner flow — does not steal focus into the search when it did not have it', async () => {
+    mockItems.value = [item('a')]
+    const wrapper = mountWithCleanup({}, true)
+    const input = wrapper.get('input[aria-label="Buscar producto"]').element as HTMLInputElement
+    const add = wrapper.get('[data-testid="add-a"]')
+    ;(add.element as HTMLButtonElement).focus()
+    await add.trigger('pointerdown')
+    await add.trigger('click')
+    await nextTick()
+
+    expect(document.activeElement).not.toBe(input)
   })
 })
 

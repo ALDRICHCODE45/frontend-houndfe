@@ -14,6 +14,8 @@ defineProps<{
   isError?: boolean
   /** S12: Venta-only v0 card opt-in, forwarded to every result card. */
   composition?: boolean
+  /** T4e: a category or «Con existencias» is on; an empty result offers «Quitar filtros». */
+  filtersActive?: boolean
 }>()
 
 // ── Emits ─────────────────────────────────────────────────────────────────────
@@ -22,6 +24,7 @@ const emit = defineEmits<{
   select: [item: PosCatalogItem]
   'view-detail': [item: PosCatalogItem]
   retry: []
+  'clear-filters': []
 }>()
 </script>
 
@@ -57,6 +60,20 @@ const emit = defineEmits<{
       data-testid="catalog-error-state"
       class="py-20 sales-pos-catalog-error"
       @action="emit('retry')"
+    />
+
+    <!-- T4e S3/S4: the filters hide everything — say so and offer one way out.
+         The search text is kept (only the filters are cleared). -->
+    <EmptyState
+      v-else-if="isEmpty && filtersActive"
+      kind="no-match"
+      title="Ningún producto con estos filtros"
+      description="Quita los filtros o prueba con otra categoría."
+      action-label="Quitar filtros"
+      action-icon="i-lucide-x"
+      action-test-id="catalog-clear-filters"
+      class="py-20 sales-pos-catalog-empty"
+      @action="emit('clear-filters')"
     />
 
     <!-- Nothing yet, or nothing matches the search. -->
