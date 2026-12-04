@@ -7,6 +7,11 @@
  * store support, the customer charge and the order total. The reason is required. «Guardar
  * ajuste» stays disabled until a card is chosen and the charge would change («Este ajuste no
  * cambia el cobro»): the backend answers a no-op with `unchanged: true` and writes nothing.
+ * «Volver al predeterminado» is the exception: with an adjustment in force it can always be saved,
+ * even when the charge stays the same, because it clears the adjustment and its label.
+ *
+ * «Cobro de envío al cliente» is the shipping charge WITHOUT insurance, as in the summary row. The
+ * insurance charged to the customer is its own «Seguro del envío» line and is part of the total.
  *
  * The preview follows owner option B (presets apply to the shipping cost only; insurance charged
  * to the customer stays on top); after saving, the summary shows the backend's value. The request
@@ -52,7 +57,10 @@ const form = reactive<{
   error: string | null
 }>({ mode: null, cents: null, percent: '', supportCents: null, reason: '', error: null })
 
+/** The whole selection charge (shipping + insurance charged to the customer), as the backend holds it. */
 const beforeCents = computed(() => props.order.selection?.shippingChargeCents ?? 0)
+/** «Cobro de envío al cliente»: the shipping part only. */
+const shippingOnly = (charge: number) => Math.max(0, charge - props.insuranceCents)
 const computedCents = computed(() => props.order.selection?.shippingChargeComputedCents ?? beforeCents.value)
 
 watch(
@@ -112,7 +120,7 @@ const afterCents = computed<number | null>(() => {
   })
 })
 
-const supportOf = (charge: number) => Math.max(0, props.costCents - Math.max(0, charge - props.insuranceCents))
+const supportOf = (charge: number) => Math.max(0, props.costCents - shippingOnly(charge))
 
 const preview = computed(() => {
   const after = afterCents.value
@@ -120,17 +128,22 @@ const preview = computed(() => {
   return {
     supportFrom: supportOf(before),
     supportTo: after == null ? null : supportOf(after),
-    chargeFrom: before,
-    chargeTo: after,
+    chargeFrom: shippingOnly(before),
+    chargeTo: after == null ? null : shippingOnly(after),
     totalFrom: props.order.merchandiseCents + before,
     totalTo: after == null ? null : props.order.merchandiseCents + after,
   }
 })
 
-const unchanged = computed(() => afterCents.value !== null && afterCents.value === beforeCents.value)
+/** «Volver al predeterminado» with an adjustment in force always does something: it clears it. */
+const clearsAdjustment = computed(() => form.mode === 'DEFAULT' && props.order.isChargeAdjusted)
+const unchanged = computed(
+  () => !clearsAdjustment.value && afterCents.value !== null && afterCents.value === beforeCents.value,
+)
 const saveDisabled = computed(() => !form.mode || unchanged.value || props.order.chargePending)
 const hint = computed(() => {
   if (!form.mode) return 'Elige cómo ajustar el cobro.'
+  if (clearsAdjustment.value) return 'Quita el ajuste del gerente y su etiqueta.'
   return null
 })
 
@@ -177,6 +190,11 @@ async function submit() {
   if (await props.order.adjustCharge(result.target, reason)) emit('update:open', false)
 }
 
+const description = computed(() => {
+  const head = `${props.serviceName} cuesta ${formatCentsMXN(props.costCents)} · hoy el cliente paga ${formatCentsMXN(shippingOnly(beforeCents.value))} de envío`
+  return props.insuranceCents > 0 ? `${head} y ${formatCentsMXN(props.insuranceCents)} de seguro` : head
+})
+
 const fmt = (cents: number | null) => (cents == null ? '—' : formatCentsMXN(cents))
 </script>
 
@@ -184,7 +202,7 @@ const fmt = (cents: number | null) => (cents == null ? '—' : formatCentsMXN(ce
   <UModal
     :open="open"
     title="Ajustar cobro de envío"
-    :description="`${serviceName} cuesta ${formatCentsMXN(costCents)} · hoy el cliente paga ${formatCentsMXN(beforeCents)}`"
+    :description="description"
     :fullscreen="fullscreen"
     :dismissible="!order.chargePending"
     :close="order.chargePending ? false : { class: 'size-11 justify-center', 'aria-label': 'Cerrar' }"
@@ -220,7 +238,7 @@ const fmt = (cents: number | null) => (cents == null ? '—' : formatCentsMXN(ce
               <HfMoneyInput id="order-adjust-support" v-model="form.supportCents" data-testid="order-adjust-support" :min-cents="0" />
             </label>
             <label v-else-if="item.value === 'MANUAL'" class="order-adjust__field" for="order-adjust-amount">
-              Monto que paga el cliente
+              {{ insuranceCents > 0 ? 'Monto que paga el cliente, seguro incluido' : 'Monto que paga el cliente' }}
               <HfMoneyInput id="order-adjust-amount" v-model="form.cents" data-testid="order-adjust-amount" :min-cents="0" />
             </label>
           </template>
@@ -242,14 +260,18 @@ const fmt = (cents: number | null) => (cents == null ? '—' : formatCentsMXN(ce
           <span class="order-adjust-preview__arrow"><UIcon name="i-lucide-arrow-right" class="size-3.5" aria-hidden="true" /><span class="sr-only">a</span></span>
           <span class="order-adjust-preview__fig order-adjust__strong">{{ fmt(preview.chargeTo) }}</span>
 
+          <template v-if="insuranceCents > 0">
+            <span data-testid="order-adjust-insurance">Seguro del envío</span>
+            <span class="order-adjust-preview__fig order-adjust__muted">{{ fmt(insuranceCents) }}</span>
+            <span class="order-adjust-preview__arrow"><UIcon name="i-lucide-arrow-right" class="size-3.5" aria-hidden="true" /><span class="sr-only">a</span></span>
+            <span class="order-adjust-preview__fig">{{ fmt(insuranceCents) }}</span>
+          </template>
+
           <span class="order-adjust__strong">Total del pedido</span>
           <span class="order-adjust-preview__fig order-adjust__muted">{{ fmt(preview.totalFrom) }}</span>
           <span class="order-adjust-preview__arrow"><UIcon name="i-lucide-arrow-right" class="size-3.5" aria-hidden="true" /><span class="sr-only">a</span></span>
           <span class="order-adjust-preview__fig order-adjust__strong">{{ fmt(preview.totalTo) }}</span>
 
-          <span v-if="insuranceCents > 0" class="order-adjust-preview__note">
-            Seguro {{ formatCentsMXN(insuranceCents) }} a cargo del cliente
-          </span>
         </div>
 
         <div class="order-adjust__field">
@@ -361,11 +383,6 @@ const fmt = (cents: number | null) => (cents == null ? '—' : formatCentsMXN(ce
 }
 .order-adjust-preview__arrow {
   display: inline-flex;
-  color: var(--hf-muted);
-}
-.order-adjust-preview__note {
-  grid-column: 1 / -1;
-  font-size: 12px;
   color: var(--hf-muted);
 }
 .order-adjust__foot {

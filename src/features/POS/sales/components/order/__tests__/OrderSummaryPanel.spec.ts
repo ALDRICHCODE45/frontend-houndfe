@@ -376,8 +376,9 @@ describe('OrderSummaryPanel — manager presets (S7, update:ShippingCharge)', ()
     await openAdjust(order)
     await choose('FREE')
     const preview = previewText()
-    expect(preview).toMatch(/Cobrodeenvíoalcliente\$101\.80a\$45\.00/)
-    expect(preview).toContain('Seguro$45.00acargodelcliente')
+    // «Cobro de envío al cliente» is the shipping only; the insurance is its own line.
+    expect(preview).toMatch(/Cobrodeenvíoalcliente\$56\.80a\$0\.00/)
+    expect(preview).toMatch(/Segurodelenvío\$45\.00a\$45\.00/)
   })
 
   it('«% de apoyo» validates 1–100 and previews the result', async () => {

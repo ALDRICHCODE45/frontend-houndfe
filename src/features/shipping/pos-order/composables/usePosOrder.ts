@@ -214,15 +214,23 @@ function selectionFromDraft(sale: Sale, method: DeliveryMethod | null): Omit<Res
  *
  * A no-op (`unchanged: true`, handoff 41 §4) comes without `adjustment` and wrote nothing: the
  * adjustment already in force stays, so its «Cobro ajustado por gerente · …» label does not vanish.
+ * Except for «Volver al predeterminado» (`DEFAULT`, `clearsAdjustment`): its purpose is to clear the
+ * adjustment and its label, so an answer without `adjustment` clears it whether `unchanged` is
+ * true or false.
  */
-function mergeChargeAnswer(previous: SelectionResponse | null, response: ChargeResponse): SelectionResponse {
+function mergeChargeAnswer(
+  previous: SelectionResponse | null,
+  response: ChargeResponse,
+  clearsAdjustment = false,
+): SelectionResponse {
   const { unchanged, ...answer } = response
   if (!previous) return { ...answer, quoteId: answer.quoteId ?? '' }
   const insurance =
     answer.insurance && answer.insurance.costCents == null && previous.insurance?.costCents != null
       ? { ...answer.insurance, costCents: previous.insurance.costCents }
       : answer.insurance
-  const kept = unchanged === true && !answer.adjustment && previous.adjustment ? { adjustment: previous.adjustment } : {}
+  const kept =
+    unchanged === true && !clearsAdjustment && !answer.adjustment && previous.adjustment ? { adjustment: previous.adjustment } : {}
   return {
     ...answer,
     ...kept,
@@ -840,11 +848,12 @@ export function usePosOrder(options: UsePosOrderOptions) {
         id,
         typeof target === 'number' ? { chargeCents: target, reason: trimmed } : { ...target, reason: trimmed },
       )
+      const clearsAdjustment = typeof target !== 'number' && target.preset === 'DEFAULT'
       // A restored selection stays restored (same quote); otherwise it is the current one.
       if (restoredActive.value && session.value?.restored) {
-        session.value.restored.selection = mergeChargeAnswer(session.value.restored.selection, response)
+        session.value.restored.selection = mergeChargeAnswer(session.value.restored.selection, response, clearsAdjustment)
       } else {
-        selection.value = mergeChargeAnswer(selection.value, response)
+        selection.value = mergeChargeAnswer(selection.value, response, clearsAdjustment)
       }
       if (response.unchanged === true) {
         // Nothing was written: no draft reread, never a retry (money path).

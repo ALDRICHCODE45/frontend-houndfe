@@ -25,6 +25,11 @@
  *   adjustment through a backend no-op (`unchanged: true`).
  * - Lines are line totals after line promotions; «Productos» is the merchandise after the order
  *   discount (appliedOrderPromotion / global discount). The difference is named «Descuentos».
+ *   S12 (handoff 43 §1): the «{discountTitle} · N %» row is `appliedOrderPromotion.discountAmountCents`;
+ *   what is left (a manual sale discount, `unattributedDiscountCents`) is «Otros descuentos».
+ * - «Cobro de envío al cliente» is the shipping charge WITHOUT insurance, here and in the modal; the
+ *   insurance charged to the customer is its own «Seguro del envío» line (part of the total).
+ * - The selection is the one on screen only for the same quote (`quoteId`), method and option.
  * - `compact` (phone): only a bottom bar (total + «Cobrar pedido») is in the page flow, so the
  *   delivery options are never covered; the full summary opens as a bottom sheet.
  */
@@ -85,6 +90,13 @@ const discountLabel = computed(() => {
   if (!promo) return 'Descuento de la venta'
   return promo.discountType === 'percentage' ? `${promo.discountTitle} · ${promo.discountValue} %` : promo.discountTitle
 })
+/** The order promotion's own amount (handoff 43 §1), never more than the order discount shown. */
+const promoDiscountCents = computed(() => {
+  const promo = props.draft.appliedOrderPromotion
+  return promo ? Math.min(discountCents.value, Math.max(0, promo.discountAmountCents)) : discountCents.value
+})
+/** «Otros descuentos»: a manual sale discount or `unattributedDiscountCents` next to the promotion. */
+const otherDiscountCents = computed(() => (props.draft.appliedOrderPromotion ? discountCents.value - promoDiscountCents.value : 0))
 
 // ── Shipping ────────────────────────────────────────────────────────────────
 const method = computed(() => props.order.method)
@@ -134,6 +146,9 @@ const shipping = computed<ShippingLines | null>(() => {
 const selectionMatches = computed(() => {
   const current = selection.value
   if (!current || !shipping.value) return false
+  // Like the controller's `hasCurrentSelection`: a reopened order has no quote yet; otherwise the
+  // selection must belong to the quote on screen.
+  if (!props.order.restored && current.quoteId !== props.order.quote?.quoteId) return false
   if (method.value === 'OWN_ROUTE') return current.deliveryMethod === 'OWN_ROUTE'
   return current.deliveryMethod === 'CARRIER' && current.selectedOptionId === option.value?.optionId
 })
@@ -279,7 +294,11 @@ function charge() {
             </div>
             <div v-if="discountCents > 0" class="sales-pos-order-sum__row" data-kind="credit" data-testid="order-discount">
               <span class="order-summary-label">Descuentos<small>{{ discountLabel }}</small></span>
-              <span>−{{ formatCentsMXN(discountCents) }}</span>
+              <span>−{{ formatCentsMXN(promoDiscountCents) }}</span>
+            </div>
+            <div v-if="otherDiscountCents > 0" class="sales-pos-order-sum__row" data-kind="credit" data-testid="order-discount-other">
+              <span>Otros descuentos</span>
+              <span>−{{ formatCentsMXN(otherDiscountCents) }}</span>
             </div>
           </div>
         </div>
@@ -357,8 +376,13 @@ function charge() {
               </span>
             </div>
 
-            <div v-if="insuranceCharged && insuranceCost != null" class="sales-pos-order-sum__row" data-kind="sub">
-              <span>Seguro cobrado al cliente</span><span>{{ formatCentsMXN(insuranceCost) }}</span>
+            <div
+              v-if="insuranceCharged && insuranceCost != null"
+              class="sales-pos-order-sum__row"
+              data-kind="sub"
+              data-testid="order-insurance-line"
+            >
+              <span>Seguro del envío</span><span>{{ formatCentsMXN(insuranceCost) }}</span>
             </div>
             <p v-if="upsellText" class="order-summary-upsell" role="status" data-testid="support-upsell">
               <UIcon name="i-lucide-gift" class="order-summary-upsell__icon" aria-hidden="true" />

@@ -258,6 +258,133 @@ describe('T4f — merchandise discount is in the order summary (audit #4)', () =
   })
 })
 
+// Independent verify of 5e19f7cf / 80225be0 (T4f, S9, S12).
+describe('T4f verify — follow-ups', () => {
+  const flat = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, '')
+  const previewFlat = () => flat(inDialog('[data-testid="order-adjust-preview"]')?.textContent)
+
+  it('(a) «Volver al predeterminado» can be saved when a saved adjustment lands on the policy charge', async () => {
+    const order = carrierOrder({
+      isChargeAdjusted: true,
+      selection: {
+        ...SELECTION,
+        adjustment: { previousCents: 0, newCents: 5680, computedCents: 5680, reason: 'Corrección', userId: 'm1' },
+      },
+    })
+    await openAdjust(order)
+    expect(inDialog('[role="radio"][data-value="DEFAULT"]')!.getAttribute('aria-disabled')).toBeNull()
+    await choose('DEFAULT')
+    expect(saveButton()!.disabled).toBe(false)
+    expect(inDialog('[data-testid="order-adjust-same"]')).toBeNull()
+    const reason = inDialog('[data-testid="order-adjust-reason"]') as HTMLTextAreaElement
+    reason.value = 'Quitar el ajuste'
+    reason.dispatchEvent(new Event('input'))
+    await settle()
+    saveButton()!.click()
+    await settle()
+    expect(order.adjustCharge).toHaveBeenCalledExactlyOnceWith({ preset: 'DEFAULT' }, 'Quitar el ajuste')
+  })
+
+  it('(a) a no-op that is not DEFAULT stays disabled with a saved adjustment', async () => {
+    const order = carrierOrder({
+      isChargeAdjusted: true,
+      selection: { ...SELECTION, adjustment: { previousCents: 0, newCents: 5680, computedCents: 5680, reason: 'x', userId: 'm1' } },
+    })
+    await openAdjust(order)
+    await choose('MANUAL')
+    expect(saveButton()!.disabled).toBe(true)
+  })
+
+  function insuredOrder() {
+    const quote = makeQuote({ options: [makeOption('opt_1', { recommended: true, insuranceCostCents: 4500 })] })
+    return makeOrder({
+      method: 'CARRIER',
+      quote,
+      quoteStatus: 'ready',
+      selectedOptionId: 'opt_1',
+      selectedOption: quote.options[0]!,
+      insurance: { enabled: true, chargeToCustomer: true },
+      declaredValueCents: 186700,
+      selection: { ...SELECTION, shippingChargeComputedCents: 10180, shippingChargeCents: 10180, totalCents: 196880, insurance: { enabled: true, chargeToCustomer: true, costCents: 4500 } },
+      shippingChargeCents: 10180,
+      totalCents: 196880,
+    })
+  }
+
+  it('(b) summary: «Cobro de envío al cliente» excludes insurance; «Seguro del envío» is its own line', () => {
+    const wrapper = mountSummary(insuredOrder())
+    expect(wrapper.get('[data-testid="order-adjust-open"]').text()).toContain('$56.80')
+    const line = wrapper.get('[data-testid="order-insurance-line"]')
+    expect(line.text()).toContain('Seguro del envío')
+    expect(line.text()).toContain('$45.00')
+    expect(wrapper.get('[data-testid="order-total"]').text()).toContain('$1,968.80')
+  })
+
+  it('(b) modal: the same two lines before → after, insurance added to the total', async () => {
+    await openAdjust(insuredOrder())
+    await choose('FREE')
+    const preview = previewFlat()
+    expect(preview).toMatch(/Cobrodeenvíoalcliente\$56\.80a\$0\.00/)
+    expect(preview).toMatch(/Segurodelenvío\$45\.00a\$45\.00/)
+    expect(preview).toMatch(/Totaldelpedido\$1,968\.80a\$1,912\.00/)
+  })
+
+  it('(c) the order promotion row shows its own amount; the rest is «Otros descuentos»', () => {
+    const draft = makeDraft({
+      merchandiseTotalCents: 172365,
+      appliedOrderPromotion: { promotionId: 'pr1', discountType: 'percentage', discountValue: 5, discountAmountCents: 9335, discountTitle: 'Regalo de bienvenida' },
+      unattributedDiscountCents: 5000,
+    } as Partial<ReturnType<typeof makeDraft>>)
+    const wrapper = mountSummary(carrierOrder({ merchandiseCents: 172365 }), { draft })
+    const promo = wrapper.get('[data-testid="order-discount"]')
+    expect(promo.text()).toContain('Regalo de bienvenida · 5 %')
+    expect(promo.text()).toContain('−$93.35')
+    const other = wrapper.get('[data-testid="order-discount-other"]')
+    expect(other.text()).toContain('Otros descuentos')
+    expect(other.text()).toContain('−$50.00')
+  })
+
+  it('(c) a manual sale discount next to the order promotion is split the same way', () => {
+    const draft = makeDraft({
+      merchandiseTotalCents: 167365,
+      appliedOrderPromotion: { promotionId: 'pr1', discountType: 'amount', discountValue: 9335, discountAmountCents: 9335, discountTitle: 'Buen Fin' },
+    })
+    const wrapper = mountSummary(carrierOrder({ merchandiseCents: 167365 }), { draft })
+    expect(wrapper.get('[data-testid="order-discount"]').text()).toContain('−$93.35')
+    expect(wrapper.get('[data-testid="order-discount-other"]').text()).toContain('−$100.00')
+  })
+
+  it('(d) a selection of an older quote is not the one on screen (quoteId compared)', () => {
+    const wrapper = mountSummary(
+      carrierOrder({
+        isChargeAdjusted: true,
+        selection: {
+          ...SELECTION,
+          quoteId: 'shq_old',
+          shippingChargeCents: 0,
+          adjustment: { previousCents: 5680, newCents: 0, computedCents: 5680, reason: 'x', userId: 'm1', preset: 'FREE', value: null },
+        },
+      }),
+    )
+    const row = wrapper.get('[data-testid="order-adjust-open"]')
+    expect(row.text()).toContain('$56.80')
+    expect(wrapper.find('[data-testid="order-adjusted"]').exists()).toBe(false)
+    expect((row.element as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('(e) ✕ closes the modal without saving and returns the focus to the row', async () => {
+    const order = carrierOrder()
+    const { trigger } = await openAdjust(order)
+    const close = inDialog('button[aria-label="Cerrar"]')
+    expect(close).not.toBeNull()
+    close!.click()
+    await settle()
+    expect(dialog()).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+    expect(order.adjustCharge).not.toHaveBeenCalled()
+  })
+})
+
 describe('T4f — phone: summary in a bottom bar that opens as a sheet (audit #3)', () => {
   it('compact renders only the bar in the flow; the sheet opens with the full summary', async () => {
     const order = carrierOrder({ canCharge: true })
