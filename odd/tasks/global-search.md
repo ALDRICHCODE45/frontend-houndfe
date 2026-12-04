@@ -19,3 +19,4 @@ Branch: design/global-search.
 
 - L1 Owner: «Lo del buscador general tambien es algo que me gustaria mejorar: [Image#39] que consideras que se puede cambiar para llevarla al siguiente nivel?»
 - L2 Owner chose «Diseños en el canvas (recomendado)».
+- L3 Backend evaluation: reuse POS catalog search (name/SKU/barcode incl. variants, sellInPos, PUBLICO price, stock), customer word search (name/email/phone/business + pet name, accent-folded) with phone masking (toStaffPhone), sale folio search (A-YYYYMM-000123), Shipment.trackingNumber→saleId. Missing: no unaccent/pg_trgm, ILIKE full scans → folded key columns + prefix indexes; new indexes sku/barcode/folio/tracking. Quotations have NO folio (asked owner). Orders = sales with delivery method (scope orders vs sales), read:Sale. Proposed GET /search?q=&scopes=&limit≤10 → {groups:[{scope,total(capped),hasMore,items:[{id,title,subtitle,meta,...}]}], exact:{scope,id}|null}.
