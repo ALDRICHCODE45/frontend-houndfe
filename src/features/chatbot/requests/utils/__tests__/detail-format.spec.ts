@@ -120,6 +120,11 @@ describe('labels for resolutions, deliveries and previews', () => {
     expect(resolutionActionLabel('SOMETHING_NEW')).toBeNull()
   })
 
+  it('names the SHIPPING_CHARGE actions (handoff 42 §6)', () => {
+    expect(resolutionActionLabel('APPROVE_SHIPPING_CHARGE')).toBe('Aprobó el cobro de envío')
+    expect(resolutionActionLabel('REJECT_SHIPPING_CHARGE')).toBe('Rechazó el cobro de envío')
+  })
+
   it('names the delivery outcomes and never prints a raw code', () => {
     expect(deliveryOutcomeLabel('PROVIDER_ACCEPTED')).toBe('Entregada al proveedor')
     expect(deliveryOutcomeLabel('DELIVERY_UNKNOWN')).toBe('Entrega dudosa')
@@ -206,6 +211,13 @@ describe('audit lines', () => {
 
   it('details resolutions, cancellations (with the customer message) and milestones', () => {
     expect(auditEventDetail(audit('RESOLVED', { action: 'APPROVE_DELIVERY_ZONE' }))).toBe('Aprobó la zona')
+    expect(auditEventDetail(audit('RESOLVED', { action: 'APPROVE_SHIPPING_CHARGE', customerChargeCents: 4050 }))).toBe(
+      'Aprobó el cobro de envío · el cliente paga $40.50',
+    )
+    expect(auditEventDetail(audit('RESOLVED', { action: 'APPROVE_SHIPPING_CHARGE', customerChargeCents: 0 }))).toBe(
+      'Aprobó el cobro de envío · envío gratis',
+    )
+    expect(auditEventDetail(audit('RESOLVED', { action: 'REJECT_SHIPPING_CHARGE' }))).toBe('Rechazó el cobro de envío')
     expect(auditEventDetail(audit('RESOLVED', { action: 'CONFIRM_RECEIPT', via: 'LEGACY_ROUTE' }))).toBe(
       'Confirmó el comprobante · desde la pantalla anterior',
     )

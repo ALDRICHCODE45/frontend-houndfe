@@ -10,6 +10,7 @@ import {
   readExtracted,
 } from '../decision-summary'
 import type { ChatbotRequestDecision } from '../../interfaces/chatbot-request.types'
+import { makeShippingChargeDecision } from '../detail-fixture'
 
 const zone = (overrides: Record<string, unknown> = {}) =>
   ({
@@ -250,5 +251,30 @@ describe('generatedNeeds — TRANSFER_RECEIPT destination', () => {
     expect(generatedNeeds(receipt({ destinationCheck: 'mismatch' }))).toBe(
       'Revisar comprobante de la venta A-202611-000002: total $178.00, debe $178.00, el cliente declaró $178.00, la imagen dice $178.00.',
     )
+  })
+})
+
+describe('generatedNeeds — SHIPPING_CHARGE (handoff 42 §4)', () => {
+  it('summarizes the destination, cost, policy support and what the customer would pay', () => {
+    expect(generatedNeeds(makeShippingChargeDecision())).toBe(
+      'Revisar el cobro de envío a CP 04000, Col. Coyoacán Centro, Coyoacán, Ciudad de México: el envío cuesta $69.00, la política apoyaría $29.00 y el cliente pagaría $40.00.',
+    )
+  })
+
+  it('a zero policy charge reads as free shipping, never $0.00 (bot contract)', () => {
+    const text = generatedNeeds(makeShippingChargeDecision({ computedSupportCents: 6900, computedChargeCents: 0 }))
+    expect(text).toContain('el envío le saldría gratis al cliente')
+    expect(text).not.toContain('$0.00')
+  })
+
+  it('a saved address has no place fields: it says so instead of printing the id', () => {
+    const text = generatedNeeds(makeShippingChargeDecision({ destination: { shippingAddressId: 'addr-1' } }))
+    expect(text).toContain('a una dirección guardada del cliente')
+    expect(text).not.toContain('addr-1')
+  })
+
+  it('never crashes on a decision the server left incomplete', () => {
+    const partial = { subtype: 'SHIPPING_CHARGE', resolution: null } as unknown as ChatbotRequestDecision
+    expect(generatedNeeds(partial)).toBe('Revisar el cobro de envío.')
   })
 })

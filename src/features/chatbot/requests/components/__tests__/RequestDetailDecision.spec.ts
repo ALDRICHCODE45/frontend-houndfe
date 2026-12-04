@@ -26,7 +26,7 @@ vi.mock('@/features/POS/sales/api/sale.api', () => ({ saleApi: { getById: vi.fn(
 import RequestDetailDecision from '../RequestDetailDecision.vue'
 import { saleApi } from '@/features/POS/sales/api/sale.api'
 import { chatbotReceiptApi } from '../../api/chatbot-receipt.api'
-import { DETAIL_STUBS, makeDetail } from '../../utils/detail-fixture'
+import { DETAIL_STUBS, makeDetail, makeShippingChargeDetail } from '../../utils/detail-fixture'
 import type { ChatbotRequestDetail } from '../../interfaces/chatbot-request.types'
 
 const TZ = 'America/Mexico_City'
@@ -673,5 +673,129 @@ describe('RequestDetailDecision', () => {
     const broken = makeDetail({ decision: { subtype: 'RESTOCK' } as never })
     expect(() => mountDecision(broken)).not.toThrow()
     expect(panel(mountDecision(broken)).text()).toContain('Reposición: datos de la solicitud')
+  })
+})
+
+describe('RequestDetailDecision — SHIPPING_CHARGE (handoff 42 §4, §6)', () => {
+  it('reads the inbox resolution shape the live backend sends (action, customerChargeCents, displayName)', () => {
+    const wrapper = mountDecision(
+      makeShippingChargeDetail({
+        resolution: {
+          action: 'APPROVE_SHIPPING_CHARGE',
+          customerChargeCents: 0,
+          resolvedBy: { id: 'u-9', displayName: 'UX Audit (dev)' },
+          resolvedAt: '2026-12-03T20:17:21.216Z',
+        } as never,
+      }),
+    )
+    const text = wrapper.text()
+    expect(text).toContain('Aprobó el cobro de envío: envío gratis')
+    expect(text).toContain('por UX Audit (dev)')
+  })
+
+  it('reads a rejection in the inbox resolution shape', () => {
+    const wrapper = mountDecision(
+      makeShippingChargeDetail({
+        resolution: { action: 'REJECT_SHIPPING_CHARGE', resolvedBy: { id: 'u-9', displayName: 'Ana' }, resolvedAt: '2026-12-03T20:17:21.216Z' } as never,
+      }),
+    )
+    expect(wrapper.text()).toContain('Rechazó el cobro de envío')
+    expect(wrapper.text()).toContain('por Ana')
+  })
+
+  it('a zero policy charge reads «Envío gratis», never $0.00', () => {
+    const wrapper = mountDecision(makeShippingChargeDetail({ computedSupportCents: 6900, computedChargeCents: 0 }))
+    expect(wrapper.get('[data-testid="shipping-charge"]').text()).toBe('Envío gratis')
+    expect(wrapper.text()).not.toContain('$0.00')
+  })
+
+  it('shows reason, order total, items, destination, zone type, cost, policy support, customer charge and deadline', () => {
+    const wrapper = mountDecision(makeShippingChargeDetail())
+    const text = panel(wrapper).text()
+    expect(text).toContain('Revisión de cobro de envío: datos de la solicitud')
+    expect(wrapper.get('[data-testid="shipping-reason"]').text()).toBe('Pedido mayor al límite')
+    expect(wrapper.get('[data-testid="shipping-order-total"]').text()).toBe('$6,000.00')
+    const items = wrapper.get('[data-testid="shipping-items"]').text()
+    expect(items).toContain('2 × Croquetas 20 kg')
+    expect(items).toContain('1 × Arena para gato 10 kg')
+    expect(wrapper.get('[data-testid="shipping-destination"]').text()).toBe(
+      'CP 04000 · Coyoacán Centro, Coyoacán, Ciudad de México',
+    )
+    expect(wrapper.get('[data-testid="shipping-zone-type"]').text()).toBe('Ruta propia con cargo')
+    expect(wrapper.get('[data-testid="shipping-cost"]').text()).toBe('$69.00')
+    expect(wrapper.get('[data-testid="shipping-support"]').text()).toBe('$29.00 · política v3')
+    expect(wrapper.get('[data-testid="shipping-charge"]').text()).toBe('$40.00')
+    expect(wrapper.get('[data-testid="shipping-deadline"]').text()).toContain('quedan 23 h')
+    expect(text).not.toContain('ORDER_OVER_LIMIT')
+    expect(text).not.toContain('SURCHARGE')
+  })
+
+  it('reads SUPPORT_OVER_LIMIT, carrier and a saved address in Spanish', () => {
+    const wrapper = mountDecision(
+      makeShippingChargeDetail({
+        reasonCode: 'SUPPORT_OVER_LIMIT',
+        zoneType: 'CARRIER_ONLY',
+        destination: { shippingAddressId: 'addr-1' },
+      }),
+    )
+    expect(wrapper.get('[data-testid="shipping-reason"]').text()).toBe('Apoyo mayor al límite')
+    expect(wrapper.get('[data-testid="shipping-zone-type"]').text()).toBe('Paquetería')
+    expect(wrapper.get('[data-testid="shipping-destination"]').text()).toBe('Dirección guardada del cliente')
+    expect(panel(wrapper).text()).not.toContain('addr-1')
+  })
+
+  it('an approved review says who approved which charge; a rejected one says it was rejected', () => {
+    const approved = mountDecision(
+      makeShippingChargeDetail(
+        {
+          status: 'RESOLVED',
+          urgency: null,
+          resolution: {
+            outcome: 'APPROVED',
+            resolvedAt: '2026-11-11T17:00:00.000Z',
+            resolvedBy: { id: 'u-9', name: 'Gerente Ana' },
+            quote: {
+              zoneStatus: 'SURCHARGE',
+              costCents: 6900,
+              creditCents: 6900,
+              customerChargeCents: 0,
+              option: null,
+              expiresAt: '2026-11-11T17:30:00.000Z',
+            },
+            applyBefore: '2026-11-12T17:00:00.000Z',
+            botApplication: null,
+          },
+        },
+        { status: 'RESOLVED', displayStatus: 'RESOLVED' },
+      ),
+    )
+    const line = approved.get('[data-testid="decision-resolution"]').text()
+    expect(line).toContain('Aprobó el cobro de envío: envío gratis')
+    expect(line).toContain('por Gerente Ana')
+    expect(approved.find('[data-testid="shipping-deadline"]').exists()).toBe(false)
+
+    const rejected = mountDecision(
+      makeShippingChargeDetail(
+        {
+          status: 'RESOLVED',
+          urgency: null,
+          resolution: {
+            outcome: 'REJECTED',
+            resolvedAt: '2026-11-11T17:00:00.000Z',
+            resolvedBy: { id: 'u-9', name: 'Gerente Ana' },
+            applyBefore: '2026-11-12T17:00:00.000Z',
+            botApplication: null,
+          },
+        },
+        { status: 'RESOLVED', displayStatus: 'RESOLVED' },
+      ),
+    )
+    expect(rejected.get('[data-testid="decision-resolution"]').text()).toContain('Rechazó el cobro de envío')
+  })
+
+  it('copes with a decision the server left incomplete', () => {
+    const broken = makeShippingChargeDetail({ items: undefined, destination: undefined } as never)
+    expect(() => mountDecision(broken)).not.toThrow()
+    expect(panel(mountDecision(broken)).text()).toContain('Revisión de cobro de envío: datos de la solicitud')
   })
 })

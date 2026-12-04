@@ -90,12 +90,41 @@ describe('chatbotSettingsApi.get', () => {
     expect(settings.updatedAt).toBeNull()
   })
 
-  it('rejects an unknown subtype', async () => {
-    const body = clone(settingsFixture()) as unknown as { slas: Array<Record<string, unknown>> }
-    body.slas[0]!.subtype = 'NEW_SUBTYPE'
+  it('reads the 9th SLA entry SHIPPING_CHARGE (handoff 42 §6) and SHIPPING_CHARGE in enabledSubtypes', async () => {
+    const body = clone(settingsFixture()) as unknown as Record<string, unknown> & { slas: unknown[] }
+    body.slas.push({ subtype: 'SHIPPING_CHARGE', claimMinutes: 60, resolveMinutes: 240 })
+    body.enabledSubtypes = ['RESTOCK', 'SHIPPING_CHARGE']
     get.mockResolvedValue({ data: body })
 
-    await expect(chatbotSettingsApi.get()).rejects.toThrow()
+    const settings = await chatbotSettingsApi.get()
+
+    expect(settings.slas).toHaveLength(9)
+    expect(settings.slas[8]).toEqual({ subtype: 'SHIPPING_CHARGE', claimMinutes: 60, resolveMinutes: 240 })
+    expect(settings.enabledSubtypes).toEqual(['RESTOCK', 'SHIPPING_CHARGE'])
+  })
+
+  it('keeps a future subtype it does not know instead of failing the whole screen', async () => {
+    const body = clone(settingsFixture()) as unknown as Record<string, unknown> & { slas: unknown[] }
+    body.slas.push({ subtype: 'NEW_SUBTYPE', claimMinutes: 15, resolveMinutes: 30 })
+    body.enabledSubtypes = ['RESTOCK', 'NEW_SUBTYPE']
+    get.mockResolvedValue({ data: body })
+
+    const settings = await chatbotSettingsApi.get()
+
+    expect(settings.slas.find((sla) => sla.subtype === 'NEW_SUBTYPE')).toEqual({
+      subtype: 'NEW_SUBTYPE',
+      claimMinutes: 15,
+      resolveMinutes: 30,
+    })
+    expect(settings.enabledSubtypes).toEqual(['RESTOCK', 'NEW_SUBTYPE'])
+  })
+
+  it('still rejects an SLA entry whose subtype is not text', async () => {
+    const body = clone(settingsFixture()) as unknown as { slas: Array<Record<string, unknown>> }
+    body.slas[0]!.subtype = 7
+    get.mockResolvedValue({ data: body })
+
+    await expect(chatbotSettingsApi.get()).rejects.toThrow(/string/i)
   })
 
   it('accepts the defaults of a branch that never saved (version 0, no pickup hours)', async () => {
@@ -239,12 +268,30 @@ describe('chatbotSettingsApi.put', () => {
     expect(saved.updatedBy?.displayName).toBe('Ana López')
   })
 
-  it('rejects a PUT response with an unknown subtype', async () => {
+  it('keeps SHIPPING_CHARGE and a future subtype in the PUT response instead of failing', async () => {
     const body = { ...clone(settingsFixture()), recompute: 'DONE' } as unknown as { slas: Array<Record<string, unknown>> }
-    body.slas[0]!.subtype = 'NEW_SUBTYPE'
+    body.slas.push({ subtype: 'SHIPPING_CHARGE', claimMinutes: 60, resolveMinutes: 240 })
+    body.slas.push({ subtype: 'NEW_SUBTYPE', claimMinutes: null, resolveMinutes: null })
     put.mockResolvedValue({ data: body })
 
-    await expect(chatbotSettingsApi.put(putBodyOf())).rejects.toThrow()
+    const saved = await chatbotSettingsApi.put(putBodyOf())
+
+    expect(saved.slas.map((sla) => sla.subtype).slice(-2)).toEqual(['SHIPPING_CHARGE', 'NEW_SUBTYPE'])
+  })
+
+  it('echoes SHIPPING_CHARGE and a future subtype back in the full-replace body (never dropped)', async () => {
+    put.mockResolvedValue({ data: { ...settingsFixture(), recompute: 'DONE' } })
+    const source = settingsFixture()
+    source.slas.push({ subtype: 'SHIPPING_CHARGE', claimMinutes: 45, resolveMinutes: 180 })
+    source.slas.push({ subtype: 'NEW_SUBTYPE', claimMinutes: 15, resolveMinutes: 30 })
+    source.enabledSubtypes = ['SHIPPING_CHARGE', 'NEW_SUBTYPE']
+
+    await chatbotSettingsApi.put(putBodyOf(source))
+
+    const sent = put.mock.calls[0]![1] as ChatbotSettingsPutBody
+    expect(sent.slas).toContainEqual({ subtype: 'SHIPPING_CHARGE', claimMinutes: 45, resolveMinutes: 180 })
+    expect(sent.slas).toContainEqual({ subtype: 'NEW_SUBTYPE', claimMinutes: 15, resolveMinutes: 30 })
+    expect(sent.enabledSubtypes).toEqual(['SHIPPING_CHARGE', 'NEW_SUBTYPE'])
   })
 
   it('rejects a response without recompute', async () => {

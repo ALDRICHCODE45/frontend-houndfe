@@ -134,6 +134,7 @@ describe('RequestsListFilters — search and subtype', () => {
     expect(labels[0]).toBe('Tipo · Todos')
     expect(labels).toContain('Reposición')
     expect(labels).toContain('Zona de entrega')
+    expect(items).toContainEqual({ label: 'Revisión de cobro de envío', value: 'SHIPPING_CHARGE' })
     expect(labels).not.toContain('Descuento')
     expect(items.map((o) => o.value)).not.toContain('DISCOUNT')
     select.vm.$emit('update:modelValue', 'RESTOCK')

@@ -46,7 +46,7 @@ import {
   type ReplyDraft,
   type ResolveDraft,
 } from '../utils/command-forms'
-import { SUBTYPE_LABELS } from '../utils/requestLabels'
+import { subtypeLabel } from '../utils/requestLabels'
 import RequestCommandCancelForm from './RequestCommandCancelForm.vue'
 import RequestCommandFinishForm from './RequestCommandFinishForm.vue'
 import RequestCommandNotice from './RequestCommandNotice.vue'
@@ -248,6 +248,7 @@ function onResolve(draft: ResolveDraft): void {
     draft,
     props.detail.version,
     isZone.value ? sentImpact?.setVersion : undefined,
+    { maxChargeCents: shippingCharge.value?.costCents ?? null },
   )
   if (!body) return
   void execute('RESOLVE', () => command.resolve(id.value, body), () => ({
@@ -310,7 +311,7 @@ const SHEET_TITLES: Record<FormAction, string> = {
 }
 const sheetTitle = computed(() =>
   openForm.value === 'RESOLVE'
-    ? `Resolver · ${SUBTYPE_LABELS[props.detail.subtype]}`
+    ? `Resolver · ${subtypeLabel(props.detail.subtype)}`
     : openForm.value
       ? SHEET_TITLES[openForm.value]
       : '',
@@ -329,6 +330,13 @@ const decisionAmount = computed(() => {
   return d?.subtype === 'TRANSFER_RECEIPT' && d.declaredAmountProvided ? d.declaredAmountCents : null
 })
 const zipCode = computed(() => (props.detail.decision?.subtype === 'DELIVERY_ZONE' ? props.detail.decision.zipCode : ''))
+/** Handoff 42 §4: the cost caps the charge (`0 ≤ charge ≤ cost`); the policy's charge prefills it. */
+const shippingCharge = computed(() => {
+  const d = props.detail.decision
+  if (d?.subtype !== 'SHIPPING_CHARGE') return null
+  const cents = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null)
+  return { costCents: cents(d.costCents), computedChargeCents: cents(d.computedChargeCents) }
+})
 
 defineExpose({ start, pendingAction })
 </script>
@@ -399,6 +407,7 @@ defineExpose({ start, pendingAction })
         :claims-on-resolve="detail.status === 'NEW'"
         :zip-code="zipCode"
         :declared-amount-cents="decisionAmount"
+        :shipping-charge="shippingCharge"
         :impact="impact"
         :impact-loading="zoneQuery.isLoading.value"
         :impact-failed="zoneQuery.isError.value"

@@ -133,6 +133,18 @@ describe('validateSettings — SLAs', () => {
     }
   })
 
+  it('SHIPPING_CHARGE is validated like any editable subtype', () => {
+    const s = valid()
+    s.slas.push({ subtype: 'SHIPPING_CHARGE', claimMinutes: 0, resolveMinutes: 240 })
+    expect(validateSettings(s)['s:SHIPPING_CHARGE:claim']).toBeDefined()
+  })
+
+  it('a future subtype with no row is left to the server: it never blocks the save with an invisible error', () => {
+    const s = valid()
+    s.slas.push({ subtype: 'NEW_SUBTYPE', claimMinutes: 0, resolveMinutes: 99999 })
+    expect(validateSettings(s)).toEqual({})
+  })
+
   it('null (no deadline) is valid on both', () => {
     const s = valid()
     slaOf(s, 'COMPLAINT').claimMinutes = null

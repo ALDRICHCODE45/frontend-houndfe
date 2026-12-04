@@ -21,6 +21,31 @@ const day = (s: ReturnType<typeof settingsFixture>, d: string) =>
   s.openingHours.days.find((x) => x.day === d)!
 
 describe('toPutBody', () => {
+  it('keeps SHIPPING_CHARGE and a future subtype in slas and enabledSubtypes (full replace never drops them)', () => {
+    const source = settingsFixture()
+    source.slas.push({ subtype: 'SHIPPING_CHARGE', claimMinutes: 60, resolveMinutes: 240 })
+    source.slas.push({ subtype: 'NEW_SUBTYPE', claimMinutes: 15, resolveMinutes: 30 })
+    source.enabledSubtypes = ['SHIPPING_CHARGE', 'NEW_SUBTYPE']
+    const body = toPutBody(source, 3)
+    expect(body.slas.slice(-2)).toEqual([
+      { subtype: 'SHIPPING_CHARGE', claimMinutes: 60, resolveMinutes: 240 },
+      { subtype: 'NEW_SUBTYPE', claimMinutes: 15, resolveMinutes: 30 },
+    ])
+    expect(body.enabledSubtypes).toEqual(['SHIPPING_CHARGE', 'NEW_SUBTYPE'])
+  })
+
+  it('a SHIPPING_CHARGE deadline change is a tracked change with its Spanish label', () => {
+    const base = settingsFixture()
+    base.slas.push({ subtype: 'SHIPPING_CHARGE', claimMinutes: 60, resolveMinutes: 240 })
+    const mine = clone(base)
+    mine.slas[mine.slas.length - 1]!.claimMinutes = 30
+    expect(diffItems(base, mine)).toContainEqual({
+      sec: 'sla',
+      key: 's:SHIPPING_CHARGE',
+      label: 'Plazo de revisión de cobro de envío',
+    })
+  })
+
   it('sends expectedVersion and never version or recompute', () => {
     const body = toPutBody(settingsFixture({ version: 7 }), 7)
     expect(body.expectedVersion).toBe(7)

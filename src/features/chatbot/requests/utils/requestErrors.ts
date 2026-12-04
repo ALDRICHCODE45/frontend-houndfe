@@ -6,6 +6,7 @@
  * patched without reloading), `current.zoneImpact` (ZONE_SET_CHANGED) and `intoRequestId`.
  */
 import { readApiErrorEnvelope, type ApiErrorEnvelope } from '@/core/shared/utils/api-error-envelope'
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import type {
   ChatbotRequestDeniedCode,
   ChatbotSchedulingSlot,
@@ -28,7 +29,14 @@ export interface ChatbotRequestError extends ApiErrorEnvelope {
   claimableAt?: string | null
   /** `409 SLOT_UNAVAILABLE` (handoff 21 §3): the fresh list to swap into the picker. */
   slotsUpdate?: ChatbotSchedulingSlotsUpdate | null
+  /** `422 SHIPPING_CHARGE_OUT_OF_RANGE` (handoff 42 §6): the current shipping cost, the highest charge allowed. */
+  costCents?: number | null
+  /** `422 EXPECTED_TOTAL_MISMATCH` (handoff 42 §6): the cart's merchandise total now. */
+  currentTotalCents?: number | null
 }
+
+const centsOrNull = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null
 
 const STATUSES: ReadonlySet<string> = new Set<ChatbotRequestStatus>([
   'NEW',
@@ -124,6 +132,8 @@ export function readRequestError(err: unknown): ChatbotRequestError {
     intoRequestId: typeof body?.intoRequestId === 'string' ? body.intoRequestId : null,
     claimableAt: typeof body?.claimableAt === 'string' ? body.claimableAt : null,
     slotsUpdate: readSlotsUpdate(body),
+    costCents: centsOrNull(body?.costCents),
+    currentTotalCents: centsOrNull(body?.currentTotalCents),
   }
 }
 
@@ -173,6 +183,29 @@ const CODE_COPY: Record<string, string> = {
   SCHEDULING_DISABLED: 'El agendado está desactivado en esta sucursal.',
   SCHEDULED_TOO_EARLY: 'Todavía no se puede atender: la conversación está agendada.',
   INTERNAL_ERROR: 'Ocurrió un error inesperado. Reintenta: se envía la misma acción.',
+  // Shipping codes of the SHIPPING_CHARGE resolve (handoff 42 §5–§6): checked before anything is written.
+  SHIPPING_CHARGE_OUT_OF_RANGE: 'El cobro es mayor que el costo actual del envío. Escribe un monto menor.',
+  EXPECTED_TOTAL_MISMATCH:
+    'Cambiaron los precios del carrito desde que el bot preguntó, así que no se puede aprobar con ese carrito. Recházala: el bot volverá a preguntar.',
+  DELIVERY_ZONE_DENIED: 'La zona de entrega de este destino cambió y ya no tiene servicio. Recházala.',
+  DELIVERY_ZONE_PENDING: 'La zona de entrega de este destino cambió y está pendiente de validar. Recházala.',
+  PRODUCT_NOT_FOUND: 'Uno de los productos del carrito ya no existe. Recházala: el bot volverá a preguntar.',
+  CUSTOMER_PHONE_AMBIGUOUS:
+    'Hay varios clientes con este teléfono y no se pudo saber de quién es la dirección. Vincula el cliente correcto o recházala.',
+  SHIPPING_ADDRESS_NOT_FOUND: 'La dirección guardada del cliente ya no existe. Recházala: el bot volverá a preguntar.',
+  SHIPPING_ORIGIN_NOT_CONFIGURED:
+    'La sucursal no tiene configurado el origen de los envíos. Pide a un administrador que lo configure en Envíos.',
+  PACKAGING_DATA_MISSING:
+    'A un producto del carrito le faltan medidas o peso para cotizar el envío. Complétalos en el catálogo o recházala.',
+  NO_SHIPPING_BOX_FITS: 'Ninguna caja configurada alcanza para este pedido. Revisa las cajas en Envíos o recházala.',
+  SHIPPING_QUOTE_UNAVAILABLE: 'No se pudo cotizar el envío en este momento. Reintenta en unos minutos.',
+}
+
+/** `422 SHIPPING_CHARGE_OUT_OF_RANGE` under the amount: the current cost is the new maximum. */
+export function shippingChargeOutOfRangeMessage(costCents: number | null | undefined): string {
+  return typeof costCents === 'number' && Number.isFinite(costCents)
+    ? `El costo del envío cambió: ahora el cobro puede ser de hasta ${formatCentsMXN(costCents)}.`
+    : CODE_COPY.SHIPPING_CHARGE_OUT_OF_RANGE!
 }
 
 export interface ErrorCopyOptions {
@@ -202,6 +235,7 @@ export function requestErrorMessage(err: unknown, options: ErrorCopyOptions = {}
       ? `Cambiaron los clientes de este código postal: ahora resolverías ${pluralZone(zoneImpact)}. Revisa y confirma con los datos nuevos.`
       : 'Cambiaron los clientes de este código postal. Revisa y confirma con los datos nuevos.'
   }
+  if (code === 'SHIPPING_CHARGE_OUT_OF_RANGE') return shippingChargeOutOfRangeMessage(error.costCents)
   if (code && CODE_COPY[code]) return CODE_COPY[code]!
 
   if (status >= 500) return 'No se pudo confirmar la acción. Reintenta: se envía la misma acción.'

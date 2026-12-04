@@ -23,6 +23,11 @@ export const SUBTYPE_COPY: Record<ChatbotSettingsSubtype, { name: string; hint: 
   COMPLAINT: { name: 'Queja', hint: 'Una queja que requiere seguimiento.', icon: 'i-lucide-triangle-alert' },
   UNKNOWN_QUESTION: { name: 'Pregunta del bot', hint: 'Una pregunta que el bot no supo contestar.', icon: 'i-lucide-circle-help' },
   DISCOUNT: { name: 'Descuento', hint: 'El cliente pide un descuento.', icon: 'i-lucide-badge-percent' },
+  SHIPPING_CHARGE: {
+    name: 'Revisión de cobro de envío',
+    hint: 'El bot pide a una persona aprobar el cobro de envío de un pedido.',
+    icon: 'i-lucide-truck',
+  },
 }
 
 /** The contract has no zone list; the fixed one (owner answer) covers the Mexican zones. */

@@ -3,9 +3,12 @@
  * RequestCommandResolveForm — resolve a decision with the answers of its subtype (handoff 12):
  * RESTOCK days or «No hay fecha estimada», EXPIRATION text or «No disponible», DELIVERY_ZONE
  * approve or reject with its impact, TRANSFER_RECEIPT confirm with an amount or reject with an
- * internal reason and a customer message. Validation runs here; the host builds the body.
+ * internal reason and a customer message, SHIPPING_CHARGE approve with the customer's shipping charge
+ * (prefilled with what the policy would charge, capped by the shipping cost) or reject. Validation
+ * runs here; the host builds the body.
  */
 import { computed, reactive, ref } from 'vue'
+import { centsToMoneyInput } from '@/core/shared/utils/money-input.utils'
 import type { ChatbotRequestSubtype, ChatbotRequestZoneImpact } from '../interfaces/chatbot-request.types'
 import {
   EXPIRATION_TEXT_MAX,
@@ -14,6 +17,7 @@ import {
   defaultResolveOption,
   emptyResolveDraft,
   validateResolve,
+  type ResolveContext,
   type ResolveDraft,
 } from '../utils/command-forms'
 import { formatMoney } from '../utils/detail-format'
@@ -28,6 +32,8 @@ const props = defineProps<{
   claimsOnResolve?: boolean
   zipCode?: string
   declaredAmountCents?: number | null
+  /** SHIPPING_CHARGE: the decision's shipping cost (the maximum charge) and the policy's charge. */
+  shippingCharge?: { costCents: number | null; computedChargeCents: number | null } | null
   impact?: ChatbotRequestZoneImpact | null
   impactLoading?: boolean
   impactFailed?: boolean
@@ -37,11 +43,30 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ submit: [draft: ResolveDraft]; back: []; reloadImpact: [] }>()
 
-const draft = reactive<ResolveDraft>({ ...emptyResolveDraft(), option: defaultResolveOption(props.subtype) })
+const validCents = (value: number | null | undefined): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+const costCents = computed(() => (validCents(props.shippingCharge?.costCents) ? props.shippingCharge.costCents : null))
+const policyChargeCents = computed(() =>
+  validCents(props.shippingCharge?.computedChargeCents) ? props.shippingCharge.computedChargeCents : null,
+)
+const context = computed<ResolveContext>(() => ({ maxChargeCents: costCents.value }))
+
+/** The policy's charge as the starting answer, unless it is above the cost (then the person decides). */
+function initialCustomerCharge(): string {
+  const charge = policyChargeCents.value
+  if (props.subtype !== 'SHIPPING_CHARGE' || charge === null) return ''
+  return costCents.value === null || charge <= costCents.value ? centsToMoneyInput(charge) : ''
+}
+
+const draft = reactive<ResolveDraft>({
+  ...emptyResolveDraft(),
+  option: defaultResolveOption(props.subtype),
+  customerCharge: initialCustomerCharge(),
+})
 const submitted = ref(false)
 const errors = computed(() => ({
-  ...(props.serverErrors ?? {}),
-  ...(submitted.value ? validateResolve(props.subtype, draft) : {}),
+  ...props.serverErrors,
+  ...(submitted.value ? validateResolve(props.subtype, draft, context.value) : {}),
 }))
 
 const CHOICES: Partial<Record<ChatbotRequestSubtype, RadioItem[]>> = {
@@ -57,6 +82,18 @@ const CHOICES: Partial<Record<ChatbotRequestSubtype, RadioItem[]>> = {
     { value: 'CONFIRM', label: 'Confirmar comprobante', hint: 'Registra el pago de la transferencia en la venta.' },
     { value: 'REJECT', label: 'Rechazar comprobante', hint: 'El cliente recibe el motivo.' },
   ],
+  SHIPPING_CHARGE: [
+    {
+      value: 'APPROVE',
+      label: 'Aprobar un cobro de envío',
+      hint: 'El bot le confirma al cliente cuánto pagará de envío.',
+    },
+    {
+      value: 'REJECT',
+      label: 'No ajustar el cobro',
+      hint: 'El bot le avisa que por ahora no se puede y le ofrece recoger en tienda o hablar con alguien.',
+    },
+  ],
 }
 const choices = computed(() => CHOICES[props.subtype] ?? [])
 const isZone = computed(() => props.subtype === 'DELIVERY_ZONE')
@@ -67,6 +104,7 @@ const submitLabel = computed(() => {
     return draft.option === 'REJECT' ? 'Rechazar zona' : 'Aprobar zona'
   }
   if (props.subtype === 'TRANSFER_RECEIPT') return draft.option === 'REJECT' ? 'Rechazar comprobante' : 'Confirmar comprobante'
+  if (props.subtype === 'SHIPPING_CHARGE') return draft.option === 'REJECT' ? 'No ajustar el cobro' : 'Aprobar cobro'
   return 'Resolver'
 })
 // A zone decision is never sent without the impact it was confirmed against.
@@ -75,7 +113,7 @@ const blocked = computed(() => isZone.value && !props.impact)
 function submit(): void {
   submitted.value = true
   if (blocked.value) return
-  if (Object.keys(validateResolve(props.subtype, draft)).length > 0) return
+  if (Object.keys(validateResolve(props.subtype, draft, context.value)).length > 0) return
   emit('submit', { ...draft })
 }
 </script>
@@ -132,6 +170,28 @@ function submit(): void {
         :disabled="pending"
         test-id="expiration-text"
       />
+
+      <template v-if="subtype === 'SHIPPING_CHARGE' && draft.option === 'APPROVE'">
+        <p v-if="costCents !== null" class="rc-lead" data-testid="shipping-charge-cost">
+          El envío cuesta {{ formatMoney(costCents) }}: puedes cobrarle hasta esa cantidad, o 0 para envío gratis.
+        </p>
+        <RequestCommandField
+          v-model="draft.customerCharge"
+          label="Cobro de envío al cliente (MXN)"
+          inputmode="decimal"
+          prefix="$"
+          :help="
+            policyChargeCents === 0
+              ? 'La política daría envío gratis.'
+              : policyChargeCents !== null
+              ? `La política cobraría ${formatMoney(policyChargeCents)}. Usa 0 para envío gratis.`
+              : 'Usa 0 para envío gratis.'
+          "
+          :error="errors.customerChargeCents"
+          :disabled="pending"
+          test-id="shipping-charge-amount"
+        />
+      </template>
 
       <template v-if="subtype === 'TRANSFER_RECEIPT'">
         <RequestCommandField

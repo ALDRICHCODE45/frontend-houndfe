@@ -9,6 +9,7 @@ import {
   formatFolioNumber,
   SLA_LEVEL_LABELS,
   STAFF_CANCEL_REASON_LABELS,
+  SUBTYPE_ICONS,
   SUBTYPE_LABELS,
   formatScheduledFor,
   formatWhen,
@@ -27,7 +28,12 @@ describe('requestLabels (copy from design/chatbot-requests)', () => {
       COMPLAINT: 'Queja',
       UNKNOWN_QUESTION: 'Pregunta del bot',
       DISCOUNT: 'Descuento',
+      SHIPPING_CHARGE: 'Revisión de cobro de envío',
     })
+  })
+
+  it('SHIPPING_CHARGE (handoff 42 §6) has its own icon, never the generic inbox one', () => {
+    expect(SUBTYPE_ICONS.SHIPPING_CHARGE).toBe('i-lucide-truck')
   })
 
   it('labels every displayStatus (EXPIRED reads «Vencida»)', () => {

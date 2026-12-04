@@ -127,11 +127,22 @@ const RESOLUTION_LABELS: Record<string, string> = {
   REJECT_DELIVERY_ZONE: 'Rechazó la zona',
   CONFIRM_RECEIPT: 'Confirmó el comprobante',
   REJECT_RECEIPT: 'Rechazó el comprobante',
+  APPROVE_SHIPPING_CHARGE: 'Aprobó el cobro de envío',
+  REJECT_SHIPPING_CHARGE: 'Rechazó el cobro de envío',
   SIBLING_RESOLVED: 'Se resolvió al resolver otra del mismo código postal',
 }
 
 export function resolutionActionLabel(action: unknown): string | null {
   return typeof action === 'string' ? (RESOLUTION_LABELS[action] ?? null) : null
+}
+
+/**
+ * What the customer pays for shipping, as the bot says it (bot contract: a charge of 0 is «el envío
+ * no tiene costo», never `$0.00`). `null` for a missing or invalid amount.
+ */
+export function customerChargeText(cents: unknown): string | null {
+  if (typeof cents !== 'number' || !Number.isFinite(cents) || cents < 0) return null
+  return cents === 0 ? 'envío gratis' : `el cliente paga ${formatCentsMXN(cents)}`
 }
 
 const DELIVERY_OUTCOME_LABELS: Record<string, string> = {
@@ -285,6 +296,7 @@ export function auditEventDetail(event: ChatbotRequestAuditItem): string | null 
     case 'RESOLVED':
       return join([
         resolutionActionLabel(data.action),
+        data.action === 'APPROVE_SHIPPING_CHARGE' ? customerChargeText(data.customerChargeCents) : null,
         data.via === 'LEGACY_ROUTE' ? 'desde la pantalla anterior' : null,
       ])
     case 'CANCELLED': {

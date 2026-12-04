@@ -285,3 +285,35 @@ describe('scheduled conversations (handoff 21)', () => {
     expect(requestErrorMessage(error, { timeZone: TZ, now: NOW })).toContain('9:55')
   })
 })
+
+describe('shipping codes of the SHIPPING_CHARGE resolve (handoff 42 §6)', () => {
+  it.each([
+    ['SHIPPING_CHARGE_OUT_OF_RANGE', 422],
+    ['EXPECTED_TOTAL_MISMATCH', 422],
+    ['DELIVERY_ZONE_DENIED', 422],
+    ['DELIVERY_ZONE_PENDING', 422],
+    ['PRODUCT_NOT_FOUND', 404],
+    ['CUSTOMER_PHONE_AMBIGUOUS', 409],
+    ['SHIPPING_ADDRESS_NOT_FOUND', 404],
+    ['SHIPPING_ORIGIN_NOT_CONFIGURED', 422],
+    ['PACKAGING_DATA_MISSING', 422],
+    ['NO_SHIPPING_BOX_FITS', 422],
+    ['SHIPPING_QUOTE_UNAVAILABLE', 503],
+  ])('%s reads as its own Spanish sentence', (code, status) => {
+    const message = requestErrorMessage(axiosError(status, { statusCode: status, code, message: 'raw english' }))
+    expect(message).not.toContain(code)
+    expect(message).not.toContain('raw english')
+    expect(message).not.toBe('No se pudo completar la acción. Intenta de nuevo.')
+    expect(message).not.toBe('No se pudo confirmar la acción. Reintenta: se envía la misma acción.')
+    // A shipping 404 is about the cart or the address, never «the request no longer exists».
+    expect(message).not.toBe('Esta solicitud ya no existe en esta sucursal.')
+  })
+
+  it('reads costCents and currentTotalCents from the body', () => {
+    expect(readRequestError(axiosError(422, { code: 'SHIPPING_CHARGE_OUT_OF_RANGE', costCents: 5000 })).costCents).toBe(5000)
+    expect(
+      readRequestError(axiosError(422, { code: 'EXPECTED_TOTAL_MISMATCH', currentTotalCents: 610000 })).currentTotalCents,
+    ).toBe(610000)
+    expect(readRequestError(axiosError(422, { code: 'X', costCents: 'a' })).costCents).toBeNull()
+  })
+})
