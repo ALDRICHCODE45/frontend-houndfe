@@ -92,6 +92,9 @@ const SUBJECT_LABELS: Record<string, string> = {
   // ability.ts APP_SUBJECTS.
   PosSettings: 'Ajustes del punto de venta',
   PriceOverride: 'Autorización de precios',
+  // ODD pos-sale-ux-redesign T4i (handoff 44 §6.1). Must stay in sync with auth.types.ts AppSubject +
+  // ability.ts APP_SUBJECTS.
+  SalePromotion: 'Promociones en la venta',
 }
 
 export function getSubjectLabel(subject: string): string {
@@ -810,6 +813,14 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       label: 'Autorizar precios y descuentos manuales',
       description:
         'Aprobar con un PIN personal los precios y descuentos manuales que bajan más del límite, y crear o cambiar ese PIN.',
+    },
+  },
+
+  SalePromotion: {
+    delete: {
+      label: 'Quitar promociones automáticas de una venta',
+      description:
+        'Quitar de una venta una promoción que se aplicó sola, escribiendo el motivo, y volver a aplicarla. Queda registrado quién y por qué.',
     },
   },
 }

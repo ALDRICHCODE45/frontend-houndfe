@@ -12,6 +12,7 @@ import ProductDetailModal from './ProductDetailModal.vue'
 import SaleLinePetLabel from './SaleLinePetLabel.vue'
 import SaleLinePetPicker from './SaleLinePetPicker.vue'
 import { lineTotalsWithDiscount, priceFallbackNote, readLineDiscount } from './discounts/saleDiscounts'
+import { canRemovePromotion, type PromotionRemovalGate } from './discounts/promotionRemoval'
 import type { Pet } from '@/features/POS/customers/pets/pet.types'
 
 // ── Props ─────────────────────────────────────────────────────────────────────
@@ -45,6 +46,11 @@ const props = withDefaults(
       onSetPet?: (itemId: string, petId: string | null) => Promise<unknown>
       /** T4a: controlled open state of the in-place detail; absent = the row keeps its own. */
       expanded?: boolean
+      /**
+       * T4i (handoff 44 §6.1): who may remove the line promotion. Without `delete:SalePromotion` an
+       * automatic promotion shows no ✕; a manual opt-in keeps it. SalesView passes the real gate.
+       */
+      promotionRemoval?: PromotionRemovalGate
      }>(),
   {
     pets: () => [],
@@ -58,6 +64,7 @@ const props = withDefaults(
     onRemoveDiscount: async () => undefined,
     onRemoveItem: async () => undefined,
     expanded: undefined,
+    promotionRemoval: () => ({ canRemoveAutomatic: true, manualIds: [] }),
   },
 )
 
@@ -151,6 +158,11 @@ const lineDiscount = computed(() => readLineDiscount(props.item))
 const fallbackNote = computed(() => priceFallbackNote(props.item))
 const LINE_DISCOUNT_ICON = { promotion: 'i-lucide-tag', reward: 'i-lucide-gift', manual: 'i-lucide-hand-coins' } as const
 
+const canRemoveLinePromotion = computed(() =>
+  canRemovePromotion(lineDiscount.value?.promotionId, props.promotionRemoval),
+)
+const canRemoveLegacyPromotion = computed(() => canRemovePromotion(props.item.promotionId, props.promotionRemoval))
+
 function handleRemoveLinePromotion() {
   const promotionId = lineDiscount.value?.promotionId
   if (promotionId) emit('remove-promo', promotionId)
@@ -231,6 +243,18 @@ watch(
   (newQty) => {
     localQty.value = newQty
     previousQty.value = newQty
+  },
+)
+
+// T4h2 (handoff 44 §4.1): a quantity that did not land (rejected, or waiting for a manager's
+// approval) must not stay on the stepper. When the cart stops updating, the server value wins.
+// The stepper is disabled while updating, so no typing is lost.
+watch(
+  () => props.isUpdating,
+  (updating, wasUpdating) => {
+    if (updating || !wasUpdating) return
+    localQty.value = props.item.quantity
+    previousQty.value = props.item.quantity
   },
 )
 
@@ -333,7 +357,7 @@ function handleQtyCommit() {
               <span class="tabular-nums">−{{ formatCentsMXN(lineDiscount.cents) }}</span>
             </span>
             <UButton
-              v-if="lineDiscount && lineDiscount.kind !== 'manual' && lineDiscount.promotionId"
+              v-if="lineDiscount && lineDiscount.kind !== 'manual' && lineDiscount.promotionId && canRemoveLinePromotion"
               size="xs"
               color="neutral"
               variant="ghost"
@@ -357,6 +381,7 @@ function handleQtyCommit() {
               </UTooltip>
               <StatusBadge v-else tone="info" label="Promoción" aria-label="Promoción" />
               <UButton
+                v-if="canRemoveLegacyPromotion"
                 size="xs"
                 color="neutral"
                 variant="ghost"

@@ -19,6 +19,7 @@ import type {
   ChargeSalePayload,
   ChargeSaleResponse,
 } from '../interfaces/sale.types'
+import type { ManualPriceApprovalFields } from '../interfaces/approval.types'
 
 // ── Pure functions for cache manipulation ────────────────────────────────────
 
@@ -147,6 +148,15 @@ interface PromotionMutationInput {
   promotionId: string
 }
 
+interface PromotionRemovalInput extends PromotionMutationInput {
+  /** Handoff 44 §6.2: required for an automatic promotion; absent for a manual opt-out. */
+  reason?: string
+}
+
+// T4h1 cleanup / T4h2 (risk item 2): a mutation whose variables may carry a manager PIN
+// (`approval.pin`) leaves the mutation cache as soon as it settles instead of the default 5 minutes.
+const APPROVAL_MUTATION_GC_TIME = 0
+
 // ── Main composable ───────────────────────────────────────────────────────────
 
 export function useSalesDrafts() {
@@ -239,6 +249,7 @@ export function useSalesDrafts() {
       itemId: string
       payload: UpdateQtyPayload
     }) => saleApi.updateItemQty(saleId, itemId, payload),
+    gcTime: APPROVAL_MUTATION_GC_TIME,
     onSuccess: (updatedSale) => {
       const currentDrafts = queryClient.getQueryData<Sale[]>(draftsKey.value) ?? []
       queryClient.setQueryData(
@@ -271,6 +282,7 @@ export function useSalesDrafts() {
       itemId: string
       payload: OverrideItemPricePayload
     }) => saleApi.updateItemPrice(saleId, itemId, payload),
+    gcTime: APPROVAL_MUTATION_GC_TIME,
     onSuccess: (updatedSale) => {
       const currentDrafts = queryClient.getQueryData<Sale[]>(draftsKey.value) ?? []
       queryClient.setQueryData(
@@ -291,6 +303,7 @@ export function useSalesDrafts() {
       itemId: string
       payload: ApplyItemDiscountPayload
     }) => saleApi.applyItemDiscount(saleId, itemId, payload),
+    gcTime: APPROVAL_MUTATION_GC_TIME,
     onSuccess: (updatedSale) => {
       const currentDrafts = queryClient.getQueryData<Sale[]>(draftsKey.value) ?? []
       queryClient.setQueryData(
@@ -330,6 +343,7 @@ export function useSalesDrafts() {
   const applyGlobalDiscountMutation = useMutation({
     mutationFn: ({ saleId, payload }: { saleId: string; payload: ApplyGlobalDiscountPayload }) =>
       saleApi.applyGlobalDiscount(saleId, payload),
+    gcTime: APPROVAL_MUTATION_GC_TIME,
     onSuccess: (response: GlobalDiscountResponse) => {
       const currentDrafts = queryClient.getQueryData<Sale[]>(draftsKey.value) ?? []
       queryClient.setQueryData(
@@ -412,8 +426,24 @@ export function useSalesDrafts() {
   })
 
   const vetoAutoPromotionMutation = useMutation({
+    mutationFn: ({ saleId, promotionId, reason }: PromotionRemovalInput) =>
+      reason === undefined
+        ? saleApi.vetoAutoPromotion(saleId, promotionId)
+        : saleApi.vetoAutoPromotion(saleId, promotionId, reason),
+    onSuccess: (updatedSale) => {
+      const currentDrafts = queryClient.getQueryData<Sale[]>(draftsKey.value) ?? []
+      queryClient.setQueryData(
+        draftsKey.value,
+        reconcileDraftMutationInCache(currentDrafts, updatedSale),
+      )
+      invalidateApplicablePromotions(updatedSale.id)
+    },
+  })
+
+  // T4i (handoff 44 §6.3): «Volver a aplicar» a removed promotion.
+  const restorePromotionMutation = useMutation({
     mutationFn: ({ saleId, promotionId }: PromotionMutationInput) =>
-      saleApi.vetoAutoPromotion(saleId, promotionId),
+      saleApi.restorePromotion(saleId, promotionId),
     onSuccess: (updatedSale) => {
       const currentDrafts = queryClient.getQueryData<Sale[]>(draftsKey.value) ?? []
       queryClient.setQueryData(
@@ -463,6 +493,7 @@ export function useSalesDrafts() {
       applyManualPromotionMutation.isPending.value ||
       removeManualPromotionMutation.isPending.value ||
       vetoAutoPromotionMutation.isPending.value ||
+      restorePromotionMutation.isPending.value ||
       // pos-price-list-tiers:
       setPriceListMutation.isPending.value
     )
@@ -500,12 +531,17 @@ export function useSalesDrafts() {
     })
   }
 
-  const updateQty = async (itemId: string, qty: number): Promise<Sale> => {
+  // Handoff 44 §4.1: `approval` re-sends the same quantity plus `reason` + `approval` (manager step).
+  const updateQty = async (
+    itemId: string,
+    qty: number,
+    approval?: ManualPriceApprovalFields,
+  ): Promise<Sale> => {
     if (!activeTabId.value) throw new Error('No active tab')
     return await updateQtyMutation.mutateAsync({
       saleId: activeTabId.value,
       itemId,
-      payload: { quantity: qty },
+      payload: { quantity: qty, ...approval },
     })
   }
 
@@ -595,12 +631,19 @@ export function useSalesDrafts() {
     })
   }
 
-  const vetoAutoPromotion = async (promotionId: string): Promise<Sale> => {
+  // Handoff 44 §6.2: `reason` for an automatic promotion; none for a manual opt-out.
+  const vetoAutoPromotion = async (promotionId: string, reason?: string): Promise<Sale> => {
     if (!activeTabId.value) throw new Error('No active tab')
     return await vetoAutoPromotionMutation.mutateAsync({
       saleId: activeTabId.value,
       promotionId,
+      ...(reason !== undefined ? { reason } : {}),
     })
+  }
+
+  const restorePromotion = async (promotionId: string): Promise<Sale> => {
+    if (!activeTabId.value) throw new Error('No active tab')
+    return await restorePromotionMutation.mutateAsync({ saleId: activeTabId.value, promotionId })
   }
 
   // pos-price-list-tiers: assign (or clear) the global price list on a draft.
@@ -636,6 +679,8 @@ export function useSalesDrafts() {
     applyManualPromotion,
     removeManualPromotion,
     vetoAutoPromotion,
+    // T4i (handoff 44 §6.3):
+    restorePromotion,
     // pos-price-list-tiers:
     setPriceList,
   }

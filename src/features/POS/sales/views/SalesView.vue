@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { AxiosError } from 'axios'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useRouter } from 'vue-router'
@@ -29,6 +29,18 @@ import {
 } from '@/features/shipping/pos-order/utils/posOrderErrors'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
+import ManagerApprovalDialog from '../components/approval/ManagerApprovalDialog.vue'
+import { isApprovalFlowError, readApprovalRequired } from '../components/approval/managerApproval'
+import PromotionRemovalDialog from '../components/discounts/PromotionRemovalDialog.vue'
+import { promotionRestoreErrorMessage } from '../components/discounts/promotionRemoval'
+import {
+  UNTITLED_PROMOTION,
+  isPromotionApplied,
+  readLineDiscount,
+  readOrderPromotion,
+} from '../components/discounts/saleDiscounts'
+import { usePromotionRemovalPermission } from '../composables/usePromotionRemoval'
+import type { ApprovalRequiredDetails } from '../interfaces/approval.types'
 import AppResponsiveDrawer from '@/core/shared/components/AppResponsiveDrawer.vue'
 import '../styles/sales-entry-visual.css' // T3: feature-owned Sales-entry presentation boundary.
 import '../styles/sales-pos-workspace.css' // T2: workspace/catalog/cart composition boundary.
@@ -41,6 +53,7 @@ import type {
   ChargeDomainErrorCode,
   OverrideItemPricePayload,
   Sale,
+  UpdateQtyPayload,
 } from '../interfaces/sale.types'
 import { useDraftCustomerAssignment } from '../composables/useDraftCustomerAssignment'
 import { mapCustomerAssignmentErrorMessage } from '../utils/customerAssignmentErrors'
@@ -124,6 +137,8 @@ const {
   // (ConfirmModal → vetoAutoPromotion → toast). Both order-level
   // `remove-order-promo` and per-line `remove-promo` route here.
   vetoAutoPromotion,
+  // T4i (handoff 44 §6.3): «Volver a aplicar» a removed promotion.
+  restorePromotion,
   // promotions-in-sale C.4: manual-promo apply/remove handlers consumed by
   // the "Promociones disponibles" accordion. No toast yet — C.5 adds toasts.
   applyManualPromotion,
@@ -557,6 +572,12 @@ async function handleAddProduct(
   try {
     notifyStockWarnings(await addItem(productId, variantId, 1))
   } catch (error) {
+    // T4h2 (handoff 44 §4.1): adding units onto a custom-priced / manually discounted line can need
+    // a manager, and POST …/items takes no approval. Never retried: the quantity PATCH carries it.
+    if (readApprovalRequired(error)) {
+      toast.add({ title: 'Necesita autorización', description: ADD_UNITS_NEEDS_APPROVAL, color: 'warning' })
+      return
+    }
     const err = error as AxiosError<DomainApiError>
     if (err.response?.status === 422) {
       const message = err.response?.data?.message ?? 'Stock insuficiente'
@@ -572,6 +593,14 @@ async function handleUpdateQty(itemId: string, quantity: number) {
   try {
     notifyStockWarnings(await updateQty(itemId, quantity))
   } catch (error) {
+    // T4h2 (handoff 44 §4.1): the line has a manual price or discount over the threshold at the
+    // new quantity. The manager step re-sends the same body once; the stepper keeps the server value.
+    const details = readApprovalRequired(error)
+    if (details) {
+      qtyApproval.value = { itemId, details, body: { quantity } }
+      qtyApprovalOpen.value = true
+      return
+    }
     const err = error as AxiosError<DomainApiError>
     if (err.response?.status === 422) {
       const message = err.response?.data?.message ?? 'Stock insuficiente'
@@ -580,9 +609,40 @@ async function handleUpdateQty(itemId: string, quantity: number) {
       const message = err.response?.data?.message ?? 'No se pudo actualizar la cantidad'
       toast.add({ title: 'Error', description: message, color: 'error' })
     }
-    throw error // Re-throw so SaleItemRow can revert the input
+    // No re-throw: an emit handler's rejection goes nowhere (SaleItemRow cannot await it) and only
+    // surfaced as an unhandled error. SaleItemRow falls back to the server quantity on its own
+    // once the cart stops updating (T4h2).
   }
 }
+
+// ── T4h2 (handoff 44 §4.1): manager approval of a quantity change ──────────
+const ADD_UNITS_NEEDS_APPROVAL =
+  'Este producto ya está en la venta con precio manual o descuento. Para agregar más, cambia la cantidad en su línea y pide la autorización del gerente.'
+
+const qtyApproval = shallowRef<{
+  itemId: string
+  details: ApprovalRequiredDetails
+  body: UpdateQtyPayload
+} | null>(null)
+const qtyApprovalOpen = ref(false)
+
+/** The dialog's one re-send: the same `{ quantity }` plus `reason` + `approval` (PIN never stored here). */
+async function sendQtyApproval(body: object): Promise<unknown> {
+  const pending = qtyApproval.value
+  if (!pending) throw new Error('No pending quantity approval')
+  const { quantity, ...approvalFields } = body as UpdateQtyPayload
+  const sale = await updateQty(pending.itemId, quantity, approvalFields)
+  notifyStockWarnings(sale)
+  return sale
+}
+
+function onQtyApprovalOpen(open: boolean) {
+  qtyApprovalOpen.value = open
+  if (!open) qtyApproval.value = null
+}
+
+// The pending line belongs to the active sale: switching sales drops the request.
+watch(activeTabId, () => onQtyApprovalOpen(false))
 
 async function handleClearItems() {
   try {
@@ -599,6 +659,8 @@ async function handleSubmitPriceOverride(itemId: string, payload: OverrideItemPr
   try {
     await updateItemPrice(itemId, payload)
   } catch (error) {
+    // T4h1: the manager dialog explains approval errors inline; no raw-code toast over it.
+    if (isApprovalFlowError(error)) throw error
     const err = error as AxiosError<DomainApiError>
     const message = err.response?.data?.message ?? 'No se pudo aplicar el cambio de precio'
     toast.add({ title: 'Error', description: message, color: 'error' })
@@ -610,6 +672,8 @@ async function handleApplyDiscount(itemId: string, payload: ApplyItemDiscountPay
   try {
     await applyItemDiscount(itemId, payload)
   } catch (error) {
+    // T4h1: the manager dialog explains approval errors inline; no raw-code toast over it.
+    if (isApprovalFlowError(error)) throw error
     const err = error as AxiosError<DomainApiError>
     const message = err.response?.data?.message ?? 'No se pudo aplicar el descuento'
     toast.add({ title: 'Error', description: message, color: 'error' })
@@ -661,6 +725,8 @@ async function handleApplyGlobalDiscount(payload: ApplyGlobalDiscountPayload) {
       toast.add({ title: 'Descuento global aplicado', color: 'success' })
     }
   } catch (error) {
+    // T4h1: the manager dialog explains approval errors inline; no raw-code toast over it.
+    if (isApprovalFlowError(error)) throw error
     const err = error as AxiosError<DomainApiError>
     const message = err.response?.data?.message ?? 'No se pudo aplicar el descuento global'
     toast.add({ title: 'Error', description: message, color: 'error' })
@@ -1044,9 +1110,90 @@ async function handleUnassignCustomer() {
 const vetoConfirmOpen = ref(false)
 const promoToVeto = ref<string | null>(null)
 
+// T4i (pos-sale-ux-redesign S11, handoff 44 §6): an AUTOMATIC promotion leaves the draft only with
+// delete:SalePromotion and a reason (PromotionRemovalDialog). The draft does not tell manual from
+// automatic, so only the promotions the cashier opted into on this draft (this session) keep the
+// confirm-only manual opt-out above.
+const canRemoveAutomaticPromotions = usePromotionRemovalPermission()
+const manualPromotionIds = ref<Record<string, string[]>>({})
+const activeManualPromotionIds = computed(() => manualPromotionIds.value[activeTabId.value ?? ''] ?? [])
+const promotionRemovalGate = computed(() => ({
+  canRemoveAutomatic: canRemoveAutomaticPromotions.value,
+  manualIds: activeManualPromotionIds.value,
+}))
+
+function rememberManualPromotion(saleId: string | null, promotionId: string) {
+  if (!saleId) return
+  const current = manualPromotionIds.value[saleId] ?? []
+  if (current.includes(promotionId)) return
+  manualPromotionIds.value = { ...manualPromotionIds.value, [saleId]: [...current, promotionId] }
+}
+
+function forgetManualPromotion(saleId: string | null, promotionId: string) {
+  if (!saleId) return
+  const current = manualPromotionIds.value[saleId] ?? []
+  if (!current.includes(promotionId)) return
+  manualPromotionIds.value = { ...manualPromotionIds.value, [saleId]: current.filter((id) => id !== promotionId) }
+}
+
+/** The title the cashier sees on the ✕: the order promotion or the line badge. */
+function promotionTitleOf(promotionId: string): string {
+  const draft = activeDraft.value
+  const order = readOrderPromotion(draft)
+  if (order?.promotionId === promotionId) return order.title
+  for (const item of draft?.items ?? []) {
+    const discount = readLineDiscount(item)
+    if (discount?.promotionId === promotionId) return discount.title
+    if (discount === undefined && item.promotionId === promotionId) return item.discountTitle || UNTITLED_PROMOTION
+  }
+  return UNTITLED_PROMOTION
+}
+
+const promotionRemoval = shallowRef<{ promotionId: string; title: string } | null>(null)
+const promotionRemovalOpen = ref(false)
+
 function handleVetoRequest(promotionId: string) {
+  if (!activeManualPromotionIds.value.includes(promotionId)) {
+    promotionRemoval.value = { promotionId, title: promotionTitleOf(promotionId) }
+    promotionRemovalOpen.value = true
+    return
+  }
   promoToVeto.value = promotionId
   vetoConfirmOpen.value = true
+}
+
+/** The dialog's one DELETE with the reason (errors are explained inside the dialog). */
+function sendPromotionRemoval(reason: string): Promise<unknown> {
+  const pending = promotionRemoval.value
+  if (!pending) return Promise.reject(new Error('No pending promotion removal'))
+  return vetoAutoPromotion(pending.promotionId, reason)
+}
+
+function onPromotionRemovalOpen(open: boolean) {
+  promotionRemovalOpen.value = open
+  if (!open) promotionRemoval.value = null
+}
+
+function handlePromotionRemoved() {
+  toast.add({ title: 'Promoción quitada', color: 'success' })
+}
+
+// §6.3: the promotion comes back only if it is still eligible; say which one happened.
+async function handleRestorePromotion(promotionId: string) {
+  try {
+    const sale = await restorePromotion(promotionId)
+    if (isPromotionApplied(sale, promotionId)) {
+      toast.add({ title: 'Promoción aplicada de nuevo', color: 'success' })
+    } else {
+      toast.add({
+        title: 'La promoción ya no aplica',
+        description: 'Se quitó de la lista de promociones quitadas, pero esta venta ya no cumple sus condiciones.',
+        color: 'warning',
+      })
+    }
+  } catch (error) {
+    toast.add({ title: 'Error', description: promotionRestoreErrorMessage(error), color: 'error' })
+  }
 }
 
 async function handleConfirmVeto() {
@@ -1057,8 +1204,10 @@ async function handleConfirmVeto() {
   // pending state is cleared so a follow-up request can open the modal again.
   vetoConfirmOpen.value = false
   promoToVeto.value = null
+  const saleId = activeTabId.value
   try {
     await vetoAutoPromotion(id)
+    forgetManualPromotion(saleId, id)
     toast.add({ title: 'Promoción quitada', color: 'success' })
   } catch (error) {
     const err = error as AxiosError<DomainApiError>
@@ -1080,8 +1229,10 @@ async function handleConfirmVeto() {
 //
 // C.5 adds success toasts; the error-toast catch was already wired in C.4.
 async function handleApplyManualPromo(promotionId: string) {
+  const saleId = activeTabId.value
   try {
     await applyManualPromotion(promotionId)
+    rememberManualPromotion(saleId, promotionId)
     toast.add({ title: 'Promoción aplicada', color: 'success' })
   } catch (error) {
     const err = error as AxiosError<DomainApiError>
@@ -1091,8 +1242,10 @@ async function handleApplyManualPromo(promotionId: string) {
 }
 
 async function handleRemoveManualPromo(promotionId: string) {
+  const saleId = activeTabId.value
   try {
     await removeManualPromotion(promotionId)
+    forgetManualPromotion(saleId, promotionId)
     toast.add({ title: 'Promoción quitada', color: 'success' })
   } catch (error) {
     const err = error as AxiosError<DomainApiError>
@@ -1349,6 +1502,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
               :on-remove-global-discount="handleRemoveGlobalDiscount"
               :can-convert-to-quotation="canConvertToQuotation"
               :can-convert-to-order="canUseOrders"
+              :promotion-removal="promotionRemovalGate"
               @charge-click="openPaymentModal"
               @convert-to-quotation="openSaleToQuotation"
               @convert-to-order="openSaleToOrder"
@@ -1356,6 +1510,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
               @unassign-customer="handleUnassignCustomer"
               @remove-order-promo="handleVetoRequest"
               @remove-promo="handleVetoRequest"
+              @restore-promotion="handleRestorePromotion"
               @apply-manual-promo="handleApplyManualPromo"
               @remove-manual-promo="handleRemoveManualPromo"
               @change-price-list="handleChangePriceList"
@@ -1446,6 +1601,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
               :on-remove-global-discount="handleRemoveGlobalDiscount"
               :can-convert-to-quotation="canConvertToQuotation"
               :can-convert-to-order="canUseOrders"
+              :promotion-removal="promotionRemovalGate"
               @charge-click="openPaymentModal"
               @convert-to-quotation="openSaleToQuotation"
               @convert-to-order="openSaleToOrder"
@@ -1453,6 +1609,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
               @unassign-customer="handleUnassignCustomer"
               @remove-order-promo="handleVetoRequest"
               @remove-promo="handleVetoRequest"
+              @restore-promotion="handleRestorePromotion"
               @apply-manual-promo="handleApplyManualPromo"
               @remove-manual-promo="handleRemoveManualPromo"
               @change-price-list="handleChangePriceList"
@@ -1593,6 +1750,28 @@ async function handleChangePriceList(globalPriceListId: string | null) {
       confirm-color="error"
       :ui="{ content: ENTRY_PORTAL_CLASS }"
       @confirm="handleConfirmVeto"
+    />
+
+    <!-- T4i (handoff 44 §6.2): removing an AUTOMATIC promotion asks for a reason. -->
+    <PromotionRemovalDialog
+      v-if="promotionRemoval"
+      :open="promotionRemovalOpen"
+      :promotion-title="promotionRemoval.title"
+      :send="sendPromotionRemoval"
+      :portal-class="ENTRY_PORTAL_CLASS"
+      @update:open="onPromotionRemovalOpen"
+      @removed="handlePromotionRemoved"
+    />
+
+    <!-- T4h2 (handoff 44 §4.1): a quantity change on a manual line over the threshold. -->
+    <ManagerApprovalDialog
+      v-if="qtyApproval"
+      :open="qtyApprovalOpen"
+      :details="qtyApproval.details"
+      :body="qtyApproval.body"
+      :send="sendQtyApproval"
+      :portal-class="ENTRY_PORTAL_CLASS"
+      @update:open="onQtyApprovalOpen"
     />
   </div>
 </template>

@@ -976,3 +976,21 @@ describe('POS manager approval permissions (handoff 44 §1)', () => {
     expect(ability.rules).toEqual([{ action: 'read', subject: 'ShippingSupport' }])
   })
 })
+
+// ODD pos-sale-ux-redesign T4h2/T4i (handoff 44 §6.1): delete:SalePromotion gates removing and
+// re-applying an automatic promotion; without an APP_SUBJECTS entry it would drop silently.
+describe('Sale promotion removal permission (handoff 44 §6.1)', () => {
+  afterEach(() => resetAbility())
+
+  it('parses and grants delete:SalePromotion without implying delete:Sale', () => {
+    updateAbilityFromPermissionCodes(['delete:SalePromotion'])
+    expect(ability.can('delete', 'SalePromotion')).toBe(true)
+    expect(ability.can('delete', 'Sale')).toBe(false)
+    expect(ability.rules).toEqual([{ action: 'delete', subject: 'SalePromotion' }])
+  })
+
+  it('drops a misspelled subject', () => {
+    updateAbilityFromPermissionCodes(['delete:SalePromotions'])
+    expect(ability.rules).toEqual([])
+  })
+})

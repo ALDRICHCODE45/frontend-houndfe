@@ -303,3 +303,61 @@ export function describeOrderPromotionChange(
     description: `Se quitó ${quoted(before!)} ${removedBy}.`,
   }
 }
+
+// ── Removed promotions (handoff 44 §6.4, T4i) ─────────────────────────────────
+
+export type ExcludedPromotionScope = 'ORDER' | 'LINE'
+
+/** One entry of the draft's `excludedPromotions`, flattened for the totals. */
+export interface ExcludedPromotionInfo {
+  promotionId: string
+  /** The promotion's current title, or a fallback; never empty. */
+  title: string
+  scope: ExcludedPromotionScope | null
+  /** `excludedBy.name`; null for system/inherited exclusions. */
+  excludedByName: string | null
+  reason: string | null
+}
+
+/**
+ * The draft's `excludedPromotions` (oldest first, as sent). A draft from before
+ * the field, a non-array or entries without `promotionId` yield nothing.
+ */
+export function readExcludedPromotions(sale: unknown): ExcludedPromotionInfo[] {
+  const list = asDict(sale)?.excludedPromotions
+  if (!Array.isArray(list)) return []
+  const result: ExcludedPromotionInfo[] = []
+  for (const raw of list) {
+    const entry = asDict(raw)
+    const promotionId = asText(entry?.promotionId)
+    if (!entry || !promotionId) continue
+    const scope = entry.scope === 'ORDER' || entry.scope === 'LINE' ? entry.scope : null
+    result.push({
+      promotionId,
+      title: asText(entry.title) || UNTITLED_PROMOTION,
+      scope,
+      excludedByName: asText(asDict(entry.excludedBy)?.name) || null,
+      reason: asText(entry.reason) || null,
+    })
+  }
+  return result
+}
+
+/** «Quitada: {title} · por {name}: "{reason}"», or «Quitada antes: {title}» without actor. */
+export function excludedPromotionLabel(entry: ExcludedPromotionInfo): string {
+  if (!entry.excludedByName || !entry.reason) return `Quitada antes: ${entry.title}`
+  return `Quitada: ${entry.title} · por ${entry.excludedByName}: "${entry.reason}"`
+}
+
+/** Whether `promotionId` is applied on the order or on any line of the draft (restore outcome, §6.3). */
+export function isPromotionApplied(sale: unknown, promotionId: string): boolean {
+  const source = asDict(sale)
+  if (!source) return false
+  if (asText(asDict(source.appliedOrderPromotion)?.promotionId) === promotionId) return true
+  const items = Array.isArray(source.items) ? (source.items as unknown[]) : []
+  return items.some((raw) => {
+    const item = asDict(raw)
+    if (!item) return false
+    return asText(asDict(item.appliedPromotion)?.promotionId) === promotionId || asText(item.promotionId) === promotionId
+  })
+}

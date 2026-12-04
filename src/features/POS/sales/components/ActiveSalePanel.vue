@@ -17,6 +17,7 @@ import type {
 } from '../interfaces/sale.types'
 import { SALE_STATUS } from '../constants/sale.constants' // sdd/magic-string-constants slice 3
 import type { Pet } from '@/features/POS/customers/pets/pet.types'
+import type { PromotionRemovalGate } from './discounts/promotionRemoval'
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -62,6 +63,11 @@ const props = defineProps<{
   /** read:Customer: the line pet picker needs it (archived-line-pet S2). */
   canReadPets?: boolean
   onSetItemPet?: (itemId: string, petId: string | null) => Promise<unknown>
+  /**
+   * T4i (handoff 44 §6.1): who may remove / re-apply promotions (delete:SalePromotion, plus the
+   * manual opt-ins of this draft). SalesView owns the check; absent keeps the rows' defaults.
+   */
+  promotionRemoval?: PromotionRemovalGate
 }>()
 
 // ── Emits ─────────────────────────────────────────────────────────────────────
@@ -93,6 +99,8 @@ const emit = defineEmits<{
   'unassign-customer': []
   'remove-order-promo': [promotionId: string]
   'remove-promo': [promotionId: string]
+  /** T4i (§6.3): «Volver a aplicar» from the totals. */
+  'restore-promotion': [promotionId: string]
   'apply-manual-promo': [promotionId: string]
   'remove-manual-promo': [promotionId: string]
   'change-price-list': [globalPriceListId: string | null]
@@ -431,6 +439,7 @@ function handleConfirmPriceListChange() {
           :pets="linePets"
           :can-read-pets="canReadLinePets"
           :on-set-pet="onSetItemPet"
+          :promotion-removal="promotionRemoval"
           @toggle="handleRowToggle"
           @update-qty="(itemId, quantity) => emit('update-qty', itemId, quantity)"
           @remove-promo="(promotionId) => emit('remove-promo', promotionId)"
@@ -456,8 +465,10 @@ function handleConfirmPriceListChange() {
         :is-charge-pending="isMutating"
         :portal-class="portalClass"
         :show-shortcut="!mobileSheet"
+        :promotion-removal="promotionRemoval"
         @charge-click="emit('charge-click')"
         @remove-order-promo="(promotionId) => emit('remove-order-promo', promotionId)"
+        @restore-promotion="(promotionId) => emit('restore-promotion', promotionId)"
       />
     </section>
 

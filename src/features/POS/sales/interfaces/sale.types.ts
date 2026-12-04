@@ -793,6 +793,21 @@ export interface Sale {
   shippingChargeCents?: number
   /** Handoff 36 §5: restores order mode after a reload; `null` without a delivery method. */
   order?: SaleOrderBlock | null
+  /**
+   * Handoff 44 §6.4 (DRAFT responses only): promotions removed from this draft, oldest first.
+   * Optional: older drafts omit it. Read through `readExcludedPromotions` (lenient).
+   */
+  excludedPromotions?: SaleExcludedPromotion[]
+}
+
+/** One entry of `excludedPromotions` (handoff 44 §6.4). */
+export interface SaleExcludedPromotion {
+  promotionId: string
+  title: string | null
+  scope: 'ORDER' | 'LINE' | null
+  excludedBy: { id: string; name: string } | null
+  reason: string | null
+  excludedAt: string | null
 }
 
 // promotions-in-sale: ORDER_DISCOUNT snapshot embedded in the Sale response.
@@ -838,9 +853,9 @@ export interface AddItemPayload {
   petId?: string | null
 }
 
-export interface UpdateQtyPayload {
-  quantity: number
-}
+// Handoff 44 §4.1: a custom-priced / manually discounted line may need `reason` + `approval`
+// when its quantity changes (same fields as the manual price routes).
+export type UpdateQtyPayload = { quantity: number } & ManualPriceApprovalFields
 
 export interface AvailablePriceOption {
   priceListId: string

@@ -73,6 +73,16 @@ const vetoAutoPromotionMock = vi.fn()
 const applyManualPromotionMock = vi.fn()
 const removeManualPromotionMock = vi.fn()
 const setPriceListMock = vi.fn()
+// T4h1 cleanup / T4h2 / T4i: the approval-aware handlers and «Volver a aplicar».
+const updateItemPriceMock = vi.fn()
+const applyItemDiscountMock = vi.fn()
+const applyGlobalDiscountMock = vi.fn()
+const restorePromotionMock = vi.fn()
+const promotionPermission = vi.hoisted(() => ({ canRemove: { value: true } }))
+vi.mock('../../composables/usePromotionRemoval', async () => {
+  const { computed } = await import('vue')
+  return { usePromotionRemovalPermission: () => computed(() => promotionPermission.canRemove.value) }
+})
 const activeTabId = ref<string | null>('sale-1')
 const isMutating = ref(false)
 const isLoadingList = ref(false)
@@ -113,15 +123,16 @@ vi.mock('../../composables/useSalesDrafts', () => ({
     addItem: addItemMock,
     updateQty: updateQtyMock,
     clearItems: vi.fn(),
-    updateItemPrice: vi.fn(),
-    applyItemDiscount: vi.fn(),
+    updateItemPrice: updateItemPriceMock,
+    applyItemDiscount: applyItemDiscountMock,
     removeItemDiscount: vi.fn(),
     removeItem: vi.fn(),
-    applyGlobalDiscount: vi.fn(),
+    applyGlobalDiscount: applyGlobalDiscountMock,
     removeGlobalDiscount: vi.fn(),
     chargeDraft,
     refetchDrafts: refetchDraftsMock,
     vetoAutoPromotion: vetoAutoPromotionMock,
+    restorePromotion: restorePromotionMock,
     // C.4 — manual-promo mutations consumed by the accordion.
     applyManualPromotion: applyManualPromotionMock,
     removeManualPromotion: removeManualPromotionMock,
@@ -270,10 +281,15 @@ const globalStubs = {
       'customerPets',
       'canReadPets',
       'onSetItemPet',
+      'promotionRemoval',
+      'onSubmitPriceOverride',
+      'onApplyDiscount',
+      'onApplyGlobalDiscount',
     ],
     // C.5: `remove-promo` (per-line) is now forwarded from ActiveSalePanel
     // alongside the existing `remove-order-promo` (order-level).
     emits: [
+      'restore-promotion',
       'convert-to-quotation',
       'convert-to-order',
       'charge-click',
@@ -383,6 +399,30 @@ const globalStubs = {
       '<button data-testid="confirm-modal-cancel" @click="$emit(\'update:open\', false); $emit(\'cancel\')">cancel</button>' +
       '</div>',
   },
+  // T4h2: the manager step; «send» re-sends the body with a fake approval the way the dialog does.
+  ManagerApprovalDialog: {
+    name: 'ManagerApprovalDialog',
+    props: ['open', 'details', 'body', 'send', 'portalClass'],
+    emits: ['update:open', 'approved'],
+    template:
+      '<div data-testid="approval-dialog-stub">' +
+      '<p data-testid="approval-open">{{ open }}</p>' +
+      '<p data-testid="approval-body">{{ JSON.stringify(body) }}</p>' +
+      '<button data-testid="approval-send" @click="send({ ...body, reason: \'Precio pactado\', approval: { approverUserId: \'mgr-1\', pin: \'4821\' } }).then(() => { $emit(\'approved\'); $emit(\'update:open\', false) }, () => {})">send</button>' +
+      '</div>',
+  },
+  // T4i: the reason dialog of an automatic promotion.
+  PromotionRemovalDialog: {
+    name: 'PromotionRemovalDialog',
+    props: ['open', 'promotionTitle', 'send', 'portalClass'],
+    emits: ['update:open', 'removed'],
+    template:
+      '<div data-testid="promotion-removal-stub">' +
+      '<p data-testid="promotion-removal-open">{{ open }}</p>' +
+      '<p data-testid="promotion-removal-title">{{ promotionTitle }}</p>' +
+      '<button data-testid="promotion-removal-send" @click="send(\'Cliente no aplica\').then(() => { $emit(\'removed\'); $emit(\'update:open\', false) }, () => {})">send</button>' +
+      '</div>',
+  },
   USkeleton: { template: '<div />' },
   AssignCustomerSlideover: {
     props: ['open', 'portalClass'],
@@ -419,6 +459,13 @@ function cartDrawerOf(wrapper: ReturnType<typeof mount>) {
   return wrapper
     .findAllComponents({ name: 'AppResponsiveDrawerStub' })
     .find((drawer) => drawer.props('title') === 'Carrito')!
+}
+
+// T4i: a promotion the cashier opted into on this draft counts as manual (removed without a reason).
+async function optInManually(wrapper: ReturnType<typeof mount>, promotionId: string) {
+  applyManualPromotionMock.mockResolvedValueOnce({ id: 'sale-1', items: [] })
+  wrapper.findComponent({ name: 'ActiveSalePanel' }).vm.$emit('apply-manual-promo', promotionId)
+  await flushPromises()
 }
 
 function mountView() {
@@ -972,6 +1019,8 @@ describe('SalesView B.3 — totals + order-promo event wiring', () => {
     activeTabId.value = 'sale-1'
 
     const wrapper = mountView()
+    // T4i: the confirm-only flow is the MANUAL opt-out; opt in first (automatic ones ask a reason).
+    await optInManually(wrapper, 'order-promo-uuid')
     // Wrap toast.add so we can spy on it (the real @nuxt/ui useToast isn't
     // affected by vi.stubGlobal — see C.5 manual success-toast tests below).
     const toastRef = (
@@ -1039,6 +1088,8 @@ describe('SalesView B.3 — totals + order-promo event wiring', () => {
     activeTabId.value = 'sale-1'
 
     const wrapper = mountView()
+    // T4i: the confirm-only flow is the MANUAL opt-out; opt in first (automatic ones ask a reason).
+    await optInManually(wrapper, 'order-promo-uuid')
     const toastRef = (
       wrapper.vm as unknown as {
         toast: { add: (opts: { title: string; color: string }) => unknown }
@@ -1212,6 +1263,8 @@ describe('SalesView C.5 — veto confirm flow + manual success toasts', () => {
     vetoAutoPromotionMock.mockResolvedValueOnce({ id: 'sale-1', items: [] })
 
     const wrapper = mountView()
+    // T4i: the confirm-only flow is the MANUAL opt-out; opt in first (automatic ones ask a reason).
+    await optInManually(wrapper, 'line-promo-uuid')
     const panel = wrapper.findComponent({ name: 'ActiveSalePanel' })
     expect(panel.exists()).toBe(true)
     // Wrap toast.add so we can spy on it (the real @nuxt/ui useToast isn't
@@ -2819,5 +2872,257 @@ describe('SalesView T4a — charge an order (handoff 36 §1)', () => {
     expect(wrapper.get('[data-testid="payment-modal-open"]').text()).toBe('true')
     expect(wrapper.get('[data-testid="payment-modal-order-method"]').text()).toBe('')
     expect(wrapper.get('[data-testid="payment-modal-total-cents"]').text()).toBe('10000')
+  })
+})
+
+// ─── T4h1 cleanup + T4h2 + T4i (pos-sale-ux-redesign S8/S11, handoff 44 §4, §4.1, §6) ──────────
+
+function approvalRequired(extra: Record<string, unknown> = {}) {
+  return Object.assign(new Error('Request failed'), {
+    isAxiosError: true,
+    response: {
+      status: 422,
+      data: {
+        statusCode: 422,
+        error: 'APPROVAL_REQUIRED',
+        message: 'APPROVAL_REQUIRED',
+        requestedReductionPercent: 50,
+        thresholdPercent: 20,
+        referencePriceCents: 1000,
+        kind: 'PRICE_OVERRIDE',
+        itemId: 'item-1',
+        itemIds: ['item-1'],
+        ...extra,
+      },
+    },
+  })
+}
+
+function pinInvalid() {
+  return Object.assign(new Error('Request failed'), {
+    isAxiosError: true,
+    response: { status: 422, data: { statusCode: 422, error: 'APPROVAL_PIN_INVALID', message: 'APPROVAL_PIN_INVALID', remainingAttempts: 3 } },
+  })
+}
+
+function httpError(status: number, data: Record<string, unknown>) {
+  return Object.assign(new Error('Request failed'), { isAxiosError: true, response: { status, data } })
+}
+
+const toastTitles = () => addToast.mock.calls.map(([arg]) => arg as { title: string; description?: string; color?: string })
+
+describe('SalesView — T4h1 cleanup: approval errors never toast', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    updateItemPriceMock.mockReset()
+    applyItemDiscountMock.mockReset()
+    applyGlobalDiscountMock.mockReset()
+    drafts.value = [{ ...drafts.value[0]!, id: 'sale-1', items: [chargeableItem] }]
+    activeTabId.value = 'sale-1'
+    isMutating.value = false
+  })
+
+  type Handlers = {
+    onSubmitPriceOverride: (itemId: string, body: object) => Promise<unknown>
+    onApplyDiscount: (itemId: string, body: object) => Promise<unknown>
+    onApplyGlobalDiscount: (body: object) => Promise<unknown>
+  }
+  const handlers = (wrapper: ReturnType<typeof mount>) =>
+    wrapper.findComponent({ name: 'ActiveSalePanel' }).props() as unknown as Handlers
+
+  it.each([
+    ['price override', updateItemPriceMock, (h: Handlers) => h.onSubmitPriceOverride('item-1', { customPriceCents: 1 })],
+    ['line discount', applyItemDiscountMock, (h: Handlers) => h.onApplyDiscount('item-1', { type: 'percentage', percent: 50 })],
+    ['global discount', applyGlobalDiscountMock, (h: Handlers) => h.onApplyGlobalDiscount({ type: 'percentage', percent: 50 })],
+  ])('%s: APPROVAL_REQUIRED and PIN errors are re-thrown for the dialog without a toast', async (_name, mock, call) => {
+    const wrapper = mountView()
+    mock.mockRejectedValueOnce(approvalRequired())
+    await expect(call(handlers(wrapper))).rejects.toBeTruthy()
+    mock.mockRejectedValueOnce(pinInvalid())
+    await expect(call(handlers(wrapper))).rejects.toBeTruthy()
+    expect(addToast).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['price override', updateItemPriceMock, (h: Handlers) => h.onSubmitPriceOverride('item-1', { customPriceCents: 1 })],
+    ['line discount', applyItemDiscountMock, (h: Handlers) => h.onApplyDiscount('item-1', { type: 'percentage', percent: 50 })],
+    ['global discount', applyGlobalDiscountMock, (h: Handlers) => h.onApplyGlobalDiscount({ type: 'percentage', percent: 50 })],
+  ])('%s: other errors still toast', async (_name, mock, call) => {
+    const wrapper = mountView()
+    mock.mockRejectedValueOnce(httpError(409, { message: 'SALE_NOT_DRAFT' }))
+    await expect(call(handlers(wrapper))).rejects.toBeTruthy()
+    expect(toastTitles()).toEqual([expect.objectContaining({ title: 'Error', color: 'error' })])
+  })
+})
+
+describe('SalesView — T4h2 quantity approval (§4.1)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    updateQtyMock.mockReset()
+    addItemMock.mockReset()
+    drafts.value = [{ ...drafts.value[0]!, id: 'sale-1', items: [chargeableItem] }]
+    activeTabId.value = 'sale-1'
+    isMutating.value = false
+  })
+
+  it('opens the manager step with the same quantity body and no toast', async () => {
+    updateQtyMock.mockRejectedValueOnce(approvalRequired({ kind: 'DISCOUNT' }))
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="update-qty"]').trigger('click')
+    await flushPromises()
+    expect(updateQtyMock).toHaveBeenCalledTimes(1)
+    expect(updateQtyMock).toHaveBeenCalledWith('item-1', 3)
+    expect(wrapper.get('[data-testid="approval-open"]').text()).toBe('true')
+    expect(JSON.parse(wrapper.get('[data-testid="approval-body"]').text())).toEqual({ quantity: 3 })
+    expect(wrapper.findComponent({ name: 'ManagerApprovalDialog' }).props('details')).toMatchObject({
+      kind: 'DISCOUNT',
+      requestedReductionPercent: 50,
+    })
+    expect(addToast).not.toHaveBeenCalled()
+  })
+
+  it('re-sends the same quantity plus reason and approval exactly once, then closes', async () => {
+    updateQtyMock.mockRejectedValueOnce(approvalRequired()).mockResolvedValueOnce({ ...drafts.value[0]! })
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="update-qty"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="approval-send"]').trigger('click')
+    await flushPromises()
+    expect(updateQtyMock).toHaveBeenCalledTimes(2)
+    expect(updateQtyMock).toHaveBeenLastCalledWith('item-1', 3, {
+      reason: 'Precio pactado',
+      approval: { approverUserId: 'mgr-1', pin: '4821' },
+    })
+    expect(wrapper.find('[data-testid="approval-dialog-stub"]').exists()).toBe(false)
+    expect(addToast).not.toHaveBeenCalled()
+  })
+
+  it('a stock 422 keeps the stock toast and opens no manager step', async () => {
+    updateQtyMock.mockRejectedValueOnce(httpError(422, { message: 'Available: 2, Requested: 3' }))
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="update-qty"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="approval-dialog-stub"]').exists()).toBe(false)
+    expect(toastTitles()[0]).toMatchObject({ description: 'Stock insuficiente. Disponible: 2' })
+  })
+
+  it('adding units that need approval explains to change the quantity on the line, without retrying', async () => {
+    addItemMock.mockRejectedValueOnce(approvalRequired())
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="add-product"]').trigger('click')
+    await flushPromises()
+    expect(addItemMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="approval-dialog-stub"]').exists()).toBe(false)
+    expect(toastTitles()).toEqual([
+      expect.objectContaining({
+        title: 'Necesita autorización',
+        description:
+          'Este producto ya está en la venta con precio manual o descuento. Para agregar más, cambia la cantidad en su línea y pide la autorización del gerente.',
+        color: 'warning',
+      }),
+    ])
+  })
+})
+
+describe('SalesView — T4i promotion removal with a reason (§6)', () => {
+  const orderPromoDraft = () =>
+    ({
+      id: 'sale-1',
+      userId: 'user-1',
+      status: 'DRAFT',
+      items: [chargeableItem],
+      appliedOrderPromotion: {
+        promotionId: 'order-promo-uuid',
+        discountType: 'percentage',
+        discountValue: 5,
+        discountAmountCents: 500,
+        discountTitle: 'Regalo de bienvenida',
+      },
+      createdAt: 'x',
+      updatedAt: 'x',
+    }) as Sale
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vetoAutoPromotionMock.mockReset()
+    restorePromotionMock.mockReset()
+    applyManualPromotionMock.mockReset()
+    promotionPermission.canRemove.value = true
+    drafts.value = [orderPromoDraft()]
+    activeTabId.value = 'sale-1'
+    isMutating.value = false
+  })
+
+  it('hands delete:SalePromotion and the manual opt-ins to the cart', async () => {
+    promotionPermission.canRemove.value = false
+    const wrapper = mountView()
+    const panel = wrapper.findComponent({ name: 'ActiveSalePanel' })
+    expect(panel.props('promotionRemoval')).toEqual({ canRemoveAutomatic: false, manualIds: [] })
+    await optInManually(wrapper, 'manual-1')
+    expect(panel.props('promotionRemoval')).toEqual({ canRemoveAutomatic: false, manualIds: ['manual-1'] })
+  })
+
+  it('the ✕ of an automatic promotion opens the reason dialog and sends DELETE with the reason once', async () => {
+    vetoAutoPromotionMock.mockResolvedValueOnce({ ...orderPromoDraft(), appliedOrderPromotion: null })
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="remove-order-promo"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="promotion-removal-open"]').text()).toBe('true')
+    expect(wrapper.get('[data-testid="promotion-removal-title"]').text()).toBe('Regalo de bienvenida')
+    // Not the old confirm-only modal.
+    expect(wrapper.get('[data-testid="confirm-modal-open"]').text()).toBe('false')
+    expect(vetoAutoPromotionMock).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="promotion-removal-send"]').trigger('click')
+    await flushPromises()
+    expect(vetoAutoPromotionMock).toHaveBeenCalledTimes(1)
+    expect(vetoAutoPromotionMock).toHaveBeenCalledWith('order-promo-uuid', 'Cliente no aplica')
+    expect(toastTitles()).toEqual([expect.objectContaining({ title: 'Promoción quitada', color: 'success' })])
+  })
+
+  it('a manual opt-in keeps the confirm-only removal without a reason', async () => {
+    vetoAutoPromotionMock.mockResolvedValueOnce(orderPromoDraft())
+    const wrapper = mountView()
+    await optInManually(wrapper, 'order-promo-uuid')
+    await wrapper.get('[data-testid="remove-order-promo"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="promotion-removal-stub"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(vetoAutoPromotionMock).toHaveBeenCalledWith('order-promo-uuid')
+  })
+
+  it('«Volver a aplicar» restores and confirms when the promotion is back', async () => {
+    restorePromotionMock.mockResolvedValueOnce(orderPromoDraft())
+    const wrapper = mountView()
+    wrapper.findComponent({ name: 'ActiveSalePanel' }).vm.$emit('restore-promotion', 'order-promo-uuid')
+    await flushPromises()
+    expect(restorePromotionMock).toHaveBeenCalledTimes(1)
+    expect(restorePromotionMock).toHaveBeenCalledWith('order-promo-uuid')
+    expect(toastTitles()).toEqual([expect.objectContaining({ title: 'Promoción aplicada de nuevo', color: 'success' })])
+  })
+
+  it('«Volver a aplicar» says so when the promotion no longer applies', async () => {
+    restorePromotionMock.mockResolvedValueOnce({ ...orderPromoDraft(), appliedOrderPromotion: null })
+    const wrapper = mountView()
+    wrapper.findComponent({ name: 'ActiveSalePanel' }).vm.$emit('restore-promotion', 'order-promo-uuid')
+    await flushPromises()
+    expect(toastTitles()).toEqual([
+      expect.objectContaining({
+        title: 'La promoción ya no aplica',
+        description: 'Se quitó de la lista de promociones quitadas, pero esta venta ya no cumple sus condiciones.',
+        color: 'warning',
+      }),
+    ])
+  })
+
+  it('«Volver a aplicar» without permission shows a Spanish error', async () => {
+    restorePromotionMock.mockRejectedValueOnce(httpError(403, { message: 'Forbidden resource' }))
+    const wrapper = mountView()
+    wrapper.findComponent({ name: 'ActiveSalePanel' }).vm.$emit('restore-promotion', 'order-promo-uuid')
+    await flushPromises()
+    expect(toastTitles()).toEqual([
+      expect.objectContaining({ description: 'No tienes permiso para volver a aplicar promociones.', color: 'error' }),
+    ])
   })
 })

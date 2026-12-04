@@ -2,7 +2,13 @@
 import { computed, ref, useId } from 'vue'
 import type { Sale } from '../interfaces/sale.types'
 import { formatCentsMXN } from '../utils/currency.utils'
-import { buildDiscountBreakdown, type DiscountRowKind } from './discounts/saleDiscounts'
+import {
+  buildDiscountBreakdown,
+  excludedPromotionLabel,
+  readExcludedPromotions,
+  type DiscountRowKind,
+} from './discounts/saleDiscounts'
+import { canRemovePromotion, type PromotionRemovalGate } from './discounts/promotionRemoval'
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -13,7 +19,17 @@ const props = withDefaults(defineProps<{
   portalClass?: string
   /** T4a: the «F8» hint on «Cobrar» (hidden in the phone sheet, where there is no F8). */
   showShortcut?: boolean
-}>(), { isChargePending: false, portalClass: undefined, showShortcut: true })
+  /**
+   * T4i (handoff 44 §6.1): the order promotion ✕ and «Volver a aplicar» need `delete:SalePromotion`
+   * (a manual opt-in keeps its ✕). SalesView passes the real gate.
+   */
+  promotionRemoval?: PromotionRemovalGate
+}>(), {
+  isChargePending: false,
+  portalClass: undefined,
+  showShortcut: true,
+  promotionRemoval: () => ({ canRemoveAutomatic: true, manualIds: [] }),
+})
 
 // ── Emits ─────────────────────────────────────────────────────────────────────
 
@@ -21,6 +37,8 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'charge-click': []
   'remove-order-promo': [promotionId: string]
+  /** T4i (§6.3): «Volver a aplicar» a removed promotion. */
+  'restore-promotion': [promotionId: string]
 }>()
 
 // ── Computed ──────────────────────────────────────────────────────────────────
@@ -72,6 +90,17 @@ const ROW_ICON: Record<DiscountRowKind, string> = {
 
 function rowTestId(kind: DiscountRowKind) {
   return kind === 'other' ? 'totals-discount-other' : 'totals-discount-row'
+}
+
+// T4i (handoff 44 §6.4): removed promotions stay visible (even with no discount left), each with
+// who removed it and why, and «Volver a aplicar» for whoever may remove promotions.
+const excludedPromotions = computed(() =>
+  readExcludedPromotions(props.sale).map((entry) => ({ ...entry, label: excludedPromotionLabel(entry) })),
+)
+const canRestorePromotions = computed(() => props.promotionRemoval.canRemoveAutomatic)
+
+function canRemoveRow(promotionId: string | null) {
+  return canRemovePromotion(promotionId, props.promotionRemoval)
 }
 
 function handleRemoveOrderPromo(promotionId: string | null) {
@@ -139,7 +168,7 @@ function handleRemoveOrderPromo(promotionId: string | null) {
             −{{ formatCentsMXN(row.cents) }}
           </span>
           <UButton
-            v-if="row.kind === 'order' && row.promotionId"
+            v-if="row.kind === 'order' && row.promotionId && canRemoveRow(row.promotionId)"
             data-testid="order-promo-remove"
             icon="i-lucide-x"
             size="xs"
@@ -152,6 +181,38 @@ function handleRemoveOrderPromo(promotionId: string | null) {
         </li>
       </ul>
     </template>
+
+    <!-- T4i (handoff 44 §6.4): «Quitada: … · por …: "…"» / «Quitada antes: …» + «Volver a aplicar». -->
+    <ul
+      v-if="excludedPromotions.length > 0"
+      data-testid="totals-excluded-promotions"
+      class="sales-pos-discount-list"
+      aria-label="Promociones quitadas"
+    >
+      <li
+        v-for="entry in excludedPromotions"
+        :key="entry.promotionId"
+        data-testid="totals-excluded-promotion"
+        class="sales-pos-discount-item"
+      >
+        <UIcon name="i-lucide-tag" class="size-3.5 sales-pos-discount-item-icon" aria-hidden="true" />
+        <span class="sales-pos-discount-item-text">
+          <span class="sales-pos-discount-item-why">{{ entry.label }}</span>
+        </span>
+        <UButton
+          v-if="canRestorePromotions"
+          data-testid="totals-excluded-restore"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-undo-2"
+          label="Volver a aplicar"
+          :disabled="isChargePending"
+          :aria-label="`Volver a aplicar ${entry.title}`"
+          @click="emit('restore-promotion', entry.promotionId)"
+        />
+      </li>
+    </ul>
 
     <div class="sales-pos-paybar">
       <div class="sales-pos-paybar-total" role="status" aria-live="polite" aria-atomic="true">

@@ -25,6 +25,7 @@ import type { AxiosError } from 'axios'
 import { clearSuppressedPromotions } from '@/features/POS/sales/composables/useSuppressedPromotions'
 import type {
   CancelReason,
+  ConvertQuotationToSalePayload,
   ConvertQuotationToSaleResponse,
   CreateQuotationFromSalePayload,
   CreateQuotationFromSaleResponse,
@@ -396,9 +397,14 @@ export const quotationApi = {
   },
 
   /** POST /quotations/:id/convert-to-sale — DRAFT/SENT, not expired quotation → POS sale draft at
-   *  the quoted prices; the quotation becomes CONVERTED_TO_SALE with `saleId`. No body. */
-  async convertToSale(id: string, idempotencyKey: string): Promise<ConvertQuotationToSaleResponse> {
-    const { data } = await http.post<unknown>(`/quotations/${id}/convert-to-sale`, null, {
+   *  the quoted prices; the quotation becomes CONVERTED_TO_SALE with `saleId`. No body, except the
+   *  manager-approved re-send (handoff 44 §4.2): `{ reason, approval }` with the SAME key. */
+  async convertToSale(
+    id: string,
+    idempotencyKey: string,
+    body?: ConvertQuotationToSalePayload,
+  ): Promise<ConvertQuotationToSaleResponse> {
+    const { data } = await http.post<unknown>(`/quotations/${id}/convert-to-sale`, body ?? null, {
       headers: { 'Idempotency-Key': idempotencyKey },
     })
     return parseConvertQuotationToSaleResponse(data)

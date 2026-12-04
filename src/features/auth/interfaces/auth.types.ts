@@ -173,6 +173,9 @@ export type AppSubject =
   // The runtime half is APP_SUBJECTS in authorization/ability.ts.
   | 'PosSettings'
   | 'PriceOverride'
+  // ODD pos-sale-ux-redesign T4i (handoff 44 §6.1): removing / re-applying an automatic promotion
+  // on a sale draft (delete:SalePromotion). The runtime half is APP_SUBJECTS in authorization/ability.ts.
+  | 'SalePromotion'
   | 'all'
 
 interface EffectivePermission {

@@ -44,7 +44,7 @@ const buttonStub = {
   template: '<button type="button" :disabled="disabled" @click="$emit(\'click\')">{{ label }}<slot /></button>',
 }
 const stubs = {
-  UModal: { props: ['title', 'description'], template: '<div><h2>{{ title }}</h2><p>{{ description }}</p><slot name="body" /><slot name="footer" /></div>' },
+  UModal: { props: ['title', 'description', 'dismissible', 'close'], template: '<div><h2>{{ title }}</h2><p>{{ description }}</p><slot name="body" /><slot name="footer" /></div>' },
   UButton: buttonStub,
   UInput: inputStub,
   UTextarea: {
@@ -290,5 +290,38 @@ describe('ManagerApprovalDialog — re-send', () => {
     expect(send).not.toHaveBeenCalled()
     expect(wrapper.emitted('update:open')).toEqual([[false]])
     expectPinNowhere(wrapper)
+  })
+})
+
+// Security verify F2 (eb3ffb7a): with a request in flight the dialog cannot vanish — Cancel and ✕
+// are disabled and Esc / outside click do not close it.
+describe('ManagerApprovalDialog — locked while sending', () => {
+  it('disables Cancel and ✕, makes the modal non-dismissible and ignores close requests until the request ends', async () => {
+    let resolveSend!: (value: unknown) => void
+    const send = vi.fn(() => new Promise((resolve) => (resolveSend = resolve)))
+    const { wrapper } = await openDialog({ send })
+    await approverRow(wrapper, 'u-ana').trigger('click')
+    await pinInput(wrapper).setValue(PIN)
+    await confirmButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(send).toHaveBeenCalledTimes(1)
+
+    const modal = wrapper.findComponent(stubs.UModal)
+    expect(modal.props('dismissible')).toBe(false)
+    expect(modal.props('close')).toEqual({ disabled: true })
+    const cancel = wrapper.findAll('button').find((b) => b.text() === 'Cancelar')!
+    expect(cancel.attributes('disabled')).toBeDefined()
+
+    // Esc / outside click / ✕ reach the dialog as update:open(false): ignored while sending.
+    modal.vm.$emit('update:open', false)
+    await cancel.trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('update:open')).toBeUndefined()
+
+    resolveSend({ ok: true })
+    await flushPromises()
+    expect(wrapper.emitted('update:open')).toEqual([[false]])
+    expect(modal.props('dismissible')).toBe(true)
+    expect(modal.props('close')).toBe(true)
   })
 })

@@ -109,6 +109,9 @@ const APP_SUBJECTS: AppSubject[] = [
   // validate:PriceOverride drop silently — «Punto de venta» and the manager PIN would never open.
   'PosSettings',
   'PriceOverride',
+  // ODD pos-sale-ux-redesign T4i (handoff 44 §6.1): without it delete:SalePromotion drops silently and
+  // nobody could remove an automatic promotion from a sale.
+  'SalePromotion',
   'all',
 ]
 

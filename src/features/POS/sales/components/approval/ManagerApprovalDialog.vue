@@ -169,7 +169,12 @@ async function submit() {
   }
 }
 
+// Security verify F2: with a request in flight the dialog cannot vanish (Cancel, ✕, Esc and an
+// outside click are all ignored until the request ends).
+const modalClose = computed(() => (submitting.value ? { disabled: true } : true))
+
 function close() {
+  if (submitting.value) return
   clearPin()
   emit('update:open', false)
 }
@@ -202,6 +207,8 @@ onBeforeUnmount(clearPin)
     description="Este cambio baja el precio más de lo que se permite sin autorización."
     :content="modalContent"
     :ui="modalUi"
+    :dismissible="!submitting"
+    :close="modalClose"
     @update:open="onOpenChange"
   >
     <template #body>
@@ -320,6 +327,7 @@ onBeforeUnmount(clearPin)
           color="neutral"
           variant="outline"
           label="Cancelar"
+          :disabled="submitting"
           class="justify-center max-sm:min-h-12 max-sm:flex-1"
           @click="close"
         />

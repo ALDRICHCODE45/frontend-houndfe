@@ -631,3 +631,16 @@ describe('POS manager approval permissions copy', () => {
     expect(getPermissionDescription('PriceOverride', 'validate')).toContain('PIN')
   })
 })
+
+// ODD pos-sale-ux-redesign T4i (handoff 44 §6.1): removing automatic promotions from a sale.
+describe('Sale promotion removal permission copy', () => {
+  it('SalePromotion has a Spanish subject label and is visible', () => {
+    expect(getSubjectLabel('SalePromotion')).toBe('Promociones en la venta')
+    expect(isSubjectHidden('SalePromotion')).toBe(false)
+  })
+
+  it('names delete:SalePromotion in Spanish and explains the reason', () => {
+    expect(getPermissionLabel('SalePromotion', 'delete')).toBe('Quitar promociones automáticas de una venta')
+    expect(getPermissionDescription('SalePromotion', 'delete')).toContain('motivo')
+  })
+})
