@@ -200,6 +200,10 @@ export interface ChargeAdjustment {
   computedCents: number
   reason: string
   userId: string
+  /** Handoff 41 (save answer): who saved it; `null` when the actor isn't a branch member. */
+  userName?: string | null
+  /** Handoff 41 (save answer): when the row was saved (ISO), same as in the draft. */
+  createdAt?: string
   /** Only when a preset was sent (`value` null for FREE / DEFAULT). */
   preset?: ShippingChargePreset | (string & {}) | null
   value?: number | null

@@ -626,6 +626,16 @@ describe('T4k — summary as board 07', () => {
     expect(wrapper.get('[data-testid="charge-why"]').text()).toContain('el cliente no paga envío')
   })
 
+  it('adjusted: who and when straight from the save answer (handoff 41: userName, createdAt), before any reread', () => {
+    const at = new Date(2026, 11, 4, 9, 7).toISOString()
+    const order = adjustedFree()
+    Object.assign(order, {
+      selection: { ...order.selection!, adjustment: { ...order.selection!.adjustment!, userName: 'Luis Pérez', createdAt: at } },
+    })
+    const wrapper = mountSummary(order)
+    expect(wrapper.get('[data-testid="order-adjusted-by"]').text()).toBe('Luis Pérez · 09:07')
+  })
+
   it('adjusted without the reread yet: no who/when, the tag still shows', () => {
     const wrapper = mountSummary(adjustedFree())
     expect(wrapper.find('[data-testid="order-adjusted-by"]').exists()).toBe(false)

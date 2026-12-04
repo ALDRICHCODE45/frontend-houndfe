@@ -194,7 +194,7 @@ const capText = computed(() => supportCapText(support.value?.cappedBy))
 /**
  * The manager adjustment on the draft as the server reread it (handoff 36 §5): who and when. Only
  * when it is the one in force for the selection on screen (same option and charge, not a DEFAULT).
- * Right after saving, before the reread, it is `null` (the PUT answer only carries `userId`).
+ * Right after saving, before the reread, it is `null`; the save answer's own userName/createdAt cover that gap.
  */
 const serverAdjustment = computed(() => {
   if (!adjusted.value) return null
@@ -206,9 +206,11 @@ const serverAdjustment = computed(() => {
   return last && last.preset !== 'DEFAULT' ? last : null
 })
 const adjustedBy = computed(() => {
-  const row = serverAdjustment.value
+  // The save answer carries who/when (handoff 41); the reread draft row is the fallback.
+  const answer = adjusted.value ? selection.value?.adjustment : null
+  const row = answer?.createdAt ? answer : serverAdjustment.value
   if (!row) return null
-  const parts = [row.userName?.trim() || null, clockTime(row.createdAt)].filter(Boolean)
+  const parts = [row.userName?.trim() || null, row.createdAt ? clockTime(row.createdAt) : null].filter(Boolean)
   return parts.length ? parts.join(' · ') : null
 })
 const adjustmentReason = computed(() => selection.value?.adjustment?.reason?.trim() || serverAdjustment.value?.reason?.trim() || null)
