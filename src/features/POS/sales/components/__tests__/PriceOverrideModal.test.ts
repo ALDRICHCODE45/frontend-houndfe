@@ -1,7 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import PriceOverrideModal from '../PriceOverrideModal.vue'
 import { saleApi } from '../../api/sale.api'
+import type { AvailablePriceOption } from '../../interfaces/sale.types'
 
 const onSubmit = vi.fn()
 
@@ -10,6 +11,18 @@ vi.mock('../../api/sale.api', () => ({
     getAvailablePrices: vi.fn(),
   },
 }))
+
+function price(priceListId: string, priceListName: string, priceCents: number, isCurrent = false): AvailablePriceOption {
+  return { priceListId, priceListName, priceCents, priceDecimal: priceCents / 100, currency: 'MXN', isCurrent }
+}
+
+// Board 05: PUBLICO is current, Mayoreo prices it, two lists have no price (0).
+const BOARD_PRICES = [
+  price('l-pub', 'PUBLICO', 124900, true),
+  price('l-vet', 'Veterinarias', 0),
+  price('l-may', 'Mayoreo', 113900),
+  price('l-emp', 'Empleados', 0),
+]
 
 describe('PriceOverrideModal', () => {
   const stubs = {
@@ -27,16 +40,8 @@ describe('PriceOverrideModal', () => {
       emits: ['click'],
       template: '<button type="button" :disabled="disabled" @click="$emit(\'click\')">{{ label }}</button>',
     },
-    URadioGroup: {
-      props: ['modelValue', 'items', 'valueKey'],
-      emits: ['update:modelValue'],
-      template: '<div><button v-for="item in items" :key="item[valueKey]" type="button" @click="$emit(\'update:modelValue\', item[valueKey])">{{ item.label }}</button></div>',
-    },
-    RadioGroup: {
-      props: ['modelValue', 'items', 'valueKey'],
-      emits: ['update:modelValue'],
-      template: '<div><button v-for="item in items" :key="item[valueKey]" type="button" @click="$emit(\'update:modelValue\', item[valueKey])">{{ item.label }}</button></div>',
-    },
+    UIcon: { template: '<i />' },
+    Icon: { template: '<i />' },
     UFormField: { template: '<div><slot /></div>' },
     FormField: { template: '<div><slot /></div>' },
     UInput: {
@@ -49,280 +54,303 @@ describe('PriceOverrideModal', () => {
       emits: ['update:modelValue'],
       template: '<input type="text" v-bind="$attrs" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
     },
+    UTextarea: {
+      props: ['modelValue'],
+      emits: ['update:modelValue'],
+      template: '<textarea v-bind="$attrs" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+    },
+    Textarea: {
+      props: ['modelValue'],
+      emits: ['update:modelValue'],
+      template: '<textarea v-bind="$attrs" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+    },
+  }
+
+  const mounted: VueWrapper[] = []
+
+  async function openModal(prices: AvailablePriceOption[] = BOARD_PRICES, extra: Record<string, unknown> = {}) {
+    vi.mocked(saleApi.getAvailablePrices).mockResolvedValue({ saleId: 'sale-1', itemId: 'item-1', prices })
+    const wrapper = mount(PriceOverrideModal, {
+      props: { open: true, saleId: 'sale-1', itemId: 'item-1', onSubmit, ...extra },
+      global: { stubs },
+      attachTo: document.body,
+    })
+    mounted.push(wrapper)
+    await flushPromises()
+    return wrapper
+  }
+
+  const button = (wrapper: VueWrapper, text: string) =>
+    wrapper.findAll('button').find((b) => b.text().trim() === text)
+  const applyButton = (wrapper: VueWrapper) => wrapper.findAll('button').find((b) => b.text().startsWith('Aplicar'))!
+  const row = (wrapper: VueWrapper, id: string) => wrapper.get(`[data-testid="price-option-${id}"]`)
+
+  async function toManual(wrapper: VueWrapper) {
+    await button(wrapper, 'Precio manual')!.trigger('click')
+  }
+
+  async function pickReason(wrapper: VueWrapper, label = 'Cliente frecuente') {
+    await button(wrapper, label)!.trigger('click')
   }
 
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
-  it('loads prices on open and preselects current option', async () => {
-    vi.mocked(saleApi.getAvailablePrices).mockResolvedValue({
-      saleId: 'sale-1',
-      itemId: 'item-1',
-      prices: [
-        { priceListId: 'l1', priceListName: 'PUBLICO', priceCents: 100, priceDecimal: 1, currency: 'MXN', isCurrent: true },
-      ],
-    })
+  afterEach(() => {
+    mounted.splice(0).forEach((wrapper) => wrapper.unmount())
+    document.body.innerHTML = ''
+  })
 
-    const wrapper = mount(PriceOverrideModal, {
-      props: { open: true, saleId: 'sale-1', itemId: 'item-1', onSubmit },
-      global: { stubs },
-    })
-    await flushPromises()
+  // ── Load and the list mode ──────────────────────────────────────────────
+
+  it('loads prices on open and preselects the current list', async () => {
+    const wrapper = await openModal()
+
     expect(saleApi.getAvailablePrices).toHaveBeenCalledWith('sale-1', 'item-1')
-    expect(wrapper.text()).toContain('PUBLICO')
-    expect(wrapper.text()).toContain('Contexto del precio')
-    expect(wrapper.text()).toContain('Selecciona el origen del precio')
+    expect(row(wrapper, 'l-pub').attributes('aria-selected')).toBe('true')
+    expect(row(wrapper, 'l-pub').text()).toContain('Actual')
+    expect(row(wrapper, 'l-may').attributes('aria-selected')).toBe('false')
+    expect(wrapper.text()).toContain('Lista de precios')
+    expect(wrapper.text()).toContain('Precio manual')
   })
 
-  it('submits XOR payload with priceListId only', async () => {
-    vi.mocked(saleApi.getAvailablePrices).mockResolvedValue({
-      saleId: 'sale-1', itemId: 'item-1', prices: [{ priceListId: 'l1', priceListName: 'PUBLICO', priceCents: 100, priceDecimal: 1, currency: 'MXN', isCurrent: true }],
-    })
-    const wrapper = mount(PriceOverrideModal, {
-      props: { open: true, saleId: 'sale-1', itemId: 'item-1', onSubmit },
-      global: { stubs },
-    })
-    await flushPromises()
+  it('renders the lists as full-row options, never radio inputs (DS: no radios for choices)', async () => {
+    const wrapper = await openModal()
+
+    expect(wrapper.find('input[type="radio"]').exists()).toBe(false)
+    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
+    expect(wrapper.find('uradiogroup').exists()).toBe(false)
+    const listbox = wrapper.get('[role="listbox"]')
+    expect(listbox.findAll('[role="radio"]')).toHaveLength(0)
+    expect(listbox.findAll('[role="option"]')).toHaveLength(4)
+    // The old «Contexto del precio» card and «Desde lista / Personalizado» are gone.
+    expect(wrapper.text()).not.toContain('Contexto del precio')
+    expect(wrapper.text()).not.toContain('Personalizado')
+  })
+
+  it('shows each list as name … price with the difference against the current price', async () => {
+    const wrapper = await openModal()
+
+    const mayoreo = row(wrapper, 'l-may')
+    expect(mayoreo.text()).toContain('Mayoreo')
+    expect(mayoreo.text()).toContain('$1,139.00')
+    expect(mayoreo.text()).toContain('−$110.00 · −8.8 %')
+    expect(row(wrapper, 'l-pub').text()).toContain('$1,249.00')
+    expect(wrapper.text()).not.toContain('40000')
+  })
+
+  it('disables lists whose price is 0 with «Sin precio en esta lista» and never offers $0.00', async () => {
+    const wrapper = await openModal()
+
+    for (const id of ['l-vet', 'l-emp']) {
+      const option = row(wrapper, id)
+      expect(option.attributes('aria-disabled')).toBe('true')
+      expect(option.text()).toContain('Sin precio en esta lista')
+      expect(option.text()).not.toContain('$0.00')
+    }
+    expect(wrapper.text()).not.toContain('$0.00')
+
+    await row(wrapper, 'l-vet').trigger('click')
+    expect(row(wrapper, 'l-vet').attributes('aria-selected')).toBe('false')
+    expect(applyButton(wrapper).attributes('disabled')).toBeDefined()
     await wrapper.find('form').trigger('submit')
-    expect(onSubmit).toHaveBeenCalledWith('item-1', { priceListId: 'l1' })
-  })
-
-  it('shows load error and retries successfully', async () => {
-    vi.mocked(saleApi.getAvailablePrices)
-      .mockRejectedValueOnce(new Error('boom'))
-      .mockResolvedValueOnce({
-        saleId: 'sale-1',
-        itemId: 'item-1',
-        prices: [
-          {
-            priceListId: 'l1',
-            priceListName: 'PUBLICO',
-            priceCents: 100,
-            priceDecimal: 1,
-            currency: 'MXN',
-            isCurrent: true,
-          },
-        ],
-      })
-
-    const wrapper = mount(PriceOverrideModal, {
-      props: { open: true, saleId: 'sale-1', itemId: 'item-1', onSubmit },
-      global: { stubs },
-    })
-
-    await flushPromises()
-    expect(wrapper.text()).toContain('No se pudieron cargar los precios disponibles.')
-
-    const retryButton = wrapper.findAll('button').find((button) => button.text() === 'Reintentar')
-    expect(retryButton).toBeTruthy()
-    await retryButton!.trigger('click')
-    await flushPromises()
-
-    expect(saleApi.getAvailablePrices).toHaveBeenCalledTimes(2)
-    expect(wrapper.text()).toContain('PUBLICO')
-    expect(wrapper.text()).not.toContain('No se pudieron cargar los precios disponibles.')
-  })
-
-  it('validates custom cents and blocks invalid submit', async () => {
-    vi.mocked(saleApi.getAvailablePrices).mockResolvedValue({
-      saleId: 'sale-1',
-      itemId: 'item-1',
-      prices: [
-        {
-          priceListId: 'l1',
-          priceListName: 'PUBLICO',
-          priceCents: 100,
-          priceDecimal: 1,
-          currency: 'MXN',
-          isCurrent: true,
-        },
-      ],
-    })
-
-    const wrapper = mount(PriceOverrideModal, {
-      props: { open: true, saleId: 'sale-1', itemId: 'item-1', onSubmit },
-      global: { stubs },
-    })
-    await flushPromises()
-
-    const vm = wrapper.vm as unknown as { mode: 'price_list' | 'custom' }
-    vm.mode = 'custom'
-    await wrapper.vm.$nextTick()
-    await wrapper.get('[data-testid="price-override-input"]').setValue('0')
-
-    await wrapper.find('form').trigger('submit')
-
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
-  it('submits XOR payload with customPriceCents only', async () => {
-    vi.mocked(saleApi.getAvailablePrices).mockResolvedValue({
-      saleId: 'sale-1',
-      itemId: 'item-1',
-      prices: [
-        {
-          priceListId: 'l1',
-          priceListName: 'PUBLICO',
-          priceCents: 100,
-          priceDecimal: 1,
-          currency: 'MXN',
-          isCurrent: true,
-        },
-      ],
-    })
+  it('treats a list missing a price (negative or absent cents) as unavailable too', async () => {
+    const wrapper = await openModal([
+      price('l-pub', 'PUBLICO', 5000, true),
+      { ...price('l-x', 'Rota', 0), priceCents: Number.NaN },
+    ])
+    expect(row(wrapper, 'l-x').attributes('aria-disabled')).toBe('true')
+    expect(row(wrapper, 'l-x').text()).toContain('Sin precio en esta lista')
+  })
 
-    const wrapper = mount(PriceOverrideModal, {
-      props: { open: true, saleId: 'sale-1', itemId: 'item-1', onSubmit },
-      global: { stubs },
-    })
+  it('keeps Aplicar disabled while the current list is selected, with the reason', async () => {
+    const wrapper = await openModal()
+
+    expect(applyButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('Es el precio actual')
+    await wrapper.find('form').trigger('submit')
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('selects another list with a click on the whole row and submits the same priceListId body', async () => {
+    const wrapper = await openModal()
+
+    await row(wrapper, 'l-may').trigger('click')
+    expect(row(wrapper, 'l-may').attributes('aria-selected')).toBe('true')
+    expect(row(wrapper, 'l-pub').attributes('aria-selected')).toBe('false')
+    expect(applyButton(wrapper).attributes('disabled')).toBeUndefined()
+    expect(applyButton(wrapper).text()).toBe('Aplicar Mayoreo · $1,139.00')
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(onSubmit).toHaveBeenCalledWith('item-1', { priceListId: 'l-may' })
+    expect(wrapper.emitted('update:open')).toEqual([[false]])
+  })
+
+  it('shows the selected state with a check mark, not color only', async () => {
+    const wrapper = await openModal()
+    await row(wrapper, 'l-may').trigger('click')
+    expect(row(wrapper, 'l-may').find('[data-testid="price-option-check"]').exists()).toBe(true)
+    expect(row(wrapper, 'l-pub').find('[data-testid="price-option-check"]').exists()).toBe(false)
+  })
+
+  // ── Keyboard ────────────────────────────────────────────────────────────
+
+  it('moves the selection with the arrows, skipping lists without price, and applies with Enter', async () => {
+    const wrapper = await openModal()
+    const listbox = wrapper.get('[role="listbox"]')
+
+    await listbox.trigger('keydown', { key: 'ArrowDown' })
+    expect(row(wrapper, 'l-may').attributes('aria-selected')).toBe('true')
+    expect(listbox.attributes('aria-activedescendant')).toBe(row(wrapper, 'l-may').attributes('id'))
+
+    // Down again wraps over the two lists without price back to PUBLICO.
+    await listbox.trigger('keydown', { key: 'ArrowDown' })
+    expect(row(wrapper, 'l-pub').attributes('aria-selected')).toBe('true')
+
+    await listbox.trigger('keydown', { key: 'ArrowUp' })
+    expect(row(wrapper, 'l-may').attributes('aria-selected')).toBe('true')
+
+    await listbox.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(onSubmit).toHaveBeenCalledWith('item-1', { priceListId: 'l-may' })
+  })
+
+  it('does nothing on Enter while the current list is selected', async () => {
+    const wrapper = await openModal()
+    await wrapper.get('[role="listbox"]').trigger('keydown', { key: 'Enter' })
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('switches mode with M and L from the list', async () => {
+    const wrapper = await openModal()
+    await wrapper.get('[role="listbox"]').trigger('keydown', { key: 'm' })
+    expect(wrapper.find('[data-testid="price-override-input"]').exists()).toBe(true)
+    await wrapper.get('form').trigger('keydown', { key: 'l' })
+    expect(wrapper.find('[role="listbox"]').exists()).toBe(true)
+  })
+
+  it('returns focus to the opener when it closes', async () => {
+    const opener = document.createElement('button')
+    opener.textContent = '⋮'
+    document.body.append(opener)
+    opener.focus()
+
+    const wrapper = await openModal()
+    ;(wrapper.get('[role="listbox"]').element as HTMLElement).focus()
+    await button(wrapper, 'Cancelar')!.trigger('click')
     await flushPromises()
 
-    const vm = wrapper.vm as unknown as { mode: 'price_list' | 'custom' }
-    vm.mode = 'custom'
-    await wrapper.vm.$nextTick()
+    expect(wrapper.emitted('update:open')).toEqual([[false]])
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('returns focus to the menu trigger when opened from a menu item that goes away', async () => {
+    document.body.innerHTML =
+      '<button id="row-menu-trigger">⋮</button><div role="menu" aria-labelledby="row-menu-trigger"><button id="item">Cambiar precio</button></div>'
+    ;(document.getElementById('item') as HTMLElement).focus()
+
+    const wrapper = await openModal()
+    // The menu closes (its item leaves the DOM) before the dialog does.
+    document.querySelector('[role="menu"]')!.remove()
+    await button(wrapper, 'Cancelar')!.trigger('click')
+    await flushPromises()
+
+    expect(document.activeElement?.id).toBe('row-menu-trigger')
+  })
+
+  // ── Manual mode ─────────────────────────────────────────────────────────
+
+  it('shows the live difference against the current price while typing', async () => {
+    const wrapper = await openModal()
+    await toManual(wrapper)
+
+    await wrapper.get('[data-testid="price-override-input"]').setValue('1100')
+    expect(wrapper.text()).toContain('Diferencia frente a PUBLICO ($1,249.00)')
+    expect(wrapper.text()).toContain('−$149.00 · −11.9 %')
+  })
+
+  it('requires a reason in manual mode before Aplicar enables', async () => {
+    const wrapper = await openModal()
+    await toManual(wrapper)
+    await wrapper.get('[data-testid="price-override-input"]').setValue('1100')
+
+    expect(applyButton(wrapper).attributes('disabled')).toBeDefined()
+    await wrapper.find('form').trigger('submit')
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    await pickReason(wrapper)
+    expect(applyButton(wrapper).attributes('disabled')).toBeUndefined()
+  })
+
+  it('«Otro» needs a written reason', async () => {
+    const wrapper = await openModal()
+    await toManual(wrapper)
+    await wrapper.get('[data-testid="price-override-input"]').setValue('1100')
+    await pickReason(wrapper, 'Otro')
+
+    expect(applyButton(wrapper).attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid="price-override-reason-other"]').setValue('   ')
+    expect(applyButton(wrapper).attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid="price-override-reason-other"]').setValue('Ajuste de caja')
+    expect(applyButton(wrapper).attributes('disabled')).toBeUndefined()
+  })
+
+  it('sends exactly the same manual body as before: { customPriceCents } only', async () => {
+    const wrapper = await openModal()
+    await toManual(wrapper)
     await wrapper.get('[data-testid="price-override-input"]').setValue('500')
+    await pickReason(wrapper)
 
     await wrapper.find('form').trigger('submit')
-
-    expect(onSubmit).toHaveBeenCalledWith('item-1', { customPriceCents: 50000 })
-    expect(onSubmit).not.toHaveBeenCalledWith('item-1', {
-      priceListId: expect.anything(),
-      customPriceCents: 50000,
-    })
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(onSubmit.mock.calls[0]).toEqual(['item-1', { customPriceCents: 50000 }])
   })
 
-  it('formats price list options in currency and not raw cents', async () => {
-    vi.mocked(saleApi.getAvailablePrices).mockResolvedValue({
-      saleId: 'sale-1',
-      itemId: 'item-1',
-      prices: [
-        { priceListId: 'l1', priceListName: 'PUBLICO', priceCents: 40000, priceDecimal: 400, currency: 'MXN', isCurrent: true },
-      ],
-    })
+  it('keeps Aplicar disabled when the manual price equals the current price', async () => {
+    const wrapper = await openModal()
+    await toManual(wrapper)
+    await wrapper.get('[data-testid="price-override-input"]').setValue('1249')
+    await pickReason(wrapper)
 
-    const wrapper = mount(PriceOverrideModal, {
-      props: { open: true, saleId: 'sale-1', itemId: 'item-1', onSubmit },
-      global: { stubs },
-    })
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('PUBLICO - $400.00')
-    expect(wrapper.text()).not.toContain('PUBLICO - 40000')
+    expect(applyButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('Es el precio actual')
   })
 
-  it('enables apply and submits custom value without blur requirement', async () => {
-    vi.mocked(saleApi.getAvailablePrices).mockResolvedValue({
-      saleId: 'sale-1',
-      itemId: 'item-1',
-      prices: [
-        { priceListId: 'l1', priceListName: 'PUBLICO', priceCents: 100, priceDecimal: 1, currency: 'MXN', isCurrent: true },
-      ],
-    })
+  it('blocks a zero manual price', async () => {
+    const wrapper = await openModal()
+    await toManual(wrapper)
+    await wrapper.get('[data-testid="price-override-input"]').setValue('0')
+    await pickReason(wrapper)
 
-    const wrapper = mount(PriceOverrideModal, {
-      props: { open: true, saleId: 'sale-1', itemId: 'item-1', onSubmit },
-      global: { stubs },
-    })
-    await flushPromises()
+    await wrapper.find('form').trigger('submit')
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
 
-    const vm = wrapper.vm as unknown as { mode: 'price_list' | 'custom' }
-    vm.mode = 'custom'
-    await wrapper.vm.$nextTick()
-
+  it('submits on Enter in the money field once a reason is chosen', async () => {
+    const wrapper = await openModal()
+    await toManual(wrapper)
+    await pickReason(wrapper)
     const input = wrapper.get('[data-testid="price-override-input"]')
     await input.setValue('500')
-
-    const applyButton = wrapper.findAll('button').find((button) => button.text() === 'Aplicar')
-    expect(applyButton?.attributes('disabled')).toBeUndefined()
-
-    await wrapper.find('form').trigger('submit')
-    expect(onSubmit).toHaveBeenCalledWith('item-1', { customPriceCents: 50000 })
-  })
-
-  it('submits on Enter key in custom mode', async () => {
-    vi.mocked(saleApi.getAvailablePrices).mockResolvedValue({
-      saleId: 'sale-1',
-      itemId: 'item-1',
-      prices: [
-        { priceListId: 'l1', priceListName: 'PUBLICO', priceCents: 100, priceDecimal: 1, currency: 'MXN', isCurrent: true },
-      ],
-    })
-
-    const wrapper = mount(PriceOverrideModal, {
-      props: { open: true, saleId: 'sale-1', itemId: 'item-1', onSubmit },
-      global: { stubs },
-    })
-    await flushPromises()
-
-    const vm = wrapper.vm as unknown as { mode: 'price_list' | 'custom' }
-    vm.mode = 'custom'
-    await wrapper.vm.$nextTick()
-    const input = wrapper.get('[data-testid="price-override-input"]')
-    await input.setValue('500')
-    await input.trigger('keydown.enter')
+    await input.trigger('keydown', { key: 'Enter' })
 
     expect(onSubmit).toHaveBeenCalledWith('item-1', { customPriceCents: 50000 })
-  })
-
-  it('shows submit error and clears it after successful retry', async () => {
-    vi.mocked(saleApi.getAvailablePrices).mockResolvedValue({
-      saleId: 'sale-1',
-      itemId: 'item-1',
-      prices: [
-        {
-          priceListId: 'l1',
-          priceListName: 'PUBLICO',
-          priceCents: 100,
-          priceDecimal: 1,
-          currency: 'MXN',
-          isCurrent: true,
-        },
-      ],
-    })
-
-    onSubmit.mockRejectedValueOnce(new Error('conflict')).mockResolvedValueOnce(undefined)
-
-    const wrapper = mount(PriceOverrideModal, {
-      props: { open: true, saleId: 'sale-1', itemId: 'item-1', onSubmit },
-      global: { stubs },
-    })
-    await flushPromises()
-
-    await wrapper.find('form').trigger('submit')
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('No se pudo aplicar el cambio de precio.')
-
-    await wrapper.find('form').trigger('submit')
-    await flushPromises()
-
-    expect(wrapper.text()).not.toContain('No se pudo aplicar el cambio de precio.')
-    expect(onSubmit).toHaveBeenCalledTimes(2)
   })
 
   // T22/S18: the custom price is read with the one money rule, never 100×.
-  async function openCustom() {
-    vi.mocked(saleApi.getAvailablePrices).mockResolvedValue({
-      saleId: 'sale-1',
-      itemId: 'item-1',
-      prices: [{ priceListId: 'l1', priceListName: 'PUBLICO', priceCents: 100, priceDecimal: 1, currency: 'MXN', isCurrent: true }],
-    })
-    const wrapper = mount(PriceOverrideModal, {
-      props: { open: true, saleId: 'sale-1', itemId: 'item-1', onSubmit },
-      global: { stubs },
-    })
-    await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Personalizado')!.trigger('click')
-    return wrapper
-  }
-
   it.each([
     ['70.55', 7055],
     ['70,55', 7055],
     ['1,234.50', 123450],
   ])('sends %j typed as the custom price as %i cents', async (text, cents) => {
-    const wrapper = await openCustom()
+    const wrapper = await openModal()
+    await toManual(wrapper)
+    await pickReason(wrapper)
 
     await wrapper.get('[data-testid="price-override-input"]').setValue(text)
     await wrapper.find('form').trigger('submit')
@@ -335,7 +363,9 @@ describe('PriceOverrideModal', () => {
     ['0,100', 'Escribe el monto con punto para los centavos, por ejemplo 70.55.'],
     ['12abc', 'Escribe solo el monto en números, por ejemplo 70.55.'],
   ])('shows the money error for %j and sends nothing', async (text, error) => {
-    const wrapper = await openCustom()
+    const wrapper = await openModal()
+    await toManual(wrapper)
+    await pickReason(wrapper)
     const input = wrapper.get('[data-testid="price-override-input"]')
 
     await input.setValue('500')
@@ -343,48 +373,73 @@ describe('PriceOverrideModal', () => {
     await input.trigger('blur')
 
     expect(wrapper.text()).toContain(error)
-    const applyButton = wrapper.findAll('button').find((button) => button.text() === 'Aplicar')
-    expect(applyButton?.attributes('disabled')).toBeDefined()
+    expect(applyButton(wrapper).attributes('disabled')).toBeDefined()
     await wrapper.find('form').trigger('submit')
-    await input.trigger('keydown.enter')
+    await input.trigger('keydown', { key: 'Enter' })
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
-  it('drops the custom field error when the field is hidden and shown again', async () => {
-    const wrapper = await openCustom()
-    const button = (label: string) => wrapper.findAll('button').find((b) => b.text() === label)!
+  it('drops the manual field error when the field is hidden and shown again', async () => {
+    const wrapper = await openModal()
+    await toManual(wrapper)
+    await pickReason(wrapper)
 
     await wrapper.get('[data-testid="price-override-input"]').setValue('500')
     await wrapper.get('[data-testid="price-override-input"]').setValue('12abc')
     await wrapper.get('[data-testid="price-override-input"]').trigger('blur')
-    expect(button('Aplicar').attributes('disabled')).toBeDefined()
+    expect(applyButton(wrapper).attributes('disabled')).toBeDefined()
 
-    await button('Desde lista').trigger('click')
-    await button('Personalizado').trigger('click')
+    await button(wrapper, 'Lista de precios')!.trigger('click')
+    await toManual(wrapper)
 
     expect((wrapper.get('[data-testid="price-override-input"]').element as HTMLInputElement).value).toBe('500.00')
-    expect(button('Aplicar').attributes('disabled')).toBeUndefined()
+    expect(applyButton(wrapper).attributes('disabled')).toBeUndefined()
     await wrapper.find('form').trigger('submit')
     expect(onSubmit).toHaveBeenCalledWith('item-1', { customPriceCents: 50000 })
   })
 
-  it('renders dropdown actions trigger instead of plain apply flow controls', async () => {
-    vi.mocked(saleApi.getAvailablePrices).mockResolvedValue({
-      saleId: 'sale-1',
-      itemId: 'item-1',
-      prices: [{ priceListId: 'l1', priceListName: 'PUBLICO', priceCents: 100, priceDecimal: 1, currency: 'MXN', isCurrent: true }],
-    })
+  // ── Errors ──────────────────────────────────────────────────────────────
+
+  it('shows load error and retries successfully', async () => {
+    vi.mocked(saleApi.getAvailablePrices)
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce({ saleId: 'sale-1', itemId: 'item-1', prices: BOARD_PRICES })
 
     const wrapper = mount(PriceOverrideModal, {
       props: { open: true, saleId: 'sale-1', itemId: 'item-1', onSubmit },
       global: { stubs },
     })
+    mounted.push(wrapper)
+    await flushPromises()
+    expect(wrapper.text()).toContain('No se pudieron cargar los precios disponibles.')
+
+    await button(wrapper, 'Reintentar')!.trigger('click')
     await flushPromises()
 
-    expect(wrapper.findAll('button').some((button) => button.text() === 'Desde lista')).toBe(true)
-    expect(wrapper.findAll('button').some((button) => button.text() === 'Personalizado')).toBe(true)
+    expect(saleApi.getAvailablePrices).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('PUBLICO')
+    expect(wrapper.text()).not.toContain('No se pudieron cargar los precios disponibles.')
+  })
 
-    await wrapper.findAll('button').find((button) => button.text() === 'Personalizado')?.trigger('click')
-    expect(wrapper.text()).toContain('Aplica un precio personalizado en pesos')
+  it('shows submit error and clears it after a successful retry', async () => {
+    onSubmit.mockRejectedValueOnce(new Error('conflict')).mockResolvedValueOnce(undefined)
+    const wrapper = await openModal()
+    await row(wrapper, 'l-may').trigger('click')
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('No se pudo aplicar el cambio de precio.')
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('No se pudo aplicar el cambio de precio.')
+    expect(onSubmit).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves the manager-approval step as an inert seam (no threshold yet)', async () => {
+    const wrapper = await openModal()
+    const vm = wrapper.vm as unknown as { managerApprovalThresholdPercent: number | null }
+    expect(vm.managerApprovalThresholdPercent).toBeNull()
+    expect(wrapper.text()).not.toContain('gerente')
   })
 })
