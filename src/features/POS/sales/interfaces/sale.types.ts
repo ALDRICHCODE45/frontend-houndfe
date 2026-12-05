@@ -418,6 +418,11 @@ export interface SaleDetail {
   shippingAddress?: SaleShippingAddressSnapshot | null
   /** Handoff 23 §3: the quotation this sale came from; absent when it did not come from one. */
   quotationId?: string
+  /**
+   * Handoff 46 §5: that quotation's folio (`C-YYYYMM-NNNNNN`); null for a legacy quotation without
+   * folio. `parseSaleDetail` fills null when absent or malformed; optional so older fixtures type-check.
+   */
+  quotationFolio?: string | null
   /** BE handoff 24 §1: the pay-in-store hold. `parseSaleDetail` fills null when absent. */
   hold?: SaleHold | null
 }
@@ -779,6 +784,8 @@ export interface Sale {
   appliedOrderPromotion?: AppliedOrderPromotion | null
   /** Handoff 23 §3: the quotation this draft came from; absent when it did not come from one. */
   quotationId?: string
+  /** Handoff 46 §5: that quotation's folio; null for a legacy quotation without folio, absent with `quotationId`. */
+  quotationFolio?: string | null
   /**
    * Handoff 35 (pos-orders-shipping slice 2): set when the draft is an order
    * («Pasar a pedido»). Optional: draft reads may not expose it yet.

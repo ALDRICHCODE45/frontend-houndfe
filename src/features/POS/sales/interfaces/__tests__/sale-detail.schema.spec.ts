@@ -164,6 +164,21 @@ describe('parseSaleDetail', () => {
     expect(() => parseSaleDetail({ ...base, quotationId: 42 })).toThrow()
   })
 
+  // Handoff 46 §5: `quotationFolio` travels next to `quotationId`; null for a legacy quotation
+  // without folio. Read leniently: anything that is not a non-empty string reads null.
+  it('reads quotationFolio next to quotationId', () => {
+    const sale = parseSaleDetail({ ...base, quotationId: 'q-1', quotationFolio: 'C-202612-000045' })
+    expect(sale.quotationFolio).toBe('C-202612-000045')
+  })
+
+  it('reads a null, missing or malformed quotationFolio as null', () => {
+    expect(parseSaleDetail({ ...base, quotationId: 'q-1', quotationFolio: null }).quotationFolio).toBeNull()
+    expect(parseSaleDetail({ ...base, quotationId: 'q-1' }).quotationFolio).toBeNull()
+    expect(parseSaleDetail(base).quotationFolio).toBeNull()
+    expect(parseSaleDetail({ ...base, quotationId: 'q-1', quotationFolio: 42 }).quotationFolio).toBeNull()
+    expect(parseSaleDetail({ ...base, quotationId: 'q-1', quotationFolio: '  ' }).quotationFolio).toBeNull()
+  })
+
   // BE handoff 24 §4: the sweep cancels an unpaid hold with HOLD_EXPIRED and no person.
   it('reads a HOLD_EXPIRED cancellation with canceledBy null', () => {
     const sale = parseSaleDetail({ ...canceled, cancelReason: 'HOLD_EXPIRED', canceledBy: null, refunds: [] })
