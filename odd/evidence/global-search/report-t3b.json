@@ -1,0 +1,320 @@
+{
+  "mode": "synthetic (no dev-API credentials; responses from handoff 47 examples)",
+  "external": [
+    "GET /notifications/unread-count",
+    "GET /sales/drafts",
+    "GET /sales/pos-catalog/p-1",
+    "GET /sales/pos-catalog/p-2",
+    "GET /sales/drafts/sale-1/applicable-promotions",
+    "GET /sales/pos-catalog",
+    "GET /price-lists",
+    "GET /sales/payment-methods",
+    "GET /cash-registers",
+    "GET /me/search-recents",
+    "GET /search",
+    "POST /me/search-recents",
+    "POST /sales/drafts/sale-1/items",
+    "GET /sales/pos-catalog/6f0c-04",
+    "GET /customers",
+    "GET /users/assignable",
+    "GET /sales",
+    "POST /sales/drafts",
+    "GET /sales/drafts/sale-2/applicable-promotions",
+    "POST /sales/drafts/sale-2/items",
+    "DELETE /me/search-recents"
+  ],
+  "requests": [
+    "GET /me/search-recents",
+    "GET /search scopes=products,customers,sales,orders,quotations limit=3",
+    "GET /search scopes=products,customers,sales,orders,quotations limit=3",
+    "POST /me/search-recents {\"kind\":\"query\",\"hasRefId\":false}",
+    "POST /sales/drafts/sale-1/items {\"productId\":\"6f0c-02\",\"variantId\":null,\"quantity\":1}",
+    "POST /me/search-recents {\"kind\":\"product\",\"hasRefId\":true}",
+    "GET /me/search-recents",
+    "GET /search scopes=products,customers,sales,orders,quotations limit=3",
+    "POST /me/search-recents {\"kind\":\"query\",\"hasRefId\":false}",
+    "POST /me/search-recents {\"kind\":\"product\",\"hasRefId\":true}",
+    "GET /me/search-recents",
+    "GET /search scopes=products,customers,sales,orders,quotations limit=3",
+    "GET /me/search-recents",
+    "GET /search scopes=products,customers,sales,orders,quotations limit=3",
+    "GET /me/search-recents",
+    "GET /search scopes=products,customers,sales,orders,quotations limit=3",
+    "GET /search scopes=products limit=10",
+    "GET /search scopes=products limit=10",
+    "GET /me/search-recents",
+    "GET /search scopes=sales,orders,quotations,shipments limit=10",
+    "GET /me/search-recents",
+    "GET /search scopes=products,customers,sales,orders,quotations limit=3",
+    "POST /me/search-recents {\"kind\":\"query\",\"hasRefId\":false}",
+    "POST /me/search-recents {\"kind\":\"product\",\"hasRefId\":true}",
+    "POST /sales/drafts",
+    "POST /sales/drafts/sale-2/items {\"productId\":\"6f0c-01\",\"variantId\":null,\"quantity\":1}",
+    "GET /me/search-recents",
+    "DELETE /me/search-recents",
+    "GET /me/search-recents",
+    "GET /search scopes=products,customers,sales,orders,quotations limit=3",
+    "GET /me/search-recents",
+    "GET /search scopes=products,customers,sales,orders,quotations limit=3",
+    "GET /me/search-recents",
+    "GET /search scopes=products,customers,sales,orders,quotations limit=3",
+    "GET /search scopes=products,customers,sales,orders,quotations limit=3"
+  ],
+  "consoleErrors": [
+    "error: Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+  ],
+  "checks": {
+    "saleEmpty": {
+      "groups": [
+        "En esta venta · Venta 1",
+        "Recientes",
+        "Acciones",
+        "Páginas"
+      ],
+      "groupActions": [
+        "Borrar recientes"
+      ],
+      "active": "Asignar cliente",
+      "activeGroup": "context",
+      "activePrimary": null,
+      "footer": "↑↓moverseEnterabrirTabfiltrarF8cobrarEsccerrar",
+      "status": "21 resultados: 4 acciones de la venta, 4 recientes, 6 acciones, 7 páginas",
+      "alert": null,
+      "state": null,
+      "open": true,
+      "docOverflow": 0
+    },
+    "saleCro": {
+      "groups": [
+        "Productos · 23",
+        "Pedidos · 1"
+      ],
+      "groupActions": [
+        "Ver los 23"
+      ],
+      "active": "Croquetas Pro Plan Cachorro Raza Mediana 3 kg",
+      "activeGroup": "remote:products",
+      "activePrimary": "Agregar Croquetas Pro Plan Cachorro Raza Mediana 3 kg a la venta",
+      "footer": "↑↓moverseEnterver productoCtrl↵agregar a la ventaTabfiltrarF8cobrarEsccerrar",
+      "status": "4 resultados: 3 productos, 1 pedido",
+      "alert": null,
+      "state": null,
+      "open": true,
+      "docOverflow": 0
+    },
+    "scannerEarlyEnter": {
+      "groups": [
+        "Coincidencia exacta"
+      ],
+      "groupActions": [],
+      "active": "Croquetas Premium Adulto",
+      "activeGroup": "exact",
+      "activePrimary": "Agregar Croquetas Premium Adulto a la venta",
+      "footer": "↑↓moverseEnteragregar a la ventaTabfiltrarF8cobrarEsccerrar",
+      "status": "1 resultado: 1 coincidencia exacta",
+      "alert": null,
+      "state": null,
+      "open": true,
+      "docOverflow": 0,
+      "addsAfterEarlyEnter": 0
+    },
+    "scannerConfirm": {
+      "open": false,
+      "addsAfterConfirm": 1
+    },
+    "variantRow": {
+      "groups": [
+        "Productos · 1"
+      ],
+      "groupActions": [],
+      "active": "Croquetas Arena Sanitaria",
+      "activeGroup": "remote:products",
+      "activePrimary": "Elegir variante de Croquetas Arena Sanitaria",
+      "footer": "↑↓moverseEnterver productoCtrl↵elegir varianteTabfiltrarF8cobrarEsccerrar",
+      "status": "1 resultado: 1 producto",
+      "alert": null,
+      "state": null,
+      "open": true,
+      "docOverflow": 0
+    },
+    "variantPicker": {
+      "dialogs": [
+        "Añadir Croquetas Arena Sanitaria5 kgEC-AR-5$459.00 16 unidades10 kgEC-AR-10$799.00 24 unidades"
+      ]
+    },
+    "priceList": {
+      "listboxOpen": true,
+      "focused": "price-list-menu"
+    },
+    "saleBru": {
+      "groups": [
+        "Clientes · 2",
+        "Ventas · 1"
+      ],
+      "groupActions": [],
+      "active": "Bruno Hernández",
+      "activeGroup": "remote:customers",
+      "activePrimary": "Asignar Bruno Hernández a esta venta",
+      "footer": "↑↓moverseEnterabrir fichaCtrl↵asignar a esta ventaTabfiltrarF8cobrarEsccerrar",
+      "status": "3 resultados: 2 clientes, 1 venta",
+      "alert": null,
+      "state": null,
+      "open": true,
+      "docOverflow": 0
+    },
+    "outsideCro": {
+      "groups": [
+        "Productos · 23",
+        "Pedidos · 1"
+      ],
+      "groupActions": [
+        "Ver los 23"
+      ],
+      "active": "Croquetas Pro Plan Cachorro Raza Mediana 3 kg",
+      "activeGroup": "remote:products",
+      "activePrimary": "Vender ahora Croquetas Pro Plan Cachorro Raza Mediana 3 kg",
+      "footer": "↑↓moverseEnterver productoCtrl↵vender ahoraTabfiltrarEsccerrar",
+      "status": "4 resultados: 3 productos, 1 pedido",
+      "alert": null,
+      "state": null,
+      "open": true,
+      "docOverflow": 0
+    },
+    "productsScope": {
+      "groups": [
+        "Productos · Mostrando 10 de 23"
+      ],
+      "groupActions": [],
+      "active": "Croquetas Pro Plan Cachorro Raza Mediana 3 kg",
+      "activeGroup": "remote:products",
+      "activePrimary": "Vender ahora Croquetas Pro Plan Cachorro Raza Mediana 3 kg",
+      "footer": "↑↓moverseEnterver productoCtrl↵vender ahoraTabfiltrarRetrocesoquitar filtroEsccerrar",
+      "status": "10 resultados: 10 productos",
+      "alert": null,
+      "state": null,
+      "open": true,
+      "docOverflow": 0
+    },
+    "noResults": {
+      "groups": [
+        "Prueba con"
+      ],
+      "groupActions": [],
+      "active": "Buscar «xoloitzcuintle» en Todo",
+      "activeGroup": "suggestions",
+      "activePrimary": null,
+      "footer": "↑↓moverseEnterabrirTabfiltrarRetrocesoquitar filtroEsccerrar",
+      "status": "Sin resultados en Productos.",
+      "alert": null,
+      "state": "No encontramos «xoloitzcuintle» en ProductosPuede haber resultados en los demás tipos.",
+      "open": true,
+      "docOverflow": 0
+    },
+    "folios": {
+      "groups": [
+        "Ventas · 1",
+        "Pedidos · 1",
+        "Cotizaciones · 1",
+        "Guías · 1"
+      ],
+      "groupActions": [],
+      "active": "A-202612-000046",
+      "activeGroup": "remote:sales",
+      "activePrimary": null,
+      "footer": "↑↓moverseEnterabrirTabfiltrarRetrocesoquitar filtroEsccerrar",
+      "status": "4 resultados: 1 venta, 1 pedido, 1 cotización, 1 guía",
+      "alert": null,
+      "state": null,
+      "open": true,
+      "docOverflow": 0
+    },
+    "sellNow": {
+      "path": "/pos/ventas/nueva",
+      "adds": 1
+    },
+    "afterClear": {
+      "groups": [
+        "En esta venta · Venta 2",
+        "Acciones",
+        "Páginas"
+      ],
+      "groupActions": [],
+      "active": "Asignar cliente",
+      "activeGroup": "context",
+      "activePrimary": null,
+      "footer": "↑↓moverseEnterabrirTabfiltrarF8cobrarEsccerrar",
+      "status": "15 resultados: 2 acciones de la venta, 6 acciones, 7 páginas",
+      "alert": null,
+      "state": null,
+      "open": true,
+      "docOverflow": 0
+    },
+    "loading": {
+      "groups": [],
+      "groupActions": [],
+      "activePrimary": null,
+      "footer": "↑↓moverseEnterabrirTabfiltrarEsccerrar",
+      "status": "Buscando productos, clientes, ventas, pedidos y cotizaciones…",
+      "alert": null,
+      "state": null,
+      "open": true,
+      "docOverflow": 0
+    },
+    "error": {
+      "groups": [],
+      "groupActions": [],
+      "activePrimary": null,
+      "footer": "↑↓moverseEnterabrirTabfiltrarEsccerrar",
+      "status": "",
+      "alert": "No pudimos buscar productos, clientes, ventas, pedidos y cotizaciones Revisa tu conexión e intenta de nuevo. Las páginas y acciones siguen funcionando. Reintentar",
+      "state": null,
+      "open": true,
+      "docOverflow": 0
+    },
+    "phoneEmpty": {
+      "groups": [
+        "En esta venta · Venta 1",
+        "Acciones",
+        "Páginas"
+      ],
+      "groupActions": [],
+      "active": "Asignar cliente",
+      "activeGroup": "context",
+      "activePrimary": null,
+      "status": "17 resultados: 4 acciones de la venta, 6 acciones, 7 páginas",
+      "alert": null,
+      "state": null,
+      "open": true,
+      "docOverflow": 0
+    },
+    "phoneCro": {
+      "groups": [
+        "Productos · 23",
+        "Pedidos · 1"
+      ],
+      "groupActions": [
+        "Ver los 23"
+      ],
+      "active": "Croquetas Pro Plan Cachorro Raza Mediana 3 kg",
+      "activeGroup": "remote:products",
+      "activePrimary": "Agregar Croquetas Pro Plan Cachorro Raza Mediana 3 kg a la venta",
+      "status": "4 resultados: 3 productos, 1 pedido",
+      "alert": null,
+      "state": null,
+      "open": true,
+      "docOverflow": 0
+    },
+    "phoneTargets": [
+      {
+        "w": 44,
+        "h": 44,
+        "name": "Agregar Croquetas Pro Plan Cachorro Raza Mediana 3 kg a la venta"
+      },
+      {
+        "w": 44,
+        "h": 44,
+        "name": "Agregar Croquetas Premium Adulto a la venta"
+      }
+    ]
+  }
+}

@@ -298,6 +298,31 @@ describe('SaleDetailSalesDataCard — «Desde cotización» (T3 / S1)', () => {
     expect(wrapper.emitted('open-quotation')).toEqual([['q-1']])
   })
 
+  // Handoff 46 §5: the folio the user knows, never the internal id.
+  it('shows the quotation folio next to «Desde cotización»', async () => {
+    const wrapper = mountWithUApp(SaleDetailSalesDataCard, {
+      props: { sale: { ...baseSale, quotationId: 'q-1', quotationFolio: 'C-202612-000045' } },
+      global: { stubs: globalStubs },
+    })
+    await nextTick()
+
+    const fact = wrapper.get('[data-testid="reflow-quotation"]')
+    expect(fact.get('dt').text()).toBe('Desde cotización C-202612-000045')
+    expect(fact.get('[data-testid="open-quotation"]').text()).toBe('Ver cotización')
+  })
+
+  it('a quotation without folio keeps «Desde cotización» and never shows the id', async () => {
+    const wrapper = mountWithUApp(SaleDetailSalesDataCard, {
+      props: { sale: { ...baseSale, quotationId: 'q-1', quotationFolio: null } },
+      global: { stubs: globalStubs },
+    })
+    await nextTick()
+
+    const fact = wrapper.get('[data-testid="reflow-quotation"]')
+    expect(fact.get('dt').text()).toBe('Desde cotización')
+    expect(fact.text()).not.toContain('q-1')
+  })
+
   it('a sale without quotationId shows nothing about quotations', async () => {
     const wrapper = mountWithUApp(SaleDetailSalesDataCard, {
       props: { sale: baseSale },

@@ -57,6 +57,11 @@ export function parseSaleHold(value: unknown): SaleHold | null {
   return parsed.success ? parsed.data : null
 }
 
+/** Handoff 46 §5: a non-empty folio string, or null. */
+export function parseQuotationFolio(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value : null
+}
+
 const saleDetailSchema = z
   .object({
     canceledAt: z.string().nullish().transform((value) => value ?? null),
@@ -71,6 +76,9 @@ const saleDetailSchema = z
     shippingAddress: SaleShippingAddressSnapshotSchema.nullish().transform((value) => value ?? null),
     // Handoff 23 §3: present only when the sale came from a quotation; the key stays absent otherwise.
     quotationId: z.string().optional(),
+    // Handoff 46 §5: the quotation's folio next to its id. Lenient: anything but a non-empty string
+    // (absent, null for a legacy quotation, junk) reads null, so the card falls back to its plain label.
+    quotationFolio: z.unknown().transform(parseQuotationFolio),
     hold: z.unknown().transform(parseSaleHold),
   })
   .passthrough()

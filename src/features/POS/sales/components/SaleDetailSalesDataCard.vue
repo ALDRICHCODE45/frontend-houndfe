@@ -59,6 +59,12 @@ const shippingAddressText = computed(() =>
   props.sale.shippingAddress ? formatAddress(props.sale.shippingAddress) : '',
 )
 
+// Handoff 46 §5: the folio the user knows; without one (legacy quotation) the plain label, never the id.
+const quotationLabel = computed(() => {
+  const folio = props.sale.quotationFolio?.trim()
+  return folio ? `Desde cotización ${folio}` : 'Desde cotización'
+})
+
 function openAssignSeller() {
   emit('assign-seller')
 }
@@ -106,7 +112,7 @@ function openQuotation(quotationId: string) {
         </dd>
       </div>
       <div v-if="sale.quotationId" data-testid="reflow-quotation">
-        <dt class="sale-detail-fact-label">Desde cotización</dt>
+        <dt class="sale-detail-fact-label" data-testid="sale-quotation-label">{{ quotationLabel }}</dt>
         <dd class="sale-detail-fact-value">
           <UButton
             variant="link"

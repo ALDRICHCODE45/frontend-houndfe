@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { AxiosError } from 'axios'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useRouter } from 'vue-router'
@@ -11,6 +11,7 @@ import { useApplicablePromotions } from '../composables/useApplicablePromotions'
 import { saleApi } from '../api/sale.api'
 import ProductSearchPanel from '../components/ProductSearchPanel.vue'
 import ActiveSalePanel from '../components/ActiveSalePanel.vue'
+import VariantPickerModal from '../components/VariantPickerModal.vue'
 import SalesTabsStrip from '../components/SalesTabsStrip.vue'
 import PaymentModal from '../components/PaymentModal.vue'
 import PromotionCapacityRequoteModal from '../components/PromotionCapacityRequoteModal.vue'
@@ -44,6 +45,11 @@ import {
 import { usePromotionRemovalPermission } from '../composables/usePromotionRemoval'
 import type { ApprovalRequiredDetails } from '../interfaces/approval.types'
 import AppResponsiveDrawer from '@/core/shared/components/AppResponsiveDrawer.vue'
+import GlobalDiscountModal from '../components/GlobalDiscountModal.vue'
+import { useGlobalSearchContext } from '@/features/global-search/context/searchContext'
+import type { SearchContextAction, SearchSaleHandlers } from '@/features/global-search/types'
+import { pendingSaleIntent, takeSaleIntent } from '@/features/global-search/context/saleIntent'
+import type { GlobalPriceList } from '@/features/POS/products/interfaces/product.types'
 import '../styles/sales-entry-visual.css' // T3: feature-owned Sales-entry presentation boundary.
 import '../styles/sales-pos-workspace.css' // T2: workspace/catalog/cart composition boundary.
 import '../styles/sales-pos-topbar.css' // T4a: open-sale tabs in the dashboard top bar.
@@ -54,6 +60,7 @@ import type {
   ChargeSaleResponse,
   ChargeDomainErrorCode,
   OverrideItemPricePayload,
+  PosProductDetail,
   Sale,
   UpdateQtyPayload,
 } from '../interfaces/sale.types'
@@ -61,7 +68,7 @@ import { useDraftCustomerAssignment } from '../composables/useDraftCustomerAssig
 import { mapCustomerAssignmentErrorMessage } from '../utils/customerAssignmentErrors'
 import { useDraftLinePets } from '../composables/useDraftLinePets'
 import type { DomainApiError } from '@/core/shared/utils/error.utils'
-import { promotionQueryKeys, saleQueryKeys } from '@/core/shared/constants/query-keys'
+import { productQueryKeys, promotionQueryKeys, saleQueryKeys } from '@/core/shared/constants/query-keys'
 import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
 import { getSalePaymentErrorAction } from '../utils/salePaymentErrors.utils'
 import {
@@ -387,6 +394,7 @@ function handleOrderChargeError(saleId: string, code: string, message: string) {
 const isChargeTemporarilyBlocked = computed(() => Date.now() < inFlightUntil.value)
 const activeDraftId = computed(() => activeDraft.value?.id ?? '')
 const {
+  assignCustomer,
   unassignCustomer,
   clearShippingAddress,
   isPending: isCustomerMutationPending,
@@ -835,14 +843,21 @@ function quoteClosingSale() {
   quotationDialogOpen.value = true
 }
 
-async function handleCreateTab() {
+/** Opens a new sale tab; resolves true only when it was created (a failure is toasted here). */
+async function createTab(): Promise<boolean> {
   try {
     await openNewTab()
+    return true
   } catch (error) {
     const err = error as AxiosError<DomainApiError>
     const message = err.response?.data?.message ?? 'No se pudo crear una nueva venta'
     toast.add({ title: 'Error', description: message, color: 'error' })
+    return false
   }
+}
+
+async function handleCreateTab() {
+  await createTab()
 }
 
 async function handleChargeDraft(
@@ -1256,6 +1271,220 @@ async function handleChangePriceList(globalPriceListId: string | null) {
     })
   }
 }
+
+// ── ODD global-search T3a (S2 (3)): «En esta venta» in the shell palette ───────
+// With an empty field on this screen the palette lists these first. Each one runs
+// the handler this screen already uses; what cannot run right now is left out
+// (never disabled). Permissions (the palette enforces them, never a role):
+// update:Sale (the sidebar «Nueva venta» grant) for changes to the sale, plus
+// read:Customer for the customer picker and record. «Cambiar lista de precios»
+// is not offered: its selector and confirm step live inside the cart panel.
+const paletteDiscountOpen = ref(false)
+const activeDraftHasDiscounts = computed(
+  () => activeDraft.value?.items.some((item) => !!item.discountType) ?? false,
+)
+
+function saleSearchActions(): SearchContextAction[] {
+  const draft = activeDraft.value
+  if (!draft) return []
+  const hasItems = draft.items.length > 0
+  const customer = draft.customer ?? null
+  const counterSale = !orderModeActive.value
+  const idle = !isMutating.value
+  const actions: SearchContextAction[] = []
+
+  if (customer) {
+    const name = [customer.firstName, customer.lastName ?? ''].join(' ').trim()
+    actions.push(
+      {
+        id: 'change-customer',
+        title: 'Cambiar cliente',
+        context: `Ahora: ${name}`,
+        icon: 'i-lucide-user-round',
+        requires: [
+          ['update', 'Sale'],
+          ['read', 'Customer'],
+        ],
+        run: handleOpenCustomerAssignment,
+      },
+      {
+        id: 'customer-record',
+        title: `Ver ficha de ${customer.firstName}`,
+        context: 'Clientes · abre su ficha',
+        icon: 'i-lucide-external-link',
+        requires: [['read', 'Customer']],
+        run: () => void router.push(`/pos/customers/${customer.id}`),
+      },
+    )
+  } else {
+    actions.push({
+      id: 'assign-customer',
+      title: 'Asignar cliente',
+      context: 'Busca por nombre, teléfono o mascota',
+      icon: 'i-lucide-user-round',
+      requires: [
+        ['update', 'Sale'],
+        ['read', 'Customer'],
+      ],
+      run: handleOpenCustomerAssignment,
+    })
+  }
+
+  if (canUseOrders.value && hasItems && customer && counterSale && idle) {
+    actions.push({
+      id: 'to-order',
+      title: 'Pasar a pedido',
+      context: 'Paquetería, reparto propio o recoger en tienda',
+      icon: 'i-lucide-truck',
+      requires: [['update', 'Sale']],
+      run: openSaleToOrder,
+    })
+  }
+
+  // T3b: the cart's own price-list selector (confirm-gated when the sale has items).
+  if (counterSale && idle) {
+    actions.push({
+      id: 'price-list',
+      title: 'Cambiar lista de precios',
+      context: `Ahora: ${activePriceListName()}`,
+      icon: 'i-lucide-tags',
+      requires: [['update', 'Sale']],
+      run: openPriceListFromSearch,
+    })
+  }
+
+  if (hasItems && counterSale && idle) {
+    const units = draft.items.reduce((sum, item) => sum + item.quantity, 0)
+    actions.push(
+      {
+        id: 'global-discount',
+        title: 'Descuento a toda la venta',
+        context: 'Porcentaje o monto, con motivo',
+        icon: 'i-lucide-badge-percent',
+        requires: [['update', 'Sale']],
+        run: () => {
+          paletteDiscountOpen.value = true
+        },
+      },
+      {
+        id: 'charge',
+        title: `Cobrar ${formatCents(activeDraftTotalCents.value)}`,
+        context: `${units} ${units === 1 ? 'unidad' : 'unidades'}`,
+        icon: 'i-lucide-wallet',
+        shortcut: ['F8'],
+        requires: [['update', 'Sale']],
+        run: openPaymentModal,
+      },
+    )
+  }
+
+  return actions
+}
+
+// ── Global search results act on this sale (ODD global-search T3b) ───────────
+// Every handler below is the screen's existing one: add-to-sale, the variant
+// picker, the draft customer assignment, the cart price-list selector and the
+// new-tab flow. The palette holds no sale logic (risk item 3).
+
+const desktopSalePanelRef = ref<{ openPriceList: () => boolean } | null>(null)
+const mobileSalePanelRef = ref<{ openPriceList: () => boolean } | null>(null)
+
+/** Name of the active list: PUBLICO when none (the backend default), else the cached list name. */
+function activePriceListName(): string {
+  const id = activeDraft.value?.globalPriceListId ?? null
+  if (!id) return 'PUBLICO'
+  const lists = queryClient.getQueryData?.<GlobalPriceList[]>(productQueryKeys.globalPriceLists()) ?? []
+  return lists.find((list) => list.id === id)?.name ?? 'lista de la venta'
+}
+
+async function waitForPanel(panel: typeof mobileSalePanelRef, frames = 30) {
+  for (let i = 0; i < frames && !panel.value; i++) {
+    await nextTick()
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
+  }
+  return panel.value
+}
+
+async function openPriceListFromSearch() {
+  if (isMobileViewport.value) {
+    openCartDrawer()
+    const panel = await waitForPanel(mobileSalePanelRef)
+    // Let the sheet settle its own focus first, then open the selector.
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    panel?.openPriceList()
+    return
+  }
+  desktopSalePanelRef.value?.openPriceList()
+}
+
+// Variant picker for a parent product hit (hasVariants, variantId null): the same
+// modal the catalog uses, fed by the POS product detail.
+const searchVariantOpen = ref(false)
+const searchVariantProduct = shallowRef<PosProductDetail | null>(null)
+
+async function openVariantPickerFromSearch(productId: string) {
+  try {
+    searchVariantProduct.value = await saleApi.getProductDetail(productId)
+    searchVariantOpen.value = true
+  } catch {
+    toast.add({ title: 'Error', description: 'No se pudo abrir el producto para elegir la variante.', color: 'error' })
+  }
+}
+
+async function handleAddSearchVariant(productId: string, variantId: string) {
+  const product = searchVariantProduct.value
+  const variant = product?.variants.find((v) => v.id === variantId)
+  searchVariantOpen.value = false
+  await handleAddProduct(productId, variantId, variant?.mainImage ?? product?.mainImage ?? null)
+}
+
+async function handleAssignCustomerFromSearch(customerId: string) {
+  try {
+    await assignCustomer({ customerId })
+  } catch (error) {
+    toast.add({ title: 'Error', description: mapCustomerAssignmentErrorMessage(error), color: 'error' })
+  }
+}
+
+const searchSaleHandlers: SearchSaleHandlers = {
+  requires: [['update', 'Sale']],
+  addProduct: (productId, variantId) => handleAddProduct(productId, variantId),
+  pickVariant: openVariantPickerFromSearch,
+  assignCustomer: handleAssignCustomerFromSearch,
+}
+
+// «Vender ahora» from another screen: once the drafts are ready, reuse an empty
+// open sale or open a new tab (existing flow), then add the product (existing handler).
+let consumingSaleIntent = false
+async function consumeSaleIntent() {
+  if (consumingSaleIntent || isLoadingList.value || !activeDraft.value || !pendingSaleIntent.value) return
+  const intent = takeSaleIntent()
+  if (!intent) return
+  consumingSaleIntent = true
+  try {
+    const draft = activeDraft.value
+    if (hasSaleContent(draft)) {
+      // Add only to the tab that was really created and is now active; never to the
+      // sale that already had content (the failure toast is the only feedback).
+      const created = await createTab()
+      const active = activeDraft.value
+      if (!created || !active || active.id === draft.id) return
+    }
+    await handleAddProduct(intent.productId, intent.variantId)
+  } finally {
+    consumingSaleIntent = false
+  }
+}
+
+watch([isLoadingList, activeDraft, pendingSaleIntent], () => void consumeSaleIntent(), { immediate: true })
+
+useGlobalSearchContext({
+  id: 'sale',
+  label: () => (activeDraft.value ? (tabLabels.value[activeDraft.value.id] ?? 'Venta') : 'Venta'),
+  actions: saleSearchActions,
+  createSale: handleCreateTab,
+  handlers: searchSaleHandlers,
+})
 </script>
 
 <template>
@@ -1459,6 +1688,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
             />
             <ActiveSalePanel
               v-else
+              ref="desktopSalePanelRef"
               :drafts="drafts"
               :active-draft="activeDraft"
               :active-tab-id="activeTabId"
@@ -1558,6 +1788,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
           </template>
           <template #body>
             <ActiveSalePanel
+              ref="mobileSalePanelRef"
               :drafts="drafts"
               :active-draft="activeDraft"
               :active-tab-id="activeTabId"
@@ -1603,6 +1834,16 @@ async function handleChangePriceList(globalPriceListId: string | null) {
         </AppResponsiveDrawer>
       </div>
     </div>
+
+    <!-- ODD global-search T3b: a parent product hit opens the catalog's variant picker. -->
+    <VariantPickerModal
+      v-model:open="searchVariantOpen"
+      :product-id="searchVariantProduct?.id ?? null"
+      :product-name="searchVariantProduct?.name ?? ''"
+      :variants="searchVariantProduct?.variants ?? []"
+      :portal-class="ENTRY_PORTAL_CLASS"
+      @add-variant="handleAddSearchVariant"
+    />
 
     <AssignCustomerSlideover
       v-if="activeDraft?.id && assignCustomerSlideoverOpen"
@@ -1753,6 +1994,16 @@ async function handleChangePriceList(globalPriceListId: string | null) {
       :send="sendQtyApproval"
       :portal-class="ENTRY_PORTAL_CLASS"
       @update:open="onQtyApprovalOpen"
+    />
+
+    <!-- ODD global-search T3a: «Descuento a toda la venta» from the palette — the cart menu's dialog and handler. -->
+    <GlobalDiscountModal
+      v-if="paletteDiscountOpen && activeDraft"
+      v-model:open="paletteDiscountOpen"
+      :item-count="activeDraft.items.length"
+      :has-existing-discounts="activeDraftHasDiscounts"
+      :portal-class="ENTRY_PORTAL_CLASS"
+      :on-apply-global-discount="handleApplyGlobalDiscount"
     />
   </div>
 </template>

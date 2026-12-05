@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import './styles/unified-shell.css'
 
-import { computed, nextTick, provide, ref, watch } from 'vue'
+import { computed, provide, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { createReusableTemplate } from '@vueuse/core'
 import type { NavigationMenuItem } from '@nuxt/ui'
@@ -14,14 +14,20 @@ import { usePendingRefundsCount } from '@/features/POS/refunds/composables/usePe
 import { BACKORDERS_PATH, useReservedBackordersCount } from '@/features/POS/backorders'
 import { usePendingZoneValidationsCount } from '@/features/shipping/delivery-zones/composables/usePendingZoneValidationsCount'
 import NotificationsHost from '@/features/notifications/components/NotificationsHost.vue'
+import GlobalSearchPalette from '@/features/global-search/components/GlobalSearchPalette.vue'
+import { provideGlobalSearchContext } from '@/features/global-search/context/searchContext'
+import { createHttpSearchSources } from '@/features/global-search/remote/httpRemoteSource'
+import type { BranchOption } from '@/features/global-search/sources/actions'
 import { withNavBadges } from './navBadges'
 import { usePosSidebarRail } from './usePosSidebarRail'
 import { SHELL_NAVBAR_SLOT_KEY } from './shellNavbarSlot'
 
 const {
+  tenants,
   currentTenantLabel,
   currentTenantSlug,
   showTenantSwitcher,
+  switchTenant,
   teamsItems,
   tenantShortcuts,
   user,
@@ -30,7 +36,24 @@ const {
   changeColorMode,
 } = useSidebar()
 
-const { isSidebarOpen, isSidebarCollapsed, isSearchOpen, searchGroups, openSearch } = useDashboard()
+const { isSidebarOpen, isSidebarCollapsed, isSearchOpen, openSearch } = useDashboard()
+
+// ODD global-search T3a: the shell palette replaces UDashboardSearch. Routed screens
+// (today the sale screen) lend it context actions through this registry.
+provideGlobalSearchContext()
+// T3b/T3c: live GET /search and the per-user server recents (/me/search-recents).
+const searchSources = createHttpSearchSources()
+
+/** Branch rows for the palette: the same list (and S + number order) as the switcher. */
+const searchBranches = computed<BranchOption[]>(() =>
+  showTenantSwitcher.value
+    ? tenants.value.map((tenant) => ({
+        id: tenant.id,
+        name: tenant.name,
+        current: tenant.slug ? tenant.slug === currentTenantSlug.value : tenant.name === currentTenantLabel.value,
+      }))
+    : [],
+)
 
 const { breadcrumb } = useBreadcrumb()
 
@@ -130,16 +153,6 @@ defineShortcuts(
   })),
 )
 
-watch(isSearchOpen, async (open) => {
-  if (open) return
-
-  await nextTick()
-
-  const activeElement = document.activeElement
-  if (activeElement instanceof HTMLElement) {
-    activeElement.blur()
-  }
-})
 </script>
 
 <template>
@@ -380,12 +393,19 @@ watch(isSearchOpen, async (open) => {
       </template>
     </UDashboardPanel>
 
-    <!-- Global Search Modal -->
-    <UDashboardSearch
+    <!--
+      Global search (ODD global-search T3a, direction A). Ctrl K, the sidebar
+      search button and the navbar «Buscar» open it; focus returns to the
+      trigger on close (it used to be blurred).
+    -->
+    <GlobalSearchPalette
       v-model:open="isSearchOpen"
-      :groups="searchGroups"
-      placeholder="Buscar páginas, acciones..."
-      class="hf-shell-portal"
+      :branches="searchBranches"
+      :current-branch-name="currentTenantLabel"
+      :switch-branch="switchTenant"
+      :toggle-color-mode="changeColorMode"
+      :remote="searchSources.remote"
+      :recents="searchSources.recents"
     />
   </UDashboardGroup>
 </template>
