@@ -1,0 +1,563 @@
+/*
+ * ODD global-search T3a — shell palette, direction A (design/global-search/01, 04–06).
+ * Tokens only (design/system.md): --hf-* roles, color-mix of them, transparent, currentColor.
+ * Selection (active tint + 3px bar) is distinct from the focus ring; the match mark has a
+ * tint AND an underline (never color only); no motion under prefers-reduced-motion.
+ */
+
+.hf-gs-dialog {
+  --gs-shadow:
+    0 12px 32px -12px color-mix(in srgb, var(--hf-ink) 24%, transparent),
+    0 2px 6px color-mix(in srgb, var(--hf-ink) 8%, transparent);
+  --gs-table-head: color-mix(in srgb, var(--hf-ink) 4%, var(--hf-surface));
+  background: var(--hf-surface);
+  color: var(--hf-ink);
+  font-family: var(--hf-font);
+  border: 1px solid var(--hf-border);
+  border-radius: var(--hf-radius-card);
+  box-shadow: var(--gs-shadow);
+  overflow: hidden;
+}
+
+.dark .hf-gs-dialog {
+  --gs-shadow:
+    0 12px 32px -12px color-mix(in srgb, var(--hf-page) 90%, transparent),
+    0 2px 6px color-mix(in srgb, var(--hf-page) 60%, transparent);
+}
+
+.hf-gs-dialog--phone {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.hf-gs-dialog .gs {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+/* ── Field ── */
+.hf-gs-dialog .gs-head {
+  flex-shrink: 0;
+  background: var(--hf-surface);
+  border-bottom: 1px solid var(--hf-border);
+}
+
+.hf-gs-dialog .gs-in {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 0 12px 0 16px;
+}
+
+.hf-gs-dialog .gs-in-icon {
+  color: var(--hf-muted);
+  flex-shrink: 0;
+}
+
+.hf-gs-dialog .gs-field {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--hf-heading);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  outline: none;
+}
+
+/* Desktop: the whole header is the field (the caret shows focus), no ring around the input. */
+.hf-gs-dialog .gs .gs-field:focus,
+.hf-gs-dialog .gs .gs-field:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.hf-gs-dialog .gs-field::placeholder {
+  color: var(--hf-muted);
+  font-weight: 400;
+  opacity: 1;
+}
+
+.hf-gs-dialog .gs-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 2px 0 8px;
+  border-radius: var(--hf-radius-control);
+  background: var(--hf-active-soft);
+  color: var(--hf-active);
+  font-size: 13px;
+  font-weight: 600;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.hf-gs-dialog .gs-token button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.hf-gs-dialog .gs-token button:focus-visible,
+.hf-gs-dialog .gs-chip:focus-visible,
+.hf-gs-dialog .gs-scope-fade:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: 2px;
+}
+
+.hf-gs-dialog .gs-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--hf-border);
+  border-radius: 5px;
+  background: var(--hf-page);
+  color: var(--hf-muted);
+  font-family: var(--hf-font);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* ── Scope chips ── */
+.hf-gs-dialog .gs-scope-wrap {
+  position: relative;
+  border-top: 1px solid var(--hf-border);
+}
+
+.hf-gs-dialog .gs-scope {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.hf-gs-dialog .gs-scope::-webkit-scrollbar {
+  display: none;
+}
+
+.hf-gs-dialog .gs-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--hf-border);
+  border-radius: 999px;
+  background: var(--hf-surface);
+  color: var(--hf-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.hf-gs-dialog .gs-chip:hover {
+  border-color: var(--hf-field-border);
+}
+
+.hf-gs-dialog .gs-chip[aria-pressed='true'] {
+  border-color: var(--hf-active);
+  background: var(--hf-active-soft);
+  color: var(--hf-active);
+  font-weight: 600;
+}
+
+.hf-gs-dialog .gs-scope-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: none;
+  align-items: center;
+  width: 48px;
+  border: 0;
+  color: var(--hf-muted);
+  cursor: pointer;
+}
+
+.hf-gs-dialog .gs-scope-wrap.is-end .gs-scope-fade--end,
+.hf-gs-dialog .gs-scope-wrap.is-start .gs-scope-fade--start {
+  display: flex;
+}
+
+.hf-gs-dialog .gs-scope-fade--end {
+  right: 0;
+  justify-content: flex-end;
+  padding-right: 8px;
+  background: linear-gradient(to right, transparent, var(--hf-surface) 60%);
+}
+
+.hf-gs-dialog .gs-scope-fade--start {
+  left: 0;
+  justify-content: flex-start;
+  padding-left: 8px;
+  background: linear-gradient(to left, transparent, var(--hf-surface) 60%);
+}
+
+.hf-gs-dialog .gs-tip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 16px;
+  border-top: 1px solid var(--hf-border);
+  color: var(--hf-muted);
+  font-size: 12px;
+}
+
+.hf-gs-dialog .gs-tip .gs-kbd {
+  height: 20px;
+  min-width: 20px;
+  font-size: 11px;
+}
+
+/* ── Results ── */
+.hf-gs-dialog .gs-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.hf-gs-dialog .gs-list {
+  padding: 4px 6px 6px;
+}
+
+.hf-gs-dialog .gs-list:empty {
+  display: none;
+}
+
+.hf-gs-dialog .gs-grp + .gs-grp {
+  margin-top: 4px;
+  padding-top: 2px;
+  border-top: 1px solid var(--hf-border);
+}
+
+.hf-gs-dialog .gs-gh {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  padding: 4px 10px 0;
+  color: var(--hf-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* `.gs` raises specificity over the shared `.hf-ui [role=option] { min-height: 44px }`. */
+.hf-gs-dialog .gs .gs-r {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.hf-gs-dialog .gs-r--on {
+  background: var(--hf-active-soft);
+  box-shadow: inset 3px 0 0 var(--hf-active);
+}
+
+.hf-gs-dialog .gs-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--hf-surface-muted);
+  color: var(--hf-heading);
+}
+
+.hf-gs-dialog .gs-r--on .gs-ic {
+  background: var(--hf-surface);
+  color: var(--hf-active);
+}
+
+.hf-gs-dialog .gs-ic--av {
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hf-gs-dialog .gs-t {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.hf-gs-dialog .gs-ti {
+  overflow: hidden;
+  color: var(--hf-heading);
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hf-gs-dialog .gs-r--on .gs-ti {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+
+.hf-gs-dialog .gs-cx {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--hf-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hf-gs-dialog .gs-meta {
+  display: grid;
+  flex-shrink: 0;
+  justify-items: end;
+  line-height: 1.25;
+  text-align: right;
+}
+
+.hf-gs-dialog .gs-meta b {
+  color: var(--hf-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.hf-gs-dialog .gs-st {
+  color: var(--hf-muted);
+  font-size: 12px;
+}
+
+.hf-gs-dialog .gs-sc {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 3px;
+}
+
+.hf-gs-dialog mark {
+  padding: 0 1px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--hf-gold) 32%, transparent);
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--hf-gold) 80%, transparent);
+  color: inherit;
+}
+
+.dark .hf-gs-dialog mark {
+  background: color-mix(in srgb, var(--hf-gold) 26%, transparent);
+}
+
+/* ── States ── */
+.hf-gs-dialog .gs-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 28px 24px 12px;
+  text-align: center;
+  color: var(--hf-muted);
+}
+
+.hf-gs-dialog .gs-empty h3 {
+  margin: 0;
+  color: var(--hf-heading);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.hf-gs-dialog .gs-empty p {
+  max-width: 28rem;
+  margin: 0;
+  font-size: 13px;
+}
+
+.hf-gs-dialog .gs-err {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 8px 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--hf-danger-border);
+  border-radius: 8px;
+  background: var(--hf-danger-soft);
+  color: var(--hf-ink);
+  font-size: 13px;
+}
+
+.hf-gs-dialog .gs-err > .iconify,
+.hf-gs-dialog .gs-err > svg {
+  margin-top: 1px;
+  color: var(--hf-danger);
+}
+
+.hf-gs-dialog .gs-err b {
+  color: var(--hf-danger);
+  font-weight: 600;
+}
+
+.hf-gs-dialog .gs-loading {
+  padding: 0 6px 6px;
+}
+
+.hf-gs-dialog .gs-r--skeleton {
+  cursor: default;
+}
+
+.hf-gs-dialog .gs-r--skeleton .gs-t {
+  gap: 6px;
+}
+
+.hf-gs-dialog .gs-sk {
+  display: block;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--hf-ink) 16%, var(--hf-surface));
+}
+
+.hf-gs-dialog .gs-sk--tile {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hf-gs-dialog .gs-sk {
+    animation: hf-gs-pulse 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes hf-gs-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* ── Footer key hints ── */
+.hf-gs-dialog .gs-ft {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  min-height: 40px;
+  padding: 6px 14px;
+  border-top: 1px solid var(--hf-border);
+  background: var(--gs-table-head);
+  color: var(--hf-muted);
+  font-size: 12px;
+}
+
+.hf-gs-dialog .gs-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hf-gs-dialog .gs-ft .gs-kbd {
+  height: 20px;
+  min-width: 20px;
+  padding: 0 5px;
+  font-size: 11px;
+}
+
+/* ── Phone 390: full-screen sheet, sticky field, scrolling chips, 44px targets ── */
+.hf-gs-dialog .gs--phone .gs-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-top: env(safe-area-inset-top);
+}
+
+.hf-gs-dialog .gs--phone .gs-in {
+  gap: 6px;
+  min-height: 64px;
+  padding: 8px 8px 8px 4px;
+}
+
+.hf-gs-dialog .gs--phone .gs-back,
+.hf-gs-dialog .gs--phone .gs-clear {
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.hf-gs-dialog .gs--phone .gs-field {
+  height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--hf-border);
+  border-radius: 8px;
+  background: var(--hf-field);
+}
+
+.hf-gs-dialog .gs.gs--phone .gs-field:focus,
+.hf-gs-dialog .gs.gs--phone .gs-field:focus-visible {
+  border-color: transparent;
+  outline: 2px solid var(--hf-focus);
+  outline-offset: 0;
+}
+
+.hf-gs-dialog .gs--phone .gs-scope {
+  gap: 8px;
+  padding: 8px 16px;
+}
+
+.hf-gs-dialog .gs--phone .gs-chip {
+  height: 44px;
+  padding: 0 14px;
+}
+
+.hf-gs-dialog .gs--phone .gs-list {
+  padding: 0 0 calc(16px + env(safe-area-inset-bottom));
+}
+
+.hf-gs-dialog .gs--phone .gs-gh {
+  padding: 12px 16px 4px;
+}
+
+.hf-gs-dialog .gs--phone .gs-grp + .gs-grp {
+  margin-top: 0;
+}
+
+.hf-gs-dialog .gs.gs--phone .gs-r {
+  min-height: 64px;
+  padding: 8px 16px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--hf-border);
+}
+
+.hf-gs-dialog .gs--phone .gs-ti {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 15px;
+  white-space: normal;
+}

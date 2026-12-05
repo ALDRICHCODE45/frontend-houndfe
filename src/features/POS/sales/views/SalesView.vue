@@ -43,6 +43,9 @@ import {
 import { usePromotionRemovalPermission } from '../composables/usePromotionRemoval'
 import type { ApprovalRequiredDetails } from '../interfaces/approval.types'
 import AppResponsiveDrawer from '@/core/shared/components/AppResponsiveDrawer.vue'
+import GlobalDiscountModal from '../components/GlobalDiscountModal.vue'
+import { useGlobalSearchContext } from '@/features/global-search/context/searchContext'
+import type { SearchContextAction } from '@/features/global-search/types'
 import '../styles/sales-entry-visual.css' // T3: feature-owned Sales-entry presentation boundary.
 import '../styles/sales-pos-workspace.css' // T2: workspace/catalog/cart composition boundary.
 import '../styles/sales-pos-topbar.css' // T4a: open-sale tabs in the dashboard top bar.
@@ -1255,6 +1258,110 @@ async function handleChangePriceList(globalPriceListId: string | null) {
     })
   }
 }
+
+// ── ODD global-search T3a (S2 (3)): «En esta venta» in the shell palette ───────
+// With an empty field on this screen the palette lists these first. Each one runs
+// the handler this screen already uses; what cannot run right now is left out
+// (never disabled). Permissions (the palette enforces them, never a role):
+// update:Sale (the sidebar «Nueva venta» grant) for changes to the sale, plus
+// read:Customer for the customer picker and record. «Cambiar lista de precios»
+// is not offered: its selector and confirm step live inside the cart panel.
+const paletteDiscountOpen = ref(false)
+const activeDraftHasDiscounts = computed(
+  () => activeDraft.value?.items.some((item) => !!item.discountType) ?? false,
+)
+
+function saleSearchActions(): SearchContextAction[] {
+  const draft = activeDraft.value
+  if (!draft) return []
+  const hasItems = draft.items.length > 0
+  const customer = draft.customer ?? null
+  const counterSale = !orderModeActive.value
+  const idle = !isMutating.value
+  const actions: SearchContextAction[] = []
+
+  if (customer) {
+    const name = [customer.firstName, customer.lastName ?? ''].join(' ').trim()
+    actions.push(
+      {
+        id: 'change-customer',
+        title: 'Cambiar cliente',
+        context: `Ahora: ${name}`,
+        icon: 'i-lucide-user-round',
+        requires: [
+          ['update', 'Sale'],
+          ['read', 'Customer'],
+        ],
+        run: handleOpenCustomerAssignment,
+      },
+      {
+        id: 'customer-record',
+        title: `Ver ficha de ${customer.firstName}`,
+        context: 'Clientes · abre su ficha',
+        icon: 'i-lucide-external-link',
+        requires: [['read', 'Customer']],
+        run: () => void router.push(`/pos/customers/${customer.id}`),
+      },
+    )
+  } else {
+    actions.push({
+      id: 'assign-customer',
+      title: 'Asignar cliente',
+      context: 'Busca por nombre, teléfono o mascota',
+      icon: 'i-lucide-user-round',
+      requires: [
+        ['update', 'Sale'],
+        ['read', 'Customer'],
+      ],
+      run: handleOpenCustomerAssignment,
+    })
+  }
+
+  if (canUseOrders.value && hasItems && customer && counterSale && idle) {
+    actions.push({
+      id: 'to-order',
+      title: 'Pasar a pedido',
+      context: 'Paquetería, reparto propio o recoger en tienda',
+      icon: 'i-lucide-truck',
+      requires: [['update', 'Sale']],
+      run: openSaleToOrder,
+    })
+  }
+
+  if (hasItems && counterSale && idle) {
+    const units = draft.items.reduce((sum, item) => sum + item.quantity, 0)
+    actions.push(
+      {
+        id: 'global-discount',
+        title: 'Descuento a toda la venta',
+        context: 'Porcentaje o monto, con motivo',
+        icon: 'i-lucide-badge-percent',
+        requires: [['update', 'Sale']],
+        run: () => {
+          paletteDiscountOpen.value = true
+        },
+      },
+      {
+        id: 'charge',
+        title: `Cobrar ${formatCents(activeDraftTotalCents.value)}`,
+        context: `${units} ${units === 1 ? 'unidad' : 'unidades'}`,
+        icon: 'i-lucide-wallet',
+        shortcut: ['F8'],
+        requires: [['update', 'Sale']],
+        run: openPaymentModal,
+      },
+    )
+  }
+
+  return actions
+}
+
+useGlobalSearchContext({
+  id: 'sale',
+  label: () => (activeDraft.value ? (tabLabels.value[activeDraft.value.id] ?? 'Venta') : 'Venta'),
+  actions: saleSearchActions,
+  createSale: handleCreateTab,
+})
 </script>
 
 <template>
@@ -1752,6 +1859,16 @@ async function handleChangePriceList(globalPriceListId: string | null) {
       :send="sendQtyApproval"
       :portal-class="ENTRY_PORTAL_CLASS"
       @update:open="onQtyApprovalOpen"
+    />
+
+    <!-- ODD global-search T3a: «Descuento a toda la venta» from the palette — the cart menu's dialog and handler. -->
+    <GlobalDiscountModal
+      v-if="paletteDiscountOpen && activeDraft"
+      v-model:open="paletteDiscountOpen"
+      :item-count="activeDraft.items.length"
+      :has-existing-discounts="activeDraftHasDiscounts"
+      :portal-class="ENTRY_PORTAL_CLASS"
+      :on-apply-global-discount="handleApplyGlobalDiscount"
     />
   </div>
 </template>

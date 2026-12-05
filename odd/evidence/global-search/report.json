@@ -1,0 +1,343 @@
+{
+  "external": [
+    "GET /notifications/unread-count",
+    "GET /sales/drafts",
+    "GET /sales/pos-catalog/p-1",
+    "GET /sales/pos-catalog/p-2",
+    "GET /sales/pos-catalog/p-3",
+    "GET /sales/drafts/sale-1/applicable-promotions",
+    "GET /sales/pos-catalog",
+    "GET /price-lists",
+    "GET /sales/payment-methods",
+    "GET /cash-registers",
+    "GET /customers",
+    "GET /users/assignable",
+    "GET /sales"
+  ],
+  "consoleErrors": [
+    "TypeError: (_.data.value ?? []).map is not a function\n    at EA.fn (http://127.0.0.1:4180/assets/SalesListView-Dsns-qSc.js:1:12248)\n    at Q1 (http://127.0.0.1:"
+  ],
+  "checks": {
+    "sale1366": {
+      "dialogName": "Buscar en el sistema",
+      "dialogRect": {
+        "x": 343,
+        "y": 54,
+        "w": 680,
+        "h": 660
+      },
+      "focused": true,
+      "listboxRole": "listbox",
+      "activeSelected": "true",
+      "groups": [
+        "En esta venta · Venta 1",
+        "Acciones",
+        "Páginas"
+      ],
+      "status": "17 resultados: 3 acciones de la venta, 7 acciones, 7 páginas",
+      "chips": [
+        {
+          "text": "Todo",
+          "h": 32,
+          "pressed": "true"
+        },
+        {
+          "text": "Productos",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Clientes",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Ventas",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Pedidos",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Cotizaciones",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Páginas",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Acciones",
+          "h": 32,
+          "pressed": "false"
+        }
+      ],
+      "minRow": 52,
+      "docOverflow": 0
+    },
+    "typing1366": {
+      "dialogName": "Buscar en el sistema",
+      "dialogRect": {
+        "x": 343,
+        "y": 54,
+        "w": 680,
+        "h": 660
+      },
+      "focused": true,
+      "listboxRole": "listbox",
+      "activeSelected": "true",
+      "groups": [
+        "Acciones",
+        "Páginas"
+      ],
+      "status": "4 resultados: 2 acciones, 2 páginas",
+      "chips": [
+        {
+          "text": "Todo",
+          "h": 32,
+          "pressed": "true"
+        },
+        {
+          "text": "Productos",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Clientes",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Ventas",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Pedidos",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Cotizaciones",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Páginas",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Acciones",
+          "h": 32,
+          "pressed": "false"
+        }
+      ],
+      "minRow": 52,
+      "docOverflow": 0
+    },
+    "folios1366": {
+      "dialogName": "Buscar en el sistema",
+      "dialogRect": {
+        "x": 343,
+        "y": 54,
+        "w": 680,
+        "h": 660
+      },
+      "focused": true,
+      "listboxRole": "listbox",
+      "activeSelected": "true",
+      "groups": [
+        "Mientras tanto"
+      ],
+      "status": "La búsqueda de folios y guías llega pronto.",
+      "chips": [
+        {
+          "text": "Todo",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Productos",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Clientes",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Ventas",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Pedidos",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Cotizaciones",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Páginas",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Acciones",
+          "h": 32,
+          "pressed": "false"
+        }
+      ],
+      "minRow": 52,
+      "docOverflow": 0
+    },
+    "closed1366": {
+      "open": false,
+      "active": "BODY"
+    },
+    "focusReturn": true,
+    "emptyScopeDark": {
+      "dialogName": "Buscar en el sistema",
+      "dialogRect": {
+        "x": 343,
+        "y": 54,
+        "w": 680,
+        "h": 660
+      },
+      "focused": true,
+      "listboxRole": "listbox",
+      "activeSelected": "true",
+      "groups": [
+        "Prueba con"
+      ],
+      "status": "Sin resultados en Páginas.",
+      "chips": [
+        {
+          "text": "Todo",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Productos",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Clientes",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Ventas",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Pedidos",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Cotizaciones",
+          "h": 32,
+          "pressed": "false"
+        },
+        {
+          "text": "Páginas",
+          "h": 32,
+          "pressed": "true"
+        },
+        {
+          "text": "Acciones",
+          "h": 32,
+          "pressed": "false"
+        }
+      ],
+      "minRow": 52,
+      "docOverflow": 0
+    },
+    "phone": {
+      "dialogName": "Buscar en el sistema",
+      "dialogRect": {
+        "x": 0,
+        "y": 0,
+        "w": 390,
+        "h": 844
+      },
+      "focused": true,
+      "listboxRole": "listbox",
+      "activeSelected": "true",
+      "groups": [
+        "En esta venta · Venta 1",
+        "Acciones",
+        "Páginas"
+      ],
+      "status": "17 resultados: 3 acciones de la venta, 7 acciones, 7 páginas",
+      "chips": [
+        {
+          "text": "Todo",
+          "h": 44,
+          "pressed": "true"
+        },
+        {
+          "text": "Productos",
+          "h": 44,
+          "pressed": "false"
+        },
+        {
+          "text": "Clientes",
+          "h": 44,
+          "pressed": "false"
+        },
+        {
+          "text": "Ventas",
+          "h": 44,
+          "pressed": "false"
+        },
+        {
+          "text": "Pedidos",
+          "h": 44,
+          "pressed": "false"
+        },
+        {
+          "text": "Cotizaciones",
+          "h": 44,
+          "pressed": "false"
+        },
+        {
+          "text": "Páginas",
+          "h": 44,
+          "pressed": "false"
+        },
+        {
+          "text": "Acciones",
+          "h": 44,
+          "pressed": "false"
+        }
+      ],
+      "minRow": 64,
+      "docOverflow": 0
+    },
+    "phoneTargets": {
+      "back": {
+        "w": 44,
+        "h": 44
+      },
+      "field": {
+        "w": 328,
+        "h": 48
+      },
+      "fadeEnd": true
+    }
+  }
+}
