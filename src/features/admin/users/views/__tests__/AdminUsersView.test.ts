@@ -860,6 +860,29 @@ describe('AdminUsersView — create feedback', () => {
     await flushPromises()
   }
 
+  // Security re-verification: the initial password must not stay in TanStack's mutation cache.
+  it.each([
+    ['success', () => apiMock.create.mockResolvedValueOnce({ id: 'u-9', name: 'Nueva Persona', email: 'nueva@test.com', createdAt: new Date().toISOString() })],
+    [
+      'failure',
+      () =>
+        apiMock.create.mockRejectedValueOnce({
+          config: { data: JSON.stringify(values) },
+          response: { status: 400, data: { message: 'Bad Request' } },
+        }),
+    ],
+  ])('keeps no trace of the new user password in the mutation cache after a %s', async (_label, arrange) => {
+    arrange()
+    const wrapper = mountView()
+    await openCreator(wrapper)
+
+    creator(wrapper).vm.$emit('create', values)
+    await flushPromises()
+
+    const states = lastQueryClient.getMutationCache().getAll().map((mutation) => mutation.state)
+    expect(JSON.stringify(states)).not.toContain('secreto123')
+  })
+
   it('confirms a new user and closes the panel', async () => {
     apiMock.create.mockResolvedValueOnce({ id: 'u-9', name: 'Nueva Persona', email: 'nueva@test.com', createdAt: new Date().toISOString() })
     const wrapper = mountView()

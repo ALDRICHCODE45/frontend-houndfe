@@ -157,23 +157,29 @@ function handleConfirm() {
 
 // The server is authoritative (handoff 51 §4): a known email answers 409 and writes
 // nothing, so a 201 is always a new user.
-const createMutation = useMutation({
-  mutationFn: (values: CreateUserFormValues) => usersApi.create(values),
-  onSuccess: async (_answer, values) => {
+// A plain awaited call, not useMutation: the initial password would otherwise stay in
+// TanStack's cache (variables and an AxiosError's config.data) — security re-verification.
+const createPending = ref(false)
+
+async function createUser(values: CreateUserFormValues) {
+  createPending.value = true
+  try {
+    await usersApi.create(values)
     createError.value = ''
     createEmailError.value = ''
     isCreateOpen.value = false
     toast.add({ title: 'Usuario creado', description: values.email, color: 'success' })
     await queryClient.invalidateQueries({ queryKey: adminUserQueryKeys.paginated(tenantId.value) })
-  },
-  onError: (error) => {
+  } catch (error) {
     if (isEmailTaken(error)) {
       createEmailError.value = CREATE_EMAIL_TAKEN
-      return
+    } else {
+      createError.value = userSaveError(error, 'No se pudo crear el usuario.')
     }
-    createError.value = userSaveError(error, 'No se pudo crear el usuario.')
-  },
-})
+  } finally {
+    createPending.value = false
+  }
+}
 
 function openCreate() {
   createError.value = ''
@@ -182,10 +188,10 @@ function openCreate() {
 }
 
 function submitCreate(values: CreateUserFormValues) {
-  if (createMutation.isPending.value) return
+  if (createPending.value) return
   createError.value = ''
   createEmailError.value = ''
-  createMutation.mutate(values)
+  void createUser(values)
 }
 
 type EditSubmission = {
@@ -352,7 +358,7 @@ async function changePassword(user: UserTableRow, password: string) {
 
 const isSubmitting = computed(
   () =>
-    createMutation.isPending.value ||
+    createPending.value ||
     editMutation.isPending.value ||
     deleteMutation.isPending.value,
 )
