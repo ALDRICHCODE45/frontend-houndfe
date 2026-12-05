@@ -20,10 +20,13 @@ const props = withDefaults(
   defineProps<{
     role: RoleTableRow | null
     loading?: boolean
+    /** «Ver roles» without «Editar roles»: see the permissions, change nothing (ROLES-10). */
+    readonly?: boolean
   }>(),
   {
     role: null,
     loading: false,
+    readonly: false,
   },
 )
 
@@ -43,7 +46,7 @@ const permissionsQuery = useQuery({
 
 const {
   search,
-  filteredSubjects,
+  filteredAreas,
   selectedPermissionIds,
   selectedCount,
   totalPermissions,
@@ -95,7 +98,7 @@ watch(
 )
 
 function handleSave() {
-  if (!props.role) return
+  if (!props.role || props.readonly) return
   emit('save', {
     roleId: props.role.id,
     permissionIds: Array.from(selectedPermissionIds.value),
@@ -130,6 +133,7 @@ function selectedIn(permissions: SubjectPermissions) {
 
 /** Replace the selection of the listed (visible) permissions; every other id stays. */
 function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
+  if (props.readonly) return
   const next = new Set(selectedPermissionIds.value)
   for (const permission of permissions) next.delete(permission.id)
   for (const id of ids) next.add(id)
@@ -140,8 +144,12 @@ function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
 <template>
   <USlideover
     v-model:open="open"
-    title="Asignar permisos"
-    :description="`Selecciona permisos para el rol ${role?.name ?? ''}`"
+    :title="readonly ? 'Permisos del rol' : 'Asignar permisos'"
+    :description="
+      readonly
+        ? `Lo que puede hacer el rol ${role?.name ?? ''}. Solo lectura.`
+        : `Selecciona permisos para el rol ${role?.name ?? ''}`
+    "
     side="right"
     inset
     :ui="{ content: '!max-w-2xl hf-theme hf-ui hf-form-overlay roles-form-portal' }"
@@ -156,6 +164,7 @@ function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
           class="w-full"
         />
 
+        <!-- Three equal buttons on a phone so «Deseleccionar todo» does not drop to its own line (ROLES-13). -->
         <div class="roles-perm-toolbar">
           <UButton
             label="Expandir todo"
@@ -165,6 +174,7 @@ function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
             @click="expandAll"
           />
           <UButton
+            v-if="!readonly"
             label="Seleccionar todo"
             color="neutral"
             variant="outline"
@@ -172,6 +182,7 @@ function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
             @click="selectAll"
           />
           <UButton
+            v-if="!readonly"
             label="Deseleccionar todo"
             color="neutral"
             variant="ghost"
@@ -180,56 +191,71 @@ function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
           />
         </div>
 
-        <div class="roles-perm-subjects">
-          <section
-            v-for="[subject, permissions] in filteredSubjects"
-            :key="subject"
-            class="roles-perm-subject"
-          >
-            <button
-              :id="`roles-perm-head-${subject}`"
-              type="button"
-              class="roles-perm-subject__head"
-              :aria-expanded="isSubjectExpanded(subject)"
-              :aria-controls="`roles-perm-body-${subject}`"
-              @click="toggleSubjectExpanded(subject)"
-            >
-              <span class="roles-perm-subject__title">{{ getSubjectLabel(subject) }}</span>
-              <span
-                class="roles-perm-subject__count hf-figure"
-                :class="{ 'is-some': selectedIn(permissions).length > 0 }"
-              >
-                {{ selectedIn(permissions).length }} de {{ permissions.length }}
-              </span>
-              <UIcon
-                name="i-lucide-chevron-down"
-                class="roles-perm-subject__chevron"
-                aria-hidden="true"
-              />
-            </button>
+        <p v-if="filteredAreas.length === 0" class="roles-perm-empty">
+          Ningún permiso coincide con «{{ search }}».
+        </p>
 
-            <div
-              v-if="isSubjectExpanded(subject)"
-              :id="`roles-perm-body-${subject}`"
-              class="roles-perm-subject__body"
+        <!-- ROLES-04: modules grouped by area, in the same order as the menu. -->
+        <section
+          v-for="area in filteredAreas"
+          :key="area.id"
+          class="roles-perm-area"
+          data-testid="roles-perm-area"
+          :aria-labelledby="`roles-perm-area-${area.id}`"
+        >
+          <h3 :id="`roles-perm-area-${area.id}`" class="roles-perm-area__title">{{ area.label }}</h3>
+          <div class="roles-perm-subjects">
+            <section
+              v-for="[subject, permissions] in area.subjects"
+              :key="subject"
+              class="roles-perm-subject"
             >
-              <HfSelectableRows
-                :items="toRows(subject, permissions)"
-                :model-value="selectedIn(permissions)"
-                :label="`Permisos de ${getSubjectLabel(subject)}`"
-                :group-label="`Todos los permisos de ${getSubjectLabel(subject)}`"
-                :count-label="false"
-                @update:model-value="setSubjectSelection(permissions, $event)"
+              <button
+                :id="`roles-perm-head-${subject}`"
+                type="button"
+                class="roles-perm-subject__head"
+                :aria-expanded="isSubjectExpanded(subject)"
+                :aria-controls="`roles-perm-body-${subject}`"
+                @click="toggleSubjectExpanded(subject)"
               >
-                <template #option="{ item }">
-                  <span class="roles-perm-option__label">{{ item.label }}</span>
-                  <span class="hf-selectable-rows__desc">{{ item.description }}</span>
-                  <code class="roles-perm-option__code">{{ getCode(subject, permissionAction(permissions, item.value)) }}</code>
-                </template>
-              </HfSelectableRows>
-            </div>
-          </section>
-        </div>
+                <span class="roles-perm-subject__title">{{ getSubjectLabel(subject) }}</span>
+                <span
+                  class="roles-perm-subject__count hf-figure"
+                  :class="{ 'is-some': selectedIn(permissions).length > 0 }"
+                >
+                  {{ selectedIn(permissions).length }} de {{ permissions.length }}
+                </span>
+                <UIcon
+                  name="i-lucide-chevron-down"
+                  class="roles-perm-subject__chevron"
+                  aria-hidden="true"
+                />
+              </button>
+
+              <div
+                v-if="isSubjectExpanded(subject)"
+                :id="`roles-perm-body-${subject}`"
+                class="roles-perm-subject__body"
+              >
+                <HfSelectableRows
+                  :items="toRows(subject, permissions)"
+                  :model-value="selectedIn(permissions)"
+                  :label="`Permisos de ${getSubjectLabel(subject)}`"
+                  :group-label="`Todos los permisos de ${getSubjectLabel(subject)}`"
+                  :count-label="false"
+                  :disabled="readonly"
+                  @update:model-value="setSubjectSelection(permissions, $event)"
+                >
+                  <template #option="{ item }">
+                    <span class="roles-perm-option__label">{{ item.label }}</span>
+                    <span class="hf-selectable-rows__desc">{{ item.description }}</span>
+                    <code class="roles-perm-option__code">{{ getCode(subject, permissionAction(permissions, item.value)) }}</code>
+                  </template>
+                </HfSelectableRows>
+              </div>
+            </section>
+          </div>
+        </section>
       </div>
     </template>
 
@@ -242,13 +268,14 @@ function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
         </p>
         <div class="flex items-center gap-3 w-full sm:w-auto">
           <UButton
-            label="Cancelar"
+            :label="readonly ? 'Cerrar' : 'Cancelar'"
             color="neutral"
             variant="outline"
             class="flex-1 sm:flex-none"
             @click="handleClose"
           />
           <UButton
+            v-if="!readonly"
             label="Guardar permisos"
             class="flex-1 sm:flex-none"
             :loading="loading"
@@ -264,9 +291,40 @@ function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
 /* Permissions by subject: one quiet list of disclosure rows; an open subject
  * shows its permissions as selectable rows (HfSelectableRows) with the subject
  * header toggling them all. Colors only from `--hf-*`. */
+/* `minmax(0, 1fr)` keeps every track inside the panel: a long subject name or
+ * permission code can no longer widen the list past a 390 px screen and hide
+ * the marks and the «x de y» counters (ROLES-13). */
+.roles-perm,
+.roles-perm-area,
+.roles-perm-subjects {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .roles-perm {
   display: grid;
   gap: 1rem;
+}
+
+.roles-perm-area {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.roles-perm-area__title {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--hf-muted);
+}
+
+.roles-perm-empty {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--hf-muted);
+}
+
+.roles-perm-subject {
+  min-width: 0;
 }
 
 .roles-perm-toolbar {
@@ -274,6 +332,19 @@ function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+}
+
+@media (max-width: 480px) {
+  .roles-perm-toolbar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .roles-perm-toolbar :deep(button) {
+    justify-content: center;
+    white-space: normal;
+    text-align: center;
+  }
 }
 
 .roles-perm-subjects {
@@ -318,8 +389,7 @@ function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
   font-size: 0.9375rem;
   font-weight: 600;
   color: var(--hf-heading);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .roles-perm-subject__count {

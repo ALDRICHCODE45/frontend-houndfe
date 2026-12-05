@@ -35,6 +35,7 @@ import CatalogSettingsReadView from '../components/CatalogSettingsReadView.vue'
 import CatalogSettingsForm from '../components/CatalogSettingsForm.vue'
 import CatalogSaveBar from '../components/CatalogSaveBar.vue'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
+import { useLeaveGuard } from '@/core/shared/composables/useLeaveGuard'
 import {
   mapCatalogSettingsError,
   mapCatalogSettingsWarning,
@@ -66,6 +67,8 @@ const PUBLISHED_ONLY_CHECKLIST = [
   'El cambio puede tardar hasta 60 segundos en verse en el catálogo público.',
 ]
 const PUBLISH_CONSEQUENCE = 'El catálogo será visible para clientes públicos.'
+/** The public store caches the branch data up to 300 s (ADMIN-SISTEMA-08). */
+const PROPAGATION_NOTE = 'Los clientes pueden tardar hasta 5 minutos en ver los cambios en la tienda.'
 
 const tenantId = useSafeTenantId()
 const authStore = useAuthStore()
@@ -87,6 +90,8 @@ const formDraft = computed(() => form.draft.value)
 const saving = computed(() => mutation.isPending.value)
 const formCanSave = computed(() => form.canSave.value && !saving.value)
 const isDirty = computed(() => form.isDirty.value)
+// Leaving with unsaved changes asks first (ADMIN-SISTEMA-10).
+useLeaveGuard(isDirty)
 
 const acceptedWarnings = computed(() =>
   (query.settings.value?.warnings ?? [])
@@ -99,6 +104,15 @@ const updatedAt = computed(
 /** One confirmation for the rising edges of this save. */
 const confirmCopy = computed(() => {
   const publishedOnly = form.isPublishedOnlyRisingEdge.value
+  if (!publishedOnly && form.isUnpublishEdge.value) {
+    return {
+      title: 'Despublicar catálogo online',
+      description:
+        'Los clientes dejarán de ver la tienda en línea de esta sucursal. Quien ya la tenga abierta puede seguir viéndola hasta 5 minutos. ¿Continuar?',
+      confirmLabel: 'Despublicar',
+      items: undefined,
+    }
+  }
   if (!publishedOnly) {
     return {
       title: 'Publicar catálogo online',
@@ -247,7 +261,7 @@ async function submit() {
     form.acceptPatch(response)
     defaultMove.value = null
     flashSaved()
-    toast.add({ title: 'Configuración de catálogo guardada', color: 'success' })
+    toast.add({ title: 'Configuración de catálogo guardada', description: PROPAGATION_NOTE, color: 'success' })
   } catch (error) {
     const status = (error as { response?: { status?: number } })?.response?.status
     toast.add({ title: mapCatalogSettingsError({ status }).toast, color: 'error' })

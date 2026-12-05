@@ -5,8 +5,10 @@ import {
   getPermissionDescription,
   getPermissionDescriptionOrFallback,
   getPermissionLabel,
+  getSubjectArea,
   getSubjectLabel,
   isSubjectHidden,
+  PERMISSION_AREAS,
 } from '../permissions'
 
 describe('permissions i18n', () => {
@@ -268,7 +270,37 @@ const BACKEND_PERMISSION_REGISTRY: Record<string, readonly string[]> = {
   EmployeeEmergencyContact: ['create', 'read', 'update', 'delete', 'manage'],
   NotificationConfig: ['read', 'update'],
   TenantCatalogSettings: ['read', 'update'],
+  // ROLES-01: the 20 modules that reached the editor as raw English keys, plus
+  // the actions that showed their technical verb (batch_delete, validate, publish).
+  Analytics: ['read'],
+  Backorder: ['read', 'update'],
+  CashRegister: ['create', 'read', 'update'],
+  CashSession: ['create', 'read'],
+  CashCount: ['create'],
+  CashIn: ['create'],
+  CashOut: ['create'],
+  CashVerification: ['create'],
+  CashHandover: ['create', 'read', 'update'],
+  CashClosing: ['create', 'read'],
+  CashSessionAudit: ['read'],
+  InventoryJournal: ['read'],
+  InventoryAdjustment: ['create'],
+  ProcurementSupplier: ['create', 'read', 'update', 'delete'],
+  ProcurementPurchaseOrder: ['create', 'read', 'update', 'delete'],
+  ProcurementOrderConfirmation: ['create'],
+  ProcurementOrderCancellation: ['create'],
+  ProductEditorialDraft: ['read', 'update', 'publish'],
+  Quotation: ['create', 'read', 'update', 'delete'],
+  SaleRefund: ['read', 'update'],
+  DeliveryZone: ['read', 'manage', 'validate'],
+  ShippingSettings: ['read', 'update'],
 }
+
+// Actions the backend adds on top of CRUD for subjects already listed above.
+const EXTRA_BACKEND_ACTIONS: Array<[string, string]> = [
+  ['Promotion', 'batch_delete'],
+  ['Employee', 'batch_delete'],
+]
 
 describe('backend registry coverage — no English leaks in the role UI', () => {
   const visibleSubjects = Object.keys(BACKEND_PERMISSION_REGISTRY).filter(
@@ -291,6 +323,63 @@ describe('backend registry coverage — no English leaks in the role UI', () => 
       }
     }
     expect(gaps).toEqual([])
+  })
+
+  it('never shows a technical verb (batch_delete, validate, publish) as the label', () => {
+    const pairs: Array<[string, string]> = [
+      ...EXTRA_BACKEND_ACTIONS,
+      ['DeliveryZone', 'validate'],
+      ['ProductEditorialDraft', 'publish'],
+    ]
+    for (const [subject, action] of pairs) {
+      expect(getPermissionLabel(subject, action)).not.toMatch(/batch_delete|validate|publish|:/)
+      expect(getPermissionDescription(subject, action)).not.toBe('')
+    }
+  })
+
+  it('names the cash, quotation and purchasing modules in business words', () => {
+    expect(getSubjectLabel('CashSession')).toMatch(/caja/i)
+    expect(getSubjectLabel('CashClosing')).toMatch(/caja/i)
+    expect(getSubjectLabel('Quotation')).toBe('Cotizaciones')
+    expect(getSubjectLabel('SaleRefund')).toMatch(/reembolsos/i)
+    expect(getSubjectLabel('ProcurementSupplier')).toMatch(/proveedores/i)
+    expect(getPermissionLabel('CashSession', 'create')).toBe('Abrir turno de caja')
+    expect(getPermissionLabel('CashClosing', 'create')).toBe('Hacer corte de caja')
+  })
+
+  // CAJA-16: the cash screens name these permissions with the same words.
+  it('uses the same cash permission names as the Caja screens', () => {
+    expect(getPermissionLabel('CashClosing', 'read')).toBe('Ver cortes')
+    expect(getPermissionLabel('CashVerification', 'create')).toBe('Verificar conteos')
+    expect(getPermissionLabel('CashSessionAudit', 'read')).toBe('Ver sesiones de toda la sucursal')
+    expect(getPermissionLabel('CashHandover', 'read')).toBe('Ver entregas de efectivo')
+  })
+})
+
+// ROLES-04: subjects are grouped by business area, in the same order as the menu.
+describe('permission areas', () => {
+  it('puts each subject in its business area', () => {
+    expect(getSubjectArea('CashSession')).toEqual({ id: 'cash', label: 'Caja' })
+    expect(getSubjectArea('Quotation').id).toBe('sales')
+    expect(getSubjectArea('Brand').id).toBe('catalog')
+    expect(getSubjectArea('ProcurementSupplier').id).toBe('procurement')
+    expect(getSubjectArea('Employee').id).toBe('hr')
+    expect(getSubjectArea('User').id).toBe('admin')
+    expect(getSubjectArea('NotificationConfig').id).toBe('system')
+    expect(getSubjectArea('ChatbotRequest').id).toBe('chatbot')
+    expect(getSubjectArea('DeliveryZone').id).toBe('shipping')
+  })
+
+  it('sends an unknown subject to «Otros», after every known area', () => {
+    expect(getSubjectArea('Mystery')).toEqual({ id: 'other', label: 'Otros' })
+    expect(PERMISSION_AREAS[PERMISSION_AREAS.length - 1]?.id).toBe('other')
+  })
+
+  it('covers every visible backend subject with a known area', () => {
+    const unplaced = Object.keys(BACKEND_PERMISSION_REGISTRY)
+      .filter((subject) => !isSubjectHidden(subject))
+      .filter((subject) => getSubjectArea(subject).id === 'other')
+    expect(unplaced).toEqual([])
   })
 })
 
@@ -331,7 +420,8 @@ describe('permissions i18n — PaymentDetail subject (sdd payment-details-admin 
     expect(manageLabel).toContain('Datos bancarios')
     expect(manageLabel.startsWith('Gestión')).toBe(true) // generic prefix from ACTION_FALLBACK_LABELS
     const batchDeleteLabel = getPermissionLabel('PaymentDetail', 'batch_delete')
-    expect(batchDeleteLabel.startsWith('batch_delete:')).toBe(true)
+    // The generic fallback names the action in Spanish too (ROLES-01), never the raw verb.
+    expect(batchDeleteLabel.startsWith('Eliminar varios:')).toBe(true)
   })
 
   it('resolves each PaymentDetail CRUD action to a neutral-Spanish label without leaking the raw subject', () => {
@@ -395,7 +485,8 @@ describe('permissions i18n — DeliveryRoute subject (sdd delivery-routes S1a, R
     expect(manageLabel).toContain('Rutas de entrega')
     expect(manageLabel.startsWith('Gestión')).toBe(true) // generic prefix from ACTION_FALLBACK_LABELS
     const batchDeleteLabel = getPermissionLabel('DeliveryRoute', 'batch_delete')
-    expect(batchDeleteLabel.startsWith('batch_delete:')).toBe(true)
+    // The generic fallback names the action in Spanish too (ROLES-01), never the raw verb.
+    expect(batchDeleteLabel.startsWith('Eliminar varios:')).toBe(true)
   })
 
   it('resolves each DeliveryRoute CRUD action to a neutral-Spanish label without leaking the raw subject', () => {

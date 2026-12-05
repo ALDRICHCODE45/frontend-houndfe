@@ -86,6 +86,16 @@ describe('PosSettingsView', () => {
     expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
   })
 
+  // ADMIN-SISTEMA-12: «100» or «15.5» must reach the validation, never be cut to «10»/«15».
+  it('never truncates what the person types (no maxlength), so «15.5» shows the error', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    expect(field(wrapper).attributes('maxlength')).toBeUndefined()
+    await field(wrapper).setValue('15.5')
+    expect(wrapper.text()).toContain('Escribe un número entero de 1 a 99, o déjalo vacío.')
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+  })
+
   it('shows a save error', async () => {
     api.put.mockRejectedValueOnce(Object.assign(new Error('HTTP 400'), { response: { status: 400, data: {} } }))
     const wrapper = mountView()

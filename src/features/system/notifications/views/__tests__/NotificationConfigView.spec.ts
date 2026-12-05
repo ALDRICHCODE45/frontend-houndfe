@@ -371,6 +371,26 @@ describe('NotificationConfigView — HfSaveBar', () => {
     expect(currentFormMock.save).not.toHaveBeenCalled()
   })
 
+  // ADMIN-SISTEMA-10: unsaved changes hold the tab close (a route change asks in-app).
+  it('holds the tab close only while there are unsaved changes', async () => {
+    mountReady()
+    await nextTick()
+    const unload = () => {
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(unload()).toBe(false)
+
+    currentFormMock.form.enabled = false
+    await nextTick()
+    expect(unload()).toBe(true)
+
+    currentFormMock.form.enabled = true
+    await nextTick()
+    expect(unload()).toBe(false)
+  })
+
   it('Guardar calls form.save() when the form can be saved', async () => {
     const wrapper = mountReady()
     await nextTick()

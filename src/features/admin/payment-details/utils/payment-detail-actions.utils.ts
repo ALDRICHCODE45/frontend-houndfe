@@ -57,6 +57,8 @@ export function buildPaymentDetailDeactivateDescription(
 export interface PaymentDetailRowActionContext {
   canUpdate: boolean
   canDelete: boolean
+  /** An inactive account is not offered «Desactivar…» again (ADMIN-SISTEMA-07). */
+  isActive?: boolean
 }
 
 /**
@@ -69,7 +71,7 @@ export interface PaymentDetailRowActionContext {
  *   - neither                   → [ ]  (no ⋮)
  */
 export function buildPaymentDetailRowActions(ctx: PaymentDetailRowActionContext): RowAction[] {
-  if (!ctx.canDelete) return []
+  if (!ctx.canDelete || ctx.isActive === false) return []
   return [
     ...(ctx.canUpdate ? [{ key: 'edit', label: 'Editar', icon: 'i-lucide-pencil' }] : []),
     { key: 'delete', label: 'Desactivar…', icon: 'i-lucide-power', destructive: true },

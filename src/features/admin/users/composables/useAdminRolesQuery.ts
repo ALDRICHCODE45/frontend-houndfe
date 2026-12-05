@@ -68,7 +68,9 @@ export function useAdminRolesQuery(tenantId: MaybeRefOrGetter<string>) {
 
   const roleOptions = computed<RoleOption[]>(() => {
     const rows: RoleTableRow[] = query.data.value?.data ?? []
-    return rows.map((row) => ({ value: row.id, label: row.name }))
+    return rows
+      .map((row) => ({ value: row.id, label: row.name }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'es', { sensitivity: 'base' }))
   })
 
   return {

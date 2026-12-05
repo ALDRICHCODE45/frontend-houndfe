@@ -10,10 +10,16 @@ const props = withDefaults(
     mode: 'create' | 'edit'
     role?: RoleTableRow | null
     loading?: boolean
+    /** Server answer for «Nombre», e.g. a duplicate (ADMIN-SISTEMA-04). */
+    nameError?: string | null
+    /** Any other server answer, shown above the form. */
+    formError?: string | null
   }>(),
   {
     role: null,
     loading: false,
+    nameError: null,
+    formError: null,
   },
 )
 
@@ -64,7 +70,15 @@ function onSubmit(event: FormSubmitEvent<RoleFormValues>) {
   >
     <template #body>
       <UForm id="role-form" :schema="schema" :state="state" class="space-y-4" @submit="onSubmit">
-        <UFormField label="Nombre" name="name">
+        <UAlert
+          v-if="formError"
+          color="error"
+          variant="subtle"
+          icon="i-lucide-triangle-alert"
+          :title="formError"
+        />
+
+        <UFormField label="Nombre" name="name" :error="nameError ?? undefined">
           <UInput v-model="state.name" size="lg" class="w-full" placeholder="Ej: Reclutador" />
         </UFormField>
 

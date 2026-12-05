@@ -23,7 +23,14 @@ function handleSubmit(event: FormSubmitEvent<LoginFormValues>) {
   <div class="hf-auth-form">
     <h2 class="hf-auth-title hf-auth-head">Iniciar sesi&oacute;n</h2>
 
-    <UForm class="space-y-4" :schema="schema" :state="state" @submit="handleSubmit">
+    <!-- Validate on submit and on edits, never just for tabbing through (AUTH-RRHH-21). -->
+    <UForm
+      class="space-y-4"
+      :schema="schema"
+      :state="state"
+      :validate-on="['input', 'change']"
+      @submit="handleSubmit"
+    >
       <UFormField label="Correo electrónico" name="email">
         <UInput
           id="email"

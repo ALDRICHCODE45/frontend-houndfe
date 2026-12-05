@@ -2,10 +2,15 @@ import { reactive } from 'vue'
 import { z } from 'zod'
 
 const loginSchema = z.object({
-  email: z.string({ required_error: 'El email es obligatorio' }).email('Email inválido'),
+  email: z
+    .string({ required_error: 'Escribe tu correo' })
+    .trim()
+    .min(1, 'Escribe tu correo')
+    .email('Escribe un correo válido, por ejemplo tu@correo.com'),
   password: z
-    .string({ required_error: 'La contraseña es obligatoria' })
-    .min(8, 'La contraseña debe tener al menos 8 caracteres'),
+    .string({ required_error: 'Escribe tu contraseña' })
+    .min(1, 'Escribe tu contraseña')
+    .min(8, 'La contraseña tiene al menos 8 caracteres'),
 })
 
 export type LoginFormValues = z.infer<typeof loginSchema>

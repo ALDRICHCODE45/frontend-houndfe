@@ -33,6 +33,8 @@ export function buildPaymentMethodDeactivateDescription(
 export interface PaymentMethodRowActionContext {
   canUpdate: boolean
   canDelete: boolean
+  /** An inactive method is not offered «Desactivar…» again (ADMIN-SISTEMA-07). */
+  isActive?: boolean
 }
 
 /**
@@ -49,7 +51,7 @@ export interface PaymentMethodRowActionContext {
  * offer "Eliminar definitivamente" — hard delete is not supported (REQ-PM-005).
  */
 export function buildPaymentMethodRowActions(ctx: PaymentMethodRowActionContext): RowAction[] {
-  if (!ctx.canDelete) return []
+  if (!ctx.canDelete || ctx.isActive === false) return []
   return [
     ...(ctx.canUpdate ? [{ key: 'edit', label: 'Editar', icon: 'i-lucide-pencil' }] : []),
     { key: 'delete', label: 'Desactivar…', icon: 'i-lucide-power', destructive: true },

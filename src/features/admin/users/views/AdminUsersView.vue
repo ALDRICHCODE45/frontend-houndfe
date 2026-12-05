@@ -19,7 +19,20 @@ import UserUpsertSlideover from '../components/UserUpsertSlideover.vue'
 import AdminMobileCard from '../../shared/components/AdminMobileCard.vue'
 import { noMatchTitleFor } from '../../shared/utils/list-state.utils'
 import SellerSalesReportDrawer from '../seller-report/components/SellerSalesReportDrawer.vue'
+import type { CreateUserFormValues } from '../composables/useUserForm'
+import { existingAccountNotice, userSaveError } from '../utils/user-feedback.utils'
+import { normalizeApiError } from '@/core/shared/utils/error.utils'
 import '../styles/users-visual.css'
+
+// Nuxt UI auto-imports `useToast`.
+declare const useToast: () => {
+  add: (options: {
+    title: string
+    description?: string
+    color?: 'success' | 'error' | 'warning' | 'primary' | 'neutral'
+  }) => void
+}
+const toast = useToast()
 
 const queryClient = useQueryClient()
 const authStore = useAuthStore()
@@ -69,6 +82,8 @@ const reportSession = ref(0)
 const editDetail = ref<UserWithRolesResponse | null>(null)
 const detailLoading = ref(false)
 const editError = ref('')
+/** A failed or surprising create keeps the panel open and says why (ADMIN-SISTEMA-01). */
+const createError = ref('')
 const saveNotice = ref('')
 let disposed = false
 onScopeDispose(() => {
@@ -77,14 +92,10 @@ onScopeDispose(() => {
 })
 
 function editErrorMessage(error: unknown) {
-  const err = error as { response?: { data?: { message?: unknown } }; message?: string }
-  const message = err?.response?.data?.message
-  if (typeof message === 'string' && message.trim()) return message
-  if (Array.isArray(message)) {
-    const messages = message.filter((item): item is string => typeof item === 'string')
-    if (messages.length) return messages.join('. ')
-  }
-  return err?.message || 'No se pudo guardar el usuario.'
+  // Server codes and English texts become Spanish (ADMIN-SISTEMA-05); local
+  // guard errors (thrown before the request) keep their own Spanish text.
+  const local = error instanceof Error && !('response' in error) ? error.message : ''
+  return local || userSaveError(error, 'No se pudo guardar el usuario.')
 }
 
 function isCurrentEdit(session: number) {
@@ -126,12 +137,37 @@ function handleConfirm() {
 }
 
 const createMutation = useMutation({
-  mutationFn: usersApi.create,
-  onSuccess: async () => {
-    isCreateOpen.value = false
+  mutationFn: (values: CreateUserFormValues) => {
+    const startedAt = Date.now()
+    return usersApi.create(values).then((answer: unknown) => ({ answer, startedAt }))
+  },
+  onSuccess: async ({ answer, startedAt }, values) => {
+    const notice = existingAccountNotice(values, answer, startedAt)
+    if (notice) {
+      // The server reused an existing account: never say «Usuario creado».
+      createError.value = notice
+    } else {
+      createError.value = ''
+      isCreateOpen.value = false
+      toast.add({ title: 'Usuario creado', description: values.email, color: 'success' })
+    }
     await queryClient.invalidateQueries({ queryKey: adminUserQueryKeys.paginated(tenantId.value) })
   },
+  onError: (error) => {
+    createError.value = userSaveError(error, 'No se pudo crear el usuario.')
+  },
 })
+
+function openCreate() {
+  createError.value = ''
+  isCreateOpen.value = true
+}
+
+function submitCreate(values: CreateUserFormValues) {
+  if (createMutation.isPending.value) return
+  createError.value = ''
+  createMutation.mutate(values)
+}
 
 type EditSubmission = {
   userId: string
@@ -158,6 +194,7 @@ const editMutation = useMutation({
       isEditOpen.value = false
       selectedUser.value = null
     }
+    toast.add({ title: 'Cambios guardados', color: 'success' })
     const refreshSession = editSession.value
     const sameTenant = tenantId.value === submission.tenant
     // A committed write stays successful even if one of these independent refreshes fails.
@@ -238,7 +275,15 @@ function handleEdit(payload: UpdateUserRequest, session: number) {
 const deleteMutation = useMutation({
   mutationFn: usersApi.remove,
   onSuccess: async () => {
+    toast.add({ title: 'Usuario desactivado', color: 'success' })
     await queryClient.invalidateQueries({ queryKey: adminUserQueryKeys.paginated(tenantId.value) })
+  },
+  onError: (error) => {
+    toast.add({
+      title: 'No se pudo desactivar al usuario',
+      description: normalizeApiError(error, 'Intenta de nuevo en un momento.').message,
+      color: 'error',
+    })
   },
 })
 
@@ -328,28 +373,31 @@ function closeReport() {
 }
 
 async function handleDelete(user: UserTableRow) {
-  if (!canDeleteUser.value) return
-  openConfirm(`¿Quieres desactivar al usuario ${user.name}?`, () => {
-    void deleteMutation.mutateAsync(user.id)
-  })
+  if (!canDeleteUser.value || !user.isActive) return
+  openConfirm(
+    `${user.name} ya no podrá entrar al sistema. Su historial de ventas y movimientos se conserva.`,
+    () => {
+      void deleteMutation.mutateAsync(user.id).catch(() => {})
+    },
+  )
 }
 
 // Opening the row already edits, so a menu whose only item would be "Editar"
-// is not shown (no ⋮). The destructive entry always goes last.
-function actionsFor(): RowAction[] {
+// is not shown (no ⋮). The destructive entry always goes last. The backend
+// deactivates (never deletes), so the action says «Desactivar…» and an
+// inactive user is not offered it again (ADMIN-SISTEMA-03).
+function actionsFor(user?: UserTableRow): RowAction[] {
   const extras: RowAction[] = [
     ...(canReadSalesReport.value
       ? [{ key: 'report', label: 'Ver reporte de ventas', icon: 'i-lucide-chart-no-axes-column' }]
       : []),
-    ...(canDeleteUser.value
-      ? [{ key: 'delete', label: 'Eliminar…', icon: 'i-lucide-trash-2', destructive: true }]
+    ...(canDeleteUser.value && user?.isActive !== false
+      ? [{ key: 'delete', label: 'Desactivar…', icon: 'i-lucide-user-x', destructive: true }]
       : []),
   ]
   if (extras.length === 0) return []
   return [...(canUpdateUser.value ? [{ key: 'edit', label: 'Editar', icon: 'i-lucide-pencil' }] : []), ...extras]
 }
-
-const rowActions = computed(() => actionsFor())
 
 function handleRowAction(key: string, user: UserTableRow) {
   if (key === 'edit') openEdit(user)
@@ -382,7 +430,8 @@ function clearFilters() {
       v-model:open="isCreateOpen"
       mode="create"
       :loading="isSubmitting"
-      @create="createMutation.mutate"
+      :error-message="createError"
+      @create="submitCreate"
     />
 
     <p v-if="saveNotice" role="status" class="users-notice">{{ saveNotice }}</p>
@@ -403,8 +452,9 @@ function clearFilters() {
 
     <ConfirmModal
       :open="confirmState.open"
+      title="Desactivar usuario"
       :description="confirmState.description"
-      confirm-label="Eliminar"
+      confirm-label="Desactivar"
       confirm-color="error"
       :loading="deleteMutation.isPending.value"
       :ui="{ content: 'hf-theme hf-ui hf-form-overlay users-form-portal' }"
@@ -461,7 +511,7 @@ function clearFilters() {
           :row-open="rowOpen"
           display-mode="auto"
           mobile-render="cards"
-          search-placeholder="Buscar por email..."
+          search-placeholder="Buscar por nombre o correo…"
           :show-add-button="canCreateUser"
           add-button-text="Crear usuario"
           add-button-icon="i-lucide-user-plus"
@@ -469,8 +519,8 @@ function clearFilters() {
           class="hf-data-table"
           portal-class="hf-theme hf-ui users-list-portal"
           pagination-portal-class="hf-theme hf-ui users-list-portal"
-          @add="isCreateOpen = true"
-          @empty-action="isCreateOpen = true"
+          @add="openCreate"
+          @empty-action="openCreate"
           @clear-filters="clearFilters"
           @refresh="refresh"
           @reset-columns="resetLayout"
@@ -532,7 +582,7 @@ function clearFilters() {
 
           <template #actions-cell="{ row }">
             <RowActionsMenu
-              :actions="rowActions"
+              :actions="actionsFor(row.original)"
               :row-label="row.original.name"
               portal-class="users-list-portal"
               @select="handleRowAction($event, row.original)"
@@ -543,7 +593,7 @@ function clearFilters() {
             <AdminMobileCard
               :item="row"
               :label="row.name"
-              :actions="rowActions"
+              :actions="actionsFor(row)"
               :openable="canUpdateUser"
               portal-class="users-list-portal"
               test-id="user-card"

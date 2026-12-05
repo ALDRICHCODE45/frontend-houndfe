@@ -40,6 +40,8 @@ export interface CatalogSettingsFormApi {
   validationErrors: ComputedRef<string[]>
   isRisingEdge: ComputedRef<boolean>
   isPublishedOnlyRisingEdge: ComputedRef<boolean>
+  /** Falling edge of «Catálogo publicado»: hides the store, so it asks too (ADMIN-SISTEMA-11). */
+  isUnpublishEdge: ComputedRef<boolean>
   canSave: ComputedRef<boolean>
   confirmationOpen: Ref<boolean>
   requestSave: () => SaveRoute | null
@@ -102,6 +104,13 @@ export function useCatalogSettingsForm(
       draft.value !== null &&
       isPublishedOnlyRisingEdge(pristine.value, draft.value),
   )
+  const isUnpublishEdge = computed(
+    () =>
+      pristine.value !== null &&
+      draft.value !== null &&
+      pristine.value.catalogPublished === true &&
+      draft.value.catalogPublished === false,
+  )
   const canSave = computed(
     () =>
       draft.value !== null &&
@@ -119,7 +128,7 @@ export function useCatalogSettingsForm(
   /** Save gate: invalid / pristine / pending drafts issue nothing (REQ-7, REQ-12). */
   function requestSave(): SaveRoute | null {
     if (!canSave.value) return null
-    if (isRisingEdge.value || isPublishedOnlyRising.value) {
+    if (isRisingEdge.value || isPublishedOnlyRising.value || isUnpublishEdge.value) {
       // REQ-10 / C3.3: either rising edge opens ONE confirmation; no PATCH yet.
       confirmationOpen.value = true
       return 'confirm'
@@ -170,6 +179,7 @@ export function useCatalogSettingsForm(
     validationErrors,
     isRisingEdge,
     isPublishedOnlyRisingEdge: isPublishedOnlyRising,
+    isUnpublishEdge,
     canSave,
     confirmationOpen,
     requestSave,

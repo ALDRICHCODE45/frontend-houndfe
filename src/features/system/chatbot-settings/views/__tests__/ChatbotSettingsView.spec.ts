@@ -310,6 +310,24 @@ describe('dirty state and save', () => {
     expect((w.get('#s-COMPLAINT-claim').element as HTMLInputElement).value).toBe('30')
   })
 
+  // CHATBOT-CATALOGO-05: unsaved changes hold the tab close; a route change asks in-app.
+  it('holds the tab close only while there are unsaved changes', async () => {
+    const w = await mountView()
+    const unload = () => {
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(unload()).toBe(false)
+
+    await editComplaintClaim(w, '20')
+    expect(unload()).toBe(true)
+
+    await w.get('[data-testid="discard"]').trigger('click')
+    await flushPromises()
+    expect(unload()).toBe(false)
+  })
+
   it('PUTs the full object with expectedVersion, round-tripping what the screen does not edit', async () => {
     const saved = { ...settingsFixture({ version: 4 }), recompute: 'DONE' as const }
     api.put.mockResolvedValue(saved)

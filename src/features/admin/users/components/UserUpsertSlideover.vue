@@ -273,7 +273,12 @@ function onSubmit(event: FormSubmitEvent<CreateUserFormValues | EditUserFormValu
             />
           </UFormField>
 
-          <UFormField label="Rol" name="roleId">
+          <!-- Creation takes one role; «Editar» adds more (ROLES-16). -->
+          <UFormField
+            label="Rol"
+            name="roleId"
+            help="Después de crear el usuario puedes darle más roles desde «Editar»."
+          >
             <USelectMenu
               :ui="{ content: 'hf-theme hf-ui hf-form-overlay users-form-portal' }"
               v-model="createState.roleId"

@@ -77,3 +77,11 @@ describe('Roles listing presentation adapter', () => {
     expect(permissions).not.toContain('AppBadge')
   })
 })
+
+// ROLES-13: at 390 px the permission list must stay inside the panel.
+describe('Role permissions editor on a phone', () => {
+  it('sizes its grid tracks with minmax(0, 1fr) so long names cannot widen the list', () => {
+    expect(permissions).toMatch(/\.roles-perm,\s*\.roles-perm-area,\s*\.roles-perm-subjects\s*\{\s*grid-template-columns: minmax\(0, 1fr\);/)
+  })
+})
+

@@ -200,12 +200,13 @@ function categoryLabel(category: string): string {
   return PAYMENT_METHOD_CATEGORY_LABELS[category as PaymentMethodCategory] ?? category
 }
 
-const rowActions = computed(() =>
-  buildPaymentMethodRowActions({
+function rowActionsFor(row: PaymentMethodTableRow) {
+  return buildPaymentMethodRowActions({
     canUpdate: canUpdatePaymentMethod.value,
     canDelete: canDeletePaymentMethod.value,
-  }),
-)
+    isActive: row.isActive,
+  })
+}
 
 function handleRowAction(key: string, row: PaymentMethodTableRow) {
   if (key === 'edit') openEdit(row)
@@ -362,7 +363,7 @@ function handleEditSubmit(payload: UpdatePaymentMethodRequest) {
 
           <template #actions-cell="{ row }">
             <RowActionsMenu
-              :actions="rowActions"
+              :actions="rowActionsFor(row.original)"
               :row-label="row.original.name"
               portal-class="payment-methods-list-portal"
               @select="handleRowAction($event, row.original)"
@@ -373,7 +374,7 @@ function handleEditSubmit(payload: UpdatePaymentMethodRequest) {
             <AdminMobileCard
               :item="row"
               :label="row.name"
-              :actions="rowActions"
+              :actions="rowActionsFor(row)"
               :openable="canUpdatePaymentMethod"
               portal-class="payment-methods-list-portal"
               test-id="payment-method-card"

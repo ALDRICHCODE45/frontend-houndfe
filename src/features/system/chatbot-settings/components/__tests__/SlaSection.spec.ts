@@ -17,7 +17,7 @@ describe('SlaSection', () => {
     expect((claim!.element as HTMLInputElement).value).toBe('1')
     expect((resolve!.element as HTMLInputElement).value).toBe('4')
     expect(restock.findAllComponents({ name: 'Select' }).map((u: { props: (key: string) => unknown }) => u.props('modelValue'))).toEqual(['h', 'h'])
-    expect(restock.text()).toContain('4 h de atención')
+    expect(restock.text()).toContain('Se resuelve en 4 h')
   })
 
   it('«Hablar con una persona»: the resolve time is editable and starts on «Sin plazo»', async () => {
@@ -113,3 +113,28 @@ describe('SlaSection', () => {
     expect(w.find('[data-testid="sla-RESTOCK"]').exists()).toBe(true)
   })
 })
+
+// CHATBOT-CATALOGO-06: on a phone the column titles are hidden, so each field
+// names what it measures, and the hint never contradicts an error.
+describe('SlaSection — each field says what it measures', () => {
+  it('labels every editable cell «Atender en» / «Resolver en»', () => {
+    const restock = row(mountSla(), 'RESTOCK')
+    const labels = restock.findAll('[data-testid="sla-cell-label"]').map((label) => label.text())
+    expect(labels).toEqual(['Atender en', 'Resolver en'])
+  })
+
+  it('says «Se atiende en» and «Se resuelve en» instead of «… de atención» twice', () => {
+    const restock = row(mountSla(), 'RESTOCK')
+    expect(restock.text()).toContain('Se atiende en 1 h')
+    expect(restock.text()).toContain('Se resuelve en 4 h')
+    expect(restock.text()).not.toContain('de atención')
+  })
+
+  it('hides the hint while the field shows an error', () => {
+    const w = mountSla({ errors: { 's:RESTOCK:claim': 'Usa un número entre 1 min y 168 h.' } })
+    const restock = row(w, 'RESTOCK')
+    expect(restock.text()).toContain('Usa un número entre 1 min y 168 h.')
+    expect(restock.text()).not.toContain('Se atiende en')
+  })
+})
+

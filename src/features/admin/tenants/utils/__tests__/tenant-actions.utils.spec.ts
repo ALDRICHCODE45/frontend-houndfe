@@ -44,3 +44,13 @@ describe('buildTenantRowActions', () => {
     expect(keys({ canUpdate: true, canDelete: true })).toEqual(['edit', 'deactivate'])
   })
 })
+
+// ADMIN-SISTEMA-15: the confirmation says what happens to the branch.
+describe('tenantDeactivateDescription', () => {
+  it('explains who loses access, the online store and that data is kept', async () => {
+    const { tenantDeactivateDescription } = await import('../tenant-actions.utils')
+    expect(tenantDeactivateDescription('Sucursal Norte')).toBe(
+      'Su personal ya no podrá elegir «Sucursal Norte» al iniciar sesión y su tienda en línea dejará de verse. Las ventas, la caja y el inventario se conservan; puedes reactivarla desde «Editar».',
+    )
+  })
+})

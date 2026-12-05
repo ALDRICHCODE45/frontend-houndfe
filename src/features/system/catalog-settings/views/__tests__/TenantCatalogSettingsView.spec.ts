@@ -392,6 +392,7 @@ describe('Catálogo online — save bar (S1 / S4)', () => {
     const wrapper = mountEditor()
     await wrapper.get('[data-testid="publish-switch"]').trigger('click')
     await saveButton(wrapper).trigger('click')
+    await wrapper.get('[data-testid="confirm-accept"]').trigger('click')
     await nextTick()
 
     expect(mutateAsyncMock).toHaveBeenCalledWith({
@@ -403,9 +404,46 @@ describe('Catálogo online — save bar (S1 / S4)', () => {
     resolve(makeResponse({ catalogPublished: false, effectivePublication: false }))
     await flushPromises()
     expect(saveStatus(wrapper).text()).toBe('Guardado')
+    // ADMIN-SISTEMA-08: the store caches for up to 5 minutes; «Guardado» says so.
     expect(toastMock.add).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Configuración de catálogo guardada' }),
+      expect.objectContaining({
+        title: 'Configuración de catálogo guardada',
+        description: 'Los clientes pueden tardar hasta 5 minutos en ver los cambios en la tienda.',
+      }),
     )
+  })
+
+  // ADMIN-SISTEMA-11: hiding the store from customers is the action with more impact.
+  it('unpublishing (falling edge) asks for confirmation before any PATCH', async () => {
+    mutateAsyncMock.mockResolvedValue(makeResponse({ catalogPublished: false, effectivePublication: false }))
+    const wrapper = mountEditor()
+    await wrapper.get('[data-testid="publish-switch"]').trigger('click')
+    await saveButton(wrapper).trigger('click')
+
+    expect(mutateAsyncMock).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="confirm-title"]').text()).toBe('Despublicar catálogo online')
+    expect(wrapper.get('[data-testid="confirm-accept"]').text()).toBe('Despublicar')
+
+    await wrapper.get('[data-testid="confirm-cancel"]').trigger('click')
+    expect(mutateAsyncMock).not.toHaveBeenCalled()
+    expect(saveStatus(wrapper).text()).toBe('Cambios sin guardar')
+  })
+
+  // ADMIN-SISTEMA-10: leaving with unsaved changes asks first (tab close gets the browser prompt).
+  it('holds the tab close while there are unsaved changes, and releases it when clean', async () => {
+    const wrapper = mountEditor()
+    const unload = () => {
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(unload()).toBe(false)
+
+    await wrapper.get('[data-testid="publish-switch"]').trigger('click')
+    expect(unload()).toBe(true)
+
+    await wrapper.get('[data-testid="discard-button"]').trigger('click')
+    expect(unload()).toBe(false)
   })
 
   it('publishing (rising edge) asks for confirmation before any PATCH', async () => {
@@ -429,6 +467,7 @@ describe('Catálogo online — save bar (S1 / S4)', () => {
     const wrapper = mountEditor()
     await wrapper.get('[data-testid="publish-switch"]').trigger('click')
     await saveButton(wrapper).trigger('click')
+    await wrapper.get('[data-testid="confirm-accept"]').trigger('click')
     await flushPromises()
     expect(toastMock.add).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'No tienes permisos para guardar cambios' }),

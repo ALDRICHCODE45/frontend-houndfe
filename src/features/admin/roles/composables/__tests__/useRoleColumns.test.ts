@@ -50,3 +50,12 @@ describe('useRoleColumns', () => {
     expect(actions.meta?.class).toEqual({ th: 'w-16', td: 'w-16 text-right' })
   })
 })
+
+// ROLES-18: «Personalizado» must not be cut to «Personaliz…».
+describe('useRoleColumns — type column width', () => {
+  it('reserves room for the whole «Personalizado» badge', () => {
+    const { columns } = useRoleColumns()
+    const type = columns.find((column) => keyOf(column) === 'type')!
+    expect(type.meta?.class).toEqual({ th: 'min-w-36', td: 'min-w-36 whitespace-nowrap' })
+  })
+})

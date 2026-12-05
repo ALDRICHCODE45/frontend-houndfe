@@ -59,8 +59,9 @@ vi.mock('@/features/auth/stores/useAuthStore', () => ({
   useAuthStore: () => authMock,
 }))
 
-const toastMock = { add: vi.fn() }
+const toastMock = vi.hoisted(() => ({ add: vi.fn() }))
 ;(globalThis as { useToast?: () => typeof toastMock }).useToast = () => toastMock
+vi.mock('@nuxt/ui/runtime/composables/useToast', () => ({ useToast: () => toastMock }))
 
 const apiMock = vi.hoisted(() => ({
   getById: vi.fn(),
@@ -813,5 +814,76 @@ describe('AdminUsersView — seller sales report entry', () => {
 
     expect(reportDrawer(wrapper).attributes('data-open')).toBe('false')
     expect(rowKebabItems(wrapper).map((item) => item.label)).toEqual(['Ver reporte de ventas'])
+  })
+})
+
+
+// ADMIN-SISTEMA-01/14: «Crear usuario» always says what happened.
+describe('AdminUsersView — create feedback', () => {
+  const creator = (wrapper: VueWrapper) =>
+    wrapper.findAllComponents({ name: 'UserUpsertSlideover' }).find((child) => child.props('mode') === 'create')!
+  const values = { name: 'Nueva Persona', email: 'nueva@test.com', password: 'secreto123', roleId: roleA }
+
+  async function openCreator(wrapper: VueWrapper) {
+    creator(wrapper).vm.$emit('update:open', true)
+    await flushPromises()
+  }
+
+  it('confirms a new user and closes the panel', async () => {
+    apiMock.create.mockResolvedValueOnce({ id: 'u-9', name: 'Nueva Persona', email: 'nueva@test.com', createdAt: new Date().toISOString() })
+    const wrapper = mountView()
+    await openCreator(wrapper)
+
+    creator(wrapper).vm.$emit('create', values)
+    await flushPromises()
+
+    expect(creator(wrapper).props('open')).toBe(false)
+    expect(toastMock.add).toHaveBeenCalledWith(expect.objectContaining({ title: 'Usuario creado', color: 'success' }))
+  })
+
+  it('keeps the panel open with a Spanish message when the email already exists (409)', async () => {
+    apiMock.create.mockRejectedValueOnce({ response: { status: 409, data: { message: 'EMAIL_ALREADY_EXISTS', error: 'Conflict' } } })
+    const wrapper = mountView()
+    await openCreator(wrapper)
+
+    creator(wrapper).vm.$emit('create', values)
+    await flushPromises()
+
+    expect(creator(wrapper).props('open')).toBe(true)
+    expect(creator(wrapper).props('errorMessage')).toBe('Ese correo ya lo usa otro usuario.')
+    expect(toastMock.add).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Usuario creado' }))
+  })
+
+  it('warns, without «Usuario creado», when the answer is an existing account', async () => {
+    apiMock.create.mockResolvedValueOnce({ id: 'u-1', name: 'Audit Cashier', email: 'nueva@test.com', createdAt: '2026-01-01T00:00:00.000Z' })
+    const wrapper = mountView()
+    await openCreator(wrapper)
+
+    creator(wrapper).vm.$emit('create', values)
+    await flushPromises()
+
+    expect(creator(wrapper).props('open')).toBe(true)
+    expect(creator(wrapper).props('errorMessage')).toContain('Ese correo ya era de «Audit Cashier»')
+    expect(toastMock.add).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Usuario creado' }))
+    expect(invalidateQueries).toHaveBeenCalled()
+  })
+
+  it('confirms saved edits', async () => {
+    mockState.data.value = [makeUser()]
+    const child = await openEditor(mountView())
+    submit(child, { name: 'Edited' })
+    await flushPromises()
+
+    expect(toastMock.add).toHaveBeenCalledWith(expect.objectContaining({ title: 'Cambios guardados', color: 'success' }))
+  })
+
+  it('shows EMAIL_ALREADY_EXISTS on edit in Spanish (ADMIN-SISTEMA-05)', async () => {
+    mockState.data.value = [makeUser()]
+    apiMock.update.mockRejectedValueOnce({ response: { status: 409, data: { message: 'EMAIL_ALREADY_EXISTS', error: 'Conflict' } } })
+    const child = await openEditor(mountView())
+    submit(child, { name: 'Edited', email: 'taken@test.com' })
+    await flushPromises()
+
+    expect(child.props('errorMessage')).toBe('Ese correo ya lo usa otro usuario.')
   })
 })

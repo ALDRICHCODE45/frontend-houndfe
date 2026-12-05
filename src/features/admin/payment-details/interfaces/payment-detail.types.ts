@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isValidClabe } from '../utils/clabe.utils'
 
 /**
  * Domain types + zod schemas for the PaymentDetail admin module (Datos bancarios).
@@ -28,7 +29,12 @@ export const CreatePaymentDetailSchema = z.object({
     .min(1, 'El beneficiario es obligatorio'),
   clabe: z
     .string({ required_error: 'La CLABE es obligatoria' })
-    .regex(/^\d{18}$/, 'La CLABE debe tener 18 dígitos'),
+    .regex(/^\d*$/, 'La CLABE solo lleva números')
+    .regex(/^\d{18}$/, 'La CLABE debe tener 18 dígitos')
+    // The bot sends this CLABE to customers: a wrong digit loses transfers (ADMIN-SISTEMA-06).
+    .refine((clabe) => !/^\d{18}$/.test(clabe) || isValidClabe(clabe), {
+      message: 'Revisa la CLABE: parece tener un dígito equivocado',
+    }),
   accountNumber: z
     .string({ required_error: 'El número de cuenta es obligatorio' })
     .regex(/^\d{10,}$/, 'El número de cuenta debe tener al menos 10 dígitos'),

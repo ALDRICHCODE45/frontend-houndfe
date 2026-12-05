@@ -15,7 +15,7 @@ describe('usePaymentDetailForm (sdd payment-details-admin S2, REQ-PD-002/003)', 
       const result = (schema.value as { safeParse: (v: unknown) => { success: boolean } }).safeParse({
         bankName: 'BBVA',
         beneficiary: 'ACME SA DE CV',
-        clabe: '012180001234567890',
+        clabe: '012180001234567899',
         accountNumber: '1234567890',
       })
       expect(result.success).toBe(true)
@@ -55,7 +55,7 @@ describe('usePaymentDetailForm (sdd payment-details-admin S2, REQ-PD-002/003)', 
     it('resetForm clears createState back to all-empty strings', () => {
       const { createState, resetForm } = usePaymentDetailForm('create')
       createState.bankName = 'BBVA'
-      createState.clabe = '012180001234567890'
+      createState.clabe = '012180001234567899'
 
       resetForm()
 
@@ -118,14 +118,14 @@ describe('usePaymentDetailForm (sdd payment-details-admin S2, REQ-PD-002/003)', 
       setValues({
         bankName: 'BBVA',
         beneficiary: 'Acme SA',
-        clabe: '012180001234567890',
+        clabe: '012180001234567899',
         accountNumber: '1234567890',
       })
 
       expect(editState).toEqual({
         bankName: 'BBVA',
         beneficiary: 'Acme SA',
-        clabe: '012180001234567890',
+        clabe: '012180001234567899',
         accountNumber: '1234567890',
       })
     })

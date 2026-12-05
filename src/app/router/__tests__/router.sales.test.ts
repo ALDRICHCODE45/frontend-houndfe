@@ -45,4 +45,14 @@ describe('sales routes', () => {
     expect(listMeta.permission).toEqual(['read', 'Sale'])
     expect(detailMeta.permission).toEqual(['read', 'Sale'])
   })
+
+  // ROLES-06: the workspace opens a draft (POST /sales/drafts needs create:Sale),
+  // so «Ver ventas» alone must land on the 403 page instead of a broken caja.
+  it('requires create sale permission on the new-sale workspace', () => {
+    const nuevaMeta = routes.find((r) => r.path === '/pos/ventas/nueva')?.meta as {
+      permission?: [string, string]
+    }
+
+    expect(nuevaMeta.permission).toEqual(['create', 'Sale'])
+  })
 })

@@ -124,3 +124,32 @@ describe('edit payload validation', () => {
     expect(useUserForm('edit').schema.safeParse({ name: 'Ana', ...fields }).success).toBe(false)
   })
 })
+
+// ROLES-17: plain Spanish instead of «ID de rol inválido» / «Email inválido».
+describe('useUserForm — plain Spanish messages', () => {
+  type Issue = { path: (string | number)[]; message: string }
+  const issuesOf = (values: Record<string, unknown>) => {
+    const { schema } = useUserForm('create')
+    const result = (schema as { safeParse: (v: unknown) => { success: boolean; error?: { issues: Issue[] } } }).safeParse(values)
+    // The form shows the first message of each field.
+    const first: Record<string, string> = {}
+    for (const issue of result.error?.issues ?? []) first[issue.path.join('.')] ??= issue.message
+    return first
+  }
+
+  it('asks to choose a role, write the name, a valid email and the password', () => {
+    expect(issuesOf({ name: '', email: '', password: '', roleId: '' })).toEqual({
+      name: 'Escribe el nombre',
+      email: 'Escribe el correo',
+      password: 'Escribe una contraseña',
+      roleId: 'Elige un rol',
+    })
+  })
+
+  it('explains a malformed email and a short password', () => {
+    expect(issuesOf({ name: 'Ana', email: 'ana@', password: 'corta', roleId: '' })).toMatchObject({
+      email: 'Escribe un correo válido, por ejemplo ana@empresa.com',
+      password: 'La contraseña debe tener al menos 8 caracteres',
+    })
+  })
+})

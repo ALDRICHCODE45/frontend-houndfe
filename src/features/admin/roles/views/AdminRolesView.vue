@@ -18,7 +18,20 @@ import RolePermissionsSlideover from '../components/RolePermissionsSlideover.vue
 import AdminMobileCard from '../../shared/components/AdminMobileCard.vue'
 import { noMatchTitleFor } from '../../shared/utils/list-state.utils'
 import { countOf } from '../../shared/utils/plural.utils'
+import { normalizeApiError } from '@/core/shared/utils/error.utils'
+import { roleDeleteDescription, roleSaveError } from '../utils/role-feedback.utils'
+import type { RoleDetail } from '../interfaces/role.types'
 import '../styles/roles-visual.css'
+
+// Nuxt UI auto-imports `useToast`.
+declare const useToast: () => {
+  add: (options: {
+    title: string
+    description?: string
+    color?: 'success' | 'error' | 'warning' | 'primary' | 'neutral'
+  }) => void
+}
+const toast = useToast()
 
 const queryClient = useQueryClient()
 const authStore = useAuthStore()
@@ -58,15 +71,21 @@ const rolesErrorMessage = 'No se pudieron cargar los roles'
 const isCreateOpen = ref(false)
 const isEditOpen = ref(false)
 const isPermissionsOpen = ref(false)
+const permissionsReadonly = ref(false)
 const selectedRole = ref<RoleTableRow | null>(null)
+// A failed save keeps the panel open and says why (ADMIN-SISTEMA-04).
+const createError = ref<{ name: string | null; form: string | null }>({ name: null, form: null })
+const editError = ref<{ name: string | null; form: string | null }>({ name: null, form: null })
+const noError = () => ({ name: null, form: null })
 const confirmState = ref({
   open: false,
+  title: 'Eliminar rol',
   description: '',
   onConfirm: () => {},
 })
 
-function openConfirm(description: string, onConfirm: () => void) {
-  confirmState.value = { open: true, description, onConfirm }
+function openConfirm(title: string, description: string, onConfirm: () => void) {
+  confirmState.value = { open: true, title, description, onConfirm }
 }
 
 function handleConfirm() {
@@ -74,11 +93,43 @@ function handleConfirm() {
   confirmState.value.open = false
 }
 
+function invalidateRoles() {
+  return queryClient.invalidateQueries({ queryKey: adminRoleQueryKeys.paginated(tenantId.value) })
+}
+
+function toTableRow(role: RoleDetail): RoleTableRow {
+  const now = new Date().toISOString()
+  return {
+    id: role.id,
+    name: role.name,
+    description: role.description ?? null,
+    isSystem: Boolean(role.isSystem),
+    permissionCount: role.permissions?.length ?? 0,
+    userCount: 0,
+    createdAt: role.createdAt ?? now,
+    updatedAt: role.updatedAt ?? now,
+  }
+}
+
+function openCreate() {
+  createError.value = noError()
+  isCreateOpen.value = true
+}
+
 const createMutation = useMutation({
   mutationFn: rolesApi.create,
-  onSuccess: async () => {
+  onSuccess: async (role: RoleDetail) => {
     isCreateOpen.value = false
-    await queryClient.invalidateQueries({ queryKey: adminRoleQueryKeys.paginated(tenantId.value) })
+    createError.value = noError()
+    // A role without permissions gives access to nothing: go straight to them (ROLES-12).
+    toast.add({ title: 'Rol creado', description: 'Ahora elige qué puede hacer este rol.', color: 'success' })
+    selectedRole.value = toTableRow(role)
+    permissionsReadonly.value = false
+    isPermissionsOpen.value = true
+    await invalidateRoles()
+  },
+  onError: (err: unknown) => {
+    createError.value = roleSaveError(err)
   },
 })
 
@@ -88,14 +139,27 @@ const editMutation = useMutation({
   onSuccess: async () => {
     isEditOpen.value = false
     selectedRole.value = null
-    await queryClient.invalidateQueries({ queryKey: adminRoleQueryKeys.paginated(tenantId.value) })
+    editError.value = noError()
+    toast.add({ title: 'Cambios guardados', color: 'success' })
+    await invalidateRoles()
+  },
+  onError: (err: unknown) => {
+    editError.value = roleSaveError(err)
   },
 })
 
 const deleteMutation = useMutation({
   mutationFn: rolesApi.remove,
   onSuccess: async () => {
-    await queryClient.invalidateQueries({ queryKey: adminRoleQueryKeys.paginated(tenantId.value) })
+    toast.add({ title: 'Rol eliminado', color: 'success' })
+    await invalidateRoles()
+  },
+  onError: (err: unknown) => {
+    toast.add({
+      title: 'No se pudo eliminar el rol',
+      description: normalizeApiError(err, 'Intenta de nuevo en un momento.').message,
+      color: 'error',
+    })
   },
 })
 
@@ -105,13 +169,21 @@ const permissionsMutation = useMutation({
   onSuccess: async () => {
     isPermissionsOpen.value = false
     selectedRole.value = null
-    await queryClient.invalidateQueries({ queryKey: adminRoleQueryKeys.paginated(tenantId.value) })
+    toast.add({ title: 'Permisos guardados', color: 'success' })
+    await invalidateRoles()
     // Role permission changes alter who is an assignable driver (ADR-5) and who
     // is an assignable notification recipient. Invalidate both user slots so the
     // delivery-route DriverPicker and RecipientSelect pick up the new permissions
     // immediately (no page refresh needed).
     await queryClient.invalidateQueries({ queryKey: usersQueryKeys.assignableDrivers() })
     await queryClient.invalidateQueries({ queryKey: usersQueryKeys.assignable() })
+  },
+  onError: (err: unknown) => {
+    toast.add({
+      title: 'No se guardaron los permisos',
+      description: normalizeApiError(err, 'Intenta de nuevo en un momento.').message,
+      color: 'error',
+    })
   },
 })
 
@@ -126,15 +198,26 @@ const isSubmitting = computed(
 const canCreateRole = computed(() => authStore.userCan('create', 'Role'))
 const canUpdateRole = computed(() => authStore.userCan('update', 'Role'))
 const canDeleteRole = computed(() => authStore.userCan('delete', 'Role'))
+// «Ver roles» promises the permissions too (ROLES-10): read-only editor.
+const canReadRole = computed(() => authStore.userCan('read', 'Role'))
 function openEdit(role: RoleTableRow) {
   if (!canUpdateRole.value) return
   selectedRole.value = role
+  editError.value = noError()
   isEditOpen.value = true
 }
 
 function openPermissions(role: RoleTableRow) {
   if (!canUpdateRole.value) return
   selectedRole.value = role
+  permissionsReadonly.value = false
+  isPermissionsOpen.value = true
+}
+
+function viewPermissions(role: RoleTableRow) {
+  if (!canReadRole.value) return
+  selectedRole.value = role
+  permissionsReadonly.value = true
   isPermissionsOpen.value = true
 }
 
@@ -146,8 +229,8 @@ async function handleDelete(role: RoleTableRow) {
     return
   }
 
-  openConfirm(`¿Quieres eliminar el rol ${role.name}?`, () => {
-    void deleteMutation.mutateAsync(role.id)
+  openConfirm('Eliminar rol', roleDeleteDescription(role), () => {
+    void deleteMutation.mutateAsync(role.id).catch(() => {})
   })
 }
 
@@ -161,7 +244,9 @@ function actionsFor(role: RoleTableRow): RowAction[] {
           { key: 'edit', label: 'Editar', icon: 'i-lucide-pencil' },
           { key: 'permissions', label: 'Permisos', icon: 'i-lucide-shield-check' },
         ]
-      : []),
+      : canReadRole.value
+        ? [{ key: 'view-permissions', label: 'Ver permisos', icon: 'i-lucide-shield' }]
+        : []),
     ...(canDeleteRole.value && !role.isSystem
       ? [{ key: 'delete', label: 'Eliminar…', icon: 'i-lucide-trash-2', destructive: true }]
       : []),
@@ -171,10 +256,13 @@ function actionsFor(role: RoleTableRow): RowAction[] {
 function handleRowAction(key: string, role: RoleTableRow) {
   if (key === 'edit') openEdit(role)
   else if (key === 'permissions') openPermissions(role)
+  else if (key === 'view-permissions') viewPermissions(role)
   else if (key === 'delete') void handleDelete(role)
 }
 
-const rowOpen = computed(() => (canUpdateRole.value ? openEdit : undefined))
+const rowOpen = computed(() =>
+  canUpdateRole.value ? openEdit : canReadRole.value ? viewPermissions : undefined,
+)
 
 const searchTerm = computed(() => globalFilter.value.trim())
 const noMatchTitle = computed(() => noMatchTitleFor(searchTerm.value))
@@ -195,7 +283,9 @@ function clearFilters() {
       v-model:open="isCreateOpen"
       mode="create"
       :loading="isSubmitting"
-      @create="createMutation.mutate"
+      :name-error="createError.name"
+      :form-error="createError.form"
+      @create="(values) => { createError = noError(); createMutation.mutate(values) }"
     />
 
     <RoleUpsertSlideover
@@ -203,18 +293,22 @@ function clearFilters() {
       mode="edit"
       :role="selectedRole"
       :loading="isSubmitting"
-      @edit="(values) => selectedRole && editMutation.mutate({ roleId: selectedRole.id, values })"
+      :name-error="editError.name"
+      :form-error="editError.form"
+      @edit="(values) => { editError = noError(); selectedRole && editMutation.mutate({ roleId: selectedRole.id, values }) }"
     />
 
     <RolePermissionsSlideover
       v-model:open="isPermissionsOpen"
       :role="selectedRole"
       :loading="isSubmitting"
+      :readonly="permissionsReadonly"
       @save="permissionsMutation.mutate"
     />
 
     <ConfirmModal
       :open="confirmState.open"
+      :title="confirmState.title"
       :description="confirmState.description"
       confirm-label="Eliminar"
       confirm-color="error"
@@ -268,8 +362,8 @@ function clearFilters() {
           class="hf-data-table"
           portal-class="hf-theme hf-ui roles-list-portal"
           pagination-portal-class="hf-theme hf-ui roles-list-portal"
-          @add="isCreateOpen = true"
-          @empty-action="isCreateOpen = true"
+          @add="openCreate"
+          @empty-action="openCreate"
           @clear-filters="clearFilters"
           @refresh="refresh"
           @reset-columns="resetLayout"
@@ -297,6 +391,15 @@ function clearFilters() {
               class="hf-row-primary text-left"
               data-testid="role-name"
               @click="openEdit(row.original)"
+            >
+              {{ row.original.name }}
+            </button>
+            <button
+              v-else-if="canReadRole"
+              type="button"
+              class="hf-row-primary text-left"
+              data-testid="role-name"
+              @click="viewPermissions(row.original)"
             >
               {{ row.original.name }}
             </button>
@@ -344,10 +447,10 @@ function clearFilters() {
               :item="row"
               :label="row.name"
               :actions="actionsFor(row)"
-              :openable="canUpdateRole"
+              :openable="canUpdateRole || canReadRole"
               portal-class="roles-list-portal"
               test-id="role-card"
-              @open="openEdit"
+              @open="(role) => (canUpdateRole ? openEdit(role) : viewPermissions(role))"
               @action="handleRowAction"
             >
               <template v-if="row.description" #secondary>{{ row.description }}</template>

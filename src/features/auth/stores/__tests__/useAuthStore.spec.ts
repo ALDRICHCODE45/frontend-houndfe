@@ -677,6 +677,41 @@ describe('useAuthStore state machine', () => {
     expect(store.tempToken).toBe('temp-token')
   })
 
+  // ROLES-08: one membership per role in the same branch lists the branch once.
+  it('lists a branch once when the user has two roles in it', async () => {
+    vi.mocked(authApi.verifyLoginOtp).mockResolvedValue({
+      requiresTenantSelection: true,
+      user,
+      tenants: [tenants[0]!, tenants[0]!, tenants[1]!],
+      tempToken: 'temp-token',
+      expiresIn: 300,
+    })
+
+    const store = useAuthStore()
+    await store.login({ email: user.email, password: 'secret' })
+    await store.verifyLoginOtp('001234')
+
+    expect(store.memberships).toEqual(tenants)
+    expect(authStorage.setMemberships).toHaveBeenLastCalledWith(tenants)
+  })
+
+  // AUTH-RRHH-17 / ROLES-08: a reload of /select-tenant still greets the person by name.
+  it('persists the user while the branch is being chosen', async () => {
+    vi.mocked(authApi.verifyLoginOtp).mockResolvedValue({
+      requiresTenantSelection: true,
+      user,
+      tenants,
+      tempToken: 'temp-token',
+      expiresIn: 300,
+    })
+
+    const store = useAuthStore()
+    await store.login({ email: user.email, password: 'secret' })
+    await store.verifyLoginOtp('001234')
+
+    expect(authStorage.setUser).toHaveBeenLastCalledWith(user)
+  })
+
   it('transitions idle -> authenticating -> needs-tenant-selection for super-admin global login', async () => {
     vi.mocked(decodeJwtClaims).mockReturnValue({
       sub: 'user-1',
@@ -1121,5 +1156,35 @@ describe('login — 403 no active tenants', () => {
 
     // authError should be null for non-403 errors
     expect(store.authError).toBeNull()
+  })
+
+  // ROLES-14 / AUTH-RRHH-14: a rate limit is not a wrong password.
+  it('says «too many attempts» on a 429 instead of blaming the credentials', async () => {
+    vi.mocked(authApi.login).mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 429'), {
+        isAxiosError: true,
+        response: { status: 429, data: { statusCode: 429, message: 'ThrottlerException: Too Many Requests' } },
+      }),
+    )
+
+    const store = useAuthStore()
+    await expect(store.login({ email: user.email, password: 'secret' })).rejects.toThrow()
+
+    expect(store.authError).toBe('Demasiados intentos. Espera un momento y vuelve a intentarlo.')
+  })
+
+  // ADMIN-SISTEMA-03: a deactivated account is told so (backend code USER_INACTIVE, RBAC.md).
+  it('says the account is deactivated when the backend answers USER_INACTIVE', async () => {
+    vi.mocked(authApi.login).mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 401'), {
+        isAxiosError: true,
+        response: { status: 401, data: { statusCode: 401, error: 'USER_INACTIVE', message: 'User account is inactive' } },
+      }),
+    )
+
+    const store = useAuthStore()
+    await expect(store.login({ email: user.email, password: 'secret' })).rejects.toThrow()
+
+    expect(store.authError).toBe('Tu cuenta está desactivada. Habla con tu administrador para reactivarla.')
   })
 })

@@ -195,12 +195,13 @@ function handleDelete(row: PaymentDetailTableRow) {
   })
 }
 
-const rowActions = computed(() =>
-  buildPaymentDetailRowActions({
+function rowActionsFor(row: PaymentDetailTableRow) {
+  return buildPaymentDetailRowActions({
     canUpdate: canUpdatePaymentDetail.value,
     canDelete: canDeletePaymentDetail.value,
-  }),
-)
+    isActive: row.isActive,
+  })
+}
 
 function handleRowAction(key: string, row: PaymentDetailTableRow) {
   if (key === 'edit') openEdit(row)
@@ -362,7 +363,7 @@ function clearFilters() {
 
           <template #actions-cell="{ row }">
             <RowActionsMenu
-              :actions="rowActions"
+              :actions="rowActionsFor(row.original)"
               :row-label="row.original.bankName"
               portal-class="payment-details-list-portal"
               @select="handleRowAction($event, row.original)"
@@ -373,7 +374,7 @@ function clearFilters() {
             <AdminMobileCard
               :item="row"
               :label="row.bankName"
-              :actions="rowActions"
+              :actions="rowActionsFor(row)"
               :openable="canUpdatePaymentDetail"
               portal-class="payment-details-list-portal"
               test-id="payment-detail-card"

@@ -30,6 +30,7 @@ import { useNotificationConfigForm } from '../composables/useNotificationConfigF
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import HfSaveBar from '@/core/shared/components/form/HfSaveBar.vue'
+import { useLeaveGuard } from '@/core/shared/composables/useLeaveGuard'
 import MasterToggle from '../components/MasterToggle.vue'
 import RecipientSelect from '../components/RecipientSelect.vue'
 import ActionModuleGroup from '../components/ActionModuleGroup.vue'
@@ -76,6 +77,8 @@ const knownRecipients = computed(() => {
 })
 const summary = computed(() => computeDeliverySummary(form.form, knownRecipients.value))
 const dirtyCount = computed(() => countFormChanges(form.form, form.pristine))
+// Leaving with unsaved changes asks first (ADMIN-SISTEMA-10).
+useLeaveGuard(() => dirtyCount.value > 0)
 
 const recipientError = computed(() => {
   if (form.fieldErrors.recipients) return form.fieldErrors.recipients

@@ -78,3 +78,17 @@ describe('buildPaymentMethodRowActions (sdd custom-payment-methods S3A, REQ-PM-0
     expect(flat).not.toContain('Eliminar')
   })
 })
+
+// ADMIN-SISTEMA-07: an inactive method is not offered «Desactivar…» again
+// (it is reactivated from «Editar» → Estado).
+describe('buildPaymentMethodRowActions — inactive method', () => {
+  it('drops Desactivar… for an inactive method', () => {
+    expect(buildPaymentMethodRowActions({ canUpdate: true, canDelete: true, isActive: false })).toEqual([])
+  })
+
+  it('keeps Desactivar… for an active method', () => {
+    expect(
+      buildPaymentMethodRowActions({ canUpdate: true, canDelete: true, isActive: true }).map((a) => a.label),
+    ).toEqual(['Editar', 'Desactivar…'])
+  })
+})

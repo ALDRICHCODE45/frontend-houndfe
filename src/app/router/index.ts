@@ -271,7 +271,8 @@ const router = createRouter({
       component: SalesView,
       meta: {
         layout: 'dashboard',
-        permission: ['read', 'Sale'] as RoutePermission,
+        // ROLES-06: the workspace opens a draft (POST /sales/drafts → create:Sale).
+        permission: ['create', 'Sale'] as RoutePermission,
       },
     },
     {

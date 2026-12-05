@@ -185,7 +185,8 @@ function openEdit(membership: MembershipTableRow) {
 
 function openRemoveConfirm(membership: MembershipTableRow) {
   openConfirm(
-    `¿Estás seguro de que deseas eliminar a ${membership.userEmail} de esta sucursal?`,
+    // Name the person, not the email (ADMIN-SISTEMA-16).
+    `${membership.userName || membership.userEmail} dejará de tener acceso a esta sucursal. Su cuenta sigue existiendo.`,
     () => removeMutation.mutate(membership.id),
   )
 }

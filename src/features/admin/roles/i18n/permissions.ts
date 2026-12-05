@@ -95,10 +95,127 @@ const SUBJECT_LABELS: Record<string, string> = {
   // ODD pos-sale-ux-redesign T4i (handoff 44 §6.1). Must stay in sync with auth.types.ts AppSubject +
   // ability.ts APP_SUBJECTS.
   SalePromotion: 'Promociones en la venta',
+  // ROLES-01: modules that reached the role editor as raw English keys. Names
+  // carry the business word («caja», «compra») so the search finds them.
+  Analytics: 'Resumen de ventas',
+  Backorder: 'Pedidos por reposición',
+  CashRegister: 'Cajas',
+  CashSession: 'Turnos de caja',
+  CashCount: 'Conteo de caja',
+  CashIn: 'Entradas de efectivo a la caja',
+  CashOut: 'Salidas de efectivo de la caja',
+  CashVerification: 'Verificación de caja',
+  CashHandover: 'Entregas de efectivo de caja',
+  CashClosing: 'Cortes de caja',
+  CashSessionAudit: 'Supervisión de cajas',
+  InventoryJournal: 'Existencias y movimientos de inventario',
+  InventoryAdjustment: 'Ajustes de inventario',
+  ProcurementSupplier: 'Proveedores',
+  ProcurementPurchaseOrder: 'Órdenes de compra',
+  ProcurementOrderConfirmation: 'Confirmación de órdenes de compra',
+  ProcurementOrderCancellation: 'Cancelación de órdenes de compra',
+  ProductEditorialDraft: 'Fichas de la tienda en línea',
+  Quotation: 'Cotizaciones',
+  SaleRefund: 'Reembolsos de ventas',
 }
 
 export function getSubjectLabel(subject: string): string {
   return SUBJECT_LABELS[subject] ?? subject
+}
+
+export interface PermissionArea {
+  id: string
+  label: string
+}
+
+/**
+ * Business areas of the role editor (ROLES-04), in the same order as the
+ * side menu: POS (split in sales, catalog, cash and shipping), Chatbot,
+ * Compras, RR.HH., Admin and Sistema. Unknown subjects go to «Otros», last.
+ */
+export const PERMISSION_AREAS: readonly PermissionArea[] = [
+  { id: 'sales', label: 'Ventas y clientes' },
+  { id: 'catalog', label: 'Productos e inventario' },
+  { id: 'cash', label: 'Caja' },
+  { id: 'shipping', label: 'Envíos y entregas' },
+  { id: 'chatbot', label: 'Chatbot' },
+  { id: 'procurement', label: 'Compras' },
+  { id: 'hr', label: 'RR.HH.' },
+  { id: 'admin', label: 'Administración' },
+  { id: 'system', label: 'Sistema' },
+  { id: 'other', label: 'Otros' },
+]
+
+const SUBJECT_AREA: Record<string, string> = {
+  Analytics: 'sales',
+  Sale: 'sales',
+  SaleComment: 'sales',
+  SaleRefund: 'sales',
+  SalePromotion: 'sales',
+  PriceOverride: 'sales',
+  Quotation: 'sales',
+  Promotion: 'sales',
+  Customer: 'sales',
+  CustomerPhone: 'sales',
+  ReceiptEvidence: 'sales',
+  Backorder: 'sales',
+  Product: 'catalog',
+  Brand: 'catalog',
+  Category: 'catalog',
+  GlobalPriceList: 'catalog',
+  SatKey: 'catalog',
+  InventoryJournal: 'catalog',
+  InventoryAdjustment: 'catalog',
+  ProductEditorialDraft: 'catalog',
+  File: 'catalog',
+  CashRegister: 'cash',
+  CashSession: 'cash',
+  CashCount: 'cash',
+  CashIn: 'cash',
+  CashOut: 'cash',
+  CashVerification: 'cash',
+  CashHandover: 'cash',
+  CashClosing: 'cash',
+  CashSessionAudit: 'cash',
+  DeliveryRoute: 'shipping',
+  DeliveryZone: 'shipping',
+  Shipment: 'shipping',
+  ShippingCharge: 'shipping',
+  ShippingSupport: 'shipping',
+  ShippingSettings: 'shipping',
+  ChatbotRequest: 'chatbot',
+  ChatbotRequestAssignment: 'chatbot',
+  ChatbotConversation: 'chatbot',
+  ChatbotEscalation: 'chatbot',
+  HumanDecision: 'chatbot',
+  ProcurementSupplier: 'procurement',
+  ProcurementPurchaseOrder: 'procurement',
+  ProcurementOrderConfirmation: 'procurement',
+  ProcurementOrderCancellation: 'procurement',
+  Employee: 'hr',
+  EmployeeDocument: 'hr',
+  EmployeeEmergencyContact: 'hr',
+  EmployeeSalary: 'hr',
+  EmployeeTimeOff: 'hr',
+  EmployeeTimeOffMedical: 'hr',
+  User: 'admin',
+  Role: 'admin',
+  Tenant: 'admin',
+  TenantMembership: 'admin',
+  PaymentDetail: 'admin',
+  PaymentMethod: 'admin',
+  NotificationConfig: 'system',
+  TenantCatalogSettings: 'system',
+  ChatbotSettings: 'system',
+  ChatbotSettingsAllBranches: 'system',
+  PosSettings: 'system',
+}
+
+export function getSubjectArea(subject: string): PermissionArea {
+  const id = SUBJECT_AREA[subject] ?? 'other'
+  return (
+    PERMISSION_AREAS.find((area) => area.id === id) ?? PERMISSION_AREAS[PERMISSION_AREAS.length - 1]!
+  )
 }
 
 interface PermissionCopy {
@@ -386,6 +503,10 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       label: 'Gestión completa de promociones',
       description: 'Crear, ver, editar y eliminar promociones sin restricciones.',
     },
+    batch_delete: {
+      label: 'Eliminar varias promociones a la vez',
+      description: 'Seleccionar varias promociones en la lista y eliminarlas juntas.',
+    },
   },
 
   File: {
@@ -427,6 +548,10 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
     manage: {
       label: 'Gestión completa de colaboradores',
       description: 'Registrar, ver, editar y desactivar colaboradores sin restricciones.',
+    },
+    batch_delete: {
+      label: 'Eliminar varios colaboradores a la vez',
+      description: 'Seleccionar varios colaboradores en la lista y eliminarlos juntos.',
     },
   },
 
@@ -816,6 +941,249 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
     },
   },
 
+  // ROLES-01 — copy for the modules that showed «Permiso del sistema para este recurso.»
+  Analytics: {
+    read: {
+      label: 'Ver el resumen de ventas',
+      description: 'Consultar el tablero con ventas, cobros y tendencias de la sucursal.',
+    },
+  },
+
+  Backorder: {
+    read: {
+      label: 'Ver pedidos por reposición',
+      description: 'Consultar los pedidos que esperan mercancía y recibir sus avisos.',
+    },
+    update: {
+      label: 'Cancelar pedidos por reposición',
+      description: 'Cancelar un pedido por reposición que está en espera o con mercancía apartada.',
+    },
+  },
+
+  CashRegister: {
+    create: {
+      label: 'Crear cajas',
+      description: 'Dar de alta una caja nueva en la sucursal.',
+    },
+    read: {
+      label: 'Ver cajas',
+      description: 'Consultar las cajas de la sucursal y si tienen un turno abierto.',
+    },
+    update: {
+      label: 'Renombrar o desactivar cajas',
+      description: 'Cambiar el nombre de una caja o desactivarla para que ya no se use.',
+    },
+  },
+
+  CashSession: {
+    create: {
+      label: 'Abrir turno de caja',
+      description: 'Abrir un turno en una caja con su fondo inicial.',
+    },
+    read: {
+      label: 'Ver turnos de caja',
+      description: 'Consultar los turnos de caja y sus movimientos.',
+    },
+  },
+
+  CashCount: {
+    create: {
+      label: 'Contar el efectivo de la caja',
+      description: 'Declarar a ciegas el efectivo contado al terminar el turno.',
+    },
+  },
+
+  CashIn: {
+    create: {
+      label: 'Registrar entradas de efectivo',
+      description: 'Registrar dinero que entra a la caja sin ser una venta, por ejemplo, para tener cambio.',
+    },
+  },
+
+  CashOut: {
+    create: {
+      label: 'Registrar salidas de efectivo',
+      description: 'Registrar dinero que sale de la caja sin ser un reembolso, por ejemplo, un gasto.',
+    },
+  },
+
+  CashVerification: {
+    create: {
+      label: 'Verificar conteos',
+      description: 'Recontar por separado el efectivo que declaró el cajero y confirmar o anotar la diferencia.',
+    },
+  },
+
+  CashHandover: {
+    create: {
+      label: 'Entregar efectivo',
+      description: 'Registrar la entrega de efectivo de la caja a otra persona, por ejemplo, al gerente.',
+    },
+    read: {
+      label: 'Ver entregas de efectivo',
+      description: 'Consultar las entregas pendientes de recibir y el fondo disponible para entregar.',
+    },
+    update: {
+      label: 'Recibir entregas de efectivo',
+      description: 'Confirmar que se recibió el efectivo que entregó otra persona.',
+    },
+  },
+
+  CashClosing: {
+    create: {
+      label: 'Hacer corte de caja',
+      description: 'Cerrar un turno de caja con su corte.',
+    },
+    read: {
+      label: 'Ver cortes',
+      description: 'Consultar los cortes de caja y el historial de cada caja.',
+    },
+  },
+
+  CashSessionAudit: {
+    read: {
+      label: 'Ver sesiones de toda la sucursal',
+      description: 'Consultar las sesiones de caja y los movimientos de cualquier cajero, no solo los propios.',
+    },
+  },
+
+  InventoryJournal: {
+    read: {
+      label: 'Ver existencias y movimientos de inventario',
+      description: 'Consultar las existencias de cada producto y el historial de entradas y salidas.',
+    },
+  },
+
+  InventoryAdjustment: {
+    create: {
+      label: 'Ajustar existencias',
+      description: 'Registrar entradas, salidas o correcciones de existencias con su motivo.',
+    },
+  },
+
+  ProcurementSupplier: {
+    create: {
+      label: 'Crear proveedores',
+      description: 'Dar de alta proveedores nuevos.',
+    },
+    read: {
+      label: 'Ver proveedores',
+      description: 'Consultar el listado y los datos de los proveedores.',
+    },
+    update: {
+      label: 'Editar, archivar y reactivar proveedores',
+      description: 'Cambiar los datos de un proveedor, archivarlo o volver a activarlo.',
+    },
+    delete: {
+      label: 'Eliminar proveedores',
+      description: 'Borrar un proveedor de forma definitiva.',
+    },
+  },
+
+  ProcurementPurchaseOrder: {
+    create: {
+      label: 'Crear órdenes de compra',
+      description: 'Armar borradores de órdenes de compra para los proveedores.',
+    },
+    read: {
+      label: 'Ver órdenes de compra',
+      description: 'Consultar el listado y el detalle de las órdenes de compra.',
+    },
+    update: {
+      label: 'Editar órdenes de compra',
+      description: 'Cambiar los productos, cantidades y costos de una orden en borrador.',
+    },
+    delete: {
+      label: 'Descartar órdenes de compra',
+      description: 'Eliminar una orden de compra que sigue en borrador.',
+    },
+  },
+
+  ProcurementOrderConfirmation: {
+    create: {
+      label: 'Confirmar órdenes de compra',
+      description: 'Confirmar una orden de compra para pedirla al proveedor. Después ya no se puede editar.',
+    },
+  },
+
+  ProcurementOrderCancellation: {
+    create: {
+      label: 'Cancelar órdenes de compra',
+      description: 'Cancelar una orden de compra ya confirmada.',
+    },
+  },
+
+  ProductEditorialDraft: {
+    read: {
+      label: 'Ver fichas de la tienda en línea',
+      description: 'Consultar el texto, las fotos y los datos del producto que ven los clientes en la tienda en línea.',
+    },
+    update: {
+      label: 'Editar fichas de la tienda en línea',
+      description: 'Cambiar el borrador de la ficha del producto para la tienda en línea.',
+    },
+    publish: {
+      label: 'Publicar fichas en la tienda en línea',
+      description: 'Publicar el borrador de la ficha para que lo vean los clientes.',
+    },
+  },
+
+  Quotation: {
+    create: {
+      label: 'Crear cotizaciones',
+      description: 'Abrir cotizaciones nuevas para clientes.',
+    },
+    read: {
+      label: 'Ver cotizaciones',
+      description: 'Consultar el listado y el detalle de las cotizaciones.',
+    },
+    update: {
+      label: 'Editar cotizaciones',
+      description: 'Cambiar el cliente, la lista de precios y los productos de una cotización.',
+    },
+    delete: {
+      label: 'Cancelar o eliminar cotizaciones',
+      description: 'Cancelar una cotización o eliminar un borrador.',
+    },
+  },
+
+  SaleRefund: {
+    read: {
+      label: 'Ver reembolsos pendientes',
+      description: 'Consultar el dinero que se debe devolver a clientes por ventas canceladas.',
+    },
+    update: {
+      label: 'Liquidar reembolsos',
+      description: 'Registrar que se devolvió el dinero al cliente.',
+    },
+  },
+
+  DeliveryZone: {
+    read: {
+      label: 'Ver zonas de entrega',
+      description: 'Consultar las zonas de reparto por código postal y lo que cuesta cada una.',
+    },
+    manage: {
+      label: 'Gestionar zonas de entrega',
+      description: 'Crear, editar y desactivar zonas de reparto por código postal.',
+    },
+    validate: {
+      label: 'Validar códigos postales sin zona',
+      description: 'Aprobar o rechazar los códigos postales que piden entrega y todavía no tienen zona.',
+    },
+  },
+
+  ShippingSettings: {
+    read: {
+      label: 'Ver configuración de envíos',
+      description: 'Consultar las cajas estándar y la dirección de origen de los envíos.',
+    },
+    update: {
+      label: 'Editar configuración de envíos',
+      description: 'Cambiar las cajas estándar y la dirección de origen de los envíos.',
+    },
+  },
+
   SalePromotion: {
     delete: {
       label: 'Quitar promociones automáticas de una venta',
@@ -832,6 +1200,10 @@ const ACTION_FALLBACK_LABELS: Record<string, string> = {
   update: 'Editar',
   delete: 'Eliminar',
   manage: 'Gestión completa',
+  batch_delete: 'Eliminar varios',
+  validate: 'Validar',
+  publish: 'Publicar',
+  export: 'Exportar',
 }
 
 export function getPermissionLabel(subject: string, action: string): string {

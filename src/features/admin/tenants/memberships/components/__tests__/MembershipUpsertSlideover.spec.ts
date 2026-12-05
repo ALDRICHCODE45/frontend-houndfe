@@ -430,3 +430,33 @@ describe('MembershipUpsertSlideover', () => {
     })
   })
 })
+
+// ADMIN-SISTEMA-02: an empty «Rol» list explains why nobody can be added.
+describe('MembershipUpsertSlideover — branch without roles', () => {
+  const mountCreate = () =>
+    shallowMount(MembershipUpsertSlideover, { props: { mode: 'create', tenantId: 'tenant-1', open: true } })
+
+  it('explains that the branch has no roles yet', () => {
+    const vm = mountCreate().vm as unknown as { noRolesMessage: string | null }
+    expect(vm.noRolesMessage).toBe(
+      'Esta sucursal todavía no tiene roles, así que aún no se le pueden agregar miembros. Primero hay que crearle sus roles.',
+    )
+  })
+
+  it('says nothing while roles load or when there are roles', () => {
+    mockUseTenantRolesQuery.mockReturnValueOnce({
+      roles: ref([{ id: 'r-1', name: 'Cajero' }] as TenantRole[]),
+      isLoading: ref(false),
+      isError: ref(false),
+    })
+    expect((mountCreate().vm as unknown as { noRolesMessage: string | null }).noRolesMessage).toBeNull()
+
+    mockUseTenantRolesQuery.mockReturnValueOnce({
+      roles: ref([] as TenantRole[]),
+      isLoading: ref(true),
+      isError: ref(false),
+    })
+    expect((mountCreate().vm as unknown as { noRolesMessage: string | null }).noRolesMessage).toBeNull()
+  })
+})
+

@@ -130,3 +130,18 @@ describe('buildPaymentDetailRowActions (sdd payment-details-admin S2, REQ-PD-007
     expect(labels).not.toContain('Activar')
   })
 })
+
+// ADMIN-SISTEMA-07: an inactive account is not offered «Desactivar…» again.
+describe('buildPaymentDetailRowActions — inactive account', () => {
+  it('drops Desactivar… for an inactive account (Editar alone would repeat the row click)', () => {
+    expect(
+      buildPaymentDetailRowActions({ canUpdate: true, canDelete: true, isActive: false }).map((a) => a.label),
+    ).toEqual([])
+  })
+
+  it('keeps Desactivar… for an active account', () => {
+    expect(
+      buildPaymentDetailRowActions({ canUpdate: true, canDelete: true, isActive: true }).map((a) => a.label),
+    ).toEqual(['Editar', 'Desactivar…'])
+  })
+})

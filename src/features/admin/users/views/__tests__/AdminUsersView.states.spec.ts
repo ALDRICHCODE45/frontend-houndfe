@@ -227,9 +227,15 @@ describe('AdminUsersView states — row menu', () => {
     return Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent?.trim())
   }
 
-  it('lists Editar, Ver reporte de ventas and Eliminar… last', async () => {
+  // ADMIN-SISTEMA-03: the action says what it does (it deactivates, never deletes).
+  it('lists Editar, Ver reporte de ventas and Desactivar… last', async () => {
     tableState.data.value = [makeUser()]
-    expect(await openMenu(mountView())).toEqual(['Editar', 'Ver reporte de ventas', 'Eliminar…'])
+    expect(await openMenu(mountView())).toEqual(['Editar', 'Ver reporte de ventas', 'Desactivar…'])
+  })
+
+  it('does not offer Desactivar… again for an inactive user', async () => {
+    tableState.data.value = [makeUser({ isActive: false })]
+    expect(await openMenu(mountView())).toEqual(['Editar', 'Ver reporte de ventas'])
   })
 
   it('shows no ⋮ when update is the only permission (it would only repeat the row click)', () => {

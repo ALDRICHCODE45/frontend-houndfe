@@ -416,4 +416,17 @@ describe('AdminTenantMembersView - permission guards', () => {
     })
     expect(rowActionLabels(wrapper)).toEqual(['Eliminar miembro…'])
   })
+
+  // ADMIN-SISTEMA-16: the confirmation names the person, not the email.
+  it('names the member in the remove confirmation', async () => {
+    const wrapper = await mountWithPermissions({ read: true, update: true, delete: true })
+    const vm = wrapper.vm as unknown as {
+      openRemoveConfirm: (m: Record<string, unknown>) => void
+      confirmState: { description: string }
+    }
+    vm.openRemoveConfirm({ id: 'm-1', userName: 'Audit Admin Cajero', userEmail: 'cajero@test.com' })
+    expect(vm.confirmState.description).toBe(
+      'Audit Admin Cajero dejará de tener acceso a esta sucursal. Su cuenta sigue existiendo.',
+    )
+  })
 })
