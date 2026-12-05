@@ -10,6 +10,7 @@ import { cashApi } from '../../api/cash.api'
 vi.mock('../../api/cash.api', () => ({
   cashApi: {
     getCustody: vi.fn(),
+    listReceivedHandovers: vi.fn(),
     receiveHandover: vi.fn(),
     listRegisters: vi.fn(),
     listSessions: vi.fn(),
@@ -70,6 +71,9 @@ beforeEach(() => {
   auth.permissionCodes = ['read:CashHandover', 'update:CashHandover']
   vi.mocked(cashApi.getCustody).mockResolvedValue(custody as never)
   vi.mocked(cashApi.receiveHandover).mockResolvedValue({ ...item, receivedAt: 'now' } as never)
+  vi.mocked(cashApi.listReceivedHandovers).mockResolvedValue(
+    { items: [], page: 1, limit: 10, total: 0 } as never,
+  )
 })
 async function settle() {
   await flushPromises()
@@ -300,5 +304,83 @@ describe('cash reception · four states (S10)', () => {
 
     expect(cashApi.getCustody).toHaveBeenCalledTimes(1)
     expect(wrapper.find('[data-testid="cash-custody-error"]').exists()).toBe(false)
+  })
+})
+
+describe('cash reception · received history (CAJA-14)', () => {
+  const RECEIVED = {
+    id: 'received-1',
+    sessionId: 'session-old',
+    kind: 'WITHDRAWAL',
+    declaredCents: 66350,
+    receivedCents: 66350,
+    differenceCents: 0,
+    senderUserId: 'cashier',
+    senderDisplayName: 'Audit Cajero',
+    sourceRegisterId: 'register',
+    sourceRegisterName: 'Audit Caja A',
+    declaredAt: '2026-12-05T20:00:00.000Z',
+    receivedAt: '2026-12-05T20:05:00.000Z',
+    notes: null,
+    receiptNotes: null,
+  }
+
+  it('shows the handovers already received, read from GET /cash-handovers/received', async () => {
+    vi.mocked(cashApi.listReceivedHandovers).mockResolvedValue(
+      { items: [RECEIVED], page: 1, limit: 10, total: 1 } as never,
+    )
+    const wrapper = renderIntegrated()
+    await settle()
+
+    expect(cashApi.listReceivedHandovers).toHaveBeenCalledWith({ page: 1, limit: 10 })
+    const row = wrapper.get('[data-testid="cash-received-row"]')
+    expect(row.text()).toContain('Audit Cajero')
+    expect(row.text()).toContain('$663.50')
+  })
+
+  it('never reads the received history without read:CashHandover', async () => {
+    auth.permissionCodes = ['update:CashHandover']
+    const wrapper = renderIntegrated()
+    await settle()
+
+    expect(cashApi.listReceivedHandovers).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="cash-received"]').exists()).toBe(false)
+  })
+
+  it('after a receipt says what was received and from whom, and reads the history again', async () => {
+    vi.mocked(cashApi.getCustody).mockResolvedValue({
+      ...custody,
+      pendingHandovers: {
+        ...custody.pendingHandovers,
+        items: [{ ...item, senderDisplayName: 'Audit Cajero', sourceRegisterName: 'Audit Caja A' }],
+      },
+    } as never)
+    vi.mocked(cashApi.receiveHandover).mockResolvedValue(
+      { ...item, receivedCents: 66350, receivedAt: 'now' } as never,
+    )
+    const wrapper = render()
+    await settle()
+    const readsBefore = vi.mocked(cashApi.listReceivedHandovers).mock.calls.length
+
+    wrapper.getComponent(CashCustodyDiscovery).vm.$emit('receive', { id: 'handover', receivedCents: 66350 })
+    await settle()
+
+    expect(wrapper.get('[data-testid="cash-reception-success"]').text()).toBe(
+      'Recibiste $663.50 de Audit Cajero (Audit Caja A).',
+    )
+    expect(vi.mocked(cashApi.listReceivedHandovers).mock.calls.length).toBeGreaterThan(readsBefore)
+  })
+
+  it('the receipt confirmation omits the names it does not have', async () => {
+    vi.mocked(cashApi.receiveHandover).mockResolvedValue(
+      { ...item, receivedCents: 100, receivedAt: 'now' } as never,
+    )
+    const wrapper = render()
+    await settle()
+
+    wrapper.getComponent(CashCustodyDiscovery).vm.$emit('receive', { id: 'handover', receivedCents: 100 })
+    await settle()
+
+    expect(wrapper.get('[data-testid="cash-reception-success"]').text()).toBe('Recibiste $1.00.')
   })
 })

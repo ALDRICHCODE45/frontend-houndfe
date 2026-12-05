@@ -20,6 +20,12 @@
  *   3. LAST ENTRY (S9, owner L8). While blind, after a cash in/out the cashier
  *      sees only the confirmation of that last entry — built from the POST
  *      response the view hands in as `lastMovement` — never a list or a total.
+ *
+ *   4. SALE (handoff 53, CAJA-11). A movement of a sale shows the full folio
+ *      (`saleFolio ?? «Venta sin folio»`), linked by `saleId` — never `sourceId`,
+ *      which is a payment/settlement id — to `/pos/ventas/:id` only with
+ *      `read:Sale` (`canOpenSales`); otherwise plain text. Manual movements and
+ *      older payloads without the keys show nothing.
  */
 import { computed, ref } from 'vue'
 import AppDataTable from '@/core/shared/components/DataTable/AppDataTable.vue'
@@ -31,6 +37,7 @@ import { pesosToCents } from '../utils/cash-input'
 import { blindSafeDetail, isCashSessionWritable } from '../composables/cashRules'
 import type { CashMovementKind, CashSessionDetail } from '../interfaces/cash.types'
 import { CASH_SESSION_STATUS_LABELS } from '../utils/cash-status'
+import { saleFolioLabel } from '../closing/closingView'
 
 type CashMovement = CashSessionDetail['movements'][number]
 
@@ -57,6 +64,8 @@ const props = withDefaults(
     error?: boolean
     /** S9: confirmation of the last entry recorded here; never a list. */
     lastMovement?: CashLastMovement | null
+    /** `read:Sale`: the sale folio links to `/pos/ventas/:id`. */
+    canOpenSales?: boolean
   }>(),
   {
     detail: null,
@@ -68,6 +77,7 @@ const props = withDefaults(
     loading: false,
     error: false,
     lastMovement: null,
+    canOpenSales: false,
   },
 )
 
@@ -128,6 +138,14 @@ const emptyState = {
 }
 
 const movementLabel = (movement: CashMovement) => MOVEMENT_LABELS[movement.kind]
+
+/** The sale a movement belongs to, or `null` (manual / unattributed / older backend). */
+function movementSale(movement: CashMovement): { id: string | null; label: string } | null {
+  const id = movement.saleId?.trim() || null
+  if (!id && !movement.saleFolio?.trim()) return null
+  return { id, label: saleFolioLabel(movement.saleFolio) }
+}
+const saleRoute = (saleId: string) => ({ name: 'pos-sale-detail', params: { id: saleId } })
 
 const safeDetail = computed(() => blindSafeDetail(props.detail))
 const session = computed(() => safeDetail.value?.session ?? null)
@@ -284,6 +302,20 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
               :data-testid="`cash-movement-${row.original.id}`"
               >{{ movementLabel(row.original) }}</span
             >
+            <span
+              v-if="movementSale(row.original)"
+              class="movement-sale hf-row-secondary"
+              :data-testid="`cash-movement-sale-${row.original.id}`"
+            >
+              <RouterLink
+                v-if="canOpenSales && movementSale(row.original)?.id"
+                :to="saleRoute(movementSale(row.original)!.id!)"
+                class="movement-sale-link"
+                :aria-label="`Ver venta ${movementSale(row.original)!.label}`"
+                >{{ movementSale(row.original)!.label }}</RouterLink
+              >
+              <template v-else>{{ movementSale(row.original)!.label }}</template>
+            </span>
           </template>
           <template #time-cell="{ row }">
             <time
@@ -311,6 +343,20 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
                   formatCentsMXN(row.deltaCents)
                 }}</span>
               </div>
+              <span
+                v-if="movementSale(row)"
+                class="movement-sale hf-row-secondary"
+                :data-testid="`cash-movement-sale-${row.id}`"
+              >
+                <RouterLink
+                  v-if="canOpenSales && movementSale(row)?.id"
+                  :to="saleRoute(movementSale(row)!.id!)"
+                  class="movement-sale-link"
+                  :aria-label="`Ver venta ${movementSale(row)!.label}`"
+                  >{{ movementSale(row)!.label }}</RouterLink
+                >
+                <template v-else>{{ movementSale(row)!.label }}</template>
+              </span>
               <span v-if="row.reason" class="hf-row-secondary movement-history-reason">{{
                 row.reason
               }}</span>
@@ -419,6 +465,22 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
 </template>
 
 <style scoped>
+.movement-sale {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.movement-sale-link {
+  min-height: 24px;
+  color: var(--hf-heading);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.movement-sale-link:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
 .movement-history-reason {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

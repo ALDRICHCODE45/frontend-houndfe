@@ -9,12 +9,17 @@
  * filter without options is hidden. A row opens the detail (`open`).
  */
 import { computed, ref, useId, watch } from 'vue'
-import { CalendarDate } from '@internationalized/date'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import type { CashClosingListParams } from '../interfaces/cash.types'
 import { cashErrorInfo } from '../composables/cashErrorCopy'
-import { closingDateRange, closingDifferenceLabel, displayClosingFolio } from './closingView'
+import {
+  closingDateRange,
+  closingDifferenceLabel,
+  displayClosingFolio,
+  fromCalendarDate,
+  toCalendarDate,
+} from './closingView'
 import { useCashClosingsList } from './useCashClosing'
 
 const props = withDefaults(
@@ -64,19 +69,6 @@ const cashierModel = computed({
     cashierUserId.value = value === ALL ? '' : value
   },
 })
-
-/** `AAAA-MM-DD` ↔ calendar date (never a JS Date, so no timezone drift). */
-function toCalendarDate(value: string): CalendarDate | undefined {
-  const [year, month, day] = value.split('-').map(Number)
-  return year && month && day ? new CalendarDate(year, month, day) : undefined
-}
-
-function fromCalendarDate(value: unknown): string {
-  if (!value || typeof value !== 'object') return ''
-  const { year, month, day } = value as { year?: number; month?: number; day?: number }
-  if (!year || !month || !day) return ''
-  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-}
 
 const hasFilters = computed(
   () => Boolean(registerId.value || cashierUserId.value || fromDate.value || toDate.value),

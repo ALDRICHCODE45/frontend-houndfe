@@ -9,7 +9,7 @@
 // Ownership is enforced from the caller identity, and a non-owner never gets the
 // command forms.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount } from '@vue/test-utils'
+import { enableAutoUnmount, RouterLinkStub } from '@vue/test-utils'
 import { ref } from 'vue'
 import { mountWithUApp } from '@/test/mountWithUApp'
 import CashMovementsPanel from '../CashMovementsPanel.vue'
@@ -549,5 +549,59 @@ describe('CashMovementsPanel · blind window last-entry confirmation (S9)', () =
     })
     expect(wrapper.find('[data-testid="cash-movement-last"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="cash-movements-history-hidden"]').exists()).toBe(true)
+  })
+})
+
+describe('CashMovementsPanel · sale of each movement (CAJA-11)', () => {
+  const SALE_PAYMENT = {
+    ...ONE_MOVEMENT,
+    id: 'm-sale',
+    kind: 'SALE_PAYMENT',
+    sourceType: 'PAYMENT',
+    sourceId: 'payment-1',
+    reason: null,
+    saleId: 'sale-1',
+    saleFolio: 'A-202612-000011',
+  }
+  const base = { currentUserId: 'cashier-1' }
+  const stubs = { global: { stubs: { RouterLink: RouterLinkStub } } }
+
+  it('shows the full sale folio linked to the sale detail by saleId (never sourceId)', () => {
+    const detail = makeDetail({ movements: [SALE_PAYMENT] })
+    const wrapper = mountWithUApp(CashMovementsPanel, { props: { ...base, detail, canOpenSales: true }, ...stubs })
+    const link = wrapper.getComponent(RouterLinkStub)
+    expect(link.props('to')).toEqual({ name: 'pos-sale-detail', params: { id: 'sale-1' } })
+    expect(link.text()).toContain('A-202612-000011')
+  })
+
+  it('a sale without folio still links by saleId and says «Venta sin folio»', () => {
+    const detail = makeDetail({ movements: [{ ...SALE_PAYMENT, saleFolio: null }] })
+    const wrapper = mountWithUApp(CashMovementsPanel, { props: { ...base, detail, canOpenSales: true }, ...stubs })
+    const link = wrapper.getComponent(RouterLinkStub)
+    expect(link.props('to')).toEqual({ name: 'pos-sale-detail', params: { id: 'sale-1' } })
+    expect(link.text()).toContain('Venta sin folio')
+  })
+
+  it('without read:Sale the folio is plain text, never a link', () => {
+    const detail = makeDetail({ movements: [SALE_PAYMENT] })
+    const wrapper = mountWithUApp(CashMovementsPanel, { props: { ...base, detail, canOpenSales: false }, ...stubs })
+    expect(wrapper.findAllComponents(RouterLinkStub)).toHaveLength(0)
+    expect(wrapper.get('[data-testid="cash-movement-sale-m-sale"]').text()).toContain('A-202612-000011')
+  })
+
+  it('manual movements (and old payloads without the keys) show no sale', () => {
+    const detail = makeDetail({ movements: [{ ...ONE_MOVEMENT, saleId: null, saleFolio: null }, { ...ONE_MOVEMENT, id: 'm-old' }] })
+    const wrapper = mountWithUApp(CashMovementsPanel, { props: { ...base, detail, canOpenSales: true }, ...stubs })
+    expect(wrapper.findAllComponents(RouterLinkStub)).toHaveLength(0)
+    expect(wrapper.find('[data-testid^="cash-movement-sale-"]').exists()).toBe(false)
+  })
+
+  it('mobile cards carry the folio link too', () => {
+    isMobile.value = true
+    const detail = makeDetail({ movements: [SALE_PAYMENT] })
+    const wrapper = mountWithUApp(CashMovementsPanel, { props: { ...base, detail, canOpenSales: true }, ...stubs })
+    const card = wrapper.get('[data-testid="mobile-cards-list"] article')
+    expect(card.findComponent(RouterLinkStub).props('to')).toEqual({ name: 'pos-sale-detail', params: { id: 'sale-1' } })
+    expect(card.text()).toContain('A-202612-000011')
   })
 })

@@ -209,10 +209,19 @@ interface CashMovement {
   channelKey: string
   channelLabel: string
   sourceType: CashMovementSourceType
+  /** Payment / settlement / random id depending on `sourceType`: never a sale id (handoff 53). */
   sourceId: string
   actorUserId: string
   reason: string | null
   occurredAt: string
+  /**
+   * Sale this movement belongs to (handoff 53, CAJA-11). `null` for manual
+   * movements and for the change of a customer «Cobrar todo»; absent on an
+   * older backend. Link with `saleId`.
+   */
+  saleId?: string | null
+  /** May be `null` even with `saleId` (a sale without folio): print «Venta sin folio». */
+  saleFolio?: string | null
 }
 
 // ─── Comparisons (declare normal/fallback union) ─────────────────────────────
@@ -419,6 +428,48 @@ export interface CashSessionDetail {
   requiredChannels?: CashChannelIdentity[]
 }
 
+// ─── Received handovers (handoff 53, CAJA-14) ───────────────────────────────────
+
+/** `GET /cash-handovers/received` item: a handover the caller already received. */
+export interface CashReceivedHandover {
+  id: string
+  sessionId: string
+  kind: CashHandoverKind
+  declaredCents: number
+  receivedCents: number
+  /** received − declared. */
+  differenceCents: number
+  senderUserId: string
+  senderDisplayName: string | null
+  sourceRegisterId: string | null
+  sourceRegisterName: string | null
+  declaredAt: string
+  receivedAt: string
+  /** Sender note. */
+  notes: string | null
+  /** Receiver note. */
+  receiptNotes: string | null
+}
+
+/**
+ * Recipient-scoped by the JWT (no receiver/tenant key). `from` inclusive / `to`
+ * exclusive over `receivedAt`, ISO with an explicit offset.
+ */
+export interface CashReceivedHandoverListParams {
+  page?: number
+  limit?: number
+  kind?: CashHandoverKind
+  from?: string
+  to?: string
+}
+
+export interface CashReceivedHandoverListResponse {
+  items: CashReceivedHandover[]
+  page: number
+  limit: number
+  total: number
+}
+
 // ─── Handover recipients (handoff 25 §1) ─────────────────────────────────────
 
 /** `GET /cash-handovers/recipients?kind=` item: pick by name and role, send `userId`. */
@@ -465,6 +516,39 @@ export interface CashClosingHandover {
   receivedAt: string | null
 }
 
+/** One noted declaration revision frozen with the corte (handoff 53, CAJA-08). */
+export interface CashClosingDeclarationNote {
+  revision: number
+  notes: string
+  actorUserId: string
+  actorName: string | null
+  createdAt: string
+}
+
+/** One sale with movements in the session (handoff 53, CAJA-11). Positive cents except `cashNetCents`. */
+export interface CashClosingSale {
+  saleId: string
+  saleFolio: string | null
+  paymentsCents: number
+  changeCents: number
+  refundsCents: number
+  /** Net effect on the drawer: cash payments − change − cash refunds. */
+  cashNetCents: number
+  firstOccurredAt: string
+}
+
+/** One manual CASH_IN / CASH_OUT frozen with the corte (handoff 53, CAJA-11). */
+export interface CashClosingManualMovement {
+  movementId: string
+  kind: 'CASH_IN' | 'CASH_OUT'
+  /** Negative for CASH_OUT. */
+  deltaCents: number
+  reason: string | null
+  actorUserId: string
+  actorName: string | null
+  occurredAt: string
+}
+
 /**
  * Frozen snapshot (never recomputed). `expectedCents` / `declaredCents` /
  * `verifiedCents` and `comparison` are PHYSICAL CASH totals only.
@@ -497,10 +581,23 @@ export interface CashClosingSnapshot {
   cashierName: string | null
   verifierName: string | null
   closedByName: string | null
+  /** The LATEST declaration note only (kept for old readers). */
   declarationNotes: string | null
+  /**
+   * Every noted declaration revision, oldest first (handoff 53). Absent on
+   * cortes closed before it: fall back to `declarationNotes`.
+   */
+  declarationNoteHistory?: CashClosingDeclarationNote[] | null
   verificationNotes: string | null
   comparison: CashComparisonNormal
   closingNotes: string | null
+  /**
+   * Sales of the session by first movement time (handoff 53). Absent (or null)
+   * on older cortes — absent ≠ empty: hide the block, never «sin ventas».
+   */
+  sales?: CashClosingSale[] | null
+  /** Manual entries/exits, oldest first (handoff 53). Absent on older cortes. */
+  manualMovements?: CashClosingManualMovement[] | null
 }
 
 /** `POST /cash-sessions/:id/close` (201) and `GET /cash-closings/:id`. */

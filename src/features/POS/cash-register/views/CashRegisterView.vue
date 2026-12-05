@@ -1124,6 +1124,7 @@ function viewClosing() {
               :current-user-id="access.currentUserId.value"
               :can-cash-in="access.canCashIn.value"
               :can-cash-out="access.canCashOut.value"
+              :can-open-sales="access.canReadSales.value"
               :submitting="
                 commands.activeCommand.value === 'cashIn' ||
                 commands.activeCommand.value === 'cashOut'
