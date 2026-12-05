@@ -325,3 +325,34 @@ describe('ManagerApprovalDialog — locked while sending', () => {
     expect(modal.props('close')).toBe(true)
   })
 })
+
+// D9 / VENTAS-06 (backend handoff 52 §2): a $0.00 charge needs a manager. The same dialog opens
+// without price details, says why and re-sends the charge body with `reason` + `approval`.
+describe('ManagerApprovalDialog — a $0.00 sale (D9)', () => {
+  it('explains the $0.00 sale and re-sends the charge body with the reason and the approval', async () => {
+    vi.mocked(loadApprovers).mockResolvedValue({ approvers: APPROVERS, source: 'approvers' })
+    const send = vi.fn().mockResolvedValue({ ok: true })
+    const wrapper = mount(ManagerApprovalDialog, {
+      props: { open: true, zeroTotal: true, body: { method: 'cash', amountCents: 0 }, send },
+      global: { stubs },
+      attachTo: document.body,
+    })
+    mounted.push(wrapper)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Cobrar una venta en $0.00 necesita la autorización de un gerente.')
+    expect(wrapper.get('[data-testid="approval-summary"]').text()).toContain('Total a cobrar')
+    expect(wrapper.get('[data-testid="approval-summary"]').text()).toContain('$0.00')
+    expect(wrapper.text()).not.toContain('Baja')
+
+    await reasonInput(wrapper).setValue('Cortesía por reclamo')
+    await fillAndConfirm(wrapper)
+
+    expect(send).toHaveBeenCalledWith({
+      method: 'cash',
+      amountCents: 0,
+      reason: 'Cortesía por reclamo',
+      approval: { approverUserId: 'u-ana', pin: expect.any(String) },
+    })
+  })
+})

@@ -417,6 +417,31 @@ describe('OrderWorkspace — quote problems', () => {
     expect(problem.text()).toContain('peso, largo')
   })
 
+  // ENVIOS-02: own route blocked by missing packaging data — a manager captures the package right
+  // there with «Cambiar paquete» (the quote route takes the same package override for every method).
+  it('offers «Cambiar paquete» to a manager when the own-route quote lacks packaging data', async () => {
+    const wrapper = mountWorkspace(
+      makeOrder({
+        method: 'OWN_ROUTE',
+        fulfillment: { ...carrierFulfillment, deliveryMethod: 'OWN_ROUTE' as const },
+        quoteStatus: 'error',
+        quoteError: {
+          status: 422,
+          code: 'PACKAGING_DATA_MISSING',
+          details: { items: [{ productId: 'p2', variantId: null, name: 'Arena aglomerante 10 kg', missing: ['weight'] }] },
+          aborted: false,
+        },
+        quoteErrorMessage: 'Faltan datos de empaque',
+      }),
+      { canAdjustCharge: true },
+    )
+
+    await wrapper.get('[data-testid="order-quote-change-package"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="order-package"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Cambiar paquete')
+  })
+
   it('SALE_HAS_NO_ITEMS and the 503 have their own message and Reintentar', async () => {
     const order = makeOrder({
       method: 'CARRIER',

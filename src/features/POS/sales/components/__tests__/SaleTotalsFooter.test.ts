@@ -384,3 +384,49 @@ describe('SaleTotalsFooter — T4a pay bar', () => {
     expect(without.find('kbd').exists()).toBe(false)
   })
 })
+
+// D9 (owner, VENTAS-06): «Vender a $0.00: bloquearlo, salvo con autorización de gerente». A line
+// whose price is $0.00 (a product or variant without price) is announced; a manual price set
+// through «Cambiar precio» and a promotion reward line are not.
+describe('SaleTotalsFooter — no sale at $0.00 (D9)', () => {
+  function zeroLine(overrides: Record<string, unknown> = {}) {
+    return {
+      id: 'item-0',
+      productId: 'prod-0',
+      variantId: 'var-0',
+      productName: 'Arnés Acolchado para Paseo',
+      variantName: 'Chico',
+      quantity: 1,
+      unitPriceCents: 0,
+      unitPriceCurrency: 'MXN' as const,
+      ...overrides,
+    }
+  }
+
+  // Backend handoff 52 §2: the server gates a $0.00 TOTAL with a manager PIN at the charge, so the
+  // cart announces the line without price and «Cobrar» stays available.
+  it('names the line without price and keeps «Cobrar» available', () => {
+    const base = makeSale()
+    const wrapper = mountFooter(makeSale({ items: [...base.items, zeroLine()], ...TOTALS }))
+
+    expect(chargeButton(wrapper).attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('[data-testid="zero-price-block"]').text()).toBe(
+      'Arnés Acolchado para Paseo · Chico no tiene precio ($0.00). Cambia su precio o quítalo; vender en $0.00 pide autorización de un gerente.',
+    )
+  })
+
+  it('does not block a manual price or a promotion reward line at $0.00', () => {
+    const wrapper = mountFooter(
+      makeSale({
+        items: [
+          zeroLine({ id: 'a', priceSource: 'custom', customPriceCents: 0 }),
+          zeroLine({ id: 'b', rewardKind: 'buy_x_get_y' }),
+        ],
+        ...TOTALS,
+      }),
+    )
+
+    expect(wrapper.find('[data-testid="zero-price-block"]').exists()).toBe(false)
+    expect(chargeButton(wrapper).attributes('disabled')).toBeUndefined()
+  })
+})

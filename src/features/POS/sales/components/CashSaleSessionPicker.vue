@@ -92,6 +92,7 @@ function clear() {
         <USelect
           :model-value="selectValue"
           data-testid="cash-session-select"
+          class="w-full"
           :items="selectItems"
           :disabled="isFetching"
           :ui="portalClass ? { content: portalClass } : undefined"

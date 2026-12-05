@@ -297,6 +297,12 @@ function charge() {
   sheetOpen.value = false
   emit('charge')
 }
+// ENVIOS-02: a failed own-route quote never reads «Calculando…»; the workspace notice says why.
+const pendingChargeText = computed(() => {
+  if (props.order.method === 'CARRIER') return 'Elige una tarifa para ver el cobro del envío.'
+  if (props.order.quoteError) return 'No se pudo calcular el cargo del reparto. Revisa el aviso del pedido.'
+  return 'Calculando el cargo del reparto…'
+})
 </script>
 
 <template>
@@ -554,7 +560,7 @@ function charge() {
             </template>
           </template>
           <p v-else class="sales-pos-order__muted">
-            {{ method === 'CARRIER' ? 'Elige una tarifa para ver el cobro del envío.' : 'Calculando el cargo del reparto…' }}
+            {{ pendingChargeText }}
           </p>
           <p v-if="order.chargeError && !adjustOpen" class="sales-pos-order__error" role="alert" data-testid="order-charge-error">
             {{ order.chargeError }}

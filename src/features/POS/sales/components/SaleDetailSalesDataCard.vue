@@ -8,11 +8,16 @@ import { formatAddress } from '@/core/shared/utils/formatAddress'
 import SaleAddressSourceNotice from '@/core/shared/components/SaleAddressSourceNotice.vue'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
 
-const props = defineProps<{
-  sale: SaleDetail
-  /** A cancelled sale is read-only: the seller cannot change (422 SALE_CANCELED). */
-  locked?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    sale: SaleDetail
+    /** A cancelled sale is read-only: the seller cannot change (422 SALE_CANCELED). */
+    locked?: boolean
+    /** ROLES-07: `update:Sale`; without it the seller is shown but not offered to change. */
+    canAssignSeller?: boolean
+  }>(),
+  { locked: false, canAssignSeller: true },
+)
 const emit = defineEmits<{
   'assign-seller': []
   /** odd quotation-sale-conversion T3: open the quotation this sale came from. */
@@ -26,6 +31,11 @@ const emit = defineEmits<{
 const priceLists = ref<GlobalPriceList[]>([])
 const priceListsLoading = ref(true)
 onMounted(async () => {
+  // CLIENTES-07: the detail names its list; the lists are read only for older payloads.
+  if (props.sale.priceList) {
+    priceListsLoading.value = false
+    return
+  }
   try {
     priceLists.value = await productApi.getGlobalPriceLists()
   } catch {
@@ -36,6 +46,7 @@ onMounted(async () => {
 })
 
 const priceListName = computed<string>(() => {
+  if (props.sale.priceList) return props.sale.priceList.name
   const id = props.sale.globalPriceListId
   if (!id) return 'PUBLICO'
   if (priceListsLoading.value) return '...'
@@ -53,6 +64,9 @@ const uniquePaymentMethods = computed<string[]>(() => {
   }
   return ordered
 })
+
+// S3 (owner): a pay-in-store hold (bot order) says how it will be paid while nothing is paid yet.
+const isInStoreHold = computed(() => props.sale.hold?.paymentIntent === 'IN_STORE')
 
 // The sale's own address (sale-time snapshot), never the customer's live one.
 const shippingAddressText = computed(() =>
@@ -88,7 +102,7 @@ function openQuotation(quotationId: string) {
           <span v-else class="text-(--hf-muted)">Sin asignar</span>
           <span v-if="locked" class="sale-detail-fact-note" data-testid="seller-locked">La venta está cancelada.</span>
           <UButton
-            v-else
+            v-else-if="canAssignSeller"
             variant="link"
             color="neutral"
             size="sm"
@@ -132,7 +146,10 @@ function openQuotation(quotationId: string) {
       </div>
       <div class="sm:col-span-2" data-testid="reflow-payment-methods">
         <dt class="sale-detail-fact-label">Métodos de pago</dt>
-        <dd v-if="uniquePaymentMethods.length === 0" class="sale-detail-fact-value text-(--hf-muted)">—</dd>
+        <dd v-if="uniquePaymentMethods.length === 0 && isInStoreHold" class="sale-detail-fact-value">
+          Pagar en tienda (apartado)
+        </dd>
+        <dd v-else-if="uniquePaymentMethods.length === 0" class="sale-detail-fact-value text-(--hf-muted)">—</dd>
         <dd v-else class="sale-detail-fact-value">{{ uniquePaymentMethods.join(' · ') }}</dd>
       </div>
     </dl>

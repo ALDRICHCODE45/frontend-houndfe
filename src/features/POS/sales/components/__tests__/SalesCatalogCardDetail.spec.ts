@@ -182,6 +182,39 @@ describe('S12 — v0 catalog card in Venta', () => {
     expect(stock.attributes('data-sales-pos-stock')).toBe('low')
   })
 
+  // VENTAS-05: a sold-out product looks unavailable instead of «Solo 0 disponibles» + «Agregar».
+  it('shows a sold-out product as «Agotado» and does not offer to add it', async () => {
+    const wrapper = mountCard({ ...simple, stock: { quantity: 0, minQuantity: 5 } })
+
+    expect(wrapper.get('[data-testid="card-stock-line"]').text()).toBe('Agotado')
+    const add = wrapper.get('[data-testid="add-action"]')
+    expect(add.text()).toBe('Agotado')
+    expect(add.attributes('disabled')).toBeDefined()
+    await add.trigger('click')
+    expect(wrapper.emitted('select')).toBeUndefined()
+  })
+
+  // VENTAS-22: «Solo 1 disponibles» → singular.
+  it('says «Solo 1 disponible» for the last unit', () => {
+    const wrapper = mountCard({ ...simple, stock: { quantity: 1, minQuantity: 5 } })
+
+    expect(wrapper.get('[data-testid="card-stock-line"]').text()).toBe('Solo 1 disponible')
+  })
+
+  // VENTAS-06 / D9: a $0.00 price is a product without price, never «$0.00» or «Desde $0.00».
+  it('reads «Sin precio» for a $0.00 product and ignores $0.00 variants in «Desde»', () => {
+    const zero = { priceCents: 0, priceDecimal: 0, priceListName: 'PUBLICO' }
+    expect(mountCard({ ...simple, price: zero }).get('.sales-pos-product-price').text()).toBe('Sin precio')
+
+    const variants = withVariants.variants.map((variant) => ({ ...variant, price: zero }))
+    expect(mountCard({ ...withVariants, variants }).get('.sales-pos-product-price').text()).toBe('Sin precio')
+
+    const mixed = [{ ...withVariants.variants[0]!, price: zero }, withVariants.variants[1]!]
+    expect(mountCard({ ...withVariants, variants: mixed }).get('.sales-pos-product-price').text()).toBe(
+      'Desde $130.00',
+    )
+  })
+
   it('keeps the previous whole-card select when not opted in (quotations)', async () => {
     const wrapper = mountCard(simple, false)
 

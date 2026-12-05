@@ -402,6 +402,8 @@ export interface SaleDetail {
   // confirmed. Null means PUBLICO (the system default). Optional so
   // pre-existing fixtures that omit the field still type-check.
   globalPriceListId?: string | null
+  /** CLIENTES-07 (handoff 52 §4): the list the sale was priced with (default list when none). */
+  priceList?: { id: string; name: string } | null
   // T20 (handoff 06, «Cancelled sale detail»): null / [] on a confirmed sale.
   // `parseSaleDetail` always fills them; optional so older fixtures type-check.
   canceledAt?: string | null

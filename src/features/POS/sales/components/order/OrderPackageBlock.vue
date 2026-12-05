@@ -53,6 +53,9 @@ function startEdit() {
   open.value = true
 }
 
+// ENVIOS-02: the quote problem's «Cambiar paquete» opens this form directly.
+defineExpose({ startEdit })
+
 function onFormEscape(event: KeyboardEvent) {
   if (event.defaultPrevented) return
   event.stopPropagation()

@@ -233,7 +233,8 @@ describe('SalesListView states — data', () => {
     const wrapper = mountList()
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="sale-link-sale-1"]').text()).toBe('#12')
+    // VENTAS-08 / S3: the full folio identifies the sale across months.
+    expect(wrapper.get('[data-testid="sale-link-sale-1"]').text()).toBe('A-202605-000012')
     expect(wrapper.get('[data-testid="sale-customer"]').text()).toBe('Ada Lovelace')
     expect(wrapper.get('[data-testid="sale-payment-status"]').attributes('data-tone')).toBe('warning')
     expect(wrapper.get('[data-testid="sale-delivery-status"]').attributes('data-tone')).toBe('danger')
@@ -266,7 +267,7 @@ describe('SalesListView states — data', () => {
     expect(cards).toHaveLength(1)
     expect(wrapper.find('table').exists()).toBe(false)
     const card = cards[0]!
-    expect(card.get('[data-testid="mobile-card-primary"]').text()).toBe('#12')
+    expect(card.get('[data-testid="mobile-card-primary"]').text()).toBe('A-202605-000012')
     expect(card.get('[data-testid="mobile-card-secondary"]').text()).toContain('Ada Lovelace')
     expect(card.get('[data-testid="mobile-card-status"] [data-testid="sale-payment-status"]').attributes('data-tone')).toBe('warning')
     expect(card.find('[data-testid="mobile-card-status"] [data-testid="sale-delivery-status"]').exists()).toBe(true)

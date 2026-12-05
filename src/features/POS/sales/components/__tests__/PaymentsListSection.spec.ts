@@ -56,6 +56,45 @@ describe('PaymentsListSection', () => {
     expect(document.querySelector('[data-testid="payments-count"]')?.textContent).toBe('3')
   })
 
+  // VENTAS-14: «Efectivo $500.00» read as if $500 were charged on a $321.20 sale. The row shows what
+  // was charged and, below, what was received and the change.
+  it('shows the charged cash and the received amount with its change (change on the sale)', async () => {
+    mountSection({
+      payments: [
+        makePayment({ paymentId: 'pay-1', method: 'CASH', amountCents: 50000, tenderedCents: 50000, changeCents: 0, reference: null }),
+      ],
+      changeDueCents: 17880,
+    })
+    await flushPromises()
+
+    expect(document.querySelector('[data-testid="payment-amount-pay-1"]')?.textContent?.trim()).toBe('$321.20')
+    expect(document.querySelector('[data-testid="payment-tendered-pay-1"]')?.textContent?.trim()).toBe(
+      'Recibido $500.00 · Cambio $178.80',
+    )
+  })
+
+  it('reads the change of the payment itself when the backend sends it', async () => {
+    mountSection({
+      payments: [
+        makePayment({ paymentId: 'pay-1', method: 'CASH', amountCents: 32120, tenderedCents: 50000, changeCents: 17880, reference: null }),
+      ],
+      changeDueCents: 17880,
+    })
+    await flushPromises()
+
+    expect(document.querySelector('[data-testid="payment-amount-pay-1"]')?.textContent?.trim()).toBe('$321.20')
+    expect(document.querySelector('[data-testid="payment-tendered-pay-1"]')?.textContent?.trim()).toBe(
+      'Recibido $500.00 · Cambio $178.80',
+    )
+  })
+
+  it('shows no received line for an exact payment', async () => {
+    mountSection({ payments: [makePayment({ paymentId: 'pay-1' })], changeDueCents: 0 })
+    await flushPromises()
+
+    expect(document.querySelector('[data-testid="payment-tendered-pay-1"]')).toBeNull()
+  })
+
   it('shows the edit button for non-CASH rows', async () => {
     mountSection({
       payments: [makePayment({ paymentId: 'pay-1', method: 'CARD_DEBIT' })],

@@ -19,6 +19,7 @@ import {
 import { normalizeReferenceInput } from '../utils/paymentEntries.utils'
 import { useSalePaymentMethods } from '../composables/useSalePaymentMethods'
 import { useCashSaleSession } from '@/features/POS/cash-register/composables/useCashSaleSession'
+import { useCashAccess } from '@/features/POS/cash-register/composables/useCashAccess'
 import CashSaleSessionPicker from './CashSaleSessionPicker.vue'
 import { useCashRegisterNames } from '../composables/useCashRegisterNames'
 import HfMoneyInput from '@/core/shared/components/form/HfMoneyInput.vue'
@@ -79,6 +80,11 @@ const props = defineProps<{
   // charge action again. An unchanged retry leaves the nonce untouched, so the
   // current logical-attempt key is reused.
   requoteAcceptSignal?: number
+  /**
+   * Backend handoff 52 §2: the parent bumps it after a 422 charge error; the sheet mints a NEW
+   * idempotency key and keeps every entry, so the corrected retry is a new request.
+   */
+  freshKeySignal?: number
   /**
    * Teleport boundary marker (Venta passes the sales entry portal). Forwarded to
    * the slideover content root, to the shared DateFieldPopover and to the owned
@@ -181,13 +187,28 @@ const ORDER_PAYMENT_HINTS: Record<DeliveryMethod, string> = {
 }
 const orderPaymentHint = computed(() => (props.orderMethod ? ORDER_PAYMENT_HINTS[props.orderMethod] : null))
 
-// T6/S3: the optional explicit Caja session link. The composable owns the
-// eligible own/OPEN rows and the selected id; the charge payload carries the
-// id only when the cashier made an explicit selection. Nothing here auto-selects
-// a session, and a stale/invalid selection is blocked (never silently unbound).
+// T6/S3: the optional Caja session link. The composable owns the eligible own/OPEN rows and the
+// selected id; the charge payload carries the id only while a session is selected. D12 (owner,
+// VENTAS-01 / CAJA-12): when the user has exactly ONE open register it is preselected once per
+// sheet, so counter cash lands in their till; several registers stay an explicit choice, and a
+// stale/invalid selection is blocked (never silently unbound).
 const cashSaleSession = useCashSaleSession()
+const cashAccess = useCashAccess()
+const CAJA_PATH = '/pos/caja'
 // Names each till in the picker («Caja Principal · abierta 9:12»), never by raw session id.
 const cashRegisterNames = useCashRegisterNames()
+// Once per opened sheet / charged sale: after the preselection (or the cashier's own choice to
+// charge without a till) the sheet never re-binds behind the cashier's back.
+let ownSessionPreselectDone = false
+function preselectOwnSession(): void {
+  if (!props.open || ownSessionPreselectDone || needsBindingDecision.value) return
+  if (!cashSaleSession.canReadSessions.value || cashSaleSession.isFetching.value) return
+  if (cashSaleSession.selectedId.value !== null) return
+  const sessions = cashSaleSession.availableSessions.value
+  if (sessions.length !== 1) return
+  ownSessionPreselectDone = true
+  cashSaleSession.selectSession(sessions[0]!.id)
+}
 const paidSumCents = computed(() => {
   return entries.value.reduce(
     (sum, entry) => sum + Math.max(0, entry.amountCents ?? 0),
@@ -219,6 +240,27 @@ const cashTenderedCents = computed(() =>
     .reduce((sum, entry) => sum + Math.max(0, entry.amountCents ?? 0), 0),
 )
 const changeExceedsCash = computed(() => changeDueCents.value > cashTenderedCents.value)
+// D12: cash that will not enter any till is announced next to the confirm (visible on 390 px too).
+const cashSessionsSettled = computed(
+  () =>
+    cashSaleSession.canReadSessions.value &&
+    !cashSaleSession.isFetching.value &&
+    !cashSaleSession.isError.value,
+)
+const cashSessionMissing = computed(
+  () =>
+    hasCashPayment.value &&
+    cashSessionsSettled.value &&
+    cashSaleSession.availableSessions.value.length === 0,
+)
+const cashSessionUnbound = computed(
+  () =>
+    hasCashPayment.value &&
+    cashSessionsSettled.value &&
+    cashSaleSession.availableSessions.value.length > 0 &&
+    cashSaleSession.selectedId.value === null &&
+    !needsBindingDecision.value,
+)
 // Without cash there is no change: paying more than the total by card, transfer or
 // another method is refused by the backend (422 PAYMENT_AMOUNT_INVALID); block it here.
 const nonCashExceedsTotal = computed(
@@ -349,11 +391,13 @@ watch(
     // every modal open so a stale ON state from a prior session cannot
     // leak into the next charge.
     delivery.value = false
-    // T6/S3: a reopened modal starts unbound; the cashier must re-select the
-    // Caja session explicitly. The composable would also drop the selection on
-    // any identity change. Any invalidated-binding marker is reset too.
+    // T6/S3: a reopened modal starts unbound, then D12 preselects the user's only open
+    // register again. The composable would also drop the selection on any identity change.
+    // Any invalidated-binding marker is reset too.
     cashSaleSession.clearSelection()
     needsBindingDecision.value = false
+    ownSessionPreselectDone = false
+    preselectOwnSession()
   },
   { immediate: true },
 )
@@ -365,7 +409,19 @@ watch(
   () => {
     cashSaleSession.clearSelection()
     needsBindingDecision.value = false
+    ownSessionPreselectDone = false
+    preselectOwnSession()
   },
+)
+
+// D12: the open registers arrive after the sheet opens; preselect as soon as they settle.
+watch(
+  [
+    () => cashSaleSession.availableSessions.value,
+    () => cashSaleSession.isFetching.value,
+    () => cashSaleSession.canReadSessions.value,
+  ],
+  () => preselectOwnSession(),
 )
 
 // Collapses the optional due-date field and clears any half-entered value.
@@ -451,7 +507,13 @@ function validate(): boolean {
 }
 
 function buildPayload(): ChargeSalePayload {
-  const payments = normalizeEntries()
+  let payments = normalizeEntries()
+  // D9 (handoff 52 §2): a $0.00 total is charged with the chosen method at $0.00 (the manager
+  // approval is added by the sale screen), never with an empty payment list.
+  const firstEntry = entries.value[0]
+  if (payments.length === 0 && props.totalCents === 0 && firstEntry) {
+    payments = [{ ...toWireEntry(firstEntry), amountCents: 0 }]
+  }
   const dueDate = dueDateInput.value || undefined
   // pos-sale-delivery S2 (CAP-DLV-1, design §2/Q4): single source of truth
   // for the delivery patch. `{}` when off → key absent → legacy charges
@@ -580,6 +642,8 @@ watch(
 let explicitOptOut = false
 
 function onSelectSession(id: string | null): void {
+  // Any choice of the cashier (a till or «sin caja») ends the one-time preselection.
+  ownSessionPreselectDone = true
   explicitOptOut = true
   cashSaleSession.selectSession(id)
   explicitOptOut = false
@@ -650,7 +714,7 @@ watch(
 // again. Ignored while the modal is closed so the open watcher stays the
 // single source of the initial key.
 watch(
-  () => props.requoteAcceptSignal,
+  () => [props.requoteAcceptSignal, props.freshKeySignal],
   () => {
     if (!props.open) return
     idempotencyKey.value = newIdempotencyKey()
@@ -684,9 +748,11 @@ const slideoverUi = computed(() => ({
               <p class="text-xs text-muted">Selecciona los métodos de pago</p>
             </div>
             <UButton
+              data-testid="payment-close"
               color="neutral"
               variant="ghost"
               icon="i-lucide-x"
+              aria-label="Cerrar cobro"
               :disabled="isSubmitting"
               @click="emit('update:open', false)"
             />
@@ -783,6 +849,7 @@ const slideoverUi = computed(() => ({
                     color="error"
                     variant="ghost"
                     icon="i-lucide-trash-2"
+                    :aria-label="`Quitar ${entryDisplays[index]?.label ?? 'método'}`"
                     :disabled="isSubmitting"
                     @click="removeEntry(index)"
                   />
@@ -838,8 +905,7 @@ const slideoverUi = computed(() => ({
               @update:page="cashSaleSession.setPage($event)"
             />
             <p class="text-xs text-muted">
-              Vincula el cobro a una sesión de caja abierta propia. Si no eliges ninguna, el cobro
-              queda sin vincular.
+              El efectivo entra a la caja elegida y se cuenta en su corte.
             </p>
           </section>
 
@@ -930,7 +996,7 @@ const slideoverUi = computed(() => ({
             />
 
             <p v-if="!hasShippingAddress" data-testid="delivery-hint" class="text-xs text-warning">
-              asigna cliente y dirección primero
+              {{ hasCustomer ? 'Elige una dirección de entrega del cliente.' : 'Asigna un cliente con dirección para entregar a domicilio.' }}
             </p>
 
             <div v-if="!hasShippingAddress">
@@ -942,7 +1008,7 @@ const slideoverUi = computed(() => ({
                 :disabled="isSubmitting"
                 @click="emit('request-assign-customer')"
               >
-                Asignar cliente
+                {{ hasCustomer ? 'Elegir dirección' : 'Asignar cliente' }}
               </UButton>
             </div>
           </section>
@@ -971,13 +1037,44 @@ const slideoverUi = computed(() => ({
             </p>
           </div>
 
+          <div
+            v-if="cashSessionMissing"
+            data-testid="cash-session-missing-warning"
+            data-tone="warning"
+            role="alert"
+            class="hf-pay-panel space-y-2 text-sm"
+          >
+            <p class="font-semibold text-(--hf-warning)">
+              No tienes una caja abierta: este efectivo no entrará a ningún corte.
+            </p>
+            <UButton
+              v-if="cashAccess.canOpenSession.value"
+              data-testid="cash-session-open-caja"
+              :to="CAJA_PATH"
+              color="neutral"
+              variant="soft"
+              size="sm"
+              icon="i-lucide-wallet"
+            >
+              Ir a Caja
+            </UButton>
+          </div>
+          <p
+            v-else-if="cashSessionUnbound"
+            data-testid="cash-session-unbound-warning"
+            data-tone="warning"
+            role="alert"
+            class="hf-pay-panel text-sm text-(--hf-warning)"
+          >
+            Este efectivo no entrará a ninguna caja. Elige tu caja en «Sesión de caja».
+          </p>
+
           <UAlert
             v-if="(isPartial || entries.length === 0) && !hasCustomer"
             color="warning"
             variant="soft"
             icon="i-lucide-info"
             title="Asigna un cliente para registrar una venta con deuda"
-            description="Asigna un cliente para registrar una venta con deuda"
           >
             <template #actions>
               <UButton

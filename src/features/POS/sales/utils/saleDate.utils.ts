@@ -17,7 +17,8 @@ export function formatSaleDate(iso: string): string {
     return `Ayer a las ${format(date, 'HH:mm', { locale: es })}`
   }
 
-  return format(date, 'dd/MM/yyyy HH:mm:ss', { locale: es })
+  // VENTAS-24: one format across the sale screens, without seconds.
+  return format(date, 'dd/MM/yyyy HH:mm', { locale: es })
 }
 
 /**

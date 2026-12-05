@@ -64,8 +64,9 @@ function clearFilters() {
 // Real catalog count already exposed by the composable — the title row never
 // invents a prototype literal or a second query. With a filter it reads
 // «14 de 103 productos» (board 06 #4) and is announced.
+// VENTAS-21: a typed search narrows the catalog too («1 de 103 productos»).
 const productCountLabel = computed(() =>
-  filtersActive.value
+  filtersActive.value || hasQuery.value
     ? `${resultCount.value} de ${countLabel(totalUnfiltered.value)}`
     : countLabel(totalUnfiltered.value),
 )

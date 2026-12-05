@@ -13,6 +13,10 @@ export interface SalePaymentUxAction {
 export const NON_CASH_EXCEEDS_TOTAL_MESSAGE =
   'Lo pagado con tarjeta, transferencia u otro método no puede superar el total. Ajusta los montos.'
 
+/** VENTAS-04: a debt with a down payment needs cash in it (backend 422 PAYMENT_AMOUNT_INSUFFICIENT). */
+export const DEBT_NEEDS_CASH_MESSAGE =
+  'Para dejar deuda, el anticipo debe incluir efectivo. Con tarjeta o transferencia cobra el total.'
+
 export const CHANGE_EXCEEDS_CASH_MESSAGE =
   'El cambio no puede ser mayor que el efectivo entregado. Ajusta los montos.'
 
@@ -31,7 +35,7 @@ const ERROR_ACTIONS: Record<ChargeDomainErrorCode, SalePaymentUxAction> = {
   },
   PAYMENT_AMOUNT_INSUFFICIENT: {
     type: 'inline',
-    message: 'Agrega un pago en efectivo o ajusta los montos para cubrir el total',
+    message: DEBT_NEEDS_CASH_MESSAGE,
   },
   PAYMENT_METHOD_NOT_SUPPORTED: {
     type: 'inline',

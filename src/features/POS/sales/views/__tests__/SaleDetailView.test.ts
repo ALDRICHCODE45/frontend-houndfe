@@ -293,7 +293,7 @@ describe('SaleDetailView', () => {
     })
 
     expect(wrapper.get('[data-testid="sale-detail-layout"]')).toBeTruthy()
-    expect(wrapper.text()).toContain('Venta #12')
+    expect(wrapper.text()).toContain('Venta A-202605-000012')
     // All four tab panels are mounted (unmount-on-hide=false) inside the
     // UTabs body — items, totals, timeline, comment-input coexist in the DOM.
     expect(wrapper.find('[data-testid="items"]').exists()).toBe(true)
@@ -521,7 +521,7 @@ describe('SaleDetailView', () => {
     })
 
     const badges = wrapper.findAll('[data-testid="badge"]')
-    expect(badges[1]?.text()).toBe('Impaga')
+    expect(badges[1]?.text()).toBe('Parcial')
   })
 
   it('renders payment badge with correct label for CREDIT status', () => {
@@ -722,6 +722,25 @@ describe('SaleDetailView', () => {
       expect(call.slice(0, 2)).toEqual(['sale-1', 'receipt-ticket'])
       expect(Object.keys(call[2] ?? {})).toEqual(['signal'])
       expect(JSON.stringify(call[2])).not.toContain('Bruno')
+    })
+
+    // VENTAS-24: the fallback download is named after the folio («recibo-A-202605-000012.pdf»), not
+    // the raw `attachment; filename=…` header text.
+    it('names the fallback download after the folio', async () => {
+      vi.mocked(saleApi.getPdfBlob).mockResolvedValue(new Blob(['%PDF'], { type: 'application/pdf' }))
+      windowOpenSpy.mockReturnValue(null)
+      const downloads: string[] = []
+      const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+        downloads.push(this.download)
+      })
+
+      const wrapper = mountWithDropdown({ ...defaultSale, status: 'CONFIRMED' as const })
+      triggerPreviewPdf(wrapper, 'Recibo ticket')
+      await nextTick()
+      await nextTick()
+
+      expect(downloads).toEqual([`recibo-${defaultSale.folio}.pdf`])
+      clickSpy.mockRestore()
     })
 
     it('shows an info toast with download fallback when window.open returns null (popup blocked)', async () => {

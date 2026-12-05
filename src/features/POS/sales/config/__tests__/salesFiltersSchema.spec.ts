@@ -51,7 +51,8 @@ describe('salesFiltersSchema — deliveryStatus filter options', () => {
       (opt) => opt.value === SALE_DELIVERY_STATUS.DELIVERED,
     )
 
-    expect(pendingOption?.label).toBe('Pendiente')
+    // VENTAS-07: the filter uses the badge word («No entregada»).
+    expect(pendingOption?.label).toBe('No entregada')
     expect(deliveredOption?.label).toBe('Entregada')
   })
 
@@ -125,5 +126,32 @@ describe('salesFiltersSchema — toggle chips', () => {
     ])
     expect(usesToggleChips(schema.byId.customerId!)).toBe(false)
     expect(usesToggleChips(schema.byId.cashierUserId!)).toBe(false)
+  })
+})
+
+// VENTAS-08: a bare number searches only the current month and the field waits for Enter; the
+// placeholder says both, with the full folio as the example.
+describe('folio filter placeholder (VENTAS-08)', () => {
+  it('shows the full folio, the current-month number and the Enter key', () => {
+    const schema = createSalesFiltersSchema({
+      customerOptions: [],
+      customerLoading: false,
+      cashierOptions: [],
+      cashierLoading: false,
+    })
+    const folio = schema.fields.find((field) => field.id === 'folio') as { placeholder?: string }
+    expect(folio.placeholder).toBe('A-202612-000015 o 15 (este mes) y Enter')
+  })
+})
+
+// VENTAS-10: drafts are not sales of the history (their rows were empty and opened «No encontramos
+// la venta»), so the status filter offers only confirmed and cancelled sales.
+describe('status filter (VENTAS-10)', () => {
+  it('offers Confirmada and Cancelada, never Borrador', () => {
+    const schema = createSalesFiltersSchema(baseSources)
+    const status = schema.fields.find((field) => field.id === 'status') as {
+      options: { value: string; label: string }[]
+    }
+    expect(status.options.map((option) => option.label)).toEqual(['Confirmada', 'Cancelada'])
   })
 })

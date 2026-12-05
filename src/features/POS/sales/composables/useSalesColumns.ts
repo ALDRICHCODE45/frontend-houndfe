@@ -34,7 +34,8 @@ export function useSalesColumns() {
     { accessorKey: 'customer', header: createSimpleHeader('Cliente'), enableSorting: false, meta: { primary: true } },
     { accessorKey: 'paymentStatus', header: createSimpleHeader('Pago'), enableSorting: false },
     // 152px: the longest delivery badge («No entregada») would otherwise end in an ellipsis.
-    { accessorKey: 'deliveryStatus', header: createSimpleHeader('Productos'), enableSorting: false, size: 152 },
+    // VENTAS-26: the column shows the delivery state («Entregada / No entregada»), like the «Entrega» filter.
+    { accessorKey: 'deliveryStatus', header: createSimpleHeader('Entrega'), enableSorting: false, size: 152 },
     { id: 'paymentMethods', accessorKey: 'paymentMethods', header: createSimpleHeader('Método'), enableSorting: false },
     { accessorKey: 'totalCents', header: 'Total', enableSorting: true, meta: { class: { th: 'text-right', td: 'text-right' } } },
     { accessorKey: 'debtCents', header: 'Deuda', enableSorting: true, meta: { class: { th: 'text-right', td: 'text-right' } } },

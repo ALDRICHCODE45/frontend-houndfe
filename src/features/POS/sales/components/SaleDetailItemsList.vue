@@ -25,6 +25,8 @@ const itemsView = computed(() =>
     const priceOverridden =
       ['price_list', 'custom'].includes(item.priceSource ?? '') &&
       item.originalPriceCents != null &&
+      // VENTAS-13: a $0.00 list price (sent for some manual prices) is unknown, never struck.
+      item.originalPriceCents > 0 &&
       item.originalPriceCents !== item.unitPriceCents
 
     const hasLineDiscount = item.discountType != null && item.prePriceCentsBeforeDiscount != null
@@ -36,6 +38,12 @@ const itemsView = computed(() =>
     }
   }),
 )
+// VENTAS-27: «productos · unidades», the words of the sale screen (never «artículos»).
+const countText = computed(() => {
+  const lines = props.items.length
+  const units = props.items.reduce((sum, item) => sum + item.quantity, 0)
+  return `${lines} ${lines === 1 ? 'producto' : 'productos'} · ${units} ${units === 1 ? 'unidad' : 'unidades'}`
+})
 </script>
 
 <template>
@@ -43,7 +51,7 @@ const itemsView = computed(() =>
   <HfSectionCard title="Productos">
     <template #meta>
       <span class="hf-figure" data-testid="items-count">
-        {{ items.length }} {{ items.length === 1 ? 'artículo' : 'artículos' }}
+        {{ countText }}
       </span>
     </template>
     <ul v-if="mobile" class="divide-y divide-(--hf-border)" data-testid="items-compact">

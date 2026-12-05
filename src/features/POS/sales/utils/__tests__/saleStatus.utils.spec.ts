@@ -105,7 +105,8 @@ describe('saleStatus.utils — delivery badge map', () => {
     // PARTIAL/CREDIT vs PENDING/SHIPPED/DELIVERED) and live behind separate
     // getters.
     expect(paymentStatusBadgeMap.PAID).toEqual({ label: 'Pagada', color: 'success' })
-    expect(paymentStatusBadgeMap.PARTIAL).toEqual({ label: 'Impaga', color: 'warning' })
+    // D10 (owner): «“Parcial” en todos lados» — the badge says the same word as the filter.
+    expect(paymentStatusBadgeMap.PARTIAL).toEqual({ label: 'Parcial', color: 'warning' })
     expect(paymentStatusBadgeMap.CREDIT).toEqual({ label: 'Deuda', color: 'error' })
     expect(getPaymentStatusBadge('SOMETHING_ELSE')).toEqual({
       label: 'Desconocido',
@@ -153,7 +154,7 @@ describe('saleStatus.utils — canceled sale row badges', () => {
 
   it('keeps the payment and delivery badges and the debt of a confirmed sale', () => {
     expect(salePaymentBadge(confirmed)).toEqual({ label: 'Pagada', tone: 'success', ariaPrefix: 'Pago:' })
-    expect(saleDeliveryBadge(confirmed)).toEqual({ label: 'No entregada', tone: 'danger', ariaPrefix: 'Productos:' })
+    expect(saleDeliveryBadge(confirmed)).toEqual({ label: 'No entregada', tone: 'danger', ariaPrefix: 'Entrega:' })
     expect(saleOpenDebtCents(confirmed)).toBe(5000)
   })
 

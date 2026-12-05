@@ -6,8 +6,8 @@
 //   - It lives INSIDE the existing action dropdown (mobile-safe) instead of a
 //     wide header button, and the trigger carries an honest accessible label
 //     now that the menu holds non-PDF actions.
-//   - Confirmation uses ConfirmModal with destructive Spanish copy and an
-//     error-colored confirm button.
+//   - Confirmation uses SaleCancelDialog, which asks the reason (VENTAS-11) and
+//     says what stays as a pending refund; the view forwards the chosen reason.
 //   - Success closes the modal; failure keeps it open so the user can recover.
 //   - Existing receipt PDF behavior/permissions are preserved.
 //
@@ -215,12 +215,32 @@ function confirmModalStub() {
   }
 }
 
+function cancelDialogStub() {
+  return {
+    name: 'SaleCancelDialog',
+    props: ['open', 'paidCents', 'loading'],
+    emits: ['update:open', 'confirm'],
+    template: `
+      <div
+        data-testid="cancel-dialog"
+        :data-open="open ? 'true' : 'false'"
+        :data-paid="paidCents"
+        :data-loading="loading ? 'true' : 'false'"
+      >
+        <button data-testid="cancel-dialog-confirm" @click="$emit('confirm', 'ORDER_ERROR')">confirm</button>
+        <button data-testid="cancel-dialog-dismiss" @click="$emit('update:open', false)">dismiss</button>
+      </div>
+    `,
+  }
+}
+
 function mountView(status: TestStatus = 'CONFIRMED') {
   mockSaleDetail.value = { ...defaultSale, status }
   return mountWithUApp(SaleDetailView, {
     global: {
       stubs: {
         ConfirmModal: confirmModalStub(),
+        SaleCancelDialog: cancelDialogStub(),
         DebtPaymentModal: { template: '<div />' },
         AssignSellerSlideover: { template: '<div />' },
         SaleDetailItemsList: { template: '<div />' },
@@ -295,6 +315,14 @@ describe('SaleDetailView cancellation (PCA-3)', () => {
     expect(findAction(wrapper, 'Cancelar venta…')).toBeUndefined()
   })
 
+  // ROLES-07: «Asignar vendedor» needs update:Sale (the seller PUT answers 403 otherwise).
+  it('hides «Asignar vendedor» without update:Sale', () => {
+    userCanMock.mockImplementation((action: string, subject: string) => !(action === 'update' && subject === 'Sale'))
+    const wrapper = mountView('CONFIRMED')
+
+    expect(findAction(wrapper, 'Asignar vendedor')).toBeUndefined()
+  })
+
   it('keeps the receipt PDF entries alongside the cancel action', () => {
     const wrapper = mountView('CONFIRMED')
     const labels = actionItems(wrapper).map((item) => item.label)
@@ -320,37 +348,31 @@ describe('SaleDetailView cancellation (PCA-3)', () => {
     expect(trigger.attributes('aria-haspopup')).toBe('menu')
   })
 
-  it('opens a destructive confirmation with full-sale Spanish copy and error color', async () => {
+  it('opens the reason dialog with what the customer paid (the pending refund)', async () => {
     const wrapper = mountView('CONFIRMED')
 
-    expect(wrapper.get('[data-testid="confirm-modal"]').attributes('data-open')).toBe('false')
+    expect(wrapper.get('[data-testid="cancel-dialog"]').attributes('data-open')).toBe('false')
 
     await openCancelModal(wrapper)
 
-    const modal = wrapper.get('[data-testid="confirm-modal"]')
+    const modal = wrapper.get('[data-testid="cancel-dialog"]')
     expect(modal.attributes('data-open')).toBe('true')
-    const description = (modal.attributes('data-description') ?? '').toLowerCase()
-    expect(description).toContain('venta completa')
-    expect(description).toContain('stock')
-    expect(description).toContain('promocion')
-    expect(description).toContain('reembolso parcial')
-    expect(modal.attributes('data-confirm-color')).toBe('error')
+    expect(modal.attributes('data-paid')).toBe('127000')
   })
 
   it('confirms cancellation through the composable fixed UI path and closes the modal on success', async () => {
     const wrapper = mountView('CONFIRMED')
     await openCancelModal(wrapper)
 
-    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await wrapper.get('[data-testid="cancel-dialog-confirm"]').trigger('click')
     await Promise.resolve()
     await Promise.resolve()
     await nextTick()
 
-    // The view never passes a reason: the composable always sends
-    // { reason: 'CUSTOMER_REQUEST' } (pinned by useSaleCancellation.test.ts).
+    // VENTAS-11: the view forwards the reason chosen in the dialog.
     expect(cancelSaleMock).toHaveBeenCalledTimes(1)
-    expect(cancelSaleMock.mock.calls[0]).toEqual([])
-    expect(wrapper.get('[data-testid="confirm-modal"]').attributes('data-open')).toBe('false')
+    expect(cancelSaleMock.mock.calls[0]).toEqual(['ORDER_ERROR'])
+    expect(wrapper.get('[data-testid="cancel-dialog"]').attributes('data-open')).toBe('false')
   })
 
   it('keeps the confirmation modal open when cancellation fails', async () => {
@@ -358,19 +380,19 @@ describe('SaleDetailView cancellation (PCA-3)', () => {
     const wrapper = mountView('CONFIRMED')
     await openCancelModal(wrapper)
 
-    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await wrapper.get('[data-testid="cancel-dialog-confirm"]').trigger('click')
     await Promise.resolve()
     await Promise.resolve()
     await nextTick()
 
-    expect(wrapper.get('[data-testid="confirm-modal"]').attributes('data-open')).toBe('true')
+    expect(wrapper.get('[data-testid="cancel-dialog"]').attributes('data-open')).toBe('true')
   })
 
   it('does not let the view emit its own success toast (composable owns the authoritative copy)', async () => {
     const wrapper = mountView('CONFIRMED')
     await openCancelModal(wrapper)
 
-    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await wrapper.get('[data-testid="cancel-dialog-confirm"]').trigger('click')
     await Promise.resolve()
     await Promise.resolve()
     await nextTick()
@@ -386,6 +408,7 @@ describe('SaleDetailView cancellation (PCA-3)', () => {
         global: {
           stubs: {
             ConfirmModal: confirmModalStub(),
+            SaleCancelDialog: cancelDialogStub(),
             DebtPaymentModal: { template: '<div />' },
             AssignSellerSlideover: { template: '<div />' },
             SaleDetailItemsList: { template: '<div />' },
@@ -403,12 +426,12 @@ describe('SaleDetailView cancellation (PCA-3)', () => {
       const wrapper = mountOrder()
       expect(wrapper.find('[data-testid="sale-cancel-shipment-guard"]').exists()).toBe(false)
       await openCancelModal(wrapper)
-      await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+      await wrapper.get('[data-testid="cancel-dialog-confirm"]').trigger('click')
       await Promise.resolve()
       await Promise.resolve()
       await nextTick()
 
-      expect(wrapper.get('[data-testid="confirm-modal"]').attributes('data-open')).toBe('false')
+      expect(wrapper.get('[data-testid="cancel-dialog"]').attributes('data-open')).toBe('false')
       const guard = wrapper.get('[data-testid="sale-cancel-shipment-guard"]')
       expect(guard.attributes('role')).toBe('alert')
       expect(guard.text()).toContain('Primero cancela la guía de este pedido')
@@ -420,11 +443,11 @@ describe('SaleDetailView cancellation (PCA-3)', () => {
       cancelSaleMock.mockResolvedValue(undefined)
       const wrapper = mountView('CONFIRMED')
       await openCancelModal(wrapper)
-      await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+      await wrapper.get('[data-testid="cancel-dialog-confirm"]').trigger('click')
       await Promise.resolve()
       await Promise.resolve()
       await nextTick()
-      expect(wrapper.get('[data-testid="confirm-modal"]').attributes('data-open')).toBe('true')
+      expect(wrapper.get('[data-testid="cancel-dialog"]').attributes('data-open')).toBe('true')
       expect(wrapper.find('[data-testid="sale-cancel-shipment-guard"]').exists()).toBe(false)
     })
   })
@@ -434,6 +457,6 @@ describe('SaleDetailView cancellation (PCA-3)', () => {
     const wrapper = mountView('CONFIRMED')
     await openCancelModal(wrapper)
 
-    expect(wrapper.get('[data-testid="confirm-modal"]').attributes('data-loading')).toBe('true')
+    expect(wrapper.get('[data-testid="cancel-dialog"]').attributes('data-loading')).toBe('true')
   })
 })

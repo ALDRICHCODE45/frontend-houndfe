@@ -231,9 +231,10 @@ describe('SaleDetailView states — data', () => {
     const badges = wrapper.findAll('[data-testid="sale-detail-header"] .hf-status-badge')
     expect(badges.map((b) => [b.text(), b.attributes('data-tone')])).toEqual([
       ['No entregada', 'danger'],
-      ['Impaga', 'warning'],
+      ['Parcial', 'warning'],
     ])
-    expect(wrapper.get('[data-testid="header-folio"]').text()).toBe('Venta #12')
+    // VENTAS-08 / S3: the full folio, never the monthly «#12».
+    expect(wrapper.get('[data-testid="header-folio"]').text()).toBe('Venta A-202605-000012')
     expect(wrapper.findAll('.hf-primary-control').filter((el) => el.text() === 'Registrar pago')).toHaveLength(1)
     expect(wrapper.get('[aria-label="Más acciones de la venta"]').attributes('aria-haspopup')).toBe('menu')
     expect(wrapper.find('[data-testid="sale-detail-layout-body"]').exists()).toBe(true)

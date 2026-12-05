@@ -101,7 +101,7 @@ describe('salesFiltersSchema', () => {
           // delivery-routes S1a: NOT_APPLICABLE (take-away / instant delivery) is
           // intentionally excluded — it has nothing to do with route logistics.
           expect(deliveryStatus.options).toEqual([
-        { value: SALE_DELIVERY_STATUS.PENDING, label: 'Pendiente' },
+        { value: SALE_DELIVERY_STATUS.PENDING, label: 'No entregada' },
             { value: SALE_DELIVERY_STATUS.SHIPPED, label: 'Enviada' },
         { value: SALE_DELIVERY_STATUS.DELIVERED, label: 'Entregada' },
       ])

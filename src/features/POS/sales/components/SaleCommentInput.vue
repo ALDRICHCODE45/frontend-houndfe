@@ -31,7 +31,17 @@ async function handleSubmit(payload: { body: string }) {
   try {
     await props.onSubmit(payload)
     open.value = false
-  } catch {
+  } catch (error) {
+    // VENTAS-12 / D5: a 403 means the role lacks the comment permission (granted by the backend).
+    const forbidden = (error as { response?: { status?: number } } | null)?.response?.status === 403
+    if (forbidden) {
+      toast.add({
+        title: 'No se pudo guardar el comentario',
+        description: 'Tu rol no tiene permiso para comentar ventas. Pide a un administrador que te lo asigne.',
+        color: 'error',
+      })
+      return
+    }
     toast.add({ title: 'Error', description: 'No se pudo guardar el comentario', color: 'error' })
   }
 }

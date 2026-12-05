@@ -167,7 +167,8 @@ watch(
             <p class="text-sm font-medium text-highlighted">Aplicar a toda la venta</p>
           </div>
           <p class="text-xs text-muted">
-            El descuento se aplicará a los <strong>{{ itemCount }} {{ itemCount === 1 ? 'producto' : 'productos' }}</strong> del carrito.
+            <template v-if="itemCount === 1">El descuento se aplicará al producto del carrito.</template>
+            <template v-else>El descuento se aplicará a los <strong>{{ itemCount }} productos</strong> del carrito.</template>
           </p>
         </section>
 

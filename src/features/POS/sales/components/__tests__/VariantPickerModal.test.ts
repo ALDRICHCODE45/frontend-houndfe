@@ -85,6 +85,22 @@ describe('VariantPickerModal.vue', () => {
     wrapper.unmount()
   })
 
+  // VENTAS-06 / D9: a $0.00 variant reads «Sin precio» (it cannot be charged), never «$0.00».
+  it('shows «Sin precio» for a $0.00 variant', async () => {
+    const zero = { ...mockVariants[0]!, price: { priceCents: 0, priceDecimal: 0, priceListName: 'PUBLICO' } }
+    const wrapper = mount(VariantPickerModal, {
+      props: { open: true, productId: 'prod-1', productName: 'Arnés', variants: [zero] },
+      attachTo: document.body,
+    })
+    await wrapper.vm.$nextTick()
+
+    const row = document.body.querySelector('[data-testid="variant-row-var-1"]')
+    expect(row?.textContent).toContain('Sin precio')
+    expect(row?.textContent).not.toContain('$0.00')
+
+    wrapper.unmount()
+  })
+
   it('emits add-variant with productId and variantId on click', async () => {
     const wrapper = mount(VariantPickerModal, {
       props: {

@@ -280,6 +280,16 @@ describe('ProductSearchPanel — T4e catalog filters (S3, S4, S7)', () => {
     expect(count.text()).toBe('14 de 103 productos')
   })
 
+  // VENTAS-21: a search alone also narrows the catalog, so the count says «1 de 103».
+  it('reads «N de M productos» while a search is typed', async () => {
+    mockTotalUnfiltered.value = 103
+    mockTotal.value = 1
+    const wrapper = mountWithCleanup({ portalClass: 'sales-entry-portal' })
+    mockHasQuery.value = true
+    await nextTick()
+    expect(wrapper.get('.sales-pos-catalog-count').text()).toBe('1 de 103 productos')
+  })
+
   it('S4 — mobile: «Filtros» comes first in a horizontally scrollable chip row with an edge fade', () => {
     mockCategories.value = FOUR_CATEGORIES
     const wrapper = mountWithCleanup()

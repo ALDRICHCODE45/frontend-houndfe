@@ -83,12 +83,18 @@ const gone = ref(false)
 
 const snapshot = () => JSON.stringify({ ...form })
 
+// VENTAS-18 (handoff 06 §7): a CASH return made from the POS with my one open till is linked to it
+// by default; other methods start unlinked (no cash leaves the drawer).
+function defaultUseCashSession(method: RefundSettlementMethod): boolean {
+  return method === 'cash' && cashSessions.availableSessions.value.length === 1
+}
+
 function resetForm(outstandingCents: number) {
   form.amount = centsToAmountInput(outstandingCents)
   form.method = props.refund?.method ?? 'cash'
   form.reference = ''
   form.settledAt = null
-  form.useCashSession = false
+  form.useCashSession = defaultUseCashSession(form.method)
   tried.value = false
   serverFieldErrors.value = {}
   initial.value = snapshot()
@@ -124,6 +130,30 @@ const cashSessionId = computed(() => {
   return sessions.length === 1 ? sessions[0]!.id : null
 })
 const showCashOption = computed(() => cashSessionId.value !== null && form.method !== 'credit')
+const cashOptionLabel = computed(() =>
+  form.method === 'cash' ? 'Registrar como salida de mi caja' : 'Registrar en mi caja',
+)
+const cashOptionDescription = computed(() =>
+  form.method === 'cash'
+    ? 'La devolución aparece como salida de efectivo en tu caja abierta.'
+    : 'La devolución queda anotada en tu caja abierta; no sale efectivo del cajón.',
+)
+
+// The method decides the default again; the open till may also arrive after the panel opened.
+watch(
+  () => form.method,
+  (method) => {
+    form.useCashSession = defaultUseCashSession(method)
+  },
+)
+watch(
+  () => cashSessions.availableSessions.value.length,
+  () => {
+    if (!open.value || isDirty.value) return
+    form.useCashSession = defaultUseCashSession(form.method)
+    initial.value = snapshot()
+  },
+)
 
 const now = () => new Date()
 const localNow = () => toZonedIso(now()).slice(0, 16)
@@ -501,8 +531,8 @@ async function requestClose() {
             <div v-if="showCashOption" class="refund-settle__cash" data-testid="settle-cash-session">
               <HfSwitchRow
                 v-model="form.useCashSession"
-                label="Registrar como salida de mi caja"
-                description="La devolución aparece como salida de efectivo en tu caja abierta."
+                :label="cashOptionLabel"
+                :description="cashOptionDescription"
                 test-id="settle-cash-session-switch"
               />
             </div>

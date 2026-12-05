@@ -332,4 +332,59 @@ describe('SaleDetailSalesDataCard — «Desde cotización» (T3 / S1)', () => {
     expect(wrapper.find('[data-testid="reflow-quotation"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('cotización')
   })
+
+  // S3 (owner, production): a pay-in-store hold without payments says how it will be paid.
+  describe('«Pagar en tienda (apartado)» (S3)', () => {
+    const hold = {
+      paymentIntent: 'IN_STORE' as const,
+      expiresAt: '2026-12-06T18:30:00.000Z',
+      reminderAt: null,
+      stage: 0,
+      version: 1,
+    }
+
+    function methodsText(sale: SaleDetail) {
+      const wrapper = mountWithUApp(SaleDetailSalesDataCard, { props: { sale }, global: { stubs: globalStubs } })
+      return wrapper.get('[data-testid="reflow-payment-methods"] dd').text()
+    }
+
+    it('shows «Pagar en tienda (apartado)» while the hold has no payments', () => {
+      expect(methodsText({ ...baseSale, paymentStatus: 'CREDIT', hold } as SaleDetail)).toBe('Pagar en tienda (apartado)')
+    })
+
+    it('shows the real methods once a payment is registered', () => {
+      const payments = [
+        { paymentId: 'p-1', method: 'CASH', amountCents: 1000, tenderedCents: 1000, changeCents: 0, reference: null, paidAt: '2026-12-05T18:30:00.000Z' },
+      ]
+      expect(methodsText({ ...baseSale, hold, payments } as SaleDetail)).not.toContain('Pagar en tienda')
+    })
+
+    it('keeps «—» for a sale without hold and without payments', () => {
+      expect(methodsText(baseSale)).toBe('—')
+    })
+  })
+
+  // CLIENTES-07 (backend handoff 52 §4): the detail sends the list the sale was priced with.
+  describe('price list of the sale (CLIENTES-07)', () => {
+    it('shows the name the backend sends without loading the lists', async () => {
+      getGlobalPriceListsMock.mockClear()
+      const wrapper = mountWithUApp(SaleDetailSalesDataCard, {
+        props: { sale: { ...baseSale, priceList: { id: 'pl-2', name: 'Mayoreo' } } as SaleDetail },
+        global: { stubs: globalStubs },
+      })
+      await nextTick()
+      expect(wrapper.get('[data-testid="reflow-price-list"] dd').text()).toBe('Mayoreo')
+      expect(getGlobalPriceListsMock).not.toHaveBeenCalled()
+    })
+  })
+
+  // ROLES-07: without permission to update sales the seller cannot be changed, so it is not offered.
+  it('does not offer «Asignar vendedor» without permission to update the sale', () => {
+    const wrapper = mountWithUApp(SaleDetailSalesDataCard, {
+      props: { sale: baseSale, canAssignSeller: false },
+      global: { stubs: globalStubs },
+    })
+    expect(wrapper.find('[data-testid="assign-seller"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="reflow-vendedor"]').text()).toContain('Sin asignar')
+  })
 })

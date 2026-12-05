@@ -517,3 +517,19 @@ describe('OrderSummaryPanel — «Cobrar pedido» (slice 3)', () => {
     expect(wrapper.get('[data-testid="order-insurance-toggle"]').text()).toContain('$45.00')
   })
 })
+
+// ENVIOS-02: when the own-route quote failed, the summary no longer says «Calculando…» forever.
+describe('OrderSummaryPanel — a failed own-route quote (ENVIOS-02)', () => {
+  it('says the charge could not be calculated instead of «Calculando el cargo del reparto…»', () => {
+    const order = makeOrder({
+      method: 'OWN_ROUTE',
+      quoteStatus: 'error',
+      quoteError: { code: 'PACKAGING_DATA_MISSING' },
+      quoteErrorMessage: 'Faltan medidas o peso en productos',
+    } as Partial<PosOrderController>)
+    const wrapper = mountSummary(order)
+
+    expect(wrapper.text()).not.toContain('Calculando el cargo del reparto')
+    expect(wrapper.text()).toContain('No se pudo calcular el cargo del reparto. Revisa el aviso del pedido.')
+  })
+})

@@ -91,6 +91,9 @@ describe('ProductSearchResults.vue', () => {
     const state = wrapper.get('.hf-empty-state')
     expect(state.attributes('data-kind')).toBe('no-match')
     expect(state.text()).toContain('Ningún resultado')
+    // VENTAS-21: plain words, no «habilitados para POS» jargon.
+    expect(state.text()).toContain('Ningún producto coincide con la búsqueda. Prueba con otra palabra, el SKU o el código de barras.')
+    expect(state.text()).not.toContain('POS')
   })
 
   // T4e S3/S4: with an active category or «Con existencias», an empty result says so and offers

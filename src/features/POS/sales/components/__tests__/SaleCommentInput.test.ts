@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import SaleCommentInput from '../SaleCommentInput.vue'
 
-const toastAdd = vi.fn()
+const toastAdd = vi.hoisted(() => vi.fn())
 vi.stubGlobal('useToast', () => ({ add: toastAdd }))
+vi.mock('@nuxt/ui/composables/useToast', () => ({ useToast: () => ({ add: toastAdd }) }))
 
 const SaleCommentSlideoverStub = {
   name: 'SaleCommentSlideover',
@@ -68,6 +69,22 @@ describe('SaleCommentInput', () => {
     await wrapper.get('[data-testid="comment-open"]').trigger('click')
 
     expect(wrapper.get('[data-testid="sale-comment-slideover"]').attributes('data-open')).toBe('true')
+  })
+
+  // VENTAS-12 / D5: a role without the comment permission got «No se pudo guardar el comentario»
+  // without the reason (the permission itself is backend).
+  it('says the role cannot comment when the server answers 403', async () => {
+    const onSubmit = vi.fn().mockRejectedValue({ response: { status: 403, data: { message: 'Insufficient permissions' } } })
+    const wrapper = mount(SaleCommentInput, { props: { onSubmit }, global: { stubs: globalStubs } })
+
+    wrapper.getComponent(SaleCommentSlideoverStub).vm.$emit('submit', { body: 'nota' })
+    await flushPromises()
+
+    expect(toastAdd).toHaveBeenCalledWith({
+      title: 'No se pudo guardar el comentario',
+      description: 'Tu rol no tiene permiso para comentar ventas. Pide a un administrador que te lo asigne.',
+      color: 'error',
+    })
   })
 
   it('forwards slideover submit payload to onSubmit callback', async () => {

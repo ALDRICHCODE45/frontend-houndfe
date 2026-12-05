@@ -37,11 +37,12 @@ const detailLine = computed(() => {
   return description ? description : null
 })
 
+// D9 / VENTAS-06: a $0.00 price means «no price», never a sellable «$0.00» or «Desde $0.00».
 const priceLabel = computed(() => {
-  if (props.item.price) return formatPrice(props.item.price.priceDecimal)
+  if (props.item.price && props.item.price.priceDecimal > 0) return formatPrice(props.item.price.priceDecimal)
   const prices = props.item.variants
     .map((variant) => variant.price?.priceDecimal)
-    .filter((price): price is number => typeof price === 'number')
+    .filter((price): price is number => typeof price === 'number' && price > 0)
   if (prices.length > 0) return `Desde ${formatPrice(Math.min(...prices))}`
   return 'Sin precio'
 })
@@ -73,11 +74,18 @@ const isStockLow = computed(
   () => stockFacts.value != null && stockFacts.value.quantity <= stockFacts.value.minQuantity,
 )
 
+// VENTAS-05: a product without variants and nothing in stock cannot be sold at the counter.
+const isSoldOut = computed(
+  () => !hasVariantList.value && stockFacts.value != null && stockFacts.value.quantity <= 0,
+)
+
 const stockLabel = computed(() => {
   if (!stockFacts.value) return null
   const { quantity } = stockFacts.value
   if (reservedUnits.value != null) return reservedStockText(quantity, reservedUnits.value)
-  return isStockLow.value ? `Solo ${quantity} disponibles` : `${quantity} disponibles`
+  if (isSoldOut.value) return 'Agotado'
+  const units = `${quantity} ${quantity === 1 ? 'disponible' : 'disponibles'}`
+  return isStockLow.value ? `Solo ${units}` : units
 })
 
 // ── Image Error Handling ──────────────────────────────────────────────────────
@@ -162,9 +170,13 @@ function isLowStock(item: PosCatalogItem): boolean {
         data-testid="add-action"
         class="sales-pos-product-add"
         :class="{ 'sales-pos-product-add-variants': hasVariantList }"
+        :disabled="isSoldOut"
         @click="emit('select', item)"
       >
-        <UIcon :name="hasVariantList ? 'i-lucide-sliders-horizontal' : 'i-lucide-plus'" class="h-4 w-4" />{{ hasVariantList ? 'Ver variantes' : 'Agregar' }}
+        <template v-if="isSoldOut">Agotado</template>
+        <template v-else>
+          <UIcon :name="hasVariantList ? 'i-lucide-sliders-horizontal' : 'i-lucide-plus'" class="h-4 w-4" />{{ hasVariantList ? 'Ver variantes' : 'Agregar' }}
+        </template>
       </button>
     </div>
   </article>

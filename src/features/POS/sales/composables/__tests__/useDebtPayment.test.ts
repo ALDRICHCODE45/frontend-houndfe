@@ -399,4 +399,21 @@ describe('useDebtPayment S5A — catalog charge error dispatch (REQ-CAT-007..011
     )
     expect(composable.catalogClearSignal.value).toBe(0)
   })
+
+  // §3.1 / VENTAS-02: an English server message reaches the cashier in Spanish.
+  it('translates an English server message in the generic toast', async () => {
+    vi.mocked(saleApi.registerDebtPayment).mockRejectedValueOnce({
+      response: { status: 403, data: { statusCode: 403, message: 'Insufficient permissions' } },
+    })
+    const composable = mountComposable()
+    await composable.submitSafe({ payload: MULTI_PAYLOAD, idempotencyKey: 'key-es' })
+    await flushPromises()
+
+    expect(addToast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'No pudimos registrar el pago',
+        description: 'Tu rol no tiene permiso para hacer esto. Pide a un administrador que te lo asigne.',
+      }),
+    )
+  })
 })

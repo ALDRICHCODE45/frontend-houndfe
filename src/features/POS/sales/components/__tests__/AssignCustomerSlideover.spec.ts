@@ -398,6 +398,25 @@ describe('AssignCustomerSlideover', () => {
 
 
 
+  // VENTAS-15: the customer is already assigned on pick, so the only button closes with «Listo»
+  // (never «Cancelar», which suggested undoing the assignment).
+  it('closes the address step with «Listo», since the customer is already assigned', async () => {
+    const ada = makeCustomer()
+    customerApiMock.getPaginated.mockResolvedValueOnce(makePaginatedResponse([ada]))
+    customerApiMock.getById.mockResolvedValueOnce(makeCustomerDetail(ada, [makeAddress('address-1')]))
+
+    const { wrapper } = mountSlideover()
+    await flushPromises()
+    getByTestId('customer-row-customer-1').click()
+    await flushPromises()
+
+    const done = getByTestId('customer-address-done')
+    expect(done.textContent?.trim()).toBe('Listo')
+    done.click()
+    await flushPromises()
+    expect(wrapper.emitted('update:open')).toEqual([[false]])
+  })
+
   it('shows address picker only when customer has addresses and always includes Sin dirección option', async () => {
     const ada = makeCustomer()
     customerApiMock.getPaginated.mockResolvedValueOnce(makePaginatedResponse([ada]))

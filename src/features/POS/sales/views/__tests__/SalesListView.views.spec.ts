@@ -144,7 +144,7 @@ describe('SalesListView — saved views', () => {
     await flushPromises()
 
     const tabs = wrapper.findAll('[role="tab"]')
-    expect(tabs.map(t => t.find('.hf-views__name').text())).toEqual(['Todas', 'Cobranza', 'Entregas'])
+    expect(tabs.map(t => t.find('.hf-views__name').text())).toEqual(['Confirmadas', 'Cobranza', 'Entregas'])
     expect(tabs.map(t => t.find('.hf-views__count').text())).toEqual(['50', '3', '1'])
     expect(wrapper.find('[data-testid^="sales-tab-"]').exists()).toBe(false)
     expect(tab(wrapper, 'todas').attributes('aria-selected')).toBe('true')

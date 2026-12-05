@@ -9,7 +9,8 @@ export type SaleBadgeConfig = {
 
 export const paymentStatusBadgeMap: Record<string, SaleBadgeConfig> = {
   PAID: { label: 'Pagada', color: 'success' },
-  PARTIAL: { label: 'Impaga', color: 'warning' },
+  // D10 (owner): «“Parcial” en todos lados» — same word as the «Estado de pago» filter.
+  PARTIAL: { label: 'Parcial', color: 'warning' },
   CREDIT: { label: 'Deuda', color: 'error' },
 }
 
@@ -75,7 +76,8 @@ export function salePaymentBadge(sale: Pick<ConfirmedSaleRow, 'status' | 'paymen
 export function saleDeliveryBadge(sale: Pick<ConfirmedSaleRow, 'status' | 'deliveryStatus'>): SaleRowBadge | null {
   if (isCanceledSale(sale)) return null
   const badge = getDeliveryStatusBadge(sale.deliveryStatus)
-  return { label: badge.label, tone: saleBadgeTone(badge.color), ariaPrefix: 'Productos:' }
+  // VENTAS-26: the badge tells the delivery state, so it is announced as «Entrega».
+  return { label: badge.label, tone: saleBadgeTone(badge.color), ariaPrefix: 'Entrega:' }
 }
 
 /** Debt a sale row shows; a canceled sale owes nothing. */

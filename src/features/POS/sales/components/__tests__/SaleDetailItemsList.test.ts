@@ -239,6 +239,32 @@ describe('SaleDetailItemsList', () => {
     expect(wrapper.find('[data-testid="item-line-original-0"]').exists()).toBe(false)
   })
 
+  // VENTAS-13: the backend sends `originalPriceCents: 0` for some manual prices; a struck «$0.00»
+  // says nothing, so the list price is struck only when it is known.
+  it('does not strike a $0.00 list price on a manual price line', () => {
+    const wrapper = mountWithUApp(SaleDetailItemsList, {
+      props: {
+        items: [
+          {
+            productName: 'Ibuprofeno',
+            variantName: '400 mg',
+            imageUrl: null,
+            unitPriceCents: 100000,
+            quantity: 1,
+            discountCents: 0,
+            subtotalCents: 100000,
+            originalPriceCents: 0,
+            priceSource: 'custom',
+          },
+        ],
+      },
+    })
+
+    expect(wrapper.text()).toContain('PRECIO MANUAL')
+    expect(wrapper.find('[data-testid="item-original-price-0"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('$0.00')
+  })
+
   it('renders no badges and no strikethroughs when item is plain', () => {
     const wrapper = mountWithUApp(SaleDetailItemsList, {
       props: {
@@ -598,14 +624,14 @@ describe('SaleDetailItemsList', () => {
 
       // "Productos" title visible in the header slot
       expect(wrapper.text()).toContain('Productos')
-      // Count badge present with "2 artículos" text
+      // VENTAS-27: «productos · unidades», like the sale screen (1 + 2 units here).
       const badge = wrapper.get('[data-testid="items-count"]')
-      expect(badge.text()).toContain('2 artículos')
+      expect(badge.text()).toBe('2 productos · 3 unidades')
       // Table still rendered with the existing testid
       expect(wrapper.find('[data-testid="items-table"]').exists()).toBe(true)
     })
 
-    it('uses singular "artículo" form for a single item', () => {
+    it('uses the singular for one product and one unit', () => {
       const wrapper = mountWithUApp(SaleDetailItemsList, {
         props: {
           items: [
@@ -622,8 +648,7 @@ describe('SaleDetailItemsList', () => {
       })
 
       const badge = wrapper.get('[data-testid="items-count"]')
-      expect(badge.text()).toContain('1 artículo')
-      expect(badge.text()).not.toContain('1 artículos')
+      expect(badge.text()).toBe('1 producto · 1 unidad')
     })
   })
 

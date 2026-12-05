@@ -1057,7 +1057,7 @@ describe('PaymentModal S2 — delivery toggle (pos-sale-delivery, CAP-DLV-1)', (
 
     const toggle = wrapper.get('[data-testid="delivery-toggle"]')
     expect(toggle.attributes('disabled')).toBeDefined()
-    expect(wrapper.html()).toContain('asigna cliente y dirección primero')
+    expect(wrapper.html()).toContain('Asigna un cliente con dirección para entregar a domicilio.')
   })
 
   it('toggle is enabled and hint absent when shippingAddress is present', () => {
@@ -1073,7 +1073,7 @@ describe('PaymentModal S2 — delivery toggle (pos-sale-delivery, CAP-DLV-1)', (
 
     const toggle = wrapper.get('[data-testid="delivery-toggle"]')
     expect(toggle.attributes('disabled')).toBeUndefined()
-    expect(wrapper.html()).not.toContain('asigna cliente y dirección primero')
+    expect(wrapper.html()).not.toContain('Asigna un cliente con dirección para entregar a domicilio.')
   })
 
   // Backend sale shipping snapshot: a customer who deletes the address after
@@ -1092,7 +1092,7 @@ describe('PaymentModal S2 — delivery toggle (pos-sale-delivery, CAP-DLV-1)', (
 
     const toggle = wrapper.get('[data-testid="delivery-toggle"]')
     expect(toggle.attributes('disabled')).toBeUndefined()
-    expect(wrapper.html()).not.toContain('asigna cliente y dirección primero')
+    expect(wrapper.html()).not.toContain('Asigna un cliente con dirección para entregar a domicilio.')
   })
 
   it('CTA emits request-assign-customer when toggle is gated (shippingAddress null)', async () => {
@@ -1345,7 +1345,7 @@ describe('PaymentModal S2 — delivery toggle (pos-sale-delivery, CAP-DLV-1)', (
     // cannot leak into a subsequent buildPayload().
     expect((toggle.element as HTMLInputElement).checked).toBe(false)
     expect(toggle.attributes('disabled')).toBeDefined()
-    expect(wrapper.html()).toContain('asigna cliente y dirección primero')
+    expect(wrapper.html()).toContain('Elige una dirección de entrega del cliente.')
 
     // Regression: a submit AFTER the address clears MUST omit the delivery key,
     // even if the cashier never flipped the toggle back manually.
@@ -1373,7 +1373,7 @@ describe('PaymentModal S2 — delivery toggle (pos-sale-delivery, CAP-DLV-1)', (
     const toggle = wrapper.get('[data-testid="delivery-toggle"]')
     expect(toggle.attributes('disabled')).toBeDefined()
     // No hint when an address IS present (gate is open); only isSubmitting.
-    expect(wrapper.html()).not.toContain('asigna cliente y dirección primero')
+    expect(wrapper.html()).not.toContain('Asigna un cliente con dirección para entregar a domicilio.')
   })
 
   // TRIANGULATE: when hasShippingAddress is true, the CTA MUST NOT render
@@ -1638,10 +1638,11 @@ describe('PaymentModal T6 — explicit Caja session binding (cash-register-pesos
   })
 
   it('legacy unbound charge omits the key entirely (no null, no empty string) even with eligible sessions visible', async () => {
-    enableBinding()
+    // Several open registers: none is preselected (D12 preselects only the sole one).
+    enableBinding([cashSession({ id: OPEN_UUID }), cashSession({ id: OTHER_OPEN_UUID })], 2)
     const wrapper = await mountModal()
 
-    // The picker offers an eligible session, but nothing is auto-selected.
+    // The picker offers eligible sessions, but nothing is auto-selected.
     expect(wrapper.find('[data-testid="cash-session-binding"]').exists()).toBe(true)
     await wrapper.get('[data-method="cash"]').trigger('click')
     await wrapper.get('[data-testid="payment-amount-0"]').setValue('150')
@@ -2034,7 +2035,7 @@ describe('PaymentModal T6 — explicit Caja session binding (cash-register-pesos
   })
 
   it('clears the selection when the modal is reopened (a fresh modal starts unbound)', async () => {
-    enableBinding()
+    enableBinding([cashSession({ id: OPEN_UUID }), cashSession({ id: OTHER_OPEN_UUID })], 2)
     const wrapper = await mountModal()
     await wrapper.get('[data-testid="cash-session-select"]').setValue(OPEN_UUID)
 
@@ -2051,7 +2052,7 @@ describe('PaymentModal T6 — explicit Caja session binding (cash-register-pesos
   })
 
   it('clears the selection when the charged sale changes', async () => {
-    enableBinding()
+    enableBinding([cashSession({ id: OPEN_UUID }), cashSession({ id: OTHER_OPEN_UUID })], 2)
     const wrapper = await mountModal()
     await wrapper.get('[data-testid="cash-session-select"]').setValue(OPEN_UUID)
 
@@ -2063,6 +2064,206 @@ describe('PaymentModal T6 — explicit Caja session binding (cash-register-pesos
     const submitted = emittedSubmit(wrapper)
     expect(submitted.saleId).toBe('sale-2')
     expect(submitted.payload).not.toHaveProperty('cashSessionId')
+  })
+})
+
+// VENTAS-22 / VENTAS-23: copy said things twice or did not fit the state, and two buttons had no name.
+describe('PaymentModal copy and accessible names (VENTAS-22, VENTAS-23)', () => {
+  beforeEach(() => {
+    projectionData.value = []
+  })
+
+  it('asks for an address (not a customer) when the customer is assigned without one', () => {
+    const wrapper = mount(PaymentModal, {
+      props: {
+        open: true,
+        totalCents: 15000,
+        saleId: 'sale-1',
+        customer: { id: 'c-1', firstName: 'Carmen', lastName: null },
+        shippingAddress: null,
+      },
+      global: mountGlobal,
+    })
+
+    expect(wrapper.get('[data-testid="delivery-hint"]').text()).toBe('Elige una dirección de entrega del cliente.')
+    expect(wrapper.get('[data-testid="delivery-assign-cta"]').text()).toBe('Elegir dirección')
+  })
+
+  it('says «Asigna un cliente…» once, not as title and description', () => {
+    const wrapper = mount(PaymentModal, {
+      props: { open: true, totalCents: 15000, saleId: 'sale-1' },
+      global: mountGlobal,
+    })
+
+    const text = wrapper.text()
+    expect(text.split('Asigna un cliente para registrar una venta con deuda').length - 1).toBe(1)
+  })
+
+  it('names the close button and the remove button of each method', async () => {
+    const wrapper = mount(PaymentModal, {
+      props: { open: true, totalCents: 15000, saleId: 'sale-1' },
+      global: mountGlobal,
+    })
+    await wrapper.get('[data-method="cash"]').trigger('click')
+    await wrapper.get('[data-method="card_debit"]').trigger('click')
+
+    expect(wrapper.get('[data-testid="payment-close"]').attributes('aria-label')).toBe('Cerrar cobro')
+    expect(wrapper.get('[data-testid="remove-payment-entry-1"]').attributes('aria-label')).toBe('Quitar Tarjeta débito')
+  })
+})
+
+// VENTAS-04 (backend handoff 52 §3): a debt with a card or transfer down payment is accepted like
+// cash (customer still required), so the sheet lets it go out.
+describe('PaymentModal VENTAS-04 — a debt with a card down payment', () => {
+  const ADA = { id: 'c-1', firstName: 'Ada', lastName: null }
+
+  beforeEach(() => {
+    projectionData.value = []
+  })
+
+  it('charges card $100 of $189 leaving $89 of debt', async () => {
+    const wrapper = mount(PaymentModal, {
+      props: { open: true, totalCents: 18900, saleId: 'sale-1', customer: ADA },
+      global: mountGlobal,
+    })
+    await wrapper.get('[data-method="card_debit"]').trigger('click')
+    await wrapper.get('[data-testid="payment-amount-0"]').setValue('100')
+
+    expect(wrapper.text()).toContain('Deuda a generar:')
+    await wrapper.get('[data-testid="confirm-charge"]').trigger('click')
+    expect(emittedSubmit(wrapper).payload).toEqual({ method: 'card_debit', amountCents: 10000 })
+  })
+})
+
+// D9 (backend handoff 52 §2): a $0.00 sale is charged with one $0.00 tender (the manager approval
+// is added by the sale screen), never with an empty payment list.
+describe('PaymentModal D9 — a $0.00 total', () => {
+  beforeEach(() => {
+    projectionData.value = []
+  })
+
+  it('sends the chosen method with $0.00', async () => {
+    const wrapper = mount(PaymentModal, {
+      props: { open: true, totalCents: 0, saleId: 'sale-1' },
+      global: mountGlobal,
+    })
+    await wrapper.get('[data-method="cash"]').trigger('click')
+    await wrapper.get('[data-testid="confirm-charge"]').trigger('click')
+
+    expect(emittedSubmit(wrapper).payload).toEqual({ method: 'cash', amountCents: 0 })
+  })
+})
+
+// D12 / VENTAS-01 / CAJA-12 (owner: «Sí; si no tenés caja abierta, que avise»): the user's
+// own open register is preselected, so counter cash lands in their till, and the sheet warns
+// when the cash would stay outside every till.
+describe('PaymentModal D12 — preselect my open register and warn without one', () => {
+  const OPEN_UUID = '11111111-1111-4111-8111-111111111111'
+  const OTHER_OPEN_UUID = '22222222-2222-4222-8222-222222222222'
+
+  function cashSession(overrides: Record<string, unknown> = {}) {
+    return {
+      id: OPEN_UUID,
+      tenantId: 'tenant-1',
+      registerId: 'r-1',
+      status: 'OPEN',
+      cashierUserId: 'user-1',
+      openingCents: 0,
+      frozenAt: null,
+      drawerReleasedAt: null,
+      blind: false,
+      ...overrides,
+    }
+  }
+
+  function enableBinding(items: unknown[]) {
+    cashAuth.canReadSessions = true
+    cashAuth.permissionCodes = ['read:CashSession']
+    cashListSessions.mockResolvedValue({ items, page: 1, limit: 25, total: items.length })
+  }
+
+  async function mountModal() {
+    const wrapper = mount(PaymentModal, {
+      props: { open: true, totalCents: 15000, saleId: 'sale-1' },
+      global: mountGlobal,
+    })
+    await flushPromises()
+    return wrapper
+  }
+
+  async function payCash(wrapper: ReturnType<typeof mount>) {
+    await wrapper.get('[data-method="cash"]').trigger('click')
+    await wrapper.get('[data-testid="payment-amount-0"]').setValue('150')
+  }
+
+  beforeEach(() => {
+    projectionData.value = []
+    cashListSessions.mockReset()
+    cashAuth.canReadSessions = false
+    cashAuth.permissionCodes = []
+    cashAuth.permissionsLoaded = true
+  })
+
+  it('preselects the only open register of the user and charges the cash into it', async () => {
+    enableBinding([cashSession()])
+    const wrapper = await mountModal()
+
+    expect(
+      (wrapper.get('[data-testid="cash-session-select"]').element as HTMLSelectElement).value,
+    ).toBe(OPEN_UUID)
+    await payCash(wrapper)
+    expect(wrapper.find('[data-testid="cash-session-unbound-warning"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="confirm-charge"]').trigger('click')
+
+    expect(emittedSubmit(wrapper).payload).toMatchObject({ cashSessionId: OPEN_UUID })
+  })
+
+  it('does not preselect again after the cashier chooses to charge without a till', async () => {
+    enableBinding([cashSession()])
+    const wrapper = await mountModal()
+
+    await wrapper.get('[data-testid="cash-session-clear"]').trigger('click')
+    await flushPromises()
+    await payCash(wrapper)
+    await wrapper.get('[data-testid="confirm-charge"]').trigger('click')
+
+    expect(emittedSubmit(wrapper).payload).not.toHaveProperty('cashSessionId')
+  })
+
+  it('with several open registers, warns that the cash stays outside every till until one is chosen', async () => {
+    enableBinding([cashSession({ id: OPEN_UUID }), cashSession({ id: OTHER_OPEN_UUID })])
+    const wrapper = await mountModal()
+
+    await payCash(wrapper)
+    expect(wrapper.get('[data-testid="cash-session-unbound-warning"]').text()).toContain(
+      'Este efectivo no entrará a ninguna caja',
+    )
+
+    await wrapper.get('[data-testid="cash-session-select"]').setValue(OTHER_OPEN_UUID)
+    expect(wrapper.find('[data-testid="cash-session-unbound-warning"]').exists()).toBe(false)
+  })
+
+  it('warns when the user has no open register, but still lets the cashier charge', async () => {
+    enableBinding([])
+    const wrapper = await mountModal()
+
+    expect(wrapper.find('[data-testid="cash-session-missing-warning"]').exists()).toBe(false)
+    await payCash(wrapper)
+    expect(wrapper.get('[data-testid="cash-session-missing-warning"]').text()).toContain(
+      'No tienes una caja abierta',
+    )
+
+    await wrapper.get('[data-testid="confirm-charge"]').trigger('click')
+    expect(emittedSubmit(wrapper).payload).not.toHaveProperty('cashSessionId')
+  })
+
+  it('does not warn about a till for a card-only charge', async () => {
+    enableBinding([])
+    const wrapper = await mountModal()
+
+    await wrapper.get('[data-method="card_debit"]').trigger('click')
+    expect(wrapper.find('[data-testid="cash-session-missing-warning"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="cash-session-unbound-warning"]').exists()).toBe(false)
   })
 })
 

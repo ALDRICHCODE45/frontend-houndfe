@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { computed, ref } from 'vue'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
@@ -174,7 +174,8 @@ function resetApplicablePromotionsMock() {
   applicablePromotionsError.value = null
 }
 
-vi.mock('../../api/sale.api', () => ({ saleApi: { getProductDetail: vi.fn() } }))
+const getPdfBlob = vi.hoisted(() => vi.fn())
+vi.mock('../../api/sale.api', () => ({ saleApi: { getProductDetail: vi.fn(), getPdfBlob } }))
 
 // T3 (pos-orders-shipping): «Pasar a pedido» permissions and the order routes.
 const orderPermissions = vi.hoisted(() => ({ canUseOrders: { value: false } }))
@@ -349,12 +350,13 @@ const globalStubs = {
       'catalogClearSignal',
       'shippingAddress',
       'requoteAcceptSignal',
+      'freshKeySignal',
       'portalClass',
       'orderMethod',
     ],
     emits: ['submit', 'update:open', 'request-assign-customer'],
     template:
-      '<div><p data-testid="payment-modal-order-method">{{ orderMethod }}</p><p data-testid="payment-modal-open">{{ open }}</p><p data-testid="payment-modal-total-cents">{{ totalCents }}</p><p data-testid="payment-modal-catalog-clear-signal">{{ catalogClearSignal }}</p><p data-testid="payment-modal-requote-signal">{{ requoteAcceptSignal }}</p><p data-testid="payment-modal-shipping-address-id">{{ shippingAddress?.id }}</p><button data-testid="submit-charge" :disabled="isSubmitting" @click="$emit(\'submit\', { saleId, payload: { method: \'cash\', amountCents: totalCents }, idempotencyKey: \'idem-1\' })">submit</button><button data-testid="submit-bound-charge" @click="$emit(\'submit\', { saleId, payload: { method: \'cash\', amountCents: totalCents, cashSessionId: \'11111111-1111-4111-8111-111111111111\' }, idempotencyKey: \'idem-bound\' })">submit-bound</button><button data-testid="request-assign-customer" @click="$emit(\'request-assign-customer\')">assign</button><p data-testid="external-error">{{ externalError }}</p><p data-testid="modal-customer-id">{{ customer?.id }}</p></div>',
+      '<div><p data-testid="payment-modal-order-method">{{ orderMethod }}</p><p data-testid="payment-modal-open">{{ open }}</p><p data-testid="payment-modal-total-cents">{{ totalCents }}</p><p data-testid="payment-modal-catalog-clear-signal">{{ catalogClearSignal }}</p><p data-testid="payment-modal-requote-signal">{{ requoteAcceptSignal }}</p><p data-testid="payment-modal-fresh-key-signal">{{ freshKeySignal }}</p><p data-testid="payment-modal-shipping-address-id">{{ shippingAddress?.id }}</p><button data-testid="submit-charge" :disabled="isSubmitting" @click="$emit(\'submit\', { saleId, payload: { method: \'cash\', amountCents: totalCents }, idempotencyKey: \'idem-1\' })">submit</button><button data-testid="submit-bound-charge" @click="$emit(\'submit\', { saleId, payload: { method: \'cash\', amountCents: totalCents, cashSessionId: \'11111111-1111-4111-8111-111111111111\' }, idempotencyKey: \'idem-bound\' })">submit-bound</button><button data-testid="request-assign-customer" @click="$emit(\'request-assign-customer\')">assign</button><p data-testid="external-error">{{ externalError }}</p><p data-testid="modal-customer-id">{{ customer?.id }}</p></div>',
   },
   PromotionCapacityRequoteModal: {
     name: 'PromotionCapacityRequoteModal',
@@ -371,9 +373,10 @@ const globalStubs = {
       '</div>',
   },
   PaymentSuccessModal: {
-    props: ['open', 'folio', 'debtCents', 'paymentStatus'],
+    props: ['open', 'folio', 'debtCents', 'paymentStatus', 'saleId'],
+    emits: ['print-ticket'],
     template:
-      '<div data-testid="success-modal">{{ folio }}|{{ debtCents }}|{{ paymentStatus }}</div>',
+      '<div data-testid="success-modal" :data-sale-id="saleId">{{ folio }}|{{ debtCents }}|{{ paymentStatus }}<button data-testid="success-print" @click="$emit(\'print-ticket\', saleId)">ticket</button></div>',
   },
   // C.5: stubbed ConfirmModal — surfaces its `open` prop + a `confirm` button
   // so we can drive the veto confirmation flow without the real UModal.
@@ -402,7 +405,7 @@ const globalStubs = {
   // T4h2: the manager step; «send» re-sends the body with a fake approval the way the dialog does.
   ManagerApprovalDialog: {
     name: 'ManagerApprovalDialog',
-    props: ['open', 'details', 'body', 'send', 'portalClass'],
+    props: ['open', 'details', 'body', 'send', 'portalClass', 'zeroTotal'],
     emits: ['update:open', 'approved'],
     template:
       '<div data-testid="approval-dialog-stub">' +
@@ -616,6 +619,109 @@ describe('SalesView charge orchestration', () => {
     expect(wrapper.get('[data-testid="success-modal"]').text()).toContain(
       'A-202605-000987|5000|PARTIAL',
     )
+  })
+
+  // VENTAS-20: «Recibo ticket» from «Cobro confirmado» opens the ticket of the charged sale.
+  it('opens the ticket of the charged sale from the success dialog', async () => {
+    chargeDraft.mockResolvedValueOnce({
+      saleId: 'sale-1',
+      folio: 'A-202605-000987',
+      subtotalCents: 12000,
+      discountCents: 0,
+      totalCents: 12000,
+      paidCents: 12000,
+      debtCents: 0,
+      changeDueCents: 0,
+      paymentStatus: 'PAID',
+      confirmedAt: '2026-05-06T21:00:00.000Z',
+    })
+    getPdfBlob.mockResolvedValueOnce(new Blob(['%PDF'], { type: 'application/pdf' }))
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:ticket')
+    const open = vi.spyOn(window, 'open').mockReturnValue({} as Window)
+
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="charge-click"]').trigger('click')
+    await wrapper.get('[data-testid="submit-charge"]').trigger('click')
+    expect(wrapper.get('[data-testid="success-modal"]').attributes('data-sale-id')).toBe('sale-1')
+    await wrapper.get('[data-testid="success-print"]').trigger('click')
+    await flushPromises()
+
+    expect(getPdfBlob).toHaveBeenCalledWith('sale-1', 'receipt-ticket')
+    expect(open).toHaveBeenCalledWith('blob:ticket', '_blank')
+    createUrl.mockRestore()
+    open.mockRestore()
+  })
+
+  // D9 (backend handoff 52 §2): a $0.00 total asks a manager before the charge goes out.
+  it('asks a manager before charging a $0.00 sale and charges with the approval and a new key', async () => {
+    const original = drafts.value[0]!
+    drafts.value = [{ ...original, totalCents: 0 }]
+    onTestFinished(() => {
+      drafts.value = [original]
+    })
+    chargeDraft.mockResolvedValueOnce({
+      saleId: 'sale-1',
+      folio: 'A-202612-000020',
+      subtotalCents: 0,
+      discountCents: 0,
+      totalCents: 0,
+      paidCents: 0,
+      debtCents: 0,
+      changeDueCents: 0,
+      paymentStatus: 'PAID',
+      confirmedAt: '2026-12-05T21:00:00.000Z',
+    })
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="charge-click"]').trigger('click')
+    await wrapper.get('[data-testid="submit-charge"]').trigger('click')
+    await flushPromises()
+
+    expect(chargeDraft).not.toHaveBeenCalled()
+    const dialog = wrapper.findComponent({ name: 'ManagerApprovalDialog' })
+    expect(dialog.props('zeroTotal')).toBe(true)
+    expect(wrapper.get('[data-testid="approval-open"]').text()).toBe('true')
+
+    await wrapper.get('[data-testid="approval-send"]').trigger('click')
+    await flushPromises()
+
+    expect(chargeDraft).toHaveBeenCalledTimes(1)
+    const [saleId, body, key] = chargeDraft.mock.calls[0]!
+    expect(saleId).toBe('sale-1')
+    expect(body).toEqual({
+      method: 'cash',
+      amountCents: 0,
+      reason: 'Precio pactado',
+      approval: { approverUserId: 'mgr-1', pin: '4821' },
+    })
+    expect(key).not.toBe('idem-1')
+    expect(wrapper.get('[data-testid="success-modal"]').text()).toContain('A-202612-000020')
+  })
+
+  it('opens the manager step when the server answers ZERO_TOTAL_APPROVAL_REQUIRED', async () => {
+    chargeDraft.mockRejectedValueOnce({
+      response: { status: 422, data: { statusCode: 422, error: 'ZERO_TOTAL_APPROVAL_REQUIRED', totalCents: 0 } },
+    })
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="charge-click"]').trigger('click')
+    await wrapper.get('[data-testid="submit-charge"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findComponent({ name: 'ManagerApprovalDialog' }).props('zeroTotal')).toBe(true)
+    expect(addToast).not.toHaveBeenCalled()
+  })
+
+  // Backend handoff 52 §2: after a 422 the next attempt needs a NEW Idempotency-Key.
+  it('asks the payment sheet for a fresh key after a 422 charge error', async () => {
+    chargeDraft.mockRejectedValueOnce({
+      response: { status: 422, data: { statusCode: 422, error: 'PAYMENT_AMOUNT_INVALID' } },
+    })
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="charge-click"]').trigger('click')
+    const before = Number(wrapper.get('[data-testid="payment-modal-fresh-key-signal"]').text())
+    await wrapper.get('[data-testid="submit-charge"]').trigger('click')
+    await flushPromises()
+
+    expect(Number(wrapper.get('[data-testid="payment-modal-fresh-key-signal"]').text())).toBe(before + 1)
   })
 
   it('maps PRICE_OUT_OF_DATE by error code and invalidates drafts', async () => {
@@ -1735,7 +1841,7 @@ describe('SalesView S5A — catalog charge error dispatch (REQ-CAT-007..011)', (
 
     await vi.waitFor(() => {
       expect(wrapper.get('[data-testid="external-error"]').text()).toContain(
-        'Agrega un pago en efectivo o ajusta los montos para cubrir el total',
+        'Para dejar deuda, el anticipo debe incluir efectivo.',
       )
     })
     expect(legacyErrorDispatch).toHaveBeenCalledWith('PAYMENT_AMOUNT_INSUFFICIENT')

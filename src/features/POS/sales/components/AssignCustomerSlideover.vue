@@ -478,9 +478,11 @@ async function handleCreateAddress(payload: CreateCustomerAddressPayload) {
                   @click="isCreateAddressOpen = true"
                 />
                 <div class="flex gap-2">
+                  <!-- VENTAS-15: the customer is assigned on pick; this only closes the sheet. -->
                   <UButton
+                    data-testid="customer-address-done"
                     class="sales-pos-customer-action"
-                    label="Cancelar"
+                    label="Listo"
                     color="neutral"
                     variant="outline"
                     @click="emit('update:open', false)"

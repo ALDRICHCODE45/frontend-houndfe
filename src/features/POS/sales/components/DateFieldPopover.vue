@@ -70,6 +70,11 @@ const minCalendarDate = computed(() => {
 })
 
 const formattedLabel = computed(() => formatCalendarDate(calendarValue.value))
+// VENTAS-28: the days before the minimum are struck and dimmed, and the rule is written down.
+const minHint = computed(() => `Solo desde el ${formatCalendarDate(minCalendarDate.value)}`)
+const CALENDAR_UI = {
+  cellTrigger: 'data-disabled:line-through data-disabled:opacity-40 data-disabled:cursor-not-allowed',
+}
 
 function clearDate() {
   emit('update:modelValue', null)
@@ -90,7 +95,8 @@ function clearDate() {
 
     <template #content>
       <div class="p-2">
-        <UCalendar v-model="calendarValue" :min-value="minCalendarDate" />
+        <UCalendar v-model="calendarValue" :min-value="minCalendarDate" :ui="CALENDAR_UI" />
+        <p class="mt-1 px-1 text-xs text-muted" data-testid="date-field-min-hint">{{ minHint }}</p>
         <div v-if="modelValue" class="mt-2 flex justify-end">
           <UButton
             color="error"

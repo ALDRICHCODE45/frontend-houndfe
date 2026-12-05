@@ -225,8 +225,7 @@ describe('SettleRefundSlideover', () => {
     expect(wrapper.find('[data-testid="settle-cash-session"] input[type="checkbox"]').exists()).toBe(false)
     const row = wrapper.get('[data-testid="settle-cash-session"] button[role="switch"]')
     expect(row.text()).toContain('Registrar como salida de mi caja')
-    expect(row.attributes('aria-checked')).toBe('false')
-    await row.trigger('click')
+    // VENTAS-18: a cash return with my open till is linked by default (handoff 06 §7).
     expect(row.attributes('aria-checked')).toBe('true')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
@@ -235,6 +234,30 @@ describe('SettleRefundSlideover', () => {
       expect.objectContaining({ useCashSession: true }),
       expect.objectContaining({ cashSessionId: SESSION }),
     )
+  })
+
+  // VENTAS-18: the till option no longer speaks of cash for a transfer or card return, and it starts
+  // off for them (no cash leaves the drawer).
+  it('starts the till option off for a non-cash return and says no cash leaves the drawer', () => {
+    cash.sessions = [{ id: SESSION }]
+    const { wrapper } = mountPanel(refund({ method: 'transfer' }))
+
+    const option = wrapper.get('[data-testid="settle-cash-session"]')
+    expect(option.get('button[role="switch"]').attributes('aria-checked')).toBe('false')
+    expect(option.text()).toContain('Registrar en mi caja')
+    expect(option.text()).not.toContain('salida de efectivo')
+  })
+
+  it('keeps the till option on after a partial cash return', async () => {
+    cash.sessions = [{ id: SESSION }]
+    settle.submit.mockResolvedValueOnce(settledResponse(2555, 2000))
+    const { wrapper } = mountPanel()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(
+      wrapper.get('[data-testid="settle-cash-session"] button[role="switch"]').attributes('aria-checked'),
+    ).toBe('true')
   })
 
   it('asks before closing a dirty form', async () => {

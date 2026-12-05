@@ -48,7 +48,9 @@ describe('getSalePaymentErrorAction', () => {
 
     expect(amount.type).toBe('inline')
     expect(insufficient.type).toBe('inline')
-    expect(insufficient.message).toBe('Agrega un pago en efectivo o ajusta los montos para cubrir el total')
+    expect(insufficient.message).toBe(
+      'Para dejar deuda, el anticipo debe incluir efectivo. Con tarjeta o transferencia cobra el total.',
+    )
   })
 
   it('maps idempotency errors to retry/new-key actions', () => {

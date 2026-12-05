@@ -1,6 +1,7 @@
 import { ref, computed } from 'vue'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import { saleApi } from '../api/sale.api'
+import { posCatalogPrefix } from '../api/posCatalog'
 import { withoutStockWarnings } from '../utils/stockReservation.utils'
 import {
   analyticsQueryKeys,
@@ -393,6 +394,8 @@ export function useSalesDrafts() {
       queryClient.invalidateQueries({
         queryKey: saleQueryKeys.detail(tenantId.value, response.saleId),
       })
+      // VENTAS-17: the sold units leave the stock; the catalog cards re-read it.
+      queryClient.invalidateQueries({ queryKey: posCatalogPrefix(tenantId.value) })
     },
   })
 
