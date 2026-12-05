@@ -1,0 +1,24 @@
+# Chatbot attention settings: tabs + time focus + scheduling badge
+
+Branch `design/chatbot-settings-tabs`. Screen `/sistema/atencion-chatbot` (`src/features/system/chatbot-settings`).
+Design: `design/chatbot-settings/02-pestanas.html` (direction B, chosen 2026-12-05).
+
+## Specs
+
+- S1 (owner, verbatim): «no me gusta esta pantalla de configuracion de atencion del chatbot, para mi gusto es muy larga, hay que mejorarla» → owner chose «Pestañas (retomar diseño 02)»: one tab per section (Horario · Fechas cerradas · Plazos · Ventana y plantilla · Agendadas), one panel at a time; the save bar stays global; each tab shows «Modificado» dot or the count of fields to fix; «Guardar» with errors and error-list links switch to the tab that holds the field; the «Horario» tab shows a summary beside it (abierto ahora, próxima fecha cerrada, horas por semana) as local calculation.
+- S2 (owner, verbatim): «cuando quiero cambiar el horario, hago click en el numero, pero no resivo feedback del frontend, nada me indica que ya estoy listo para editarlo … como un cambpo de input normal, se que lo estoy editando porque me aparece el cursor, el borde del input se ilumina, etc.. pero aqui no hay nada que me diga que ya lo estoy editando» → time fields show a focus ring on the field and a highlighted active segment while editing.
+- S3 (owner chose «Quitar el aviso «Aún sin efecto»»): scheduled conversations already work in backend and chatbot (unit 14; enabled:false by default → 422 SCHEDULING_DISABLED); remove the «Aún sin efecto» badge and the «Se guarda, pero todavía no cambia al chatbot» banner from that section.
+- S4 (owner chose «Pedir al chatbot el mensaje de horario real»): request sent to the chatbot session to use configured hours/nextOpenAt in the out-of-hours message. Not frontend code.
+
+## Tasks
+
+- T1 S2 inline — time field focus feedback. commit: bf49cd25 (visual check pending)
+- T2 S3 inline — remove scheduling «Aún sin efecto». commit: e7608012 (RED→GREEN, 364 tests)
+- T3 S1 worker (context backstop) — tabs layout. commit: pending
+- T4 S4 — chatbot request sent 2026-12-05 (intercom); waiting for chatbot commit.
+
+## Log
+
+- L1 (2026-12-05, owner): «si claro, ahora lo entiendo, pero algo mas.. no me gusta esta pantalla de configuracion de atencion del chatbot, para mi gusto es muy larga, hay que mejorarla, y algo especialmente molesto para mi, es la configuracion del horario de atencion del chatbot, cuando quiero cambiar el horario, hago click en el numero, pero no resivo feedback del frontend, nada me indica que ya estoy listo para editarlo, solo tengo que escribir el numero y ya, pero no se que lo estoy editando, me explico??? como un cambpo de input normal, se que lo estoy editando porque me aparece el cursor, el borde del input se ilumina, etc.. pero aqui no hay nada que me diga que ya lo estoy editando.. no se si me explico..»
+- L2: owner answers: redesign «Pestañas (retomar diseño 02)»; meanwhile «Arreglar el foco del campo de hora», «Quitar el aviso «Aún sin efecto»», «Pedir al chatbot el mensaje de horario real».
+- L3: evidence (backend main 0301103a + chatbot main a3b65a5): scheduling live on both sides; bot out-of-hours copy hardcoded (out-of-hours-policy.ts:10-11). Engram #18019.
