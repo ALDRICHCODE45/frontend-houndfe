@@ -208,6 +208,8 @@ const requoteSnapshot = ref<{
   discountCents: number
   totalCents: number
   excludedPromotions: ExcludedPromotionLabel[]
+  /** D18: promotions the charge capped harder than the preview (still applied, fewer units). */
+  cappedPromotions: ExcludedPromotionLabel[]
 } | null>(null)
 
 // Spanish, cashier-facing copy. Kept as constants so tests and the two
@@ -1097,6 +1099,12 @@ async function handleCapacityReQuote(
     activeDraft.value,
     applicablePromotions.value,
   )
+  // D18 (handoff 56 §12.2): «El cupo de la promoción cambió; revisa el total antes de cobrar».
+  const cappedPromotions = collectExcludedPromotionLabels(
+    error.cappedPromotionIds,
+    activeDraft.value,
+    applicablePromotions.value,
+  )
 
   let refreshed: Sale[]
   try {
@@ -1117,6 +1125,7 @@ async function handleCapacityReQuote(
     discountCents: totals.discountCents,
     totalCents: totals.totalCents,
     excludedPromotions,
+    cappedPromotions,
   }
   requoteModalOpen.value = true
 }
@@ -1989,6 +1998,7 @@ useGlobalSearchContext({
       :discount-cents="requoteSnapshot.discountCents"
       :total-cents="requoteSnapshot.totalCents"
       :excluded-promotions="requoteSnapshot.excludedPromotions"
+      :capped-promotions="requoteSnapshot.cappedPromotions"
       :portal-class="ENTRY_PORTAL_CLASS"
       @accept="handleAcceptRequote"
     />

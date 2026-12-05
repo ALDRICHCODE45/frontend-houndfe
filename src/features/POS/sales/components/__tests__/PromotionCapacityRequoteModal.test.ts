@@ -76,6 +76,26 @@ describe('PromotionCapacityRequoteModal — content', () => {
     expect(wrapper.text()).toContain('Revisa los pagos y confirma el cobro nuevamente')
   })
 
+  it('D18: tells the cashier the capacity changed and to review the total before charging', () => {
+    const wrapper = mountModal()
+
+    expect(wrapper.get('[data-testid="requote-dialog-description"]').text()).toBe(
+      'El cupo de la promoción cambió; revisa el total antes de cobrar',
+    )
+  })
+
+  it('D18: lists a promotion the charge capped harder as a partial discount', () => {
+    const wrapper = mountModal({
+      excludedPromotions: [],
+      cappedPromotions: [{ id: 'promo-20', label: 'Promo 20 %' }],
+    })
+
+    const rows = wrapper.findAll('[data-testid="requote-capped-promotion"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.text()).toContain('Promo 20 %')
+    expect(rows[0]!.text()).toContain('Descuento parcial')
+  })
+
   it('omits the excluded list when no promotions were excluded', () => {
     const wrapper = mountModal({ excludedPromotions: [] })
 

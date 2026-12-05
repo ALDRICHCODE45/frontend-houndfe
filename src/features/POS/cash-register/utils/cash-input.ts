@@ -3,7 +3,7 @@ import { parseMoneyInput } from '@/core/shared/utils/money-input.utils'
 export interface CountChannel {
   channelKey: string
   channelLabel: string
-  method: 'CASH' | 'CARD_CREDIT' | 'CARD_DEBIT' | 'TRANSFER'
+  method: 'CASH' | 'CARD_CREDIT' | 'CARD_DEBIT' | 'TRANSFER' | 'VOUCHER' | 'OTHER'
 }
 
 export function integerCents(value: string): number {

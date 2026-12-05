@@ -10,7 +10,6 @@ import type {
   SALE_STATUS,
   SALE_TIMELINE_EVENT_TYPE,
 } from '../constants/sale.constants'
-import type { PaymentMethodCategory } from '@/core/shared/constants/payment-method-category'
 import type { PendingRefundRow } from './pending-refund.types'
 import type { ManualPriceApprovalFields } from './approval.types'
 import type { SaleShippingAddressSnapshot } from './sale-shipping-address.schema'
@@ -813,6 +812,24 @@ export interface Sale {
    * Optional: older drafts omit it. Read through `readExcludedPromotions` (lenient).
    */
   excludedPromotions?: SaleExcludedPromotion[]
+  /**
+   * D18 (handoff 56 §12.2): promotions the capacity cut short on this recompute. Only DRAFT responses
+   * that recomputed promotions carry entries; a plain re-read answers `[]`. Optional: older payloads
+   * omit it. Read through `readPromotionNotices` (lenient).
+   */
+  promotionNotices?: SalePromotionNotice[]
+}
+
+/** One entry of `promotionNotices` (handoff 56 §12.2). */
+export interface SalePromotionNotice {
+  code: 'PROMOTION_CAPACITY_PARTIAL' | 'PROMOTION_CAPACITY_INSUFFICIENT'
+  promotionId: string
+  title: string
+  remainingUnits: number | null
+  /** PARTIAL only: units it would discount without the cap. */
+  requestedUnits: number | null
+  /** PARTIAL only: units discounted (= remainingUnits). */
+  appliedUnits: number | null
 }
 
 /** One entry of `excludedPromotions` (handoff 44 §6.4). */
@@ -1000,7 +1017,8 @@ export interface PosCatalogResponse {
 export interface ActivePaymentMethodProjection {
   id: string
   name: string
-  category: PaymentMethodCategory
+  /** D31 (handoff 58): also `voucher` («Vales») and `other` («Otro»). */
+  category: CollectionPaymentMethod
   subtitle: string | null
 }
 

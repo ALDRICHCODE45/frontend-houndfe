@@ -56,6 +56,7 @@ import {
   appliedPromotionTitle,
   isDeletable,
   promotionNoticeMessage,
+  isPartialPromotionNotice,
   quotationDisplayStatus,
   quotationFolioOrNull,
   quotationPdfFileName,
@@ -537,15 +538,20 @@ function dismissPricingRefreshed(): void {
   pricingRefreshedFor.value = null
 }
 
-/** Promotions the POS would apply that this draft does not (not in its totals nor its PDF). */
-const promotionNotices = computed(() =>
+/** Every notice of the draft in plain words (handoff 56 §8 / §12.2). */
+const allPromotionNotices = computed(() =>
   isDraft.value
     ? (quotation.value?.promotionNotices ?? []).map((notice) => ({
         key: `${notice.code}-${notice.promotionId}`,
+        partial: isPartialPromotionNotice(notice),
         message: promotionNoticeMessage(notice),
       }))
     : [],
 )
+/** Promotions left out of this draft (not in its totals nor its PDF): capacity exhausted. */
+const promotionNotices = computed(() => allPromotionNotices.value.filter((notice) => !notice.partial))
+/** D18: promotions applied up to their capacity (they ARE in the totals, on fewer units). */
+const promotionCapacityNotices = computed(() => allPromotionNotices.value.filter((notice) => notice.partial))
 
 // ── S6: promotions + expiry + totals footer ───────────────────────────────────
 
@@ -1401,8 +1407,22 @@ function onHeaderAction(key: string): void {
                 </button>
               </section>
 
-              <!-- D16 / D18 interim (handoff 56 §8): promotions the counter would apply but this
-                   quotation (and its PDF) leaves out. -->
+              <!-- D18 (handoff 56 §12.2): applied up to the capacity, with a notice. -->
+              <section
+                v-if="promotionCapacityNotices.length > 0"
+                class="min-w-0 quotation-banner quotation-banner--warning"
+                role="status"
+                data-testid="promotion-capacity-notices"
+              >
+                <p class="font-semibold">Promociones con cupo parcial</p>
+                <ul class="mt-1 flex list-disc flex-col gap-1 pl-5 text-muted">
+                  <li v-for="notice in promotionCapacityNotices" :key="notice.key">{{ notice.message }}</li>
+                </ul>
+              </section>
+
+              <!-- Handoff 56 §8: promotions this quotation (and its PDF) leaves out (no capacity left).
+                   D16: quotations now apply every promotion like the POS, so NOT_QUOTABLE no longer
+                   comes; an old payload still reads harmlessly here. -->
               <section
                 v-if="promotionNotices.length > 0"
                 class="min-w-0 quotation-banner quotation-banner--warning"

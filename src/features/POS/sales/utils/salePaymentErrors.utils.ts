@@ -9,9 +9,9 @@ export interface SalePaymentUxAction {
 }
 
 /** charge-change-cap S2: shared by the PaymentModal pre-send block and the 422 mapping. */
-/** Card, transfer or another method above the total with no cash (backend 422 PAYMENT_AMOUNT_INVALID). */
+/** Card, transfer, vales or another method above the total with no cash (backend 422 PAYMENT_AMOUNT_INVALID). */
 export const NON_CASH_EXCEEDS_TOTAL_MESSAGE =
-  'Lo pagado con tarjeta, transferencia u otro método no puede superar el total. Ajusta los montos.'
+  'Lo pagado con tarjeta, transferencia, vales u otro método no puede superar el total. Ajusta los montos.'
 
 /** VENTAS-04: a debt with a down payment needs cash in it (backend 422 PAYMENT_AMOUNT_INSUFFICIENT). */
 export const DEBT_NEEDS_CASH_MESSAGE =

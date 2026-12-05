@@ -11,6 +11,8 @@ const METHOD_LABELS: Record<PendingRefundMethod, string> = {
   card_credit: 'Tarjeta de crédito',
   card_debit: 'Tarjeta de débito',
   transfer: 'Transferencia',
+  voucher: 'Vales',
+  other: 'Otro',
   credit: 'Saldo a favor / crédito',
 }
 

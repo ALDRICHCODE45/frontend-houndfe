@@ -5,6 +5,7 @@ import type {
 } from '../../interfaces/sale.types'
 import {
   FIXED_METHOD_OPTIONS,
+  buildCatalogMethodOptions,
   buildMergedMethodOptions,
   paymentMethodTileKey,
   paymentEntryKey,
@@ -197,6 +198,44 @@ describe('paymentMethodTile.utils (sdd custom-payment-methods S4A, design §1)',
       expect((customs[0] as { paymentMethodId?: string }).paymentMethodId).toBe(
         'a4f1c2d3-1111-4111-8111-111111111111',
       )
+    })
+  })
+
+  describe('buildCatalogMethodOptions (D11 / D31: the catalog rows ARE the tiles)', () => {
+    const D11_CATALOG: ActivePaymentMethodProjection[] = [
+      makeProjection({ id: 'a4f1c2d3-1111-4111-8111-000000000001', name: 'Efectivo', category: 'cash', subtitle: null }),
+      makeProjection({ id: 'a4f1c2d3-1111-4111-8111-000000000002', name: 'Tarjeta', category: 'card_debit', subtitle: null }),
+      makeProjection({ id: 'a4f1c2d3-1111-4111-8111-000000000003', name: 'Transferencia', category: 'transfer', subtitle: null }),
+      makeProjection({ id: 'a4f1c2d3-1111-4111-8111-000000000004', name: 'Vales', category: 'voucher', subtitle: null }),
+    ]
+
+    it('renders one tile per active catalog row, never the fixed tiles next to them (no duplicates)', () => {
+      const tiles = buildCatalogMethodOptions(D11_CATALOG)
+      expect(tiles.map((tile) => tile.label)).toEqual(['Efectivo', 'Tarjeta', 'Transferencia', 'Vales'])
+      expect(tiles.every((tile) => tile.kind === 'custom')).toBe(true)
+    })
+
+    it('maps the voucher and other categories to their own icons and wire methods', () => {
+      const tiles = buildCatalogMethodOptions([
+        ...D11_CATALOG,
+        makeProjection({ id: 'a4f1c2d3-1111-4111-8111-000000000005', name: 'Mercado Pago', category: 'other', subtitle: null }),
+      ])
+      const vales = tiles.find((tile) => tile.label === 'Vales')!
+      const otro = tiles.find((tile) => tile.label === 'Mercado Pago')!
+      expect(vales.value).toBe('voucher')
+      expect(vales.icon).toBe('i-lucide-ticket')
+      expect(otro.value).toBe('other')
+      expect(otro.icon).toBe('i-lucide-circle-ellipsis')
+    })
+
+    it('falls back to the fixed tiles only when the catalog has no usable row', () => {
+      expect(buildCatalogMethodOptions([])).toEqual(FIXED_METHOD_OPTIONS)
+      expect(buildCatalogMethodOptions([makeProjection({ id: 'not-a-uuid' })])).toEqual(FIXED_METHOD_OPTIONS)
+    })
+
+    it('names a vales / otro entry «Vales» / «Otro» when no catalog tile matches it', () => {
+      expect(resolveEntryDisplay({ method: 'voucher', amountCents: 100 }, []).label).toBe('Vales')
+      expect(resolveEntryDisplay({ method: 'other', amountCents: 100 }, []).label).toBe('Otro')
     })
   })
 

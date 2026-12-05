@@ -215,9 +215,11 @@ describe('PaymentModal received amounts', () => {
     'prefills %s with the sale total and submits the exact cents',
     async (method) => {
       const customId = '11111111-1111-4111-8111-111111111111'
-      projectionData.value = [
-        { id: customId, name: 'Mercado Pago', category: 'transfer', subtitle: null },
-      ]
+      // D11: catalog rows replace the fixed tiles, so the fixed methods are read with an empty catalog.
+      projectionData.value =
+        method === 'custom'
+          ? [{ id: customId, name: 'Mercado Pago', category: 'transfer', subtitle: null }]
+          : []
       const wrapper = mount(PaymentModal, {
         props: { open: true, totalCents: 45050, saleId: 'sale-1' },
         global: mountGlobal,
@@ -786,6 +788,13 @@ describe('PaymentModal S4B — custom payment method tiles (sdd custom-payment-m
     category: 'transfer',
     subtitle: 'Link',
   }
+  const CASH_ROW = '33333333-3333-4333-8333-333333333333'
+  const catalogCash: ActivePaymentMethodProjection = {
+    id: CASH_ROW,
+    name: 'Efectivo',
+    category: 'cash',
+    subtitle: null,
+  }
 
   beforeEach(() => {
     projectionData.value = []
@@ -802,13 +811,13 @@ describe('PaymentModal S4B — custom payment method tiles (sdd custom-payment-m
     })
   }
 
-  it('REQ-PT-004 — renders 4 fixed tiles followed by custom tiles from the projection', () => {
+  it('REQ-PT-004 / D11 — catalog rows render as tiles, with no fixed tile beside them', () => {
     const wrapper = mountWithProjection([customMercadoPago])
 
-    expect(wrapper.find('[data-testid="add-payment-entry"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="payment-method-tile-card_credit"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="payment-method-tile-card_debit"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="payment-method-tile-transfer"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="add-payment-entry"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="payment-method-tile-card_credit"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="payment-method-tile-transfer"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-method]')).toHaveLength(1)
     expect(wrapper.get(`[data-testid="payment-method-tile-custom-${UUID_A}"]`).text()).toContain(
       'Mercado Pago',
     )
@@ -855,8 +864,8 @@ describe('PaymentModal S4B — custom payment method tiles (sdd custom-payment-m
     })
   })
 
-  it('REQ-CAT-001 — toggling a fixed tile keeps the legacy payload byte-identical (no paymentMethodId key)', async () => {
-    const wrapper = mountWithProjection([customMercadoPago])
+  it('REQ-CAT-001 — toggling a fixed tile (empty catalog) keeps the legacy payload byte-identical (no paymentMethodId key)', async () => {
+    const wrapper = mountWithProjection([])
 
     await wrapper.get('[data-method="cash"]').trigger('click')
     await wrapper.get('[data-testid="payment-amount-0"]').setValue('150')
@@ -898,26 +907,17 @@ describe('PaymentModal S4B — custom payment method tiles (sdd custom-payment-m
     expect(wrapper.findAll('[data-testid^="payment-entry-"]')).toHaveLength(1)
   })
 
-  it('REQ-PT-001 — a fixed tile and a custom tile of the same category do NOT collide', async () => {
-    const custom: ActivePaymentMethodProjection = {
-      id: UUID_A,
-      name: 'Transferencia BBVA',
-      category: 'transfer',
-      subtitle: null,
-    }
-    const wrapper = mountWithProjection([custom])
+  it('REQ-PT-001 — a catalog cash row and a catalog transfer row do NOT collide', async () => {
+    const wrapper = mountWithProjection([catalogCash, customMercadoPago])
 
-    // Fixed Transferencia tile
-    await wrapper.get('[data-testid="payment-method-tile-transfer"]').trigger('click')
-    expect(wrapper.findAll('[data-testid^="payment-entry-"]')).toHaveLength(1)
-
-    // Custom transfer tile — coexists with the fixed one
+    await wrapper.get(`[data-testid="payment-method-tile-custom-${CASH_ROW}"]`).trigger('click')
     await wrapper.get(`[data-testid="payment-method-tile-custom-${UUID_A}"]`).trigger('click')
     expect(wrapper.findAll('[data-testid^="payment-entry-"]')).toHaveLength(2)
 
-    // Toggling the FIXED transfer tile off must NOT remove the custom entry
-    await wrapper.get('[data-testid="payment-method-tile-transfer"]').trigger('click')
+    // Toggling the cash row off must NOT remove the transfer entry
+    await wrapper.get(`[data-testid="payment-method-tile-custom-${CASH_ROW}"]`).trigger('click')
     expect(wrapper.findAll('[data-testid^="payment-entry-"]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="payment-method-0"]').text()).toBe('Mercado Pago')
   })
 
   it('REQ-PT-004 — entries list shows the catalog name for custom entries (tile-identity display)', async () => {
@@ -928,22 +928,21 @@ describe('PaymentModal S4B — custom payment method tiles (sdd custom-payment-m
     expect(wrapper.get('[data-testid="payment-method-0"]').text()).toBe('Mercado Pago')
   })
 
-  it('REQ-CAT-007 — catalogClearSignal increment removes custom entries but preserves fixed entries', async () => {
-    const wrapper = mountWithProjection([customMercadoPago], { catalogClearSignal: 0 })
+  it('REQ-CAT-007 — catalogClearSignal increment removes the catalog entries', async () => {
+    const wrapper = mountWithProjection([catalogCash, customMercadoPago], { catalogClearSignal: 0 })
 
-    await wrapper.get('[data-testid="add-payment-entry"]').trigger('click') // fixed cash
-    await wrapper.get(`[data-testid="payment-method-tile-custom-${UUID_A}"]`).trigger('click') // custom
+    await wrapper.get(`[data-testid="payment-method-tile-custom-${CASH_ROW}"]`).trigger('click')
+    await wrapper.get(`[data-testid="payment-method-tile-custom-${UUID_A}"]`).trigger('click')
     expect(wrapper.findAll('[data-testid^="payment-entry-"]')).toHaveLength(2)
 
     await wrapper.setProps({ catalogClearSignal: 1 })
     await wrapper.vm.$nextTick()
 
-    expect(wrapper.findAll('[data-testid^="payment-entry-"]')).toHaveLength(1)
-    expect(wrapper.get('[data-testid="payment-method-0"]').text()).toBe('Efectivo')
+    expect(wrapper.findAll('[data-testid^="payment-entry-"]')).toHaveLength(0)
   })
 
-  it('REQ-CAT-002 — multi-payment payload carries paymentMethodId on the custom entry row (and omits it on the fixed row)', async () => {
-    const wrapper = mountWithProjection([customMercadoPago])
+  it('REQ-CAT-002 — multi-payment payload carries paymentMethodId on every catalog entry row', async () => {
+    const wrapper = mountWithProjection([catalogCash, customMercadoPago])
 
     await wrapper.get('[data-method="cash"]').trigger('click')
     await wrapper.get(`[data-testid="payment-method-tile-custom-${UUID_A}"]`).trigger('click')
@@ -958,28 +957,25 @@ describe('PaymentModal S4B — custom payment method tiles (sdd custom-payment-m
       }
     ).payments
     expect(payments).toHaveLength(2)
-    expect(payments[0]).toEqual({ method: 'cash', amountCents: 10000 })
+    expect(payments[0]).toEqual({ method: 'cash', amountCents: 10000, paymentMethodId: CASH_ROW })
     expect(payments[1]).toEqual({ method: 'transfer', amountCents: 5000, paymentMethodId: UUID_A })
   })
 
   it('REQ-CAT-007 — catalogClearSignal filter regenerates the idempotency key (design §8.3)', async () => {
-    // totalCents 10000 so the fixed cash entry (prefilled to the full total)
-    // alone is a complete payment AFTER the custom entry is filtered — a
-    // partial leftover would (correctly) block the second submit.
+    // The catalog entry is prefilled to the full total, so each submit is a complete payment.
     const wrapper = mountWithProjection([customMercadoPago], {
       catalogClearSignal: 0,
       totalCents: 10000,
     })
 
-    await wrapper.get('[data-testid="add-payment-entry"]').trigger('click')
     await wrapper.get(`[data-testid="payment-method-tile-custom-${UUID_A}"]`).trigger('click')
-    await wrapper.get('[data-testid="payment-amount-0"]').setValue('100')
-    await wrapper.get('[data-testid="payment-amount-1"]').setValue('50')
     await wrapper.get('[data-testid="confirm-charge"]').trigger('click')
     const firstPayload = wrapper.emitted('submit')?.[0]?.[0] as PaymentModalSubmitEvent | undefined
 
+    // The clear drops the entry; the cashier picks the method again and resubmits the same body.
     await wrapper.setProps({ catalogClearSignal: 1 })
     await wrapper.vm.$nextTick()
+    await wrapper.get(`[data-testid="payment-method-tile-custom-${UUID_A}"]`).trigger('click')
     await wrapper.get('[data-testid="confirm-charge"]').trigger('click')
     const secondPayload = wrapper.emitted('submit')?.[1]?.[0] as PaymentModalSubmitEvent | undefined
 
@@ -996,6 +992,65 @@ describe('PaymentModal S4B — custom payment method tiles (sdd custom-payment-m
     expect(wrapper.findAll('[data-method]')).toHaveLength(4)
     expect(wrapper.find('[data-testid="add-payment-entry"]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('configura tu catálogo')
+  })
+
+  // D11 / D31 (handoff 58): the catalog rows ARE the tiles — no fixed tile next to them.
+  const D11_CATALOG: ActivePaymentMethodProjection[] = [
+    { id: '0a000000-0000-4000-8000-000000000001', name: 'Efectivo', category: 'cash', subtitle: null },
+    { id: '0a000000-0000-4000-8000-000000000002', name: 'Tarjeta', category: 'card_debit', subtitle: null },
+    { id: '0a000000-0000-4000-8000-000000000003', name: 'Transferencia', category: 'transfer', subtitle: null },
+    { id: '0a000000-0000-4000-8000-000000000004', name: 'Vales', category: 'voucher', subtitle: null },
+  ]
+  const VALES_TILE = '[data-testid="payment-method-tile-custom-0a000000-0000-4000-8000-000000000004"]'
+  const EFECTIVO_TILE = '[data-testid="payment-method-tile-custom-0a000000-0000-4000-8000-000000000001"]'
+
+  it('D11 — a catalog with Efectivo, Tarjeta, Transferencia and Vales shows exactly those four tiles', () => {
+    const wrapper = mountWithProjection(D11_CATALOG)
+
+    expect(wrapper.findAll('[data-method]').map((tile) => tile.text())).toEqual([
+      'Efectivo',
+      'Tarjeta',
+      'Transferencia',
+      'Vales',
+    ])
+  })
+
+  it('D31 — «Vales» charges method voucher with its catalog id and asks for an optional reference', async () => {
+    const wrapper = mountWithProjection(D11_CATALOG)
+
+    await wrapper.get(VALES_TILE).trigger('click')
+    expect(wrapper.get('[data-testid="payment-method-0"]').text()).toBe('Vales')
+    expect(wrapper.find('[data-testid="payment-reference-0"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="confirm-charge"]').trigger('click')
+
+    expect(emittedSubmit(wrapper).payload).toEqual({
+      method: 'voucher',
+      amountCents: 15000,
+      paymentMethodId: '0a000000-0000-4000-8000-000000000004',
+    })
+  })
+
+  it('D31 — vales never give change: vales above the total without cash is blocked', async () => {
+    const wrapper = mountWithProjection(D11_CATALOG)
+
+    await wrapper.get(VALES_TILE).trigger('click')
+    await wrapper.get('[data-testid="payment-amount-0"]').setValue('200')
+
+    expect(wrapper.find('[data-testid="non-cash-exceeds-total"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('Cambio:')
+    expect(wrapper.get('[data-testid="confirm-charge"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('D31 — vales plus cash: the change comes only from the cash', async () => {
+    const wrapper = mountWithProjection(D11_CATALOG)
+
+    await wrapper.get(VALES_TILE).trigger('click')
+    await wrapper.get(EFECTIVO_TILE).trigger('click')
+    await wrapper.get('[data-testid="payment-amount-0"]').setValue('100')
+    await wrapper.get('[data-testid="payment-amount-1"]').setValue('100')
+
+    expect(wrapper.text()).toContain('Cambio: $50.00')
+    expect(wrapper.find('[data-testid="change-exceeds-cash"]').exists()).toBe(false)
   })
 
   it('REQ-PT-006 — projection fetch failure (data undefined) degrades to fixed-only with no toast / no blocking alert', () => {
@@ -2309,7 +2364,7 @@ describe('PaymentModal change never larger than the cash tendered', () => {
   it('blocks a card-only overpay (card $1,100, no cash): shows the message, disables confirm, emits nothing', async () => {
     const wrapper = await mountWith([['card_credit', '1100']])
     expect(wrapper.text()).toContain(
-      'Lo pagado con tarjeta, transferencia u otro método no puede superar el total. Ajusta los montos.',
+      'Lo pagado con tarjeta, transferencia, vales u otro método no puede superar el total. Ajusta los montos.',
     )
     expect(wrapper.text()).not.toContain(CHANGE_CAP_MESSAGE)
     expect(wrapper.get('[data-testid="confirm-charge"]').attributes('disabled')).toBeDefined()

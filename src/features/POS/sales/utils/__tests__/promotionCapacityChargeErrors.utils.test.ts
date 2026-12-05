@@ -46,6 +46,7 @@ describe('parsePromotionCapacityChargeError — PROMO_CAPACITY_RE_QUOTE', () => 
       kind: 're-quote',
       appliedPromotionIds: ['promo-line-1', 'promo-order-1'],
       excludedPromotionIds: ['promo-line-1'],
+      cappedPromotionIds: [],
     })
   })
 
@@ -54,7 +55,7 @@ describe('parsePromotionCapacityChargeError — PROMO_CAPACITY_RE_QUOTE', () => 
       parsePromotionCapacityChargeError(
         axiosError(reQuoteEnvelope({ appliedPromotionIds: [], excludedPromotionIds: [] })),
       ),
-    ).toEqual({ kind: 're-quote', appliedPromotionIds: [], excludedPromotionIds: [] })
+    ).toEqual({ kind: 're-quote', appliedPromotionIds: [], excludedPromotionIds: [], cappedPromotionIds: [] })
 
     expect(
       parsePromotionCapacityChargeError(axiosError(reQuoteEnvelope({ excludedPromotionIds: [] }))),
@@ -62,7 +63,27 @@ describe('parsePromotionCapacityChargeError — PROMO_CAPACITY_RE_QUOTE', () => 
       kind: 're-quote',
       appliedPromotionIds: ['promo-line-1', 'promo-order-1'],
       excludedPromotionIds: [],
+      cappedPromotionIds: [],
     })
+  })
+
+  it('D18: reads the promotions the charge capped harder than the preview (`cappedPromotionIds`)', () => {
+    expect(
+      parsePromotionCapacityChargeError(
+        axiosError(reQuoteEnvelope({ excludedPromotionIds: [], cappedPromotionIds: ['promo-line-1'] })),
+      ),
+    ).toEqual({
+      kind: 're-quote',
+      appliedPromotionIds: ['promo-line-1', 'promo-order-1'],
+      excludedPromotionIds: [],
+      cappedPromotionIds: ['promo-line-1'],
+    })
+  })
+
+  it('D18: rejects a malformed `cappedPromotionIds` list', () => {
+    expect(
+      parsePromotionCapacityChargeError(axiosError(reQuoteEnvelope({ cappedPromotionIds: ['promo-1', ''] }))),
+    ).toBeNull()
   })
 
   it('rejects malformed id arrays instead of degrading to empty lists', () => {

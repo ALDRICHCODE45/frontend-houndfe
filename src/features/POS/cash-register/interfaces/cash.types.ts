@@ -24,7 +24,8 @@
 // ─── Enums and unions ────────────────────────────────────────────────────────
 
 /** `method` domain of every channel identity. */
-export type CashMethod = 'CASH' | 'CARD_CREDIT' | 'CARD_DEBIT' | 'TRANSFER'
+/** D31 (handoff 58): `VOUCHER` «Vales» / `OTHER` «Otro» get their own channel, never the cash drawer. */
+export type CashMethod = 'CASH' | 'CARD_CREDIT' | 'CARD_DEBIT' | 'TRANSFER' | 'VOUCHER' | 'OTHER'
 
 /** `OPEN → COUNTING → SUBMITTED → CLOSED`; drawer release is a separate event. */
 export type CashSessionStatus = 'OPEN' | 'COUNTING' | 'SUBMITTED' | 'CLOSED'

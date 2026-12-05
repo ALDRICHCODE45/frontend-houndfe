@@ -3328,4 +3328,26 @@ describe('QuotationDetailView — promotions the quotation leaves out (D16 / D18
     state.quotation.value = makeQuotation({ promotionNotices: [] })
     expect(mountView().find('[data-testid="promotion-notices"]').exists()).toBe(false)
   })
+
+  it('D18: a partially applied promotion is announced apart, as applied up to its capacity', () => {
+    state.quotation.value = makeQuotation({
+      promotionNotices: [
+        {
+          code: 'PROMOTION_CAPACITY_PARTIAL',
+          promotionId: 'p3',
+          title: 'Promo 20 %',
+          kind: 'PRODUCT_DISCOUNT',
+          discountCents: 4140,
+          remainingUnits: 3,
+          requestedUnits: 5,
+          appliedUnits: 3,
+        },
+      ],
+    })
+    const wrapper = mountView()
+    expect(wrapper.find('[data-testid="promotion-notices"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="promotion-capacity-notices"]').text()).toContain(
+      'La promoción «Promo 20 %» solo alcanzó para 3 unidades',
+    )
+  })
 })

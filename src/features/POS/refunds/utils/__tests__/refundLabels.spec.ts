@@ -7,6 +7,8 @@ describe('refund labels (contract copy hints, es-MX)', () => {
     ['card_credit', 'Tarjeta de crédito'],
     ['card_debit', 'Tarjeta de débito'],
     ['transfer', 'Transferencia'],
+    ['voucher', 'Vales'],
+    ['other', 'Otro'],
     ['credit', 'Saldo a favor / crédito'],
   ] as const)('method %s → %s', (method, label) => {
     expect(refundMethodLabel(method)).toBe(label)
@@ -28,6 +30,8 @@ describe('refund labels (contract copy hints, es-MX)', () => {
       'card_credit',
       'card_debit',
       'transfer',
+      'voucher',
+      'other',
       'credit',
     ])
   })

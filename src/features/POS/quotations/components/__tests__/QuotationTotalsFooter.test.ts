@@ -413,7 +413,7 @@ describe('QuotationTotalsFooter — review round 1', () => {
 
   it('agrees singular and plural in the context line', () => {
     const one = makeQuotation()
-    one.items = [{ ...(makeQuotation().items[0] ?? {}), quantity: 1 }] as never
+    one.items = [{ ...makeQuotation().items[0], quantity: 1 }] as never
     const wrapper = mount(QuotationTotalsFooter, { props: { quotation: one } })
     expect(wrapper.get('[data-testid="items-count"]').text()).toBe('1 producto · 1 unidad')
   })

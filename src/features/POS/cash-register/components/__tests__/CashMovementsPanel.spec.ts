@@ -483,6 +483,24 @@ describe('CashMovementsPanel · totals row', () => {
     expect(wrapper.get('tfoot th.hf-colid-amount').text()).toBe('Efectivo: $149.75')
   })
 
+  it('D31: a vales / otro payment shows its own channel and never adds to the cash total', () => {
+    const VALES = {
+      ...ONE_MOVEMENT,
+      id: 'm-4',
+      kind: 'SALE_PAYMENT',
+      method: 'VOUCHER',
+      channelKey: 'METHOD:VOUCHER',
+      channelLabel: 'Vales',
+      deltaCents: 10000,
+      reason: null,
+    }
+    const OTRO = { ...VALES, id: 'm-5', method: 'OTHER', channelKey: 'METHOD:OTHER', channelLabel: 'Otro', deltaCents: 5000 }
+    const wrapper = mountHistory({ detail: makeDetail({ movements: [ONE_MOVEMENT, OUT, VALES, OTRO] }) })
+    expect(wrapper.get('tfoot th.hf-colid-amount').text()).toBe('Efectivo: $149.75')
+    expect(wrapper.text()).toContain('Vales')
+    expect(wrapper.text()).toContain('Otro')
+  })
+
   it('has no totals row while loading, failed or on mobile cards', () => {
     expect(mountHistory({ loading: true }).find('tfoot').exists()).toBe(false)
     expect(mountHistory({ error: true }).find('tfoot').exists()).toBe(false)

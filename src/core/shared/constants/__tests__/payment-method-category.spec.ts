@@ -9,12 +9,14 @@ import {
 
 describe('payment-method-category (sdd custom-payment-methods S1, shared category primitive)', () => {
   describe('PAYMENT_METHOD_CATEGORY', () => {
-    it('exposes exactly the four lowercase enum values (REQ-PM-008)', () => {
+    it('exposes exactly the six lowercase enum values (REQ-PM-008 + D31 vales / otro)', () => {
       expect(PAYMENT_METHOD_CATEGORY).toEqual({
         CASH: 'cash',
         CARD_CREDIT: 'card_credit',
         CARD_DEBIT: 'card_debit',
         TRANSFER: 'transfer',
+        VOUCHER: 'voucher',
+        OTHER: 'other',
       })
     })
 
@@ -24,17 +26,19 @@ describe('payment-method-category (sdd custom-payment-methods S1, shared categor
   })
 
   describe('PAYMENT_METHOD_CATEGORY_VALUES', () => {
-    it('is exactly ["cash", "card_credit", "card_debit", "transfer"] in order (REQ-PM-008)', () => {
+    it('is exactly ["cash", "card_credit", "card_debit", "transfer", "voucher", "other"] in order', () => {
       expect(PAYMENT_METHOD_CATEGORY_VALUES).toEqual([
         'cash',
         'card_credit',
         'card_debit',
         'transfer',
+        'voucher',
+        'other',
       ])
     })
 
-    it('has length 4', () => {
-      expect(PAYMENT_METHOD_CATEGORY_VALUES).toHaveLength(4)
+    it('has length 6', () => {
+      expect(PAYMENT_METHOD_CATEGORY_VALUES).toHaveLength(6)
     })
   })
 
@@ -44,11 +48,15 @@ describe('payment-method-category (sdd custom-payment-methods S1, shared categor
       const b: PaymentMethodCategory = 'card_credit'
       const c: PaymentMethodCategory = 'card_debit'
       const d: PaymentMethodCategory = 'transfer'
+      const e: PaymentMethodCategory = 'voucher'
+      const f: PaymentMethodCategory = 'other'
 
       expect(a).toBe('cash')
       expect(b).toBe('card_credit')
       expect(c).toBe('card_debit')
       expect(d).toBe('transfer')
+      expect(e).toBe('voucher')
+      expect(f).toBe('other')
     })
   })
 
@@ -58,14 +66,18 @@ describe('payment-method-category (sdd custom-payment-methods S1, shared categor
       expect(PAYMENT_METHOD_CATEGORY_LABELS.card_credit).toBe('Tarjeta de crédito')
       expect(PAYMENT_METHOD_CATEGORY_LABELS.card_debit).toBe('Tarjeta de débito')
       expect(PAYMENT_METHOD_CATEGORY_LABELS.transfer).toBe('Transferencia')
+      expect(PAYMENT_METHOD_CATEGORY_LABELS.voucher).toBe('Vales')
+      expect(PAYMENT_METHOD_CATEGORY_LABELS.other).toBe('Otro')
     })
 
-    it('has exactly the 4 keys (no extras)', () => {
+    it('has exactly the 6 keys (no extras)', () => {
       expect(Object.keys(PAYMENT_METHOD_CATEGORY_LABELS).sort()).toEqual([
         'card_credit',
         'card_debit',
         'cash',
+        'other',
         'transfer',
+        'voucher',
       ])
     })
   })
@@ -77,12 +89,19 @@ describe('payment-method-category (sdd custom-payment-methods S1, shared categor
       }
     })
 
-    it('has exactly the 4 keys', () => {
+    it('maps vales and otro to their own icons (D31)', () => {
+      expect(PAYMENT_METHOD_CATEGORY_ICONS.voucher).toBe('i-lucide-ticket')
+      expect(PAYMENT_METHOD_CATEGORY_ICONS.other).toBe('i-lucide-circle-ellipsis')
+    })
+
+    it('has exactly the 6 keys', () => {
       expect(Object.keys(PAYMENT_METHOD_CATEGORY_ICONS).sort()).toEqual([
         'card_credit',
         'card_debit',
         'cash',
+        'other',
         'transfer',
+        'voucher',
       ])
     })
   })

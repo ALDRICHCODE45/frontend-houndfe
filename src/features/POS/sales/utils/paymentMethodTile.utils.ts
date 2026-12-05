@@ -3,7 +3,7 @@ import type {
   CollectionPaymentMethod,
   PaymentEntry,
 } from '../interfaces/sale.types'
-import { PAYMENT_METHOD_CATEGORY_ICONS, type PaymentMethodCategory } from '@/core/shared/constants/payment-method-category'
+import { PAYMENT_METHOD_CATEGORY_ICONS } from '@/core/shared/constants/payment-method-category'
 
 /**
  * paymentMethodTile.utils.ts — sdd custom-payment-methods S4A (design §1.2)
@@ -44,6 +44,16 @@ export interface CustomPaymentMethodTile {
 
 export type PaymentMethodTile = FixedPaymentMethodTile | CustomPaymentMethodTile
 
+/** D31 (handoff 58): the shared category icons cover `voucher` («Vales») and `other` («Otro») too. */
+const TENDER_ICONS: Record<CollectionPaymentMethod, string> = PAYMENT_METHOD_CATEGORY_ICONS
+
+const UNKNOWN_TENDER_ICON = 'i-lucide-circle-help'
+
+/** Tender icon; an unknown future category gets a neutral one instead of nothing. */
+export function tenderIcon(method: string): string {
+  return (TENDER_ICONS as Record<string, string>)[method] ?? UNKNOWN_TENDER_ICON
+}
+
 const FIXED_TILE_DEFS: ReadonlyArray<{ value: CollectionPaymentMethod; label: string }> = [
   { value: 'cash', label: 'Efectivo' },
   { value: 'card_credit', label: 'Tarjeta crédito' },
@@ -56,7 +66,7 @@ export const FIXED_METHOD_OPTIONS: readonly FixedPaymentMethodTile[] = FIXED_TIL
     kind: 'fixed',
     value: def.value,
     label: def.label,
-    icon: PAYMENT_METHOD_CATEGORY_ICONS[def.value],
+    icon: tenderIcon(def.value),
     paymentMethodId: undefined,
   }),
 )
@@ -68,8 +78,8 @@ export function toCustomTile(m: ActivePaymentMethodProjection): CustomPaymentMet
   return {
     kind: 'custom',
     value: m.category as CollectionPaymentMethod,
-    label: m.name,
-    icon: PAYMENT_METHOD_CATEGORY_ICONS[m.category as PaymentMethodCategory] ?? 'i-lucide-circle-help',
+    label: m.name.trim() || tenderLabel(m.category),
+    icon: tenderIcon(m.category),
     subtitle: m.subtitle,
     paymentMethodId: m.id,
   }
@@ -86,6 +96,22 @@ export function buildMergedMethodOptions(
 ): PaymentMethodTile[] {
   const validCustoms = customs.filter((m) => isUuidString(m.id))
   return [...FIXED_METHOD_OPTIONS, ...validCustoms.map(toCustomTile)]
+}
+
+/**
+ * buildCatalogMethodOptions — D11 / D31 (handoff 58): the tiles of the POS charge, the debt payment
+ * and «Cobrar todo». When `GET /sales/payment-methods` returns active rows, THOSE rows are the tiles
+ * (catalog name, category → icon), with no fixed tile beside them: a catalog «Efectivo» next to a
+ * fixed «Efectivo» would read as a duplicate, and new rows («Vales», «Otro») appear on their own.
+ * Only an empty / failed catalog falls back to the four fixed tiles (REQ-PT-005 / 006), so the
+ * cashier can always charge.
+ */
+export function buildCatalogMethodOptions(
+  customs: ActivePaymentMethodProjection[],
+): PaymentMethodTile[] {
+  const validCustoms = customs.filter((m) => isUuidString(m.id))
+  if (validCustoms.length === 0) return [...FIXED_METHOD_OPTIONS]
+  return validCustoms.map(toCustomTile)
 }
 
 // ── THE key derivation (single source) ────────────────────────────────────────
@@ -173,6 +199,13 @@ const BASE_LABELS: Record<CollectionPaymentMethod, string> = {
   card_credit: 'Tarjeta crédito',
   card_debit: 'Tarjeta débito',
   transfer: 'Transferencia',
+  voucher: 'Vales',
+  other: 'Otro',
+}
+
+/** Spanish label of a tender (`voucher` → «Vales», `other` → «Otro»); the raw code when unknown. */
+export function tenderLabel(method: string): string {
+  return (BASE_LABELS as Record<string, string>)[method] ?? method
 }
 
 /**
@@ -197,7 +230,7 @@ export function resolveEntryDisplay(
     label = tile.label
     subtitle = tile.subtitle
   } else {
-    label = BASE_LABELS[entry.method]
+    label = tenderLabel(entry.method)
   }
   // Allow the caller to pass a per-entry subtitle (sale detail / timeline
   // pass the backend's snapshot directly). Trim, return null on empty.

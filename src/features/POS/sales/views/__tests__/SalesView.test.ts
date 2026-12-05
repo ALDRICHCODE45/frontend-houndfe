@@ -360,7 +360,7 @@ const globalStubs = {
   },
   PromotionCapacityRequoteModal: {
     name: 'PromotionCapacityRequoteModal',
-    props: ['open', 'subtotalCents', 'discountCents', 'totalCents', 'excludedPromotions'],
+    props: ['open', 'subtotalCents', 'discountCents', 'totalCents', 'excludedPromotions', 'cappedPromotions'],
     emits: ['accept', 'update:open'],
     template:
       '<div data-testid="requote-modal-stub">' +
@@ -369,6 +369,7 @@ const globalStubs = {
       '<p data-testid="requote-discount">{{ discountCents }}</p>' +
       '<p data-testid="requote-total">{{ totalCents }}</p>' +
       '<p data-testid="requote-excluded">{{ (excludedPromotions ?? []).map((p) => p.label).join("|") }}</p>' +
+      '<p data-testid="requote-capped">{{ (cappedPromotions ?? []).map((p) => p.label).join("|") }}</p>' +
       '<button data-testid="requote-accept" @click="$emit(\'accept\')">accept</button>' +
       '</div>',
   },
@@ -2178,6 +2179,39 @@ describe('SalesView PCA-2 — capacity-safe charge re-quote', () => {
     expect(wrapper.get('[data-testid="requote-excluded"]').text()).toContain('Promo de línea')
     // The acceptance nonce did not move before the cashier accepted.
     expect(wrapper.get('[data-testid="payment-modal-requote-signal"]').text()).toBe('0')
+  })
+
+  it('D18: a charge that capped a promotion harder never charges silently; it refetches and names the capped promotion', async () => {
+    chargeDraft.mockRejectedValueOnce({
+      response: {
+        data: {
+          statusCode: 409,
+          error: 'PROMO_CAPACITY_RE_QUOTE',
+          message: 'Promotion capacity changed during charge — re-quote required',
+          timestamp: '2024-06-01T12:00:00.000Z',
+          appliedPromotionIds: ['promo-line-1'],
+          excludedPromotionIds: [],
+          cappedPromotionIds: ['promo-line-1'],
+        },
+      },
+    })
+    applicablePromotionsData.value = {
+      saleId: 'sale-1',
+      promotions: [{ id: 'promo-line-1', title: 'Promo 20 %', type: 'PRODUCT_DISCOUNT' }],
+    }
+    refetchDraftsMock.mockResolvedValueOnce([
+      { ...drafts.value[0]!, subtotalCents: 34500, discountCents: 2760, totalCents: 31740 },
+    ])
+
+    const wrapper = mountView()
+    await triggerCharge(wrapper)
+
+    expect(chargeDraft).toHaveBeenCalledTimes(1)
+    expect(refetchDraftsMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-testid="requote-open"]').text()).toBe('true')
+    expect(wrapper.get('[data-testid="requote-total"]').text()).toBe('31740')
+    expect(wrapper.get('[data-testid="requote-capped"]').text()).toBe('Promo 20 %')
+    expect(wrapper.get('[data-testid="requote-excluded"]').text()).toBe('')
   })
 
   it('accepting the refreshed quote mints the fresh-key signal and still requires an explicit second charge', async () => {

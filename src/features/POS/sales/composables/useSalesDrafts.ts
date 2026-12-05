@@ -96,6 +96,17 @@ export function mergeDraftListWithCache(fresh: Sale[], cached: Sale[] | undefine
         merged = { ...merged, customer: previous.customer }
       }
     }
+    // D18 (handoff 56 §12.2): only a response that recomputed promotions carries `promotionNotices`;
+    // a plain re-read answers `[]`. Keep the notice the cashier just got while the draft is unchanged
+    // (same `updatedAt`); once it changed, the fresh row is authoritative.
+    const freshNotices = row.promotionNotices
+    if (
+      (freshNotices === undefined || freshNotices.length === 0) &&
+      previous?.promotionNotices?.length &&
+      previous.updatedAt === row.updatedAt
+    ) {
+      merged = { ...merged, promotionNotices: previous.promotionNotices }
+    }
     if (row.shippingAddress === undefined && row.shippingAddressId !== undefined) {
       // A snapshot whose address was deleted keeps `id: null` (see `SaleShippingAddress`): it
       // still matches a `null` id while the draft keeps its customer.

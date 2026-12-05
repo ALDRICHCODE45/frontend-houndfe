@@ -15,7 +15,7 @@ const globalStubs = {
 // stubs without per-test boilerplate.
 type CardProps = InstanceType<typeof SaleDetailTotalsCard>['$props']
 function mountCard(options: { props: CardProps; global?: { stubs?: Record<string, unknown> } }) {
-  const stubs = { ...globalStubs, ...(options.global?.stubs ?? {}) }
+  const stubs = { ...globalStubs, ...options.global?.stubs }
   return mount(SaleDetailTotalsCard, { ...options, global: { ...options.global, stubs } })
 }
 

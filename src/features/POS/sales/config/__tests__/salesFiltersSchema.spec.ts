@@ -93,6 +93,20 @@ describe('salesFiltersSchema — deliveryStatus filter options', () => {
     }
   })
 
+  it('D31: the payment method filter offers «Vales» (VOUCHER) and «Otro» (OTHER)', () => {
+    const schema = createSalesFiltersSchema(baseSources)
+    const paymentMethod = schema.fields.find(field => field.id === 'paymentMethod')
+    expect(paymentMethod?.kind).toBe('multi-enum')
+    if (paymentMethod?.kind === 'multi-enum') {
+      expect(paymentMethod.options).toEqual(
+        expect.arrayContaining([
+          { value: 'VOUCHER', label: 'Vales' },
+          { value: 'OTHER', label: 'Otro' },
+        ]),
+      )
+    }
+  })
+
   it('deliveryStatus filter still has exactly three options: PENDING, SHIPPED, DELIVERED', () => {
     // Order is preserved: PENDING, SHIPPED, DELIVERED (the new row lands
     // between PENDING and DELIVERED — same place as in the value-pin table

@@ -69,6 +69,9 @@ const groups: Array<[group: string, cases: PinRow[]]> = [
       [PAYMENT_METHOD.CARD_CREDIT, 'card_credit'],
       [PAYMENT_METHOD.CARD_DEBIT, 'card_debit'],
       [PAYMENT_METHOD.TRANSFER, 'transfer'],
+      // D31 (handoff 58): «Vales» and «Otro» — never cash, never change.
+      [PAYMENT_METHOD.VOUCHER, 'voucher'],
+      [PAYMENT_METHOD.OTHER, 'other'],
       [PAYMENT_METHOD.CREDIT, 'credit'],
     ],
   ],
@@ -81,6 +84,8 @@ const groups: Array<[group: string, cases: PinRow[]]> = [
       [SALE_DETAIL_PAYMENT_METHOD.CARD_CREDIT, 'CARD_CREDIT'],
       [SALE_DETAIL_PAYMENT_METHOD.CARD_DEBIT, 'CARD_DEBIT'],
       [SALE_DETAIL_PAYMENT_METHOD.TRANSFER, 'TRANSFER'],
+      [SALE_DETAIL_PAYMENT_METHOD.VOUCHER, 'VOUCHER'],
+      [SALE_DETAIL_PAYMENT_METHOD.OTHER, 'OTHER'],
       [SALE_DETAIL_PAYMENT_METHOD.CREDIT, 'CREDIT'],
     ],
   ],

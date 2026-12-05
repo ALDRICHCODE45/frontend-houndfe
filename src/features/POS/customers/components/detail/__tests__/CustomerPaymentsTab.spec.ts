@@ -139,6 +139,15 @@ describe('CustomerPaymentsTab — desktop table', () => {
     expect(row.querySelector('a[data-router-link]')?.getAttribute('href')).toBe('/pos/ventas/s-2')
   })
 
+  it.each([
+    ['voucher', 'Vales'],
+    ['other', 'Otro'],
+  ])('D31: a %s payment reads «%s»', async (method, label) => {
+    api.getPayments.mockResolvedValue(page([payment({ method })]))
+    await mountTab()
+    expect(text(q('[data-testid="customer-payment-pay-1"]'))).toContain(label)
+  })
+
   it('a catalog payment method shows its catalog name', async () => {
     api.getPayments.mockResolvedValue(page([payment({ method: 'card_credit', catalog: { name: 'Mercado Pago' } })]))
     await mountTab()

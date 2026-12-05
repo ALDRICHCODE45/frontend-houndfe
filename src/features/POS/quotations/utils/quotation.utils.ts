@@ -196,12 +196,32 @@ export function quotationCreatedTitle(quotation: QuotationIdentity): string {
 }
 
 /**
- * D16 / D18 interim (handoff 56 §8): the plain-words notice for a promotion the POS would apply but
- * this quotation does not. The quoted totals and the PDF leave it out, so the seller can tell the
- * customer before promising a price.
+ * D18 (handoff 56 §12.2): a promotion applied to the units left only, in the seller's words.
+ * Units: `appliedUnits`, else `remainingUnits`.
+ */
+function partialNoticeMessage(name: string, notice: PromotionNotice): string {
+  const units = [notice.appliedUnits, notice.remainingUnits].find(
+    (value): value is number => typeof value === 'number' && Number.isInteger(value) && value > 0,
+  )
+  if (units === undefined) return `La promoción ${name} solo alcanzó para una parte de las unidades`
+  return `La promoción ${name} solo alcanzó para ${units === 1 ? '1 unidad' : `${units} unidades`}`
+}
+
+/** Whether a notice is the D18 partial application (the promotion IS in the totals, capped). */
+export function isPartialPromotionNotice(notice: PromotionNotice): boolean {
+  return notice.code === 'PROMOTION_CAPACITY_PARTIAL'
+}
+
+/**
+ * The plain-words notice of a promotion notice (handoff 56 §8 / §12.2):
+ *   - PARTIAL (D18): applied up to its capacity — «La promoción «X» solo alcanzó para N unidades».
+ *   - INSUFFICIENT: nothing left, left out of the totals and the PDF.
+ *   - NOT_QUOTABLE: no longer emitted since D16 (quotations apply every promotion like the POS);
+ *     an old payload still reads harmlessly.
  */
 export function promotionNoticeMessage(notice: PromotionNotice): string {
   const name = `«${notice.title}»`
+  if (notice.code === 'PROMOTION_CAPACITY_PARTIAL') return partialNoticeMessage(name, notice)
   if (notice.code === 'PROMOTION_CAPACITY_INSUFFICIENT') {
     const left = notice.remainingUnits
     if (typeof left === 'number' && left > 0) {

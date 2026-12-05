@@ -443,6 +443,36 @@ describe('promotionNoticeMessage', () => {
   })
 })
 
+describe('promotionNoticeMessage — partial capacity (D18, handoff 56 §12.2)', () => {
+  const partial = (overrides: Partial<PromotionNotice> = {}): PromotionNotice => ({
+    code: 'PROMOTION_CAPACITY_PARTIAL',
+    promotionId: 'promo-20',
+    title: 'Audit Promo Producto 20 %',
+    kind: 'PRODUCT_DISCOUNT',
+    discountCents: 4140,
+    remainingUnits: 3,
+    requestedUnits: 5,
+    appliedUnits: 3,
+    ...overrides,
+  })
+
+  it('says how many units the promotion reached', () => {
+    expect(promotionNoticeMessage(partial())).toBe('La promoción «Audit Promo Producto 20 %» solo alcanzó para 3 unidades')
+  })
+
+  it('uses the singular for one unit', () => {
+    expect(promotionNoticeMessage(partial({ appliedUnits: 1, remainingUnits: 1 }))).toBe(
+      'La promoción «Audit Promo Producto 20 %» solo alcanzó para 1 unidad',
+    )
+  })
+
+  it('falls back to the units left when appliedUnits is missing', () => {
+    expect(promotionNoticeMessage(partial({ appliedUnits: null, remainingUnits: 2 }))).toBe(
+      'La promoción «Audit Promo Producto 20 %» solo alcanzó para 2 unidades',
+    )
+  })
+})
+
 // COT-06 (handoff 56 §5): the API sends the promotion name; only a deleted promotion keeps its id.
 describe('appliedPromotionTitle', () => {
   it('shows the API name', () => {

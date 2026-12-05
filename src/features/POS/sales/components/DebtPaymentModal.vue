@@ -17,7 +17,7 @@ import {
 } from '../utils/paymentEntries.utils'
 import { newIdempotencyKey } from '../utils/idempotency.utils'
 import {
-  buildMergedMethodOptions,
+  buildCatalogMethodOptions,
   findEntryIndex,
   getMethodCount,
   paymentEntryKey,
@@ -74,13 +74,15 @@ const CARD_METHODS: CollectionPaymentMethod[] = [
   PAYMENT_METHOD.CARD_CREDIT,
   PAYMENT_METHOD.CARD_DEBIT,
   PAYMENT_METHOD.TRANSFER,
+  PAYMENT_METHOD.VOUCHER,
+  PAYMENT_METHOD.OTHER,
 ]
 
-// sdd custom-payment-methods S4B (REQ-PT-004): merged tile options — the 4
-// fixed tiles followed by every active custom method from the projection.
-// Empty / failed projection degrades to fixed-only (REQ-PT-005 / 006).
+// D11 / D31 (handoff 58): the active catalog rows ARE the tiles (name + category icon), with no
+// fixed tile beside them (no duplicated «Efectivo»); «Vales» / «Otro» rows appear on their own.
+// Empty / failed projection degrades to the fixed tiles (REQ-PT-005 / 006).
 const { data: projection } = useSalePaymentMethods()
-const methodOptions = computed<PaymentMethodTile[]>(() => buildMergedMethodOptions(projection.value ?? []))
+const methodOptions = computed<PaymentMethodTile[]>(() => buildCatalogMethodOptions(projection.value ?? []))
 
 function tileTestId(tile: PaymentMethodTile): string {
   if (tile.kind === 'custom') return `payment-method-tile-custom-${tile.paymentMethodId}`

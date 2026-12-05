@@ -257,7 +257,14 @@ export interface CustomerSalesSummaryResponse {
 }
 
 /** Lowercase on both kinds (handoff 32 §6). Unknown values are shown as they come. */
-export type CustomerPaymentMethod = 'cash' | 'card_credit' | 'card_debit' | 'transfer' | (string & {})
+export type CustomerPaymentMethod =
+  | 'cash'
+  | 'card_credit'
+  | 'card_debit'
+  | 'transfer'
+  | 'voucher'
+  | 'other'
+  | (string & {})
 
 export interface CustomerPaymentCatalog {
   paymentMethodId?: string

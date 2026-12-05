@@ -32,6 +32,8 @@ export function createSalesFiltersSchema(sources: SalesFilterSchemaSources) {
         { value: SALE_DETAIL_PAYMENT_METHOD.CARD_DEBIT, label: 'Tarjeta débito' },
         { value: SALE_DETAIL_PAYMENT_METHOD.CARD_CREDIT, label: 'Tarjeta crédito' },
         { value: SALE_DETAIL_PAYMENT_METHOD.TRANSFER, label: 'Transferencia' },
+        { value: SALE_DETAIL_PAYMENT_METHOD.VOUCHER, label: 'Vales' },
+        { value: SALE_DETAIL_PAYMENT_METHOD.OTHER, label: 'Otro' },
       ] }),
     filter.multiEnum({ id: 'deliveryStatus', section: 'Estado', label: 'Entrega', param: 'deliveryStatus', options: [
         // VENTAS-07: the same word as the row badge («No entregada»).

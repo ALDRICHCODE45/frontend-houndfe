@@ -224,6 +224,53 @@ describe('QuotationItemRow discount info', () => {
     expect(wrapper.get('[data-testid="discount-info"]').text()).toBe('Promo −$3.00')
   })
 
+  // D16 (handoff 56 §12.1): a reward line carries the FULL unit price and the WHOLE-line saving.
+  it('a reward line shows the net line subtotal and the whole saving once (D16)', () => {
+    const wrapper = mountRow(
+      makeItem({
+        quantity: 1,
+        unitPriceCents: 6900,
+        discountAmountCents: 3450,
+        lineDiscountCents: 3450,
+        subtotalCents: 3450,
+        rewardKind: 'ADVANCED',
+        rewardDiscountPercent: 50,
+        rewardUnitCount: 1,
+        cappedUnits: null,
+        discountTitle: 'Complemento al 50 %',
+      }),
+    )
+    expect(wrapper.get('[data-testid="line-subtotal"]').text()).toContain('$34.50')
+    expect(wrapper.get('[data-testid="discount-info"]').text()).toBe('Complemento al 50 % −$34.50')
+  })
+
+  it('a reward line without subtotalCents derives the net line from the whole saving (D16)', () => {
+    const wrapper = mountRow(
+      makeItem({ quantity: 2, unitPriceCents: 6900, discountAmountCents: 6900, rewardKind: 'BUY_X_GET_Y', rewardUnitCount: 1, discountTitle: '2x1' }),
+    )
+    expect(wrapper.get('[data-testid="line-subtotal"]').text()).toContain('$69.00')
+    expect(wrapper.get('[data-testid="discount-info"]').text()).toBe('2x1 −$69.00')
+  })
+
+  it('a capped line says how many units got the discount (D18)', () => {
+    const wrapper = mountRow(
+      makeItem({
+        quantity: 5,
+        unitPriceCents: 6900,
+        discountAmountCents: 4140,
+        lineDiscountCents: 4140,
+        subtotalCents: 30360,
+        rewardKind: 'CAPPED_DISCOUNT',
+        rewardDiscountPercent: 20,
+        rewardUnitCount: 3,
+        cappedUnits: 2,
+        discountTitle: 'Promo 20 %',
+      }),
+    )
+    expect(wrapper.get('[data-testid="line-subtotal"]').text()).toContain('$303.60')
+    expect(wrapper.get('[data-testid="discount-units"]').text()).toBe('Descuento en 3 de 5 unidades')
+  })
+
   it('hides the discount info when no discount was applied', () => {
     const wrapper = mountRow(makeItem({ discountAmountCents: 0, discountTitle: null }))
     expect(wrapper.find('[data-testid="discount-info"]').exists()).toBe(false)

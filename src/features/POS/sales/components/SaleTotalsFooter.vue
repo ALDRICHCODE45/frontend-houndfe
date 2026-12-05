@@ -7,6 +7,7 @@ import {
   buildDiscountBreakdown,
   excludedPromotionLabel,
   readExcludedPromotions,
+  readPromotionNotices,
   type DiscountBreakdownRow,
   type DiscountRowKind,
 } from './discounts/saleDiscounts'
@@ -104,6 +105,9 @@ const excludedPromotions = computed(() =>
   readExcludedPromotions(props.sale).map((entry) => ({ ...entry, label: excludedPromotionLabel(entry) })),
 )
 const canRestorePromotions = computed(() => props.promotionRemoval.canRemoveAutomatic)
+
+// D18 (handoff 56 §12.2): a promotion the capacity cut short says how many units it reached.
+const promotionNotices = computed(() => readPromotionNotices(props.sale))
 
 function canRemoveRow(row: DiscountBreakdownRow) {
   return canRemovePromotion(row.promotionId, row.method, props.promotionRemoval)
@@ -217,6 +221,19 @@ function handleRemoveOrderPromo(promotionId: string | null) {
           :aria-label="`Volver a aplicar ${entry.title}`"
           @click="emit('restore-promotion', entry.promotionId)"
         />
+      </li>
+    </ul>
+
+    <!-- D18: «La promoción «X» solo alcanzó para N unidades». -->
+    <ul
+      v-if="promotionNotices.length > 0"
+      data-testid="totals-promotion-notices"
+      role="status"
+      class="space-y-1 text-xs font-medium text-(--hf-warning)"
+      aria-label="Avisos de cupo de promociones"
+    >
+      <li v-for="notice in promotionNotices" :key="notice.id" data-testid="totals-promotion-notice">
+        {{ notice.message }}
       </li>
     </ul>
 
