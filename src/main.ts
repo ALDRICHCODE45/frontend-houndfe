@@ -25,12 +25,13 @@ if (!stored) {
 }
 
 // A stale preload (deploy replaced the hashed chunks) reloads the current page once instead of
-// leaving the app half-broken; the same loop guard as router.onError applies.
+// leaving the app half-broken; the same loop guard as router.onError applies. Only the path is
+// passed: the query may still hold a secret such as the reset link token (verifier L10).
 window.addEventListener('vite:preloadError', (event) => {
   event.preventDefault()
   handleRouterError(
     event.payload instanceof Error ? event.payload : new Error('Unable to preload CSS or module'),
-    window.location.pathname + window.location.search,
+    window.location.pathname,
     browserRouterErrorDeps(),
   )
 })

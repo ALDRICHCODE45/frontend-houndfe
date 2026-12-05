@@ -100,7 +100,15 @@ interface RetryableRequestConfig extends InternalAxiosRequestConfig {
   _sessionGeneration?: number
 }
 
-const authFreePaths = ['/auth/login', '/auth/register', '/auth/refresh']
+// D23: the public password recovery calls need no session (a stale stored one must never be
+// refreshed or expired for them). `/auth/password/change` is NOT here: it needs the session.
+const authFreePaths = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/refresh',
+  '/auth/password/forgot',
+  '/auth/password/reset',
+]
 /** An access token expiring within this window is refreshed before the request is sent. */
 const ACCESS_TOKEN_EXPIRY_SKEW_MS = 10_000
 let refreshFlight: { generation: number; promise: Promise<SessionRotationReceipt | null> } | null =

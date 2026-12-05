@@ -26,6 +26,29 @@ describe('reset token capture', () => {
     expect(takeResetToken()).toBe('link-token')
   })
 
+  // Verifier L10: the router redirect only lands after session hydration and the lazy view
+  // chunk; until then nothing (chunk recovery, logs) may read the token from the address bar.
+  it('clears the token from the address bar at once, keeping the history state', () => {
+    const state = { back: null, current: '/reset-password', position: 3 }
+    window.history.replaceState(state, '', '/reset-password?token=link-token#x')
+
+    captureResetTokenFromRoute(location(RESET_PASSWORD_ROUTE_NAME, { token: 'link-token' }))
+
+    expect(window.location.pathname).toBe('/reset-password')
+    expect(window.location.search).toBe('')
+    expect(window.location.hash).toBe('')
+    expect(window.history.state).toEqual(state)
+    expect(takeResetToken()).toBe('link-token')
+  })
+
+  it('leaves the address bar alone when it does not hold a token', () => {
+    window.history.replaceState(null, '', '/pos/ventas?page=2')
+
+    captureResetTokenFromRoute(location(RESET_PASSWORD_ROUTE_NAME, { token: 'link-token' }))
+
+    expect(window.location.pathname + window.location.search).toBe('/pos/ventas?page=2')
+  })
+
   it('hands the token out only once', () => {
     captureResetTokenFromRoute(location(RESET_PASSWORD_ROUTE_NAME, { token: 'link-token' }))
 

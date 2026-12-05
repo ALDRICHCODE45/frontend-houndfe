@@ -54,6 +54,29 @@ describe('handleRouterError', () => {
     expect(assign).toHaveBeenCalledTimes(2)
   })
 
+  // Verifier L10: a target may still carry a secret (the reset link token) while the page loads;
+  // the reload marker in sessionStorage and the console only ever see the path.
+  it('stores, reloads and logs only the path, never the query or hash', () => {
+    const storage = memoryStorage()
+    const assign = vi.fn()
+    const log = vi.fn()
+    const chunk = new TypeError('Failed to fetch dynamically imported module: /assets/ResetPasswordView-abc.js')
+    const target = '/reset-password?token=secret-link-token#frag'
+
+    handleRouterError(chunk, target, { storage, assign, log, now: () => 1_000 })
+    handleRouterError(chunk, target, { storage, assign, log, now: () => 2_000 })
+    handleRouterError(new Error('guard exploded'), target, { storage, assign, log, now: () => 3_000 })
+
+    expect(assign).toHaveBeenCalledExactlyOnceWith('/reset-password')
+    expect(storage.getItem('hf:chunk-reload')).not.toContain('secret-link-token')
+    expect(JSON.parse(storage.getItem('hf:chunk-reload')!)).toMatchObject({ target: '/reset-password' })
+    expect(log).toHaveBeenCalledTimes(2)
+    for (const call of log.mock.calls) {
+      expect(call[1]).toBe('/reset-password')
+      expect(JSON.stringify(call)).not.toContain('secret-link-token')
+    }
+  })
+
   it('only logs other navigation errors', () => {
     const assign = vi.fn()
     const log = vi.fn()

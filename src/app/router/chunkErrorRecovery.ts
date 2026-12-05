@@ -3,7 +3,7 @@
  * that cannot be fetched — a deploy replaced the hashed files, or the dev server re-optimized its
  * dependencies — rejects the navigation, and without `router.onError` the sidebar simply stops
  * working until a reload. A chunk error reloads the target once (guarded so it never loops); every
- * other navigation error is logged so the next failure is visible.
+ * other navigation error is logged so the next failure is visible. Targets are reduced to their path.
  */
 
 const CHUNK_ERROR =
@@ -34,7 +34,17 @@ function readGuard(storage: RouterErrorDeps['storage']): { target: string; at: n
   }
 }
 
-export function handleRouterError(error: unknown, target: string, deps: RouterErrorDeps): 'reloaded' | 'reported' {
+/**
+ * Only the path of a target is ever stored, reloaded or logged: a query or hash may carry a
+ * secret (the password reset link token, verifier L10) that must not reach sessionStorage or
+ * the console. A reload of the bare path is enough to recover from a stale chunk.
+ */
+function pathOnly(target: string): string {
+  return target.split(/[?#]/, 1)[0] || '/'
+}
+
+export function handleRouterError(error: unknown, rawTarget: string, deps: RouterErrorDeps): 'reloaded' | 'reported' {
+  const target = pathOnly(rawTarget)
   if (isChunkLoadError(error)) {
     const guard = readGuard(deps.storage)
     const now = deps.now()

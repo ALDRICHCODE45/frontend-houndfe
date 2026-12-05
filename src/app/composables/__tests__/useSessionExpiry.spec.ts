@@ -21,6 +21,8 @@ function makeRouter(): Router {
     routes: [
       { path: '/login', component: { render: () => null } },
       { path: '/catalogo/:slug', name: 'public-catalog', component: { render: () => null } },
+      { path: '/forgot-password', name: 'forgot-password', component: { render: () => null } },
+      { path: '/reset-password', name: 'reset-password', component: { render: () => null } },
       { path: '/:pathMatch(.*)*', component: { render: () => null } },
     ],
   })
@@ -84,6 +86,44 @@ describe('handleSessionExpired', () => {
     expect(authStore.clearSession).toHaveBeenCalledOnce()
     expect(router.currentRoute.value.path).toBe('/catalogo/centro')
     expect(useSessionNotice().value).toBeNull()
+  })
+
+  // D23 (verifier L10): a stale stored session failing refresh must not kick the person off
+  // the public password recovery screens.
+  it.each(['/forgot-password', '/reset-password'])(
+    'stays on %s without a notice when a stale session expires',
+    async (path) => {
+      const router = await at(path)
+      const replace = vi.spyOn(router, 'replace')
+      const authStore = store('stale-token')
+
+      handleSessionExpired({ router, authStore })
+
+      expect(authStore.clearSession).toHaveBeenCalledOnce()
+      expect(replace).not.toHaveBeenCalled()
+      expect(useSessionNotice().value).toBeNull()
+    },
+  )
+
+  it('stays put when the email link opens /reset-password and the guard refresh fails', () => {
+    const router = makeRouter()
+    router.options.history.replace('/reset-password')
+    const replace = vi.spyOn(router, 'replace')
+
+    handleSessionExpired({ router, authStore: store('stale-token') })
+
+    expect(replace).not.toHaveBeenCalled()
+    expect(useSessionNotice().value).toBeNull()
+  })
+
+  it('still sends a first navigation to any other screen to /login', () => {
+    const router = makeRouter()
+    router.options.history.replace('/admin/colaboradores')
+    const replace = vi.spyOn(router, 'replace')
+
+    handleSessionExpired({ router, authStore: store('stale-token') })
+
+    expect(replace).toHaveBeenCalled()
   })
 
   it('does not navigate again when the session expires on the login screen', async () => {
