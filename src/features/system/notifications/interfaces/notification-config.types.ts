@@ -91,3 +91,15 @@ export interface ModuleDescriptor {
   icon?: string
   actions: ActionDescriptor[]
 }
+
+/**
+ * A user that can receive notifications. `GET /users/assignable` items are
+ * `{ id, name, email }` since handoff 51 §4d (ADMIN-SISTEMA-09); the shared
+ * `AssignableUser` type (POS/users) still declares only `{ id, name }`, so the
+ * email stays optional here.
+ */
+export interface RecipientUser {
+  id: string
+  name: string
+  email?: string
+}

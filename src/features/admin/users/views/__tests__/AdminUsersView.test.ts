@@ -52,6 +52,7 @@ vi.mock('@/core/shared/composables/useServerTable', () => ({
 
 const authMock = reactive({
   userCan: vi.fn(),
+  user: null as { id: string } | null,
   currentTenantId: 'tenant-1',
   currentTenant: { name: 'Acme Tenant' },
 })
@@ -91,8 +92,18 @@ vi.mock('../../components/UserUpsertSlideover.vue', () => ({
       'detailLoading',
       'errorMessage',
       'session',
+      'emailError',
     ],
     emits: ['create', 'edit', 'update:open', 'retry'],
+  },
+}))
+
+vi.mock('../../components/UserPasswordModal.vue', () => ({
+  default: {
+    name: 'UserPasswordModal',
+    template: '<div data-testid="user-password-modal" />',
+    props: ['open', 'userName', 'loading', 'errorMessage'],
+    emits: ['update:open', 'submit'],
   },
 }))
 
@@ -164,7 +175,7 @@ vi.mock('@/core/shared/components/ConfirmModal.vue', () => ({
   default: {
     name: 'ConfirmModal',
     template: '<div />',
-    props: ['open', 'description', 'confirmLabel', 'confirmColor', 'loading'],
+    props: ['open', 'title', 'description', 'confirmLabel', 'confirmColor', 'loading'],
     emits: ['update:open', 'confirm'],
   },
 }))
@@ -258,6 +269,7 @@ afterEach(() => {
 beforeEach(() => {
   localStorage.clear()
   authMock.currentTenantId = 'tenant-1'
+  authMock.user = null
   apiMock.getById.mockReset().mockImplementation(async (id: string) => ({
     user: makeUser({ id }),
     roles: [{ id: roleA, name: 'Tenant role' }],
@@ -739,9 +751,10 @@ describe('AdminUsersView — seller sales report entry', () => {
       labelsByMissingRead[missing] = rowKebabItems(wrapper).map((item) => item.label ?? '')
     }
 
-    // Update-only identities get no menu at all: 'Editar' alone would repeat the
-    // row click. The report disappears entirely.
-    expect(labelsByMissingRead).toEqual({ User: [], Sale: [], Analytics: [] })
+    // Update-only identities keep only Editar and «Cambiar contraseña…» (ADMIN-SISTEMA-03).
+    // The report disappears entirely.
+    const updateOnly = ['Editar', 'Cambiar contraseña…']
+    expect(labelsByMissingRead).toEqual({ User: updateOnly, Sale: updateOnly, Analytics: updateOnly })
   })
 
   it('hides the kebab when only a partial read set is granted', async () => {
@@ -841,7 +854,8 @@ describe('AdminUsersView — create feedback', () => {
     expect(toastMock.add).toHaveBeenCalledWith(expect.objectContaining({ title: 'Usuario creado', color: 'success' }))
   })
 
-  it('keeps the panel open with a Spanish message when the email already exists (409)', async () => {
+  // ADMIN-SISTEMA-01 (handoff 51 §4): the server answers 409 for a known email.
+  it('keeps the panel open with the error next to the email when it already exists (409)', async () => {
     apiMock.create.mockRejectedValueOnce({ response: { status: 409, data: { message: 'EMAIL_ALREADY_EXISTS', error: 'Conflict' } } })
     const wrapper = mountView()
     await openCreator(wrapper)
@@ -850,12 +864,29 @@ describe('AdminUsersView — create feedback', () => {
     await flushPromises()
 
     expect(creator(wrapper).props('open')).toBe(true)
-    expect(creator(wrapper).props('errorMessage')).toBe('Ese correo ya lo usa otro usuario.')
+    expect(creator(wrapper).props('emailError')).toBe('Ya existe un usuario con ese correo')
+    expect(creator(wrapper).props('errorMessage')).toBe('')
     expect(toastMock.add).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Usuario creado' }))
   })
 
-  it('warns, without «Usuario creado», when the answer is an existing account', async () => {
-    apiMock.create.mockResolvedValueOnce({ id: 'u-1', name: 'Audit Cashier', email: 'nueva@test.com', createdAt: '2026-01-01T00:00:00.000Z' })
+  it('clears the email error on the next attempt', async () => {
+    apiMock.create
+      .mockRejectedValueOnce({ response: { status: 409, data: { message: 'EMAIL_ALREADY_EXISTS', error: 'Conflict' } } })
+      .mockResolvedValueOnce({ id: 'u-9', name: 'Nueva Persona' })
+    const wrapper = mountView()
+    await openCreator(wrapper)
+    creator(wrapper).vm.$emit('create', values)
+    await flushPromises()
+
+    creator(wrapper).vm.$emit('create', { ...values, email: 'otra@test.com' })
+    await flushPromises()
+
+    expect(creator(wrapper).props('emailError')).toBe('')
+    expect(toastMock.add).toHaveBeenCalledWith(expect.objectContaining({ title: 'Usuario creado' }))
+  })
+
+  it('explains a role from another sucursal in Spanish (INVALID_TENANT_ROLE_SET)', async () => {
+    apiMock.create.mockRejectedValueOnce({ response: { status: 400, data: { message: 'INVALID_TENANT_ROLE_SET', error: 'Bad Request' } } })
     const wrapper = mountView()
     await openCreator(wrapper)
 
@@ -863,9 +894,21 @@ describe('AdminUsersView — create feedback', () => {
     await flushPromises()
 
     expect(creator(wrapper).props('open')).toBe(true)
-    expect(creator(wrapper).props('errorMessage')).toContain('Ese correo ya era de «Audit Cashier»')
-    expect(toastMock.add).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Usuario creado' }))
-    expect(invalidateQueries).toHaveBeenCalled()
+    expect(creator(wrapper).props('errorMessage')).toBe(
+      'El rol elegido no es de esta sucursal. Vuelve a abrir la lista de roles y elige otro.',
+    )
+  })
+
+  it('trusts a 201: an answer with another name or an old date is still «Usuario creado»', async () => {
+    apiMock.create.mockResolvedValueOnce({ id: 'u-1', name: 'Audit Cashier', email: 'nueva@test.com', createdAt: '2026-01-01T00:00:00.000Z' })
+    const wrapper = mountView()
+    await openCreator(wrapper)
+
+    creator(wrapper).vm.$emit('create', values)
+    await flushPromises()
+
+    expect(creator(wrapper).props('open')).toBe(false)
+    expect(toastMock.add).toHaveBeenCalledWith(expect.objectContaining({ title: 'Usuario creado' }))
   })
 
   it('confirms saved edits', async () => {
@@ -885,5 +928,120 @@ describe('AdminUsersView — create feedback', () => {
     await flushPromises()
 
     expect(child.props('errorMessage')).toBe('Ese correo ya lo usa otro usuario.')
+  })
+})
+
+
+// ADMIN-SISTEMA-03 (handoff 51 §4b): reactivate, deactivate and set a password.
+describe('AdminUsersView — activation and password', () => {
+  const labels = (wrapper: VueWrapper) => rowKebabItems(wrapper).map((item) => item.label)
+  const select = (wrapper: VueWrapper, label: string) =>
+    rowKebabItems(wrapper).find((item) => item.label === label)!.onSelect!()
+  const confirmModal = (wrapper: VueWrapper) => wrapper.findComponent({ name: 'ConfirmModal' })
+  const passwordModal = (wrapper: VueWrapper) => wrapper.findComponent({ name: 'UserPasswordModal' })
+
+  it('offers «Reactivar» instead of «Desactivar…» for an inactive user', async () => {
+    mockState.data.value = [makeUser({ isActive: false })]
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(labels(wrapper)).toContain('Reactivar')
+    expect(labels(wrapper)).not.toContain('Desactivar…')
+  })
+
+  it('reactivates through PATCH isActive after confirming', async () => {
+    mockState.data.value = [makeUser({ isActive: false })]
+    apiMock.update.mockResolvedValueOnce({ id: 'user-1', isActive: true })
+    const wrapper = mountView()
+    await flushPromises()
+
+    select(wrapper, 'Reactivar')
+    await flushPromises()
+    expect(confirmModal(wrapper).props('open')).toBe(true)
+    expect(confirmModal(wrapper).props('title')).toBe('Reactivar usuario')
+    expect(confirmModal(wrapper).props('confirmLabel')).toBe('Reactivar')
+    confirmModal(wrapper).vm.$emit('confirm')
+    await flushPromises()
+
+    expect(apiMock.update).toHaveBeenCalledExactlyOnceWith('user-1', { name: 'Juan Pérez', isActive: true })
+    expect(toastMock.add).toHaveBeenCalledWith(expect.objectContaining({ title: 'Usuario reactivado', color: 'success' }))
+    expect(invalidateQueries).toHaveBeenCalled()
+  })
+
+  it('needs delete:User (and update:User) to reactivate', async () => {
+    authMock.userCan.mockImplementation((action: string) => action !== 'delete')
+    mockState.data.value = [makeUser({ isActive: false })]
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(labels(wrapper)).not.toContain('Reactivar')
+  })
+
+  it('says in the deactivate confirmation that the open sessions close', async () => {
+    mockState.data.value = [makeUser()]
+    const wrapper = mountView()
+    await flushPromises()
+
+    select(wrapper, 'Desactivar…')
+    await flushPromises()
+
+    expect(confirmModal(wrapper).props('title')).toBe('Desactivar usuario')
+    expect(confirmModal(wrapper).props('description')).toContain('se cerrarán sus sesiones abiertas')
+  })
+
+  it('never offers deactivating or setting the password of your own account', async () => {
+    authMock.user = { id: 'user-1' }
+    mockState.data.value = [makeUser()]
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(labels(wrapper)).not.toContain('Desactivar…')
+    expect(labels(wrapper)).not.toContain('Cambiar contraseña…')
+  })
+
+  it('sets a new password through PATCH password and says the sessions were closed', async () => {
+    mockState.data.value = [makeUser()]
+    apiMock.update.mockResolvedValueOnce({ id: 'user-1' })
+    const wrapper = mountView()
+    await flushPromises()
+
+    select(wrapper, 'Cambiar contraseña…')
+    await flushPromises()
+    expect(passwordModal(wrapper).props('open')).toBe(true)
+    expect(passwordModal(wrapper).props('userName')).toBe('Juan Pérez')
+    passwordModal(wrapper).vm.$emit('submit', 'nueva-clave-1')
+    await flushPromises()
+
+    expect(apiMock.update).toHaveBeenCalledExactlyOnceWith('user-1', { name: 'Juan Pérez', password: 'nueva-clave-1' })
+    expect(passwordModal(wrapper).props('open')).toBe(false)
+    expect(toastMock.add).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Contraseña cambiada', description: 'Se cerraron las sesiones abiertas de Juan Pérez.' }),
+    )
+  })
+
+  it('keeps the password dialog open with a Spanish error when the change fails', async () => {
+    mockState.data.value = [makeUser()]
+    apiMock.update.mockRejectedValueOnce({ response: { status: 403, data: { message: 'INSUFFICIENT_RANK', error: 'Forbidden' } } })
+    const wrapper = mountView()
+    await flushPromises()
+
+    select(wrapper, 'Cambiar contraseña…')
+    await flushPromises()
+    passwordModal(wrapper).vm.$emit('submit', 'nueva-clave-1')
+    await flushPromises()
+
+    expect(passwordModal(wrapper).props('open')).toBe(true)
+    expect(passwordModal(wrapper).props('errorMessage')).toBe(
+      'No puedes cambiar la cuenta de alguien con más permisos que tú.',
+    )
+  })
+
+  it('offers «Cambiar contraseña…» only with update:User', async () => {
+    authMock.userCan.mockImplementation((action: string) => action !== 'update')
+    mockState.data.value = [makeUser()]
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(labels(wrapper)).not.toContain('Cambiar contraseña…')
   })
 })

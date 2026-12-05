@@ -25,6 +25,16 @@ describe('computeRecipientOptions', () => {
     ])
   })
 
+  // ADMIN-SISTEMA-09 (handoff 51 §4d): GET /users/assignable now carries the email.
+  it('carries the email as the option description when the user has one', () => {
+    expect(
+      computeRecipientOptions([{ id: 'u1', name: 'Ana', email: 'ana@hound.test' }, { id: 'u2', name: 'Bruno' }]),
+    ).toEqual([
+      { value: 'u1', label: 'Ana', description: 'ana@hound.test' },
+      { value: 'u2', label: 'Bruno' },
+    ])
+  })
+
   it('returns an empty list when assignable is empty', () => {
     expect(computeRecipientOptions([])).toEqual([])
   })

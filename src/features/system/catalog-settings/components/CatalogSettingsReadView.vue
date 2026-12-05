@@ -14,6 +14,7 @@ import { computed } from 'vue'
 import CatalogPublicationSection from './CatalogPublicationSection.vue'
 import CatalogPriceContextsField from './CatalogPriceContextsField.vue'
 import CatalogStockPresentationField from './CatalogStockPresentationField.vue'
+import CatalogWhatsappField from './CatalogWhatsappField.vue'
 import type { CatalogSettingsResponseDto } from '../interfaces/catalog-settings.types'
 import {
   fromCatalogSettingsResponse,
@@ -59,5 +60,7 @@ const stockDefault = computed(() =>
     />
 
     <CatalogStockPresentationField readonly :stock-default="stockDefault" />
+
+    <CatalogWhatsappField readonly :value="settings.whatsappNumber ?? ''" />
   </div>
 </template>

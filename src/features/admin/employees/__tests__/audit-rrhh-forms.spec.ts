@@ -99,6 +99,16 @@ describe('«Editar perfil» (AUTH-RRHH-03)', () => {
     expect(summary?.textContent).toContain('Correo electrónico')
   })
 
+  it('«Fecha de ingreso» is an editable field and its value is sent (AUTH-RRHH-01)', async () => {
+    update.mockResolvedValue(undefined)
+    await mountEdit({ ...employee, hireDate: '2019-01-07' })
+    expect(document.body.textContent).not.toContain('(no editable)')
+    expect(document.querySelector('[data-testid="edit-employee-hire-date"]')).not.toBeNull()
+    submitEdit()
+    await settle()
+    expect(update.mock.calls[0]![0].dto.hireDate).toBe('2019-01-07')
+  })
+
   it('the edit form schema accepts every optional select left empty', () => {
     const state = buildEditEmployeeFormState(employee)
     expect(EditEmployeeFormSchema.safeParse(state).success).toBe(true)

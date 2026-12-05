@@ -89,7 +89,7 @@ const salaryEntries = computed(() =>
 )
 
 const positionEntries = computed(() =>
-  (positionHistory.value ?? []).map(buildPositionTimelineEntry),
+  (positionHistory.value ?? []).map((change) => buildPositionTimelineEntry(change)),
 )
 
 const currentSalaryDisplay = computed<string>(() => {
@@ -363,6 +363,13 @@ function closePositionModal(): void {
               </span>
               <span class="text-[13px] text-muted">{{ entry.dateFormatted }}</span>
             </div>
+
+            <!-- AUTH-RRHH-08: recorded but not applied until its date. -->
+            <p
+              v-if="entry.scheduledLabel"
+              class="mt-0.5 text-[13px] font-medium text-(--hf-warning)"
+              data-testid="position-scheduled"
+            >{{ entry.scheduledLabel }}</p>
 
             <p v-if="entry.department" class="mt-0.5 text-[13px] text-muted">
               {{ entry.department }}

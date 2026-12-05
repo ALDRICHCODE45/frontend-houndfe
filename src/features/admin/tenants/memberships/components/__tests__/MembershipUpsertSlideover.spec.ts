@@ -431,7 +431,8 @@ describe('MembershipUpsertSlideover', () => {
   })
 })
 
-// ADMIN-SISTEMA-02: an empty «Rol» list explains why nobody can be added.
+// ADMIN-SISTEMA-02 (handoff 51 §5): new branches come with four roles, so the notice only
+// shows for a branch whose roles were read and are truly empty.
 describe('MembershipUpsertSlideover — branch without roles', () => {
   const mountCreate = () =>
     shallowMount(MembershipUpsertSlideover, { props: { mode: 'create', tenantId: 'tenant-1', open: true } })
@@ -439,8 +440,25 @@ describe('MembershipUpsertSlideover — branch without roles', () => {
   it('explains that the branch has no roles yet', () => {
     const vm = mountCreate().vm as unknown as { noRolesMessage: string | null }
     expect(vm.noRolesMessage).toBe(
-      'Esta sucursal todavía no tiene roles, así que aún no se le pueden agregar miembros. Primero hay que crearle sus roles.',
+      'Esta sucursal todavía no tiene roles, así que aún no se le pueden agregar miembros. Entra a la sucursal y créalos en «Roles».',
     )
+  })
+
+  it('does not claim the branch has no roles when the roles could not be read', () => {
+    mockUseTenantRolesQuery.mockReturnValueOnce({
+      roles: ref([] as TenantRole[]),
+      isLoading: ref(false),
+      isError: ref(true),
+    })
+    const vm = mountCreate().vm as unknown as { noRolesMessage: string | null }
+    expect(vm.noRolesMessage).toBe('No pudimos cargar los roles de esta sucursal. Cierra y vuelve a abrir el formulario.')
+  })
+
+  it('says nothing in edit mode', () => {
+    const vm = shallowMount(MembershipUpsertSlideover, {
+      props: { mode: 'edit', tenantId: 'tenant-1', open: true },
+    }).vm as unknown as { noRolesMessage: string | null }
+    expect(vm.noRolesMessage).toBeNull()
   })
 
   it('says nothing while roles load or when there are roles', () => {

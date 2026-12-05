@@ -178,6 +178,17 @@ describe('EmployeesListParams — pageIndex (0-based) contract', () => {
     expect(params.search).toBe('juan')
   })
 
+  it('AUTH-RRHH-07: sends a full name as typed; the server matches every word', async () => {
+    const spy = vi.spyOn(http, 'get').mockResolvedValueOnce({
+      data: { data: [], total: 0, page: 1, limit: 10, pageSize: 10 },
+    })
+
+    await employeesApi.list({ status: 'all', search: '  Andrade Luis ', pageIndex: 0, pageSize: 10 })
+
+    const params = spy.mock.calls[0]![1]?.params ?? {}
+    expect(params.search).toBe('Andrade Luis')
+  })
+
   it('omits search when empty string', async () => {
     const spy = vi.spyOn(http, 'get').mockResolvedValueOnce({
       data: { data: [], total: 0, page: 1, limit: 10, pageSize: 10 },

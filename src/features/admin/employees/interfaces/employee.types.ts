@@ -258,6 +258,12 @@ const PositionChangeSchema = z.object({
   effectiveFrom: z.string(),
   reason: z.string().nullable(),
   createdAt: z.string(),
+  /**
+   * AUTH-RRHH-08 (handoff 55): true when `effectiveFrom` is after today in
+   * Mexico City, so the change is recorded but not applied yet. Optional only
+   * so an older payload still renders (the date then decides).
+   */
+  scheduled: z.boolean().optional(),
 })
 export type PositionChange = z.infer<typeof PositionChangeSchema>
 
@@ -304,6 +310,11 @@ export const TimeOffRequestSchema = z.object({
   reviewerNotes: z.string().nullable(),
   tenantId: z.string(),
   updatedAt: z.string(),
+  /**
+   * D21 (handoff 55): business days of the request counted by the server
+   * (Monday–Friday without LFT art. 74 rest days); null when a date is missing.
+   */
+  businessDays: z.number().int().nullable().optional(),
 })
 export type TimeOffRequest = z.infer<typeof TimeOffRequestSchema>
 
@@ -321,6 +332,11 @@ export const VacationBalanceSchema = z.object({
   used: z.number(),
   pending: z.number(),
   remaining: z.number(),
+  /**
+   * D21 (handoff 55): `max(0, entitlement − used − pending)`, the most a new
+   * request may ask for. Every field is in business days.
+   */
+  available: z.number().optional(),
 })
 export type VacationBalance = z.infer<typeof VacationBalanceSchema>
 
@@ -391,14 +407,14 @@ export type CreateEmployeeDto = z.infer<typeof CreateEmployeeDtoSchema>
 /**
  * Zod schema for PATCH /admin/employees/:id request body.
  *
- * All fields from CreateEmployeeDto are optional (partial update), EXCEPT:
- * - `hireDate` is excluded entirely (not patchable)
+ * All fields from CreateEmployeeDto are optional (partial update):
+ * - `hireDate` is patchable since handoff 55 (AUTH-RRHH-01); past dates allowed
  * - `employeeNumber` is included but optional
  * - `tenantId` is NEVER included (backend reads from JWT)
  *
  * Manager cycle validation errors: MANAGER_SELF_REFERENCE, MANAGER_CYCLE.
  */
-export const UpdateEmployeeDtoSchema = CreateEmployeeDtoSchema.omit({ hireDate: true }).partial()
+export const UpdateEmployeeDtoSchema = CreateEmployeeDtoSchema.partial()
 
 export type UpdateEmployeeDto = z.infer<typeof UpdateEmployeeDtoSchema>
 

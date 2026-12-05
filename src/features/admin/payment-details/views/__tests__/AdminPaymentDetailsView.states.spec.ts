@@ -280,3 +280,27 @@ describe('AdminPaymentDetailsView — premium table layout', () => {
     await expectLayoutBound(wrapper, { ...tableState, reset: tableState.resetLayout })
   })
 })
+
+
+// ADMIN-SISTEMA-07 (handoff 51 §4c): the inactive row's menu offers «Reactivar» and asks first.
+describe('AdminPaymentDetailsView states — reactivate', () => {
+  it('asks before reactivating, explaining the bot will show the account again', async () => {
+    allow('update', 'delete')
+    tableState.data.value = [makeRow({ isActive: false })]
+    const wrapper = mountView()
+
+    await wrapper.get('[aria-label="Acciones de AFIRME"]').trigger('click')
+    await flushPromises()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const items = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    expect(items.map((item) => item.textContent?.trim())).toEqual(['Editar', 'Reactivar'])
+    items[1]!.click()
+    await flushPromises()
+
+    const confirm = wrapper.findComponent({ name: 'ConfirmModal' })
+    expect(confirm.props('open')).toBe(true)
+    expect(confirm.props('title')).toBe('Reactivar cuenta')
+    expect(confirm.props('confirmLabel')).toBe('Reactivar')
+    expect(confirm.props('description')).toContain('El bot volverá a mostrarla')
+  })
+})

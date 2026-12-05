@@ -240,6 +240,15 @@
   align-items: center;
   gap: 0.75rem;
 }
+.notifications-visual .nc-recipients__who {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+.notifications-visual .nc-recipients__email {
+  color: var(--hf-muted);
+  font-size: 0.75rem;
+}
 .notifications-visual .nc-recipients__avatar {
   display: grid;
   flex: none;

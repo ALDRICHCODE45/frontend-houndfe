@@ -57,8 +57,13 @@ export function buildPaymentDetailDeactivateDescription(
 export interface PaymentDetailRowActionContext {
   canUpdate: boolean
   canDelete: boolean
-  /** An inactive account is not offered «Desactivar…» again (ADMIN-SISTEMA-07). */
+  /** An inactive account gets «Reactivar» instead of «Desactivar…» (ADMIN-SISTEMA-07). */
   isActive?: boolean
+}
+
+/** ConfirmModal copy for «Reactivar» (handoff 51 §4c: it becomes the newest active account). */
+export function buildPaymentDetailReactivateDescription(row: PaymentDetailTableRow): string {
+  return `¿Reactivar la cuenta de ${row.bankName} (${row.beneficiary})? El bot volverá a mostrarla en el mensaje de transferencia como la cuenta más reciente.`
 }
 
 /**
@@ -69,9 +74,20 @@ export interface PaymentDetailRowActionContext {
  *   - `canDelete` only          → [ Desactivar… (destructive) ]
  *   - both                      → [ Editar, Desactivar… (destructive, last) ]
  *   - neither                   → [ ]  (no ⋮)
+ *
+ * An inactive account (ADMIN-SISTEMA-07): `canUpdate` → [ Editar, Reactivar ]
+ * (PATCH isActive needs update:PaymentDetail); otherwise [ ].
  */
 export function buildPaymentDetailRowActions(ctx: PaymentDetailRowActionContext): RowAction[] {
-  if (!ctx.canDelete || ctx.isActive === false) return []
+  if (ctx.isActive === false) {
+    return ctx.canUpdate
+      ? [
+          { key: 'edit', label: 'Editar', icon: 'i-lucide-pencil' },
+          { key: 'reactivate', label: 'Reactivar', icon: 'i-lucide-rotate-ccw' },
+        ]
+      : []
+  }
+  if (!ctx.canDelete) return []
   return [
     ...(ctx.canUpdate ? [{ key: 'edit', label: 'Editar', icon: 'i-lucide-pencil' }] : []),
     { key: 'delete', label: 'Desactivar…', icon: 'i-lucide-power', destructive: true },

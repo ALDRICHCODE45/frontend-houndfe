@@ -8,19 +8,25 @@
  * routing (rising-edge confirmation) and toasts.
  *
  * Validation messages already said in context (no public list → the lists
- * warning row; fixed quantity → under its field) are left out of the summary.
+ * warning row; fixed quantity and WhatsApp number → under their fields) are
+ * left out of the summary.
  */
 import { computed } from 'vue'
 import CatalogPublicationSection from './CatalogPublicationSection.vue'
 import CatalogPriceContextsField from './CatalogPriceContextsField.vue'
 import CatalogStockPresentationField from './CatalogStockPresentationField.vue'
+import CatalogWhatsappField from './CatalogWhatsappField.vue'
 import type {
   CatalogDefaultMove,
   CatalogPriceContextDto,
   CatalogSettingsDraft,
   CatalogStockPresentationDefaultDto,
 } from '../interfaces/catalog-settings.types'
-import { NO_PUBLIC_LIST_ERROR, STOCK_QUANTITY_ERROR } from '../utils/catalogSettingsMappers'
+import {
+  NO_PUBLIC_LIST_ERROR,
+  STOCK_QUANTITY_ERROR,
+  WHATSAPP_NUMBER_ERROR,
+} from '../utils/catalogSettingsMappers'
 
 const props = withDefaults(
   defineProps<{
@@ -54,6 +60,7 @@ const emit = defineEmits<{
   (event: 'remove-context', priceListId: string): void
   (event: 'set-default', priceListId: string | null): void
   (event: 'stock-change', value: CatalogStockPresentationDefaultDto): void
+  (event: 'whatsapp-change', value: string): void
   (event: 'undo-default-move'): void
   (event: 'retry-candidates'): void
 }>()
@@ -70,9 +77,13 @@ const defaultName = computed(() => {
 
 const summaryErrors = computed(() =>
   props.validationErrors.filter(
-    (error) => error !== NO_PUBLIC_LIST_ERROR && error !== STOCK_QUANTITY_ERROR,
+    (error) =>
+      error !== NO_PUBLIC_LIST_ERROR &&
+      error !== STOCK_QUANTITY_ERROR &&
+      error !== WHATSAPP_NUMBER_ERROR,
   ),
 )
+const whatsappInvalid = computed(() => props.validationErrors.includes(WHATSAPP_NUMBER_ERROR))
 </script>
 
 <template>
@@ -107,6 +118,13 @@ const summaryErrors = computed(() =>
     <CatalogStockPresentationField
       :stock-default="props.draft.stockPresentationDefault"
       @change="emit('stock-change', $event)"
+    />
+
+    <!-- D32: the branch number for «Pedir por WhatsApp». -->
+    <CatalogWhatsappField
+      :value="props.draft.whatsappNumber ?? ''"
+      :invalid="whatsappInvalid"
+      @change="emit('whatsapp-change', $event)"
     />
 
     <!-- Remaining validation (REQ-12: invalid drafts never reach the API). -->

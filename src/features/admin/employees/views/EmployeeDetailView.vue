@@ -104,23 +104,16 @@ const managerInfo = computed(() => {
 })
 
 // ── AUTH-RRHH-08: a position change dated in the future does not apply yet ──
-// The record already carries it, so the header and the Laboral tab show the
-// change in effect today (Mexico City) and name the scheduled one.
+// The server resolves the position in effect today (Mexico City) on every read
+// (handoff 55), so the record is shown as it comes; the history only names the
+// change still scheduled.
 const employeeIdForHistory = computed(() => employee.value?.id ?? '')
 const { data: positionHistory } = useEmployeePositionHistory(employeeIdForHistory)
-const effectivePosition = computed(() =>
+const upcomingPosition = computed(() =>
   employee.value
-    ? resolveEffectivePosition(employee.value, positionHistory.value, mexicoCityTodayIso())
+    ? resolveEffectivePosition(employee.value, positionHistory.value, mexicoCityTodayIso()).upcoming
     : null,
 )
-const displayEmployee = computed<Employee | undefined>(() => {
-  if (!employee.value || !effectivePosition.value) return employee.value
-  return {
-    ...employee.value,
-    currentPosition: effectivePosition.value.position,
-    currentDepartment: effectivePosition.value.department,
-  }
-})
 
 // ── Additional CASL guards (WU-07) ────────────────────────────────────────────
 const canCreateSalary = computed(() => authStore.userCan('create', 'EmployeeSalary'))
@@ -218,11 +211,11 @@ function goBack(): void {
        outer px-4 sm:px-6 stands in for the dashboard body's padding the frame cancels; header and
        body share the max-w-5xl column. -->
   <DetailPageFrame class="hf-theme hf-ui employees-visual employees-detail">
-    <template v-if="hasDetail && displayEmployee" #header>
+    <template v-if="hasDetail && employee" #header>
       <div class="border-b border-default bg-default px-4 sm:px-6">
         <div class="mx-auto w-full min-w-0 max-w-5xl px-4 py-3 sm:px-6 lg:px-10">
           <EmployeeDetailHeader
-            :employee="displayEmployee"
+            :employee="employee"
             :can-update="canUpdate"
             :mobile="isMobile"
             @back="goBack"
@@ -367,8 +360,8 @@ function goBack(): void {
             <!-- Laboral -->
             <LaboralPanel
               v-else-if="activeTab === 'laboral'"
-              :employee="displayEmployee ?? employee"
-              :upcoming-position="effectivePosition?.upcoming ?? null"
+              :employee="employee"
+              :upcoming-position="upcomingPosition"
               :manager-display="managerDisplay"
               :manager-id="employee.managerId"
             />

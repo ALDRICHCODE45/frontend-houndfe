@@ -20,7 +20,7 @@ import type {
   NotificationConfigForm,
   NotificationConfigResponse,
 } from '../interfaces/notification-config.types'
-import type { AssignableUser } from '@/features/POS/users/interfaces/user.types'
+import type { RecipientUser } from '../interfaces/notification-config.types'
 
 /**
  * useNotificationConfigQuery — read-side composable.
@@ -72,7 +72,8 @@ export function useAssignableUsersQuery() {
     placeholderData: keepPreviousData,
   })
 
-  const users: Ref<AssignableUser[]> = computed(() => query.data.value ?? [])
+  // Items carry `email` since handoff 51 §4d (ADMIN-SISTEMA-09).
+  const users: Ref<RecipientUser[]> = computed(() => query.data.value ?? [])
 
   return {
     users,

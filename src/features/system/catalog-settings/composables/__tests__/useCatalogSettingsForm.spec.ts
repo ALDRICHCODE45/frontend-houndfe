@@ -48,6 +48,7 @@ describe('useCatalogSettingsForm — hydration derives from priceContexts (REQ-6
       publicPriceListIds: ['pl_a', 'pl_b'],
       catalogDefaultPriceListId: 'pl_a',
       stockPresentationDefault: { mode: 'SYSTEM_STATUS', customQuantity: null },
+      whatsappNumber: '',
     })
     expect(form.pristine.value).toEqual(form.draft.value)
     expect(form.accepted.value?.priceContexts).toEqual(makeResponse().priceContexts)

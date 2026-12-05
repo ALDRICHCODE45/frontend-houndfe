@@ -23,7 +23,7 @@ import {
   type Employee,
 } from '../interfaces/employee.types'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
-import { formatCalendarDayLong, type EffectivePosition } from '../utils/employeeDates'
+import { scheduledForLabel, type EffectivePosition } from '../utils/employeeDates'
 
 const props = defineProps<{
   employee: Employee
@@ -39,7 +39,7 @@ const upcomingText = computed(() => {
   const next = props.upcomingPosition
   if (!next) return null
   const where = next.department ? ` · ${next.department}` : ''
-  return `Cambia a ${next.position} el ${formatCalendarDayLong(next.effectiveFrom)}${where}`
+  return `${next.position}${where} — ${scheduledForLabel(next.effectiveFrom)}`
 })
 
 const hireDateFormatted = computed(() => formatHireDate(props.employee.hireDate))

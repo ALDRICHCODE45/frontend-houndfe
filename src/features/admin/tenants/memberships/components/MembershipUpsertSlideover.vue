@@ -68,7 +68,11 @@ const debouncedUserSearchTerm = refDebounced(userSearchTerm, 300)
 
 const { users, isLoading: isLoadingUsers, isError: isEligibleUsersError, error: eligibleUsersError } =
   useEligibleUsersQuery(() => props.tenantId, debouncedUserSearchTerm)
-const { roles, isLoading: isLoadingRoles } = useTenantRolesQuery(() => props.tenantId)
+const {
+  roles,
+  isLoading: isLoadingRoles,
+  isError: isRolesError,
+} = useTenantRolesQuery(() => props.tenantId)
 
 const userOptions = computed<UserSelectOption[]>(() =>
   users.value.map((user) => ({
@@ -105,12 +109,17 @@ const roleOptions = computed<RoleSelectOption[]>(() => {
 })
 
 const isLoadingOptions = computed(() => isLoadingUsers.value || isLoadingRoles.value)
-// A new branch has no roles: say why «Rol» is empty instead of only «Selecciona un rol» (ADMIN-SISTEMA-02).
-const noRolesMessage = computed(() =>
-  props.mode === 'create' && !isLoadingRoles.value && roles.value.length === 0
-    ? 'Esta sucursal todavía no tiene roles, así que aún no se le pueden agregar miembros. Primero hay que crearle sus roles.'
-    : null,
-)
+// New branches come with four roles (handoff 51 §5, ADMIN-SISTEMA-02). Only a branch whose
+// roles were read and are truly empty gets the «no roles» notice; a failed read says so instead.
+const noRolesMessage = computed(() => {
+  if (props.mode !== 'create' || isLoadingRoles.value) return null
+  if (isRolesError.value) {
+    return 'No pudimos cargar los roles de esta sucursal. Cierra y vuelve a abrir el formulario.'
+  }
+  return roles.value.length === 0
+    ? 'Esta sucursal todavía no tiene roles, así que aún no se le pueden agregar miembros. Entra a la sucursal y créalos en «Roles».'
+    : null
+})
 const trimmedSearchTerm = computed(() => userSearchTerm.value.trim())
 const isSingleCharSearch = computed(() => trimmedSearchTerm.value.length === 1)
 

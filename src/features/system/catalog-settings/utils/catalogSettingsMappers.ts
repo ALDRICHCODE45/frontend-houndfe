@@ -62,7 +62,28 @@ export function fromCatalogSettingsResponse(
     publicPriceListIds: response.priceContexts.map((c) => c.priceListId),
     catalogDefaultPriceListId: def ? def.priceListId : null,
     stockPresentationDefault: { ...response.stockPresentationDefault },
+    whatsappNumber: response.whatsappNumber ?? '',
   }
+}
+
+/** D32 (handoff 58): the backend rule, `+`, a non-zero country digit, 8 to 15 digits in all. */
+const WHATSAPP_E164 = /^\+[1-9]\d{7,14}$/
+export const WHATSAPP_NUMBER_ERROR =
+  'Escribe el número con + y la lada del país, por ejemplo +52 1 55 1234 5678.'
+
+/**
+ * Same normalization as the backend: spaces, dashes, dots and parentheses are dropped;
+ * an empty result means «no number» (`null`, which clears it on save).
+ */
+export function normalizeWhatsappNumber(value: string | null | undefined): string | null {
+  const compact = (value ?? '').replace(/[\s().-]/g, '')
+  return compact === '' ? null : compact
+}
+
+/** Empty (none) or a valid E.164 number after normalization. */
+export function isValidWhatsappNumber(value: string | null | undefined): boolean {
+  const normalized = normalizeWhatsappNumber(value)
+  return normalized === null || WHATSAPP_E164.test(normalized)
 }
 
 /** Said in context by the screen (lists warning row, quantity field), so the summary skips them. */
@@ -95,6 +116,9 @@ export function validateCatalogSettingsDraft(draft: CatalogSettingsDraft): strin
   const { mode, customQuantity } = draft.stockPresentationDefault
   if (mode === 'CUSTOM_QUANTITY' && !isStockQuantity(customQuantity)) {
     errors.push(STOCK_QUANTITY_ERROR)
+  }
+  if (!isValidWhatsappNumber(draft.whatsappNumber)) {
+    errors.push(WHATSAPP_NUMBER_ERROR)
   }
   return errors
 }
@@ -130,6 +154,10 @@ export function toPatchCatalogSettingsBody(
       draft.stockPresentationDefault,
     )
   }
+  const whatsappNumber = normalizeWhatsappNumber(draft.whatsappNumber)
+  if (whatsappNumber !== normalizeWhatsappNumber(pristine.whatsappNumber)) {
+    body.whatsappNumber = whatsappNumber
+  }
   return body
 }
 
@@ -143,7 +171,8 @@ export function isCatalogSettingsDirty(
     current.catalogRequiresPublishedEditorial !== pristine.catalogRequiresPublishedEditorial ||
     !sameArr(current.publicPriceListIds, pristine.publicPriceListIds) ||
     current.catalogDefaultPriceListId !== pristine.catalogDefaultPriceListId ||
-    !sameStock(current.stockPresentationDefault, pristine.stockPresentationDefault)
+    !sameStock(current.stockPresentationDefault, pristine.stockPresentationDefault) ||
+    normalizeWhatsappNumber(current.whatsappNumber) !== normalizeWhatsappNumber(pristine.whatsappNumber)
   )
 }
 

@@ -8,6 +8,10 @@ import { buildCanAccess, canAccessMeta } from '@/app/navigation/navigation.acces
 import { resolveLandingDestinationForAuth } from '@/app/navigation/navigation.landing'
 import type { AccessMeta } from '@/app/navigation/navigation.types'
 import type { LoginFormValues } from '../composables/useLoginForm'
+import {
+  PASSWORD_RESET_NOTICE,
+  PASSWORD_RESET_NOTICE_QUERY,
+} from '@/features/auth/password/utils/passwordRecoveryErrors'
 import '@/features/auth/styles/auth-visual.css'
 
 const isLoading = shallowRef(false)
@@ -23,6 +27,8 @@ const showingOtp = computed(() => Boolean(authStore.otpChallenge) || authStore.o
 const secondsUntil = (deadline: number) => Math.max(0, Math.ceil((deadline - now.value) / 1000))
 const resendSeconds = computed(() => secondsUntil(authStore.otpChallenge?.resendAt ?? 0))
 const expiresSeconds = computed(() => secondsUntil(authStore.otpChallenge?.expiresAt ?? 0))
+// D23: after a reset the reset page lands here with `?notice=password-reset`.
+const showResetNotice = computed(() => route.query.notice === PASSWORD_RESET_NOTICE_QUERY)
 const retrySeconds = computed(() => secondsUntil(authStore.otpRetryAt))
 const clock = setInterval(() => {
   now.value = Date.now()
@@ -152,9 +158,19 @@ async function navigateAfterLogin() {
               icon="i-lucide-triangle-alert"
               :title="loginError"
             />
+            <UAlert
+              v-else-if="showResetNotice"
+              color="success"
+              variant="subtle"
+              icon="i-lucide-circle-check"
+              :title="PASSWORD_RESET_NOTICE"
+            />
           </div>
         </template>
       </LoginForm>
+      <p v-if="!showingOtp" class="hf-auth-help text-center">
+        <RouterLink to="/forgot-password" class="hf-auth-link">¿Olvidaste tu contraseña?</RouterLink>
+      </p>
     </div>
   </div>
 </template>

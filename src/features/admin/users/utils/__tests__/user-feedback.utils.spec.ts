@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { existingAccountNotice, userSaveError } from '../user-feedback.utils'
+import { userSaveError } from '../user-feedback.utils'
 
 const httpError = (status: number, data: Record<string, unknown> = {}) => ({ response: { status, data } })
 
@@ -29,39 +29,15 @@ describe('userSaveError', () => {
   })
 })
 
-// ADMIN-SISTEMA-01: «Crear usuario» with a known email answers with the existing account.
-describe('existingAccountNotice', () => {
-  const startedAt = Date.parse('2026-12-05T20:00:00.000Z')
-
-  it('warns when the answer is someone else (another name)', () => {
-    expect(
-      existingAccountNotice(
-        { name: 'Audit Admin Duplicado', email: 'a@b.com' },
-        { name: 'Audit Cashier', createdAt: '2026-12-05T19:59:59.000Z' },
-        startedAt,
-      ),
-    ).toBe(
-      'Ese correo ya era de «Audit Cashier». No se creó un usuario nuevo: se le agregó el rol elegido y su contraseña no cambió. Si fue un error, quítale el rol en «Editar».',
-    )
-  })
-
-  it('warns when the account is older than the request, even with the same name', () => {
-    expect(
-      existingAccountNotice(
-        { name: 'Ana', email: 'a@b.com' },
-        { name: 'Ana', createdAt: '2026-11-01T10:00:00.000Z' },
-        startedAt,
-      ),
-    ).toContain('Ese correo ya era de «Ana»')
-  })
-
-  it('stays quiet for a brand-new account', () => {
-    expect(
-      existingAccountNotice({ name: ' Ana ', email: 'a@b.com' }, { name: 'Ana', createdAt: '2026-12-05T20:00:01.000Z' }, startedAt),
-    ).toBeNull()
-  })
-
-  it('stays quiet when the answer has no usable fields', () => {
-    expect(existingAccountNotice({ name: 'Ana', email: 'a@b.com' }, null, startedAt)).toBeNull()
+// Handoff 51 §4/§4b codes, in Spanish.
+describe('userSaveError — admin user codes', () => {
+  it.each([
+    [400, 'INVALID_TENANT_ROLE_SET', 'El rol elegido no es de esta sucursal. Vuelve a abrir la lista de roles y elige otro.'],
+    [400, 'CANNOT_DEACTIVATE_SELF', 'No puedes desactivar tu propia cuenta.'],
+    [400, 'Password must be at least 8 characters', 'La contraseña debe tener al menos 8 caracteres.'],
+    [403, 'INSUFFICIENT_RANK', 'No puedes cambiar la cuenta de alguien con más permisos que tú.'],
+    [403, 'ACCOUNT_MANAGED_ELSEWHERE', 'Esta persona también trabaja en otra sucursal. Solo un administrador general puede cambiar su cuenta.'],
+  ])('maps %i %s', (status, message, expected) => {
+    expect(userSaveError(httpError(status, { message, error: 'x' }), 'fallback')).toBe(expected)
   })
 })

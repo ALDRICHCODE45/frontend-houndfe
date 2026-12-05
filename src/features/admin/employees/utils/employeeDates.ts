@@ -55,7 +55,8 @@ export function mexicanRestDays(year: number): string[] {
 /**
  * D21 — vacation days are business days: Monday to Friday, without the
  * federal mandatory rest days. Both ends are included. An invalid or
- * inverted range counts 0.
+ * inverted range counts 0. The backend applies the same rule (handoff 55 §5);
+ * this copy only previews the count while the user picks dates.
  */
 export function countVacationBusinessDays(startIso: string, endIso: string): number {
   const start = toCalendarDay(startIso)
@@ -84,10 +85,12 @@ export function countNaturalDays(startIso: string, endIso: string): number {
 }
 
 /**
- * Days a vacation request may still use: what remains minus what is already
- * requested and waiting (the backend «Disponibles» does not subtract pending).
+ * Days a vacation request may still use. The server sends `available`
+ * (entitlement − used − pending, never below 0); an older payload without it
+ * falls back to remaining − pending, the same figure.
  */
 export function availableVacationDays(balance: VacationBalance): number {
+  if (typeof balance.available === 'number') return balance.available
   return Math.max(0, balance.remaining - balance.pending)
 }
 
@@ -127,40 +130,44 @@ export interface EffectivePosition {
 }
 
 /**
- * The position that applies today. A change with a future effective date does
- * not apply yet: the employee keeps the latest change already in effect (or,
- * without history in effect, the record's own value when no future change
- * produced it), and the future one is reported as upcoming.
+ * Whether a change is recorded but not applied yet. The server flag decides
+ * (handoff 55); without it, a change dated after today (Mexico City) is.
+ */
+export function isPositionChangeScheduled(change: PositionChange, todayIso: string): boolean {
+  if (typeof change.scheduled === 'boolean') return change.scheduled
+  const day = toCalendarDay(change.effectiveFrom)
+  const today = toCalendarDay(todayIso)
+  return day !== null && today !== null && day.compare(today) > 0
+}
+
+/**
+ * The position that applies today and the next scheduled change. The server
+ * already resolves `currentPosition`/`currentDepartment` from the latest
+ * change in effect (handoff 55), so the record is shown as it comes; the
+ * history only names the earliest change still scheduled.
  */
 export function resolveEffectivePosition(
   employee: Pick<Employee, 'currentPosition' | 'currentDepartment'>,
   history: PositionChange[] | null | undefined,
   todayIso: string,
 ): EffectivePosition {
-  const today = toCalendarDay(todayIso)
-  const dated = (history ?? [])
+  const next = (history ?? [])
     .map((change) => ({ change, day: toCalendarDay(change.effectiveFrom) }))
     .filter((entry): entry is { change: PositionChange; day: CalendarDate } => entry.day !== null)
-  if (!today || dated.length === 0) {
-    return { position: employee.currentPosition, department: employee.currentDepartment, upcoming: null }
+    .filter((entry) => isPositionChangeScheduled(entry.change, todayIso))
+    .sort((a, b) => a.day.compare(b.day))[0]
+  return {
+    position: employee.currentPosition,
+    department: employee.currentDepartment,
+    upcoming: next
+      ? { position: next.change.position, department: next.change.department, effectiveFrom: next.day.toString() }
+      : null,
   }
-  const byDay = (a: { day: CalendarDate }, b: { day: CalendarDate }) => a.day.compare(b.day)
-  const inEffect = dated.filter((entry) => entry.day.compare(today) <= 0).sort(byDay)
-  const future = dated.filter((entry) => entry.day.compare(today) > 0).sort(byDay)
-  const next = future[0]
-  const upcoming = next
-    ? { position: next.change.position, department: next.change.department, effectiveFrom: next.day.toString() }
-    : null
-  const latest = inEffect[inEffect.length - 1]
-  if (latest) {
-    return { position: latest.change.position, department: latest.change.department, upcoming }
-  }
-  if (!next) {
-    return { position: employee.currentPosition, department: employee.currentDepartment, upcoming: null }
-  }
-  // Only future changes exist: the record already carries the future value, so
-  // nothing known applies today.
-  return { position: null, department: null, upcoming }
+}
+
+/** «Programado para el 6 de diciembre de 2026» — a change not applied yet. */
+export function scheduledForLabel(effectiveFrom: string): string {
+  return `Programado para el ${formatCalendarDayLong(effectiveFrom)}`
 }
 
 // ─── Seniority ───────────────────────────────────────────────────────────────
@@ -180,11 +187,17 @@ export function seniorityYears(hireDate: string, nowMs: number = Date.now()): nu
 
 /**
  * The day count of an absence as the user reads it (D21): vacations in
- * business days («3 días hábiles»), any other absence in calendar days.
+ * business days («3 días hábiles»), any other absence in calendar days. A saved
+ * vacation shows the server `businessDays`; the local count is the fallback.
  */
-export function timeOffDaysLabel(type: string, startIso: string, endIso: string): string {
+export function timeOffDaysLabel(
+  type: string,
+  startIso: string,
+  endIso: string,
+  businessDays?: number | null,
+): string {
   if (type === 'VACATION') {
-    const days = countVacationBusinessDays(startIso, endIso)
+    const days = typeof businessDays === 'number' ? businessDays : countVacationBusinessDays(startIso, endIso)
     return `${days} ${days === 1 ? 'día hábil' : 'días hábiles'}`
   }
   const days = countNaturalDays(startIso, endIso)

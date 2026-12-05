@@ -16,11 +16,12 @@ import type { UserTableRow, UpdateUserRequest } from '../interfaces/user.types'
 import type { UserWithRolesResponse } from '../../shared/interfaces/rbac.types'
 import { editUserSchema, sameRoleIds } from '../composables/useUserForm'
 import UserUpsertSlideover from '../components/UserUpsertSlideover.vue'
+import UserPasswordModal from '../components/UserPasswordModal.vue'
 import AdminMobileCard from '../../shared/components/AdminMobileCard.vue'
 import { noMatchTitleFor } from '../../shared/utils/list-state.utils'
 import SellerSalesReportDrawer from '../seller-report/components/SellerSalesReportDrawer.vue'
 import type { CreateUserFormValues } from '../composables/useUserForm'
-import { existingAccountNotice, userSaveError } from '../utils/user-feedback.utils'
+import { CREATE_EMAIL_TAKEN, isEmailTaken, userSaveError } from '../utils/user-feedback.utils'
 import { normalizeApiError } from '@/core/shared/utils/error.utils'
 import '../styles/users-visual.css'
 
@@ -82,8 +83,14 @@ const reportSession = ref(0)
 const editDetail = ref<UserWithRolesResponse | null>(null)
 const detailLoading = ref(false)
 const editError = ref('')
-/** A failed or surprising create keeps the panel open and says why (ADMIN-SISTEMA-01). */
+/** A failed create keeps the panel open and says why (ADMIN-SISTEMA-01). */
 const createError = ref('')
+/** 409 EMAIL_ALREADY_EXISTS: shown on the email field, the typed values stay. */
+const createEmailError = ref('')
+/** «Cambiar contraseña…» (ADMIN-SISTEMA-03): the user it is for and its error. */
+const passwordTarget = ref<UserTableRow | null>(null)
+const isPasswordOpen = ref(false)
+const passwordError = ref('')
 const saveNotice = ref('')
 let disposed = false
 onScopeDispose(() => {
@@ -121,14 +128,21 @@ async function loadEditDetail() {
     if (isCurrentEdit(session)) detailLoading.value = false
   }
 }
+type ConfirmColor = 'primary' | 'error'
 const confirmState = ref({
   open: false,
+  title: '',
   description: '',
+  confirmLabel: '',
+  confirmColor: 'error' as ConfirmColor,
   onConfirm: () => {},
 })
 
-function openConfirm(description: string, onConfirm: () => void) {
-  confirmState.value = { open: true, description, onConfirm }
+function openConfirm(
+  options: { title: string; description: string; confirmLabel: string; confirmColor: ConfirmColor },
+  onConfirm: () => void,
+) {
+  confirmState.value = { open: true, ...options, onConfirm }
 }
 
 function handleConfirm() {
@@ -136,36 +150,36 @@ function handleConfirm() {
   confirmState.value.open = false
 }
 
+// The server is authoritative (handoff 51 §4): a known email answers 409 and writes
+// nothing, so a 201 is always a new user.
 const createMutation = useMutation({
-  mutationFn: (values: CreateUserFormValues) => {
-    const startedAt = Date.now()
-    return usersApi.create(values).then((answer: unknown) => ({ answer, startedAt }))
-  },
-  onSuccess: async ({ answer, startedAt }, values) => {
-    const notice = existingAccountNotice(values, answer, startedAt)
-    if (notice) {
-      // The server reused an existing account: never say «Usuario creado».
-      createError.value = notice
-    } else {
-      createError.value = ''
-      isCreateOpen.value = false
-      toast.add({ title: 'Usuario creado', description: values.email, color: 'success' })
-    }
+  mutationFn: (values: CreateUserFormValues) => usersApi.create(values),
+  onSuccess: async (_answer, values) => {
+    createError.value = ''
+    createEmailError.value = ''
+    isCreateOpen.value = false
+    toast.add({ title: 'Usuario creado', description: values.email, color: 'success' })
     await queryClient.invalidateQueries({ queryKey: adminUserQueryKeys.paginated(tenantId.value) })
   },
   onError: (error) => {
+    if (isEmailTaken(error)) {
+      createEmailError.value = CREATE_EMAIL_TAKEN
+      return
+    }
     createError.value = userSaveError(error, 'No se pudo crear el usuario.')
   },
 })
 
 function openCreate() {
   createError.value = ''
+  createEmailError.value = ''
   isCreateOpen.value = true
 }
 
 function submitCreate(values: CreateUserFormValues) {
   if (createMutation.isPending.value) return
   createError.value = ''
+  createEmailError.value = ''
   createMutation.mutate(values)
 }
 
@@ -287,6 +301,41 @@ const deleteMutation = useMutation({
   },
 })
 
+// ADMIN-SISTEMA-03: PATCH isActive needs update:User AND delete:User (handoff 51 §4b).
+const reactivateMutation = useMutation({
+  mutationFn: (user: UserTableRow) => usersApi.update(user.id, { name: user.name, isActive: true }),
+  onSuccess: async (_result, user) => {
+    toast.add({ title: 'Usuario reactivado', description: user.name, color: 'success' })
+    await queryClient.invalidateQueries({ queryKey: adminUserQueryKeys.paginated(tenantId.value) })
+  },
+  onError: (error) => {
+    toast.add({
+      title: 'No se pudo reactivar al usuario',
+      description: userSaveError(error, 'Intenta de nuevo en un momento.'),
+      color: 'error',
+    })
+  },
+})
+
+// ADMIN-SISTEMA-03: PATCH password revokes the user's sessions; the value is never kept here.
+const passwordMutation = useMutation({
+  mutationFn: ({ user, password }: { user: UserTableRow; password: string }) =>
+    usersApi.update(user.id, { name: user.name, password }),
+  onSuccess: (_result, { user }) => {
+    if (passwordTarget.value?.id === user.id) closePassword()
+    toast.add({
+      title: 'Contraseña cambiada',
+      description: `Se cerraron las sesiones abiertas de ${user.name}.`,
+      color: 'success',
+    })
+  },
+  onError: (error, { user }) => {
+    if (passwordTarget.value?.id === user.id) {
+      passwordError.value = userSaveError(error, 'No se pudo cambiar la contraseña.')
+    }
+  },
+})
+
 const isSubmitting = computed(
   () =>
     createMutation.isPending.value ||
@@ -297,6 +346,11 @@ const isSubmitting = computed(
 const canCreateUser = computed(() => authStore.userCan('create', 'User'))
 const canUpdateUser = computed(() => authStore.userCan('update', 'User'))
 const canDeleteUser = computed(() => authStore.userCan('delete', 'User'))
+const canReactivateUser = computed(() => canUpdateUser.value && canDeleteUser.value)
+/** Your own account: the backend refuses self-deactivation; your password lives in «Mi perfil». */
+function isSelf(user?: UserTableRow) {
+  return !!user && !!authStore.user?.id && authStore.user.id === user.id
+}
 
 /**
  * The seller report is a read-only cross-domain view: it needs the user's own
@@ -373,25 +427,73 @@ function closeReport() {
 }
 
 async function handleDelete(user: UserTableRow) {
-  if (!canDeleteUser.value || !user.isActive) return
+  if (!canDeleteUser.value || !user.isActive || isSelf(user)) return
   openConfirm(
-    `${user.name} ya no podrá entrar al sistema. Su historial de ventas y movimientos se conserva.`,
+    {
+      title: 'Desactivar usuario',
+      description: `${user.name} ya no podrá entrar al sistema y se cerrarán sus sesiones abiertas. Su historial de ventas y movimientos se conserva.`,
+      confirmLabel: 'Desactivar',
+      confirmColor: 'error',
+    },
     () => {
       void deleteMutation.mutateAsync(user.id).catch(() => {})
     },
   )
 }
 
+function handleReactivate(user: UserTableRow) {
+  if (!canReactivateUser.value || user.isActive) return
+  openConfirm(
+    {
+      title: 'Reactivar usuario',
+      description: `${user.name} podrá volver a entrar al sistema con su contraseña actual y sus roles en esta sucursal.`,
+      confirmLabel: 'Reactivar',
+      confirmColor: 'primary',
+    },
+    () => {
+      void reactivateMutation.mutateAsync(user).catch(() => {})
+    },
+  )
+}
+
+function openPassword(user: UserTableRow) {
+  if (!canUpdateUser.value || isSelf(user)) return
+  passwordError.value = ''
+  passwordTarget.value = user
+  isPasswordOpen.value = true
+}
+
+function closePassword() {
+  isPasswordOpen.value = false
+  passwordTarget.value = null
+  passwordError.value = ''
+}
+
+function submitPassword(password: string) {
+  const user = passwordTarget.value
+  if (!user || !canUpdateUser.value || passwordMutation.isPending.value) return
+  passwordError.value = ''
+  passwordMutation.mutate({ user, password })
+}
+
 // Opening the row already edits, so a menu whose only item would be "Editar"
 // is not shown (no ⋮). The destructive entry always goes last. The backend
-// deactivates (never deletes), so the action says «Desactivar…» and an
-// inactive user is not offered it again (ADMIN-SISTEMA-03).
+// deactivates (never deletes), so the action says «Desactivar…»; an inactive
+// user gets «Reactivar» instead (ADMIN-SISTEMA-03). Your own account offers
+// neither deactivation nor «Cambiar contraseña…» (that one is in «Mi perfil»).
 function actionsFor(user?: UserTableRow): RowAction[] {
+  const self = isSelf(user)
   const extras: RowAction[] = [
+    ...(canUpdateUser.value && user && !self
+      ? [{ key: 'password', label: 'Cambiar contraseña…', icon: 'i-lucide-key-round' }]
+      : []),
     ...(canReadSalesReport.value
       ? [{ key: 'report', label: 'Ver reporte de ventas', icon: 'i-lucide-chart-no-axes-column' }]
       : []),
-    ...(canDeleteUser.value && user?.isActive !== false
+    ...(canReactivateUser.value && user?.isActive === false
+      ? [{ key: 'reactivate', label: 'Reactivar', icon: 'i-lucide-user-check' }]
+      : []),
+    ...(canDeleteUser.value && user?.isActive !== false && !self
       ? [{ key: 'delete', label: 'Desactivar…', icon: 'i-lucide-user-x', destructive: true }]
       : []),
   ]
@@ -401,7 +503,9 @@ function actionsFor(user?: UserTableRow): RowAction[] {
 
 function handleRowAction(key: string, user: UserTableRow) {
   if (key === 'edit') openEdit(user)
+  else if (key === 'password') openPassword(user)
   else if (key === 'report') openReport(user)
+  else if (key === 'reactivate') handleReactivate(user)
   else if (key === 'delete') void handleDelete(user)
 }
 
@@ -431,7 +535,17 @@ function clearFilters() {
       mode="create"
       :loading="isSubmitting"
       :error-message="createError"
+      :email-error="createEmailError"
       @create="submitCreate"
+    />
+
+    <UserPasswordModal
+      :open="isPasswordOpen"
+      :user-name="passwordTarget?.name ?? ''"
+      :loading="passwordMutation.isPending.value"
+      :error-message="passwordError"
+      @update:open="(value: boolean) => (value ? (isPasswordOpen = true) : closePassword())"
+      @submit="submitPassword"
     />
 
     <p v-if="saveNotice" role="status" class="users-notice">{{ saveNotice }}</p>
@@ -452,11 +566,11 @@ function clearFilters() {
 
     <ConfirmModal
       :open="confirmState.open"
-      title="Desactivar usuario"
+      :title="confirmState.title"
       :description="confirmState.description"
-      confirm-label="Desactivar"
-      confirm-color="error"
-      :loading="deleteMutation.isPending.value"
+      :confirm-label="confirmState.confirmLabel"
+      :confirm-color="confirmState.confirmColor"
+      :loading="deleteMutation.isPending.value || reactivateMutation.isPending.value"
       :ui="{ content: 'hf-theme hf-ui hf-form-overlay users-form-portal' }"
       @update:open="confirmState.open = $event"
       @confirm="handleConfirm"

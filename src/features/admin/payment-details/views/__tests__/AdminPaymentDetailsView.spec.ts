@@ -421,3 +421,30 @@ describe('AdminPaymentDetailsView — delete flow with ConfirmModal (REQ-PD-004/
     )
   })
 })
+
+
+// ADMIN-SISTEMA-07 (handoff 51 §4c): «Reactivar» on an inactive account.
+describe('AdminPaymentDetailsView — reactivate flow', () => {
+  it('reactivate success invalidates the list and toasts "Cuenta reactivada"', async () => {
+    mountView()
+    await flushPromises()
+    // Fourth mutation is reactivate (create, update, delete, reactivate).
+    const reactivateHandle = mutationHandles[3]!
+    await reactivateHandle.mutate(makeRow({ isActive: false }))
+    expect(invalidateQueriesMock).toHaveBeenCalledWith({
+      queryKey: ['admin', 'payment-details', 'tenant-1', 'list'],
+    })
+    expect(toastMock.add).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Cuenta reactivada', color: 'success' }),
+    )
+  })
+
+  it('reactivate error toasts a Spanish fallback', async () => {
+    mountView()
+    await flushPromises()
+    mutationHandles[3]!.config.onError!(new Error('Network Error'))
+    expect(toastMock.add).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'No se pudo reactivar la cuenta', color: 'error' }),
+    )
+  })
+})

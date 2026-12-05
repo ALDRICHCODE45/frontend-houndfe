@@ -34,6 +34,7 @@ import type { Employee } from '../interfaces/employee.types'
 import { downloadFile, uploadMultipart } from '@/core/shared/api/multipart'
 import { employeesApi } from '../api/employees.api'
 import { buildCvDownloadUrl } from '../composables/useOrganigrama'
+import { normalizeApiError } from '@/core/shared/utils/error.utils'
 
 // ─── Props & emits ─────────────────────────────────────────────────────────────
 
@@ -51,6 +52,20 @@ const emit = defineEmits<{
 const isDownloading = ref(false)
 const downloadError = ref<string | null>(null)
 
+/** The CV may be PDF, Word or an image: name the download after its type. */
+const CV_EXTENSIONS: Record<string, string> = {
+  'application/pdf': '.pdf',
+  'application/msword': '.doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+}
+function cvExtension(mimeType: string): string {
+  return CV_EXTENSIONS[mimeType.split(';')[0]!.trim()] ?? '.pdf'
+}
+
 async function handleDownload(): Promise<void> {
   if (!props.employee.cvFileId) return
   isDownloading.value = true
@@ -62,7 +77,7 @@ async function handleDownload(): Promise<void> {
     const objectUrl = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = objectUrl
-    anchor.download = `CV_${props.employee.fullName.replace(/\s+/g, '_')}.pdf`
+    anchor.download = `CV_${props.employee.fullName.replace(/\s+/g, '_')}${cvExtension(blob.type)}`
     document.body.appendChild(anchor)
     anchor.click()
     document.body.removeChild(anchor)
@@ -80,18 +95,21 @@ const isUploading = ref(false)
 const uploadError = ref<string | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 
+const CV_UPLOAD_FALLBACK = 'No se pudo subir el CV. Verifica el archivo e inténtalo de nuevo.'
+
 /**
- * AUTH-RRHH-04: the generic upload route (`POST /files/upload`) does not exist
- * on the server yet and answers 404. Say so, and point to the upload that does
- * work, instead of blaming the file.
+ * AUTH-RRHH-04: `POST /files/upload` (handoff 55) takes PDF, Word and images.
+ * The server words a missing file (400 FILE_REQUIRED) in Spanish; size and
+ * type refusals are named here with what the user can do instead.
  */
 function cvUploadErrorMessage(error: unknown): string {
   const status = (error as { response?: { status?: unknown } } | null)?.response?.status
-  if (status === 404) {
-    return 'Subir el CV aquí todavía no está disponible. Mientras tanto, súbelo en la pestaña «Documentos» con la categoría «Currículum».'
-  }
   if (status === 413) return 'El archivo es demasiado grande. Elige uno más ligero.'
-  return 'No se pudo subir el CV. Verifica el archivo e inténtalo de nuevo.'
+  if (status === 415) {
+    return 'Ese tipo de archivo no se puede subir. Usa PDF, Word (DOC o DOCX) o una imagen (JPG, PNG, WebP o GIF).'
+  }
+  const { code, message } = normalizeApiError(error, CV_UPLOAD_FALLBACK)
+  return code === 'FILE_REQUIRED' ? message : CV_UPLOAD_FALLBACK
 }
 
 function triggerFileInput(): void {
@@ -173,7 +191,7 @@ async function handleFileSelected(event: Event): Promise<void> {
         <template v-else>
           <EmptyState
             title="Sin CV registrado"
-            :description="canUpdate ? 'Sube un PDF, DOC, DOCX o imagen.' : undefined"
+            :description="canUpdate ? 'Sube un PDF, Word (DOC o DOCX) o una imagen.' : undefined"
             icon="i-lucide-file-text"
             :action-label="canUpdate ? 'Subir CV' : undefined"
             action-icon="i-lucide-upload"
@@ -199,7 +217,7 @@ async function handleFileSelected(event: Event): Promise<void> {
       ref="fileInputRef"
       type="file"
       class="hidden"
-      accept=".pdf,.doc,.docx,image/jpeg,image/png,image/webp"
+      accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png,image/webp,image/gif"
       @change="handleFileSelected"
     />
 

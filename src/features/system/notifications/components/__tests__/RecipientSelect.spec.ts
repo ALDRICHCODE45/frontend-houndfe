@@ -117,3 +117,35 @@ describe('RecipientSelect — loading and load error', () => {
     expect(wrapper.emitted('retry')).toHaveLength(1)
   })
 })
+
+
+// ADMIN-SISTEMA-09 (handoff 51 §4d): each row shows the email and the search finds it.
+describe('RecipientSelect — email', () => {
+  const WITH_EMAIL = [
+    { id: 'u1', name: 'Ana Ruiz', email: 'ana@hound.test' },
+    { id: 'u2', name: 'Ana Ruiz', email: 'ana.ruiz@otra.test' },
+    { id: 'u3', name: 'Carla Peña', email: 'carla@hound.test' },
+  ]
+
+  it('shows the email under the name, so two people with one name are told apart', () => {
+    const wrapper = mountSelect({ assignable: WITH_EMAIL })
+    expect(options(wrapper).map((o) => o.text())).toEqual([
+      expect.stringContaining('ana@hound.test'),
+      expect.stringContaining('ana.ruiz@otra.test'),
+      expect.stringContaining('carla@hound.test'),
+    ])
+  })
+
+  it('finds a user by email', async () => {
+    const wrapper = mountSelect({ assignable: WITH_EMAIL })
+    await wrapper.get('[data-testid="recipient-search"] input').setValue('otra.test')
+    expect(options(wrapper).map((o) => o.text())).toEqual([expect.stringContaining('ana.ruiz@otra.test')])
+  })
+
+  it('says the search covers names and emails', () => {
+    const wrapper = mountSelect({ assignable: WITH_EMAIL })
+    expect(wrapper.get('[data-testid="recipient-search"] input').attributes('placeholder')).toBe(
+      'Buscar por nombre o correo…',
+    )
+  })
+})

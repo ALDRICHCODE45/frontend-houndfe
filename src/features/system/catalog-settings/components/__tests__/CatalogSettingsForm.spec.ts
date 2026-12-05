@@ -168,3 +168,36 @@ describe('CatalogSettingsForm — «solo fichas publicadas» switch row (C3.3 S1
     expect(wrapper.get('[data-testid="published-only-switch"]').attributes('aria-checked')).toBe('true')
   })
 })
+
+
+// D32 (handoff 58): «WhatsApp de la sucursal» in «Configuración > Catálogo en línea».
+describe('CatalogSettingsForm — WhatsApp de la sucursal', () => {
+  const HELP = 'Con lada, por ejemplo +52 1 55 1234 5678. Si lo dejas vacío, la tienda usa el número general del chatbot.'
+
+  it('shows the field with its help and the current number', () => {
+    const wrapper = mountForm(makeDraft({ whatsappNumber: '+5215512345678' }))
+    const section = wrapper.get('[data-testid="whatsapp-card"]')
+    expect(section.element.tagName).toBe('SECTION')
+    expect(section.text()).toContain('WhatsApp de la sucursal')
+    expect(section.text()).toContain(HELP)
+    expect((wrapper.get('[data-testid="whatsapp-input"]').element as HTMLInputElement).value).toBe('+5215512345678')
+  })
+
+  it('emits what is typed without mutating the draft', async () => {
+    const draft = makeDraft({ whatsappNumber: '' })
+    const wrapper = mountForm(draft)
+    await wrapper.get('[data-testid="whatsapp-input"]').setValue('+52 1 55')
+    const emitted = wrapper.emitted('whatsapp-change') ?? []
+    expect(emitted[emitted.length - 1]).toEqual(['+52 1 55'])
+    expect(draft.whatsappNumber).toBe('')
+  })
+
+  it('shows the rule under the field and keeps it out of the summary', async () => {
+    const { WHATSAPP_NUMBER_ERROR } = await import('../../utils/catalogSettingsMappers')
+    const wrapper = mountForm(makeDraft({ whatsappNumber: '5512345678' }), {
+      validationErrors: [WHATSAPP_NUMBER_ERROR],
+    })
+    expect(wrapper.get('[data-testid="whatsapp-card"]').text()).toContain(WHATSAPP_NUMBER_ERROR)
+    expect(wrapper.find('[data-testid="validation-summary"]').exists()).toBe(false)
+  })
+})

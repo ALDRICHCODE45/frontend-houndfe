@@ -124,19 +124,23 @@ describe('buildPaymentDetailRowActions (sdd payment-details-admin S2, REQ-PD-007
     expect(buildPaymentDetailRowActions({ canUpdate: false, canDelete: false })).toEqual([])
   })
 
-  it('never offers a reactivation entry (isActive is not editable)', () => {
+  it('never offers «Reactivar» on an active account', () => {
     const labels = buildPaymentDetailRowActions({ canUpdate: true, canDelete: true }).map((a) => a.label)
     expect(labels).not.toContain('Reactivar')
-    expect(labels).not.toContain('Activar')
   })
 })
 
 // ADMIN-SISTEMA-07: an inactive account is not offered «Desactivar…» again.
 describe('buildPaymentDetailRowActions — inactive account', () => {
-  it('drops Desactivar… for an inactive account (Editar alone would repeat the row click)', () => {
+  // ADMIN-SISTEMA-07 (handoff 51 §4c): PATCH isActive=true with update:PaymentDetail.
+  it('offers Editar and Reactivar (never Desactivar…) for an inactive account', () => {
     expect(
       buildPaymentDetailRowActions({ canUpdate: true, canDelete: true, isActive: false }).map((a) => a.label),
-    ).toEqual([])
+    ).toEqual(['Editar', 'Reactivar'])
+  })
+
+  it('needs update:PaymentDetail to reactivate', () => {
+    expect(buildPaymentDetailRowActions({ canUpdate: false, canDelete: true, isActive: false })).toEqual([])
   })
 
   it('keeps Desactivar… for an active account', () => {

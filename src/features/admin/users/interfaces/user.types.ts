@@ -28,4 +28,8 @@ export interface UpdateUserRequest {
   name: string
   email?: string
   roleIds?: string[]
+  /** ADMIN-SISTEMA-03: reactivate/deactivate; also needs delete:User. */
+  isActive?: boolean
+  /** ADMIN-SISTEMA-03: an admin sets a new password (min 8); never echoed back. */
+  password?: string
 }

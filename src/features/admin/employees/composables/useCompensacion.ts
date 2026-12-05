@@ -33,6 +33,7 @@ import type { SalaryChange, PositionChange, AddSalaryChangeDto, AddPositionChang
 // Re-use the memoized currency formatter from useEmployeeDetail — avoids
 // duplicating the Intl.NumberFormat instance pool (same es-MX locale, same logic).
 import { formatCurrencyMXN } from './useEmployeeDetail'
+import { isPositionChangeScheduled, mexicoCityTodayIso, scheduledForLabel } from '../utils/employeeDates'
 
 // ─── Pure helpers ─────────────────────────────────────────────────────────────
 
@@ -93,6 +94,8 @@ export interface PositionTimelineEntry {
   department: string | null
   dateFormatted: string
   reason: string | null
+  /** AUTH-RRHH-08: «Programado para el …» while the change is not applied yet. */
+  scheduledLabel: string | null
 }
 
 /**
@@ -117,14 +120,38 @@ export function buildSalaryTimelineEntry(change: SalaryChange): SalaryTimelineEn
  *
  * PURE — deterministic.
  */
-export function buildPositionTimelineEntry(change: PositionChange): PositionTimelineEntry {
+export function buildPositionTimelineEntry(
+  change: PositionChange,
+  todayIso: string = mexicoCityTodayIso(),
+): PositionTimelineEntry {
   return {
     id: change.id,
     position: change.position,
     department: change.department,
     dateFormatted: formatEffectiveDate(change.effectiveFrom),
     reason: change.reason,
+    scheduledLabel: isPositionChangeScheduled(change, todayIso)
+      ? scheduledForLabel(change.effectiveFrom)
+      : null,
   }
+}
+
+/**
+ * The toast after recording a position change. A change dated after today is
+ * only scheduled (handoff 55 `scheduled`), so it says when it will apply.
+ *
+ * PURE — deterministic.
+ */
+export function positionChangeSavedToast(
+  change: PositionChange,
+): { title: string; description?: string } {
+  if (change.scheduled) {
+    return {
+      title: 'Cambio de posición programado',
+      description: `${scheduledForLabel(change.effectiveFrom)}.`,
+    }
+  }
+  return { title: 'Cambio de posición registrado exitosamente' }
 }
 
 // ─── Composables ──────────────────────────────────────────────────────────────
@@ -247,16 +274,16 @@ export function useAddPositionChange(employeeId: MaybeRef<string>) {
     mutationFn: (dto: AddPositionChangeDto) =>
       employeesApi.addPositionChange(toValue(employeeId), dto),
 
-    onSuccess: () => {
+    onSuccess: (change) => {
       // Invalidate position history list
       void queryClient.invalidateQueries({
         queryKey: employeePositionQueryKeys.history(tenantId.value, toValue(employeeId)),
       })
-      // Invalidate employee detail (currentPosition + currentDepartment updated atomically)
+      // Invalidate employee detail (the server applies the change only once in effect)
       void queryClient.invalidateQueries({
         queryKey: employeeQueryKeys.detail(tenantId.value, toValue(employeeId)),
       })
-      toast.add({ title: 'Cambio de posición registrado exitosamente', color: 'success' })
+      toast.add({ ...positionChangeSavedToast(change), color: 'success' })
     },
 
     onError: () => {

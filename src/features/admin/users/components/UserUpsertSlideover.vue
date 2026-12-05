@@ -22,6 +22,8 @@ const props = withDefaults(
     detail?: UserWithRolesResponse | null
     detailLoading?: boolean
     errorMessage?: string
+    /** ADMIN-SISTEMA-01: server error for the create email (409 EMAIL_ALREADY_EXISTS). */
+    emailError?: string
     session?: number
   }>(),
   {
@@ -30,6 +32,7 @@ const props = withDefaults(
     detail: null,
     detailLoading: false,
     errorMessage: '',
+    emailError: '',
     session: 0,
   },
 )
@@ -52,6 +55,19 @@ const {
   isLoading: isLoadingRoles,
   isError: isRolesError,
 } = useAdminRolesQuery(() => authStore.currentTenantId)
+
+// The server email error belongs to the address it was raised for; editing it clears it.
+const erroredEmail = ref<string | null>(null)
+watch(
+  () => props.emailError,
+  (error) => {
+    erroredEmail.value = error ? createState.email : null
+  },
+  { immediate: true },
+)
+const visibleEmailError = computed(() =>
+  props.emailError && erroredEmail.value === createState.email ? props.emailError : undefined,
+)
 
 const title = computed(() => (props.mode === 'create' ? 'Crear usuario' : 'Editar usuario'))
 
@@ -253,7 +269,7 @@ function onSubmit(event: FormSubmitEvent<CreateUserFormValues | EditUserFormValu
         </template>
 
         <template v-if="mode === 'create'">
-          <UFormField label="Correo electrónico" name="email">
+          <UFormField label="Correo electrónico" name="email" :error="visibleEmailError">
             <UInput
               v-model="createState.email"
               class="w-full"

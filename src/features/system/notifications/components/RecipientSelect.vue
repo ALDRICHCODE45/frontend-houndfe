@@ -16,7 +16,7 @@
  *     with `aria-describedby`, and marks the list invalid.
  */
 import { computed, ref } from 'vue'
-import type { AssignableUser } from '@/features/POS/users/interfaces/user.types'
+import type { RecipientUser as AssignableUser } from '../interfaces/notification-config.types'
 import { HfSelectableRows, type HfSelectableRowItem } from '@/core/shared/components/selection'
 import { computeRecipientOptions, detectStaleRecipientIds } from './recipientSelectState'
 import { NOTIFICATION_CONFIG_COPY } from '../copy'
@@ -42,9 +42,15 @@ const normalize = (value: string) =>
 
 const items = computed<HfSelectableRowItem[]>(() => {
   const query = normalize(search.value.trim())
+  // ADMIN-SISTEMA-09: the search matches the name or the email.
   return computeRecipientOptions(props.assignable)
-    .filter((option) => !query || normalize(option.label).includes(query))
-    .map((option) => ({ value: option.value, label: option.label }))
+    .filter(
+      (option) =>
+        !query ||
+        normalize(option.label).includes(query) ||
+        normalize(option.description ?? '').includes(query),
+    )
+    .map((option) => ({ value: option.value, label: option.label, description: option.description }))
 })
 
 const staleIds = computed(() =>
@@ -154,7 +160,10 @@ function removeStale(id: string) {
         <template #option="{ item }">
           <span class="nc-recipients__option">
             <span class="nc-recipients__avatar" aria-hidden="true">{{ initials(item.label) }}</span>
-            <span class="truncate">{{ item.label }}</span>
+            <span class="nc-recipients__who">
+              <span class="truncate">{{ item.label }}</span>
+              <small v-if="item.description" class="nc-recipients__email truncate">{{ item.description }}</small>
+            </span>
           </span>
         </template>
       </HfSelectableRows>

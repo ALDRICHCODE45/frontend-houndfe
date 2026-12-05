@@ -17,6 +17,7 @@ import { paymentDetailStatusLabel } from '../interfaces/payment-detail.types'
 import type { PaymentDetailTableRow } from '../interfaces/payment-detail.types'
 import {
   buildPaymentDetailDeactivateDescription,
+  buildPaymentDetailReactivateDescription,
   buildPaymentDetailRowActions,
 } from '../utils/payment-detail-actions.utils'
 import PaymentDetailUpsertSlideover from '../components/PaymentDetailUpsertSlideover.vue'
@@ -33,8 +34,9 @@ import '../styles/payment-details-visual.css'
  *     + `fullList` + `hasActiveAccount`) — the banner reflects the WHOLE tenant.
  *   - Mutations: INLINE `useMutation` (create / update / delete) — compact
  *     tenants/users pattern, no dedicated mutation composables.
- *   - isActive is NEVER editable (no toggle, no checkbox). Deactivation is the
- *     DELETE (baja lógica) path only, gated by `delete:PaymentDetail`.
+ *   - isActive is NEVER a form field (no toggle, no checkbox). Deactivation is the
+ *     DELETE (baja lógica) path, gated by `delete:PaymentDetail`; an inactive row
+ *     offers «Reactivar» (PATCH isActive=true, `update:PaymentDetail`, ADMIN-SISTEMA-07).
  *   - Banner: inline `UAlert` "Sin cuenta activa" inside the table surface, shown
  *     when accounts exist and none is active (not in the empty state).
  *   - Gating: menu/route (read) + create/edit/delete buttons via `userCan`.
@@ -108,14 +110,21 @@ const toast = useToast()
 const isCreateOpen = ref(false)
 const isEditOpen = ref(false)
 const selectedPaymentDetail = ref<PaymentDetailTableRow | null>(null)
-const confirmState = ref<{ open: boolean; description: string; onConfirm: () => void }>({
+type ConfirmKind = 'deactivate' | 'reactivate'
+const confirmState = ref<{
+  open: boolean
+  kind: ConfirmKind
+  description: string
+  onConfirm: () => void
+}>({
   open: false,
+  kind: 'deactivate',
   description: '',
   onConfirm: () => {},
 })
 
-function openConfirm(description: string, onConfirm: () => void) {
-  confirmState.value = { open: true, description, onConfirm }
+function openConfirm(description: string, onConfirm: () => void, kind: ConfirmKind = 'deactivate') {
+  confirmState.value = { open: true, kind, description, onConfirm }
 }
 
 function handleConfirm() {
@@ -159,6 +168,16 @@ const deleteMutation = useMutation({
   onError: (err) => resolveMutationError(err, 'No se pudo desactivar la cuenta'),
 })
 
+// ADMIN-SISTEMA-07 (handoff 51 §4c): PATCH isActive=true, same permission as editing.
+const reactivateMutation = useMutation({
+  mutationFn: (row: PaymentDetailTableRow) => paymentDetailsApi.reactivate(row.id),
+  onSuccess: () => {
+    invalidateList()
+    toast.add({ title: 'Cuenta reactivada', color: 'success' })
+  },
+  onError: (err) => resolveMutationError(err, 'No se pudo reactivar la cuenta'),
+})
+
 // Domain-code first; generic fallback otherwise (REQ-PD-008, error envelope `.error`).
 function resolveMutationError(err: unknown, fallbackTitle: string) {
   const code = extractPaymentDetailErrorCode(err)
@@ -195,6 +214,17 @@ function handleDelete(row: PaymentDetailTableRow) {
   })
 }
 
+function handleReactivate(row: PaymentDetailTableRow) {
+  if (!canUpdatePaymentDetail.value || row.isActive) return
+  openConfirm(
+    buildPaymentDetailReactivateDescription(row),
+    () => {
+      void reactivateMutation.mutateAsync(row).catch(() => {})
+    },
+    'reactivate',
+  )
+}
+
 function rowActionsFor(row: PaymentDetailTableRow) {
   return buildPaymentDetailRowActions({
     canUpdate: canUpdatePaymentDetail.value,
@@ -206,6 +236,7 @@ function rowActionsFor(row: PaymentDetailTableRow) {
 function handleRowAction(key: string, row: PaymentDetailTableRow) {
   if (key === 'edit') openEdit(row)
   else if (key === 'delete') handleDelete(row)
+  else if (key === 'reactivate') handleReactivate(row)
 }
 
 const rowOpen = computed(() => (canUpdatePaymentDetail.value ? openEdit : undefined))
@@ -248,10 +279,11 @@ function clearFilters() {
 
     <ConfirmModal
       :open="confirmState.open"
+      :title="confirmState.kind === 'reactivate' ? 'Reactivar cuenta' : 'Desactivar cuenta'"
       :description="confirmState.description"
-      confirm-label="Desactivar"
-      confirm-color="error"
-      :loading="deleteMutation.isPending.value"
+      :confirm-label="confirmState.kind === 'reactivate' ? 'Reactivar' : 'Desactivar'"
+      :confirm-color="confirmState.kind === 'reactivate' ? 'primary' : 'error'"
+      :loading="deleteMutation.isPending.value || reactivateMutation.isPending.value"
       :ui="{ content: 'hf-theme hf-ui hf-form-overlay payment-details-form-portal' }"
       @update:open="confirmState.open = $event"
       @confirm="handleConfirm"
