@@ -191,8 +191,15 @@ export default defineConfig({
         inputDate: {
           slots: { base: 'hf-field-control' },
         },
+        // Nuxt's time field has no focus ring and marks the active segment with
+        // `bg-elevated`, which is the card surface here: editing was invisible
+        // (chatbot-settings-tabs S2). Ring the field while any segment has focus
+        // and tint the segment being typed into.
         inputTime: {
-          slots: { base: 'hf-field-control' },
+          slots: {
+            base: 'hf-field-control focus-within:ring-2 focus-within:ring-[var(--hf-focus)]',
+            segment: 'focus:bg-[var(--hf-active-soft)] focus:text-[var(--hf-heading)]',
+          },
         },
         inputTags: {
           slots: { base: 'hf-field-control' },
