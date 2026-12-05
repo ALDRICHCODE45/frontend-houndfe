@@ -1,4 +1,5 @@
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
+import type { PermissionTuple } from '@/app/navigation/navigation.types'
 import type { CanAccess } from '@/app/navigation/navigation.access'
 import { holdsAll } from '../sources/actions'
 import { matchEntry, plainSegments, type TextSegment } from '../utils/match'
@@ -13,11 +14,15 @@ import {
   readableRemoteScopes,
 } from '../scopes'
 import type {
+  GlobalSearchRecentsSource,
   GlobalSearchRemoteSource,
-  RemoteSearchItem,
   RemoteSearchResponse,
   RemoteSearchScope,
+  SearchRecent,
+  SearchRecentInput,
 } from '../remote/remote.types'
+import { buildRemoteEntry, type RemoteRowDeps } from '../sources/remoteRows'
+import { buildRecentEntries } from '../sources/recents'
 import type { GlobalSearchScope, SearchContextRegistration, SearchEntry, SearchGroupId } from '../types'
 
 /**
@@ -25,6 +30,12 @@ import type { GlobalSearchScope, SearchContextRegistration, SearchEntry, SearchG
  * prefixes, grouped results, the «En esta venta» group, the keyboard model and
  * the remote adapter states (loading, error, no results, no permission, and
  * «Pronto» while the remote source is not live).
+ *
+ * T3b — live GET /search rows (`sources/remoteRows`), the exact match first and
+ * selected (owner L7: Enter confirms, never auto-add; an Enter that arrives
+ * before the answer is ignored), Ctrl ↵ row primary actions, «Ver los N» /
+ * «Mostrando 10 de N» / «99+». T3c — server recents: GET on open, POST after
+ * acting, DELETE «Borrar recientes»; every recents failure is swallowed.
  */
 
 export interface UseGlobalSearchOptions {
@@ -34,8 +45,12 @@ export interface UseGlobalSearchOptions {
   context: () => SearchContextRegistration | null
   canAccess: CanAccess
   remote: GlobalSearchRemoteSource
-  /** Opens a remote record (T3b adds the in-context actions). */
+  /** Opens a remote record. */
   navigate?: (to: string) => void
+  /** Per-user server recents (T3c). Absent = no «Recientes» group. */
+  recents?: GlobalSearchRecentsSource
+  /** «Vender ahora» outside the sale (offered only with the permission to sell). */
+  sellNow?: ((productId: string, variantId: string | null) => void) | null
   debounceMs?: number
   minChars?: number
 }
@@ -49,26 +64,53 @@ export interface SearchOption {
   domId: string
 }
 
+export interface SearchGroupAction {
+  label: string
+  /** Accessible name when the visible label is short. */
+  ariaLabel?: string
+  run: () => void | Promise<void>
+}
+
 export interface SearchGroup {
   id: SearchGroupId
   label: string
   domId: string
   options: SearchOption[]
+  /** Header link: «Ver los 23», «Borrar recientes». */
+  action?: SearchGroupAction
 }
 
 const REMOTE_ORDER: readonly RemoteSearchScope[] = ['products', 'customers', 'sales', 'orders', 'quotations', 'shipments']
 
-const REMOTE_ICONS: Record<RemoteSearchScope, string> = {
-  products: 'i-lucide-package',
-  customers: 'i-lucide-user',
-  sales: 'i-lucide-receipt',
-  orders: 'i-lucide-package-open',
-  quotations: 'i-lucide-file-text',
-  shipments: 'i-lucide-truck',
+/** The same grant as «Nueva venta» (sources/actions): read:Sale + update:Sale. */
+const SELL_REQUIRES: readonly PermissionTuple[] = [
+  ['read', 'Sale'],
+  ['update', 'Sale'],
+]
+
+/** Group label per server scope (shipments are «Guías», opened as their order). */
+const REMOTE_LABELS: Record<RemoteSearchScope, string> = {
+  products: SCOPE_LABELS.products,
+  customers: SCOPE_LABELS.customers,
+  sales: SCOPE_LABELS.sales,
+  orders: SCOPE_LABELS.orders,
+  quotations: SCOPE_LABELS.quotations,
+  shipments: 'Guías',
+}
+
+/** Palette scope a «Ver los N» link applies. */
+const SCOPE_OF_REMOTE: Record<RemoteSearchScope, GlobalSearchScope> = {
+  products: 'products',
+  customers: 'customers',
+  sales: 'sales',
+  orders: 'orders',
+  quotations: 'quotations',
+  shipments: 'orders',
 }
 
 const NOUNS: Partial<Record<SearchGroupId, [string, string]>> = {
   context: ['acción de la venta', 'acciones de la venta'],
+  recents: ['reciente', 'recientes'],
   actions: ['acción', 'acciones'],
   pages: ['página', 'páginas'],
   related: ['página', 'páginas'],
@@ -85,14 +127,6 @@ function domIdOf(id: string): string {
   return `gs-opt-${id.replace(/[^a-zA-Z0-9_-]/g, '-')}`
 }
 
-function remoteRoute(scope: RemoteSearchScope, item: RemoteSearchItem): string {
-  const meta = item.meta as Record<string, unknown>
-  const id = (key: string) => (typeof meta[key] === 'string' ? (meta[key] as string) : item.id)
-  if (scope === 'products') return `/pos/products/${id('productId')}`
-  if (scope === 'customers') return `/pos/customers/${id('customerId')}`
-  if (scope === 'quotations') return `/pos/cotizaciones/${id('quotationId')}`
-  return `/pos/ventas/${id('saleId')}`
-}
 
 export function useGlobalSearch(options: UseGlobalSearchOptions) {
   const debounceMs = options.debounceMs ?? 150
@@ -136,6 +170,18 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
   const actionEntries = computed(() => options.actions())
   const pageEntries = computed(() => options.pages())
 
+  /** Sale-screen handlers for the business rows, only with the permissions they need. */
+  const saleHandlers = computed(() => {
+    const handlers = options.context()?.handlers
+    return handlers && holdsAll(options.canAccess, handlers.requires) ? handlers : null
+  })
+
+  const rowDeps = computed<RemoteRowDeps>(() => ({
+    navigate: (to) => options.navigate?.(to),
+    sale: saleHandlers.value,
+    sellNow: options.sellNow && holdsAll(options.canAccess, SELL_REQUIRES) ? options.sellNow : null,
+  }))
+
   const visibleScopes = computed<GlobalSearchScope[]>(() =>
     SCOPE_ORDER.filter((s) => {
       if (s === 'all') return true
@@ -150,6 +196,8 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
   // ── Remote source ──────────────────────────────────────────────────────────
   const remoteState = ref<'idle' | 'loading' | 'error' | 'done'>('idle')
   const remoteResponse = shallowRef<RemoteSearchResponse | null>(null)
+  /** The debounce timer is running (a request for the current text is on its way). */
+  const scheduled = ref(false)
   let requestSeq = 0
   let controller: AbortController | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -157,6 +205,7 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
   function cancelRemote() {
     if (timer) clearTimeout(timer)
     timer = null
+    scheduled.value = false
     controller?.abort()
     controller = null
     requestSeq++
@@ -164,6 +213,7 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
 
   function runRemote() {
     cancelRemote()
+    // The query itself only travels in the request; it is never logged (risk item 2).
     const id = requestSeq
     const q = text.value
     const scopes = remoteScopes.value
@@ -200,6 +250,7 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
         remoteResponse.value = null
         return
       }
+      scheduled.value = true
       timer = setTimeout(runRemote, debounceMs)
     },
     { immediate: true },
@@ -210,6 +261,81 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
   function retry() {
     if (wantsRemote.value) runRemote()
   }
+
+  /** A server answer for the current text is still pending (debounce or request). */
+  const remotePending = computed(() => wantsRemote.value && (scheduled.value || remoteState.value === 'loading'))
+
+  // ── Recents (T3c) ──────────────────────────────────────────────────────────
+  const recentList = shallowRef<SearchRecent[]>([])
+  let recentsController: AbortController | null = null
+
+  function loadRecents() {
+    const source = options.recents
+    if (!source) return
+    recentsController?.abort()
+    const controller = new AbortController()
+    recentsController = controller
+    source
+      .list(controller.signal)
+      .then((list) => {
+        if (recentsController === controller) recentList.value = Array.isArray(list) ? list : []
+      })
+      .catch(() => {
+        // Fail soft: the palette works without «Recientes».
+        if (recentsController === controller) recentList.value = []
+      })
+  }
+
+  async function clearRecents() {
+    const source = options.recents
+    if (!source) return
+    const previous = recentList.value
+    recentList.value = []
+    try {
+      await source.clear()
+    } catch {
+      recentList.value = previous
+    }
+  }
+
+  function record(input: SearchRecentInput) {
+    const source = options.recents
+    if (!source) return Promise.resolve()
+    return source.add(input).catch(() => {
+      // Fail soft: a lost recent never blocks the action.
+    })
+  }
+
+  /** The query the user acted on (server searches only), then the item: the item ends on top. */
+  function recordActed(entry: SearchEntry) {
+    if (!options.recents) return
+    const q = text.value
+    const searched = !!entry.remote && q.length >= minChars
+    void (async () => {
+      if (searched) await record({ kind: 'query', label: q })
+      if (entry.recent) await record(entry.recent)
+    })()
+  }
+
+  watch(
+    options.open,
+    (isOpen) => {
+      if (isOpen && text.value === '') loadRecents()
+      if (!isOpen) recentsController?.abort()
+    },
+    { immediate: true },
+  )
+
+  const recentEntries = computed(() =>
+    buildRecentEntries(recentList.value, {
+      canAccess: options.canAccess,
+      navigate: (to) => options.navigate?.(to),
+      pages: pageEntries.value,
+      searchFor: (label) => {
+        query.value = label
+      },
+    }),
+  )
 
   // ── Groups ─────────────────────────────────────────────────────────────────
   function toOptions(entries: SearchEntry[], filter = true): SearchOption[] {
@@ -233,17 +359,6 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
     return scored.map((x) => x.option)
   }
 
-  function remoteEntry(scopeId: RemoteSearchScope, item: RemoteSearchItem, group: SearchGroupId): SearchEntry {
-    return {
-      id: `${group}:${scopeId}:${item.id}`,
-      group,
-      title: item.title,
-      context: item.subtitle ?? '',
-      icon: REMOTE_ICONS[scopeId],
-      remote: item,
-      run: () => options.navigate?.(remoteRoute(scopeId, item)),
-    }
-  }
 
   const status = computed<GlobalSearchStatus>(() => {
     if (isRemoteOnly(scope.value)) {
@@ -258,8 +373,8 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
 
   const resultGroups = computed<SearchGroup[]>(() => {
     const groups: SearchGroup[] = []
-    const push = (id: SearchGroupId, label: string, opts: SearchOption[]) => {
-      if (opts.length > 0) groups.push({ id, label, domId: `gs-group-${id.replace(':', '-')}`, options: opts })
+    const push = (id: SearchGroupId, label: string, opts: SearchOption[], action?: SearchGroupAction) => {
+      if (opts.length > 0) groups.push({ id, label, domId: `gs-group-${id.replace(':', '-')}`, options: opts, action })
     }
     const s = scope.value
     const empty = text.value === ''
@@ -267,6 +382,12 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
 
     if (empty && ctx && (s === 'all' || s === 'actions')) {
       push('context', `En esta venta · ${ctx.label()}`, toOptions(contextActions.value, false))
+    }
+    if (empty && s === 'all') {
+      push('recents', 'Recientes', toOptions(recentEntries.value, false), {
+        label: 'Borrar recientes',
+        run: clearRecents,
+      })
     }
 
     if (status.value === 'unavailable') {
@@ -277,16 +398,31 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
     if (status.value === 'forbidden' || status.value === 'prompt') return groups
 
     const response = remoteState.value === 'done' ? remoteResponse.value : null
-    if (response?.exact) {
-      push('exact', 'Coincidencia exacta', toOptions([remoteEntry(response.exact.scope, response.exact.item, 'exact')], false))
+    const deps = rowDeps.value
+    const exact = response?.exact ?? null
+    if (exact) {
+      push('exact', 'Coincidencia exacta', toOptions([buildRemoteEntry(exact.scope, exact.item, 'exact', deps)], false))
     }
     for (const remoteScope of REMOTE_ORDER) {
       const group = response?.groups.find((g) => g.scope === remoteScope)
       if (!group || group.items.length === 0) continue
       const id = `remote:${remoteScope}` as const
+      // The exact item is shown once, at the top.
+      const items = group.items.filter((item) => !(exact && exact.scope === remoteScope && exact.item.id === item.id))
       const total = group.totalCapped ? '99+' : String(group.total)
-      const label = `${SCOPE_LABELS[remoteScope === 'shipments' ? 'orders' : remoteScope]} · ${total}`
-      push(id, label, toOptions(group.items.map((item) => remoteEntry(remoteScope, item, id)), false))
+      const single = s !== 'all'
+      const label = single && group.hasMore
+        ? `${REMOTE_LABELS[remoteScope]} · Mostrando ${group.items.length} de ${total}`
+        : `${REMOTE_LABELS[remoteScope]} · ${total}`
+      const more: SearchGroupAction | undefined =
+        !single && group.hasMore
+          ? {
+              label: group.totalCapped ? 'Ver más de 99' : `Ver los ${group.total}`,
+              ariaLabel: `Ver ${group.totalCapped ? 'más de 99' : `los ${group.total}`} ${REMOTE_NOUNS[remoteScope]}`,
+              run: () => setScope(SCOPE_OF_REMOTE[remoteScope]),
+            }
+          : undefined
+      push(id, label, toOptions(items.map((item) => buildRemoteEntry(remoteScope, item, id, deps)), false), more)
     }
 
     if (s === 'all' || s === 'actions') {
@@ -384,9 +520,19 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
       void entry.run()
       return
     }
+    recordActed(entry)
     close()
     // Run after the palette closes so a dialog the action opens is not stacked under it.
     void nextTick(() => entry.run())
+  }
+
+  /** Ctrl ↵ / the row button: the row primary action in context (never offered when it cannot run). */
+  function runPrimary(option: SearchOption | null) {
+    const primary = option?.entry.primary
+    if (!option || !primary) return
+    recordActed(option.entry)
+    close()
+    void nextTick(() => primary.run())
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -404,7 +550,11 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
         return
       case 'Enter':
         event.preventDefault()
-        runOption(activeOption.value)
+        // Scanner (owner L7): an Enter before the answer would run a stale row or a
+        // page. Ignore it; the exact match is then shown, selected, and waits for Enter.
+        if (remotePending.value) return
+        if (event.ctrlKey || event.metaKey) runPrimary(activeOption.value)
+        else runOption(activeOption.value)
         return
       case 'Tab':
         event.preventDefault()
@@ -461,6 +611,8 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
     setScope,
     setActiveIndex,
     runOption,
+    runPrimary,
+    clearRecents,
     onKeydown,
     retry,
     close,

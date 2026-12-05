@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { AxiosError } from 'axios'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useRouter } from 'vue-router'
@@ -11,6 +11,7 @@ import { useApplicablePromotions } from '../composables/useApplicablePromotions'
 import { saleApi } from '../api/sale.api'
 import ProductSearchPanel from '../components/ProductSearchPanel.vue'
 import ActiveSalePanel from '../components/ActiveSalePanel.vue'
+import VariantPickerModal from '../components/VariantPickerModal.vue'
 import SalesTabsStrip from '../components/SalesTabsStrip.vue'
 import PaymentModal from '../components/PaymentModal.vue'
 import PromotionCapacityRequoteModal from '../components/PromotionCapacityRequoteModal.vue'
@@ -45,7 +46,9 @@ import type { ApprovalRequiredDetails } from '../interfaces/approval.types'
 import AppResponsiveDrawer from '@/core/shared/components/AppResponsiveDrawer.vue'
 import GlobalDiscountModal from '../components/GlobalDiscountModal.vue'
 import { useGlobalSearchContext } from '@/features/global-search/context/searchContext'
-import type { SearchContextAction } from '@/features/global-search/types'
+import type { SearchContextAction, SearchSaleHandlers } from '@/features/global-search/types'
+import { pendingSaleIntent, takeSaleIntent } from '@/features/global-search/context/saleIntent'
+import type { GlobalPriceList } from '@/features/POS/products/interfaces/product.types'
 import '../styles/sales-entry-visual.css' // T3: feature-owned Sales-entry presentation boundary.
 import '../styles/sales-pos-workspace.css' // T2: workspace/catalog/cart composition boundary.
 import '../styles/sales-pos-topbar.css' // T4a: open-sale tabs in the dashboard top bar.
@@ -56,6 +59,7 @@ import type {
   ChargeSaleResponse,
   ChargeDomainErrorCode,
   OverrideItemPricePayload,
+  PosProductDetail,
   Sale,
   UpdateQtyPayload,
 } from '../interfaces/sale.types'
@@ -63,7 +67,7 @@ import { useDraftCustomerAssignment } from '../composables/useDraftCustomerAssig
 import { mapCustomerAssignmentErrorMessage } from '../utils/customerAssignmentErrors'
 import { useDraftLinePets } from '../composables/useDraftLinePets'
 import type { DomainApiError } from '@/core/shared/utils/error.utils'
-import { promotionQueryKeys, saleQueryKeys } from '@/core/shared/constants/query-keys'
+import { productQueryKeys, promotionQueryKeys, saleQueryKeys } from '@/core/shared/constants/query-keys'
 import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
 import { getSalePaymentErrorAction } from '../utils/salePaymentErrors.utils'
 import {
@@ -389,6 +393,7 @@ function handleOrderChargeError(saleId: string, code: string, message: string) {
 const isChargeTemporarilyBlocked = computed(() => Date.now() < inFlightUntil.value)
 const activeDraftId = computed(() => activeDraft.value?.id ?? '')
 const {
+  assignCustomer,
   unassignCustomer,
   clearShippingAddress,
   isPending: isCustomerMutationPending,
@@ -1328,6 +1333,18 @@ function saleSearchActions(): SearchContextAction[] {
     })
   }
 
+  // T3b: the cart's own price-list selector (confirm-gated when the sale has items).
+  if (counterSale && idle) {
+    actions.push({
+      id: 'price-list',
+      title: 'Cambiar lista de precios',
+      context: `Ahora: ${activePriceListName()}`,
+      icon: 'i-lucide-tags',
+      requires: [['update', 'Sale']],
+      run: openPriceListFromSearch,
+    })
+  }
+
   if (hasItems && counterSale && idle) {
     const units = draft.items.reduce((sum, item) => sum + item.quantity, 0)
     actions.push(
@@ -1356,11 +1373,103 @@ function saleSearchActions(): SearchContextAction[] {
   return actions
 }
 
+// ── Global search results act on this sale (ODD global-search T3b) ───────────
+// Every handler below is the screen's existing one: add-to-sale, the variant
+// picker, the draft customer assignment, the cart price-list selector and the
+// new-tab flow. The palette holds no sale logic (risk item 3).
+
+const desktopSalePanelRef = ref<{ openPriceList: () => boolean } | null>(null)
+const mobileSalePanelRef = ref<{ openPriceList: () => boolean } | null>(null)
+
+/** Name of the active list: PUBLICO when none (the backend default), else the cached list name. */
+function activePriceListName(): string {
+  const id = activeDraft.value?.globalPriceListId ?? null
+  if (!id) return 'PUBLICO'
+  const lists = queryClient.getQueryData?.<GlobalPriceList[]>(productQueryKeys.globalPriceLists()) ?? []
+  return lists.find((list) => list.id === id)?.name ?? 'lista de la venta'
+}
+
+async function waitForPanel(panel: typeof mobileSalePanelRef, frames = 30) {
+  for (let i = 0; i < frames && !panel.value; i++) {
+    await nextTick()
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
+  }
+  return panel.value
+}
+
+async function openPriceListFromSearch() {
+  if (isMobileViewport.value) {
+    openCartDrawer()
+    const panel = await waitForPanel(mobileSalePanelRef)
+    // Let the sheet settle its own focus first, then open the selector.
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    panel?.openPriceList()
+    return
+  }
+  desktopSalePanelRef.value?.openPriceList()
+}
+
+// Variant picker for a parent product hit (hasVariants, variantId null): the same
+// modal the catalog uses, fed by the POS product detail.
+const searchVariantOpen = ref(false)
+const searchVariantProduct = shallowRef<PosProductDetail | null>(null)
+
+async function openVariantPickerFromSearch(productId: string) {
+  try {
+    searchVariantProduct.value = await saleApi.getProductDetail(productId)
+    searchVariantOpen.value = true
+  } catch {
+    toast.add({ title: 'Error', description: 'No se pudo abrir el producto para elegir la variante.', color: 'error' })
+  }
+}
+
+async function handleAddSearchVariant(productId: string, variantId: string) {
+  const product = searchVariantProduct.value
+  const variant = product?.variants.find((v) => v.id === variantId)
+  searchVariantOpen.value = false
+  await handleAddProduct(productId, variantId, variant?.mainImage ?? product?.mainImage ?? null)
+}
+
+async function handleAssignCustomerFromSearch(customerId: string) {
+  try {
+    await assignCustomer({ customerId })
+  } catch (error) {
+    toast.add({ title: 'Error', description: mapCustomerAssignmentErrorMessage(error), color: 'error' })
+  }
+}
+
+const searchSaleHandlers: SearchSaleHandlers = {
+  requires: [['update', 'Sale']],
+  addProduct: (productId, variantId) => handleAddProduct(productId, variantId),
+  pickVariant: openVariantPickerFromSearch,
+  assignCustomer: handleAssignCustomerFromSearch,
+}
+
+// «Vender ahora» from another screen: once the drafts are ready, reuse an empty
+// open sale or open a new tab (existing flow), then add the product (existing handler).
+let consumingSaleIntent = false
+async function consumeSaleIntent() {
+  if (consumingSaleIntent || isLoadingList.value || !activeDraft.value || !pendingSaleIntent.value) return
+  const intent = takeSaleIntent()
+  if (!intent) return
+  consumingSaleIntent = true
+  try {
+    const draft = activeDraft.value
+    if (draft.items.length > 0 || draft.customer) await handleCreateTab()
+    await handleAddProduct(intent.productId, intent.variantId)
+  } finally {
+    consumingSaleIntent = false
+  }
+}
+
+watch([isLoadingList, activeDraft, pendingSaleIntent], () => void consumeSaleIntent(), { immediate: true })
+
 useGlobalSearchContext({
   id: 'sale',
   label: () => (activeDraft.value ? (tabLabels.value[activeDraft.value.id] ?? 'Venta') : 'Venta'),
   actions: saleSearchActions,
   createSale: handleCreateTab,
+  handlers: searchSaleHandlers,
 })
 </script>
 
@@ -1565,6 +1674,7 @@ useGlobalSearchContext({
             />
             <ActiveSalePanel
               v-else
+              ref="desktopSalePanelRef"
               :drafts="drafts"
               :active-draft="activeDraft"
               :active-tab-id="activeTabId"
@@ -1664,6 +1774,7 @@ useGlobalSearchContext({
           </template>
           <template #body>
             <ActiveSalePanel
+              ref="mobileSalePanelRef"
               :drafts="drafts"
               :active-draft="activeDraft"
               :active-tab-id="activeTabId"
@@ -1709,6 +1820,16 @@ useGlobalSearchContext({
         </AppResponsiveDrawer>
       </div>
     </div>
+
+    <!-- ODD global-search T3b: a parent product hit opens the catalog's variant picker. -->
+    <VariantPickerModal
+      v-model:open="searchVariantOpen"
+      :product-id="searchVariantProduct?.id ?? null"
+      :product-name="searchVariantProduct?.name ?? ''"
+      :variants="searchVariantProduct?.variants ?? []"
+      :portal-class="ENTRY_PORTAL_CLASS"
+      @add-variant="handleAddSearchVariant"
+    />
 
     <AssignCustomerSlideover
       v-if="activeDraft?.id && assignCustomerSlideoverOpen"

@@ -4,9 +4,11 @@
  *
  * One field, scope chips and one grouped listbox. Pages and actions are local
  * and permission-gated (hidden, never disabled); business data comes from a
- * pluggable remote source (stub until T3b). On the sale screen, an empty field
- * shows «En esta venta» first. Ctrl K, the sidebar search button and the navbar
- * «Buscar» button open it; focus returns to the trigger on dismissal.
+ * pluggable remote source (the shell plugs GET /search, T3b). On the sale
+ * screen, an empty field shows «En esta venta» first; product and customer rows
+ * act on the sale through the screen's own handlers. With an empty field the
+ * per-user server recents come first (T3c). Ctrl K, the sidebar search button
+ * and the navbar «Buscar» button open it; focus returns to the trigger.
  */
 import { computed, inject, nextTick, ref, toRef, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -20,7 +22,8 @@ import { GLOBAL_SEARCH_CONTEXT_KEY } from '../context/searchContext'
 import { buildPageEntries } from '../sources/pages'
 import { buildActionEntries, type BranchOption } from '../sources/actions'
 import { createStubRemoteSource } from '../remote/stubRemoteSource'
-import type { GlobalSearchRemoteSource } from '../remote/remote.types'
+import type { GlobalSearchRecentsSource, GlobalSearchRemoteSource } from '../remote/remote.types'
+import { requestSaleWithProduct } from '../context/saleIntent'
 import { REMOTE_NOUNS, SCOPE_LABELS, joinSpanish } from '../scopes'
 import GlobalSearchRow from './GlobalSearchRow.vue'
 import '../styles/global-search.css'
@@ -33,6 +36,8 @@ const props = withDefaults(
     switchBranch?: (id: string) => void | Promise<void>
     toggleColorMode?: () => void
     remote?: GlobalSearchRemoteSource
+    /** Per-user server recents (T3c); absent = no «Recientes». */
+    recents?: GlobalSearchRecentsSource
     debounceMs?: number
   }>(),
   {
@@ -41,6 +46,7 @@ const props = withDefaults(
     switchBranch: () => {},
     toggleColorMode: () => {},
     remote: () => createStubRemoteSource(),
+    recents: undefined,
     debounceMs: 150,
   },
 )
@@ -63,6 +69,12 @@ function navigate(to: string) {
   void router.push(to)
 }
 
+/** «Vender ahora» (owner L6): the POS opens and runs its own new-tab + add flow. */
+function sellNow(productId: string, variantId: string | null) {
+  requestSaleWithProduct({ productId, variantId })
+  navigate('/pos/ventas/nueva')
+}
+
 const search = useGlobalSearch({
   open: openModel,
   pages: () => buildPageEntries(canAccess, navigate),
@@ -80,6 +92,8 @@ const search = useGlobalSearch({
   context: () => registry?.current.value ?? null,
   canAccess,
   remote: props.remote,
+  recents: props.recents,
+  sellNow,
   navigate,
   debounceMs: props.debounceMs,
 })
@@ -172,6 +186,11 @@ function clearQuery() {
   inputRef.value?.focus()
 }
 
+function runGroupAction(action: { run: () => void | Promise<void> }) {
+  void action.run()
+  inputRef.value?.focus()
+}
+
 function pickScope(next: typeof scope.value) {
   search.setScope(next)
   inputRef.value?.focus()
@@ -229,11 +248,15 @@ const stateCopy = computed(() => {
 const loadingLabel = computed(() => `Buscando ${joinSpanish(search.remoteScopes.value.map((r) => REMOTE_NOUNS[r]))}…`)
 
 const footerHints = computed(() => {
+  const entry = activeOption.value?.entry
   const hints: Array<{ keys: string[]; label: string }> = [
     { keys: ['↑', '↓'], label: 'moverse' },
-    { keys: ['Enter'], label: 'abrir' },
-    { keys: ['Tab'], label: 'filtrar' },
+    { keys: ['Enter'], label: entry?.enterLabel ?? 'abrir' },
   ]
+  const primaryLabel = entry?.primary?.label.toLocaleLowerCase('es-MX')
+  // The exact match already confirms its primary action on Enter: no second hint.
+  if (primaryLabel && primaryLabel !== entry?.enterLabel) hints.push({ keys: ['Ctrl', '↵'], label: primaryLabel })
+  hints.push({ keys: ['Tab'], label: 'filtrar' })
   if (scope.value !== 'all') hints.push({ keys: ['⌫'], label: 'quitar filtro' })
   if (hasContext.value) hints.push({ keys: ['F8'], label: 'cobrar' })
   hints.push({ keys: ['Esc'], label: 'cerrar' })
@@ -420,13 +443,28 @@ const contentClass = computed(() =>
               :class="{ 'gs-grp--context': group.id === 'context' }"
               :aria-labelledby="group.domId"
             >
-              <div :id="group.domId" class="gs-gh" role="presentation">{{ group.label }}</div>
+              <div class="gs-gh" role="presentation">
+                <span :id="group.domId">{{ group.label }}</span>
+                <button
+                  v-if="group.action"
+                  type="button"
+                  data-slot="gs-group-action"
+                  class="gs-gh-action"
+                  tabindex="-1"
+                  :aria-label="group.action.ariaLabel"
+                  @click="runGroupAction(group.action)"
+                >
+                  {{ group.action.label }}
+                </button>
+              </div>
               <GlobalSearchRow
                 v-for="option in group.options"
                 :key="option.domId"
                 :option="option"
                 :active="option.domId === activeDomId"
+                :phone="isPhone"
                 @select="search.runOption(option)"
+                @primary="search.runPrimary(option)"
                 @hover="search.setActiveIndex(search.options.value.indexOf(option))"
               />
             </div>

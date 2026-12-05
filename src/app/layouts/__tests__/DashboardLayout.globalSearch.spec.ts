@@ -16,6 +16,15 @@ import { useDashboard } from '@/app/composables/useDashboard'
  * «Buscar» button still open it.
  */
 
+// ODD global-search T3b/T3c: the layout plugs the live sources (no network in tests).
+const searchSources = vi.hoisted(() => ({
+  remote: { available: true, searchRemote: vi.fn(async () => ({ groups: [], exact: null })) },
+  recents: { list: vi.fn(async () => []), add: vi.fn(async () => {}), clear: vi.fn(async () => {}) },
+}))
+vi.mock('@/features/global-search/remote/httpRemoteSource', () => ({
+  createHttpSearchSources: () => searchSources,
+}))
+
 vi.mock('@/app/composables/useSidebar', async () => {
   const { ref } = await vi.importActual<typeof import('vue')>('vue')
   return {
@@ -94,6 +103,16 @@ describe('DashboardLayout — global search palette (ODD global-search T3a)', ()
     expect(sfc).toMatch(/<GlobalSearchPalette[\s\S]*?v-model:open="isSearchOpen"/)
     // The existing sidebar trigger stays.
     expect(sfc).toMatch(/<UDashboardSearchButton\b/)
+  })
+
+  it('plugs the live GET /search source and the server recents into the palette (T3b/T3c)', async () => {
+    const sfc = readFileSync(join(__dirname, '..', 'DashboardLayout.vue'), 'utf-8')
+    expect(sfc).toMatch(/<GlobalSearchPalette[\s\S]*?:remote="searchSources.remote"[\s\S]*?:recents="searchSources.recents"/)
+    searchSources.recents.list.mockClear()
+    await mountLayout()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))
+    await flushPromises()
+    expect(searchSources.recents.list).toHaveBeenCalledTimes(1)
   })
 
   it('opens with Ctrl K', async () => {

@@ -364,6 +364,64 @@
   gap: 3px;
 }
 
+.hf-gs-dialog .gs-st--danger {
+  color: var(--hf-danger);
+  font-weight: 600;
+}
+
+/* T3b: row primary action (Ctrl ↵). An icon button on every row with one; the
+   active row spells it out with its shortcut. Never the only way: Ctrl ↵ too. */
+.hf-gs-dialog .gs-primary {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--hf-border);
+  border-radius: var(--hf-radius-control);
+  background: var(--hf-surface);
+  color: var(--hf-heading);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.hf-gs-dialog .gs-primary:hover {
+  border-color: var(--hf-active);
+  color: var(--hf-active);
+}
+
+.hf-gs-dialog .gs-primary--on {
+  border-color: var(--hf-active);
+  color: var(--hf-active);
+}
+
+.hf-gs-dialog .gs-primary .gs-kbd {
+  font-weight: 500;
+}
+
+/* Group header link: «Ver los 23», «Borrar recientes». */
+.hf-gs-dialog .gs-gh-action {
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--hf-active);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hf-gs-dialog .gs-gh-action:hover {
+  text-decoration: underline;
+}
+
 .hf-gs-dialog mark {
   padding: 0 1px;
   border-radius: 3px;
@@ -560,4 +618,14 @@
   -webkit-line-clamp: 2;
   font-size: 15px;
   white-space: normal;
+}
+
+.hf-gs-dialog .gs--phone .gs-primary {
+  min-width: 44px;
+  height: 44px;
+}
+
+.hf-gs-dialog .gs--phone .gs-gh-action {
+  min-height: 44px;
+  padding: 0 4px;
 }

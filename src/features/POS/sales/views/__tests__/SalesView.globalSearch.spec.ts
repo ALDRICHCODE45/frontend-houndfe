@@ -8,6 +8,8 @@ import {
   createGlobalSearchContextRegistry,
   type GlobalSearchContextRegistry,
 } from '@/features/global-search'
+import { requestSaleWithProduct, takeSaleIntent } from '@/features/global-search/context/saleIntent'
+import { saleApi } from '../../api/sale.api'
 import SalesView from '../SalesView.vue'
 
 /**
@@ -36,6 +38,9 @@ vi.mock('@vueuse/core', async (importOriginal) => {
 })
 
 const openNewTab = vi.fn()
+const addItem = vi.fn(async () => undefined)
+const assignCustomer = vi.fn(async () => undefined)
+const openPriceList = vi.fn(() => true)
 const activeTabId = ref<string | null>('sale-a')
 const drafts = ref<Sale[]>([])
 const canUseOrders = ref(false)
@@ -51,7 +56,7 @@ vi.mock('../../composables/useSalesDrafts', () => ({
     openNewTab,
     closeTab: vi.fn(),
     switchTab: vi.fn((id: string) => (activeTabId.value = id)),
-    addItem: vi.fn(),
+    addItem,
     updateQty: vi.fn(),
     clearItems: vi.fn(),
     updateItemPrice: vi.fn(),
@@ -102,6 +107,7 @@ vi.mock('../../composables/useDraftLinePets', () => ({
 }))
 vi.mock('../../composables/useDraftCustomerAssignment', () => ({
   useDraftCustomerAssignment: () => ({
+    assignCustomer,
     unassignCustomer: vi.fn(),
     clearShippingAddress: vi.fn(),
     isPending: ref(false),
@@ -110,7 +116,19 @@ vi.mock('../../composables/useDraftCustomerAssignment', () => ({
 
 const stubs = {
   ProductSearchPanel: { template: '<div />' },
-  ActiveSalePanel: { template: '<div data-testid="active-sale-panel" />' },
+  ActiveSalePanel: {
+    template: '<div data-testid="active-sale-panel" />',
+    setup(_: unknown, { expose }: { expose: (e: Record<string, unknown>) => void }) {
+      expose({ openPriceList })
+    },
+  },
+  VariantPickerModal: {
+    name: 'VariantPickerModal',
+    props: ['open', 'productId', 'productName', 'variants'],
+    emits: ['add-variant', 'update:open'],
+    template:
+      '<div data-testid="search-variant-picker" :data-open="String(open)" :data-product="productName">{{ (variants || []).map((v) => v.name).join(",") }}</div>',
+  },
   OrderWorkspace: { template: '<div data-testid="order-workspace" />' },
   OrderSummaryPanel: true,
   PaymentModal: { props: ['open'], template: '<p data-testid="payment-open">{{ open }}</p>' },
@@ -164,6 +182,13 @@ const action = (title: string) => registry.current.value!.actions().find((a) => 
 
 beforeEach(() => {
   localStorage.clear()
+  takeSaleIntent()
+  addItem.mockClear()
+  assignCustomer.mockReset()
+  assignCustomer.mockResolvedValue(undefined)
+  openPriceList.mockClear()
+  addToast.mockClear()
+  vi.mocked(saleApi.getProductDetail).mockReset()
   registry = createGlobalSearchContextRegistry()
   canUseOrders.value = false
   openNewTab.mockReset()
@@ -187,7 +212,7 @@ describe('SalesView — «En esta venta» for the global search', () => {
   it('hides Cobrar, Descuento and Pasar a pedido on an empty sale (not disabled)', async () => {
     const wrapper = mountView()
     await flushPromises()
-    expect(titles()).toEqual(['Asignar cliente'])
+    expect(titles()).toEqual(['Asignar cliente', 'Cambiar lista de precios'])
     wrapper.unmount()
   })
 
@@ -195,7 +220,12 @@ describe('SalesView — «En esta venta» for the global search', () => {
     activeTabId.value = 'sale-b'
     const wrapper = mountView()
     await flushPromises()
-    expect(titles()).toEqual(['Asignar cliente', 'Descuento a toda la venta', 'Cobrar $267.00'])
+    expect(titles()).toEqual([
+      'Asignar cliente',
+      'Cambiar lista de precios',
+      'Descuento a toda la venta',
+      'Cobrar $267.00',
+    ])
     expect(action('Cobrar').shortcut).toEqual(['F8'])
     expect(action('Cobrar').requires).toEqual([['update', 'Sale']])
     expect(action('Asignar cliente').requires).toEqual([
@@ -221,6 +251,7 @@ describe('SalesView — «En esta venta» for the global search', () => {
       'Cambiar cliente',
       'Ver ficha de Bruno',
       'Pasar a pedido',
+      'Cambiar lista de precios',
       'Descuento a toda la venta',
       'Cobrar $89.00',
     ])
@@ -271,4 +302,103 @@ describe('SalesView — «En esta venta» for the global search', () => {
     expect(wrapper.find('[data-testid="active-sale-panel"]').exists()).toBe(true)
     wrapper.unmount()
   })
+
+  it('«Cambiar lista de precios» says the current list and opens the cart selector', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    expect(action('Cambiar lista de precios').context).toBe('Ahora: PUBLICO')
+    expect(action('Cambiar lista de precios').requires).toEqual([['update', 'Sale']])
+    await action('Cambiar lista de precios').run()
+    await flushPromises()
+    expect(openPriceList).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
 })
+
+describe('SalesView — search results act on the sale (T3b)', () => {
+  const handlers = () => registry.current.value!.handlers!
+
+  it('«Agregar a la venta» reuses the add-to-sale handler (one unit)', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    expect(handlers().requires).toEqual([['update', 'Sale']])
+    await handlers().addProduct('p-1', 'v-2')
+    expect(addItem).toHaveBeenCalledWith('p-1', 'v-2', 1)
+    wrapper.unmount()
+  })
+
+  it('a parent with variants opens the existing variant picker, then adds the chosen variant', async () => {
+    vi.mocked(saleApi.getProductDetail).mockResolvedValue({
+      id: 'p-1',
+      name: 'Arena Sanitaria',
+      mainImage: null,
+      variants: [
+        { id: 'v-1', name: '5kg', sku: null, barcode: null, mainImage: 'img-5', price: null, stock: null },
+        { id: 'v-2', name: '10kg', sku: null, barcode: null, mainImage: null, price: null, stock: null },
+      ],
+    } as never)
+    const wrapper = mountView()
+    await flushPromises()
+    await handlers().pickVariant('p-1')
+    await flushPromises()
+    const picker = wrapper.get('[data-testid="search-variant-picker"]')
+    expect(picker.attributes('data-open')).toBe('true')
+    expect(picker.attributes('data-product')).toBe('Arena Sanitaria')
+    expect(picker.text()).toBe('5kg,10kg')
+    expect(addItem).not.toHaveBeenCalled()
+    await wrapper.findComponent({ name: 'VariantPickerModal' }).vm.$emit('add-variant', 'p-1', 'v-1')
+    await flushPromises()
+    expect(addItem).toHaveBeenCalledWith('p-1', 'v-1', 1)
+    expect(wrapper.get('[data-testid="search-variant-picker"]').attributes('data-open')).toBe('false')
+    wrapper.unmount()
+  })
+
+  it('a product that cannot be read for the picker says so and adds nothing', async () => {
+    vi.mocked(saleApi.getProductDetail).mockRejectedValue(new Error('404'))
+    const wrapper = mountView()
+    await flushPromises()
+    await handlers().pickVariant('p-1')
+    await flushPromises()
+    expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ color: 'error' }))
+    expect(addItem).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('«Asignar a esta venta» reuses the draft assignment; a failure shows the shared copy', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    await handlers().assignCustomer('c-9')
+    expect(assignCustomer).toHaveBeenCalledWith({ customerId: 'c-9' })
+    assignCustomer.mockRejectedValueOnce({ code: 'SALE_NOT_DRAFT' })
+    await handlers().assignCustomer('c-9')
+    expect(addToast).toHaveBeenCalledWith(
+      expect.objectContaining({ description: 'Esta venta ya no es un borrador. Recarga la página.', color: 'error' }),
+    )
+    wrapper.unmount()
+  })
+
+  it('«Vender ahora» from elsewhere: a sale with content gets a new tab, then the product', async () => {
+    activeTabId.value = 'sale-b'
+    openNewTab.mockImplementation(async () => {
+      drafts.value = [...drafts.value, draft('sale-c', '2026-12-03T12:00:00Z')]
+      activeTabId.value = 'sale-c'
+    })
+    requestSaleWithProduct({ productId: 'p-7', variantId: null })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(openNewTab).toHaveBeenCalledTimes(1)
+    expect(addItem).toHaveBeenCalledWith('p-7', null, 1)
+    expect(takeSaleIntent()).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('«Vender ahora» reuses the empty sale that is already open', async () => {
+    requestSaleWithProduct({ productId: 'p-7', variantId: 'v-1' })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(openNewTab).not.toHaveBeenCalled()
+    expect(addItem).toHaveBeenCalledWith('p-7', 'v-1', 1)
+    wrapper.unmount()
+  })
+})
+

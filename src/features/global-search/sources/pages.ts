@@ -21,6 +21,7 @@ export function buildPageEntries(canAccess: CanAccess, navigate: (to: string) =>
       context: copy?.description ?? '',
       keywords: copy?.keywords,
       icon: DASHBOARD_NAV_ITEM.icon,
+      recent: { kind: 'page', refId: DASHBOARD_NAV_ITEM.to, label: DASHBOARD_NAV_ITEM.label },
       run: () => navigate(DASHBOARD_NAV_ITEM.to),
     })
   }
@@ -35,6 +36,8 @@ export function buildPageEntries(canAccess: CanAccess, navigate: (to: string) =>
         context: copy ? `${group.label} · ${copy.description}` : group.label,
         keywords: copy?.keywords,
         icon: child.icon,
+        // T3c: a page recent is its route (≤ 200 chars) and title.
+        recent: { kind: 'page', refId: child.to, label: child.label },
         run: () => navigate(child.to),
       })
     }

@@ -1,5 +1,5 @@
 /**
- * ODD global-search T3a — remote source contract (types only; no request yet).
+ * ODD global-search T3a/T3b — remote source contract.
  *
  * Shapes of `GET /search?q=&scopes=&limit=` from backend handoff 47
  * (odd/handoff/47-global-search.md, final contract, direction A). T3b plugs the
@@ -127,7 +127,7 @@ export interface RemoteSearchOptions {
   limit?: number
 }
 
-/** Pluggable remote source. T3a ships a stub; T3b wires GET /search. */
+/** Pluggable remote source: the T3a stub, or the GET /search adapter (T3b, `httpRemoteSource`). */
 export interface GlobalSearchRemoteSource {
   /** false = the palette shows the «Pronto» placeholder and never calls `searchRemote`. */
   readonly available: boolean
@@ -149,4 +149,11 @@ export interface SearchRecentInput {
   kind: SearchRecentKind
   refId?: string | null
   label: string
+}
+
+/** Per-user server recents (T3c). Every failure is swallowed by the palette (fail soft). */
+export interface GlobalSearchRecentsSource {
+  list(signal?: AbortSignal): Promise<SearchRecent[]>
+  add(input: SearchRecentInput): Promise<void>
+  clear(): Promise<void>
 }

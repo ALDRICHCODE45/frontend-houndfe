@@ -16,6 +16,7 @@ import { usePendingZoneValidationsCount } from '@/features/shipping/delivery-zon
 import NotificationsHost from '@/features/notifications/components/NotificationsHost.vue'
 import GlobalSearchPalette from '@/features/global-search/components/GlobalSearchPalette.vue'
 import { provideGlobalSearchContext } from '@/features/global-search/context/searchContext'
+import { createHttpSearchSources } from '@/features/global-search/remote/httpRemoteSource'
 import type { BranchOption } from '@/features/global-search/sources/actions'
 import { withNavBadges } from './navBadges'
 import { usePosSidebarRail } from './usePosSidebarRail'
@@ -40,6 +41,8 @@ const { isSidebarOpen, isSidebarCollapsed, isSearchOpen, openSearch } = useDashb
 // ODD global-search T3a: the shell palette replaces UDashboardSearch. Routed screens
 // (today the sale screen) lend it context actions through this registry.
 provideGlobalSearchContext()
+// T3b/T3c: live GET /search and the per-user server recents (/me/search-recents).
+const searchSources = createHttpSearchSources()
 
 /** Branch rows for the palette: the same list (and S + number order) as the switcher. */
 const searchBranches = computed<BranchOption[]>(() =>
@@ -401,6 +404,8 @@ defineShortcuts(
       :current-branch-name="currentTenantLabel"
       :switch-branch="switchTenant"
       :toggle-color-mode="changeColorMode"
+      :remote="searchSources.remote"
+      :recents="searchSources.recents"
     />
   </UDashboardGroup>
 </template>

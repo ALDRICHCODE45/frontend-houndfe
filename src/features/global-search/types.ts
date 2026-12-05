@@ -1,5 +1,5 @@
 import type { PermissionTuple } from '@/app/navigation/navigation.types'
-import type { RemoteSearchItem, RemoteSearchScope } from './remote/remote.types'
+import type { RemoteSearchItem, RemoteSearchScope, SearchRecentInput } from './remote/remote.types'
 
 /**
  * ODD global-search T3a — local model of the shell palette (direction A).
@@ -25,6 +25,7 @@ export type GlobalSearchScope =
 /** Groups a row can belong to, in display order. */
 export type SearchGroupId =
   | 'context'
+  | 'recents'
   | 'suggestions'
   | 'exact'
   | 'actions'
@@ -47,13 +48,45 @@ export interface SearchEntry {
   shortcut?: readonly string[]
   /** Initials instead of an icon tile (customers). */
   initials?: string
-  /** Right column: money and a status word (remote rows). */
-  meta?: { value?: string; status?: string }
-  /** Raw remote item, kept for T3b actions. */
+  /** Right column: money and a status word (remote rows); `danger` tints the word («Sin existencias»). */
+  meta?: { value?: string; status?: string; tone?: 'danger' }
+  /** Raw remote item (T3b). */
   remote?: RemoteSearchItem
+  /**
+   * Row primary action in context (Ctrl ↵ and the row button): «Agregar a la
+   * venta», «Asignar a esta venta», «Vender ahora»… Only built when it can run.
+   */
+  primary?: SearchEntryPrimary
+  /** Footer word for Enter on this row (default «abrir»). */
+  enterLabel?: string
+  /** What `/me/search-recents` records after the row is opened or acted on (T3c). */
+  recent?: SearchRecentInput
   /** Runs without closing the palette (e.g. «Buscar en Todo»). */
   keepOpen?: boolean
   run: () => void | Promise<void>
+}
+
+export interface SearchEntryPrimary {
+  label: string
+  /** Accessible name of the row button, with the record («Agregar Croquetas… a la venta»). */
+  ariaLabel: string
+  icon: string
+  run: () => void | Promise<void>
+}
+
+/**
+ * Handlers the sale screen lends to the business rows (T3b). They are the
+ * screen's existing handlers; the palette holds no sale logic.
+ */
+export interface SearchSaleHandlers {
+  /** ALL of these permissions are required to offer the actions. */
+  requires?: readonly PermissionTuple[]
+  /** One unit to the active sale (the catalog's add-to-sale handler). */
+  addProduct: (productId: string, variantId: string | null) => void | Promise<void>
+  /** Opens the variant picker for a parent product (variantId null, hasVariants). */
+  pickVariant: (productId: string) => void | Promise<void>
+  /** Assigns the customer to the active sale. */
+  assignCustomer: (customerId: string) => void | Promise<void>
 }
 
 /** A context action lent by the current screen (today only the sale screen). */
@@ -77,4 +110,6 @@ export interface SearchContextRegistration {
   actions: () => SearchContextAction[]
   /** «Nueva venta» on the sale screen opens another tab instead of navigating. */
   createSale?: () => void | Promise<void>
+  /** Product and customer results act on this sale (T3b). */
+  handlers?: SearchSaleHandlers
 }

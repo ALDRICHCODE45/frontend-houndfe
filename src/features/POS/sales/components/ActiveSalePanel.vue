@@ -287,6 +287,23 @@ function handleRequestPriceListConfirm(globalPriceListId: string | null) {
   priceListConfirmOpen.value = true
 }
 
+// ODD global-search T3b: «Cambiar lista de precios» from the Ctrl K palette opens
+// THIS selector (same confirm-gated flow as a click). Returns false when there is
+// no selector to open (no sale, or the menu is disabled while loading).
+const panelRootRef = ref<HTMLElement | null>(null)
+
+function openPriceList(): boolean {
+  const selector = panelRootRef.value?.querySelector<HTMLElement>('[data-testid="price-list-selector"]')
+  const field = selector?.querySelector<HTMLInputElement>('[data-testid="price-list-menu"]')
+  const trigger = selector?.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')
+  if (!field || !trigger || trigger.disabled) return false
+  field.focus()
+  trigger.click()
+  return true
+}
+
+defineExpose({ openPriceList })
+
 function handleConfirmPriceListChange() {
   // Forward whatever the selector asked for. `null` is the "Sin lista"
   // sentinel — the parent's `setPriceList(saleId, null)` clears the
@@ -300,6 +317,7 @@ function handleConfirmPriceListChange() {
 
 <template>
   <div
+    ref="panelRootRef"
     class="h-full flex flex-col min-w-0 sales-pos-cart-panel sales-pos-cart-composition"
     :class="{ 'sales-pos-cart-composition-sheet': mobileSheet }"
   >
