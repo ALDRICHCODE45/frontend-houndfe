@@ -320,6 +320,7 @@ const appDataTableStub = {
           :data-testid="'row-' + row.id"
           :data-index="index"
         >
+          <slot name="folio-cell" :row="{ original: row, index }" />
           <slot name="customer-cell" :row="{ original: row, index }" />
           <slot name="status-cell" :row="{ original: row, index }" />
           <slot name="totalCents-cell" :row="{ original: row, index }" />
@@ -696,7 +697,7 @@ describe('QuotationsListView — column layout (premium tables T9)', () => {
   it('names every column for the «Columnas» panel, never with its id', () => {
     const table = mountView().getComponent(appDataTableStub)
     const labels = (table.props('columns') as Parameters<typeof columnLabel>[0][]).map(columnLabel)
-    expect(labels).toEqual(['Cliente', 'Estado', 'Total', 'Expira', 'Creada', 'Acciones'])
+    expect(labels).toEqual(['Folio', 'Cliente', 'Estado', 'Total', 'Expira', 'Creada', 'Acciones'])
   })
 
   // odd D4: at 1440 a w-32 «Estado» column cut «Convertida en venta» to «Convertida…».
@@ -760,16 +761,16 @@ describe('QuotationsListView — AppDataTable wiring (REQ-QAF-011)', () => {
 
 describe('QuotationsListView — phone rows and row menu', () => {
   // mobile-tables T3 (S4, A · Lista densa): the shared rows read the columns' meta.mobile.
-  it('declares the phone row: icon · customer · expiry · total and status, never the id', () => {
-    const quotation = makeQuotation({ id: 'qtn-mobile-a', totalCents: 12345 })
+  it('declares the phone row: icon · folio · customer · expiry · total and status, never the id', () => {
+    const quotation = makeQuotation({ id: 'qtn-mobile-a', folio: 'C-202612-000045', totalCents: 12345 })
     composableState.data.value = [quotation]
     const wrapper = mountView()
     const table = wrapper.getComponent(appDataTableStub)
     expect(table.props('mobileRender')).toBe('rows')
     const fields = resolveMobileRow(table.props('columns') as never[], quotation, 0)
     expect(fields.lead).toMatchObject({ icon: 'i-lucide-file-text' })
-    expect(fields.primary?.text).toBe('María Pérez')
-    expect(fields.secondary.map((field) => field.text)).toEqual([expect.stringMatching(/^Vence /)])
+    expect(fields.primary?.text).toBe('C-202612-000045')
+    expect(fields.secondary.map((field) => field.text)).toEqual(['María Pérez', expect.stringMatching(/^Vence /)])
     expect(fields.figure?.text).toBe('$123.45')
     expect(fields.status).toEqual([expect.objectContaining({ text: 'Borrador', tone: 'neutral' })])
     expect(JSON.stringify(fields)).not.toContain('qtn-mobile')
@@ -798,7 +799,7 @@ describe('QuotationsListView — phone rows and row menu', () => {
     composableState.data.value = [makeQuotation({ id: 'qtn-menu', status: 'DRAFT' })]
     const wrapper = mountView()
     const menu = wrapper.getComponent({ name: 'RowActionsMenu' })
-    expect(menu.props('rowLabel')).toBe('cotización de María Pérez')
+    expect(menu.props('rowLabel')).toBe('cotización sin folio de María Pérez')
     const actions = menu.props('actions') as Array<{ key: string, label: string, destructive?: boolean }>
     expect(actions.map((a) => a.label)).toEqual(['Ver detalle', 'Convertir en venta…', 'Eliminar…'])
     expect(actions[2]!.destructive).toBe(true)
@@ -882,7 +883,37 @@ describe('QuotationsListView — navigation', () => {
     expect(path).toBe('/pos/cotizaciones/nueva')
   })
 
-  it('clicking a row customer-cell link navigates to /pos/cotizaciones/:id', async () => {
+  // Handoff 46 §2: the folio is the quotation's number (column «Folio»); routes keep the id.
+  it('shows the folio as the row link and keeps the customer in its own column', () => {
+    composableState.data.value = [makeQuotation({ id: 'qtn-folio', folio: 'C-202612-000045' })]
+    const wrapper = mountView()
+    const link = wrapper.get('[data-testid="quotation-link-qtn-folio"]')
+    expect(link.text()).toBe('C-202612-000045')
+    expect(wrapper.get('[data-testid="quotation-customer-qtn-folio"]').text()).toBe('María Pérez')
+  })
+
+  it('reads «Sin folio» when an old row has no folio, never the id', () => {
+    composableState.data.value = [
+      makeQuotation({ id: 'c55bed88-2aad-4b74-a4bd-2a8c4611e6ef', folio: null }),
+    ]
+    const wrapper = mountView()
+    expect(wrapper.get('[data-testid="quotation-link-c55bed88-2aad-4b74-a4bd-2a8c4611e6ef"]').text()).toBe(
+      'Sin folio',
+    )
+  })
+
+  it('the search box says it finds by folio or customer (backend matches folio or its digits)', () => {
+    const table = mountView().getComponent(appDataTableStub)
+    expect(table.props('searchPlaceholder')).toBe('Buscar por folio o cliente')
+  })
+
+  it('names the ⋮ menu with the folio and the customer', () => {
+    composableState.data.value = [makeQuotation({ id: 'qtn-menu-folio', folio: 'C-202612-000045' })]
+    const menu = mountView().getComponent({ name: 'RowActionsMenu' })
+    expect(menu.props('rowLabel')).toBe('cotización C-202612-000045 de María Pérez')
+  })
+
+  it('clicking a row folio link navigates to /pos/cotizaciones/:id', async () => {
     // The cell slot was renamed from `cliente-cell` → `customer-cell` so the
     // accessorFn can resolve `firstName lastName` and the backend sortBy can
     // hit the new column id directly. The testid still embeds the row id.

@@ -74,6 +74,7 @@ vi.mock('vue-router', async (importOriginal) => {
 function makeQuotation(id: string, status: QuotationResponseDto['status']): QuotationResponseDto {
   return {
     id,
+    folio: `C-202612-0000${id === 'q1' ? '45' : '46'}`,
     customerId: null,
     customer: { id: 'c1', firstName: 'María', lastName: 'Pérez', email: 'm@example.com' },
     status,
@@ -162,14 +163,14 @@ describe('QuotationsListView states — data', () => {
     const wrapper = mountView()
     expect(wrapper.findAll('tbody tr')).toHaveLength(2)
     expect(wrapper.findAll('.hf-status-badge').length).toBe(2)
-    expect(wrapper.findAll('[aria-label^="Acciones de cotización de María Pérez"]')).toHaveLength(2)
+    expect(wrapper.findAll('[aria-label^="Acciones de cotización C-202612-0000"][aria-label$=" de María Pérez"]')).toHaveLength(2)
     expect(wrapper.find('.hf-empty-state').exists()).toBe(false)
     expect(wrapper.find('[data-testid="table-skeleton"]').exists()).toBe(false)
   })
 
   // mobile-tables T3 (S4, A · Lista densa): icon · customer · expiry · total with the status badge
   // under it. No ⋮: the quotation's actions live in its detail.
-  it('renders one dense row per quotation on mobile: customer, expiry, total and status, no ⋮', async () => {
+  it('renders one dense row per quotation on mobile: folio, customer, expiry, total and status, no ⋮', async () => {
     isBelowBreakpoint.value = true
     state.data.value = [makeQuotation('q1', 'DRAFT')]
     const wrapper = mountView()
@@ -177,8 +178,8 @@ describe('QuotationsListView states — data', () => {
     expect(rows).toHaveLength(1)
     const row = rows[0]!
     expect(row.find('[data-testid="mobile-row-lead"] .hf-mrow__thumb').exists()).toBe(true)
-    expect(row.get('[data-testid="mobile-row-primary"]').text()).toBe('María Pérez')
-    expect(row.get('[data-testid="mobile-row-secondary"]').text()).toMatch(/^Vence /)
+    expect(row.get('[data-testid="mobile-row-primary"]').text()).toBe('C-202612-000045')
+    expect(row.get('[data-testid="mobile-row-secondary"]').text()).toMatch(/^María Pérez\s*·\s*Vence /)
     expect(row.get('[data-testid="mobile-row-figure"]').text()).toBe('$100.00')
     expect(row.get('.hf-mrow__fig .hf-status-badge').text()).toBe('Borrador')
     expect(row.find('[aria-label^="Acciones de"]').exists()).toBe(false)

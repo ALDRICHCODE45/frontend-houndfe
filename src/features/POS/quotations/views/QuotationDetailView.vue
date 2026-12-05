@@ -51,7 +51,13 @@ import {
   useOpenQuotationSale,
   type OpenQuotationSaleTarget,
 } from '../composables/useOpenQuotationSale'
-import { isExpired, quotationPdfFileName, statusToLabel, statusToTone } from '../utils/quotation.utils'
+import {
+  isExpired,
+  quotationFolioOrNull,
+  quotationPdfFileName,
+  statusToLabel,
+  statusToTone,
+} from '../utils/quotation.utils'
 
 declare const useToast: () => {
   add: (options: {
@@ -128,13 +134,12 @@ const showMobileActionBar = computed(
 const NOTES_MAX = 280
 const NOTES_COUNTER_FROM = 252
 
-/** The record's name: the customer, never the id. */
+/** The record's name: its folio (handoff 46), like «Venta #45» on a sale; the customer has its card. */
 const title = computed(() => {
   const q = quotation.value
   if (!q) return isCreateRoute.value ? 'Nueva cotización' : 'Cotización'
-  const customer = q.customer
-  const name = customer ? `${customer.firstName} ${customer.lastName ?? ''}`.trim() : ''
-  return name ? `Cotización de ${name}` : 'Cotización sin cliente'
+  const folio = quotationFolioOrNull(q)
+  return folio ? `Cotización ${folio}` : 'Cotización sin folio'
 })
 
 // Read-only price-list display (SENT / EXPIRED / CANCELLED). Same query
@@ -584,7 +589,7 @@ async function handlePreviewPdf(): Promise<void> {
       // Popup blocked — fall back to a direct download via anchor click.
       const link = document.createElement('a')
       link.href = objectUrl
-      link.download = quotationPdfFileName(quotation.value.id)
+      link.download = quotationPdfFileName(quotation.value)
       link.click()
       useToast().add({
         title: 'Cotización descargada',

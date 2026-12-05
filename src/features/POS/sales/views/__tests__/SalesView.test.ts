@@ -2318,8 +2318,8 @@ describe('SalesView T2 — sale draft → quotation', () => {
     createdAt: 'x',
     updatedAt: 'x',
   })
-  const result = (droppedAdjustments: unknown[] = []) => ({
-    quotation: { id: 'q-1' },
+  const result = (droppedAdjustments: unknown[] = [], folio: string | null = null) => ({
+    quotation: { id: 'q-1', folio },
     discardedSaleId: 'sale-1',
     droppedAdjustments,
   })
@@ -2408,6 +2408,17 @@ describe('SalesView T2 — sale draft → quotation', () => {
         color: 'success',
       }),
     )
+  })
+
+  // Handoff 46: the toast names the new quotation by its folio when the response has it.
+  it('names the quotation by its folio in the toast', async () => {
+    const wrapper = mountTracked()
+    await wrapper.get('[data-testid="convert-to-quotation"]').trigger('click')
+
+    wrapper.findComponent({ name: 'SaleToQuotationModal' }).vm.$emit('converted', result([], 'C-202612-000045'))
+    await flushPromises()
+
+    expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Cotización C-202612-000045 creada' }))
   })
 
   it('opens a fresh sale when the converted one was the last, if the cashier stays', async () => {
