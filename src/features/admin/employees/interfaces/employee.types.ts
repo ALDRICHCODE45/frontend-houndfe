@@ -134,6 +134,17 @@ export function hasSalary(
   return 'currentSalaryCents' in e
 }
 
+/**
+ * AUTH-RRHH-25: the caller may read salaries AND a salary is on record. A new
+ * employee carries the key with 0 or null, which is «Sin sueldo registrado»,
+ * never «$0.00» (a salary change is at least 1 peso).
+ */
+export function hasRecordedSalary(
+  e: Employee,
+): e is Employee & { currentSalaryCents: number; currentSalaryCurrency: string } {
+  return hasSalary(e) && typeof e.currentSalaryCents === 'number' && e.currentSalaryCents > 0
+}
+
 // ─── UTC inclusive day helper ─────────────────────────────────────────────────
 
 /**
@@ -401,9 +412,9 @@ export type UpdateEmployeeDto = z.infer<typeof UpdateEmployeeDtoSchema>
  */
 export const TerminateEmployeeDtoSchema = z.object({
   /** Termination date — YYYY-MM-DD format */
-  terminationDate: z.string().min(1),
+  terminationDate: z.string().min(1, 'Elige la fecha de baja'),
   /** Free-text reason for termination */
-  terminationReason: z.string().min(1),
+  terminationReason: z.string().trim().min(1, 'Escribe el motivo de la baja'),
 })
 
 export type TerminateEmployeeDto = z.infer<typeof TerminateEmployeeDtoSchema>
@@ -448,10 +459,10 @@ export type BatchTerminateDto = z.infer<typeof BatchTerminateDtoSchema>
  * NEVER send tenantId — backend reads from JWT via TenantContextGuard.
  */
 export const AddSalaryChangeDtoSchema = z.object({
-  amountCents: z.number().int().min(1),
-  currency: z.string().length(3).default('MXN'),
-  effectiveFrom: z.string().min(1),
-  reason: z.string().min(1),
+  amountCents: z.number({ message: 'Escribe el monto' }).int().min(1, 'El monto debe ser mayor que 0'),
+  currency: z.string().length(3, 'La moneda lleva 3 letras, por ejemplo MXN').default('MXN'),
+  effectiveFrom: z.string().min(1, 'Elige la fecha de vigencia'),
+  reason: z.string().trim().min(1, 'Escribe el motivo del ajuste'),
 })
 
 export type AddSalaryChangeDto = z.infer<typeof AddSalaryChangeDtoSchema>
@@ -470,10 +481,10 @@ export type AddSalaryChangeDto = z.infer<typeof AddSalaryChangeDtoSchema>
  * NEVER send tenantId — backend reads from JWT via TenantContextGuard.
  */
 export const AddPositionChangeDtoSchema = z.object({
-  position: z.string().min(1),
+  position: z.string().trim().min(1, 'Escribe el puesto'),
   department: z.string().optional(),
-  effectiveFrom: z.string().min(1),
-  reason: z.string().min(1),
+  effectiveFrom: z.string().min(1, 'Elige la fecha de vigencia'),
+  reason: z.string().trim().min(1, 'Escribe el motivo del cambio'),
 })
 
 export type AddPositionChangeDto = z.infer<typeof AddPositionChangeDtoSchema>
@@ -534,10 +545,10 @@ export type ReviewTimeOffDto = z.infer<typeof ReviewTimeOffDtoSchema>
  * NEVER send tenantId.
  */
 export const CreateEmergencyContactDtoSchema = z.object({
-  name: z.string().min(1).max(120),
-  relationship: z.string().min(1).max(60),
-  phone: z.string().min(1).max(40),
-  email: z.string().email().optional(),
+  name: z.string().trim().min(1, 'Escribe el nombre del contacto').max(120, 'El nombre admite hasta 120 caracteres'),
+  relationship: z.string().trim().min(1, 'Escribe el parentesco').max(60, 'El parentesco admite hasta 60 caracteres'),
+  phone: z.string().trim().min(1, 'Escribe el teléfono').max(40, 'El teléfono admite hasta 40 caracteres'),
+  email: z.string().email('Correo no válido').optional(),
 })
 
 export type CreateEmergencyContactDto = z.infer<typeof CreateEmergencyContactDtoSchema>
@@ -577,11 +588,12 @@ export type UpdateEmergencyContactDto = z.infer<typeof UpdateEmergencyContactDto
 export const CreateTimeOffDtoSchema = z
   .object({
     type: TimeOffTypeSchema,
-    startDate: z.string().min(1), // YYYY-MM-DD
-    endDate: z.string().min(1), // YYYY-MM-DD, inclusive, >= startDate
-    reason: z.string().max(500).optional(),
+    startDate: z.string().min(1, 'Elige la fecha de inicio'), // YYYY-MM-DD
+    endDate: z.string().min(1, 'Elige la fecha de fin'), // YYYY-MM-DD, inclusive, >= startDate
+    reason: z.string().max(500, 'El motivo admite hasta 500 caracteres').optional(),
   })
   .superRefine((data, ctx) => {
+    if (!data.startDate || !data.endDate) return
     if (!isValidTimeOffRange(data.startDate, data.endDate)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

@@ -16,7 +16,7 @@
 
 import { computed } from 'vue'
 import { formatCurrencyMXN } from '../composables/useEmployeeDetail'
-import { hasSalary } from '../interfaces/employee.types'
+import { hasRecordedSalary, hasSalary } from '../interfaces/employee.types'
 import { computeSeniority, formatHireDate } from '../composables/useEmployeeColumns'
 import type { Employee } from '../interfaces/employee.types'
 import type { ManagerInfo } from '../composables/useManagerResolution'
@@ -36,7 +36,7 @@ const props = defineProps<{
 const seniority = computed(() => computeSeniority(props.employee.hireDate))
 const hireDateFormatted = computed(() => formatHireDate(props.employee.hireDate))
 const salaryDisplay = computed<string>(() => {
-  if (!hasSalary(props.employee)) return '—'
+  if (!hasRecordedSalary(props.employee)) return 'Sin sueldo registrado'
   return formatCurrencyMXN(props.employee.currentSalaryCents, props.employee.currentSalaryCurrency)
 })
 
@@ -63,11 +63,14 @@ const managerSubtitle = computed(() => {
           <dd class="employees-figure-note">Desde {{ hireDateFormatted }}</dd>
         </div>
 
-        <!-- Current salary — only when canReadSalary and hasSalary -->
+        <!-- Current salary — only when canReadSalary and hasSalary; none on record is said in words -->
         <div v-if="canReadSalary && hasSalary(employee)">
           <dt>Sueldo actual</dt>
-          <dd class="employees-figure hf-figure">{{ salaryDisplay }}</dd>
-          <dd class="employees-figure-note">{{ employee.currentSalaryCurrency }}</dd>
+          <template v-if="hasRecordedSalary(employee)">
+            <dd class="employees-figure hf-figure">{{ salaryDisplay }}</dd>
+            <dd class="employees-figure-note">{{ employee.currentSalaryCurrency }}</dd>
+          </template>
+          <dd v-else class="employees-figure-note" data-testid="employee-no-salary">Sin sueldo registrado</dd>
         </div>
 
         <div>

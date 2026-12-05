@@ -190,6 +190,16 @@ export function formatCurrencyMXN(amountCents: number, currency: string): string
 // ─── Composable ───────────────────────────────────────────────────────────────
 
 /**
+ * AUTH-RRHH-28: the backend answers 404 for an id that does not exist and 400
+ * for a malformed one (`/admin/colaboradores/no-es-uuid`). Both mean the link
+ * points at no collaborator, and retrying never helps.
+ */
+export function isEmployeeNotFoundError(error: unknown): boolean {
+  const status = (error as { response?: { status?: unknown } } | null | undefined)?.response?.status
+  return status === 404 || status === 400
+}
+
+/**
  * useEmployeeDetail — reactive composable for the Employee Detail View.
  *
  * Reads :id from route params and ?tab= from route query.
@@ -226,12 +236,8 @@ export function useEmployeeDetail() {
   })
 
   // A record that does not exist is an empty state with a way back, not a
-  // connection error: only a 404 answer counts.
-  const isNotFound = computed(
-    () =>
-      isError.value &&
-      (error.value as { response?: { status?: number } } | null)?.response?.status === 404,
-  )
+  // connection error (see isEmployeeNotFoundError).
+  const isNotFound = computed(() => isError.value && isEmployeeNotFoundError(error.value))
 
   // ── Tab state — driven by ?tab= query param ────────────────────────────────
   const activeTab = computed<EmployeeDetailTabKey>(() =>

@@ -114,31 +114,31 @@ describe('resolveManagerName — manager name resolution', () => {
 describe('computeSeniority — seniority from hireDate', () => {
   it('returns "< 1 año" for hire date less than 1 year ago', () => {
     // Use a fixed reference date for determinism
-    const refDate = new Date('2026-05-27')
+    const refDate = new Date('2026-05-27T18:00:00Z') // noon in Mexico City
     const hireDate = '2026-03-01' // ~3 months ago
     expect(computeSeniority(hireDate, refDate)).toBe('< 1 año')
   })
 
   it('returns "1 año" for hire date exactly 1 year ago', () => {
-    const refDate = new Date('2026-05-27')
+    const refDate = new Date('2026-05-27T18:00:00Z') // noon in Mexico City
     const hireDate = '2025-05-27'
     expect(computeSeniority(hireDate, refDate)).toBe('1 año')
   })
 
   it('returns "2 años" for hire date 2+ years ago', () => {
-    const refDate = new Date('2026-05-27')
+    const refDate = new Date('2026-05-27T18:00:00Z') // noon in Mexico City
     const hireDate = '2024-05-01'
     expect(computeSeniority(hireDate, refDate)).toBe('2 años')
   })
 
   it('returns "5 años" for hire date 5+ years ago', () => {
-    const refDate = new Date('2026-05-27')
+    const refDate = new Date('2026-05-27T18:00:00Z') // noon in Mexico City
     const hireDate = '2021-01-10'
     expect(computeSeniority(hireDate, refDate)).toBe('5 años')
   })
 
   it('returns "1 año" (singular) not "1 años"', () => {
-    const refDate = new Date('2026-05-27')
+    const refDate = new Date('2026-05-27T18:00:00Z') // noon in Mexico City
     const hireDate = '2025-05-27'
     const result = computeSeniority(hireDate, refDate)
     expect(result).toBe('1 año')
@@ -146,7 +146,7 @@ describe('computeSeniority — seniority from hireDate', () => {
   })
 
   it('returns plural "años" for 2+', () => {
-    const refDate = new Date('2026-05-27')
+    const refDate = new Date('2026-05-27T18:00:00Z') // noon in Mexico City
     const hireDate = '2024-01-01'
     const result = computeSeniority(hireDate, refDate)
     expect(result).toContain('años')

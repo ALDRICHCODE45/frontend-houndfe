@@ -27,7 +27,10 @@ const props = withDefaults(
   defineProps<{
     /** Inclusive `YYYY-MM-DD` boundary in `America/Mexico_City`. */
     from: string
-    /** Exclusive `YYYY-MM-DD` boundary in `America/Mexico_City`. */
+    /**
+     * Exclusive `YYYY-MM-DD` boundary in `America/Mexico_City`. The «Hasta»
+     * field shows the day before it (the last included day).
+     */
     to: string
     /** Caller-owned active preset; `null` means the range is a custom selection. */
     activePreset?: MexicoCityRangePresetId | null
@@ -61,10 +64,12 @@ const indicatorStyle = computed(() => ({
 
 // Calendar-only display: the exclusive boundary is shown as the last included
 // day, without changing the exact strings used by fields, events or queries.
+// A one-day period reads once (AUTH-RRHH-24) and an inverted range still reads
+// as dates, never as the raw boundary strings (AUTH-RRHH-11).
 const periodLabel = computed(() => {
   const from = parseMexicoCityCalendarDate(props.from)
   const to = parseMexicoCityCalendarDate(props.to)
-  if (!from || !to || from.compare(to) >= 0) return `${props.from} → ${props.to}`
+  if (!from || !to) return `${props.from} → ${props.to}`
   const last = to.subtract({ days: 1 })
   const format = (date: typeof from, year: boolean) =>
     new Intl.DateTimeFormat('es-MX', {
@@ -75,6 +80,8 @@ const periodLabel = computed(() => {
     })
       .format(date.toDate('America/Mexico_City'))
       .replace(/\./g, '')
+  if (from.compare(last) === 0) return format(last, true)
+  if (from.compare(last) > 0) return `${format(from, true)} – ${format(last, true)}`
   return `${format(from, from.year !== last.year)} – ${format(last, true)}`
 })
 
@@ -120,11 +127,19 @@ function toCalendarDate(value: string): CalendarDate | undefined {
 
 // Controlled mirrors: the props stay the source of truth, and a refused edit
 // visibly snaps back to the committed boundary instead of leaving it empty.
+//
+// AUTH-RRHH-11: «Hasta» shows and takes the LAST INCLUDED day, as anyone reads a
+// period. The `to` prop and the `update:to` event keep the exclusive boundary
+// (the day after) that the view, the queries and the API use.
+function lastIncludedDay(exclusiveTo: string): CalendarDate | undefined {
+  return toCalendarDate(exclusiveTo)?.subtract({ days: 1 })
+}
+
 const fromModel = ref<CalendarDate | undefined>(toCalendarDate(props.from))
-const toModel = ref<CalendarDate | undefined>(toCalendarDate(props.to))
+const toModel = ref<CalendarDate | undefined>(lastIncludedDay(props.to))
 
 watch(() => props.from, (next) => { fromModel.value = toCalendarDate(next) })
-watch(() => props.to, (next) => { toModel.value = toCalendarDate(next) })
+watch(() => props.to, (next) => { toModel.value = lastIncludedDay(next) })
 
 function commitFrom(value: unknown) {
   const boundary = calendarPartsToDateString(value)
@@ -133,9 +148,10 @@ function commitFrom(value: unknown) {
 }
 
 function commitTo(value: unknown) {
-  const boundary = calendarPartsToDateString(value)
-  toModel.value = toCalendarDate(boundary ?? props.to)
-  if (boundary !== null) emit('update:to', boundary)
+  const lastDay = calendarPartsToDateString(value)
+  const picked = lastDay !== null ? toCalendarDate(lastDay) : undefined
+  toModel.value = picked ?? lastIncludedDay(props.to)
+  if (picked) emit('update:to', picked.add({ days: 1 }).toString())
 }
 
 const CALENDAR_PORTAL = 'hf-theme hf-ui dashboard-range-portal dashboard-calendar-portal'
@@ -195,7 +211,7 @@ function isPresetActive(id: MexicoCityRangePresetId): boolean {
             <h2 class="text-sm font-semibold text-highlighted">Periodo de análisis</h2>
             <div class="grid min-w-0 grid-cols-1 gap-3">
               <div class="flex min-w-0 flex-col gap-1.5">
-                <label :id="fromLabelId" :for="fromId" class="text-xs font-medium text-muted">Desde (incluyente)</label>
+                <label :id="fromLabelId" :for="fromId" class="text-xs font-medium text-muted">Desde</label>
                 <UPopover
                   :open="fromOpen"
                   :content="{ align: 'start', side: 'bottom', sideOffset: 8 }"
@@ -227,7 +243,7 @@ function isPresetActive(id: MexicoCityRangePresetId): boolean {
               </div>
 
               <div class="flex min-w-0 flex-col gap-1.5">
-                <label :id="toLabelId" :for="toId" class="text-xs font-medium text-muted">Hasta (excluyente)</label>
+                <label :id="toLabelId" :for="toId" class="text-xs font-medium text-muted">Hasta</label>
                 <UPopover
                   :open="toOpen"
                   :content="{ align: 'start', side: 'bottom', sideOffset: 8 }"
@@ -259,7 +275,7 @@ function isPresetActive(id: MexicoCityRangePresetId): boolean {
               </div>
             </div>
             <p :id="hintId" class="text-xs text-muted">
-              El rango incluye el día «Desde» y excluye el día «Hasta».
+              El periodo incluye los días «Desde» y «Hasta».
             </p>
           </div>
         </template>

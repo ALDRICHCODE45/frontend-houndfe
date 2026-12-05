@@ -19,6 +19,7 @@ import { createSimpleHeader } from '@/core/shared/components/DataTable'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import type { Employee } from '../interfaces/employee.types'
 import { employeeStatusToBadgeTone } from '../utils/employeeBadgeConfig.utils'
+import { seniorityYears } from '../utils/employeeDates'
 
 // Re-export so existing call sites (table columns, tests) keep working.
 // The actual definition lives in employeeBadgeConfig.utils so the status tone
@@ -53,18 +54,10 @@ export function formatHireDate(isoDate: string): string {
  *   computeSeniority('2024-01-01') → '2 años'   (if called from May 2026)
  */
 export function computeSeniority(hireDate: string, referenceDate: Date = new Date()): string {
-  const start = new Date(hireDate)
-
-  // Full years elapsed, minus one when the anniversary hasn't happened yet this year.
-  let years = referenceDate.getFullYear() - start.getFullYear()
-  if (
-    referenceDate.getMonth() < start.getMonth() ||
-    (referenceDate.getMonth() === start.getMonth() && referenceDate.getDate() < start.getDate())
-  ) {
-    years -= 1
-  }
-
-  if (years < 1) return '< 1 año'
+  // Calendar days in Mexico City: a UTC-midnight hire date never slides to the
+  // previous day, and the anniversary turns on the Mexico City date.
+  const years = seniorityYears(hireDate, referenceDate.getTime())
+  if (years === null || years < 1) return '< 1 año'
   if (years === 1) return '1 año'
   return `${years} años`
 }
@@ -93,12 +86,16 @@ const TIME_OFF_DATE_WITH_YEAR_FORMATTER = new Intl.DateTimeFormat('es-MX', {
   timeZone: 'UTC',
 })
 
-export function formatTimeOffDate(isoDate: string, now: Date = new Date()): string {
+export function formatTimeOffDate(
+  isoDate: string,
+  now: Date = new Date(),
+  options: { year?: 'auto' | 'always' } = {},
+): string {
   if (!isoDate) return '—'
   const d = new Date(isoDate)
   if (Number.isNaN(d.getTime())) return isoDate
   const formatter =
-    d.getUTCFullYear() === now.getFullYear()
+    options.year !== 'always' && d.getUTCFullYear() === now.getFullYear()
       ? TIME_OFF_DATE_FORMATTER
       : TIME_OFF_DATE_WITH_YEAR_FORMATTER
   return formatter.format(d).replace(/\./g, '')
@@ -114,9 +111,10 @@ export function formatTimeOffDateRange(
   startIso: string,
   endIso: string,
   now: Date = new Date(),
+  options: { year?: 'auto' | 'always' } = {},
 ): string {
-  const start = formatTimeOffDate(startIso, now)
-  const end = formatTimeOffDate(endIso, now)
+  const start = formatTimeOffDate(startIso, now, options)
+  const end = formatTimeOffDate(endIso, now, options)
   return start === end ? start : `${start} – ${end}`
 }
 

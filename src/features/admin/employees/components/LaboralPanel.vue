@@ -23,6 +23,7 @@ import {
   type Employee,
 } from '../interfaces/employee.types'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
+import { formatCalendarDayLong, type EffectivePosition } from '../utils/employeeDates'
 
 const props = defineProps<{
   employee: Employee
@@ -30,7 +31,16 @@ const props = defineProps<{
   managerDisplay: string
   /** Manager employee ID for navigation (optional) */
   managerId?: string | null
+  /** AUTH-RRHH-08: a position change scheduled after today (not applied yet). */
+  upcomingPosition?: EffectivePosition['upcoming']
 }>()
+
+const upcomingText = computed(() => {
+  const next = props.upcomingPosition
+  if (!next) return null
+  const where = next.department ? ` · ${next.department}` : ''
+  return `Cambia a ${next.position} el ${formatCalendarDayLong(next.effectiveFrom)}${where}`
+})
 
 const hireDateFormatted = computed(() => formatHireDate(props.employee.hireDate))
 const modalityLabel = computed(() => WORK_MODALITY_LABELS[props.employee.workModality])
@@ -43,7 +53,12 @@ const contractLabel = computed(() => CONTRACT_TYPE_LABELS[props.employee.contrac
       <dl class="employees-dl">
         <div class="employees-dl__item">
           <dt>Puesto actual</dt>
-          <dd>{{ employee.currentPosition ?? '—' }}</dd>
+          <dd>
+            {{ employee.currentPosition ?? '—' }}
+            <span v-if="upcomingText" class="mt-0.5 block text-[13px] text-muted" data-testid="employee-upcoming-position">
+              {{ upcomingText }}
+            </span>
+          </dd>
         </div>
 
         <div class="employees-dl__item">

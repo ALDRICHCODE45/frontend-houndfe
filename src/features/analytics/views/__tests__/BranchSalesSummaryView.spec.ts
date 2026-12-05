@@ -233,6 +233,8 @@ const grantedPermissions = ref(new Set<string>())
 const authMock = {
   userCan: (action: string, subject: string) =>
     grantedPermissions.value.has(`${action}:${subject}`),
+  isSuperAdmin: false,
+  currentTenant: { id: 'tenant-1', name: 'Centro', slug: 'centro' } as { id: string; name: string; slug: string } | null,
 }
 
 vi.mock('@/features/auth/stores/useAuthStore', () => ({
@@ -380,6 +382,8 @@ function resetMocks() {
   timeseriesState.refetch.mockClear()
   timeseriesState.retry.mockClear()
   tenantIdRef.value = 'tenant-1'
+  authMock.isSuperAdmin = false
+  authMock.currentTenant = { id: 'tenant-1', name: 'Centro', slug: 'centro' }
   vi.mocked(getMexicoCityRangePreset).mockClear()
   grantedPermissions.value = new Set()
   recentSalesCalls.length = 0
@@ -424,7 +428,8 @@ describe('BranchSalesSummaryView — initialization and composable wiring', () =
     expect(view.find('[data-testid="branch-summary-range"]').text()).toBe('2024-12-01 → 2025-01-01')
     const [fromField, toField] = view.findAllComponents({ name: 'InputDate' })
     expect(String(fromField!.props('modelValue'))).toBe('2024-12-01')
-    expect(String(toField!.props('modelValue'))).toBe('2025-01-01')
+    // AUTH-RRHH-11: «Hasta» shows the last included day of the exclusive boundary.
+    expect(String(toField!.props('modelValue'))).toBe('2024-12-31')
   })
 
   it('owns one typed active preset initialized to the current month and passes it to the filters', () => {
@@ -1101,5 +1106,40 @@ describe('BranchSalesSummaryView — local range validation', () => {
       expect(view.find(`[data-testid="${testid}"]`).exists()).toBe(false)
     }
     expect(state.retry).not.toHaveBeenCalled()
+  })
+})
+
+// ── AUTH-RRHH-13 / -12: global mode and panels outside the period ───────────
+
+describe('BranchSalesSummaryView — audit wave 1', () => {
+  it('asks the super admin in «(Global)» mode to choose a branch instead of claiming no activity', () => {
+    authMock.isSuperAdmin = true
+    authMock.currentTenant = null
+    tenantIdRef.value = ''
+    summaryRef.value = EMPTY_PAYLOAD
+    grantPermissions('read:Sale', 'read:SaleRefund')
+    const view = mountView()
+
+    const prompt = view.find('[data-testid="branch-summary-choose-branch"]')
+    expect(prompt.exists()).toBe(true)
+    expect(prompt.text()).toContain('El resumen es por sucursal')
+    expect(view.text()).not.toContain('Sin actividad en el periodo')
+    expect(view.find('[data-testid="branch-summary-operational-grid"]').exists()).toBe(false)
+    expect(view.find('[data-testid="branch-summary-filters"]').exists()).toBe(false)
+    expect(recentSalesCalls.every((call) => toValue(call.enabled) === false)).toBe(true)
+    expect(pendingRefundsCalls.every((call) => toValue(call.enabled) === false)).toBe(true)
+  })
+
+  it('says the debt and refund panels cover every date, not the chosen period', () => {
+    summaryRef.value = NON_EMPTY_PAYLOAD
+    grantPermissions('read:Sale', 'read:SaleRefund')
+    const view = mountView()
+    const panels = view.findAll('[data-testid="dashboard-operational-panel"]')
+    const byTitle = (title: string) => panels.find((panel) => panel.find('h2').text() === title)!
+    expect(byTitle('Ventas recientes').text()).not.toContain('Todas las fechas')
+    expect(byTitle('Ventas con deuda').find('[data-testid="dashboard-operational-scope"]').text())
+      .toBe('Todas las fechas, no solo el periodo')
+    expect(byTitle('Reembolsos pendientes').find('[data-testid="dashboard-operational-scope"]').text())
+      .toBe('Todas las fechas, no solo el periodo')
   })
 })

@@ -30,7 +30,7 @@
  */
 
 import { computed, reactive, ref } from 'vue'
-import DateFieldPopover from '@/features/POS/sales/components/DateFieldPopover.vue'
+import EmployeeDateField from './EmployeeDateField.vue'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
@@ -431,10 +431,9 @@ function onRowAction(key: string, entry: { id: string; title: string }): void {
 
         <!-- Expiration date -->
         <UFormField label="Fecha de vencimiento" hint="Opcional">
-          <DateFieldPopover portal-class="hf-theme hf-ui hf-form-overlay employees-form-portal"
+          <EmployeeDateField portal-class="hf-theme hf-ui hf-form-overlay employees-form-portal"
             v-model="uploadState.expiresAt"
             placeholder="Elegir fecha de vencimiento"
-            :min-iso="null"
           />
         </UFormField>
 

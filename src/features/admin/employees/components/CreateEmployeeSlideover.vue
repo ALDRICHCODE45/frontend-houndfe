@@ -6,8 +6,9 @@
  * Uses Nuxt UI USlideover + UForm with Zod validation.
  *
  * Fields shown (v1 — clean scope):
- *   Required: employeeNumber, firstName, lastName, hireDate
- *   Optional: email, phone, contractType (select), workModality (select),
+ *   Required: employeeNumber, firstName, lastName, hireDate, contractType,
+ *             workModality (AUTH-RRHH-06: the backend would default them)
+ *   Optional: email, phone,
  *             currentPosition, currentDepartment, annualVacationDays, managerId
  *
  * Intentionally excluded from v1:
@@ -32,9 +33,10 @@ import { computed, ref, watch } from 'vue'
 import { CONTRACT_TYPE_LABELS, WORK_MODALITY_LABELS } from '../interfaces/employee.types'
 import type { ContractType, WorkModality } from '../interfaces/employee.types'
 import { useCreateEmployeeForm, formStateToDto } from '../composables/useCreateEmployeeForm'
-import { useCreateEmployee } from '../composables/useCreateEmployee'
+import { useCreateEmployee, extractDomainErrorCode } from '../composables/useCreateEmployee'
+import { EMPLOYEE_ERROR_MAP } from '../interfaces/errors'
 import { useManagerPicker } from '../composables/useManagerPicker'
-import DateFieldPopover from '@/features/POS/sales/components/DateFieldPopover.vue'
+import EmployeeDateField from './EmployeeDateField.vue'
 import '../styles/employees-visual.css'
 
 // ─── Props & emits ─────────────────────────────────────────────────────────────
@@ -48,6 +50,7 @@ const emit = defineEmits<{
 // ─── Form composable ───────────────────────────────────────────────────────────
 
 const { state, schema, resetForm } = useCreateEmployeeForm()
+const formRef = ref<{ setErrors: (errors: { name: string; message: string }[], name?: string) => void } | null>(null)
 const { mutateAsync, isPending } = useCreateEmployee()
 
 // ─── Manager picker ────────────────────────────────────────────────────────────
@@ -99,9 +102,13 @@ async function onSubmit(event: FormSubmitEvent<typeof state>): Promise<void> {
     resetForm()
     open.value = false
     emit('success')
-  } catch {
-    // useCreateEmployee.onError handles error toasts (EMPLOYEE_NUMBER_CONFLICT, fallback)
-    // No need to handle here — the slideover stays open for the user to correct the input
+  } catch (error) {
+    // useCreateEmployee.onError shows the toast; a repeated employee number is
+    // also marked on its field (AUTH-RRHH-05), so the cause sits by the input.
+    const code = extractDomainErrorCode(error)
+    if (code === 'DUPLICATE_EMPLOYEE_NUMBER' || code === 'EMPLOYEE_NUMBER_CONFLICT') {
+      formRef.value?.setErrors([{ name: 'employeeNumber', message: EMPLOYEE_ERROR_MAP[code] }], 'employeeNumber')
+    }
   }
 }
 </script>
@@ -118,6 +125,7 @@ async function onSubmit(event: FormSubmitEvent<typeof state>): Promise<void> {
     <template #body>
       <UForm
         id="create-employee-form"
+        ref="formRef"
         :schema="schema"
         :state="state"
         class="flex flex-col gap-5"
@@ -194,17 +202,16 @@ async function onSubmit(event: FormSubmitEvent<typeof state>): Promise<void> {
           <p class="mb-4 text-sm font-semibold text-highlighted">Datos de empleo</p>
           <div class="flex flex-col gap-4">
             <UFormField label="Fecha de ingreso" name="hireDate" required>
-              <DateFieldPopover
+              <EmployeeDateField
                 portal-class="hf-theme hf-ui hf-form-overlay employees-form-portal"
                 v-model="state.hireDate"
                 placeholder="Elegir fecha de ingreso"
-                :min-iso="null"
                 :disabled="isPending"
               />
             </UFormField>
 
             <div class="grid grid-cols-2 gap-3">
-              <UFormField label="Tipo de contrato" name="contractType">
+              <UFormField label="Tipo de contrato" name="contractType" required>
                 <USelect
                   v-model="state.contractType"
                   :items="CONTRACT_TYPE_OPTIONS"
@@ -218,7 +225,7 @@ async function onSubmit(event: FormSubmitEvent<typeof state>): Promise<void> {
                 />
               </UFormField>
 
-              <UFormField label="Modalidad" name="workModality">
+              <UFormField label="Modalidad" name="workModality" required>
                 <USelect
                   v-model="state.workModality"
                   :items="WORK_MODALITY_OPTIONS"

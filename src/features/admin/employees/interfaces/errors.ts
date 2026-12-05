@@ -7,6 +7,7 @@
 export type EmployeeDomainErrorCode =
   | 'EMPLOYEE_NOT_FOUND'
   | 'EMPLOYEE_NUMBER_CONFLICT'
+  | 'DUPLICATE_EMPLOYEE_NUMBER'
   | 'MANAGER_CYCLE'
   | 'MANAGER_SELF_REFERENCE'
   | 'EMPLOYEE_ALREADY_TERMINATED'
@@ -22,6 +23,8 @@ export type EmployeeDomainErrorCode =
 export const EMPLOYEE_ERROR_MAP: Record<EmployeeDomainErrorCode, string> = {
   EMPLOYEE_NOT_FOUND: 'No se encontró el colaborador.',
   EMPLOYEE_NUMBER_CONFLICT: 'Ya existe un colaborador con ese número de empleado.',
+  // The code the backend actually sends (EmployeeNumberConflictError).
+  DUPLICATE_EMPLOYEE_NUMBER: 'Ya existe un colaborador con ese número de empleado.',
   MANAGER_CYCLE: 'No se puede asignar ese jefe directo porque crearía un ciclo en el organigrama.',
   MANAGER_SELF_REFERENCE: 'Un colaborador no puede ser su propio jefe directo.',
   EMPLOYEE_ALREADY_TERMINATED: 'El colaborador ya se encuentra dado de baja.',

@@ -76,16 +76,22 @@ import { usePendingApprovalsColumns } from '../composables/usePendingApprovalsCo
 import {
   formatTimeOffType,
   formatTimeOffStatus,
-  computeTimeOffDays,
   resolveSickReason,
   filterPendingBySearch,
 } from '../composables/useAusencias'
 import { buildManagerMap } from '../composables/useManagerResolution'
 import { formatTimeOffDateRange } from '../composables/useEmployeeColumns'
+
 import AdminMobileCard from '../../shared/components/AdminMobileCard.vue'
 import { noMatchTitleFor } from '../../shared/utils/list-state.utils'
 import { employeesApi } from '../api/employees.api'
 import type { TimeOffRequest, ReviewTimeOffDto, Employee } from '../interfaces/employee.types'
+import { timeOffDaysLabel } from '../utils/employeeDates'
+
+// AUTH-RRHH-26: requests can wait for months, so their dates always show the year.
+function trayDateRange(start: string, end: string): string {
+  return formatTimeOffDateRange(start, end, new Date(), { year: 'always' })
+}
 
 // ─── Auth ──────────────────────────────────────────────────────────────────────
 
@@ -297,9 +303,9 @@ function statusBadgeOf(request: TimeOffRequest) {
   }
 }
 
+// D21: vacations count business days; other absences count calendar days.
 function daysLabel(request: TimeOffRequest): string {
-  const days = computeTimeOffDays(request.startDate, request.endDate)
-  return `${days} ${days === 1 ? 'día' : 'días'}`
+  return timeOffDaysLabel(request.type, request.startDate, request.endDate)
 }
 
 // ─── Row menu ─────────────────────────────────────────────────────────────────
@@ -323,7 +329,7 @@ function handleRowAction(key: string, request: TimeOffRequest): void {
 
 /** The row's accessible name: whose request it is and when. */
 function rowLabelOf(request: TimeOffRequest): string {
-  return `la solicitud de ${resolveEmployeeName(request)}, ${formatTimeOffDateRange(request.startDate, request.endDate)}`
+  return `la solicitud de ${resolveEmployeeName(request)}, ${trayDateRange(request.startDate, request.endDate)}`
 }
 </script>
 
@@ -387,7 +393,7 @@ function rowLabelOf(request: TimeOffRequest): string {
 
           <template #fechas-cell="{ row }">
             <span class="text-sm">
-              {{ formatTimeOffDateRange(row.original.startDate, row.original.endDate) }}
+              {{ trayDateRange(row.original.startDate, row.original.endDate) }}
             </span>
           </template>
 
@@ -440,7 +446,7 @@ function rowLabelOf(request: TimeOffRequest): string {
               </template>
               <template #footer>
                 <span class="min-w-0 truncate font-medium">
-                  {{ formatTimeOffDateRange(row.startDate, row.endDate) }} · {{ daysLabel(row) }}
+                  {{ trayDateRange(row.startDate, row.endDate) }} · {{ daysLabel(row) }}
                 </span>
                 <span class="shrink-0">Solicitada {{ formatShortDateTime(row.createdAt) }}</span>
               </template>
@@ -474,7 +480,7 @@ function rowLabelOf(request: TimeOffRequest): string {
             <dt class="sr-only">Ausencia</dt>
             <dd class="m-0 text-(--hf-muted)">
               {{ formatTimeOffType(reviewingRequest.type) }} —
-              {{ formatTimeOffDateRange(reviewingRequest.startDate, reviewingRequest.endDate) }}
+              {{ trayDateRange(reviewingRequest.startDate, reviewingRequest.endDate) }}
               · <span class="hf-figure">{{ daysLabel(reviewingRequest) }}</span>
             </dd>
           </dl>

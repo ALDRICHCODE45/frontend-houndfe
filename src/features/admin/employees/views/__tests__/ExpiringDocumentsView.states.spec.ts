@@ -167,11 +167,12 @@ describe('ExpiringDocumentsView states — data', () => {
     expect(badge.attributes('data-urgent')).toBe('true')
   })
 
-  it('shows the expiry date without the current year', () => {
+  // AUTH-RRHH-26: an expired or expiring date always tells its year.
+  it('shows the expiry date with its year', () => {
     const year = new Date().getFullYear()
     tableState.data.value = [makeItem({ expiresAt: `${year}-06-05T00:00:00.000Z` })]
     const expiry = mountView().findAll('tbody tr td')[3]!.text()
-    expect(expiry).toBe('5 jun')
+    expect(expiry).toBe(`5 jun ${year}`)
   })
 
   it('has no per-row actions: it only reads, so there is no ⋮ column or clickable row', () => {

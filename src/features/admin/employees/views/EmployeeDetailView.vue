@@ -31,6 +31,8 @@ import {
   resolveActiveTabWithFallback,
 } from '../composables/useEmployeeDetail'
 import { useManagerResolution } from '../composables/useManagerResolution'
+import { useEmployeePositionHistory } from '../composables/useCompensacion'
+import { mexicoCityTodayIso, resolveEffectivePosition } from '../utils/employeeDates'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import DetailPageFrame from '@/core/shared/components/DetailPageFrame.vue'
 import EmployeeDetailHeader from '../components/EmployeeDetailHeader.vue'
@@ -99,6 +101,25 @@ const managerDisplay = computed<string>(() =>
 const managerInfo = computed(() => {
   if (!employee.value?.managerId) return null
   return managerMap.value.get(employee.value.managerId) ?? null
+})
+
+// ── AUTH-RRHH-08: a position change dated in the future does not apply yet ──
+// The record already carries it, so the header and the Laboral tab show the
+// change in effect today (Mexico City) and name the scheduled one.
+const employeeIdForHistory = computed(() => employee.value?.id ?? '')
+const { data: positionHistory } = useEmployeePositionHistory(employeeIdForHistory)
+const effectivePosition = computed(() =>
+  employee.value
+    ? resolveEffectivePosition(employee.value, positionHistory.value, mexicoCityTodayIso())
+    : null,
+)
+const displayEmployee = computed<Employee | undefined>(() => {
+  if (!employee.value || !effectivePosition.value) return employee.value
+  return {
+    ...employee.value,
+    currentPosition: effectivePosition.value.position,
+    currentDepartment: effectivePosition.value.department,
+  }
 })
 
 // ── Additional CASL guards (WU-07) ────────────────────────────────────────────
@@ -197,11 +218,11 @@ function goBack(): void {
        outer px-4 sm:px-6 stands in for the dashboard body's padding the frame cancels; header and
        body share the max-w-5xl column. -->
   <DetailPageFrame class="hf-theme hf-ui employees-visual employees-detail">
-    <template v-if="hasDetail && employee" #header>
+    <template v-if="hasDetail && displayEmployee" #header>
       <div class="border-b border-default bg-default px-4 sm:px-6">
         <div class="mx-auto w-full min-w-0 max-w-5xl px-4 py-3 sm:px-6 lg:px-10">
           <EmployeeDetailHeader
-            :employee="employee"
+            :employee="displayEmployee"
             :can-update="canUpdate"
             :mobile="isMobile"
             @back="goBack"
@@ -346,7 +367,8 @@ function goBack(): void {
             <!-- Laboral -->
             <LaboralPanel
               v-else-if="activeTab === 'laboral'"
-              :employee="employee"
+              :employee="displayEmployee ?? employee"
+              :upcoming-position="effectivePosition?.upcoming ?? null"
               :manager-display="managerDisplay"
               :manager-id="employee.managerId"
             />

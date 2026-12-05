@@ -5,14 +5,16 @@
  * design/notifications/02-panel-lateral «Preferencias /perfil» and its mobile frame. Composition
  * surface only: the account block (name and email from the session, read-only) and the
  * notifications block (server preferences as switch rows + the per-device browser permission).
- * With `validate:PriceOverride` (permission, never a role) it also shows the manager's own
- * approval PIN block (handoff 44 §3).
+ * Anyone signed in can change their own password (D23, handoff 51 §1). With
+ * `validate:PriceOverride` (permission, never a role) it also shows the manager's own approval PIN
+ * block (handoff 44 §3).
  */
 import { computed } from 'vue'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import ProfileAccountSection from '../components/ProfileAccountSection.vue'
 import NotificationPreferencesSection from '../components/NotificationPreferencesSection.vue'
 import ApprovalPinSection from '../components/ApprovalPinSection.vue'
+import ChangePasswordSection from '../components/ChangePasswordSection.vue'
 import { useBrowserNotificationPermission } from '../composables/useBrowserNotificationPermission'
 import { useNotificationPreferences } from '../composables/useNotificationPreferences'
 import '../styles/profile.css'
@@ -30,10 +32,12 @@ const browser = useBrowserNotificationPermission()
   <div class="hf-theme hf-ui profile-visual mx-auto flex w-full min-w-0 flex-col gap-6 md:px-6 lg:px-10">
     <header class="hf-page-header">
       <h1 id="profile-title" class="hf-page-title">Mi perfil</h1>
-      <p class="hf-page-subtitle">Tus datos y cómo quieres que te avisemos.</p>
+      <p class="hf-page-subtitle">Tus datos, tu contraseña y cómo quieres que te avisemos.</p>
     </header>
 
     <ProfileAccountSection :name="name" :email="email" />
+
+    <ChangePasswordSection />
 
     <ApprovalPinSection v-if="canApprovePrices" />
 

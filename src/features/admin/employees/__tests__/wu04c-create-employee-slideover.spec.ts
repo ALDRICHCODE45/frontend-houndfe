@@ -239,13 +239,17 @@ describe('CreateEmployeeFormSchema — raw form validation (regression)', () => 
     state.firstName = 'Primer'
     state.lastName = 'Colaborador'
     state.hireDate = '2026-05-27'
+    state.contractType = 'PERMANENT'
+    state.workModality = 'ONSITE'
 
     const result = CreateEmployeeFormSchema.safeParse(state)
 
     expect(result.success).toBe(true)
   })
 
-  it('accepts empty optional select fields used by Nuxt UI placeholders', () => {
+  // AUTH-RRHH-06: an unselected contract type or modality would be saved by the
+  // backend as PERMANENT / ONSITE, so the form now asks for both.
+  it('rejects contract type and modality left on the «Seleccionar» placeholder', () => {
     const state = buildCreateEmployeeFormState()
     state.employeeNumber = 'EMP-002'
     state.firstName = 'Sin'
@@ -256,6 +260,6 @@ describe('CreateEmployeeFormSchema — raw form validation (regression)', () => 
 
     const result = CreateEmployeeFormSchema.safeParse(state)
 
-    expect(result.success).toBe(true)
+    expect(result.success).toBe(false)
   })
 })

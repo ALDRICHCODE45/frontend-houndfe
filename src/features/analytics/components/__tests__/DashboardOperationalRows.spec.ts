@@ -60,7 +60,7 @@ describe('DashboardSaleRow — recent sale', () => {
   it('names the customer first and says the status through a success StatusBadge', () => {
     const w = mount(DashboardSaleRow, { props: { sale: makeSale(), kind: 'recent' } })
 
-    expect(w.find('.dashboard-row-description > strong').text()).toBe('María López')
+    expect(w.find('.dashboard-row-description strong').text()).toBe('María López')
     const badge = w.find('.hf-status-badge')
     expect(badge.attributes('data-tone')).toBe('success')
     expect(badge.attributes('aria-label')).toBe('Estado: Venta confirmada')
@@ -81,10 +81,13 @@ describe('DashboardSaleRow — recent sale', () => {
     expect(w.find('time').exists()).toBe(false)
   })
 
-  it('keeps the operational folio plain text and exposes no row navigation', () => {
+  // AUTH-RRHH-24: the customer name is the one link to the sale; the folio stays text.
+  it('keeps the operational folio plain text and opens the sale only from the customer name', () => {
     const w = mount(DashboardSaleRow, { props: { sale: makeSale(), kind: 'recent' } })
 
-    expect(w.find('a').exists()).toBe(false)
+    const links = w.findAllComponents(RouterLinkStub)
+    expect(links).toHaveLength(1)
+    expect(links[0]!.text()).toBe('María López')
     expect(w.find('button').exists()).toBe(false)
     expect(w.attributes('tabindex')).toBeUndefined()
     expect(w.text()).toContain('Folio VTA-2025-0042')
@@ -104,9 +107,10 @@ describe('DashboardSaleRow — debt sale', () => {
       },
     })
 
-    expect(w.text()).toContain('Deuda pendiente')
+    // A due date already past in Mexico City reads as overdue (AUTH-RRHH-12).
+    expect(w.text()).toContain('Deuda vencida')
     expect(w.text()).toContain('$255.00')
-    expect(w.text()).toContain('Vence 31/03/2025')
+    expect(w.text()).toContain('Venció 31/03/2025')
     expect(w.text()).not.toContain('$10,000.00')
   })
 

@@ -36,7 +36,6 @@ import {
   formatDaysRemaining,
   computeExpiringDocumentRow,
 } from '../composables/useExpiringDocuments'
-import { formatTimeOffDate } from '../composables/useEmployeeColumns'
 
 // ─── http module for tenantId regression ──────────────────────────────────────
 import { http } from '@/core/shared/api/http'
@@ -178,13 +177,13 @@ describe('computeExpiringDocumentRow', () => {
     expect(row.id).toBe('doc-2')
     expect(row.employeeId).toBe('emp-2')
     expect(row.title).toBe('Acuerdo de confidencialidad')
-    expect(row.categoryLabel).toBe('Acuerdo de confidencialidad (NDA)')
+    expect(row.categoryLabel).toBe('Acuerdo de confidencialidad')
     expect(row.expiresAt).toBe('2026-06-30')
     expect(row.daysRemaining).toBe(34)
     expect(row.daysRemainingLabel).toBe('34 días')
     // expiresAtLabel is the localized, human-readable date (via the shared
     // formatTimeOffDate formatter) — NOT the raw ISO string.
-    expect(row.expiresAtLabel).toBe(formatTimeOffDate('2026-06-30'))
+    expect(row.expiresAtLabel).toBe('30 jun 2026') // AUTH-RRHH-26: always with the year
   })
 
   it('falls back to category label when notes is null', () => {
@@ -201,7 +200,7 @@ describe('computeExpiringDocumentRow', () => {
     expect(row.title).toBe('Contrato')
     expect(row.daysRemaining).toBe(0)
     expect(row.daysRemainingLabel).toBe('Hoy')
-    expect(row.expiresAtLabel).toBe(formatTimeOffDate('2026-05-27'))
+    expect(row.expiresAtLabel).toBe('27 may 2026')
   })
 
   it('formats expiresAtLabel as "—" when expiresAt is null', () => {

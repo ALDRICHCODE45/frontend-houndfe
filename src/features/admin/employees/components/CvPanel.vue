@@ -80,6 +80,20 @@ const isUploading = ref(false)
 const uploadError = ref<string | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 
+/**
+ * AUTH-RRHH-04: the generic upload route (`POST /files/upload`) does not exist
+ * on the server yet and answers 404. Say so, and point to the upload that does
+ * work, instead of blaming the file.
+ */
+function cvUploadErrorMessage(error: unknown): string {
+  const status = (error as { response?: { status?: unknown } } | null)?.response?.status
+  if (status === 404) {
+    return 'Subir el CV aquí todavía no está disponible. Mientras tanto, súbelo en la pestaña «Documentos» con la categoría «Currículum».'
+  }
+  if (status === 413) return 'El archivo es demasiado grande. Elige uno más ligero.'
+  return 'No se pudo subir el CV. Verifica el archivo e inténtalo de nuevo.'
+}
+
 function triggerFileInput(): void {
   fileInputRef.value?.click()
 }
@@ -103,8 +117,8 @@ async function handleFileSelected(event: Event): Promise<void> {
 
     // Signal parent to refetch employee detail
     emit('cv-updated')
-  } catch {
-    uploadError.value = 'No se pudo subir el CV. Verifica el archivo e inténtalo de nuevo.'
+  } catch (error) {
+    uploadError.value = cvUploadErrorMessage(error)
   } finally {
     isUploading.value = false
     // Reset input so same file can be re-selected if needed

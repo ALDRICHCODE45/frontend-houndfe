@@ -22,8 +22,9 @@
  */
 
 import { reactive, watch } from 'vue'
+import { z } from 'zod'
+import { optionalEmailField, optionalPhoneField, vacationDaysField } from './useCreateEmployeeForm'
 import {
-  UpdateEmployeeDtoSchema,
   ContractTypeSchema,
   WorkModalitySchema,
   IdentityDocumentTypeSchema,
@@ -37,6 +38,46 @@ import type {
 } from '../interfaces/employee.types'
 
 // ─── Form state shape ─────────────────────────────────────────────────────────
+
+const emptyOr = <T extends z.ZodTypeAny>(schema: T, message: string) =>
+  z.string().refine((value) => value === '' || schema.safeParse(value).success, message)
+
+/**
+ * Schema for the UI form state (AUTH-RRHH-03), not the API DTO. UForm validates
+ * the raw state, where an unselected optional select is '' and an empty manager
+ * is '': both mean "not provided" and are dropped by editFormStateToDto, so they
+ * must pass here. Every message is Spanish and names the field.
+ */
+export const EditEmployeeFormSchema = z.object({
+  employeeNumber: z.string().trim().min(1, 'Escribe el número de empleado'),
+  firstName: z.string().trim().min(1, 'Escribe el nombre'),
+  lastName: z.string().trim().min(1, 'Escribe el apellido'),
+  email: optionalEmailField,
+  phone: optionalPhoneField,
+  dateOfBirth: z.string(),
+  nationalId: z.string(),
+  nationalIdType: emptyOr(IdentityDocumentTypeSchema, 'Elige un tipo de documento de la lista'),
+  contractType: emptyOr(ContractTypeSchema, 'Elige un tipo de contrato de la lista'),
+  workModality: emptyOr(WorkModalitySchema, 'Elige una modalidad de la lista'),
+  annualVacationDays: vacationDaysField,
+  managerId: emptyOr(z.string().uuid(), 'Elige un jefe directo de la lista'),
+})
+
+/** Spanish field labels, for the error summary shown by the save button. */
+export const EDIT_EMPLOYEE_FIELD_LABELS: Record<string, string> = {
+  employeeNumber: 'Número de empleado',
+  firstName: 'Nombre(s)',
+  lastName: 'Apellido(s)',
+  email: 'Correo electrónico',
+  phone: 'Teléfono',
+  dateOfBirth: 'Fecha de nacimiento',
+  nationalIdType: 'Tipo de documento',
+  nationalId: 'Documento',
+  contractType: 'Tipo de contrato',
+  workModality: 'Modalidad',
+  annualVacationDays: 'Días de vacaciones anuales',
+  managerId: 'Jefe directo',
+}
 
 /**
  * The reactive form state managed inside EditEmployeeSlideover.
@@ -223,7 +264,7 @@ export function useEditEmployeeForm(employeeGetter: () => Employee | null) {
   })
 
   /** The Zod schema passed to Nuxt UI UForm :schema for validation */
-  const schema = UpdateEmployeeDtoSchema
+  const schema = EditEmployeeFormSchema
 
   /** Pre-fill the form from the current employee */
   function fillFromEmployee(employee: Employee): void {

@@ -172,13 +172,22 @@ export function filterPendingBySearch(
   nameMap: Map<string, ManagerInfo>,
   query: string,
 ): TimeOffRequest[] {
-  const normalized = query.trim().toLowerCase()
-  if (normalized === '') return requests
+  // AUTH-RRHH-07: «Luis Andrade» finds Luis Andrade — every typed word must
+  // appear in the name, in any order, without accents or case.
+  const words = foldSearchText(query).split(/\s+/).filter(Boolean)
+  if (words.length === 0) return requests
 
   return requests.filter((req) => {
-    const name = nameMap.get(req.employeeId)?.fullName ?? '—'
-    return name.toLowerCase().includes(normalized)
+    const name = nameMap.get(req.employeeId)?.fullName
+    if (!name) return false
+    const folded = foldSearchText(name)
+    return words.every((word) => folded.includes(word))
   })
+}
+
+/** Lowercase and strip accents so «José» and «jose» compare equal. */
+function foldSearchText(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
 }
 
 /**

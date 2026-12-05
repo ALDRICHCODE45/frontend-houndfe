@@ -44,7 +44,7 @@ describe('BranchSalesSummaryFilters — header and range popover', () => {
       const portal = new DOMWrapper(document.querySelector('.dashboard-range-portal')!)
       expect(portal.classes()).toEqual(expect.arrayContaining(['hf-theme', 'hf-ui']))
       expect(w.element.contains(portal.element)).toBe(false)
-      expect(portal.text()).toContain('El rango incluye el día «Desde» y excluye el día «Hasta».')
+      expect(portal.text()).toContain('El periodo incluye los días «Desde» y «Hasta».')
       // Our calendar fields, never the browser's native date picker.
       expect(portal.findAll('input[type="date"]:not([aria-hidden="true"])')).toHaveLength(0)
       for (const testid of BOUNDARY_TESTIDS) {
@@ -128,18 +128,16 @@ async function pickDay(w: ReturnType<typeof mountFilters>, testid: string, iso: 
 }
 
 function hint(w: ReturnType<typeof mountFilters>) {
-  return w.findAll('p').find((node) => node.text().includes('El rango incluye'))
+  return w.findAll('p').find((node) => node.text().includes('El periodo incluye'))
 }
 
 describe('BranchSalesSummaryFilters — inclusive/exclusive boundary copy', () => {
-  it('labels both boundaries with explicit Spanish inclusive/exclusive semantics', () => {
+  // AUTH-RRHH-11: both ends are days included in the period, as anyone reads it.
+  it('labels both boundaries as included days in Spanish', () => {
     const w = mountFilters()
 
-    expect(w.findAll('label').map((label) => label.text())).toEqual([
-      'Desde (incluyente)',
-      'Hasta (excluyente)',
-    ])
-    expect(w.text()).toContain('El rango incluye el día «Desde» y excluye el día «Hasta».')
+    expect(w.findAll('label').map((label) => label.text())).toEqual(['Desde', 'Hasta'])
+    expect(w.text()).toContain('El periodo incluye los días «Desde» y «Hasta».')
   })
 
   // The user asked for our calendar component instead of the browser's native
@@ -164,7 +162,8 @@ describe('BranchSalesSummaryFilters — inclusive/exclusive boundary copy', () =
     const labels = w.findAll('label')
 
     expect((from!.props('modelValue') as CalendarDate).toString()).toBe('2025-03-01')
-    expect((to!.props('modelValue') as CalendarDate).toString()).toBe('2025-04-01')
+    // The exclusive boundary 2025-04-01 is shown as its last included day.
+    expect((to!.props('modelValue') as CalendarDate).toString()).toBe('2025-03-31')
     for (const [index, testid] of BOUNDARY_TESTIDS.entries()) {
       expect(boundary(w, testid).attributes('aria-labelledby')).toBe(labels[index]!.attributes('id'))
     }
@@ -184,12 +183,13 @@ describe('BranchSalesSummaryFilters — controlled emits', () => {
     const w = mountFilters({ from: '2025-03-05' })
 
     await pickDay(w, CALENDAR_TESTIDS[0], '2025-03-01')
-    await pickDay(w, CALENDAR_TESTIDS[1], '2025-04-10')
+    await pickDay(w, CALENDAR_TESTIDS[1], '2025-03-20')
 
     // A JS `Date` round trip would collapse 2025-03-01 to 2025-02-28 in
     // UTC-negative zones; the boundary stays exact calendar arithmetic.
     expect(w.emitted('update:from')).toEqual([['2025-03-01']])
-    expect(w.emitted('update:to')).toEqual([['2025-04-10']])
+    // «Hasta» 20 Mar is included, so the exclusive boundary is the 21st.
+    expect(w.emitted('update:to')).toEqual([['2025-03-21']])
     expect(w.emitted('preset')).toBeUndefined()
   })
 
@@ -202,7 +202,8 @@ describe('BranchSalesSummaryFilters — controlled emits', () => {
     await nextTick()
 
     expect(w.emitted('update:from')).toEqual([['2025-05-09']])
-    expect(w.emitted('update:to')).toEqual([['2024-02-29']])
+    // Last included day 29 Feb 2024 → exclusive boundary 1 Mar 2024.
+    expect(w.emitted('update:to')).toEqual([['2024-03-01']])
   })
 
   it('never emits a cleared, partial or impossible date, and keeps the committed one', async () => {

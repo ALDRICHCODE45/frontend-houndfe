@@ -24,6 +24,15 @@ function amount(key: BranchSalesSummaryMetricKey) {
   return key === 'saleCount' ? countFormatter.format(value) : formatCentsMXN(value)
 }
 
+// AUTH-RRHH-10: what each figure counts, in the terms of the current API
+// (gross = sale subtotals before discounts; net = ticket totals after discounts,
+// shipping included). Owner decision D22 moves shipping to its own line and
+// subtracts refunds from net; that needs new backend fields (wave 2).
+const NET_SALES_HINT = 'Total de los tickets después de descuentos. Incluye el envío.'
+const KPI_HINTS: Partial<Record<BranchSalesTimeseriesMetricKey, string>> = {
+  grossSalesCents: 'Productos vendidos antes de descuentos. Sin envío.',
+}
+
 const salesKpis = [
   { key: 'grossSalesCents', label: 'Ventas brutas', icon: 'i-lucide-receipt-text' },
   { key: 'collectedCents', label: 'Cobrado', icon: 'i-lucide-circle-dollar-sign' },
@@ -75,6 +84,7 @@ const refundsHeadingId = `${uid}-refunds-heading`
             <dd class="tabular-nums">
               <div class="dashboard-hero-value"><span>{{ amount('netSalesCents') }}</span><span>MXN</span></div>
               <p class="dashboard-hero-period">{{ periodLabel }}</p>
+              <p class="dashboard-metric-hint" data-testid="branch-summary-net-sales-hint">{{ NET_SALES_HINT }}</p>
               <div v-if="hasPoints" class="dashboard-hero-visual" aria-hidden="true">
                 <div class="dashboard-sparkline dashboard-hero-spark">
                   <VisXYContainer :data="props.points" :height="120" :prevent-empty-domain="true" :duration="0" :margin="{ top: 5, bottom: 2, left: 0, right: 2 }">
@@ -93,6 +103,7 @@ const refundsHeadingId = `${uid}-refunds-heading`
           <dt class="dashboard-metric-label"><UIcon :name="kpi.icon" aria-hidden="true" class="size-4 shrink-0" /><span>{{ kpi.label }}</span><span v-if="kpi.key === 'outstandingDebtCents'" class="dashboard-warning-dot" aria-hidden="true" /></dt>
           <dd class="tabular-nums">
             <div class="dashboard-metric-value">{{ amount(kpi.key) }}</div>
+            <p v-if="KPI_HINTS[kpi.key]" class="dashboard-metric-hint" data-testid="branch-summary-kpi-hint">{{ KPI_HINTS[kpi.key] }}</p>
             <span v-if="kpi.key === 'outstandingDebtCents' && props.summary.outstandingDebtCents > 0" data-testid="branch-summary-debt-status" class="dashboard-metric-status"><UIcon name="i-lucide-alert-circle" aria-hidden="true" class="size-3" />Con deuda pendiente</span>
             <div v-if="hasPoints" class="dashboard-sparkline dashboard-card-spark" aria-hidden="true">
               <VisXYContainer :data="props.points" :height="30" :prevent-empty-domain="true" :duration="0" :margin="{ top: 5, bottom: 2, left: 0, right: 2 }">
