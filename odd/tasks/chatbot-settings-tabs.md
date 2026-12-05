@@ -12,7 +12,7 @@ Design: `design/chatbot-settings/02-pestanas.html` (direction B, chosen 2026-12-
 
 ## Tasks
 
-- T1 S2 inline — time field focus feedback. commit: bf49cd25 (visual check pending)
+- T1 S2 inline — time field focus feedback. commits: bf49cd25 (ring) + this fix (segment tint !important; Nuxt outline compound `focus:bg-elevated` won the merge). Browser: 98/98 checks (odd/evidence/chatbot-settings-tabs/report.json).
 - T2 S3 inline — remove scheduling «Aún sin efecto». commit: e7608012 (RED→GREEN, 364 tests)
 - T3 S1 worker (context backstop) — tabs layout. commit: ac88dfa7 (folder 23 files / 401 tests; SettingsSideIndex.vue removed by parent). Slice boundary: branch is ~1,100 authored lines in 4 commits (T3 alone ~1,000, mostly specs).
 - T4 S4 — done in chatbot fe05841 (merged chatbot main ead80f6; 13,165 tests + e2e 125/125 green per chatbot). Owner must push + deploy chatbot.
@@ -24,3 +24,4 @@ Design: `design/chatbot-settings/02-pestanas.html` (direction B, chosen 2026-12-
 - L3: evidence (backend main 0301103a + chatbot main a3b65a5): scheduling live on both sides; bot out-of-hours copy hardcoded (out-of-hours-policy.ts:10-11). Engram #18019.
 - L4 (chatbot, 2026-12-05): out-of-hours copy now from businessHours.nextOpenAt in branch timeZone, e.g. «En este momento estamos fuera de horario. Volvemos a atender el lunes a las 9:00 a. m.; ya dejé su solicitud y le escriben en cuanto abramos.» (>6 days: date shown; missing data: no reopen phrase). fe05841 / ead80f6, not deployed.
 - L5 (2026-12-05, owner): «Pero lo de las agendas quita el texto que pusiste tambien por favor, ya que hay muchas cosas actualmente que "vienen apagadas" en el bot pero eso lo vamos a resolver en breve.» → scheduling note removed; section shows no note.
+- L6: browser verification (synthetic API, :3003 down) 1440/390 light/dark: S1 tabs, S2 ring + active-segment tint, S3 no note — 98/98 pass, 0 console errors. Full suite 21017/21017, type-check 0, build 0 (before the T1 tint fix and L5; the tint fix is config-only).
