@@ -1,5 +1,7 @@
 // CollectStopPaymentSheet.spec.ts — handoff 48 §3.2 (D24 / ENVIOS-05): the driver collects the
-// stop balance at the door. Methods come from the existing catalog API (4 fixed + active customs),
+// stop balance at the door. Methods come from the existing catalog API: the active rows ARE the tiles
+// (D11 / D31, like the POS charge — no fixed tile beside them, so no duplicates); only an empty catalog
+// falls back to the 4 fixed tenders. «Vales» / «Otro» are non-cash (no till, no change).
 // the payment goes to POST /delivery-routes/:id/stops/:stopId/payments with an Idempotency-Key:
 // a new key per attempt, the SAME key only to resend the same body after an unanswered request.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -14,9 +16,25 @@ vi.mock('../../composables/useCollectStopPayment', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../composables/useCollectStopPayment')>()),
   useCollectStopPayment: () => ({ mutateAsync: collectMock, isPending: ref(false), error: ref(null) }),
 }))
+const CASH_ID = '10000000-0000-4000-8000-000000000001'
+const CREDIT_ID = '10000000-0000-4000-8000-000000000002'
+const DEBIT_ID = '10000000-0000-4000-8000-000000000003'
+const TRANSFER_ID = '10000000-0000-4000-8000-000000000004'
+const VOUCHER_ID = '10000000-0000-4000-8000-000000000005'
+const OTHER_ID = '10000000-0000-4000-8000-000000000006'
 const CUSTOM_ID = '11111111-1111-4111-8111-111111111111'
+const CATALOG = [
+  { id: CASH_ID, name: 'Efectivo', category: 'cash', subtitle: null },
+  { id: CREDIT_ID, name: 'Tarjeta de crédito', category: 'card_credit', subtitle: null },
+  { id: DEBIT_ID, name: 'Tarjeta de débito', category: 'card_debit', subtitle: null },
+  { id: TRANSFER_ID, name: 'Transferencia', category: 'transfer', subtitle: null },
+  { id: VOUCHER_ID, name: 'Vales', category: 'voucher', subtitle: null },
+  { id: OTHER_ID, name: 'Otro', category: 'other', subtitle: null },
+  { id: CUSTOM_ID, name: 'Mercado Pago', category: 'transfer', subtitle: 'Link' },
+]
+const catalog = ref<Array<{ id: string; name: string; category: string; subtitle: string | null }>>([])
 vi.mock('@/features/POS/sales/composables/useSalePaymentMethods', () => ({
-  useSalePaymentMethods: () => ({ data: ref([{ id: CUSTOM_ID, name: 'Vales Sí Vale', category: 'transfer', subtitle: null }]) }),
+  useSalePaymentMethods: () => ({ data: catalog }),
 }))
 const sessions = ref<Array<{ id: string }>>([])
 vi.mock('@/features/POS/cash-register/composables/useCashSaleSession', () => ({
@@ -57,28 +75,50 @@ function mountSheet() {
 }
 const submit = (w: ReturnType<typeof mountSheet>) => w.get('[data-testid="collect-submit"]')
 
-beforeEach(() => { collectMock.mockReset() ; keyCounter = 0 ; sessions.value = [] })
+beforeEach(() => { collectMock.mockReset() ; keyCounter = 0 ; sessions.value = [] ; catalog.value = [...CATALOG] })
 
 describe('CollectStopPaymentSheet', () => {
-  it('shows the balance and the catalog methods (fixed + active customs from the existing API)', () => {
+  it('shows the balance and one tile per active catalog row, with no fixed duplicates (D11 / D31)', () => {
     const w = mountSheet()
     expect(w.get('[data-testid="collect-debt"]').text()).toContain('$164.00')
-    expect(w.find('[data-testid="collect-method-cash"]').exists()).toBe(true)
-    expect(w.find('[data-testid="collect-method-card_credit"]').exists()).toBe(true)
-    expect(w.find(`[data-testid="collect-method-${CUSTOM_ID}"]`).text()).toContain('Vales Sí Vale')
+    const labels = w.findAll('[role="radio"]').map((tile) => tile.find('.hf-pay-tile-label').text())
+    expect(labels).toEqual(['Efectivo', 'Tarjeta de crédito', 'Tarjeta de débito', 'Transferencia', 'Vales', 'Otro', 'Mercado Pago'])
+    expect(w.find('[data-testid="collect-method-cash"]').exists()).toBe(false)
+  })
+
+  it('falls back to the four fixed tenders when the catalog is empty', () => {
+    catalog.value = []
+    const w = mountSheet()
+    const keys = w.findAll('[role="radio"]').map((tile) => tile.attributes('data-testid'))
+    expect(keys).toEqual(['collect-method-cash', 'collect-method-card_credit', 'collect-method-card_debit', 'collect-method-transfer'])
+  })
+
+  it.each([
+    ['Vales', VOUCHER_ID, 'voucher'],
+    ['Otro', OTHER_ID, 'other'],
+  ])('«%s» is non-cash: sends its category and id, never a till, and asks for a reference', async (_label, id, method) => {
+    sessions.value = [{ id: '22222222-2222-4222-8222-222222222222' }]
+    collectMock.mockResolvedValue({ debtCents: 0 })
+    const w = mountSheet()
+    await w.get(`[data-testid="collect-method-${id}"]`).trigger('click')
+    expect(w.find('[data-testid="collect-cash-note"]').exists()).toBe(false)
+    await w.get('[data-testid="collect-reference"]').setValue(' F-1 ')
+    await submit(w).trigger('click')
+    await flushPromises()
+    expect(collectMock.mock.calls[0]![0].payload).toEqual({ payments: [{ method, amountCents: 16400, paymentMethodId: id, reference: 'F-1' }] })
   })
 
   it('needs a method; the amount starts at the balance; cash without a till goes without cashSessionId', async () => {
     collectMock.mockResolvedValue({ debtCents: 0 })
     const w = mountSheet()
     expect(submit(w).attributes('disabled')).toBeDefined()
-    await w.get('[data-testid="collect-method-cash"]').trigger('click')
+    await w.get(`[data-testid="collect-method-${CASH_ID}"]`).trigger('click')
     expect((w.get('[data-testid="collect-amount"]').element as HTMLInputElement).value).toBe('16400')
     await submit(w).trigger('click')
     await flushPromises()
     expect(collectMock).toHaveBeenCalledWith({
       id: 'route-1', stopId: 'stop-1', idempotencyKey: 'key-1',
-      payload: { payments: [{ method: 'cash', amountCents: 16400 }] },
+      payload: { payments: [{ method: 'cash', amountCents: 16400, paymentMethodId: CASH_ID }] },
     })
     expect(w.emitted('collected')).toHaveLength(1)
     expect(w.emitted('update:open')?.slice(-1)[0]).toEqual([false])
@@ -88,10 +128,10 @@ describe('CollectStopPaymentSheet', () => {
     sessions.value = [{ id: '22222222-2222-4222-8222-222222222222' }]
     collectMock.mockResolvedValue({ debtCents: 0 })
     const w = mountSheet()
-    await w.get('[data-testid="collect-method-cash"]').trigger('click')
+    await w.get(`[data-testid="collect-method-${CASH_ID}"]`).trigger('click')
     await submit(w).trigger('click')
     await flushPromises()
-    expect(collectMock.mock.calls[0]![0].payload).toEqual({ payments: [{ method: 'cash', amountCents: 16400 }], cashSessionId: '22222222-2222-4222-8222-222222222222' })
+    expect(collectMock.mock.calls[0]![0].payload).toEqual({ payments: [{ method: 'cash', amountCents: 16400, paymentMethodId: CASH_ID }], cashSessionId: '22222222-2222-4222-8222-222222222222' })
   })
 
   it('a custom method sends its category and paymentMethodId; a card reference is trimmed', async () => {
@@ -106,7 +146,7 @@ describe('CollectStopPaymentSheet', () => {
 
   it('a partial amount is allowed; more than the balance or zero is refused', async () => {
     const w = mountSheet()
-    await w.get('[data-testid="collect-method-card_debit"]').trigger('click')
+    await w.get(`[data-testid="collect-method-${DEBIT_ID}"]`).trigger('click')
     await w.get('[data-testid="collect-amount"]').setValue('20000')
     expect(submit(w).attributes('disabled')).toBeDefined()
     expect(w.text()).toContain('saldo')
@@ -120,7 +160,7 @@ describe('CollectStopPaymentSheet', () => {
     collectMock.mockRejectedValueOnce({ response: { status: 422, data: { error: 'DELIVERY_ROUTE_INVALID_TRANSITION', details: { reason: 'PAYMENT_ROUTE_NOT_ACTIVE' } } } })
     collectMock.mockResolvedValueOnce({ debtCents: 0 })
     const w = mountSheet()
-    await w.get('[data-testid="collect-method-cash"]').trigger('click')
+    await w.get(`[data-testid="collect-method-${CASH_ID}"]`).trigger('click')
     await submit(w).trigger('click')
     await flushPromises()
     expect(w.get('[data-testid="collect-error"]').text()).toBe(DELIVERY_ROUTE_STOP_ACTION_REASON_MAP.PAYMENT_ROUTE_NOT_ACTIVE)
@@ -134,7 +174,7 @@ describe('CollectStopPaymentSheet', () => {
     collectMock.mockRejectedValueOnce(new Error('Network Error'))
     collectMock.mockResolvedValueOnce({ debtCents: 0 })
     const w = mountSheet()
-    await w.get('[data-testid="collect-method-cash"]').trigger('click')
+    await w.get(`[data-testid="collect-method-${CASH_ID}"]`).trigger('click')
     await submit(w).trigger('click')
     await flushPromises()
     expect(w.find('[data-testid="collect-error"]').exists()).toBe(true)

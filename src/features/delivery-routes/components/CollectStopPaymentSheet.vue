@@ -5,14 +5,15 @@
  * the collector (`SalePayment.userId`).
  *
  *   - Methods: the same catalog as the POS charge (`GET /sales/payment-methods` via
- *     useSalePaymentMethods) — the 4 fixed tenders + the active custom methods, built with the
- *     shared tile helpers. One tender per collection (the door case); a custom method sends its
- *     category as `method` plus its `paymentMethodId`.
+ *     useSalePaymentMethods, D11 / D31) — the active rows ARE the tiles (buildCatalogMethodOptions:
+ *     no fixed tile beside them, so no duplicates); only an empty catalog falls back to the 4 fixed
+ *     tenders. One tender per collection (the door case); a catalog row sends its category as
+ *     `method` plus its `paymentMethodId`.
  *   - Amount: starts at the open balance; a partial amount is allowed, more than the balance or
  *     zero is not. Reference is optional (never sent blank).
  *   - Cash: goes into the driver's single own OPEN till when there is one (same source as the POS,
  *     useCashSaleSession); otherwise it is sent without `cashSessionId` and the sheet says the cash
- *     stays under the driver's name. Card/transfer never carry a till.
+ *     stays under the driver's name. Card/transfer/«Vales»/«Otro» never carry a till (no change).
  *   - Idempotency-Key: a NEW key per attempt; the SAME key only to resend the same body after an
  *     unanswered request (network), so a retry can never charge twice. A definite answer (any HTTP
  *     response) ends the attempt.
@@ -25,7 +26,7 @@ import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { useSalePaymentMethods } from '@/features/POS/sales/composables/useSalePaymentMethods'
 import { newIdempotencyKey } from '@/features/POS/sales/utils/idempotency.utils'
 import {
-  buildMergedMethodOptions,
+  buildCatalogMethodOptions,
   paymentMethodTileKey,
   type PaymentMethodTile,
 } from '@/features/POS/sales/utils/paymentMethodTile.utils'
@@ -56,7 +57,7 @@ const { mutateAsync: collect } = useCollectStopPayment()
 const { data: projection } = useSalePaymentMethods()
 const cashSaleSession = useCashSaleSession()
 
-const methodOptions = computed<PaymentMethodTile[]>(() => buildMergedMethodOptions(projection.value ?? []))
+const methodOptions = computed<PaymentMethodTile[]>(() => buildCatalogMethodOptions(projection.value ?? []))
 const debtCents = computed(() => props.stop?.balance?.debtCents ?? 0)
 
 const selectedKey = ref<string | null>(null)

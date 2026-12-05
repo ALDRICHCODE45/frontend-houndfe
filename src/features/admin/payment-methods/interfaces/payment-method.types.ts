@@ -9,7 +9,7 @@ import {
  * (Métodos de cobro).
  *
  * Locked contracts (sdd custom-payment-methods, design §2.2 / §5.1):
- *   - Create requires `name` (1..60 chars) + `category` (4-enum); `subtitle`
+ *   - Create requires `name` (1..60 chars) + `category` (shared 6-enum); `subtitle`
  *     is optional (≤120 chars, omitted when empty/whitespace).
  *   - Update makes ALL fields optional (partial PATCH).
  *   - `isActive` IS a form field — this is the one structural difference from
@@ -34,7 +34,7 @@ const NameFieldSchema = z
   .min(1, 'El nombre es obligatorio')
   .max(60, 'El nombre no puede superar 60 caracteres')
 
-// D31: the four original categories plus `voucher` («Vales») and `other` («Otro»).
+// D31: the shared six categories, incl. `voucher` («Vales») and `other` («Otro»).
 const CategoryFieldSchema = z.enum(ADMIN_PAYMENT_METHOD_CATEGORY_VALUES, {
   message: 'Selecciona una categoría válida',
 })

@@ -62,7 +62,7 @@ const formId = computed(() =>
 
 const activeState = computed(() => (props.mode === 'create' ? createState : editState))
 
-// Category options: the shared four plus «Vales» / «Otro» (D31), with the POS tile icons.
+// Category options: the shared six (incl. «Vales» / «Otro», D31), with the POS tile icons.
 const categoryOptions = computed(() =>
   ADMIN_PAYMENT_METHOD_CATEGORY_VALUES.map((value) => ({
     value: value as PaymentMethodCategory,

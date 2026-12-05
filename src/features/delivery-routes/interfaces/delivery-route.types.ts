@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { SaleShippingAddressSnapshotSchema } from '@/features/POS/sales/interfaces/sale-shipping-address.schema'
+import type { CollectionPaymentMethod } from '@/features/POS/sales/interfaces/sale.types'
 
 /**
  * delivery-route.types.ts — Zod schemas + inferred DTOs + label/tone maps.
@@ -179,10 +180,12 @@ export interface SkipDeliveryRouteStopRequest {
 
 /**
  * POST /delivery-routes/:id/stops/:stopId/payments body (handoff 48 §3.2) — the same shape as
- * `POST /sales/:id/payments`. The driver who calls it is recorded as the collector.
+ * `POST /sales/:id/payments`. The driver who calls it is recorded as the collector. The stop is
+ * charged through the POS collection core, so `method` is the POS collection tender, incl. D31
+ * `voucher` («Vales») and `other` («Otro»).
  */
 export interface StopPaymentEntry {
-  method: 'cash' | 'card_credit' | 'card_debit' | 'transfer'
+  method: CollectionPaymentMethod
   amountCents: number
   reference?: string
   paymentMethodId?: string
