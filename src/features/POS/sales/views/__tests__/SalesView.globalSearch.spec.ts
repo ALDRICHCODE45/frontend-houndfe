@@ -392,6 +392,47 @@ describe('SalesView — search results act on the sale (T3b)', () => {
     wrapper.unmount()
   })
 
+  it('«Vender ahora»: if the new tab cannot be created, adds nothing to the sale with content', async () => {
+    activeTabId.value = 'sale-b'
+    openNewTab.mockRejectedValue({ response: { data: { message: 'Límite de ventas abiertas' } } })
+    requestSaleWithProduct({ productId: 'p-7', variantId: null })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(openNewTab).toHaveBeenCalledTimes(1)
+    expect(addToast).toHaveBeenCalledWith(
+      expect.objectContaining({ description: 'Límite de ventas abiertas', color: 'error' }),
+    )
+    expect(addItem).not.toHaveBeenCalled()
+    expect(activeTabId.value).toBe('sale-b')
+    wrapper.unmount()
+  })
+
+  it('«Vender ahora»: a create that resolves without switching to a new tab adds nothing', async () => {
+    activeTabId.value = 'sale-b'
+    openNewTab.mockResolvedValue(undefined)
+    requestSaleWithProduct({ productId: 'p-7', variantId: null })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(openNewTab).toHaveBeenCalledTimes(1)
+    expect(addItem).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('«Vender ahora»: an open sale with only a delivery method is not reused (same rule as closing a tab)', async () => {
+    drafts.value = [draft('sale-a', '2026-12-03T10:00:00Z', { deliveryMethod: 'OWN_ROUTE' })]
+    openNewTab.mockImplementation(async () => {
+      drafts.value = [...drafts.value, draft('sale-c', '2026-12-03T12:00:00Z')]
+      activeTabId.value = 'sale-c'
+    })
+    requestSaleWithProduct({ productId: 'p-7', variantId: null })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(openNewTab).toHaveBeenCalledTimes(1)
+    expect(addItem).toHaveBeenCalledWith('p-7', null, 1)
+    expect(activeTabId.value).toBe('sale-c')
+    wrapper.unmount()
+  })
+
   it('«Vender ahora» reuses the empty sale that is already open', async () => {
     requestSaleWithProduct({ productId: 'p-7', variantId: 'v-1' })
     const wrapper = mountView()

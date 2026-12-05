@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { effectScope, nextTick, ref, shallowRef, type EffectScope } from 'vue'
+import { effectScope, nextTick, ref, shallowRef, watch, type EffectScope } from 'vue'
 import type { CanAccess } from '@/app/navigation/navigation.access'
 import type { PermissionTuple } from '@/app/navigation/navigation.types'
 import { useGlobalSearch, type UseGlobalSearchOptions } from '../composables/useGlobalSearch'
@@ -282,6 +282,15 @@ describe('remote adapter', () => {
     expect(withShipments.searchRemote).toHaveBeenLastCalledWith('45', ['sales', 'orders', 'shipments'], expect.anything())
   })
 
+  it('never asks for guías without read:Sale: a shipment row opens its sale (/pos/ventas/:id)', async () => {
+    const remote = fakeRemote(async () => ({ groups: [], exact: null }))
+    const { search } = setup({ remote, canAccess: canWith(['read', 'Quotation'], ['read', 'Shipment']) })
+    search.query.value = '#45'
+    await nextTick()
+    await vi.runAllTimersAsync()
+    expect(remote.searchRemote).toHaveBeenLastCalledWith('45', ['quotations'], expect.anything())
+  })
+
   it('shows the error state and retries', async () => {
     let fail = true
     const remote = fakeRemote(async () => {
@@ -322,6 +331,21 @@ describe('live result count', () => {
     const { search } = setup()
     search.query.value = 'caja'
     await nextTick()
+    await vi.runAllTimersAsync()
     expect(search.liveMessage.value).toBe('2 resultados: 1 acción, 1 página')
+  })
+
+  it('announces once per settled result set, not on every keystroke', async () => {
+    const { search } = setup()
+    const announced: string[] = []
+    scope.run(() => watch(search.liveMessage, (message) => announced.push(message)))
+    for (const text of ['c', 'ca', 'caj', 'caja']) {
+      search.query.value = text
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(50)
+    }
+    expect(announced).toEqual([])
+    await vi.runAllTimersAsync()
+    expect(announced).toEqual(['2 resultados: 1 acción, 1 página'])
   })
 })

@@ -53,6 +53,8 @@ export interface UseGlobalSearchOptions {
   sellNow?: ((productId: string, variantId: string | null) => void) | null
   debounceMs?: number
   minChars?: number
+  /** Quiet time before the live region speaks: once per settled result set (default 400 ms). */
+  liveDelayMs?: number
 }
 
 export type GlobalSearchStatus = 'ready' | 'loading' | 'error' | 'empty' | 'prompt' | 'unavailable' | 'forbidden'
@@ -131,10 +133,13 @@ function domIdOf(id: string): string {
 export function useGlobalSearch(options: UseGlobalSearchOptions) {
   const debounceMs = options.debounceMs ?? 150
   const minChars = options.minChars ?? 2
+  const liveDelayMs = options.liveDelayMs ?? 400
 
   const query = ref('')
   const scope = ref<GlobalSearchScope>('all')
   const activeId = ref<string | null>(null)
+  /** The user moved the selection with the keyboard since the current query was typed. */
+  let userMoved = false
 
   // ── Prefixes: «>» and «#» become a scope token; the field keeps the rest. ──
   watch(
@@ -225,6 +230,9 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
         if (id !== requestSeq) return
         remoteResponse.value = response
         remoteState.value = 'done'
+        // L7: the exact match is selected unless the user already chose a row with ↑/↓
+        // for this query (a pointer resting over the list does not count).
+        if (response?.exact && !userMoved) activeId.value = null
       })
       .catch(() => {
         if (id !== requestSeq) return
@@ -311,7 +319,7 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
     if (!options.recents) return
     const q = text.value
     // Privacy: a digits/separators-only query (a phone or a barcode) is never kept as a recent.
-    const digitsOnly = /^[\d\s()+.\-]+$/.test(q)
+    const digitsOnly = /^[\d\s()+.-]+$/.test(q)
     const searched = !!entry.remote && q.length >= minChars && !digitsOnly
     void (async () => {
       if (searched) await record({ kind: 'query', label: q })
@@ -469,8 +477,10 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
 
   watch([text, scope], () => {
     activeId.value = null
+    userMoved = false
   })
 
+  /** Pointer hover (and keyboard moves through {@link moveActive}). */
   function setActiveIndex(index: number) {
     const list = options$.value
     if (list.length === 0) return
@@ -478,9 +488,16 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
     activeId.value = list[wrapped]!.entry.id
   }
 
+  function moveActive(delta: 1 | -1) {
+    if (options$.value.length === 0) return
+    userMoved = true
+    setActiveIndex(activeIndex.value + delta)
+  }
+
   function jumpGroup(direction: 1 | -1) {
     const gs = groups.value
     if (gs.length === 0) return
+    userMoved = true
     const current = activeOption.value?.entry.id
     const at = Math.max(0, gs.findIndex((g) => g.options.some((o) => o.entry.id === current)))
     const next = gs[(at + direction + gs.length) % gs.length]!
@@ -502,6 +519,7 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
     query.value = ''
     scope.value = 'all'
     activeId.value = null
+    userMoved = false
   }
 
   function close() {
@@ -543,7 +561,7 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
       case 'ArrowDown':
       case 'ArrowUp':
         event.preventDefault()
-        setActiveIndex(activeIndex.value + (event.key === 'ArrowDown' ? 1 : -1))
+        moveActive(event.key === 'ArrowDown' ? 1 : -1)
         return
       case 'PageDown':
       case 'PageUp':
@@ -579,7 +597,7 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
     }
   }
 
-  const liveMessage = computed(() => {
+  const liveText = computed(() => {
     const st = publicStatus.value
     if (st === 'loading') return `Buscando ${joinSpanish(remoteScopes.value.map((r) => REMOTE_NOUNS[r]))}…`
     if (st === 'error') return ''
@@ -597,6 +615,22 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
     })
     return `${total} ${total === 1 ? 'resultado' : 'resultados'}: ${parts.join(', ')}`
   })
+
+  // The polite live region speaks once the results settle, not on every keystroke
+  // or intermediate state (each new text restarts the quiet time).
+  const announced = ref('')
+  let liveTimer: ReturnType<typeof setTimeout> | null = null
+  watch(liveText, (message) => {
+    if (liveTimer) clearTimeout(liveTimer)
+    liveTimer = setTimeout(() => {
+      liveTimer = null
+      announced.value = message
+    }, liveDelayMs)
+  })
+  onScopeDispose(() => {
+    if (liveTimer) clearTimeout(liveTimer)
+  })
+  const liveMessage = computed(() => announced.value)
 
   return {
     query,

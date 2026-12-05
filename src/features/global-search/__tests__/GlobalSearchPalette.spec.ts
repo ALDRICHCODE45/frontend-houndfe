@@ -143,7 +143,8 @@ describe('GlobalSearchPalette — accessible structure', () => {
   it('announces the count politely', async () => {
     await openPalette()
     await type('caja')
-    expect($('[role="status"]')?.textContent).toContain('2 resultados')
+    // Spoken once the results settle (debounced live region).
+    await vi.waitFor(() => expect($('[role="status"]')?.textContent).toContain('2 resultados'))
   })
 
   it('shows the footer key hints', async () => {

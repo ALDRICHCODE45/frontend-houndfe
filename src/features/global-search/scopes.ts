@@ -27,14 +27,21 @@ export const SCOPE_LABELS: Record<GlobalSearchScope, string> = {
   folios: 'Folios y guías',
 }
 
-/** Read permission of each server scope (handoff 47 §1; the same gates as the sidebar and routes). */
-export const REMOTE_READ: Record<RemoteSearchScope, PermissionTuple> = {
-  products: ['read', 'Product'],
-  customers: ['read', 'Customer'],
-  sales: ['read', 'Sale'],
-  orders: ['read', 'Sale'],
-  quotations: ['read', 'Quotation'],
-  shipments: ['read', 'Shipment'],
+/**
+ * Read permissions of each server scope, ALL required (handoff 47 §1; the same gates
+ * as the sidebar and routes). A shipment row opens its sale (/pos/ventas/:saleId),
+ * so guías also need read:Sale — never offer a row the user cannot open.
+ */
+export const REMOTE_READ: Record<RemoteSearchScope, readonly PermissionTuple[]> = {
+  products: [['read', 'Product']],
+  customers: [['read', 'Customer']],
+  sales: [['read', 'Sale']],
+  orders: [['read', 'Sale']],
+  quotations: [['read', 'Quotation']],
+  shipments: [
+    ['read', 'Shipment'],
+    ['read', 'Sale'],
+  ],
 }
 
 /** Server scopes each palette scope asks for (before the permission filter). */
@@ -56,7 +63,7 @@ export function isRemoteOnly(scope: GlobalSearchScope): boolean {
 }
 
 export function readableRemoteScopes(scope: GlobalSearchScope, canAccess: CanAccess): RemoteSearchScope[] {
-  return REMOTE_BY_SCOPE[scope].filter((remote) => canAccess(REMOTE_READ[remote]))
+  return REMOTE_BY_SCOPE[scope].filter((remote) => REMOTE_READ[remote].every((permission) => canAccess(permission)))
 }
 
 /** Registry page ids that cover a remote scope while it is not live (placeholder state). */

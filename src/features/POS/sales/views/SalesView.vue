@@ -843,14 +843,21 @@ function quoteClosingSale() {
   quotationDialogOpen.value = true
 }
 
-async function handleCreateTab() {
+/** Opens a new sale tab; resolves true only when it was created (a failure is toasted here). */
+async function createTab(): Promise<boolean> {
   try {
     await openNewTab()
+    return true
   } catch (error) {
     const err = error as AxiosError<DomainApiError>
     const message = err.response?.data?.message ?? 'No se pudo crear una nueva venta'
     toast.add({ title: 'Error', description: message, color: 'error' })
+    return false
   }
+}
+
+async function handleCreateTab() {
+  await createTab()
 }
 
 async function handleChargeDraft(
@@ -1456,7 +1463,13 @@ async function consumeSaleIntent() {
   consumingSaleIntent = true
   try {
     const draft = activeDraft.value
-    if (draft.items.length > 0 || draft.customer) await handleCreateTab()
+    if (hasSaleContent(draft)) {
+      // Add only to the tab that was really created and is now active; never to the
+      // sale that already had content (the failure toast is the only feedback).
+      const created = await createTab()
+      const active = activeDraft.value
+      if (!created || !active || active.id === draft.id) return
+    }
     await handleAddProduct(intent.productId, intent.variantId)
   } finally {
     consumingSaleIntent = false

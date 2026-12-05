@@ -171,6 +171,40 @@ describe('exact match (owner L7: show it and wait for Enter)', () => {
     expect(search.activeOption.value?.entry.group).toBe('exact')
   })
 
+  it('a pointer resting on a row while loading does not steal the exact match (only ↑/↓ count as moving)', async () => {
+    const { search } = setup({ remote: remoteWith(RESPONSE), debounceMs: 150 })
+    search.query.value = 'caja'
+    await nextTick()
+    search.setActiveIndex(search.options.value.findIndex((o) => o.entry.title === 'Caja'))
+    expect(search.activeOption.value?.entry.title).toBe('Caja')
+    await vi.runAllTimersAsync()
+    expect(search.activeOption.value?.entry.group).toBe('exact')
+  })
+
+  it('↑/↓ during loading keeps the user choice when the answer arrives', async () => {
+    const { search } = setup({ remote: remoteWith(RESPONSE), debounceMs: 150 })
+    search.query.value = 'caja'
+    await nextTick()
+    key(search, 'ArrowDown')
+    const chosen = search.activeOption.value?.entry.id
+    expect(chosen).toBeDefined()
+    await vi.runAllTimersAsync()
+    expect(search.activeOption.value?.entry.id).toBe(chosen)
+  })
+
+  it('a new query resets «moved»: its exact match is selected again', async () => {
+    const { search } = setup({ remote: remoteWith(RESPONSE), debounceMs: 150 })
+    search.query.value = 'caja'
+    await nextTick()
+    key(search, 'ArrowDown')
+    await vi.runAllTimersAsync()
+    expect(search.activeOption.value?.entry.group).not.toBe('exact')
+    search.query.value = 'caja 2'
+    await nextTick()
+    await vi.runAllTimersAsync()
+    expect(search.activeOption.value?.entry.group).toBe('exact')
+  })
+
   it('without update:Sale the exact product only opens (no add offered)', async () => {
     const canAccess = canWith(['read', 'Product'])
     const { search, context, navigate } = setup({ remote: remoteWith(RESPONSE), canAccess })
