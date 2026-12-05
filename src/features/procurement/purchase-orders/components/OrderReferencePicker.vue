@@ -3,6 +3,8 @@ import { computed } from 'vue'
 export interface OrderReferenceOption { id: string; label: string }
 const props = defineProps<{
   modelValue: OrderReferenceOption | null
+  // Accessible name of the trigger; reka would otherwise announce «Show popup».
+  label?: string
   items: OrderReferenceOption[]
   searchTerm: string
   placeholder: string
@@ -37,7 +39,7 @@ function select(id: string) {
 <template>
   <USelectMenu :model-value="modelValue?.id ?? (clearLabel ? CLEAR : undefined)" :search-term="searchTerm" :items="options"
     value-key="id" label-key="label" :ignore-filter="true" :loading="loading" :disabled="disabled"
-    :placeholder="placeholder" :search-input="{ placeholder: searchPlaceholder }" class="w-full min-w-0"
+    :aria-label="label" :placeholder="placeholder" :search-input="{ placeholder: searchPlaceholder }" class="w-full min-w-0"
     :ui="{ base: 'w-full min-w-0', value: 'truncate', placeholder: 'truncate', content: 'hf-theme hf-ui purchase-orders-portal' }"
     @update:model-value="select" @update:search-term="emit('update:searchTerm', $event)">
     <template #empty><span>{{ loading ? 'Buscando…' : 'No hay resultados para esta búsqueda.' }}</span></template>

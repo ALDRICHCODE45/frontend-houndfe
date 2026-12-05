@@ -7,9 +7,11 @@ import OrderIssueChecklist from '../OrderIssueChecklist.vue'
 import RowActionsMenu from '@/core/shared/components/RowActionsMenu.vue'
 import type { PurchaseOrder } from '../../interfaces/purchase-order.types'
 vi.mock('@/features/procurement/suppliers/composables/useSuppliers', () => ({ useSuppliers: () => ({ search: shallowRef(''), items: shallowRef([]), hasNext: shallowRef(false), hasPrevious: shallowRef(false), isFetching: shallowRef(false), error: shallowRef(null), next: vi.fn(), back: vi.fn(), refresh: vi.fn() }) }))
+// The picker page is read when an option is chosen, so a plain holder is enough for the product list.
+const catalog = vi.hoisted(() => ({ products: [] as unknown[] }))
 vi.mock('../../composables/usePurchaseOrderProducts', () => {
   const list = () => ({ search: shallowRef(''), items: shallowRef([]), hasNext: shallowRef(false), hasPrevious: shallowRef(false), isFetching: shallowRef(false), error: shallowRef(null), next: vi.fn(), back: vi.fn(), refresh: vi.fn() })
-  return { usePurchaseOrderProducts: list, usePurchaseOrderVariants: list }
+  return { usePurchaseOrderProducts: () => ({ ...list(), items: { get value() { return catalog.products } } }), usePurchaseOrderVariants: list }
 })
 const context = { userId: 'u', tenantId: 't', ready: true, canReadProduct: true, canReadSupplier: true }
 const stubs = { UIcon: true }
@@ -164,14 +166,33 @@ describe('lines section', () => {
     expect(wrapper.findAll('button').map(button => button.text())).toContain('Agregar renglón')
     wrapper.unmount()
   })
-  it('shows the saved subtotal only while the line is unchanged', async () => {
+  // COMPRAS-04: subtotals and the order total follow what is typed, before saving.
+  it('recomputes the line subtotal live as quantity and cost are typed, and reads a dash while one is missing or malformed', async () => {
     const wrapper = mountForm(saved)
     const subtotal = () => wrapper.findAll('[data-testid="line-subtotal"]')[0]!.text()
     expect(subtotal()).toBe('$9,366.00')
     await wrapper.get('button.order-line-toggle').trigger('click')
     await wrapper.get('[data-testid="line-quantity"]').setValue('13')
+    expect(subtotal()).toBe('$10,146.50')
+    await wrapper.get('[data-testid="line-amount"]').setValue('28.3333')
+    expect(subtotal()).toBe('$368.33')
+    await wrapper.get('[data-testid="line-amount"]').setValue('7,80')
     expect(subtotal()).toBe('—')
     wrapper.unmount()
+  })
+  it('shows the order total per tax basis and says which incomplete lines it leaves out', async () => {
+    const wrapper = mountForm(saved)
+    const totals = () => wrapper.get('[data-testid="order-totals"]').text()
+    expect(totals()).toContain('Total')
+    expect(totals()).toContain('$9,366.00 sin imp.')
+    expect(totals()).toContain('No incluye 1 renglón incompleto')
+    await wrapper.get('button.order-line-toggle').trigger('click')
+    await wrapper.get('[data-testid="line-quantity"]').setValue('10')
+    expect(totals()).toContain('$7,805.00 sin imp.')
+    wrapper.unmount()
+  })
+  it('has no total while the order has no lines', () => {
+    expect(mountForm().find('[data-testid="order-totals"]').exists()).toBe(false)
   })
   it('opens the lines with local errors when saving is refused', async () => {
     const wrapper = mountForm(saved)
@@ -225,6 +246,66 @@ describe('mobile form', () => {
     const wrapper = mountForm(saved)
     expect(wrapper.find('details.order-more').exists()).toBe(false)
     expect(wrapper.find('.order-grid').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
+
+describe('picking products', () => {
+  const peine = { id: 'peine', name: 'Peine Antipulgas Metálico', type: 'PRODUCT', unit: 'UNIDAD', hasVariants: false, useStock: true, currentCost: { amount: '31.00', taxBasis: 'EXCLUDES_TAX' } }
+  const pick = async (wrapper: ReturnType<typeof mountForm>, product: typeof peine) => {
+    catalog.products = [product]
+    const picker = wrapper.findAllComponents(OrderReferencePicker).find(item => item.props('placeholder') === 'Seleccionar producto')!
+    picker.vm.$emit('update:modelValue', { id: product.id, label: product.name })
+    await nextTick()
+  }
+  // D30 / COMPRAS-22
+  it('proposes the product current cost on a new line', async () => {
+    const wrapper = mountForm()
+    await wrapper.findAll('button').find(button => button.text() === 'Agregar renglón')!.trigger('click')
+    await pick(wrapper, peine)
+    expect((wrapper.get('[data-testid="line-amount"]').element as HTMLInputElement).value).toBe('31.00')
+    expect(wrapper.get('[data-testid="line-catalog-cost"]').text()).toContain('$31.00 sin imp.')
+    wrapper.unmount()
+  })
+  // COMPRAS-14
+  it('keeps the quantity when Cambiar producto picks a product whose unit admits it', async () => {
+    const wrapper = mountForm(saved)
+    wrapper.findAllComponents(RowActionsMenu)[1]!.vm.$emit('select', 'replace')
+    await nextTick()
+    await pick(wrapper, peine)
+    expect(wrapper.findAll('.order-line-qty')[1]!.text()).toBe('24 Unidad')
+    expect(wrapper.find('[data-testid="replace-notice"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+  it('says so when Cambiar producto had to clear a quantity the new unit does not admit', async () => {
+    const wrapper = mountForm({ ...saved, lines: [saved.lines[0]!, { ...saved.lines[1]!, orderedQuantity: '2.5' }] })
+    wrapper.findAllComponents(RowActionsMenu)[1]!.vm.$emit('select', 'replace')
+    await nextTick()
+    await pick(wrapper, peine)
+    expect(wrapper.get('[data-testid="replace-notice"]').text()).toBe('Se borró la cantidad del renglón 2 porque «Unidad» solo admite cantidades enteras.')
+    wrapper.unmount()
+  })
+})
+
+// COMPRAS-18
+describe('accessible names and help', () => {
+  it('names the supplier and product pickers in Spanish', async () => {
+    const wrapper = mountForm()
+    const labels = () => wrapper.findAllComponents(OrderReferencePicker).map(picker => picker.props('label'))
+    expect(labels()).toEqual(['Elegir proveedor'])
+    await wrapper.findAll('button').find(button => button.text() === 'Agregar renglón')!.trigger('click')
+    expect(labels()).toEqual(['Elegir proveedor', 'Elegir producto'])
+    wrapper.unmount()
+  })
+  // Text diet: no permanent help paragraph; an example placeholder and a description for assistive tech.
+  it('explains what the location detail and the note are for without a visible help paragraph', () => {
+    const wrapper = mountForm()
+    const location = wrapper.get('input[aria-describedby="order-location-help"]')
+    expect(location.attributes('placeholder')).toBe('Ej. Bodega 2')
+    expect(wrapper.get('#order-location-help').classes()).toContain('sr-only')
+    expect(wrapper.get('#order-location-help').text()).toBe('Dónde se recibe la mercancía dentro de la sucursal, por ejemplo «Bodega 2».')
+    expect(wrapper.get('textarea').attributes('aria-describedby')).toBe('order-note-help')
+    expect(wrapper.get('#order-note-help').text()).toBe('Para uso interno; ayuda a reconocer la orden en la lista.')
     wrapper.unmount()
   })
 })

@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import PurchaseOrderReadonly from '../PurchaseOrderReadonly.vue'
+import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import OrderIssueChecklist from '../OrderIssueChecklist.vue'
 import type { PurchaseOrder } from '../../interfaces/purchase-order.types'
 const confirmed: PurchaseOrder = {
@@ -23,39 +24,40 @@ describe('closed order read-only block', () => {
     expect(text).not.toContain('250.00 MXN')
     expect(wrapper.find('dl.order-readonly-details').text()).not.toContain('Estado')
   })
+  // COMPRAS-19: the record uses the header's short date format.
   it('names who closed the order and when, and never renders ids or the opaque token', () => {
     const wrapper = mount(PurchaseOrderReadonly, { props: { order: confirmed } })
-    expect(wrapper.text()).toContain(`Confirmada por Ana Pérez el ${new Date(confirmed.confirmedAt!).toLocaleString('es-MX')}`)
+    expect(wrapper.text()).toContain(`Confirmada por Ana Pérez el ${formatShortDateTime(confirmed.confirmedAt!)}`)
     for (const hidden of ['order-id-9f2', 'supplier-id-77', 'line-id-1', 'product-id-5', 'variant-id-6', 'tenant-id-3', 'opaque-token']) expect(wrapper.html()).not.toContain(hidden)
     const cancelled = mount(PurchaseOrderReadonly, { props: { order: { ...confirmed, status: 'CANCELLED', confirmedAt: null, confirmedBy: null, cancelledAt: '2026-11-04T09:00:00Z', cancelledBy: { displayName: 'Luis Gómez' } } } })
-    expect(cancelled.text()).toContain(`Cancelada por Luis Gómez el ${new Date('2026-11-04T09:00:00Z').toLocaleString('es-MX')}`)
+    expect(cancelled.text()).toContain(`Cancelada por Luis Gómez el ${formatShortDateTime('2026-11-04T09:00:00Z')}`)
     expect(cancelled.text()).not.toContain('Confirmada por')
   })
   it('keeps who confirmed a later cancelled order next to who cancelled it', () => {
     const both = mount(PurchaseOrderReadonly, { props: { order: { ...confirmed, status: 'CANCELLED', cancelledAt: '2026-11-04T09:00:00Z', cancelledBy: { displayName: 'Luis Gómez' } } } })
-    expect(both.text()).toContain(`Confirmada por Ana Pérez el ${new Date(confirmed.confirmedAt!).toLocaleString('es-MX')}`)
-    expect(both.text()).toContain(`Cancelada por Luis Gómez el ${new Date('2026-11-04T09:00:00Z').toLocaleString('es-MX')}`)
+    expect(both.text()).toContain(`Confirmada por Ana Pérez el ${formatShortDateTime(confirmed.confirmedAt!)}`)
+    expect(both.text()).toContain(`Cancelada por Luis Gómez el ${formatShortDateTime('2026-11-04T09:00:00Z')}`)
   })
   it('keeps readable fallbacks for missing optional data', () => {
     const wrapper = mount(PurchaseOrderReadonly, { props: { order: { ...confirmed, note: null, location: { detail: null }, locationSnapshot: { tenantId: 't', tenantName: 'Sucursal Centro', detail: null }, supplierDisplaySnapshot: null, lineDisplaySnapshots: [], lineSubtotals: [] } } })
     expect(wrapper.text()).toContain('Sin nota')
     expect(wrapper.text()).toContain('Sin producto')
   })
-  it('renders a missing subtotal of a never-confirmed cancelled order as a dash', () => {
-    const wrapper = mount(PurchaseOrderReadonly, { props: { order: { ...confirmed, status: 'CANCELLED', confirmedAt: null, confirmedBy: null, cancelledAt: '2026-11-04T09:00:00Z', cancelledBy: { displayName: 'Luis Gómez' }, lineSubtotals: [{ lineId: 'line-id-1', subtotal: null }] } } })
+  it('renders a missing subtotal of a cancelled order whose line has no cost as a dash', () => {
+    const wrapper = mount(PurchaseOrderReadonly, { props: { order: { ...confirmed, status: 'CANCELLED', confirmedAt: null, confirmedBy: null, cancelledAt: '2026-11-04T09:00:00Z', cancelledBy: { displayName: 'Luis Gómez' }, lines: [{ ...confirmed.lines[0]!, informedUnitCost: null }], lineSubtotals: [{ lineId: 'line-id-1', subtotal: null }] } } })
     expect(wrapper.get('[data-testid="line-subtotal"]').text()).toBe('—')
     expect(wrapper.text()).not.toContain('null')
   })
-  it('formats money as es-MX currency with two decimals in tabular right-aligned cells, the exact server value on hover', () => {
+  it('formats money as es-MX currency in tabular right-aligned cells: unit cost as captured, subtotal with two decimals', () => {
     const precise = { ...confirmed, lines: [{ ...confirmed.lines[0]!, informedUnitCost: { amount: '12.125', currency: 'MXN', unit: 'BOLSA', taxBasis: 'EXCLUDES_TAX' as const } }], lineSubtotals: [{ lineId: 'line-id-1', subtotal: { amount: '145.5', currency: 'MXN', taxBasis: 'EXCLUDES_TAX' as const } }] }
     const wrapper = mount(PurchaseOrderReadonly, { props: { order: precise } })
-    expect(wrapper.get('[data-testid="line-cost"]').text()).toBe('$12.13')
-    expect(wrapper.get('[data-testid="line-cost"]').attributes('title')).toBe('$12.125')
+    expect(wrapper.get('[data-testid="line-cost"]').text()).toBe('$12.125')
+    expect(wrapper.get('[data-testid="line-cost"]').attributes('title')).toBeUndefined()
     expect(wrapper.get('[data-testid="line-subtotal"]').text()).toBe('$145.50')
     expect(wrapper.get('[data-testid="line-subtotal"]').attributes('title')).toBeUndefined()
     for (const cell of ['line-cost', 'line-subtotal']) {
       expect(wrapper.get(`[data-testid="${cell}"]`).classes()).toContain('order-money')
-      expect(wrapper.get(`[data-testid="${cell}"]`).text()).toMatch(/^\$[\d,]+\.\d{2}$/)
+      expect(wrapper.get(`[data-testid="${cell}"]`).text()).toMatch(/^\$[\d,]+\.\d{2,4}$/)
     }
     const css = readFileSync('src/features/procurement/purchase-orders/styles/purchase-orders-visual.css', 'utf8')
     expect(css).toMatch(/\.order-money[^{]*\{[^}]*font-variant-numeric: tabular-nums/)
@@ -110,5 +112,32 @@ describe('draft shown read-only', () => {
   it('renders no checklist for a draft without issues', () => {
     const wrapper = mount(PurchaseOrderReadonly, { props: { order: { ...draft, validation: { issues: [] } } } })
     expect(wrapper.find('[data-testid="order-readonly-warnings"]').exists()).toBe(false)
+  })
+  it('tells a user without confirm permission that a ready draft is confirmed by someone else', () => {
+    const wrapper = mount(PurchaseOrderReadonly, { props: { order: { ...draft, validation: { issues: [] }, canConfirm: true }, canConfirm: false } })
+    expect(wrapper.get('[data-testid="order-readonly-warnings"]').text()).toContain('La confirma alguien con permiso para confirmar órdenes.')
+  })
+  // COMPRAS-04: the open order shows its total, not only the list.
+  it('shows the order total per tax basis under the lines', () => {
+    const two = { ...confirmed, lines: [...confirmed.lines, { ...confirmed.lines[0]!, lineId: 'line-id-2', orderedQuantity: '1' }],
+      lineDisplaySnapshots: [...confirmed.lineDisplaySnapshots, { ...confirmed.lineDisplaySnapshots[0]!, lineId: 'line-id-2' }],
+      lineSubtotals: [...confirmed.lineSubtotals, { lineId: 'line-id-2', subtotal: { amount: '250.00', currency: 'MXN', taxBasis: 'INCLUDES_TAX' as const } }] }
+    const wrapper = mount(PurchaseOrderReadonly, { props: { order: two } })
+    expect(wrapper.get('[data-testid="order-totals"]').text()).toContain('Total')
+    expect(wrapper.get('[data-testid="order-totals"]').text()).toContain('$3,250.00 con imp.')
+  })
+  // COMPRAS-03: the server drops the subtotals when a draft is cancelled; its frozen lines still carry them.
+  it('keeps the subtotal and total of a draft cancelled with null server subtotals', () => {
+    const cancelledDraft = { ...confirmed, status: 'CANCELLED' as const, confirmedAt: null, confirmedBy: null, cancelledAt: '2026-11-04T09:00:00Z', cancelledBy: { displayName: 'Luis Gómez' },
+      lineSubtotals: [{ lineId: 'line-id-1', subtotal: null }] }
+    const wrapper = mount(PurchaseOrderReadonly, { props: { order: cancelledDraft } })
+    expect(wrapper.get('[data-testid="line-subtotal"]').text()).toBe('$3,000.00')
+    expect(wrapper.get('[data-testid="order-totals"]').text()).toContain('$3,000.00 con imp.')
+  })
+  // COMPRAS-11
+  it('shows a four-decimal unit cost as captured', () => {
+    const exact = { ...confirmed, lines: [{ ...confirmed.lines[0]!, orderedQuantity: '3', informedUnitCost: { ...confirmed.lines[0]!.informedUnitCost!, amount: '28.3333' } }] }
+    const wrapper = mount(PurchaseOrderReadonly, { props: { order: exact } })
+    expect(wrapper.get('[data-testid="line-cost"]').text()).toBe('$28.3333')
   })
 })

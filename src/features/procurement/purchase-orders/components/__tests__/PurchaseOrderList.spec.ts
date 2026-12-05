@@ -121,15 +121,16 @@ describe('total cell', () => {
     expect(total(wrapper).text()).toBe('—')
     expect(total(wrapper).classes()).toContain('hf-figure')
   })
-  it('shows one total as a single amount without a basis label', () => {
+  it('shows one total as a single amount with its basis label', () => {
     const wrapper = mountList([{ ...row, totals: [{ amount: '1540.00', currency: 'MXN', taxBasis: 'EXCLUDES_TAX' }] }])
-    expect(total(wrapper).text()).toBe('$1,540.00')
+    // COMPRAS-12: a single basis is labelled too.
+    expect(total(wrapper).text()).toBe('$1,540.00 sin imp.')
     expect(total(wrapper).findAll('.order-total-entry')).toHaveLength(1)
-    expect(total(wrapper).find('.order-total-basis').exists()).toBe(false)
+    expect(total(wrapper).get('.order-total-basis').text()).toBe('sin imp.')
   })
   it('shows two decimals and the exact server amount in the title only where it was rounded', () => {
     const wrapper = mountList([{ ...row, totals: [{ amount: '128.125', currency: 'MXN', taxBasis: 'EXCLUDES_TAX' }] }])
-    expect(total(wrapper).text()).toBe('$128.13')
+    expect(total(wrapper).text()).toBe('$128.13 sin imp.')
     expect(total(wrapper).get('.order-total-entry').attributes('title')).toBe('$128.125')
     const exact = mountList([{ ...row, totals: [{ amount: '1540.00', currency: 'MXN', taxBasis: 'EXCLUDES_TAX' }] }])
     expect(total(exact).get('.order-total-entry').attributes('title')).toBeUndefined()
@@ -279,14 +280,14 @@ describe('totals row', () => {
     expect(count.label!(1)).toBe('1 orden')
     expect(count.label!(4)).toBe('4 órdenes')
   })
-  it('sums Total from the server decimals per tax basis', () => {
+  it('sums Total from the server decimals per tax basis, by status', () => {
     const sum = totalOf('total')!
     expect(sum.kind).toBe('custom')
     const orders = [
       { ...row, id: 'a', totals: [{ amount: '1000.50', currency: 'MXN' as const, taxBasis: 'INCLUDES_TAX' as const }] },
       { ...row, id: 'b', totals: [{ amount: '99.5', currency: 'MXN' as const, taxBasis: 'INCLUDES_TAX' as const }] },
     ]
-    expect(sum.compute!(orders)).toBe('$1,100.00')
+    expect(sum.compute!(orders)).toBe('Borradores: $1,100.00 con imp.')
   })
   it('adds nothing up in Renglones, Estado or Actualizada', () => {
     for (const id of ['status', 'lineCount', 'updatedAt', 'actions']) expect(totalOf(id)).toBeUndefined()

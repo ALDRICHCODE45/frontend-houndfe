@@ -1,6 +1,6 @@
 const messages: Record<string, string> = {
   SUPPLIER_REQUIRED: 'Selecciona un proveedor.',
-  SUPPLIER_ARCHIVED: 'El proveedor está archivado. Puedes conservarlo en este borrador.',
+  SUPPLIER_ARCHIVED: 'El proveedor está archivado. Para confirmar, elige un proveedor activo o pide a alguien con permiso que lo reactive.',
   LINES_REQUIRED: 'Agrega al menos un renglón para completar la orden.',
   PRODUCT_REQUIRED: 'Selecciona un producto.',
   VARIANT_REQUIRED: 'Selecciona una variante del producto.',

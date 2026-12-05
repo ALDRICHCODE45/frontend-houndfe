@@ -19,14 +19,14 @@ describe('order summary for the confirm and cancel dialogs', () => {
     const text = wrapper.text()
     for (const expected of ['Proveedor', 'Distribuidora del Norte', 'Ubicación', 'Sucursal Centro · Bodega 2', 'Renglones', '2']) expect(text).toContain(expected)
     const items = wrapper.findAll('li').map(item => item.text())
-    expect(items).toEqual(['Producto 1 · Variante 1 — 1.5 Kilogramo', 'Producto 2 — 2.5 Kilogramo'])
+    expect(items).toEqual(['Producto 1 · Variante 1 — 1.5 Kilogramo × $10.00 con imp. = $15.00', 'Producto 2 — 2.5 Kilogramo × $10.00 con imp. = $15.00'])
     expect(wrapper.element.tagName).toBe('DL')
     expect(text).not.toContain('y 0')
   })
   it('groups label/value pairs so supplier and location can share a row from md', () => {
     const wrapper = mount(PurchaseOrderSummary, { props: { order: orderWith(2) } })
     const groups = wrapper.findAll('dl > div.order-detail')
-    expect(groups.map(group => group.get('dt').text())).toEqual(['Proveedor', 'Ubicación', 'Renglones'])
+    expect(groups.map(group => group.get('dt').text())).toEqual(['Proveedor', 'Ubicación', 'Renglones', 'Total'])
     expect(groups[2]!.classes()).toContain('order-detail-wide')
     expect(groups[2]!.findAll('li')).toHaveLength(2)
   })
@@ -39,9 +39,8 @@ describe('order summary for the confirm and cancel dialogs', () => {
     expect(seven.text()).toContain('y 2 renglones más')
     expect(mount(PurchaseOrderSummary, { props: { order: orderWith(5) } }).text()).not.toContain('más')
   })
-  it('computes no totals and never renders ids or the opaque token', () => {
+  it('never renders ids or the opaque token', () => {
     const wrapper = mount(PurchaseOrderSummary, { props: { order: orderWith(3) } })
-    expect(wrapper.text()).not.toMatch(/\$|Total|Subtotal/)
     for (const hidden of ['order-id-9f2', 'supplier-id-77', 'line-id-1', 'product-id-1', 'variant-id-1', 'tenant-id-3', 'opaque-token']) expect(wrapper.html()).not.toContain(hidden)
   })
   it('keeps readable fallbacks for a missing supplier, product or detail', () => {
@@ -56,5 +55,18 @@ describe('order summary for the confirm and cancel dialogs', () => {
     const wrapper = mount(PurchaseOrderSummary, { props: { order: orderWith(0) } })
     expect(wrapper.find('li').exists()).toBe(false)
     expect(wrapper.text()).toContain('Sin renglones')
+  })
+  // COMPRAS-05: the dialog freezes costs, so it shows them and the order total.
+  it('shows the total of every line, not only the five listed, per tax basis', () => {
+    const wrapper = mount(PurchaseOrderSummary, { props: { order: orderWith(7) } })
+    expect(wrapper.get('[data-testid="order-totals"]').text()).toContain('$105.00 con imp.')
+  })
+  it('shows the unit cost as captured, up to four decimals, so quantity × cost adds up', () => {
+    const order = orderWith(1)
+    const exact = { ...order, lines: [{ ...order.lines[0]!, orderedQuantity: '3', informedUnitCost: { ...order.lines[0]!.informedUnitCost!, amount: '28.3333', taxBasis: 'EXCLUDES_TAX' as const } }],
+      lineSubtotals: [{ lineId: 'line-id-1', subtotal: { amount: '84.9999', currency: 'MXN', taxBasis: 'EXCLUDES_TAX' as const } }] }
+    const wrapper = mount(PurchaseOrderSummary, { props: { order: exact } })
+    expect(wrapper.get('li').text()).toContain('× $28.3333 sin imp. = $85.00')
+    expect(wrapper.get('[data-testid="order-totals"]').text()).toContain('$85.00 sin imp.')
   })
 })

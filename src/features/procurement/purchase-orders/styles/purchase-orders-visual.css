@@ -54,9 +54,9 @@
 
 /* ── Form: two columns for supplier and location, then the note; counters only near the limit ── */
 .purchase-orders-portal .order-form { display: grid; gap: 20px; min-width: 0; color: var(--hf-ink); }
-.purchase-orders-portal .order-section { display: grid; gap: 16px; min-width: 0; border: 0; padding: 0; }
+.purchase-orders-portal .order-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; margin: 0; border: 0; padding: 0; }
 .purchase-orders-portal .order-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }
-.purchase-orders-portal .order-more { border: 1px solid var(--hf-border); border-radius: 12px; background: var(--hf-surface); }
+.purchase-orders-portal .order-more { min-width: 0; border: 1px solid var(--hf-border); border-radius: 12px; background: var(--hf-surface); }
 .purchase-orders-portal .order-more > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--hf-control-height); padding: 0 12px; color: var(--hf-ink); font-weight: 600; list-style: none; cursor: pointer; }
 .purchase-orders-portal .order-more > summary::-webkit-details-marker { display: none; }
 .purchase-orders-portal .order-more-summary { flex: 1; min-width: 0; overflow: hidden; color: var(--hf-muted); font-size: 13px; font-weight: 400; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
@@ -70,6 +70,7 @@
 .purchase-orders-portal .order-field > * { min-width: 0; }
 .purchase-orders-portal .order-field :where(input, textarea) { width: 100%; min-width: 0; min-height: 44px; border: 1px solid var(--hf-border); border-radius: 6px; padding: 8px 12px; background: var(--hf-field); color: var(--hf-ink); font: inherit; font-weight: 400; }
 .purchase-orders-portal .order-field :where(input, textarea):hover:not(:disabled, :focus-visible, [aria-invalid='true']) { border-color: var(--hf-field-border); }
+.purchase-orders-portal .order-hint { color: var(--hf-muted); font-size: 12px; font-weight: 400; }
 .purchase-orders-portal .order-counter { justify-self: end; color: var(--hf-warning); font-size: 12px; font-weight: 600; }
 .purchase-orders-portal .order-counter.is-limit { color: var(--hf-danger); }
 .purchase-orders-portal .order-empty { color: var(--hf-muted); font-size: 13px; }
@@ -101,6 +102,16 @@
 .purchase-orders-portal .order-edit-grid { display: grid; grid-template-columns: 1fr 1.2fr 1.4fr auto; align-items: end; gap: 12px; }
 .purchase-orders-portal .order-edit-wide { grid-column: 1 / -1; }
 .purchase-orders-portal .order-line-edit [aria-invalid='true'] { border-color: var(--hf-danger); box-shadow: 0 0 0 1px var(--hf-danger); }
+
+/* Order total under the lines: one labelled amount per tax basis, right-aligned with the Subtotal column. */
+.purchase-orders-portal .order-totals { display: flex; justify-content: flex-end; align-items: baseline; gap: 12px; padding: 0 16px; font-size: 14px; }
+.purchase-orders-portal .order-totals-label { color: var(--hf-muted); font-weight: 600; }
+.purchase-orders-portal .order-totals-values { display: grid; justify-items: end; gap: 2px; }
+.purchase-orders-portal .order-totals-entry { color: var(--hf-heading); font-weight: 700; white-space: nowrap; }
+.purchase-orders-portal .order-totals-entry small { color: var(--hf-muted); font-size: 12px; font-weight: 400; }
+.purchase-orders-portal .order-totals-missing { color: var(--hf-muted); font-size: 12px; }
+.purchase-orders-portal .order-summary .order-totals { justify-content: flex-start; padding: 0; }
+.purchase-orders-portal .order-summary .order-totals-values { justify-items: start; }
 
 /* ── Footer: save state on the left, the secondary save on the right; mobile gets a bar pinned to the bottom ── */
 .purchase-orders-portal .order-footer { display: flex; flex: none; align-items: center; gap: 12px; padding: 12px 24px; border-top: 1px solid var(--hf-border); background: var(--hf-surface); }
@@ -150,4 +161,7 @@
   .purchase-orders-portal .order-edit-grid > :nth-child(3), .purchase-orders-portal .order-edit-grid > :nth-child(4):not(.order-edit-done) { grid-column: 1 / -1; }
   .purchase-orders-portal .order-edit-done { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
 }
+/* Totals row: the Total reads one line per status (Confirmadas / Borradores / canceladas) and wraps, never «…». */
+.purchase-orders-page .hf-data-table tfoot.hf-table-totals th[data-slot='th']:has([data-testid='table-total-total']) { white-space: normal; overflow: visible; text-overflow: clip; height: auto; padding-block: 6px; }
+.purchase-orders-page [data-testid='table-total-total'] { display: block; white-space: pre-line; line-height: 1.4; }
 .purchase-orders-page .hf-toolbar :where(button, input, [data-slot='root']):not([role='switch'], [role='checkbox']) { min-height: var(--hf-control-height); }

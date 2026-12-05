@@ -23,13 +23,13 @@ vi.mock('../../composables/usePurchaseOrders', async () => {
   state.search = shallowRef('')
   return { usePurchaseOrders: () => ({ search: state.search, status: state.status, items: shallowRef([]), hasNext: shallowRef(false), hasPrevious: shallowRef(false), next: vi.fn(), back: vi.fn(), refresh: vi.fn(), isLoading: shallowRef(false), isFetching: shallowRef(false), error: shallowRef(null) }) }
 })
-const workspace = vi.hoisted(() => ({ selected: null as unknown, open: null as unknown, transition: null as unknown, canConfirm: null as unknown, canCancel: null as unknown, message: null as unknown, dirty: null as unknown, requestTransition: null as unknown, confirmTransition: null as unknown, retry: null as unknown, uncertain: null as unknown, show: null as unknown, showThenTransition: null as unknown, requestDelete: null as unknown, close: null as unknown }))
+const workspace = vi.hoisted(() => ({ selected: null as unknown, open: null as unknown, transition: null as unknown, canConfirm: null as unknown, canCancel: null as unknown, message: null as unknown, dirty: null as unknown, requestTransition: null as unknown, confirmTransition: null as unknown, retry: null as unknown, uncertain: null as unknown, show: null as unknown, showThenTransition: null as unknown, requestDelete: null as unknown, close: null as unknown, deleteTarget: null as unknown }))
 vi.mock('../../composables/usePurchaseOrderWorkspace', async () => {
   const { shallowRef, computed } = await import('vue')
   workspace.selected = shallowRef(null); workspace.open = shallowRef(false); workspace.transition = shallowRef(null); workspace.canConfirm = shallowRef(false); workspace.canCancel = shallowRef(false)
-  workspace.message = shallowRef(''); workspace.dirty = shallowRef(false); workspace.uncertain = shallowRef(false)
+  workspace.message = shallowRef(''); workspace.dirty = shallowRef(false); workspace.uncertain = shallowRef(false); workspace.deleteTarget = shallowRef(null)
   workspace.requestTransition = vi.fn(); workspace.confirmTransition = vi.fn(); workspace.retry = vi.fn(); workspace.show = vi.fn(); workspace.showThenTransition = vi.fn(); workspace.requestDelete = vi.fn(); workspace.close = vi.fn()
-  return { usePurchaseOrderWorkspace: () => ({ commands: { isPending: shallowRef(false), hasUncertainResult: workspace.uncertain }, selected: workspace.selected, open: workspace.open, editorOpen: workspace.open, deleteOpen: shallowRef(false), dirty: workspace.dirty, formKey: shallowRef(0), detailLoading: shallowRef(false), detailError: shallowRef(''), deleteTarget: shallowRef(null), notice: shallowRef(''), locked: shallowRef(false), message: workspace.message, conflict: shallowRef(false), deleteRejected: shallowRef(false), canSave: shallowRef(true), transition: workspace.transition, transitionOpen: computed(() => workspace.transition !== null && (workspace.transition as { value: unknown }).value !== null), transitionRejected: shallowRef(false), canConfirm: workspace.canConfirm, canCancel: workspace.canCancel, requestTransition: workspace.requestTransition, confirmTransition: workspace.confirmTransition, retry: workspace.retry, show: workspace.show, showThenTransition: workspace.showThenTransition, requestDelete: workspace.requestDelete, create: vi.fn(), close: workspace.close, restoreInvoker: vi.fn(), restoreTransitionInvoker: vi.fn() }), ORDER_LEAVE_COPY: { description: 'Tienes cambios sin guardar en el borrador de la orden.' } }
+  return { usePurchaseOrderWorkspace: () => ({ commands: { isPending: shallowRef(false), hasUncertainResult: workspace.uncertain }, selected: workspace.selected, open: workspace.open, editorOpen: workspace.open, deleteOpen: computed(() => (workspace.deleteTarget as { value: unknown }).value !== null), dirty: workspace.dirty, formKey: shallowRef(0), detailLoading: shallowRef(false), detailError: shallowRef(''), deleteTarget: workspace.deleteTarget, notice: shallowRef(''), locked: shallowRef(false), message: workspace.message, conflict: shallowRef(false), deleteRejected: shallowRef(false), canSave: shallowRef(true), transition: workspace.transition, transitionOpen: computed(() => workspace.transition !== null && (workspace.transition as { value: unknown }).value !== null), transitionRejected: shallowRef(false), canConfirm: workspace.canConfirm, canCancel: workspace.canCancel, requestTransition: workspace.requestTransition, confirmTransition: workspace.confirmTransition, retry: workspace.retry, show: workspace.show, showThenTransition: workspace.showThenTransition, requestDelete: workspace.requestDelete, create: vi.fn(), close: workspace.close, restoreInvoker: vi.fn(), restoreTransitionInvoker: vi.fn() }), ORDER_LEAVE_COPY: { description: 'Tienes cambios sin guardar en el borrador de la orden.' } }
 })
 const set = (name: keyof typeof workspace, value: unknown) => { (workspace[name] as { value: unknown }).value = value }
 const order: PurchaseOrder = {
@@ -49,7 +49,7 @@ const stubs = {
 const mountView = () => mount(PurchaseOrderView, { global: { stubs }, attachTo: document.body })
 beforeEach(() => {
   grants.clear(); grants.add('read:ProcurementPurchaseOrder')
-  set('selected', null); set('open', false); set('transition', null); set('canConfirm', false); set('canCancel', false); set('message', ''); set('dirty', false); set('uncertain', false)
+  set('selected', null); set('open', false); set('transition', null); set('canConfirm', false); set('canCancel', false); set('message', ''); set('dirty', false); set('uncertain', false); set('deleteTarget', null)
   state.status.value = undefined; state.search.value = ''; viewport.mobile.value = false
   for (const name of ['show', 'showThenTransition', 'requestDelete', 'close'] as const) vi.mocked(workspace[name] as ReturnType<typeof vi.fn>).mockClear()
   vi.mocked(workspace.requestTransition as ReturnType<typeof vi.fn>).mockClear(); vi.mocked(workspace.confirmTransition as ReturnType<typeof vi.fn>).mockClear()
@@ -265,7 +265,7 @@ describe('order editor by status', () => {
 const lineOf = (n: number) => ({ lineId: `line-id-${n}`, productId: `product-id-${n}`, variantId: null, orderedQuantity: `${n}`, informedUnitCost: { amount: '10', currency: 'MXN', unit: 'BOLSA', taxBasis: 'INCLUDES_TAX' as const } })
 const summarized = { ...order, lines: [1, 2, 3, 4, 5, 6, 7].map(lineOf), lineDisplaySnapshots: [1, 2, 3, 4, 5, 6, 7].map(n => ({ lineId: `line-id-${n}`, productName: `Producto ${n}`, variantName: null, unit: 'BOLSA' })) }
 describe('transition dialogs show an order summary', () => {
-  it.each([['confirm', 'DRAFT'], ['cancel', 'CONFIRMED']] as const)('%s lists supplier, location, line count and the first five lines without totals', (kind, status) => {
+  it.each([['confirm', 'DRAFT'], ['cancel', 'CONFIRMED']] as const)('%s lists supplier, location, line count, the first five lines with their costs and the total', (kind, status) => {
     grants.add('create:ProcurementOrderConfirmation'); grants.add('create:ProcurementOrderCancellation')
     set('selected', { ...summarized, status }); set('open', true); set('transition', kind)
     const wrapper = mountView()
@@ -273,7 +273,9 @@ describe('transition dialogs show an order summary', () => {
     const summary = modal.get('[data-testid="order-summary"]')
     for (const expected of ['Distribuidora del Norte', 'Sucursal Centro', '7', 'Producto 1 — 1 Bolsa', 'Producto 5 — 5 Bolsa', 'y 2 renglones más']) expect(summary.text()).toContain(expected)
     expect(summary.text()).not.toContain('Producto 6')
-    expect(modal.text()).not.toMatch(/\$|Total/)
+    // COMPRAS-05: the costs being frozen and the total are in the dialog.
+    expect(summary.text()).toContain('× $10.00 con imp.')
+    expect(summary.find('[data-testid="order-totals"]').exists()).toBe(true)
     expect(modal.find('[data-testid="confirm-transition"]').exists()).toBe(true)
     expect(modal.find('[data-testid="cancel-transition"]').exists()).toBe(true)
     wrapper.unmount()
@@ -458,6 +460,30 @@ describe('leaving with unsaved changes', () => {
     await router.push('/away')
     expect(router.currentRoute.value.path).toBe('/away')
     expect(ask).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+})
+
+// COMPRAS-08: cancelling keeps the order in the history; discarding deletes it. The dialogs say which is which.
+describe('cancel versus discard', () => {
+  it('says a cancelled order stays in the history as cancelled', () => {
+    grants.add('create:ProcurementOrderCancellation')
+    set('selected', { ...order, status: 'CONFIRMED', canConfirm: false }); set('open', true); set('transition', 'cancel')
+    const wrapper = mountView()
+    expect(wrapper.get('aside').text()).toContain('quedará en el historial como cancelada')
+    wrapper.unmount()
+  })
+  it('identifies the draft to discard, points at Cancelar orden… to keep it, and backs out with Volver, never Cancelar', () => {
+    grants.add('delete:ProcurementPurchaseOrder')
+    set('deleteTarget', { id: 'o', version: 1, supplierDisplaySnapshot: null, note: 'Audit Orden 7\nsegunda línea', lineCount: 2 })
+    const wrapper = mountView()
+    const modal = wrapper.get('aside')
+    expect(modal.text()).toContain('no quedará en el historial')
+    expect(modal.text()).toContain('«Cancelar orden…»')
+    expect(modal.text()).toContain('Sin proveedor · Audit Orden 7 · 2 renglones')
+    const buttons = modal.findAll('button').map(button => button.text())
+    expect(buttons).toContain('Volver')
+    expect(buttons).not.toContain('Cancelar')
     wrapper.unmount()
   })
 })

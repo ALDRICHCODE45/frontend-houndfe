@@ -6,7 +6,7 @@ import { usePurchaseOrder, type PurchaseOrderReadContext } from './usePurchaseOr
 import type { OrderInput, PurchaseOrder, PurchaseOrderSummary } from '../interfaces/purchase-order.types'
 import { commandMessage } from '../utils/order-diagnostics'
 // What a discard needs from an order: the list rows and the open order both fit.
-export type DiscardTarget = Pick<PurchaseOrderSummary, 'id' | 'version' | 'supplierDisplaySnapshot'>
+export type DiscardTarget = Pick<PurchaseOrderSummary, 'id' | 'version' | 'supplierDisplaySnapshot'> & { note?: string | null; lineCount?: number; lines?: readonly unknown[] }
 /** What «salir sin guardar» says for an order, both closing the editor and leaving the page. */
 export const ORDER_LEAVE_COPY = { description: 'Tienes cambios sin guardar en el borrador de la orden.' }
 export interface OrderWorkspaceContext extends PurchaseOrderCommandContext, PurchaseOrderReadContext { canReadProduct: boolean; canReadSupplier: boolean }

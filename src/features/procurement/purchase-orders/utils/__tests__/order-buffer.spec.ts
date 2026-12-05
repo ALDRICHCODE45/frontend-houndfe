@@ -62,4 +62,22 @@ describe('draft editor buffer', () => {
     buffer.lines[0]!.amount = '70,55'
     expect(bufferErrors(buffer)).toEqual([{ path: '/lines/0/informedUnitCost/amount', message: 'Escribe el importe sin comas; usa punto para los decimales (hasta cuatro).' }])
   })
+  // D30 / COMPRAS-22
+  it('proposes the product current cost on a new line, with its tax basis, and remembers it as the catalog reference', () => {
+    const line = replaceLineProduct({ ...product, currentCost: { amount: '72.00', taxBasis: 'EXCLUDES_TAX' } })
+    expect(line).toMatchObject({ amount: '72.00', taxBasis: 'EXCLUDES_TAX', catalogCost: { amount: '72.00', taxBasis: 'EXCLUDES_TAX' } })
+    expect(replaceLineProduct(product)).toMatchObject({ amount: '', taxBasis: '', catalogCost: null })
+  })
+  // COMPRAS-14
+  it('keeps the quantity and a typed cost when the product changes, if the quantity fits the new unit', () => {
+    const previous = { ...replaceLineProduct(null), quantity: '4', amount: '30', taxBasis: 'INCLUDES_TAX' as const }
+    const replaced = replaceLineProduct({ ...product, unit: 'UNIDAD', currentCost: { amount: '31.00', taxBasis: 'EXCLUDES_TAX' } }, previous)
+    expect(replaced).toMatchObject({ quantity: '4', amount: '30', taxBasis: 'INCLUDES_TAX', catalogCost: { amount: '31.00', taxBasis: 'EXCLUDES_TAX' } })
+    expect(replaced.lineId).not.toBe(previous.lineId)
+  })
+  it('drops a quantity that does not fit the new unit', () => {
+    const previous = { ...replaceLineProduct(null), quantity: '1.5' }
+    expect(replaceLineProduct({ ...product, unit: 'UNIDAD' }, previous).quantity).toBe('')
+    expect(replaceLineProduct({ ...product, unit: 'KILOGRAMO' }, previous).quantity).toBe('1.5')
+  })
 })
