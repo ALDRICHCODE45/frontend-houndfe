@@ -13,6 +13,7 @@ import { browserRouterErrorDeps, handleRouterError } from '@/app/router/chunkErr
 import { ability } from '@/features/auth/authorization/ability'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { onSessionExpired } from '@/features/auth/services/session-events'
+import { handleSessionExpired } from '@/app/composables/useSessionExpiry'
 import App from './App.vue'
 
 // ── Coco dark-first default ───────────────────────────────────────────────────
@@ -77,21 +78,8 @@ if (isRealtimeEnabled()) {
   })
 }
 
-onSessionExpired(() => {
-  const currentRoute = router.currentRoute.value
-  const isOnLogin = currentRoute.path === '/login'
-  const isOnPublicCatalog =
-    currentRoute.name === 'public-catalog' || currentRoute.name === 'public-catalog-product'
-  const redirectTarget = isOnLogin ? undefined : currentRoute.fullPath
-
-  authStore.clearSession()
-
-  if (!isOnLogin && !isOnPublicCatalog) {
-    void router.replace(
-      redirectTarget ? { path: '/login', query: { redirect: redirectTarget } } : { path: '/login' },
-    )
-  }
-})
+// AUTH-RRHH-16/-22: plain /login with the reason; logout echoes never claim an expiry.
+onSessionExpired(() => handleSessionExpired({ router, authStore }))
 
 void router.isReady().then(() => {
   app.mount('#app')

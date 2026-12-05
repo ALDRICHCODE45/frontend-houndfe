@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 export interface ConfirmModalItem {
   id: string
   title: string
@@ -17,7 +19,7 @@ const props = withDefaults(
     /**
      * Optional list of items to confirm against (e.g. promotions to delete).
      * When provided AND non-empty, the modal renders a scrollable ordered
-     * list of titles INSTEAD of the description paragraph. The description
+     * list of titles INSTEAD of the visible description. The description
      * stays REQUIRED so the 26 existing callers stay green with ZERO changes.
      */
     items?: ConfirmModalItem[]
@@ -36,6 +38,8 @@ const props = withDefaults(
     items: undefined,
   },
 )
+
+const hasItems = computed(() => !!props.items && props.items.length > 0)
 
 const emit = defineEmits<{
   (event: 'update:open', value: boolean): void
@@ -62,16 +66,18 @@ function handleCancel() {
     :ui="props.ui"
     @update:open="emit('update:open', $event)"
   >
+    <!--
+      CLIENTES-12 / COT-19 / ENVIOS-21: the description exists once. Without items it
+      is the visible dialog description (aria-describedby points at it); with items
+      the list is the visible body and the description stays for screen readers.
+    -->
     <template #description>
-      <span class="sr-only">{{ props.description }}</span>
+      <span v-if="hasItems" class="sr-only">{{ props.description }}</span>
+      <span v-else data-testid="confirm-description">{{ props.description }}</span>
     </template>
 
-    <template #body>
-      <ul
-        v-if="props.items && props.items.length > 0"
-        class="max-h-60 overflow-y-auto"
-        data-testid="confirm-items-list"
-      >
+    <template v-if="hasItems" #body>
+      <ul class="max-h-60 overflow-y-auto" data-testid="confirm-items-list">
         <li
           v-for="item in props.items"
           :key="item.id"
@@ -88,9 +94,6 @@ function handleCancel() {
           </span>
         </li>
       </ul>
-      <p v-else class="text-sm text-muted" data-testid="confirm-description">
-        {{ props.description }}
-      </p>
     </template>
 
     <template #footer>

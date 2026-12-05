@@ -453,10 +453,12 @@ describe('«Columnas» button', () => {
     none.unmount()
     const one = mountTable({ columnVisibility: { seller: false } })
     expect(columnsButton(one).attributes('aria-label')).toBe('Columnas · 1 oculta')
+    // CLIENTES-17: the visible badge says what it counts.
+    expect(one.get('[data-testid="toolbar-columns-badge"]').text()).toBe('1 oculta')
     one.unmount()
     const two = mountTable({ columnVisibility: { seller: false, status: false } })
     expect(columnsButton(two).attributes('aria-label')).toBe('Columnas · 2 ocultas')
-    expect(two.get('[data-testid="toolbar-columns-badge"]').text()).toBe('2')
+    expect(two.get('[data-testid="toolbar-columns-badge"]').text()).toBe('2 ocultas')
     two.unmount()
   })
 })

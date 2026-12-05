@@ -944,3 +944,11 @@ button.hf-shell-tenant:focus-visible {
     min-height: var(--shell-row-tall);
   }
 }
+
+/* AUTH-RRHH-20: the main landmark around the routed content. `display: contents`
+   keeps the routed screens as the body's flex children (padding, gap, `h-full`,
+   the flush sale panes and the body scroll are untouched) while the element stays
+   a `main` region in the accessibility tree (current Chromium, Firefox, Safari). */
+.hf-shell-main {
+  display: contents;
+}

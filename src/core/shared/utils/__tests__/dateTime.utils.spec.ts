@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { formatShortDateTime } from '../dateTime.utils'
 
 const now = new Date('2026-11-03T21:00:00Z')
@@ -35,5 +35,19 @@ describe('formatShortDateTime', () => {
 
   it.each([null, undefined, '', 'not-a-date'])('returns an em dash for %j', value => {
     expect(formatShortDateTime(value, utc)).toBe('—')
+  })
+
+  describe('without an explicit zone', () => {
+    const runtimeZone = process.env.TZ
+    afterEach(() => {
+      if (runtimeZone === undefined) delete process.env.TZ
+      else process.env.TZ = runtimeZone
+    })
+
+    it('shows Mexico City time whatever the browser zone is', () => {
+      process.env.TZ = 'Asia/Tokyo'
+      // 2026-11-04T02:43Z is 3 nov 20:43 in Mexico City (4 nov 11:43 in Tokyo).
+      expect(formatShortDateTime('2026-11-04T02:43:00Z', { now })).toBe('3 nov, 20:43')
+    })
   })
 })

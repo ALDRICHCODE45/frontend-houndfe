@@ -135,6 +135,9 @@ function navigationFor(collapsed: boolean): NavigationMenuItem[] {
     return {
       ...item,
       class: childActive || selfActive ? 'hf-shell-nav-active' : item.class,
+      // ROLES-20: the group that holds the current screen starts open; the
+      // others stay closed (S6). Read only when the menu mounts.
+      defaultOpen: item.defaultOpen || childActive,
       children: children.map((child) => ({
         ...child,
         class: child.to === activeChildTo ? 'hf-shell-nav-active' : child.class,
@@ -388,8 +391,11 @@ defineShortcuts(
         </UDashboardNavbar>
       </template>
 
+      <!-- AUTH-RRHH-20: the one main landmark of the app, around the routed content only. -->
       <template #body>
-        <slot />
+        <main id="contenido-principal" class="hf-shell-main">
+          <slot />
+        </main>
       </template>
     </UDashboardPanel>
 
