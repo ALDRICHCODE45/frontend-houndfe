@@ -140,6 +140,35 @@ export function cashErrorInfo(error: unknown, fallback = CASH_GENERIC_ERROR): Ca
   return { code, message: normalized.message }
 }
 
+/**
+ * Verification copy (audit wave 1). The discrepancy rule names WHO has to act:
+ * stage DECLARATION is the cashier's missing note (CAJA-02), stage VERIFICATION
+ * is the verifier's own recount differing from the declaration (CAJA-03). An
+ * already verified session is not a retry case (CAJA-01).
+ */
+export function cashVerifyErrorInfo(error: unknown, cashierName: string | null): CashErrorInfo {
+  const info = cashErrorInfo(error, 'No se pudo enviar la verificación.')
+  if (info.code === 'CASH_DISCREPANCY_NOTES_REQUIRED') {
+    const stage = errorDetails(error).stage
+    if (stage === 'VERIFICATION') {
+      return {
+        code: info.code,
+        message:
+          'Tu recuento no coincide con lo declarado: agrega una nota que explique la diferencia y envía otra vez.',
+      }
+    }
+    const who = cashierName?.trim() || 'La persona que declaró'
+    return {
+      code: info.code,
+      message: `Falta la nota de la declaración: ${who} debe agregarla en «Declarar a ciegas → Agregar nota». Cuando la agregue, envía tu recuento otra vez.`,
+    }
+  }
+  if (info.code === 'CASH_ALREADY_VERIFIED') {
+    return { code: info.code, message: 'Esta sesión ya fue verificada; se muestra la verificación registrada.' }
+  }
+  return info
+}
+
 /** The session that keeps a register from opening, as far as the body says. */
 export interface CashUnreleasedSessionRef {
   registerId: string | null

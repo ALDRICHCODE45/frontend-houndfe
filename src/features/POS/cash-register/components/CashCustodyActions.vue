@@ -30,6 +30,8 @@ const props = withDefaults(
     pendingReceiveCount?: number
     /** The submitted declaration's counted cash, for the allocation hint. */
     countedCashCents?: number | null
+    /** Cash already declared in this session's handovers (CAJA-05). */
+    allocatedCents?: number
     /** Recipients per kind from `GET /cash-handovers/recipients`. */
     recipients?: Partial<Record<CashHandoverKind, CashHandoverRecipient[]>>
     recipientsLoading?: Partial<Record<CashHandoverKind, boolean>>
@@ -50,6 +52,7 @@ const props = withDefaults(
     drawerReleased: false,
     pendingReceiveCount: 0,
     countedCashCents: null,
+    allocatedCents: 0,
     recipients: () => ({}),
     recipientsLoading: () => ({}),
     recipientsError: () => ({}),
@@ -116,12 +119,17 @@ const selfWithdrawal = computed(
     recipientUserId.value === props.currentUserId,
 )
 
+/** CAJA-05: what is still to allocate, never below zero. */
+const availableCents = computed<number | null>(() =>
+  props.countedCashCents === null
+    ? null
+    : Math.max(0, props.countedCashCents - (props.allocatedCents ?? 0)),
+)
+
+/** The amount as typed (pesos, > 0, ≤ 2 decimals), before the availability rule. */
 const parsedAmount = computed<number | null>(() => {
   try {
-    return pesosToCents(amountInput.value.trim(), {
-      minCents: 1,
-      ...(props.countedCashCents !== null ? { maxCents: props.countedCashCents } : {}),
-    })
+    return pesosToCents(amountInput.value.trim(), { minCents: 1 })
   } catch {
     return null
   }
@@ -154,6 +162,11 @@ function submitDeclare() {
   if (declaredCents === null) {
     localError.value =
       'Ingresa el importe declarado en pesos (mayor a cero, con hasta dos decimales).'
+    return
+  }
+  // CAJA-06: say the real problem — more than what is left to allocate.
+  if (availableCents.value !== null && declaredCents > availableCents.value) {
+    localError.value = `El importe supera el efectivo disponible para asignar (${formatCentsMXN(availableCents.value)}).`
     return
   }
   localError.value = null
@@ -195,7 +208,12 @@ function submitRelease() {
           class="cash-meta"
           data-testid="cash-custody-actions-counted"
         >
-          Efectivo contado disponible para asignar: {{ formatCentsMXN(countedCashCents) }}.
+          Efectivo contado disponible para asignar:
+          {{ formatCentsMXN(availableCents ?? countedCashCents) }}<template
+            v-if="(allocatedCents ?? 0) > 0"
+          >
+            de {{ formatCentsMXN(countedCashCents) }} contados</template
+          >.
         </p>
 
         <form
@@ -282,7 +300,7 @@ function submitRelease() {
                   class="sr-only"
                   :data-testid="`cash-handover-recipient-${person.userId}`"
                 />
-                <span class="flex min-w-0 flex-col">
+                <span class="flex min-w-0 flex-col break-words">
                   <span class="handover-kind-copy">
                     {{ person.displayName }}<template v-if="person.userId === currentUserId"> (tú)</template>
                   </span>
@@ -300,14 +318,17 @@ function submitRelease() {
             Requiere recepción explícita de la persona destinataria.
           </p>
 
-          <UFormField label="Importe declarado (pesos)">
+          <UFormField label="Importe a entregar">
             <UInput
               v-model="amountInput"
               inputmode="decimal"
-              class="w-full"
+              class="cash-money-input w-full"
               placeholder="350.00"
               data-testid="cash-handover-amount"
-            />
+            >
+              <template #leading><span aria-hidden="true">$</span></template>
+              <template #trailing><span class="cash-meta" aria-hidden="true">MXN</span></template>
+            </UInput>
           </UFormField>
           <UFormField label="Notas (opcional)">
             <UInput

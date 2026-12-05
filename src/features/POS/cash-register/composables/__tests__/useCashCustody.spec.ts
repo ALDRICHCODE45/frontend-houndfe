@@ -160,3 +160,13 @@ describe('useCashCustody · read:CashHandover is its own grant', () => {
     expect(Object.keys(api.getCustody.mock.calls[0]![0]!)).toEqual(['page', 'limit'])
   })
 })
+
+describe('useCashCustody · audit wave 1 (CAJA-23)', () => {
+  it('an explicit refetch after a command never reads custody without read:CashHandover (no 403)', async () => {
+    const { result } = mountCustody()
+    await flush()
+    await result.refetch()
+    await flush()
+    expect(api.getCustody).not.toHaveBeenCalled()
+  })
+})

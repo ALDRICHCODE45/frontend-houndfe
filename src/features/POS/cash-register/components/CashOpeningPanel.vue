@@ -230,6 +230,7 @@ function choose(registerId: string) {
         :can-open="false"
         :creating="creating"
         :updating="updating"
+        :error-message="registersErrorMessage"
         @create="emit('create', $event)"
         @update="(id, payload) => emit('update', id, payload)"
         @refresh="emit('refresh')"

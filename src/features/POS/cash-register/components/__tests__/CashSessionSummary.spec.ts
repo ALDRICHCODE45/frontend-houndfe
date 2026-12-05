@@ -153,3 +153,44 @@ describe('CashSessionSummary', () => {
     )
   })
 })
+
+describe('CashSessionSummary · audit wave 1 (CAJA-09, CAJA-26)', () => {
+  const declared = () =>
+    makeDetail({
+      session: makeSession({ blind: false, status: 'SUBMITTED', expectedCashCents: 87350, differenceCents: -1000 }),
+      channelSnapshot: [
+        { channelKey: 'CASH', channelLabel: 'Efectivo', method: 'CASH', expectedCents: 87350 },
+        { channelKey: 'PM:debit', channelLabel: 'Tarjeta de débito', method: 'CARD_DEBIT', expectedCents: 24900 },
+      ],
+      counts: [
+        {
+          id: 'd-1', kind: 'DECLARATION', revision: 1, actorUserId: 'cashier-1',
+          lines: [{ channelKey: 'CASH', amountCents: 86350 }, { channelKey: 'PM:debit', amountCents: 24900 }],
+          denominations: null, notes: null, createdAt: '2026-12-05T14:57:00.000Z',
+        },
+      ],
+    })
+
+  it('CAJA-09: after declaring, a Declarado / Esperado / Diferencia row per payment method', () => {
+    const wrapper = mountWithUApp(CashSessionSummary, { props: { detail: declared() } })
+    const cash = wrapper.get('[data-testid="cash-session-channel-CASH"]')
+    expect(cash.text()).toMatch(/863[.,]50/)
+    expect(cash.text()).toMatch(/873[.,]50/)
+    expect(cash.text()).toMatch(/10[.,]00 faltante/)
+    expect(cash.find('.cash-diff-warning').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="cash-session-channel-PM:debit"]').text()).toContain('Sin diferencia')
+  })
+
+  it('CAJA-09: the cash difference is said in words', () => {
+    const wrapper = mountWithUApp(CashSessionSummary, { props: { detail: declared() } })
+    expect(wrapper.get('[data-testid="cash-session-declaration-difference"]').text()).toMatch(/10[.,]00 faltante/)
+  })
+
+  it('CAJA-26 (D13): a pending verifier does not see what was declared nor the difference', () => {
+    const wrapper = mountWithUApp(CashSessionSummary, { props: { detail: declared(), hideDeclared: true } })
+    expect(wrapper.find('[data-testid="cash-session-channel-CASH"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="cash-session-declaration-difference"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toMatch(/863[.,]50/)
+    expect(wrapper.get('[data-testid="cash-session-declared-hidden"]').text()).toContain('recuento')
+  })
+})

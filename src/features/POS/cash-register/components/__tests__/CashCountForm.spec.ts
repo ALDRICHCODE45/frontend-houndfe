@@ -283,7 +283,8 @@ describe('CashCountForm · error summary and inline errors', () => {
       expect(links[index].attributes('href')).toBe(`#${input.attributes('id')}`)
       expect(input.attributes('aria-invalid')).toBe('true')
       const inline = wrapper.get(`[data-testid="cash-count-error-${key}"]`)
-      expect(inline.text()).toBe(links[index].text())
+      // CAJA-18: the summary names the channel; the inline message sits next to it.
+      expect(links[index].text()).toBe(`${CHANNELS[index].channelLabel}: ${inline.text()}`)
       expect(input.attributes('aria-describedby')).toContain(inline.attributes('id'))
     }
     expect(wrapper.find('[data-testid="cash-count-local-error"]').exists()).toBe(false)
@@ -352,5 +353,37 @@ describe('CashCountForm · error summary and inline errors', () => {
     const status = wrapper.get('[data-testid="cash-count-status"]')
     expect(status.attributes('role')).toBe('status')
     expect(status.text()).toBe('Declaración enviada.')
+  })
+})
+
+describe('CashCountForm · audit wave 1 (CAJA-18, CAJA-02)', () => {
+  it('CAJA-18: a blank channel never looks like a captured «0.00»', () => {
+    const wrapper = mountWithUApp(CashCountForm, { props: { channels: CHANNELS } })
+    for (const key of ['CASH', 'PM:card']) {
+      const placeholder = wrapper.get(`[data-testid="cash-count-input-${key}"]`).attributes('placeholder') ?? ''
+      expect(placeholder).not.toMatch(/^0([.,]00)?$/)
+    }
+  })
+
+  it('CAJA-18: the error summary names the channel that is missing', async () => {
+    const wrapper = mountWithUApp(CashCountForm, { props: { channels: CHANNELS } })
+    await setChannel(wrapper, 'CASH', '863.50')
+    await submit(wrapper)
+    const summary = wrapper.get('[data-testid="cash-count-error-summary"]')
+    expect(summary.text()).toContain('Visa Crédito:')
+    expect(summary.text()).not.toContain('Efectivo:')
+  })
+
+  it('CAJA-18: the denomination hint speaks plainly, without the channel code', async () => {
+    const wrapper = mountWithUApp(CashCountForm, { props: { channels: CHANNELS } })
+    await setDenomination(wrapper, 0, {})
+    await wrapper.get('[data-testid="cash-count-add-denomination"]').trigger('click')
+    await setDenomination(wrapper, 0, { amount: '10.00', quantity: '1' })
+    expect(wrapper.text()).not.toContain('(CASH)')
+  })
+
+  it('CAJA-02: the declaration tells the cashier up front that a difference needs a note', () => {
+    const wrapper = mountWithUApp(CashCountForm, { props: { channels: CHANNELS } })
+    expect(wrapper.text()).toMatch(/diferencia.*nota/i)
   })
 })

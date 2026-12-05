@@ -21,7 +21,16 @@ import { computed } from 'vue'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
-import { blindSafeDetail, comparisonView, isSelfVerification } from '../composables/cashRules'
+import {
+  blindSafeDetail,
+  channelReconciliation,
+  comparisonView,
+  declarationNotesMissing,
+  isSelfVerification,
+  latestCount,
+  originalDeclaration,
+  CASH_CHANNEL_KEY,
+} from '../composables/cashRules'
 import type {
   CashChannelIdentity,
   CashComparison,
@@ -83,70 +92,75 @@ const channels = computed<CashChannelIdentity[]>(() =>
   })),
 )
 
-const channelLabels = computed<Record<string, string>>(() => {
-  const map: Record<string, string> = {}
-  for (const line of safeDetail.value?.channelSnapshot ?? []) {
-    map[line.channelKey] = line.channelLabel
-  }
-  return map
-})
+/** CAJA-21: the declaration time is the ORIGINAL revision, never a later note. */
+const firstDeclaration = computed(() => originalDeclaration(safeDetail.value))
+const verificationCount = computed(() => latestCount(safeDetail.value, 'VERIFICATION'))
+
+const commandView = computed(() => comparisonView(props.comparison ?? null))
 
 /**
- * The latest DECLARATION count is an immutable fact the verifier must be able to
- * read; it is never merged with (or replaced by) the verifier's own recount.
+ * CAJA-01: the verification is a fact of the session detail (a reload keeps it)
+ * or of the verify response still in memory. Either way the panel is read-only.
  */
-const originalDeclaration = computed(() => {
-  const declarations = (safeDetail.value?.counts ?? [])
-    .filter((count) => count.kind === 'DECLARATION')
-    .sort((a, b) => b.revision - a.revision)
-  return declarations[0] ?? null
-})
-
-const originalLines = computed(() =>
-  (originalDeclaration.value?.lines ?? []).map((line) => ({
-    key: line.channelKey,
-    label: channelLabels.value[line.channelKey] ?? line.channelKey,
-    cents: line.amountCents,
-  })),
+const verified = computed(
+  () => verificationCount.value !== null || (commandView.value?.verifiedCents ?? null) !== null,
 )
 
-const diff = computed(() => comparisonView(props.comparison ?? null))
+/** Per-channel reconciliation, shown only once the recount exists (D13). */
+const rows = computed(() => channelReconciliation(safeDetail.value))
 
-/** Before any recount every figure is unknown: one line says so instead of five dashes. */
-const hasComparison = computed(() => {
-  const view = diff.value
-  if (!view) return false
-  return [
-    view.expectedCents,
-    view.declaredCents,
-    view.declarationDifferenceCents,
-    view.verifiedCents,
-    view.verificationDifferenceCents,
-  ].some((cents) => cents !== null)
+/**
+ * Cash totals for the comparison: the verify response when present, otherwise
+ * the same figures read from the detail (expected, declared and verified cash).
+ */
+const cashView = computed(() => {
+  const view = commandView.value
+  if (view && view.verifiedCents !== null) return view
+  const cash = rows.value.find((row) => row.channelKey === CASH_CHANNEL_KEY)
+  const expected =
+    typeof session.value?.expectedCashCents === 'number'
+      ? session.value.expectedCashCents
+      : (cash?.expectedCents ?? null)
+  const declared = cash?.declaredCents ?? null
+  const verifiedCents = cash?.verifiedCents ?? null
+  return {
+    expectedCents: expected,
+    declaredCents: declared,
+    verifiedCents,
+    declarationDifferenceCents:
+      declared !== null && expected !== null ? declared - expected : null,
+    verificationDifferenceCents:
+      verifiedCents !== null && declared !== null ? verifiedCents - declared : null,
+  }
 })
 
-/** Only the DECLARATION difference can require the verifier's note. */
-const notesRequired = computed(() => {
-  if (!isSubmitted.value) return false
-  const declarationDifference = diff.value?.declarationDifferenceCents ?? null
-  return declarationDifference !== null && declarationDifference !== 0
-})
+/** CAJA-02: the cashier's note is missing; the verifier cannot fix that. */
+const cashierNoteMissing = computed(() => declarationNotesMissing(safeDetail.value))
 
-function money(cents: number | null): string {
-  return cents === null ? '—' : formatCentsMXN(cents)
+function money(cents: number | null | undefined): string {
+  return cents === null || cents === undefined ? '—' : formatCentsMXN(cents)
 }
 
 /** A difference in words: «$5.00 sobrante», «$5.00 faltante» or «Sin diferencia». */
-function difference(cents: number | null): string {
-  if (cents === null) return '—'
+function difference(cents: number | null | undefined): string {
+  if (cents === null || cents === undefined) return '—'
   if (cents === 0) return 'Sin diferencia'
   return `${formatCentsMXN(Math.abs(cents))} ${cents > 0 ? 'sobrante' : 'faltante'}`
 }
 
 const declaredAt = computed(() =>
-  originalDeclaration.value ? formatShortDateTime(originalDeclaration.value.createdAt) : null,
+  firstDeclaration.value ? formatShortDateTime(firstDeclaration.value.createdAt) : null,
 )
 const cashierName = computed(() => session.value?.cashierDisplayName?.trim() || null)
+const verifiedAt = computed(() =>
+  verificationCount.value ? formatShortDateTime(verificationCount.value.createdAt) : null,
+)
+const verifierLabel = computed(() => {
+  const actor = verificationCount.value?.actorUserId
+  if (!actor) return null
+  return actor === props.currentUserId ? 'Tú' : 'Otra persona'
+})
+const verificationNotes = computed(() => verificationCount.value?.notes?.trim() || null)
 </script>
 
 <template>
@@ -159,7 +173,7 @@ const cashierName = computed(() => session.value?.cashierDisplayName?.trim() || 
       v-if="!canVerify"
       kind="forbidden"
       title="Sin permiso para verificar"
-      description="Necesitas permiso de verificación y acceso de auditoría a la sesión."
+      description="Necesitas los permisos «Verificar conteos» y «Ver sesiones de toda la sucursal»."
       data-testid="cash-verification-forbidden"
     />
 
@@ -167,6 +181,107 @@ const cashierName = computed(() => session.value?.cashierDisplayName?.trim() || 
       <UIcon name="i-lucide-clock" class="cash-callout-icon" aria-hidden="true" />
       <p>Selecciona una sesión declarada para verificarla.</p>
     </div>
+
+    <!-- CAJA-01: a verified session is read-only (also after a reload or once closed). -->
+    <section
+      v-else-if="verified"
+      class="flex flex-col gap-4"
+      aria-labelledby="cash-verification-done-title"
+      data-testid="cash-verification-done"
+    >
+      <div class="cash-callout cash-callout--ok">
+        <UIcon name="i-lucide-circle-check" class="cash-callout-icon" aria-hidden="true" />
+        <p>
+          <strong id="cash-verification-done-title">Verificación enviada</strong><br />
+          <span class="cash-meta-wrap">
+            {{
+              [verifierLabel ? `Verificó: ${verifierLabel}` : null, verifiedAt]
+                .filter(Boolean)
+                .join(' · ') || 'La sesión ya está verificada.'
+            }}
+            Ya no se puede volver a verificar.
+          </span>
+        </p>
+      </div>
+
+      <div v-if="rows.length > 0" class="cash-table-scroll">
+        <table class="cash-recon-table" data-testid="cash-verification-channels">
+          <caption class="sr-only">Declarado y verificado por canal</caption>
+          <thead>
+            <tr>
+              <th scope="col">Canal</th>
+              <th scope="col" class="text-right">Declarado</th>
+              <th scope="col" class="text-right">Verificado</th>
+              <th scope="col" class="text-right">Diferencia</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="row in rows"
+              :key="row.channelKey"
+              :data-testid="`cash-verification-row-${row.channelKey}`"
+            >
+              <th scope="row">{{ row.channelLabel }}</th>
+              <td class="hf-figure text-right">{{ money(row.declaredCents) }}</td>
+              <td class="hf-figure text-right">{{ money(row.verifiedCents) }}</td>
+              <td
+                class="hf-figure text-right"
+                :class="{ 'cash-diff': (row.verificationDifferenceCents ?? 0) !== 0 }"
+              >
+                {{ difference(row.verificationDifferenceCents) }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <section class="cash-compare" aria-labelledby="cash-verification-compare-title">
+        <h3 id="cash-verification-compare-title" class="cash-list-title">Comparación del efectivo</h3>
+        <dl class="cash-compare-grid">
+          <div class="cash-fact">
+            <dt>Esperado</dt>
+            <dd class="cash-fact-value hf-figure" data-testid="cash-verification-expected">
+              {{ money(cashView.expectedCents) }}
+            </dd>
+          </div>
+          <div class="cash-fact">
+            <dt>Declarado</dt>
+            <dd class="cash-fact-value hf-figure" data-testid="cash-verification-declared">
+              {{ money(cashView.declaredCents) }}
+            </dd>
+          </div>
+          <div class="cash-fact">
+            <dt>Diferencia de declaración</dt>
+            <dd
+              class="cash-fact-value hf-figure"
+              :class="{ 'cash-diff': (cashView.declarationDifferenceCents ?? 0) !== 0 }"
+              data-testid="cash-verification-declaration-difference"
+            >
+              {{ difference(cashView.declarationDifferenceCents) }}
+            </dd>
+          </div>
+          <div class="cash-fact">
+            <dt>Verificado</dt>
+            <dd class="cash-fact-value hf-figure" data-testid="cash-verification-verified">
+              {{ money(cashView.verifiedCents) }}
+            </dd>
+          </div>
+          <div class="cash-fact">
+            <dt>Diferencia de verificación (verificado − declarado)</dt>
+            <dd
+              class="cash-fact-value hf-figure"
+              :class="{ 'cash-diff': (cashView.verificationDifferenceCents ?? 0) !== 0 }"
+              data-testid="cash-verification-verification-difference"
+            >
+              {{ difference(cashView.verificationDifferenceCents) }}
+            </dd>
+          </div>
+        </dl>
+      </section>
+      <p class="cash-meta-wrap" data-testid="cash-verification-notes">
+        {{ verificationNotes ? `Nota de la verificación: ${verificationNotes}` : 'Sin nota de verificación.' }}
+      </p>
+    </section>
 
     <template v-else>
       <div
@@ -197,9 +312,9 @@ const cashierName = computed(() => session.value?.cashierDisplayName?.trim() || 
       </div>
 
       <template v-else>
-        <!-- Immutable original facts, read-only, on a neutral surface. -->
+        <!-- D13 (CAJA-26): who declared and when; the amounts appear after the recount. -->
         <section
-          v-if="originalLines.length > 0"
+          v-if="firstDeclaration"
           class="cash-original"
           aria-labelledby="cash-verification-original-title"
           data-testid="cash-verification-original"
@@ -212,92 +327,35 @@ const cashierName = computed(() => session.value?.cashierDisplayName?.trim() || 
               {{ [cashierName, declaredAt].filter(Boolean).join(' · ') }}
             </span>
           </div>
-          <dl class="cash-original-lines">
-            <div v-for="line in originalLines" :key="line.key" class="cash-original-line">
-              <dt>{{ line.label }}</dt>
-              <dd
-                class="cash-fact-value hf-figure"
-                :data-testid="`cash-verification-original-${line.key}`"
-              >
-                {{ formatCentsMXN(line.cents) }}
-              </dd>
-            </div>
-          </dl>
-          <p class="cash-meta-wrap">Recuenta sin mirar la diferencia; la verás al enviar.</p>
+          <p class="cash-meta-wrap">
+            El recuento es ciego: verás lo declarado y las diferencias después de enviar tu recuento.
+          </p>
         </section>
 
+        <!-- CAJA-02: the cashier's note is missing; say who has to write it. -->
         <p
-          v-if="notesRequired"
+          v-if="cashierNoteMissing"
           class="cash-note cash-note--warning"
-          data-testid="cash-verification-notes-required"
+          role="status"
+          data-testid="cash-verification-declaration-note-missing"
         >
-          La declaración tiene diferencia: el recuento requiere una nota que la explique.
+          Falta la nota de la declaración: {{ cashierName ?? 'la persona que declaró' }} debe
+          agregarla en «Declarar a ciegas → Agregar nota». Hasta entonces no se puede enviar la
+          verificación; tu recuento no se pierde.
         </p>
 
         <CashCountForm
           :channels="channels"
           :submitting="submitting"
-          :notes-required="notesRequired"
           submit-label="Enviar verificación"
           success-label="Verificación enviada."
           heading="Tu recuento"
-          lede="Compara la declaración original con lo que cuentas tú. El cero debe ser explícito."
+          lede="Cuenta tú cada canal sin ver lo declarado. El cero debe ser explícito. Si tu recuento no coincide con lo declarado, el sistema te pedirá una nota."
           variant="flat"
           :error-message="errorMessage"
           error-test-id="cash-verification-error"
           @submit="emit('submit', $event)"
         />
-
-        <p
-          v-if="!hasComparison"
-          class="cash-meta-wrap"
-          data-testid="cash-verification-no-comparison"
-        >
-          Las diferencias aparecen cuando envías tu recuento.
-        </p>
-        <section v-else class="cash-compare" aria-labelledby="cash-verification-compare-title">
-          <h3 id="cash-verification-compare-title" class="cash-list-title">Comparación</h3>
-          <dl class="cash-compare-grid">
-            <div class="cash-fact">
-              <dt>Esperado</dt>
-              <dd class="cash-fact-value hf-figure" data-testid="cash-verification-expected">
-                {{ money(diff?.expectedCents ?? null) }}
-              </dd>
-            </div>
-            <div class="cash-fact">
-              <dt>Declarado</dt>
-              <dd class="cash-fact-value hf-figure" data-testid="cash-verification-declared">
-                {{ money(diff?.declaredCents ?? null) }}
-              </dd>
-            </div>
-            <div class="cash-fact">
-              <dt>Diferencia de declaración</dt>
-              <dd
-                class="cash-fact-value hf-figure"
-                :class="{ 'cash-diff': (diff?.declarationDifferenceCents ?? 0) !== 0 }"
-                data-testid="cash-verification-declaration-difference"
-              >
-                {{ difference(diff?.declarationDifferenceCents ?? null) }}
-              </dd>
-            </div>
-            <div class="cash-fact">
-              <dt>Verificado</dt>
-              <dd class="cash-fact-value hf-figure" data-testid="cash-verification-verified">
-                {{ money(diff?.verifiedCents ?? null) }}
-              </dd>
-            </div>
-            <div class="cash-fact">
-              <dt>Diferencia de verificación (verificado − declarado)</dt>
-              <dd
-                class="cash-fact-value hf-figure"
-                :class="{ 'cash-diff': (diff?.verificationDifferenceCents ?? 0) !== 0 }"
-                data-testid="cash-verification-verification-difference"
-              >
-                {{ difference(diff?.verificationDifferenceCents ?? null) }}
-              </dd>
-            </div>
-          </dl>
-        </section>
       </template>
     </template>
   </section>

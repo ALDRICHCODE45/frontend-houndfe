@@ -26,12 +26,13 @@ export function useCashCustody() {
   const page = ref(1)
   const limit = ref(25)
 
+  const enabled = computed(
+    () => allowed.value && access.identityReady.value && access.permissionsLoaded.value,
+  )
   const query = useQuery<CashCustody>({
     queryKey: computed(() => cashQueryKeys.custody(access.identity.value, page.value, limit.value)),
     queryFn: () => cashApi.getCustody({ page: page.value, limit: limit.value }),
-    enabled: computed(
-      () => allowed.value && access.identityReady.value && access.permissionsLoaded.value,
-    ),
+    enabled,
     refetchOnWindowFocus: false,
     staleTime: 10_000,
   })
@@ -49,6 +50,10 @@ export function useCashCustody() {
     isFetching: computed(() => query.isFetching.value),
     isError: computed(() => query.isError.value),
     error: query.error,
-    refetch: query.refetch,
+    /**
+     * CAJA-23: a TanStack `refetch()` ignores `enabled`, so the follow-up refresh
+     * after a cash command would hit a 403 without `read:CashHandover`.
+     */
+    refetch: () => (enabled.value ? query.refetch() : Promise.resolve(undefined)),
   }
 }

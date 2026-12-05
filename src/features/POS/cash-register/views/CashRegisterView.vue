@@ -31,7 +31,7 @@
  * a row opens its corte. S6: the handover recipient is picked by name and role
  * from `GET /cash-handovers/recipients`.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
@@ -51,13 +51,16 @@ import {
   CashIdentityError,
   cashErrorInfo,
   cashUnreleasedSessionRef,
+  cashVerifyErrorInfo,
   type CashUnreleasedSessionRef,
 } from '../composables/cashErrorCopy'
 import {
+  declarationNotesMissing,
   requiredChannelIdentities,
   CASH_CHANNEL_KEY,
   type CashIdentity,
 } from '../composables/cashRules'
+import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import type {
   CashClosing,
   CashComparison,
@@ -217,9 +220,14 @@ const sessionSectionKey = computed(
   () => `${identityScope.value}|${selectedSessionId.value ?? 'none'}`,
 )
 
-function fail(scope: string, error: unknown, fallback?: string) {
+function fail(
+  scope: string,
+  error: unknown,
+  fallback?: string,
+  describe?: (error: unknown) => string,
+) {
   errorScope.value = scope
-  errorMessage.value = cashErrorInfo(error, fallback).message
+  errorMessage.value = describe ? describe(error) : cashErrorInfo(error, fallback).message
 }
 
 function clearError(scope: string) {
@@ -275,6 +283,7 @@ async function withIdentityGuard(
   scope: string,
   fallback: string,
   work: (captured: CashIdentity) => Promise<void>,
+  describe?: (error: unknown) => string,
 ): Promise<void> {
   clearError(scope)
   const captured = access.captureIdentity()
@@ -283,7 +292,7 @@ async function withIdentityGuard(
     await work(captured)
   } catch (error) {
     if (error instanceof CashIdentityError && error.reason === 'changed') return
-    fail(scope, error, fallback)
+    fail(scope, error, fallback, describe)
   }
 }
 
@@ -341,7 +350,14 @@ const countedCashCents = computed<number | null>(() => {
   )
 })
 
+/** CAJA-02: a submitted difference without the cashier's note blocks the verification. */
+const notesMissing = computed(() => declarationNotesMissing(detailQuery.detail.value))
+
 const handovers = computed(() => detailQuery.detail.value?.handovers ?? [])
+/** CAJA-05: cash already declared in handovers, so the hint shows what is left. */
+const allocatedCents = computed(() =>
+  handovers.value.reduce((sum, item) => sum + item.declaredCents, 0),
+)
 const pendingReceiveCount = computed(
   () => handovers.value.filter((item) => !item.receivedAt).length,
 )
@@ -395,10 +411,22 @@ const timelineInput = computed<CashTimelineInput>(() => {
     countedCashCents: countedCashCents.value,
     cashierName: isOwnShift.value === true ? null : (current.cashierDisplayName ?? null),
     canVerify: access.canVerifyIndependent.value,
+    canSell: access.canSell.value,
+    canReadClosings: access.canReadClosings.value,
+    declarationNotesMissing: notesMissing.value,
   }
 })
 
 const steps = computed(() => buildCashTimeline(timelineInput.value))
+
+/** D13 (CAJA-26): a pending verifier sees what was declared only after the recount. */
+const hideDeclaredFromVerifier = computed(
+  () =>
+    isOwnShift.value === false &&
+    access.canVerifyIndependent.value &&
+    session.value?.status === 'SUBMITTED' &&
+    !timelineInput.value.verified,
+)
 /** The sticky bar and «Siguiente paso» only offer what this user can do (D2). */
 const nextAction = computed(() =>
   supervisorHome.value ? null : nextCashAction(timelineInput.value),
@@ -631,6 +659,19 @@ function handleMovement(payload: {
   )
 }
 
+/** CAJA-17: freezing is irreversible, so it is confirmed like «Cerrar caja». */
+const freezeConfirmOpen = ref(false)
+
+function requestFreeze() {
+  clearError('freeze')
+  freezeConfirmOpen.value = true
+}
+
+async function confirmFreeze() {
+  await handleFreeze()
+  freezeConfirmOpen.value = false
+}
+
 function handleFreeze() {
   return withIdentityGuard('freeze', 'No se pudo iniciar el conteo.', async () => {
     const sessionId = selectedSessionId.value
@@ -644,6 +685,7 @@ function handleDeclare(payload: CashCountPayload) {
   return withIdentityGuard('declare', 'No se pudo enviar la declaración.', async () => {
     const sessionId = selectedSessionId.value
     if (!sessionId) return
+    const token = sessionContextToken
     // A comparison belongs to the shift that was selected when it was requested;
     // a switch while it was in flight leaves it stale and unrendered.
     const result = await runForSelectedSession(sessionId, () =>
@@ -652,6 +694,12 @@ function handleDeclare(payload: CashCountPayload) {
     if (result === null) return
     declareComparison.value = result.comparison
     await Promise.all([detailQuery.refetch(), refreshSessions()])
+    // CAJA-25: land on the result (what was declared, the note if one is missing).
+    if (!isSameSessionContext(token, sessionId)) return
+    await nextTick()
+    document
+      .getElementById('cash-step-panel-declaracion')
+      ?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
   })
 }
 
@@ -665,16 +713,28 @@ function handleAppendNotes(notes: string) {
 }
 
 function handleVerify(payload: CashCountPayload) {
-  return withIdentityGuard('verify', 'No se pudo enviar la verificación.', async () => {
-    const sessionId = selectedSessionId.value
-    if (!sessionId) return
-    // Same shift-scoped rule as the declaration: never render B's comparison
-    // from a request that was started for A.
-    const result = await runForSelectedSession(sessionId, () => commands.verify(sessionId, payload))
-    if (result === null) return
-    verifyComparison.value = result.comparison
-    await Promise.all([detailQuery.refetch(), refreshSessions()])
-  })
+  return withIdentityGuard(
+    'verify',
+    'No se pudo enviar la verificación.',
+    async () => {
+      const sessionId = selectedSessionId.value
+      if (!sessionId) return
+      // Same shift-scoped rule as the declaration: never render B's comparison
+      // from a request that was started for A.
+      let result: Awaited<ReturnType<typeof commands.verify>> | null
+      try {
+        result = await runForSelectedSession(sessionId, () => commands.verify(sessionId, payload))
+      } catch (error) {
+        // CAJA-01: someone (or an earlier tab) already verified — show it.
+        if (cashErrorInfo(error).code === 'CASH_ALREADY_VERIFIED') void detailQuery.refetch()
+        throw error
+      }
+      if (result === null) return
+      verifyComparison.value = result.comparison
+      await Promise.all([detailQuery.refetch(), refreshSessions()])
+    },
+    (error) => cashVerifyErrorInfo(error, session.value?.cashierDisplayName ?? null).message,
+  )
 }
 
 function handleReceive(payload: { id: string; receivedCents: number; notes?: string }) {
@@ -1002,6 +1062,7 @@ function viewClosing() {
               :error="registers.isError.value"
               :creating="registers.creating.value"
               :updating="registers.updating.value"
+              :error-message="errorFor('registers')"
               @create="handleCreateRegister"
               @update="handleUpdateRegister"
               @refresh="registers.refetch()"
@@ -1122,10 +1183,18 @@ function viewClosing() {
                   class="min-h-11 self-end"
                   :loading="commands.activeCommand.value === 'freeze'"
                   data-testid="cash-session-freeze"
-                  @click="handleFreeze"
+                  @click="requestFreeze"
                 >
                   Iniciar conteo y congelar caja
                 </UButton>
+                <ConfirmModal
+                  v-model:open="freezeConfirmOpen"
+                  :title="`¿Congelar ${registerName}?`"
+                  description="Ya no podrás cobrar en efectivo ni registrar entradas o salidas en esta caja. Después cuentas a ciegas y declaras. No se puede deshacer."
+                  confirm-label="Congelar y contar"
+                  :loading="commands.activeCommand.value === 'freeze'"
+                  @confirm="confirmFreeze"
+                />
               </div>
               <div
                 v-else-if="session?.status === 'OPEN'"
@@ -1165,6 +1234,8 @@ function viewClosing() {
               />
               <CashDeclarationNotesForm
                 v-else-if="isSubmitted && access.canCount.value"
+                :detail="detailQuery.detail.value ?? null"
+                :notes-required="notesMissing && isOwnShift === true"
                 :submitting="commands.activeCommand.value === 'notes'"
                 :error-message="errorFor('notes')"
                 @submit="handleAppendNotes"
@@ -1194,7 +1265,7 @@ function viewClosing() {
               </ul>
               <p v-if="isSubmitted && pendingReceiveCount > 0" class="cash-notice">
                 <UIcon name="i-lucide-clock" class="size-4 shrink-0" aria-hidden="true" />
-                Cada persona recibe desde su propia sesión, en «Por recibir». Después liberas el cajón.
+                Cada persona confirma lo que recibe en «Recepciones de caja» o en «Por recibir». Después liberas el cajón.
               </p>
               <CashCustodyActions
                 section="handover"
@@ -1204,6 +1275,7 @@ function viewClosing() {
                 :drawer-released="Boolean(session?.drawerReleasedAt)"
                 :pending-receive-count="pendingReceiveCount"
                 :counted-cash-cents="countedCashCents"
+                :allocated-cents="allocatedCents"
                 :recipients="{
                   FLOAT: recipients.state.value.FLOAT.items,
                   WITHDRAWAL: recipients.state.value.WITHDRAWAL.items,
@@ -1315,6 +1387,7 @@ function viewClosing() {
           :is-own-shift="isOwnShift"
           :no-shift-context="shiftContext"
           :opening-active="openPanelId === 'apertura'"
+          :hide-declared="hideDeclaredFromVerifier"
           @request-opening="requestOpening"
           @retry="detailQuery.refetch()"
         />
@@ -1365,7 +1438,11 @@ function viewClosing() {
         </div>
 
         <p class="cash-perm">
-          <UIcon name="i-lucide-lock" class="size-3.5 shrink-0" aria-hidden="true" />
+          <UIcon
+            :name="access.canVerifyIndependent.value ? 'i-lucide-shield-check' : 'i-lucide-info'"
+            class="size-3.5 shrink-0"
+            aria-hidden="true"
+          />
           {{ permissionNote }}
         </p>
       </template>
@@ -1376,8 +1453,8 @@ function viewClosing() {
         v-if="
           nextAction &&
           nextAction.kind === 'primary' &&
-          nextAction.stepId &&
-          openPanelId !== nextAction.stepId &&
+          (nextAction.stepId || nextAction.to) &&
+          (!nextAction.stepId || openPanelId !== nextAction.stepId) &&
           !cortesOpen
         "
         #bar
@@ -1392,7 +1469,11 @@ function viewClosing() {
         >
           {{ nextAction.alt.label }}
         </UButton>
+        <UButton v-if="nextAction.to" :to="nextAction.to" class="min-h-11 justify-center">
+          {{ nextAction.label }}
+        </UButton>
         <UButton
+          v-else
           type="button"
           class="min-h-11 justify-center"
           @click="nextAction.stepId && openPanel(nextAction.stepId)"

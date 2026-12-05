@@ -47,6 +47,12 @@ export interface CashTimelineInput {
   cashierName?: string | null
   /** The viewer may verify (another person's shift). */
   canVerify?: boolean
+  /** The viewer may sell (`create:Sale`): after opening, selling is the next step (CAJA-17). */
+  canSell?: boolean
+  /** The viewer may read cortes (`read:CashClosing`); absent reads as allowed (CAJA-20). */
+  canReadClosings?: boolean
+  /** The submitted declaration has a difference and no note yet (CAJA-02). */
+  declarationNotesMissing?: boolean
 }
 
 export interface CashTimelineStep {
@@ -68,6 +74,8 @@ export interface CashNextAction {
   label: string
   why: string
   stepId: CashStepId | null
+  /** A route instead of a step: «Ir a Nueva venta» (CAJA-17). */
+  to?: string
   alt?: { label: string; stepId: CashStepId }
 }
 
@@ -151,7 +159,7 @@ function stateOf(id: CashStepId, input: CashTimelineInput): CashStepState {
   // SUBMITTED: the facts decide.
   switch (id) {
     case 'declaracion':
-      return 'done'
+      return input.declarationNotesMissing ? 'current' : 'done'
     case 'entrega':
       return handoverSettled(input) ? 'done' : 'current'
     case 'verificacion':
@@ -186,6 +194,9 @@ function detailOf(id: CashStepId, state: CashStepState, input: CashTimelineInput
       if (state === 'done') return 'Caja congelada'
       return 'Cuando termines de vender: congela la caja'
     case 'declaracion':
+      if (input.status === 'SUBMITTED' && input.declarationNotesMissing) {
+        return 'Declaración enviada · falta la nota de la diferencia'
+      }
       if (state === 'done') return 'Declaración enviada'
       if (state === 'current') return 'Caja congelada · falta declarar sin ver lo esperado'
       return 'Después de iniciar el conteo'
@@ -214,7 +225,10 @@ function detailOf(id: CashStepId, state: CashStepState, input: CashTimelineInput
       if (state === 'current') return 'Lo hace un supervisor distinto de quien abrió'
       return 'Supervisor, después de verificar y liberar el cajón'
     case 'corte':
-      return state === 'current' ? 'Disponible' : 'Aparece al cerrar la caja'
+      if (state !== 'current') return 'Aparece al cerrar la caja'
+      return input.canReadClosings === false
+        ? 'Caja cerrada · consultarlo requiere el permiso «Ver cortes»'
+        : 'Disponible'
   }
 }
 
@@ -228,6 +242,16 @@ export function nextCashAction(input: CashTimelineInput): CashNextAction | null 
         label: 'Abrir caja',
         stepId: 'apertura',
         why: 'Elige la caja y confirma el fondo en una sola pantalla.',
+      }
+    }
+    if (status === 'OPEN' && input.canSell) {
+      return {
+        kind: 'primary',
+        label: 'Ir a Nueva venta',
+        stepId: null,
+        to: '/pos/ventas/nueva',
+        why: 'Tu caja está abierta: al cobrar en efectivo elige esta caja. Cuando termines de vender, inicia el conteo.',
+        alt: { label: 'Iniciar conteo', stepId: 'conteo' },
       }
     }
     if (status === 'OPEN') {
@@ -247,8 +271,17 @@ export function nextCashAction(input: CashTimelineInput): CashNextAction | null 
         why: 'Cuenta cada canal sin ver lo esperado. El cero también se declara.',
       }
     }
-    if (status === 'CLOSED') {
-      return { kind: 'primary', label: 'Ver corte', stepId: 'corte', why: 'La caja está cerrada.' }
+    if (status === 'CLOSED') return closedAction(input)
+    if (input.declarationNotesMissing) {
+      return {
+        kind: 'primary',
+        label: 'Agregar nota',
+        stepId: 'declaracion',
+        why: 'Tu declaración tiene una diferencia y le falta la nota que la explique. Sin la nota no se puede verificar el conteo ni cerrar la caja.',
+        ...(input.handoversDeclared === 0 && !handoverSettled(input)
+          ? { alt: { label: 'Entregar efectivo', stepId: 'entrega' as const } }
+          : {}),
+      }
     }
     if (input.handoversDeclared === 0 && !handoverSettled(input)) {
       return {
@@ -265,7 +298,7 @@ export function nextCashAction(input: CashTimelineInput): CashNextAction | null 
         kind: 'wait',
         label: n === 1 ? 'Falta 1 recepción' : `Faltan ${n} recepciones`,
         stepId: null,
-        why: 'Cada persona recibe lo que le entregaste desde su propia sesión. Después liberas el cajón.',
+        why: 'Cada persona confirma lo que le entregaste en «Recepciones de caja» o en «Por recibir». Después liberas el cajón.',
         alt: { label: 'Ver entregas', stepId: 'entrega' },
       }
     }
@@ -312,8 +345,15 @@ export function nextCashAction(input: CashTimelineInput): CashNextAction | null 
       why: 'Puedes verificar cuando envíe la declaración.',
     }
   }
-  if (status === 'CLOSED') {
-    return { kind: 'primary', label: 'Ver corte', stepId: 'corte', why: 'La caja está cerrada.' }
+  if (status === 'CLOSED') return closedAction(input)
+  if (!input.verified && input.declarationNotesMissing) {
+    return {
+      kind: 'wait',
+      label: `Falta la nota de ${name}`,
+      stepId: null,
+      why: `La declaración tiene una diferencia sin explicar. ${name} debe agregar la nota en «Declarar a ciegas»; después se puede enviar la verificación.`,
+      ...(input.canVerify ? { alt: { label: 'Recontar ahora', stepId: 'verificacion' as const } } : {}),
+    }
   }
   if (!input.verified) {
     return input.canVerify
@@ -344,6 +384,18 @@ export function nextCashAction(input: CashTimelineInput): CashNextAction | null 
     stepId: 'cierre',
     why: 'La declaración está verificada y el cajón liberado.',
   }
+}
+
+function closedAction(input: CashTimelineInput): CashNextAction {
+  if (input.canReadClosings === false) {
+    return {
+      kind: 'wait',
+      label: 'Caja cerrada',
+      stepId: null,
+      why: 'El corte lo consulta quien tiene el permiso «Ver cortes».',
+    }
+  }
+  return { kind: 'primary', label: 'Ver corte', stepId: 'corte', why: 'La caja está cerrada.' }
 }
 
 export function buildCashTimeline(input: CashTimelineInput): CashTimelineStep[] {

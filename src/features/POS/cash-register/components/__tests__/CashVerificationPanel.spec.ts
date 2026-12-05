@@ -107,35 +107,30 @@ describe('CashVerificationPanel', () => {
     )
   })
 
-  it('says in one line that there is nothing to compare before any recount, instead of a grid of dashes', () => {
+  it('shows no comparison figures before the recount (blind, D13)', () => {
     const wrapper = mountWithUApp(CashVerificationPanel, {
       props: { detail: makeDetail(), canVerify: true, currentUserId: 'verifier-2', comparison: null },
     })
-    expect(wrapper.find('.cash-facts-grid').exists()).toBe(false)
     expect(wrapper.find('[data-testid="cash-verification-declared"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="cash-verification-no-comparison"]').text()).toBe(
-      'Las diferencias aparecen cuando envías tu recuento.',
-    )
-    expect(wrapper.text()).not.toContain('—')
+    expect(wrapper.find('[data-testid="cash-verification-expected"]').exists()).toBe(false)
     // The recount form is still there: this is the step that produces the comparison.
     expect(wrapper.find('[data-testid="cash-count-form"]').exists()).toBe(true)
   })
 
-  it('keeps the grid as soon as any comparison figure is known', () => {
+  it('a declare comparison still in memory (no recount yet) keeps the form, not the grid', () => {
     const wrapper = mountWithUApp(CashVerificationPanel, {
       props: {
         detail: makeDetail(),
         canVerify: true,
         currentUserId: 'verifier-2',
-        comparison: { expectedCents: 157500 },
+        comparison: { expectedCents: 157500, declaredCents: 158000, verifiedCents: null },
       },
     })
-    expect(wrapper.find('[data-testid="cash-verification-no-comparison"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="cash-verification-expected"]').text()).toMatch(/1,575[.,]00/)
-    expect(wrapper.get('[data-testid="cash-verification-declared"]').text()).toBe('—')
+    expect(wrapper.find('[data-testid="cash-verification-expected"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="cash-count-form"]').exists()).toBe(true)
   })
 
-  it('shows the immutable original declaration beside the verifier recount', () => {
+  it('after the recount shows the original declaration per channel, read-only', () => {
     const wrapper = mountWithUApp(CashVerificationPanel, {
       props: {
         detail: makeDetail({
@@ -157,41 +152,10 @@ describe('CashVerificationPanel', () => {
         comparison: COMPARISON,
       },
     })
-
-    const original = wrapper.get('[data-testid="cash-verification-original"]')
-    expect(original.get('[data-testid="cash-verification-original-CASH"]').text()).toMatch(
-      /1,580[.,]00/,
-    )
-    expect(original.text()).toContain('original')
-    // A neutral surface: the blue wash of `.cash-note` is reserved for active/selection.
-    expect(original.classes()).toContain('cash-original')
-    expect(original.classes()).not.toContain('cash-note')
-    // The verifier's own recount stays a distinct surface from the original facts.
-    expect(wrapper.find('[data-testid="cash-count-form"]').exists()).toBe(true)
-  })
-
-  it('requires a note when the declaration difference is non-zero', async () => {
-    const wrapper = mountWithUApp(CashVerificationPanel, {
-      props: {
-        detail: makeDetail(),
-        canVerify: true,
-        currentUserId: 'verifier-2',
-        comparison: COMPARISON,
-      },
-    })
-    expect(wrapper.find('[data-testid="cash-verification-notes-required"]').exists()).toBe(true)
-
-    await fillRecount(wrapper, '1583.00', '')
-    await wrapper.get('[data-testid="cash-count-form-element"]').trigger('submit')
-    expect(wrapper.emitted('submit')).toBeUndefined()
-    expect(wrapper.find('[data-testid="cash-count-notes-error"]').exists()).toBe(true)
-
-    await fillRecount(wrapper, '1583.00', 'Recuento: 3 pesos de más')
-    await wrapper.get('[data-testid="cash-count-form-element"]').trigger('submit')
-    expect(wrapper.emitted('submit')[0][0]).toEqual({
-      lines: [{ channelKey: 'CASH', amountCents: 158300 }],
-      notes: 'Recuento: 3 pesos de más',
-    })
+    const row = wrapper.get('[data-testid="cash-verification-row-CASH"]')
+    expect(row.text()).toMatch(/1,580[.,]00/)
+    expect(row.find('input').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="cash-count-form"]').exists()).toBe(false)
   })
 
   it('keeps the nested recount entry in pesos with an integer-cent payload', () => {
@@ -200,7 +164,6 @@ describe('CashVerificationPanel', () => {
         detail: makeDetail(),
         canVerify: true,
         currentUserId: 'verifier-2',
-        comparison: COMPARISON,
       },
     })
     expect(wrapper.find('[data-testid="cash-count-input-CASH"]').attributes('inputmode')).toBe(
@@ -254,5 +217,117 @@ describe('CashVerificationPanel · direction A', () => {
     expect(wrapper.get('[data-testid="cash-verification-declaration-difference"]').text()).toMatch(
       /sobrante/,
     )
+  })
+})
+
+// ─── Audit wave 1: CAJA-01, CAJA-02, CAJA-03, CAJA-21, CAJA-26 (D13) ──────────
+import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
+
+function declaration(revision: number, cents: number, notes: string | null, createdAt: string) {
+  return {
+    id: `d-${revision}`,
+    kind: 'DECLARATION',
+    revision,
+    actorUserId: 'cashier-1',
+    lines: [{ channelKey: 'CASH', amountCents: cents }],
+    denominations: null,
+    notes,
+    createdAt,
+  }
+}
+
+const VERIFICATION_COUNT = {
+  id: 'v-1',
+  kind: 'VERIFICATION',
+  revision: 1,
+  actorUserId: 'verifier-2',
+  lines: [{ channelKey: 'CASH', amountCents: 158000 }],
+  denominations: null,
+  notes: null,
+  createdAt: '2026-10-07T19:05:00.000Z',
+}
+
+describe('CashVerificationPanel · audit wave 1', () => {
+  const base = (counts, sessionOverrides = {}) => ({
+    detail: makeDetail({
+      session: makeSession({ cashierDisplayName: 'Audit Cajero', expectedCashCents: 157500, differenceCents: 500, ...sessionOverrides }),
+      counts,
+    }),
+    canVerify: true,
+    currentUserId: 'verifier-2',
+  })
+
+  it('CAJA-01: once the detail carries a verification (e.g. after a reload) it is read-only, with no second submit', () => {
+    const wrapper = mountWithUApp(CashVerificationPanel, {
+      props: base([declaration(1, 158000, 'sobran 5', '2026-10-07T18:40:00.000Z'), VERIFICATION_COUNT]),
+    })
+    const done = wrapper.get('[data-testid="cash-verification-done"]')
+    expect(done.text()).toContain('Verificación enviada')
+    expect(done.text()).toContain(formatShortDateTime('2026-10-07T19:05:00.000Z'))
+    expect(wrapper.find('[data-testid="cash-count-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="cash-count-submit"]').exists()).toBe(false)
+    // The comparison comes from the detail itself, without the command response.
+    expect(wrapper.get('[data-testid="cash-verification-declared"]').text()).toMatch(/1,580[.,]00/)
+    expect(wrapper.get('[data-testid="cash-verification-verified"]').text()).toMatch(/1,580[.,]00/)
+    expect(wrapper.get('[data-testid="cash-verification-expected"]').text()).toMatch(/1,575[.,]00/)
+    expect(wrapper.get('[data-testid="cash-verification-declaration-difference"]').text()).toContain('sobrante')
+    expect(wrapper.get('[data-testid="cash-verification-verification-difference"]').text()).toBe('Sin diferencia')
+  })
+
+  it('CAJA-01: the verified state also holds for a closed session', () => {
+    const wrapper = mountWithUApp(CashVerificationPanel, {
+      props: base([declaration(1, 158000, 'x', '2026-10-07T18:40:00.000Z'), VERIFICATION_COUNT], { status: 'CLOSED' }),
+    })
+    expect(wrapper.find('[data-testid="cash-verification-done"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="cash-verification-state"]').exists()).toBe(false)
+  })
+
+  it('CAJA-26 (D13): before the recount the declared amounts are hidden; who and when are shown', () => {
+    const wrapper = mountWithUApp(CashVerificationPanel, {
+      props: base([declaration(1, 158000, 'sobran 5', '2026-10-07T18:40:00.000Z')]),
+    })
+    const original = wrapper.get('[data-testid="cash-verification-original"]')
+    expect(original.text()).toContain('Audit Cajero')
+    expect(original.find('[data-testid="cash-verification-original-CASH"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toMatch(/1,580[.,]00/)
+    expect(original.text()).toContain('después de enviar tu recuento')
+    expect(wrapper.find('[data-testid="cash-count-form"]').exists()).toBe(true)
+  })
+
+  it('CAJA-21: the declaration time is the original revision, not the latest note', () => {
+    const wrapper = mountWithUApp(CashVerificationPanel, {
+      props: base([
+        declaration(1, 158000, null, '2026-10-07T18:40:00.000Z'),
+        declaration(2, 158000, 'nota posterior', '2026-10-07T18:58:00.000Z'),
+      ]),
+    })
+    const original = wrapper.get('[data-testid="cash-verification-original"]')
+    expect(original.text()).toContain(formatShortDateTime('2026-10-07T18:40:00.000Z'))
+    expect(original.text()).not.toContain(formatShortDateTime('2026-10-07T18:58:00.000Z'))
+  })
+
+  it('CAJA-03: a declaration difference alone never makes the verifier note mandatory', async () => {
+    const wrapper = mountWithUApp(CashVerificationPanel, {
+      props: {
+        ...base([declaration(1, 158000, 'sobran 5', '2026-10-07T18:40:00.000Z')]),
+        // The declare response still in memory: no recount yet.
+        comparison: { ...COMPARISON, verifiedCents: null, verificationDifferenceCents: null },
+      },
+    })
+    expect(wrapper.find('[data-testid="cash-verification-notes-required"]').exists()).toBe(false)
+    await fillRecount(wrapper, '1580.00')
+    await wrapper.get('[data-testid="cash-count-form-element"]').trigger('submit')
+    expect(wrapper.emitted('submit')[0][0]).toEqual({ lines: [{ channelKey: 'CASH', amountCents: 158000 }] })
+  })
+
+  it('CAJA-02: a declaration with a difference and no note says whose note is missing', () => {
+    const wrapper = mountWithUApp(CashVerificationPanel, {
+      props: base([declaration(1, 158000, null, '2026-10-07T18:40:00.000Z')]),
+    })
+    const callout = wrapper.get('[data-testid="cash-verification-declaration-note-missing"]')
+    expect(callout.text()).toContain('Audit Cajero')
+    expect(callout.text()).toContain('nota')
+    // The amount of the difference stays hidden (blind recount).
+    expect(callout.text()).not.toMatch(/5[.,]00/)
   })
 })

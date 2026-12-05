@@ -458,10 +458,12 @@ describe('CashCustodyDiscovery · receive cards (direction A)', () => {
     expect(wrapper.findAll('[data-testid="cash-custody-local-error"]')).toHaveLength(1)
   })
 
-  it('names the amount in the receive button and the kind in the card title', () => {
+  it('names the typed amount in the receive button (never an amount before typing, CAJA-14) and the kind in the card title', async () => {
     const wrapper = mountWithUApp(CashCustodyDiscovery, {
       props: { allowed: true, currentUserId: 'me', canReceive: true, pendingHandovers: PENDING },
     })
+    expect(wrapper.get('[data-testid="cash-custody-receive-h-1"]').text()).toBe('Recibir')
+    await wrapper.get('[data-testid="cash-custody-received-input-h-1"]').setValue('300')
     expect(wrapper.get('[data-testid="cash-custody-receive-h-1"]').text()).toMatch(/Recibir \$300\.00/)
     expect(wrapper.get('[data-testid="cash-custody-pending-h-1"]').text()).toContain('Fondo para el siguiente turno')
   })
@@ -489,5 +491,19 @@ describe('CashCustodyDiscovery · receive cards (direction A)', () => {
     props.receivingId = null
     await nextTick()
     expect(wrapper.get('[data-testid="cash-custody-status"]').text()).toBe('')
+  })
+})
+
+describe('CashCustodyDiscovery · audit wave 1 (CAJA-14)', () => {
+  it('confirms a receipt visibly, naming who handed it over and from which register', async () => {
+    const named = [{ ...PENDING[0], senderDisplayName: 'Audit Cajero', sourceRegisterName: 'Audit Caja A' }, PENDING[1]]
+    const props = reactive({ allowed: true, currentUserId: 'me', canReceive: true, pendingHandovers: named, receivingId: 'h-1' })
+    const wrapper = mountWithUApp(CashCustodyDiscovery, { props })
+    props.pendingHandovers = [PENDING[1]]
+    props.receivingId = null
+    await nextTick()
+    const status = wrapper.get('[data-testid="cash-custody-status"]')
+    expect(status.classes()).not.toContain('sr-only')
+    expect(status.text()).toBe('Recibiste $300.00 de Audit Cajero (Audit Caja A): fondo para el siguiente turno.')
   })
 })

@@ -267,7 +267,7 @@ describe('CashMovementsPanel · readable history', () => {
       'Motivo',
     ])
     const cells = table.get('tbody tr').findAll('td')
-    expect(cells[0].text()).toBe('Ingreso manual')
+    expect(cells[0].text()).toBe('Entrada manual')
     expect(cells[3].text()).toBe('$200.00')
     expect(cells[3].find('.hf-figure').exists()).toBe(true)
     expect(cells[4].get('.movement-history-reason').element.textContent).toBe(reason)
@@ -285,7 +285,7 @@ describe('CashMovementsPanel · readable history', () => {
       },
     })
     const row = wrapper.get('[data-testid="cash-movement-m-9"]')
-    expect(row.text()).toBe('Retiro manual')
+    expect(row.text()).toBe('Salida manual')
     expect(wrapper.get('tbody tr').text()).toContain('-$45.50')
     expect(wrapper.text()).not.toMatch(/\bm-9\b|\bsrc-1\b/)
   })
@@ -324,7 +324,7 @@ describe('CashMovementsPanel · four states (S10)', () => {
     isMobile.value = true
     const cards = mountWithUApp(CashMovementsPanel, { props: { ...props, detail } })
     const card = cards.get('[data-testid="mobile-cards-list"] article')
-    expect(card.text()).toContain('Ingreso manual')
+    expect(card.text()).toContain('Entrada manual')
     expect(card.text()).toContain('$200.00')
     expect(card.text()).toContain('Cambio adicional')
   })
@@ -464,8 +464,23 @@ describe('CashMovementsPanel · totals row', () => {
     const foot = wrapper.get('tfoot')
     expect(foot.get('th.hf-colid-kind').text()).toContain('2 movimientos')
     expect(foot.get('[data-testid="table-totals-scope"]').text()).toBe('Esta página')
-    expect(foot.get('th.hf-colid-amount').text()).toBe('$149.75')
+    expect(foot.get('th.hf-colid-amount').text()).toBe('Efectivo: $149.75')
     for (const id of ['time', 'channel', 'reason']) expect(foot.get(`th.hf-colid-${id}`).text()).toBe('')
+  })
+
+  it('CAJA-10: the total adds up cash only; card and transfer payments stay out of it', () => {
+    const CARD = {
+      ...ONE_MOVEMENT,
+      id: 'm-3',
+      kind: 'SALE_PAYMENT',
+      method: 'CARD_DEBIT',
+      channelKey: 'PM:debit',
+      channelLabel: 'Tarjeta de débito',
+      deltaCents: 24900,
+      reason: null,
+    }
+    const wrapper = mountHistory({ detail: makeDetail({ movements: [ONE_MOVEMENT, OUT, CARD] }) })
+    expect(wrapper.get('tfoot th.hf-colid-amount').text()).toBe('Efectivo: $149.75')
   })
 
   it('has no totals row while loading, failed or on mobile cards', () => {

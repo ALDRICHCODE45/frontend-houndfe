@@ -160,7 +160,7 @@ async function confirmClose() {
             <span class="cc-check__label">
               {{ requirement.label }}
               <span class="sr-only">
-                — {{ requirement.state === 'met' ? 'listo' : requirement.state === 'pending' ? 'falta' : 'se confirma al cerrar' }}
+                ({{ requirement.state === 'met' ? 'listo' : requirement.state === 'pending' ? 'falta' : 'se confirma al cerrar' }})
               </span>
             </span>
             <span class="cc-check__detail">{{ requirement.detail }}</span>

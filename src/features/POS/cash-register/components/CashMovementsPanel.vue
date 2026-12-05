@@ -77,16 +77,16 @@ const emit = defineEmits<{
 }>()
 
 const MOVEMENT_LABELS: Record<CashMovementKind, string> = {
-  CASH_IN: 'Ingreso manual',
-  CASH_OUT: 'Retiro manual',
+  CASH_IN: 'Entrada manual',
+  CASH_OUT: 'Salida manual',
   SALE_PAYMENT: 'Cobro de venta',
   SALE_CHANGE: 'Cambio de venta',
   REFUND_SETTLEMENT: 'Liquidación de reembolso',
 }
 
 const right = { class: { th: 'text-right', td: 'text-right' } }
-// Totals row (premium tables S5): the count of movements and Importe netted from the signed
-// deltaCents, formatted like the cells.
+// Totals row (premium tables S5): the count of movements and the CASH movements netted from
+// their signed deltaCents (CAJA-10), formatted like the cells.
 const columns: TableColumn<CashMovement, unknown>[] = [
   {
     id: 'kind',
@@ -100,7 +100,17 @@ const columns: TableColumn<CashMovement, unknown>[] = [
     id: 'amount',
     header: 'Importe',
     enableSorting: false,
-    meta: { ...right, total: { kind: 'sum', value: (movement) => movement.deltaCents, format: formatCentsMXN } },
+    // CAJA-10: card and transfer payments are listed but never added to the cash total.
+    meta: {
+      ...right,
+      total: {
+        kind: 'custom',
+        compute: (rows) =>
+          `Efectivo: ${formatCentsMXN(
+            rows.reduce((sum, movement) => sum + (movement.method === 'CASH' ? movement.deltaCents : 0), 0),
+          )}`,
+      },
+    },
   },
   { id: 'reason', header: 'Motivo', enableSorting: false },
 ]
@@ -114,7 +124,7 @@ const { columnOrder, columnPinning, columnSizing, columnVisibility, density } = 
 
 const emptyState = {
   title: 'Aún no hay movimientos',
-  description: 'Los ingresos y retiros de esta sesión aparecerán aquí.',
+  description: 'Las ventas y las entradas o salidas de esta sesión aparecerán aquí.',
 }
 
 const movementLabel = (movement: CashMovement) => MOVEMENT_LABELS[movement.kind]
@@ -246,7 +256,7 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
         v-else-if="showHistory"
         data-testid="cash-movements-table"
         role="region"
-        aria-label="Historial de movimientos de efectivo"
+        aria-label="Historial de movimientos de la sesión"
       >
         <AppDataTable
           v-model:column-order="columnOrder"
@@ -340,15 +350,19 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
         data-testid="cash-movement-form"
         @submit.prevent
       >
-        <div class="cash-form-content grid gap-3 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
-          <UFormField label="Importe (pesos)">
+        <!-- CAJA-22: stacked, so «Motivo» gets the full width of the column. -->
+        <div class="cash-form-content flex flex-col gap-3">
+          <UFormField label="Importe" class="max-w-xs">
             <UInput
               v-model="amountInput"
               inputmode="decimal"
-              class="w-full"
+              class="cash-money-input w-full"
               placeholder="25.00"
               data-testid="cash-movement-amount"
-            />
+            >
+              <template #leading><span aria-hidden="true">$</span></template>
+              <template #trailing><span class="cash-meta" aria-hidden="true">MXN</span></template>
+            </UInput>
           </UFormField>
           <UFormField label="Motivo">
             <UInput
@@ -379,7 +393,7 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
             data-testid="cash-in-submit"
             @click="submit('CASH_IN')"
           >
-            Registrar ingreso
+            Registrar entrada
           </UButton>
           <UButton
             v-if="canCashOut"
@@ -392,7 +406,7 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
             data-testid="cash-out-submit"
             @click="submit('CASH_OUT')"
           >
-            Registrar retiro
+            Registrar salida
           </UButton>
         </div>
       </form>

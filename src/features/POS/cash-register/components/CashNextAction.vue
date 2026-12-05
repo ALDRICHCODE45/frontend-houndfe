@@ -45,7 +45,16 @@ const emit = defineEmits<{ open: [panelId: CashPanelId] }>()
         {{ action.alt.label }}
       </UButton>
       <UButton
-        v-if="action.kind === 'primary' && action.stepId"
+        v-if="action.kind === 'primary' && action.to"
+        :to="action.to"
+        class="min-h-11"
+        icon="i-lucide-shopping-cart"
+        data-testid="cash-next-primary"
+      >
+        {{ action.label }}
+      </UButton>
+      <UButton
+        v-else-if="action.kind === 'primary' && action.stepId"
         type="button"
         class="min-h-11"
         :variant="openId ? 'outline' : 'solid'"

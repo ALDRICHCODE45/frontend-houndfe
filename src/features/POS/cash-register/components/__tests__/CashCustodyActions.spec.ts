@@ -262,3 +262,33 @@ describe('CashCustodyActions · timeline sections', () => {
     expect(wrapper.find('[data-testid="cash-drawer-release"]').exists()).toBe(true)
   })
 })
+
+describe('CashCustodyActions · audit wave 1 (CAJA-05, CAJA-06)', () => {
+  it('CAJA-05: the available cash goes down with each declared handover', () => {
+    const wrapper = mountActions({ countedCashCents: 86350, allocatedCents: 66350 })
+    expect(wrapper.get('[data-testid="cash-custody-actions-counted"]').text()).toMatch(
+      /asignar:\s*\$200[.,]00 de \$863[.,]50 contados/,
+    )
+    const done = mountActions({ countedCashCents: 86350, allocatedCents: 86350 })
+    expect(done.get('[data-testid="cash-custody-actions-counted"]').text()).toMatch(/asignar:\s*\$0[.,]00/)
+  })
+
+  it('CAJA-06: more than the available cash says so, with the available amount', async () => {
+    const wrapper = mountActions({ countedCashCents: 86350, allocatedCents: 66350 })
+    await chooseRecipient(wrapper)
+    await wrapper.get('[data-testid="cash-handover-amount"]').setValue('300')
+    await wrapper.get('[data-testid="cash-handover-form"]').trigger('submit')
+    expect(wrapper.emitted('declare')).toBeUndefined()
+    const error = wrapper.get('[data-testid="cash-custody-actions-local-error"]').text()
+    expect(error).toContain('supera el efectivo disponible')
+    expect(error).toMatch(/200[.,]00/)
+  })
+
+  it('CAJA-06: the amount field reads in pesos with $ and MXN like the other money fields', () => {
+    const wrapper = mountActions({ countedCashCents: 86350 })
+    const field = wrapper.get('[data-testid="cash-handover-amount"]').element.closest('.cash-money-input')
+    expect(field).not.toBeNull()
+    expect(field.textContent).toContain('$')
+    expect(field.textContent).toContain('MXN')
+  })
+})
