@@ -11,6 +11,7 @@ import { CHATBOT_WEEKDAYS, type ChatbotSettings, type ChatbotWeekday } from '../
 import { DAY_LABELS, MAX_RANGES_PER_DAY, plural, timeZoneOptions } from '../utils/settingsLabels'
 import type { SettingsErrors } from '../utils/settingsValidation'
 import { formatDuration } from '../utils/settingsUnits'
+import { dayMinutes, weekMinutes } from '../utils/settingsSummary'
 
 const props = defineProps<{
   draft: ChatbotSettings
@@ -31,10 +32,7 @@ const emit = defineEmits<{
 const zones = computed(() => timeZoneOptions(props.draft.openingHours.timeZone))
 const hasPickup = computed(() => props.draft.branchOpeningHours !== null)
 
-const toMin = (t: string) => (/^\d{2}:\d{2}$/.test(t) ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) : 0)
-const dayMinutes = (ranges: Array<{ open: string; close: string }>) =>
-  ranges.reduce((sum, r) => (toMin(r.close) > toMin(r.open) ? sum + toMin(r.close) - toMin(r.open) : sum), 0)
-const weekTotal = computed(() => props.draft.openingHours.days.reduce((sum, d) => sum + dayMinutes(d.ranges), 0))
+const weekTotal = computed(() => weekMinutes(props.draft.openingHours))
 
 // The API and the draft speak «HH:mm» strings; the system time field speaks `Time`. Convert at the boundary.
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/

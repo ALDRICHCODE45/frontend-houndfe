@@ -1,6 +1,7 @@
 /** Where a validation key lives on the page: the label of the checklist and the id to scroll to. */
 import type { ChatbotSettingsSubtype, ChatbotWeekday } from '../interfaces/chatbot-settings.types'
 import { DAY_LABELS, SUBTYPE_COPY } from './settingsLabels'
+import { sectionOfError, type ErrorSection } from './settingsValidation'
 
 const FIXED: Record<string, { label: string; id: string }> = {
   'h:week': { label: 'Horario de atención', id: 'sec-hours' },
@@ -28,6 +29,18 @@ export function errorTarget(key: string): { label: string; id: string } {
     return { label: `${subtype}: ${field === 'claim' ? 'atender' : 'resolver'}`, id: `s-${name}-${field}` }
   }
   return { label: 'Campo', id: 'cbs-page' }
+}
+
+/** The tab that holds an element id of the error checklist (`null` = not inside a tab). */
+export function sectionOfTarget(id: string): ErrorSection | null {
+  const match = /^sec-(hours|dates|sla|extras|sched)$/.exec(id)
+  if (match) return match[1] as ErrorSection
+  const fixed = Object.entries(FIXED).find(([, target]) => target.id === id)
+  if (fixed) return sectionOfError(fixed[0])
+  if (id.startsWith('dr-')) return 'hours'
+  if (id.startsWith('r-')) return 'dates'
+  if (id.startsWith('s-')) return 'sla'
+  return null
 }
 
 /** Section anchors in page (= PUT) order. */

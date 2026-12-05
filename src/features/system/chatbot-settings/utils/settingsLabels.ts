@@ -71,10 +71,16 @@ const utc = (date: string) => {
   return Date.UTC(y, m - 1, d)
 }
 
+/** «vie 25 dic», without the year. */
+export function shortDateLabel(date: string): string {
+  const [, m, d] = date.split('-').map(Number) as [number, number, number]
+  return `${WEEKDAYS_SHORT[new Date(utc(date)).getUTCDay()]} ${d} ${MONTHS[m - 1]}`
+}
+
 /** «vie 25 dic 2026», how far from today, and whether it is already past. */
 export function describeDate(date: string, today: string): { label: string; relative: string; past: boolean } {
-  const [y, m, d] = date.split('-').map(Number) as [number, number, number]
-  const label = `${WEEKDAYS_SHORT[new Date(utc(date)).getUTCDay()]} ${d} ${MONTHS[m - 1]} ${y}`
+  const y = Number(date.slice(0, 4))
+  const label = `${shortDateLabel(date)} ${y}`
   const days = Math.round((utc(date) - utc(today)) / 86_400_000)
   const relative =
     days === 0 ? 'hoy' : days === 1 ? 'mañana' : days === -1 ? 'ayer' : days > 0 ? `en ${days} días` : `hace ${-days} días`
