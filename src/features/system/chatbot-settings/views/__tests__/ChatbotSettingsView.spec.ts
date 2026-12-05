@@ -134,9 +134,10 @@ describe('layout', () => {
     expect(w.text()).toContain('Atención del chatbot')
   })
 
-  it('marks only the stored-only scheduling «Aún sin efecto» (the template is sent from the live chat)', async () => {
+  it('marks no section «Aún sin efecto»: scheduling is live in backend and chatbot', async () => {
     const w = await mountView()
-    expect(w.get('[data-testid="section-sched"]').text()).toContain('Aún sin efecto')
+    expect(w.get('[data-testid="section-sched"]').text()).not.toContain('Aún sin efecto')
+    expect(w.find('[data-testid="pending-badge"]').exists()).toBe(false)
     expect(w.get('[data-testid="section-extras"]').text()).not.toContain('Aún sin efecto')
     expect(w.get('[data-testid="section-sla"]').text()).not.toContain('Aún sin efecto')
   })

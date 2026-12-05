@@ -308,10 +308,6 @@
   background: var(--cbs-success-soft);
   color: var(--hf-success);
 }
-.chatbot-settings .cbs-badge[data-tone='pending'] {
-  background: var(--hf-warning-soft);
-  color: var(--hf-warning);
-}
 .chatbot-settings .cbs-badge[data-tone='muted'] {
   color: var(--hf-muted);
 }

@@ -34,7 +34,6 @@ import ClosedDatesSection from '../components/ClosedDatesSection.vue'
 import ConflictDialog from '../components/ConflictDialog.vue'
 import ExtrasSection from '../components/ExtrasSection.vue'
 import HoursSection from '../components/HoursSection.vue'
-import PendingBadge from '../components/PendingBadge.vue'
 import SchedulingSection from '../components/SchedulingSection.vue'
 import SettingsBanners from '../components/SettingsBanners.vue'
 import SettingsSaveBar from '../components/SettingsSaveBar.vue'
@@ -330,7 +329,6 @@ const applyBusy = computed(() => apply.step.value !== 'closed')
             :dirty="dirtyBySection.sched"
             :errors="errorsBySection.sched"
           >
-            <template #tag><PendingBadge /></template>
             <SchedulingSection
               :scheduling="draft.scheduling"
               :readonly="readonly"

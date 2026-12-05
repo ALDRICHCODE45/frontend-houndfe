@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * SchedulingSection — «Conversaciones agendadas» (design 01): a switch row plus the slots cap (duration of
- * each slot, slots offered, max per slot). Stored only: the whole section says «Aún sin efecto».
+ * each slot, slots offered, max per slot). Live in backend and chatbot since unit 14; off by default
+ * (the backend answers 422 SCHEDULING_DISABLED and the bot keeps its normal flow).
  */
 import type { ChatbotScheduling } from '../interfaces/chatbot-settings.types'
 import type { SettingsErrors } from '../utils/settingsValidation'
@@ -18,18 +19,17 @@ const emit = defineEmits<{ 'set-enabled': [value: boolean]; 'set-field': [field:
 
 const FIELDS: Array<{ field: Field; error: string; id: string; label: string; help: string }> = [
   { field: 'slotMinutes', error: 'c:slot', id: 'cbs-slot', label: 'Duración de cada horario (min)', help: 'De 5 a 240.' },
-  { field: 'slotsOffered', error: 'c:offered', id: 'cbs-offered', label: 'Horarios que se ofrecen', help: 'De 1 a 10 opciones.' },
+  { field: 'slotsOffered', error: 'c:offered', id: 'cbs-offered', label: 'Horarios que se ofrecen', help: 'De 1 a 10 opciones; el chatbot muestra como máximo 3.' },
   { field: 'maxScheduledPerSlot', error: 'c:max', id: 'cbs-max', label: 'Máximo por horario', help: 'Conversaciones a la vez, de 1 a 50.' },
 ]
 </script>
 
 <template>
   <div class="cbs-sched" data-testid="sched-section">
-    <div class="cbs-note" role="note">
+    <div class="cbs-note" role="note" data-testid="sched-note">
       <UIcon name="i-lucide-info" class="cbs-note__icon" aria-hidden="true" />
       <p>
-        <strong>Se guarda, pero todavía no cambia al chatbot.</strong>
-        Las conversaciones agendadas llegan en una versión posterior. Puedes dejar los valores listos.
+        Viene apagado. Al activarlo, cuando un cliente escribe fuera del horario de atención, el chatbot le ofrece estos horarios para que una persona lo atienda.
       </p>
     </div>
 
