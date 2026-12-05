@@ -1,18 +1,20 @@
 <script setup lang="ts">
 /**
- * ChatbotSettingsView — routed surface at /sistema/atencion-chatbot (design direction A, «secciones y barra»):
- * one page, sections in PUT order (horario semanal, fechas cerradas, plazos por tipo, ventana y plantilla,
- * conversaciones agendadas), a side index and a sticky save bar. Composition only: the draft, save and 409 flow
+ * ChatbotSettingsView — routed surface at /sistema/atencion-chatbot (design 02, direction B «pestañas»):
+ * one tab per section in PUT order (Horario, Fechas cerradas, Plazos, Ventana y plantilla, Agendadas), one
+ * panel at a time, the open tab in `?tab=`, a «Resumen» beside the hours and one global sticky save bar (one
+ * draft, one PUT, whatever tab is open). Composition only: the draft, save and 409 flow
  * live in useChatbotSettingsEditor, the apply-to-all steps in useApplyToAllBranches, and every section is a
  * component. Read-only without `update:ChatbotSettings`; «Aplicar a todas» only with
  * `update:ChatbotSettingsAllBranches`.
  */
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import { useChatbotSettingsAccess } from '../composables/useChatbotSettingsAccess'
 import { useChatbotSettingsQuery } from '../composables/useChatbotSettingsQuery'
 import { useChatbotSettingsEditor } from '../composables/useChatbotSettingsEditor'
 import { useApplyToAllBranches } from '../composables/useApplyToAllBranches'
+import { useSettingsTab } from '../composables/useSettingsTab'
 import {
   addClosedDate,
   addRange,
@@ -26,7 +28,7 @@ import {
   toggleDay,
 } from '../utils/settingsDraft'
 import { conflictHeadline, formatSavedBy } from '../utils/settingsErrors'
-import { errorTarget } from '../utils/settingsErrorTargets'
+import { errorTarget, sectionOfTarget } from '../utils/settingsErrorTargets'
 import { plural, todayIn } from '../utils/settingsLabels'
 import { sectionOfError, type ErrorSection } from '../utils/settingsValidation'
 import ApplyToAllDialog from '../components/ApplyToAllDialog.vue'
@@ -34,12 +36,12 @@ import ClosedDatesSection from '../components/ClosedDatesSection.vue'
 import ConflictDialog from '../components/ConflictDialog.vue'
 import ExtrasSection from '../components/ExtrasSection.vue'
 import HoursSection from '../components/HoursSection.vue'
-import PendingBadge from '../components/PendingBadge.vue'
 import SchedulingSection from '../components/SchedulingSection.vue'
 import SettingsBanners from '../components/SettingsBanners.vue'
 import SettingsSaveBar from '../components/SettingsSaveBar.vue'
 import SettingsSection from '../components/SettingsSection.vue'
-import SettingsSideIndex, { type SideIndexEntry } from '../components/SettingsSideIndex.vue'
+import SettingsSummary from '../components/SettingsSummary.vue'
+import SettingsTabs, { type SettingsTabEntry } from '../components/SettingsTabs.vue'
 import SlaSection from '../components/SlaSection.vue'
 import '../styles/chatbot-settings.css'
 
@@ -72,6 +74,12 @@ const conflictLine = computed(() => {
   return current ? conflictHeadline(current.updatedBy, current.updatedAt, zone.value) : undefined
 })
 
+const tab = useSettingsTab()
+/** The clock of the «Resumen»: refreshed every 30 s so «Abierto ahora» turns over on its own. */
+const now = ref(new Date())
+const clock = setInterval(() => (now.value = new Date()), 30_000)
+onBeforeUnmount(() => clearInterval(clock))
+
 async function save() {
   const outcome = await editor.save()
   if (outcome.status === 'saved') {
@@ -82,12 +90,10 @@ async function save() {
         : { title: 'No había cambios', description: 'La configuración ya estaba así; no se creó otra versión.', color: 'neutral' },
     )
   } else if (outcome.status === 'invalid') {
-    const first = Object.keys(errors.value)[0]
-    if (first) focusFirstError()
+    void focusFirstError()
   } else if (outcome.status === 'error' && outcome.located && outcome.first) {
-    // The server named the fields: scroll to and focus the first one it reported.
-    const id = errorTarget(outcome.first).id
-    queueMicrotask(() => goto(id))
+    // The server named the fields: open the tab of the first one it reported, then focus it.
+    void goto(errorTarget(outcome.first).id)
   }
   return outcome
 }
@@ -101,7 +107,13 @@ const apply = useApplyToAllBranches({
   refetch: query.refetch,
 })
 
-function goto(id: string) {
+/** Opens the tab that holds `id` (only the open panel is rendered), then scrolls to and focuses the field. */
+async function goto(id: string) {
+  const section = sectionOfTarget(id)
+  if (section && section !== tab.active.value) {
+    tab.select(section)
+    await nextTick()
+  }
   const target = document.getElementById(id)
   if (!target) return
   target.scrollIntoView?.({ block: 'center' })
@@ -109,21 +121,21 @@ function goto(id: string) {
   ;(focusable as HTMLElement | null)?.focus?.({ preventScroll: true })
 }
 
-function focusFirstError() {
-  const first = Object.keys(errors.value)[0]
-  if (!first) return
-  queueMicrotask(() => {
-    const checklist = document.querySelector('[data-testid="error-checklist"] a') as HTMLElement | null
-    checklist?.focus()
-  })
+/** A refused save: open the first tab (in tab order) that holds an error and focus its first field. */
+async function focusFirstError() {
+  const keys = Object.keys(errors.value)
+  for (const section of SECTIONS) {
+    const key = keys.find((k) => sectionOfError(k) === section.id)
+    if (key) return goto(errorTarget(key).id)
+  }
 }
 
-const SECTIONS: Array<{ id: ErrorSection; label: string; icon: string; description: string }> = [
-  { id: 'hours', label: 'Horario de atención', icon: 'i-lucide-clock', description: 'Los días y horas en que el chatbot cuenta el tiempo de tus solicitudes.' },
-  { id: 'dates', label: 'Fechas cerradas', icon: 'i-lucide-calendar-x', description: 'Días completos sin atención, como feriados.' },
-  { id: 'sla', label: 'Plazos por tipo', icon: 'i-lucide-timer', description: 'Cuánto tiempo hay para atender y resolver cada tipo de solicitud.' },
-  { id: 'extras', label: 'Ventana y plantilla', icon: 'i-lucide-send', description: 'Aviso de la ventana de WhatsApp y plantilla para escribir después de las 24 h.' },
-  { id: 'sched', label: 'Conversaciones agendadas', icon: 'i-lucide-calendar-clock', description: 'Horarios que el cliente puede elegir y su cupo.' },
+const SECTIONS: Array<{ id: ErrorSection; tab: string; label: string; description: string }> = [
+  { id: 'hours', tab: 'Horario', label: 'Horario de atención', description: 'Los días y horas en que el chatbot cuenta el tiempo de tus solicitudes.' },
+  { id: 'dates', tab: 'Fechas cerradas', label: 'Fechas cerradas', description: 'Días completos sin atención, como feriados.' },
+  { id: 'sla', tab: 'Plazos', label: 'Plazos por tipo', description: 'Cuánto tiempo hay para atender y resolver cada tipo de solicitud.' },
+  { id: 'extras', tab: 'Ventana y plantilla', label: 'Ventana y plantilla', description: 'Aviso de la ventana de WhatsApp y plantilla para escribir después de las 24 h.' },
+  { id: 'sched', tab: 'Agendadas', label: 'Conversaciones agendadas', description: 'Horarios que el cliente puede elegir y su cupo.' },
 ]
 
 const errorsBySection = computed(() => {
@@ -136,8 +148,8 @@ const dirtyBySection = computed(() => {
   for (const entry of editor.dirtyItems.value) flags[entry.sec] = true
   return flags
 })
-const indexEntries = computed<SideIndexEntry[]>(() =>
-  SECTIONS.map((s) => ({ id: s.id, label: s.label, icon: s.icon, dirty: dirtyBySection.value[s.id], errors: errorsBySection.value[s.id] })),
+const tabEntries = computed<SettingsTabEntry[]>(() =>
+  SECTIONS.map((s) => ({ id: s.id, label: s.tab, dirty: dirtyBySection.value[s.id], errors: errorsBySection.value[s.id] })),
 )
 
 function addDate(value: string) {
@@ -235,11 +247,19 @@ const applyBusy = computed(() => apply.step.value !== 'closed')
         @goto="goto"
       />
 
-      <div class="cbs-grid-page">
-        <SettingsSideIndex :sections="indexEntries" @navigate="goto" />
+      <SettingsTabs :tabs="tabEntries" :active="tab.active.value" panel-id="cbs-panel" @select="(id) => tab.select(id as ErrorSection)" />
 
+      <div
+        id="cbs-panel"
+        class="cbs-panel"
+        role="tabpanel"
+        tabindex="0"
+        :aria-labelledby="`tab-${tab.active.value}`"
+        :data-summary="tab.active.value === 'hours' ? '' : undefined"
+      >
         <div class="cbs-main">
           <SettingsSection
+            v-if="tab.active.value === 'hours'"
             id="hours"
             :title="SECTIONS[0]!.label"
             :description="SECTIONS[0]!.description"
@@ -261,6 +281,7 @@ const applyBusy = computed(() => apply.step.value !== 'closed')
           </SettingsSection>
 
           <SettingsSection
+            v-else-if="tab.active.value === 'dates'"
             id="dates"
             :title="SECTIONS[1]!.label"
             :description="SECTIONS[1]!.description"
@@ -283,6 +304,7 @@ const applyBusy = computed(() => apply.step.value !== 'closed')
           </SettingsSection>
 
           <SettingsSection
+            v-else-if="tab.active.value === 'sla'"
             id="sla"
             :title="SECTIONS[2]!.label"
             :description="SECTIONS[2]!.description"
@@ -305,6 +327,7 @@ const applyBusy = computed(() => apply.step.value !== 'closed')
           </SettingsSection>
 
           <SettingsSection
+            v-else-if="tab.active.value === 'extras'"
             id="extras"
             :title="SECTIONS[3]!.label"
             :description="SECTIONS[3]!.description"
@@ -324,13 +347,13 @@ const applyBusy = computed(() => apply.step.value !== 'closed')
           </SettingsSection>
 
           <SettingsSection
+            v-else
             id="sched"
             :title="SECTIONS[4]!.label"
             :description="SECTIONS[4]!.description"
             :dirty="dirtyBySection.sched"
             :errors="errorsBySection.sched"
           >
-            <template #tag><PendingBadge /></template>
             <SchedulingSection
               :scheduling="draft.scheduling"
               :readonly="readonly"
@@ -340,6 +363,8 @@ const applyBusy = computed(() => apply.step.value !== 'closed')
             />
           </SettingsSection>
         </div>
+
+        <SettingsSummary v-if="tab.active.value === 'hours'" :draft="draft" :now="now" />
       </div>
 
       <SettingsSaveBar

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * SchedulingSection — «Conversaciones agendadas» (design 01): a switch row plus the slots cap (duration of
- * each slot, slots offered, max per slot). Stored only: the whole section says «Aún sin efecto».
+ * each slot, slots offered, max per slot). Live in backend and chatbot since unit 14; off by default
+ * (the backend answers 422 SCHEDULING_DISABLED and the bot keeps its normal flow).
  */
 import type { ChatbotScheduling } from '../interfaces/chatbot-settings.types'
 import type { SettingsErrors } from '../utils/settingsValidation'
@@ -25,14 +26,6 @@ const FIELDS: Array<{ field: Field; error: string; id: string; label: string; he
 
 <template>
   <div class="cbs-sched" data-testid="sched-section">
-    <div class="cbs-note" role="note">
-      <UIcon name="i-lucide-info" class="cbs-note__icon" aria-hidden="true" />
-      <p>
-        <strong>Se guarda, pero todavía no cambia al chatbot.</strong>
-        Las conversaciones agendadas llegan en una versión posterior. Puedes dejar los valores listos.
-      </p>
-    </div>
-
     <button
       v-if="!readonly"
       type="button"

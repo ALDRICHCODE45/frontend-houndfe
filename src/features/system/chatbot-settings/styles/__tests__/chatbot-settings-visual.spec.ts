@@ -31,8 +31,11 @@ describe('Atención del chatbot presentation adapter', () => {
     expect(css).toMatch(/@media \(max-width: 639px\)[\s\S]*\.cbs-savebar \{[^}]*position: fixed/)
   })
 
-  it('collapses the side index into chips on narrow containers', () => {
-    expect(css).toMatch(/@container cbs-page \(max-width: 1000px\)[\s\S]*\.cbs-index \{[^}]*overflow-x: auto/)
+  it('has no side index any more: the sections are tabs', () => {
+    expect(css).not.toContain('.cbs-index')
+    expect(css).not.toContain('.cbs-grid-page')
+    expect(view).not.toContain('SettingsSideIndex')
+    expect(view).toContain('<SettingsTabs')
   })
 
   it('themes the dialog portal', () => {
@@ -110,22 +113,36 @@ describe('time fields fit the 12-hour value with AM/PM and the clock icon', () =
   })
 })
 
-describe('the mobile section index', () => {
-  const narrow = containerBlock('cbs-page', 'max-width: 1000px', 'overflow-x')
-
-  it('hides the native scrollbar and its arrows but stays scrollable', () => {
-    const index = ruleBody('.chatbot-settings .cbs-index', narrow)
-    expect(index).toMatch(/overflow-x:\s*auto/)
-    expect(index).toMatch(/scrollbar-width:\s*none/)
-    expect(index).toMatch(/-ms-overflow-style:\s*none/)
-    expect(ruleBody('.chatbot-settings .cbs-index::-webkit-scrollbar', narrow)).toMatch(/display:\s*none/)
+describe('the section tabs', () => {
+  it('scroll sideways inside themselves without the native bar, tabs never wrap or shrink (no page overflow at 390)', () => {
+    const tabs = ruleBody('.chatbot-settings .cbs-tabs')
+    expect(tabs).toMatch(/overflow-x:\s*auto/)
+    expect(tabs).toMatch(/min-width:\s*0/)
+    expect(tabs).toMatch(/max-width:\s*100%/)
+    expect(tabs).toMatch(/scrollbar-width:\s*none/)
+    expect(ruleBody('.chatbot-settings .cbs-tabs::-webkit-scrollbar')).toMatch(/display:\s*none/)
+    const tab = ruleBody('.chatbot-settings .cbs-tabs__tab')
+    expect(tab).toMatch(/white-space:\s*nowrap/)
+    expect(tab).toMatch(/flex:\s*none/)
+    expect(tab).toMatch(/min-height:\s*44px/)
   })
 
-  it('fades the right edge (and keeps room on the left) so it reads as scrollable', () => {
-    const index = ruleBody('.chatbot-settings .cbs-index', narrow)
-    expect(index).toMatch(/mask-image:\s*linear-gradient\(to right/)
-    expect(index).toMatch(/-webkit-mask-image:\s*linear-gradient\(to right/)
-    expect(index).toMatch(/padding-inline:\s*0\.75rem/)
+  it('fades the right edge on narrow containers so they read as scrollable', () => {
+    const narrow = containerBlock('cbs-page', 'max-width: 720px', '.cbs-tabs')
+    const tabs = ruleBody('.chatbot-settings .cbs-tabs', narrow)
+    expect(tabs).toMatch(/mask-image:\s*linear-gradient\(to right/)
+    expect(tabs).toMatch(/-webkit-mask-image:\s*linear-gradient\(to right/)
+  })
+
+  it('marks the selected tab with the action underline and shows a visible focus ring', () => {
+    expect(ruleBody(".chatbot-settings .cbs-tabs__tab[aria-selected='true']")).toMatch(/border-bottom-color:\s*var\(--hf-action\)/)
+    expect(ruleBody('.chatbot-settings .cbs-tabs__tab:focus-visible')).toMatch(/outline:\s*2px solid var\(--hf-focus\)/)
+  })
+
+  it('puts the summary beside the hours from a 1100 px container, stacked below otherwise', () => {
+    expect(ruleBody('.chatbot-settings .cbs-panel')).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\);/)
+    const wide = containerBlock('cbs-page', 'min-width: 1100px', '.cbs-panel')
+    expect(ruleBody('.chatbot-settings .cbs-panel[data-summary]', wide)).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) 300px/)
   })
 
   it('keeps «Copiar a…» on one line (seen live wrapping to «Copiar / a…» at 1440)', () => {

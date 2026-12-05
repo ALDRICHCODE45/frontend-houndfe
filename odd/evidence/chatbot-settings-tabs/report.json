@@ -1,0 +1,1278 @@
+{
+  "mode": "synthetic (dev API :3003 down; chatbot-settings bodies from chatbot-settings.types.ts)",
+  "origin": "http://127.0.0.1:4181",
+  "external": [
+    "GET /notifications/unread-count",
+    "GET /chatbot-settings"
+  ],
+  "requests": [
+    "GET /chatbot-settings",
+    "GET /chatbot-settings",
+    "GET /chatbot-settings",
+    "GET /chatbot-settings",
+    "GET /chatbot-settings",
+    "GET /chatbot-settings",
+    "GET /chatbot-settings",
+    "GET /chatbot-settings",
+    "GET /chatbot-settings",
+    "GET /chatbot-settings",
+    "GET /chatbot-settings",
+    "GET /chatbot-settings"
+  ],
+  "consoleErrors": [],
+  "assertions": [
+    {
+      "name": "1440-light theme applied",
+      "pass": true,
+      "measured": {
+        "isDark": false
+      }
+    },
+    {
+      "name": "1440-light tablist has 5 tabs in order",
+      "pass": true,
+      "measured": [
+        "Horario",
+        "Fechas cerradas",
+        "Plazos",
+        "Ventana y plantilla",
+        "Agendadas"
+      ]
+    },
+    {
+      "name": "1440-light default tab Horario, one panel",
+      "pass": true,
+      "measured": {
+        "labels": [
+          "Horario",
+          "Fechas cerradas",
+          "Plazos",
+          "Ventana y plantilla",
+          "Agendadas"
+        ],
+        "selected": [
+          "tab-hours"
+        ],
+        "focused": "",
+        "visiblePanels": 1,
+        "visibleSections": [
+          "sec-hours"
+        ],
+        "tab": null,
+        "isDark": false,
+        "scrollWidth": 1440,
+        "innerWidth": 1440
+      }
+    },
+    {
+      "name": "1440-light Resumen aside visible on Horario and beside",
+      "pass": true,
+      "measured": {
+        "visible": true,
+        "beside": true,
+        "stacked": false,
+        "main": {
+          "left": 280,
+          "right": 1100,
+          "top": 284,
+          "bottom": 1617
+        },
+        "aside": {
+          "left": 1116,
+          "right": 1416,
+          "top": 284,
+          "width": 300
+        }
+      }
+    },
+    {
+      "name": "1440-light click «Horario» → ?tab=horario, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "horario",
+        "selected": [
+          "tab-hours"
+        ],
+        "visibleSections": [
+          "sec-hours"
+        ]
+      }
+    },
+    {
+      "name": "1440-light click «Fechas cerradas» → ?tab=fechas, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "fechas",
+        "selected": [
+          "tab-dates"
+        ],
+        "visibleSections": [
+          "sec-dates"
+        ]
+      }
+    },
+    {
+      "name": "1440-light Resumen hidden on «Fechas cerradas»",
+      "pass": true,
+      "measured": {
+        "asideCount": 0
+      }
+    },
+    {
+      "name": "1440-light click «Plazos» → ?tab=plazos, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "plazos",
+        "selected": [
+          "tab-sla"
+        ],
+        "visibleSections": [
+          "sec-sla"
+        ]
+      }
+    },
+    {
+      "name": "1440-light Resumen hidden on «Plazos»",
+      "pass": true,
+      "measured": {
+        "asideCount": 0
+      }
+    },
+    {
+      "name": "1440-light click «Ventana y plantilla» → ?tab=ventana, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "ventana",
+        "selected": [
+          "tab-extras"
+        ],
+        "visibleSections": [
+          "sec-extras"
+        ]
+      }
+    },
+    {
+      "name": "1440-light Resumen hidden on «Ventana y plantilla»",
+      "pass": true,
+      "measured": {
+        "asideCount": 0
+      }
+    },
+    {
+      "name": "1440-light click «Agendadas» → ?tab=agendadas, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "agendadas",
+        "selected": [
+          "tab-sched"
+        ],
+        "visibleSections": [
+          "sec-sched"
+        ]
+      }
+    },
+    {
+      "name": "1440-light Resumen hidden on «Agendadas»",
+      "pass": true,
+      "measured": {
+        "asideCount": 0
+      }
+    },
+    {
+      "name": "1440-light Agendadas has no «Aún sin efecto»/«todavía no cambia»/«Viene apagado»",
+      "pass": true,
+      "measured": {
+        "found": [],
+        "panelText": "Conversaciones agendadas Horarios que el cliente puede elegir y su cupo. Permitir conversaciones agendadas El cliente elige un horario para que una persona lo atienda. Duración de cada horario (min) De 5 a 240. Horarios que se ofrecen De 1 a 10 opciones; el chatbot muestra como máximo 3. Máximo por horario Conversaciones a la vez, de 1 a 50."
+      }
+    },
+    {
+      "name": "1440-light Agendadas has no note/alert/badge element",
+      "pass": true,
+      "measured": {
+        "count": 0
+      }
+    },
+    {
+      "name": "1440-light reload keeps ?tab=agendadas",
+      "pass": true,
+      "measured": {
+        "tab": "agendadas",
+        "selected": [
+          "tab-sched"
+        ],
+        "visibleSections": [
+          "sec-sched"
+        ]
+      }
+    },
+    {
+      "name": "1440-light arrow/Home/End keys move focus and selection",
+      "pass": true,
+      "measured": [
+        {
+          "key": "ArrowRight",
+          "want": "hours",
+          "selected": "tab-hours",
+          "focused": "tab-hours",
+          "tab": "horario"
+        },
+        {
+          "key": "ArrowRight",
+          "want": "dates",
+          "selected": "tab-dates",
+          "focused": "tab-dates",
+          "tab": "fechas"
+        },
+        {
+          "key": "ArrowLeft",
+          "want": "hours",
+          "selected": "tab-hours",
+          "focused": "tab-hours",
+          "tab": "horario"
+        },
+        {
+          "key": "ArrowLeft",
+          "want": "sched",
+          "selected": "tab-sched",
+          "focused": "tab-sched",
+          "tab": "agendadas"
+        },
+        {
+          "key": "Home",
+          "want": "hours",
+          "selected": "tab-hours",
+          "focused": "tab-hours",
+          "tab": "horario"
+        },
+        {
+          "key": "End",
+          "want": "sched",
+          "selected": "tab-sched",
+          "focused": "tab-sched",
+          "tab": "agendadas"
+        },
+        {
+          "key": "Home",
+          "want": "hours",
+          "selected": "tab-hours",
+          "focused": "tab-hours",
+          "tab": "horario"
+        }
+      ]
+    },
+    {
+      "name": "1440-dark theme applied",
+      "pass": true,
+      "measured": {
+        "isDark": true
+      }
+    },
+    {
+      "name": "1440-dark tablist has 5 tabs in order",
+      "pass": true,
+      "measured": [
+        "Horario",
+        "Fechas cerradas",
+        "Plazos",
+        "Ventana y plantilla",
+        "Agendadas"
+      ]
+    },
+    {
+      "name": "1440-dark default tab Horario, one panel",
+      "pass": true,
+      "measured": {
+        "labels": [
+          "Horario",
+          "Fechas cerradas",
+          "Plazos",
+          "Ventana y plantilla",
+          "Agendadas"
+        ],
+        "selected": [
+          "tab-hours"
+        ],
+        "focused": "",
+        "visiblePanels": 1,
+        "visibleSections": [
+          "sec-hours"
+        ],
+        "tab": null,
+        "isDark": true,
+        "scrollWidth": 1440,
+        "innerWidth": 1440
+      }
+    },
+    {
+      "name": "1440-dark Resumen aside visible on Horario and beside",
+      "pass": true,
+      "measured": {
+        "visible": true,
+        "beside": true,
+        "stacked": false,
+        "main": {
+          "left": 280,
+          "right": 1100,
+          "top": 284,
+          "bottom": 1617
+        },
+        "aside": {
+          "left": 1116,
+          "right": 1416,
+          "top": 284,
+          "width": 300
+        }
+      }
+    },
+    {
+      "name": "1440-dark click «Horario» → ?tab=horario, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "horario",
+        "selected": [
+          "tab-hours"
+        ],
+        "visibleSections": [
+          "sec-hours"
+        ]
+      }
+    },
+    {
+      "name": "1440-dark click «Fechas cerradas» → ?tab=fechas, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "fechas",
+        "selected": [
+          "tab-dates"
+        ],
+        "visibleSections": [
+          "sec-dates"
+        ]
+      }
+    },
+    {
+      "name": "1440-dark Resumen hidden on «Fechas cerradas»",
+      "pass": true,
+      "measured": {
+        "asideCount": 0
+      }
+    },
+    {
+      "name": "1440-dark click «Plazos» → ?tab=plazos, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "plazos",
+        "selected": [
+          "tab-sla"
+        ],
+        "visibleSections": [
+          "sec-sla"
+        ]
+      }
+    },
+    {
+      "name": "1440-dark Resumen hidden on «Plazos»",
+      "pass": true,
+      "measured": {
+        "asideCount": 0
+      }
+    },
+    {
+      "name": "1440-dark click «Ventana y plantilla» → ?tab=ventana, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "ventana",
+        "selected": [
+          "tab-extras"
+        ],
+        "visibleSections": [
+          "sec-extras"
+        ]
+      }
+    },
+    {
+      "name": "1440-dark Resumen hidden on «Ventana y plantilla»",
+      "pass": true,
+      "measured": {
+        "asideCount": 0
+      }
+    },
+    {
+      "name": "1440-dark click «Agendadas» → ?tab=agendadas, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "agendadas",
+        "selected": [
+          "tab-sched"
+        ],
+        "visibleSections": [
+          "sec-sched"
+        ]
+      }
+    },
+    {
+      "name": "1440-dark Resumen hidden on «Agendadas»",
+      "pass": true,
+      "measured": {
+        "asideCount": 0
+      }
+    },
+    {
+      "name": "1440-dark Agendadas has no «Aún sin efecto»/«todavía no cambia»/«Viene apagado»",
+      "pass": true,
+      "measured": {
+        "found": [],
+        "panelText": "Conversaciones agendadas Horarios que el cliente puede elegir y su cupo. Permitir conversaciones agendadas El cliente elige un horario para que una persona lo atienda. Duración de cada horario (min) De 5 a 240. Horarios que se ofrecen De 1 a 10 opciones; el chatbot muestra como máximo 3. Máximo por horario Conversaciones a la vez, de 1 a 50."
+      }
+    },
+    {
+      "name": "1440-dark Agendadas has no note/alert/badge element",
+      "pass": true,
+      "measured": {
+        "count": 0
+      }
+    },
+    {
+      "name": "1440-dark reload keeps ?tab=agendadas",
+      "pass": true,
+      "measured": {
+        "tab": "agendadas",
+        "selected": [
+          "tab-sched"
+        ],
+        "visibleSections": [
+          "sec-sched"
+        ]
+      }
+    },
+    {
+      "name": "1440-dark arrow/Home/End keys move focus and selection",
+      "pass": true,
+      "measured": [
+        {
+          "key": "ArrowRight",
+          "want": "hours",
+          "selected": "tab-hours",
+          "focused": "tab-hours",
+          "tab": "horario"
+        },
+        {
+          "key": "ArrowRight",
+          "want": "dates",
+          "selected": "tab-dates",
+          "focused": "tab-dates",
+          "tab": "fechas"
+        },
+        {
+          "key": "ArrowLeft",
+          "want": "hours",
+          "selected": "tab-hours",
+          "focused": "tab-hours",
+          "tab": "horario"
+        },
+        {
+          "key": "ArrowLeft",
+          "want": "sched",
+          "selected": "tab-sched",
+          "focused": "tab-sched",
+          "tab": "agendadas"
+        },
+        {
+          "key": "Home",
+          "want": "hours",
+          "selected": "tab-hours",
+          "focused": "tab-hours",
+          "tab": "horario"
+        },
+        {
+          "key": "End",
+          "want": "sched",
+          "selected": "tab-sched",
+          "focused": "tab-sched",
+          "tab": "agendadas"
+        },
+        {
+          "key": "Home",
+          "want": "hours",
+          "selected": "tab-hours",
+          "focused": "tab-hours",
+          "tab": "horario"
+        }
+      ]
+    },
+    {
+      "name": "390-light theme applied",
+      "pass": true,
+      "measured": {
+        "isDark": false
+      }
+    },
+    {
+      "name": "390-light tablist has 5 tabs in order",
+      "pass": true,
+      "measured": [
+        "Horario",
+        "Fechas cerradas",
+        "Plazos",
+        "Ventana y plantilla",
+        "Agendadas"
+      ]
+    },
+    {
+      "name": "390-light default tab Horario, one panel",
+      "pass": true,
+      "measured": {
+        "labels": [
+          "Horario",
+          "Fechas cerradas",
+          "Plazos",
+          "Ventana y plantilla",
+          "Agendadas"
+        ],
+        "selected": [
+          "tab-hours"
+        ],
+        "focused": "",
+        "visiblePanels": 1,
+        "visibleSections": [
+          "sec-hours"
+        ],
+        "tab": null,
+        "isDark": false,
+        "scrollWidth": 390,
+        "innerWidth": 390
+      }
+    },
+    {
+      "name": "390-light Resumen aside visible on Horario and stacked",
+      "pass": true,
+      "measured": {
+        "visible": true,
+        "beside": false,
+        "stacked": true,
+        "main": {
+          "left": 16,
+          "right": 374,
+          "top": 266,
+          "bottom": 2138
+        },
+        "aside": {
+          "left": 16,
+          "right": 374,
+          "top": 2154,
+          "width": 358
+        }
+      }
+    },
+    {
+      "name": "390-light click «Horario» → ?tab=horario, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "horario",
+        "selected": [
+          "tab-hours"
+        ],
+        "visibleSections": [
+          "sec-hours"
+        ]
+      }
+    },
+    {
+      "name": "390-light no horizontal overflow on «Horario»",
+      "pass": true,
+      "measured": {
+        "scrollWidth": 390,
+        "innerWidth": 390
+      }
+    },
+    {
+      "name": "390-light click «Fechas cerradas» → ?tab=fechas, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "fechas",
+        "selected": [
+          "tab-dates"
+        ],
+        "visibleSections": [
+          "sec-dates"
+        ]
+      }
+    },
+    {
+      "name": "390-light no horizontal overflow on «Fechas cerradas»",
+      "pass": true,
+      "measured": {
+        "scrollWidth": 390,
+        "innerWidth": 390
+      }
+    },
+    {
+      "name": "390-light Resumen hidden on «Fechas cerradas»",
+      "pass": true,
+      "measured": {
+        "asideCount": 0
+      }
+    },
+    {
+      "name": "390-light click «Plazos» → ?tab=plazos, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "plazos",
+        "selected": [
+          "tab-sla"
+        ],
+        "visibleSections": [
+          "sec-sla"
+        ]
+      }
+    },
+    {
+      "name": "390-light no horizontal overflow on «Plazos»",
+      "pass": true,
+      "measured": {
+        "scrollWidth": 390,
+        "innerWidth": 390
+      }
+    },
+    {
+      "name": "390-light Resumen hidden on «Plazos»",
+      "pass": true,
+      "measured": {
+        "asideCount": 0
+      }
+    },
+    {
+      "name": "390-light click «Ventana y plantilla» → ?tab=ventana, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "ventana",
+        "selected": [
+          "tab-extras"
+        ],
+        "visibleSections": [
+          "sec-extras"
+        ]
+      }
+    },
+    {
+      "name": "390-light no horizontal overflow on «Ventana y plantilla»",
+      "pass": true,
+      "measured": {
+        "scrollWidth": 390,
+        "innerWidth": 390
+      }
+    },
+    {
+      "name": "390-light Resumen hidden on «Ventana y plantilla»",
+      "pass": true,
+      "measured": {
+        "asideCount": 0
+      }
+    },
+    {
+      "name": "390-light click «Agendadas» → ?tab=agendadas, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "agendadas",
+        "selected": [
+          "tab-sched"
+        ],
+        "visibleSections": [
+          "sec-sched"
+        ]
+      }
+    },
+    {
+      "name": "390-light no horizontal overflow on «Agendadas»",
+      "pass": true,
+      "measured": {
+        "scrollWidth": 390,
+        "innerWidth": 390
+      }
+    },
+    {
+      "name": "390-light Resumen hidden on «Agendadas»",
+      "pass": true,
+      "measured": {
+        "asideCount": 0
+      }
+    },
+    {
+      "name": "390-light Agendadas has no «Aún sin efecto»/«todavía no cambia»/«Viene apagado»",
+      "pass": true,
+      "measured": {
+        "found": [],
+        "panelText": "Conversaciones agendadas Horarios que el cliente puede elegir y su cupo. Permitir conversaciones agendadas El cliente elige un horario para que una persona lo atienda. Duración de cada horario (min) De 5 a 240. Horarios que se ofrecen De 1 a 10 opciones; el chatbot muestra como máximo 3. Máximo por horario Conversaciones a la vez, de 1 a 50."
+      }
+    },
+    {
+      "name": "390-light Agendadas has no note/alert/badge element",
+      "pass": true,
+      "measured": {
+        "count": 0
+      }
+    },
+    {
+      "name": "390-light reload keeps ?tab=agendadas",
+      "pass": true,
+      "measured": {
+        "tab": "agendadas",
+        "selected": [
+          "tab-sched"
+        ],
+        "visibleSections": [
+          "sec-sched"
+        ]
+      }
+    },
+    {
+      "name": "390-light arrow/Home/End keys move focus and selection",
+      "pass": true,
+      "measured": [
+        {
+          "key": "ArrowRight",
+          "want": "hours",
+          "selected": "tab-hours",
+          "focused": "tab-hours",
+          "tab": "horario"
+        },
+        {
+          "key": "ArrowRight",
+          "want": "dates",
+          "selected": "tab-dates",
+          "focused": "tab-dates",
+          "tab": "fechas"
+        },
+        {
+          "key": "ArrowLeft",
+          "want": "hours",
+          "selected": "tab-hours",
+          "focused": "tab-hours",
+          "tab": "horario"
+        },
+        {
+          "key": "ArrowLeft",
+          "want": "sched",
+          "selected": "tab-sched",
+          "focused": "tab-sched",
+          "tab": "agendadas"
+        },
+        {
+          "key": "Home",
+          "want": "hours",
+          "selected": "tab-hours",
+          "focused": "tab-hours",
+          "tab": "horario"
+        },
+        {
+          "key": "End",
+          "want": "sched",
+          "selected": "tab-sched",
+          "focused": "tab-sched",
+          "tab": "agendadas"
+        },
+        {
+          "key": "Home",
+          "want": "hours",
+          "selected": "tab-hours",
+          "focused": "tab-hours",
+          "tab": "horario"
+        }
+      ]
+    },
+    {
+      "name": "390-dark theme applied",
+      "pass": true,
+      "measured": {
+        "isDark": true
+      }
+    },
+    {
+      "name": "390-dark tablist has 5 tabs in order",
+      "pass": true,
+      "measured": [
+        "Horario",
+        "Fechas cerradas",
+        "Plazos",
+        "Ventana y plantilla",
+        "Agendadas"
+      ]
+    },
+    {
+      "name": "390-dark default tab Horario, one panel",
+      "pass": true,
+      "measured": {
+        "labels": [
+          "Horario",
+          "Fechas cerradas",
+          "Plazos",
+          "Ventana y plantilla",
+          "Agendadas"
+        ],
+        "selected": [
+          "tab-hours"
+        ],
+        "focused": "",
+        "visiblePanels": 1,
+        "visibleSections": [
+          "sec-hours"
+        ],
+        "tab": null,
+        "isDark": true,
+        "scrollWidth": 390,
+        "innerWidth": 390
+      }
+    },
+    {
+      "name": "390-dark Resumen aside visible on Horario and stacked",
+      "pass": true,
+      "measured": {
+        "visible": true,
+        "beside": false,
+        "stacked": true,
+        "main": {
+          "left": 16,
+          "right": 374,
+          "top": 266,
+          "bottom": 2138
+        },
+        "aside": {
+          "left": 16,
+          "right": 374,
+          "top": 2154,
+          "width": 358
+        }
+      }
+    },
+    {
+      "name": "390-dark click «Horario» → ?tab=horario, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "horario",
+        "selected": [
+          "tab-hours"
+        ],
+        "visibleSections": [
+          "sec-hours"
+        ]
+      }
+    },
+    {
+      "name": "390-dark no horizontal overflow on «Horario»",
+      "pass": true,
+      "measured": {
+        "scrollWidth": 390,
+        "innerWidth": 390
+      }
+    },
+    {
+      "name": "390-dark click «Fechas cerradas» → ?tab=fechas, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "fechas",
+        "selected": [
+          "tab-dates"
+        ],
+        "visibleSections": [
+          "sec-dates"
+        ]
+      }
+    },
+    {
+      "name": "390-dark no horizontal overflow on «Fechas cerradas»",
+      "pass": true,
+      "measured": {
+        "scrollWidth": 390,
+        "innerWidth": 390
+      }
+    },
+    {
+      "name": "390-dark Resumen hidden on «Fechas cerradas»",
+      "pass": true,
+      "measured": {
+        "asideCount": 0
+      }
+    },
+    {
+      "name": "390-dark click «Plazos» → ?tab=plazos, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "plazos",
+        "selected": [
+          "tab-sla"
+        ],
+        "visibleSections": [
+          "sec-sla"
+        ]
+      }
+    },
+    {
+      "name": "390-dark no horizontal overflow on «Plazos»",
+      "pass": true,
+      "measured": {
+        "scrollWidth": 390,
+        "innerWidth": 390
+      }
+    },
+    {
+      "name": "390-dark Resumen hidden on «Plazos»",
+      "pass": true,
+      "measured": {
+        "asideCount": 0
+      }
+    },
+    {
+      "name": "390-dark click «Ventana y plantilla» → ?tab=ventana, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "ventana",
+        "selected": [
+          "tab-extras"
+        ],
+        "visibleSections": [
+          "sec-extras"
+        ]
+      }
+    },
+    {
+      "name": "390-dark no horizontal overflow on «Ventana y plantilla»",
+      "pass": true,
+      "measured": {
+        "scrollWidth": 390,
+        "innerWidth": 390
+      }
+    },
+    {
+      "name": "390-dark Resumen hidden on «Ventana y plantilla»",
+      "pass": true,
+      "measured": {
+        "asideCount": 0
+      }
+    },
+    {
+      "name": "390-dark click «Agendadas» → ?tab=agendadas, only its panel",
+      "pass": true,
+      "measured": {
+        "tab": "agendadas",
+        "selected": [
+          "tab-sched"
+        ],
+        "visibleSections": [
+          "sec-sched"
+        ]
+      }
+    },
+    {
+      "name": "390-dark no horizontal overflow on «Agendadas»",
+      "pass": true,
+      "measured": {
+        "scrollWidth": 390,
+        "innerWidth": 390
+      }
+    },
+    {
+      "name": "390-dark Resumen hidden on «Agendadas»",
+      "pass": true,
+      "measured": {
+        "asideCount": 0
+      }
+    },
+    {
+      "name": "390-dark Agendadas has no «Aún sin efecto»/«todavía no cambia»/«Viene apagado»",
+      "pass": true,
+      "measured": {
+        "found": [],
+        "panelText": "Conversaciones agendadas Horarios que el cliente puede elegir y su cupo. Permitir conversaciones agendadas El cliente elige un horario para que una persona lo atienda. Duración de cada horario (min) De 5 a 240. Horarios que se ofrecen De 1 a 10 opciones; el chatbot muestra como máximo 3. Máximo por horario Conversaciones a la vez, de 1 a 50."
+      }
+    },
+    {
+      "name": "390-dark Agendadas has no note/alert/badge element",
+      "pass": true,
+      "measured": {
+        "count": 0
+      }
+    },
+    {
+      "name": "390-dark reload keeps ?tab=agendadas",
+      "pass": true,
+      "measured": {
+        "tab": "agendadas",
+        "selected": [
+          "tab-sched"
+        ],
+        "visibleSections": [
+          "sec-sched"
+        ]
+      }
+    },
+    {
+      "name": "390-dark arrow/Home/End keys move focus and selection",
+      "pass": true,
+      "measured": [
+        {
+          "key": "ArrowRight",
+          "want": "hours",
+          "selected": "tab-hours",
+          "focused": "tab-hours",
+          "tab": "horario"
+        },
+        {
+          "key": "ArrowRight",
+          "want": "dates",
+          "selected": "tab-dates",
+          "focused": "tab-dates",
+          "tab": "fechas"
+        },
+        {
+          "key": "ArrowLeft",
+          "want": "hours",
+          "selected": "tab-hours",
+          "focused": "tab-hours",
+          "tab": "horario"
+        },
+        {
+          "key": "ArrowLeft",
+          "want": "sched",
+          "selected": "tab-sched",
+          "focused": "tab-sched",
+          "tab": "agendadas"
+        },
+        {
+          "key": "Home",
+          "want": "hours",
+          "selected": "tab-hours",
+          "focused": "tab-hours",
+          "tab": "horario"
+        },
+        {
+          "key": "End",
+          "want": "sched",
+          "selected": "tab-sched",
+          "focused": "tab-sched",
+          "tab": "agendadas"
+        },
+        {
+          "key": "Home",
+          "want": "hours",
+          "selected": "tab-hours",
+          "focused": "tab-hours",
+          "tab": "horario"
+        }
+      ]
+    },
+    {
+      "name": "1440-light S2 hour segment has focus after click",
+      "pass": true,
+      "measured": {
+        "activeSegment": "hour"
+      }
+    },
+    {
+      "name": "1440-light S2 field focus ring (box-shadow not none and differs from unfocused)",
+      "pass": true,
+      "measured": {
+        "before": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgb(220, 226, 232) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+        "after": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgb(36, 66, 246) 0px 0px 0px 2px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+        "baseClass": "group relative inline-flex items-center rounded-md select-none transition-colors hf-field-control focus-within:ring-2 focus-within:ring-[var(--hf-focus)] px-3 py-2 text-base/5 gap-0.75 text-highlighted bg-default ring ring-inset ring-accented focus-visible:ring-2 focus-visible:ring-inset focus-visib"
+      }
+    },
+    {
+      "name": "1440-light S2 focused segment background differs from unfocused segment AND from the field background (visible tint)",
+      "pass": true,
+      "measured": {
+        "before": "rgba(0, 0, 0, 0)",
+        "after": "rgb(237, 240, 255)",
+        "fieldBg": "rgb(255, 255, 255)",
+        "differsFromField": true,
+        "segmentClass": "rounded text-center outline-hidden data-placeholder:text-dimmed data-[segment=literal]:text-muted data-invalid:text-error data-disabled:cursor-not-allowed data-disabled:opacity-75 transition-colors focus:bg-[var(--hf-active-soft)]! focus:text-[var(--hf-heading)]! not-data-[segment=literal]:w-7 focus:bg-elevated",
+        "hfActiveSoft": "#edf0ff",
+        "uiBgElevated": "#ffffff",
+        "colorBefore": "rgb(23, 57, 104)",
+        "colorAfter": "rgb(23, 57, 104)"
+      }
+    },
+    {
+      "name": "1440-light typing hour 10 changes Monday open",
+      "pass": true,
+      "measured": [
+        "hour=10",
+        "literal=:",
+        "minute=00",
+        "literal=",
+        "dayPeriod=AM",
+        "literal="
+      ]
+    },
+    {
+      "name": "1440-light save bar appears after edit",
+      "pass": true,
+      "measured": {
+        "barText": "1 cambio sin guardar Lunes. Al guardar se recalculan los plazos de las solicitudes abiertas. Descartar cambios Guardar cambios"
+      }
+    },
+    {
+      "name": "1440-light Horario tab shows «Modificado» dot",
+      "pass": true,
+      "measured": {
+        "dot": 1
+      }
+    },
+    {
+      "name": "1440-light invalid range made on Tuesday (open after close)",
+      "pass": true,
+      "measured": {
+        "open": [
+          "hour=9",
+          "literal=:",
+          "minute=00",
+          "literal=",
+          "dayPeriod=PM",
+          "literal="
+        ],
+        "close": [
+          "hour=7",
+          "literal=:",
+          "minute=00",
+          "literal=",
+          "dayPeriod=PM",
+          "literal="
+        ]
+      }
+    },
+    {
+      "name": "1440-light Guardar on Plazos with errors jumps back to Horario",
+      "pass": true,
+      "measured": {
+        "before": "plazos",
+        "after": "horario",
+        "selected": [
+          "tab-hours"
+        ],
+        "focused": {
+          "id": "",
+          "segment": "hour",
+          "inTuesday": true
+        }
+      }
+    },
+    {
+      "name": "1440-light Horario tab shows error count chip",
+      "pass": true,
+      "measured": {
+        "chipText": "1",
+        "chipLabel": "1 campo por corregir"
+      }
+    },
+    {
+      "name": "1440-light no PUT sent while invalid",
+      "pass": true,
+      "measured": {
+        "puts": 0
+      }
+    },
+    {
+      "name": "1440-dark S2 hour segment has focus after click",
+      "pass": true,
+      "measured": {
+        "activeSegment": "hour"
+      }
+    },
+    {
+      "name": "1440-dark S2 field focus ring (box-shadow not none and differs from unfocused)",
+      "pass": true,
+      "measured": {
+        "before": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgb(53, 68, 89) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+        "after": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgb(166, 193, 255) 0px 0px 0px 2px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+        "baseClass": "group relative inline-flex items-center rounded-md select-none transition-colors hf-field-control focus-within:ring-2 focus-within:ring-[var(--hf-focus)] px-3 py-2 text-base/5 gap-0.75 text-highlighted bg-default ring ring-inset ring-accented focus-visible:ring-2 focus-visible:ring-inset focus-visib"
+      }
+    },
+    {
+      "name": "1440-dark S2 focused segment background differs from unfocused segment AND from the field background (visible tint)",
+      "pass": true,
+      "measured": {
+        "before": "rgba(0, 0, 0, 0)",
+        "after": "rgb(34, 53, 85)",
+        "fieldBg": "rgb(25, 35, 50)",
+        "differsFromField": true,
+        "segmentClass": "rounded text-center outline-hidden data-placeholder:text-dimmed data-[segment=literal]:text-muted data-invalid:text-error data-disabled:cursor-not-allowed data-disabled:opacity-75 transition-colors focus:bg-[var(--hf-active-soft)]! focus:text-[var(--hf-heading)]! not-data-[segment=literal]:w-7 focus:bg-elevated",
+        "hfActiveSoft": "#223555",
+        "uiBgElevated": "#192332",
+        "colorBefore": "rgb(237, 242, 250)",
+        "colorAfter": "rgb(237, 242, 250)"
+      }
+    },
+    {
+      "name": "1440-light-readonly tabs render without update permission",
+      "pass": true,
+      "measured": [
+        "Horario",
+        "Fechas cerradas",
+        "Plazos",
+        "Ventana y plantilla",
+        "Agendadas"
+      ]
+    },
+    {
+      "name": "1440-light-readonly read-only: no time inputs, no save bar, Monday as text",
+      "pass": true,
+      "measured": {
+        "inputs": 0,
+        "bar": 0,
+        "ranges": "09:00 – 19:00"
+      }
+    },
+    {
+      "name": "1440-light-readonly Agendadas read-only has no forbidden copy",
+      "pass": true,
+      "measured": {
+        "found": [],
+        "panelText": "Conversaciones agendadas Horarios que el cliente puede elegir y su cupo. Permitir conversaciones agendadas El cliente elige un horario para que una persona lo atienda. Desactivadas Duración de cada horario (min) 30 De 5 a 240. Horarios que se ofrecen 3 De 1 a 10 opciones; el chatbot muestra como máx"
+      }
+    },
+    {
+      "name": "390-light-readonly tabs render without update permission",
+      "pass": true,
+      "measured": [
+        "Horario",
+        "Fechas cerradas",
+        "Plazos",
+        "Ventana y plantilla",
+        "Agendadas"
+      ]
+    },
+    {
+      "name": "390-light-readonly read-only: no time inputs, no save bar, Monday as text",
+      "pass": true,
+      "measured": {
+        "inputs": 0,
+        "bar": 0,
+        "ranges": "09:00 – 19:00"
+      }
+    },
+    {
+      "name": "390-light-readonly Agendadas read-only has no forbidden copy",
+      "pass": true,
+      "measured": {
+        "found": [],
+        "panelText": "Conversaciones agendadas Horarios que el cliente puede elegir y su cupo. Permitir conversaciones agendadas El cliente elige un horario para que una persona lo atienda. Desactivadas Duración de cada horario (min) 30 De 5 a 240. Horarios que se ofrecen 3 De 1 a 10 opciones; el chatbot muestra como máx"
+      }
+    },
+    {
+      "name": "390-light-readonly no horizontal overflow",
+      "pass": true,
+      "measured": {
+        "scrollWidth": 390,
+        "innerWidth": 390
+      }
+    }
+  ],
+  "notes": [
+    "S2 segment tint: the built segment class list ends with `focus:bg-elevated` and has no `focus:bg-[var(--hf-active-soft)]`. Nuxt UI 4.6.0 inputTime theme adds `focus:bg-elevated` through compoundVariants (variant outline) after the slot classes, so tailwind-merge drops the app-level slot override from vite.config.ts. --ui-bg-elevated equals the field background (light #ffffff, dark #192332), so the active segment is not visibly highlighted. The field ring (focus-within:ring-2) does apply.",
+    "390: the tablist scrolls horizontally inside itself; page-level scrollWidth stays 390."
+  ],
+  "summary": {
+    "total": 98,
+    "failed": []
+  }
+}

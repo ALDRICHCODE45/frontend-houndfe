@@ -30,11 +30,31 @@
   justify-content: space-between;
   gap: 1rem;
 }
-.chatbot-settings .cbs-grid-page {
+/* One panel at a time. The «Horario» panel puts the «Resumen» beside the hours from a 1100 px page
+   container, stacked below it on narrower ones; the other panels keep a readable measure. */
+.chatbot-settings .cbs-panel {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
-  gap: 1.5rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
   align-items: start;
+  min-width: 0;
+}
+.chatbot-settings .cbs-panel:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: 2px;
+  border-radius: var(--hf-radius-card);
+}
+.chatbot-settings .cbs-panel:not([data-summary]) .cbs-main {
+  max-width: 920px;
+}
+@container cbs-page (min-width: 1100px) {
+  .chatbot-settings .cbs-panel[data-summary] {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+  .chatbot-settings .cbs-panel[data-summary] .cbs-summary {
+    position: sticky;
+    top: 1rem;
+  }
 }
 .chatbot-settings .cbs-main {
   container: cbs-main / inline-size;
@@ -42,52 +62,59 @@
   gap: 1rem;
   min-width: 0;
 }
-@container cbs-page (max-width: 1000px) {
-  .chatbot-settings .cbs-grid-page {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 
-/* ── Side index ──────────────────────────────────────────────────────────── */
-.chatbot-settings .cbs-index {
-  position: sticky;
-  top: 1.5rem;
-}
-.chatbot-settings .cbs-index ul {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.chatbot-settings .cbs-index a {
+/* ── Tabs ──────────────────────────────────────────────────────────── */
+/* One row; on a narrow screen it scrolls sideways inside itself (never the page), without the native bar. */
+.chatbot-settings .cbs-tabs {
   display: flex;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--hf-border);
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.chatbot-settings .cbs-tabs::-webkit-scrollbar {
+  display: none;
+}
+.chatbot-settings .cbs-tabs__tab {
+  display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 0.625rem;
+  gap: 0.5rem;
   min-height: 44px;
-  padding: 0 0.75rem;
-  border-radius: var(--hf-radius-control);
-  color: var(--hf-ink);
-  font-size: 0.8125rem;
+  margin-bottom: -1px;
+  padding: 0 0.875rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--hf-muted);
+  font-size: 0.875rem;
   font-weight: 500;
-  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
 }
-.chatbot-settings .cbs-index a:hover {
-  background: var(--hf-surface-muted);
+.chatbot-settings .cbs-tabs__tab:hover {
+  background: var(--cbs-hover);
+  color: var(--hf-ink);
 }
-.chatbot-settings .cbs-index a:focus-visible {
+.chatbot-settings .cbs-tabs__tab:focus-visible {
   outline: 2px solid var(--hf-focus);
   outline-offset: -2px;
 }
-.chatbot-settings .cbs-index__dot {
-  margin-left: auto;
+.chatbot-settings .cbs-tabs__tab[aria-selected='true'] {
+  border-bottom-color: var(--hf-action);
+  color: var(--hf-heading);
+  font-weight: 600;
+}
+.chatbot-settings .cbs-tabs__dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--hf-active);
 }
-.chatbot-settings .cbs-index__count {
-  margin-left: auto;
+.chatbot-settings .cbs-tabs__count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -101,43 +128,56 @@
   font-size: 0.75rem;
   font-weight: 600;
 }
-@container cbs-page (max-width: 1000px) {
-  .chatbot-settings .cbs-index {
-    top: 0;
-    z-index: 15;
-    margin-inline: -0.25rem;
-    padding: 0.5rem 0.25rem;
-    padding-inline: 0.75rem;
-    overflow-x: auto;
-    background: var(--hf-page);
-    /* Scrollable by touch and keyboard, without the native bar and its arrows; the fade on the right edge
-       says there is more. The left padding keeps the first chip clear of the fade. */
-    scrollbar-width: none;
-    -ms-overflow-style: none;
+/* Narrow: the fade on the right edge says there are more tabs to scroll to. */
+@container cbs-page (max-width: 720px) {
+  .chatbot-settings .cbs-tabs {
+    padding-inline-end: 2rem;
     -webkit-mask-image: linear-gradient(to right, black 0, black calc(100% - 2rem), transparent 100%);
     mask-image: linear-gradient(to right, black 0, black calc(100% - 2rem), transparent 100%);
   }
-  .chatbot-settings .cbs-index::-webkit-scrollbar {
-    display: none;
-  }
-  .chatbot-settings .cbs-index ul {
-    padding-inline-end: 2rem;
-  }
-  .chatbot-settings .cbs-index ul {
-    display: flex;
-    gap: 6px;
-  }
-  .chatbot-settings .cbs-index a {
-    min-height: 40px;
-    border: 1px solid var(--hf-border);
-    border-radius: 999px;
-    background: var(--hf-surface);
-    white-space: nowrap;
-  }
-  .chatbot-settings .cbs-index a .iconify,
-  .chatbot-settings .cbs-index a svg {
-    display: none;
-  }
+}
+
+/* «Resumen» beside the hours: open now, next closed date, weekly hours. */
+.chatbot-settings .cbs-summary {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 1.25rem;
+  border: 1px solid var(--hf-border);
+  border-radius: var(--hf-radius-card);
+  background: var(--hf-surface);
+  box-shadow: var(--cbs-shadow);
+}
+.chatbot-settings .cbs-summary h2 {
+  margin: 0;
+  color: var(--hf-heading);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.chatbot-settings .cbs-fact {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  min-width: 0;
+}
+.chatbot-settings .cbs-fact__icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--hf-muted);
+}
+.chatbot-settings .cbs-fact[data-tone='success'] .cbs-fact__icon {
+  color: var(--hf-success);
+}
+.chatbot-settings .cbs-fact b {
+  display: block;
+  color: var(--hf-heading);
+  font-weight: 600;
+}
+.chatbot-settings .cbs-fact small {
+  color: var(--hf-muted);
+  font-size: 0.8125rem;
 }
 
 /* ── Section card ────────────────────────────────────────────────────────── */
@@ -307,10 +347,6 @@
 .chatbot-settings .cbs-badge[data-tone='success'] {
   background: var(--cbs-success-soft);
   color: var(--hf-success);
-}
-.chatbot-settings .cbs-badge[data-tone='pending'] {
-  background: var(--hf-warning-soft);
-  color: var(--hf-warning);
 }
 .chatbot-settings .cbs-badge[data-tone='muted'] {
   color: var(--hf-muted);

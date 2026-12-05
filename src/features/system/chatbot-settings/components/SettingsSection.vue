@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * SettingsSection — the card of one section (design 01): title, one line of description, the section's
- * «Modificado» / «campos por corregir» badges and the body. The id (`sec-<name>`) is the target of the side index.
+ * «Modificado» / «campos por corregir» badges and the body. The id (`sec-<name>`) is the focus target of
+ * section-wide errors; the view renders one section per tab panel.
  */
 import { plural } from '../utils/settingsLabels'
 

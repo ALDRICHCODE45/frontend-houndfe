@@ -1,9 +1,9 @@
-// Save bar, page banners and side index.
+// Save bar, page banners and section tabs.
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import SettingsSaveBar from '../SettingsSaveBar.vue'
 import SettingsBanners from '../SettingsBanners.vue'
-import SettingsSideIndex from '../SettingsSideIndex.vue'
+import SettingsTabs from '../SettingsTabs.vue'
 import type { DiffItem } from '../../utils/settingsDraft'
 
 const items = (n: number): DiffItem[] =>
@@ -144,24 +144,51 @@ describe('SettingsBanners', () => {
   })
 })
 
-describe('SettingsSideIndex', () => {
-  const sections = [
-    { id: 'hours', label: 'Horario de atención', icon: 'i-lucide-clock', dirty: true, errors: 0 },
-    { id: 'dates', label: 'Fechas cerradas', icon: 'i-lucide-calendar-x', dirty: false, errors: 2 },
-    { id: 'sla', label: 'Plazos por tipo', icon: 'i-lucide-timer', dirty: false, errors: 0 },
+describe('SettingsTabs', () => {
+  const tabs = [
+    { id: 'hours', label: 'Horario', dirty: true, errors: 0 },
+    { id: 'dates', label: 'Fechas cerradas', dirty: true, errors: 2 },
+    { id: 'sla', label: 'Plazos', dirty: false, errors: 0 },
   ]
+  const mountTabs = (active = 'hours') =>
+    mount(SettingsTabs, { props: { tabs, active, panelId: 'cbs-panel' }, attachTo: document.body })
 
-  it('lists the sections in order, with a dot when modified and a count when invalid', () => {
-    const w = mount(SettingsSideIndex, { props: { sections } })
-    expect(w.findAll('li a').map((a) => a.attributes('href'))).toEqual(['#sec-hours', '#sec-dates', '#sec-sla'])
-    expect(w.get('[data-testid="index-hours"] .cbs-index__dot').attributes('aria-label')).toBe('Modificado')
-    expect(w.get('[data-testid="index-dates"] .cbs-index__count').text()).toBe('2')
-    expect(w.find('[data-testid="index-sla"] .cbs-index__dot').exists()).toBe(false)
+  it('is a tablist of tabs in order, the active one selected and the only one in the tab order', () => {
+    const w = mountTabs('dates')
+    expect(w.get('[role="tablist"]').attributes('aria-label')).toBe('Secciones')
+    const all = w.findAll('[role="tab"]')
+    expect(all.map((t) => t.attributes('id'))).toEqual(['tab-hours', 'tab-dates', 'tab-sla'])
+    expect(all.map((t) => t.attributes('aria-selected'))).toEqual(['false', 'true', 'false'])
+    expect(all.map((t) => t.attributes('tabindex'))).toEqual(['-1', '0', '-1'])
+    expect(all.every((t) => t.attributes('aria-controls') === 'cbs-panel')).toBe(true)
+    w.unmount()
   })
 
-  it('navigates without leaving the page', async () => {
-    const w = mount(SettingsSideIndex, { props: { sections } })
-    await w.get('[data-testid="index-dates"]').trigger('click')
-    expect(w.emitted('navigate')![0]).toEqual(['sec-dates'])
+  it('shows a dot when modified and a danger count when invalid (the count wins)', () => {
+    const w = mountTabs()
+    expect(w.get('#tab-hours .cbs-tabs__dot').attributes('aria-label')).toBe('Modificado')
+    expect(w.get('#tab-dates .cbs-tabs__count').text()).toBe('2')
+    expect(w.get('#tab-dates .cbs-tabs__count').attributes('aria-label')).toBe('2 campos por corregir')
+    expect(w.find('#tab-dates .cbs-tabs__dot').exists()).toBe(false)
+    expect(w.find('#tab-sla .cbs-tabs__dot').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('selects on click', async () => {
+    const w = mountTabs()
+    await w.get('#tab-sla').trigger('click')
+    expect(w.emitted('select')![0]).toEqual(['sla'])
+    w.unmount()
+  })
+
+  it('arrow keys, Home and End move to and select the neighbour tab, wrapping around', async () => {
+    const w = mountTabs('hours')
+    await w.get('#tab-hours').trigger('keydown', { key: 'ArrowRight' })
+    await w.get('#tab-hours').trigger('keydown', { key: 'ArrowLeft' })
+    await w.get('#tab-hours').trigger('keydown', { key: 'End' })
+    await w.get('#tab-hours').trigger('keydown', { key: 'Home' })
+    expect(w.emitted('select')!.map((e) => e[0])).toEqual(['dates', 'sla', 'sla', 'hours'])
+    expect(document.activeElement?.id).toBe('tab-hours')
+    w.unmount()
   })
 })

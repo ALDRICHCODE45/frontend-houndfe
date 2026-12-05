@@ -1,4 +1,4 @@
-// «Ventana y plantilla» now drives the inbox filter and the «Enviar plantilla» button; «Conversaciones agendadas» is still stored only («Aún sin efecto»).
+// «Ventana y plantilla» now drives the inbox filter and the «Enviar plantilla» button; «Conversaciones agendadas» is live since backend/chatbot unit 14 (off by default).
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ExtrasSection from '../ExtrasSection.vue'
@@ -106,9 +106,14 @@ describe('ExtrasSection', () => {
 })
 
 describe('SchedulingSection', () => {
-  it('explains that it is stored only and the switch is a row, not a checkbox', async () => {
+  it('shows no stored-only or off-by-default note and the switch is a row, not a checkbox', async () => {
     const w = mountSched()
-    expect(w.text()).toContain('todavía no cambia al chatbot')
+    expect(w.text()).not.toContain('todavía no cambia al chatbot')
+    expect(w.text()).not.toContain('Aún sin efecto')
+    expect(w.find('[data-testid="sched-note"]').exists()).toBe(false)
+    expect(w.find('[role="note"]').exists()).toBe(false)
+    expect(w.text()).toContain('De 1 a 10 opciones.')
+    expect(w.text()).not.toContain('como máximo 3')
     expect(w.find('input[type="checkbox"]').exists()).toBe(false)
     const toggle = w.get('[data-testid="sched-toggle"]')
     expect(toggle.attributes('role')).toBe('switch')

@@ -1,7 +1,9 @@
-// ChatbotSettingsView — the routed screen (design 01, «secciones y barra»). The real composables and
-// components run; only the HTTP api, the auth store, the toast and the modal shell are replaced.
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+// ChatbotSettingsView — the routed screen (design 02, direction B «pestañas»). The real composables and
+// components run; only the HTTP api, the auth store, the toast and the modal shell are replaced. A memory
+// router carries the `?tab=` of the open tab.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { mountWithUApp } from '@/test/mountWithUApp'
 import ChatbotSettingsView from '../ChatbotSettingsView.vue'
@@ -60,22 +62,42 @@ function axiosError(status: number, data: Record<string, unknown> = {}) {
   return Object.assign(new Error(`HTTP ${status}`), { response: { status, data } })
 }
 
-async function mountView(codes: string[] = EDITOR, settings = settingsFixture()) {
+let router: Router
+
+async function routerAt(tab?: string) {
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/sistema/atencion-chatbot', name: 'chatbot-settings', component: { template: '<div />' } }],
+  })
+  await router.push({ path: '/sistema/atencion-chatbot', query: tab ? { tab } : {} })
+  await router.isReady()
+  return router
+}
+
+async function mountView(codes: string[] = EDITOR, settings = settingsFixture(), tab?: string) {
   auth.codes = new Set(codes)
   api.get.mockResolvedValue(settings)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  await routerAt(tab)
   const wrapper = mountWithUApp(ChatbotSettingsView, {
     attachTo: document.body,
-    global: { plugins: [[VueQueryPlugin, { queryClient: client }]] },
+    global: { plugins: [router, [VueQueryPlugin, { queryClient: client }]] },
   })
   await flushPromises()
   return wrapper
 }
 type Wrapper = Awaited<ReturnType<typeof mountView>>
 
+const TAB_IDS = ['hours', 'dates', 'sla', 'extras', 'sched'] as const
 const sectionIds = (w: Wrapper) => w.findAll('section.cbs-sec').map((s) => s.attributes('id'))
 const bar = (w: Wrapper) => w.find('[data-testid="save-bar"]')
+const activeTab = (w: Wrapper) => w.get('[role="tab"][aria-selected="true"]').attributes('id')
+async function openTab(w: Wrapper, id: (typeof TAB_IDS)[number]) {
+  await w.get(`#tab-${id}`).trigger('click')
+  await flushPromises()
+}
 async function editComplaintClaim(w: Wrapper, minutes: string) {
+  await openTab(w, 'sla')
   const input = w.get('#s-COMPLAINT-claim')
   // 30 min is shown in minutes; the typed number is minutes.
   await input.setValue(minutes)
@@ -86,6 +108,10 @@ beforeEach(() => {
   vi.clearAllMocks()
   document.body.innerHTML = ''
   auth.tenantId = 'tenant-1'
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('states', () => {
@@ -99,8 +125,9 @@ describe('states', () => {
   it('shows the skeleton while loading', async () => {
     auth.codes = new Set(EDITOR)
     api.get.mockReturnValue(new Promise(() => undefined))
+    await routerAt()
     const w = mountWithUApp(ChatbotSettingsView, {
-      global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }]] },
+      global: { plugins: [router, [VueQueryPlugin, { queryClient: new QueryClient() }]] },
     })
     await flushPromises()
     expect(w.find('[data-testid="settings-loading"]').exists()).toBe(true)
@@ -110,8 +137,9 @@ describe('states', () => {
     auth.codes = new Set(EDITOR)
     api.get.mockRejectedValueOnce(axiosError(500))
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    await routerAt()
     const w = mountWithUApp(ChatbotSettingsView, {
-      global: { plugins: [[VueQueryPlugin, { queryClient: client }]] },
+      global: { plugins: [router, [VueQueryPlugin, { queryClient: client }]] },
     })
     await flushPromises()
     expect(w.find('[data-testid="settings-error"]').exists()).toBe(true)
@@ -125,20 +153,22 @@ describe('states', () => {
 })
 
 describe('layout', () => {
-  it('renders the sections in PUT order with a side index and the fixed pickup note, no checkbox', async () => {
+  it('opens on «Horario» with the fixed pickup note, no side index and no checkbox', async () => {
     const w = await mountView()
-    expect(sectionIds(w)).toEqual(['sec-hours', 'sec-dates', 'sec-sla', 'sec-extras', 'sec-sched'])
-    expect(w.findAll('[data-testid="side-index"] li')).toHaveLength(5)
+    expect(sectionIds(w)).toEqual(['sec-hours'])
+    expect(w.find('[data-testid="side-index"]').exists()).toBe(false)
     expect(w.get('[data-testid="pickup-note"]').text()).toContain('No cambia el horario de recolección en tienda')
     expect(w.find('input[type="checkbox"]').exists()).toBe(false)
     expect(w.text()).toContain('Atención del chatbot')
   })
 
-  it('marks only the stored-only scheduling «Aún sin efecto» (the template is sent from the live chat)', async () => {
+  it('marks no section «Aún sin efecto»: scheduling is live in backend and chatbot', async () => {
     const w = await mountView()
-    expect(w.get('[data-testid="section-sched"]').text()).toContain('Aún sin efecto')
-    expect(w.get('[data-testid="section-extras"]').text()).not.toContain('Aún sin efecto')
-    expect(w.get('[data-testid="section-sla"]').text()).not.toContain('Aún sin efecto')
+    for (const id of TAB_IDS) {
+      await openTab(w, id)
+      expect(w.get(`[data-testid="section-${id}"]`).text()).not.toContain('Aún sin efecto')
+    }
+    expect(w.find('[data-testid="pending-badge"]').exists()).toBe(false)
   })
 
   it('shows no save bar until something changes', async () => {
@@ -182,6 +212,7 @@ describe('closed date reasons', () => {
   it('a typed reason makes the draft dirty and goes in the PUT trimmed, for the present date only', async () => {
     api.put.mockResolvedValue({ ...settingsFixture({ version: 4 }), recompute: 'DONE' })
     const w = await mountView()
+    await openTab(w, 'dates')
     await w.get('#r-2026-12-25').setValue('  Navidad ')
     await flushPromises()
     expect(w.find('[data-testid="dirty-count"]').exists()).toBe(true)
@@ -195,6 +226,7 @@ describe('closed date reasons', () => {
   it('removing a date drops its reason from the PUT', async () => {
     api.put.mockResolvedValue({ ...settingsFixture({ version: 4 }), recompute: 'DONE' })
     const w = await mountView(EDITOR, settingsFixture({ closedDateReasons: { '2026-12-25': 'Navidad', '2027-01-01': 'Año nuevo' } }))
+    await openTab(w, 'dates')
     await w.get('[data-testid="date-remove-2026-12-25"]').trigger('click')
     await flushPromises()
     await w.get('[data-testid="save"]').trigger('click')
@@ -223,10 +255,15 @@ describe('400 fieldErrors', () => {
     const checklist = w.get('[data-testid="error-checklist"]').text()
     expect(checklist).toContain('Queja: resolver')
     expect(checklist).toContain('Motivo de 2026-12-25')
-    expect(w.get('[data-testid="date-2026-12-25"]').text()).toContain('Escribe solo texto')
     expect(w.find('[data-testid="notice-validation"]').exists()).toBe(false)
     expect(w.get('[data-testid="save-bar"]').attributes('data-state')).toBe('invalid')
+    expect(activeTab(w)).toBe('tab-sla')
     expect(document.activeElement?.id).toBe('s-COMPLAINT-resolve')
+    expect(w.get('#tab-sla .cbs-tabs__count').text()).toBe('1')
+    expect(w.get('#tab-dates .cbs-tabs__count').text()).toBe('1')
+
+    await openTab(w, 'dates')
+    expect(w.get('[data-testid="date-2026-12-25"]').text()).toContain('Escribe solo texto')
   })
 
   it('unknown paths fall back to the generic message', async () => {
@@ -264,7 +301,8 @@ describe('dirty state and save', () => {
     expect(bar(w).exists()).toBe(true)
     expect(w.get('[data-testid="dirty-count"]').text()).toBe('1 cambio sin guardar')
     expect(w.get('[data-testid="dirty-sla"]').text()).toBe('Modificado')
-    expect(w.find('[data-testid="index-sla"] .cbs-index__dot').exists()).toBe(true)
+    expect(w.get('#tab-sla .cbs-tabs__dot').attributes('aria-label')).toBe('Modificado')
+    expect(w.find('#tab-hours .cbs-tabs__dot').exists()).toBe(false)
 
     await w.get('[data-testid="discard"]').trigger('click')
     await flushPromises()
@@ -317,6 +355,7 @@ describe('dirty state and save', () => {
 
   it('an invalid draft is not sent: the checklist and the field error appear', async () => {
     const w = await mountView()
+    await openTab(w, 'extras')
     const window = w.get('#cbs-window')
     await window.setValue('30')
     // The unit select of the «ventana» field (the view has one per duration).
@@ -335,6 +374,7 @@ describe('dirty state and save', () => {
     expect(w.get('[data-testid="error-checklist"]').text()).toContain('Aviso de ventana')
     expect(w.find('[data-testid="window-error"]').exists()).toBe(true)
     expect(w.get('[data-testid="save-bar"]').attributes('data-state')).toBe('invalid')
+    expect(document.activeElement?.id).toBe('cbs-window')
   })
 
   it('a 500 keeps the draft and offers Reintentar', async () => {
@@ -381,6 +421,7 @@ describe('409 VERSION_CONFLICT', () => {
     await flushPromises()
     expect(w.find('[data-testid="conflict-dialog"]').exists()).toBe(false)
     expect((w.get('#s-COMPLAINT-claim').element as HTMLInputElement).value).toBe('20')
+    await openTab(w, 'dates')
     expect(w.findAll('li.cbs-date')).toHaveLength(4)
 
     api.put.mockResolvedValue({ ...theirs(), version: 5, recompute: 'DONE' })
@@ -420,6 +461,7 @@ describe('409 VERSION_CONFLICT', () => {
     await flushPromises()
     expect(w.find('[data-testid="conflict-banner"]').exists()).toBe(false)
     expect((w.get('#s-COMPLAINT-claim').element as HTMLInputElement).value).toBe('30')
+    await openTab(w, 'dates')
     expect(w.findAll('li.cbs-date')).toHaveLength(4)
     expect(bar(w).exists()).toBe(false)
   })
@@ -443,17 +485,24 @@ describe('version 0 defaults', () => {
 })
 
 describe('read-only without update:ChatbotSettings', () => {
-  it('shows the values, the read-only banner, and no editing control, save bar or apply button', async () => {
+  it('shows the values, the read-only banner, and no editing control, save bar or apply button in any tab', async () => {
     const w = await mountView(['read:ChatbotSettings'])
 
     expect(w.find('[data-testid="readonly-banner"]').exists()).toBe(true)
     expect(w.get('[data-testid="ranges-WEDNESDAY"]').text()).toBe('09:00 – 14:00 · 16:00 – 19:00')
-    expect(w.get('[data-testid="RESTOCK-claimMinutes-readonly"]').text()).toBe('1 h')
+    expect(w.find('[data-testid="settings-summary"]').exists()).toBe(true)
+    for (const id of TAB_IDS) {
+      await openTab(w, id)
+      expect(activeTab(w)).toBe(`tab-${id}`)
+      expect(w.find(`[data-testid="section-${id}"]`).exists()).toBe(true)
+      expect(w.find('[role="tabpanel"] input').exists(), id).toBe(false)
+      expect(w.find('[role="tabpanel"] select:not([aria-hidden="true"])').exists(), id).toBe(false)
+      expect(w.find('[role="tabpanel"] [role="combobox"]').exists(), id).toBe(false)
+      expect(w.find('[role="tabpanel"] textarea').exists(), id).toBe(false)
+      expect(w.find('[data-testid="save-bar"]').exists()).toBe(false)
+      if (id === 'sla') expect(w.get('[data-testid="RESTOCK-claimMinutes-readonly"]').text()).toBe('1 h')
+    }
     expect(w.find('input').exists()).toBe(false)
-    expect(w.find('select:not([aria-hidden="true"])').exists()).toBe(false)
-    expect(w.find('[role="combobox"]').exists()).toBe(false)
-    expect(w.find('textarea').exists()).toBe(false)
-    expect(w.find('[data-testid="save-bar"]').exists()).toBe(false)
     expect(w.find('[data-testid="apply-open"]').exists()).toBe(false)
   })
 })
@@ -541,6 +590,156 @@ describe('apply to all branches', () => {
     await w.get('[data-testid="apply-retry"]').trigger('click')
     await flushPromises()
     expect(api.applyToAllBranches).toHaveBeenLastCalledWith({ dryRun: true, expectedVersion: 4 })
+  })
+})
+
+describe('tabs', () => {
+  it('lists the five tabs in order with their labels as a WAI-ARIA tablist controlling one panel', async () => {
+    const w = await mountView()
+    const tabs = w.findAll('[role="tablist"] [role="tab"]')
+    expect(tabs.map((t) => t.text())).toEqual(['Horario', 'Fechas cerradas', 'Plazos', 'Ventana y plantilla', 'Agendadas'])
+    expect(tabs.map((t) => t.attributes('aria-selected'))).toEqual(['true', 'false', 'false', 'false', 'false'])
+    const panel = w.get('[role="tabpanel"]')
+    expect(tabs.every((t) => t.attributes('aria-controls') === panel.attributes('id'))).toBe(true)
+    expect(panel.attributes('aria-labelledby')).toBe('tab-hours')
+  })
+
+  it('renders only the active panel; a click or the arrow keys switch it', async () => {
+    const w = await mountView()
+    await openTab(w, 'sla')
+    expect(sectionIds(w)).toEqual(['sec-sla'])
+    expect(w.find('#s-COMPLAINT-claim').exists()).toBe(true)
+    expect(w.find('[data-testid="pickup-note"]').exists()).toBe(false)
+    expect(w.get('[role="tabpanel"]').attributes('aria-labelledby')).toBe('tab-sla')
+
+    await w.get('#tab-sla').trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+    expect(activeTab(w)).toBe('tab-extras')
+    expect(sectionIds(w)).toEqual(['sec-extras'])
+    expect(document.activeElement?.id).toBe('tab-extras')
+  })
+
+  it('the save bar stays across tabs and one PUT carries the edits of every tab', async () => {
+    api.put.mockResolvedValue({ ...settingsFixture({ version: 4 }), recompute: 'DONE' })
+    const w = await mountView()
+    await editComplaintClaim(w, '20')
+    await openTab(w, 'dates')
+    expect(bar(w).exists()).toBe(true)
+    await w.get('#r-2026-12-25').setValue('Navidad')
+    await openTab(w, 'sched')
+    expect(w.get('[data-testid="dirty-count"]').text()).toBe('2 cambios sin guardar')
+    expect(w.find('#tab-sla .cbs-tabs__dot').exists()).toBe(true)
+    expect(w.find('#tab-dates .cbs-tabs__dot').exists()).toBe(true)
+
+    await w.get('[data-testid="save"]').trigger('click')
+    await flushPromises()
+    expect(api.put).toHaveBeenCalledTimes(1)
+    const body = api.put.mock.calls[0]![0]
+    expect(body.slas.find((s) => s.subtype === 'COMPLAINT')!.claimMinutes).toBe(20)
+    expect(body.closedDateReasons).toEqual({ '2026-12-25': 'Navidad' })
+  })
+
+  it('error counts show only after a refused save; «Guardar» jumps to the first tab with an error and focuses its field', async () => {
+    const w = await mountView()
+    await openTab(w, 'sched')
+    await w.get('#cbs-slot').setValue('1')
+    await openTab(w, 'extras')
+    await w.get('#cbs-start-timeout').setValue('5')
+    await openTab(w, 'hours')
+    await flushPromises()
+    expect(w.find('.cbs-tabs__count').exists()).toBe(false)
+    expect(w.find('#tab-sched .cbs-tabs__dot').exists()).toBe(true)
+
+    await w.get('[data-testid="save"]').trigger('click')
+    await flushPromises()
+
+    expect(api.put).not.toHaveBeenCalled()
+    expect(w.get('#tab-extras .cbs-tabs__count').text()).toBe('1')
+    expect(w.get('#tab-sched .cbs-tabs__count').text()).toBe('1')
+    expect(w.get('#tab-sched .cbs-tabs__count').attributes('aria-label')).toBe('1 campo por corregir')
+    expect(activeTab(w)).toBe('tab-extras')
+    expect(document.activeElement?.id).toBe('cbs-start-timeout')
+    expect(router.currentRoute.value.query.tab).toBe('ventana')
+  })
+
+  it('a link of the error list switches to the tab of its field before focusing it', async () => {
+    const w = await mountView()
+    await openTab(w, 'sched')
+    await w.get('#cbs-slot').setValue('1')
+    await openTab(w, 'extras')
+    await w.get('#cbs-start-timeout').setValue('5')
+    await w.get('[data-testid="save"]').trigger('click')
+    await flushPromises()
+    expect(activeTab(w)).toBe('tab-extras')
+
+    const link = w.findAll('[data-testid="error-checklist"] a').find((a) => a.attributes('href') === '#cbs-slot')!
+    await link.trigger('click')
+    await flushPromises()
+    expect(activeTab(w)).toBe('tab-sched')
+    expect(document.activeElement?.id).toBe('cbs-slot')
+  })
+
+  it('keeps the open tab in ?tab=: read on load, written on switch, followed on back; unknown is «Horario»', async () => {
+    const w = await mountView(EDITOR, settingsFixture(), 'plazos')
+    expect(activeTab(w)).toBe('tab-sla')
+    expect(sectionIds(w)).toEqual(['sec-sla'])
+
+    await openTab(w, 'dates')
+    expect(router.currentRoute.value.query.tab).toBe('fechas')
+    await openTab(w, 'sched')
+    expect(router.currentRoute.value.query.tab).toBe('agendadas')
+
+    await router.replace({ query: { tab: 'ventana' } })
+    await flushPromises()
+    expect(activeTab(w)).toBe('tab-extras')
+
+    const unknown = await mountView(EDITOR, settingsFixture(), 'nope')
+    expect(activeTab(unknown)).toBe('tab-hours')
+  })
+})
+
+describe('summary beside the hours', () => {
+  // Thursday 12 Nov 2026, 11:05 in Mexico City.
+  const THU_1105 = new Date('2026-11-12T17:05:00.000Z')
+  const useClock = (at: Date) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(at)
+  }
+
+  it('says open now with the closing time, the next closed date and the weekly hours', async () => {
+    useClock(THU_1105)
+    const w = await mountView()
+    const summary = w.get('[data-testid="settings-summary"]')
+    expect(summary.text()).toContain('Resumen')
+    expect(w.get('[data-testid="summary-now"]').text()).toContain('Abierto ahora')
+    expect(w.get('[data-testid="summary-now"]').text()).toContain('Hoy cierra a las 19:00')
+    expect(w.get('[data-testid="summary-now"]').text()).toContain('jue 12 nov, 11:05')
+    expect(w.get('[data-testid="summary-next-closed"]').text()).toContain('vie 25 dic 2026')
+    expect(w.get('[data-testid="summary-next-closed"]').text()).toContain('Próxima fecha cerrada, en 43 días')
+    expect(w.get('[data-testid="summary-week"]').text()).toContain('53 h por semana')
+    expect(summary.text()).not.toContain('Cálculo local')
+  })
+
+  it('says closed now on a closed date, and follows draft edits', async () => {
+    useClock(THU_1105)
+    const w = await mountView(EDITOR, settingsFixture({ closedDates: ['2026-11-12'] }))
+    expect(w.get('[data-testid="summary-now"]').text()).toContain('Cerrado ahora')
+    expect(w.get('[data-testid="summary-next-closed"]').text()).toContain('hoy')
+
+    await openTab(w, 'dates')
+    await w.get('[data-testid="date-remove-2026-11-12"]').trigger('click')
+    await openTab(w, 'hours')
+    expect(w.get('[data-testid="summary-now"]').text()).toContain('Abierto ahora')
+    expect(w.get('[data-testid="summary-next-closed"]').text()).toContain('Sin fechas próximas')
+  })
+
+  it('is closed outside the hours and only lives in the «Horario» tab', async () => {
+    useClock(new Date('2026-11-12T02:00:00.000Z')) // Wednesday 20:00 in Mexico City
+    const w = await mountView()
+    expect(w.get('[data-testid="summary-now"]').text()).toContain('Cerrado ahora')
+    expect(w.get('[data-testid="summary-now"]').text()).toContain('Los plazos están en pausa')
+    await openTab(w, 'sla')
+    expect(w.find('[data-testid="settings-summary"]').exists()).toBe(false)
   })
 })
 
