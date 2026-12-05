@@ -23,6 +23,7 @@
 import { http } from '@/core/shared/api/http'
 import type { AxiosError } from 'axios'
 import { clearSuppressedPromotions } from '@/features/POS/sales/composables/useSuppressedPromotions'
+import type { ManualPriceApprovalFields } from '@/features/POS/sales/interfaces/approval.types'
 import type {
   CancelReason,
   ConvertQuotationToSalePayload,
@@ -103,8 +104,9 @@ interface UpdateQuantityPayload {
   quantity: number
 }
 
-/** Body of PATCH /quotations/drafts/:id/items/:itemId/price. */
-interface OverridePricePayload {
+/** Body of PATCH /quotations/drafts/:id/items/:itemId/price. D17 (handoff 56 §9): plus the POS
+ *  manual-price `reason` + `approval` when the manager approved a cut beyond the threshold. */
+interface OverridePricePayload extends ManualPriceApprovalFields {
   unitPriceCents: number
 }
 
@@ -248,15 +250,17 @@ export const quotationApi = {
 
   // ─── 3.10 overridePrice ───────────────────────────────────────────────────
   /** PATCH /quotations/drafts/:id/items/:itemId/price — mark a line as
-   * `priceSource: 'CUSTOM'` and lock it from future repricing. */
+   * `priceSource: 'CUSTOM'` and lock it from future repricing. A cut beyond the sucursal threshold
+   * answers 422 APPROVAL_REQUIRED (D17, handoff 56 §9): re-send with `{ reason, approval }`. */
   async overridePrice(
     id: string,
     itemId: string,
     unitPriceCents: number,
+    approvalFields?: ManualPriceApprovalFields,
   ): Promise<QuotationResponseDto> {
     const { data } = await http.patch<QuotationResponseDto>(
       `/quotations/drafts/${id}/items/${itemId}/price`,
-      { unitPriceCents } satisfies OverridePricePayload,
+      { unitPriceCents, ...approvalFields } satisfies OverridePricePayload,
     )
     return data
   },

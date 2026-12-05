@@ -13,6 +13,7 @@ import {
   isBackorderStatus,
   productLabel,
   backorderEtaAlert,
+  backorderOverdueDays,
   formatBackorderPhone,
 } from '../backorderView'
 
@@ -216,6 +217,50 @@ describe('backorderEtaAlert (D20)', () => {
   it('says nothing without an estimate', () => {
     const backorder = makeWaitingBackorder({ estimatedAt: undefined, etaOverdue: false })
     expect(backorderEtaAlert(backorder, now)).toBeNull()
+  })
+})
+
+// D20 (handoff 56 §10): the API now says when the arrival is overdue and by how many days.
+describe('backorderEtaAlert with the API arrivalOverdue (D20)', () => {
+  const now = new Date('2026-12-05T18:00:00.000Z')
+
+  it('follows the API when it flags the arrival as overdue, whatever the local clock says', () => {
+    const backorder = makeWaitingBackorder({ estimatedAt: '2099-11-22T21:38:00.000Z', etaOverdue: false, arrivalOverdue: true, arrivalOverdueDays: 2 })
+    expect(backorderEtaAlert(backorder, now)).toBe('Llegada vencida')
+  })
+
+  it('follows the API when it says the arrival is not overdue, even if the local clock is ahead', () => {
+    const backorder = makeWaitingBackorder({ estimatedAt: '2026-11-22T21:38:00.000Z', etaOverdue: false, arrivalOverdue: false, arrivalOverdueDays: 0 })
+    expect(backorderEtaAlert(backorder, now)).toBeNull()
+  })
+
+  it('keeps «Atrasado» when the re-estimated date passed too', () => {
+    const backorder = makeWaitingBackorder({ etaOverdue: true, arrivalOverdue: true, arrivalOverdueDays: 9 })
+    expect(backorderEtaAlert(backorder, now)).toBe('Atrasado')
+  })
+})
+
+describe('backorderOverdueDays (D20)', () => {
+  const now = new Date('2026-12-05T18:00:00.000Z')
+
+  it('uses the API days while the arrival is overdue', () => {
+    const backorder = makeWaitingBackorder({ estimatedAt: '2026-12-04T21:38:00.000Z', etaOverdue: false, arrivalOverdue: true, arrivalOverdueDays: 13 })
+    expect(backorderOverdueDays(backorder, now)).toBe(13)
+  })
+
+  it('is null when the API says the arrival is not overdue', () => {
+    const backorder = makeWaitingBackorder({ etaOverdue: false, arrivalOverdue: false, arrivalOverdueDays: 0 })
+    expect(backorderOverdueDays(backorder, now)).toBeNull()
+  })
+
+  it('counts whole days locally when an older API lacks the fields', () => {
+    const backorder = makeWaitingBackorder({ estimatedAt: '2026-11-22T21:38:00.000Z', etaOverdue: false })
+    expect(backorderOverdueDays(backorder, now)).toBe(12)
+  })
+
+  it('is null for an order that is not waiting', () => {
+    const backorder = makeBackorder({ status: 'RESERVED', estimatedAt: '2026-11-22T21:38:00.000Z', etaOverdue: false })
+    expect(backorderOverdueDays(backorder, now)).toBeNull()
   })
 })
 

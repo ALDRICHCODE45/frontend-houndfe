@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -38,6 +38,11 @@ import QuotationCustomerCard from '../components/QuotationCustomerCard.vue'
 import QuotationPromotionCard from '../components/QuotationPromotionCard.vue'
 import QuotationConvertDialog from '../components/QuotationConvertDialog.vue'
 import ManagerApprovalDialog from '@/features/POS/sales/components/approval/ManagerApprovalDialog.vue'
+import { readApprovalRequired } from '@/features/POS/sales/components/approval/managerApproval'
+import type {
+  ApprovalRequiredDetails,
+  ManualPriceApprovalFields,
+} from '@/features/POS/sales/interfaces/approval.types'
 import {
   canConvertQuotation,
   useConvertQuotationToSale,
@@ -48,7 +53,9 @@ import {
   type OpenQuotationSaleTarget,
 } from '../composables/useOpenQuotationSale'
 import {
+  appliedPromotionTitle,
   isDeletable,
+  promotionNoticeMessage,
   quotationDisplayStatus,
   quotationFolioOrNull,
   quotationPdfFileName,
@@ -472,11 +479,71 @@ function handlePriceOverrideCancel(): void {
   pendingOverrideItemId.value = null
 }
 
+/**
+ * D17 / COT-07 (handoff 56 §9): a cut beyond the sucursal threshold answers 422 APPROVAL_REQUIRED.
+ * The price modal closes and the manager step (same ManagerApprovalDialog as the POS) re-sends the
+ * same price once with `reason` + `approval`. Approval errors stay inside that dialog.
+ */
+const priceApproval = shallowRef<{
+  itemId: string
+  details: ApprovalRequiredDetails
+  body: { unitPriceCents: number }
+} | null>(null)
+
 async function handlePriceOverrideSubmit(itemId: string, unitPriceCents: number): Promise<void> {
   if (!isDraft.value) return
-  await draft.overridePrice(itemId, unitPriceCents)
+  try {
+    await draft.overridePrice(itemId, unitPriceCents)
+  } catch (error) {
+    const details = readApprovalRequired(error)
+    if (!details) throw error
+    priceApproval.value = { itemId, details, body: { unitPriceCents } }
+  }
   pendingOverrideItemId.value = null
 }
+
+async function sendPriceApproval(body: object): Promise<void> {
+  const request = priceApproval.value
+  if (!request) throw new Error('No price waiting for approval')
+  const { reason, approval } = body as ManualPriceApprovalFields
+  await draft.overridePrice(request.itemId, request.body.unitPriceCents, { reason, approval })
+  priceApproval.value = null
+}
+
+function onPriceApprovalOpen(open: boolean): void {
+  if (!open) priceApproval.value = null
+}
+
+// ── COT-14 / D16 / D18 (handoff 56 §7-§8): what changed or is left out ────────
+/**
+ * Reading an open draft can re-price it (`pricingRefreshed: true`, only on that GET). The next read
+ * answers `false` (the new prices are already saved), so the notice is kept for this quotation until
+ * the seller dismisses it or opens another one.
+ */
+const pricingRefreshedFor = ref<string | null>(null)
+watch(
+  () => [quotation.value?.id, quotation.value?.pricingRefreshed] as const,
+  ([id, refreshed]) => {
+    if (id && refreshed === true) pricingRefreshedFor.value = id
+  },
+  { immediate: true },
+)
+const showPricingRefreshed = computed(
+  () => isDraft.value && !!quotation.value && pricingRefreshedFor.value === quotation.value.id,
+)
+function dismissPricingRefreshed(): void {
+  pricingRefreshedFor.value = null
+}
+
+/** Promotions the POS would apply that this draft does not (not in its totals nor its PDF). */
+const promotionNotices = computed(() =>
+  isDraft.value
+    ? (quotation.value?.promotionNotices ?? []).map((notice) => ({
+        key: `${notice.code}-${notice.promotionId}`,
+        message: promotionNoticeMessage(notice),
+      }))
+    : [],
+)
 
 // ── S6: promotions + expiry + totals footer ───────────────────────────────────
 
@@ -495,13 +562,15 @@ const resolvedAppliedPromotions = computed(() =>
 const vetoedPromotionIds = computed(() => quotation.value?.vetoedPromotionIds ?? [])
 
 /**
- * COT-06: what each promotion really saves on this quotation. The API's
- * `appliedPromotions[].discountCents` is the discount of ONE unit, and each
- * line's `discountAmountCents` is per unit too, so the saving is the sum of
- * per-unit discount × quantity over the lines carrying the promotion. `null`
- * when no line carries it (an order discount): the card shows the API amount.
+ * COT-06: what each promotion really saves on this quotation. Since handoff 56
+ * §5 `appliedPromotions[].discountCents` already IS the whole saving over its
+ * lines (the lines then carry `lineDiscountCents`): return `null` so the card
+ * shows that amount as-is (multiplying again would double it). An older payload
+ * sent the discount of ONE unit: derive per-unit discount × quantity from the
+ * lines. `null` too when no line carries the promotion (an order discount).
  */
 function promotionSavingsCents(promotionId: string): number | null {
+  if (items.value.some((item) => typeof item.lineDiscountCents === 'number')) return null
   const lines = items.value.filter((item) => item.promotionId === promotionId)
   if (lines.length === 0) return null
   return lines.reduce((sum, item) => sum + item.discountAmountCents * item.quantity, 0)
@@ -582,10 +651,8 @@ function appliedMethod(promotionId: string): string {
  *  backend-provided title from appliedPromotions (derived from item.discountTitle,
  *  which can be null). Uses the raw ID only as a last resort. */
 function resolvePromotionTitle(promotionId: string, backendTitle?: string | null): string {
-  const lookupTitle = promotionLookup.value.get(promotionId)?.title
-  if (lookupTitle) return lookupTitle
-  if (backendTitle) return backendTitle
-  return promotionId
+  // COT-06 (handoff 56 §5): the API sends the promotion name; never show the id.
+  return appliedPromotionTitle(promotionId, backendTitle, promotionLookup.value.get(promotionId)?.title)
 }
 
 const isLoadingAllPromos = computed(
@@ -1308,6 +1375,44 @@ function onHeaderAction(key: string): void {
                 />
               </section>
 
+              <!-- COT-14 (handoff 56 §7): opening the draft re-priced it. -->
+              <section
+                v-if="showPricingRefreshed"
+                class="min-w-0 quotation-banner quotation-banner--warning flex items-start justify-between gap-3"
+                role="status"
+                data-testid="pricing-refreshed-notice"
+              >
+                <div>
+                  <p class="font-semibold">Actualizamos precios y promociones de esta cotización</p>
+                  <p class="mt-1 text-muted">
+                    Algún precio o promoción cambió desde la última vez. Revisa el total antes de
+                    enviarla.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="quotation-inline-link shrink-0"
+                  data-testid="pricing-refreshed-dismiss"
+                  @click="dismissPricingRefreshed"
+                >
+                  Entendido
+                </button>
+              </section>
+
+              <!-- D16 / D18 interim (handoff 56 §8): promotions the counter would apply but this
+                   quotation (and its PDF) leaves out. -->
+              <section
+                v-if="promotionNotices.length > 0"
+                class="min-w-0 quotation-banner quotation-banner--warning"
+                role="status"
+                data-testid="promotion-notices"
+              >
+                <p class="font-semibold">Promociones que no entran en esta cotización</p>
+                <ul class="mt-1 flex list-disc flex-col gap-1 pl-5 text-muted">
+                  <li v-for="notice in promotionNotices" :key="notice.key">{{ notice.message }}</li>
+                </ul>
+              </section>
+
               <!-- Items section — always visible. The list + add-product affordance
                    in DRAFT; read-only list for every other status. Product search
                    opens in a dedicated slideover (not inline) so the items list is
@@ -1669,6 +1774,17 @@ function onHeaderAction(key: string): void {
             @confirm="handleConvertConfirm"
             @close="closeConvertDialog"
             @view-sale="viewRejectedSale"
+          />
+
+          <!-- D17 (handoff 56 §9): manager approval of a manual price while quoting. -->
+          <ManagerApprovalDialog
+            v-if="priceApproval"
+            :open="true"
+            :details="priceApproval.details"
+            :body="priceApproval.body"
+            :send="sendPriceApproval"
+            portal-class="quotations-workspace-portal"
+            @update:open="onPriceApprovalOpen"
           />
 
           <!-- T4h2 (handoff 44 §4.2): manager approval of the conversion. -->

@@ -95,34 +95,21 @@ export function useQuotationsListTable(filters: Ref<Record<string, unknown>>) {
   const statusTabFilter = ref<QuotationStatus | undefined>(undefined)
 
   /**
-   * COT-03: the instant the «Expiradas» tab was opened. The API expires
-   * lazily on read, so an expired quotation can still be stored as DRAFT or
-   * SENT and `status=EXPIRED` alone lists none. The tab asks instead for
-   * DRAFT/SENT/EXPIRED with `expiresAt <= asOf`. Fixed when the tab opens so
-   * the query key stays stable (a moving «now» would refetch forever).
-   * Blocked on backend: `status=EXPIRED` should include the lazily expired
-   * ones, and `status=DRAFT|SENT` should exclude them.
+   * COT-03 (handoff 56 §2): the API filters by the effective status, so
+   * `status=EXPIRED` already lists the lazily expired DRAFT/SENT rows and
+   * `status=DRAFT|SENT` excludes them. Each tab sends just its status.
    */
-  const expiredAsOf = ref<string | null>(null)
-
   function buildFilterParams(): Record<string, unknown> {
     const tab = statusTabFilter.value
-    const isExpiredTab = tab === 'EXPIRED' && expiredAsOf.value !== null
-    const status = tab ? (isExpiredTab ? ['EXPIRED', 'DRAFT', 'SENT'] : [tab]) : undefined
+    const status = tab ? [tab] : undefined
     const customerId = resolveCustomerId(filters.value.customerId)
-    const userExpiresTo = filters.value.expiresTo as string | undefined
-    const expiresTo = isExpiredTab
-      ? userExpiresTo && Date.parse(userExpiresTo) < Date.parse(expiredAsOf.value!)
-        ? userExpiresTo
-        : expiredAsOf.value!
-      : userExpiresTo
     return {
       ...(status ? { status } : {}),
       ...(customerId ? { customerId } : {}),
       ...(filters.value.createdFrom ? { createdFrom: filters.value.createdFrom } : {}),
       ...(filters.value.createdTo ? { createdTo: filters.value.createdTo } : {}),
       ...(filters.value.expiresFrom ? { expiresFrom: filters.value.expiresFrom } : {}),
-      ...(expiresTo ? { expiresTo } : {}),
+      ...(filters.value.expiresTo ? { expiresTo: filters.value.expiresTo } : {}),
       ...resolveTotalBounds(filters.value),
     }
   }
@@ -157,7 +144,6 @@ export function useQuotationsListTable(filters: Ref<Record<string, unknown>>) {
   })
 
   function setStatusFilter(status?: QuotationStatus): void {
-    expiredAsOf.value = status === 'EXPIRED' ? new Date().toISOString() : null
     statusTabFilter.value = status
     table.pagination.value = { ...table.pagination.value, pageIndex: 0 }
   }

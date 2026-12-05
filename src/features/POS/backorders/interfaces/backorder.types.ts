@@ -73,6 +73,13 @@ export interface BackorderStaff extends BackorderBot {
   saleStatus: BackorderSaleStatus | null
   /** The estimated arrival has passed and the stock has not arrived. */
   etaOverdue: boolean
+  /**
+   * Handoff 56 §10 (D20): WAITING and `estimatedAt` already passed, whatever the re-estimate stage.
+   * Optional: an API older than handoff 56 lacks it (the FE then compares `estimatedAt` itself).
+   */
+  arrivalOverdue?: boolean
+  /** Handoff 56 §10: whole days since `estimatedAt` while overdue, else `0`. */
+  arrivalOverdueDays?: number
   /** POS flag: a WAITING head that keeps being passed over (Q1). */
   passedOverCount: number
 }

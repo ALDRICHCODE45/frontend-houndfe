@@ -185,8 +185,19 @@ describe('BackorderDetailView — content (S3, S4)', () => {
     detail.backorder.value = makeWaitingBackorder({ estimatedAt: '2020-11-22T15:38:00-06:00', etaOverdue: false })
     const { wrapper } = await mountDetail()
     expect(wrapper.find('[data-testid="backorder-eta-overdue"]').text()).toBe('Llegada vencida')
-    expect(wrapper.find('[data-testid="backorder-eta-notice"]').text()).toContain(
-      'La llegada estimada ya pasó',
+    expect(wrapper.find('[data-testid="backorder-eta-notice"]').text()).toMatch(
+      /^La llegada estimada pasó hace \d+ días y el cliente sigue esperando\.$/,
+    )
+  })
+
+  it('the notice says how many days ago the arrival passed, from the API (D20)', async () => {
+    detail.backorder.value = makeWaitingBackorder({
+      estimatedAt: '2099-11-22T15:38:00-06:00', etaOverdue: false, arrivalOverdue: true, arrivalOverdueDays: 3,
+    })
+    const { wrapper } = await mountDetail()
+    expect(wrapper.find('[data-testid="backorder-eta-overdue"]').text()).toBe('Llegada vencida')
+    expect(wrapper.find('[data-testid="backorder-eta-notice"]').text()).toBe(
+      'La llegada estimada pasó hace 3 días y el cliente sigue esperando.',
     )
   })
 

@@ -235,15 +235,14 @@ describe('QuotationPriceOverrideModal — reset on reopen', () => {
   })
 })
 
-// D17 / COT-07 (partial): the API cannot authorize a manual price at quote time
-// yet (blocked on backend), so the seller is warned before promising it.
+// D17 / COT-07 (handoff 56 §9): a cut beyond the limit is authorized while quoting.
 describe('QuotationPriceOverrideModal — lower price warning (D17)', () => {
-  it('warns that a lower price may need a manager PIN when converting to a sale', async () => {
+  it('warns that a lower price may need a manager PIN before it is applied', async () => {
     const wrapper = mountModal({ item: makeItem({ unitPriceCents: 16900 }) })
     await wrapper.get('[data-testid="price-override-input"]').setValue('150')
     await flushPromises()
-    expect(wrapper.get('[data-testid="price-override-approval-note"]').text()).toContain(
-      'autorización de un gerente con PIN',
+    expect(wrapper.get('[data-testid="price-override-approval-note"]').text()).toBe(
+      'Si la baja supera el límite de la sucursal, se pedirá la autorización de un gerente con PIN antes de aplicarla.',
     )
   })
 

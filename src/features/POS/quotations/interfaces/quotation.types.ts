@@ -74,9 +74,15 @@ export interface QuotationItemResponseDto {
   priceSource: PriceSource
   discountType: DiscountType
   discountValue: number | null
+  /** Discount of ONE unit (handoff 56 §5). The whole-line saving is `lineDiscountCents`. */
   discountAmountCents: number
+  /** Handoff 56 §5: the promotion's name (a deleted promotion keeps its id). */
   discountTitle: string | null
   promotionId: string | null
+  /** Handoff 56 §5: `discountAmountCents × quantity`. Optional: older payloads lack it. */
+  lineDiscountCents?: number
+  /** Handoff 56 §5: `unitPriceCents + discountAmountCents` (price before the discount). */
+  grossUnitPriceCents?: number
   /** Kept for test backward-compat; backend doesn't return this. */
   manuallyAdjusted?: boolean
   /** Kept for test backward-compat; backend doesn't return this. */
@@ -91,8 +97,25 @@ export interface AppliedPromotion {
   /** Backend-assigned id (may be omitted — use promotionId as the stable key). */
   id?: string
   promotionId: string
+  /** Handoff 56 §5: the promotion's name (older payloads sent the promotion id). */
   title: string
+  /** Handoff 56 §5: whole saving of the promotion over its lines (older payloads: ONE unit). */
   discountCents: number
+}
+
+/** Handoff 56 §8 (D16 / D18 interim): a promotion the POS would apply but the quotation does not. */
+export type PromotionNoticeCode = 'PROMOTION_NOT_QUOTABLE' | 'PROMOTION_CAPACITY_INSUFFICIENT'
+
+export interface PromotionNotice {
+  code: PromotionNoticeCode
+  promotionId: string
+  /** Promotion name. */
+  title: string
+  kind: 'BUY_X_GET_Y' | 'ADVANCED' | 'ORDER_DISCOUNT' | null
+  /** NOT_QUOTABLE: exact saving at the counter (not in the quoted totals). */
+  discountCents: number | null
+  /** CAPACITY: units the promotion has left (`null` = unknown). */
+  remainingUnits: number | null
 }
 
 // ─── Top-level DTO ────────────────────────────────────────────────────────────
@@ -172,6 +195,15 @@ export interface QuotationResponseDto {
    * sale detail, null → no link. Optional only for payloads from before the field existed.
    */
   saleStatus?: QuotationSaleStatus | null
+  /**
+   * Handoff 56 §7 (COT-14): only on GET /quotations/:id — `true` when reading an open draft re-priced
+   * it (a promotion ended, a list price changed) and saved the new prices.
+   */
+  pricingRefreshed?: boolean
+  /** Handoff 56 §8: DRAFT detail and DRAFT mutations; `[]` elsewhere. Optional for older payloads. */
+  promotionNotices?: PromotionNotice[]
+  /** Handoff 56 §4: only on POST …/send — the address the PDF was emailed to (`null` = not emailed). */
+  sentTo?: string | null
   createdAt: string
   updatedAt: string
 }

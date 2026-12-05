@@ -321,6 +321,22 @@ describe('quotationApi', () => {
         { unitPriceCents: 19900 },
       )
     })
+
+    // D17 (handoff 56 §9): same fields as the POS manual price.
+    it('adds reason + approval to the body when the manager approved (D17)', async () => {
+      vi.mocked(http.patch).mockResolvedValue({ data: mockQuotation({ id: 'q-1' }) })
+
+      await quotationApi.overridePrice('q-1', 'item-1', 15000, {
+        reason: 'Cliente mayorista',
+        approval: { approverUserId: 'mgr-1', pin: '1234' },
+      })
+
+      expect(http.patch).toHaveBeenCalledWith('/quotations/drafts/q-1/items/item-1/price', {
+        unitPriceCents: 15000,
+        reason: 'Cliente mayorista',
+        approval: { approverUserId: 'mgr-1', pin: '1234' },
+      })
+    })
   })
 
   // ─── 3.11 manual promotions ─────────────────────────────────────────────────

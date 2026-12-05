@@ -41,10 +41,10 @@ const props = withDefaults(
     method: 'MANUAL' | 'AUTOMATIC'
     readonly?: boolean
     /**
-     * COT-06: what the customer really saves with this promotion on the
-     * quotation (sum of its lines). The API's `appliedPromotions[].discountCents`
-     * is the discount of ONE unit, so the parent computes this from the lines;
-     * `null` falls back to `discountCents` (an order-level promotion).
+     * COT-06: what the customer really saves with this promotion, computed by
+     * the parent from the lines only for payloads older than handoff 56 (their
+     * `discountCents` was ONE unit). `null` shows `discountCents`, which is
+     * the whole saving since handoff 56 §5.
      */
     savingsCents?: number | null
   }>(),

@@ -49,10 +49,9 @@ const canSubmit = computed(
 )
 
 /**
- * D17 / COT-07: lowering a price can need a manager's PIN, but the quotation
- * price route cannot carry an approval yet (blocked on backend: `reason` +
- * `approval` and `APPROVAL_REQUIRED` on PATCH /quotations/drafts/:id/items/
- * :itemId/price). Until then the seller is told before promising the price.
+ * D17 / COT-07 (handoff 56 §9): lowering a price beyond the sucursal limit
+ * answers APPROVAL_REQUIRED; the parent then opens the manager PIN step.
+ * The seller is told before applying.
  */
 const isLowerPrice = computed(
   () =>
@@ -134,8 +133,8 @@ watch(
           class="text-sm text-muted"
           data-testid="price-override-approval-note"
         >
-          Si la baja supera el límite de la sucursal, al convertir en venta se pedirá la
-          autorización de un gerente con PIN.
+          Si la baja supera el límite de la sucursal, se pedirá la autorización de un gerente con
+          PIN antes de aplicarla.
         </p>
 
         <UAlert

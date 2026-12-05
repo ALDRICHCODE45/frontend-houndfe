@@ -5,9 +5,11 @@
  * importable from any layer (composables, views, badge components).
  */
 
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import type {
   IvaBreakdownLine,
   IvaClassification,
+  PromotionNotice,
   QuotationResponseDto,
   QuotationStatus,
 } from '../interfaces/quotation.types'
@@ -191,4 +193,44 @@ export function quotationPdfFileName(quotation: QuotationIdentity): string {
 export function quotationCreatedTitle(quotation: QuotationIdentity): string {
   const folio = quotationFolioOrNull(quotation)
   return folio ? `Cotización ${folio} creada` : 'Cotización creada'
+}
+
+/**
+ * D16 / D18 interim (handoff 56 §8): the plain-words notice for a promotion the POS would apply but
+ * this quotation does not. The quoted totals and the PDF leave it out, so the seller can tell the
+ * customer before promising a price.
+ */
+export function promotionNoticeMessage(notice: PromotionNotice): string {
+  const name = `«${notice.title}»`
+  if (notice.code === 'PROMOTION_CAPACITY_INSUFFICIENT') {
+    const left = notice.remainingUnits
+    if (typeof left === 'number' && left > 0) {
+      const units = left === 1 ? 'le queda 1 unidad' : `le quedan ${left} unidades`
+      return `${name} no se aplicó: solo ${units} y esta cotización pide más.`
+    }
+    return `${name} no se aplicó: ya no le alcanzan las unidades para esta cotización.`
+  }
+  const saving =
+    typeof notice.discountCents === 'number' && notice.discountCents > 0
+      ? ` (−${formatCentsMXN(notice.discountCents)})`
+      : ''
+  return `En mostrador también aplica ${name}${saving}; no se refleja en esta cotización ni en su PDF.`
+}
+
+/** What a promotion without a usable name reads as (never its internal id). */
+const PROMOTION_FALLBACK_TITLE = 'Promoción'
+
+/**
+ * COT-06 (handoff 56 §5): the name of an applied promotion. The API now sends the promotion name;
+ * an older payload (or a deleted promotion) sent its id, then the active-promotions lookup is used.
+ * The internal id is never shown.
+ */
+export function appliedPromotionTitle(
+  promotionId: string,
+  apiTitle: string | null | undefined,
+  lookupTitle: string | null | undefined,
+): string {
+  const fromApi = apiTitle?.trim()
+  if (fromApi && fromApi !== promotionId) return fromApi
+  return lookupTitle?.trim() || PROMOTION_FALLBACK_TITLE
 }

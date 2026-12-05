@@ -21,6 +21,7 @@ import { useCancelBackorder } from '../composables/useCancelBackorder'
 import type { BackorderSaleStatus } from '../interfaces/backorder.types'
 import {
   backorderEtaAlert,
+  backorderOverdueDays,
   backorderPrice,
   backorderStatusInfo,
   backorderStatusLabel,
@@ -52,6 +53,12 @@ const price = computed(() => (backorder.value ? backorderPrice(backorder.value) 
 const timeline = computed(() => (backorder.value ? backorderTimeline(backorder.value) : []))
 /** D20: «Llegada vencida» / «Atrasado» for a waiting order whose estimate passed. */
 const etaAlert = computed(() => (backorder.value ? backorderEtaAlert(backorder.value) : null))
+/** D20 (handoff 56 §10): «pasó hace N días» from the API's `arrivalOverdueDays`. */
+const etaNotice = computed(() => {
+  const days = backorder.value ? backorderOverdueDays(backorder.value) : null
+  if (!days || days < 1) return 'La llegada estimada ya pasó y el cliente sigue esperando.'
+  return `La llegada estimada pasó hace ${days} ${days === 1 ? 'día' : 'días'} y el cliente sigue esperando.`
+})
 const product = computed(() => (backorder.value ? productLabel(backorder.value) : null))
 const requestPath = computed(() => (backorder.value ? chatbotRequestPath(backorder.value) : null))
 const etaDays = computed(() => {
@@ -214,7 +221,7 @@ const goToList = () => void router.push(BACKORDERS_PATH)
             role="note"
             data-testid="backorder-eta-notice"
           >
-            La llegada estimada ya pasó y el cliente sigue esperando.
+            {{ etaNotice }}
           </p>
           <ol class="bo-timeline" data-testid="backorder-timeline" aria-label="Fechas del pedido">
             <li v-for="entry in timeline" :key="entry.key">

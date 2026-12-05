@@ -202,18 +202,43 @@ export const BACKORDER_EMPTY_COPY: Record<BackorderStatus, { title: string; desc
  * D20 / COT-26 (owner: «Alerta en la bandeja y en el pedido»): a WAITING order
  * whose estimated arrival already passed is flagged in the list and the detail.
  * The API's `etaOverdue` only turns true after a re-estimate was answered and
- * passed too; before that the date just looked normal. `Atrasado` keeps the
- * API's stronger case; `Llegada vencida` covers the first lapse. Amber, never red.
+ * passed too: `Atrasado` keeps that stronger case. `Llegada vencida` covers the
+ * first lapse and follows the API's `arrivalOverdue` (handoff 56 §10); an older
+ * API without it is checked locally against `estimatedAt`. Amber, never red.
  */
 export function backorderEtaAlert(
-  backorder: Pick<BackorderStaff, 'status' | 'estimatedAt' | 'etaOverdue'>,
+  backorder: Pick<BackorderStaff, 'status' | 'estimatedAt' | 'etaOverdue' | 'arrivalOverdue'>,
   now: Date = new Date(),
 ): 'Atrasado' | 'Llegada vencida' | null {
   if (backorder.etaOverdue) return 'Atrasado'
-  if (backorder.status !== 'WAITING' || !backorder.estimatedAt) return null
+  return isArrivalOverdue(backorder, now) ? 'Llegada vencida' : null
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+function isArrivalOverdue(
+  backorder: Pick<BackorderStaff, 'status' | 'estimatedAt' | 'arrivalOverdue'>,
+  now: Date,
+): boolean {
+  if (typeof backorder.arrivalOverdue === 'boolean') return backorder.arrivalOverdue
+  if (backorder.status !== 'WAITING' || !backorder.estimatedAt) return false
   const at = Date.parse(backorder.estimatedAt)
-  if (Number.isNaN(at) || at >= now.getTime()) return null
-  return 'Llegada vencida'
+  return !Number.isNaN(at) && at < now.getTime()
+}
+
+/**
+ * D20 (handoff 56 §10): whole days since the estimated arrival passed, or `null`
+ * when it is not overdue. Uses the API's `arrivalOverdueDays`; an older API is
+ * counted locally from `estimatedAt`.
+ */
+export function backorderOverdueDays(
+  backorder: Pick<BackorderStaff, 'status' | 'estimatedAt' | 'arrivalOverdue' | 'arrivalOverdueDays'>,
+  now: Date = new Date(),
+): number | null {
+  if (!isArrivalOverdue(backorder, now)) return null
+  if (typeof backorder.arrivalOverdueDays === 'number') return backorder.arrivalOverdueDays
+  const at = Date.parse(backorder.estimatedAt ?? '')
+  return Number.isNaN(at) ? null : Math.floor((now.getTime() - at) / DAY_MS)
 }
 
 /**

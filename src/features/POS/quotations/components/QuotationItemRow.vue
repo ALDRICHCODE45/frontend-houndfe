@@ -70,10 +70,14 @@ const isCustomPrice = computed(() => props.item.priceSource === 'CUSTOM')
 
 const isPromotionPriced = computed(() => props.item.priceSource === 'PROMOTION')
 
-/** Discount line — only show when the backend actually applied one. */
+/** Discount line — only show when the backend actually applied one. COT-06:
+ *  the whole-line saving (`lineDiscountCents`, handoff 56 §5; derived from the
+ *  per-unit `discountAmountCents` × quantity for older payloads) next to the
+ *  promotion's name, like the PDF. */
 const hasDiscount = computed(() => props.item.discountAmountCents > 0)
 const discountLabel = computed(() => {
-  const cents = formatCentsMXN(props.item.discountAmountCents)
+  const lineCentsSaved = props.item.lineDiscountCents ?? props.item.discountAmountCents * props.item.quantity
+  const cents = formatCentsMXN(lineCentsSaved)
   return props.item.discountTitle ? `${props.item.discountTitle} −${cents}` : `−${cents}`
 })
 

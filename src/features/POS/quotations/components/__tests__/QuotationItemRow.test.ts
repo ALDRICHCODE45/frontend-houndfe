@@ -211,6 +211,19 @@ describe('QuotationItemRow discount info', () => {
     expect(wrapper.text()).toContain('Cupón')
   })
 
+  // COT-06 (handoff 56 §5): the line shows its whole saving and the promotion name.
+  it('shows the whole-line saving with the promotion name (COT-06)', () => {
+    const wrapper = mountRow(
+      makeItem({ quantity: 2, discountAmountCents: 435, lineDiscountCents: 870, discountTitle: 'Semana del Paté' }),
+    )
+    expect(wrapper.get('[data-testid="discount-info"]').text()).toBe('Semana del Paté −$8.70')
+  })
+
+  it('derives the whole-line saving when an older payload lacks lineDiscountCents (COT-06)', () => {
+    const wrapper = mountRow(makeItem({ quantity: 3, discountAmountCents: 100, discountTitle: 'Promo' }))
+    expect(wrapper.get('[data-testid="discount-info"]').text()).toBe('Promo −$3.00')
+  })
+
   it('hides the discount info when no discount was applied', () => {
     const wrapper = mountRow(makeItem({ discountAmountCents: 0, discountTitle: null }))
     expect(wrapper.find('[data-testid="discount-info"]').exists()).toBe(false)

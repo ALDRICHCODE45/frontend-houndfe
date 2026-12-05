@@ -3132,7 +3132,7 @@ describe('QuotationDetailView — delete a cancelled quotation (COT-18)', () => 
 
 // ─── COT-06: the promotion card shows what the lines really save ─────────────
 describe('QuotationDetailView — promotion savings (COT-06)', () => {
-  it('passes the saving of every line the promotion applies to (per-unit discount × quantity)', () => {
+  it('derives the saving from the lines for an older payload (per-unit discount × quantity)', () => {
     state.quotation.value = makeQuotation({
       items: [
         { id: 'i1', productId: 'p1', variantId: null, productName: 'Paté', variantName: null, quantity: 2, unitPriceCents: 2465, priceSource: 'PROMOTION', discountType: 'PERCENTAGE', discountValue: 15, discountAmountCents: 435, discountTitle: 'Semana', promotionId: 'promo-1', createdAt: '', updatedAt: '', product: { id: 'p1', name: 'Paté', sku: 'S', imageUrl: null } },
@@ -3142,6 +3142,20 @@ describe('QuotationDetailView — promotion savings (COT-06)', () => {
     })
     const card = mountView().findComponent({ name: 'QuotationPromotionCard' })
     expect(card.props('savingsCents')).toBe(870)
+  })
+
+  // Handoff 56 §5: appliedPromotions[].discountCents is already the whole saving;
+  // multiplying the lines again would double it.
+  it('shows the API line total as-is once the lines carry lineDiscountCents (COT-06)', () => {
+    state.quotation.value = makeQuotation({
+      items: [
+        { id: 'i1', productId: 'p1', variantId: null, productName: 'Paté', variantName: null, quantity: 2, unitPriceCents: 2465, priceSource: 'PROMOTION', discountType: 'PERCENTAGE', discountValue: 15, discountAmountCents: 435, lineDiscountCents: 870, grossUnitPriceCents: 2900, discountTitle: 'Semana del Paté', promotionId: 'promo-1', createdAt: '', updatedAt: '', product: { id: 'p1', name: 'Paté', sku: 'S', imageUrl: null } },
+      ],
+      appliedPromotions: [{ promotionId: 'promo-1', title: 'Semana del Paté', discountCents: 870 }],
+    })
+    const card = mountView().findComponent({ name: 'QuotationPromotionCard' })
+    expect(card.props('savingsCents')).toBeNull()
+    expect(card.get('[data-testid="promo-discount"]').text()).toBe('-8.7')
   })
 
   it('falls back to the API amount when no line carries the promotion (order discount)', () => {
@@ -3174,5 +3188,128 @@ describe('QuotationDetailView — product search stays open (COT-22)', () => {
     await flushPromises()
     expect(state.addItem).toHaveBeenCalledTimes(1)
     expect(wrapper.findComponent(ProductSearchPanel).exists()).toBe(true)
+  })
+})
+
+// ─── Handoff 56: D17 / COT-14 / D16 / D18 ───────────────────────────────────
+function pricedItem(): QuotationResponseDto['items'][number] {
+  return {
+    id: 'item-1',
+    productId: 'product-1',
+    variantId: null,
+    productName: 'Pelota',
+    variantName: null,
+    quantity: 1,
+    product: { id: 'product-1', name: 'Pelota', sku: 'SKU-1', imageUrl: null },
+    variant: null,
+    unitPriceCents: 16900,
+    priceSource: 'PRICE_LIST',
+    discountType: null,
+    discountValue: null,
+    discountAmountCents: 0,
+    discountTitle: null,
+    promotionId: null,
+    createdAt: '2026-08-01T00:00:00.000Z',
+    updatedAt: '2026-08-01T00:00:00.000Z',
+  }
+}
+
+function approvalRequiredError(): Error {
+  return Object.assign(new Error('Request failed'), {
+    isAxiosError: true,
+    response: {
+      status: 422,
+      data: {
+        error: 'APPROVAL_REQUIRED',
+        requestedReductionPercent: 11.24,
+        thresholdPercent: 10,
+        referencePriceCents: 16900,
+        kind: 'PRICE_OVERRIDE',
+        itemId: 'item-1',
+      },
+    },
+  })
+}
+
+async function submitPrice(wrapper: ReturnType<typeof mountView>, pesos: string): Promise<void> {
+  wrapper.findComponent(QuotationItemRow).vm.$emit('request-price-override', 'item-1')
+  await flushPromises()
+  await wrapper.get('[data-testid="price-override-input"]').setValue(pesos)
+  await flushPromises()
+  await wrapper.get('form#quotation-price-override-form').trigger('submit')
+  await flushPromises()
+}
+
+describe('QuotationDetailView — manual price approval at quote time (D17)', () => {
+  it('opens the manager approval with the requested price when the cut needs a PIN', async () => {
+    state.quotation.value = makeQuotation({ items: [pricedItem()] })
+    state.overridePrice.mockReset().mockRejectedValueOnce(approvalRequiredError())
+    const wrapper = mountView()
+
+    await submitPrice(wrapper, '150')
+
+    const dialog = wrapper.findComponent({ name: 'ManagerApprovalDialog' })
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.props('details')).toMatchObject({ referencePriceCents: 16900, thresholdPercent: 10 })
+    expect(dialog.props('body')).toEqual({ unitPriceCents: 15000 })
+    expect(wrapper.find('[data-testid="price-override-api-error"]').exists()).toBe(false)
+  })
+
+  it('re-sends the price with the reason and the manager approval', async () => {
+    state.quotation.value = makeQuotation({ items: [pricedItem()] })
+    state.overridePrice.mockReset()
+      .mockRejectedValueOnce(approvalRequiredError())
+      .mockResolvedValueOnce(makeQuotation())
+    const wrapper = mountView()
+    await submitPrice(wrapper, '150')
+
+    await wrapper.get('[data-testid="convert-approval-send"]').trigger('click')
+    await flushPromises()
+
+    expect(state.overridePrice).toHaveBeenLastCalledWith('item-1', 15000, {
+      reason: 'Precio pactado',
+      approval: { approverUserId: 'mgr-1', pin: '4821' },
+    })
+    expect(wrapper.findComponent({ name: 'ManagerApprovalDialog' }).exists()).toBe(false)
+  })
+})
+
+describe('QuotationDetailView — re-priced draft notice (COT-14)', () => {
+  it('tells the seller the draft was re-priced on open', () => {
+    state.quotation.value = makeQuotation({ pricingRefreshed: true })
+    const notice = mountView().get('[data-testid="pricing-refreshed-notice"]')
+    expect(notice.text()).toContain('Actualizamos precios y promociones de esta cotización')
+  })
+
+  it('keeps the notice after a later read answers pricingRefreshed false', async () => {
+    state.quotation.value = makeQuotation({ pricingRefreshed: true })
+    const wrapper = mountView()
+    state.quotation.value = makeQuotation({ pricingRefreshed: false })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="pricing-refreshed-notice"]').exists()).toBe(true)
+  })
+
+  it('shows nothing when the prices did not change', () => {
+    state.quotation.value = makeQuotation({ pricingRefreshed: false })
+    expect(mountView().find('[data-testid="pricing-refreshed-notice"]').exists()).toBe(false)
+  })
+})
+
+describe('QuotationDetailView — promotions the quotation leaves out (D16 / D18)', () => {
+  it('lists each promotion notice of the draft in plain words', () => {
+    state.quotation.value = makeQuotation({
+      promotionNotices: [
+        { code: 'PROMOTION_NOT_QUOTABLE', promotionId: 'p1', title: '3x2 croquetas', kind: 'BUY_X_GET_Y', discountCents: 45000, remainingUnits: null },
+        { code: 'PROMOTION_CAPACITY_INSUFFICIENT', promotionId: 'p2', title: 'Semana del Paté', kind: null, discountCents: null, remainingUnits: 3 },
+      ],
+    })
+    const notices = mountView().get('[data-testid="promotion-notices"]')
+    expect(notices.text()).toContain('En mostrador también aplica «3x2 croquetas» (−$450.00)')
+    expect(notices.text()).toContain('«Semana del Paté» no se aplicó: solo le quedan 3 unidades')
+  })
+
+  it('shows no notices block when the list is empty', () => {
+    state.quotation.value = makeQuotation({ promotionNotices: [] })
+    expect(mountView().find('[data-testid="promotion-notices"]').exists()).toBe(false)
   })
 })

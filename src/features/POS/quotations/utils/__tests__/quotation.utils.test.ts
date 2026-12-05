@@ -15,8 +15,10 @@ import {
   isDeletable,
   sumIncludedIvaCents,
   quotationDisplayStatus,
+  promotionNoticeMessage,
+  appliedPromotionTitle,
 } from '../quotation.utils'
-import type { QuotationResponseDto } from '../../interfaces/quotation.types'
+import type { PromotionNotice, QuotationResponseDto } from '../../interfaces/quotation.types'
 
 describe('quotationDisplayStatus (COT-03)', () => {
   beforeEach(() => {
@@ -395,5 +397,68 @@ describe('quotationFolioOrNull / quotationCreatedTitle (handoff 46)', () => {
   it('names the created quotation by its folio, or just «Cotización creada»', () => {
     expect(quotationCreatedTitle({ id: 'q-1', folio: 'C-202612-000045' })).toBe('Cotización C-202612-000045 creada')
     expect(quotationCreatedTitle({ id: 'c55bed88-2aad', folio: '' })).toBe('Cotización creada')
+  })
+})
+
+// D16 / D18 interim (handoff 56 §8): what the quotation leaves out, in plain words.
+describe('promotionNoticeMessage', () => {
+  const notice = (overrides: Partial<PromotionNotice>): PromotionNotice => ({
+    code: 'PROMOTION_NOT_QUOTABLE',
+    promotionId: 'promo-1',
+    title: '3x2 en croquetas',
+    kind: 'BUY_X_GET_Y',
+    discountCents: null,
+    remainingUnits: null,
+    ...overrides,
+  })
+
+  it('tells the counter saving of a promotion the quotation cannot carry (D16)', () => {
+    expect(promotionNoticeMessage(notice({ discountCents: 45000 }))).toBe(
+      'En mostrador también aplica «3x2 en croquetas» (−$450.00); no se refleja en esta cotización ni en su PDF.',
+    )
+  })
+
+  it('omits the amount when the counter saving is unknown (D16)', () => {
+    expect(promotionNoticeMessage(notice({}))).toBe(
+      'En mostrador también aplica «3x2 en croquetas»; no se refleja en esta cotización ni en su PDF.',
+    )
+  })
+
+  it('tells how many units a promotion without enough capacity has left (D18)', () => {
+    expect(
+      promotionNoticeMessage(notice({ code: 'PROMOTION_CAPACITY_INSUFFICIENT', remainingUnits: 3 })),
+    ).toBe('«3x2 en croquetas» no se aplicó: solo le quedan 3 unidades y esta cotización pide más.')
+  })
+
+  it('uses the singular for one unit left (D18)', () => {
+    expect(
+      promotionNoticeMessage(notice({ code: 'PROMOTION_CAPACITY_INSUFFICIENT', remainingUnits: 1 })),
+    ).toBe('«3x2 en croquetas» no se aplicó: solo le queda 1 unidad y esta cotización pide más.')
+  })
+
+  it('says the capacity ran out when no units are left or the count is unknown (D18)', () => {
+    const expected = '«3x2 en croquetas» no se aplicó: ya no le alcanzan las unidades para esta cotización.'
+    expect(promotionNoticeMessage(notice({ code: 'PROMOTION_CAPACITY_INSUFFICIENT', remainingUnits: 0 }))).toBe(expected)
+    expect(promotionNoticeMessage(notice({ code: 'PROMOTION_CAPACITY_INSUFFICIENT', remainingUnits: null }))).toBe(expected)
+  })
+})
+
+// COT-06 (handoff 56 §5): the API sends the promotion name; only a deleted promotion keeps its id.
+describe('appliedPromotionTitle', () => {
+  it('shows the API name', () => {
+    expect(appliedPromotionTitle('promo-1', 'Semana del Paté', undefined)).toBe('Semana del Paté')
+  })
+
+  it('prefers the API name over the active-promotions lookup', () => {
+    expect(appliedPromotionTitle('promo-1', 'Semana del Paté', 'Nombre viejo')).toBe('Semana del Paté')
+  })
+
+  it('uses the lookup when the API sent the id (older payload)', () => {
+    expect(appliedPromotionTitle('promo-1', 'promo-1', 'Semana del Paté')).toBe('Semana del Paté')
+  })
+
+  it('never shows the internal id', () => {
+    expect(appliedPromotionTitle('promo-1', 'promo-1', undefined)).toBe('Promoción')
+    expect(appliedPromotionTitle('promo-1', null, undefined)).toBe('Promoción')
   })
 })
