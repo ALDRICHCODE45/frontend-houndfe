@@ -356,6 +356,16 @@ describe('server recents (T3c)', () => {
     ])
   })
 
+  it('never stores a digits-only query (phone or barcode) as a recent, only the item', async () => {
+    const recents = recentsWith([])
+    const remote = remoteWith({ groups: [group('products', [productItem('p1', 'Croquetas')])], exact: null })
+    const { search } = setup({ remote, recents })
+    await typeAndSettle(search, '55 1234-5678')
+    search.runOption(search.options.value.find((o) => o.entry.title === 'Croquetas')!)
+    await vi.runAllTimersAsync()
+    expect(recents.add.mock.calls.map((c) => c[0])).toEqual([{ kind: 'product', refId: 'p1', label: 'Croquetas' }])
+  })
+
   it('POSTs after a Ctrl ↵ primary action too, and after opening a page', async () => {
     const recents = recentsWith([])
     const remote = remoteWith({ groups: [group('products', [productItem('p1', 'Croquetas')])], exact: null })

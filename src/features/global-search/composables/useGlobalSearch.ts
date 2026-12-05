@@ -310,7 +310,9 @@ export function useGlobalSearch(options: UseGlobalSearchOptions) {
   function recordActed(entry: SearchEntry) {
     if (!options.recents) return
     const q = text.value
-    const searched = !!entry.remote && q.length >= minChars
+    // Privacy: a digits/separators-only query (a phone or a barcode) is never kept as a recent.
+    const digitsOnly = /^[\d\s()+.\-]+$/.test(q)
+    const searched = !!entry.remote && q.length >= minChars && !digitsOnly
     void (async () => {
       if (searched) await record({ kind: 'query', label: q })
       if (entry.recent) await record(entry.recent)
