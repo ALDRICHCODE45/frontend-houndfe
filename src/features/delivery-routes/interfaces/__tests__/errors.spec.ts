@@ -1,6 +1,9 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   DELIVERY_ROUTE_ERROR_MAP,
+  DELIVERY_ROUTE_FORBIDDEN_MESSAGE,
+  DELIVERY_ROUTE_STOP_ACTION_REASON_MAP,
+  resolveStopActionErrorMessage,
   DELIVERY_ROUTE_TRANSFER_REASON_MAP,
   DELIVERY_ROUTE_TRANSFER_FORBIDDEN_MESSAGE,
   DELIVERY_ROUTE_TRANSFER_DESTINATIONS_FORBIDDEN_MESSAGE,
@@ -397,5 +400,62 @@ describe('surfaceDeliveryRouteError — DELIVERY_METHOD_NOT_OWN_ROUTE (ENVIOS-14
       { addToast: (t) => toasts.push(t) },
     )
     expect(toasts[0]!.title).toBe(DELIVERY_ROUTE_ERROR_MAP.DELIVERY_ROUTE_STOP_SALE_NOT_ELIGIBLE)
+  })
+})
+
+// ─── Handoff 48 (ENVIOS-01, D24, D25) ───────────────────────────────────────
+describe('ENVIOS-01: a 403 on a route action reads as «not your route», never a raw error', () => {
+  it('surfaceDeliveryRouteError toasts the forbidden copy for a 403 INSUFFICIENT_PERMISSIONS', () => {
+    const toasts: Array<{ title: string; description?: string }> = []
+    surfaceDeliveryRouteError(
+      { response: { status: 403, data: { code: 'INSUFFICIENT_PERMISSIONS', error: 'INSUFFICIENT_PERMISSIONS' } } },
+      'toast',
+      { addToast: (t) => toasts.push(t) },
+      'No se pudo marcar la parada como entregada',
+    )
+    expect(toasts).toEqual([{ title: DELIVERY_ROUTE_FORBIDDEN_MESSAGE, color: 'error' }])
+  })
+
+  it('resolveStopActionErrorMessage maps a 403 to the forbidden copy', () => {
+    expect(resolveStopActionErrorMessage({ response: { status: 403, data: { code: 'INSUFFICIENT_PERMISSIONS' } } })).toBe(
+      DELIVERY_ROUTE_FORBIDDEN_MESSAGE,
+    )
+  })
+})
+
+describe('resolveStopActionErrorMessage (skip + collect)', () => {
+  it.each([
+    ['SKIP_NOT_ACTIVE'],
+    ['STOP_INVALID_TRANSITION'],
+    ['UNKNOWN_STOP_ID'],
+    ['PAYMENT_ROUTE_NOT_ACTIVE'],
+    ['STOP_SKIPPED'],
+  ] as const)('422 with details.reason %s → its own Spanish copy', (reason) => {
+    const error = { response: { status: 422, data: { error: 'DELIVERY_ROUTE_INVALID_TRANSITION', details: { reason } } } }
+    expect(resolveStopActionErrorMessage(error)).toBe(DELIVERY_ROUTE_STOP_ACTION_REASON_MAP[reason])
+  })
+
+  it('400 SKIP_REASON_REQUIRED (code or validation message) asks for the reason', () => {
+    const coded = { response: { status: 400, data: { code: 'SKIP_REASON_REQUIRED' } } }
+    const validation = { response: { status: 400, data: { error: 'Bad Request', message: ['SKIP_REASON_REQUIRED'] } } }
+    expect(resolveStopActionErrorMessage(coded)).toMatch(/motivo/i)
+    expect(resolveStopActionErrorMessage(validation)).toBe(resolveStopActionErrorMessage(coded))
+  })
+
+  it('400 SKIP_REASON_TOO_LONG in the validation messages names the 500 limit', () => {
+    const error = { response: { status: 400, data: { error: 'Bad Request', message: ['SKIP_REASON_TOO_LONG'] } } }
+    expect(resolveStopActionErrorMessage(error)).toContain('500')
+  })
+
+  it('payment codes from /sales/:id/payments read in Spanish', () => {
+    const paid = { response: { status: 422, data: { code: 'SALE_FULLY_PAID' } } }
+    const amount = { response: { status: 400, data: { error: 'PAYMENT_AMOUNT_INVALID' } } }
+    expect(resolveStopActionErrorMessage(paid)).toMatch(/pagada/i)
+    expect(resolveStopActionErrorMessage(amount)).toMatch(/monto/i)
+  })
+
+  it('a 404 is a missing route; anything else falls back to the caller copy', () => {
+    expect(resolveStopActionErrorMessage({ response: { status: 404, data: {} } })).toBe(DELIVERY_ROUTE_ERROR_MAP.ENTITY_NOT_FOUND)
+    expect(resolveStopActionErrorMessage(new Error('boom'), 'No se pudo cobrar')).toBeTruthy()
   })
 })

@@ -489,7 +489,9 @@ type RoleFlagOverrides = Partial<
 function resetRoleFlags(overrides: RoleFlagOverrides = {}) {
   roleMock.isManager.value = overrides.isManager?.value ?? false
   roleMock.isDriver.value = overrides.isDriver?.value ?? false
-  roleMock.canCreate.value = overrides.canCreate?.value ?? false
+  // isManager = canCreate || canDelete; the manager fixtures are route managers (create:DeliveryRoute)
+  // unless a spec says otherwise (handoff 48 §1: management needs create).
+  roleMock.canCreate.value = overrides.canCreate?.value ?? (overrides.isManager?.value ?? false)
   roleMock.canDelete.value = overrides.canDelete?.value ?? false
   roleMock.canUpdate.value = overrides.canUpdate?.value ?? false
   roleMock.canRead.value = overrides.canRead?.value ?? true
@@ -830,6 +832,14 @@ describe('DeliveryRoutesListView — manager branch (design.md §6.4, §11, REQ-
         const wrapper = mountView()
         await flushPromises()
         expect(itemLabels(wrapper)).toEqual([view, edit, startItem, cancelItem])
+      })
+
+      // Handoff 48 §1 (D-4): edit/start/cancel/delete need create:DeliveryRoute.
+      it('without create:DeliveryRoute the row offers no management action', async () => {
+        resetRoleFlags({ isManager: { value: true }, canCreate: { value: false }, canUpdate: { value: true }, canDelete: { value: true } })
+        const wrapper = mountView()
+        await flushPromises()
+        expect(itemLabels(wrapper)).toEqual([])
       })
 
       it('offers delete only for an empty DRAFT route', async () => {

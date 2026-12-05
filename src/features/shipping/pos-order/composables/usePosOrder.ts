@@ -374,6 +374,8 @@ export function usePosOrder(options: UsePosOrderOptions) {
       destination: current.fulfillment?.destination ?? null,
       declared: current.declaredValueCents,
       pkg: current.packageOverride,
+      // Handoff 48 §6: «Reparto propio» quotes with `ownRouteOnly`, so switching the method re-quotes.
+      ownRouteOnly: current.method === 'OWN_ROUTE',
     })
   })
 
@@ -429,6 +431,9 @@ export function usePosOrder(options: UsePosOrderOptions) {
   function quoteRequest(): QuoteRequest {
     const current = session.value
     const body: QuoteRequest = {}
+    // Handoff 48 §6 (ENVIOS-18): the own route is priced from the zone alone — no package data,
+    // no origin, no providers.
+    if (current?.method === 'OWN_ROUTE') body.ownRouteOnly = true
     if (current?.declaredValueCents != null) body.declaredValueCents = current.declaredValueCents
     if (current?.packageOverride) {
       body.packageOverride = { ...current.packageOverride.dimensions }
@@ -988,12 +993,33 @@ export function usePosOrder(options: UsePosOrderOptions) {
    */
   function quoteBlocker(error: OrderApiError | null): string {
     const missing = packagingMissingItems(error)
-    if (error?.code === 'PACKAGING_DATA_MISSING' && missing.length) {
+    // Handoff 48 §6: the own route never waits for package data (ownRouteOnly), so only paquetería
+    // can still be blocked by it.
+    if (session.value?.method === 'CARRIER' && error?.code === 'PACKAGING_DATA_MISSING' && missing.length) {
       const names = missing.map((item) => `«${item.name}» (${packagingFieldsText(item.missing)})`).join('; ')
       return `Faltan peso o medidas en ${names}: captúralos en Productos o pide a un gerente «Cambiar paquete».`
     }
     return 'Resuelve el problema de la cotización.'
   }
+
+  /**
+   * Handoff 48 §6 (ENVIOS-02): a quote that priced the own route but skipped the carriers says why
+   * (products without weight/dimensions, or no box fits) — only while paquetería is chosen.
+   */
+  const carrierBlockedMessage = computed<string | null>(() => {
+    if (session.value?.method !== 'CARRIER') return null
+    const blocked = quoteApi.quote.value?.carrierBlocked
+    if (!blocked) return null
+    const items = Array.isArray(blocked.details?.items) ? blocked.details!.items! : []
+    if (blocked.code === 'PACKAGING_DATA_MISSING' && items.length) {
+      const names = items.map((item) => `«${item.name}» (${packagingFieldsText(item.missing)})`).join('; ')
+      return `Paquetería no disponible: faltan peso o medidas en ${names}. Usa «Reparto propio», captúralos en Productos o pide a un gerente «Cambiar paquete».`
+    }
+    if (blocked.code === 'NO_SHIPPING_BOX_FITS') {
+      return 'Paquetería no disponible: ninguna caja configurada alcanza para estos productos. Usa «Reparto propio» o pide a un gerente «Cambiar paquete».'
+    }
+    return 'Paquetería no disponible para este pedido. Usa «Reparto propio».'
+  })
 
   const pending = computed<string[]>(() => {
     const current = session.value
@@ -1006,6 +1032,7 @@ export function usePosOrder(options: UsePosOrderOptions) {
     if (current.method === 'STORE_PICKUP') return items
     if (quoteApi.status.value === 'error') return [...items, quoteBlocker(quoteApi.error.value)]
     if (!hasCurrentSelection.value) {
+      if (carrierBlockedMessage.value) return [...items, carrierBlockedMessage.value]
       return [...items, current.method === 'CARRIER' ? 'Elige una tarifa de envío.' : 'Espera el cargo del reparto propio.']
     }
     // The selection on screen belongs to the quote being replaced.
@@ -1072,6 +1099,7 @@ export function usePosOrder(options: UsePosOrderOptions) {
     isQuoteUpdating: quoteApi.isUpdating,
     quoteError: quoteApi.error,
     quoteErrorMessage,
+    carrierBlockedMessage,
     quotedAt: quoteApi.quotedAt,
     selection: currentSelection,
     /** A server selection is shown without a quote (reopened order). */

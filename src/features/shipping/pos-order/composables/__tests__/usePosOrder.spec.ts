@@ -1110,9 +1110,10 @@ describe('usePosOrder — charge readiness and recovery (slice 3)', () => {
 
   // Audit ENVIOS-02 (Alto): own route blocked by products without weight/dimensions. The pending list
   // used to say only «Resuelve el problema de la cotización»; it now names the products and the ways out.
+  // Handoff 48 §6: the own route no longer waits for packages; the 422 stays for carrier-only zones.
   it('a quote blocked by missing packaging says which products and how to unblock it (ENVIOS-02)', async () => {
     const { order } = setup()
-    api.setFulfillment.mockResolvedValueOnce(fulfillment('OWN_ROUTE', { zoneStatus: 'FREE' }))
+    api.setFulfillment.mockResolvedValueOnce(fulfillment('CARRIER', { zoneStatus: 'CARRIER_ONLY' }))
     api.quote.mockRejectedValue({
       response: {
         status: 422,
@@ -1124,7 +1125,7 @@ describe('usePosOrder — charge readiness and recovery (slice 3)', () => {
       },
     })
     order.enter()
-    await order.setMethod('OWN_ROUTE')
+    await order.setMethod('CARRIER')
     await flush()
     vi.advanceTimersByTime(800)
     await flush()
@@ -1168,6 +1169,61 @@ describe('usePosOrder — charge readiness and recovery (slice 3)', () => {
       expect(api.setFulfillment).toHaveBeenLastCalledWith('s1', { method: 'STORE_PICKUP', pickupBy: '2026-12-05' })
       await order.setPickupBy(null)
       expect(api.setFulfillment).toHaveBeenLastCalledWith('s1', { method: 'STORE_PICKUP' })
+    })
+  })
+
+  // Handoff 48 §6 (ENVIOS-02 / ENVIOS-18): «Reparto propio» quotes with `ownRouteOnly` (no packaging,
+  // no carriers); a carrier quote may come back with `carrierBlocked` instead of failing.
+  describe('own route without package data (handoff 48 §6)', () => {
+    const blocked = {
+      code: 'PACKAGING_DATA_MISSING' as const,
+      details: { items: [{ productId: 'p1', variantId: null, name: 'Alimento Premium 15 kg', missing: ['weight', 'length'] }] },
+    }
+
+    it('«Reparto propio» asks for the own route only; paquetería does not', async () => {
+      const { order } = setup()
+      api.setFulfillment.mockResolvedValueOnce(fulfillment('OWN_ROUTE', { zoneStatus: 'FREE' }))
+      api.quote.mockResolvedValue(quote('shq_1', { options: [] }))
+      api.select.mockResolvedValue(selection({ deliveryMethod: 'OWN_ROUTE', selectedOptionId: null }))
+      order.enter()
+      await order.setMethod('OWN_ROUTE')
+      await flush()
+      vi.advanceTimersByTime(800)
+      await flush()
+      expect(api.quote).toHaveBeenLastCalledWith('s1', { ownRouteOnly: true }, expect.any(AbortSignal))
+
+      api.setFulfillment.mockResolvedValueOnce(fulfillment('CARRIER'))
+      await order.setMethod('CARRIER')
+      await flush()
+      vi.advanceTimersByTime(800)
+      await flush()
+      expect(api.quote).toHaveBeenCalledTimes(2)
+      expect(api.quote).toHaveBeenLastCalledWith('s1', {}, expect.any(AbortSignal))
+    })
+
+    it('a carrier quote with carrierBlocked names the products instead of «Elige una tarifa»', async () => {
+      const { order } = setup()
+      api.quote.mockResolvedValue(quote('shq_1', { options: [], carrierBlocked: blocked, package: { source: 'NONE', boxId: null, boxName: null, lengthCm: 0, widthCm: 0, heightCm: 0, weightGrams: 0 } }))
+      await enterCarrier(order)
+      expect(order.carrierBlockedMessage).toContain('Alimento Premium 15 kg')
+      expect(order.carrierBlockedMessage).toContain('Reparto propio')
+      expect(order.pending.some((line) => line.includes('Alimento Premium 15 kg'))).toBe(true)
+      expect(order.pending).not.toContain('Elige una tarifa de envío.')
+      expect(order.canCharge).toBe(false)
+    })
+
+    it('the own route stays chargeable when carriers are blocked: no package blocker for «Reparto propio»', async () => {
+      const { order } = setup()
+      api.setFulfillment.mockResolvedValueOnce(fulfillment('OWN_ROUTE', { zoneStatus: 'FREE' }))
+      api.quote.mockResolvedValue(quote('shq_1', { options: [], carrierBlocked: blocked }))
+      api.select.mockResolvedValue(selection({ deliveryMethod: 'OWN_ROUTE', selectedOptionId: null }))
+      order.enter()
+      await order.setMethod('OWN_ROUTE')
+      await flush()
+      vi.advanceTimersByTime(800)
+      await flush()
+      expect(order.carrierBlockedMessage).toBeNull()
+      expect(order.pending.some((line) => line.includes('Alimento Premium'))).toBe(false)
     })
   })
 })

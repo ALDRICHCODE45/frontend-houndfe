@@ -135,3 +135,19 @@ describe('buildManagerRouteDetail — stop rows', () => {
     expect(detail.stops[2]).toMatchObject({ customer: 'Cliente sin nombre', folio: 'Sin folio', address: null, timeLabel: null })
   })
 })
+
+// Handoff 48 §4 (D25): a skipped stop stores its time in completedAt — it must never read «Entregada».
+describe('buildManagerRouteDetail — skipped stop (D25)', () => {
+  it('reads «No entregada HH:MM» and carries the reason', () => {
+    const skipped = stop(0, 'SKIPPED', { completedAt: '2026-10-14T10:05:00', skippedReason: 'Cliente ausente' })
+    const [row] = buildManagerRouteDetail(route({ stops: [skipped] }), NOW).stops
+    expect(row!.timeLabel).toBe('No entregada 10:05')
+    expect(row!.skippedReason).toBe('Cliente ausente')
+  })
+
+  it('a delivered stop keeps «Entregada» and no reason', () => {
+    const [row] = buildManagerRouteDetail(route({ stops: [stop(0, 'COMPLETED', { completedAt: '2026-10-14T10:05:00' })] }), NOW).stops
+    expect(row!.timeLabel).toBe('Entregada 10:05')
+    expect(row!.skippedReason).toBeNull()
+  })
+})

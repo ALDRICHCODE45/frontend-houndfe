@@ -15,6 +15,10 @@
  *                         `"Parada {sortOrder + 1}"` (1-based human-facing).
  *   4. ROUTE_COMPLETED  — actor optional.
  *   5. ROUTE_CANCELLED  — actor optional.
+ *   6. STOP_SKIPPED     — handoff 48 §4 (D25): «Parada no entregada» + position + reason.
+ *
+ * Handoff 48 §2 (ENVIOS-06): `actor` is the user who PERFORMED the event and is `null` until the
+ * backend stores it — a null actor renders no actor line, never the route's assigned driver.
  *
  * Surface:
  *   - Each row carries a stable `data-testid="timeline-row-<event>-<stopId?>"`
@@ -87,6 +91,8 @@ interface TimelineRowViewModel {
   stopPosition?: string
   /** Optional actor name (when the event's actor is non-null). */
   actorName?: string | null
+  /** STOP_SKIPPED: «Motivo: …». */
+  reason?: string | null
   /** Optional stop status label (used for STOP_CHECKED_IN icon hint). */
   stopStatus?: DeliveryRouteStopStatus
 }
@@ -115,6 +121,17 @@ function buildRow(event: DeliveryRouteTimelineEvent): TimelineRowViewModel {
         ...base,
         // 1-based human-facing position (sortOrder is 0-based in the DTO).
         stopPosition: `Parada ${event.sortOrder + 1}`,
+        actorName: event.actor?.name ?? null,
+      }
+    case 'STOP_SKIPPED':
+      return {
+        testId: `timeline-row-STOP_SKIPPED-${event.stopId}`,
+        label: DELIVERY_ROUTE_COPY.timeline.stopSkipped,
+        ...base,
+        stopPosition: `Parada ${event.sortOrder + 1}`,
+        reason: event.reason?.trim()
+          ? DELIVERY_ROUTE_COPY.timeline.reasonLabel.replace('{reason}', event.reason.trim())
+          : null,
         actorName: event.actor?.name ?? null,
       }
     case 'ROUTE_COMPLETED':
@@ -171,6 +188,13 @@ const rows = computed<TimelineRowViewModel[]>(() =>
           data-testid="timeline-row-stop-position"
         >
           {{ row.stopPosition }}
+        </span>
+        <span
+          v-if="row.reason"
+          class="text-xs text-muted break-words"
+          data-testid="timeline-row-reason"
+        >
+          {{ row.reason }}
         </span>
         <span
           v-if="row.actorName"

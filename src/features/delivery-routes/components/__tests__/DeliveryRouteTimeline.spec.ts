@@ -370,3 +370,32 @@ describe('DeliveryRouteTimeline — heading prop (compact recent section vs full
     expect(w.find('[data-testid="delivery-route-timeline"]').attributes('aria-label')).toBe('Historial de la ruta')
   })
 })
+
+// Handoff 48: STOP_SKIPPED (D25) and actors that are null (ENVIOS-06).
+describe('DeliveryRouteTimeline — handoff 48', () => {
+  it('STOP_SKIPPED renders «Parada no entregada», its position and the reason', async () => {
+    const wrapper = mountTimeline({
+      route: makeRoute([
+        { type: 'STOP_SKIPPED', at: '2025-01-01T09:30:00Z', stopId: 's9', sortOrder: 2, reason: 'Cliente ausente', actor: null },
+      ]),
+    })
+    await flushPromises()
+    const row = wrapper.get('[data-testid="timeline-row-STOP_SKIPPED-s9"]')
+    expect(row.text()).toContain(DELIVERY_ROUTE_COPY.timeline.stopSkipped)
+    expect(row.text()).toContain('Parada 3')
+    expect(row.get('[data-testid="timeline-row-reason"]').text()).toContain('Cliente ausente')
+  })
+
+  it('ENVIOS-06: a null actor shows no actor line, never the assigned driver', async () => {
+    const wrapper = mountTimeline({
+      route: makeRoute([
+        { type: 'ROUTE_STARTED', at: '2025-01-01T09:00:00Z', actor: null },
+        { type: 'STOP_CHECKED_IN', at: '2025-01-01T09:30:00Z', stopId: 's1', sortOrder: 0, actor: null },
+        { type: 'ROUTE_CANCELLED', at: '2025-01-01T10:00:00Z', actor: null },
+      ]),
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="timeline-row-actor"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Ana Repartidor')
+  })
+})

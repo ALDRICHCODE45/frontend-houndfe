@@ -274,9 +274,11 @@ describe('DriverStopPanel — central copy + source invariants', () => {
       /<UDrawer|<UModal|<ConfirmModal/]) expect(b).not.toMatch(re)
   })
 
-  it('SFC has no defineEmits; no close / secondary / header elements (REQ-DCK-002/003)', () => {
+  // Handoff 48 (D24/D25): the only emits are the gated «Cobrar» / «No entregada»; no close, no check-in.
+  it('SFC emits only collect / skip; no close / secondary / header elements (REQ-DCK-002/003)', () => {
     const b = sfcBody()
-    for (const re of [/defineEmits/, /data-testid="stop-panel-close"/, /data-testid="stop-panel-secondary-action"/, /data-testid="stop-panel-header"/]) expect(b).not.toMatch(re)
+    expect(b).toMatch(/defineEmits<\{ collect: \[event: MouseEvent\]; skip: \[event: MouseEvent\] \}>\(\)/)
+    for (const re of [/data-testid="stop-panel-close"/, /data-testid="stop-panel-secondary-action"/, /data-testid="stop-panel-header"/]) expect(b).not.toMatch(re)
   })
 
   it.each([
@@ -331,5 +333,56 @@ describe('DriverStopPanel — call the customer (ENVIOS-05, D24)', () => {
   it('without a phone there is no «Llamar»', () => {
     const w = mountPanel({ stop: makeStop({ address: makeAddress({ carrierPhone: null }) }) })
     expect(w.find('[data-testid="stop-panel-quick-call"]').exists()).toBe(false)
+  })
+})
+
+// Handoff 48 §3 / §4 (D24, D25): balance, customer phone, «Cobrar» and «No entregada».
+describe('DriverStopPanel — balance, customer phone and stop actions (handoff 48)', () => {
+  const withExtra = (extra: Partial<DeliveryRouteStop>) => ({ ...makeStop(), ...extra }) as DeliveryRouteStop
+  const mountWith = (stop: DeliveryRouteStop, props: Record<string, unknown> = {}) =>
+    mount(DriverStopPanel, {
+      props: { stop, mapReady: true, ...props },
+      global: { stubs: { AddressMapPicker: AddressMapPickerStub } },
+    })
+
+  it('shows «Por cobrar $X» when the sale has an open balance', () => {
+    const w = mountWith(withExtra({ balance: { totalCents: 26400, paidCents: 10000, debtCents: 16400 } }))
+    expect(w.get('[data-testid="stop-panel-balance"]').text()).toContain('Por cobrar $164.00')
+  })
+
+  it('a paid sale reads «Pagado»; no balance block when the sale is not readable (balance null)', () => {
+    expect(mountWith(withExtra({ balance: { totalCents: 100, paidCents: 100, debtCents: 0 } })).get('[data-testid="stop-panel-balance"]').text()).toContain('Pagado')
+    expect(mountWith(withExtra({ balance: null })).find('[data-testid="stop-panel-balance"]').exists()).toBe(false)
+  })
+
+  it('an unmasked customer phone (read:CustomerPhone) is a tel: link', () => {
+    const w = mountWith(withExtra({ customer: { id: 'c', name: 'Ana', email: null, phone: '+525512345678' } }))
+    const link = w.get('[data-testid="stop-panel-customer-phone-call"]')
+    expect(link.attributes('href')).toBe('tel:+525512345678')
+    expect(link.text()).toContain('+525512345678')
+  })
+
+  it('a masked phone shows as is, with no call link', () => {
+    const w = mountWith(withExtra({ customer: { id: 'c', name: 'Ana', email: null, phone: '55 **** 5678' } }))
+    expect(w.get('[data-testid="stop-panel-customer-phone"]').text()).toContain('55 **** 5678')
+    expect(w.find('[data-testid="stop-panel-customer-phone-call"]').exists()).toBe(false)
+  })
+
+  it('«Cobrar» and «No entregada» render only when allowed and emit collect / skip', async () => {
+    const stop = withExtra({ balance: { totalCents: 100, paidCents: 0, debtCents: 100 } })
+    const hidden = mountWith(stop)
+    expect(hidden.find('[data-testid="stop-panel-collect"]').exists()).toBe(false)
+    expect(hidden.find('[data-testid="stop-panel-skip"]').exists()).toBe(false)
+
+    const w = mountWith(stop, { canCollect: true, canSkip: true })
+    await w.get('[data-testid="stop-panel-collect"]').trigger('click')
+    await w.get('[data-testid="stop-panel-skip"]').trigger('click')
+    expect(w.emitted('collect')).toHaveLength(1)
+    expect(w.emitted('skip')).toHaveLength(1)
+  })
+
+  it('a skipped stop shows «No entregada» with the reason', () => {
+    const w = mountWith(withExtra({ status: 'SKIPPED', skippedReason: 'Cliente ausente' }))
+    expect(w.get('[data-testid="stop-panel-skipped"]').text()).toContain('Cliente ausente')
   })
 })

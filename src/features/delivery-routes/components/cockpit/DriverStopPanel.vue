@@ -1,9 +1,10 @@
-/** DriverStopPanel — S3 (REQ-DCK-002/003; REQ-DRC-106). Stop-mode drawer body: props { stop; mapReady } · no emits · no internal header/title/close/delivery action (the overlay owns chrome + action gating/emission). Never owns server state or overlays. */
+/** DriverStopPanel — S3 (REQ-DCK-002/003; REQ-DRC-106). Stop-mode drawer body: props { stop; mapReady; canCollect?; canSkip? } · emits collect / skip only from those gated buttons (handoff 48: D24 «Cobrar», D25 «No entregada»; the overlay computes the gates) · no internal header/title/close/delivery action. Never owns server state or overlays. Shows the balance to collect and the customer phone (tel: only when unmasked — read:CustomerPhone). */
 <script setup lang="ts">
 import { computed } from 'vue'
 import AddressMapPicker, { pinToGeoPoint } from '@/core/shared/components/AddressMapPicker.vue'
 import SaleAddressSourceNotice from '@/core/shared/components/SaleAddressSourceNotice.vue'
 import { formatAddress } from '@/core/shared/utils/formatAddress'
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import {
   canOpenExternalMap, canCopyAddress, canOpenEmail,
   openExternalMap, copyAddressToClipboard, openEmail,
@@ -14,10 +15,30 @@ import { DELIVERY_ROUTE_COPY } from '../../copy'
 
 declare const useToast: () => { add: (o: { title: string; color?: string }) => void }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   stop: DeliveryRouteStop
   mapReady: boolean
-}>()
+  canCollect?: boolean
+  canSkip?: boolean
+}>(), { canCollect: false, canSkip: false })
+const emit = defineEmits<{ collect: [event: MouseEvent]; skip: [event: MouseEvent] }>()
+
+// Handoff 48 §3.1 (D24): the balance to collect (null when the sale is not readable).
+const panelCopy = DELIVERY_ROUTE_COPY.cockpit.stopPanel
+const balance = computed(() => props.stop.balance ?? null)
+const balanceLabel = computed(() => {
+  if (!balance.value) return ''
+  return balance.value.debtCents > 0
+    ? panelCopy.balanceDue.replace('{amount}', formatCentsMXN(balance.value.debtCents))
+    : panelCopy.balancePaid
+})
+// The customer phone: full E.164 with read:CustomerPhone (callable), masked «55 **** 5678» without.
+const customerPhone = computed(() => props.stop.customer?.phone?.trim() ?? '')
+const customerPhoneCallable = computed(
+  () => !customerPhone.value.includes('*') && customerPhone.value.replace(/\D/g, '').length >= 7,
+)
+const customerPhoneHref = computed(() => `tel:${customerPhone.value.replace(/[^\d+]/g, '')}`)
+const skippedReason = computed(() => (props.stop.status === 'SKIPPED' ? props.stop.skippedReason?.trim() ?? '' : ''))
 
 const coords = computed(() => ({
   latitude: props.stop.shippingAddress?.latitude ?? null,
@@ -72,6 +93,19 @@ function runEmail() { settled('email', openEmail(customerEmail.value)) }
     <!-- The drawer title already says "Parada N — customer"; the body adds the folio only. -->
     <span v-if="folioLabel" class="hf-figure text-xs text-muted" data-testid="stop-panel-folio">{{ folioLabel }}</span>
 
+    <!-- Handoff 48 (D24): what to collect at the door. -->
+    <p
+      v-if="balance"
+      data-testid="stop-panel-balance"
+      :class="['hf-figure text-base font-semibold', balance.debtCents > 0 ? 'text-(--hf-warning)' : 'text-(--hf-success)']"
+    >{{ balanceLabel }}</p>
+
+    <!-- Handoff 48 (D25): the stop was not delivered, and why. -->
+    <div v-if="stop.status === 'SKIPPED'" data-testid="stop-panel-skipped" class="flex flex-col gap-0.5 rounded-md border border-default p-3 text-sm">
+      <span class="font-semibold text-(--hf-warning)">{{ panelCopy.skippedTitle }}</span>
+      <span v-if="skippedReason" class="break-words text-default">{{ DELIVERY_ROUTE_COPY.timeline.reasonLabel.replace('{reason}', skippedReason) }}</span>
+    </div>
+
     <p v-if="hasAddress" class="w-full min-w-0 max-w-full whitespace-normal break-words text-sm text-default" data-testid="stop-panel-address">{{ formattedAddress }}</p>
     <!-- The address above stays the sale's snapshot; this only says the customer's copy moved on. -->
     <SaleAddressSourceNotice v-if="hasAddress" :address="stop.shippingAddress" />
@@ -82,6 +116,18 @@ function runEmail() { settled('email', openEmail(customerEmail.value)) }
       <UIcon name="i-lucide-map-pin-off" class="mt-px size-3.5 shrink-0" aria-hidden="true" />Sin ubicación guardada: la navegación busca la dirección escrita.
     </p>
 
+    <p v-if="customerPhone" class="flex flex-wrap items-center gap-x-2 text-sm text-default">
+      <span class="text-muted">{{ panelCopy.customerPhone }}:</span>
+      <a
+        v-if="customerPhoneCallable"
+        :href="customerPhoneHref"
+        data-testid="stop-panel-customer-phone-call"
+        :aria-label="`${panelCopy.callCustomer} ${customerPhone}`"
+        class="inline-flex min-h-11 items-center gap-1 font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      ><UIcon name="i-lucide-phone" class="size-4" aria-hidden="true" />{{ customerPhone }}</a>
+      <span v-else data-testid="stop-panel-customer-phone" class="hf-figure">{{ customerPhone }}</span>
+    </p>
+
     <div v-if="anyQuickActionVisible" data-testid="stop-panel-quick-actions" class="flex flex-wrap items-center gap-2">
       <button v-for="action in visibleQuickActions" :key="action.id" type="button" :data-testid="action.testId" :aria-label="action.label" :class="QUICK_BTN_CLASS"
         @click="action.run()">
@@ -90,6 +136,16 @@ function runEmail() { settled('email', openEmail(customerEmail.value)) }
       <a v-if="canCall" :href="`tel:${phoneDigits}`" data-testid="stop-panel-quick-call" :aria-label="`${DELIVERY_ROUTE_COPY.cockpit.quickActions.call} ${phoneDigits}`" :class="QUICK_BTN_CLASS">
         <UIcon name="i-lucide-phone" class="size-5" aria-hidden="true" />{{ DELIVERY_ROUTE_COPY.cockpit.quickActions.call }}
       </a>
+    </div>
+
+    <!-- Handoff 48: the driver's stop actions; the overlay decides when they apply. -->
+    <div v-if="canCollect || canSkip" data-testid="stop-panel-actions" class="flex flex-wrap items-center gap-2">
+      <button v-if="canCollect" type="button" data-testid="stop-panel-collect" :class="QUICK_BTN_CLASS" @click="emit('collect', $event)">
+        <UIcon name="i-lucide-wallet" class="size-5" aria-hidden="true" />{{ panelCopy.collect }}
+      </button>
+      <button v-if="canSkip" type="button" data-testid="stop-panel-skip" :class="QUICK_BTN_CLASS" @click="emit('skip', $event)">
+        <UIcon name="i-lucide-circle-x" class="size-5" aria-hidden="true" />{{ panelCopy.skip }}
+      </button>
     </div>
   </article>
 </template>

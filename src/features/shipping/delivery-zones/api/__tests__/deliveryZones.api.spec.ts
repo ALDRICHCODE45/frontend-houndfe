@@ -31,6 +31,14 @@ describe('delivery zones transport (handoff §2)', () => {
     expect(http.put).toHaveBeenCalledWith('/delivery-zones/03100', body)
   })
 
+  // Handoff 57 §1 (ENVIOS-04): «Nueva zona» creates only — POST with the zip in the body.
+  it('creates a zone with POST /delivery-zones and the zipCode in the body', async () => {
+    const body = { type: 'SURCHARGE' as const, surchargeCents: 4500, etaDays: 2, state: null, municipality: null, neighborhood: 'Roma Norte' }
+    vi.mocked(http.post).mockResolvedValue({ data: { zipCode: '06700' } })
+    await deliveryZonesApi.create('06700', body)
+    expect(http.post).toHaveBeenCalledWith('/delivery-zones', { zipCode: '06700', ...body })
+  })
+
   it('deactivates with DELETE on the postal code', async () => {
     vi.mocked(http.delete).mockResolvedValue({ data: { zipCode: '03100', isActive: false } })
     await deliveryZonesApi.deactivate('03100')

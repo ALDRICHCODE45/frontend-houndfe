@@ -269,3 +269,13 @@ describe('DriverStopCard — source-level invariants', () => {
     expect(body()).not.toMatch(/—/)
   })
 })
+
+// Handoff 48 §3.1 (D24): the driver sees what to collect right on the card.
+describe('DriverStopCard — balance to collect (D24)', () => {
+  it('shows «Por cobrar $X» with an open balance; nothing when paid or unknown', () => {
+    const owing = mountCard({ stop: mkStop('s0', 0, 'PENDING', { balance: { totalCents: 26400, paidCents: 10000, debtCents: 16400 } }) })
+    expect(owing.get('[data-testid="driver-stop-card-balance"]').text()).toBe('Por cobrar $164.00')
+    expect(mountCard({ stop: mkStop('s0', 0, 'PENDING', { balance: { totalCents: 1, paidCents: 1, debtCents: 0 } }) }).find('[data-testid="driver-stop-card-balance"]').exists()).toBe(false)
+    expect(mountCard({ stop: mkStop('s0', 0, 'PENDING', { balance: null }) }).find('[data-testid="driver-stop-card-balance"]').exists()).toBe(false)
+  })
+})

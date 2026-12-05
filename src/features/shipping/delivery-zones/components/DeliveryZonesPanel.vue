@@ -5,14 +5,14 @@
  * reactivate and deactivate with manage:DeliveryZone (read-only otherwise).
  * A save that hits a pending validation opens that validation (L7).
  *
- * Audit ENVIOS-04: the PUT creates OR replaces, so «Nueva zona» first asks
- * `GET /delivery-zones/:zipCode`. When the code already has a zone the user is
- * warned and offered «Editar la zona existente»; replacing it only happens after
- * an explicit «Reemplazar zona». If the check fails nothing is saved.
+ * Audit ENVIOS-04 (handoff 57): «Nueva zona» uses `POST /delivery-zones`, which
+ * never replaces — an active zone on the code answers `409 DELIVERY_ZONE_ALREADY_EXISTS`.
+ * The saved zone is then read (`GET /delivery-zones/:zipCode`) and the user is warned
+ * and offered «Editar la zona existente»; replacing it (`PUT`) only happens after an
+ * explicit «Reemplazar zona». Editing an existing zone keeps using `PUT`.
  */
 import { computed, shallowRef } from 'vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
-import { readApiErrorEnvelope } from '@/core/shared/utils/api-error-envelope'
 import { deliveryZonesApi } from '../api/deliveryZones.api'
 import { useRouter } from 'vue-router'
 import ToolbarSelectFilter from '@/core/shared/components/DataTable/ToolbarSelectFilter.vue'
@@ -34,7 +34,7 @@ const canManage = computed(() => auth.userCan('manage', 'DeliveryZone'))
 
 const list = useDeliveryZones()
 const { search, type, active, pagination, filtered, zones, totalCount, pageCount, isLoading, isFetching, error } = list
-const { upsert, deactivate } = useZoneCommands()
+const { create, upsert, deactivate } = useZoneCommands()
 
 const typeItems = [
   { label: 'Todos', value: 'ALL' },
@@ -87,11 +87,11 @@ function openForm(zone: DeliveryZone | null) {
 
 // ── ENVIOS-04: a new zone over an existing postal code ─────────────────────────────
 const existing = shallowRef<{ zone: DeliveryZone; draft: ZoneDraft } | null>(null)
-const checking = shallowRef(false)
 const existingOpen = computed({
   get: () => existing.value !== null,
   set: (open: boolean) => { if (!open && !upsert.isPending.value) existing.value = null },
 })
+const saving = computed(() => upsert.isPending.value || create.isPending.value)
 const existingSummary = computed(() => {
   const zone = existing.value?.zone
   if (!zone) return ''
@@ -102,37 +102,17 @@ const existingSummary = computed(() => {
     .join(' · ')
 })
 
-/** The zone already saved for this code, `null` when there is none (404); throws when the check fails. */
-async function findExisting(zipCode: string): Promise<DeliveryZone | null> {
+/** The zone already saved for this code; `null` when it cannot be read. */
+async function readExisting(zipCode: string): Promise<DeliveryZone | null> {
   try {
     return await deliveryZonesApi.get(zipCode)
-  } catch (err) {
-    if (readApiErrorEnvelope(err).status === 404) return null
-    throw err
+  } catch {
+    return null
   }
 }
 
 async function save(draft: ZoneDraft) {
-  serverErrors.value = {}
-  serverMessage.value = ''
-  if (!editing.value) {
-    const zipCode = draft.zipCode.trim()
-    checking.value = true
-    try {
-      const zone = await findExisting(zipCode)
-      if (zone) {
-        existing.value = { zone, draft }
-        return
-      }
-    } catch (err) {
-      if (readApiErrorEnvelope(err).status === 401) return logout()
-      serverMessage.value = 'No se pudo comprobar si el código postal ya tiene zona. Intenta de nuevo.'
-      return
-    } finally {
-      checking.value = false
-    }
-  }
-  await write(draft)
+  await write(draft, editing.value ? 'replace' : 'create')
 }
 
 function editExisting() {
@@ -145,15 +125,18 @@ async function replaceExisting() {
   const pending = existing.value
   if (!pending) return
   existing.value = null
-  await write(pending.draft)
+  await write(pending.draft, 'replace')
 }
 
-async function write(draft: ZoneDraft) {
+/** `create` = POST (never replaces, 409 when the code has a zone); `replace` = PUT. */
+async function write(draft: ZoneDraft, mode: 'create' | 'replace') {
   serverErrors.value = {}
   serverMessage.value = ''
   const zipCode = draft.zipCode.trim()
+  const body = buildZoneUpsertBody(draft)
   try {
-    await upsert.mutateAsync({ zipCode, body: buildZoneUpsertBody(draft) })
+    if (mode === 'create') await create.mutateAsync({ zipCode, body })
+    else await upsert.mutateAsync({ zipCode, body })
     formOpen.value = false
     notice.value = editing.value?.isActive ? `Zona ${zipCode} guardada.` : editing.value ? `Zona ${zipCode} reactivada.` : `Zona ${zipCode} creada.`
   } catch (err) {
@@ -164,6 +147,15 @@ async function write(draft: ZoneDraft) {
       return
     }
     if (mapped.kind === 'logout') return logout()
+    if (mapped.kind === 'already-exists') {
+      const zone = await readExisting(zipCode)
+      if (zone) {
+        existing.value = { zone, draft }
+        return
+      }
+      serverMessage.value = `El código postal ${zipCode} ya tiene una zona. Búscala en la lista para editarla o reemplazarla.`
+      return
+    }
     serverErrors.value = mapped.fieldErrors
     serverMessage.value = mapped.message
   }
@@ -240,7 +232,7 @@ async function confirmDeactivate() {
     <USlideover
       v-model:open="formOpen"
       :title="formTitle"
-      :dismissible="!upsert.isPending.value"
+      :dismissible="!saving"
       :ui="{ content: 'hf-theme hf-ui hf-form-overlay delivery-zones-portal' }"
     >
       <template #body>
@@ -250,7 +242,7 @@ async function confirmDeactivate() {
           :initial="formInitial"
           :editing="editing !== null"
           :submit-label="submitLabel"
-          :saving="upsert.isPending.value || checking"
+          :saving="saving"
           :server-errors="serverErrors"
           :server-message="serverMessage"
           @submit="save"

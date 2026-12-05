@@ -33,6 +33,7 @@ import { formatAddress } from '@/core/shared/utils/formatAddress'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import { formatSaleDueDate } from '@/features/POS/sales/utils/saleDate.utils'
 import { DELIVERY_ROUTE_COPY } from '../copy'
+import { formatOccupiedRouteReason } from '../utils/delivery-route-list.utils'
 import {
   DEFAULT_ELIGIBLE_SALES_PAGE_SIZE,
   useEligibleSales,
@@ -231,6 +232,11 @@ function availabilityReason(row: EligibleSaleRow): string | null {
     case 'IN_CURRENT_ROUTE':
       return copy.reasonInCurrentRoute
     case 'OCCUPIED':
+      // Audit ENVIOS-27: «En la ruta de Juan (5 dic)» when the backend names the route.
+      {
+        const named = formatOccupiedRouteReason(availability.occupiedRoute)
+        if (named) return named
+      }
       if (availability.occupiedRoute?.status === 'DRAFT') return copy.reasonOccupiedDraft
       if (availability.occupiedRoute?.status === 'ACTIVE') return copy.reasonOccupiedActive
       return copy.reasonOccupied

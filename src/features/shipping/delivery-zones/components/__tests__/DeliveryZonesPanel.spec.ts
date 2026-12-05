@@ -8,7 +8,7 @@ import DeliveryZonesPanel from '../DeliveryZonesPanel.vue'
 import { deliveryZonesApi } from '../../api/deliveryZones.api'
 
 vi.mock('../../api/deliveryZones.api', () => ({
-  deliveryZonesApi: { list: vi.fn(), get: vi.fn(), upsert: vi.fn(), deactivate: vi.fn() },
+  deliveryZonesApi: { list: vi.fn(), get: vi.fn(), create: vi.fn(), upsert: vi.fn(), deactivate: vi.fn() },
   zoneValidationsApi: { list: vi.fn(), get: vi.fn(), resolve: vi.fn() },
 }))
 const holder = vi.hoisted(() => ({ auth: null as unknown as { grants: string[]; currentTenantId: string; userCan: (a: string, s: string) => boolean; logout: () => Promise<void> } }))
@@ -60,6 +60,7 @@ async function setup(grants = ['read', 'manage', 'validate']) {
 beforeEach(() => {
   vi.mocked(deliveryZonesApi.list).mockReset().mockResolvedValue(page as never)
   vi.mocked(deliveryZonesApi.upsert).mockReset()
+  vi.mocked(deliveryZonesApi.create).mockReset()
   // Default: the postal code has no zone yet (ENVIOS-04 lookup answers 404).
   vi.mocked(deliveryZonesApi.get).mockReset().mockRejectedValue({ response: { status: 404, data: { statusCode: 404, message: 'Delivery zone not found' } } })
   vi.mocked(deliveryZonesApi.deactivate).mockReset()
@@ -111,8 +112,8 @@ describe('DeliveryZonesPanel form', () => {
     await flushPromises()
   }
 
-  it('shows the fields of the chosen type and PUTs the whole record with the three labels', async () => {
-    vi.mocked(deliveryZonesApi.upsert).mockResolvedValue(zones[1] as never)
+  it('shows the fields of the chosen type and POSTs the whole record with the three labels (handoff 57)', async () => {
+    vi.mocked(deliveryZonesApi.create).mockResolvedValue(zones[1] as never)
     const { wrapper } = await setup()
     await openCreate(wrapper)
     expect(wrapper.find('#zone-surcharge').exists()).toBe(false)
@@ -127,9 +128,10 @@ describe('DeliveryZonesPanel form', () => {
     await wrapper.get('form[data-testid="zone-form"]').trigger('submit')
     await flushPromises()
 
-    expect(deliveryZonesApi.upsert).toHaveBeenCalledWith('06750', {
+    expect(deliveryZonesApi.create).toHaveBeenCalledWith('06750', {
       type: 'SURCHARGE', surchargeCents: 4500, etaDays: 2, state: null, municipality: null, neighborhood: 'Condesa',
     })
+    expect(deliveryZonesApi.upsert).not.toHaveBeenCalled()
   })
 
   it('stops a bad postal code next to the field without calling the backend', async () => {
@@ -139,12 +141,12 @@ describe('DeliveryZonesPanel form', () => {
     await wrapper.get('#zone-eta').setValue('1')
     await wrapper.get('form[data-testid="zone-form"]').trigger('submit')
     await flushPromises()
-    expect(deliveryZonesApi.upsert).not.toHaveBeenCalled()
+    expect(deliveryZonesApi.create).not.toHaveBeenCalled()
     expect(wrapper.get('#zone-zip-message').text()).toBe('Escribe un código postal de 5 dígitos.')
   })
 
   it('opens the pending validation from the 409 validationId (L7)', async () => {
-    vi.mocked(deliveryZonesApi.upsert).mockRejectedValue({ response: { status: 409, data: { statusCode: 409, code: 'DELIVERY_ZONE_VALIDATION_PENDING', message: 'x', validationId: 'val-9' } } })
+    vi.mocked(deliveryZonesApi.create).mockRejectedValue({ response: { status: 409, data: { statusCode: 409, code: 'DELIVERY_ZONE_VALIDATION_PENDING', message: 'x', validationId: 'val-9' } } })
     const { wrapper, router } = await setup()
     await openCreate(wrapper)
     await wrapper.get('#zone-zip').setValue('06600')
@@ -156,7 +158,7 @@ describe('DeliveryZonesPanel form', () => {
   })
 
   it('routes a validation-pipe error to its field in Spanish', async () => {
-    vi.mocked(deliveryZonesApi.upsert).mockRejectedValue({ response: { status: 400, data: { statusCode: 400, error: 'Bad Request', message: [{ property: 'neighborhood', children: [], constraints: { maxLength: 'neighborhood must be shorter' } }] } } })
+    vi.mocked(deliveryZonesApi.create).mockRejectedValue({ response: { status: 400, data: { statusCode: 400, error: 'Bad Request', message: [{ property: 'neighborhood', children: [], constraints: { maxLength: 'neighborhood must be shorter' } }] } } })
     const { wrapper } = await setup()
     await openCreate(wrapper)
     await wrapper.get('#zone-zip').setValue('06750')
@@ -169,7 +171,10 @@ describe('DeliveryZonesPanel form', () => {
 })
 
 // Audit ENVIOS-04 (Alto): «Nueva zona» with a postal code that already has a zone used to replace it silently.
-describe('DeliveryZonesPanel create over an existing postal code (ENVIOS-04)', () => {
+// Handoff 57: «Nueva zona» POSTs (create only); the backend answers 409 DELIVERY_ZONE_ALREADY_EXISTS for
+// an active zone, and only an explicit «Reemplazar zona» PUTs over it.
+describe('DeliveryZonesPanel create over an existing postal code (ENVIOS-04, handoff 57)', () => {
+  const exists = { response: { status: 409, data: { statusCode: 409, code: 'DELIVERY_ZONE_ALREADY_EXISTS', message: 'This postal code already has a delivery zone; edit it instead' } } }
   async function submitNew(wrapper: Awaited<ReturnType<typeof setup>>['wrapper'], zip: string) {
     await wrapper.get('[data-testid="zone-create"]').trigger('click')
     await flushPromises()
@@ -182,7 +187,18 @@ describe('DeliveryZonesPanel create over an existing postal code (ENVIOS-04)', (
     await flushPromises()
   }
 
-  it('warns that the postal code already has a zone and does not save', async () => {
+  it('a new postal code is created with POST, without a lookup and without asking', async () => {
+    vi.mocked(deliveryZonesApi.create).mockResolvedValue(zones[1] as never)
+    const { wrapper } = await setup()
+    await submitNew(wrapper, '06750')
+    expect(deliveryZonesApi.create).toHaveBeenCalledWith('06750', expect.objectContaining({ type: 'SURCHARGE', surchargeCents: 4500 }))
+    expect(deliveryZonesApi.get).not.toHaveBeenCalled()
+    expect(deliveryZonesApi.upsert).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="zone-exists-warning"]').exists()).toBe(false)
+  })
+
+  it('409 DELIVERY_ZONE_ALREADY_EXISTS warns with the saved zone and does not replace it', async () => {
+    vi.mocked(deliveryZonesApi.create).mockRejectedValue(exists)
     vi.mocked(deliveryZonesApi.get).mockResolvedValue(zones[1] as never)
     const { wrapper } = await setup()
     await submitNew(wrapper, '06700')
@@ -194,6 +210,7 @@ describe('DeliveryZonesPanel create over an existing postal code (ENVIOS-04)', (
   })
 
   it('«Editar la zona existente» opens that zone with its saved data, still without saving', async () => {
+    vi.mocked(deliveryZonesApi.create).mockRejectedValue(exists)
     vi.mocked(deliveryZonesApi.get).mockResolvedValue(zones[1] as never)
     const { wrapper } = await setup()
     await submitNew(wrapper, '06700')
@@ -204,7 +221,8 @@ describe('DeliveryZonesPanel create over an existing postal code (ENVIOS-04)', (
     expect((wrapper.get('#zone-neighborhood').element as HTMLInputElement).value).toBe('Roma Norte')
   })
 
-  it('replacing only happens after an explicit «Reemplazar zona»', async () => {
+  it('replacing only happens after an explicit «Reemplazar zona», with PUT', async () => {
+    vi.mocked(deliveryZonesApi.create).mockRejectedValue(exists)
     vi.mocked(deliveryZonesApi.get).mockResolvedValue(zones[1] as never)
     vi.mocked(deliveryZonesApi.upsert).mockResolvedValue(zones[1] as never)
     const { wrapper } = await setup()
@@ -212,25 +230,19 @@ describe('DeliveryZonesPanel create over an existing postal code (ENVIOS-04)', (
     await wrapper.get('[data-testid="zone-exists-replace"]').trigger('click')
     await flushPromises()
     expect(deliveryZonesApi.upsert).toHaveBeenCalledWith('06700', expect.objectContaining({ type: 'SURCHARGE', surchargeCents: 4500 }))
+    expect(deliveryZonesApi.create).toHaveBeenCalledTimes(1)
   })
 
-  it('a new postal code (404) is created without asking', async () => {
-    vi.mocked(deliveryZonesApi.upsert).mockResolvedValue(zones[1] as never)
-    const { wrapper } = await setup()
-    await submitNew(wrapper, '06750')
-    expect(wrapper.find('[data-testid="zone-exists-warning"]').exists()).toBe(false)
-    expect(deliveryZonesApi.upsert).toHaveBeenCalledWith('06750', expect.anything())
-  })
-
-  it('when the check fails it does not save blindly and says why', async () => {
+  it('a 409 whose zone cannot be read still refuses, says the code has a zone and saves nothing', async () => {
+    vi.mocked(deliveryZonesApi.create).mockRejectedValue(exists)
     vi.mocked(deliveryZonesApi.get).mockRejectedValue({ response: { status: 500, data: {} } })
     const { wrapper } = await setup()
-    await submitNew(wrapper, '06750')
+    await submitNew(wrapper, '06700')
     expect(deliveryZonesApi.upsert).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('No se pudo comprobar si el código postal ya tiene zona')
+    expect(wrapper.text()).toContain('El código postal 06700 ya tiene una zona')
   })
 
-  it('editing an existing zone saves directly (no lookup)', async () => {
+  it('editing an existing zone saves directly with PUT (no POST, no lookup)', async () => {
     vi.mocked(deliveryZonesApi.upsert).mockResolvedValue(zones[1] as never)
     const { wrapper } = await setup()
     await rowOf(wrapper, '06700').get('.hf-row-primary').trigger('click')
@@ -238,6 +250,7 @@ describe('DeliveryZonesPanel create over an existing postal code (ENVIOS-04)', (
     await wrapper.get('form[data-testid="zone-form"]').trigger('submit')
     await flushPromises()
     expect(deliveryZonesApi.get).not.toHaveBeenCalled()
+    expect(deliveryZonesApi.create).not.toHaveBeenCalled()
     expect(deliveryZonesApi.upsert).toHaveBeenCalledWith('06700', expect.anything())
   })
 })

@@ -269,10 +269,33 @@ vi.mock('../../components/cockpit/DriverRouteCockpit.vue', () => ({
         h('button', { type: 'button', 'data-testid': 'cockpit-stub-emit-check-in', onClick: () => emit('request-check-in', 's1') }, 'check-in'),
         h('button', { type: 'button', 'data-testid': 'cockpit-stub-emit-back', onClick: () => emit('back') }, 'back'),
         h('button', { type: 'button', 'data-testid': 'cockpit-stub-emit-refresh', onClick: () => emit('refresh') }, 'refresh'),
+        h('button', { type: 'button', 'data-testid': 'cockpit-stub-emit-collect', onClick: () => emit('request-collect', 's1') }, 'collect'),
+        h('button', { type: 'button', 'data-testid': 'cockpit-stub-emit-skip', onClick: () => emit('request-skip', 's2') }, 'skip'),
       ])
     },
   }),
 }))
+
+// ─── Stub the driver stop sheets (handoff 48: «Cobrar» / «No entregada») ──────
+const stopSheets: { collect: { open: boolean; routeId: string; stopId: string | null }; skip: { open: boolean; routeId: string; stopId: string | null } } = {
+  collect: { open: false, routeId: '', stopId: null },
+  skip: { open: false, routeId: '', stopId: null },
+}
+function sheetStub(name: string, slot: 'collect' | 'skip') {
+  return defineComponent({
+    name,
+    props: { open: { type: Boolean, default: false }, routeId: { type: String, default: '' }, stop: { type: Object, default: null } },
+    emits: ['update:open', 'collected', 'skipped'],
+    setup(props) {
+      return () => {
+        stopSheets[slot] = { open: props.open, routeId: props.routeId, stopId: (props.stop as { id?: string } | null)?.id ?? null }
+        return h('div', { 'data-testid': `${slot}-sheet-stub`, 'data-open': String(props.open) })
+      }
+    },
+  })
+}
+vi.mock('../../components/CollectStopPaymentSheet.vue', () => ({ default: sheetStub('CollectStopPaymentSheet', 'collect') }))
+vi.mock('../../components/SkipStopModal.vue', () => ({ default: sheetStub('SkipStopModal', 'skip') }))
 
 // ─── Stub DeliveryRouteTimeline — renders a stable testid per row ─────────
 vi.mock('../../components/DeliveryRouteTimeline.vue', () => ({
@@ -434,7 +457,9 @@ type RoleFlagOverrides = Partial<
 function resetRoleFlags(overrides: RoleFlagOverrides = {}) {
   roleMock.isManager.value = overrides.isManager?.value ?? false
   roleMock.isDriver.value = overrides.isDriver?.value ?? false
-  roleMock.canCreate.value = overrides.canCreate?.value ?? false
+  // isManager = canCreate || canDelete; the manager fixtures are route managers (create:DeliveryRoute)
+  // unless a spec says otherwise (handoff 48 §1: management needs create).
+  roleMock.canCreate.value = overrides.canCreate?.value ?? (overrides.isManager?.value ?? false)
   roleMock.canDelete.value = overrides.canDelete?.value ?? false
   roleMock.canUpdate.value = overrides.canUpdate?.value ?? false
   roleMock.canRead.value = overrides.canRead?.value ?? true
@@ -893,10 +918,7 @@ describe('DeliveryRouteDetailView — 404 ENTITY_NOT_FOUND / driver 403 → full
     expect(wrapper.find('[data-testid="detail-driver-placeholder"]').exists()).toBe(false)
   })
 
-  it('manager 403 (authorization denial) renders the generic error block, NOT not-found', async () => {
-    // TRIANGULATE — 403 → not-found is a DRIVER-only presence-leak mapping. A
-    // manager receiving a 403 (authorization denial on an existing route) must
-    // see the generic error block, not the full-page "Ruta no encontrada".
+  it('manager 403 now renders the not-found state too (handoff 48 §1: a 403 on the detail is «no es tuya / no encontrada» for any role)', async () => {
     resetRoleFlags({ isManager: { value: true }, isDriver: { value: false } })
     resetDetailState({
       isError: true,
@@ -905,8 +927,8 @@ describe('DeliveryRouteDetailView — 404 ENTITY_NOT_FOUND / driver 403 → full
     })
     const wrapper = mountView()
     await flushPromises()
-    expect(wrapper.find('[data-testid="detail-error-block"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="detail-not-found"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="detail-not-found"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="detail-error-block"]').exists()).toBe(false)
   })
 })
 
@@ -1725,5 +1747,72 @@ describe('DeliveryRouteDetailView — «Agregar parada» lists only what can be 
     await flushPromises()
     expect(appendMutateMock).not.toHaveBeenCalled()
     expect(wrapper.get('[data-testid="detail-append-error"]').text()).toContain('ya es una parada de esta ruta')
+  })
+})
+
+// ─── Handoff 48 ───────────────────────────────────────────────────────────────
+describe('DeliveryRouteDetailView — handoff 48 (ENVIOS-01, D24, D25, route management)', () => {
+  const activeRoute = () => ({ ...makeDraftRoute(), status: 'ACTIVE' })
+  beforeEach(() => {
+    stopSheets.collect = { open: false, routeId: '', stopId: null }
+    stopSheets.skip = { open: false, routeId: '', stopId: null }
+  })
+
+  it('ENVIOS-01: a 403 on the detail is «Ruta no encontrada» for any role (no toast)', async () => {
+    resetRoleFlags({ isManager: { value: true }, canCreate: { value: true } })
+    resetDetailState({ isError: true, error: { response: { status: 403, data: { code: 'INSUFFICIENT_PERMISSIONS' } } } })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="detail-not-found"]').exists()).toBe(true)
+    expect(toastCalls).toHaveLength(0)
+  })
+
+  it('D24: the cockpit «Cobrar» request opens the collect sheet for that stop of this route', async () => {
+    const wrapper = await mountDriver({ data: activeRoute() }, { canUpdate: { value: true } })
+    expect(stopSheets.collect.open).toBe(false)
+    await wrapper.get('[data-testid="cockpit-stub-emit-collect"]').trigger('click')
+    await flushPromises()
+    expect(stopSheets.collect).toEqual({ open: true, routeId: 'route-42', stopId: 's1' })
+  })
+
+  it('D25: the cockpit «No entregada» request opens the skip dialog for that stop', async () => {
+    const wrapper = await mountDriver({ data: activeRoute() }, { canUpdate: { value: true } })
+    await wrapper.get('[data-testid="cockpit-stub-emit-skip"]').trigger('click')
+    await flushPromises()
+    expect(stopSheets.skip).toEqual({ open: true, routeId: 'route-42', stopId: 's2' })
+  })
+
+  it('ENVIOS-01 guard: a route of another driver opens neither sheet', async () => {
+    authUser.current = { id: 'someone-else' }
+    try {
+      const wrapper = await mountDriver({ data: activeRoute() }, { canUpdate: { value: true } })
+      expect(wrapper.find('[data-testid="cockpit-stub-emit-collect"]').exists()).toBe(false)
+      expect(stopSheets.collect.open).toBe(false)
+    } finally {
+      authUser.current = { id: 'd1' }
+    }
+  })
+
+  it('route management needs create:DeliveryRoute: without it no «Iniciar ruta», no menu, no append, no reorder, no «Mover»', async () => {
+    // A delete-only manager (no create) still lands on the manager branch.
+    resetRoleFlags({ isManager: { value: true }, canCreate: { value: false }, canUpdate: { value: true }, canDelete: { value: true } })
+    resetDetailState({ data: makeDraftRoute() })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="detail-start-button"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="detail-actions-toolbar"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="detail-append-section"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="detail-reorder-panel-stub"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="detail-stop-move-s1"]').exists()).toBe(false)
+  })
+
+  it('with create:DeliveryRoute the management actions come back', async () => {
+    resetRoleFlags({ isManager: { value: true }, canCreate: { value: true }, canUpdate: { value: true }, canDelete: { value: true } })
+    resetDetailState({ data: makeDraftRoute() })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="detail-start-button"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="detail-append-section"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="detail-reorder-panel-stub"]').exists()).toBe(true)
   })
 })

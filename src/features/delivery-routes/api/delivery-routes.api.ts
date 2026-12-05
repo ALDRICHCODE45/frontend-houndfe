@@ -6,6 +6,9 @@ import type {
   DeliveryRouteResponseDto,
   DeliveryRouteStatus,
   ReorderDeliveryRouteStopsRequest,
+  SkipDeliveryRouteStopRequest,
+  StopPaymentRequest,
+  StopPaymentResponse,
   TransferDeliveryRouteStopRequest,
   TransferDeliveryRouteStopResponseDto,
   UpdateDeliveryRouteRequest,
@@ -35,6 +38,8 @@ import type {
  *     POST   /delivery-routes/:id/stops             appendStop (201)
  *     PUT    /delivery-routes/:id/stops/reorder     reorderStops
  *     POST   /delivery-routes/:id/stops/:stopId/check-in  checkInStop
+ *     POST   /delivery-routes/:id/stops/:stopId/skip      skipStop (handoff 48 §4, D25)
+ *     POST   /delivery-routes/:id/stops/:stopId/payments  collectStopPayment (handoff 48 §3.2, D24)
  */
 
 // ─── Whitelist per endpoint (defensive — the zod schemas already enforce this) ──
@@ -159,6 +164,37 @@ export const deliveryRoutesApi = {
   async checkInStop(id: string, stopId: string): Promise<DeliveryRouteResponseDto> {
     const { data } = await http.post<DeliveryRouteResponseDto>(
       `/delivery-routes/${id}/stops/${stopId}/check-in`,
+    )
+    return data
+  },
+
+  /** Handoff 48 §4 (D25): «No entregada» with a reason; answers the full route. */
+  async skipStop(
+    id: string,
+    stopId: string,
+    payload: SkipDeliveryRouteStopRequest,
+  ): Promise<DeliveryRouteResponseDto> {
+    const { data } = await http.post<DeliveryRouteResponseDto>(
+      `/delivery-routes/${id}/stops/${stopId}/skip`,
+      { reason: payload.reason },
+    )
+    return data
+  },
+
+  /**
+   * Handoff 48 §3.2 (D24): the driver collects the stop balance. The caller owns the
+   * `Idempotency-Key` (one per attempt; the same key only resends the same body).
+   */
+  async collectStopPayment(
+    id: string,
+    stopId: string,
+    payload: StopPaymentRequest,
+    idempotencyKey: string,
+  ): Promise<StopPaymentResponse> {
+    const { data } = await http.post<StopPaymentResponse>(
+      `/delivery-routes/${id}/stops/${stopId}/payments`,
+      payload,
+      { headers: { 'Idempotency-Key': idempotencyKey } },
     )
     return data
   },

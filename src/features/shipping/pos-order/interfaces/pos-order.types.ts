@@ -47,13 +47,19 @@ export interface PackageDimensions {
 
 /** `POST /sales/:id/shipping-quotes` body; all optional. The override needs `update:ShippingCharge` and a reason. */
 export interface QuoteRequest {
+  /**
+   * Handoff 48 §6 (ENVIOS-18): price only the own route from the zone charge — no packaging, no
+   * origin check, no providers. Sent when the cashier picks «Reparto propio».
+   */
+  ownRouteOnly?: boolean
   declaredValueCents?: number
   packageOverride?: PackageDimensions
   packageOverrideReason?: string
 }
 
 export interface QuotePackage extends PackageDimensions {
-  source: 'BOX' | 'OVERRIDE'
+  /** Handoff 48 §6: `NONE` = no parcel was built (own route without package data). */
+  source: 'BOX' | 'OVERRIDE' | 'NONE'
   boxId: string | null
   boxName: string | null
 }
@@ -173,6 +179,16 @@ export interface ShippingQuote {
   ownRoute: OwnRouteQuote | null
   options: QuoteOption[]
   unavailableProviders: UnavailableProvider[]
+  /**
+   * Handoff 48 §6 (ENVIOS-02): why the carriers were skipped while the own route was priced;
+   * `null`/absent when carriers were quoted (or skipped on purpose with `ownRouteOnly`).
+   */
+  carrierBlocked?: CarrierBlocked | null
+}
+
+export interface CarrierBlocked {
+  code: 'PACKAGING_DATA_MISSING' | 'NO_SHIPPING_BOX_FITS' | (string & {})
+  details?: { items?: PackagingMissingItem[] } | null
 }
 
 export interface InsuranceChoice {

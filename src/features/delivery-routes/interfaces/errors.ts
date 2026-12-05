@@ -296,6 +296,13 @@ export function surfaceDeliveryRouteError(
     return
   }
 
+  // Audit ENVIOS-01 (handoff 48 §1): a 403 on a route action is someone else's route (or a
+  // management action without create:DeliveryRoute) — say so in Spanish, never a raw error.
+  if (statusOf(error) === 403) {
+    surface.addToast({ title: DELIVERY_ROUTE_FORBIDDEN_MESSAGE, color: 'error' })
+    return
+  }
+
   // Non-domain error (transport failure, 5xx, unknown code) — always toast.
   const normalized = normalizeApiError(error, fallbackTitle)
   surface.addToast({
@@ -303,4 +310,82 @@ export function surfaceDeliveryRouteError(
     description: normalized.message,
     color: 'error',
   })
+}
+// ─── Handoff 48 (ENVIOS-01, D24, D25) ───────────────────────────────────────
+
+/** 403 on a route-scoped action: not the caller's route, or a management action without the permission. */
+export const DELIVERY_ROUTE_FORBIDDEN_MESSAGE =
+  'Esta ruta no está asignada a ti o no tienes permiso para esta acción.'
+
+/** `details.reason` of a `422 DELIVERY_ROUTE_INVALID_TRANSITION` on skip / stop payment. */
+export type DeliveryRouteStopActionReason =
+  | 'SKIP_NOT_ACTIVE'
+  | 'STOP_INVALID_TRANSITION'
+  | 'UNKNOWN_STOP_ID'
+  | 'PAYMENT_ROUTE_NOT_ACTIVE'
+  | 'STOP_SKIPPED'
+
+export const DELIVERY_ROUTE_STOP_ACTION_REASON_MAP: Record<DeliveryRouteStopActionReason, string> = {
+  SKIP_NOT_ACTIVE: 'Solo puedes marcar una parada como no entregada en una ruta activa.',
+  STOP_INVALID_TRANSITION: 'Esta parada ya se entregó o ya se marcó como no entregada.',
+  UNKNOWN_STOP_ID: 'La parada ya no existe en esta ruta.',
+  PAYMENT_ROUTE_NOT_ACTIVE: 'Solo puedes cobrar en una ruta activa o completada.',
+  STOP_SKIPPED: 'Esta parada se marcó como no entregada: no se puede cobrar desde la ruta.',
+}
+
+const STOP_ACTION_CODE_MAP: Record<string, string> = {
+  SKIP_REASON_REQUIRED: 'Escribe el motivo (al menos 3 caracteres).',
+  SKIP_REASON_TOO_LONG: 'El motivo admite hasta 500 caracteres.',
+  SALE_FULLY_PAID: 'La venta ya está pagada: no hay saldo por cobrar.',
+  NO_OUTSTANDING_DEBT: 'La venta ya está pagada: no hay saldo por cobrar.',
+  PAYMENT_AMOUNT_INVALID: 'Revisa el monto: debe ser mayor a cero y no superar el saldo.',
+  PAYMENT_EXCEEDS_DEBT: 'El monto supera el saldo por cobrar. Revisa el saldo.',
+  IDEMPOTENCY_KEY_REQUIRED: 'No se pudo registrar el cobro. Intenta de nuevo.',
+  IDEMPOTENCY_KEY_CONFLICT: 'Este cobro ya se envió con otros datos. Revisa el saldo e intenta de nuevo.',
+  SALE_NOT_FOUND: 'No encontramos la venta de esta parada.',
+}
+
+function statusOf(error: unknown): number | null {
+  const status = (error as { response?: { status?: unknown } } | null | undefined)?.response?.status
+  return typeof status === 'number' ? status : null
+}
+
+function stopActionReason(error: unknown): DeliveryRouteStopActionReason | null {
+  const data = (error as { response?: { data?: { reason?: unknown; details?: { reason?: unknown } } } })?.response?.data
+  const reason = data?.details?.reason ?? data?.reason
+  return typeof reason === 'string' && reason in DELIVERY_ROUTE_STOP_ACTION_REASON_MAP
+    ? (reason as DeliveryRouteStopActionReason)
+    : null
+}
+
+/** Every code the body names: `code`, `error`, and the validation `message` list. */
+function bodyCodes(error: unknown): string[] {
+  const data = (error as { response?: { data?: Record<string, unknown> } })?.response?.data
+  if (!data) return []
+  const codes: string[] = []
+  for (const value of [data.code, data.error]) if (typeof value === 'string') codes.push(value)
+  const message = data.message
+  if (Array.isArray(message)) codes.push(...message.filter((m): m is string => typeof m === 'string'))
+  else if (typeof message === 'string') codes.push(message)
+  return codes
+}
+
+/**
+ * resolveStopActionErrorMessage — the Spanish reason of a failed «No entregada» or «Cobrar».
+ * Priority: 403 → the stop-action reason → a known body code → the route domain code → 404 →
+ * `normalizeApiError` with the caller's fallback. Pure; never throws.
+ */
+export function resolveStopActionErrorMessage(
+  error: unknown,
+  fallback = 'No se pudo completar la operación',
+): string {
+  if (statusOf(error) === 403) return DELIVERY_ROUTE_FORBIDDEN_MESSAGE
+  const reason = stopActionReason(error)
+  if (reason) return DELIVERY_ROUTE_STOP_ACTION_REASON_MAP[reason]
+  const known = bodyCodes(error).find((code) => code in STOP_ACTION_CODE_MAP)
+  if (known) return STOP_ACTION_CODE_MAP[known]!
+  const domain = extractDeliveryRouteErrorCode(error)
+  if (domain) return DELIVERY_ROUTE_ERROR_MAP[domain]
+  if (statusOf(error) === 404) return DELIVERY_ROUTE_ERROR_MAP.ENTITY_NOT_FOUND
+  return normalizeApiError(error, fallback).message
 }

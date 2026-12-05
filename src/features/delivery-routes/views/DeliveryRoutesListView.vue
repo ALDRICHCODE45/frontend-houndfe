@@ -312,7 +312,7 @@ const { rowProps } = useClickableRow<DeliveryRouteResponseDto>(openRow, { focusa
 
 /** Per-row menu — the pure gate lives in `deliveryRouteRowActions`. */
 function actionsFor(row: DeliveryRouteResponseDto) {
-  return deliveryRouteRowActions(row, { canUpdate: canUpdate.value, canDelete: canDelete.value })
+  return deliveryRouteRowActions(row, { canCreate: canCreate.value, canUpdate: canUpdate.value, canDelete: canDelete.value })
 }
 
 function runAction(key: string, row: DeliveryRouteResponseDto): void {

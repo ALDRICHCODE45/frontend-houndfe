@@ -67,3 +67,12 @@ describe('resolve errors (handoff §3.4 table)', () => {
     expect(mapResolveError(httpError(403, { statusCode: 403, error: 'INSUFFICIENT_PERMISSIONS', message: 'x' }))).toMatchObject({ kind: 'form', message: 'Tu rol no permite resolver validaciones de zona.' })
   })
 })
+
+// Handoff 57 §1: POST /delivery-zones on a code with an active zone.
+describe('zone create errors (handoff 57)', () => {
+  it('409 DELIVERY_ZONE_ALREADY_EXISTS is its own kind, in Spanish', () => {
+    const mapped = mapZoneWriteError(httpError(409, { statusCode: 409, code: 'DELIVERY_ZONE_ALREADY_EXISTS', message: 'This postal code already has a delivery zone; edit it instead' }))
+    expect(mapped.kind).toBe('already-exists')
+    expect(mapped.message).toContain('ya tiene una zona')
+  })
+})

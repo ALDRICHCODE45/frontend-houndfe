@@ -8,6 +8,7 @@
 
 import { format, isSameDay } from 'date-fns'
 import type { PaginatedResponse, SortingParam } from '@/core/shared/types/table.types'
+import { DELIVERY_ROUTE_COPY } from '../copy'
 import type {
   DeliveryRouteResponseDto,
   DeliveryRouteStatus,
@@ -87,6 +88,28 @@ export function buildRouteTitle(route: DeliveryRouteResponseDto): string {
   const createdAt = getRouteCreatedAt(route)
   const day = createdAt ? formatDayMonth(createdAt) : null
   return day ? `Ruta del ${day}` : 'Ruta sin fecha'
+}
+
+/** The `occupiedRoute` of an eligible-sales row (handoff 48 §5 adds createdAt + driver). */
+export interface OccupiedRouteRef {
+  id: string
+  status: string
+  createdAt?: string | null
+  driver?: { id: string; name: string } | null
+}
+
+/**
+ * Audit ENVIOS-27: «En la ruta de Juan (5 dic)» for a sale another route holds. Null when the
+ * payload has no creation date (older backends), so the caller keeps its status copy.
+ */
+export function formatOccupiedRouteReason(route: OccupiedRouteRef | null | undefined): string | null {
+  const day = route?.createdAt ? formatDayMonth(route.createdAt) : null
+  if (!route || !day) return null
+  const copy = DELIVERY_ROUTE_COPY.eligibleSales
+  const driver = route.driver?.name?.trim()
+  return driver
+    ? copy.reasonOccupiedNamed.replace('{driver}', driver).replace('{date}', day)
+    : copy.reasonOccupiedNoDriver.replace('{date}', day)
 }
 
 /**

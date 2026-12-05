@@ -49,9 +49,23 @@ const DeliveryRouteStopSchema = z.object({
   checkedInAt: z.string().nullable(), // ISO 8601
   completedAt: z.string().nullable(), // ISO 8601
   customer: z
-    .object({ id: z.string(), name: z.string(), email: z.string().nullable() })
+    .object({
+      id: z.string(),
+      name: z.string(),
+      email: z.string().nullable(),
+      // Handoff 48 §3.1 (D24): full E.164 with read:CustomerPhone, masked («55 **** 5678») without
+      // it, null without a phone. Optional for older payloads.
+      phone: z.string().nullable().optional(),
+    })
     .nullable(),
   shippingAddress: DeliveryRouteShippingAddressSchema.nullable(),
+  // Handoff 48 §4 (D25): why the stop was not delivered (null unless SKIPPED). Optional for older payloads.
+  skippedReason: z.string().nullable().optional(),
+  // Handoff 48 §3.1 (D24): the sale balance to collect; null when the sale is not readable.
+  balance: z
+    .object({ totalCents: z.number(), paidCents: z.number(), debtCents: z.number() })
+    .nullable()
+    .optional(),
 })
 
 // ─── Timeline discriminated union (5 events, backend §4) ───────────────────────
@@ -69,6 +83,15 @@ export const DeliveryRouteTimelineEventSchema = z.discriminatedUnion('type', [
     at: z.string(),
     stopId: z.string(),
     sortOrder: z.number(),
+    actor: DeliveryRouteActorSchema.nullable(),
+  }),
+  // Handoff 48 §4 (D25): a stop marked «No entregada», with its reason.
+  z.object({
+    type: z.literal('STOP_SKIPPED'),
+    at: z.string(),
+    stopId: z.string(),
+    sortOrder: z.number(),
+    reason: z.string().nullable(),
     actor: DeliveryRouteActorSchema.nullable(),
   }),
   z.object({
@@ -143,6 +166,38 @@ const TransferDeliveryRouteStopSchema = z
     destinationRouteId: UuidSchema,
   })
   .strict()
+
+/** POST /delivery-routes/:id/stops/:stopId/skip body (handoff 48 §4): 3–500 chars after trimming. */
+export const SKIP_REASON_MIN = 3
+export const SKIP_REASON_MAX = 500
+export interface SkipDeliveryRouteStopRequest {
+  reason: string
+}
+
+/**
+ * POST /delivery-routes/:id/stops/:stopId/payments body (handoff 48 §3.2) — the same shape as
+ * `POST /sales/:id/payments`. The driver who calls it is recorded as the collector.
+ */
+export interface StopPaymentEntry {
+  method: 'cash' | 'card_credit' | 'card_debit' | 'transfer'
+  amountCents: number
+  reference?: string
+  paymentMethodId?: string
+}
+export interface StopPaymentRequest {
+  payments: StopPaymentEntry[]
+  cashSessionId?: string
+}
+export interface StopPaymentResponse {
+  routeId: string
+  stopId: string
+  saleId: string
+  paidCents: number
+  debtCents: number
+  totalCents: number
+  paymentStatus: string
+  paymentIds: string[]
+}
 
 export const ReorderDeliveryRouteStopsSchema = z
   .object({

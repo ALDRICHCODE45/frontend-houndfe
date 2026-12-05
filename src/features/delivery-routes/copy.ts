@@ -61,6 +61,10 @@ export const DELIVERY_ROUTE_COPY = {
     transferSuccess: 'Parada movida',
     reorderSuccess: 'Orden guardado',
     checkInSuccess: 'Entrega registrada',
+    // Handoff 48 §4 (D25) / §3.2 (D24).
+    skipSuccess: 'Parada marcada como no entregada',
+    collectPaid: 'Cobro registrado: la venta quedó pagada',
+    collectPartial: 'Cobro registrado. Queda por cobrar {amount}',
     // Domain errors — surface verbatim from DELIVERY_ROUTE_ERROR_MAP when the
     // mutation composable routes through extractDeliveryRouteErrorCode.
     startConflict:
@@ -103,6 +107,9 @@ export const DELIVERY_ROUTE_COPY = {
     reasonOccupiedDraft: 'Reservada en un borrador de ruta',
     reasonOccupiedActive: 'Ya pertenece a otra ruta activa',
     reasonOccupied: 'Ya pertenece a otra ruta',
+    // Audit ENVIOS-27 (handoff 48 §5): the route that holds the sale.
+    reasonOccupiedNamed: 'En la ruta de {driver} ({date})',
+    reasonOccupiedNoDriver: 'En la ruta del {date} (sin repartidor)',
     reasonInCurrentRoute: 'Ya está en esta ruta',
     // Audit ENVIOS-14: picking a sale that is already a stop of the route being edited.
     alreadyInThisRoute: 'Esta venta ya es una parada de esta ruta.',
@@ -173,6 +180,8 @@ export const DELIVERY_ROUTE_COPY = {
     routeCreated: 'Ruta creada',
     routeStarted: 'Ruta iniciada',
     stopCheckedIn: 'Parada entregada',
+    stopSkipped: 'Parada no entregada',
+    reasonLabel: 'Motivo: {reason}',
     routeCompleted: 'Ruta completada',
     routeCancelled: 'Ruta cancelada',
     // Route-page evolution: per-row human timestamp + invalid-date fallback.
@@ -265,6 +274,47 @@ export const DELIVERY_ROUTE_COPY = {
       failureMap: 'No se pudo abrir el mapa',
       failureCopy: 'No se pudo copiar la dirección',
       failureEmail: 'No se pudo abrir el correo',
+    },
+    // Handoff 48 (D24 / D25): balance, customer phone and the stop actions of the panel.
+    stopPanel: {
+      balanceDue: 'Por cobrar {amount}',
+      balancePaid: 'Pagado',
+      customerPhone: 'Teléfono del cliente',
+      callCustomer: 'Llamar al cliente',
+      collect: 'Cobrar',
+      skip: 'No entregada',
+      skippedTitle: 'No entregada',
+    },
+    // Handoff 48 §4 (D25) — «No entregada» dialog.
+    skip: {
+      title: 'Marcar como no entregada',
+      description: 'Parada {N} — {customer}. La venta sale de la ruta y queda pendiente para otra ruta.',
+      reasonLabel: 'Motivo',
+      reasonHint: 'Entre 3 y 500 caracteres.',
+      reasonTooShort: 'Escribe el motivo (al menos 3 caracteres).',
+      reasonTooLong: 'El motivo admite hasta 500 caracteres.',
+      quickReasons: ['Cliente ausente', 'Dirección incorrecta', 'El cliente rechazó el pedido'],
+      submit: 'Marcar no entregada',
+      cancel: 'Volver',
+      failed: 'No se pudo marcar la parada como no entregada',
+    },
+    // Handoff 48 §3.2 (D24) — the driver's collection sheet.
+    collect: {
+      title: 'Cobrar parada',
+      description: 'El cobro queda registrado a tu nombre.',
+      debtLabel: 'Por cobrar',
+      methodsLabel: 'Método de pago',
+      amountLabel: 'Monto',
+      referenceLabel: 'Referencia (opcional)',
+      referencePlaceholder: 'Ej: VOUCHER-123',
+      amountTooHigh: 'El monto supera el saldo por cobrar.',
+      amountRequired: 'Escribe un monto mayor a cero.',
+      cashWithoutTill: 'No tienes caja abierta: el efectivo queda registrado a tu nombre. Entrégalo en caja.',
+      cashIntoTill: 'El efectivo entra en tu caja abierta.',
+      submit: 'Confirmar cobro',
+      cancel: 'Cancelar',
+      failed: 'No se pudo registrar el cobro',
+      retryHint: 'No hubo respuesta. Reintenta: el mismo cobro no se registra dos veces.',
     },
     // REQ-DCK-006 / REQ-DRC-104 — confirmation modal copy. `{customer}`/`{N}`/`{folio}`
     // interpolated at confirmation time; irreversible statement pinned verbatim.
