@@ -19,7 +19,7 @@ const emit = defineEmits<{ 'set-enabled': [value: boolean]; 'set-field': [field:
 
 const FIELDS: Array<{ field: Field; error: string; id: string; label: string; help: string }> = [
   { field: 'slotMinutes', error: 'c:slot', id: 'cbs-slot', label: 'Duración de cada horario (min)', help: 'De 5 a 240.' },
-  { field: 'slotsOffered', error: 'c:offered', id: 'cbs-offered', label: 'Horarios que se ofrecen', help: 'De 1 a 10 opciones; el chatbot muestra como máximo 3.' },
+  { field: 'slotsOffered', error: 'c:offered', id: 'cbs-offered', label: 'Horarios que se ofrecen', help: 'De 1 a 10 opciones.' },
   { field: 'maxScheduledPerSlot', error: 'c:max', id: 'cbs-max', label: 'Máximo por horario', help: 'Conversaciones a la vez, de 1 a 50.' },
 ]
 </script>
