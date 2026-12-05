@@ -2,7 +2,7 @@
 /**
  * QuotationsListView — the quotations list on the shared table pattern.
  *
- * Desktop: AppDataTable (customer, status, total, expiry, created, ⋮) with a
+ * Desktop: AppDataTable (folio, customer, status, total, expiry, created, ⋮) with a
  * whole-row open; mobile (< 768px): the shared dense rows (mobile-tables S4) from the
  * columns' `meta.mobile`, without ⋮. Status tabs,
  * the filters slideover and URL persistence keep their behavior. Empty, no
@@ -36,7 +36,7 @@ import { customerApi } from '@/features/POS/customers/api/customer.api'
 import { customerQueryKeys } from '@/core/shared/constants/query-keys'
 import { QUOTATION_STATUS } from '../constants/quotation.constants'
 import type { QuotationStatus, QuotationResponseDto } from '../interfaces/quotation.types'
-import { isExpired, statusToTone, statusToLabel } from '../utils/quotation.utils'
+import { isExpired, quotationFolio, statusToTone, statusToLabel } from '../utils/quotation.utils'
 import { formatCentsMXN } from '../utils/currency.utils'
 import { useQuotationsListTable } from '../composables/useQuotationsListTable'
 import { quotationApi } from '../api/quotation.api'
@@ -193,7 +193,8 @@ function rowStatus(quotation: QuotationResponseDto) {
   return { tone: statusToTone(status), label: statusToLabel(status) }
 }
 
-const rowLabel = (quotation: QuotationResponseDto) => `cotización de ${customerName(quotation)}`
+const rowLabel = (quotation: QuotationResponseDto) =>
+  `cotización ${quotationFolio(quotation)} de ${customerName(quotation)}`
 
 const MOBILE_TONE: Record<string, TableMobileTone> = { error: 'danger', success: 'success', warning: 'warning', neutral: 'neutral' }
 const mobileStatusTone = (quotation: QuotationResponseDto): TableMobileTone =>
@@ -296,6 +297,15 @@ function viewSale(quotation: QuotationResponseDto): void {
  */
 const columns: TableColumn<QuotationResponseDto>[] = [
   {
+    // Handoff 46: the quotation's number, as «Venta» is on sales. Not backend-sortable.
+    id: 'folio',
+    accessorFn: quotationFolio,
+    header: 'Folio',
+    enableSorting: false,
+    // Phones (mobile-tables S4, A · Lista densa): icon · folio · customer · expiry · total + status.
+    meta: { class: { th: 'w-44' }, mobile: [{ role: 'lead', icon: 'i-lucide-file-text' }, { role: 'primary' }] },
+  },
+  {
     // Not backend-sortable (sortBy accepts only createdAt/updatedAt/
     // totalCents/expiresAt) — kept unsortable so no click can fire an
     // invalid sortBy.
@@ -303,8 +313,7 @@ const columns: TableColumn<QuotationResponseDto>[] = [
     accessorFn: customerName,
     header: 'Cliente',
     enableSorting: false,
-    // Phones (mobile-tables S4, A · Lista densa): icon · customer · expiry · total + status.
-    meta: { mobile: [{ role: 'lead', icon: 'i-lucide-file-text' }, { role: 'primary' }] },
+    meta: { mobile: { role: 'secondary' } },
   },
   {
     id: 'status',
@@ -383,7 +392,7 @@ function onAction(key: string, quotation: QuotationResponseDto): void {
 }
 
 // The whole row (table or phone) opens the quotation through AppDataTable's `row-open`. The
-// customer button is the tab stop, so the row itself is not focusable.
+// folio button is the tab stop, so the row itself is not focusable.
 
 // The phone «Ordenar» menu: the backend orderings (createdAt / totalCents / expiresAt).
 const SORT_OPTIONS: TableSortOption[] = [
@@ -486,7 +495,7 @@ const errorMessage = 'No se pudieron cargar las cotizaciones'
             class="hf-data-table"
             portal-class="hf-theme hf-ui quotations-list-portal"
             pagination-portal-class="hf-theme hf-ui quotations-list-portal"
-            search-placeholder="Buscar cotizaciones…"
+            search-placeholder="Buscar por folio o cliente"
             empty="No hay cotizaciones"
             :show-add-button="canCreate"
             add-button-text="Nueva cotización"
@@ -521,13 +530,20 @@ const errorMessage = 'No se pudieron cargar las cotizaciones'
             </template>
             <template #actions-header><span class="sr-only">Acciones</span></template>
 
-            <template #customer-cell="{ row }">
+            <template #folio-cell="{ row }">
               <button
                 type="button"
                 class="hf-row-primary quotation-row-link"
                 :data-testid="`quotation-link-${row.original.id}`"
                 @click="goToDetail(row.original)"
-              >{{ customerName(row.original) }}</button>
+              >{{ quotationFolio(row.original) }}</button>
+            </template>
+
+            <template #customer-cell="{ row }">
+              <span
+                class="quotation-customer"
+                :data-testid="`quotation-customer-${row.original.id}`"
+              >{{ customerName(row.original) }}</span>
             </template>
 
             <template #status-cell="{ row }">

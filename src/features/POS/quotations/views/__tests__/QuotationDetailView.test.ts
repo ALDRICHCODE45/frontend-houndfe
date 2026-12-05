@@ -623,14 +623,23 @@ describe('QuotationDetailView header', () => {
     expect(wrapper.find('[data-slot="scroll"] header').exists()).toBe(false)
   })
 
-  it('names the record by its customer (never the id), with status badge, expiry and created date', () => {
+  // Handoff 46 §2: the detail header names the quotation by its folio, like «Venta #45».
+  it('names the record by its folio, with status badge, expiry and created date', () => {
+    state.quotation.value = makeQuotation({ folio: 'C-202612-000045' })
     const wrapper = mountView()
 
-    expect(wrapper.get('h1').text()).toBe('Cotización sin cliente')
-    expect(wrapper.text()).not.toContain('quotatio')
+    expect(wrapper.get('h1').text()).toBe('Cotización C-202612-000045')
+    expect(wrapper.text()).not.toContain('quotation-12345678')
     expect(wrapper.get('[data-testid="status-badge"]').text()).toBe('Borrador')
     expect(wrapper.get('[data-testid="status-badge"]').attributes('data-tone')).toBe('neutral')
     expect(wrapper.text()).toContain('Creada')
+  })
+
+  it('falls back to the short COT code when the quotation has no folio (old data)', () => {
+    state.quotation.value = makeQuotation({ id: 'c55bed88-2aad-4b74-a4bd-2a8c4611e6ef', folio: null })
+    const wrapper = mountView()
+
+    expect(wrapper.get('h1').text()).toBe('Cotización COT-c55bed88')
   })
 
   it('says the expiry once: the field in a draft, the header line once it is sent', () => {
@@ -1839,6 +1848,39 @@ describe('QuotationDetailView — PDF preview (S7)', () => {
     state.quotation.value = makeQuotation({ status: 'SENT' })
     const wrapper = mountView()
     expect(wrapper.find('[data-testid="preview-pdf-button"]').exists()).toBe(true)
+  })
+
+  it('a blocked popup downloads the PDF named after the folio (cotizacion-C-….pdf, as the backend)', async () => {
+    const originalCreateObjectURL = URL.createObjectURL
+    const originalRevokeObjectURL = URL.revokeObjectURL
+    const originalOpen = window.open
+    const originalCreateElement = document.createElement.bind(document)
+    URL.createObjectURL = vi.fn().mockReturnValue('blob:fake')
+    URL.revokeObjectURL = vi.fn()
+    window.open = vi.fn().mockReturnValue(null) as unknown as typeof window.open
+    const anchors: HTMLAnchorElement[] = []
+    const createSpy = vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
+      const element = originalCreateElement(tag)
+      if (tag === 'a') {
+        vi.spyOn(element as HTMLAnchorElement, 'click').mockImplementation(() => {})
+        anchors.push(element as HTMLAnchorElement)
+      }
+      return element
+    }) as typeof document.createElement)
+    state.quotation.value = makeQuotation({ folio: 'C-202612-000045' })
+    const { quotationApi } = await import('../../api/quotation.api')
+    vi.mocked(quotationApi.getPdfBlob).mockResolvedValueOnce(new Blob(['pdf']))
+
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="preview-pdf-button"]').trigger('click')
+    await flushPromises()
+
+    expect(anchors.map((a) => a.download)).toContain('cotizacion-C-202612-000045.pdf')
+
+    createSpy.mockRestore()
+    URL.createObjectURL = originalCreateObjectURL
+    URL.revokeObjectURL = originalRevokeObjectURL
+    window.open = originalOpen
   })
 
   it('PDF preview is disabled while a fetch is already in-flight', async () => {

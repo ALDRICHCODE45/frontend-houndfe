@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   quotationPdfFileName,
+  quotationFolio,
   isExpired,
   statusToTone,
   statusToLabel,
@@ -300,12 +301,35 @@ function makeQuotation(
     updatedAt: '2026-08-01T00:00:00.000Z',
   }
 }
+describe('quotationFolio (handoff 46)', () => {
+  it('shows the backend folio C-YYYYMM-NNNNNN', () => {
+    expect(quotationFolio({ id: 'c55bed88-2aad-4b74-a4bd-2a8c4611e6ef', folio: 'C-202612-000045' })).toBe(
+      'C-202612-000045',
+    )
+  })
+
+  it.each([[undefined], [null], [''], ['   ']])(
+    'falls back to the short COT code when folio is %j (old data / API ahead of the migration)',
+    (folio) => {
+      expect(quotationFolio({ id: 'c55bed88-2aad-4b74-a4bd-2a8c4611e6ef', folio })).toBe('COT-c55bed88')
+    },
+  )
+})
+
 describe('quotationPdfFileName', () => {
-  it('uses the short COT folio (first 8 hex of the id)', () => {
-    expect(quotationPdfFileName('c55bed88-2aad-4b74-a4bd-2a8c4611e6ef')).toBe('cotizacion-COT-c55bed88.pdf')
+  it('names the file after the folio, like the backend (cotizacion-C-….pdf)', () => {
+    expect(quotationPdfFileName({ id: 'c55bed88-2aad-4b74-a4bd-2a8c4611e6ef', folio: 'C-202612-000045' })).toBe(
+      'cotizacion-C-202612-000045.pdf',
+    )
+  })
+
+  it('without folio uses the short COT code (first 8 hex of the id)', () => {
+    expect(quotationPdfFileName({ id: 'c55bed88-2aad-4b74-a4bd-2a8c4611e6ef' })).toBe('cotizacion-COT-c55bed88.pdf')
   })
 
   it('does not change case', () => {
-    expect(quotationPdfFileName('C55BED88-2AAD-4B74-A4BD-2A8C4611E6EF')).toBe('cotizacion-COT-C55BED88.pdf')
+    expect(quotationPdfFileName({ id: 'C55BED88-2AAD-4B74-A4BD-2A8C4611E6EF', folio: null })).toBe(
+      'cotizacion-COT-C55BED88.pdf',
+    )
   })
 })

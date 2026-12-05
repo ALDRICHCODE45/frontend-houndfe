@@ -117,6 +117,13 @@ interface QuotationSellerDto {
 
 export interface QuotationResponseDto {
   id: string
+  /**
+   * Handoff 46: «C-YYYYMM-NNNNNN» per sucursal and month, set at creation and never changed. Shown as
+   * the quotation's number (routes and API calls keep `id`). Optional/nullable on purpose: old data or
+   * an API ahead of the migration lacks it — read it through `quotationFolio()`, which falls back to
+   * the short `COT-xxxxxxxx` code.
+   */
+  folio?: string | null
   customerId: string | null
   customer: QuotationCustomer | null
   globalPriceListId: string | null

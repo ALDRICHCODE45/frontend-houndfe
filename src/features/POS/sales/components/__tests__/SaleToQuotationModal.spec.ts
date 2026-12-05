@@ -64,9 +64,12 @@ const stubs = {
   Icon: { template: '<i />' },
 }
 
-function makeResult(dropped: CreateQuotationFromSaleResponse['droppedAdjustments']): CreateQuotationFromSaleResponse {
+function makeResult(
+  dropped: CreateQuotationFromSaleResponse['droppedAdjustments'],
+  folio: string | null = 'C-202612-000045',
+): CreateQuotationFromSaleResponse {
   return {
-    quotation: { id: 'q-1' } as QuotationResponseDto,
+    quotation: { id: 'q-1', folio } as QuotationResponseDto,
     discardedSaleId: 'sale-1',
     droppedAdjustments: dropped,
   }
@@ -268,7 +271,7 @@ describe('SaleToQuotationModal — success', () => {
 
     expect(wrapper.emitted('converted')).toEqual([[result]])
     expect(wrapper.emitted('open-quotation')).toBeUndefined()
-    expect(wrapper.find('[data-testid="modal-title"]').text()).toBe('Cotización creada')
+    expect(wrapper.find('[data-testid="modal-title"]').text()).toBe('Cotización C-202612-000045 creada')
     expect(wrapper.find('[data-testid="sale-to-quotation-dropped-intro"]').text()).toBe(
       'La venta ya se descartó. Avísale al cliente que la cotización no incluye estos descuentos:',
     )
@@ -352,5 +355,33 @@ describe('SaleToQuotationModal — accessible description (odd D5)', () => {
     const description = wrapper.find(`#${dialog.attributes('aria-describedby')}`)
     expect(description.attributes('data-testid')).toBe('sale-to-quotation-dropped-intro')
     expect(occurrences(dialog.text(), 'La cotización no incluye algunos descuentos de la venta.')).toBe(0)
+  })
+})
+
+// Handoff 46: the created quotation is named by its folio; old payloads fall back to the short code.
+describe('SaleToQuotationModal — folio', () => {
+  const dropped: CreateQuotationFromSaleResponse['droppedAdjustments'] = [
+    {
+      kind: 'ORDER_PROMOTION',
+      saleItemId: null,
+      productId: null,
+      variantId: null,
+      promotionId: 'p-1',
+      title: 'Promo X',
+      discountCents: 1200,
+    },
+  ]
+
+  it('falls back to the short COT code when the response has no folio', async () => {
+    state.convert.mockResolvedValue({
+      ...makeResult(dropped, null),
+      quotation: { id: 'c55bed88-2aad-4b74-a4bd-2a8c4611e6ef', folio: null } as QuotationResponseDto,
+    })
+    const wrapper = mountModal()
+
+    await submit(wrapper)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="modal-title"]').text()).toBe('Cotización COT-c55bed88 creada')
   })
 })

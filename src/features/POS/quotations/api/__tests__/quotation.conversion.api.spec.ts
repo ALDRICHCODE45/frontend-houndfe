@@ -291,3 +291,29 @@ describe('quotation reads — saleStatus', () => {
     expect(read.saleStatus).toBe('CONFIRMED')
   })
 })
+
+// Handoff 46 §1: every quotation read carries `folio` (C-YYYYMM-NNNNNN); read leniently.
+describe('conversion responses — folio', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('keeps the quotation folio from POST /quotations/from-sale/:saleId', async () => {
+    vi.mocked(http.post).mockResolvedValue({
+      data: { ...fromSaleBody, quotation: { ...quotation, folio: 'C-202612-000045' } },
+    })
+    expect((await quotationApi.createFromSale('s-9', {}, 'k')).quotation.folio).toBe('C-202612-000045')
+  })
+
+  it('keeps the quotation folio from POST /quotations/:id/convert-to-sale', async () => {
+    vi.mocked(http.post).mockResolvedValue({
+      data: { ...convertBody, quotation: { ...convertBody.quotation, folio: 'C-202612-000046' } },
+    })
+    expect((await quotationApi.convertToSale('q-1', 'k')).quotation.folio).toBe('C-202612-000046')
+  })
+
+  it.each([[undefined], [null], [''], [42]])('reads a folio of %j as null without failing the 201', async (folio) => {
+    vi.mocked(http.post).mockResolvedValue({
+      data: { ...fromSaleBody, quotation: { ...quotation, folio } },
+    })
+    expect((await quotationApi.createFromSale('s-9', {}, 'k')).quotation.folio).toBeNull()
+  })
+})

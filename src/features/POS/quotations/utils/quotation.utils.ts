@@ -146,7 +146,18 @@ export function sumIncludedIvaCents(
   return known.reduce((sum, line) => sum + line.amountCents, 0)
 }
 
-/** PDF download name with the short folio shown to users: `cotizacion-COT-<first 8 hex of id>.pdf`. */
-export function quotationPdfFileName(id: string): string {
-  return `cotizacion-COT-${id.replace(/-/g, '').slice(0, 8)}.pdf`
+type QuotationIdentity = Pick<QuotationResponseDto, 'id' | 'folio'>
+
+/**
+ * Handoff 46: the number users see — the backend `folio` (`C-202612-000045`). Old data without one
+ * (or an API ahead of the migration) falls back to the short code `COT-<first 8 hex of the id>`.
+ */
+export function quotationFolio(quotation: QuotationIdentity): string {
+  const folio = typeof quotation.folio === 'string' ? quotation.folio.trim() : ''
+  return folio || `COT-${quotation.id.replace(/-/g, '').slice(0, 8)}`
+}
+
+/** PDF download name, the same the backend sends: `cotizacion-<folio>.pdf`. */
+export function quotationPdfFileName(quotation: QuotationIdentity): string {
+  return `cotizacion-${quotationFolio(quotation)}.pdf`
 }

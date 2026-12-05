@@ -16,6 +16,7 @@
 import { computed, ref, watch } from 'vue'
 import HfFormField from '@/core/shared/components/form/HfFormField.vue'
 import type { CreateQuotationFromSaleResponse } from '@/features/POS/quotations/interfaces/quotation.types'
+import { quotationFolio } from '@/features/POS/quotations/utils/quotation.utils'
 import {
   SALE_TO_QUOTATION_NOTES_MAX,
   formatDroppedAdjustment,
@@ -70,7 +71,12 @@ const itemSummary = computed(() =>
 )
 const dropped = computed(() => result.value?.droppedAdjustments ?? [])
 const showSummary = computed(() => result.value !== null && dropped.value.length > 0)
-const title = computed(() => (showSummary.value ? 'Cotización creada' : '¿Pasar esta venta a cotización?'))
+// Handoff 46: the created quotation is named by its folio («Cotización C-202612-000045 creada»).
+const title = computed(() =>
+  showSummary.value && result.value
+    ? `Cotización ${quotationFolio(result.value.quotation)} creada`
+    : '¿Pasar esta venta a cotización?',
+)
 const modalUi = computed(() => (props.portalClass ? { content: props.portalClass } : undefined))
 // odd D5: the dialog is described by the VISIBLE paragraph (no sr-only copy of it), so
 // screen readers hear the consequence once. `content` props override reka's own
