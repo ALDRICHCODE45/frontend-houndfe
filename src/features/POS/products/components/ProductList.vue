@@ -23,8 +23,8 @@ import { useProductColumns } from '../composables/useProductColumns'
 import type { Product } from '../interfaces/product.types'
 import {
   getProductReservedStock,
-  getProductStockCompactLabel,
   getProductStockDisplay,
+  getProductStockNote,
   getProductStockTone,
   getProductTypeBadge,
   productStatusConfig,
@@ -93,8 +93,7 @@ const PRODUCT_MOBILE: Record<string, TableMobileField<Product>[]> = {
   quantity: [{ role: 'figureNote', value: (product) => stockNote(product), tone: (product) => stockNoteTone(product) }],
 }
 function stockNote(product: Product): string {
-  const label = getProductStockCompactLabel(product)
-  return getProductStockTone(product) === 'warning' ? `Quedan ${label}` : label
+  return getProductStockNote(product)
 }
 function stockNoteTone(product: Product) {
   const tone = getProductStockTone(product)

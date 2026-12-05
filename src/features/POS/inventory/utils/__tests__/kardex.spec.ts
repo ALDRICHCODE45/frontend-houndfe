@@ -111,8 +111,15 @@ describe('buildKardexRows', () => {
 
   it('never exposes a sale or movement id in any visible text', () => {
     const rows = buildKardexRows(sale, new Set([buildKardexRows(sale, new Set())[0]!.key]))
-    const visible = JSON.stringify(rows.map(({ key: _key, ...rest }) => rest))
+    // `saleId` only feeds «Ver venta» (PRODUCTOS-10); it is never printed (StockKardex checks the HTML).
+    const visible = JSON.stringify(rows.map(({ key: _key, saleId: _saleId, ...rest }) => rest))
     expect(visible).not.toContain('sale-1')
     expect(visible).not.toMatch(/"m[123]"/)
+  })
+
+  it('keeps the sale id of a sale operation for its link, not on the split rows', () => {
+    const key = buildKardexRows(sale, new Set())[0]!.key
+    const rows = buildKardexRows(sale, new Set([key]))
+    expect(rows.map(row => row.saleId)).toEqual(['sale-1', ...rows.slice(1).map(() => null)])
   })
 })

@@ -128,3 +128,23 @@ describe('editorialRowCell — the presentation being edited', () => {
     expect(editorialRowCell(result.table, species, 'v3')?.target).toEqual({ code: 'animal.target', owner: 'product', variantId: null })
   })
 })
+
+// PRODUCTOS-05: «Faltan N» counts what is still asked for; a datum the policy makes optional never «falta»,
+// so the count does not jump from «Faltan 5» to «Completo» when the save brings the backend readiness.
+describe('buildEditorialContentSections — optional data', () => {
+  const optionalCase = { code: 'any', when: [], applicability: 'applicable' as const, required: false, allowNA: true, evidenceRequired: false, documentary: 'resolved' as const }
+  const requiredCase = { ...optionalCase, required: true }
+  const general: EditorialFamily = { id: 'general', code: 'general', label: 'General', bindings: [
+    { ...binding('food.texture', 'product'), policy: { route: 'option_cases', cases: [optionalCase] } },
+    { ...binding('usage', 'product'), policy: { route: 'option_cases', cases: [optionalCase] } },
+    { ...binding('ingredients', 'product'), policy: { route: 'option_cases', cases: [requiredCase] } },
+  ] }
+
+  it('counts only the unanswered data the policy asks for', () => {
+    expect(build(general).missing).toBe(1)
+  })
+
+  it('reads nothing missing once the asked-for data is answered, optional ones still empty', () => {
+    expect(build(general, [value('1', 'ingredients', 'product', null, known('Pollo'))]).missing).toBe(0)
+  })
+})

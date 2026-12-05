@@ -207,7 +207,7 @@ describe('ProductList — data', () => {
       const wrapper = mountList({ items: [{ ...product, ...reserved, minQuantity: 5 }] })
       const row = wrapper.get('[data-testid="mobile-list-row"]')
       const note = row.get('[data-testid="mobile-row-note"]')
-      expect(note.text()).toBe('Quedan 1 unidad')
+      expect(note.text()).toBe('Queda 1 unidad')
       expect(note.attributes('data-tone')).toBe('warning')
       expect(row.get('[data-testid="reserved-stock"]').text()).toContain('Disponible 1')
       isMobile.value = false

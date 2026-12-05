@@ -192,6 +192,25 @@ describe('SatKeySelect', () => {
     expect(wrapper.text()).toContain('12345678 — Servicios')
   })
 
+  // PRODUCTOS-23 (handoff 50 §5): the product brings `satKeyDescription`; with it, the label shows
+  // without GET /sat-keys/:key (which a role without read:SatKey cannot call).
+  it('uses the description the product brings and asks the lookup for nothing', async () => {
+    useSatKeyLookupMock.mockClear()
+    const wrapper = mountSelect({ modelValue: '10121600', knownDescription: { key: '10121600', description: 'Alimento para pájaros y aves de corral' } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('10121600 — Alimento para pájaros y aves de corral')
+    const input = useSatKeyLookupMock.mock.calls[0]![0] as () => string
+    expect(input()).toBe('')
+  })
+
+  it('looks the key up again once it changes away from the known one', async () => {
+    useSatKeyLookupMock.mockClear()
+    mountSelect({ modelValue: '12345678', knownDescription: { key: '10121600', description: 'Alimento' } })
+    await flushPromises()
+    const input = useSatKeyLookupMock.mock.calls[0]![0] as () => string
+    expect(input()).toBe('12345678')
+  })
+
   it('falls back to the raw key when useSatKeyLookup returns null (404)', async () => {
     lookupState.satKey.value = null
 

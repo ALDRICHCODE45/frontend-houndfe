@@ -44,15 +44,16 @@ describe('bucketRows', () => {
   })
   // A product with neither lots nor variants has one bucket, its whole stock: «Sin lote» only
   // means something next to lots.
-  it('names the one bucket of a plain product «Existencias»', () => {
+  // PRODUCTOS-10: under the «Producto» column the row reads the product's name, never «Existencias».
+  it('names the one bucket of a plain product with the product name', () => {
     const plain = { ...withLots, lots: [] }
-    expect(bucketRows(plain).map(row => [row.kind, row.label, row.quantity])).toEqual([['untracked', 'Existencias', 12]])
-    expect(adjustmentTargetFor(plain, bucketRows(plain)[0]!)).toMatchObject({ bucketLabel: 'Existencias' })
+    expect(bucketRows(plain).map(row => [row.kind, row.label, row.quantity])).toEqual([['untracked', 'Croquetas Adulto 15 kg', 12]])
+    expect(adjustmentTargetFor(plain, bucketRows(plain)[0]!)).toMatchObject({ bucketLabel: 'Croquetas Adulto 15 kg' })
   })
   it('tells what the buckets are and how the untracked one is named', () => {
     expect([bucketKind(withLots), untrackedLabel(withLots)]).toEqual(['lot', 'Sin lote'])
     expect(bucketKind(withVariants)).toBe('variant')
-    expect([bucketKind({ ...withLots, lots: [] }), untrackedLabel({ ...withLots, lots: [] })]).toEqual(['product', 'Existencias'])
+    expect([bucketKind({ ...withLots, lots: [] }), untrackedLabel({ ...withLots, lots: [] })]).toEqual(['product', 'Croquetas Adulto 15 kg'])
   })
   it('lists nothing for a product that does not track stock', () => {
     expect(bucketRows({ ...withLots, product: { ...withLots.product, useStock: false, sellable: null } })).toEqual([])

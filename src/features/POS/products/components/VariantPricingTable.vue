@@ -12,6 +12,7 @@ import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
 import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActionsMenu.vue'
 import { centsToDecimalInput, readTierRows, type TierRowInput } from '../composables/useProductForm'
 import InlinePriceInput from './InlinePriceInput.vue'
+import { computeProductMargin, type MarginTaxes, type ProductMargin } from '../utils/productMargin'
 import type {
   ProductVariant,
   UpsertVariantPricePayload,
@@ -26,11 +27,24 @@ declare const useToast: () => {
   }) => void
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   productId: string
   variant: ProductVariant
   canUpdate: boolean
-}>()
+  /** Net cost of the variant (its own, else the product's); 0 when unknown. */
+  netCostCents?: number
+  /** Taxes of the product: margin and gain are computed without IVA (D7). */
+  taxes?: MarginTaxes
+  /** D3: margin and gain show only to who may see the cost. */
+  showMargin?: boolean
+  /** D15: the product's price per price list id, used when the variant has no own price. */
+  inheritedPrices?: Record<string, number>
+}>(), {
+  netCostCents: 0,
+  taxes: () => ({ chargeProductTaxes: false, ivaRate: 'IVA_0', iepsRate: 'NO_APLICA' }),
+  showMargin: true,
+  inheritedPrices: () => ({}),
+})
 
 const toast = useToast()
 const queryClient = useQueryClient()
@@ -113,12 +127,51 @@ function handleInlinePriceSave(variantPrice: VariantPrice, nextPriceCents: numbe
   })
 }
 
-function shouldShowMargin(variantPrice: VariantPrice): boolean {
-  return variantPrice.priceCents > 0 && Boolean(variantPrice.margin)
+/**
+ * D15 / handoff 50 §1 (the server prices it; this only says it): a variant has its own price when its
+ * PUBLICO price is above 0. Without it, a list it has no price in sells at the product's price for that
+ * list. With it, such a list falls back to the variant's own public price (never the product's).
+ */
+const ownPublicCents = computed(() =>
+  props.variant.variantPrices.find((price) => price.priceListName.toUpperCase() === 'PUBLICO')?.priceCents ?? 0,
+)
+
+function fallbackOf(variantPrice: VariantPrice): { cents: number; source: 'product' | 'own-public' } | null {
+  if (variantPrice.priceCents > 0) return null
+  if (ownPublicCents.value > 0) return { cents: ownPublicCents.value, source: 'own-public' }
+  const inherited = props.inheritedPrices[variantPrice.priceListId] ?? 0
+  return inherited > 0 ? { cents: inherited, source: 'product' } : null
 }
 
-function marginClass(variantPrice: VariantPrice): string {
-  return (variantPrice.margin?.amountCents ?? 0) >= 0 ? 'text-success' : 'text-error'
+function fallbackText(variantPrice: VariantPrice): string {
+  const fallback = fallbackOf(variantPrice)
+  if (!fallback) return ''
+  const amount = currencyFormatter.format(fallback.cents / 100)
+  return fallback.source === 'product'
+    ? `Sin precio propio: se vende a ${amount}, el precio del producto.`
+    : `Sin precio en esta lista: se vende a ${amount}, su precio público.`
+}
+
+function effectivePriceOf(variantPrice: VariantPrice): number {
+  return fallbackOf(variantPrice)?.cents ?? variantPrice.priceCents
+}
+
+// The server's margin counted the IVA as gain: the figures are computed here, without IVA (D7).
+function marginOf(priceCents: number): ProductMargin | null {
+  return computeProductMargin({ priceCents, netCostCents: props.netCostCents, taxes: props.taxes })
+}
+
+function marginClass(margin: ProductMargin | null): string {
+  if (!margin) return 'text-muted'
+  return margin.amountCents >= 0 ? 'text-success' : 'text-error'
+}
+
+function formatPercent(margin: ProductMargin | null): string {
+  return margin ? `${margin.percent}%` : '—'
+}
+
+function formatGain(margin: ProductMargin | null, unit: string): string {
+  return margin ? `${currencyFormatter.format(margin.amountCents / 100)} ${unit}` : '—'
 }
 
 function actionsFor(variantPrice: VariantPrice): RowAction[] {
@@ -132,15 +185,6 @@ function actionsFor(variantPrice: VariantPrice): RowAction[] {
   ]
 }
 
-function formatMarginPercent(variantPrice: VariantPrice): string {
-  if (!shouldShowMargin(variantPrice)) return '—'
-  return `${variantPrice.margin?.percent ?? 0}%`
-}
-
-function formatMarginAmount(variantPrice: VariantPrice): string {
-  if (!shouldShowMargin(variantPrice)) return '—'
-  return `${currencyFormatter.format(variantPrice.margin?.amountDecimal ?? 0)} por Unidad`
-}
 
 const isTierModalOpen = ref(false)
 const selectedVariantPrice = ref<VariantPrice | null>(null)
@@ -252,15 +296,21 @@ function handleSaveTierPrices() {
             Precio de venta
             <span class="block text-xs font-normal text-muted">Con impuestos</span>
           </th>
-          <th class="px-4 py-3 text-right font-semibold">Margen</th>
-          <th class="px-4 py-3 text-right font-semibold">Ganancia</th>
+          <th v-if="showMargin" class="px-4 py-3 text-right font-semibold">
+            Margen
+            <span class="block text-xs font-normal text-muted">Sin IVA</span>
+          </th>
+          <th v-if="showMargin" class="px-4 py-3 text-right font-semibold">
+            Ganancia
+            <span class="block text-xs font-normal text-muted">Sin IVA</span>
+          </th>
           <th class="w-16 px-4 py-3"><span class="sr-only">Acciones</span></th>
         </tr>
       </thead>
 
       <tbody class="divide-y divide-default">
         <tr v-if="variant.variantPrices.length === 0">
-          <td colspan="5" class="px-4 py-3 text-muted">
+          <td :colspan="showMargin ? 5 : 3" class="px-4 py-3 text-muted">
             Sin listas de precios para esta variante.
           </td>
         </tr>
@@ -280,20 +330,31 @@ function handleSaveTierPrices() {
                 :label="`Precio de venta de ${variantPrice.priceListName}, con impuestos incluidos`"
                 @commit="handleInlinePriceSave(variantPrice, $event)"
               />
+              <p
+                v-if="fallbackOf(variantPrice)"
+                class="mt-1 text-xs text-muted"
+                data-testid="variant-inherited-price"
+              >
+                {{ fallbackText(variantPrice) }}
+              </p>
             </td>
 
             <td
+              v-if="showMargin"
               class="hf-figure px-4 py-3 text-right"
-              :class="shouldShowMargin(variantPrice) ? marginClass(variantPrice) : 'text-muted'"
+              :class="marginClass(marginOf(effectivePriceOf(variantPrice)))"
+              data-area="margin"
             >
-              {{ formatMarginPercent(variantPrice) }}
+              {{ formatPercent(marginOf(effectivePriceOf(variantPrice))) }}
             </td>
 
             <td
+              v-if="showMargin"
               class="hf-figure px-4 py-3 text-right"
-              :class="shouldShowMargin(variantPrice) ? marginClass(variantPrice) : 'text-muted'"
+              :class="marginClass(marginOf(effectivePriceOf(variantPrice)))"
+              data-area="gain"
             >
-              {{ formatMarginAmount(variantPrice) }}
+              {{ formatGain(marginOf(effectivePriceOf(variantPrice)), 'por Unidad') }}
             </td>
 
             <td class="px-4 py-3 text-right">
@@ -313,20 +374,18 @@ function handleSaveTierPrices() {
               <span class="text-xs text-muted">por unidad</span>
             </td>
             <td
+              v-if="showMargin"
               class="hf-figure px-4 py-2 text-right text-sm"
-              :class="tier.margin ? (tier.margin.amountCents >= 0 ? 'text-success' : 'text-error') : 'text-muted'"
+              :class="marginClass(marginOf(tier.priceCents))"
             >
-              {{ tier.margin ? `${tier.margin.percent}%` : '—' }}
+              {{ formatPercent(marginOf(tier.priceCents)) }}
             </td>
             <td
+              v-if="showMargin"
               class="hf-figure px-4 py-2 text-right text-sm"
-              :class="tier.margin ? (tier.margin.amountCents >= 0 ? 'text-success' : 'text-error') : 'text-muted'"
+              :class="marginClass(marginOf(tier.priceCents))"
             >
-              {{
-                tier.margin
-                  ? `${currencyFormatter.format(tier.margin.amountDecimal)} por unidad`
-                  : '—'
-              }}
+              {{ formatGain(marginOf(tier.priceCents), 'por unidad') }}
             </td>
             <td />
           </tr>

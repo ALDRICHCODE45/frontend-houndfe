@@ -10,11 +10,14 @@ import { useServerTable } from '@/core/shared/composables/useServerTable'
 import { productQueryKeys } from '@/core/shared/constants/query-keys'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
-import type { DomainApiError } from '@/core/shared/utils/error.utils'
+import { translateServerMessage, type DomainApiError } from '@/core/shared/utils/error.utils'
 import { productApi } from '../api/product.api'
 import ProductList from '../components/ProductList.vue'
 import ProductUpsertSlideover from '../components/ProductUpsertSlideover.vue'
 import { productStockError } from '../utils/productStockErrors'
+import { productDuplicateCodeError } from '../utils/productCodeErrors'
+import { existingCatalogNameError } from '../utils/productCatalogNameErrors'
+import { productDeleteBlockedMessage, productDeleteConfirmation } from '../utils/productDelete'
 import '../styles/products-visual.css'
 import type {
   BrandOption,
@@ -54,7 +57,18 @@ const tenantId = computed(() => authStore.currentTenantId)
 // declaration would throw a TDZ ReferenceError during setup.
 type ToolbarTypeFilter = 'ALL' | 'PRODUCT' | 'SERVICE'
 const ALL_FILTER_VALUE = 'ALL'
-const filterType = ref<ToolbarTypeFilter>(ALL_FILTER_VALUE)
+// PRODUCTOS-14: the type lives in the URL (?type=), like the search, so a reload keeps it.
+function typeFromUrl(): ToolbarTypeFilter {
+  const value = router.currentRoute?.value?.query?.type
+  return value === 'PRODUCT' || value === 'SERVICE' ? value : ALL_FILTER_VALUE
+}
+const filterType = ref<ToolbarTypeFilter>(typeFromUrl())
+watch(filterType, (value) => {
+  const current = router.currentRoute?.value
+  if (!current || typeof router.replace !== 'function') return
+  const { type: _type, ...rest } = current.query
+  void router.replace({ query: value === ALL_FILTER_VALUE ? rest : { ...rest, type: value } })
+})
 const queryTypeParam = computed(() => (filterType.value === 'ALL' ? undefined : filterType.value))
 
 const {
@@ -113,14 +127,25 @@ const isCreateCategoryModalOpen = ref(false)
 const createdBrandId = ref<string | null>(null)
 const brandCreateError = ref('')
 const isCreateBrandModalOpen = ref(false)
-const confirmState = ref({
+interface ConfirmState {
+  open: boolean
+  title: string
+  description: string
+  confirmLabel: string
+  confirmColor: 'error' | 'primary'
+  onConfirm: () => void
+}
+const confirmState = ref<ConfirmState>({
   open: false,
+  title: 'Confirmar acción',
   description: '',
+  confirmLabel: 'Eliminar',
+  confirmColor: 'error',
   onConfirm: () => {},
 })
 
-function openConfirm(description: string, onConfirm: () => void) {
-  confirmState.value = { open: true, description, onConfirm }
+function openConfirm(options: Omit<ConfirmState, 'open'>) {
+  confirmState.value = { open: true, ...options }
 }
 
 function handleConfirm() {
@@ -249,17 +274,15 @@ function mapDomainError(error: AxiosError<DomainApiError>): {
     return { message: stockError.message, fields }
   }
 
-  const message = response.message ?? fallback
-  const normalized = message.toLowerCase()
-
-  if (code === 'ENTITY_ALREADY_EXISTS') {
-    if (normalized.includes('sku')) {
-      fields.sku = 'Ya existe un producto o variante con ese SKU.'
-    }
-    if (normalized.includes('barcode')) {
-      fields.barcode = 'Ya existe un producto o variante con ese código de barras.'
-    }
+  // PRODUCTOS-07: a repeated code reads in Spanish at its field and in the toast, never the server wording.
+  const duplicate = productDuplicateCodeError(error)
+  if (duplicate) {
+    fields[duplicate.field] = duplicate.message
+    return { message: duplicate.message, fields }
   }
+
+  const message = response.message ? translateServerMessage(response.message) : fallback
+  const normalized = message.toLowerCase()
 
   if (code === 'INVALID_ARGUMENT') {
     if (normalized.includes('price')) fields.price = message
@@ -325,7 +348,8 @@ const createCategoryMutation = useMutation({
     })
   },
   onError: (error) => {
-    const { message } = mapDomainError(error as AxiosError<DomainApiError>)
+    // PRODUCTOS-20: the server names the existing category.
+    const message = existingCatalogNameError(error, 'category')?.message ?? mapDomainError(error as AxiosError<DomainApiError>).message
     categoryCreateError.value = message
     toast.add({ title: 'Error al crear categoría', description: message, color: 'error' })
   },
@@ -370,7 +394,8 @@ const createBrandMutation = useMutation({
     })
   },
   onError: (error) => {
-    const { message } = mapDomainError(error as AxiosError<DomainApiError>)
+    // PRODUCTOS-20: the server names the existing brand.
+    const message = existingCatalogNameError(error, 'brand')?.message ?? mapDomainError(error as AxiosError<DomainApiError>).message
     brandCreateError.value = message
     toast.add({ title: 'Error al crear marca', description: message, color: 'error' })
   },
@@ -418,7 +443,7 @@ const updateMutation = useMutation({
 })
 
 const deleteMutation = useMutation({
-  mutationFn: (productId: string) => productApi.remove(productId),
+  mutationFn: (product: Product) => productApi.remove(product.id),
   onSuccess: async () => {
     toast.add({
       title: 'Producto eliminado',
@@ -428,9 +453,38 @@ const deleteMutation = useMutation({
 
     await queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId.value) })
   },
+  onError: (error, product) => {
+    // PRODUCTOS-08: a product with sales cannot be deleted; say why and offer to stop selling it.
+    const blocked = productDeleteBlockedMessage(error, product.name)
+    if (blocked && canUpdateProduct.value) {
+      openConfirm({
+        title: 'No se puede eliminar',
+        description: blocked,
+        confirmLabel: 'Retirar de la venta',
+        confirmColor: 'primary',
+        onConfirm: () => { void retireMutation.mutateAsync(product).catch(() => {}) },
+      })
+      return
+    }
+    const message = blocked ?? mapDomainError(error as AxiosError<DomainApiError>).message
+    toast.add({ title: 'No se pudo eliminar el producto', description: message, color: 'error' })
+  },
+})
+
+// PRODUCTOS-08: no archive endpoint yet (blocked on backend); retiring turns off both sale channels.
+const retireMutation = useMutation({
+  mutationFn: (product: Product) => productApi.update(product.id, { sellInPos: false, includeInOnlineCatalog: false }),
+  onSuccess: async (_, product) => {
+    toast.add({
+      title: 'Producto retirado de la venta',
+      description: `«${product.name}» ya no aparece en el punto de venta ni en la tienda en línea.`,
+      color: 'success',
+    })
+    await queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId.value) })
+  },
   onError: (error) => {
     const { message } = mapDomainError(error as AxiosError<DomainApiError>)
-    toast.add({ title: 'Error al eliminar producto', description: message, color: 'error' })
+    toast.add({ title: 'No se pudo retirar el producto', description: message, color: 'error' })
   },
 })
 
@@ -438,7 +492,8 @@ const isSubmitting = computed(
   () =>
     createMutation.isPending.value ||
     updateMutation.isPending.value ||
-    deleteMutation.isPending.value,
+    deleteMutation.isPending.value ||
+    retireMutation.isPending.value,
 )
 
 function handleAdd() {
@@ -469,8 +524,12 @@ async function handleOpenEdit(product: Product) {
 async function handleDelete(product: Product) {
   if (!canDeleteProduct.value) return
 
-  openConfirm(`¿Quieres eliminar el producto ${product.name}?`, () => {
-    void deleteMutation.mutateAsync(product.id)
+  // PRODUCTOS-09: a clear title, and what is lost with it (units on hand, movements).
+  openConfirm({
+    ...productDeleteConfirmation(product),
+    confirmLabel: 'Eliminar',
+    confirmColor: 'error',
+    onConfirm: () => { void deleteMutation.mutateAsync(product).catch(() => {}) },
   })
 }
 
@@ -615,10 +674,11 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
 
     <ConfirmModal
       :open="confirmState.open"
+      :title="confirmState.title"
       :description="confirmState.description"
-      confirm-label="Eliminar"
-      confirm-color="error"
-      :loading="deleteMutation.isPending.value"
+      :confirm-label="confirmState.confirmLabel"
+      :confirm-color="confirmState.confirmColor"
+      :loading="deleteMutation.isPending.value || retireMutation.isPending.value"
       :ui="{ content: 'hf-theme hf-ui hf-form-overlay hf-shell-products-portal' }"
       @update:open="confirmState.open = $event"
       @confirm="handleConfirm"

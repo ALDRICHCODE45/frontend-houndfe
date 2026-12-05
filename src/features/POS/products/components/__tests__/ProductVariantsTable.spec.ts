@@ -311,3 +311,18 @@ describe('ProductVariantsTable', () => {
     })
   })
 })
+
+// D15 (owner, PRODUCTOS-01): «Que tome el precio del producto principal».
+describe('ProductVariantsTable — variant without its own price', () => {
+  it('says it sells at the product price instead of reading as $0.00', () => {
+    const wrapper = mountTable({ rows: [{ ...row, priceCents: 0 }], inheritedPriceCents: 12000 })
+    expect(wrapper.get('[data-testid="variant-inherited-price"]').text()).toBe('Usa el precio del producto ($120.00)')
+    wrapper.unmount()
+  })
+
+  it('says nothing for a variant with its own price', () => {
+    const wrapper = mountTable({ inheritedPriceCents: 12000 })
+    expect(wrapper.find('[data-testid="variant-inherited-price"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})

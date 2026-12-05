@@ -11,6 +11,7 @@ import '@/core/shared/components/form/hf-form.css'
 import '../styles/product-detail.css'
 import { centsToDecimalInput } from '../composables/useProductForm'
 import VariantPricingTable from './VariantPricingTable.vue'
+import type { MarginTaxes } from '../utils/productMargin'
 import type {
   ProductType,
   ProductVariant,
@@ -29,7 +30,7 @@ declare const useToast: () => {
   }) => void
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   open: boolean
   productId: string
   productName: string
@@ -38,7 +39,13 @@ const props = defineProps<{
   useStock: boolean
   canUpdate: boolean
   productType?: ProductType
-}>()
+  /** Taxes of the product: the variant margins are computed without IVA (D7). */
+  taxes?: MarginTaxes
+  /** D3 (PRODUCTOS-12): cost, margin and gain show only to who may see the cost. */
+  showCost?: boolean
+  /** D15: the product's price per price list id, for a variant without its own price. */
+  inheritedPrices?: Record<string, number>
+}>(), { productType: undefined, taxes: undefined, showCost: true, inheritedPrices: undefined })
 
 const emit = defineEmits<{
   (event: 'update:open', value: boolean): void
@@ -355,7 +362,7 @@ function handleCancel() {
               />
             </UFormField>
 
-            <UFormField :label="costLabel" class="md:col-span-2">
+            <UFormField v-if="showCost" :label="costLabel" class="md:col-span-2">
               <div class="relative">
                 <span
                   class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted"
@@ -444,7 +451,15 @@ function handleCancel() {
 
         <section class="product-modal-section" aria-labelledby="variant-prices-title">
           <h3 id="variant-prices-title" class="product-modal-section__title">Precios</h3>
-          <VariantPricingTable :product-id="productId" :variant="variant" :can-update="canUpdate" />
+          <VariantPricingTable
+            :product-id="productId"
+            :variant="variant"
+            :can-update="canUpdate"
+            :net-cost-cents="variant.purchaseNetCostCents ?? productPurchaseNetCostCents"
+            :taxes="taxes"
+            :show-margin="showCost"
+            :inherited-prices="inheritedPrices"
+          />
         </section>
       </div>
     </template>

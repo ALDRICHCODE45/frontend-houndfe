@@ -16,7 +16,7 @@ interface ProductSummaryChecklistItem {
   disabled: boolean
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   name: string
   imageUrl?: string | null
   isProduct: boolean
@@ -32,7 +32,9 @@ const props = defineProps<{
   completedItems: number
   applicableItems: number
   completionPercent: number
-}>()
+  /** D3 (PRODUCTOS-12): cost and margin show only to who may see the cost. */
+  showCost?: boolean
+}>(), { imageUrl: null, reservedStock: null, showCost: true })
 
 // Below 720px the summary leads the page, so its figures and checklist fold
 // behind a toggle instead of pushing the form down.
@@ -92,12 +94,12 @@ const previewOpen = ref(false)
           <dt>Precio de venta</dt>
           <dd class="hf-figure" data-summary="price">{{ formatCentsMXN(priceCents) }}</dd>
         </div>
-        <div>
+        <div v-if="showCost">
           <dt>Costo</dt>
-          <dd class="hf-figure" data-summary="cost">{{ formatCentsMXN(costCents) }}</dd>
+          <dd class="hf-figure" data-summary="cost">{{ costCents > 0 ? formatCentsMXN(costCents) : '—' }}</dd>
         </div>
-        <div>
-          <dt>Margen</dt>
+        <div v-if="showCost">
+          <dt>Margen <span class="sr-only">sin IVA</span></dt>
           <!-- --hf-* inks: Nuxt text-success read 2.22:1 (T8 D7). -->
           <dd
             class="hf-figure"

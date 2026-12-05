@@ -106,3 +106,24 @@ describe('WU-B · productApi.getPaginated type param', () => {
     expect(result.pagination.totalCount).toBe(2)
   })
 })
+// PRODUCTOS-11 (client part): the search goes out trimmed, with single spaces, and a blank one is no
+// search. Matching each word and variant SKUs is server-side (blocked on backend).
+describe('productApi.getPaginated search text', () => {
+  beforeEach(() => {
+    vi.mocked(http.get).mockReset()
+    vi.mocked(http.get).mockResolvedValue({ data: [] })
+  })
+
+  it('trims the text and collapses repeated spaces', async () => {
+    await productApi.getPaginated({ pageIndex: 0, pageSize: 10, globalFilter: '  alimento   gato ' })
+    const params = vi.mocked(http.get).mock.calls[0]?.[1]?.params as Record<string, unknown>
+    expect(params.q).toBe('alimento gato')
+    expect(params.search).toBe('alimento gato')
+  })
+
+  it('sends no search for a text of only spaces', async () => {
+    await productApi.getPaginated({ pageIndex: 0, pageSize: 10, globalFilter: '   ' })
+    const params = vi.mocked(http.get).mock.calls[0]?.[1]?.params as Record<string, unknown>
+    expect(params.q).toBeUndefined()
+  })
+})

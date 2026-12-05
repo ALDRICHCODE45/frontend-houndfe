@@ -368,3 +368,15 @@ describe('productApi reserved stock fields (restock backorder S6/S11)', () => {
     expect(detail.status).toBe('active')
   })
 })
+
+// PRODUCTOS-23 (handoff 50 §5): the product detail brings the SAT key description.
+describe('productApi.getById SAT key description', () => {
+  beforeEach(() => { vi.clearAllMocks() })
+
+  it('maps satKeyDescription, and null when the server sends none', async () => {
+    vi.mocked(http.get).mockResolvedValueOnce({ data: { id: 'p1', name: 'X', satKey: '10121600', satKeyDescription: 'Alimento para pájaros y aves de corral', createdAt: '', updatedAt: '' } })
+    await expect(productApi.getById('p1')).resolves.toMatchObject({ satKey: '10121600', satKeyDescription: 'Alimento para pájaros y aves de corral' })
+    vi.mocked(http.get).mockResolvedValueOnce({ data: { id: 'p1', name: 'X', satKey: '10121600', createdAt: '', updatedAt: '' } })
+    await expect(productApi.getById('p1')).resolves.toMatchObject({ satKeyDescription: null })
+  })
+})

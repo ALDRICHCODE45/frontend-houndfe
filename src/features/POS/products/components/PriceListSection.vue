@@ -31,6 +31,7 @@ import {
 } from '../composables/useProductForm'
 import InlinePriceInput from './InlinePriceInput.vue'
 import type { PriceList, TierPriceInput, UpdatePriceListPayload } from '../interfaces/product.types'
+import { computeProductMargin, type MarginTaxes, type ProductMargin } from '../utils/productMargin'
 
 declare const useToast: () => {
   add: (options: {
@@ -40,11 +41,21 @@ declare const useToast: () => {
   }) => void
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   productId: string
   canUpdate: boolean
   canDelete: boolean
-}>()
+  /** Net purchase cost of the product (without taxes); 0 when unknown. */
+  costCents?: number
+  /** Taxes of the product: margin and gain are computed without IVA (D7, PRODUCTOS-02). */
+  taxes?: MarginTaxes
+  /** D3 (PRODUCTOS-12): margin and gain show only to who may see the cost. */
+  showMargin?: boolean
+}>(), {
+  costCents: 0,
+  taxes: () => ({ chargeProductTaxes: false, ivaRate: 'IVA_0', iepsRate: 'NO_APLICA' }),
+  showMargin: true,
+})
 
 const toast = useToast()
 const queryClient = useQueryClient()
@@ -59,7 +70,15 @@ const { data: priceLists, isFetching, isError, refetch } = useQuery({
   refetchOnWindowFocus: false,
 })
 
-const lists = computed(() => priceLists.value ?? [])
+// PRODUCTOS-19: the same order as when creating — PUBLICO first, then the rest by name.
+const lists = computed(() =>
+  [...(priceLists.value ?? [])].sort((a, b) => {
+    const aPublic = a.name.toUpperCase() === 'PUBLICO'
+    const bPublic = b.name.toUpperCase() === 'PUBLICO'
+    if (aPublic !== bPublic) return aPublic ? -1 : 1
+    return a.name.localeCompare(b.name, 'es', { sensitivity: 'base' })
+  }),
+)
 
 // ── Inline price editing ──────────────────────────────────
 
@@ -396,12 +415,22 @@ function handleSaveTierModal() {
   )
 }
 
-function shouldShowMargin(list: PriceList): boolean {
-  return list.priceCents > 0 && Boolean(list.margin)
+// The server's margin counted the IVA as gain: the figures are computed here, without IVA (D7).
+function marginOf(priceCents: number): ProductMargin | null {
+  return computeProductMargin({ priceCents, netCostCents: props.costCents, taxes: props.taxes })
 }
 
-function marginClass(list: PriceList): string {
-  return (list.margin?.amountCents ?? 0) >= 0 ? 'text-(--hf-success)' : 'text-(--hf-danger)'
+function marginClass(margin: ProductMargin | null): string {
+  if (!margin) return 'text-(--hf-muted)'
+  return margin.amountCents >= 0 ? 'text-(--hf-success)' : 'text-(--hf-danger)'
+}
+
+function formatPercent(margin: ProductMargin | null): string {
+  return margin ? `${margin.percent}%` : '—'
+}
+
+function formatGain(margin: ProductMargin | null, unit: string): string {
+  return margin ? `${currencyFormatter.format(margin.amountCents / 100)} ${unit}` : '—'
 }
 
 function actionsFor(list: PriceList): RowAction[] {
@@ -423,15 +452,6 @@ function onAction(key: string, list: PriceList) {
   else if (key === 'delete') handleDeletePriceList(list)
 }
 
-function formatMarginPercent(list: PriceList): string {
-  if (!shouldShowMargin(list)) return '—'
-  return `${list.margin?.percent ?? 0}%`
-}
-
-function formatMarginAmount(list: PriceList): string {
-  if (!shouldShowMargin(list)) return '—'
-  return `${currencyFormatter.format(list.margin?.amountDecimal ?? 0)} por Unidad`
-}
 </script>
 
 <template>
@@ -445,15 +465,21 @@ function formatMarginAmount(list: PriceList): string {
               Precio de venta
               <span class="block text-xs font-normal text-(--hf-muted)">Con impuestos</span>
             </th>
-            <th class="px-4 py-3 text-right font-semibold">Margen</th>
-            <th class="px-4 py-3 text-right font-semibold">Ganancia</th>
+            <th v-if="showMargin" class="px-4 py-3 text-right font-semibold">
+              Margen
+              <span class="block text-xs font-normal text-(--hf-muted)">Sin IVA</span>
+            </th>
+            <th v-if="showMargin" class="px-4 py-3 text-right font-semibold">
+              Ganancia
+              <span class="block text-xs font-normal text-(--hf-muted)">Sin IVA</span>
+            </th>
             <th class="w-16 px-4 py-3"><span class="sr-only">Acciones</span></th>
           </tr>
         </thead>
 
         <tbody class="divide-y divide-(--hf-border)">
           <tr v-if="isError && lists.length === 0">
-            <td colspan="5" class="p-4">
+            <td :colspan="showMargin ? 5 : 3" class="p-4">
               <EmptyState
                 kind="error"
                 title="No se pudieron cargar los precios"
@@ -466,12 +492,12 @@ function formatMarginAmount(list: PriceList): string {
 
           <template v-else-if="isFetching && lists.length === 0">
             <tr v-for="n in 3" :key="n" data-testid="price-lists-skeleton" aria-busy="true">
-              <td colspan="5" class="px-4 py-3"><USkeleton class="h-6 w-full" /></td>
+              <td :colspan="showMargin ? 5 : 3" class="px-4 py-3"><USkeleton class="h-6 w-full" /></td>
             </tr>
           </template>
 
           <tr v-else-if="lists.length === 0">
-            <td colspan="5" class="px-4 py-3 text-(--hf-muted)">Sin listas de precios registradas.</td>
+            <td :colspan="showMargin ? 5 : 3" class="px-4 py-3 text-(--hf-muted)">Sin listas de precios registradas.</td>
           </tr>
 
           <template v-else>
@@ -491,21 +517,23 @@ function formatMarginAmount(list: PriceList): string {
                 </td>
 
                 <td
+                  v-if="showMargin"
                   class="hf-figure px-4 py-3 text-right"
-                  :class="shouldShowMargin(list) ? marginClass(list) : 'text-(--hf-muted)'"
+                  :class="marginClass(marginOf(list.priceCents))"
                   data-area="margin"
                   data-label="Margen"
                 >
-                  {{ formatMarginPercent(list) }}
+                  {{ formatPercent(marginOf(list.priceCents)) }}
                 </td>
 
                 <td
+                  v-if="showMargin"
                   class="hf-figure px-4 py-3 text-right"
-                  :class="shouldShowMargin(list) ? marginClass(list) : 'text-(--hf-muted)'"
+                  :class="marginClass(marginOf(list.priceCents))"
                   data-area="gain"
                   data-label="Ganancia"
                 >
-                  {{ formatMarginAmount(list) }}
+                  {{ formatGain(marginOf(list.priceCents), 'por Unidad') }}
                 </td>
 
                 <td class="px-4 py-3 text-right" data-area="actions">
@@ -525,24 +553,22 @@ function formatMarginAmount(list: PriceList): string {
                   <span class="text-xs text-(--hf-muted)">por unidad</span>
                 </td>
                 <td
+                  v-if="showMargin"
                   class="hf-figure px-4 py-2 text-right text-sm"
-                  :class="tier.margin ? ((tier.margin.amountCents ?? 0) >= 0 ? 'text-(--hf-success)' : 'text-(--hf-danger)') : 'text-(--hf-muted)'"
+                  :class="marginClass(marginOf(tier.priceCents))"
                   data-area="margin"
                   data-label="Margen"
                 >
-                  {{ tier.margin ? `${tier.margin.percent}%` : '—' }}
+                  {{ formatPercent(marginOf(tier.priceCents)) }}
                 </td>
                 <td
+                  v-if="showMargin"
                   class="hf-figure px-4 py-2 text-right text-sm"
-                  :class="tier.margin ? ((tier.margin.amountCents ?? 0) >= 0 ? 'text-(--hf-success)' : 'text-(--hf-danger)') : 'text-(--hf-muted)'"
+                  :class="marginClass(marginOf(tier.priceCents))"
                   data-area="gain"
                   data-label="Ganancia"
                 >
-                  {{
-                    tier.margin
-                      ? `${currencyFormatter.format(tier.margin.amountDecimal ?? 0)} por unidad`
-                      : '—'
-                  }}
+                  {{ formatGain(marginOf(tier.priceCents), 'por unidad') }}
                 </td>
                 <td />
               </tr>

@@ -17,6 +17,8 @@ import {
 } from '../../composables/useEditorialEditor'
 import { useEditorialPublish } from '../../composables/useEditorialPublish'
 import { useEditorialUnpublish } from '../../composables/useEditorialUnpublish'
+import { useEditorialStoreSettings } from '../../composables/useEditorialStoreSettings'
+import { editorialStoreVisibility } from '../../utils/editorial-store-visibility'
 import type { EditorialReadinessItem } from '../../interfaces/editorial-contract-readiness.types'
 import EditorialPublishBar from './EditorialPublishBar.vue'
 import EditorialPublishChecklist, { type EditorialChecklistEntry } from './EditorialPublishChecklist.vue'
@@ -63,9 +65,14 @@ const publishPermission = lifecycle.canPublish
 useLeaveGuard(hasUnsavedChanges, { description: 'Tienes cambios sin guardar en el contenido.' })
 const toast = useToast()
 const { confirm } = useConfirm()
+// D34 (PRODUCTOS-03): whether the store shows the published sheet depends on the branch switch.
+const { settings: storeSettings } = useEditorialStoreSettings()
+const storeVisibility = computed(() => editorialStoreVisibility(storeSettings.value, { published: Boolean(authoritative.value?.published) }))
 const publication = useEditorialPublish(editor, {
   productId: () => props.productId,
   confirmCare: () => confirm({ title: '¿Publicar la información de cuidado?', description: 'Confirmo que revisé la información de cuidado.', confirmLabel: 'Publicar' }),
+  // PRODUCTOS-04: publishing changes what customers may see, so it asks first, like «Descartar» and «Despublicar».
+  confirmPublish: () => confirm({ title: '¿Publicar esta ficha?', description: storeVisibility.value.onPublish, confirmLabel: 'Publicar' }),
   notify: title => toast.add({ title, color: 'success' }),
 })
 const unpublication = useEditorialUnpublish(editor, {
@@ -127,10 +134,14 @@ const sectionMissing = computed(() => {
   }
   return missing
 })
-const missingTotal = computed(() => (savedCounts.value ? publication.missingFields.value : content.value.missing))
+// PRODUCTOS-05: the family and the commercial title are asked for to publish, so their cards count them.
+const familyMissing = computed(() => (shown.value && !shown.value.familyCode ? 1 : 0))
+const titleMissing = computed(() => (shown.value && !shown.value.commercialTitle?.trim() ? 1 : 0))
+const missingTotal = computed(() => (savedCounts.value ? publication.missingFields.value
+  : content.value.missing + familyMissing.value + titleMissing.value))
 const navSections = computed<HfSection[]>(() => [
-  { id: PRESENTATION_ID, label: 'Presentación', missing: 0 },
-  { id: DOCUMENT_ID, label: 'Título y descripción', missing: 0 },
+  { id: PRESENTATION_ID, label: 'Presentación', missing: familyMissing.value },
+  { id: DOCUMENT_ID, label: 'Título y descripción', missing: titleMissing.value },
   ...content.value.sections.map(section => ({ id: section.id, label: section.label, missing: sectionMissing.value.get(section.id) ?? 0 })),
 ])
 // Product, presentation and care items first, then the data in page order; a datum on the page gets a link.
@@ -377,6 +388,8 @@ function valuesChanged(values: EditorialDocumentEditingState['values']) {
       </template>
     </div>
 
+    <p v-if="authoritative && !errorMessage" role="status" class="editorial-alert editorial-store" :data-tone="storeVisibility.tone" data-testid="store-visibility">{{ storeVisibility.text }}</p>
+
     <p v-if="unpublication.message.value && !errorMessage" role="alert" class="editorial-alert" data-tone="warning" data-testid="unpublish-message">
       {{ unpublication.message.value }}
     </p>
@@ -546,6 +559,8 @@ function valuesChanged(values: EditorialDocumentEditingState['values']) {
 .editorial-alert { display: grid; gap: 10px; margin: 0; padding: 14px 16px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); font-size: 14px; }
 .editorial-alert[data-tone='warning'] { border-color: color-mix(in srgb, var(--hf-warning) 40%, var(--hf-border)); background: var(--hf-warning-soft); }
 .editorial-alert p { margin: 0; }
+.editorial-alert[data-tone='success'] { border-color: color-mix(in srgb, var(--hf-success) 40%, var(--hf-border)); }
+.editorial-store { padding: 10px 14px; color: var(--hf-ink); }
 .editorial-alert ul { margin: 0; padding-left: 20px; list-style: disc; }
 .editorial-actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .editorial-link { color: var(--hf-action); text-decoration: underline; cursor: pointer; font: inherit; }

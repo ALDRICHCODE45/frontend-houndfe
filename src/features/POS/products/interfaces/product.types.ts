@@ -72,6 +72,8 @@ export interface ProductDetail extends Product {
   description: string | null
   location: string | null
   satKey: string | null
+  /** PRODUCTOS-23 (handoff 50 §5): the SAT catalog description, null without a key or for a key not in the catalog. */
+  satKeyDescription?: string | null
   unit: string
   ivaRate: string
   iepsRate: string
@@ -211,6 +213,7 @@ export interface ProductBackendResponse {
   description?: string | null
   location?: string | null
   satKey?: string | null
+  satKeyDescription?: string | null
   type?: ProductType
   unit?: string
   ivaRate?: string

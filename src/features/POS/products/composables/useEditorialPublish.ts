@@ -12,6 +12,8 @@ export interface EditorialPublishOptions {
   productId: MaybeRefOrGetter<string>
   /** Asks «Confirmo que revisé la información de cuidado.»; only called for the Cuidado family. */
   confirmCare: () => Promise<boolean>
+  /** PRODUCTOS-04: asks before publishing any other family (Cuidado already asks with confirmCare). */
+  confirmPublish?: () => Promise<boolean>
   notify: (title: string) => void
   api?: MaybeRefOrGetter<typeof editorialContractApi>
 }
@@ -149,6 +151,7 @@ export function useEditorialPublish(editor: ReturnType<typeof useEditorialEditor
     if (!canPublish.value) return false
     const care = lifecycle.authoritative.value?.draft?.document.familyCode === 'care'
     if (care && !(await options.confirmCare())) return false
+    if (!care && options.confirmPublish && !(await options.confirmPublish())) return false
     // The answer may come after the state changed.
     if (!canPublish.value) return false
     return attempt(care ? 'review-v1' : null, true)

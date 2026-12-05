@@ -12,6 +12,8 @@ import ProductsView from '../ProductsView.vue'
 import type { Product } from '../../interfaces/product.types'
 
 const push = vi.fn()
+const replace = vi.fn()
+const currentRoute = { value: { query: {} as Record<string, string> } }
 const invalidateQueries = vi.fn()
 const refetchQueries = vi.fn()
 
@@ -89,7 +91,7 @@ const mocks = vi.hoisted(() => {
 })
 
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push }),
+  useRouter: () => ({ push, replace, currentRoute }),
 }))
 
 vi.mock('@tanstack/vue-query', () => ({
@@ -168,6 +170,8 @@ function mountView() {
 describe('ProductsView - type filter PRODUCT/SERVICE/todos', () => {
   beforeEach(() => {
     push.mockReset()
+    replace.mockReset()
+    currentRoute.value = { query: {} }
     invalidateQueries.mockReset()
     refetchQueries.mockReset()
     mocks.getPaginated.mockClear()
@@ -185,6 +189,31 @@ describe('ProductsView - type filter PRODUCT/SERVICE/todos', () => {
     // The queryFn ref is invoked synchronously by useServerTable's first
     // useQuery call; the mock captures it via mocks.getLastFilterType.
     expect(mocks.getLastFilterType()).toBeNull()
+  })
+
+  // PRODUCTOS-14: the type filter survives a reload, like the search (?q=).
+  it('reads the type from the URL', () => {
+    currentRoute.value = { query: { sort: 'name:asc', type: 'SERVICE' } }
+    const vm = mountView().vm as unknown as { filterType: string }
+    expect(vm.filterType).toBe('SERVICE')
+  })
+
+  it('ignores an unknown type in the URL', () => {
+    currentRoute.value = { query: { type: 'OTRO' } }
+    const vm = mountView().vm as unknown as { filterType: string }
+    expect(vm.filterType).toBe('ALL')
+  })
+
+  it('writes the chosen type to the URL, keeping the other params, and removes it for «Todos»', async () => {
+    currentRoute.value = { query: { sort: 'name:asc' } }
+    const vm = mountView().vm as unknown as { filterType: string }
+    vm.filterType = 'SERVICE'
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(replace).toHaveBeenLastCalledWith({ query: { sort: 'name:asc', type: 'SERVICE' } })
+    currentRoute.value = { query: { sort: 'name:asc', type: 'SERVICE' } }
+    vm.filterType = 'ALL'
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(replace).toHaveBeenLastCalledWith({ query: { sort: 'name:asc' } })
   })
 
   it('updates row data carries type field for both PRODUCT and SERVICE rows', () => {

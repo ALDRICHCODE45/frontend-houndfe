@@ -149,6 +149,7 @@ function mapProductDetail(item: ProductBackendResponse): ProductDetail {
     description: item.description ?? null,
     location: item.location ?? null,
     satKey: item.satKey ?? null,
+    satKeyDescription: item.satKeyDescription ?? null,
     unit: item.unit ?? 'UNIDAD',
     ivaRate: item.ivaRate ?? 'IVA_16',
     iepsRate: item.iepsRate ?? 'NO_APLICA',
@@ -355,14 +356,16 @@ export const productApi = {
    *   set (the server already filtered).
    */
   async getPaginated(params: ProductTableParams): Promise<PaginatedResponse<Product>> {
+    // PRODUCTOS-11 (client part): trimmed, single-spaced; a blank text is no search.
+    const search = (params.globalFilter ?? '').trim().replace(/\s+/g, ' ')
     const { data } = await http.get<ProductBackendListResponse | ProductBackendResponse[]>(
       '/products',
       {
         params: {
-          ...(params.globalFilter
+          ...(search
             ? {
-                search: params.globalFilter,
-                q: params.globalFilter,
+                search,
+                q: search,
               }
             : {}),
           // type only when explicitly set; missing means both PRODUCT+SERVICE

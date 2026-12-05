@@ -286,7 +286,7 @@ function onSubmit(event: FormSubmitEvent<ProductFormValues>) {
             <UInput v-model="state.location" class="w-full" placeholder="Opcional" />
           </UFormField>
 
-          <UFormField label="SAT Key" name="satKey" :error="errors.satKey">
+          <UFormField label="Clave SAT" name="satKey" :error="errors.satKey">
             <SatKeySelect v-model="state.satKey" :error="errors.satKey" />
           </UFormField>
         </div>

@@ -119,3 +119,18 @@ describe('exact editorial access and application routing', () => {
     expect(router.currentRoute.value.path).toBe('/select-tenant')
   })
 })
+
+// D4 (owner, PRODUCTOS-13): the manager edits and publishes the store sheets. Access follows the
+// grants alone (S4: never the role name): the three editorial grants are enough, no super admin.
+describe('D4 — editorial access is the grants, never the role', () => {
+  it('a member with read, update and publish of ProductEditorialDraft reads, writes and publishes', async () => {
+    const { canPublishEditorial } = await import('../editorial-access')
+    const codes = ['read:ProductEditorialDraft', 'update:ProductEditorialDraft', 'publish:ProductEditorialDraft']
+    expect([canReadEditorial(codes), canWriteEditorial(codes), canPublishEditorial(codes)]).toEqual([true, true, true])
+  })
+
+  it('publishing without reading is not enough', async () => {
+    const { canPublishEditorial } = await import('../editorial-access')
+    expect(canPublishEditorial(['publish:ProductEditorialDraft'])).toBe(false)
+  })
+})

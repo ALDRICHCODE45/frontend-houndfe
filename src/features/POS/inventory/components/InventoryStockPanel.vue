@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import AppDataTable from '@/core/shared/components/DataTable/AppDataTable.vue'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
@@ -65,6 +66,12 @@ const dialogOpen = computed({
   get: () => target.value !== null,
   set: (value) => { if (!value) selected.value = null },
 })
+
+// PRODUCTOS-10: a sale row of the kardex opens its sale.
+const router = useRouter()
+function openSale(saleId: string) {
+  void router?.push(`/pos/ventas/${saleId}`)
+}
 
 function onApplied(result: AdjustmentResult) {
   apply(result.stock)
@@ -172,7 +179,7 @@ function reload() {
           v-model:filter="kardexFilter" :bucket="bucket" :untracked="untracked" :items="movements.items.value" :loading="movements.isLoading.value"
           :fetching="movements.isFetching.value" :error="kardexError" :has-more="movements.hasMore.value"
           :loading-more="movements.isFetchingMore.value" :load-more-error="movements.loadMoreError.value" :filters="filters"
-          @load-more="movements.loadMore" @refresh="movements.refresh"
+          @load-more="movements.loadMore" @refresh="movements.refresh" @open-sale="openSale"
         />
       </div>
       <StockAdjustmentDialog

@@ -21,7 +21,7 @@ const props = defineProps<{
   /** The name of the product-level bucket (`Sin lote` next to lots, `Existencias` for a plain product). */
   untracked?: string
 }>()
-const emit = defineEmits<{ 'load-more': []; refresh: [] }>()
+const emit = defineEmits<{ 'load-more': []; refresh: []; 'open-sale': [saleId: string] }>()
 const filter = defineModel<{ kind: 'lot' | 'variant'; id: string } | null>('filter', { default: null })
 
 const expanded = ref<ReadonlySet<string>>(new Set())
@@ -46,13 +46,16 @@ const emptyState = { title: 'Aún no hay movimientos', description: 'Cada cambio
 const filtered = computed(() => filter.value !== null)
 const right = { class: { th: 'text-right kardex-num', td: 'text-right kardex-num' } }
 const text = { class: { th: 'kardex-text', td: 'kardex-text' } }
+// PRODUCTOS-10: a plain product has one bucket, itself: no column repeats its name, and the
+// bucket balance would only repeat the product total, which then reads «Existencias».
+const plain = computed(() => props.bucket === 'product')
 const columns = computed<TableColumn<KardexRow, unknown>[]>(() => [
   { id: 'movement', header: 'Movimiento', enableSorting: false },
   { id: 'createdAt', header: 'Fecha', enableSorting: false, meta: text },
-  { id: 'location', header: copy.value.heading, enableSorting: false, meta: text },
+  ...(plain.value ? [] : [{ id: 'location', header: copy.value.heading, enableSorting: false, meta: text }]),
   { id: 'delta', header: 'Cambio', enableSorting: false, meta: right },
-  { id: 'balance', header: 'Saldo', enableSorting: false, meta: right },
-  { id: 'total', header: 'Total', enableSorting: false, meta: right },
+  ...(plain.value ? [] : [{ id: 'balance', header: 'Saldo', enableSorting: false, meta: right }]),
+  { id: 'total', header: plain.value ? 'Existencias' : 'Total', enableSorting: false, meta: right },
 ])
 // Column layout saved per user in this browser, one for every kardex (never per product).
 const layout = useTablePreferences({
@@ -101,6 +104,10 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
           </button>
           <span v-else class="hf-row-primary">{{ row.original.kind === 'child' ? '' : row.original.typeLabel }}</span>
           <span v-if="row.original.detail" class="hf-row-secondary">{{ row.original.detail }}</span>
+          <button
+            v-if="row.original.saleId" type="button" data-testid="kardex-sale" class="kardex-sale"
+            @click="emit('open-sale', row.original.saleId)"
+          >Ver venta</button>
         </div>
       </template>
       <template #createdAt-cell="{ row }">
@@ -129,9 +136,14 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
             <span class="hf-figure kardex-card-delta">{{ signed(row.delta) }}</span>
           </div>
           <span v-if="row.detail" class="hf-row-secondary">{{ row.detail }}</span>
-          <span v-if="row.kind !== 'child'" class="hf-row-secondary">{{ row.location }}</span>
+          <span v-if="row.kind !== 'child' && !plain" class="hf-row-secondary">{{ row.location }}</span>
+          <button
+            v-if="row.saleId" type="button" data-testid="kardex-sale" class="kardex-sale"
+            @click="emit('open-sale', row.saleId)"
+          >Ver venta</button>
           <div class="kardex-card-footer">
-            <span class="hf-figure">Saldo {{ row.balanceAfter === null ? '—' : number(row.balanceAfter) }} · Total {{ number(row.productBalanceAfter) }}</span>
+            <span v-if="plain" class="hf-figure">Existencias {{ number(row.productBalanceAfter) }}</span>
+            <span v-else class="hf-figure">Saldo {{ row.balanceAfter === null ? '—' : number(row.balanceAfter) }} · Total {{ number(row.productBalanceAfter) }}</span>
             <span>{{ formatShortDateTime(row.createdAt) }} · {{ row.actor }}</span>
           </div>
         </article>
@@ -149,6 +161,8 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
 </template>
 
 <style scoped>
+.kardex-sale { justify-self: start; min-height: 24px; padding: 0; border: 0; background: none; color: var(--hf-action); font-size: 13px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.kardex-sale:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; border-radius: 2px; }
 .kardex { display: grid; gap: 12px; min-width: 0; }
 .kardex-filters { display: flex; flex-wrap: wrap; gap: 8px; }
 .kardex-chip { min-height: 32px; padding: 0 12px; border: 1px solid var(--hf-border); border-radius: 999px; background: var(--hf-surface); color: var(--hf-ink); font-size: 13px; font-weight: 500; cursor: pointer; }

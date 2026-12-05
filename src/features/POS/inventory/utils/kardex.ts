@@ -44,6 +44,8 @@ export interface KardexRow {
   productBalanceAfter: number
   actor: string
   parts: number
+  /** PRODUCTOS-10: the sale behind a sale or cancellation row (never printed; the folio is blocked on backend). */
+  saleId: string | null
 }
 
 function rowOf(movement: StockMovement, kind: KardexRow['kind'], key: string, untracked?: string): KardexRow {
@@ -52,6 +54,8 @@ function rowOf(movement: StockMovement, kind: KardexRow['kind'], key: string, un
     location: movementLocation(movement, untracked), detail: movementDetail(movement), delta: movement.delta,
     balanceAfter: movement.balanceAfter, productBalanceAfter: movement.productBalanceAfter,
     actor: actorOf(movement), parts: 1,
+    saleId: kind !== 'child' && movement.group?.type === 'SALE' && (movement.type === 'SALE' || movement.type === 'SALE_CANCELLATION')
+      ? movement.group.id : null,
   }
 }
 const sameOperation = (a: StockMovement, b: StockMovement) =>

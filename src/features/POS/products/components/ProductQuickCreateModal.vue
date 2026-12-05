@@ -10,9 +10,11 @@
  *   schema       — zod schema of `{ name }`
  *   error        — server error shown under the field
  *   pending      — the create request is running
+ *   existingName — PRODUCTOS-20: the name already exists; offers «Usar «X»» instead
  *
  * Models:  open, name
- * Events:  submit(name) — the form validated; cancel — the user dismissed it
+ * Events:  submit(name) — the form validated; cancel — the user dismissed it;
+ *          use-existing — the user picks the existing entry
  */
 import { reactive } from 'vue'
 import type { FormSubmitEvent } from '@nuxt/ui'
@@ -27,11 +29,13 @@ defineProps<{
   error?: string
   pending?: boolean
   submitLabel?: string
+  existingName?: string
 }>()
 
 const emit = defineEmits<{
   submit: [name: string]
   cancel: []
+  'use-existing': []
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
@@ -60,7 +64,17 @@ function onSubmit(event: FormSubmitEvent<{ name: string }>) {
           <UInput v-model="state.name" :placeholder="placeholder" :disabled="pending" />
         </UFormField>
 
-        <p v-if="error" class="text-sm text-error">{{ error }}</p>
+        <div v-if="error" class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p class="text-sm text-error">{{ error }}</p>
+          <UButton
+            v-if="existingName"
+            type="button"
+            variant="link"
+            class="min-h-11 px-0 text-(--hf-action)"
+            :label="`Usar «${existingName}»`"
+            @click="emit('use-existing')"
+          />
+        </div>
       </UForm>
     </template>
 

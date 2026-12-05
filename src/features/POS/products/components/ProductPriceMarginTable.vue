@@ -14,6 +14,7 @@ import '../styles/products-plain-table.css'
 import InlinePriceInput from './InlinePriceInput.vue'
 import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActionsMenu.vue'
 import ProductMarginFigure from './ProductMarginFigure.vue'
+import type { MarginTaxes } from '../utils/productMargin'
 
 export interface ProductPriceRow {
   id: string
@@ -23,11 +24,15 @@ export interface ProductPriceRow {
   removable: boolean
 }
 
-defineProps<{
+withDefaults(defineProps<{
   rows: ProductPriceRow[]
-  /** Purchase cost used for the margin; 0 when unknown. */
+  /** Net purchase cost used for the margin; 0 when unknown. */
   costCents: number
-}>()
+  /** Taxes of the product: margin and gain are computed without IVA (D7). */
+  taxes?: MarginTaxes
+  /** D3: margin and gain show only to who may see the cost. */
+  showMargin?: boolean
+}>(), { taxes: undefined, showMargin: true })
 
 const emit = defineEmits<{
   'update-price': [id: string, cents: number]
@@ -54,8 +59,14 @@ function actionsFor(row: ProductPriceRow): RowAction[] {
             Precio de venta
             <span class="block text-xs font-normal text-muted">Con impuestos</span>
           </th>
-          <th class="px-4 py-3 text-right font-semibold">Margen</th>
-          <th class="px-4 py-3 text-right font-semibold">Ganancia</th>
+          <th v-if="showMargin" class="px-4 py-3 text-right font-semibold">
+            Margen
+            <span class="block text-xs font-normal text-muted">Sin IVA</span>
+          </th>
+          <th v-if="showMargin" class="px-4 py-3 text-right font-semibold">
+            Ganancia
+            <span class="block text-xs font-normal text-muted">Sin IVA</span>
+          </th>
           <th class="w-16 px-4 py-3"><span class="sr-only">Acciones</span></th>
         </tr>
       </thead>
@@ -70,11 +81,11 @@ function actionsFor(row: ProductPriceRow): RowAction[] {
               @commit="emit('update-price', row.id, $event)"
             />
           </td>
-          <td class="px-4 py-3 text-right" data-area="margin" data-label="Margen">
-            <ProductMarginFigure :price-cents="row.priceCents" :cost-cents="costCents" kind="percent" />
+          <td v-if="showMargin" class="px-4 py-3 text-right" data-area="margin" data-label="Margen">
+            <ProductMarginFigure :price-cents="row.priceCents" :cost-cents="costCents" :taxes="taxes" kind="percent" />
           </td>
-          <td class="px-4 py-3 text-right" data-area="gain" data-label="Ganancia">
-            <ProductMarginFigure :price-cents="row.priceCents" :cost-cents="costCents" kind="gain" />
+          <td v-if="showMargin" class="px-4 py-3 text-right" data-area="gain" data-label="Ganancia">
+            <ProductMarginFigure :price-cents="row.priceCents" :cost-cents="costCents" :taxes="taxes" kind="gain" />
           </td>
           <td class="px-4 py-3 text-right" data-area="actions">
             <RowActionsMenu
