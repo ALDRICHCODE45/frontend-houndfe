@@ -33,6 +33,8 @@ describe('shippingOriginForm — draft and body (handoff §6)', () => {
       defaultSatProductCode: '',
       defaultSatUnitCode: '',
       defaultSkydropxPackageType: '',
+      latitude: null,
+      longitude: null,
     })
   })
 
@@ -47,6 +49,49 @@ describe('shippingOriginForm — draft and body (handoff §6)', () => {
       postalCode: '03100',
       contactPhone: '5512345678',
     })
+  })
+})
+
+// Audit S3 (branch pin): latitude/longitude go as a pair; omitted keeps the pin, both null clears it.
+describe('shippingOriginForm — map pin (S3)', () => {
+  const pinned = { ...origin, latitude: 19.374212, longitude: -99.177801 }
+
+  it('the draft carries the saved pin, or null when there is none', () => {
+    expect(originToDraft(pinned)).toMatchObject({ latitude: 19.374212, longitude: -99.177801 })
+    expect(originToDraft(origin)).toMatchObject({ latitude: null, longitude: null })
+  })
+
+  it('an untouched pin is omitted so the backend keeps it', () => {
+    const initial = originToDraft(pinned)
+    const body = draftToOriginBody({ ...initial, state: 'CDMX' }, initial)
+    expect(body).not.toHaveProperty('latitude')
+    expect(body).not.toHaveProperty('longitude')
+  })
+
+  it('a new or moved pin sends both coordinates', () => {
+    const initial = originToDraft(origin)
+    expect(draftToOriginBody({ ...initial, latitude: 19.43, longitude: -99.13 }, initial)).toMatchObject({
+      latitude: 19.43,
+      longitude: -99.13,
+    })
+  })
+
+  it('a removed pin sends both as null', () => {
+    const initial = originToDraft(pinned)
+    expect(draftToOriginBody({ ...initial, latitude: null, longitude: null }, initial)).toMatchObject({
+      latitude: null,
+      longitude: null,
+    })
+  })
+
+  it('a backend 400 on latitude or longitude lands on the location field in Spanish', () => {
+    const err = {
+      response: {
+        status: 400,
+        data: { statusCode: 400, message: [{ property: 'latitude', children: [], constraints: { max: 'latitude must not be greater than 90' } }] },
+      },
+    }
+    expect(mapOriginError(err).fields.location).toBe('Revisa el pin del mapa: vuelve a ponerlo y guarda.')
   })
 })
 

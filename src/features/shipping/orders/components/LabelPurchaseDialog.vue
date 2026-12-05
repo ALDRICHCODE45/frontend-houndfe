@@ -129,7 +129,27 @@ const packageType = ref('')
 const cartaPorteTouched = ref(false)
 const commoditySearch = ref('')
 const commodity = ref<InsuranceCommodity | null>(null)
-const beneficiary = ref<InsuranceBeneficiary>('sender')
+/**
+ * Audit ENVIOS-03: «Tienda (remitente)» needs the origin RFC (`422 INSURANCE_RFC_REQUIRED`). It is
+ * preselected only when the origin has one; without it nothing is preselected and choosing it blocks
+ * the purchase with a way to capture the RFC. An unreadable origin keeps the old default.
+ */
+const beneficiary = ref<InsuranceBeneficiary | null>('sender')
+const beneficiaryTouched = ref(false)
+const originRfcMissing = computed(() => {
+  const response = originQuery.data.value
+  if (!response) return false
+  const rfc = response.configured ? response.origin?.rfc : null
+  return !rfc?.trim()
+})
+function defaultBeneficiary() {
+  if (!beneficiaryTouched.value) beneficiary.value = originRfcMissing.value ? null : 'sender'
+}
+function chooseBeneficiary(option: InsuranceBeneficiary) {
+  beneficiaryTouched.value = true
+  beneficiary.value = option
+}
+const senderRfcBlocked = computed(() => beneficiary.value === 'sender' && originRfcMissing.value)
 
 /** T9 (handoff 37 §10): the Carta Porte catalogs need read:Shipment; without it, free text. */
 const catalogsEnabled = computed(() => props.open && permissions.canReadShipment.value)
@@ -139,6 +159,12 @@ const { query: commoditiesQuery } = useInsuranceCommodities(debouncedSearch, () 
 const commodityResults = computed(() =>
   (commoditiesQuery.data.value ?? []).slice(0, 8).map((row) => ({ id: row.id, description: row.description, category: row.category ?? null })),
 )
+/** Audit ENVIOS-11: an answered search with no rows says so (the catalog only matches its own words). */
+const commodityEmptyFor = computed(() => {
+  const term = debouncedSearch.value.trim()
+  if (term.length < COMMODITY_MIN_QUERY || commoditiesQuery.isFetching?.value || commoditiesQuery.isError?.value) return null
+  return commoditiesQuery.data.value && commoditiesQuery.data.value.length === 0 ? term : null
+})
 
 type Phase = 'form' | 'cost' | 'done' | 'unknown'
 const phase = ref<Phase>('form')
@@ -178,7 +204,8 @@ function reset() {
   cartaPorteTouched.value = false
   commoditySearch.value = ''
   commodity.value = null
-  beneficiary.value = 'sender'
+  beneficiaryTouched.value = false
+  defaultBeneficiary()
   pickInitialFormat()
   prefillCartaPorte()
 }
@@ -191,6 +218,7 @@ watch(
   { immediate: true },
 )
 watch(() => originQuery.data.value, prefillCartaPorte)
+watch(originRfcMissing, defaultBeneficiary)
 watch(formats, (list) => {
   if (!list.includes(format.value) && !locked.value) pickInitialFormat()
 })
@@ -217,7 +245,18 @@ const cartaPorteError = computed(() => {
   return null
 })
 
-const insuranceReady = computed(() => !needsInsuranceData.value || commodity.value !== null)
+/** Audit ENVIOS-22: only claim a prefill when the origin actually has a default. */
+const cartaPorteDefaultsNote = computed(() => {
+  const origin = originQuery.data.value?.origin
+  const hasDefaults = !!(origin?.defaultSatProductCode || origin?.defaultSatUnitCode || (isSkydropx.value && origin?.defaultSkydropxPackageType))
+  return hasDefaults
+    ? 'Prellenado con los valores por defecto del origen.'
+    : 'El origen no tiene claves por defecto: escríbelas aquí o configúralas en Envíos → Origen para no repetirlas.'
+})
+
+const insuranceReady = computed(
+  () => !needsInsuranceData.value || (commodity.value !== null && beneficiary.value !== null && !senderRfcBlocked.value),
+)
 /** After a definite error: «Reintentar» (new attempt), or stop (server setup, retry cannot help). */
 const retryOffer = computed(() => (errorCode.value && !purchaser.uncertain.value ? purchaseRetryOffer(errorCode.value) : null))
 const canSubmit = computed(
@@ -241,7 +280,7 @@ function payload(): PurchaseLabelPayload {
   if (unit) cartaPorte.satUnitCode = unit
   if (isSkydropx.value && pkg) cartaPorte.packageType = pkg
   if (Object.keys(cartaPorte).length > 0) body.cartaPorte = cartaPorte
-  if (needsInsuranceData.value && commodity.value) {
+  if (needsInsuranceData.value && commodity.value && beneficiary.value) {
     body.insurance = {
       commodityId: commodity.value.id,
       commodityDescription: commodity.value.description,
@@ -519,7 +558,7 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
                 />
               </UFormField>
             </div>
-            <p class="text-xs text-(--hf-muted)">Prellenado con los valores por defecto del origen.</p>
+            <p class="text-xs text-(--hf-muted)" data-testid="carta-porte-defaults-note">{{ cartaPorteDefaultsNote }}</p>
             <p v-if="cartaPorteError" class="text-xs font-semibold text-(--hf-danger)" data-testid="carta-porte-error">{{ cartaPorteError }}</p>
           </fieldset>
 
@@ -535,7 +574,7 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
               </UButton>
             </div>
             <template v-else>
-              <UFormField label="Tipo de mercancía" name="insurance-commodity" :help="`Escribe al menos ${COMMODITY_MIN_QUERY} letras (por ejemplo «perro»).`">
+              <UFormField label="Tipo de mercancía" name="insurance-commodity" :help="`Escribe al menos ${COMMODITY_MIN_QUERY} letras (por ejemplo «animales» o «alimento»).`">
                 <UInput
                   v-model="commoditySearch"
                   class="w-full"
@@ -561,6 +600,9 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
                   </button>
                 </li>
               </ul>
+              <p v-if="commodityEmptyFor" class="text-xs text-(--hf-muted)" data-testid="insurance-commodity-empty" role="status">
+                Sin resultados para «{{ commodityEmptyFor }}». El catálogo de Envíos Perros usa sus propios nombres: prueba con «animales» o «alimento».
+              </p>
               <p v-if="commodityError" class="text-xs font-semibold text-(--hf-danger)">{{ commodityError }}</p>
             </template>
 
@@ -575,11 +617,29 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
                 :data-selected="beneficiary === option ? 'true' : undefined"
                 :disabled="locked"
                 :data-testid="`insurance-beneficiary-${option}`"
-                @click="beneficiary = option"
+                @click="chooseBeneficiary(option)"
               >
                 <span class="font-semibold">{{ option === 'sender' ? 'Tienda (remitente)' : 'Cliente (destinatario)' }}</span>
-                <span class="text-xs text-(--hf-muted)">{{ option === 'sender' ? 'Usa el RFC del origen' : 'Usa el RFC del cliente' }}</span>
+                <span class="text-xs text-(--hf-muted)">{{ option === 'sender' ? (originRfcMissing ? 'La tienda no tiene RFC' : 'Usa el RFC del origen') : 'Usa el RFC del cliente' }}</span>
               </button>
+            </div>
+            <p v-if="beneficiary === null" class="text-xs text-(--hf-muted)" data-testid="insurance-beneficiary-hint">
+              Elige a nombre de quién va la póliza; necesita su RFC.
+            </p>
+            <div v-if="senderRfcBlocked" class="flex flex-wrap items-center gap-2" role="alert">
+              <p class="text-xs font-semibold text-(--hf-danger)" data-testid="insurance-rfc-missing">
+                El seguro a nombre de la tienda necesita el RFC de la tienda. Captúralo en Envíos → Origen o elige «Cliente» si el cliente tiene RFC.
+              </p>
+              <UButton
+                v-if="router && permissions.canEditShippingOrigin?.value === true"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                data-testid="insurance-rfc-fix-origin"
+                @click="fixOrigin"
+              >
+                Capturar RFC de la tienda
+              </UButton>
             </div>
           </fieldset>
 

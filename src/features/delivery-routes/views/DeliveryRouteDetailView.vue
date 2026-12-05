@@ -33,6 +33,7 @@
 import { computed, ref } from 'vue'
 import { useNow } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
+import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
@@ -72,7 +73,8 @@ const router = useRouter()
 const routeId = computed(() => String(route.params.id ?? ''))
 
 // Single discriminator call (REFACTOR target — S6a spec pin).
-const { isManager, isDriver, canUpdate, canDelete } = useDeliveryRouteRole()
+const { isManager, isDriver, canUpdate, canDelete, canCreate } = useDeliveryRouteRole()
+const authStore = useAuthStore()
 
 const {
   data: routeData,
@@ -104,6 +106,7 @@ async function handleRefresh(): Promise<void> {
 }
 
 async function handleCheckIn(stopId: string): Promise<void> {
+  if (isForeignDriverRoute.value) return
   try { await checkInStop({ id: routeId.value, stopId }) } catch { /* composable owns the error toast */ }
 }
 function handleBack(): void { void router.push('/pos/rutas-de-entrega') }
@@ -126,8 +129,23 @@ const notFoundCode = computed<string | null>(() => {
   // §11). Any OTHER error (5xx, network, unknown) falls through to the generic
   // error block below — it is NOT a not-found state.
   if (status === 403 && isDriver.value) return 'ENTITY_NOT_FOUND'
+  // Audit ENVIOS-25: a malformed id (`/pos/rutas-de-entrega/0`) answers 400 — a missing route.
+  if (status === 400) return 'ENTITY_NOT_FOUND'
   return null
 })
+
+/**
+ * Audit ENVIOS-01 (Crítico): a driver only opens and acts on the routes assigned to them. The
+ * backend must enforce it (detail + check-in answer 403/404 for someone else's route); until it
+ * does, a loaded route whose driver is not the signed-in user renders the same «Ruta no
+ * encontrada» state as a driver 403 — no addresses, no «Marcar entregada».
+ */
+const isForeignDriverRoute = computed<boolean>(() => {
+  if (!isDriver.value || !routeData.value || routeData.value.id !== routeId.value) return false
+  const userId = authStore.user?.id
+  return !userId || routeData.value.driver?.id !== userId
+})
+const showNotFound = computed<boolean>(() => notFoundCode.value !== null || isForeignDriverRoute.value)
 
 // ─── Mutations (S4c + S5a + S5b + S7 verify remediation) ──────────────────────
 const { mutateAsync: updateRoute, isPending: updateIsPending } = useUpdateDeliveryRoute()
@@ -201,15 +219,32 @@ const appendSelectedSaleId = computed<string | null>(() =>
   appendSelectedSaleIds.value.length > 0 ? appendSelectedSaleIds.value[0]! : null,
 )
 
+/**
+ * Audit ENVIOS-14: the authoritative eligible-sales list (only own-route sales with an address,
+ * reserved ones marked, this route's stops flagged) needs read:Sale + create:DeliveryRoute; without
+ * them the legacy list stays.
+ */
+const appendSource = computed<'create' | 'append'>(() =>
+  canCreate.value && authStore.userCan('read', 'Sale') ? 'create' : 'append',
+)
+const appendError = ref<string | null>(null)
+
 function onAppendSalePicked(next: string[]): void {
   // Keep only the first selection — the append mutation accepts a single
   // saleId and would 422 on a multi-id payload.
   appendSelectedSaleIds.value = next.slice(0, 1)
+  appendError.value = null
 }
 
 async function onAppend(): Promise<void> {
   const saleId = appendSelectedSaleId.value
   if (!saleId) return
+  // ENVIOS-14: the backend answers «ya pertenece a otra ruta activa» for a sale of THIS route.
+  if (routeData.value?.stops.some((stop) => stop.saleId === saleId)) {
+    appendError.value = DELIVERY_ROUTE_COPY.eligibleSales.alreadyInThisRoute
+    return
+  }
+  appendError.value = null
   try {
     await appendStop({ id: routeId.value, payload: { saleId } })
     // Reset the selector on success so the user can immediately pick another
@@ -366,7 +401,7 @@ defineExpose({
        Evaluated FIRST: a real driver whose detail fetch returns 403 must land
        here, NOT in the driver placeholder (no presence leak; design §7.2, §11). -->
   <div
-    v-if="notFoundCode"
+    v-if="showNotFound"
     data-testid="detail-not-found"
     class="hf-theme hf-ui delivery-routes-visual px-4 py-16"
   >
@@ -726,10 +761,12 @@ defineExpose({
               <h2 class="route-section-title">{{ DELIVERY_ROUTE_COPY.actions.appendStop }}</h2>
               <EligibleSalesPicker
                 :model-value="appendSelectedSaleIds"
-                source="append"
+                :source="appendSource"
+                :context-route-id="routeId"
                 data-testid="detail-append-sales-picker"
                 @update:selected="onAppendSalePicked"
               />
+              <p v-if="appendError" class="text-sm text-error" role="alert" data-testid="detail-append-error">{{ appendError }}</p>
               <div class="flex justify-end">
                 <UButton
                   color="neutral"

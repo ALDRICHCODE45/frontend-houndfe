@@ -112,7 +112,8 @@ const TransferDeliveryRouteStopResponseSchema = z.object({
 export const CreateDeliveryRouteSchema = z
   .object({
     saleIds: z.array(UuidSchema).min(1, 'Selecciona al menos una venta'),
-    driverUserId: UuidSchema,
+    // Audit ENVIOS-12: never the zod default «Invalid uuid» under «Repartidor».
+    driverUserId: z.string({ message: 'Selecciona un repartidor' }).uuid('Selecciona un repartidor'),
     notes: z.string().trim().max(280, 'Máximo 280 caracteres').optional(),
   })
   .strict()

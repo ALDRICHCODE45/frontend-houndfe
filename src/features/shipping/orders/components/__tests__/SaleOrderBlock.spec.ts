@@ -216,7 +216,8 @@ describe('SaleOrderBlock — carrier', () => {
     expect(charges).toContain('$45.00')
     expect(charges).toContain('cobrado al cliente')
     expect(charges).toContain('Ajuste')
-    expect(charges).toContain('$101.80')
+    // ENVIOS-09: the adjustment shows the shipping part; the insurance charged on top is named apart.
+    expect(charges).toContain('Envío $56.80 → $35.00 (+ $45.00 de seguro)')
     expect(charges).toContain('Cliente frecuente')
     expect(charges).toContain('Gerente Laura')
     expect(charges).toContain('Cobrado al cliente por envío')
@@ -291,8 +292,39 @@ describe('SaleOrderBlock — apoyo de envío', () => {
     const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipping: { ...carrierOrder.shipping, adjustments } }) })
     const rows = wrapper.findAll('[data-testid="order-adjustment"]')
     expect(rows[0]!.text()).toContain('Ajuste del cobro · Envío gratis')
-    expect(rows[0]!.text()).toContain('$101.80 → $45.00')
+    expect(rows[0]!.text()).toContain('Envío $56.80 → $0.00 (+ $45.00 de seguro)')
     expect(rows[1]!.text()).toContain('Ajuste del cobro · 50 % de apoyo')
+  })
+})
+
+// Audit ENVIOS-09: with a manager adjustment the policy apoyo was shown as if it were the one applied,
+// and the total row hid that it includes the insurance.
+describe('SaleOrderBlock — applied apoyo after an adjustment (ENVIOS-09)', () => {
+  it('shows the apoyo actually given (cost − shipping charged) and marks the policy one as replaced', () => {
+    const wrapper = mountBlock({ sale: sale(carrierOrder) })
+    const charges = wrapper.get('[data-testid="order-charges"]')
+    // cost 176.80 − shipping charged (80.00 − 45.00 insurance) = 141.80
+    expect(charges.get('[data-testid="support-applied"]').text()).toContain('Apoyo aplicado')
+    expect(charges.get('[data-testid="support-applied"]').text()).toContain('−$141.80')
+    expect(charges.text()).toContain('según la política')
+    expect(charges.text()).toContain('Cobrado al cliente por envío y seguro')
+  })
+
+  it('without an adjustment there is no «Apoyo aplicado» row: the policy apoyo is the applied one', () => {
+    const wrapper = mountBlock({ sale: sale({ ...carrierOrder, shipping: { ...carrierOrder.shipping, chargeCents: 10180, adjustments: [] } }) })
+    const charges = wrapper.get('[data-testid="order-charges"]')
+    expect(charges.find('[data-testid="support-applied"]').exists()).toBe(false)
+    expect(charges.text()).not.toContain('según la política')
+  })
+
+  it('insurance absorbed by the store: the total row says only «envío»', () => {
+    const wrapper = mountBlock({
+      sale: sale({ ...carrierOrder, shipping: { ...carrierOrder.shipping, insuranceChargedToCustomer: false, computedChargeCents: 5680, chargeCents: 3500, adjustments: [] } }),
+    })
+    const charges = wrapper.get('[data-testid="order-charges"]').text()
+    expect(charges).toContain('Cobrado al cliente por envío')
+    expect(charges).not.toContain('envío y seguro')
+    expect(wrapper.get('[data-testid="support-applied"]').text()).toContain('−$141.80')
   })
 })
 

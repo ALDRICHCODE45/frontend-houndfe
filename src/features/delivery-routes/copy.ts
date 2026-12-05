@@ -104,6 +104,8 @@ export const DELIVERY_ROUTE_COPY = {
     reasonOccupiedActive: 'Ya pertenece a otra ruta activa',
     reasonOccupied: 'Ya pertenece a otra ruta',
     reasonInCurrentRoute: 'Ya está en esta ruta',
+    // Audit ENVIOS-14: picking a sale that is already a stop of the route being edited.
+    alreadyInThisRoute: 'Esta venta ya es una parada de esta ruta.',
     reasonMissingAddress: 'Sin dirección de envío',
     reasonDeliveryStatus: 'Estado de entrega no permitido',
     reasonUnavailable: 'No disponible',
@@ -256,6 +258,7 @@ export const DELIVERY_ROUTE_COPY = {
       map: 'Ver en mapa',
       copyAddress: 'Copiar dirección',
       email: 'Correo',
+      call: 'Llamar',
       successMap: 'Mapa abierto',
       successCopy: 'Dirección copiada',
       successEmail: 'Enviando correo',

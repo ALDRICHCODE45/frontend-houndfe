@@ -7,6 +7,13 @@ import ShippingOriginPanel from '../ShippingOriginPanel.vue'
 import { shippingSettingsApi } from '../../api/shippingSettings.api'
 import type { ShippingOrigin } from '../../interfaces/shipping-settings.types'
 import { shippingProvidersApi } from '@/features/shipping/shipping-providers/api/shippingProviders.api'
+import {
+  resetMapProvider,
+  setMapProvider,
+  type CreateMapOptions,
+  type GeoPoint,
+  type MapProvider,
+} from '@/core/shared/maps/map-provider'
 
 vi.mock('../../api/shippingSettings.api', () => ({
   shippingSettingsApi: { getOrigin: vi.fn(), putOrigin: vi.fn() },
@@ -49,8 +56,35 @@ function setup(canUpdate = true, canReadShipment = false) {
 const button = (wrapper: ReturnType<typeof setup>, label: string) =>
   wrapper.findAll('button').find((b) => b.text().trim() === label)
 
-beforeEach(() => vi.resetAllMocks())
+// A fake map vendor: the real AddressMapPicker runs; the test raises the vendor's tap itself.
+let lastMap: { options: CreateMapOptions; marker: GeoPoint | null } | null = null
+const FAKE_MAP: MapProvider = {
+  kind: 'leaflet',
+  createMap(_container, options) {
+    const map = { options, marker: null as GeoPoint | null }
+    lastMap = map
+    return {
+      setMarker: (point) => { map.marker = point },
+      clearMarker: () => { map.marker = null },
+      getMarker: () => map.marker,
+      getPopupText: () => null,
+      isMarkerDraggable: () => options.draggableMarker === true,
+      simulateMarkerDrag: (point) => options.onMarkerDrag?.(point),
+      simulateMapClick: (point) => options.onMapClick?.(point),
+      simulateTileError: () => options.onTileError?.(null),
+      destroy: () => undefined,
+    }
+  },
+  searchPlaces: async () => ({ status: 'ok', results: [] }),
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  lastMap = null
+  setMapProvider(FAKE_MAP)
+})
 afterEach(() => {
+  resetMapProvider()
   dispose.splice(0).forEach((fn) => fn())
   document.body.innerHTML = ''
 })
@@ -323,5 +357,70 @@ describe('ShippingOriginPanel (handoff §6, S6)', () => {
     await button(wrapper, 'Guardar')!.trigger('click')
     await flushPromises()
     expect(vi.mocked(shippingSettingsApi.putOrigin).mock.calls[0]![1]).toMatchObject({ defaultSatProductCode: '10121801' })
+  })
+
+  // Audit S3 (owner production finding): «agregar el selector de mapa en la pestaña “Origen”».
+  describe('branch map pin (S3)', () => {
+    const pinned: ShippingOrigin = { ...origin, latitude: 19.374212, longitude: -99.177801 }
+
+    it('tapping the map and saving sends latitude and longitude together', async () => {
+      vi.mocked(shippingSettingsApi.getOrigin).mockResolvedValue({ configured: true, origin })
+      vi.mocked(shippingSettingsApi.putOrigin).mockResolvedValue({ configured: true, origin: { ...origin, latitude: 19.43, longitude: -99.13 } })
+      const wrapper = setup()
+      await flushPromises()
+      expect(wrapper.find('[data-testid="origin-location"]').exists()).toBe(true)
+      lastMap!.options.onMapClick!({ lat: 19.43, lng: -99.13 })
+      await flushPromises()
+      await button(wrapper, 'Guardar')!.trigger('click')
+      await flushPromises()
+      expect(shippingSettingsApi.putOrigin).toHaveBeenCalledWith('t-1', expect.objectContaining({ latitude: 19.43, longitude: -99.13 }))
+    })
+
+    it('the saved pin shows on the map and «Quitar pin» sends both as null', async () => {
+      vi.mocked(shippingSettingsApi.getOrigin).mockResolvedValue({ configured: true, origin: pinned })
+      vi.mocked(shippingSettingsApi.putOrigin).mockResolvedValue({ configured: true, origin: { ...pinned, latitude: null, longitude: null } })
+      const wrapper = setup()
+      await flushPromises()
+      expect(lastMap!.marker).toEqual({ lat: 19.374212, lng: -99.177801 })
+      await wrapper.get('[data-testid="address-map-clear-pin"]').trigger('click')
+      await button(wrapper, 'Guardar')!.trigger('click')
+      await flushPromises()
+      expect(shippingSettingsApi.putOrigin).toHaveBeenCalledWith('t-1', expect.objectContaining({ latitude: null, longitude: null }))
+    })
+
+    it('an address-only edit keeps the pin by omitting both keys', async () => {
+      vi.mocked(shippingSettingsApi.getOrigin).mockResolvedValue({ configured: true, origin: pinned })
+      vi.mocked(shippingSettingsApi.putOrigin).mockResolvedValue({ configured: true, origin: pinned })
+      const wrapper = setup()
+      await flushPromises()
+      await wrapper.get('input[name="state"]').setValue('CDMX')
+      await button(wrapper, 'Guardar')!.trigger('click')
+      await flushPromises()
+      const body = vi.mocked(shippingSettingsApi.putOrigin).mock.calls[0]![1]
+      expect(body).not.toHaveProperty('latitude')
+      expect(body).not.toHaveProperty('longitude')
+    })
+
+    it('moving only the pin counts as a change, so «Guardar» is available', async () => {
+      vi.mocked(shippingSettingsApi.getOrigin).mockResolvedValue({ configured: true, origin: pinned })
+      vi.mocked(shippingSettingsApi.putOrigin).mockResolvedValue({ configured: true, origin: pinned })
+      const wrapper = setup()
+      await flushPromises()
+      lastMap!.options.onMarkerDrag!({ lat: 19.38, lng: -99.18 })
+      await flushPromises()
+      await button(wrapper, 'Guardar')!.trigger('click')
+      await flushPromises()
+      expect(shippingSettingsApi.putOrigin).toHaveBeenCalledWith('t-1', expect.objectContaining({ latitude: 19.38, longitude: -99.18 }))
+    })
+
+    it('a reader sees the saved pin on a read-only map, without «Quitar pin»', async () => {
+      vi.mocked(shippingSettingsApi.getOrigin).mockResolvedValue({ configured: true, origin: pinned })
+      const wrapper = setup(false)
+      await flushPromises()
+      expect(wrapper.find('[data-testid="origin-location"]').exists()).toBe(true)
+      expect(lastMap!.marker).toEqual({ lat: 19.374212, lng: -99.177801 })
+      expect(lastMap!.options.draggableMarker).toBe(false)
+      expect(wrapper.find('[data-testid="address-map-clear-pin"]').exists()).toBe(false)
+    })
   })
 })

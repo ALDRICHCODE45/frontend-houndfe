@@ -256,6 +256,18 @@ function defaultChannelFor(code: DeliveryRouteDomainErrorCode): DeliveryRouteErr
  * useStartDeliveryRoute, useCancelDeliveryRoute, useAppendDeliveryRouteStop)
  * to keep the error wording + channel routing in ONE place.
  */
+/**
+ * Audit ENVIOS-14: the 422 NOT_ELIGIBLE carries a flat `reason`; `DELIVERY_METHOD_NOT_OWN_ROUTE`
+ * (carrier / store pickup order) gets its own copy instead of the status/address text.
+ */
+export const NOT_OWN_ROUTE_MESSAGE =
+  'La venta no es de reparto propio: los pedidos por paquetería o para recoger en tienda no van en rutas.'
+function notOwnRouteMessage(error: unknown, code: DeliveryRouteDomainErrorCode): string | null {
+  if (code !== 'DELIVERY_ROUTE_STOP_SALE_NOT_ELIGIBLE') return null
+  const reason = (error as { response?: { data?: { reason?: unknown } } })?.response?.data?.reason
+  return reason === 'DELIVERY_METHOD_NOT_OWN_ROUTE' ? NOT_OWN_ROUTE_MESSAGE : null
+}
+
 export function surfaceDeliveryRouteError(
   error: unknown,
   channel: DeliveryRouteErrorChannel,
@@ -270,7 +282,7 @@ export function surfaceDeliveryRouteError(
     // channel doesn't have a collaborator (e.g. channel='inline' but no
     // setInlineError), we fall through to the toast channel.
     const resolvedChannel: DeliveryRouteErrorChannel = channel ?? defaultChannelFor(code)
-    const message = DELIVERY_ROUTE_ERROR_MAP[code]
+    const message = notOwnRouteMessage(error, code) ?? DELIVERY_ROUTE_ERROR_MAP[code]
 
     if (resolvedChannel === 'inline' && surface.setInlineError) {
       surface.setInlineError(message)

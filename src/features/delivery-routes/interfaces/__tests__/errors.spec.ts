@@ -375,3 +375,27 @@ describe('resolveTransferDestinationsErrorMessage (list 403 stays graceful)', ()
     expect(msg.trim().length).toBeGreaterThan(0)
   })
 })
+// Audit ENVIOS-14: a carrier / store-pickup order rejected on add-stop said «no es elegible (debe estar
+// pendiente o enviada y tener dirección)»; the real reason (flat `reason`) is that it is not own route.
+describe('surfaceDeliveryRouteError — DELIVERY_METHOD_NOT_OWN_ROUTE (ENVIOS-14)', () => {
+  it('names the real reason instead of the generic eligibility text', () => {
+    const toasts: Array<{ title: string }> = []
+    const inline: string[] = []
+    surfaceDeliveryRouteError(
+      { response: { data: { error: 'DELIVERY_ROUTE_STOP_SALE_NOT_ELIGIBLE', reason: 'DELIVERY_METHOD_NOT_OWN_ROUTE', deliveryMethod: 'CARRIER' } } },
+      'toast',
+      { addToast: (t) => toasts.push(t), setInlineError: (m) => inline.push(m) },
+    )
+    expect(toasts[0]!.title).toBe('La venta no es de reparto propio: los pedidos por paquetería o para recoger en tienda no van en rutas.')
+  })
+
+  it('keeps the generic text for the historical INELIGIBLE_SALE reason', () => {
+    const toasts: Array<{ title: string }> = []
+    surfaceDeliveryRouteError(
+      { response: { data: { error: 'DELIVERY_ROUTE_STOP_SALE_NOT_ELIGIBLE', reason: 'INELIGIBLE_SALE' } } },
+      'toast',
+      { addToast: (t) => toasts.push(t) },
+    )
+    expect(toasts[0]!.title).toBe(DELIVERY_ROUTE_ERROR_MAP.DELIVERY_ROUTE_STOP_SALE_NOT_ELIGIBLE)
+  })
+})

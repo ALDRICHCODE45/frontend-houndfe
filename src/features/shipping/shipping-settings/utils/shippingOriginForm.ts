@@ -16,7 +16,8 @@ import {
   type ShippingOriginBody,
 } from '../interfaces/shipping-settings.types'
 
-export interface OriginDraft {
+/** The text fields of the origin form (every input is a plain string). */
+export interface OriginTextDraft {
   addressLine1: string
   addressLine2: string
   neighborhood: string
@@ -32,8 +33,18 @@ export interface OriginDraft {
   defaultSkydropxPackageType: string
 }
 
-export type OriginField = keyof OriginDraft
-export type OriginErrors = Partial<Record<OriginField, string>>
+/**
+ * Audit S3: the branch map pin travels with the draft as a pair; `null` both
+ * means «no pin». It is optional and never blocks saving the address.
+ */
+export interface OriginDraft extends OriginTextDraft {
+  latitude: number | null
+  longitude: number | null
+}
+
+export type OriginField = keyof OriginTextDraft
+/** `location` holds a server error on the map pin (latitude/longitude). */
+export type OriginErrors = Partial<Record<OriginField | 'location', string>>
 
 const POSTAL_CODE = /^\d{5}$/
 const PHONE = /^\+?\d{10,15}$/
@@ -101,7 +112,18 @@ export function originToDraft(origin: ShippingOrigin | null): OriginDraft {
     defaultSatProductCode: origin?.defaultSatProductCode ?? '',
     defaultSatUnitCode: origin?.defaultSatUnitCode ?? '',
     defaultSkydropxPackageType: origin?.defaultSkydropxPackageType ?? '',
+    ...originPin(origin),
   }
+}
+
+/** The saved pin as a pair: both finite numbers, or both null. */
+function originPin(origin: ShippingOrigin | null): Pick<OriginDraft, 'latitude' | 'longitude'> {
+  const lat = origin?.latitude
+  const lng = origin?.longitude
+  if (typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng)) {
+    return { latitude: lat, longitude: lng }
+  }
+  return { latitude: null, longitude: null }
 }
 
 function textError(field: OriginField, value: string): string | undefined {
@@ -150,8 +172,18 @@ export function draftToOriginBody(draft: OriginDraft, initial: OriginDraft = ori
     if (next === normalizeExtra(field, initial[field])) continue
     body[field] = next === '' ? null : next
   }
+  // Audit S3: the pin goes only when it changed, always as a pair (moved → both numbers, removed → both null).
+  const pin = draft.latitude !== null && draft.longitude !== null
+    ? { latitude: draft.latitude, longitude: draft.longitude }
+    : { latitude: null, longitude: null }
+  if (pin.latitude !== initial.latitude || pin.longitude !== initial.longitude) {
+    body.latitude = pin.latitude
+    body.longitude = pin.longitude
+  }
   return body
 }
+
+const LOCATION_ERROR = 'Revisa el pin del mapa: vuelve a ponerlo y guarda.'
 
 const SERVER_MESSAGE: Record<OriginField, string> = {
   addressLine1: 'Revisa la calle y el número: de 1 a 200 caracteres.',
@@ -176,6 +208,7 @@ export function mapOriginError(err: unknown): { fields: OriginErrors; message: s
     for (const path of Object.keys(envelope.fieldErrors)) {
       const field = path.split('.')[0] as OriginField
       if (field in SERVER_MESSAGE) fields[field] = SERVER_MESSAGE[field]
+      else if ((field as string) === 'latitude' || (field as string) === 'longitude') fields.location = LOCATION_ERROR
     }
     if (Object.keys(fields).length > 0) return { fields, message: null }
     return { fields, message: 'Revisa los datos del origen.' }

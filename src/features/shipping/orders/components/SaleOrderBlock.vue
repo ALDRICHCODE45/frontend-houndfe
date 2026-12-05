@@ -139,9 +139,35 @@ function adjustmentTitle(row: OrderAdjustment): string {
   const preset = chargePresetLabel(row.preset, row.value)
   return preset ? `Ajuste del cobro · ${preset}` : 'Ajuste del cobro'
 }
+/**
+ * Audit ENVIOS-09: the charge (and each adjustment's before/after) carries the insurance charged to
+ * the customer on top of the shipping (OrderChargeAdjustModal). The block shows them apart so the
+ * numbers add up, and with an adjustment in force it shows the apoyo actually given
+ * (cost − shipping charged) next to the policy one it replaced.
+ */
+const insuranceChargedCents = computed(() =>
+  shipping.value?.insuranceChargedToCustomer === true ? shipping.value.insuranceCostCents ?? 0 : 0,
+)
+const shippingOnly = (cents: number) => Math.max(0, cents - insuranceChargedCents.value)
+const isChargeAdjusted = computed(() => {
+  const s = shipping.value
+  return !!s && s.chargeCents !== null && s.computedChargeCents !== null && s.chargeCents !== s.computedChargeCents
+})
+const appliedSupportCents = computed(() => {
+  const s = shipping.value
+  if (!s || !isChargeAdjusted.value || s.costCents === null || s.chargeCents === null) return null
+  return Math.max(0, s.costCents - shippingOnly(s.chargeCents))
+})
+const chargeTotalLabel = computed(() =>
+  insuranceChargedCents.value > 0 ? 'Cobrado al cliente por envío y seguro' : 'Cobrado al cliente por envío',
+)
+function adjustmentAmounts(row: OrderAdjustment): string {
+  const amounts = `Envío ${formatCentsMXN(shippingOnly(row.previousCents ?? 0))} → ${formatCentsMXN(shippingOnly(row.newCents ?? 0))}`
+  return insuranceChargedCents.value > 0 ? `${amounts} (+ ${formatCentsMXN(insuranceChargedCents.value)} de seguro)` : amounts
+}
 function adjustmentText(row: OrderAdjustment): string {
   // An option change keeps the charge (handoff 37 §2.6): only the reason and who.
-  const parts = row.kind === 'OPTION_CHANGE' ? ['cobro sin cambio'] : [`${formatCentsMXN(row.previousCents ?? 0)} → ${formatCentsMXN(row.newCents ?? 0)}`]
+  const parts = row.kind === 'OPTION_CHANGE' ? ['cobro sin cambio'] : [adjustmentAmounts(row)]
   if (row.reason) parts.push(row.reason)
   if (row.userName) parts.push(row.userName)
   return parts.join(' · ')
@@ -287,7 +313,7 @@ function runAction(key: string) {
         <dd class="text-(--hf-muted)">Sin apoyo</dd>
       </div>
       <div v-else-if="(shipping.creditCents ?? 0) > 0" class="sale-order-block__charge">
-        <dt>{{ supportTitle }}</dt>
+        <dt>{{ supportTitle }}<span v-if="appliedSupportCents !== null" class="text-(--hf-muted)"> · según la política (reemplazado por el ajuste)</span></dt>
         <dd class="hf-figure">−{{ formatCentsMXN(shipping.creditCents ?? 0) }}</dd>
       </div>
       <div v-if="support" class="sale-order-block__support">
@@ -307,8 +333,12 @@ function runAction(key: string) {
         <dt>{{ adjustmentTitle(row) }}</dt>
         <dd class="text-right">{{ adjustmentText(row) }}</dd>
       </div>
+      <div v-if="appliedSupportCents !== null" class="sale-order-block__charge" data-testid="support-applied">
+        <dt>Apoyo aplicado</dt>
+        <dd class="hf-figure">−{{ formatCentsMXN(appliedSupportCents) }}</dd>
+      </div>
       <div v-if="shipping.chargeCents !== null" class="sale-order-block__charge sale-order-block__charge--total">
-        <dt>Cobrado al cliente por envío</dt>
+        <dt>{{ chargeTotalLabel }}</dt>
         <dd class="hf-figure">{{ formatCentsMXN(shipping.chargeCents) }}</dd>
       </div>
     </dl>

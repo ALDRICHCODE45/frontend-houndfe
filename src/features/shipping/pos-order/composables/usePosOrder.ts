@@ -52,10 +52,15 @@ import {
 import {
   ORDER_CHARGE_REQUOTE_CODES,
   orderErrorMessage,
+  packagingFieldsText,
+  packagingMissingItems,
+  type OrderApiError,
   readOrderError,
   REQUOTE_CODES,
 } from '../utils/posOrderErrors'
-import { optionPurchaseBlockReason } from '../utils/posOrderFormat'
+import { optionPurchaseBlockReason, todayIso } from '../utils/posOrderFormat'
+import { checkInsuranceRfc, INSURANCE_RFC_MESSAGES, type InsuranceRfcStatus } from '../utils/insuranceRfc'
+import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { readShippingSupport } from '../utils/shippingSupport'
 import { useShippingQuote } from './useShippingQuote'
 
@@ -264,12 +269,40 @@ export interface UsePosOrderOptions {
   /** The draft changed on the server (address copied, method cleared): reread the drafts. */
   onDraftChanged?: () => void
   debounceMs?: number
+  /**
+   * Audit ENVIOS-03: who has the RFC the insurance policy needs. Defaults to reading the shipping
+   * origin and the sale's customer (`checkInsuranceRfc`); injectable for tests.
+   */
+  checkInsuranceRfc?: (customerId: string | null) => Promise<InsuranceRfcStatus>
+}
+
+const PICKUP_PAST_ERROR = 'Esa fecha ya pasó. Elige hoy o un día futuro.'
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
+
+/** Why a typed pickup date cannot be saved: `incomplete` (still typing / absurd year) or `past`. */
+function pickupDateProblem(date: string): 'incomplete' | 'past' | null {
+  const match = ISO_DATE.exec(date)
+  if (!match) return 'incomplete'
+  const year = Number(match[1])
+  const today = todayIso()
+  if (year < Number(today.slice(0, 4)) - 1 || year > Number(today.slice(0, 4)) + 5) return 'incomplete'
+  return date < today ? 'past' : null
+}
+
+/** The active sucursal, or '' when there is no Pinia/session (isolated mounts skip the RFC check). */
+function safeTenantId(): string {
+  try {
+    return useAuthStore().currentTenantId ?? ''
+  } catch {
+    return ''
+  }
 }
 
 export function usePosOrder(options: UsePosOrderOptions) {
   const draft = computed(() => toValue(options.draft))
   const draftId = computed(() => draft.value?.id ?? null)
   const notifyDraftChanged = () => options.onDraftChanged?.()
+  const rfcCheck = options.checkInsuranceRfc ?? ((customerId: string | null) => checkInsuranceRfc(safeTenantId(), customerId))
 
   const sessions = reactive(new Map<string, OrderSession>())
   /** Drafts the server holds as orders but the cashier sent back to a counter sale in this screen. */
@@ -569,6 +602,15 @@ export function usePosOrder(options: UsePosOrderOptions) {
   async function setPickupBy(date: string | null) {
     const current = session.value
     if (!current) return
+    // Audit ENVIOS-10: only a complete, plausible date from today on is saved (the field sent
+    // «0002-12-01» while typing and the backend accepted past dates).
+    if (date) {
+      const problem = pickupDateProblem(date)
+      if (problem) {
+        if (problem === 'past') methodError.value = PICKUP_PAST_ERROR
+        return
+      }
+    }
     current.pickupBy = date || null
     if (current.method !== 'STORE_PICKUP') return
     methodPending.value = true
@@ -783,9 +825,23 @@ export function usePosOrder(options: UsePosOrderOptions) {
     const current = session.value
     if (!current) return
     cashierActed()
+    // ENVIOS-03: never charge an insurance whose label could not be bought (no RFC anywhere).
+    let rfcWarning: string | null = null
+    if (enabled) {
+      const customerId = draft.value?.customer?.id ?? null
+      const status = await rfcCheck(customerId)
+      if (session.value !== current) return
+      if (status === 'none') {
+        current.insurance.enabled = false
+        insuranceError.value = INSURANCE_RFC_MESSAGES.none
+        insuranceErrorOptionId = null
+        return
+      }
+      if (status === 'customer-unknown') rfcWarning = INSURANCE_RFC_MESSAGES.customerUnknown
+    }
     current.insurance.enabled = enabled
     current.insurance.touched = true
-    insuranceError.value = null
+    insuranceError.value = rfcWarning
     insuranceErrorOptionId = null
     if (enabled && current.declaredValueCents == null) {
       const merchandise = merchandiseCents.value
@@ -926,6 +982,19 @@ export function usePosOrder(options: UsePosOrderOptions) {
     quoteApi.error.value ? orderErrorMessage(quoteApi.error.value, 'quote') : null,
   )
 
+  /**
+   * Audit ENVIOS-02: a quote blocked by products without weight/dimensions names them and the ways
+   * out (capture them in Productos, or a manager's «Cambiar paquete»), instead of a generic line.
+   */
+  function quoteBlocker(error: OrderApiError | null): string {
+    const missing = packagingMissingItems(error)
+    if (error?.code === 'PACKAGING_DATA_MISSING' && missing.length) {
+      const names = missing.map((item) => `«${item.name}» (${packagingFieldsText(item.missing)})`).join('; ')
+      return `Faltan peso o medidas en ${names}: captúralos en Productos o pide a un gerente «Cambiar paquete».`
+    }
+    return 'Resuelve el problema de la cotización.'
+  }
+
   const pending = computed<string[]>(() => {
     const current = session.value
     if (!current) return []
@@ -935,7 +1004,7 @@ export function usePosOrder(options: UsePosOrderOptions) {
     if (!sale?.items.length) items.push('Agrega productos al pedido.')
     if (!current.method) return [...items, 'Elige cómo se entrega el pedido.']
     if (current.method === 'STORE_PICKUP') return items
-    if (quoteApi.status.value === 'error') return [...items, 'Resuelve el problema de la cotización.']
+    if (quoteApi.status.value === 'error') return [...items, quoteBlocker(quoteApi.error.value)]
     if (!hasCurrentSelection.value) {
       return [...items, current.method === 'CARRIER' ? 'Elige una tarifa de envío.' : 'Espera el cargo del reparto propio.']
     }

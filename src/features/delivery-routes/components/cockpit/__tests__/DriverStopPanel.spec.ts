@@ -316,3 +316,20 @@ describe('DriverStopPanel — sale address source notice (odd sale-address-chang
     }
   })
 })
+
+// Audit ENVIOS-05 / D24 (owner: «Sí ve los dos y sí cobra»): the driver can call the person who
+// receives. The stop carries the address phone (`carrierPhone`); the balance and the collection need
+// backend fields that do not exist yet (reported as blocked).
+describe('DriverStopPanel — call the customer (ENVIOS-05, D24)', () => {
+  it('shows «Llamar» as a tel: link when the stop address has a phone', () => {
+    const w = mountPanel({ stop: makeStop({ address: makeAddress({ carrierPhone: '55 1234 5678' }) }) })
+    const call = w.get('[data-testid="stop-panel-quick-call"]')
+    expect(call.text()).toContain('Llamar')
+    expect(call.attributes('href')).toBe('tel:5512345678')
+  })
+
+  it('without a phone there is no «Llamar»', () => {
+    const w = mountPanel({ stop: makeStop({ address: makeAddress({ carrierPhone: null }) }) })
+    expect(w.find('[data-testid="stop-panel-quick-call"]').exists()).toBe(false)
+  })
+})

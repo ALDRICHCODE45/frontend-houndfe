@@ -38,7 +38,10 @@ const folioLabel = computed<string | null>(() => { const f = props.stop.saleFoli
 const canMap = computed(() => canOpenExternalMap({ address: formattedAddress.value, ...coords.value }))
 const canCopy = computed(() => canCopyAddress(formattedAddress.value))
 const canMail = computed(() => canOpenEmail(customerEmail.value))
-const anyQuickActionVisible = computed(() => canMap.value || canCopy.value || canMail.value)
+// Audit ENVIOS-05 / D24: the phone of the person who receives (address snapshot), as a tel: link.
+const phoneDigits = computed(() => (props.stop.shippingAddress?.carrierPhone ?? '').replace(/[^\d+]/g, ''))
+const canCall = computed(() => phoneDigits.value.replace(/\D/g, '').length >= 7)
+const anyQuickActionVisible = computed(() => canMap.value || canCopy.value || canMail.value || canCall.value)
 
 const QUICK_BTN_CLASS = 'inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-md border border-default bg-default px-4 py-2 text-sm font-medium text-default hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary'
 
@@ -84,6 +87,9 @@ function runEmail() { settled('email', openEmail(customerEmail.value)) }
         @click="action.run()">
         <UIcon :name="action.icon" class="size-5" aria-hidden="true" />{{ action.label }}
       </button>
+      <a v-if="canCall" :href="`tel:${phoneDigits}`" data-testid="stop-panel-quick-call" :aria-label="`${DELIVERY_ROUTE_COPY.cockpit.quickActions.call} ${phoneDigits}`" :class="QUICK_BTN_CLASS">
+        <UIcon name="i-lucide-phone" class="size-5" aria-hidden="true" />{{ DELIVERY_ROUTE_COPY.cockpit.quickActions.call }}
+      </a>
     </div>
   </article>
 </template>

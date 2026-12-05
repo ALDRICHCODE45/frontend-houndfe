@@ -214,6 +214,8 @@ function rowSecondaryParts(row: EligibleSaleRow): string[] {
   if (row.confirmedAt) parts.push(formatShortDateTime(row.confirmedAt))
   else if (row.dueDate) parts.push(formatSaleDueDate(row.dueDate))
   parts.push(formatCentsMXN(row.totalCents))
+  // Audit ENVIOS-27: the balance the driver collects on delivery (the legacy rows may omit it).
+  if (typeof row.debtCents === 'number' && row.debtCents > 0) parts.push(`Por cobrar ${formatCentsMXN(row.debtCents)}`)
   if (row.productSummary.length > 0) parts.push(row.productSummary.join(' · '))
   return parts
 }

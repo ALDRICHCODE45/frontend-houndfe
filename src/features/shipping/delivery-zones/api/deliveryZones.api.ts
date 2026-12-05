@@ -32,6 +32,11 @@ export const deliveryZonesApi = {
     const response = await http.get<DeliveryZonePage>(ZONES, { params: zoneListParams(params), signal })
     return response.data
   },
+  /** `GET /delivery-zones/:zipCode` (handoff 10 §2.2): one zone, active or not; 404 when the code has none. */
+  async get(zipCode: string): Promise<DeliveryZone> {
+    const response = await http.get<DeliveryZone>(`${ZONES}/${encodeURIComponent(zipCode)}`)
+    return response.data
+  },
   async upsert(zipCode: string, body: DeliveryZoneUpsertBody): Promise<DeliveryZone> {
     const response = await http.put<DeliveryZone>(`${ZONES}/${encodeURIComponent(zipCode)}`, body)
     return response.data
