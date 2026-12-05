@@ -16,8 +16,13 @@ const props = withDefaults(
     withAssignee?: boolean
     /** The signed-in user: their own requests read «por ti». */
     currentUserId?: string | null
+    /**
+     * Only where the request is (Nueva / En atención), never «Vencida»: for rows whose «Tiempo»
+     * column already says it is overdue (CHATBOT-CATALOGO-12).
+     */
+    lifecycle?: boolean
   }>(),
-  { withAssignee: true, currentUserId: null },
+  { withAssignee: true, currentUserId: null, lifecycle: false },
 )
 
 const TONES = {
@@ -28,7 +33,9 @@ const TONES = {
   CANCELLED: 'neutral',
 } as const
 
-const displayStatus = computed(() => props.row.displayStatus ?? props.row.status)
+const displayStatus = computed(() =>
+  props.lifecycle ? props.row.status : (props.row.displayStatus ?? props.row.status),
+)
 const isOpen = computed(() => props.row.status === 'NEW' || props.row.status === 'IN_PROGRESS')
 
 const label = computed(() => {

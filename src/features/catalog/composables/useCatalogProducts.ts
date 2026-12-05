@@ -1,5 +1,6 @@
 import { computed, ref, toValue, type MaybeRefOrGetter } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
+import { refetchHeldOnMount } from './catalogFreshness'
 import { fetchCatalogProducts, type CatalogProductsErrorKind } from '../api/catalog-products.api'
 import type {
   CatalogProductsOptions,
@@ -96,7 +97,7 @@ export function useCatalogProducts(
     enabled,
     staleTime: 0,
     gcTime: 0,
-    refetchOnMount: false,
+    refetchOnMount: refetchHeldOnMount,
     retry: false,
     retryOnMount: false,
     refetchOnWindowFocus: false,

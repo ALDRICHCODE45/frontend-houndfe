@@ -179,8 +179,8 @@ describe('RequestDetailActionPanel', () => {
     expect(wrapper.find('[data-testid="no-actions"]').exists()).toBe(false)
   })
 
-  it('shows the version the actions apply to', () => {
-    expect(mountPanel(['CLAIM']).text()).toContain('Versión 3')
+  it('keeps the internal version out of sight: it means nothing to the person attending', () => {
+    expect(mountPanel(['CLAIM']).text()).not.toContain('Versión')
   })
 
   describe('bar variant (mobile footer)', () => {

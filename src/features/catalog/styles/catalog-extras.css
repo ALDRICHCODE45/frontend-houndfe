@@ -220,13 +220,16 @@
   font-size: 13px;
 }
 
+/* The icon never wraps away from its text: a long address breaks inside its own column (CHATBOT-CATALOGO-19). */
 .catalog-footer-contact span,
 .catalog-footer-contact a {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  min-width: 0;
   gap: 8px;
   color: var(--catalog-muted);
+  overflow-wrap: anywhere;
 }
 
 .catalog-footer-contact a {
@@ -237,6 +240,7 @@
 
 /* The WhatsApp line reads as one more row of the list: glyph, then the link, aligned left. */
 .catalog-footer-contact .catalog-wa--text {
+  align-items: center;
   justify-content: flex-start;
   gap: 8px;
   min-height: 24px;
@@ -255,6 +259,7 @@
   flex: none;
   width: 16px;
   height: 16px;
+  margin-top: 2px;
 }
 
 /* ---------- Mobile sticky bar (artboard 04): two quiet lines and the WhatsApp button ---------- */

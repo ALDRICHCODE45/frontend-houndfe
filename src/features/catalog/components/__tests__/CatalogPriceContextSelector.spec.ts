@@ -28,19 +28,41 @@ describe('CatalogPriceContextSelector', () => {
     const wrapper = mountSelector()
     // The discreet header control names itself; there is no separate visible label.
     expect(wrapper.find('[data-testid="catalog-price-context-label"]').exists()).toBe(false)
-    expect(findMenu(wrapper).props('items')).toEqual(options)
+    expect(findMenu(wrapper).props('items')).toEqual([
+      { ...options[0], label: 'Precio regular' },
+      { ...options[1], label: 'Mayoreo' },
+    ])
     expect(findMenu(wrapper).props('valueKey')).toBe('priceListId')
-    expect(findMenu(wrapper).props('labelKey')).toBe('name')
+    expect(findMenu(wrapper).props('labelKey')).toBe('label')
     expect(findMenu(wrapper).props('placeholder')).toBe('Elegir lista de precios')
     expect(wrapper.find('[aria-label="Lista de precios"]').exists()).toBe(true)
-    expect(wrapper.get('[aria-label="Lista de precios"]').text()).toContain('Público')
+    expect(wrapper.get('[aria-label="Lista de precios"]').text()).toContain('Precio regular')
+  })
+
+  it('never shows a customer the internal list name: its customer-facing name, else a friendly default', () => {
+    const internal: PublicCatalogPriceContextDto[] = [
+      { priceListId: 'p', name: 'PUBLICO', isCatalogDefault: true },
+      { priceListId: 'm', name: 'MAYOREO', isCatalogDefault: false },
+      { priceListId: 'v', name: 'VIP', isCatalogDefault: false, customerFacingName: 'Clientes frecuentes' },
+    ]
+    const wrapper = mountSelector({ options: internal, modelValue: 'p' })
+    expect(wrapper.get('[aria-label="Lista de precios"]').text()).toContain('Precios: Precio regular')
+    expect(wrapper.text()).not.toContain('PUBLICO')
+    expect(
+      (findMenu(wrapper).props('items') as Array<{ label: string }>).map((item) => item.label),
+    ).toEqual(['Precio regular', 'Mayoreo', 'Clientes frecuentes'])
+    const named = mountSelector({
+      options: [{ ...internal[0]!, customerFacingName: 'Precio de mostrador' }],
+      modelValue: 'p',
+    })
+    expect(named.get('[aria-label="Lista de precios"]').text()).toContain('Precios: Precio de mostrador')
   })
 
   it('names the control inside it as «Precios: <lista>»', () => {
     const wrapper = mountSelector()
     const prefix = wrapper.get('[data-testid="catalog-price-context-prefix"]')
     expect(prefix.text()).toBe('Precios:')
-    expect(wrapper.get('[aria-label="Lista de precios"]').text()).toContain('Precios: Público')
+    expect(wrapper.get('[aria-label="Lista de precios"]').text()).toContain('Precios: Precio regular')
     const empty = mountSelector({ modelValue: null })
     expect(empty.get('[aria-label="Lista de precios"]').text()).toContain('Elegir lista de precios')
     expect(empty.find('[data-testid="catalog-price-context-prefix"]').exists()).toBe(false)

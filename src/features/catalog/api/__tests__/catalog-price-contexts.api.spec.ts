@@ -45,6 +45,26 @@ describe('fetchCatalogPriceContexts', () => {
     await expect(fetchCatalogPriceContexts('centro')).resolves.toEqual([mayoreo])
   })
 
+  it('accepts the customer-facing name of a list when the backend sends it (D33), and keeps it', async () => {
+    const named = [
+      { ...catalogDefault, customerFacingName: 'Precio regular' },
+      { ...mayoreo, customerFacingName: null },
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response(JSON.stringify(named), { status: 200 })),
+    )
+
+    await expect(fetchCatalogPriceContexts('centro')).resolves.toEqual(named)
+  })
+
+  it('rejects a customer-facing name that is not text', async () => {
+    const body = JSON.stringify([{ ...catalogDefault, customerFacingName: 5 }])
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 200 })))
+
+    await expect(fetchCatalogPriceContexts('centro')).rejects.toMatchObject({ kind: 'server' })
+  })
+
   it('rejects duplicate display names while priceListId stays the stable identity', async () => {
     const duplicateNames = [
       { priceListId: 'list-a', name: 'Mayoreo', isCatalogDefault: true },

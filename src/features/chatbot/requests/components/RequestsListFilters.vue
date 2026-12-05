@@ -65,15 +65,17 @@ const groupedTabs = computed(() =>
   LIST_TABS.filter((entry) => entry.id !== 'history').map((entry) => ({ ...entry, count: tabCount(entry.id) })),
 )
 
+/** `/counts` counts the open requests: the chip numbers only match the «Abiertas» tab. */
+const chipCounts = computed(() => (props.tab === 'open' ? props.counts : null))
 const chips = computed<Array<{ id: RequestsListChip; label: string; pressed: boolean; count: number | null }>>(() => [
-  { id: 'mine', label: 'Mías', pressed: props.mine, count: props.counts?.mine ?? null },
-  { id: 'unassigned', label: 'Sin responsable', pressed: props.unassigned, count: props.counts?.unassigned ?? null },
-  { id: 'overdue', label: 'Vencidas', pressed: props.overdue, count: props.counts?.overdue ?? null },
+  { id: 'mine', label: 'Mías', pressed: props.mine, count: chipCounts.value?.mine ?? null },
+  { id: 'unassigned', label: 'Sin responsable', pressed: props.unassigned, count: chipCounts.value?.unassigned ?? null },
+  { id: 'overdue', label: 'Vencidas', pressed: props.overdue, count: chipCounts.value?.overdue ?? null },
   {
     id: 'windowClosingSoon',
     label: 'Ventana por cerrar',
     pressed: props.windowClosingSoon,
-    count: props.counts?.windowClosingSoon ?? null,
+    count: chipCounts.value?.windowClosingSoon ?? null,
   },
 ])
 

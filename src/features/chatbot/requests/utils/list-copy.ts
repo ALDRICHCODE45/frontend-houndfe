@@ -31,4 +31,6 @@ const EMPTY: Record<RequestsListTab, EmptyCopy> = {
 
 export const emptyCopy = (tab: RequestsListTab): EmptyCopy => EMPTY[tab]
 
-export const noMatchTitle = (q: string): string => `Sin resultados para «${q.trim() || 'estos filtros'}»`
+/** Quotes only what was typed: without a search the title names the filters in plain words. */
+export const noMatchTitle = (q: string): string =>
+  q.trim() ? `Sin resultados para «${q.trim()}»` : 'Sin resultados con estos filtros'

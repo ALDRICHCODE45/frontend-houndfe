@@ -275,6 +275,17 @@ enableAutoUnmount(afterEach)
 
 describe('CatalogProductView', () => {
   describe('identity and price list', () => {
+    it('titles the tab «product · branch» and describes it with the product text', async () => {
+      await mountPage()
+      expect(document.title).toBe('Croqueta Nupec Cachorro · Sucursal Centro')
+      expect(document.head.querySelector('meta[property="og:title"]')?.getAttribute('content')).toBe(
+        'Croqueta Nupec Cachorro · Sucursal Centro',
+      )
+      expect(document.head.querySelector('meta[name="description"]')?.getAttribute('content')).toBe(
+        'Alimento seco sin HTML para cachorro.',
+      )
+    })
+
     it('asks for the product of the route branch in the price list of the query', async () => {
       await mountPage('/catalogo/centro/p/product-1?priceListId=list-2')
       expect(fake.identity.value).toEqual(['centro', 'product-1', 'list-2'])
@@ -739,11 +750,12 @@ describe('CatalogProductView', () => {
       expect(fake.retryBranches).toHaveBeenCalledTimes(1)
     })
 
-    it('says the branch does not publish its catalog and offers the published branches', async () => {
+    it('says it cannot find the branch catalog (unknown or unpublished) and offers the published branches', async () => {
       await mountPage('/catalogo/sur/p/product-1?priceListId=list-1')
 
       const notice = get('[data-testid="catalog-detail-notice"]')
-      expect(notice.get('h1').text()).toBe('Esta sucursal aún no publica su catálogo')
+      expect(notice.get('h1').text()).toBe('No encontramos el catálogo de esta sucursal')
+      expect(notice.text()).toContain('Revisa el enlace')
       const links = notice.findAll('a')
       expect(links.map((link) => link.text())).toEqual([
         'Ver catálogo de Sucursal Centro',

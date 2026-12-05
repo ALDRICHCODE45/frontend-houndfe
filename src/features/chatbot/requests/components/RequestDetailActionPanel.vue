@@ -33,7 +33,7 @@ const props = withDefaults(
     denied: ChatbotRequestDeniedAction[]
     assignee: ChatbotRequestPerson | null
     status: ChatbotRequestStatus
-    /** The `version` the actions apply to (shown, and sent as `expectedVersion` in unit 4). */
+    /** The `version` the actions apply to (sent as `expectedVersion`; internal, never shown). */
     version: number
     currentUserId?: string | null
     variant?: 'panel' | 'bar'
@@ -240,7 +240,5 @@ function trigger(item: ActionItem): void {
     >
       {{ primaryItem.reason }}
     </p>
-
-    <p v-if="!isBar && !closed" class="rd-help">Versión {{ version }}</p>
   </div>
 </template>

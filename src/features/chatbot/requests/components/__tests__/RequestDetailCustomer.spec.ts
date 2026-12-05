@@ -55,8 +55,9 @@ describe('RequestDetailCustomerCard', () => {
 
   it('explains the missing permission when the phone is masked, and offers no call or copy button', () => {
     const restricted = mountCard({}, true)
+    // Same name the role editor shows, so whoever asks and whoever grants speak of one permission.
     expect(restricted.get('[data-testid="phone-restricted"]').text()).toContain(
-      'Ver teléfono completo',
+      '«Ver teléfono completo del cliente»',
     )
     expect(restricted.find('button').exists()).toBe(false)
     expect(mountCard({}, false).find('[data-testid="phone-restricted"]').exists()).toBe(false)

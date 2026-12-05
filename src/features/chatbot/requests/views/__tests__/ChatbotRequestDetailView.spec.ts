@@ -94,7 +94,10 @@ describe('ChatbotRequestDetailView — header and main column', () => {
     const header = wrapper.get('[data-slot="header"]').text()
     expect(header).toContain('Reposición')
     expect(header).toContain('Nueva')
-    expect(wrapper.get('[data-testid="breadcrumb-inbox"]').text()).toBe('Solicitudes')
+    expect(wrapper.find('nav[aria-label="Ruta"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="back-to-inbox"]').attributes('aria-label')).toBe(
+      'Volver a Solicitudes',
+    )
   })
 
   it('names the context sale by its folio from the customer orders, never by its id', async () => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * RequestDetailSchedule — the booking of a scheduled conversation (handoff 21 §6.1): «Agendada para
- * …» from `scheduledFor`, the «Plantilla de pago al iniciar» badge from `requiresTemplateAtStart`,
+ * …» from `scheduledFor`, the paid-template badge (the business pays for it, never the customer) from `requiresTemplateAtStart`,
  * and the «Por reagendar» banner from `needsReschedule`, naming the cause from `needsRescheduleReason`. «Reagendar» only appears
  * when the server offers RESCHEDULE; it emits `action` like the action panel. Open requests only.
  */
@@ -32,7 +32,7 @@ const canReschedule = computed(() => props.request.allowedActions.includes('RESC
         Agendada para {{ when }}
       </span>
       <span v-if="request.requiresTemplateAtStart" class="rd-tag rd-tag--warn" data-testid="schedule-template">
-        Plantilla de pago al iniciar
+        Al iniciar hay que mandar una plantilla (le cuesta al negocio)
       </span>
     </div>
 

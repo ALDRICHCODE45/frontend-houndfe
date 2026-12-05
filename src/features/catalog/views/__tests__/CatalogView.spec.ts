@@ -373,7 +373,7 @@ describe('CatalogView public browse', () => {
 
   it.each([
     ['/catalogo', 'Elige una sucursal para explorar el catálogo'],
-    ['/catalogo/desconocida', 'Esta sucursal aún no publica su catálogo'],
+    ['/catalogo/desconocida', 'No encontramos el catálogo de esta sucursal'],
   ])('does not request products for %s', async (path, expectedHeading) => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(branches))
     stubCatalogFetch(fetchMock)
@@ -385,6 +385,19 @@ describe('CatalogView public browse', () => {
     ).toBe(expectedHeading)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://localhost:3000/public/catalog/branches')
+  })
+
+  it('titles the tab with the branch, the category or the search, and describes the page', async () => {
+    stubCatalogFetch(createCatalogFetch())
+    const { router } = await mountAt('/catalogo/centro')
+    await flushPromises()
+    expect(document.title).toBe('Catálogo de Sucursal Centro · HoundFe')
+    expect(document.head.querySelector('meta[name="description"]')?.getAttribute('content')).toBe(
+      'Productos, precios y disponibilidad de Sucursal Centro. Precios en pesos mexicanos (MXN).',
+    )
+    await router.push('/catalogo/centro?q=croqueta perro')
+    await flushPromises()
+    expect(document.title).toBe('Buscar «croqueta perro» · Sucursal Centro')
   })
 
   it('does not claim a new branch selection when navigation is rejected', async () => {
@@ -492,7 +505,8 @@ describe('CatalogView public browse', () => {
     await flushPromises()
     expect(productRequestUrls(fetchMock)).toEqual([productsUrl('centro')])
     expect(findSelectMenu(wrapper).props('modelValue')).toBe('list-1')
-    expect(wrapper.get('[aria-label="Lista de precios"]').text()).toContain('Público')
+    // The default list reads «Precio regular» to customers, never its internal name.
+    expect(wrapper.get('[aria-label="Lista de precios"]').text()).toContain('Precio regular')
   })
 
   it('sends the exact Mayoreo context the visitor proposed', async () => {
@@ -2385,7 +2399,9 @@ describe('CatalogView public browse', () => {
       stubCatalogFetch(fetchMock)
       const { wrapper, router } = await mountAt('/catalogo/norte-viejo?keep=yes')
       await flushPromises()
-      expect(wrapper.text()).toContain('Esta sucursal aún no publica su catálogo')
+      expect(wrapper.text()).toContain('No encontramos el catálogo de esta sucursal')
+      // A mistyped or unknown slug is never promised a catalog «soon».
+      expect(wrapper.text()).not.toContain('aún no publica')
       expect(productRequestUrls(fetchMock)).toEqual([])
       await wrapper
         .findAll('#catalogo button')

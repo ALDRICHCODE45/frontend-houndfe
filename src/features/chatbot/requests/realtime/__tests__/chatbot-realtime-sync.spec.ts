@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { QueryClient, type InfiniteData } from '@tanstack/vue-query'
+import { QueryClient, QueryObserver, type InfiniteData } from '@tanstack/vue-query'
 import { createFakeRealtime } from '@/core/realtime/__tests__/fake-realtime'
 import { chatbotMediaKeys, chatbotRequestKeys } from '../../constants/queryKeys'
 import { makeGroup, makeRow } from '../../interfaces/__tests__/chatbot-request.fixture'
@@ -555,6 +555,20 @@ describe('ready and resync', () => {
     expect(invalidated(client, chatbotRequestKeys.conversation(TENANT, 'req-1'))).toBe(true)
     expect(invalidated(client, chatbotRequestKeys.groups('tenant-2', OPEN_FILTERS))).toBe(false)
     expect(invalidated(client, chatbotMediaKeys.file(TENANT, 'm-1'))).toBe(false)
+  })
+
+  it('a read already on its way is not aborted and sent again (CHATBOT-CATALOGO-16)', async () => {
+    const key = chatbotRequestKeys.detail(TENANT, 'req-1')
+    const queryFn = vi.fn(() => new Promise<ChatbotRequestDetail>(() => {}))
+    // A screen opens a request seen before (cached, stale) and refreshes it; the stream connecting
+    // meanwhile must not cancel that read and send a second one.
+    client.setQueryData(key, makeDetail())
+    const unsubscribe = new QueryObserver(client, { queryKey: key, queryFn }).subscribe(() => {})
+    await vi.advanceTimersByTimeAsync(0)
+    fake.emit('ready', { serverTime: 'x', heartbeatSeconds: 15 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(queryFn).toHaveBeenCalledTimes(1)
+    unsubscribe()
   })
 })
 

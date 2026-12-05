@@ -113,6 +113,14 @@ describe('catalog stylesheet', () => {
     expect(desktop).toMatch(/\.catalog-pager-compact \{[^}]*display: none/)
   })
 
+  it('keeps each footer icon on the line of its text, also at 390 px (CHATBOT-CATALOGO-19)', () => {
+    const extras = readFileSync('src/features/catalog/styles/catalog-extras.css', 'utf8')
+    const row = extras.match(/\.catalog-footer-contact span,\s*\.catalog-footer-contact a \{([^}]*)\}/)?.[1] ?? ''
+    expect(row).toMatch(/flex-wrap: nowrap/)
+    expect(row).toMatch(/align-items: flex-start/)
+    expect(row).toMatch(/min-width: 0/)
+  })
+
   it('keeps the footer lines close on a phone and spaced on desktop', () => {
     expect(css).toMatch(/\.catalog-footer-inner \{[^}]*gap: 8px 32px/)
     const desktop = css.slice(css.indexOf('@media (min-width: 601px) {'))

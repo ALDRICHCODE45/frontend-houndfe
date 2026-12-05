@@ -20,11 +20,10 @@ describe('RequestDetailHeader', () => {
       global,
     })
 
-  it('shows the breadcrumb back to the inbox, folio, subtype, status badge and the summary as the title', () => {
+  it('shows the way back to the inbox, folio, subtype, status badge and the summary as the title', () => {
     const wrapper = mountHeader()
-    const crumb = wrapper.get('[data-testid="breadcrumb-inbox"]')
-    expect(crumb.text()).toBe('Solicitudes')
-    expect(JSON.parse(crumb.attributes('data-to')!)).toEqual({ name: 'chatbot-requests' })
+    // The top bar already says «Chatbot › Solicitudes»: no second breadcrumb under it.
+    expect(wrapper.find('nav[aria-label="Ruta"]').exists()).toBe(false)
     expect(JSON.parse(wrapper.get('[data-testid="back-to-inbox"]').attributes('data-to')!)).toEqual({
       name: 'chatbot-requests',
     })

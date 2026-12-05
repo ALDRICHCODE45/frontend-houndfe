@@ -105,7 +105,7 @@ function openDetailFromKey(event: KeyboardEvent) {
         </span>
       </div>
     </td>
-    <td><RequestStatusBadge :row="row" :current-user-id="currentUserId" /></td>
+    <td><RequestStatusBadge :row="row" :current-user-id="currentUserId" lifecycle /></td>
     <td>
       <SlaIndicator v-if="isOpen" :row="row" :now="now" :time-zone="timeZone" />
       <div v-else-if="closed" class="chatbot-closed" :data-tone="closed.tone" data-testid="closed-line">
@@ -124,7 +124,7 @@ function openDetailFromKey(event: KeyboardEvent) {
   <article v-else class="chatbot-card" data-testid="request-card">
     <RouterLink :to="detailTo" class="chatbot-card__link">{{ row.summary }}</RouterLink>
     <div class="chatbot-card__tags">
-      <RequestStatusBadge :row="row" :current-user-id="currentUserId" />
+      <RequestStatusBadge :row="row" :current-user-id="currentUserId" lifecycle />
       <span class="chatbot-row__folio">{{ row.folio }}</span>
       <SubtypeTag :subtype="row.subtype" />
       <span v-if="unread" class="chatbot-unread" data-testid="unread-badge" :aria-label="unreadLabel">{{ unreadText }}</span>

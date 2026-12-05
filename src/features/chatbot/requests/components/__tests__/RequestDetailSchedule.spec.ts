@@ -31,7 +31,9 @@ describe('RequestDetailSchedule — scheduled conversations (handoff 21 §6.1)',
   it('shows «Agendada para …» in the zone given and the paid-template badge when it applies', () => {
     const wrapper = mountSchedule({ scheduledFor: '2026-11-14T16:00:00.000Z', requiresTemplateAtStart: true })
     expect(wrapper.get('[data-testid="schedule-chip"]').text()).toBe('Agendada para sáb 14 nov 10:00')
-    expect(wrapper.get('[data-testid="schedule-template"]').text()).toBe('Plantilla de pago al iniciar')
+    expect(wrapper.get('[data-testid="schedule-template"]').text()).toBe(
+      'Al iniciar hay que mandar una plantilla (le cuesta al negocio)',
+    )
     expect(wrapper.find('[data-testid="reschedule-banner"]').exists()).toBe(false)
   })
 

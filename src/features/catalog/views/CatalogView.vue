@@ -24,6 +24,8 @@ import CatalogProductGrid, {
 import { useCatalogBranches } from '../composables/useCatalogBranches'
 import { useCatalogProducts } from '../composables/useCatalogProducts'
 import { useCatalogPriceContexts } from '../composables/useCatalogPriceContexts'
+import { useCatalogPageMeta } from '../composables/useCatalogPageMeta'
+import { listingPageMeta } from '../utils/page-meta'
 import type { PublicCatalogPriceContextDto } from '../interfaces/public-catalog-price-context.types'
 import type {
   CatalogProductsSort,
@@ -450,6 +452,16 @@ const rangeLabel = computed(() =>
   paginationMeta.value && productsState.value === 'populated'
     ? resultsRangeLabel(paginationMeta.value)
     : null,
+)
+
+/** Tab title and description: branch, then the category or the search (CHATBOT-CATALOGO-03). */
+useCatalogPageMeta(() =>
+  listingPageMeta({
+    branchName: selectedBranch.value?.name ?? null,
+    branchMissing: selectionState.value === 'invalid' && branchesState.value === 'populated',
+    categoryName: selectedCategoryName.value,
+    search: search.value,
+  }),
 )
 
 /** Only committed route state changes selection, including rejected navigation. */

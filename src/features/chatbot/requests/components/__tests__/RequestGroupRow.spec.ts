@@ -151,6 +151,20 @@ describe('RequestGroupRow — table layout', () => {
     expect(wrapper.get('[data-testid="sla-indicator"]').attributes('data-tone')).toBe('bad')
   })
 
+  it('«Estado» says where the request is (Nueva), while «Tiempo» alone says it is overdue', async () => {
+    const overdue = {
+      status: 'NEW',
+      displayStatus: 'EXPIRED',
+      slaLevel: 'OVERDUE',
+      overdueAt: '2026-11-11T16:00:00.000Z',
+    } as const
+    const table = (await mountRow(overdue)).wrapper
+    expect(table.get('.hf-status-badge').text()).toBe('Nueva')
+    expect(table.get('[data-testid="sla-indicator"]').text()).toContain('Vencida')
+    const card = (await mountRow(overdue, { layout: 'cards' })).wrapper
+    expect(card.get('.hf-status-badge').text()).toBe('Nueva')
+  })
+
   it('shows the WhatsApp window tag only when it closes within 2 hours', async () => {
     const soon = await mountRow({ whatsappWindowClosesAt: '2026-11-11T18:20:00.000Z' })
     expect(soon.wrapper.get('[data-testid="window-tag"]').text()).toContain('Ventana de 24 h cierra en 1 h 15 min')

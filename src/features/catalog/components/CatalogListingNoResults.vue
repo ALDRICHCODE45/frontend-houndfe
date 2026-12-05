@@ -33,11 +33,18 @@ const title = computed(() => {
   if (single) return `No hay productos en ${single}`
   return 'No encontramos productos con estos filtros'
 })
-const description = computed(() =>
-  props.search
-    ? 'Prueba con otras palabras o quita un filtro.'
-    : 'Prueba quitando un filtro.',
-)
+/** Every word has to appear in the product, so several words call for fewer (CHATBOT-CATALOGO-01). */
+const manyWords = computed(() => props.search.trim().split(/\s+/).length > 1)
+const description = computed(() => {
+  if (!props.search) return 'Prueba quitando un filtro.'
+  if (filters.value.length > 0)
+    return manyWords.value
+      ? 'Prueba con menos palabras o quita un filtro.'
+      : 'Prueba con otras palabras o quita un filtro.'
+  return manyWords.value
+    ? 'Prueba con menos palabras o revisa cómo se escriben.'
+    : 'Prueba con otras palabras.'
+})
 const singleFilter = computed(() =>
   props.search && filters.value.length === 1 ? filters.value[0]! : null,
 )

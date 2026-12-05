@@ -19,6 +19,8 @@ import { useCatalogBranchDetail } from '../composables/useCatalogBranchDetail'
 import { useCatalogPriceContexts } from '../composables/useCatalogPriceContexts'
 import { useCatalogProductDetail } from '../composables/useCatalogProductDetail'
 import { useCatalogProducts } from '../composables/useCatalogProducts'
+import { useCatalogPageMeta } from '../composables/useCatalogPageMeta'
+import { productPageMeta } from '../utils/page-meta'
 import { buildSharePreviewUrl } from '../utils/whatsapp'
 import '../styles/catalog-detail.css'
 
@@ -113,6 +115,16 @@ const pageState = computed<PageState>(() => {
       return 'loading'
   }
 })
+
+/** Tab title «product · branch» and the product text as description (CHATBOT-CATALOGO-03). */
+useCatalogPageMeta(() =>
+  productPageMeta({
+    productName: pageState.value === 'populated' ? (detail.value?.name ?? null) : null,
+    branchName: selectedBranch.value?.name ?? null,
+    description: detail.value?.description ?? null,
+    notFound: pageState.value === 'not-found',
+  }),
+)
 
 const detailErrorCopy = computed(() => {
   switch (detailState.value) {
@@ -303,11 +315,11 @@ async function selectPriceContext(id: string) {
         <CatalogDetailNotice
           v-else-if="pageState === 'branch-unavailable'"
           icon="i-lucide-store"
-          title="Esta sucursal aún no publica su catálogo"
+          title="No encontramos el catálogo de esta sucursal"
           :description="
             branches.length > 0
-              ? 'Puedes ver el catálogo de otra sucursal.'
-              : 'Por ahora no hay sucursales con catálogo publicado.'
+              ? 'Revisa el enlace: quizá esté mal escrito o esa sucursal no tenga catálogo en línea. Puedes ver el catálogo de otra sucursal.'
+              : 'Revisa el enlace: quizá esté mal escrito. Por ahora no hay sucursales con catálogo publicado.'
           "
         >
           <RouterLink

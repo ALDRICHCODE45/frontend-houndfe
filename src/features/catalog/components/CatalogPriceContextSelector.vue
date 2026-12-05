@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { CatalogPriceContextsState } from '../composables/useCatalogPriceContexts'
 import type { PublicCatalogPriceContextDto } from '../interfaces/public-catalog-price-context.types'
+import { customerPriceListLabel } from '../utils/price-list-label'
 
 /**
  * Price-context selector for the public catalog header.
@@ -18,8 +19,12 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ select: [priceListId: string]; retry: [] }>()
 
+/** Customers read the customer-facing name of each list, never its internal name (D33). */
+const items = computed(() =>
+  props.options.map((option) => ({ ...option, label: customerPriceListLabel(option) })),
+)
 const selectedName = computed(
-  () => props.options.find((option) => option.priceListId === props.modelValue)?.name ?? null,
+  () => items.value.find((option) => option.priceListId === props.modelValue)?.label ?? null,
 )
 const isReady = computed(() => props.state === 'populated')
 const isLoading = computed(() => props.state === 'loading' || props.state === 'retry-pending')
@@ -54,9 +59,9 @@ function onSelect(value: string | null) {
   >
     <USelectMenu
       :model-value="modelValue"
-      :items="options"
+      :items="items"
       value-key="priceListId"
-      label-key="name"
+      label-key="label"
       :loading="isLoading"
       :disabled="!isReady"
       placeholder="Elegir lista de precios"
