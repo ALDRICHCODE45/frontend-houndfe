@@ -1,6 +1,6 @@
 /**
  * Sales history backend data T4 (S1, handoff 29 §1-§2): the statement file name comes from
- * `Content-Disposition` (fallback `estado-de-cuenta-<customerId>-<from>-<to>.pdf`), only a real PDF
+ * `Content-Disposition` (fallback `estado-de-cuenta-<customerId>-<from>-al-<last day>.pdf`), only a real PDF
  * is saved, and each documented failure has its own message.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -14,11 +14,17 @@ import {
 } from '../customerStatementFile'
 
 const RANGE = { from: '2026-11-01', to: '2026-12-01' }
-const FALLBACK = 'estado-de-cuenta-c-1-2026-11-01-2026-12-01.pdf'
+const FALLBACK = 'estado-de-cuenta-c-1-2026-11-01-al-2026-11-30.pdf'
 
 describe('customer statement file name', () => {
-  it('builds the fallback from the customer and the half-open range', () => {
+  it('builds the fallback from the customer and the last included day (handoff 49 §7)', () => {
     expect(customerStatementFallbackFileName('c-1', RANGE)).toBe(FALLBACK)
+  })
+
+  it('keeps the accented server name from filename* (handoff 49 §7)', () => {
+    expect(parseCustomerStatementFileName('attachment; filename="Estado de cuenta - Ana Lopez - 2026-11-01 al 2026-11-30.pdf"; filename*=UTF-8\'\'Estado%20de%20cuenta%20-%20Ana%20L%C3%B3pez%20-%202026-11-01%20al%202026-11-30.pdf', FALLBACK)).toBe(
+      'Estado de cuenta - Ana López - 2026-11-01 al 2026-11-30.pdf',
+    )
   })
 
   it('uses the quoted filename the backend sends', () => {

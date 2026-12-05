@@ -273,7 +273,33 @@ const isDownloading = (event: CustomerPaymentEvent, choice: CustomerReceiptChoic
             show-edges
             :sibling-count="0"
             size="sm"
-          />
+          >
+            <!-- Reka names these buttons in English («First Page», «Page 2»); the button's own
+                 aria-label wins, as in the shared DataTablePagination. -->
+            <template #first>
+              <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-chevrons-left" aria-label="Primera página" />
+            </template>
+            <template #prev>
+              <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-chevron-left" aria-label="Página anterior" />
+            </template>
+            <template #item="{ item, page: current }">
+              <UButton
+                :color="current === item.value ? 'primary' : 'neutral'"
+                :variant="current === item.value ? 'solid' : 'outline'"
+                size="sm"
+                :label="String(item.value)"
+                :aria-label="`Página ${item.value}`"
+                :ui="{ label: 'min-w-5 text-center' }"
+                square
+              />
+            </template>
+            <template #next>
+              <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-chevron-right" aria-label="Página siguiente" />
+            </template>
+            <template #last>
+              <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-chevrons-right" aria-label="Última página" />
+            </template>
+          </UPagination>
         </div>
       </div>
     </template>

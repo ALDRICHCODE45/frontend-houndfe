@@ -113,6 +113,18 @@ describe('customerDetailApi.getReceiptPdf', () => {
     expect(result).toEqual({ blob, fileName: 'cobro-col-1.pdf' })
   })
 
+  it('keeps the accented server name from filename* (handoff 49 §7)', async () => {
+    httpGet.mockResolvedValue({ status: 200, data: pdf(), headers: { 'content-disposition': 'attachment; filename="Comprobante de cobro - Ana Lopez - col-1 - A4.pdf"; filename*=UTF-8\'\'Comprobante%20de%20cobro%20-%20Ana%20L%C3%B3pez%20-%20col-1%20-%20A4.pdf' } })
+    const result = await customerDetailApi.getReceiptPdf(collection(), 'a4')
+    expect(result.fileName).toBe('Comprobante de cobro - Ana López - col-1 - A4.pdf')
+  })
+
+  it('a collection without the header falls back to one name per format', async () => {
+    httpGet.mockResolvedValue({ status: 200, data: pdf(), headers: {} })
+    expect((await customerDetailApi.getReceiptPdf(collection(), 'ticket')).fileName).toBe('comprobante-cobro-col-1-ticket.pdf')
+    expect((await customerDetailApi.getReceiptPdf(collection(), 'a4')).fileName).toBe('comprobante-cobro-col-1-A4.pdf')
+  })
+
   it('a sale payment asks for receipt-ticket and falls back to recibo-<folio>.pdf', async () => {
     httpGet.mockResolvedValue({ status: 200, data: pdf(), headers: {} })
     const result = await customerDetailApi.getReceiptPdf(payment(), 'ticket')

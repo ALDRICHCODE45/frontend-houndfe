@@ -57,10 +57,16 @@ describe('customerApi.getStatementPdf', () => {
     expect(httpGet.mock.calls[0]![0]).toBe('/customers/a%2F..%2Fb%3Fx%3D1/statement/pdf')
   })
 
-  it('falls back to estado-de-cuenta-<customerId>-<from>-<to>.pdf without the header', async () => {
+  it('saves under the server name with accents from filename* (handoff 49 §7)', async () => {
+    httpGet.mockResolvedValue({ status: 200, data: pdf(), headers: { 'content-disposition': 'attachment; filename="Estado de cuenta - Ana Lopez - 2026-11-01 al 2026-11-30.pdf"; filename*=UTF-8\'\'Estado%20de%20cuenta%20-%20Ana%20L%C3%B3pez%20-%202026-11-01%20al%202026-11-30.pdf' } })
+    const result = await customerApi.getStatementPdf('c-1', RANGE)
+    expect(result.fileName).toBe('Estado de cuenta - Ana López - 2026-11-01 al 2026-11-30.pdf')
+  })
+
+  it('falls back to estado-de-cuenta-<customerId>-<from>-al-<last day>.pdf without the header', async () => {
     httpGet.mockResolvedValue({ status: 200, data: pdf(), headers: {} })
     const result = await customerApi.getStatementPdf('c-1', RANGE)
-    expect(result.fileName).toBe('estado-de-cuenta-c-1-2026-11-01-2026-12-01.pdf')
+    expect(result.fileName).toBe('estado-de-cuenta-c-1-2026-11-01-al-2026-11-30.pdf')
   })
 
   it('refuses a body that is not a PDF or a status other than 200 (never a half file)', async () => {

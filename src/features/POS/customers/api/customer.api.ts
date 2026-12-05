@@ -2,6 +2,7 @@ import type { PaginatedResponse, ServerTableParams } from '@/core/shared/types/t
 import { http, type TenantContextBlobErrorConfig } from '@/core/shared/api/http'
 import {
   customerStatementFallbackFileName,
+  customerStatementFileRange,
   isCustomerStatementPdfBlob,
   parseCustomerStatementFileName,
   readCustomerStatementBlobError,
@@ -403,7 +404,8 @@ export const customerApi = {
   ): Promise<CustomerBulkFile> {
     return postBulkFile('/customers/bulk/statements', body, options.signal, {
       extension: '.zip',
-      fallback: `estados-de-cuenta-${body.from}-${body.to}.zip`,
+      // Server name first (handoff 49 §7); this one only without Content-Disposition.
+      fallback: `estados-de-cuenta-${customerStatementFileRange(body)}.zip`,
     })
   },
 }

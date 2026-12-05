@@ -58,6 +58,14 @@ beforeEach(() => {
   for (const name of ['show', 'showThenTransition', 'requestDelete', 'close'] as const) vi.mocked(workspace[name] as ReturnType<typeof vi.fn>).mockClear()
   vi.mocked(workspace.requestTransition as ReturnType<typeof vi.fn>).mockClear(); vi.mocked(workspace.confirmTransition as ReturnType<typeof vi.fn>).mockClear()
 })
+describe('page landmark', () => {
+  it('renders inside the dashboard shell main landmark without a nested <main>', () => {
+    const wrapper = mountView()
+    expect(wrapper.find('main').exists()).toBe(false)
+    expect(wrapper.find('.purchase-orders-page').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
 describe('draft view effective permissions', () => {
   it('allows continuing with read and update even without catalog reads', () => {
     grants.add('update:ProcurementPurchaseOrder')

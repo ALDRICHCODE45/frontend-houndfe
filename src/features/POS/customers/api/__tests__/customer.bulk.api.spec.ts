@@ -91,19 +91,19 @@ describe('customerApi.bulkCustomerStatements', () => {
     httpPost.mockResolvedValue({
       status: 200,
       data: blob,
-      headers: { 'content-disposition': 'attachment; filename="estados-de-cuenta-2026-11-01-2026-12-01.zip"' },
+      headers: { 'content-disposition': 'attachment; filename="estados-de-cuenta-2026-11-01-al-2026-11-30.zip"' },
     })
     const result = await customerApi.bulkCustomerStatements({ selection: FILTER, ...RANGE })
     const [path, body, config] = httpPost.mock.calls[0]!
     expect(path).toBe('/customers/bulk/statements')
     expect(body).toEqual({ selection: FILTER, from: '2026-11-01', to: '2026-12-01' })
     expect(config).toMatchObject({ responseType: 'blob' })
-    expect(result).toEqual({ blob, fileName: 'estados-de-cuenta-2026-11-01-2026-12-01.zip' })
+    expect(result).toEqual({ blob, fileName: 'estados-de-cuenta-2026-11-01-al-2026-11-30.zip' })
   })
 
-  it('falls back to estados-de-cuenta-<from>-<to>.zip', async () => {
+  it('falls back to estados-de-cuenta-<from>-al-<last day>.zip (handoff 49 §7)', async () => {
     httpPost.mockResolvedValue({ status: 200, data: zip(), headers: {} })
     const result = await customerApi.bulkCustomerStatements({ selection: SELECTION, ...RANGE })
-    expect(result.fileName).toBe('estados-de-cuenta-2026-11-01-2026-12-01.zip')
+    expect(result.fileName).toBe('estados-de-cuenta-2026-11-01-al-2026-11-30.zip')
   })
 })

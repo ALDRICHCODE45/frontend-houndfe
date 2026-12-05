@@ -82,6 +82,12 @@ describe('supplier screen integration', () => {
     expect(wrapper.find('.hf-page-subtitle').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Contactos comerciales')
   })
+  it('renders inside the dashboard shell main landmark without a nested <main>', async () => {
+    const wrapper = setup()
+    await flushPromises()
+    expect(wrapper.find('main').exists()).toBe(false)
+    expect(wrapper.find('.suppliers-page').exists()).toBe(true)
+  })
   it('opens the supplier from Editar in the ⋮ menu and from the whole row, restoring focus to the row control', async () => {
     const wrapper = setup(undefined, true)
     await flushPromises()

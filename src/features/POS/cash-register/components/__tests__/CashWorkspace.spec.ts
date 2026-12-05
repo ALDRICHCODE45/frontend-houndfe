@@ -33,7 +33,9 @@ describe('CashWorkspace · direction A shell', () => {
     expect(wrapper.get('[data-testid="cash-workspace-side"]').attributes('aria-label')).toBe('Sesiones')
     expect(wrapper.get('[data-testid="cash-workspace-side"]').text()).toContain('tu turno')
     const main = wrapper.get('[data-testid="cash-workspace-main"]')
-    expect(main.element.tagName).toBe('MAIN')
+    // The dashboard shell owns the single <main>; the shift is a named section.
+    expect(main.element.tagName).toBe('SECTION')
+    expect(wrapper.find('main').exists()).toBe(false)
     expect(main.attributes('aria-labelledby')).toBe('cash-shift-heading')
     expect(main.get('[data-testid="cash-workspace-head"]').text()).toContain('Caja principal')
     expect(main.get('[data-testid="timeline-slot"]').exists()).toBe(true)

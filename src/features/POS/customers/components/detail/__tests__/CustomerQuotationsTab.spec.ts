@@ -71,3 +71,19 @@ describe('CustomerQuotationsTab — folio (handoff 46)', () => {
     )
   })
 })
+
+describe('CustomerQuotationsTab — Spanish pager', () => {
+  it('names the pager buttons in Spanish, like the shared pagination', async () => {
+    api.list.mockResolvedValue({
+      data: [row('0f1e2d3c-0000-0000-0000-000000000000', 'C-202612-000045')],
+      pagination: { page: 1, limit: 10, total: 30, totalPages: 3 },
+    })
+    await mountTab()
+    const tab = document.body.querySelector('[data-testid="customer-tab-cotizaciones"]')!
+    const labels = [...tab.querySelectorAll('nav button, nav a')].map((b) => b.getAttribute('aria-label'))
+    expect(labels).toEqual(
+      expect.arrayContaining(['Primera página', 'Página anterior', 'Página 1', 'Página siguiente', 'Última página']),
+    )
+    expect(tab.innerHTML).not.toMatch(/First Page|Previous Page|Next Page|Last Page|"Page \d/)
+  })
+})

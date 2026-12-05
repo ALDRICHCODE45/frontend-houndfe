@@ -92,7 +92,7 @@ useLeaveGuard(() => dirty.value || locked.value, ORDER_LEAVE_COPY)
 </script>
 
 <template>
-  <main class="hf-theme hf-ui purchase-orders-page md:px-10">
+  <div class="hf-theme hf-ui purchase-orders-page md:px-10">
     <header class="hf-page-header"><h1 class="hf-page-title">Órdenes de compra</h1></header>
     <p v-if="notice" role="status" class="order-notice">{{ notice }}</p>
     <p v-if="!context.ready || !context.canRead" role="status">No tienes acceso a las órdenes de compra de esta sucursal.</p>
@@ -144,5 +144,5 @@ useLeaveGuard(() => dirty.value || locked.value, ORDER_LEAVE_COPY)
       <template #body><p data-testid="discard-target">{{ discardLabel }}</p><p v-if="message" role="alert" class="order-warning">{{ message }}</p></template>
       <template #footer><UButton type="button" data-testid="cancel-discard" color="neutral" variant="outline" :disabled="locked" @click="deleteTarget = null">Volver</UButton><button v-if="hasUncertainResult" type="button" class="hf-primary-control" :disabled="isPending" @click="workspace.retry">Reintentar</button><button v-else type="button" data-testid="confirm-discard" class="hf-primary-control order-confirm-danger" :disabled="isPending || deleteRejected" @click="workspace.confirmDelete"><UIcon name="i-lucide-trash-2" aria-hidden="true" />Sí, descartar</button></template>
     </UModal>
-  </main>
+  </div>
 </template>

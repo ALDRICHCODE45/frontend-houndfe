@@ -214,6 +214,16 @@ describe('CustomerPaymentsTab — empty, errors and pagination', () => {
     expect(api.getPayments).toHaveBeenLastCalledWith('c-1', 2, 50)
   })
 
+  it('names the pager buttons in Spanish, like the shared pagination', async () => {
+    api.getPayments.mockResolvedValue(page([collection(), payment()], { total: 120, totalPages: 3 }))
+    await mountTab()
+    const labels = qa('[data-testid="customer-payments-pager"] button').map((b) => b.getAttribute('aria-label'))
+    expect(labels).toEqual(
+      expect.arrayContaining(['Primera página', 'Página anterior', 'Página 1', 'Página siguiente', 'Última página']),
+    )
+    expect(q('[data-testid="customer-payments-pager"]')!.innerHTML).not.toMatch(/First Page|Previous Page|Next Page|Last Page|"Page \d/)
+  })
+
   it('one page has no pager', async () => {
     await mountTab()
     expect(q('[data-testid="customer-payments-pager"]')).toBeNull()

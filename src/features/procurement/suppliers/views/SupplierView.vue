@@ -265,7 +265,7 @@ watch(() => [route.query.proveedor, context.value.ready, context.value.canRead] 
 </script>
 
 <template>
-  <main ref="page" class="hf-theme hf-ui suppliers-page md:px-10">
+  <div ref="page" class="hf-theme hf-ui suppliers-page md:px-10">
     <header class="hf-page-header suppliers-header">
       <h1 class="hf-page-title">Proveedores</h1>
     </header>
@@ -327,7 +327,7 @@ watch(() => [route.query.proveedor, context.value.ready, context.value.canRead] 
         <button v-else type="button" data-testid="confirm-delete" class="hf-primary-control supplier-confirm-danger" :disabled="isPending || deleteRejected" @click="confirmDelete"><UIcon name="i-lucide-trash-2" aria-hidden="true" />Sí, eliminar</button>
       </template>
     </UModal>
-  </main>
+  </div>
 </template>
 
 <style scoped>
