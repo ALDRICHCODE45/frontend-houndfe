@@ -204,3 +204,18 @@ describe('RolePermissionsSlideover — permissions you do not hold', () => {
     expect(wrapper.get('[data-testid="roles-perm-locked"]').text()).toBe('Este rol tiene permisos que tú no tienes.')
   })
 })
+
+// Handoff 51 §4e (L9): the server checks the other holders when permissions are removed.
+describe('RolePermissionsSlideover — holders note', () => {
+  const note = 'Este rol lo tienen 2 personas. Para quitarle permisos a un rol, renombrarlo o eliminarlo, necesitas más permisos que cada una de las otras personas que lo tienen.'
+
+  it('shows the holders note while editing', async () => {
+    const wrapper = await mountOpen({ holdersNote: note })
+    expect(wrapper.get('[data-testid="roles-perm-holders"]').text()).toBe(note)
+  })
+
+  it('hides it when read-only or without a note', async () => {
+    expect((await mountOpen({ holdersNote: note, readonly: true })).find('[data-testid="roles-perm-holders"]').exists()).toBe(false)
+    expect((await mountOpen()).find('[data-testid="roles-perm-holders"]').exists()).toBe(false)
+  })
+})

@@ -735,3 +735,15 @@ describe('Sale promotion removal permission copy', () => {
     expect(getPermissionDescription('SalePromotion', 'delete')).toContain('motivo')
   })
 })
+
+// D3 (handoff 51 §5): `read:ProductCost` gates cost, margin and profit of products.
+describe('permissions i18n — ProductCost', () => {
+  it('lists it under «Productos e inventario» with its Spanish copy', () => {
+    expect(getSubjectArea('ProductCost').id).toBe('catalog')
+    expect(getSubjectLabel('ProductCost')).toBe('Costos de productos')
+    expect(getPermissionLabel('ProductCost', 'read')).toBe('Ver costos de productos')
+    expect(getPermissionDescription('ProductCost', 'read')).toBe(
+      'Ver el costo de compra, el margen y la ganancia de los productos.',
+    )
+  })
+})

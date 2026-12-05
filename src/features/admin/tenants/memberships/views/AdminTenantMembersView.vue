@@ -101,6 +101,17 @@ function handleConfirm() {
   confirmState.value.open = false
 }
 
+function invalidateMembers() {
+  return queryClient.invalidateQueries({
+    queryKey: adminTenantMembershipQueryKeys.list(tenantId.value),
+  })
+}
+
+/** A retired membership id (handoff 51 §8): the list must be read again. */
+function isStaleMembership(code: string) {
+  return code.toUpperCase() === 'TENANT_MEMBERSHIP_NOT_FOUND'
+}
+
 const createMutation = useMutation({
   mutationFn: (payload: CreateMembershipFormValues) =>
     membershipsApi.create(tenantId.value, payload),
@@ -131,17 +142,18 @@ const editMutation = useMutation({
     isEditOpen.value = false
     selectedMembership.value = null
     toast.add({
-      title: 'Rol actualizado',
-      description: 'El rol del miembro se actualizó correctamente.',
+      title: 'Roles actualizados',
+      description: 'Los roles del miembro se actualizaron correctamente.',
       color: 'success',
     })
-    await queryClient.invalidateQueries({
-      queryKey: adminTenantMembershipQueryKeys.list(tenantId.value),
-    })
+    // D6 (handoff 51 §8): an update can change the membership id; refetch so the
+    // next action uses the id of the latest answer.
+    await invalidateMembers()
   },
-  onError: (error: AxiosError<{ message?: string }>) => {
-    const message = mapMembershipError(error.response?.data?.message || error.message || '')
-    toast.add({ title: 'Error al actualizar rol', description: message, color: 'error' })
+  onError: async (error: AxiosError<{ message?: string }>) => {
+    const code = error.response?.data?.message || error.message || ''
+    toast.add({ title: 'Error al actualizar roles', description: mapMembershipError(code), color: 'error' })
+    if (isStaleMembership(code)) await invalidateMembers()
   },
 })
 
@@ -157,9 +169,10 @@ const removeMutation = useMutation({
       queryKey: adminTenantMembershipQueryKeys.list(tenantId.value),
     })
   },
-  onError: (error: AxiosError<{ message?: string }>) => {
-    const message = mapMembershipError(error.response?.data?.message || error.message || '')
-    toast.add({ title: 'Error al eliminar miembro', description: message, color: 'error' })
+  onError: async (error: AxiosError<{ message?: string }>) => {
+    const code = error.response?.data?.message || error.message || ''
+    toast.add({ title: 'Error al eliminar miembro', description: mapMembershipError(code), color: 'error' })
+    if (isStaleMembership(code)) await invalidateMembers()
   },
 })
 
@@ -300,7 +313,7 @@ function clearFilters() {
           </template>
 
           <template #roleName-header="{ column }">
-            <SortableHeader :column="column" label="Rol" />
+            <SortableHeader :column="column" label="Roles" />
           </template>
 
           <template #createdAt-header="{ column }">
@@ -384,7 +397,7 @@ function clearFilters() {
                 />
               </template>
               <template #footer>
-                <span class="min-w-0 truncate font-medium">Rol: {{ row.roleName }}</span>
+                <span class="min-w-0 truncate font-medium">{{ row.roles.length > 1 ? 'Roles' : 'Rol' }}: {{ row.roleName }}</span>
                 <span class="shrink-0">{{ formatShortDateTime(row.createdAt) }}</span>
               </template>
             </AdminMobileCard>
@@ -397,6 +410,7 @@ function clearFilters() {
       v-model:open="isCreateOpen"
       mode="create"
       :tenant-id="tenantId"
+      :full-email-search="!authStore.isSuperAdmin"
       :loading="createMutation.isPending.value"
       @create="handleCreate"
     />

@@ -18,6 +18,13 @@ export const GRANT_FORBIDDEN = 'No puedes otorgar permisos que tú no tienes'
 export const RANK_LOCKED =
   'Esta persona tiene los mismos o más permisos que tú. Solo alguien con más permisos puede cambiar su cuenta.'
 
+/**
+ * Role editor (handoff 51 §4e, L9): removing permissions from a role, renaming it or
+ * deleting it is refused unless the actor strictly outranks every other holder.
+ */
+export const ROLE_HOLDERS_RANK =
+  'Para quitarle permisos a un rol, renombrarlo o eliminarlo, necesitas más permisos que cada una de las otras personas que lo tienen.'
+
 /** Same code format as the session (`action:Subject`). */
 export function permissionCode(permission: { action: string; subject: string }): string {
   return `${permission.action}:${permission.subject}`
@@ -63,6 +70,8 @@ const ADMIN_RANK_CODES: Record<string, string> = {
   SELF_EMAIL_CHANGE_FORBIDDEN:
     'No puedes cambiar tu propio correo. Pídeselo a un administrador general.',
   CANNOT_DEACTIVATE_SELF: 'No puedes desactivar tu propia cuenta.',
+  ACCOUNT_UNASSIGNED:
+    'Esta cuenta no pertenece a ninguna sucursal; pide a un administrador general que la asigne.',
 }
 
 /** Spanish copy for a bare handoff 51 §4e code; `null` for any other code. */

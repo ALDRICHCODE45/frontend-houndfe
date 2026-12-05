@@ -27,8 +27,11 @@ type MembershipApiRow = MembershipResponse & {
 
 const MEMBERSHIP_ERROR_MAP: Record<string, string> = {
   ROLE_TENANT_MISMATCH: 'El rol seleccionado no pertenece a esta sucursal',
-  TENANT_MEMBERSHIP_EXISTS: 'El usuario ya es miembro de esta sucursal',
-  TENANT_MEMBERSHIP_NOT_FOUND: 'Membresía no encontrada',
+  // D6 (handoff 51 §8): POST for a person already in the branch; roles change with PATCH.
+  TENANT_MEMBERSHIP_EXISTS: 'Esta persona ya es miembro; edita sus roles.',
+  // An update can retire the membership id; the screen refetches the list.
+  TENANT_MEMBERSHIP_NOT_FOUND:
+    'Este miembro cambió o ya no está en la sucursal. Actualizamos la lista; vuelve a intentarlo.',
   TENANT_ACCESS_DENIED: 'No tienes permisos para gestionar esta sucursal',
   INSUFFICIENT_PERMISSIONS_IN_TARGET_TENANT: 'No tienes permisos suficientes para operar en esta sucursal',
   TENANT_NOT_FOUND: 'Sucursal no encontrada',
@@ -100,6 +103,7 @@ function applyLocalMembershipFilters(
 }
 
 function toMembershipRow(row: MembershipApiRow): MembershipTableRow {
+  const roles = row.roles?.length ? row.roles : row.role ? [row.role] : []
   return {
     id: row.id,
     userId: row.userId,
@@ -108,7 +112,8 @@ function toMembershipRow(row: MembershipApiRow): MembershipTableRow {
     createdAt: row.createdAt,
     userName: row.user?.name ?? '',
     userEmail: row.user?.email ?? '',
-    roleName: row.role?.name ?? '',
+    roles: roles.map((role) => ({ id: role.id, name: role.name })),
+    roleName: roles.map((role) => role.name).join(', '),
     userIsActive: row.user?.isActive,
   }
 }

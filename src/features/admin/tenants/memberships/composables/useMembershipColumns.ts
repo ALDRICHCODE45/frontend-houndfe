@@ -9,7 +9,7 @@ export function useMembershipColumns() {
   const columns: TableColumn<MembershipTableRow>[] = [
     { accessorKey: 'userName', header: 'Usuario', enableSorting: true },
     { id: 'status', header: 'Estado', enableSorting: false },
-    { accessorKey: 'roleName', header: 'Rol', enableSorting: true },
+    { accessorKey: 'roleName', header: 'Roles', enableSorting: true },
     { accessorKey: 'createdAt', header: 'Ingreso', enableSorting: true },
     {
       id: 'actions',

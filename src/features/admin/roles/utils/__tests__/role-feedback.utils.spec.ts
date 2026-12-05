@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { roleActionError, roleDeleteDescription, roleSaveError } from '../role-feedback.utils'
+import { roleActionError, roleDeleteDescription, roleHoldersNote, roleSaveError } from '../role-feedback.utils'
 
 const httpError = (status: number, data: Record<string, unknown> = {}) => ({ response: { status, data } })
 
@@ -50,7 +50,7 @@ describe('role editor refusals', () => {
   it('explains INSUFFICIENT_RANK on a save as a form message', () => {
     expect(roleSaveError(httpError(403, { message: 'INSUFFICIENT_RANK', error: 'Forbidden' }))).toEqual({
       name: null,
-      form: 'No puedes otorgar permisos que tú no tienes ni cambiar un rol que tiene permisos que tú no tienes.',
+      form: 'No puedes dar permisos que no tienes ni cambiar un rol con permisos que tú no tienes. Para quitarle permisos a un rol, renombrarlo o eliminarlo, necesitas más permisos que cada una de las otras personas que lo tienen.',
     })
   })
 
@@ -62,11 +62,26 @@ describe('role editor refusals', () => {
 
   it('roleActionError maps the same codes for permissions and delete, with a fallback', () => {
     expect(roleActionError(httpError(403, { message: 'INSUFFICIENT_RANK' }), 'x')).toBe(
-      'No puedes otorgar permisos que tú no tienes ni cambiar un rol que tiene permisos que tú no tienes.',
+      'No puedes dar permisos que no tienes ni cambiar un rol con permisos que tú no tienes. Para quitarle permisos a un rol, renombrarlo o eliminarlo, necesitas más permisos que cada una de las otras personas que lo tienen.',
     )
     expect(roleActionError(httpError(404, { message: 'Not Found' }), 'x')).toBe(
       'Este rol no es de tu sucursal o ya no existe. Vuelve a cargar la lista.',
     )
     expect(roleActionError(new Error('Network Error'), 'Intenta de nuevo.')).toBe('Intenta de nuevo.')
+  })
+})
+
+// Handoff 51 §4e (L9): removing permissions, renaming or deleting a role checks every other holder.
+describe('roleHoldersNote', () => {
+  const rule =
+    'Para quitarle permisos a un rol, renombrarlo o eliminarlo, necesitas más permisos que cada una de las otras personas que lo tienen.'
+
+  it('warns before the change when the role has holders', () => {
+    expect(roleHoldersNote(1)).toBe(`Este rol lo tiene 1 persona. ${rule}`)
+    expect(roleHoldersNote(3)).toBe(`Este rol lo tienen 3 personas. ${rule}`)
+  })
+
+  it('says nothing when nobody has the role', () => {
+    expect(roleHoldersNote(0)).toBe('')
   })
 })

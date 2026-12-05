@@ -70,13 +70,13 @@ vi.mock('@tanstack/vue-query', async () => {
 
 const Upsert = {
   name: 'RoleUpsertSlideover',
-  props: ['open', 'mode', 'role', 'loading', 'nameError', 'formError'],
+  props: ['open', 'mode', 'role', 'loading', 'nameError', 'formError', 'holdersNote'],
   emits: ['create', 'edit', 'update:open'],
   template: '<div />',
 }
 const Permissions = {
   name: 'RolePermissionsSlideover',
-  props: ['open', 'role', 'loading', 'readonly', 'heldPermissionCodes', 'lockedReason'],
+  props: ['open', 'role', 'loading', 'readonly', 'heldPermissionCodes', 'lockedReason', 'holdersNote'],
   emits: ['save', 'update:open'],
   template: '<div />',
 }
@@ -296,7 +296,7 @@ describe('AdminRolesView — roles above you', () => {
     expect(toast.add).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'No se guardaron los permisos',
-        description: 'No puedes otorgar permisos que tú no tienes ni cambiar un rol que tiene permisos que tú no tienes.',
+        description: 'No puedes dar permisos que no tienes ni cambiar un rol con permisos que tú no tienes. Para quitarle permisos a un rol, renombrarlo o eliminarlo, necesitas más permisos que cada una de las otras personas que lo tienen.',
       }),
     )
 
@@ -310,5 +310,33 @@ describe('AdminRolesView — roles above you', () => {
         description: 'Este rol no es de tu sucursal o ya no existe. Vuelve a cargar la lista.',
       }),
     )
+  })
+})
+
+// Handoff 51 §4e (L9): the frontend cannot see each holder's permissions, so it warns
+// before removing permissions or renaming a role that other people hold.
+describe('AdminRolesView — role holders', () => {
+  type View = { handleRowAction: (k: string, r: RoleTableRow) => void }
+  const note = 'Este rol lo tienen 2 personas. Para quitarle permisos a un rol, renombrarlo o eliminarlo, necesitas más permisos que cada una de las otras personas que lo tienen.'
+
+  it('hands the holders note to the permissions and edit panels', async () => {
+    tableState.data.value = [makeRole({ userCount: 2 })]
+    const wrapper = mountView()
+    const view = wrapper.vm as unknown as View
+    view.handleRowAction('permissions', tableState.data.value[0] as RoleTableRow)
+    await flushPromises()
+    expect(permissionsPanel(wrapper).props('holdersNote')).toBe(note)
+    view.handleRowAction('edit', tableState.data.value[0] as RoleTableRow)
+    await flushPromises()
+    expect(upsert(wrapper, 'edit').props('holdersNote')).toBe(note)
+  })
+
+  it('gives a super admin no holders note', async () => {
+    authMock.isSuperAdmin = true
+    tableState.data.value = [makeRole({ userCount: 2 })]
+    const wrapper = mountView()
+    ;(wrapper.vm as unknown as View).handleRowAction('permissions', tableState.data.value[0] as RoleTableRow)
+    await flushPromises()
+    expect(permissionsPanel(wrapper).props('holdersNote')).toBe('')
   })
 })

@@ -115,6 +115,7 @@ const SUBJECT_LABELS: Record<string, string> = {
   ProcurementOrderConfirmation: 'Confirmación de órdenes de compra',
   ProcurementOrderCancellation: 'Cancelación de órdenes de compra',
   ProductEditorialDraft: 'Fichas de la tienda en línea',
+  ProductCost: 'Costos de productos',
   Quotation: 'Cotizaciones',
   SaleRefund: 'Reembolsos de ventas',
 }
@@ -167,6 +168,7 @@ const SUBJECT_AREA: Record<string, string> = {
   InventoryJournal: 'catalog',
   InventoryAdjustment: 'catalog',
   ProductEditorialDraft: 'catalog',
+  ProductCost: 'catalog',
   File: 'catalog',
   CashRegister: 'cash',
   CashSession: 'cash',
@@ -1125,6 +1127,14 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
     publish: {
       label: 'Publicar fichas en la tienda en línea',
       description: 'Publicar el borrador de la ficha para que lo vean los clientes.',
+    },
+  },
+
+  // D3 (handoff 51 §5): cost, margin and profit of products.
+  ProductCost: {
+    read: {
+      label: 'Ver costos de productos',
+      description: 'Ver el costo de compra, el margen y la ganancia de los productos.',
     },
   },
 

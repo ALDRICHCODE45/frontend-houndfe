@@ -14,12 +14,15 @@ const props = withDefaults(
     nameError?: string | null
     /** Any other server answer, shown above the form. */
     formError?: string | null
+    /** Handoff 51 §4e (L9): renaming is checked against the other holders of the role. */
+    holdersNote?: string
   }>(),
   {
     role: null,
     loading: false,
     nameError: null,
     formError: null,
+    holdersNote: '',
   },
 )
 
@@ -81,6 +84,13 @@ function onSubmit(event: FormSubmitEvent<RoleFormValues>) {
         <UFormField label="Nombre" name="name" :error="nameError ?? undefined">
           <UInput v-model="state.name" size="lg" class="w-full" placeholder="Ej: Reclutador" />
         </UFormField>
+        <p
+          v-if="mode === 'edit' && holdersNote"
+          class="text-sm text-muted"
+          data-testid="role-holders-note"
+        >
+          {{ holdersNote }}
+        </p>
 
         <UFormField label="Descripción" name="description">
           <UTextarea

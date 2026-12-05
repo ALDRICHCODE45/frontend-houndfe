@@ -8,166 +8,87 @@ import {
   type UpdateMembershipRequest,
 } from '../membership.types'
 
+const USER = '123e4567-e89b-12d3-a456-426614174000'
+const ROLE_A = '123e4567-e89b-12d3-a456-426614174001'
+const ROLE_B = '123e4567-e89b-12d3-a456-426614174002'
+
+// D6 (handoff 51 §8): a branch member can have several roles, sent as `roleIds`.
 describe('membership.types', () => {
   describe('createMembershipSchema', () => {
-    it('validates valid create payload with userId and roleId', () => {
-      const validPayload = {
-        userId: '123e4567-e89b-12d3-a456-426614174000',
-        roleId: '123e4567-e89b-12d3-a456-426614174001',
-      }
-
-      const result = createMembershipSchema.safeParse(validPayload)
-
+    it('accepts a user with one or more roles', () => {
+      const result = createMembershipSchema.safeParse({ userId: USER, roleIds: [ROLE_A, ROLE_B] })
       expect(result.success).toBe(true)
-      if (result.success) {
-        expect(result.data.userId).toBe(validPayload.userId)
-        expect(result.data.roleId).toBe(validPayload.roleId)
-      }
+      if (result.success) expect(result.data).toEqual({ userId: USER, roleIds: [ROLE_A, ROLE_B] })
     })
 
-    it('fails validation when userId is missing', () => {
-      const invalidPayload = {
-        roleId: '123e4567-e89b-12d3-a456-426614174001',
-      }
-
-      const result = createMembershipSchema.safeParse(invalidPayload)
-
+    it('asks for the user', () => {
+      const result = createMembershipSchema.safeParse({ userId: '', roleIds: [ROLE_A] })
       expect(result.success).toBe(false)
-      if (!result.success) {
-        expect(result.error.errors.some((e) => e.path.includes('userId'))).toBe(true)
-      }
+      if (!result.success) expect(result.error.errors[0]?.message).toBe('Selecciona un usuario')
     })
 
-    it('fails validation when roleId is missing', () => {
-      const invalidPayload = {
-        userId: '123e4567-e89b-12d3-a456-426614174000',
-      }
-
-      const result = createMembershipSchema.safeParse(invalidPayload)
-
+    it('asks for at least one role', () => {
+      const result = createMembershipSchema.safeParse({ userId: USER, roleIds: [] })
       expect(result.success).toBe(false)
       if (!result.success) {
-        expect(result.error.errors.some((e) => e.path.includes('roleId'))).toBe(true)
-      }
-    })
-
-    it('fails validation when userId is empty string', () => {
-      const invalidPayload = {
-        userId: '',
-        roleId: '123e4567-e89b-12d3-a456-426614174001',
-      }
-
-      const result = createMembershipSchema.safeParse(invalidPayload)
-
-      expect(result.success).toBe(false)
-      if (!result.success) {
-        expect(result.error.errors[0]?.message).toBe('Selecciona un usuario')
-      }
-    })
-
-    it('fails validation when roleId is empty string', () => {
-      const invalidPayload = {
-        userId: '123e4567-e89b-12d3-a456-426614174000',
-        roleId: '',
-      }
-
-      const result = createMembershipSchema.safeParse(invalidPayload)
-
-      expect(result.success).toBe(false)
-      if (!result.success) {
-        expect(result.error.errors[0]?.message).toBe('Selecciona un rol')
+        expect(result.error.errors[0]?.path).toEqual(['roleIds'])
+        expect(result.error.errors[0]?.message).toBe('Selecciona al menos un rol')
       }
     })
   })
 
   describe('updateMembershipSchema', () => {
-    it('validates valid update payload with roleId only', () => {
-      const validPayload = {
-        roleId: '123e4567-e89b-12d3-a456-426614174002',
-      }
-
-      const result = updateMembershipSchema.safeParse(validPayload)
-
+    it('accepts the new role set', () => {
+      const result = updateMembershipSchema.safeParse({ roleIds: [ROLE_B] })
       expect(result.success).toBe(true)
-      if (result.success) {
-        expect(result.data.roleId).toBe(validPayload.roleId)
-      }
+      if (result.success) expect(result.data.roleIds).toEqual([ROLE_B])
     })
 
-    it('fails validation when roleId is missing', () => {
-      const invalidPayload = {}
-
-      const result = updateMembershipSchema.safeParse(invalidPayload)
-
+    it('asks for at least one role', () => {
+      const result = updateMembershipSchema.safeParse({ roleIds: [] })
       expect(result.success).toBe(false)
-      if (!result.success) {
-        expect(result.error.errors.some((e) => e.path.includes('roleId'))).toBe(true)
-      }
-    })
-
-    it('fails validation when roleId is empty string', () => {
-      const invalidPayload = {
-        roleId: '',
-      }
-
-      const result = updateMembershipSchema.safeParse(invalidPayload)
-
-      expect(result.success).toBe(false)
+      if (!result.success) expect(result.error.errors[0]?.message).toBe('Selecciona al menos un rol')
     })
   })
 
   describe('TypeScript interfaces', () => {
-    it('MembershipResponse has correct shape', () => {
+    it('MembershipResponse carries every role of the person', () => {
       const response: MembershipResponse = {
         id: 'membership-id',
         userId: 'user-id',
         tenantId: 'tenant-id',
-        roleId: 'role-id',
+        roleId: 'role-a',
         createdAt: '2026-05-26T20:24:00.000Z',
+        roles: [
+          { id: 'role-a', name: 'Cashier' },
+          { id: 'role-b', name: 'Repartidor' },
+        ],
       }
-
-      expect(response.id).toBe('membership-id')
-      expect(response.userId).toBe('user-id')
-      expect(response.tenantId).toBe('tenant-id')
-      expect(response.roleId).toBe('role-id')
-      expect(response.createdAt).toBe('2026-05-26T20:24:00.000Z')
+      expect(response.roles?.map((role) => role.name)).toEqual(['Cashier', 'Repartidor'])
     })
 
-    it('MembershipTableRow includes enriched user and role data', () => {
+    it('MembershipTableRow lists the roles and their joined names', () => {
       const row: MembershipTableRow = {
         id: 'membership-id',
         userId: 'user-id',
         tenantId: 'tenant-id',
-        roleId: 'role-id',
+        roleId: 'role-a',
         createdAt: '2026-05-26T20:24:00.000Z',
         userName: 'John Doe',
         userEmail: 'john@example.com',
+        roles: [{ id: 'role-a', name: 'Manager' }],
         roleName: 'Manager',
         userIsActive: true,
       }
-
-      expect(row.userName).toBe('John Doe')
-      expect(row.userEmail).toBe('john@example.com')
+      expect(row.roles).toEqual([{ id: 'role-a', name: 'Manager' }])
       expect(row.roleName).toBe('Manager')
-      expect(row.userIsActive).toBe(true)
     })
 
-    it('CreateMembershipRequest has userId and roleId', () => {
-      const request: CreateMembershipRequest = {
-        userId: 'user-id',
-        roleId: 'role-id',
-      }
-
-      expect(request.userId).toBe('user-id')
-      expect(request.roleId).toBe('role-id')
-    })
-
-    it('UpdateMembershipRequest has only roleId', () => {
-      const request: UpdateMembershipRequest = {
-        roleId: 'new-role-id',
-      }
-
-      expect(request.roleId).toBe('new-role-id')
+    it('requests send roleIds', () => {
+      const create: CreateMembershipRequest = { userId: 'user-id', roleIds: ['role-a', 'role-b'] }
+      const update: UpdateMembershipRequest = { roleIds: ['role-b'] }
+      expect(create.roleIds).toEqual(['role-a', 'role-b'])
+      expect(update.roleIds).toEqual(['role-b'])
     })
   })
 })

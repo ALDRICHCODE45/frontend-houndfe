@@ -67,4 +67,18 @@ describe('role form validation', () => {
     expect(result.success).toBe(false)
     expect(result.error?.issues[0]?.message).toBe('Escribe el nombre del rol')
   })
+
+  // Handoff 51 §4e (L9): renaming checks every other holder of the role.
+  it('shows the holders note when editing a role', async () => {
+    const note = 'Este rol lo tiene 1 persona. Para quitarle permisos a un rol, renombrarlo o eliminarlo, necesitas más permisos que cada una de las otras personas que lo tienen.'
+    const wrapper = mountPanel({ mode: 'edit', holdersNote: note })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="role-holders-note"]').text()).toBe(note)
+  })
+
+  it('shows no holders note when creating', async () => {
+    const wrapper = mountPanel({ mode: 'create', holdersNote: 'x' })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="role-holders-note"]').exists()).toBe(false)
+  })
 })

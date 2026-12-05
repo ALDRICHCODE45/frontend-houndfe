@@ -18,7 +18,12 @@ import RolePermissionsSlideover from '../components/RolePermissionsSlideover.vue
 import AdminMobileCard from '../../shared/components/AdminMobileCard.vue'
 import { noMatchTitleFor } from '../../shared/utils/list-state.utils'
 import { countOf } from '../../shared/utils/plural.utils'
-import { roleActionError, roleDeleteDescription, roleSaveError } from '../utils/role-feedback.utils'
+import {
+  roleActionError,
+  roleDeleteDescription,
+  roleHoldersNote,
+  roleSaveError,
+} from '../utils/role-feedback.utils'
 import {
   canGrantAll,
   permissionCode,
@@ -222,6 +227,11 @@ function isRoleAboveYou(role: RoleTableRow | null) {
 const permissionsLockedReason = computed(() =>
   permissionsReadonly.value && isRoleAboveYou(selectedRole.value) ? ROLE_ABOVE_YOU : '',
 )
+// L9: removing permissions, renaming or deleting also needs to outrank every other holder.
+// The list has no holder permissions, so only warn (super admins bypass the rule).
+const selectedHoldersNote = computed(() =>
+  actor.value.isSuperAdmin || !selectedRole.value ? '' : roleHoldersNote(selectedRole.value.userCount),
+)
 const canChangeRole = (role: RoleTableRow) => canUpdateRole.value && !isRoleAboveYou(role)
 
 function openRow(role: RoleTableRow) {
@@ -326,6 +336,7 @@ function clearFilters() {
       :loading="isSubmitting"
       :name-error="editError.name"
       :form-error="editError.form"
+      :holders-note="selectedHoldersNote"
       @edit="(values) => { editError = noError(); selectedRole && editMutation.mutate({ roleId: selectedRole.id, values }) }"
     />
 
@@ -336,6 +347,7 @@ function clearFilters() {
       :readonly="permissionsReadonly"
       :held-permission-codes="heldPermissionCodes"
       :locked-reason="permissionsLockedReason"
+      :holders-note="selectedHoldersNote"
       @save="permissionsMutation.mutate"
     />
 

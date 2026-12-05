@@ -61,6 +61,7 @@ function makeMember(overrides: Partial<MembershipTableRow> = {}): MembershipTabl
     createdAt: '2024-01-15T10:00:00.000Z',
     userName: 'María Pérez',
     userEmail: 'maria@example.com',
+    roles: [{ id: 'r-1', name: 'Cajero' }],
     roleName: 'Cajero',
     userIsActive: true,
     ...overrides,
@@ -210,6 +211,20 @@ describe('AdminTenantMembersView states — data', () => {
     expect(footer.text()).toContain('Rol: Cajero')
   })
 
+  // D6 (handoff 51 §8): one row per person with every role.
+  it('shows every role of the member in the row and the card', () => {
+    const roles = [
+      { id: 'r-1', name: 'Cajero' },
+      { id: 'r-2', name: 'Repartidor' },
+    ]
+    tableState.data.value = [makeMember({ roles, roleName: 'Cajero, Repartidor' })]
+    expect(mountView().get('tbody tr').text()).toContain('Cajero, Repartidor')
+
+    isBelowBreakpoint.value = true
+    const footer = mountView().get('[data-testid="member-card"] .admin-card-footer')
+    expect(footer.text()).toContain('Roles: Cajero, Repartidor')
+  })
+
   it('omits the status badge in the card when the user state is unknown', () => {
     isBelowBreakpoint.value = true
     tableState.data.value = [makeMember({ userIsActive: undefined })]
@@ -254,9 +269,9 @@ describe('AdminTenantMembersView states — row menu', () => {
     return Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent?.trim())
   }
 
-  it('lists Editar rol and Eliminar miembro… last when both are allowed', async () => {
+  it('lists Editar roles and Eliminar miembro… last when both are allowed', async () => {
     tableState.data.value = [makeMember()]
-    expect(await openMenu(mountView())).toEqual(['Editar rol', 'Eliminar miembro…'])
+    expect(await openMenu(mountView())).toEqual(['Editar roles', 'Eliminar miembro…'])
   })
 
   it('shows no ⋮ when update is the only permission (it would only repeat the row click)', () => {

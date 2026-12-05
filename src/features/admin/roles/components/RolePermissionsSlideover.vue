@@ -30,6 +30,8 @@ const props = withDefaults(
     heldPermissionCodes?: readonly string[] | null
     /** Why the role is read-only for you (it has permissions you lack). */
     lockedReason?: string
+    /** Handoff 51 §4e (L9): removing permissions is checked against the other holders. */
+    holdersNote?: string
   }>(),
   {
     role: null,
@@ -37,6 +39,7 @@ const props = withDefaults(
     readonly: false,
     heldPermissionCodes: null,
     lockedReason: '',
+    holdersNote: '',
   },
 )
 
@@ -209,6 +212,7 @@ function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
     <template #body>
       <div class="roles-perm">
         <p v-if="readonly && lockedReason" role="status" class="roles-perm-empty" data-testid="roles-perm-locked">{{ lockedReason }}</p>
+        <p v-if="!readonly && holdersNote" class="roles-perm-empty" data-testid="roles-perm-holders">{{ holdersNote }}</p>
         <p v-if="hasUngrantable" class="roles-perm-empty" data-testid="roles-perm-grant-hint">
           {{ GRANT_FORBIDDEN }}: aparecen desactivados.
         </p>

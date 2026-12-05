@@ -11,13 +11,13 @@ export type { CreateMembershipFormValues, UpdateMembershipFormValues }
 function getCreateInitialState(): CreateMembershipFormValues {
   return {
     userId: '',
-    roleId: '',
+    roleIds: [],
   }
 }
 
 function getEditInitialState(): UpdateMembershipFormValues {
   return {
-    roleId: '',
+    roleIds: [],
   }
 }
 

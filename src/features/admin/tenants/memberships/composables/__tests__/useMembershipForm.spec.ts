@@ -13,23 +13,23 @@ describe('useMembershipForm', () => {
       expect(schema.value).toBe(createMembershipSchema)
     })
 
-    it('should initialize createState with empty userId and roleId', () => {
+    it('should initialize createState with empty userId and no roles', () => {
       const { createState } = useMembershipForm('create')
 
       expect(createState.userId).toBe('')
-      expect(createState.roleId).toBe('')
+      expect(createState.roleIds).toEqual([])
     })
 
     it('should reset createState to initial values', () => {
       const { createState, resetForm } = useMembershipForm('create')
 
       createState.userId = 'user-123'
-      createState.roleId = 'role-456'
+      createState.roleIds = ['role-456']
 
       resetForm()
 
       expect(createState.userId).toBe('')
-      expect(createState.roleId).toBe('')
+      expect(createState.roleIds).toEqual([])
     })
   })
 
@@ -40,40 +40,40 @@ describe('useMembershipForm', () => {
       expect(schema.value).toBe(updateMembershipSchema)
     })
 
-    it('should initialize editState with empty roleId', () => {
+    it('should initialize editState with no roles', () => {
       const { editState } = useMembershipForm('edit')
 
-      expect(editState.roleId).toBe('')
+      expect(editState.roleIds).toEqual([])
     })
 
     it('should reset editState to initial values', () => {
       const { editState, resetForm } = useMembershipForm('edit')
 
-      editState.roleId = 'role-789'
+      editState.roleIds = ['role-789']
 
       resetForm()
 
-      expect(editState.roleId).toBe('')
+      expect(editState.roleIds).toEqual([])
     })
 
     it('should prefill editState with setValues', () => {
       const { editState, setValues } = useMembershipForm('edit')
 
-      setValues({ roleId: 'role-prefilled' })
+      setValues({ roleIds: ['role-prefilled', 'role-second'] })
 
-      expect(editState.roleId).toBe('role-prefilled')
+      expect(editState.roleIds).toEqual(['role-prefilled', 'role-second'])
     })
 
     it('should reset to empty after setValues is called', () => {
       const { editState, setValues, resetForm } = useMembershipForm('edit')
 
-      setValues({ roleId: 'role-original' })
-      expect(editState.roleId).toBe('role-original')
+      setValues({ roleIds: ['role-original'] })
+      expect(editState.roleIds).toEqual(['role-original'])
 
       // Reset should clear to initial empty state
       resetForm()
 
-      expect(editState.roleId).toBe('')
+      expect(editState.roleIds).toEqual([])
     })
   })
 

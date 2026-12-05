@@ -11,6 +11,7 @@ import {
 import type { MembershipTableRow } from '../interfaces/membership.types'
 import { mapEligibleUsersError } from '../api/memberships.api'
 import { useEligibleUsersQuery } from '../composables/useEligibleUsersQuery'
+import { looksLikeFullEmail } from '../utils/member-search.utils'
 import { useTenantRolesQuery } from '../composables/useTenantRolesQuery'
 import '../../styles/tenants-visual.css'
 
@@ -42,10 +43,16 @@ const props = withDefaults(
     tenantId: string
     loading?: boolean
     membership?: MembershipTableRow | null
+    /**
+     * Handoff 51 §4e (L9): a non-super-admin finds a person only by the full email,
+     * with no suggestions. Super admins keep the partial search.
+     */
+    fullEmailSearch?: boolean
   }>(),
   {
     loading: false,
     membership: null,
+    fullEmailSearch: false,
   },
 )
 
@@ -67,7 +74,9 @@ const userSearchTerm = ref('')
 const debouncedUserSearchTerm = refDebounced(userSearchTerm, 300)
 
 const { users, isLoading: isLoadingUsers, isError: isEligibleUsersError, error: eligibleUsersError } =
-  useEligibleUsersQuery(() => props.tenantId, debouncedUserSearchTerm)
+  useEligibleUsersQuery(() => props.tenantId, debouncedUserSearchTerm, {
+    fullEmailOnly: () => props.fullEmailSearch,
+  })
 const {
   roles,
   isLoading: isLoadingRoles,
@@ -85,24 +94,27 @@ const userOptions = computed<UserSelectOption[]>(() =>
   })),
 )
 
+/** Every role of the member (D6, handoff 51 §8); older rows carry only the first one. */
+function currentRoles(membership: MembershipTableRow) {
+  if (membership.roles?.length) return membership.roles
+  return membership.roleId ? [{ id: membership.roleId, name: membership.roleName }] : []
+}
+
 const roleOptions = computed<RoleSelectOption[]>(() => {
   const fetched = roles.value.map((role) => ({
     value: role.id,
     label: role.name,
   }))
 
-  // In edit mode, seed the options with the membership's current role so that
-  // USelectMenu can resolve its label immediately — even before
-  // useTenantRolesQuery resolves, or if the role is no longer in the tenant's
-  // role catalog. Prevents the raw UUID from leaking into the trigger.
+  // In edit mode, seed the options with every current role of the member so that
+  // USelectMenu can resolve their labels immediately — even before
+  // useTenantRolesQuery resolves, or if a role is no longer in the tenant's
+  // role catalog. Prevents raw UUIDs from leaking into the trigger.
   if (props.mode === 'edit' && props.membership) {
-    const alreadyPresent = fetched.some((opt) => opt.value === props.membership!.roleId)
-    if (!alreadyPresent) {
-      return [
-        { value: props.membership.roleId, label: props.membership.roleName },
-        ...fetched,
-      ]
-    }
+    const missing = currentRoles(props.membership)
+      .filter((role) => !fetched.some((opt) => opt.value === role.id))
+      .map((role) => ({ value: role.id, label: role.name }))
+    return [...missing, ...fetched]
   }
 
   return fetched
@@ -121,7 +133,24 @@ const noRolesMessage = computed(() => {
     : null
 })
 const trimmedSearchTerm = computed(() => userSearchTerm.value.trim())
-const isSingleCharSearch = computed(() => trimmedSearchTerm.value.length === 1)
+const isSingleCharSearch = computed(
+  () => !props.fullEmailSearch && trimmedSearchTerm.value.length === 1,
+)
+
+const FULL_EMAIL_HINT = 'Escribe el correo completo; por seguridad no se muestran sugerencias.'
+const isFullEmailTyped = computed(() => looksLikeFullEmail(trimmedSearchTerm.value))
+const userFieldLabel = computed(() => (props.fullEmailSearch ? 'Correo completo del usuario' : 'Usuario'))
+const userSearchInput = computed(() => ({
+  placeholder: props.fullEmailSearch ? 'nombre@correo.com' : 'Escribe para buscar usuarios',
+}))
+const userEmptyMessage = computed(() => {
+  if (props.fullEmailSearch) {
+    return isFullEmailTyped.value ? 'No hay un usuario disponible con ese correo.' : FULL_EMAIL_HINT
+  }
+  return isSingleCharSearch.value
+    ? 'Escribe al menos 2 caracteres para buscar usuarios'
+    : 'No hay usuarios activos disponibles para agregar.'
+})
 
 function notifyEligibleUsersSearchError(error: AxiosError<{ message?: string; code?: string }> | null) {
   if (error?.response?.status !== 400) return
@@ -136,9 +165,7 @@ function notifyEligibleUsersSearchError(error: AxiosError<{ message?: string; co
   })
 }
 
-const title = computed(() =>
-  props.mode === 'create' ? 'Agregar miembro' : 'Editar rol del miembro',
-)
+const title = computed(() => (props.mode === 'create' ? 'Agregar miembro' : 'Editar roles'))
 
 
 const formId = computed(() =>
@@ -164,7 +191,7 @@ watch(
   (membership) => {
     if (props.mode === 'edit' && membership) {
       setValues({
-        roleId: membership.roleId,
+        roleIds: currentRoles(membership).map((role) => role.id),
       })
     }
   },
@@ -206,7 +233,7 @@ function onSubmit(
         @submit="onSubmit"
       >
         <template v-if="mode === 'create'">
-          <UFormField label="Usuario" name="userId">
+          <UFormField :label="userFieldLabel" name="userId">
             <USelectMenu
               :ui="{ content: 'hf-theme hf-ui hf-form-overlay tenants-form-portal' }"
               v-model="createState.userId"
@@ -216,7 +243,7 @@ function onSubmit(
               description-key="email"
               placeholder="Selecciona un usuario"
               v-model:search-term="userSearchTerm"
-              :search-input="{ placeholder: 'Escribe para buscar usuarios' }"
+              :search-input="userSearchInput"
               :ignore-filter="true"
               :loading="isLoadingUsers"
               :avatar="selectedUserAvatar"
@@ -224,11 +251,17 @@ function onSubmit(
               size="lg"
             >
               <template #empty>
-                <span v-if="isSingleCharSearch">Escribe al menos 2 caracteres para buscar usuarios</span>
-                <span v-else>No hay usuarios activos disponibles para agregar.</span>
+                <span>{{ userEmptyMessage }}</span>
               </template>
             </USelectMenu>
           </UFormField>
+          <p
+            v-if="fullEmailSearch"
+            class="text-sm text-muted"
+            data-testid="member-email-hint"
+          >
+            {{ FULL_EMAIL_HINT }}
+          </p>
         </template>
 
         <template v-else>
@@ -241,14 +274,15 @@ function onSubmit(
           </div>
         </template>
 
-        <UFormField label="Rol" name="roleId">
+        <UFormField label="Roles" name="roleIds">
           <USelectMenu
             :ui="{ content: 'hf-theme hf-ui hf-form-overlay tenants-form-portal' }"
-            v-model="activeState.roleId"
+            v-model="activeState.roleIds"
             :items="roleOptions"
+            multiple
             value-key="value"
             label-key="label"
-            placeholder="Selecciona un rol"
+            placeholder="Selecciona uno o más roles"
             class="w-full"
             size="lg"
           />
@@ -259,7 +293,13 @@ function onSubmit(
         </p>
 
         <p
-          v-if="mode === 'create' && !isLoadingOptions && userOptions.length === 0 && !isSingleCharSearch"
+          v-if="
+            mode === 'create' &&
+            !fullEmailSearch &&
+            !isLoadingOptions &&
+            userOptions.length === 0 &&
+            !isSingleCharSearch
+          "
           class="text-sm text-muted"
         >
           No hay usuarios activos disponibles para agregar.
