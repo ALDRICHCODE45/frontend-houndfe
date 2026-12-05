@@ -1,0 +1,32 @@
+// Creates «Audit Rol Mínimo» with only read:Product through the UI.
+import { launch, login, adminCreds, shot, settle, BASE } from './lib.mjs'
+
+const { browser, page } = await launch({ creds: adminCreds() })
+await login(page, adminCreds())
+await page.goto(BASE + '/admin/roles')
+await settle(page, 2000)
+await page.getByRole('button', { name: 'Crear rol' }).click()
+await settle(page, 800)
+let dlg = page.locator('[role=dialog]').last()
+console.log('--- create role dialog ---\n' + await dlg.innerText())
+await shot(page, 'role-create-form')
+// empty submit -> validation
+await dlg.locator('button[type=submit]').click().catch(() => {})
+await page.waitForTimeout(800)
+await shot(page, 'role-create-empty-submit')
+console.log('--- after empty submit ---\n' + await dlg.innerText())
+const inputs = dlg.locator('input, textarea')
+console.log(await inputs.evaluateAll(els => els.map(e => `${e.tagName} name=${e.name} ph=${e.placeholder}`).join('\n')))
+await dlg.locator('input[name=name]').fill('Audit Rol Mínimo')
+const desc = dlg.locator('textarea, input[name=description]').first()
+if (await desc.count()) await desc.fill('Solo ver productos (auditoría)')
+await dlg.locator('button[type=submit]').click()
+await settle(page, 1500)
+await shot(page, 'role-create-after-submit')
+console.log('url', page.url())
+console.log('--- after create ---\n' + (await page.locator('body').innerText()).slice(0, 1500))
+// Was the permissions slideover opened automatically?
+const dlgs = await page.locator('[role=dialog]').count()
+console.log('dialogs open:', dlgs)
+if (dlgs) console.log(await page.locator('[role=dialog]').last().innerText().then(t => t.slice(0, 400)))
+await browser.close()

@@ -1,0 +1,10 @@
+// Charge the current order with method globalThis.__m and amount globalThis.__a (string)
+await page.getByRole('button', { name: /Cobrar pedido/ }).click(); await L.settle(page, 1500)
+const d = page.locator('[role=dialog]')
+const head = (await d.innerText()).slice(0, 250).replace(/\n+/g, ' | ')
+await d.getByRole('button', { name: globalThis.__m, exact: true }).click(); await L.settle(page, 800)
+await d.getByPlaceholder('0.00').first().fill(globalThis.__a); await L.settle(page, 600)
+const t = (await d.innerText()).split('Agregar fecha de vencimiento')[1]
+await d.getByRole('button', { name: /Confirmar cobro/ }).click(); await L.settle(page, 3500)
+console.log(head + '\n' + t.replace(/\n+/g, ' | '))
+console.log('AFTER: ' + (await page.locator('[role=dialog]').count() ? (await page.locator('[role=dialog]').last().innerText()).replace(/\n+/g, ' | ').slice(0, 400) : 'no dialog'))

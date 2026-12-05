@@ -1,0 +1,62 @@
+// Cajero: cash in / cash out on the open session, with validation.
+import { launch, userCreds, shot, text, BASE, traceWrites } from './lib.mjs'
+const MODE = process.argv[2] ?? 'look'
+const { browser, page, log, asLogin } = await launch({ as: 'cajero' })
+await asLogin(userCreds('cajero'))
+traceWrites(page)
+await page.goto(BASE + '/pos/caja')
+await page.waitForLoadState('networkidle')
+await page.waitForTimeout(1000)
+await page.getByRole('button', { name: 'Registrar entrada o salida' }).first().click()
+await page.waitForTimeout(1000)
+const region = async () => {
+  const t = await text(page)
+  const a = t.indexOf('Movimientos de efectivo')
+  return t.slice(a, a + 500).replace(/\n+/g, ' | ')
+}
+console.log('PANEL:', await region())
+await shot(page, 'f-mov-panel', { fullPage: false })
+if (MODE === 'validate') {
+  const submit = page.getByRole('button', { name: 'Registrar ingreso' })
+  await submit.click()
+  await page.waitForTimeout(800)
+  console.log('EMPTY:', await region())
+  await shot(page, 'f-mov-empty', { fullPage: false })
+  await page.getByLabel(/importe/i).first().fill('0')
+  await submit.click()
+  await page.waitForTimeout(800)
+  console.log('ZERO:', await region())
+  await page.getByLabel(/importe/i).first().fill('10')
+  await page.getByLabel(/motivo/i).first().fill('   ')
+  await page.getByRole('button', { name: 'Registrar retiro' }).click()
+  await page.waitForTimeout(800)
+  console.log('BLANK REASON:', await region())
+  await shot(page, 'f-mov-blank-reason', { fullPage: false })
+  await page.getByLabel(/importe/i).first().fill('10.555')
+  await page.getByLabel(/motivo/i).first().fill('x')
+  await page.getByRole('button', { name: 'Registrar retiro' }).click()
+  await page.waitForTimeout(800)
+  console.log('3 DECIMALS:', await region())
+}
+const doMove = async (kind, pesos, reason, id) => {
+  await page.getByLabel(/importe/i).first().fill(pesos)
+  await page.getByLabel(/motivo|razón/i).first().fill(reason)
+  const submit = page.getByRole('button', { name: kind === 'Entrada' ? 'Registrar ingreso' : 'Registrar retiro' })
+  await submit.click()
+  await page.waitForTimeout(2000)
+  console.log(`AFTER ${kind}:`, await region())
+  await shot(page, id, { fullPage: false })
+}
+if (MODE === 'do') {
+  await doMove('Entrada', '200', 'Audit cambio adicional del banco', 'f-mov-in-done')
+  await doMove('Salida', '50.50', 'Audit compra de bolsas', 'f-mov-out-done')
+  await page.reload()
+  await page.waitForLoadState('networkidle')
+  await page.waitForTimeout(1500)
+  await page.getByRole('button', { name: 'Registrar entrada o salida' }).first().click()
+  await page.waitForTimeout(800)
+  console.log('AFTER RELOAD:', await region())
+  await shot(page, 'f-mov-after-reload', { fullPage: false })
+}
+console.log(log.filter((l) => !l.includes('console.warning')).join('\n'))
+await browser.close()

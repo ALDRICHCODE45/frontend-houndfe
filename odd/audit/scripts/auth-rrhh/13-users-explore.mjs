@@ -1,0 +1,18 @@
+import { launch, shot, BASE, text, sleep, adminCreds, loginFresh } from './lib.mjs'
+
+const { browser, page, log } = await launch()
+const out = (...a) => console.log(...a)
+await loginFresh(page, adminCreds())
+await page.goto(`${BASE}/admin/users`); await page.waitForLoadState('networkidle'); await sleep(1200)
+await shot(page, 'users-01-list')
+out('USERS:', (await text(page)).split('Super Admin').slice(2).join(' ').slice(0, 2500))
+const btn = page.getByRole('button', { name: /Nuevo usuario|Crear usuario|Agregar/i }).first()
+out('create btn', await btn.innerText().catch(() => 'none'))
+await btn.click(); await sleep(1000)
+await shot(page, 'users-02-create-form')
+const dlg = page.getByRole('dialog').last()
+out('FORM:', (await dlg.innerText().catch(() => '?')).slice(0, 2000))
+out('inputs', await dlg.locator('input, select, textarea, button[role=combobox]').evaluateAll((els) => els.map((e) => `${e.tagName}|${e.getAttribute('name')}|${e.getAttribute('type')}|${e.getAttribute('aria-label') || e.getAttribute('placeholder') || ''}`)))
+await page.goto(`${BASE}/admin/roles`); await page.waitForLoadState('networkidle'); await sleep(1200)
+out('ROLES:', (await text(page)).split('Super Admin').slice(2).join(' ').slice(0, 2000))
+await browser.close()

@@ -1,0 +1,63 @@
+// «Editar perfil» of «Audit Colaborador 1»: birth date (past), ID doc, address, schedule; persistence.
+import { session, shot, BASE, text, sleep, adminCreds } from './lib.mjs'
+
+const S = await session('admin', adminCreds())
+const { page, log } = S
+const out = (...a) => console.log(...a)
+const ID = process.argv[2]
+await page.goto(`${BASE}/admin/colaboradores/${ID}?tab=personal`); await page.waitForLoadState('networkidle'); await sleep(1500)
+await page.getByRole('button', { name: 'Editar perfil' }).click(); await sleep(1200)
+const dlg = page.getByRole('dialog').filter({ hasText: 'Editar colaborador' }).first()
+await shot(page, 'edit-01-open')
+out('EDIT FORM:', (await dlg.innerText()).replace(/\n{2,}/g, '\n').slice(0, 1500))
+// birth date: navigate back with the year header? try typing via calendar prev-year button
+await dlg.getByText('Elegir fecha de nacimiento').click(); await sleep(700)
+const pop = page.locator('[data-reka-popper-content-wrapper]').last()
+for (let i = 0; i < 30; i++) await pop.getByRole('button', { name: /año anterior|Previous year/i }).first().click().catch(() => {})
+await sleep(300)
+out('calendar heading', await pop.locator('[data-slot=heading], [role=heading]').first().innerText().catch(() => '?'))
+await shot(page, 'edit-02-birth-calendar')
+await pop.locator('[data-reka-calendar-cell-trigger]:not([data-outside-view])', { hasText: /^15$/ }).first().click(); await sleep(400)
+await dlg.getByText('Información personal').first().click(); await sleep(300)
+out('birth label now', await dlg.getByText(/de \d{4}$/).allInnerTexts())
+// hire date picker in edit? check presence
+out('has hire date field in edit', (await dlg.innerText()).includes('Fecha de ingreso'))
+await dlg.getByPlaceholder('Ej: ABC123456').fill('AUDT900101HDFRRR01')
+await dlg.getByPlaceholder('Ej: Av. Reforma').fill('Av. Auditoría')
+await dlg.getByPlaceholder('Ej: 123').fill('100')
+await dlg.getByPlaceholder('Ej: 06600').fill('06600')
+await dlg.getByPlaceholder('Ej: Juárez').fill('Juárez')
+await dlg.getByPlaceholder('Ej: Cuauhtémoc').fill('Cuauhtémoc')
+await dlg.getByPlaceholder('Ej: Ciudad de México').fill('Ciudad de México')
+await dlg.getByPlaceholder('Ej: CDMX').fill('CDMX')
+await dlg.getByPlaceholder('Ej: Lunes a viernes 9:00–18:00').fill('Lunes a sábado 9:00–17:00')
+await dlg.getByPlaceholder('Describe las responsabilidades principales').fill('Atender mostrador (registro de auditoría)')
+// postal code validation with letters
+await shot(page, 'edit-03-filled')
+const reqs = []
+page.on('response', (r) => { if (r.url().includes('/admin/employees') && r.request().method() !== 'GET') reqs.push(`${r.request().method()} ${r.status()}`) })
+const saveBtn = dlg.getByRole('button', { name: 'Guardar cambios' })
+out('save disabled?', await saveBtn.isDisabled())
+await saveBtn.click(); await sleep(4000)
+out('mutations', reqs)
+out('DIALOG AFTER SAVE:', (await dlg.innerText().catch(() => 'closed')).replace(/\n{2,}/g, '\n').slice(0, 1600))
+await dlg.getByText(/Invalid enum value/).scrollIntoViewIfNeeded().catch(() => {})
+await shot(page, 'edit-05-enum-error')
+const docField = dlg.getByLabel('Tipo de documento').first()
+out('doc field tag', await docField.evaluate((e) => e.outerHTML.slice(0, 150)))
+const tag = await docField.evaluate((e) => e.tagName)
+if (tag === 'SELECT') await docField.selectOption({ label: 'INE' })
+else { await docField.click(); await sleep(600); await page.getByRole('option', { name: 'INE' }).click() }
+await sleep(400)
+reqs.length = 0
+await saveBtn.click(); await sleep(3500)
+out('mutations 2', reqs)
+out('after save dialogs', await page.getByRole('dialog').count())
+await shot(page, 'edit-04-after-save')
+out('TOASTS', await page.locator('[data-sonner-toast], [role=status], li[role=alert], [data-state=open][role=region] li').allInnerTexts().catch(() => []))
+await page.reload(); await page.waitForLoadState('networkidle'); await sleep(1500)
+out('PERSONAL after reload:', (await page.locator('[role=tabpanel]').first().innerText()).replace(/\n{2,}/g, '\n').slice(0, 900))
+await page.getByRole('tab', { name: 'Laboral' }).click(); await sleep(800)
+out('LABORAL after reload:', (await page.locator('[role=tabpanel]').first().innerText()).replace(/\n{2,}/g, '\n').slice(0, 600))
+out('LOG', log.join('\n'))
+await S.close()

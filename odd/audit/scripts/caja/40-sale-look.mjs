@@ -1,0 +1,22 @@
+// Cajero: add one product to a new sale and open the payment modal (no charge).
+import { launch, userCreds, shot, text, BASE, traceWrites } from './lib.mjs'
+const product = process.argv[2] ?? 'Alimento Húmedo Pollo y Arroz Lata 360 g'
+const { browser, page, log, asLogin } = await launch({ as: 'cajero' })
+await asLogin(userCreds('cajero'))
+traceWrites(page)
+await page.goto(BASE + '/pos/ventas/nueva')
+await page.waitForLoadState('networkidle')
+const card = page.locator('article, li, div', { hasText: product }).filter({ has: page.getByRole('button', { name: 'Agregar' }) }).last()
+await card.getByRole('button', { name: 'Agregar' }).click()
+await page.waitForTimeout(1500)
+await shot(page, 'e-sale-added', { fullPage: false })
+console.log((await text(page)).slice(0, 200))
+const cobrar = page.getByRole('button', { name: /cobrar/i }).first()
+console.log('cobrar buttons:', await page.getByRole('button', { name: /cobrar/i }).allInnerTexts())
+await cobrar.click()
+await page.waitForTimeout(2000)
+const dlg = page.locator('[role="dialog"]').last()
+await shot(page, 'e-pay-modal', { fullPage: false })
+console.log('MODAL:\n' + (await dlg.innerText()))
+console.log(log.filter((l) => !l.includes('console.warning')).join('\n'))
+await browser.close()

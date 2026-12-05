@@ -1,0 +1,13 @@
+import { launch, adminCreds, shot, BASE } from './lib.mjs'
+const { browser, page } = await launch()
+page.on('response', r => { if (r.url().includes(':3003')) console.log(r.status(), r.url().replace(/\?.*/, '')) })
+const c = adminCreds()
+await page.goto(BASE + '/login')
+await page.locator('input[type=email]').fill(c.email)
+await page.locator('input[type=password]').first().fill(c.password)
+await page.locator('button[type=submit]').click()
+await page.waitForTimeout(4000)
+console.log(page.url())
+console.log((await page.locator('body').innerText()).slice(0, 500))
+await shot(page, 'dbg-login')
+await browser.close()

@@ -1,0 +1,16 @@
+// Cajero (no read:CashClosing) selects his closed session and presses «Ver corte».
+import { launch, userCreds, shot, text, BASE } from './lib.mjs'
+const w = +(process.argv[2] ?? 390)
+const { browser, page, log, asLogin } = await launch({ as: 'cajero', width: w, height: w === 390 ? 844 : 900 })
+await asLogin(userCreds('cajero'))
+await page.goto(BASE + '/pos/caja'); await page.waitForLoadState('networkidle'); await page.waitForTimeout(1500)
+await page.getByText(/Audit Cajero · 5 dic, 08:49/).first().click(); await page.waitForTimeout(1500)
+const btns = await page.getByRole('button', { name: /corte/i }).allInnerTexts()
+console.log('corte buttons:', btns)
+await page.getByRole('button', { name: /Ver corte/ }).last().click(); await page.waitForTimeout(2000)
+await shot(page, `v-cajero-ver-corte-${w}`, { fullPage: false })
+const t = (await text(page)).split('\n').filter(Boolean).join(' | ')
+const i = t.indexOf('Corte de caja')
+console.log('AFTER VER CORTE:', t.slice(i, i + 700))
+console.log(log.filter((l) => !l.includes('console.warning')).join('\n'))
+await browser.close()

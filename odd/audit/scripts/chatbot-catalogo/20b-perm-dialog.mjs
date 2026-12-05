@@ -1,0 +1,12 @@
+import { launch, adminCreds, shot } from './lib.mjs'
+const { browser, page, asLogin } = await launch({ as: 'admin' })
+await asLogin(adminCreds())
+await page.goto('http://localhost:4173/admin/roles'); await page.waitForTimeout(2500)
+const row = page.locator('tbody tr').filter({ hasText: 'Audit Rol Lector Chatbot' })
+console.log('rows', await row.count())
+await row.locator('button').last().click(); await page.waitForTimeout(600)
+await page.getByRole('menuitem', { name: /ermisos/ }).first().click(); await page.waitForTimeout(1500)
+const d = page.getByRole('dialog').last()
+console.log((await d.innerText()).replace(/\n{2,}/g, '\n').replace(/\n/g, ' | ').slice(0, 5000))
+await shot(page, 'cb-20-perm-dialog')
+await browser.close()

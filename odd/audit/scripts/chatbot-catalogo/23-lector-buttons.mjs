@@ -1,0 +1,16 @@
+// Read-only user: are the denied action buttons really disabled? (no click is made on any of them)
+import { launch, guardWhatsApp, userCreds, shot } from './lib.mjs'
+const { browser, page, log, asLogin } = await launch({ as: 'lector' })
+const blocked = await guardWhatsApp(page)
+await asLogin(userCreds('lector'))
+await page.goto('http://localhost:4173/chatbot/solicitudes/b074f222-0c97-432f-ab31-bee66cc66432', { waitUntil: 'commit' })
+await page.getByText('Qué hacer').first().waitFor()
+await page.waitForTimeout(1500)
+const info = await page.locator('button').evaluateAll((els) => els.filter((e) => /Atender|Responder|Cancelar|Resolver/.test(e.innerText)).map((e) => ({ text: e.innerText.trim(), disabled: e.disabled, ariaDisabled: e.getAttribute('aria-disabled'), cursor: getComputedStyle(e).cursor, opacity: getComputedStyle(e).opacity, color: getComputedStyle(e).color, border: getComputedStyle(e).borderColor })))
+console.log(JSON.stringify(info, null, 1))
+// hover Responder to see whether it looks interactive
+await page.getByRole('button', { name: /Responder/ }).hover().catch(() => {})
+await page.waitForTimeout(300)
+await shot(page, 'cb-23-lector-hover-responder', { fullPage: false })
+console.log('BLOCKED', blocked, log.join('\n'))
+await browser.close()

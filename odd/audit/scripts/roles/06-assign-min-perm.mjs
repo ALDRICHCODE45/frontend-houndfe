@@ -1,0 +1,36 @@
+// Assigns only read:Product to «Audit Rol Mínimo» via the permissions slideover; tests the search.
+import { launch, login, adminCreds, shot, settle, BASE } from './lib.mjs'
+
+const { browser, page } = await launch({ creds: adminCreds() })
+await login(page, adminCreds())
+await page.goto(BASE + '/admin/roles')
+await settle(page, 2000)
+const row = page.locator('tbody tr', { hasText: 'Audit Rol Mínimo' })
+await row.locator('td').last().locator('button').click()
+await page.getByRole('menuitem', { name: /Permisos/ }).click()
+await settle(page, 1200)
+const dlg = page.locator('[role=dialog]').last()
+const search = dlg.getByPlaceholder('Buscar permisos…')
+for (const q of ['caja', 'cotiz', 'productos', 'ver productos']) {
+  await search.fill(q)
+  await page.waitForTimeout(600)
+  const heads = await dlg.locator('.roles-perm-subject__title').allInnerTexts()
+  console.log(`search "${q}" ->`, heads.join(' | ') || '(nada)', '| options visible:', await dlg.locator('[role=option]').count())
+  await shot(page, `perm-search-${q.replace(/\s+/g, '-')}`)
+}
+await search.fill('productos')
+await page.waitForTimeout(500)
+// ensure subject Productos is expanded
+const head = dlg.locator('.roles-perm-subject__head', { hasText: /^Productos/ }).first()
+if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
+await page.waitForTimeout(400)
+await dlg.locator('[role=option]', { has: page.locator('code', { hasText: /^product:read$/ }) }).click()
+await page.waitForTimeout(400)
+console.log('footer:', await dlg.locator('p.text-sm').last().innerText())
+await shot(page, 'perm-min-selected')
+await dlg.getByRole('button', { name: 'Guardar permisos' }).click()
+await page.waitForTimeout(1000)
+await shot(page, 'perm-min-saved-toast')
+await settle(page, 1000)
+console.log((await page.locator('tbody tr', { hasText: 'Audit Rol Mínimo' }).innerText()).replace(/\s+/g, ' '))
+await browser.close()

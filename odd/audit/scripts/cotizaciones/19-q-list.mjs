@@ -1,0 +1,61 @@
+// Quotations list: tabs, search by folio, filters panel, row actions, delete of the cancelled Q3.
+import { launch, ensureSession, adminCreds, shot, settle, BASE, apiGet } from './lib.mjs'
+
+const { browser, context, page } = await launch({ state: 'admin' })
+await ensureSession(page, context, adminCreds(), 'admin')
+await page.goto(BASE + '/pos/cotizaciones')
+await settle(page, 2000)
+const rows = async () => (await page.locator('tbody tr').allInnerTexts()).map(t => t.replace(/\s+/g, ' ').trim())
+for (const tab of ['Borradores', 'Enviadas', 'Expiradas', 'Canceladas', 'Convertidas', 'Todas']) {
+  await page.getByRole('tab', { name: tab }).or(page.getByRole('button', { name: tab, exact: true })).first().click()
+  await settle(page, 1500)
+  const r = await rows()
+  console.log(`TAB ${tab} (${page.url().split('?')[1] || ''}) rows=${r.length}`)
+  for (const x of r) console.log('   ', x.slice(0, 120))
+  if (tab === 'Borradores') await shot(page, 'q-list-borradores')
+  if (tab === 'Expiradas') await shot(page, 'q-list-expiradas')
+}
+// search
+const search = page.getByPlaceholder(/buscar/i).first()
+console.log('search placeholder:', await search.getAttribute('placeholder').catch(() => 'none'))
+for (const term of ['C-202612-000001', '000003', '3', 'audit', 'c-202612']) {
+  await search.fill(term)
+  await settle(page, 1800)
+  const r = await rows()
+  console.log(`SEARCH "${term}" rows=${r.length}:`, r.map(x => x.split(' ')[0]).join(', '))
+}
+await shot(page, 'q-list-search')
+await search.fill('')
+await settle(page, 1500)
+// filters panel
+await page.getByRole('button', { name: 'Filtros' }).click()
+await settle(page, 1200)
+await shot(page, 'q-list-filters')
+const fp = page.locator('[role=dialog]').last()
+console.log('FILTERS', (await fp.innerText().catch(() => 'n/a')).replace(/\n+/g, ' | ').slice(0, 800))
+await page.keyboard.press('Escape')
+await settle(page, 800)
+// row actions for the cancelled Q3 (C-202612-000004)
+await page.getByRole('tab', { name: 'Canceladas' }).or(page.getByRole('button', { name: 'Canceladas', exact: true })).first().click()
+await settle(page, 1500)
+const row = page.locator('tbody tr', { hasText: 'C-202612-000004' })
+const actionBtn = row.locator('button').last()
+console.log('row buttons', JSON.stringify(await row.locator('button').evaluateAll(bs => bs.map(b => b.innerText || b.getAttribute('aria-label')))))
+await actionBtn.click()
+await settle(page, 800)
+const menu = page.locator('[role=menu]').last()
+console.log('ROW MENU', (await menu.innerText().catch(() => 'n/a')).replace(/\n+/g, ' | '))
+await shot(page, 'q-list-row-menu-cancelled')
+const del = menu.getByText(/Eliminar/)
+if (await del.count()) {
+  await del.click()
+  await settle(page, 800)
+  const d = page.locator('[role=dialog]').last()
+  console.log('DELETE DLG', (await d.innerText()).replace(/\n+/g, ' | '))
+  await shot(page, 'q-list-delete-dialog')
+  await d.getByRole('button', { name: /eliminar/i }).last().click()
+  await settle(page, 2500)
+  const g = await apiGet(page, '/quotations/923ad0bf-1dab-4668-b4aa-0a2f69b9cc5a')
+  console.log('after delete GET', g.status)
+}
+await browser.close()

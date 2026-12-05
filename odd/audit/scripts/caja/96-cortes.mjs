@@ -1,0 +1,31 @@
+// Supervisor: «Cortes» list, filters, detail and PDF download/view.
+import fs from 'node:fs'
+import path from 'node:path'
+import { launch, userCreds, shot, text, BASE, SECRETS } from './lib.mjs'
+const { browser, context, page, log, asLogin } = await launch({ as: 'supervisor' })
+await asLogin(userCreds('supervisor'))
+await page.goto(BASE + '/pos/caja')
+await page.waitForLoadState('networkidle')
+await page.waitForTimeout(1500)
+await page.getByText('Cortes', { exact: true }).first().click()
+await page.waitForTimeout(2000)
+const all = async () => (await text(page)).split('\n').filter(Boolean).join(' | ')
+let t = await all(); let i = t.indexOf('Cortes')
+console.log('CORTES LIST:', t.slice(i, i + 1500))
+await shot(page, 'n-cortes-list', { fullPage: false })
+const row = page.getByText('CC-000001').first()
+await row.click()
+await page.waitForTimeout(2000)
+await shot(page, 'n-corte-detail', { fullPage: false })
+const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }).catch(() => null), page.getByRole('button', { name: 'Descargar PDF' }).first().click()])
+if (dl) {
+  const p = path.join(SECRETS, dl.suggestedFilename())
+  await dl.saveAs(p)
+  const buf = fs.readFileSync(p)
+  console.log('DOWNLOAD:', dl.suggestedFilename(), buf.length, 'bytes, header', buf.subarray(0, 5).toString())
+} else console.log('NO DOWNLOAD EVENT')
+const [popup] = await Promise.all([context.waitForEvent('page', { timeout: 10000 }).catch(() => null), page.getByRole('button', { name: 'Ver PDF' }).first().click()])
+console.log('VER PDF popup:', popup ? popup.url().slice(0, 60) : 'none')
+await page.waitForTimeout(1500)
+console.log(log.filter((l) => !l.includes('console.warning')).join('\n'))
+await browser.close()

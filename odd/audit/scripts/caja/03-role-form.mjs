@@ -1,0 +1,16 @@
+import { launch, login, adminCreds, shot, BASE } from './lib.mjs'
+
+const { browser, page, log } = await launch()
+await login(page, adminCreds())
+await page.goto(BASE + '/admin/roles')
+await page.waitForLoadState('networkidle')
+await page.getByRole('button', { name: 'Crear rol' }).click()
+await page.waitForTimeout(1500)
+await shot(page, 'x-role-form', { fullPage: true })
+const dlg = page.locator('[role="dialog"]').last()
+const t = (await dlg.count()) ? await dlg.innerText() : await page.locator('body').innerText()
+const lines = t.split('\n').filter((l) => /caj|cash|Caja|Venta|venta|cobr/i.test(l))
+console.log(t.slice(0, 1500))
+console.log('---- caja-related lines\n' + lines.join('\n'))
+console.log(log.join('\n'))
+await browser.close()

@@ -1,0 +1,16 @@
+import { launch, login, adminCreds, shot, settle, BASE } from './lib.mjs'
+
+const { browser, page } = await launch({ creds: adminCreds() })
+await login(page, adminCreds())
+await page.goto(BASE + '/admin/users')
+await settle(page, 2000)
+await shot(page, 'users-list', { fullPage: true })
+console.log((await page.locator('body').innerText()).slice(0, 3000))
+const create = page.getByRole('button', { name: /Crear usuario|Nuevo usuario|Agregar/ }).first()
+await create.click()
+await settle(page, 1000)
+const dlg = page.locator('[role=dialog]').last()
+console.log('---- DIALOG ----\n' + await dlg.innerText())
+console.log(await dlg.evaluate(el => [...el.querySelectorAll('input,button,select,[role=combobox]')].map(e => `${e.tagName} type=${e.type} name=${e.name} ph=${e.placeholder} aria=${e.getAttribute('aria-label')} txt=${e.innerText?.slice(0, 40)}`).join('\n')))
+await shot(page, 'users-create-form')
+await browser.close()

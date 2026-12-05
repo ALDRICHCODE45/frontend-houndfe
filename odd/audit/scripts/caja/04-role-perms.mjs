@@ -1,0 +1,22 @@
+// Opens «Permisos» of an existing role and dumps the Caja-related permission rows.
+import { launch, login, adminCreds, shot, BASE } from './lib.mjs'
+const roleName = process.argv[2] ?? 'Cashier'
+const { browser, page, log } = await launch()
+await login(page, adminCreds())
+await page.goto(BASE + '/admin/roles')
+await page.waitForLoadState('networkidle')
+const row = page.locator('tr', { hasText: roleName }).first()
+await row.locator('button').last().click()
+await page.getByRole('menuitem', { name: 'Permisos' }).click()
+await page.waitForTimeout(2000)
+const dlg = page.locator('[role="dialog"]').last()
+await shot(page, 'x-role-perms-' + roleName.replace(/\W+/g, '_'), { fullPage: false })
+await dlg.getByRole('button', { name: 'Expandir todo' }).click()
+await page.waitForTimeout(800)
+const t = await dlg.innerText()
+console.log(t.length, t.slice(0, 600))
+const idx = t.search(/Caja/)
+const a=t.indexOf('CashClosing'); console.log('---- cash block\n'+t.slice(a, a+3500))
+const b=t.indexOf('\nVentas\n'); console.log('---- ventas\n'+t.slice(b,b+1500))
+console.log(log.join('\n'))
+await browser.close()

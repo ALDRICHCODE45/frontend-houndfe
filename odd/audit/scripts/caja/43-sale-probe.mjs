@@ -1,0 +1,23 @@
+// Cajero: open the payment modal and list the cash session options (no charge).
+import { launch, userCreds, shot, BASE } from './lib.mjs'
+const tag = process.argv[2] ?? 'probe'
+const { browser, page, log, asLogin } = await launch({ as: process.argv[3] ?? 'cajero' })
+await asLogin(userCreds(process.argv[3] ?? 'cajero'))
+await page.goto(BASE + '/pos/ventas/nueva')
+await page.waitForLoadState('networkidle')
+await page.getByPlaceholder('Nombre, SKU o código').fill('TetraMin')
+await page.waitForTimeout(1500)
+const card = page.locator('article, li, div', { hasText: 'TetraMin' }).filter({ has: page.getByRole('button', { name: 'Agregar' }) }).last()
+await card.getByRole('button', { name: 'Agregar' }).click()
+await page.waitForTimeout(1200)
+await page.getByRole('button', { name: /cobrar/i }).first().click()
+await page.waitForTimeout(2000)
+const dlg = page.locator('[role="dialog"]').last()
+const t = await dlg.innerText()
+console.log('SESSION BLOCK:', t.slice(t.indexOf('Sesión de caja'), t.indexOf('Sesión de caja') + 250).replace(/\n+/g, ' | '))
+await dlg.getByTestId('cash-session-select').click().catch(() => {})
+await page.waitForTimeout(600)
+console.log('options:', await page.getByRole('option').allInnerTexts())
+await shot(page, `e-${tag}`, { fullPage: false })
+console.log(log.filter((l) => !l.includes('console.warning')).join('\n'))
+await browser.close()

@@ -1,0 +1,18 @@
+import { launch, adminCreds, text, shot, guardWhatsApp } from './lib.mjs'
+const { browser, page, log, asLogin } = await launch({ as: 'admin' })
+const blocked = await guardWhatsApp(page)
+await asLogin(adminCreds())
+await page.goto('http://localhost:4173/sistema/atencion-chatbot?tab=fechas', { waitUntil: 'commit' })
+await page.getByRole('button', { name: 'Agregar fecha' }).waitFor(); await page.waitForTimeout(1000)
+const segs = page.locator('[role=spinbutton]')
+console.log('count', await segs.count(), await segs.evaluateAll((els) => els.map((e) => e.outerHTML.slice(0, 160))))
+const vals = () => segs.evaluateAll((els) => els.map((e) => `${e.innerText}`).join('/'))
+await segs.first().click()
+await page.waitForTimeout(400)
+await shot(page, 'cb-12-date-click-popover', { fullPage: false })
+await page.keyboard.press('Escape')
+await segs.first().focus()
+console.log('active', await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120)))
+for (const k of '24122026') { await page.keyboard.press(k); await page.waitForTimeout(100); console.log(k, await vals()) }
+console.log(log.join('\n'))
+await browser.close()
