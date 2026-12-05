@@ -26,13 +26,6 @@ const FIELDS: Array<{ field: Field; error: string; id: string; label: string; he
 
 <template>
   <div class="cbs-sched" data-testid="sched-section">
-    <div class="cbs-note" role="note" data-testid="sched-note">
-      <UIcon name="i-lucide-info" class="cbs-note__icon" aria-hidden="true" />
-      <p>
-        Viene apagado. Al activarlo, cuando un cliente escribe fuera del horario de atención, el chatbot le ofrece estos horarios para que una persona lo atienda.
-      </p>
-    </div>
-
     <button
       v-if="!readonly"
       type="button"
