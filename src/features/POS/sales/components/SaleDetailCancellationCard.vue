@@ -32,6 +32,11 @@ const expiredLine = computed(() => saleHoldExpiredLine(props.sale.hold))
         <dt class="sale-detail-fact-label">Motivo</dt>
         <dd class="sale-detail-fact-value">{{ saleCancelReasonLabel(sale.cancelReason) }}</dd>
       </div>
+      <!-- D8 (handoff 58): the note written when cancelling. -->
+      <div v-if="sale.cancelNote" class="sm:col-span-2" data-testid="sale-detail-cancel-note">
+        <dt class="sale-detail-fact-label">Nota</dt>
+        <dd class="sale-detail-fact-value whitespace-pre-line break-words">{{ sale.cancelNote }}</dd>
+      </div>
     </dl>
     <p v-if="holdExpired" class="sale-detail-cancel-explanation" data-testid="sale-detail-cancel-explanation">
       {{ SALE_HOLD_EXPIRED_EXPLANATION }}

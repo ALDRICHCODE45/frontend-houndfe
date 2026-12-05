@@ -574,8 +574,11 @@ export const saleApi = {
     saleId: string,
     payload: SaleCancellationRequest,
   ): Promise<SaleCancellationResponse> {
+    // D8 (handoff 58): the optional note, trimmed; a blank one is never sent.
+    const cancelNote = payload.cancelNote?.trim() ?? ''
     const { data } = await http.post<SaleCancellationResponse>(`/sales/${saleId}/cancel`, {
       reason: payload.reason,
+      ...(cancelNote ? { cancelNote } : {}),
     })
     return data
   },

@@ -1,9 +1,9 @@
 /**
  * ProductDetailView — cost and margin.
  * D7 (PRODUCTOS-02): the summary margin and the «Precios de venta» table are computed
- * without IVA. D3 (PRODUCTOS-12): cost, margin and gain are visible only with
- * read:InventoryJournal (inventory) or with the permission to edit the product
- * (update:Product), never to a read-only role such as Vendedor.
+ * without IVA. D3 (PRODUCTOS-12, handoffs 50 §11 / 51): cost, margin and gain are visible only
+ * with read:ProductCost (or manage:all), decided from the session permissions, never from missing
+ * keys. Who edits the product without it may still type a cost, but never sees the stored one.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
@@ -91,7 +91,7 @@ const priceTable = () => document.querySelector('#product-price-lists')!
 
 describe('ProductDetailView — cost and margin', () => {
   it('shows the margin without IVA in the summary and the price table', async () => {
-    grants.codes = new Set(['read:Product', 'update:Product'])
+    grants.codes = new Set(['read:Product', 'update:Product', 'read:ProductCost'])
     await mountView()
     expect(summary('cost')?.textContent?.trim()).toBe('$100.00')
     expect(summary('margin')?.textContent?.trim()).toBe('42%')
@@ -99,14 +99,49 @@ describe('ProductDetailView — cost and margin', () => {
     expect(priceTable().querySelector('[data-area="gain"]')?.textContent?.trim()).toBe('$72.33 por Unidad')
   })
 
-  it('shows the cost to who reads the inventory without editing the product', async () => {
-    grants.codes = new Set(['read:Product', 'read:InventoryJournal'])
+  it('shows the stored cost with read:ProductCost, even without editing the product', async () => {
+    grants.codes = new Set(['read:Product', 'read:ProductCost'])
     await mountView()
-    expect(summary('cost')).not.toBeNull()
-    expect(document.querySelector('#product-purchase-cost')).not.toBeNull()
+    expect(summary('cost')?.textContent?.trim()).toBe('$100.00')
+    expect(document.querySelector<HTMLInputElement>('#product-purchase-cost')?.value).toBe('100.00')
   })
 
-  it('hides cost, margin and gain from a read-only role without inventory access', async () => {
+  it('manage:all sees the cost', async () => {
+    grants.codes = new Set(['manage:all'])
+    await mountView()
+    expect(summary('cost')).not.toBeNull()
+    expect(summary('margin')).not.toBeNull()
+  })
+
+  it('inventory access alone no longer shows the cost (handoff 51)', async () => {
+    grants.codes = new Set(['read:Product', 'read:InventoryJournal'])
+    await mountView()
+    expect(summary('cost')).toBeNull()
+    expect(document.querySelector('#product-purchase-cost')).toBeNull()
+  })
+
+  it('manage:Product does not imply read:ProductCost', async () => {
+    grants.codes = new Set(['read:Product', 'manage:Product'])
+    await mountView()
+    expect(summary('cost')).toBeNull()
+    expect(summary('margin')).toBeNull()
+  })
+
+  it('an editor without read:ProductCost may type a cost but never sees the stored one', async () => {
+    grants.codes = new Set(['read:Product', 'update:Product'])
+    await mountView()
+    const input = document.querySelector<HTMLInputElement>('#product-purchase-cost')
+    expect(input).not.toBeNull()
+    expect(input!.value).toBe('')
+    expect(document.body.textContent).toContain('El costo guardado solo lo ven quienes tienen permiso de ver costos')
+    expect(summary('cost')).toBeNull()
+    expect(summary('margin')).toBeNull()
+    expect(priceTable().textContent).not.toContain('Margen')
+    expect(priceTable().textContent).not.toContain('Ganancia')
+    expect(document.body.textContent).not.toContain('$100.00')
+  })
+
+  it('hides cost, margin and gain from a read-only role', async () => {
     grants.codes = new Set(['read:Product'])
     await mountView()
     expect(document.querySelector('#product-purchase-cost')).toBeNull()

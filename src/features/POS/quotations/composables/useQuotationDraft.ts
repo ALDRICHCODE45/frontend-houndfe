@@ -98,6 +98,10 @@ function userMessageForError(error: unknown): string {
   if (status === 422 && innerCode === 'QUOTATION_CUSTOMER_HAS_NO_EMAIL') {
     return 'El cliente no tiene email'
   }
+  // PRODUCTOS-08 (handoff 58): a new line for an archived product.
+  if (status === 422 && innerCode === 'PRODUCT_ARCHIVED') {
+    return 'Este producto está archivado y ya no se puede vender.'
+  }
   if (message.toLowerCase().includes('invalid quantity')) {
     return 'La cantidad debe ser al menos 1'
   }

@@ -12,6 +12,7 @@ import {
 } from '../../utils/cockpit/driverCockpitQuickActions'
 import type { DeliveryRouteStop } from '../../interfaces/delivery-route.types'
 import { DELIVERY_ROUTE_COPY } from '../../copy'
+import { formatRouteMoment } from '../../utils/delivery-route-list.utils'
 
 declare const useToast: () => { add: (o: { title: string; color?: string }) => void }
 
@@ -39,6 +40,11 @@ const customerPhoneCallable = computed(
 )
 const customerPhoneHref = computed(() => `tel:${customerPhone.value.replace(/[^\d+]/g, '')}`)
 const skippedReason = computed(() => (props.stop.status === 'SKIPPED' ? props.stop.skippedReason?.trim() ?? '' : ''))
+// Handoff 58: «No entregada 10:20» — skippedAt, or completedAt for skips recorded before the field.
+const skippedTitle = computed(() => {
+  const time = formatRouteMoment(props.stop.skippedAt ?? props.stop.completedAt, new Date())
+  return time ? `${panelCopy.skippedTitle} ${time}` : panelCopy.skippedTitle
+})
 
 const coords = computed(() => ({
   latitude: props.stop.shippingAddress?.latitude ?? null,
@@ -102,7 +108,7 @@ function runEmail() { settled('email', openEmail(customerEmail.value)) }
 
     <!-- Handoff 48 (D25): the stop was not delivered, and why. -->
     <div v-if="stop.status === 'SKIPPED'" data-testid="stop-panel-skipped" class="flex flex-col gap-0.5 rounded-md border border-default p-3 text-sm">
-      <span class="font-semibold text-(--hf-warning)">{{ panelCopy.skippedTitle }}</span>
+      <span class="font-semibold text-(--hf-warning)">{{ skippedTitle }}</span>
       <span v-if="skippedReason" class="break-words text-default">{{ DELIVERY_ROUTE_COPY.timeline.reasonLabel.replace('{reason}', skippedReason) }}</span>
     </div>
 

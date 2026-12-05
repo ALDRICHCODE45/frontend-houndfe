@@ -8,7 +8,11 @@ import {
   saleQueryKeys,
 } from '@/core/shared/constants/query-keys'
 import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
-import type { SaleCancellationReason, SaleCancellationResponse } from '../interfaces/sale.types'
+import type {
+  SaleCancellationReason,
+  SaleCancellationRequest,
+  SaleCancellationResponse,
+} from '../interfaces/sale.types'
 import { formatCentsMXN } from '../utils/currency.utils'
 import { normalizeApiError } from '@/core/shared/utils/error.utils'
 
@@ -114,8 +118,8 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: S
     return parts.length > 0 ? parts.join(' · ') : 'No había pagos que devolver.'
   }
 
-  const mutation = useMutation<SaleCancellationResponse, unknown, SaleCancellationReason>({
-    mutationFn: (reason: SaleCancellationReason) => saleApi.cancelSale(toValue(saleId), { reason }),
+  const mutation = useMutation<SaleCancellationResponse, unknown, SaleCancellationRequest>({
+    mutationFn: (request: SaleCancellationRequest) => saleApi.cancelSale(toValue(saleId), request),
     onSuccess: (data: SaleCancellationResponse) => {
       invalidateAffectedSlots()
       toast.add({
@@ -195,9 +199,13 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: S
     },
   })
 
-  async function cancelSale(reason: SaleCancellationReason): Promise<SaleCancellationResponse | undefined> {
+  async function cancelSale(
+    reason: SaleCancellationReason,
+    // D8 (handoff 58): optional note; sent only when it has text.
+    cancelNote?: string | null,
+  ): Promise<SaleCancellationResponse | undefined> {
     try {
-      return await mutation.mutateAsync(reason)
+      return await mutation.mutateAsync(cancelNote?.trim() ? { reason, cancelNote: cancelNote.trim() } : { reason })
     } catch {
       // Error already handled by onError — swallow rejection so callers keep
       // the confirmation modal open without a try/catch of their own.

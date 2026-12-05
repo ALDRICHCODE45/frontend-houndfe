@@ -227,7 +227,8 @@ function cancelDialogStub() {
         :data-paid="paidCents"
         :data-loading="loading ? 'true' : 'false'"
       >
-        <button data-testid="cancel-dialog-confirm" @click="$emit('confirm', 'ORDER_ERROR')">confirm</button>
+        <button data-testid="cancel-dialog-confirm" @click="$emit('confirm', 'ORDER_ERROR', null)">confirm</button>
+        <button data-testid="cancel-dialog-confirm-note" @click="$emit('confirm', 'OTHER', 'Se llevó otro modelo')">confirm with note</button>
         <button data-testid="cancel-dialog-dismiss" @click="$emit('update:open', false)">dismiss</button>
       </div>
     `,
@@ -371,8 +372,17 @@ describe('SaleDetailView cancellation (PCA-3)', () => {
 
     // VENTAS-11: the view forwards the reason chosen in the dialog.
     expect(cancelSaleMock).toHaveBeenCalledTimes(1)
-    expect(cancelSaleMock.mock.calls[0]).toEqual(['ORDER_ERROR'])
+    expect(cancelSaleMock.mock.calls[0]).toEqual(['ORDER_ERROR', null])
     expect(wrapper.get('[data-testid="cancel-dialog"]').attributes('data-open')).toBe('false')
+  })
+
+  it('D8 (handoff 58): forwards the note written in the dialog', async () => {
+    const wrapper = mountView('CONFIRMED')
+    await openCancelModal(wrapper)
+    await wrapper.get('[data-testid="cancel-dialog-confirm-note"]').trigger('click')
+    await Promise.resolve()
+    await nextTick()
+    expect(cancelSaleMock.mock.calls[0]).toEqual(['OTHER', 'Se llevó otro modelo'])
   })
 
   it('keeps the confirmation modal open when cancellation fails', async () => {

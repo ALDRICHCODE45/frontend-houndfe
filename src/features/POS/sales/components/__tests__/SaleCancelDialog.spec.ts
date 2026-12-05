@@ -61,7 +61,32 @@ describe('SaleCancelDialog', () => {
     expect(wrapper.get('[data-testid="sale-cancel-confirm"]').attributes('disabled')).toBeUndefined()
     await wrapper.get('[data-testid="sale-cancel-confirm"]').trigger('click')
 
-    expect(wrapper.emitted('confirm')).toEqual([['ORDER_ERROR']])
+    expect(wrapper.emitted('confirm')).toEqual([['ORDER_ERROR', null]])
+  })
+
+  // D8 (handoff 58): an optional free-text note for every reason, trimmed, at most 500 characters.
+  it('sends the optional note, trimmed, with any reason', async () => {
+    const wrapper = mountDialog()
+    const note = wrapper.get('[data-testid="sale-cancel-note"]')
+    expect(wrapper.text()).toContain('Nota (opcional)')
+    expect(note.attributes('maxlength')).toBe('500')
+    await wrapper.get('input[value="CUSTOMER_REQUEST"]').setValue(true)
+    await note.setValue('  El cliente se llevó otro modelo  ')
+    await wrapper.get('[data-testid="sale-cancel-confirm"]').trigger('click')
+    expect(wrapper.emitted('confirm')).toEqual([['CUSTOMER_REQUEST', 'El cliente se llevó otro modelo']])
+  })
+
+  it('a blank note is no note, and reopening clears it', async () => {
+    const wrapper = mountDialog()
+    await wrapper.get('input[value="OTHER"]').setValue(true)
+    await wrapper.get('[data-testid="sale-cancel-note"]').setValue('   ')
+    await wrapper.get('[data-testid="sale-cancel-confirm"]').trigger('click')
+    expect(wrapper.emitted('confirm')).toEqual([['OTHER', null]])
+
+    await wrapper.get('[data-testid="sale-cancel-note"]').setValue('algo')
+    await wrapper.setProps({ open: false })
+    await wrapper.setProps({ open: true })
+    expect((wrapper.get('[data-testid="sale-cancel-note"]').element as HTMLTextAreaElement).value).toBe('')
   })
 
   it('says that the paid money stays as a pending refund', () => {

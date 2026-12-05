@@ -765,6 +765,21 @@ describe('useQuotationDraft — send mutation (S7)', () => {
     )
   })
 
+  // PRODUCTOS-08 (handoff 58): a new line for an archived product answers 422 PRODUCT_ARCHIVED.
+  it('addItem surfaces 422 PRODUCT_ARCHIVED as an archived-product toast', async () => {
+    const { quotationApi } = await import('../../api/quotation.api')
+    type ApiError = Error & { response?: { status: number; data?: { error?: string } } }
+    const error = new Error('Product is archived') as ApiError
+    error.response = { status: 422, data: { error: 'PRODUCT_ARCHIVED' } }
+    vi.mocked(quotationApi.addItem).mockRejectedValueOnce(error)
+    const draft = useQuotationDraft('quotation-1')
+
+    await expect(draft.addItem('product-1', 1)).rejects.toBeDefined()
+    expect(toastAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ description: 'Este producto está archivado y ya no se puede vender.', color: 'error' }),
+    )
+  })
+
   it('sendQuotation surfaces 502 (Resend fail) with retry toast', async () => {
     const { quotationApi } = await import('../../api/quotation.api')
     type ApiError = Error & { response?: { status: number } }

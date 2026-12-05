@@ -408,6 +408,8 @@ export interface SaleDetail {
   // `parseSaleDetail` always fills them; optional so older fixtures type-check.
   canceledAt?: string | null
   cancelReason?: SaleDetailCancelReason | null
+  /** D8 (handoff 58): the free-text note written when cancelling; null without one. */
+  cancelNote?: string | null
   /**
    * Null when the user who cancelled no longer exists, and for a HOLD_EXPIRED cancellation (the
    * system cancelled it: show «Sistema», see `saleCanceledByLabel`).
@@ -456,6 +458,8 @@ export type SaleDetailCancelReason = SaleCancellationReason | typeof SALE_HOLD_E
 
 export interface SaleCancellationRequest {
   reason: SaleCancellationReason
+  /** D8 (handoff 58): optional free text, ≤ 500 characters; a blank note is never sent. */
+  cancelNote?: string | null
 }
 
 interface SaleCancellationRestockedItem {

@@ -8,6 +8,7 @@ import EditorialWorkspace from '../components/editorial/EditorialWorkspace.vue'
 import InventoryStockPanel from '@/features/POS/inventory/components/InventoryStockPanel.vue'
 import { useInventoryAccess } from '@/features/POS/inventory/composables/useInventoryAccess'
 import { canReadEditorial } from '../authorization/editorial-access'
+import { canReadProductCost } from '../authorization/product-cost-access'
 import { useRoute, useRouter } from 'vue-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { z } from 'zod'
@@ -400,13 +401,20 @@ const canSubmitMainForm = computed(() =>
   isCreateMode.value ? canCreateProduct.value : canUpdateProduct.value,
 )
 const isFormReadonly = computed(() => !isCreateMode.value && !canUpdateProduct.value)
-// D3 (PRODUCTOS-12, owner: «que no los vean; solo inventario o gerencia»): the purchase cost,
-// the margin and the gain show to who reads the inventory (read:InventoryJournal) or who edits
-// the product and so sets its cost (create:/update:Product). A read-only role sees neither.
-const canViewCost = computed(() =>
-  authStore.userCan('read', 'InventoryJournal') ||
-  (isCreateMode.value ? canCreateProduct.value : canUpdateProduct.value),
+// D3 (PRODUCTOS-12, handoffs 50 §11 / 51): the stored purchase cost, the margin and the gain show only
+// with read:ProductCost (or manage:all), from the session permissions. Who creates/edits the product
+// without it may still type a cost (the server accepts it and hides it in the response), but the field
+// starts empty and never shows the stored value. A read-only role sees neither.
+const canViewCost = computed(() => canReadProductCost(authStore.permissionCodes ?? []))
+const canEnterCost = computed(() =>
+  canViewCost.value || (isCreateMode.value ? canCreateProduct.value : canUpdateProduct.value),
 )
+const COST_HIDDEN_HINT = 'El costo guardado solo lo ven quienes tienen permiso de ver costos.'
+/** The form values of a saved product; without read:ProductCost the stored cost stays out (an empty field sends no cost). */
+function visibleFormInput(productValue: Parameters<typeof productToFormInput>[0]): ProductFormInput {
+  const input = productToFormInput(productValue)
+  return canViewCost.value ? input : { ...input, purchaseCost: '' }
+}
 const isEditorialTask = computed(() => activeTask.value === 'content')
 const editorialVisited = shallowRef(false)
 const editorialUnavailableReason = computed(() => {
@@ -645,9 +653,11 @@ const firstVariantZeroesStock = computed(
 )
 const locationFieldLabel = computed(() => locationLabelFor(formState.type))
 const showServiceDetailCard = computed(() => isService(formState.type))
-const productStatus = computed(() =>
-  product.value ? productStatusConfig[product.value.status] : undefined,
-)
+const productStatus = computed(() => {
+  if (!product.value) return undefined
+  // PRODUCTOS-08 (handoff 58): an archived product reads «Archivado» whatever its stock says.
+  return product.value.archivedAt ? ({ label: 'Archivado', tone: 'neutral' } as const) : productStatusConfig[product.value.status]
+})
 const createModeTitle = computed(() => (isService(formState.type) ? 'Nuevo servicio' : 'Nuevo producto'))
 const createModeSubmitLabel = computed(() =>
   isService(formState.type) ? 'Crear servicio' : 'Crear producto',
@@ -790,7 +800,7 @@ watch(
   () => product.value,
   (productValue) => {
     if (!productValue || isCreateMode.value) return
-    Object.assign(formState, productToFormInput(productValue))
+    Object.assign(formState, visibleFormInput(productValue))
     savedAt.value = productValue.updatedAt ?? null
     snapshotForm()
   },
@@ -1415,6 +1425,31 @@ const deleteLotMutation = useMutation({
   },
 })
 
+// PRODUCTOS-08 (handoff 58): an archived product is still readable here (sales and kardex link to it);
+// the banner says so and, with update:Product, restores it.
+const isArchived = computed(() => !isCreateMode.value && Boolean(product.value?.archivedAt))
+const restoreMutation = useMutation({
+  mutationFn: () => productApi.restore(productIdOrEmpty.value),
+  onSuccess: async () => {
+    toast.add({
+      title: 'Producto restaurado',
+      description: 'Vuelve a estar disponible para la venta.',
+      color: 'success',
+    })
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: productQueryKeys.detail(tenantId.value, productIdOrEmpty.value) }),
+      queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId.value) }),
+    ])
+  },
+  onError: (error) => {
+    toast.add({
+      title: 'No se pudo restaurar el producto',
+      description: mapDomainError(error as AxiosError<DomainApiError>),
+      color: 'error',
+    })
+  },
+})
+
 function openCreateCategoryModal() {
   categoryCreateError.value = ''
   isCategoryModalOpen.value = true
@@ -1477,7 +1512,8 @@ function openEditVariantModal(variantId: string) {
     barcode: variant.barcode ?? '',
     quantity: variant.quantity,
     minQuantity: variant.minQuantity ?? 0,
-    purchaseCost: variant.purchaseNetCostCents != null
+    // D3: without read:ProductCost the stored cost is never shown.
+    purchaseCost: canViewCost.value && variant.purchaseNetCostCents != null
       ? centsToDecimalInput(variant.purchaseNetCostCents)
       : '',
   })
@@ -1831,7 +1867,7 @@ function isCatalogOnlySave(values: MainFormValues): boolean {
   const pristineProduct = product.value
   const pristineAdvancedSnapshot = pristineAdvanced.value
   if (!pristineProduct || !pristineAdvancedSnapshot) return false
-  const pristineForm = productToFormInput(pristineProduct)
+  const pristineForm = visibleFormInput(pristineProduct)
   const pristineRecord = pristineForm as unknown as Record<string, unknown>
   const ids = values.supportedCatalogPriceListIds ?? []
   const pristineIds = pristineAdvancedSnapshot.supportedCatalogPriceListIds
@@ -2242,6 +2278,32 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       class="mx-auto flex min-h-full w-full min-w-0 max-w-[1480px] flex-col gap-6 px-4 pt-6 sm:px-6 lg:px-10"
       :class="isEditorialTask || showIdentitySaveBar ? 'pb-0' : 'pb-6'"
     >
+      <div
+        v-if="showWorkspace && isArchived"
+        data-testid="product-archived-banner"
+        role="status"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default bg-elevated px-4 py-3 text-sm"
+      >
+        <span class="flex items-start gap-2">
+          <UIcon name="i-lucide-archive" class="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
+          <span>
+            <span class="font-semibold">Archivado</span>
+            <span v-if="product?.archivedAt" class="text-muted"> · {{ formatShortDateTime(product.archivedAt) }}</span>
+            <span class="block text-muted">No aparece en el punto de venta ni en la tienda en línea, y no se puede agregar a ventas ni cotizaciones. Su historial se conserva.</span>
+          </span>
+        </span>
+        <UButton
+          v-if="canUpdateProduct"
+          label="Restaurar"
+          icon="i-lucide-archive-restore"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          :loading="restoreMutation.isPending.value"
+          @click="restoreMutation.mutate()"
+        />
+      </div>
+
       <EmptyState
         v-if="isProductNotFound"
         title="No encontramos el producto"
@@ -2466,11 +2528,11 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
           <div v-show="activeTask === 'presentations'" data-product-task="presentations" class="space-y-4">
           <HfSectionCard
             id="product-cost-taxes"
-            :title="showInventoryFields && canViewCost ? 'Costo e impuestos' : 'Impuestos'"
+            :title="showInventoryFields && canEnterCost ? 'Costo e impuestos' : 'Impuestos'"
             :heading-level="2"
           >
             <div class="product-section-body">
-              <HfFieldGrid v-if="showInventoryFields && canViewCost">
+              <HfFieldGrid v-if="showInventoryFields && canEnterCost">
                 <HfFormField label="Precio de compra" label-id="product-cost-mode-label" span="full">
                   <HfSegmented
                     :items="PURCHASE_COST_MODE_ITEMS"
@@ -2501,11 +2563,14 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                         >por Unidad</span
                       >
                     </div>
+                    <p v-if="!canViewCost" class="mt-1 text-xs text-muted" data-testid="product-cost-hidden-hint">
+                      {{ COST_HIDDEN_HINT }}
+                    </p>
                   </HfFormField>
                 </UFormField>
               </HfFieldGrid>
 
-              <hr v-if="showInventoryFields && canViewCost" class="product-section-divider" />
+              <hr v-if="showInventoryFields && canEnterCost" class="product-section-divider" />
 
               <div class="product-switch-list">
                 <HfSwitchRow
@@ -2976,7 +3041,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
               <UFormField v-if="inventoryFieldsVisible(formState.type)" label="Código de barras">
                 <UInput v-model="pendingVariantDetailState.barcode" placeholder="Código de barras" />
               </UFormField>
-              <UFormField v-if="canViewCost" label="Costo (del producto)" class="md:col-span-2">
+              <UFormField v-if="canEnterCost" label="Costo (del producto)" class="md:col-span-2">
                 <div class="relative">
                   <span class="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-sm text-muted"
                     >$</span
@@ -3155,7 +3220,8 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       :product-type="formState.type"
       :product-purchase-net-cost-cents="product?.purchaseNetCostCents ?? 0"
       :taxes="marginTaxes"
-      :show-cost="canViewCost"
+      :show-cost="canEnterCost"
+      :cost-write-only="!canViewCost"
       :inherited-prices="inheritedVariantPrices"
       @update:open="handleVariantDetailModalOpenChange"
     />
@@ -3360,7 +3426,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             <UInputNumber v-model="variantState.minQuantity" :min="0" class="w-full" />
           </UFormField>
 
-          <UFormField v-if="canViewCost" label="Costo de compra (neto)" name="purchaseCost" class="md:col-span-2">
+          <UFormField v-if="canEnterCost" label="Costo de compra (neto)" name="purchaseCost" class="md:col-span-2">
             <div class="relative w-full">
               <span
                 class="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-sm text-muted"
@@ -3374,6 +3440,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                 :ui="{ base: 'pl-7' }"
               />
             </div>
+            <p v-if="!canViewCost" class="mt-1 text-xs text-muted">{{ COST_HIDDEN_HINT }}</p>
           </UFormField>
         </UForm>
       </template>

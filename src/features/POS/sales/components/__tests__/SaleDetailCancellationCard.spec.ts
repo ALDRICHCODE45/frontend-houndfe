@@ -71,4 +71,18 @@ describe('SaleDetailCancellationCard', () => {
     const wrapper = mountWithUApp(SaleDetailCancellationCard, { props: { sale: sale({ canceledBy: null }) } })
     expect(wrapper.find('.sale-detail-cancel-by').exists()).toBe(false)
   })
+
+  // D8 (handoff 58): the note written when cancelling.
+  it('shows the cancellation note when there is one', () => {
+    const wrapper = mountWithUApp(SaleDetailCancellationCard, {
+      props: { sale: sale({ cancelReason: 'OTHER', cancelNote: 'El cliente se llevó otro modelo' }) },
+    })
+    expect(wrapper.get('[data-testid="sale-detail-cancel-note"]').text()).toContain('El cliente se llevó otro modelo')
+    expect(wrapper.text()).toContain('Nota')
+  })
+
+  it('has no note row without a note', () => {
+    const wrapper = mountWithUApp(SaleDetailCancellationCard, { props: { sale: sale({ cancelNote: null }) } })
+    expect(wrapper.find('[data-testid="sale-detail-cancel-note"]').exists()).toBe(false)
+  })
 })

@@ -63,10 +63,17 @@ export interface Product {
   reservedForBackorders?: number
   /** What the counter can sell now (= `quantity`). */
   availableToSell?: number
+  /** PRODUCTOS-08 (handoff 58): when the product was archived (hidden from the list, POS and store); null when active. Absent from older payloads. */
+  archivedAt?: string | null
+  /** The id of the user who archived it. */
+  archivedBy?: string | null
   status: ProductStatus
   createdAt: string
   updatedAt: string
 }
+
+/** PRODUCTOS-08 (handoff 58): `GET /products?archived=` — the server default is `exclude`. */
+export type ProductArchivedFilter = 'exclude' | 'include' | 'only'
 
 export interface ProductDetail extends Product {
   description: string | null
@@ -168,6 +175,8 @@ interface PurchaseCostResponse {
 export interface ProductBackendResponse {
   id: string
   name: string
+  archivedAt?: string | null
+  archivedBy?: string | null
   sku?: string | null
   barcode?: string | null
   categoryId?: string | null

@@ -3,6 +3,7 @@
  * VENTAS-11 / D8: «Cancelar venta» asks WHY (the five staff reasons of handoff 06 §3; the
  * system-only HOLD_EXPIRED is never offered) and says that the paid money becomes a pending
  * refund, settled later in «Reembolsos». No reason is preselected: the cashier must choose one.
+ * D8 (handoff 58): an optional free-text note for every reason (≤ 500, trimmed; blank = no note).
  */
 import { computed, ref, watch } from 'vue'
 import { SALE_CANCELLATION_REASON } from '../constants/sale.constants'
@@ -23,16 +24,22 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'update:open': [open: boolean]
-  confirm: [reason: SaleCancellationReason]
+  confirm: [reason: SaleCancellationReason, cancelNote: string | null]
 }>()
+
+const CANCEL_NOTE_MAX = 500
 
 const REASONS = Object.values(SALE_CANCELLATION_REASON) as SaleCancellationReason[]
 const reason = ref<SaleCancellationReason | null>(null)
+const note = ref('')
 
 watch(
   () => props.open,
   (open) => {
-    if (open) reason.value = null
+    if (open) {
+      reason.value = null
+      note.value = ''
+    }
   },
 )
 
@@ -44,7 +51,8 @@ const refundNote = computed(() =>
 
 function confirm() {
   if (reason.value === null || props.loading) return
-  emit('confirm', reason.value)
+  const trimmed = note.value.trim().slice(0, CANCEL_NOTE_MAX)
+  emit('confirm', reason.value, trimmed.length > 0 ? trimmed : null)
 }
 </script>
 
@@ -92,6 +100,21 @@ function confirm() {
             <span>{{ saleCancelReasonLabel(option) }}</span>
           </label>
         </fieldset>
+
+        <div class="space-y-1">
+          <label for="sale-cancel-note" class="block text-sm font-semibold text-highlighted">Nota (opcional)</label>
+          <textarea
+            id="sale-cancel-note"
+            v-model="note"
+            data-testid="sale-cancel-note"
+            rows="3"
+            :maxlength="CANCEL_NOTE_MAX"
+            :disabled="loading"
+            placeholder="Por ejemplo: el cliente se llevó otro modelo"
+            class="w-full rounded-lg border border-default bg-default px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--hf-action)"
+          />
+          <p class="text-right text-xs text-muted hf-figure">{{ note.length }}/{{ CANCEL_NOTE_MAX }}</p>
+        </div>
       </div>
     </template>
 

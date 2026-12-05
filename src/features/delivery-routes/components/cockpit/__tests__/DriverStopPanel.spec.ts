@@ -386,3 +386,14 @@ describe('DriverStopPanel — balance, customer phone and stop actions (handoff 
     expect(w.get('[data-testid="stop-panel-skipped"]').text()).toContain('Cliente ausente')
   })
 })
+
+// Handoff 58 (ENVIOS-06): the skipped block says when the stop was marked «No entregada».
+describe('DriverStopPanel — skipped time (handoff 58)', () => {
+  it('shows «No entregada HH:MM» from skippedAt', () => {
+    const now = new Date()
+    now.setHours(10, 20, 0, 0)
+    const stop = { ...makeStop({ status: 'SKIPPED' }), skippedAt: now.toISOString() }
+    const block = mountPanel({ stop }).get('[data-testid="stop-panel-skipped"]')
+    expect(block.text()).toContain('No entregada 10:20')
+  })
+})

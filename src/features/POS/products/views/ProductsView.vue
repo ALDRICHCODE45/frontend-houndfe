@@ -26,6 +26,7 @@ import type {
   CreateCategoryPayload,
   CreateProductPayload,
   Product,
+  ProductArchivedFilter,
   ProductDetail,
   UpdateProductPayload,
 } from '../interfaces/product.types'
@@ -71,6 +72,21 @@ watch(filterType, (value) => {
 })
 const queryTypeParam = computed(() => (filterType.value === 'ALL' ? undefined : filterType.value))
 
+// PRODUCTOS-08 (handoff 58): «Activos» (server default, archived hidden), «Archivados» or «Todos»; in
+// the URL (?archived=) like the type. Declared before useServerTable for the same TDZ reason.
+function archivedFromUrl(): ProductArchivedFilter {
+  const value = router.currentRoute?.value?.query?.archived
+  return value === 'only' || value === 'include' ? value : 'exclude'
+}
+const filterArchived = ref<ProductArchivedFilter>(archivedFromUrl())
+watch(filterArchived, (value) => {
+  const current = router.currentRoute?.value
+  if (!current || typeof router.replace !== 'function') return
+  const { archived: _archived, ...rest } = current.query
+  void router.replace({ query: value === 'exclude' ? rest : { ...rest, archived: value } })
+})
+const queryArchivedParam = computed(() => (filterArchived.value === 'exclude' ? undefined : filterArchived.value))
+
 const {
   pagination,
   sorting,
@@ -95,9 +111,10 @@ const {
 } = useServerTable<Product>({
   queryKey: () => [
     ...productQueryKeys.paginated(tenantId.value),
-    { type: queryTypeParam.value ?? 'ALL' },
+    { type: queryTypeParam.value ?? 'ALL', archived: filterArchived.value },
   ],
-  queryFn: (params) => productApi.getPaginated({ ...params, type: queryTypeParam.value }),
+  queryFn: (params) =>
+    productApi.getPaginated({ ...params, type: queryTypeParam.value, archived: queryArchivedParam.value }),
   defaultPageSize: 10,
   persistKey: 'pos-products',
   defaultSorting: [{ id: 'name', desc: false }],
@@ -191,7 +208,7 @@ const canDeleteProduct = computed(() => authStore.userCan('delete', 'Product'))
 // products-list REQ-3: switching PRODUCT/SERVICE/TODOS must reset to page 0
 // AND clear bulk selection. Done in a watcher so the toolbar toggle stays
 // declarative.
-watch(filterType, () => {
+watch([filterType, filterArchived], () => {
   pagination.value = { ...pagination.value, pageIndex: 0 }
   rowSelection.value = {}
 })
@@ -202,12 +219,23 @@ const typeFilterItems = [
   { label: 'Servicio', value: 'SERVICE' },
 ]
 
-const isFiltered = computed(() => globalFilter.value.trim() !== '' || filterType.value !== ALL_FILTER_VALUE)
-const activeFilterCount = computed(() => (filterType.value === ALL_FILTER_VALUE ? 0 : 1))
+const archivedFilterItems = [
+  { label: 'Activos', value: 'exclude' },
+  { label: 'Archivados', value: 'only' },
+  { label: 'Todos', value: 'include' },
+]
+
+const isFiltered = computed(
+  () => globalFilter.value.trim() !== '' || filterType.value !== ALL_FILTER_VALUE || filterArchived.value !== 'exclude',
+)
+const activeFilterCount = computed(
+  () => (filterType.value === ALL_FILTER_VALUE ? 0 : 1) + (filterArchived.value === 'exclude' ? 0 : 1),
+)
 
 function clearFilters() {
   globalFilter.value = ''
   filterType.value = ALL_FILTER_VALUE
+  filterArchived.value = 'exclude'
 }
 
 function clearFormContext() {
@@ -454,15 +482,15 @@ const deleteMutation = useMutation({
     await queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId.value) })
   },
   onError: (error, product) => {
-    // PRODUCTOS-08: a product with sales cannot be deleted; say why and offer to stop selling it.
+    // PRODUCTOS-08: a product with history cannot be deleted; say why and offer to archive it (handoff 58).
     const blocked = productDeleteBlockedMessage(error, product.name)
     if (blocked && canUpdateProduct.value) {
       openConfirm({
         title: 'No se puede eliminar',
         description: blocked,
-        confirmLabel: 'Retirar de la venta',
+        confirmLabel: 'Archivar',
         confirmColor: 'primary',
-        onConfirm: () => { void retireMutation.mutateAsync(product).catch(() => {}) },
+        onConfirm: () => { void archiveMutation.mutateAsync(product).catch(() => {}) },
       })
       return
     }
@@ -471,29 +499,64 @@ const deleteMutation = useMutation({
   },
 })
 
-// PRODUCTOS-08: no archive endpoint yet (blocked on backend); retiring turns off both sale channels.
-const retireMutation = useMutation({
-  mutationFn: (product: Product) => productApi.update(product.id, { sellInPos: false, includeInOnlineCatalog: false }),
+// PRODUCTOS-08 (handoff 58): archiving hides the product from the list, the POS and the store and keeps
+// its history; restoring brings it back. Both need update:Product.
+async function refreshAfterArchive(productId: string) {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId.value) }),
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.detail(tenantId.value, productId) }),
+  ])
+}
+
+const archiveMutation = useMutation({
+  mutationFn: (product: Product) => productApi.archive(product.id),
   onSuccess: async (_, product) => {
     toast.add({
-      title: 'Producto retirado de la venta',
-      description: `«${product.name}» ya no aparece en el punto de venta ni en la tienda en línea.`,
+      title: 'Producto archivado',
+      description: `«${product.name}» ya no aparece en el punto de venta ni en la tienda en línea. Lo encuentras en «Archivados».`,
       color: 'success',
     })
-    await queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId.value) })
+    await refreshAfterArchive(product.id)
   },
   onError: (error) => {
     const { message } = mapDomainError(error as AxiosError<DomainApiError>)
-    toast.add({ title: 'No se pudo retirar el producto', description: message, color: 'error' })
+    toast.add({ title: 'No se pudo archivar el producto', description: message, color: 'error' })
   },
 })
+
+const restoreMutation = useMutation({
+  mutationFn: (product: Product) => productApi.restore(product.id),
+  onSuccess: async (_, product) => {
+    toast.add({
+      title: 'Producto restaurado',
+      description: `«${product.name}» vuelve a estar disponible para la venta.`,
+      color: 'success',
+    })
+    await refreshAfterArchive(product.id)
+  },
+  onError: (error) => {
+    const { message } = mapDomainError(error as AxiosError<DomainApiError>)
+    toast.add({ title: 'No se pudo restaurar el producto', description: message, color: 'error' })
+  },
+})
+
+function handleArchive(product: Product) {
+  if (!canUpdateProduct.value) return
+  void archiveMutation.mutateAsync(product).catch(() => {})
+}
+
+function handleRestore(product: Product) {
+  if (!canUpdateProduct.value) return
+  void restoreMutation.mutateAsync(product).catch(() => {})
+}
 
 const isSubmitting = computed(
   () =>
     createMutation.isPending.value ||
     updateMutation.isPending.value ||
     deleteMutation.isPending.value ||
-    retireMutation.isPending.value,
+    archiveMutation.isPending.value ||
+    restoreMutation.isPending.value,
 )
 
 function handleAdd() {
@@ -678,7 +741,7 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
       :description="confirmState.description"
       :confirm-label="confirmState.confirmLabel"
       :confirm-color="confirmState.confirmColor"
-      :loading="deleteMutation.isPending.value || retireMutation.isPending.value"
+      :loading="deleteMutation.isPending.value || archiveMutation.isPending.value"
       :ui="{ content: 'hf-theme hf-ui hf-form-overlay hf-shell-products-portal' }"
       @update:open="confirmState.open = $event"
       @confirm="handleConfirm"
@@ -722,6 +785,8 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
           @open="openDetails"
           @edit="handleOpenEdit"
           @delete="handleDelete"
+          @archive="handleArchive"
+          @restore="handleRestore"
           @add="handleAdd"
           @refresh="refresh"
           @clear-filters="clearFilters"
@@ -734,6 +799,13 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
               label="Tipo"
               portal-class="hf-theme hf-ui hf-shell-products-portal"
               test-id="product-type-filter"
+            />
+            <ToolbarSelectFilter
+              v-model="filterArchived"
+              :items="archivedFilterItems"
+              label="Estado"
+              portal-class="hf-theme hf-ui hf-shell-products-portal"
+              test-id="product-archived-filter"
             />
           </template>
         </ProductList>

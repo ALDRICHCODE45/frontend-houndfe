@@ -43,9 +43,14 @@ const props = withDefaults(defineProps<{
   taxes?: MarginTaxes
   /** D3 (PRODUCTOS-12): cost, margin and gain show only to who may see the cost. */
   showCost?: boolean
+  /**
+   * D3 (handoffs 50 §11 / 51): the user may type a cost (update:Product) but lacks read:ProductCost —
+   * the field starts empty, never shows the stored cost, and the margin stays hidden.
+   */
+  costWriteOnly?: boolean
   /** D15: the product's price per price list id, for a variant without its own price. */
   inheritedPrices?: Record<string, number>
-}>(), { productType: undefined, taxes: undefined, showCost: true, inheritedPrices: undefined })
+}>(), { productType: undefined, taxes: undefined, showCost: true, costWriteOnly: false, inheritedPrices: undefined })
 
 const emit = defineEmits<{
   (event: 'update:open', value: boolean): void
@@ -144,10 +149,12 @@ const saveChangeableKeys = computed<ChangeableField[]>(() =>
 
 const costLabel = computed(() => {
   if (!props.variant) return 'Costo'
+  if (props.costWriteOnly) return 'Costo (variante)'
   return hasOwnCost.value ? 'Costo (variante)' : 'Costo (del producto)'
 })
 
 const productCostHint = computed(() => {
+  if (props.costWriteOnly) return 'El costo guardado solo lo ven quienes tienen permiso de ver costos.'
   if (hasOwnCost.value) {
     return `Costo del producto: $ ${centsToDecimalInput(props.productPurchaseNetCostCents)}`
   }
@@ -167,8 +174,9 @@ function syncFormFromVariant(variant: ProductVariant | null) {
   initialState.sku = normalizeText(variant?.sku)
   initialState.barcode = normalizeText(variant?.barcode)
   initialState.minQuantity = normalizeQuantity(variant?.minQuantity)
-  initialState.purchaseCost =
-    variant?.purchaseNetCostCents != null
+  initialState.purchaseCost = props.costWriteOnly
+    ? ''
+    : variant?.purchaseNetCostCents != null
       ? centsToDecimalInput(variant.purchaseNetCostCents)
       : centsToDecimalInput(props.productPurchaseNetCostCents)
 
@@ -457,7 +465,7 @@ function handleCancel() {
             :can-update="canUpdate"
             :net-cost-cents="variant.purchaseNetCostCents ?? productPurchaseNetCostCents"
             :taxes="taxes"
-            :show-margin="showCost"
+            :show-margin="showCost && !costWriteOnly"
             :inherited-prices="inheritedPrices"
           />
         </section>

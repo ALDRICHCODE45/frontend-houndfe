@@ -38,7 +38,7 @@ describe('productDeleteBlockedMessage', () => {
 
   it('explains in Spanish why it cannot be deleted and what to do instead', () => {
     expect(productDeleteBlockedMessage(refused, 'Audit Producto 2')).toBe(
-      'No se puede eliminar «Audit Producto 2» porque ya tiene ventas u otros movimientos registrados. Puedes retirarlo de la venta: deja de aparecer en el punto de venta y en la tienda en línea, y su historial se conserva.',
+      'No se puede eliminar «Audit Producto 2» porque ya tiene ventas u otros movimientos registrados. Puedes archivarlo: deja de aparecer en el punto de venta y en la tienda en línea, y su historial se conserva.',
     )
   })
 
@@ -46,7 +46,7 @@ describe('productDeleteBlockedMessage', () => {
   const conflict = (error: string) => ({
     response: { status: 409, data: { statusCode: 409, error, message: 'El producto tiene ventas registradas y no se puede eliminar.' } },
   })
-  const offer = ' Puedes retirarlo de la venta: deja de aparecer en el punto de venta y en la tienda en línea, y su historial se conserva.'
+  const offer = ' Puedes archivarlo: deja de aparecer en el punto de venta y en la tienda en línea, y su historial se conserva.'
 
   it.each([
     ['PRODUCT_HAS_SALES', 'No se puede eliminar «Croquetas» porque tiene ventas registradas.'],
@@ -55,7 +55,7 @@ describe('productDeleteBlockedMessage', () => {
     ['PRODUCT_HAS_BACKORDERS', 'No se puede eliminar «Croquetas» porque tiene pedidos por reposición.'],
     ['PRODUCT_HAS_EDITORIAL_CONTENT', 'No se puede eliminar «Croquetas» porque tiene una ficha de la tienda en línea.'],
     ['PRODUCT_IN_USE', 'No se puede eliminar «Croquetas» porque otros registros lo usan.'],
-  ])('names the reason of %s and still offers to retire it', (code, reason) => {
+  ])('names the reason of %s and offers to archive it', (code, reason) => {
     expect(productDeleteBlockedMessage(conflict(code), 'Croquetas')).toBe(reason + offer)
   })
 

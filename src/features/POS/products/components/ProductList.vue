@@ -59,6 +59,8 @@ const emit = defineEmits<{
   open: [product: Product]
   edit: [product: Product]
   delete: [product: Product]
+  archive: [product: Product]
+  restore: [product: Product]
   add: []
   refresh: []
   'clear-filters': []
@@ -116,8 +118,10 @@ const SORT_OPTIONS: TableSortOption[] = [
   { label: 'Stock · mayor a menor', value: 'quantity:desc' },
 ]
 
+// PRODUCTOS-08 (handoff 58): an archived product reads «Archivado» whatever its stock says.
+const ARCHIVED_STATUS = { label: 'Archivado', tone: 'neutral' } as const
 function statusOf(product: Product) {
-  return productStatusConfig[product.status]
+  return product.archivedAt ? ARCHIVED_STATUS : productStatusConfig[product.status]
 }
 
 const emptyState = computed(() => ({
@@ -131,10 +135,16 @@ const noMatchTitle = computed(() => {
   return term ? `Ningún resultado para «${term}»` : 'Ningún resultado'
 })
 
-function actionsFor(): RowAction[] {
+function actionsFor(product: Product): RowAction[] {
   return [
     ...(props.canRead ? [{ key: 'open', label: 'Ver detalles', icon: 'i-lucide-eye' }] : []),
     ...(props.canUpdate ? [{ key: 'edit', label: 'Editar', icon: 'i-lucide-pencil' }] : []),
+    // PRODUCTOS-08 (handoff 58): archiving is an edit (update:Product) and can be undone.
+    ...(props.canUpdate
+      ? [product.archivedAt
+          ? { key: 'restore', label: 'Restaurar', icon: 'i-lucide-archive-restore' }
+          : { key: 'archive', label: 'Archivar', icon: 'i-lucide-archive' }]
+      : []),
     ...(props.canDelete
       ? [{ key: 'delete', label: 'Eliminar…', icon: 'i-lucide-trash-2', destructive: true }]
       : []),
@@ -145,6 +155,8 @@ function onAction(key: string, product: Product) {
   if (key === 'open') emit('open', product)
   else if (key === 'edit') emit('edit', product)
   else if (key === 'delete') emit('delete', product)
+  else if (key === 'archive') emit('archive', product)
+  else if (key === 'restore') emit('restore', product)
 }
 
 // The whole row (table or phone) opens the details through AppDataTable's `row-open`. The name
@@ -274,7 +286,7 @@ const rowOpen = computed(() => (props.canRead ? open : undefined))
 
     <template #actions-cell="{ row }">
       <RowActionsMenu
-        :actions="actionsFor()"
+        :actions="actionsFor(row.original)"
         :row-label="row.original.name"
         portal-class="hf-shell-products-portal"
         @select="onAction($event, row.original)"
@@ -285,7 +297,7 @@ const rowOpen = computed(() => (props.canRead ? open : undefined))
          and the reserved split. No ⋮: the product's actions live in its detail. -->
     <template #mobile-status="{ row }">
       <StatusBadge
-        v-if="row.status !== 'active'"
+        v-if="row.status !== 'active' || row.archivedAt"
         :label="statusOf(row).label"
         :tone="statusOf(row).tone"
       />

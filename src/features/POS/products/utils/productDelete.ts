@@ -17,7 +17,7 @@ export function productDeleteConfirmation(product: DeletableProduct): { title: s
   }
 }
 
-const RETIRE_OFFER = 'Puedes retirarlo de la venta: deja de aparecer en el punto de venta y en la tienda en línea, y su historial se conserva.'
+const ARCHIVE_OFFER = 'Puedes archivarlo: deja de aparecer en el punto de venta y en la tienda en línea, y su historial se conserva.'
 
 /** Handoff 50 §9: `DELETE /products/:id` answers 409 with one code per kind of history that still points at it. */
 const DELETE_CONFLICT_REASONS: Record<string, string> = {
@@ -30,16 +30,16 @@ const DELETE_CONFLICT_REASONS: Record<string, string> = {
 }
 
 /**
- * PRODUCTOS-08: a product that history still references cannot be deleted (no archive yet); say why and
- * offer to stop selling it. The 400 «Invalid relation reference» branch covers a server older than handoff 50.
+ * PRODUCTOS-08: a product that history still references cannot be deleted; say why and offer to archive it
+ * (handoff 58). The 400 «Invalid relation reference» branch covers a server older than handoff 50.
  */
 export function productDeleteBlockedMessage(error: unknown, name: string): string | null {
   const response = (error as { response?: { status?: number; data?: { message?: unknown; error?: unknown } } } | null)?.response
   const code = response?.data?.error
   if (response?.status === 409 && typeof code === 'string' && code in DELETE_CONFLICT_REASONS) {
-    return `No se puede eliminar «${name}» porque ${DELETE_CONFLICT_REASONS[code]}. ${RETIRE_OFFER}`
+    return `No se puede eliminar «${name}» porque ${DELETE_CONFLICT_REASONS[code]}. ${ARCHIVE_OFFER}`
   }
   const message = response?.data?.message
   if (response?.status !== 400 || typeof message !== 'string' || !/^invalid relation reference\.?$/i.test(message.trim())) return null
-  return `No se puede eliminar «${name}» porque ya tiene ventas u otros movimientos registrados. ${RETIRE_OFFER}`
+  return `No se puede eliminar «${name}» porque ya tiene ventas u otros movimientos registrados. ${ARCHIVE_OFFER}`
 }

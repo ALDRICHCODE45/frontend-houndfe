@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import QuotationProgressStepper from '../QuotationProgressStepper.vue'
 import type { QuotationStatus } from '../../interfaces/quotation.types'
+import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 
 const STATUSES: QuotationStatus[] = ['DRAFT', 'SENT', 'EXPIRED', 'CANCELLED']
 
@@ -211,5 +212,35 @@ describe('QuotationProgressStepper — never sent (COT-16)', () => {
   it('keeps «Enviada» completed when the quotation was sent (default)', () => {
     const wrapper = mount(QuotationProgressStepper, { props: { status: 'EXPIRED' } })
     expect(wrapper.get('[data-testid="stepper-step-1"]').attributes('data-state')).toBe('completed')
+  })
+})
+
+// COT-16 (handoff 58): `sentAt` answers whether and when the quotation was sent.
+describe('QuotationProgressStepper — sentAt (COT-16, handoff 58)', () => {
+  const SENT_AT = '2026-12-03T17:30:00.000Z'
+
+  it.each<QuotationStatus>(['SENT', 'EXPIRED', 'CONVERTED_TO_SALE'])('%s shows «Enviada» with its date', (status) => {
+    const wrapper = mount(QuotationProgressStepper, { props: { status, sentAt: SENT_AT } })
+    const sentStep = wrapper.get('[data-testid="stepper-step-1"]')
+    expect(sentStep.text()).toContain('Enviada')
+    expect(sentStep.get('[data-testid="stepper-sent-date"]').text()).toBe(formatShortDateTime(SENT_AT))
+    expect(sentStep.attributes('data-state')).not.toBe('skipped')
+  })
+
+  it('a known send time wins over the «never sent» guess', () => {
+    const wrapper = mount(QuotationProgressStepper, { props: { status: 'CANCELLED', sent: false, sentAt: SENT_AT } })
+    const sentStep = wrapper.get('[data-testid="stepper-step-1"]')
+    expect(sentStep.attributes('data-state')).toBe('completed')
+    expect(sentStep.text()).not.toContain('No enviada')
+  })
+
+  it('a sent quotation without a stored time (before the field existed) shows «—»', () => {
+    const wrapper = mount(QuotationProgressStepper, { props: { status: 'SENT', sentAt: null } })
+    expect(wrapper.get('[data-testid="stepper-sent-date"]').text()).toBe('—')
+  })
+
+  it('a draft shows no send date', () => {
+    const wrapper = mount(QuotationProgressStepper, { props: { status: 'DRAFT', sentAt: null } })
+    expect(wrapper.find('[data-testid="stepper-sent-date"]').exists()).toBe(false)
   })
 })

@@ -3149,6 +3149,17 @@ describe('SalesView — T4h2 quantity approval (§4.1)', () => {
       }),
     ])
   })
+
+  // PRODUCTOS-08 (handoff 58): a new line for an archived product answers 422 PRODUCT_ARCHIVED.
+  it('says the product is archived when the server refuses it with PRODUCT_ARCHIVED', async () => {
+    addItemMock.mockRejectedValueOnce(httpError(422, { statusCode: 422, error: 'PRODUCT_ARCHIVED', message: 'Product is archived' }))
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="add-product"]').trigger('click')
+    await flushPromises()
+    expect(toastTitles()).toEqual([
+      expect.objectContaining({ description: 'Este producto está archivado y ya no se puede vender.', color: 'error' }),
+    ])
+  })
 })
 
 describe('SalesView — T4i promotion removal with a reason (§6)', () => {

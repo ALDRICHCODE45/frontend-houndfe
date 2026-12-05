@@ -705,6 +705,22 @@ describe('QuotationDetailView — progress stepper (T-UI-11)', () => {
     expect(wrapper.get('[data-testid="stepper-step-2"]').attributes('data-state')).toBe('active')
   })
 
+  // COT-16 (handoff 58): the stepper reads `sentAt`, so a converted or expired quotation that was
+  // sent shows when; one with a stored send time is never «No enviada».
+  it('forwards sentAt: a converted quotation shows «Enviada» with its date', () => {
+    state.quotation.value = makeQuotation({ status: 'CONVERTED_TO_SALE', sentAt: '2026-12-03T17:30:00.000Z' })
+    const wrapper = mountView()
+    const sentStep = wrapper.get('[data-testid="stepper-step-1"]')
+    expect(sentStep.attributes('data-state')).toBe('completed')
+    expect(sentStep.find('[data-testid="stepper-sent-date"]').exists()).toBe(true)
+  })
+
+  it('a cancelled quotation without sentAt still reads «No enviada»', () => {
+    state.quotation.value = makeQuotation({ status: 'CANCELLED', sentAt: null })
+    const wrapper = mountView()
+    expect(wrapper.get('[data-testid="stepper-step-1"]').text()).toContain('No enviada')
+  })
+
   it('hides the stepper during the create-flow loading state', async () => {
     route.path = '/pos/cotizaciones/nueva'
     route.params = {}

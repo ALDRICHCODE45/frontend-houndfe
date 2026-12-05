@@ -293,10 +293,11 @@ function onSaleAction(key: string) {
 // PCA-3: success closes the modal; failure keeps it open so the user can
 // recover (retry) or dismiss without losing context. The composable owns the
 // success/error toasts and the cache invalidation.
-async function handleConfirmCancellation(reason: SaleCancellationReason) {
+async function handleConfirmCancellation(reason: SaleCancellationReason, cancelNote: string | null = null) {
   shipmentGuard.value = null
   guardCanReveal.value = true
-  const result = await cancelSale(reason)
+  // D8 (handoff 58): the optional note travels with the reason.
+  const result = await cancelSale(reason, cancelNote)
   if (result) cancelModalOpen.value = false
 }
 

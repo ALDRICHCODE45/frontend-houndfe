@@ -315,6 +315,8 @@ describe('ProductDetailView - Variant Image Modal Integration', () => {
   })
 
   it('uses HF presentation and an always-rendered operational summary (S2/S5/S6)', async () => {
+    // D3 (handoff 51): the summary cost needs read:ProductCost.
+    editorialSession.permissionCodes = ['read:ProductCost']
     const wrapper = mountWithUApp(ProductDetailView, {
       global: getGlobalConfig(),
       attachTo: document.body,
@@ -359,6 +361,8 @@ describe('ProductDetailView - Variant Image Modal Integration', () => {
     }
 
     it('derives the summary from pending form values without changing saved price semantics', async () => {
+      // D3 (handoff 51): the summary cost needs read:ProductCost.
+      editorialSession.permissionCodes = ['read:ProductCost']
       const wrapper = await mountTasks()
       const summary = wrapper.get('aside[aria-label="Resumen operativo del producto"]')
       await wrapper.get('input[name="name"]').setValue('Nombre operativo pendiente')

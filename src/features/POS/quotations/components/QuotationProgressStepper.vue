@@ -20,7 +20,8 @@
  *   - future    → outline, muted label
  *
  * Contract:
- *   - Props ↓: status: QuotationStatus; sent?: boolean (COT-16, default true)
+ *   - Props ↓: status: QuotationStatus; sent?: boolean (COT-16, default true);
+ *     sentAt?: string | null (COT-16, handoff 58 — when known it answers «Enviada» and its date)
  *   - Events ↑: none (read-only display)
  *
  * Testids:
@@ -32,6 +33,7 @@
 import { computed } from 'vue'
 import type { QuotationStatus } from '../interfaces/quotation.types'
 import { stepperIndexFromStatus } from '../utils/quotation.utils'
+import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 
 type StepState = 'active' | 'completed' | 'future' | 'skipped'
 type ConnectorState = 'completed' | 'future'
@@ -56,8 +58,14 @@ const props = withDefaults(
      * without a check instead of claiming a step that never happened.
      */
     sent?: boolean
+    /**
+     * COT-16 (handoff 58): when the quotation was sent (or converted unsent). A string means it was
+     * sent, whatever `sent` guesses; `null` = no stored time (never sent, or sent before the field
+     * existed: «—»); `undefined` = the caller does not know the field.
+     */
+    sentAt?: string | null
   }>(),
-  { compact: false, sent: true },
+  { compact: false, sent: true, sentAt: undefined },
 )
 
 const SENT_STEP_INDEX = 1
@@ -76,8 +84,18 @@ const currentIndex = computed<number>(() =>
   isConverted.value ? STEP_COUNT : stepperIndexFromStatus(props.status),
 )
 
+/** Handoff 58: a stored send time proves the quotation was sent. */
+const hasSentAt = computed(() => typeof props.sentAt === 'string' && props.sentAt.length > 0)
+
 /** The quotation went past «Enviada» without ever being sent (COT-16). */
-const isSentSkipped = computed(() => !props.sent && currentIndex.value > SENT_STEP_INDEX)
+const isSentSkipped = computed(() => !hasSentAt.value && !props.sent && currentIndex.value > SENT_STEP_INDEX)
+
+/** The date under «Enviada»: its time, or «—» for a sent quotation whose time was never stored. */
+const sentDateLabel = computed<string | null>(() => {
+  if (hasSentAt.value) return formatShortDateTime(props.sentAt as string) || '—'
+  if (props.sentAt === null && currentIndex.value >= SENT_STEP_INDEX && !isSentSkipped.value) return '—'
+  return null
+})
 
 const steps = computed<readonly StepDefinition[]>(() => [
   { index: 0, label: 'Borrador' },
@@ -125,7 +143,14 @@ function connectorState(connectorIndex: number): ConnectorState {
           <UIcon v-if="stepState(step.index) === 'completed'" name="i-lucide-check" class="size-3.5" />
           <template v-else>{{ step.index + 1 }}</template>
         </span>
-        <span class="quotations-stepper-label">{{ step.label }}</span>
+        <span class="quotations-stepper-text">
+          <span class="quotations-stepper-label">{{ step.label }}</span>
+          <span
+            v-if="step.index === SENT_STEP_INDEX && sentDateLabel"
+            class="quotations-stepper-date"
+            data-testid="stepper-sent-date"
+          >{{ sentDateLabel }}</span>
+        </span>
       </div>
 
       <!-- Connector line to the next step (skipped after the last node). -->
@@ -163,7 +188,9 @@ function connectorState(connectorIndex: number): ConnectorState {
 }
 .is-compact .quotations-stepper-node { width: 20px; height: 20px; font-size: 11px; }
 
+.quotations-stepper-text { display: flex; flex-direction: column; min-width: 0; }
 .quotations-stepper-label { color: var(--hf-muted); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.quotations-stepper-date { color: var(--hf-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .quotation-stepper-step[data-state='completed'] .quotations-stepper-node { border-color: var(--hf-success); background: var(--hf-success); color: var(--hf-on-action); }
 .quotation-stepper-step[data-state='active'] .quotations-stepper-node { border-color: var(--hf-action); background: var(--hf-action); color: var(--hf-on-action); }
@@ -179,6 +206,9 @@ function connectorState(connectorIndex: number): ConnectorState {
 @media (max-width: 639px) {
   .quotation-stepper-step[data-state='future'] .quotations-stepper-label,
   .quotation-stepper-step[data-state='skipped'] .quotations-stepper-label,
-  .quotation-stepper-step[data-state='completed'] .quotations-stepper-label { display: none; }
+  .quotation-stepper-step[data-state='completed'] .quotations-stepper-label,
+  .quotation-stepper-step[data-state='future'] .quotations-stepper-date,
+  .quotation-stepper-step[data-state='skipped'] .quotations-stepper-date,
+  .quotation-stepper-step[data-state='completed'] .quotations-stepper-date { display: none; }
 }
 </style>

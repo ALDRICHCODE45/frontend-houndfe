@@ -86,8 +86,11 @@ function buildStopRow(stop: DeliveryRouteStop, currentId: string | null, now: Da
     statusLabel: DELIVERY_ROUTE_STOP_STATUS_LABELS[stop.status],
     statusTone: DELIVERY_ROUTE_STOP_STATUS_TONES[stop.status],
     address: address.length > 0 ? address : null,
-    // A skip stores its time in completedAt (handoff 48 §4): it must never read «Entregada».
-    timeLabel: moment(stop.status === 'SKIPPED' ? 'No entregada' : 'Entregada', stop.completedAt, now)
+    // A skip must never read «Entregada». Handoff 58: its time is skippedAt; older skips only
+    // have completedAt (handoff 48 §4).
+    timeLabel: (stop.status === 'SKIPPED'
+      ? moment('No entregada', stop.skippedAt ?? stop.completedAt, now)
+      : moment('Entregada', stop.completedAt, now))
       ?? moment('Check-in', stop.checkedInAt, now),
     skippedReason: stop.status === 'SKIPPED' ? (stop.skippedReason?.trim() || null) : null,
     isCurrent: currentId !== null && stop.id === currentId,

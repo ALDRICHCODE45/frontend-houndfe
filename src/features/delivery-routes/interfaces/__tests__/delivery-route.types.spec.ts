@@ -80,18 +80,24 @@ describe('DeliveryRouteResponseSchema (sdd delivery-routes S1b, design §5.1)', 
     expect(result.success).toBe(true)
   })
 
-  it('ROUTE_CREATED.actor must be null', () => {
+  // Handoff 58 (ENVIOS-06): ROUTE_CREATED now carries the user who created the route (null in old history).
+  it('ROUTE_CREATED.actor is the creator or null', () => {
     const sample = makeBackendSample()
     sample.timeline = [{ type: 'ROUTE_CREATED', at: '2024-05-01T10:00:00.000Z', actor: null }]
-    const result = DeliveryRouteResponseSchema.safeParse(sample)
-    expect(result.success).toBe(true)
+    expect(DeliveryRouteResponseSchema.safeParse(sample).success).toBe(true)
 
-    const bad = {
+    const withActor = {
       ...sample,
       timeline: [{ type: 'ROUTE_CREATED', at: '2024-05-01T10:00:00.000Z', actor: { id: 'x', name: 'X' } }],
     }
-    const badResult = DeliveryRouteResponseSchema.safeParse(bad)
-    expect(badResult.success).toBe(false)
+    expect(DeliveryRouteResponseSchema.safeParse(withActor).success).toBe(true)
+  })
+
+  it('handoff 58: a stop keeps its skippedAt', () => {
+    const sample = makeBackendSample()
+    const stop = { ...sample.stops[0]!, status: 'SKIPPED', skippedAt: '2024-05-01T11:05:00.000Z' }
+    const result = DeliveryRouteResponseSchema.parse({ ...sample, stops: [stop] })
+    expect(result.stops[0]!.skippedAt).toBe('2024-05-01T11:05:00.000Z')
   })
 
   it('STOP_CHECKED_IN requires stopId and sortOrder', () => {

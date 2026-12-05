@@ -182,6 +182,9 @@ export const DELIVERY_ROUTE_COPY = {
     stopCheckedIn: 'Parada entregada',
     stopSkipped: 'Parada no entregada',
     reasonLabel: 'Motivo: {reason}',
+    // Handoff 58 (ENVIOS-06): who did each event; «—» for history without an actor.
+    actorLabel: 'por {name}',
+    unknownActor: '—',
     routeCompleted: 'Ruta completada',
     routeCancelled: 'Ruta cancelada',
     // Route-page evolution: per-row human timestamp + invalid-date fallback.

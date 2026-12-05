@@ -242,15 +242,15 @@ describe('ProductList — data', () => {
     expect(wrapper.get('td:last-child').findAll('button')).toHaveLength(1)
     await trigger.trigger('click')
     await tick()
-    expect(labels()).toEqual(['Ver detalles', 'Editar', 'Eliminar…'])
+    expect(labels()).toEqual(['Ver detalles', 'Editar', 'Archivar', 'Eliminar…'])
     expect(document.querySelector('[role="separator"]')).not.toBeNull()
-    expect(menuItems()[2]!.className).toContain('hf-row-action-danger')
+    expect(menuItems()[3]!.className).toContain('hf-row-action-danger')
     wrapper.unmount()
   })
 
   it.each([
     [{ canRead: true, canUpdate: false, canDelete: false }, ['Ver detalles']],
-    [{ canRead: false, canUpdate: true, canDelete: false }, ['Editar']],
+    [{ canRead: false, canUpdate: true, canDelete: false }, ['Editar', 'Archivar']],
     [{ canRead: false, canUpdate: false, canDelete: true }, ['Eliminar…']],
   ])('lists only what the role allows: %j', async (flags, expected) => {
     const wrapper = mountList(flags)
@@ -273,6 +273,34 @@ describe('ProductList — data', () => {
       await tick()
       expect(wrapper.emitted(event)?.slice(-1)[0]?.[0]).toEqual(product)
     }
+    wrapper.unmount()
+  })
+
+  // PRODUCTOS-08 (handoff 58): archive / restore from the row menu, with update:Product.
+  it('emits archive for an active product and restore for an archived one', async () => {
+    const wrapper = mountList({ items: [product, { ...product, id: 'prod-2', name: 'Correa', archivedAt: '2026-12-01T10:00:00.000Z' }] })
+    const triggers = wrapper.findAll(ROW_MENU)
+    await triggers[0]!.trigger('click')
+    await tick()
+    menuItems().find((item) => item.textContent?.trim() === 'Archivar')!.click()
+    await tick()
+    expect(wrapper.emitted('archive')?.[0]?.[0]).toMatchObject({ id: 'prod-1' })
+
+    await triggers[1]!.trigger('click')
+    await tick()
+    expect(labels()).toContain('Restaurar')
+    expect(labels()).not.toContain('Archivar')
+    menuItems().find((item) => item.textContent?.trim() === 'Restaurar')!.click()
+    await tick()
+    expect(wrapper.emitted('restore')?.[0]?.[0]).toMatchObject({ id: 'prod-2' })
+    wrapper.unmount()
+  })
+
+  it('marks an archived product with an «Archivado» status badge', () => {
+    const wrapper = mountList({ items: [{ ...product, archivedAt: '2026-12-01T10:00:00.000Z' }] })
+    const badge = wrapper.get('.hf-status-badge')
+    expect(badge.text()).toBe('Archivado')
+    expect(badge.attributes('data-tone')).toBe('neutral')
     wrapper.unmount()
   })
 

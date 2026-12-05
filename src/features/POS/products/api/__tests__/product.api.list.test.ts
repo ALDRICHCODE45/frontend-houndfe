@@ -127,3 +127,36 @@ describe('productApi.getPaginated search text', () => {
     expect(params.q).toBeUndefined()
   })
 })
+
+// PRODUCTOS-08 (handoff 58): archived products, `?archived=exclude|include|only`, archive/restore.
+describe('productApi — archive (handoff 58)', () => {
+  beforeEach(() => {
+    vi.mocked(http.get).mockReset()
+    vi.mocked(http.post).mockReset()
+  })
+
+  it('sends archived only when a filter asks for it, and maps archivedAt', async () => {
+    vi.mocked(http.get).mockResolvedValue({
+      data: [buildRow({ id: 'p1', archivedAt: '2026-12-01T10:00:00.000Z', archivedBy: 'u1' })],
+    })
+    const page = await productApi.getPaginated({ pageIndex: 0, pageSize: 10, archived: 'only' })
+    expect(vi.mocked(http.get).mock.calls[0]?.[1]?.params).toMatchObject({ archived: 'only' })
+    expect(page.data[0]?.archivedAt).toBe('2026-12-01T10:00:00.000Z')
+
+    vi.mocked(http.get).mockResolvedValue({ data: [buildRow({ id: 'p2' })] })
+    await productApi.getPaginated({ pageIndex: 0, pageSize: 10 })
+    expect(vi.mocked(http.get).mock.calls[1]?.[1]?.params).not.toHaveProperty('archived')
+  })
+
+  it('archives and restores through their POST routes and returns the product', async () => {
+    vi.mocked(http.post).mockResolvedValueOnce({ data: buildRow({ id: 'p1', archivedAt: '2026-12-01T10:00:00.000Z' }) })
+    const archived = await productApi.archive('p1')
+    expect(http.post).toHaveBeenCalledWith('/products/p1/archive')
+    expect(archived.archivedAt).toBe('2026-12-01T10:00:00.000Z')
+
+    vi.mocked(http.post).mockResolvedValueOnce({ data: buildRow({ id: 'p1', archivedAt: null }) })
+    const restored = await productApi.restore('p1')
+    expect(http.post).toHaveBeenCalledWith('/products/p1/restore')
+    expect(restored.archivedAt).toBeNull()
+  })
+})

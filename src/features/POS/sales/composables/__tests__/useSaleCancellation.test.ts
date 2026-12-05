@@ -94,6 +94,15 @@ describe('useSaleCancellation (PCA-3)', () => {
     expect(saleApi.cancelSale).toHaveBeenCalledWith('sale-1', { reason: 'DUPLICATE_SALE' })
   })
 
+  it('D8 (handoff 58): sends the note with the reason', async () => {
+    vi.mocked(saleApi.cancelSale).mockResolvedValue(response)
+    const { composable } = mountComposable(() => 'sale-1')
+
+    await composable.cancelSale('OTHER', 'El cliente se llevó otro modelo')
+
+    expect(saleApi.cancelSale).toHaveBeenCalledWith('sale-1', { reason: 'OTHER', cancelNote: 'El cliente se llevó otro modelo' })
+  })
+
   // VENTAS-03 / D8: shipped sales and delivered orders still answer 409 SALE_DELIVERED_CANNOT_CANCEL;
   // «Reintenta» never helped, so the real reason is shown.
   it('explains a delivered sale instead of asking to retry', async () => {

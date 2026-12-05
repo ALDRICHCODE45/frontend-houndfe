@@ -4,10 +4,8 @@
 //   - Read-only vertical timeline that renders the 5 backend event types in
 //     backend `at` ASC order (the client never re-sorts, per design §5.1).
 //   - Five events (backend §4):
-//       1. ROUTE_CREATED    — actor is ALWAYS null (creator not persisted).
-//                             The row renders NO actor line (TRIANGULATE).
-//       2. ROUTE_STARTED    — actor (driver) is optional; render the name
-//                             when present.
+//       1. ROUTE_CREATED    — handoff 58: actor is the creator (null in old history).
+//       2. ROUTE_STARTED    — actor is the user who started it («por <nombre>», «por —» when null).
 //       3. STOP_CHECKED_IN  — has `stopId` + `sortOrder`; the row renders the
 //                             position as `"Parada {sortOrder + 1}"` (1-based
 //                             for the human-facing label; backend stores 0-based).
@@ -123,17 +121,15 @@ describe('DeliveryRouteTimeline — 5-event rendering in backend order (REQ-DRC-
   })
 })
 
-describe('DeliveryRouteTimeline — ROUTE_CREATED renders NO actor line (design §4.4)', () => {
-  it('renders the ROUTE_CREATED row without an actor element', async () => {
+describe('DeliveryRouteTimeline — ROUTE_CREATED names its creator (handoff 58, ENVIOS-06)', () => {
+  it('renders «por <nombre>» on the ROUTE_CREATED row when the creator is known', async () => {
     const timeline: DeliveryRouteTimelineEvent[] = [
-      { type: 'ROUTE_CREATED', at: '2025-01-01T08:00:00Z', actor: null },
+      { type: 'ROUTE_CREATED', at: '2025-01-01T08:00:00Z', actor: { id: 'm1', name: 'Marta Gerente' } },
     ]
     const wrapper = mountTimeline({ route: makeRoute(timeline) })
     await flushPromises()
-    const row = wrapper.find('[data-testid="timeline-row-ROUTE_CREATED"]')
-    expect(row.exists()).toBe(true)
-    // No actor element inside the row.
-    expect(row.find('[data-testid="timeline-row-actor"]').exists()).toBe(false)
+    const row = wrapper.get('[data-testid="timeline-row-ROUTE_CREATED"]')
+    expect(row.get('[data-testid="timeline-row-actor"]').text()).toBe('por Marta Gerente')
   })
 })
 
@@ -212,26 +208,19 @@ describe('DeliveryRouteTimeline — copy source (REQ-DRC-001, design §11)', () 
     ]
     const wrapper = mountTimeline({ route: makeRoute(timeline) })
     await flushPromises()
-    // All three rows include the actor element with Ana's name.
+    // Handoff 58 (ENVIOS-06): every row says who did it, «por <nombre>».
     const actorRows = wrapper.findAll('[data-testid="timeline-row-actor"]')
-    expect(actorRows.length).toBe(3)
-    actorRows.forEach((row) => {
-      expect(row.text()).toContain('Ana')
-    })
+    expect(actorRows.map((row) => row.text())).toEqual(['por Ana', 'por Ana', 'por Ana'])
   })
 
-  it('does NOT render an actor element when actor is null on ROUTE_STARTED (defensive)', async () => {
-    // Backend may emit ROUTE_STARTED with actor=null if the manager started
-    // the route (manager-initiated start). The row still renders; only the
-    // actor line is suppressed.
+  it('renders «por —» when the actor is null (history recorded before the actor existed)', async () => {
     const timeline: DeliveryRouteTimelineEvent[] = [
       { type: 'ROUTE_STARTED', at: '2025-01-01T09:00:00Z', actor: null },
     ]
     const wrapper = mountTimeline({ route: makeRoute(timeline) })
     await flushPromises()
-    const row = wrapper.find('[data-testid="timeline-row-ROUTE_STARTED"]')
-    expect(row.exists()).toBe(true)
-    expect(row.find('[data-testid="timeline-row-actor"]').exists()).toBe(false)
+    const row = wrapper.get('[data-testid="timeline-row-ROUTE_STARTED"]')
+    expect(row.get('[data-testid="timeline-row-actor"]').text()).toBe('por —')
   })
 })
 
@@ -386,7 +375,7 @@ describe('DeliveryRouteTimeline — handoff 48', () => {
     expect(row.get('[data-testid="timeline-row-reason"]').text()).toContain('Cliente ausente')
   })
 
-  it('ENVIOS-06: a null actor shows no actor line, never the assigned driver', async () => {
+  it('ENVIOS-06: a null actor shows «—», never the assigned driver', async () => {
     const wrapper = mountTimeline({
       route: makeRoute([
         { type: 'ROUTE_STARTED', at: '2025-01-01T09:00:00Z', actor: null },
@@ -395,7 +384,7 @@ describe('DeliveryRouteTimeline — handoff 48', () => {
       ]),
     })
     await flushPromises()
-    expect(wrapper.find('[data-testid="timeline-row-actor"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid="timeline-row-actor"]').map((n) => n.text())).toEqual(['por —', 'por —', 'por —'])
     expect(wrapper.text()).not.toContain('Ana Repartidor')
   })
 })

@@ -61,6 +61,9 @@ const DeliveryRouteStopSchema = z.object({
   shippingAddress: DeliveryRouteShippingAddressSchema.nullable(),
   // Handoff 48 §4 (D25): why the stop was not delivered (null unless SKIPPED). Optional for older payloads.
   skippedReason: z.string().nullable().optional(),
+  // Handoff 58 (ENVIOS-06): when the stop was skipped; null for skips recorded before the field
+  // (use completedAt then). Optional for older payloads.
+  skippedAt: z.string().nullable().optional(),
   // Handoff 48 §3.1 (D24): the sale balance to collect; null when the sale is not readable.
   balance: z
     .object({ totalCents: z.number(), paidCents: z.number(), debtCents: z.number() })
@@ -69,10 +72,10 @@ const DeliveryRouteStopSchema = z.object({
 })
 
 // ─── Timeline discriminated union (5 events, backend §4) ───────────────────────
-// forbidNonWhitelisted guards against an extra `actor` field on ROUTE_CREATED
-// (actor must be null there).
+// Handoff 58 (ENVIOS-06): every event's `actor` is the logged-in user who did it, or null for
+// history recorded before the backend stored it (and for deleted users).
 export const DeliveryRouteTimelineEventSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('ROUTE_CREATED'), at: z.string(), actor: z.null() }),
+  z.object({ type: z.literal('ROUTE_CREATED'), at: z.string(), actor: DeliveryRouteActorSchema.nullable() }),
   z.object({
     type: z.literal('ROUTE_STARTED'),
     at: z.string(),

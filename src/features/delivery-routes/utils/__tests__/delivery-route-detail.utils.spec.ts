@@ -145,6 +145,12 @@ describe('buildManagerRouteDetail — skipped stop (D25)', () => {
     expect(row!.skippedReason).toBe('Cliente ausente')
   })
 
+  it('handoff 58: reads the skip time from skippedAt, not completedAt', () => {
+    const skipped = stop(0, 'SKIPPED', { skippedAt: '2026-10-14T10:20:00', completedAt: '2026-10-14T10:05:00' })
+    const [row] = buildManagerRouteDetail(route({ stops: [skipped] }), NOW).stops
+    expect(row!.timeLabel).toBe('No entregada 10:20')
+  })
+
   it('a delivered stop keeps «Entregada» and no reason', () => {
     const [row] = buildManagerRouteDetail(route({ stops: [stop(0, 'COMPLETED', { completedAt: '2026-10-14T10:05:00' })] }), NOW).stops
     expect(row!.timeLabel).toBe('Entregada 10:05')

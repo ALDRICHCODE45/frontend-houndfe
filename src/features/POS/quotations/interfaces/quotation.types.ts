@@ -204,6 +204,11 @@ export interface QuotationResponseDto {
   promotionNotices?: PromotionNotice[]
   /** Handoff 56 §4: only on POST …/send — the address the PDF was emailed to (`null` = not emailed). */
   sentTo?: string | null
+  /**
+   * COT-16 (handoff 58): when it was sent; conversion stamps it when still null. `null` = never sent, or
+   * sent before the field existed. Optional for older payloads.
+   */
+  sentAt?: string | null
   createdAt: string
   updatedAt: string
 }

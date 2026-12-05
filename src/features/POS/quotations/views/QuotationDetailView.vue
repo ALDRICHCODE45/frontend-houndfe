@@ -248,17 +248,19 @@ const headerStatus = computed(() => {
 })
 
 /**
- * COT-16: whether the quotation was ever sent. Only drafts can be cancelled,
- * and an expired one still stored as DRAFT was never sent. A converted one is
- * unknown (blocked on backend: `sentAt`), so the stepper keeps its default.
+ * COT-16: whether the quotation was ever sent. Handoff 58: a stored `sentAt` answers it (the stepper
+ * reads it directly). Without one, only drafts can be cancelled and an expired one still stored as
+ * DRAFT was never sent.
  */
 const wasSent = computed(() => {
   const q = quotation.value
   if (!q) return true
+  if (q.sentAt) return true
   if (q.status === 'CANCELLED') return false
   if (q.status === 'DRAFT') return false
   return true
 })
+const sentAt = computed<string | null | undefined>(() => quotation.value?.sentAt)
 
 const cancelReasonLabel = computed<string | null>(() => {
   const reason = quotation.value?.cancelReason
@@ -1113,7 +1115,7 @@ function onHeaderAction(key: string): void {
           <!-- REQ-UI-003: 3-state progress stepper placed below the status
                metadata so it reads as a secondary detail, not the primary
                visual anchor. Compact presentation — smaller nodes and text. -->
-          <QuotationProgressStepper v-if="quotation && !isMobile" :status="displayStatus ?? quotation.status" :sent="wasSent" compact />
+          <QuotationProgressStepper v-if="quotation && !isMobile" :status="displayStatus ?? quotation.status" :sent="wasSent" :sent-at="sentAt" compact />
         </div>
       </header>
     </template>
@@ -1121,7 +1123,7 @@ function onHeaderAction(key: string): void {
     <div class="px-4 sm:px-6">
       <div class="flex flex-col gap-6 px-4 py-6 sm:px-8 lg:px-10">
         <!-- Mobile: the stepper scrolls with the page instead of growing the pinned header. -->
-        <QuotationProgressStepper v-if="quotation && isMobile" :status="displayStatus ?? quotation.status" :sent="wasSent" compact />
+        <QuotationProgressStepper v-if="quotation && isMobile" :status="displayStatus ?? quotation.status" :sent="wasSent" :sent-at="sentAt" compact />
         <div
           v-if="isCreating || isLoading"
           class="quotation-skeleton"

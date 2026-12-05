@@ -550,6 +550,8 @@ async function hydrateItemImages(allDrafts: Sale[]) {
 
 // ── Handlers ──────────────────────────────────────────────────────────────────
 
+const PRODUCT_ARCHIVED_MESSAGE = 'Este producto está archivado y ya no se puede vender.'
+
 function parseStockError(message: string): string {
   // Parse "Available: 5, Requested: 10" → "Stock insuficiente. Disponible: 5"
   const match = message.match(/Available:\s*(\d+)/)
@@ -592,7 +594,10 @@ async function handleAddProduct(
       return
     }
     const err = error as AxiosError<DomainApiError>
-    if (err.response?.status === 422) {
+    // PRODUCTOS-08 (handoff 58): a new line for an archived product.
+    if (err.response?.status === 422 && err.response.data?.error === 'PRODUCT_ARCHIVED') {
+      toast.add({ title: 'Error', description: PRODUCT_ARCHIVED_MESSAGE, color: 'error' })
+    } else if (err.response?.status === 422) {
       const message = err.response?.data?.message ?? 'Stock insuficiente'
       toast.add({ title: 'Error', description: parseStockError(message), color: 'error' })
     } else {
