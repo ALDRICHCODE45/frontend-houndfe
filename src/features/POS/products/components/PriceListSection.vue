@@ -30,7 +30,7 @@ import {
   type TierRowInput,
 } from '../composables/useProductForm'
 import InlinePriceInput from './InlinePriceInput.vue'
-import type { PriceList, TierPriceInput, UpdatePriceListPayload } from '../interfaces/product.types'
+import type { GlobalPriceList, PriceList, TierPriceInput, UpdatePriceListPayload } from '../interfaces/product.types'
 import { computeProductMargin, type MarginTaxes, type ProductMargin } from '../utils/productMargin'
 
 declare const useToast: () => {
@@ -51,10 +51,13 @@ const props = withDefaults(defineProps<{
   taxes?: MarginTaxes
   /** D3 (PRODUCTOS-12): margin and gain show only to who may see the cost. */
   showMargin?: boolean
+  /** D33: may edit a list's «Nombre para clientes» (`update:GlobalPriceList`). */
+  canNameLists?: boolean
 }>(), {
   costCents: 0,
   taxes: () => ({ chargeProductTaxes: false, ivaRate: 'IVA_0', iepsRate: 'NO_APLICA' }),
   showMargin: true,
+  canNameLists: false,
 })
 
 const toast = useToast()
@@ -69,6 +72,21 @@ const { data: priceLists, isFetching, isError, refetch } = useQuery({
   enabled: computed(() => props.productId.length > 0),
   refetchOnWindowFocus: false,
 })
+
+// D33 (handoff 58): the global lists carry the «Nombre para clientes» the online store shows.
+const { data: globalLists } = useQuery({
+  queryKey: productQueryKeys.globalPriceLists(),
+  queryFn: () => productApi.getGlobalPriceLists(),
+  enabled: computed(() => props.productId.length > 0),
+  refetchOnWindowFocus: false,
+})
+
+function globalListOf(list: PriceList): GlobalPriceList | undefined {
+  const all = globalLists.value ?? []
+  return all.find((global) => global.id === list.globalPriceListId) ?? all.find((global) => global.name === list.name)
+}
+
+const customerNameOf = (list: PriceList) => globalListOf(list)?.customerFacingName?.trim() || ''
 
 // PRODUCTOS-19: the same order as when creating — PUBLICO first, then the rest by name.
 const lists = computed(() =>
@@ -118,12 +136,16 @@ function handleConfirm() {
   confirmState.value.open = false
 }
 
+const CUSTOMER_NAME_MAX = 60
+const CUSTOMER_NAME_HELP = 'Es el nombre que ven los clientes en la tienda en línea.'
+
 const formSchema = z.object({
   name: z
     .string({ required_error: 'El nombre es obligatorio' })
     .trim()
     .min(1, 'El nombre es obligatorio')
     .max(50, 'Máximo 50 caracteres'),
+  customerFacingName: z.string().trim().max(CUSTOMER_NAME_MAX, `Máximo ${CUSTOMER_NAME_MAX} caracteres`).default(''),
   price: optionalMoneyText().default(''),
 })
 
@@ -131,6 +153,7 @@ type FormState = z.infer<typeof formSchema>
 
 const formState = reactive<FormState>({
   name: '',
+  customerFacingName: '',
   price: '',
 })
 
@@ -189,6 +212,7 @@ const tierError = ref('')
 function openCreate() {
   editingList.value = null
   formState.name = ''
+  formState.customerFacingName = ''
   formState.price = ''
   tierRows.value = []
   tierKeyCounter = 0
@@ -214,7 +238,11 @@ async function invalidatePriceLists() {
 }
 
 const createMutation = useMutation({
-  mutationFn: (name: string) => productApi.createGlobalPriceList({ name }),
+  mutationFn: (input: { name: string; customerFacingName: string }) =>
+    productApi.createGlobalPriceList({
+      name: input.name,
+      ...(input.customerFacingName ? { customerFacingName: input.customerFacingName } : {}),
+    }),
   onSuccess: async () => {
     closeModal()
     toast.add({
@@ -297,7 +325,7 @@ function handleSubmit(event: FormSubmitEvent<FormState>) {
       },
     })
   } else {
-    createMutation.mutate(event.data.name.trim())
+    createMutation.mutate({ name: event.data.name.trim(), customerFacingName: (event.data.customerFacingName ?? '').trim() })
   }
 }
 
@@ -326,6 +354,49 @@ function handleDeletePriceList(list: PriceList) {
   openConfirm(`¿Quieres eliminar la lista de precios ${list.name}?`, () => {
     void deleteMutation.mutateAsync(list.id)
   })
+}
+
+// ── «Nombre para clientes» (D33) ───────────────────────────
+
+const customerNameSchema = z.object({
+  customerFacingName: z.string().trim().max(CUSTOMER_NAME_MAX, `Máximo ${CUSTOMER_NAME_MAX} caracteres`),
+})
+type CustomerNameState = z.infer<typeof customerNameSchema>
+const customerNameState = reactive<CustomerNameState>({ customerFacingName: '' })
+const customerNameList = ref<PriceList | null>(null)
+const isCustomerNameOpen = computed({
+  get: () => customerNameList.value !== null,
+  set: (open: boolean) => { if (!open) customerNameList.value = null },
+})
+
+function openCustomerName(list: PriceList) {
+  customerNameState.customerFacingName = customerNameOf(list)
+  customerNameList.value = list
+}
+
+const customerNameMutation = useMutation({
+  mutationFn: (input: { globalPriceListId: string; customerFacingName: string | null }) =>
+    productApi.updateGlobalPriceList(input.globalPriceListId, { customerFacingName: input.customerFacingName }),
+  onSuccess: async () => {
+    customerNameList.value = null
+    toast.add({ title: 'Nombre para clientes guardado', description: 'La tienda en línea ya muestra este nombre.', color: 'success' })
+    await queryClient.invalidateQueries({ queryKey: productQueryKeys.globalPriceLists() })
+  },
+  onError: (error) => {
+    toast.add({
+      title: 'No se pudo guardar el nombre para clientes',
+      description: mapDomainError(error as AxiosError<DomainApiError>),
+      color: 'error',
+    })
+  },
+})
+
+function handleSaveCustomerName(event: FormSubmitEvent<CustomerNameState>) {
+  const list = customerNameList.value
+  const globalPriceListId = list && (list.globalPriceListId ?? globalListOf(list)?.id)
+  if (!props.canNameLists || !globalPriceListId) return
+  // Blank clears it: the store goes back to the internal name.
+  customerNameMutation.mutate({ globalPriceListId, customerFacingName: event.data.customerFacingName.trim() || null })
 }
 
 // ── Tier price modal (from table "+" button) ──────────────
@@ -415,7 +486,7 @@ function handleSaveTierModal() {
   )
 }
 
-// The server's margin counted the IVA as gain: the figures are computed here, without IVA (D7).
+// D7: margin without IVA, computed here with the same formula as the server margin (handoff 50 §8).
 function marginOf(priceCents: number): ProductMargin | null {
   return computeProductMargin({ priceCents, netCostCents: props.costCents, taxes: props.taxes })
 }
@@ -441,6 +512,9 @@ function actionsFor(list: PriceList): RowAction[] {
       icon: 'i-lucide-layers',
       disabled: !props.canUpdate,
     },
+    ...(props.canNameLists
+      ? [{ key: 'customer-name', label: 'Nombre para clientes', icon: 'i-lucide-store' }]
+      : []),
     ...(props.canDelete
       ? [{ key: 'delete', label: 'Eliminar…', icon: 'i-lucide-trash-2', destructive: true }]
       : []),
@@ -449,6 +523,7 @@ function actionsFor(list: PriceList): RowAction[] {
 
 function onAction(key: string, list: PriceList) {
   if (key === 'tiers') openTierModal(list)
+  else if (key === 'customer-name') openCustomerName(list)
   else if (key === 'delete') handleDeletePriceList(list)
 }
 
@@ -504,7 +579,12 @@ function onAction(key: string, list: PriceList) {
             <template v-for="list in lists" :key="list.id">
               <!-- Main price row -->
               <tr>
-                <td class="px-4 py-3 font-semibold text-(--hf-heading)" data-area="name">{{ list.name }}</td>
+                <td class="px-4 py-3 font-semibold text-(--hf-heading)" data-area="name">
+                  {{ list.name }}
+                  <span v-if="customerNameOf(list)" class="block text-xs font-normal text-(--hf-muted)">
+                    En la tienda: {{ customerNameOf(list) }}
+                  </span>
+                </td>
 
                 <td class="px-4 py-3 text-right" data-area="price" data-label="Precio de venta con impuestos">
                   <InlinePriceInput
@@ -613,6 +693,16 @@ function onAction(key: string, list: PriceList) {
           />
         </UFormField>
 
+        <UFormField v-if="!isEditing" label="Nombre para clientes" name="customerFacingName" :help="CUSTOMER_NAME_HELP">
+          <UInput
+            v-model="formState.customerFacingName"
+            data-testid="price-list-create-customer-name"
+            placeholder="Ej: Precio regular"
+            :disabled="isSaving"
+            size="lg"
+          />
+        </UFormField>
+
         <template v-if="isEditing">
           <UFormField label="Precio base" name="price">
             <UInput v-model="formState.price" placeholder="199.90" :disabled="isSaving" size="lg">
@@ -699,6 +789,54 @@ function onAction(key: string, list: PriceList) {
           color="primary"
           class="hf-primary-control"
           :loading="isSaving"
+        />
+      </div>
+    </template>
+  </UModal>
+
+  <!-- D33: «Nombre para clientes» of a global list (PUBLICO included) -->
+  <UModal
+    v-model:open="isCustomerNameOpen"
+    :title="`Nombre para clientes: ${customerNameList?.name ?? ''}`"
+    :content="{ class: 'hf-theme hf-ui sm:max-w-md' }"
+  >
+    <template #body>
+      <UForm
+        id="price-list-customer-name-form"
+        :schema="customerNameSchema"
+        :state="customerNameState"
+        class="flex flex-col gap-4"
+        @submit="handleSaveCustomerName"
+      >
+        <UFormField label="Nombre para clientes" name="customerFacingName" :help="CUSTOMER_NAME_HELP">
+          <UInput
+            v-model="customerNameState.customerFacingName"
+            data-testid="price-list-customer-name"
+            placeholder="Ej: Precio regular"
+            :disabled="customerNameMutation.isPending.value"
+            size="lg"
+          />
+        </UFormField>
+      </UForm>
+    </template>
+
+    <template #footer>
+      <div class="flex w-full justify-end gap-3">
+        <UButton
+          label="Cancelar"
+          color="neutral"
+          variant="outline"
+          :disabled="customerNameMutation.isPending.value"
+          @click="isCustomerNameOpen = false"
+        />
+        <UButton
+          label="Guardar"
+          type="submit"
+          form="price-list-customer-name-form"
+          color="primary"
+          class="hf-primary-control"
+          data-testid="price-list-customer-name-save"
+          :loading="customerNameMutation.isPending.value"
         />
       </div>
     </template>

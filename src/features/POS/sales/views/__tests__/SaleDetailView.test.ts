@@ -743,6 +743,24 @@ describe('SaleDetailView', () => {
       clickSpy.mockRestore()
     })
 
+    // CLIENTES-15 / handoff 49 §7: when the server names the file, the download keeps that name.
+    it('prefers the server file name for the fallback download', async () => {
+      vi.mocked(saleApi.getPdfBlob).mockResolvedValue(new File(['%PDF'], 'Recibo - José - A-1.pdf', { type: 'application/pdf' }))
+      windowOpenSpy.mockReturnValue(null)
+      const downloads: string[] = []
+      const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+        downloads.push(this.download)
+      })
+
+      const wrapper = mountWithDropdown({ ...defaultSale, status: 'CONFIRMED' as const })
+      triggerPreviewPdf(wrapper, 'Recibo ticket')
+      await nextTick()
+      await nextTick()
+
+      expect(downloads).toEqual(['Recibo - José - A-1.pdf'])
+      clickSpy.mockRestore()
+    })
+
     it('shows an info toast with download fallback when window.open returns null (popup blocked)', async () => {
       vi.mocked(saleApi.getPdfBlob).mockResolvedValue(
         new Blob(['%PDF'], { type: 'application/pdf' }),

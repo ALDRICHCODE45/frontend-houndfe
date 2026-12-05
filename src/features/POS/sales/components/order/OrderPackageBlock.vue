@@ -88,7 +88,11 @@ function submit() {
     <div class="sales-pos-order__line sales-pos-order__line-actions">
       <UIcon name="i-lucide-package" class="sales-pos-order__line-icon" aria-hidden="true" />
       <div class="min-w-0 flex-1 sales-pos-order__line-text">
-        <p v-if="shown">
+        <!-- Handoff 48 §6: an own-route quote without package data built no parcel. -->
+        <p v-if="shown?.source === 'NONE'" data-testid="order-package-none">
+          <span class="sales-pos-order__strong">Sin paquete (reparto propio)</span>
+        </p>
+        <p v-else-if="shown">
           <span class="sr-only">Paquete: </span>
           <span class="sales-pos-order__strong">
             {{ shown.source === 'OVERRIDE' ? 'Capturado a mano' : shown.boxName ?? 'Caja estándar' }}

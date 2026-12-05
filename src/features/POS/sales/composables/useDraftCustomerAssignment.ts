@@ -43,6 +43,7 @@ function parseAssignmentError(error: unknown): DraftCustomerAssignmentError | nu
     'SHIPPING_ADDRESS_REQUIRES_CUSTOMER',
     'SALE_NOT_DRAFT',
     'SALE_UPDATE_FORBIDDEN',
+    'CUSTOMER_ARCHIVED',
   ]
 
   if (code && knownCodes.includes(code as DraftCustomerAssignmentErrorCode)) {

@@ -495,12 +495,21 @@ export interface GlobalPriceList {
   id: string
   name: string
   isDefault: boolean
+  /** D33 (handoff 58): the name the online store shows («Precio regular»); null → the store shows `name`. */
+  customerFacingName?: string | null
   createdAt: string
   updatedAt: string
 }
 
 export interface CreateGlobalPriceListPayload {
   name: string
+  /** ≤ 60 characters; blank or null stores null. */
+  customerFacingName?: string | null
+}
+
+/** `PATCH /price-lists/:id` — PUBLICO accepts only this field (its `name` is locked). Null or blank clears it. */
+export interface UpdateGlobalPriceListPayload {
+  customerFacingName?: string | null
 }
 
 // ── Price Lists (per product) ───────────────────────────────
@@ -528,6 +537,8 @@ interface PriceListMargin {
 export interface PriceList {
   id: string
   productId: string
+  /** The global list this product row prices (sent by the server with the row). */
+  globalPriceListId?: string
   name: string
   priceCents: number
   priceDecimal?: number

@@ -1141,7 +1141,8 @@ async function handlePrintTicket(saleId: string) {
     if (!window.open(objectUrl, '_blank')) {
       const link = document.createElement('a')
       link.href = objectUrl
-      link.download = `recibo-${latestChargeSuccess.value?.folio ?? saleId}.pdf`
+      // CLIENTES-15: the server's file name when it sent one, else named after the folio.
+      link.download = blob instanceof File && blob.name ? blob.name : `recibo-${latestChargeSuccess.value?.folio ?? saleId}.pdf`
       link.click()
     }
   } catch {

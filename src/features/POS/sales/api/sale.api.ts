@@ -1,4 +1,5 @@
 import { http } from '@/core/shared/api/http'
+import { parseContentDispositionFileName } from '@/core/shared/utils/downloadFile'
 import type { AxiosError } from 'axios'
 import type {
   Sale,
@@ -135,6 +136,15 @@ function parseReferenceUpdateError(error: unknown): ReferenceUpdateError | null 
   if (code === 'ENTITY_NOT_FOUND') return new ReferenceUpdateError('ENTITY_NOT_FOUND')
   if (code === 'SALE_UPDATE_FORBIDDEN') return new ReferenceUpdateError('SALE_UPDATE_FORBIDDEN')
   return null
+}
+
+/** The server's file name from `Content-Disposition`, carried on the bytes as a `File` (a Blob). */
+function namedAfterServer(data: Blob, headers: unknown): Blob {
+  const source = headers as { get?: (name: string) => unknown; [key: string]: unknown } | undefined
+  const raw = typeof source?.get === 'function' ? source.get('content-disposition') : source?.['content-disposition']
+  const fileName = parseContentDispositionFileName(typeof raw === 'string' ? raw : null, '', '.pdf')
+  if (!fileName || typeof File === 'undefined') return data
+  return new File([data], fileName, { type: data.type })
 }
 
 export const saleApi = {
@@ -571,6 +581,8 @@ export const saleApi = {
   },
 
   // sales-pdf-download: download the PDF receipt for a confirmed sale.
+  // CLIENTES-15 (handoff 49 §7): when the server names the file (`filename*` first), the Blob comes
+  // back as a File with that name so a download keeps it; otherwise the plain Blob.
   // The backend returns a binary Blob with Content-Disposition; errors come
   // back as a Blob too (responseType: 'blob' covers both). Domain error
   // codes (INVALID_FORMAT, SALE_NOT_CONFIRMED, PDF_GENERATION_FAILED) are
@@ -582,13 +594,13 @@ export const saleApi = {
     options?: { signal?: AbortSignal },
   ): Promise<Blob> {
     try {
-      const { data } = await http.get<Blob>(`/sales/${saleId}/pdf`, {
+      const { data, headers } = await http.get<Blob>(`/sales/${saleId}/pdf`, {
         params: { format },
         responseType: 'blob',
         timeout: 15_000,
         signal: options?.signal,
       })
-      return data
+      return namedAfterServer(data, headers)
     } catch (error) {
       throw (await parsePdfError(error)) ?? error
     }

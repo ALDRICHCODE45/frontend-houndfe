@@ -42,6 +42,27 @@ describe('productDeleteBlockedMessage', () => {
     )
   })
 
+  // Handoff 50 §9: the server now refuses with 409 and a code per kind of history; the reason is specific.
+  const conflict = (error: string) => ({
+    response: { status: 409, data: { statusCode: 409, error, message: 'El producto tiene ventas registradas y no se puede eliminar.' } },
+  })
+  const offer = ' Puedes retirarlo de la venta: deja de aparecer en el punto de venta y en la tienda en línea, y su historial se conserva.'
+
+  it.each([
+    ['PRODUCT_HAS_SALES', 'No se puede eliminar «Croquetas» porque tiene ventas registradas.'],
+    ['PRODUCT_HAS_QUOTATIONS', 'No se puede eliminar «Croquetas» porque aparece en cotizaciones.'],
+    ['PRODUCT_HAS_ORDERS', 'No se puede eliminar «Croquetas» porque aparece en pedidos registrados.'],
+    ['PRODUCT_HAS_BACKORDERS', 'No se puede eliminar «Croquetas» porque tiene pedidos por reposición.'],
+    ['PRODUCT_HAS_EDITORIAL_CONTENT', 'No se puede eliminar «Croquetas» porque tiene una ficha de la tienda en línea.'],
+    ['PRODUCT_IN_USE', 'No se puede eliminar «Croquetas» porque otros registros lo usan.'],
+  ])('names the reason of %s and still offers to retire it', (code, reason) => {
+    expect(productDeleteBlockedMessage(conflict(code), 'Croquetas')).toBe(reason + offer)
+  })
+
+  it('ignores a 409 with an unrelated code', () => {
+    expect(productDeleteBlockedMessage(conflict('SKU_ALREADY_EXISTS'), 'X')).toBeNull()
+  })
+
   it('is null for any other error', () => {
     expect(productDeleteBlockedMessage({ response: { status: 500, data: { message: 'Internal server error' } } }, 'X')).toBeNull()
     expect(productDeleteBlockedMessage(new Error('boom'), 'X')).toBeNull()

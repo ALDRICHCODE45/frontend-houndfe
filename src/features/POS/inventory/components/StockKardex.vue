@@ -70,6 +70,8 @@ const isActive = (option: KardexFilterOption | null) =>
 function choose(option: KardexFilterOption | null) {
   filter.value = option && { kind: option.kind, id: option.id }
 }
+// PRODUCTOS-10: the full folio names the sale; a sale without folio still links.
+const saleLabel = (row: KardexRow) => (row.saleFolio ? `Venta ${row.saleFolio}` : 'Ver venta')
 const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el detalle de ${row.typeLabel.toLowerCase()}: ${row.location}`
 </script>
 
@@ -107,7 +109,7 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
           <button
             v-if="row.original.saleId" type="button" data-testid="kardex-sale" class="kardex-sale"
             @click="emit('open-sale', row.original.saleId)"
-          >Ver venta</button>
+          >{{ saleLabel(row.original) }}</button>
         </div>
       </template>
       <template #createdAt-cell="{ row }">
@@ -140,7 +142,7 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
           <button
             v-if="row.saleId" type="button" data-testid="kardex-sale" class="kardex-sale"
             @click="emit('open-sale', row.saleId)"
-          >Ver venta</button>
+          >{{ saleLabel(row) }}</button>
           <div class="kardex-card-footer">
             <span v-if="plain" class="hf-figure">Existencias {{ number(row.productBalanceAfter) }}</span>
             <span v-else class="hf-figure">Saldo {{ row.balanceAfter === null ? '—' : number(row.balanceAfter) }} · Total {{ number(row.productBalanceAfter) }}</span>

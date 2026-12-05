@@ -156,7 +156,7 @@ function effectivePriceOf(variantPrice: VariantPrice): number {
   return fallbackOf(variantPrice)?.cents ?? variantPrice.priceCents
 }
 
-// The server's margin counted the IVA as gain: the figures are computed here, without IVA (D7).
+// D7: margin without IVA, computed here with the same formula as the server margin (handoff 50 §8).
 function marginOf(priceCents: number): ProductMargin | null {
   return computeProductMargin({ priceCents, netCostCents: props.netCostCents, taxes: props.taxes })
 }

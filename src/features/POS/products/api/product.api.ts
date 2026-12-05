@@ -7,6 +7,7 @@ import type {
   CreateBrandPayload,
   CreateCategoryPayload,
   CreateGlobalPriceListPayload,
+  UpdateGlobalPriceListPayload,
   CreateImagePayload,
   CreateLotPayload,
   CategoryOption,
@@ -559,6 +560,12 @@ export const productApi = {
 
   async createGlobalPriceList(payload: CreateGlobalPriceListPayload): Promise<GlobalPriceList> {
     const { data } = await http.post<GlobalPriceList>('/price-lists', payload)
+    return data
+  },
+
+  // D33 (handoff 58): only `customerFacingName` is edited from the product screen.
+  async updateGlobalPriceList(priceListId: string, payload: UpdateGlobalPriceListPayload): Promise<GlobalPriceList> {
+    const { data } = await http.patch<GlobalPriceList>(`/price-lists/${priceListId}`, payload)
     return data
   },
 

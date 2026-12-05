@@ -374,10 +374,10 @@ async function handlePreviewPdf(format: SalePdfFormat) {
     const opened = window.open(objectUrl, '_blank')
     if (!opened) {
       // Popup blocked — fall back to a direct download via anchor click.
-      // VENTAS-24: the file is named after the folio (the attribute takes a file name, not a header).
+      // VENTAS-24 / CLIENTES-15: the server's file name when it sent one, else named after the folio.
       const link = document.createElement('a')
       link.href = objectUrl
-      link.download = `recibo-${sale.value.folio ?? sale.value.id}.pdf`
+      link.download = blob instanceof File && blob.name ? blob.name : `recibo-${sale.value.folio ?? sale.value.id}.pdf`
       link.click()
       useToast().add({
         title: 'Recibo descargado',

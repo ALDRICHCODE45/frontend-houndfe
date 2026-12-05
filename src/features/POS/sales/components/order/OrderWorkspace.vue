@@ -379,6 +379,14 @@ function pickupByPicked(value: unknown) {
           />
         </div>
 
+        <!-- Handoff 48 §6 (ENVIOS-02): the quote priced the own route but skipped the carriers; say why. -->
+        <p
+          v-if="order.carrierBlockedMessage"
+          class="sales-pos-order__muted sales-pos-order__card-pad"
+          role="status"
+          data-testid="order-carrier-blocked"
+        >{{ order.carrierBlockedMessage }}</p>
+
         <div
           v-if="firstQuoting"
           class="sales-pos-order-skeleton"
@@ -416,7 +424,7 @@ function pickupByPicked(value: unknown) {
 
         <template v-else-if="quote">
           <p
-            v-if="options.length === 0 && quote.unavailableProviders.length === 0"
+            v-if="options.length === 0 && quote.unavailableProviders.length === 0 && !order.carrierBlockedMessage"
             class="sales-pos-order__muted sales-pos-order__card-pad"
           >
             Ninguna paquetería ofreció tarifa para esta dirección.

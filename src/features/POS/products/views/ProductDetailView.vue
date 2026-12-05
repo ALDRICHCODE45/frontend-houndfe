@@ -387,6 +387,8 @@ const pendingVariantCostError = ref<string | null>(null)
 const canCreateProduct = computed(() => authStore.userCan('create', 'Product'))
 const canUpdateProduct = computed(() => authStore.userCan('update', 'Product'))
 const canDeleteProduct = computed(() => authStore.userCan('delete', 'Product'))
+// D33 (handoff 58): the «Nombre para clientes» of a price list is a global list change.
+const canNameLists = computed(() => authStore.userCan('update', 'GlobalPriceList'))
 // WU5 (REQ-14/REQ-15): the advanced section and the PATCH need update:Product
 // only; the per-product support selector + settings GET additionally require
 // read:TenantCatalogSettings (frontend data-access gate, never auto-granted).
@@ -2840,6 +2842,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             :product-id="productIdOrEmpty"
             :can-update="canUpdateProduct"
             :can-delete="canDeleteProduct"
+            :can-name-lists="canNameLists"
             :cost-cents="formNetCostCents"
             :taxes="marginTaxes"
             :show-margin="canViewCost"

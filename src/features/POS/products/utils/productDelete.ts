@@ -17,14 +17,29 @@ export function productDeleteConfirmation(product: DeletableProduct): { title: s
   }
 }
 
+const RETIRE_OFFER = 'Puedes retirarlo de la venta: deja de aparecer en el punto de venta y en la tienda en línea, y su historial se conserva.'
+
+/** Handoff 50 §9: `DELETE /products/:id` answers 409 with one code per kind of history that still points at it. */
+const DELETE_CONFLICT_REASONS: Record<string, string> = {
+  PRODUCT_HAS_SALES: 'tiene ventas registradas',
+  PRODUCT_HAS_QUOTATIONS: 'aparece en cotizaciones',
+  PRODUCT_HAS_ORDERS: 'aparece en pedidos registrados',
+  PRODUCT_HAS_BACKORDERS: 'tiene pedidos por reposición',
+  PRODUCT_HAS_EDITORIAL_CONTENT: 'tiene una ficha de la tienda en línea',
+  PRODUCT_IN_USE: 'otros registros lo usan',
+}
+
 /**
- * PRODUCTOS-08: a product with sales (or other records pointing at it) is refused with a generic
- * 400 «Invalid relation reference» (Prisma P2003, no business code). Blocked on backend: a business
- * code such as PRODUCT_HAS_SALES and an archive endpoint; until then the way out is to stop selling it.
+ * PRODUCTOS-08: a product that history still references cannot be deleted (no archive yet); say why and
+ * offer to stop selling it. The 400 «Invalid relation reference» branch covers a server older than handoff 50.
  */
 export function productDeleteBlockedMessage(error: unknown, name: string): string | null {
-  const response = (error as { response?: { status?: number; data?: { message?: unknown } } } | null)?.response
+  const response = (error as { response?: { status?: number; data?: { message?: unknown; error?: unknown } } } | null)?.response
+  const code = response?.data?.error
+  if (response?.status === 409 && typeof code === 'string' && code in DELETE_CONFLICT_REASONS) {
+    return `No se puede eliminar «${name}» porque ${DELETE_CONFLICT_REASONS[code]}. ${RETIRE_OFFER}`
+  }
   const message = response?.data?.message
   if (response?.status !== 400 || typeof message !== 'string' || !/^invalid relation reference\.?$/i.test(message.trim())) return null
-  return `No se puede eliminar «${name}» porque ya tiene ventas u otros movimientos registrados. Puedes retirarlo de la venta: deja de aparecer en el punto de venta y en la tienda en línea, y su historial se conserva.`
+  return `No se puede eliminar «${name}» porque ya tiene ventas u otros movimientos registrados. ${RETIRE_OFFER}`
 }

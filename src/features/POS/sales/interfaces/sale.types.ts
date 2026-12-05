@@ -729,6 +729,8 @@ export type DraftCustomerAssignmentErrorCode =
   | 'SHIPPING_ADDRESS_REQUIRES_CUSTOMER'
   | 'SALE_NOT_DRAFT'
   | 'SALE_UPDATE_FORBIDDEN'
+  /** Handoff 49 §6: 409 on PUT /sales/:id/customer with an archived customer. */
+  | 'CUSTOMER_ARCHIVED'
 
 export interface AssignSellerPayload {
   sellerUserId: string

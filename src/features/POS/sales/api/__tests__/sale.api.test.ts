@@ -1376,6 +1376,23 @@ describe('saleApi', () => {
       expect(result).toBe(pdfBytes)
     })
 
+    // CLIENTES-15 / handoff 49 §7: the server names its files (`filename*` first); the bytes carry that name.
+    it('names the bytes after the server Content-Disposition, preferring filename*', async () => {
+      vi.mocked(http.get).mockResolvedValue({
+        data: new Blob(['%PDF'], { type: 'application/pdf' }),
+        headers: {
+          'content-disposition':
+            "attachment; filename=\"recibo-A-202612-000018.pdf\"; filename*=UTF-8''Recibo%20-%20Jos%C3%A9%20-%20A-202612-000018.pdf",
+        },
+      })
+
+      const result = await saleApi.getPdfBlob('sale-1', 'receipt-a4')
+
+      expect(result).toBeInstanceOf(File)
+      expect((result as File).name).toBe('Recibo - José - A-202612-000018.pdf')
+      expect(result.type).toBe('application/pdf')
+    })
+
     it('should pass the receipt-ticket format param through unchanged', async () => {
       const pdfBytes = new Blob(['%PDF-1.4 ticket bytes'], { type: 'application/pdf' })
       vi.mocked(http.get).mockResolvedValue({ data: pdfBytes })

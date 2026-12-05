@@ -14,6 +14,8 @@ describe('mapCustomerAssignmentErrorMessage', () => {
     ['SHIPPING_ADDRESS_REQUIRES_CUSTOMER', 'Asigna un cliente antes de elegir la dirección.'],
     ['SALE_NOT_DRAFT', 'Esta venta ya no es un borrador. Recarga la página.'],
     ['SALE_UPDATE_FORBIDDEN', 'No tienes permisos para modificar esta venta.'],
+    // Handoff 49 §6: an archived customer cannot be assigned to a draft.
+    ['CUSTOMER_ARCHIVED', 'Este cliente está archivado. Restáuralo para asignarle ventas.'],
   ] as const)('%s from a DraftCustomerAssignmentError', (code, message) => {
     expect(mapCustomerAssignmentErrorMessage(new DraftCustomerAssignmentError(code))).toBe(message)
   })

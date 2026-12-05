@@ -20,6 +20,8 @@ export function mapCustomerAssignmentErrorMessage(error: unknown): string {
   switch (assignmentErrorCode(error)) {
     case 'CUSTOMER_NOT_FOUND':
       return 'No se encontró el cliente. Recarga la lista.'
+    case 'CUSTOMER_ARCHIVED':
+      return 'Este cliente está archivado. Restáuralo para asignarle ventas.'
     case 'SHIPPING_ADDRESS_NOT_FOUND':
       return 'No se encontró la dirección. Recarga la lista.'
     case 'SHIPPING_ADDRESS_NOT_FOR_CUSTOMER':

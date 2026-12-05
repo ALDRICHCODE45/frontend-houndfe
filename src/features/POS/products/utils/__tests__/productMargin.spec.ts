@@ -45,6 +45,21 @@ describe('computeProductMargin', () => {
   })
 })
 
+// Handoff 50 §8: the server margin now follows the same formula (netPrice = round(price / (1 + IVA)),
+// amount = netPrice − net cost, percent = round(amount / netPrice × 100)); both must give the same figures.
+describe('computeProductMargin agrees with the server margin (handoff 50 §8)', () => {
+  it.each([
+    ['Público $199.90, IVA 16 %', 19990, IVA_16, { amountCents: 7233, percent: 42 }],
+    ['Mayoreo $180.00, IVA 16 %', 18000, IVA_16, { amountCents: 5517, percent: 36 }],
+    ['IVA 0 %: unchanged', 19990, { ...IVA_16, ivaRate: 'IVA_0' }, { amountCents: 9990, percent: 50 }],
+    ['no product taxes: price is already net', 19990, { ...IVA_16, chargeProductTaxes: false }, { amountCents: 9990, percent: 50 }],
+    // IEPS stays inside the price: only IVA divides it.
+    ['IEPS 8 % stays inside the price', 19990, { ...IVA_16, iepsRate: 'IEPS_8' }, { amountCents: 7233, percent: 42 }],
+  ])('%s', (_label, priceCents, taxes, expected) => {
+    expect(computeProductMargin({ priceCents, netCostCents: 10000, taxes })).toEqual(expected)
+  })
+})
+
 describe('netPurchaseCostCents', () => {
   it('keeps a net cost', () => {
     expect(netPurchaseCostCents({ mode: 'NET', valueCents: 10000, taxes: IVA_16 })).toBe(10000)
