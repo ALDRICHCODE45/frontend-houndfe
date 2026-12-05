@@ -62,6 +62,6 @@ onBeforeUnmount(() => { controller?.abort(); controller = null })
 .supplier-history-list { display: grid; gap: 8px; font-size: 14px; }
 .supplier-history-muted { color: var(--hf-muted); font-size: 13px; }
 .supplier-history-error { color: var(--hf-warning); background: var(--hf-warning-soft); padding: 12px; border-radius: 6px; }
-.supplier-history-retry { display: block; margin-top: 12px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--hf-field-border); border-radius: 6px; background: var(--hf-surface); color: var(--hf-ink); font: inherit; }
+.supplier-history-retry { display: block; margin-top: 12px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--hf-border); border-radius: 6px; background: var(--hf-surface); color: var(--hf-ink); font: inherit; }
 .supplier-history-retry:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; }
 </style>

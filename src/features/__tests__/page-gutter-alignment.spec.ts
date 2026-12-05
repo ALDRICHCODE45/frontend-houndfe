@@ -46,8 +46,8 @@ it('route detail skeleton, header and body share one horizontal rhythm', () => {
 })
 
 it.each([
-  ['procurement/suppliers/views/SupplierView.vue', /<main\b[^>]*class="([^"]*)"/],
-  ['procurement/purchase-orders/views/PurchaseOrderView.vue', /<main\b[^>]*class="([^"]*)"/],
+  ['procurement/suppliers/views/SupplierView.vue', /<div\b[^>]*class="([^"]*)"/],
+  ['procurement/purchase-orders/views/PurchaseOrderView.vue', /<div\b[^>]*class="([^"]*)"/],
 ])('procurement list root %s uses the shared gutter', (file, root) => {
   expect(root.exec(read(file))?.[1]).toMatch(GUTTER)
 })

@@ -1,7 +1,5 @@
 import type { RowAction } from '@/core/shared/components/RowActionsMenu.vue'
 
-type TenantRowActionKey = 'edit' | 'members' | 'deactivate'
-
 /**
  * Row actions for a tenant, in menu order: Editar, Gestionar miembros, then the
  * destructive Desactivar… last. Selecting an action emits its key; the view
