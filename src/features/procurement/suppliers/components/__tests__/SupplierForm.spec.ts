@@ -10,7 +10,7 @@ describe('supplier form', () => {
     await wrapper.get('[name="displayName"]').setValue('  Proveedor Centro  ')
     await wrapper.get('[name="termsText"]').setValue('')
     await wrapper.get('form').trigger('submit')
-    expect(wrapper.emitted('save')?.[0]).toEqual([{ displayName: '  Proveedor Centro  ', termsText: null, status: 'ACTIVE' }])
+    expect(wrapper.emitted('save')?.[0]).toEqual([{ displayName: '  Proveedor Centro  ', termsText: null, status: 'ACTIVE', contactName: null, phone: null, email: null }])
     wrapper.unmount()
   })
   it('rejects blank and oversized Unicode names without truncating input', async () => {
@@ -173,5 +173,48 @@ describe('duplicate name', () => {
     await failing.get('form').trigger('submit')
     await flushPromises()
     expect(failing.emitted('save')).toHaveLength(1)
+  })
+})
+
+// D29 / COMPRAS-07: contact, phone and email are optional; an empty field is sent as null, never "".
+describe('supplier contact details', () => {
+  const contact = { ...initial, contactName: 'Laura Méndez', phone: '55 1234 5678', email: 'ventas@centro.mx' }
+  it('starts from the saved contact details and sends a cleared field as null', async () => {
+    const wrapper = mount(SupplierForm, { props: { initial: contact, editing: true } })
+    expect((wrapper.get('[name="contactName"]').element as HTMLInputElement).value).toBe('Laura Méndez')
+    expect((wrapper.get('[name="phone"]').element as HTMLInputElement).value).toBe('55 1234 5678')
+    expect((wrapper.get('[name="email"]').element as HTMLInputElement).value).toBe('ventas@centro.mx')
+    await wrapper.get('[name="email"]').setValue('   ')
+    await wrapper.get('[name="contactName"]').setValue('  Laura  ')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ contactName: 'Laura', phone: '55 1234 5678', email: null })
+  })
+  it('sends null for all three when a new supplier leaves them empty', async () => {
+    const wrapper = mount(SupplierForm, { props: { initial: { displayName: '', termsText: null, status: 'ACTIVE' } } })
+    await wrapper.get('[name="displayName"]').setValue('Nuevo')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ contactName: null, phone: null, email: null })
+  })
+  it('marks an email that is not one address and a phone without 7 to 20 digits, and does not save', async () => {
+    const wrapper = mount(SupplierForm, { props: { initial }, attachTo: document.body })
+    await wrapper.get('[name="email"]').setValue('ventas@centro')
+    await wrapper.get('[name="phone"]').setValue('12-34')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('save')).toBeUndefined()
+    expect(wrapper.get('#supplier-email-error').text()).toBe('Escribe un solo correo, por ejemplo ventas@proveedor.mx.')
+    expect(wrapper.get('#supplier-phone-error').text()).toBe('Escribe un teléfono de 7 a 20 dígitos; puedes usar espacios y + ( ) . - /.')
+    expect(wrapper.get('[name="email"]').attributes('aria-invalid')).toBe('true')
+    await wrapper.get('[name="phone"]').setValue('+52 (55) 1234-5678')
+    await wrapper.get('[name="email"]').setValue('ventas@centro.mx')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ phone: '+52 (55) 1234-5678', email: 'ventas@centro.mx' })
+    wrapper.unmount()
+  })
+  it('reports dirty when only a contact detail changes', async () => {
+    const wrapper = mount(SupplierForm, { props: { initial: contact, editing: true } })
+    await wrapper.get('[name="phone"]').setValue('55 0000 0000')
+    expect(wrapper.emitted('dirty')?.slice(-1)[0]).toEqual([true])
+    await wrapper.get('[name="phone"]').setValue('55 1234 5678')
+    expect(wrapper.emitted('dirty')?.slice(-1)[0]).toEqual([false])
   })
 })

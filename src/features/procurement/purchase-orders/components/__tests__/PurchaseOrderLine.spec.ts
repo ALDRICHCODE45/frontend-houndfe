@@ -6,7 +6,7 @@ import RowActionsMenu from '@/core/shared/components/RowActionsMenu.vue'
 import HfCombobox from '@/core/shared/components/form/HfCombobox.vue'
 import { replaceLineProduct } from '../../utils/order-buffer'
 import type { LineBuffer } from '../../utils/order-buffer'
-vi.mock('../../composables/usePurchaseOrderProducts', () => ({ usePurchaseOrderVariants: () => ({ items: shallowRef([{ id: 'v', name: 'Grande', currentCost: { amount: '90.50', taxBasis: 'EXCLUDES_TAX' } }]), error: shallowRef(null), isFetching: shallowRef(false), refresh: vi.fn() }) }))
+vi.mock('../../composables/usePurchaseOrderProducts', () => ({ usePurchaseOrderVariants: () => ({ items: shallowRef([{ id: 'v', name: 'Grande' }]), error: shallowRef(null), isFetching: shallowRef(false), refresh: vi.fn() }) }))
 const clean = { product: false, variant: false, quantity: false, cost: false, tax: false, any: false }
 const line = (patch: Partial<LineBuffer> = {}): LineBuffer => ({ ...replaceLineProduct({ id: 'p', name: 'Harina', type: 'PRODUCT', unit: 'KILOGRAMO', hasVariants: true, useStock: true }), variantId: 'v', variantName: 'Grande', quantity: '1.230', amount: '12', taxBasis: 'INCLUDES_TAX', hasCost: true, ...patch })
 const subtotal = { amount: '23.100', currency: 'MXN', taxBasis: 'INCLUDES_TAX' as const }
@@ -240,17 +240,11 @@ describe('current catalog cost', () => {
     expect(wrapper.get('[data-testid="line-catalog-cost"]').text()).toBe('Costo actual en la ficha: $72.00 sin imp.')
     expect(mountLine({ open: true }).find('[data-testid="line-catalog-cost"]').exists()).toBe(false)
   })
-  it('proposes the variant own cost when the cost is empty or still the proposed one', () => {
-    const empty = mountLine({ open: true, modelValue: line({ variantId: null, variantName: null, amount: '', taxBasis: '', hasCost: false }) })
-    pickerOf(empty, 'line-variant').vm.$emit('update:modelValue', 'v')
-    expect(empty.emitted('update:modelValue')?.slice(-1)[0]?.[0]).toMatchObject({ variantId: 'v', amount: '90.50', taxBasis: 'EXCLUDES_TAX', catalogCost: { amount: '90.50', taxBasis: 'EXCLUDES_TAX' } })
-    const untouched = mountLine({ open: true, modelValue: line({ variantId: null, variantName: null, amount: '72.00', taxBasis: 'EXCLUDES_TAX', hasCost: false, catalogCost: proposed }) })
-    pickerOf(untouched, 'line-variant').vm.$emit('update:modelValue', 'v')
-    expect(untouched.emitted('update:modelValue')?.slice(-1)[0]?.[0]).toMatchObject({ amount: '90.50' })
-  })
-  it('never overwrites a cost the person typed', () => {
+  // The form asks the server for the variant's current cost; the line only reports the new variant.
+  it('changes only the variant and leaves the cost to the form proposal', () => {
     const typed = mountLine({ open: true, modelValue: line({ variantId: null, variantName: null, amount: '80', taxBasis: 'INCLUDES_TAX', catalogCost: proposed }) })
     pickerOf(typed, 'line-variant').vm.$emit('update:modelValue', 'v')
-    expect(typed.emitted('update:modelValue')?.slice(-1)[0]?.[0]).toMatchObject({ variantId: 'v', amount: '80', taxBasis: 'INCLUDES_TAX' })
+    expect(typed.emitted('update:modelValue')?.slice(-1)[0]?.[0]).toMatchObject({ variantId: 'v', variantName: 'Grande', amount: '80', taxBasis: 'INCLUDES_TAX', catalogCost: proposed })
   })
+
 })

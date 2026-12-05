@@ -70,9 +70,15 @@ export function orderRowActions(order: PurchaseOrderSummary, gates: RowActionGat
   return gates.disabled ? actions.map(action => ({ ...action, disabled: true })) : actions
 }
 
-export interface HeaderActionGates { canCancel: boolean; canDelete: boolean; cancelEnabled: boolean; busy: boolean }
-export function orderHeaderActions(status: PurchaseOrderStatus, gates: HeaderActionGates): Array<RowAction & { key: 'cancel' | 'discard' }> {
-  const actions: Array<RowAction & { key: 'cancel' | 'discard' }> = []
+export interface HeaderActionGates { canCancel: boolean; canDelete: boolean; cancelEnabled: boolean; busy: boolean; canSendEmail: boolean }
+export type OrderHeaderActionKey = 'pdf' | 'email' | 'cancel' | 'discard'
+export function orderHeaderActions(status: PurchaseOrderStatus, gates: HeaderActionGates): Array<RowAction & { key: OrderHeaderActionKey }> {
+  const actions: Array<RowAction & { key: OrderHeaderActionKey }> = []
+  // D29 / COMPRAS-07: only a confirmed order has a PDF; emailing it takes the confirm permission.
+  if (status === 'CONFIRMED') {
+    actions.push({ key: 'pdf', label: 'Descargar PDF', icon: 'i-lucide-file-down', disabled: gates.busy })
+    if (gates.canSendEmail) actions.push({ key: 'email', label: 'Enviar por correo…', icon: 'i-lucide-mail', disabled: gates.busy })
+  }
   if (status !== 'CANCELLED' && gates.canCancel) actions.push({ key: 'cancel', label: 'Cancelar orden…', icon: 'i-lucide-ban', disabled: !gates.cancelEnabled })
   if (status === 'DRAFT' && gates.canDelete) actions.push({ key: 'discard', label: 'Descartar borrador', icon: 'i-lucide-trash-2', destructive: true, disabled: gates.busy })
   return actions

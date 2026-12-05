@@ -85,22 +85,28 @@ describe('row ⋮ menu by status and permission', () => {
 })
 
 describe('open-order header ⋮ menu', () => {
-  const gates = { canCancel: true, canDelete: true, cancelEnabled: true, busy: false }
+  const gates = { canCancel: true, canDelete: true, cancelEnabled: true, busy: false, canSendEmail: true }
   it('draft: Cancelar orden… then the separated destructive Descartar borrador', () => {
     const actions = orderHeaderActions('DRAFT', gates)
     expect(actions.map(action => action.label)).toEqual(['Cancelar orden…', 'Descartar borrador'])
     expect(actions[1]!.destructive).toBe(true)
   })
-  it('confirmed: only Cancelar orden…; cancelled: nothing at all', () => {
-    expect(orderHeaderActions('CONFIRMED', gates).map(action => action.label)).toEqual(['Cancelar orden…'])
+  // D29 / COMPRAS-07: only a confirmed order has a PDF and can be emailed.
+  it('confirmed: Descargar PDF, Enviar por correo… and Cancelar orden…; cancelled: nothing at all', () => {
+    expect(orderHeaderActions('CONFIRMED', gates).map(action => action.label)).toEqual(['Descargar PDF', 'Enviar por correo…', 'Cancelar orden…'])
     expect(orderHeaderActions('CANCELLED', gates)).toEqual([])
+    expect(orderHeaderActions('DRAFT', gates).map(action => action.key)).not.toContain('pdf')
+  })
+  it('offers Enviar por correo… only with the confirm permission, and disables both while busy', () => {
+    expect(orderHeaderActions('CONFIRMED', { ...gates, canSendEmail: false }).map(action => action.key)).toEqual(['pdf', 'cancel'])
+    expect(orderHeaderActions('CONFIRMED', { ...gates, busy: true }).filter(action => action.key === 'pdf' || action.key === 'email').every(action => action.disabled)).toBe(true)
   })
   it('follows the permissions and disables Cancelar while unsaved changes or a lock block it', () => {
     expect(orderHeaderActions('DRAFT', { ...gates, canCancel: false }).map(action => action.key)).toEqual(['discard'])
     expect(orderHeaderActions('DRAFT', { ...gates, canDelete: false }).map(action => action.key)).toEqual(['cancel'])
     expect(orderHeaderActions('DRAFT', { ...gates, cancelEnabled: false }).find(action => action.key === 'cancel')!.disabled).toBe(true)
     expect(orderHeaderActions('DRAFT', { ...gates, busy: true }).find(action => action.key === 'discard')!.disabled).toBe(true)
-    expect(orderHeaderActions('CONFIRMED', { ...gates, canDelete: false, canCancel: false })).toEqual([])
+    expect(orderHeaderActions('CONFIRMED', { ...gates, canDelete: false, canCancel: false, canSendEmail: false }).map(action => action.key)).toEqual(['pdf'])
   })
 })
 

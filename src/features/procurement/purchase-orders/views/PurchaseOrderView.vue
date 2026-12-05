@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, getCurrentInstance, useTemplateRef } from 'vue'
+import { computed, getCurrentInstance, useTemplateRef, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { usePurchaseOrders } from '../composables/usePurchaseOrders'
 import { ORDER_LEAVE_COPY, usePurchaseOrderWorkspace } from '../composables/usePurchaseOrderWorkspace'
+import { usePurchaseOrderDocuments } from '../composables/usePurchaseOrderDocuments'
 import { useLeaveGuard } from '@/core/shared/composables/useLeaveGuard'
 import ToolbarSelectFilter from '@/core/shared/components/DataTable/ToolbarSelectFilter.vue'
 import PurchaseOrderList from '../components/PurchaseOrderList.vue'
@@ -35,6 +36,23 @@ const { search, status, items, hasNext, hasPrevious, isLoading, isFetching, erro
 const header = useTemplateRef<InstanceType<typeof PurchaseOrderDetailHeader>>('header')
 const workspace = usePurchaseOrderWorkspace(context, list.refresh, () => header.value?.focusTarget() ?? null)
 const { commands, selected, open, editorOpen, deleteOpen, dirty, formKey, detailLoading, detailError, deleteTarget, notice, locked, message, conflict, deleteRejected, canSave, transition, transitionOpen, transitionRejected, canConfirm, canCancel } = workspace
+const documents = usePurchaseOrderDocuments(context)
+const { emailTarget, sending, downloading } = documents
+// Feedback about a document belongs to the order it was asked for.
+watch(() => selected.value?.id, () => documents.clearFeedback())
+const emailOpen = computed({ get: () => emailTarget.value !== null, set: value => { if (!value) documents.cancelEmail() } })
+const emailDescription = computed(() => `Se enviará la orden con el PDF adjunto al correo registrado de «${emailTarget.value?.supplierDisplaySnapshot?.displayName || 'el proveedor'}». Cada envío manda un correo nuevo, aunque ya se haya enviado antes.`)
+// D29: a supplier without email is edited in its own screen, which opens it from this link.
+const supplierLink = computed(() => {
+  const id = emailTarget.value?.supplierId ?? emailTarget.value?.supplierDisplaySnapshot?.id
+  return id ? `/procurement/suppliers?proveedor=${encodeURIComponent(id)}` : '/procurement/suppliers'
+})
+const appRouter = getCurrentInstance()?.appContext.config.globalProperties.$router
+function openSupplier(event: MouseEvent) {
+  if (!appRouter || event.ctrlKey || event.metaKey || event.shiftKey) return
+  event.preventDefault()
+  void appRouter.push(supplierLink.value)
+}
 const mobile = useBreakpoints(breakpointsTailwind).smaller('md')
 const statusItems = [{ label: 'Todas', value: 'ALL' }, { label: 'Borradores', value: 'DRAFT' }, { label: 'Confirmadas', value: 'CONFIRMED' }, { label: 'Canceladas', value: 'CANCELLED' }]
 const statusFilter = computed({ get: () => status.value ?? 'ALL', set: value => { status.value = value === 'ALL' ? undefined : value as PurchaseOrderStatus } })
@@ -51,7 +69,7 @@ const editable = computed(() => !selected.value || (selected.value.status === 'D
 const showConfirm = computed(() => selected.value?.status === 'DRAFT' && context.value.canConfirm)
 const busy = computed(() => locked.value || detailLoading.value)
 const pending = computed(() => selected.value ? buildChecklist(selected.value).length : 0)
-const headerActions = computed(() => selected.value ? orderHeaderActions(selected.value.status, { canCancel: context.value.canCancel, canDelete: context.value.canDelete, cancelEnabled: canCancel.value, busy: busy.value }) : [])
+const headerActions = computed(() => selected.value ? orderHeaderActions(selected.value.status, { canCancel: context.value.canCancel, canDelete: context.value.canDelete, cancelEnabled: canCancel.value, busy: busy.value || sending.value || downloading.value, canSendEmail: context.value.canConfirm }) : [])
 // Read-only drafts still confirm on mobile, so the bar stays for them even though nothing can be saved.
 const footerVisible = computed(() => open.value && (editable.value || (mobile.value && Boolean(showConfirm.value))))
 // The discard dialog names the draft by supplier, the first line of its note and its line count (COMPRAS-08).
@@ -65,6 +83,8 @@ const discardLabel = computed(() => {
 function onHeaderAction(key: string) {
   if (key === 'cancel') workspace.requestTransition('cancel', header.value?.menuTrigger())
   else if (key === 'discard' && selected.value) workspace.requestDelete(selected.value)
+  else if (key === 'pdf' && selected.value) void documents.downloadPdf(selected.value)
+  else if (key === 'email' && selected.value) documents.requestEmail(selected.value)
 }
 // A command in flight cannot be left mid-way; unsaved changes ask first and hold the tab close.
 if (getCurrentInstance()?.appContext.config.globalProperties.$router) onBeforeRouteLeave(() => !locked.value)
@@ -96,6 +116,9 @@ useLeaveGuard(() => dirty.value || locked.value, ORDER_LEAVE_COPY)
           <div class="order-body">
             <div v-if="message" role="alert" class="order-warning">{{ message }}<div class="order-actions"><UButton v-if="hasUncertainResult" type="button" color="neutral" variant="outline" :disabled="isPending" @click="workspace.retry">Reintentar</UButton><UButton v-if="conflict && selected" type="button" color="neutral" variant="outline" :disabled="detailLoading || locked" @click="workspace.reload">Descartar cambios locales y cargar versión actual</UButton></div></div>
             <p v-if="detailError" role="alert">{{ detailError }}</p>
+            <p v-if="documents.notice.value" data-testid="order-document-notice" role="status" class="order-notice">{{ documents.notice.value }}</p>
+            <p v-if="documents.documentError.value" data-testid="order-document-error" role="alert" class="order-warning">{{ documents.documentError.value }}</p>
+            <p v-if="downloading" role="status">Preparando PDF…</p>
             <p v-if="(!selected || (selected.status === 'DRAFT' && !readOnlyDraft)) && (!context.canReadSupplier || !context.canReadProduct)" role="status" class="order-warning">Para guardar cambios necesitas permiso de lectura de proveedores y productos.</p>
             <PurchaseOrderReadonly v-if="open && selected && (selected.status !== 'DRAFT' || readOnlyDraft)" :order="selected" :can-confirm="context.canConfirm" />
             <PurchaseOrderForm v-else-if="open" :key="formKey" :initial="selected" :context="context" :mobile="mobile" :disabled="busy || !canSave" @save="workspace.save" @dirty="dirty = $event" />
@@ -107,6 +130,15 @@ useLeaveGuard(() => dirty.value || locked.value, ORDER_LEAVE_COPY)
     <UModal v-model:open="transitionOpen" :content="{ onCloseAutoFocus: workspace.restoreTransitionInvoker }" :title="transition === 'cancel' ? 'Cancelar orden' : 'Confirmar orden'" :description="transition === 'cancel' ? 'La orden quedará en el historial como cancelada; la cancelación es definitiva y no se puede deshacer. No se modifican existencias, pagos ni deuda.' : 'Se congelarán el proveedor, los productos y los costos de esta orden. No se modifican existencias, pagos ni deuda.'" :dismissible="!locked" :close="locked ? false : undefined" :ui="{ content: 'hf-theme hf-ui purchase-orders-portal' }">
       <template #body><PurchaseOrderSummary v-if="selected" :order="selected" /><p v-if="message" role="alert" class="order-warning">{{ message }}</p></template>
       <template #footer><UButton type="button" data-testid="cancel-transition" color="neutral" variant="outline" :disabled="locked" @click="transition = null">Volver</UButton><button v-if="hasUncertainResult" type="button" data-testid="retry-transition" class="hf-primary-control" :disabled="isPending" @click="workspace.retry">Reintentar</button><button v-else type="button" data-testid="confirm-transition" class="hf-primary-control" :class="{ 'order-confirm-danger': transition === 'cancel' }" :disabled="isPending || transitionRejected" @click="workspace.confirmTransition">{{ transition === 'cancel' ? 'Sí, cancelar orden' : 'Sí, confirmar' }}</button></template>
+    </UModal>
+    <UModal v-model:open="emailOpen" title="Enviar orden por correo" :description="emailDescription" :dismissible="!sending" :close="sending ? false : undefined" :ui="{ content: 'hf-theme hf-ui purchase-orders-portal' }">
+      <template #body>
+        <div v-if="documents.sendMessage.value" data-testid="send-email-error" role="alert" class="order-warning">
+          {{ documents.sendMessage.value }}
+          <a v-if="documents.missingEmail.value" data-testid="add-supplier-email" class="order-link" :href="supplierLink" @click="openSupplier">Agregar correo al proveedor</a>
+        </div>
+      </template>
+      <template #footer><UButton type="button" data-testid="cancel-send-email" color="neutral" variant="outline" :disabled="sending" @click="documents.cancelEmail">Volver</UButton><button type="button" data-testid="confirm-send-email" class="hf-primary-control" :disabled="sending || documents.missingEmail.value" @click="documents.sendEmail"><UIcon name="i-lucide-mail" aria-hidden="true" />{{ sending ? 'Enviando…' : 'Sí, enviar' }}</button></template>
     </UModal>
     <UModal v-model:open="deleteOpen" :content="{ onCloseAutoFocus: workspace.restoreInvoker }" title="Descartar borrador" description="El borrador se eliminará permanentemente y no quedará en el historial de órdenes (el registro de auditoría se conserva). Para conservarlo como cancelado, usa «Cancelar orden…»." :dismissible="!locked" :close="locked ? false : undefined" :ui="{ content: 'hf-theme hf-ui purchase-orders-portal' }">
       <template #body><p data-testid="discard-target">{{ discardLabel }}</p><p v-if="message" role="alert" class="order-warning">{{ message }}</p></template>

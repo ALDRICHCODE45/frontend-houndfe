@@ -1,10 +1,11 @@
-import { mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, shallowRef } from 'vue'
 import PurchaseOrderForm from '../PurchaseOrderForm.vue'
 import OrderReferencePicker from '../OrderReferencePicker.vue'
 import OrderIssueChecklist from '../OrderIssueChecklist.vue'
 import RowActionsMenu from '@/core/shared/components/RowActionsMenu.vue'
+import PurchaseOrderLine from '../PurchaseOrderLine.vue'
 import type { PurchaseOrder } from '../../interfaces/purchase-order.types'
 vi.mock('@/features/procurement/suppliers/composables/useSuppliers', () => ({ useSuppliers: () => ({ search: shallowRef(''), items: shallowRef([]), hasNext: shallowRef(false), hasPrevious: shallowRef(false), isFetching: shallowRef(false), error: shallowRef(null), next: vi.fn(), back: vi.fn(), refresh: vi.fn() }) }))
 // The picker page is read when an option is chosen, so a plain holder is enough for the product list.
@@ -13,6 +14,8 @@ vi.mock('../../composables/usePurchaseOrderProducts', () => {
   const list = () => ({ search: shallowRef(''), items: shallowRef([]), hasNext: shallowRef(false), hasPrevious: shallowRef(false), isFetching: shallowRef(false), error: shallowRef(null), next: vi.fn(), back: vi.fn(), refresh: vi.fn() })
   return { usePurchaseOrderProducts: () => ({ ...list(), items: { get value() { return catalog.products } } }), usePurchaseOrderVariants: list }
 })
+const costs = vi.hoisted(() => ({ currentCost: vi.fn() }))
+vi.mock('../../api/purchase-orders.api', () => ({ purchaseOrdersApi: costs }))
 const context = { userId: 'u', tenantId: 't', ready: true, canReadProduct: true, canReadSupplier: true }
 const stubs = { UIcon: true }
 const saved: PurchaseOrder = {
@@ -251,20 +254,56 @@ describe('mobile form', () => {
 })
 
 describe('picking products', () => {
-  const peine = { id: 'peine', name: 'Peine Antipulgas Metálico', type: 'PRODUCT', unit: 'UNIDAD', hasVariants: false, useStock: true, currentCost: { amount: '31.00', taxBasis: 'EXCLUDES_TAX' } }
+  const peine = { id: 'peine', name: 'Peine Antipulgas Metálico', type: 'PRODUCT', unit: 'UNIDAD', hasVariants: false, useStock: true }
+  beforeEach(() => { costs.currentCost.mockReset(); costs.currentCost.mockResolvedValue({ amount: '31.00', taxBasis: 'EXCLUDES_TAX' }) })
   const pick = async (wrapper: ReturnType<typeof mountForm>, product: typeof peine) => {
     catalog.products = [product]
     const picker = wrapper.findAllComponents(OrderReferencePicker).find(item => item.props('placeholder') === 'Seleccionar producto')!
     picker.vm.$emit('update:modelValue', { id: product.id, label: product.name })
-    await nextTick()
+    await flushPromises()
   }
-  // D30 / COMPRAS-22
+  const addLine = async (wrapper: ReturnType<typeof mountForm>) => { await wrapper.findAll('button').find(button => button.text() === 'Agregar renglón')!.trigger('click') }
+  // D30 / COMPRAS-22: the server's current cost is proposed on the line.
   it('proposes the product current cost on a new line', async () => {
     const wrapper = mountForm()
-    await wrapper.findAll('button').find(button => button.text() === 'Agregar renglón')!.trigger('click')
+    await addLine(wrapper)
     await pick(wrapper, peine)
+    expect(costs.currentCost).toHaveBeenCalledWith('peine', null, expect.any(AbortSignal))
     expect((wrapper.get('[data-testid="line-amount"]').element as HTMLInputElement).value).toBe('31.00')
     expect(wrapper.get('[data-testid="line-catalog-cost"]').text()).toContain('$31.00 sin imp.')
+    wrapper.unmount()
+  })
+  it('asks again for the picked variant and replaces a cost that is still the proposal', async () => {
+    const wrapper = mountForm()
+    await addLine(wrapper)
+    await pick(wrapper, peine)
+    costs.currentCost.mockResolvedValue({ amount: '45.00', taxBasis: 'EXCLUDES_TAX' })
+    const line = wrapper.getComponent(PurchaseOrderLine)
+    line.vm.$emit('update:modelValue', { ...line.props('modelValue'), variantId: 'grande', variantName: 'Grande' })
+    await flushPromises()
+    expect(costs.currentCost).toHaveBeenLastCalledWith('peine', 'grande', expect.any(AbortSignal))
+    expect((wrapper.get('[data-testid="line-amount"]').element as HTMLInputElement).value).toBe('45.00')
+    wrapper.unmount()
+  })
+  it('never overwrites a cost typed before the proposal arrives', async () => {
+    let answer: (value: unknown) => void = () => {}
+    costs.currentCost.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    const wrapper = mountForm()
+    await addLine(wrapper)
+    await pick(wrapper, peine)
+    await wrapper.get('[data-testid="line-amount"]').setValue('29.50')
+    answer({ amount: '31.00', taxBasis: 'EXCLUDES_TAX' })
+    await flushPromises()
+    expect((wrapper.get('[data-testid="line-amount"]').element as HTMLInputElement).value).toBe('29.50')
+    expect(wrapper.get('[data-testid="line-catalog-cost"]').text()).toContain('$31.00 sin imp.')
+    wrapper.unmount()
+  })
+  it('leaves the cost empty when the current cost cannot be read', async () => {
+    costs.currentCost.mockRejectedValue(new Error('404'))
+    const wrapper = mountForm()
+    await addLine(wrapper)
+    await pick(wrapper, peine)
+    expect((wrapper.get('[data-testid="line-amount"]').element as HTMLInputElement).value).toBe('')
     wrapper.unmount()
   })
   // COMPRAS-14

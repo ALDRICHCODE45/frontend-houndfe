@@ -7,6 +7,8 @@
 :where(.purchase-orders-page, .purchase-orders-portal) .order-pagination { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; border-top: 1px solid var(--hf-border); padding-top: 16px; margin-top: 16px; }
 :where(.purchase-orders-page, .purchase-orders-portal) .order-warning { background: var(--hf-warning-soft); color: var(--hf-warning); padding: 8px 12px; border-radius: 6px; overflow-wrap: anywhere; font-size: 13px; }
 :where(.purchase-orders-page, .purchase-orders-portal) .order-notice { background: var(--hf-active-soft); color: var(--hf-ink); padding: 12px 16px; border-radius: 6px; }
+:where(.purchase-orders-page, .purchase-orders-portal) .order-link { display: inline-block; margin-top: 8px; color: var(--hf-ink); font-weight: 600; text-decoration: underline; min-height: 44px; line-height: 44px; }
+:where(.purchase-orders-page, .purchase-orders-portal) .order-link:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; }
 
 /* ── Open order: fixed header, scrolling body, fixed footer (pattern: wide record-workspace slideover) ── */
 .purchase-orders-portal .order-shell { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; color: var(--hf-ink); }

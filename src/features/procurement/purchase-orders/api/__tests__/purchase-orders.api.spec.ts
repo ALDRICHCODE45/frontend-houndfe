@@ -7,6 +7,7 @@ vi.mock('@/core/shared/api/http', () => ({
   http: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
 }))
 
+const base = '/procurement/purchase-orders'
 const orderId = '33333333-3333-4333-8333-333333333333'
 const input: OrderInput = {
   supplierId: '22222222-2222-4222-8222-222222222222',
@@ -121,5 +122,39 @@ describe('purchase order transport', () => {
     expect(http.delete).toHaveBeenCalledExactlyOnceWith('/procurement/purchase-orders/' + orderId, {
       data: { expectedVersion: 3 }, headers: { 'Idempotency-Key': 'delete-key' }, signal,
     })
+  })
+})
+
+// D29 / COMPRAS-07: the PDF is read as a blob with the session; each send-email call sends one email.
+describe('purchase order documents', () => {
+  beforeEach(() => vi.resetAllMocks())
+  it('downloads the PDF as a blob with the server file name', async () => {
+    const blob = new Blob(['%PDF'], { type: 'application/pdf' })
+    vi.mocked(http.get).mockResolvedValue({ data: blob, headers: { 'content-disposition': 'attachment; filename="orden-de-compra-OC-33333333.pdf"' } })
+    const signal = new AbortController().signal
+    expect(await purchaseOrdersApi.pdf('a/b', signal)).toEqual({ blob, contentDisposition: 'attachment; filename="orden-de-compra-OC-33333333.pdf"' })
+    expect(http.get).toHaveBeenCalledExactlyOnceWith(`${base}/a%2Fb/pdf`, { responseType: 'blob', signal })
+  })
+  it('sends the order to the supplier email with an empty JSON body and no idempotency key', async () => {
+    const sent = { orderId, sentTo: ['ventas@proveedor.mx'], sentAt: '2026-12-05T16:10:00.000Z' }
+    vi.mocked(http.post).mockResolvedValue({ data: sent })
+    expect(await purchaseOrdersApi.sendEmail(orderId)).toEqual(sent)
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${base}/${orderId}/send-email`, {}, { signal: undefined })
+  })
+})
+
+// D30 / COMPRAS-22: the server proposes the line cost.
+describe('current cost', () => {
+  beforeEach(() => vi.resetAllMocks())
+  it('reads the current cost of a product or variant as a line proposal', async () => {
+    vi.mocked(http.get).mockResolvedValue({ data: { productId: 'p', variantId: 'v', currentUnitCost: { amount: '72.00', currency: 'MXN', unit: 'UNIDAD', taxBasis: 'EXCLUDES_TAX' } } })
+    const signal = new AbortController().signal
+    expect(await purchaseOrdersApi.currentCost('p', 'v', signal)).toEqual({ amount: '72.00', taxBasis: 'EXCLUDES_TAX' })
+    expect(http.get).toHaveBeenCalledExactlyOnceWith(`${base}/current-cost`, { params: { productId: 'p', variantId: 'v' }, signal })
+  })
+  it('leaves the variant out for a product and answers null when the catalog has no cost', async () => {
+    vi.mocked(http.get).mockResolvedValue({ data: { productId: 'p', variantId: null, currentUnitCost: null } })
+    expect(await purchaseOrdersApi.currentCost('p', null)).toBeNull()
+    expect(http.get).toHaveBeenCalledExactlyOnceWith(`${base}/current-cost`, { params: { productId: 'p' }, signal: undefined })
   })
 })

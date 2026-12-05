@@ -30,14 +30,11 @@ function variantPicked(value: string | string[] | null) { if (typeof value === '
 function taxPicked(value: string | string[] | null) {
   if (typeof value === 'string') update('taxBasis', (value === PENDING ? '' : value) as LineBuffer['taxBasis'])
 }
-// D30: a variant with its own cost proposes it while the cost is empty or still the proposed one; a typed cost stays.
+// D30: the form asks the server for the picked variant's current cost; the line only reports the variant.
 function selectVariant(id: string) {
   const line = props.modelValue
   const variant = items.value.find(item => item.id === id)
-  const proposed = line.catalogCost
-  const untouched = !line.amount || (proposed?.amount === line.amount && proposed.taxBasis === line.taxBasis)
-  const cost = variant?.currentCost && untouched ? { amount: variant.currentCost.amount, taxBasis: variant.currentCost.taxBasis, catalogCost: variant.currentCost } : {}
-  emit('update:modelValue', { ...line, variantId: id || null, variantName: variant?.name ?? (id ? line.variantName : null), ...cost })
+  emit('update:modelValue', { ...line, variantId: id || null, variantName: variant?.name ?? (id ? line.variantName : null) })
 }
 const catalogCostText = computed(() => props.modelValue.catalogCost
   ? `Costo actual en la ficha: ${unitCostText(props.modelValue.catalogCost.amount, 'MXN')} ${taxBasisLabels[props.modelValue.catalogCost.taxBasis]}` : '')

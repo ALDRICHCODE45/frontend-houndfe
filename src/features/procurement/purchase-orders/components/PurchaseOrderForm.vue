@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, shallowRef, watch } from 'vue'
 import { createReusableTemplate } from '@vueuse/core'
 import { useSuppliers } from '@/features/procurement/suppliers/composables/useSuppliers'
 import { usePurchaseOrderProducts } from '../composables/usePurchaseOrderProducts'
 import type { OrderProductReadContext } from '../composables/usePurchaseOrderProducts'
 import type { OrderInput, PurchaseOrder } from '../interfaces/purchase-order.types'
 import type { OrderPickerProduct } from '../api/purchase-order-products.api'
-import { bufferErrors, createOrderBuffer, replaceLineProduct, serializeOrderBuffer, type LineBuffer } from '../utils/order-buffer'
+import { purchaseOrdersApi } from '../api/purchase-orders.api'
+import { applyCurrentCost, bufferErrors, createOrderBuffer, replaceLineProduct, serializeOrderBuffer, type LineBuffer } from '../utils/order-buffer'
 import { lineSubtotalOf, sumByBasis } from '../utils/order-money'
 import { unitLabel } from '../utils/order-quantities'
 import { buildChecklist, CHECKLIST_ID, lineFlags, noFlags, ORDER_FORM_ID } from '../utils/order-checklist'
@@ -97,6 +98,7 @@ function chooseProduct(product: OrderPickerProduct | null) {
     const line = replaceLineProduct(product)
     buffer.lines.push(line)
     openLines.add(line.lineId)
+    void proposeCost(line.lineId)
   } else {
     const replaced = buffer.lines[picker.value]
     const line = replaceLineProduct(product, replaced)
@@ -104,10 +106,39 @@ function chooseProduct(product: OrderPickerProduct | null) {
     replaceNotice.value = replaced?.quantity && !line.quantity
       ? `Se borró la cantidad del renglón ${picker.value + 1} porque «${unitLabel(line.unit) ?? 'la unidad'}» solo admite cantidades enteras.` : ''
     buffer.lines.splice(picker.value, 1, line)
-    if (replaced) openLines.delete(replaced.lineId)
+    if (replaced) { openLines.delete(replaced.lineId); costRequests.get(replaced.lineId)?.abort() }
     openLines.add(line.lineId)
+    void proposeCost(line.lineId)
   }
   picker.value = null
+}
+// D30 / COMPRAS-22: a picked product or variant asks the server for its current cost. The answer lands only on
+// the same line with the same pick, and never over a typed cost; a failed read just proposes nothing.
+const costRequests = new Map<string, AbortController>()
+async function proposeCost(lineId: string) {
+  const line = buffer.lines.find(item => item.lineId === lineId)
+  costRequests.get(lineId)?.abort()
+  if (!line?.productId) return
+  const { productId, variantId } = line
+  const controller = new AbortController()
+  costRequests.set(lineId, controller)
+  try {
+    const cost = await purchaseOrdersApi.currentCost(productId, variantId, controller.signal)
+    if (controller.signal.aborted) return
+    const index = buffer.lines.findIndex(item => item.lineId === lineId)
+    const current = buffer.lines[index]
+    if (current && current.productId === productId && current.variantId === variantId) buffer.lines[index] = applyCurrentCost(current, cost ?? null)
+  } catch {
+    // The proposal is a courtesy: the person can always type the cost.
+  } finally {
+    if (costRequests.get(lineId) === controller) costRequests.delete(lineId)
+  }
+}
+onBeforeUnmount(() => { costRequests.forEach(controller => controller.abort()); costRequests.clear() })
+function updateLine(index: number, next: LineBuffer) {
+  const previous = buffer.lines[index]
+  buffer.lines[index] = next
+  if (previous && previous.lineId === next.lineId && previous.variantId !== next.variantId) void proposeCost(next.lineId)
 }
 function save() {
   if (props.disabled) return
@@ -179,7 +210,7 @@ function remove(index: number) {
       <p v-if="!buffer.lines.length" class="order-empty">Todavía no hay renglones.</p>
       <div v-else class="order-lines">
         <div class="order-lines-head" aria-hidden="true"><span>Producto</span><span>Cantidad</span><span>Costo unit.</span><span>Subtotal</span><span /></div>
-        <PurchaseOrderLine v-for="(line, index) in buffer.lines" :key="line.lineId" :ref="instance => setLineRef(line.lineId, instance)" :model-value="line" :index="index" :context="context" :disabled="disabled" :messages="messages" :subtotal="subtotalFor(line)" :flags="flagsFor(line.lineId)" :open="openLines.has(line.lineId)" :describedby="CHECKLIST_ID" @update:model-value="buffer.lines[index] = $event" @update:open="setOpen(line.lineId, $event)" @replace="picker = index" @remove="remove(index)" />
+        <PurchaseOrderLine v-for="(line, index) in buffer.lines" :key="line.lineId" :ref="instance => setLineRef(line.lineId, instance)" :model-value="line" :index="index" :context="context" :disabled="disabled" :messages="messages" :subtotal="subtotalFor(line)" :flags="flagsFor(line.lineId)" :open="openLines.has(line.lineId)" :describedby="CHECKLIST_ID" @update:model-value="updateLine(index, $event)" @update:open="setOpen(line.lineId, $event)" @replace="picker = index" @remove="remove(index)" />
       </div>
       <OrderTotals v-if="buffer.lines.length" v-bind="totals" />
     </section>

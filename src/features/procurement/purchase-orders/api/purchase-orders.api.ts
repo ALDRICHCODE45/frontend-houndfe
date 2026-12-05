@@ -1,7 +1,8 @@
 import { http } from '@/core/shared/api/http'
 import type {
-  ConfirmOrderInput, OrderInput, OrderLine, PurchaseOrder, PurchaseOrderListInput, PurchaseOrderPage, SaveDraftInput,
+  ConfirmOrderInput, CurrentCostResponse, OrderEmailReceipt, OrderInput, OrderLine, PurchaseOrder, PurchaseOrderListInput, PurchaseOrderPage, SaveDraftInput,
 } from '../interfaces/purchase-order.types'
+import type { CatalogCost } from './purchase-order-products.api'
 
 const base = '/procurement/purchase-orders'
 const path = (id: string) => base + '/' + encodeURIComponent(id)
@@ -56,6 +57,25 @@ export const purchaseOrdersApi = {
       expectedReferenceToken: input.expectedReferenceToken,
     }, { headers: { 'Idempotency-Key': key }, signal })
     return response.data
+  },
+  // D29 / COMPRAS-07: CONFIRMED orders only. The PDF needs the session, so it is read as a blob, never linked.
+  async pdf(id: string, signal?: AbortSignal): Promise<{ blob: Blob; contentDisposition: string | null }> {
+    const response = await http.get<Blob>(path(id) + '/pdf', { responseType: 'blob', signal })
+    const header = (response.headers as Record<string, unknown> | undefined)?.['content-disposition']
+    return { blob: response.data, contentDisposition: typeof header === 'string' ? header : null }
+  },
+  // No idempotency key: every call sends one email, so the caller asks first and disables while sending.
+  async sendEmail(id: string, signal?: AbortSignal): Promise<OrderEmailReceipt> {
+    const response = await http.post<OrderEmailReceipt>(path(id) + '/send-email', {}, { signal })
+    return response.data
+  },
+  // D30 / COMPRAS-22: the catalog's current unit cost as a line would carry it; null when the catalog has none.
+  async currentCost(productId: string, variantId: string | null, signal?: AbortSignal): Promise<CatalogCost | null> {
+    const params: Record<string, string> = { productId }
+    if (variantId) params.variantId = variantId
+    const response = await http.get<CurrentCostResponse>(base + '/current-cost', { params, signal })
+    const cost = response.data.currentUnitCost
+    return cost ? { amount: cost.amount, taxBasis: cost.taxBasis } : null
   },
   async cancel(id: string, input: { expectedVersion: number }, key: string, signal?: AbortSignal): Promise<PurchaseOrder> {
     const response = await http.post<PurchaseOrder>(path(id) + '/cancel',

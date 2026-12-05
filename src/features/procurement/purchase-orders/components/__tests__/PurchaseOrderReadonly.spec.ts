@@ -126,13 +126,20 @@ describe('draft shown read-only', () => {
     expect(wrapper.get('[data-testid="order-totals"]').text()).toContain('Total')
     expect(wrapper.get('[data-testid="order-totals"]').text()).toContain('$3,250.00 con imp.')
   })
-  // COMPRAS-03: the server drops the subtotals when a draft is cancelled; its frozen lines still carry them.
-  it('keeps the subtotal and total of a draft cancelled with null server subtotals', () => {
-    const cancelledDraft = { ...confirmed, status: 'CANCELLED' as const, confirmedAt: null, confirmedBy: null, cancelledAt: '2026-11-04T09:00:00Z', cancelledBy: { displayName: 'Luis Gómez' },
-      lineSubtotals: [{ lineId: 'line-id-1', subtotal: null }] }
+  // COMPRAS-03: the server keeps the subtotals of a cancelled draft; the screen shows them as they come.
+  it('shows the server subtotal and total of a cancelled draft', () => {
+    const cancelledDraft = { ...confirmed, status: 'CANCELLED' as const, confirmedAt: null, confirmedBy: null, cancelledAt: '2026-11-04T09:00:00Z', cancelledBy: { displayName: 'Luis Gómez' } }
     const wrapper = mount(PurchaseOrderReadonly, { props: { order: cancelledDraft } })
     expect(wrapper.get('[data-testid="line-subtotal"]').text()).toBe('$3,000.00')
     expect(wrapper.get('[data-testid="order-totals"]').text()).toContain('$3,000.00 con imp.')
+  })
+  // A line the server left without subtotal (incomplete when saved) is not recomputed here, so detail and list agree.
+  it('keeps a dash where the server sends no subtotal, even if the line has quantity and cost', () => {
+    const cancelledDraft = { ...confirmed, status: 'CANCELLED' as const, confirmedAt: null, confirmedBy: null, cancelledAt: '2026-11-04T09:00:00Z', cancelledBy: { displayName: 'Luis Gómez' },
+      lineSubtotals: [{ lineId: 'line-id-1', subtotal: null }] }
+    const wrapper = mount(PurchaseOrderReadonly, { props: { order: cancelledDraft } })
+    expect(wrapper.get('[data-testid="line-subtotal"]').text()).toBe('—')
+    expect(wrapper.get('[data-testid="order-totals"]').text()).not.toContain('$3,000.00')
   })
   // COMPRAS-11
   it('shows a four-decimal unit cost as captured', () => {

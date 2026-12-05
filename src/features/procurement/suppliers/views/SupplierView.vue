@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, shallowRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { suppliersApi } from '../api/suppliers.api'
 import { useSupplierCommands } from '../composables/useSupplierCommands'
 import { useSuppliers } from '../composables/useSuppliers'
 import SupplierForm from '../components/SupplierForm.vue'
+import SupplierHistory from '../components/SupplierHistory.vue'
 import ToolbarSelectFilter from '@/core/shared/components/DataTable/ToolbarSelectFilter.vue'
 import SupplierList from '../components/SupplierList.vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
@@ -167,6 +169,11 @@ async function finish(outcome: Awaited<ReturnType<typeof commands.create>>, orig
     ? `Proveedor ${word}; no se pudo actualizar la lista. Puedes volver a consultarla sin repetir la operación.`
     : `Proveedor ${word} correctamente.`
 }
+// D29: the form sends null for an empty contact detail; fields it did not send are left untouched.
+function contactOf(input: SupplierInput): Partial<SupplierInput> {
+  const { contactName, phone, email } = input
+  return Object.fromEntries(Object.entries({ contactName, phone, email }).filter(([, value]) => value !== undefined))
+}
 // The last attempted change, so a recovered (retried) result still reads right.
 let lastChange: SupplierChange = 'update'
 async function save(input: SupplierInput) {
@@ -174,7 +181,7 @@ async function save(input: SupplierInput) {
   const origin = epoch
   lastChange = selected.value ? 'update' : 'create'
   const result = selected.value
-    ? await commands.update(selected.value.id, { expectedVersion: selected.value.version, changes: { displayName: input.displayName, termsText: input.termsText } })
+    ? await commands.update(selected.value.id, { expectedVersion: selected.value.version, changes: { displayName: input.displayName, termsText: input.termsText, ...contactOf(input) } })
     : await commands.create(input)
   await finish(result, origin)
 }
@@ -228,12 +235,10 @@ async function retry() {
   if (outcome.status === 'deleted') await finishDelete(outcome, origin)
   else await finish(outcome, origin)
 }
-// D28 / COMPRAS-06: a namesake among every supplier (archived too), never the one being edited.
-const normalizedName = (name: string) => name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('es-MX')
+// D28 / COMPRAS-06: the server's name check finds a namesake among every supplier (archived too), never the one being edited.
 async function findDuplicate(name: string): Promise<SupplierNamesake | null> {
-  const wanted = normalizedName(name)
-  const page = await suppliersApi.list({ search: name.trim().replace(/\s+/g, ' '), status: 'ALL', limit: 25 })
-  const found = page.items.find(item => item.id !== selected.value?.id && normalizedName(item.displayName) === wanted)
+  const { duplicates } = await suppliersApi.nameCheck(name.trim().replace(/\s+/g, ' '), selected.value?.id)
+  const found = duplicates[0]
   return found ? { displayName: found.displayName, status: found.status } : null
 }
 // COMPRAS-17: a supplier with orders cannot be deleted; the refusal offers archiving it instead.
@@ -248,6 +253,15 @@ function archiveInstead() {
 async function reloadSelected() {
   if (selected.value) await show(selected.value)
 }
+// D29: the order screen links here (?proveedor=<id>) to add a missing email; the link opens that supplier once.
+const route = useRoute()
+const router = useRouter()
+watch(() => [route.query.proveedor, context.value.ready, context.value.canRead] as const, ([id, ready, canRead]) => {
+  if (typeof id !== 'string' || !id || !ready || !canRead) return
+  void show({ id } as Supplier)
+  const { proveedor: _opened, ...query } = route.query
+  void router.replace({ query })
+}, { immediate: true })
 </script>
 
 <template>
@@ -287,7 +301,13 @@ async function reloadSelected() {
           <button v-if="conflict && selected" type="button" data-testid="reload-supplier" class="supplier-button" :disabled="detailLoading" @click="reloadSelected">Descartar cambios locales y cargar versión actual</button>
         </div>
         <SupplierForm v-if="open && canWriteForm" :key="formKey" :initial="initial" :editing="!!selected" :disabled="locked || detailLoading" :find-duplicate="findDuplicate" @save="save" @dirty="formDirty = $event" />
-        <dl v-else-if="open && selected" data-testid="supplier-readonly" class="supplier-readonly"><dt>Condiciones</dt><dd>{{ selected.termsText || 'Sin condiciones registradas' }}</dd></dl>
+        <dl v-else-if="open && selected" data-testid="supplier-readonly" class="supplier-readonly">
+          <dt>Contacto</dt><dd>{{ selected.contactName || 'Sin contacto' }}</dd>
+          <dt>Teléfono</dt><dd>{{ selected.phone || 'Sin teléfono' }}</dd>
+          <dt>Correo</dt><dd>{{ selected.email || 'Sin correo' }}</dd>
+          <dt>Condiciones</dt><dd>{{ selected.termsText || 'Sin condiciones registradas' }}</dd>
+        </dl>
+        <SupplierHistory v-if="open && selected" :key="`${selected.id}-${formKey}`" :supplier-id="selected.id" />
       </template>
     </USlideover>
     <UModal v-model:open="confirmOpen" :content="{ onCloseAutoFocus: restoreInvoker }" :title="stateTarget?.status === 'ACTIVE' ? 'Archivar proveedor' : 'Reactivar proveedor'" :description="stateTarget?.status === 'ACTIVE' ? 'Se conservarán sus datos e historial. No estará disponible para nuevas compras hasta reactivarlo.' : 'El proveedor volverá a estar disponible para nuevas compras.'" :dismissible="!locked" :close="locked ? false : undefined" :ui="{ content: 'hf-theme hf-ui suppliers-portal' }">

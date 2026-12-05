@@ -92,3 +92,50 @@ describe('supplier command cancellation', () => {
     expect(vi.mocked(http.delete).mock.calls[0]![1]).toMatchObject({ signal })
   })
 })
+
+// D29 / COMPRAS-07: optional contact details travel only when the form sends them; null clears a value.
+describe('supplier contact details', () => {
+  beforeEach(() => vi.resetAllMocks())
+  it('creates with the contact details when given', async () => {
+    vi.mocked(http.post).mockResolvedValue({ data: supplier })
+    await suppliersApi.create({ displayName: 'A', termsText: null, status: 'ACTIVE', contactName: 'Laura', phone: '55 1234 5678', email: null }, 'k')
+    expect(http.post).toHaveBeenCalledExactlyOnceWith('/procurement/suppliers', {
+      displayName: 'A', termsText: null, status: 'ACTIVE', contactName: 'Laura', phone: '55 1234 5678', email: null,
+    }, { headers: { 'Idempotency-Key': 'k' } })
+  })
+  it('patches contact changes, including null to clear', async () => {
+    vi.mocked(http.patch).mockResolvedValue({ data: supplier })
+    await suppliersApi.update('id', { expectedVersion: 2, changes: { email: 'ventas@proveedor.mx', phone: null } }, 'k')
+    expect(http.patch).toHaveBeenCalledExactlyOnceWith('/procurement/suppliers/id',
+      { expectedVersion: 2, changes: { phone: null, email: 'ventas@proveedor.mx' } }, { headers: { 'Idempotency-Key': 'k' } })
+  })
+})
+
+// D28 / COMPRAS-06: the server says which suppliers already carry a name.
+describe('supplier name check', () => {
+  beforeEach(() => vi.resetAllMocks())
+  it('asks the name check with the supplier being edited excluded', async () => {
+    const signal = new AbortController().signal
+    const answer = { displayName: 'Centro', duplicates: [{ id: 'x', displayName: 'Centro', status: 'ARCHIVED' }] }
+    vi.mocked(http.get).mockResolvedValue({ data: answer })
+    expect(await suppliersApi.nameCheck('Centro', 'me', signal)).toEqual(answer)
+    expect(http.get).toHaveBeenCalledExactlyOnceWith('/procurement/suppliers/name-check', { params: { displayName: 'Centro', excludeId: 'me' }, signal })
+  })
+  it('leaves excludeId out for a new supplier', async () => {
+    vi.mocked(http.get).mockResolvedValue({ data: { displayName: 'Centro', duplicates: [] } })
+    await suppliersApi.nameCheck('Centro')
+    expect(http.get).toHaveBeenCalledExactlyOnceWith('/procurement/suppliers/name-check', { params: { displayName: 'Centro' }, signal: undefined })
+  })
+})
+
+// COMPRAS-20
+describe('supplier history', () => {
+  beforeEach(() => vi.resetAllMocks())
+  it('reads the history of one supplier', async () => {
+    const page = { supplierId: 'a/b', items: [] }
+    vi.mocked(http.get).mockResolvedValue({ data: page })
+    const signal = new AbortController().signal
+    expect(await suppliersApi.history('a/b', signal)).toEqual(page)
+    expect(http.get).toHaveBeenCalledExactlyOnceWith('/procurement/suppliers/a%2Fb/history', { signal })
+  })
+})
