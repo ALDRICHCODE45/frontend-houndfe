@@ -25,10 +25,9 @@ import type { MaybeRef } from 'vue'
 import { toValue } from 'vue'
 import { employeeTimeOffQueryKeys } from '@/core/shared/constants/query-keys'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
-import { normalizeApiError } from '@/core/shared/utils/error.utils'
 import { employeesApi } from '../api/employees.api'
 import { TIME_OFF_STATUS } from '../constants/employee.constants'
-import { resolveDomainErrorMessage } from './useAusencias'
+import { resolveTimeOffErrorMessage } from './useAusencias'
 import type { TimeOffRequest, ReviewTimeOffDto } from '../interfaces/employee.types'
 
 // ─── Composables ──────────────────────────────────────────────────────────────
@@ -109,11 +108,9 @@ export function useReviewTimeOff(employeeId: MaybeRef<string>) {
       // S5: route the error through normalizeApiError (S3) so the user
       // sees a domain-specific voseo message (e.g. 409
       // TIME_OFF_INVALID_TRANSITION), not a hardcoded generic.
-      const { code, message } = normalizeApiError(
-        err,
-        'No se pudo procesar la revisión.',
-      )
-      const description = resolveDomainErrorMessage(code, message)
+      // D21: approving past the balance answers 422 VACATION_BALANCE_EXCEEDED
+      // with the day counts in the server sentence.
+      const description = resolveTimeOffErrorMessage(err, 'No se pudo procesar la revisión.')
       toast.add({
         title: 'No se pudo procesar la revisión',
         description,

@@ -6,10 +6,10 @@
  * Uses Nuxt UI USlideover + UForm with Zod validation.
  *
  * Key differences from CreateEmployeeSlideover:
- *   - hireDate is READ-ONLY (not editable) — shown as plain text, not a field.
+ *   - hireDate is editable (AUTH-RRHH-01, handoff 55); past dates are allowed.
  *   - employeeNumber is editable but may trigger EMPLOYEE_NUMBER_CONFLICT on PATCH.
  *   - Form is pre-filled from the existing employee data.
- *   - Uses UpdateEmployeeDtoSchema (no hireDate, all fields optional).
+ *   - Uses UpdateEmployeeDtoSchema (all fields optional, hireDate included).
  *   - Manager field uses USelectMenu with async search (same pattern as memberships).
  *
  * Contract:
@@ -35,7 +35,6 @@ import {
 } from '../composables/useEditEmployeeForm'
 import { mexicoCityTodayIso } from '../utils/employeeDates'
 import { useUpdateEmployee } from '../composables/useUpdateEmployee'
-import { formatHireDate } from '../composables/useEmployeeColumns'
 import { useManagerPicker, type ManagerPickerOption } from '../composables/useManagerPicker'
 import { useManagerResolution } from '../composables/useManagerResolution'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
@@ -163,12 +162,6 @@ const IDENTITY_DOCUMENT_TYPE_OPTIONS = computed(() =>
   })),
 )
 
-// ─── Display helpers ───────────────────────────────────────────────────────────
-
-const hireDateDisplay = computed(() =>
-  props.employee ? formatHireDate(props.employee.hireDate) : '—',
-)
-
 // ─── Handlers ─────────────────────────────────────────────────────────────────
 
 async function onSubmit(_event: FormSubmitEvent<typeof state>): Promise<void> {
@@ -245,14 +238,16 @@ async function onSubmit(_event: FormSubmitEvent<typeof state>): Promise<void> {
               </UFormField>
             </div>
 
-            <!-- hireDate — read-only, displayed as plain text -->
-            <div class="flex flex-col gap-1">
-              <p class="text-sm font-medium text-default">Fecha de ingreso</p>
-              <p class="rounded-lg border border-default bg-elevated/50 px-3 py-2.5 text-sm text-muted">
-                {{ hireDateDisplay }}
-                <span class="ml-2 text-xs text-muted/60">(no editable)</span>
-              </p>
-            </div>
+            <!-- AUTH-RRHH-01: the hire date can be corrected, past dates included. -->
+            <UFormField label="Fecha de ingreso" name="hireDate" required data-testid="edit-employee-hire-date">
+              <EmployeeDateField
+                portal-class="hf-theme hf-ui hf-form-overlay employees-form-portal"
+                v-model="state.hireDate"
+                placeholder="Elegir fecha de ingreso"
+                testid="edit-employee-hire-date-picker"
+                :disabled="isPending"
+              />
+            </UFormField>
           </div>
         </div>
 

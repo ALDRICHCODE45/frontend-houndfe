@@ -63,7 +63,11 @@ export type EmployeeStatusFilter = EmployeeStatusFilterValue
 export interface EmployeesListParams {
   /** Lowercase status filter — NOT the backend enum value */
   status?: EmployeeStatusFilter
-  /** Free-text search against name/email/employeeNumber */
+  /**
+   * Free text, sent as typed (trimmed). AUTH-RRHH-07: the server splits it on
+   * spaces and every word must match the first name, last name or employee
+   * number, so «Luis Andrade» and «andrade luis» both work.
+   */
   search?: string
   /** Filter by manager UUID */
   managerId?: string
@@ -386,7 +390,9 @@ export const employeesApi = {
    * POST /admin/employees/:employeeId/position-history
    *
    * Requires update:Employee permission. Returns 201 with created entry.
-   * Atomic operation: creates history row AND updates currentPosition + currentDepartment on Employee.
+   * AUTH-RRHH-08: the employee changes only when the change is already in
+   * effect; the response carries `scheduled: true` when effectiveFrom is after
+   * today (Mexico City).
    * NEVER send tenantId.
    */
   async addPositionChange(employeeId: string, dto: AddPositionChangeDto): Promise<PositionChange> {
@@ -553,8 +559,8 @@ export const employeesApi = {
    * GET /admin/employees/:employeeId/time-off/vacation-balance
    *
    * Requires read:EmployeeTimeOff permission.
-   * Returns { year, entitlement, used, pending, remaining }.
-   * Days computed server-side as (endDate - startDate) / 86400000 + 1 UTC.
+   * Returns { year, entitlement, used, pending, remaining, available }, all in
+   * business days (D21, handoff 55). `available` = max(0, entitlement − used − pending).
    * Optional year param defaults to current UTC year.
    * NEVER send tenantId.
    */
@@ -577,6 +583,8 @@ export const employeesApi = {
    *
    * Requires create:EmployeeTimeOff permission. Returns 201 with created EmployeeTimeOff.
    * endDate must be >= startDate (backend: TIME_OFF_INVALID_DATE_RANGE).
+   * D21: a VACATION over `available` answers 422 VACATION_BALANCE_EXCEEDED and a
+   * range without business days 422 VACATION_NO_BUSINESS_DAYS.
    * Created with status: PENDING.
    * NEVER send tenantId.
    */

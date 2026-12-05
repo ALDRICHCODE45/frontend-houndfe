@@ -59,6 +59,7 @@ import {
   canCancelTimeOff,
   firstZodIssueMessage,
   resolveCreateErrorMessage,
+  resolveTimeOffErrorMessage,
 } from '../composables/useAusencias'
 import { useReviewTimeOff } from '../composables/useReviewTimeOff'
 import { formatTimeOffDateRange } from '../composables/useEmployeeColumns'
@@ -112,8 +113,9 @@ const requestForm = reactive({
 })
 const requestError = ref<string | null>(null)
 
-// D21: vacations count business days (Monday–Friday without federal rest days)
-// and may not exceed what is still available (remaining minus pending).
+// D21: while picking dates, preview the business days (Monday–Friday without
+// federal rest days, the server's rule) against the server `available`. Saved
+// rows show the server `businessDays`.
 const requestDaysSummary = computed<string | null>(() => {
   if (requestForm.type !== TIME_OFF_TYPE.VACATION) return null
   const start = toCalendarDay(requestForm.startDate)
@@ -214,8 +216,9 @@ async function submitReview(): Promise<void> {
     await reviewTimeOff({ timeOffId: reviewingId.value, dto: parseResult.data })
     isReviewOpen.value = false
     reviewingId.value = null
-  } catch {
-    reviewError.value = 'Error al procesar la revisión. Intenta de nuevo.'
+  } catch (err) {
+    // D21: approving past the balance is refused with the day counts.
+    reviewError.value = resolveTimeOffErrorMessage(err, 'Error al procesar la revisión. Intenta de nuevo.')
   }
 }
 
@@ -388,7 +391,7 @@ function onRowAction(key: string, timeOffId: string): void {
             <p class="hf-row-primary">
               {{ formatTimeOffDateRange(item.startDate, item.endDate) }}
               <span class="font-normal text-muted">
-                · {{ timeOffDaysLabel(item.type, item.startDate, item.endDate) }}
+                · {{ timeOffDaysLabel(item.type, item.startDate, item.endDate, item.businessDays) }}
               </span>
             </p>
             <p class="hf-row-secondary">

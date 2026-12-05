@@ -4,7 +4,7 @@
  * Strict TDD — tests written BEFORE production code (RED phase).
  *
  * Coverage:
- * - UpdateEmployeeDtoSchema — partial of CreateEmployeeDto fields minus hireDate, employeeNumber optional, no tenantId
+ * - UpdateEmployeeDtoSchema — partial of CreateEmployeeDto fields (hireDate optional since handoff 55), no tenantId
  * - TerminateEmployeeDtoSchema — terminationDate (required), terminationReason (required)
  * - employeesApi.update(id, dto) — PATCH /admin/employees/:id, returns Employee
  * - employeesApi.terminate(id, dto) — POST /admin/employees/:id/terminate, returns Employee
@@ -69,7 +69,7 @@ const EMPLOYEE_ID = 'emp-uuid-1'
 // Task 1: UpdateEmployeeDtoSchema
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('UpdateEmployeeDtoSchema — all fields optional, no hireDate, no tenantId (Task 1)', () => {
+describe('UpdateEmployeeDtoSchema — all fields optional, no tenantId (Task 1)', () => {
   it('accepts an empty object (fully partial update)', () => {
     const result = UpdateEmployeeDtoSchema.safeParse({})
     expect(result.success).toBe(true)
@@ -91,9 +91,9 @@ describe('UpdateEmployeeDtoSchema — all fields optional, no hireDate, no tenan
     }
   })
 
-  it('does NOT have a hireDate field in its shape', () => {
-    const shape = UpdateEmployeeDtoSchema.shape
-    expect('hireDate' in shape).toBe(false)
+  it('AUTH-RRHH-01: hireDate is an optional field (handoff 55)', () => {
+    expect(UpdateEmployeeDtoSchema.safeParse({}).success).toBe(true)
+    expect(UpdateEmployeeDtoSchema.safeParse({ hireDate: '2020-03-15' }).success).toBe(true)
   })
 
   it('does NOT have a tenantId field in its shape', () => {

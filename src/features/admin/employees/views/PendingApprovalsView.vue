@@ -303,9 +303,10 @@ function statusBadgeOf(request: TimeOffRequest) {
   }
 }
 
-// D21: vacations count business days; other absences count calendar days.
+// D21: vacations count business days (the server `businessDays` when sent);
+// other absences count calendar days.
 function daysLabel(request: TimeOffRequest): string {
-  return timeOffDaysLabel(request.type, request.startDate, request.endDate)
+  return timeOffDaysLabel(request.type, request.startDate, request.endDate, request.businessDays)
 }
 
 // ─── Row menu ─────────────────────────────────────────────────────────────────

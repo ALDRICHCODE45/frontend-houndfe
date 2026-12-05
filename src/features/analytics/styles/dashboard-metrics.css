@@ -59,6 +59,14 @@
 /* AUTH-RRHH-10: one short line under a figure that says what it counts. */
 .dashboard-visual .dashboard-metric-hint { margin-top: 4px; color: var(--hf-muted); font-size: 12px; line-height: 1.35; }
 .dashboard-visual .dashboard-hero .dashboard-metric-hint { max-width: 43%; }
+/* D22: gross − discounts − returns = net, shipping on its own line. */
+.dashboard-visual .dashboard-breakdown { margin-top: 12px; width: 43%; border-collapse: collapse; font-size: 12px; }
+.dashboard-visual .dashboard-breakdown th { padding: 3px 12px 3px 0; text-align: left; font-weight: 400; color: var(--hf-muted); }
+.dashboard-visual .dashboard-breakdown td { padding: 3px 0; text-align: right; color: var(--hf-ink); overflow-wrap: anywhere; }
+.dashboard-visual .dashboard-breakdown-net th,
+.dashboard-visual .dashboard-breakdown-net td { border-top: 1px solid var(--hf-border); font-weight: 600; color: var(--hf-heading); }
+.dashboard-visual .dashboard-breakdown-shipping th,
+.dashboard-visual .dashboard-breakdown-shipping td { padding-top: 8px; }
 .dashboard-visual .dashboard-hero-visual { position: absolute; right: 32px; bottom: 28px; width: 55%; padding-left: 32px; }
 .dashboard-visual .dashboard-hero-spark { height: 120px; --vis-area-fill-opacity: 0.07; }
 .dashboard-visual .dashboard-spark-dates { display: flex; justify-content: space-between; padding-top: 8px; color: var(--hf-muted); font-size: 12px; }
@@ -101,6 +109,7 @@
   .dashboard-visual .dashboard-hero-value,
   .dashboard-visual .dashboard-hero-period { max-width: 100%; }
   .dashboard-visual .dashboard-hero .dashboard-metric-hint { max-width: 100%; }
+  .dashboard-visual .dashboard-breakdown { width: 100%; }
   .dashboard-visual .dashboard-hero-value { font-size: 43px; }
   .dashboard-visual .dashboard-hero-visual { position: static; width: 100%; margin-top: 12px; padding-left: 0; }
   /* Five cards never tile a two-column grid (the last one sat alone), so on a

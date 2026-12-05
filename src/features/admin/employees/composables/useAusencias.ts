@@ -59,7 +59,7 @@ import type {
   TimeOffRequest,
   CreateTimeOffDto,
 } from '../interfaces/employee.types'
-import { EMPLOYEE_ERROR_MAP } from '../interfaces/errors'
+import { EMPLOYEE_ERROR_MAP, SERVER_WORDED_ERROR_CODES } from '../interfaces/errors'
 import type { EmployeeDomainErrorCode } from '../interfaces/errors'
 import type { ManagerInfo } from './useManagerResolution'
 
@@ -292,8 +292,26 @@ export function resolveCreateErrorMessage(
   err: unknown,
   fallback: string = DEFAULT_CREATE_FALLBACK,
 ): string {
+  return resolveTimeOffErrorMessage(err, fallback)
+}
+
+/**
+ * The Spanish message for a time-off request or review error. D21: the
+ * 422 VACATION_* sentence of the server carries the day counts, so it is shown
+ * as sent; without it, the code maps to {@link EMPLOYEE_ERROR_MAP}.
+ *
+ * PURE — deterministic for a given `(err, fallback)` pair.
+ */
+export function resolveTimeOffErrorMessage(err: unknown, fallback: string): string {
   const { code, message } = normalizeApiError(err, fallback)
+  if (code && SERVER_WORDED_ERROR_CODES.has(code) && serverSentence(err)) return message
   return resolveDomainErrorMessage(code, message)
+}
+
+/** True when the error body carries its own non-empty `message` string. */
+function serverSentence(err: unknown): boolean {
+  const raw = (err as { response?: { data?: { message?: unknown } } } | null)?.response?.data?.message
+  return typeof raw === 'string' && raw.trim().length > 0
 }
 
 // ─── Composables ──────────────────────────────────────────────────────────────

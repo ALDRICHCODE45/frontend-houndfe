@@ -1,6 +1,6 @@
 /**
  * RR.HH. record rules from the audit (dates resolved in America/Mexico_City):
- * AUTH-RRHH-04 CV upload error, -07 full-name search in the tray, -08 future
+ * AUTH-RRHH-04 CV upload error (route live since handoff 55), -07 full-name search in the tray, -08 future
  * position change, -09/D21 vacations in business days within the balance,
  * -25 no salary is not $0.00, -26 tray dates carry the year, -28 malformed link.
  */
@@ -98,8 +98,9 @@ describe('AUTH-RRHH-08 — a future position change does not apply yet', () => {
     { id: 'p1', employeeId: 'emp-1', position: 'Vendedor', department: 'Tienda Centro', effectiveFrom: '2025-01-10T00:00:00.000Z', reason: 'Alta', createdAt: '2025-01-10T00:00:00Z' },
   ]
 
-  it('keeps the position in effect today and reports the scheduled one', () => {
-    const result = resolveEffectivePosition(employee, history, mexicoCityTodayIso(LATE_EVENING_DEC_5_MX))
+  it('keeps the record the server resolved and reports the scheduled change by date', () => {
+    // Handoff 55: the server already returns the position in effect today.
+    const result = resolveEffectivePosition({ ...employee, currentPosition: 'Vendedor' }, history, mexicoCityTodayIso(LATE_EVENING_DEC_5_MX))
     expect(result.position).toBe('Vendedor')
     expect(result.upcoming).toEqual({ position: 'Cajero', department: 'Tienda Centro', effectiveFrom: '2026-12-06' })
   })
@@ -124,7 +125,7 @@ describe('AUTH-RRHH-08 — a future position change does not apply yet', () => {
       global: { stubs: { RouterLink: true } },
     })
     expect(wrapper.text()).toContain('Vendedor')
-    expect(wrapper.text()).toContain('Cambia a Cajero el 6 de diciembre de 2026')
+    expect(wrapper.text()).toContain('Cajero · Tienda Centro — Programado para el 6 de diciembre de 2026')
   })
 })
 
@@ -214,17 +215,16 @@ describe('AUTH-RRHH-25 — no salary on record is not $0.00', () => {
   })
 })
 
-describe('AUTH-RRHH-04 — «Subir CV» explains the missing upload', () => {
-  it('a 404 from the upload says it is not available yet and where to upload meanwhile', async () => {
+describe('AUTH-RRHH-04 — «Subir CV» no longer points elsewhere', () => {
+  it('a failed upload gives a retry message, not the «Documentos» workaround', async () => {
     uploadMultipart.mockRejectedValue({ response: { status: 404 } })
     const wrapper = mountWithUApp(CvPanel, { props: { employee, canUpdate: true }, attachTo: document.body })
     const input = wrapper.find('input[type="file"]')
     Object.defineProperty(input.element, 'files', { value: [new File(['%PDF'], 'cv.pdf', { type: 'application/pdf' })] })
     await input.trigger('change')
     await settle()
-    expect(wrapper.text()).toContain(
-      'Subir el CV aquí todavía no está disponible. Mientras tanto, súbelo en la pestaña «Documentos» con la categoría «Currículum».',
-    )
+    expect(wrapper.text()).toContain('No se pudo subir el CV. Verifica el archivo e inténtalo de nuevo.')
+    expect(wrapper.text()).not.toContain('todavía no está disponible')
   })
 })
 

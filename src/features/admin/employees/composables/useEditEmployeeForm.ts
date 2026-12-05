@@ -5,13 +5,13 @@
  *
  * Design decisions:
  * - Pre-fills from an existing Employee object (unlike create which starts blank).
- * - hireDate is NOT included — it is read-only and cannot be patched.
+ * - hireDate is editable (AUTH-RRHH-01, handoff 55): past dates allowed.
  * - fullName is split into firstName + lastName: first word → firstName, rest → lastName.
  * - Null fields (email, currentPosition, managerId) become '' so UInput renders placeholder.
  * - managerId is kept as string ('' for no manager) — consistent with UInput UUID entry.
  * - annualVacationDays not stored on Employee (only on CreateDto/UpdateDto) — starts as ''.
  * - editFormStateToDto() strips empty optional strings and validates enum selects.
- * - editFormStateToDto() NEVER includes hireDate or tenantId.
+ * - editFormStateToDto() NEVER includes tenantId.
  *
  * Pure helpers (exported for unit testing — no mocks needed):
  * - buildEditEmployeeFormState(employee) — returns a pre-filled form state object
@@ -52,6 +52,7 @@ export const EditEmployeeFormSchema = z.object({
   employeeNumber: z.string().trim().min(1, 'Escribe el número de empleado'),
   firstName: z.string().trim().min(1, 'Escribe el nombre'),
   lastName: z.string().trim().min(1, 'Escribe el apellido'),
+  hireDate: z.string().min(1, 'Elige la fecha de ingreso'),
   email: optionalEmailField,
   phone: optionalPhoneField,
   dateOfBirth: z.string(),
@@ -68,6 +69,7 @@ export const EDIT_EMPLOYEE_FIELD_LABELS: Record<string, string> = {
   employeeNumber: 'Número de empleado',
   firstName: 'Nombre(s)',
   lastName: 'Apellido(s)',
+  hireDate: 'Fecha de ingreso',
   email: 'Correo electrónico',
   phone: 'Teléfono',
   dateOfBirth: 'Fecha de nacimiento',
@@ -82,7 +84,7 @@ export const EDIT_EMPLOYEE_FIELD_LABELS: Record<string, string> = {
 /**
  * The reactive form state managed inside EditEmployeeSlideover.
  *
- * No hireDate — not editable.
+ * hireDate is a `YYYY-MM-DD` calendar day (AUTH-RRHH-01).
  * Optional selects use '' for "no selection" / preserves current value.
  * managerId uses '' for "no manager" (vs null in create — UInput consistency).
  * annualVacationDays is '' (string) — cast to number in editFormStateToDto.
@@ -91,6 +93,7 @@ export interface EditEmployeeFormState {
   employeeNumber: string
   firstName: string
   lastName: string
+  hireDate: string
   email: string
   phone: string
   dateOfBirth: string
@@ -141,6 +144,8 @@ export function buildEditEmployeeFormState(employee: Employee): EditEmployeeForm
     employeeNumber: employee.employeeNumber,
     firstName,
     lastName,
+    // The calendar day only: a UTC-midnight timestamp keeps its first ten characters.
+    hireDate: employee.hireDate ? employee.hireDate.slice(0, 10) : '',
     email: employee.email ?? '',
     phone: employee.phone ?? '',
     dateOfBirth: employee.dateOfBirth ?? '',
@@ -173,7 +178,7 @@ export function buildEditEmployeeFormState(employee: Employee): EditEmployeeForm
  * - Omits optional fields when the form value is '' or null.
  * - Validates enum selects via Zod safeParse (rejects '' or invalid values).
  * - Casts annualVacationDays from string to integer.
- * - Never includes hireDate (not patchable).
+ * - Includes hireDate when set (patchable since handoff 55).
  * - Never includes tenantId.
  *
  * PURE — no side effects, deterministic output.
@@ -185,6 +190,7 @@ export function editFormStateToDto(state: EditEmployeeFormState): UpdateEmployee
   if (state.employeeNumber.trim()) dto.employeeNumber = state.employeeNumber.trim()
   if (state.firstName.trim()) dto.firstName = state.firstName.trim()
   if (state.lastName.trim()) dto.lastName = state.lastName.trim()
+  if (state.hireDate.trim()) dto.hireDate = state.hireDate.trim()
 
   // ── Optional string fields — omit when empty ──────────────────────────────
   if (state.email.trim()) dto.email = state.email.trim()
@@ -240,6 +246,7 @@ export function useEditEmployeeForm(employeeGetter: () => Employee | null) {
     employeeNumber: '',
     firstName: '',
     lastName: '',
+    hireDate: '',
     email: '',
     phone: '',
     dateOfBirth: '',
@@ -278,6 +285,7 @@ export function useEditEmployeeForm(employeeGetter: () => Employee | null) {
       employeeNumber: '',
       firstName: '',
       lastName: '',
+      hireDate: '',
       email: '',
       phone: '',
       dateOfBirth: '',
