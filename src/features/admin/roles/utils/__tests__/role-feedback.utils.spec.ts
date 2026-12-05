@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { roleDeleteDescription, roleSaveError } from '../role-feedback.utils'
+import { roleActionError, roleDeleteDescription, roleSaveError } from '../role-feedback.utils'
 
 const httpError = (status: number, data: Record<string, unknown> = {}) => ({ response: { status, data } })
 
@@ -42,5 +42,31 @@ describe('roleDeleteDescription', () => {
     expect(roleDeleteDescription({ name: 'Temporal', userCount: 0 })).toBe(
       'Ningún usuario tiene el rol «Temporal». Esta acción no se puede deshacer.',
     )
+  })
+})
+
+// Handoff 51 §4e: the role editor explains rank refusals and foreign roles.
+describe('role editor refusals', () => {
+  it('explains INSUFFICIENT_RANK on a save as a form message', () => {
+    expect(roleSaveError(httpError(403, { message: 'INSUFFICIENT_RANK', error: 'Forbidden' }))).toEqual({
+      name: null,
+      form: 'No puedes otorgar permisos que tú no tienes ni cambiar un rol que tiene permisos que tú no tienes.',
+    })
+  })
+
+  it('says a 404 role is not from this sucursal', () => {
+    expect(roleSaveError(httpError(404, { message: 'Role not found', error: 'Not Found' })).form).toBe(
+      'Este rol no es de tu sucursal o ya no existe. Vuelve a cargar la lista.',
+    )
+  })
+
+  it('roleActionError maps the same codes for permissions and delete, with a fallback', () => {
+    expect(roleActionError(httpError(403, { message: 'INSUFFICIENT_RANK' }), 'x')).toBe(
+      'No puedes otorgar permisos que tú no tienes ni cambiar un rol que tiene permisos que tú no tienes.',
+    )
+    expect(roleActionError(httpError(404, { message: 'Not Found' }), 'x')).toBe(
+      'Este rol no es de tu sucursal o ya no existe. Vuelve a cargar la lista.',
+    )
+    expect(roleActionError(new Error('Network Error'), 'Intenta de nuevo.')).toBe('Intenta de nuevo.')
   })
 })

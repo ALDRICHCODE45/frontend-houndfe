@@ -24,6 +24,9 @@ vi.mock('@nuxt/ui/runtime/composables/useToast', () => ({ useToast: () => toast 
 
 const authMock = {
   userCan: vi.fn((..._args: string[]) => true),
+  isSuperAdmin: false,
+  permissionsLoaded: true,
+  permissionCodes: undefined as string[] | undefined,
   currentTenantId: 'tenant-1',
   currentTenant: { name: 'Acme' },
 }
@@ -73,7 +76,7 @@ const Upsert = {
 }
 const Permissions = {
   name: 'RolePermissionsSlideover',
-  props: ['open', 'role', 'loading', 'readonly'],
+  props: ['open', 'role', 'loading', 'readonly', 'heldPermissionCodes', 'lockedReason'],
   emits: ['save', 'update:open'],
   template: '<div />',
 }
@@ -126,6 +129,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   authMock.userCan.mockReset()
   authMock.userCan.mockReturnValue(true)
+  authMock.isSuperAdmin = false
+  authMock.permissionCodes = undefined
 })
 
 describe('AdminRolesView — create', () => {
@@ -219,5 +224,91 @@ describe('AdminRolesView — read-only permissions (ROLES-10)', () => {
 
     expect(permissionsPanel(wrapper).props('open')).toBe(true)
     expect(permissionsPanel(wrapper).props('readonly')).toBe(true)
+  })
+})
+
+// Handoff 51 §4e: a role holding a permission you lack cannot be edited, renamed or deleted.
+describe('AdminRolesView — roles above you', () => {
+  type View = {
+    actionsFor: (r: RoleTableRow) => Array<{ key: string; label: string }>
+    handleRowAction: (k: string, r: RoleTableRow) => void
+  }
+  const mine = ['read:Role', 'update:Role', 'delete:Role', 'read:Sale']
+
+  beforeEach(() => {
+    authMock.permissionCodes = mine
+  })
+
+  it('offers only «Ver permisos» for a role with a permission you lack', () => {
+    const wrapper = mountView()
+    const view = wrapper.vm as unknown as View
+    const above = makeRole({ permissionCodes: ['read:Sale', 'delete:User'] })
+    expect(view.actionsFor(above).map((a) => a.label)).toEqual(['Ver permisos'])
+  })
+
+  it('keeps edit, permissions and delete for a role within your permissions', () => {
+    const wrapper = mountView()
+    const view = wrapper.vm as unknown as View
+    const within = makeRole({ permissionCodes: ['read:Sale'] })
+    expect(view.actionsFor(within).map((a) => a.key)).toEqual(['edit', 'permissions', 'delete'])
+  })
+
+  it('opens a role above you read-only with the reason', async () => {
+    tableState.data.value = [makeRole({ permissionCodes: ['delete:User'] })]
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="role-name"]').trigger('click')
+    await flushPromises()
+
+    expect(permissionsPanel(wrapper).props('open')).toBe(true)
+    expect(permissionsPanel(wrapper).props('readonly')).toBe(true)
+    expect(permissionsPanel(wrapper).props('lockedReason')).toBe(
+      'Este rol tiene permisos que tú no tienes, así que no puedes cambiarlo ni eliminarlo.',
+    )
+  })
+
+  it('hands your permission codes to the editor so it disables the rest', async () => {
+    tableState.data.value = [makeRole({ permissionCodes: ['read:Sale'] })]
+    const wrapper = mountView()
+    ;(wrapper.vm as unknown as View).handleRowAction('permissions', tableState.data.value[0] as RoleTableRow)
+    await flushPromises()
+
+    expect(permissionsPanel(wrapper).props('heldPermissionCodes')).toEqual(mine)
+  })
+
+  it('gives a super admin no limit', async () => {
+    authMock.isSuperAdmin = true
+    const wrapper = mountView()
+    const view = wrapper.vm as unknown as View
+    expect(view.actionsFor(makeRole({ permissionCodes: ['delete:User'] })).map((a) => a.key)).toContain('edit')
+    view.handleRowAction('permissions', makeRole())
+    await flushPromises()
+    expect(permissionsPanel(wrapper).props('heldPermissionCodes')).toBeNull()
+  })
+
+  it('explains a refused permissions save and a refused delete in Spanish', async () => {
+    api.assignPermissions.mockRejectedValue({ response: { status: 403, data: { message: 'INSUFFICIENT_RANK' } } })
+    api.remove.mockRejectedValue({ response: { status: 404, data: { message: 'Not Found' } } })
+    tableState.data.value = [makeRole({ permissionCodes: ['read:Sale'] })]
+    const wrapper = mountView()
+
+    permissionsPanel(wrapper).vm.$emit('save', { roleId: 'role-1', permissionIds: ['x'] })
+    await flushPromises()
+    expect(toast.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'No se guardaron los permisos',
+        description: 'No puedes otorgar permisos que tú no tienes ni cambiar un rol que tiene permisos que tú no tienes.',
+      }),
+    )
+
+    ;(wrapper.vm as unknown as View).handleRowAction('delete', tableState.data.value[0] as RoleTableRow)
+    await flushPromises()
+    wrapper.findComponent({ name: 'ConfirmModal' }).vm.$emit('confirm')
+    await flushPromises()
+    expect(toast.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'No se pudo eliminar el rol',
+        description: 'Este rol no es de tu sucursal o ya no existe. Vuelve a cargar la lista.',
+      }),
+    )
   })
 })

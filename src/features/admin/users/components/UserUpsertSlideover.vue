@@ -14,6 +14,9 @@ import type { UserTableRow } from '../interfaces/user.types'
 import type { UserWithRolesResponse } from '../../shared/interfaces/rbac.types'
 import '../styles/users-visual.css'
 
+const UNGRANTABLE_ROLES_HINT =
+  'Los roles con permisos que tú no tienes aparecen desactivados: no puedes otorgar permisos que tú no tienes.'
+
 const props = withDefaults(
   defineProps<{
     mode: 'create' | 'edit'
@@ -25,6 +28,8 @@ const props = withDefaults(
     /** ADMIN-SISTEMA-01: server error for the create email (409 EMAIL_ALREADY_EXISTS). */
     emailError?: string
     session?: number
+    /** Handoff 51 §4e: why this account cannot be changed by you (strict rank). */
+    lockedReason?: string
   }>(),
   {
     loading: false,
@@ -34,6 +39,7 @@ const props = withDefaults(
     errorMessage: '',
     emailError: '',
     session: 0,
+    lockedReason: '',
   },
 )
 
@@ -70,6 +76,15 @@ const visibleEmailError = computed(() =>
 )
 
 const title = computed(() => (props.mode === 'create' ? 'Crear usuario' : 'Editar usuario'))
+
+// Handoff 51 §4e: on your own account the admin route refuses email and password
+// changes, so the email is shown read-only and the password lives in «Mi perfil».
+const isSelf = computed(
+  () => props.mode === 'edit' && !!props.user?.id && authStore.user?.id === props.user.id,
+)
+const locked = computed(() => props.mode === 'edit' && !!props.lockedReason)
+/** Roles carrying a permission you lack are disabled in the picker (403 INSUFFICIENT_RANK). */
+const hasUngrantableRoles = computed(() => roleOptions.value.some((option) => option.disabled))
 
 
 const formId = computed(() => (props.mode === 'create' ? 'create-user-form' : 'edit-user-form'))
@@ -168,11 +183,13 @@ function onSubmit(event: FormSubmitEvent<CreateUserFormValues | EditUserFormValu
     emit('create', event.data as CreateUserFormValues)
     return
   }
-  if (!editReady.value || props.loading) return
+  if (!editReady.value || props.loading || locked.value) return
   const result = schema.safeParse(activeState.value)
   if (!result.success) return
   const payload: EditUserFormValues = { name: editState.name }
-  if (editState.email !== initialDetail.value?.user.email) payload.email = editState.email?.trim()
+  if (!isSelf.value && editState.email !== initialDetail.value?.user.email) {
+    payload.email = editState.email?.trim()
+  }
   if (canEditRoles.value && editState.roleIds) {
     if (!editState.roleIds.every((id) => roleOptions.value.some((option) => option.value === id)))
       return
@@ -213,12 +230,18 @@ function onSubmit(event: FormSubmitEvent<CreateUserFormValues | EditUserFormValu
       <div v-else-if="errorMessage" role="alert" class="mb-4 text-error">
         <p>{{ errorMessage }}</p>
       </div>
+      <p
+        v-if="locked && !showDetailPlaceholder"
+        role="status"
+        class="mb-4 text-sm text-muted"
+        data-testid="user-rank-locked"
+      >{{ lockedReason }}</p>
       <UForm
         v-show="!showDetailPlaceholder"
         :id="formId"
         :schema="schema"
         :state="activeState"
-        :disabled="loading || (mode === 'edit' && !editReady)"
+        :disabled="loading || (mode === 'edit' && (!editReady || locked))"
         class="space-y-4"
         @submit="onSubmit"
       >
@@ -235,13 +258,24 @@ function onSubmit(event: FormSubmitEvent<CreateUserFormValues | EditUserFormValu
         </UFormField>
 
         <template v-if="mode === 'edit'">
-          <UFormField label="Correo electrónico" name="email">
+          <div v-if="isSelf" class="space-y-1 text-sm" data-testid="user-self-account">
+            <p>
+              <span class="text-muted">Correo electrónico:</span>
+              {{ initialDetail?.user.email ?? user?.email }}
+            </p>
+            <p class="text-muted">
+              Tu correo solo lo cambia un administrador general. Tu contraseña se cambia en
+              <RouterLink to="/perfil" class="underline">Mi perfil → Cambiar contraseña</RouterLink>.
+            </p>
+          </div>
+          <UFormField v-else label="Correo electrónico" name="email">
             <UInput v-model="editState.email" type="email" class="w-full" size="lg" />
           </UFormField>
           <UFormField
             v-if="showRolesField"
             label="Roles"
             name="roleIds"
+            :help="hasUngrantableRoles ? UNGRANTABLE_ROLES_HINT : undefined"
           >
             <USelectMenu
               :ui="{ content: 'hf-theme hf-ui hf-form-overlay users-form-portal' }"
@@ -293,7 +327,11 @@ function onSubmit(event: FormSubmitEvent<CreateUserFormValues | EditUserFormValu
           <UFormField
             label="Rol"
             name="roleId"
-            help="Después de crear el usuario puedes darle más roles desde «Editar»."
+            :help="
+              hasUngrantableRoles
+                ? `${UNGRANTABLE_ROLES_HINT} Después de crear el usuario puedes darle más roles desde «Editar».`
+                : 'Después de crear el usuario puedes darle más roles desde «Editar».'
+            "
           >
             <USelectMenu
               :ui="{ content: 'hf-theme hf-ui hf-form-overlay users-form-portal' }"
@@ -324,7 +362,7 @@ function onSubmit(event: FormSubmitEvent<CreateUserFormValues | EditUserFormValu
         <UButton
           :label="mode === 'create' ? 'Crear usuario' : 'Guardar cambios'"
           :loading="loading"
-          :disabled="loading || (mode === 'edit' && !editReady)"
+          :disabled="loading || (mode === 'edit' && (!editReady || locked))"
           type="submit"
           :form="formId"
         />

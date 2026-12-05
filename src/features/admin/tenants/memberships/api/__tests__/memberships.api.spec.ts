@@ -390,6 +390,14 @@ describe('mapMembershipError', () => {
     mapMembershipError = module.mapMembershipError
   })
 
+  // Handoff 51 §4e: members PATCH/DELETE/POST answer the rank codes.
+  it.each([
+    ['INSUFFICIENT_RANK', 'No puedes cambiar a alguien con los mismos o más permisos que tú, ni dar permisos que no tienes.'],
+    ['ACCOUNT_MANAGED_ELSEWHERE', 'Esta persona también trabaja en otra sucursal; solo un administrador general puede cambiar su cuenta.'],
+  ])('maps %s to Spanish', (code, expected) => {
+    expect(mapMembershipError(code)).toBe(expected)
+  })
+
   it('maps ROLE_TENANT_MISMATCH to user-facing message', () => {
     const result = mapMembershipError('ROLE_TENANT_MISMATCH')
     expect(result).toBe('El rol seleccionado no pertenece a esta sucursal')

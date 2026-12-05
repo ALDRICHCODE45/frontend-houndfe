@@ -52,6 +52,9 @@ vi.mock('@/core/shared/composables/useServerTable', () => ({
 
 const authMock = reactive({
   userCan: vi.fn(),
+  isSuperAdmin: false,
+  permissionsLoaded: true,
+  permissionCodes: undefined as string[] | undefined,
   user: null as { id: string } | null,
   currentTenantId: 'tenant-1',
   currentTenant: { name: 'Acme Tenant' },
@@ -71,6 +74,20 @@ const apiMock = vi.hoisted(() => ({
   remove: vi.fn(),
 }))
 vi.mock('../../api/users.api', () => ({ usersApi: apiMock }))
+// Role catalog used for the rank checks (handoff 51 §4e): permission codes per role id.
+const rolesCatalog = vi.hoisted(() => ({ codes: new Map<string, string[]>() }))
+vi.mock('../../composables/useAdminRolesQuery', async () => {
+  const { computed } = await import('vue')
+  return {
+    useAdminRolesQuery: () => ({
+      roleOptions: computed(() => []),
+      rolePermissionCodes: computed(() => rolesCatalog.codes),
+      isLoading: computed(() => false),
+      isError: computed(() => false),
+      error: computed(() => null),
+    }),
+  }
+})
 const invalidateQueries = vi.fn()
 const setQueryData = vi.fn()
 vi.mock('@tanstack/vue-query', async (importOriginal) => {
@@ -93,6 +110,7 @@ vi.mock('../../components/UserUpsertSlideover.vue', () => ({
       'errorMessage',
       'session',
       'emailError',
+      'lockedReason',
     ],
     emits: ['create', 'edit', 'update:open', 'retry'],
   },
@@ -245,15 +263,12 @@ function makeUser(overrides: Partial<UserTableRow> = {}): UserTableRow {
 }
 
 const wrappers: VueWrapper[] = []
+let lastQueryClient: QueryClient
 function mountView() {
+  lastQueryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
   const wrapper = mount(AdminUsersView, {
     global: {
-      plugins: [
-        [
-          VueQueryPlugin,
-          { queryClient: new QueryClient({ defaultOptions: { mutations: { retry: false } } }) },
-        ],
-      ],
+      plugins: [[VueQueryPlugin, { queryClient: lastQueryClient }]],
       provide: { [routeLocationKey as symbol]: {} },
     },
   })
@@ -270,6 +285,9 @@ beforeEach(() => {
   localStorage.clear()
   authMock.currentTenantId = 'tenant-1'
   authMock.user = null
+  authMock.isSuperAdmin = false
+  authMock.permissionCodes = undefined
+  rolesCatalog.codes = new Map()
   apiMock.getById.mockReset().mockImplementation(async (id: string) => ({
     user: makeUser({ id }),
     roles: [{ id: roleA, name: 'Tenant role' }],
@@ -1032,7 +1050,70 @@ describe('AdminUsersView — activation and password', () => {
 
     expect(passwordModal(wrapper).props('open')).toBe(true)
     expect(passwordModal(wrapper).props('errorMessage')).toBe(
-      'No puedes cambiar la cuenta de alguien con más permisos que tú.',
+      'No puedes cambiar a alguien con los mismos o más permisos que tú, ni dar permisos que no tienes.',
+    )
+  })
+
+  // Security verifier: the typed password must not stay in TanStack's mutation cache
+  // (variables, or an AxiosError whose config.data carries the request body).
+  it.each([
+    ['success', () => apiMock.update.mockResolvedValueOnce({ id: 'user-1' })],
+    [
+      'failure',
+      () =>
+        apiMock.update.mockRejectedValueOnce({
+          config: { data: JSON.stringify({ name: 'Juan Pérez', password: 'nueva-clave-1' }) },
+          response: { status: 400, data: { message: 'USE_PASSWORD_CHANGE' } },
+        }),
+    ],
+  ])('keeps no trace of the password in the mutation cache after a %s', async (_label, arrange) => {
+    mockState.data.value = [makeUser()]
+    arrange()
+    const wrapper = mountView()
+    await flushPromises()
+
+    select(wrapper, 'Cambiar contraseña…')
+    await flushPromises()
+    passwordModal(wrapper).vm.$emit('submit', 'nueva-clave-1')
+    await flushPromises()
+
+    const states = lastQueryClient.getMutationCache().getAll().map((mutation) => mutation.state)
+    expect(JSON.stringify(states)).not.toContain('nueva-clave-1')
+  })
+
+  it('maps USE_PASSWORD_CHANGE to «Mi perfil» in the password dialog', async () => {
+    mockState.data.value = [makeUser()]
+    apiMock.update.mockRejectedValueOnce({ response: { status: 400, data: { message: 'USE_PASSWORD_CHANGE' } } })
+    const wrapper = mountView()
+    await flushPromises()
+
+    select(wrapper, 'Cambiar contraseña…')
+    await flushPromises()
+    passwordModal(wrapper).vm.$emit('submit', 'nueva-clave-1')
+    await flushPromises()
+
+    expect(passwordModal(wrapper).props('errorMessage')).toBe('Cambia tu contraseña desde Mi perfil → Cambiar contraseña.')
+  })
+
+  it('explains a refused deactivation in Spanish (ACCOUNT_MANAGED_ELSEWHERE)', async () => {
+    mockState.data.value = [makeUser()]
+    apiMock.remove.mockReset().mockRejectedValue({
+      response: { status: 403, data: { message: 'ACCOUNT_MANAGED_ELSEWHERE', error: 'Forbidden' } },
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    select(wrapper, 'Desactivar…')
+    await flushPromises()
+    confirmModal(wrapper).vm.$emit('confirm')
+    await flushPromises()
+
+    expect(toastMock.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'No se pudo desactivar al usuario',
+        description:
+          'Esta persona también trabaja en otra sucursal; solo un administrador general puede cambiar su cuenta.',
+      }),
     )
   })
 
@@ -1043,5 +1124,78 @@ describe('AdminUsersView — activation and password', () => {
     await flushPromises()
 
     expect(labels(wrapper)).not.toContain('Cambiar contraseña…')
+  })
+})
+
+
+// Handoff 51 §4e strict rank: actions on a peer or on someone with more permissions
+// surely fail, so they are hidden and the edit panel says why.
+describe('AdminUsersView — strict rank', () => {
+  const labels = (wrapper: VueWrapper) =>
+    [...wrapper.findAllComponents({ name: 'UDropdownMenu' }), ...wrapper.findAllComponents({ name: 'DropdownMenu' })]
+      .flatMap((menu) => ((menu.props('items') as KebabItem[][] | undefined) ?? []).flat())
+      .map((item) => item.label)
+  const editPanel = (wrapper: VueWrapper) =>
+    wrapper.findAllComponents({ name: 'UserUpsertSlideover' }).find((child) => child.props('mode') === 'edit')!
+
+  beforeEach(() => {
+    authMock.permissionCodes = ['read:User', 'update:User', 'delete:User', 'read:Sale']
+    rolesCatalog.codes = new Map([
+      ['peer', ['read:User', 'update:User', 'delete:User', 'read:Sale']],
+      ['cashier', ['read:Sale']],
+    ])
+  })
+
+  it('hides password, deactivate and reactivate for a peer', async () => {
+    mockState.data.value = [
+      makeUser({ roles: [{ id: 'peer', name: 'Gerente' }] }),
+      makeUser({ id: 'user-2', isActive: false, roles: [{ id: 'peer', name: 'Gerente' }] }),
+    ]
+    const wrapper = mountView()
+    await flushPromises()
+
+    const all = labels(wrapper)
+    expect(all).not.toContain('Cambiar contraseña…')
+    expect(all).not.toContain('Desactivar…')
+    expect(all).not.toContain('Reactivar')
+  })
+
+  it('keeps them for someone with strictly fewer permissions', async () => {
+    mockState.data.value = [makeUser({ roles: [{ id: 'cashier', name: 'Cajero' }] })]
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(labels(wrapper)).toContain('Cambiar contraseña…')
+    expect(labels(wrapper)).toContain('Desactivar…')
+  })
+
+  it('tells the edit panel why a peer cannot be changed', async () => {
+    mockState.data.value = [makeUser({ roles: [{ id: 'peer', name: 'Gerente' }] })]
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('[data-testid="open-user-1"]').trigger('click')
+    await flushPromises()
+
+    expect(editPanel(wrapper).props('lockedReason')).toBe(
+      'Esta persona tiene los mismos o más permisos que tú. Solo alguien con más permisos puede cambiar su cuenta.',
+    )
+  })
+
+  it('infers nothing when a role of the person is not in the catalog', async () => {
+    mockState.data.value = [makeUser({ roles: [{ id: 'unknown', name: 'Otro' }] })]
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(labels(wrapper)).toContain('Cambiar contraseña…')
+  })
+
+  it('lets a super admin manage a peer', async () => {
+    authMock.isSuperAdmin = true
+    mockState.data.value = [makeUser({ roles: [{ id: 'peer', name: 'Gerente' }] })]
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(labels(wrapper)).toContain('Cambiar contraseña…')
   })
 })

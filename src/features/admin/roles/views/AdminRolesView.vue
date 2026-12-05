@@ -18,8 +18,12 @@ import RolePermissionsSlideover from '../components/RolePermissionsSlideover.vue
 import AdminMobileCard from '../../shared/components/AdminMobileCard.vue'
 import { noMatchTitleFor } from '../../shared/utils/list-state.utils'
 import { countOf } from '../../shared/utils/plural.utils'
-import { normalizeApiError } from '@/core/shared/utils/error.utils'
-import { roleDeleteDescription, roleSaveError } from '../utils/role-feedback.utils'
+import { roleActionError, roleDeleteDescription, roleSaveError } from '../utils/role-feedback.utils'
+import {
+  canGrantAll,
+  permissionCode,
+  readActorPermissions,
+} from '../../shared/utils/rank.utils'
 import type { RoleDetail } from '../interfaces/role.types'
 import '../styles/roles-visual.css'
 
@@ -105,6 +109,7 @@ function toTableRow(role: RoleDetail): RoleTableRow {
     description: role.description ?? null,
     isSystem: Boolean(role.isSystem),
     permissionCount: role.permissions?.length ?? 0,
+    permissionCodes: (role.permissions ?? []).map(permissionCode),
     userCount: 0,
     createdAt: role.createdAt ?? now,
     updatedAt: role.updatedAt ?? now,
@@ -157,7 +162,7 @@ const deleteMutation = useMutation({
   onError: (err: unknown) => {
     toast.add({
       title: 'No se pudo eliminar el rol',
-      description: normalizeApiError(err, 'Intenta de nuevo en un momento.').message,
+      description: roleActionError(err, 'Intenta de nuevo en un momento.'),
       color: 'error',
     })
   },
@@ -181,7 +186,7 @@ const permissionsMutation = useMutation({
   onError: (err: unknown) => {
     toast.add({
       title: 'No se guardaron los permisos',
-      description: normalizeApiError(err, 'Intenta de nuevo en un momento.').message,
+      description: roleActionError(err, 'Intenta de nuevo en un momento.'),
       color: 'error',
     })
   },
@@ -200,29 +205,53 @@ const canUpdateRole = computed(() => authStore.userCan('update', 'Role'))
 const canDeleteRole = computed(() => authStore.userCan('delete', 'Role'))
 // «Ver roles» promises the permissions too (ROLES-10): read-only editor.
 const canReadRole = computed(() => authStore.userCan('read', 'Role'))
+
+// Handoff 51 §4e: editing, renaming or deleting a role that holds a permission you
+// lack answers 403 INSUFFICIENT_RANK; granting one you lack too. Inferred only when
+// both your codes and the role's codes are known.
+const ROLE_ABOVE_YOU =
+  'Este rol tiene permisos que tú no tienes, así que no puedes cambiarlo ni eliminarlo.'
+const actor = computed(() => readActorPermissions(authStore))
+/** Codes the editor may grant; `null` = no limit (super admin or unknown). */
+const heldPermissionCodes = computed(() =>
+  actor.value.isSuperAdmin || !actor.value.codes ? null : [...actor.value.codes],
+)
+function isRoleAboveYou(role: RoleTableRow | null) {
+  return !!role?.permissionCodes && !canGrantAll(role.permissionCodes, actor.value)
+}
+const permissionsLockedReason = computed(() =>
+  permissionsReadonly.value && isRoleAboveYou(selectedRole.value) ? ROLE_ABOVE_YOU : '',
+)
+const canChangeRole = (role: RoleTableRow) => canUpdateRole.value && !isRoleAboveYou(role)
+
+function openRow(role: RoleTableRow) {
+  if (canChangeRole(role)) openEdit(role)
+  else viewPermissions(role)
+}
+
 function openEdit(role: RoleTableRow) {
-  if (!canUpdateRole.value) return
+  if (!canChangeRole(role)) return
   selectedRole.value = role
   editError.value = noError()
   isEditOpen.value = true
 }
 
 function openPermissions(role: RoleTableRow) {
-  if (!canUpdateRole.value) return
+  if (!canChangeRole(role)) return
   selectedRole.value = role
   permissionsReadonly.value = false
   isPermissionsOpen.value = true
 }
 
 function viewPermissions(role: RoleTableRow) {
-  if (!canReadRole.value) return
+  if (!canReadRole.value && !canUpdateRole.value) return
   selectedRole.value = role
   permissionsReadonly.value = true
   isPermissionsOpen.value = true
 }
 
 async function handleDelete(role: RoleTableRow) {
-  if (!canDeleteRole.value) return
+  if (!canDeleteRole.value || isRoleAboveYou(role)) return
 
   if (role.isSystem) {
     window.alert('No se puede eliminar un rol del sistema.')
@@ -237,17 +266,19 @@ async function handleDelete(role: RoleTableRow) {
 // Defensive UX: the destructive entry is hidden for system roles. The
 // window.alert block in handleDelete stays as the last line of defense, but
 // the menu no longer advertises an action the user can never perform.
+// A role above you (handoff 51 §4e) only offers «Ver permisos».
 function actionsFor(role: RoleTableRow): RowAction[] {
+  const above = isRoleAboveYou(role)
   return [
-    ...(canUpdateRole.value
+    ...(canUpdateRole.value && !above
       ? [
           { key: 'edit', label: 'Editar', icon: 'i-lucide-pencil' },
           { key: 'permissions', label: 'Permisos', icon: 'i-lucide-shield-check' },
         ]
-      : canReadRole.value
+      : canReadRole.value || canUpdateRole.value
         ? [{ key: 'view-permissions', label: 'Ver permisos', icon: 'i-lucide-shield' }]
         : []),
-    ...(canDeleteRole.value && !role.isSystem
+    ...(canDeleteRole.value && !role.isSystem && !above
       ? [{ key: 'delete', label: 'Eliminar…', icon: 'i-lucide-trash-2', destructive: true }]
       : []),
   ]
@@ -261,7 +292,7 @@ function handleRowAction(key: string, role: RoleTableRow) {
 }
 
 const rowOpen = computed(() =>
-  canUpdateRole.value ? openEdit : canReadRole.value ? viewPermissions : undefined,
+  canUpdateRole.value ? openRow : canReadRole.value ? viewPermissions : undefined,
 )
 
 const searchTerm = computed(() => globalFilter.value.trim())
@@ -303,6 +334,8 @@ function clearFilters() {
       :role="selectedRole"
       :loading="isSubmitting"
       :readonly="permissionsReadonly"
+      :held-permission-codes="heldPermissionCodes"
+      :locked-reason="permissionsLockedReason"
       @save="permissionsMutation.mutate"
     />
 
@@ -390,7 +423,7 @@ function clearFilters() {
               type="button"
               class="hf-row-primary text-left"
               data-testid="role-name"
-              @click="openEdit(row.original)"
+              @click="openRow(row.original)"
             >
               {{ row.original.name }}
             </button>
@@ -450,7 +483,7 @@ function clearFilters() {
               :openable="canUpdateRole || canReadRole"
               portal-class="roles-list-portal"
               test-id="role-card"
-              @open="(role) => (canUpdateRole ? openEdit(role) : viewPermissions(role))"
+              @open="(role) => (canUpdateRole ? openRow(role) : viewPermissions(role))"
               @action="handleRowAction"
             >
               <template v-if="row.description" #secondary>{{ row.description }}</template>

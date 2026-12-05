@@ -164,3 +164,43 @@ describe('RolePermissionsSlideover', () => {
     expect(wrapper.findAll('[role="option"]')[1]!.attributes('aria-selected')).toBe('false')
   })
 })
+
+// Handoff 51 §4e: granting a permission you do not hold answers 403 INSUFFICIENT_RANK.
+describe('RolePermissionsSlideover — permissions you do not hold', () => {
+  const held = ['read:Product', 'create:Product', 'read:Customer', 'create:Customer']
+
+  it('disables them with «No puedes otorgar permisos que tú no tienes»', async () => {
+    const wrapper = await mountOpen({ heldPermissionCodes: held })
+    await subjectHead(wrapper, 'Productos').trigger('click')
+
+    const options = wrapper.findAll('[role="option"]')
+    expect(options.map((o) => o.attributes('aria-disabled'))).toEqual([undefined, undefined, 'true'])
+    expect(options[2]!.text()).toContain('No puedes otorgar permisos que tú no tienes')
+    await options[2]!.trigger('click')
+    expect(wrapper.findAll('[role="option"]')[2]!.attributes('aria-selected')).toBe('false')
+    expect(wrapper.get('[data-testid="roles-perm-grant-hint"]').text()).toContain(
+      'No puedes otorgar permisos que tú no tienes',
+    )
+  })
+
+  it('«Seleccionar todo» only selects what you hold', async () => {
+    const wrapper = await mountOpen({ heldPermissionCodes: held })
+    await wrapper.findAll('button').find((b) => b.text() === 'Seleccionar todo')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === 'Guardar permisos')!.trigger('click')
+
+    const [[payload]] = wrapper.emitted('save') as [[{ permissionIds: string[] }]]
+    expect([...payload.permissionIds].sort()).toEqual(['c-create', 'c-read', 'p-create', 'p-read'])
+  })
+
+  it('limits nothing without held codes (super admin or unknown)', async () => {
+    const wrapper = await mountOpen({ heldPermissionCodes: null })
+    await subjectHead(wrapper, 'Productos').trigger('click')
+    expect(wrapper.findAll('[role="option"]').some((o) => o.attributes('aria-disabled') === 'true')).toBe(false)
+    expect(wrapper.find('[data-testid="roles-perm-grant-hint"]').exists()).toBe(false)
+  })
+
+  it('explains why a role is read-only when it has permissions you lack', async () => {
+    const wrapper = await mountOpen({ readonly: true, lockedReason: 'Este rol tiene permisos que tú no tienes.' })
+    expect(wrapper.get('[data-testid="roles-perm-locked"]').text()).toBe('Este rol tiene permisos que tú no tienes.')
+  })
+})

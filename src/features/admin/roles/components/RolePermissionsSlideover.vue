@@ -14,6 +14,7 @@ import {
   HfSelectableRows,
   type HfSelectableRowItem,
 } from '@/core/shared/components/selection'
+import { GRANT_FORBIDDEN } from '../../shared/utils/rank.utils'
 import '../styles/roles-visual.css'
 
 const props = withDefaults(
@@ -22,11 +23,20 @@ const props = withDefaults(
     loading?: boolean
     /** «Ver roles» without «Editar roles»: see the permissions, change nothing (ROLES-10). */
     readonly?: boolean
+    /**
+     * Handoff 51 §4e: `action:Subject` codes the current user holds. Others cannot be
+     * granted (403 INSUFFICIENT_RANK). `null` = no limit (super admin, or unknown).
+     */
+    heldPermissionCodes?: readonly string[] | null
+    /** Why the role is read-only for you (it has permissions you lack). */
+    lockedReason?: string
   }>(),
   {
     role: null,
     loading: false,
     readonly: false,
+    heldPermissionCodes: null,
+    lockedReason: '',
   },
 )
 
@@ -97,6 +107,42 @@ watch(
   },
 )
 
+const heldSet = computed(() =>
+  props.heldPermissionCodes ? new Set(props.heldPermissionCodes) : null,
+)
+function canGrant(subject: string, action: string) {
+  return !heldSet.value || heldSet.value.has(`${action}:${subject}`)
+}
+const permissionIdToCode = computed(() => {
+  const map = new Map<string, string>()
+  for (const [subject, permissions] of Object.entries(groupedPermissions.value)) {
+    for (const permission of permissions) map.set(permission.id, `${permission.action}:${subject}`)
+  }
+  return map
+})
+/** Some listed permission cannot be granted by you: say why once, above the list. */
+const hasUngrantable = computed(
+  () =>
+    !props.readonly &&
+    !!heldSet.value &&
+    [...permissionIdToCode.value.values()].some((code) => !heldSet.value!.has(code)),
+)
+
+/** «Seleccionar todo» adds only what you can grant; nothing already selected is dropped. */
+function selectAllGrantable() {
+  if (props.readonly) return
+  const before = new Set(selectedPermissionIds.value)
+  selectAll()
+  const held = heldSet.value
+  if (!held) return
+  setSelectedPermissions(
+    [...selectedPermissionIds.value].filter((id) => {
+      const code = permissionIdToCode.value.get(id)
+      return before.has(id) || (code !== undefined && held.has(code))
+    }),
+  )
+}
+
 function handleSave() {
   if (!props.role || props.readonly) return
   emit('save', {
@@ -116,11 +162,17 @@ function getCode(subject: string, action: string) {
 type SubjectPermissions = readonly { id: string; action: string }[]
 
 function toRows(subject: string, permissions: SubjectPermissions): HfSelectableRowItem[] {
-  return permissions.map((permission) => ({
-    value: permission.id,
-    label: getPermissionLabel(subject, permission.action),
-    description: getPermissionDescriptionOrFallback(subject, permission.action),
-  }))
+  return permissions.map((permission) => {
+    const grantable = canGrant(subject, permission.action) || isPermissionSelected(permission.id)
+    return {
+      value: permission.id,
+      label: getPermissionLabel(subject, permission.action),
+      description: grantable
+        ? getPermissionDescriptionOrFallback(subject, permission.action)
+        : GRANT_FORBIDDEN,
+      ...(grantable ? {} : { disabled: true }),
+    }
+  })
 }
 
 function permissionAction(permissions: SubjectPermissions, id: string) {
@@ -156,6 +208,10 @@ function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
   >
     <template #body>
       <div class="roles-perm">
+        <p v-if="readonly && lockedReason" role="status" class="roles-perm-empty" data-testid="roles-perm-locked">{{ lockedReason }}</p>
+        <p v-if="hasUngrantable" class="roles-perm-empty" data-testid="roles-perm-grant-hint">
+          {{ GRANT_FORBIDDEN }}: aparecen desactivados.
+        </p>
         <UInput
           v-model="search"
           icon="i-lucide-search"
@@ -179,7 +235,7 @@ function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
             color="neutral"
             variant="outline"
             size="sm"
-            @click="selectAll"
+            @click="selectAllGrantable"
           />
           <UButton
             v-if="!readonly"

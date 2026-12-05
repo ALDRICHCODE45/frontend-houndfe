@@ -10,6 +10,7 @@ import type {
   EligibleUsersList,
   GetEligibleUsersParams,
 } from '../interfaces/eligible-user.types'
+import { adminRankCopy } from '../../../shared/utils/rank.utils'
 
 type MembershipApiRow = MembershipResponse & {
   user?: {
@@ -41,7 +42,9 @@ export function mapMembershipError(codeOrMessage: string): string {
   }
 
   const normalizedCode = codeOrMessage.toUpperCase()
-  return MEMBERSHIP_ERROR_MAP[normalizedCode] ?? FALLBACK_ERROR_MESSAGE
+  return (
+    MEMBERSHIP_ERROR_MAP[normalizedCode] ?? adminRankCopy(normalizedCode) ?? FALLBACK_ERROR_MESSAGE
+  )
 }
 
 const ELIGIBLE_USERS_ERROR_MAP: Record<string, string> = {

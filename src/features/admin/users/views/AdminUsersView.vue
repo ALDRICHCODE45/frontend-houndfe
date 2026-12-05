@@ -22,7 +22,12 @@ import { noMatchTitleFor } from '../../shared/utils/list-state.utils'
 import SellerSalesReportDrawer from '../seller-report/components/SellerSalesReportDrawer.vue'
 import type { CreateUserFormValues } from '../composables/useUserForm'
 import { CREATE_EMAIL_TAKEN, isEmailTaken, userSaveError } from '../utils/user-feedback.utils'
-import { normalizeApiError } from '@/core/shared/utils/error.utils'
+import { useAdminRolesQuery } from '../composables/useAdminRolesQuery'
+import {
+  RANK_LOCKED,
+  canManageAccount,
+  readActorPermissions,
+} from '../../shared/utils/rank.utils'
 import '../styles/users-visual.css'
 
 // Nuxt UI auto-imports `useToast`.
@@ -260,7 +265,8 @@ function handleEdit(payload: UpdateUserRequest, session: number) {
     detailLoading.value ||
     !detail ||
     detail.user.id !== selectedUser.value?.id ||
-    editMutation.isPending.value
+    editMutation.isPending.value ||
+    isRankLocked(selectedUser.value)
   )
     return
   const parsed = editUserSchema.safeParse(payload)
@@ -295,7 +301,7 @@ const deleteMutation = useMutation({
   onError: (error) => {
     toast.add({
       title: 'No se pudo desactivar al usuario',
-      description: normalizeApiError(error, 'Intenta de nuevo en un momento.').message,
+      description: userSaveError(error, 'Intenta de nuevo en un momento.'),
       color: 'error',
     })
   },
@@ -317,24 +323,32 @@ const reactivateMutation = useMutation({
   },
 })
 
-// ADMIN-SISTEMA-03: PATCH password revokes the user's sessions; the value is never kept here.
-const passwordMutation = useMutation({
-  mutationFn: ({ user, password }: { user: UserTableRow; password: string }) =>
-    usersApi.update(user.id, { name: user.name, password }),
-  onSuccess: (_result, { user }) => {
-    if (passwordTarget.value?.id === user.id) closePassword()
-    toast.add({
-      title: 'Contraseña cambiada',
-      description: `Se cerraron las sesiones abiertas de ${user.name}.`,
-      color: 'success',
-    })
-  },
-  onError: (error, { user }) => {
-    if (passwordTarget.value?.id === user.id) {
-      passwordError.value = userSaveError(error, 'No se pudo cambiar la contraseña.')
-    }
-  },
-})
+// ADMIN-SISTEMA-03: PATCH password revokes the user's sessions. A plain awaited call, not
+// a TanStack mutation: the mutation cache would keep the password in its variables and in
+// the AxiosError (config.data) for minutes. Only the Spanish message of a failure is kept.
+const passwordPending = ref(false)
+async function changePassword(user: UserTableRow, password: string) {
+  passwordPending.value = true
+  let failure: string | null = null
+  try {
+    await usersApi.update(user.id, { name: user.name, password })
+  } catch (error) {
+    failure = userSaveError(error, 'No se pudo cambiar la contraseña.')
+  } finally {
+    passwordPending.value = false
+  }
+  if (disposed) return
+  if (failure !== null) {
+    if (passwordTarget.value?.id === user.id) passwordError.value = failure
+    return
+  }
+  if (passwordTarget.value?.id === user.id) closePassword()
+  toast.add({
+    title: 'Contraseña cambiada',
+    description: `Se cerraron las sesiones abiertas de ${user.name}.`,
+    color: 'success',
+  })
+}
 
 const isSubmitting = computed(
   () =>
@@ -351,6 +365,27 @@ const canReactivateUser = computed(() => canUpdateUser.value && canDeleteUser.va
 function isSelf(user?: UserTableRow) {
   return !!user && !!authStore.user?.id && authStore.user.id === user.id
 }
+
+// Handoff 51 §4e strict rank: another person's account can only be changed when their
+// permissions here are a strict subset of yours. Inferred from the role catalog; when a
+// role (or your own permissions) is unknown nothing is hidden and the server decides.
+const { rolePermissionCodes } = useAdminRolesQuery(() => authStore.currentTenantId)
+function targetPermissionCodes(user: UserTableRow): string[] | null {
+  const catalog = rolePermissionCodes.value
+  const codes: string[] = []
+  for (const role of user.roles) {
+    const roleCodes = catalog?.get(role.id)
+    if (!roleCodes) return null
+    codes.push(...roleCodes)
+  }
+  return codes
+}
+/** True only when the server will surely answer 403 INSUFFICIENT_RANK. */
+function isRankLocked(user?: UserTableRow | null) {
+  if (!user || isSelf(user)) return false
+  return canManageAccount(targetPermissionCodes(user), readActorPermissions(authStore)) === false
+}
+const editLockedReason = computed(() => (isRankLocked(selectedUser.value) ? RANK_LOCKED : ''))
 
 /**
  * The seller report is a read-only cross-domain view: it needs the user's own
@@ -427,7 +462,7 @@ function closeReport() {
 }
 
 async function handleDelete(user: UserTableRow) {
-  if (!canDeleteUser.value || !user.isActive || isSelf(user)) return
+  if (!canDeleteUser.value || !user.isActive || isSelf(user) || isRankLocked(user)) return
   openConfirm(
     {
       title: 'Desactivar usuario',
@@ -442,7 +477,7 @@ async function handleDelete(user: UserTableRow) {
 }
 
 function handleReactivate(user: UserTableRow) {
-  if (!canReactivateUser.value || user.isActive) return
+  if (!canReactivateUser.value || user.isActive || isRankLocked(user)) return
   openConfirm(
     {
       title: 'Reactivar usuario',
@@ -457,7 +492,7 @@ function handleReactivate(user: UserTableRow) {
 }
 
 function openPassword(user: UserTableRow) {
-  if (!canUpdateUser.value || isSelf(user)) return
+  if (!canUpdateUser.value || isSelf(user) || isRankLocked(user)) return
   passwordError.value = ''
   passwordTarget.value = user
   isPasswordOpen.value = true
@@ -471,9 +506,9 @@ function closePassword() {
 
 function submitPassword(password: string) {
   const user = passwordTarget.value
-  if (!user || !canUpdateUser.value || passwordMutation.isPending.value) return
+  if (!user || !canUpdateUser.value || passwordPending.value) return
   passwordError.value = ''
-  passwordMutation.mutate({ user, password })
+  void changePassword(user, password)
 }
 
 // Opening the row already edits, so a menu whose only item would be "Editar"
@@ -481,19 +516,21 @@ function submitPassword(password: string) {
 // deactivates (never deletes), so the action says «Desactivar…»; an inactive
 // user gets «Reactivar» instead (ADMIN-SISTEMA-03). Your own account offers
 // neither deactivation nor «Cambiar contraseña…» (that one is in «Mi perfil»).
+// Someone with the same or more permissions offers none of the three (handoff 51 §4e).
 function actionsFor(user?: UserTableRow): RowAction[] {
   const self = isSelf(user)
+  const locked = isRankLocked(user)
   const extras: RowAction[] = [
-    ...(canUpdateUser.value && user && !self
+    ...(canUpdateUser.value && user && !self && !locked
       ? [{ key: 'password', label: 'Cambiar contraseña…', icon: 'i-lucide-key-round' }]
       : []),
     ...(canReadSalesReport.value
       ? [{ key: 'report', label: 'Ver reporte de ventas', icon: 'i-lucide-chart-no-axes-column' }]
       : []),
-    ...(canReactivateUser.value && user?.isActive === false
+    ...(canReactivateUser.value && user?.isActive === false && !locked
       ? [{ key: 'reactivate', label: 'Reactivar', icon: 'i-lucide-user-check' }]
       : []),
-    ...(canDeleteUser.value && user?.isActive !== false && !self
+    ...(canDeleteUser.value && user?.isActive !== false && !self && !locked
       ? [{ key: 'delete', label: 'Desactivar…', icon: 'i-lucide-user-x', destructive: true }]
       : []),
   ]
@@ -542,7 +579,7 @@ function clearFilters() {
     <UserPasswordModal
       :open="isPasswordOpen"
       :user-name="passwordTarget?.name ?? ''"
-      :loading="passwordMutation.isPending.value"
+      :loading="passwordPending"
       :error-message="passwordError"
       @update:open="(value: boolean) => (value ? (isPasswordOpen = true) : closePassword())"
       @submit="submitPassword"
@@ -560,6 +597,7 @@ function clearFilters() {
       :error-message="editError"
       :session="editSession"
       :loading="isSubmitting"
+      :locked-reason="editLockedReason"
       @edit="handleEdit"
       @retry="loadEditDetail"
     />
