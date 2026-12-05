@@ -151,6 +151,8 @@ export function paginatePaymentMethods(
  *   GET    /admin/payment-methods/:id    getById
  *   PATCH  /admin/payment-methods/:id    update (partial)
  *   DELETE /admin/payment-methods/:id    remove (logical isActive=false)
+ *   DELETE /admin/payment-methods/:id/permanent  removePermanently (hard delete,
+ *          only when never used; 409 PAYMENT_METHOD_IN_USE otherwise — handoff 58)
  *
  * `tenantId` is NEVER forwarded (REQ-PM-002 + REO-PD-NOTE-001). `isActive`
  * is forwarded on update (REQ-PM-003 REVERSAL pin) but NEVER on create
@@ -224,5 +226,14 @@ export const paymentMethodsApi = {
   /** Logical DELETE: backend sets `isActive=false` and returns 204. Idempotent. */
   async remove(id: string): Promise<void> {
     await http.delete(`/admin/payment-methods/${id}`)
+  },
+
+  /**
+   * Hard DELETE (ADMIN-SISTEMA-17): 204 when the method was never used,
+   * `409 PAYMENT_METHOD_IN_USE` when it has payments, `404` when it no longer
+   * exists. Permission `delete:PaymentMethod`. Errors propagate to the caller.
+   */
+  async removePermanently(id: string): Promise<void> {
+    await http.delete(`/admin/payment-methods/${id}/permanent`)
   },
 }

@@ -38,22 +38,36 @@ export interface PaymentMethodRowActionContext {
 }
 
 /**
- * buildPaymentMethodRowActions — Build the ⋮ menu items per the gate contract:
+ * buildPaymentMethodPermanentDeleteDescription — ConfirmModal copy for
+ * «Eliminar definitivamente…» (ADMIN-SISTEMA-17). States it cannot be undone
+ * and that a method already used in sales can only be deactivated.
+ */
+export function buildPaymentMethodPermanentDeleteDescription(row: PaymentMethodTableRow): string {
+  return `Se eliminará «${row.name}» de la lista y esta acción no se puede deshacer. Si el método ya se usó en ventas no se podrá eliminar; en ese caso desactívalo.`
+}
+
+/**
+ * buildPaymentMethodRowActions — Build the ⋮ menu items per the gate contract
+ * (all destructive entries require `delete:PaymentMethod`):
  *
- *   - `canUpdate` only          → [ ]  (opening the row already edits; a menu of
- *                                      only "Editar" would repeat the row click)
- *   - `canDelete` only          → [ Desactivar… (destructive) ]
- *   - both                      → [ Editar, Desactivar… (destructive, last) ]
- *   - neither                   → [ ]  (no ⋮)
+ *   - `canUpdate` only → [ ] (opening the row already edits)
+ *   - `canDelete`      → [ Desactivar… (active rows only), Eliminar definitivamente… ]
+ *   - both             → [ Editar, …the `canDelete` entries ]
+ *   - neither          → [ ] (no ⋮)
  *
- * Per REQ-PM-005: the menu MUST NOT offer a "Reactivar" entry (reactivation
- * happens via the edit slideover's `isActive` toggle). The menu MUST NOT
- * offer "Eliminar definitivamente" — hard delete is not supported (REQ-PM-005).
+ * «Desactivar…» is the logical DELETE; an inactive method does not get it
+ * again (ADMIN-SISTEMA-07) — it is reactivated from «Editar» → Estado
+ * (REQ-PM-005, no «Reactivar» entry). «Eliminar definitivamente…» is the hard
+ * delete (handoff 58), offered for active and inactive rows; the backend
+ * refuses it with 409 when the method was already used.
  */
 export function buildPaymentMethodRowActions(ctx: PaymentMethodRowActionContext): RowAction[] {
-  if (!ctx.canDelete || ctx.isActive === false) return []
+  if (!ctx.canDelete) return []
   return [
     ...(ctx.canUpdate ? [{ key: 'edit', label: 'Editar', icon: 'i-lucide-pencil' }] : []),
-    { key: 'delete', label: 'Desactivar…', icon: 'i-lucide-power', destructive: true },
+    ...(ctx.isActive === false
+      ? []
+      : [{ key: 'delete', label: 'Desactivar…', icon: 'i-lucide-power', destructive: true }]),
+    { key: 'permanent-delete', label: 'Eliminar definitivamente…', icon: 'i-lucide-trash-2', destructive: true },
   ]
 }

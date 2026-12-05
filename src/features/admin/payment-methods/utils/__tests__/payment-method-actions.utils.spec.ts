@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import type { PaymentMethodResponse, PaymentMethodTableRow } from '../../interfaces/payment-method.types'
 import {
   buildPaymentMethodDeactivateDescription,
+  buildPaymentMethodPermanentDeleteDescription,
   buildPaymentMethodRowActions,
 } from '../payment-method-actions.utils'
 
@@ -39,56 +40,51 @@ describe('buildPaymentMethodDeactivateDescription (sdd custom-payment-methods S3
   })
 })
 
-describe('buildPaymentMethodRowActions (sdd custom-payment-methods S3A, REQ-PM-005/006)', () => {
+describe('buildPaymentMethodRowActions (REQ-PM-005/006, ADMIN-SISTEMA-07/-17)', () => {
   const labels = (ctx: Parameters<typeof buildPaymentMethodRowActions>[0]) =>
     buildPaymentMethodRowActions(ctx).map((action) => action.label)
 
   it('returns no actions when canUpdate=true and canDelete=false: "Editar" alone would repeat the row click', () => {
     expect(buildPaymentMethodRowActions({ canUpdate: true, canDelete: false })).toEqual([])
-  })
-
-  it('returns only the destructive entry when canUpdate=false and canDelete=true', () => {
-    const actions = buildPaymentMethodRowActions({ canUpdate: false, canDelete: true })
-    expect(actions).toHaveLength(1)
-    expect(actions[0]).toMatchObject({ key: 'delete', label: 'Desactivar…', destructive: true })
-  })
-
-  it('returns Editar first and Desactivar… last when both permissions are held', () => {
-    const actions = buildPaymentMethodRowActions({ canUpdate: true, canDelete: true })
-    expect(actions.map((action) => action.label)).toEqual(['Editar', 'Desactivar…'])
-    expect(actions[1]!.destructive).toBe(true)
+    expect(buildPaymentMethodRowActions({ canUpdate: true, canDelete: false, isActive: false })).toEqual([])
   })
 
   it('returns an empty array when neither permission is held (no ⋮)', () => {
     expect(buildPaymentMethodRowActions({ canUpdate: false, canDelete: false })).toEqual([])
   })
 
-  // REQ-PM-005 — reactivation lives in the edit slideover's isActive toggle,
-  // NOT as a separate menu entry. The menu MUST NOT offer "Reactivar".
+  it('lists Editar, Desactivar… and Eliminar definitivamente… (last) for an active method with both permissions', () => {
+    const actions = buildPaymentMethodRowActions({ canUpdate: true, canDelete: true, isActive: true })
+    expect(actions.map((action) => action.key)).toEqual(['edit', 'delete', 'permanent-delete'])
+    expect(actions.map((action) => action.label)).toEqual(['Editar', 'Desactivar…', 'Eliminar definitivamente…'])
+    expect(actions[1]!.destructive).toBe(true)
+    expect(actions[2]!.destructive).toBe(true)
+  })
+
+  it('lists Desactivar… and Eliminar definitivamente… without update permission', () => {
+    expect(labels({ canUpdate: false, canDelete: true })).toEqual(['Desactivar…', 'Eliminar definitivamente…'])
+  })
+
+  it('drops Desactivar… but keeps Eliminar definitivamente… for an inactive method', () => {
+    expect(labels({ canUpdate: true, canDelete: true, isActive: false })).toEqual([
+      'Editar',
+      'Eliminar definitivamente…',
+    ])
+    expect(labels({ canUpdate: false, canDelete: true, isActive: false })).toEqual(['Eliminar definitivamente…'])
+  })
+
+  // REQ-PM-005 — reactivation lives in the edit slideover's isActive toggle.
   it('does NOT offer a "Reactivar" entry (REQ-PM-005)', () => {
-    const flat = labels({ canUpdate: true, canDelete: true })
+    const flat = labels({ canUpdate: true, canDelete: true, isActive: false })
     expect(flat).not.toContain('Reactivar')
     expect(flat).not.toContain('Activar')
   })
-
-  // REQ-PM-005 — hard delete is not supported, the menu MUST NOT offer it.
-  it('does NOT offer an "Eliminar definitivamente" / hard-delete entry (REQ-PM-005)', () => {
-    const flat = labels({ canUpdate: true, canDelete: true })
-    expect(flat).not.toContain('Eliminar definitivamente')
-    expect(flat).not.toContain('Eliminar')
-  })
 })
 
-// ADMIN-SISTEMA-07: an inactive method is not offered «Desactivar…» again
-// (it is reactivated from «Editar» → Estado).
-describe('buildPaymentMethodRowActions — inactive method', () => {
-  it('drops Desactivar… for an inactive method', () => {
-    expect(buildPaymentMethodRowActions({ canUpdate: true, canDelete: true, isActive: false })).toEqual([])
-  })
-
-  it('keeps Desactivar… for an active method', () => {
-    expect(
-      buildPaymentMethodRowActions({ canUpdate: true, canDelete: true, isActive: true }).map((a) => a.label),
-    ).toEqual(['Editar', 'Desactivar…'])
+describe('buildPaymentMethodPermanentDeleteDescription (ADMIN-SISTEMA-17)', () => {
+  it('names the method and warns it cannot be undone', () => {
+    const desc = buildPaymentMethodPermanentDeleteDescription(makeRow({ name: 'Prueba' }))
+    expect(desc).toContain('«Prueba»')
+    expect(desc).toContain('no se puede deshacer')
   })
 })

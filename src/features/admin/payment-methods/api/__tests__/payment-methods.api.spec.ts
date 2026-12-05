@@ -234,6 +234,34 @@ describe('paymentMethodsApi (sdd custom-payment-methods S2A, REQ-PM-001/002/003/
       expect(http.delete).toHaveBeenCalledWith('/admin/payment-methods/pm-1')
     })
   })
+
+  // ADMIN-SISTEMA-17 (handoff 58): hard delete of a never-used method.
+  describe('removePermanently()', () => {
+    it('DELETEs /admin/payment-methods/:id/permanent', async () => {
+      vi.mocked(http.delete).mockResolvedValue({})
+
+      await paymentMethodsApi.removePermanently('pm-1')
+
+      expect(http.delete).toHaveBeenCalledWith('/admin/payment-methods/pm-1/permanent')
+    })
+
+    it('propagates the 409 error to the caller', async () => {
+      const err = { response: { status: 409, data: { error: 'PAYMENT_METHOD_IN_USE' } } }
+      vi.mocked(http.delete).mockRejectedValue(err)
+
+      await expect(paymentMethodsApi.removePermanently('pm-1')).rejects.toBe(err)
+    })
+  })
+
+  describe('create() with D31 categories', () => {
+    it('sends category voucher on the wire', async () => {
+      vi.mocked(http.post).mockResolvedValue({ data: makeRow({ category: 'voucher' }) })
+
+      await paymentMethodsApi.create({ name: 'Vales', category: 'voucher' })
+
+      expect(http.post).toHaveBeenCalledWith('/admin/payment-methods', { name: 'Vales', category: 'voucher' })
+    })
+  })
 })
 
 describe('applyLocalPaymentMethodFilters (sdd custom-payment-methods S2A, REQ-PM-001)', () => {

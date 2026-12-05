@@ -206,15 +206,20 @@ describe('AdminPaymentMethodsView states — row menu', () => {
     return Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent?.trim())
   }
 
-  it('lists Editar and Desactivar… last when both are allowed', async () => {
+  it('lists Editar, Desactivar… and Eliminar definitivamente… last when both are allowed', async () => {
     tableState.data.value = [makeRow()]
-    expect(await openMenu(mountView())).toEqual(['Editar', 'Desactivar…'])
+    expect(await openMenu(mountView())).toEqual(['Editar', 'Desactivar…', 'Eliminar definitivamente…'])
   })
 
-  it('lists only Desactivar… when update is denied', async () => {
+  it('lists Desactivar… and Eliminar definitivamente… when update is denied', async () => {
     allow('delete')
     tableState.data.value = [makeRow()]
-    expect(await openMenu(mountView())).toEqual(['Desactivar…'])
+    expect(await openMenu(mountView())).toEqual(['Desactivar…', 'Eliminar definitivamente…'])
+  })
+
+  it('offers Eliminar definitivamente… but not Desactivar… on an inactive method', async () => {
+    tableState.data.value = [makeRow({ isActive: false })]
+    expect(await openMenu(mountView())).toEqual(['Editar', 'Eliminar definitivamente…'])
   })
 
   it('shows no ⋮ when update is the only permission (it would only repeat the row click)', () => {

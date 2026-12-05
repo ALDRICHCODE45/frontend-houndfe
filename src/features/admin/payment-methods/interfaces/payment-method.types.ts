@@ -1,8 +1,8 @@
 import { z } from 'zod'
 import {
-  PAYMENT_METHOD_CATEGORY_VALUES,
-  type PaymentMethodCategory,
-} from '@/core/shared/constants/payment-method-category'
+  ADMIN_PAYMENT_METHOD_CATEGORY_VALUES,
+  type AdminPaymentMethodCategory,
+} from '../constants/payment-method-categories'
 
 /**
  * Domain types + zod schemas for the PaymentMethod admin module
@@ -34,7 +34,8 @@ const NameFieldSchema = z
   .min(1, 'El nombre es obligatorio')
   .max(60, 'El nombre no puede superar 60 caracteres')
 
-const CategoryFieldSchema = z.enum(PAYMENT_METHOD_CATEGORY_VALUES, {
+// D31: the four original categories plus `voucher` («Vales») and `other` («Otro»).
+const CategoryFieldSchema = z.enum(ADMIN_PAYMENT_METHOD_CATEGORY_VALUES, {
   message: 'Selecciona una categoría válida',
 })
 
@@ -73,7 +74,7 @@ export interface PaymentMethodResponse {
   id: string
   tenantId: string
   name: string
-  category: PaymentMethodCategory
+  category: AdminPaymentMethodCategory
   subtitle: string | null
   isActive: boolean
   createdAt: string // ISO 8601
@@ -98,7 +99,7 @@ export type PaymentMethodTableRow = PaymentMethodResponse
  */
 export interface CreatePaymentMethodRequest {
   name: string
-  category: PaymentMethodCategory
+  category: AdminPaymentMethodCategory
   subtitle?: string
 }
 
@@ -113,7 +114,7 @@ export interface CreatePaymentMethodRequest {
  */
 export interface UpdatePaymentMethodRequest {
   name?: string
-  category?: PaymentMethodCategory
+  category?: AdminPaymentMethodCategory
   subtitle?: string
   isActive?: boolean
 }
