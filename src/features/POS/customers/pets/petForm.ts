@@ -36,18 +36,6 @@ export function petSpeciesLabel(pet: Pick<Pet, 'species' | 'speciesOther'>): str
   return pet.species === 'OTHER' ? pet.speciesOther || 'Otra' : PET_SPECIES_LABELS[pet.species]
 }
 
-/**
- * The server's `ageLabel`, except that a YEAR-precision age stays in years (audit CLIENTES-08):
- * «3 años» is stored as January 1, so later in the year the label grows months nobody said
- * («~3 años 11 meses» → «~3 años»). Nothing is computed; only the months part is dropped.
- */
-export function petAgeLabel(pet: Pick<Pet, 'ageLabel' | 'birthDatePrecision'>): string | null {
-  const label = pet.ageLabel
-  if (!label || pet.birthDatePrecision !== 'YEAR') return label
-  const years = /^(~\d+ años?) \d+ mes(?:es)?$/.exec(label)
-  return years ? years[1]! : label
-}
-
 export function petSizeLabel(size: PetSize | null): string | null {
   return size ? PET_SIZE_LABELS[size] : null
 }

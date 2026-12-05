@@ -31,6 +31,9 @@ export interface CustomerBackendResponse {
   activePetsCount?: number
   // Handoff 32 §4: on `GET /customers/:id`, PATCH and POST (always false on POST).
   isTrusted?: boolean
+  // Handoff 49 §1.3: on `GET /customers/:id`, POST/PATCH and archive/restore. ISO instant / user id.
+  archivedAt?: string | null
+  archivedBy?: string | null
   createdAt: string
   updatedAt: string
 }
@@ -50,6 +53,10 @@ export interface CustomerAddressBackendResponse {
   // legacy rows; `mapAddress` normalizes them to `null` on the entity.
   latitude?: number | null
   longitude?: number | null
+  // Handoff 49 §2 (D26): «Referencias», «Teléfono de quien recibe», «Etiqueta» (Casa, Trabajo…).
+  visualReferences?: string | null
+  carrierPhone?: string | null
+  label?: string | null
   createdAt: string
   updatedAt: string
 }
@@ -100,6 +107,13 @@ export interface CustomerDetail extends Customer {
    * (unknown), never «not trusted»: the editor then neither shows nor sends the switch.
    */
   isTrusted?: boolean
+  /**
+   * Handoff 49 §1 (D14): when the customer was archived (hidden from the list and the POS pickers;
+   * sales and debt untouched), `null` while active. `archivedBy` is a user id, never shown as such.
+   * Optional only so hand-built entities stay valid; `mapCustomerDetail` always sets both.
+   */
+  archivedAt?: string | null
+  archivedBy?: string | null
 }
 
 export interface CustomerAddress {
@@ -117,6 +131,10 @@ export interface CustomerAddress {
   // AddressMapPicker can v-model against the entity directly.
   latitude?: number | null
   longitude?: number | null
+  /** Handoff 49 §2 (D26): «Referencias» (≤500), «Teléfono de quien recibe» (≤20), «Etiqueta» (≤100). */
+  visualReferences?: string | null
+  carrierPhone?: string | null
+  label?: string | null
   createdAt: string
   updatedAt: string
 }
@@ -181,6 +199,10 @@ export interface CreateCustomerAddressPayload {
   // Callers must validate the pair; zero and full numeric precision are valid.
   latitude?: number | null
   longitude?: number | null
+  // Handoff 49 §2: trimmed by the server, blank → null. On PATCH absent = unchanged, null = cleared.
+  visualReferences?: string | null
+  carrierPhone?: string | null
+  label?: string | null
 }
 
 export type UpdateCustomerAddressPayload = Partial<CreateCustomerAddressPayload>

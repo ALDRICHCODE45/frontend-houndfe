@@ -33,13 +33,14 @@ const grants = vi.hoisted(() => ({ set: new Set<string>() }))
 vi.mock('@/features/auth/stores/useAuthStore', () => ({
   useAuthStore: () => ({
     currentTenantId: 'tenant-1',
+    user: { id: 'u-me', name: 'Yo', email: 'yo@example.com', isActive: true, createdAt: '' },
     userCan: (action: string, subject: string) => grants.set.has(`${action}:${subject}`),
   }),
 }))
 const ALL = ['read:Customer', 'update:Customer', 'delete:Customer', 'read:Sale', 'update:Sale', 'read:Quotation']
 
 // ── API ───────────────────────────────────────────────────────────────────────
-const api = vi.hoisted(() => ({ getById: vi.fn(), remove: vi.fn(), update: vi.fn() }))
+const api = vi.hoisted(() => ({ getById: vi.fn(), remove: vi.fn(), update: vi.fn(), archive: vi.fn(), restore: vi.fn() }))
 vi.mock('../../api/customer.api', () => ({ customerApi: api }))
 // T5: the KPI strip reads GET /customers/:id/sales-summary; «Cobros y recibos» the payments feed.
 const detailApi = vi.hoisted(() => ({ getSalesSummary: vi.fn(), getPayments: vi.fn(), getReceiptPdf: vi.fn() }))
@@ -288,11 +289,11 @@ describe('CustomerDetailView — header', () => {
     expect(q('[data-testid="customer-detail-collect"]')).toBeNull()
   })
 
-  it('the ⋮ menu has the statement, Editar, WhatsApp and Eliminar… (destructive last)', async () => {
+  it('the ⋮ menu has the statement, Editar, WhatsApp, Archivar and Eliminar… (destructive last)', async () => {
     await mountPage()
     const menu = wrapper!.findComponent({ name: 'RowActionsMenu' })
     const actions = menu.props('actions') as Array<{ key: string; label: string; destructive?: boolean }>
-    expect(actions.map((a) => a.key)).toEqual(['edit', 'whatsapp', 'delete'])
+    expect(actions.map((a) => a.key)).toEqual(['edit', 'whatsapp', 'archive', 'delete'])
     expect(actions[actions.length - 1]?.destructive).toBe(true)
     expect(q('[data-testid="statement-download"]')).not.toBeNull()
   })
@@ -330,9 +331,10 @@ describe('CustomerDetailView — header', () => {
     expect(router.push).toHaveBeenCalledWith({ name: 'pos-customers' })
   })
 
-  // Audit CLIENTES-01 / D14: blocked while the customer owes money.
-  it('with open debt «Eliminar…» says it cannot be deleted and never calls DELETE', async () => {
+  // Audit CLIENTES-01 / D14: blocked while the customer owes money; «Archivar» is offered instead.
+  it('with open debt «Eliminar…» says it cannot be deleted, offers «Archivar» and never calls DELETE', async () => {
     withSales(3_900)
+    api.archive.mockResolvedValue(detail({ archivedAt: '2026-12-05T18:00:00.000Z', archivedBy: 'u-me' }))
     await mountPage()
     wrapper!.findComponent({ name: 'RowActionsMenu' }).vm.$emit('select', 'delete')
     await flushPromises()
@@ -340,6 +342,22 @@ describe('CustomerDetailView — header', () => {
     expect(confirm.props('open')).toBe(true)
     expect(confirm.props('title')).toBe('No se puede eliminar al cliente')
     expect(confirm.props('description')).toContain('$39.00')
+    expect(confirm.props('confirmLabel')).toBe('Archivar')
+    confirm.vm.$emit('confirm')
+    await flushPromises()
+    expect(api.remove).not.toHaveBeenCalled()
+    expect(api.archive).toHaveBeenCalledWith('c-1')
+    expect(router.push).not.toHaveBeenCalled()
+    expect(q('[data-testid="customer-detail-archived"]')).not.toBeNull()
+  })
+
+  it('without update:Customer the debt refusal offers «Cobrar deuda» instead', async () => {
+    grants.set.delete('update:Customer')
+    withSales(3_900)
+    await mountPage()
+    wrapper!.findComponent({ name: 'RowActionsMenu' }).vm.$emit('select', 'delete')
+    await flushPromises()
+    const confirm = wrapper!.findComponent({ name: 'ConfirmModal' })
     expect(confirm.props('confirmLabel')).toBe('Cobrar deuda')
     confirm.vm.$emit('confirm')
     await flushPromises()
@@ -658,5 +676,103 @@ describe('CustomerDetailView — not found and errors', () => {
     retry!.click()
     await flushPromises()
     expect(q('[data-testid="customer-detail-name"]')).not.toBeNull()
+  })
+})
+
+// Audit handoff 49 §1 (D14): an archived customer — banner, «Restaurar», «Archivar» in the menu.
+describe('CustomerDetailView — archived (D14)', () => {
+  const archivedDetail = (archivedBy = 'u-me') =>
+    detail({ archivedAt: '2026-12-05T18:00:00.000Z', archivedBy })
+
+  it('shows a clear «Archivado» banner with the date and who archived it (when it was this user)', async () => {
+    api.getById.mockResolvedValue(archivedDetail())
+    await mountPage()
+    const banner = q('[data-testid="customer-detail-archived"]')!
+    const text = banner.textContent!.replace(/\s+/g, ' ')
+    expect(text).toContain('Archivado')
+    expect(text).toContain('5 dic 2026')
+    expect(text).toContain('por ti')
+    expect(banner.getAttribute('role')).toBe('status')
+  })
+
+  it('never shows the user id of somebody else', async () => {
+    api.getById.mockResolvedValue(archivedDetail('u-other'))
+    await mountPage()
+    const text = q('[data-testid="customer-detail-archived"]')!.textContent!
+    expect(text).not.toContain('u-other')
+    expect(text).not.toContain('por ti')
+  })
+
+  it('«Restaurar» in the banner restores the customer and the banner goes away', async () => {
+    api.getById.mockResolvedValue(archivedDetail())
+    api.restore.mockResolvedValue(detail({ archivedAt: null, archivedBy: null }))
+    await mountPage()
+    q('[data-testid="customer-detail-restore"]')!.click()
+    await flushPromises()
+    expect(api.restore).toHaveBeenCalledWith('c-1')
+    expect(toast.add).toHaveBeenCalledWith(expect.objectContaining({ title: 'Cliente restaurado', color: 'success' }))
+    expect(q('[data-testid="customer-detail-archived"]')).toBeNull()
+  })
+
+  it('without update:Customer the banner has no «Restaurar»', async () => {
+    grants.set.delete('update:Customer')
+    api.getById.mockResolvedValue(archivedDetail())
+    await mountPage()
+    expect(q('[data-testid="customer-detail-archived"]')).not.toBeNull()
+    expect(q('[data-testid="customer-detail-restore"]')).toBeNull()
+  })
+
+  it('the menu offers «Restaurar» for an archived customer', async () => {
+    api.getById.mockResolvedValue(archivedDetail())
+    await mountPage()
+    const keys = () =>
+      (wrapper!.findComponent({ name: 'RowActionsMenu' }).props('actions') as Array<{ key: string }>).map((a) => a.key)
+    expect(keys()).toContain('restore')
+    expect(keys()).not.toContain('archive')
+  })
+
+  it('«Archivar» in the menu archives an active customer and shows the banner', async () => {
+    api.getById.mockResolvedValue(detail())
+    api.archive.mockResolvedValue(archivedDetail())
+    await mountPage()
+    wrapper!.findComponent({ name: 'RowActionsMenu' }).vm.$emit('select', 'archive')
+    await flushPromises()
+    expect(api.archive).toHaveBeenCalledWith('c-1')
+    expect(toast.add).toHaveBeenCalledWith(expect.objectContaining({ title: 'Cliente archivado', color: 'success' }))
+    expect(q('[data-testid="customer-detail-archived"]')).not.toBeNull()
+  })
+
+  it('a server 409 CUSTOMER_HAS_OPEN_DEBT turns the delete into the debt refusal with «Archivar»', async () => {
+    grants.set.delete('read:Sale')
+    api.remove.mockRejectedValue({
+      response: { status: 409, data: { statusCode: 409, error: 'CUSTOMER_HAS_OPEN_DEBT', message: 'x' } },
+    })
+    await mountPage()
+    wrapper!.findComponent({ name: 'RowActionsMenu' }).vm.$emit('select', 'delete')
+    await flushPromises()
+    wrapper!.findComponent({ name: 'ConfirmModal' }).vm.$emit('confirm')
+    await flushPromises()
+    const confirm = wrapper!.findComponent({ name: 'ConfirmModal' })
+    expect(confirm.props('open')).toBe(true)
+    expect(confirm.props('title')).toBe('No se puede eliminar al cliente')
+    expect(confirm.props('confirmLabel')).toBe('Archivar')
+    expect(router.push).not.toHaveBeenCalled()
+  })
+})
+
+// Audit handoff 49 §2 (D26): «Etiqueta», «Referencias» and «Teléfono de quien recibe» are shown.
+describe('CustomerDetailView — address details (D26)', () => {
+  it('«Datos y direcciones» shows the label, the references and the receiver phone of each address', async () => {
+    route.query = { tab: 'datos' }
+    const base = detail().addresses[0]!
+    api.getById.mockResolvedValue(
+      detail({ addresses: [{ ...base, label: 'Casa', visualReferences: 'Portón verde', carrierPhone: '55 1234 9901' }] }),
+    )
+    await mountPage()
+    const item = q('[data-testid="customer-address-a-1"]')!.textContent!.replace(/\s+/g, ' ')
+    expect(item).toContain('Casa')
+    expect(item).toContain('Padre Mier #1450')
+    expect(item).toContain('Referencias: Portón verde')
+    expect(item).toContain('Teléfono de quien recibe: 55 1234 9901')
   })
 })

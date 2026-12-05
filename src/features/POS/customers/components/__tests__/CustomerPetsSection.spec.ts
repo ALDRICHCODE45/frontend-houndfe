@@ -104,6 +104,23 @@ beforeEach(() => {
 })
 
 describe('CustomerPetsSection', () => {
+  // Handoff 49 §4: the server writes a YEAR-precision age in whole years («~3 años», «menos de 1
+  // año»); the list shows `ageLabel` exactly as it comes and never rewrites it.
+  it('shows ageLabel verbatim whatever the precision', async () => {
+    api.list.mockImplementation(async (_c: string, status: string) =>
+      status === 'ARCHIVED'
+        ? []
+        : [
+            makePet({ id: 'p1', birthDatePrecision: 'YEAR', ageLabel: '~3 años 11 meses' }),
+            makePet({ id: 'p3', name: 'Mía', birthDatePrecision: 'YEAR', ageLabel: 'menos de 1 año' }),
+          ],
+    )
+    const wrapper = mountSection()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="pet-row-p1"]').text()).toContain('~3 años 11 meses')
+    expect(wrapper.get('[data-testid="pet-row-p3"]').text()).toContain('menos de 1 año')
+  })
+
   it('lists active pets with species, breed, size, ageLabel as is and highlighted allergies', async () => {
     const wrapper = mountSection()
     await flushPromises()

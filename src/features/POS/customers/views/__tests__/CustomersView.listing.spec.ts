@@ -145,6 +145,7 @@ function row(overrides: Partial<CustomerListingRow> = {}): CustomerListingRow {
     fiscalRegime: '612',
     isTrusted: true,
     createdAt: '2026-03-02T17:04:11.000Z',
+    archivedAt: null,
     primaryAddress: { id: 'a-1', neighborhood: 'Mitras Centro', municipality: 'Monterrey', city: 'Monterrey', state: 'Nuevo León', zipCode: '64460' },
     activePetsCount: 2,
     petSpecies: ['DOG', 'CAT'],
@@ -286,6 +287,28 @@ describe('CustomersView — saved views and totals', () => {
 })
 
 describe('CustomersView — cells', () => {
+  // Audit handoff 49 §1.3 (D14): an archived customer (listed with «Archivados») is marked as such.
+  it('marks an archived row with an «Archivado» badge, on the table and on the phone card', async () => {
+    mockState.data.value = [row({ archivedAt: '2026-12-05T18:00:00.000Z' })]
+    const wrapper = mount(CustomersView)
+    await flushPromises()
+    expect(wrapper.get('[data-testid="customer-archived"]').text()).toBe('Archivado')
+    const columns = wrapper.getComponent({ name: 'AppDataTable' }).props('columns') as Array<{
+      id?: string
+      meta?: { mobile?: Array<{ role: string; value?: (r: CustomerListingRow) => unknown }> }
+    }>
+    const status = columns.find((column) => column.id === 'name')!.meta!.mobile!.find((field) => field.role === 'status')!
+    expect(status.value!(row({ archivedAt: '2026-12-05T18:00:00.000Z' }))).toBe('Archivado')
+    expect(status.value!(row())).toBeNull()
+  })
+
+  it('an active row has no «Archivado» badge', async () => {
+    mockState.data.value = [row()]
+    const wrapper = mount(CustomersView)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="customer-archived"]').exists()).toBe(false)
+  })
+
   it('renders Cliente, Deuda with «Vencida», Vencido desde, Última compra, Total comprado, Mascotas and the list', async () => {
     mockState.data.value = [row()]
     const wrapper = mount(CustomersView)

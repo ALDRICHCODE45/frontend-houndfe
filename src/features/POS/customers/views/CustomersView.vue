@@ -35,6 +35,7 @@ import { formatPetMatchHint, useCustomerColumns } from '../composables/useCustom
 import { mapCustomersSort, useCustomersListing } from '../composables/useCustomersListing'
 import { useCustomersViews } from '../composables/useCustomersViews'
 import { useCustomerEditor } from '../composables/useCustomerEditor'
+import { useCustomerArchive } from '../composables/useCustomerArchive'
 import { useCustomerDelete } from '../composables/useCustomerDelete'
 import { FISCAL_REGIMES } from '../composables/useCustomerForm'
 import { mapCustomerDomainError } from '../utils/customerFormError'
@@ -199,6 +200,8 @@ const CUSTOMER_MOBILE: Record<string, TableMobileField<CustomerListingRow>[]> = 
     { role: 'lead', value: (row) => row.fullName },
     { role: 'primary', value: (row) => row.fullName },
     { role: 'secondary', value: (row) => phoneOf(row) },
+    // Handoff 49 §1.3: only listed with «Archivados».
+    { role: 'status', value: (row) => (row.archivedAt ? 'Archivado' : null), tone: () => 'neutral' },
   ],
   openDebt: [
     { role: 'figure', value: (row) => customerMobileFigure(row), tone: (row) => (debtOf(row) > 0 ? 'warning' : undefined) },
@@ -401,12 +404,19 @@ const formatBulkCount = (value: number) => value.toLocaleString('en-US')
 // customers-module T4: the edit session and the delete flow are shared with the customer page.
 const editor = useCustomerEditor()
 const { isEditOpen, selectedCustomer, selectedCustomerId, formErrors } = editor
-// CLIENTES-01: a customer with debt cannot be deleted; the refusal opens their page («Cobrar todo»).
+// Handoff 49 §1 (D14): «Archivar» / «Restaurar» (update:Customer), in the row menu and in the refusal.
+const customerArchive = useCustomerArchive()
+// CLIENTES-01: a customer with debt cannot be deleted; the refusal offers «Archivar», or without
+// update:Customer opens their page («Cobrar todo»).
 const customerDelete = useCustomerDelete({
   blockedAction: () => ({
     label: 'Ver cliente',
     run: (id) => void router.push({ name: 'pos-customer-detail', params: { id } }),
   }),
+  archive: {
+    canArchive: () => customerArchive.canArchive.value,
+    run: (customer) => customerArchive.archive(customer),
+  },
 })
 const { confirmState } = customerDelete
 const isDeleting = customerDelete.isDeleting
@@ -553,7 +563,8 @@ function handleOpenPets(customer: CustomerListingRow) {
 }
 
 // ── Row actions (⋮ menu in the table, same menu on the mobile card) ──────────
-function actionsFor(): RowAction[] {
+function actionsFor(customer: Pick<CustomerListingRow, 'archivedAt'>): RowAction[] {
+  const archived = !!customer.archivedAt
   return [
     ...(canUpdate.value ? [{ key: 'edit', label: 'Editar', icon: 'i-lucide-pencil' }] : []),
     ...(canReadCustomer.value
@@ -561,6 +572,13 @@ function actionsFor(): RowAction[] {
       : []),
     ...(canReadSales.value
       ? [{ key: 'history', label: 'Ver historial de ventas', icon: 'i-lucide-receipt-text' }]
+      : []),
+    ...(customerArchive.canArchive.value
+      ? [
+          archived
+            ? { key: 'restore', label: 'Restaurar', icon: 'i-lucide-archive-restore' }
+            : { key: 'archive', label: 'Archivar', icon: 'i-lucide-archive' },
+        ]
       : []),
     ...(canDelete.value
       ? [{ key: 'delete', label: 'Eliminar…', icon: 'i-lucide-trash-2', destructive: true }]
@@ -572,6 +590,8 @@ function handleRowAction(key: string, customer: CustomerListingRow) {
   if (key === 'edit') void handleOpenEdit(customer)
   else if (key === 'pets') handleOpenPets(customer)
   else if (key === 'history') openCustomer(customer, 'ventas')
+  else if (key === 'archive') customerArchive.archive(customer)
+  else if (key === 'restore') customerArchive.restore(customer)
   else if (key === 'delete') handleDelete(customer)
 }
 
@@ -884,6 +904,13 @@ function clearFilters() {
                   >
                     {{ row.original.fullName }}
                   </button>
+                  <StatusBadge
+                    v-if="row.original.archivedAt"
+                    data-testid="customer-archived"
+                    tone="neutral"
+                    label="Archivado"
+                    aria-prefix="Cliente:"
+                  />
                   <span
                     v-if="phoneOf(row.original)"
                     class="hf-figure clients-cell-secondary"
@@ -989,7 +1016,7 @@ function clearFilters() {
 
             <template #actions-cell="{ row }">
               <RowActionsMenu
-                :actions="actionsFor()"
+                :actions="actionsFor(row.original)"
                 :row-label="row.original.fullName"
                 portal-class="clients-list-portal"
                 @select="handleRowAction($event, row.original)"

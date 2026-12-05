@@ -483,15 +483,16 @@ describe('CustomersView — permission gating', () => {
     )
 
     expect(none).toHaveLength(0)
-    expect(upd.map((i) => i.label)).toEqual(['Editar'])
+    // update:Customer also archives (handoff 49 §1.2).
+    expect(upd.map((i) => i.label)).toEqual(['Editar', 'Archivar'])
     expect(upd.some((i) => i.destructive)).toBe(false)
     // Delete needs a confirmation, so its label ends in an ellipsis.
     expect(del.map((i) => i.label)).toEqual(['Eliminar…'])
     expect(del[0]?.destructive).toBe(true)
     // read:Sale alone must surface exactly the history action (S4 contract).
     expect(sales.map((i) => i.label)).toEqual(['Ver historial de ventas'])
-    expect(both.map((i) => i.label)).toEqual(['Editar', 'Eliminar…'])
-    expect(both[1]?.destructive).toBe(true)
+    expect(both.map((i) => i.label)).toEqual(['Editar', 'Archivar', 'Eliminar…'])
+    expect(both[2]?.destructive).toBe(true)
   })
 
   it('puts the destructive action last, after edit and history', async () => {
@@ -500,6 +501,7 @@ describe('CustomersView — permission gating', () => {
       'Editar',
       'Mascotas',
       'Ver historial de ventas',
+      'Archivar',
       'Eliminar…',
     ])
     expect(all[all.length - 1]?.destructive).toBe(true)

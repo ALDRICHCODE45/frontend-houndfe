@@ -39,8 +39,14 @@ const hasFiscal = computed(() => [
   props.customer.fiscalZipCode,
   billingAddress.value,
 ].some((value) => !!value?.trim()))
+// Handoff 49 §2 (D26): the label leads the line (formatAddress), references and the receiver phone below.
 const addresses = computed(() =>
-  props.customer.addresses.map((address) => ({ id: address.id, text: formatAddress(address) })),
+  props.customer.addresses.map((address) => ({
+    id: address.id,
+    text: formatAddress(address),
+    references: address.visualReferences?.trim() || null,
+    carrierPhone: address.carrierPhone?.trim() || null,
+  })),
 )
 </script>
 
@@ -89,7 +95,13 @@ const addresses = computed(() =>
         Direcciones <span class="hf-figure text-[13px] font-medium text-[var(--hf-muted)]">{{ addresses.length }}</span>
       </h2>
       <ul v-if="addresses.length" class="customer-list">
-        <li v-for="address in addresses" :key="address.id">{{ address.text }}</li>
+        <li v-for="address in addresses" :key="address.id" :data-testid="`customer-address-${address.id}`">
+          <span>{{ address.text }}</span>
+          <span v-if="address.references" class="block text-[13px] text-[var(--hf-muted)]">Referencias: {{ address.references }}</span>
+          <span v-if="address.carrierPhone" class="block text-[13px] text-[var(--hf-muted)]">
+            Teléfono de quien recibe: <span class="hf-figure">{{ address.carrierPhone }}</span>
+          </span>
+        </li>
       </ul>
       <p v-else class="text-[13px] text-[var(--hf-muted)]">Sin direcciones guardadas.</p>
     </section>

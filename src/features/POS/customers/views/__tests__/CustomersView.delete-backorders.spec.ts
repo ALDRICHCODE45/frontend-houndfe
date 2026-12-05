@@ -5,11 +5,15 @@ import CustomersView from '../CustomersView.vue'
 import type { Customer } from '../../interfaces/customer.types'
 
 // ODD restock-backorder S10 / backend L11: deleting a customer with a WAITING or RESERVED backorder.
-const api = vi.hoisted(() => ({ remove: vi.fn() }))
+const api = vi.hoisted(() => ({ remove: vi.fn(), archive: vi.fn(), restore: vi.fn() }))
 const invalidate = vi.hoisted(() => vi.fn(async () => undefined))
 vi.mock('../../api/customer.api', () => ({ customerApi: api }))
+const grants = vi.hoisted(() => ({ denied: new Set<string>() }))
 vi.mock('@/features/auth/stores/useAuthStore', () => ({
-  useAuthStore: () => ({ currentTenantId: 'tenant-test', userCan: () => true }),
+  useAuthStore: () => ({
+    currentTenantId: 'tenant-test',
+    userCan: (action: string, subject: string) => !grants.denied.has(`${action}:${subject}`),
+  }),
 }))
 // customers-module T6: the filters are URL-synced (useFiltersUrlAdapter reads the route).
 vi.mock('vue-router', async (importOriginal) => ({
@@ -45,7 +49,7 @@ vi.mock('@/core/shared/composables/useServerTable', () => ({
   }),
 }))
 vi.mock('@tanstack/vue-query', () => ({
-  useQueryClient: () => ({ invalidateQueries: invalidate, refetchQueries: async () => undefined }),
+  useQueryClient: () => ({ invalidateQueries: invalidate, refetchQueries: async () => undefined, setQueryData: vi.fn() }),
   useQuery: () => ({ data: ref([]) }),
   useMutation: (options: {
     mutationFn: (variables: unknown) => Promise<unknown>
@@ -107,6 +111,7 @@ async function confirmDelete() {
 describe('CustomersView — delete a customer with active backorders (S10)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    grants.denied.clear()
   })
 
   it('409 CUSTOMER_HAS_ACTIVE_BACKORDERS shows the clear message, not the generic error, and keeps the list', async () => {
@@ -173,7 +178,9 @@ describe('CustomersView — delete is blocked while the customer owes money (CLI
 
   beforeEach(() => {
     vi.clearAllMocks()
+    grants.denied.clear()
     api.remove.mockResolvedValue(undefined)
+    api.archive.mockResolvedValue({ ...customer, archivedAt: '2026-12-05T18:00:00.000Z', archivedBy: 'u-1' })
   })
 
   it('with open debt it explains why, offers no «Eliminar» and never calls DELETE', async () => {
@@ -203,6 +210,119 @@ describe('CustomersView — delete is blocked while the customer owes money (CLI
     expect(view.confirmState.description).toContain('Público en general')
     view.handleConfirm()
     await vi.waitFor(() => expect(api.remove).toHaveBeenCalledWith('cust-1'))
+    wrapper.unmount()
+  })
+})
+
+// Audit handoff 49 §1 (D14): «Archivar» instead of deleting while the customer owes money, the server
+// 409 CUSTOMER_HAS_OPEN_DEBT, and «Archivar» / «Restaurar» in the row menu.
+describe('CustomersView — «Archivar» (D14, handoff 49)', () => {
+  type Row = Customer & { metrics?: { openDebtCents: number }; archivedAt?: string | null }
+  type ArchiveActions = {
+    handleDelete: (customer: Row) => void
+    handleConfirm: () => void
+    actionsFor: (customer: Row) => Array<{ key: string; label: string }>
+    handleRowAction: (key: string, customer: Row) => void
+    confirmState: { open: boolean; title: string; description: string; confirmLabel: string; cancelLabel: string }
+  }
+  const archived = { ...customer, archivedAt: '2026-12-05T18:00:00.000Z', archivedBy: 'u-1' }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    grants.denied.clear()
+    api.remove.mockResolvedValue(undefined)
+    api.archive.mockResolvedValue(archived)
+    api.restore.mockResolvedValue({ ...customer, archivedAt: null, archivedBy: null })
+  })
+
+  it('the debt refusal offers «Archivar», explains it, and archives instead of deleting', async () => {
+    const wrapper = mount(CustomersView, { shallow: true })
+    const view = wrapper.vm as unknown as ArchiveActions
+    view.handleDelete({ ...customer, metrics: { openDebtCents: 3_900 } })
+
+    expect(view.confirmState.confirmLabel).toBe('Archivar')
+    expect(view.confirmState.description).toContain('archivarlo')
+    view.handleConfirm()
+    await vi.waitFor(() => expect(api.archive).toHaveBeenCalledWith('cust-1'))
+    await new Promise((done) => setTimeout(done, 0))
+    expect(api.remove).not.toHaveBeenCalled()
+    expect(toast.add).toHaveBeenCalledWith(expect.objectContaining({ title: 'Cliente archivado', color: 'success' }))
+    expect(invalidate).toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('without update:Customer the refusal keeps «Ver cliente» (no «Archivar»)', () => {
+    grants.denied.add('update:Customer')
+    const wrapper = mount(CustomersView, { shallow: true })
+    const view = wrapper.vm as unknown as ArchiveActions
+    view.handleDelete({ ...customer, metrics: { openDebtCents: 3_900 } })
+    expect(view.confirmState.confirmLabel).toBe('Ver cliente')
+    expect(view.confirmState.description).not.toContain('archivarlo')
+    wrapper.unmount()
+  })
+
+  it('a server 409 CUSTOMER_HAS_OPEN_DEBT (debt unknown here) shows the same refusal, not an error toast', async () => {
+    api.remove.mockRejectedValue(
+      httpError(409, {
+        statusCode: 409,
+        error: 'CUSTOMER_HAS_OPEN_DEBT',
+        message: 'El cliente tiene deuda pendiente; no se puede eliminar. Archívalo en su lugar.',
+        timestamp: '2026-12-05T18:00:00.000Z',
+      }),
+    )
+    const wrapper = mount(CustomersView, { shallow: true })
+    const view = wrapper.vm as unknown as ArchiveActions
+    view.handleDelete(customer)
+    view.handleConfirm()
+    await vi.waitFor(() => expect(api.remove).toHaveBeenCalledWith('cust-1'))
+    await vi.waitFor(() => expect(view.confirmState.open).toBe(true))
+
+    expect(view.confirmState.title).toBe('No se puede eliminar al cliente')
+    expect(view.confirmState.description).toContain('Rosa Pérez tiene deuda pendiente')
+    expect(view.confirmState.confirmLabel).toBe('Archivar')
+    expect(toast.add).not.toHaveBeenCalled()
+    expect(invalidate).not.toHaveBeenCalled()
+
+    view.handleConfirm()
+    await vi.waitFor(() => expect(api.archive).toHaveBeenCalledWith('cust-1'))
+    wrapper.unmount()
+  })
+
+  it('the row menu offers «Archivar» on an active customer and «Restaurar» on an archived one', async () => {
+    const wrapper = mount(CustomersView, { shallow: true })
+    const view = wrapper.vm as unknown as ArchiveActions
+    expect(view.actionsFor({ ...customer, archivedAt: null }).map((a) => a.key)).toContain('archive')
+    expect(view.actionsFor({ ...customer, archivedAt: null }).map((a) => a.key)).not.toContain('restore')
+    expect(view.actionsFor(archived).map((a) => a.key)).toContain('restore')
+    expect(view.actionsFor(archived).map((a) => a.key)).not.toContain('archive')
+
+    view.handleRowAction('archive', { ...customer, archivedAt: null })
+    await vi.waitFor(() => expect(api.archive).toHaveBeenCalledWith('cust-1'))
+    view.handleRowAction('restore', archived)
+    await vi.waitFor(() => expect(api.restore).toHaveBeenCalledWith('cust-1'))
+    await new Promise((done) => setTimeout(done, 0))
+    expect(toast.add).toHaveBeenCalledWith(expect.objectContaining({ title: 'Cliente restaurado', color: 'success' }))
+    wrapper.unmount()
+  })
+
+  it('without update:Customer the menu has neither', () => {
+    grants.denied.add('update:Customer')
+    const wrapper = mount(CustomersView, { shallow: true })
+    const view = wrapper.vm as unknown as ArchiveActions
+    const keys = view.actionsFor(customer).map((a) => a.key)
+    expect(keys).not.toContain('archive')
+    expect(keys).not.toContain('restore')
+    wrapper.unmount()
+  })
+
+  it('a failed archive says so in Spanish', async () => {
+    api.archive.mockRejectedValue(httpError(403, { statusCode: 403, message: 'Forbidden resource' }))
+    const wrapper = mount(CustomersView, { shallow: true })
+    const view = wrapper.vm as unknown as ArchiveActions
+    view.handleRowAction('archive', customer)
+    await vi.waitFor(() =>
+      expect(toast.add).toHaveBeenCalledWith(expect.objectContaining({ title: 'No se pudo archivar al cliente', color: 'error' })),
+    )
     wrapper.unmount()
   })
 })

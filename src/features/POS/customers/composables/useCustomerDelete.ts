@@ -5,8 +5,11 @@
  *
  * Audit CLIENTES-01 / D14: while the customer owes money (`openDebtCents > 0`, known to readers of
  * sales) the dialog refuses instead of asking, so the debt keeps an owner; `blockedAction` offers
- * the next step (collect, or open the customer). «Archivar» needs a backend endpoint that does not
- * exist yet. CLIENTES-12: a proper title and what the delete does.
+ * the next step. CLIENTES-12: a proper title and what the delete does.
+ *
+ * Handoff 49 §1 (D14): the server refuses too (`409 CUSTOMER_HAS_OPEN_DEBT`, e.g. when the debt was
+ * unknown here without read:Sale) and the same refusal opens. With `archive` (update:Customer) the
+ * refusal offers «Archivar»; otherwise `blockedAction`.
  */
 import { computed, ref } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
@@ -18,6 +21,7 @@ import { mapCustomerDomainError } from '../utils/customerFormError'
 import {
   CUSTOMER_HAS_ACTIVE_BACKORDERS_MESSAGE,
   isCustomerHasActiveBackordersError,
+  isCustomerHasOpenDebtError,
 } from '../utils/customerDeleteError'
 import type { Customer } from '../interfaces/customer.types'
 
@@ -56,14 +60,33 @@ export function customerDeleteDescription(fullName: string): string {
   return `¿Eliminar a ${fullName}? Se borran sus datos, direcciones y mascotas. Sus ventas se conservan, pero quedan como «Público en general». No se puede deshacer.`
 }
 
-export function customerDeleteBlockedDescription(fullName: string, debtCents: number): string {
-  return `${fullName} debe ${formatCentsMXN(debtCents)}. Mientras tenga deuda no se puede eliminar, para que sus ventas y su estado de cuenta sigan a su nombre. Cóbrale la deuda primero.`
+/**
+ * Why the delete is refused. `debtCents` is `null` when only the server knows there is debt (its 409);
+ * `canArchive` adds the way out the refusal offers.
+ */
+export function customerDeleteBlockedDescription(
+  fullName: string,
+  debtCents: number | null,
+  canArchive = false,
+): string {
+  const owes = debtCents === null ? `${fullName} tiene deuda pendiente.` : `${fullName} debe ${formatCentsMXN(debtCents)}.`
+  const next = canArchive
+    ? 'Puedes archivarlo: deja de aparecer en la lista y al vender, y su deuda y sus ventas se conservan.'
+    : 'Cóbrale la deuda primero.'
+  return `${owes} Mientras tenga deuda no se puede eliminar, para que sus ventas y su estado de cuenta sigan a su nombre. ${next}`
+}
+
+/** «Archivar» in the refusal: offered only while `canArchive()` (update:Customer). */
+export interface CustomerDeleteArchiveOption {
+  canArchive: () => boolean
+  run: (customer: CustomerToDelete) => void
 }
 
 export function useCustomerDelete(
   options: {
     onDeleted?: (customerId: string) => void
     blockedAction?: () => CustomerDeleteBlockedAction | null
+    archive?: CustomerDeleteArchiveOption
   } = {},
 ) {
   const queryClient = useQueryClient()
@@ -84,8 +107,8 @@ export function useCustomerDelete(
   })
 
   const deleteMutation = useMutation({
-    mutationFn: (customerId: string) => customerApi.remove(customerId),
-    onSuccess: async (_, customerId) => {
+    mutationFn: (customer: CustomerToDelete) => customerApi.remove(customer.id),
+    onSuccess: async (_, { id: customerId }) => {
       toast.add({
         title: 'Cliente eliminado',
         description: 'El cliente fue eliminado correctamente.',
@@ -95,7 +118,12 @@ export function useCustomerDelete(
 
       await queryClient.invalidateQueries({ queryKey: customerQueryKeys.paginated(tenantId.value) })
     },
-    onError: (error) => {
+    onError: (error, customer) => {
+      // D14: the server knows of a debt this screen did not (no read:Sale, or a sale just now).
+      if (isCustomerHasOpenDebtError(error)) {
+        openBlocked(customer, null)
+        return
+      }
       // S10: the customer has a backorder WAITING or RESERVED; say what to do and keep it in the list.
       if (isCustomerHasActiveBackordersError(error)) {
         toast.add({
@@ -110,22 +138,28 @@ export function useCustomerDelete(
     },
   })
 
+  /** The refusal: «Archivar» when allowed, else the caller's next step, else «Entendido». */
+  function openBlocked(customer: CustomerToDelete, debtCents: number | null) {
+    const archive = options.archive?.canArchive() ? options.archive : null
+    const action = archive ? null : (options.blockedAction?.() ?? null)
+    confirmState.value = {
+      open: true,
+      blocked: true,
+      title: CUSTOMER_DELETE_BLOCKED_TITLE,
+      description: customerDeleteBlockedDescription(customer.fullName, debtCents, !!archive),
+      confirmLabel: archive ? 'Archivar' : (action?.label ?? 'Entendido'),
+      cancelLabel: 'Cerrar',
+      confirmColor: 'primary',
+      onConfirm: () => (archive ? archive.run(customer) : action?.run(customer.id)),
+    }
+  }
+
   /** Asks first (or refuses while there is debt); nothing happens without delete:Customer. */
   function requestDelete(customer: CustomerToDelete) {
     if (!canDelete.value) return
     const debtCents = customer.openDebtCents ?? 0
     if (debtCents > 0) {
-      const action = options.blockedAction?.() ?? null
-      confirmState.value = {
-        open: true,
-        blocked: true,
-        title: CUSTOMER_DELETE_BLOCKED_TITLE,
-        description: customerDeleteBlockedDescription(customer.fullName, debtCents),
-        confirmLabel: action?.label ?? 'Entendido',
-        cancelLabel: 'Cerrar',
-        confirmColor: 'primary',
-        onConfirm: () => action?.run(customer.id),
-      }
+      openBlocked(customer, debtCents)
       return
     }
     confirmState.value = {
@@ -136,7 +170,7 @@ export function useCustomerDelete(
       confirmLabel: 'Eliminar',
       cancelLabel: 'Cancelar',
       confirmColor: 'error',
-      onConfirm: () => deleteMutation.mutate(customer.id),
+      onConfirm: () => deleteMutation.mutate(customer),
     }
   }
 

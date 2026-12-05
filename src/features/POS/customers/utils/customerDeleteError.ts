@@ -12,6 +12,14 @@ export const CUSTOMER_HAS_ACTIVE_BACKORDERS_CODE = 'CUSTOMER_HAS_ACTIVE_BACKORDE
 export const CUSTOMER_HAS_ACTIVE_BACKORDERS_MESSAGE =
   'No se puede eliminar: este cliente tiene un pedido por reposición en espera o apartado. Cancélalo primero en Pedidos por reposición.'
 
+/** Handoff 49 §1.1 (D14): refused while the customer owes money; nothing changed. */
+export const CUSTOMER_HAS_OPEN_DEBT_CODE = 'CUSTOMER_HAS_OPEN_DEBT'
+
+export function isCustomerHasOpenDebtError(error: unknown): boolean {
+  const { status, code } = readApiErrorEnvelope(error)
+  return status === 409 && code === CUSTOMER_HAS_OPEN_DEBT_CODE
+}
+
 export function isCustomerHasActiveBackordersError(error: unknown): boolean {
   const { status, code } = readApiErrorEnvelope(error)
   return status === 409 && code === CUSTOMER_HAS_ACTIVE_BACKORDERS_CODE

@@ -88,24 +88,15 @@ export function mapCustomersSort(
   return { sortBy: first.id as CustomerListingSortBy, sortOrder: first.desc ? 'desc' : 'asc' }
 }
 
-/**
- * Audit CLIENTES-05: a phone pasted as the list shows it («+52 55 1234 9901», «(55) 1234-9901») is
- * searched by its digits, without the country code, as the customer's phone is stored. Shorter
- * numbers, names and e-mails go as typed.
- */
-export function normalizeCustomerSearch(term: string): string {
-  if (!/^\+?[\d\s\-().]+$/.test(term)) return term
-  const digits = term.replace(/\D/g, '')
-  if (digits.length < 10) return term
-  return term.startsWith('+') && digits.length > 10 ? digits.slice(-10) : digits
-}
-
 export function buildCustomersListingParams(
   params: ServerTableParams,
   filters: Record<string, string>,
   access: Access,
 ): CustomerListingParams {
-  const search = normalizeCustomerSearch(params.globalFilter?.trim() ?? '')
+  // Audit CLIENTES-05 / handoff 49 §3: sent as typed (trimmed). The server matches accents, case and
+  // a phone pasted as the list shows it («+52 55 1234 9901», «(55) 1234-9901»), country code included;
+  // normalizing here too would cut foreign codes and could disagree with it.
+  const search = params.globalFilter?.trim() ?? ''
   const allowedFilters = Object.fromEntries(
     Object.entries(filters).filter(([param, value]) => value !== '' && (access.canReadSales || !METRIC_PARAMS.has(param))),
   )

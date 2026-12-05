@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CUSTOMER_HAS_ACTIVE_BACKORDERS_MESSAGE,
   isCustomerHasActiveBackordersError,
+  isCustomerHasOpenDebtError,
 } from '../customerDeleteError'
 
 // ODD restock-backorder S10 / backend L11: DELETE /customers/:id → 409 CUSTOMER_HAS_ACTIVE_BACKORDERS
@@ -42,5 +43,22 @@ describe('CUSTOMER_HAS_ACTIVE_BACKORDERS_MESSAGE', () => {
     expect(CUSTOMER_HAS_ACTIVE_BACKORDERS_MESSAGE).toBe(
       'No se puede eliminar: este cliente tiene un pedido por reposición en espera o apartado. Cancélalo primero en Pedidos por reposición.',
     )
+  })
+})
+
+// Handoff 49 §1.1 (D14): DELETE /customers/:id → 409 CUSTOMER_HAS_OPEN_DEBT while the customer owes money.
+describe('isCustomerHasOpenDebtError', () => {
+  it('matches the 409 with the code', () => {
+    expect(
+      isCustomerHasOpenDebtError(
+        http(409, { statusCode: 409, error: 'CUSTOMER_HAS_OPEN_DEBT', message: 'El cliente tiene deuda pendiente' }),
+      ),
+    ).toBe(true)
+  })
+
+  it('does not match the backorder 409, another status or a non-HTTP error', () => {
+    expect(isCustomerHasOpenDebtError(http(409, { error: 'CUSTOMER_HAS_ACTIVE_BACKORDERS' }))).toBe(false)
+    expect(isCustomerHasOpenDebtError(http(400, { error: 'CUSTOMER_HAS_OPEN_DEBT' }))).toBe(false)
+    expect(isCustomerHasOpenDebtError(new Error('Network Error'))).toBe(false)
   })
 })

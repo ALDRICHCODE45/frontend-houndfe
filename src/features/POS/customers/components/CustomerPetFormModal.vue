@@ -9,7 +9,6 @@ import {
   PET_SIZE_LABELS,
   PET_SPECIES_OPTIONS,
   emptyPetForm,
-  petAgeLabel,
   petToForm,
   validatePetForm,
   type PetAgeMode,
@@ -114,7 +113,7 @@ const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City'
 const title = computed(() => (props.pet ? `Editar a ${props.pet.name}` : 'Nueva mascota'))
 /** The server's label of a stored approximate age, kept unless a new one is typed. */
 const currentApproxLabel = computed(() =>
-  props.pet?.birthDate && props.pet.birthDatePrecision !== 'EXACT' ? petAgeLabel(props.pet) : null,
+  props.pet?.birthDate && props.pet.birthDatePrecision !== 'EXACT' ? props.pet.ageLabel : null,
 )
 
 watch(

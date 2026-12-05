@@ -43,6 +43,13 @@ const inputStub = {
   template:
     '<input :value="modelValue" :disabled="disabled" @input="$emit(\'update:modelValue\', $event.target.value)" />',
 }
+const textareaStub = {
+  name: 'UTextarea',
+  props: ['modelValue', 'disabled', 'rows'],
+  emits: ['update:modelValue'],
+  template:
+    '<textarea :value="modelValue" :disabled="disabled" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+}
 const selectStub = {
   name: 'USelect',
   props: ['modelValue', 'items', 'disabled', 'ui', 'size'],
@@ -69,6 +76,8 @@ const stubs = {
   Input: inputStub,
   USelect: selectStub,
   Select: selectStub,
+  UTextarea: textareaStub,
+  Textarea: textareaStub,
   UButton: buttonStub,
   Button: buttonStub,
 }
@@ -520,7 +529,7 @@ describe('AddressModal — AddressMapPicker integration', () => {
     expect(onSave.mock.calls[0]?.[0]).toMatchObject({ zipCode: '03100' })
   })
 
-  it('does not add a `label` field on save — label stays delivery-routes-only', async () => {
+  it('omits a blank `label` on save', async () => {
     const { modal, wrapper } = mountAddressModal()
     await nextTick()
 
@@ -641,4 +650,94 @@ describe('AddressModal — installed dialog accessibility', () => {
 
 afterEach(() => {
   resetMapProvider()
+})
+
+// Audit handoff 49 §2 / D26 (CLIENTES-19): «Etiqueta», «Referencias» and «Teléfono de quien recibe».
+describe('AddressModal — label, references and receiver phone (D26)', () => {
+  type ExtraState = { street: string; label: string; visualReferences: string; carrierPhone: string }
+  async function submit(wrapper: ReturnType<typeof mountAddressModal>['wrapper']) {
+    await wrapper.find('[data-testid="address-form"]').trigger('submit')
+    await flushPromises()
+    return wrapper.vm.onSave as unknown as ReturnType<typeof vi.fn>
+  }
+
+  it('shows the three fields with their Spanish labels', async () => {
+    const { wrapper } = mountAddressModal()
+    await nextTick()
+    const labels = wrapper.findAllComponents({ name: 'UFormField' }).map((field) => field.attributes('label'))
+    expect(labels).toEqual(expect.arrayContaining(['Etiqueta', 'Referencias', 'Teléfono de quien recibe']))
+    wrapper.unmount()
+  })
+
+  it('sends them trimmed on a new address', async () => {
+    const { modal, wrapper } = mountAddressModal()
+    await nextTick()
+    const vm = modal.vm as unknown as { formState: ExtraState }
+    Object.assign(vm.formState, {
+      street: 'Av. Reforma',
+      label: ' Casa ',
+      visualReferences: ' Portón verde, entre Juárez y Madero ',
+      carrierPhone: ' 55 1234 9901 ',
+    })
+    const onSave = await submit(wrapper)
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({
+      label: 'Casa',
+      visualReferences: 'Portón verde, entre Juárez y Madero',
+      carrierPhone: '55 1234 9901',
+    })
+    wrapper.unmount()
+  })
+
+  it('omits them when blank on a new address', async () => {
+    const { modal, wrapper } = mountAddressModal()
+    await nextTick()
+    ;(modal.vm as unknown as { formState: ExtraState }).formState.street = 'Av. Reforma'
+    const payload = (await submit(wrapper)).mock.calls[0]?.[0]
+    expect(payload).not.toHaveProperty('visualReferences')
+    expect(payload).not.toHaveProperty('carrierPhone')
+    expect(payload).not.toHaveProperty('label')
+    wrapper.unmount()
+  })
+
+  it('loads the saved values when editing', async () => {
+    const { modal, wrapper } = mountAddressModal({
+      address: makeAddress({ label: 'Trabajo', visualReferences: 'Casa azul', carrierPhone: '5512349901' }),
+    })
+    await nextTick()
+    expect((modal.vm as unknown as { formState: ExtraState }).formState).toMatchObject({
+      label: 'Trabajo',
+      visualReferences: 'Casa azul',
+      carrierPhone: '5512349901',
+    })
+    wrapper.unmount()
+  })
+
+  it('a value emptied while editing is sent as null (cleared); never-set ones stay omitted', async () => {
+    const { modal, wrapper } = mountAddressModal({
+      address: makeAddress({ label: 'Trabajo', visualReferences: null, carrierPhone: '5512349901' }),
+    })
+    await nextTick()
+    const vm = modal.vm as unknown as { formState: ExtraState }
+    vm.formState.label = '  '
+    const payload = (await submit(wrapper)).mock.calls[0]?.[0]
+    expect(payload).toMatchObject({ label: null, carrierPhone: '5512349901' })
+    expect(payload).not.toHaveProperty('visualReferences')
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['visualReferences', 501],
+    ['carrierPhone', 21],
+    ['label', 101],
+  ] as const)('refuses %s longer than the server limit', async (field, length) => {
+    const { modal, wrapper } = mountAddressModal()
+    await nextTick()
+    const vm = modal.vm as unknown as { formState: ExtraState }
+    vm.formState.street = 'Av. Reforma'
+    vm.formState[field] = 'x'.repeat(length)
+    expect((await submit(wrapper))).not.toHaveBeenCalled()
+    vm.formState[field] = 'x'.repeat(length - 1)
+    expect((await submit(wrapper))).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
 })

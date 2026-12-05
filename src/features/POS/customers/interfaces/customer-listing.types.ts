@@ -59,6 +59,8 @@ export interface CustomerListingBackendRow {
   preferredPaymentMethod?: string | null
   isTrusted: boolean
   createdAt: string
+  /** Handoff 49 §1.3: set only on archived customers (listed with `archived=include|only`). */
+  archivedAt?: string | null
   primaryAddress: CustomerListingAddress | null
   activePetsCount: number
   petSpecies: CustomerListingPetSpecies[]
@@ -97,6 +99,8 @@ export interface CustomerListingRow {
   fiscalRegime: string | null
   isTrusted: boolean
   createdAt: string
+  /** Handoff 49 §1.3: when the customer was archived; `null` for an active one (always mapped). */
+  archivedAt?: string | null
   primaryAddress: CustomerListingAddress | null
   activePetsCount: number
   petSpecies: CustomerListingPetSpecies[]

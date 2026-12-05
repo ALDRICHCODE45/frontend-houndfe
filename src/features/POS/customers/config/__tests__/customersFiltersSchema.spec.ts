@@ -27,7 +27,7 @@ describe('createCustomersFiltersSchema — sections (artboard 01)', () => {
     for (const field of schema.fields) {
       bySection.set(field.section!, [...(bySection.get(field.section!) ?? []), field.id])
     }
-    expect([...bySection.keys()]).toEqual(['Deuda', 'Compras', 'Mascotas', 'Ubicación', 'Comercial y contacto'])
+    expect([...bySection.keys()]).toEqual(['Deuda', 'Compras', 'Mascotas', 'Ubicación', 'Comercial y contacto', 'Estado'])
     expect(bySection.get('Deuda')).toEqual(['hasDebt', 'openDebt', 'hasOverdue', 'overdueMoreThanDays', 'oldestOverdue'])
     expect(bySection.get('Compras')).toEqual([
       'totalSold',
@@ -48,6 +48,7 @@ describe('createCustomersFiltersSchema — sections (artboard 01)', () => {
       'hasPhone',
       'hasChatbotRequests',
     ])
+    expect(bySection.get('Estado')).toEqual(['archived'])
   })
 
   it('takes the pet sizes and species from the pets module values', () => {
@@ -194,6 +195,7 @@ describe('createCustomersFiltersSchema — without read:Sale', () => {
       'Mascotas',
       'Ubicación',
       'Comercial y contacto',
+      'Estado',
     ])
     // A stale URL with metric params reads back as no filter at all.
     const state = schema.deserialize({ hasDebt: 'true', openDebtMin: '100', noPurchaseMoreThanDays: '90' })
@@ -220,6 +222,7 @@ describe('createCustomersFiltersSchema — toggle chips', () => {
       'hasEmail',
       'hasPhone',
       'hasChatbotRequests',
+      'archived',
     ])
     for (const id of ['neighborhood', 'municipality', 'city', 'zipCode', 'priceListId', 'fiscalRegime']) {
       expect(usesToggleChips(schema.byId[id]!)).toBe(false)
@@ -234,5 +237,29 @@ describe('createCustomersFiltersSchema — toggle chips', () => {
     for (const id of ['openDebt', 'totalSold', 'averageTicket']) {
       expect(schema.byId[id]).toMatchObject({ kind: 'numeric-range', unit: '$', formatAs: 'currency' })
     }
+  })
+})
+
+// Audit handoff 49 §1.3 (D14): archived customers are hidden unless the «Archivados» filter asks.
+describe('createCustomersFiltersSchema — «Archivados»', () => {
+  it('sends nothing by default (the server hides archived customers)', () => {
+    const schema = createCustomersFiltersSchema(sources)
+    expect(schema.serialize(schema.defaults())).not.toHaveProperty('archived')
+  })
+
+  it('offers «Incluir archivados» (archived=include) and «Solo archivados» (archived=only), one at a time', () => {
+    const schema = createCustomersFiltersSchema(sources)
+    const field = schema.byId.archived!
+    expect(field.label).toBe('Archivados')
+    expect('options' in field ? field.options : []).toEqual([
+      { label: 'Incluir archivados', value: 'include' },
+      { label: 'Solo archivados', value: 'only' },
+    ])
+    expect(schema.serialize({ ...schema.defaults(), archived: ['include', 'only'] })).toMatchObject({ archived: 'only' })
+  })
+
+  it('needs no read:Sale', () => {
+    const schema = createCustomersFiltersSchema({ ...sources, canReadSales: false })
+    expect(schema.byId.archived).toBeDefined()
   })
 })

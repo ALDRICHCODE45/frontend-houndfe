@@ -1,7 +1,6 @@
 /** Form → payload rules (handoff 27 §2–§3.3) and the Spanish labels. */
 import { describe, expect, it } from 'vitest'
 import {
-  petAgeLabel,
   emptyPetForm,
   petSizeLabel,
   petSpeciesLabel,
@@ -154,21 +153,5 @@ describe('validatePetForm', () => {
     expect(validatePetForm(blank, today, makePet({ birthDate: null }))).toHaveProperty('approxAge')
     // makePet() carries an approximate age (MONTH precision): blank keeps «~10 meses».
     expect(validatePetForm(blank, today, makePet())).toEqual({})
-  })
-})
-
-// Audit CLIENTES-08: «Edad aproximada: 3 años» is stored as January 1 with YEAR precision, so in
-// December the server label reads «~3 años 11 meses». The list keeps it in years.
-describe('petAgeLabel (CLIENTES-08)', () => {
-  it('keeps a YEAR-precision label in years', () => {
-    expect(petAgeLabel(makePet({ birthDatePrecision: 'YEAR', ageLabel: '~3 años 11 meses' }))).toBe('~3 años')
-    expect(petAgeLabel(makePet({ birthDatePrecision: 'YEAR', ageLabel: '~1 año 1 mes' }))).toBe('~1 año')
-  })
-
-  it('shows every other label as the server sends it', () => {
-    expect(petAgeLabel(makePet({ birthDatePrecision: 'MONTH', ageLabel: '~1 año 4 meses' }))).toBe('~1 año 4 meses')
-    expect(petAgeLabel(makePet({ birthDatePrecision: 'YEAR', ageLabel: '~11 meses' }))).toBe('~11 meses')
-    expect(petAgeLabel(makePet({ birthDatePrecision: 'EXACT', ageLabel: '3 años 2 meses' }))).toBe('3 años 2 meses')
-    expect(petAgeLabel(makePet({ birthDate: null, birthDatePrecision: null, ageLabel: null }))).toBeNull()
   })
 })

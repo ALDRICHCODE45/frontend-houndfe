@@ -145,6 +145,21 @@ describe('customerApi.listCustomersListing', () => {
   })
 })
 
+describe('customerApi.listCustomersListing — archived (handoff 49 §1.3)', () => {
+  it('maps archivedAt of each row, null when absent', async () => {
+    httpGet.mockResolvedValue({
+      data: {
+        data: [backendRow({ archivedAt: '2026-12-05T18:00:00.000Z' }), backendRow({ id: 'c-2' })],
+        pagination: { page: 1, limit: 50, total: 2, totalPages: 1 },
+        filterSummary: { count: 2 },
+      },
+    })
+    const page = await customerApi.listCustomersListing({ page: 1, limit: 50, archived: 'include' })
+    expect(httpGet).toHaveBeenCalledWith('/customers/listing', { params: { page: 1, limit: 50, archived: 'include' } })
+    expect(page.data.map((row) => row.archivedAt)).toEqual(['2026-12-05T18:00:00.000Z', null])
+  })
+})
+
 describe('customerApi.listCustomerListingOptions', () => {
   it('GETs the distinct values of a field with their customer count', async () => {
     httpGet.mockResolvedValue({

@@ -37,7 +37,9 @@ import CustomerKpiStrip from '../components/detail/CustomerKpiStrip.vue'
 import CustomerPaymentsTab from '../components/detail/CustomerPaymentsTab.vue'
 import CustomerQuotationsTab from '../components/detail/CustomerQuotationsTab.vue'
 import CustomerSummaryTab from '../components/detail/CustomerSummaryTab.vue'
+import { useCustomerArchive } from '../composables/useCustomerArchive'
 import { useCustomerDelete } from '../composables/useCustomerDelete'
+import { formatListingInstant } from '../config/customersListingFormat'
 import { useCustomerDetail } from '../composables/useCustomerDetail'
 import { useCustomerEditor } from '../composables/useCustomerEditor'
 import { useCustomerSalesHistoryView } from '../composables/useCustomerSalesHistoryView'
@@ -176,11 +178,32 @@ const { data: globalPriceLists } = useQuery({
   refetchOnWindowFocus: false,
   enabled: computed(() => isEditOpen.value),
 })
-// CLIENTES-01 / D14: while the customer owes money the dialog refuses and offers «Cobrar todo».
+// Handoff 49 §1 (D14): «Archivar» / «Restaurar» (update:Customer); the answer refreshes the page.
+const customerArchive = useCustomerArchive()
+const { isRestoring } = customerArchive
+const isArchived = computed(() => !!customer.value?.archivedAt)
+// «Archivado el 5 dic 2026», plus «por ti» when it was this user (`archivedBy` is a user id: another
+// user's id is never shown).
+const archivedLine = computed(() => {
+  const current = customer.value
+  if (!current?.archivedAt) return ''
+  const byMe = !!current.archivedBy && current.archivedBy === authStore.user?.id
+  return `Archivado el ${formatListingInstant(current.archivedAt)}${byMe ? ' por ti' : ''}`
+})
+function restoreCustomer() {
+  if (customer.value) customerArchive.restore(customer.value)
+}
+
+// CLIENTES-01 / D14: while the customer owes money the dialog refuses and offers «Archivar»; without
+// update:Customer, «Cobrar todo».
 const customerDelete = useCustomerDelete({
   onDeleted: () => void router.push(CUSTOMERS_ROUTE),
   blockedAction: () =>
     showCollect.value ? { label: 'Cobrar deuda', run: () => (collectionOpen.value = true) } : null,
+  archive: {
+    canArchive: () => customerArchive.canArchive.value && !isArchived.value,
+    run: (target) => customerArchive.archive(target),
+  },
 })
 const { confirmState, isDeleting } = customerDelete
 
@@ -188,6 +211,13 @@ const menuActions = computed<RowAction[]>(() => [
   ...(canUpdate.value ? [{ key: 'edit', label: 'Editar', icon: 'i-lucide-pencil' }] : []),
   ...(whatsAppHref.value
     ? [{ key: 'whatsapp', label: 'Escribir por WhatsApp', icon: 'i-lucide-message-circle' }]
+    : []),
+  ...(customerArchive.canArchive.value
+    ? [
+        isArchived.value
+          ? { key: 'restore', label: 'Restaurar', icon: 'i-lucide-archive-restore' }
+          : { key: 'archive', label: 'Archivar', icon: 'i-lucide-archive' },
+      ]
     : []),
   ...(canDelete.value
     ? [{ key: 'delete', label: 'Eliminar…', icon: 'i-lucide-trash-2', destructive: true }]
@@ -203,6 +233,8 @@ function onMenu(key: string) {
   if (!current) return
   if (key === 'edit') openEditor()
   else if (key === 'whatsapp' && whatsAppHref.value) window.open(whatsAppHref.value, '_blank', 'noopener')
+  else if (key === 'archive') customerArchive.archive(current)
+  else if (key === 'restore') customerArchive.restore(current)
   else if (key === 'delete') {
     customerDelete.requestDelete({
       id: current.id,
@@ -368,6 +400,33 @@ const showMobileBar = computed(
       </div>
 
       <template v-else-if="customer">
+        <div
+          v-if="isArchived"
+          class="customer-archived-banner"
+          role="status"
+          data-testid="customer-detail-archived"
+        >
+          <UIcon name="i-lucide-archive" class="size-5 shrink-0" aria-hidden="true" />
+          <div class="grid min-w-0 flex-1 gap-0.5">
+            <p class="customer-archived-banner-title">{{ archivedLine }}</p>
+            <p class="customer-archived-banner-text">
+              No aparece en la lista de clientes ni al vender. Su deuda, sus ventas y sus cobros siguen aquí.
+            </p>
+          </div>
+          <UButton
+            v-if="customerArchive.canArchive.value"
+            data-testid="customer-detail-restore"
+            icon="i-lucide-archive-restore"
+            color="neutral"
+            variant="outline"
+            class="min-h-11 shrink-0"
+            :loading="isRestoring"
+            @click="restoreCustomer"
+          >
+            Restaurar
+          </UButton>
+        </div>
+
         <CustomerKpiStrip
           v-if="showKpis"
           :kpis="kpis"
