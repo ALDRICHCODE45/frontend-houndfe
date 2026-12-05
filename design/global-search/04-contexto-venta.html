@@ -1,0 +1,758 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1446">
+<title>HounFe · Buscador general · Contexto en la venta</title>
+<style>
+/* Copied from design/pos-sale-ux-redesign/_src/shared.css; tokens scoped to :root/.light and html.dark/.dark so one board can show both themes. Tokens: design/system.md (src/core/shared/design-system/houndfe-theme.css). Nothing else paints. */
+:root,.light{
+--hf-page:#f5f6f8;--hf-surface:#ffffff;--hf-surface-muted:#e7eef7;--hf-field:#ffffff;--hf-field-border:#8593a3;
+--hf-ink:#24313d;--hf-heading:#173968;--hf-muted:#576574;--hf-border:#dce2e8;
+--hf-action:#2442f6;--hf-on-action:#ffffff;--hf-active:#2442f6;--hf-active-soft:#edf0ff;--hf-focus:#2442f6;
+--hf-gold:#f6bb13;--hf-gold-soft:#fff5d6;--hf-gold-ink:#443218;
+--hf-warning:#805511;--hf-warning-soft:#fff5d6;--hf-success:#236044;
+--hf-danger:#b42318;--hf-danger-soft:#fef3f2;--hf-danger-border:#f4b8b2;
+--hf-font:'Geist', ui-sans-serif, system-ui, sans-serif;
+--hf-radius-card:12px;--hf-radius-control:6px;--hf-radius-sheet:16px;
+--table-head:color-mix(in srgb,var(--hf-ink) 4%,var(--hf-surface));
+--row-hover:color-mix(in srgb,var(--hf-surface-muted) 45%,var(--hf-surface));
+--success-soft:color-mix(in srgb,var(--hf-success) 12%,var(--hf-surface));
+--shadow-soft:0 1px 2px color-mix(in srgb,var(--hf-ink) 5%,transparent);
+--shadow-pop:0 12px 32px -12px color-mix(in srgb,var(--hf-ink) 24%,transparent),0 2px 6px color-mix(in srgb,var(--hf-ink) 8%,transparent);
+--scrim:color-mix(in srgb,var(--hf-ink) 32%,transparent);
+color-scheme:light;
+}
+html.dark,.dark{
+--hf-page:#0e1520;--hf-surface:#192332;--hf-surface-muted:#202e43;--hf-field:#121d2c;--hf-field-border:#64758d;
+--hf-ink:#edf2fa;--hf-heading:#edf2fa;--hf-muted:#adbcd0;--hf-border:#354459;
+--hf-action:#91b0ff;--hf-on-action:#132344;--hf-active:#b3caff;--hf-active-soft:#223555;--hf-focus:#a6c1ff;
+--hf-gold:#f2c456;--hf-gold-soft:#3b311d;--hf-gold-ink:#f2cb71;
+--hf-warning:#f2cb71;--hf-warning-soft:#3b311d;--hf-success:#a2d9b9;
+--hf-danger:#ffb4ab;--hf-danger-soft:#3d2220;--hf-danger-border:#7a3f3b;
+--shadow-soft:0 1px 2px color-mix(in srgb,var(--hf-page) 40%,transparent);
+--shadow-pop:0 12px 32px -12px color-mix(in srgb,var(--hf-page) 90%,transparent),0 2px 6px color-mix(in srgb,var(--hf-page) 60%,transparent);
+--scrim:color-mix(in srgb,var(--hf-page) 70%,transparent);
+color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:color-mix(in srgb,var(--hf-surface-muted) 45%,var(--hf-page));color:var(--hf-ink);font:400 14px/1.5 var(--hf-font);font-feature-settings:"cv11","ss01","tnum"}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+h1,h2,h3,h4,p{margin:0}
+h1,h2,h3,h4{color:var(--hf-heading);font-weight:600}
+a{color:var(--hf-action)}
+ul,ol{margin:0;padding:0;list-style:none}
+:focus-visible{outline:2px solid var(--hf-focus);outline-offset:2px}
+.icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.icon.sm{width:16px;height:16px}
+.icon.xs{width:14px;height:14px}
+.icon.lg{width:24px;height:24px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.fig{font-variant-numeric:tabular-nums}
+.muted{color:var(--hf-muted)}
+.small{font-size:13px}
+.xsmall{font-size:12px}
+.strong{font-weight:600}
+.grow{flex:1;min-width:0}
+.row{display:flex;align-items:center;gap:8px}
+.row.wrap{flex-wrap:wrap}
+.row.top{align-items:flex-start}
+.stack{display:grid;gap:8px}
+.g4{gap:4px}.g12{gap:12px}.g16{gap:16px}.g24{gap:24px}
+.right{text-align:right}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.strike{text-decoration:line-through;color:var(--hf-muted);font-weight:400}
+.warn-ink{color:var(--hf-warning)}
+.ok-ink{color:var(--hf-success)}
+.danger-ink{color:var(--hf-danger)}
+.active-ink{color:var(--hf-active)}
+
+/* ── Board chrome (outside the mock) ── */
+.tools{position:fixed;top:12px;right:16px;z-index:100;display:flex;gap:4px;padding:4px;background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;box-shadow:var(--shadow-pop)}
+.tools button{height:36px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:var(--hf-ink);font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:8px}
+.tools button:hover{background:var(--hf-surface-muted)}
+.board{width:1446px;margin:0 auto;padding:32px 40px 64px;display:grid;gap:36px}
+.board-head{display:grid;gap:10px;max-width:1080px}
+.board-head h1{font-size:28px;letter-spacing:-0.03em;line-height:1.25}
+.board-head .lead{font-size:15px;color:var(--hf-ink);max-width:88ch}
+.kick{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tag-rec{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:6px;background:var(--hf-gold-soft);color:var(--hf-gold-ink);font-size:12px;font-weight:600}
+.tag-fix{display:inline-flex;align-items:center;height:24px;padding:0 8px;border-radius:6px;background:var(--hf-surface);border:1px solid var(--hf-border);font-size:12px;font-weight:600;color:var(--hf-heading)}
+.sect{display:grid;gap:14px}
+.sect > h2{font-size:18px;letter-spacing:-0.01em}
+.sect > p{max-width:92ch}
+.frame-wrap{display:grid;gap:10px}
+.frame-label{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;font-size:13px;color:var(--hf-muted)}
+.frame-label b{color:var(--hf-heading);font-size:14px;font-weight:600}
+.frame{position:relative;overflow:hidden;border:1px solid var(--hf-border);border-radius:12px;background:var(--hf-page);box-shadow:var(--shadow-pop)}
+.f1366{width:1366px;height:768px}
+.f390{width:390px;height:844px}
+.frames-m{display:flex;flex-wrap:wrap;gap:48px 48px}
+.legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 32px;font-size:13px;max-width:1366px}
+.legend li{display:flex;gap:10px;align-items:flex-start}
+.legend.one{grid-template-columns:1fr}
+.pin{position:absolute;z-index:40;width:24px;height:24px;border-radius:999px;background:var(--hf-gold);color:var(--hf-gold-ink);font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px var(--hf-surface);pointer-events:none}
+.legend .pin{position:static;flex-shrink:0;box-shadow:none}
+.cards3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.cards2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.ncard{background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;padding:16px 18px;display:grid;gap:8px;align-content:start;font-size:13px}
+.ncard h3{font-size:14px;display:flex;gap:8px;align-items:center}
+.ncard ul{display:grid;gap:6px;padding-left:18px;list-style:disc}
+.ncard ul li::marker{color:var(--hf-muted)}
+.specimens{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
+.spec{display:grid;gap:8px}
+.spec > .cap{font-size:13px;color:var(--hf-muted)}
+.spec > .cap b{color:var(--hf-heading)}
+.spec-box{background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;overflow:hidden;box-shadow:var(--shadow-soft)}
+/* wide-screen schematics */
+.wide{display:flex;gap:32px;flex-wrap:wrap;align-items:flex-start}
+.mini{display:grid;gap:8px;font-size:12px}
+.mini .scr{display:flex;border:1px solid var(--hf-field-border);border-radius:8px;overflow:hidden;background:var(--hf-page)}
+.mini .scr > div{display:flex;align-items:center;justify-content:center;text-align:center;padding:4px;font-size:11px;font-weight:600;color:var(--hf-heading);border-right:1px solid var(--hf-border);line-height:1.25}
+.mini .scr > div:last-child{border-right:0}
+.mini .r{background:var(--hf-surface);color:var(--hf-muted)!important}
+.mini .c{background:var(--hf-page)}
+.mini .k{background:var(--hf-surface)}
+.mini .x{background:var(--hf-active-soft);color:var(--hf-active)!important}
+.mini p{max-width:44ch;color:var(--hf-ink)}
+
+/* ── Controls ── */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 14px;border-radius:var(--hf-radius-control);border:1px solid var(--hf-border);background:var(--hf-surface);color:var(--hf-heading);font-size:14px;font-weight:600;white-space:nowrap}
+.btn:hover{border-color:var(--hf-field-border)}
+.btn.sm{min-height:36px;padding:0 10px;font-size:13px}
+.btn.primary{background:var(--hf-action);border-color:var(--hf-action);color:var(--hf-on-action)}
+.btn.danger{color:var(--hf-danger);border-color:var(--hf-danger-border)}
+.btn.solid-danger{background:var(--hf-danger);border-color:var(--hf-danger);color:var(--hf-surface)}
+html.dark .btn.solid-danger{color:var(--hf-page)}
+.btn[disabled],.btn.is-disabled{background:var(--hf-page);color:var(--hf-muted);border-color:var(--hf-border);cursor:not-allowed}
+html.dark .btn[disabled],html.dark .btn.is-disabled{color:color-mix(in srgb,var(--hf-muted) 60%,var(--hf-page))}
+.btn.block{width:100%}
+.btn .kbd{margin-left:4px}
+.ibtn{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:var(--hf-radius-control);border:1px solid transparent;background:transparent;color:var(--hf-muted);position:relative;flex-shrink:0}
+.ibtn:hover{background:var(--hf-surface-muted);color:var(--hf-heading)}
+.ibtn.out{border-color:var(--hf-border);background:var(--hf-surface);color:var(--hf-heading)}
+.ibtn.sm{width:36px;height:36px}
+.ibtn.xs{width:28px;height:28px}
+.tip{position:absolute;z-index:45;background:var(--hf-heading);color:var(--hf-surface);font-size:12px;font-weight:600;padding:6px 8px;border-radius:6px;white-space:nowrap;box-shadow:var(--shadow-pop)}
+html.dark .tip{background:var(--hf-ink);color:var(--hf-page)}
+.kbd{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:5px;border:1px solid var(--hf-border);background:var(--hf-page);color:var(--hf-muted);font-size:12px;font-weight:600}
+.btn.primary .kbd{background:color-mix(in srgb,var(--hf-on-action) 18%,var(--hf-action));border-color:color-mix(in srgb,var(--hf-on-action) 40%,var(--hf-action));color:var(--hf-on-action)}
+.field{display:grid;gap:6px}
+.field > label,.field > .lbl{font-size:13px;font-weight:600;color:var(--hf-ink)}
+.input{height:44px;width:100%;border:1px solid var(--hf-border);border-radius:var(--hf-radius-control);background:var(--hf-field);padding:0 12px;font-size:14px;color:var(--hf-ink);display:flex;align-items:center;gap:8px}
+.input.focus{outline:2px solid var(--hf-focus);outline-offset:-1px;border-color:var(--hf-focus)}
+.input .ph{color:var(--hf-muted)}
+.input.big{height:56px;font-size:24px;font-weight:600;color:var(--hf-heading)}
+textarea.input{height:64px;padding:10px 12px;resize:none}
+.search{position:relative;flex:1;min-width:0}
+.search .icon{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--hf-muted);pointer-events:none}
+.search input{height:44px;width:100%;border:1px solid var(--hf-border);border-radius:var(--hf-radius-control);background:var(--hf-field);padding:0 12px 0 40px;font-size:14px;color:var(--hf-ink)}
+.search input::placeholder{color:var(--hf-muted);opacity:1}
+.search.lg input{height:48px;font-size:15px}
+.search .in-end{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:flex;gap:4px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--hf-muted);background:var(--hf-surface);color:var(--hf-ink);font-size:13px;font-weight:500;white-space:nowrap;flex-shrink:0}
+.chip .n{font-size:12px;color:var(--hf-muted);font-weight:600}
+.chip[aria-pressed="true"]{background:var(--hf-active-soft);border-color:var(--hf-active);color:var(--hf-active);font-weight:600}
+.chip[aria-pressed="true"] .n{color:var(--hf-active)}
+.chip.mob{height:44px}
+.chip.drop{border-color:var(--hf-border);border-radius:var(--hf-radius-control);height:36px;font-weight:600;color:var(--hf-heading)}
+.chip.filled{background:var(--hf-active-soft);border-color:var(--hf-active);color:var(--hf-active);font-weight:600}
+.chip .cnt{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--hf-active);color:var(--hf-on-action);font-size:12px;font-weight:600}
+.seg{display:inline-flex;padding:2px;border-radius:8px;background:var(--hf-surface-muted);gap:2px}
+.seg button{height:36px;padding:0 14px;border-radius:6px;border:1px solid transparent;background:transparent;font-size:13px;font-weight:500;color:var(--hf-muted);display:inline-flex;align-items:center;gap:6px}
+.seg button[aria-pressed="true"]{background:var(--hf-surface);border-color:var(--hf-border);color:var(--hf-heading);font-weight:600}
+.seg.full{display:flex}.seg.full button{flex:1;justify-content:center}
+.seg.tall button{height:40px}
+.badge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--hf-surface-muted);color:var(--hf-muted)}
+.badge::before{content:"";width:6px;height:6px;border-radius:999px;background:currentColor}
+.badge.nodot::before{display:none}
+.badge.info{background:var(--hf-active-soft);color:var(--hf-active)}
+.badge.success{background:var(--success-soft);color:var(--hf-success)}
+.badge.warning{background:var(--hf-warning-soft);color:var(--hf-warning)}
+.badge.danger{background:var(--hf-danger-soft);color:var(--hf-danger)}
+.badge.gold{background:var(--hf-gold-soft);color:var(--hf-gold-ink)}
+.ptag{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;border-radius:5px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--success-soft);color:var(--hf-success)}
+.ptag.pet{background:var(--hf-surface-muted);color:var(--hf-heading)}
+.ptag.warn{background:var(--hf-warning-soft);color:var(--hf-warning)}
+.ptag.price{background:var(--hf-active-soft);color:var(--hf-active)}
+.ptag .icon{width:12px;height:12px}
+.mark{width:24px;height:24px;border-radius:999px;border:1.5px solid var(--hf-muted);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:transparent}
+.mark.on{background:var(--hf-active);border-color:var(--hf-active);color:var(--hf-on-action)}
+.mark .icon{width:14px;height:14px;stroke-width:2.5}
+.notice{display:flex;gap:8px;align-items:flex-start;font-size:12px;line-height:1.45}
+.notice .icon{width:14px;height:14px;margin-top:1px}
+.notice.warn{color:var(--hf-warning);font-weight:600}
+.notice.info{color:var(--hf-muted)}
+.panel-warn{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:8px;background:var(--hf-warning-soft);color:var(--hf-ink);font-size:13px}
+.panel-warn .icon{color:var(--hf-warning);margin-top:1px}
+.panel-info{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:8px;background:var(--hf-active-soft);color:var(--hf-ink);font-size:13px}
+.panel-info .icon{color:var(--hf-active);margin-top:1px}
+.panel-muted{padding:10px 12px;border-radius:8px;background:var(--hf-page);font-size:13px}
+
+/* ── App shell in the mock ── */
+.app{display:flex;height:100%;width:100%;background:var(--hf-page);position:relative}
+.rail{width:64px;flex-shrink:0;background:var(--hf-surface);border-right:1px solid var(--hf-border);display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0}
+.rail .logo{width:40px;height:40px;border-radius:10px;background:var(--hf-gold-soft);color:var(--hf-gold-ink);display:inline-flex;align-items:center;justify-content:center;margin-bottom:8px}
+.rail a{text-decoration:none;width:44px;height:44px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;color:var(--hf-muted)}
+.rail a[aria-current="page"]{background:var(--hf-active-soft);color:var(--hf-active)}
+.rail .sp{flex:1}
+.rail .av{width:32px;height:32px;border-radius:999px;background:var(--hf-surface-muted);color:var(--hf-heading);font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.topbar{height:52px;flex-shrink:0;display:flex;align-items:center;gap:6px;padding:0 8px 0 12px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.stabs{display:flex;align-items:center;gap:4px;flex:1;min-width:0;overflow:hidden}
+.stab{display:inline-flex;align-items:center;gap:2px;height:36px;border-radius:6px;border:1px solid transparent;color:var(--hf-muted);font-size:13px;font-weight:500;flex-shrink:0}
+.stab > .lbl{display:inline-flex;align-items:center;gap:6px;height:100%;padding:0 4px 0 10px;border:0;background:transparent;color:inherit;font:inherit;border-radius:6px}
+.stab .n{font-size:12px;font-weight:600;padding:0 6px;height:20px;border-radius:999px;background:var(--hf-surface-muted);color:var(--hf-heading);display:inline-flex;align-items:center}
+.stab.on{background:var(--hf-active-soft);color:var(--hf-active);font-weight:600;border-color:color-mix(in srgb,var(--hf-active) 30%,var(--hf-active-soft))}
+.stab.on .n{background:var(--hf-surface);color:var(--hf-active)}
+.stab .x{width:28px;height:28px;margin-right:4px;border-radius:5px;border:0;background:transparent;color:inherit;display:inline-flex;align-items:center;justify-content:center}
+.stab .x:hover{background:color-mix(in srgb,var(--hf-ink) 8%,transparent)}
+.top-r{display:flex;align-items:center;gap:2px}
+.work{flex:1;display:flex;min-height:0;position:relative}
+
+/* catalog pane */
+.cat{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;background:var(--hf-page)}
+.cat-h{padding:12px 16px 10px;display:grid;gap:10px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.cat-f{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cat-f .cnt{margin-left:auto;font-size:13px;color:var(--hf-muted)}
+.cat-f .cnt b{color:var(--hf-ink);font-weight:600}
+.grid{flex:1;overflow:hidden;padding:12px 16px;display:grid;grid-auto-rows:max-content;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-content:start}
+.tile{background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.tile .img{height:84px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;font-weight:600;position:relative}
+.tile .img .icon{width:28px;height:28px}
+.tile .img .var{position:absolute;left:8px;top:8px;height:20px;padding:0 6px;border-radius:5px;background:var(--hf-surface);color:var(--hf-heading);font-size:12px;font-weight:600;display:inline-flex;align-items:center}
+.tile .bd{padding:10px 12px 12px;display:grid;gap:4px;flex:1;align-content:start}
+.tile .br{font-size:12px;color:var(--hf-muted)}
+.tile .nm{font-size:13px;font-weight:600;color:var(--hf-heading);line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:35px}
+.tile .pr{display:grid;gap:0;margin-top:2px}
+.tile .pr b{font-size:15px;font-weight:600;color:var(--hf-ink)}
+.tile .st{font-size:12px;color:var(--hf-muted);display:inline-flex;align-items:center;gap:5px}
+.tile .st::before{content:"";width:6px;height:6px;border-radius:999px;background:var(--hf-success)}
+.tile .st.low{color:var(--hf-warning)}.tile .st.low::before{background:var(--hf-warning)}
+.tile .st.out{color:var(--hf-danger)}.tile .st.out::before{background:var(--hf-danger)}
+.tile .ft{padding:0 12px 12px}
+.t1{background:var(--hf-active-soft);color:var(--hf-active)}
+.t2{background:var(--hf-gold-soft);color:var(--hf-gold-ink)}
+.t3{background:var(--success-soft);color:var(--hf-success)}
+.t4{background:var(--hf-surface-muted);color:var(--hf-heading)}
+.t5{background:var(--hf-warning-soft);color:var(--hf-warning)}
+.t6{background:var(--hf-danger-soft);color:var(--hf-danger)}
+
+/* cart pane (direction A base) */
+.cart{width:472px;flex-shrink:0;display:flex;flex-direction:column;min-height:0;background:var(--hf-surface);border-left:1px solid var(--hf-border);position:relative}
+.cart-h{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 12px;border-bottom:1px solid var(--hf-border);min-height:60px}
+.cust{font:inherit;color:inherit;display:flex;align-items:center;gap:10px;flex:1;min-width:0;height:48px;padding:0 8px;border-radius:8px;border:1px solid transparent;background:transparent;text-align:left}
+.cust:hover{background:var(--row-hover);border-color:var(--hf-border)}
+.cust .av{width:32px;height:32px;border-radius:999px;background:var(--hf-active-soft);color:var(--hf-active);font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.cust .av.none{background:var(--hf-surface-muted);color:var(--hf-muted)}
+.cust .t{display:grid;min-width:0;line-height:1.3}
+.cust .t b{font-size:14px;font-weight:600;color:var(--hf-heading)}
+.cust .t span{font-size:12px;color:var(--hf-muted)}
+.lines{flex:1;overflow:hidden;min-height:0}
+.lines.scroll{overflow:auto}
+.ln{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:48px;padding:4px 12px;border:0;border-bottom:1px solid var(--hf-border);font:inherit;color:inherit;cursor:pointer;position:relative;width:100%;text-align:left;background:var(--hf-surface)}
+.ln:hover{background:var(--row-hover)}
+.ln .q{width:36px;height:32px;border-radius:6px;background:var(--hf-page);border:1px solid var(--hf-border);display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;color:var(--hf-heading)}
+.ln .b{min-width:0;display:grid;line-height:1.3}
+.ln .nm{font-size:13px;font-weight:600;color:var(--hf-heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ln .mt{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--hf-muted);min-width:0;white-space:nowrap;overflow:hidden}
+.ln .tt{display:grid;justify-items:end;line-height:1.25}
+.ln .tt b{font-size:14px;font-weight:600;color:var(--hf-ink)}
+.ln .tt s{font-size:12px;color:var(--hf-muted)}
+.ln.sel{background:var(--hf-active-soft);box-shadow:inset 3px 0 0 var(--hf-active)}
+.ln.focus{outline:2px solid var(--hf-focus);outline-offset:-2px}
+.ln.warn{background:color-mix(in srgb,var(--hf-warning-soft) 60%,var(--hf-surface))}
+.lnx{border-bottom:1px solid var(--hf-border);background:var(--hf-active-soft)}
+.lnx .ln{background:transparent;border-bottom:0}
+.lnx .ex{padding:4px 12px 12px 58px;display:grid;gap:10px}
+.lnx .ex .r{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lnx .ex .lbl{font-size:12px;font-weight:600;color:var(--hf-muted);width:64px}
+.stepper{display:inline-flex;align-items:center;border:1px solid var(--hf-border);border-radius:6px;background:var(--hf-field);height:44px}
+.stepper button{width:44px;height:42px;border:0;background:transparent;color:var(--hf-action);display:inline-flex;align-items:center;justify-content:center}
+.stepper input,.stepper span{width:48px;text-align:center;border:0;background:transparent;font-weight:600;font-size:15px;color:var(--hf-heading)}
+.stepper.sm{height:32px}.stepper.sm button{width:32px;height:30px}.stepper.sm span{width:30px;font-size:13px}
+.tots{border-top:1px solid var(--hf-border);padding:10px 16px 12px;display:grid;gap:4px;background:var(--hf-surface)}
+.tots .tr{display:flex;align-items:center;justify-content:space-between;font-size:13px;min-height:24px}
+.tots .tr .v{font-variant-numeric:tabular-nums}
+.disc-btn{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:32px;margin:0 -6px;padding:0 6px;width:calc(100% + 12px);border:0;border-radius:6px;background:transparent;font-size:13px;color:var(--hf-success);font-weight:600;text-align:left}
+.disc-btn:hover{background:var(--success-soft)}
+.disc-btn .l{display:inline-flex;align-items:center;gap:6px}
+.disc-btn.warn{color:var(--hf-warning)}
+.disc-btn.warn:hover{background:var(--hf-warning-soft)}
+.disc-list{display:grid;gap:8px;padding:10px 12px;border-radius:8px;background:var(--hf-page);margin:2px 0 6px;font-size:12px}
+.disc-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:baseline;line-height:1.35}
+.disc-item b{font-size:13px;font-weight:600;color:var(--hf-heading)}
+.disc-item .v{font-weight:600;color:var(--hf-success);font-size:13px}
+.disc-item .why{grid-column:1 / -1;color:var(--hf-muted);font-weight:400}
+.paybar{display:flex;align-items:center;gap:12px;padding-top:6px}
+.paybar .tot{flex:1;min-width:0;display:grid;line-height:1.2}
+.paybar .tot span{font-size:12px;color:var(--hf-muted);font-weight:600}
+.paybar .tot b{font-size:26px;font-weight:600;color:var(--hf-heading);letter-spacing:-0.02em}
+.paybar .btn.primary{min-height:52px;padding:0 18px;font-size:15px;min-width:176px}
+.ctx-row{display:flex;align-items:center;gap:6px;padding:6px 12px;border-bottom:1px solid var(--hf-border);font-size:12px;color:var(--hf-muted)}
+
+/* menus, popovers, dialogs, toasts */
+.menu{position:absolute;z-index:30;min-width:240px;background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;box-shadow:var(--shadow-pop);padding:6px;display:grid}
+.menu .mi{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border-radius:6px;border:0;background:transparent;font-size:14px;font-weight:500;color:var(--hf-ink);text-align:left;width:100%}
+.menu .mi .icon{color:var(--hf-muted)}
+.menu .mi:hover,.menu .mi.hl{background:var(--row-hover)}
+.menu .mi .k{margin-left:auto}
+.menu .mi.danger{color:var(--hf-danger)}
+.menu .mi.danger .icon{color:var(--hf-danger)}
+.menu .mi.sel{font-weight:600;color:var(--hf-heading)}
+.menu .mi .sub{display:block;font-size:12px;color:var(--hf-muted);font-weight:400}
+.menu hr{border:0;border-top:1px solid var(--hf-border);margin:6px 0}
+.menu .mh{font-size:12px;font-weight:600;color:var(--hf-muted);padding:6px 10px 4px}
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:20}
+.dialog{position:absolute;z-index:25;background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;box-shadow:var(--shadow-pop);display:flex;flex-direction:column;overflow:hidden}
+.dlg-h{display:flex;align-items:flex-start;gap:12px;padding:16px 16px 12px 20px;border-bottom:1px solid var(--hf-border)}
+.dlg-h h3{font-size:16px}
+.dlg-h p{font-size:13px;color:var(--hf-muted)}
+.dlg-b{padding:16px 20px;display:grid;gap:14px;overflow:auto}
+.dlg-f{display:flex;align-items:center;gap:8px;padding:12px 20px;border-top:1px solid var(--hf-border);background:var(--hf-surface)}
+.dlg-f .hint{flex:1;display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--hf-muted);align-items:center}
+.toast{position:absolute;z-index:35;width:360px;background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;box-shadow:var(--shadow-pop);padding:16px;display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:12px;overflow:hidden}
+.toast .ti{width:36px;height:36px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center}
+.toast b{display:block;font-size:14px;font-weight:600;color:var(--hf-heading)}
+.toast p{font-size:13px;color:var(--hf-ink)}
+.toast .bar{position:absolute;left:0;bottom:0;height:3px;width:62%;background:var(--hf-success)}
+/* selectable rows (no radios) */
+.srows{display:grid;border:1px solid var(--hf-border);border-radius:12px;overflow:hidden}
+.srow{font:inherit;color:inherit;display:grid;grid-template-columns:minmax(0,1fr) auto 24px;gap:12px;align-items:center;min-height:56px;padding:8px 14px;border:0;border-bottom:1px solid var(--hf-border);background:var(--hf-surface);text-align:left;width:100%}
+.srow:last-child{border-bottom:0}
+.srow:hover{background:var(--row-hover)}
+.srow .n{font-size:14px;font-weight:500;color:var(--hf-ink);display:flex;gap:8px;align-items:center}
+.srow .s{font-size:12px;color:var(--hf-muted)}
+.srow .p{font-size:15px;font-weight:600;color:var(--hf-ink);text-align:right;display:grid;justify-items:end;line-height:1.25}
+.srow .p small{font-size:12px;font-weight:500;color:var(--hf-muted)}
+.srow .ck{width:24px;height:24px;color:var(--hf-active);display:inline-flex;align-items:center;justify-content:center}
+.srow[aria-selected="true"]{background:var(--hf-active-soft);box-shadow:inset 0 0 0 1px var(--hf-active)}
+.srow[aria-selected="true"] .n{font-weight:600;color:var(--hf-heading)}
+.srow.focus{outline:2px solid var(--hf-focus);outline-offset:-3px}
+.srow[aria-disabled="true"]{background:var(--hf-page);cursor:not-allowed}
+.srow[aria-disabled="true"] .n,.srow[aria-disabled="true"] .p{color:var(--hf-muted);font-weight:500}
+/* choice cards */
+.ccards{display:grid;gap:8px}
+.ccards.c2{grid-template-columns:1fr 1fr}
+.ccards.c3{grid-template-columns:repeat(3,1fr)}
+.ccard{font:inherit;color:inherit;display:grid;grid-template-columns:24px minmax(0,1fr);gap:4px 10px;align-items:start;padding:12px 14px;border:1px solid var(--hf-border);border-radius:12px;background:var(--hf-surface);text-align:left;width:100%;min-height:64px}
+.ccard:hover{border-color:var(--hf-field-border)}
+.ccard .mark{grid-row:span 2}
+.ccard b{font-size:14px;font-weight:600;color:var(--hf-heading);display:flex;align-items:center;gap:8px}
+.ccard span{font-size:12px;color:var(--hf-muted)}
+.ccard.on{background:var(--hf-active-soft);border-color:var(--hf-active)}
+.ccard.on b{color:var(--hf-active)}
+.ccard.off{background:var(--hf-page);cursor:not-allowed}
+.ccard.off b{color:var(--hf-muted)}
+.ccard.icn{grid-template-columns:24px minmax(0,1fr)}
+/* order summary */
+.osum{width:400px;flex-shrink:0;background:var(--hf-surface);border-left:1px solid var(--hf-border);display:flex;flex-direction:column;min-height:0}
+.osum-h{display:flex;align-items:center;gap:8px;padding:0 12px 0 16px;min-height:56px;border-bottom:1px solid var(--hf-border)}
+.osum-h h3{font-size:15px}
+.osum-b{flex:1;overflow:auto;min-height:0;padding:12px 16px;display:grid;gap:4px;align-content:start}
+.orow{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:13px;min-height:26px}
+.orow .l{min-width:0}
+.orow .l small{display:block;font-size:12px;color:var(--hf-muted)}
+.orow .v{font-variant-numeric:tabular-nums;font-weight:500;white-space:nowrap}
+.orow.sub{color:var(--hf-muted)}
+.sep{border:0;border-top:1px solid var(--hf-border);margin:8px 0}
+.charge{font:inherit;color:inherit;display:grid;grid-template-columns:minmax(0,1fr) auto 36px;gap:10px;align-items:center;width:100%;min-height:60px;padding:8px 6px 8px 12px;border:1px solid var(--hf-border);border-radius:8px;background:var(--hf-field);text-align:left;margin:4px 0}
+.charge:hover{border-color:var(--hf-field-border)}
+.charge .l b{display:block;font-size:13px;font-weight:600;color:var(--hf-heading)}
+.charge .l span{font-size:12px;color:var(--hf-muted)}
+.charge .v{font-size:16px;font-weight:600;color:var(--hf-heading)}
+.charge .pen{width:36px;height:36px;border-radius:6px;background:var(--hf-active-soft);color:var(--hf-active);display:inline-flex;align-items:center;justify-content:center}
+.charge.adj{border-color:var(--hf-active)}
+.upsell{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-radius:8px;background:var(--hf-gold-soft);color:var(--hf-gold-ink);font-size:12px;font-weight:600;line-height:1.4}
+.upsell .icon{width:14px;height:14px;margin-top:1px}
+.osum-f{border-top:1px solid var(--hf-border);padding:12px 16px 14px;display:grid;gap:8px}
+.why{display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:0 6px;margin:0 -6px;width:calc(100% + 12px);border:0;border-radius:6px;background:transparent;font-size:13px;font-weight:600;color:var(--hf-heading);text-align:left}
+.why:hover{background:var(--row-hover)}
+.why .icon{color:var(--hf-muted)}
+/* order workspace */
+.ows{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.ows-h{display:flex;align-items:center;gap:12px;padding:8px 16px;min-height:60px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.ows-b{flex:1;overflow:hidden;padding:16px;display:grid;gap:16px;align-content:start}
+.blk{background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;padding:14px 16px;display:grid;gap:10px}
+.blk > h3{font-size:14px;display:flex;align-items:center;gap:8px}
+.rates{display:grid;border:1px solid var(--hf-border);border-radius:10px;overflow:hidden}
+.rate{font:inherit;color:inherit;display:grid;grid-template-columns:minmax(0,1fr) 120px 96px 24px;gap:12px;align-items:center;min-height:52px;padding:6px 14px;border:0;border-bottom:1px solid var(--hf-border);background:var(--hf-surface);text-align:left;width:100%}
+.rate:last-child{border-bottom:0}
+.rate .s b{font-weight:600;color:var(--hf-heading);font-size:13px}
+.rate .s small{display:block;font-size:12px;color:var(--hf-muted)}
+.rate .p{font-weight:600;text-align:right;font-size:14px}
+.rate[aria-selected="true"]{background:var(--hf-active-soft);box-shadow:inset 0 0 0 1px var(--hf-active)}
+.rate .ck{color:var(--hf-active)}
+.rates-h{display:grid;grid-template-columns:minmax(0,1fr) 120px 96px 24px;gap:12px;padding:8px 14px;background:var(--table-head);font-size:12px;font-weight:600;color:var(--hf-muted);border-bottom:1px solid var(--hf-border)}
+/* table cart (direction B) */
+.tcart{width:100%;border-collapse:collapse;font-size:13px}
+.tcart th{height:36px;background:var(--table-head);color:var(--hf-muted);font-size:12px;font-weight:600;text-align:left;padding:0 10px;border-bottom:1px solid var(--hf-border);white-space:nowrap}
+.tcart td{height:44px;padding:0 10px;border-bottom:1px solid var(--hf-border);white-space:nowrap}
+.tcart tr:hover td{background:var(--row-hover)}
+.tcart .num{text-align:right;font-variant-numeric:tabular-nums}
+.tcart .nmc{max-width:0;width:100%}
+.tcart .nmc b{font-weight:600;color:var(--hf-heading);display:block;overflow:hidden;text-overflow:ellipsis}
+.pricebtn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 8px;border-radius:6px;border:1px solid var(--hf-border);background:var(--hf-surface);font-weight:600;color:var(--hf-ink);font-size:13px}
+.pricebtn .icon{color:var(--hf-muted);width:14px;height:14px}
+.petbtn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 8px;border-radius:6px;border:1px solid var(--hf-border);background:var(--hf-surface);font-size:12px;font-weight:600;color:var(--hf-heading)}
+.petbtn.none{color:var(--hf-muted);font-weight:500;border-style:dashed}
+/* mobile */
+.m{display:flex;flex-direction:column;height:100%;background:var(--hf-page);position:relative}
+.m-top{height:56px;flex-shrink:0;display:flex;align-items:center;gap:4px;padding:0 6px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.m-switch{display:flex;align-items:center;gap:6px;height:44px;padding:0 10px;border-radius:8px;border:1px solid var(--hf-border);background:var(--hf-surface);font-size:14px;font-weight:600;color:var(--hf-heading);min-width:0;flex:1}
+.m-switch .n{font-size:12px;font-weight:600;padding:0 6px;height:20px;border-radius:999px;background:var(--hf-active-soft);color:var(--hf-active);display:inline-flex;align-items:center}
+.m-tool{padding:10px 16px;display:grid;gap:10px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.chiprow{position:relative;display:flex;gap:8px;overflow:hidden;margin:0 -16px;padding:0 16px}
+.chiprow .fade{position:absolute;right:0;top:0;bottom:0;width:56px;background:linear-gradient(to right,transparent,var(--hf-surface) 80%);pointer-events:none;display:flex;align-items:center;justify-content:flex-end;padding-right:6px;color:var(--hf-muted)}
+.m-grid{flex:1;overflow:hidden;padding:12px 16px;display:grid;grid-auto-rows:max-content;grid-template-columns:1fr 1fr;gap:12px;align-content:start}
+.m-bar{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 16px;background:var(--hf-surface);border-top:1px solid var(--hf-border)}
+.m-bar .btn{min-height:48px}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:25;background:var(--hf-surface);border-radius:16px 16px 0 0;box-shadow:0 -12px 32px color-mix(in srgb,var(--hf-ink) 16%,transparent);display:flex;flex-direction:column;overflow:hidden}
+.grab{width:40px;height:4px;border-radius:999px;background:var(--hf-border);margin:8px auto 2px}
+.sheet-h{display:flex;align-items:center;gap:8px;padding:4px 8px 8px 16px;border-bottom:1px solid var(--hf-border)}
+.sheet-h h3{font-size:16px;flex:1}
+.m .ln{min-height:56px}
+.m-sec{padding:14px 16px;display:grid;gap:10px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.m-sec h3{font-size:14px}
+@media (prefers-reduced-motion:no-preference){.ln,.srow,.ccard,.chip,.btn{transition:background-color .12s,border-color .12s}}
+.ln .nt{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--hf-muted);white-space:nowrap}
+.orow .l small{font-weight:400}
+.dlg-k{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:0 20px 12px;font-size:12px;color:var(--hf-muted)}
+.frames-m .frame-wrap{width:392px}
+.m .ln .mt{flex-wrap:wrap;white-space:normal;row-gap:2px}
+html.dark .pin{color:var(--hf-page)}
+/* ── global-search additions (tokens from design/system.md only) ── */
+/* derived mixes must be re-declared where the theme is scoped, or a .dark frame inherits the light computed value */
+:root,.light,.dark,html.dark{--table-head:color-mix(in srgb,var(--hf-ink) 4%,var(--hf-surface));--row-hover:color-mix(in srgb,var(--hf-surface-muted) 45%,var(--hf-surface));--success-soft:color-mix(in srgb,var(--hf-success) 12%,var(--hf-surface))}
+.frame{color:var(--hf-ink)}
+.frame.dark .btn[disabled],.dark .btn.is-disabled{color:color-mix(in srgb,var(--hf-muted) 60%,var(--hf-page))}
+.dark .tip{background:var(--hf-ink);color:var(--hf-page)}
+.dark .pin{color:var(--hf-page)}
+.light .pin{color:var(--hf-gold-ink)}
+.f1366{width:1366px;height:768px}
+kbd.kbd{font-family:var(--hf-font)}
+
+/* real shell: sidebar 256 (DashboardLayout default-size), brand 76, topbar 65 */
+.app{display:flex;height:100%;width:100%;background:var(--hf-page);position:relative;overflow:hidden}
+.sb{width:256px;flex-shrink:0;background:var(--hf-surface);border-right:1px solid var(--hf-border);display:flex;flex-direction:column}
+.sb-brand{height:76px;display:flex;align-items:center;gap:10px;padding:0 20px;border-bottom:1px solid var(--hf-border)}
+.sb-brand b{font-size:18px;color:var(--hf-heading);letter-spacing:-0.02em}
+.sb-logo{width:36px;height:36px;border-radius:10px;background:var(--hf-gold-soft);color:var(--hf-gold-ink);display:inline-flex;align-items:center;justify-content:center}
+.sb-tenant{margin:12px 16px 0;display:flex;align-items:center;gap:10px;padding:8px;border:1px solid var(--hf-border);border-radius:8px;color:var(--hf-muted)}
+.sb-tenant .tile{width:32px;height:32px;border-radius:8px;background:var(--hf-active-soft);color:var(--hf-active);font-weight:600;display:inline-flex;align-items:center;justify-content:center}
+.sb-tenant b{display:block;font-size:13px;color:var(--hf-heading)}
+.sb-tenant small{display:block;font-size:12px}
+.sb-search{margin:12px 16px;display:flex;align-items:center;gap:8px;height:40px;padding:0 8px 0 12px;border:1px solid var(--hf-border);border-radius:6px;background:var(--hf-field);color:var(--hf-muted);font-size:13px}
+.sb-search .kbd{height:20px;min-width:20px;font-size:11px}
+.sb-nav{display:grid;gap:2px;padding:0 12px;font-size:14px}
+.sb-nav a{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border-radius:6px;color:var(--hf-ink);text-decoration:none;font-weight:500}
+.sb-nav a > span{flex:1}
+.sb-nav .icon{color:var(--hf-muted)}
+.sb-nav .sb-i{padding-left:30px;min-height:34px;font-size:13px}
+.sb-nav a[aria-current]{background:var(--hf-active-soft);color:var(--hf-active);font-weight:600}
+.sb-nav a[aria-current] .icon{color:var(--hf-active)}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.tb{height:65px;flex-shrink:0;display:flex;align-items:center;gap:6px;padding:0 16px 0 12px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.crumb{font-size:14px;color:var(--hf-muted);display:flex;gap:6px}
+.crumb .cur{color:var(--hf-heading);font-weight:600}
+.tb-av{width:32px;height:32px;border-radius:999px;background:var(--hf-surface-muted);color:var(--hf-heading);font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;margin-left:4px}
+.content{flex:1;min-height:0;overflow:hidden}
+.pg{padding:24px 28px;display:grid;gap:16px}
+.pg-h h2{font-size:28px;letter-spacing:-0.045em;line-height:1.25}
+.views{display:flex;gap:20px;font-size:14px;color:var(--hf-muted);border-bottom:1px solid var(--hf-border)}
+.views span{padding:10px 0}
+.views .on{color:var(--hf-heading);font-weight:600;box-shadow:inset 0 -2px 0 var(--hf-action)}
+.surf{background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;overflow:hidden;box-shadow:var(--shadow-soft)}
+.tbar{display:flex;align-items:center;gap:8px;padding:12px 16px}
+.fake-in{display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border:1px solid var(--hf-border);border-radius:6px;background:var(--hf-field);color:var(--hf-muted);font-size:13px;min-width:280px}
+.ttab{width:100%;border-collapse:collapse;font-size:14px}
+.ttab th{height:40px;text-align:left;padding:0 16px;background:var(--table-head);color:var(--hf-muted);font-size:13px;font-weight:600;border-top:1px solid var(--hf-border);border-bottom:1px solid var(--hf-border)}
+.ttab td{padding:8px 16px;border-bottom:1px solid var(--hf-border);height:56px}
+.ttab td b{color:var(--hf-heading);font-weight:600}
+.ttab .num{text-align:right}
+
+/* POS rail (collapsed-size 76) */
+.rail{width:76px}
+
+/* ── Palette ── */
+.gs{position:absolute;z-index:30;background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;box-shadow:var(--shadow-pop);display:flex;flex-direction:column;overflow:hidden;color:var(--hf-ink)}
+.gs.static{position:relative;box-shadow:var(--shadow-soft)}
+.gs-in{display:flex;align-items:center;gap:10px;min-height:56px;padding:0 12px 0 16px;border-bottom:1px solid var(--hf-border);flex-shrink:0}
+.gs-in > .icon{color:var(--hf-muted)}
+.gs-val{font-size:16px;color:var(--hf-heading);font-weight:500;display:inline-flex;align-items:center;flex:1;min-width:0}
+.gs-ph{font-size:16px;color:var(--hf-muted);display:inline-flex;align-items:center;flex:1;min-width:0;white-space:nowrap;overflow:hidden}
+.caret{display:inline-block;width:2px;height:20px;background:var(--hf-action);margin-left:1px}
+.gs-ph .caret{order:-1;margin:0 2px 0 0}
+.gs-end{display:flex;align-items:center;gap:6px;margin-left:auto;flex-shrink:0}
+.gs-token{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 2px 0 8px;border-radius:6px;background:var(--hf-active-soft);color:var(--hf-active);font-size:13px;font-weight:600;flex-shrink:0}
+.gs-token button{width:24px;height:24px;border:0;border-radius:5px;background:transparent;color:inherit;display:inline-flex;align-items:center;justify-content:center}
+.gs-scope{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--hf-border);flex-shrink:0;flex-wrap:wrap}
+.gs-chip{height:32px;padding:0 10px;font-size:13px;border-color:var(--hf-border)}
+.gs-chip .n{font-size:12px;font-weight:600;color:var(--hf-muted)}
+.gs-chip[aria-pressed="true"] .n{color:var(--hf-active)}
+.gs-list{flex:1;min-height:0;overflow:hidden;padding:4px 6px 6px}
+.gs-grp + .gs-grp{border-top:1px solid var(--hf-border);margin-top:4px;padding-top:2px}
+.gs-gh{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:30px;padding:4px 10px 0;font-size:12px;font-weight:600;color:var(--hf-muted)}
+.gs-more{border:0;background:transparent;color:var(--hf-action);font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:2px;min-height:28px;padding:0 4px;border-radius:5px}
+.gs-r{display:flex;align-items:center;gap:12px;min-height:52px;padding:6px 8px 6px 10px;border-radius:8px;position:relative}
+.gs-r.on{background:var(--hf-active-soft);box-shadow:inset 3px 0 0 var(--hf-active)}
+.gs-r.dim .gs-ti{color:var(--hf-muted)}
+.gs-ic{width:32px;height:32px;border-radius:8px;background:var(--hf-surface-muted);color:var(--hf-heading);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.gs-r.on .gs-ic{background:var(--hf-surface);color:var(--hf-active)}
+.gs-ic.av{border-radius:999px;font-size:12px;font-weight:600}
+.gs-t{flex:1;min-width:0;display:grid;line-height:1.3}
+.gs-ti{font-size:14px;font-weight:600;color:var(--hf-heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gs-ti.wrap{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.gs-cx{display:block;font-size:13px;color:var(--hf-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.gs-cx .icon{width:13px;height:13px;vertical-align:-2px;margin-right:3px}
+.gs-cx .dot{color:var(--hf-muted);margin:0 6px}
+.gs-r.on .gs-ti{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.gs-meta{display:grid;justify-items:end;line-height:1.25;flex-shrink:0;text-align:right}
+.gs-meta b{font-size:14px;font-weight:600;color:var(--hf-ink)}
+.gs-st{font-size:12px;color:var(--hf-success)}
+.gs-st.low{color:var(--hf-warning);font-weight:600}
+.gs-st.out{color:var(--hf-danger);font-weight:600}
+.gs-sc{display:inline-flex;gap:3px;flex-shrink:0}
+.gs-act{flex-shrink:0;display:flex;gap:6px;align-items:center}
+.gs-act .btn.sm{min-height:36px}
+mark{background:color-mix(in srgb,var(--hf-gold) 32%,transparent);color:inherit;border-radius:3px;padding:0 1px;box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--hf-gold) 80%,transparent)}
+.dark mark{background:color-mix(in srgb,var(--hf-gold) 26%,transparent)}
+.gs-ft{display:flex;align-items:center;gap:16px;min-height:40px;padding:0 14px;border-top:1px solid var(--hf-border);background:var(--table-head);font-size:12px;color:var(--hf-muted);flex-shrink:0;flex-wrap:wrap}
+.gs-ft > span{display:inline-flex;align-items:center;gap:6px}
+.gs-ft .kbd{height:20px;min-width:20px;font-size:11px;padding:0 5px}
+.gs-ft .kbd + .kbd{margin-left:-3px}
+.gs-sc .kbd{height:22px}
+.gs-tip{display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12px;color:var(--hf-muted);border-bottom:1px solid var(--hf-border)}
+.gs-tip .kbd{height:20px;font-size:11px}
+.gs-badge{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;border-radius:5px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--hf-surface-muted);color:var(--hf-heading)}
+.gs-badge.ok{background:var(--success-soft);color:var(--hf-success)}
+.gs-badge.warn{background:var(--hf-warning-soft);color:var(--hf-warning)}
+.gs-badge.info{background:var(--hf-active-soft);color:var(--hf-active)}
+.gs-badge.danger{background:var(--hf-danger-soft);color:var(--hf-danger)}
+.gs-badge .icon{width:12px;height:12px}
+.sk{display:block;border-radius:6px;background:color-mix(in srgb,var(--hf-ink) 16%,var(--hf-surface))}
+@media (prefers-reduced-motion:no-preference){.sk{animation:skp 1.4s ease-in-out infinite}@keyframes skp{50%{opacity:.55}}}
+.gs-empty{display:grid;justify-items:center;text-align:center;gap:8px;padding:28px 24px}
+.gs-empty .icon{width:24px;height:24px;color:var(--hf-muted)}
+.gs-empty h3{font-size:15px}
+.gs-empty p{font-size:13px;color:var(--hf-muted);max-width:28rem}
+.gs-err{display:flex;gap:10px;align-items:flex-start;margin:8px 6px;padding:10px 12px;border-radius:8px;background:var(--hf-danger-soft);border:1px solid var(--hf-danger-border);font-size:13px}
+.gs-err .icon{color:var(--hf-danger);margin-top:1px}
+.gs-err b{color:var(--hf-danger)}
+
+/* B: two panes */
+.gs-split{flex:1;min-height:0;display:flex}
+.gs-split .gs-list{width:332px;flex-shrink:0;border-right:1px solid var(--hf-border)}
+.gs-split .gs-r{min-height:44px;gap:10px;padding:4px 8px}
+.gs-split .gs-ic{width:28px;height:28px}
+.gs-prev{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.gs-prev .pv-b{flex:1;padding:16px;display:grid;gap:12px;align-content:start;overflow:hidden}
+.gs-prev .pv-f{display:grid;gap:8px;padding:12px 16px;border-top:1px solid var(--hf-border)}
+.pv-hero{display:flex;gap:12px;align-items:flex-start}
+.pv-img{width:64px;height:64px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.pv-img .icon{width:28px;height:28px}
+.pv-hero h3{font-size:16px;line-height:1.3}
+.pv-kv{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:13px}
+.pv-kv dt{color:var(--hf-muted)}
+.pv-kv dd{margin:0;color:var(--hf-ink);font-weight:500;text-align:right}
+.pv-sec h4{font-size:12px;font-weight:600;color:var(--hf-muted);margin-bottom:6px}
+.pv-row{display:flex;justify-content:space-between;gap:12px;font-size:13px;min-height:32px;align-items:center;border-bottom:1px solid var(--hf-border)}
+.pv-row:last-child{border-bottom:0}
+
+/* C: tabs */
+.gs-tabs{display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--hf-border);flex-shrink:0}
+.gs-tab{display:inline-flex;align-items:center;gap:6px;height:44px;padding:0 10px;border:0;background:transparent;font-size:13px;font-weight:500;color:var(--hf-muted);border-radius:0;box-shadow:none}
+.gs-tab .n{font-size:12px;font-weight:600;padding:0 6px;height:20px;border-radius:999px;background:var(--hf-surface-muted);color:var(--hf-heading);display:inline-flex;align-items:center}
+.gs-tab[aria-selected="true"]{color:var(--hf-heading);font-weight:600;box-shadow:inset 0 -2px 0 var(--hf-action)}
+.gs-tab[aria-selected="true"] .n{background:var(--hf-active-soft);color:var(--hf-active)}
+.gs-colh{display:grid;gap:12px;align-items:center;min-height:32px;padding:0 16px;font-size:12px;font-weight:600;color:var(--hf-muted);background:var(--table-head);border-bottom:1px solid var(--hf-border)}
+.gs-trow{display:grid;gap:12px;align-items:center;min-height:52px;padding:4px 10px;border-radius:8px;font-size:13px}
+.gs-trow.on{background:var(--hf-active-soft);box-shadow:inset 3px 0 0 var(--hf-active)}
+.gs-trow .num{text-align:right;font-variant-numeric:tabular-nums}
+
+/* specimens */
+.specs{display:grid;grid-template-columns:repeat(2,672px);gap:32px 22px;align-items:start}
+.spec{display:grid;gap:10px;align-content:start}
+.spec > .cap{font-size:13px;color:var(--hf-muted);max-width:672px}
+.spec > .cap b{color:var(--hf-heading);font-size:14px}
+.spec-stage{padding:20px;border-radius:12px;background:var(--hf-page);border:1px solid var(--hf-border);color:var(--hf-ink)}
+.spec-stage .gs.static{width:100%!important}
+
+/* phone */
+.f390{width:390px;height:844px}
+.ph{display:flex;flex-direction:column;height:100%;background:var(--hf-surface);position:relative;color:var(--hf-ink)}
+.ph-status{height:44px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:0 24px;font-size:13px;font-weight:600;color:var(--hf-heading)}
+.ph-head{position:sticky;top:0;background:var(--hf-surface);border-bottom:1px solid var(--hf-border);display:grid;gap:8px;padding:4px 0 8px}
+.ph-in{display:flex;align-items:center;gap:6px;padding:0 8px 0 4px}
+.ph-in .field-box{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:48px;padding:0 6px 0 12px;border-radius:8px;border:2px solid var(--hf-focus);background:var(--hf-field)}
+.ph-in .field-box .gs-val,.ph-in .field-box .gs-ph{font-size:16px}
+.ph-chips{position:relative;display:flex;gap:8px;overflow:hidden;padding:0 16px}
+.ph-chips .chip{height:44px;padding:0 14px;border-color:var(--hf-border)}
+.ph-chips .fade{position:absolute;right:0;top:0;bottom:0;width:64px;background:linear-gradient(to right,transparent,var(--hf-surface) 70%);display:flex;align-items:center;justify-content:flex-end;padding-right:8px;color:var(--hf-muted);pointer-events:none}
+.ph-list{flex:1;min-height:0;overflow:hidden}
+.ph-gh{display:flex;justify-content:space-between;align-items:center;padding:12px 16px 4px;font-size:12px;font-weight:600;color:var(--hf-muted)}
+.ph-r{display:flex;align-items:center;gap:12px;min-height:64px;padding:8px 8px 8px 16px;border-bottom:1px solid var(--hf-border)}
+.ph-r .gs-t{gap:2px}
+.ph-r .gs-ti{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:15px}
+.ph-r .gs-meta b{font-size:14px}
+.ph-r .ibtn.out{width:44px;height:44px}
+.kb{height:291px;flex-shrink:0;background:var(--hf-surface-muted);border-top:1px solid var(--hf-border);display:grid;grid-template-rows:repeat(4,1fr);gap:10px;padding:10px 4px 30px}
+.kb .kr{display:flex;gap:6px;justify-content:center}
+.kb .k{flex:0 0 32px;border-radius:5px;background:var(--hf-surface);box-shadow:0 1px 0 var(--hf-border);display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--hf-heading)}
+.kb .k.w{flex:0 0 180px;font-size:13px;color:var(--hf-muted)}
+.kb .k.m{flex:0 0 72px;font-size:13px}
+.ph-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 16px 28px;border-top:1px solid var(--hf-border);background:var(--hf-surface)}
+.ph-actions .qa{display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 12px;border:1px solid var(--hf-border);border-radius:12px;background:var(--hf-surface);font-size:14px;font-weight:600;color:var(--hf-heading);text-align:left}
+.ph-actions .qa .icon{color:var(--hf-active)}
+.ph-actions .qa small{display:block;font-size:12px;font-weight:400;color:var(--hf-muted)}
+.ph-actions .qa.primary{background:var(--hf-action);border-color:var(--hf-action);color:var(--hf-on-action)}
+.ph-actions .qa.primary .icon,.ph-actions .qa.primary small{color:var(--hf-on-action)}
+.ph-sheet{position:absolute;left:0;right:0;bottom:0;z-index:25;background:var(--hf-surface);border-radius:16px 16px 0 0;box-shadow:0 -12px 32px color-mix(in srgb,var(--hf-ink) 16%,transparent);display:flex;flex-direction:column;padding-bottom:28px}
+.ph-sheet .mi{width:100%;border:0;border-top:1px solid var(--hf-border);background:transparent;text-align:left;font:inherit;display:flex;align-items:center;gap:12px;min-height:56px;padding:0 20px;font-size:15px;font-weight:500;color:var(--hf-ink);border-top:1px solid var(--hf-border)}
+.ph-sheet .mi .icon{color:var(--hf-muted)}
+.ph-sheet .mi.primary{color:var(--hf-active);font-weight:600}
+.ph-sheet .mi.primary .icon{color:var(--hf-active)}
+.toastx{position:absolute;z-index:35;width:360px;background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;box-shadow:var(--shadow-pop);padding:14px 16px;display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:12px;align-items:center;overflow:hidden}
+.toastx .ti{width:36px;height:36px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:var(--success-soft);color:var(--hf-success)}
+.toastx b{display:block;font-size:14px;font-weight:600;color:var(--hf-heading)}
+.toastx p{font-size:13px;color:var(--hf-ink)}
+.toastx .bar{position:absolute;left:0;bottom:0;height:3px;width:62%;background:var(--hf-success)}
+.contract{width:100%;border-collapse:collapse;font-size:13px;background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:12px;overflow:hidden}
+.contract th{text-align:left;background:var(--table-head);color:var(--hf-muted);font-weight:600;padding:8px 12px;border-bottom:1px solid var(--hf-border)}
+.contract td{padding:8px 12px;border-bottom:1px solid var(--hf-border);vertical-align:top}
+.contract code{font-size:12px}
+.gs-ic.act{background:var(--hf-active-soft);color:var(--hf-active)}
+.gs-r.on .gs-ic.act{background:var(--hf-surface)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<symbol id="i-truck" viewBox="0 0 24 24"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></symbol>
+<symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></symbol>
+<symbol id="i-store" viewBox="0 0 24 24"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"/></symbol>
+<symbol id="i-package" viewBox="0 0 24 24"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="m7.5 4.27 9 5.15"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.99-5.54 10.19-7.4 11.8a1 1 0 0 1-1.2 0C9.54 20.19 4 14.99 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8"/></symbol>
+<symbol id="i-printer" viewBox="0 0 24 24"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="i-cal" viewBox="0 0 24 24"><path d="M8 2v4M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></symbol>
+<symbol id="i-dots" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.17 6.81a2.83 2.83 0 0 0-4-4L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5Z"/></symbol>
+<symbol id="i-ext" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+<symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+<symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
+<symbol id="i-webhook" viewBox="0 0 24 24"><path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2"/><path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06"/><path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8"/></symbol>
+<symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
+<symbol id="i-cash" viewBox="0 0 24 24"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+<symbol id="i-scale" viewBox="0 0 24 24"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1ZM2 16l3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1ZM7 21h10M12 3v18M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></symbol>
+<symbol id="i-filter" viewBox="0 0 24 24"><path d="M22 3H2l8 9.46V19l4 2v-8.54z"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+<symbol id="i-hand" viewBox="0 0 24 24"><path d="M11 12h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 14"/><path d="m7 18 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"/><path d="m2 13 6 6"/></symbol>
+<symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .71-1.53l7-6a2 2 0 0 1 2.58 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="i-receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8M12 17.5v-11"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 12h16M4 6h16M4 18h16"/></symbol>
+<symbol id="i-sale" viewBox="0 0 24 24"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-percent" viewBox="0 0 24 24"><line x1="19" x2="5" y1="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></symbol>
+<symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></symbol>
+<symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+<symbol id="i-bot" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
+<symbol id="i-coins" viewBox="0 0 24 24"><circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/><path d="m16.71 13.88.7.71-2.82 2.82"/></symbol>
+<symbol id="i-tag" viewBox="0 0 24 24"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5"/></symbol>
+<symbol id="i-flask" viewBox="0 0 24 24"><path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-paw" viewBox="0 0 24 24"><circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z"/></symbol>
+<symbol id="i-note" viewBox="0 0 24 24"><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/></symbol>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></symbol>
+<symbol id="i-arrow-r" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+<symbol id="i-arrow-l" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+<symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+<symbol id="i-panel" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></symbol>
+<symbol id="i-kbd" viewBox="0 0 24 24"><path d="M10 8h.01M12 12h.01M14 8h.01M16 12h.01M18 8h.01M6 8h.01M7 16h10M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></symbol>
+<symbol id="i-bag" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></symbol>
+<symbol id="i-fish" viewBox="0 0 24 24"><path d="M6.5 12c.94-3.46 4.94-6 8.5-6 3.56 0 6.06 2.54 7 6-.94 3.47-3.44 6-7 6s-7.56-2.53-8.5-6Z"/><path d="M18 12v.5"/><path d="M16 17.93a9.77 9.77 0 0 1 0-11.86"/><path d="M7 10.67C7 8 5.58 5.97 2.73 5.5c-1 1.5-1 5 .23 6.5-1.24 1.5-1.24 5-.23 6.5C5.58 18.03 7 16 7 13.33"/></symbol>
+<symbol id="i-bone" viewBox="0 0 24 24"><path d="M17 10c.7-.7 1.69 0 2.5 0a2.5 2.5 0 1 0 0-5 .5.5 0 0 1-.5-.5 2.5 2.5 0 1 0-5 0c0 .81.7 1.8 0 2.5l-7 7c-.7.7-1.69 0-2.5 0a2.5 2.5 0 0 0 0 5c.28 0 .5.22.5.5a2.5 2.5 0 1 0 5 0c0-.81-.7-1.8 0-2.5Z"/></symbol>
+<symbol id="i-cat" viewBox="0 0 24 24"><path d="M12 5c.67 0 1.35.09 2 .26 1.78-2 5.03-2.84 6.42-2.26 1.4.58-.42 7-.42 7 .57 1.07 1 2.24 1 3.44C21 17.9 16.97 21 12 21s-9-3-9-7.56c0-1.25.5-2.4 1-3.44 0 0-1.89-6.42-.5-7 1.39-.58 4.72.23 6.5 2.23A9.04 9.04 0 0 1 12 5Z"/><path d="M8 14v.5M16 14v.5"/></symbol>
+<symbol id="i-bowl" viewBox="0 0 24 24"><path d="M3 11h18a9 9 0 0 1-18 0Z"/><path d="M7 7c0-1.5 1-2 1-3M12 7c0-1.5 1-2 1-3M17 7c0-1.5 1-2 1-3"/></symbol>
+<symbol id="i-ball" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6c3.6 3.6 3.6 9.2 0 12.8M18.4 5.6c-3.6 3.6-3.6 9.2 0 12.8"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></symbol>
+<symbol id="i-package-open" viewBox="0 0 24 24"><path d="M12 22v-9"/><path d="M15.17 2.21a1.67 1.67 0 0 1 1.63 0L21 4.57a1.93 1.93 0 0 1 0 3.36L8.82 14.79a1.66 1.66 0 0 1-1.64 0L3 12.43a1.93 1.93 0 0 1 0-3.36z"/><path d="M20 13v3.87a2.06 2.06 0 0 1-1.11 1.83l-6 3.08a1.93 1.93 0 0 1-1.78 0l-6-3.08A2.06 2.06 0 0 1 4 16.87V13"/><path d="M21 12.43a1.93 1.93 0 0 0 0-3.36L8.83 2.2a1.64 1.64 0 0 0-1.63 0L3 4.57a1.93 1.93 0 0 0 0 3.36l12.18 6.86a1.64 1.64 0 0 0 1.63 0z"/></symbol>
+<symbol id="i-banknote" viewBox="0 0 24 24"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></symbol>
+<symbol id="i-user-plus" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></symbol>
+<symbol id="i-rotate" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+<symbol id="i-enter" viewBox="0 0 24 24"><path d="m9 10-5 5 5 5"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M12 19V5"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></symbol>
+<symbol id="i-barcode" viewBox="0 0 24 24"><path d="M3 5v14M8 5v14M12 5v14M17 5v14M21 5v14"/></symbol>
+<symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="M12 20h.01M8.5 16.43a5 5 0 0 1 7 0M2 8.82a15 15 0 0 1 4.17-2.65M10.66 5c4.01-.36 8.14.9 11.34 3.76M16.85 11.25a10 10 0 0 1 2.22 1.68M5 13a10 10 0 0 1 5.24-2.76M2 2l20 20"/></symbol>
+<symbol id="i-hash" viewBox="0 0 24 24"><path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/></symbol>
+<symbol id="i-chevrons-r" viewBox="0 0 24 24"><path d="m6 17 5-5-5-5M13 17l5-5-5-5"/></symbol>
+<symbol id="i-building" viewBox="0 0 24 24"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2M10 6h4M10 10h4M10 14h4M10 18h4"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M3 12h.01M3 18h.01M3 6h.01M8 12h13M8 18h13M8 6h13"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+<symbol id="i-phone" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></symbol>
+<symbol id="i-boxes" viewBox="0 0 24 24"><path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z"/><path d="m7 16.5-4.74-2.85M7 16.5l5-3M7 16.5v5.17M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3ZM17 16.5l-5-3M17 16.5l4.74-2.85M17 16.5v5.17"/><path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8ZM12 8 7.26 5.15M12 8l4.74-2.85M12 13.5V8"/></symbol>
+<symbol id="i-file-plus" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M9 15h6M12 18v-6"/></symbol>
+<symbol id="i-lock-open" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></symbol>
+<symbol id="i-chevrons-ud" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></symbol>
+<symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+<symbol id="i-search-x" viewBox="0 0 24 24"><path d="m13.5 8.5-5 5M8.5 8.5l5 5"/><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+</svg>
+<main class="board">
+<header class="board-head"><div class="kick"><span class="muted small">Resuelve:</span><span class="tag-fix">S2 (3)</span><span class="tag-fix">S2 (4)</span><span class="tag-fix">S3</span></div><h1>Contexto en la pantalla de venta</h1><p class="lead">Abrir el buscador en la venta, sin escribir nada, muestra primero lo que se puede hacer <b>con esta venta</b>, en el orden en que suele hacerse; luego recientes y frecuentes. Al escribir, el grupo «En esta venta» se filtra como cualquier otro y los clientes ofrecen «Asignar a esta venta».</p></header><div class="frame-wrap"><div class="frame-label"><b>1 · Venta sin cliente, campo vacío</b><span class="badge nodot">Claro</span><span>«En esta venta» arriba, la primera acción resaltada; ↵ la ejecuta.</span></div><div class="frame f1366 light" style=""><div class="app"><nav class="rail" aria-label="Navegación principal (contraída en POS)"><span class="logo" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-paw"/></svg></span><a href="#" aria-label="m" aria-current=page><svg class="icon " aria-hidden="true"><use href="#i-sale"/></svg></a><a href="#" aria-label="m"><svg class="icon " aria-hidden="true"><use href="#i-package-open"/></svg></a><a href="#" aria-label="m"><svg class="icon " aria-hidden="true"><use href="#i-package"/></svg></a><a href="#" aria-label="m"><svg class="icon " aria-hidden="true"><use href="#i-users"/></svg></a><a href="#" aria-label="m"><svg class="icon " aria-hidden="true"><use href="#i-banknote"/></svg></a><a href="#" aria-label="m"><svg class="icon " aria-hidden="true"><use href="#i-file"/></svg></a><a href="#" aria-label="m"><svg class="icon " aria-hidden="true"><use href="#i-settings"/></svg></a><span class="sp"></span><span class="av">PG</span></nav><div class="main"><header class="topbar"><div class="stabs"><div class="stab on"><span class="lbl">Venta 1 <span class="n">6</span></span></div><div class="stab"><span class="lbl">Venta 2 <span class="n">2</span></span></div><span class="ibtn sm"><svg class="icon sm" aria-hidden="true"><use href="#i-plus"/></svg></span></div><div class="top-r"><span class="ibtn sm"><svg class="icon sm" aria-hidden="true"><use href="#i-search"/></svg></span><span class="ibtn sm"><svg class="icon sm" aria-hidden="true"><use href="#i-bell"/></svg></span></div></header><div class="work"><section class="cat"><div class="cat-h"><div class="fake-in"><svg class="icon sm" aria-hidden="true"><use href="#i-search"/></svg>Busca por nombre, SKU o código de barras</div><div class="cat-f"><span class="chip drop"><svg class="icon xs" aria-hidden="true"><use href="#i-grid"/></svg>Categoría: Todas<svg class="icon xs" aria-hidden="true"><use href="#i-chev"/></svg></span><span class="chip">Alimento para perro</span><span class="chip">Alimento para gato</span><span class="chip">Con existencias</span><span class="cnt"><b>103</b> productos</span></div></div><div class="grid"><article class="tile"><div class="img t2"><svg class="icon " aria-hidden="true"><use href="#i-bone"/></svg></div><div class="bd"><span class="br">Pro Plan</span><h4 class="nm">Alimento Premium para Perro Adulto 15 kg</h4><div class="pr"><b class="fig">$1,249.00</b><span class="st">66 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t5"><svg class="icon " aria-hidden="true"><use href="#i-bone"/></svg></div><div class="bd"><span class="br">Pet Snacks</span><h4 class="nm">Premios de Entrenamiento Mini Hígado 200 g</h4><div class="pr"><b class="fig">$89.00</b><span class="st">30 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t4"><svg class="icon " aria-hidden="true"><use href="#i-cat"/></svg></div><div class="bd"><span class="br">Ever Clean</span><h4 class="nm">Arena aglutinante para gato 9 kg</h4><div class="pr"><b class="fig">$459.00</b><span class="st">16 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t3"><svg class="icon " aria-hidden="true"><use href="#i-shield"/></svg></div><div class="bd"><span class="br">Frontline</span><h4 class="nm">Antipulgas y Garrapatas para Perro Mediano</h4><div class="pr"><b class="fig">$389.00</b><span class="st">33 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t1"><svg class="icon " aria-hidden="true"><use href="#i-fish"/></svg></div><div class="bd"><span class="br">Tetra</span><h4 class="nm">Alimento para Peces Tropicales 100 g</h4><div class="pr"><b class="fig">$89.00</b><span class="st">21 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t2"><svg class="icon " aria-hidden="true"><use href="#i-ball"/></svg></div><div class="bd"><span class="br">Kong</span><h4 class="nm">Pelota de hule resistente M</h4><div class="pr"><b class="fig">$69.00</b><span class="st">18 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t4"><svg class="icon " aria-hidden="true"><use href="#i-bowl"/></svg></div><div class="bd"><span class="br">Sin marca</span><h4 class="nm">Plato de acero inoxidable antiderrapante M</h4><div class="pr"><b class="fig">$119.00</b><span class="st">24 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t5"><svg class="icon " aria-hidden="true"><use href="#i-cat"/></svg></div><div class="bd"><span class="br">Whiskas</span><h4 class="nm">Lata alimento húmedo para gato 156 g</h4><div class="pr"><b class="fig">$46.00</b><span class="st">48 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article></div></section><aside class="cart"><div class="cart-h"><div class="cust"><span class="av none"><svg class="icon xs" aria-hidden="true"><use href="#i-user"/></svg></span><span class="t"><b>Venta sin cliente</b><span>Asignar cliente</span></span></div><span class="chip drop">PUBLICO<svg class="icon xs" aria-hidden="true"><use href="#i-chev"/></svg></span><span class="btn sm"><svg class="icon xs" aria-hidden="true"><use href="#i-truck"/></svg>Pedido</span><span class="ibtn"><svg class="icon " aria-hidden="true"><use href="#i-dots"/></svg></span></div><div class="lines"><div class="ln"><span class="q fig">1</span><span class="b"><span class="nm">Alimento Premium para Perro Adulto 15 kg</span><span class="mt fig">1 × $1,249.00</span></span><span class="tt"><b class="fig">$1,249.00</b></span></div><div class="ln"><span class="q fig">2</span><span class="b"><span class="nm">Premios de Entrenamiento Mini Hígado 200 g</span><span class="mt fig">2 × $89.00</span></span><span class="tt"><b class="fig">$178.00</b></span></div><div class="ln"><span class="q fig">1</span><span class="b"><span class="nm">Plato de acero inoxidable antiderrapante M</span><span class="mt fig">1 × $119.00</span></span><span class="tt"><b class="fig">$119.00</b></span></div><div class="ln"><span class="q fig">1</span><span class="b"><span class="nm">Pelota de hule resistente M</span><span class="mt fig">1 × $69.00</span></span><span class="tt"><b class="fig">$69.00</b></span></div><div class="ln"><span class="q fig">1</span><span class="b"><span class="nm">Snack dental para perro 7 piezas</span><span class="mt fig">1 × $58.00</span></span><span class="tt"><b class="fig">$58.00</b></span></div></div><div class="tots"><div class="tr"><span class="muted">Subtotal · 6 unidades</span><span class="v fig">$1,673.00</span></div><div class="paybar"><div class="tot"><span>Total a cobrar</span><b class="fig">$1,673.00</b></div><span class="btn primary"><svg class="icon sm" aria-hidden="true"><use href="#i-wallet"/></svg>Cobrar<span class="kbd">F8</span></span></div></div></aside></div></div><div class="scrim"></div><div class="gs " role="dialog" aria-modal="true" aria-label="Buscar en HounFe" style="top:40px;left:343px;width:680px;height:688px;"><div class="gs-in" role="combobox" aria-expanded="true" aria-haspopup="listbox" aria-controls="gs-list" aria-activedescendant="ctx0"><svg class="icon " aria-hidden="true"><use href="#i-search"/></svg><span class="gs-ph">Busca productos, clientes, ventas o una acción<span class="caret" aria-hidden="true"></span></span><span class="gs-end"><kbd class="kbd">Esc</kbd></span></div><div class="gs-list" role="listbox" id="gs-list"><div class="gs-grp" role="group" aria-labelledby="g-ev"><div class="gs-gh"><span id="g-ev">En esta venta · Venta 1</span></div><div class="gs-r on " role="option" id="ctx0" aria-selected="true"><span class="gs-ic act"><svg class="icon sm" aria-hidden="true"><use href="#i-user"/></svg></span><span class="gs-t"><span class="gs-ti">Asignar cliente</span><span class="gs-cx">Busca por nombre, teléfono o mascota</span></span></div><div class="gs-r " role="option" id="ctx1" aria-selected="false"><span class="gs-ic act"><svg class="icon sm" aria-hidden="true"><use href="#i-truck"/></svg></span><span class="gs-t"><span class="gs-ti">Pasar a pedido</span><span class="gs-cx">Paquetería, reparto propio o recoger en tienda</span></span></div><div class="gs-r " role="option" id="ctx2" aria-selected="false"><span class="gs-ic act"><svg class="icon sm" aria-hidden="true"><use href="#i-list"/></svg></span><span class="gs-t"><span class="gs-ti">Cambiar lista de precios</span><span class="gs-cx">Ahora: PUBLICO</span></span></div><div class="gs-r " role="option" id="ctx3" aria-selected="false"><span class="gs-ic act"><svg class="icon sm" aria-hidden="true"><use href="#i-percent"/></svg></span><span class="gs-t"><span class="gs-ti">Descuento a toda la venta</span><span class="gs-cx">Porcentaje o monto, con motivo</span></span></div><div class="gs-r " role="option" id="ctx4" aria-selected="false"><span class="gs-ic act"><svg class="icon sm" aria-hidden="true"><use href="#i-wallet"/></svg></span><span class="gs-t"><span class="gs-ti">Cobrar $1,673.00</span><span class="gs-cx">6 unidades</span></span><span class="gs-sc"><kbd class="kbd">F8</kbd></span></div></div><div class="gs-grp" role="group" aria-labelledby="g-rc"><div class="gs-gh"><span id="g-rc">Recientes</span><button type="button" class="gs-more" style="color:var(--hf-muted)">Borrar recientes</button></div><div class="gs-r " role="option" id="r1" aria-selected="false"><span class="gs-ic av">BH</span><span class="gs-t"><span class="gs-ti">Bruno Hernández</span><span class="gs-cx"><span class="fig">55 1234 5678</span><span class="dot">·</span><svg class="icon sm" aria-hidden="true"><use href="#i-paw"/></svg>Max<span class="dot">·</span>cliente</span></span></div><div class="gs-r " role="option" id="r2" aria-selected="false"><span class="gs-ic "><svg class="icon sm" aria-hidden="true"><use href="#i-receipt"/></svg></span><span class="gs-t"><span class="gs-ti">A-202612-000123</span><span class="gs-cx">Venta · Bruno Hernández · hoy 12:10</span></span><span class="gs-meta"><b class="fig">$1,867.70</b><span class="gs-badge ok">Pagada</span></span></div><div class="gs-r " role="option" id="r3" aria-selected="false"><span class="gs-ic "><svg class="icon sm" aria-hidden="true"><use href="#i-bone"/></svg></span><span class="gs-t"><span class="gs-ti">Alimento Premium para Perro Adulto 15 kg</span><span class="gs-cx">Producto · Pro Plan</span></span><span class="gs-meta"><b class="fig">$1,249.00</b><span class="gs-st">66 disponibles</span></span></div></div><div class="gs-grp" role="group" aria-labelledby="g-fq"><div class="gs-gh"><span id="g-fq">Frecuentes</span></div><div class="gs-r " role="option" id="f1" aria-selected="false"><span class="gs-ic act"><svg class="icon sm" aria-hidden="true"><use href="#i-sale"/></svg></span><span class="gs-t"><span class="gs-ti">Nueva venta</span><span class="gs-cx">POS</span></span></div><div class="gs-r " role="option" id="f2" aria-selected="false"><span class="gs-ic "><svg class="icon sm" aria-hidden="true"><use href="#i-package-open"/></svg></span><span class="gs-t"><span class="gs-ti">Pedidos</span><span class="gs-cx">POS · 4 por entregar</span></span></div><div class="gs-r " role="option" id="f3" aria-selected="false"><span class="gs-ic act"><svg class="icon sm" aria-hidden="true"><use href="#i-banknote"/></svg></span><span class="gs-t"><span class="gs-ti">Hacer corte de caja</span><span class="gs-cx">Caja</span></span></div></div></div><div class="gs-ft"><span><kbd class="kbd">↑</kbd><kbd class="kbd">↓</kbd><span>Navegar</span></span><span><kbd class="kbd">↵</kbd><span>Ejecutar</span></span><span><kbd class="kbd">F8</kbd><span>Cobrar</span></span><span><kbd class="kbd">Esc</kbd><span>Cerrar</span></span><span class="grow"></span></div></div></div><span class="pin" style="top:108px;left:331px" aria-hidden="true">1</span><span class="pin" style="top:120px;left:993px" aria-hidden="true">2</span><span class="pin" style="top:356px;left:953px" aria-hidden="true">3</span><span class="pin" style="top:432px;left:331px" aria-hidden="true">4</span><span class="pin" style="top:600px;left:331px" aria-hidden="true">5</span></div></div><ol class="legend"><li><span class="pin">1</span><span>El nombre de la venta en el encabezado del grupo («Venta 1» o el cliente) para que quede claro sobre qué venta se actúa.</span></li><li><span class="pin">2</span><span>«Asignar cliente» lleva al alcance Clientes con el campo listo; elegir un cliente lo asigna y cierra.</span></li><li><span class="pin">3</span><span>«Cobrar $1,673.00» muestra el total y el atajo real <kbd class="kbd">F8</kbd>. Sin productos, «Cobrar» y «Pasar a pedido» no aparecen (no hay nada que cobrar), en lugar de mostrarse deshabilitados.</span></li><li><span class="pin">4</span><span>Recientes: lo último que abriste desde el buscador (por usuario y sucursal, en este equipo). «Borrar recientes» los quita.</span></li><li><span class="pin">5</span><span>Frecuentes: lo que más usas; se aprende solo. Las acciones sin permiso nunca entran en recientes ni en frecuentes.</span></li></ol><div class="frame-wrap"><div class="frame-label"><b>2 · «bru» en la venta</b><span class="badge nodot">Oscuro</span><span>Tema oscuro. Los clientes ofrecen «Asignar a esta venta»; ↵ abre la ficha.</span></div><div class="frame f1366 dark" style=""><div class="app"><nav class="rail" aria-label="Navegación principal (contraída en POS)"><span class="logo" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-paw"/></svg></span><a href="#" aria-label="m" aria-current=page><svg class="icon " aria-hidden="true"><use href="#i-sale"/></svg></a><a href="#" aria-label="m"><svg class="icon " aria-hidden="true"><use href="#i-package-open"/></svg></a><a href="#" aria-label="m"><svg class="icon " aria-hidden="true"><use href="#i-package"/></svg></a><a href="#" aria-label="m"><svg class="icon " aria-hidden="true"><use href="#i-users"/></svg></a><a href="#" aria-label="m"><svg class="icon " aria-hidden="true"><use href="#i-banknote"/></svg></a><a href="#" aria-label="m"><svg class="icon " aria-hidden="true"><use href="#i-file"/></svg></a><a href="#" aria-label="m"><svg class="icon " aria-hidden="true"><use href="#i-settings"/></svg></a><span class="sp"></span><span class="av">PG</span></nav><div class="main"><header class="topbar"><div class="stabs"><div class="stab on"><span class="lbl">Venta 1 <span class="n">6</span></span></div><div class="stab"><span class="lbl">Venta 2 <span class="n">2</span></span></div><span class="ibtn sm"><svg class="icon sm" aria-hidden="true"><use href="#i-plus"/></svg></span></div><div class="top-r"><span class="ibtn sm"><svg class="icon sm" aria-hidden="true"><use href="#i-search"/></svg></span><span class="ibtn sm"><svg class="icon sm" aria-hidden="true"><use href="#i-bell"/></svg></span></div></header><div class="work"><section class="cat"><div class="cat-h"><div class="fake-in"><svg class="icon sm" aria-hidden="true"><use href="#i-search"/></svg>Busca por nombre, SKU o código de barras</div><div class="cat-f"><span class="chip drop"><svg class="icon xs" aria-hidden="true"><use href="#i-grid"/></svg>Categoría: Todas<svg class="icon xs" aria-hidden="true"><use href="#i-chev"/></svg></span><span class="chip">Alimento para perro</span><span class="chip">Alimento para gato</span><span class="chip">Con existencias</span><span class="cnt"><b>103</b> productos</span></div></div><div class="grid"><article class="tile"><div class="img t2"><svg class="icon " aria-hidden="true"><use href="#i-bone"/></svg></div><div class="bd"><span class="br">Pro Plan</span><h4 class="nm">Alimento Premium para Perro Adulto 15 kg</h4><div class="pr"><b class="fig">$1,249.00</b><span class="st">66 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t5"><svg class="icon " aria-hidden="true"><use href="#i-bone"/></svg></div><div class="bd"><span class="br">Pet Snacks</span><h4 class="nm">Premios de Entrenamiento Mini Hígado 200 g</h4><div class="pr"><b class="fig">$89.00</b><span class="st">30 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t4"><svg class="icon " aria-hidden="true"><use href="#i-cat"/></svg></div><div class="bd"><span class="br">Ever Clean</span><h4 class="nm">Arena aglutinante para gato 9 kg</h4><div class="pr"><b class="fig">$459.00</b><span class="st">16 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t3"><svg class="icon " aria-hidden="true"><use href="#i-shield"/></svg></div><div class="bd"><span class="br">Frontline</span><h4 class="nm">Antipulgas y Garrapatas para Perro Mediano</h4><div class="pr"><b class="fig">$389.00</b><span class="st">33 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t1"><svg class="icon " aria-hidden="true"><use href="#i-fish"/></svg></div><div class="bd"><span class="br">Tetra</span><h4 class="nm">Alimento para Peces Tropicales 100 g</h4><div class="pr"><b class="fig">$89.00</b><span class="st">21 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t2"><svg class="icon " aria-hidden="true"><use href="#i-ball"/></svg></div><div class="bd"><span class="br">Kong</span><h4 class="nm">Pelota de hule resistente M</h4><div class="pr"><b class="fig">$69.00</b><span class="st">18 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t4"><svg class="icon " aria-hidden="true"><use href="#i-bowl"/></svg></div><div class="bd"><span class="br">Sin marca</span><h4 class="nm">Plato de acero inoxidable antiderrapante M</h4><div class="pr"><b class="fig">$119.00</b><span class="st">24 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t5"><svg class="icon " aria-hidden="true"><use href="#i-cat"/></svg></div><div class="bd"><span class="br">Whiskas</span><h4 class="nm">Lata alimento húmedo para gato 156 g</h4><div class="pr"><b class="fig">$46.00</b><span class="st">48 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article></div></section><aside class="cart"><div class="cart-h"><div class="cust"><span class="av none"><svg class="icon xs" aria-hidden="true"><use href="#i-user"/></svg></span><span class="t"><b>Venta sin cliente</b><span>Asignar cliente</span></span></div><span class="chip drop">PUBLICO<svg class="icon xs" aria-hidden="true"><use href="#i-chev"/></svg></span><span class="btn sm"><svg class="icon xs" aria-hidden="true"><use href="#i-truck"/></svg>Pedido</span><span class="ibtn"><svg class="icon " aria-hidden="true"><use href="#i-dots"/></svg></span></div><div class="lines"><div class="ln"><span class="q fig">1</span><span class="b"><span class="nm">Alimento Premium para Perro Adulto 15 kg</span><span class="mt fig">1 × $1,249.00</span></span><span class="tt"><b class="fig">$1,249.00</b></span></div><div class="ln"><span class="q fig">2</span><span class="b"><span class="nm">Premios de Entrenamiento Mini Hígado 200 g</span><span class="mt fig">2 × $89.00</span></span><span class="tt"><b class="fig">$178.00</b></span></div><div class="ln"><span class="q fig">1</span><span class="b"><span class="nm">Plato de acero inoxidable antiderrapante M</span><span class="mt fig">1 × $119.00</span></span><span class="tt"><b class="fig">$119.00</b></span></div><div class="ln"><span class="q fig">1</span><span class="b"><span class="nm">Pelota de hule resistente M</span><span class="mt fig">1 × $69.00</span></span><span class="tt"><b class="fig">$69.00</b></span></div><div class="ln"><span class="q fig">1</span><span class="b"><span class="nm">Snack dental para perro 7 piezas</span><span class="mt fig">1 × $58.00</span></span><span class="tt"><b class="fig">$58.00</b></span></div></div><div class="tots"><div class="tr"><span class="muted">Subtotal · 6 unidades</span><span class="v fig">$1,673.00</span></div><div class="paybar"><div class="tot"><span>Total a cobrar</span><b class="fig">$1,673.00</b></div><span class="btn primary"><svg class="icon sm" aria-hidden="true"><use href="#i-wallet"/></svg>Cobrar<span class="kbd">F8</span></span></div></div></aside></div></div><div class="scrim"></div><div class="gs " role="dialog" aria-modal="true" aria-label="Buscar en HounFe" style="top:64px;left:343px;width:680px;"><div class="gs-in" role="combobox" aria-expanded="true" aria-haspopup="listbox" aria-controls="gs-list" aria-activedescendant="b1"><svg class="icon " aria-hidden="true"><use href="#i-search"/></svg><span class="gs-val">bru<span class="caret" aria-hidden="true"></span></span><span class="gs-end"><kbd class="kbd">Esc</kbd></span><span class="sr" role="status" aria-live="polite">5 resultados</span></div><div class="gs-list" role="listbox" id="gs-list"><div class="gs-grp" role="group" aria-labelledby="g-bc"><div class="gs-gh"><span id="g-bc">Clientes · 2</span></div><div class="gs-r on " role="option" id="b1" aria-selected="true"><span class="gs-ic av">BH</span><span class="gs-t"><span class="gs-ti"><mark>Bru</mark>no Hernández</span><span class="gs-cx"><span class="fig">55 1234 5678</span><span class="dot">·</span><svg class="icon sm" aria-hidden="true"><use href="#i-paw"/></svg>Max<span class="dot">·</span>14 compras</span></span><span class="gs-act"><button type="button" class="btn sm primary"><svg class="icon xs" aria-hidden="true"><use href="#i-user"/></svg>Asignar a esta venta<span class="kbd">Ctrl ↵</span></button></span></div><div class="gs-r " role="option" id="b2" aria-selected="false"><span class="gs-ic av">DP</span><span class="gs-t"><span class="gs-ti">Diana Paz Olvera</span><span class="gs-cx"><span class="fig">55 3321 0098</span><span class="dot">·</span><svg class="icon sm" aria-hidden="true"><use href="#i-paw"/></svg><mark>Bru</mark>no<span class="dot">·</span>2 compras</span></span><span class="gs-act"><button type="button" class="ibtn sm out" aria-label="Asignar a Diana Paz Olvera a esta venta" title="Asignar a esta venta"><svg class="icon sm" aria-hidden="true"><use href="#i-user"/></svg></button></span></div></div><div class="gs-grp" role="group" aria-labelledby="g-bp"><div class="gs-gh"><span id="g-bp">Productos · 1</span></div><div class="gs-r " role="option" id="b3" aria-selected="false"><span class="gs-ic "><svg class="icon sm" aria-hidden="true"><use href="#i-paw"/></svg></span><span class="gs-t"><span class="gs-ti">Cepillo de cerdas suaves para perro</span><span class="gs-cx">Sin marca · coincide con «<mark>bru</mark>sh» (etiqueta)</span></span><span class="gs-meta"><b class="fig">$129.00</b><span class="gs-st">14 disponibles</span></span><span class="gs-act"><button type="button" class="ibtn sm out" aria-label="Agregar Cepillo de cerdas suaves para perro a la venta" title="Agregar a la venta"><svg class="icon sm" aria-hidden="true"><use href="#i-plus"/></svg></button></span></div></div><div class="gs-grp" role="group" aria-labelledby="g-bs"><div class="gs-gh"><span id="g-bs">Ventas · 2</span></div><div class="gs-r " role="option" id="b4" aria-selected="false"><span class="gs-ic "><svg class="icon sm" aria-hidden="true"><use href="#i-receipt"/></svg></span><span class="gs-t"><span class="gs-ti">A-202612-000123</span><span class="gs-cx"><mark>Bru</mark>no Hernández<span class="dot">·</span>hoy 12:10<span class="dot">·</span>Mostrador</span></span><span class="gs-meta"><b class="fig">$1,867.70</b><span class="gs-badge ok">Pagada</span></span></div><div class="gs-r " role="option" id="b5" aria-selected="false"><span class="gs-ic "><svg class="icon sm" aria-hidden="true"><use href="#i-receipt"/></svg></span><span class="gs-t"><span class="gs-ti">A-202612-000115</span><span class="gs-cx"><mark>Bru</mark>no Hernández<span class="dot">·</span>3 dic, 18:12<span class="dot">·</span>Mostrador</span></span><span class="gs-meta"><b class="fig">$1,249.00</b><span class="gs-badge ok">Pagada</span></span></div></div></div><div class="gs-ft"><span><kbd class="kbd">↑</kbd><kbd class="kbd">↓</kbd><span>Navegar</span></span><span><kbd class="kbd">↵</kbd><span>Abrir ficha</span></span><span><kbd class="kbd">Ctrl</kbd><kbd class="kbd">↵</kbd><span>Asignar a esta venta</span></span><span><kbd class="kbd">Esc</kbd><span>Cerrar</span></span><span class="grow"></span></div></div></div><span class="pin" style="top:150px;left:993px" aria-hidden="true">6</span><span class="pin" style="top:150px;left:331px" aria-hidden="true">7</span></div></div><ol class="legend"><li><span class="pin">6</span><span>Acción principal en la fila resaltada con <kbd class="kbd">Ctrl ↵</kbd>; las demás filas de cliente tienen un botón de icono con nombre accesible.</span></li><li><span class="pin">7</span><span>El cliente coincide por nombre, teléfono o mascota: «Diana Paz Olvera» sale porque su mascota se llama Bruno.</span></li></ol><div class="frame-wrap"><div class="frame-label"><b>3 · Venta con cliente</b><span class="badge nodot">Claro</span><span>Tras asignar a Bruno: el grupo cambia a acciones sobre su venta y aparece el aviso con «Deshacer».</span></div><div class="frame f1366 light" style=""><div class="app"><nav class="rail" aria-label="Navegación principal (contraída en POS)"><span class="logo" aria-hidden="true"><svg class="icon " aria-hidden="true"><use href="#i-paw"/></svg></span><a href="#" aria-label="m" aria-current=page><svg class="icon " aria-hidden="true"><use href="#i-sale"/></svg></a><a href="#" aria-label="m"><svg class="icon " aria-hidden="true"><use href="#i-package-open"/></svg></a><a href="#" aria-label="m"><svg class="icon " aria-hidden="true"><use href="#i-package"/></svg></a><a href="#" aria-label="m"><svg class="icon " aria-hidden="true"><use href="#i-users"/></svg></a><a href="#" aria-label="m"><svg class="icon " aria-hidden="true"><use href="#i-banknote"/></svg></a><a href="#" aria-label="m"><svg class="icon " aria-hidden="true"><use href="#i-file"/></svg></a><a href="#" aria-label="m"><svg class="icon " aria-hidden="true"><use href="#i-settings"/></svg></a><span class="sp"></span><span class="av">PG</span></nav><div class="main"><header class="topbar"><div class="stabs"><div class="stab on"><span class="lbl">Bruno Hernández <span class="n">6</span></span></div><div class="stab"><span class="lbl">Venta 2 <span class="n">2</span></span></div><span class="ibtn sm"><svg class="icon sm" aria-hidden="true"><use href="#i-plus"/></svg></span></div><div class="top-r"><span class="ibtn sm"><svg class="icon sm" aria-hidden="true"><use href="#i-search"/></svg></span><span class="ibtn sm"><svg class="icon sm" aria-hidden="true"><use href="#i-bell"/></svg></span></div></header><div class="work"><section class="cat"><div class="cat-h"><div class="fake-in"><svg class="icon sm" aria-hidden="true"><use href="#i-search"/></svg>Busca por nombre, SKU o código de barras</div><div class="cat-f"><span class="chip drop"><svg class="icon xs" aria-hidden="true"><use href="#i-grid"/></svg>Categoría: Todas<svg class="icon xs" aria-hidden="true"><use href="#i-chev"/></svg></span><span class="chip">Alimento para perro</span><span class="chip">Alimento para gato</span><span class="chip">Con existencias</span><span class="cnt"><b>103</b> productos</span></div></div><div class="grid"><article class="tile"><div class="img t2"><svg class="icon " aria-hidden="true"><use href="#i-bone"/></svg></div><div class="bd"><span class="br">Pro Plan</span><h4 class="nm">Alimento Premium para Perro Adulto 15 kg</h4><div class="pr"><b class="fig">$1,249.00</b><span class="st">66 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t5"><svg class="icon " aria-hidden="true"><use href="#i-bone"/></svg></div><div class="bd"><span class="br">Pet Snacks</span><h4 class="nm">Premios de Entrenamiento Mini Hígado 200 g</h4><div class="pr"><b class="fig">$89.00</b><span class="st">30 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t4"><svg class="icon " aria-hidden="true"><use href="#i-cat"/></svg></div><div class="bd"><span class="br">Ever Clean</span><h4 class="nm">Arena aglutinante para gato 9 kg</h4><div class="pr"><b class="fig">$459.00</b><span class="st">16 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t3"><svg class="icon " aria-hidden="true"><use href="#i-shield"/></svg></div><div class="bd"><span class="br">Frontline</span><h4 class="nm">Antipulgas y Garrapatas para Perro Mediano</h4><div class="pr"><b class="fig">$389.00</b><span class="st">33 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t1"><svg class="icon " aria-hidden="true"><use href="#i-fish"/></svg></div><div class="bd"><span class="br">Tetra</span><h4 class="nm">Alimento para Peces Tropicales 100 g</h4><div class="pr"><b class="fig">$89.00</b><span class="st">21 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t2"><svg class="icon " aria-hidden="true"><use href="#i-ball"/></svg></div><div class="bd"><span class="br">Kong</span><h4 class="nm">Pelota de hule resistente M</h4><div class="pr"><b class="fig">$69.00</b><span class="st">18 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t4"><svg class="icon " aria-hidden="true"><use href="#i-bowl"/></svg></div><div class="bd"><span class="br">Sin marca</span><h4 class="nm">Plato de acero inoxidable antiderrapante M</h4><div class="pr"><b class="fig">$119.00</b><span class="st">24 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article><article class="tile"><div class="img t5"><svg class="icon " aria-hidden="true"><use href="#i-cat"/></svg></div><div class="bd"><span class="br">Whiskas</span><h4 class="nm">Lata alimento húmedo para gato 156 g</h4><div class="pr"><b class="fig">$46.00</b><span class="st">48 disponibles</span></div></div><div class="ft"><span class="btn sm block"><svg class="icon xs" aria-hidden="true"><use href="#i-plus"/></svg>Agregar</span></div></article></div></section><aside class="cart"><div class="cart-h"><div class="cust"><span class="av">BH</span><span class="t"><b>Bruno Hernández</b><span>Mascota: Max</span></span></div><span class="chip drop">PUBLICO<svg class="icon xs" aria-hidden="true"><use href="#i-chev"/></svg></span><span class="btn sm"><svg class="icon xs" aria-hidden="true"><use href="#i-truck"/></svg>Pedido</span><span class="ibtn"><svg class="icon " aria-hidden="true"><use href="#i-dots"/></svg></span></div><div class="lines"><div class="ln"><span class="q fig">1</span><span class="b"><span class="nm">Alimento Premium para Perro Adulto 15 kg</span><span class="mt fig">1 × $1,249.00</span></span><span class="tt"><b class="fig">$1,249.00</b></span></div><div class="ln"><span class="q fig">2</span><span class="b"><span class="nm">Premios de Entrenamiento Mini Hígado 200 g</span><span class="mt fig">2 × $89.00</span></span><span class="tt"><b class="fig">$178.00</b></span></div><div class="ln"><span class="q fig">1</span><span class="b"><span class="nm">Plato de acero inoxidable antiderrapante M</span><span class="mt fig">1 × $119.00</span></span><span class="tt"><b class="fig">$119.00</b></span></div><div class="ln"><span class="q fig">1</span><span class="b"><span class="nm">Pelota de hule resistente M</span><span class="mt fig">1 × $69.00</span></span><span class="tt"><b class="fig">$69.00</b></span></div><div class="ln"><span class="q fig">1</span><span class="b"><span class="nm">Snack dental para perro 7 piezas</span><span class="mt fig">1 × $58.00</span></span><span class="tt"><b class="fig">$58.00</b></span></div></div><div class="tots"><div class="tr"><span class="muted">Subtotal · 6 unidades</span><span class="v fig">$1,673.00</span></div><div class="paybar"><div class="tot"><span>Total a cobrar</span><b class="fig">$1,673.00</b></div><span class="btn primary"><svg class="icon sm" aria-hidden="true"><use href="#i-wallet"/></svg>Cobrar<span class="kbd">F8</span></span></div></div></aside></div></div><div class="scrim"></div><div class="gs " role="dialog" aria-modal="true" aria-label="Buscar en HounFe" style="top:40px;left:223px;width:680px;height:600px;"><div class="gs-in" role="combobox" aria-expanded="true" aria-haspopup="listbox" aria-controls="gs-list" aria-activedescendant="ctx2"><svg class="icon " aria-hidden="true"><use href="#i-search"/></svg><span class="gs-ph">Busca productos, clientes, ventas o una acción<span class="caret" aria-hidden="true"></span></span><span class="gs-end"><kbd class="kbd">Esc</kbd></span></div><div class="gs-list" role="listbox" id="gs-list"><div class="gs-grp" role="group" aria-labelledby="g-ev3"><div class="gs-gh"><span id="g-ev3">En esta venta · Bruno Hernández</span></div><div class="gs-r " role="option" id="ctx0" aria-selected="false"><span class="gs-ic act"><svg class="icon sm" aria-hidden="true"><use href="#i-user"/></svg></span><span class="gs-t"><span class="gs-ti">Cambiar cliente</span><span class="gs-cx">Ahora: Bruno Hernández · mascota Max</span></span></div><div class="gs-r " role="option" id="ctx1" aria-selected="false"><span class="gs-ic act"><svg class="icon sm" aria-hidden="true"><use href="#i-ext"/></svg></span><span class="gs-t"><span class="gs-ti">Ver ficha de Bruno</span><span class="gs-cx">14 compras · última 3 dic</span></span></div><div class="gs-r on " role="option" id="ctx2" aria-selected="true"><span class="gs-ic act"><svg class="icon sm" aria-hidden="true"><use href="#i-truck"/></svg></span><span class="gs-t"><span class="gs-ti">Pasar a pedido</span><span class="gs-cx">Dirección guardada: Av. Álvaro Obregón 120, Roma Norte</span></span></div><div class="gs-r " role="option" id="ctx3" aria-selected="false"><span class="gs-ic act"><svg class="icon sm" aria-hidden="true"><use href="#i-list"/></svg></span><span class="gs-t"><span class="gs-ti">Cambiar lista de precios</span><span class="gs-cx">Ahora: PUBLICO</span></span></div><div class="gs-r " role="option" id="ctx4" aria-selected="false"><span class="gs-ic act"><svg class="icon sm" aria-hidden="true"><use href="#i-percent"/></svg></span><span class="gs-t"><span class="gs-ti">Descuento a toda la venta</span><span class="gs-cx">Porcentaje o monto, con motivo</span></span></div><div class="gs-r " role="option" id="ctx5" aria-selected="false"><span class="gs-ic act"><svg class="icon sm" aria-hidden="true"><use href="#i-wallet"/></svg></span><span class="gs-t"><span class="gs-ti">Cobrar $1,673.00</span><span class="gs-cx">6 unidades</span></span><span class="gs-sc"><kbd class="kbd">F8</kbd></span></div></div><div class="gs-grp" role="group" aria-labelledby="g-rc3"><div class="gs-gh"><span id="g-rc3">Recientes</span><button type="button" class="gs-more" style="color:var(--hf-muted)">Borrar recientes</button></div><div class="gs-r " role="option" id="r2" aria-selected="false"><span class="gs-ic "><svg class="icon sm" aria-hidden="true"><use href="#i-receipt"/></svg></span><span class="gs-t"><span class="gs-ti">A-202612-000123</span><span class="gs-cx">Venta · Bruno Hernández · hoy 12:10</span></span><span class="gs-meta"><b class="fig">$1,867.70</b><span class="gs-badge ok">Pagada</span></span></div><div class="gs-r " role="option" id="r3" aria-selected="false"><span class="gs-ic "><svg class="icon sm" aria-hidden="true"><use href="#i-bone"/></svg></span><span class="gs-t"><span class="gs-ti">Alimento Premium para Perro Adulto 15 kg</span><span class="gs-cx">Producto · Pro Plan</span></span><span class="gs-meta"><b class="fig">$1,249.00</b><span class="gs-st">66 disponibles</span></span></div></div></div><div class="gs-ft"><span><kbd class="kbd">↑</kbd><kbd class="kbd">↓</kbd><span>Navegar</span></span><span><kbd class="kbd">↵</kbd><span>Ejecutar</span></span><span><kbd class="kbd">F8</kbd><span>Cobrar</span></span><span><kbd class="kbd">Esc</kbd><span>Cerrar</span></span><span class="grow"></span></div></div><div class="toastx" role="status" style="right:24px;top:72px;z-index:40"><span class="ti"><svg class="icon " aria-hidden="true"><use href="#i-check"/></svg></span><span><b>Cliente asignado</b><p>Bruno Hernández · se aplicó «Regalo de bienvenida» −5 %</p></span><button type="button" class="btn sm"><svg class="icon xs" aria-hidden="true"><use href="#i-undo"/></svg>Deshacer</button><span class="bar"></span></div></div><span class="pin" style="top:108px;left:211px" aria-hidden="true">8</span><span class="pin" style="top:226px;left:873px" aria-hidden="true">9</span><span class="pin" style="top:80px;left:1340px" aria-hidden="true">10</span></div></div><ol class="legend"><li><span class="pin">8</span><span>Con cliente: «Cambiar cliente», «Ver ficha de Bruno» y «Pasar a pedido» propone su dirección guardada.</span></li><li><span class="pin">9</span><span>La acción resaltada recuerda la última que usaste en esta venta.</span></li><li><span class="pin">10</span><span>El aviso dice qué cambió (promoción aplicada) y permite deshacer; no se anuncia éxito antes de que el servidor responda.</span></li></ol>
+</main>
+<script>
+(() => {
+/* Board tools: theme toggle for the board chrome (frames keep their labelled theme) + demo interactions (static mock, no data). */
+const tools = document.createElement('div');
+tools.className = 'tools';
+tools.innerHTML = '<button type="button" data-theme-toggle aria-pressed="false"><svg class="icon sm" aria-hidden="true"><use href="#i-moon"/></svg>Tablero oscuro</button>';
+document.body.prepend(tools);
+tools.querySelector('[data-theme-toggle]').addEventListener('click', (e) => {
+  const on = document.documentElement.classList.toggle('dark');
+  e.currentTarget.setAttribute('aria-pressed', String(on));
+});
+document.addEventListener('click', (e) => {
+  const chip = e.target.closest('.gs-scope > .chip, .ph-chips > .chip, .seg > button');
+  if (chip) chip.parentElement.querySelectorAll(':scope > button').forEach((b) => b.setAttribute('aria-pressed', String(b === chip)));
+  const tab = e.target.closest('.gs-tabs > .gs-tab');
+  if (tab) tab.parentElement.querySelectorAll('.gs-tab').forEach((b) => b.setAttribute('aria-selected', String(b === tab)));
+  const opt = e.target.closest('.gs-r[role="option"], .gs-trow[role="option"]');
+  if (opt && !e.target.closest('button')) {
+    const list = opt.closest('[role="listbox"]');
+    if (list) list.querySelectorAll('[role="option"]').forEach((r) => { const on = r === opt; r.classList.toggle('on', on); r.setAttribute('aria-selected', String(on)); });
+    const box = opt.closest('.gs')?.querySelector('[role="combobox"]');
+    if (box && opt.id) box.setAttribute('aria-activedescendant', opt.id);
+  }
+});
+
+})();
+</script>
+</body>
+</html>
