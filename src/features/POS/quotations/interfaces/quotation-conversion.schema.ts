@@ -39,9 +39,15 @@ const droppedAdjustmentSchema = z.object({
   discountCents: cents,
 })
 
+/** Handoff 46: `folio` is read leniently — anything but a non-blank string is «no folio» (null). */
+const lenientFolio = z
+  .unknown()
+  .transform((value) => (typeof value === 'string' && value.trim() !== '' ? value : null))
+
 const quotationSchema = z
   .object({
     id: z.string(),
+    folio: lenientFolio,
     status: z.string(),
     saleId: z.string().nullish(),
     convertedAt: z.string().nullish(),

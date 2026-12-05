@@ -19,6 +19,7 @@ import AssignCustomerSlideover from '../components/AssignCustomerSlideover.vue'
 import SaleToQuotationModal from '../components/SaleToQuotationModal.vue'
 import { useSaleToQuotationPermission } from '../composables/useSaleToQuotation'
 import type { CreateQuotationFromSaleResponse } from '@/features/POS/quotations/interfaces/quotation.types'
+import { quotationCreatedTitle } from '@/features/POS/quotations/utils/quotation.utils'
 import OrderWorkspace from '../components/order/OrderWorkspace.vue'
 import OrderSummaryPanel from '../components/order/OrderSummaryPanel.vue'
 import { usePosOrder } from '@/features/shipping/pos-order/composables/usePosOrder'
@@ -287,7 +288,7 @@ async function handleQuotationCreated(result: CreateQuotationFromSaleResponse) {
   }
   const staying = result.droppedAdjustments.length > 0
   toast.add({
-    title: 'Cotización creada',
+    title: quotationCreatedTitle(result.quotation),
     description: 'La venta se guardó como cotización.',
     color: 'success',
     ...(staying

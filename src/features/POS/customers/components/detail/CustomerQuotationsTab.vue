@@ -13,7 +13,12 @@ import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import { useCustomerQuotations } from '@/features/POS/quotations/composables/useCustomerQuotations'
 import type { QuotationResponseDto } from '@/features/POS/quotations/interfaces/quotation.types'
 import { formatCentsMXN } from '@/features/POS/quotations/utils/currency.utils'
-import { isExpired, statusToLabel, statusToTone } from '@/features/POS/quotations/utils/quotation.utils'
+import {
+  isExpired,
+  quotationFolio,
+  statusToLabel,
+  statusToTone,
+} from '@/features/POS/quotations/utils/quotation.utils'
 
 const props = defineProps<{ customerId: string }>()
 
@@ -39,10 +44,8 @@ const pageSizeItems = computed(() =>
 )
 const isPhone = useBreakpoints(breakpointsTailwind).smaller('md')
 
-/** The short folio users see on the PDF: `COT-<first 8 hex of the id>`. */
-function folio(quotation: QuotationResponseDto) {
-  return `COT-${quotation.id.replace(/-/g, '').slice(0, 8)}`
-}
+/** Handoff 46: the backend folio, as on the quotations list and the PDF («Sin folio» without one). */
+const folio = quotationFolio
 
 /** Same rule as the quotations list: a SENT quotation past its expiry reads «Expirada». */
 function status(quotation: QuotationResponseDto) {
