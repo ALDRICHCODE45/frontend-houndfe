@@ -53,7 +53,7 @@ import {
 } from '../composables/useOpenQuotationSale'
 import {
   isExpired,
-  quotationFolio,
+  quotationFolioOrNull,
   quotationPdfFileName,
   statusToLabel,
   statusToTone,
@@ -138,7 +138,8 @@ const NOTES_COUNTER_FROM = 252
 const title = computed(() => {
   const q = quotation.value
   if (!q) return isCreateRoute.value ? 'Nueva cotización' : 'Cotización'
-  return `Cotización ${quotationFolio(q)}`
+  const folio = quotationFolioOrNull(q)
+  return folio ? `Cotización ${folio}` : 'Cotización sin folio'
 })
 
 // Read-only price-list display (SENT / EXPIRED / CANCELLED). Same query

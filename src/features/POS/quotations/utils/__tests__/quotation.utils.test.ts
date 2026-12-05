@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   quotationPdfFileName,
   quotationFolio,
+  quotationFolioOrNull,
+  quotationCreatedTitle,
   isExpired,
   statusToTone,
   statusToLabel,
@@ -309,9 +311,9 @@ describe('quotationFolio (handoff 46)', () => {
   })
 
   it.each([[undefined], [null], [''], ['   ']])(
-    'falls back to the short COT code when folio is %j (old data / API ahead of the migration)',
+    'reads «Sin folio» when folio is %j — never the internal id (old data / API ahead of the migration)',
     (folio) => {
-      expect(quotationFolio({ id: 'c55bed88-2aad-4b74-a4bd-2a8c4611e6ef', folio })).toBe('COT-c55bed88')
+      expect(quotationFolio({ id: 'c55bed88-2aad-4b74-a4bd-2a8c4611e6ef', folio })).toBe('Sin folio')
     },
   )
 })
@@ -323,13 +325,24 @@ describe('quotationPdfFileName', () => {
     )
   })
 
-  it('without folio uses the short COT code (first 8 hex of the id)', () => {
-    expect(quotationPdfFileName({ id: 'c55bed88-2aad-4b74-a4bd-2a8c4611e6ef' })).toBe('cotizacion-COT-c55bed88.pdf')
+  it.each([[undefined], [null], ['   ']])('without folio (%j) is plain cotizacion.pdf, never the id', (folio) => {
+    expect(quotationPdfFileName({ id: 'c55bed88-2aad-4b74-a4bd-2a8c4611e6ef', folio })).toBe('cotizacion.pdf')
   })
 
-  it('does not change case', () => {
-    expect(quotationPdfFileName({ id: 'C55BED88-2AAD-4B74-A4BD-2A8C4611E6EF', folio: null })).toBe(
-      'cotizacion-COT-C55BED88.pdf',
-    )
+  it('does not change the folio case', () => {
+    expect(quotationPdfFileName({ id: 'q-1', folio: 'c-202612-000045' })).toBe('cotizacion-c-202612-000045.pdf')
+  })
+})
+
+describe('quotationFolioOrNull / quotationCreatedTitle (handoff 46)', () => {
+  it('returns the trimmed folio, or null without one', () => {
+    expect(quotationFolioOrNull({ id: 'q-1', folio: ' C-202612-000045 ' })).toBe('C-202612-000045')
+    expect(quotationFolioOrNull({ id: 'q-1', folio: null })).toBeNull()
+    expect(quotationFolioOrNull({ id: 'q-1' })).toBeNull()
+  })
+
+  it('names the created quotation by its folio, or just «Cotización creada»', () => {
+    expect(quotationCreatedTitle({ id: 'q-1', folio: 'C-202612-000045' })).toBe('Cotización C-202612-000045 creada')
+    expect(quotationCreatedTitle({ id: 'c55bed88-2aad', folio: '' })).toBe('Cotización creada')
   })
 })

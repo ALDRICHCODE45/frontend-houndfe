@@ -120,8 +120,8 @@ export interface QuotationResponseDto {
   /**
    * Handoff 46: «C-YYYYMM-NNNNNN» per sucursal and month, set at creation and never changed. Shown as
    * the quotation's number (routes and API calls keep `id`). Optional/nullable on purpose: old data or
-   * an API ahead of the migration lacks it — read it through `quotationFolio()`, which falls back to
-   * the short `COT-xxxxxxxx` code.
+   * an API ahead of the migration lacks it — read it through `quotationFolio()`, which reads «Sin folio»
+   * (never the internal id).
    */
   folio?: string | null
   customerId: string | null

@@ -16,7 +16,7 @@
 import { computed, ref, watch } from 'vue'
 import HfFormField from '@/core/shared/components/form/HfFormField.vue'
 import type { CreateQuotationFromSaleResponse } from '@/features/POS/quotations/interfaces/quotation.types'
-import { quotationFolio } from '@/features/POS/quotations/utils/quotation.utils'
+import { quotationCreatedTitle } from '@/features/POS/quotations/utils/quotation.utils'
 import {
   SALE_TO_QUOTATION_NOTES_MAX,
   formatDroppedAdjustment,
@@ -74,7 +74,7 @@ const showSummary = computed(() => result.value !== null && dropped.value.length
 // Handoff 46: the created quotation is named by its folio («Cotización C-202612-000045 creada»).
 const title = computed(() =>
   showSummary.value && result.value
-    ? `Cotización ${quotationFolio(result.value.quotation)} creada`
+    ? quotationCreatedTitle(result.value.quotation)
     : '¿Pasar esta venta a cotización?',
 )
 const modalUi = computed(() => (props.portalClass ? { content: props.portalClass } : undefined))

@@ -635,11 +635,12 @@ describe('QuotationDetailView header', () => {
     expect(wrapper.text()).toContain('Creada')
   })
 
-  it('falls back to the short COT code when the quotation has no folio (old data)', () => {
+  it('reads «Cotización sin folio» when the quotation has no folio (old data), never the id', () => {
     state.quotation.value = makeQuotation({ id: 'c55bed88-2aad-4b74-a4bd-2a8c4611e6ef', folio: null })
     const wrapper = mountView()
 
-    expect(wrapper.get('h1').text()).toBe('Cotización COT-c55bed88')
+    expect(wrapper.get('h1').text()).toBe('Cotización sin folio')
+    expect(wrapper.text()).not.toContain('c55bed88')
   })
 
   it('says the expiry once: the field in a draft, the header line once it is sent', () => {

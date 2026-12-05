@@ -148,16 +148,31 @@ export function sumIncludedIvaCents(
 
 type QuotationIdentity = Pick<QuotationResponseDto, 'id' | 'folio'>
 
-/**
- * Handoff 46: the number users see — the backend `folio` (`C-202612-000045`). Old data without one
- * (or an API ahead of the migration) falls back to the short code `COT-<first 8 hex of the id>`.
- */
-export function quotationFolio(quotation: QuotationIdentity): string {
+/** What a quotation without folio reads as (old data / API ahead of the migration). Never the id. */
+export const QUOTATION_NO_FOLIO = 'Sin folio'
+
+/** Handoff 46: the backend `folio` (`C-202612-000045`), or null when the quotation has none. */
+export function quotationFolioOrNull(quotation: QuotationIdentity): string | null {
   const folio = typeof quotation.folio === 'string' ? quotation.folio.trim() : ''
-  return folio || `COT-${quotation.id.replace(/-/g, '').slice(0, 8)}`
+  return folio || null
 }
 
-/** PDF download name, the same the backend sends: `cotizacion-<folio>.pdf`. */
+/**
+ * Handoff 46: the number users see — the backend `folio` (`C-202612-000045`). Old data without one
+ * (or an API ahead of the migration) reads «Sin folio»: the internal id is never shown.
+ */
+export function quotationFolio(quotation: QuotationIdentity): string {
+  return quotationFolioOrNull(quotation) ?? QUOTATION_NO_FOLIO
+}
+
+/** PDF download name, the same the backend sends: `cotizacion-<folio>.pdf`; `cotizacion.pdf` without one. */
 export function quotationPdfFileName(quotation: QuotationIdentity): string {
-  return `cotizacion-${quotationFolio(quotation)}.pdf`
+  const folio = quotationFolioOrNull(quotation)
+  return folio ? `cotizacion-${folio}.pdf` : 'cotizacion.pdf'
+}
+
+/** «Cotización C-202612-000045 creada»; just «Cotización creada» without folio. */
+export function quotationCreatedTitle(quotation: QuotationIdentity): string {
+  const folio = quotationFolioOrNull(quotation)
+  return folio ? `Cotización ${folio} creada` : 'Cotización creada'
 }

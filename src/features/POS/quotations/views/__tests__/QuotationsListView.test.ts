@@ -799,7 +799,7 @@ describe('QuotationsListView — phone rows and row menu', () => {
     composableState.data.value = [makeQuotation({ id: 'qtn-menu', status: 'DRAFT' })]
     const wrapper = mountView()
     const menu = wrapper.getComponent({ name: 'RowActionsMenu' })
-    expect(menu.props('rowLabel')).toBe('cotización COT-qtnmenu de María Pérez')
+    expect(menu.props('rowLabel')).toBe('cotización sin folio de María Pérez')
     const actions = menu.props('actions') as Array<{ key: string, label: string, destructive?: boolean }>
     expect(actions.map((a) => a.label)).toEqual(['Ver detalle', 'Convertir en venta…', 'Eliminar…'])
     expect(actions[2]!.destructive).toBe(true)
@@ -892,13 +892,13 @@ describe('QuotationsListView — navigation', () => {
     expect(wrapper.get('[data-testid="quotation-customer-qtn-folio"]').text()).toBe('María Pérez')
   })
 
-  it('falls back to the short COT code when an old row has no folio', () => {
+  it('reads «Sin folio» when an old row has no folio, never the id', () => {
     composableState.data.value = [
       makeQuotation({ id: 'c55bed88-2aad-4b74-a4bd-2a8c4611e6ef', folio: null }),
     ]
     const wrapper = mountView()
     expect(wrapper.get('[data-testid="quotation-link-c55bed88-2aad-4b74-a4bd-2a8c4611e6ef"]').text()).toBe(
-      'COT-c55bed88',
+      'Sin folio',
     )
   })
 

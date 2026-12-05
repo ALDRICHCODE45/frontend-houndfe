@@ -36,7 +36,7 @@ import { customerApi } from '@/features/POS/customers/api/customer.api'
 import { customerQueryKeys } from '@/core/shared/constants/query-keys'
 import { QUOTATION_STATUS } from '../constants/quotation.constants'
 import type { QuotationStatus, QuotationResponseDto } from '../interfaces/quotation.types'
-import { isExpired, quotationFolio, statusToTone, statusToLabel } from '../utils/quotation.utils'
+import { isExpired, quotationFolio, quotationFolioOrNull, statusToTone, statusToLabel } from '../utils/quotation.utils'
 import { formatCentsMXN } from '../utils/currency.utils'
 import { useQuotationsListTable } from '../composables/useQuotationsListTable'
 import { quotationApi } from '../api/quotation.api'
@@ -194,7 +194,7 @@ function rowStatus(quotation: QuotationResponseDto) {
 }
 
 const rowLabel = (quotation: QuotationResponseDto) =>
-  `cotización ${quotationFolio(quotation)} de ${customerName(quotation)}`
+  `cotización ${quotationFolioOrNull(quotation) ?? 'sin folio'} de ${customerName(quotation)}`
 
 const MOBILE_TONE: Record<string, TableMobileTone> = { error: 'danger', success: 'success', warning: 'warning', neutral: 'neutral' }
 const mobileStatusTone = (quotation: QuotationResponseDto): TableMobileTone =>

@@ -358,7 +358,7 @@ describe('SaleToQuotationModal — accessible description (odd D5)', () => {
   })
 })
 
-// Handoff 46: the created quotation is named by its folio; old payloads fall back to the short code.
+// Handoff 46: the created quotation is named by its folio; old payloads never show the internal id.
 describe('SaleToQuotationModal — folio', () => {
   const dropped: CreateQuotationFromSaleResponse['droppedAdjustments'] = [
     {
@@ -372,7 +372,7 @@ describe('SaleToQuotationModal — folio', () => {
     },
   ]
 
-  it('falls back to the short COT code when the response has no folio', async () => {
+  it('says just «Cotización creada» when the response has no folio, never the id', async () => {
     state.convert.mockResolvedValue({
       ...makeResult(dropped, null),
       quotation: { id: 'c55bed88-2aad-4b74-a4bd-2a8c4611e6ef', folio: null } as QuotationResponseDto,
@@ -382,6 +382,6 @@ describe('SaleToQuotationModal — folio', () => {
     await submit(wrapper)
     await flushPromises()
 
-    expect(wrapper.find('[data-testid="modal-title"]').text()).toBe('Cotización COT-c55bed88 creada')
+    expect(wrapper.find('[data-testid="modal-title"]').text()).toBe('Cotización creada')
   })
 })
