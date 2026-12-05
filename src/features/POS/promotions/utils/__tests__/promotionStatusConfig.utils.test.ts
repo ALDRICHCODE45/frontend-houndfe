@@ -68,14 +68,14 @@ describe('PROMOTION_TYPE_CONFIG — structure', () => {
 
   it('has BUY_X_GET_Y with label and icon', () => {
     const config = PROMOTION_TYPE_CONFIG['BUY_X_GET_Y']
-    expect(config.label).toBe('2x1, 3x2...')
+    expect(config.label).toBe('2x1, 3x2 o similares')
     expect(config.tone).toBe('type')
     expect(config.icon).toBeDefined()
   })
 
   it('has ADVANCED with label and icon', () => {
     const config = PROMOTION_TYPE_CONFIG['ADVANCED']
-    expect(config.label).toBe('Avanzada')
+    expect(config.label).toBe('Promoción avanzada')
     expect(config.tone).toBe('type')
     expect(config.icon).toBeDefined()
   })
@@ -89,7 +89,7 @@ describe('getTypeConfig', () => {
 
   it('returns ADVANCED config', () => {
     const config = getTypeConfig('ADVANCED')
-    expect(config.label).toBe('Avanzada')
+    expect(config.label).toBe('Promoción avanzada')
   })
 })
 

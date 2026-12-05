@@ -463,3 +463,21 @@ describe('QuotationItemRow stock badge (REQ-QTN-013 / S8.2)', () => {
     expect(wrapper.find('[data-testid="item-actions-menu"]').exists()).toBe(true)
   })
 })
+
+// COT-08: a read-only quotation showed «$24.65 c/u · −$4.35» twice and the
+// amount, but never the quantity.
+describe('QuotationItemRow — read-only quantity (COT-08)', () => {
+  it('reads «2 × $24.65 = $49.30» once, like the draft and the PDF', () => {
+    const wrapper = mountRow(
+      makeItem({ quantity: 2, unitPriceCents: 2465, discountAmountCents: 435 }),
+      true,
+    )
+    const line = wrapper.get('[data-testid="readonly-line"]')
+    expect(line.text().replace(/\s+/g, ' ')).toBe('2 × $24.65 = $49.30')
+  })
+
+  it('does not repeat the unit price on the right in read-only', () => {
+    const wrapper = mountRow(makeItem({ quantity: 2, unitPriceCents: 2465 }), true)
+    expect(wrapper.text().match(/\$24\.65 c\/u/g)).toHaveLength(1)
+  })
+})

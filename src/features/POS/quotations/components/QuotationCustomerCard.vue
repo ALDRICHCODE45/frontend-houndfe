@@ -77,7 +77,8 @@ const hasEmail = computed<boolean>(() => {
         size="lg"
       />
       <p
-        class="text-base font-semibold text-highlighted truncate"
+        class="min-w-0 text-base font-semibold text-highlighted truncate"
+        :title="customerName"
         data-testid="customer-name"
       >{{ customerName }}</p>
     </div>
@@ -89,7 +90,7 @@ const hasEmail = computed<boolean>(() => {
       data-testid="customer-email"
     >
       <UIcon name="i-lucide-mail" class="h-4 w-4 shrink-0" />
-      <span class="truncate">{{ customer!.email }}</span>
+      <span class="min-w-0 truncate" :title="customer!.email ?? undefined">{{ customer!.email }}</span>
     </div>
 
     <div
@@ -113,7 +114,7 @@ const hasEmail = computed<boolean>(() => {
       @click="$emit('change-customer')"
     >
       <UIcon name="i-lucide-search" class="h-4 w-4" />
-      Cambiar cliente
+      {{ customer ? 'Cambiar cliente' : 'Asignar cliente' }}
     </button>
   </section>
 </template>

@@ -197,3 +197,35 @@ export const BACKORDER_EMPTY_COPY: Record<BackorderStatus, { title: string; desc
     description: 'Aquí verás los pedidos que canceló el cliente o el equipo.',
   },
 }
+
+/**
+ * D20 / COT-26 (owner: «Alerta en la bandeja y en el pedido»): a WAITING order
+ * whose estimated arrival already passed is flagged in the list and the detail.
+ * The API's `etaOverdue` only turns true after a re-estimate was answered and
+ * passed too; before that the date just looked normal. `Atrasado` keeps the
+ * API's stronger case; `Llegada vencida` covers the first lapse. Amber, never red.
+ */
+export function backorderEtaAlert(
+  backorder: Pick<BackorderStaff, 'status' | 'estimatedAt' | 'etaOverdue'>,
+  now: Date = new Date(),
+): 'Atrasado' | 'Llegada vencida' | null {
+  if (backorder.etaOverdue) return 'Atrasado'
+  if (backorder.status !== 'WAITING' || !backorder.estimatedAt) return null
+  const at = Date.parse(backorder.estimatedAt)
+  if (Number.isNaN(at) || at >= now.getTime()) return null
+  return 'Llegada vencida'
+}
+
+/**
+ * COT-26: the customer's phone grouped for reading (`+52 55 0000 0911`). A
+ * 10-digit Mexican number (with or without +52) is grouped 2-4-4; anything
+ * else is shown as stored, never guessed.
+ */
+export function formatBackorderPhone(phone: string): string {
+  const compact = phone.replace(/[\s\-().]/g, '')
+  const match = /^(\+52)?(\d{10})$/.exec(compact)
+  if (!match) return phone
+  const digits = match[2]!
+  const national = `${digits.slice(0, 2)} ${digits.slice(2, 6)} ${digits.slice(6)}`
+  return match[1] ? `${match[1]} ${national}` : national
+}

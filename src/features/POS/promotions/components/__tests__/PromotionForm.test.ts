@@ -73,7 +73,8 @@ const FULL_STUBS = {
   },
   // Child section components — stub them to avoid deep rendering
   PromotionConditionsSection: {
-    props: ['modelValue', 'mode'],
+    name: 'PromotionConditionsSection',
+    props: ['modelValue', 'mode', 'customerLabels'],
     emits: ['update:modelValue'],
     template: '<div data-testid="conditions-section" />',
   },
@@ -416,6 +417,22 @@ describe('PromotionForm', () => {
     const alert = wrapper.find('[data-testid="overlap-alert"]')
     expect(alert.exists()).toBe(false)
   })
+
+  it('COT-11: hands the saved customers\' names to the conditions section', () => {
+    const wrapper = mountForm('ADVANCED', {
+      mode: 'edit' as const,
+      initialData: {
+        ...makeAdvancedInitialData('disjoint'),
+        customerScope: 'SPECIFIC' as const,
+        customers: [
+          { id: 'pc-1', customerId: 'c9', customer: { id: 'c9', firstName: 'Luis', lastName: 'Mora' } },
+          { id: 'pc-2', customerId: 'c8', customer: null },
+        ],
+      },
+    })
+    const section = wrapper.findComponent({ name: 'PromotionConditionsSection' })
+    expect(section.props('customerLabels')).toEqual({ c9: 'Luis Mora' })
+  })
 })
 
 // ── T4 review round 1 ─────────────────────────────────────────────────────────
@@ -675,5 +692,50 @@ describe('PromotionForm — summary price-list names (T1/S1)', () => {
 
     const summary = wrapper.getComponent({ name: 'PromotionSummaryCard' })
     expect(summary.props('priceListNames')).toEqual(['Veterinarias', 'Mayoreo'])
+  })
+})
+
+// ── COT-12: read-only by permission ─────────────────────────────────────────
+
+describe('PromotionForm — readonly (COT-12)', () => {
+  it('locks every field: the whole form sits in a disabled fieldset', () => {
+    const wrapper = mountForm('PRODUCT_DISCOUNT', { mode: 'edit', readonly: true })
+    const fieldset = wrapper.find('fieldset[data-testid="promotion-form-fields"]')
+    expect(fieldset.exists()).toBe(true)
+    expect(fieldset.attributes('disabled')).toBeDefined()
+  })
+
+  it('never emits submit while readonly', async () => {
+    const wrapper = mountForm('PRODUCT_DISCOUNT', { mode: 'edit', readonly: true })
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.emitted('submit')).toBeUndefined()
+  })
+
+  it('shows no «Guardar cambios» footer button while readonly', () => {
+    const wrapper = mountForm('PRODUCT_DISCOUNT', { mode: 'edit', readonly: true })
+    expect(wrapper.find('[data-testid="submit-btn"]').exists()).toBe(false)
+  })
+
+  it('stays editable by default', () => {
+    const wrapper = mountForm('PRODUCT_DISCOUNT', { mode: 'edit' })
+    expect(
+      wrapper.find('fieldset[data-testid="promotion-form-fields"]').attributes('disabled'),
+    ).toBeUndefined()
+    expect(wrapper.find('[data-testid="submit-btn"]').exists()).toBe(true)
+  })
+})
+
+describe('PromotionForm — accessible quantity fields (COT-24)', () => {
+  it('names the two ADVANCED quantity fields by what they count', () => {
+    const wrapper = mountForm('ADVANCED')
+    expect(wrapper.find('input[aria-label="Cantidad que compra"]').exists()).toBe(true)
+    expect(wrapper.find('input[aria-label="Cantidad que obtiene"]').exists()).toBe(true)
+  })
+
+  it('names the BUY_X_GET_Y quantity fields too', () => {
+    const wrapper = mountForm('BUY_X_GET_Y')
+    expect(wrapper.find('input[aria-label="Cantidad que compra"]').exists()).toBe(true)
+    expect(wrapper.find('input[aria-label="Cantidad que lleva"]').exists()).toBe(true)
   })
 })

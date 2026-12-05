@@ -336,7 +336,42 @@ describe('useQuotationsListTable — setStatusFilter combiner (REQ-QAF-010)', ()
     result.setStatusFilter('EXPIRED')
 
     await vi.waitFor(() => {
-      expect(quotationApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: ['EXPIRED'] }))
+      expect(quotationApi.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: ['EXPIRED', 'DRAFT', 'SENT'] }),
+      )
+    })
+  })
+
+  // COT-03: the API applies the expiry lazily, so a draft or sent quotation past
+  // its date is still stored as DRAFT/SENT and `status=EXPIRED` alone finds none.
+  it('«Expiradas» asks for every DRAFT/SENT/EXPIRED quotation whose expiry already passed (COT-03)', async () => {
+    const { result } = mountComposable(() => useQuotationsListTable(ref({})))
+    await vi.waitFor(() => expect(quotationApi.list).toHaveBeenCalledTimes(1))
+
+    const before = Date.now()
+    result.setStatusFilter('EXPIRED')
+
+    await vi.waitFor(() => {
+      expect(quotationApi.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: ['EXPIRED', 'DRAFT', 'SENT'] }),
+      )
+    })
+    const params = vi.mocked(quotationApi.list).mock.lastCall![0] as { expiresTo: string }
+    const asOf = Date.parse(params.expiresTo)
+    expect(asOf).toBeGreaterThanOrEqual(before)
+    expect(asOf).toBeLessThanOrEqual(Date.now())
+  })
+
+  it('«Expiradas» keeps an earlier «Expira hasta» from the filters (COT-03)', async () => {
+    const { result } = mountComposable(() =>
+      useQuotationsListTable(ref({ expiresTo: '2026-01-31' })),
+    )
+    await vi.waitFor(() => expect(quotationApi.list).toHaveBeenCalledTimes(1))
+    result.setStatusFilter('EXPIRED')
+    await vi.waitFor(() => {
+      expect(quotationApi.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: ['EXPIRED', 'DRAFT', 'SENT'], expiresTo: '2026-01-31' }),
+      )
     })
   })
 

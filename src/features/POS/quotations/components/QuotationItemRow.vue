@@ -232,7 +232,7 @@ function onItemAction(key: string): void {
           @blur="handleQtyCommit"
           @change="handleQtyCommit"
         />
-        <span class="text-sm tabular-nums ml-auto" data-testid="line-subtotal">
+        <span class="text-sm tabular-nums ml-auto whitespace-nowrap" data-testid="line-subtotal">
           <span class="text-muted">× {{ unitPriceText }} = </span>
           <span class="font-semibold text-highlighted">{{ lineSubtotalText }}</span>
         </span>
@@ -269,10 +269,12 @@ function onItemAction(key: string): void {
     </div>
 
     <!-- RIGHT: compact pricing (read-only or alongside stepper) -->
+    <!-- COT-08: read-only says the quantity, once: «2 × $24.65 = $49.30». -->
     <div v-if="props.readonly" class="shrink-0 text-right flex flex-col items-end min-w-[80px]">
-      <p class="text-xs text-muted tabular-nums">{{ unitPriceText }} c/u</p>
-      <p v-if="hasDiscount" class="text-xs text-muted tabular-nums">{{ discountLabel }}</p>
-      <p class="text-sm font-semibold text-highlighted tabular-nums">{{ lineSubtotalText }}</p>
+      <p class="text-sm tabular-nums whitespace-nowrap" data-testid="readonly-line">
+        <span class="text-muted">{{ props.item.quantity }} × {{ unitPriceText }} = </span>
+        <span class="font-semibold text-highlighted">{{ lineSubtotalText }}</span>
+      </p>
     </div>
 
     <!-- Item actions (DRAFT only, right-aligned) -->

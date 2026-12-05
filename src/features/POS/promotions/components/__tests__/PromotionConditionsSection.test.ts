@@ -367,4 +367,54 @@ describe('PromotionConditionsSection', () => {
       expect(byName!.description).toBeUndefined()
     })
   })
+
+  // COT-11: a picked customer is shown by name, never by its internal id.
+  describe('selected customers keep their names (COT-11)', () => {
+    function mountWith(state: PromotionFormState, customerLabels: Record<string, string> = {}) {
+      return mount(PromotionConditionsSection, {
+        props: { modelValue: state, mode: 'edit', customerLabels },
+        global: {
+          plugins: [[VueQueryPlugin, { queryClient: makeQueryClient() }]],
+          stubs: FULL_STUBS,
+        },
+      })
+    }
+    const menuOf = (wrapper: ReturnType<typeof mountWith>) =>
+      wrapper.get('[data-testid="customer-search-section"]').findComponent({ name: 'SelectMenu' })
+
+    it('an edited promotion shows its saved customers by name before any search', () => {
+      const wrapper = mountWith(makeState({ customerScope: 'SPECIFIC', customerIds: ['c9'] }), {
+        c9: 'Luis Mora',
+      })
+      expect(menuOf(wrapper).props('items')).toContainEqual({ value: 'c9', label: 'Luis Mora' })
+    })
+
+    it('a customer picked from one search keeps its name after the next search', async () => {
+      customerApi.getPaginated.mockResolvedValueOnce({
+        data: [{ id: 'c1', firstName: 'Ana', lastName: 'Pérez', matchedPetName: null }],
+      })
+      const wrapper = mountWith(makeState({ customerScope: 'SPECIFIC' }))
+      menuOf(wrapper).vm.$emit('update:searchTerm', 'ana')
+      await vi.waitFor(async () => {
+        await flushPromises()
+        expect(menuOf(wrapper).props('items')).toHaveLength(1)
+      })
+      menuOf(wrapper).vm.$emit('update:modelValue', ['c1'])
+      await wrapper.setProps({ modelValue: makeState({ customerScope: 'SPECIFIC', customerIds: ['c1'] }) })
+
+      customerApi.getPaginated.mockResolvedValueOnce({ data: [] })
+      menuOf(wrapper).vm.$emit('update:searchTerm', 'zz')
+      await flushPromises()
+      await flushPromises()
+      expect(menuOf(wrapper).props('items')).toContainEqual({ value: 'c1', label: 'Ana Pérez' })
+    })
+
+    it('an unknown saved customer reads «Cliente sin nombre», not its id', () => {
+      const wrapper = mountWith(makeState({ customerScope: 'SPECIFIC', customerIds: ['c-uuid'] }))
+      expect(menuOf(wrapper).props('items')).toContainEqual({
+        value: 'c-uuid',
+        label: 'Cliente sin nombre',
+      })
+    })
+  })
 })

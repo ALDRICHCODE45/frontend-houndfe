@@ -4,6 +4,7 @@ import { quotationQueryKeys } from '@/core/shared/constants/query-keys'
 import type { PaginatedQuotations, QuotationResponseDto } from '../../interfaces/quotation.types'
 
 const queryClientMock = {
+  getQueryData: vi.fn(),
   setQueryData: vi.fn(),
   setQueriesData: vi.fn(),
   invalidateQueries: vi.fn().mockResolvedValue(undefined),
@@ -615,6 +616,52 @@ describe('useQuotationDraft — send mutation (S7)', () => {
       updated,
     )
     expect(queryClientMock.setQueriesData).toHaveBeenCalled()
+  })
+
+  // COT-05: POST /send answers only { id, status, effectiveStatus, sentTo }.
+  // Writing that over the cached quotation wiped items/dates (RangeError: Invalid
+  // time value) and left the dialog open.
+  it('sendQuotation merges the partial /send answer into the cached quotation (COT-05)', async () => {
+    const previous = makeQuotation({
+      status: 'DRAFT',
+      items: [{ id: 'item-1' } as QuotationResponseDto['items'][number]],
+      totalCents: 4930,
+    })
+    queryClientMock.getQueryData.mockReturnValueOnce(previous)
+    const partial = {
+      id: 'quotation-1',
+      status: 'SENT',
+      effectiveStatus: 'SENT',
+      sentTo: 'cliente@example.com',
+    } as unknown as QuotationResponseDto
+    useQuotationDraft('quotation-1')
+
+    await findMutationConfig('sendQuotation').onSuccess?.(partial, undefined as never)
+
+    expect(queryClientMock.setQueryData).toHaveBeenCalledWith(
+      quotationQueryKeys.detail('tenant-1', 'quotation-1'),
+      expect.objectContaining({
+        status: 'SENT',
+        effectiveStatus: 'SENT',
+        items: previous.items,
+        totalCents: 4930,
+        createdAt: previous.createdAt,
+      }),
+    )
+  })
+
+  it('a list page keeps the row\'s fields when /send answers partially (COT-05)', async () => {
+    const row = makeQuotation({ totalCents: 4930 })
+    const partial = { id: 'quotation-1', status: 'SENT', effectiveStatus: 'SENT' } as unknown as QuotationResponseDto
+    useQuotationDraft('quotation-1')
+
+    await findMutationConfig('sendQuotation').onSuccess?.(partial, undefined as never)
+
+    const updater = queryClientMock.setQueriesData.mock.lastCall![1] as (
+      page: PaginatedQuotations,
+    ) => PaginatedQuotations
+    const page = updater({ data: [row], pagination: { page: 1, limit: 10, total: 1, totalPages: 1 } })
+    expect(page.data[0]).toMatchObject({ status: 'SENT', totalCents: 4930, createdAt: row.createdAt })
   })
 
   it('sendQuotation surfaces 422 (QUOTATION_HAS_NO_ITEMS) with localized toast', async () => {

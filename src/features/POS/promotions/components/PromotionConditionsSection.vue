@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { parseDate, CalendarDate } from '@internationalized/date'
 import type { CustomerScope, DayOfWeek, PromotionFormState } from '../interfaces/promotion.types'
@@ -18,9 +18,12 @@ const props = withDefaults(
   defineProps<{
     modelValue: PromotionFormState
     mode: 'create' | 'edit'
+    /** COT-11: names of the saved customers (id → name), from the read response. */
+    customerLabels?: Record<string, string>
   }>(),
   {
     mode: 'create',
+    customerLabels: () => ({}),
   },
 )
 
@@ -57,7 +60,7 @@ const { data: customerResults } = useQuery({
 })
 
 // Map customers to SelectMenu format; a match by pet name says why (handoff 27 §4).
-const customerItems = computed(() =>
+const searchItems = computed(() =>
   (customerResults.value ?? []).map((customer) => {
     const petHint = formatPetMatchHint(customer)
     return {
@@ -67,6 +70,34 @@ const customerItems = computed(() =>
     }
   }),
 )
+
+// COT-11: the menu labels a selection only from its current items, so a saved
+// customer, or one picked from an earlier search, showed its UUID. Every name
+// ever seen is remembered, and the selected customers stay in the items.
+const seenCustomerLabels = ref<Record<string, string>>({})
+watch(
+  searchItems,
+  (items) => {
+    if (items.length === 0) return
+    const next = { ...seenCustomerLabels.value }
+    for (const item of items) next[item.value] = item.label
+    seenCustomerLabels.value = next
+  },
+  { immediate: true },
+)
+
+const UNKNOWN_CUSTOMER_LABEL = 'Cliente sin nombre'
+
+const customerItems = computed(() => {
+  const inResults = new Set(searchItems.value.map((item) => item.value))
+  const selected = props.modelValue.customerIds
+    .filter((id) => !inResults.has(id))
+    .map((id) => ({
+      value: id,
+      label: seenCustomerLabels.value[id] || props.customerLabels[id] || UNKNOWN_CUSTOMER_LABEL,
+    }))
+  return [...selected, ...searchItems.value]
+})
 
 // ── Price list search ─────────────────────────────────────────────────────────
 

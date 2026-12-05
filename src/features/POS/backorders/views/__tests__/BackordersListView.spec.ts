@@ -285,7 +285,7 @@ describe('BackordersListView — cells per status (S1)', () => {
     const { wrapper } = await mountAt('/pos/pedidos-reposicion?status=RESERVED')
     expect(text(wrapper, 'backorder-folio')).toBe('BO-000012')
     expect(text(wrapper, 'backorder-customer')).toContain('Rosa Elena Díaz')
-    expect(text(wrapper, 'backorder-customer')).toContain('+525512345678')
+    expect(text(wrapper, 'backorder-customer')).toContain('+52 55 1234 5678')
     expect(text(wrapper, 'backorder-product')).toContain('Croquetas Adulto Raza Grande 18 kg')
     expect(text(wrapper, 'backorder-price')).toMatch(/^2 × \$1,099\.00/)
     expect(text(wrapper, 'backorder-price')).toContain('$1,099.00')
@@ -320,6 +320,26 @@ describe('BackordersListView — cells per status (S1)', () => {
     expect(overdue.text()).toBe('Atrasado')
     expect(overdue.classes()).toContain('bo-warning')
     expect(overdue.classes().join(' ')).not.toMatch(/danger|red/)
+  })
+
+  // D20 / COT-26: a waiting order past its estimated arrival is flagged in the list.
+  it('a waiting order whose estimated arrival passed says «Llegada vencida» (D20)', async () => {
+    list.items.value = [
+      makeBackorder({ status: 'WAITING', estimatedAt: '2020-11-22T15:38:00-06:00', etaOverdue: false, reservedUntil: null }),
+    ]
+    const { wrapper } = await mountAt('/pos/pedidos-reposicion')
+    const alert = wrapper.find('[data-testid="backorder-eta-overdue"]')
+    expect(alert.text()).toBe('Llegada vencida')
+    expect(alert.classes()).toContain('bo-warning')
+    expect(wrapper.find('[data-testid="backorder-card"]').text()).toContain('Llegada vencida')
+  })
+
+  it('a waiting order still in time has no arrival alert (D20)', async () => {
+    list.items.value = [
+      makeBackorder({ status: 'WAITING', estimatedAt: '2099-11-22T15:38:00-06:00', etaOverdue: false, reservedUntil: null }),
+    ]
+    const { wrapper } = await mountAt('/pos/pedidos-reposicion')
+    expect(wrapper.find('[data-testid="backorder-eta-overdue"]').exists()).toBe(false)
   })
 
   it('WAITING → «#N en la fila» plus the passed-over warning', async () => {
@@ -429,7 +449,7 @@ describe('BackordersListView — column sizing (no truncation at 1440)', () => {
   it('the phone stays on one line with no ellipsis (S12 / L9), in a column wide enough for it', async () => {
     const { wrapper } = await mountAt('/pos/pedidos-reposicion')
     const phone = wrapper.find('[data-testid="backorder-customer"] [data-testid="backorder-phone"]')
-    expect(phone.text()).toBe('+525512345678')
+    expect(phone.text()).toBe('+52 55 1234 5678')
     expect(phone.classes()).toContain('bo-phone')
 
     const css = readFileSync(resolve(process.cwd(), 'src/features/POS/backorders/styles/backorders.css'), 'utf8')

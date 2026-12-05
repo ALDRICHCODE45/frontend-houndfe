@@ -14,8 +14,59 @@ import {
   isConvertedToSale,
   isDeletable,
   sumIncludedIvaCents,
+  quotationDisplayStatus,
 } from '../quotation.utils'
 import type { QuotationResponseDto } from '../../interfaces/quotation.types'
+
+describe('quotationDisplayStatus (COT-03)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-05T18:00:00.000Z'))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+  const past = '2026-11-21T05:59:59.999Z'
+  const future = '2026-12-21T05:59:59.999Z'
+
+  it('a draft past its expiry reads as Expirada even when the API still says DRAFT', () => {
+    const q = makeQuotation({ status: 'DRAFT', effectiveStatus: 'DRAFT', expiresAt: past })
+    expect(quotationDisplayStatus(q)).toBe('EXPIRED')
+  })
+
+  it('trusts the API effectiveStatus EXPIRED for a draft', () => {
+    const q = makeQuotation({ status: 'DRAFT', effectiveStatus: 'EXPIRED', expiresAt: past })
+    expect(quotationDisplayStatus(q)).toBe('EXPIRED')
+  })
+
+  it('a sent quotation past its expiry reads as Expirada', () => {
+    const q = makeQuotation({ status: 'SENT', effectiveStatus: 'SENT', expiresAt: past })
+    expect(quotationDisplayStatus(q)).toBe('EXPIRED')
+  })
+
+  it('a draft still in time stays a draft', () => {
+    const q = makeQuotation({ status: 'DRAFT', effectiveStatus: 'DRAFT', expiresAt: future })
+    expect(quotationDisplayStatus(q)).toBe('DRAFT')
+  })
+
+  it('a draft without expiry never expires', () => {
+    const q = makeQuotation({ status: 'DRAFT', effectiveStatus: 'DRAFT', expiresAt: null })
+    expect(quotationDisplayStatus(q)).toBe('DRAFT')
+  })
+
+  it('a converted or cancelled quotation keeps its status past the expiry', () => {
+    expect(
+      quotationDisplayStatus(
+        makeQuotation({ status: 'CONVERTED_TO_SALE', effectiveStatus: 'CONVERTED_TO_SALE', expiresAt: past }),
+      ),
+    ).toBe('CONVERTED_TO_SALE')
+    expect(
+      quotationDisplayStatus(
+        makeQuotation({ status: 'CANCELLED', effectiveStatus: 'CANCELLED', expiresAt: past }),
+      ),
+    ).toBe('CANCELLED')
+  })
+})
 
 describe('quotation.utils', () => {
   describe('isExpired', () => {
@@ -275,7 +326,7 @@ describe('quotation.utils', () => {
 })
 
 function makeQuotation(
-  overrides: Pick<Partial<QuotationResponseDto>, 'expiresAt' | 'status'> = {},
+  overrides: Pick<Partial<QuotationResponseDto>, 'expiresAt' | 'status' | 'effectiveStatus'> = {},
 ): QuotationResponseDto {
   return {
     id: 'qtn-1',
@@ -296,7 +347,7 @@ function makeQuotation(
     appliedPromotions: [],
     vetoedPromotionIds: [],
     optedInManualPromotionIds: [],
-    effectiveStatus: overrides.status ?? 'DRAFT',
+    effectiveStatus: overrides.effectiveStatus ?? overrides.status ?? 'DRAFT',
     sellerUserId: '',
     seller: null,
     createdAt: '2026-08-01T00:00:00.000Z',

@@ -47,12 +47,15 @@ const props = withDefaults(
     loading?: boolean
     formId?: string
     apiErrors?: FormFieldError[]
+    /** COT-12: shown without edit rights — every field locked, no submit. */
+    readonly?: boolean
   }>(),
   {
     initialData: null,
     loading: false,
     formId: undefined,
     apiErrors: () => [],
+    readonly: false,
   },
 )
 
@@ -76,6 +79,18 @@ const {
 function onRetryBotEligibility(): void {
   void retryBotEligibility()
 }
+
+// COT-11: the saved customers' names (id → name) from the read response.
+const savedCustomerLabels = computed<Record<string, string>>(() => {
+  const labels: Record<string, string> = {}
+  for (const entry of props.initialData?.customers ?? []) {
+    const name = entry.customer
+      ? `${entry.customer.firstName} ${entry.customer.lastName ?? ''}`.trim()
+      : ''
+    if (name) labels[entry.customerId] = name
+  }
+  return labels
+})
 
 // ── Edit-mode name resolution ─────────────────────────────────────────────────
 //
@@ -291,6 +306,7 @@ const hasAmountErrors = computed(() => {
 })
 
 function onSubmit() {
+  if (props.readonly) return
   if (hasAmountErrors.value) return
   emit('submit', { ...formState })
 }
@@ -332,6 +348,13 @@ const overlapTitle = computed(() =>
         class="flex flex-col gap-4"
         @submit="onSubmit"
       >
+        <!-- COT-12: a disabled fieldset locks every native control and every
+             trigger button (calendars, selects, switches) at once. -->
+        <fieldset
+          :disabled="readonly || undefined"
+          class="promotions-form-fields flex min-w-0 flex-col gap-4 border-0 p-0 m-0"
+          data-testid="promotion-form-fields"
+        >
         <!-- ── Card 1: Promoción (shared) ──────────────────────────────── -->
         <HfSectionCard title="Promoción">
           <template #meta>
@@ -624,10 +647,10 @@ const overlapTitle = computed(() =>
             <!-- Quantities -->
             <div class="grid grid-cols-3 gap-4">
               <UFormField label="Compra" name="buyQuantity">
-                <UInputNumber v-model="formState.buyQuantity" :min="1" placeholder="2" size="lg" />
+                <UInputNumber v-model="formState.buyQuantity" :min="1" placeholder="2" size="lg" aria-label="Cantidad que compra" />
               </UFormField>
               <UFormField label="Lleva" name="getQuantity">
-                <UInputNumber v-model="formState.getQuantity" :min="1" placeholder="1" size="lg" />
+                <UInputNumber v-model="formState.getQuantity" :min="1" placeholder="1" size="lg" aria-label="Cantidad que lleva" />
               </UFormField>
               <UFormField label="Descuento obtiene" name="getDiscountPercent">
                 <USelect
@@ -670,7 +693,7 @@ const overlapTitle = computed(() =>
             <div class="flex flex-col gap-4">
               <p class="font-medium text-highlighted">Si el cliente compra</p>
               <UFormField label="Cantidad" name="buyQuantity">
-                <UInputNumber v-model="formState.buyQuantity" :min="1" placeholder="2" size="lg" />
+                <UInputNumber v-model="formState.buyQuantity" :min="1" placeholder="2" size="lg" aria-label="Cantidad que compra" />
               </UFormField>
               <PromotionTargetItemsSection
                 :target-type="formState.buyTargetType as PromotionTargetType"
@@ -693,6 +716,7 @@ const overlapTitle = computed(() =>
                     :min="1"
                     placeholder="1"
                     size="lg"
+                    aria-label="Cantidad que obtiene"
                   />
                 </UFormField>
                 <UFormField label="Descuento" name="getDiscountPercent">
@@ -741,13 +765,16 @@ const overlapTitle = computed(() =>
         <PromotionConditionsSection
           :model-value="formState"
           :mode="mode"
+          :customer-labels="savedCustomerLabels"
           @update:model-value="onConditionsUpdate"
         />
+
+        </fieldset>
 
         <!-- ── Action buttons ─────────────────────────────────────────── -->
         <!-- Hosted by a workspace that supplies `formId`, the header owns the
              one primary action, so the footer is omitted. -->
-        <div v-if="!formId" class="flex justify-end gap-3">
+        <div v-if="!formId && !readonly" class="flex justify-end gap-3">
           <UButton
             type="button"
             color="neutral"

@@ -28,7 +28,9 @@ import { useBackorderList } from '../composables/useBackorderList'
 import type { BackorderStaff, BackorderStatus } from '../interfaces/backorder.types'
 import {
   BACKORDER_EMPTY_COPY,
+  backorderEtaAlert,
   backorderPrice,
+  formatBackorderPhone,
   backorderStatusLabel,
   backorderStatusTone,
   chatbotRequestPath,
@@ -290,7 +292,7 @@ const when = (iso: string) => formatShortDateTime(iso)
                 v-if="row.original.customer.phone"
                 class="hf-row-secondary bo-phone hf-figure"
                 data-testid="backorder-phone"
-              >{{ row.original.customer.phone }}</span>
+              >{{ formatBackorderPhone(row.original.customer.phone) }}</span>
             </span>
           </template>
 
@@ -320,7 +322,12 @@ const when = (iso: string) => formatShortDateTime(iso)
           <template #eta-cell="{ row }">
             <span class="bo-stack">
               <span data-testid="backorder-eta">{{ when(row.original.estimatedAt) }}</span>
-              <span v-if="row.original.etaOverdue" class="bo-warning" data-testid="backorder-eta-overdue">Atrasado</span>
+              <!-- D20: «Llegada vencida» once the estimate passed; «Atrasado» per the API. -->
+              <span
+                v-if="backorderEtaAlert(row.original)"
+                class="bo-warning"
+                data-testid="backorder-eta-overdue"
+              >{{ backorderEtaAlert(row.original) }}</span>
             </span>
           </template>
 
@@ -351,7 +358,7 @@ const when = (iso: string) => formatShortDateTime(iso)
                   @select="onAction($event, row)"
                 />
               </div>
-              <p class="bo-card__customer">{{ [row.customer.name, row.customer.phone].filter(Boolean).join(' · ') }}</p>
+              <p class="bo-card__customer">{{ [row.customer.name, row.customer.phone ? formatBackorderPhone(row.customer.phone) : null].filter(Boolean).join(' · ') }}</p>
               <div class="bo-product">
                 <BackorderProductThumb :src="row.productImageUrl" :alt="row.productName" />
                 <span class="bo-stack">
@@ -367,7 +374,7 @@ const when = (iso: string) => formatShortDateTime(iso)
                 <BackorderStatusCell :backorder="row" />
                 <span class="hf-row-secondary">
                   Llega {{ when(row.estimatedAt) }}
-                  <span v-if="row.etaOverdue" class="bo-warning">· Atrasado</span>
+                  <span v-if="backorderEtaAlert(row)" class="bo-warning">· {{ backorderEtaAlert(row) }}</span>
                 </span>
               </div>
             </article>

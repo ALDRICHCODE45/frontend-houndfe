@@ -31,6 +31,22 @@ export function isExpired(quotation: Pick<QuotationResponseDto, 'expiresAt'>): b
   return new Date(quotation.expiresAt).getTime() < Date.now()
 }
 
+/**
+ * COT-03: the status a person must see. The API applies the lazy expiry in
+ * `effectiveStatus` on read (a DRAFT past `expiresAt` reads EXPIRED too), and a
+ * cached DRAFT or SENT whose `expiresAt` has passed since is expired as well.
+ * Converted and cancelled quotations never expire. Never use the persisted
+ * `status` for labels or for what can be edited or sent.
+ */
+export function quotationDisplayStatus(
+  quotation: Pick<QuotationResponseDto, 'status' | 'expiresAt'> &
+    Partial<Pick<QuotationResponseDto, 'effectiveStatus'>>,
+): QuotationStatus {
+  const status = quotation.effectiveStatus ?? quotation.status
+  if ((status === 'DRAFT' || status === 'SENT') && isExpired(quotation)) return 'EXPIRED'
+  return status
+}
+
 /** Map a status to its badge tone. */
 export function statusToTone(status: QuotationStatus): QuotationStatusTone {
   return QUOTATION_STATUS_TONE[status]

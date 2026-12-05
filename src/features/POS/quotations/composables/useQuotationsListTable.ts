@@ -94,34 +94,45 @@ export function useQuotationsListTable(filters: Ref<Record<string, unknown>>) {
   const tenantId = computed(() => authStore.currentTenantId)
   const statusTabFilter = ref<QuotationStatus | undefined>(undefined)
 
-  const table = useServerTable<QuotationResponseDto>({
-    queryKey: () => {
-      const status = statusTabFilter.value ? [statusTabFilter.value] : undefined
-      const customerId = resolveCustomerId(filters.value.customerId)
-      const baseParams: Record<string, unknown> = {
-        ...(status ? { status } : {}),
-        ...(customerId ? { customerId } : {}),
-        ...(filters.value.createdFrom ? { createdFrom: filters.value.createdFrom } : {}),
-        ...(filters.value.createdTo ? { createdTo: filters.value.createdTo } : {}),
-        ...(filters.value.expiresFrom ? { expiresFrom: filters.value.expiresFrom } : {}),
-        ...(filters.value.expiresTo ? { expiresTo: filters.value.expiresTo } : {}),
-        ...resolveTotalBounds(filters.value),
-      }
-      return quotationQueryKeys.list(tenantId.value, baseParams)
-    },
-    queryFn: async (params) => {
-      const status = statusTabFilter.value ? [statusTabFilter.value] : undefined
-      const customerId = resolveCustomerId(filters.value.customerId)
+  /**
+   * COT-03: the instant the «Expiradas» tab was opened. The API expires
+   * lazily on read, so an expired quotation can still be stored as DRAFT or
+   * SENT and `status=EXPIRED` alone lists none. The tab asks instead for
+   * DRAFT/SENT/EXPIRED with `expiresAt <= asOf`. Fixed when the tab opens so
+   * the query key stays stable (a moving «now» would refetch forever).
+   * Blocked on backend: `status=EXPIRED` should include the lazily expired
+   * ones, and `status=DRAFT|SENT` should exclude them.
+   */
+  const expiredAsOf = ref<string | null>(null)
 
+  function buildFilterParams(): Record<string, unknown> {
+    const tab = statusTabFilter.value
+    const isExpiredTab = tab === 'EXPIRED' && expiredAsOf.value !== null
+    const status = tab ? (isExpiredTab ? ['EXPIRED', 'DRAFT', 'SENT'] : [tab]) : undefined
+    const customerId = resolveCustomerId(filters.value.customerId)
+    const userExpiresTo = filters.value.expiresTo as string | undefined
+    const expiresTo = isExpiredTab
+      ? userExpiresTo && Date.parse(userExpiresTo) < Date.parse(expiredAsOf.value!)
+        ? userExpiresTo
+        : expiredAsOf.value!
+      : userExpiresTo
+    return {
+      ...(status ? { status } : {}),
+      ...(customerId ? { customerId } : {}),
+      ...(filters.value.createdFrom ? { createdFrom: filters.value.createdFrom } : {}),
+      ...(filters.value.createdTo ? { createdTo: filters.value.createdTo } : {}),
+      ...(filters.value.expiresFrom ? { expiresFrom: filters.value.expiresFrom } : {}),
+      ...(expiresTo ? { expiresTo } : {}),
+      ...resolveTotalBounds(filters.value),
+    }
+  }
+
+  const table = useServerTable<QuotationResponseDto>({
+    queryKey: () => quotationQueryKeys.list(tenantId.value, buildFilterParams()),
+    queryFn: async (params) => {
       const baseParams: Record<string, unknown> = {
         ...mapServerTableParamsToListQuotationsParams(params),
-        ...(status ? { status } : {}),
-        ...(customerId ? { customerId } : {}),
-        ...(filters.value.createdFrom ? { createdFrom: filters.value.createdFrom } : {}),
-        ...(filters.value.createdTo ? { createdTo: filters.value.createdTo } : {}),
-        ...(filters.value.expiresFrom ? { expiresFrom: filters.value.expiresFrom } : {}),
-        ...(filters.value.expiresTo ? { expiresTo: filters.value.expiresTo } : {}),
-        ...resolveTotalBounds(filters.value),
+        ...buildFilterParams(),
       }
 
       // SAFETY: baseParams only holds keys of QuotationListParams, built above from typed sources.
@@ -146,6 +157,7 @@ export function useQuotationsListTable(filters: Ref<Record<string, unknown>>) {
   })
 
   function setStatusFilter(status?: QuotationStatus): void {
+    expiredAsOf.value = status === 'EXPIRED' ? new Date().toISOString() : null
     statusTabFilter.value = status
     table.pagination.value = { ...table.pagination.value, pageIndex: 0 }
   }

@@ -139,3 +139,31 @@ describe('QuotationCustomerCard — null customer fallback', () => {
     expect(wrapper.find('[data-testid="change-customer-button"]').exists()).toBe(true)
   })
 })
+
+// COT-21: without a customer the button said «Cambiar cliente».
+describe('QuotationCustomerCard — button label (COT-21)', () => {
+  it('says «Asignar cliente» when there is no customer yet', () => {
+    const wrapper = mountCard({ customer: null, editable: true })
+    const button = wrapper.get('[data-testid="change-customer-button"]')
+    expect(button.text()).toContain('Asignar cliente')
+    expect(button.text()).not.toContain('Cambiar cliente')
+  })
+
+  it('shows the full name and email on hover when they do not fit', () => {
+    const wrapper = mountCard({
+      customer: {
+        id: 'c1',
+        firstName: 'Audit Cliente',
+        lastName: 'Cotizaciones 1',
+        email: 'nombre-largo@example.com',
+      },
+      editable: true,
+    })
+    expect(wrapper.get('[data-testid="customer-name"]').attributes('title')).toBe(
+      'Audit Cliente Cotizaciones 1',
+    )
+    expect(wrapper.get('[data-testid="customer-email"] span').attributes('title')).toBe(
+      'nombre-largo@example.com',
+    )
+  })
+})

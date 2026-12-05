@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 /**
  * PromotionTargetSelectionModal — transactional modal that stages selections
  * internally and only emits `confirm` on explicit confirm.
@@ -487,5 +489,16 @@ describe('PromotionTargetSelectionModal', () => {
     const payload = emitted?.[emitted.length - 1]?.[0] ?? []
     expect(payload.length).toBe(1)
     expect(payload[0]?.targetId).toBe('V1')
+  })
+})
+
+describe('PromotionTargetSelectionModal — copy (COT-20)', () => {
+  it('describes the dialog in store language, never «targets»', () => {
+    const source = readFileSync(
+      resolve(__dirname, '../PromotionTargetSelectionModal.vue'),
+      'utf8',
+    )
+    expect(source).not.toContain('targets para promociones')
+    expect(source).toContain('Marca lo que entra en la promoción')
   })
 })

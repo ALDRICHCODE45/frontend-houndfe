@@ -45,7 +45,7 @@ import type {
   UnavailableLine,
 } from '../interfaces/quotation.types'
 import { decodeQuotationConversionError } from '../utils/quotation-conversion.errors'
-import { isExpired } from '../utils/quotation.utils'
+import { quotationDisplayStatus } from '../utils/quotation.utils'
 
 /** Where the POS sale workspace lives (`pos-sales`). */
 const POS_SALES_PATH = '/pos/ventas/nueva'
@@ -62,10 +62,9 @@ export const CONVERT_TO_SALE_RULE =
  * nuevo»). Permissions are the caller's job (create:Sale + update:Quotation).
  */
 export function canConvertQuotation(quotation: QuotationResponseDto): boolean {
-  const status = quotation.effectiveStatus ?? quotation.status
-  if (status === 'DRAFT' || status === 'SENT') {
-    return !(quotation.status === 'SENT' && isExpired(quotation))
-  }
+  // COT-03: an expired draft or sent quotation (API or local expiry) is not convertible.
+  const status = quotationDisplayStatus(quotation)
+  if (status === 'DRAFT' || status === 'SENT') return true
   return status === 'CONVERTED_TO_SALE' && quotation.saleId === null
 }
 

@@ -20,7 +20,7 @@
  *   - future    → outline, muted label
  *
  * Contract:
- *   - Props ↓: status: QuotationStatus
+ *   - Props ↓: status: QuotationStatus; sent?: boolean (COT-16, default true)
  *   - Events ↑: none (read-only display)
  *
  * Testids:
@@ -33,7 +33,7 @@ import { computed } from 'vue'
 import type { QuotationStatus } from '../interfaces/quotation.types'
 import { stepperIndexFromStatus } from '../utils/quotation.utils'
 
-type StepState = 'active' | 'completed' | 'future'
+type StepState = 'active' | 'completed' | 'future' | 'skipped'
 type ConnectorState = 'completed' | 'future'
 
 interface StepDefinition {
@@ -45,11 +45,22 @@ const FINAL_STEP_LABEL = 'Expirada o cancelada'
 const CONVERTED_STEP_LABEL = 'Convertida en venta'
 const STEP_COUNT = 3
 
-const props = defineProps<{
-  status: QuotationStatus
-  /** Render smaller nodes and text for use in tighter header layouts. */
-  compact?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    status: QuotationStatus
+    /** Render smaller nodes and text for use in tighter header layouts. */
+    compact?: boolean
+    /**
+     * COT-16: false when the quotation is known to have never been sent (it was
+     * cancelled or expired as a draft). «Enviada» then reads «No enviada»
+     * without a check instead of claiming a step that never happened.
+     */
+    sent?: boolean
+  }>(),
+  { compact: false, sent: true },
+)
+
+const SENT_STEP_INDEX = 1
 
 const isConverted = computed(() => props.status === 'CONVERTED_TO_SALE')
 
@@ -65,15 +76,19 @@ const currentIndex = computed<number>(() =>
   isConverted.value ? STEP_COUNT : stepperIndexFromStatus(props.status),
 )
 
+/** The quotation went past «Enviada» without ever being sent (COT-16). */
+const isSentSkipped = computed(() => !props.sent && currentIndex.value > SENT_STEP_INDEX)
+
 const steps = computed<readonly StepDefinition[]>(() => [
   { index: 0, label: 'Borrador' },
-  { index: 1, label: 'Enviada' },
+  { index: 1, label: isSentSkipped.value ? 'No enviada' : 'Enviada' },
   { index: 2, label: isConverted.value ? CONVERTED_STEP_LABEL : FINAL_STEP_LABEL },
 ])
 
 function stepState(index: number): StepState {
   const current = currentIndex.value
   if (current < 0) return 'future'
+  if (index === SENT_STEP_INDEX && isSentSkipped.value) return 'skipped'
   if (index < current) return 'completed'
   if (index === current) return 'active'
   return 'future'
@@ -155,11 +170,15 @@ function connectorState(connectorIndex: number): ConnectorState {
 .quotation-stepper-step[data-state='active'] .quotations-stepper-label { color: var(--hf-heading); }
 .quotation-stepper-step[data-state='completed'] .quotations-stepper-label { color: var(--hf-ink); }
 
+.quotation-stepper-step[data-state='skipped'] .quotations-stepper-node { border-style: dashed; }
+.quotation-stepper-step[data-state='skipped'] .quotations-stepper-label { font-weight: 500; }
+
 .quotations-stepper-connector { height: 1px; min-width: 24px; flex: 1; background: var(--hf-border); }
 .quotations-stepper-connector[data-state='completed'] { background: var(--hf-success); }
 
 @media (max-width: 639px) {
   .quotation-stepper-step[data-state='future'] .quotations-stepper-label,
+  .quotation-stepper-step[data-state='skipped'] .quotations-stepper-label,
   .quotation-stepper-step[data-state='completed'] .quotations-stepper-label { display: none; }
 }
 </style>

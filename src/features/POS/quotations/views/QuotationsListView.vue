@@ -36,7 +36,7 @@ import { customerApi } from '@/features/POS/customers/api/customer.api'
 import { customerQueryKeys } from '@/core/shared/constants/query-keys'
 import { QUOTATION_STATUS } from '../constants/quotation.constants'
 import type { QuotationStatus, QuotationResponseDto } from '../interfaces/quotation.types'
-import { isExpired, quotationFolio, quotationFolioOrNull, statusToTone, statusToLabel } from '../utils/quotation.utils'
+import { quotationDisplayStatus, quotationFolio, quotationFolioOrNull, statusToTone, statusToLabel } from '../utils/quotation.utils'
 import { formatCentsMXN } from '../utils/currency.utils'
 import { useQuotationsListTable } from '../composables/useQuotationsListTable'
 import { quotationApi } from '../api/quotation.api'
@@ -181,15 +181,9 @@ function customerName(quotation: QuotationResponseDto): string {
   return full || 'Sin cliente'
 }
 
-function effectiveStatus(quotation: QuotationResponseDto): QuotationStatus {
-  if (quotation.status === 'SENT' && isExpired(quotation)) {
-    return 'EXPIRED'
-  }
-  return quotation.status
-}
-
 function rowStatus(quotation: QuotationResponseDto) {
-  const status = effectiveStatus(quotation)
+  // COT-03: the status a person must see (API effectiveStatus + local expiry).
+  const status = quotationDisplayStatus(quotation)
   return { tone: statusToTone(status), label: statusToLabel(status) }
 }
 
@@ -208,12 +202,22 @@ const confirmState = ref({
   open: false,
   id: '',
   customer: '',
+  folio: '',
+  hasCustomer: false,
+})
+
+/** COT-19: name the quotation by its folio; never «de Sin cliente». */
+const deleteDescription = computed(() => {
+  const { folio, customer, hasCustomer } = confirmState.value
+  const subject = folio ? `la cotización ${folio}` : 'la cotización'
+  const whose = hasCustomer ? ` de ${customer}` : ', sin cliente'
+  return `¿Eliminar ${subject}${whose}? Esta acción no se puede deshacer.`
 })
 
 const deleteMutation = useMutation({
   mutationFn: (id: string) => quotationApi.deleteQuotation(id),
   onSuccess: async () => {
-    confirmState.value = { open: false, id: '', customer: '' }
+    confirmState.value = { open: false, id: '', customer: '', folio: '', hasCustomer: false }
     useToast().add({ title: 'Cotización eliminada', color: 'success' })
     await queryClient.invalidateQueries({
       queryKey: quotationQueryKeys.list(tenantId.value),
@@ -232,6 +236,8 @@ function handleDelete(quotation: QuotationResponseDto): void {
     open: true,
     id: quotation.id,
     customer: customerName(quotation),
+    folio: quotationFolioOrNull(quotation) ?? '',
+    hasCustomer: customerName(quotation) !== 'Sin cliente',
   }
 }
 
@@ -578,7 +584,7 @@ const errorMessage = 'No se pudieron cargar las cotizaciones'
       <ConfirmModal
         :open="confirmState.open"
         title="Eliminar cotización"
-        :description="`¿Eliminar la cotización de ${confirmState.customer}? Esta acción no se puede deshacer.`"
+        :description="deleteDescription"
         confirm-label="Eliminar"
         confirm-color="error"
         :ui="{ content: 'hf-theme hf-ui hf-form-overlay quotations-list-portal' }"

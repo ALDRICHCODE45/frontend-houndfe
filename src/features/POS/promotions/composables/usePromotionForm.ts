@@ -22,6 +22,7 @@ import {
   TARGET_SIDE,
 } from '../constants/promotion.constants'
 import { computeOverlappingTargets, type OverlappingTarget } from '../utils/advancedTargets.utils'
+import { promotionInstantToCalendarDay } from '../utils/promotionDate.utils'
 
 // ── Select option types ────────────────────────────────────────────────────────
 
@@ -209,8 +210,10 @@ export function promotionToFormState(response: PromotionResponse): PromotionForm
     getTargetItems: getItems.map(hydrateTargetItem),
     // Conditions
     hasVigencia: response.startDate != null,
-    startDate: response.startDate ? response.startDate.slice(0, 10) : '',
-    endDate: response.endDate ? response.endDate.slice(0, 10) : '',
+    // COT-01: the branch-zone calendar day, never the UTC date part (the end
+    // instant 23:59 local falls on the next UTC day).
+    startDate: promotionInstantToCalendarDay(response.startDate),
+    endDate: promotionInstantToCalendarDay(response.endDate),
     customerScope: response.customerScope,
     customerIds: response.customers.map((c) => c.customerId),
     hasPriceLists: response.priceLists.length > 0,

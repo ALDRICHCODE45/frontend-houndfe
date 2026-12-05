@@ -195,7 +195,8 @@ function makeQuotation(overrides: Partial<QuotationResponseDto> = {}): Quotation
     globalPriceListId: null,
     priceListExplicitlySet: false,
     status: 'DRAFT',
-    expiresAt: '2026-09-01T00:00:00.000Z',
+    // Far ahead: a live draft (an expired one reads «Expirada», COT-03).
+    expiresAt: '2099-09-01T00:00:00.000Z',
     cancelReason: null,
     canceledAt: null,
     subtotalCents: 10000,
@@ -208,12 +209,13 @@ function makeQuotation(overrides: Partial<QuotationResponseDto> = {}): Quotation
     appliedPromotions: [],
     vetoedPromotionIds: [],
     optedInManualPromotionIds: [],
-    effectiveStatus: 'DRAFT',
     sellerUserId: '',
     seller: null,
     createdAt: '2026-08-01T00:00:00.000Z',
     updatedAt: '2026-08-01T00:00:00.000Z',
     ...overrides,
+    // The API's effectiveStatus follows the stored status unless a test sets it.
+    effectiveStatus: overrides.effectiveStatus ?? overrides.status ?? 'DRAFT',
   }
 }
 
@@ -817,14 +819,27 @@ describe('QuotationsListView — phone rows and row menu', () => {
     expect((wrapper.getComponent({ name: 'RowActionsMenu' }).props('actions') as Array<{ label: string }>).map((a) => a.label)).toEqual(['Ver detalle', 'Convertir en venta…'])
   })
 
-  it('opens the delete confirmation naming the customer when Eliminar… is chosen', async () => {
-    composableState.data.value = [makeQuotation({ id: 'qtn-card-del' })]
+  it('opens the delete confirmation naming the folio and the customer (COT-19)', async () => {
+    composableState.data.value = [makeQuotation({ id: 'qtn-card-del', folio: 'C-202612-000004' })]
 
     const wrapper = mountView()
     await wrapper.get('[data-action="delete"]').trigger('click')
 
     expect(wrapper.get('[data-testid="confirm-description"]').text()).toBe(
-      '¿Eliminar la cotización de María Pérez? Esta acción no se puede deshacer.',
+      '¿Eliminar la cotización C-202612-000004 de María Pérez? Esta acción no se puede deshacer.',
+    )
+  })
+
+  it('never says «de Sin cliente» in the delete confirmation (COT-19)', async () => {
+    composableState.data.value = [
+      makeQuotation({ id: 'qtn-card-del', folio: 'C-202612-000004', customer: null }),
+    ]
+
+    const wrapper = mountView()
+    await wrapper.get('[data-action="delete"]').trigger('click')
+
+    expect(wrapper.get('[data-testid="confirm-description"]').text()).toBe(
+      '¿Eliminar la cotización C-202612-000004, sin cliente? Esta acción no se puede deshacer.',
     )
   })
 })
@@ -1101,7 +1116,9 @@ describe('QuotationsListView — lazy EXPIRED detection (REQ-QTN-008 / S8.4)', (
     }
   })
 
-  it('does not lazy-EXPIRE DRAFT rows (DRAFT never auto-transitions to EXPIRED)', async () => {
+  // COT-03: the API reads a draft past its expiry as effectiveStatus EXPIRED;
+  // the list used to show it as «Borrador» among the live drafts.
+  it('shows a DRAFT row past its expiry as «Expirada» (COT-03)', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-08-10T12:00:00.000Z'))
     try {
@@ -1114,8 +1131,8 @@ describe('QuotationsListView — lazy EXPIRED detection (REQ-QTN-008 / S8.4)', (
       ]
 
       const wrapper = mountView()
-      expect(rowBadgeText(wrapper, 'qtn-draft-stale')).toContain('Borrador')
-      expect(rowBadgeText(wrapper, 'qtn-draft-stale')).not.toContain('Expirada')
+      expect(rowBadgeText(wrapper, 'qtn-draft-stale')).toContain('Expirada')
+      expect(rowBadgeText(wrapper, 'qtn-draft-stale')).not.toContain('Borrador')
     } finally {
       vi.useRealTimers()
     }

@@ -47,6 +47,28 @@ describe('buildPromotionSummaryBullets', () => {
     expect(bullets.some((b) => b.includes('$500') && b.includes('descuento'))).toBe(true)
   })
 
+  it('says the minimum purchase of an order discount (COT-24)', () => {
+    const state = makeState({
+      type: 'ORDER_DISCOUNT',
+      discountType: 'FIXED',
+      discountValue: 50,
+      hasMinPurchase: true,
+      minPurchaseAmountCents: 300,
+    })
+    expect(buildPromotionSummaryBullets(state)).toContain('En compras desde $300.00')
+  })
+
+  it('omits the minimum purchase when the switch is off (COT-24)', () => {
+    const state = makeState({
+      type: 'ORDER_DISCOUNT',
+      discountType: 'FIXED',
+      discountValue: 50,
+      hasMinPurchase: false,
+      minPurchaseAmountCents: 300,
+    })
+    expect(buildPromotionSummaryBullets(state).some((b) => b.includes('En compras desde'))).toBe(false)
+  })
+
   it('includes target names when items are selected', () => {
     const state = makeState({
       type: 'PRODUCT_DISCOUNT',

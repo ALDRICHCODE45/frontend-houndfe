@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { VueQueryPlugin, QueryClient } from '@tanstack/vue-query'
 import PromotionDetailView from '../PromotionDetailView.vue'
@@ -19,6 +19,15 @@ vi.mock('vue-router', () => ({
   useRoute: () => mockRoute(),
 }))
 
+const userCanMock = vi.fn<(action: string, subject: string) => boolean>(() => true)
+
+vi.mock('@/features/auth/stores/useAuthStore', () => ({
+  useAuthStore: () => ({
+    currentTenantId: '',
+    userCan: (action: string, subject: string) => userCanMock(action, subject),
+  }),
+}))
+
 vi.mock('../../api/promotion.api', () => ({
   promotionApi: {
     getById: vi.fn().mockResolvedValue(null),
@@ -31,9 +40,9 @@ vi.mock('../../api/promotion.api', () => ({
 
 const STUBS = {
   PromotionForm: {
-    props: ['type', 'mode', 'initialData', 'loading', 'formId', 'apiErrors'],
+    props: ['type', 'mode', 'initialData', 'loading', 'formId', 'apiErrors', 'readonly'],
     emits: ['submit', 'cancel', 'errorsCleared'],
-    template: `<div data-testid="promotion-form" :data-mode="mode" :data-type="type" :data-api-errors="JSON.stringify(apiErrors)"><button data-testid="form-submit-btn" @click="$emit('submit', { title: 'Test Promotion', type: 'PRODUCT_DISCOUNT', method: 'AUTOMATIC', discountType: 'PERCENTAGE', discountValue: '10', appliesTo: 'PRODUCTS', targetItems: [], hasMinPurchase: false, minPurchaseAmountCents: '', buyQuantity: '', getQuantity: '', getDiscountPercent: '', buyTargetType: '', buyTargetItems: [], getTargetType: '', getTargetItems: [], hasVigencia: false, startDate: '', endDate: '', customerScope: 'ALL', customerIds: [], hasPriceLists: false, priceListIds: [], hasDaysOfWeek: false, daysOfWeek: [] })" /><button data-testid="form-cancel-btn" @click="$emit('cancel')" /><button data-testid="form-change-btn" @click="$emit('errorsCleared')" /></div>`,
+    template: `<div data-testid="promotion-form" :data-readonly="readonly ? 'true' : 'false'" :data-mode="mode" :data-type="type" :data-api-errors="JSON.stringify(apiErrors)"><button data-testid="form-submit-btn" @click="$emit('submit', { title: 'Test Promotion', type: 'PRODUCT_DISCOUNT', method: 'AUTOMATIC', discountType: 'PERCENTAGE', discountValue: '10', appliesTo: 'PRODUCTS', targetItems: [], hasMinPurchase: false, minPurchaseAmountCents: '', buyQuantity: '', getQuantity: '', getDiscountPercent: '', buyTargetType: '', buyTargetItems: [], getTargetType: '', getTargetItems: [], hasVigencia: false, startDate: '', endDate: '', customerScope: 'ALL', customerIds: [], hasPriceLists: false, priceListIds: [], hasDaysOfWeek: false, daysOfWeek: [] })" /><button data-testid="form-cancel-btn" @click="$emit('cancel')" /><button data-testid="form-change-btn" @click="$emit('errorsCleared')" /></div>`,
   },
   UButton: {
     props: ['label', 'color', 'variant', 'icon', 'loading', 'disabled', 'type', 'form'],
@@ -596,5 +605,51 @@ describe('PromotionDetailView — review round 1', () => {
     const header = wrapper.get('.promotions-workspace-header')
     expect(header.get('h1').classes()).toContain('min-w-0')
     expect(header.get('[data-testid="header-submit"]').classes()).toContain('hidden')
+  })
+})
+
+describe('PromotionDetailView — read-only by permission (COT-12)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    userCanMock.mockImplementation((action) => action !== 'update')
+  })
+
+  afterEach(() => {
+    userCanMock.mockImplementation(() => true)
+  })
+
+  it('without update:Promotion the promotion opens read-only, titled «Ver promoción»', () => {
+    const wrapper = mountEdit('promo-123')
+    expect(wrapper.find('h1').text()).toBe('Ver promoción')
+    expect(wrapper.find('[data-testid="promotion-form"]').attributes('data-readonly')).toBe('true')
+  })
+
+  it('without update:Promotion there is no «Guardar cambios» anywhere', () => {
+    const wrapper = mountEdit('promo-123')
+    expect(wrapper.text()).not.toContain('Guardar cambios')
+    expect(wrapper.find('[data-testid="header-submit"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="mobile-action-bar"]').exists()).toBe(false)
+  })
+
+  it('without update:Promotion says why the form cannot be edited', () => {
+    const wrapper = mountEdit('promo-123')
+    expect(wrapper.find('[data-testid="promotion-readonly-notice"]').text()).toContain(
+      'No tienes permiso para editar promociones',
+    )
+  })
+
+  it('without update:Promotion a submit never reaches the API', async () => {
+    const wrapper = mountEdit('promo-123')
+    await wrapper.find('[data-testid="form-submit-btn"]').trigger('click')
+    await flushPromises()
+    expect(promotionApi.update).not.toHaveBeenCalled()
+  })
+
+  it('with update:Promotion the form stays editable', () => {
+    userCanMock.mockImplementation(() => true)
+    const wrapper = mountEdit('promo-123')
+    expect(wrapper.find('h1').text()).toBe('Editar promoción')
+    expect(wrapper.find('[data-testid="promotion-form"]').attributes('data-readonly')).toBe('false')
+    expect(wrapper.find('[data-testid="promotion-readonly-notice"]').exists()).toBe(false)
   })
 })

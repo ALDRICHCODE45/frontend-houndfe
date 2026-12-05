@@ -234,3 +234,23 @@ describe('QuotationPriceOverrideModal — reset on reopen', () => {
     expect(wrapper.find('[data-testid="price-override-error"]').exists()).toBe(false)
   })
 })
+
+// D17 / COT-07 (partial): the API cannot authorize a manual price at quote time
+// yet (blocked on backend), so the seller is warned before promising it.
+describe('QuotationPriceOverrideModal — lower price warning (D17)', () => {
+  it('warns that a lower price may need a manager PIN when converting to a sale', async () => {
+    const wrapper = mountModal({ item: makeItem({ unitPriceCents: 16900 }) })
+    await wrapper.get('[data-testid="price-override-input"]').setValue('150')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="price-override-approval-note"]').text()).toContain(
+      'autorización de un gerente con PIN',
+    )
+  })
+
+  it('says nothing when the price goes up', async () => {
+    const wrapper = mountModal({ item: makeItem({ unitPriceCents: 16900 }) })
+    await wrapper.get('[data-testid="price-override-input"]').setValue('200')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="price-override-approval-note"]').exists()).toBe(false)
+  })
+})

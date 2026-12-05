@@ -20,6 +20,7 @@ import { useBackorderDetail } from '../composables/useBackorderDetail'
 import { useCancelBackorder } from '../composables/useCancelBackorder'
 import type { BackorderSaleStatus } from '../interfaces/backorder.types'
 import {
+  backorderEtaAlert,
   backorderPrice,
   backorderStatusInfo,
   backorderStatusLabel,
@@ -27,6 +28,7 @@ import {
   backorderTimeline,
   canCancelBackorder,
   chatbotRequestPath,
+  formatBackorderPhone,
   productLabel,
 } from '../utils/backorderView'
 import '../styles/backorders.css'
@@ -48,6 +50,8 @@ const { cancel, isPending } = useCancelBackorder(backorderId)
 const info = computed(() => (backorder.value ? backorderStatusInfo(backorder.value) : null))
 const price = computed(() => (backorder.value ? backorderPrice(backorder.value) : null))
 const timeline = computed(() => (backorder.value ? backorderTimeline(backorder.value) : []))
+/** D20: «Llegada vencida» / «Atrasado» for a waiting order whose estimate passed. */
+const etaAlert = computed(() => (backorder.value ? backorderEtaAlert(backorder.value) : null))
 const product = computed(() => (backorder.value ? productLabel(backorder.value) : null))
 const requestPath = computed(() => (backorder.value ? chatbotRequestPath(backorder.value) : null))
 const etaDays = computed(() => {
@@ -203,6 +207,15 @@ const goToList = () => void router.push(BACKORDERS_PATH)
               </dd>
             </div>
           </dl>
+          <!-- D20: the order says the estimate passed and what to do; amber, never red. -->
+          <p
+            v-if="etaAlert === 'Llegada vencida'"
+            class="bo-warning"
+            role="note"
+            data-testid="backorder-eta-notice"
+          >
+            La llegada estimada ya pasó y el cliente sigue esperando.
+          </p>
           <ol class="bo-timeline" data-testid="backorder-timeline" aria-label="Fechas del pedido">
             <li v-for="entry in timeline" :key="entry.key">
               <span class="bo-timeline__label">{{ entry.label }}</span>
@@ -210,7 +223,7 @@ const goToList = () => void router.push(BACKORDERS_PATH)
                 <span class="hf-figure">{{ entry.text }}</span>
                 <template v-if="entry.key === 'estimatedAt'">
                   <span v-if="etaDays" class="hf-row-secondary">{{ etaDays }}</span>
-                  <span v-if="backorder.etaOverdue" class="bo-warning" data-testid="backorder-eta-overdue">Atrasado</span>
+                  <span v-if="etaAlert" class="bo-warning" data-testid="backorder-eta-overdue">{{ etaAlert }}</span>
                 </template>
               </span>
             </li>
@@ -221,7 +234,7 @@ const goToList = () => void router.push(BACKORDERS_PATH)
           <h2 id="bo-customer-title" class="bo-section-title">Cliente</h2>
           <dl class="bo-dl">
             <div><dt>Nombre</dt><dd>{{ backorder.customer.name }}</dd></div>
-            <div v-if="backorder.customer.phone"><dt>Teléfono</dt><dd class="hf-figure">{{ backorder.customer.phone }}</dd></div>
+            <div v-if="backorder.customer.phone"><dt>Teléfono</dt><dd class="hf-figure">{{ formatBackorderPhone(backorder.customer.phone) }}</dd></div>
             <div><dt>Sucursal</dt><dd>{{ backorder.branchName }}</dd></div>
             <div><dt>Origen</dt><dd>Chatbot</dd></div>
           </dl>

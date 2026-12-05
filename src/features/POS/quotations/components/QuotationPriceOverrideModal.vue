@@ -48,6 +48,19 @@ const canSubmit = computed(
     (customPriceCents.value ?? 0) >= 1,
 )
 
+/**
+ * D17 / COT-07: lowering a price can need a manager's PIN, but the quotation
+ * price route cannot carry an approval yet (blocked on backend: `reason` +
+ * `approval` and `APPROVAL_REQUIRED` on PATCH /quotations/drafts/:id/items/
+ * :itemId/price). Until then the seller is told before promising the price.
+ */
+const isLowerPrice = computed(
+  () =>
+    Number.isInteger(customPriceCents.value) &&
+    (customPriceCents.value ?? 0) >= 1 &&
+    (customPriceCents.value ?? 0) < props.item.unitPriceCents,
+)
+
 async function submit(): Promise<void> {
   validationError.value = null
   apiError.value = null
@@ -115,6 +128,15 @@ watch(
             @keydown.enter.prevent="submit"
           />
         </UFormField>
+
+        <p
+          v-if="isLowerPrice && !customPriceError"
+          class="text-sm text-muted"
+          data-testid="price-override-approval-note"
+        >
+          Si la baja supera el límite de la sucursal, al convertir en venta se pedirá la
+          autorización de un gerente con PIN.
+        </p>
 
         <UAlert
           v-if="validationError"

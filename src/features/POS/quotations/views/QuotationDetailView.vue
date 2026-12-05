@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -15,11 +15,7 @@ import AssignCustomerSlideover from '@/features/POS/sales/components/AssignCusto
 import PriceListSelector from '@/features/POS/sales/components/PriceListSelector.vue'
 import ProductSearchPanel from '@/features/POS/sales/components/ProductSearchPanel.vue'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
-import {
-  CANCEL_REASON_LABEL,
-  QUOTATION_STATUS_LABEL,
-  QUOTATION_STATUS_TONE,
-} from '../constants/quotation.constants'
+import { CANCEL_REASON_LABEL } from '../constants/quotation.constants'
 import { quotationApi, QuotationPdfError } from '../api/quotation.api'
 import { useQuotationDetail } from '../composables/useQuotationDetail'
 import { useQuotationDraft } from '../composables/useQuotationDraft'
@@ -52,7 +48,8 @@ import {
   type OpenQuotationSaleTarget,
 } from '../composables/useOpenQuotationSale'
 import {
-  isExpired,
+  isDeletable,
+  quotationDisplayStatus,
   quotationFolioOrNull,
   quotationPdfFileName,
   statusToLabel,
@@ -84,11 +81,29 @@ const canConvertPermission = computed(
 )
 
 const isCreateRoute = computed(() => route.path === '/pos/cotizaciones/nueva')
+/**
+ * D19 / ROLES-15: «Nueva cotización» creates nothing until the first save (the
+ * first product or customer). That save creates the draft — the folio is
+ * assigned then — and its id drives the editor right away, before the route
+ * replace lands.
+ */
+const createdQuotationId = ref<string | null>(null)
 const quotationId = computed(() => {
+  if (createdQuotationId.value) return createdQuotationId.value
   if (isCreateRoute.value) return null
   const value = route.params.id
   return typeof value === 'string' && value ? value : null
 })
+/** The unsaved «Nueva cotización» start (nothing created yet). */
+const isUnsavedNew = computed(() => isCreateRoute.value && !createdQuotationId.value)
+// Once the route catches up (replace to /:id) or moves elsewhere, the route is
+// the source of truth again; back on /nueva the start is unsaved again.
+watch(
+  () => route.fullPath,
+  () => {
+    createdQuotationId.value = null
+  },
+)
 
 const {
   quotation,
@@ -106,7 +121,17 @@ const {
 // drives the route replace; the other 15 mutations live here (S5).
 const draft = useQuotationDraft(quotationId)
 
-const isDraft = computed(() => quotation.value?.status === 'DRAFT')
+/**
+ * COT-03: the status a person sees — the API's effectiveStatus plus the local
+ * expiry. A draft past its expiry is EXPIRED: read-only, not sendable.
+ */
+const displayStatus = computed(() =>
+  quotation.value ? quotationDisplayStatus(quotation.value) : null,
+)
+/** Editable and sendable: a draft still in time. */
+const isDraft = computed(() => displayStatus.value === 'DRAFT')
+/** Stored as DRAFT, even if expired: the API still lets it be deleted. */
+const isStoredDraft = computed(() => quotation.value?.status === 'DRAFT')
 
 /** A 404 on the detail route is an empty state with a way back, not an error. */
 const isNotFound = computed(() => {
@@ -137,7 +162,7 @@ const NOTES_COUNTER_FROM = 252
 /** The record's name: its folio (handoff 46), like «Venta #45» on a sale; the customer has its card. */
 const title = computed(() => {
   const q = quotation.value
-  if (!q) return isCreateRoute.value ? 'Nueva cotización' : 'Cotización'
+  if (!q) return isUnsavedNew.value || isCreating.value ? 'Nueva cotización' : 'Cotización'
   const folio = quotationFolioOrNull(q)
   return folio ? `Cotización ${folio}` : 'Cotización sin folio'
 })
@@ -206,20 +231,26 @@ async function handleSellerChange(value: string | null): Promise<void> {
 // catches up, the view can mirror that transition locally. DRAFT is never
 // lazy-expired (the cashier can still edit it). The transition is purely
 // visual — we never persist it.
-const isLazyExpired = computed(() => {
-  const q = quotation.value
-  if (!q || q.status !== 'SENT') return false
-  return isExpired(q)
+const isLazyExpired = computed(() => displayStatus.value === 'EXPIRED')
+
+/** Status badge tone/label from the displayed status (COT-03). */
+const headerStatus = computed(() => {
+  const status = displayStatus.value
+  if (!status) return null
+  return { tone: statusToTone(status), label: statusToLabel(status) }
 })
 
-/** Status badge tone/label: prefer the lazy-EXPIRED view when applicable. */
-const headerStatus = computed(() => {
+/**
+ * COT-16: whether the quotation was ever sent. Only drafts can be cancelled,
+ * and an expired one still stored as DRAFT was never sent. A converted one is
+ * unknown (blocked on backend: `sentAt`), so the stepper keeps its default.
+ */
+const wasSent = computed(() => {
   const q = quotation.value
-  if (!q) return null
-  if (isLazyExpired.value) {
-    return { tone: QUOTATION_STATUS_TONE.EXPIRED, label: QUOTATION_STATUS_LABEL.EXPIRED }
-  }
-  return { tone: statusToTone(q.status), label: statusToLabel(q.status) }
+  if (!q) return true
+  if (q.status === 'CANCELLED') return false
+  if (q.status === 'DRAFT') return false
+  return true
 })
 
 const cancelReasonLabel = computed<string | null>(() => {
@@ -234,13 +265,18 @@ const canceledAtFormatted = computed<string | null>(() => {
   return formatDate(at)
 })
 
+// COT-04: dates read in the branch zone, whatever the browser's zone.
 const dateFormatter = new Intl.DateTimeFormat('es-MX', {
   dateStyle: 'medium',
   timeStyle: 'short',
+  timeZone: 'America/Mexico_City',
 })
 
-function formatDate(value: string): string {
-  return dateFormatter.format(new Date(value))
+/** COT-05: an unreadable value never throws (RangeError) — it reads «—». */
+function formatDate(value: string | null | undefined): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '—' : dateFormatter.format(date)
 }
 
 function goBack(): void {
@@ -248,6 +284,12 @@ function goBack(): void {
 }
 
 async function handleCustomerSelected(customerId: string): Promise<void> {
+  if (isUnsavedNew.value) {
+    // D19: the first save — create the draft with this customer.
+    isAssignCustomerOpen.value = false
+    await saveNewQuotation(customerId)
+    return
+  }
   if (!isDraft.value) return // defense-in-depth — UI also hides the button
   await assignCustomer(customerId)
   isAssignCustomerOpen.value = false
@@ -361,9 +403,19 @@ watch(
 )
 
 async function handleAddProduct(productId: string, variantId: string | null): Promise<void> {
+  if (isUnsavedNew.value) {
+    // D19: the first product saves the quotation, then lands on it.
+    const created = await saveNewQuotation(queryCustomerId())
+    if (!created) {
+      isProductSearchOpen.value = false
+      return
+    }
+    await draft.addItem(productId, 1, variantId ?? undefined)
+    return
+  }
   if (!isDraft.value) return // defense-in-depth
+  // COT-22: the search stays open so several products go in a row.
   await draft.addItem(productId, 1, variantId ?? undefined)
-  isProductSearchOpen.value = false
 }
 
 async function handleUpdateQuantity(itemId: string, quantity: number): Promise<void> {
@@ -441,6 +493,19 @@ const resolvedAppliedPromotions = computed(() =>
 )
 
 const vetoedPromotionIds = computed(() => quotation.value?.vetoedPromotionIds ?? [])
+
+/**
+ * COT-06: what each promotion really saves on this quotation. The API's
+ * `appliedPromotions[].discountCents` is the discount of ONE unit, and each
+ * line's `discountAmountCents` is per unit too, so the saving is the sum of
+ * per-unit discount × quantity over the lines carrying the promotion. `null`
+ * when no line carries it (an order discount): the card shows the API amount.
+ */
+function promotionSavingsCents(promotionId: string): number | null {
+  const lines = items.value.filter((item) => item.promotionId === promotionId)
+  if (lines.length === 0) return null
+  return lines.reduce((sum, item) => sum + item.discountAmountCents * item.quantity, 0)
+}
 
 /** Two-way binding shim for the expiry picker — the picker emits ISO/null,
  *  the composable owns the cache invalidation + toast. */
@@ -529,7 +594,14 @@ const isLoadingAllPromos = computed(
 
 const allPromoItems = computed(() => {
   const appliedIds = new Set(appliedPromotions.value.map((p) => p.promotionId))
-  const all = [...manualPromotions.value, ...automaticPromotions.value]
+  const vetoedIds = new Set(vetoedPromotionIds.value)
+  // COT-10: an automatic promotion applies by itself when the quotation meets
+  // its conditions; picking one that is neither applied nor set aside did
+  // nothing. Only what the picker can change is offered.
+  const automaticChangeable = automaticPromotions.value.filter(
+    (p) => appliedIds.has(p.id) || vetoedIds.has(p.id),
+  )
+  const all = [...manualPromotions.value, ...automaticChangeable]
   return all.map((p) => {
     const isApplied = appliedIds.has(p.id)
     const typeLabel = PROMOTION_TYPE_LABELS[p.type] ?? p.type
@@ -735,28 +807,36 @@ onUnmounted(() => {
   }
 })
 
-async function runCreate(): Promise<void> {
-  const rawCustomerId = route.query.customerId
-  const customerId = typeof rawCustomerId === 'string' && rawCustomerId ? rawCustomerId : undefined
+/** The customer the «Crear cotización» shortcut opened «Nueva cotización» with. */
+function queryCustomerId(): string | undefined {
+  const raw = route.query.customerId
+  return typeof raw === 'string' && raw ? raw : undefined
+}
 
+/**
+ * D19 / ROLES-15: the first save of «Nueva cotización». Creates the draft (the
+ * folio is assigned here, never on open) and switches the editor to it.
+ * Returns the created quotation, or null when the save failed (shown with
+ * Reintentar).
+ */
+async function saveNewQuotation(customerId?: string): Promise<QuotationResponseDto | null> {
   isCreating.value = true
   createError.value = null
   try {
-    await createDraft(customerId)
+    const created = await createDraft(customerId)
+    createdQuotationId.value = created.id
+    return created
   } catch (caught) {
     createError.value = caught
+    return null
   } finally {
     isCreating.value = false
   }
 }
 
-onMounted(() => {
-  if (isCreateRoute.value) void runCreate()
-})
-
-/** Reintentar: re-run the creation on the create route, else refetch the record. */
+/** Reintentar: back to the unsaved start on the create route, else refetch the record. */
 function retryLoad(): void {
-  if (isCreateRoute.value) void runCreate()
+  if (isUnsavedNew.value) createError.value = null
   else void refetch()
 }
 
@@ -847,7 +927,8 @@ const headerActions = computed<RowAction[]>(() => [
   ...(isDraft.value && canUpdateQuotation.value
     ? [{ key: 'cancel', label: 'Cancelar cotización…', icon: 'i-lucide-ban' }]
     : []),
-  ...(isDraft.value && canDeleteQuotation.value
+  // COT-18: the API deletes DRAFT (even expired) and CANCELLED quotations.
+  ...(quotation.value && isDeletable(quotation.value.status) && canDeleteQuotation.value
     ? [{ key: 'delete', label: 'Eliminar…', icon: 'i-lucide-trash-2', destructive: true }]
     : []),
 ])
@@ -965,7 +1046,7 @@ function onHeaderAction(key: string): void {
           <!-- REQ-UI-003: 3-state progress stepper placed below the status
                metadata so it reads as a secondary detail, not the primary
                visual anchor. Compact presentation — smaller nodes and text. -->
-          <QuotationProgressStepper v-if="quotation && !isMobile" :status="quotation.status" compact />
+          <QuotationProgressStepper v-if="quotation && !isMobile" :status="displayStatus ?? quotation.status" :sent="wasSent" compact />
         </div>
       </header>
     </template>
@@ -973,7 +1054,7 @@ function onHeaderAction(key: string): void {
     <div class="px-4 sm:px-6">
       <div class="flex flex-col gap-6 px-4 py-6 sm:px-8 lg:px-10">
         <!-- Mobile: the stepper scrolls with the page instead of growing the pinned header. -->
-        <QuotationProgressStepper v-if="quotation && isMobile" :status="quotation.status" compact />
+        <QuotationProgressStepper v-if="quotation && isMobile" :status="displayStatus ?? quotation.status" :sent="wasSent" compact />
         <div
           v-if="isCreating || isLoading"
           class="quotation-skeleton"
@@ -1027,6 +1108,74 @@ function onHeaderAction(key: string): void {
             @action="retryLoad"
           />
         </div>
+
+        <!-- D19 / ROLES-15: «Nueva cotización» creates nothing on open. The first product or
+             customer saves it (the folio is assigned then) and the editor takes over. -->
+        <section
+          v-else-if="isUnsavedNew"
+          class="min-w-0 flex flex-col gap-4 rounded-xl border border-default bg-default p-5"
+          data-testid="new-quotation-start"
+        >
+          <div>
+            <h2 class="text-base font-semibold text-highlighted">Empieza la cotización</h2>
+            <p class="mt-1 text-sm text-muted">
+              Agrega el primer producto o asigna un cliente. El folio se asigna al guardar; si
+              sales sin agregar nada, no se crea ninguna cotización.
+            </p>
+          </div>
+          <div v-if="canUpdateQuotation" class="flex flex-wrap gap-2">
+            <button
+              type="button"
+              class="quotation-header-primary"
+              data-testid="new-quotation-add-product"
+              @click="isProductSearchOpen = true"
+            >
+              <UIcon name="i-lucide-plus" class="h-4 w-4" />
+              Agregar producto
+            </button>
+            <button
+              v-if="!queryCustomerId()"
+              type="button"
+              class="quotation-outline-action"
+              data-testid="new-quotation-assign-customer"
+              @click="isAssignCustomerOpen = true"
+            >
+              <UIcon name="i-lucide-user" class="h-4 w-4" />
+              Asignar cliente
+            </button>
+          </div>
+          <p v-else class="text-sm text-muted" data-testid="new-quotation-no-permission">
+            No tienes permiso para crear cotizaciones.
+          </p>
+
+          <AssignCustomerSlideover
+            v-model:open="isAssignCustomerOpen"
+            portal-class="hf-theme hf-ui hf-form-overlay quotations-workspace-portal"
+            @customer-selected="handleCustomerSelected"
+          />
+          <USlideover
+            v-if="isProductSearchOpen"
+            :open="isProductSearchOpen"
+            side="right"
+            inset
+            :ui="{ content: 'hf-theme hf-ui hf-form-overlay quotations-workspace-portal !max-w-xl' }"
+            @update:open="
+              (value: boolean) => {
+                if (!value) isProductSearchOpen = false
+              }
+            "
+          >
+            <template #title>Buscar productos</template>
+            <template #body>
+              <ProductSearchPanel
+                class="h-full product-search-panel--two-cols quotations-product-search"
+                data-testid="product-search-panel"
+                portal-class="hf-theme hf-ui hf-form-overlay quotations-workspace-portal"
+                @add-product="handleAddProduct"
+              />
+            </template>
+          </USlideover>
+        </section>
 
         <template v-else-if="quotation">
           <!-- T-UI-03 — REQ-UI-002: 2-column Coco layout. The grid splits at the
@@ -1207,8 +1356,8 @@ function onHeaderAction(key: string): void {
 
               <!-- S6 — promotions section. Only visible in DRAFT (mutations are
                    blocked server-side for any other status). Three sub-blocks:
-                     1. Applied promotions (manual + auto) with "Quitar"/"Vetar".
-                     2. Vetoed auto promotions with "Re-activar".
+                     1. Applied promotions (manual + auto) with "Quitar"/"No aplicar".
+                     2. Set-aside auto promotions with "Volver a aplicar" (COT-20).
                      3. One picker (USelectMenu) over the ACTIVE manual promotions —
                         the cashier picks a promotion instead of typing its ID, and it
                         applies immediately on selection. The backend validates the type. -->
@@ -1235,6 +1384,7 @@ function onHeaderAction(key: string): void {
                     <li v-for="promo in resolvedAppliedPromotions" :key="promo.promotionId">
                       <QuotationPromotionCard
                         :promotion="promo"
+                        :savings-cents="promotionSavingsCents(promo.promotionId)"
                         :method="appliedMethod(promo.promotionId) === 'Manual' ? 'MANUAL' : 'AUTOMATIC'"
                         @remove="handleRemoveAppliedPromotion"
                         @veto="handleRemoveAppliedPromotion"
@@ -1248,7 +1398,7 @@ function onHeaderAction(key: string): void {
                   class="flex flex-col gap-2"
                   data-testid="vetoed-promotions-list"
                 >
-                  <p class="text-sm font-medium text-muted">Vetadas</p>
+                  <p class="text-sm font-medium text-muted">No aplicadas</p>
                   <ul class="flex flex-col gap-2">
                     <li
                       v-for="promo in vetoedPromotions"
@@ -1267,7 +1417,7 @@ function onHeaderAction(key: string): void {
                         @click="handleUnvetoPromotion(promo.promotionId)"
                       >
                         <UIcon name="i-lucide-rotate-ccw" class="h-3.5 w-3.5" />
-                        Re-activar
+                        Volver a aplicar
                       </button>
                     </li>
                   </ul>
@@ -1351,7 +1501,10 @@ function onHeaderAction(key: string): void {
                 data-testid="lazy-expired-notice"
               >
                 <p class="font-semibold">Cotización expirada</p>
-                <p class="mt-1 text-muted">Pasó su fecha límite; se actualizará al recargar.</p>
+                <p class="mt-1 text-muted">
+                  Pasó su fecha límite: ya no se puede editar, enviar ni convertir en venta. Para
+                  retomarla, crea una nueva cotización.
+                </p>
               </section>
 
               <!-- S8 — generic read-only banner. Placed BELOW the more specific

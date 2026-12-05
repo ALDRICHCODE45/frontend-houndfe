@@ -210,6 +210,16 @@ export function buildPromotionSummaryBullets(state: PromotionFormState): string[
     }
   }
 
+  // COT-24: the minimum purchase is part of the rule. The form field holds
+  // pesos despite its `…Cents` name (converted to cents on submit).
+  if (
+    state.type === PROMOTION_TYPE.ORDER_DISCOUNT &&
+    state.hasMinPurchase &&
+    Number(state.minPurchaseAmountCents) > 0
+  ) {
+    bullets.push(`En compras desde ${formatPesos(Number(state.minPurchaseAmountCents))}`)
+  }
+
   // ── BUY_X_GET_Y ──────────────────────────────────────────────────────────
   if (state.type === PROMOTION_TYPE.BUY_X_GET_Y && state.buyQuantity && state.getQuantity) {
     const buy = state.buyQuantity
@@ -318,6 +328,15 @@ function formatTargetNames(items: PromotionTargetItemFormEntry[]): string {
   if (names.length === 1) return names[0]!
   if (names.length === 2) return `${names[0]} y ${names[1]}`
   return `${names[0]}, ${names[1]} y ${names.length - 2} más`
+}
+
+function formatPesos(amount: number): string {
+  return new Intl.NumberFormat('es-MX', {
+    style: 'currency',
+    currency: 'MXN',
+    currencyDisplay: 'narrowSymbol',
+    minimumFractionDigits: 2,
+  }).format(amount)
 }
 
 function formatDate(iso: string): string {

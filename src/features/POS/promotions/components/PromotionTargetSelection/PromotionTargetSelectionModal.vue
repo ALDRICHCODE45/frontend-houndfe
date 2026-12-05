@@ -140,7 +140,7 @@ defineExpose({ onConfirm, onCancel, staged })
   <UModal
     :open="open"
     :title="`Seleccionar ${type === PROMOTION_TARGET_TYPE.CATEGORIES ? 'categorías' : type === PROMOTION_TARGET_TYPE.BRANDS ? 'marcas' : type === PROMOTION_TARGET_TYPE.PRODUCTS ? 'productos' : 'variantes'}`"
-    description="Modal de selección de targets para promociones"
+    description="Marca lo que entra en la promoción y pulsa «Agregar seleccionados»."
     :ui="{ width: 'max-w-2xl', content: 'hf-theme hf-ui hf-form-overlay promotions-form-portal' }"
     @update:open="(v: boolean) => emit('update:open', v)"
   >

@@ -192,3 +192,24 @@ describe('QuotationProgressStepper — converted to sale (T3 / S5)', () => {
     )
   })
 })
+
+// COT-16: a quotation cancelled or expired as a draft was never sent; the
+// «Enviada» step must not show a check.
+describe('QuotationProgressStepper — never sent (COT-16)', () => {
+  it.each<QuotationStatus>(['CANCELLED', 'EXPIRED'])(
+    'with sent=false, %s leaves «Enviada» unchecked and says it was not sent',
+    (status) => {
+      const wrapper = mount(QuotationProgressStepper, { props: { status, sent: false } })
+      const sentStep = wrapper.get('[data-testid="stepper-step-1"]')
+      expect(sentStep.attributes('data-state')).toBe('skipped')
+      expect(sentStep.text()).toContain('No enviada')
+      expect(wrapper.get('[data-testid="stepper-step-0"]').attributes('data-state')).toBe('completed')
+      expect(wrapper.get('[data-testid="stepper-step-2"]').attributes('data-state')).toBe('active')
+    },
+  )
+
+  it('keeps «Enviada» completed when the quotation was sent (default)', () => {
+    const wrapper = mount(QuotationProgressStepper, { props: { status: 'EXPIRED' } })
+    expect(wrapper.get('[data-testid="stepper-step-1"]').attributes('data-state')).toBe('completed')
+  })
+})

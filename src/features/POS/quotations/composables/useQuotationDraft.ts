@@ -143,8 +143,15 @@ export function useQuotationDraft(
     const detailKey = quotationQueryKeys.detail(tenantId.value, updated.id)
     const listKeyPart = listKey.value
 
+    // COT-05: some routes (POST /send) answer a PARTIAL quotation
+    // (`{ id, status, effectiveStatus, sentTo }`). Merge it over what is cached
+    // so items, totals and dates survive until the refetch below lands; a full
+    // response overwrites every field, as before.
+    const previous = queryClient.getQueryData<QuotationResponseDto>(detailKey)
+    const merged = previous ? { ...previous, ...updated } : updated
+
     // 1. Write the optimistic cache so the UI snaps immediately if the key matches.
-    queryClient.setQueryData(detailKey, updated)
+    queryClient.setQueryData(detailKey, merged)
 
     // 2. Update every cached list page.
     queryClient.setQueriesData<PaginatedQuotations>(
@@ -162,7 +169,7 @@ export function useQuotationDraft(
         return {
           ...page,
           data: page.data.map((quotation) =>
-            quotation.id === updated.id ? updated : quotation,
+            quotation.id === updated.id ? { ...quotation, ...updated } : quotation,
           ),
         }
       },

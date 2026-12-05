@@ -215,14 +215,42 @@ describe('PromotionsView states — data', () => {
   it('renders start dates short, with the year only when it is not the current one', () => {
     const year = new Date().getFullYear()
     state.data.value = [
-      { ...makePromotion('p1', 'Oferta de verano'), startDate: `${year}-09-01T00:00:00.000Z` },
-      { ...makePromotion('p2', '2x1 en collares'), startDate: `${year - 1}-03-05T00:00:00.000Z` },
+      { ...makePromotion('p1', 'Oferta de verano'), startDate: `${year}-09-01T06:00:00.000Z` },
+      { ...makePromotion('p2', '2x1 en collares'), startDate: `${year - 1}-03-05T06:00:00.000Z` },
     ]
     const text = mountView().text()
     expect(text).toContain('1 sep')
     expect(text).not.toContain(`1 sep ${year}`)
     expect(text).not.toContain(' de sep')
     expect(text).toContain(`5 mar ${year - 1}`)
+  })
+
+  it('shows when each promotion ends, as its Mexico City day (COT-15, COT-01)', () => {
+    const year = new Date().getFullYear()
+    state.data.value = [
+      {
+        ...makePromotion('p1', 'Oferta de verano'),
+        startDate: `${year}-07-01T06:00:00.000Z`,
+        endDate: `${year}-07-25T05:59:59.999Z`,
+      },
+    ]
+    const text = mountView().text()
+    expect(text).toContain('1 jul – 24 jul')
+    expect(text).not.toContain('25 jul')
+  })
+
+  it('shows the end date on the mobile card too (COT-15)', () => {
+    isBelowBreakpoint.value = true
+    const year = new Date().getFullYear()
+    state.data.value = [
+      {
+        ...makePromotion('p1', 'Oferta de verano'),
+        startDate: `${year}-07-01T06:00:00.000Z`,
+        endDate: `${year}-07-25T05:59:59.999Z`,
+      },
+    ]
+    const card = mountView().find('[data-testid="promotion-card"]')
+    expect(card.text()).toContain('1 jul – 24 jul')
   })
 
   it('renders one card per row on mobile', () => {

@@ -5,7 +5,7 @@ import {
   getTypeConfig,
   getMethodConfig,
 } from '../utils/promotionStatusConfig.utils'
-import { formatPromotionDate } from '../utils/promotionDate.utils'
+import { formatPromotionDate, formatPromotionWindow } from '../utils/promotionDate.utils'
 
 export function usePromotionColumns() {
   const columns: TableColumn<PromotionResponse>[] = [
@@ -52,12 +52,14 @@ export function usePromotionColumns() {
       size: 176,
     },
 
-    // ── Fecha de inicio (sortable) ─────────────────────────────────────
+    // ── Vigencia: inicio – fin (COT-15). Sorted by the start date (the only
+    // documented date sort key); the end date shares the cell so the list
+    // stays within 8 columns and still shows when each promotion ends.
     {
       accessorKey: 'startDate',
-      header: 'Inicio',
+      header: 'Vigencia',
       enableSorting: true,
-      size: 112,
+      size: 168,
     },
 
     // ── Fecha de creación (sortable) ──────────────────────────────────
@@ -83,5 +85,6 @@ export function usePromotionColumns() {
     getTypeConfig,
     getMethodConfig,
     formatDate: formatPromotionDate,
+    formatWindow: formatPromotionWindow,
   }
 }

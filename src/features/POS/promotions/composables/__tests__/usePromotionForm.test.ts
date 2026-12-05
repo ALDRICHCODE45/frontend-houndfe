@@ -396,6 +396,43 @@ describe('promotionToFormState', () => {
     expect(state.endDate).toBe('2026-03-01')
   })
 
+  // COT-01: the API stores a whole-day window in America/Mexico_City
+  // (start 06:00Z = 00:00 local, end 05:59:59.999Z next UTC day = 23:59 local).
+  // The form must show the local calendar day, never the UTC date part.
+  it('reads a stored end instant as its Mexico City calendar day (COT-01)', () => {
+    const state = promotionToFormState(
+      makeBaseResponse({
+        startDate: '2026-12-05T06:00:00.000Z',
+        endDate: '2027-01-01T05:59:59.999Z',
+      }),
+    )
+    expect(state.startDate).toBe('2026-12-05')
+    expect(state.endDate).toBe('2026-12-31')
+  })
+
+  it('reads end instants across the DST-free CDMX offset on any month (COT-01)', () => {
+    const state = promotionToFormState(
+      makeBaseResponse({
+        startDate: '2026-07-01T06:00:00.000Z',
+        endDate: '2026-07-25T05:59:59.999Z',
+      }),
+    )
+    expect(state.startDate).toBe('2026-07-01')
+    expect(state.endDate).toBe('2026-07-24')
+  })
+
+  it('an untouched edit sends back the same calendar days it loaded (COT-01)', () => {
+    const state = promotionToFormState(
+      makeBaseResponse({
+        startDate: '2026-12-05T06:00:00.000Z',
+        endDate: '2027-01-01T05:59:59.999Z',
+      }),
+    )
+    const payload = toUpdatePayload(state) as Record<string, unknown>
+    expect(payload.startDate).toBe('2026-12-05')
+    expect(payload.endDate).toBe('2026-12-31')
+  })
+
   it('sets hasVigencia false when startDate is null', () => {
     const response = makeBaseResponse({ startDate: null, endDate: null })
     const state = promotionToFormState(response)
