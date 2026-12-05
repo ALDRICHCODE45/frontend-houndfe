@@ -359,6 +359,13 @@ describe('CustomerCollectionSlideover — tenders and session', () => {
     expect(refetchSessions).toHaveBeenCalled()
   })
 
+  // Audit CLIENTES-13: with one open till, the cashier sees where the money goes.
+  it('names the only open session under «Caja»', async () => {
+    mountSheet()
+    await flushPromises()
+    expect(text('[data-testid="collection-session-current"]')).toContain('Caja Principal')
+  })
+
   it('without an open session: says so and passes no session (confirm stays off)', async () => {
     sessions.value = []
     mountSheet()

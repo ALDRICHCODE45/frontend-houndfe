@@ -128,7 +128,7 @@ vi.mock('../../components/SalesHistoryList.vue', () => ({ default: stub('SalesHi
 vi.mock('@/core/shared/components/ConfirmModal.vue', () => ({
   default: defineComponent({
     name: 'ConfirmModal',
-    props: ['open', 'description', 'confirmLabel', 'confirmColor', 'loading', 'ui'],
+    props: ['open', 'title', 'description', 'confirmLabel', 'cancelLabel', 'confirmColor', 'loading', 'ui'],
     emits: ['confirm', 'update:open'],
     setup: (props) => () => h('div', { 'data-testid': 'confirm', 'data-open': String(props.open) }, props.description),
   }),
@@ -316,6 +316,7 @@ describe('CustomerDetailView — header', () => {
   })
 
   it('«Eliminar…» asks first, deletes and goes back to the customers list', async () => {
+    withSales(0)
     await mountPage()
     wrapper!.findComponent({ name: 'RowActionsMenu' }).vm.$emit('select', 'delete')
     await flushPromises()
@@ -329,7 +330,27 @@ describe('CustomerDetailView — header', () => {
     expect(router.push).toHaveBeenCalledWith({ name: 'pos-customers' })
   })
 
+  // Audit CLIENTES-01 / D14: blocked while the customer owes money.
+  it('with open debt «Eliminar…» says it cannot be deleted and never calls DELETE', async () => {
+    withSales(3_900)
+    await mountPage()
+    wrapper!.findComponent({ name: 'RowActionsMenu' }).vm.$emit('select', 'delete')
+    await flushPromises()
+    const confirm = wrapper!.findComponent({ name: 'ConfirmModal' })
+    expect(confirm.props('open')).toBe(true)
+    expect(confirm.props('title')).toBe('No se puede eliminar al cliente')
+    expect(confirm.props('description')).toContain('$39.00')
+    expect(confirm.props('confirmLabel')).toBe('Cobrar deuda')
+    confirm.vm.$emit('confirm')
+    await flushPromises()
+    expect(api.remove).not.toHaveBeenCalled()
+    expect(router.push).not.toHaveBeenCalled()
+    // «Cobrar deuda» opens «Cobrar todo» for this customer.
+    expect(wrapper!.findComponent({ name: 'CustomerCollectionSlideover' }).props('open')).toBe(true)
+  })
+
   it('a refused delete keeps the page', async () => {
+    withSales(0)
     api.remove.mockRejectedValue({ response: { status: 409, data: { error: 'CUSTOMER_HAS_ACTIVE_BACKORDERS' } } })
     await mountPage()
     wrapper!.findComponent({ name: 'RowActionsMenu' }).vm.$emit('select', 'delete')
@@ -502,6 +523,15 @@ describe('CustomerDetailView — «Cliente de confianza» (T5)', () => {
     expect(q('[data-testid="customer-detail-trusted"]')).toBeNull()
   })
 
+  // Audit CLIENTES-14: the regime reads as in the editor, not only its code.
+  it('«Datos y direcciones» shows the fiscal regime with its name', async () => {
+    route.query = { tab: 'datos' }
+    await mountPage()
+    expect(q('[data-testid="customer-tab-datos"]')?.textContent).toContain(
+      '612 - Personas Físicas con Actividades Empresariales y Profesionales',
+    )
+  })
+
   it('«Datos y direcciones» says whether the customer is trusted', async () => {
     api.getById.mockResolvedValue({ ...detail(), isTrusted: true })
     route.query = { tab: 'datos' }
@@ -607,6 +637,16 @@ describe('CustomerDetailView — not found and errors', () => {
     back!.click()
     expect(router.push).toHaveBeenCalledWith({ name: 'pos-customers' })
     expect(q('[role="tab"]')).toBeNull()
+  })
+
+  // Audit CLIENTES-16: a mistyped link (`/pos/customers/no-es-uuid`) is answered 400; «Reintentar»
+  // would never work, so it reads like an unknown id.
+  it('a malformed id (400) shows «Cliente no encontrado», not a connection problem', async () => {
+    route.params = { id: 'no-es-uuid' }
+    api.getById.mockRejectedValue({ response: { status: 400, data: { message: 'Validation failed (uuid is expected)' } } })
+    await mountPage()
+    expect(q('[data-testid="customer-detail-not-found"]')?.textContent).toContain('Cliente no encontrado')
+    expect(q('[data-testid="customer-detail-error"]')).toBeNull()
   })
 
   it('any other failure offers a retry', async () => {

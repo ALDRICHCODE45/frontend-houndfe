@@ -692,6 +692,14 @@ function closeAnyway() {
                 Ir a Caja
               </UButton>
             </div>
+            <!-- CLIENTES-13: one open till is used as is; say which one. -->
+            <p
+              v-else-if="openCashSessions.length === 1"
+              data-testid="collection-session-current"
+              class="text-sm"
+            >
+              {{ registerNames[openCashSessions[0]!.registerId] || 'Tu caja abierta' }} · aquí entra el cobro.
+            </p>
             <template v-else-if="needsCashSessionPick">
               <CashSaleSessionPicker
                 :sessions="openCashSessions"

@@ -94,6 +94,19 @@ describe('buildCustomersListingParams', () => {
     })
   })
 
+  // Audit CLIENTES-05: the phone pasted as the list shows it («+52 55 1234 9901») must find the customer.
+  it('sends a phone typed as the list shows it as its national digits', () => {
+    const search = (globalFilter: string) =>
+      buildCustomersListingParams({ ...base, globalFilter }, {}, { canReadSales: true }).search
+    expect(search('+52 55 1234 9901')).toBe('5512349901')
+    expect(search('(55) 1234-9901')).toBe('5512349901')
+    expect(search('55 1234 9901')).toBe('5512349901')
+    // Short numbers, names and e-mails are sent as typed.
+    expect(search('1234 9901')).toBe('1234 9901')
+    expect(search('Ana López')).toBe('Ana López')
+    expect(search('ana+1@mail.com')).toBe('ana+1@mail.com')
+  })
+
   it('omits a blank search and caps the page size at the backend maximum (100)', () => {
     const params = buildCustomersListingParams({ ...base, pageSize: 500, globalFilter: '   ' }, {}, { canReadSales: true })
     expect(params).toEqual({ page: 1, limit: 100, sortBy: 'name', sortOrder: 'asc' })

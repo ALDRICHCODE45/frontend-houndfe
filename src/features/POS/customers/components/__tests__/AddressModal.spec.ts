@@ -499,6 +499,27 @@ describe('AddressModal — AddressMapPicker integration', () => {
     },
   )
 
+  // Audit CLIENTES-03: a postal code has 5 digits; zones are looked up by it.
+  it('refuses a postal code that is not 5 digits and saves a valid one', async () => {
+    const { modal, wrapper } = mountAddressModal()
+    await nextTick()
+    const vm = modal.vm as unknown as { formState: { street: string; zipCode: string } }
+    vm.formState.street = 'Av. Reforma'
+    vm.formState.zipCode = '03A'
+    await nextTick()
+    const form = wrapper.find('[data-testid="address-form"]')
+    await form.trigger('submit')
+    await flushPromises()
+    const onSave = wrapper.vm.onSave as unknown as ReturnType<typeof vi.fn>
+    expect(onSave).not.toHaveBeenCalled()
+
+    vm.formState.zipCode = '03100'
+    await form.trigger('submit')
+    await flushPromises()
+    expect(onSave).toHaveBeenCalledTimes(1)
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({ zipCode: '03100' })
+  })
+
   it('does not add a `label` field on save — label stays delivery-routes-only', async () => {
     const { modal, wrapper } = mountAddressModal()
     await nextTick()

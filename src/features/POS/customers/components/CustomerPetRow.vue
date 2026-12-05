@@ -1,8 +1,8 @@
 <script setup lang="ts">
-/** One pet in the «Mascotas» list: name, species · breed, size, `ageLabel` as is, allergies highlighted. */
+/** One pet in the «Mascotas» list: name, species · breed, size, `ageLabel` (years kept in years), allergies highlighted. */
 import { computed } from 'vue'
 import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActionsMenu.vue'
-import { petSizeLabel, petSpeciesLabel } from '../pets/petForm'
+import { petAgeLabel, petSizeLabel, petSpeciesLabel } from '../pets/petForm'
 import type { Pet } from '../pets/pet.types'
 
 const props = defineProps<{ pet: Pet; actions: RowAction[] }>()
@@ -11,7 +11,7 @@ const emit = defineEmits<{ action: [key: string, pet: Pet] }>()
 const kind = computed(() =>
   [petSpeciesLabel(props.pet), props.pet.breed].filter(Boolean).join(' · '),
 )
-const details = computed(() => [petSizeLabel(props.pet.size), props.pet.ageLabel].filter(Boolean))
+const details = computed(() => [petSizeLabel(props.pet.size), petAgeLabel(props.pet)].filter(Boolean))
 </script>
 
 <template>

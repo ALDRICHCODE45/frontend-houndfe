@@ -1,6 +1,7 @@
 /**
  * `GET /customers/:id` for the customer page (customers-module T4), under `customerQueryKeys.detail`
- * so saving in the editor (which invalidates that key) refreshes the page. A 404 is «not found»,
+ * so saving in the editor (which invalidates that key) refreshes the page. A 404 (or the 400 of a
+ * malformed id) is «not found»,
  * never retried; read:Customer is checked by the route and again here.
  */
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
@@ -38,7 +39,11 @@ export function useCustomerDetail(customerId: MaybeRefOrGetter<string | null | u
     const data = query.data.value
     return data && data.id === id.value ? data : undefined
   })
-  const isNotFound = computed(() => query.isError.value && httpStatus(query.error.value) === 404)
+  // CLIENTES-16: a malformed id is answered 400; like a 404, retrying cannot help.
+  const isNotFound = computed(() => {
+    const status = query.isError.value ? httpStatus(query.error.value) : undefined
+    return status === 404 || status === 400
+  })
 
   return {
     canRead,

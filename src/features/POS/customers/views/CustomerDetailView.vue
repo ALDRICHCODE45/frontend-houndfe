@@ -176,8 +176,11 @@ const { data: globalPriceLists } = useQuery({
   refetchOnWindowFocus: false,
   enabled: computed(() => isEditOpen.value),
 })
+// CLIENTES-01 / D14: while the customer owes money the dialog refuses and offers «Cobrar todo».
 const customerDelete = useCustomerDelete({
   onDeleted: () => void router.push(CUSTOMERS_ROUTE),
+  blockedAction: () =>
+    showCollect.value ? { label: 'Cobrar deuda', run: () => (collectionOpen.value = true) } : null,
 })
 const { confirmState, isDeleting } = customerDelete
 
@@ -200,7 +203,13 @@ function onMenu(key: string) {
   if (!current) return
   if (key === 'edit') openEditor()
   else if (key === 'whatsapp' && whatsAppHref.value) window.open(whatsAppHref.value, '_blank', 'noopener')
-  else if (key === 'delete') customerDelete.requestDelete(current)
+  else if (key === 'delete') {
+    customerDelete.requestDelete({
+      id: current.id,
+      fullName: current.fullName,
+      openDebtCents: canReadSales.value ? debtCents.value : null,
+    })
+  }
 }
 
 // ── Page state ────────────────────────────────────────────────────────────────
@@ -493,9 +502,11 @@ const showMobileBar = computed(
 
     <ConfirmModal
       :open="confirmState.open"
+      :title="confirmState.title"
       :description="confirmState.description"
-      confirm-label="Eliminar"
-      confirm-color="error"
+      :confirm-label="confirmState.confirmLabel"
+      :cancel-label="confirmState.cancelLabel"
+      :confirm-color="confirmState.confirmColor"
       :loading="isDeleting"
       :ui="{ content: 'hf-theme hf-ui hf-form-overlay clients-form-portal' }"
       @update:open="customerDelete.setConfirmOpen"

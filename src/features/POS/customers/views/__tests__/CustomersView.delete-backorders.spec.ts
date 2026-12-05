@@ -162,3 +162,47 @@ describe('CustomersView — delete a customer with active backorders (S10)', () 
     wrapper.unmount()
   })
 })
+
+// Audit CLIENTES-01 / D14: a customer who owes money cannot be deleted; without debt it still works.
+describe('CustomersView — delete is blocked while the customer owes money (CLIENTES-01, D14)', () => {
+  type DebtActions = {
+    handleDelete: (customer: Customer & { metrics?: { openDebtCents: number } }) => void
+    handleConfirm: () => void
+    confirmState: { open: boolean; title: string; description: string; confirmLabel: string }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.remove.mockResolvedValue(undefined)
+  })
+
+  it('with open debt it explains why, offers no «Eliminar» and never calls DELETE', async () => {
+    const wrapper = mount(CustomersView, { shallow: true })
+    const view = wrapper.vm as unknown as DebtActions
+    view.handleDelete({ ...customer, metrics: { openDebtCents: 3_900 } })
+
+    expect(view.confirmState.open).toBe(true)
+    expect(view.confirmState.title).toBe('No se puede eliminar al cliente')
+    expect(view.confirmState.description).toContain('Rosa Pérez')
+    expect(view.confirmState.description).toContain('$39.00')
+    expect(view.confirmState.confirmLabel).not.toBe('Eliminar')
+
+    view.handleConfirm()
+    await new Promise((done) => setTimeout(done, 0))
+    expect(api.remove).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('without debt it asks with the consequences and deletes', async () => {
+    const wrapper = mount(CustomersView, { shallow: true })
+    const view = wrapper.vm as unknown as DebtActions
+    view.handleDelete({ ...customer, metrics: { openDebtCents: 0 } })
+
+    expect(view.confirmState.title).toBe('Eliminar cliente')
+    expect(view.confirmState.confirmLabel).toBe('Eliminar')
+    expect(view.confirmState.description).toContain('Público en general')
+    view.handleConfirm()
+    await vi.waitFor(() => expect(api.remove).toHaveBeenCalledWith('cust-1'))
+    wrapper.unmount()
+  })
+})

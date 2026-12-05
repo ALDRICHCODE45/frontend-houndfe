@@ -110,9 +110,24 @@ export const COUNTRY_CODE_OPTIONS = COUNTRY_CODES.map((c) => ({
   value: c.dialCode,
 }))
 
+// ── Formats (audit CLIENTES-03) ────────────────────────────
+
+export const ZIP_CODE_MESSAGE = 'El código postal lleva 5 dígitos.'
+export const MX_PHONE_MESSAGE = 'El teléfono de México lleva 10 dígitos.'
+export const PHONE_DIGITS_MESSAGE = 'Escribe solo números (de 6 a 15 dígitos).'
+export const RFC_MESSAGE =
+  'El RFC lleva 12 caracteres (empresa) o 13 (persona), por ejemplo XAXX010101000.'
+
+/** Empty, or a 5-digit Mexican postal code. */
+export const isValidZipCode = (value: string) => value === '' || /^\d{5}$/.test(value)
+/** Empty, or 3 (moral) / 4 (física) letters, the yymmdd date and a 3-character homoclave. */
+const isValidRfc = (value: string) => value === '' || /^[A-ZÑ&]{3,4}\d{6}[A-Z\d]{3}$/i.test(value)
+/** The phone without the separators people type (spaces, dashes, dots, parentheses). */
+const phoneDigits = (value: string) => value.replace(/[\s\-().]/g, '')
+
 // ── Schema ─────────────────────────────────────────────────
 
-const customerFormSchema = z.object({
+const customerFormFields = z.object({
   firstName: z
     .string({ required_error: 'El nombre es obligatorio' })
     .trim()
@@ -134,8 +149,8 @@ const customerFormSchema = z.object({
   globalPriceListId: z.string().trim(),
   // Billing
   businessName: z.string().trim().max(200, 'Máximo 200 caracteres'),
-  fiscalZipCode: z.string().trim().max(10, 'Máximo 10 caracteres'),
-  rfc: z.string().trim().max(20, 'Máximo 20 caracteres'),
+  fiscalZipCode: z.string().trim().refine(isValidZipCode, ZIP_CODE_MESSAGE),
+  rfc: z.string().trim().refine(isValidRfc, RFC_MESSAGE),
   fiscalRegime: z.string().trim(),
   billingStreet: z.string().trim().max(200, 'Máximo 200 caracteres'),
   billingExteriorNumber: z.string().trim().max(30, 'Máximo 30 caracteres'),
@@ -148,6 +163,23 @@ const customerFormSchema = z.object({
   showBillingAddress: z.boolean(),
   // Edit only (handoff 32 §4); `null` = unknown, never sent.
   isTrusted: z.boolean().nullable(),
+})
+
+const customerFormSchema = customerFormFields.superRefine((values, ctx) => {
+  const phone = phoneDigits(values.phone)
+  if (phone) {
+    const isMexico = formatPhoneCountryCode(values.phoneCountryCode) === '+52'
+    const message = !/^\d+$/.test(phone)
+      ? PHONE_DIGITS_MESSAGE
+      : isMexico
+        ? phone.length === 10 ? null : MX_PHONE_MESSAGE
+        : phone.length >= 6 && phone.length <= 15 ? null : PHONE_DIGITS_MESSAGE
+    if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['phone'], message })
+  }
+  // A hidden billing address is not sent (toCreatePayload/toUpdatePayload), so only check it shown.
+  if (values.showBillingAddress && !isValidZipCode(values.billingZipCode)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['billingZipCode'], message: ZIP_CODE_MESSAGE })
+  }
 })
 
 export type CustomerFormValues = z.infer<typeof customerFormSchema>

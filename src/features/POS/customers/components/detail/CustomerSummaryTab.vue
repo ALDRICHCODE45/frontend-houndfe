@@ -18,6 +18,7 @@ import EmptyState from '@/core/shared/components/EmptyState.vue'
 import type { CustomerDetail } from '../../interfaces/customer.types'
 import type { CustomerTab } from '../../composables/useCustomerTab'
 import { usePetsList } from '../../pets/usePets'
+import { petAgeLabel } from '../../pets/petForm'
 import { formatDueDay } from '../../utils/customerKpis'
 import SalesHistoryList from '../SalesHistoryList.vue'
 import SalesHistoryMonthlyChart from '../SalesHistoryMonthlyChart.vue'
@@ -136,7 +137,7 @@ const mainAddress = computed(() => {
           <li v-for="pet in activePets" :key="pet.id" class="flex flex-wrap items-baseline gap-x-2">
             <span class="font-semibold text-[var(--hf-heading)]">{{ pet.name }}</span>
             <span v-if="pet.breed || pet.ageLabel" class="text-[13px] text-[var(--hf-muted)]">
-              {{ [pet.breed, pet.ageLabel].filter(Boolean).join(' · ') }}
+              {{ [pet.breed, petAgeLabel(pet)].filter(Boolean).join(' · ') }}
             </span>
           </li>
         </ul>

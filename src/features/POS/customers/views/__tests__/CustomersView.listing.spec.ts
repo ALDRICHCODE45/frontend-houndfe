@@ -294,7 +294,8 @@ describe('CustomersView — cells', () => {
     expect(wrapper.get('[data-testid="cell-name"]').text()).toContain('+52 81 2345 6789')
     expect(wrapper.get('[data-testid="cell-openDebt"]').text()).toContain('$1,284.00')
     expect(wrapper.get('[data-testid="cell-openDebt"]').text()).toContain('Vencida')
-    expect(wrapper.get('[data-testid="cell-oldestOverdue"]').text()).toBe('01/11/2026')
+    // Audit CLIENTES-14: one date format per row («1 nov 2026» next to «22 nov 2026»).
+    expect(wrapper.get('[data-testid="cell-oldestOverdue"]').text()).toBe('1 nov 2026')
     expect(wrapper.get('[data-testid="cell-lastPurchaseAt"]').text()).toBe('22 nov 2026')
     expect(wrapper.get('[data-testid="cell-totalSold"]').text()).toContain('$18,460.50')
     expect(wrapper.get('[data-testid="cell-pets"]').text()).toContain('2')

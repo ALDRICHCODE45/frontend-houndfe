@@ -453,6 +453,8 @@ describe('CustomerUpsertSlideover', () => {
         expect(submitButton(wrapper).attributes('disabled')).toBeDefined()
 
         selectAddressAction(wrapper, 'addr-2', 'remove')
+        await nextTick()
+        wrapper.getComponent({ name: 'ConfirmModal' }).vm.$emit('confirm')
         await wrapper.setProps({ customer: { ...mockCustomer, addresses: [] } })
         expect(wrapper.emitted('remove-address')?.[0]).toEqual(['customer-1', 'addr-2'])
         expect(submitButton(wrapper).attributes('disabled')).toBeDefined()
@@ -670,13 +672,46 @@ describe('CustomerUpsertSlideover', () => {
       expect(row.find('[data-testid="remove-address-addr-1"]').exists()).toBe(false)
     })
 
-    it('removes the address from the row menu with the customer and address ids', () => {
+    // Audit CLIENTES-04: removing is immediate and cannot be undone, so it asks first.
+    it('asks before removing the address, then removes it with the customer and address ids', async () => {
       const wrapper = mount(CustomerUpsertSlideover, {
         props: { mode: 'edit', customer: mockCustomer, open: true },
         global: { stubs: editorStubs },
       })
       selectAddressAction(wrapper, 'addr-1', 'remove')
+      await nextTick()
+      expect(wrapper.emitted('remove-address')).toBeFalsy()
+      const confirm = wrapper.getComponent({ name: 'ConfirmModal' })
+      expect(confirm.props('open')).toBe(true)
+      expect(confirm.props('title')).toBe('Quitar dirección')
+      expect(confirm.props('description')).toContain('No se puede deshacer')
+
+      confirm.vm.$emit('confirm')
+      await nextTick()
       expect(wrapper.emitted('remove-address')?.[0]).toEqual(['customer-1', 'addr-1'])
+      expect(confirm.props('open')).toBe(false)
+    })
+
+    it('cancelling the removal keeps the address', async () => {
+      const wrapper = mount(CustomerUpsertSlideover, {
+        props: { mode: 'edit', customer: mockCustomer, open: true },
+        global: { stubs: editorStubs },
+      })
+      selectAddressAction(wrapper, 'addr-1', 'remove')
+      await nextTick()
+      wrapper.getComponent({ name: 'ConfirmModal' }).vm.$emit('update:open', false)
+      await nextTick()
+      expect(wrapper.emitted('remove-address')).toBeFalsy()
+    })
+
+    it('says that address changes save at once, apart from «Guardar cambios»', () => {
+      const wrapper = mount(CustomerUpsertSlideover, {
+        props: { mode: 'edit', customer: mockCustomer, open: true },
+        global: { stubs: editorStubs },
+      })
+      expect(wrapper.get('[data-testid="customer-addresses-saved-at-once"]').text()).toBe(
+        'Las direcciones se guardan al momento, sin esperar a «Guardar cambios».',
+      )
     })
 
     it('in create mode, behavior is unchanged: addresses are accumulated in pendingAddresses', async () => {
@@ -859,6 +894,8 @@ describe('CustomerUpsertSlideover — Clients overlay presentation contract', ()
       const links = wrapper.findAll('button.clients-form-link')
       expect(links).toHaveLength(1)
       expect(links[0]!.text()).toContain('dirección de facturación')
+      // Audit CLIENTES-17: the chevron already says it; no «+»/«-» in front of the words.
+      expect(links[0]!.text().trim()).toBe('Mostrar dirección de facturación')
     } finally {
       wrapper.unmount()
     }

@@ -8,6 +8,7 @@ import { computed } from 'vue'
 import { formatAddress } from '@/core/shared/utils/formatAddress'
 import type { CustomerDetail } from '../../interfaces/customer.types'
 import { formatCustomerPhone } from '../../utils/customerPhone.utils'
+import { FISCAL_REGIMES } from '../../composables/useCustomerForm'
 
 const props = defineProps<{ customer: CustomerDetail; canEdit: boolean }>()
 const emit = defineEmits<{ edit: [] }>()
@@ -15,6 +16,11 @@ const emit = defineEmits<{ edit: [] }>()
 const EMPTY = '—'
 const show = (value: string | null | undefined) => value?.trim() || EMPTY
 
+/** CLIENTES-14: «601 - General de Ley Personas Morales», as the editor lists it; unknown codes as is. */
+const fiscalRegime = computed(() => {
+  const code = props.customer.fiscalRegime?.trim()
+  return FISCAL_REGIMES.find((regime) => regime.value === code)?.label ?? show(code)
+})
 const phone = computed(() => formatCustomerPhone(props.customer.phoneCountryCode, props.customer.phone))
 const billingAddress = computed(() => formatAddress({
   street: props.customer.billingStreet,
@@ -71,7 +77,7 @@ const addresses = computed(() =>
       <dl v-if="hasFiscal" class="customer-dl">
         <div><dt>Razón social</dt><dd>{{ show(customer.businessName) }}</dd></div>
         <div><dt>RFC</dt><dd class="hf-figure">{{ show(customer.rfc) }}</dd></div>
-        <div><dt>Régimen fiscal</dt><dd>{{ show(customer.fiscalRegime) }}</dd></div>
+        <div><dt>Régimen fiscal</dt><dd>{{ fiscalRegime }}</dd></div>
         <div><dt>Código postal fiscal</dt><dd class="hf-figure">{{ show(customer.fiscalZipCode) }}</dd></div>
         <div class="md:col-span-2"><dt>Dirección de facturación</dt><dd>{{ billingAddress || EMPTY }}</dd></div>
       </dl>

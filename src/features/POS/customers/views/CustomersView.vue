@@ -401,7 +401,13 @@ const formatBulkCount = (value: number) => value.toLocaleString('en-US')
 // customers-module T4: the edit session and the delete flow are shared with the customer page.
 const editor = useCustomerEditor()
 const { isEditOpen, selectedCustomer, selectedCustomerId, formErrors } = editor
-const customerDelete = useCustomerDelete()
+// CLIENTES-01: a customer with debt cannot be deleted; the refusal opens their page («Cobrar todo»).
+const customerDelete = useCustomerDelete({
+  blockedAction: () => ({
+    label: 'Ver cliente',
+    run: (id) => void router.push({ name: 'pos-customer-detail', params: { id } }),
+  }),
+})
 const { confirmState } = customerDelete
 const isDeleting = customerDelete.isDeleting
 
@@ -484,7 +490,11 @@ async function handleOpenEdit(customer: CustomerListingRow) {
 }
 
 function handleDelete(customer: CustomerListingRow) {
-  customerDelete.requestDelete(customer)
+  customerDelete.requestDelete({
+    id: customer.id,
+    fullName: customer.fullName,
+    openDebtCents: customer.metrics?.openDebtCents ?? null,
+  })
 }
 
 function handleConfirm() {
@@ -638,9 +648,11 @@ function clearFilters() {
 
     <ConfirmModal
       :open="confirmState.open"
+      :title="confirmState.title"
       :description="confirmState.description"
-      confirm-label="Eliminar"
-      confirm-color="error"
+      :confirm-label="confirmState.confirmLabel"
+      :cancel-label="confirmState.cancelLabel"
+      :confirm-color="confirmState.confirmColor"
       :loading="isDeleting"
       :ui="{ content: 'hf-theme hf-ui hf-form-overlay clients-form-portal' }"
       @update:open="customerDelete.setConfirmOpen"
