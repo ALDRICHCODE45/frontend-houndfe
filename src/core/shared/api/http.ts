@@ -161,7 +161,11 @@ function refreshSession(
         const receipt = authStorage.commitRotation(generation, res.data)
         if (!receipt) throw new Error('Invalid session rotation')
         const activePinia = getActivePinia()
-        if (activePinia) useAuthStore(activePinia).applySessionRotation(receipt)
+        // SMOKE-02: the body may also carry `user` and the branch's current permissions.
+        const outcome = activePinia
+          ? useAuthStore(activePinia).applySessionRotation(receipt, res.data)
+          : 'ignored'
+        if (outcome === 'access-lost') emitSessionExpired('branch-access-lost')
         return receipt
       })
       .catch((refreshError: unknown) => {

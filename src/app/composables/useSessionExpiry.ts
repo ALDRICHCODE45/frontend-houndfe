@@ -1,5 +1,11 @@
 import { readonly, shallowRef, type Ref } from 'vue'
 import type { Router } from 'vue-router'
+import {
+  BRANCH_ACCESS_LOST_NOTICE,
+  getLastSessionExpiredReason,
+} from '@/features/auth/services/session-events'
+
+export { BRANCH_ACCESS_LOST_NOTICE }
 
 /**
  * What happens when the API reports that the session ended (AUTH-RRHH-16/-22).
@@ -13,6 +19,9 @@ import type { Router } from 'vue-router'
  * - The public catalog has no session to lose: it stays where it is.
  * - The public password recovery screens (D23) neither: a stale stored session that fails
  *   to refresh there is cleared silently, without a notice or a navigation.
+ * - SMOKE-02: a refresh with no permissions for the branch (the person was removed from it)
+ *   keeps the session and opens the branch picker; with no other branch left it ends the
+ *   session and the login says «Ya no tienes acceso a esta sucursal.».
  */
 
 export const SESSION_EXPIRED_NOTICE = 'Tu sesión expiró, vuelve a entrar.'
@@ -47,7 +56,29 @@ export function markVoluntaryLogout(): () => void {
 
 export interface SessionExpiryDeps {
   router: Router
-  authStore: { accessToken: string | null; clearSession: () => void }
+  authStore: {
+    accessToken: string | null
+    clearSession: () => void
+    /** SMOKE-02: set by the store when a refresh returned no permissions for the branch. */
+    branchAccessLost?: boolean
+    /** The branches still available (the lost one already removed by the store). */
+    memberships?: readonly unknown[]
+  }
+}
+
+const SELECT_TENANT_ROUTE = 'select-tenant'
+
+function handleBranchAccessLost({ router, authStore }: SessionExpiryDeps): void {
+  if (voluntaryLogouts > 0) return
+  const currentRoute = router.currentRoute.value
+  if ((authStore.memberships?.length ?? 0) > 0) {
+    if (currentRoute.name === SELECT_TENANT_ROUTE || currentRoute.path === '/select-tenant') return
+    void router.replace({ name: SELECT_TENANT_ROUTE, query: { acceso: 'perdido' } })
+    return
+  }
+  authStore.clearSession()
+  notice.value = BRANCH_ACCESS_LOST_NOTICE
+  if (currentRoute.path !== '/login') void router.replace({ path: '/login' })
 }
 
 const PUBLIC_CATALOG_ROUTES = new Set(['public-catalog', 'public-catalog-product'])
@@ -64,6 +95,14 @@ export function safeReturnPath(fullPath: string): string | null {
 }
 
 export function handleSessionExpired({ router, authStore }: SessionExpiryDeps): void {
+  if (
+    getLastSessionExpiredReason() === 'branch-access-lost' &&
+    authStore.branchAccessLost === true &&
+    authStore.accessToken !== null
+  ) {
+    handleBranchAccessLost({ router, authStore })
+    return
+  }
   const currentRoute = router.currentRoute.value
   const isOnLogin = currentRoute.path === '/login'
   const isOnPublicCatalog =

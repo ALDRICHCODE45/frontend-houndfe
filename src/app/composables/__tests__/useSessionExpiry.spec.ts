@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import {
+  BRANCH_ACCESS_LOST_NOTICE,
   SESSION_EXPIRED_NOTICE,
   clearSessionNotice,
   handleSessionExpired,
@@ -8,6 +9,7 @@ import {
   safeReturnPath,
   useSessionNotice,
 } from '../useSessionExpiry'
+import { emitSessionExpired } from '@/features/auth/services/session-events'
 
 /**
  * AUTH-RRHH-16: an expired session lands on /login with its return path and says why.
@@ -147,5 +149,97 @@ describe('safeReturnPath', () => {
     ['https://evil.example', null],
   ])('%s → %s', (input, expected) => {
     expect(safeReturnPath(input)).toBe(expected)
+  })
+})
+
+/**
+ * SMOKE-02 (handoff 51 §9): a refresh that returns no permissions for the branch means the
+ * person was removed from it. They go to pick another branch, or to the login when they have
+ * none left, with a Spanish notice — once, without loops.
+ */
+describe('handleSessionExpired — branch access lost', () => {
+  beforeEach(() => {
+    clearSessionNotice()
+    emitSessionExpired('branch-access-lost')
+  })
+
+  function branchRouter() {
+    return createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/login', component: { render: () => null } },
+        { path: '/select-tenant', name: 'select-tenant', component: { render: () => null } },
+        { path: '/:pathMatch(.*)*', component: { render: () => null } },
+      ],
+    })
+  }
+
+  async function lostAt(path: string) {
+    const router = branchRouter()
+    await router.push(path)
+    await router.isReady()
+    return router
+  }
+
+  function lostStore(memberships: Array<{ id: string }>) {
+    return { accessToken: 'token', clearSession: vi.fn(), branchAccessLost: true, memberships }
+  }
+
+  it('sends the person to choose another branch, keeping the session', async () => {
+    const router = await lostAt('/pos/products')
+    const authStore = lostStore([{ id: 'tenant-norte' }])
+
+    handleSessionExpired({ router, authStore })
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/select-tenant'))
+
+    expect(router.currentRoute.value.query).toEqual({ acceso: 'perdido' })
+    expect(authStore.clearSession).not.toHaveBeenCalled()
+    expect(useSessionNotice().value).toBeNull()
+  })
+
+  it('ends the session and says why on the login when no other branch is left', async () => {
+    const router = await lostAt('/pos/products')
+    const authStore = lostStore([])
+
+    handleSessionExpired({ router, authStore })
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'))
+
+    expect(authStore.clearSession).toHaveBeenCalledOnce()
+    expect(router.currentRoute.value.fullPath).toBe('/login')
+    expect(useSessionNotice().value).toBe(BRANCH_ACCESS_LOST_NOTICE)
+    expect(BRANCH_ACCESS_LOST_NOTICE).toBe('Ya no tienes acceso a esta sucursal.')
+  })
+
+  it('does not navigate again when the person is already choosing a branch', async () => {
+    const router = await lostAt('/select-tenant?acceso=perdido')
+    const replace = vi.spyOn(router, 'replace')
+
+    handleSessionExpired({ router, authStore: lostStore([{ id: 'tenant-norte' }]) })
+
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('a real expiry after the loss still lands on the login as an expired session', async () => {
+    const router = await lostAt('/select-tenant?acceso=perdido')
+    const authStore = lostStore([{ id: 'tenant-norte' }])
+    emitSessionExpired('refresh-failed')
+
+    handleSessionExpired({ router, authStore })
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'))
+
+    expect(authStore.clearSession).toHaveBeenCalledOnce()
+    expect(useSessionNotice().value).toBe(SESSION_EXPIRED_NOTICE)
+  })
+
+  it('stays silent while a voluntary logout runs', async () => {
+    const router = await lostAt('/pos/products')
+    const replace = vi.spyOn(router, 'replace')
+    const done = markVoluntaryLogout()
+
+    handleSessionExpired({ router, authStore: lostStore([]) })
+    done()
+
+    expect(replace).not.toHaveBeenCalled()
+    expect(useSessionNotice().value).toBeNull()
   })
 })

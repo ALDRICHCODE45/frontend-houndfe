@@ -9,6 +9,7 @@ const mockAuthStore = {
   memberships: [] as TenantSummary[],
   tempToken: null as string | null,
   isSuperAdmin: false,
+  isAuthenticated: false,
   currentTenant: null as TenantSummary | null,
   userCan: vi.fn().mockReturnValue(true) as ReturnType<typeof vi.fn>,
   selectTenant: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock('@/features/auth/stores/useAuthStore', () => ({
 function resetStore() {
   mockAuthStore.tempToken = null
   mockAuthStore.isSuperAdmin = false
+  mockAuthStore.isAuthenticated = false
   mockAuthStore.currentTenant = null
   mockAuthStore.userCan.mockReturnValue(true)
   mockAuthStore.memberships = [
@@ -67,6 +69,21 @@ describe('useTenantSelection', () => {
     await tenantSelection.submit('tenant-1')
 
     expect(mockAuthStore.switchTenant).toHaveBeenCalledWith('tenant-1')
+    expect(mockAuthStore.selectTenant).not.toHaveBeenCalled()
+    expect(pushMock).toHaveBeenCalledWith('/dashboard')
+  })
+
+  // SMOKE-02: a member who lost access to the current branch switches to another one with
+  // the session they already have (POST /auth/switch-tenant accepts members).
+  it('switches a signed-in member to another branch', async () => {
+    mockAuthStore.isAuthenticated = true
+    mockAuthStore.currentTenant = { id: 'tenant-1', name: 'Sucursal Centro', slug: 'centro' }
+    mockAuthStore.switchTenant.mockResolvedValue(undefined)
+
+    const tenantSelection = useTenantSelection()
+    await tenantSelection.submit('tenant-2')
+
+    expect(mockAuthStore.switchTenant).toHaveBeenCalledWith('tenant-2')
     expect(mockAuthStore.selectTenant).not.toHaveBeenCalled()
     expect(pushMock).toHaveBeenCalledWith('/dashboard')
   })

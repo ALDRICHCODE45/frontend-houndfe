@@ -14,7 +14,10 @@
  * cortes; «Ventas de la sesión» and «Entradas y salidas de efectivo» (CAJA-11)
  * render only when the snapshot carries them (absent ≠ empty, so an older corte
  * hides them instead of claiming «sin ventas»). A sale links to
- * `/pos/ventas/:id` only with `read:Sale`.
+ * `/pos/ventas/:id` only with `read:Sale`. SMOKE-03 (§6): a line frozen as
+ * `CANCELED` gets a «Cancelada» badge and `pendingRefundCents > 0` shows
+ * «Reembolso pendiente $X» under «Reembolsos» (informative, not subtracted from
+ * the cash); lines of older cortes lack both keys and render as before.
  *
  * «Abrió» comes from `snapshot.openedAt`. Cortes closed before it was frozen
  * have `null`: then the session's `openedAt` is read (`GET /cash-sessions/:id`)
@@ -26,6 +29,7 @@ import EmptyState from '@/core/shared/components/EmptyState.vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import { cashApi } from '../api/cash.api'
+import type { CashClosingSale } from '../interfaces/cash.types'
 import { cashErrorInfo } from '../composables/cashErrorCopy'
 import { useCashAccess } from '../composables/useCashAccess'
 import { useCashSessionDetail } from '../composables/useCashSessions'
@@ -119,6 +123,10 @@ const manualMovements = computed(() => {
   return [...list].sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt))
 })
 const saleRoute = (saleId: string) => ({ name: 'pos-sale-detail', params: { id: saleId } })
+const isCanceledSale = (sale: CashClosingSale) => sale.saleStatus === 'CANCELED'
+const pendingRefund = (sale: CashClosingSale) =>
+  typeof sale.pendingRefundCents === 'number' && sale.pendingRefundCents > 0 ? sale.pendingRefundCents : 0
+const hasPendingRefunds = computed(() => (sales.value ?? []).some((sale) => pendingRefund(sale) > 0))
 const MANUAL_KIND_LABELS = { CASH_IN: 'Entrada', CASH_OUT: 'Salida' } as const
 
 // ─── PDF ─────────────────────────────────────────────────────────────────────
@@ -346,10 +354,18 @@ async function runPdf(mode: 'view' | 'download') {
                       :aria-label="`Ver venta ${saleFolioLabel(sale.saleFolio)}`"
                     >{{ saleFolioLabel(sale.saleFolio) }}</RouterLink>
                     <span v-else>{{ saleFolioLabel(sale.saleFolio) }}</span>
+                    <span v-if="isCanceledSale(sale)" class="cd-badge" data-testid="cash-closing-sale-canceled">Cancelada</span>
                   </td>
                   <td class="cd-num" data-label="Cobrado">{{ money(sale.paymentsCents) }}</td>
                   <td class="cd-num" data-label="Cambio">{{ money(sale.changeCents) }}</td>
-                  <td class="cd-num" data-label="Reembolsos">{{ money(sale.refundsCents) }}</td>
+                  <td class="cd-num" data-label="Reembolsos">
+                    {{ money(sale.refundsCents) }}
+                    <span
+                      v-if="pendingRefund(sale) > 0"
+                      class="cd-pending"
+                      data-testid="cash-closing-sale-pending-refund"
+                    >Reembolso pendiente {{ money(pendingRefund(sale)) }}</span>
+                  </td>
                   <td class="cd-num" data-label="Neto en efectivo">{{ money(sale.cashNetCents) }}</td>
                   <td data-label="Hora">{{ formatShortDateTime(sale.firstOccurredAt) }}</td>
                 </tr>
@@ -357,6 +373,7 @@ async function runPdf(mode: 'view' | 'download') {
             </table>
           </div>
           <p class="cd-meta">Cobrado suma todos los métodos; neto en efectivo = cobros en efectivo − cambio − reembolsos en efectivo.</p>
+          <p v-if="hasPendingRefunds" class="cd-meta">El reembolso pendiente no se resta del efectivo: es lo que aún se le debe al cliente al cerrar el corte.</p>
         </template>
       </section>
 
@@ -527,6 +544,24 @@ async function runPdf(mode: 'view' | 'download') {
   outline: 2px solid var(--hf-focus);
   outline-offset: 2px;
   border-radius: 4px;
+}
+.cd-badge {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 1px 8px;
+  border: 1px solid var(--hf-danger-border);
+  border-radius: 999px;
+  background: var(--hf-danger-soft);
+  color: var(--hf-danger);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cd-pending {
+  display: block;
+  color: var(--hf-warning);
+  font-size: 12px;
+  white-space: nowrap;
 }
 .cd-table td.cd-wrap {
   white-space: normal;
