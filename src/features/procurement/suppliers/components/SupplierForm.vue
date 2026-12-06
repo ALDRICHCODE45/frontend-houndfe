@@ -27,7 +27,7 @@ function phoneError(): string {
   const phone = form.phone.trim()
   if (!phone) return ''
   const digits = phone.replace(/\D/g, '').length
-  return phone.length <= 30 && /^[0-9+().\-\/ ]+$/.test(phone) && digits >= 7 && digits <= 20 ? '' : 'Escribe un teléfono de 7 a 20 dígitos; puedes usar espacios y + ( ) . - /.'
+  return phone.length <= 30 && /^[0-9+().\-/ ]+$/.test(phone) && digits >= 7 && digits <= 20 ? '' : 'Escribe un teléfono de 7 a 20 dígitos; puedes usar espacios y + ( ) . - /.'
 }
 function emailError(): string {
   const email = form.email.trim()
