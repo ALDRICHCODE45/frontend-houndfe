@@ -29,9 +29,9 @@ export function bucketKind(stock: StockSnapshot): 'variant' | 'lot' | 'product' 
   return stock.lots.length ? 'lot' : 'product'
 }
 
-/** «Sin lote» only means something next to lots; a plain product's one bucket is its stock. */
+/** «Sin lote» only means something next to lots; a plain product's one bucket is the product itself (PRODUCTOS-10). */
 export function untrackedLabel(stock: StockSnapshot) {
-  return bucketKind(stock) === 'product' ? 'Existencias' : 'Sin lote'
+  return bucketKind(stock) === 'product' ? stock.product.name : 'Sin lote'
 }
 
 // The server sends lots in FEFO order (expiration, then id): keep it.

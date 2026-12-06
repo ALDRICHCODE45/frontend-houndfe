@@ -95,7 +95,15 @@ describe('http response interceptor', () => {
     expect(emitSessionExpired).toHaveBeenCalledWith('tenant-required')
   })
 
-  it.each(['/auth/login', '/auth/login/otp/verify', '/auth/login/otp/resend'])(
+  // D23 (verifier L10): the public password recovery calls carry no session; a stale stored
+  // session must never turn their 401 into a session-expired event.
+  it.each([
+    '/auth/login',
+    '/auth/login/otp/verify',
+    '/auth/login/otp/resend',
+    '/auth/password/forgot',
+    '/auth/password/reset',
+  ])(
     'isolates both ordinary and tenant-required 401 on %s',
     async (url) => {
       const refresh = vi.mocked(axios.post)
@@ -603,7 +611,24 @@ describe('http response interceptor', () => {
       },
     )
 
-    it.each(['/auth/refresh', '/auth/login', '/auth/register'])(
+    it('(d) changing the password keeps its session: an expiring token is refreshed first', async () => {
+      vi.mocked(authStorage.getAccessToken).mockReturnValue(expiringIn(-30))
+      refreshResolves()
+      const adapter = vi.fn(async (config) => ok(config))
+
+      await http.post('/auth/password/change', {}, { adapter })
+
+      expect(axios.post).toHaveBeenCalledOnce()
+      expect(adapter.mock.calls[0]![0].headers.Authorization).toBe(`Bearer ${fresh}`)
+    })
+
+    it.each([
+      '/auth/refresh',
+      '/auth/login',
+      '/auth/register',
+      '/auth/password/forgot',
+      '/auth/password/reset',
+    ])(
       '(d) %s never triggers a proactive refresh',
       async (url) => {
         const token = expiringIn(-30)

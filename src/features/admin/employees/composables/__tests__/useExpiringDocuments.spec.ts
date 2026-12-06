@@ -395,7 +395,7 @@ describe('useExpiringDocuments — useServerTable options (REQ-1)', () => {
     expect(row.fullName).toBe('Ana López')
     expect(row.employeeNumber).toBe('EMP-001')
     expect(row.title).toBe('Contrato temporal')
-    expect(row.categoryLabel).toBe('Contrato (CONTRACT)')
+    expect(row.categoryLabel).toBe('Contrato')
   })
 
   it('exposes pagination, sorting, globalFilter, columnVisibility, error state, and refresh', () => {

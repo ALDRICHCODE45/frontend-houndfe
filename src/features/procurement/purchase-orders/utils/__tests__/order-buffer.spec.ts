@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { createOrderBuffer, serializeOrderBuffer, replaceLineProduct, bufferErrors } from '../order-buffer'
+import { createOrderBuffer, serializeOrderBuffer, replaceLineProduct, bufferErrors, applyCurrentCost } from '../order-buffer'
 const product = { id: 'p', name: 'Harina', type: 'PRODUCT', unit: 'KILOGRAMO', hasVariants: true, useStock: true }
 describe('draft editor buffer', () => {
   it('serializes incomplete drafts with no currency or tax preselection; cost data uses fixed MXN', () => {
@@ -61,5 +61,39 @@ describe('draft editor buffer', () => {
     buffer.lines.push(replaceLineProduct(product))
     buffer.lines[0]!.amount = '70,55'
     expect(bufferErrors(buffer)).toEqual([{ path: '/lines/0/informedUnitCost/amount', message: 'Escribe el importe sin comas; usa punto para los decimales (hasta cuatro).' }])
+  })
+  // D30 / COMPRAS-22: the server's current cost is proposed while the cost is empty or still the proposal.
+  it('proposes the current cost on an empty line and remembers it as the reference', () => {
+    const line = applyCurrentCost(replaceLineProduct(product), { amount: '72.00', taxBasis: 'EXCLUDES_TAX' })
+    expect(line).toMatchObject({ amount: '72.00', taxBasis: 'EXCLUDES_TAX', catalogCost: { amount: '72.00', taxBasis: 'EXCLUDES_TAX' } })
+    expect(replaceLineProduct(product)).toMatchObject({ amount: '', taxBasis: '', catalogCost: null })
+  })
+  it('replaces a cost that is still the earlier proposal', () => {
+    const proposed = applyCurrentCost(replaceLineProduct(product), { amount: '72.00', taxBasis: 'EXCLUDES_TAX' })
+    expect(applyCurrentCost(proposed, { amount: '90.50', taxBasis: 'EXCLUDES_TAX' })).toMatchObject({ amount: '90.50', catalogCost: { amount: '90.50' } })
+  })
+  it('never overwrites a typed cost, but still shows the current cost as reference', () => {
+    const typed = { ...replaceLineProduct(product), amount: '80', taxBasis: 'INCLUDES_TAX' as const }
+    expect(applyCurrentCost(typed, { amount: '72.00', taxBasis: 'EXCLUDES_TAX' })).toMatchObject({ amount: '80', taxBasis: 'INCLUDES_TAX', catalogCost: { amount: '72.00', taxBasis: 'EXCLUDES_TAX' } })
+  })
+  it('keeps the line as is when the catalog has no cost', () => {
+    const typed = { ...replaceLineProduct(product), amount: '80', taxBasis: 'INCLUDES_TAX' as const }
+    expect(applyCurrentCost(typed, null)).toEqual(typed)
+  })
+  // COMPRAS-14
+  it('keeps the quantity and a typed cost when the product changes, if the quantity fits the new unit', () => {
+    const previous = { ...replaceLineProduct(null), quantity: '4', amount: '30', taxBasis: 'INCLUDES_TAX' as const }
+    const replaced = replaceLineProduct({ ...product, unit: 'UNIDAD' }, previous)
+    expect(replaced).toMatchObject({ quantity: '4', amount: '30', taxBasis: 'INCLUDES_TAX', catalogCost: null })
+    expect(replaced.lineId).not.toBe(previous.lineId)
+  })
+  it('drops a cost that was only the old product proposal, so the new product proposes its own', () => {
+    const previous = applyCurrentCost(replaceLineProduct(product), { amount: '72.00', taxBasis: 'EXCLUDES_TAX' })
+    expect(replaceLineProduct({ ...product, id: 'other' }, previous)).toMatchObject({ amount: '', taxBasis: '', catalogCost: null })
+  })
+  it('drops a quantity that does not fit the new unit', () => {
+    const previous = { ...replaceLineProduct(null), quantity: '1.5' }
+    expect(replaceLineProduct({ ...product, unit: 'UNIDAD' }, previous).quantity).toBe('')
+    expect(replaceLineProduct({ ...product, unit: 'KILOGRAMO' }, previous).quantity).toBe('1.5')
   })
 })

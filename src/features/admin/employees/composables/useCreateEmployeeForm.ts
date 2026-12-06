@@ -37,19 +37,55 @@ import type { CreateEmployeeDto, ContractType, WorkModality } from '../interface
  * cannot be used directly here because the form intentionally stores empty
  * optional selects as '' and an empty manager as null for placeholder behavior.
  */
+/** Digits, spaces, +, -, dots and parentheses, with 7 to 15 digits (E.164 maximum). */
+const PHONE_PATTERN = /^\+?[\d\s().-]+$/
+export const PHONE_MESSAGE = 'Teléfono no válido: usa solo números, espacios, +, - y paréntesis'
+
+export function isValidPhone(value: string): boolean {
+  const trimmed = value.trim()
+  if (trimmed === '') return true
+  const digits = trimmed.replace(/\D/g, '').length
+  return PHONE_PATTERN.test(trimmed) && digits >= 7 && digits <= 15
+}
+
+/** Optional email: '' (not provided) or a valid address, in Spanish. */
+export const optionalEmailField = z.string().trim().refine(
+  (value) => value === '' || z.string().email().safeParse(value).success,
+  'Correo no válido',
+)
+
+/** Optional phone: '' (not provided) or a plausible phone number, in Spanish. */
+export const optionalPhoneField = z.string().refine(isValidPhone, PHONE_MESSAGE)
+
+/** Vacation days: empty, or a whole number of days from 0 to 365. */
+export const vacationDaysField = z
+  .number({ message: 'Escribe un número de días' })
+  .int('Escribe un número entero de días')
+  .min(0, 'Los días de vacaciones no pueden ser negativos')
+  .max(365, 'Los días de vacaciones no pueden pasar de 365')
+  .nullable()
+
 export const CreateEmployeeFormSchema = z.object({
-  employeeNumber: z.string().min(1),
-  firstName: z.string().min(1),
-  lastName: z.string().min(1),
-  hireDate: z.string().min(1),
-  email: z.union([z.literal(''), z.string().email()]),
-  phone: z.string(),
-  contractType: z.union([z.literal(''), ContractTypeSchema]),
-  workModality: z.union([z.literal(''), WorkModalitySchema]),
+  employeeNumber: z.string().trim().min(1, 'Escribe el número de empleado'),
+  firstName: z.string().trim().min(1, 'Escribe el nombre'),
+  lastName: z.string().trim().min(1, 'Escribe el apellido'),
+  hireDate: z.string().min(1, 'Elige la fecha de ingreso'),
+  email: optionalEmailField,
+  phone: optionalPhoneField,
+  // AUTH-RRHH-06: the backend saves PERMANENT/ONSITE when these are absent,
+  // so the form asks for them instead of letting a default be invented.
+  contractType: z.string().refine(
+    (value) => ContractTypeSchema.safeParse(value).success,
+    'Elige el tipo de contrato',
+  ),
+  workModality: z.string().refine(
+    (value) => WorkModalitySchema.safeParse(value).success,
+    'Elige la modalidad',
+  ),
   currentPosition: z.string(),
   currentDepartment: z.string(),
-  annualVacationDays: z.number().int().nonnegative().nullable(),
-  managerId: z.string().uuid().nullable(),
+  annualVacationDays: vacationDaysField,
+  managerId: z.string().uuid('Elige un jefe directo de la lista').nullable(),
 })
 
 // ─── Form state shape ─────────────────────────────────────────────────────────

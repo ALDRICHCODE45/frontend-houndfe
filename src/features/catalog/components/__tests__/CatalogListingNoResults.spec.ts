@@ -24,7 +24,7 @@ describe('CatalogListingNoResults', () => {
     expect(wrapper.get('[data-testid="catalog-no-results"] h3').text()).toBe(
       'No encontramos «croqueta de salmón» en Perros',
     )
-    expect(wrapper.text()).toContain('Prueba con otras palabras o quita un filtro.')
+    expect(wrapper.text()).toContain('Prueba con menos palabras o quita un filtro.')
     expect(labels(wrapper)).toEqual(['Limpiar todo', 'Quitar «Perros»'])
     await wrapper.findAll('button')[0]!.trigger('click')
     await wrapper.findAll('button')[1]!.trigger('click')
@@ -38,6 +38,16 @@ describe('CatalogListingNoResults', () => {
     expect(labels(wrapper)).toEqual(['Limpiar todo', 'Quitar búsqueda'])
     await wrapper.findAll('button')[1]!.trigger('click')
     expect(wrapper.emitted('clear-search')).toHaveLength(1)
+  })
+
+  it('with several words, suggests fewer words: every word has to appear in the product', () => {
+    expect(mountState({ search: 'croqueta perro adulto' }).text()).toContain(
+      'Prueba con menos palabras o revisa cómo se escriben.',
+    )
+    expect(mountState({ search: 'croqueta perro', filterLabels: ['Perros'] }).text()).toContain(
+      'Prueba con menos palabras o quita un filtro.',
+    )
+    expect(mountState({ search: 'croqueta' }).text()).toContain('Prueba con otras palabras.')
   })
 
   it('reads a search alone and a filter alone in plain words', () => {

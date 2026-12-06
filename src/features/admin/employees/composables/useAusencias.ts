@@ -59,7 +59,7 @@ import type {
   TimeOffRequest,
   CreateTimeOffDto,
 } from '../interfaces/employee.types'
-import { EMPLOYEE_ERROR_MAP } from '../interfaces/errors'
+import { EMPLOYEE_ERROR_MAP, SERVER_WORDED_ERROR_CODES } from '../interfaces/errors'
 import type { EmployeeDomainErrorCode } from '../interfaces/errors'
 import type { ManagerInfo } from './useManagerResolution'
 
@@ -172,13 +172,22 @@ export function filterPendingBySearch(
   nameMap: Map<string, ManagerInfo>,
   query: string,
 ): TimeOffRequest[] {
-  const normalized = query.trim().toLowerCase()
-  if (normalized === '') return requests
+  // AUTH-RRHH-07: «Luis Andrade» finds Luis Andrade — every typed word must
+  // appear in the name, in any order, without accents or case.
+  const words = foldSearchText(query).split(/\s+/).filter(Boolean)
+  if (words.length === 0) return requests
 
   return requests.filter((req) => {
-    const name = nameMap.get(req.employeeId)?.fullName ?? '—'
-    return name.toLowerCase().includes(normalized)
+    const name = nameMap.get(req.employeeId)?.fullName
+    if (!name) return false
+    const folded = foldSearchText(name)
+    return words.every((word) => folded.includes(word))
   })
+}
+
+/** Lowercase and strip accents so «José» and «jose» compare equal. */
+function foldSearchText(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
 }
 
 /**
@@ -283,8 +292,26 @@ export function resolveCreateErrorMessage(
   err: unknown,
   fallback: string = DEFAULT_CREATE_FALLBACK,
 ): string {
+  return resolveTimeOffErrorMessage(err, fallback)
+}
+
+/**
+ * The Spanish message for a time-off request or review error. D21: the
+ * 422 VACATION_* sentence of the server carries the day counts, so it is shown
+ * as sent; without it, the code maps to {@link EMPLOYEE_ERROR_MAP}.
+ *
+ * PURE — deterministic for a given `(err, fallback)` pair.
+ */
+export function resolveTimeOffErrorMessage(err: unknown, fallback: string): string {
   const { code, message } = normalizeApiError(err, fallback)
+  if (code && SERVER_WORDED_ERROR_CODES.has(code) && serverSentence(err)) return message
   return resolveDomainErrorMessage(code, message)
+}
+
+/** True when the error body carries its own non-empty `message` string. */
+function serverSentence(err: unknown): boolean {
+  const raw = (err as { response?: { data?: { message?: unknown } } } | null)?.response?.data?.message
+  return typeof raw === 'string' && raw.trim().length > 0
 }
 
 // ─── Composables ──────────────────────────────────────────────────────────────

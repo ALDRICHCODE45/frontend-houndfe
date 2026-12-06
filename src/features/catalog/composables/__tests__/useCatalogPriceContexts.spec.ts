@@ -165,4 +165,30 @@ describe('useCatalogPriceContexts', () => {
     expect(catalog().contexts.value).toEqual([])
     expect(fetchCatalogPriceContextsMock).toHaveBeenCalledTimes(1)
   })
+
+  it('reads the price lists again when another page opens them, so a renamed list shows on the next visit', async () => {
+    fetchCatalogPriceContextsMock
+      .mockResolvedValueOnce([catalogDefault])
+      .mockResolvedValueOnce([catalogDefault, mayoreo])
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    const harness = () => {
+      let catalog!: ReturnType<typeof useCatalogPriceContexts>
+      mount(
+        defineComponent({
+          setup() {
+            catalog = useCatalogPriceContexts('centro')
+            return () => null
+          },
+        }),
+        { global: { plugins: [[VueQueryPlugin, { queryClient }]] } },
+      )
+      return () => catalog
+    }
+    harness()
+    await flushPromises()
+    const next = harness()
+    await flushPromises()
+    expect(fetchCatalogPriceContextsMock).toHaveBeenCalledTimes(2)
+    expect(next().contexts.value).toEqual([catalogDefault, mayoreo])
+  })
 })

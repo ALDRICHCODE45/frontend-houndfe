@@ -51,11 +51,8 @@ const ROUTE_ACTIONS: readonly ActionDef[] = [
     context: 'POS · abre la pantalla de venta',
     icon: 'i-lucide-receipt-text',
     keywords: ['vender', 'cobrar', 'ticket'],
-    // The route needs read:Sale; the sidebar «Nueva venta» keeps its update:Sale grant.
-    requires: [
-      ['read', 'Sale'],
-      ['update', 'Sale'],
-    ],
+    // Same grant as the route and the sidebar entry: opening a sale creates a draft (ROLES-20).
+    requires: [['create', 'Sale']],
     to: '/pos/ventas/nueva',
   },
   {

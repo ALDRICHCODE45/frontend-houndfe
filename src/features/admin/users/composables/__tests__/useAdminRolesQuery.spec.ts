@@ -123,6 +123,29 @@ describe('useAdminRolesQuery', () => {
     ])
   })
 
+  // ROLES-16: the role picker follows an order (alphabetical, accents and case ignored).
+  it('sorts the role options by name', async () => {
+    const { useQuery } = await import('@tanstack/vue-query')
+    vi.mocked(useQuery).mockReturnValue({
+      data: ref({
+        data: [
+          { id: 'r-1', name: 'Vendedor' },
+          { id: 'r-2', name: 'repartidor' },
+          { id: 'r-3', name: 'Cashier' },
+          { id: 'r-4', name: 'Ádmin' },
+        ],
+        pagination: { pageIndex: 0, pageSize: 10, totalCount: 4, pageCount: 1 },
+      }),
+      isLoading: ref(false),
+      isError: ref(false),
+      error: ref(null),
+    } as never)
+
+    const { roleOptions } = useAdminRolesQuery(() => 'tenant-1')
+
+    expect(roleOptions.value.map((option) => option.label)).toEqual(['Ádmin', 'Cashier', 'repartidor', 'Vendedor'])
+  })
+
   it('returns an empty array when query data is null', async () => {
     const { useQuery } = await import('@tanstack/vue-query')
 

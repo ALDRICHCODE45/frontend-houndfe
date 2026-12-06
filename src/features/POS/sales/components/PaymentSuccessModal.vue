@@ -3,9 +3,12 @@ import { computed } from 'vue'
 import type { SalePaymentStatus } from '../interfaces/sale.types'
 import { SALE_PAYMENT_STATUS } from '../constants/sale.constants' // sdd/magic-string-constants slice 3
 import { formatCentsMXN } from '../utils/currency.utils'
+import { formatSaleDate } from '../utils/saleDate.utils'
 
 const props = withDefaults(defineProps<{
   open: boolean
+  /** VENTAS-20: the charged sale, for «Ver venta» and «Recibo ticket». */
+  saleId?: string
   folio: string
   totalCents: number
   paidCents: number
@@ -22,10 +25,12 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'update:open': [open: boolean]
+  'print-ticket': [saleId: string]
 }>()
 
+// VENTAS-24: the same date format as the sale detail and history («Hoy a las 08:58»).
 function formatDate(value: string): string {
-  return new Date(value).toLocaleString('es-MX')
+  return formatSaleDate(value)
 }
 
 const debtStatus = computed(() => {
@@ -93,8 +98,30 @@ const modalUi = computed(() => ({
     </template>
 
     <template #footer>
-      <div class="flex w-full justify-end">
-        <UButton color="primary" class="sales-entry-primary-action rounded-xl font-semibold shadow-sm" @click="emit('update:open', false)">Cerrar</UButton>
+      <div class="flex w-full flex-col gap-2 sm:flex-row sm:justify-end">
+        <template v-if="saleId">
+          <UButton
+            data-testid="success-print-ticket"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-printer"
+            class="justify-center"
+            @click="emit('print-ticket', saleId)"
+          >
+            Recibo ticket
+          </UButton>
+          <UButton
+            data-testid="success-open-sale"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-receipt"
+            class="justify-center"
+            :to="`/pos/ventas/${saleId}`"
+          >
+            Ver venta
+          </UButton>
+        </template>
+        <UButton color="primary" class="sales-entry-primary-action justify-center rounded-xl font-semibold shadow-sm" @click="emit('update:open', false)">Cerrar</UButton>
       </div>
     </template>
   </UModal>

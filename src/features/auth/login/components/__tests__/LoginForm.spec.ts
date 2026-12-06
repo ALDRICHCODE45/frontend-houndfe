@@ -59,3 +59,33 @@ describe('LoginForm', () => {
     expect(submit.classes()).toContain('hf-primary-control')
   })
 })
+
+// AUTH-RRHH-21: no red errors just for tabbing through; clear Spanish on submit.
+describe('LoginForm validation', () => {
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+  it('shows no error when the user only tabs through the empty fields', async () => {
+    const wrapper = mountWithUApp(LoginForm)
+
+    await wrapper.get('#email').trigger('focus')
+    await wrapper.get('#email').trigger('blur')
+    await wrapper.get('#password').trigger('focus')
+    await wrapper.get('#password').trigger('blur')
+    await flush()
+
+    expect(wrapper.text()).not.toContain('inválido')
+    expect(wrapper.text()).not.toContain('8 caracteres')
+  })
+
+  it('asks to write the email and password when submitted empty', async () => {
+    const wrapper = mountWithUApp(LoginForm)
+
+    await wrapper.get('form').trigger('submit')
+    await flush()
+    await flush()
+
+    expect(wrapper.text()).toContain('Escribe tu correo')
+    expect(wrapper.text()).toContain('Escribe tu contraseña')
+    expect(wrapper.text()).not.toContain('Email inválido')
+  })
+})

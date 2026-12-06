@@ -258,7 +258,7 @@ function submitChecked() {
         />
       </div>
       <p v-else class="cash-meta-wrap" data-testid="cash-open-float-unavailable">
-        Sin permiso de custodia no se listan tus fondos recibidos; puedes abrir con fondo nuevo.
+        Para abrir con un fondo que te entregaron necesitas el permiso «Ver entregas de efectivo». Puedes abrir con un fondo nuevo.
       </p>
 
       <div v-if="selectedFloat" class="cash-note" data-testid="cash-open-float-facts">
@@ -364,7 +364,7 @@ function submitChecked() {
         data-testid="cash-open-submit"
         @click="submit"
       >
-        {{ openingConfirmed && openingLabel ? `Abrir caja con ${openingLabel}` : 'Abrir sesión' }}
+        {{ openingConfirmed && openingLabel ? `Abrir caja con ${openingLabel}` : 'Abrir caja' }}
       </UButton>
     </div>
   </section>

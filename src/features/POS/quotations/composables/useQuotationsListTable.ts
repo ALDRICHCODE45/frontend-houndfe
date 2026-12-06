@@ -94,34 +94,32 @@ export function useQuotationsListTable(filters: Ref<Record<string, unknown>>) {
   const tenantId = computed(() => authStore.currentTenantId)
   const statusTabFilter = ref<QuotationStatus | undefined>(undefined)
 
-  const table = useServerTable<QuotationResponseDto>({
-    queryKey: () => {
-      const status = statusTabFilter.value ? [statusTabFilter.value] : undefined
-      const customerId = resolveCustomerId(filters.value.customerId)
-      const baseParams: Record<string, unknown> = {
-        ...(status ? { status } : {}),
-        ...(customerId ? { customerId } : {}),
-        ...(filters.value.createdFrom ? { createdFrom: filters.value.createdFrom } : {}),
-        ...(filters.value.createdTo ? { createdTo: filters.value.createdTo } : {}),
-        ...(filters.value.expiresFrom ? { expiresFrom: filters.value.expiresFrom } : {}),
-        ...(filters.value.expiresTo ? { expiresTo: filters.value.expiresTo } : {}),
-        ...resolveTotalBounds(filters.value),
-      }
-      return quotationQueryKeys.list(tenantId.value, baseParams)
-    },
-    queryFn: async (params) => {
-      const status = statusTabFilter.value ? [statusTabFilter.value] : undefined
-      const customerId = resolveCustomerId(filters.value.customerId)
+  /**
+   * COT-03 (handoff 56 §2): the API filters by the effective status, so
+   * `status=EXPIRED` already lists the lazily expired DRAFT/SENT rows and
+   * `status=DRAFT|SENT` excludes them. Each tab sends just its status.
+   */
+  function buildFilterParams(): Record<string, unknown> {
+    const tab = statusTabFilter.value
+    const status = tab ? [tab] : undefined
+    const customerId = resolveCustomerId(filters.value.customerId)
+    return {
+      ...(status ? { status } : {}),
+      ...(customerId ? { customerId } : {}),
+      ...(filters.value.createdFrom ? { createdFrom: filters.value.createdFrom } : {}),
+      ...(filters.value.createdTo ? { createdTo: filters.value.createdTo } : {}),
+      ...(filters.value.expiresFrom ? { expiresFrom: filters.value.expiresFrom } : {}),
+      ...(filters.value.expiresTo ? { expiresTo: filters.value.expiresTo } : {}),
+      ...resolveTotalBounds(filters.value),
+    }
+  }
 
+  const table = useServerTable<QuotationResponseDto>({
+    queryKey: () => quotationQueryKeys.list(tenantId.value, buildFilterParams()),
+    queryFn: async (params) => {
       const baseParams: Record<string, unknown> = {
         ...mapServerTableParamsToListQuotationsParams(params),
-        ...(status ? { status } : {}),
-        ...(customerId ? { customerId } : {}),
-        ...(filters.value.createdFrom ? { createdFrom: filters.value.createdFrom } : {}),
-        ...(filters.value.createdTo ? { createdTo: filters.value.createdTo } : {}),
-        ...(filters.value.expiresFrom ? { expiresFrom: filters.value.expiresFrom } : {}),
-        ...(filters.value.expiresTo ? { expiresTo: filters.value.expiresTo } : {}),
-        ...resolveTotalBounds(filters.value),
+        ...buildFilterParams(),
       }
 
       // SAFETY: baseParams only holds keys of QuotationListParams, built above from typed sources.

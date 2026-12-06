@@ -33,6 +33,7 @@ import { formatAddress } from '@/core/shared/utils/formatAddress'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import { formatSaleDueDate } from '@/features/POS/sales/utils/saleDate.utils'
 import { DELIVERY_ROUTE_COPY } from '../copy'
+import { formatOccupiedRouteReason } from '../utils/delivery-route-list.utils'
 import {
   DEFAULT_ELIGIBLE_SALES_PAGE_SIZE,
   useEligibleSales,
@@ -214,6 +215,8 @@ function rowSecondaryParts(row: EligibleSaleRow): string[] {
   if (row.confirmedAt) parts.push(formatShortDateTime(row.confirmedAt))
   else if (row.dueDate) parts.push(formatSaleDueDate(row.dueDate))
   parts.push(formatCentsMXN(row.totalCents))
+  // Audit ENVIOS-27: the balance the driver collects on delivery (the legacy rows may omit it).
+  if (typeof row.debtCents === 'number' && row.debtCents > 0) parts.push(`Por cobrar ${formatCentsMXN(row.debtCents)}`)
   if (row.productSummary.length > 0) parts.push(row.productSummary.join(' · '))
   return parts
 }
@@ -229,6 +232,11 @@ function availabilityReason(row: EligibleSaleRow): string | null {
     case 'IN_CURRENT_ROUTE':
       return copy.reasonInCurrentRoute
     case 'OCCUPIED':
+      // Audit ENVIOS-27: «En la ruta de Juan (5 dic)» when the backend names the route.
+      {
+        const named = formatOccupiedRouteReason(availability.occupiedRoute)
+        if (named) return named
+      }
       if (availability.occupiedRoute?.status === 'DRAFT') return copy.reasonOccupiedDraft
       if (availability.occupiedRoute?.status === 'ACTIVE') return copy.reasonOccupiedActive
       return copy.reasonOccupied

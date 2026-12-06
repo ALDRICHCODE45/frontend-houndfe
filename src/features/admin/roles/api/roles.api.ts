@@ -4,6 +4,7 @@ import type {
   PermissionGroupedResponse,
   RoleWithUserCountResponse,
 } from '../../shared/interfaces/rbac.types'
+import { permissionCode } from '../../shared/utils/rank.utils'
 import type {
   AssignPermissionsRequest,
   CreateRoleRequest,
@@ -19,6 +20,7 @@ function mapRoleRow(item: RoleWithUserCountResponse): RoleTableRow {
     description: item.role.description,
     isSystem: item.role.isSystem,
     permissionCount: item.role.permissions.length,
+    permissionCodes: item.role.permissions.map(permissionCode),
     userCount: item.userCount,
     createdAt: item.role.createdAt,
     updatedAt: item.role.updatedAt,

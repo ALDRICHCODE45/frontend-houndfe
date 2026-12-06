@@ -194,3 +194,27 @@ describe('DataTablePagination — summary stays on one line', () => {
     expect(wrapper.get('.hf-pagination-summary').classes()).toContain('whitespace-nowrap')
   })
 })
+
+describe('DataTablePagination — Spanish page buttons (CLIENTES-17, PRODUCTOS-17, ENVIOS-24)', () => {
+  it('names every numbered-pager button in Spanish', () => {
+    const wrapper = mount(DataTablePagination, {
+      props: { pageIndex: 1, pageSize: 10, pageCount: 3, totalCount: 25, showingFrom: 11, showingTo: 20 },
+      global: { stubs: { UDropdownMenu: menuStub(), DropdownMenu: menuStub() } },
+    })
+
+    const labels = wrapper
+      .findAll('.hf-pagination-navigation button, .hf-pagination-navigation a')
+      .map((button) => button.attributes('aria-label'))
+
+    expect(labels).toEqual([
+      'Primera página',
+      'Página anterior',
+      'Página 1',
+      'Página 2',
+      'Página 3',
+      'Página siguiente',
+      'Última página',
+    ])
+    expect(wrapper.html()).not.toMatch(/First Page|Previous Page|Next Page|Last Page|"Page \d/)
+  })
+})

@@ -101,6 +101,10 @@ const emit = defineEmits<{
   'update:open': [value: boolean]
   closed: []
   'request-confirm': [payload: StopTrigger]
+  /** Handoff 48 (D24): the panel's «Cobrar». */
+  'request-collect': [payload: StopTrigger]
+  /** Handoff 48 (D25): the panel's «No entregada». */
+  'request-skip': [payload: StopTrigger]
 }>()
 
 // Surface state: `surface` = desired branch; `pendingSurface` = deferred swap mid-close;
@@ -151,8 +155,25 @@ const secondaryActionVisible = computed(() => props.mode === 'stop' && props.sto
 const overlayFooterActionAriaLabel = computed(() => `${props.stop?.customer?.name ?? DELIVERY_ROUTE_COPY.cockpit.operational.customerFallback} — ${DELIVERY_ROUTE_COPY.actions.checkIn}`)
 function onOverlayFooterAction(event: MouseEvent) { if (props.checkInPending || !props.stop) return ; emit('request-confirm', { stopId: props.stop.id, trigger: event.currentTarget as HTMLElement }) }
 
+// Handoff 48 gates (update:DeliveryRoute = `canCheckIn`, the driver permission):
+//   - «Cobrar» (D24): ACTIVE or COMPLETED route, stop not SKIPPED, an open balance.
+//   - «No entregada» (D25): ACTIVE route, stop PENDING or IN_PROGRESS.
+const canCollect = computed(() => {
+  const s = props.stop
+  if (props.mode !== 'stop' || !s || !props.canCheckIn) return false
+  if (props.route.status !== 'ACTIVE' && props.route.status !== 'COMPLETED') return false
+  return s.status !== 'SKIPPED' && (s.balance?.debtCents ?? 0) > 0
+})
+const canSkip = computed(() => {
+  const s = props.stop
+  if (props.mode !== 'stop' || !s || !props.canCheckIn || props.route.status !== 'ACTIVE') return false
+  return s.status === 'PENDING' || s.status === 'IN_PROGRESS'
+})
+function onPanelCollect(event: MouseEvent) { if (props.stop) emit('request-collect', { stopId: props.stop.id, trigger: event.currentTarget as HTMLElement }) }
+function onPanelSkip(event: MouseEvent) { if (props.stop) emit('request-skip', { stopId: props.stop.id, trigger: event.currentTarget as HTMLElement }) }
+
 // Typed mode → content mapping (REQ-DRC-105): one `<component :is>` render, no wrapper SFC.
-interface StopModeContentProps { stop: DeliveryRouteStop; mapReady: boolean }
+interface StopModeContentProps { stop: DeliveryRouteStop; mapReady: boolean; canCollect: boolean; canSkip: boolean }
 interface HistoryModeContentProps { route: DeliveryRouteResponseDto; heading: string }
 type ModeContent =
   | { component: typeof DriverStopPanel; props: StopModeContentProps }
@@ -164,7 +185,7 @@ const modeContent = computed<ModeContent>(() => {
   if (props.mode === 'history') return { component: DeliveryRouteTimeline, props: { route: props.route, heading: '' } }
   if (props.mode === 'stop' && props.stop) return {
     component: DriverStopPanel,
-    props: { stop: props.stop, mapReady: mapReady.value },
+    props: { stop: props.stop, mapReady: mapReady.value, canCollect: canCollect.value, canSkip: canSkip.value },
   }
   return null
 })
@@ -234,7 +255,7 @@ function onModeContentClose() { emit('update:open', false) }
     </template>
         <template #body>
           <div data-testid="driver-cockpit-drawer-body" class="max-h-[85dvh] overflow-y-auto motion-reduce:transition-none">
-            <component :is="modeContent.component as Component" v-if="modeContent" v-bind="modeContent.props" @close="onModeContentClose" />
+            <component :is="modeContent.component as Component" v-if="modeContent" v-bind="modeContent.props" @close="onModeContentClose" @collect="onPanelCollect" @skip="onPanelSkip" />
           </div>
         </template>
         <!-- One interactive CTA per layer: the modal overlay makes the base page
@@ -291,7 +312,7 @@ function onModeContentClose() { emit('update:open', false) }
           </button>
         </header>
         <div data-testid="driver-cockpit-slideover-body" class="flex-1 overflow-y-auto motion-reduce:transition-none">
-          <component :is="modeContent.component as Component" v-if="modeContent" v-bind="modeContent.props" @close="onModeContentClose" />
+          <component :is="modeContent.component as Component" v-if="modeContent" v-bind="modeContent.props" @close="onModeContentClose" @collect="onPanelCollect" @skip="onPanelSkip" />
         </div>
         <div v-if="secondaryActionVisible" data-testid="driver-cockpit-slideover-footer" class="border-t border-default bg-default p-4 motion-reduce:transition-none">
           <button

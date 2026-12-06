@@ -2,6 +2,7 @@ import type { PaginatedResponse, ServerTableParams } from '@/core/shared/types/t
 import { http, type TenantContextBlobErrorConfig } from '@/core/shared/api/http'
 import {
   customerStatementFallbackFileName,
+  customerStatementFileRange,
   isCustomerStatementPdfBlob,
   parseCustomerStatementFileName,
   readCustomerStatementBlobError,
@@ -88,6 +89,7 @@ function mapListingRow(item: CustomerListingBackendRow): CustomerListingRow {
     fiscalRegime: item.fiscalRegime ?? null,
     isTrusted: item.isTrusted === true,
     createdAt: item.createdAt,
+    archivedAt: item.archivedAt ?? null,
     primaryAddress: item.primaryAddress ?? null,
     activePetsCount: item.activePetsCount ?? 0,
     petSpecies: item.petSpecies ?? [],
@@ -115,6 +117,10 @@ function mapAddress(item: CustomerAddressBackendResponse): CustomerAddress {
     // directly (design §5.3).
     latitude: item.latitude ?? null,
     longitude: item.longitude ?? null,
+    // Handoff 49 §2 (D26): the same columns the chatbot fills and the delivery route shows.
+    visualReferences: item.visualReferences ?? null,
+    carrierPhone: item.carrierPhone ?? null,
+    label: item.label ?? null,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
   }
@@ -139,6 +145,9 @@ function mapCustomerDetail(item: CustomerBackendResponse): CustomerDetail {
     ...(typeof item.activePetsCount === 'number' ? { activePetsCount: item.activePetsCount } : {}),
     // Handoff 32 §4: only a real boolean; absent stays unknown, never «not trusted».
     ...(typeof item.isTrusted === 'boolean' ? { isTrusted: item.isTrusted } : {}),
+    // Handoff 49 §1.3: absent on older responses, which then read as active.
+    archivedAt: item.archivedAt ?? null,
+    archivedBy: item.archivedBy ?? null,
   }
 }
 
@@ -277,8 +286,24 @@ export const customerApi = {
     return mapCustomerDetail(data)
   },
 
+  /** `409 CUSTOMER_HAS_OPEN_DEBT` while the customer owes money (handoff 49 §1.1). */
   async remove(customerId: string): Promise<void> {
     await http.delete(`/customers/${customerId}`)
+  },
+
+  /**
+   * Handoff 49 §1.2 (D14): hides the customer from the list and the POS pickers; sales, debt, pets
+   * and addresses stay. `update:Customer`, no body, idempotent; answers the customer detail.
+   */
+  async archive(customerId: string): Promise<CustomerDetail> {
+    const { data } = await http.post<CustomerBackendResponse>(`/customers/${customerId}/archive`)
+    return mapCustomerDetail(data)
+  },
+
+  /** Handoff 49 §1.2: undoes «Archivar» (idempotent); answers the customer detail. */
+  async restore(customerId: string): Promise<CustomerDetail> {
+    const { data } = await http.post<CustomerBackendResponse>(`/customers/${customerId}/restore`)
+    return mapCustomerDetail(data)
   },
 
   // ── Addresses ─────────────────────────────────────────────
@@ -379,7 +404,8 @@ export const customerApi = {
   ): Promise<CustomerBulkFile> {
     return postBulkFile('/customers/bulk/statements', body, options.signal, {
       extension: '.zip',
-      fallback: `estados-de-cuenta-${body.from}-${body.to}.zip`,
+      // Server name first (handoff 49 §7); this one only without Content-Disposition.
+      fallback: `estados-de-cuenta-${customerStatementFileRange(body)}.zip`,
     })
   },
 }

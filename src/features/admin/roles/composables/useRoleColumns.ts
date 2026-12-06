@@ -10,7 +10,13 @@ const right = { class: { th: 'text-right', td: 'text-right' } }
 export function useRoleColumns() {
   const columns: TableColumn<RoleTableRow>[] = [
     { accessorKey: 'name', header: 'Rol', enableSorting: true },
-    { id: 'type', header: 'Tipo', enableSorting: false },
+    // Room for the whole «Personalizado» badge (ROLES-18).
+    {
+      id: 'type',
+      header: 'Tipo',
+      enableSorting: false,
+      meta: { class: { th: 'min-w-36', td: 'min-w-36 whitespace-nowrap' } },
+    },
     { accessorKey: 'permissionCount', header: 'Permisos', enableSorting: true, meta: right },
     { accessorKey: 'userCount', header: 'Usuarios', enableSorting: true, meta: right },
     { accessorKey: 'createdAt', header: 'Creación', enableSorting: true },

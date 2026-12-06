@@ -3,6 +3,7 @@ import type { DropdownMenuItem, NavigationMenuItem } from '@nuxt/ui'
 import { useColorMode } from '@vueuse/core'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { useRouter } from 'vue-router'
+import { markVoluntaryLogout } from '@/app/composables/useSessionExpiry'
 import { mapTenantError } from '@/features/admin/tenants/api/tenants.api'
 import { navigationGroups } from '@/app/navigation/navigation.registry'
 import {
@@ -162,7 +163,7 @@ export const useSidebar = () => {
     // Consumer-specific top-level extras (not part of the shared module tree).
     // ODD dashboard-analytics D1: Dashboard entry comes from the shared
     // navigation.landing definition so the sidebar and command palette stay
-    // aligned. Nueva venta keeps its pre-existing create-sale grant.
+    // aligned. «Nueva venta» needs the same create:Sale grant as its route (ROLES-20).
     const topLevelExtras: GuardedNavigationMenuItem[] = [
       {
         ...DASHBOARD_NAV_ITEM,
@@ -172,7 +173,7 @@ export const useSidebar = () => {
         label: 'Nueva venta',
         icon: 'i-lucide-plus-circle',
         to: '/pos/ventas/nueva',
-        permission: ['update', 'Sale'],
+        permission: ['create', 'Sale'],
       },
     ]
 
@@ -182,11 +183,11 @@ export const useSidebar = () => {
 
     // Shared module groups, derived from the registry through the access filter.
     //
-    // S6: every group starts closed. The registry keeps its `defaultOpen` for
-    // other consumers, but the sidebar no longer forwards it, so a freshly
-    // mounted shell never auto-expands a group — not even the one containing
-    // the active route. The user toggles groups through the native
-    // NavigationMenu accordion.
+    // S6: groups arrive closed. The registry keeps its `defaultOpen` for other
+    // consumers, but the sidebar does not forward it; the layout opens only the
+    // group that holds the active route (ROLES-20), since it owns the route
+    // matching. The user toggles groups through the native NavigationMenu
+    // accordion.
     //
     // Children are kept even when `collapsed` is true: the collapsed rail
     // renders groups through the installed `UNavigationMenu` popover, so every
@@ -222,9 +223,16 @@ export const useSidebar = () => {
     },
   }))
 
+  // AUTH-RRHH-22: a plain /login that replaces the screen, so the next person at a
+  // shared register never lands on (or goes Back to) the previous user's page.
   async function handleLogout() {
-    await authStore.logout()
-    await router.push('/login')
+    const done = markVoluntaryLogout()
+    try {
+      await authStore.logout()
+      await router.replace({ path: '/login' })
+    } finally {
+      done()
+    }
   }
 
   // Account menu: Mexican Spanish, and only actions that do something.

@@ -2,7 +2,7 @@
 import type { FormSubmitEvent } from '@nuxt/ui'
 import { computed, reactive, shallowRef, watch } from 'vue'
 import { z } from 'zod'
-import { MEXICO_STATE_OPTIONS } from '../composables/useCustomerForm'
+import { isValidZipCode, MEXICO_STATE_OPTIONS, ZIP_CODE_MESSAGE } from '../composables/useCustomerForm'
 import AddressMapPicker, { pinToGeoPoint } from '@/core/shared/components/AddressMapPicker.vue'
 import type { GeoPoint } from '@/core/shared/maps/map-provider'
 import type { CustomerAddress, CreateCustomerAddressPayload } from '../interfaces/customer.types'
@@ -16,11 +16,16 @@ const addressSchema = z
       .max(200, 'Máximo 200 caracteres'),
     exteriorNumber: z.string().trim().max(30, 'Máximo 30 caracteres'),
     interiorNumber: z.string().trim().max(30, 'Máximo 30 caracteres'),
-    zipCode: z.string().trim().max(10, 'Máximo 10 caracteres'),
+    // Audit CLIENTES-03: delivery zones are looked up by a 5-digit postal code.
+    zipCode: z.string().trim().refine(isValidZipCode, ZIP_CODE_MESSAGE),
     neighborhood: z.string().trim().max(100, 'Máximo 100 caracteres'),
     municipality: z.string().trim().max(100, 'Máximo 100 caracteres'),
     city: z.string().trim().max(100, 'Máximo 100 caracteres'),
     state: z.string().trim(),
+    // Handoff 49 §2 (D26): the server limits; saved trimmed, blank → null.
+    label: z.string().trim().max(100, 'Máximo 100 caracteres'),
+    visualReferences: z.string().trim().max(500, 'Máximo 500 caracteres'),
+    carrierPhone: z.string().trim().max(20, 'Máximo 20 caracteres'),
     latitude: z.number().finite().min(-90).max(90).nullable().optional(),
     longitude: z.number().finite().min(-180).max(180).nullable().optional(),
   })
@@ -89,6 +94,9 @@ const formState = reactive<AddressFormValues>({
   municipality: '',
   city: '',
   state: '',
+  label: '',
+  visualReferences: '',
+  carrierPhone: '',
   latitude: null,
   longitude: null,
 })
@@ -116,6 +124,9 @@ function resetState() {
     municipality: '',
     city: '',
     state: '',
+    label: '',
+    visualReferences: '',
+    carrierPhone: '',
     latitude: null,
     longitude: null,
   })
@@ -137,6 +148,9 @@ watch(
         municipality: address.municipality ?? '',
         city: address.city ?? '',
         state: address.state ?? '',
+        label: address.label ?? '',
+        visualReferences: address.visualReferences ?? '',
+        carrierPhone: address.carrierPhone ?? '',
         latitude: address.latitude,
         longitude: address.longitude,
       })
@@ -147,6 +161,23 @@ watch(
   },
   { immediate: true },
 )
+
+type DeliveryNoteField = 'label' | 'visualReferences' | 'carrierPhone'
+const DELIVERY_NOTE_FIELDS: DeliveryNoteField[] = ['label', 'visualReferences', 'carrierPhone']
+
+/**
+ * D26 fields of the payload: a trimmed value when filled; when blank, `null` only to clear a value the
+ * saved address had (PATCH: absent = unchanged), otherwise omitted.
+ */
+function deliveryNotes(data: AddressFormValues): Partial<Record<DeliveryNoteField, string | null>> {
+  const notes: Partial<Record<DeliveryNoteField, string | null>> = {}
+  for (const field of DELIVERY_NOTE_FIELDS) {
+    const value = data[field].trim()
+    if (value) notes[field] = value
+    else if (props.address?.[field]?.trim()) notes[field] = null
+  }
+  return notes
+}
 
 function handleSubmit(event: FormSubmitEvent<AddressFormValues>) {
   if (props.loading) return
@@ -174,6 +205,7 @@ function handleSubmit(event: FormSubmitEvent<AddressFormValues>) {
     ...(event.data.municipality ? { municipality: event.data.municipality } : {}),
     ...(event.data.city ? { city: event.data.city } : {}),
     ...(event.data.state ? { state: event.data.state } : {}),
+    ...deliveryNotes(event.data),
     ...coordinates,
   }
   emit('save', payload)
@@ -251,6 +283,7 @@ function handleClose() {
               v-model="formState.zipCode"
               class="w-full"
               size="lg"
+              inputmode="numeric"
               placeholder="Ej: 03100"
               :disabled="loading"
             />
@@ -300,6 +333,38 @@ function handleClose() {
             />
           </UFormField>
         </div>
+
+        <UFormField label="Etiqueta" name="label" hint="Opcional">
+          <UInput
+            v-model="formState.label"
+            class="w-full"
+            size="lg"
+            placeholder="Ej: Casa, Trabajo"
+            :disabled="loading"
+          />
+        </UFormField>
+
+        <UFormField label="Referencias" name="visualReferences" hint="Opcional">
+          <UTextarea
+            v-model="formState.visualReferences"
+            class="w-full"
+            :rows="2"
+            placeholder="Ej: Portón verde, entre Juárez y Madero"
+            :disabled="loading"
+          />
+        </UFormField>
+
+        <UFormField label="Teléfono de quien recibe" name="carrierPhone" hint="Opcional">
+          <UInput
+            v-model="formState.carrierPhone"
+            class="w-full"
+            size="lg"
+            type="tel"
+            inputmode="tel"
+            placeholder="Ej: 55 1234 9901"
+            :disabled="loading"
+          />
+        </UFormField>
 
         <!-- Map pin (optional). NEVER gates address validation; the address
              is valid with or without coordinates (design §4.5 / REQ-AMP-005). -->

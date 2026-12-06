@@ -1,3 +1,4 @@
+import { normalizeApiError } from '@/core/shared/utils/error.utils'
 import { computed, ref } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import type { AxiosError } from 'axios'
@@ -126,7 +127,8 @@ export function useDebtPayment(saleId: string) {
 
       toast.add({
         title: 'No pudimos registrar el pago',
-        description: error.response?.data?.message ?? 'Reintenta en unos segundos.',
+        // §3.1: an English server message reaches the cashier in Spanish.
+        description: normalizeApiError(error, 'Reintenta en unos segundos.').message,
         color: 'error',
       })
     },

@@ -3,6 +3,8 @@ const paymentMethodLabels: Record<string, string> = {
   CARD_CREDIT: 'Tarjeta de crédito',
   CARD_DEBIT: 'Tarjeta de débito',
   TRANSFER: 'Transferencia',
+  VOUCHER: 'Vales',
+  OTHER: 'Otro',
   CREDIT: 'Crédito',
 }
 

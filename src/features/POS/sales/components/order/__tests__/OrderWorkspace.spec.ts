@@ -152,6 +152,37 @@ describe('OrderWorkspace — address and package', () => {
   })
 })
 
+// Handoff 48 §6 (ENVIOS-02): an own-route order without package data has no parcel (`source: 'NONE'`),
+// and a quote that skipped the carriers says why in «Tarifa».
+describe('OrderWorkspace — no parcel and carriers skipped (handoff 48 §6)', () => {
+  it('says there is no package for an own-route quote without package data', () => {
+    const quote = makeQuote({ package: { source: 'NONE', boxId: null, boxName: null, lengthCm: 0, widthCm: 0, heightCm: 0, weightGrams: 0 } })
+    const wrapper = mountWorkspace(carrierOrder({ quote }))
+    const pkg = wrapper.get('[data-testid="order-package"]')
+    expect(pkg.text()).toContain('Sin paquete (reparto propio)')
+    expect(pkg.text()).not.toContain('0 × 0 × 0')
+  })
+
+  it('shows why paquetería is not available in «Tarifa»', () => {
+    const message = 'Paquetería no disponible: ninguna caja configurada alcanza para estos productos. Usa «Reparto propio» o pide a un gerente «Cambiar paquete».'
+    const wrapper = mountWorkspace(carrierOrder({ carrierBlockedMessage: message, selectedOptionId: null, selectedOption: null }))
+    expect(wrapper.get('[data-testid="order-carrier-blocked"]').text()).toBe(message)
+  })
+
+  it('says it instead of the generic «no rates» line when no carrier was asked', () => {
+    const message = 'Paquetería no disponible para este pedido. Usa «Reparto propio».'
+    const quote = makeQuote({ options: [] })
+    const wrapper = mountWorkspace(carrierOrder({ quote, carrierBlockedMessage: message, selectedOptionId: null, selectedOption: null }))
+    expect(wrapper.text()).toContain(message)
+    expect(wrapper.text()).not.toContain('Ninguna paquetería ofreció tarifa para esta dirección.')
+  })
+
+  it('shows nothing extra while the carriers answered', () => {
+    const wrapper = mountWorkspace(carrierOrder())
+    expect(wrapper.find('[data-testid="order-carrier-blocked"]').exists()).toBe(false)
+  })
+})
+
 describe('OrderWorkspace — rate table', () => {
   it('lists every option with carrier, service, provider, ETA, pickup and price', () => {
     const wrapper = mountWorkspace(carrierOrder())
@@ -415,6 +446,31 @@ describe('OrderWorkspace — quote problems', () => {
     expect(problem.text()).toContain('Faltan medidas o peso')
     expect(problem.text()).toContain('Arena aglomerante 10 kg')
     expect(problem.text()).toContain('peso, largo')
+  })
+
+  // ENVIOS-02: own route blocked by missing packaging data — a manager captures the package right
+  // there with «Cambiar paquete» (the quote route takes the same package override for every method).
+  it('offers «Cambiar paquete» to a manager when the own-route quote lacks packaging data', async () => {
+    const wrapper = mountWorkspace(
+      makeOrder({
+        method: 'OWN_ROUTE',
+        fulfillment: { ...carrierFulfillment, deliveryMethod: 'OWN_ROUTE' as const },
+        quoteStatus: 'error',
+        quoteError: {
+          status: 422,
+          code: 'PACKAGING_DATA_MISSING',
+          details: { items: [{ productId: 'p2', variantId: null, name: 'Arena aglomerante 10 kg', missing: ['weight'] }] },
+          aborted: false,
+        },
+        quoteErrorMessage: 'Faltan datos de empaque',
+      }),
+      { canAdjustCharge: true },
+    )
+
+    await wrapper.get('[data-testid="order-quote-change-package"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="order-package"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Cambiar paquete')
   })
 
   it('SALE_HAS_NO_ITEMS and the 503 have their own message and Reintentar', async () => {

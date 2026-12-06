@@ -48,6 +48,7 @@ describe('useCatalogSettingsForm — hydration derives from priceContexts (REQ-6
       publicPriceListIds: ['pl_a', 'pl_b'],
       catalogDefaultPriceListId: 'pl_a',
       stockPresentationDefault: { mode: 'SYSTEM_STATUS', customQuantity: null },
+      whatsappNumber: '',
     })
     expect(form.pristine.value).toEqual(form.draft.value)
     expect(form.accepted.value?.priceContexts).toEqual(makeResponse().priceContexts)
@@ -114,21 +115,25 @@ describe('useCatalogSettingsForm — requestSave gates (REQ-7 / REQ-9 / REQ-10)'
     expect(form.confirmPublish()).toBe('save')
   })
 
-  it('descending edge saves without confirmation and the body is whitelisted', async () => {
+  // ADMIN-SISTEMA-11 (audit 2026-12-05): unpublishing hides the store from
+  // customers, so the descending edge asks too; the body stays whitelisted.
+  it('descending edge routes to confirm and the body is whitelisted', async () => {
     const { form } = makeForm(true)
     await nextTick()
     form.draft.value!.catalogPublished = false
-    expect(form.requestSave()).toBe('save')
+    expect(form.isUnpublishEdge.value).toBe(true)
+    expect(form.requestSave()).toBe('confirm')
+    expect(form.confirmPublish()).toBe('save')
     expect(form.buildSaveBody()).toEqual({ catalogPublished: false })
   })
 
-  it('atomic clear emits exactly the REQ-9 triple without confirmation', async () => {
+  it('atomic clear emits exactly the REQ-9 triple after the unpublish confirmation', async () => {
     const { form } = makeForm(true)
     await nextTick()
     form.draft.value!.publicPriceListIds = []
     form.draft.value!.catalogDefaultPriceListId = null
     form.draft.value!.catalogPublished = false
-    expect(form.requestSave()).toBe('save')
+    expect(form.requestSave()).toBe('confirm')
     expect(form.buildSaveBody()).toEqual({
       catalogPublished: false,
       publicPriceListIds: [],

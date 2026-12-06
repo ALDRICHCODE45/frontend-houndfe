@@ -287,6 +287,7 @@ describe('useDraftCustomerAssignment', () => {
       'SHIPPING_ADDRESS_REQUIRES_CUSTOMER',
       'SALE_NOT_DRAFT',
       'SALE_UPDATE_FORBIDDEN',
+      'CUSTOMER_ARCHIVED',
     ] as const
 
     for (const code of codes) {

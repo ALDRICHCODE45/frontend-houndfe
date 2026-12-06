@@ -1,7 +1,5 @@
 import type { RowAction } from '@/core/shared/components/RowActionsMenu.vue'
 
-type TenantRowActionKey = 'edit' | 'members' | 'deactivate'
-
 /**
  * Row actions for a tenant, in menu order: Editar, Gestionar miembros, then the
  * destructive Desactivar… last. Selecting an action emits its key; the view
@@ -22,4 +20,9 @@ export function buildTenantRowActions(options: {
       ? [{ key: 'deactivate', label: 'Desactivar…', icon: 'i-lucide-power', destructive: true }]
       : []),
   ]
+}
+
+/** What deactivating a branch does, verified against the backend (ADMIN-SISTEMA-15). */
+export function tenantDeactivateDescription(name: string): string {
+  return `Su personal ya no podrá elegir «${name}» al iniciar sesión y su tienda en línea dejará de verse. Las ventas, la caja y el inventario se conservan; puedes reactivarla desde «Editar».`
 }

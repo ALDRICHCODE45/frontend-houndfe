@@ -89,3 +89,23 @@ describe('ProductQuickCreateModal', () => {
     wrapper.unmount()
   })
 })
+
+// PRODUCTOS-20: the name already exists — say which one and offer to pick it instead.
+describe('ProductQuickCreateModal — existing name', () => {
+  it('offers «Usar «Kong»» next to the error and emits the choice', async () => {
+    const used: boolean[] = []
+    mountModal({ error: 'Ya existe la marca «Kong».', existingName: 'Kong', onUseExisting: () => used.push(true) })
+    await tick()
+    const button = [...document.querySelectorAll('button')].find((el) => el.textContent?.trim() === 'Usar «Kong»')
+    expect(button).toBeTruthy()
+    button!.click()
+    await tick()
+    expect(used).toEqual([true])
+  })
+
+  it('offers nothing without an existing name', async () => {
+    mountModal({ error: 'No pudimos guardar.' })
+    await tick()
+    expect([...document.querySelectorAll('button')].some((el) => el.textContent?.trim().startsWith('Usar'))).toBe(false)
+  })
+})

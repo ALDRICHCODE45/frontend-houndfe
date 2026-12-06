@@ -3,8 +3,9 @@ import { computed, ref } from 'vue'
 import type { PublicBranchDto } from '../interfaces/catalog.types'
 
 /**
- * Branch without a published catalog (artboard 05). The unpublished branch is not in the
- * public list, so its name is unknown and never invented; the published ones are
+ * Branch without a published catalog (artboard 05). An unknown slug and an unpublished branch look
+ * the same to the public API, so the copy covers both and never promises a catalog «soon»
+ * (CHATBOT-CATALOGO-18). The branch is not in the public list, so its name is never invented; the published ones are
  * selectable rows (no checkboxes) and one button opens the chosen catalog.
  */
 const props = defineProps<{ branches: PublicBranchDto[] }>()
@@ -20,8 +21,11 @@ const chosen = computed(
 <template>
   <section class="catalog-listing-state" data-testid="catalog-branch-unavailable" role="status">
     <span class="catalog-listing-state-icon"><UIcon name="i-lucide-store" class="size-5" aria-hidden="true" /></span>
-    <h3>Esta sucursal aún no publica su catálogo</h3>
-    <p>Puedes ver el catálogo de otra sucursal.</p>
+    <h3>No encontramos el catálogo de esta sucursal</h3>
+    <p>
+      Revisa el enlace: quizá esté mal escrito o esa sucursal no tenga catálogo en línea. Puedes ver
+      el catálogo de otra sucursal.
+    </p>
     <div class="catalog-branch-picks" role="group" aria-label="Sucursales">
       <button
         v-for="branch in branches"

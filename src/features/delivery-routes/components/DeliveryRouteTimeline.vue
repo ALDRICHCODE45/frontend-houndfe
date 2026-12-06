@@ -8,13 +8,17 @@
  * design §4.4: payloads/colors differ, no COMMENT edit/delete affordance.
  *
  * Five event types (backend §4):
- *   1. ROUTE_CREATED    — actor is ALWAYS null (creator not persisted).
- *                         The row renders NO actor line.
- *   2. ROUTE_STARTED    — actor (driver) optional; render the name when present.
+ *   1. ROUTE_CREATED    — actor: the user who created the route.
+ *   2. ROUTE_STARTED    — actor: the user who started it.
  *   3. STOP_CHECKED_IN  — has `stopId` + `sortOrder`; renders the position as
  *                         `"Parada {sortOrder + 1}"` (1-based human-facing).
  *   4. ROUTE_COMPLETED  — actor optional.
  *   5. ROUTE_CANCELLED  — actor optional.
+ *   6. STOP_SKIPPED     — handoff 48 §4 (D25): «Parada no entregada» + position + reason.
+ *
+ * Handoff 58 (ENVIOS-06): `actor` is the logged-in user who PERFORMED the event; every row reads
+ * «por <nombre>». It is `null` for history recorded before the backend stored it (or a deleted
+ * user): the row reads «por —», never the route's assigned driver.
  *
  * Surface:
  *   - Each row carries a stable `data-testid="timeline-row-<event>-<stopId?>"`
@@ -85,28 +89,35 @@ interface TimelineRowViewModel {
   timestamp: string
   /** Optional stop position for STOP_CHECKED_IN. */
   stopPosition?: string
-  /** Optional actor name (when the event's actor is non-null). */
-  actorName?: string | null
+  /** «por <nombre>», or «por —» when the event's actor is null. */
+  actorLabel: string
+  /** STOP_SKIPPED: «Motivo: …». */
+  reason?: string | null
   /** Optional stop status label (used for STOP_CHECKED_IN icon hint). */
   stopStatus?: DeliveryRouteStopStatus
 }
 
 function buildRow(event: DeliveryRouteTimelineEvent): TimelineRowViewModel {
-  const base = { at: event.at, timestamp: formatTimelineTimestamp(event.at) }
+  const base = {
+    at: event.at,
+    timestamp: formatTimelineTimestamp(event.at),
+    actorLabel: DELIVERY_ROUTE_COPY.timeline.actorLabel.replace(
+      '{name}',
+      event.actor?.name?.trim() || DELIVERY_ROUTE_COPY.timeline.unknownActor,
+    ),
+  }
   switch (event.type) {
     case 'ROUTE_CREATED':
       return {
         testId: 'timeline-row-ROUTE_CREATED',
         label: DELIVERY_ROUTE_COPY.timeline.routeCreated,
         ...base,
-        // actor is ALWAYS null — no actor line renders (design §4.4).
       }
     case 'ROUTE_STARTED':
       return {
         testId: 'timeline-row-ROUTE_STARTED',
         label: DELIVERY_ROUTE_COPY.timeline.routeStarted,
         ...base,
-        actorName: event.actor?.name ?? null,
       }
     case 'STOP_CHECKED_IN':
       return {
@@ -115,21 +126,28 @@ function buildRow(event: DeliveryRouteTimelineEvent): TimelineRowViewModel {
         ...base,
         // 1-based human-facing position (sortOrder is 0-based in the DTO).
         stopPosition: `Parada ${event.sortOrder + 1}`,
-        actorName: event.actor?.name ?? null,
+      }
+    case 'STOP_SKIPPED':
+      return {
+        testId: `timeline-row-STOP_SKIPPED-${event.stopId}`,
+        label: DELIVERY_ROUTE_COPY.timeline.stopSkipped,
+        ...base,
+        stopPosition: `Parada ${event.sortOrder + 1}`,
+        reason: event.reason?.trim()
+          ? DELIVERY_ROUTE_COPY.timeline.reasonLabel.replace('{reason}', event.reason.trim())
+          : null,
       }
     case 'ROUTE_COMPLETED':
       return {
         testId: 'timeline-row-ROUTE_COMPLETED',
         label: DELIVERY_ROUTE_COPY.timeline.routeCompleted,
         ...base,
-        actorName: event.actor?.name ?? null,
       }
     case 'ROUTE_CANCELLED':
       return {
         testId: 'timeline-row-ROUTE_CANCELLED',
         label: DELIVERY_ROUTE_COPY.timeline.routeCancelled,
         ...base,
-        actorName: event.actor?.name ?? null,
       }
   }
 }
@@ -173,12 +191,13 @@ const rows = computed<TimelineRowViewModel[]>(() =>
           {{ row.stopPosition }}
         </span>
         <span
-          v-if="row.actorName"
-          class="text-xs text-muted"
-          data-testid="timeline-row-actor"
+          v-if="row.reason"
+          class="text-xs text-muted break-words"
+          data-testid="timeline-row-reason"
         >
-          {{ row.actorName }}
+          {{ row.reason }}
         </span>
+        <span class="text-xs text-muted" data-testid="timeline-row-actor">{{ row.actorLabel }}</span>
       </li>
     </ol>
 

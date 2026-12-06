@@ -117,7 +117,7 @@ describe('BackorderDetailView — content (S3, S4)', () => {
     expect(wrapper.find('h1').text()).toBe('BO-000012')
     expect(t).toContain('Apartado')
     expect(t).toContain('Rosa Elena Díaz')
-    expect(t).toContain('+525512345678')
+    expect(t).toContain('+52 55 1234 5678')
     expect(t).toContain('Croquetas Adulto Raza Grande 18 kg')
     expect(t).toMatch(/Cantidad\s*2/)
     expect(t).toContain('$1,099.00')
@@ -178,6 +178,33 @@ describe('BackorderDetailView — content (S3, S4)', () => {
     expect(entry.text()).toMatch(/21 nov/)
     expect(entry.text()).toContain('7 días desde que se agendó')
     expect(entry.find('[data-testid="backorder-eta-overdue"]').text()).toBe('Atrasado')
+  })
+
+  // D20 / COT-26: the order itself says its estimated arrival passed and what to do.
+  it('a waiting order past its estimated arrival says «Llegada vencida» and that the customer still waits (D20)', async () => {
+    detail.backorder.value = makeWaitingBackorder({ estimatedAt: '2020-11-22T15:38:00-06:00', etaOverdue: false })
+    const { wrapper } = await mountDetail()
+    expect(wrapper.find('[data-testid="backorder-eta-overdue"]').text()).toBe('Llegada vencida')
+    expect(wrapper.find('[data-testid="backorder-eta-notice"]').text()).toMatch(
+      /^La llegada estimada pasó hace \d+ días y el cliente sigue esperando\.$/,
+    )
+  })
+
+  it('the notice says how many days ago the arrival passed, from the API (D20)', async () => {
+    detail.backorder.value = makeWaitingBackorder({
+      estimatedAt: '2099-11-22T15:38:00-06:00', etaOverdue: false, arrivalOverdue: true, arrivalOverdueDays: 3,
+    })
+    const { wrapper } = await mountDetail()
+    expect(wrapper.find('[data-testid="backorder-eta-overdue"]').text()).toBe('Llegada vencida')
+    expect(wrapper.find('[data-testid="backorder-eta-notice"]').text()).toBe(
+      'La llegada estimada pasó hace 3 días y el cliente sigue esperando.',
+    )
+  })
+
+  it('a waiting order still in time shows no arrival notice (D20)', async () => {
+    detail.backorder.value = makeWaitingBackorder({ estimatedAt: '2099-11-22T15:38:00-06:00', etaOverdue: false })
+    const { wrapper } = await mountDetail()
+    expect(wrapper.find('[data-testid="backorder-eta-notice"]').exists()).toBe(false)
   })
 
   it('without a phone the customer shows no phone row', async () => {

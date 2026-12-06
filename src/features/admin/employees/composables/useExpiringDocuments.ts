@@ -109,9 +109,10 @@ export function computeExpiringDocumentRow(
     employeeId: doc.employeeId,
     fileId: doc.fileId,
     title,
-    categoryLabel: `${categoryDisplayLabel} (${doc.category})`,
+    categoryLabel: categoryDisplayLabel,
     expiresAt: doc.expiresAt,
-    expiresAtLabel: formatTimeOffDate(doc.expiresAt ?? ''),
+    // AUTH-RRHH-26: an expiry date always carries its year.
+    expiresAtLabel: formatTimeOffDate(doc.expiresAt ?? '', now, { year: 'always' }),
     daysRemaining,
     daysRemainingLabel: formatDaysRemaining(daysRemaining),
     category: doc.category,

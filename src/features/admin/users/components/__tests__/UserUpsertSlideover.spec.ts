@@ -52,6 +52,34 @@ vi.mock('@/features/auth/stores/useAuthStore', () => ({
 import UserUpsertSlideover from '../UserUpsertSlideover.vue'
 
 describe('UserUpsertSlideover', () => {
+  // ADMIN-SISTEMA-01 (handoff 51 §4): a 409 on «Crear usuario» is shown on the email field.
+  describe('create mode — email already exists', () => {
+    // The body slot is not rendered by shallowMount: read the value bound to the field's `error`.
+    const emailFieldError = (wrapper: ReturnType<typeof shallowMount>) =>
+      (wrapper.vm as unknown as { visibleEmailError: string | undefined }).visibleEmailError
+
+    it('shows the server email error on the email field', async () => {
+      const wrapper = shallowMount(UserUpsertSlideover, { props: { mode: 'create', open: true } })
+      const vm = wrapper.vm as unknown as FormVm
+      vm.createState.email = 'taken@test.com'
+      await wrapper.setProps({ emailError: 'Ya existe un usuario con ese correo' })
+
+      expect(emailFieldError(wrapper)).toBe('Ya existe un usuario con ese correo')
+    })
+
+    it('drops the error once the email is edited', async () => {
+      const wrapper = shallowMount(UserUpsertSlideover, { props: { mode: 'create', open: true } })
+      const vm = wrapper.vm as unknown as FormVm
+      vm.createState.email = 'taken@test.com'
+      await wrapper.setProps({ emailError: 'Ya existe un usuario con ese correo' })
+
+      vm.createState.email = 'otra@test.com'
+      await wrapper.vm.$nextTick()
+
+      expect(emailFieldError(wrapper)).toBeUndefined()
+    })
+  })
+
   describe('create mode', () => {
     it('wires useAdminRolesQuery with the current tenant id', () => {
       shallowMount(UserUpsertSlideover, {

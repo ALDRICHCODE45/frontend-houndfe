@@ -40,6 +40,8 @@ const props = withDefaults(
     placeholder?: string
     error?: string
     id?: string
+    /** PRODUCTOS-23: the description the product already brings (`satKeyDescription`); no lookup for that key. */
+    knownDescription?: { key: string; description: string } | null
   }>(),
   {
     modelValue: '',
@@ -47,6 +49,7 @@ const props = withDefaults(
     placeholder: 'Buscar clave SAT...',
     error: '',
     id: undefined,
+    knownDescription: null,
   },
 )
 
@@ -74,7 +77,11 @@ onClickOutside(containerRef, () => {
 const search = useSatKeySearch(() => searchInput.value)
 const { items, total, limit, isFetching, isLoading } = search
 
-const lookup = useSatKeyLookup(() => props.modelValue)
+// GET /sat-keys/:key needs read:SatKey; the product's own description spares it (handoff 50 §5).
+const known = computed(() =>
+  props.knownDescription && props.knownDescription.key === props.modelValue.trim() ? props.knownDescription : null,
+)
+const lookup = useSatKeyLookup(() => (known.value ? '' : props.modelValue))
 
 // ── Derived data ─────────────────────────────────────────────────────────────
 
@@ -82,7 +89,7 @@ const lookup = useSatKeyLookup(() => props.modelValue)
 const currentOption = computed<SatKeyOption | null>(() => {
   const key = props.modelValue
   if (!key) return null
-  const hydrated = lookup.satKey.value
+  const hydrated = known.value ?? lookup.satKey.value
   if (hydrated) {
     return { value: hydrated.key, label: formatSatKeyLabel(hydrated.key, hydrated.description) }
   }

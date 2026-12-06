@@ -189,7 +189,47 @@ describe('PaymentMethodUpsertSlideover (sdd custom-payment-methods S3B, REQ-PM-0
       expect(html).toContain('Link')
     })
 
-    it('exposes the category selector with exactly 4 options (REQ-PM-008 — no credit)', () => {
+    it('offers «Vales» and «Otro» as categories (D31)', () => {
+      const wrapper = mountSlideover({ mode: 'create', open: true })
+      const options = wrapper.findAll('option').map((option) => [option.attributes('value'), option.text()])
+      expect(options).toEqual([
+        ['cash', 'Efectivo'],
+        ['card_credit', 'Tarjeta de crédito'],
+        ['card_debit', 'Tarjeta de débito'],
+        ['transfer', 'Transferencia'],
+        ['voucher', 'Vales'],
+        ['other', 'Otro'],
+      ])
+    })
+
+    it('emits voucher when «Vales» is picked on create (D31)', async () => {
+      const wrapper = mountSlideover({ mode: 'create', open: true })
+      await wrapper.find('input').setValue('Vales Edenred')
+      await wrapper.find('select').setValue('voucher')
+      await wrapper.find('form').trigger('submit')
+      const payload = wrapper.emitted('create')![0]![0] as CreatePaymentMethodFormValues
+      expect(payload).toMatchObject({ name: 'Vales Edenred', category: 'voucher' })
+    })
+
+    it('prefills an «Otro» method on edit (D31)', () => {
+      const wrapper = mountSlideover({
+        mode: 'edit',
+        open: true,
+        paymentMethod: {
+          id: 'pm-9',
+          tenantId: 'tenant-1',
+          name: 'Monedero',
+          category: 'other',
+          subtitle: null,
+          isActive: true,
+          createdAt: '2024-01-15T00:00:00.000Z',
+          updatedAt: '2024-05-15T00:00:00.000Z',
+        },
+      })
+      expect((wrapper.find('select').element as HTMLSelectElement).value).toBe('other')
+    })
+
+    it('exposes the category selector without credit (REQ-PM-008 — no credit)', () => {
       const wrapper = mountSlideover({
         mode: 'edit',
         open: true,

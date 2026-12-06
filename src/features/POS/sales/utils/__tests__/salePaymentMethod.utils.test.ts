@@ -16,7 +16,12 @@ describe('salePaymentMethod.utils', () => {
     expect(formatPaymentMethod('CREDIT')).toBe('Crédito')
   })
 
+  it('D31: formats VOUCHER as «Vales» and OTHER as «Otro»', () => {
+    expect(formatPaymentMethod('VOUCHER')).toBe('Vales')
+    expect(formatPaymentMethod('OTHER')).toBe('Otro')
+  })
+
   it('returns original value for unknown methods', () => {
-    expect(formatPaymentMethod('OTHER')).toBe('OTHER')
+    expect(formatPaymentMethod('GIFT_CARD')).toBe('GIFT_CARD')
   })
 })

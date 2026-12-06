@@ -248,6 +248,20 @@ describe('DeliveryRouteUpsertSlideover — create mode (REQ-DRM-003..006)', () =
   })
 })
 
+// Audit ENVIOS-12: an empty «Crear ruta» showed each message twice and «Invalid uuid» under Repartidor.
+describe('DeliveryRouteUpsertSlideover — one Spanish message per field (ENVIOS-12)', () => {
+  it('an empty create shows «Selecciona al menos una venta» and «Selecciona un repartidor» once each, never «Invalid uuid»', async () => {
+    const wrapper = mountSlideover({ mode: 'create' })
+    await flushPromises()
+    await wrapper.find('form#create-delivery-route-form').trigger('submit')
+    await flushPromises()
+    const text = wrapper.text()
+    expect(text.match(/Selecciona al menos una venta/g)).toHaveLength(1)
+    expect(text.match(/Selecciona un repartidor/g)).toHaveLength(1)
+    expect(text).not.toMatch(/invalid/i)
+  })
+})
+
 describe('DeliveryRouteUpsertSlideover — clean field errors are undefined (not empty string)', () => {
   it('starts with all field errors absent/undefined on first render', async () => {
     const wrapper = mountSlideover({ mode: 'create' })

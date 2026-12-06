@@ -27,6 +27,8 @@ import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import { quotationQueryKeys } from '@/core/shared/constants/query-keys'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
+import { isApprovalFlowError } from '@/features/POS/sales/components/approval/managerApproval'
+import type { ManualPriceApprovalFields } from '@/features/POS/sales/interfaces/approval.types'
 import { quotationApi } from '../api/quotation.api'
 import type {
   CancelReason,
@@ -96,6 +98,10 @@ function userMessageForError(error: unknown): string {
   if (status === 422 && innerCode === 'QUOTATION_CUSTOMER_HAS_NO_EMAIL') {
     return 'El cliente no tiene email'
   }
+  // PRODUCTOS-08 (handoff 58): a new line for an archived product.
+  if (status === 422 && innerCode === 'PRODUCT_ARCHIVED') {
+    return 'Este producto está archivado y ya no se puede vender.'
+  }
   if (message.toLowerCase().includes('invalid quantity')) {
     return 'La cantidad debe ser al menos 1'
   }
@@ -143,8 +149,15 @@ export function useQuotationDraft(
     const detailKey = quotationQueryKeys.detail(tenantId.value, updated.id)
     const listKeyPart = listKey.value
 
+    // COT-05 (handoff 56 §4): every route, /send included, answers the full
+    // quotation, which replaces the cache as-is. An API older than handoff 56
+    // answers /send PARTIALLY (`{ id, status, effectiveStatus, sentTo }`, no
+    // `items`): merge that over the cache so items, totals and dates survive.
+    const previous = queryClient.getQueryData<QuotationResponseDto>(detailKey)
+    const merged = previous && !Array.isArray(updated.items) ? { ...previous, ...updated } : updated
+
     // 1. Write the optimistic cache so the UI snaps immediately if the key matches.
-    queryClient.setQueryData(detailKey, updated)
+    queryClient.setQueryData(detailKey, merged)
 
     // 2. Update every cached list page.
     queryClient.setQueriesData<PaginatedQuotations>(
@@ -162,7 +175,7 @@ export function useQuotationDraft(
         return {
           ...page,
           data: page.data.map((quotation) =>
-            quotation.id === updated.id ? updated : quotation,
+            quotation.id === updated.id ? { ...quotation, ...updated } : quotation,
           ),
         }
       },
@@ -214,10 +227,12 @@ export function useQuotationDraft(
   const overridePriceMutation = useMutation<
     QuotationResponseDto,
     Error,
-    { itemId: string; unitPriceCents: number }
+    { itemId: string; unitPriceCents: number; approvalFields?: ManualPriceApprovalFields }
   >({
-    mutationFn: ({ itemId, unitPriceCents }) =>
-      quotationApi.overridePrice(id.value, itemId, unitPriceCents),
+    mutationFn: ({ itemId, unitPriceCents, approvalFields }) =>
+      approvalFields
+        ? quotationApi.overridePrice(id.value, itemId, unitPriceCents, approvalFields)
+        : quotationApi.overridePrice(id.value, itemId, unitPriceCents),
     onSuccess: (updated) => updateCaches(updated),
   })
 
@@ -354,12 +369,21 @@ export function useQuotationDraft(
     }
   }
 
-  async function overridePrice(itemId: string, unitPriceCents: number): Promise<QuotationResponseDto> {
+  /**
+   * D17 (handoff 56 §9): a cut beyond the sucursal threshold rejects with 422 APPROVAL_REQUIRED and
+   * the caller opens the manager step, which re-sends with `approvalFields` (`reason` + `approval`).
+   * Approval errors are explained by that step, so they are re-thrown without a toast.
+   */
+  async function overridePrice(
+    itemId: string,
+    unitPriceCents: number,
+    approvalFields?: ManualPriceApprovalFields,
+  ): Promise<QuotationResponseDto> {
     assertValidPrice(unitPriceCents)
     try {
-      return await overridePriceMutation.mutateAsync({ itemId, unitPriceCents })
+      return await overridePriceMutation.mutateAsync({ itemId, unitPriceCents, approvalFields })
     } catch (error) {
-      toastError(toast, userMessageForError(error), error)
+      if (!isApprovalFlowError(error)) toastError(toast, userMessageForError(error), error)
       throw error
     }
   }
@@ -432,7 +456,9 @@ export function useQuotationDraft(
       toast.add({
         title: 'Cotización enviada',
         description: email
-          ? 'Se envió el PDF al cliente'
+          ? updated.sentTo
+            ? `Enviada a ${updated.sentTo}`
+            : 'Se envió el PDF al cliente'
           : 'Marcada como enviada',
         color: 'success',
       })

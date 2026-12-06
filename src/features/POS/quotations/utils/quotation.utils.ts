@@ -5,9 +5,11 @@
  * importable from any layer (composables, views, badge components).
  */
 
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import type {
   IvaBreakdownLine,
   IvaClassification,
+  PromotionNotice,
   QuotationResponseDto,
   QuotationStatus,
 } from '../interfaces/quotation.types'
@@ -29,6 +31,22 @@ import {
 export function isExpired(quotation: Pick<QuotationResponseDto, 'expiresAt'>): boolean {
   if (!quotation.expiresAt) return false
   return new Date(quotation.expiresAt).getTime() < Date.now()
+}
+
+/**
+ * COT-03: the status a person must see. The API applies the lazy expiry in
+ * `effectiveStatus` on read (a DRAFT past `expiresAt` reads EXPIRED too), and a
+ * cached DRAFT or SENT whose `expiresAt` has passed since is expired as well.
+ * Converted and cancelled quotations never expire. Never use the persisted
+ * `status` for labels or for what can be edited or sent.
+ */
+export function quotationDisplayStatus(
+  quotation: Pick<QuotationResponseDto, 'status' | 'expiresAt'> &
+    Partial<Pick<QuotationResponseDto, 'effectiveStatus'>>,
+): QuotationStatus {
+  const status = quotation.effectiveStatus ?? quotation.status
+  if ((status === 'DRAFT' || status === 'SENT') && isExpired(quotation)) return 'EXPIRED'
+  return status
 }
 
 /** Map a status to its badge tone. */
@@ -175,4 +193,64 @@ export function quotationPdfFileName(quotation: QuotationIdentity): string {
 export function quotationCreatedTitle(quotation: QuotationIdentity): string {
   const folio = quotationFolioOrNull(quotation)
   return folio ? `Cotización ${folio} creada` : 'Cotización creada'
+}
+
+/**
+ * D18 (handoff 56 §12.2): a promotion applied to the units left only, in the seller's words.
+ * Units: `appliedUnits`, else `remainingUnits`.
+ */
+function partialNoticeMessage(name: string, notice: PromotionNotice): string {
+  const units = [notice.appliedUnits, notice.remainingUnits].find(
+    (value): value is number => typeof value === 'number' && Number.isInteger(value) && value > 0,
+  )
+  if (units === undefined) return `La promoción ${name} solo alcanzó para una parte de las unidades`
+  return `La promoción ${name} solo alcanzó para ${units === 1 ? '1 unidad' : `${units} unidades`}`
+}
+
+/** Whether a notice is the D18 partial application (the promotion IS in the totals, capped). */
+export function isPartialPromotionNotice(notice: PromotionNotice): boolean {
+  return notice.code === 'PROMOTION_CAPACITY_PARTIAL'
+}
+
+/**
+ * The plain-words notice of a promotion notice (handoff 56 §8 / §12.2):
+ *   - PARTIAL (D18): applied up to its capacity — «La promoción «X» solo alcanzó para N unidades».
+ *   - INSUFFICIENT: nothing left, left out of the totals and the PDF.
+ *   - NOT_QUOTABLE: no longer emitted since D16 (quotations apply every promotion like the POS);
+ *     an old payload still reads harmlessly.
+ */
+export function promotionNoticeMessage(notice: PromotionNotice): string {
+  const name = `«${notice.title}»`
+  if (notice.code === 'PROMOTION_CAPACITY_PARTIAL') return partialNoticeMessage(name, notice)
+  if (notice.code === 'PROMOTION_CAPACITY_INSUFFICIENT') {
+    const left = notice.remainingUnits
+    if (typeof left === 'number' && left > 0) {
+      const units = left === 1 ? 'le queda 1 unidad' : `le quedan ${left} unidades`
+      return `${name} no se aplicó: solo ${units} y esta cotización pide más.`
+    }
+    return `${name} no se aplicó: ya no le alcanzan las unidades para esta cotización.`
+  }
+  const saving =
+    typeof notice.discountCents === 'number' && notice.discountCents > 0
+      ? ` (−${formatCentsMXN(notice.discountCents)})`
+      : ''
+  return `En mostrador también aplica ${name}${saving}; no se refleja en esta cotización ni en su PDF.`
+}
+
+/** What a promotion without a usable name reads as (never its internal id). */
+const PROMOTION_FALLBACK_TITLE = 'Promoción'
+
+/**
+ * COT-06 (handoff 56 §5): the name of an applied promotion. The API now sends the promotion name;
+ * an older payload (or a deleted promotion) sent its id, then the active-promotions lookup is used.
+ * The internal id is never shown.
+ */
+export function appliedPromotionTitle(
+  promotionId: string,
+  apiTitle: string | null | undefined,
+  lookupTitle: string | null | undefined,
+): string {
+  const fromApi = apiTitle?.trim()
+  if (fromApi && fromApi !== promotionId) return fromApi
+  return lookupTitle?.trim() || PROMOTION_FALLBACK_TITLE
 }

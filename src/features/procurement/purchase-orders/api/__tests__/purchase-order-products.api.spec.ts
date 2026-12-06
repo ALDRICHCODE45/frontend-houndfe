@@ -17,4 +17,9 @@ describe('purchase order product adapter', () => {
     expect(await purchaseOrderProductsApi.variants('p/a', signal)).toEqual([{ id: 'v', name: 'Grande' }, { id: 'w', name: 'Chico' }])
     expect(http.get).toHaveBeenCalledExactlyOnceWith('/products/p%2Fa/variants', { signal })
   })
+  // D30 / COMPRAS-22: the cost proposal comes from GET /procurement/purchase-orders/current-cost, not from the catalog rows.
+  it('carries no cost of its own from the catalog rows', async () => {
+    vi.mocked(http.get).mockResolvedValue({ data: [{ id: 'p', name: 'A', type: 'PRODUCT', unit: 'UNIDAD', hasVariants: false, useStock: true, purchaseCost: { mode: 'NET', netCents: 7200 } }] })
+    expect((await purchaseOrderProductsApi.list({ search: '', page: 1, limit: 25 }))[0]).not.toHaveProperty('currentCost')
+  })
 })

@@ -106,7 +106,8 @@ describe('QuotationExpiryPicker — DRAFT (editable)', () => {
 
     const emitted = wrapper.emitted('update:expiresAt')
     expect(emitted).toBeDefined()
-    expect(emitted![0]![0]).toBe('2026-12-25T00:00:00.000Z')
+    // COT-04: the end of 25 dic in America/Mexico_City (23:59:59.999 local).
+    expect(emitted![0]![0]).toBe('2026-12-26T05:59:59.999Z')
   })
 
   it('emits null when DateFieldPopover emits null', async () => {
@@ -205,7 +206,7 @@ describe('QuotationExpiryPicker — shortcut chips (T-UI-17/18/19 / REQ-UI-006)'
       // Anchor at midnight UTC of the same day so the result matches
       // exactly (the chips normalize to T00:00:00.000Z like the picker).
       const value = emitted![0]![0] as string
-      expect(new Date(value).toISOString()).toBe('2026-08-08T00:00:00.000Z')
+      expect(new Date(value).toISOString()).toBe('2026-08-09T05:59:59.999Z')
     } finally {
       vi.useRealTimers()
     }
@@ -218,7 +219,7 @@ describe('QuotationExpiryPicker — shortcut chips (T-UI-17/18/19 / REQ-UI-006)'
       const wrapper = mountPicker({ expiresAt: null, readonly: false })
       await wrapper.get('[data-testid="expiry-chip-15"]').trigger('click')
       const value = wrapper.emitted('update:expiresAt')![0]![0] as string
-      expect(new Date(value).toISOString()).toBe('2026-08-16T00:00:00.000Z')
+      expect(new Date(value).toISOString()).toBe('2026-08-17T05:59:59.999Z')
     } finally {
       vi.useRealTimers()
     }
@@ -231,7 +232,7 @@ describe('QuotationExpiryPicker — shortcut chips (T-UI-17/18/19 / REQ-UI-006)'
       const wrapper = mountPicker({ expiresAt: null, readonly: false })
       await wrapper.get('[data-testid="expiry-chip-30"]').trigger('click')
       const value = wrapper.emitted('update:expiresAt')![0]![0] as string
-      expect(new Date(value).toISOString()).toBe('2026-08-31T00:00:00.000Z')
+      expect(new Date(value).toISOString()).toBe('2026-09-01T05:59:59.999Z')
     } finally {
       vi.useRealTimers()
     }
@@ -252,7 +253,7 @@ describe('QuotationExpiryPicker — shortcut chips (T-UI-17/18/19 / REQ-UI-006)'
     vi.setSystemTime(new Date('2026-08-01T12:00:00.000Z'))
     try {
       const wrapper = mountPicker({
-        expiresAt: '2026-08-16T00:00:00.000Z',
+        expiresAt: '2026-08-17T05:59:59.999Z',
         readonly: false,
       })
       expect(wrapper.get('[data-testid="expiry-chip-15"]').attributes('data-active')).toBe('true')
@@ -333,9 +334,42 @@ describe('QuotationExpiryPicker — optional portalClass forwarding', () => {
     })
 
     await wrapper.get('[data-testid="expiry-date-field"]').trigger('click')
-    expect(wrapper.emitted('update:expiresAt')![0]![0]).toBe('2026-12-25T00:00:00.000Z')
+    expect(wrapper.emitted('update:expiresAt')![0]![0]).toBe('2026-12-26T05:59:59.999Z')
 
     await wrapper.get('[data-testid="expiry-clear-button"]').trigger('click')
     expect(wrapper.emitted('update:expiresAt')![1]![0]).toBeNull()
+  })
+})
+
+// ── COT-04: business-day end in America/Mexico_City ─────────────────────────
+describe('QuotationExpiryPicker — Mexico City business day (COT-04)', () => {
+  it('«15 días» counts from today in Mexico City, not from the UTC day', async () => {
+    vi.useFakeTimers()
+    // 5 dic 21:00 in Mexico City is already 6 dic in UTC.
+    vi.setSystemTime(new Date('2026-12-06T03:00:00.000Z'))
+    try {
+      const wrapper = mountPicker({ expiresAt: null, readonly: false })
+      await wrapper.get('[data-testid="expiry-chip-15"]').trigger('click')
+      // 20 dic 23:59:59.999 local.
+      expect(wrapper.emitted('update:expiresAt')![0]![0]).toBe('2026-12-21T05:59:59.999Z')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows the stored end-of-day as its Mexico City day in the date field', () => {
+    const wrapper = mountPicker({ expiresAt: '2026-12-21T05:59:59.999Z', readonly: false })
+    expect(wrapper.findComponent(DateFieldPopoverStub).props('modelValue')).toBe('2026-12-20')
+  })
+
+  it('reads the stored end-of-day as its Mexico City day when read-only', () => {
+    const wrapper = mountPicker({ expiresAt: '2026-12-21T05:59:59.999Z', readonly: true })
+    expect(wrapper.get('[data-testid="expiry-display"]').text()).toBe('20 de diciembre de 2026')
+  })
+
+  it('an old midnight-UTC expiry shows the day it really ends in Mexico City', () => {
+    // 20 dic 00:00Z is 19 dic 18:00 local: the quotation ends on 19 dic.
+    const wrapper = mountPicker({ expiresAt: '2026-12-20T00:00:00.000Z', readonly: true })
+    expect(wrapper.get('[data-testid="expiry-display"]').text()).toBe('19 de diciembre de 2026')
   })
 })

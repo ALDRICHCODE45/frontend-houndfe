@@ -74,9 +74,31 @@ export interface QuotationItemResponseDto {
   priceSource: PriceSource
   discountType: DiscountType
   discountValue: number | null
+  /** Discount of ONE unit (handoff 56 §5). The whole-line saving is `lineDiscountCents`. */
   discountAmountCents: number
+  /** Handoff 56 §5: the promotion's name (a deleted promotion keeps its id). */
   discountTitle: string | null
   promotionId: string | null
+  /** Handoff 56 §5: `discountAmountCents × quantity`. Optional: older payloads lack it. */
+  lineDiscountCents?: number
+  /** Handoff 56 §5: `unitPriceCents + discountAmountCents` (price before the discount). */
+  grossUnitPriceCents?: number
+  /**
+   * Handoff 56 §12.1: NET line amount (a reward line: `unitPriceCents × quantity − saving`). Always
+   * prefer it for the line total. Optional: older payloads lack it.
+   */
+  subtotalCents?: number
+  /**
+   * D16 / D18 (handoff 56 §12): set on a reward line. Then `unitPriceCents` is the FULL unit price and
+   * `discountAmountCents` / `lineDiscountCents` the WHOLE-line saving. `null` on plain / per-unit lines.
+   */
+  rewardKind?: QuotationRewardKind | null
+  /** 50 = half, 100 = free; null for a FIXED capped discount. */
+  rewardDiscountPercent?: number | null
+  /** Units that got the saving. */
+  rewardUnitCount?: number | null
+  /** D18: units left at full price by the capacity. */
+  cappedUnits?: number | null
   /** Kept for test backward-compat; backend doesn't return this. */
   manuallyAdjusted?: boolean
   /** Kept for test backward-compat; backend doesn't return this. */
@@ -87,12 +109,52 @@ export interface QuotationItemResponseDto {
 
 // ─── Promotions ───────────────────────────────────────────────────────────────
 
+/** Handoff 56 §12.1 (D16 / D18): the reward family of a quotation line. */
+export type QuotationRewardKind = 'BUY_X_GET_Y' | 'ADVANCED' | 'CAPPED_DISCOUNT'
+
+/** Handoff 56 §12.1: the ORDER promotion the quotation applied (on the subtotal net of line savings). */
+export interface QuotationAppliedOrderPromotion {
+  /** `null` when the promotion was deleted later. */
+  promotionId: string | null
+  discountType: 'amount' | 'percentage' | null
+  discountValue: number | null
+  discountAmountCents: number
+  discountTitle: string | null
+}
+
 export interface AppliedPromotion {
   /** Backend-assigned id (may be omitted — use promotionId as the stable key). */
   id?: string
   promotionId: string
+  /** Handoff 56 §5: the promotion's name (older payloads sent the promotion id). */
   title: string
+  /** Handoff 56 §5: whole saving of the promotion over its lines (older payloads: ONE unit). */
   discountCents: number
+}
+
+/**
+ * Handoff 56 §8 / §12.2. `PROMOTION_CAPACITY_PARTIAL` (D18): applied to the units left only.
+ * `PROMOTION_NOT_QUOTABLE` is no longer emitted since D16 (§12.1); kept only so an old payload reads.
+ */
+export type PromotionNoticeCode =
+  | 'PROMOTION_CAPACITY_PARTIAL'
+  | 'PROMOTION_CAPACITY_INSUFFICIENT'
+  | 'PROMOTION_NOT_QUOTABLE'
+
+export interface PromotionNotice {
+  code: PromotionNoticeCode
+  promotionId: string
+  /** Promotion name. */
+  title: string
+  kind: 'PRODUCT_DISCOUNT' | 'BUY_X_GET_Y' | 'ADVANCED' | 'ORDER_DISCOUNT' | null
+  /** PARTIAL: the saving actually quoted (legacy NOT_QUOTABLE: the counter saving). */
+  discountCents: number | null
+  /** CAPACITY: units the promotion has left (`null` = unknown). */
+  remainingUnits: number | null
+  /** PARTIAL: units it would discount without the cap. Optional: older payloads lack it. */
+  requestedUnits?: number | null
+  /** PARTIAL: units discounted (= remainingUnits). Optional: older payloads lack it. */
+  appliedUnits?: number | null
 }
 
 // ─── Top-level DTO ────────────────────────────────────────────────────────────
@@ -147,6 +209,8 @@ export interface QuotationResponseDto {
   manuallyEnded: boolean
   items: QuotationItemResponseDto[]
   appliedPromotions: AppliedPromotion[]
+  /** D16 (handoff 56 §12.1): the ORDER promotion applied to the quotation. Optional for older payloads. */
+  appliedOrderPromotion?: QuotationAppliedOrderPromotion | null
   vetoedPromotionIds: string[]
   optedInManualPromotionIds: string[]
   /** Status with lazy EXPIRED applied server-side (DRAFT | SENT | EXPIRED | CANCELLED |
@@ -172,6 +236,20 @@ export interface QuotationResponseDto {
    * sale detail, null → no link. Optional only for payloads from before the field existed.
    */
   saleStatus?: QuotationSaleStatus | null
+  /**
+   * Handoff 56 §7 (COT-14): only on GET /quotations/:id — `true` when reading an open draft re-priced
+   * it (a promotion ended, a list price changed) and saved the new prices.
+   */
+  pricingRefreshed?: boolean
+  /** Handoff 56 §8: DRAFT detail and DRAFT mutations; `[]` elsewhere. Optional for older payloads. */
+  promotionNotices?: PromotionNotice[]
+  /** Handoff 56 §4: only on POST …/send — the address the PDF was emailed to (`null` = not emailed). */
+  sentTo?: string | null
+  /**
+   * COT-16 (handoff 58): when it was sent; conversion stamps it when still null. `null` = never sent, or
+   * sent before the field existed. Optional for older payloads.
+   */
+  sentAt?: string | null
   createdAt: string
   updatedAt: string
 }

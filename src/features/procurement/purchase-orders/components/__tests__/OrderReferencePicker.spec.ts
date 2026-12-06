@@ -31,4 +31,11 @@ describe('searchable order reference picker', () => {
     await wrapper.setProps({ clearLabel: undefined })
     expect(menu.props('modelValue')).not.toBe('')
   })
+  // COMPRAS-18: the real trigger is named in Spanish instead of reka's «Show popup».
+  it('names the real trigger with its Spanish label', () => {
+    const wrapper = mount(OrderReferencePicker, { props: { modelValue: null, items: [], searchTerm: '', label: 'Elegir proveedor', placeholder: 'Seleccionar proveedor', searchPlaceholder: 'Buscar...' }, attachTo: document.body })
+    const trigger = wrapper.get('button')
+    expect(trigger.attributes('aria-label')).toBe('Elegir proveedor')
+    wrapper.unmount()
+  })
 })

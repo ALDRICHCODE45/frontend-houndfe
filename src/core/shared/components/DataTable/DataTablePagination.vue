@@ -97,7 +97,32 @@ const pageSizeItems = computed(() =>
         show-edges
         :sibling-count="1"
         class="hf-pagination-navigation min-w-0 max-w-full max-sm:hidden"
-      />
+      >
+        <!-- CLIENTES-17 / PRODUCTOS-17 / ENVIOS-24: Reka names these buttons in English
+             («First Page», «Page 2»); the button's own aria-label wins over it. -->
+        <template #first>
+          <UButton color="neutral" variant="outline" icon="i-lucide-chevrons-left" aria-label="Primera página" />
+        </template>
+        <template #prev>
+          <UButton color="neutral" variant="outline" icon="i-lucide-chevron-left" aria-label="Página anterior" />
+        </template>
+        <template #item="{ item, page }">
+          <UButton
+            :color="page === item.value ? 'primary' : 'neutral'"
+            :variant="page === item.value ? 'solid' : 'outline'"
+            :label="String(item.value)"
+            :aria-label="`Página ${item.value}`"
+            :ui="{ label: 'min-w-5 text-center' }"
+            square
+          />
+        </template>
+        <template #next>
+          <UButton color="neutral" variant="outline" icon="i-lucide-chevron-right" aria-label="Página siguiente" />
+        </template>
+        <template #last>
+          <UButton color="neutral" variant="outline" icon="i-lucide-chevrons-right" aria-label="Última página" />
+        </template>
+      </UPagination>
     </div>
 
     <!-- Compact pagination (below sm) -->

@@ -36,7 +36,9 @@ export const SALES_DEFAULT_SORTING: SortingState = [{ id: 'confirmedAt', desc: t
 
 // Cobranza puts the largest open debt first (the backend orders canceled sales as 0 debt).
 export const SALES_VIEWS: TableViewDefinition<SalesViewQuery>[] = [
-  { id: 'todas', name: 'Todas' },
+  // VENTAS-09: this view shows confirmed sales only (cancelled ones need the «Cancelada» filter),
+  // so it says so instead of «Todas».
+  { id: 'todas', name: 'Confirmadas' },
   {
     id: 'cobranza',
     name: 'Cobranza',

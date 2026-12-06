@@ -39,11 +39,13 @@ describe('list total', () => {
     expect(orderTotals(row({ totals: null }))).toEqual([])
     expect(orderTotals({ ...row(), totals: undefined } as never)).toEqual([])
   })
-  it('shows one total as one unlabelled amount, formatted from the server decimal', () => {
-    expect(orderTotals(row({ totals: [{ amount: '1540.00', currency: 'MXN', taxBasis: 'EXCLUDES_TAX' }] }))).toEqual([{ key: 'EXCLUDES_TAX', text: '$1,540.00', title: undefined, label: null }])
+  // COMPRAS-12: the footer splits by tax basis, so every row says which basis its total is in.
+  it('labels a single total with its tax basis too, formatted from the server decimal', () => {
+    expect(orderTotals(row({ totals: [{ amount: '1540.00', currency: 'MXN', taxBasis: 'EXCLUDES_TAX' }] }))).toEqual([{ key: 'EXCLUDES_TAX', text: '$1,540.00', title: undefined, label: 'sin imp.' }])
+    expect(orderTotals(row({ totals: [{ amount: '150.00', currency: 'MXN', taxBasis: 'INCLUDES_TAX' }] }))[0]!.label).toBe('con imp.')
   })
   it('shows two decimals and keeps the exact server amount for the title where it was rounded', () => {
-    expect(orderTotals(row({ totals: [{ amount: '128.125', currency: 'MXN', taxBasis: 'EXCLUDES_TAX' }] }))).toEqual([{ key: 'EXCLUDES_TAX', text: '$128.13', title: '$128.125', label: null }])
+    expect(orderTotals(row({ totals: [{ amount: '128.125', currency: 'MXN', taxBasis: 'EXCLUDES_TAX' }] }))).toEqual([{ key: 'EXCLUDES_TAX', text: '$128.13', title: '$128.125', label: 'sin imp.' }])
   })
   it('keeps two bases apart, in server order, each labelled and never summed', () => {
     const entries = orderTotals(row({ totals: [{ amount: '1000.50', currency: 'MXN', taxBasis: 'EXCLUDES_TAX' }, { amount: '580.00', currency: 'MXN', taxBasis: 'INCLUDES_TAX' }] }))
@@ -83,40 +85,56 @@ describe('row ⋮ menu by status and permission', () => {
 })
 
 describe('open-order header ⋮ menu', () => {
-  const gates = { canCancel: true, canDelete: true, cancelEnabled: true, busy: false }
+  const gates = { canCancel: true, canDelete: true, cancelEnabled: true, busy: false, canSendEmail: true }
   it('draft: Cancelar orden… then the separated destructive Descartar borrador', () => {
     const actions = orderHeaderActions('DRAFT', gates)
     expect(actions.map(action => action.label)).toEqual(['Cancelar orden…', 'Descartar borrador'])
     expect(actions[1]!.destructive).toBe(true)
   })
-  it('confirmed: only Cancelar orden…; cancelled: nothing at all', () => {
-    expect(orderHeaderActions('CONFIRMED', gates).map(action => action.label)).toEqual(['Cancelar orden…'])
+  // D29 / COMPRAS-07: only a confirmed order has a PDF and can be emailed.
+  it('confirmed: Descargar PDF, Enviar por correo… and Cancelar orden…; cancelled: nothing at all', () => {
+    expect(orderHeaderActions('CONFIRMED', gates).map(action => action.label)).toEqual(['Descargar PDF', 'Enviar por correo…', 'Cancelar orden…'])
     expect(orderHeaderActions('CANCELLED', gates)).toEqual([])
+    expect(orderHeaderActions('DRAFT', gates).map(action => action.key)).not.toContain('pdf')
+  })
+  it('offers Enviar por correo… only with the confirm permission, and disables both while busy', () => {
+    expect(orderHeaderActions('CONFIRMED', { ...gates, canSendEmail: false }).map(action => action.key)).toEqual(['pdf', 'cancel'])
+    expect(orderHeaderActions('CONFIRMED', { ...gates, busy: true }).filter(action => action.key === 'pdf' || action.key === 'email').every(action => action.disabled)).toBe(true)
   })
   it('follows the permissions and disables Cancelar while unsaved changes or a lock block it', () => {
     expect(orderHeaderActions('DRAFT', { ...gates, canCancel: false }).map(action => action.key)).toEqual(['discard'])
     expect(orderHeaderActions('DRAFT', { ...gates, canDelete: false }).map(action => action.key)).toEqual(['cancel'])
     expect(orderHeaderActions('DRAFT', { ...gates, cancelEnabled: false }).find(action => action.key === 'cancel')!.disabled).toBe(true)
     expect(orderHeaderActions('DRAFT', { ...gates, busy: true }).find(action => action.key === 'discard')!.disabled).toBe(true)
-    expect(orderHeaderActions('CONFIRMED', { ...gates, canDelete: false, canCancel: false })).toEqual([])
+    expect(orderHeaderActions('CONFIRMED', { ...gates, canDelete: false, canCancel: false, canSendEmail: false }).map(action => action.key)).toEqual(['pdf'])
   })
 })
 
-// Premium tables T7 (S5): the list's totals row adds the server decimals exactly, one sum per tax
-// basis (never mixed), and says how many orders have no total yet.
+// Premium tables T7 (S5) + COMPRAS-02: the list's totals row adds the server decimals exactly, one sum
+// per tax basis (never mixed), split by status: money committed (Confirmadas) apart from drafts, and
+// cancelled orders never added.
 describe('ordersTotalText', () => {
   const total = (amount: string, taxBasis: 'INCLUDES_TAX' | 'EXCLUDES_TAX' = 'INCLUDES_TAX') => ({ amount, currency: 'MXN' as const, taxBasis })
+  const confirmed = (totals: PurchaseOrderSummary['totals']) => row({ status: 'CONFIRMED', totals })
   it('adds the decimal strings exactly with the decimal money formatter', () => {
-    expect(ordersTotalText([row({ totals: [total('0.1')] }), row({ totals: [total('0.2')] }), row({ totals: [total('1200.125')] })])).toBe('$1,200.43')
+    expect(ordersTotalText([confirmed([total('0.1')]), confirmed([total('0.2')]), confirmed([total('1200.125')])])).toBe('Confirmadas: $1,200.43 con imp.')
   })
-  it('keeps one sum per tax basis, labelled only when both bases appear', () => {
-    const orders = [row({ totals: [total('100', 'EXCLUDES_TAX')] }), row({ totals: [total('50.5', 'EXCLUDES_TAX'), total('116', 'INCLUDES_TAX')] })]
-    expect(ordersTotalText(orders)).toBe('$150.50 sin imp. · $116.00 con imp.')
-    expect(ordersTotalText([row({ totals: [total('100', 'EXCLUDES_TAX')] })])).toBe('$100.00')
+  it('keeps one sum per tax basis, each labelled', () => {
+    const orders = [confirmed([total('100', 'EXCLUDES_TAX')]), confirmed([total('50.5', 'EXCLUDES_TAX'), total('116', 'INCLUDES_TAX')])]
+    expect(ordersTotalText(orders)).toBe('Confirmadas: $150.50 sin imp. · $116.00 con imp.')
   })
-  it('counts the orders without a total instead of hiding them', () => {
-    expect(ordersTotalText([row({ totals: [total('10')] }), row({ totals: null }), row({ totals: null })])).toBe('$10.00 · 2 sin total')
-    expect(ordersTotalText([row({ totals: null })])).toBe('1 sin total')
+  it('never adds cancelled orders and keeps drafts on their own line', () => {
+    const orders = [
+      confirmed([total('790', 'EXCLUDES_TAX')]),
+      row({ status: 'CANCELLED', totals: [total('50', 'EXCLUDES_TAX'), total('200')] }),
+      row({ status: 'DRAFT', totals: [total('119.60')] }), row({ status: 'DRAFT', totals: [total('165')] }),
+    ]
+    expect(ordersTotalText(orders)).toBe('Confirmadas: $790.00 sin imp.\nBorradores: $284.60 con imp.\n1 cancelada, no suma')
+  })
+  it('counts the orders without a total in their own status instead of hiding them', () => {
+    expect(ordersTotalText([row({ totals: [total('10')] }), row({ totals: null }), row({ totals: null })])).toBe('Borradores: $10.00 con imp. · 2 sin total')
+    expect(ordersTotalText([row({ totals: null })])).toBe('Borradores: 1 sin total')
+    expect(ordersTotalText([row({ status: 'CANCELLED' }), row({ status: 'CANCELLED' })])).toBe('2 canceladas, no suman')
     expect(ordersTotalText([])).toBe('')
   })
 })

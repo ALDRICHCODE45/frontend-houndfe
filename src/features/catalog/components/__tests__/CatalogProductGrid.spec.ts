@@ -91,7 +91,7 @@ describe('CatalogProductGrid', () => {
   it('offers the published branches when the URL names a branch without a catalog', async () => {
     const wrapper = mountGrid({ selectionState: 'invalid', branches })
 
-    expect(wrapper.text()).toContain('Esta sucursal aún no publica su catálogo')
+    expect(wrapper.text()).toContain('No encontramos el catálogo de esta sucursal')
     await wrapper
       .findAll('button')
       .find((button) => button.text() === 'Ver catálogo de Sucursal Centro')!

@@ -385,3 +385,52 @@ describe('LoginView layout', () => {
     wrapper.unmount()
   })
 })
+
+// D23 (handoff 51 §2–§3): the way into password recovery and the notice after a reset.
+describe('LoginView password recovery', () => {
+  const RouterLink = { props: ['to'], template: '<a :href="to"><slot /></a>' }
+  const stubs = {
+    UAlert: { props: ['title'], template: '<div>{{ title }}</div>' },
+    RouterLink,
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    Object.assign(store, { otpChallenge: null, otpRestartRequired: false, authError: null })
+    route.query = {}
+  })
+
+  it('links «¿Olvidaste tu contraseña?» to /forgot-password', () => {
+    const wrapper = mount(LoginView, { global: { stubs } })
+
+    expect(wrapper.get('a[href="/forgot-password"]').text()).toBe('¿Olvidaste tu contraseña?')
+    wrapper.unmount()
+  })
+
+  it('hides the recovery link while the login code step is showing', () => {
+    store.otpChallenge = { ...challenge }
+    const wrapper = mount(LoginView, { global: { stubs } })
+
+    expect(wrapper.find('a[href="/forgot-password"]').exists()).toBe(false)
+    wrapper.unmount()
+    store.otpChallenge = null
+  })
+
+  it('shows the success notice after a password reset', () => {
+    route.query = { notice: 'password-reset' }
+    const wrapper = mount(LoginView, { global: { stubs } })
+
+    expect(wrapper.get('[data-testid="login-feedback"]').text()).toBe(
+      'Tu contraseña se cambió. Inicia sesión.',
+    )
+    wrapper.unmount()
+  })
+
+  it('shows no notice for any other query', () => {
+    route.query = { notice: 'other' }
+    const wrapper = mount(LoginView, { global: { stubs } })
+
+    expect(wrapper.get('[data-testid="login-feedback"]').text()).toBe('')
+    wrapper.unmount()
+  })
+})

@@ -10,11 +10,14 @@ import { useServerTable } from '@/core/shared/composables/useServerTable'
 import { productQueryKeys } from '@/core/shared/constants/query-keys'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
-import type { DomainApiError } from '@/core/shared/utils/error.utils'
+import { translateServerMessage, type DomainApiError } from '@/core/shared/utils/error.utils'
 import { productApi } from '../api/product.api'
 import ProductList from '../components/ProductList.vue'
 import ProductUpsertSlideover from '../components/ProductUpsertSlideover.vue'
 import { productStockError } from '../utils/productStockErrors'
+import { productDuplicateCodeError } from '../utils/productCodeErrors'
+import { existingCatalogNameError } from '../utils/productCatalogNameErrors'
+import { productDeleteBlockedMessage, productDeleteConfirmation } from '../utils/productDelete'
 import '../styles/products-visual.css'
 import type {
   BrandOption,
@@ -23,6 +26,7 @@ import type {
   CreateCategoryPayload,
   CreateProductPayload,
   Product,
+  ProductArchivedFilter,
   ProductDetail,
   UpdateProductPayload,
 } from '../interfaces/product.types'
@@ -54,8 +58,34 @@ const tenantId = computed(() => authStore.currentTenantId)
 // declaration would throw a TDZ ReferenceError during setup.
 type ToolbarTypeFilter = 'ALL' | 'PRODUCT' | 'SERVICE'
 const ALL_FILTER_VALUE = 'ALL'
-const filterType = ref<ToolbarTypeFilter>(ALL_FILTER_VALUE)
+// PRODUCTOS-14: the type lives in the URL (?type=), like the search, so a reload keeps it.
+function typeFromUrl(): ToolbarTypeFilter {
+  const value = router.currentRoute?.value?.query?.type
+  return value === 'PRODUCT' || value === 'SERVICE' ? value : ALL_FILTER_VALUE
+}
+const filterType = ref<ToolbarTypeFilter>(typeFromUrl())
+watch(filterType, (value) => {
+  const current = router.currentRoute?.value
+  if (!current || typeof router.replace !== 'function') return
+  const { type: _type, ...rest } = current.query
+  void router.replace({ query: value === ALL_FILTER_VALUE ? rest : { ...rest, type: value } })
+})
 const queryTypeParam = computed(() => (filterType.value === 'ALL' ? undefined : filterType.value))
+
+// PRODUCTOS-08 (handoff 58): «Activos» (server default, archived hidden), «Archivados» or «Todos»; in
+// the URL (?archived=) like the type. Declared before useServerTable for the same TDZ reason.
+function archivedFromUrl(): ProductArchivedFilter {
+  const value = router.currentRoute?.value?.query?.archived
+  return value === 'only' || value === 'include' ? value : 'exclude'
+}
+const filterArchived = ref<ProductArchivedFilter>(archivedFromUrl())
+watch(filterArchived, (value) => {
+  const current = router.currentRoute?.value
+  if (!current || typeof router.replace !== 'function') return
+  const { archived: _archived, ...rest } = current.query
+  void router.replace({ query: value === 'exclude' ? rest : { ...rest, archived: value } })
+})
+const queryArchivedParam = computed(() => (filterArchived.value === 'exclude' ? undefined : filterArchived.value))
 
 const {
   pagination,
@@ -81,9 +111,10 @@ const {
 } = useServerTable<Product>({
   queryKey: () => [
     ...productQueryKeys.paginated(tenantId.value),
-    { type: queryTypeParam.value ?? 'ALL' },
+    { type: queryTypeParam.value ?? 'ALL', archived: filterArchived.value },
   ],
-  queryFn: (params) => productApi.getPaginated({ ...params, type: queryTypeParam.value }),
+  queryFn: (params) =>
+    productApi.getPaginated({ ...params, type: queryTypeParam.value, archived: queryArchivedParam.value }),
   defaultPageSize: 10,
   persistKey: 'pos-products',
   defaultSorting: [{ id: 'name', desc: false }],
@@ -113,14 +144,25 @@ const isCreateCategoryModalOpen = ref(false)
 const createdBrandId = ref<string | null>(null)
 const brandCreateError = ref('')
 const isCreateBrandModalOpen = ref(false)
-const confirmState = ref({
+interface ConfirmState {
+  open: boolean
+  title: string
+  description: string
+  confirmLabel: string
+  confirmColor: 'error' | 'primary'
+  onConfirm: () => void
+}
+const confirmState = ref<ConfirmState>({
   open: false,
+  title: 'Confirmar acción',
   description: '',
+  confirmLabel: 'Eliminar',
+  confirmColor: 'error',
   onConfirm: () => {},
 })
 
-function openConfirm(description: string, onConfirm: () => void) {
-  confirmState.value = { open: true, description, onConfirm }
+function openConfirm(options: Omit<ConfirmState, 'open'>) {
+  confirmState.value = { open: true, ...options }
 }
 
 function handleConfirm() {
@@ -166,7 +208,7 @@ const canDeleteProduct = computed(() => authStore.userCan('delete', 'Product'))
 // products-list REQ-3: switching PRODUCT/SERVICE/TODOS must reset to page 0
 // AND clear bulk selection. Done in a watcher so the toolbar toggle stays
 // declarative.
-watch(filterType, () => {
+watch([filterType, filterArchived], () => {
   pagination.value = { ...pagination.value, pageIndex: 0 }
   rowSelection.value = {}
 })
@@ -177,12 +219,23 @@ const typeFilterItems = [
   { label: 'Servicio', value: 'SERVICE' },
 ]
 
-const isFiltered = computed(() => globalFilter.value.trim() !== '' || filterType.value !== ALL_FILTER_VALUE)
-const activeFilterCount = computed(() => (filterType.value === ALL_FILTER_VALUE ? 0 : 1))
+const archivedFilterItems = [
+  { label: 'Activos', value: 'exclude' },
+  { label: 'Archivados', value: 'only' },
+  { label: 'Todos', value: 'include' },
+]
+
+const isFiltered = computed(
+  () => globalFilter.value.trim() !== '' || filterType.value !== ALL_FILTER_VALUE || filterArchived.value !== 'exclude',
+)
+const activeFilterCount = computed(
+  () => (filterType.value === ALL_FILTER_VALUE ? 0 : 1) + (filterArchived.value === 'exclude' ? 0 : 1),
+)
 
 function clearFilters() {
   globalFilter.value = ''
   filterType.value = ALL_FILTER_VALUE
+  filterArchived.value = 'exclude'
 }
 
 function clearFormContext() {
@@ -249,17 +302,15 @@ function mapDomainError(error: AxiosError<DomainApiError>): {
     return { message: stockError.message, fields }
   }
 
-  const message = response.message ?? fallback
-  const normalized = message.toLowerCase()
-
-  if (code === 'ENTITY_ALREADY_EXISTS') {
-    if (normalized.includes('sku')) {
-      fields.sku = 'Ya existe un producto o variante con ese SKU.'
-    }
-    if (normalized.includes('barcode')) {
-      fields.barcode = 'Ya existe un producto o variante con ese código de barras.'
-    }
+  // PRODUCTOS-07: a repeated code reads in Spanish at its field and in the toast, never the server wording.
+  const duplicate = productDuplicateCodeError(error)
+  if (duplicate) {
+    fields[duplicate.field] = duplicate.message
+    return { message: duplicate.message, fields }
   }
+
+  const message = response.message ? translateServerMessage(response.message) : fallback
+  const normalized = message.toLowerCase()
 
   if (code === 'INVALID_ARGUMENT') {
     if (normalized.includes('price')) fields.price = message
@@ -325,7 +376,8 @@ const createCategoryMutation = useMutation({
     })
   },
   onError: (error) => {
-    const { message } = mapDomainError(error as AxiosError<DomainApiError>)
+    // PRODUCTOS-20: the server names the existing category.
+    const message = existingCatalogNameError(error, 'category')?.message ?? mapDomainError(error as AxiosError<DomainApiError>).message
     categoryCreateError.value = message
     toast.add({ title: 'Error al crear categoría', description: message, color: 'error' })
   },
@@ -370,7 +422,8 @@ const createBrandMutation = useMutation({
     })
   },
   onError: (error) => {
-    const { message } = mapDomainError(error as AxiosError<DomainApiError>)
+    // PRODUCTOS-20: the server names the existing brand.
+    const message = existingCatalogNameError(error, 'brand')?.message ?? mapDomainError(error as AxiosError<DomainApiError>).message
     brandCreateError.value = message
     toast.add({ title: 'Error al crear marca', description: message, color: 'error' })
   },
@@ -418,7 +471,7 @@ const updateMutation = useMutation({
 })
 
 const deleteMutation = useMutation({
-  mutationFn: (productId: string) => productApi.remove(productId),
+  mutationFn: (product: Product) => productApi.remove(product.id),
   onSuccess: async () => {
     toast.add({
       title: 'Producto eliminado',
@@ -428,17 +481,82 @@ const deleteMutation = useMutation({
 
     await queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId.value) })
   },
-  onError: (error) => {
-    const { message } = mapDomainError(error as AxiosError<DomainApiError>)
-    toast.add({ title: 'Error al eliminar producto', description: message, color: 'error' })
+  onError: (error, product) => {
+    // PRODUCTOS-08: a product with history cannot be deleted; say why and offer to archive it (handoff 58).
+    const blocked = productDeleteBlockedMessage(error, product.name)
+    if (blocked && canUpdateProduct.value) {
+      openConfirm({
+        title: 'No se puede eliminar',
+        description: blocked,
+        confirmLabel: 'Archivar',
+        confirmColor: 'primary',
+        onConfirm: () => { void archiveMutation.mutateAsync(product).catch(() => {}) },
+      })
+      return
+    }
+    const message = blocked ?? mapDomainError(error as AxiosError<DomainApiError>).message
+    toast.add({ title: 'No se pudo eliminar el producto', description: message, color: 'error' })
   },
 })
+
+// PRODUCTOS-08 (handoff 58): archiving hides the product from the list, the POS and the store and keeps
+// its history; restoring brings it back. Both need update:Product.
+async function refreshAfterArchive(productId: string) {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId.value) }),
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.detail(tenantId.value, productId) }),
+  ])
+}
+
+const archiveMutation = useMutation({
+  mutationFn: (product: Product) => productApi.archive(product.id),
+  onSuccess: async (_, product) => {
+    toast.add({
+      title: 'Producto archivado',
+      description: `«${product.name}» ya no aparece en el punto de venta ni en la tienda en línea. Lo encuentras en «Archivados».`,
+      color: 'success',
+    })
+    await refreshAfterArchive(product.id)
+  },
+  onError: (error) => {
+    const { message } = mapDomainError(error as AxiosError<DomainApiError>)
+    toast.add({ title: 'No se pudo archivar el producto', description: message, color: 'error' })
+  },
+})
+
+const restoreMutation = useMutation({
+  mutationFn: (product: Product) => productApi.restore(product.id),
+  onSuccess: async (_, product) => {
+    toast.add({
+      title: 'Producto restaurado',
+      description: `«${product.name}» vuelve a estar disponible para la venta.`,
+      color: 'success',
+    })
+    await refreshAfterArchive(product.id)
+  },
+  onError: (error) => {
+    const { message } = mapDomainError(error as AxiosError<DomainApiError>)
+    toast.add({ title: 'No se pudo restaurar el producto', description: message, color: 'error' })
+  },
+})
+
+function handleArchive(product: Product) {
+  if (!canUpdateProduct.value) return
+  void archiveMutation.mutateAsync(product).catch(() => {})
+}
+
+function handleRestore(product: Product) {
+  if (!canUpdateProduct.value) return
+  void restoreMutation.mutateAsync(product).catch(() => {})
+}
 
 const isSubmitting = computed(
   () =>
     createMutation.isPending.value ||
     updateMutation.isPending.value ||
-    deleteMutation.isPending.value,
+    deleteMutation.isPending.value ||
+    archiveMutation.isPending.value ||
+    restoreMutation.isPending.value,
 )
 
 function handleAdd() {
@@ -469,8 +587,12 @@ async function handleOpenEdit(product: Product) {
 async function handleDelete(product: Product) {
   if (!canDeleteProduct.value) return
 
-  openConfirm(`¿Quieres eliminar el producto ${product.name}?`, () => {
-    void deleteMutation.mutateAsync(product.id)
+  // PRODUCTOS-09: a clear title, and what is lost with it (units on hand, movements).
+  openConfirm({
+    ...productDeleteConfirmation(product),
+    confirmLabel: 'Eliminar',
+    confirmColor: 'error',
+    onConfirm: () => { void deleteMutation.mutateAsync(product).catch(() => {}) },
   })
 }
 
@@ -615,10 +737,11 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
 
     <ConfirmModal
       :open="confirmState.open"
+      :title="confirmState.title"
       :description="confirmState.description"
-      confirm-label="Eliminar"
-      confirm-color="error"
-      :loading="deleteMutation.isPending.value"
+      :confirm-label="confirmState.confirmLabel"
+      :confirm-color="confirmState.confirmColor"
+      :loading="deleteMutation.isPending.value || archiveMutation.isPending.value"
       :ui="{ content: 'hf-theme hf-ui hf-form-overlay hf-shell-products-portal' }"
       @update:open="confirmState.open = $event"
       @confirm="handleConfirm"
@@ -662,6 +785,8 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
           @open="openDetails"
           @edit="handleOpenEdit"
           @delete="handleDelete"
+          @archive="handleArchive"
+          @restore="handleRestore"
           @add="handleAdd"
           @refresh="refresh"
           @clear-filters="clearFilters"
@@ -674,6 +799,13 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
               label="Tipo"
               portal-class="hf-theme hf-ui hf-shell-products-portal"
               test-id="product-type-filter"
+            />
+            <ToolbarSelectFilter
+              v-model="filterArchived"
+              :items="archivedFilterItems"
+              label="Estado"
+              portal-class="hf-theme hf-ui hf-shell-products-portal"
+              test-id="product-archived-filter"
             />
           </template>
         </ProductList>

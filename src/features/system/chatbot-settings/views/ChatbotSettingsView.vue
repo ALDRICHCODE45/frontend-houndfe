@@ -10,6 +10,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
+import { useLeaveGuard } from '@/core/shared/composables/useLeaveGuard'
 import { useChatbotSettingsAccess } from '../composables/useChatbotSettingsAccess'
 import { useChatbotSettingsQuery } from '../composables/useChatbotSettingsQuery'
 import { useChatbotSettingsEditor } from '../composables/useChatbotSettingsEditor'
@@ -57,6 +58,8 @@ const editor = useChatbotSettingsEditor({
   canUpdate: access.canUpdate,
   refetch: query.refetch,
 })
+// Leaving with unsaved changes asks first (CHATBOT-CATALOGO-05).
+useLeaveGuard(() => editor.isDirty.value)
 
 const readonly = computed(() => !access.canUpdate.value)
 const draft = computed(() => editor.draft.value)

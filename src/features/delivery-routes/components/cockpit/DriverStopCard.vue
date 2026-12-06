@@ -29,6 +29,7 @@
 import { computed } from 'vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { formatAddress } from '@/core/shared/utils/formatAddress'
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import {
   DELIVERY_ROUTE_STOP_STATUS_LABELS,
   DELIVERY_ROUTE_STOP_STATUS_TONES,
@@ -65,6 +66,11 @@ const formattedAddress = computed<string>(
   () => (props.stop.shippingAddress ? formatAddress(props.stop.shippingAddress) : ''),
 )
 const hasAddress = computed<boolean>(() => formattedAddress.value.length > 0)
+// Handoff 48 §3.1 (D24): what the driver collects at this stop (only an open balance).
+const balanceDue = computed<string | null>(() => {
+  const debt = props.stop.balance?.debtCents ?? 0
+  return debt > 0 ? DELIVERY_ROUTE_COPY.cockpit.stopPanel.balanceDue.replace('{amount}', formatCentsMXN(debt)) : null
+})
 
 // Current emphasis is the info tint (the position, not a pending issue);
 // the semantic status label carries meaning — color is never the only signal.
@@ -127,6 +133,11 @@ function checkIn(event: MouseEvent): void {
           data-testid="driver-stop-card-address"
           class="min-w-0 whitespace-normal break-words line-clamp-2 text-xs text-muted"
         >{{ formattedAddress }}</span>
+        <span
+          v-if="balanceDue"
+          data-testid="driver-stop-card-balance"
+          class="hf-figure text-xs font-semibold text-(--hf-warning)"
+        >{{ balanceDue }}</span>
       </div>
     </div>
 

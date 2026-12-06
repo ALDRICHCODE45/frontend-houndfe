@@ -134,10 +134,10 @@ export function paginatePaymentDetails(
  *   PATCH  /admin/payment-details/:id    update (partial)
  *   DELETE /admin/payment-details/:id    remove (logical isActive=false)
  *
- * No `isActive` is ever included in create/update payloads — the backend
- * rejects it via `forbidNonWhitelisted` → 400. The type system enforces this:
- * `CreatePaymentDetailRequest` and `UpdatePaymentDetailRequest` intentionally
- * lack the field.
+ * No `isActive` is ever included in create/update payloads: the type system
+ * enforces this (`CreatePaymentDetailRequest` and `UpdatePaymentDetailRequest`
+ * lack the field). Reactivation is its own call, `reactivate(id)`, which sends
+ * only `{ isActive: true }` (ADMIN-SISTEMA-07, handoff 51 §4c).
  */
 export const paymentDetailsApi = {
   /** Full flat list. Backend-ordered `updatedAt DESC`. Drives the single-source wrapper. */
@@ -169,6 +169,17 @@ export const paymentDetailsApi = {
       `/admin/payment-details/${id}`,
       safePayload,
     )
+    return data
+  },
+
+  /**
+   * ADMIN-SISTEMA-07 (handoff 51 §4c): PATCH `{ isActive: true }` reactivates an
+   * inactive account and bumps `updatedAt`, so the bot uses it as the newest one.
+   */
+  async reactivate(id: string): Promise<PaymentDetailResponse> {
+    const { data } = await http.patch<PaymentDetailResponse>(`/admin/payment-details/${id}`, {
+      isActive: true,
+    })
     return data
   },
 

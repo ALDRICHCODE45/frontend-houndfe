@@ -5,10 +5,7 @@ import { AppDataTable, SortableHeader } from '@/core/shared/components/DataTable
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import RowActionsMenu from '@/core/shared/components/RowActionsMenu.vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
-import {
-  PAYMENT_METHOD_CATEGORY_LABELS,
-  type PaymentMethodCategory,
-} from '@/core/shared/constants/payment-method-category'
+import { adminPaymentMethodCategoryLabel } from '../constants/payment-method-categories'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import { normalizeApiError } from '@/core/shared/utils/error.utils'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
@@ -17,6 +14,7 @@ import { adminPaymentMethodQueryKeys } from '@/core/shared/constants/query-keys'
 import { usePaymentMethodsTable } from '../composables/usePaymentMethodsTable'
 import { usePaymentMethodColumns } from '../composables/usePaymentMethodColumns'
 import {
+  classifyPermanentDeleteError,
   extractPaymentMethodErrorCode,
   PAYMENT_METHOD_ERROR_MAP,
 } from '../interfaces/errors'
@@ -28,6 +26,7 @@ import type {
 } from '../interfaces/payment-method.types'
 import {
   buildPaymentMethodDeactivateDescription,
+  buildPaymentMethodPermanentDeleteDescription,
   buildPaymentMethodRowActions,
 } from '../utils/payment-method-actions.utils'
 import PaymentMethodUpsertSlideover from '../components/PaymentMethodUpsertSlideover.vue'
@@ -45,7 +44,9 @@ import '../styles/payment-methods-visual.css'
  *   - Mutations: INLINE `useMutation` (create / update / delete) — compact
  *     tenants/users pattern, no dedicated mutation composables.
  *   - Edit slideover pre-fills `isActive` and forwards it on PATCH
- *     (REQ-PM-003 REVERSAL). Delete is the logical-baja path only.
+ *     (REQ-PM-003 REVERSAL). «Desactivar…» is the logical baja; «Eliminar
+ *     definitivamente…» is the hard delete of a never-used method (handoff 58,
+ *     ADMIN-SISTEMA-17) — both gated by delete:PaymentMethod.
  *   - Gating: menu/route (read) + create/update/delete buttons via `userCan`.
  *   - ConfirmModal: required for delete (REQ-PM-004).
  *   - Error dispatch: domain code → specific Spanish toast (REQ-PM-007);
@@ -100,6 +101,7 @@ declare const useToast: () => {
     title: string
     description?: string
     color?: 'success' | 'error' | 'warning' | 'primary' | 'neutral'
+    actions?: Array<{ label: string; onClick: () => void }>
   }) => void
 }
 const toast = useToast()
@@ -108,14 +110,26 @@ const toast = useToast()
 const isCreateOpen = ref(false)
 const isEditOpen = ref(false)
 const selectedPaymentMethod = ref<PaymentMethodTableRow | null>(null)
-const confirmState = ref<{ open: boolean; description: string; onConfirm: () => void }>({
+type ConfirmKind = 'deactivate' | 'permanent'
+const CONFIRM_COPY: Record<ConfirmKind, { title: string; confirmLabel: string }> = {
+  deactivate: { title: 'Desactivar método', confirmLabel: 'Desactivar' },
+  permanent: { title: 'Eliminar definitivamente', confirmLabel: 'Eliminar definitivamente' },
+}
+const confirmState = ref<{
+  open: boolean
+  kind: ConfirmKind
+  description: string
+  onConfirm: () => void
+}>({
   open: false,
+  kind: 'deactivate',
   description: '',
   onConfirm: () => {},
 })
+const confirmCopy = computed(() => CONFIRM_COPY[confirmState.value.kind])
 
-function openConfirm(description: string, onConfirm: () => void) {
-  confirmState.value = { open: true, description, onConfirm }
+function openConfirm(kind: ConfirmKind, description: string, onConfirm: () => void) {
+  confirmState.value = { open: true, kind, description, onConfirm }
 }
 
 function handleConfirm() {
@@ -159,6 +173,46 @@ const deleteMutation = useMutation({
   onError: (err) => resolveMutationError(err, 'No se pudo desactivar el método'),
 })
 
+// Hard delete (ADMIN-SISTEMA-17). Receives the row so a 409 can offer «Desactivar».
+const permanentDeleteMutation = useMutation({
+  mutationFn: (row: PaymentMethodTableRow) => paymentMethodsApi.removePermanently(row.id),
+  onSuccess: () => {
+    invalidateList()
+    toast.add({ title: 'Método eliminado', color: 'success' })
+  },
+  onError: (err: unknown, row: PaymentMethodTableRow) => resolvePermanentDeleteError(err, row),
+})
+
+function resolvePermanentDeleteError(err: unknown, row: PaymentMethodTableRow) {
+  const kind = classifyPermanentDeleteError(err)
+  if (kind === 'in-use') {
+    if (row.isActive && canDeletePaymentMethod.value) {
+      toast.add({
+        title: PAYMENT_METHOD_ERROR_MAP.PAYMENT_METHOD_IN_USE,
+        color: 'warning',
+        actions: [{ label: 'Desactivar', onClick: () => deleteMutation.mutate(row.id) }],
+      })
+    } else {
+      toast.add({
+        title: 'Este método ya se usó en ventas y no se puede eliminar.',
+        description: 'Ya está desactivado: no aparece al cobrar.',
+        color: 'warning',
+      })
+    }
+    return
+  }
+  if (kind === 'not-found') {
+    invalidateList()
+    toast.add({
+      title: 'Este método ya no existe',
+      description: 'Actualizamos la lista.',
+      color: 'error',
+    })
+    return
+  }
+  resolveMutationError(err, 'No se pudo eliminar el método')
+}
+
 // Domain-code first; generic fallback otherwise (REQ-PM-007, error envelope
 // `.error` per design §5.2).
 function resolveMutationError(err: unknown, fallbackTitle: string) {
@@ -178,7 +232,8 @@ const isSubmitting = computed(
   () =>
     createMutation.isPending.value ||
     updateMutation.isPending.value ||
-    deleteMutation.isPending.value,
+    deleteMutation.isPending.value ||
+    permanentDeleteMutation.isPending.value,
 )
 
 // ── Row actions ─────────────────────────────────────────────────────────────────
@@ -191,25 +246,34 @@ function openEdit(row: PaymentMethodTableRow) {
 function handleDelete(row: PaymentMethodTableRow) {
   if (!canDeletePaymentMethod.value) return
   const description = buildPaymentMethodDeactivateDescription(row, [])
-  openConfirm(description, () => {
+  openConfirm('deactivate', description, () => {
     void deleteMutation.mutateAsync(row.id)
   })
 }
 
-function categoryLabel(category: string): string {
-  return PAYMENT_METHOD_CATEGORY_LABELS[category as PaymentMethodCategory] ?? category
+function handlePermanentDelete(row: PaymentMethodTableRow) {
+  if (!canDeletePaymentMethod.value) return
+  openConfirm('permanent', buildPaymentMethodPermanentDeleteDescription(row), () => {
+    permanentDeleteMutation.mutate(row)
+  })
 }
 
-const rowActions = computed(() =>
-  buildPaymentMethodRowActions({
+function categoryLabel(category: string): string {
+  return adminPaymentMethodCategoryLabel(category)
+}
+
+function rowActionsFor(row: PaymentMethodTableRow) {
+  return buildPaymentMethodRowActions({
     canUpdate: canUpdatePaymentMethod.value,
     canDelete: canDeletePaymentMethod.value,
-  }),
-)
+    isActive: row.isActive,
+  })
+}
 
 function handleRowAction(key: string, row: PaymentMethodTableRow) {
   if (key === 'edit') openEdit(row)
   else if (key === 'delete') handleDelete(row)
+  else if (key === 'permanent-delete') handlePermanentDelete(row)
 }
 
 const rowOpen = computed(() => (canUpdatePaymentMethod.value ? openEdit : undefined))
@@ -258,10 +322,11 @@ function handleEditSubmit(payload: UpdatePaymentMethodRequest) {
 
     <ConfirmModal
       :open="confirmState.open"
+      :title="confirmCopy.title"
       :description="confirmState.description"
-      confirm-label="Desactivar"
+      :confirm-label="confirmCopy.confirmLabel"
       confirm-color="error"
-      :loading="deleteMutation.isPending.value"
+      :loading="deleteMutation.isPending.value || permanentDeleteMutation.isPending.value"
       :ui="{ content: 'hf-theme hf-ui hf-form-overlay payment-methods-form-portal' }"
       @update:open="confirmState.open = $event"
       @confirm="handleConfirm"
@@ -362,7 +427,7 @@ function handleEditSubmit(payload: UpdatePaymentMethodRequest) {
 
           <template #actions-cell="{ row }">
             <RowActionsMenu
-              :actions="rowActions"
+              :actions="rowActionsFor(row.original)"
               :row-label="row.original.name"
               portal-class="payment-methods-list-portal"
               @select="handleRowAction($event, row.original)"
@@ -373,7 +438,7 @@ function handleEditSubmit(payload: UpdatePaymentMethodRequest) {
             <AdminMobileCard
               :item="row"
               :label="row.name"
-              :actions="rowActions"
+              :actions="rowActionsFor(row)"
               :openable="canUpdatePaymentMethod"
               portal-class="payment-methods-list-portal"
               test-id="payment-method-card"

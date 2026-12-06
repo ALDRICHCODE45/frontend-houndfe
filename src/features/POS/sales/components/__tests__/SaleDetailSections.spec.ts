@@ -136,7 +136,7 @@ describe('Sale detail sections use the shared section card', () => {
 
   it('puts the item count in the section meta, not in a second header', () => {
     const wrapper = cases[0]!.mount()
-    expect(wrapper.get('.hf-section-card__meta [data-testid="items-count"]').text()).toBe('1 artículo')
+    expect(wrapper.get('.hf-section-card__meta [data-testid="items-count"]').text()).toBe('1 producto · 1 unidad')
   })
 
   it('reads totals as a key/value list on --hf-* tokens only', () => {

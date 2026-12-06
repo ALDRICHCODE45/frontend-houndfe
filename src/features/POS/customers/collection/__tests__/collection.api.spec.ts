@@ -87,11 +87,19 @@ describe('customerCollectionApi', () => {
     expect(result).toEqual({ blob, fileName: 'comprobante-cobro-col-1.pdf' })
   })
 
-  it('falls back to comprobante-cobro-<id>.pdf without Content-Disposition', async () => {
+  it('keeps the accented server name from filename* (handoff 49 §7)', async () => {
+    httpGet.mockResolvedValue({ status: 200, data: pdf(), headers: { 'content-disposition': 'attachment; filename="Comprobante de cobro - Ana Lopez - col-1 - A4.pdf"; filename*=UTF-8\'\'Comprobante%20de%20cobro%20-%20Ana%20L%C3%B3pez%20-%20col-1%20-%20A4.pdf' } })
+    const result = await customerCollectionApi.getReceiptPdf('col-1', 'a4')
+    expect(result.fileName).toBe('Comprobante de cobro - Ana López - col-1 - A4.pdf')
+  })
+
+  it('falls back to comprobante-cobro-<first 8 of id>-<format>.pdf, so ticket and A4 never collide', async () => {
     httpGet.mockResolvedValue({ status: 200, data: pdf(), headers: {} })
-    const result = await customerCollectionApi.getReceiptPdf('col-9', 'ticket')
+    const ticket = await customerCollectionApi.getReceiptPdf('a0dcf33c-1111-2222-3333-444444444444', 'ticket')
     expect(httpGet.mock.calls[0]![1]).toMatchObject({ params: { format: 'ticket' } })
-    expect(result.fileName).toBe('comprobante-cobro-col-9.pdf')
+    expect(ticket.fileName).toBe('comprobante-cobro-a0dcf33c-ticket.pdf')
+    const a4 = await customerCollectionApi.getReceiptPdf('a0dcf33c-1111-2222-3333-444444444444', 'a4')
+    expect(a4.fileName).toBe('comprobante-cobro-a0dcf33c-A4.pdf')
   })
 
   it('rejects a body that is not a PDF', async () => {

@@ -57,7 +57,7 @@ const props = withDefaults(
     successLabel: 'Conteo enviado.',
     notesRequired: false,
     heading: 'Conteo ciego',
-    lede: 'Ingresa los importes en pesos y declara cada canal congelado. Dejar un canal vacío lo marca como faltante: el cero debe ser explícito.',
+    lede: 'Ingresa los importes en pesos y declara cada canal congelado. Dejar un canal vacío lo marca como faltante: el cero debe ser explícito. Si lo que cuentas no coincide con lo esperado, la diferencia necesita una nota: puedes escribirla aquí desde ahora.',
     variant: 'card',
   },
 )
@@ -221,7 +221,8 @@ const fieldErrors = computed(() => {
   const list: { id: string; message: string }[] = []
   props.channels.forEach((channel, index) => {
     const message = entryErrors.value[channel.channelKey]
-    if (message) list.push({ id: channelId(index), message })
+    // CAJA-18: the summary names the channel; the inline error sits next to it.
+    if (message) list.push({ id: channelId(index), message: `${channel.channelLabel}: ${message}` })
   })
   if (denominationProblem.value) {
     list.push({ id: denominationProblemField.value, message: denominationProblem.value })
@@ -368,7 +369,6 @@ watch(
               inputmode="decimal"
               autocomplete="off"
               class="cash-money-input w-full"
-              placeholder="0.00"
               :aria-invalid="shownEntryErrors[channel.channelKey] ? 'true' : undefined"
               :aria-describedby="describedBy(null, shownEntryErrors[channel.channelKey], channelId(index))"
               :data-testid="`cash-count-input-${channel.channelKey}`"

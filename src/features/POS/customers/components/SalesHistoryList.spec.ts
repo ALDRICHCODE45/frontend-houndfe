@@ -68,7 +68,7 @@ describe('SalesHistoryList — table', () => {
     expect(cells[1]!.text()).toContain('S-000412')
     expect(cells[1]!.text()).toContain('30 ago')
     expect(cells[1]!.text()).toContain('En línea')
-    expect(cells[2]!.find('[data-testid="status-badge"]').attributes('data-label')).toBe('Impaga')
+    expect(cells[2]!.find('[data-testid="status-badge"]').attributes('data-label')).toBe('Parcial')
     expect(cells[2]!.text()).toContain('No entregada')
     expect(cells[3]!.text()).toBe('$1,486.00')
     expect(cells[3]!.classes()).toEqual(expect.arrayContaining(['hf-figure', 'text-right']))
@@ -85,7 +85,7 @@ describe('SalesHistoryList — table', () => {
       makeSale({ id: 'n', paymentStatus: null }),
     ])
     const badges = w.findAll('[data-testid="status-badge"]')
-    expect(badges.map((b) => b.attributes('data-label'))).toEqual(['Impaga', 'Deuda', 'Pagada', 'Sin estado'])
+    expect(badges.map((b) => b.attributes('data-label'))).toEqual(['Parcial', 'Deuda', 'Pagada', 'Sin estado'])
     expect(badges.map((b) => b.attributes('data-tone'))).toEqual(['warning', 'danger', 'success', 'neutral'])
   })
 
@@ -161,7 +161,7 @@ describe('SalesHistoryList — cards (390)', () => {
     expect(card.text()).toContain('S-000412')
     expect(card.text()).toContain('$1,486.00')
     expect(card.findAll('[data-testid="status-badge"]').map((b) => b.attributes('data-label'))).toEqual([
-      'Impaga',
+      'Parcial',
       'No entregada',
     ])
     expect(card.text()).toContain('Debe $786.00 · vence 06/12/2026')

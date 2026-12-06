@@ -34,7 +34,10 @@ import {
 
 const props = defineProps<{
   open: boolean
-  details: ApprovalRequiredDetails
+  /** The price/discount request; absent for a $0.00 charge (`zeroTotal`). */
+  details?: ApprovalRequiredDetails
+  /** D9 (handoff 52 §2): the approval of a charge whose total is $0.00. */
+  zeroTotal?: boolean
   /** The original request body, re-sent unchanged plus `reason` and `approval`. */
   body: object
   /** Sends one request with the given body (the caller's own submit). */
@@ -60,7 +63,12 @@ const reason = ref('')
 const errorText = ref<string | null>(null)
 const submitting = ref(false)
 
-const summary = computed(() => describeApprovalRequest(props.details))
+const summary = computed(() => (props.details ? describeApprovalRequest(props.details) : null))
+const dialogDescription = computed(() =>
+  props.zeroTotal
+    ? 'Cobrar una venta en $0.00 necesita la autorización de un gerente.'
+    : 'Este cambio baja el precio más de lo que se permite sin autorización.',
+)
 const currentUserId = computed(() => auth.user?.id ?? '')
 const currentUserCanApprove = computed(() => auth.userCan('validate', 'PriceOverride'))
 
@@ -204,7 +212,7 @@ onBeforeUnmount(clearPin)
   <UModal
     :open="open"
     title="Autorización de gerente"
-    description="Este cambio baja el precio más de lo que se permite sin autorización."
+    :description="dialogDescription"
     :content="modalContent"
     :ui="modalUi"
     :dismissible="!submitting"
@@ -214,6 +222,19 @@ onBeforeUnmount(clearPin)
     <template #body>
       <div class="space-y-4 sales-pos-checkout-window" data-testid="manager-approval">
         <section
+          v-if="zeroTotal || !summary"
+          class="space-y-1 rounded-sm bg-(--hf-page) px-3 py-2.5 text-[13px]"
+          data-testid="approval-summary"
+          aria-label="Qué necesita autorización"
+        >
+          <p class="flex items-baseline justify-between gap-2">
+            <span class="text-(--hf-muted)">Total a cobrar</span>
+            <span class="font-semibold tabular-nums text-(--hf-heading)">$0.00</span>
+          </p>
+          <p class="text-(--hf-muted)">Se guarda quién autorizó y el motivo.</p>
+        </section>
+        <section
+          v-else
           class="space-y-1 rounded-sm bg-(--hf-page) px-3 py-2.5 text-[13px]"
           data-testid="approval-summary"
           aria-label="Qué necesita autorización"

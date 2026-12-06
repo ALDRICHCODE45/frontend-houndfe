@@ -63,13 +63,14 @@ export const BRANCH_SALES_TIMESERIES_METRICS: readonly BranchSalesTimeseriesMetr
   {
     key: 'netSalesCents',
     label: 'Ventas netas',
-    description: 'Ventas netas confirmadas en cada día del periodo.',
+    description:
+      'Ventas netas: brutas menos descuentos y devoluciones de las ventas confirmadas cada día. Sin envío.',
     format: 'mxn',
   },
   {
     key: 'grossSalesCents',
     label: 'Ventas brutas',
-    description: 'Ventas brutas confirmadas en cada día del periodo.',
+    description: 'Productos de las ventas confirmadas cada día, antes de descuentos. Sin envío.',
     format: 'mxn',
   },
   {
@@ -95,8 +96,7 @@ export const BRANCH_SALES_TIMESERIES_METRICS: readonly BranchSalesTimeseriesMetr
   {
     key: 'averageTicketCents',
     label: 'Ticket promedio',
-    description:
-      'Ticket promedio calculado por el backend para las ventas confirmadas en cada día del periodo.',
+    description: 'Ventas netas entre la cantidad de ventas de cada día. Sin envío.',
     format: 'mxn',
   },
 ]

@@ -149,17 +149,18 @@ beforeEach(() => {
 // ── Layout ──────────────────────────────────────────────────────────────────
 
 describe('Catálogo online — layout (S1)', () => {
-  it('shows the page header and the three sections in a centred column', () => {
+  it('shows the page header and the four sections in a centred column', () => {
     const wrapper = mountEditor()
     expect(wrapper.get('.hf-page-title').text()).toBe('Catálogo online')
     expect(wrapper.get('.hf-page-subtitle').text()).toBe(
-      'Decide si tus clientes ven el catálogo, con qué precios y cómo se muestra el stock.',
+      'Decide si tus clientes ven el catálogo, con qué precios, cómo se muestra el stock y a qué WhatsApp escriben.',
     )
     expect(wrapper.classes()).toContain('cs-page')
     expect(wrapper.findAll('.cs-group-title').map((heading) => heading.text())).toEqual([
       'Publicación',
       'Precios que ve el público',
       'Stock en el catálogo',
+      'WhatsApp de la sucursal',
     ])
   })
 
@@ -392,6 +393,7 @@ describe('Catálogo online — save bar (S1 / S4)', () => {
     const wrapper = mountEditor()
     await wrapper.get('[data-testid="publish-switch"]').trigger('click')
     await saveButton(wrapper).trigger('click')
+    await wrapper.get('[data-testid="confirm-accept"]').trigger('click')
     await nextTick()
 
     expect(mutateAsyncMock).toHaveBeenCalledWith({
@@ -403,9 +405,52 @@ describe('Catálogo online — save bar (S1 / S4)', () => {
     resolve(makeResponse({ catalogPublished: false, effectivePublication: false }))
     await flushPromises()
     expect(saveStatus(wrapper).text()).toBe('Guardado')
+    // L5 (handoff 50): the store reads are not cached, so no «hasta 5 minutos» wait.
     expect(toastMock.add).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Configuración de catálogo guardada' }),
+      expect.objectContaining({
+        title: 'Guardado. Los clientes verán los cambios al recargar la tienda.',
+        color: 'success',
+      }),
     )
+    expect(JSON.stringify(toastMock.add.mock.calls)).not.toContain('5 minutos')
+  })
+
+  // ADMIN-SISTEMA-11: hiding the store from customers is the action with more impact.
+  it('unpublishing (falling edge) asks for confirmation before any PATCH', async () => {
+    mutateAsyncMock.mockResolvedValue(makeResponse({ catalogPublished: false, effectivePublication: false }))
+    const wrapper = mountEditor()
+    await wrapper.get('[data-testid="publish-switch"]').trigger('click')
+    await saveButton(wrapper).trigger('click')
+
+    expect(mutateAsyncMock).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="confirm-title"]').text()).toBe('Despublicar catálogo online')
+    expect(wrapper.get('[data-testid="confirm-accept"]').text()).toBe('Despublicar')
+    // L5: no server cache, so no «hasta 5 minutos»; an open page keeps it until it reloads.
+    expect(wrapper.get('[data-testid="confirm-modal"]').text()).toContain(
+      'Quien ya la tenga abierta la seguirá viendo hasta que recargue la página.',
+    )
+    expect(wrapper.get('[data-testid="confirm-modal"]').text()).not.toContain('5 minutos')
+
+    await wrapper.get('[data-testid="confirm-cancel"]').trigger('click')
+    expect(mutateAsyncMock).not.toHaveBeenCalled()
+    expect(saveStatus(wrapper).text()).toBe('Cambios sin guardar')
+  })
+
+  // ADMIN-SISTEMA-10: leaving with unsaved changes asks first (tab close gets the browser prompt).
+  it('holds the tab close while there are unsaved changes, and releases it when clean', async () => {
+    const wrapper = mountEditor()
+    const unload = () => {
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(unload()).toBe(false)
+
+    await wrapper.get('[data-testid="publish-switch"]').trigger('click')
+    expect(unload()).toBe(true)
+
+    await wrapper.get('[data-testid="discard-button"]').trigger('click')
+    expect(unload()).toBe(false)
   })
 
   it('publishing (rising edge) asks for confirmation before any PATCH', async () => {
@@ -429,6 +474,7 @@ describe('Catálogo online — save bar (S1 / S4)', () => {
     const wrapper = mountEditor()
     await wrapper.get('[data-testid="publish-switch"]').trigger('click')
     await saveButton(wrapper).trigger('click')
+    await wrapper.get('[data-testid="confirm-accept"]').trigger('click')
     await flushPromises()
     expect(toastMock.add).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'No tienes permisos para guardar cambios' }),
@@ -575,5 +621,41 @@ describe('Catálogo online — «solo fichas publicadas» (C3.3 S1)', () => {
     const wrapper = mountWithUApp(TenantCatalogSettingsView)
     expect(wrapper.find('[data-testid="published-only-switch"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="published-only-badge"]').text()).toBe('Activado')
+  })
+})
+
+
+// D32 (handoff 58): the WhatsApp number is saved normalized; empty clears it.
+describe('TenantCatalogSettingsView — WhatsApp de la sucursal', () => {
+  it('saves the number without spaces', async () => {
+    mutateAsyncMock.mockResolvedValue(makeResponse({ whatsappNumber: '+5215512345678' }))
+    const wrapper = mountEditor()
+    await wrapper.get('[data-testid="whatsapp-input"]').setValue('+52 1 55 1234 5678')
+    await saveButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(mutateAsyncMock).toHaveBeenCalledWith({ tenantId: 'tenant-1', body: { whatsappNumber: '+5215512345678' } })
+  })
+
+  it('clears the number with null when the field is emptied', async () => {
+    mutateAsyncMock.mockResolvedValue(makeResponse({ whatsappNumber: null }))
+    const wrapper = mountEditor(makeResponse({ whatsappNumber: '+5215512345678' }))
+    await wrapper.get('[data-testid="whatsapp-input"]').setValue('')
+    await saveButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(mutateAsyncMock).toHaveBeenCalledWith({ tenantId: 'tenant-1', body: { whatsappNumber: null } })
+  })
+
+  it('does not save a number without + and lada', async () => {
+    const wrapper = mountEditor()
+    await wrapper.get('[data-testid="whatsapp-input"]').setValue('5512345678')
+    await saveButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(mutateAsyncMock).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="whatsapp-card"]').text()).toContain(
+      'Escribe el número con + y la lada del país, por ejemplo +52 1 55 1234 5678.',
+    )
   })
 })

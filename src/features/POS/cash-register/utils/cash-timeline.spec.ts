@@ -274,3 +274,45 @@ describe('nextCashAction · per status × role', () => {
     )
   })
 })
+
+describe('nextCashAction · audit wave 1', () => {
+  const next = (input: Partial<CashTimelineInput>) => nextCashAction({ ...BASE, ...input })
+
+  it('CAJA-17: right after opening, a cashier who can sell is sent to sell; the count is the alternative', () => {
+    const action = next({ status: 'OPEN', canSell: true })
+    expect(action).toMatchObject({ kind: 'primary', label: 'Ir a Nueva venta', to: '/pos/ventas/nueva', stepId: null })
+    expect(action?.alt).toEqual({ label: 'Iniciar conteo', stepId: 'conteo' })
+    // No timeline step is highlighted as the primary: the count stays deliberate.
+    const steps = buildCashTimeline({ ...BASE, status: 'OPEN', canSell: true })
+    expect(steps.some((step) => step.highlighted)).toBe(false)
+  })
+
+  it('CAJA-02: a declaration with a difference and no note makes «Agregar nota» the cashier primary step', () => {
+    const action = next({ status: 'SUBMITTED', countedCashCents: 86350, declarationNotesMissing: true })
+    expect(action).toMatchObject({ kind: 'primary', stepId: 'declaracion', label: 'Agregar nota' })
+    expect(action?.why).toMatch(/verificar/)
+    const step = buildCashTimeline({ ...BASE, status: 'SUBMITTED', countedCashCents: 1, declarationNotesMissing: true }).find(
+      (s) => s.id === 'declaracion',
+    )
+    expect(step).toMatchObject({ state: 'current', highlighted: true })
+    expect(step?.detail).toMatch(/falta la nota/i)
+  })
+
+  it('CAJA-02: the observer waits for the cashier note instead of being offered a blocked verification', () => {
+    const action = next({
+      perspective: 'observer',
+      status: 'SUBMITTED',
+      canVerify: true,
+      declarationNotesMissing: true,
+    })
+    expect(action).toMatchObject({ kind: 'wait', label: 'Falta la nota de Laura' })
+    expect(action?.alt).toEqual({ label: 'Recontar ahora', stepId: 'verificacion' })
+  })
+
+  it('CAJA-20: without «Ver cortes» a closed shift does not offer «Ver corte»', () => {
+    expect(next({ status: 'CLOSED', canReadClosings: false })).toMatchObject({ kind: 'wait', stepId: null })
+    const corte = buildCashTimeline({ ...BASE, status: 'CLOSED', canReadClosings: false }).find((s) => s.id === 'corte')
+    expect(corte?.detail).toContain('«Ver cortes»')
+    expect(corte?.stateLabel).not.toBe('Disponible')
+  })
+})

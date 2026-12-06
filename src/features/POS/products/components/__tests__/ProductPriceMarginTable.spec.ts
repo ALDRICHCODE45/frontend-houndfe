@@ -38,6 +38,27 @@ describe('ProductPriceMarginTable', () => {
     wrapper.unmount()
   })
 
+  // D7 (PRODUCTOS-02): the price includes IVA; margin and gain compare the price without IVA.
+  it('computes margin and gain without the IVA of the price', () => {
+    const wrapper = mountTable({
+      rows: [{ id: 'a', name: 'Público', priceCents: 19990, removable: false }],
+      taxes: { chargeProductTaxes: true, ivaRate: 'IVA_16', iepsRate: 'NO_APLICA' },
+    })
+    const row = wrapper.get('tbody tr')
+    expect(row.get('[data-area="margin"]').text()).toBe('42%')
+    expect(row.get('[data-area="gain"]').text()).toBe('$72.33')
+    wrapper.unmount()
+  })
+
+  // D3 (PRODUCTOS-12): who cannot see the cost does not see margin or gain either.
+  it('hides margin and gain when the cost is not visible', () => {
+    const wrapper = mountTable({ showMargin: false })
+    expect(wrapper.text()).not.toContain('Margen')
+    expect(wrapper.text()).not.toContain('Ganancia')
+    expect(wrapper.find('[data-area="margin"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('shows «—» until the cost is known', () => {
     const wrapper = mountTable({ costCents: 0 })
     const text = wrapper.findAll('tbody tr')[0]!.text()

@@ -20,6 +20,7 @@
 import type {
   CashClosingListParams,
   CashHandoverKind,
+  CashReceivedHandoverListParams,
   CashSessionListParams,
 } from '../interfaces/cash.types'
 import type { CashIdentity } from './cashRules'
@@ -45,6 +46,9 @@ export const cashQueryKeys = {
     ['cash', ...scopeSegments(scope), 'sessions', 'detail', sessionId] as const,
   custody: (scope: CashCacheScope, page: number, limit: number) =>
     ['cash', ...scopeSegments(scope), 'custody', page, limit] as const,
+  /** Handovers the principal already received (handoff 53); refreshed with the principal prefix. */
+  receivedHandovers: (scope: CashCacheScope, params: CashReceivedHandoverListParams) =>
+    ['cash', ...scopeSegments(scope), 'handovers', 'received', params] as const,
   closingsList: (scope: CashCacheScope, params: CashClosingListParams) =>
     ['cash', ...scopeSegments(scope), 'closings', 'list', params] as const,
   closingsListPrefix: (scope: CashCacheScope) =>

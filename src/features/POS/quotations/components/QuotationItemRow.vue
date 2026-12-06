@@ -54,7 +54,36 @@ const previousQty = ref<number>(props.item.quantity)
 
 // ── Derived display helpers ──────────────────────────────────────────────────
 
-const lineSubtotalCents = computed(() => lineCents(props.item.unitPriceCents, props.item.quantity))
+/** D16 / D18 (handoff 56 §12.1): a reward line carries the FULL unit price and the WHOLE-line saving. */
+const isRewardLine = computed(() => props.item.rewardKind != null)
+
+/** Whole saving of the line: `lineDiscountCents`; older payloads: per-unit × qty (plain) or as-is (reward). */
+const lineSavingCents = computed(() => {
+  if (typeof props.item.lineDiscountCents === 'number') return props.item.lineDiscountCents
+  return isRewardLine.value
+    ? props.item.discountAmountCents
+    : props.item.discountAmountCents * props.item.quantity
+})
+
+/** NET line total: the API's `subtotalCents` when sent (never `unit × qty` on a reward line). */
+const lineSubtotalCents = computed(() => {
+  if (typeof props.item.subtotalCents === 'number') return props.item.subtotalCents
+  const gross = lineCents(props.item.unitPriceCents, props.item.quantity)
+  return isRewardLine.value ? Math.max(0, gross - lineSavingCents.value) : gross
+})
+
+/** «− $34.50» inside the line formula of a reward line, so the numbers add up. */
+const rewardSavingText = computed(() =>
+  isRewardLine.value && lineSavingCents.value > 0 ? ` − ${formatCentsMXN(lineSavingCents.value)}` : '',
+)
+
+/** D18: «Descuento en 3 de 5 unidades» when the promotion reached only part of the line. */
+const discountUnitsText = computed<string | null>(() => {
+  const units = props.item.rewardUnitCount
+  if (!isRewardLine.value || typeof units !== 'number' || units <= 0) return null
+  if (units >= props.item.quantity) return null
+  return `Descuento en ${units} de ${props.item.quantity} ${props.item.quantity === 1 ? 'unidad' : 'unidades'}`
+})
 
 /** Compact `${formatted}` for the unit price — matches SaleItemRow. */
 const unitPriceText = computed(() => formatCentsMXN(props.item.unitPriceCents))
@@ -70,10 +99,13 @@ const isCustomPrice = computed(() => props.item.priceSource === 'CUSTOM')
 
 const isPromotionPriced = computed(() => props.item.priceSource === 'PROMOTION')
 
-/** Discount line — only show when the backend actually applied one. */
+/** Discount line — only show when the backend actually applied one. COT-06:
+ *  the whole-line saving (`lineDiscountCents`, handoff 56 §5; derived from the
+ *  per-unit `discountAmountCents` × quantity for older payloads) next to the
+ *  promotion's name, like the PDF. */
 const hasDiscount = computed(() => props.item.discountAmountCents > 0)
 const discountLabel = computed(() => {
-  const cents = formatCentsMXN(props.item.discountAmountCents)
+  const cents = formatCentsMXN(lineSavingCents.value)
   return props.item.discountTitle ? `${props.item.discountTitle} −${cents}` : `−${cents}`
 })
 
@@ -220,6 +252,9 @@ function onItemAction(key: string): void {
       <p v-if="hasDiscount" class="text-xs text-muted truncate" data-testid="discount-info">
         {{ discountLabel }}
       </p>
+      <p v-if="hasDiscount && discountUnitsText" class="text-xs text-muted" data-testid="discount-units">
+        {{ discountUnitsText }}
+      </p>
 
       <!-- Stepper + subtotal (DRAFT only) -->
       <div v-if="!props.readonly" class="flex items-center gap-1.5 mt-1" data-testid="quantity-row">
@@ -232,8 +267,8 @@ function onItemAction(key: string): void {
           @blur="handleQtyCommit"
           @change="handleQtyCommit"
         />
-        <span class="text-sm tabular-nums ml-auto" data-testid="line-subtotal">
-          <span class="text-muted">× {{ unitPriceText }} = </span>
+        <span class="text-sm tabular-nums ml-auto whitespace-nowrap" data-testid="line-subtotal">
+          <span class="text-muted">× {{ unitPriceText }}{{ rewardSavingText }} = </span>
           <span class="font-semibold text-highlighted">{{ lineSubtotalText }}</span>
         </span>
       </div>
@@ -269,10 +304,12 @@ function onItemAction(key: string): void {
     </div>
 
     <!-- RIGHT: compact pricing (read-only or alongside stepper) -->
+    <!-- COT-08: read-only says the quantity, once: «2 × $24.65 = $49.30». -->
     <div v-if="props.readonly" class="shrink-0 text-right flex flex-col items-end min-w-[80px]">
-      <p class="text-xs text-muted tabular-nums">{{ unitPriceText }} c/u</p>
-      <p v-if="hasDiscount" class="text-xs text-muted tabular-nums">{{ discountLabel }}</p>
-      <p class="text-sm font-semibold text-highlighted tabular-nums">{{ lineSubtotalText }}</p>
+      <p class="text-sm tabular-nums whitespace-nowrap" data-testid="readonly-line">
+        <span class="text-muted">{{ props.item.quantity }} × {{ unitPriceText }}{{ rewardSavingText }} = </span>
+        <span class="font-semibold text-highlighted">{{ lineSubtotalText }}</span>
+      </p>
     </div>
 
     <!-- Item actions (DRAFT only, right-aligned) -->

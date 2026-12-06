@@ -75,6 +75,7 @@ vi.mock('../../composables/usePromotionColumns', () => ({
   usePromotionColumns: () => ({
     columns: [{ id: 'select' }, { accessorKey: 'title' }],
     formatDate: (value: string | null) => value ?? '—',
+    formatWindow: (start: string | null, end: string | null) => `${start ?? '—'} – ${end ?? '—'}`,
     getStatusConfig: (status: string) => {
       const map: Record<string, { label: string; tone: string; icon: string }> = {
         ACTIVE: { label: 'Activa', tone: 'success', icon: 'i-lucide-circle-check' },
@@ -485,7 +486,7 @@ describe('PromotionsView', () => {
     const labels = usePromotionColumns()
       .columns.filter((column) => column.id !== 'select')
       .map(columnLabel)
-    expect(labels).toEqual(['Promoción', 'Estado', 'Método', 'Cupo', 'Inicio', 'Creada', 'Acciones'])
+    expect(labels).toEqual(['Promoción', 'Estado', 'Método', 'Cupo', 'Vigencia', 'Creada', 'Acciones'])
   })
 
   it('renders the AppDataTable component', () => {
@@ -702,6 +703,16 @@ describe('PromotionsView — Row Actions', () => {
     expect(wrapper.find('[data-testid="confirm-modal"]').attributes('data-open')).toBe('true')
     expect(wrapper.find('[data-testid="confirm-modal"]').attributes('data-description')).toContain(
       'Test Promo',
+    )
+  })
+
+  it('COT-19: the Delete confirmation warns it cannot be undone, like Finalizar', async () => {
+    const wrapper = mountView()
+    const vm = wrapper.vm as unknown as RowActionsVm
+    vm.handleRowAction('delete', samplePromotion)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-testid="confirm-modal"]').attributes('data-description')).toContain(
+      'Esta acción no se puede deshacer.',
     )
   })
 
@@ -1827,7 +1838,7 @@ describe('PromotionsView — standardization (REQ-1..7)', () => {
   })
 
   // ── REQ-6: updatedAt SortableHeader renders ─────────────────────────────────
-  it('REQ-6: renders the sortable headers (Promoción, Creada, Inicio) and no Actualizada', async () => {
+  it('REQ-6: renders the sortable headers (Promoción, Creada, Vigencia) and no Actualizada', async () => {
     const { useServerTable } = await import('@/core/shared/composables/useServerTable')
     vi.mocked(useServerTable).mockReturnValueOnce({
       pagination: { value: { pageIndex: 0, pageSize: 20 } },
@@ -1855,7 +1866,7 @@ describe('PromotionsView — standardization (REQ-1..7)', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.text()).toContain('Promoción')
     expect(wrapper.text()).toContain('Creada')
-    expect(wrapper.text()).toContain('Inicio')
+    expect(wrapper.text()).toContain('Vigencia')
     expect(wrapper.text()).not.toContain('Actualizada')
   })
 

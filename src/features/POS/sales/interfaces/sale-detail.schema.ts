@@ -66,6 +66,8 @@ const saleDetailSchema = z
   .object({
     canceledAt: z.string().nullish().transform((value) => value ?? null),
     cancelReason: z.enum(cancelReasons).nullish().transform((value) => value ?? null),
+    // D8 (handoff 58): the note written when cancelling; null when absent or blank.
+    cancelNote: z.string().nullish().transform((value) => (value?.trim() ? value : null)),
     canceledBy: z
       .object({ id: z.string(), name: z.string() })
       .nullish()

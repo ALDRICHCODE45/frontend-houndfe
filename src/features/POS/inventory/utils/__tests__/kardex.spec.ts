@@ -7,7 +7,9 @@ function movement(patch: Partial<StockMovement> & { id: string }): StockMovement
     type: 'SALE', bucket: 'LOT', productId: 'p1', variantId: null, lotId: 'l1',
     labels: { product: 'Croquetas', variant: null, lot: 'L-A' }, delta: -3, balanceAfter: 0, productBalanceAfter: 15,
     reason: null, note: null, removalCause: null, group: { type: 'SALE', id: 'sale-1' },
-    actor: { displayName: 'María López' }, createdAt: '2026-11-04T15:02:11.120Z', ...patch,
+    actor: { displayName: 'María López' }, createdAt: '2026-11-04T15:02:11.120Z', saleFolio: null, ...patch,
+    // Handoff 50 §10: the server sets saleId on every movement of a sale group, null otherwise.
+    saleId: 'saleId' in patch ? patch.saleId ?? null : (patch.group === undefined || patch.group?.type === 'SALE') ? (patch.group?.id ?? 'sale-1') : null,
   }
 }
 // Newest first, as the server sends them: the untracked row of the sale comes before the lot rows.
@@ -111,8 +113,23 @@ describe('buildKardexRows', () => {
 
   it('never exposes a sale or movement id in any visible text', () => {
     const rows = buildKardexRows(sale, new Set([buildKardexRows(sale, new Set())[0]!.key]))
-    const visible = JSON.stringify(rows.map(({ key: _key, ...rest }) => rest))
+    // `saleId` only feeds «Ver venta» (PRODUCTOS-10); it is never printed (StockKardex checks the HTML).
+    const visible = JSON.stringify(rows.map(({ key: _key, saleId: _saleId, saleFolio: _saleFolio, ...rest }) => rest))
     expect(visible).not.toContain('sale-1')
     expect(visible).not.toMatch(/"m[123]"/)
+  })
+
+  it('keeps the sale id of a sale operation for its link, not on the split rows', () => {
+    const key = buildKardexRows(sale, new Set())[0]!.key
+    const rows = buildKardexRows(sale, new Set([key]))
+    expect(rows.map(row => row.saleId)).toEqual(['sale-1', ...rows.slice(1).map(() => null)])
+  })
+
+  // Handoff 50 §10: the movement carries saleId + saleFolio; the row takes both from the server.
+  it('takes the sale id and folio from the movement, never from the group', () => {
+    const [row] = buildKardexRows([movement({ id: 'f', saleId: 'sale-9', saleFolio: 'A-202612-000018' })], new Set())
+    expect(row).toMatchObject({ saleId: 'sale-9', saleFolio: 'A-202612-000018' })
+    const [noSale] = buildKardexRows([movement({ id: 'n', saleId: null })], new Set())
+    expect(noSale).toMatchObject({ saleId: null, saleFolio: null })
   })
 })

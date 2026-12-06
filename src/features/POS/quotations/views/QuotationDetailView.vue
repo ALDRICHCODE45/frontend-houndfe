@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -15,11 +15,7 @@ import AssignCustomerSlideover from '@/features/POS/sales/components/AssignCusto
 import PriceListSelector from '@/features/POS/sales/components/PriceListSelector.vue'
 import ProductSearchPanel from '@/features/POS/sales/components/ProductSearchPanel.vue'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
-import {
-  CANCEL_REASON_LABEL,
-  QUOTATION_STATUS_LABEL,
-  QUOTATION_STATUS_TONE,
-} from '../constants/quotation.constants'
+import { CANCEL_REASON_LABEL } from '../constants/quotation.constants'
 import { quotationApi, QuotationPdfError } from '../api/quotation.api'
 import { useQuotationDetail } from '../composables/useQuotationDetail'
 import { useQuotationDraft } from '../composables/useQuotationDraft'
@@ -42,6 +38,11 @@ import QuotationCustomerCard from '../components/QuotationCustomerCard.vue'
 import QuotationPromotionCard from '../components/QuotationPromotionCard.vue'
 import QuotationConvertDialog from '../components/QuotationConvertDialog.vue'
 import ManagerApprovalDialog from '@/features/POS/sales/components/approval/ManagerApprovalDialog.vue'
+import { readApprovalRequired } from '@/features/POS/sales/components/approval/managerApproval'
+import type {
+  ApprovalRequiredDetails,
+  ManualPriceApprovalFields,
+} from '@/features/POS/sales/interfaces/approval.types'
 import {
   canConvertQuotation,
   useConvertQuotationToSale,
@@ -52,7 +53,11 @@ import {
   type OpenQuotationSaleTarget,
 } from '../composables/useOpenQuotationSale'
 import {
-  isExpired,
+  appliedPromotionTitle,
+  isDeletable,
+  promotionNoticeMessage,
+  isPartialPromotionNotice,
+  quotationDisplayStatus,
   quotationFolioOrNull,
   quotationPdfFileName,
   statusToLabel,
@@ -84,11 +89,29 @@ const canConvertPermission = computed(
 )
 
 const isCreateRoute = computed(() => route.path === '/pos/cotizaciones/nueva')
+/**
+ * D19 / ROLES-15: «Nueva cotización» creates nothing until the first save (the
+ * first product or customer). That save creates the draft — the folio is
+ * assigned then — and its id drives the editor right away, before the route
+ * replace lands.
+ */
+const createdQuotationId = ref<string | null>(null)
 const quotationId = computed(() => {
+  if (createdQuotationId.value) return createdQuotationId.value
   if (isCreateRoute.value) return null
   const value = route.params.id
   return typeof value === 'string' && value ? value : null
 })
+/** The unsaved «Nueva cotización» start (nothing created yet). */
+const isUnsavedNew = computed(() => isCreateRoute.value && !createdQuotationId.value)
+// Once the route catches up (replace to /:id) or moves elsewhere, the route is
+// the source of truth again; back on /nueva the start is unsaved again.
+watch(
+  () => route.fullPath,
+  () => {
+    createdQuotationId.value = null
+  },
+)
 
 const {
   quotation,
@@ -106,7 +129,17 @@ const {
 // drives the route replace; the other 15 mutations live here (S5).
 const draft = useQuotationDraft(quotationId)
 
-const isDraft = computed(() => quotation.value?.status === 'DRAFT')
+/**
+ * COT-03: the status a person sees — the API's effectiveStatus plus the local
+ * expiry. A draft past its expiry is EXPIRED: read-only, not sendable.
+ */
+const displayStatus = computed(() =>
+  quotation.value ? quotationDisplayStatus(quotation.value) : null,
+)
+/** Editable and sendable: a draft still in time. */
+const isDraft = computed(() => displayStatus.value === 'DRAFT')
+/** Stored as DRAFT, even if expired: the API still lets it be deleted. */
+const isStoredDraft = computed(() => quotation.value?.status === 'DRAFT')
 
 /** A 404 on the detail route is an empty state with a way back, not an error. */
 const isNotFound = computed(() => {
@@ -137,7 +170,7 @@ const NOTES_COUNTER_FROM = 252
 /** The record's name: its folio (handoff 46), like «Venta #45» on a sale; the customer has its card. */
 const title = computed(() => {
   const q = quotation.value
-  if (!q) return isCreateRoute.value ? 'Nueva cotización' : 'Cotización'
+  if (!q) return isUnsavedNew.value || isCreating.value ? 'Nueva cotización' : 'Cotización'
   const folio = quotationFolioOrNull(q)
   return folio ? `Cotización ${folio}` : 'Cotización sin folio'
 })
@@ -206,21 +239,29 @@ async function handleSellerChange(value: string | null): Promise<void> {
 // catches up, the view can mirror that transition locally. DRAFT is never
 // lazy-expired (the cashier can still edit it). The transition is purely
 // visual — we never persist it.
-const isLazyExpired = computed(() => {
-  const q = quotation.value
-  if (!q || q.status !== 'SENT') return false
-  return isExpired(q)
+const isLazyExpired = computed(() => displayStatus.value === 'EXPIRED')
+
+/** Status badge tone/label from the displayed status (COT-03). */
+const headerStatus = computed(() => {
+  const status = displayStatus.value
+  if (!status) return null
+  return { tone: statusToTone(status), label: statusToLabel(status) }
 })
 
-/** Status badge tone/label: prefer the lazy-EXPIRED view when applicable. */
-const headerStatus = computed(() => {
+/**
+ * COT-16: whether the quotation was ever sent. Handoff 58: a stored `sentAt` answers it (the stepper
+ * reads it directly). Without one, only drafts can be cancelled and an expired one still stored as
+ * DRAFT was never sent.
+ */
+const wasSent = computed(() => {
   const q = quotation.value
-  if (!q) return null
-  if (isLazyExpired.value) {
-    return { tone: QUOTATION_STATUS_TONE.EXPIRED, label: QUOTATION_STATUS_LABEL.EXPIRED }
-  }
-  return { tone: statusToTone(q.status), label: statusToLabel(q.status) }
+  if (!q) return true
+  if (q.sentAt) return true
+  if (q.status === 'CANCELLED') return false
+  if (q.status === 'DRAFT') return false
+  return true
 })
+const sentAt = computed<string | null | undefined>(() => quotation.value?.sentAt)
 
 const cancelReasonLabel = computed<string | null>(() => {
   const reason = quotation.value?.cancelReason
@@ -234,13 +275,18 @@ const canceledAtFormatted = computed<string | null>(() => {
   return formatDate(at)
 })
 
+// COT-04: dates read in the branch zone, whatever the browser's zone.
 const dateFormatter = new Intl.DateTimeFormat('es-MX', {
   dateStyle: 'medium',
   timeStyle: 'short',
+  timeZone: 'America/Mexico_City',
 })
 
-function formatDate(value: string): string {
-  return dateFormatter.format(new Date(value))
+/** COT-05: an unreadable value never throws (RangeError) — it reads «—». */
+function formatDate(value: string | null | undefined): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '—' : dateFormatter.format(date)
 }
 
 function goBack(): void {
@@ -248,6 +294,12 @@ function goBack(): void {
 }
 
 async function handleCustomerSelected(customerId: string): Promise<void> {
+  if (isUnsavedNew.value) {
+    // D19: the first save — create the draft with this customer.
+    isAssignCustomerOpen.value = false
+    await saveNewQuotation(customerId)
+    return
+  }
   if (!isDraft.value) return // defense-in-depth — UI also hides the button
   await assignCustomer(customerId)
   isAssignCustomerOpen.value = false
@@ -361,9 +413,19 @@ watch(
 )
 
 async function handleAddProduct(productId: string, variantId: string | null): Promise<void> {
+  if (isUnsavedNew.value) {
+    // D19: the first product saves the quotation, then lands on it.
+    const created = await saveNewQuotation(queryCustomerId())
+    if (!created) {
+      isProductSearchOpen.value = false
+      return
+    }
+    await draft.addItem(productId, 1, variantId ?? undefined)
+    return
+  }
   if (!isDraft.value) return // defense-in-depth
+  // COT-22: the search stays open so several products go in a row.
   await draft.addItem(productId, 1, variantId ?? undefined)
-  isProductSearchOpen.value = false
 }
 
 async function handleUpdateQuantity(itemId: string, quantity: number): Promise<void> {
@@ -420,11 +482,76 @@ function handlePriceOverrideCancel(): void {
   pendingOverrideItemId.value = null
 }
 
+/**
+ * D17 / COT-07 (handoff 56 §9): a cut beyond the sucursal threshold answers 422 APPROVAL_REQUIRED.
+ * The price modal closes and the manager step (same ManagerApprovalDialog as the POS) re-sends the
+ * same price once with `reason` + `approval`. Approval errors stay inside that dialog.
+ */
+const priceApproval = shallowRef<{
+  itemId: string
+  details: ApprovalRequiredDetails
+  body: { unitPriceCents: number }
+} | null>(null)
+
 async function handlePriceOverrideSubmit(itemId: string, unitPriceCents: number): Promise<void> {
   if (!isDraft.value) return
-  await draft.overridePrice(itemId, unitPriceCents)
+  try {
+    await draft.overridePrice(itemId, unitPriceCents)
+  } catch (error) {
+    const details = readApprovalRequired(error)
+    if (!details) throw error
+    priceApproval.value = { itemId, details, body: { unitPriceCents } }
+  }
   pendingOverrideItemId.value = null
 }
+
+async function sendPriceApproval(body: object): Promise<void> {
+  const request = priceApproval.value
+  if (!request) throw new Error('No price waiting for approval')
+  const { reason, approval } = body as ManualPriceApprovalFields
+  await draft.overridePrice(request.itemId, request.body.unitPriceCents, { reason, approval })
+  priceApproval.value = null
+}
+
+function onPriceApprovalOpen(open: boolean): void {
+  if (!open) priceApproval.value = null
+}
+
+// ── COT-14 / D16 / D18 (handoff 56 §7-§8): what changed or is left out ────────
+/**
+ * Reading an open draft can re-price it (`pricingRefreshed: true`, only on that GET). The next read
+ * answers `false` (the new prices are already saved), so the notice is kept for this quotation until
+ * the seller dismisses it or opens another one.
+ */
+const pricingRefreshedFor = ref<string | null>(null)
+watch(
+  () => [quotation.value?.id, quotation.value?.pricingRefreshed] as const,
+  ([id, refreshed]) => {
+    if (id && refreshed === true) pricingRefreshedFor.value = id
+  },
+  { immediate: true },
+)
+const showPricingRefreshed = computed(
+  () => isDraft.value && !!quotation.value && pricingRefreshedFor.value === quotation.value.id,
+)
+function dismissPricingRefreshed(): void {
+  pricingRefreshedFor.value = null
+}
+
+/** Every notice of the draft in plain words (handoff 56 §8 / §12.2). */
+const allPromotionNotices = computed(() =>
+  isDraft.value
+    ? (quotation.value?.promotionNotices ?? []).map((notice) => ({
+        key: `${notice.code}-${notice.promotionId}`,
+        partial: isPartialPromotionNotice(notice),
+        message: promotionNoticeMessage(notice),
+      }))
+    : [],
+)
+/** Promotions left out of this draft (not in its totals nor its PDF): capacity exhausted. */
+const promotionNotices = computed(() => allPromotionNotices.value.filter((notice) => !notice.partial))
+/** D18: promotions applied up to their capacity (they ARE in the totals, on fewer units). */
+const promotionCapacityNotices = computed(() => allPromotionNotices.value.filter((notice) => notice.partial))
 
 // ── S6: promotions + expiry + totals footer ───────────────────────────────────
 
@@ -441,6 +568,21 @@ const resolvedAppliedPromotions = computed(() =>
 )
 
 const vetoedPromotionIds = computed(() => quotation.value?.vetoedPromotionIds ?? [])
+
+/**
+ * COT-06: what each promotion really saves on this quotation. Since handoff 56
+ * §5 `appliedPromotions[].discountCents` already IS the whole saving over its
+ * lines (the lines then carry `lineDiscountCents`): return `null` so the card
+ * shows that amount as-is (multiplying again would double it). An older payload
+ * sent the discount of ONE unit: derive per-unit discount × quantity from the
+ * lines. `null` too when no line carries the promotion (an order discount).
+ */
+function promotionSavingsCents(promotionId: string): number | null {
+  if (items.value.some((item) => typeof item.lineDiscountCents === 'number')) return null
+  const lines = items.value.filter((item) => item.promotionId === promotionId)
+  if (lines.length === 0) return null
+  return lines.reduce((sum, item) => sum + item.discountAmountCents * item.quantity, 0)
+}
 
 /** Two-way binding shim for the expiry picker — the picker emits ISO/null,
  *  the composable owns the cache invalidation + toast. */
@@ -517,10 +659,8 @@ function appliedMethod(promotionId: string): string {
  *  backend-provided title from appliedPromotions (derived from item.discountTitle,
  *  which can be null). Uses the raw ID only as a last resort. */
 function resolvePromotionTitle(promotionId: string, backendTitle?: string | null): string {
-  const lookupTitle = promotionLookup.value.get(promotionId)?.title
-  if (lookupTitle) return lookupTitle
-  if (backendTitle) return backendTitle
-  return promotionId
+  // COT-06 (handoff 56 §5): the API sends the promotion name; never show the id.
+  return appliedPromotionTitle(promotionId, backendTitle, promotionLookup.value.get(promotionId)?.title)
 }
 
 const isLoadingAllPromos = computed(
@@ -529,7 +669,14 @@ const isLoadingAllPromos = computed(
 
 const allPromoItems = computed(() => {
   const appliedIds = new Set(appliedPromotions.value.map((p) => p.promotionId))
-  const all = [...manualPromotions.value, ...automaticPromotions.value]
+  const vetoedIds = new Set(vetoedPromotionIds.value)
+  // COT-10: an automatic promotion applies by itself when the quotation meets
+  // its conditions; picking one that is neither applied nor set aside did
+  // nothing. Only what the picker can change is offered.
+  const automaticChangeable = automaticPromotions.value.filter(
+    (p) => appliedIds.has(p.id) || vetoedIds.has(p.id),
+  )
+  const all = [...manualPromotions.value, ...automaticChangeable]
   return all.map((p) => {
     const isApplied = appliedIds.has(p.id)
     const typeLabel = PROMOTION_TYPE_LABELS[p.type] ?? p.type
@@ -735,28 +882,36 @@ onUnmounted(() => {
   }
 })
 
-async function runCreate(): Promise<void> {
-  const rawCustomerId = route.query.customerId
-  const customerId = typeof rawCustomerId === 'string' && rawCustomerId ? rawCustomerId : undefined
+/** The customer the «Crear cotización» shortcut opened «Nueva cotización» with. */
+function queryCustomerId(): string | undefined {
+  const raw = route.query.customerId
+  return typeof raw === 'string' && raw ? raw : undefined
+}
 
+/**
+ * D19 / ROLES-15: the first save of «Nueva cotización». Creates the draft (the
+ * folio is assigned here, never on open) and switches the editor to it.
+ * Returns the created quotation, or null when the save failed (shown with
+ * Reintentar).
+ */
+async function saveNewQuotation(customerId?: string): Promise<QuotationResponseDto | null> {
   isCreating.value = true
   createError.value = null
   try {
-    await createDraft(customerId)
+    const created = await createDraft(customerId)
+    createdQuotationId.value = created.id
+    return created
   } catch (caught) {
     createError.value = caught
+    return null
   } finally {
     isCreating.value = false
   }
 }
 
-onMounted(() => {
-  if (isCreateRoute.value) void runCreate()
-})
-
-/** Reintentar: re-run the creation on the create route, else refetch the record. */
+/** Reintentar: back to the unsaved start on the create route, else refetch the record. */
 function retryLoad(): void {
-  if (isCreateRoute.value) void runCreate()
+  if (isUnsavedNew.value) createError.value = null
   else void refetch()
 }
 
@@ -847,7 +1002,8 @@ const headerActions = computed<RowAction[]>(() => [
   ...(isDraft.value && canUpdateQuotation.value
     ? [{ key: 'cancel', label: 'Cancelar cotización…', icon: 'i-lucide-ban' }]
     : []),
-  ...(isDraft.value && canDeleteQuotation.value
+  // COT-18: the API deletes DRAFT (even expired) and CANCELLED quotations.
+  ...(quotation.value && isDeletable(quotation.value.status) && canDeleteQuotation.value
     ? [{ key: 'delete', label: 'Eliminar…', icon: 'i-lucide-trash-2', destructive: true }]
     : []),
 ])
@@ -965,7 +1121,7 @@ function onHeaderAction(key: string): void {
           <!-- REQ-UI-003: 3-state progress stepper placed below the status
                metadata so it reads as a secondary detail, not the primary
                visual anchor. Compact presentation — smaller nodes and text. -->
-          <QuotationProgressStepper v-if="quotation && !isMobile" :status="quotation.status" compact />
+          <QuotationProgressStepper v-if="quotation && !isMobile" :status="displayStatus ?? quotation.status" :sent="wasSent" :sent-at="sentAt" compact />
         </div>
       </header>
     </template>
@@ -973,7 +1129,7 @@ function onHeaderAction(key: string): void {
     <div class="px-4 sm:px-6">
       <div class="flex flex-col gap-6 px-4 py-6 sm:px-8 lg:px-10">
         <!-- Mobile: the stepper scrolls with the page instead of growing the pinned header. -->
-        <QuotationProgressStepper v-if="quotation && isMobile" :status="quotation.status" compact />
+        <QuotationProgressStepper v-if="quotation && isMobile" :status="displayStatus ?? quotation.status" :sent="wasSent" :sent-at="sentAt" compact />
         <div
           v-if="isCreating || isLoading"
           class="quotation-skeleton"
@@ -1027,6 +1183,74 @@ function onHeaderAction(key: string): void {
             @action="retryLoad"
           />
         </div>
+
+        <!-- D19 / ROLES-15: «Nueva cotización» creates nothing on open. The first product or
+             customer saves it (the folio is assigned then) and the editor takes over. -->
+        <section
+          v-else-if="isUnsavedNew"
+          class="min-w-0 flex flex-col gap-4 rounded-xl border border-default bg-default p-5"
+          data-testid="new-quotation-start"
+        >
+          <div>
+            <h2 class="text-base font-semibold text-highlighted">Empieza la cotización</h2>
+            <p class="mt-1 text-sm text-muted">
+              Agrega el primer producto o asigna un cliente. El folio se asigna al guardar; si
+              sales sin agregar nada, no se crea ninguna cotización.
+            </p>
+          </div>
+          <div v-if="canUpdateQuotation" class="flex flex-wrap gap-2">
+            <button
+              type="button"
+              class="quotation-header-primary"
+              data-testid="new-quotation-add-product"
+              @click="isProductSearchOpen = true"
+            >
+              <UIcon name="i-lucide-plus" class="h-4 w-4" />
+              Agregar producto
+            </button>
+            <button
+              v-if="!queryCustomerId()"
+              type="button"
+              class="quotation-outline-action"
+              data-testid="new-quotation-assign-customer"
+              @click="isAssignCustomerOpen = true"
+            >
+              <UIcon name="i-lucide-user" class="h-4 w-4" />
+              Asignar cliente
+            </button>
+          </div>
+          <p v-else class="text-sm text-muted" data-testid="new-quotation-no-permission">
+            No tienes permiso para crear cotizaciones.
+          </p>
+
+          <AssignCustomerSlideover
+            v-model:open="isAssignCustomerOpen"
+            portal-class="hf-theme hf-ui hf-form-overlay quotations-workspace-portal"
+            @customer-selected="handleCustomerSelected"
+          />
+          <USlideover
+            v-if="isProductSearchOpen"
+            :open="isProductSearchOpen"
+            side="right"
+            inset
+            :ui="{ content: 'hf-theme hf-ui hf-form-overlay quotations-workspace-portal !max-w-xl' }"
+            @update:open="
+              (value: boolean) => {
+                if (!value) isProductSearchOpen = false
+              }
+            "
+          >
+            <template #title>Buscar productos</template>
+            <template #body>
+              <ProductSearchPanel
+                class="h-full product-search-panel--two-cols quotations-product-search"
+                data-testid="product-search-panel"
+                portal-class="hf-theme hf-ui hf-form-overlay quotations-workspace-portal"
+                @add-product="handleAddProduct"
+              />
+            </template>
+          </USlideover>
+        </section>
 
         <template v-else-if="quotation">
           <!-- T-UI-03 — REQ-UI-002: 2-column Coco layout. The grid splits at the
@@ -1159,6 +1383,58 @@ function onHeaderAction(key: string): void {
                 />
               </section>
 
+              <!-- COT-14 (handoff 56 §7): opening the draft re-priced it. -->
+              <section
+                v-if="showPricingRefreshed"
+                class="min-w-0 quotation-banner quotation-banner--warning flex items-start justify-between gap-3"
+                role="status"
+                data-testid="pricing-refreshed-notice"
+              >
+                <div>
+                  <p class="font-semibold">Actualizamos precios y promociones de esta cotización</p>
+                  <p class="mt-1 text-muted">
+                    Algún precio o promoción cambió desde la última vez. Revisa el total antes de
+                    enviarla.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="quotation-inline-link shrink-0"
+                  data-testid="pricing-refreshed-dismiss"
+                  @click="dismissPricingRefreshed"
+                >
+                  Entendido
+                </button>
+              </section>
+
+              <!-- D18 (handoff 56 §12.2): applied up to the capacity, with a notice. -->
+              <section
+                v-if="promotionCapacityNotices.length > 0"
+                class="min-w-0 quotation-banner quotation-banner--warning"
+                role="status"
+                data-testid="promotion-capacity-notices"
+              >
+                <p class="font-semibold">Promociones con cupo parcial</p>
+                <ul class="mt-1 flex list-disc flex-col gap-1 pl-5 text-muted">
+                  <li v-for="notice in promotionCapacityNotices" :key="notice.key">{{ notice.message }}</li>
+                </ul>
+              </section>
+
+              <!-- Handoff 56 §8: promotions this quotation (and its PDF) leaves out (no capacity left).
+                   D16: quotations now apply every promotion like the POS, so NOT_QUOTABLE no longer
+                   comes; an old payload still reads harmlessly here. -->
+              <section
+                v-if="promotionNotices.length > 0"
+                class="min-w-0 quotation-banner quotation-banner--warning"
+                role="status"
+                data-testid="promotion-notices"
+              >
+                <p class="font-semibold">Promociones que no entran en esta cotización</p>
+                <ul class="mt-1 flex list-disc flex-col gap-1 pl-5 text-muted">
+                  <li v-for="notice in promotionNotices" :key="notice.key">{{ notice.message }}</li>
+                </ul>
+              </section>
+
               <!-- Items section — always visible. The list + add-product affordance
                    in DRAFT; read-only list for every other status. Product search
                    opens in a dedicated slideover (not inline) so the items list is
@@ -1207,8 +1483,8 @@ function onHeaderAction(key: string): void {
 
               <!-- S6 — promotions section. Only visible in DRAFT (mutations are
                    blocked server-side for any other status). Three sub-blocks:
-                     1. Applied promotions (manual + auto) with "Quitar"/"Vetar".
-                     2. Vetoed auto promotions with "Re-activar".
+                     1. Applied promotions (manual + auto) with "Quitar"/"No aplicar".
+                     2. Set-aside auto promotions with "Volver a aplicar" (COT-20).
                      3. One picker (USelectMenu) over the ACTIVE manual promotions —
                         the cashier picks a promotion instead of typing its ID, and it
                         applies immediately on selection. The backend validates the type. -->
@@ -1235,6 +1511,7 @@ function onHeaderAction(key: string): void {
                     <li v-for="promo in resolvedAppliedPromotions" :key="promo.promotionId">
                       <QuotationPromotionCard
                         :promotion="promo"
+                        :savings-cents="promotionSavingsCents(promo.promotionId)"
                         :method="appliedMethod(promo.promotionId) === 'Manual' ? 'MANUAL' : 'AUTOMATIC'"
                         @remove="handleRemoveAppliedPromotion"
                         @veto="handleRemoveAppliedPromotion"
@@ -1248,7 +1525,7 @@ function onHeaderAction(key: string): void {
                   class="flex flex-col gap-2"
                   data-testid="vetoed-promotions-list"
                 >
-                  <p class="text-sm font-medium text-muted">Vetadas</p>
+                  <p class="text-sm font-medium text-muted">No aplicadas</p>
                   <ul class="flex flex-col gap-2">
                     <li
                       v-for="promo in vetoedPromotions"
@@ -1267,7 +1544,7 @@ function onHeaderAction(key: string): void {
                         @click="handleUnvetoPromotion(promo.promotionId)"
                       >
                         <UIcon name="i-lucide-rotate-ccw" class="h-3.5 w-3.5" />
-                        Re-activar
+                        Volver a aplicar
                       </button>
                     </li>
                   </ul>
@@ -1351,7 +1628,10 @@ function onHeaderAction(key: string): void {
                 data-testid="lazy-expired-notice"
               >
                 <p class="font-semibold">Cotización expirada</p>
-                <p class="mt-1 text-muted">Pasó su fecha límite; se actualizará al recargar.</p>
+                <p class="mt-1 text-muted">
+                  Pasó su fecha límite: ya no se puede editar, enviar ni convertir en venta. Para
+                  retomarla, crea una nueva cotización.
+                </p>
               </section>
 
               <!-- S8 — generic read-only banner. Placed BELOW the more specific
@@ -1516,6 +1796,17 @@ function onHeaderAction(key: string): void {
             @confirm="handleConvertConfirm"
             @close="closeConvertDialog"
             @view-sale="viewRejectedSale"
+          />
+
+          <!-- D17 (handoff 56 §9): manager approval of a manual price while quoting. -->
+          <ManagerApprovalDialog
+            v-if="priceApproval"
+            :open="true"
+            :details="priceApproval.details"
+            :body="priceApproval.body"
+            :send="sendPriceApproval"
+            portal-class="quotations-workspace-portal"
+            @update:open="onPriceApprovalOpen"
           />
 
           <!-- T4h2 (handoff 44 §4.2): manager approval of the conversion. -->

@@ -89,3 +89,11 @@ export interface PurchaseOrderPage {
   items: PurchaseOrderSummary[]
   nextCursor: string | null
 }
+// D29 / COMPRAS-07: POST /:id/send-email answer. Sends are not stored on the order.
+export interface OrderEmailReceipt { orderId: string; sentTo: string[]; sentAt: string }
+// D30 / COMPRAS-22: GET /current-cost answer.
+export interface CurrentCostResponse {
+  productId: string
+  variantId: string | null
+  currentUnitCost: { amount: string; currency: string; unit: string | null; taxBasis: TaxBasis } | null
+}

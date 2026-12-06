@@ -9,6 +9,8 @@ const METHOD_META = {
   CARD_DEBIT: { label: 'Débito', icon: 'i-lucide-credit-card' },
   CARD_CREDIT: { label: 'T. Crédito', icon: 'i-lucide-credit-card' },
   TRANSFER: { label: 'Transferencia', icon: 'i-lucide-arrow-left-right' },
+  VOUCHER: { label: 'Vales', icon: 'i-lucide-ticket' },
+  OTHER: { label: 'Otro', icon: 'i-lucide-circle-ellipsis' },
   CREDIT: { label: 'Crédito', icon: 'i-lucide-hand-coins' },
 } as const satisfies Record<string, MethodMeta>
 

@@ -51,6 +51,10 @@ describe('parseRefundSettlementResponse', () => {
     expect(parseRefundSettlementResponse({ ...PARTIAL, reference: null }, expected).reference).toBeNull()
   })
 
+  it.each(['voucher', 'other'])('D31: accepts a settlement paid with %s', (method) => {
+    expect(parseRefundSettlementResponse({ ...PARTIAL, method }, expected).method).toBe(method)
+  })
+
   it('rejects an unknown key (strict)', () => {
     expect(() => parseRefundSettlementResponse({ ...PARTIAL, note: 'x' }, expected)).toThrow(ZodError)
   })

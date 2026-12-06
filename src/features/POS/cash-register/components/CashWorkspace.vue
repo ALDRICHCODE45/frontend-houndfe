@@ -28,12 +28,12 @@ defineProps<{ title: string }>()
         <slot name="side" />
       </aside>
 
-      <main class="cash-a-main" aria-labelledby="cash-shift-heading" data-testid="cash-workspace-main">
+      <section class="cash-a-main" aria-labelledby="cash-shift-heading" data-testid="cash-workspace-main">
         <header class="cash-a-head" data-testid="cash-workspace-head">
           <slot name="head" />
         </header>
         <slot />
-      </main>
+      </section>
 
       <aside
         v-if="$slots.context"

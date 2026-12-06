@@ -62,4 +62,30 @@ describe('useCatalogBranchDetail', () => {
     expect(fetchMock).not.toHaveBeenCalled()
     expect(branch().branch.value).toBeNull()
   })
+
+  it('reads the card again when the next page opens: the server keeps no copy, so neither does the store', async () => {
+    fetchMock.mockResolvedValueOnce(detail).mockResolvedValueOnce({ ...detail, phone: '5550001111' })
+    const slug = shallowRef<string | null>('centro')
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    const harness = () => {
+      let result!: ReturnType<typeof useCatalogBranchDetail>
+      mount(
+        defineComponent({
+          setup: () => {
+            result = useCatalogBranchDetail(slug)
+            return () => null
+          },
+        }),
+        { global: { plugins: [[VueQueryPlugin, { queryClient }]] } },
+      )
+      return () => result
+    }
+    harness()
+    await flushPromises()
+    // The footer still shows the card when the product page mounts its own.
+    const next = harness()
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(next().branch.value?.phone).toBe('5550001111')
+  })
 })

@@ -29,11 +29,11 @@ describe('usePromotionColumns', () => {
     expect(col!.enableSorting).toBe(true)
   })
 
-  it('includes a startDate column with header "Inicio" that is sortable', () => {
+  it('includes a startDate column with header "Vigencia" that is sortable (COT-15)', () => {
     const { columns } = usePromotionColumns()
     const col = columns.find((c) => 'accessorKey' in c && c.accessorKey === 'startDate')
     expect(col).toBeDefined()
-    expect(col!.header).toBe('Inicio')
+    expect(col!.header).toBe('Vigencia')
     expect(col!.enableSorting).toBe(true)
   })
 
@@ -106,7 +106,7 @@ describe('usePromotionColumns', () => {
   it('getTypeConfig returns correct config for BUY_X_GET_Y', () => {
     const { getTypeConfig } = usePromotionColumns()
     const config = getTypeConfig('BUY_X_GET_Y')
-    expect(config.label).toBe('2x1, 3x2...')
+    expect(config.label).toBe('2x1, 3x2 o similares')
   })
 
   it('exports getMethodConfig helper', () => {

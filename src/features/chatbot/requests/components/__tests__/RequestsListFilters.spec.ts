@@ -75,6 +75,17 @@ describe('RequestsListFilters — chips', () => {
     expect(chip(wrapper, 'windowClosingSoon').text().replace(/\s+/g, ' ')).toBe('Ventana por cerrar 3')
   })
 
+  it.each(['scheduled', 'resolved', 'cancelled'])(
+    'in %s the chips show no number: the counts are of the open requests, not of this tab',
+    (tab) => {
+      const wrapper = mountFilters({ tab })
+      expect(chip(wrapper, 'mine').text()).toBe('Mías')
+      expect(chip(wrapper, 'unassigned').text()).toBe('Sin responsable')
+      expect(chip(wrapper, 'overdue').text()).toBe('Vencidas')
+      expect(chip(wrapper, 'windowClosingSoon').text()).toBe('Ventana por cerrar')
+    },
+  )
+
   it('Sin responsable has no number when the backend sends no counts.unassigned', () => {
     const wrapper = mountFilters({ counts: { ...countsFixture, unassigned: undefined } })
     expect(chip(wrapper, 'unassigned').text()).toBe('Sin responsable')

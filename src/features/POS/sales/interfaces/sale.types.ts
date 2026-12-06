@@ -10,7 +10,6 @@ import type {
   SALE_STATUS,
   SALE_TIMELINE_EVENT_TYPE,
 } from '../constants/sale.constants'
-import type { PaymentMethodCategory } from '@/core/shared/constants/payment-method-category'
 import type { PendingRefundRow } from './pending-refund.types'
 import type { ManualPriceApprovalFields } from './approval.types'
 import type { SaleShippingAddressSnapshot } from './sale-shipping-address.schema'
@@ -402,10 +401,14 @@ export interface SaleDetail {
   // confirmed. Null means PUBLICO (the system default). Optional so
   // pre-existing fixtures that omit the field still type-check.
   globalPriceListId?: string | null
+  /** CLIENTES-07 (handoff 52 §4): the list the sale was priced with (default list when none). */
+  priceList?: { id: string; name: string } | null
   // T20 (handoff 06, «Cancelled sale detail»): null / [] on a confirmed sale.
   // `parseSaleDetail` always fills them; optional so older fixtures type-check.
   canceledAt?: string | null
   cancelReason?: SaleDetailCancelReason | null
+  /** D8 (handoff 58): the free-text note written when cancelling; null without one. */
+  cancelNote?: string | null
   /**
    * Null when the user who cancelled no longer exists, and for a HOLD_EXPIRED cancellation (the
    * system cancelled it: show «Sistema», see `saleCanceledByLabel`).
@@ -454,6 +457,8 @@ export type SaleDetailCancelReason = SaleCancellationReason | typeof SALE_HOLD_E
 
 export interface SaleCancellationRequest {
   reason: SaleCancellationReason
+  /** D8 (handoff 58): optional free text, ≤ 500 characters; a blank note is never sent. */
+  cancelNote?: string | null
 }
 
 interface SaleCancellationRestockedItem {
@@ -727,6 +732,8 @@ export type DraftCustomerAssignmentErrorCode =
   | 'SHIPPING_ADDRESS_REQUIRES_CUSTOMER'
   | 'SALE_NOT_DRAFT'
   | 'SALE_UPDATE_FORBIDDEN'
+  /** Handoff 49 §6: 409 on PUT /sales/:id/customer with an archived customer. */
+  | 'CUSTOMER_ARCHIVED'
 
 export interface AssignSellerPayload {
   sellerUserId: string
@@ -805,6 +812,24 @@ export interface Sale {
    * Optional: older drafts omit it. Read through `readExcludedPromotions` (lenient).
    */
   excludedPromotions?: SaleExcludedPromotion[]
+  /**
+   * D18 (handoff 56 §12.2): promotions the capacity cut short on this recompute. Only DRAFT responses
+   * that recomputed promotions carry entries; a plain re-read answers `[]`. Optional: older payloads
+   * omit it. Read through `readPromotionNotices` (lenient).
+   */
+  promotionNotices?: SalePromotionNotice[]
+}
+
+/** One entry of `promotionNotices` (handoff 56 §12.2). */
+export interface SalePromotionNotice {
+  code: 'PROMOTION_CAPACITY_PARTIAL' | 'PROMOTION_CAPACITY_INSUFFICIENT'
+  promotionId: string
+  title: string
+  remainingUnits: number | null
+  /** PARTIAL only: units it would discount without the cap. */
+  requestedUnits: number | null
+  /** PARTIAL only: units discounted (= remainingUnits). */
+  appliedUnits: number | null
 }
 
 /** One entry of `excludedPromotions` (handoff 44 §6.4). */
@@ -992,7 +1017,8 @@ export interface PosCatalogResponse {
 export interface ActivePaymentMethodProjection {
   id: string
   name: string
-  category: PaymentMethodCategory
+  /** D31 (handoff 58): also `voucher` («Vales») and `other` («Otro»). */
+  category: CollectionPaymentMethod
   subtitle: string | null
 }
 

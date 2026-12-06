@@ -109,8 +109,9 @@ export function useSupplierCommands(context: MaybeRefOrGetter<SupplierCommandCon
 
   function create(input: SupplierInput): Promise<Outcome> {
     if (attempt || request || !allowed('create')) return Promise.resolve({ status: 'blocked' })
-    const { displayName, termsText, status } = input
-    return run({ kind: 'create', key: crypto.randomUUID(), input: Object.freeze({ displayName, termsText, status }) })
+    const { displayName, termsText, status, contactName, phone, email } = input
+    const contact = Object.fromEntries(Object.entries({ contactName, phone, email }).filter(([, value]) => value !== undefined))
+    return run({ kind: 'create', key: crypto.randomUUID(), input: Object.freeze({ displayName, termsText, status, ...contact }) })
   }
   function update(id: string, input: SupplierPatch): Promise<Outcome> {
     if (attempt || request || !allowed('update')) return Promise.resolve({ status: 'blocked' })

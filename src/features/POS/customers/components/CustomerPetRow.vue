@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** One pet in the «Mascotas» list: name, species · breed, size, `ageLabel` as is, allergies highlighted. */
+/** One pet in the «Mascotas» list: name, species · breed, size, `ageLabel` as the server writes it, allergies highlighted. */
 import { computed } from 'vue'
 import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActionsMenu.vue'
 import { petSizeLabel, petSpeciesLabel } from '../pets/petForm'

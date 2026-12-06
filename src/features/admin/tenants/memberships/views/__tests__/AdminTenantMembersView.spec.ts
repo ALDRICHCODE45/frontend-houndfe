@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import { defineComponent, h } from 'vue'
 import AdminTenantMembersView from '../AdminTenantMembersView.vue'
+import MembershipUpsertSlideover from '../../components/MembershipUpsertSlideover.vue'
 import { adminTenantMembershipQueryKeys } from '@/core/shared/constants/query-keys'
 
 /**
@@ -88,8 +89,9 @@ vi.mock('../../api/memberships.api', () => ({
 }))
 
 // Mock Nuxt UI toast
-const mockToastAdd = vi.fn()
+const mockToastAdd = vi.hoisted(() => vi.fn())
 Object.assign(globalThis, { useToast: vi.fn(() => ({ add: mockToastAdd })) })
+vi.mock('@nuxt/ui/runtime/composables/useToast', () => ({ useToast: () => ({ add: mockToastAdd }) }))
 
 describe('AdminTenantMembersView - useServerTable wiring', () => {
   beforeEach(() => {
@@ -415,5 +417,91 @@ describe('AdminTenantMembersView - permission guards', () => {
       delete: true,
     })
     expect(rowActionLabels(wrapper)).toEqual(['Eliminar miembro…'])
+  })
+
+  // ADMIN-SISTEMA-16: the confirmation names the person, not the email.
+  it('names the member in the remove confirmation', async () => {
+    const wrapper = await mountWithPermissions({ read: true, update: true, delete: true })
+    const vm = wrapper.vm as unknown as {
+      openRemoveConfirm: (m: Record<string, unknown>) => void
+      confirmState: { description: string }
+    }
+    vm.openRemoveConfirm({ id: 'm-1', userName: 'Audit Admin Cajero', userEmail: 'cajero@test.com' })
+    expect(vm.confirmState.description).toBe(
+      'Audit Admin Cajero dejará de tener acceso a esta sucursal. Su cuenta sigue existiendo.',
+    )
+  })
+})
+
+// Handoff 51 §4e (L9): only a super admin keeps the partial user search in «Agregar miembro».
+describe('AdminTenantMembersView - member search mode', () => {
+  async function createPanel(isSuperAdmin: boolean) {
+    const { useAuthStore } = await import('@/features/auth/stores/useAuthStore')
+    vi.mocked(useAuthStore).mockReturnValue({
+      isSuperAdmin,
+      currentTenant: { id: 'tenant-123', name: 'Sucursal de prueba', slug: 'test' },
+      userCan: vi.fn(() => true),
+    } as never)
+    const wrapper = mount(AdminTenantMembersView, {
+      global: {
+        stubs: {
+          AppDataTable: true,
+          SortableHeader: true,
+          MembershipUpsertSlideover: true,
+          ConfirmModal: true,
+        },
+      },
+    })
+    return wrapper
+      .findAllComponents(MembershipUpsertSlideover)
+      .find((panel) => panel.props('mode') === 'create')!
+  }
+
+  it('asks a tenant admin for the full email', async () => {
+    expect((await createPanel(false)).props('fullEmailSearch')).toBe(true)
+  })
+
+  it('keeps the partial search for a super admin', async () => {
+    expect((await createPanel(true)).props('fullEmailSearch')).toBe(false)
+  })
+})
+
+// D6 (handoff 51 §8): an update can retire the membership id, so the list is refetched.
+describe('AdminTenantMembersView - member roles update', () => {
+  async function editOptions() {
+    const { useQueryClient, useMutation } = await import('@tanstack/vue-query')
+    const invalidateQueries = vi.fn().mockResolvedValue(undefined)
+    vi.mocked(useQueryClient).mockReturnValue({ invalidateQueries } as unknown as ReturnType<typeof useQueryClient>)
+    vi.mocked(useMutation).mockClear()
+    mount(AdminTenantMembersView, {
+      global: {
+        stubs: { AppDataTable: true, SortableHeader: true, MembershipUpsertSlideover: true, ConfirmModal: true },
+      },
+    })
+    const options = vi.mocked(useMutation).mock.calls[1]?.[0] as {
+      onSuccess: () => Promise<void>
+      onError: (error: unknown) => Promise<void> | void
+    }
+    return { options, invalidateQueries }
+  }
+
+  it('confirms the new roles and refetches the members', async () => {
+    const { options, invalidateQueries } = await editOptions()
+    await options.onSuccess()
+    expect(mockToastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Roles actualizados' }))
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: adminTenantMembershipQueryKeys.list('tenant-123'),
+    })
+  })
+
+  it('refetches the members when the membership id is no longer valid', async () => {
+    const { options, invalidateQueries } = await editOptions()
+    await options.onError({
+      message: 'Request failed',
+      response: { status: 404, data: { message: 'TENANT_MEMBERSHIP_NOT_FOUND' } },
+    })
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: adminTenantMembershipQueryKeys.list('tenant-123'),
+    })
   })
 })

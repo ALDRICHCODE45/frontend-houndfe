@@ -20,6 +20,12 @@
  *   3. LAST ENTRY (S9, owner L8). While blind, after a cash in/out the cashier
  *      sees only the confirmation of that last entry — built from the POST
  *      response the view hands in as `lastMovement` — never a list or a total.
+ *
+ *   4. SALE (handoff 53, CAJA-11). A movement of a sale shows the full folio
+ *      (`saleFolio ?? «Venta sin folio»`), linked by `saleId` — never `sourceId`,
+ *      which is a payment/settlement id — to `/pos/ventas/:id` only with
+ *      `read:Sale` (`canOpenSales`); otherwise plain text. Manual movements and
+ *      older payloads without the keys show nothing.
  */
 import { computed, ref } from 'vue'
 import AppDataTable from '@/core/shared/components/DataTable/AppDataTable.vue'
@@ -31,6 +37,7 @@ import { pesosToCents } from '../utils/cash-input'
 import { blindSafeDetail, isCashSessionWritable } from '../composables/cashRules'
 import type { CashMovementKind, CashSessionDetail } from '../interfaces/cash.types'
 import { CASH_SESSION_STATUS_LABELS } from '../utils/cash-status'
+import { saleFolioLabel } from '../closing/closingView'
 
 type CashMovement = CashSessionDetail['movements'][number]
 
@@ -57,6 +64,8 @@ const props = withDefaults(
     error?: boolean
     /** S9: confirmation of the last entry recorded here; never a list. */
     lastMovement?: CashLastMovement | null
+    /** `read:Sale`: the sale folio links to `/pos/ventas/:id`. */
+    canOpenSales?: boolean
   }>(),
   {
     detail: null,
@@ -68,6 +77,7 @@ const props = withDefaults(
     loading: false,
     error: false,
     lastMovement: null,
+    canOpenSales: false,
   },
 )
 
@@ -77,16 +87,16 @@ const emit = defineEmits<{
 }>()
 
 const MOVEMENT_LABELS: Record<CashMovementKind, string> = {
-  CASH_IN: 'Ingreso manual',
-  CASH_OUT: 'Retiro manual',
+  CASH_IN: 'Entrada manual',
+  CASH_OUT: 'Salida manual',
   SALE_PAYMENT: 'Cobro de venta',
   SALE_CHANGE: 'Cambio de venta',
   REFUND_SETTLEMENT: 'Liquidación de reembolso',
 }
 
 const right = { class: { th: 'text-right', td: 'text-right' } }
-// Totals row (premium tables S5): the count of movements and Importe netted from the signed
-// deltaCents, formatted like the cells.
+// Totals row (premium tables S5): the count of movements and the CASH movements netted from
+// their signed deltaCents (CAJA-10), formatted like the cells.
 const columns: TableColumn<CashMovement, unknown>[] = [
   {
     id: 'kind',
@@ -100,7 +110,17 @@ const columns: TableColumn<CashMovement, unknown>[] = [
     id: 'amount',
     header: 'Importe',
     enableSorting: false,
-    meta: { ...right, total: { kind: 'sum', value: (movement) => movement.deltaCents, format: formatCentsMXN } },
+    // CAJA-10: card and transfer payments are listed but never added to the cash total.
+    meta: {
+      ...right,
+      total: {
+        kind: 'custom',
+        compute: (rows) =>
+          `Efectivo: ${formatCentsMXN(
+            rows.reduce((sum, movement) => sum + (movement.method === 'CASH' ? movement.deltaCents : 0), 0),
+          )}`,
+      },
+    },
   },
   { id: 'reason', header: 'Motivo', enableSorting: false },
 ]
@@ -114,10 +134,18 @@ const { columnOrder, columnPinning, columnSizing, columnVisibility, density } = 
 
 const emptyState = {
   title: 'Aún no hay movimientos',
-  description: 'Los ingresos y retiros de esta sesión aparecerán aquí.',
+  description: 'Las ventas y las entradas o salidas de esta sesión aparecerán aquí.',
 }
 
 const movementLabel = (movement: CashMovement) => MOVEMENT_LABELS[movement.kind]
+
+/** The sale a movement belongs to, or `null` (manual / unattributed / older backend). */
+function movementSale(movement: CashMovement): { id: string | null; label: string } | null {
+  const id = movement.saleId?.trim() || null
+  if (!id && !movement.saleFolio?.trim()) return null
+  return { id, label: saleFolioLabel(movement.saleFolio) }
+}
+const saleRoute = (saleId: string) => ({ name: 'pos-sale-detail', params: { id: saleId } })
 
 const safeDetail = computed(() => blindSafeDetail(props.detail))
 const session = computed(() => safeDetail.value?.session ?? null)
@@ -246,7 +274,7 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
         v-else-if="showHistory"
         data-testid="cash-movements-table"
         role="region"
-        aria-label="Historial de movimientos de efectivo"
+        aria-label="Historial de movimientos de la sesión"
       >
         <AppDataTable
           v-model:column-order="columnOrder"
@@ -274,6 +302,20 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
               :data-testid="`cash-movement-${row.original.id}`"
               >{{ movementLabel(row.original) }}</span
             >
+            <span
+              v-if="movementSale(row.original)"
+              class="movement-sale hf-row-secondary"
+              :data-testid="`cash-movement-sale-${row.original.id}`"
+            >
+              <RouterLink
+                v-if="canOpenSales && movementSale(row.original)?.id"
+                :to="saleRoute(movementSale(row.original)!.id!)"
+                class="movement-sale-link"
+                :aria-label="`Ver venta ${movementSale(row.original)!.label}`"
+                >{{ movementSale(row.original)!.label }}</RouterLink
+              >
+              <template v-else>{{ movementSale(row.original)!.label }}</template>
+            </span>
           </template>
           <template #time-cell="{ row }">
             <time
@@ -301,6 +343,20 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
                   formatCentsMXN(row.deltaCents)
                 }}</span>
               </div>
+              <span
+                v-if="movementSale(row)"
+                class="movement-sale hf-row-secondary"
+                :data-testid="`cash-movement-sale-${row.id}`"
+              >
+                <RouterLink
+                  v-if="canOpenSales && movementSale(row)?.id"
+                  :to="saleRoute(movementSale(row)!.id!)"
+                  class="movement-sale-link"
+                  :aria-label="`Ver venta ${movementSale(row)!.label}`"
+                  >{{ movementSale(row)!.label }}</RouterLink
+                >
+                <template v-else>{{ movementSale(row)!.label }}</template>
+              </span>
               <span v-if="row.reason" class="hf-row-secondary movement-history-reason">{{
                 row.reason
               }}</span>
@@ -340,15 +396,19 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
         data-testid="cash-movement-form"
         @submit.prevent
       >
-        <div class="cash-form-content grid gap-3 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
-          <UFormField label="Importe (pesos)">
+        <!-- CAJA-22: stacked, so «Motivo» gets the full width of the column. -->
+        <div class="cash-form-content flex flex-col gap-3">
+          <UFormField label="Importe" class="max-w-xs">
             <UInput
               v-model="amountInput"
               inputmode="decimal"
-              class="w-full"
+              class="cash-money-input w-full"
               placeholder="25.00"
               data-testid="cash-movement-amount"
-            />
+            >
+              <template #leading><span aria-hidden="true">$</span></template>
+              <template #trailing><span class="cash-meta" aria-hidden="true">MXN</span></template>
+            </UInput>
           </UFormField>
           <UFormField label="Motivo">
             <UInput
@@ -379,7 +439,7 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
             data-testid="cash-in-submit"
             @click="submit('CASH_IN')"
           >
-            Registrar ingreso
+            Registrar entrada
           </UButton>
           <UButton
             v-if="canCashOut"
@@ -392,7 +452,7 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
             data-testid="cash-out-submit"
             @click="submit('CASH_OUT')"
           >
-            Registrar retiro
+            Registrar salida
           </UButton>
         </div>
       </form>
@@ -405,6 +465,22 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
 </template>
 
 <style scoped>
+.movement-sale {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.movement-sale-link {
+  min-height: 24px;
+  color: var(--hf-heading);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.movement-sale-link:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
 .movement-history-reason {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

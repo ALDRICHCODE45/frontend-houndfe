@@ -139,6 +139,15 @@ describe('CustomerPaymentsTab — desktop table', () => {
     expect(row.querySelector('a[data-router-link]')?.getAttribute('href')).toBe('/pos/ventas/s-2')
   })
 
+  it.each([
+    ['voucher', 'Vales'],
+    ['other', 'Otro'],
+  ])('D31: a %s payment reads «%s»', async (method, label) => {
+    api.getPayments.mockResolvedValue(page([payment({ method })]))
+    await mountTab()
+    expect(text(q('[data-testid="customer-payment-pay-1"]'))).toContain(label)
+  })
+
   it('a catalog payment method shows its catalog name', async () => {
     api.getPayments.mockResolvedValue(page([payment({ method: 'card_credit', catalog: { name: 'Mercado Pago' } })]))
     await mountTab()
@@ -212,6 +221,16 @@ describe('CustomerPaymentsTab — empty, errors and pagination', () => {
     second!.click()
     await flushPromises()
     expect(api.getPayments).toHaveBeenLastCalledWith('c-1', 2, 50)
+  })
+
+  it('names the pager buttons in Spanish, like the shared pagination', async () => {
+    api.getPayments.mockResolvedValue(page([collection(), payment()], { total: 120, totalPages: 3 }))
+    await mountTab()
+    const labels = qa('[data-testid="customer-payments-pager"] button').map((b) => b.getAttribute('aria-label'))
+    expect(labels).toEqual(
+      expect.arrayContaining(['Primera página', 'Página anterior', 'Página 1', 'Página siguiente', 'Última página']),
+    )
+    expect(q('[data-testid="customer-payments-pager"]')!.innerHTML).not.toMatch(/First Page|Previous Page|Next Page|Last Page|"Page \d/)
   })
 
   it('one page has no pager', async () => {

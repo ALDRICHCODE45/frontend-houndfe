@@ -41,8 +41,8 @@ export interface BranchSalesSummaryQuery {
 }
 
 /**
- * Wire response contract: the eight authoritative metrics plus the echoed
- * window metadata. Fields are flat because that is the backend JSON shape.
+ * Wire response contract: the eight authoritative metrics, the D22 breakdown
+ * (discounts, returns, shipping) and the echoed window metadata. Fields are flat because that is the backend JSON shape.
  */
 export interface BranchSalesSummaryResponse {
   /** Effective calendar zone of the reported window. */
@@ -51,17 +51,29 @@ export interface BranchSalesSummaryResponse {
   from: string
   /** Echo of the exclusive upper boundary (`YYYY-MM-DD`). */
   to: string
-  /** Gross sales value for the window, in integer cents. */
+  /**
+   * Ventas brutas: products before any discount (Σ subtotal) of the sales
+   * confirmed in the window, including those cancelled afterwards (D22).
+   */
   grossSalesCents: number
-  /** Net sales value for the window, in integer cents. */
+  /**
+   * D22 (handoff 55): every discount of the cohort, per line and per order.
+   * Optional only so an older payload still renders (no breakdown then).
+   */
+  discountsCents?: number
+  /** D22: devoluciones — products minus discounts of the cohort sales cancelled after confirming. */
+  returnsCents?: number
+  /** Ventas netas: gross − discounts − returns. Never includes shipping (D22). */
   netSalesCents: number
+  /** D22: shipping charged on sales still confirmed, shown on its own line. */
+  shippingCents?: number
   /** Amount actually collected during the window, in integer cents. */
   collectedCents: number
   /** Outstanding debt attributable to the window cohort, in integer cents. */
   outstandingDebtCents: number
   /** Number of sales counted in the window (integer count, not cents). */
   saleCount: number
-  /** Backend-computed average ticket, in integer cents. */
+  /** round(netSalesCents / saleCount): a product ticket without shipping (D22). */
   averageTicketCents: number
   /** Refunds already settled during the window, in integer cents. */
   settledRefundsCents: number

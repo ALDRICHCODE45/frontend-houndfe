@@ -5,10 +5,13 @@ import { rolesApi } from '../../roles/api/roles.api'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import type { RoleTableRow } from '../../roles/interfaces/role.types'
 import type { ServerTableParams } from '@/core/shared/types/table.types'
+import { canGrantAll, readActorPermissions } from '../../shared/utils/rank.utils'
 
 export interface RoleOption {
   value: string
   label: string
+  /** The role carries a permission the current user lacks (handoff 51 §4e → 403). */
+  disabled?: boolean
 }
 
 /**
@@ -66,13 +69,30 @@ export function useAdminRolesQuery(tenantId: MaybeRefOrGetter<string>) {
     enabled,
   })
 
+  /** Permission codes per role id, only for roles whose permissions are known. */
+  const rolePermissionCodes = computed(() => {
+    const rows: RoleTableRow[] = query.data.value?.data ?? []
+    return new Map(
+      rows.flatMap((row) => (row.permissionCodes ? [[row.id, row.permissionCodes] as const] : [])),
+    )
+  })
+
   const roleOptions = computed<RoleOption[]>(() => {
     const rows: RoleTableRow[] = query.data.value?.data ?? []
-    return rows.map((row) => ({ value: row.id, label: row.name }))
+    const actor = readActorPermissions(authStore)
+    return rows
+      .map((row): RoleOption => {
+        const grantable = !row.permissionCodes || canGrantAll(row.permissionCodes, actor)
+        return grantable
+          ? { value: row.id, label: row.name }
+          : { value: row.id, label: row.name, disabled: true }
+      })
+      .sort((a, b) => a.label.localeCompare(b.label, 'es', { sensitivity: 'base' }))
   })
 
   return {
     roleOptions,
+    rolePermissionCodes,
     isLoading: query.isLoading,
     isError: query.isError,
     error: query.error,

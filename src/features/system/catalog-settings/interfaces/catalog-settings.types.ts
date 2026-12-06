@@ -51,6 +51,8 @@ export const catalogSettingsResponseDtoSchema = z.object({
   effectivePublication: z.boolean(),
   priceContexts: z.array(catalogPriceContextDtoSchema),
   stockPresentationDefault: catalogStockPresentationDefaultDtoSchema,
+  /** D32 (handoff 58): the branch «Pedir por WhatsApp» number, E.164, or null. Optional until deployed. */
+  whatsappNumber: z.string().nullable().optional(),
   warnings: z.array(z.string()),
   updatedAt: z.string(),
 })
@@ -61,6 +63,8 @@ export const catalogSettingsPatchBodySchema = z.object({
   publicPriceListIds: z.array(z.string().min(1)).optional(),
   catalogDefaultPriceListId: z.string().min(1).nullable().optional(),
   stockPresentationDefault: catalogStockPresentationDefaultDtoSchema.optional(),
+  /** D32: normalized E.164 (`+5215512345678`); `null` clears it. Sent only when it changed. */
+  whatsappNumber: z.string().nullable().optional(),
 })
 
 export type CatalogPriceContextDto = z.infer<typeof catalogPriceContextDtoSchema>
@@ -81,6 +85,8 @@ export interface CatalogSettingsDraft {
   publicPriceListIds: string[]
   catalogDefaultPriceListId: string | null
   stockPresentationDefault: CatalogStockPresentationDefaultDto
+  /** D32: the number as typed (spaces allowed); normalized at validation and save. Empty = none. */
+  whatsappNumber?: string
 }
 
 /** UI notice after the default list stopped being public and the next public list took over. */

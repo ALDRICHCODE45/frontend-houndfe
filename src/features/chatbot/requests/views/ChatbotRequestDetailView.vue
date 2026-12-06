@@ -153,11 +153,6 @@ function onAction(action: ChatbotRequestAction): void {
         :current-user-id="currentUserId"
       />
       <header v-else class="rd-header">
-        <nav class="rd-crumbs" aria-label="Ruta">
-          <span>Chatbot</span>
-          <span aria-hidden="true">/</span>
-          <span aria-current="page">Solicitud</span>
-        </nav>
         <div class="rd-header__row">
           <RouterLink
             data-testid="back-to-inbox"

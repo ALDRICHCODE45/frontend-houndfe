@@ -20,6 +20,7 @@ export type PaymentMethodDomainErrorCode =
   | 'DUPLICATE_NAME'
   | 'ENTITY_NOT_FOUND'
   | 'NAME_TOO_LONG'
+  | 'PAYMENT_METHOD_IN_USE'
 
 /**
  * PAYMENT_METHOD_ERROR_MAP — Domain code → user-facing Spanish copy.
@@ -29,10 +30,11 @@ export const PAYMENT_METHOD_ERROR_MAP: Record<PaymentMethodDomainErrorCode, stri
   DUPLICATE_NAME: 'Ya existe un método con ese nombre en esta sucursal',
   ENTITY_NOT_FOUND: 'No encontrado',
   NAME_TOO_LONG: 'El nombre no puede superar 60 caracteres',
+  PAYMENT_METHOD_IN_USE: 'Este método ya se usó en ventas; desactívalo en su lugar.',
 }
 
 interface MaybeAxiosError {
-  response?: { data?: { error?: unknown } }
+  response?: { status?: unknown; data?: { error?: unknown } }
 }
 
 /**
@@ -54,5 +56,23 @@ export function extractPaymentMethodErrorCode(
   if (typeof code === 'string' && code in PAYMENT_METHOD_ERROR_MAP) {
     return code as PaymentMethodDomainErrorCode
   }
+  return null
+}
+
+export type PermanentDeleteErrorKind = 'in-use' | 'not-found'
+
+/**
+ * classifyPermanentDeleteError — DELETE /admin/payment-methods/:id/permanent
+ * (handoff 58, ADMIN-SISTEMA-17).
+ *
+ *   - `409 PAYMENT_METHOD_IN_USE` → `in-use` (the view offers «Desactivar»).
+ *   - any `404` → `not-found` (unknown id or another tenant's id).
+ *   - anything else → `null` (generic fallback).
+ */
+export function classifyPermanentDeleteError(error: unknown): PermanentDeleteErrorKind | null {
+  const response = (error as MaybeAxiosError | null)?.response
+  if (!response) return null
+  if (response.status === 404) return 'not-found'
+  if (response.data?.error === 'PAYMENT_METHOD_IN_USE') return 'in-use'
   return null
 }

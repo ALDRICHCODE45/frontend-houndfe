@@ -8,6 +8,7 @@ import EditorialWorkspace from '../components/editorial/EditorialWorkspace.vue'
 import InventoryStockPanel from '@/features/POS/inventory/components/InventoryStockPanel.vue'
 import { useInventoryAccess } from '@/features/POS/inventory/composables/useInventoryAccess'
 import { canReadEditorial } from '../authorization/editorial-access'
+import { canReadProductCost } from '../authorization/product-cost-access'
 import { useRoute, useRouter } from 'vue-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { z } from 'zod'
@@ -25,9 +26,12 @@ import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import { calendarPartsToDateString, parseMexicoCityCalendarDate } from '@/core/shared/utils/mexicoCityCalendar'
 import { parseMoneyInput } from '@/core/shared/utils/money-input.utils'
-import type { DomainApiError } from '@/core/shared/utils/error.utils'
+import { translateServerMessage, type DomainApiError } from '@/core/shared/utils/error.utils'
+import { productDuplicateCodeError, type ProductCodeField } from '../utils/productCodeErrors'
+import { existingCatalogNameError, findCatalogEntryByName } from '../utils/productCatalogNameErrors'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import PriceListSection from '../components/PriceListSection.vue'
+import { computeProductMargin, netPurchaseCostCents, type MarginTaxes } from '../utils/productMargin'
 import ProductDetailSkeleton from '../components/ProductDetailSkeleton.vue'
 import ProductLotsTable, { type ProductLotRow } from '../components/ProductLotsTable.vue'
 import ProductPriceMarginTable, {
@@ -233,6 +237,9 @@ type MainFormValues = z.infer<typeof productFormSchema>
 
 const isCategoryModalOpen = ref(false)
 const categoryCreateError = ref('')
+// PRODUCTOS-20: the name already exists; «Usar «X»» picks that one instead.
+const categoryExistingName = ref('')
+const brandExistingName = ref('')
 const isBrandModalOpen = ref(false)
 const brandCreateError = ref('')
 const satKeyError = ref('')
@@ -284,6 +291,19 @@ function clearStockErrors() {
   stockErrors.useStock = ''
   stockErrors.lots = ''
   stockErrors.type = ''
+}
+
+// PRODUCTOS-07: a repeated SKU or barcode reads in Spanish at its field, in Identidad (where the codes live).
+const codeErrors = reactive<Record<ProductCodeField, string>>({ sku: '', barcode: '' })
+watch(() => formState.sku, () => { codeErrors.sku = '' })
+watch(() => formState.barcode, () => { codeErrors.barcode = '' })
+
+function showDuplicateCodeError(error: unknown): string | null {
+  const mapped = productDuplicateCodeError(error)
+  if (!mapped) return null
+  codeErrors[mapped.field] = mapped.message
+  activeTask.value = 'identity'
+  return mapped.message
 }
 
 /** Puts the copy at its field, opens the task that holds it, and returns the copy. */
@@ -368,6 +388,8 @@ const pendingVariantCostError = ref<string | null>(null)
 const canCreateProduct = computed(() => authStore.userCan('create', 'Product'))
 const canUpdateProduct = computed(() => authStore.userCan('update', 'Product'))
 const canDeleteProduct = computed(() => authStore.userCan('delete', 'Product'))
+// D33 (handoff 58): the «Nombre para clientes» of a price list is a global list change.
+const canNameLists = computed(() => authStore.userCan('update', 'GlobalPriceList'))
 // WU5 (REQ-14/REQ-15): the advanced section and the PATCH need update:Product
 // only; the per-product support selector + settings GET additionally require
 // read:TenantCatalogSettings (frontend data-access gate, never auto-granted).
@@ -379,6 +401,20 @@ const canSubmitMainForm = computed(() =>
   isCreateMode.value ? canCreateProduct.value : canUpdateProduct.value,
 )
 const isFormReadonly = computed(() => !isCreateMode.value && !canUpdateProduct.value)
+// D3 (PRODUCTOS-12, handoffs 50 §11 / 51): the stored purchase cost, the margin and the gain show only
+// with read:ProductCost (or manage:all), from the session permissions. Who creates/edits the product
+// without it may still type a cost (the server accepts it and hides it in the response), but the field
+// starts empty and never shows the stored value. A read-only role sees neither.
+const canViewCost = computed(() => canReadProductCost(authStore.permissionCodes ?? []))
+const canEnterCost = computed(() =>
+  canViewCost.value || (isCreateMode.value ? canCreateProduct.value : canUpdateProduct.value),
+)
+const COST_HIDDEN_HINT = 'El costo guardado solo lo ven quienes tienen permiso de ver costos.'
+/** The form values of a saved product; without read:ProductCost the stored cost stays out (an empty field sends no cost). */
+function visibleFormInput(productValue: Parameters<typeof productToFormInput>[0]): ProductFormInput {
+  const input = productToFormInput(productValue)
+  return canViewCost.value ? input : { ...input, purchaseCost: '' }
+}
 const isEditorialTask = computed(() => activeTask.value === 'content')
 const editorialVisited = shallowRef(false)
 const editorialUnavailableReason = computed(() => {
@@ -512,6 +548,16 @@ const categoriesList = computed(() => categories.value ?? [])
 const brandsList = computed(() => brands.value ?? [])
 const globalPriceListOptions = computed(() => globalPriceLists.value ?? [])
 const productPriceListsList = computed(() => productPriceLists.value ?? [])
+// PRODUCTOS-23: the product brings its SAT key description; no /sat-keys/:key call (read:SatKey) for it.
+const knownSatKey = computed(() =>
+  product.value?.satKey && product.value.satKeyDescription
+    ? { key: product.value.satKey, description: product.value.satKeyDescription }
+    : null,
+)
+// D15 (PRODUCTOS-01): a variant without its own price sells at the product's price for that list.
+const inheritedVariantPrices = computed<Record<string, number>>(() =>
+  Object.fromEntries(productPriceListsList.value.map((priceList) => [priceList.id, priceList.priceCents])),
+)
 const productImagesList = computed(() => productImages.value ?? [])
 const availablePriceListOptions = computed(() => {
   const usedIds = new Set(pendingPriceLists.value.map((pl) => pl.priceListId))
@@ -607,9 +653,11 @@ const firstVariantZeroesStock = computed(
 )
 const locationFieldLabel = computed(() => locationLabelFor(formState.type))
 const showServiceDetailCard = computed(() => isService(formState.type))
-const productStatus = computed(() =>
-  product.value ? productStatusConfig[product.value.status] : undefined,
-)
+const productStatus = computed(() => {
+  if (!product.value) return undefined
+  // PRODUCTOS-08 (handoff 58): an archived product reads «Archivado» whatever its stock says.
+  return product.value.archivedAt ? ({ label: 'Archivado', tone: 'neutral' } as const) : productStatusConfig[product.value.status]
+})
 const createModeTitle = computed(() => (isService(formState.type) ? 'Nuevo servicio' : 'Nuevo producto'))
 const createModeSubmitLabel = computed(() =>
   isService(formState.type) ? 'Crear servicio' : 'Crear producto',
@@ -653,14 +701,28 @@ const previewPublicPriceCents = computed(() => {
 
   return previewEditPublicPriceList.value?.priceCents ?? product.value?.priceCents ?? moneyTextToCents(formState.price) ?? 0
 })
-const previewCostCents = computed(() => moneyTextToCents(formState.purchaseCost) ?? 0)
-const previewMarginPercent = computed(() => {
-  if (previewPublicPriceCents.value <= 0 || previewCostCents.value <= 0) return null
-
-  return Math.round(
-    ((previewPublicPriceCents.value - previewCostCents.value) / previewPublicPriceCents.value) * 100,
-  )
-})
+// D7 (PRODUCTOS-02): margins compare the price without IVA with the NET cost.
+const marginTaxes = computed<MarginTaxes>(() => ({
+  chargeProductTaxes: formState.chargeProductTaxes,
+  ivaRate: formState.ivaRate,
+  iepsRate: formState.iepsRate,
+}))
+const formNetCostCents = computed(() =>
+  netPurchaseCostCents({
+    mode: formState.purchaseCostMode,
+    valueCents: moneyTextToCents(formState.purchaseCost) ?? 0,
+    taxes: marginTaxes.value,
+  }),
+)
+const previewCostCents = formNetCostCents
+const previewMarginPercent = computed(
+  () =>
+    computeProductMargin({
+      priceCents: previewPublicPriceCents.value,
+      netCostCents: formNetCostCents.value,
+      taxes: marginTaxes.value,
+    })?.percent ?? null,
+)
 const previewStockTotal = computed(() =>
   productStockTotal({
     type: formState.type,
@@ -738,7 +800,7 @@ watch(
   () => product.value,
   (productValue) => {
     if (!productValue || isCreateMode.value) return
-    Object.assign(formState, productToFormInput(productValue))
+    Object.assign(formState, visibleFormInput(productValue))
     savedAt.value = productValue.updatedAt ?? null
     snapshotForm()
   },
@@ -906,7 +968,9 @@ function mapDomainError(error: AxiosError<DomainApiError>): string {
   if (backorderMessage) return backorderMessage
   const variantDeleteMessage = backorderVariantDeleteMessage(error)
   if (variantDeleteMessage) return variantDeleteMessage
-  return response.message ?? 'No pudimos completar la operación. Reintenta en unos segundos.'
+  return response.message
+    ? translateServerMessage(response.message)
+    : 'No pudimos completar la operación. Reintenta en unos segundos.'
 }
 
 function handleBack() {
@@ -916,11 +980,13 @@ function handleBack() {
 function resetCategoryForm() {
   categoryState.name = ''
   categoryCreateError.value = ''
+  categoryExistingName.value = ''
 }
 
 function resetBrandForm() {
   brandState.name = ''
   brandCreateError.value = ''
+  brandExistingName.value = ''
 }
 
 function resetVariantForm() {
@@ -1111,7 +1177,7 @@ const createMutation = useMutation({
     await router.push(`/pos/products/${createdProduct.id}`)
   },
   onError: (error) => {
-    const message = mapDomainError(error as AxiosError<DomainApiError>)
+    const message = showDuplicateCodeError(error) ?? mapDomainError(error as AxiosError<DomainApiError>)
     saveError.value = message
     toast.add({ title: 'Error al crear producto', description: message, color: 'error' })
   },
@@ -1153,6 +1219,7 @@ const updateMutation = useMutation({
     const code = (error as AxiosError<DomainApiError>)?.response?.data?.error
     const message =
       showStockError(error) ??
+      showDuplicateCodeError(error) ??
       (code === 'PRODUCT_HAS_VARIANTS'
         ? 'No puedes desactivar las variantes mientras el producto tenga variantes. Elimínalas primero.'
         : mapDomainError(error as AxiosError<DomainApiError>))
@@ -1165,6 +1232,7 @@ const createCategoryMutation = useMutation({
   mutationFn: (name: string) => productApi.createCategory({ name }),
   onMutate: () => {
     categoryCreateError.value = ''
+    categoryExistingName.value = ''
   },
   onSuccess: async (category) => {
     formState.categoryId = category.id
@@ -1180,6 +1248,12 @@ const createCategoryMutation = useMutation({
     await queryClient.invalidateQueries({ queryKey: productQueryKeys.categories(tenantId.value) })
   },
   onError: (error) => {
+    const existing = existingCatalogNameError(error, 'category')
+    if (existing) {
+      categoryCreateError.value = existing.message
+      categoryExistingName.value = findCatalogEntryByName(categoriesList.value, existing.name) ? existing.name : ''
+      return
+    }
     const message = mapDomainError(error as AxiosError<DomainApiError>)
     categoryCreateError.value = message
     toast.add({ title: 'Error al crear categoría', description: message, color: 'error' })
@@ -1190,6 +1264,7 @@ const createBrandMutation = useMutation({
   mutationFn: (name: string) => productApi.createBrand({ name }),
   onMutate: () => {
     brandCreateError.value = ''
+    brandExistingName.value = ''
   },
   onSuccess: async (brand) => {
     formState.brandId = brand.id
@@ -1205,11 +1280,31 @@ const createBrandMutation = useMutation({
     await queryClient.invalidateQueries({ queryKey: productQueryKeys.brands(tenantId.value) })
   },
   onError: (error) => {
+    const existing = existingCatalogNameError(error, 'brand')
+    if (existing) {
+      brandCreateError.value = existing.message
+      brandExistingName.value = findCatalogEntryByName(brandsList.value, existing.name) ? existing.name : ''
+      return
+    }
     const message = mapDomainError(error as AxiosError<DomainApiError>)
     brandCreateError.value = message
     toast.add({ title: 'Error al crear marca', description: message, color: 'error' })
   },
 })
+
+function pickExistingCategory() {
+  const entry = findCatalogEntryByName(categoriesList.value, categoryExistingName.value)
+  if (!entry) return
+  formState.categoryId = entry.id
+  closeCreateCategoryModal()
+}
+
+function pickExistingBrand() {
+  const entry = findCatalogEntryByName(brandsList.value, brandExistingName.value)
+  if (!entry) return
+  formState.brandId = entry.id
+  closeCreateBrandModal()
+}
 
 const createVariantMutation = useMutation({
   mutationFn: (payload: CreateVariantPayload) =>
@@ -1330,6 +1425,31 @@ const deleteLotMutation = useMutation({
   },
 })
 
+// PRODUCTOS-08 (handoff 58): an archived product is still readable here (sales and kardex link to it);
+// the banner says so and, with update:Product, restores it.
+const isArchived = computed(() => !isCreateMode.value && Boolean(product.value?.archivedAt))
+const restoreMutation = useMutation({
+  mutationFn: () => productApi.restore(productIdOrEmpty.value),
+  onSuccess: async () => {
+    toast.add({
+      title: 'Producto restaurado',
+      description: 'Vuelve a estar disponible para la venta.',
+      color: 'success',
+    })
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: productQueryKeys.detail(tenantId.value, productIdOrEmpty.value) }),
+      queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId.value) }),
+    ])
+  },
+  onError: (error) => {
+    toast.add({
+      title: 'No se pudo restaurar el producto',
+      description: mapDomainError(error as AxiosError<DomainApiError>),
+      color: 'error',
+    })
+  },
+})
+
 function openCreateCategoryModal() {
   categoryCreateError.value = ''
   isCategoryModalOpen.value = true
@@ -1392,7 +1512,8 @@ function openEditVariantModal(variantId: string) {
     barcode: variant.barcode ?? '',
     quantity: variant.quantity,
     minQuantity: variant.minQuantity ?? 0,
-    purchaseCost: variant.purchaseNetCostCents != null
+    // D3: without read:ProductCost the stored cost is never shown.
+    purchaseCost: canViewCost.value && variant.purchaseNetCostCents != null
       ? centsToDecimalInput(variant.purchaseNetCostCents)
       : '',
   })
@@ -1598,7 +1719,7 @@ function updatePendingPriceListPrice(localId: string, priceCents: number) {
 }
 
 function getPendingCostCents(): number {
-  return moneyTextToCents(formState.purchaseCost) ?? 0
+  return formNetCostCents.value
 }
 
 function isDefaultPriceList(priceListId: string): boolean {
@@ -1746,7 +1867,7 @@ function isCatalogOnlySave(values: MainFormValues): boolean {
   const pristineProduct = product.value
   const pristineAdvancedSnapshot = pristineAdvanced.value
   if (!pristineProduct || !pristineAdvancedSnapshot) return false
-  const pristineForm = productToFormInput(pristineProduct)
+  const pristineForm = visibleFormInput(pristineProduct)
   const pristineRecord = pristineForm as unknown as Record<string, unknown>
   const ids = values.supportedCatalogPriceListIds ?? []
   const pristineIds = pristineAdvancedSnapshot.supportedCatalogPriceListIds
@@ -2085,7 +2206,10 @@ function handlePendingPriceListAction(key: string, id: string) {
   else if (key === 'remove') removePendingPriceList(id)
 }
 
-const pendingVariantCostCents = computed(() => moneyTextToCents(pendingVariantDetailState.purchaseCost) ?? 0)
+// A pending variant without its own cost uses the product's.
+const pendingVariantCostCents = computed(
+  () => moneyTextToCents(pendingVariantDetailState.purchaseCost) || formNetCostCents.value,
+)
 
 const pendingVariantPriceRows = computed<ProductPriceRow[]>(() =>
   pendingVariantDetailState.prices.map((price) => ({
@@ -2154,6 +2278,32 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       class="mx-auto flex min-h-full w-full min-w-0 max-w-[1480px] flex-col gap-6 px-4 pt-6 sm:px-6 lg:px-10"
       :class="isEditorialTask || showIdentitySaveBar ? 'pb-0' : 'pb-6'"
     >
+      <div
+        v-if="showWorkspace && isArchived"
+        data-testid="product-archived-banner"
+        role="status"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default bg-elevated px-4 py-3 text-sm"
+      >
+        <span class="flex items-start gap-2">
+          <UIcon name="i-lucide-archive" class="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
+          <span>
+            <span class="font-semibold">Archivado</span>
+            <span v-if="product?.archivedAt" class="text-muted"> · {{ formatShortDateTime(product.archivedAt) }}</span>
+            <span class="block text-muted">No aparece en el punto de venta ni en la tienda en línea, y no se puede agregar a ventas ni cotizaciones. Su historial se conserva.</span>
+          </span>
+        </span>
+        <UButton
+          v-if="canUpdateProduct"
+          label="Restaurar"
+          icon="i-lucide-archive-restore"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          :loading="restoreMutation.isPending.value"
+          @click="restoreMutation.mutate()"
+        />
+      </div>
+
       <EmptyState
         v-if="isProductNotFound"
         title="No encontramos el producto"
@@ -2331,20 +2481,20 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             <HfSectionCard id="product-identity-codes" title="Códigos" :heading-level="2">
               <HfFieldGrid>
                 <UFormField v-if="showInventoryFields" v-slot="{ error }" name="barcode" :error="false">
-                  <HfFormField label="Código de barras" for="product-barcode" :error="fieldError(error)">
+                  <HfFormField label="Código de barras" for="product-barcode" :error="fieldError(error) ?? (codeErrors.barcode || undefined)">
                     <UInput v-model="formState.barcode" class="w-full" id="product-barcode" placeholder="Opcional" />
                   </HfFormField>
                 </UFormField>
 
                 <UFormField v-if="showInventoryFields" v-slot="{ error }" name="sku" :error="false">
-                  <HfFormField label="SKU" for="product-sku" :error="fieldError(error)">
+                  <HfFormField label="SKU" for="product-sku" :error="fieldError(error) ?? (codeErrors.sku || undefined)">
                     <UInput v-model="formState.sku" class="w-full" id="product-sku" placeholder="Opcional" />
                   </HfFormField>
                 </UFormField>
 
                 <UFormField name="satKey" :error="false" span="full">
                   <HfFormField label="Clave SAT" for="product-sat-key">
-                    <SatKeySelect id="product-sat-key" v-model="formState.satKey" :error="satKeyError" />
+                    <SatKeySelect id="product-sat-key" v-model="formState.satKey" :error="satKeyError" :known-description="knownSatKey" />
                   </HfFormField>
                 </UFormField>
               </HfFieldGrid>
@@ -2378,11 +2528,11 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
           <div v-show="activeTask === 'presentations'" data-product-task="presentations" class="space-y-4">
           <HfSectionCard
             id="product-cost-taxes"
-            :title="showInventoryFields ? 'Costo e impuestos' : 'Impuestos'"
+            :title="showInventoryFields && canEnterCost ? 'Costo e impuestos' : 'Impuestos'"
             :heading-level="2"
           >
             <div class="product-section-body">
-              <HfFieldGrid v-if="showInventoryFields">
+              <HfFieldGrid v-if="showInventoryFields && canEnterCost">
                 <HfFormField label="Precio de compra" label-id="product-cost-mode-label" span="full">
                   <HfSegmented
                     :items="PURCHASE_COST_MODE_ITEMS"
@@ -2413,11 +2563,14 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                         >por Unidad</span
                       >
                     </div>
+                    <p v-if="!canViewCost" class="mt-1 text-xs text-muted" data-testid="product-cost-hidden-hint">
+                      {{ COST_HIDDEN_HINT }}
+                    </p>
                   </HfFormField>
                 </UFormField>
               </HfFieldGrid>
 
-              <hr v-if="showInventoryFields" class="product-section-divider" />
+              <hr v-if="showInventoryFields && canEnterCost" class="product-section-divider" />
 
               <div class="product-switch-list">
                 <HfSwitchRow
@@ -2626,7 +2779,8 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
               :error="!isCreateMode && isVariantsError"
               :can-update="canUpdateProduct"
               :can-delete="canDeleteProduct"
-              :packaging="showPackaging"
+:packaging="showPackaging"
+              :inherited-price-cents="previewPublicPriceCents"
               @update-quantity="handleVariantQuantityUpdate"
               @commit-price="handleVariantPriceCommit"
               @action="handleVariantAction"
@@ -2728,6 +2882,8 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                 v-if="pendingPriceLists.length > 0"
                 :rows="pendingPriceListRows"
                 :cost-cents="getPendingCostCents()"
+                :taxes="marginTaxes"
+                :show-margin="canViewCost"
                 @update-price="updatePendingPriceListPrice"
                 @action="handlePendingPriceListAction"
               />
@@ -2751,6 +2907,10 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             :product-id="productIdOrEmpty"
             :can-update="canUpdateProduct"
             :can-delete="canDeleteProduct"
+            :can-name-lists="canNameLists"
+            :cost-cents="formNetCostCents"
+            :taxes="marginTaxes"
+            :show-margin="canViewCost"
           />
 
           <ProductImageGallery
@@ -2774,6 +2934,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
           :price-cents="previewPublicPriceCents"
           :cost-cents="previewCostCents"
           :margin-percent="previewMarginPercent"
+          :show-cost="canViewCost"
           :stock-total="previewStockTotal"
           :reserved-stock="isCreateMode ? null : product?.reservedForBackorders"
           :checklist="previewChecklistItems"
@@ -2880,7 +3041,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
               <UFormField v-if="inventoryFieldsVisible(formState.type)" label="Código de barras">
                 <UInput v-model="pendingVariantDetailState.barcode" placeholder="Código de barras" />
               </UFormField>
-              <UFormField label="Costo (del producto)" class="md:col-span-2">
+              <UFormField v-if="canEnterCost" label="Costo (del producto)" class="md:col-span-2">
                 <div class="relative">
                   <span class="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-sm text-muted"
                     >$</span
@@ -2932,6 +3093,8 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             <ProductPriceMarginTable
               :rows="pendingVariantPriceRows"
               :cost-cents="pendingVariantCostCents"
+              :taxes="marginTaxes"
+              :show-margin="canViewCost"
               @update-price="updatePendingVariantDetailPrice"
               @action="handlePendingVariantPriceAction"
             />
@@ -3056,6 +3219,10 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       :can-update="canUpdateProduct"
       :product-type="formState.type"
       :product-purchase-net-cost-cents="product?.purchaseNetCostCents ?? 0"
+      :taxes="marginTaxes"
+      :show-cost="canEnterCost"
+      :cost-write-only="!canViewCost"
+      :inherited-prices="inheritedVariantPrices"
       @update:open="handleVariantDetailModalOpenChange"
     />
 
@@ -3089,7 +3256,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       form-id="create-category-modal-form"
       :schema="categorySchema"
       :error="categoryCreateError"
+      :existing-name="categoryExistingName"
       :pending="createCategoryMutation.isPending.value"
+      @use-existing="pickExistingCategory"
       @submit="handleCreateCategory"
       @cancel="closeCreateCategoryModal"
     />
@@ -3103,7 +3272,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       form-id="create-brand-modal-form"
       :schema="brandSchema"
       :error="brandCreateError"
+      :existing-name="brandExistingName"
       :pending="createBrandMutation.isPending.value"
+      @use-existing="pickExistingBrand"
       @submit="handleCreateBrand"
       @cancel="closeCreateBrandModal"
     />
@@ -3255,7 +3426,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             <UInputNumber v-model="variantState.minQuantity" :min="0" class="w-full" />
           </UFormField>
 
-          <UFormField label="Costo de compra (neto)" name="purchaseCost" class="md:col-span-2">
+          <UFormField v-if="canEnterCost" label="Costo de compra (neto)" name="purchaseCost" class="md:col-span-2">
             <div class="relative w-full">
               <span
                 class="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-sm text-muted"
@@ -3269,6 +3440,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                 :ui="{ base: 'pl-7' }"
               />
             </div>
+            <p v-if="!canViewCost" class="mt-1 text-xs text-muted">{{ COST_HIDDEN_HINT }}</p>
           </UFormField>
         </UForm>
       </template>

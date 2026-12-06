@@ -56,9 +56,9 @@ const role = {
   updatedAt: '',
 }
 
-async function mountOpen() {
+async function mountOpen(extra: Record<string, unknown> = {}) {
   const wrapper = mount(RolePermissionsSlideover, {
-    props: { open: false, role },
+    props: { open: false, role, ...extra },
     global: { stubs: { USlideover, Slideover: USlideover } },
   })
   await wrapper.setProps({ open: true })
@@ -135,5 +135,87 @@ describe('RolePermissionsSlideover', () => {
     await wrapper.findAll('button').find((b) => b.text() === 'Guardar permisos')!.trigger('click')
     const [[payload]] = wrapper.emitted('save') as [[{ permissionIds: string[] }]]
     expect([...payload.permissionIds].sort()).toEqual(['c-create', 'c-read', 'p-read'])
+  })
+
+  // ROLES-04: the modules sit under their area heading, in menu order.
+  it('shows each module under its area heading, in menu order', async () => {
+    const wrapper = await mountOpen()
+
+    const areas = wrapper.findAll('[data-testid="roles-perm-area"]')
+    expect(areas.map((area) => area.get('h3').text())).toEqual(['Ventas y clientes', 'Productos e inventario'])
+    expect(areas[0]!.text()).toContain('Clientes')
+    expect(areas[1]!.text()).toContain('Productos')
+  })
+
+  // ROLES-10: «Ver roles» shows what each role allows, without changing it.
+  it('shows the role permissions read-only: no save, no bulk buttons, rows locked', async () => {
+    const wrapper = await mountOpen({ readonly: true })
+    await subjectHead(wrapper, 'Productos').trigger('click')
+
+    const labels = wrapper.findAll('button').map((b) => b.text())
+    expect(labels).not.toContain('Guardar permisos')
+    expect(labels).not.toContain('Seleccionar todo')
+    expect(labels).not.toContain('Deseleccionar todo')
+    expect(labels).toContain('Cerrar')
+    const options = wrapper.findAll('[role="option"]')
+    expect(options.every((o) => o.attributes('aria-disabled') === 'true')).toBe(true)
+
+    await options[1]!.trigger('click')
+    expect(wrapper.findAll('[role="option"]')[1]!.attributes('aria-selected')).toBe('false')
+  })
+})
+
+// Handoff 51 §4e: granting a permission you do not hold answers 403 INSUFFICIENT_RANK.
+describe('RolePermissionsSlideover — permissions you do not hold', () => {
+  const held = ['read:Product', 'create:Product', 'read:Customer', 'create:Customer']
+
+  it('disables them with «No puedes otorgar permisos que tú no tienes»', async () => {
+    const wrapper = await mountOpen({ heldPermissionCodes: held })
+    await subjectHead(wrapper, 'Productos').trigger('click')
+
+    const options = wrapper.findAll('[role="option"]')
+    expect(options.map((o) => o.attributes('aria-disabled'))).toEqual([undefined, undefined, 'true'])
+    expect(options[2]!.text()).toContain('No puedes otorgar permisos que tú no tienes')
+    await options[2]!.trigger('click')
+    expect(wrapper.findAll('[role="option"]')[2]!.attributes('aria-selected')).toBe('false')
+    expect(wrapper.get('[data-testid="roles-perm-grant-hint"]').text()).toContain(
+      'No puedes otorgar permisos que tú no tienes',
+    )
+  })
+
+  it('«Seleccionar todo» only selects what you hold', async () => {
+    const wrapper = await mountOpen({ heldPermissionCodes: held })
+    await wrapper.findAll('button').find((b) => b.text() === 'Seleccionar todo')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === 'Guardar permisos')!.trigger('click')
+
+    const [[payload]] = wrapper.emitted('save') as [[{ permissionIds: string[] }]]
+    expect([...payload.permissionIds].sort()).toEqual(['c-create', 'c-read', 'p-create', 'p-read'])
+  })
+
+  it('limits nothing without held codes (super admin or unknown)', async () => {
+    const wrapper = await mountOpen({ heldPermissionCodes: null })
+    await subjectHead(wrapper, 'Productos').trigger('click')
+    expect(wrapper.findAll('[role="option"]').some((o) => o.attributes('aria-disabled') === 'true')).toBe(false)
+    expect(wrapper.find('[data-testid="roles-perm-grant-hint"]').exists()).toBe(false)
+  })
+
+  it('explains why a role is read-only when it has permissions you lack', async () => {
+    const wrapper = await mountOpen({ readonly: true, lockedReason: 'Este rol tiene permisos que tú no tienes.' })
+    expect(wrapper.get('[data-testid="roles-perm-locked"]').text()).toBe('Este rol tiene permisos que tú no tienes.')
+  })
+})
+
+// Handoff 51 §4e (L9): the server checks the other holders when permissions are removed.
+describe('RolePermissionsSlideover — holders note', () => {
+  const note = 'Este rol lo tienen 2 personas. Para quitarle permisos a un rol, renombrarlo o eliminarlo, necesitas más permisos que cada una de las otras personas que lo tienen.'
+
+  it('shows the holders note while editing', async () => {
+    const wrapper = await mountOpen({ holdersNote: note })
+    expect(wrapper.get('[data-testid="roles-perm-holders"]').text()).toBe(note)
+  })
+
+  it('hides it when read-only or without a note', async () => {
+    expect((await mountOpen({ holdersNote: note, readonly: true })).find('[data-testid="roles-perm-holders"]').exists()).toBe(false)
+    expect((await mountOpen()).find('[data-testid="roles-perm-holders"]').exists()).toBe(false)
   })
 })

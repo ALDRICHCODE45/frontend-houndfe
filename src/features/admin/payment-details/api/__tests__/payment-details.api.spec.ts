@@ -124,6 +124,17 @@ describe('paymentDetailsApi (sdd payment-details-admin S2, REQ-PD-001/002/003/00
     })
   })
 
+  // ADMIN-SISTEMA-07 (handoff 51 §4c).
+  describe('reactivate()', () => {
+    it('PATCHes only isActive=true', async () => {
+      vi.mocked(http.patch).mockResolvedValue({ data: makeRow({ isActive: true }) })
+
+      await paymentDetailsApi.reactivate('pd-1')
+
+      expect(http.patch).toHaveBeenCalledExactlyOnceWith('/admin/payment-details/pd-1', { isActive: true })
+    })
+  })
+
   describe('remove()', () => {
     it('DELETEs /admin/payment-details/:id (logical delete)', async () => {
       vi.mocked(http.delete).mockResolvedValue({})

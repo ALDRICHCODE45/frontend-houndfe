@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import type { SaleDetailPayment } from '../interfaces/sale.types'
 import { formatCentsMXN } from '../utils/currency.utils'
+import { paymentChargeBreakdown } from '../utils/paymentChange.utils'
 import { formatSaleDate } from '../utils/saleDate.utils'
 import { getMethodMeta, paymentMethodDisplayLabel } from '../utils/paymentMethodMeta'
 import { shouldShowEditReference } from '../utils/referenceEditAffordance'
@@ -32,10 +33,13 @@ const props = withDefaults(
     portalClass?: string
     /** A cancelled sale: the payments show without «Editar referencia» (the backend answers 404). */
     readonly?: boolean
+    /** VENTAS-14: the change handed back on the sale, to tell received cash from charged cash. */
+    changeDueCents?: number
   }>(),
   {
     loading: false,
     readonly: false,
+    changeDueCents: 0,
   },
 )
 
@@ -63,6 +67,16 @@ const paymentDisplays = computed(() =>
       paymentMethodDisplayLabel(payment, getMethodMeta(payment.method).label),
     ]),
   ),
+)
+
+const breakdowns = computed(
+  () =>
+    new Map(
+      props.payments.map((payment) => [
+        payment.paymentId,
+        paymentChargeBreakdown(payment, props.payments, props.changeDueCents),
+      ]),
+    ),
 )
 
 function startEdit(payment: SaleDetailPayment) {
@@ -172,8 +186,18 @@ function isReferenceTruncated(reference: string | null): boolean {
         </div>
 
         <div class="flex items-center gap-3">
-          <span class="font-semibold tabular-nums" :data-testid="`payment-amount-${payment.paymentId}`">
-            {{ formatCentsMXN(payment.amountCents) }}
+          <span class="flex flex-col items-end">
+            <span class="font-semibold tabular-nums" :data-testid="`payment-amount-${payment.paymentId}`">
+              {{ formatCentsMXN(breakdowns.get(payment.paymentId)?.chargedCents ?? payment.amountCents) }}
+            </span>
+            <span
+              v-if="(breakdowns.get(payment.paymentId)?.changeCents ?? 0) > 0"
+              class="text-xs text-muted tabular-nums"
+              :data-testid="`payment-tendered-${payment.paymentId}`"
+            >
+              Recibido {{ formatCentsMXN(breakdowns.get(payment.paymentId)!.tenderedCents) }} · Cambio
+              {{ formatCentsMXN(breakdowns.get(payment.paymentId)!.changeCents) }}
+            </span>
           </span>
           <UButton
             v-if="!readonly && shouldShowEditReference(payment)"

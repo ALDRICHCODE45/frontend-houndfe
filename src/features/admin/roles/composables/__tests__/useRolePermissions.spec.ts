@@ -111,3 +111,101 @@ describe('useRolePermissions — humanized search', () => {
     expect(filteredSubjects.value.map(([s]) => s)).not.toContain('Order')
   })
 })
+
+function makeBusinessGrouped(): GroupedPermissions {
+  return {
+    User: [{ id: 'user-read', action: 'read', description: 'View users' }],
+    Quotation: [{ id: 'q-read', action: 'read', description: 'View quotation drafts' }],
+    CashSession: [{ id: 'cs-create', action: 'create', description: 'Open a POS cash session' }],
+    CashClosing: [{ id: 'cc-read', action: 'read', description: 'View cash closings' }],
+    Category: [{ id: 'cat-read', action: 'read', description: 'View categories' }],
+    Brand: [{ id: 'brand-read', action: 'read', description: 'View brands' }],
+    Sale: [{ id: 'sale-read', action: 'read', description: 'View sales' }],
+    Order: [{ id: 'order-read', action: 'read', description: 'View orders' }],
+  }
+}
+
+// ROLES-03: the search finds modules by the words the business uses.
+describe('useRolePermissions — business-word search', () => {
+  it('finds every cash module with «caja»', () => {
+    const grouped = makeBusinessGrouped()
+    const { search, filteredSubjects } = useRolePermissions(() => grouped)
+
+    search.value = 'caja'
+
+    expect(filteredSubjects.value.map(([subject]) => subject).sort()).toEqual(['CashClosing', 'CashSession'])
+  })
+
+  it('finds quotations with «cotiz»', () => {
+    const grouped = makeBusinessGrouped()
+    const { search, filteredSubjects } = useRolePermissions(() => grouped)
+
+    search.value = 'cotiz'
+
+    expect(filteredSubjects.value.map(([subject]) => subject)).toEqual(['Quotation'])
+  })
+
+  it('ignores accents and capitals («CATEGORIAS» finds «Categorías»)', () => {
+    const grouped = makeBusinessGrouped()
+    const { search, filteredSubjects } = useRolePermissions(() => grouped)
+
+    search.value = 'CATEGORIAS'
+
+    expect(filteredSubjects.value.map(([subject]) => subject)).toEqual(['Category'])
+  })
+
+  it('finds a whole area by its name («administración» → Usuarios)', () => {
+    const grouped = makeBusinessGrouped()
+    const { search, filteredSubjects } = useRolePermissions(() => grouped)
+
+    search.value = 'administracion'
+
+    expect(filteredSubjects.value.map(([subject]) => subject)).toEqual(['User'])
+  })
+})
+
+// ROLES-04: modules are grouped by area (menu order) and sorted by their visible name.
+describe('useRolePermissions — areas', () => {
+  it('groups visible subjects by area in menu order, alphabetical inside each area', () => {
+    const grouped = makeBusinessGrouped()
+    const { filteredAreas } = useRolePermissions(() => grouped)
+
+    expect(
+      filteredAreas.value.map((area) => [area.label, area.subjects.map(([subject]) => subject)]),
+    ).toEqual([
+      ['Ventas y clientes', ['Quotation', 'Sale']],
+      ['Productos e inventario', ['Category', 'Brand']],
+      ['Caja', ['CashClosing', 'CashSession']],
+      ['Administración', ['User']],
+    ])
+  })
+
+  it('keeps the flat subject list in the same order as the areas', () => {
+    const grouped = makeBusinessGrouped()
+    const { filteredSubjects } = useRolePermissions(() => grouped)
+
+    expect(filteredSubjects.value.map(([subject]) => subject)).toEqual([
+      'Quotation',
+      'Sale',
+      'Category',
+      'Brand',
+      'CashClosing',
+      'CashSession',
+      'User',
+    ])
+  })
+})
+
+// ROLES-19: the footer counts only permissions the editor shows.
+describe('useRolePermissions — selected count', () => {
+  it('does not count selected permissions of hidden subjects', () => {
+    const grouped = makeBusinessGrouped()
+    const { setSelectedPermissions, selectedCount, selectedPermissionIds } = useRolePermissions(() => grouped)
+
+    setSelectedPermissions(['user-read', 'order-read'])
+
+    expect(selectedCount.value).toBe(1)
+    // The hidden grant is kept, so saving does not silently drop it.
+    expect([...selectedPermissionIds.value]).toContain('order-read')
+  })
+})

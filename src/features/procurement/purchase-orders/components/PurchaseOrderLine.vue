@@ -7,10 +7,10 @@ import { decimalMoneyTitle, formatDecimalMoney } from '@/core/shared/utils/curre
 import type { OrderProductReadContext } from '../composables/usePurchaseOrderProducts'
 import { usePurchaseOrderVariants } from '../composables/usePurchaseOrderProducts'
 import type { LineBuffer } from '../utils/order-buffer'
-import type { PurchaseOrder } from '../interfaces/purchase-order.types'
 import type { LineFlags } from '../utils/order-checklist'
 import { quantityRule, unitLabel } from '../utils/order-quantities'
-const props = defineProps<{ modelValue: LineBuffer; index: number; context: OrderProductReadContext; disabled?: boolean; messages: Record<string, string[]>; subtotal?: PurchaseOrder['lineSubtotals'][number]['subtotal']; flags: LineFlags; open: boolean; describedby?: string }>()
+import { taxBasisLabels, unitCostText } from '../utils/order-lines'
+const props = defineProps<{ modelValue: LineBuffer; index: number; context: OrderProductReadContext; disabled?: boolean; messages: Record<string, string[]>; subtotal?: { amount: string; currency: string } | null; flags: LineFlags; open: boolean; describedby?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [line: LineBuffer]; 'update:open': [open: boolean]; replace: []; remove: [] }>()
 const variants = usePurchaseOrderVariants(() => props.modelValue.productId, () => props.context)
 const { items, error, isFetching } = variants
@@ -30,7 +30,14 @@ function variantPicked(value: string | string[] | null) { if (typeof value === '
 function taxPicked(value: string | string[] | null) {
   if (typeof value === 'string') update('taxBasis', (value === PENDING ? '' : value) as LineBuffer['taxBasis'])
 }
-function selectVariant(id: string) { emit('update:modelValue', { ...props.modelValue, variantId: id || null, variantName: items.value.find(item => item.id === id)?.name ?? (id ? props.modelValue.variantName : null) }) }
+// D30: the form asks the server for the picked variant's current cost; the line only reports the variant.
+function selectVariant(id: string) {
+  const line = props.modelValue
+  const variant = items.value.find(item => item.id === id)
+  emit('update:modelValue', { ...line, variantId: id || null, variantName: variant?.name ?? (id ? line.variantName : null) })
+}
+const catalogCostText = computed(() => props.modelValue.catalogCost
+  ? `Costo actual en la ficha: ${unitCostText(props.modelValue.catalogCost.amount, 'MXN')} ${taxBasisLabels[props.modelValue.catalogCost.taxBasis]}` : '')
 const messagesFor = (field: string) => props.messages[`/lines/${props.index}/${field}`] ?? []
 
 // A marker shows only while the value the server asked for is still empty here; typing it clears it before the next save.
@@ -43,8 +50,8 @@ const otherIssue = computed(() => props.flags.any && !(props.flags.product || pr
 const flagged = computed(() => otherIssue.value || Object.values(missing.value).some(Boolean))
 const unit = computed(() => unitLabel(props.modelValue.unit))
 const quantityText = computed(() => props.modelValue.quantity ? `${props.modelValue.quantity}${unit.value ? ` ${unit.value}` : ''}` : '—')
-const costText = computed(() => props.modelValue.amount ? formatDecimalMoney(props.modelValue.amount, 'MXN') : '—')
-const costTitle = computed(() => props.modelValue.amount ? decimalMoneyTitle(props.modelValue.amount, 'MXN') : undefined)
+// COMPRAS-11: the cost as captured (up to four decimals), so quantity × cost adds up on screen.
+const costText = computed(() => unitCostText(props.modelValue.amount, 'MXN'))
 const subtotalTitle = computed(() => props.subtotal ? decimalMoneyTitle(props.subtotal.amount, props.subtotal.currency) : undefined)
 const taxText = computed(() => ({ INCLUDES_TAX: 'con imp.', EXCLUDES_TAX: 'sin imp.', '': '' })[props.modelValue.taxBasis])
 const subtotalText = computed(() => props.subtotal ? formatDecimalMoney(props.subtotal.amount, props.subtotal.currency) : '—')
@@ -87,7 +94,7 @@ defineExpose({ focusIssue })
         <template v-else>{{ quantityText }}</template>
       </div>
       <div class="order-line-cost">
-        <span data-testid="line-cost" class="order-money" :class="{ 'order-missing': missing.cost }" :title="missing.cost ? 'Falta el costo' : costTitle"><template v-if="missing.cost"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />Falta <span class="order-missing-part">el costo</span></template><template v-else>{{ costText }}</template></span>
+        <span data-testid="line-cost" class="order-money" :class="{ 'order-missing': missing.cost }" :title="missing.cost ? 'Falta el costo' : undefined"><template v-if="missing.cost"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />Falta <span class="order-missing-part">el costo</span></template><template v-else>{{ costText }}</template></span>
         <small v-if="missing.tax && !missing.cost" class="order-line-tax order-missing" title="Falta indicar los impuestos">Falta <span class="order-missing-part">impuestos</span></small>
         <small v-else-if="taxText && !missing.cost" class="order-line-tax">{{ taxText }}</small>
       </div>
@@ -105,6 +112,7 @@ defineExpose({ focusIssue })
         </label>
         <label class="order-field">Costo unitario (MXN)
           <input data-testid="line-amount" type="text" inputmode="decimal" placeholder="0.00" :value="modelValue.amount" :disabled="disabled" :aria-invalid="missing.cost ? 'true' : undefined" :aria-describedby="missing.cost ? describedby : undefined" @input="update('amount', ($event.target as HTMLInputElement).value)" />
+          <span v-if="catalogCostText" data-testid="line-catalog-cost" class="order-hint">{{ catalogCostText }}</span>
           <span v-for="(message, n) in messagesFor('informedUnitCost/amount')" :key="n" class="order-warning">{{ message }}</span>
         </label>
         <label class="order-field">Impuestos

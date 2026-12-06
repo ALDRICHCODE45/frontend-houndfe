@@ -41,8 +41,8 @@ describe('CreatePaymentMethodSchema (sdd custom-payment-methods S1, REQ-PM-002/0
     expect(r.success).toBe(true)
   })
 
-  it('accepts only the four category enum values (REQ-PM-008)', () => {
-    for (const category of ['cash', 'card_credit', 'card_debit', 'transfer']) {
+  it('accepts the four original categories plus voucher and other (REQ-PM-008, D31)', () => {
+    for (const category of ['cash', 'card_credit', 'card_debit', 'transfer', 'voucher', 'other']) {
       const r = safeParse(CreatePaymentMethodSchema, { name: 'ok', category })
       expect(r.success).toBe(true)
     }
@@ -150,6 +150,11 @@ describe('UpdatePaymentMethodSchema (sdd custom-payment-methods S1, REQ-PM-003 i
     type HasTenantId = 'tenantId' extends keyof Update ? true : false
     const _check: HasTenantId = false as const
     expect(_check).toBe(false)
+  })
+
+  it('accepts voucher and other in update (D31)', () => {
+    expect(safeParse(UpdatePaymentMethodSchema, { category: 'voucher' }).success).toBe(true)
+    expect(safeParse(UpdatePaymentMethodSchema, { category: 'other' }).success).toBe(true)
   })
 
   it('rejects unknown category in update (REQ-PM-008 — same enum lock)', () => {

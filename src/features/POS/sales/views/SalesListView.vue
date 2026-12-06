@@ -23,7 +23,6 @@ import PaymentMethodPills from '../components/PaymentMethodPills.vue'
 import { createSalesFiltersSchema } from '../config/salesFiltersSchema'
 import { formatSaleDueDate } from '../utils/saleDate.utils'
 import { formatCentsMXN } from '../utils/currency.utils'
-import { extractFolioNumber } from '../utils/saleFolio.utils'
 import { isCanceledSale, saleDeliveryBadge, saleOpenDebtCents, salePaymentBadge } from '../utils/saleStatus.utils'
 import { saleHoldLine } from '../utils/saleHold.utils'
 import { SALE_HOLD_EXPIRED_ICON, saleRowCancelNote } from '../utils/saleCancellation.utils'
@@ -161,8 +160,9 @@ const salesErrorMessage = 'No se pudieron cargar las ventas'
 
 // sdd customer-sales-history S1: folio/confirmedAt/paymentStatus may be null
 // per handoff §2.5. Helpers keep the template expressions clean.
+// VENTAS-08 / S3: the full folio (A-202612-000001) — the short «#1» repeats every month.
 function folioDisplay(folio: string | null) {
-  return folio != null ? extractFolioNumber(folio) : 'Sin folio'
+  return folio ?? 'Sin folio'
 }
 function customerDisplay(sale: ConfirmedSaleRow) {
   return sale.customer?.name ?? 'Público en general'
@@ -343,7 +343,7 @@ watch(() => filtersCtl.serializedState.value, () => {
           add-button-text="Nueva venta"
           add-button-test-id="toolbar-add-button"
           enable-column-visibility
-          search-placeholder="Buscar ventas..."
+          search-placeholder="Buscar por folio, cliente, cajero o vendedor"
           empty="No hay ventas todavía"
           display-mode="auto"
           mobile-render="cards"

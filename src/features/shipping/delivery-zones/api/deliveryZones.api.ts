@@ -32,6 +32,20 @@ export const deliveryZonesApi = {
     const response = await http.get<DeliveryZonePage>(ZONES, { params: zoneListParams(params), signal })
     return response.data
   },
+  /** `GET /delivery-zones/:zipCode` (handoff 10 §2.2): one zone, active or not; 404 when the code has none. */
+  async get(zipCode: string): Promise<DeliveryZone> {
+    const response = await http.get<DeliveryZone>(`${ZONES}/${encodeURIComponent(zipCode)}`)
+    return response.data
+  },
+  /**
+   * Handoff 57 §1 (ENVIOS-04): `POST /delivery-zones` creates only — `409 DELIVERY_ZONE_ALREADY_EXISTS`
+   * when the code already has an active zone (a deactivated one is reactivated, like PUT).
+   */
+  async create(zipCode: string, body: DeliveryZoneUpsertBody): Promise<DeliveryZone> {
+    const response = await http.post<DeliveryZone>(ZONES, { zipCode, ...body })
+    return response.data
+  },
+  /** `PUT /delivery-zones/:zipCode`: creates or replaces — «Editar» and an explicit «Reemplazar». */
   async upsert(zipCode: string, body: DeliveryZoneUpsertBody): Promise<DeliveryZone> {
     const response = await http.put<DeliveryZone>(`${ZONES}/${encodeURIComponent(zipCode)}`, body)
     return response.data

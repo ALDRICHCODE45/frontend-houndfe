@@ -4,8 +4,16 @@
  * S1/S7): zones list with search, type and active filters; create, edit,
  * reactivate and deactivate with manage:DeliveryZone (read-only otherwise).
  * A save that hits a pending validation opens that validation (L7).
+ *
+ * Audit ENVIOS-04 (handoff 57): «Nueva zona» uses `POST /delivery-zones`, which
+ * never replaces — an active zone on the code answers `409 DELIVERY_ZONE_ALREADY_EXISTS`.
+ * The saved zone is then read (`GET /delivery-zones/:zipCode`) and the user is warned
+ * and offered «Editar la zona existente»; replacing it (`PUT`) only happens after an
+ * explicit «Reemplazar zona». Editing an existing zone keeps using `PUT`.
  */
 import { computed, shallowRef } from 'vue'
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
+import { deliveryZonesApi } from '../api/deliveryZones.api'
 import { useRouter } from 'vue-router'
 import ToolbarSelectFilter from '@/core/shared/components/DataTable/ToolbarSelectFilter.vue'
 import { ZONE_VALIDATIONS_PATH } from '@/app/navigation/navigation.registry'
@@ -26,7 +34,7 @@ const canManage = computed(() => auth.userCan('manage', 'DeliveryZone'))
 
 const list = useDeliveryZones()
 const { search, type, active, pagination, filtered, zones, totalCount, pageCount, isLoading, isFetching, error } = list
-const { upsert, deactivate } = useZoneCommands()
+const { create, upsert, deactivate } = useZoneCommands()
 
 const typeItems = [
   { label: 'Todos', value: 'ALL' },
@@ -77,12 +85,58 @@ function openForm(zone: DeliveryZone | null) {
   formOpen.value = true
 }
 
+// ── ENVIOS-04: a new zone over an existing postal code ─────────────────────────────
+const existing = shallowRef<{ zone: DeliveryZone; draft: ZoneDraft } | null>(null)
+const existingOpen = computed({
+  get: () => existing.value !== null,
+  set: (open: boolean) => { if (!open && !upsert.isPending.value) existing.value = null },
+})
+const saving = computed(() => upsert.isPending.value || create.isPending.value)
+const existingSummary = computed(() => {
+  const zone = existing.value?.zone
+  if (!zone) return ''
+  const place = [zone.neighborhood, zone.municipality].filter(Boolean).join(', ')
+  const charge = zone.surchargeCents !== null ? ` ${formatCentsMXN(zone.surchargeCents)}` : ''
+  return [place || null, `${ZONE_TYPE_LABELS[zone.type]}${charge}`, zone.isActive ? 'Activa' : 'Inactiva']
+    .filter(Boolean)
+    .join(' · ')
+})
+
+/** The zone already saved for this code; `null` when it cannot be read. */
+async function readExisting(zipCode: string): Promise<DeliveryZone | null> {
+  try {
+    return await deliveryZonesApi.get(zipCode)
+  } catch {
+    return null
+  }
+}
+
 async function save(draft: ZoneDraft) {
+  await write(draft, editing.value ? 'replace' : 'create')
+}
+
+function editExisting() {
+  const zone = existing.value?.zone
+  existing.value = null
+  if (zone) openForm(zone)
+}
+
+async function replaceExisting() {
+  const pending = existing.value
+  if (!pending) return
+  existing.value = null
+  await write(pending.draft, 'replace')
+}
+
+/** `create` = POST (never replaces, 409 when the code has a zone); `replace` = PUT. */
+async function write(draft: ZoneDraft, mode: 'create' | 'replace') {
   serverErrors.value = {}
   serverMessage.value = ''
   const zipCode = draft.zipCode.trim()
+  const body = buildZoneUpsertBody(draft)
   try {
-    await upsert.mutateAsync({ zipCode, body: buildZoneUpsertBody(draft) })
+    if (mode === 'create') await create.mutateAsync({ zipCode, body })
+    else await upsert.mutateAsync({ zipCode, body })
     formOpen.value = false
     notice.value = editing.value?.isActive ? `Zona ${zipCode} guardada.` : editing.value ? `Zona ${zipCode} reactivada.` : `Zona ${zipCode} creada.`
   } catch (err) {
@@ -93,6 +147,15 @@ async function save(draft: ZoneDraft) {
       return
     }
     if (mapped.kind === 'logout') return logout()
+    if (mapped.kind === 'already-exists') {
+      const zone = await readExisting(zipCode)
+      if (zone) {
+        existing.value = { zone, draft }
+        return
+      }
+      serverMessage.value = `El código postal ${zipCode} ya tiene una zona. Búscala en la lista para editarla o reemplazarla.`
+      return
+    }
     serverErrors.value = mapped.fieldErrors
     serverMessage.value = mapped.message
   }
@@ -169,7 +232,7 @@ async function confirmDeactivate() {
     <USlideover
       v-model:open="formOpen"
       :title="formTitle"
-      :dismissible="!upsert.isPending.value"
+      :dismissible="!saving"
       :ui="{ content: 'hf-theme hf-ui hf-form-overlay delivery-zones-portal' }"
     >
       <template #body>
@@ -179,13 +242,32 @@ async function confirmDeactivate() {
           :initial="formInitial"
           :editing="editing !== null"
           :submit-label="submitLabel"
-          :saving="upsert.isPending.value"
+          :saving="saving"
           :server-errors="serverErrors"
           :server-message="serverMessage"
           @submit="save"
         />
       </template>
     </USlideover>
+
+    <UModal
+      v-model:open="existingOpen"
+      :title="existing ? `El código postal ${existing.zone.zipCode} ya tiene una zona` : ''"
+      :ui="{ content: 'hf-theme hf-ui delivery-zones-portal' }"
+    >
+      <template #body>
+        <div data-testid="zone-exists-warning" class="zone-confirm-text">
+          <p><strong>El código postal {{ existing?.zone.zipCode }} ya tiene una zona:</strong> {{ existingSummary }}.</p>
+          <p class="zone-confirm-note">Si creas la zona nueva, reemplaza a la existente con los datos que escribiste. Para cambiarla, mejor edítala.</p>
+        </div>
+      </template>
+      <template #footer>
+        <div class="zone-confirm-actions">
+          <UButton variant="ghost" color="error" data-testid="zone-exists-replace" @click="replaceExisting">Reemplazar zona</UButton>
+          <UButton class="hf-primary-control" icon="i-lucide-pencil" data-testid="zone-exists-edit" @click="editExisting">Editar la zona existente</UButton>
+        </div>
+      </template>
+    </UModal>
 
     <UModal
       v-model:open="deactivateOpen"
@@ -213,6 +295,7 @@ async function confirmDeactivate() {
 .delivery-zones { display: grid; gap: 16px; min-width: 0; color: var(--hf-ink); }
 .zone-notice { border-radius: 6px; background: var(--hf-active-soft); color: var(--hf-ink); padding: 12px 16px; }
 .zone-confirm-text { color: var(--hf-ink); font-size: 14px; }
+.zone-confirm-note { margin-top: 8px; color: var(--hf-muted); font-size: 13px; }
 .zone-confirm-alert { margin-top: 12px; border: 1px solid var(--hf-danger-border); border-radius: 6px; background: var(--hf-danger-soft); color: var(--hf-danger); padding: 12px; font-size: 14px; }
 .zone-confirm-actions { display: flex; width: 100%; justify-content: flex-end; gap: 8px; }
 </style>

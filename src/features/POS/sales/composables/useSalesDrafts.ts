@@ -1,6 +1,7 @@
 import { ref, computed } from 'vue'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import { saleApi } from '../api/sale.api'
+import { posCatalogPrefix } from '../api/posCatalog'
 import { withoutStockWarnings } from '../utils/stockReservation.utils'
 import {
   analyticsQueryKeys,
@@ -94,6 +95,17 @@ export function mergeDraftListWithCache(fresh: Sale[], cached: Sale[] | undefine
       else if (previous?.customer && previous.customer.id === row.customerId) {
         merged = { ...merged, customer: previous.customer }
       }
+    }
+    // D18 (handoff 56 §12.2): only a response that recomputed promotions carries `promotionNotices`;
+    // a plain re-read answers `[]`. Keep the notice the cashier just got while the draft is unchanged
+    // (same `updatedAt`); once it changed, the fresh row is authoritative.
+    const freshNotices = row.promotionNotices
+    if (
+      (freshNotices === undefined || freshNotices.length === 0) &&
+      previous?.promotionNotices?.length &&
+      previous.updatedAt === row.updatedAt
+    ) {
+      merged = { ...merged, promotionNotices: previous.promotionNotices }
     }
     if (row.shippingAddress === undefined && row.shippingAddressId !== undefined) {
       // A snapshot whose address was deleted keeps `id: null` (see `SaleShippingAddress`): it
@@ -393,6 +405,8 @@ export function useSalesDrafts() {
       queryClient.invalidateQueries({
         queryKey: saleQueryKeys.detail(tenantId.value, response.saleId),
       })
+      // VENTAS-17: the sold units leave the stock; the catalog cards re-read it.
+      queryClient.invalidateQueries({ queryKey: posCatalogPrefix(tenantId.value) })
     },
   })
 

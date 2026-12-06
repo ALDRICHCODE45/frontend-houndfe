@@ -17,6 +17,7 @@ import {
   parseCustomerStatementFileName,
   readCustomerStatementBlobError,
 } from '../statement/customerStatementFile'
+import { collectionReceiptFallbackFileName } from '../collection/collection.api'
 import type {
   CustomerPaymentEvent,
   CustomerPaymentsResponse,
@@ -52,9 +53,10 @@ export function isCustomerReceiptPath(path: string | null | undefined): path is 
   return typeof path === 'string' && RECEIPT_PATH.test(path)
 }
 
-function receiptFallbackFileName(event: CustomerPaymentEvent): string {
+/** Only without a usable `Content-Disposition`; the server name always wins (handoff 49 §7). */
+function receiptFallbackFileName(event: CustomerPaymentEvent, choice: CustomerReceiptChoice): string {
   return event.kind === 'collection'
-    ? `comprobante-cobro-${event.eventId}.pdf`
+    ? collectionReceiptFallbackFileName(event.eventId, choice)
     : `recibo-${event.sale.folio || event.sale.id}.pdf`
 }
 
@@ -111,7 +113,7 @@ export const customerDetailApi = {
         blob,
         fileName: parseCustomerStatementFileName(
           response.headers?.['content-disposition'] ?? null,
-          receiptFallbackFileName(event),
+          receiptFallbackFileName(event, choice),
         ),
       }
     } catch (error) {

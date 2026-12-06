@@ -22,7 +22,7 @@ const props = defineProps<{
   canOverridePackage: boolean
 }>()
 
-const emit = defineEmits<{ retry: [] }>()
+const emit = defineEmits<{ retry: []; 'change-package': [] }>()
 
 const title = computed(() => {
   switch (props.error.code) {
@@ -66,6 +66,17 @@ const suggestOverride = computed(
       <p v-if="items.length">Captúralos en Productos y vuelve a cotizar.</p>
       <p v-if="suggestOverride">También puedes capturar el paquete a mano con «Cambiar paquete».</p>
     </div>
+    <!-- ENVIOS-02: the manager captures the package right here instead of only «Reintentar». -->
+    <UButton
+      v-if="suggestOverride"
+      data-testid="order-quote-change-package"
+      color="neutral"
+      variant="outline"
+      size="sm"
+      icon="i-lucide-package"
+      label="Cambiar paquete"
+      @click="emit('change-package')"
+    />
     <UButton
       data-testid="order-quote-retry"
       color="neutral"

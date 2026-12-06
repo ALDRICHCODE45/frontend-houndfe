@@ -37,7 +37,11 @@ export interface ProductStockDisplay {
  * out-of-stock / low-stock / healthy). Shared by the table and the mobile
  * cards so the stock-level semantics never drift between layouts.
  */
+/** PRODUCTOS-15: a service, or a product without stock control, carries no inventory. */
+const carriesNoStock = (product: Product): boolean => product.type === 'SERVICE' || !product.useStock
+
 export const getProductStockTone = (product: Product): AppBadgeTone => {
+  if (carriesNoStock(product)) return 'info'
   if (product.hasVariants) {
     return product.variantStockTotal != null ? getStockTone(product.variantStockTotal) : 'info'
   }
@@ -51,6 +55,7 @@ export const getProductStockTone = (product: Product): AppBadgeTone => {
  * stock-level rule always comes from getProductStockTone.
  */
 export const getProductStockDisplay = (product: Product): ProductStockDisplay => {
+  if (carriesNoStock(product)) return { label: '—', tone: 'info' }
   if (product.hasVariants && product.variantStockTotal != null) {
     const variantWord = product.variantCount === 1 ? 'variante' : 'variantes'
     return {
@@ -74,6 +79,7 @@ export const getProductStockDisplay = (product: Product): ProductStockDisplay =>
  * variant count, so "$249.00 · 24 unidades" stays on one line.
  */
 export const getProductStockCompactLabel = (product: Product): string => {
+  if (carriesNoStock(product)) return '—'
   if (product.hasVariants) {
     return product.variantStockTotal != null ? unitsLabel(product.variantStockTotal) : 'En variantes'
   }
@@ -97,6 +103,14 @@ export const getProductReservedStock = (
 }
 
 /** Only low or empty stock earns a badge; healthy stock reads as plain text. */
+/** Card stock note: «Queda 1 unidad» / «Quedan 3 unidades» when low (PRODUCTOS-17), else the compact label. */
+export const getProductStockNote = (product: Product): string => {
+  const label = getProductStockCompactLabel(product)
+  if (getProductStockTone(product) !== 'warning') return label
+  const count = product.hasVariants ? product.variantStockTotal ?? 0 : product.quantity
+  return `${count === 1 ? 'Queda' : 'Quedan'} ${label}`
+}
+
 export const stockNeedsAttention = (product: Product): boolean => {
   const tone = getProductStockTone(product)
   return tone === 'warning' || tone === 'error'

@@ -389,6 +389,55 @@ export function excludedPromotionLabel(entry: ExcludedPromotionInfo): string {
   return `Quitada: ${entry.title} · por ${entry.excludedByName}: "${entry.reason}"`
 }
 
+// ── Capacity notices (D18, handoff 56 §12.2) ──────────────────────────────────
+
+/** One `promotionNotices` entry of the draft, in the cashier's words. */
+export interface PromotionNoticeInfo {
+  /** Stable list identity: `<code>-<promotionId>`. */
+  id: string
+  promotionId: string
+  message: string
+}
+
+function unitsText(units: number): string {
+  return units === 1 ? '1 unidad' : `${units} unidades`
+}
+
+function positiveInteger(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null
+}
+
+/**
+ * D18 (owner: «Descuento parcial hasta el cupo, con aviso.»): the draft's `promotionNotices`.
+ * PARTIAL → «La promoción «X» solo alcanzó para N unidades»; INSUFFICIENT → not applied at all.
+ * An older draft, a non-array or entries without code / id yield nothing.
+ */
+export function readPromotionNotices(sale: unknown): PromotionNoticeInfo[] {
+  const list = asDict(sale)?.promotionNotices
+  if (!Array.isArray(list)) return []
+  const result: PromotionNoticeInfo[] = []
+  for (const raw of list) {
+    const entry = asDict(raw)
+    const promotionId = asText(entry?.promotionId)
+    const code = entry?.code
+    if (!entry || !promotionId) continue
+    const name = `«${asText(entry.title) || UNTITLED_PROMOTION}»`
+    let message: string
+    if (code === 'PROMOTION_CAPACITY_PARTIAL') {
+      const units = positiveInteger(entry.appliedUnits) ?? positiveInteger(entry.remainingUnits)
+      message = units
+        ? `La promoción ${name} solo alcanzó para ${unitsText(units)}`
+        : `La promoción ${name} solo alcanzó para una parte de las unidades`
+    } else if (code === 'PROMOTION_CAPACITY_INSUFFICIENT') {
+      message = `La promoción ${name} ya no tiene cupo; no se aplicó`
+    } else {
+      continue
+    }
+    result.push({ id: `${code}-${promotionId}`, promotionId, message })
+  }
+  return result
+}
+
 /** Whether `promotionId` is applied on the order or on any line of the draft (restore outcome, §6.3). */
 export function isPromotionApplied(sale: unknown, promotionId: string): boolean {
   const source = asDict(sale)

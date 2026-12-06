@@ -24,6 +24,11 @@ const debtClass = computed(() =>
 )
 
 const showChangeRow = computed(() => props.changeDueCents > 0)
+// ENVIOS-09: an order's total also carries the shipping charge (shipping + insurance); without its
+// row the figures did not add up. Derived from the totals, so a counter sale shows nothing.
+const shippingCents = computed(() =>
+  Math.max(0, props.totalCents - (props.subtotalCents - props.discountCents)),
+)
 </script>
 
 <template>
@@ -44,6 +49,15 @@ const showChangeRow = computed(() => props.changeDueCents > 0)
       >
         <dt class="text-(--hf-muted)">Descuentos</dt>
         <dd class="hf-figure text-(--hf-ink)" data-testid="totals-discount-value">{{ discountLabel }}</dd>
+      </div>
+
+      <div
+        v-if="shippingCents > 0"
+        data-testid="totals-shipping-row"
+        class="flex items-center justify-between gap-4"
+      >
+        <dt class="text-(--hf-muted)">Envío</dt>
+        <dd class="hf-figure text-(--hf-ink)">{{ formatCentsMXN(shippingCents) }}</dd>
       </div>
 
       <div class="flex items-center justify-between gap-4 border-y border-(--hf-border) py-3">

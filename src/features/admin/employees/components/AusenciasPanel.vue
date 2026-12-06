@@ -39,7 +39,7 @@
  */
 
 import { computed, reactive, ref } from 'vue'
-import DateFieldPopover from '@/features/POS/sales/components/DateFieldPopover.vue'
+import EmployeeDateField from './EmployeeDateField.vue'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
 import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActionsMenu.vue'
@@ -55,14 +55,21 @@ import {
   useCancelTimeOff,
   formatTimeOffType,
   formatTimeOffStatus,
-  computeTimeOffDays,
   resolveSickReason,
   canCancelTimeOff,
   firstZodIssueMessage,
   resolveCreateErrorMessage,
+  resolveTimeOffErrorMessage,
 } from '../composables/useAusencias'
 import { useReviewTimeOff } from '../composables/useReviewTimeOff'
 import { formatTimeOffDateRange } from '../composables/useEmployeeColumns'
+import {
+  availableVacationDays,
+  countVacationBusinessDays,
+  timeOffDaysLabel,
+  toCalendarDay,
+  vacationRequestError,
+} from '../utils/employeeDates'
 
 // ─── Props ─────────────────────────────────────────────────────────────────────
 
@@ -106,8 +113,27 @@ const requestForm = reactive({
 })
 const requestError = ref<string | null>(null)
 
+// D21: while picking dates, preview the business days (Monday–Friday without
+// federal rest days, the server's rule) against the server `available`. Saved
+// rows show the server `businessDays`.
+const requestDaysSummary = computed<string | null>(() => {
+  if (requestForm.type !== TIME_OFF_TYPE.VACATION) return null
+  const start = toCalendarDay(requestForm.startDate)
+  if (!start || !toCalendarDay(requestForm.endDate)) return null
+  const days = countVacationBusinessDays(requestForm.startDate, requestForm.endDate)
+  const used = `${days} ${days === 1 ? 'día hábil' : 'días hábiles'}`
+  const current = balance.value
+  if (!current || current.year !== start.year) return used
+  return `${used} · quedan ${availableVacationDays(current)} disponibles`
+})
+
 async function submitRequest(): Promise<void> {
   requestError.value = null
+  const balanceError = vacationRequestError(requestForm, balance.value)
+  if (balanceError) {
+    requestError.value = balanceError
+    return
+  }
   const parseResult = CreateTimeOffDtoSchema.safeParse({
     type: requestForm.type,
     startDate: requestForm.startDate,
@@ -190,8 +216,9 @@ async function submitReview(): Promise<void> {
     await reviewTimeOff({ timeOffId: reviewingId.value, dto: parseResult.data })
     isReviewOpen.value = false
     reviewingId.value = null
-  } catch {
-    reviewError.value = 'Error al procesar la revisión. Intenta de nuevo.'
+  } catch (err) {
+    // D21: approving past the balance is refused with the day counts.
+    reviewError.value = resolveTimeOffErrorMessage(err, 'Error al procesar la revisión. Intenta de nuevo.')
   }
 }
 
@@ -314,7 +341,7 @@ function onRowAction(key: string, timeOffId: string): void {
         </div>
         <div>
           <dt>Disponibles</dt>
-          <dd class="employees-figure hf-figure">{{ balance.remaining }}</dd>
+          <dd class="employees-figure hf-figure">{{ availableVacationDays(balance) }}</dd>
         </div>
       </dl>
     </HfSectionCard>
@@ -364,8 +391,7 @@ function onRowAction(key: string, timeOffId: string): void {
             <p class="hf-row-primary">
               {{ formatTimeOffDateRange(item.startDate, item.endDate) }}
               <span class="font-normal text-muted">
-                · {{ computeTimeOffDays(item.startDate, item.endDate) }}
-                {{ computeTimeOffDays(item.startDate, item.endDate) === 1 ? 'día' : 'días' }}
+                · {{ timeOffDaysLabel(item.type, item.startDate, item.endDate, item.businessDays) }}
               </span>
             </p>
             <p class="hf-row-secondary">
@@ -402,19 +428,21 @@ function onRowAction(key: string, timeOffId: string): void {
           />
         </UFormField>
         <UFormField label="Fecha inicio">
-          <DateFieldPopover portal-class="hf-theme hf-ui hf-form-overlay employees-form-portal"
+          <EmployeeDateField portal-class="hf-theme hf-ui hf-form-overlay employees-form-portal"
             v-model="requestForm.startDate"
             placeholder="Elegir fecha inicio"
-            :min-iso="null"
           />
         </UFormField>
         <UFormField label="Fecha fin">
-          <DateFieldPopover portal-class="hf-theme hf-ui hf-form-overlay employees-form-portal"
+          <EmployeeDateField portal-class="hf-theme hf-ui hf-form-overlay employees-form-portal"
             v-model="requestForm.endDate"
             placeholder="Elegir fecha fin"
             :min-iso="requestForm.startDate"
           />
         </UFormField>
+        <p v-if="requestDaysSummary" class="text-sm text-muted" data-testid="time-off-request-days">
+          {{ requestDaysSummary }}
+        </p>
         <UFormField label="Motivo (opcional)">
           <UTextarea
             v-model="requestForm.reason"

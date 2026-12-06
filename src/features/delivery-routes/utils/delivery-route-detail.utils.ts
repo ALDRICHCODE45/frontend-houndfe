@@ -40,8 +40,10 @@ interface ManagerRouteStopRow {
   statusLabel: string
   statusTone: StatusBadgeTone
   address: string | null
-  /** "Entregada 10:05" or "Check-in 10:40"; null when nothing happened yet. */
+  /** "Entregada 10:05", "No entregada 10:05" or "Check-in 10:40"; null when nothing happened yet. */
   timeLabel: string | null
+  /** Handoff 48 §4 (D25): why a SKIPPED stop was not delivered; null otherwise. */
+  skippedReason: string | null
   isCurrent: boolean
 }
 
@@ -84,7 +86,13 @@ function buildStopRow(stop: DeliveryRouteStop, currentId: string | null, now: Da
     statusLabel: DELIVERY_ROUTE_STOP_STATUS_LABELS[stop.status],
     statusTone: DELIVERY_ROUTE_STOP_STATUS_TONES[stop.status],
     address: address.length > 0 ? address : null,
-    timeLabel: moment('Entregada', stop.completedAt, now) ?? moment('Check-in', stop.checkedInAt, now),
+    // A skip must never read «Entregada». Handoff 58: its time is skippedAt; older skips only
+    // have completedAt (handoff 48 §4).
+    timeLabel: (stop.status === 'SKIPPED'
+      ? moment('No entregada', stop.skippedAt ?? stop.completedAt, now)
+      : moment('Entregada', stop.completedAt, now))
+      ?? moment('Check-in', stop.checkedInAt, now),
+    skippedReason: stop.status === 'SKIPPED' ? (stop.skippedReason?.trim() || null) : null,
     isCurrent: currentId !== null && stop.id === currentId,
   }
 }

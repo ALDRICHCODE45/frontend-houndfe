@@ -101,7 +101,8 @@ describe('U3 guard — the counter checkout uses the shared payment sheet', () =
     expect(modal).toMatch(/:aria-pressed="getMethodCount\(wireEntries, option\) > 0"/)
     expect(modal).not.toContain('data-sales-pos-checkout-state')
     expect(modal).not.toMatch(/absolute right-2 top-2/)
-    expect(modal.match(/data-tone="warning"/g)).toHaveLength(2)
+    // Debt + lost binding, plus the D12 till warnings (no open till / cash outside every till).
+    expect(modal.match(/data-tone="warning"/g)).toHaveLength(4)
   })
 
   it('PaymentModal no longer carries the removed checkout hooks or the old tile grid', () => {

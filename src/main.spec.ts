@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => {
     createApp: vi.fn(() => app),
     createPinia: vi.fn(() => ({})),
     onSessionExpired: vi.fn(),
+    handleSessionExpired: vi.fn(),
     router,
   }
 })
@@ -41,6 +42,9 @@ vi.mock('@/app/router', () => ({ default: mocks.router }))
 vi.mock('@/features/auth/authorization/ability', () => ({ ability: {} }))
 vi.mock('@/features/auth/stores/useAuthStore', () => ({ useAuthStore: () => mocks.authStore }))
 vi.mock('@/features/auth/services/session-events', () => ({ onSessionExpired: mocks.onSessionExpired }))
+vi.mock('@/app/composables/useSessionExpiry', () => ({
+  handleSessionExpired: mocks.handleSessionExpired,
+}))
 vi.mock('./App.vue', () => ({ default: {} }))
 
 describe('application bootstrap', () => {
@@ -77,48 +81,18 @@ describe('application bootstrap', () => {
     expect(mocks.app.mount).toHaveBeenCalledWith('#app')
   })
 
-  it('clears an expired catalog session without redirecting to login', async () => {
+  // AUTH-RRHH-16/-22: what an expiry does (notice, return path, catalog, logout echoes)
+  // lives in useSessionExpiry and is tested there; main only wires the event to it.
+  it('hands every session-expired event to the shared expiry handler', async () => {
     await import('./main')
 
     const handler = mocks.onSessionExpired.mock.calls[0]?.[0] as (reason: string) => void
     handler('refresh-failed')
 
-    expect(mocks.authStore.clearSession).toHaveBeenCalledTimes(1)
-    expect(mocks.router.replace).not.toHaveBeenCalled()
-  })
-
-  it('clears an expired session on a catalog product page without redirecting to login', async () => {
-    mocks.router.currentRoute.value = {
-      name: 'public-catalog-product',
-      path: '/catalogo/centro/p/product-1',
-      fullPath: '/catalogo/centro/p/product-1?priceListId=list-1',
-    }
-
-    await import('./main')
-
-    const handler = mocks.onSessionExpired.mock.calls[0]?.[0] as (reason: string) => void
-    handler('refresh-failed')
-
-    expect(mocks.authStore.clearSession).toHaveBeenCalledTimes(1)
-    expect(mocks.router.replace).not.toHaveBeenCalled()
-  })
-
-  it('clears an expired protected session and redirects to login with its path', async () => {
-    mocks.router.currentRoute.value = {
-      name: 'pos-orders',
-      path: '/pos/orders',
-      fullPath: '/pos/orders?status=pending',
-    }
-
-    await import('./main')
-
-    const handler = mocks.onSessionExpired.mock.calls[0]?.[0] as (reason: string) => void
-    handler('refresh-failed')
-
-    expect(mocks.authStore.clearSession).toHaveBeenCalledTimes(1)
-    expect(mocks.router.replace).toHaveBeenCalledWith({
-      path: '/login',
-      query: { redirect: '/pos/orders?status=pending' },
+    expect(mocks.handleSessionExpired).toHaveBeenCalledTimes(1)
+    expect(mocks.handleSessionExpired).toHaveBeenCalledWith({
+      router: mocks.router,
+      authStore: mocks.authStore,
     })
   })
 })

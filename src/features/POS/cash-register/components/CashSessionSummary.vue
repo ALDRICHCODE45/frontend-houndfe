@@ -16,6 +16,8 @@ import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import {
   blindSafeDetail,
   cashSessionFacts,
+  channelReconciliation,
+  latestCount,
   requiredChannelIdentities,
 } from '../composables/cashRules'
 import type { CashSessionDetail } from '../interfaces/cash.types'
@@ -29,8 +31,14 @@ const props = withDefaults(
     errorMessage?: string
     /** Inside the shift card: no second status badge and no register fact. */
     embedded?: boolean
+    /**
+     * D13 (CAJA-26): the viewer may still verify this shift, so what was declared
+     * (and the difference) stays hidden until the recount is sent.
+     */
+    hideDeclared?: boolean
   }>(),
   {
+    hideDeclared: false,
     detail: null,
     loading: false,
     error: false,
@@ -53,6 +61,19 @@ const drawerLabel = computed(() =>
 function money(cents: number | null): string {
   return cents === null ? '—' : formatCentsMXN(cents)
 }
+
+/** A difference in words: «$10.00 faltante», «$5.00 sobrante» or «Sin diferencia». */
+function difference(cents: number | null): string {
+  if (cents === null) return '—'
+  if (cents === 0) return 'Sin diferencia'
+  return `${formatCentsMXN(Math.abs(cents))} ${cents > 0 ? 'sobrante' : 'faltante'}`
+}
+
+/** CAJA-09: once declared, one row per payment method (declared, expected, difference). */
+const declared = computed(() => latestCount(safeDetail.value, 'DECLARATION') !== null)
+const channelRows = computed(() =>
+  declared.value && !props.hideDeclared ? channelReconciliation(safeDetail.value) : [],
+)
 </script>
 
 <template>
@@ -114,14 +135,57 @@ function money(cents: number | null): string {
               {{ money(facts.expectedCashCents) }}
             </dd>
           </div>
-          <div class="cash-fact">
+          <div v-if="!hideDeclared" class="cash-fact">
             <dt>Diferencia (declarado − esperado)</dt>
-            <dd class="cash-fact-value hf-figure" data-testid="cash-session-declaration-difference">
-              {{ money(facts.differenceCents) }}
+            <dd
+              class="cash-fact-value hf-figure"
+              :class="{ 'cash-diff-warning': (facts.differenceCents ?? 0) !== 0 }"
+              data-testid="cash-session-declaration-difference"
+            >
+              {{ difference(facts.differenceCents) }}
             </dd>
           </div>
         </template>
       </dl>
+
+      <p
+        v-if="hideDeclared && !facts.blind"
+        class="cash-meta-wrap"
+        data-testid="cash-session-declared-hidden"
+      >
+        Lo declarado y la diferencia se muestran después de enviar tu recuento.
+      </p>
+
+      <div v-if="channelRows.length > 0" class="cash-table-scroll">
+        <table class="cash-recon-table" data-testid="cash-session-channels">
+          <caption class="sr-only">Declarado, esperado y diferencia por método de pago</caption>
+          <thead>
+            <tr>
+              <th scope="col">Método</th>
+              <th scope="col" class="text-right">Declarado</th>
+              <th scope="col" class="text-right">Esperado</th>
+              <th scope="col" class="text-right">Diferencia</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="row in channelRows"
+              :key="row.channelKey"
+              :data-testid="`cash-session-channel-${row.channelKey}`"
+            >
+              <th scope="row">{{ row.channelLabel }}</th>
+              <td class="hf-figure text-right">{{ money(row.declaredCents) }}</td>
+              <td class="hf-figure text-right">{{ money(row.expectedCents) }}</td>
+              <td
+                class="hf-figure text-right"
+                :class="{ 'cash-diff-warning': (row.declarationDifferenceCents ?? 0) !== 0 }"
+              >
+                {{ difference(row.declarationDifferenceCents) }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
       <p v-if="facts.blind" class="cash-note cash-note--warning" data-testid="cash-session-blind">
         Conteo ciego: no se muestran el esperado, la diferencia ni los movimientos hasta enviar la

@@ -24,7 +24,7 @@ describe('emptyCopy — one message per tab', () => {
 describe('noMatchTitle', () => {
   it('names the search when there is one, else the filters', () => {
     expect(noMatchTitle('Ana')).toBe('Sin resultados para «Ana»')
-    expect(noMatchTitle('  ')).toBe('Sin resultados para «estos filtros»')
-    expect(noMatchTitle('')).toBe('Sin resultados para «estos filtros»')
+    expect(noMatchTitle('  ')).toBe('Sin resultados con estos filtros')
+    expect(noMatchTitle('')).toBe('Sin resultados con estos filtros')
   })
 })

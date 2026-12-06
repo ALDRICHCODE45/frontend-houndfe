@@ -4,6 +4,7 @@ import type {
   DeliveryRouteStop,
 } from '../../interfaces/delivery-route.types'
 import {
+  formatOccupiedRouteReason,
   buildRouteDisplayName,
   countRoutesByStatus,
   formatDurationMinutes,
@@ -325,5 +326,26 @@ describe('formatDurationMinutes', () => {
     expect(formatDurationMinutes(24 * 60)).toBe('1 d')
     expect(formatDurationMinutes(25 * 60 + 30)).toBe('1 d 1 h')
     expect(formatDurationMinutes(496 * 60 + 2)).toBe('20 d 16 h')
+  })
+})
+
+// Audit ENVIOS-27 (handoff 48 §5): an occupied sale names the route that holds it.
+
+describe('formatOccupiedRouteReason (ENVIOS-27)', () => {
+  it('names the driver and the route day: «En la ruta de <repartidor> (<fecha>)»', () => {
+    expect(
+      formatOccupiedRouteReason({ id: 'r', status: 'DRAFT', createdAt: '2026-12-05T15:00:00', driver: { id: 'd', name: 'Audit Repartidor' } }),
+    ).toBe('En la ruta de Audit Repartidor (5 dic)')
+  })
+
+  it('a route without driver says so', () => {
+    expect(formatOccupiedRouteReason({ id: 'r', status: 'ACTIVE', createdAt: '2026-12-05T15:00:00', driver: null })).toBe(
+      'En la ruta del 5 dic (sin repartidor)',
+    )
+  })
+
+  it('without createdAt (older payloads) returns null so the caller keeps the status copy', () => {
+    expect(formatOccupiedRouteReason({ id: 'r', status: 'ACTIVE' })).toBeNull()
+    expect(formatOccupiedRouteReason(null)).toBeNull()
   })
 })

@@ -7,7 +7,8 @@
  * active register and only when the identity may open sessions. A register that
  * cannot be opened has no name button and no whole-row click.
  */
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
+import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import AppDataTable from '@/core/shared/components/DataTable/AppDataTable.vue'
 import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActionsMenu.vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
@@ -27,6 +28,8 @@ const props = withDefaults(
     canOpen?: boolean
     creating?: boolean
     updating?: boolean
+    /** The last refused create/rename/activate, e.g. a duplicate name (CAJA-04). */
+    errorMessage?: string | null
   }>(),
   {
     selectedRegisterId: null,
@@ -37,6 +40,7 @@ const props = withDefaults(
     canOpen: false,
     creating: false,
     updating: false,
+    errorMessage: null,
   },
 )
 
@@ -91,6 +95,12 @@ function actionsFor(register: CashRegister): RowAction[] {
     ...(props.canUpdate
       ? [
           {
+            key: 'rename',
+            label: 'Cambiar nombre',
+            icon: 'i-lucide-pencil',
+            disabled: props.updating,
+          },
+          {
             key: 'toggle',
             label: register.isActive ? 'Desactivar' : 'Activar',
             icon: register.isActive ? 'i-lucide-power-off' : 'i-lucide-power',
@@ -105,10 +115,81 @@ function open(register: CashRegister) {
   if (isOpenable(register) && !isSelected(register)) emit('select', register.id)
 }
 
+/** CAJA-24: deactivating is confirmed; activating is harmless and immediate. */
+const deactivating = ref<CashRegister | null>(null)
+const deactivateOpen = computed({
+  get: () => deactivating.value !== null,
+  set: (value: boolean) => {
+    if (!value) deactivating.value = null
+  },
+})
+
+function confirmDeactivate() {
+  const register = deactivating.value
+  deactivating.value = null
+  if (register) emit('update', register.id, { isActive: false })
+}
+
+/** CAJA-24: rename in place (the API accepts `name` on update). */
+const renaming = ref<CashRegister | null>(null)
+const renameValue = ref('')
+const renameError = ref<string | null>(null)
+
+function startRename(register: CashRegister) {
+  renaming.value = register
+  renameValue.value = register.name
+  renameError.value = null
+}
+
+function submitRename() {
+  const register = renaming.value
+  if (!register) return
+  const name = renameValue.value.trim()
+  if (!name) {
+    renameError.value = 'Ingresa un nombre para la caja.'
+    return
+  }
+  renameError.value = null
+  if (name !== register.name) emit('update', register.id, { name })
+  pendingRename.value = name !== register.name
+  if (!pendingRename.value) renaming.value = null
+}
+
 function onAction(key: string, register: CashRegister) {
   if (key === 'open') open(register)
-  else if (key === 'toggle') emit('update', register.id, { isActive: !register.isActive })
+  else if (key === 'rename') startRename(register)
+  else if (key === 'toggle') {
+    if (register.isActive) deactivating.value = register
+    else emit('update', register.id, { isActive: true })
+  }
 }
+
+/**
+ * CAJA-04: the name stays until the command settles without an error (the error
+ * lands a few microtasks after `creating` drops, hence the macrotask).
+ */
+const pendingCreate = ref(false)
+const pendingRename = ref(false)
+watch(
+  () => props.creating,
+  (now, before) => {
+    if (!before || now || !pendingCreate.value) return
+    setTimeout(() => {
+      pendingCreate.value = false
+      if (!props.errorMessage) newName.value = ''
+    }, 0)
+  },
+)
+watch(
+  () => props.updating,
+  (now, before) => {
+    if (!before || now || !pendingRename.value) return
+    setTimeout(() => {
+      pendingRename.value = false
+      if (!props.errorMessage) renaming.value = null
+    }, 0)
+  },
+)
 
 function focusCreate() {
   root.value?.querySelector<HTMLInputElement>('[data-testid="cash-register-name-input"]')?.focus()
@@ -121,8 +202,8 @@ function submitCreate() {
     return
   }
   formError.value = null
+  pendingCreate.value = true
   emit('create', name)
-  newName.value = ''
 }
 
 const { rowProps } = useClickableRow<CashRegister>(open, { focusable: false })
@@ -161,7 +242,64 @@ const { rowProps } = useClickableRow<CashRegister>(open, { focusable: false })
       <p v-if="formError" class="w-full text-xs text-error" data-testid="cash-register-form-error">
         {{ formError }}
       </p>
+      <p
+        v-if="errorMessage && !renaming"
+        class="w-full text-xs text-error"
+        role="alert"
+        data-testid="cash-register-command-error"
+      >
+        {{ errorMessage }}
+      </p>
     </form>
+
+    <form
+      v-if="renaming"
+      class="flex flex-wrap items-end gap-2"
+      data-testid="cash-register-rename-form"
+      @submit.prevent="submitRename"
+    >
+      <UFormField :label="`Nuevo nombre de ${renaming.name}`" class="min-w-56 flex-1">
+        <UInput
+          v-model="renameValue"
+          class="w-full"
+          data-testid="cash-register-rename-input"
+        />
+      </UFormField>
+      <UButton
+        type="submit"
+        class="min-h-11"
+        :loading="updating"
+        data-testid="cash-register-rename-submit"
+      >
+        Guardar nombre
+      </UButton>
+      <UButton
+        type="button"
+        color="neutral"
+        variant="ghost"
+        class="min-h-11"
+        @click="renaming = null"
+      >
+        Cancelar
+      </UButton>
+      <p
+        v-if="renameError || errorMessage"
+        class="w-full text-xs text-error"
+        role="alert"
+        data-testid="cash-register-rename-error"
+      >
+        {{ renameError ?? errorMessage }}
+      </p>
+    </form>
+
+    <ConfirmModal
+      v-model:open="deactivateOpen"
+      :title="deactivating ? `¿Desactivar ${deactivating.name}?` : 'Desactivar caja'"
+      description="Ya no se podrá abrir un turno en esta caja hasta que la actives de nuevo. Sus sesiones y cortes se conservan."
+      confirm-label="Desactivar caja"
+      confirm-color="error"
+      @confirm="confirmDeactivate"
+    />
 
     <AppDataTable
       v-model:column-order="columnOrder"

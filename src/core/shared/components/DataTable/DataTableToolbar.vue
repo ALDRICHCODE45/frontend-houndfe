@@ -153,11 +153,9 @@ const columnRows = computed(() =>
   props.columns ? [...props.columns.left, ...props.columns.center, ...props.columns.right] : [],
 )
 const hiddenCount = computed(() => columnRows.value.filter(column => !column.visible).length)
-const columnsName = computed(() => {
-  const count = hiddenCount.value
-  if (count === 0) return 'Columnas'
-  return `Columnas · ${count} ${count === 1 ? 'oculta' : 'ocultas'}`
-})
+// CLIENTES-17: the badge says what it counts («2 ocultas»), not a bare number.
+const hiddenLabel = computed(() => `${hiddenCount.value} ${hiddenCount.value === 1 ? 'oculta' : 'ocultas'}`)
+const columnsName = computed(() => (hiddenCount.value === 0 ? 'Columnas' : `Columnas · ${hiddenLabel.value}`))
 // The panel and the sheet render outside the app root, so they carry the theme themselves.
 const columnsContentClass = computed(() =>
   [...new Set(['hf-theme', 'hf-ui', ...(props.portalClass?.split(/\s+/) ?? [])])].filter(Boolean).join(' '),
@@ -232,7 +230,7 @@ function openColumnsSheet() {
               Columnas
               <UBadge
                 v-if="hiddenCount > 0"
-                :label="String(hiddenCount)"
+                :label="hiddenLabel"
                 color="neutral"
                 variant="soft"
                 size="sm"
@@ -268,7 +266,7 @@ function openColumnsSheet() {
             Columnas
             <UBadge
               v-if="hiddenCount > 0"
-              :label="String(hiddenCount)"
+              :label="hiddenLabel"
               color="neutral"
               variant="soft"
               size="sm"
@@ -371,6 +369,7 @@ function openColumnsSheet() {
             data-testid="toolbar-mobile-columns-button"
             @click="openColumnsSheet"
           >
+            <!-- The compact phone control keeps the bare count; its name says what it counts. -->
             <UBadge
               v-if="hiddenCount > 0"
               :label="String(hiddenCount)"

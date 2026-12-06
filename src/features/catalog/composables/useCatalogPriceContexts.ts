@@ -1,5 +1,6 @@
 import { computed, ref, toValue, type MaybeRefOrGetter } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
+import { refetchHeldOnMount } from './catalogFreshness'
 import {
   fetchCatalogPriceContexts,
   type CatalogPriceContextsErrorKind,
@@ -41,7 +42,7 @@ export function useCatalogPriceContexts(tenantSlug: MaybeRefOrGetter<string | nu
     enabled,
     staleTime: 0,
     gcTime: 0,
-    refetchOnMount: false,
+    refetchOnMount: refetchHeldOnMount,
     retry: false,
     retryOnMount: false,
     refetchOnWindowFocus: false,

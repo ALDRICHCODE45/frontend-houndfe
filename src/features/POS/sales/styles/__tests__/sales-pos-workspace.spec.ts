@@ -285,7 +285,7 @@ describe('R3 — two-pane desktop keeps a readable cart column', () => {
     // Parent decision: `lg:w-[60%]`/`xl:w-[75%]` (catalog) and
     // `lg:w-[40%]`/`xl:w-[25%]` (cart) stay in the markup, so this is the
     // assertion that they can never control the sales composition.
-    const legacyUtilities = [...view.matchAll(/\b((?:lg|xl|2xl):w-\[\d+\%\])/g)].map((m) => m[1]!)
+    const legacyUtilities = [...view.matchAll(/\b((?:lg|xl|2xl):w-\[\d+%\])/g)].map((m) => m[1]!)
     expect(legacyUtilities.length, 'the markup still carries the legacy utilities').toBeGreaterThan(0)
 
     for (const pane of [CATALOG_PANE, CART_PANE]) {

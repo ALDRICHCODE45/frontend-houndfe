@@ -22,8 +22,16 @@ import type {
 
 const segment = (id: string) => encodeURIComponent(id)
 
-export function collectionReceiptFallbackFileName(collectionId: string): string {
-  return `comprobante-cobro-${collectionId}.pdf`
+/**
+ * Only used without a usable `Content-Disposition`; the server name («Comprobante de cobro - Ana
+ * López - a0dcf33c - A4.pdf», handoff 49 §7) always wins. One name per format, so a ticket and an
+ * A4 of the same collection never overwrite each other.
+ */
+export function collectionReceiptFallbackFileName(
+  collectionId: string,
+  format: CollectionReceiptFormat,
+): string {
+  return `comprobante-cobro-${collectionId.slice(0, 8)}-${format === 'a4' ? 'A4' : 'ticket'}.pdf`
 }
 
 export const customerCollectionApi = {
@@ -76,7 +84,7 @@ export const customerCollectionApi = {
         blob,
         fileName: parseCustomerStatementFileName(
           response.headers?.['content-disposition'] ?? null,
-          collectionReceiptFallbackFileName(collectionId),
+          collectionReceiptFallbackFileName(collectionId, format),
         ),
       }
     } catch (error) {

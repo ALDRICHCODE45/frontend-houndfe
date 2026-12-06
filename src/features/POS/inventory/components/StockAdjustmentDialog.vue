@@ -144,7 +144,7 @@ function onOpenChange(value: boolean) {
       <form class="inventory-adjust" novalidate @submit.prevent="submit">
         <dl data-testid="adjustment-summary" class="inventory-summary">
           <div><dt>Producto</dt><dd>{{ target.productName }}</dd></div>
-          <div><dt>Ubicación</dt><dd>{{ target.bucketLabel }}</dd></div>
+          <div v-if="target.bucketLabel !== target.productName"><dt>Ubicación</dt><dd>{{ target.bucketLabel }}</dd></div>
           <div><dt>Stock actual</dt><dd class="hf-figure">{{ target.quantity.toLocaleString('es-MX') }}</dd></div>
           <div v-if="resulting !== null && !quantityIssue" data-testid="adjustment-result">
             <dt>Quedará en</dt><dd class="hf-figure">{{ resulting.toLocaleString('es-MX') }}</dd>

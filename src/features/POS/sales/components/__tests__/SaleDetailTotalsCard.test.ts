@@ -15,7 +15,7 @@ const globalStubs = {
 // stubs without per-test boilerplate.
 type CardProps = InstanceType<typeof SaleDetailTotalsCard>['$props']
 function mountCard(options: { props: CardProps; global?: { stubs?: Record<string, unknown> } }) {
-  const stubs = { ...globalStubs, ...(options.global?.stubs ?? {}) }
+  const stubs = { ...globalStubs, ...options.global?.stubs }
   return mount(SaleDetailTotalsCard, { ...options, global: { ...options.global, stubs } })
 }
 
@@ -238,5 +238,24 @@ describe('SaleDetailTotalsCard', () => {
       expect(wrapper.find('[data-testid="totals-paid-row"]').exists()).toBe(true)
       expect(wrapper.find('[data-testid="totals-debt-row"]').exists()).toBe(true)
     })
+  })
+})
+
+// ENVIOS-09: an order's total includes the shipping charge; «Totales» shows it so the figures add up
+// ($1,599.00 − $100.00 + $111.00 = $1,610.00).
+describe('SaleDetailTotalsCard — the shipping of an order (ENVIOS-09)', () => {
+  it('shows the shipping row when the total is above the products minus discounts', () => {
+    const wrapper = mountCard({
+      props: { subtotalCents: 159900, discountCents: 10000, totalCents: 161000, paidCents: 161000, debtCents: 0, changeDueCents: 0 },
+    })
+    expect(wrapper.get('[data-testid="totals-shipping-row"]').text()).toContain('Envío')
+    expect(wrapper.get('[data-testid="totals-shipping-row"]').text()).toContain('$111.00')
+  })
+
+  it('shows no shipping row for a counter sale', () => {
+    const wrapper = mountCard({
+      props: { subtotalCents: 159900, discountCents: 10000, totalCents: 149900, paidCents: 149900, debtCents: 0, changeDueCents: 0 },
+    })
+    expect(wrapper.find('[data-testid="totals-shipping-row"]').exists()).toBe(false)
   })
 })

@@ -125,13 +125,16 @@ describe('ConfirmModal — installed modal integration (A9)', () => {
       expect(content.contains(element)).toBe(true)
       expect(element?.textContent?.trim()).toBe(description)
     }
-    // This is a DOM utility-class contract, not a browser visibility claim.
-    expect(content.querySelector('[data-slot="description"] .sr-only')?.textContent?.trim())
-      .toBe(description)
-    const bodyDescriptions = content.querySelectorAll('[data-testid="confirm-description"]')
-    expect(bodyDescriptions).toHaveLength(items?.length ? 0 : 1)
-    expect(content.querySelector('[data-slot="body"]')?.textContent?.includes(description))
-      .toBe(!items?.length)
+    // CLIENTES-12 / COT-19 / ENVIOS-21: the text exists once in the dialog, so a screen
+    // reader announces it once. Without items it is the visible description.
+    const occurrences = content.textContent?.split(description).length ?? 1
+    expect(occurrences - 1).toBe(1)
+    const visible = content.querySelectorAll('[data-testid="confirm-description"]')
+    expect(visible).toHaveLength(items?.length ? 0 : 1)
+    if (!items?.length) {
+      expect(ids.map((id) => document.getElementById(id)).some((el) => el?.contains(visible[0]!))).toBe(true)
+    }
+    else expect(content.querySelector('[data-slot="description"] .sr-only')?.textContent?.trim()).toBe(description)
   })
 
   it('emits confirm once without inventing automatic close, then cancel closes', async () => {
@@ -207,7 +210,8 @@ describe('ConfirmModal — installed modal integration (A9)', () => {
       body: 'caller-body',
       footer: 'caller-footer',
     }
-    const { wrapper } = await fixture({ ui })
+    // Items give the dialog a body (a plain description lives in the header).
+    const { wrapper } = await fixture({ ui, items: [{ id: 'one', title: 'Registro uno' }] })
     const content = dialog()
     expect(wrapper.findComponent({ name: 'Modal' }).props('ui')).toEqual(ui)
     expect(content.classList.contains('caller-confirm')).toBe(true)

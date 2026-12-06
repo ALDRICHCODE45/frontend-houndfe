@@ -41,6 +41,8 @@ import type {
   CashHandoverReceivePayload,
   CashHandoverRecipient,
   CashHandoverRecipientsResponse,
+  CashReceivedHandoverListParams,
+  CashReceivedHandoverListResponse,
   CashMovementPayload,
   CashMovementResponse,
   CashRegister,
@@ -141,6 +143,17 @@ function custodyParams(params: CashCustodyParams): CashCustodyParams {
   const query: CashCustodyParams = {}
   if (params.page !== undefined) query.page = params.page
   if (params.limit !== undefined) query.limit = params.limit
+  return query
+}
+
+/** Received handovers (handoff 53): only page/limit/kind/from/to; the receiver is the JWT. */
+function receivedParams(params: CashReceivedHandoverListParams): CashReceivedHandoverListParams {
+  const query: CashReceivedHandoverListParams = {}
+  if (params.page !== undefined) query.page = params.page
+  if (params.limit !== undefined) query.limit = params.limit
+  if (params.kind !== undefined) query.kind = params.kind
+  if (params.from !== undefined) query.from = params.from
+  if (params.to !== undefined) query.to = params.to
   return query
 }
 
@@ -398,6 +411,20 @@ export const cashApi = {
   async getCustody(params: CashCustodyParams = {}): Promise<CashCustody> {
     const { data } = await http.get<CashCustody>('/cash-handovers/custody', {
       params: custodyParams(params),
+    })
+    return data
+  },
+
+  /**
+   * GET /cash-handovers/received — handovers the caller already received, newest
+   * first (`read:CashHandover`; `read:CashSessionAudit` is no substitute).
+   * The page envelope is returned untouched (handoff 53, CAJA-14).
+   */
+  async listReceivedHandovers(
+    params: CashReceivedHandoverListParams = {},
+  ): Promise<CashReceivedHandoverListResponse> {
+    const { data } = await http.get<CashReceivedHandoverListResponse>('/cash-handovers/received', {
+      params: receivedParams(params),
     })
     return data
   },

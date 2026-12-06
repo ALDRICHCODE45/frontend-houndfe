@@ -14,9 +14,14 @@
  * read:Shipment (CartaPortePicker, «Sin valor por defecto» clears one); free text when the catalog
  * cannot answer or without the permission. Validation and the omit-keeps / null-clears body are
  * unchanged: the draft still holds plain strings.
+ *
+ * Audit S3: «Ubicación en el mapa» reuses the shared AddressMapPicker (write mode). The pin is
+ * optional, travels as a latitude/longitude pair and never blocks saving the address.
  */
 import { computed, reactive, shallowRef, watch } from 'vue'
+import AddressMapPicker, { pinToGeoPoint } from '@/core/shared/components/AddressMapPicker.vue'
 import ColoniaPicker from '@/core/shared/components/ColoniaPicker.vue'
+import type { GeoPoint } from '@/core/shared/maps/map-provider'
 import HfFieldGrid from '@/core/shared/components/form/HfFieldGrid.vue'
 import HfFormField from '@/core/shared/components/form/HfFormField.vue'
 import HfSaveBar from '@/core/shared/components/form/HfSaveBar.vue'
@@ -48,6 +53,15 @@ const emit = defineEmits<{ save: [draft: OriginDraft]; dirty: [dirty: boolean]; 
 const draft = reactive<OriginDraft>({ ...props.initial })
 const clientErrors = shallowRef<OriginErrors>({})
 const errors = computed<OriginErrors>(() => ({ ...clientErrors.value, ...props.serverErrors }))
+
+/** The map speaks GeoPoint; the draft keeps the latitude/longitude pair. */
+const pin = computed<GeoPoint | null>({
+  get: () => pinToGeoPoint(draft),
+  set: (point) => {
+    draft.latitude = point?.lat ?? null
+    draft.longitude = point?.lng ?? null
+  },
+})
 
 const locations = useShippingLocations(() => draft.postalCode, () => props.canLookupColonias === true)
 
@@ -142,7 +156,7 @@ const CARTA_PORTE_KINDS: Partial<Record<OriginField, CartaPorteKind>> = {
   defaultSkydropxPackageType: 'packaging',
 }
 
-const ALL_FIELDS = Object.keys(props.initial) as OriginField[]
+const ALL_FIELDS = Object.keys(props.initial) as Array<keyof OriginDraft>
 
 const dirtyCount = computed(
   () => ALL_FIELDS.filter((field) => draft[field] !== props.initial[field]).length + (props.creating ? 1 : 0),
@@ -167,9 +181,8 @@ function discard() {
 
 <template>
   <form class="origin-form" novalidate @submit.prevent="save">
+    <template v-for="section in SECTIONS" :key="section.key">
     <HfSectionCard
-      v-for="section in SECTIONS"
-      :key="section.key"
       :title="section.title"
       :heading-level="3"
     >
@@ -235,6 +248,21 @@ function discard() {
         </HfFormField>
       </HfFieldGrid>
     </HfSectionCard>
+    <HfSectionCard
+      v-if="section.key === 'address'"
+      title="Ubicación en el mapa"
+      :heading-level="3"
+      data-testid="origin-location"
+    >
+      <p class="origin-form__section-note">
+        Opcional. Busca la dirección o toca el mapa para marcar la sucursal; arrastra el pin para ajustarlo.
+      </p>
+      <AddressMapPicker v-model="pin" mode="write" />
+      <p v-if="errors.location" class="origin-form__error" role="alert" data-testid="origin-location-error">
+        {{ errors.location }}
+      </p>
+    </HfSectionCard>
+    </template>
     <HfSaveBar
       :dirty-count="dirtyCount"
       :saving="saving"
@@ -250,6 +278,7 @@ function discard() {
 <style scoped>
 .origin-form { display: grid; gap: 16px; min-width: 0; }
 .origin-form__section-note { margin: -4px 0 12px; color: var(--hf-muted); font-size: 13px; }
+.origin-form__error { margin-top: 8px; color: var(--ui-error); font-size: 13px; }
 /* RFC and SAT/Skydropx keys are uppercase on the wire; show them as they will be saved. */
 .origin-form :deep(.origin-form__upper input) { text-transform: uppercase; }
 </style>

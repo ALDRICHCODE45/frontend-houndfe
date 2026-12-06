@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import CashCustodyDiscovery from '../components/CashCustodyDiscovery.vue'
+import CashReceivedHandovers from '../components/CashReceivedHandovers.vue'
 import { useCashAccess } from '../composables/useCashAccess'
 import { useCashCustody } from '../composables/useCashCustody'
 import { useCashSessionCommands } from '../composables/useCashSessionCommands'
@@ -15,6 +16,8 @@ const custody = useCashCustody()
 const commands = useCashSessionCommands()
 const receivingId = ref<string | null>(null)
 const errorMessage = ref<string | null>(null)
+/** CAJA-14: «Recibiste $X de <persona> (<caja>).» after a receipt; names only when known. */
+const successMessage = ref<string | null>(null)
 let activeReceive: symbol | null = null
 const identityScope = computed(() => JSON.stringify(access.identity.value))
 watch(
@@ -23,6 +26,7 @@ watch(
     activeReceive = null
     receivingId.value = null
     errorMessage.value = null
+    successMessage.value = null
   },
   { flush: 'sync' },
 )
@@ -35,6 +39,17 @@ async function refresh() {
   if (canRead()) await custody.refetch()
 }
 
+function receiptMessage(
+  cents: number,
+  sender: string | null | undefined,
+  register: string | null | undefined,
+): string {
+  const who = sender?.trim()
+  const where = register?.trim()
+  const from = who ? ` de ${who}${where ? ` (${where})` : ''}` : where ? ` de ${where}` : ''
+  return `Recibiste ${formatCentsMXN(cents)}${from}.`
+}
+
 async function receive(payload: { id: string; receivedCents: number; notes?: string }) {
   if (!canRead() || !access.canReceiveHandover.value || activeReceive || commands.isBusy.value)
     return
@@ -45,12 +60,18 @@ async function receive(payload: { id: string; receivedCents: number; notes?: str
   activeReceive = operation
   receivingId.value = payload.id
   errorMessage.value = null
+  successMessage.value = null
   try {
-    await commands.receiveHandover(payload.id, {
+    const receipt = await commands.receiveHandover(payload.id, {
       receivedCents: payload.receivedCents,
       ...(payload.notes ? { notes: payload.notes } : {}),
     })
     if (!access.isCurrentIdentity(captured)) return
+    successMessage.value = receiptMessage(
+      typeof receipt?.receivedCents === 'number' ? receipt.receivedCents : payload.receivedCents,
+      handover?.senderDisplayName,
+      handover?.sourceRegisterName,
+    )
     await custody.refetch()
   } catch (error) {
     if (!access.isCurrentIdentity(captured)) return
@@ -132,6 +153,12 @@ const pendingDeclaredCents = computed(() =>
         class="flex min-w-0 flex-col gap-6 lg:col-start-1 lg:row-start-1"
         data-testid="cash-reception-operation"
       >
+        <p
+          v-if="successMessage"
+          class="cash-status-note"
+          role="status"
+          data-testid="cash-reception-success"
+        >{{ successMessage }}</p>
         <UAlert
           v-if="errorMessage"
           color="error"
@@ -153,6 +180,8 @@ const pendingDeclaredCents = computed(() =>
           @receive="receive"
           @refresh="refresh"
         />
+        <!-- CAJA-14: history of what this person already received (read:CashHandover). -->
+        <CashReceivedHandovers :key="`received-${identityScope}`" />
       </div>
     </div>
   </section>

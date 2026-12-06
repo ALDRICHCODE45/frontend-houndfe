@@ -10,6 +10,7 @@ import DataTableToolbar from '@/core/shared/components/DataTable/DataTableToolba
 import { readFileSync } from 'node:fs'
 const suppliersCss = readFileSync('src/features/procurement/suppliers/styles/suppliers-visual.css', 'utf8')
 import { suppliersApi } from '../../api/suppliers.api'
+import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 interface TestAuth { user: { id: string }; currentTenantId: string; authPhase: string; permissionsLoaded: boolean; grants: string[]; userCan: (action: string, subject: string) => boolean }
 const holder = vi.hoisted(() => ({ auth: null as unknown as TestAuth }))
 const isMobile = ref(false)
@@ -18,17 +19,20 @@ vi.mock('@vueuse/core', async importOriginal => {
   return { ...actual, useBreakpoints: () => ({ smaller: () => isMobile }) }
 })
 vi.mock('@/features/auth/stores/useAuthStore', () => ({ useAuthStore: () => holder.auth }))
-vi.mock('../../api/suppliers.api', () => ({ suppliersApi: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() } }))
+const leave = vi.hoisted(() => ({ confirmLeave: vi.fn<(copy?: unknown) => Promise<boolean>>(), useLeaveGuard: vi.fn() }))
+vi.mock('@/core/shared/composables/useLeaveGuard', () => leave)
+vi.mock('../../api/suppliers.api', () => ({ suppliersApi: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), nameCheck: vi.fn(), history: vi.fn() } }))
 const supplier = { id: 'supplier-1', displayName: 'Centro', termsText: null, status: 'ACTIVE' as const, version: 1, createdAt: '', updatedAt: '' }
 const dispose: Array<() => void> = []
 const Overlay = defineComponent({ props: ['open'], setup(props, { slots }) { return () => props.open ? h('section', [slots.body?.(), slots.footer?.()]) : null } })
-function setup(grants = ['read', 'create', 'update'], realOverlays = false) {
+function setup(grants = ['read', 'create', 'update'], realOverlays = false, path = '/') {
   holder.auth = reactive({ user: { id: 'user' }, currentTenantId: 'branch', authPhase: 'authenticated', permissionsLoaded: true, grants,
     userCan(action: string, subject: string) { return subject === 'ProcurementSupplier' && this.grants.includes(action) },
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }] })
   const root = mount(defineComponent({ setup: () => () => h(UApp, null, { default: () => h(SupplierView) }) }), { attachTo: realOverlays ? document.body : undefined, global: { plugins: [router, [VueQueryPlugin, { queryClient: client }]], stubs: realOverlays ? {} : { USlideover: Overlay, UModal: Overlay, Slideover: Overlay, Modal: Overlay } } })
+  if (path !== '/') void router.push(path)
   dispose.push(() => { root.unmount(); client.clear() })
   return root.findComponent(SupplierView)
 }
@@ -37,6 +41,7 @@ beforeEach(() => {
   isMobile.value = false
   vi.mocked(suppliersApi.list).mockResolvedValue({ items: [supplier], nextCursor: null })
   vi.mocked(suppliersApi.get).mockResolvedValue(supplier)
+  vi.mocked(suppliersApi.history).mockResolvedValue({ supplierId: supplier.id, items: [] })
 })
 afterEach(() => {
   dispose.splice(0).forEach(fn => fn())
@@ -76,6 +81,12 @@ describe('supplier screen integration', () => {
     expect(wrapper.get('h1').text()).toBe('Proveedores')
     expect(wrapper.find('.hf-page-subtitle').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Contactos comerciales')
+  })
+  it('renders inside the dashboard shell main landmark without a nested <main>', async () => {
+    const wrapper = setup()
+    await flushPromises()
+    expect(wrapper.find('main').exists()).toBe(false)
+    expect(wrapper.find('.suppliers-page').exists()).toBe(true)
   })
   it('opens the supplier from Editar in the ⋮ menu and from the whole row, restoring focus to the row control', async () => {
     const wrapper = setup(undefined, true)
@@ -243,7 +254,7 @@ describe('supplier screen integration', () => {
     wrapper.getComponent(SupplierForm).vm.$emit('save', { displayName: 'Centro', termsText: null, status: 'ACTIVE' })
     await flushPromises()
     expect(suppliersApi.create).toHaveBeenCalledTimes(1)
-    expect(wrapper.text()).toContain('guardado')
+    expect(wrapper.text()).toContain('creado')
     expect(wrapper.text()).toContain('actualizar')
   })
   it('preserves edit buffer on conflict and requires explicit reload', async () => {
@@ -417,5 +428,222 @@ describe('supplier view empty, no-match and pager', () => {
     const wrapper = setup(['read'], true)
     await flushPromises()
     expect(wrapper.find('.supplier-pagination').exists()).toBe(true)
+  })
+})
+
+// COMPRAS-17: the notice names what happened; a supplier with orders can be archived from the refusal.
+describe('supplier action feedback', () => {
+  it.each([
+    ['Archivar', { ...supplier, status: 'ARCHIVED' as const, version: 2 }, 'Proveedor archivado correctamente.'],
+  ])('says %s happened, not a generic save', async (action, updated, notice) => {
+    const wrapper = setup()
+    await flushPromises()
+    await chooseAction(wrapper, action)
+    vi.mocked(suppliersApi.update).mockResolvedValue(updated)
+    await wrapper.get('[data-testid="confirm-status"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toBe(notice)
+  })
+  it('says Proveedor reactivado when an archived supplier comes back', async () => {
+    const archived = { ...supplier, status: 'ARCHIVED' as const }
+    vi.mocked(suppliersApi.list).mockResolvedValue({ items: [archived], nextCursor: null })
+    const wrapper = setup()
+    await flushPromises()
+    await chooseAction(wrapper, 'Reactivar')
+    vi.mocked(suppliersApi.update).mockResolvedValue({ ...supplier, version: 2 })
+    await wrapper.get('[data-testid="confirm-status"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toBe('Proveedor reactivado correctamente.')
+  })
+  it('says Proveedor creado after creating and Proveedor guardado after editing', async () => {
+    const wrapper = setup()
+    await flushPromises()
+    await wrapper.get('[data-testid="create-supplier"]').trigger('click')
+    vi.mocked(suppliersApi.create).mockResolvedValue(supplier)
+    wrapper.getComponent(SupplierForm).vm.$emit('save', { displayName: 'Nuevo', termsText: null, status: 'ACTIVE' })
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toBe('Proveedor creado correctamente.')
+    await wrapper.get('[data-testid="supplier-detail"]').trigger('click')
+    await flushPromises()
+    vi.mocked(suppliersApi.update).mockResolvedValue({ ...supplier, version: 2 })
+    wrapper.getComponent(SupplierForm).vm.$emit('save', { displayName: 'Centro 2', termsText: null, status: 'ACTIVE' })
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toBe('Proveedor guardado correctamente.')
+  })
+  it('offers Archivar en su lugar when the supplier has orders and cannot be deleted', async () => {
+    vi.mocked(suppliersApi.delete).mockRejectedValue(Object.assign(new Error('x'), { response: { status: 409, data: { error: 'SUPPLIER_HAS_PURCHASE_ORDERS' } } }))
+    const wrapper = setup(['read', 'update', 'delete'])
+    await flushPromises()
+    await chooseAction(wrapper, 'Eliminar')
+    await wrapper.get('[data-testid="confirm-delete"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="archive-instead"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="confirm-delete"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="confirm-status"]').text()).toBe('Archivar')
+  })
+  it('does not offer Archivar en su lugar without update permission', async () => {
+    vi.mocked(suppliersApi.delete).mockRejectedValue(Object.assign(new Error('x'), { response: { status: 409, data: { error: 'SUPPLIER_HAS_PURCHASE_ORDERS' } } }))
+    const wrapper = setup(['read', 'delete'])
+    await flushPromises()
+    await chooseAction(wrapper, 'Eliminar')
+    await wrapper.get('[data-testid="confirm-delete"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="archive-instead"]').exists()).toBe(false)
+  })
+})
+
+// COMPRAS-09: closing the panel with unsaved changes asks first, like the order editor.
+describe('supplier panel with unsaved changes', () => {
+  // The overlay stub forwards v-model:open; the panel is the overlay that holds the form.
+  const slideover = (wrapper: ReturnType<typeof setup>) => {
+    let node = wrapper.getComponent(SupplierForm).vm.$parent
+    while (node && !('open' in (node.$props as object))) node = node.$parent
+    return { vm: node! }
+  }
+  it('asks before closing and stays open when the person goes back', async () => {
+    leave.confirmLeave.mockResolvedValue(false)
+    const wrapper = setup()
+    await flushPromises()
+    await wrapper.get('[data-testid="supplier-detail"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[name="displayName"]').setValue('Centro editado')
+    slideover(wrapper).vm.$emit('update:open', false)
+    await flushPromises()
+    expect(leave.confirmLeave).toHaveBeenCalledWith({ description: 'Tienes cambios sin guardar en el proveedor.' })
+    expect(wrapper.findComponent(SupplierForm).exists()).toBe(true)
+    leave.confirmLeave.mockResolvedValue(true)
+    slideover(wrapper).vm.$emit('update:open', false)
+    await flushPromises()
+    expect(wrapper.findComponent(SupplierForm).exists()).toBe(false)
+  })
+  it('closes at once without changes', async () => {
+    const wrapper = setup()
+    await flushPromises()
+    await wrapper.get('[data-testid="supplier-detail"]').trigger('click')
+    await flushPromises()
+    slideover(wrapper).vm.$emit('update:open', false)
+    await flushPromises()
+    expect(leave.confirmLeave).not.toHaveBeenCalled()
+    expect(wrapper.findComponent(SupplierForm).exists()).toBe(false)
+  })
+  it('guards leaving the page while the panel has unsaved changes', () => {
+    setup()
+    expect(leave.useLeaveGuard).toHaveBeenCalledWith(expect.any(Function), { description: 'Tienes cambios sin guardar en el proveedor.' })
+  })
+})
+
+// D28 / COMPRAS-06: the form is told about a namesake by the server's name check, never about itself.
+describe('duplicate supplier lookup', () => {
+  it('asks the name check, excluding the supplier being edited, and warns about the first namesake', async () => {
+    const wrapper = setup()
+    await flushPromises()
+    await wrapper.get('[data-testid="supplier-detail"]').trigger('click')
+    await flushPromises()
+    const findDuplicate = wrapper.getComponent(SupplierForm).props('findDuplicate') as (name: string) => Promise<unknown>
+    vi.mocked(suppliersApi.nameCheck).mockResolvedValue({ displayName: 'Audit Proveedor 1', duplicates: [{ id: 'other', displayName: 'Audit  Proveedor 1', status: 'ARCHIVED' }] })
+    expect(await findDuplicate(' audit  proveedor 1 ')).toEqual({ displayName: 'Audit  Proveedor 1', status: 'ARCHIVED' })
+    expect(suppliersApi.nameCheck).toHaveBeenLastCalledWith('audit proveedor 1', supplier.id)
+    vi.mocked(suppliersApi.nameCheck).mockResolvedValue({ displayName: 'Centro', duplicates: [] })
+    expect(await findDuplicate('Centro')).toBeNull()
+    expect(suppliersApi.list).not.toHaveBeenCalledWith(expect.objectContaining({ status: 'ALL' }))
+  })
+  it('checks a new supplier without excluding anyone', async () => {
+    const wrapper = setup()
+    await flushPromises()
+    await wrapper.get('[data-testid="create-supplier"]').trigger('click')
+    await flushPromises()
+    const findDuplicate = wrapper.getComponent(SupplierForm).props('findDuplicate') as (name: string) => Promise<unknown>
+    vi.mocked(suppliersApi.nameCheck).mockResolvedValue({ displayName: 'Centro', duplicates: [] })
+    await findDuplicate('Centro')
+    expect(suppliersApi.nameCheck).toHaveBeenLastCalledWith('Centro', undefined)
+  })
+})
+
+// D29 / COMPRAS-07: contact details are saved with the supplier and shown to readers.
+describe('supplier contact details', () => {
+  const withContact = { ...supplier, contactName: 'Laura Méndez', phone: '55 1234 5678', email: 'ventas@centro.mx' }
+  it('sends the contact details with the edit, null for a cleared one', async () => {
+    vi.mocked(suppliersApi.get).mockResolvedValue(withContact)
+    const wrapper = setup()
+    await flushPromises()
+    await wrapper.get('[data-testid="supplier-detail"]').trigger('click')
+    await flushPromises()
+    vi.mocked(suppliersApi.update).mockResolvedValue({ ...withContact, version: 2 })
+    wrapper.getComponent(SupplierForm).vm.$emit('save', { displayName: 'Centro', termsText: null, status: 'ACTIVE', contactName: 'Laura Méndez', phone: null, email: 'compras@centro.mx' })
+    await flushPromises()
+    expect(suppliersApi.update).toHaveBeenCalledWith(supplier.id, { expectedVersion: 1, changes: { displayName: 'Centro', termsText: null, contactName: 'Laura Méndez', phone: null, email: 'compras@centro.mx' } }, expect.any(String), expect.any(AbortSignal))
+  })
+  it('creates with the contact details', async () => {
+    const wrapper = setup()
+    await flushPromises()
+    await wrapper.get('[data-testid="create-supplier"]').trigger('click')
+    vi.mocked(suppliersApi.create).mockResolvedValue(withContact)
+    wrapper.getComponent(SupplierForm).vm.$emit('save', { displayName: 'Centro', termsText: null, status: 'ACTIVE', contactName: null, phone: null, email: 'ventas@centro.mx' })
+    await flushPromises()
+    expect(suppliersApi.create).toHaveBeenCalledWith({ displayName: 'Centro', termsText: null, status: 'ACTIVE', contactName: null, phone: null, email: 'ventas@centro.mx' }, expect.any(String), expect.any(AbortSignal))
+  })
+  it('shows contact, phone and email to a reader, with a dash when missing', async () => {
+    vi.mocked(suppliersApi.get).mockResolvedValue({ ...withContact, phone: null })
+    const wrapper = setup(['read'])
+    await flushPromises()
+    await wrapper.get('[data-testid="supplier-detail"]').trigger('click')
+    await flushPromises()
+    const readonly = wrapper.get('[data-testid="supplier-readonly"]').text()
+    for (const text of ['Contacto', 'Laura Méndez', 'Teléfono', 'Sin teléfono', 'Correo', 'ventas@centro.mx']) expect(readonly).toContain(text)
+  })
+  it('opens the supplier named in the link, as the order screen sends it to add an email', async () => {
+    const wrapper = setup(undefined, false, '/?proveedor=supplier-1')
+    await flushPromises()
+    expect(suppliersApi.get).toHaveBeenCalledWith('supplier-1', expect.any(AbortSignal))
+    expect(wrapper.findComponent(SupplierForm).exists()).toBe(true)
+  })
+})
+
+// COMPRAS-20: the open supplier shows who changed what and when.
+describe('supplier history', () => {
+  const open = async (grants?: string[]) => {
+    const wrapper = setup(grants)
+    await flushPromises()
+    await wrapper.get('[data-testid="supplier-detail"]').trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+  it('lists the events newest first with the changed fields, who and when', async () => {
+    vi.mocked(suppliersApi.history).mockResolvedValue({ supplierId: supplier.id, items: [
+      { version: 3, event: 'ARCHIVED', changedFields: ['status'], actor: { displayName: 'Ana Pérez' }, occurredAt: '2026-12-05T16:07:00.000Z' },
+      { version: 2, event: 'UPDATED', changedFields: ['phone', 'email'], actor: null, occurredAt: '2026-12-04T10:00:00.000Z' },
+      { version: 1, event: 'CREATED', changedFields: [], actor: { displayName: 'Luis Gómez' }, occurredAt: '2026-12-01T09:00:00.000Z' },
+    ] })
+    const wrapper = await open(['read'])
+    expect(suppliersApi.history).toHaveBeenCalledWith(supplier.id, expect.any(AbortSignal))
+    const section = wrapper.get('[data-testid="supplier-history"]')
+    expect(section.get('h3').text()).toBe('Historial')
+    const items = section.findAll('li').map(item => item.text())
+    expect(items).toEqual([
+      `Archivado por Ana Pérez el ${formatShortDateTime('2026-12-05T16:07:00.000Z')}`,
+      `Editado (teléfono, correo) por un usuario que ya no existe el ${formatShortDateTime('2026-12-04T10:00:00.000Z')}`,
+      `Creado por Luis Gómez el ${formatShortDateTime('2026-12-01T09:00:00.000Z')}`,
+    ])
+  })
+  it('says when there is nothing yet and offers a retry when it fails', async () => {
+    const empty = await open()
+    expect(empty.get('[data-testid="supplier-history"]').text()).toContain('Sin movimientos registrados.')
+    dispose.splice(0).forEach(fn => fn())
+    vi.mocked(suppliersApi.history).mockRejectedValueOnce(new Error('offline'))
+    const failing = await open()
+    const section = failing.get('[data-testid="supplier-history"]')
+    expect(section.text()).toContain('No se pudo consultar el historial.')
+    await section.get('button').trigger('click')
+    await flushPromises()
+    expect(suppliersApi.history).toHaveBeenCalledTimes(3)
+    expect(failing.get('[data-testid="supplier-history"]').text()).toContain('Sin movimientos registrados.')
+  })
+  it('is not shown while creating a supplier', async () => {
+    const wrapper = setup()
+    await flushPromises()
+    await wrapper.get('[data-testid="create-supplier"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="supplier-history"]').exists()).toBe(false)
   })
 })

@@ -277,6 +277,22 @@ describe('EligibleSalesPicker — rich row labels (S3)', () => {
     expect(secondary.text()).not.toMatch(/\d{2}\/\d{2}\/\d{4}/)
   })
 
+  // Audit ENVIOS-27: the manager needs the balance to collect on delivery, not only the total.
+  it('a sale with a balance shows «Por cobrar» next to the total; a paid one does not', async () => {
+    getMock.mockResolvedValue({ data: makeResponse([makeRow({ totalCents: 26400, debtCents: 16400 })]) })
+    const { wrapper } = mountPicker()
+    await settle(() => expect(wrapper.find('[data-testid="eligible-sales-picker-row-sale-1"]').exists()).toBe(true))
+    const secondary = wrapper.find('[data-testid="eligible-sales-picker-row-secondary-sale-1"]')
+    expect(secondary.text()).toContain('$264.00')
+    expect(secondary.text()).toContain('Por cobrar $164.00')
+  })
+
+  it('a paid sale shows no «Por cobrar»', async () => {
+    const { wrapper } = mountPicker()
+    await settle(() => expect(wrapper.find('[data-testid="eligible-sales-picker-row-sale-1"]').exists()).toBe(true))
+    expect(wrapper.find('[data-testid="eligible-sales-picker-row-secondary-sale-1"]').text()).not.toContain('Por cobrar')
+  })
+
   it('falls back to "Cliente sin nombre" / "Sin dirección registrada" when absent', async () => {
     getMock.mockResolvedValue({
       data: makeResponse([makeRow({ id: 'sale-2', customer: null, shippingAddress: null })]),

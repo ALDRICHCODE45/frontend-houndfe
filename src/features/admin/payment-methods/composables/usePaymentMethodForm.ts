@@ -1,5 +1,5 @@
 import { computed, reactive } from 'vue'
-import type { PaymentMethodCategory } from '@/core/shared/constants/payment-method-category'
+import type { AdminPaymentMethodCategory as PaymentMethodCategory } from '../constants/payment-method-categories'
 import {
   CreatePaymentMethodSchema,
   UpdatePaymentMethodSchema,

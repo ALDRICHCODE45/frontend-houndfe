@@ -88,7 +88,6 @@ async function onSave() {
               v-model="text"
               data-testid="pos-threshold-input"
               inputmode="numeric"
-              maxlength="2"
               placeholder="Nunca"
               class="w-28"
               :disabled="!access.canUpdate.value"

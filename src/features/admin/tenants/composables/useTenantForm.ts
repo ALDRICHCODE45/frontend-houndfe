@@ -1,14 +1,30 @@
 import { reactive, computed, ref } from 'vue'
 import { z } from 'zod'
 
+/** Mexican phone: 10 digits once spaces, dashes, parentheses and an optional +52 are removed. */
+function isMexicanPhone(text: string): boolean {
+  const digits = text.replace(/[\s\-().]/g, '').replace(/^\+?52(?=\d{10}$)/, '')
+  return /^\d{10}$/.test(digits)
+}
+
 const baseTenantSchema = z.object({
-  name: z.string({ required_error: 'El nombre es obligatorio' }).min(2, 'Mínimo 2 caracteres'),
+  name: z
+    .string({ required_error: 'Escribe el nombre de la sucursal' })
+    .trim()
+    .min(1, 'Escribe el nombre de la sucursal')
+    .min(2, 'El nombre debe tener al menos 2 caracteres'),
   slug: z
     .string({ required_error: 'El slug es obligatorio' })
     .min(2, 'Mínimo 2 caracteres')
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Solo minúsculas, números y guiones (sin guiones consecutivos, al inicio o al final)'),
   address: z.string().optional(),
-  phone: z.string().optional(),
+  // ADMIN-SISTEMA-15: a phone that is text («abc») is rejected.
+  phone: z
+    .string()
+    .optional()
+    .refine((phone) => !phone?.trim() || isMexicanPhone(phone), {
+      message: 'Escribe un teléfono de 10 dígitos, por ejemplo 55 1234 5678',
+    }),
 })
 
 const createTenantSchema = baseTenantSchema

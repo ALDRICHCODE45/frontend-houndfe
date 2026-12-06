@@ -7,6 +7,7 @@
  * (sanitized, with the documented fallback), a JSON error inside a Blob is read with a size bound,
  * and the bytes are saved through a temporary anchor whose object URL is revoked shortly after.
  */
+import { parseMexicoCityCalendarDate } from '@/core/shared/utils/mexicoCityCalendar'
 import type { CustomerStatementRange } from './customerStatementPeriod'
 
 export const CUSTOMER_STATEMENT_PDF_MIME = 'application/pdf'
@@ -25,12 +26,25 @@ export interface CustomerStatementFailure {
   canRetry: boolean
 }
 
-/** `estado-de-cuenta-<customerId>-<from>-<to>.pdf`, the name the backend sends. */
+/**
+ * `<from>-al-<last included day>` for a half-open `[from, to)` range (handoff 49 §7: names show the
+ * last included day, not the exclusive end). A malformed `to` is kept as sent.
+ */
+export function customerStatementFileRange(range: CustomerStatementRange): string {
+  const end = parseMexicoCityCalendarDate(range.to)
+  const last = end ? end.subtract({ days: 1 }).toString() : range.to
+  return `${range.from}-al-${last}`
+}
+
+/**
+ * Only used when the response has no usable `Content-Disposition`; the server name
+ * («Estado de cuenta - Ana López - 2026-12-01 al 2026-12-31.pdf», handoff 49 §7) always wins.
+ */
 export function customerStatementFallbackFileName(
   customerId: string,
   range: CustomerStatementRange,
 ): string {
-  return `estado-de-cuenta-${customerId}-${range.from}-${range.to}${PDF_EXTENSION}`
+  return `estado-de-cuenta-${customerId}-${customerStatementFileRange(range)}${PDF_EXTENSION}`
 }
 
 function stripUnsafeCharacters(value: string): string {

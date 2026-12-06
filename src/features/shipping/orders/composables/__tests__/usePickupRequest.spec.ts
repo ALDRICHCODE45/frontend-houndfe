@@ -92,6 +92,14 @@ describe('usePickupRequest', () => {
     expect((result as { message: string }).message).not.toContain('La fecha de recolección debe estar entre')
   })
 
+  // Handoff 48 §7 (ENVIOS-16): Skydropx's own reason now arrives in details.message too.
+  it('502 PROVIDER_ERROR from Skydropx shows details.message («La paquetería no ofrece recolección»)', async () => {
+    api.requestPickup.mockRejectedValueOnce(httpError(502, { code: 'PROVIDER_ERROR', details: { provider: 'SKYDROPX', message: 'La paquetería no ofrece recolección' } }))
+    const { composable } = setup()
+    const result = await composable.request({ ...shipment, provider: 'SKYDROPX' }, body)
+    expect(result).toMatchObject({ kind: 'error', code: 'PROVIDER_ERROR', providerText: 'La paquetería no ofrece recolección' })
+  })
+
   it('422 PICKUP_DATE_OUT_OF_RANGE returns the offered dates and windows', async () => {
     api.requestPickup.mockRejectedValue(
       httpError(422, { code: 'PICKUP_DATE_OUT_OF_RANGE', details: { earliestDate: '2026-12-04', latestDate: '2026-12-08', windows: [{ from: '11:00', to: '19:00' }] } }),

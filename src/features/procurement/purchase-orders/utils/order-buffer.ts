@@ -1,4 +1,4 @@
-import type { OrderPickerProduct } from '../api/purchase-order-products.api'
+import type { CatalogCost, OrderPickerProduct } from '../api/purchase-order-products.api'
 import type { OrderInput, PurchaseOrder, TaxBasis } from '../interfaces/purchase-order.types'
 import { isValidOrderAmount, validateOrderQuantity } from './order-quantities'
 
@@ -8,12 +8,31 @@ export interface LineBuffer {
   quantity: string; amount: string; taxBasis: TaxBasis | ''; hasCost: boolean
   // Last saved quantity of this lineId; null for lines not yet persisted.
   persistedQuantity: string | null
+  // The catalog's current cost of the picked product/variant (D30), shown as a reference; never sent.
+  catalogCost?: CatalogCost | null
 }
 export interface OrderBuffer { supplierId: string | null; note: string; locationDetail: string; lines: LineBuffer[] }
-export function replaceLineProduct(product: OrderPickerProduct | null): LineBuffer {
+// A cost is still the proposal while it is empty or equal to the current cost last proposed (D30).
+function isProposedCost(line: LineBuffer): boolean {
+  const proposed = line.catalogCost
+  return !line.amount || (Boolean(proposed) && proposed!.amount === line.amount && proposed!.taxBasis === line.taxBasis)
+}
+// Changing the product of a line keeps what the person typed (COMPRAS-14): the quantity while it fits the new
+// unit, and a typed cost. A cost that was only the old product's proposal is dropped, so the new one proposes its own.
+export function replaceLineProduct(product: OrderPickerProduct | null, previous?: LineBuffer): LineBuffer {
+  const unit = product?.unit ?? null
+  const keepQuantity = Boolean(previous?.quantity) && validateOrderQuantity(previous!.quantity, unit) !== 'invalid'
+  const keepCost = Boolean(previous?.amount) && !isProposedCost(previous!)
   return { lineId: crypto.randomUUID(), productId: product?.id ?? null, variantId: null, name: product?.name ?? '', variantName: null,
-    unit: product?.unit ?? null, hasVariants: product?.hasVariants ?? null, quantity: '', amount: '', taxBasis: '', hasCost: false,
-    persistedQuantity: null }
+    unit, hasVariants: product?.hasVariants ?? null, quantity: keepQuantity ? previous!.quantity : '',
+    amount: keepCost ? previous!.amount : '', taxBasis: keepCost ? previous!.taxBasis : '',
+    hasCost: keepCost ? previous!.hasCost : false, persistedQuantity: null, catalogCost: null }
+}
+// D30 / COMPRAS-22: the server's current cost fills a cost that is empty or still the proposal; a typed cost
+// is never overwritten, but the current cost stays visible as the reference.
+export function applyCurrentCost(line: LineBuffer, cost: CatalogCost | null): LineBuffer {
+  if (!cost) return line
+  return isProposedCost(line) ? { ...line, amount: cost.amount, taxBasis: cost.taxBasis, catalogCost: cost } : { ...line, catalogCost: cost }
 }
 export function createOrderBuffer(order: PurchaseOrder | null): OrderBuffer {
   return { supplierId: order?.supplierId ?? null, note: order?.note ?? '', locationDetail: order?.location.detail ?? '',

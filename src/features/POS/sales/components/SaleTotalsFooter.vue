@@ -2,10 +2,12 @@
 import { computed, ref, useId } from 'vue'
 import type { Sale } from '../interfaces/sale.types'
 import { formatCentsMXN } from '../utils/currency.utils'
+import { zeroPriceBlockMessage } from '../utils/zeroPrice.utils'
 import {
   buildDiscountBreakdown,
   excludedPromotionLabel,
   readExcludedPromotions,
+  readPromotionNotices,
   type DiscountBreakdownRow,
   type DiscountRowKind,
 } from './discounts/saleDiscounts'
@@ -64,6 +66,9 @@ const discountCents = computed(() => props.sale.discountCents ?? 0)
 const totalCents = computed(() => props.sale.totalCents ?? 0)
 
 const hasItems = computed(() => items.value.length > 0)
+// D9: a line without price ($0.00) is announced; a $0.00 TOTAL asks a manager at the charge
+// (backend handoff 52 §2), so «Cobrar» stays available.
+const zeroPriceWarning = computed(() => zeroPriceBlockMessage(items.value))
 const isChargeDisabled = computed(() => !hasItems.value || Boolean(props.isChargePending))
 const chargeTooltip = computed(() => {
   if (!hasItems.value) return 'La venta no tiene productos'
@@ -100,6 +105,9 @@ const excludedPromotions = computed(() =>
   readExcludedPromotions(props.sale).map((entry) => ({ ...entry, label: excludedPromotionLabel(entry) })),
 )
 const canRestorePromotions = computed(() => props.promotionRemoval.canRemoveAutomatic)
+
+// D18 (handoff 56 §12.2): a promotion the capacity cut short says how many units it reached.
+const promotionNotices = computed(() => readPromotionNotices(props.sale))
 
 function canRemoveRow(row: DiscountBreakdownRow) {
   return canRemovePromotion(row.promotionId, row.method, props.promotionRemoval)
@@ -215,6 +223,28 @@ function handleRemoveOrderPromo(promotionId: string | null) {
         />
       </li>
     </ul>
+
+    <!-- D18: «La promoción «X» solo alcanzó para N unidades». -->
+    <ul
+      v-if="promotionNotices.length > 0"
+      data-testid="totals-promotion-notices"
+      role="status"
+      class="space-y-1 text-xs font-medium text-(--hf-warning)"
+      aria-label="Avisos de cupo de promociones"
+    >
+      <li v-for="notice in promotionNotices" :key="notice.id" data-testid="totals-promotion-notice">
+        {{ notice.message }}
+      </li>
+    </ul>
+
+    <p
+      v-if="zeroPriceWarning"
+      data-testid="zero-price-block"
+      role="status"
+      class="text-xs font-medium text-(--hf-warning)"
+    >
+      {{ zeroPriceWarning }}
+    </p>
 
     <div class="sales-pos-paybar">
       <div class="sales-pos-paybar-total" role="status" aria-live="polite" aria-atomic="true">

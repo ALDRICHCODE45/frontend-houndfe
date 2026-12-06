@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
-import { shallowMount } from '@vue/test-utils'
-import { ref } from 'vue'
+import { mount, shallowMount } from '@vue/test-utils'
+import { ref, toValue } from 'vue'
 import MembershipUpsertSlideover from '../MembershipUpsertSlideover.vue'
 import {
   createMembershipSchema,
@@ -53,8 +53,7 @@ const mockToastAdd = vi.fn()
 const mockUseToast = vi.fn(() => ({ add: mockToastAdd }))
 
 vi.mock('../../composables/useEligibleUsersQuery', () => ({
-  useEligibleUsersQuery: (tenantId: unknown, search: unknown) =>
-    mockUseEligibleUsersQuery(tenantId, search),
+  useEligibleUsersQuery: (...args: unknown[]) => mockUseEligibleUsersQuery(...args),
 }))
 
 vi.mock('../../composables/useTenantRolesQuery', () => ({
@@ -108,7 +107,7 @@ describe('MembershipUpsertSlideover', () => {
       })
 
       const vm = wrapper.vm as unknown as SlideoverBindings
-      const payload = { userId: 'user-123', roleId: 'role-456' }
+      const payload = { userId: 'user-123', roleIds: ['role-456', 'role-457'] }
       vm.onSubmit({ data: payload })
 
       expect(wrapper.emitted('create')).toBeTruthy()
@@ -127,7 +126,7 @@ describe('MembershipUpsertSlideover', () => {
       const vm = wrapper.vm as unknown as SlideoverBindings
       expect(vm.createState).toBeDefined()
       expect(vm.createState.userId).toBeDefined()
-      expect(vm.createState.roleId).toBeDefined()
+      expect(vm.createState.roleIds).toEqual([])
     })
 
     it('shows helper state when search has exactly 1 character', async () => {
@@ -222,6 +221,7 @@ describe('MembershipUpsertSlideover', () => {
             userName: 'John Doe',
             userEmail: 'john@test.com',
             roleName: 'Admin',
+            roles: [{ id: 'role-1', name: 'Admin' }],
           },
         },
       })
@@ -245,12 +245,13 @@ describe('MembershipUpsertSlideover', () => {
             userName: 'John Doe',
             userEmail: 'john@test.com',
             roleName: 'Admin',
+            roles: [{ id: 'role-1', name: 'Admin' }],
           },
         },
       })
 
       const vm = wrapper.vm as unknown as SlideoverBindings
-      const payload = { roleId: 'role-789' }
+      const payload = { roleIds: ['role-789'] }
       vm.onSubmit({ data: payload })
 
       expect(wrapper.emitted('edit')).toBeTruthy()
@@ -272,13 +273,14 @@ describe('MembershipUpsertSlideover', () => {
             userName: 'John Doe',
             userEmail: 'john@test.com',
             roleName: 'Admin',
+            roles: [{ id: 'role-1', name: 'Admin' }],
           },
         },
       })
 
       const vm = wrapper.vm as unknown as SlideoverBindings
       expect(vm.editState).toBeDefined()
-      expect(vm.editState.roleId).toBeDefined()
+      expect(vm.editState.roleIds).toEqual(['role-1'])
     })
   })
 
@@ -311,12 +313,13 @@ describe('MembershipUpsertSlideover', () => {
             userName: 'John Doe',
             userEmail: 'john@test.com',
             roleName: 'Admin',
+            roles: [{ id: 'role-1', name: 'Admin' }],
           },
         },
       })
 
       const vm = wrapper.vm as unknown as SlideoverBindings
-      expect(vm.title).toBe('Editar rol del miembro')
+      expect(vm.title).toBe('Editar roles')
     })
 
     it('should compute correct formId for create mode', () => {
@@ -347,6 +350,7 @@ describe('MembershipUpsertSlideover', () => {
             userName: 'John Doe',
             userEmail: 'john@test.com',
             roleName: 'Admin',
+            roles: [{ id: 'role-1', name: 'Admin' }],
           },
         },
       })
@@ -377,6 +381,7 @@ describe('MembershipUpsertSlideover', () => {
             userName: 'Super Admin',
             userEmail: 'admin@houndfe.com',
             roleName: 'Super Admin',
+            roles: [{ id: 'abd93355-a3dc-4ae7-8f17-877ff3986d2c', name: 'Super Admin' }],
           },
         },
       })
@@ -417,6 +422,7 @@ describe('MembershipUpsertSlideover', () => {
             userName: 'John',
             userEmail: 'john@test.com',
             roleName: 'Admin',
+            roles: [{ id: 'role-1', name: 'Admin' }],
           },
         },
       })
@@ -428,5 +434,186 @@ describe('MembershipUpsertSlideover', () => {
       expect(adminMatches).toHaveLength(1)
       expect(vm.roleOptions).toHaveLength(2)
     })
+  })
+})
+
+// ADMIN-SISTEMA-02 (handoff 51 §5): new branches come with four roles, so the notice only
+// shows for a branch whose roles were read and are truly empty.
+describe('MembershipUpsertSlideover — branch without roles', () => {
+  const mountCreate = () =>
+    shallowMount(MembershipUpsertSlideover, { props: { mode: 'create', tenantId: 'tenant-1', open: true } })
+
+  it('explains that the branch has no roles yet', () => {
+    const vm = mountCreate().vm as unknown as { noRolesMessage: string | null }
+    expect(vm.noRolesMessage).toBe(
+      'Esta sucursal todavía no tiene roles, así que aún no se le pueden agregar miembros. Entra a la sucursal y créalos en «Roles».',
+    )
+  })
+
+  it('does not claim the branch has no roles when the roles could not be read', () => {
+    mockUseTenantRolesQuery.mockReturnValueOnce({
+      roles: ref([] as TenantRole[]),
+      isLoading: ref(false),
+      isError: ref(true),
+    })
+    const vm = mountCreate().vm as unknown as { noRolesMessage: string | null }
+    expect(vm.noRolesMessage).toBe('No pudimos cargar los roles de esta sucursal. Cierra y vuelve a abrir el formulario.')
+  })
+
+  it('says nothing in edit mode', () => {
+    const vm = shallowMount(MembershipUpsertSlideover, {
+      props: { mode: 'edit', tenantId: 'tenant-1', open: true },
+    }).vm as unknown as { noRolesMessage: string | null }
+    expect(vm.noRolesMessage).toBeNull()
+  })
+
+  it('says nothing while roles load or when there are roles', () => {
+    mockUseTenantRolesQuery.mockReturnValueOnce({
+      roles: ref([{ id: 'r-1', name: 'Cajero' }] as TenantRole[]),
+      isLoading: ref(false),
+      isError: ref(false),
+    })
+    expect((mountCreate().vm as unknown as { noRolesMessage: string | null }).noRolesMessage).toBeNull()
+
+    mockUseTenantRolesQuery.mockReturnValueOnce({
+      roles: ref([] as TenantRole[]),
+      isLoading: ref(true),
+      isError: ref(false),
+    })
+    expect((mountCreate().vm as unknown as { noRolesMessage: string | null }).noRolesMessage).toBeNull()
+  })
+})
+
+
+// Handoff 51 §4e (L9): a non-super-admin adds a person by the full email; no suggestions.
+describe('MembershipUpsertSlideover — full email search', () => {
+  const Slideover = { template: '<div><slot name="body" /><slot name="footer" /></div>' }
+  const FormField = {
+    props: ['label', 'name'],
+    template: '<div :data-field="name"><span data-testid="field-label">{{ label }}</span><slot /></div>',
+  }
+  const SelectMenu = {
+    name: 'USelectMenu',
+    props: ['searchInput', 'placeholder', 'items'],
+    template: '<div><slot name="empty" /></div>',
+  }
+
+  function mountCreate(fullEmailSearch: boolean) {
+    return mount(MembershipUpsertSlideover, {
+      props: { mode: 'create', tenantId: 'tenant-1', open: true, fullEmailSearch },
+      global: {
+        stubs: {
+          USlideover: Slideover,
+          Slideover,
+          UForm: { template: '<form><slot /></form>' },
+          Form: { template: '<form><slot /></form>' },
+          UFormField: FormField,
+          FormField,
+          USelectMenu: SelectMenu,
+          SelectMenu,
+          UButton: true,
+          Button: true,
+        },
+      },
+    })
+  }
+  const userField = (w: ReturnType<typeof mountCreate>) => w.get('[data-field="userId"]')
+  const hint = 'Escribe el correo completo; por seguridad no se muestran sugerencias.'
+
+  it('asks for the full email and explains why there are no suggestions', () => {
+    const wrapper = mountCreate(true)
+    expect(userField(wrapper).get('[data-testid="field-label"]').text()).toBe('Correo completo del usuario')
+    expect(wrapper.get('[data-testid="member-email-hint"]').text()).toBe(hint)
+    const menu = wrapper.findComponent({ name: 'USelectMenu' })
+    expect(menu.props('searchInput')).toEqual({ placeholder: 'nombre@correo.com' })
+    const options = mockUseEligibleUsersQuery.mock.lastCall?.[2] as { fullEmailOnly: unknown }
+    expect(toValue(options.fullEmailOnly as boolean)).toBe(true)
+  })
+
+  it('says to finish the email, then that nobody matches it', async () => {
+    const wrapper = mountCreate(true)
+    const vm = wrapper.vm as unknown as SlideoverBindings
+    vm.userSearchTerm = 'maria'
+    await wrapper.vm.$nextTick()
+    expect(userField(wrapper).text()).toContain(hint)
+    expect(wrapper.text()).not.toContain('No hay usuarios activos disponibles para agregar.')
+
+    vm.userSearchTerm = 'maria@test.com'
+    await wrapper.vm.$nextTick()
+    expect(userField(wrapper).text()).toContain('No hay un usuario disponible con ese correo.')
+  })
+
+  it('keeps the partial search for a super admin', () => {
+    const wrapper = mountCreate(false)
+    expect(userField(wrapper).get('[data-testid="field-label"]').text()).toBe('Usuario')
+    expect(wrapper.find('[data-testid="member-email-hint"]').exists()).toBe(false)
+    const options = mockUseEligibleUsersQuery.mock.lastCall?.[2] as { fullEmailOnly: unknown }
+    expect(toValue(options.fullEmailOnly as boolean)).toBe(false)
+  })
+})
+
+// D6 (handoff 51 §8): «igual que en Usuarios» — a member can have several roles.
+describe('MembershipUpsertSlideover — several roles', () => {
+  const twoRoles = {
+    id: 'membership-1',
+    userId: 'user-1',
+    tenantId: 'tenant-1',
+    roleId: 'role-1',
+    createdAt: '2026-05-26T20:24:00.000Z',
+    userName: 'John',
+    userEmail: 'john@test.com',
+    roles: [
+      { id: 'role-1', name: 'Cajero' },
+      { id: 'role-2', name: 'Repartidor' },
+    ],
+    roleName: 'Cajero, Repartidor',
+  }
+
+  it('preselects every current role when editing', () => {
+    const vm = shallowMount(MembershipUpsertSlideover, {
+      props: { mode: 'edit', tenantId: 'tenant-1', open: true, membership: twoRoles },
+    }).vm as unknown as SlideoverBindings
+    expect(vm.editState.roleIds).toEqual(['role-1', 'role-2'])
+  })
+
+  it('offers every current role even before the branch roles load', () => {
+    mockUseTenantRolesQuery.mockReturnValueOnce({
+      roles: ref([{ id: 'role-2', name: 'Repartidor' }] as TenantRole[]),
+      isLoading: ref(false),
+      isError: ref(false),
+    })
+    const vm = shallowMount(MembershipUpsertSlideover, {
+      props: { mode: 'edit', tenantId: 'tenant-1', open: true, membership: twoRoles },
+    }).vm as unknown as SlideoverBindings
+    expect(vm.roleOptions).toEqual([
+      { value: 'role-1', label: 'Cajero' },
+      { value: 'role-2', label: 'Repartidor' },
+    ])
+  })
+
+  it('shows a multiple «Roles» picker', () => {
+    const SelectMenu = { name: 'USelectMenu', props: { multiple: Boolean, items: Array }, template: '<div />' }
+    const FormField = { props: ['label', 'name'], template: '<div :data-field="name" :data-label="label"><slot /></div>' }
+    const Slideover = { template: '<div><slot name="body" /></div>' }
+    const wrapper = mount(MembershipUpsertSlideover, {
+      props: { mode: 'edit', tenantId: 'tenant-1', open: true, membership: twoRoles },
+      global: {
+        stubs: {
+          USlideover: Slideover,
+          Slideover,
+          UForm: { template: '<form><slot /></form>' },
+          Form: { template: '<form><slot /></form>' },
+          UFormField: FormField,
+          FormField,
+          USelectMenu: SelectMenu,
+          SelectMenu,
+          UButton: true,
+          Button: true,
+        },
+      },
+    })
+    const field = wrapper.get('[data-field="roleIds"]')
+    expect(field.attributes('data-label')).toBe('Roles')
+    expect(wrapper.findAllComponents(SelectMenu).slice(-1)[0]!.props('multiple')).toBe(true)
   })
 })

@@ -7,6 +7,7 @@ import {
   isCatalogSettingsDirty, isPublishRisingEdge, isPublishedOnlyRisingEdge,
   serializeStockPresentationDefault, mapCatalogSettingsWarning,
   mapCatalogSettingsError, STOCK_QUANTITY_ERROR,
+  WHATSAPP_NUMBER_ERROR, normalizeWhatsappNumber,
 } from '../catalogSettingsMappers'
 import type { CatalogSettingsDraft, CatalogSettingsResponseDto }
   from '../../interfaces/catalog-settings.types'
@@ -289,5 +290,60 @@ describe('catalogRequiresPublishedEditorial (C3.3 S1)', () => {
       D({ catalogRequiresPublishedEditorial: p }),
       D({ catalogRequiresPublishedEditorial: d }),
     )).toBe(expected)
+  })
+})
+
+
+// D32 (handoff 58): «WhatsApp de la sucursal», E.164 like the backend (/^\+[1-9]\d{7,14}$/).
+describe('whatsappNumber (D32)', () => {
+  it.each([
+    ['+52 1 55 1234 5678', '+5215512345678'],
+    ['+52 (55) 1234-5678', '+525512345678'],
+    ['  +1.415.555.0100 ', '+14155550100'],
+    ['', null],
+    ['   ', null],
+  ])('normalizes %j to %j', (input, expected) => {
+    expect(normalizeWhatsappNumber(input)).toBe(expected)
+  })
+
+  it('reads the number from the response, empty when there is none', () => {
+    expect(fromCatalogSettingsResponse(R({ whatsappNumber: '+5215512345678' })).whatsappNumber).toBe('+5215512345678')
+    expect(fromCatalogSettingsResponse(R({ whatsappNumber: null })).whatsappNumber).toBe('')
+    expect(fromCatalogSettingsResponse(R()).whatsappNumber).toBe('')
+  })
+
+  it('keeps the number when parsing the response', () => {
+    expect(parseCatalogSettingsResponse(R({ whatsappNumber: '+5215512345678' })).whatsappNumber).toBe('+5215512345678')
+  })
+
+  it.each([['5512345678'], ['+0521234567'], ['+52 123'], ['+52123456789012345'], ['+52 55 abc 5678']])(
+    'blocks %j with the Spanish rule',
+    (whatsappNumber) => {
+      expect(validateCatalogSettingsDraft(D({ whatsappNumber }))).toContain(WHATSAPP_NUMBER_ERROR)
+    },
+  )
+
+  it.each([[''], ['+52 1 55 1234 5678'], ['+14155550100']])('accepts %j', (whatsappNumber) => {
+    expect(validateCatalogSettingsDraft(D({ whatsappNumber }))).not.toContain(WHATSAPP_NUMBER_ERROR)
+  })
+
+  it('sends the normalized number only when it changed', () => {
+    expect(toPatchCatalogSettingsBody(D({ whatsappNumber: '+52 1 55 1234 5678' }), D({ whatsappNumber: '' }))).toEqual({
+      whatsappNumber: '+5215512345678',
+    })
+    expect(
+      toPatchCatalogSettingsBody(D({ whatsappNumber: '+52 1 55 1234 5678' }), D({ whatsappNumber: '+5215512345678' })),
+    ).toEqual({})
+  })
+
+  it('sends null when the field is emptied', () => {
+    expect(toPatchCatalogSettingsBody(D({ whatsappNumber: '  ' }), D({ whatsappNumber: '+5215512345678' }))).toEqual({
+      whatsappNumber: null,
+    })
+  })
+
+  it('is dirty only when the normalized number changes', () => {
+    expect(isCatalogSettingsDirty(D({ whatsappNumber: '+52 1 55 1234 5678' }), D({ whatsappNumber: '+5215512345678' }))).toBe(false)
+    expect(isCatalogSettingsDirty(D({ whatsappNumber: '+5215512345679' }), D({ whatsappNumber: '+5215512345678' }))).toBe(true)
   })
 })

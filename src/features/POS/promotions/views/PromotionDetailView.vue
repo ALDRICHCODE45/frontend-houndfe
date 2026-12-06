@@ -7,6 +7,7 @@ import DetailPageFrame from '@/core/shared/components/DetailPageFrame.vue'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import { promotionQueryKeys } from '@/core/shared/constants/query-keys'
 import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
+import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import type { DomainApiError } from '@/core/shared/utils/error.utils'
 import { promotionApi } from '../api/promotion.api'
 import PromotionForm from '../components/PromotionForm.vue'
@@ -36,6 +37,7 @@ const router = useRouter()
 const queryClient = useQueryClient()
 const toast = useToast()
 const tenantId = useSafeTenantId()
+const authStore = useAuthStore()
 
 // ── Valid type guard ──────────────────────────────────────────────────────────
 
@@ -68,6 +70,14 @@ const promotionId = computed(() => {
 })
 
 const isCreateMode = computed(() => promotionType.value !== null)
+
+/**
+ * COT-12: gated by permission, never by role. Without `update:Promotion` an
+ * existing promotion is shown read-only: no save action, every field locked.
+ */
+const isReadOnly = computed(
+  () => !isCreateMode.value && !authStore.userCan('update', 'Promotion'),
+)
 
 // ── Invalid type route: shown in place as a not-found state ───────────────────
 
@@ -111,7 +121,8 @@ const notFoundTitle = computed(() =>
 
 const headerTitle = computed(() => {
   if (isNotFound.value || isLoadError.value) return 'Promoción'
-  return isCreateMode.value ? 'Nueva promoción' : 'Editar promoción'
+  if (isCreateMode.value) return 'Nueva promoción'
+  return isReadOnly.value ? 'Ver promoción' : 'Editar promoción'
 })
 
 // ── Field-level API error state ───────────────────────────────────────────────
@@ -185,6 +196,7 @@ function handleCancel() {
 
 /** CRITICAL 3: Header button triggers form submit via the PromotionForm's internal submit */
 function handleSubmit(state: PromotionFormState) {
+  if (isReadOnly.value) return
   if (isCreateMode.value) {
     createMutation.mutate(state)
   } else {
@@ -234,7 +246,7 @@ const formType = computed<PromotionType>(() => {
           <!-- The one primary action; the back arrow leaves without saving.
                Below md it moves to the bottom bar. -->
           <div
-            v-if="showForm"
+            v-if="showForm && !isReadOnly"
             class="hidden shrink-0 items-center gap-3 md:flex"
             data-testid="header-submit"
           >
@@ -313,24 +325,35 @@ const formType = computed<PromotionType>(() => {
       </div>
 
       <!-- Form -->
+      <template v-else>
+      <p
+        v-if="isReadOnly"
+        class="promotions-readonly-notice flex items-center gap-2 rounded-lg border border-default px-3 py-2 text-sm text-muted"
+        role="note"
+        data-testid="promotion-readonly-notice"
+      >
+        <UIcon name="i-lucide-lock" class="h-4 w-4 shrink-0" aria-hidden="true" />
+        Solo lectura. No tienes permiso para editar promociones.
+      </p>
       <PromotionForm
-        v-else
         form-id="promotion-detail-form"
         :type="formType"
         :mode="isCreateMode ? 'create' : 'edit'"
         :initial-data="promotionData ?? null"
         :loading="isSubmitting"
         :api-errors="apiErrors"
+        :readonly="isReadOnly"
         @submit="handleSubmit"
         @cancel="handleCancel"
         @errors-cleared="handleErrorsCleared"
       />
+      </template>
     </div>
 
     <!-- Mobile: the single primary lives in the bottom bar. -->
     <template #footer>
       <div
-        v-if="showForm"
+        v-if="showForm && !isReadOnly"
         class="promotions-action-bar md:hidden"
         data-testid="mobile-action-bar"
       >

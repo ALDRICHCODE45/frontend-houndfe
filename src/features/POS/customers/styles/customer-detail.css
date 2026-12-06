@@ -283,3 +283,28 @@
   min-width: 0;
   min-height: 44px;
 }
+
+/* Handoff 49 §1 (D14): an archived customer — a clear notice above the KPIs with «Restaurar». */
+.customer-archived-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--hf-warning) 35%, var(--hf-warning-soft));
+  border-radius: var(--hf-radius-card);
+  background: var(--hf-warning-soft);
+  color: var(--hf-ink);
+  padding: 12px 16px;
+}
+
+.customer-archived-banner-title {
+  color: var(--hf-heading);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.customer-archived-banner-text {
+  color: var(--hf-muted);
+  font-size: 13px;
+}

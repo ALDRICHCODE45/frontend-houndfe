@@ -15,6 +15,7 @@ vi.mock('@nuxt/ui/runtime/components/Modal.vue', () => ({
     emits: ['update:open'],
     template: `
       <div data-testid="u-modal" :data-open="String(open)" :data-close="JSON.stringify(close)">
+        <slot name="description" />
         <slot name="body" />
         <slot name="footer" />
       </div>
@@ -46,9 +47,11 @@ function mountModal(props: Record<string, unknown> = {}) {
 
 describe('ConfirmModal (sdd-10 promotions-batch-delete — items prop)', () => {
   // (a) Description-only path is the legacy behavior and must NOT regress.
-  it('renders the description as a <p> when no items prop is provided', async () => {
+  it('renders the description once when no items prop is provided', async () => {
     const wrapper = mountModal({ description: '¿Quieres finalizar esta promo?' })
     await flushPromises()
+
+    expect(wrapper.text().split('¿Quieres finalizar esta promo?')).toHaveLength(2)
 
     expect(wrapper.find('[data-testid="confirm-description"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="confirm-description"]').text()).toBe(
@@ -106,8 +109,9 @@ describe('ConfirmModal (sdd-10 promotions-batch-delete — items prop)', () => {
 
     expect(wrapper.find('[data-testid="confirm-description"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="confirm-items-list"]').exists()).toBe(true)
-    // Defense-in-depth: the suppressed description text does not appear anywhere.
-    expect(wrapper.text()).not.toContain('Should NOT appear')
+    // The description stays for screen readers only: once, visually hidden.
+    expect(wrapper.text().split('Should NOT appear')).toHaveLength(2)
+    expect(wrapper.find('.sr-only').text()).toBe('Should NOT appear')
   })
 
   it('renders an optional status badge per item when status is provided', async () => {

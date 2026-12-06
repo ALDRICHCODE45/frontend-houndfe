@@ -124,3 +124,19 @@ describe('editor overlay width', () => {
     expect(content).toMatch(/(^|\s)max-w-(3xl|4xl)(\s|$)/)
   })
 })
+
+// COMPRAS-13: the Total of the totals row is one line per status and must never end in «…».
+describe('list totals row', () => {
+  it('wraps the Total footer cell, one status per line, instead of truncating it', () => {
+    expect(rule(".purchase-orders-page .hf-data-table tfoot.hf-table-totals th[data-slot='th']:has([data-testid='table-total-total'])")).toMatch(/white-space: normal[^}]*overflow: visible[^}]*text-overflow: clip/)
+    expect(rule(".purchase-orders-page [data-testid='table-total-total']")).toMatch(/white-space: pre-line/)
+  })
+})
+
+// COMPRAS-21: at 390 px the supplier picker and «Nota y ubicación» kept growing to the screen edge.
+describe('form sections never grow past the body padding', () => {
+  it('sizes every section to one shrinkable column and lets the folded row shrink', () => {
+    expect(rule('.purchase-orders-portal .order-section')).toMatch(/grid-template-columns: minmax\(0, 1fr\)/)
+    expect(rule('.purchase-orders-portal .order-more')).toMatch(/min-width: 0/)
+  })
+})

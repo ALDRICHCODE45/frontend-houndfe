@@ -17,6 +17,7 @@ function mountCard(props: {
   promotion: AppliedPromotion
   method: 'MANUAL' | 'AUTOMATIC'
   readonly?: boolean
+  savingsCents?: number | null
 }) {
   return mount(QuotationPromotionCard, {
     props: { readonly: false, ...props },
@@ -83,11 +84,12 @@ describe('QuotationPromotionCard — method badge', () => {
 })
 
 describe('QuotationPromotionCard — removal / veto action', () => {
-  it('renders the "Vetar" outlined button for AUTOMATIC promotions', () => {
+  it('renders the "No aplicar" outlined button for AUTOMATIC promotions (COT-20: never «Vetar»)', () => {
     const wrapper = mountCard({ promotion: makePromotion(), method: 'AUTOMATIC' })
     const button = wrapper.find('[data-testid="promo-remove-btn"]')
     expect(button.exists()).toBe(true)
-    expect(button.text()).toContain('Vetar')
+    expect(button.text()).toContain('No aplicar')
+    expect(button.text()).not.toContain('Vetar')
   })
 
   it('renders the "Quitar" outlined button for MANUAL promotions', () => {
@@ -145,5 +147,25 @@ describe('QuotationPromotionCard — optional description', () => {
   it('omits the description row when not provided', () => {
     const wrapper = mountCard({ promotion: makePromotion(), method: 'AUTOMATIC' })
     expect(wrapper.find('[data-testid="promo-description"]').exists()).toBe(false)
+  })
+})
+
+// COT-06: the card showed «−$$4.35» (double sign) and the discount of ONE unit
+// for a 2-unit line; the real saving is $8.70.
+describe('QuotationPromotionCard — amount (COT-06)', () => {
+  it('shows the amount with a single peso sign', () => {
+    const wrapper = mountCard({ promotion: makePromotion({ discountCents: 435 }), method: 'AUTOMATIC' })
+    const text = wrapper.get('[data-testid="promo-discount"]').text()
+    expect(text).toBe('−$4.35')
+    expect(text).not.toContain('$$')
+  })
+
+  it('shows the real saving of the lines when the parent provides it', () => {
+    const wrapper = mountCard({
+      promotion: makePromotion({ discountCents: 435 }),
+      method: 'AUTOMATIC',
+      savingsCents: 870,
+    })
+    expect(wrapper.get('[data-testid="promo-discount"]').text()).toBe('−$8.70')
   })
 })

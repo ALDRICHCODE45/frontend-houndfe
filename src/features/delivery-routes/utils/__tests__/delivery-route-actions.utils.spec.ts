@@ -149,7 +149,7 @@ describe('buildStopProgress (sdd delivery-routes S5a, design §4.1, REQ-DRM-001)
 })
 
 describe('deliveryRouteRowActions (row menu, same gates as the detail view)', () => {
-  const both = { canUpdate: true, canDelete: true }
+  const both = { canCreate: true, canUpdate: true, canDelete: true }
   const keys = (row: DeliveryRouteResponseDto, ctx = both) =>
     deliveryRouteRowActions(row, ctx).map((action) => action.key)
 
@@ -187,11 +187,11 @@ describe('deliveryRouteRowActions (row menu, same gates as the detail view)', ()
   )
 
   it('without update permission keeps delete gated by its own permission', () => {
-    expect(keys(makeRoute(), { canUpdate: false, canDelete: true })).toEqual(['view', 'delete'])
+    expect(keys(makeRoute(), { canCreate: true, canUpdate: false, canDelete: true })).toEqual(['view', 'delete'])
   })
 
   it('without any permission the menu disappears', () => {
-    expect(keys(makeRoute(), { canUpdate: false, canDelete: false })).toEqual([])
+    expect(keys(makeRoute(), { canCreate: true, canUpdate: false, canDelete: false })).toEqual([])
   })
 
   it('gives every action an icon', () => {
@@ -221,5 +221,18 @@ describe('deliveryRouteRowLabel', () => {
         }),
       ),
     ).toBe('la ruta del 13 oct sin repartidor, activa')
+  })
+})
+
+// Handoff 48 §1 (D-4): editing, starting, cancelling and deleting a route need create:DeliveryRoute,
+// even on the caller's own route — never offered without it.
+describe('deliveryRouteRowActions — route management needs create:DeliveryRoute (handoff 48)', () => {
+  const keys = (row: DeliveryRouteResponseDto) =>
+    deliveryRouteRowActions(row, { canCreate: false, canUpdate: true, canDelete: true }).map((action) => action.key)
+
+  it('update/delete alone offer nothing, whatever the route state', () => {
+    expect(keys(makeRoute({ stops: [makeStop('s1')] }))).toEqual([])
+    expect(keys(makeRoute())).toEqual([])
+    expect(keys(makeRoute({ status: 'ACTIVE', stops: [makeStop('s1')] }))).toEqual([])
   })
 })

@@ -58,7 +58,7 @@ function lastOrder(iso: string | null): string {
 
     <p v-if="phoneRestricted" class="rd-help" data-testid="phone-restricted">
       <UIcon name="i-lucide-lock" aria-hidden="true" />
-      El teléfono completo requiere el permiso «Ver teléfono completo». Sin él no hay botones de llamar ni copiar.
+      El teléfono completo requiere el permiso «Ver teléfono completo del cliente». Sin él no hay botones de llamar ni copiar.
     </p>
 
     <template v-if="linked">

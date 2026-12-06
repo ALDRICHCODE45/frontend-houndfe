@@ -179,3 +179,15 @@ describe('GlobalDiscountModal reason and manager approval (handoff 44 §4)', () 
     expect(JSON.stringify(wrapper.emitted())).not.toContain('482100')
   })
 })
+
+// VENTAS-22: «se aplicará a los 1 producto del carrito».
+describe('GlobalDiscountModal count copy', () => {
+  it('speaks of the single product without «los 1»', () => {
+    const wrapper = mount(GlobalDiscountModal, {
+      props: { open: true, itemCount: 1, hasExistingDiscounts: false, onApplyGlobalDiscount },
+      global: { stubs },
+    })
+    expect(wrapper.text()).toContain('El descuento se aplicará al producto del carrito.')
+    expect(wrapper.text()).not.toContain('los 1')
+  })
+})

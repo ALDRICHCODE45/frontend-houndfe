@@ -91,6 +91,9 @@ export const PAYMENT_METHOD = {
   CARD_CREDIT: 'card_credit',
   CARD_DEBIT: 'card_debit',
   TRANSFER: 'transfer',
+  // D31 (handoff 58): «Vales» / «Otro». Accepted like card and transfer — never cash, never change.
+  VOUCHER: 'voucher',
+  OTHER: 'other',
   CREDIT: 'credit',
 } as const
 
@@ -108,6 +111,9 @@ export const SALE_DETAIL_PAYMENT_METHOD = {
   CARD_CREDIT: 'CARD_CREDIT',
   CARD_DEBIT: 'CARD_DEBIT',
   TRANSFER: 'TRANSFER',
+  // D31 (handoff 58): «Vales» / «Otro» (also `GET /sales?paymentMethod=VOUCHER|OTHER`).
+  VOUCHER: 'VOUCHER',
+  OTHER: 'OTHER',
   CREDIT: 'CREDIT',
 } as const
 

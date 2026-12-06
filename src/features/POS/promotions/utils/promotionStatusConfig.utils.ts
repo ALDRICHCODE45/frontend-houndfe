@@ -51,12 +51,12 @@ export const PROMOTION_TYPE_CONFIG: Record<PromotionType, TypeBadgeConfig> = {
     icon: 'i-lucide-receipt',
   },
   BUY_X_GET_Y: {
-    label: '2x1, 3x2...',
+    label: '2x1, 3x2 o similares',
     tone: 'type',
     icon: 'i-lucide-gift',
   },
   ADVANCED: {
-    label: 'Avanzada',
+    label: 'Promoción avanzada',
     tone: 'type',
     icon: 'i-lucide-settings-2',
   },

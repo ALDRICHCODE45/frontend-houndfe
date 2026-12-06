@@ -12,6 +12,9 @@ import {
   chatbotRequestPath,
   isBackorderStatus,
   productLabel,
+  backorderEtaAlert,
+  backorderOverdueDays,
+  formatBackorderPhone,
 } from '../backorderView'
 
 describe('status vocabulary (S1, S4)', () => {
@@ -182,5 +185,92 @@ describe('backorderCancelCopy', () => {
     const copy = backorderCancelCopy('WAITING')
     expect(copy).toContain('sale de la fila')
     expect(copy).not.toContain('siguiente cliente')
+  })
+})
+
+// D20 / COT-26: «Reposición con llegada vencida: alerta en la bandeja y en el pedido».
+describe('backorderEtaAlert (D20)', () => {
+  const now = new Date('2026-12-05T18:00:00.000Z')
+
+  it('a waiting order whose estimated arrival already passed gets «Llegada vencida»', () => {
+    const backorder = makeWaitingBackorder({ estimatedAt: '2026-11-22T21:38:00.000Z', etaOverdue: false })
+    expect(backorderEtaAlert(backorder, now)).toBe('Llegada vencida')
+  })
+
+  it('keeps the API «Atrasado» when the re-estimated date passed too', () => {
+    const backorder = makeWaitingBackorder({ estimatedAt: '2026-11-22T21:38:00.000Z', etaOverdue: true })
+    expect(backorderEtaAlert(backorder, now)).toBe('Atrasado')
+  })
+
+  it('says nothing while the estimated arrival is still ahead', () => {
+    const backorder = makeWaitingBackorder({ estimatedAt: '2026-12-10T21:38:00.000Z', etaOverdue: false })
+    expect(backorderEtaAlert(backorder, now)).toBeNull()
+  })
+
+  it('says nothing once the order is no longer waiting (stock arrived or it ended)', () => {
+    for (const status of ['RESERVED', 'CONFIRMED', 'EXPIRED', 'CANCELLED'] as const) {
+      const backorder = makeBackorder({ status, estimatedAt: '2026-11-22T21:38:00.000Z', etaOverdue: false })
+      expect(backorderEtaAlert(backorder, now)).toBeNull()
+    }
+  })
+
+  it('says nothing without an estimate', () => {
+    const backorder = makeWaitingBackorder({ estimatedAt: undefined, etaOverdue: false })
+    expect(backorderEtaAlert(backorder, now)).toBeNull()
+  })
+})
+
+// D20 (handoff 56 §10): the API now says when the arrival is overdue and by how many days.
+describe('backorderEtaAlert with the API arrivalOverdue (D20)', () => {
+  const now = new Date('2026-12-05T18:00:00.000Z')
+
+  it('follows the API when it flags the arrival as overdue, whatever the local clock says', () => {
+    const backorder = makeWaitingBackorder({ estimatedAt: '2099-11-22T21:38:00.000Z', etaOverdue: false, arrivalOverdue: true, arrivalOverdueDays: 2 })
+    expect(backorderEtaAlert(backorder, now)).toBe('Llegada vencida')
+  })
+
+  it('follows the API when it says the arrival is not overdue, even if the local clock is ahead', () => {
+    const backorder = makeWaitingBackorder({ estimatedAt: '2026-11-22T21:38:00.000Z', etaOverdue: false, arrivalOverdue: false, arrivalOverdueDays: 0 })
+    expect(backorderEtaAlert(backorder, now)).toBeNull()
+  })
+
+  it('keeps «Atrasado» when the re-estimated date passed too', () => {
+    const backorder = makeWaitingBackorder({ etaOverdue: true, arrivalOverdue: true, arrivalOverdueDays: 9 })
+    expect(backorderEtaAlert(backorder, now)).toBe('Atrasado')
+  })
+})
+
+describe('backorderOverdueDays (D20)', () => {
+  const now = new Date('2026-12-05T18:00:00.000Z')
+
+  it('uses the API days while the arrival is overdue', () => {
+    const backorder = makeWaitingBackorder({ estimatedAt: '2026-12-04T21:38:00.000Z', etaOverdue: false, arrivalOverdue: true, arrivalOverdueDays: 13 })
+    expect(backorderOverdueDays(backorder, now)).toBe(13)
+  })
+
+  it('is null when the API says the arrival is not overdue', () => {
+    const backorder = makeWaitingBackorder({ etaOverdue: false, arrivalOverdue: false, arrivalOverdueDays: 0 })
+    expect(backorderOverdueDays(backorder, now)).toBeNull()
+  })
+
+  it('counts whole days locally when an older API lacks the fields', () => {
+    const backorder = makeWaitingBackorder({ estimatedAt: '2026-11-22T21:38:00.000Z', etaOverdue: false })
+    expect(backorderOverdueDays(backorder, now)).toBe(12)
+  })
+
+  it('is null for an order that is not waiting', () => {
+    const backorder = makeBackorder({ status: 'RESERVED', estimatedAt: '2026-11-22T21:38:00.000Z', etaOverdue: false })
+    expect(backorderOverdueDays(backorder, now)).toBeNull()
+  })
+})
+
+describe('formatBackorderPhone (COT-26)', () => {
+  it('groups a Mexican number as +52 55 0000 0911', () => {
+    expect(formatBackorderPhone('+525500000911')).toBe('+52 55 0000 0911')
+  })
+
+  it('shows any other number as stored', () => {
+    expect(formatBackorderPhone('+14155550123')).toBe('+14155550123')
+    expect(formatBackorderPhone('5500000911')).toBe('55 0000 0911')
   })
 })

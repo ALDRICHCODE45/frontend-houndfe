@@ -2,7 +2,11 @@ import { reactive, computed } from 'vue'
 import { z } from 'zod'
 
 const roleSchema = z.object({
-  name: z.string({ required_error: 'El nombre es obligatorio' }).min(2, 'Mínimo 2 caracteres'),
+  name: z
+    .string({ required_error: 'Escribe el nombre del rol' })
+    .trim()
+    .min(1, 'Escribe el nombre del rol')
+    .min(2, 'El nombre debe tener al menos 2 caracteres'),
   description: z.string().optional(),
 })
 

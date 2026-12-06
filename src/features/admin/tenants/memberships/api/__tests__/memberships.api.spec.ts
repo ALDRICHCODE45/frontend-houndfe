@@ -80,6 +80,34 @@ describe('membershipsApi', () => {
       }),
     ]
 
+    // D6 (handoff 51 §8): one entry per person with every role.
+    it('keeps every role of the person and joins their names', async () => {
+      mockMembersEnvelope([
+        makeBackendMember({
+          roles: [
+            { id: 'r1', name: 'Cajero' },
+            { id: 'r2', name: 'Repartidor' },
+          ],
+        }),
+      ])
+
+      const result = await membershipsApi.getPaginated('tenant-1', { pageIndex: 0, pageSize: 10 })
+
+      expect(result.data[0]).toMatchObject({
+        roles: [
+          { id: 'r1', name: 'Cajero' },
+          { id: 'r2', name: 'Repartidor' },
+        ],
+        roleName: 'Cajero, Repartidor',
+      })
+    })
+
+    it('falls back to the single role when the answer has no roles list', async () => {
+      mockMembersEnvelope([makeBackendMember()])
+      const result = await membershipsApi.getPaginated('tenant-1', { pageIndex: 0, pageSize: 10 })
+      expect(result.data[0]?.roles).toEqual([{ id: 'r1', name: 'Administrador' }])
+    })
+
     it('calls GET /admin/tenants/:tenantId/members', async () => {
       mockMembersEnvelope([])
 
@@ -272,7 +300,7 @@ describe('membershipsApi', () => {
     it('calls POST /admin/tenants/:tenantId/members with payload', async () => {
       const payload = {
         userId: 'user-uuid',
-        roleId: 'role-uuid',
+        roleIds: ['role-uuid', 'role-2'],
       }
 
       const mockResponse: MembershipResponse = {
@@ -294,7 +322,7 @@ describe('membershipsApi', () => {
     it('calls POST with different tenantId', async () => {
       const payload = {
         userId: 'user-uuid',
-        roleId: 'role-uuid',
+        roleIds: ['role-uuid', 'role-2'],
       }
 
       const mockResponse: MembershipResponse = {
@@ -316,7 +344,7 @@ describe('membershipsApi', () => {
   describe('updateRole', () => {
     it('calls PATCH /admin/tenants/:tenantId/members/:membershipId with payload', async () => {
       const payload = {
-        roleId: 'new-role-uuid',
+        roleIds: ['new-role-uuid'],
       }
 
       const mockResponse: MembershipResponse = {
@@ -340,7 +368,7 @@ describe('membershipsApi', () => {
 
     it('calls PATCH with different tenantId and membershipId', async () => {
       const payload = {
-        roleId: 'another-role',
+        roleIds: ['another-role', 'third-role'],
       }
 
       const mockResponse: MembershipResponse = {
@@ -390,6 +418,15 @@ describe('mapMembershipError', () => {
     mapMembershipError = module.mapMembershipError
   })
 
+  // Handoff 51 §4e: members PATCH/DELETE/POST answer the rank codes.
+  it.each([
+    ['INSUFFICIENT_RANK', 'No puedes cambiar a alguien con los mismos o más permisos que tú, ni dar permisos que no tienes.'],
+    ['ACCOUNT_MANAGED_ELSEWHERE', 'Esta persona también trabaja en otra sucursal; solo un administrador general puede cambiar su cuenta.'],
+    ['ACCOUNT_UNASSIGNED', 'Esta cuenta no pertenece a ninguna sucursal; pide a un administrador general que la asigne.'],
+  ])('maps %s to Spanish', (code, expected) => {
+    expect(mapMembershipError(code)).toBe(expected)
+  })
+
   it('maps ROLE_TENANT_MISMATCH to user-facing message', () => {
     const result = mapMembershipError('ROLE_TENANT_MISMATCH')
     expect(result).toBe('El rol seleccionado no pertenece a esta sucursal')
@@ -397,12 +434,12 @@ describe('mapMembershipError', () => {
 
   it('maps TENANT_MEMBERSHIP_EXISTS to user-facing message', () => {
     const result = mapMembershipError('TENANT_MEMBERSHIP_EXISTS')
-    expect(result).toBe('El usuario ya es miembro de esta sucursal')
+    expect(result).toBe('Esta persona ya es miembro; edita sus roles.')
   })
 
   it('maps TENANT_MEMBERSHIP_NOT_FOUND to user-facing message', () => {
     const result = mapMembershipError('TENANT_MEMBERSHIP_NOT_FOUND')
-    expect(result).toBe('Membresía no encontrada')
+    expect(result).toBe('Este miembro cambió o ya no está en la sucursal. Actualizamos la lista; vuelve a intentarlo.')
   })
 
   it('maps TENANT_ACCESS_DENIED to user-facing message', () => {

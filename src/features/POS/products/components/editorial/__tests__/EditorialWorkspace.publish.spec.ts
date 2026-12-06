@@ -199,6 +199,10 @@ describe('EditorialWorkspace — publishing', () => {
     current = { snapshot: { cycle: 2, draft: null, published: { revision: 1, document: doc() } }, readiness: noDraft }
     await publishButton().trigger('click')
     await flushPromises()
+    // PRODUCTOS-04: «Publicar» asks first.
+    expect(useConfirm().pending.value?.options.title).toBe('¿Publicar esta ficha?')
+    useConfirm().settle(true)
+    await flushPromises()
     expect(http.post.mock.calls[0]![2].headers['Editorial-Care-Confirmation']).toBeUndefined()
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Publicado.' }))
     expect(headStatus()).toMatch(/^Publicado · \d{1,2} \w+/)
@@ -235,6 +239,8 @@ describe('EditorialWorkspace — publishing', () => {
     await render()
     http.post.mockRejectedValue({ isAxiosError: true, response: { status: 409, data: { statusCode: 409, error: 'CONFLICT' } } })
     await publishButton().trigger('click')
+    await flushPromises()
+    useConfirm().settle(true)
     await flushPromises()
     expect(wrapper.get('[data-testid="editorial-save-bar"]').text()).toContain('Alguien más cambió el contenido')
     expect(wrapper.find('[data-testid="reconciliation"]').exists()).toBe(false)

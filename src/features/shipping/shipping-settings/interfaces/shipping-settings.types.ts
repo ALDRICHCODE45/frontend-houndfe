@@ -51,6 +51,13 @@ export interface ShippingOriginBody {
   defaultSatProductCode?: string | null
   defaultSatUnitCode?: string | null
   defaultSkydropxPackageType?: string | null
+  /*
+   * Audit S3 (handoff 10 §shipping-origin): the branch map pin, always as a
+   * pair (latitude −90…90, longitude −180…180). Both omitted keep the stored
+   * pin; both `null` clear it. The GET returns `null` until a pin is set.
+   */
+  latitude?: number | null
+  longitude?: number | null
 }
 
 /** The six keys added by slice 1; the GET returns them as `null` when unset. */

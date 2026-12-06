@@ -19,6 +19,11 @@ import {
   writeRememberedLanding,
 } from '@/app/navigation/navigation.memory'
 
+import {
+  FORGOT_PASSWORD_ROUTE_NAME,
+  RESET_PASSWORD_ROUTE_NAME,
+  captureResetTokenFromRoute,
+} from '@/features/auth/password/utils/resetToken'
 import { canReadEditorial } from '@/features/POS/products/authorization/editorial-access'
 import { ORDERS_PATH, ORDERS_ROUTE_NAME } from '@/features/shipping/orders/constants'
 
@@ -36,6 +41,9 @@ const RootRedirectView = defineComponent({
 })
 
 const LoginView = () => import('@/features/auth/login/views/LoginView.vue')
+// D23 public password recovery (handoff 51 §2–§3).
+const ForgotPasswordView = () => import('@/features/auth/password/views/ForgotPasswordView.vue')
+const ResetPasswordView = () => import('@/features/auth/password/views/ResetPasswordView.vue')
 const TenantSelectionView = () =>
   import('@/features/auth/tenant-selection/views/TenantSelectionView.vue')
 const ProductsView = () => import('@/features/POS/products/views/ProductsView.vue')
@@ -164,6 +172,19 @@ const router = createRouter({
       component: LoginView,
       meta: { layout: 'auth', public: true },
     },
+    // D23: both open without a session. The reset token is stripped by the global guard.
+    {
+      path: '/forgot-password',
+      name: FORGOT_PASSWORD_ROUTE_NAME,
+      component: ForgotPasswordView,
+      meta: { layout: 'auth', public: true },
+    },
+    {
+      path: '/reset-password',
+      name: RESET_PASSWORD_ROUTE_NAME,
+      component: ResetPasswordView,
+      meta: { layout: 'auth', public: true },
+    },
     {
       path: '/select-tenant',
       name: 'select-tenant',
@@ -271,7 +292,8 @@ const router = createRouter({
       component: SalesView,
       meta: {
         layout: 'dashboard',
-        permission: ['read', 'Sale'] as RoutePermission,
+        // ROLES-06: the workspace opens a draft (POST /sales/drafts → create:Sale).
+        permission: ['create', 'Sale'] as RoutePermission,
       },
     },
     {
@@ -734,6 +756,11 @@ function resolveRootLandingTarget(
 
 router.beforeEach(async (to) => {
   if (to.name === 'public-catalog' || to.name === 'public-catalog-product') return true
+
+  // D23: the reset token leaves the URL (history replaced) before any session work, so no
+  // later redirect, log or remembered path can carry it. It stays in memory for the view.
+  const resetTokenRedirect = captureResetTokenFromRoute(to)
+  if (resetTokenRedirect) return resetTokenRedirect
 
   const authStore = useAuthStore()
 

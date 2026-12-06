@@ -590,3 +590,39 @@ describe('DriverRouteCockpit — route-page evolution: single direct check-in CT
     expect(inner.findComponent(DrawerStub).props('stop')?.id).toBe('s1')
   })
 })
+
+// Handoff 48 (D24, D25): «Cobrar» / «No entregada» close the drawer first, then the cockpit asks the
+// view (which owns the sheets) — never two overlays at once.
+describe('DriverRouteCockpit — collect / skip requests (handoff 48)', () => {
+  const ActionDrawerStub = defineComponent({ props: ['open', 'mode', 'route', 'stop', 'routeTerminal', 'canCheckIn', 'checkInPending', 'isDesktop'], emits: ['update:open', 'closed', 'request-confirm', 'request-collect', 'request-skip'], template: `
+    <div data-testid="cockpit-drawer-stub" :data-open="String(open)">
+      <button data-testid="drawer-closed" @click="$emit('closed')">closed</button>
+      <button data-testid="drawer-collect-s1" @click="$emit('request-collect', { stopId: 's1', trigger: $event.currentTarget })">collect</button>
+      <button data-testid="drawer-skip-s1" @click="$emit('request-skip', { stopId: 's1', trigger: $event.currentTarget })">skip</button>
+    </div>` })
+  function mountWithActions() {
+    const Outer = defineComponent({ components: { DriverRouteCockpit }, setup() { return () => h(DriverRouteCockpit as unknown as Component, { route: mkRoute(), isFetching: false, canCheckIn: true, checkInPending: false }) } })
+    const outer = mount(Outer, {
+      global: { stubs: { DriverCockpitHeader: HeaderStub, DriverRouteSpine: SpineStub, DriverCockpitDrawer: ActionDrawerStub, ConfirmModal: ConfirmStub, DriverRouteSummary: SummaryStub, DeliveryRouteTimeline: TimelineStub } },
+      attachTo: document.body,
+    })
+    return outer.findComponent(DriverRouteCockpit)
+  }
+
+  it.each([
+    ['drawer-collect-s1', 'request-collect'],
+    ['drawer-skip-s1', 'request-skip'],
+  ])('%s closes the drawer and emits %s(stopId) only after the drawer settled closed', async (button, event) => {
+    const inner = mountWithActions() ; await flushPromises()
+    await inner.findComponent(SpineStub).find('[data-testid="cockpit-spine-stub-s1"]').trigger('click') ; await flushPromises()
+    expect(inner.findComponent(ActionDrawerStub).props('open')).toBe(true)
+    clickById(button) ; await flushPromises()
+    expect(inner.findComponent(ActionDrawerStub).props('open')).toBe(false)
+    expect(inner.emitted(event) ?? []).toHaveLength(0)
+    clickById('drawer-closed') ; await flushPromises()
+    expect(inner.emitted(event)).toEqual([['s1']])
+    // A later unrelated close never replays it.
+    clickById('drawer-closed') ; await flushPromises()
+    expect(inner.emitted(event)).toHaveLength(1)
+  })
+})

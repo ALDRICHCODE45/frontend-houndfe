@@ -935,7 +935,8 @@ describe('CashRegisterView · late comparisons after a shift switch', () => {
     await navigate(wrapper, 'verificacion')
     await flush()
     expect(wrapper.find('[data-testid="cash-verification-declared"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="cash-verification-no-comparison"]').exists()).toBe(true)
+    // Still the recount form of the selected shift: no stale comparison landed.
+    expect(wrapper.find('[data-testid="cash-verification-done"]').exists()).toBe(false)
   })
 
   it('never renders a verification comparison from a shift that is no longer selected', async () => {
@@ -961,7 +962,8 @@ describe('CashRegisterView · late comparisons after a shift switch', () => {
     await navigate(wrapper, 'verificacion')
     await flush()
     expect(wrapper.find('[data-testid="cash-verification-declared"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="cash-verification-no-comparison"]').exists()).toBe(true)
+    // Still the recount form of the selected shift: no stale comparison landed.
+    expect(wrapper.find('[data-testid="cash-verification-done"]').exists()).toBe(false)
   })
 
   it('does not reuse a comparison when the same shift is reselected while pending', async () => {
@@ -987,7 +989,8 @@ describe('CashRegisterView · late comparisons after a shift switch', () => {
     await navigate(wrapper, 'verificacion')
     await flush()
     expect(wrapper.find('[data-testid="cash-verification-declared"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="cash-verification-no-comparison"]').exists()).toBe(true)
+    // Still the recount form of the selected shift: no stale comparison landed.
+    expect(wrapper.find('[data-testid="cash-verification-done"]').exists()).toBe(false)
   })
 
   it('drops a stale declaration failure instead of showing it on another shift', async () => {
@@ -1375,7 +1378,7 @@ describe('CashRegisterView · «Tu turno» timeline (direction A)', () => {
           kind: 'DECLARATION',
           revision: 1,
           actorUserId: 'user-1',
-          lines: [{ channelKey: 'CASH', amountCents: 150000 }],
+          lines: [{ channelKey: 'CASH', amountCents: 157500 }],
           denominations: null,
           notes: null,
           createdAt: '2026-11-18T20:00:00.000Z',
@@ -1984,5 +1987,103 @@ describe('CashRegisterView · GET /cash-registers reports the held drawer (hando
     await wrapper.get('[data-testid="cash-open-error-view-session"]').trigger('click')
     await settle()
     expect(api.getSession).toHaveBeenLastCalledWith('s-mine')
+  })
+})
+
+// ─── Audit wave 1 (CAJA-01, CAJA-02, CAJA-17) ────────────────────────────────
+import { cashError } from '../../closing/__tests__/closingFixtures'
+
+describe('CashRegisterView · audit wave 1', () => {
+  const declaration = (cents: number, notes: string | null) => ({
+    id: 'c-1',
+    kind: 'DECLARATION',
+    revision: 1,
+    actorUserId: 'cashier-1',
+    lines: [{ channelKey: 'CASH', amountCents: cents }],
+    denominations: null,
+    notes,
+    createdAt: '2026-11-18T20:00:00.000Z',
+  })
+
+  it('CAJA-01: a re-send that the server refuses as already verified reloads the detail and shows the verification', async () => {
+    const { wrapper } = mountTwoShifts(SUBMITTED_A, SUBMITTED_B)
+    await flush()
+    await selectSessionById(wrapper, 's-a')
+    await navigate(wrapper, 'verificacion')
+
+    const verifiedDetail = {
+      ...detailFor(SUBMITTED_A),
+      counts: [
+        declaration(157500, null),
+        { ...declaration(157500, null), id: 'v-1', kind: 'VERIFICATION', actorUserId: 'someone' },
+      ],
+    }
+    api.verify.mockRejectedValueOnce(cashError('CASH_ALREADY_VERIFIED', {}))
+    api.getSession.mockResolvedValue(verifiedDetail)
+    await wrapper.get('[data-testid="cash-count-input-CASH"]').setValue('1575.00')
+    await wrapper.get('[data-testid="cash-count-form-element"]').trigger('submit')
+    await flush()
+    await flush()
+    await flush()
+
+    expect(wrapper.find('[data-testid="cash-verification-done"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="cash-task-verificacion"] [data-testid="cash-count-submit"]').exists()).toBe(false)
+  })
+
+  it('CAJA-02: the verifier blocked by the missing declaration note is told who must write it', async () => {
+    const named = { ...SUBMITTED_A, cashierDisplayName: 'Audit Cajero' }
+    api.listSessions.mockResolvedValue({ items: [named], page: 1, limit: 25, total: 1 })
+    api.getSession.mockResolvedValue({ ...detailFor(named), counts: [declaration(157500, null)] })
+    const { wrapper } = mountView()
+    await flush()
+    await selectSessionById(wrapper, 's-a')
+    await navigate(wrapper, 'verificacion')
+
+    api.verify.mockRejectedValueOnce(cashError('CASH_DISCREPANCY_NOTES_REQUIRED', { stage: 'DECLARATION' }))
+    await wrapper.get('[data-testid="cash-count-input-CASH"]').setValue('1575.00')
+    await wrapper.get('[data-testid="cash-count-form-element"]').trigger('submit')
+    await flush()
+    await flush()
+
+    const error = wrapper.get('[data-testid="cash-verification-error"]')
+    expect(error.text()).toContain('Audit Cajero')
+    expect(error.text()).toContain('nota de la declaración')
+  })
+
+  it('CAJA-02: the cashier who declared a difference without a note is asked for it first', async () => {
+    grant([...GRANTS, 'create:CashHandover'])
+    const own = { ...SESSION, id: 's-own', status: 'SUBMITTED', cashierUserId: 'user-1', blind: false }
+    api.listSessions.mockResolvedValue({ items: [own], page: 1, limit: 25, total: 1 })
+    api.getSession.mockResolvedValue({ ...detailFor(own), counts: [declaration(150000, null)] })
+    const { wrapper } = mountView()
+    await flush()
+    await flush()
+
+    expect(wrapper.get('[data-testid="cash-next-title"]').text()).toBe('Agregar nota')
+    await wrapper.get('[data-testid="cash-next-primary"]').trigger('click')
+    await flush()
+    expect(taskShown(wrapper, 'declaracion')).toBe(true)
+    expect(wrapper.find('[data-testid="cash-declaration-notes-required"]').exists()).toBe(true)
+  })
+
+  it('CAJA-17: starting the count asks for confirmation before freezing', async () => {
+    const own = { ...SESSION, id: 's-own', status: 'OPEN', cashierUserId: 'user-1', blind: true }
+    api.listSessions.mockResolvedValue({ items: [own], page: 1, limit: 25, total: 1 })
+    api.getSession.mockResolvedValue(detailFor(own))
+    api.startCount.mockResolvedValue({ session: { ...own, status: 'COUNTING' } })
+    const { wrapper } = mountView()
+    await flush()
+    await flush()
+    await navigate(wrapper, 'conteo')
+
+    await wrapper.get('[data-testid="cash-session-freeze"]').trigger('click')
+    await flush()
+    expect(api.startCount).not.toHaveBeenCalled()
+    const confirm = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Congelar y contar')
+    expect(confirm).toBeTruthy()
+    confirm!.click()
+    await flush()
+    await flush()
+    expect(api.startCount).toHaveBeenCalledWith('s-own', expect.any(String))
   })
 })

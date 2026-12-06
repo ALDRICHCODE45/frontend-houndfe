@@ -12,7 +12,7 @@ import {
 const validCreate: CreatePaymentDetailFormValues = {
   bankName: 'BBVA',
   beneficiary: 'ACME SA DE CV',
-  clabe: '012180001234567890',
+  clabe: '012180001234567899',
   accountNumber: '1234567890',
 }
 
@@ -41,7 +41,7 @@ describe('CreatePaymentDetailSchema (sdd payment-details-admin S1, REQ-PD-002)',
   it('rejects a clabe with more than 18 digits', () => {
     const result = CreatePaymentDetailSchema.safeParse({
       ...validCreate,
-      clabe: '0121800012345678901', // 19 digits
+      clabe: '0121800012345678991', // 19 digits
     })
     expect(result.success).toBe(false)
   })
@@ -175,7 +175,7 @@ describe('Type contracts (sdd payment-details-admin S1)', () => {
     const v: CreatePaymentDetailFormValues = {
       bankName: 'BBVA',
       beneficiary: 'ACME',
-      clabe: '012180001234567890',
+      clabe: '012180001234567899',
       accountNumber: '1234567890',
     }
     const keys = Object.keys(v).sort()

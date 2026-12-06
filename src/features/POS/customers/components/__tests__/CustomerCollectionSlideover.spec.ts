@@ -54,9 +54,16 @@ vi.mock('../../collection/useCollectionReceiptDownload', () => ({
   useCollectionReceiptDownload: () => receipt,
 }))
 const VALES_ID = '6f1c2a3b-4d5e-4f60-8a71-9b2c3d4e5f60'
+const CASH_ROW_ID = '6f1c2a3b-4d5e-4f60-8a71-000000000001'
+const TRANSFER_ROW_ID = '6f1c2a3b-4d5e-4f60-8a71-000000000002'
 const catalog = ref<ActivePaymentMethodProjection[]>([])
+/** What a catalog re-read answers (null = the same catalog). */
+const refetchedCatalog = ref<ActivePaymentMethodProjection[] | null>(null)
 vi.mock('@/features/POS/sales/composables/useSalePaymentMethods', () => ({
-  useSalePaymentMethods: () => ({ data: computed(() => catalog.value), refetch: vi.fn() }),
+  useSalePaymentMethods: () => ({
+    data: computed(() => catalog.value),
+    refetch: vi.fn(async () => ({ data: refetchedCatalog.value ?? catalog.value })),
+  }),
 }))
 const session = (id: string): CashSession => ({
   id,
@@ -226,6 +233,7 @@ beforeEach(() => {
   fake.retry.mockReset()
   fake.checkOutcome.mockReset()
   catalog.value = []
+  refetchedCatalog.value = null
   onUpdateOpen.mockClear()
   fake.setPayments.mockReset()
   fake.confirm.mockReset()
@@ -357,6 +365,13 @@ describe('CustomerCollectionSlideover — tenders and session', () => {
     await flushPromises()
     expect(fake.cashSessionIdSeen?.()).toBe('sess-1')
     expect(refetchSessions).toHaveBeenCalled()
+  })
+
+  // Audit CLIENTES-13: with one open till, the cashier sees where the money goes.
+  it('names the only open session under «Caja»', async () => {
+    mountSheet()
+    await flushPromises()
+    expect(text('[data-testid="collection-session-current"]')).toContain('Caja Principal')
   })
 
   it('without an open session: says so and passes no session (confirm stays off)', async () => {
@@ -551,11 +566,18 @@ describe('CustomerCollectionSlideover — unresolved submission lock (R1/R4)', (
 
 describe('CustomerCollectionSlideover — removed catalog method (R3)', () => {
   async function mountWithCatalogTender() {
-    catalog.value = [{ id: VALES_ID, name: 'Vales Sodexo', category: 'card_debit', subtitle: null }]
+    // D11: the catalog rows are the tiles (Efectivo + Transferencia + Vales), no fixed tile beside them.
+    catalog.value = [
+      { id: CASH_ROW_ID, name: 'Efectivo', category: 'cash', subtitle: null },
+      { id: TRANSFER_ROW_ID, name: 'Transferencia', category: 'transfer', subtitle: null },
+      { id: VALES_ID, name: 'Vales Sodexo', category: 'voucher', subtitle: null },
+    ]
     mountSheet()
     await flushPromises()
     q(`[data-testid="collection-method-custom-${VALES_ID}"]`)!.click()
-    q('[data-testid="collection-method-cash"]')!.click()
+    q(`[data-testid="collection-method-custom-${CASH_ROW_ID}"]`)!.click()
+    // The re-read catalog no longer has «Vales Sodexo»; «Efectivo» is still active.
+    refetchedCatalog.value = catalog.value.filter((row) => row.id !== VALES_ID)
     await flushPromises()
     // The composable clears its errors as soon as the tenders change (setPayments, new preview).
     fake.setPayments.mockImplementation(() => {
@@ -569,6 +591,23 @@ describe('CustomerCollectionSlideover — removed catalog method (R3)', () => {
     }
     await flushPromises()
   }
+
+  it('D11 / D31: shows only the catalog rows as tiles and sends a vales tender as voucher', async () => {
+    catalog.value = [
+      { id: CASH_ROW_ID, name: 'Efectivo', category: 'cash', subtitle: null },
+      { id: VALES_ID, name: 'Vales Sodexo', category: 'voucher', subtitle: null },
+    ]
+    mountSheet()
+    await flushPromises()
+    q(`[data-testid="collection-method-custom-${VALES_ID}"]`)!.click()
+    await flushPromises()
+    expect(fake.setPayments).toHaveBeenLastCalledWith([
+      { method: 'voucher', amountCents: 140000, paymentMethodId: VALES_ID },
+    ])
+    expect(q('[data-testid="collection-method-cash"]')).toBeNull()
+    expect(q('[data-testid="collection-method-transfer"]')).toBeNull()
+    expect(text(`[data-testid="collection-method-custom-${VALES_ID}"]`)).toContain('Vales Sodexo')
+  })
 
   it('drops the tender and keeps a notice that names the removed method', async () => {
     await mountWithCatalogTender()
@@ -588,7 +627,7 @@ describe('CustomerCollectionSlideover — removed catalog method (R3)', () => {
 
   it('the notice goes away when the cashier edits the tenders again', async () => {
     await mountWithCatalogTender()
-    q('[data-testid="collection-method-transfer"]')!.click()
+    q(`[data-testid="collection-method-custom-${TRANSFER_ROW_ID}"]`)!.click()
     await flushPromises()
     expect(q('[data-testid="collection-catalog-notice"]')).toBeNull()
   })

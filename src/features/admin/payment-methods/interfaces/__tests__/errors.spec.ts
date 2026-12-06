@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  classifyPermanentDeleteError,
   extractPaymentMethodErrorCode,
   PAYMENT_METHOD_ERROR_MAP,
   type PaymentMethodDomainErrorCode,
@@ -71,5 +72,32 @@ describe('extractPaymentMethodErrorCode (sdd custom-payment-methods S1, REQ-PM-0
     for (const code of Object.keys(PAYMENT_METHOD_ERROR_MAP)) {
       expect(PAYMENT_METHOD_ERROR_MAP[code as PaymentMethodDomainErrorCode]).not.toBe('')
     }
+  })
+})
+// ADMIN-SISTEMA-17 (handoff 58): DELETE /admin/payment-methods/:id/permanent.
+describe('classifyPermanentDeleteError', () => {
+  it('returns in-use for 409 PAYMENT_METHOD_IN_USE', () => {
+    expect(
+      classifyPermanentDeleteError({ response: { status: 409, data: { error: 'PAYMENT_METHOD_IN_USE' } } }),
+    ).toBe('in-use')
+  })
+
+  it('returns not-found for a 404 whatever its code', () => {
+    expect(classifyPermanentDeleteError({ response: { status: 404, data: { error: 'Not Found' } } })).toBe(
+      'not-found',
+    )
+    expect(classifyPermanentDeleteError({ response: { status: 404, data: {} } })).toBe('not-found')
+  })
+
+  it('returns null for any other failure', () => {
+    expect(classifyPermanentDeleteError({ response: { status: 500, data: {} } })).toBeNull()
+    expect(classifyPermanentDeleteError({ response: { status: 409, data: { error: 'OTHER' } } })).toBeNull()
+    expect(classifyPermanentDeleteError(null)).toBeNull()
+  })
+
+  it('keeps the in-use copy pointing to «Desactivar»', () => {
+    expect(PAYMENT_METHOD_ERROR_MAP.PAYMENT_METHOD_IN_USE).toBe(
+      'Este método ya se usó en ventas; desactívalo en su lugar.',
+    )
   })
 })

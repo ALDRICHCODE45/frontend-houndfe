@@ -24,11 +24,14 @@ const props = withDefaults(
     discountCents: number
     totalCents: number
     excludedPromotions?: ExcludedPromotion[]
+    /** D18 (handoff 56 §12.2): promotions that still apply, but to fewer units than the preview. */
+    cappedPromotions?: ExcludedPromotion[]
     /** Teleport boundary marker forwarded to the Modal's `ui.content` (Venta passes the sales entry portal). */
     portalClass?: string
   }>(),
   {
     excludedPromotions: () => [],
+    cappedPromotions: () => [],
   },
 )
 
@@ -37,6 +40,7 @@ const emit = defineEmits<{
 }>()
 
 const excluded = computed(() => props.excludedPromotions)
+const capped = computed(() => props.cappedPromotions)
 const subtotalFormatted = computed(() => formatCentsMXN(props.subtotalCents))
 const discountFormatted = computed(() => formatCentsMXN(props.discountCents))
 const totalFormatted = computed(() => formatCentsMXN(props.totalCents))
@@ -58,7 +62,7 @@ function handleAccept() {
     :dismissible="false"
     :close="false"
     title="Actualizamos los totales de tu venta"
-    description="El cupo de una promoción cambió al confirmar el cobro. Revisa los nuevos importes antes de volver a cobrar."
+    description="El cupo de la promoción cambió; revisa el total antes de cobrar"
     :ui="modalUi"
   >
     <template #body>
@@ -107,6 +111,21 @@ function handleAccept() {
               <UBadge color="warning" variant="soft" data-testid="requote-excluded-status">
                 Ya no aplicable
               </UBadge>
+            </li>
+          </ul>
+        </div>
+
+        <div v-if="capped.length > 0" class="space-y-2" data-testid="requote-capped">
+          <p class="text-sm font-semibold text-highlighted">Promociones con menos unidades</p>
+          <ul class="space-y-2">
+            <li
+              v-for="promotion in capped"
+              :key="promotion.id"
+              data-testid="requote-capped-promotion"
+              class="flex items-center justify-between gap-3 rounded-lg border border-warning/20 bg-warning/10 px-3 py-2"
+            >
+              <span class="text-sm text-highlighted">{{ promotion.label }}</span>
+              <UBadge color="warning" variant="soft">Descuento parcial</UBadge>
             </li>
           </ul>
         </div>

@@ -25,11 +25,11 @@
 import { computed, reactive, ref } from 'vue'
 import { z } from 'zod'
 import type { FormSubmitEvent } from '@nuxt/ui'
-import DateFieldPopover from '@/features/POS/sales/components/DateFieldPopover.vue'
+import EmployeeDateField from './EmployeeDateField.vue'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import HfMoneyInput from '@/core/shared/components/form/HfMoneyInput.vue'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
-import { hasSalary } from '../interfaces/employee.types'
+import { hasRecordedSalary } from '../interfaces/employee.types'
 import {
   AddPositionChangeDtoSchema,
 } from '../interfaces/employee.types'
@@ -89,11 +89,11 @@ const salaryEntries = computed(() =>
 )
 
 const positionEntries = computed(() =>
-  (positionHistory.value ?? []).map(buildPositionTimelineEntry),
+  (positionHistory.value ?? []).map((change) => buildPositionTimelineEntry(change)),
 )
 
 const currentSalaryDisplay = computed<string>(() => {
-  if (!hasSalary(props.employee)) return '—'
+  if (!hasRecordedSalary(props.employee)) return '—'
   return formatSalaryCents(
     props.employee.currentSalaryCents,
     props.employee.currentSalaryCurrency,
@@ -212,7 +212,7 @@ function closePositionModal(): void {
         </template>
 
         <!-- Current salary display -->
-        <template v-if="hasSalary(employee)">
+        <template v-if="hasRecordedSalary(employee)">
           <p class="employees-figure hf-figure">{{ currentSalaryDisplay }}</p>
           <p class="employees-figure-note">{{ employee.currentSalaryCurrency }}</p>
         </template>
@@ -364,6 +364,13 @@ function closePositionModal(): void {
               <span class="text-[13px] text-muted">{{ entry.dateFormatted }}</span>
             </div>
 
+            <!-- AUTH-RRHH-08: recorded but not applied until its date. -->
+            <p
+              v-if="entry.scheduledLabel"
+              class="mt-0.5 text-[13px] font-medium text-(--hf-warning)"
+              data-testid="position-scheduled"
+            >{{ entry.scheduledLabel }}</p>
+
             <p v-if="entry.department" class="mt-0.5 text-[13px] text-muted">
               {{ entry.department }}
             </p>
@@ -418,10 +425,9 @@ function closePositionModal(): void {
         </UFormField>
 
         <UFormField label="Fecha de vigencia" name="effectiveFrom" required>
-          <DateFieldPopover portal-class="hf-theme hf-ui hf-form-overlay employees-form-portal"
+          <EmployeeDateField portal-class="hf-theme hf-ui hf-form-overlay employees-form-portal"
             v-model="salaryState.effectiveFrom"
             placeholder="Elegir fecha"
-            :min-iso="null"
             :disabled="isAddingSalary"
           />
         </UFormField>
@@ -496,10 +502,9 @@ function closePositionModal(): void {
         </UFormField>
 
         <UFormField label="Fecha de vigencia" name="effectiveFrom" required>
-          <DateFieldPopover portal-class="hf-theme hf-ui hf-form-overlay employees-form-portal"
+          <EmployeeDateField portal-class="hf-theme hf-ui hf-form-overlay employees-form-portal"
             v-model="positionState.effectiveFrom"
             placeholder="Elegir fecha"
-            :min-iso="null"
             :disabled="isAddingPosition"
           />
         </UFormField>

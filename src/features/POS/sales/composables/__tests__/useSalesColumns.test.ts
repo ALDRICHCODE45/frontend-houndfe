@@ -8,6 +8,13 @@ describe('useSalesColumns', () => {
     expect(delivery?.size).toBeGreaterThanOrEqual(152)
   })
 
+  // VENTAS-26: the column shows the delivery state, so its title says «Entrega» (like its filter).
+  it('titles the delivery column «Entrega»', () => {
+    const { columns } = useSalesColumns()
+    const delivery = columns.find((column) => 'accessorKey' in column && column.accessorKey === 'deliveryStatus')
+    expect((delivery?.header as () => string)()).toBe('Entrega')
+  })
+
   const keyOf = (column: unknown) => {
     const typed = column as { id?: string; accessorKey?: string }
     return typed.id ?? typed.accessorKey

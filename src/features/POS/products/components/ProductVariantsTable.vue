@@ -20,6 +20,7 @@ import '../styles/products-plain-table.css'
 import { computed, useSlots } from 'vue'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActionsMenu.vue'
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import InlinePriceInput from './InlinePriceInput.vue'
 import ReadOnlyStock, { STOCK_ADJUST_HINT } from './ReadOnlyStock.vue'
 
@@ -48,6 +49,8 @@ const props = defineProps<{
   canDelete: boolean
   /** The product ships (not a service): saved rows offer «Empaque», readable without update rights. */
   packaging?: boolean
+  /** D15: the product's public price, used by a variant without its own price. */
+  inheritedPriceCents?: number
 }>()
 
 const emit = defineEmits<{
@@ -182,6 +185,11 @@ function actionsFor(): RowAction[] {
               :label="`Precio público de ${row.label}`"
               @commit="emit('commit-price', row.id, $event)"
             />
+            <p
+              v-if="row.priceCents <= 0 && (inheritedPriceCents ?? 0) > 0"
+              class="mt-1 text-xs text-muted"
+              data-testid="variant-inherited-price"
+            >Usa el precio del producto ({{ formatCentsMXN(inheritedPriceCents!) }})</p>
           </td>
           <td class="px-4 py-3 text-right" data-area="actions">
             <RowActionsMenu

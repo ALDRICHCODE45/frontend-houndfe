@@ -314,7 +314,8 @@ export const quickActions: NavAction[] = [
     label: 'Nueva venta',
     icon: 'i-lucide-receipt-text',
     to: '/pos/ventas/nueva',
-    permission: ['read', 'Sale'],
+    // Same permission as the route and POST /sales/drafts (ROLES-06).
+    permission: ['create', 'Sale'],
   },
   {
     id: 'new-customer',

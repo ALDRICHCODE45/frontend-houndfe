@@ -6,10 +6,10 @@
  * Uses Nuxt UI USlideover + UForm with Zod validation.
  *
  * Key differences from CreateEmployeeSlideover:
- *   - hireDate is READ-ONLY (not editable) — shown as plain text, not a field.
+ *   - hireDate is editable (AUTH-RRHH-01, handoff 55); past dates are allowed.
  *   - employeeNumber is editable but may trigger EMPLOYEE_NUMBER_CONFLICT on PATCH.
  *   - Form is pre-filled from the existing employee data.
- *   - Uses UpdateEmployeeDtoSchema (no hireDate, all fields optional).
+ *   - Uses UpdateEmployeeDtoSchema (all fields optional, hireDate included).
  *   - Manager field uses USelectMenu with async search (same pattern as memberships).
  *
  * Contract:
@@ -19,7 +19,7 @@
  *   - On error: composable shows Spanish error toast; slideover stays open
  */
 
-import type { FormSubmitEvent } from '@nuxt/ui'
+import type { FormErrorEvent, FormSubmitEvent } from '@nuxt/ui'
 import { computed, ref, watch } from 'vue'
 import { CONTRACT_TYPE_LABELS, WORK_MODALITY_LABELS } from '../interfaces/employee.types'
 import type {
@@ -28,13 +28,17 @@ import type {
   IdentityDocumentType,
   WorkModality,
 } from '../interfaces/employee.types'
-import { useEditEmployeeForm, editFormStateToDto } from '../composables/useEditEmployeeForm'
+import {
+  useEditEmployeeForm,
+  editFormStateToDto,
+  EDIT_EMPLOYEE_FIELD_LABELS,
+} from '../composables/useEditEmployeeForm'
+import { mexicoCityTodayIso } from '../utils/employeeDates'
 import { useUpdateEmployee } from '../composables/useUpdateEmployee'
-import { formatHireDate } from '../composables/useEmployeeColumns'
 import { useManagerPicker, type ManagerPickerOption } from '../composables/useManagerPicker'
 import { useManagerResolution } from '../composables/useManagerResolution'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
-import DateFieldPopover from '@/features/POS/sales/components/DateFieldPopover.vue'
+import EmployeeDateField from './EmployeeDateField.vue'
 import '../styles/employees-visual.css'
 
 // ─── Props & emits ─────────────────────────────────────────────────────────────
@@ -55,7 +59,22 @@ const { state, schema, resetForm, fillFromEmployee } = useEditEmployeeForm(() =>
 
 watch(open, (isOpen) => {
   if (isOpen && props.employee) fillFromEmployee(props.employee)
+  if (isOpen) invalidFields.value = []
 })
+
+// A birthdate cannot be in the future (Mexico City calendar).
+const todayIso = mexicoCityTodayIso()
+
+// AUTH-RRHH-03: the fields that block saving, repeated next to the button so the
+// error is never only far above, out of view.
+const invalidFields = ref<string[]>([])
+
+function onFormError(event: FormErrorEvent): void {
+  const names = event.errors.map((error) => error.name).filter((name): name is string => !!name)
+  invalidFields.value = [...new Set(names)].map((name) => EDIT_EMPLOYEE_FIELD_LABELS[name] ?? name)
+  const first = event.errors.find((error) => error.id)
+  if (first?.id) document.getElementById(first.id)?.focus()
+}
 const { mutateAsync, isPending } = useUpdateEmployee()
 
 // ─── Manager picker (exclude self, preload current manager) ───────────────────
@@ -143,18 +162,15 @@ const IDENTITY_DOCUMENT_TYPE_OPTIONS = computed(() =>
   })),
 )
 
-// ─── Display helpers ───────────────────────────────────────────────────────────
-
-const hireDateDisplay = computed(() =>
-  props.employee ? formatHireDate(props.employee.hireDate) : '—',
-)
-
 // ─── Handlers ─────────────────────────────────────────────────────────────────
 
-async function onSubmit(event: FormSubmitEvent<typeof state>): Promise<void> {
+async function onSubmit(_event: FormSubmitEvent<typeof state>): Promise<void> {
   if (!props.employee) return
 
-  const dto = editFormStateToDto(event.data as typeof state)
+  invalidFields.value = []
+  // The form schema validates only the fields it checks (it strips the rest),
+  // so the DTO is built from the whole validated state.
+  const dto = editFormStateToDto(state)
   try {
     await mutateAsync({ id: props.employee.id, dto })
     // useUpdateEmployee handles success toast + query invalidation
@@ -184,6 +200,7 @@ async function onSubmit(event: FormSubmitEvent<typeof state>): Promise<void> {
           :state="state"
           class="flex flex-col gap-5 pb-2"
           @submit="onSubmit"
+          @error="onFormError"
         >
         <!-- ── Sección: Identificación ───────────────────────────────────── -->
         <div class="rounded-lg border border-default bg-elevated/30 px-4 py-4">
@@ -221,14 +238,16 @@ async function onSubmit(event: FormSubmitEvent<typeof state>): Promise<void> {
               </UFormField>
             </div>
 
-            <!-- hireDate — read-only, displayed as plain text -->
-            <div class="flex flex-col gap-1">
-              <p class="text-sm font-medium text-default">Fecha de ingreso</p>
-              <p class="rounded-lg border border-default bg-elevated/50 px-3 py-2.5 text-sm text-muted">
-                {{ hireDateDisplay }}
-                <span class="ml-2 text-xs text-muted/60">(no editable)</span>
-              </p>
-            </div>
+            <!-- AUTH-RRHH-01: the hire date can be corrected, past dates included. -->
+            <UFormField label="Fecha de ingreso" name="hireDate" required data-testid="edit-employee-hire-date">
+              <EmployeeDateField
+                portal-class="hf-theme hf-ui hf-form-overlay employees-form-portal"
+                v-model="state.hireDate"
+                placeholder="Elegir fecha de ingreso"
+                testid="edit-employee-hire-date-picker"
+                :disabled="isPending"
+              />
+            </UFormField>
           </div>
         </div>
 
@@ -265,11 +284,11 @@ async function onSubmit(event: FormSubmitEvent<typeof state>): Promise<void> {
           <p class="mb-4 text-sm font-semibold text-highlighted">Información personal</p>
           <div class="flex flex-col gap-4">
             <UFormField label="Fecha de nacimiento" name="dateOfBirth">
-              <DateFieldPopover
+              <EmployeeDateField
                 portal-class="hf-theme hf-ui hf-form-overlay employees-form-portal"
                 v-model="state.dateOfBirth"
                 placeholder="Elegir fecha de nacimiento"
-                min-iso="0001-01-01"
+                :max-iso="todayIso"
                 :disabled="isPending"
               />
             </UFormField>
@@ -515,7 +534,15 @@ async function onSubmit(event: FormSubmitEvent<typeof state>): Promise<void> {
     </template>
 
     <template #footer>
-      <div class="flex w-full justify-end">
+      <div class="flex w-full flex-wrap items-center justify-end gap-3">
+        <p
+          v-if="invalidFields.length > 0"
+          class="mr-auto text-sm text-(--hf-danger)"
+          role="alert"
+          data-testid="edit-employee-error-summary"
+        >
+          Revisa {{ invalidFields.length === 1 ? 'el campo' : 'los campos' }}: {{ invalidFields.join(', ') }}.
+        </p>
         <UButton
           label="Guardar cambios"
           type="submit"

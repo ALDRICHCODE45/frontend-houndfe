@@ -10,19 +10,56 @@
  * field; a server error lives in the summary only; a settled submit without
  * error is announced in a polite status.
  */
-import { nextTick, ref, useId, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue'
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
+import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
+import { channelReconciliation, latestCount } from '../composables/cashRules'
+import type { CashSessionDetail } from '../interfaces/cash.types'
 
 const props = withDefaults(
   defineProps<{
     disabled?: boolean
     submitting?: boolean
     errorMessage?: string | null
+    /** The submitted session: what was declared and the notes saved so far (CAJA-07). */
+    detail?: CashSessionDetail | null
+    /** The declaration has a difference and no note yet: the verification is blocked (CAJA-02). */
+    notesRequired?: boolean
   }>(),
   {
     disabled: false,
     submitting: false,
     errorMessage: null,
+    detail: null,
+    notesRequired: false,
   },
+)
+
+/** Declared amount per channel, from the latest revision (amounts never change). */
+const declaredLines = computed(() => {
+  const latest = latestCount(props.detail, 'DECLARATION')
+  if (!latest) return []
+  const labels = new Map(
+    channelReconciliation(props.detail).map((row) => [row.channelKey, row.channelLabel]),
+  )
+  return latest.lines.map((line) => ({
+    key: line.channelKey,
+    label: labels.get(line.channelKey) ?? line.channelKey,
+    cents: line.amountCents,
+  }))
+})
+
+/** Every note saved with the declaration, oldest first, with its time. */
+const savedNotes = computed(() =>
+  (props.detail?.counts ?? [])
+    .filter((count) => count.kind === 'DECLARATION' && (count.notes ?? '').trim() !== '')
+    .sort((a, b) => a.revision - b.revision)
+    .map((count) => ({
+      id: count.id,
+      text: (count.notes ?? '').trim(),
+      at: formatShortDateTime(count.createdAt),
+      original: count.revision === 1,
+    })),
 )
 
 const emit = defineEmits<{
@@ -86,6 +123,50 @@ watch(
       </p>
     </header>
 
+    <p
+      v-if="notesRequired"
+      class="cash-note cash-note--warning"
+      role="status"
+      data-testid="cash-declaration-notes-required"
+    >
+      <strong>Tu declaración tiene una diferencia y le falta la nota.</strong>
+      Escribe qué pasó: sin la nota no se puede verificar el conteo ni cerrar la caja.
+    </p>
+
+    <section
+      v-if="declaredLines.length > 0"
+      class="cash-original"
+      aria-labelledby="cash-declaration-declared-title"
+      data-testid="cash-declaration-declared"
+    >
+      <h3 id="cash-declaration-declared-title" class="cash-list-title">Lo que declaraste</h3>
+      <dl class="cash-original-lines">
+        <div v-for="line in declaredLines" :key="line.key" class="cash-original-line">
+          <dt>{{ line.label }}</dt>
+          <dd class="cash-fact-value hf-figure">{{ formatCentsMXN(line.cents) }}</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section
+      v-if="savedNotes.length > 0"
+      aria-labelledby="cash-declaration-saved-title"
+      data-testid="cash-declaration-saved-notes"
+    >
+      <h3 id="cash-declaration-saved-title" class="cash-list-title">Notas guardadas</h3>
+      <ul class="flex flex-col gap-2">
+        <li
+          v-for="note in savedNotes"
+          :key="note.id"
+          class="cash-meta-wrap"
+          data-testid="cash-declaration-note-item"
+        >
+          <span class="cash-strong">{{ note.at }}{{ note.original ? ' · con la declaración' : '' }}:</span>
+          {{ note.text }}
+        </li>
+      </ul>
+    </section>
+
     <p class="sr-only" role="status" aria-live="polite" data-testid="cash-declaration-notes-status">
       {{ status }}
     </p>
@@ -137,8 +218,8 @@ watch(
         <span class="cash-meta-wrap">La nota queda registrada con tu nombre y la hora.</span>
         <UButton
           type="submit"
-          color="neutral"
-          variant="outline"
+          :color="notesRequired ? 'primary' : 'neutral'"
+          :variant="notesRequired ? 'solid' : 'outline'"
           class="min-h-11"
           :loading="submitting"
           :disabled="disabled || submitting"

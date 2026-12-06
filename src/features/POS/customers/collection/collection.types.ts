@@ -9,7 +9,7 @@ import type {
   SalePaymentStatus,
 } from '@/features/POS/sales/interfaces/sale.types'
 
-/** One tender as it travels: `cash`, `card_credit`, `card_debit` or `transfer` (never `credit`). */
+/** One tender as it travels: `cash`, `card_credit`, `card_debit`, `transfer`, `voucher` or `other` (never `credit`). */
 export interface CollectionTender {
   method: CollectionPaymentMethod
   amountCents: number

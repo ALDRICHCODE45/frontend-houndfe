@@ -33,10 +33,15 @@ function isNonEmptyString(value: unknown): value is string {
 }
 
 const priceContextKeys = new Set(['priceListId', 'name', 'isCatalogDefault'])
+/** D33: the customer-facing name may come (handoff 58); any other extra key is still refused. */
+const optionalPriceContextKeys = new Set(['customerFacingName'])
 
 function hasExactPriceContextShape(value: Record<string, unknown>): boolean {
   const keys = Object.keys(value)
-  return keys.length === priceContextKeys.size && keys.every((key) => priceContextKeys.has(key))
+  return (
+    [...priceContextKeys].every((key) => key in value) &&
+    keys.every((key) => priceContextKeys.has(key) || optionalPriceContextKeys.has(key))
+  )
 }
 
 function isPriceContextRow(value: unknown): value is PublicCatalogPriceContextDto {
@@ -45,7 +50,10 @@ function isPriceContextRow(value: unknown): value is PublicCatalogPriceContextDt
     hasExactPriceContextShape(value) &&
     isNonEmptyString(value.priceListId) &&
     isNonEmptyString(value.name) &&
-    typeof value.isCatalogDefault === 'boolean'
+    typeof value.isCatalogDefault === 'boolean' &&
+    (value.customerFacingName === undefined ||
+      value.customerFacingName === null ||
+      typeof value.customerFacingName === 'string')
   )
 }
 

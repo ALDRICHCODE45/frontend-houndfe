@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { SaleShippingAddressSnapshotSchema } from '@/features/POS/sales/interfaces/sale-shipping-address.schema'
+import type { CollectionPaymentMethod } from '@/features/POS/sales/interfaces/sale.types'
 
 /**
  * delivery-route.types.ts — Zod schemas + inferred DTOs + label/tone maps.
@@ -49,16 +50,33 @@ const DeliveryRouteStopSchema = z.object({
   checkedInAt: z.string().nullable(), // ISO 8601
   completedAt: z.string().nullable(), // ISO 8601
   customer: z
-    .object({ id: z.string(), name: z.string(), email: z.string().nullable() })
+    .object({
+      id: z.string(),
+      name: z.string(),
+      email: z.string().nullable(),
+      // Handoff 48 §3.1 (D24): full E.164 with read:CustomerPhone, masked («55 **** 5678») without
+      // it, null without a phone. Optional for older payloads.
+      phone: z.string().nullable().optional(),
+    })
     .nullable(),
   shippingAddress: DeliveryRouteShippingAddressSchema.nullable(),
+  // Handoff 48 §4 (D25): why the stop was not delivered (null unless SKIPPED). Optional for older payloads.
+  skippedReason: z.string().nullable().optional(),
+  // Handoff 58 (ENVIOS-06): when the stop was skipped; null for skips recorded before the field
+  // (use completedAt then). Optional for older payloads.
+  skippedAt: z.string().nullable().optional(),
+  // Handoff 48 §3.1 (D24): the sale balance to collect; null when the sale is not readable.
+  balance: z
+    .object({ totalCents: z.number(), paidCents: z.number(), debtCents: z.number() })
+    .nullable()
+    .optional(),
 })
 
 // ─── Timeline discriminated union (5 events, backend §4) ───────────────────────
-// forbidNonWhitelisted guards against an extra `actor` field on ROUTE_CREATED
-// (actor must be null there).
+// Handoff 58 (ENVIOS-06): every event's `actor` is the logged-in user who did it, or null for
+// history recorded before the backend stored it (and for deleted users).
 export const DeliveryRouteTimelineEventSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('ROUTE_CREATED'), at: z.string(), actor: z.null() }),
+  z.object({ type: z.literal('ROUTE_CREATED'), at: z.string(), actor: DeliveryRouteActorSchema.nullable() }),
   z.object({
     type: z.literal('ROUTE_STARTED'),
     at: z.string(),
@@ -69,6 +87,15 @@ export const DeliveryRouteTimelineEventSchema = z.discriminatedUnion('type', [
     at: z.string(),
     stopId: z.string(),
     sortOrder: z.number(),
+    actor: DeliveryRouteActorSchema.nullable(),
+  }),
+  // Handoff 48 §4 (D25): a stop marked «No entregada», with its reason.
+  z.object({
+    type: z.literal('STOP_SKIPPED'),
+    at: z.string(),
+    stopId: z.string(),
+    sortOrder: z.number(),
+    reason: z.string().nullable(),
     actor: DeliveryRouteActorSchema.nullable(),
   }),
   z.object({
@@ -112,7 +139,8 @@ const TransferDeliveryRouteStopResponseSchema = z.object({
 export const CreateDeliveryRouteSchema = z
   .object({
     saleIds: z.array(UuidSchema).min(1, 'Selecciona al menos una venta'),
-    driverUserId: UuidSchema,
+    // Audit ENVIOS-12: never the zod default «Invalid uuid» under «Repartidor».
+    driverUserId: z.string({ message: 'Selecciona un repartidor' }).uuid('Selecciona un repartidor'),
     notes: z.string().trim().max(280, 'Máximo 280 caracteres').optional(),
   })
   .strict()
@@ -142,6 +170,40 @@ const TransferDeliveryRouteStopSchema = z
     destinationRouteId: UuidSchema,
   })
   .strict()
+
+/** POST /delivery-routes/:id/stops/:stopId/skip body (handoff 48 §4): 3–500 chars after trimming. */
+export const SKIP_REASON_MIN = 3
+export const SKIP_REASON_MAX = 500
+export interface SkipDeliveryRouteStopRequest {
+  reason: string
+}
+
+/**
+ * POST /delivery-routes/:id/stops/:stopId/payments body (handoff 48 §3.2) — the same shape as
+ * `POST /sales/:id/payments`. The driver who calls it is recorded as the collector. The stop is
+ * charged through the POS collection core, so `method` is the POS collection tender, incl. D31
+ * `voucher` («Vales») and `other` («Otro»).
+ */
+export interface StopPaymentEntry {
+  method: CollectionPaymentMethod
+  amountCents: number
+  reference?: string
+  paymentMethodId?: string
+}
+export interface StopPaymentRequest {
+  payments: StopPaymentEntry[]
+  cashSessionId?: string
+}
+export interface StopPaymentResponse {
+  routeId: string
+  stopId: string
+  saleId: string
+  paidCents: number
+  debtCents: number
+  totalCents: number
+  paymentStatus: string
+  paymentIds: string[]
+}
 
 export const ReorderDeliveryRouteStopsSchema = z
   .object({

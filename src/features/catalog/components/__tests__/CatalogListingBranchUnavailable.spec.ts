@@ -15,7 +15,7 @@ describe('CatalogListingBranchUnavailable', () => {
       props: { branches },
       global: { stubs },
     })
-    expect(wrapper.get('h3').text()).toBe('Esta sucursal aún no publica su catálogo')
+    expect(wrapper.get('h3').text()).toBe('No encontramos el catálogo de esta sucursal')
     expect(wrapper.text()).toContain('Puedes ver el catálogo de otra sucursal.')
     const rows = wrapper.findAll('[role="group"][aria-label="Sucursales"] button')
     expect(rows.map((row) => row.attributes('aria-pressed'))).toEqual(['true', 'false'])

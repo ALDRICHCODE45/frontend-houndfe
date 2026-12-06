@@ -59,3 +59,12 @@ describe('issue checklist', () => {
     expect(mount(OrderIssueChecklist, { props: { ...base } }).get('li').text()).toBe('Todavía no se puede confirmar.')
   })
 })
+
+// COMPRAS-16: a user who cannot confirm learns that someone else does it.
+describe('ready without confirm permission', () => {
+  it('says the order is ready and that someone with permission confirms it', () => {
+    const wrapper = mount(OrderIssueChecklist, { props: { ...base, ready: true, canConfirm: false } })
+    expect(wrapper.get('li[data-state="ready"]').text()).toBe('Lista para confirmar. La confirma alguien con permiso para confirmar órdenes.')
+    expect(mount(OrderIssueChecklist, { props: { ...base, ready: true } }).get('li[data-state="ready"]').text()).toBe('Lista para confirmar')
+  })
+})

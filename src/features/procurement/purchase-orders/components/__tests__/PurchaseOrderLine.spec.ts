@@ -61,13 +61,14 @@ describe('compact line row', () => {
 })
 
 describe('money precision', () => {
-  it('shows two decimals and puts the exact server value in the title only where it was rounded', () => {
-    const wrapper = mountLine({ modelValue: line({ amount: '128.125' }), subtotal: { amount: '23.100', currency: 'MXN', taxBasis: 'INCLUDES_TAX' } })
-    expect(wrapper.get('[data-testid="line-cost"]').text()).toBe('$128.13')
-    expect(wrapper.get('[data-testid="line-cost"]').attributes('title')).toBe('$128.125')
+  // COMPRAS-11: the unit cost reads as captured (up to four decimals); the subtotal keeps two.
+  it('shows the unit cost as captured and the subtotal with two decimals, exact value in its title only where rounded', () => {
+    const wrapper = mountLine({ modelValue: line({ amount: '128.125' }), subtotal: { amount: '23.100', currency: 'MXN' } })
+    expect(wrapper.get('[data-testid="line-cost"]').text()).toBe('$128.125')
+    expect(wrapper.get('[data-testid="line-cost"]').attributes('title')).toBeUndefined()
     expect(wrapper.get('[data-testid="line-subtotal"]').text()).toBe('$23.10')
     expect(wrapper.get('[data-testid="line-subtotal"]').attributes('title')).toBeUndefined()
-    expect(wrapper.text()).not.toMatch(/\$\d[\d,]*\.\d{3,}/)
+    expect(mountLine({ modelValue: line({ amount: '70.5' }) }).get('[data-testid="line-cost"]').text()).toBe('$70.50')
     wrapper.unmount()
   })
 })
@@ -229,4 +230,21 @@ describe('line ⋮ menu', () => {
     expect(wrapper.get('[data-testid="line-quantity"]').attributes('disabled')).toBeDefined()
     wrapper.unmount()
   })
+})
+
+// D30 / COMPRAS-22: the catalog's current cost is proposed and stays visible as a reference.
+describe('current catalog cost', () => {
+  const proposed = { amount: '72.00', taxBasis: 'EXCLUDES_TAX' as const }
+  it('shows the catalog cost under the cost field as a reference', () => {
+    const wrapper = mountLine({ open: true, modelValue: line({ amount: '80', catalogCost: proposed }) })
+    expect(wrapper.get('[data-testid="line-catalog-cost"]').text()).toBe('Costo actual en la ficha: $72.00 sin imp.')
+    expect(mountLine({ open: true }).find('[data-testid="line-catalog-cost"]').exists()).toBe(false)
+  })
+  // The form asks the server for the variant's current cost; the line only reports the new variant.
+  it('changes only the variant and leaves the cost to the form proposal', () => {
+    const typed = mountLine({ open: true, modelValue: line({ variantId: null, variantName: null, amount: '80', taxBasis: 'INCLUDES_TAX', catalogCost: proposed }) })
+    pickerOf(typed, 'line-variant').vm.$emit('update:modelValue', 'v')
+    expect(typed.emitted('update:modelValue')?.slice(-1)[0]?.[0]).toMatchObject({ variantId: 'v', variantName: 'Grande', amount: '80', taxBasis: 'INCLUDES_TAX', catalogCost: proposed })
+  })
+
 })

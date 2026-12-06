@@ -244,7 +244,7 @@ export function denominationError(
   cashCents: number | null,
 ): string | null {
   if (rows.length === 0) return null
-  if (cashCents === null) return 'Declara primero el total de Efectivo (CASH).'
+  if (cashCents === null) return 'Escribe primero el total de Efectivo.'
   if (sumDenominations(rows) !== cashCents) {
     return 'El detalle de denominaciones debe sumar exactamente el total de Efectivo.'
   }
@@ -344,6 +344,99 @@ export function comparisonView(comparison: unknown): CashComparisonView | null {
       ? { declarationDifferenceCents: fallbackDifference }
       : {}),
   }
+}
+
+// ─── Reconciliation read from the session detail (audit wave 1) ─────────────
+// Everything below derives from `GET /cash-sessions/:id` only, so a reload shows
+// exactly what the command response showed (CAJA-01, CAJA-02, CAJA-09).
+
+type CashCountRecord = CashSessionDetail['counts'][number]
+
+/** The latest revision of one count kind, or `null`. */
+export function latestCount(
+  detail: CashSessionDetail | null | undefined,
+  kind: CashCountRecord['kind'],
+): CashCountRecord | null {
+  const list = (detail?.counts ?? []).filter((item) => item.kind === kind)
+  if (list.length === 0) return null
+  return list.reduce((latest, item) => (item.revision > latest.revision ? item : latest))
+}
+
+/** The original declaration (lowest revision): its time is the declaration time (CAJA-21). */
+export function originalDeclaration(
+  detail: CashSessionDetail | null | undefined,
+): CashCountRecord | null {
+  const list = (detail?.counts ?? []).filter((item) => item.kind === 'DECLARATION')
+  if (list.length === 0) return null
+  return list.reduce((first, item) => (item.revision < first.revision ? item : first))
+}
+
+export interface CashChannelReconciliationRow {
+  channelKey: string
+  channelLabel: string
+  expectedCents: number | null
+  declaredCents: number | null
+  verifiedCents: number | null
+  /** declared − expected */
+  declarationDifferenceCents: number | null
+  /** verified − declared */
+  verificationDifferenceCents: number | null
+}
+
+/**
+ * One row per frozen channel: expected, declared (latest revision), verified
+ * and both differences, never merged. A blind window yields nothing.
+ */
+export function channelReconciliation(
+  detail: CashSessionDetail | null | undefined,
+): CashChannelReconciliationRow[] {
+  const safe = blindSafeDetail(detail)
+  if (!safe || safe.session.blind === true) return []
+  const declaration = latestCount(safe, 'DECLARATION')
+  const verification = latestCount(safe, 'VERIFICATION')
+  const amount = (count: CashCountRecord | null, key: string): number | null =>
+    count?.lines.find((line) => line.channelKey === key)?.amountCents ?? null
+  const snapshot = safe.channelSnapshot ?? []
+  const keys = new Map<string, { label: string; expected: number | null }>()
+  for (const line of snapshot) {
+    keys.set(line.channelKey, { label: line.channelLabel, expected: line.expectedCents })
+  }
+  for (const line of declaration?.lines ?? []) {
+    if (!keys.has(line.channelKey)) keys.set(line.channelKey, { label: line.channelKey, expected: null })
+  }
+  return [...keys.entries()].map(([channelKey, { label, expected }]) => {
+    const declared = amount(declaration, channelKey)
+    const verified = amount(verification, channelKey)
+    return {
+      channelKey,
+      channelLabel: label,
+      expectedCents: expected,
+      declaredCents: declared,
+      verifiedCents: verified,
+      declarationDifferenceCents:
+        declared !== null && expected !== null ? declared - expected : null,
+      verificationDifferenceCents:
+        verified !== null && declared !== null ? verified - declared : null,
+    }
+  })
+}
+
+/**
+ * CAJA-02: a submitted declaration with a difference on any channel (or on the
+ * cash totals) and no note in its latest revision. The backend refuses the
+ * verification (`CASH_DISCREPANCY_NOTES_REQUIRED`, stage DECLARATION) until the
+ * cashier appends a note.
+ */
+export function declarationNotesMissing(detail: CashSessionDetail | null | undefined): boolean {
+  if (!detail || detail.session.status !== 'SUBMITTED' || detail.session.blind === true) return false
+  const declaration = latestCount(detail, 'DECLARATION')
+  if (!declaration || (declaration.notes ?? '').trim() !== '') return false
+  const channelDifference = channelReconciliation(detail).some(
+    (row) => row.declarationDifferenceCents !== null && row.declarationDifferenceCents !== 0,
+  )
+  const cashDifference =
+    typeof detail.session.differenceCents === 'number' && detail.session.differenceCents !== 0
+  return channelDifference || cashDifference
 }
 
 /** A different authenticated person must verify. */

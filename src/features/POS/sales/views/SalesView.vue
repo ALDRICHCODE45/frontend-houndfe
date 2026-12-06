@@ -9,6 +9,7 @@ import { useSaleTabLabels } from '../composables/useSaleTabLabels'
 import { SHELL_NAVBAR_SLOT_KEY } from '@/app/layouts/shellNavbarSlot'
 import { useApplicablePromotions } from '../composables/useApplicablePromotions'
 import { saleApi } from '../api/sale.api'
+import { newIdempotencyKey } from '../utils/idempotency.utils'
 import ProductSearchPanel from '../components/ProductSearchPanel.vue'
 import ActiveSalePanel from '../components/ActiveSalePanel.vue'
 import VariantPickerModal from '../components/VariantPickerModal.vue'
@@ -67,7 +68,7 @@ import type {
 import { useDraftCustomerAssignment } from '../composables/useDraftCustomerAssignment'
 import { mapCustomerAssignmentErrorMessage } from '../utils/customerAssignmentErrors'
 import { useDraftLinePets } from '../composables/useDraftLinePets'
-import type { DomainApiError } from '@/core/shared/utils/error.utils'
+import { normalizeApiError, type DomainApiError } from '@/core/shared/utils/error.utils'
 import { productQueryKeys, promotionQueryKeys, saleQueryKeys } from '@/core/shared/constants/query-keys'
 import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
 import { getSalePaymentErrorAction } from '../utils/salePaymentErrors.utils'
@@ -200,11 +201,15 @@ const catalogClearSignal = ref(0)
 // action again. The draft/payment modal stays open throughout.
 const requoteModalOpen = ref(false)
 const requoteAcceptSignal = ref(0)
+// Backend handoff 52 §2: bumped after a 422 charge error so the sheet mints a NEW Idempotency-Key.
+const freshKeySignal = ref(0)
 const requoteSnapshot = ref<{
   subtotalCents: number
   discountCents: number
   totalCents: number
   excludedPromotions: ExcludedPromotionLabel[]
+  /** D18: promotions the charge capped harder than the preview (still applied, fewer units). */
+  cappedPromotions: ExcludedPromotionLabel[]
 } | null>(null)
 
 // Spanish, cashier-facing copy. Kept as constants so tests and the two
@@ -459,7 +464,7 @@ async function syncActiveTab(currentDrafts: Sale[]) {
       await openNewTab()
     } catch (error) {
       const err = error as AxiosError<DomainApiError>
-      const message = err.response?.data?.message ?? 'No se pudo crear la venta inicial'
+      const message = normalizeApiError(err, 'No se pudo crear la venta inicial').message
       toast.add({ title: 'Error', description: message, color: 'error' })
     }
     return
@@ -547,6 +552,8 @@ async function hydrateItemImages(allDrafts: Sale[]) {
 
 // ── Handlers ──────────────────────────────────────────────────────────────────
 
+const PRODUCT_ARCHIVED_MESSAGE = 'Este producto está archivado y ya no se puede vender.'
+
 function parseStockError(message: string): string {
   // Parse "Available: 5, Requested: 10" → "Stock insuficiente. Disponible: 5"
   const match = message.match(/Available:\s*(\d+)/)
@@ -589,11 +596,14 @@ async function handleAddProduct(
       return
     }
     const err = error as AxiosError<DomainApiError>
-    if (err.response?.status === 422) {
+    // PRODUCTOS-08 (handoff 58): a new line for an archived product.
+    if (err.response?.status === 422 && err.response.data?.error === 'PRODUCT_ARCHIVED') {
+      toast.add({ title: 'Error', description: PRODUCT_ARCHIVED_MESSAGE, color: 'error' })
+    } else if (err.response?.status === 422) {
       const message = err.response?.data?.message ?? 'Stock insuficiente'
       toast.add({ title: 'Error', description: parseStockError(message), color: 'error' })
     } else {
-      const message = err.response?.data?.message ?? 'No se pudo agregar el producto'
+      const message = normalizeApiError(err, 'No se pudo agregar el producto').message
       toast.add({ title: 'Error', description: message, color: 'error' })
     }
   }
@@ -616,7 +626,7 @@ async function handleUpdateQty(itemId: string, quantity: number) {
       const message = err.response?.data?.message ?? 'Stock insuficiente'
       toast.add({ title: 'Error', description: parseStockError(message), color: 'error' })
     } else {
-      const message = err.response?.data?.message ?? 'No se pudo actualizar la cantidad'
+      const message = normalizeApiError(err, 'No se pudo actualizar la cantidad').message
       toast.add({ title: 'Error', description: message, color: 'error' })
     }
     // No re-throw: an emit handler's rejection goes nowhere (SaleItemRow cannot await it) and only
@@ -660,7 +670,7 @@ async function handleClearItems() {
     toast.add({ title: 'Venta vaciada', color: 'success' })
   } catch (error) {
     const err = error as AxiosError<DomainApiError>
-    const message = err.response?.data?.message ?? 'No se pudo vaciar la venta'
+    const message = normalizeApiError(err, 'No se pudo vaciar la venta').message
     toast.add({ title: 'Error', description: message, color: 'error' })
   }
 }
@@ -672,7 +682,7 @@ async function handleSubmitPriceOverride(itemId: string, payload: OverrideItemPr
     // T4h1: the manager dialog explains approval errors inline; no raw-code toast over it.
     if (isApprovalFlowError(error)) throw error
     const err = error as AxiosError<DomainApiError>
-    const message = err.response?.data?.message ?? 'No se pudo aplicar el cambio de precio'
+    const message = normalizeApiError(err, 'No se pudo aplicar el cambio de precio').message
     toast.add({ title: 'Error', description: message, color: 'error' })
     throw error
   }
@@ -685,7 +695,7 @@ async function handleApplyDiscount(itemId: string, payload: ApplyItemDiscountPay
     // T4h1: the manager dialog explains approval errors inline; no raw-code toast over it.
     if (isApprovalFlowError(error)) throw error
     const err = error as AxiosError<DomainApiError>
-    const message = err.response?.data?.message ?? 'No se pudo aplicar el descuento'
+    const message = normalizeApiError(err, 'No se pudo aplicar el descuento').message
     toast.add({ title: 'Error', description: message, color: 'error' })
     throw error
   }
@@ -696,7 +706,7 @@ async function handleRemoveDiscount(itemId: string) {
     await removeItemDiscount(itemId)
   } catch (error) {
     const err = error as AxiosError<DomainApiError>
-    const message = err.response?.data?.message ?? 'No se pudo quitar el descuento'
+    const message = normalizeApiError(err, 'No se pudo quitar el descuento').message
     toast.add({ title: 'Error', description: message, color: 'error' })
     throw error
   }
@@ -707,7 +717,7 @@ async function handleRemoveItem(itemId: string) {
     await removeItem(itemId)
   } catch (error) {
     const err = error as AxiosError<DomainApiError>
-    const message = err.response?.data?.message ?? 'No se pudo eliminar el producto'
+    const message = normalizeApiError(err, 'No se pudo eliminar el producto').message
     toast.add({ title: 'Error', description: message, color: 'error' })
     throw error
   }
@@ -738,7 +748,7 @@ async function handleApplyGlobalDiscount(payload: ApplyGlobalDiscountPayload) {
     // T4h1: the manager dialog explains approval errors inline; no raw-code toast over it.
     if (isApprovalFlowError(error)) throw error
     const err = error as AxiosError<DomainApiError>
-    const message = err.response?.data?.message ?? 'No se pudo aplicar el descuento global'
+    const message = normalizeApiError(err, 'No se pudo aplicar el descuento global').message
     toast.add({ title: 'Error', description: message, color: 'error' })
     throw error
   }
@@ -750,18 +760,26 @@ async function handleRemoveGlobalDiscount() {
     toast.add({ title: 'Descuentos eliminados', color: 'success' })
   } catch (error) {
     const err = error as AxiosError<DomainApiError>
-    const message = err.response?.data?.message ?? 'No se pudo quitar los descuentos'
+    const message = normalizeApiError(err, 'No se pudo quitar los descuentos').message
     toast.add({ title: 'Error', description: message, color: 'error' })
   }
 }
+
+// VENTAS-02 (handoff 52 §5): discarding a draft needs update:Sale and only its owner may do it; the
+// raw «Insufficient permissions» is replaced by what the cashier can do.
+const CLOSE_TAB_FORBIDDEN_MESSAGE =
+  'Solo quien abrió esta venta puede descartarla, y tu rol necesita permiso para editar ventas.'
 
 async function handleCloseTab(saleId: string) {
   try {
     await closeTab(saleId)
   } catch (error) {
     const err = error as AxiosError<DomainApiError>
-    const message = err.response?.data?.message ?? 'No se pudo cerrar la venta'
-    toast.add({ title: 'Error', description: message, color: 'error' })
+    const description =
+      err.response?.status === 403
+        ? CLOSE_TAB_FORBIDDEN_MESSAGE
+        : normalizeApiError(error, 'Intenta de nuevo en unos segundos.').message
+    toast.add({ title: 'No se pudo cerrar la venta', description, color: 'error' })
   }
 }
 
@@ -850,7 +868,7 @@ async function createTab(): Promise<boolean> {
     return true
   } catch (error) {
     const err = error as AxiosError<DomainApiError>
-    const message = err.response?.data?.message ?? 'No se pudo crear una nueva venta'
+    const message = normalizeApiError(err, 'No se pudo crear una nueva venta').message
     toast.add({ title: 'Error', description: message, color: 'error' })
     return false
   }
@@ -860,30 +878,94 @@ async function handleCreateTab() {
   await createTab()
 }
 
+// D9 (backend handoff 52 §2): a $0.00 total is charged only with a manager approval
+// (`reason` + `approval`). The dialog re-sends the same charge body with them, under a new key.
+const zeroTotalApproval = shallowRef<{ saleId: string; body: ChargeSalePayload } | null>(null)
+const zeroTotalApprovalOpen = ref(false)
+
+function openZeroTotalApproval(saleId: string, payload: ChargeSalePayload) {
+  zeroTotalApproval.value = { saleId, body: payload }
+  zeroTotalApprovalOpen.value = true
+}
+
+function onZeroTotalApprovalOpen(open: boolean) {
+  zeroTotalApprovalOpen.value = open
+  if (!open) zeroTotalApproval.value = null
+}
+
+/** The dialog's one re-send. Approval errors go back to the dialog; any other outcome is handled here. */
+async function sendZeroTotalApproval(body: object): Promise<unknown> {
+  const pending = zeroTotalApproval.value
+  if (!pending) throw new Error('No pending $0.00 approval')
+  const chargingOrder = posOrder.active && posOrder.saleId === pending.saleId
+  try {
+    const response = await chargeDraft(pending.saleId, body as ChargeSalePayload, newIdempotencyKey())
+    await applyChargeSuccess(pending.saleId, response, chargingOrder)
+    return response
+  } catch (error) {
+    if (isApprovalFlowError(error)) throw error
+    onZeroTotalApprovalOpen(false)
+    await handleChargeError(pending.saleId, error)
+    return null
+  }
+}
+
+/** The total the sheet charges is known to be exactly $0.00 (an unknown total never asks). */
+function isKnownZeroTotal(saleId: string): boolean {
+  if (posOrder.active && posOrder.saleId === saleId) return posOrder.totalCents === 0
+  const draft = drafts.value.find((candidate) => candidate.id === saleId)
+  return draft?.totalCents === 0
+}
+
+async function applyChargeSuccess(saleId: string, response: ChargeSaleResponse, chargingOrder: boolean) {
+  paymentModalOpen.value = false
+  latestChargeSuccess.value = response
+  successModalOpen.value = true
+  if (chargingOrder || response.deliveryMethod) notifyOrderCharged(saleId, response)
+
+  // The charged draft is already evicted from cache by useSalesDrafts. Close local tab state too.
+  if (activeDraft.value?.id === saleId) {
+    activeTabId.value = drafts.value[0]?.id ?? null
+  }
+  if (drafts.value.length === 0) {
+    // Creation errors must not turn a completed charge into a payment failure.
+    await handleCreateTab()
+  }
+}
+
 async function handleChargeDraft(
   saleId: string,
   payload: ChargeSalePayload,
   idempotencyKey: string,
 ) {
   inlineAmountError.value = null
+  if (isKnownZeroTotal(saleId) && !('approval' in payload)) {
+    openZeroTotalApproval(saleId, payload)
+    return
+  }
   const chargingOrder = posOrder.active && posOrder.saleId === saleId
   try {
     const response = await chargeDraft(saleId, payload, idempotencyKey)
-    paymentModalOpen.value = false
-    latestChargeSuccess.value = response
-    successModalOpen.value = true
-    if (chargingOrder || response.deliveryMethod) notifyOrderCharged(saleId, response)
-
-    // The charged draft is already evicted from cache by useSalesDrafts. Close local tab state too.
-    if (activeDraft.value?.id === saleId) {
-      activeTabId.value = drafts.value[0]?.id ?? null
-    }
-    if (drafts.value.length === 0) {
-      // Creation errors must not turn a completed charge into a payment failure.
-      await handleCreateTab()
-    }
-    return
+    await applyChargeSuccess(saleId, response, chargingOrder)
   } catch (error) {
+    if ((error as AxiosError | null)?.response?.data && readChargeCode(error) === 'ZERO_TOTAL_APPROVAL_REQUIRED') {
+      freshKeySignal.value += 1
+      openZeroTotalApproval(saleId, payload)
+      return
+    }
+    await handleChargeError(saleId, error)
+  }
+}
+
+function readChargeCode(error: unknown): string | undefined {
+  const code = (error as AxiosError<{ error?: unknown }> | null)?.response?.data?.error
+  return typeof code === 'string' ? code : undefined
+}
+
+async function handleChargeError(saleId: string, error: unknown) {
+  // Backend handoff 52 §2: after a 422 the next attempt must carry a NEW Idempotency-Key.
+  if ((error as AxiosError | null)?.response?.status === 422) freshKeySignal.value += 1
+  {
     const err = error as AxiosError<
       DomainApiError & { error?: ChargeDomainErrorCode; available?: number; reserved?: number }
     >
@@ -928,7 +1010,7 @@ async function handleChargeDraft(
       // map yields undefined here — surface the generic error toast instead of
       // crashing on action.type.
       if (!action) {
-        const message = err.response?.data?.message ?? 'No se pudo cobrar la venta.'
+        const message = normalizeApiError(err, 'No se pudo cobrar la venta.').message
         toast.add({ title: 'Error', description: message, color: 'error' })
         return
       }
@@ -979,7 +1061,7 @@ async function handleChargeDraft(
       return
     }
 
-    const message = err.response?.data?.message ?? 'No se pudo cobrar la venta.'
+    const message = normalizeApiError(err, 'No se pudo cobrar la venta.').message
     toast.add({ title: 'Error', description: message, color: 'error' })
   }
 }
@@ -1017,6 +1099,12 @@ async function handleCapacityReQuote(
     activeDraft.value,
     applicablePromotions.value,
   )
+  // D18 (handoff 56 §12.2): «El cupo de la promoción cambió; revisa el total antes de cobrar».
+  const cappedPromotions = collectExcludedPromotionLabels(
+    error.cappedPromotionIds,
+    activeDraft.value,
+    applicablePromotions.value,
+  )
 
   let refreshed: Sale[]
   try {
@@ -1037,6 +1125,7 @@ async function handleCapacityReQuote(
     discountCents: totals.discountCents,
     totalCents: totals.totalCents,
     excludedPromotions,
+    cappedPromotions,
   }
   requoteModalOpen.value = true
 }
@@ -1056,6 +1145,31 @@ watch(paymentModalOpen, (open) => {
   requoteModalOpen.value = false
   requoteSnapshot.value = null
 })
+
+// VENTAS-20: «Recibo ticket» right after the charge (same PDF as the sale detail's ⋮ menu).
+async function handlePrintTicket(saleId: string) {
+  let objectUrl: string | null = null
+  try {
+    const blob = await saleApi.getPdfBlob(saleId, 'receipt-ticket')
+    objectUrl = URL.createObjectURL(blob)
+    if (!window.open(objectUrl, '_blank')) {
+      const link = document.createElement('a')
+      link.href = objectUrl
+      // CLIENTES-15: the server's file name when it sent one, else named after the folio.
+      link.download = blob instanceof File && blob.name ? blob.name : `recibo-${latestChargeSuccess.value?.folio ?? saleId}.pdf`
+      link.click()
+    }
+  } catch {
+    toast.add({
+      title: 'No se pudo generar el recibo',
+      description: 'Intenta de nuevo o descárgalo desde el detalle de la venta.',
+      color: 'error',
+    })
+  } finally {
+    const url = objectUrl
+    if (url) setTimeout(() => URL.revokeObjectURL(url), 1_000)
+  }
+}
 
 function openPaymentModal() {
   if (!activeDraft.value || activeDraft.value.items.length === 0) return
@@ -1209,7 +1323,7 @@ async function handleConfirmVeto() {
     toast.add({ title: 'Promoción quitada', color: 'success' })
   } catch (error) {
     const err = error as AxiosError<DomainApiError>
-    const message = err.response?.data?.message ?? 'No se pudo quitar la promoción'
+    const message = normalizeApiError(err, 'No se pudo quitar la promoción').message
     toast.add({ title: 'Error', description: message, color: 'error' })
   }
 }
@@ -1232,7 +1346,7 @@ async function handleApplyManualPromo(promotionId: string) {
     toast.add({ title: 'Promoción aplicada', color: 'success' })
   } catch (error) {
     const err = error as AxiosError<DomainApiError>
-    const message = err.response?.data?.message ?? 'No se pudo aplicar la promoción'
+    const message = normalizeApiError(err, 'No se pudo aplicar la promoción').message
     toast.add({ title: 'Error', description: message, color: 'error' })
   }
 }
@@ -1243,7 +1357,7 @@ async function handleRemoveManualPromo(promotionId: string) {
     toast.add({ title: 'Promoción quitada', color: 'success' })
   } catch (error) {
     const err = error as AxiosError<DomainApiError>
-    const message = err.response?.data?.message ?? 'No se pudo quitar la promoción'
+    const message = normalizeApiError(err, 'No se pudo quitar la promoción').message
     toast.add({ title: 'Error', description: message, color: 'error' })
   }
 }
@@ -1263,7 +1377,7 @@ async function handleChangePriceList(globalPriceListId: string | null) {
     await setPriceList(activeDraftId.value, globalPriceListId)
   } catch (error) {
     const err = error as AxiosError<DomainApiError>
-    const message = err.response?.data?.message ?? 'No se pudo cambiar la lista de precios'
+    const message = normalizeApiError(err, 'No se pudo cambiar la lista de precios').message
     toast.add({
       title: 'Error',
       description: message,
@@ -1864,6 +1978,7 @@ useGlobalSearchContext({
       :external-error="inlineAmountError"
       :catalog-clear-signal="catalogClearSignal"
       :requote-accept-signal="requoteAcceptSignal"
+      :fresh-key-signal="freshKeySignal"
       :portal-class="ENTRY_PORTAL_CLASS"
       @submit="
         ({ saleId, payload, idempotencyKey }) =>
@@ -1883,6 +1998,7 @@ useGlobalSearchContext({
       :discount-cents="requoteSnapshot.discountCents"
       :total-cents="requoteSnapshot.totalCents"
       :excluded-promotions="requoteSnapshot.excludedPromotions"
+      :capped-promotions="requoteSnapshot.cappedPromotions"
       :portal-class="ENTRY_PORTAL_CLASS"
       @accept="handleAcceptRequote"
     />
@@ -1897,6 +2013,8 @@ useGlobalSearchContext({
       :debt-cents="latestChargeSuccess.debtCents"
       :payment-status="latestChargeSuccess.paymentStatus"
       :confirmed-at="latestChargeSuccess.confirmedAt"
+      :sale-id="latestChargeSuccess.saleId"
+      @print-ticket="handlePrintTicket"
       :portal-class="ENTRY_PORTAL_CLASS"
     />
 
@@ -1983,6 +2101,17 @@ useGlobalSearchContext({
       :portal-class="ENTRY_PORTAL_CLASS"
       @update:open="onPromotionRemovalOpen"
       @removed="handlePromotionRemoved"
+    />
+
+    <!-- D9 (handoff 52 §2): charging a $0.00 total needs a manager. -->
+    <ManagerApprovalDialog
+      v-if="zeroTotalApproval"
+      :open="zeroTotalApprovalOpen"
+      :zero-total="true"
+      :body="zeroTotalApproval.body"
+      :send="sendZeroTotalApproval"
+      :portal-class="ENTRY_PORTAL_CLASS"
+      @update:open="onZeroTotalApprovalOpen"
     />
 
     <!-- T4h2 (handoff 44 §4.1): a quantity change on a manual line over the threshold. -->

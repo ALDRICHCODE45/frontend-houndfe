@@ -234,3 +234,22 @@ describe('QuotationPriceOverrideModal — reset on reopen', () => {
     expect(wrapper.find('[data-testid="price-override-error"]').exists()).toBe(false)
   })
 })
+
+// D17 / COT-07 (handoff 56 §9): a cut beyond the limit is authorized while quoting.
+describe('QuotationPriceOverrideModal — lower price warning (D17)', () => {
+  it('warns that a lower price may need a manager PIN before it is applied', async () => {
+    const wrapper = mountModal({ item: makeItem({ unitPriceCents: 16900 }) })
+    await wrapper.get('[data-testid="price-override-input"]').setValue('150')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="price-override-approval-note"]').text()).toBe(
+      'Si la baja supera el límite de la sucursal, se pedirá la autorización de un gerente con PIN antes de aplicarla.',
+    )
+  })
+
+  it('says nothing when the price goes up', async () => {
+    const wrapper = mountModal({ item: makeItem({ unitPriceCents: 16900 }) })
+    await wrapper.get('[data-testid="price-override-input"]').setValue('200')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="price-override-approval-note"]').exists()).toBe(false)
+  })
+})

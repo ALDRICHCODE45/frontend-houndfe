@@ -430,3 +430,48 @@ describe('DriverCockpitDrawer — REFACTOR: adapter unit coverage + source invar
     for (const re of [/["']Historial de la ruta["']/, /["']Cerrar["']/, /["']Parada \{N\}["']/, /["']Cliente sin nombre["']/]) expect(b).not.toMatch(re)
   })
 })
+// Handoff 48 (D24, D25): the stop panel's «Cobrar» / «No entregada», gated by route + stop state.
+describe('DriverCockpitDrawer — collect and skip gating (handoff 48)', () => {
+  const owing = (status: DeliveryRouteStop['status'] = 'PENDING'): DeliveryRouteStop => ({ ...mkStop('s0', 0, status), balance: { totalCents: 100, paidCents: 0, debtCents: 100 } })
+  const q = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+
+  it('ACTIVE route + PENDING stop with debt + permission: both actions; clicks emit request-collect / request-skip', async () => {
+    const stop = owing()
+    const { inner } = mountDrawer({ open: true, stop, route: mkRoute([], [stop]) })
+    await flushPromises()
+    q('stop-panel-collect')!.click()
+    q('stop-panel-skip')!.click()
+    await flushPromises()
+    expect((inner.emitted('request-collect')?.[0]?.[0] as { stopId: string }).stopId).toBe('s0')
+    expect((inner.emitted('request-skip')?.[0]?.[0] as { stopId: string }).stopId).toBe('s0')
+  })
+
+  it('without update permission neither action shows', async () => {
+    const stop = owing()
+    mountDrawer({ open: true, stop, route: mkRoute([], [stop]), canCheckIn: false })
+    await flushPromises()
+    expect(q('stop-panel-collect')).toBeNull()
+    expect(q('stop-panel-skip')).toBeNull()
+  })
+
+  it('COMPLETED route: collecting still works, skipping does not', async () => {
+    const stop = owing('COMPLETED')
+    mountDrawer({ open: true, stop, route: mkRoute([], [stop], 'COMPLETED'), routeTerminal: true })
+    await flushPromises()
+    expect(q('stop-panel-collect')).not.toBeNull()
+    expect(q('stop-panel-skip')).toBeNull()
+  })
+
+  it('a skipped stop or a stop with nothing due offers no «Cobrar»', async () => {
+    const skipped = owing('SKIPPED')
+    mountDrawer({ open: true, stop: skipped, route: mkRoute([], [skipped]) })
+    await flushPromises()
+    expect(q('stop-panel-collect')).toBeNull()
+    document.body.innerHTML = ''
+    const paid = { ...mkStop('s0', 0, 'PENDING'), balance: { totalCents: 100, paidCents: 100, debtCents: 0 } }
+    mountDrawer({ open: true, stop: paid, route: mkRoute([], [paid]) })
+    await flushPromises()
+    expect(q('stop-panel-collect')).toBeNull()
+    expect(q('stop-panel-skip')).not.toBeNull()
+  })
+})

@@ -71,7 +71,7 @@ describe('payment status presentation', () => {
   it('labels every authoritative status in Spanish', () => {
     expect(SELLER_REPORT_PAYMENT_STATUS_LABELS).toEqual({
       PAID: 'Pagada',
-      PARTIAL: 'Impaga',
+      PARTIAL: 'Parcial',
       CREDIT: 'Deuda',
     })
   })

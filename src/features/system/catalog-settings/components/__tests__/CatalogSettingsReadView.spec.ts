@@ -107,3 +107,19 @@ describe('CatalogSettingsReadView — «solo fichas publicadas» (C3.3 S1)', () 
     expect(on.get('[data-testid="published-only-badge"]').attributes('data-tone')).toBe('success')
   })
 })
+
+// D32 (handoff 58): the read-only screen shows the branch WhatsApp, or what the store uses instead.
+describe('CatalogSettingsReadView — WhatsApp de la sucursal', () => {
+  it('shows the saved number as text', () => {
+    const section = mountView({ whatsappNumber: '+5215512345678' }).get('[data-testid="whatsapp-card"]')
+    expect(section.text()).toContain('WhatsApp de la sucursal')
+    expect(section.text()).toContain('+5215512345678')
+    expect(section.find('input').exists()).toBe(false)
+  })
+
+  it('says the store uses the chatbot number when there is none', () => {
+    expect(mountView({ whatsappNumber: null }).get('[data-testid="whatsapp-card"]').text()).toContain(
+      'Sin número propio: la tienda usa el número general del chatbot.',
+    )
+  })
+})

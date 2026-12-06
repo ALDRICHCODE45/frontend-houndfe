@@ -35,10 +35,12 @@ import CatalogSettingsReadView from '../components/CatalogSettingsReadView.vue'
 import CatalogSettingsForm from '../components/CatalogSettingsForm.vue'
 import CatalogSaveBar from '../components/CatalogSaveBar.vue'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
+import { useLeaveGuard } from '@/core/shared/composables/useLeaveGuard'
 import {
   mapCatalogSettingsError,
   mapCatalogSettingsWarning,
   STOCK_QUANTITY_ERROR,
+  WHATSAPP_NUMBER_ERROR,
 } from '../utils/catalogSettingsMappers'
 import type {
   CatalogDefaultMove,
@@ -66,6 +68,8 @@ const PUBLISHED_ONLY_CHECKLIST = [
   'El cambio puede tardar hasta 60 segundos en verse en el catálogo público.',
 ]
 const PUBLISH_CONSEQUENCE = 'El catálogo será visible para clientes públicos.'
+/** Store reads are not cached server-side (handoff 50, L5): customers see changes on reload. */
+const SAVED_TOAST = 'Guardado. Los clientes verán los cambios al recargar la tienda.'
 
 const tenantId = useSafeTenantId()
 const authStore = useAuthStore()
@@ -87,6 +91,8 @@ const formDraft = computed(() => form.draft.value)
 const saving = computed(() => mutation.isPending.value)
 const formCanSave = computed(() => form.canSave.value && !saving.value)
 const isDirty = computed(() => form.isDirty.value)
+// Leaving with unsaved changes asks first (ADMIN-SISTEMA-10).
+useLeaveGuard(isDirty)
 
 const acceptedWarnings = computed(() =>
   (query.settings.value?.warnings ?? [])
@@ -99,6 +105,15 @@ const updatedAt = computed(
 /** One confirmation for the rising edges of this save. */
 const confirmCopy = computed(() => {
   const publishedOnly = form.isPublishedOnlyRisingEdge.value
+  if (!publishedOnly && form.isUnpublishEdge.value) {
+    return {
+      title: 'Despublicar catálogo online',
+      description:
+        'Los clientes dejarán de ver la tienda en línea de esta sucursal. Quien ya la tenga abierta la seguirá viendo hasta que recargue la página. ¿Continuar?',
+      confirmLabel: 'Despublicar',
+      items: undefined,
+    }
+  }
   if (!publishedOnly) {
     return {
       title: 'Publicar catálogo online',
@@ -126,7 +141,8 @@ const confirmCopy = computed(() => {
 const saveHint = computed(() => {
   const errors = form.validationErrors.value
   if (errors.length === 0) return null
-  return errors.includes(STOCK_QUANTITY_ERROR) ? 'revisa la cantidad' : 'revisa los avisos'
+  if (errors.includes(STOCK_QUANTITY_ERROR)) return 'revisa la cantidad'
+  return errors.includes(WHATSAPP_NUMBER_ERROR) ? 'revisa el número de WhatsApp' : 'revisa los avisos'
 })
 
 /** Save bar «Guardado» cue for a moment after a successful save. */
@@ -215,6 +231,9 @@ function setDefault(priceListId: string | null) {
 function onStockChange(value: CatalogStockPresentationDefaultDto) {
   if (form.draft.value) form.draft.value.stockPresentationDefault = value
 }
+function onWhatsappChange(value: string) {
+  if (form.draft.value) form.draft.value.whatsappNumber = value
+}
 function onDiscard() {
   defaultMove.value = null
   form.discard()
@@ -247,7 +266,7 @@ async function submit() {
     form.acceptPatch(response)
     defaultMove.value = null
     flashSaved()
-    toast.add({ title: 'Configuración de catálogo guardada', color: 'success' })
+    toast.add({ title: SAVED_TOAST, color: 'success' })
   } catch (error) {
     const status = (error as { response?: { status?: number } })?.response?.status
     toast.add({ title: mapCatalogSettingsError({ status }).toast, color: 'error' })
@@ -263,7 +282,7 @@ async function submit() {
     <header class="hf-page-header">
       <h1 class="hf-page-title">Catálogo online</h1>
       <p class="hf-page-subtitle">
-        Decide si tus clientes ven el catálogo, con qué precios y cómo se muestra el stock.
+        Decide si tus clientes ven el catálogo, con qué precios, cómo se muestra el stock y a qué WhatsApp escriben.
       </p>
     </header>
 
@@ -327,6 +346,7 @@ async function submit() {
           @remove-context="removeContext"
           @set-default="setDefault"
           @stock-change="onStockChange"
+          @whatsapp-change="onWhatsappChange"
           @undo-default-move="undoDefaultMove"
           @retry-candidates="onRetryCandidates"
         />

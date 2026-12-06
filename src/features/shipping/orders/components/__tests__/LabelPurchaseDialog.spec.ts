@@ -260,6 +260,92 @@ describe('LabelPurchaseDialog — form', () => {
   })
 })
 
+// Audit ENVIOS-03 (Alto, money): «Tienda (remitente)» came preselected although the origin had no RFC,
+// so the purchase failed with 422 INSURANCE_RFC_REQUIRED after the insurance was already charged.
+describe('LabelPurchaseDialog — insurance beneficiary needs an RFC (ENVIOS-03)', () => {
+  const insuredSale = () => sale(order({}, { insuranceCostCents: 4500, insuranceChargedToCustomer: true }))
+  async function pickCommodity() {
+    commodities.mockResolvedValue({ commodities: [{ id: 1669, description: 'Alimento para perro', category: 'ALIMENTOS' }], source: 'ENVIOS_PERROS' })
+    vi.useFakeTimers()
+    await type('insurance-commodity-search', 'perro')
+    await vi.advanceTimersByTimeAsync(400)
+    vi.useRealTimers()
+    await flushPromises()
+    await click('insurance-commodity-1669')
+  }
+
+  it('without a store RFC «Tienda» is not preselected, says the RFC is missing, and nothing can be bought until a beneficiary is chosen', async () => {
+    origin.value = { ...origin.value, rfc: null }
+    mountDialog({ sale: insuredSale() })
+    await flushPromises()
+    await pickCommodity()
+    expect(q('insurance-beneficiary-sender').getAttribute('aria-checked')).toBe('false')
+    expect(q('insurance-beneficiary-recipient').getAttribute('aria-checked')).toBe('false')
+    expect(q('insurance-beneficiary-sender').textContent).toContain('La tienda no tiene RFC')
+    expect(q<HTMLButtonElement>('label-purchase-confirm').disabled).toBe(true)
+    await click('insurance-beneficiary-recipient')
+    expect(q<HTMLButtonElement>('label-purchase-confirm').disabled).toBe(false)
+  })
+
+  it('choosing «Tienda» without a store RFC blocks the purchase and offers to capture it in Envíos → Origen', async () => {
+    origin.value = { ...origin.value, rfc: '' }
+    const router = makeRouter()
+    await router.push('/')
+    mountDialog({ sale: insuredSale() }, router)
+    await flushPromises()
+    await pickCommodity()
+    await click('insurance-beneficiary-sender')
+    expect(q('insurance-rfc-missing').textContent).toContain('RFC de la tienda')
+    expect(q<HTMLButtonElement>('label-purchase-confirm').disabled).toBe(true)
+    await click('insurance-rfc-fix-origin')
+    expect(router.currentRoute.value.query).toEqual({ tab: 'origen' })
+    expect(api.purchase).not.toHaveBeenCalled()
+  })
+
+  it('with a store RFC «Tienda» stays preselected and the purchase sends it', async () => {
+    origin.value = { ...origin.value, rfc: 'HMA190312KZ4' }
+    api.purchase.mockResolvedValue({ httpStatus: 201, shipment: bought })
+    mountDialog({ sale: insuredSale() })
+    await flushPromises()
+    await pickCommodity()
+    expect(q('insurance-beneficiary-sender').getAttribute('aria-checked')).toBe('true')
+    await click('label-purchase-confirm')
+    expect(api.purchase.mock.calls[0]![1]).toMatchObject({ insurance: { beneficiary: 'sender' } })
+  })
+})
+
+// Audit ENVIOS-11: the hint suggested «perro», which finds nothing, and an empty search said nothing.
+describe('LabelPurchaseDialog — commodity search empty state (ENVIOS-11)', () => {
+  it('an empty answer says «Sin resultados» with a search that works, and the hint no longer suggests «perro»', async () => {
+    commodities.mockResolvedValue({ commodities: [], source: 'ENVIOS_PERROS' })
+    mountDialog({ sale: sale(order({}, { insuranceCostCents: 4500, insuranceChargedToCustomer: true })) })
+    await flushPromises()
+    expect(q('insurance-section').textContent).not.toContain('«perro»')
+    vi.useFakeTimers()
+    await type('insurance-commodity-search', 'comida')
+    await vi.advanceTimersByTimeAsync(400)
+    vi.useRealTimers()
+    await flushPromises()
+    expect(q('insurance-commodity-empty').textContent).toContain('Sin resultados para «comida»')
+    expect(q('insurance-commodity-empty').textContent).toContain('animales')
+  })
+})
+
+// Audit ENVIOS-22: «Prellenado con los valores por defecto del origen» showed with three empty fields.
+describe('LabelPurchaseDialog — Carta Porte defaults note (ENVIOS-22)', () => {
+  it('says «Prellenado…» only when the origin has defaults, otherwise points to Envíos → Origen', async () => {
+    mountDialog()
+    await flushPromises()
+    expect(q('carta-porte-defaults-note').textContent).toContain('Prellenado con los valores por defecto del origen')
+    resetDom()
+    origin.value = { defaultSatProductCode: null, defaultSatUnitCode: null, defaultSkydropxPackageType: null }
+    mountDialog()
+    await flushPromises()
+    expect(q('carta-porte-defaults-note').textContent).not.toContain('Prellenado')
+    expect(q('carta-porte-defaults-note').textContent).toContain('Envíos → Origen')
+  })
+})
+
 describe('LabelPurchaseDialog — never buy twice', () => {
   it('disables «Comprar guía» while the purchase is in flight', async () => {
     let resolve!: (v: unknown) => void

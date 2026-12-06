@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { nextTick, type Ref } from 'vue'
+import { h, nextTick, type Ref } from 'vue'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { readFileSync } from 'node:fs'
@@ -51,8 +51,8 @@ vi.mock('@/app/composables/useSidebar', async () => {
     {
       label: 'POS',
       icon: 'i-lucide-shopping-cart',
-      // Mirrors the real `useSidebar` output after S6: every module group starts
-      // closed even on an active child route.
+      // Mirrors the real `useSidebar` output: groups arrive closed and the layout
+      // opens the one that holds the active route (ROLES-20).
       defaultOpen: false,
       children: [
         { label: 'Ventas', icon: 'i-lucide-shopping-cart', to: '/pos/ventas' },
@@ -439,11 +439,9 @@ describe('DashboardLayout — collapsed rail reachability (S2/S4)', () => {
   })
 
   it('marks the active rail destination, including child links', async () => {
+    // ROLES-20: the group holding the active route starts open, so the child
+    // link is rendered right away. Active styling reaches both levels.
     const active = await mountLayoutAt('/pos/ventas')
-
-    // S6: groups start closed, so the child link only exists once the user
-    // expands the group. Active styling still reaches both levels.
-    await openNavGroup(active, 'POS')
 
     // Vertical child links render through the installed NavigationMenu `link`
     // slot (the `childLink` slot is reserved for collapsed popovers), so the
@@ -488,25 +486,30 @@ describe('DashboardLayout — collapsed rail reachability (S2/S4)', () => {
   })
 })
 
-describe('DashboardLayout — module groups start closed and stay user-toggleable (S6)', () => {
+describe('DashboardLayout — only the active route\'s group starts open (ROLES-20)', () => {
   beforeEach(() => {
     localStorage.clear()
     useDashboard().isSidebarOpen.value = false
   })
 
-  it('mounts the active Products route with the POS group closed', async () => {
+  it('mounts the active Products route with the POS group open', async () => {
     const wrapper = await mountLayoutAt('/pos/products')
 
-    expect(navGroupState(wrapper, 'POS')).toBe('closed')
-
-    // Route-active styling must mark the heading without forcing it open.
+    expect(navGroupState(wrapper, 'POS')).toBe('open')
     const trigger = findNavTrigger(wrapper, 'POS')
     expect(trigger?.classes()).toContain('hf-shell-nav-active')
+    expect(wrapper.find('a[href="/pos/products"]').exists()).toBe(true)
+  })
+
+  it('keeps a group closed when the route is outside it', async () => {
+    const wrapper = await mountLayoutAt('/dashboard')
+
+    expect(navGroupState(wrapper, 'POS')).toBe('closed')
     expect(wrapper.find('a[href="/pos/products"]').exists()).toBe(false)
   })
 
   it('opens a closed group on click and collapses it again', async () => {
-    const wrapper = await mountLayoutAt('/pos/products')
+    const wrapper = await mountLayoutAt('/dashboard')
 
     expect(navGroupState(wrapper, 'POS')).toBe('closed')
 
@@ -516,6 +519,23 @@ describe('DashboardLayout — module groups start closed and stay user-toggleabl
 
     await openNavGroup(wrapper, 'POS')
     expect(navGroupState(wrapper, 'POS')).toBe('closed')
+  })
+})
+
+describe('DashboardLayout — main landmark (AUTH-RRHH-20)', () => {
+  it('wraps the routed content in exactly one main region', async () => {
+    const router = createTestRouter()
+    await router.push('/dashboard')
+    await router.isReady()
+    const wrapper = mountWithUApp(DashboardLayout, {
+      global: { plugins: [router] },
+      slots: { default: () => h('section', { 'data-testid': 'routed-view' }, 'Vista') },
+    })
+
+    const mains = wrapper.findAll('main')
+    expect(mains).toHaveLength(1)
+    expect(mains[0]!.find('[data-testid="routed-view"]').exists()).toBe(true)
+    expect(mains[0]!.find('.hf-shell-nav').exists()).toBe(false)
   })
 })
 
@@ -757,7 +777,6 @@ describe('DashboardLayout — pending refunds badge (T19)', () => {
   it('shows the pending count on «Reembolsos pendientes» and hides it at 0', async () => {
     pendingRefunds.count.value = 4
     const wrapper = await mountLayoutAt('/pos/reembolsos')
-    await openNavGroup(wrapper, 'POS')
     const entry = () =>
       wrapper.findAll('.hf-shell-nav [data-slot="link"]').find((link) => link.text().includes('Reembolsos pendientes'))
     expect(entry()?.find('.hf-shell-nav-count').text()).toBe('4')
@@ -776,7 +795,6 @@ describe('DashboardLayout — reserved backorders badge (ODD restock-backorder T
   it('shows counts.RESERVED on «Pedidos por reposición», keeps the others quiet and hides it at 0', async () => {
     reservedBackorders.count.value = 2
     const wrapper = await mountLayoutAt('/pos/pedidos-reposicion')
-    await openNavGroup(wrapper, 'POS')
     const entry = (label: string) =>
       wrapper.findAll('.hf-shell-nav [data-slot="link"]').find((link) => link.text().includes(label))
     expect(entry('Pedidos por reposición')?.find('.hf-shell-nav-count').text()).toBe('2')
@@ -812,7 +830,6 @@ describe('DashboardLayout — zone validations badge (ODD shipping-settings T2, 
   it('shows the pending count on «Validaciones de zona» and hides it at 0', async () => {
     pendingZoneValidations.count.value = 3
     const wrapper = await mountLayoutAt('/sistema/envios/validaciones')
-    await openNavGroup(wrapper, 'Sistema')
     expect(navLink(wrapper, 'Validaciones de zona')?.find('.hf-shell-nav-count').text()).toBe('3')
 
     pendingZoneValidations.count.value = 0
@@ -829,7 +846,6 @@ describe('DashboardLayout — zone validations badge (ODD shipping-settings T2, 
 
   it('marks only the most specific entry active: Validaciones de zona, not also Envíos', async () => {
     const wrapper = await mountLayoutAt('/sistema/envios/validaciones')
-    await openNavGroup(wrapper, 'Sistema')
     expect(navLink(wrapper, 'Validaciones de zona')?.classes()).toContain('hf-shell-nav-active')
     expect(navLink(wrapper, 'Envíos')?.classes()).not.toContain('hf-shell-nav-active')
   })

@@ -5,7 +5,7 @@
 // in the ⋮ menu and the create contract, on the shared table and cards.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount } from '@vue/test-utils'
-import { ref } from 'vue'
+import { nextTick, reactive, ref } from 'vue'
 import { mountWithUApp } from '@/test/mountWithUApp'
 import CashRegistersPanel from '../CashRegistersPanel.vue'
 
@@ -147,22 +147,41 @@ describe('CashRegistersPanel · row actions', () => {
     expect(selected.findAll(ROW_MENU)).toHaveLength(0)
   })
 
-  it('emits the inverted isActive from the menu, only with the update permission', async () => {
+  it('emits the inverted isActive from the menu, only with the update permission (deactivate is confirmed, CAJA-24)', async () => {
     const readOnly = mountPanel()
     expect(readOnly.find(ROW_MENU).exists()).toBe(false)
 
     const wrapper = mountPanel({ canUpdate: true })
     await openMenu(wrapper, 0)
-    expect(menuLabels()).toEqual(['Desactivar'])
+    expect(menuLabels()).toEqual(['Cambiar nombre', 'Desactivar'])
     await chooseItem('Desactivar')
+    // CAJA-24: nothing is sent until the confirmation.
+    expect(wrapper.emitted('update')).toBeUndefined()
+    const confirm = [...document.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Desactivar caja',
+    )
+    expect(confirm).toBeTruthy()
+    confirm.click()
+    await tick()
     await openMenu(wrapper, 1)
-    expect(menuLabels()).toEqual(['Activar'])
+    expect(menuLabels()).toEqual(['Cambiar nombre', 'Activar'])
     await chooseItem('Activar')
 
     expect(wrapper.emitted('update')).toEqual([
       ['r-1', { isActive: false }],
       ['r-2', { isActive: true }],
     ])
+  })
+
+  it('CAJA-24: renames a register from its menu', async () => {
+    const wrapper = mountPanel({ canUpdate: true })
+    await openMenu(wrapper, 0)
+    await chooseItem('Cambiar nombre')
+    const input = wrapper.get('[data-testid="cash-register-rename-input"]')
+    expect(input.element.value).toBe('Caja principal')
+    await input.setValue('  Caja mostrador  ')
+    await wrapper.get('[data-testid="cash-register-rename-form"]').trigger('submit')
+    expect(wrapper.emitted('update')).toEqual([['r-1', { name: 'Caja mostrador' }]])
   })
 })
 
@@ -189,5 +208,36 @@ describe('CashRegistersPanel · create', () => {
     const wrapper = mountPanel()
     expect(wrapper.find('[data-testid="cash-register-create-form"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('No tienes permiso')
+  })
+
+  it('CAJA-04: a refused create keeps the name and shows the error next to the field', async () => {
+    const props = reactive({ registers: [], canCreate: true, creating: false, errorMessage: null })
+    const wrapper = mountWithUApp(CashRegistersPanel, { props })
+    await wrapper.get('[data-testid="cash-register-name-input"]').setValue('Audit Caja A')
+    await wrapper.get('[data-testid="cash-register-create-form"]').trigger('submit')
+    expect(wrapper.findComponent(CashRegistersPanel).emitted('create')).toEqual([['Audit Caja A']])
+    props.creating = true
+    await nextTick()
+    props.creating = false
+    props.errorMessage = 'Ya existe una caja con ese nombre.'
+    await nextTick()
+    await tick()
+    expect(wrapper.get('[data-testid="cash-register-name-input"]').element.value).toBe('Audit Caja A')
+    expect(wrapper.get('[data-testid="cash-register-command-error"]').text()).toBe(
+      'Ya existe una caja con ese nombre.',
+    )
+  })
+
+  it('CAJA-04: a successful create clears the name', async () => {
+    const props = reactive({ registers: [], canCreate: true, creating: false, errorMessage: null })
+    const wrapper = mountWithUApp(CashRegistersPanel, { props })
+    await wrapper.get('[data-testid="cash-register-name-input"]').setValue('Caja nueva')
+    await wrapper.get('[data-testid="cash-register-create-form"]').trigger('submit')
+    props.creating = true
+    await nextTick()
+    props.creating = false
+    await nextTick()
+    await tick()
+    expect(wrapper.get('[data-testid="cash-register-name-input"]').element.value).toBe('')
   })
 })

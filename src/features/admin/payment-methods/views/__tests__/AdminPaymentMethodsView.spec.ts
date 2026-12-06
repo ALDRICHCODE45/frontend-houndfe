@@ -71,6 +71,7 @@ vi.mock('@/core/shared/components/DataTable/AppDataTable.vue', () => ({
         <div v-else data-testid="table-data">
           <div v-for="row in (Array.isArray(data) ? data : [])" :key="row.id">
             <slot name="isActive-cell" :row="{ original: row }" />
+            <slot name="category-cell" :row="{ original: row }" />
             <slot name="actions-cell" :row="{ original: row }" />
           </div>
         </div>
@@ -330,8 +331,8 @@ vi.mock('@/core/shared/components/ConfirmModal.vue', () => ({
   default: {
     name: 'ConfirmModal',
     template:
-      '<div data-testid="confirm-modal" :data-open="open ? \'true\' : \'false\'" :data-description="description"><slot /></div>',
-    props: ['open', 'description', 'confirmLabel', 'confirmColor', 'loading'],
+      '<div data-testid="confirm-modal" :data-open="open ? \'true\' : \'false\'" :data-description="description" :data-title="title" :data-confirm-label="confirmLabel"><button data-testid="confirm-modal-confirm" @click="$emit(\'confirm\')" /><slot /></div>',
+    props: ['open', 'title', 'description', 'confirmLabel', 'confirmColor', 'loading'],
     emits: ['update:open', 'confirm', 'cancel'],
   },
 }))
@@ -365,16 +366,16 @@ describe('AdminPaymentMethodsView — slideover gating (sdd custom-payment-metho
 })
 
 describe('AdminPaymentMethodsView — mutation lifecycle (sdd custom-payment-methods S3B, REQ-PM-007/010)', () => {
-  it('invokes 3 useMutation hooks (create / update / remove)', async () => {
+  it('invokes 4 useMutation hooks (create / update / remove / removePermanently)', async () => {
     mountView()
     await flushPromises()
-    expect(mutationHandles.length).toBe(3)
+    expect(mutationHandles.length).toBe(4)
   })
 
   it('create success invalidates adminPaymentMethodQueryKeys.list(tenantId) (REQ-PM-010)', async () => {
     const wrapper = mountView()
     await flushPromises()
-    expect(mutationHandles.length).toBe(3)
+    expect(mutationHandles.length).toBe(4)
 
     // Trigger the create mutation directly via its captured handle.
     const createMutation = mutationHandles[0]!
@@ -471,5 +472,134 @@ describe('AdminPaymentMethodsView — error dispatch (sdd custom-payment-methods
         color: 'error',
       }),
     )
+  })
+})
+
+// ─── D31: «Vales» / «Otro» categories in the list ─────────────────────────────
+
+describe('AdminPaymentMethodsView — D31 categories', () => {
+  it('shows «Vales» and «Otro» as the category of voucher / other rows', async () => {
+    mockTable.data.value = [
+      makeRow({ id: 'v', name: 'Edenred', category: 'voucher' }),
+      makeRow({ id: 'o', name: 'Monedero', category: 'other' }),
+    ]
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Vales')
+    expect(wrapper.text()).toContain('Otro')
+    expect(wrapper.text()).not.toContain('voucher')
+  })
+})
+
+// ─── ADMIN-SISTEMA-17: «Eliminar definitivamente…» ────────────────────────────
+
+describe('AdminPaymentMethodsView — permanent delete (ADMIN-SISTEMA-17)', () => {
+  const PERMANENT = 3
+  const DEACTIVATE = 2
+
+  async function selectAction(key: string, row = makeRow()) {
+    mockTable.data.value = [row]
+    const wrapper = mountView()
+    await flushPromises()
+    wrapper.findComponent({ name: 'RowActionsMenu' }).vm.$emit('select', key)
+    await flushPromises()
+    return wrapper
+  }
+
+  it('asks for confirmation explaining it cannot be undone before deleting', async () => {
+    const wrapper = await selectAction('permanent-delete', makeRow({ name: 'Prueba' }))
+    const modal = wrapper.get('[data-testid="confirm-modal"]')
+    expect(modal.attributes('data-open')).toBe('true')
+    expect(modal.attributes('data-description')).toContain('«Prueba»')
+    expect(modal.attributes('data-description')).toContain('no se puede deshacer')
+    expect(modal.attributes('data-confirm-label')).toBe('Eliminar definitivamente')
+    expect(mutationHandles[PERMANENT]!.mutate).not.toHaveBeenCalled()
+  })
+
+  it('confirming calls the permanent mutation, toasts and refreshes the list', async () => {
+    const row = makeRow({ id: 'pm-7', name: 'Prueba' })
+    const wrapper = await selectAction('permanent-delete', row)
+    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(mutationHandles[PERMANENT]!.mutate).toHaveBeenCalledWith(row)
+    expect(mutationHandles[DEACTIVATE]!.mutate).not.toHaveBeenCalled()
+    expect(mutationHandles[DEACTIVATE]!.mutateAsync).not.toHaveBeenCalled()
+    expect(toastMock.add).toHaveBeenCalledWith(expect.objectContaining({ title: 'Método eliminado', color: 'success' }))
+    expect(invalidateQueriesMock).toHaveBeenCalled()
+  })
+
+  it('keeps «Desactivar…» on the logical delete with its own confirm copy', async () => {
+    const row = makeRow({ id: 'pm-8', name: 'SPEI' })
+    const wrapper = await selectAction('delete', row)
+    const modal = wrapper.get('[data-testid="confirm-modal"]')
+    expect(modal.attributes('data-confirm-label')).toBe('Desactivar')
+    expect(modal.attributes('data-description')).toContain('Ya no aparecerá al cobrar')
+    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(mutationHandles[DEACTIVATE]!.mutateAsync).toHaveBeenCalledWith('pm-8')
+    expect(mutationHandles[PERMANENT]!.mutate).not.toHaveBeenCalled()
+  })
+
+  it('on 409 PAYMENT_METHOD_IN_USE explains it and offers «Desactivar», which deactivates the method', async () => {
+    mountView()
+    await flushPromises()
+    const row = makeRow({ id: 'pm-3', isActive: true })
+    mutationHandles[PERMANENT]!.config.onError?.(
+      { response: { status: 409, data: { error: 'PAYMENT_METHOD_IN_USE', message: 'in use' } } },
+      row,
+    )
+    await flushPromises()
+    const toast = toastMock.add.mock.lastCall![0] as {
+      title: string
+      color: string
+      actions?: Array<{ label: string; onClick: () => void }>
+    }
+    expect(toast.title).toBe('Este método ya se usó en ventas; desactívalo en su lugar.')
+    expect(toast.color).toBe('warning')
+    expect(toast.actions?.map((action) => action.label)).toEqual(['Desactivar'])
+    toast.actions![0]!.onClick()
+    expect(mutationHandles[DEACTIVATE]!.mutate).toHaveBeenCalledWith('pm-3')
+  })
+
+  it('on 409 for an already inactive method does not offer «Desactivar» again', async () => {
+    mountView()
+    await flushPromises()
+    mutationHandles[PERMANENT]!.config.onError?.(
+      { response: { status: 409, data: { error: 'PAYMENT_METHOD_IN_USE' } } },
+      makeRow({ isActive: false }),
+    )
+    await flushPromises()
+    const toast = toastMock.add.mock.lastCall![0] as { title: string; actions?: unknown[] }
+    expect(toast.title).toContain('ya se usó en ventas')
+    expect(toast.actions).toBeUndefined()
+  })
+
+  it('on 404 says the method no longer exists and refreshes the list', async () => {
+    mountView()
+    await flushPromises()
+    mutationHandles[PERMANENT]!.config.onError?.({ response: { status: 404, data: { error: 'Not Found' } } }, makeRow())
+    await flushPromises()
+    expect(toastMock.add).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Este método ya no existe', color: 'error' }),
+    )
+    expect(invalidateQueriesMock).toHaveBeenCalled()
+  })
+
+  it('falls back to a generic error for any other failure', async () => {
+    mountView()
+    await flushPromises()
+    mutationHandles[PERMANENT]!.config.onError?.({ response: { status: 500, data: {} } }, makeRow())
+    await flushPromises()
+    expect(toastMock.add).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'No se pudo eliminar el método', color: 'error' }),
+    )
+  })
+
+  it('does not open the permanent confirm without delete:PaymentMethod', async () => {
+    authMock.userCan.mockImplementation((action: string) => action !== 'delete')
+    mockTable.data.value = [makeRow()]
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'RowActionsMenu' }).props('actions')).toEqual([])
   })
 })

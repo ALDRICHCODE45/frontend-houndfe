@@ -19,6 +19,8 @@ const FIELD_COPY: Record<ZoneField, string> = {
 
 export type ZoneWriteError =
   | { kind: 'validation-pending'; validationId: string; message: string; fieldErrors: ZoneFieldErrors }
+  /** Handoff 57: `POST /delivery-zones` on a postal code that already has an active zone. */
+  | { kind: 'already-exists'; message: string; fieldErrors: ZoneFieldErrors }
   | { kind: 'form' | 'reload' | 'logout'; message: string; fieldErrors: ZoneFieldErrors }
 
 function readValidationId(err: unknown): string | null {
@@ -38,6 +40,9 @@ export function mapZoneWriteError(err: unknown): ZoneWriteError {
     return validationId
       ? { kind: 'validation-pending', validationId, message, fieldErrors: none }
       : { kind: 'form', message, fieldErrors: none }
+  }
+  if (code === 'DELIVERY_ZONE_ALREADY_EXISTS') {
+    return { kind: 'already-exists', message: 'Este código postal ya tiene una zona: edítala o reemplázala.', fieldErrors: none }
   }
   if (status === 404) return { kind: 'reload', message: 'Esta zona ya no existe. Se actualizó la lista.', fieldErrors: none }
   if (code === 'INVALID_DELIVERY_ZONE') {

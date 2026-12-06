@@ -154,7 +154,8 @@ describe('PendingApprovalsView states — data', () => {
     expect(row.get('.hf-row-primary').text()).toBe('Ana García')
     expect(row.find('.hf-status-badge').exists()).toBe(false)
     expect(row.text()).toContain('Vacaciones')
-    expect(row.text()).toContain('10 días')
+    // D21: vacations count business days (1–10 Aug 2026 has 6).
+    expect(row.text()).toContain('6 días hábiles')
     expect(row.text()).toContain('Viaje familiar')
     expect(wrapper.findAll('thead th').map((th) => th.text())).toEqual([
       'Colaborador',
@@ -204,13 +205,14 @@ describe('PendingApprovalsView states — data', () => {
     const year = new Date().getFullYear()
     pending.data.value = [
       makeRequest({
+        type: 'SICK',
         startDate: `${year}-06-05`,
         endDate: `${year}-06-05`,
         createdAt: `${year}-10-09T13:16:00.000Z`,
       }),
     ]
     const footer = mountView().get('[data-testid="pending-approval-card"] .admin-card-footer')
-    expect(footer.text()).toContain('5 jun · 1 día')
+    expect(footer.text()).toContain(`5 jun ${year} · 1 día`)
     expect(footer.text()).toMatch(/Solicitada\s+9 oct/)
   })
 
@@ -314,14 +316,14 @@ describe('PendingApprovalsView states — toolbar and dates', () => {
     expect(firstRow.element.children).toHaveLength(7)
   })
 
-  it('shows a same-day range once, without the current year or a padded day', () => {
+  // AUTH-RRHH-26: a request can wait for months, so its dates carry the year.
+  it('shows a same-day range once, with its year and without a padded day', () => {
     const year = new Date().getFullYear()
     pending.data.value = [makeRequest({ startDate: `${year}-06-05`, endDate: `${year}-06-05` })]
     const text = mountView().get('tbody tr').text()
-    expect(text).toContain('5 jun')
-    expect(text).not.toMatch(/5 jun\s*–\s*5 jun/)
+    expect(text).toContain(`5 jun ${year}`)
+    expect(text).not.toMatch(/5 jun\s*\d*\s*–\s*5 jun/)
     expect(text).not.toContain('05 jun')
-    expect(text).not.toContain(String(year))
   })
 
   it('shows when it was requested as a short date and time, without the current year', () => {

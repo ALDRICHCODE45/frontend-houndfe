@@ -111,6 +111,17 @@ describe('saleApi.cancelSale (PCA-3)', () => {
     expect(vi.mocked(http.post).mock.calls[0]?.[1]).toEqual({ reason: 'CUSTOMER_REQUEST' })
   })
 
+  // D8 (handoff 58): the optional note travels as `cancelNote`, only when it has text.
+  it('sends cancelNote when given and never a blank one', async () => {
+    vi.mocked(http.post).mockResolvedValue({ data: cancelledSale })
+    await saleApi.cancelSale('sale-1', { reason: 'OTHER', cancelNote: 'El cliente se llevó otro modelo' })
+    await saleApi.cancelSale('sale-1', { reason: 'OTHER', cancelNote: '   ' })
+    expect(vi.mocked(http.post).mock.calls.map((call) => call[1])).toEqual([
+      { reason: 'OTHER', cancelNote: 'El cliente se llevó otro modelo' },
+      { reason: 'OTHER' },
+    ])
+  })
+
   it('preserves null variantId and per-item quantities from the response', async () => {
     vi.mocked(http.post).mockResolvedValue({ data: cancelledSale })
 

@@ -1,20 +1,33 @@
 import { reactive } from 'vue'
 import { z } from 'zod'
 
+// Plain Spanish for every message (ROLES-17): never «ID de rol inválido».
+const nameField = z
+  .string({ required_error: 'Escribe el nombre' })
+  .trim()
+  .min(1, 'Escribe el nombre')
+  .min(2, 'El nombre debe tener al menos 2 caracteres')
+const INVALID_EMAIL = 'Escribe un correo válido, por ejemplo ana@empresa.com'
+
 const createUserSchema = z.object({
-  name: z.string({ required_error: 'El nombre es obligatorio' }).min(2, 'Mínimo 2 caracteres'),
-  email: z.string({ required_error: 'El email es obligatorio' }).email('Email inválido'),
+  name: nameField,
+  email: z
+    .string({ required_error: 'Escribe el correo' })
+    .trim()
+    .min(1, 'Escribe el correo')
+    .email(INVALID_EMAIL),
   password: z
-    .string({ required_error: 'La contraseña es obligatoria' })
-    .min(8, 'Mínimo 8 caracteres'),
-  roleId: z.string({ required_error: 'El rol es obligatorio' }).uuid('ID de rol inválido'),
+    .string({ required_error: 'Escribe una contraseña' })
+    .min(1, 'Escribe una contraseña')
+    .min(8, 'La contraseña debe tener al menos 8 caracteres'),
+  roleId: z.string({ required_error: 'Elige un rol' }).uuid('Elige un rol'),
 })
 
 export const editUserSchema = z.object({
-  name: z.string({ required_error: 'El nombre es obligatorio' }).min(2, 'Mínimo 2 caracteres'),
-  email: z.string().trim().email('Email inválido').optional(),
+  name: nameField,
+  email: z.string().trim().email(INVALID_EMAIL).optional(),
   roleIds: z
-    .array(z.string().uuid('ID de rol inválido'))
+    .array(z.string().uuid('Elige roles de la lista'))
     .min(1, 'Selecciona al menos un rol')
     .refine((ids) => new Set(ids).size === ids.length, 'Los roles no pueden repetirse')
     .optional(),

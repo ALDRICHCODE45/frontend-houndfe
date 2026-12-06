@@ -133,6 +133,11 @@ export function useCashAccess() {
     /** Recipient discovery (`GET /cash-handovers/recipients`) is the sender's own grant. */
     canListRecipients: computed(() => can('create', 'CashHandover')),
 
+    /** «Ir a Nueva venta» after opening (CAJA-17): the route needs `read:Sale`, selling `create:Sale`. */
+    canSell: computed(() => can('read', 'Sale') && can('create', 'Sale')),
+    /** Link a movement / corte line to `/pos/ventas/:id` (the route needs `read:Sale`). */
+    canReadSales: computed(() => can('read', 'Sale')),
+
     /** «Cerrar caja»: `create:CashClosing`. Closer ≠ cashier is enforced separately. */
     canClose: computed(() => can('create', 'CashClosing')),
     /** «Cortes»: list, detail and PDF (`read:CashClosing`). */

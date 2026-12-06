@@ -34,6 +34,9 @@ export const PENDING_REFUND_METHODS = [
   'card_credit',
   'card_debit',
   'transfer',
+  // D31 (handoff 58): accepted in refund settlement like card and transfer.
+  'voucher',
+  'other',
   'credit',
 ] as const
 

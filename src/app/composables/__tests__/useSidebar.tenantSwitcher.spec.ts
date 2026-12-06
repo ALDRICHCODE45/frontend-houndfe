@@ -19,7 +19,7 @@ vi.mock('@/features/auth/stores/useAuthStore', () => ({
 }))
 
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }))
 
 vi.stubGlobal(

@@ -50,6 +50,10 @@ export interface StockMovement {
   group: { type: 'SALE' | 'ADJUSTMENT' | 'PRODUCT'; id: string } | null
   actor: { displayName: string }
   createdAt: string
+  /** Handoff 50 §10: the sale of a SALE/SALE_CANCELLATION movement; null otherwise (a replayed adjustment receipt may omit it). */
+  saleId?: string | null
+  /** The sale's full folio (A-202612-000018); null for non-sale movements or a sale without a readable folio. */
+  saleFolio?: string | null
 }
 export interface MovementPage {
   items: StockMovement[]

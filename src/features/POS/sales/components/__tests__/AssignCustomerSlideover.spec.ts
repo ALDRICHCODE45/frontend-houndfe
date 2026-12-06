@@ -48,10 +48,12 @@ vi.mock('@/features/POS/sales/composables/useDraftCustomerAssignment', () => ({
   }),
 }))
 
-const toastAddMock = vi.fn()
+const toastAddMock = vi.hoisted(() => vi.fn())
 vi.stubGlobal('useToast', () => ({
   add: toastAddMock,
 }))
+// `useToast` is auto-imported from Nuxt UI at build time, so the global stub alone does not reach it.
+vi.mock('@nuxt/ui/runtime/composables/useToast', () => ({ useToast: () => ({ add: toastAddMock }) }))
 
 function makeAddress(id: string): CustomerAddress {
   return {
@@ -398,6 +400,25 @@ describe('AssignCustomerSlideover', () => {
 
 
 
+  // VENTAS-15: the customer is already assigned on pick, so the only button closes with «Listo»
+  // (never «Cancelar», which suggested undoing the assignment).
+  it('closes the address step with «Listo», since the customer is already assigned', async () => {
+    const ada = makeCustomer()
+    customerApiMock.getPaginated.mockResolvedValueOnce(makePaginatedResponse([ada]))
+    customerApiMock.getById.mockResolvedValueOnce(makeCustomerDetail(ada, [makeAddress('address-1')]))
+
+    const { wrapper } = mountSlideover()
+    await flushPromises()
+    getByTestId('customer-row-customer-1').click()
+    await flushPromises()
+
+    const done = getByTestId('customer-address-done')
+    expect(done.textContent?.trim()).toBe('Listo')
+    done.click()
+    await flushPromises()
+    expect(wrapper.emitted('update:open')).toEqual([[false]])
+  })
+
   it('shows address picker only when customer has addresses and always includes Sin dirección option', async () => {
     const ada = makeCustomer()
     customerApiMock.getPaginated.mockResolvedValueOnce(makePaginatedResponse([ada]))
@@ -462,6 +483,22 @@ describe('AssignCustomerSlideover', () => {
     await flushPromises()
 
     expect(pageText()).toContain('Aún no hay clientes registrados')
+  })
+
+  // Handoff 49 §6: PUT /sales/:id/customer answers 409 CUSTOMER_ARCHIVED for an archived customer (stale id).
+  it('says the customer is archived when the server refuses it', async () => {
+    customerApiMock.getPaginated.mockResolvedValueOnce(makePaginatedResponse([makeCustomer()]))
+    assignCustomerMock.mockRejectedValueOnce({ code: 'CUSTOMER_ARCHIVED' })
+
+    const { wrapper } = mountSlideover()
+    await flushPromises()
+    getByTestId('customer-row-customer-1').click()
+    await flushPromises()
+
+    expect(toastAddMock).toHaveBeenCalledWith(expect.objectContaining({
+      color: 'error', description: 'Este cliente está archivado. Restáuralo para asignarle ventas.',
+    }))
+    expect(wrapper.emitted('update:open') ?? []).toEqual([])
   })
 
   it('keeps slideover open when assignCustomer fails with typed backend error', async () => {

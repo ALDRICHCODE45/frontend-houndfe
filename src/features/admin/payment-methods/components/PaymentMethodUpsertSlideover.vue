@@ -7,7 +7,12 @@ import {
   type UpdatePaymentMethodFormValues,
 } from '../composables/usePaymentMethodForm'
 import type { PaymentMethodTableRow } from '../interfaces/payment-method.types'
-import { PAYMENT_METHOD_CATEGORY_LABELS, PAYMENT_METHOD_CATEGORY_VALUES, type PaymentMethodCategory } from '@/core/shared/constants/payment-method-category'
+import {
+  ADMIN_PAYMENT_METHOD_CATEGORY_VALUES,
+  adminPaymentMethodCategoryIcon,
+  adminPaymentMethodCategoryLabel,
+  type AdminPaymentMethodCategory as PaymentMethodCategory,
+} from '../constants/payment-method-categories'
 import '../styles/payment-methods-visual.css'
 
 /**
@@ -57,11 +62,12 @@ const formId = computed(() =>
 
 const activeState = computed(() => (props.mode === 'create' ? createState : editState))
 
-// Build category options from the shared enum + label map (single source).
+// Category options: the shared six (incl. «Vales» / «Otro», D31), with the POS tile icons.
 const categoryOptions = computed(() =>
-  PAYMENT_METHOD_CATEGORY_VALUES.map((value) => ({
+  ADMIN_PAYMENT_METHOD_CATEGORY_VALUES.map((value) => ({
     value: value as PaymentMethodCategory,
-    label: PAYMENT_METHOD_CATEGORY_LABELS[value],
+    label: adminPaymentMethodCategoryLabel(value),
+    icon: adminPaymentMethodCategoryIcon(value),
   })),
 )
 

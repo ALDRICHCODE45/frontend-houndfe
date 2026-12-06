@@ -1,5 +1,6 @@
 import { computed, hasInjectionContext, shallowRef, toValue, type MaybeRefOrGetter } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { refetchHeldOnMount } from './catalogFreshness'
 import { fetchCatalogBranchDetail } from '../api/catalog-branch-detail.api'
 import type { PublicCatalogBranchDetailDto } from '../interfaces/public-catalog-branch.types'
 
@@ -23,7 +24,8 @@ function hasQueryClient(): boolean {
 /**
  * The public branch card (handoff 15 §4). It is an extra: a 404, a network failure or any other
  * error simply means «no branch card» (`branch` stays null), never an error state of the page.
- * The server caches the response for five minutes, so the client keeps it just as long.
+ * The server keeps no copy (handoff 50 §4: `no-cache` + ETag), so neither does the store: every
+ * page that opens reads it again and a changed address or schedule shows on the next visit.
  */
 export function useCatalogBranchDetail(slug: MaybeRefOrGetter<string | null>) {
   if (!hasQueryClient()) return { branch: shallowRef<PublicCatalogBranchDetailDto | null>(null) }
@@ -40,7 +42,8 @@ export function useCatalogBranchDetail(slug: MaybeRefOrGetter<string | null>) {
       return fetchCatalogBranchDetail(value, signal).catch(() => null)
     },
     enabled: computed(() => selectedSlug.value !== null),
-    staleTime: 5 * 60 * 1000,
+    staleTime: 0,
+    refetchOnMount: refetchHeldOnMount,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,

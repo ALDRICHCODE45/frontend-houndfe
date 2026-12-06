@@ -10,10 +10,19 @@ const props = withDefaults(
     mode: 'create' | 'edit'
     role?: RoleTableRow | null
     loading?: boolean
+    /** Server answer for «Nombre», e.g. a duplicate (ADMIN-SISTEMA-04). */
+    nameError?: string | null
+    /** Any other server answer, shown above the form. */
+    formError?: string | null
+    /** Handoff 51 §4e (L9): renaming is checked against the other holders of the role. */
+    holdersNote?: string
   }>(),
   {
     role: null,
     loading: false,
+    nameError: null,
+    formError: null,
+    holdersNote: '',
   },
 )
 
@@ -64,9 +73,24 @@ function onSubmit(event: FormSubmitEvent<RoleFormValues>) {
   >
     <template #body>
       <UForm id="role-form" :schema="schema" :state="state" class="space-y-4" @submit="onSubmit">
-        <UFormField label="Nombre" name="name">
+        <UAlert
+          v-if="formError"
+          color="error"
+          variant="subtle"
+          icon="i-lucide-triangle-alert"
+          :title="formError"
+        />
+
+        <UFormField label="Nombre" name="name" :error="nameError ?? undefined">
           <UInput v-model="state.name" size="lg" class="w-full" placeholder="Ej: Reclutador" />
         </UFormField>
+        <p
+          v-if="mode === 'edit' && holdersNote"
+          class="text-sm text-muted"
+          data-testid="role-holders-note"
+        >
+          {{ holdersNote }}
+        </p>
 
         <UFormField label="Descripción" name="description">
           <UTextarea

@@ -1036,4 +1036,194 @@ describe('usePosOrder — charge readiness and recovery (slice 3)', () => {
     order.forget('s1')
     expect(order.active).toBe(false)
   })
+
+  // Audit ENVIOS-03 (Alto, money): the insurance used to be charged although nobody had the RFC the
+  // policy needs; the label then failed with 422 INSURANCE_RFC_REQUIRED and the money was already taken.
+  describe('insurance needs an RFC (ENVIOS-03)', () => {
+    function setupWithRfc(status: 'origin' | 'customer' | 'none' | 'customer-unknown' | 'unknown') {
+      const sale = ref<Sale | null>(draft())
+      const checkInsuranceRfc = vi.fn(async () => status)
+      const scope = effectScope()
+      const order = scope.run(() => usePosOrder({ draft: sale, debounceMs: 800, checkInsuranceRfc }))!
+      return { order, checkInsuranceRfc }
+    }
+
+    it('neither the store nor the customer has an RFC: insurance stays off, nothing is quoted, and it says why', async () => {
+      const { order, checkInsuranceRfc } = setupWithRfc('none')
+      api.quote.mockResolvedValue(quote('shq_1'))
+      api.select.mockResolvedValue(selection())
+      await enterCarrier(order)
+      const quotes = api.quote.mock.calls.length
+      await order.setInsuranceEnabled(true)
+      await flush()
+      vi.advanceTimersByTime(800)
+      await flush()
+      expect(checkInsuranceRfc).toHaveBeenCalledWith('c1')
+      expect(order.insurance.enabled).toBe(false)
+      expect(api.quote.mock.calls.length).toBe(quotes)
+      expect(order.insuranceError).toContain('ninguno lo tiene')
+    })
+
+    it('the store has an RFC: insurance turns on as before, without a warning', async () => {
+      const { order } = setupWithRfc('origin')
+      api.quote.mockResolvedValue(quote('shq_1'))
+      api.select.mockResolvedValue(selection())
+      await enterCarrier(order)
+      await order.setInsuranceEnabled(true)
+      await flush()
+      expect(order.insurance.enabled).toBe(true)
+      expect(order.insuranceError).toBeNull()
+    })
+
+    it('only the customer has an RFC: insurance turns on without a warning', async () => {
+      const { order } = setupWithRfc('customer')
+      api.quote.mockResolvedValue(quote('shq_1'))
+      api.select.mockResolvedValue(selection())
+      await enterCarrier(order)
+      await order.setInsuranceEnabled(true)
+      await flush()
+      expect(order.insurance.enabled).toBe(true)
+      expect(order.insuranceError).toBeNull()
+    })
+
+    it('no store RFC and the customer could not be read: insurance turns on with a warning', async () => {
+      const { order } = setupWithRfc('customer-unknown')
+      api.quote.mockResolvedValue(quote('shq_1'))
+      api.select.mockResolvedValue(selection())
+      await enterCarrier(order)
+      await order.setInsuranceEnabled(true)
+      await flush()
+      expect(order.insurance.enabled).toBe(true)
+      expect(order.insuranceError).toContain('La tienda no tiene RFC')
+    })
+
+    it('turning insurance off never asks for the RFC', async () => {
+      const { order, checkInsuranceRfc } = setupWithRfc('none')
+      api.quote.mockResolvedValue(quote('shq_1'))
+      api.select.mockResolvedValue(selection())
+      await enterCarrier(order)
+      await order.setInsuranceEnabled(false)
+      await flush()
+      expect(checkInsuranceRfc).not.toHaveBeenCalled()
+    })
+  })
+
+  // Audit ENVIOS-02 (Alto): own route blocked by products without weight/dimensions. The pending list
+  // used to say only «Resuelve el problema de la cotización»; it now names the products and the ways out.
+  // Handoff 48 §6: the own route no longer waits for packages; the 422 stays for carrier-only zones.
+  it('a quote blocked by missing packaging says which products and how to unblock it (ENVIOS-02)', async () => {
+    const { order } = setup()
+    api.setFulfillment.mockResolvedValueOnce(fulfillment('CARRIER', { zoneStatus: 'CARRIER_ONLY' }))
+    api.quote.mockRejectedValue({
+      response: {
+        status: 422,
+        data: {
+          statusCode: 422,
+          code: 'PACKAGING_DATA_MISSING',
+          details: { items: [{ productId: 'p1', variantId: null, name: 'Alimento Premium 15 kg', missing: ['weightGrams', 'lengthCm'] }] },
+        },
+      },
+    })
+    order.enter()
+    await order.setMethod('CARRIER')
+    await flush()
+    vi.advanceTimersByTime(800)
+    await flush()
+    const line = order.pending.find((item) => item.includes('Alimento Premium 15 kg'))
+    expect(line).toBeDefined()
+    expect(line).toContain('Productos')
+    expect(line).toContain('Cambiar paquete')
+    expect(order.canCharge).toBe(false)
+  })
+
+  // Audit ENVIOS-10: «Recoger antes de» saved years like 0002 while typing and accepted past dates.
+  describe('pickup date (ENVIOS-10)', () => {
+    async function pickupOrder() {
+      vi.setSystemTime(new Date('2026-12-05T18:00:00Z'))
+      const { order } = setup()
+      api.setFulfillment.mockResolvedValue(fulfillment('STORE_PICKUP'))
+      order.enter()
+      await order.setMethod('STORE_PICKUP')
+      api.setFulfillment.mockClear()
+      return order
+    }
+
+    it('a past date is not saved and says why', async () => {
+      const order = await pickupOrder()
+      await order.setPickupBy('2026-12-01')
+      expect(api.setFulfillment).not.toHaveBeenCalled()
+      expect(order.pickupBy).toBeNull()
+      expect(order.methodError).toContain('ya pasó')
+    })
+
+    it('an incomplete or absurd year (0002-12-01) is never sent', async () => {
+      const order = await pickupOrder()
+      await order.setPickupBy('0002-12-01')
+      await order.setPickupBy('2026-1')
+      expect(api.setFulfillment).not.toHaveBeenCalled()
+    })
+
+    it('today and future dates are saved; clearing the date is saved too', async () => {
+      const order = await pickupOrder()
+      await order.setPickupBy('2026-12-05')
+      expect(api.setFulfillment).toHaveBeenLastCalledWith('s1', { method: 'STORE_PICKUP', pickupBy: '2026-12-05' })
+      await order.setPickupBy(null)
+      expect(api.setFulfillment).toHaveBeenLastCalledWith('s1', { method: 'STORE_PICKUP' })
+    })
+  })
+
+  // Handoff 48 §6 (ENVIOS-02 / ENVIOS-18): «Reparto propio» quotes with `ownRouteOnly` (no packaging,
+  // no carriers); a carrier quote may come back with `carrierBlocked` instead of failing.
+  describe('own route without package data (handoff 48 §6)', () => {
+    const blocked = {
+      code: 'PACKAGING_DATA_MISSING' as const,
+      details: { items: [{ productId: 'p1', variantId: null, name: 'Alimento Premium 15 kg', missing: ['weight', 'length'] }] },
+    }
+
+    it('«Reparto propio» asks for the own route only; paquetería does not', async () => {
+      const { order } = setup()
+      api.setFulfillment.mockResolvedValueOnce(fulfillment('OWN_ROUTE', { zoneStatus: 'FREE' }))
+      api.quote.mockResolvedValue(quote('shq_1', { options: [] }))
+      api.select.mockResolvedValue(selection({ deliveryMethod: 'OWN_ROUTE', selectedOptionId: null }))
+      order.enter()
+      await order.setMethod('OWN_ROUTE')
+      await flush()
+      vi.advanceTimersByTime(800)
+      await flush()
+      expect(api.quote).toHaveBeenLastCalledWith('s1', { ownRouteOnly: true }, expect.any(AbortSignal))
+
+      api.setFulfillment.mockResolvedValueOnce(fulfillment('CARRIER'))
+      await order.setMethod('CARRIER')
+      await flush()
+      vi.advanceTimersByTime(800)
+      await flush()
+      expect(api.quote).toHaveBeenCalledTimes(2)
+      expect(api.quote).toHaveBeenLastCalledWith('s1', {}, expect.any(AbortSignal))
+    })
+
+    it('a carrier quote with carrierBlocked names the products instead of «Elige una tarifa»', async () => {
+      const { order } = setup()
+      api.quote.mockResolvedValue(quote('shq_1', { options: [], carrierBlocked: blocked, package: { source: 'NONE', boxId: null, boxName: null, lengthCm: 0, widthCm: 0, heightCm: 0, weightGrams: 0 } }))
+      await enterCarrier(order)
+      expect(order.carrierBlockedMessage).toContain('Alimento Premium 15 kg')
+      expect(order.carrierBlockedMessage).toContain('Reparto propio')
+      expect(order.pending.some((line) => line.includes('Alimento Premium 15 kg'))).toBe(true)
+      expect(order.pending).not.toContain('Elige una tarifa de envío.')
+      expect(order.canCharge).toBe(false)
+    })
+
+    it('the own route stays chargeable when carriers are blocked: no package blocker for «Reparto propio»', async () => {
+      const { order } = setup()
+      api.setFulfillment.mockResolvedValueOnce(fulfillment('OWN_ROUTE', { zoneStatus: 'FREE' }))
+      api.quote.mockResolvedValue(quote('shq_1', { options: [], carrierBlocked: blocked }))
+      api.select.mockResolvedValue(selection({ deliveryMethod: 'OWN_ROUTE', selectedOptionId: null }))
+      order.enter()
+      await order.setMethod('OWN_ROUTE')
+      await flush()
+      vi.advanceTimersByTime(800)
+      await flush()
+      expect(order.carrierBlockedMessage).toBeNull()
+      expect(order.pending.some((line) => line.includes('Alimento Premium'))).toBe(false)
+    })
+  })
 })

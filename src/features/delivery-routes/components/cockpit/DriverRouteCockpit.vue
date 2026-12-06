@@ -112,7 +112,9 @@ import { DELIVERY_ROUTE_COPY } from '../../copy'
 
 // Props + emits (REQ-DCS-001 / REQ-DRC-104).
 const props = defineProps<{ route: DeliveryRouteResponseDto; isFetching: boolean; canCheckIn: boolean; checkInPending: boolean }>()
-const emit = defineEmits<{ back: []; refresh: []; 'request-check-in': [stopId: string] }>()
+// Handoff 48: request-collect (D24 «Cobrar») / request-skip (D25 «No entregada») are emitted only
+// after the drawer settled closed, so the view's sheet never overlaps it (same rule as the confirm).
+const emit = defineEmits<{ back: []; refresh: []; 'request-check-in': [stopId: string]; 'request-collect': [stopId: string]; 'request-skip': [stopId: string] }>()
 
 // Single breakpoint authority (S2 of `driver-cockpit-responsive-polish`; REQ-DCK-009).
 // The cockpit owns the ONE invocation; the overlay receives `isDesktop` as a
@@ -177,7 +179,22 @@ function onRequestConfirm(p: StopTrigger): void { if (!props.checkInPending) { c
 // → request-check-in exactly once). Shared with the drawer by design.
 const onCardCheckIn = onRequestConfirm
 function onDrawerUpdateOpen(v: boolean): void { if (v === false) applyAction({ type: 'DRAWER_UPDATE_OPEN_FALSE' }) }
-function onDrawerClosed(): void { applyAction({ type: 'DRAWER_CLOSED' }, { restoreFocus: true }) }
+// Handoff 48: a stop action queued while the drawer closes; handed to the view once it settled.
+let queuedStopAction: { kind: 'collect' | 'skip'; stopId: string } | null = null
+function queueStopAction(kind: 'collect' | 'skip', p: StopTrigger): void {
+  if (props.checkInPending) return
+  captureFocus(p.trigger) ; queuedStopAction = { kind, stopId: p.stopId }
+  applyAction({ type: 'DRAWER_UPDATE_OPEN_FALSE' })
+}
+function onDrawerRequestCollect(p: StopTrigger): void { queueStopAction('collect', p) }
+function onDrawerRequestSkip(p: StopTrigger): void { queueStopAction('skip', p) }
+function onDrawerClosed(): void {
+  applyAction({ type: 'DRAWER_CLOSED' }, { restoreFocus: true })
+  const queued = queuedStopAction ; queuedStopAction = null
+  if (!queued || state.value.phase !== 'CLOSED') return
+  if (queued.kind === 'collect') emit('request-collect', queued.stopId)
+  else emit('request-skip', queued.stopId)
+}
 function onDrawerRequestConfirm(p: StopTrigger): void { if (!props.checkInPending) { captureFocus(p.trigger) ; applyAction({ type: 'REQUEST_CONFIRM', stopId: p.stopId }) } }
 function onConfirm(): void {
   if (state.value.phase !== 'CONFIRM') return ; const stopId = state.value.pendingConfirmationStopId ; if (!stopId) return
@@ -253,7 +270,7 @@ watch(() => props.checkInPending, (next, prev) => { if (prev && !next && state.v
           </section>
         </div>
             <!-- Overlay surface: one drawer + sibling ConfirmModal (never an overlap). -->
-            <DriverCockpitDrawer :open="drawerOpen" :mode="drawerMode" :route="props.route" :stop="drawerStop" :route-terminal="routeTerminal" :can-check-in="props.canCheckIn" :check-in-pending="props.checkInPending" :is-desktop="isDesktop" @update:open="onDrawerUpdateOpen" @closed="onDrawerClosed" @request-confirm="onDrawerRequestConfirm" />
+            <DriverCockpitDrawer :open="drawerOpen" :mode="drawerMode" :route="props.route" :stop="drawerStop" :route-terminal="routeTerminal" :can-check-in="props.canCheckIn" :check-in-pending="props.checkInPending" :is-desktop="isDesktop" @update:open="onDrawerUpdateOpen" @closed="onDrawerClosed" @request-confirm="onDrawerRequestConfirm" @request-collect="onDrawerRequestCollect" @request-skip="onDrawerRequestSkip" />
             <ConfirmModal :open="isConfirmOpen" :title="confirmTitle" :description="confirmBody" :confirm-label="DELIVERY_ROUTE_COPY.cockpit.confirm.confirmLabel" :cancel-label="DELIVERY_ROUTE_COPY.cockpit.confirm.cancelLabel" confirm-color="primary" :ui="{ content: 'hf-theme hf-ui hf-form-overlay delivery-routes-form-portal' }" @update:open="onConfirmUpdateOpen" @confirm="onConfirm" @cancel="onConfirmCancel" />
           </section>
 </template>

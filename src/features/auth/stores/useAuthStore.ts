@@ -63,6 +63,16 @@ function validateLoginPayload(schema: z.ZodType, payload: unknown) {
   }
 }
 
+/** The backend returns one membership per role: list each branch once (ROLES-08). */
+function uniqueTenants(tenants: TenantSummary[]): TenantSummary[] {
+  const seen = new Set<string>()
+  return tenants.filter((tenant) => {
+    if (seen.has(tenant.id)) return false
+    seen.add(tenant.id)
+    return true
+  })
+}
+
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<AuthUser | null>(null)
   const accessToken = ref<string | null>(null)
@@ -330,12 +340,18 @@ export const useAuthStore = defineStore('auth', () => {
     } catch (error: unknown) {
       if (!operation.isCurrent()) return null
       authPhase.value = accessToken.value ? 'authenticated' : 'idle'
-      const axiosError = error as { response?: { status?: number; data?: { message?: string } } }
-      if (
-        axiosError?.response?.status === 403 &&
-        axiosError.response.data?.message === 'User does not belong to an active tenant'
-      ) {
+      const axiosError = error as {
+        response?: { status?: number; data?: { message?: string; error?: string; code?: string } }
+      }
+      const status = axiosError?.response?.status
+      const data = axiosError?.response?.data
+      if (status === 403 && data?.message === 'User does not belong to an active tenant') {
         authError.value = 'No tienes acceso a ninguna sucursal. Contacta al administrador.'
+      } else if (status === 429) {
+        // A rate limit is not a wrong password (ROLES-14).
+        authError.value = 'Demasiados intentos. Espera un momento y vuelve a intentarlo.'
+      } else if (data?.error === 'USER_INACTIVE' || data?.code === 'USER_INACTIVE') {
+        authError.value = 'Tu cuenta está desactivada. Habla con tu administrador para reactivarla.'
       }
       throw error
     } finally {
@@ -408,11 +424,14 @@ export const useAuthStore = defineStore('auth', () => {
       throw new Error('Invalid login response')
     }
     if (response.requiresTenantSelection) {
+      const tenants = uniqueTenants(response.tenants)
       tempToken.value = response.tempToken
-      memberships.value = response.tenants
+      memberships.value = tenants
       user.value = response.user
       authStorage.setTempToken(response.tempToken)
-      authStorage.setMemberships(response.tenants)
+      authStorage.setMemberships(tenants)
+      // A reload of /select-tenant still greets the person by name (AUTH-RRHH-17).
+      authStorage.setUser(response.user)
       authPhase.value = 'needs-tenant-selection'
       return response
     }
@@ -426,8 +445,8 @@ export const useAuthStore = defineStore('auth', () => {
     if (!requiresSuperAdminTenantSelection) validateLoginPayload(permissionCodesSchema, permissions)
 
     operation.renew()
-    memberships.value = response.tenants
-    authStorage.setMemberships(response.tenants)
+    memberships.value = uniqueTenants(response.tenants)
+    authStorage.setMemberships(memberships.value)
     applySessionTokens(response.accessToken, response.refreshToken)
     user.value = response.user
     authStorage.setUser(response.user)
@@ -555,11 +574,11 @@ export const useAuthStore = defineStore('auth', () => {
       createdAt: me.createdAt,
     }
     currentTenant.value = me.tenant
-    memberships.value = me.memberships
+    memberships.value = uniqueTenants(me.memberships)
 
     authStorage.setUser(user.value)
     authStorage.setCurrentTenant(me.tenant)
-    authStorage.setMemberships(me.memberships)
+    authStorage.setMemberships(memberships.value)
 
     return me
   }

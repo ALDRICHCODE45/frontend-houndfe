@@ -31,6 +31,8 @@ import {
   resolveActiveTabWithFallback,
 } from '../composables/useEmployeeDetail'
 import { useManagerResolution } from '../composables/useManagerResolution'
+import { useEmployeePositionHistory } from '../composables/useCompensacion'
+import { mexicoCityTodayIso, resolveEffectivePosition } from '../utils/employeeDates'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import DetailPageFrame from '@/core/shared/components/DetailPageFrame.vue'
 import EmployeeDetailHeader from '../components/EmployeeDetailHeader.vue'
@@ -100,6 +102,18 @@ const managerInfo = computed(() => {
   if (!employee.value?.managerId) return null
   return managerMap.value.get(employee.value.managerId) ?? null
 })
+
+// ── AUTH-RRHH-08: a position change dated in the future does not apply yet ──
+// The server resolves the position in effect today (Mexico City) on every read
+// (handoff 55), so the record is shown as it comes; the history only names the
+// change still scheduled.
+const employeeIdForHistory = computed(() => employee.value?.id ?? '')
+const { data: positionHistory } = useEmployeePositionHistory(employeeIdForHistory)
+const upcomingPosition = computed(() =>
+  employee.value
+    ? resolveEffectivePosition(employee.value, positionHistory.value, mexicoCityTodayIso()).upcoming
+    : null,
+)
 
 // ── Additional CASL guards (WU-07) ────────────────────────────────────────────
 const canCreateSalary = computed(() => authStore.userCan('create', 'EmployeeSalary'))
@@ -347,6 +361,7 @@ function goBack(): void {
             <LaboralPanel
               v-else-if="activeTab === 'laboral'"
               :employee="employee"
+              :upcoming-position="upcomingPosition"
               :manager-display="managerDisplay"
               :manager-id="employee.managerId"
             />

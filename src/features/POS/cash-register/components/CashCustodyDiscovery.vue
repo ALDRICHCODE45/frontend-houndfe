@@ -140,9 +140,13 @@ function fieldIdFor(item: CashCustodyItem, field: ReceiptError['field']): string
   return field === 'amount' ? amountId(item) : notesId(item)
 }
 
-/** «Recibir $X» names what will be recorded: the typed amount, else the declared one. */
+/**
+ * «Recibir $X» names what will be recorded: the typed amount. Before typing it
+ * is just «Recibir», since the amount still has to be counted (CAJA-14).
+ */
 function receiveLabel(item: CashCustodyItem): string {
-  return `Recibir ${formatCentsMXN(typedCents(item) ?? item.declaredCents)}`
+  const cents = typedCents(item)
+  return cents === null ? 'Recibir' : `Recibir ${formatCentsMXN(cents)}`
 }
 
 function setReceiptError(item: CashCustodyItem, error: ReceiptError | null) {
@@ -166,7 +170,11 @@ watch(
     const item = wasPending.find((entry) => entry.id === wasReceiving)
     if (!item) return
     const cents = typedCents(item) ?? item.declaredCents
-    status.value = `Recibiste ${formatCentsMXN(cents)}: ${kindTitle(item.kind).toLowerCase()}.`
+    // CAJA-14: a visible confirmation that says from whom and from which register.
+    const sender = item.senderDisplayName?.trim()
+    const register = item.sourceRegisterName?.trim()
+    const origin = sender ? ` de ${sender}${register ? ` (${register})` : ''}` : register ? ` de ${register}` : ''
+    status.value = `Recibiste ${formatCentsMXN(cents)}${origin}: ${kindTitle(item.kind).toLowerCase()}.`
   },
 )
 
@@ -208,7 +216,12 @@ function submitReceive(item: CashCustodyItem) {
       <h2 class="cash-list-title" :class="{ 'sr-only': !showHeading }">Mi custodia pendiente</h2>
     </header>
 
-    <p class="sr-only" role="status" aria-live="polite" data-testid="cash-custody-status">{{ status }}</p>
+    <p
+      role="status"
+      aria-live="polite"
+      :class="status ? 'cash-callout cash-callout--ok' : 'sr-only'"
+      data-testid="cash-custody-status"
+    >{{ status }}</p>
 
     <EmptyState
       v-if="!allowed"

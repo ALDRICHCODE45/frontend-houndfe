@@ -14,6 +14,11 @@ const props = defineProps<{
   loadingMessage: string
   emptyMessage: string
   errorMessage: string
+  /**
+   * AUTH-RRHH-12: which dates the list covers when it does not follow the
+   * chosen period (shown under the title).
+   */
+  scope?: string
   /** Optional «Ver todos» link to the module's full list. */
   linkTo?: string
   linkLabel?: string
@@ -54,9 +59,12 @@ const isBusy = computed(() => props.isInitialLoading || props.isRefetching)
       >
         <UIcon :name="icon" class="size-[18px]" />
       </span>
-      <h2 :id="headingId">
-        {{ title }}
-      </h2>
+      <div class="dashboard-operation-title min-w-0">
+        <h2 :id="headingId">
+          {{ title }}
+        </h2>
+        <p v-if="scope" class="dashboard-operation-scope" data-testid="dashboard-operational-scope">{{ scope }}</p>
+      </div>
       <RouterLink
         v-if="linkTo && linkLabel"
         :to="linkTo"

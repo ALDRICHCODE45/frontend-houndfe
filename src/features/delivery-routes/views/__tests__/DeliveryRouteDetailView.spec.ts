@@ -181,6 +181,7 @@ vi.mock('../../components/EligibleSalesPicker.vue', () => ({
       placeholder: { type: String, default: '' },
       error: { type: String, default: '' },
       source: { type: String, default: '' },
+      contextRouteId: { type: String, default: '' },
     },
     emits: ['update:selected'],
     setup(props, { emit }) {
@@ -189,6 +190,7 @@ vi.mock('../../components/EligibleSalesPicker.vue', () => ({
         h('div', {
           'data-testid': 'detail-eligible-sales-picker-stub',
           'data-source': props.source,
+          'data-context-route-id': props.contextRouteId,
         }, [
           h('button', {
             type: 'button',
@@ -267,10 +269,33 @@ vi.mock('../../components/cockpit/DriverRouteCockpit.vue', () => ({
         h('button', { type: 'button', 'data-testid': 'cockpit-stub-emit-check-in', onClick: () => emit('request-check-in', 's1') }, 'check-in'),
         h('button', { type: 'button', 'data-testid': 'cockpit-stub-emit-back', onClick: () => emit('back') }, 'back'),
         h('button', { type: 'button', 'data-testid': 'cockpit-stub-emit-refresh', onClick: () => emit('refresh') }, 'refresh'),
+        h('button', { type: 'button', 'data-testid': 'cockpit-stub-emit-collect', onClick: () => emit('request-collect', 's1') }, 'collect'),
+        h('button', { type: 'button', 'data-testid': 'cockpit-stub-emit-skip', onClick: () => emit('request-skip', 's2') }, 'skip'),
       ])
     },
   }),
 }))
+
+// ─── Stub the driver stop sheets (handoff 48: «Cobrar» / «No entregada») ──────
+const stopSheets: { collect: { open: boolean; routeId: string; stopId: string | null }; skip: { open: boolean; routeId: string; stopId: string | null } } = {
+  collect: { open: false, routeId: '', stopId: null },
+  skip: { open: false, routeId: '', stopId: null },
+}
+function sheetStub(name: string, slot: 'collect' | 'skip') {
+  return defineComponent({
+    name,
+    props: { open: { type: Boolean, default: false }, routeId: { type: String, default: '' }, stop: { type: Object, default: null } },
+    emits: ['update:open', 'collected', 'skipped'],
+    setup(props) {
+      return () => {
+        stopSheets[slot] = { open: props.open, routeId: props.routeId, stopId: (props.stop as { id?: string } | null)?.id ?? null }
+        return h('div', { 'data-testid': `${slot}-sheet-stub`, 'data-open': String(props.open) })
+      }
+    },
+  })
+}
+vi.mock('../../components/CollectStopPaymentSheet.vue', () => ({ default: sheetStub('CollectStopPaymentSheet', 'collect') }))
+vi.mock('../../components/SkipStopModal.vue', () => ({ default: sheetStub('SkipStopModal', 'skip') }))
 
 // ─── Stub DeliveryRouteTimeline — renders a stable testid per row ─────────
 vi.mock('../../components/DeliveryRouteTimeline.vue', () => ({
@@ -358,10 +383,13 @@ vi.mock('vue-router', () => ({
 // ─── Mock `useAuthStore` — only `currentTenantId` is needed for nothing in the
 // view body itself (mutations own the tenant id), but view-level tests
 // sometimes reach it via the composables it consumes. Keep it simple.
+// ENVIOS-01: the signed-in user is the driver `d1` of `makeDraftRoute` unless a spec says otherwise.
+const authUser = vi.hoisted(() => ({ current: { id: 'd1' } as { id: string } | null, grants: [] as string[] }))
 vi.mock('@/features/auth/stores/useAuthStore', () => ({
   useAuthStore: () => ({
     currentTenantId: 'tenant-1',
-    userCan: () => false,
+    userCan: (action: string, subject: string) => authUser.grants.includes(`${action}:${subject}`),
+    get user() { return authUser.current },
   }),
 }))
 
@@ -429,7 +457,9 @@ type RoleFlagOverrides = Partial<
 function resetRoleFlags(overrides: RoleFlagOverrides = {}) {
   roleMock.isManager.value = overrides.isManager?.value ?? false
   roleMock.isDriver.value = overrides.isDriver?.value ?? false
-  roleMock.canCreate.value = overrides.canCreate?.value ?? false
+  // isManager = canCreate || canDelete; the manager fixtures are route managers (create:DeliveryRoute)
+  // unless a spec says otherwise (handoff 48 §1: management needs create).
+  roleMock.canCreate.value = overrides.canCreate?.value ?? (overrides.isManager?.value ?? false)
   roleMock.canDelete.value = overrides.canDelete?.value ?? false
   roleMock.canUpdate.value = overrides.canUpdate?.value ?? false
   roleMock.canRead.value = overrides.canRead?.value ?? true
@@ -492,6 +522,8 @@ beforeEach(() => {
   lastReorderProps = {}
   resetCockpit()
   checkInPendingRef.value = false
+  authUser.current = { id: 'd1' }
+  authUser.grants = []
   // Default: manager with all perms — individual specs override.
   resetRoleFlags({
     isManager: { value: true },
@@ -709,7 +741,8 @@ describe('DeliveryRouteDetailView — manager branch wiring (design §4.1, §6.4
 
   it('clicking the append button with a selected sale calls useAppendDeliveryRouteStop (REQ-DRM-008)', async () => {
     resetRoleFlags({ isManager: { value: true }, canUpdate: { value: true } })
-    resetDetailState({ data: makeDraftRoute() })
+    // No stops yet: sale-1 is not already on this route (ENVIOS-14 guard).
+    resetDetailState({ data: makeDraftRoute({ stopsLength: 0 }) })
     const wrapper = mountView()
     await flushPromises()
     // The picker is stubbed; the section testid is exposed by the view.
@@ -885,10 +918,7 @@ describe('DeliveryRouteDetailView — 404 ENTITY_NOT_FOUND / driver 403 → full
     expect(wrapper.find('[data-testid="detail-driver-placeholder"]').exists()).toBe(false)
   })
 
-  it('manager 403 (authorization denial) renders the generic error block, NOT not-found', async () => {
-    // TRIANGULATE — 403 → not-found is a DRIVER-only presence-leak mapping. A
-    // manager receiving a 403 (authorization denial on an existing route) must
-    // see the generic error block, not the full-page "Ruta no encontrada".
+  it('manager 403 now renders the not-found state too (handoff 48 §1: a 403 on the detail is «no es tuya / no encontrada» for any role)', async () => {
     resetRoleFlags({ isManager: { value: true }, isDriver: { value: false } })
     resetDetailState({
       isError: true,
@@ -897,8 +927,8 @@ describe('DeliveryRouteDetailView — 404 ENTITY_NOT_FOUND / driver 403 → full
     })
     const wrapper = mountView()
     await flushPromises()
-    expect(wrapper.find('[data-testid="detail-error-block"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="detail-not-found"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="detail-not-found"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="detail-error-block"]').exists()).toBe(false)
   })
 })
 
@@ -1630,5 +1660,159 @@ describe('DeliveryRouteDetailView — mobile detail header and progress (review 
     expect(bar.get('.delivery-routes-progress-fill').attributes('style')).toContain('width: 0%')
     const source = readFileSync('src/features/delivery-routes/views/DeliveryRouteDetailView.vue', 'utf8')
     expect(/\.route-progress-track\s*\{[^}]*var\(--hf-border\)/.test(source)).toBe(true)
+  })
+})
+
+// Audit ENVIOS-01 (Crítico, backend-enforced): the driver view must never open or act on a route
+// assigned to someone else, even when the server still answers 200 for it.
+describe('DeliveryRouteDetailView — driver only opens their own routes (ENVIOS-01)', () => {
+  it('a route assigned to another driver lands in «Ruta no encontrada», never the cockpit', async () => {
+    authUser.current = { id: 'someone-else' }
+    const wrapper = await mountDriver({ data: makeDraftRoute() }, { canUpdate: { value: true } })
+    expect(wrapper.find('[data-testid="detail-not-found"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="driver-route-cockpit-stub"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Cliente 1')
+    expect(checkInMutateMock).not.toHaveBeenCalled()
+  })
+
+  it('a route without a driver is not the signed-in driver\'s either', async () => {
+    const wrapper = await mountDriver({ data: { ...makeDraftRoute(), driver: null } })
+    expect(wrapper.find('[data-testid="detail-not-found"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="driver-route-cockpit-stub"]').exists()).toBe(false)
+  })
+
+  it('without a signed-in user the cockpit stays closed', async () => {
+    authUser.current = null
+    const wrapper = await mountDriver()
+    expect(wrapper.find('[data-testid="driver-route-cockpit-stub"]').exists()).toBe(false)
+  })
+
+  it('the assigned driver still gets the cockpit', async () => {
+    const wrapper = await mountDriver()
+    expect(wrapper.find('[data-testid="driver-route-cockpit-stub"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="detail-not-found"]').exists()).toBe(false)
+  })
+
+  it('a manager still opens a route of any driver', async () => {
+    authUser.current = { id: 'manager-1' }
+    resetDetailState({ data: makeDraftRoute() })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="detail-manager-workspace"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="detail-not-found"]').exists()).toBe(false)
+  })
+})
+
+// Audit ENVIOS-25: a malformed id (`/pos/rutas-de-entrega/0`) answers 400; it is a missing route, not a load error.
+describe('DeliveryRouteDetailView — malformed id (ENVIOS-25)', () => {
+  it('a 400 on the detail fetch shows «Ruta no encontrada», not «No se pudo cargar»', async () => {
+    resetDetailState({ isError: true, data: undefined, error: { response: { status: 400, data: { message: 'Validation failed (uuid is expected)' } } } })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="detail-not-found"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="detail-error-block"]').exists()).toBe(false)
+  })
+})
+
+// Audit ENVIOS-14: «Agregar parada» listed carrier orders and sales already on this route, and the
+// errors blamed «otra ruta activa» or a generic «no es elegible».
+describe('DeliveryRouteDetailView — «Agregar parada» lists only what can be added (ENVIOS-14)', () => {
+  it('with create:DeliveryRoute + read:Sale the picker uses the eligible-sales endpoint in the context of this route', async () => {
+    authUser.grants = ['read:Sale']
+    resetRoleFlags({ isManager: { value: true }, canCreate: { value: true }, canUpdate: { value: true } })
+    resetDetailState({ data: makeDraftRoute() })
+    const wrapper = mountView()
+    await flushPromises()
+    const picker = wrapper.get('[data-testid="detail-append-section"] [data-source]')
+    expect(picker.attributes('data-source')).toBe('create')
+    expect(picker.attributes('data-context-route-id')).toBe('route-42')
+  })
+
+  it('without read:Sale it keeps the legacy list', async () => {
+    resetRoleFlags({ isManager: { value: true }, canCreate: { value: true }, canUpdate: { value: true } })
+    resetDetailState({ data: makeDraftRoute() })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="detail-append-section"] [data-source]').attributes('data-source')).toBe('append')
+  })
+
+  it('a sale that is already a stop of this route is not sent and says so', async () => {
+    resetRoleFlags({ isManager: { value: true }, canUpdate: { value: true } })
+    resetDetailState({ data: makeDraftRoute() })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.find('[data-testid="detail-eligible-pick-sale-sale-1"]').trigger('click')
+    await nextTick()
+    await wrapper.find('[data-testid="detail-append-button"]').trigger('click')
+    await flushPromises()
+    expect(appendMutateMock).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="detail-append-error"]').text()).toContain('ya es una parada de esta ruta')
+  })
+})
+
+// ─── Handoff 48 ───────────────────────────────────────────────────────────────
+describe('DeliveryRouteDetailView — handoff 48 (ENVIOS-01, D24, D25, route management)', () => {
+  const activeRoute = () => ({ ...makeDraftRoute(), status: 'ACTIVE' })
+  beforeEach(() => {
+    stopSheets.collect = { open: false, routeId: '', stopId: null }
+    stopSheets.skip = { open: false, routeId: '', stopId: null }
+  })
+
+  it('ENVIOS-01: a 403 on the detail is «Ruta no encontrada» for any role (no toast)', async () => {
+    resetRoleFlags({ isManager: { value: true }, canCreate: { value: true } })
+    resetDetailState({ isError: true, error: { response: { status: 403, data: { code: 'INSUFFICIENT_PERMISSIONS' } } } })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="detail-not-found"]').exists()).toBe(true)
+    expect(toastCalls).toHaveLength(0)
+  })
+
+  it('D24: the cockpit «Cobrar» request opens the collect sheet for that stop of this route', async () => {
+    const wrapper = await mountDriver({ data: activeRoute() }, { canUpdate: { value: true } })
+    expect(stopSheets.collect.open).toBe(false)
+    await wrapper.get('[data-testid="cockpit-stub-emit-collect"]').trigger('click')
+    await flushPromises()
+    expect(stopSheets.collect).toEqual({ open: true, routeId: 'route-42', stopId: 's1' })
+  })
+
+  it('D25: the cockpit «No entregada» request opens the skip dialog for that stop', async () => {
+    const wrapper = await mountDriver({ data: activeRoute() }, { canUpdate: { value: true } })
+    await wrapper.get('[data-testid="cockpit-stub-emit-skip"]').trigger('click')
+    await flushPromises()
+    expect(stopSheets.skip).toEqual({ open: true, routeId: 'route-42', stopId: 's2' })
+  })
+
+  it('ENVIOS-01 guard: a route of another driver opens neither sheet', async () => {
+    authUser.current = { id: 'someone-else' }
+    try {
+      const wrapper = await mountDriver({ data: activeRoute() }, { canUpdate: { value: true } })
+      expect(wrapper.find('[data-testid="cockpit-stub-emit-collect"]').exists()).toBe(false)
+      expect(stopSheets.collect.open).toBe(false)
+    } finally {
+      authUser.current = { id: 'd1' }
+    }
+  })
+
+  it('route management needs create:DeliveryRoute: without it no «Iniciar ruta», no menu, no append, no reorder, no «Mover»', async () => {
+    // A delete-only manager (no create) still lands on the manager branch.
+    resetRoleFlags({ isManager: { value: true }, canCreate: { value: false }, canUpdate: { value: true }, canDelete: { value: true } })
+    resetDetailState({ data: makeDraftRoute() })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="detail-start-button"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="detail-actions-toolbar"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="detail-append-section"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="detail-reorder-panel-stub"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="detail-stop-move-s1"]').exists()).toBe(false)
+  })
+
+  it('with create:DeliveryRoute the management actions come back', async () => {
+    resetRoleFlags({ isManager: { value: true }, canCreate: { value: true }, canUpdate: { value: true }, canDelete: { value: true } })
+    resetDetailState({ data: makeDraftRoute() })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="detail-start-button"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="detail-append-section"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="detail-reorder-panel-stub"]').exists()).toBe(true)
   })
 })

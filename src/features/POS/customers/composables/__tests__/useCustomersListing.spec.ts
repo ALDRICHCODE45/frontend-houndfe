@@ -94,6 +94,18 @@ describe('buildCustomersListingParams', () => {
     })
   })
 
+  // Audit CLIENTES-05 / handoff 49 §3: the server matches a pasted phone («+52 55 1234 9901», «(55)
+  // 1234-9901», «1234 9901»), accents and case itself, so the term goes as typed (trimmed): one
+  // normalization only, the server's — a foreign code is never cut by guessing 10 digits here.
+  it('sends the search as typed, trimmed (the server normalizes phones and accents)', () => {
+    const search = (globalFilter: string) =>
+      buildCustomersListingParams({ ...base, globalFilter }, {}, { canReadSales: true }).search
+    expect(search(' +52 55 1234 9901 ')).toBe('+52 55 1234 9901')
+    expect(search('(55) 1234-9901')).toBe('(55) 1234-9901')
+    expect(search('+593 99 123 4567')).toBe('+593 99 123 4567')
+    expect(search('Hector Dominguez')).toBe('Hector Dominguez')
+  })
+
   it('omits a blank search and caps the page size at the backend maximum (100)', () => {
     const params = buildCustomersListingParams({ ...base, pageSize: 500, globalFilter: '   ' }, {}, { canReadSales: true })
     expect(params).toEqual({ page: 1, limit: 100, sortBy: 'name', sortOrder: 'asc' })

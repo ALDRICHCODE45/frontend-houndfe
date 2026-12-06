@@ -9,6 +9,8 @@ export interface RoleTableRow {
   description: string | null
   isSystem: boolean
   permissionCount: number
+  /** `action:Subject` codes of the role (handoff 51 §4e rank checks); absent when unknown. */
+  permissionCodes?: string[]
   userCount: number
   createdAt: string
   updatedAt: string

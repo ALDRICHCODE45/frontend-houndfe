@@ -13,6 +13,7 @@ import { browserRouterErrorDeps, handleRouterError } from '@/app/router/chunkErr
 import { ability } from '@/features/auth/authorization/ability'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { onSessionExpired } from '@/features/auth/services/session-events'
+import { handleSessionExpired } from '@/app/composables/useSessionExpiry'
 import App from './App.vue'
 
 // ── Coco dark-first default ───────────────────────────────────────────────────
@@ -24,12 +25,13 @@ if (!stored) {
 }
 
 // A stale preload (deploy replaced the hashed chunks) reloads the current page once instead of
-// leaving the app half-broken; the same loop guard as router.onError applies.
+// leaving the app half-broken; the same loop guard as router.onError applies. Only the path is
+// passed: the query may still hold a secret such as the reset link token (verifier L10).
 window.addEventListener('vite:preloadError', (event) => {
   event.preventDefault()
   handleRouterError(
     event.payload instanceof Error ? event.payload : new Error('Unable to preload CSS or module'),
-    window.location.pathname + window.location.search,
+    window.location.pathname,
     browserRouterErrorDeps(),
   )
 })
@@ -77,21 +79,8 @@ if (isRealtimeEnabled()) {
   })
 }
 
-onSessionExpired(() => {
-  const currentRoute = router.currentRoute.value
-  const isOnLogin = currentRoute.path === '/login'
-  const isOnPublicCatalog =
-    currentRoute.name === 'public-catalog' || currentRoute.name === 'public-catalog-product'
-  const redirectTarget = isOnLogin ? undefined : currentRoute.fullPath
-
-  authStore.clearSession()
-
-  if (!isOnLogin && !isOnPublicCatalog) {
-    void router.replace(
-      redirectTarget ? { path: '/login', query: { redirect: redirectTarget } } : { path: '/login' },
-    )
-  }
-})
+// AUTH-RRHH-16/-22: plain /login with the reason; logout echoes never claim an expiry.
+onSessionExpired(() => handleSessionExpired({ router, authStore }))
 
 void router.isReady().then(() => {
   app.mount('#app')

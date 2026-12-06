@@ -2,7 +2,7 @@ import type { EditorialDefinition } from '../interfaces/editorial-contract-defin
 import type { EditorialFamily } from '../interfaces/editorial-contract-vocabulary.types'
 import type { EditorialAssignmentEditingRow } from './editorial-contract-document-editing'
 import type { EditorialFactsEditingState } from './editorial-contract-facts-editing'
-import { buildEditorialAttributeTable, isEditorialRowComplete, type EditorialAttributeTable, type EditorialTableCell,
+import { buildEditorialAttributeTable, isEditorialRowMissing, type EditorialAttributeTable, type EditorialTableCell,
   type EditorialTableRow, type EditorialTableSubject } from './editorial-attribute-table'
 
 /** One card of the family's data: a vocabulary section, or a fallback for data with none. */
@@ -13,7 +13,7 @@ export type EditorialContentSection = {
   code: string | null
   label: string
   rows: EditorialTableRow[]
-  /** Fields still to answer, across every presentation (the table's row-completeness rule). */
+  /** Fields still to answer, across every presentation; an optional datum never counts (PRODUCTOS-05). */
   missing: number
   /** Some field of the section is answered per presentation. */
   perPresentation: boolean
@@ -49,7 +49,7 @@ export function buildEditorialContentSections(input: {
     .sort((left, right) => order(left.row) - order(right.row) || left.index - right.index).map(entry => entry.row)
   const make = (code: string | null, label: string, rows: EditorialTableRow[], fallback = ''): EditorialContentSection => ({
     id: domId(code, fallback), code, label, rows,
-    missing: rows.filter(row => !isEditorialRowComplete(row)).length,
+    missing: rows.filter(isEditorialRowMissing).length,
     perPresentation: rows.some(row => row.owner === 'sellable'),
   })
   const sections: EditorialContentSection[] = []

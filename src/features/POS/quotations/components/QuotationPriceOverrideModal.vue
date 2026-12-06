@@ -48,6 +48,18 @@ const canSubmit = computed(
     (customPriceCents.value ?? 0) >= 1,
 )
 
+/**
+ * D17 / COT-07 (handoff 56 §9): lowering a price beyond the sucursal limit
+ * answers APPROVAL_REQUIRED; the parent then opens the manager PIN step.
+ * The seller is told before applying.
+ */
+const isLowerPrice = computed(
+  () =>
+    Number.isInteger(customPriceCents.value) &&
+    (customPriceCents.value ?? 0) >= 1 &&
+    (customPriceCents.value ?? 0) < props.item.unitPriceCents,
+)
+
 async function submit(): Promise<void> {
   validationError.value = null
   apiError.value = null
@@ -115,6 +127,15 @@ watch(
             @keydown.enter.prevent="submit"
           />
         </UFormField>
+
+        <p
+          v-if="isLowerPrice && !customPriceError"
+          class="text-sm text-muted"
+          data-testid="price-override-approval-note"
+        >
+          Si la baja supera el límite de la sucursal, se pedirá la autorización de un gerente con
+          PIN antes de aplicarla.
+        </p>
 
         <UAlert
           v-if="validationError"

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * RequestDetailHeader — breadcrumb back to the inbox, folio, type, status and the bot summary as
+ * RequestDetailHeader — back link to the inbox (the top bar is the only breadcrumb), folio, type, status and the bot summary as
  * the page title (the backend has no short title: folio + type + summary). The summary is bot
  * text: rendered as text, never as HTML.
  */
@@ -24,13 +24,6 @@ const windowTag = computed(() => windowClosingTag(props.request.whatsappWindowCl
 
 <template>
   <header class="rd-header">
-    <nav class="rd-crumbs" aria-label="Ruta">
-      <span>Chatbot</span>
-      <span aria-hidden="true">/</span>
-      <RouterLink data-testid="breadcrumb-inbox" :to="inbox">Solicitudes</RouterLink>
-      <span aria-hidden="true">/</span>
-      <span aria-current="page">{{ request.folio }}</span>
-    </nav>
     <div class="rd-header__row">
       <RouterLink
         data-testid="back-to-inbox"

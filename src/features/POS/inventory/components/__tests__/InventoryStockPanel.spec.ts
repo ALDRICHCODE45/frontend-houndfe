@@ -221,16 +221,17 @@ describe('stock panel — data', () => {
     expect(wrapper.find('[data-testid="stock-sellable"]').exists()).toBe(false)
   })
 
-  it('names the one row of a plain product «Existencias» under «Producto», in the kardex too', async () => {
+  // PRODUCTOS-10: the «Producto» column reads the product's name, not the word «Existencias».
+  it('names the one row of a plain product with its name under «Producto»', async () => {
     vi.mocked(inventoryApi.getStock).mockResolvedValue(snapshot({ lots: [] }))
     const wrapper = setup()
     await flushPromises()
-    expect(rows(wrapper).map(row => row.get('[data-testid="stock-label"]').text())).toEqual(['Existencias'])
+    expect(rows(wrapper).map(row => row.get('[data-testid="stock-label"]').text())).toEqual(['Croquetas Adulto 15 kg'])
     expect(caption(wrapper)).toBe('Existencias del producto')
     expect(stockTable(wrapper).findAll('thead th')[0]!.text()).toBe('Producto')
     expect(stockTable(wrapper).findAll('thead th').map(th => th.text())).not.toContain('Vence')
     expect(wrapper.text()).not.toContain('Sin lote')
-    expect(wrapper.find('[data-testid="stock-adjust"][aria-label="Ajustar stock de Existencias"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="stock-adjust"][aria-label="Ajustar stock de Croquetas Adulto 15 kg"]').exists()).toBe(true)
   })
 
   it('lists the variants of a product with variants and no untracked row', async () => {

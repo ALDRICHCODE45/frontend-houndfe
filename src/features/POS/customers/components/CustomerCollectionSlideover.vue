@@ -34,7 +34,7 @@ import {
   validateEntry,
 } from '@/features/POS/sales/utils/paymentEntries.utils'
 import {
-  buildMergedMethodOptions,
+  buildCatalogMethodOptions,
   findEntryIndex,
   getMethodCount,
   paymentEntryKey,
@@ -92,7 +92,7 @@ const closeConfirmOpen = ref(false)
 
 const { data: projection, refetch: refetchMethods } = useSalePaymentMethods()
 const methodOptions = computed<PaymentMethodTile[]>(() =>
-  buildMergedMethodOptions(projection.value ?? []),
+  buildCatalogMethodOptions(projection.value ?? []),
 )
 
 const cashSaleSession = useCashSaleSession()
@@ -244,21 +244,41 @@ watch(
   (code) => {
     if (!code) return
     if (code.startsWith('CASH_')) void cashSaleSession.refetch()
-    if (CATALOG_CODES.has(code)) {
-      const removed = entries.value.filter((entry) => entry.paymentMethodId !== undefined)
-      if (removed.length > 0) {
-        const names = removed
-          .map((entry) => `«${resolveEntryDisplay(entry, methodOptions.value).label}»`)
-          .join(', ')
-        const reason = code === 'INACTIVE_PAYMENT_METHOD' ? 'está desactivado' : 'ya no existe'
-        // Its own notice: the tender change below clears the apply/preview error at once.
-        catalogNotice.value = `${names} ${reason} y se quitó de los pagos. Elige otro método.`
-      }
-      void refetchMethods()
-      entries.value = entries.value.filter((entry) => entry.paymentMethodId === undefined)
-    }
+    if (CATALOG_CODES.has(code)) void dropUnavailableCatalogTenders(code)
   },
 )
+
+/**
+ * D11: every tile is a catalog row now (cash included), so after PAYMENT_METHOD_NOT_FOUND /
+ * INACTIVE_PAYMENT_METHOD only the tenders whose row left the refreshed catalog are dropped (and
+ * named); a still-active «Efectivo» stays. When the catalog cannot be re-read, every catalog tender
+ * is dropped, as before.
+ */
+async function dropUnavailableCatalogTenders(code: string): Promise<void> {
+  const labelById = new Map(
+    entries.value
+      .filter((entry) => entry.paymentMethodId !== undefined)
+      .map((entry) => [entry.paymentMethodId, resolveEntryDisplay(entry, methodOptions.value).label]),
+  )
+  let activeIds: ReadonlySet<string> | null = null
+  try {
+    const rows = (await refetchMethods())?.data
+    if (Array.isArray(rows)) activeIds = new Set(rows.map((row) => row.id))
+  } catch {
+    activeIds = null
+  }
+  const isGone = (entry: PaymentEntry) =>
+    entry.paymentMethodId !== undefined && (activeIds === null || !activeIds.has(entry.paymentMethodId))
+  const removed = entries.value.filter(isGone)
+  if (removed.length === 0) return
+  const names = removed
+    .map((entry) => `«${labelById.get(entry.paymentMethodId) ?? resolveEntryDisplay(entry, methodOptions.value).label}»`)
+    .join(', ')
+  const reason = code === 'INACTIVE_PAYMENT_METHOD' ? 'está desactivado' : 'ya no existe'
+  // Its own notice: the tender change below clears the apply/preview error at once.
+  catalogNotice.value = `${names} ${reason} y se quitó de los pagos. Elige otro método.`
+  entries.value = entries.value.filter((entry) => !isGone(entry))
+}
 
 function handleMethodToggle(tile: PaymentMethodTile) {
   if (inputsDisabled.value) return
@@ -692,6 +712,14 @@ function closeAnyway() {
                 Ir a Caja
               </UButton>
             </div>
+            <!-- CLIENTES-13: one open till is used as is; say which one. -->
+            <p
+              v-else-if="openCashSessions.length === 1"
+              data-testid="collection-session-current"
+              class="text-sm"
+            >
+              {{ registerNames[openCashSessions[0]!.registerId] || 'Tu caja abierta' }} · aquí entra el cobro.
+            </p>
             <template v-else-if="needsCashSessionPick">
               <CashSaleSessionPicker
                 :sessions="openCashSessions"

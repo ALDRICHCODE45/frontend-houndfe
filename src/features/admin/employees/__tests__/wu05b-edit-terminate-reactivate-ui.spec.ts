@@ -132,10 +132,10 @@ describe('buildEditEmployeeFormState — pre-fills form from Employee (WU-05B.1)
     expect(state.managerId).toBe('')
   })
 
-  it('does NOT include hireDate in the state (not editable)', () => {
-    const emp = makeEmployee({ hireDate: '2026-01-15' })
+  it('pre-fills the hire date as a calendar day (AUTH-RRHH-01)', () => {
+    const emp = makeEmployee({ hireDate: '2026-01-15T00:00:00.000Z' })
     const state = buildEditEmployeeFormState(emp)
-    expect('hireDate' in state).toBe(false)
+    expect(state.hireDate).toBe('2026-01-15')
   })
 
   it('returns a fresh object on each call (not a shared reference)', () => {
@@ -156,6 +156,7 @@ describe('editFormStateToDto — maps edit state to UpdateEmployeeDto (WU-05B.2)
     employeeNumber: 'EMP-001',
     firstName: 'Juan',
     lastName: 'García',
+    hireDate: '2026-01-15',
     email: 'juan@empresa.com',
     phone: '',
     dateOfBirth: '',
@@ -308,9 +309,9 @@ describe('editFormStateToDto — maps edit state to UpdateEmployeeDto (WU-05B.2)
     expect(dto.annualVacationDays).toBe(15)
   })
 
-  it('does NOT include hireDate in the dto (not patchable)', () => {
+  it('includes the hire date (patchable since handoff 55)', () => {
     const dto = editFormStateToDto(BASE_STATE)
-    expect('hireDate' in dto).toBe(false)
+    expect(dto.hireDate).toBe('2026-01-15')
   })
 
   it('does NOT include tenantId in the dto', () => {

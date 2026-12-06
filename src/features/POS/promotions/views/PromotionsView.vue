@@ -50,7 +50,7 @@ const queryClient = useQueryClient()
 const toast = useToast()
 const authStore = useAuthStore()
 const tenantId = computed(() => authStore.currentTenantId)
-const { columns, getStatusConfig, getTypeConfig, getMethodConfig, formatDate } =
+const { columns, getStatusConfig, getTypeConfig, getMethodConfig, formatWindow } =
   usePromotionColumns()
 const WHATSAPP_LABEL = 'WhatsApp'
 
@@ -101,7 +101,7 @@ const TYPE_OPTIONS = [
   { label: 'Descuento en productos', value: PROMOTION_TYPE.PRODUCT_DISCOUNT },
   { label: 'Descuento en pedido', value: PROMOTION_TYPE.ORDER_DISCOUNT },
   { label: '2x1, 3x2 o similares', value: PROMOTION_TYPE.BUY_X_GET_Y },
-  { label: 'Avanzada', value: PROMOTION_TYPE.ADVANCED },
+  { label: 'Promoción avanzada', value: PROMOTION_TYPE.ADVANCED },
 ]
 
 const STATUS_OPTIONS = [
@@ -466,9 +466,14 @@ function handleEnd(promotion: PromotionResponse) {
 }
 
 function handleDelete(promotion: PromotionResponse) {
-  openConfirm(`¿Quieres eliminar la promoción "${promotion.title}"?`, 'Eliminar', 'error', () => {
-    void deleteMutation.mutateAsync(promotion.id)
-  })
+  openConfirm(
+    `¿Quieres eliminar la promoción "${promotion.title}"? Esta acción no se puede deshacer.`,
+    'Eliminar',
+    'error',
+    () => {
+      void deleteMutation.mutateAsync(promotion.id)
+    },
+  )
 }
 
 /** ⋮ menu: Editar first, Finalizar… next, destructive Eliminar… last. */
@@ -762,7 +767,7 @@ defineExpose({
           </template>
 
           <template #startDate-header="{ column }">
-            <SortableHeader :column="column" label="Inicio" />
+            <SortableHeader :column="column" label="Vigencia" />
           </template>
 
           <template #actions-header><span class="sr-only">Acciones</span></template>
@@ -810,7 +815,7 @@ defineExpose({
           </template>
 
           <template #startDate-cell="{ row }">
-            <span class="promotion-when">{{ formatDate(row.original.startDate) }}</span>
+            <span class="promotion-when">{{ formatWindow(row.original.startDate, row.original.endDate) }}</span>
           </template>
 
           <template #createdAt-cell="{ row }">
@@ -865,7 +870,7 @@ defineExpose({
               </div>
               <div class="promotion-card-footer">
                 <span>{{ getMethodConfig(row.method).label }}</span>
-                <span>{{ formatDate(row.startDate) }}</span>
+                <span>{{ formatWindow(row.startDate, row.endDate) }}</span>
               </div>
             </article>
           </template>

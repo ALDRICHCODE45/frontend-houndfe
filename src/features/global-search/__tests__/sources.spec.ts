@@ -90,7 +90,7 @@ describe('buildActionEntries — permission gating (hidden, never disabled)', ()
 
   it('gates each action by its own tuples', () => {
     const cases: Array<[string, PermissionTuple[]]> = [
-      ['action:new-sale', [['read', 'Sale'], ['update', 'Sale']]],
+      ['action:new-sale', [['create', 'Sale']]],
       ['action:new-quotation', [['create', 'Quotation']]],
       ['action:open-cash', [['read', 'CashRegister'], ['create', 'CashSession']]],
       ['action:close-cash', [['read', 'CashRegister'], ['create', 'CashClosing']]],
@@ -106,12 +106,16 @@ describe('buildActionEntries — permission gating (hidden, never disabled)', ()
     }
   })
 
+  it('hides «Nueva venta» from a user who can read and edit sales but not create them', () => {
+    const ids = buildActionEntries(deps({ canAccess: canWith(['read', 'Sale'], ['update', 'Sale']) })).map((e) => e.id)
+    expect(ids).not.toContain('action:new-sale')
+  })
+
   it('never returns a disabled entry', () => {
     const all = buildActionEntries(
       deps({
         canAccess: canWith(
-          ['read', 'Sale'],
-          ['update', 'Sale'],
+          ['create', 'Sale'],
           ['create', 'Quotation'],
           ['read', 'CashRegister'],
           ['create', 'CashSession'],
@@ -126,7 +130,7 @@ describe('buildActionEntries — permission gating (hidden, never disabled)', ()
   it('runs the real routes', () => {
     const navigate = vi.fn()
     const entries = buildActionEntries(
-      deps({ navigate, canAccess: canWith(['create', 'Quotation'], ['create', 'Product'], ['read', 'Sale'], ['update', 'Sale']) }),
+      deps({ navigate, canAccess: canWith(['create', 'Quotation'], ['create', 'Product'], ['create', 'Sale']) }),
     )
     void entries.find((e) => e.id === 'action:new-quotation')!.run()
     void entries.find((e) => e.id === 'action:new-product')!.run()
@@ -138,7 +142,7 @@ describe('buildActionEntries — permission gating (hidden, never disabled)', ()
     const createSale = vi.fn()
     const navigate = vi.fn()
     const entry = buildActionEntries(
-      deps({ navigate, createSale, canAccess: canWith(['read', 'Sale'], ['update', 'Sale']) }),
+      deps({ navigate, createSale, canAccess: canWith(['create', 'Sale']) }),
     ).find((e) => e.id === 'action:new-sale')!
     void entry.run()
     expect(createSale).toHaveBeenCalled()

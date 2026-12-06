@@ -17,8 +17,9 @@
  *       * Append stop (DRAFT + update) — wired through `EligibleSalesPicker` +
  *         `useAppendDeliveryRouteStop` per REQ-DRM-008/013
  *     404 ENTITY_NOT_FOUND on detail fetch → full-page "Ruta no encontrada".
- *     Driver 403 → SAME full-page not-found state (no banner, no toast — no
- *     presence leak; design §7.2, §11).
+ *     403 (any role; ENVIOS-01) → SAME full-page not-found state (no banner, no
+ *     toast — no presence leak; design §7.2, §11).
+ *     Handoff 48 §1: every management affordance also needs create:DeliveryRoute.
  *   - Driver branch (`isDriver=true`, S11a): mounts `DriverRouteCockpit` with
  *     typed props `{ route, isFetching, canCheckIn=canUpdate, checkInPending }`
  *     and events back (list push) / refresh (single observer refetch; failure →
@@ -33,6 +34,7 @@
 import { computed, ref } from 'vue'
 import { useNow } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
+import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
@@ -52,6 +54,8 @@ import '../styles/delivery-routes-visual.css'
 import DetailPageFrame from '@/core/shared/components/DetailPageFrame.vue'
 import EligibleSalesPicker from '../components/EligibleSalesPicker.vue'
 import TransferDeliveryRouteStopModal from '../components/TransferDeliveryRouteStopModal.vue'
+import CollectStopPaymentSheet from '../components/CollectStopPaymentSheet.vue'
+import SkipStopModal from '../components/SkipStopModal.vue'
 import { extractDeliveryRouteErrorCode } from '../interfaces/errors'
 import { buildManagerRouteDetail } from '../utils/delivery-route-detail.utils'
 import { deliveryRouteRowActions } from '../utils/delivery-route-actions.utils'
@@ -72,7 +76,8 @@ const router = useRouter()
 const routeId = computed(() => String(route.params.id ?? ''))
 
 // Single discriminator call (REFACTOR target — S6a spec pin).
-const { isManager, isDriver, canUpdate, canDelete } = useDeliveryRouteRole()
+const { isManager, isDriver, canUpdate, canDelete, canCreate } = useDeliveryRouteRole()
+const authStore = useAuthStore()
 
 const {
   data: routeData,
@@ -104,9 +109,32 @@ async function handleRefresh(): Promise<void> {
 }
 
 async function handleCheckIn(stopId: string): Promise<void> {
+  if (isForeignDriverRoute.value) return
   try { await checkInStop({ id: routeId.value, stopId }) } catch { /* composable owns the error toast */ }
 }
 function handleBack(): void { void router.push('/pos/rutas-de-entrega') }
+
+// ─── Driver stop actions (handoff 48: D24 «Cobrar», D25 «No entregada») ───────
+// The cockpit asks once its drawer has closed; each sheet owns its mutation + inline errors and
+// the composables refresh the route, so the stop shows its new balance / SKIPPED state.
+const collectStopId = ref<string | null>(null)
+const skipStopId = ref<string | null>(null)
+const isCollectOpen = ref(false)
+const isSkipOpen = ref(false)
+const stopById = (id: string | null): DeliveryRouteStop | null =>
+  (id && routeData.value?.id === routeId.value ? routeData.value.stops.find((stop) => stop.id === id) : null) ?? null
+const collectStop = computed(() => stopById(collectStopId.value))
+const skipStop = computed(() => stopById(skipStopId.value))
+function handleRequestCollect(stopId: string): void {
+  if (isForeignDriverRoute.value || !canUpdate.value) return
+  collectStopId.value = stopId
+  isCollectOpen.value = true
+}
+function handleRequestSkip(stopId: string): void {
+  if (isForeignDriverRoute.value || !canUpdate.value) return
+  skipStopId.value = stopId
+  isSkipOpen.value = true
+}
 
 // ─── Not-found / forbidden detection ──────────────────────────────────────────
 // Type-only observer-error shape — keeps the HTTP client import out of the view.
@@ -122,12 +150,27 @@ const notFoundCode = computed<string | null>(() => {
   // A bare HTTP 404 (no domain code in the body) is a missing record too, never an error.
   const status = (error.value as DetailFetchError | null | undefined)?.response?.status
   if (status === 404) return 'ENTITY_NOT_FOUND'
-  // Driver 403 → same full-page not-found state (no presence leak; design §7.2,
-  // §11). Any OTHER error (5xx, network, unknown) falls through to the generic
-  // error block below — it is NOT a not-found state.
-  if (status === 403 && isDriver.value) return 'ENTITY_NOT_FOUND'
+  // 403 → same full-page not-found state (no presence leak; design §7.2, §11). Audit ENVIOS-01
+  // (handoff 48 §1): the backend now answers 403 for a route that is not the caller's, whatever
+  // the role. Any OTHER error (5xx, network, unknown) falls through to the generic error block.
+  if (status === 403) return 'ENTITY_NOT_FOUND'
+  // Audit ENVIOS-25: a malformed id (`/pos/rutas-de-entrega/0`) answers 400 — a missing route.
+  if (status === 400) return 'ENTITY_NOT_FOUND'
   return null
 })
+
+/**
+ * Audit ENVIOS-01 (Crítico): a driver only opens and acts on the routes assigned to them. The
+ * backend must enforce it (detail + check-in answer 403/404 for someone else's route); until it
+ * does, a loaded route whose driver is not the signed-in user renders the same «Ruta no
+ * encontrada» state as a driver 403 — no addresses, no «Marcar entregada».
+ */
+const isForeignDriverRoute = computed<boolean>(() => {
+  if (!isDriver.value || !routeData.value || routeData.value.id !== routeId.value) return false
+  const userId = authStore.user?.id
+  return !userId || routeData.value.driver?.id !== userId
+})
+const showNotFound = computed<boolean>(() => notFoundCode.value !== null || isForeignDriverRoute.value)
 
 // ─── Mutations (S4c + S5a + S5b + S7 verify remediation) ──────────────────────
 const { mutateAsync: updateRoute, isPending: updateIsPending } = useUpdateDeliveryRoute()
@@ -201,15 +244,32 @@ const appendSelectedSaleId = computed<string | null>(() =>
   appendSelectedSaleIds.value.length > 0 ? appendSelectedSaleIds.value[0]! : null,
 )
 
+/**
+ * Audit ENVIOS-14: the authoritative eligible-sales list (only own-route sales with an address,
+ * reserved ones marked, this route's stops flagged) needs read:Sale + create:DeliveryRoute; without
+ * them the legacy list stays.
+ */
+const appendSource = computed<'create' | 'append'>(() =>
+  canCreate.value && authStore.userCan('read', 'Sale') ? 'create' : 'append',
+)
+const appendError = ref<string | null>(null)
+
 function onAppendSalePicked(next: string[]): void {
   // Keep only the first selection — the append mutation accepts a single
   // saleId and would 422 on a multi-id payload.
   appendSelectedSaleIds.value = next.slice(0, 1)
+  appendError.value = null
 }
 
 async function onAppend(): Promise<void> {
   const saleId = appendSelectedSaleId.value
   if (!saleId) return
+  // ENVIOS-14: the backend answers «ya pertenece a otra ruta activa» for a sale of THIS route.
+  if (routeData.value?.stops.some((stop) => stop.saleId === saleId)) {
+    appendError.value = DELIVERY_ROUTE_COPY.eligibleSales.alreadyInThisRoute
+    return
+  }
+  appendError.value = null
   try {
     await appendStop({ id: routeId.value, payload: { saleId } })
     // Reset the selector on success so the user can immediately pick another
@@ -252,6 +312,7 @@ const currentRoute = computed(() => {
 const routeActions = computed(() =>
   currentRoute.value
     ? deliveryRouteRowActions(currentRoute.value, {
+        canCreate: canCreate.value,
         canUpdate: canUpdate.value,
         canDelete: canDelete.value,
       })
@@ -271,11 +332,14 @@ function runHeaderAction(key: string): void {
 // Append-stop is manager-only on DRAFT (any non-DRAFT rejects at the backend).
 // Surfaced as an explicit affordance (REQ-DRM-008/013): a single-sale selector
 // plus the "Agregar parada" button.
+// Handoff 48 §1 (D-4): adding, reordering and moving stops are route management — they need
+// create:DeliveryRoute (the route-manager permission) besides update, even on one's own route.
+const canManageRoute = computed<boolean>(() => canCreate.value && canUpdate.value)
 const canShowAppend = computed<boolean>(() => {
   const r = currentRoute.value
   if (!r) return false
   if (r.status !== 'DRAFT') return false
-  return canUpdate.value
+  return canManageRoute.value
 })
 
 // Per-stop "Mover" is available only while BOTH routes can be DRAFT: the source
@@ -284,8 +348,9 @@ const canShowMove = computed<boolean>(() => {
   const r = currentRoute.value
   if (!r) return false
   if (r.status !== 'DRAFT') return false
-  return canUpdate.value
+  return canManageRoute.value
 })
+const canShowReorder = computed<boolean>(() => currentRoute.value?.status === 'DRAFT' && canManageRoute.value)
 
 /** Draft blockers ("Sin paradas", "Sin repartidor") shown as an inline aviso. */
 const routeIssues = computed(() => (currentRoute.value ? getRouteIssues(currentRoute.value) : []))
@@ -366,7 +431,7 @@ defineExpose({
        Evaluated FIRST: a real driver whose detail fetch returns 403 must land
        here, NOT in the driver placeholder (no presence leak; design §7.2, §11). -->
   <div
-    v-if="notFoundCode"
+    v-if="showNotFound"
     data-testid="detail-not-found"
     class="hf-theme hf-ui delivery-routes-visual px-4 py-16"
   >
@@ -480,7 +545,11 @@ defineExpose({
       @back="handleBack"
       @refresh="handleRefresh"
       @request-check-in="handleCheckIn"
+      @request-collect="handleRequestCollect"
+      @request-skip="handleRequestSkip"
     />
+    <CollectStopPaymentSheet v-model:open="isCollectOpen" :route-id="routeId" :stop="collectStop" />
+    <SkipStopModal v-model:open="isSkipOpen" :route-id="routeId" :stop="skipStop" />
   </div>
 
   <!-- Manager branch — route detail workspace with mutation affordances. Only
@@ -689,6 +758,12 @@ defineExpose({
                         <UIcon name="i-lucide-map-pin" class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
                         <span class="line-clamp-2">{{ row.address }}</span>
                       </span>
+                      <!-- Handoff 48 §4 (D25): why the stop was not delivered. -->
+                      <span
+                        v-if="row.skippedReason"
+                        :data-testid="`detail-stop-skipped-reason-${row.stop.id}`"
+                        class="text-sm text-muted break-words"
+                      >{{ DELIVERY_ROUTE_COPY.timeline.reasonLabel.replace('{reason}', row.skippedReason) }}</span>
                     </div>
                   </div>
                   <div class="flex shrink-0 flex-wrap items-center gap-3 pl-11 sm:pl-0">
@@ -726,10 +801,12 @@ defineExpose({
               <h2 class="route-section-title">{{ DELIVERY_ROUTE_COPY.actions.appendStop }}</h2>
               <EligibleSalesPicker
                 :model-value="appendSelectedSaleIds"
-                source="append"
+                :source="appendSource"
+                :context-route-id="routeId"
                 data-testid="detail-append-sales-picker"
                 @update:selected="onAppendSalePicked"
               />
+              <p v-if="appendError" class="text-sm text-error" role="alert" data-testid="detail-append-error">{{ appendError }}</p>
               <div class="flex justify-end">
                 <UButton
                   color="neutral"
@@ -746,7 +823,7 @@ defineExpose({
 
             <!-- Reorder panel — only on DRAFT (DRM-009/010 gating). -->
             <section
-              v-if="routeData.status === 'DRAFT'"
+              v-if="canShowReorder"
               class="delivery-routes-detail-panel rounded-xl p-4 sm:p-5"
             >
               <DeliveryRouteReorderPanel :route="routeData" />

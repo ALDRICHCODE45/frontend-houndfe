@@ -86,14 +86,14 @@ describe('useTenantForm', () => {
         name: 'Sucursal Centro',
         slug: 'centro',
         address: 'Av. Principal 123',
-        phone: '555-1234',
+        phone: '55 1234 5678',
         isActive: true,
       })
 
       expect(editState.name).toBe('Sucursal Centro')
       expect(editState.slug).toBe('centro')
       expect(editState.address).toBe('Av. Principal 123')
-      expect(editState.phone).toBe('555-1234')
+      expect(editState.phone).toBe('55 1234 5678')
       expect(editState.isActive).toBe(true)
     })
 
@@ -128,7 +128,7 @@ describe('useTenantForm', () => {
         name: 'Centro',
         slug: 'centro',
         address: 'Av. 1',
-        phone: '555',
+        phone: '55 5555 5555',
         isActive: false,
       }
 
@@ -245,14 +245,40 @@ describe('useTenantForm', () => {
         const result = schema.value.safeParse({
           name: 'Valid',
           slug: 'valid',
-          phone: '555-1234',
+          phone: '55 1234 5678',
         })
 
         expect(result.success).toBe(true)
         if (result.success) {
-          expect(result.data.phone).toBe('555-1234')
+          expect(result.data.phone).toBe('55 1234 5678')
         }
       })
     })
+  })
+})
+
+// ADMIN-SISTEMA-15: the phone is a phone, and an empty name is asked for plainly.
+describe('useTenantForm — validation', () => {
+  const firstIssues = (values: Record<string, unknown>) => {
+    const { schema } = useTenantForm('create')
+    const result = schema.value.safeParse({ name: 'Sucursal', slug: 'sucursal', address: '', phone: '', ...values })
+    const first: Record<string, string> = {}
+    for (const issue of result.error?.issues ?? []) first[issue.path.join('.')] ??= issue.message
+    return first
+  }
+
+  it('rejects text in the phone', () => {
+    expect(firstIssues({ phone: 'abc' }).phone).toBe('Escribe un teléfono de 10 dígitos, por ejemplo 55 1234 5678')
+  })
+
+  it('accepts a 10-digit phone, with +52, spaces or dashes, and an empty phone', () => {
+    expect(firstIssues({ phone: '55 1234 5678' }).phone).toBeUndefined()
+    expect(firstIssues({ phone: '+52 55 0000 0000' }).phone).toBeUndefined()
+    expect(firstIssues({ phone: '(55) 1234-5678' }).phone).toBeUndefined()
+    expect(firstIssues({ phone: '' }).phone).toBeUndefined()
+  })
+
+  it('asks for the name instead of «Mínimo 2 caracteres» when it is empty', () => {
+    expect(firstIssues({ name: '' }).name).toBe('Escribe el nombre de la sucursal')
   })
 })

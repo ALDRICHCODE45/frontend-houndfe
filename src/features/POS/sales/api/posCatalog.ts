@@ -47,6 +47,11 @@ export function posCatalogParams(p: PosCatalogFilterParams): PosCatalogFilterPar
   return params
 }
 
+/** Every POS catalog slot of a tenant (all searches, categories and stock filters). */
+export function posCatalogPrefix(tenantId: string) {
+  return saleQueryKeys.posCatalog(tenantId).slice(0, 3) as ['sales', string, 'pos-catalog']
+}
+
 /** Shared pos-catalog key + the stock filter, so in-stock and full pages never share a cache slot. */
 export function posCatalogQueryKey(tenantId: string, p: PosCatalogFilterParams) {
   return [...saleQueryKeys.posCatalog(tenantId, p), p.inStock ? 'in-stock' : 'all'] as const

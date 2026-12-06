@@ -60,7 +60,7 @@ async function fillAndSubmit(amount: string) {
   const wrapper = mountWithUApp(CompensacionPanel, {
     props: { employee, canReadSalary: true, canCreateSalary: true, canUpdate: true },
     attachTo: document.body,
-    global: { stubs: { DateFieldPopover: DateFieldStub } },
+    global: { stubs: { EmployeeDateField: DateFieldStub } },
   })
   const open = wrapper.findAll('button').find((button) => button.text().includes('Nuevo ajuste'))
   await open!.trigger('click')

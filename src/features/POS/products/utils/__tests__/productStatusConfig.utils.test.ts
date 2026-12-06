@@ -3,6 +3,7 @@ import {
   getProductStockCompactLabel,
   getProductReservedStock,
   getProductStockDisplay,
+  getProductStockNote,
   getProductStockTone,
   getStockTone,
   productStatusConfig,
@@ -182,5 +183,34 @@ describe('getProductReservedStock', () => {
       reservedForBackorders: 3,
     })
     expect(getProductReservedStock(product)).toEqual({ available: 7, reserved: 3 })
+  })
+})
+
+// PRODUCTOS-15: a service (or a product without stock control) has no stock to show.
+describe('stock of what does not carry inventory', () => {
+  it('reads «—» for a service, quiet, never «0 unidades»', () => {
+    const service = makeProduct({ type: 'SERVICE', useStock: false, quantity: 0 })
+    expect(getProductStockDisplay(service).label).toBe('—')
+    expect(getProductStockCompactLabel(service)).toBe('—')
+    expect(stockNeedsAttention(service)).toBe(false)
+  })
+
+  it('reads «—» for a product without stock control', () => {
+    const untracked = makeProduct({ useStock: false, quantity: 0 })
+    expect(getProductStockDisplay(untracked).label).toBe('—')
+    expect(stockNeedsAttention(untracked)).toBe(false)
+  })
+})
+
+// PRODUCTOS-17: «Queda 1 unidad», never «Quedan 1 unidad».
+describe('getProductStockNote agrees in number', () => {
+  it('uses the singular for one unit and the plural otherwise', () => {
+    expect(getProductStockNote(makeProduct({ quantity: 1, minQuantity: 5 }))).toBe('Queda 1 unidad')
+    expect(getProductStockNote(makeProduct({ quantity: 3, minQuantity: 5 }))).toBe('Quedan 3 unidades')
+  })
+
+  it('says nothing extra for healthy or empty stock', () => {
+    expect(getProductStockNote(makeProduct({ quantity: 50, minQuantity: 5 }))).toBe('50 unidades')
+    expect(getProductStockNote(makeProduct({ quantity: 0, minQuantity: 5 }))).toBe('0 unidades')
   })
 })

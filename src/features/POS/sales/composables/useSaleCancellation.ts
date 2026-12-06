@@ -8,9 +8,13 @@ import {
   saleQueryKeys,
 } from '@/core/shared/constants/query-keys'
 import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
-import { SALE_CANCELLATION_REASON } from '../constants/sale.constants'
-import type { SaleCancellationResponse } from '../interfaces/sale.types'
+import type {
+  SaleCancellationReason,
+  SaleCancellationRequest,
+  SaleCancellationResponse,
+} from '../interfaces/sale.types'
 import { formatCentsMXN } from '../utils/currency.utils'
+import { normalizeApiError } from '@/core/shared/utils/error.utils'
 
 // useToast is auto-imported by the @nuxt/ui/vite plugin (unplugin-auto-import).
 // In tests, stub via vi.mock('@nuxt/ui/composables/useToast').
@@ -41,9 +45,8 @@ export interface SaleCancellationOptions {
 /**
  * PCA-3 (promotion-capacity-alerts): full confirmed-sale cancellation.
  *
- * Backend guide §§2.8–2.9 + §3.3. The POS UI flow ALWAYS cancels as
- * `CUSTOMER_REQUEST`; the composable takes no reason argument so no caller can
- * deviate. The API/types still expose the full five-reason contract.
+ * Backend guide §§2.8–2.9 + §3.3. VENTAS-11: the cashier chooses one of the five staff reasons
+ * in the confirmation and `cancelSale(reason)` sends it (no silent `CUSTOMER_REQUEST`).
  *
  * On success the sale is CANCELED and the backend has restored stock and
  * promotion capacity exactly once. We therefore invalidate every slot whose
@@ -100,23 +103,23 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: S
     void queryClient.invalidateQueries({ queryKey: saleQueryKeys.confirmedPrefix(tenant) })
   }
 
+  // VENTAS-11: `refundedCents` is what becomes a PENDING refund (settled later in «Reembolsos»);
+  // nothing has been handed back yet, so the copy never says «reembolsados».
   function buildSuccessDescription(data: SaleCancellationResponse): string {
-    const refunded = formatCentsMXN(data.refundedCents)
+    const parts: string[] = []
+    if (data.refundedCents > 0) parts.push(`Reembolso pendiente: ${formatCentsMXN(data.refundedCents)}`)
     // The authoritative restored quantity is the SUM of each returned line's
     // `quantity`, never the number of restocked rows.
     const restoredUnits = data.restockedItems.reduce((total, item) => total + item.quantity, 0)
-    if (restoredUnits === 0) return `${refunded} reembolsados`
-    // Authoritative units, not "articles": the backend restores stock quantities,
-    // and every unit is a distinct unit restored.
-    const noun = restoredUnits === 1 ? 'unidad restaurada' : 'unidades restauradas'
-    return `${refunded} reembolsados · ${restoredUnits} ${noun}`
+    if (restoredUnits > 0) {
+      const noun = restoredUnits === 1 ? 'unidad restaurada' : 'unidades restauradas'
+      parts.push(`${restoredUnits} ${noun}`)
+    }
+    return parts.length > 0 ? parts.join(' · ') : 'No había pagos que devolver.'
   }
 
-  const mutation = useMutation<SaleCancellationResponse, unknown, void>({
-    mutationFn: () =>
-      saleApi.cancelSale(toValue(saleId), {
-        reason: SALE_CANCELLATION_REASON.CUSTOMER_REQUEST,
-      }),
+  const mutation = useMutation<SaleCancellationResponse, unknown, SaleCancellationRequest>({
+    mutationFn: (request: SaleCancellationRequest) => saleApi.cancelSale(toValue(saleId), request),
     onSuccess: (data: SaleCancellationResponse) => {
       invalidateAffectedSlots()
       toast.add({
@@ -176,17 +179,33 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: S
         return
       }
 
+      // VENTAS-03 / D8 (handoff 52 §1): delivered counter sales cancel now; shipped sales and
+      // delivered orders, bot and carrier sales still answer 409. Retrying never helps, so say why.
+      if (code === 'SALE_DELIVERED_CANNOT_CANCEL') {
+        toast.add({
+          title: 'No se pudo cancelar la venta',
+          description:
+            'Esta venta ya salió como pedido, venta en línea o envío, así que no se puede cancelar desde aquí. No se cambió nada.',
+          color: 'error',
+        })
+        return
+      }
+
       toast.add({
         title: 'No se pudo cancelar la venta',
-        description: 'Reintenta en unos segundos.',
+        description: normalizeApiError(error, 'Reintenta en unos segundos.').message,
         color: 'error',
       })
     },
   })
 
-  async function cancelSale(): Promise<SaleCancellationResponse | undefined> {
+  async function cancelSale(
+    reason: SaleCancellationReason,
+    // D8 (handoff 58): optional note; sent only when it has text.
+    cancelNote?: string | null,
+  ): Promise<SaleCancellationResponse | undefined> {
     try {
-      return await mutation.mutateAsync()
+      return await mutation.mutateAsync(cancelNote?.trim() ? { reason, cancelNote: cancelNote.trim() } : { reason })
     } catch {
       // Error already handled by onError — swallow rejection so callers keep
       // the confirmation modal open without a try/catch of their own.

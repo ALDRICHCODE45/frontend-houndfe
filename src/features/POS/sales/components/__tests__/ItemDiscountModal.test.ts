@@ -210,3 +210,13 @@ describe('ItemDiscountModal', () => {
     expect(wrapper.emitted('update:open')).toBeUndefined()
   })
 })
+
+// VENTAS-22: the percentage hint and the field said two different ranges (0–100 vs. >0–100).
+describe('ItemDiscountModal percentage range copy', () => {
+  it('states one range for the percentage', async () => {
+    const wrapper = mount(ItemDiscountModal, { props: { open: true, item, onApplyDiscount }, global: { stubs } })
+    await wrapper.findAll('button').find((button) => button.text().includes('Porcentaje'))?.trigger('click')
+    expect(wrapper.text()).not.toContain('del 0 al 100')
+    expect(wrapper.text()).toContain('Aplica un porcentaje mayor a 0 y hasta 100 sobre el precio unitario.')
+  })
+})

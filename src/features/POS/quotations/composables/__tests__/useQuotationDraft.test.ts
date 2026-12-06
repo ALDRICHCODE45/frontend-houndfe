@@ -4,6 +4,7 @@ import { quotationQueryKeys } from '@/core/shared/constants/query-keys'
 import type { PaginatedQuotations, QuotationResponseDto } from '../../interfaces/quotation.types'
 
 const queryClientMock = {
+  getQueryData: vi.fn(),
   setQueryData: vi.fn(),
   setQueriesData: vi.fn(),
   invalidateQueries: vi.fn().mockResolvedValue(undefined),
@@ -249,6 +250,41 @@ describe('useQuotationDraft — item mutations', () => {
     await draft.overridePrice('item-1', 19900)
 
     expect(quotationApi.overridePrice).toHaveBeenCalledWith('quotation-1', 'item-1', 19900)
+  })
+
+  // D17 (handoff 56 §9): the manager step re-sends the price with reason + approval.
+  it('overridePrice forwards the manager approval to the API (D17)', async () => {
+    const { quotationApi } = await import('../../api/quotation.api')
+    vi.mocked(quotationApi.overridePrice).mockResolvedValueOnce(makeQuotation())
+    const draft = useQuotationDraft('quotation-1')
+    const approval = { reason: 'Cliente mayorista', approval: { approverUserId: 'mgr-1', pin: '1234' } }
+
+    await draft.overridePrice('item-1', 15000, approval)
+
+    expect(quotationApi.overridePrice).toHaveBeenCalledWith('quotation-1', 'item-1', 15000, approval)
+  })
+
+  it('overridePrice leaves APPROVAL_REQUIRED to the manager step, without an error toast (D17)', async () => {
+    const { quotationApi } = await import('../../api/quotation.api')
+    const error = Object.assign(new Error('Request failed'), {
+      isAxiosError: true,
+      response: {
+        status: 422,
+        data: {
+          error: 'APPROVAL_REQUIRED',
+          requestedReductionPercent: 20,
+          thresholdPercent: 10,
+          referencePriceCents: 18750,
+          kind: 'PRICE_OVERRIDE',
+          itemId: 'item-1',
+        },
+      },
+    })
+    vi.mocked(quotationApi.overridePrice).mockRejectedValueOnce(error)
+    const draft = useQuotationDraft('quotation-1')
+
+    await expect(draft.overridePrice('item-1', 15000)).rejects.toBe(error)
+    expect(toastAdd).not.toHaveBeenCalled()
   })
 
   it('overridePrice rejects negative price client-side', async () => {
@@ -617,6 +653,81 @@ describe('useQuotationDraft — send mutation (S7)', () => {
     expect(queryClientMock.setQueriesData).toHaveBeenCalled()
   })
 
+  // COT-05 (handoff 56 §4): POST /send answers the full quotation + sentTo. The
+  // full body replaces the cache as-is: nothing from the cached GET (such as
+  // `pricingRefreshed`) survives.
+  it('sendQuotation writes the full /send answer over the cached quotation (COT-05)', async () => {
+    const previous = { ...makeQuotation({ status: 'DRAFT' }), pricingRefreshed: true } as QuotationResponseDto
+    queryClientMock.getQueryData.mockReturnValueOnce(previous)
+    const full = { ...makeQuotation({ status: 'SENT', effectiveStatus: 'SENT' }), sentTo: 'cliente@example.com' } as QuotationResponseDto
+    useQuotationDraft('quotation-1')
+
+    await findMutationConfig('sendQuotation').onSuccess?.(full, undefined as never)
+
+    expect(queryClientMock.setQueryData).toHaveBeenCalledWith(
+      quotationQueryKeys.detail('tenant-1', 'quotation-1'),
+      full,
+    )
+  })
+
+  // An API older than handoff 56 answers only { id, status, effectiveStatus, sentTo }:
+  // merge it so items and dates survive (writing it raw broke the dates).
+  it('sendQuotation still merges a legacy partial /send answer into the cache (COT-05)', async () => {
+    const previous = makeQuotation({
+      status: 'DRAFT',
+      items: [{ id: 'item-1' } as QuotationResponseDto['items'][number]],
+      totalCents: 4930,
+    })
+    queryClientMock.getQueryData.mockReturnValueOnce(previous)
+    const partial = {
+      id: 'quotation-1',
+      status: 'SENT',
+      effectiveStatus: 'SENT',
+      sentTo: 'cliente@example.com',
+    } as unknown as QuotationResponseDto
+    useQuotationDraft('quotation-1')
+
+    await findMutationConfig('sendQuotation').onSuccess?.(partial, undefined as never)
+
+    expect(queryClientMock.setQueryData).toHaveBeenCalledWith(
+      quotationQueryKeys.detail('tenant-1', 'quotation-1'),
+      expect.objectContaining({
+        status: 'SENT',
+        items: previous.items,
+        totalCents: 4930,
+        createdAt: previous.createdAt,
+      }),
+    )
+  })
+
+  it('the send toast names the address the PDF went to (COT-05)', async () => {
+    const { quotationApi } = await import('../../api/quotation.api')
+    vi.mocked(quotationApi.send).mockResolvedValueOnce(
+      { ...makeQuotation({ status: 'SENT' }), sentTo: 'cliente@example.com' } as QuotationResponseDto,
+    )
+    const draft = useQuotationDraft('quotation-1')
+
+    await draft.sendQuotation(true)
+
+    expect(toastAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ description: 'Enviada a cliente@example.com' }),
+    )
+  })
+
+  it('a list page keeps the row\'s fields when /send answers partially (COT-05)', async () => {
+    const row = makeQuotation({ totalCents: 4930 })
+    const partial = { id: 'quotation-1', status: 'SENT', effectiveStatus: 'SENT' } as unknown as QuotationResponseDto
+    useQuotationDraft('quotation-1')
+
+    await findMutationConfig('sendQuotation').onSuccess?.(partial, undefined as never)
+
+    const updater = queryClientMock.setQueriesData.mock.lastCall![1] as (
+      page: PaginatedQuotations,
+    ) => PaginatedQuotations
+    const page = updater({ data: [row], pagination: { page: 1, limit: 10, total: 1, totalPages: 1 } })
+    expect(page.data[0]).toMatchObject({ status: 'SENT', totalCents: 4930, createdAt: row.createdAt })
+  })
+
   it('sendQuotation surfaces 422 (QUOTATION_HAS_NO_ITEMS) with localized toast', async () => {
     const { quotationApi } = await import('../../api/quotation.api')
     type ApiError = Error & {
@@ -651,6 +762,21 @@ describe('useQuotationDraft — send mutation (S7)', () => {
       expect.objectContaining({
         description: expect.stringMatching(/email/i),
       }),
+    )
+  })
+
+  // PRODUCTOS-08 (handoff 58): a new line for an archived product answers 422 PRODUCT_ARCHIVED.
+  it('addItem surfaces 422 PRODUCT_ARCHIVED as an archived-product toast', async () => {
+    const { quotationApi } = await import('../../api/quotation.api')
+    type ApiError = Error & { response?: { status: number; data?: { error?: string } } }
+    const error = new Error('Product is archived') as ApiError
+    error.response = { status: 422, data: { error: 'PRODUCT_ARCHIVED' } }
+    vi.mocked(quotationApi.addItem).mockRejectedValueOnce(error)
+    const draft = useQuotationDraft('quotation-1')
+
+    await expect(draft.addItem('product-1', 1)).rejects.toBeDefined()
+    expect(toastAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ description: 'Este producto está archivado y ya no se puede vender.', color: 'error' }),
     )
   })
 

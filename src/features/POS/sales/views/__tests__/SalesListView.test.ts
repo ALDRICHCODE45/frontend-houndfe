@@ -197,7 +197,7 @@ vi.mock('../../composables/useSalesColumns', () => ({
       { id: 'venta', accessorKey: 'folio', header: 'Venta', enableSorting: false },
       { id: 'customer', accessorKey: 'customer', header: 'Cliente', enableSorting: false },
       { id: 'paymentStatus', accessorKey: 'paymentStatus', header: 'Pago', enableSorting: false },
-      { id: 'deliveryStatus', accessorKey: 'deliveryStatus', header: 'Productos', enableSorting: false },
+      { id: 'deliveryStatus', accessorKey: 'deliveryStatus', header: 'Entrega', enableSorting: false },
       { id: 'paymentMethods', accessorKey: 'paymentMethods', header: 'Método', enableSorting: false },
       { id: 'totalCents', accessorKey: 'totalCents', header: 'Total', enableSorting: true },
       { id: 'debtCents', accessorKey: 'debtCents', header: 'Deuda', enableSorting: false },
@@ -578,10 +578,10 @@ describe('SalesListView', () => {
     expect(badge.attributes('aria-label')).toBe('Pago: Pagada')
   })
 
-  it('renders PARTIAL payment status with the shared StatusBadge (Impaga, warning)', () => {
+  it('renders PARTIAL payment status with the shared StatusBadge (Parcial, warning)', () => {
     mockState.data.value = [{ ...initialRow, paymentStatus: 'PARTIAL' }]
     const badge = cellBadge(mountSalesList(), 'sale-payment-status')
-    expect(badge.text()).toBe('Impaga')
+    expect(badge.text()).toBe('Parcial')
     expect(badge.attributes('data-tone')).toBe('warning')
   })
 
@@ -592,12 +592,19 @@ describe('SalesListView', () => {
     expect(badge.attributes('data-tone')).toBe('danger')
   })
 
+  // VENTAS-29: the search box says what it searches (the backend matches folio, customer, cashier
+  // and seller; product names are not searched).
+  it('says what the search box searches', () => {
+    const table = mountSalesList().get('[data-testid="app-data-table"]')
+    expect(table.attributes('search-placeholder')).toBe('Buscar por folio, cliente, cajero o vendedor')
+  })
+
   it('renders DELIVERED status with the shared StatusBadge (Entregada, success)', () => {
     mockState.data.value = [{ ...initialRow, deliveryStatus: 'DELIVERED' }]
     const badge = cellBadge(mountSalesList(), 'sale-delivery-status')
     expect(badge.text()).toBe('Entregada')
     expect(badge.attributes('data-tone')).toBe('success')
-    expect(badge.attributes('aria-label')).toBe('Productos: Entregada')
+    expect(badge.attributes('aria-label')).toBe('Entrega: Entregada')
   })
 
   it('renders PENDING delivery status with the danger tone (No entregada)', () => {
@@ -1158,7 +1165,7 @@ describe('SalesListView — preserved invariants (REQ-16)', () => {
     const wrapper = mountSalesList()
     const text = wrapper.text()
 
-    expect(wrapper.find('[data-testid="sale-link-sale-1"]').text()).toBe('#12')
+    expect(wrapper.find('[data-testid="sale-link-sale-1"]').text()).toBe('A-202605-000012')
     expect(text).toContain('Ada Lovelace')
     expect(text).toContain('Grace Hopper')
     expect(text).toContain('César')
@@ -1186,12 +1193,12 @@ describe('SalesListView — preserved invariants (REQ-16)', () => {
 
     const card = wrapper.get('[data-testid="cards-host"] [data-testid="sale-card"]')
     expect(card.get('[data-testid="sale-customer"]').text()).toBe('Ada Lovelace')
-    expect(card.findAll('.hf-status-badge').map((b) => b.text())).toEqual(['Impaga', 'Entregada'])
+    expect(card.findAll('.hf-status-badge').map((b) => b.text())).toEqual(['Parcial', 'Entregada'])
     expect(card.text()).toContain(formatShortDateTime(initialRow.confirmedAt))
     // mobile-tables T3 (B): the folio and Total · Pagado · Saldo come from meta.mobile.
     expect(wrapper.getComponent(appDataTableStub).props('mobileRender')).toBe('cards')
     const fields = phoneCard(wrapper, mockState.data.value[0]!)
-    expect(fields.primary?.text).toBe('#12')
+    expect(fields.primary?.text).toBe('A-202605-000012')
     expect(fields.stats.map((stat) => [stat.label, stat.text])).toEqual([
       ['Total', '$1,270.00'],
       ['Pagado', '$1,220.00'],

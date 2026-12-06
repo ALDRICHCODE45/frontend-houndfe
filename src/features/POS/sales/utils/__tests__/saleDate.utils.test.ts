@@ -29,13 +29,14 @@ describe('saleDate.utils', () => {
     expect(result).toBe(`Ayer a las ${hour}`)
   })
 
-  it('formats older values using absolute date and time with seconds', () => {
+  // VENTAS-24: one date format across the sale screens, without seconds.
+  it('formats older values using absolute date and time without seconds', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-05-10T00:00:00.000Z'))
 
     const iso = '2026-05-06T08:29:12.000Z'
     const result = formatSaleDate(iso)
-    const absolute = format(new Date(iso), 'dd/MM/yyyy HH:mm:ss')
+    const absolute = format(new Date(iso), 'dd/MM/yyyy HH:mm')
 
     expect(result).toBe(absolute)
   })

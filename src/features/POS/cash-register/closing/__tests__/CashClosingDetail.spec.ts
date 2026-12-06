@@ -8,7 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, ref } from 'vue'
-import { flushPromises } from '@vue/test-utils'
+import { flushPromises, RouterLinkStub } from '@vue/test-utils'
 import { mountWithUApp } from '@/test/mountWithUApp'
 import { CLOSING, cashError } from './closingFixtures'
 
@@ -22,7 +22,7 @@ const state = {
 vi.mock('../useCashClosing', () => ({ useCashClosingDetail: () => state }))
 
 // Old cortes (snapshot.openedAt null) fall back to the session read, only with read:CashSession.
-const access = { canReadSessions: ref(true) }
+const access = { canReadSessions: ref(true), canReadSales: ref(true) }
 vi.mock('../../composables/useCashAccess', () => ({ useCashAccess: () => access }))
 const sessionDetail = { detail: ref(null), isLoading: ref(false), isError: ref(false) }
 const sessionIdsRead = []
@@ -42,8 +42,30 @@ vi.mock('../../api/cash.api', () => ({ cashApi: { getClosingPdf: (...a) => getCl
 import CashClosingDetail from '../CashClosingDetail.vue'
 
 function mountDetail() {
-  return mountWithUApp(CashClosingDetail, { props: { closingId: CLOSING.id } })
+  return mountWithUApp(CashClosingDetail, {
+    props: { closingId: CLOSING.id },
+    global: { stubs: { RouterLink: RouterLinkStub } },
+  })
 }
+
+function withSnapshot(extra) {
+  state.closing.value = { ...CLOSING, snapshot: { ...CLOSING.snapshot, ...extra } }
+}
+
+const NOTE_HISTORY = [
+  { revision: 1, notes: 'Faltan 10 pesos de cambio', actorUserId: 'c-1', actorName: 'Ana Cajera', createdAt: '2026-11-05T22:12:00.000Z' },
+  { revision: 2, notes: 'Faltan 5 pesos de cambio', actorUserId: 'c-1', actorName: 'Ana Cajera', createdAt: '2026-11-05T22:16:00.000Z' },
+]
+
+const SALES = [
+  { saleId: 'sale-1', saleFolio: 'A-202611-000011', paymentsCents: 20000, changeCents: 7600, refundsCents: 0, cashNetCents: 12400, firstOccurredAt: '2026-11-05T14:51:00.000Z' },
+  { saleId: 'sale-2', saleFolio: null, paymentsCents: 5000, changeCents: 0, refundsCents: 1000, cashNetCents: 4000, firstOccurredAt: '2026-11-05T15:10:00.000Z' },
+]
+
+const MANUAL = [
+  { movementId: 'm-1', kind: 'CASH_IN', deltaCents: 20000, reason: 'Cambio adicional del banco', actorUserId: 'c-1', actorName: 'Ana Cajera', occurredAt: '2026-11-05T15:00:00.000Z' },
+  { movementId: 'm-2', kind: 'CASH_OUT', deltaCents: -3500, reason: 'Compra de bolsas', actorUserId: 'c-1', actorName: null, occurredAt: '2026-11-05T16:00:00.000Z' },
+]
 
 const pdf = new Blob(['%PDF-1.4'], { type: 'application/pdf' })
 
@@ -55,6 +77,7 @@ beforeEach(() => {
   state.refetch.mockReset()
   getClosingPdf.mockReset()
   access.canReadSessions.value = true
+  access.canReadSales.value = true
   sessionDetail.detail.value = null
   sessionIdsRead.length = 0
   URL.createObjectURL = vi.fn(() => 'blob:corte')
@@ -184,6 +207,76 @@ describe('CashClosingDetail', () => {
     const notes = mountDetail().get('[data-testid="cash-closing-notes"]').text()
     expect(notes).toContain('Faltan 5 pesos de cambio')
     expect(notes).toContain('Cierre sin novedad')
+  })
+
+  it('CAJA-08: shows every declaration note revision with author and time, not only the last', () => {
+    withSnapshot({ declarationNoteHistory: NOTE_HISTORY })
+    const notes = mountDetail().get('[data-testid="cash-closing-notes"]')
+    const revisions = notes.findAll('[data-testid="cash-closing-note-revision"]')
+    expect(revisions).toHaveLength(2)
+    expect(revisions[0].text()).toMatch(/Nota original[\s\S]*Ana Cajera[\s\S]*5 nov[\s\S]*Faltan 10 pesos de cambio/)
+    expect(revisions[1].text()).toMatch(/Nota 2[\s\S]*Ana Cajera[\s\S]*Faltan 5 pesos de cambio/)
+    // The latest note (declarationNotes) is not printed a second time.
+    expect(notes.text().match(/Faltan 5 pesos de cambio/g)).toHaveLength(1)
+    expect(notes.text()).toContain('Cierre sin novedad')
+  })
+
+  it('CAJA-08: an empty history falls back to declarationNotes (older cortes)', () => {
+    withSnapshot({ declarationNoteHistory: [] })
+    const notes = mountDetail().get('[data-testid="cash-closing-notes"]')
+    expect(notes.findAll('[data-testid="cash-closing-note-revision"]')).toHaveLength(0)
+    expect(notes.text()).toMatch(/Nota de la declaración[\s\S]*Faltan 5 pesos de cambio/)
+  })
+
+  it('CAJA-08: a note revision without author name says so instead of showing an id', () => {
+    withSnapshot({ declarationNoteHistory: [{ ...NOTE_HISTORY[0], actorName: null }] })
+    const revision = mountDetail().get('[data-testid="cash-closing-note-revision"]')
+    expect(revision.text()).toContain('Sin nombre')
+    expect(revision.text()).not.toContain('c-1')
+  })
+
+  it('CAJA-11: lists the sales of the session with the full folio linked to the sale', () => {
+    withSnapshot({ sales: SALES })
+    const wrapper = mountDetail()
+    const rows = wrapper.findAll('[data-testid="cash-closing-sale"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toMatch(/A-202611-000011[\s\S]*\$200\.00[\s\S]*\$76\.00[\s\S]*\$0\.00[\s\S]*\$124\.00/)
+    const links = wrapper.findAllComponents(RouterLinkStub)
+    expect(links.map((link) => link.props('to'))).toEqual([
+      { name: 'pos-sale-detail', params: { id: 'sale-1' } },
+      { name: 'pos-sale-detail', params: { id: 'sale-2' } },
+    ])
+    expect(rows[1].text()).toContain('Venta sin folio')
+  })
+
+  it('CAJA-11: without read:Sale the folio is plain text, never a link', () => {
+    access.canReadSales.value = false
+    withSnapshot({ sales: SALES })
+    const wrapper = mountDetail()
+    expect(wrapper.findAllComponents(RouterLinkStub)).toHaveLength(0)
+    expect(wrapper.get('[data-testid="cash-closing-sale"]').text()).toContain('A-202611-000011')
+  })
+
+  it('CAJA-11: lists the manual cash entries and exits with reason and author', () => {
+    withSnapshot({ sales: [], manualMovements: MANUAL })
+    const wrapper = mountDetail()
+    const rows = wrapper.findAll('[data-testid="cash-closing-manual"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toMatch(/Entrada[\s\S]*Cambio adicional del banco[\s\S]*Ana Cajera[\s\S]*\$200\.00/)
+    expect(rows[1].text()).toMatch(/Salida[\s\S]*Compra de bolsas[\s\S]*Sin nombre[\s\S]*-\$35\.00/)
+    expect(wrapper.get('[data-testid="cash-closing-sales"]').text()).toContain('Sin ventas en este turno')
+  })
+
+  it('CAJA-11: an old corte without sales/manualMovements hides both blocks (absent ≠ empty)', () => {
+    const wrapper = mountDetail()
+    expect(wrapper.find('[data-testid="cash-closing-sales"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="cash-closing-manuals"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Sin ventas')
+
+    withSnapshot({ sales: null, manualMovements: null })
+    const legacy = mountDetail()
+    expect(legacy.find('[data-testid="cash-closing-sales"]').exists()).toBe(false)
+    expect(legacy.find('[data-testid="cash-closing-manuals"]').exists()).toBe(false)
   })
 
   it('«Ver PDF» opens the blob in a new tab and revokes the object URL', async () => {

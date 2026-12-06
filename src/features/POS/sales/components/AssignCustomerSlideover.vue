@@ -10,6 +10,7 @@ import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
 import { customerQueryKeys } from '@/core/shared/constants/query-keys'
 import { formatPetMatchHint } from '@/features/POS/customers/composables/useCustomerColumns'
 import { useDraftCustomerAssignment, DraftCustomerAssignmentError } from '../composables/useDraftCustomerAssignment'
+import { mapCustomerAssignmentErrorMessage } from '../utils/customerAssignmentErrors'
 import AddressLocationStatus from '@/core/shared/components/AddressLocationStatus.vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
@@ -144,26 +145,8 @@ const filteredCustomers = computed(() => customersQuery.data.value?.data ?? [])
 const addresses = computed(() => selectedCustomer.value?.addresses ?? [])
 const showAddressPicker = computed(() => addresses.value.length > 0)
 
-function resolveErrorMessage(error: unknown): string {
-  const code = error instanceof DraftCustomerAssignmentError ? error.code : (error as { code?: string })?.code
-
-  switch (code) {
-    case 'CUSTOMER_NOT_FOUND':
-      return 'No se encontró el cliente. Recarga la lista.'
-    case 'SHIPPING_ADDRESS_NOT_FOUND':
-      return 'No se encontró la dirección. Recarga la lista.'
-    case 'SHIPPING_ADDRESS_NOT_FOR_CUSTOMER':
-      return 'Esa dirección no pertenece al cliente seleccionado.'
-    case 'SHIPPING_ADDRESS_REQUIRES_CUSTOMER':
-      return 'Asigna un cliente antes de elegir la dirección.'
-    case 'SALE_NOT_DRAFT':
-      return 'Esta venta ya no es un borrador. Recarga la página.'
-    case 'SALE_UPDATE_FORBIDDEN':
-      return 'No tienes permisos para modificar esta venta.'
-    default:
-      return 'No se pudo completar la operación'
-  }
-}
+// One Spanish copy for every assignment failure, shared with the POS and «Nueva venta» (incl. CUSTOMER_ARCHIVED).
+const resolveErrorMessage = mapCustomerAssignmentErrorMessage
 
 async function handleSelectCustomer(customer: Customer) {
   if (!props.saleId) {
@@ -478,9 +461,11 @@ async function handleCreateAddress(payload: CreateCustomerAddressPayload) {
                   @click="isCreateAddressOpen = true"
                 />
                 <div class="flex gap-2">
+                  <!-- VENTAS-15: the customer is assigned on pick; this only closes the sheet. -->
                   <UButton
+                    data-testid="customer-address-done"
                     class="sales-pos-customer-action"
-                    label="Cancelar"
+                    label="Listo"
                     color="neutral"
                     variant="outline"
                     @click="emit('update:open', false)"

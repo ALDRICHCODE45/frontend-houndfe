@@ -34,8 +34,8 @@ export const NOTIFICATION_CONFIG_COPY = {
   success: 'Configuración de notificaciones guardada',
 
   // ── Field errors ──
-  searchRecipients: 'Buscar usuarios…',
-  searchRecipientsLabel: 'Buscar usuarios',
+  searchRecipients: 'Buscar por nombre o correo…',
+  searchRecipientsLabel: 'Buscar usuarios por nombre o correo',
   loadingRecipients: 'Cargando usuarios…',
   clearSearch: 'Limpiar búsqueda',
   usersLoadErrorDetail: 'Tu selección guardada no cambia.',

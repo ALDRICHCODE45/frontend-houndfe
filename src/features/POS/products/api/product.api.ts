@@ -7,6 +7,7 @@ import type {
   CreateBrandPayload,
   CreateCategoryPayload,
   CreateGlobalPriceListPayload,
+  UpdateGlobalPriceListPayload,
   CreateImagePayload,
   CreateLotPayload,
   CategoryOption,
@@ -18,6 +19,7 @@ import type {
   ProductLot,
   ProductLotBackendResponse,
   Product,
+  ProductArchivedFilter,
   ProductAdvancedCatalogForm,
   ProductBackendListResponse,
   ProductBackendResponse,
@@ -41,6 +43,8 @@ import type {
 
 interface ProductFilters {
   type?: ProductType
+  /** PRODUCTOS-08 (handoff 58): omitted = the server default (`exclude`, active products only). */
+  archived?: ProductArchivedFilter
 }
 
 export type ProductTableParams = ServerTableParams & ProductFilters
@@ -88,6 +92,14 @@ function reservedStockFields(item: {
   return fields
 }
 
+/** PRODUCTOS-08 (handoff 58): the archive stamp, added only when the backend sends it. */
+function archiveFields(item: ProductBackendResponse): Pick<Product, 'archivedAt' | 'archivedBy'> {
+  const fields: Pick<Product, 'archivedAt' | 'archivedBy'> = {}
+  if (item.archivedAt !== undefined) fields.archivedAt = item.archivedAt
+  if (item.archivedBy !== undefined) fields.archivedBy = item.archivedBy
+  return fields
+}
+
 function mapStatus(item: ProductBackendResponse): Product['status'] {
   if (item.status === 'inactive') return 'inactive'
   if (item.status === 'out_of_stock') return 'out_of_stock'
@@ -130,6 +142,7 @@ function mapProduct(item: ProductBackendResponse): Product {
     variantStockTotal: item.variantStockTotal ?? null,
     variantCount: item.variantCount ?? null,
     ...reservedStockFields(item),
+    ...archiveFields(item),
     ...fromProductRawAdvancedCatalog(item),
     status: mapStatus(item),
     createdAt: item.createdAt,
@@ -149,6 +162,7 @@ function mapProductDetail(item: ProductBackendResponse): ProductDetail {
     description: item.description ?? null,
     location: item.location ?? null,
     satKey: item.satKey ?? null,
+    satKeyDescription: item.satKeyDescription ?? null,
     unit: item.unit ?? 'UNIDAD',
     ivaRate: item.ivaRate ?? 'IVA_16',
     iepsRate: item.iepsRate ?? 'NO_APLICA',
@@ -355,18 +369,21 @@ export const productApi = {
    *   set (the server already filtered).
    */
   async getPaginated(params: ProductTableParams): Promise<PaginatedResponse<Product>> {
+    // PRODUCTOS-11 (client part): trimmed, single-spaced; a blank text is no search.
+    const search = (params.globalFilter ?? '').trim().replace(/\s+/g, ' ')
     const { data } = await http.get<ProductBackendListResponse | ProductBackendResponse[]>(
       '/products',
       {
         params: {
-          ...(params.globalFilter
+          ...(search
             ? {
-                search: params.globalFilter,
-                q: params.globalFilter,
+                search,
+                q: search,
               }
             : {}),
           // type only when explicitly set; missing means both PRODUCT+SERVICE
           ...(params.type ? { type: params.type } : {}),
+          ...(params.archived ? { archived: params.archived } : {}),
         },
       },
     )
@@ -463,6 +480,17 @@ export const productApi = {
     await http.delete(`/products/${productId}`)
   },
 
+  /** PRODUCTOS-08 (handoff 58): update:Product; idempotent; answers the product with `archivedAt`. */
+  async archive(productId: string): Promise<ProductDetail> {
+    const { data } = await http.post<ProductBackendResponse>(`/products/${productId}/archive`)
+    return mapProductDetail(data)
+  },
+
+  async restore(productId: string): Promise<ProductDetail> {
+    const { data } = await http.post<ProductBackendResponse>(`/products/${productId}/restore`)
+    return mapProductDetail(data)
+  },
+
   async getCategories(): Promise<CategoryOption[]> {
     const { data } = await http.get<CategoryOption[]>('/categories')
     return data
@@ -556,6 +584,12 @@ export const productApi = {
 
   async createGlobalPriceList(payload: CreateGlobalPriceListPayload): Promise<GlobalPriceList> {
     const { data } = await http.post<GlobalPriceList>('/price-lists', payload)
+    return data
+  },
+
+  // D33 (handoff 58): only `customerFacingName` is edited from the product screen.
+  async updateGlobalPriceList(priceListId: string, payload: UpdateGlobalPriceListPayload): Promise<GlobalPriceList> {
+    const { data } = await http.patch<GlobalPriceList>(`/price-lists/${priceListId}`, payload)
     return data
   },
 

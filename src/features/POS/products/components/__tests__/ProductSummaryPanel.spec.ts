@@ -77,6 +77,24 @@ describe('ProductSummaryPanel', () => {
     wrapper.unmount()
   })
 
+  // D3 (PRODUCTOS-12): who may not see the cost sees neither the cost nor the margin.
+  it('hides cost and margin when the cost is not visible', () => {
+    const wrapper = mount(ProductSummaryPanel, { props: { ...props, showCost: false } })
+    expect(wrapper.find('[data-summary="cost"]').exists()).toBe(false)
+    expect(wrapper.find('[data-summary="margin"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Costo')
+    expect(wrapper.text()).not.toContain('38%')
+    expect(wrapper.get('[data-summary="price"]').text()).toBe('$1,299.00')
+    wrapper.unmount()
+  })
+
+  // PRODUCTOS-16: an unknown cost reads «—» like the margin, not «$0.00».
+  it('reads a dash for an unknown cost', () => {
+    const wrapper = mount(ProductSummaryPanel, { props: { ...props, costCents: 0, marginPercent: null } })
+    expect(wrapper.get('[data-summary="cost"]').text()).toBe('—')
+    wrapper.unmount()
+  })
+
   it('reads a dash for unknown margin and stock, and a negative margin in danger text', () => {
     const unknown = mount(ProductSummaryPanel, {
       props: { ...props, marginPercent: null, stockTotal: null },

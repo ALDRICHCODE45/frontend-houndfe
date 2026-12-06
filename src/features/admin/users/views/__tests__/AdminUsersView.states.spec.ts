@@ -227,17 +227,33 @@ describe('AdminUsersView states — row menu', () => {
     return Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent?.trim())
   }
 
-  it('lists Editar, Ver reporte de ventas and Eliminar… last', async () => {
+  // ADMIN-SISTEMA-03: the action says what it does (it deactivates, never deletes).
+  it('lists Editar, Cambiar contraseña…, Ver reporte de ventas and Desactivar… last', async () => {
     tableState.data.value = [makeUser()]
-    expect(await openMenu(mountView())).toEqual(['Editar', 'Ver reporte de ventas', 'Eliminar…'])
+    expect(await openMenu(mountView())).toEqual([
+      'Editar',
+      'Cambiar contraseña…',
+      'Ver reporte de ventas',
+      'Desactivar…',
+    ])
   })
 
-  it('shows no ⋮ when update is the only permission (it would only repeat the row click)', () => {
+  it('offers Reactivar instead of Desactivar… for an inactive user', async () => {
+    tableState.data.value = [makeUser({ isActive: false })]
+    expect(await openMenu(mountView())).toEqual([
+      'Editar',
+      'Cambiar contraseña…',
+      'Ver reporte de ventas',
+      'Reactivar',
+    ])
+  })
+
+  it('offers Editar and Cambiar contraseña… with update as the only permission', async () => {
     allow('update:User')
     tableState.data.value = [makeUser()]
     const wrapper = mountView()
-    expect(wrapper.find('[aria-label="Acciones de Juan Pérez"]').exists()).toBe(false)
     expect(wrapper.get('tbody tr').classes()).toContain('hf-clickable-row')
+    expect(await openMenu(wrapper)).toEqual(['Editar', 'Cambiar contraseña…'])
   })
 
   it('lists the report alone for a reader who cannot update or delete', async () => {

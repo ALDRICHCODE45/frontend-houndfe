@@ -211,6 +211,66 @@ describe('QuotationItemRow discount info', () => {
     expect(wrapper.text()).toContain('Cupón')
   })
 
+  // COT-06 (handoff 56 §5): the line shows its whole saving and the promotion name.
+  it('shows the whole-line saving with the promotion name (COT-06)', () => {
+    const wrapper = mountRow(
+      makeItem({ quantity: 2, discountAmountCents: 435, lineDiscountCents: 870, discountTitle: 'Semana del Paté' }),
+    )
+    expect(wrapper.get('[data-testid="discount-info"]').text()).toBe('Semana del Paté −$8.70')
+  })
+
+  it('derives the whole-line saving when an older payload lacks lineDiscountCents (COT-06)', () => {
+    const wrapper = mountRow(makeItem({ quantity: 3, discountAmountCents: 100, discountTitle: 'Promo' }))
+    expect(wrapper.get('[data-testid="discount-info"]').text()).toBe('Promo −$3.00')
+  })
+
+  // D16 (handoff 56 §12.1): a reward line carries the FULL unit price and the WHOLE-line saving.
+  it('a reward line shows the net line subtotal and the whole saving once (D16)', () => {
+    const wrapper = mountRow(
+      makeItem({
+        quantity: 1,
+        unitPriceCents: 6900,
+        discountAmountCents: 3450,
+        lineDiscountCents: 3450,
+        subtotalCents: 3450,
+        rewardKind: 'ADVANCED',
+        rewardDiscountPercent: 50,
+        rewardUnitCount: 1,
+        cappedUnits: null,
+        discountTitle: 'Complemento al 50 %',
+      }),
+    )
+    expect(wrapper.get('[data-testid="line-subtotal"]').text()).toContain('$34.50')
+    expect(wrapper.get('[data-testid="discount-info"]').text()).toBe('Complemento al 50 % −$34.50')
+  })
+
+  it('a reward line without subtotalCents derives the net line from the whole saving (D16)', () => {
+    const wrapper = mountRow(
+      makeItem({ quantity: 2, unitPriceCents: 6900, discountAmountCents: 6900, rewardKind: 'BUY_X_GET_Y', rewardUnitCount: 1, discountTitle: '2x1' }),
+    )
+    expect(wrapper.get('[data-testid="line-subtotal"]').text()).toContain('$69.00')
+    expect(wrapper.get('[data-testid="discount-info"]').text()).toBe('2x1 −$69.00')
+  })
+
+  it('a capped line says how many units got the discount (D18)', () => {
+    const wrapper = mountRow(
+      makeItem({
+        quantity: 5,
+        unitPriceCents: 6900,
+        discountAmountCents: 4140,
+        lineDiscountCents: 4140,
+        subtotalCents: 30360,
+        rewardKind: 'CAPPED_DISCOUNT',
+        rewardDiscountPercent: 20,
+        rewardUnitCount: 3,
+        cappedUnits: 2,
+        discountTitle: 'Promo 20 %',
+      }),
+    )
+    expect(wrapper.get('[data-testid="line-subtotal"]').text()).toContain('$303.60')
+    expect(wrapper.get('[data-testid="discount-units"]').text()).toBe('Descuento en 3 de 5 unidades')
+  })
+
   it('hides the discount info when no discount was applied', () => {
     const wrapper = mountRow(makeItem({ discountAmountCents: 0, discountTitle: null }))
     expect(wrapper.find('[data-testid="discount-info"]').exists()).toBe(false)
@@ -461,5 +521,23 @@ describe('QuotationItemRow stock badge (REQ-QTN-013 / S8.2)', () => {
     expect(wrapper.find('[data-testid="quantity-increase"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="quantity-decrease"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="item-actions-menu"]').exists()).toBe(true)
+  })
+})
+
+// COT-08: a read-only quotation showed «$24.65 c/u · −$4.35» twice and the
+// amount, but never the quantity.
+describe('QuotationItemRow — read-only quantity (COT-08)', () => {
+  it('reads «2 × $24.65 = $49.30» once, like the draft and the PDF', () => {
+    const wrapper = mountRow(
+      makeItem({ quantity: 2, unitPriceCents: 2465, discountAmountCents: 435 }),
+      true,
+    )
+    const line = wrapper.get('[data-testid="readonly-line"]')
+    expect(line.text().replace(/\s+/g, ' ')).toBe('2 × $24.65 = $49.30')
+  })
+
+  it('does not repeat the unit price on the right in read-only', () => {
+    const wrapper = mountRow(makeItem({ quantity: 2, unitPriceCents: 2465 }), true)
+    expect(wrapper.text().match(/\$24\.65 c\/u/g)).toHaveLength(1)
   })
 })

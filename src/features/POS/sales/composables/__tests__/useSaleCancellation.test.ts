@@ -1,7 +1,7 @@
 // PCA-3 (promotion-capacity-alerts): cancellation mutation orchestration.
 //
 // Backend contract §2.8–2.9 + §3.3:
-//   - The UI flow must ALWAYS send { reason: 'CUSTOMER_REQUEST' }.
+//   - The UI flow sends the reason the cashier chose (VENTAS-11), never a silent default.
 //   - Success restores stock + promotion capacity, so the mutation must
 //     invalidate: current sale detail, every confirmed-sale list slot, every
 //     pending-refund queue slot, the dashboard recent/debt sale slots, all
@@ -85,11 +85,62 @@ describe('useSaleCancellation (PCA-3)', () => {
     toastAddMock.mockReset()
   })
 
+  it('sends the reason the cashier chose (VENTAS-11)', async () => {
+    vi.mocked(saleApi.cancelSale).mockResolvedValue(response)
+    const { composable } = mountComposable(() => 'sale-1')
+
+    await composable.cancelSale('DUPLICATE_SALE')
+
+    expect(saleApi.cancelSale).toHaveBeenCalledWith('sale-1', { reason: 'DUPLICATE_SALE' })
+  })
+
+  it('D8 (handoff 58): sends the note with the reason', async () => {
+    vi.mocked(saleApi.cancelSale).mockResolvedValue(response)
+    const { composable } = mountComposable(() => 'sale-1')
+
+    await composable.cancelSale('OTHER', 'El cliente se llevó otro modelo')
+
+    expect(saleApi.cancelSale).toHaveBeenCalledWith('sale-1', { reason: 'OTHER', cancelNote: 'El cliente se llevó otro modelo' })
+  })
+
+  // VENTAS-03 / D8: shipped sales and delivered orders still answer 409 SALE_DELIVERED_CANNOT_CANCEL;
+  // «Reintenta» never helped, so the real reason is shown.
+  it('explains a delivered sale instead of asking to retry', async () => {
+    vi.mocked(saleApi.cancelSale).mockRejectedValue({
+      response: { status: 409, data: { statusCode: 409, error: 'SALE_DELIVERED_CANNOT_CANCEL', message: 'Sale delivered' } },
+    })
+    const { composable } = mountComposable(() => 'sale-1')
+
+    expect(await composable.cancelSale('CUSTOMER_REQUEST')).toBeUndefined()
+
+    expect(toastAddMock).toHaveBeenCalledExactlyOnceWith({
+      title: 'No se pudo cancelar la venta',
+      description:
+        'Esta venta ya salió como pedido, venta en línea o envío, así que no se puede cancelar desde aquí. No se cambió nada.',
+      color: 'error',
+    })
+  })
+
+  it('shows the server reason of any other refusal instead of «Reintenta»', async () => {
+    vi.mocked(saleApi.cancelSale).mockRejectedValue({
+      response: { status: 422, data: { statusCode: 422, error: 'SOME_RULE', message: 'La venta tiene un reembolso en curso.' } },
+    })
+    const { composable } = mountComposable(() => 'sale-1')
+
+    await composable.cancelSale('CUSTOMER_REQUEST')
+
+    expect(toastAddMock).toHaveBeenCalledExactlyOnceWith({
+      title: 'No se pudo cancelar la venta',
+      description: 'La venta tiene un reembolso en curso.',
+      color: 'error',
+    })
+  })
+
   it('always cancels with the exact CUSTOMER_REQUEST body and returns the response', async () => {
     vi.mocked(saleApi.cancelSale).mockResolvedValue(response)
     const { composable } = mountComposable(() => 'sale-1')
 
-    const result = await composable.cancelSale()
+    const result = await composable.cancelSale('CUSTOMER_REQUEST')
 
     expect(saleApi.cancelSale).toHaveBeenCalledTimes(1)
     expect(saleApi.cancelSale).toHaveBeenCalledWith('sale-1', { reason: 'CUSTOMER_REQUEST' })
@@ -100,7 +151,7 @@ describe('useSaleCancellation (PCA-3)', () => {
     vi.mocked(saleApi.cancelSale).mockResolvedValue(response)
     const { composable, invalidateQueries } = mountComposable(() => 'sale-1')
 
-    await composable.cancelSale()
+    await composable.cancelSale('CUSTOMER_REQUEST')
 
     const keys = invalidatedKeys(invalidateQueries)
     for (const expected of [
@@ -124,21 +175,23 @@ describe('useSaleCancellation (PCA-3)', () => {
     vi.mocked(saleApi.cancelSale).mockResolvedValue(response)
     const { composable } = mountComposable(() => 'sale-1')
 
-    await composable.cancelSale()
+    await composable.cancelSale('CUSTOMER_REQUEST')
 
     expect(toastAddMock).toHaveBeenCalledTimes(1)
     const toast = toastAddMock.mock.calls[0]?.[0] as { color: string; description: string }
     expect(toast.color).toBe('success')
     // The full phrase is asserted on purpose: the refunded amount also renders a
     // "2" ($1,270.00), so a loose /2/ match would pass even with a wrong count.
-    expect(toast.description).toBe('$1,270.00 reembolsados · 3 unidades restauradas')
+    // VENTAS-11: nothing is refunded yet — the money becomes a pending refund.
+    expect(toast.description).toBe('Reembolso pendiente: $1,270.00 · 3 unidades restauradas')
+    expect(toast.description).not.toContain('reembolsados')
   })
 
   it('sums the authoritative restored units instead of counting restocked rows', async () => {
     vi.mocked(saleApi.cancelSale).mockResolvedValue(response)
     const { composable } = mountComposable(() => 'sale-1')
 
-    await composable.cancelSale()
+    await composable.cancelSale('CUSTOMER_REQUEST')
 
     const toast = toastAddMock.mock.calls[0]?.[0] as { color: string; description: string }
     expect(toast.color).toBe('success')
@@ -154,7 +207,7 @@ describe('useSaleCancellation (PCA-3)', () => {
     })
     const { composable } = mountComposable(() => 'sale-1')
 
-    await composable.cancelSale()
+    await composable.cancelSale('CUSTOMER_REQUEST')
 
     const toast = toastAddMock.mock.calls[0]?.[0] as { description: string }
     expect(toast.description).toContain('1 unidad restaurada')
@@ -169,11 +222,11 @@ describe('useSaleCancellation (PCA-3)', () => {
     })
     const { composable } = mountComposable(() => 'sale-1')
 
-    await composable.cancelSale()
+    await composable.cancelSale('CUSTOMER_REQUEST')
 
     const toast = toastAddMock.mock.calls[0]?.[0] as { color: string; description: string }
     expect(toast.color).toBe('success')
-    expect(toast.description).toContain('$0.00')
+    expect(toast.description).toBe('No había pagos que devolver.')
     expect(toast.description).not.toMatch(/restaurad/i)
   })
 
@@ -183,7 +236,7 @@ describe('useSaleCancellation (PCA-3)', () => {
     })
     const { composable, invalidateQueries } = mountComposable(() => 'sale-1')
 
-    const result = await composable.cancelSale()
+    const result = await composable.cancelSale('CUSTOMER_REQUEST')
 
     expect(result).toBeUndefined()
     const toast = toastAddMock.mock.calls[0]?.[0] as { color: string; description: string }
@@ -200,7 +253,7 @@ describe('useSaleCancellation (PCA-3)', () => {
     })
     const { composable, invalidateQueries } = mountComposable(() => 'sale-1')
 
-    const result = await composable.cancelSale()
+    const result = await composable.cancelSale('CUSTOMER_REQUEST')
 
     expect(result).toBeUndefined()
     expect(toastAddMock).toHaveBeenCalledWith(expect.objectContaining({ color: 'error' }))
@@ -224,7 +277,7 @@ describe('useSaleCancellation (PCA-3)', () => {
     })
     const { composable, invalidateQueries } = mountComposable(() => 'sale-1')
 
-    const result = await composable.cancelSale()
+    const result = await composable.cancelSale('CUSTOMER_REQUEST')
 
     // The caller closes the confirmation only on a truthy success response.
     expect(result).toBeUndefined()
@@ -244,7 +297,7 @@ describe('useSaleCancellation (PCA-3)', () => {
     async (error) => {
       vi.mocked(saleApi.cancelSale).mockRejectedValue(error)
       const { composable, invalidateQueries } = mountComposable(() => 'sale-1')
-      expect(await composable.cancelSale()).toBeUndefined()
+      expect(await composable.cancelSale('CUSTOMER_REQUEST')).toBeUndefined()
       expect(invalidateQueries).not.toHaveBeenCalled()
       expect(toastAddMock).toHaveBeenCalledExactlyOnceWith({
         title: 'No se pudo cancelar la venta',
@@ -258,7 +311,7 @@ describe('useSaleCancellation (PCA-3)', () => {
     vi.mocked(saleApi.cancelSale).mockRejectedValue(new Error('boom'))
     const { composable } = mountComposable(() => 'sale-1')
 
-    const result = await composable.cancelSale()
+    const result = await composable.cancelSale('CUSTOMER_REQUEST')
 
     expect(result).toBeUndefined()
     const toast = toastAddMock.mock.calls[0]?.[0] as { color: string; description?: string }
@@ -280,7 +333,7 @@ describe('useSaleCancellation (PCA-3)', () => {
       vi.mocked(saleApi.cancelSale).mockRejectedValue(shipmentActive)
       const { composable, invalidateQueries } = mountComposable(() => 'sale-1')
 
-      expect(await composable.cancelSale()).toBeUndefined()
+      expect(await composable.cancelSale('CUSTOMER_REQUEST')).toBeUndefined()
       expect(toastAddMock).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ title: 'Primero cancela la guía de este pedido', color: 'warning' }),
       )
@@ -296,7 +349,7 @@ describe('useSaleCancellation (PCA-3)', () => {
       vi.mocked(saleApi.cancelSale).mockRejectedValue(shipmentActive)
       const onShipmentActive = vi.fn()
       const { composable } = mountComposable(() => 'sale-1', { onShipmentActive })
-      await composable.cancelSale()
+      await composable.cancelSale('CUSTOMER_REQUEST')
       expect(onShipmentActive).toHaveBeenCalledExactlyOnceWith('shp-1')
     })
 
@@ -304,7 +357,7 @@ describe('useSaleCancellation (PCA-3)', () => {
       vi.mocked(saleApi.cancelSale).mockRejectedValue({ response: { status: 409, data: { error: 'SHIPMENT_ACTIVE' } } })
       const onShipmentActive = vi.fn()
       const { composable } = mountComposable(() => 'sale-1', { onShipmentActive })
-      await composable.cancelSale()
+      await composable.cancelSale('CUSTOMER_REQUEST')
       expect(onShipmentActive).toHaveBeenCalledExactlyOnceWith(null)
     })
 
@@ -312,7 +365,7 @@ describe('useSaleCancellation (PCA-3)', () => {
       vi.mocked(saleApi.cancelSale).mockResolvedValue(response)
       const onShipmentActive = vi.fn()
       const { composable } = mountComposable(() => 'sale-1', { onShipmentActive })
-      expect(await composable.cancelSale()).toEqual(response)
+      expect(await composable.cancelSale('CUSTOMER_REQUEST')).toEqual(response)
       expect(saleApi.cancelSale).toHaveBeenCalledWith('sale-1', { reason: 'CUSTOMER_REQUEST' })
       expect(onShipmentActive).not.toHaveBeenCalled()
       expect(toastAddMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'Venta cancelada', color: 'success' }))
@@ -326,7 +379,7 @@ describe('useSaleCancellation (PCA-3)', () => {
     )
     const { composable } = mountComposable(() => 'sale-1')
 
-    const pending = composable.cancelSale()
+    const pending = composable.cancelSale('CUSTOMER_REQUEST')
     await Promise.resolve()
     expect(composable.isPending.value).toBe(true)
 

@@ -140,7 +140,7 @@ function stockLabel(variant: PosCatalogVariant): string {
               {{ variant.sku }}
             </p>
             <p class="text-sm text-toned">
-              {{ variant.price ? formatPrice(variant.price.priceDecimal) : '—' }}
+              {{ variant.price && variant.price.priceDecimal > 0 ? formatPrice(variant.price.priceDecimal) : 'Sin precio' }}
             </p>
           </div>
 

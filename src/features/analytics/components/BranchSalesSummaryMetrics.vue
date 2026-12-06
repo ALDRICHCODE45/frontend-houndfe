@@ -24,6 +24,39 @@ function amount(key: BranchSalesSummaryMetricKey) {
   return key === 'saleCount' ? countFormatter.format(value) : formatCentsMXN(value)
 }
 
+// AUTH-RRHH-10 / D22 (handoff 55): «Brutas = productos; netas = brutas −
+// descuentos − devoluciones; el envío en una línea aparte.» The breakdown is
+// shown exactly as the server sends it. An older payload without the breakdown
+// keeps the wording of the API it came from (net then included shipping).
+const hasBreakdown = computed(() =>
+  typeof props.summary.discountsCents === 'number'
+  && typeof props.summary.returnsCents === 'number'
+  && typeof props.summary.shippingCents === 'number',
+)
+const NET_SALES_HINT = 'Ventas brutas menos descuentos y devoluciones. Sin envío.'
+const LEGACY_NET_SALES_HINT = 'Total de los tickets después de descuentos. Incluye el envío.'
+const netSalesHint = computed(() => (hasBreakdown.value ? NET_SALES_HINT : LEGACY_NET_SALES_HINT))
+const KPI_HINTS: Partial<Record<BranchSalesTimeseriesMetricKey, string>> = {
+  grossSalesCents: 'Productos vendidos antes de descuentos. Sin envío.',
+  averageTicketCents: 'Ventas netas entre la cantidad de ventas. Sin envío.',
+}
+const kpiHint = (key: BranchSalesTimeseriesMetricKey) =>
+  key === 'averageTicketCents' && !hasBreakdown.value ? undefined : KPI_HINTS[key]
+
+/** Rows of the breakdown; a deduction reads with a minus sign, never recomputed. */
+const breakdownRows = computed(() => {
+  const s = props.summary
+  if (!hasBreakdown.value) return []
+  const minus = (cents: number) => (cents > 0 ? `−${formatCentsMXN(cents)}` : formatCentsMXN(cents))
+  return [
+    { key: 'gross', label: 'Ventas brutas (productos)', value: formatCentsMXN(s.grossSalesCents) },
+    { key: 'discounts', label: 'Descuentos', value: minus(s.discountsCents!) },
+    { key: 'returns', label: 'Devoluciones', value: minus(s.returnsCents!) },
+    { key: 'net', label: 'Ventas netas', value: formatCentsMXN(s.netSalesCents) },
+    { key: 'shipping', label: 'Envíos (aparte)', value: formatCentsMXN(s.shippingCents!) },
+  ]
+})
+
 const salesKpis = [
   { key: 'grossSalesCents', label: 'Ventas brutas', icon: 'i-lucide-receipt-text' },
   { key: 'collectedCents', label: 'Cobrado', icon: 'i-lucide-circle-dollar-sign' },
@@ -75,6 +108,16 @@ const refundsHeadingId = `${uid}-refunds-heading`
             <dd class="tabular-nums">
               <div class="dashboard-hero-value"><span>{{ amount('netSalesCents') }}</span><span>MXN</span></div>
               <p class="dashboard-hero-period">{{ periodLabel }}</p>
+              <p class="dashboard-metric-hint" data-testid="branch-summary-net-sales-hint">{{ netSalesHint }}</p>
+              <table v-if="breakdownRows.length" data-testid="branch-summary-breakdown" class="dashboard-breakdown">
+                <caption class="sr-only">Desglose de ventas</caption>
+                <tbody>
+                  <tr v-for="row in breakdownRows" :key="row.key" :class="`dashboard-breakdown-${row.key}`">
+                    <th scope="row">{{ row.label }}</th>
+                    <td>{{ row.value }}</td>
+                  </tr>
+                </tbody>
+              </table>
               <div v-if="hasPoints" class="dashboard-hero-visual" aria-hidden="true">
                 <div class="dashboard-sparkline dashboard-hero-spark">
                   <VisXYContainer :data="props.points" :height="120" :prevent-empty-domain="true" :duration="0" :margin="{ top: 5, bottom: 2, left: 0, right: 2 }">
@@ -93,6 +136,7 @@ const refundsHeadingId = `${uid}-refunds-heading`
           <dt class="dashboard-metric-label"><UIcon :name="kpi.icon" aria-hidden="true" class="size-4 shrink-0" /><span>{{ kpi.label }}</span><span v-if="kpi.key === 'outstandingDebtCents'" class="dashboard-warning-dot" aria-hidden="true" /></dt>
           <dd class="tabular-nums">
             <div class="dashboard-metric-value">{{ amount(kpi.key) }}</div>
+            <p v-if="kpiHint(kpi.key)" class="dashboard-metric-hint" data-testid="branch-summary-kpi-hint">{{ kpiHint(kpi.key) }}</p>
             <span v-if="kpi.key === 'outstandingDebtCents' && props.summary.outstandingDebtCents > 0" data-testid="branch-summary-debt-status" class="dashboard-metric-status"><UIcon name="i-lucide-alert-circle" aria-hidden="true" class="size-3" />Con deuda pendiente</span>
             <div v-if="hasPoints" class="dashboard-sparkline dashboard-card-spark" aria-hidden="true">
               <VisXYContainer :data="props.points" :height="30" :prevent-empty-domain="true" :duration="0" :margin="{ top: 5, bottom: 2, left: 0, right: 2 }">

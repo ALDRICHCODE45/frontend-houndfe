@@ -45,7 +45,13 @@ interface EligibleSaleAvailabilityInCurrentRoute {
 interface EligibleSaleAvailabilityOccupied {
   state: 'OCCUPIED'
   reason: 'RESERVED_BY_ROUTE'
-  occupiedRoute: { id: string, status: 'DRAFT' | 'ACTIVE' } | null
+  /** Handoff 48 §5 (ENVIOS-27): `createdAt` + `driver` name the route; optional on older payloads. */
+  occupiedRoute: {
+    id: string
+    status: 'DRAFT' | 'ACTIVE'
+    createdAt?: string | null
+    driver?: { id: string, name: string } | null
+  } | null
 }
 
 interface EligibleSaleAvailabilityIneligible {

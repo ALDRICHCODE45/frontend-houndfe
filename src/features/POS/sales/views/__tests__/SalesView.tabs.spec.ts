@@ -185,6 +185,27 @@ describe('SalesView — closing a sale tab (T4a, audit #2)', () => {
     wrapper.unmount()
   })
 
+  // VENTAS-02: a role without permission to discard drafts got «Error · Insufficient permissions».
+  it('explains in Spanish when the role may not discard the sale (403)', async () => {
+    closeTabMock.mockRejectedValue({
+      response: { status: 403, data: { statusCode: 403, message: 'Insufficient permissions' } },
+    })
+    addToast.mockClear()
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="close-tab-sale-a"]').trigger('click')
+    await flushPromises()
+
+    const toast = addToast.mock.calls[addToast.mock.calls.length - 1]?.[0] as { title: string; description: string }
+    expect(toast.title).toBe('No se pudo cerrar la venta')
+    expect(toast.description).toBe(
+      'Solo quien abrió esta venta puede descartarla, y tu rol necesita permiso para editar ventas.',
+    )
+    expect(JSON.stringify(addToast.mock.calls)).not.toContain('Insufficient permissions')
+    wrapper.unmount()
+  })
+
   it('asks before closing a sale with products and says what is lost', async () => {
     const wrapper = mountView()
     await flushPromises()

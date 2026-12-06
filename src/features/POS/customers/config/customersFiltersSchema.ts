@@ -65,7 +65,14 @@ export const CUSTOMERS_FILTER_LABELS: Record<string, string> = {
   hasEmail: 'Correo',
   hasPhone: 'Teléfono',
   hasChatbotRequests: 'Solicitudes del chatbot',
+  archived: 'Archivados',
 }
+
+// Handoff 49 §1.3 (D14): unset = `exclude`, the server default (archived customers hidden).
+const ARCHIVED_OPTIONS: FilterOption[] = [
+  { label: 'Incluir archivados', value: 'include' },
+  { label: 'Solo archivados', value: 'only' },
+]
 
 const DAYS_OPTIONS: FilterOption[] = [
   { label: '30 días', value: '30' },
@@ -181,5 +188,8 @@ export function createCustomersFiltersSchema(sources: CustomersFilterSources) {
     flag('hasEmail', 'Comercial y contacto', 'Con correo', 'Sin correo'),
     flag('hasPhone', 'Comercial y contacto', 'Con teléfono', 'Sin teléfono'),
     flag('hasChatbotRequests', 'Comercial y contacto'),
+
+    // Not a metric param: no read:Sale needed (handoff 49 §1.3).
+    filter.singleEnum({ id: 'archived', section: 'Estado', label: label('archived'), options: ARCHIVED_OPTIONS }),
   ])
 }

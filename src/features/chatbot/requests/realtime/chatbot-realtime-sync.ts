@@ -236,7 +236,9 @@ export function startChatbotRealtimeSync(options: ChatbotRealtimeSyncOptions): (
   const refetchAll: RealtimeHandler<unknown> = () => {
     const tenant = options.getTenantId()
     if (!tenant) return
-    void client.invalidateQueries({ queryKey: chatbotRequestKeys.all(tenant) })
+    // A read already on its way (a screen that just opened) answers the catch-up too: aborting it
+    // and sending it again doubled every read on opening a request (CHATBOT-CATALOGO-16).
+    void client.invalidateQueries({ queryKey: chatbotRequestKeys.all(tenant) }, { cancelRefetch: false })
   }
 
   const offs: Array<() => void> = []

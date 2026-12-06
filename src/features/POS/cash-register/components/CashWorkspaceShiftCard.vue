@@ -51,6 +51,8 @@ const props = withDefaults(
     noShiftContext?: CashShiftContext
     /** The Apertura task is already showing, so "Abrir un turno" would lead nowhere. */
     openingActive?: boolean
+    /** D13: the viewer may still verify, so the declared amounts stay hidden. */
+    hideDeclared?: boolean
   }>(),
   {
     hasSelection: false,
@@ -61,6 +63,7 @@ const props = withDefaults(
     isOwnShift: null,
     noShiftContext: 'choose-register',
     openingActive: false,
+    hideDeclared: false,
   },
 )
 
@@ -169,6 +172,7 @@ const frozenLabel = computed(() =>
       <CashSessionSummary
         embedded
         :detail="detail"
+        :hide-declared="hideDeclared"
         :loading="loading"
         :error="error"
         :error-message="errorMessage"

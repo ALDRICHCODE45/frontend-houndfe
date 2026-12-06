@@ -23,6 +23,8 @@ export type EditorialTableCell = {
   naAdmitted: boolean
   /** The policy makes this datum required to publish. Guidance only: saving never depends on it. */
   required: boolean
+  /** PRODUCTOS-05: the policy resolved and does not ask for it to publish (an optional datum): «falta» never counts it. */
+  optional?: boolean
 }
 export type EditorialTableRow = {
   code: string
@@ -155,14 +157,20 @@ export function buildEditorialAttributeTable({ family, definitions, values, subj
       // so it is admitted when the rule admits it on the document as it will be after that declaration.
       const naAdmitted = allowsEditorialNotApplicable(rule) || (column.owner === 'sellable' && isEditorialOptionalBinding(binding)
         && allowsEditorialNotApplicable(policyRule(family, binding, definitions, declareNonpertinent(policyDocument, column.variantId, definition.code), column.variantId)))
+      const required = rule?.applicability === 'applicable' && rule.required
       return { key: column.key, target, rowId: found?.id ?? null, input, filled,
-        naAdmitted, required: rule?.applicability === 'applicable' && rule.required }
+        naAdmitted, required, optional: !required && (isEditorialOptionalBinding(binding) || (rule != null && rule.applicability !== 'unresolved')) }
     }),
   })).sort((left, right) => left.label.localeCompare(right.label, 'es'))
   const orphanCount = values.filter(item => item.input.state !== 'omitted' && !matched.has(item.id)).length
   const counted = rows.filter(item => item.cells.some(Boolean))
   const rowsComplete = counted.filter(isEditorialRowComplete).length
   return { columns: used, rows, answered, total, missing: total - answered, rowsComplete, rowsTotal: counted.length, rowsMissing: counted.length - rowsComplete, orphanCount }
+}
+
+/** A row still asks for an answer: some cell is unanswered and the policy does not make it optional (PRODUCTOS-05). */
+export function isEditorialRowMissing(row: Pick<EditorialTableRow, 'cells'>): boolean {
+  return row.cells.some(cell => cell && !cell.filled && !cell.optional)
 }
 
 /** A row is complete when every cell it has is answered (a value, "Desconocido" or "No aplica"). */

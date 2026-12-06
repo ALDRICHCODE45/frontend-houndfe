@@ -20,7 +20,7 @@ import TenantUpsertSlideover from '../components/TenantUpsertSlideover.vue'
 import AdminMobileCard from '../../shared/components/AdminMobileCard.vue'
 import { noMatchTitleFor } from '../../shared/utils/list-state.utils'
 import '../styles/tenants-visual.css'
-import { buildTenantRowActions } from '../utils/tenant-actions.utils'
+import { buildTenantRowActions, tenantDeactivateDescription } from '../utils/tenant-actions.utils'
 
 declare const useToast: () => {
   add: (options: {
@@ -167,7 +167,7 @@ function openEdit(tenant: TenantTableRow) {
 
 async function handleDeactivate(tenant: TenantTableRow) {
   if (!canDeleteTenant.value) return
-  openConfirm(`¿Quieres desactivar la sucursal ${tenant.name}?`, () => {
+  openConfirm(tenantDeactivateDescription(tenant.name), () => {
     void deactivateMutation.mutateAsync(tenant.id)
   })
 }
@@ -242,6 +242,7 @@ function clearFilters() {
 
     <ConfirmModal
       :open="confirmState.open"
+      title="Desactivar sucursal"
       :description="confirmState.description"
       confirm-label="Desactivar"
       confirm-color="error"

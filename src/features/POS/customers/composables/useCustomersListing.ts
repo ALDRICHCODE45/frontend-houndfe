@@ -93,6 +93,9 @@ export function buildCustomersListingParams(
   filters: Record<string, string>,
   access: Access,
 ): CustomerListingParams {
+  // Audit CLIENTES-05 / handoff 49 §3: sent as typed (trimmed). The server matches accents, case and
+  // a phone pasted as the list shows it («+52 55 1234 9901», «(55) 1234-9901»), country code included;
+  // normalizing here too would cut foreign codes and could disagree with it.
   const search = params.globalFilter?.trim() ?? ''
   const allowedFilters = Object.fromEntries(
     Object.entries(filters).filter(([param, value]) => value !== '' && (access.canReadSales || !METRIC_PARAMS.has(param))),

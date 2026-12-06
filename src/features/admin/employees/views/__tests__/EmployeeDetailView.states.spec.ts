@@ -12,6 +12,7 @@ import DetailPageFrame from '@/core/shared/components/DetailPageFrame.vue'
 import { isBelowBreakpoint } from '../../__tests__/helpers/employeesServerTable'
 import { EMPLOYEE_DETAIL_TABS } from '../../composables/useEmployeeDetail'
 import type { Employee } from '../../interfaces/employee.types'
+import { mexicoCityToday } from '@/core/shared/utils/mexicoCityCalendar'
 
 vi.mock('@vueuse/core', async (importOriginal) =>
   (await import('../../__tests__/helpers/employeesServerTable')).withBreakpointMock(
@@ -47,6 +48,11 @@ vi.mock('../../composables/useEmployeeDetail', async (importOriginal) => {
     }),
   }
 })
+
+const positionHistory = ref<unknown[]>([])
+vi.mock('../../composables/useCompensacion', () => ({
+  useEmployeePositionHistory: () => ({ data: positionHistory }),
+}))
 
 vi.mock('../../composables/useManagerResolution', () => ({
   useManagerResolution: () => ({
@@ -124,6 +130,7 @@ afterEach(() => {
 })
 
 beforeEach(() => {
+  positionHistory.value = []
   state.employee.value = undefined
   state.isLoading.value = false
   state.isError.value = false
@@ -234,6 +241,20 @@ describe('EmployeeDetailView states — data', () => {
     expect(header.text()).toContain('Gerente de tienda · Operaciones')
     expect(wrapper.find('.hf-empty-state').exists()).toBe(false)
     expect(wrapper.find('[data-testid="employee-detail-skeleton"]').exists()).toBe(false)
+  })
+
+  // AUTH-RRHH-08 (handoff 55): the server returns the position in effect today
+  // and flags the change dated tomorrow as `scheduled`; the header shows the record.
+  it('shows the position the server reports in the header while a change is scheduled', () => {
+    const today = mexicoCityToday()
+    state.employee.value = makeEmployee({ currentPosition: 'Vendedor', currentDepartment: 'Tienda Centro' })
+    positionHistory.value = [
+      { id: 'p2', employeeId: 'emp-uuid-1', position: 'Cajero', department: 'Tienda Centro', effectiveFrom: today.add({ days: 1 }).toString(), reason: 'Promoción', createdAt: '', scheduled: true },
+      { id: 'p1', employeeId: 'emp-uuid-1', position: 'Vendedor', department: 'Tienda Centro', effectiveFrom: today.subtract({ days: 300 }).toString(), reason: 'Alta', createdAt: '', scheduled: false },
+    ]
+    const header = mountView().get('[data-testid="employee-detail-header"]')
+    expect(header.text()).toContain('Vendedor · Tienda Centro')
+    expect(header.text()).not.toContain('Cajero')
   })
 
   // detail-page-frame S3: the header stays pinned above the full-width scroller.

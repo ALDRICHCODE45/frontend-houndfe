@@ -4,7 +4,7 @@
 // the USelectMenu options derivation are testable in isolation, with no
 // Nuxt UI mount overhead.
 
-import type { AssignableUser } from '@/features/POS/users/interfaces/user.types'
+import type { RecipientUser as AssignableUser } from '../interfaces/notification-config.types'
 import { NOTIFICATION_CONFIG_COPY } from '../copy'
 
 /** A resolved recipient row — name if available, otherwise a stale marker. */
@@ -24,8 +24,13 @@ export interface ResolvedRecipient {
  */
 export function computeRecipientOptions(
   assignable: readonly AssignableUser[],
-): Array<{ value: string; label: string }> {
-  return assignable.map((u) => ({ value: u.id, label: u.name }))
+): Array<{ value: string; label: string; description?: string }> {
+  // ADMIN-SISTEMA-09: the email tells apart two people with the same name.
+  return assignable.map((u) => ({
+    value: u.id,
+    label: u.name,
+    ...(u.email ? { description: u.email } : {}),
+  }))
 }
 
 /**

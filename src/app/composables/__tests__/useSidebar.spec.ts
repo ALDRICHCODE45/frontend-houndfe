@@ -10,8 +10,9 @@ vi.mock('@/features/auth/stores/useAuthStore', () => ({
 }))
 
 // vue-router mock
+const { routerReplace } = vi.hoisted(() => ({ routerReplace: vi.fn() }))
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: routerReplace }),
 }))
 
 // Mock Nuxt UI toast (declared globally - needed for sidebar error handling)
@@ -441,5 +442,53 @@ describe('useSidebar — collapsed rail keeps authorized destinations (S2/S4)', 
 
     expect(items.some((item) => item.label === 'Admin')).toBe(false)
     expect(items.every((item) => (item.children?.length ?? 0) > 0)).toBe(true)
+  })
+})
+
+describe('useSidebar — «Nueva venta» follows the route grant (ROLES-20)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+  })
+
+  async function topLevelLabels(userCan: ReturnType<typeof vi.fn>) {
+    vi.mocked(useAuthStore).mockReturnValue(
+      makeAuthStore({ userCan }) as unknown as ReturnType<typeof useAuthStore>,
+    )
+    const { useSidebar } = await import('../useSidebar')
+    return useSidebar()
+      .getNavigationItems(false)
+      .map((item) => item.label)
+  }
+
+  it('shows «Nueva venta» to a user who can create sales', async () => {
+    expect(await topLevelLabels(userCanOnly(['create', 'Sale']))).toContain('Nueva venta')
+  })
+
+  it('hides «Nueva venta» from a user who can only edit sales', async () => {
+    expect(await topLevelLabels(userCanOnly(['update', 'Sale']))).not.toContain('Nueva venta')
+  })
+})
+
+describe('useSidebar — logout lands on a clean login (AUTH-RRHH-22)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+  })
+
+  it('replaces the current screen with a plain /login after logging out', async () => {
+    const logout = vi.fn().mockResolvedValue(undefined)
+    vi.mocked(useAuthStore).mockReturnValue(
+      makeAuthStore({ logout }) as unknown as ReturnType<typeof useAuthStore>,
+    )
+    const { useSidebar } = await import('../useSidebar')
+    const item = useSidebar()
+      .userItems.value.flat()
+      .find((entry) => entry.label === 'Cerrar sesión')!
+
+    await item.onSelect!(new Event('select'))
+
+    expect(logout).toHaveBeenCalledOnce()
+    expect(routerReplace).toHaveBeenCalledWith({ path: '/login' })
   })
 })

@@ -255,7 +255,8 @@ function makeQuotation(overrides: Partial<QuotationResponseDto> = {}): Quotation
     globalPriceListId: null,
     priceListExplicitlySet: false,
     status: 'DRAFT',
-    expiresAt: '2026-09-01T00:00:00.000Z',
+    // Far ahead: a live draft (a draft past its expiry is read-only, COT-03).
+    expiresAt: '2099-09-01T00:00:00.000Z',
     cancelReason: null,
     canceledAt: null,
     subtotalCents: 0,
@@ -268,12 +269,13 @@ function makeQuotation(overrides: Partial<QuotationResponseDto> = {}): Quotation
     appliedPromotions: [],
     vetoedPromotionIds: [],
     optedInManualPromotionIds: [],
-    effectiveStatus: 'DRAFT',
     sellerUserId: '',
     seller: null,
     createdAt: '2026-08-01T00:00:00.000Z',
     updatedAt: '2026-08-01T00:00:00.000Z',
     ...overrides,
+    // The API's effectiveStatus follows the stored status unless a test sets it.
+    effectiveStatus: overrides.effectiveStatus ?? overrides.status ?? 'DRAFT',
   }
 }
 
@@ -340,6 +342,7 @@ const stubs = {
     `,
   },
   AssignCustomerSlideover: {
+    name: 'AssignCustomerSlideover',
     props: ['open', 'saleId', 'portalClass'],
     emits: ['update:open', 'customer-selected'],
     template: '<div v-if="open" data-testid="customer-slideover" />',
@@ -428,7 +431,8 @@ const stubs = {
   // button) so the existing selectors continue to anchor on a stable
   // point.
   QuotationPromotionCard: {
-    props: ['promotion', 'method', 'readonly'],
+    name: 'QuotationPromotionCard',
+    props: ['promotion', 'method', 'readonly', 'savingsCents'],
     emits: ['remove', 'veto'],
     template: `
       <div
@@ -436,13 +440,13 @@ const stubs = {
         :data-promotion-id="promotion.promotionId"
       >
         <span data-testid="promo-title">{{ promotion.title }}</span>
-        <span data-testid="promo-discount">-{{ promotion.discountCents / 100 }}</span>
+        <span data-testid="promo-discount">-{{ (savingsCents ?? promotion.discountCents) / 100 }}</span>
         <span data-testid="promo-method-badge">{{ method === 'MANUAL' ? 'Manual' : 'Automática' }}</span>
         <button
           type="button"
           data-testid="promo-remove-btn"
           @click="method === 'MANUAL' ? $emit('remove', promotion.promotionId) : $emit('veto', promotion.promotionId)"
-        >{{ method === 'MANUAL' ? 'Quitar' : 'Vetar' }}</button>
+        >{{ method === 'MANUAL' ? 'Quitar' : 'No aplicar' }}</button>
       </div>
     `,
   },
@@ -701,6 +705,22 @@ describe('QuotationDetailView — progress stepper (T-UI-11)', () => {
     expect(wrapper.get('[data-testid="stepper-step-2"]').attributes('data-state')).toBe('active')
   })
 
+  // COT-16 (handoff 58): the stepper reads `sentAt`, so a converted or expired quotation that was
+  // sent shows when; one with a stored send time is never «No enviada».
+  it('forwards sentAt: a converted quotation shows «Enviada» with its date', () => {
+    state.quotation.value = makeQuotation({ status: 'CONVERTED_TO_SALE', sentAt: '2026-12-03T17:30:00.000Z' })
+    const wrapper = mountView()
+    const sentStep = wrapper.get('[data-testid="stepper-step-1"]')
+    expect(sentStep.attributes('data-state')).toBe('completed')
+    expect(sentStep.find('[data-testid="stepper-sent-date"]').exists()).toBe(true)
+  })
+
+  it('a cancelled quotation without sentAt still reads «No enviada»', () => {
+    state.quotation.value = makeQuotation({ status: 'CANCELLED', sentAt: null })
+    const wrapper = mountView()
+    expect(wrapper.get('[data-testid="stepper-step-1"]').text()).toContain('No enviada')
+  })
+
   it('hides the stepper during the create-flow loading state', async () => {
     route.path = '/pos/cotizaciones/nueva'
     route.params = {}
@@ -753,7 +773,7 @@ describe('QuotationDetailView customer section', () => {
     const wrapper = mountView()
     const button = wrapper.get('[data-testid="change-customer-button"]')
 
-    expect(button.text()).toContain('Cambiar cliente')
+    expect(button.text()).toContain('Asignar cliente') // COT-21: no customer yet
     await button.trigger('click')
     expect(wrapper.find('[data-testid="customer-slideover"]').exists()).toBe(true)
   })
@@ -811,28 +831,68 @@ describe('QuotationDetailView price list and mode switch', () => {
   })
 })
 
-describe('QuotationDetailView create flow', () => {
-  it('shows loading and creates a draft with the optional customerId query param', async () => {
+describe('QuotationDetailView create flow (D19 / ROLES-15)', () => {
+  function openNew(query: Record<string, string> = {}) {
     route.path = '/pos/cotizaciones/nueva'
     route.params = {}
-    route.query = { customerId: 'customer-9' }
+    route.query = query
     state.quotation.value = undefined
-    let resolveCreate!: (value: QuotationResponseDto) => void
-    state.createDraft.mockReturnValue(
-      new Promise<QuotationResponseDto>((resolve) => {
-        resolveCreate = resolve
-      }),
-    )
+  }
 
+  it('opening «Nueva cotización» creates nothing: no draft, no folio until the first save', async () => {
+    openNew({ customerId: 'customer-9' })
     const wrapper = mountView()
     await flushPromises()
 
-    expect(state.createDraft).toHaveBeenCalledWith('customer-9')
-    expect(wrapper.find('[data-testid="create-loading"]').exists()).toBe(true)
+    expect(state.createDraft).not.toHaveBeenCalled()
+    expect(wrapper.get('h1').text()).toBe('Nueva cotización')
+    expect(wrapper.get('[data-testid="new-quotation-start"]').text()).toContain(
+      'El folio se asigna al guardar',
+    )
+  })
 
-    resolveCreate(makeQuotation({ id: 'created-9' }))
+  it('the first product saves the quotation: creates the draft (with the customer) then adds it', async () => {
+    openNew({ customerId: 'customer-9' })
+    const order: string[] = []
+    state.createDraft.mockImplementation(async () => {
+      order.push('create')
+      return makeQuotation({ id: 'created-9' })
+    })
+    state.addItem.mockImplementation(async () => {
+      order.push('add')
+      return makeQuotation({ id: 'created-9' })
+    })
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="new-quotation-add-product"]').trigger('click')
+    wrapper.findComponent(ProductSearchPanel).vm.$emit('add-product', 'product-1', 'variant-7')
     await flushPromises()
-    expect(wrapper.find('[data-testid="create-loading"]').exists()).toBe(false)
+
+    expect(state.createDraft).toHaveBeenCalledWith('customer-9')
+    expect(state.addItem).toHaveBeenCalledWith('product-1', 1, 'variant-7')
+    expect(order).toEqual(['create', 'add'])
+  })
+
+  it('assigning a customer first saves the quotation with that customer', async () => {
+    openNew()
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="new-quotation-assign-customer"]').trigger('click')
+    wrapper.findComponent({ name: 'AssignCustomerSlideover' }).vm.$emit('customer-selected', 'customer-3')
+    await flushPromises()
+
+    expect(state.createDraft).toHaveBeenCalledWith('customer-3')
+    expect(state.assignCustomer).not.toHaveBeenCalled()
+  })
+
+  it('a failed first save says so and offers Reintentar', async () => {
+    openNew()
+    state.createDraft.mockRejectedValueOnce(new Error('boom'))
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="new-quotation-add-product"]').trigger('click')
+    wrapper.findComponent(ProductSearchPanel).vm.$emit('add-product', 'product-1', null)
+    await flushPromises()
+
+    expect(state.addItem).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="detail-error"]').exists()).toBe(true)
   })
 
   it('does not create another draft on a detail route', async () => {
@@ -1720,13 +1780,13 @@ describe('QuotationDetailView promotions section (S6)', () => {
     // T-UI-20 — the QuotationPromotionCard carries `data-promotion-id` on
     // the root + `promo-remove-btn` on the action button. The view
     // passes `method='MANUAL'` for opted-in promos and `method='AUTOMATIC'`
-    // for everything else, so the card renders "Quitar" / "Vetar".
+    // for everything else, so the card renders "Quitar" / "No aplicar".
     expect(
       wrapper.get('[data-promotion-id="promo-1"]').get('[data-testid="promo-remove-btn"]').text(),
     ).toContain('Quitar')
     expect(
       wrapper.get('[data-promotion-id="promo-2"]').get('[data-testid="promo-remove-btn"]').text(),
-    ).toContain('Vetar')
+    ).toContain('No aplicar')
   })
 
   it('shows all promotions in the unified picker with "(Aplicada)" prefix for applied ones', () => {
@@ -1758,12 +1818,9 @@ describe('QuotationDetailView promotions section (S6)', () => {
       label: string
       description: string
     }>
-    // All promos appear (no filtering), applied one has "(Aplicada)" prefix
-    expect(items.map((i) => i.value)).toEqual([
-      'promo-applied',
-      'promo-free-manual',
-      'promo-auto-free',
-    ])
+    // COT-10: manual promotions appear; an automatic one that is neither
+    // applied nor set aside cannot be added (picking it did nothing).
+    expect(items.map((i) => i.value)).toEqual(['promo-applied', 'promo-free-manual'])
     const appliedItem = items.find((i) => i.value === 'promo-applied')!
     expect(appliedItem.description).toContain('(Aplicada)')
     const freeItem = items.find((i) => i.value === 'promo-free-manual')!
@@ -2163,22 +2220,7 @@ describe('QuotationDetailView — read-only enforcement (REQ-QTN-012 / S8)', () 
     }
   })
 
-  it('does NOT lazy-EXPIRE DRAFT quotations even when expiresAt is past (DRAFT is still editable)', async () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-08-10T12:00:00.000Z'))
-    try {
-      state.quotation.value = makeQuotation({
-        status: 'DRAFT',
-        expiresAt: '2026-08-01T00:00:00.000Z',
-      })
-      const wrapper = mountView()
-      const badge = wrapper.find('[data-testid="status-badge"]')
-      expect(badge.text()).toContain('Borrador')
-      expect(wrapper.find('[data-testid="lazy-expired-notice"]').exists()).toBe(false)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
+  // COT-03 replaced «DRAFT never lazy-expires»: see «expired quotation (COT-03)».
 
   it('defensive check: skip addItem when the cached status is no longer DRAFT', async () => {
     state.quotation.value = makeQuotation({ status: 'SENT' })
@@ -2472,12 +2514,27 @@ describe('QuotationDetailView — shared Sales portal opt-ins (T6)', () => {
   const formPortal = 'hf-theme hf-ui hf-form-overlay quotations-workspace-portal'
   const listboxPortal = 'hf-theme hf-ui quotations-workspace-portal'
 
+  it('opts the shared popups in on the unsaved create path (D19)', async () => {
+    route.path = '/pos/cotizaciones/nueva'
+    route.params = {}
+    state.quotation.value = undefined
+    const wrapper = mountView()
+
+    expect(wrapper.findComponent(stubs.AssignCustomerSlideover).props('portalClass')).toBe(
+      formPortal,
+    )
+    await wrapper.get('[data-testid="new-quotation-add-product"]').trigger('click')
+    expect(wrapper.findComponent(stubs.ProductSearchPanel).props('portalClass')).toBe(formPortal)
+    expect(wrapper.findComponent(stubs.ProductSearchPanel).classes()).toContain(
+      'quotations-product-search',
+    )
+  })
+
   it.each([
-    ['create', '/pos/cotizaciones/nueva'],
     ['detail', '/pos/cotizaciones/quotation-12345678'],
   ] as const)('opts the shared popups in on the %s path', async (_label, path) => {
     route.path = path
-    route.params = path.endsWith('/nueva') ? {} : { id: 'quotation-12345678' }
+    route.params = { id: 'quotation-12345678' }
     const wrapper = mountView()
 
     expect(wrapper.findComponent(stubs.AssignCustomerSlideover).props('portalClass')).toBe(
@@ -3002,5 +3059,295 @@ describe('QuotationDetailView — mobile header pins only the title and ⋮ (det
     expect(header.find('[data-testid="quotation-stepper"]').exists()).toBe(true)
     expect(wrapper.get('[data-slot="scroll"]').find('[data-testid="quotation-stepper"]').exists()).toBe(false)
     expect(header.find('[data-action="pdf"]').exists()).toBe(false)
+  })
+})
+
+// ─── COT-03: an expired quotation is read-only, whatever its stored status ───
+describe('QuotationDetailView — expired quotation (COT-03)', () => {
+  const PAST = '2026-11-21T05:59:59.999Z'
+
+  it('a draft the API reads as EXPIRED shows «Expirada» and cannot be edited or sent', () => {
+    state.quotation.value = makeQuotation({ status: 'DRAFT', effectiveStatus: 'EXPIRED', expiresAt: PAST })
+    const wrapper = mountView()
+    expect(wrapper.get('[data-testid="status-badge"]').text()).toBe('Expirada')
+    expect(wrapper.find('[data-testid="add-product-button"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="expiry-section"]').exists()).toBe(false)
+    expect(wrapper.findComponent(QuotationTotalsFooter).props('editable')).toBe(false)
+    expect(wrapper.find('[data-testid="mobile-action-bar"]').exists()).toBe(false)
+  })
+
+  it('a draft whose expiry passed since it was loaded is expired too', () => {
+    state.quotation.value = makeQuotation({ status: 'DRAFT', effectiveStatus: 'DRAFT', expiresAt: PAST })
+    const wrapper = mountView()
+    expect(wrapper.get('[data-testid="status-badge"]').text()).toBe('Expirada')
+    expect(wrapper.find('[data-testid="add-product-button"]').exists()).toBe(false)
+  })
+
+  it('says why it is read-only and what to do', () => {
+    state.quotation.value = makeQuotation({ status: 'DRAFT', effectiveStatus: 'EXPIRED', expiresAt: PAST })
+    const notice = mountView().get('[data-testid="lazy-expired-notice"]')
+    expect(notice.text()).toContain('Cotización expirada')
+    expect(notice.text()).toContain('crea una nueva cotización')
+  })
+
+  it('an expired draft can still be deleted from ⋮, but not cancelled', () => {
+    state.quotation.value = makeQuotation({ status: 'DRAFT', effectiveStatus: 'EXPIRED', expiresAt: PAST })
+    const menu = mountView().get('[data-testid="header-actions-menu"]')
+    expect(menu.find('[data-action="delete"]').exists()).toBe(true)
+    expect(menu.find('[data-action="cancel"]').exists()).toBe(false)
+  })
+
+  it('the stepper does not claim an expired draft was sent (COT-16)', () => {
+    state.quotation.value = makeQuotation({ status: 'DRAFT', effectiveStatus: 'EXPIRED', expiresAt: PAST })
+    const wrapper = mountView()
+    expect(wrapper.get('[data-testid="stepper-step-1"]').attributes('data-state')).toBe('skipped')
+  })
+})
+
+describe('QuotationDetailView — never-sent steps (COT-16)', () => {
+  it('a cancelled quotation (only drafts can be cancelled) shows «Enviada» as not sent', () => {
+    state.quotation.value = makeQuotation({ status: 'CANCELLED' })
+    const wrapper = mountView()
+    expect(wrapper.get('[data-testid="stepper-step-1"]').attributes('data-state')).toBe('skipped')
+  })
+
+  it('a sent quotation that expired keeps «Enviada» done', () => {
+    state.quotation.value = makeQuotation({
+      status: 'SENT',
+      effectiveStatus: 'EXPIRED',
+      expiresAt: '2026-11-21T05:59:59.999Z',
+    })
+    const wrapper = mountView()
+    expect(wrapper.get('[data-testid="stepper-step-1"]').attributes('data-state')).toBe('completed')
+  })
+})
+
+// ─── COT-04: the header reads the expiry in the branch zone ──────────────────
+describe('QuotationDetailView — expiry in Mexico City (COT-04)', () => {
+  it('a sent quotation valid through 20 dic reads «Expira 20 dic 2026», not 21', () => {
+    state.quotation.value = makeQuotation({ status: 'SENT', expiresAt: '2099-12-21T05:59:59.999Z' })
+    const meta = mountView().get('[data-testid="quotation-header-meta"]').text()
+    expect(meta).toMatch(/Expira 20 dic 2099/)
+  })
+})
+
+// ─── COT-18: a cancelled quotation can be deleted from its detail ────────────
+describe('QuotationDetailView — delete a cancelled quotation (COT-18)', () => {
+  it('offers «Eliminar…» in ⋮ for a cancelled quotation', () => {
+    state.quotation.value = makeQuotation({ status: 'CANCELLED' })
+    const menu = mountView().get('[data-testid="header-actions-menu"]')
+    expect(menu.find('[data-action="delete"]').exists()).toBe(true)
+  })
+
+  it('never offers «Eliminar…» for a sent quotation', () => {
+    state.quotation.value = makeQuotation({ status: 'SENT' })
+    const menu = mountView().get('[data-testid="header-actions-menu"]')
+    expect(menu.find('[data-action="delete"]').exists()).toBe(false)
+  })
+})
+
+// ─── COT-06: the promotion card shows what the lines really save ─────────────
+describe('QuotationDetailView — promotion savings (COT-06)', () => {
+  it('derives the saving from the lines for an older payload (per-unit discount × quantity)', () => {
+    state.quotation.value = makeQuotation({
+      items: [
+        { id: 'i1', productId: 'p1', variantId: null, productName: 'Paté', variantName: null, quantity: 2, unitPriceCents: 2465, priceSource: 'PROMOTION', discountType: 'PERCENTAGE', discountValue: 15, discountAmountCents: 435, discountTitle: 'Semana', promotionId: 'promo-1', createdAt: '', updatedAt: '', product: { id: 'p1', name: 'Paté', sku: 'S', imageUrl: null } },
+        { id: 'i2', productId: 'p2', variantId: null, productName: 'Otro', variantName: null, quantity: 3, unitPriceCents: 1000, priceSource: 'PRICE_LIST', discountType: null, discountValue: null, discountAmountCents: 0, discountTitle: null, promotionId: null, createdAt: '', updatedAt: '', product: { id: 'p2', name: 'Otro', sku: 'T', imageUrl: null } },
+      ],
+      appliedPromotions: [{ promotionId: 'promo-1', title: 'Semana', discountCents: 435 }],
+    })
+    const card = mountView().findComponent({ name: 'QuotationPromotionCard' })
+    expect(card.props('savingsCents')).toBe(870)
+  })
+
+  // Handoff 56 §5: appliedPromotions[].discountCents is already the whole saving;
+  // multiplying the lines again would double it.
+  it('shows the API line total as-is once the lines carry lineDiscountCents (COT-06)', () => {
+    state.quotation.value = makeQuotation({
+      items: [
+        { id: 'i1', productId: 'p1', variantId: null, productName: 'Paté', variantName: null, quantity: 2, unitPriceCents: 2465, priceSource: 'PROMOTION', discountType: 'PERCENTAGE', discountValue: 15, discountAmountCents: 435, lineDiscountCents: 870, grossUnitPriceCents: 2900, discountTitle: 'Semana del Paté', promotionId: 'promo-1', createdAt: '', updatedAt: '', product: { id: 'p1', name: 'Paté', sku: 'S', imageUrl: null } },
+      ],
+      appliedPromotions: [{ promotionId: 'promo-1', title: 'Semana del Paté', discountCents: 870 }],
+    })
+    const card = mountView().findComponent({ name: 'QuotationPromotionCard' })
+    expect(card.props('savingsCents')).toBeNull()
+    expect(card.get('[data-testid="promo-discount"]').text()).toBe('-8.7')
+  })
+
+  it('falls back to the API amount when no line carries the promotion (order discount)', () => {
+    state.quotation.value = makeQuotation({
+      appliedPromotions: [{ promotionId: 'promo-order', title: 'Pedido', discountCents: 5000 }],
+    })
+    const card = mountView().findComponent({ name: 'QuotationPromotionCard' })
+    expect(card.props('savingsCents')).toBeNull()
+  })
+})
+
+// ─── COT-20: store language in the promotions section ────────────────────────
+describe('QuotationDetailView — promotions copy (COT-20)', () => {
+  it('lists set-aside automatic promotions as «No aplicadas» with «Volver a aplicar»', () => {
+    state.quotation.value = makeQuotation({ vetoedPromotionIds: ['promo-auto-1'] })
+    const wrapper = mountView()
+    const list = wrapper.get('[data-testid="vetoed-promotions-list"]')
+    expect(list.text()).toContain('No aplicadas')
+    expect(list.text()).toContain('Volver a aplicar')
+    expect(list.text()).not.toMatch(/Vetad|Re-activar/)
+  })
+})
+
+// ─── COT-22: add several products in a row ───────────────────────────────────
+describe('QuotationDetailView — product search stays open (COT-22)', () => {
+  it('keeps the product search open after adding a product', async () => {
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="add-product-button"]').trigger('click')
+    wrapper.findComponent(ProductSearchPanel).vm.$emit('add-product', 'product-1', null)
+    await flushPromises()
+    expect(state.addItem).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent(ProductSearchPanel).exists()).toBe(true)
+  })
+})
+
+// ─── Handoff 56: D17 / COT-14 / D16 / D18 ───────────────────────────────────
+function pricedItem(): QuotationResponseDto['items'][number] {
+  return {
+    id: 'item-1',
+    productId: 'product-1',
+    variantId: null,
+    productName: 'Pelota',
+    variantName: null,
+    quantity: 1,
+    product: { id: 'product-1', name: 'Pelota', sku: 'SKU-1', imageUrl: null },
+    variant: null,
+    unitPriceCents: 16900,
+    priceSource: 'PRICE_LIST',
+    discountType: null,
+    discountValue: null,
+    discountAmountCents: 0,
+    discountTitle: null,
+    promotionId: null,
+    createdAt: '2026-08-01T00:00:00.000Z',
+    updatedAt: '2026-08-01T00:00:00.000Z',
+  }
+}
+
+function approvalRequiredError(): Error {
+  return Object.assign(new Error('Request failed'), {
+    isAxiosError: true,
+    response: {
+      status: 422,
+      data: {
+        error: 'APPROVAL_REQUIRED',
+        requestedReductionPercent: 11.24,
+        thresholdPercent: 10,
+        referencePriceCents: 16900,
+        kind: 'PRICE_OVERRIDE',
+        itemId: 'item-1',
+      },
+    },
+  })
+}
+
+async function submitPrice(wrapper: ReturnType<typeof mountView>, pesos: string): Promise<void> {
+  wrapper.findComponent(QuotationItemRow).vm.$emit('request-price-override', 'item-1')
+  await flushPromises()
+  await wrapper.get('[data-testid="price-override-input"]').setValue(pesos)
+  await flushPromises()
+  await wrapper.get('form#quotation-price-override-form').trigger('submit')
+  await flushPromises()
+}
+
+describe('QuotationDetailView — manual price approval at quote time (D17)', () => {
+  it('opens the manager approval with the requested price when the cut needs a PIN', async () => {
+    state.quotation.value = makeQuotation({ items: [pricedItem()] })
+    state.overridePrice.mockReset().mockRejectedValueOnce(approvalRequiredError())
+    const wrapper = mountView()
+
+    await submitPrice(wrapper, '150')
+
+    const dialog = wrapper.findComponent({ name: 'ManagerApprovalDialog' })
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.props('details')).toMatchObject({ referencePriceCents: 16900, thresholdPercent: 10 })
+    expect(dialog.props('body')).toEqual({ unitPriceCents: 15000 })
+    expect(wrapper.find('[data-testid="price-override-api-error"]').exists()).toBe(false)
+  })
+
+  it('re-sends the price with the reason and the manager approval', async () => {
+    state.quotation.value = makeQuotation({ items: [pricedItem()] })
+    state.overridePrice.mockReset()
+      .mockRejectedValueOnce(approvalRequiredError())
+      .mockResolvedValueOnce(makeQuotation())
+    const wrapper = mountView()
+    await submitPrice(wrapper, '150')
+
+    await wrapper.get('[data-testid="convert-approval-send"]').trigger('click')
+    await flushPromises()
+
+    expect(state.overridePrice).toHaveBeenLastCalledWith('item-1', 15000, {
+      reason: 'Precio pactado',
+      approval: { approverUserId: 'mgr-1', pin: '4821' },
+    })
+    expect(wrapper.findComponent({ name: 'ManagerApprovalDialog' }).exists()).toBe(false)
+  })
+})
+
+describe('QuotationDetailView — re-priced draft notice (COT-14)', () => {
+  it('tells the seller the draft was re-priced on open', () => {
+    state.quotation.value = makeQuotation({ pricingRefreshed: true })
+    const notice = mountView().get('[data-testid="pricing-refreshed-notice"]')
+    expect(notice.text()).toContain('Actualizamos precios y promociones de esta cotización')
+  })
+
+  it('keeps the notice after a later read answers pricingRefreshed false', async () => {
+    state.quotation.value = makeQuotation({ pricingRefreshed: true })
+    const wrapper = mountView()
+    state.quotation.value = makeQuotation({ pricingRefreshed: false })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="pricing-refreshed-notice"]').exists()).toBe(true)
+  })
+
+  it('shows nothing when the prices did not change', () => {
+    state.quotation.value = makeQuotation({ pricingRefreshed: false })
+    expect(mountView().find('[data-testid="pricing-refreshed-notice"]').exists()).toBe(false)
+  })
+})
+
+describe('QuotationDetailView — promotions the quotation leaves out (D16 / D18)', () => {
+  it('lists each promotion notice of the draft in plain words', () => {
+    state.quotation.value = makeQuotation({
+      promotionNotices: [
+        { code: 'PROMOTION_NOT_QUOTABLE', promotionId: 'p1', title: '3x2 croquetas', kind: 'BUY_X_GET_Y', discountCents: 45000, remainingUnits: null },
+        { code: 'PROMOTION_CAPACITY_INSUFFICIENT', promotionId: 'p2', title: 'Semana del Paté', kind: null, discountCents: null, remainingUnits: 3 },
+      ],
+    })
+    const notices = mountView().get('[data-testid="promotion-notices"]')
+    expect(notices.text()).toContain('En mostrador también aplica «3x2 croquetas» (−$450.00)')
+    expect(notices.text()).toContain('«Semana del Paté» no se aplicó: solo le quedan 3 unidades')
+  })
+
+  it('shows no notices block when the list is empty', () => {
+    state.quotation.value = makeQuotation({ promotionNotices: [] })
+    expect(mountView().find('[data-testid="promotion-notices"]').exists()).toBe(false)
+  })
+
+  it('D18: a partially applied promotion is announced apart, as applied up to its capacity', () => {
+    state.quotation.value = makeQuotation({
+      promotionNotices: [
+        {
+          code: 'PROMOTION_CAPACITY_PARTIAL',
+          promotionId: 'p3',
+          title: 'Promo 20 %',
+          kind: 'PRODUCT_DISCOUNT',
+          discountCents: 4140,
+          remainingUnits: 3,
+          requestedUnits: 5,
+          appliedUnits: 3,
+        },
+      ],
+    })
+    const wrapper = mountView()
+    expect(wrapper.find('[data-testid="promotion-notices"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="promotion-capacity-notices"]').text()).toContain(
+      'La promoción «Promo 20 %» solo alcanzó para 3 unidades',
+    )
   })
 })

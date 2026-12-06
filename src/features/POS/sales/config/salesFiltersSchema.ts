@@ -15,9 +15,10 @@ type SalesFilterSchemaSources = {
 
 export function createSalesFiltersSchema(sources: SalesFilterSchemaSources) {
   return defineFiltersSchema([
-    filter.multiText({ id: 'folio', label: 'Folio', param: 'folio', placeholder: 'Ej: #15, #16, 20', max: 200, parse: { stripPrefix: '#' } }),
-    filter.multiEnum({ id: 'status', section: 'Estado', label: 'Estado', param: 'status', options: [
-        { value: SALE_STATUS.DRAFT, label: 'Borrador' },
+    filter.multiText({ id: 'folio', label: 'Folio', param: 'folio', placeholder: 'A-202612-000015 o 15 (este mes) y Enter', max: 200, parse: { stripPrefix: '#' } }),
+    // VENTAS-10: drafts are not part of the history (empty rows that open «No encontramos la venta»).
+    // VENTAS-22: the field is not called «Estado» again under the «Estado» section.
+    filter.multiEnum({ id: 'status', section: 'Estado', label: 'Estado de la venta', param: 'status', options: [
         { value: SALE_STATUS.CONFIRMED, label: 'Confirmada' },
         { value: SALE_STATUS.CANCELED, label: 'Cancelada' },
       ] }),
@@ -31,11 +32,14 @@ export function createSalesFiltersSchema(sources: SalesFilterSchemaSources) {
         { value: SALE_DETAIL_PAYMENT_METHOD.CARD_DEBIT, label: 'Tarjeta débito' },
         { value: SALE_DETAIL_PAYMENT_METHOD.CARD_CREDIT, label: 'Tarjeta crédito' },
         { value: SALE_DETAIL_PAYMENT_METHOD.TRANSFER, label: 'Transferencia' },
+        { value: SALE_DETAIL_PAYMENT_METHOD.VOUCHER, label: 'Vales' },
+        { value: SALE_DETAIL_PAYMENT_METHOD.OTHER, label: 'Otro' },
       ] }),
     filter.multiEnum({ id: 'deliveryStatus', section: 'Estado', label: 'Entrega', param: 'deliveryStatus', options: [
-        { value: SALE_DELIVERY_STATUS.PENDING, label: 'Pendiente' },
+        // VENTAS-07: the same word as the row badge («No entregada»).
+        { value: SALE_DELIVERY_STATUS.PENDING, label: 'No entregada' },
         // sdd delivery-routes S1a — REQ-SALES-DR-003: SHIPPED filter option.
-        // Singular-feminine 'Enviada' to match 'Pendiente' / 'Entregada'.
+        // Singular-feminine 'Enviada' to match 'No entregada' / 'Entregada'.
         // The wire literal is the uppercase value (see SALE_DELIVERY_STATUS
         // in sale.constants.ts); the label is the UI copy.
         { value: SALE_DELIVERY_STATUS.SHIPPED, label: 'Enviada' },

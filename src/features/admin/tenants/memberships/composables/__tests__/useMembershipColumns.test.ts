@@ -17,7 +17,7 @@ describe('useMembershipColumns', () => {
     expect(columns.map((column) => column.header)).toEqual([
       'Usuario',
       'Estado',
-      'Rol',
+      'Roles',
       'Ingreso',
       'Acciones',
     ])

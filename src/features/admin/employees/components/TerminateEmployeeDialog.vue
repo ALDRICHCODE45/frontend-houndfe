@@ -17,7 +17,7 @@
 
 import { reactive } from 'vue'
 import type { FormSubmitEvent } from '@nuxt/ui'
-import DateFieldPopover from '@/features/POS/sales/components/DateFieldPopover.vue'
+import EmployeeDateField from './EmployeeDateField.vue'
 import { TerminateEmployeeDtoSchema } from '../interfaces/employee.types'
 import type { Employee } from '../interfaces/employee.types'
 import { useTerminateEmployee } from '../composables/useTerminateEmployee'
@@ -110,11 +110,10 @@ async function onSubmit(event: FormSubmitEvent<typeof state>): Promise<void> {
           @submit="onSubmit"
         >
           <UFormField label="Fecha de baja" name="terminationDate" required>
-            <DateFieldPopover
+            <EmployeeDateField
               portal-class="hf-theme hf-ui hf-form-overlay employees-form-portal"
               v-model="state.terminationDate"
               placeholder="Elegir fecha de baja"
-              :min-iso="null"
               :disabled="isPending"
             />
           </UFormField>

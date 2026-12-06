@@ -336,7 +336,38 @@ describe('useQuotationsListTable — setStatusFilter combiner (REQ-QAF-010)', ()
     result.setStatusFilter('EXPIRED')
 
     await vi.waitFor(() => {
-      expect(quotationApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: ['EXPIRED'] }))
+      expect(quotationApi.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: ['EXPIRED'] }),
+      )
+    })
+  })
+
+  // COT-03 (handoff 56 §2): `status=EXPIRED` already includes the lazily expired
+  // DRAFT/SENT rows, so «Expiradas» asks only for EXPIRED with no expiry cut-off.
+  it('«Expiradas» asks only for status EXPIRED, without an expiry cut-off (COT-03)', async () => {
+    const { result } = mountComposable(() => useQuotationsListTable(ref({})))
+    await vi.waitFor(() => expect(quotationApi.list).toHaveBeenCalledTimes(1))
+
+    result.setStatusFilter('EXPIRED')
+
+    await vi.waitFor(() => {
+      expect(quotationApi.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: ['EXPIRED'] }),
+      )
+    })
+    expect(vi.mocked(quotationApi.list).mock.lastCall![0]).not.toHaveProperty('expiresTo')
+  })
+
+  it('«Expiradas» forwards the «Expira hasta» filter verbatim (COT-03)', async () => {
+    const { result } = mountComposable(() =>
+      useQuotationsListTable(ref({ expiresTo: '2026-01-31' })),
+    )
+    await vi.waitFor(() => expect(quotationApi.list).toHaveBeenCalledTimes(1))
+    result.setStatusFilter('EXPIRED')
+    await vi.waitFor(() => {
+      expect(quotationApi.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: ['EXPIRED'], expiresTo: '2026-01-31' }),
+      )
     })
   })
 

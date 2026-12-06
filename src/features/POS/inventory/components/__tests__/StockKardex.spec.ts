@@ -22,7 +22,9 @@ function movement(patch: Partial<StockMovement> & { id: string }): StockMovement
     type: 'SALE', bucket: 'LOT', productId: 'p1', variantId: null, lotId: 'l1',
     labels: { product: 'Croquetas', variant: null, lot: 'L-A' }, delta: -3, balanceAfter: 0, productBalanceAfter: 15,
     reason: null, note: null, removalCause: null, group: { type: 'SALE', id: 'sale-1' },
-    actor: { displayName: 'María López' }, createdAt: '2026-11-04T15:02:11.120Z', ...patch,
+    actor: { displayName: 'María López' }, createdAt: '2026-11-04T15:02:11.120Z', saleFolio: null, ...patch,
+    // Handoff 50 §10: the server sets saleId on every movement of a sale group, null otherwise.
+    saleId: 'saleId' in patch ? patch.saleId ?? null : (patch.group === undefined || patch.group?.type === 'SALE') ? (patch.group?.id ?? 'sale-1') : null,
   }
 }
 const opening = movement({
@@ -256,5 +258,57 @@ describe('kardex — column layout (premium tables T9)', () => {
     const table = mountKardex().getComponent({ name: 'AppDataTable' })
     const labels = (table.props('columns') as Parameters<typeof columnLabel>[0][]).map(columnLabel)
     expect(labels).toEqual(['Movimiento', 'Fecha', 'Ubicación', 'Cambio', 'Saldo', 'Total'])
+  })
+})
+
+// PRODUCTOS-10: a sale row leads to its sale. The movement carries saleId + saleFolio (handoff 50 §10):
+// the full folio is the link text; without a folio it reads «Ver venta». The id itself is never printed.
+describe('kardex — the sale behind a sale row', () => {
+  const sale = movement({ id: 'x', bucket: 'PRODUCT_UNTRACKED', lotId: null, labels: { product: 'Croquetas', variant: null, lot: null } })
+
+  it('offers «Ver venta» on a sale row and emits its sale id', async () => {
+    const wrapper = mountKardex({ items: [sale, adjustment] })
+    const links = wrapper.findAll('[data-testid="kardex-sale"]')
+    expect(links).toHaveLength(1)
+    expect(links[0]!.text()).toBe('Ver venta')
+    await links[0]!.trigger('click')
+    expect(wrapper.emitted('open-sale')).toEqual([['sale-1']])
+    expect(wrapper.html()).not.toMatch(/sale-1/)
+  })
+
+  it('names the sale by its full folio and links it', async () => {
+    const wrapper = mountKardex({ items: [{ ...sale, saleFolio: 'A-202612-000018' }] })
+    const link = wrapper.get('[data-testid="kardex-sale"]')
+    expect(link.text()).toBe('Venta A-202612-000018')
+    await link.trigger('click')
+    expect(wrapper.emitted('open-sale')).toEqual([['sale-1']])
+  })
+
+  it('shows the folio on the phone cards too', () => {
+    isBelowBreakpoint.value = true
+    const wrapper = mountKardex({ items: [{ ...sale, saleFolio: 'A-202612-000018' }] })
+    expect(wrapper.get('[data-testid="kardex-card"] [data-testid="kardex-sale"]').text()).toBe('Venta A-202612-000018')
+  })
+
+  it('offers it on a folded sale and on a cancellation too, once per operation', () => {
+    const cancellation = movement({ id: 'c', type: 'SALE_CANCELLATION', delta: 2, group: { type: 'SALE', id: 'sale-2' } })
+    const wrapper = mountKardex({ items: [...saleRows, cancellation] })
+    expect(wrapper.findAll('[data-testid="kardex-sale"]')).toHaveLength(2)
+  })
+
+  it('offers it on the phone cards', async () => {
+    isBelowBreakpoint.value = true
+    const wrapper = mountKardex({ items: [sale] })
+    await wrapper.get('[data-testid="kardex-card"] [data-testid="kardex-sale"]').trigger('click')
+    expect(wrapper.emitted('open-sale')).toEqual([['sale-1']])
+  })
+})
+
+// PRODUCTOS-10: a plain product has one bucket, itself: no column repeats its name, and «Saldo»
+// (the bucket) would only repeat «Total» (the product).
+describe('kardex — plain product', () => {
+  it('drops the bucket column and the repeated balance', () => {
+    const wrapper = mountKardex({ bucket: 'product' })
+    expect(wrapper.findAll('thead th').map(th => th.text())).toEqual(['Movimiento', 'Fecha', 'Cambio', 'Existencias'])
   })
 })

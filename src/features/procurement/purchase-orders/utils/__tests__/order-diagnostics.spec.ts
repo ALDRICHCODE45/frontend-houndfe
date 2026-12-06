@@ -38,3 +38,10 @@ describe('order diagnostics', () => {
     for (const code of ['ORDER_NOT_READY', 'ELIGIBILITY_CHANGED', 'SUPPLIER_VERSION_CONFLICT', 'ORDER_STATE_CONFLICT']) expect(commandMessage(fail(code))).not.toBe(generic)
   })
 })
+
+// COMPRAS-16: a blocking message says what to do next.
+describe('archived supplier diagnostic', () => {
+  it('tells how to unblock the confirmation: an active supplier or a reactivation by someone with permission', () => {
+    expect(diagnosticMessage('SUPPLIER_ARCHIVED')).toBe('El proveedor está archivado. Para confirmar, elige un proveedor activo o pide a alguien con permiso que lo reactive.')
+  })
+})

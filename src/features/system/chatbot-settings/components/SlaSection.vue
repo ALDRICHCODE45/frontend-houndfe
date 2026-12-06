@@ -22,7 +22,15 @@ const emit = defineEmits<{
 }>()
 
 const slaOf = (subtype: ChatbotSettingsSubtype) => props.draft.slas.find((s) => s.subtype === subtype)
-const hint = (value: number | null) => (value === null ? 'Sin límite de tiempo' : `${formatDuration(value)} de atención`)
+type SlaField = 'claimMinutes' | 'resolveMinutes'
+const FIELD_LABEL: Record<SlaField, string> = { claimMinutes: 'Atender en', resolveMinutes: 'Resolver en' }
+// Each hint repeats its own field, so «Atender» and «Resolver» never read the same (CHATBOT-CATALOGO-06).
+const hint = (field: SlaField, value: number | null) =>
+  value === null
+    ? 'Sin límite de tiempo'
+    : `${field === 'claimMinutes' ? 'Se atiende en' : 'Se resuelve en'} ${formatDuration(value)}`
+const errorKey = (subtype: ChatbotSettingsSubtype, field: SlaField) =>
+  `s:${subtype}:${field === 'claimMinutes' ? 'claim' : 'resolve'}`
 </script>
 
 <template>
@@ -88,6 +96,8 @@ const hint = (value: number | null) => (value === null ? 'Sin límite de tiempo'
 
           <template v-else>
             <div v-for="field in (['claimMinutes', 'resolveMinutes'] as const)" :key="field" class="cbs-sla__cell">
+              <!-- Shown when the column titles are hidden (phone): says what the field measures. -->
+              <span class="cbs-sla__cell-label" aria-hidden="true" data-testid="sla-cell-label">{{ FIELD_LABEL[field] }}</span>
               <template v-if="readonly">
                 <span class="cbs-fixed cbs-figure" :data-testid="`${subtype}-${field}-readonly`">
                   {{ formatDuration(slaOf(subtype)![field]) }}
@@ -98,20 +108,24 @@ const hint = (value: number | null) => (value === null ? 'Sin límite de tiempo'
                   :id="`s-${subtype}-${field === 'claimMinutes' ? 'claim' : 'resolve'}`"
                   :model-value="slaOf(subtype)![field]"
                   :label="`${field === 'claimMinutes' ? 'Atender' : 'Resolver'} ${SUBTYPE_COPY[subtype].name.toLowerCase()}`"
-                  :invalid="!!errors[`s:${subtype}:${field === 'claimMinutes' ? 'claim' : 'resolve'}`]"
+                  :invalid="!!errors[errorKey(subtype, field)]"
                   :describedby="`s-${subtype}-${field}-hint`"
                   @update:model-value="emit('set-sla', subtype, field, $event)"
                 />
                 <small :id="`s-${subtype}-${field}-hint`" class="cbs-hint">
-                  {{ Number.isNaN(slaOf(subtype)![field]) ? '' : hint(slaOf(subtype)![field]) }}
+                  {{
+                    Number.isNaN(slaOf(subtype)![field]) || errors[errorKey(subtype, field)]
+                      ? ''
+                      : hint(field, slaOf(subtype)![field])
+                  }}
                 </small>
                 <span
-                  v-if="errors[`s:${subtype}:${field === 'claimMinutes' ? 'claim' : 'resolve'}`]"
+                  v-if="errors[errorKey(subtype, field)]"
                   class="cbs-error"
                   role="alert"
                   :data-testid="`error-${subtype}-${field}`"
                 >
-                  {{ errors[`s:${subtype}:${field === 'claimMinutes' ? 'claim' : 'resolve'}`] }}
+                  {{ errors[errorKey(subtype, field)] }}
                 </span>
               </template>
             </div>

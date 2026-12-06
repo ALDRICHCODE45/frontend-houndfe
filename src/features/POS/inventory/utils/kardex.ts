@@ -44,6 +44,10 @@ export interface KardexRow {
   productBalanceAfter: number
   actor: string
   parts: number
+  /** PRODUCTOS-10: the sale behind a sale or cancellation row (never printed; it feeds the link). */
+  saleId: string | null
+  /** Its full folio, the link text; null when the server has none. */
+  saleFolio: string | null
 }
 
 function rowOf(movement: StockMovement, kind: KardexRow['kind'], key: string, untracked?: string): KardexRow {
@@ -52,6 +56,9 @@ function rowOf(movement: StockMovement, kind: KardexRow['kind'], key: string, un
     location: movementLocation(movement, untracked), detail: movementDetail(movement), delta: movement.delta,
     balanceAfter: movement.balanceAfter, productBalanceAfter: movement.productBalanceAfter,
     actor: actorOf(movement), parts: 1,
+    // Handoff 50 §10: the server says which sale (and folio) a movement belongs to; split rows sit under the operation.
+    saleId: kind === 'child' ? null : movement.saleId ?? null,
+    saleFolio: kind === 'child' ? null : movement.saleFolio ?? null,
   }
 }
 const sameOperation = (a: StockMovement, b: StockMovement) =>

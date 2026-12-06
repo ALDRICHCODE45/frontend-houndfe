@@ -3,7 +3,12 @@
  * «Cortes» filters. Pure; never feed a display value back into a request.
  */
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
-import type { CashClosingHandover, CashClosingSnapshot } from '../interfaces/cash.types'
+import { CalendarDate } from '@internationalized/date'
+import type {
+  CashClosingDeclarationNote,
+  CashClosingHandover,
+  CashClosingSnapshot,
+} from '../interfaces/cash.types'
 
 /**
  * A cash difference worded the same in the corte and the «Cortes» list:
@@ -95,4 +100,46 @@ export function closingDateRange(fromDate: string, toDate: string): { from?: str
   if (from) range.from = from
   if (to) range.to = to
   return range
+}
+
+/** `AAAA-MM-DD` → calendar date (never a JS Date, so no timezone drift). */
+export function toCalendarDate(value: string): CalendarDate | undefined {
+  const [year, month, day] = value.split('-').map(Number)
+  return year && month && day ? new CalendarDate(year, month, day) : undefined
+}
+
+/** Calendar date (or anything with year/month/day) → `AAAA-MM-DD`; otherwise empty. */
+export function fromCalendarDate(value: unknown): string {
+  if (!value || typeof value !== 'object') return ''
+  const { year, month, day } = value as { year?: number; month?: number; day?: number }
+  if (!year || !month || !day) return ''
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+/** Sale reference as printed (handoff 53): the full folio, or «Venta sin folio». */
+export function saleFolioLabel(folio: string | null | undefined): string {
+  return folio?.trim() || 'Venta sin folio'
+}
+
+/** Name of who wrote / did something frozen with the corte; never an id. */
+export function frozenActorName(name: string | null | undefined): string {
+  return name?.trim() || 'Sin nombre'
+}
+
+/**
+ * Every noted declaration revision (CAJA-08), oldest first, labelled like the
+ * PDF: revision 1 is «Nota original», later ones «Nota N». Absent or empty
+ * history (older cortes) → `[]`, so the caller falls back to `declarationNotes`.
+ */
+export function declarationNoteRevisions(
+  history: readonly CashClosingDeclarationNote[] | null | undefined,
+): Array<CashClosingDeclarationNote & { label: string }> {
+  if (!Array.isArray(history)) return []
+  return [...history]
+    .filter((entry) => entry.notes?.trim())
+    .sort((a, b) => a.revision - b.revision)
+    .map((entry) => ({
+      ...entry,
+      label: entry.revision === 1 ? 'Nota original' : `Nota ${entry.revision}`,
+    }))
 }

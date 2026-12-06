@@ -83,6 +83,21 @@ describe('DateFieldPopover — existing contract', () => {
   })
 })
 
+// VENTAS-28: days before the minimum looked like any other day; they are visibly unavailable.
+describe('DateFieldPopover — days before the minimum', () => {
+  it('marks the days before the minimum as unavailable', async () => {
+    const wrapper = mountPopover({ modelValue: '2026-06-20', minIso: '2026-06-15' })
+    await openPopover(wrapper)
+
+    const cells = [...document.body.querySelectorAll<HTMLElement>('[data-slot="cellTrigger"]')]
+    const past = cells.find((cell) => cell.textContent?.trim() === '10' && !cell.hasAttribute('data-outside-view'))
+    expect(past).toBeDefined()
+    expect(past!.hasAttribute('data-disabled')).toBe(true)
+    expect(past!.className).toContain('data-disabled:line-through')
+    expect(document.body.textContent).toContain('Solo desde el 15 de junio de 2026')
+  })
+})
+
 describe('DateFieldPopover — calendar year boundaries', () => {
   it('preserves the today minimum for null and omitted minimums', async () => {
     for (const props of [{}, { minIso: null }]) {

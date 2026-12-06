@@ -332,3 +332,24 @@ describe('paginateDeliveryRoutes (sdd delivery-routes S1b, design §6.2 + useDel
     expect(out.pagination.totalCount).toBe(25)
   })
 })
+// Handoff 48 §3.2 / §4 (D24, D25): the driver's stop actions.
+describe('deliveryRoutesApi — stop skip and collection (handoff 48)', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('skipStop: POST /delivery-routes/:id/stops/:stopId/skip with only the reason', async () => {
+    vi.mocked(http.post).mockResolvedValue({ data: makeRoute() })
+    await deliveryRoutesApi.skipStop('route-1', 'stop-1', { reason: 'Cliente ausente', extra: 'x' } as never)
+    expect(http.post).toHaveBeenCalledWith('/delivery-routes/route-1/stops/stop-1/skip', { reason: 'Cliente ausente' })
+  })
+
+  it('collectStopPayment: POST …/payments with the Idempotency-Key header and the sale payment body', async () => {
+    const answer = { routeId: 'route-1', stopId: 'stop-1', saleId: 's', paidCents: 100, debtCents: 0, totalCents: 100, paymentStatus: 'PAID', paymentIds: ['p'] }
+    vi.mocked(http.post).mockResolvedValue({ data: answer })
+    const payload = { payments: [{ method: 'cash' as const, amountCents: 100 }] }
+    const out = await deliveryRoutesApi.collectStopPayment('route-1', 'stop-1', payload, 'key-1')
+    expect(http.post).toHaveBeenCalledWith('/delivery-routes/route-1/stops/stop-1/payments', payload, {
+      headers: { 'Idempotency-Key': 'key-1' },
+    })
+    expect(out).toEqual(answer)
+  })
+})

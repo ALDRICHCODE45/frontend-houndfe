@@ -11,8 +11,8 @@
  *
  * Field-level zod validation lives on the submit path (inline errors, slideover
  * stays open on invalid). Errors are surfaced via:
- *   - the picker's `error` prop (sales picker / driver picker), AND
- *   - a UFormField `error` slot on the wrapper UFormField below each control.
+ *   - the picker's `error` prop (sales picker / driver picker) — the only place the text shows, AND
+ *   - a boolean UFormField `error` (invalid state only; audit ENVIOS-12: the text used to show twice).
  *
  * The backend re-validates (DELIVERY_ROUTE_STOP_SALE_NOT_ELIGIBLE → 422). The
  * caller is responsible for routing that through the inline picker error per
@@ -354,7 +354,7 @@ defineExpose({
           v-if="isCreate"
           label="Ventas"
           name="saleIds"
-                :error="salesError"
+                :error="salesError ? true : undefined"
           required
         >
           <EligibleSalesPicker
@@ -374,7 +374,7 @@ defineExpose({
         <UFormField
           label="Repartidor"
           name="driverUserId"
-                :error="driverError"
+                :error="driverError ? true : undefined"
           required
         >
           <DriverPicker

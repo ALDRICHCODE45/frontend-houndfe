@@ -76,16 +76,22 @@ export function assertReorderCoversStops(
 // ─── Row menu ───────────────────────────────────────────────────────────────
 
 export interface DeliveryRouteRowActionContext {
-  /** `update:DeliveryRoute` — gates Edit / Start / Cancel. */
+  /**
+   * `create:DeliveryRoute` — the route-manager permission. Handoff 48 §1 (D-4): editing,
+   * reassigning, starting, cancelling and deleting a route need it even on the caller's own route.
+   */
+  canCreate: boolean
+  /** `update:DeliveryRoute` — gates Edit / Start / Cancel (with canCreate). */
   canUpdate: boolean
-  /** `delete:DeliveryRoute` — gates Delete. */
+  /** `delete:DeliveryRoute` — gates Delete (with canCreate). */
   canDelete: boolean
 }
 
 /**
  * deliveryRouteRowActions — The ⋮ menu of a route row, card or detail header.
  *
- * Every gate mirrors `DeliveryRouteDetailView` exactly (REQ-DRM-011/013):
+ * Every gate mirrors `DeliveryRouteDetailView` exactly (REQ-DRM-011/013); every one also needs
+ * `canCreate` (handoff 48 §1, route management):
  *   - Edit:   DRAFT + canUpdate
  *   - Start:  DRAFT + at least one stop + canUpdate
  *   - Cancel: DRAFT or ACTIVE + canUpdate
@@ -101,6 +107,7 @@ export function deliveryRouteRowActions(
   const isDraft = row.status === 'DRAFT'
   const { actions } = DELIVERY_ROUTE_COPY
   const items: RowAction[] = []
+  if (!ctx.canCreate) return items
   if (ctx.canUpdate && isDraft) {
     items.push({ key: 'edit', label: actions.edit, icon: 'i-lucide-pencil' })
     if (row.stops.length > 0) {

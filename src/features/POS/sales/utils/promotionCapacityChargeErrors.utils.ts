@@ -18,6 +18,11 @@ export interface PromotionCapacityReQuoteError {
   kind: 're-quote'
   appliedPromotionIds: string[]
   excludedPromotionIds: string[]
+  /**
+   * D18 (handoff 56 §12.2): promotions the charge recompute capped HARDER than the preview the
+   * cashier saw (another sale used units meanwhile). `[]` when the envelope omits the key.
+   */
+  cappedPromotionIds: string[]
 }
 
 type PromotionCapacityRaceErrorCode =
@@ -110,7 +115,11 @@ export function parsePromotionCapacityChargeError(
     if (!appliedPromotionIds || !excludedPromotionIds) return null
     if (!isSubset(excludedPromotionIds, appliedPromotionIds)) return null
 
-    return { kind: 're-quote', appliedPromotionIds, excludedPromotionIds }
+    const cappedPromotionIds =
+      envelope.cappedPromotionIds === undefined ? [] : readIdList(envelope.cappedPromotionIds)
+    if (!cappedPromotionIds) return null
+
+    return { kind: 're-quote', appliedPromotionIds, excludedPromotionIds, cappedPromotionIds }
   }
 
   if ((RACE_CODES as readonly string[]).includes(code)) {

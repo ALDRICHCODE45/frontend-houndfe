@@ -74,6 +74,14 @@ function mountPicker(overrides: Record<string, unknown> = {}) {
 }
 
 describe('CashSaleSessionPicker', () => {
+  // VENTAS-25: the till name («Audit Caja Ventas · abierta 8:55») must be readable, so the
+  // select takes the whole field instead of its 98 px intrinsic width.
+  it('spans the whole field so the till name is readable', () => {
+    const wrapper = mountPicker()
+
+    expect(wrapper.get('[data-testid="cash-session-select"]').classes()).toContain('w-full')
+  })
+
   it('renders one option per eligible session handed in', () => {
     const wrapper = mountPicker({ sessions: [session(OPEN_UUID), session(OPEN_UUID_2)] })
 

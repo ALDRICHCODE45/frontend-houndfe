@@ -78,3 +78,41 @@ describe('PaymentSuccessModal', () => {
     expect(closeButton.classes()).not.toContain('!bg-(--brand-action)')
   })
 })
+
+// VENTAS-20: «Cobro confirmado» gives direct access to the ticket and to the sale.
+describe('PaymentSuccessModal next steps (VENTAS-20)', () => {
+  const linkStubs = {
+    ...stubs,
+    UButton: { props: ['to'], template: '<button v-bind="$attrs" :data-to="to"><slot /></button>' },
+    Button: { props: ['to'], template: '<button v-bind="$attrs" :data-to="to"><slot /></button>' },
+  }
+
+  it('links to the sale and asks for its ticket', async () => {
+    const wrapper = mount(PaymentSuccessModal, {
+      props: { open: true, saleId: 'sale-9', folio: 'A-202612-000014', totalCents: 100, paidCents: 100, confirmedAt: '2026-12-05T15:00:00.000Z' },
+      global: { stubs: linkStubs },
+    })
+
+    expect(wrapper.get('[data-testid="success-open-sale"]').attributes('data-to')).toBe('/pos/ventas/sale-9')
+    await wrapper.get('[data-testid="success-print-ticket"]').trigger('click')
+    expect(wrapper.emitted('print-ticket')).toEqual([['sale-9']])
+  })
+
+  it('offers neither without a sale id', () => {
+    const wrapper = mount(PaymentSuccessModal, {
+      props: { open: true, folio: 'A-1', totalCents: 100, paidCents: 100, confirmedAt: '2026-12-05T15:00:00.000Z' },
+      global: { stubs: linkStubs },
+    })
+
+    expect(wrapper.find('[data-testid="success-open-sale"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="success-print-ticket"]').exists()).toBe(false)
+  })
+})
+
+// VENTAS-24: «Confirmado» uses the sale date format (no «5/12/2026, 8:58:32 a.m.»).
+describe('PaymentSuccessModal date format (VENTAS-24)', () => {
+  it('shows the confirmation time like the rest of the sale screens', () => {
+    const wrapper = mountModal({ confirmedAt: new Date().toISOString() })
+    expect(wrapper.text()).toMatch(/Confirmado: Hoy a las \d{2}:\d{2}(?!:)/)
+  })
+})

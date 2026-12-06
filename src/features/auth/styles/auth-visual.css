@@ -163,3 +163,17 @@
   flex-shrink: 0;
   color: var(--hf-action);
 }
+
+/* D23: «¿Olvidaste tu contraseña?» and «Volver a iniciar sesión» — a quiet text link. */
+.hf-auth-link {
+  color: var(--hf-action);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.hf-auth-link:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}

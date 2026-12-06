@@ -83,6 +83,14 @@ describe('ProfileView — page and account', () => {
     expect(account.text()).not.toContain('Rol')
   })
 
+  // D23: every signed-in person can change their own password (no permission needed).
+  it('offers «Cambiar contraseña» to anyone signed in', async () => {
+    const { wrapper } = await mountLoaded()
+    const section = wrapper.find('[data-testid="profile-change-password"]')
+    expect(section.exists()).toBe(true)
+    expect(section.find('[data-testid="change-password-open"]').text()).toBe('Cambiar contraseña')
+  })
+
   it('uses switch rows and no checkbox anywhere', async () => {
     const { wrapper } = await mountLoaded()
 

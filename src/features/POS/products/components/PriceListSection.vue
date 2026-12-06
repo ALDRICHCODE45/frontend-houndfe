@@ -30,7 +30,8 @@ import {
   type TierRowInput,
 } from '../composables/useProductForm'
 import InlinePriceInput from './InlinePriceInput.vue'
-import type { PriceList, TierPriceInput, UpdatePriceListPayload } from '../interfaces/product.types'
+import type { GlobalPriceList, PriceList, TierPriceInput, UpdatePriceListPayload } from '../interfaces/product.types'
+import { computeProductMargin, type MarginTaxes, type ProductMargin } from '../utils/productMargin'
 
 declare const useToast: () => {
   add: (options: {
@@ -40,11 +41,24 @@ declare const useToast: () => {
   }) => void
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   productId: string
   canUpdate: boolean
   canDelete: boolean
-}>()
+  /** Net purchase cost of the product (without taxes); 0 when unknown. */
+  costCents?: number
+  /** Taxes of the product: margin and gain are computed without IVA (D7, PRODUCTOS-02). */
+  taxes?: MarginTaxes
+  /** D3 (PRODUCTOS-12): margin and gain show only to who may see the cost. */
+  showMargin?: boolean
+  /** D33: may edit a list's «Nombre para clientes» (`update:GlobalPriceList`). */
+  canNameLists?: boolean
+}>(), {
+  costCents: 0,
+  taxes: () => ({ chargeProductTaxes: false, ivaRate: 'IVA_0', iepsRate: 'NO_APLICA' }),
+  showMargin: true,
+  canNameLists: false,
+})
 
 const toast = useToast()
 const queryClient = useQueryClient()
@@ -59,7 +73,30 @@ const { data: priceLists, isFetching, isError, refetch } = useQuery({
   refetchOnWindowFocus: false,
 })
 
-const lists = computed(() => priceLists.value ?? [])
+// D33 (handoff 58): the global lists carry the «Nombre para clientes» the online store shows.
+const { data: globalLists } = useQuery({
+  queryKey: productQueryKeys.globalPriceLists(),
+  queryFn: () => productApi.getGlobalPriceLists(),
+  enabled: computed(() => props.productId.length > 0),
+  refetchOnWindowFocus: false,
+})
+
+function globalListOf(list: PriceList): GlobalPriceList | undefined {
+  const all = globalLists.value ?? []
+  return all.find((global) => global.id === list.globalPriceListId) ?? all.find((global) => global.name === list.name)
+}
+
+const customerNameOf = (list: PriceList) => globalListOf(list)?.customerFacingName?.trim() || ''
+
+// PRODUCTOS-19: the same order as when creating — PUBLICO first, then the rest by name.
+const lists = computed(() =>
+  [...(priceLists.value ?? [])].sort((a, b) => {
+    const aPublic = a.name.toUpperCase() === 'PUBLICO'
+    const bPublic = b.name.toUpperCase() === 'PUBLICO'
+    if (aPublic !== bPublic) return aPublic ? -1 : 1
+    return a.name.localeCompare(b.name, 'es', { sensitivity: 'base' })
+  }),
+)
 
 // ── Inline price editing ──────────────────────────────────
 
@@ -99,12 +136,16 @@ function handleConfirm() {
   confirmState.value.open = false
 }
 
+const CUSTOMER_NAME_MAX = 60
+const CUSTOMER_NAME_HELP = 'Es el nombre que ven los clientes en la tienda en línea.'
+
 const formSchema = z.object({
   name: z
     .string({ required_error: 'El nombre es obligatorio' })
     .trim()
     .min(1, 'El nombre es obligatorio')
     .max(50, 'Máximo 50 caracteres'),
+  customerFacingName: z.string().trim().max(CUSTOMER_NAME_MAX, `Máximo ${CUSTOMER_NAME_MAX} caracteres`).default(''),
   price: optionalMoneyText().default(''),
 })
 
@@ -112,6 +153,7 @@ type FormState = z.infer<typeof formSchema>
 
 const formState = reactive<FormState>({
   name: '',
+  customerFacingName: '',
   price: '',
 })
 
@@ -170,6 +212,7 @@ const tierError = ref('')
 function openCreate() {
   editingList.value = null
   formState.name = ''
+  formState.customerFacingName = ''
   formState.price = ''
   tierRows.value = []
   tierKeyCounter = 0
@@ -195,7 +238,11 @@ async function invalidatePriceLists() {
 }
 
 const createMutation = useMutation({
-  mutationFn: (name: string) => productApi.createGlobalPriceList({ name }),
+  mutationFn: (input: { name: string; customerFacingName: string }) =>
+    productApi.createGlobalPriceList({
+      name: input.name,
+      ...(input.customerFacingName ? { customerFacingName: input.customerFacingName } : {}),
+    }),
   onSuccess: async () => {
     closeModal()
     toast.add({
@@ -278,7 +325,7 @@ function handleSubmit(event: FormSubmitEvent<FormState>) {
       },
     })
   } else {
-    createMutation.mutate(event.data.name.trim())
+    createMutation.mutate({ name: event.data.name.trim(), customerFacingName: (event.data.customerFacingName ?? '').trim() })
   }
 }
 
@@ -304,9 +351,59 @@ function handleInlinePriceSave(list: PriceList, nextPriceCents: number) {
 function handleDeletePriceList(list: PriceList) {
   if (!props.canDelete) return
 
-  openConfirm(`¿Quieres eliminar la lista de precios ${list.name}?`, () => {
-    void deleteMutation.mutateAsync(list.id)
-  })
+  // DELETE /price-lists/:id removes the GLOBAL list: send its global id, never the product's
+  // price row id (SMOKE-01). `mutate` keeps a refusal in onError instead of an uncaught rejection.
+  const globalPriceListId = list.globalPriceListId ?? globalListOf(list)?.id
+  if (!globalPriceListId) return
+  openConfirm(
+    `¿Quieres eliminar la lista de precios ${list.name}? La lista se quitará de todos los productos de la sucursal.`,
+    () => {
+      deleteMutation.mutate(globalPriceListId)
+    },
+  )
+}
+
+// ── «Nombre para clientes» (D33) ───────────────────────────
+
+const customerNameSchema = z.object({
+  customerFacingName: z.string().trim().max(CUSTOMER_NAME_MAX, `Máximo ${CUSTOMER_NAME_MAX} caracteres`),
+})
+type CustomerNameState = z.infer<typeof customerNameSchema>
+const customerNameState = reactive<CustomerNameState>({ customerFacingName: '' })
+const customerNameList = ref<PriceList | null>(null)
+const isCustomerNameOpen = computed({
+  get: () => customerNameList.value !== null,
+  set: (open: boolean) => { if (!open) customerNameList.value = null },
+})
+
+function openCustomerName(list: PriceList) {
+  customerNameState.customerFacingName = customerNameOf(list)
+  customerNameList.value = list
+}
+
+const customerNameMutation = useMutation({
+  mutationFn: (input: { globalPriceListId: string; customerFacingName: string | null }) =>
+    productApi.updateGlobalPriceList(input.globalPriceListId, { customerFacingName: input.customerFacingName }),
+  onSuccess: async () => {
+    customerNameList.value = null
+    toast.add({ title: 'Nombre para clientes guardado', description: 'La tienda en línea ya muestra este nombre.', color: 'success' })
+    await queryClient.invalidateQueries({ queryKey: productQueryKeys.globalPriceLists() })
+  },
+  onError: (error) => {
+    toast.add({
+      title: 'No se pudo guardar el nombre para clientes',
+      description: mapDomainError(error as AxiosError<DomainApiError>),
+      color: 'error',
+    })
+  },
+})
+
+function handleSaveCustomerName(event: FormSubmitEvent<CustomerNameState>) {
+  const list = customerNameList.value
+  const globalPriceListId = list && (list.globalPriceListId ?? globalListOf(list)?.id)
+  if (!props.canNameLists || !globalPriceListId) return
+  // Blank clears it: the store goes back to the internal name.
+  customerNameMutation.mutate({ globalPriceListId, customerFacingName: event.data.customerFacingName.trim() || null })
 }
 
 // ── Tier price modal (from table "+" button) ──────────────
@@ -396,12 +493,22 @@ function handleSaveTierModal() {
   )
 }
 
-function shouldShowMargin(list: PriceList): boolean {
-  return list.priceCents > 0 && Boolean(list.margin)
+// D7: margin without IVA, computed here with the same formula as the server margin (handoff 50 §8).
+function marginOf(priceCents: number): ProductMargin | null {
+  return computeProductMargin({ priceCents, netCostCents: props.costCents, taxes: props.taxes })
 }
 
-function marginClass(list: PriceList): string {
-  return (list.margin?.amountCents ?? 0) >= 0 ? 'text-(--hf-success)' : 'text-(--hf-danger)'
+function marginClass(margin: ProductMargin | null): string {
+  if (!margin) return 'text-(--hf-muted)'
+  return margin.amountCents >= 0 ? 'text-(--hf-success)' : 'text-(--hf-danger)'
+}
+
+function formatPercent(margin: ProductMargin | null): string {
+  return margin ? `${margin.percent}%` : '—'
+}
+
+function formatGain(margin: ProductMargin | null, unit: string): string {
+  return margin ? `${currencyFormatter.format(margin.amountCents / 100)} ${unit}` : '—'
 }
 
 function actionsFor(list: PriceList): RowAction[] {
@@ -412,6 +519,9 @@ function actionsFor(list: PriceList): RowAction[] {
       icon: 'i-lucide-layers',
       disabled: !props.canUpdate,
     },
+    ...(props.canNameLists
+      ? [{ key: 'customer-name', label: 'Nombre para clientes', icon: 'i-lucide-store' }]
+      : []),
     ...(props.canDelete
       ? [{ key: 'delete', label: 'Eliminar…', icon: 'i-lucide-trash-2', destructive: true }]
       : []),
@@ -420,18 +530,10 @@ function actionsFor(list: PriceList): RowAction[] {
 
 function onAction(key: string, list: PriceList) {
   if (key === 'tiers') openTierModal(list)
+  else if (key === 'customer-name') openCustomerName(list)
   else if (key === 'delete') handleDeletePriceList(list)
 }
 
-function formatMarginPercent(list: PriceList): string {
-  if (!shouldShowMargin(list)) return '—'
-  return `${list.margin?.percent ?? 0}%`
-}
-
-function formatMarginAmount(list: PriceList): string {
-  if (!shouldShowMargin(list)) return '—'
-  return `${currencyFormatter.format(list.margin?.amountDecimal ?? 0)} por Unidad`
-}
 </script>
 
 <template>
@@ -445,15 +547,21 @@ function formatMarginAmount(list: PriceList): string {
               Precio de venta
               <span class="block text-xs font-normal text-(--hf-muted)">Con impuestos</span>
             </th>
-            <th class="px-4 py-3 text-right font-semibold">Margen</th>
-            <th class="px-4 py-3 text-right font-semibold">Ganancia</th>
+            <th v-if="showMargin" class="px-4 py-3 text-right font-semibold">
+              Margen
+              <span class="block text-xs font-normal text-(--hf-muted)">Sin IVA</span>
+            </th>
+            <th v-if="showMargin" class="px-4 py-3 text-right font-semibold">
+              Ganancia
+              <span class="block text-xs font-normal text-(--hf-muted)">Sin IVA</span>
+            </th>
             <th class="w-16 px-4 py-3"><span class="sr-only">Acciones</span></th>
           </tr>
         </thead>
 
         <tbody class="divide-y divide-(--hf-border)">
           <tr v-if="isError && lists.length === 0">
-            <td colspan="5" class="p-4">
+            <td :colspan="showMargin ? 5 : 3" class="p-4">
               <EmptyState
                 kind="error"
                 title="No se pudieron cargar los precios"
@@ -466,19 +574,24 @@ function formatMarginAmount(list: PriceList): string {
 
           <template v-else-if="isFetching && lists.length === 0">
             <tr v-for="n in 3" :key="n" data-testid="price-lists-skeleton" aria-busy="true">
-              <td colspan="5" class="px-4 py-3"><USkeleton class="h-6 w-full" /></td>
+              <td :colspan="showMargin ? 5 : 3" class="px-4 py-3"><USkeleton class="h-6 w-full" /></td>
             </tr>
           </template>
 
           <tr v-else-if="lists.length === 0">
-            <td colspan="5" class="px-4 py-3 text-(--hf-muted)">Sin listas de precios registradas.</td>
+            <td :colspan="showMargin ? 5 : 3" class="px-4 py-3 text-(--hf-muted)">Sin listas de precios registradas.</td>
           </tr>
 
           <template v-else>
             <template v-for="list in lists" :key="list.id">
               <!-- Main price row -->
               <tr>
-                <td class="px-4 py-3 font-semibold text-(--hf-heading)" data-area="name">{{ list.name }}</td>
+                <td class="px-4 py-3 font-semibold text-(--hf-heading)" data-area="name">
+                  {{ list.name }}
+                  <span v-if="customerNameOf(list)" class="block text-xs font-normal text-(--hf-muted)">
+                    En la tienda: {{ customerNameOf(list) }}
+                  </span>
+                </td>
 
                 <td class="px-4 py-3 text-right" data-area="price" data-label="Precio de venta con impuestos">
                   <InlinePriceInput
@@ -491,21 +604,23 @@ function formatMarginAmount(list: PriceList): string {
                 </td>
 
                 <td
+                  v-if="showMargin"
                   class="hf-figure px-4 py-3 text-right"
-                  :class="shouldShowMargin(list) ? marginClass(list) : 'text-(--hf-muted)'"
+                  :class="marginClass(marginOf(list.priceCents))"
                   data-area="margin"
                   data-label="Margen"
                 >
-                  {{ formatMarginPercent(list) }}
+                  {{ formatPercent(marginOf(list.priceCents)) }}
                 </td>
 
                 <td
+                  v-if="showMargin"
                   class="hf-figure px-4 py-3 text-right"
-                  :class="shouldShowMargin(list) ? marginClass(list) : 'text-(--hf-muted)'"
+                  :class="marginClass(marginOf(list.priceCents))"
                   data-area="gain"
                   data-label="Ganancia"
                 >
-                  {{ formatMarginAmount(list) }}
+                  {{ formatGain(marginOf(list.priceCents), 'por Unidad') }}
                 </td>
 
                 <td class="px-4 py-3 text-right" data-area="actions">
@@ -525,24 +640,22 @@ function formatMarginAmount(list: PriceList): string {
                   <span class="text-xs text-(--hf-muted)">por unidad</span>
                 </td>
                 <td
+                  v-if="showMargin"
                   class="hf-figure px-4 py-2 text-right text-sm"
-                  :class="tier.margin ? ((tier.margin.amountCents ?? 0) >= 0 ? 'text-(--hf-success)' : 'text-(--hf-danger)') : 'text-(--hf-muted)'"
+                  :class="marginClass(marginOf(tier.priceCents))"
                   data-area="margin"
                   data-label="Margen"
                 >
-                  {{ tier.margin ? `${tier.margin.percent}%` : '—' }}
+                  {{ formatPercent(marginOf(tier.priceCents)) }}
                 </td>
                 <td
+                  v-if="showMargin"
                   class="hf-figure px-4 py-2 text-right text-sm"
-                  :class="tier.margin ? ((tier.margin.amountCents ?? 0) >= 0 ? 'text-(--hf-success)' : 'text-(--hf-danger)') : 'text-(--hf-muted)'"
+                  :class="marginClass(marginOf(tier.priceCents))"
                   data-area="gain"
                   data-label="Ganancia"
                 >
-                  {{
-                    tier.margin
-                      ? `${currencyFormatter.format(tier.margin.amountDecimal ?? 0)} por unidad`
-                      : '—'
-                  }}
+                  {{ formatGain(marginOf(tier.priceCents), 'por unidad') }}
                 </td>
                 <td />
               </tr>
@@ -582,6 +695,16 @@ function formatMarginAmount(list: PriceList): string {
           <UInput
             v-model="formState.name"
             placeholder="Ej: Mayoreo"
+            :disabled="isSaving"
+            size="lg"
+          />
+        </UFormField>
+
+        <UFormField v-if="!isEditing" label="Nombre para clientes" name="customerFacingName" :help="CUSTOMER_NAME_HELP">
+          <UInput
+            v-model="formState.customerFacingName"
+            data-testid="price-list-create-customer-name"
+            placeholder="Ej: Precio regular"
             :disabled="isSaving"
             size="lg"
           />
@@ -673,6 +796,54 @@ function formatMarginAmount(list: PriceList): string {
           color="primary"
           class="hf-primary-control"
           :loading="isSaving"
+        />
+      </div>
+    </template>
+  </UModal>
+
+  <!-- D33: «Nombre para clientes» of a global list (PUBLICO included) -->
+  <UModal
+    v-model:open="isCustomerNameOpen"
+    :title="`Nombre para clientes: ${customerNameList?.name ?? ''}`"
+    :content="{ class: 'hf-theme hf-ui sm:max-w-md' }"
+  >
+    <template #body>
+      <UForm
+        id="price-list-customer-name-form"
+        :schema="customerNameSchema"
+        :state="customerNameState"
+        class="flex flex-col gap-4"
+        @submit="handleSaveCustomerName"
+      >
+        <UFormField label="Nombre para clientes" name="customerFacingName" :help="CUSTOMER_NAME_HELP">
+          <UInput
+            v-model="customerNameState.customerFacingName"
+            data-testid="price-list-customer-name"
+            placeholder="Ej: Precio regular"
+            :disabled="customerNameMutation.isPending.value"
+            size="lg"
+          />
+        </UFormField>
+      </UForm>
+    </template>
+
+    <template #footer>
+      <div class="flex w-full justify-end gap-3">
+        <UButton
+          label="Cancelar"
+          color="neutral"
+          variant="outline"
+          :disabled="customerNameMutation.isPending.value"
+          @click="isCustomerNameOpen = false"
+        />
+        <UButton
+          label="Guardar"
+          type="submit"
+          form="price-list-customer-name-form"
+          color="primary"
+          class="hf-primary-control"
+          data-testid="price-list-customer-name-save"
+          :loading="customerNameMutation.isPending.value"
         />
       </div>
     </template>

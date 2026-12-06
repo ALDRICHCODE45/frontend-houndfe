@@ -58,7 +58,10 @@ import DashboardRefundRow from '../components/DashboardRefundRow.vue'
 import { PENDING_REFUNDS_PATH } from '@/app/navigation/navigation.registry'
 
 const RANGE_VALIDATION_MESSAGE =
-  'El rango no es válido: la fecha inicial debe ser anterior a la final y el periodo no puede superar 366 días.'
+  'El periodo no es válido: «Hasta» no puede ser anterior a «Desde» y el periodo no puede pasar de 366 días.'
+
+/** AUTH-RRHH-12: these lists ignore the chosen period. */
+const ALL_DATES_SCOPE = 'Todas las fechas, no solo el periodo'
 
 /** Status-only copy: no backend body, domain error code or status math. */
 const ERROR_MESSAGES: Record<number, string> = {
@@ -79,7 +82,16 @@ const to = ref(initialRange.to)
  */
 const activePreset = shallowRef<MexicoCityRangePresetId | null>('thisMonth')
 
-const tenantId = useSafeTenantId()
+const authStore = useAuthStore()
+
+/**
+ * AUTH-RRHH-13: the super admin's «(Global)» mode has no branch, and the
+ * summary is per branch. Nothing is requested; the page asks for a branch
+ * instead of claiming the period had no activity.
+ */
+const isGlobalMode = computed(() => Boolean(authStore.isSuperAdmin) && !authStore.currentTenant)
+const safeTenantId = useSafeTenantId()
+const tenantId = computed(() => (isGlobalMode.value ? '' : safeTenantId.value))
 const summaryState = useBranchSalesSummary({ tenantId, from, to })
 
 /**
@@ -96,9 +108,8 @@ const timeseriesState = useBranchSalesTimeseries({ tenantId, from, to })
  * each composable's `enabled` guard, so a denied identity renders nothing and
  * issues no request. Each slot is its own independent query/state/retry.
  */
-const authStore = useAuthStore()
-const canReadSales = computed(() => authStore.userCan('read', 'Sale'))
-const canReadRefunds = computed(() => authStore.userCan('read', 'SaleRefund'))
+const canReadSales = computed(() => !isGlobalMode.value && authStore.userCan('read', 'Sale'))
+const canReadRefunds = computed(() => !isGlobalMode.value && authStore.userCan('read', 'SaleRefund'))
 const operationalPanelCount = computed(() => (canReadSales.value ? 2 : 0) + (canReadRefunds.value ? 1 : 0))
 
 const recentSalesState = useRecentConfirmedSales({ tenantId, enabled: canReadSales })
@@ -239,7 +250,7 @@ function onPendingRefundsRetry() {
           <h1>Resumen de ventas</h1>
           <p data-testid="branch-summary-range" class="sr-only">{{ from }} → {{ to }}</p>
         </div>
-        <div data-testid="branch-summary-controls" class="dashboard-header-controls">
+        <div v-if="!isGlobalMode" data-testid="branch-summary-controls" class="dashboard-header-controls">
           <BranchSalesSummaryFilters
             :from="from"
             :to="to"
@@ -253,7 +264,18 @@ function onPendingRefundsRetry() {
         </div>
       </header>
 
-      <div class="dashboard-content">
+      <div v-if="isGlobalMode" class="dashboard-content">
+        <EmptyState
+          data-testid="branch-summary-choose-branch"
+          class="dashboard-summary-empty"
+          kind="empty"
+          icon="i-lucide-store"
+          title="El resumen es por sucursal"
+          description="Estás en modo «(Global)». Elige una sucursal en el selector de sucursal para ver sus ventas, deudas y reembolsos."
+        />
+      </div>
+
+      <div v-else class="dashboard-content">
         <!--
           Retained-data indicators only exist while a summary is already on
           screen, so the empty result and the live metrics both keep them.
@@ -443,6 +465,7 @@ function onPendingRefundsRetry() {
             id="dashboard-debt-sales"
             title="Ventas con deuda"
             icon="i-lucide-hand-coins"
+            :scope="ALL_DATES_SCOPE"
             :has-items="!debtSalesState.isEmpty.value"
             :is-initial-loading="debtSalesState.isInitialLoading.value"
             :is-refetching="debtSalesState.isRefetching.value"
@@ -465,6 +488,7 @@ function onPendingRefundsRetry() {
             id="dashboard-pending-refunds"
             title="Reembolsos pendientes"
             icon="i-lucide-rotate-ccw"
+            :scope="ALL_DATES_SCOPE"
             :has-items="!pendingRefundsState.isEmpty.value"
             :is-initial-loading="pendingRefundsState.isInitialLoading.value"
             :is-refetching="pendingRefundsState.isRefetching.value"

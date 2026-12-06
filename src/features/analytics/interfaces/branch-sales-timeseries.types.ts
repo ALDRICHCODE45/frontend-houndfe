@@ -66,10 +66,16 @@ export interface BranchSalesTimeseriesQuery {
 export interface BranchSalesTimeseriesPoint {
   /** Local calendar day this bucket belongs to (`YYYY-MM-DD`). */
   date: string
-  /** Gross sales value for the day, in integer cents. */
+  /** Products before discounts of the sales confirmed that day (D22), in integer cents. */
   grossSalesCents: number
-  /** Net sales value for the day, in integer cents. */
+  /** D22 (handoff 55): discounts of that day's cohort. Optional for older payloads. */
+  discountsCents?: number
+  /** D22: devoluciones of that day's cohort (sales cancelled after confirming). */
+  returnsCents?: number
+  /** Gross − discounts − returns, never shipping (D22), in integer cents. */
   netSalesCents: number
+  /** D22: shipping charged on that day's sales still confirmed. */
+  shippingCents?: number
   /**
    * CURRENT collected state, read at query time, of the sales CONFIRMED on this
    * bucket's local date — not the cash collected during that date. A sale
@@ -86,7 +92,7 @@ export interface BranchSalesTimeseriesPoint {
   outstandingDebtCents: number
   /** Number of sales counted in the day (integer count, not cents). */
   saleCount: number
-  /** Backend-computed average ticket, in integer cents (0 on a zero-sale day). */
+  /** Net sales / sale count, without shipping (D22), in integer cents (0 on a zero-sale day). */
   averageTicketCents: number
 }
 
@@ -133,7 +139,11 @@ const branchSalesTimeseriesPointSchema: z.ZodType<BranchSalesTimeseriesPoint> = 
   .object({
     date: branchSalesTimeseriesCalendarDateSchema,
     grossSalesCents: branchSalesTimeseriesMetricSchema,
+    // D22 (handoff 55). Optional so a payload from before the breakdown still parses.
+    discountsCents: branchSalesTimeseriesMetricSchema.optional(),
+    returnsCents: branchSalesTimeseriesMetricSchema.optional(),
     netSalesCents: branchSalesTimeseriesMetricSchema,
+    shippingCents: branchSalesTimeseriesMetricSchema.optional(),
     collectedCents: branchSalesTimeseriesMetricSchema,
     outstandingDebtCents: branchSalesTimeseriesMetricSchema,
     saleCount: branchSalesTimeseriesMetricSchema,

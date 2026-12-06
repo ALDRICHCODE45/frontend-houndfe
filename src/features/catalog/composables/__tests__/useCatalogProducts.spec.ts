@@ -496,4 +496,53 @@ describe('useCatalogProducts', () => {
       expect(fetchCatalogProductsMock).toHaveBeenCalledTimes(1)
     },
   )
+
+  it('reads the listing again when another page opens it, so a saved change shows on the next visit', async () => {
+    fetchCatalogProductsMock
+      .mockResolvedValueOnce(page())
+      .mockResolvedValueOnce(page([{ ...product, name: 'Café molido 500 g' }]))
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    const harness = () => {
+      let catalog!: ReturnType<typeof useCatalogProducts>
+      mount(
+        defineComponent({
+          setup() {
+            catalog = useCatalogProducts('centro')
+            return () => null
+          },
+        }),
+        { global: { plugins: [[VueQueryPlugin, { queryClient }]] } },
+      )
+      return () => catalog
+    }
+    harness()
+    await flushPromises()
+    // The product page opens the same unfiltered listing (its header menu) while the list still holds it.
+    const next = harness()
+    await flushPromises()
+    expect(fetchCatalogProductsMock).toHaveBeenCalledTimes(2)
+    expect(next().products.value[0]?.name).toBe('Café molido 500 g')
+  })
+
+  it('never repeats a failed read just because another page opens it', async () => {
+    fetchCatalogProductsMock
+      .mockRejectedValueOnce(Object.assign(new Error('server'), { kind: 'server' }))
+      .mockResolvedValue(page())
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    const harness = () =>
+      mount(
+        defineComponent({
+          setup() {
+            useCatalogProducts('centro')
+            return () => null
+          },
+        }),
+        { global: { plugins: [[VueQueryPlugin, { queryClient }]] } },
+      )
+    harness()
+    await flushPromises()
+    harness()
+    await flushPromises()
+    expect(fetchCatalogProductsMock).toHaveBeenCalledTimes(1)
+  })
 })

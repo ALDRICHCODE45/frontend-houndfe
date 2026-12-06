@@ -63,15 +63,24 @@ export interface Product {
   reservedForBackorders?: number
   /** What the counter can sell now (= `quantity`). */
   availableToSell?: number
+  /** PRODUCTOS-08 (handoff 58): when the product was archived (hidden from the list, POS and store); null when active. Absent from older payloads. */
+  archivedAt?: string | null
+  /** The id of the user who archived it. */
+  archivedBy?: string | null
   status: ProductStatus
   createdAt: string
   updatedAt: string
 }
 
+/** PRODUCTOS-08 (handoff 58): `GET /products?archived=` — the server default is `exclude`. */
+export type ProductArchivedFilter = 'exclude' | 'include' | 'only'
+
 export interface ProductDetail extends Product {
   description: string | null
   location: string | null
   satKey: string | null
+  /** PRODUCTOS-23 (handoff 50 §5): the SAT catalog description, null without a key or for a key not in the catalog. */
+  satKeyDescription?: string | null
   unit: string
   ivaRate: string
   iepsRate: string
@@ -166,6 +175,8 @@ interface PurchaseCostResponse {
 export interface ProductBackendResponse {
   id: string
   name: string
+  archivedAt?: string | null
+  archivedBy?: string | null
   sku?: string | null
   barcode?: string | null
   categoryId?: string | null
@@ -211,6 +222,7 @@ export interface ProductBackendResponse {
   description?: string | null
   location?: string | null
   satKey?: string | null
+  satKeyDescription?: string | null
   type?: ProductType
   unit?: string
   ivaRate?: string
@@ -492,12 +504,21 @@ export interface GlobalPriceList {
   id: string
   name: string
   isDefault: boolean
+  /** D33 (handoff 58): the name the online store shows («Precio regular»); null → the store shows `name`. */
+  customerFacingName?: string | null
   createdAt: string
   updatedAt: string
 }
 
 export interface CreateGlobalPriceListPayload {
   name: string
+  /** ≤ 60 characters; blank or null stores null. */
+  customerFacingName?: string | null
+}
+
+/** `PATCH /price-lists/:id` — PUBLICO accepts only this field (its `name` is locked). Null or blank clears it. */
+export interface UpdateGlobalPriceListPayload {
+  customerFacingName?: string | null
 }
 
 // ── Price Lists (per product) ───────────────────────────────
@@ -525,6 +546,8 @@ interface PriceListMargin {
 export interface PriceList {
   id: string
   productId: string
+  /** The global list this product row prices (sent by the server with the row). */
+  globalPriceListId?: string
   name: string
   priceCents: number
   priceDecimal?: number

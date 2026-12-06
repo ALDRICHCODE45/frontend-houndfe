@@ -9,7 +9,7 @@
 // Ownership is enforced from the caller identity, and a non-owner never gets the
 // command forms.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount } from '@vue/test-utils'
+import { enableAutoUnmount, RouterLinkStub } from '@vue/test-utils'
 import { ref } from 'vue'
 import { mountWithUApp } from '@/test/mountWithUApp'
 import CashMovementsPanel from '../CashMovementsPanel.vue'
@@ -267,7 +267,7 @@ describe('CashMovementsPanel · readable history', () => {
       'Motivo',
     ])
     const cells = table.get('tbody tr').findAll('td')
-    expect(cells[0].text()).toBe('Ingreso manual')
+    expect(cells[0].text()).toBe('Entrada manual')
     expect(cells[3].text()).toBe('$200.00')
     expect(cells[3].find('.hf-figure').exists()).toBe(true)
     expect(cells[4].get('.movement-history-reason').element.textContent).toBe(reason)
@@ -285,7 +285,7 @@ describe('CashMovementsPanel · readable history', () => {
       },
     })
     const row = wrapper.get('[data-testid="cash-movement-m-9"]')
-    expect(row.text()).toBe('Retiro manual')
+    expect(row.text()).toBe('Salida manual')
     expect(wrapper.get('tbody tr').text()).toContain('-$45.50')
     expect(wrapper.text()).not.toMatch(/\bm-9\b|\bsrc-1\b/)
   })
@@ -324,7 +324,7 @@ describe('CashMovementsPanel · four states (S10)', () => {
     isMobile.value = true
     const cards = mountWithUApp(CashMovementsPanel, { props: { ...props, detail } })
     const card = cards.get('[data-testid="mobile-cards-list"] article')
-    expect(card.text()).toContain('Ingreso manual')
+    expect(card.text()).toContain('Entrada manual')
     expect(card.text()).toContain('$200.00')
     expect(card.text()).toContain('Cambio adicional')
   })
@@ -464,8 +464,41 @@ describe('CashMovementsPanel · totals row', () => {
     const foot = wrapper.get('tfoot')
     expect(foot.get('th.hf-colid-kind').text()).toContain('2 movimientos')
     expect(foot.get('[data-testid="table-totals-scope"]').text()).toBe('Esta página')
-    expect(foot.get('th.hf-colid-amount').text()).toBe('$149.75')
+    expect(foot.get('th.hf-colid-amount').text()).toBe('Efectivo: $149.75')
     for (const id of ['time', 'channel', 'reason']) expect(foot.get(`th.hf-colid-${id}`).text()).toBe('')
+  })
+
+  it('CAJA-10: the total adds up cash only; card and transfer payments stay out of it', () => {
+    const CARD = {
+      ...ONE_MOVEMENT,
+      id: 'm-3',
+      kind: 'SALE_PAYMENT',
+      method: 'CARD_DEBIT',
+      channelKey: 'PM:debit',
+      channelLabel: 'Tarjeta de débito',
+      deltaCents: 24900,
+      reason: null,
+    }
+    const wrapper = mountHistory({ detail: makeDetail({ movements: [ONE_MOVEMENT, OUT, CARD] }) })
+    expect(wrapper.get('tfoot th.hf-colid-amount').text()).toBe('Efectivo: $149.75')
+  })
+
+  it('D31: a vales / otro payment shows its own channel and never adds to the cash total', () => {
+    const VALES = {
+      ...ONE_MOVEMENT,
+      id: 'm-4',
+      kind: 'SALE_PAYMENT',
+      method: 'VOUCHER',
+      channelKey: 'METHOD:VOUCHER',
+      channelLabel: 'Vales',
+      deltaCents: 10000,
+      reason: null,
+    }
+    const OTRO = { ...VALES, id: 'm-5', method: 'OTHER', channelKey: 'METHOD:OTHER', channelLabel: 'Otro', deltaCents: 5000 }
+    const wrapper = mountHistory({ detail: makeDetail({ movements: [ONE_MOVEMENT, OUT, VALES, OTRO] }) })
+    expect(wrapper.get('tfoot th.hf-colid-amount').text()).toBe('Efectivo: $149.75')
+    expect(wrapper.text()).toContain('Vales')
+    expect(wrapper.text()).toContain('Otro')
   })
 
   it('has no totals row while loading, failed or on mobile cards', () => {
@@ -534,5 +567,59 @@ describe('CashMovementsPanel · blind window last-entry confirmation (S9)', () =
     })
     expect(wrapper.find('[data-testid="cash-movement-last"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="cash-movements-history-hidden"]').exists()).toBe(true)
+  })
+})
+
+describe('CashMovementsPanel · sale of each movement (CAJA-11)', () => {
+  const SALE_PAYMENT = {
+    ...ONE_MOVEMENT,
+    id: 'm-sale',
+    kind: 'SALE_PAYMENT',
+    sourceType: 'PAYMENT',
+    sourceId: 'payment-1',
+    reason: null,
+    saleId: 'sale-1',
+    saleFolio: 'A-202612-000011',
+  }
+  const base = { currentUserId: 'cashier-1' }
+  const stubs = { global: { stubs: { RouterLink: RouterLinkStub } } }
+
+  it('shows the full sale folio linked to the sale detail by saleId (never sourceId)', () => {
+    const detail = makeDetail({ movements: [SALE_PAYMENT] })
+    const wrapper = mountWithUApp(CashMovementsPanel, { props: { ...base, detail, canOpenSales: true }, ...stubs })
+    const link = wrapper.getComponent(RouterLinkStub)
+    expect(link.props('to')).toEqual({ name: 'pos-sale-detail', params: { id: 'sale-1' } })
+    expect(link.text()).toContain('A-202612-000011')
+  })
+
+  it('a sale without folio still links by saleId and says «Venta sin folio»', () => {
+    const detail = makeDetail({ movements: [{ ...SALE_PAYMENT, saleFolio: null }] })
+    const wrapper = mountWithUApp(CashMovementsPanel, { props: { ...base, detail, canOpenSales: true }, ...stubs })
+    const link = wrapper.getComponent(RouterLinkStub)
+    expect(link.props('to')).toEqual({ name: 'pos-sale-detail', params: { id: 'sale-1' } })
+    expect(link.text()).toContain('Venta sin folio')
+  })
+
+  it('without read:Sale the folio is plain text, never a link', () => {
+    const detail = makeDetail({ movements: [SALE_PAYMENT] })
+    const wrapper = mountWithUApp(CashMovementsPanel, { props: { ...base, detail, canOpenSales: false }, ...stubs })
+    expect(wrapper.findAllComponents(RouterLinkStub)).toHaveLength(0)
+    expect(wrapper.get('[data-testid="cash-movement-sale-m-sale"]').text()).toContain('A-202612-000011')
+  })
+
+  it('manual movements (and old payloads without the keys) show no sale', () => {
+    const detail = makeDetail({ movements: [{ ...ONE_MOVEMENT, saleId: null, saleFolio: null }, { ...ONE_MOVEMENT, id: 'm-old' }] })
+    const wrapper = mountWithUApp(CashMovementsPanel, { props: { ...base, detail, canOpenSales: true }, ...stubs })
+    expect(wrapper.findAllComponents(RouterLinkStub)).toHaveLength(0)
+    expect(wrapper.find('[data-testid^="cash-movement-sale-"]').exists()).toBe(false)
+  })
+
+  it('mobile cards carry the folio link too', () => {
+    isMobile.value = true
+    const detail = makeDetail({ movements: [SALE_PAYMENT] })
+    const wrapper = mountWithUApp(CashMovementsPanel, { props: { ...base, detail, canOpenSales: true }, ...stubs })
+    const card = wrapper.get('[data-testid="mobile-cards-list"] article')
+    expect(card.findComponent(RouterLinkStub).props('to')).toEqual({ name: 'pos-sale-detail', params: { id: 'sale-1' } })
+    expect(card.text()).toContain('A-202612-000011')
   })
 })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { FormSubmitEvent } from '@nuxt/ui'
+import type { FormErrorEvent, FormSubmitEvent } from '@nuxt/ui'
 import { computed, ref, watch } from 'vue'
 import {
   customerFormSnapshot,
@@ -20,6 +20,7 @@ import type {
   UpdateCustomerPayload,
 } from '../interfaces/customer.types'
 import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActionsMenu.vue'
+import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import { HfSwitchRow } from '@/core/shared/components/selection'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
 import AddressModal from './AddressModal.vue'
@@ -146,6 +147,9 @@ function closeAddressEditor() {
   addressError.value = ''
 }
 
+// The saved address waiting for the «Quitar dirección» confirmation (CLIENTES-04).
+const addressToRemove = ref<CustomerAddress | null>(null)
+
 // Pending addresses (create mode only)
 const pendingAddresses = ref<CreateCustomerAddressPayload[]>([])
 
@@ -182,6 +186,7 @@ watch(
 
     activeTab.value = 'basic'
     pendingAddresses.value = []
+    addressToRemove.value = null
     liveActivePets.value = null
 
     if (mode === 'edit' && props.customer && customerId) {
@@ -265,7 +270,25 @@ const ADDRESS_ACTIONS: RowAction[] = [
 
 function handleAddressAction(key: string, address: CustomerAddress) {
   if (key === 'edit') editExistingAddress(address)
-  else if (key === 'remove') removeExistingAddress(address)
+  else if (key === 'remove') addressToRemove.value = address
+}
+
+// Audit CLIENTES-04: «Quitar dirección» deletes on the spot (DELETE, not undone by «Cancelar»), so
+// it asks first (`addressToRemove` is declared with the address editor state).
+const removeConfirmDescription = computed(() =>
+  addressToRemove.value
+    ? `Se quitará «${formatAddress(addressToRemove.value)}» de este cliente en este momento. No se puede deshacer.`
+    : '',
+)
+
+function confirmRemoveAddress() {
+  const address = addressToRemove.value
+  addressToRemove.value = null
+  if (address) removeExistingAddress(address)
+}
+
+function setRemoveConfirmOpen(value: boolean) {
+  if (!value) addressToRemove.value = null
 }
 
 function removeExistingAddress(address: CustomerAddress) {
@@ -282,6 +305,30 @@ function onSubmit(event: FormSubmitEvent<CustomerFormValues>) {
 
   if (submitDisabled.value) return
   emit('edit', toUpdatePayload(event.data))
+}
+
+/** Fields of «Datos de facturación»; every other schema field lives on «Datos básicos». */
+const BILLING_FIELDS = new Set([
+  'businessName',
+  'fiscalZipCode',
+  'rfc',
+  'fiscalRegime',
+  'billingStreet',
+  'billingExteriorNumber',
+  'billingInteriorNumber',
+  'billingZipCode',
+  'billingNeighborhood',
+  'billingMunicipality',
+  'billingCity',
+  'billingState',
+])
+
+/** CLIENTES-02: a failed submit shows the tab of the first invalid field, with its message. */
+function onFormError(event: FormErrorEvent) {
+  const first = event.errors[0]?.name
+  if (!first) return
+  const target = BILLING_FIELDS.has(first) ? 'billing' : 'basic'
+  if (activeTab.value !== target) activeTab.value = target
 }
 
 function handleAddressOpenChange(value: boolean) {
@@ -308,6 +355,16 @@ function handleCancel() {
     <template #body>
       <!-- The tab panel is a Tab stop (Reka TabsContent, tabindex 0): it shows the
            shared 2px --hf-focus ring instead of an invisible stop (T8 D9). -->
+      <!-- CLIENTES-02: one form around every tab, so the footer button submits from any tab and
+           billing fields show their own validation errors. -->
+      <UForm
+        :id="formId"
+        :schema="schema"
+        :state="state"
+        class="w-full min-w-0"
+        @submit="onSubmit"
+        @error="onFormError"
+      >
       <UTabs
         v-model="activeTab"
         :items="tabs"
@@ -318,13 +375,7 @@ function handleCancel() {
         <template #content="{ item }">
           <!-- ── Tab: Datos básicos ─────────────────────────── -->
           <div v-if="item.value === 'basic'" class="pt-4">
-            <UForm
-              :id="formId"
-              :schema="schema"
-              :state="state"
-              class="flex flex-col gap-4"
-              @submit="onSubmit"
-            >
+            <div class="flex flex-col gap-4">
               <!-- T6c: every field lives in a shared section card (one surface
                    per group, 16px/600 heading); no loose fields beside tinted boxes. -->
               <HfSectionCard title="Contacto" class="sales-pos-customer-form-section">
@@ -482,6 +533,14 @@ function handleCancel() {
                 </div>
 
                 <p
+                  v-if="mode === 'edit'"
+                  data-testid="customer-addresses-saved-at-once"
+                  class="mb-3 text-sm text-(--hf-muted)"
+                >
+                  Las direcciones se guardan al momento, sin esperar a «Guardar cambios».
+                </p>
+
+                <p
                   v-if="
                     mode === 'create' ? pendingAddresses.length === 0 : !customer?.addresses?.length
                   "
@@ -511,7 +570,7 @@ function handleCancel() {
                   />
                 </UFormField>
               </HfSectionCard>
-            </UForm>
+            </div>
           </div>
 
           <!-- ── Tab: Mascotas (handoff 27) ─────────────────── -->
@@ -548,6 +607,7 @@ function handleCancel() {
                       v-model="state.fiscalZipCode"
                       class="w-full"
                       size="lg"
+                      inputmode="numeric"
                       placeholder="Ej: 03100"
                     />
                   </UFormField>
@@ -592,8 +652,8 @@ function handleCancel() {
                 />
                 {{
                   state.showBillingAddress
-                    ? '- Ocultar dirección de facturación'
-                    : '+ Mostrar dirección de facturación'
+                    ? 'Ocultar dirección de facturación'
+                    : 'Mostrar dirección de facturación'
                 }}
               </button>
 
@@ -645,6 +705,7 @@ function handleCancel() {
                       v-model="state.billingZipCode"
                       class="w-full"
                       size="lg"
+                      inputmode="numeric"
                       placeholder="Ej: 03100"
                     />
                   </UFormField>
@@ -702,6 +763,7 @@ function handleCancel() {
           </div>
         </template>
       </UTabs>
+      </UForm>
     </template>
 
     <template #footer>
@@ -725,6 +787,17 @@ function handleCancel() {
       </div>
     </template>
   </USlideover>
+
+  <ConfirmModal
+    :open="addressToRemove !== null"
+    title="Quitar dirección"
+    :description="removeConfirmDescription"
+    confirm-label="Quitar dirección"
+    confirm-color="error"
+    :ui="{ content: FORM_PORTAL_BASE }"
+    @update:open="setRemoveConfirmOpen"
+    @confirm="confirmRemoveAddress"
+  />
 
   <!-- Address Modal -->
   <AddressModal

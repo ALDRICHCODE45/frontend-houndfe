@@ -12,7 +12,6 @@ import { saleApi, SalePdfError, type SalePdfFormat } from '../api/sale.api'
 import { formatCentsMXN } from '../utils/currency.utils'
 import { formatSaleDate } from '../utils/saleDate.utils'
 import { getDeliveryStatusBadge, getPaymentStatusBadge, saleBadgeTone } from '../utils/saleStatus.utils'
-import { extractFolioNumber } from '../utils/saleFolio.utils'
 import { SALE_PAYMENT_STATUS, SALE_STATUS } from '../constants/sale.constants'
 import SaleDetailItemsList from '../components/SaleDetailItemsList.vue'
 import SaleDetailTotalsCard from '../components/SaleDetailTotalsCard.vue'
@@ -22,6 +21,8 @@ import PaymentsListSection from '../components/PaymentsListSection.vue'
 import DebtPaymentModal from '../components/DebtPaymentModal.vue'
 import AssignSellerSlideover from '../components/AssignSellerSlideover.vue'
 import SaleDetailCancellationCard from '../components/SaleDetailCancellationCard.vue'
+import SaleCancelDialog from '../components/SaleCancelDialog.vue'
+import type { SaleCancellationReason } from '../interfaces/sale.types'
 import {
   SALE_HOLD_EXPIRED_EXPLANATION,
   SALE_HOLD_EXPIRED_ICON,
@@ -72,8 +73,8 @@ const { addComment, updateComment, deleteComment, isPending: commentsPending, la
 const debtModalOpen = ref(false)
 const sellerSlideoverOpen = ref(false)
 const { isSubmitting } = useDebtPayment(saleId.value)
-// PCA-3: full confirmed-sale cancellation. The composable hard-codes the
-// backend reason (`CUSTOMER_REQUEST`) — the view never chooses one.
+// PCA-3: full confirmed-sale cancellation. VENTAS-11: the dialog asks the reason and the view
+// forwards the cashier's choice.
 const cancelModalOpen = ref(false)
 // ODD pos-orders-shipping T7 (handoff 39 §3): an order with an active carrier label is refused
 // with 409 SHIPMENT_ACTIVE (nothing cancelled). The confirmation closes and a notice points at the
@@ -94,8 +95,6 @@ function goToCancelLabel() {
 const canCancelSale = computed(
   () => sale.value?.status === SALE_STATUS.CONFIRMED && authStore.userCan('delete', 'Sale'),
 )
-const cancellationDescription =
-  'Esta acción cancela la venta completa: se restauran el stock de los productos y el cupo consumido de las promociones. No es un reembolso parcial y no se puede deshacer.'
 // sales-pos-charge WU-B.7: PaymentsListSection emits `submit`; the view owns
 // the mutation per design D6 so the section stays presentational and the
 // slideover can be tested in isolation. The composable handles its own
@@ -254,7 +253,8 @@ const actionItems = computed(() => {
 
   // The seller assignment has no loose header button anymore: it lives here
   // (and in the DATOS card, which stays available for every status).
-  if (isConfirmed) {
+  // ROLES-07: changing the seller needs update:Sale (the seller PUT answers 403 otherwise).
+  if (isConfirmed && canUpdateSale.value) {
     items.push({
       key: 'assign-seller',
       label: 'Asignar vendedor',
@@ -293,10 +293,11 @@ function onSaleAction(key: string) {
 // PCA-3: success closes the modal; failure keeps it open so the user can
 // recover (retry) or dismiss without losing context. The composable owns the
 // success/error toasts and the cache invalidation.
-async function handleConfirmCancellation() {
+async function handleConfirmCancellation(reason: SaleCancellationReason, cancelNote: string | null = null) {
   shipmentGuard.value = null
   guardCanReveal.value = true
-  const result = await cancelSale()
+  // D8 (handoff 58): the optional note travels with the reason.
+  const result = await cancelSale(reason, cancelNote)
   if (result) cancelModalOpen.value = false
 }
 
@@ -374,10 +375,10 @@ async function handlePreviewPdf(format: SalePdfFormat) {
     const opened = window.open(objectUrl, '_blank')
     if (!opened) {
       // Popup blocked — fall back to a direct download via anchor click.
-      const disposition = `attachment; filename="recibo-${sale.value.folio ?? sale.value.id}.pdf"`
+      // VENTAS-24 / CLIENTES-15: the server's file name when it sent one, else named after the folio.
       const link = document.createElement('a')
       link.href = objectUrl
-      link.download = disposition
+      link.download = blob instanceof File && blob.name ? blob.name : `recibo-${sale.value.folio ?? sale.value.id}.pdf`
       link.click()
       useToast().add({
         title: 'Recibo descargado',
@@ -442,7 +443,7 @@ watch(
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="sale-detail-title" data-testid="header-folio">
-                    Venta {{ extractFolioNumber(sale.folio) }}
+                    Venta {{ sale.folio }}
                   </span>
                   <!-- A cancellation is neutral (design-system.md, Status badge). -->
                   <StatusBadge
@@ -696,6 +697,7 @@ watch(
             <SaleDetailSalesDataCard
               :sale="sale"
               :locked="isCanceled"
+              :can-assign-seller="canUpdateSale"
               @assign-seller="sellerSlideoverOpen = true"
               @open-quotation="(quotationId: string) => router.push(`/pos/cotizaciones/${quotationId}`)"
             />
@@ -752,6 +754,7 @@ watch(
           <div :class="sectionOrder.payments" class="lg:order-none" data-testid="sale-detail-section-payments">
             <PaymentsListSection
               :payments="sale.payments"
+              :change-due-cents="sale.changeDueCents ?? 0"
               :loading="referencePending"
               :readonly="isCanceled"
               data-testid="sale-detail-payments-list"
@@ -781,12 +784,9 @@ watch(
         :sale-id="sale.id"
         portal-class="hf-theme hf-ui hf-form-overlay sales-detail-portal"
       />
-      <ConfirmModal
+      <SaleCancelDialog
         :open="cancelModalOpen"
-        title="Cancelar venta"
-        :description="cancellationDescription"
-        confirm-label="Cancelar venta"
-        confirm-color="error"
+        :paid-cents="sale.paidCents ?? 0"
         :loading="cancellationPending"
         :ui="{ content: 'hf-theme hf-ui hf-form-overlay sales-detail-portal' }"
         @update:open="cancelModalOpen = $event"

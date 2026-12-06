@@ -86,6 +86,14 @@ describe('parseSaleDetail', () => {
     expect(sale.refunds).toEqual([])
   })
 
+  // D8 (handoff 58): GET /sales/:id returns the cancellation note next to the reason.
+  it('reads the cancellation note, null when absent', () => {
+    expect(parseSaleDetail({ ...canceled, cancelNote: 'El cliente se llevó otro modelo' }).cancelNote).toBe(
+      'El cliente se llevó otro modelo',
+    )
+    expect(parseSaleDetail(canceled).cancelNote).toBeNull()
+  })
+
   it('accepts a cancelled sale whose canceller no longer exists', () => {
     expect(parseSaleDetail({ ...canceled, canceledBy: null }).canceledBy).toBeNull()
   })

@@ -16,10 +16,29 @@ import type { UserTableRow, UpdateUserRequest } from '../interfaces/user.types'
 import type { UserWithRolesResponse } from '../../shared/interfaces/rbac.types'
 import { editUserSchema, sameRoleIds } from '../composables/useUserForm'
 import UserUpsertSlideover from '../components/UserUpsertSlideover.vue'
+import UserPasswordModal from '../components/UserPasswordModal.vue'
 import AdminMobileCard from '../../shared/components/AdminMobileCard.vue'
 import { noMatchTitleFor } from '../../shared/utils/list-state.utils'
 import SellerSalesReportDrawer from '../seller-report/components/SellerSalesReportDrawer.vue'
+import type { CreateUserFormValues } from '../composables/useUserForm'
+import { CREATE_EMAIL_TAKEN, isEmailTaken, userSaveError } from '../utils/user-feedback.utils'
+import { useAdminRolesQuery } from '../composables/useAdminRolesQuery'
+import {
+  RANK_LOCKED,
+  canManageAccount,
+  readActorPermissions,
+} from '../../shared/utils/rank.utils'
 import '../styles/users-visual.css'
+
+// Nuxt UI auto-imports `useToast`.
+declare const useToast: () => {
+  add: (options: {
+    title: string
+    description?: string
+    color?: 'success' | 'error' | 'warning' | 'primary' | 'neutral'
+  }) => void
+}
+const toast = useToast()
 
 const queryClient = useQueryClient()
 const authStore = useAuthStore()
@@ -69,6 +88,14 @@ const reportSession = ref(0)
 const editDetail = ref<UserWithRolesResponse | null>(null)
 const detailLoading = ref(false)
 const editError = ref('')
+/** A failed create keeps the panel open and says why (ADMIN-SISTEMA-01). */
+const createError = ref('')
+/** 409 EMAIL_ALREADY_EXISTS: shown on the email field, the typed values stay. */
+const createEmailError = ref('')
+/** «Cambiar contraseña…» (ADMIN-SISTEMA-03): the user it is for and its error. */
+const passwordTarget = ref<UserTableRow | null>(null)
+const isPasswordOpen = ref(false)
+const passwordError = ref('')
 const saveNotice = ref('')
 let disposed = false
 onScopeDispose(() => {
@@ -77,14 +104,10 @@ onScopeDispose(() => {
 })
 
 function editErrorMessage(error: unknown) {
-  const err = error as { response?: { data?: { message?: unknown } }; message?: string }
-  const message = err?.response?.data?.message
-  if (typeof message === 'string' && message.trim()) return message
-  if (Array.isArray(message)) {
-    const messages = message.filter((item): item is string => typeof item === 'string')
-    if (messages.length) return messages.join('. ')
-  }
-  return err?.message || 'No se pudo guardar el usuario.'
+  // Server codes and English texts become Spanish (ADMIN-SISTEMA-05); local
+  // guard errors (thrown before the request) keep their own Spanish text.
+  const local = error instanceof Error && !('response' in error) ? error.message : ''
+  return local || userSaveError(error, 'No se pudo guardar el usuario.')
 }
 
 function isCurrentEdit(session: number) {
@@ -110,14 +133,21 @@ async function loadEditDetail() {
     if (isCurrentEdit(session)) detailLoading.value = false
   }
 }
+type ConfirmColor = 'primary' | 'error'
 const confirmState = ref({
   open: false,
+  title: '',
   description: '',
+  confirmLabel: '',
+  confirmColor: 'error' as ConfirmColor,
   onConfirm: () => {},
 })
 
-function openConfirm(description: string, onConfirm: () => void) {
-  confirmState.value = { open: true, description, onConfirm }
+function openConfirm(
+  options: { title: string; description: string; confirmLabel: string; confirmColor: ConfirmColor },
+  onConfirm: () => void,
+) {
+  confirmState.value = { open: true, ...options, onConfirm }
 }
 
 function handleConfirm() {
@@ -125,13 +155,44 @@ function handleConfirm() {
   confirmState.value.open = false
 }
 
-const createMutation = useMutation({
-  mutationFn: usersApi.create,
-  onSuccess: async () => {
+// The server is authoritative (handoff 51 §4): a known email answers 409 and writes
+// nothing, so a 201 is always a new user.
+// A plain awaited call, not useMutation: the initial password would otherwise stay in
+// TanStack's cache (variables and an AxiosError's config.data) — security re-verification.
+const createPending = ref(false)
+
+async function createUser(values: CreateUserFormValues) {
+  createPending.value = true
+  try {
+    await usersApi.create(values)
+    createError.value = ''
+    createEmailError.value = ''
     isCreateOpen.value = false
+    toast.add({ title: 'Usuario creado', description: values.email, color: 'success' })
     await queryClient.invalidateQueries({ queryKey: adminUserQueryKeys.paginated(tenantId.value) })
-  },
-})
+  } catch (error) {
+    if (isEmailTaken(error)) {
+      createEmailError.value = CREATE_EMAIL_TAKEN
+    } else {
+      createError.value = userSaveError(error, 'No se pudo crear el usuario.')
+    }
+  } finally {
+    createPending.value = false
+  }
+}
+
+function openCreate() {
+  createError.value = ''
+  createEmailError.value = ''
+  isCreateOpen.value = true
+}
+
+function submitCreate(values: CreateUserFormValues) {
+  if (createPending.value) return
+  createError.value = ''
+  createEmailError.value = ''
+  void createUser(values)
+}
 
 type EditSubmission = {
   userId: string
@@ -158,6 +219,7 @@ const editMutation = useMutation({
       isEditOpen.value = false
       selectedUser.value = null
     }
+    toast.add({ title: 'Cambios guardados', color: 'success' })
     const refreshSession = editSession.value
     const sameTenant = tenantId.value === submission.tenant
     // A committed write stays successful even if one of these independent refreshes fails.
@@ -209,7 +271,8 @@ function handleEdit(payload: UpdateUserRequest, session: number) {
     detailLoading.value ||
     !detail ||
     detail.user.id !== selectedUser.value?.id ||
-    editMutation.isPending.value
+    editMutation.isPending.value ||
+    isRankLocked(selectedUser.value)
   )
     return
   const parsed = editUserSchema.safeParse(payload)
@@ -238,13 +301,64 @@ function handleEdit(payload: UpdateUserRequest, session: number) {
 const deleteMutation = useMutation({
   mutationFn: usersApi.remove,
   onSuccess: async () => {
+    toast.add({ title: 'Usuario desactivado', color: 'success' })
     await queryClient.invalidateQueries({ queryKey: adminUserQueryKeys.paginated(tenantId.value) })
+  },
+  onError: (error) => {
+    toast.add({
+      title: 'No se pudo desactivar al usuario',
+      description: userSaveError(error, 'Intenta de nuevo en un momento.'),
+      color: 'error',
+    })
   },
 })
 
+// ADMIN-SISTEMA-03: PATCH isActive needs update:User AND delete:User (handoff 51 §4b).
+const reactivateMutation = useMutation({
+  mutationFn: (user: UserTableRow) => usersApi.update(user.id, { name: user.name, isActive: true }),
+  onSuccess: async (_result, user) => {
+    toast.add({ title: 'Usuario reactivado', description: user.name, color: 'success' })
+    await queryClient.invalidateQueries({ queryKey: adminUserQueryKeys.paginated(tenantId.value) })
+  },
+  onError: (error) => {
+    toast.add({
+      title: 'No se pudo reactivar al usuario',
+      description: userSaveError(error, 'Intenta de nuevo en un momento.'),
+      color: 'error',
+    })
+  },
+})
+
+// ADMIN-SISTEMA-03: PATCH password revokes the user's sessions. A plain awaited call, not
+// a TanStack mutation: the mutation cache would keep the password in its variables and in
+// the AxiosError (config.data) for minutes. Only the Spanish message of a failure is kept.
+const passwordPending = ref(false)
+async function changePassword(user: UserTableRow, password: string) {
+  passwordPending.value = true
+  let failure: string | null = null
+  try {
+    await usersApi.update(user.id, { name: user.name, password })
+  } catch (error) {
+    failure = userSaveError(error, 'No se pudo cambiar la contraseña.')
+  } finally {
+    passwordPending.value = false
+  }
+  if (disposed) return
+  if (failure !== null) {
+    if (passwordTarget.value?.id === user.id) passwordError.value = failure
+    return
+  }
+  if (passwordTarget.value?.id === user.id) closePassword()
+  toast.add({
+    title: 'Contraseña cambiada',
+    description: `Se cerraron las sesiones abiertas de ${user.name}.`,
+    color: 'success',
+  })
+}
+
 const isSubmitting = computed(
   () =>
-    createMutation.isPending.value ||
+    createPending.value ||
     editMutation.isPending.value ||
     deleteMutation.isPending.value,
 )
@@ -252,6 +366,32 @@ const isSubmitting = computed(
 const canCreateUser = computed(() => authStore.userCan('create', 'User'))
 const canUpdateUser = computed(() => authStore.userCan('update', 'User'))
 const canDeleteUser = computed(() => authStore.userCan('delete', 'User'))
+const canReactivateUser = computed(() => canUpdateUser.value && canDeleteUser.value)
+/** Your own account: the backend refuses self-deactivation; your password lives in «Mi perfil». */
+function isSelf(user?: UserTableRow) {
+  return !!user && !!authStore.user?.id && authStore.user.id === user.id
+}
+
+// Handoff 51 §4e strict rank: another person's account can only be changed when their
+// permissions here are a strict subset of yours. Inferred from the role catalog; when a
+// role (or your own permissions) is unknown nothing is hidden and the server decides.
+const { rolePermissionCodes } = useAdminRolesQuery(() => authStore.currentTenantId)
+function targetPermissionCodes(user: UserTableRow): string[] | null {
+  const catalog = rolePermissionCodes.value
+  const codes: string[] = []
+  for (const role of user.roles) {
+    const roleCodes = catalog?.get(role.id)
+    if (!roleCodes) return null
+    codes.push(...roleCodes)
+  }
+  return codes
+}
+/** True only when the server will surely answer 403 INSUFFICIENT_RANK. */
+function isRankLocked(user?: UserTableRow | null) {
+  if (!user || isSelf(user)) return false
+  return canManageAccount(targetPermissionCodes(user), readActorPermissions(authStore)) === false
+}
+const editLockedReason = computed(() => (isRankLocked(selectedUser.value) ? RANK_LOCKED : ''))
 
 /**
  * The seller report is a read-only cross-domain view: it needs the user's own
@@ -328,32 +468,87 @@ function closeReport() {
 }
 
 async function handleDelete(user: UserTableRow) {
-  if (!canDeleteUser.value) return
-  openConfirm(`¿Quieres desactivar al usuario ${user.name}?`, () => {
-    void deleteMutation.mutateAsync(user.id)
-  })
+  if (!canDeleteUser.value || !user.isActive || isSelf(user) || isRankLocked(user)) return
+  openConfirm(
+    {
+      title: 'Desactivar usuario',
+      description: `${user.name} ya no podrá entrar al sistema y se cerrarán sus sesiones abiertas. Su historial de ventas y movimientos se conserva.`,
+      confirmLabel: 'Desactivar',
+      confirmColor: 'error',
+    },
+    () => {
+      void deleteMutation.mutateAsync(user.id).catch(() => {})
+    },
+  )
+}
+
+function handleReactivate(user: UserTableRow) {
+  if (!canReactivateUser.value || user.isActive || isRankLocked(user)) return
+  openConfirm(
+    {
+      title: 'Reactivar usuario',
+      description: `${user.name} podrá volver a entrar al sistema con su contraseña actual y sus roles en esta sucursal.`,
+      confirmLabel: 'Reactivar',
+      confirmColor: 'primary',
+    },
+    () => {
+      void reactivateMutation.mutateAsync(user).catch(() => {})
+    },
+  )
+}
+
+function openPassword(user: UserTableRow) {
+  if (!canUpdateUser.value || isSelf(user) || isRankLocked(user)) return
+  passwordError.value = ''
+  passwordTarget.value = user
+  isPasswordOpen.value = true
+}
+
+function closePassword() {
+  isPasswordOpen.value = false
+  passwordTarget.value = null
+  passwordError.value = ''
+}
+
+function submitPassword(password: string) {
+  const user = passwordTarget.value
+  if (!user || !canUpdateUser.value || passwordPending.value) return
+  passwordError.value = ''
+  void changePassword(user, password)
 }
 
 // Opening the row already edits, so a menu whose only item would be "Editar"
-// is not shown (no ⋮). The destructive entry always goes last.
-function actionsFor(): RowAction[] {
+// is not shown (no ⋮). The destructive entry always goes last. The backend
+// deactivates (never deletes), so the action says «Desactivar…»; an inactive
+// user gets «Reactivar» instead (ADMIN-SISTEMA-03). Your own account offers
+// neither deactivation nor «Cambiar contraseña…» (that one is in «Mi perfil»).
+// Someone with the same or more permissions offers none of the three (handoff 51 §4e).
+function actionsFor(user?: UserTableRow): RowAction[] {
+  const self = isSelf(user)
+  const locked = isRankLocked(user)
   const extras: RowAction[] = [
+    ...(canUpdateUser.value && user && !self && !locked
+      ? [{ key: 'password', label: 'Cambiar contraseña…', icon: 'i-lucide-key-round' }]
+      : []),
     ...(canReadSalesReport.value
       ? [{ key: 'report', label: 'Ver reporte de ventas', icon: 'i-lucide-chart-no-axes-column' }]
       : []),
-    ...(canDeleteUser.value
-      ? [{ key: 'delete', label: 'Eliminar…', icon: 'i-lucide-trash-2', destructive: true }]
+    ...(canReactivateUser.value && user?.isActive === false && !locked
+      ? [{ key: 'reactivate', label: 'Reactivar', icon: 'i-lucide-user-check' }]
+      : []),
+    ...(canDeleteUser.value && user?.isActive !== false && !self && !locked
+      ? [{ key: 'delete', label: 'Desactivar…', icon: 'i-lucide-user-x', destructive: true }]
       : []),
   ]
   if (extras.length === 0) return []
   return [...(canUpdateUser.value ? [{ key: 'edit', label: 'Editar', icon: 'i-lucide-pencil' }] : []), ...extras]
 }
 
-const rowActions = computed(() => actionsFor())
-
 function handleRowAction(key: string, user: UserTableRow) {
   if (key === 'edit') openEdit(user)
+  else if (key === 'password') openPassword(user)
   else if (key === 'report') openReport(user)
+  else if (key === 'reactivate') handleReactivate(user)
   else if (key === 'delete') void handleDelete(user)
 }
 
@@ -382,7 +577,18 @@ function clearFilters() {
       v-model:open="isCreateOpen"
       mode="create"
       :loading="isSubmitting"
-      @create="createMutation.mutate"
+      :error-message="createError"
+      :email-error="createEmailError"
+      @create="submitCreate"
+    />
+
+    <UserPasswordModal
+      :open="isPasswordOpen"
+      :user-name="passwordTarget?.name ?? ''"
+      :loading="passwordPending"
+      :error-message="passwordError"
+      @update:open="(value: boolean) => (value ? (isPasswordOpen = true) : closePassword())"
+      @submit="submitPassword"
     />
 
     <p v-if="saveNotice" role="status" class="users-notice">{{ saveNotice }}</p>
@@ -397,16 +603,18 @@ function clearFilters() {
       :error-message="editError"
       :session="editSession"
       :loading="isSubmitting"
+      :locked-reason="editLockedReason"
       @edit="handleEdit"
       @retry="loadEditDetail"
     />
 
     <ConfirmModal
       :open="confirmState.open"
+      :title="confirmState.title"
       :description="confirmState.description"
-      confirm-label="Eliminar"
-      confirm-color="error"
-      :loading="deleteMutation.isPending.value"
+      :confirm-label="confirmState.confirmLabel"
+      :confirm-color="confirmState.confirmColor"
+      :loading="deleteMutation.isPending.value || reactivateMutation.isPending.value"
       :ui="{ content: 'hf-theme hf-ui hf-form-overlay users-form-portal' }"
       @update:open="confirmState.open = $event"
       @confirm="handleConfirm"
@@ -461,7 +669,7 @@ function clearFilters() {
           :row-open="rowOpen"
           display-mode="auto"
           mobile-render="cards"
-          search-placeholder="Buscar por email..."
+          search-placeholder="Buscar por nombre o correo…"
           :show-add-button="canCreateUser"
           add-button-text="Crear usuario"
           add-button-icon="i-lucide-user-plus"
@@ -469,8 +677,8 @@ function clearFilters() {
           class="hf-data-table"
           portal-class="hf-theme hf-ui users-list-portal"
           pagination-portal-class="hf-theme hf-ui users-list-portal"
-          @add="isCreateOpen = true"
-          @empty-action="isCreateOpen = true"
+          @add="openCreate"
+          @empty-action="openCreate"
           @clear-filters="clearFilters"
           @refresh="refresh"
           @reset-columns="resetLayout"
@@ -532,7 +740,7 @@ function clearFilters() {
 
           <template #actions-cell="{ row }">
             <RowActionsMenu
-              :actions="rowActions"
+              :actions="actionsFor(row.original)"
               :row-label="row.original.name"
               portal-class="users-list-portal"
               @select="handleRowAction($event, row.original)"
@@ -543,7 +751,7 @@ function clearFilters() {
             <AdminMobileCard
               :item="row"
               :label="row.name"
-              :actions="rowActions"
+              :actions="actionsFor(row)"
               :openable="canUpdateUser"
               portal-class="users-list-portal"
               test-id="user-card"

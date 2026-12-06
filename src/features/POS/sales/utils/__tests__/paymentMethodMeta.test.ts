@@ -26,6 +26,11 @@ describe('getMethodMeta', () => {
     expect(meta.icon).toBe('i-lucide-arrow-left-right')
   })
 
+  it('D31: names VOUCHER «Vales» and OTHER «Otro» with their own icons', () => {
+    expect(getMethodMeta('VOUCHER')).toEqual({ label: 'Vales', icon: 'i-lucide-ticket' })
+    expect(getMethodMeta('OTHER')).toEqual({ label: 'Otro', icon: 'i-lucide-circle-ellipsis' })
+  })
+
   it('returns the hand-coins icon for CREDIT', () => {
     const meta = getMethodMeta('CREDIT')
     expect(meta.label).toBe('Crédito')

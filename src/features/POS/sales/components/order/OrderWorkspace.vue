@@ -21,7 +21,7 @@
  * data), address + package in ONE card, and «Tarifa» (Servicio | Entrega |
  * Precio, ✓ on the chosen rate). Every button has an icon and a label.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { CalendarDate } from '@internationalized/date'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { calendarPartsToDateString, parseMexicoCityCalendarDate } from '@/core/shared/utils/mexicoCityCalendar'
@@ -165,6 +165,17 @@ const packageProblem = computed(() =>
   props.order.quoteError?.code === 'PACKAGING_DATA_MISSING' || props.order.quoteError?.code === 'NO_SHIPPING_BOX_FITS',
 )
 
+// ENVIOS-02: own route blocked by packaging data — a manager may capture the package (the quote
+// route takes the same override for every method).
+const ownRoutePackageNeeded = computed(
+  () => props.order.method === 'OWN_ROUTE' && props.canAdjustCharge && (packageProblem.value || !!props.order.packageOverride),
+)
+const packageBlock = ref<{ startEdit: () => void } | null>(null)
+async function openPackageForm() {
+  await nextTick()
+  packageBlock.value?.startEdit()
+}
+
 function onOverride(dimensions: PackageDimensions, reason: string) {
   props.order.setPackageOverride(dimensions, reason)
 }
@@ -306,9 +317,10 @@ function pickupByPicked(value: unknown) {
             />
           </div>
         </div>
-        <template v-if="order.method === 'CARRIER'">
+        <template v-if="order.method === 'CARRIER' || ownRoutePackageNeeded">
           <hr class="sales-pos-order__divider" />
           <OrderPackageBlock
+            ref="packageBlock"
             :pkg="quote?.package ?? null"
             :override="order.packageOverride"
             :can-override="canAdjustCharge"
@@ -367,6 +379,14 @@ function pickupByPicked(value: unknown) {
           />
         </div>
 
+        <!-- Handoff 48 §6 (ENVIOS-02): the quote priced the own route but skipped the carriers; say why. -->
+        <p
+          v-if="order.carrierBlockedMessage"
+          class="sales-pos-order__muted sales-pos-order__card-pad"
+          role="status"
+          data-testid="order-carrier-blocked"
+        >{{ order.carrierBlockedMessage }}</p>
+
         <div
           v-if="firstQuoting"
           class="sales-pos-order-skeleton"
@@ -385,6 +405,7 @@ function pickupByPicked(value: unknown) {
             :message="order.quoteErrorMessage ?? ''"
             :can-override-package="canAdjustCharge"
             @retry="order.requote()"
+            @change-package="openPackageForm"
           />
         </div>
 
@@ -403,7 +424,7 @@ function pickupByPicked(value: unknown) {
 
         <template v-else-if="quote">
           <p
-            v-if="options.length === 0 && quote.unavailableProviders.length === 0"
+            v-if="options.length === 0 && quote.unavailableProviders.length === 0 && !order.carrierBlockedMessage"
             class="sales-pos-order__muted sales-pos-order__card-pad"
           >
             Ninguna paquetería ofreció tarifa para esta dirección.
@@ -447,8 +468,9 @@ function pickupByPicked(value: unknown) {
           v-else-if="order.quoteStatus === 'error' && order.quoteError"
           :error="order.quoteError"
           :message="order.quoteErrorMessage ?? ''"
-          :can-override-package="false"
+          :can-override-package="canAdjustCharge"
           @retry="order.requote()"
+          @change-package="openPackageForm"
         />
         <div v-else-if="order.ownRoute" class="sales-pos-order-sum" data-testid="order-own-route">
           <div class="sales-pos-order-sum__row">

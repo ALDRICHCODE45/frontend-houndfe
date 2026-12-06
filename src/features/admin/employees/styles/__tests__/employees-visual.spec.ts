@@ -102,7 +102,7 @@ describe('Employees dialogs and slideovers presentation adapter', () => {
 
   it('themes the date popovers of the create and edit forms', () => {
     for (const [name, source] of [['create', formOwners.create], ['edit', formOwners.edit]] as const) {
-      const popovers = source.match(/<DateFieldPopover\b/g)?.length ?? 0
+      const popovers = source.match(/<EmployeeDateField\b/g)?.length ?? 0
       expect(popovers, name).toBeGreaterThan(0)
       expect(source.split(`portal-class="${formPortal}"`).length - 1, name).toBe(popovers)
     }
@@ -218,7 +218,7 @@ describe('Employee detail panels adapter', () => {
 
   it('marks every teleport opened from a panel with an owned portal', () => {
     for (const [name, source] of Object.entries(panels)) {
-      const teleports = source.match(/<(UModal|USelect|USelectMenu|UTooltip|UDropdownMenu|DateFieldPopover|ConfirmModal|RowActionsMenu)\b/g)?.length ?? 0
+      const teleports = source.match(/<(UModal|USelect|USelectMenu|UTooltip|UDropdownMenu|EmployeeDateField|ConfirmModal|RowActionsMenu)\b/g)?.length ?? 0
       const marked = source.match(/(hf-theme hf-ui (hf-form-overlay )?)?employees-(form|list)-portal/g)?.length ?? 0
       expect(marked, name).toBeGreaterThanOrEqual(teleports)
     }

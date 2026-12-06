@@ -15,7 +15,7 @@ import {
   type PetFormValues,
 } from '../pets/petForm'
 import type { Pet, PetSize } from '../pets/pet.types'
-import DateFieldPopover from '@/features/POS/sales/components/DateFieldPopover.vue'
+import PetBirthDateField from './PetBirthDateField.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -43,10 +43,46 @@ watch(
     serverErrorsStale.value = false
   },
 )
-const fieldErrors = computed(() => ({
-  ...(serverErrorsStale.value ? {} : props.errors),
-  ...localErrors.value,
-}))
+/** Fields corrected since the last submit: their server error is hidden too (CLIENTES-10). */
+const correctedFields = ref<Set<string>>(new Set())
+const fieldErrors = computed(() => {
+  const server = serverErrorsStale.value ? {} : props.errors
+  const visibleServer = Object.fromEntries(
+    Object.entries(server).filter(([field]) => !correctedFields.value.has(field)),
+  )
+  return { ...visibleServer, ...localErrors.value }
+})
+
+/** CLIENTES-10: which error each input answers; editing the input clears that error. */
+const ERROR_FIELDS_BY_INPUT: Record<keyof PetFormValues, string[]> = {
+  name: ['name'],
+  species: ['species', 'speciesOther'],
+  speciesOther: ['speciesOther'],
+  breed: ['breed'],
+  size: ['size'],
+  ageMode: ['approxAge', 'birthDate'],
+  approxYears: ['approxAge'],
+  approxMonths: ['approxAge'],
+  birthDate: ['birthDate'],
+  allergies: ['allergies'],
+  notes: ['notes'],
+}
+for (const input of Object.keys(ERROR_FIELDS_BY_INPUT) as (keyof PetFormValues)[]) {
+  watch(
+    () => state[input],
+    () => {
+      const fields = ERROR_FIELDS_BY_INPUT[input]
+      if (fields.some((field) => field in localErrors.value)) {
+        localErrors.value = Object.fromEntries(
+          Object.entries(localErrors.value).filter(([field]) => !fields.includes(field)),
+        )
+      }
+      const corrected = new Set(correctedFields.value)
+      fields.forEach((field) => corrected.add(field))
+      correctedFields.value = corrected
+    },
+  )
+}
 
 // The select cannot hold null as a value: «Sin tamaño» maps to `size: null` (PATCH clears it).
 const NO_SIZE = '__sin-tamano__'
@@ -86,12 +122,14 @@ watch(
     if (!open) return
     Object.assign(state, props.pet ? petToForm(props.pet) : emptyPetForm())
     localErrors.value = {}
+    correctedFields.value = new Set()
   },
   { immediate: true },
 )
 
 function onSubmit() {
   serverErrorsStale.value = true
+  correctedFields.value = new Set()
   localErrors.value = validatePetForm(state, today, props.pet)
   if (Object.keys(localErrors.value).length > 0) return
   emit('submit', { ...state })
@@ -229,11 +267,10 @@ function onSubmit() {
             name="birthDate"
             :error="fieldErrors.birthDate"
           >
-            <DateFieldPopover
+            <PetBirthDateField
               :model-value="state.birthDate || null"
+              :today-iso="today"
               testid="pet-form-birth-date"
-              placeholder="Elegir fecha de nacimiento"
-              min-iso="1950-01-01"
               @update:model-value="(iso) => (state.birthDate = iso ?? '')"
             />
           </UFormField>

@@ -9,6 +9,13 @@
  * the click and points it at an object URL, «Descargar PDF» saves
  * corte-caja-<folio>.pdf. Object URLs are always revoked.
  *
+ * Handoff 53: the notes show every declaration revision (`declarationNoteHistory`,
+ * CAJA-08) with author and time, falling back to `declarationNotes` on older
+ * cortes; «Ventas de la sesión» and «Entradas y salidas de efectivo» (CAJA-11)
+ * render only when the snapshot carries them (absent ≠ empty, so an older corte
+ * hides them instead of claiming «sin ventas»). A sale links to
+ * `/pos/ventas/:id` only with `read:Sale`.
+ *
  * «Abrió» comes from `snapshot.openedAt`. Cortes closed before it was frozen
  * have `null`: then the session's `openedAt` is read (`GET /cash-sessions/:id`)
  * only with `read:CashSession`; otherwise, or until it arrives, the line is
@@ -28,7 +35,10 @@ import {
   CASH_HANDOVER_KIND_LABELS,
   closingDifferenceLabel as differenceLabel,
   closingHandoverReceiverName,
+  declarationNoteRevisions,
   displayClosingFolio,
+  frozenActorName,
+  saleFolioLabel,
   sortedClosingHandovers,
 } from './closingView'
 
@@ -84,17 +94,32 @@ const facts = computed(() => {
 
 const handovers = computed(() => (snapshot.value ? sortedClosingHandovers(snapshot.value.handovers) : []))
 
+// CAJA-08: every noted revision when the corte has the history; else the latest note.
+const noteRevisions = computed(() => declarationNoteRevisions(snapshot.value?.declarationNoteHistory))
+
 const notes = computed(() => {
   const s = snapshot.value
   if (!s) return []
   return (
     [
-      ['Nota de la declaración', s.declarationNotes],
+      ['Nota de la declaración', noteRevisions.value.length ? null : s.declarationNotes],
       ['Nota de la verificación', s.verificationNotes],
       ['Nota de cierre', s.closingNotes],
     ] as Array<[string, string | null]>
   ).filter((entry): entry is [string, string] => Boolean(entry[1]?.trim()))
 })
+
+const hasNotes = computed(() => noteRevisions.value.length > 0 || notes.value.length > 0)
+
+// CAJA-11: absent (older corte) hides the block; an empty list says so.
+const sales = computed(() => (Array.isArray(snapshot.value?.sales) ? snapshot.value.sales : null))
+const manualMovements = computed(() => {
+  const list = snapshot.value?.manualMovements
+  if (!Array.isArray(list)) return null
+  return [...list].sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt))
+})
+const saleRoute = (saleId: string) => ({ name: 'pos-sale-detail', params: { id: saleId } })
+const MANUAL_KIND_LABELS = { CASH_IN: 'Entrada', CASH_OUT: 'Salida' } as const
 
 // ─── PDF ─────────────────────────────────────────────────────────────────────
 
@@ -295,9 +320,87 @@ async function runPdf(mode: 'view' | 'download') {
         </div>
       </section>
 
-      <section v-if="notes.length" class="cd-section cd-notes" aria-labelledby="cd-notes-title" data-testid="cash-closing-notes">
+      <section v-if="sales" class="cd-section" aria-labelledby="cd-sales-title" data-testid="cash-closing-sales">
+        <h4 id="cd-sales-title" class="cd-h">Ventas de la sesión</h4>
+        <p v-if="sales.length === 0" class="cd-meta">Sin ventas en este turno.</p>
+        <template v-else>
+          <div class="cd-table-wrap" tabindex="0" role="region" aria-labelledby="cd-sales-title">
+            <table class="hf-plain-table cd-table cd-table--stack">
+              <thead>
+                <tr>
+                  <th scope="col">Venta</th>
+                  <th scope="col" class="cd-num">Cobrado</th>
+                  <th scope="col" class="cd-num">Cambio</th>
+                  <th scope="col" class="cd-num">Reembolsos</th>
+                  <th scope="col" class="cd-num">Neto en efectivo</th>
+                  <th scope="col">Hora</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="sale in sales" :key="sale.saleId" data-testid="cash-closing-sale">
+                  <td data-label="Venta">
+                    <RouterLink
+                      v-if="access.canReadSales.value"
+                      :to="saleRoute(sale.saleId)"
+                      class="cd-link"
+                      :aria-label="`Ver venta ${saleFolioLabel(sale.saleFolio)}`"
+                    >{{ saleFolioLabel(sale.saleFolio) }}</RouterLink>
+                    <span v-else>{{ saleFolioLabel(sale.saleFolio) }}</span>
+                  </td>
+                  <td class="cd-num" data-label="Cobrado">{{ money(sale.paymentsCents) }}</td>
+                  <td class="cd-num" data-label="Cambio">{{ money(sale.changeCents) }}</td>
+                  <td class="cd-num" data-label="Reembolsos">{{ money(sale.refundsCents) }}</td>
+                  <td class="cd-num" data-label="Neto en efectivo">{{ money(sale.cashNetCents) }}</td>
+                  <td data-label="Hora">{{ formatShortDateTime(sale.firstOccurredAt) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="cd-meta">Cobrado suma todos los métodos; neto en efectivo = cobros en efectivo − cambio − reembolsos en efectivo.</p>
+        </template>
+      </section>
+
+      <section v-if="manualMovements" class="cd-section" aria-labelledby="cd-manual-title" data-testid="cash-closing-manuals">
+        <h4 id="cd-manual-title" class="cd-h">Entradas y salidas de efectivo</h4>
+        <p v-if="manualMovements.length === 0" class="cd-meta">Sin entradas ni salidas de efectivo en este turno.</p>
+        <div v-else class="cd-table-wrap" tabindex="0" role="region" aria-labelledby="cd-manual-title">
+          <table class="hf-plain-table cd-table cd-table--stack">
+            <thead>
+              <tr>
+                <th scope="col">Tipo</th>
+                <th scope="col">Motivo</th>
+                <th scope="col">Registró</th>
+                <th scope="col" class="cd-num">Importe</th>
+                <th scope="col">Hora</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="movement in manualMovements" :key="movement.movementId" data-testid="cash-closing-manual">
+                <td data-label="Tipo">{{ MANUAL_KIND_LABELS[movement.kind] }}</td>
+                <td data-label="Motivo" class="cd-wrap">{{ movement.reason?.trim() || '—' }}</td>
+                <td data-label="Registró">{{ frozenActorName(movement.actorName) }}</td>
+                <td class="cd-num" data-label="Importe">{{ money(movement.deltaCents) }}</td>
+                <td data-label="Hora">{{ formatShortDateTime(movement.occurredAt) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section v-if="hasNotes" class="cd-section cd-notes" aria-labelledby="cd-notes-title" data-testid="cash-closing-notes">
         <h4 id="cd-notes-title" class="cd-h">Notas</h4>
         <dl class="cd-note-list">
+          <div
+            v-for="entry in noteRevisions"
+            :key="`revision-${entry.revision}`"
+            data-testid="cash-closing-note-revision"
+          >
+            <dt class="cd-meta">
+              Nota de la declaración · {{ entry.label }} · {{ frozenActorName(entry.actorName) }} ·
+              <time :datetime="entry.createdAt">{{ formatShortDateTime(entry.createdAt) }}</time>
+            </dt>
+            <dd>{{ entry.notes }}</dd>
+          </div>
           <div v-for="[label, text] in notes" :key="label">
             <dt class="cd-meta">{{ label }}</dt>
             <dd>{{ text }}</dd>
@@ -413,6 +516,21 @@ async function runPdf(mode: 'view' | 'download') {
 .cd-table td {
   padding: 10px 12px;
   white-space: nowrap;
+}
+.cd-link {
+  color: var(--hf-heading);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.cd-link:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.cd-table td.cd-wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .cd-notes {
   padding: 12px 16px;

@@ -561,6 +561,34 @@ describe('useSalesDrafts - pure cache update functions', () => {
     })
   })
 
+  // VENTAS-17: the catalog kept «30 disponibles» after selling one until a reload; a charge refreshes
+  // every POS catalog slot of the tenant (searches, categories, in-stock pages).
+  it('refreshes the POS catalog stock after a successful charge', async () => {
+    vi.mocked(saleApi.listDrafts).mockResolvedValue(mockSales)
+    vi.mocked(saleApi.chargeDraft).mockResolvedValue({
+      saleId: 'sale-2',
+      folio: 'A-202605-000002',
+      subtotalCents: 10000,
+      discountCents: 0,
+      totalCents: 10000,
+      paidCents: 10000,
+      debtCents: 0,
+      changeDueCents: 0,
+      paymentStatus: 'PAID',
+      confirmedAt: '2026-05-06T21:00:00.000Z',
+    })
+    const { result, queryClient } = mountComposable(() => useSalesDrafts())
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryData<Sale[]>(tenantDraftsKey)).toEqual(mockSales)
+    })
+    const spy = vi.spyOn(queryClient, 'invalidateQueries')
+
+    await result.chargeDraft('sale-2', { method: 'cash', amountCents: 10000 }, 'idem-stock')
+
+    const keys = spy.mock.calls.map(([filters]) => filters?.queryKey)
+    expect(keys).toContainEqual(['sales', 'tenant-1', 'pos-catalog'])
+  })
+
   // PCA-2: the re-quote flow rereads the draft through the existing drafts
   // query so the refreshed server totals become the single source of truth.
   describe('refetchDrafts', () => {

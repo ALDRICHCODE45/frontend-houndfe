@@ -625,6 +625,8 @@
 .cash-money-input input {
   font-variant-numeric: tabular-nums;
   text-align: right;
+  /* CAJA-18: room for the «MXN» suffix, so «863.50» never touches it. */
+  padding-inline-end: 3.5rem;
 }
 
 .cash-confirmed {
@@ -1331,4 +1333,43 @@
   .cash-supervisor-jump {
     display: none;
   }
+}
+
+/* ── Reconciliation by channel (audit wave 1: CAJA-01, CAJA-09) ───────────── */
+
+.cash-table-scroll {
+  overflow-x: auto;
+}
+
+.cash-recon-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.cash-recon-table th,
+.cash-recon-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--hf-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.cash-recon-table thead th {
+  color: var(--hf-muted);
+  font-weight: 500;
+}
+
+.cash-recon-table tbody th {
+  color: var(--hf-heading);
+  font-weight: 600;
+}
+
+.cash-recon-table .text-right {
+  text-align: right;
+}
+
+.cash-diff-warning {
+  color: var(--hf-warning-ink, var(--hf-warning));
+  font-weight: 600;
 }

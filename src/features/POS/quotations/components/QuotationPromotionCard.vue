@@ -6,7 +6,7 @@
  *   - Title (semibold) + optional description (muted)
  *   - Automática / Manual method badge (StatusBadge)
  *   - Discount in the heading ink with a minus
- *   - Outlined removal button: "Vetar" for AUTOMATIC, "Quitar" for MANUAL
+ *   - Outlined removal button: "No aplicar" for AUTOMATIC, "Quitar" for MANUAL
  *
  * The component emits `veto` (AUTOMATIC) or `remove` (MANUAL) so the
  * parent can route through the correct mutation endpoint (vetoPromotion
@@ -40,8 +40,15 @@ const props = withDefaults(
     promotion: AppliedPromotion & { description?: string | null }
     method: 'MANUAL' | 'AUTOMATIC'
     readonly?: boolean
+    /**
+     * COT-06: what the customer really saves with this promotion, computed by
+     * the parent from the lines only for payloads older than handoff 56 (their
+     * `discountCents` was ONE unit). `null` shows `discountCents`, which is
+     * the whole saving since handoff 56 §5.
+     */
+    savingsCents?: number | null
   }>(),
-  { readonly: false },
+  { readonly: false, savingsCents: null },
 )
 
 const emit = defineEmits<{
@@ -49,12 +56,14 @@ const emit = defineEmits<{
   veto: [promotionId: string]
 }>()
 
+// formatCentsMXN already carries the «$»: the template adds only the minus.
 const discountFormatted = computed<string>(() =>
-  formatCentsMXN(props.promotion.discountCents),
+  formatCentsMXN(props.savingsCents ?? props.promotion.discountCents),
 )
 
+// COT-20: store language — an automatic promotion is «not applied» here.
 const buttonLabel = computed<string>(() =>
-  props.method === 'MANUAL' ? 'Quitar' : 'Vetar',
+  props.method === 'MANUAL' ? 'Quitar' : 'No aplicar',
 )
 
 const badgeLabel = computed<string>(() =>
@@ -101,7 +110,7 @@ const hasDescription = computed<boolean>(() => {
         <span
           class="text-xs font-semibold tabular-nums text-[var(--hf-heading)]"
           data-testid="promo-discount"
-        >−${{ discountFormatted }}</span>
+        >−{{ discountFormatted }}</span>
       </div>
     </div>
     <button

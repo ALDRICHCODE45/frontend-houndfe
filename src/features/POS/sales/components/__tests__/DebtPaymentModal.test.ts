@@ -450,6 +450,13 @@ describe('DebtPaymentModal S4B — custom payment method tiles (sdd custom-payme
     category: 'transfer',
     subtitle: 'Cta 1234',
   }
+  const UUID_C = '33333333-3333-4333-8333-333333333333'
+  const catalogVales: ActivePaymentMethodProjection = {
+    id: UUID_C,
+    name: 'Vales',
+    category: 'voucher',
+    subtitle: null,
+  }
 
   beforeEach(() => {
     // Mirror the file's top-level beforeEach — the S4B describe is a separate
@@ -463,15 +470,31 @@ describe('DebtPaymentModal S4B — custom payment method tiles (sdd custom-payme
     projectionData.value = []
   })
 
-  it('REQ-PT-004 — renders 4 fixed tiles followed by custom tiles from the projection', () => {
-    projectionData.value = [customTransfer]
+  it('D11 — with catalog rows only the catalog rows are tiles (no fixed tile beside them)', () => {
+    projectionData.value = [customTransfer, catalogVales]
     const wrapper = mountModal()
 
-    expect(wrapper.find('[data-testid="payment-method-tile-cash"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="payment-method-tile-card_credit"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="payment-method-tile-card_debit"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="payment-method-tile-transfer"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="payment-method-tile-cash"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="payment-method-tile-transfer"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid^="payment-method-tile-custom-"]')).toHaveLength(2)
     expect(wrapper.get(`[data-testid="payment-method-tile-custom-${UUID_A}"]`).text()).toContain('Transferencia BBVA')
+    expect(wrapper.get(`[data-testid="payment-method-tile-custom-${UUID_C}"]`).text()).toContain('Vales')
+  })
+
+  it('D31 — a debt paid with «Vales» sends method voucher with its catalog id', async () => {
+    submitSafeMock.mockResolvedValue({ paymentStatus: 'PAID' })
+    projectionData.value = [catalogVales]
+    const wrapper = mountModal()
+
+    await wrapper.get(`[data-testid="payment-method-tile-custom-${UUID_C}"]`).trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="confirm-debt-payment"]').trigger('click')
+    await flushPromises()
+
+    const call = submitSafeMock.mock.calls[0]?.[0] as { payload: { payments: PaymentEntry[] } }
+    expect(call.payload.payments[0]).toEqual({ method: 'voucher', amountCents: 80000, paymentMethodId: UUID_C })
+    // Vales are not cash: no till is asked for.
+    expect(wrapper.find('[data-testid="debt-cash-session"]').exists()).toBe(false)
   })
 
   it('REQ-PT-007 — custom tile shows the grey subtitle sub-line; null subtitle hides it', () => {
@@ -506,9 +529,9 @@ describe('DebtPaymentModal S4B — custom payment method tiles (sdd custom-payme
     expect(call.payload.payments[0]).toEqual({ method: 'transfer', amountCents: 10000, paymentMethodId: UUID_A })
   })
 
-  it('REQ-CAT-001 — fixed tile entry omits paymentMethodId from normalizedPayments', async () => {
+  it('REQ-CAT-001 — fixed tile entry (empty catalog) omits paymentMethodId from normalizedPayments', async () => {
     submitSafeMock.mockResolvedValue({ paymentStatus: 'PAID' })
-    projectionData.value = [customTransfer]
+    projectionData.value = []
     const wrapper = mountModal()
 
     await wrapper.get('[data-testid="payment-method-tile-cash"]').trigger('click')
@@ -521,7 +544,7 @@ describe('DebtPaymentModal S4B — custom payment method tiles (sdd custom-payme
     expect(call.payload.payments[0]).not.toHaveProperty('paymentMethodId')
   })
 
-  it('REQ-PT-001 — two customs of the same category coexist; the fixed transfer tile does not collide with them', async () => {
+  it('REQ-PT-001 — two customs of the same category coexist and toggle independently', async () => {
     projectionData.value = [
       customTransfer,
       { id: UUID_B, name: 'Transferencia AFIRME', category: 'transfer', subtitle: null },
@@ -530,21 +553,20 @@ describe('DebtPaymentModal S4B — custom payment method tiles (sdd custom-payme
 
     await wrapper.get(`[data-testid="payment-method-tile-custom-${UUID_A}"]`).trigger('click')
     await wrapper.get(`[data-testid="payment-method-tile-custom-${UUID_B}"]`).trigger('click')
-    await wrapper.get('[data-testid="payment-method-tile-transfer"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.findAll('[data-testid^="payment-entry-"]')).toHaveLength(3)
-
-    // Toggling the FIXED transfer tile off removes ONLY the fixed entry
-    await wrapper.get('[data-testid="payment-method-tile-transfer"]').trigger('click')
     await flushPromises()
     expect(wrapper.findAll('[data-testid^="payment-entry-"]')).toHaveLength(2)
+
+    // Toggling BBVA off removes ONLY BBVA's entry
+    await wrapper.get(`[data-testid="payment-method-tile-custom-${UUID_A}"]`).trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid^="payment-entry-"]')).toHaveLength(1)
   })
 
-  it('REQ-CAT-007 — catalogClearSignal increment removes custom entries but preserves fixed entries', async () => {
-    projectionData.value = [customTransfer]
+  it('REQ-CAT-007 — catalogClearSignal increment removes the catalog entries', async () => {
+    projectionData.value = [customTransfer, catalogVales]
     const wrapper = mountModal()
 
-    await wrapper.get('[data-testid="payment-method-tile-cash"]').trigger('click')
+    await wrapper.get(`[data-testid="payment-method-tile-custom-${UUID_C}"]`).trigger('click')
     await wrapper.get(`[data-testid="payment-method-tile-custom-${UUID_A}"]`).trigger('click')
     await flushPromises()
     expect(wrapper.findAll('[data-testid^="payment-entry-"]')).toHaveLength(2)
@@ -552,24 +574,24 @@ describe('DebtPaymentModal S4B — custom payment method tiles (sdd custom-payme
     await wrapper.setProps({ catalogClearSignal: 1 })
     await flushPromises()
 
-    expect(wrapper.findAll('[data-testid^="payment-entry-"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid^="payment-entry-"]')).toHaveLength(0)
   })
 
-  it('S5A — composable catalogClearSignal increment removes custom entries but preserves fixed entries (design §8.3)', async () => {
-    projectionData.value = [customTransfer]
+  it('S5A — composable catalogClearSignal increment removes the catalog entries (design §8.3)', async () => {
+    projectionData.value = [customTransfer, catalogVales]
     const wrapper = mountModal()
 
-    await wrapper.get('[data-testid="payment-method-tile-cash"]').trigger('click')
+    await wrapper.get(`[data-testid="payment-method-tile-custom-${UUID_C}"]`).trigger('click')
     await wrapper.get(`[data-testid="payment-method-tile-custom-${UUID_A}"]`).trigger('click')
     await flushPromises()
     expect(wrapper.findAll('[data-testid^="payment-entry-"]')).toHaveLength(2)
 
     // useDebtPayment.onError increments the signal it returns; the modal
-    // watches that signal and drops only custom entries.
+    // watches that signal and drops the catalog entries.
     catalogClearSignalRef.value += 1
     await flushPromises()
 
-    expect(wrapper.findAll('[data-testid^="payment-entry-"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid^="payment-entry-"]')).toHaveLength(0)
   })
 
   it('REQ-PT-005 — empty projection renders only the 4 fixed tiles, no warning', () => {

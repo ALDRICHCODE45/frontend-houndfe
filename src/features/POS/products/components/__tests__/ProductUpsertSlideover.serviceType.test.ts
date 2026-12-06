@@ -129,6 +129,15 @@ describe('ProductUpsertSlideover - WU-E SERVICE-hiding (behavioral)', () => {
     expect(vm.showInventoryFields).toBe(true)
   })
 
+  // PRODUCTOS-17: the quick create names the field «Clave SAT», like the full editor.
+  it('labels the SAT field «Clave SAT», never «SAT Key»', async () => {
+    const wrapper = mountSlide(null, 'create')
+    await nextTick()
+    expect(wrapper.exists()).toBe(true)
+    expect(document.body.textContent).toContain('Clave SAT')
+    expect(document.body.textContent).not.toContain('SAT Key')
+  })
+
   it('uses an HF full-editor action while preserving close and navigation', async () => {
     const wrapper = mountSlide(null, 'create')
     const link = wrapper.findAll('button').find(button => button.text() === 'ir al editor completo')!
