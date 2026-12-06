@@ -207,11 +207,14 @@ describe('http response interceptor', () => {
         accessToken: 'new-access-token',
         refreshToken: 'new-refresh-token',
       })
-      expect(applySessionRotationMock).toHaveBeenCalledWith({
-        generation: 0,
-        accessToken: 'new-access-token',
-        refreshToken: 'new-refresh-token',
-      })
+      expect(applySessionRotationMock).toHaveBeenCalledWith(
+        {
+          generation: 0,
+          accessToken: 'new-access-token',
+          refreshToken: 'new-refresh-token',
+        },
+        { accessToken: 'new-access-token', refreshToken: 'new-refresh-token' },
+      )
       expect(adapterSpy).toHaveBeenCalledTimes(1)
     },
   )
@@ -482,6 +485,61 @@ describe('http response interceptor', () => {
     expect(authStorage.commitRotation).toHaveBeenCalledOnce()
     expect(applySessionRotationMock).toHaveBeenCalledOnce()
     expect(authStorage.clear).not.toHaveBeenCalled()
+  })
+
+  // SMOKE-02 (handoff 51 §9): the refresh body also carries user + current permissions.
+  describe('refreshed permissions', () => {
+    const refreshBody = {
+      accessToken: 'rotated',
+      refreshToken: 'rotated-refresh',
+      user: { id: 'u', email: 'u@hound.test', name: 'U', isActive: true, createdAt: '' },
+      permissions: [{ action: 'read', subject: 'Product' }],
+      permissionCodes: ['read:Product'],
+    }
+    const unauthorized = (replay: ReturnType<typeof vi.fn>) =>
+      ({
+        config: { url: '/protected', headers: {}, adapter: replay },
+        response: { status: 401, data: {} },
+      }) as unknown as AxiosError
+    const ok = vi.fn(async (config) => ({
+      data: 'ok',
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config,
+    }))
+
+    it('hands the whole refresh body to the store with the committed rotation', async () => {
+      vi.mocked(axios.post).mockResolvedValueOnce({ data: refreshBody })
+      applySessionRotationMock.mockReturnValueOnce('applied')
+
+      await responseRejected(unauthorized(ok))
+
+      expect(authStorage.commitRotation).toHaveBeenCalledWith(0, refreshBody)
+      expect(applySessionRotationMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          accessToken: 'rotated',
+          refreshToken: 'rotated-refresh',
+          generation: 0,
+        }),
+        refreshBody,
+      )
+      expect(emitSessionExpired).not.toHaveBeenCalled()
+      expect(authStorage.clear).not.toHaveBeenCalled()
+    })
+
+    it('announces a lost branch once the store reports it, without ending the session', async () => {
+      vi.mocked(axios.post).mockResolvedValueOnce({
+        data: { ...refreshBody, permissions: [], permissionCodes: [] },
+      })
+      applySessionRotationMock.mockReturnValueOnce('access-lost')
+
+      await responseRejected(unauthorized(ok))
+
+      expect(emitSessionExpired).toHaveBeenCalledOnce()
+      expect(emitSessionExpired).toHaveBeenCalledWith('branch-access-lost')
+      expect(authStorage.clear).not.toHaveBeenCalled()
+    })
   })
 
   it.each(['transport', 'invalid-context'])(

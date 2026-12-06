@@ -49,6 +49,23 @@ const loginResultSchema = z.discriminatedUnion('requiresTenantSelection', [
   }),
 ])
 const permissionCodesSchema = z.object({ permissionCodes: z.array(z.string()) })
+const refreshedCodesSchema = z.array(z.string())
+const refreshedPermissionsSchema = z.array(z.object({ action: z.string(), subject: z.string() }))
+
+/** How the store took a committed refresh rotation (SMOKE-02). */
+export type SessionRotationOutcome = 'applied' | 'access-lost' | 'ignored'
+
+/**
+ * The branch permissions carried by a refresh body (handoff 51 §9), or null when an older
+ * backend omits them or sends something malformed: then the previous ones stay.
+ */
+function readRefreshedPermissionCodes(body: Record<string, unknown>): string[] | null {
+  const codes = refreshedCodesSchema.safeParse(body.permissionCodes)
+  if (codes.success) return codes.data
+  const permissions = refreshedPermissionsSchema.safeParse(body.permissions)
+  if (permissions.success) return permissions.data.map((p) => `${p.action}:${p.subject}`)
+  return null
+}
 
 function validateLoginPayload(schema: z.ZodType, payload: unknown) {
   if (!schema.safeParse(payload).success) {
@@ -84,6 +101,8 @@ export const useAuthStore = defineStore('auth', () => {
   const currentTenant = ref<TenantSummary | null>(null)
   const memberships = ref<TenantSummary[]>([])
   const isSuperAdmin = ref(false)
+  /** SMOKE-02: the last refresh returned no permissions for the current branch. */
+  const branchAccessLost = ref(false)
   const tempToken = ref<string | null>(null)
   const otpChallenge = ref<(LoginOtpChallenge & { expiresAt: number; resendAt: number }) | null>(
     null,
@@ -269,13 +288,51 @@ export const useAuthStore = defineStore('auth', () => {
 
   // Storage has already committed this context-preserving rotation. Do not create
   // a replacement generation or cancel the login/switch that owns this session.
-  function applySessionRotation(receipt: SessionRotationReceipt) {
-    if (authStorage.getSessionGeneration() !== receipt.generation || !accessToken.value) return
+  //
+  // SMOKE-02 (handoff 51 §9): the refresh body also carries `user` and the current permissions
+  // of the token's branch. They replace the stored ones (and rebuild the ability); when absent
+  // (older backend) the previous ones stay. An empty list for a non-super-admin means the
+  // person was removed from this branch: reported once as 'access-lost'.
+  function applySessionRotation(
+    receipt: SessionRotationReceipt,
+    refreshed?: unknown,
+  ): SessionRotationOutcome {
+    if (authStorage.getSessionGeneration() !== receipt.generation || !accessToken.value) {
+      return 'ignored'
+    }
     accessToken.value = receipt.accessToken
     refreshToken.value = receipt.refreshToken
+
+    const body =
+      typeof refreshed === 'object' && refreshed !== null && !Array.isArray(refreshed)
+        ? (refreshed as Record<string, unknown>)
+        : {}
+
+    const nextUser = userSchema.safeParse(body.user)
+    if (nextUser.success && (!user.value || user.value.id === nextUser.data.id)) {
+      user.value = nextUser.data
+      authStorage.setUser(nextUser.data)
+    }
+
+    const codes = readRefreshedPermissionCodes(body)
+    if (codes === null) return 'applied'
+    if (codes.length === 0) {
+      // A super admin is never locked out by an empty branch list: keep what they had.
+      if (isSuperAdmin.value || branchAccessLost.value) return 'applied'
+      branchAccessLost.value = true
+      setPermissionCodes([])
+      const lostTenantId = currentTenant.value?.id
+      memberships.value = memberships.value.filter((tenant) => tenant.id !== lostTenantId)
+      authStorage.setMemberships(memberships.value)
+      return 'access-lost'
+    }
+    branchAccessLost.value = false
+    setPermissionCodes(codes)
+    return 'applied'
   }
 
   function applySessionTokens(nextAccessToken: string, nextRefreshToken: string) {
+    branchAccessLost.value = false
     accessToken.value = nextAccessToken
     refreshToken.value = nextRefreshToken
     authStorage.setTokens({ accessToken: nextAccessToken, refreshToken: nextRefreshToken })
@@ -314,6 +371,7 @@ export const useAuthStore = defineStore('auth', () => {
     currentTenant.value = null
     memberships.value = []
     isSuperAdmin.value = false
+    branchAccessLost.value = false
     tempToken.value = null
     clearPermissions({ persist: false })
     if (options?.storage !== false) authStorage.clear()
@@ -678,6 +736,7 @@ export const useAuthStore = defineStore('auth', () => {
     currentTenant,
     memberships,
     isSuperAdmin,
+    branchAccessLost,
     currentTenantId,
     tempToken,
     isAuthenticated,

@@ -118,4 +118,21 @@ describe('TenantSelectionView', () => {
     expect(wrapper.text()).toContain('Tu sesión temporal expiró')
     route.query = {}
   })
+
+  // SMOKE-02: removed from the branch → choose another one, with the reason in Spanish.
+  it('explains a lost branch access when sent here after a refresh', () => {
+    route.query = { acceso: 'perdido' }
+    const wrapper = mountWithUApp(TenantSelectionView)
+
+    expect(wrapper.get('[data-testid="branch-access-lost"]').text()).toContain(
+      'Ya no tienes acceso a esta sucursal.',
+    )
+    route.query = {}
+  })
+
+  it('shows no lost-access notice on an ordinary selection', () => {
+    const wrapper = mountWithUApp(TenantSelectionView)
+
+    expect(wrapper.find('[data-testid="branch-access-lost"]').exists()).toBe(false)
+  })
 })

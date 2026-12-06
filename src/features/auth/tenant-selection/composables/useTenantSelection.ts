@@ -21,6 +21,7 @@ type HttpErrorPayload = {
 function resolveTenantSelectionAction(params: {
   tempToken: string | null
   isSuperAdmin: boolean
+  isAuthenticated: boolean
   hasCurrentTenant: boolean
 }): TenantSelectionAction {
   if (params.tempToken) {
@@ -28,6 +29,12 @@ function resolveTenantSelectionAction(params: {
   }
 
   if (params.isSuperAdmin && !params.hasCurrentTenant) {
+    return 'switch-tenant'
+  }
+
+  // SMOKE-02: a member removed from the current branch moves to another one with the
+  // session they already have (POST /auth/switch-tenant accepts members).
+  if (params.isAuthenticated && params.hasCurrentTenant) {
     return 'switch-tenant'
   }
 
@@ -54,6 +61,7 @@ export function useTenantSelection() {
       const action = resolveTenantSelectionAction({
         tempToken: authStore.tempToken,
         isSuperAdmin: authStore.isSuperAdmin,
+        isAuthenticated: authStore.isAuthenticated === true,
         hasCurrentTenant: authStore.currentTenant !== null,
       })
 

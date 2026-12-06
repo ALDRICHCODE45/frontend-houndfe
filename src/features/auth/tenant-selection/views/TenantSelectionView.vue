@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { useTenantSelection } from '@/features/auth/tenant-selection/composables/useTenantSelection'
 import TenantSelectionList from '@/features/auth/tenant-selection/components/TenantSelectionList.vue'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
+import { BRANCH_ACCESS_LOST_NOTICE } from '@/features/auth/services/session-events'
 import '@/features/auth/styles/auth-visual.css'
 
 const route = useRoute()
@@ -11,6 +12,8 @@ const authStore = useAuthStore()
 const { tenants, isSubmitting, error, submit, cancel } = useTenantSelection()
 
 const isExpiredFlow = computed(() => route.query.expired === 'tenant')
+// SMOKE-02: sent here because a refresh returned no permissions for the previous branch.
+const isBranchAccessLost = computed(() => route.query.acceso === 'perdido')
 // Kept from the first render: a failed selection clears the session, and the
 // greeting should still name the person instead of falling back to «equipo».
 const greetedUser = authStore.user
@@ -57,6 +60,16 @@ function handleSelect(tenantId: string) {
         variant="soft"
         icon="i-lucide-clock-alert"
         title="Tu sesión temporal expiró. Inicia sesión de nuevo para continuar."
+      />
+
+      <UAlert
+        v-if="isBranchAccessLost"
+        color="warning"
+        variant="soft"
+        icon="i-lucide-store"
+        :title="BRANCH_ACCESS_LOST_NOTICE"
+        description="Elige otra sucursal para continuar."
+        data-testid="branch-access-lost"
       />
 
       <UAlert
