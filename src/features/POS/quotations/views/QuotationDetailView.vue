@@ -943,6 +943,8 @@ function openConvertDialog(): void {
 
 function closeConvertDialog(): void {
   if (conversion.isPending.value) return
+  // S2: cancelling the expired-promotions choice sends nothing more.
+  conversion.cancelExpiredPromotions()
   isConvertDialogOpen.value = false
 }
 
@@ -959,6 +961,14 @@ async function sendConvertApproval(body: object): Promise<boolean> {
   const ok = await conversion.convertWithApproval(body)
   if (ok) isConvertDialogOpen.value = false
   return ok
+}
+
+// S2 (handoff 60): 409 EXPIRED_PROMOTIONS → the user respects the quoted price or drops the expired
+// promotions; one retry with that flag and a new Idempotency-Key. A failure or the manager step keeps
+// the dialog open.
+async function handleExpiredPromotionsChoice(honor: boolean): Promise<void> {
+  const ok = await conversion.resolveExpiredPromotions(honor)
+  if (ok) isConvertDialogOpen.value = false
 }
 
 function onConvertApprovalOpen(open: boolean): void {
@@ -1791,11 +1801,14 @@ function onHeaderAction(key: string): void {
             :open="isConvertDialogOpen"
             :pending="conversion.isPending.value"
             :failure="conversion.failure.value"
+            :expired-promotions="conversion.expiredPromotions.value"
             :confirm-label="convertLabel"
             portal-class="quotations-workspace-portal"
             @confirm="handleConvertConfirm"
             @close="closeConvertDialog"
             @view-sale="viewRejectedSale"
+            @honor-expired="handleExpiredPromotionsChoice(true)"
+            @drop-expired="handleExpiredPromotionsChoice(false)"
           />
 
           <!-- D17 (handoff 56 §9): manager approval of a manual price while quoting. -->

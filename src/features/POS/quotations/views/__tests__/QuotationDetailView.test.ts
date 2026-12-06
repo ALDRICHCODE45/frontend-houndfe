@@ -155,6 +155,10 @@ const convertMock = vi.hoisted(() => ({
   approvalRequest: { value: null as unknown },
   convertWithApproval: vi.fn(),
   cancelApproval: vi.fn(),
+  // S2 (handoff 60): 409 EXPIRED_PROMOTIONS → the user's choice.
+  expiredPromotions: { value: null as unknown },
+  resolveExpiredPromotions: vi.fn(),
+  cancelExpiredPromotions: vi.fn(),
 }))
 
 vi.mock('../../composables/useConvertQuotationToSale', async (importOriginal) => {
@@ -169,6 +173,8 @@ vi.mock('../../composables/useConvertQuotationToSale', async (importOriginal) =>
       convertMock.pending = pending as unknown as { value: boolean }
       const approvalRequest = vueRef(convertMock.approvalRequest.value)
       convertMock.approvalRequest = approvalRequest as unknown as { value: unknown }
+      const expiredPromotions = vueRef(convertMock.expiredPromotions.value)
+      convertMock.expiredPromotions = expiredPromotions as unknown as { value: unknown }
       return {
         convert: convertMock.convert,
         isPending: vueComputed(() => pending.value),
@@ -177,6 +183,9 @@ vi.mock('../../composables/useConvertQuotationToSale', async (importOriginal) =>
         approvalRequest,
         convertWithApproval: convertMock.convertWithApproval,
         cancelApproval: convertMock.cancelApproval,
+        expiredPromotions,
+        resolveExpiredPromotions: convertMock.resolveExpiredPromotions,
+        cancelExpiredPromotions: convertMock.cancelExpiredPromotions,
       }
     },
   }
@@ -457,15 +466,18 @@ const stubs = {
       '<div v-if="open" data-testid="quotation-send-dialog"><button data-testid="send-dialog-stub-confirm" type="button" @click="(async () => { await send(true); $emit(\'sent\') })()">stub-send</button><button data-testid="send-dialog-stub-close" type="button" @click="$emit(\'close\')">stub-close</button></div>',
   },
   QuotationConvertDialog: {
-    props: ['open', 'pending', 'failure', 'confirmLabel', 'portalClass'],
-    emits: ['confirm', 'close', 'view-sale'],
+    props: ['open', 'pending', 'failure', 'expiredPromotions', 'confirmLabel', 'portalClass'],
+    emits: ['confirm', 'close', 'view-sale', 'honor-expired', 'drop-expired'],
     template: `
       <div
         v-if="open"
         data-testid="quotation-convert-dialog"
         :data-failure="failure?.code ?? ''"
+        :data-expired="expiredPromotions ? expiredPromotions.map((p) => p.title).join('|') : ''"
         :data-confirm-label="confirmLabel"
       >
+        <button data-testid="convert-dialog-stub-honor" type="button" @click="$emit('honor-expired')">stub-honor</button>
+        <button data-testid="convert-dialog-stub-drop" type="button" @click="$emit('drop-expired')">stub-drop</button>
         <button data-testid="convert-dialog-stub-confirm" type="button" @click="$emit('confirm')">stub-convert</button>
         <button data-testid="convert-dialog-stub-close" type="button" @click="$emit('close')">stub-close</button>
         <button data-testid="convert-dialog-stub-view-sale" type="button" @click="$emit('view-sale', failure?.saleId)">stub-view-sale</button>
@@ -614,6 +626,9 @@ beforeEach(() => {
   convertMock.approvalRequest = { value: null }
   convertMock.convertWithApproval.mockReset().mockResolvedValue(true)
   convertMock.cancelApproval.mockReset()
+  convertMock.expiredPromotions = { value: null }
+  convertMock.resolveExpiredPromotions.mockReset().mockResolvedValue(true)
+  convertMock.cancelExpiredPromotions.mockReset()
 })
 
 describe('QuotationDetailView header', () => {
@@ -2838,6 +2853,64 @@ describe('QuotationDetailView — «Convertir en venta» (T3 / S4)', () => {
       quotationId: 'quotation-12345678',
     })
     expect(wrapper.find('[data-testid="quotation-convert-dialog"]').exists()).toBe(false)
+  })
+
+  // S2 (handoff 60): 409 EXPIRED_PROMOTIONS → the convert dialog turns into the choice.
+  describe('expired promotions (S2)', () => {
+    const promotions = [
+      { promotionId: 'promo-1', title: "10% en croquetas Hill's", expiredAt: '2026-11-30T05:59:59.999Z' },
+      { promotionId: 'promo-2', title: 'Buen Fin 10%', expiredAt: '2026-11-18T05:59:59.999Z' },
+    ]
+
+    async function openChoice() {
+      state.quotation.value = makeQuotation({ status: 'SENT', effectiveStatus: 'SENT', expiresAt: null })
+      convertMock.convert.mockImplementation(async () => {
+        convertMock.expiredPromotions.value = promotions
+        return false
+      })
+      const wrapper = mountView()
+      await flushPromises()
+      await wrapper.get('[data-testid="convert-to-sale-button"]').trigger('click')
+      await wrapper.get('[data-testid="convert-dialog-stub-confirm"]').trigger('click')
+      await flushPromises()
+      return wrapper
+    }
+
+    it('the dialog receives every expired promotion', async () => {
+      const wrapper = await openChoice()
+      expect(wrapper.get('[data-testid="quotation-convert-dialog"]').attributes('data-expired')).toBe(
+        "10% en croquetas Hill's|Buen Fin 10%",
+      )
+    })
+
+    it.each([
+      ['convert-dialog-stub-honor', true],
+      ['convert-dialog-stub-drop', false],
+    ] as const)('%s resolves the choice once with honor=%s and closes on success', async (testId, honor) => {
+      const wrapper = await openChoice()
+      await wrapper.get(`[data-testid="${testId}"]`).trigger('click')
+      await flushPromises()
+      expect(convertMock.resolveExpiredPromotions).toHaveBeenCalledTimes(1)
+      expect(convertMock.resolveExpiredPromotions).toHaveBeenCalledWith(honor)
+      expect(wrapper.find('[data-testid="quotation-convert-dialog"]').exists()).toBe(false)
+    })
+
+    it('a retry that does not open the POS keeps the dialog (failure or manager step)', async () => {
+      convertMock.resolveExpiredPromotions.mockResolvedValue(false)
+      const wrapper = await openChoice()
+      await wrapper.get('[data-testid="convert-dialog-stub-honor"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="quotation-convert-dialog"]').exists()).toBe(true)
+    })
+
+    it('cancel forgets the choice, closes the dialog and sends nothing', async () => {
+      const wrapper = await openChoice()
+      await wrapper.get('[data-testid="convert-dialog-stub-close"]').trigger('click')
+      expect(convertMock.cancelExpiredPromotions).toHaveBeenCalledTimes(1)
+      expect(convertMock.resolveExpiredPromotions).not.toHaveBeenCalled()
+      expect(convertMock.convert).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('[data-testid="quotation-convert-dialog"]').exists()).toBe(false)
+    })
   })
 
   it('opening the dialog again clears the previous rejection', async () => {

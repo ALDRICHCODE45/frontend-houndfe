@@ -25,7 +25,7 @@ Branch feat/owner-decisions-permissions. Implements the frontend side of the own
 
 ## Tasks
 - T1 S1+S5 permissions modules, ordering and copy in the role editor — worker — commit: see git log (feat(roles): group permissions…)
-- T2 S2 expired-promotion choice on conversion — waits for the backend handoff — commit: pending
+- T2 S2 expired-promotion choice on conversion — worker (handoff 60) — commit: see git log (feat(quotations): let the user honor or drop expired promotions)
 - T3 S3 working-days settings UI — waits for the backend handoff — commit: pending
 - T4 S4 start-own-route permission + driver cash custody UI — waits for the backend handoff — commit: pending
 

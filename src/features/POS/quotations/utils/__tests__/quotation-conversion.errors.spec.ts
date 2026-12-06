@@ -1,7 +1,10 @@
 import { AxiosError, AxiosHeaders } from 'axios'
 import { describe, expect, it } from 'vitest'
 import { ZodError } from 'zod'
-import { decodeQuotationConversionError } from '../quotation-conversion.errors'
+import {
+  decodeQuotationConversionError,
+  readExpiredPromotions,
+} from '../quotation-conversion.errors'
 
 // Backend handoff 23 «Errors» tables: switch on `error`; extra keys (`saleId`, `lines`) sit at
 // the top level; IDEMPOTENCY_KEY_REQUIRED comes in `message`.
@@ -152,5 +155,31 @@ describe('decodeQuotationConversionError — common', () => {
       status: 500,
       error: null,
     })
+  })
+})
+
+// Backend handoff 60 §3 (odd S2): 409 EXPIRED_PROMOTIONS is a question for the user.
+describe('readExpiredPromotions', () => {
+  const promotion = { promotionId: 'promo-1', title: 'Buen Fin 10%', expiredAt: '2026-11-18T05:59:59.999Z' }
+
+  it('reads the promotions of 409 EXPIRED_PROMOTIONS, skipping malformed entries', () => {
+    const error = httpError(409, {
+      statusCode: 409,
+      code: 'EXPIRED_PROMOTIONS',
+      error: 'EXPIRED_PROMOTIONS',
+      message: '1 quoted promotion(s) expired',
+      promotions: [promotion, { promotionId: 7 }, null],
+    })
+    expect(readExpiredPromotions(error)).toEqual([promotion])
+  })
+
+  it('accepts the code in `error` only and a missing list (empty choice)', () => {
+    expect(readExpiredPromotions(envelope(409, 'EXPIRED_PROMOTIONS'))).toEqual([])
+  })
+
+  it('is null for any other rejection', () => {
+    expect(readExpiredPromotions(envelope(409, 'IDEMPOTENCY_KEY_CONFLICT'))).toBeNull()
+    expect(readExpiredPromotions(new Error('offline'))).toBeNull()
+    expect(readExpiredPromotions(new ZodError([]))).toBeNull()
   })
 })

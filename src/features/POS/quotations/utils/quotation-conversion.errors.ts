@@ -1,7 +1,10 @@
 import { isAxiosError } from 'axios'
 import { ZodError } from 'zod'
 import { parseUnavailableLines } from '../interfaces/quotation-conversion.schema'
-import type { QuotationConversionFailure } from '../interfaces/quotation.types'
+import type {
+  ExpiredPromotion,
+  QuotationConversionFailure,
+} from '../interfaces/quotation.types'
 
 /**
  * Decodes a rejection of `quotationApi.createFromSale` or `quotationApi.convertToSale`
@@ -77,4 +80,28 @@ export function decodeQuotationConversionError(error: unknown): QuotationConvers
     status,
     error: typeof body.error === 'string' ? body.error : null,
   }
+}
+
+function readExpiredPromotion(value: unknown): ExpiredPromotion | null {
+  if (!value || typeof value !== 'object') return null
+  const { promotionId, title, expiredAt } = value as Record<string, unknown>
+  if (typeof promotionId !== 'string' || typeof title !== 'string' || typeof expiredAt !== 'string') {
+    return null
+  }
+  return { promotionId, title, expiredAt }
+}
+
+/**
+ * Backend handoff 60 §3: `409 EXPIRED_PROMOTIONS` from `convertToSale` (nothing was written) is a
+ * question for the user, not a failure. Returns its promotions (malformed entries skipped; the list
+ * may end up empty), or `null` for any other rejection.
+ */
+export function readExpiredPromotions(error: unknown): ExpiredPromotion[] | null {
+  if (!isAxiosError(error) || !error.response) return null
+  const raw = error.response.data
+  if (!raw || typeof raw !== 'object') return null
+  const body = raw as { code?: unknown; error?: unknown; promotions?: unknown }
+  if (body.code !== 'EXPIRED_PROMOTIONS' && body.error !== 'EXPIRED_PROMOTIONS') return null
+  const list = Array.isArray(body.promotions) ? body.promotions : []
+  return list.map(readExpiredPromotion).filter((p): p is ExpiredPromotion => p !== null)
 }
