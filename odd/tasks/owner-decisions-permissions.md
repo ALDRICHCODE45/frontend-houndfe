@@ -1,0 +1,35 @@
+# Owner decisions 2026-12-06 — frontend
+Branch feat/owner-decisions-permissions. Implements the frontend side of the owner answers in odd/tasks/audit-fixes.md L15–L17. Backend handoff sent to the backend session (items 1–11). Do not merge to main until the owner reviews.
+
+## Specs
+- S1 Permissions: «lo que importa que este en espanol, bien ordenados y que se entienda perfectamente de cara al usuario son los permisos, ya que los usuarios van a tener que crear sus propios roles asignandoles permisos a los usuarios que creen, los permisos deben ser lo mas intuitivos posibles».
+- S2 Quote→sale with expired promotion: «seria bueno que el usuario eliga si se respoeta o no, al final de cuentas quiero que mucas cosas sean muy flexibles, que no sea blanco o negro». (Needs a backend flag.)
+- S3 Vacations: working days configurable per branch + the company's own rest days on top of the legal holidays. (Needs a backend endpoint.)
+- S4 Drivers: new permission «Iniciar mis rutas asignadas» (own route only); cash «en manos del repartidor» until handed to a cashier's open till; the default Repartidor role sees the customer's phone. (Needs backend.)
+- S5 T1 design (agent-owned UX, derived from S1; the owner reviews it before the merge):
+  a. Never show the technical code (e.g. `product:read`) in the role editor. Search may still match it.
+  b. Group backend subjects into business «modules» (one collapsible row each), in workflow order inside each area (never alphabetical):
+     - Ventas y clientes: Resumen de ventas [Analytics]; Ventas [Sale, SalePromotion, PriceOverride]; Comentarios en ventas [SaleComment]; Cotizaciones [Quotation]; Promociones [Promotion]; Clientes [Customer, CustomerPhone]; Comprobantes de pago [ReceiptEvidence]; Reembolsos [SaleRefund]; Pedidos por reposición [Backorder].
+     - Productos e inventario: Productos [Product, ProductCost]; Inventario [InventoryJournal, InventoryAdjustment]; Marcas [Brand]; Categorías [Category]; Listas de precios [GlobalPriceList]; Tienda en línea: fichas de producto [ProductEditorialDraft]; Fotos y archivos [File]; Claves del SAT [SatKey].
+     - Caja: Cajas [CashRegister]; Turnos de caja [CashSession, CashIn, CashOut, CashCount, CashClosing]; Entregas de efectivo [CashHandover]; Supervisión de cajas [CashSessionAudit, CashVerification].
+     - Envíos y entregas: Rutas de reparto [DeliveryRoute]; Zonas de entrega [DeliveryZone]; Guías y cobro de envío [Shipment, ShippingCharge]; Apoyo de envío [ShippingSupport]; Configuración de envíos [ShippingSettings].
+     - Chatbot: Solicitudes del chatbot [ChatbotRequest, ChatbotConversation, ChatbotRequestAssignment, ChatbotEscalation]; Decisiones pendientes [HumanDecision]; Configuración del chatbot [ChatbotSettings, ChatbotSettingsAllBranches] (moved here from «Sistema»).
+     - Compras: Proveedores [ProcurementSupplier]; Órdenes de compra [ProcurementPurchaseOrder, ProcurementOrderConfirmation, ProcurementOrderCancellation].
+     - Personal (was «RR.HH.»): Colaboradores [Employee]; Documentos [EmployeeDocument]; Contactos de emergencia [EmployeeEmergencyContact]; Sueldos y compensaciones [EmployeeSalary]; Ausencias e incapacidades [EmployeeTimeOff, EmployeeTimeOffMedical].
+     - Administración: Usuarios [User, TenantMembership]; Roles [Role]; Sucursales [Tenant]; Métodos de cobro [PaymentMethod]; Cuentas bancarias [PaymentDetail].
+     - Configuración (was «Sistema»): Tienda en línea [TenantCatalogSettings]; Punto de venta [PosSettings]; Notificaciones [NotificationConfig].
+     - A subject without a module becomes its own module (label = subject label) at the end of its area; an unknown area stays «Otros», last.
+  c. Inside a module: subjects in the order listed above, then actions in this order: read, create, update, validate, publish, export, delete, batch_delete, manage («todo» last).
+  d. `manage` labels read «Acceso total a <x>» instead of «Gestión completa de <x>»; keep each description's meaning (and the export:Customer caveat).
+  e. Plain-language fixes: read:File «Ver fotos y archivos» / «Ver las fotos y documentos cargados.»; delete:User description without «base»; CashClosing read «Ver cortes de caja»; CashVerification create «Verificar el conteo del cajero»; CashSessionAudit read «Ver los turnos de todos los cajeros»; TenantCatalogSettings «tienda en línea» instead of «catálogo online». Do not change factual claims otherwise.
+
+## Tasks
+- T1 S1+S5 permissions modules, ordering and copy in the role editor — worker — commit: see git log (feat(roles): group permissions…)
+- T2 S2 expired-promotion choice on conversion — waits for the backend handoff — commit: pending
+- T3 S3 working-days settings UI — waits for the backend handoff — commit: pending
+- T4 S4 start-own-route permission + driver cash custody UI — waits for the backend handoff — commit: pending
+
+## Log
+- L1 (owner 2026-12-06): «Arrancar todo ya: backend + yo con permisos (recomendado)» — coordinate the backend and start with permissions on a separate branch; the owner reviews before the merge.
+- L2 (backend 2026-12-06): labels come only from the frontend; backend keeps no catalog endpoint (FE owns S5). Backend branch feat/audit-decisions-r2: handoff 59 permissions (dead codes wired/hidden, settings gated by their real permission instead of manage:all, start:DeliveryRoute, Repartidor read:CustomerPhone), 60 expired promos (409 EXPIRED_PROMOTIONS {promotions:[{promotionId,title,expiredAt}]} + honorExpiredPromotions), 61 IEPS + «General»; then vacations per tenant (S3), then driver custody (S4).
+- L3 (owner 2026-12-06, driver cash at route close): «Dejar cerrar con aviso + el gerente lo ve (recomendado)» — no block; warn the pending amount; managers always see who holds cash.

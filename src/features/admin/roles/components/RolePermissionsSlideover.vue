@@ -3,11 +3,11 @@ import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { adminRoleQueryKeys } from '@/core/shared/constants/query-keys'
 import { rolesApi } from '../api/roles.api'
-import { useRolePermissions } from '../composables/useRolePermissions'
+import { useRolePermissions, type ModulePermission } from '../composables/useRolePermissions'
 import {
   getPermissionDescriptionOrFallback,
   getPermissionLabel,
-  getSubjectLabel,
+  getPermissionModuleById,
 } from '../i18n/permissions'
 import type { GroupedPermissions, RoleTableRow } from '../interfaces/role.types'
 import {
@@ -63,8 +63,8 @@ const {
   selectedPermissionIds,
   selectedCount,
   totalPermissions,
-  isSubjectExpanded,
-  toggleSubjectExpanded,
+  isModuleExpanded,
+  toggleModuleExpanded,
   isPermissionSelected,
   setSelectedPermissions,
   selectAll,
@@ -158,36 +158,31 @@ function handleClose() {
   open.value = false
 }
 
-function getCode(subject: string, action: string) {
-  return `${subject.toLowerCase()}:${action}`
+type ModulePermissions = readonly ModulePermission[]
+
+function moduleLabel(moduleId: string) {
+  return getPermissionModuleById(moduleId).label
 }
 
-type SubjectPermissions = readonly { id: string; action: string }[]
-
-function toRows(subject: string, permissions: SubjectPermissions): HfSelectableRowItem[] {
-  return permissions.map((permission) => {
-    const grantable = canGrant(subject, permission.action) || isPermissionSelected(permission.id)
+/** S5a: label and description only; the technical code is never rendered. */
+function toRows(permissions: ModulePermissions): HfSelectableRowItem[] {
+  return permissions.map(({ id, subject, action }) => {
+    const grantable = canGrant(subject, action) || isPermissionSelected(id)
     return {
-      value: permission.id,
-      label: getPermissionLabel(subject, permission.action),
-      description: grantable
-        ? getPermissionDescriptionOrFallback(subject, permission.action)
-        : GRANT_FORBIDDEN,
+      value: id,
+      label: getPermissionLabel(subject, action),
+      description: grantable ? getPermissionDescriptionOrFallback(subject, action) : GRANT_FORBIDDEN,
       ...(grantable ? {} : { disabled: true }),
     }
   })
 }
 
-function permissionAction(permissions: SubjectPermissions, id: string) {
-  return permissions.find((permission) => permission.id === id)?.action ?? ''
-}
-
-function selectedIn(permissions: SubjectPermissions) {
+function selectedIn(permissions: ModulePermissions) {
   return permissions.filter((permission) => isPermissionSelected(permission.id)).map((p) => p.id)
 }
 
 /** Replace the selection of the listed (visible) permissions; every other id stays. */
-function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
+function setModuleSelection(permissions: ModulePermissions, ids: string[]) {
   if (props.readonly) return
   const next = new Set(selectedPermissionIds.value)
   for (const permission of permissions) next.delete(permission.id)
@@ -255,7 +250,7 @@ function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
           Ningún permiso coincide con «{{ search }}».
         </p>
 
-        <!-- ROLES-04: modules grouped by area, in the same order as the menu. -->
+        <!-- ROLES-04 + S5b: business modules grouped by area, in the same order as the menu. -->
         <section
           v-for="area in filteredAreas"
           :key="area.id"
@@ -266,19 +261,19 @@ function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
           <h3 :id="`roles-perm-area-${area.id}`" class="roles-perm-area__title">{{ area.label }}</h3>
           <div class="roles-perm-subjects">
             <section
-              v-for="[subject, permissions] in area.subjects"
-              :key="subject"
+              v-for="[moduleId, permissions] in area.modules"
+              :key="moduleId"
               class="roles-perm-subject"
             >
               <button
-                :id="`roles-perm-head-${subject}`"
+                :id="`roles-perm-head-${moduleId}`"
                 type="button"
                 class="roles-perm-subject__head"
-                :aria-expanded="isSubjectExpanded(subject)"
-                :aria-controls="`roles-perm-body-${subject}`"
-                @click="toggleSubjectExpanded(subject)"
+                :aria-expanded="isModuleExpanded(moduleId)"
+                :aria-controls="`roles-perm-body-${moduleId}`"
+                @click="toggleModuleExpanded(moduleId)"
               >
-                <span class="roles-perm-subject__title">{{ getSubjectLabel(subject) }}</span>
+                <span class="roles-perm-subject__title">{{ moduleLabel(moduleId) }}</span>
                 <span
                   class="roles-perm-subject__count hf-figure"
                   :class="{ 'is-some': selectedIn(permissions).length > 0 }"
@@ -293,23 +288,22 @@ function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
               </button>
 
               <div
-                v-if="isSubjectExpanded(subject)"
-                :id="`roles-perm-body-${subject}`"
+                v-if="isModuleExpanded(moduleId)"
+                :id="`roles-perm-body-${moduleId}`"
                 class="roles-perm-subject__body"
               >
                 <HfSelectableRows
-                  :items="toRows(subject, permissions)"
+                  :items="toRows(permissions)"
                   :model-value="selectedIn(permissions)"
-                  :label="`Permisos de ${getSubjectLabel(subject)}`"
-                  :group-label="`Todos los permisos de ${getSubjectLabel(subject)}`"
+                  :label="`Permisos de ${moduleLabel(moduleId)}`"
+                  :group-label="`Todos los permisos de ${moduleLabel(moduleId)}`"
                   :count-label="false"
                   :disabled="readonly"
-                  @update:model-value="setSubjectSelection(permissions, $event)"
+                  @update:model-value="setModuleSelection(permissions, $event)"
                 >
                   <template #option="{ item }">
                     <span class="roles-perm-option__label">{{ item.label }}</span>
                     <span class="hf-selectable-rows__desc">{{ item.description }}</span>
-                    <code class="roles-perm-option__code">{{ getCode(subject, permissionAction(permissions, item.value)) }}</code>
                   </template>
                 </HfSelectableRows>
               </div>
@@ -348,11 +342,11 @@ function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
 </template>
 
 <style scoped>
-/* Permissions by subject: one quiet list of disclosure rows; an open subject
- * shows its permissions as selectable rows (HfSelectableRows) with the subject
- * header toggling them all. Colors only from `--hf-*`. */
-/* `minmax(0, 1fr)` keeps every track inside the panel: a long subject name or
- * permission code can no longer widen the list past a 390 px screen and hide
+/* Permissions by business module: one quiet list of disclosure rows; an open
+ * module shows its permissions as selectable rows (HfSelectableRows) with the
+ * module header toggling them all. Colors only from `--hf-*`. */
+/* `minmax(0, 1fr)` keeps every track inside the panel: a long module name or
+ * permission label can no longer widen the list past a 390 px screen and hide
  * the marks and the «x de y» counters (ROLES-13). */
 .roles-perm,
 .roles-perm-area,
@@ -482,13 +476,6 @@ function setSubjectSelection(permissions: SubjectPermissions, ids: string[]) {
 .roles-perm-option__label {
   font-size: 0.875rem;
   color: var(--hf-ink);
-}
-
-.roles-perm-option__code {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.75rem;
-  color: var(--hf-muted);
-  overflow-wrap: anywhere;
 }
 
 @media (prefers-reduced-motion: reduce) {

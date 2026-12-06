@@ -4,17 +4,20 @@ import {
   HIDDEN_SUBJECTS,
   getPermissionDescription,
   getPermissionDescriptionOrFallback,
+  comparePermissionActions,
   getPermissionLabel,
+  getPermissionModule,
   getSubjectArea,
   getSubjectLabel,
   isSubjectHidden,
   PERMISSION_AREAS,
+  PERMISSION_MODULES,
 } from '../permissions'
 
 describe('permissions i18n', () => {
   describe('catalog authorization copy', () => {
     it('exposes TenantCatalogSettings with exactly read and update copy', () => {
-      expect(getSubjectLabel('TenantCatalogSettings')).toBe('Catálogo en línea de la sucursal')
+      expect(getSubjectLabel('TenantCatalogSettings')).toBe('Tienda en línea de la sucursal')
       expect(isSubjectHidden('TenantCatalogSettings')).toBe(false)
       for (const action of ['read', 'update'] as const) {
         expect(getPermissionLabel('TenantCatalogSettings', action)).not.toContain(
@@ -23,7 +26,7 @@ describe('permissions i18n', () => {
         expect(getPermissionDescription('TenantCatalogSettings', action).length).toBeGreaterThan(20)
       }
       expect(getPermissionLabel('TenantCatalogSettings', 'create')).toContain(
-        'Catálogo en línea de la sucursal',
+        'Tienda en línea de la sucursal',
       )
     })
 
@@ -124,6 +127,23 @@ describe('permissions i18n', () => {
       const result = getPermissionLabel('Brand', 'manage')
       expect(result.toLowerCase()).toMatch(/gestión|completo|total|todo/)
     })
+
+    // S5d: «Acceso total a …» replaces «Gestión completa de …».
+    it('labels every manage permission «Acceso total a …», never «Gestión completa»', () => {
+      expect(getPermissionLabel('Brand', 'manage')).toBe('Acceso total a marcas')
+      expect(getPermissionLabel('Customer', 'manage')).toBe('Acceso total a clientes')
+      expect(getPermissionLabel('TenantMembership', 'manage')).toBe('Acceso total a miembros')
+      expect(getPermissionLabel('Shipment', 'manage')).toBe('Acceso total a guías de envío')
+      expect(getPermissionLabel('File', 'manage')).toBe('Acceso total a fotos y archivos')
+      for (const subject of Object.keys(BACKEND_PERMISSION_REGISTRY)) {
+        for (const action of BACKEND_PERMISSION_REGISTRY[subject]!) {
+          expect(getPermissionLabel(subject, action)).not.toMatch(/gestión completa/i)
+          expect(getPermissionDescription(subject, action)).not.toMatch(/gestión completa/i)
+        }
+      }
+      // An uncurated manage keeps the same wording through the generic fallback.
+      expect(getPermissionLabel('UnknownSubject', 'manage')).toBe('Acceso total: UnknownSubject')
+    })
   })
 
   describe('getPermissionDescription', () => {
@@ -202,7 +222,7 @@ describe('permissions i18n — closed coverage gaps (neutral Spanish)', () => {
 
     it('describes manage as full control', () => {
       expect(getPermissionLabel('ReceiptEvidence', 'manage').toLowerCase()).toMatch(
-        /gestión|completa|total|todo/,
+        /acceso total/,
       )
     })
   })
@@ -348,16 +368,60 @@ describe('backend registry coverage — no English leaks in the role UI', () => 
   })
 
   // CAJA-16: the cash screens name these permissions with the same words.
-  it('uses the same cash permission names as the Caja screens', () => {
-    expect(getPermissionLabel('CashClosing', 'read')).toBe('Ver cortes')
-    expect(getPermissionLabel('CashVerification', 'create')).toBe('Verificar conteos')
-    expect(getPermissionLabel('CashSessionAudit', 'read')).toBe('Ver sesiones de toda la sucursal')
+  // S5e: plain-language names for the cash supervision permissions.
+  it('uses plain-language cash permission names', () => {
+    expect(getPermissionLabel('CashClosing', 'read')).toBe('Ver cortes de caja')
+    expect(getPermissionLabel('CashVerification', 'create')).toBe('Verificar el conteo del cajero')
+    expect(getPermissionLabel('CashSessionAudit', 'read')).toBe('Ver los turnos de todos los cajeros')
     expect(getPermissionLabel('CashHandover', 'read')).toBe('Ver entregas de efectivo')
+  })
+})
+
+// S5e: plain-language fixes that keep every factual claim.
+describe('permissions i18n — plain-language copy (S5e)', () => {
+  it('names read:File «Ver fotos y archivos»', () => {
+    expect(getPermissionLabel('File', 'read')).toBe('Ver fotos y archivos')
+    expect(getPermissionDescription('File', 'read')).toBe('Ver las fotos y documentos cargados.')
+  })
+
+  it('explains delete:User without «base»', () => {
+    const description = getPermissionDescription('User', 'delete')
+    expect(description).not.toMatch(/base/i)
+    expect(description).toMatch(/inactivo/)
+    expect(description).toMatch(/reactivarse/)
+  })
+
+  it('says «tienda en línea», never «catálogo online», for TenantCatalogSettings', () => {
+    for (const action of ['read', 'update'] as const) {
+      expect(getPermissionLabel('TenantCatalogSettings', action)).toMatch(/tienda en línea/)
+      expect(getPermissionLabel('TenantCatalogSettings', action)).not.toMatch(/online/i)
+      expect(getPermissionDescription('TenantCatalogSettings', action)).not.toMatch(/online/i)
+    }
   })
 })
 
 // ROLES-04: subjects are grouped by business area, in the same order as the menu.
 describe('permission areas', () => {
+  it('names the areas «Personal» and «Configuración» (S5b)', () => {
+    expect(PERMISSION_AREAS.map((area) => area.label)).toEqual([
+      'Ventas y clientes',
+      'Productos e inventario',
+      'Caja',
+      'Envíos y entregas',
+      'Chatbot',
+      'Compras',
+      'Personal',
+      'Administración',
+      'Configuración',
+      'Otros',
+    ])
+  })
+
+  it('moves the chatbot settings under «Chatbot»', () => {
+    expect(getSubjectArea('ChatbotSettings').id).toBe('chatbot')
+    expect(getSubjectArea('ChatbotSettingsAllBranches').id).toBe('chatbot')
+  })
+
   it('puts each subject in its business area', () => {
     expect(getSubjectArea('CashSession')).toEqual({ id: 'cash', label: 'Caja' })
     expect(getSubjectArea('Quotation').id).toBe('sales')
@@ -418,7 +482,7 @@ describe('permissions i18n — PaymentDetail subject (sdd payment-details-admin 
     // public API only.
     const manageLabel = getPermissionLabel('PaymentDetail', 'manage')
     expect(manageLabel).toContain('Datos bancarios')
-    expect(manageLabel.startsWith('Gestión')).toBe(true) // generic prefix from ACTION_FALLBACK_LABELS
+    expect(manageLabel.startsWith('Acceso total')).toBe(true) // generic prefix from ACTION_FALLBACK_LABELS
     const batchDeleteLabel = getPermissionLabel('PaymentDetail', 'batch_delete')
     // The generic fallback names the action in Spanish too (ROLES-01), never the raw verb.
     expect(batchDeleteLabel.startsWith('Eliminar varios:')).toBe(true)
@@ -483,7 +547,7 @@ describe('permissions i18n — DeliveryRoute subject (sdd delivery-routes S1a, R
     // batch_delete" using the public API only.
     const manageLabel = getPermissionLabel('DeliveryRoute', 'manage')
     expect(manageLabel).toContain('Rutas de entrega')
-    expect(manageLabel.startsWith('Gestión')).toBe(true) // generic prefix from ACTION_FALLBACK_LABELS
+    expect(manageLabel.startsWith('Acceso total')).toBe(true) // generic prefix from ACTION_FALLBACK_LABELS
     const batchDeleteLabel = getPermissionLabel('DeliveryRoute', 'batch_delete')
     // The generic fallback names the action in Spanish too (ROLES-01), never the raw verb.
     expect(batchDeleteLabel.startsWith('Eliminar varios:')).toBe(true)
@@ -662,7 +726,7 @@ describe('permissions i18n — chatbot request subjects (ODD chatbot-requests-in
     expect(getSubjectLabel('ReceiptEvidence')).toBe('Comprobantes de pago')
     expect(getPermissionLabel('ReceiptEvidence', 'read')).toBe('Ver comprobantes de pago')
     expect(getPermissionLabel('ReceiptEvidence', 'update')).toBe('Revisar comprobantes de pago')
-    expect(getPermissionLabel('ReceiptEvidence', 'manage')).toBe('Gestión completa de comprobantes')
+    expect(getPermissionLabel('ReceiptEvidence', 'manage')).toBe('Acceso total a comprobantes')
   })
 })
 
@@ -673,7 +737,8 @@ describe('permissions i18n — export:Customer (customers-bulk-actions)', () => 
     expect(getPermissionLabel('Customer', 'export')).toBe('Exportar clientes')
     const description = getPermissionDescription('Customer', 'export')
     expect(description).toContain('CSV')
-    expect(description).toContain('Gestión completa de clientes')
+    expect(description).toContain('Acceso total a clientes')
+    expect(description).toMatch(/no lo incluye/)
   })
 })
 
@@ -745,5 +810,116 @@ describe('permissions i18n — ProductCost', () => {
     expect(getPermissionDescription('ProductCost', 'read')).toBe(
       'Ver el costo de compra, el margen y la ganancia de los productos.',
     )
+  })
+})
+
+// S5b: backend subjects grouped into business modules, in workflow order inside each area.
+const S5B_MODULES: Array<[string, string, string[]]> = [
+  ['sales', 'Resumen de ventas', ['Analytics']],
+  ['sales', 'Ventas', ['Sale', 'SalePromotion', 'PriceOverride']],
+  ['sales', 'Comentarios en ventas', ['SaleComment']],
+  ['sales', 'Cotizaciones', ['Quotation']],
+  ['sales', 'Promociones', ['Promotion']],
+  ['sales', 'Clientes', ['Customer', 'CustomerPhone']],
+  ['sales', 'Comprobantes de pago', ['ReceiptEvidence']],
+  ['sales', 'Reembolsos', ['SaleRefund']],
+  ['sales', 'Pedidos por reposición', ['Backorder']],
+  ['catalog', 'Productos', ['Product', 'ProductCost']],
+  ['catalog', 'Inventario', ['InventoryJournal', 'InventoryAdjustment']],
+  ['catalog', 'Marcas', ['Brand']],
+  ['catalog', 'Categorías', ['Category']],
+  ['catalog', 'Listas de precios', ['GlobalPriceList']],
+  ['catalog', 'Tienda en línea: fichas de producto', ['ProductEditorialDraft']],
+  ['catalog', 'Fotos y archivos', ['File']],
+  ['catalog', 'Claves del SAT', ['SatKey']],
+  ['cash', 'Cajas', ['CashRegister']],
+  ['cash', 'Turnos de caja', ['CashSession', 'CashIn', 'CashOut', 'CashCount', 'CashClosing']],
+  ['cash', 'Entregas de efectivo', ['CashHandover']],
+  ['cash', 'Supervisión de cajas', ['CashSessionAudit', 'CashVerification']],
+  ['shipping', 'Rutas de reparto', ['DeliveryRoute']],
+  ['shipping', 'Zonas de entrega', ['DeliveryZone']],
+  ['shipping', 'Guías y cobro de envío', ['Shipment', 'ShippingCharge']],
+  ['shipping', 'Apoyo de envío', ['ShippingSupport']],
+  ['shipping', 'Configuración de envíos', ['ShippingSettings']],
+  [
+    'chatbot',
+    'Solicitudes del chatbot',
+    ['ChatbotRequest', 'ChatbotConversation', 'ChatbotRequestAssignment', 'ChatbotEscalation'],
+  ],
+  ['chatbot', 'Decisiones pendientes', ['HumanDecision']],
+  ['chatbot', 'Configuración del chatbot', ['ChatbotSettings', 'ChatbotSettingsAllBranches']],
+  ['procurement', 'Proveedores', ['ProcurementSupplier']],
+  [
+    'procurement',
+    'Órdenes de compra',
+    ['ProcurementPurchaseOrder', 'ProcurementOrderConfirmation', 'ProcurementOrderCancellation'],
+  ],
+  ['hr', 'Colaboradores', ['Employee']],
+  ['hr', 'Documentos', ['EmployeeDocument']],
+  ['hr', 'Contactos de emergencia', ['EmployeeEmergencyContact']],
+  ['hr', 'Sueldos y compensaciones', ['EmployeeSalary']],
+  ['hr', 'Ausencias e incapacidades', ['EmployeeTimeOff', 'EmployeeTimeOffMedical']],
+  ['admin', 'Usuarios', ['User', 'TenantMembership']],
+  ['admin', 'Roles', ['Role']],
+  ['admin', 'Sucursales', ['Tenant']],
+  ['admin', 'Métodos de cobro', ['PaymentMethod']],
+  ['admin', 'Cuentas bancarias', ['PaymentDetail']],
+  ['system', 'Tienda en línea', ['TenantCatalogSettings']],
+  ['system', 'Punto de venta', ['PosSettings']],
+  ['system', 'Notificaciones', ['NotificationConfig']],
+]
+
+describe('permission modules (S5b)', () => {
+  it('lists the modules in area order and workflow order, with their subjects in order', () => {
+    expect(PERMISSION_MODULES.map((module) => [module.area, module.label, [...module.subjects]])).toEqual(
+      S5B_MODULES,
+    )
+  })
+
+  it('gives every module a unique id', () => {
+    const ids = PERMISSION_MODULES.map((module) => module.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('finds the module of a subject', () => {
+    for (const subject of ['CashSession', 'CashIn', 'CashClosing']) {
+      expect(getPermissionModule(subject)).toMatchObject({ id: 'cash-sessions', label: 'Turnos de caja', area: 'cash' })
+    }
+    expect(getPermissionModule('ProductCost').label).toBe('Productos')
+    expect(getPermissionModule('ChatbotSettings').area).toBe('chatbot')
+  })
+
+  it('keeps the area of each subject in step with its module', () => {
+    for (const [area, , subjects] of S5B_MODULES) {
+      for (const subject of subjects) expect(getSubjectArea(subject).id).toBe(area)
+    }
+  })
+
+  it('places every visible backend subject in a curated module', () => {
+    const registered = new Set(PERMISSION_MODULES.flatMap((module) => module.subjects))
+    const missing = Object.keys(BACKEND_PERMISSION_REGISTRY)
+      .filter((subject) => !isSubjectHidden(subject))
+      .filter((subject) => !registered.has(subject))
+    expect(missing).toEqual([])
+  })
+
+  it('makes an unknown subject its own module under «Otros», labelled like the subject', () => {
+    expect(getPermissionModule('Mystery')).toEqual({
+      id: 'Mystery',
+      label: 'Mystery',
+      area: 'other',
+      subjects: ['Mystery'],
+    })
+  })
+})
+
+describe('permission action order (S5c)', () => {
+  it('sorts read, create, update, validate, publish, export, delete, batch_delete, manage', () => {
+    const order = ['read', 'create', 'update', 'validate', 'publish', 'export', 'delete', 'batch_delete', 'manage']
+    expect([...order].reverse().sort(comparePermissionActions)).toEqual(order)
+  })
+
+  it('keeps «todo» (manage) last, after an unknown action', () => {
+    expect(['manage', 'frobnicate', 'read'].sort(comparePermissionActions)).toEqual(['read', 'frobnicate', 'manage'])
   })
 })

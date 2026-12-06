@@ -1,20 +1,27 @@
 import { computed, ref } from 'vue'
 import type { GroupedPermissions } from '../interfaces/role.types'
 import {
+  comparePermissionActions,
   getPermissionDescription,
   getPermissionLabel,
-  getSubjectArea,
+  getPermissionModule,
+  getPermissionModuleById,
+  getPermissionModuleIndex,
   getSubjectLabel,
   isSubjectHidden,
   PERMISSION_AREAS,
 } from '../i18n/permissions'
 
-type SubjectEntry = readonly [string, GroupedPermissions[string]]
+/** A backend permission plus the subject it belongs to (a module can hold several). */
+export type ModulePermission = GroupedPermissions[string][number] & { subject: string }
+
+/** `[moduleId, permissions]`, permissions in subject order then S5c action order. */
+export type ModuleEntry = readonly [string, ModulePermission[]]
 
 export interface PermissionAreaGroup {
   id: string
   label: string
-  subjects: SubjectEntry[]
+  modules: ModuleEntry[]
 }
 
 /** Lowercase without accents, so «categorias» finds «Categorías» (ROLES-03). */
@@ -24,16 +31,27 @@ function fold(text: string): string {
 
 const AREA_ORDER = new Map(PERMISSION_AREAS.map((area, index) => [area.id, index]))
 
-/** Area order of the menu, then the visible Spanish name (ROLES-04). */
-function compareSubjects(a: string, b: string): number {
-  const byArea =
-    (AREA_ORDER.get(getSubjectArea(a).id) ?? 0) - (AREA_ORDER.get(getSubjectArea(b).id) ?? 0)
-  return byArea !== 0 ? byArea : getSubjectLabel(a).localeCompare(getSubjectLabel(b), 'es')
+function areaOf(moduleId: string) {
+  const id = getPermissionModuleById(moduleId).area
+  return PERMISSION_AREAS.find((area) => area.id === id) ?? PERMISSION_AREAS[PERMISSION_AREAS.length - 1]!
+}
+
+/**
+ * Area order of the menu, then the workflow order of PERMISSION_MODULES (S5b,
+ * never alphabetical). Modules without curated entry go last in their area,
+ * by visible name.
+ */
+function compareModules(a: string, b: string): number {
+  const byArea = (AREA_ORDER.get(areaOf(a).id) ?? 0) - (AREA_ORDER.get(areaOf(b).id) ?? 0)
+  if (byArea !== 0) return byArea
+  const byIndex = getPermissionModuleIndex(a) - getPermissionModuleIndex(b)
+  if (byIndex !== 0) return byIndex
+  return getPermissionModuleById(a).label.localeCompare(getPermissionModuleById(b).label, 'es')
 }
 
 export function useRolePermissions(groupedPermissions: () => GroupedPermissions) {
   const search = ref('')
-  const expandedSubjects = ref<Set<string>>(new Set())
+  const expandedModules = ref<Set<string>>(new Set())
   const selectedPermissionIds = ref<Set<string>>(new Set())
 
   /**
@@ -51,50 +69,67 @@ export function useRolePermissions(groupedPermissions: () => GroupedPermissions)
     return visible
   })
 
-  const subjects = computed(() => Object.keys(visibleGrouped.value))
-
-  const filteredSubjects = computed<SubjectEntry[]>(() => {
-    const searchTerm = fold(search.value.trim())
-    const entries = Object.entries(visibleGrouped.value).sort(([a], [b]) => compareSubjects(a, b))
-
-    if (!searchTerm) {
-      return entries
+  /** Visible permissions per module: subjects in module order, then actions in S5c order. */
+  const modules = computed<ModuleEntry[]>(() => {
+    const byModule = new Map<string, ModulePermission[]>()
+    for (const [subject, permissions] of Object.entries(visibleGrouped.value)) {
+      const id = getPermissionModule(subject).id
+      const list = byModule.get(id) ?? []
+      for (const permission of permissions) list.push({ ...permission, subject })
+      byModule.set(id, list)
     }
+    return [...byModule.entries()]
+      .map(([id, permissions]) => {
+        const subjects = getPermissionModuleById(id).subjects
+        const sorted = [...permissions].sort(
+          (a, b) =>
+            subjects.indexOf(a.subject) - subjects.indexOf(b.subject) ||
+            comparePermissionActions(a.action, b.action),
+        )
+        return [id, sorted] as const
+      })
+      .filter(([, permissions]) => permissions.length > 0)
+      .sort(([a], [b]) => compareModules(a, b))
+  })
 
-    return entries
-      .map(([subject, permissions]) => {
-        const subjectMatches =
-          fold(getSubjectLabel(subject)).includes(searchTerm) ||
-          fold(getSubjectArea(subject).label).includes(searchTerm)
+  const permissionsByModule = computed(() => new Map(modules.value))
+
+  const filteredModules = computed<ModuleEntry[]>(() => {
+    const searchTerm = fold(search.value.trim())
+    if (!searchTerm) return modules.value
+
+    return modules.value
+      .map(([id, permissions]) => {
+        const moduleMatches =
+          fold(getPermissionModuleById(id).label).includes(searchTerm) ||
+          fold(areaOf(id).label).includes(searchTerm)
 
         const filteredPermissions = permissions.filter((permission) => {
-          const code = `${subject}:${permission.action}`.toLowerCase()
-          const backendDescription = fold(permission.description ?? '')
-          const humanLabel = fold(getPermissionLabel(subject, permission.action))
-          const humanDescription = fold(getPermissionDescription(subject, permission.action))
-
+          const { subject, action } = permission
+          const code = `${subject}:${action}`.toLowerCase()
           return (
-            subjectMatches ||
+            moduleMatches ||
+            fold(getSubjectLabel(subject)).includes(searchTerm) ||
             code.includes(searchTerm) ||
-            backendDescription.includes(searchTerm) ||
-            humanLabel.includes(searchTerm) ||
-            humanDescription.includes(searchTerm)
+            fold(permission.description ?? '').includes(searchTerm) ||
+            fold(getPermissionLabel(subject, action)).includes(searchTerm) ||
+            fold(getPermissionDescription(subject, action)).includes(searchTerm)
           )
         })
 
-        return [subject, filteredPermissions] as const
+        return [id, filteredPermissions] as const
       })
       .filter(([, permissions]) => permissions.length > 0)
   })
 
-  /** The filtered subjects under their area heading, in menu order. */
+  /** The filtered modules under their area heading, in menu order. */
   const filteredAreas = computed<PermissionAreaGroup[]>(() => {
     const groups: PermissionAreaGroup[] = []
-    for (const entry of filteredSubjects.value) {
-      const area = getSubjectArea(entry[0])
+    for (const entry of filteredModules.value) {
+      const area = areaOf(entry[0])
       const last = groups[groups.length - 1]
-      if (last?.id === area.id) last.subjects.push(entry)
-      else groups.push({ id: area.id, label: area.label, subjects: [entry] })
+      if (last?.id === area.id) last.modules.push(entry)
+      else groups.push({ id: area.id, label: area.label, modules: [entry] })
     }
     return groups
   })
@@ -113,15 +148,15 @@ export function useRolePermissions(groupedPermissions: () => GroupedPermissions)
     ),
   )
 
-  function isSubjectExpanded(subject: string) {
-    return expandedSubjects.value.has(subject)
+  function isModuleExpanded(moduleId: string) {
+    return expandedModules.value.has(moduleId)
   }
 
-  function toggleSubjectExpanded(subject: string) {
-    const next = new Set(expandedSubjects.value)
-    if (next.has(subject)) next.delete(subject)
-    else next.add(subject)
-    expandedSubjects.value = next
+  function toggleModuleExpanded(moduleId: string) {
+    const next = new Set(expandedModules.value)
+    if (next.has(moduleId)) next.delete(moduleId)
+    else next.add(moduleId)
+    expandedModules.value = next
   }
 
   function isPermissionSelected(permissionId: string) {
@@ -135,15 +170,16 @@ export function useRolePermissions(groupedPermissions: () => GroupedPermissions)
     selectedPermissionIds.value = next
   }
 
-  function isSubjectChecked(subject: string) {
-    const permissions = visibleGrouped.value[subject] ?? []
+  function isModuleChecked(moduleId: string) {
+    const permissions = permissionsByModule.value.get(moduleId) ?? []
     if (permissions.length === 0) return false
     return permissions.every((permission) => selectedPermissionIds.value.has(permission.id))
   }
 
-  function toggleSubject(subject: string) {
+  /** Select, or clear when all are selected, every permission of all the module subjects. */
+  function toggleModule(moduleId: string) {
     const next = new Set(selectedPermissionIds.value)
-    const permissions = visibleGrouped.value[subject] ?? []
+    const permissions = permissionsByModule.value.get(moduleId) ?? []
     const allChecked = permissions.every((permission) => next.has(permission.id))
 
     permissions.forEach((permission) => {
@@ -171,22 +207,22 @@ export function useRolePermissions(groupedPermissions: () => GroupedPermissions)
   }
 
   function expandAll() {
-    expandedSubjects.value = new Set(subjects.value)
+    expandedModules.value = new Set(modules.value.map(([id]) => id))
   }
 
   return {
     search,
-    filteredSubjects,
+    filteredModules,
     filteredAreas,
     selectedPermissionIds,
     selectedCount,
     totalPermissions,
-    isSubjectExpanded,
-    toggleSubjectExpanded,
+    isModuleExpanded,
+    toggleModuleExpanded,
     isPermissionSelected,
     togglePermission,
-    isSubjectChecked,
-    toggleSubject,
+    isModuleChecked,
+    toggleModule,
     setSelectedPermissions,
     selectAll,
     clearAll,
