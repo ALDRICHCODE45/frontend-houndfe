@@ -351,9 +351,16 @@ function handleInlinePriceSave(list: PriceList, nextPriceCents: number) {
 function handleDeletePriceList(list: PriceList) {
   if (!props.canDelete) return
 
-  openConfirm(`¿Quieres eliminar la lista de precios ${list.name}?`, () => {
-    void deleteMutation.mutateAsync(list.id)
-  })
+  // DELETE /price-lists/:id removes the GLOBAL list: send its global id, never the product's
+  // price row id (SMOKE-01). `mutate` keeps a refusal in onError instead of an uncaught rejection.
+  const globalPriceListId = list.globalPriceListId ?? globalListOf(list)?.id
+  if (!globalPriceListId) return
+  openConfirm(
+    `¿Quieres eliminar la lista de precios ${list.name}? La lista se quitará de todos los productos de la sucursal.`,
+    () => {
+      deleteMutation.mutate(globalPriceListId)
+    },
+  )
 }
 
 // ── «Nombre para clientes» (D33) ───────────────────────────
