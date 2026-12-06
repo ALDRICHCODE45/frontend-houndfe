@@ -536,6 +536,16 @@ export interface CashClosingSale {
   /** Net effect on the drawer: cash payments − change − cash refunds. */
   cashNetCents: number
   firstOccurredAt: string
+  /**
+   * Sale status frozen at close (handoff 53 §6, SMOKE-03). Absent on cortes closed
+   * before it existed: render as before, never assume CONFIRMED.
+   */
+  saleStatus?: 'CONFIRMED' | 'CANCELED' | 'DRAFT' | (string & {})
+  /**
+   * Refund still owed to the customer at close (frozen; informative only, not
+   * subtracted from the drawer). Absent on older cortes.
+   */
+  pendingRefundCents?: number
 }
 
 /** One manual CASH_IN / CASH_OUT frozen with the corte (handoff 53, CAJA-11). */

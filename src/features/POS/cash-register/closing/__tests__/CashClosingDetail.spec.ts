@@ -257,6 +257,46 @@ describe('CashClosingDetail', () => {
     expect(wrapper.get('[data-testid="cash-closing-sale"]').text()).toContain('A-202611-000011')
   })
 
+  it('SMOKE-03: a cancelled sale shows «Cancelada» next to its folio; a confirmed one does not', () => {
+    withSnapshot({
+      sales: [
+        { ...SALES[0], saleStatus: 'CANCELED', pendingRefundCents: 0 },
+        { ...SALES[1], saleStatus: 'CONFIRMED', pendingRefundCents: 0 },
+      ],
+    })
+    const wrapper = mountDetail()
+    const rows = wrapper.findAll('[data-testid="cash-closing-sale"]')
+    expect(rows[0].get('[data-testid="cash-closing-sale-canceled"]').text()).toBe('Cancelada')
+    expect(rows[1].find('[data-testid="cash-closing-sale-canceled"]').exists()).toBe(false)
+    expect(rows[1].text()).not.toContain('Cancelada')
+  })
+
+  it('SMOKE-03: a pending refund shows «Reembolso pendiente $X» under the refunds, noted as not subtracted from the cash', () => {
+    withSnapshot({
+      sales: [
+        { ...SALES[0], saleStatus: 'CANCELED', refundsCents: 5000, pendingRefundCents: 15000 },
+        { ...SALES[1], saleStatus: 'CONFIRMED', pendingRefundCents: 0 },
+      ],
+    })
+    const wrapper = mountDetail()
+    const rows = wrapper.findAll('[data-testid="cash-closing-sale"]')
+    expect(rows[0].get('[data-testid="cash-closing-sale-pending-refund"]').text()).toBe('Reembolso pendiente $150.00')
+    expect(rows[0].text()).toMatch(/\$50\.00[\s\S]*Reembolso pendiente \$150\.00[\s\S]*\$124\.00/)
+    expect(rows[1].find('[data-testid="cash-closing-sale-pending-refund"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="cash-closing-sales"]').text()).toContain('El reembolso pendiente no se resta del efectivo')
+  })
+
+  it('SMOKE-03: lines of an older corte without saleStatus/pendingRefundCents render as before', () => {
+    withSnapshot({ sales: SALES })
+    const wrapper = mountDetail()
+    const block = wrapper.get('[data-testid="cash-closing-sales"]')
+    expect(block.find('[data-testid="cash-closing-sale-canceled"]').exists()).toBe(false)
+    expect(block.find('[data-testid="cash-closing-sale-pending-refund"]').exists()).toBe(false)
+    expect(block.text()).not.toContain('Cancelada')
+    expect(block.text()).not.toContain('Reembolso pendiente')
+    expect(block.text()).not.toContain('El reembolso pendiente')
+  })
+
   it('CAJA-11: lists the manual cash entries and exits with reason and author', () => {
     withSnapshot({ sales: [], manualMovements: MANUAL })
     const wrapper = mountDetail()
