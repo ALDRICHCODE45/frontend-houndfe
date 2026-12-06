@@ -1,14 +1,15 @@
 /**
  * Margin and gain of a sale price over the purchase cost — D7 (owner, PRODUCTOS-02):
- * «Calcularlos sin IVA». The captured sale price includes taxes, and the IVA is paid
- * to the SAT, so it is taken out before comparing with the net cost:
+ * «Calcularlos sin IVA», and since 2026-12-06 «Sacar el IEPS del margen, igual que el IVA»
+ * (handoff 61 §S6). The captured sale price includes taxes, which are paid to the SAT, so
+ * they are taken out before comparing with the net cost (same additive model as the server):
  *
- *   price without IVA = price / (1 + IVA rate)   (only when the product charges taxes)
- *   gain              = price without IVA − net cost
- *   margin %          = gain / price without IVA
+ *   price without taxes = price / (1 + IVA rate + IEPS rate)   (only when the product charges taxes)
+ *   gain                = price without taxes − net cost
+ *   margin %            = gain / price without taxes
  *
- * Example: net cost $100.00, price $199.90 with 16 % IVA → $172.33 → gain $72.33, 42 %.
- * IEPS stays inside the price: the owner decided on IVA only.
+ * Example: net cost $100.00, price $199.90 with 16 % IVA → $172.33 → gain $72.33, 42 %;
+ * with 16 % IVA + 8 % IEPS → $161.21 → gain $61.21, 38 %.
  */
 
 export interface MarginTaxes {
@@ -37,7 +38,7 @@ function ivaFraction(code: string): number {
 
 export function priceWithoutIvaCents(priceCents: number, taxes: MarginTaxes): number {
   if (!taxes.chargeProductTaxes) return priceCents
-  return Math.round(priceCents / (1 + ivaFraction(taxes.ivaRate)))
+  return Math.round(priceCents / (1 + ivaFraction(taxes.ivaRate) + iepsFraction(taxes.iepsRate)))
 }
 
 /**

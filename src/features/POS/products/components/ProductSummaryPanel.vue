@@ -99,7 +99,7 @@ const previewOpen = ref(false)
           <dd class="hf-figure" data-summary="cost">{{ costCents > 0 ? formatCentsMXN(costCents) : '—' }}</dd>
         </div>
         <div v-if="showCost">
-          <dt>Margen <span class="sr-only">sin IVA</span></dt>
+          <dt>Margen <span class="sr-only">sin impuestos</span></dt>
           <!-- --hf-* inks: Nuxt text-success read 2.22:1 (T8 D7). -->
           <dd
             class="hf-figure"
