@@ -14,3 +14,4 @@ Branch feat/pos-barcode-scan. Today a scan in «Buscar producto» (sale screen) 
 ## Log
 - L1 Owner: «lo unico que me queda duda es si ya esta implementado, es decir, cuando se escanea en la venta, agrega el produco a la venta?» → answer: not implemented (ProductSearchPanel has no Enter handler). Choice: «Que se agregue solo al escanear (recomendado)».
 - L2 (worker): exact match via GET /search exact (handoff 47 §4: SKU then barcode, variants, UPC/EAN zero); per-Enter ordered lookups; not addable → «No se puede agregar «X»: sin existencias.»; lookup failure → «No se pudo buscar el código. Intenta de nuevo.»; the quotation screen shares ProductSearchPanel, so scanning also adds to quotations.
+- L3 (checks 2026-12-07): full suite 22477/22477, type-check 0, build 0. Preview :4173 for the owner's hardware scanner test.
