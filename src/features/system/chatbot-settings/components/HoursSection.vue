@@ -79,7 +79,7 @@ const readonlyText = (day: ChatbotWeekday) => rangesOf(day).map((r) => `${r.open
       <p>
         <strong>Este horario es solo para el chatbot.</strong>
         Mide los plazos y pausa los tiempos fuera de horario. No cambia el horario de recolección en tienda, que se
-        edita en Sistema › Envíos › Horario.
+        edita en Configuración › Envíos › Horario.
       </p>
     </div>
 

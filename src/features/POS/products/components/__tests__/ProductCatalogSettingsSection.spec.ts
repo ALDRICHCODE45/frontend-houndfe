@@ -109,7 +109,7 @@ describe('ProductCatalogSettingsSection — advanced Catálogo online (REQ-14/RE
     expect(selector.attributes('disabled')).toBeDefined()
     expect(selector.attributes('aria-label')).toBe('Contextos públicos no disponibles')
     expect(wrapper.find('[data-testid="contexts-gated-note"]').text()).toContain(
-      'Configura los contextos públicos de la sucursal en Sistema > Catálogo online para habilitar esta selección',
+      'Configura los contextos públicos de la sucursal en Configuración > Tienda en línea para habilitar esta selección',
     )
     expect(
       wrapper.find('[data-testid="hide-price-switch"]').attributes('aria-disabled'),

@@ -1,5 +1,5 @@
 // useNavigation.anyOf.spec.ts — the sidebar and the command palette honor an «any of» nav
-// permission (ODD shipping-support-policy T5, S6): «Sistema / Envíos» shows with read:ShippingSettings
+// permission (ODD shipping-support-policy T5, S6): «Configuración / Envíos» shows with read:ShippingSettings
 // OR read/manage:ShippingSupport, and single-tuple entries keep their exact gate.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -35,7 +35,7 @@ function grantOnly(...granted: Array<[string, string]>) {
 async function sidebarSistemaPaths() {
   const { useSidebar } = await import('../useSidebar')
   const items = useSidebar().getNavigationItems(false)
-  return (items.find((item) => item.label === 'Sistema')?.children ?? []).map((child) => child.to)
+  return (items.find((item) => item.label === 'Configuración')?.children ?? []).map((child) => child.to)
 }
 
 async function paletteIds() {

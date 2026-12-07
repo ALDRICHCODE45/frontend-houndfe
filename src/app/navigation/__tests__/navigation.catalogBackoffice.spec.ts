@@ -1,5 +1,6 @@
 // navigation.catalogBackoffice.spec.ts — STRICT-TDD tests for the WU3A
-// Sistema sidebar entry "Catálogo online" (REQ-3).
+// settings sidebar entry (REQ-3). T7 / S5 renamed it «Tienda en línea» (was
+// «Catálogo online») inside the «Configuración» group (was «Sistema», id 'sistema').
 //
 // The registry must carry a Sistema child gated by
 // ['read', 'TenantCatalogSettings'], and the access filter must hide it
@@ -12,7 +13,7 @@ import type { NavGroup } from '../navigation.types'
 
 const CATALOG_ENTRY = {
   id: 'sistema-catalog-settings',
-  label: 'Catálogo online',
+  label: 'Tienda en línea',
   to: '/system/catalog-settings',
   permission: ['read', 'TenantCatalogSettings'],
 }

@@ -107,7 +107,7 @@ const confirmCopy = computed(() => {
   const publishedOnly = form.isPublishedOnlyRisingEdge.value
   if (!publishedOnly && form.isUnpublishEdge.value) {
     return {
-      title: 'Despublicar catálogo online',
+      title: 'Despublicar tienda en línea',
       description:
         'Los clientes dejarán de ver la tienda en línea de esta sucursal. Quien ya la tenga abierta la seguirá viendo hasta que recargue la página. ¿Continuar?',
       confirmLabel: 'Despublicar',
@@ -116,7 +116,7 @@ const confirmCopy = computed(() => {
   }
   if (!publishedOnly) {
     return {
-      title: 'Publicar catálogo online',
+      title: 'Publicar tienda en línea',
       description: `${PUBLISH_CONSEQUENCE} ¿Continuar?`,
       confirmLabel: 'Confirmar',
       items: undefined,
@@ -280,7 +280,7 @@ async function submit() {
   <div class="hf-theme hf-ui catalog-settings-visual cs-page mx-auto flex w-full min-w-0 flex-col">
     <!-- Canonical page header (design-system §4): title plus one short subtitle. -->
     <header class="hf-page-header">
-      <h1 class="hf-page-title">Catálogo online</h1>
+      <h1 class="hf-page-title">Tienda en línea</h1>
       <p class="hf-page-subtitle">
         Decide si tus clientes ven el catálogo, con qué precios, cómo se muestra el stock y a qué WhatsApp escriben.
       </p>

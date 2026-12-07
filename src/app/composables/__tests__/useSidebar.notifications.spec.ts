@@ -79,7 +79,7 @@ describe('useSidebar — Notificaciones nav item', () => {
   it('exposes a Sistema group with a Notificaciones child', () => {
     const { getNavigationItems } = useSidebar()
     const items = getNavigationItems(false)
-    const sistema = items.find((item) => item.label === 'Sistema')
+    const sistema = items.find((item) => item.label === 'Configuración')
     expect(sistema).toBeDefined()
     const notif = sistema!.children!.find((c) => c.label === 'Notificaciones')
     expect(notif).toBeDefined()
@@ -89,7 +89,7 @@ describe('useSidebar — Notificaciones nav item', () => {
   it('uses an icon for the Notificaciones entry', () => {
     const { getNavigationItems } = useSidebar()
     const items = getNavigationItems(false)
-    const sistema = items.find((item) => item.label === 'Sistema')
+    const sistema = items.find((item) => item.label === 'Configuración')
     const notif = sistema!.children!.find((c) => c.label === 'Notificaciones')
     expect(notif!.icon).toBeTruthy()
     expect(typeof notif!.icon).toBe('string')
@@ -103,7 +103,7 @@ describe('useSidebar — Notificaciones nav item', () => {
     setTenantCatalogReturn(false)
     const { getNavigationItems } = useSidebar()
     const items = getNavigationItems(false)
-    const sistema = items.find((item) => item.label === 'Sistema')
+    const sistema = items.find((item) => item.label === 'Configuración')
     expect(sistema).toBeUndefined()
   })
 })

@@ -30,10 +30,14 @@
  * flag is IDEMPOTENCY_KEY_CONFLICT). That retry may still ask for the manager (respected discounts
  * become manual discounts): the approval step then re-sends the same flag with the retry's key.
  * `cancelExpiredPromotions()` forgets the question and sends nothing.
+ * When the sale opens after dropping them (`honorExpiredPromotions: false`, also after the manager
+ * step), a toast says so (T7 / L11): the total may have gone up and the user must know why.
+ * Respecting the quoted price shows nothing new.
  */
 import { computed, ref, shallowRef } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useRouter } from 'vue-router'
+import { useToast } from '@nuxt/ui/composables/useToast'
 import { quotationQueryKeys, saleQueryKeys } from '@/core/shared/constants/query-keys'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { POS_ACTIVE_TAB_STORAGE_KEY } from '@/features/POS/sales/constants/sale.constants'
@@ -61,6 +65,10 @@ import { quotationDisplayStatus } from '../utils/quotation.utils'
 
 /** Where the POS sale workspace lives (`pos-sales`). */
 const POS_SALES_PATH = '/pos/ventas/nueva'
+
+/** T7 (L11): shown once the sale opens after «Quitar las promociones vencidas». */
+export const EXPIRED_PROMOTIONS_DROPPED_NOTICE =
+  'Se quitaron las promociones vencidas; la venta usa los precios de hoy.'
 
 /** The confirm dialog's rule (backend owner rule «Exacto por defecto, se ajusta después»): the sale
  *  opens at the exact quoted total, no new automatic promotions; the cashier adjusts it in the POS. */
@@ -190,6 +198,7 @@ export function useConvertQuotationToSale() {
   const queryClient = useQueryClient()
   const router = useRouter()
   const authStore = useAuthStore()
+  const toast = useToast()
   const tenantId = computed(() => authStore.currentTenantId ?? '')
 
   const pending = ref(false)
@@ -274,7 +283,7 @@ export function useConvertQuotationToSale() {
       return false
     }
 
-    return await openConvertedSale(quotationId, response)
+    return await openConvertedSale(quotationId, response, body)
   }
 
   /**
@@ -303,12 +312,13 @@ export function useConvertQuotationToSale() {
       throw error
     }
     cancelApproval()
-    return await openConvertedSale(attempt.quotationId, response)
+    return await openConvertedSale(attempt.quotationId, response, body as ConvertQuotationToSalePayload)
   }
 
   async function openConvertedSale(
     quotationId: string,
     response: ConvertQuotationToSaleResponse,
+    body?: ConvertQuotationToSalePayload,
   ): Promise<boolean> {
     pending.value = true
     const detailKey = quotationQueryKeys.detail(tenantId.value, quotationId)
@@ -327,6 +337,9 @@ export function useConvertQuotationToSale() {
       await router.push(POS_SALES_PATH)
     } finally {
       pending.value = false
+    }
+    if (body?.honorExpiredPromotions === false) {
+      toast.add({ title: EXPIRED_PROMOTIONS_DROPPED_NOTICE, color: 'info', icon: 'i-lucide-badge-percent' })
     }
     return true
   }

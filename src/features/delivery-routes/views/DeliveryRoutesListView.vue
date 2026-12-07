@@ -180,17 +180,17 @@ const {
 // Fetched only with start:DeliveryRoute; listed only when the driver can start them (own route
 // with stops). Starting happens in the detail, behind the same confirmation as the manager's.
 const { data: driverDraftRoutes } = useDriverDraftRoutes(canStart)
-const startableDrafts = computed(() =>
-  driverDraftRoutes.value.filter((route) =>
-    canStartDeliveryRoute(route, {
-      canCreate: canCreate.value,
-      canUpdate: canUpdate.value,
-      canDelete: canDelete.value,
-      canStart: canStart.value,
-      currentUserId: currentUserId.value,
-    }),
-  ),
-)
+/** The start rule for one route; also tells the card to say «Iniciar ruta» (T7 / L11). */
+function canStartRoute(route: DeliveryRouteResponseDto): boolean {
+  return canStartDeliveryRoute(route, {
+    canCreate: canCreate.value,
+    canUpdate: canUpdate.value,
+    canDelete: canDelete.value,
+    canStart: canStart.value,
+    currentUserId: currentUserId.value,
+  })
+}
+const startableDrafts = computed(() => driverDraftRoutes.value.filter(canStartRoute))
 
 // Workload line under the driver header ("2 rutas · 7 paradas pendientes").
 const driverSummary = computed(() =>
@@ -422,7 +422,7 @@ function stopsSummary(route: DeliveryRouteResponseDto): string {
       <h2 id="driver-drafts-title" class="text-base font-semibold text-highlighted">{{ DELIVERY_ROUTE_COPY.list.driverDrafts }}</h2>
       <ul class="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
         <li v-for="route in startableDrafts" :key="route.id" class="flex">
-          <DriverRouteCard :route="route" @select="onSelectRoute" />
+          <DriverRouteCard :route="route" :can-start="canStartRoute(route)" @select="onSelectRoute" />
         </li>
       </ul>
     </section>
@@ -467,7 +467,7 @@ function stopsSummary(route: DeliveryRouteResponseDto): string {
       data-testid="driver-list-cards"
     >
       <li v-for="route in driverRoutes" :key="route.id" class="flex">
-        <DriverRouteCard :route="route" @select="onSelectRoute" />
+        <DriverRouteCard :route="route" :can-start="canStartRoute(route)" @select="onSelectRoute" />
       </li>
     </ul>
   </div>

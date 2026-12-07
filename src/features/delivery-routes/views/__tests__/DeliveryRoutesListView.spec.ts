@@ -162,7 +162,7 @@ const driverCardEmits: { select: string[] } = { select: [] }
 vi.mock('../../components/DriverRouteCard.vue', () => ({
   default: defineComponent({
     name: 'DriverRouteCard',
-    props: ['route'],
+    props: ['route', 'canStart'],
     emits: ['select'],
     setup(props, { emit }) {
       function fireSelect() {
@@ -173,7 +173,7 @@ vi.mock('../../components/DriverRouteCard.vue', () => ({
       return () =>
         h(
           'div',
-          { 'data-testid': 'driver-route-card-stub' },
+          { 'data-testid': 'driver-route-card-stub', 'data-can-start': String(props.canStart === true) },
           [
             h(
               'button',
@@ -1283,6 +1283,20 @@ describe('DeliveryRoutesListView — start:DeliveryRoute and driver cash (owner 
     expect(drafts.text()).toContain('Por iniciar')
     await drafts.get('[data-testid="driver-route-card-stub-select"]').trigger('click')
     expect(routerPushMock).toHaveBeenCalledWith('/pos/rutas-de-entrega/draft-1')
+  })
+
+  // T7 (L11): the card says «Iniciar ruta» only when canStartDeliveryRoute allows it.
+  it('tells each card whether the route can be started (own DRAFT with start; never an ACTIVE route)', async () => {
+    resetRoleFlags({ isDriver: { value: true }, canStart: { value: true } })
+    resetDriverState({ data: [makeRoute({ id: 'active-1', status: 'ACTIVE', driver: { id: 'd1', name: 'Yo', email: 'y@x' }, stops: ownDraft().stops })] })
+    draftRoutesMock.data.value = [ownDraft()]
+    const wrapper = mountView()
+    await flushPromises()
+    const drafts = wrapper.get('[data-testid="driver-list-drafts"]')
+    expect(drafts.get('[data-testid="driver-route-card-stub"]').attributes('data-can-start')).toBe('true')
+    const activeCard = wrapper.findAll('[data-testid="driver-route-card-stub"]')
+      .find((card) => card.find('[data-route-id="active-1"]').exists())!
+    expect(activeCard.attributes('data-can-start')).toBe('false')
   })
 
   it('a driver without start never asks for DRAFT routes nor lists them', async () => {

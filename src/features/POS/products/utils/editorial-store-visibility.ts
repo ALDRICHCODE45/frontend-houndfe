@@ -22,7 +22,7 @@ export interface EditorialStoreVisibility {
 }
 
 const SWITCH = '«Mostrar solo productos con ficha publicada»'
-const PLACE = 'Sistema › Catálogo online'
+const PLACE = 'Configuración › Tienda en línea'
 
 export function editorialStoreVisibility(
   settings: EditorialStoreSettings | null,

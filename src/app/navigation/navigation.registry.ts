@@ -159,7 +159,8 @@ export const navigationGroups: NavGroup[] = [
   // the canonical first-accessible destination contract.
   {
     id: 'rrhh',
-    label: 'RR.HH.',
+    // T7 / S5: same word as the role editor (was «RR.HH.»); id and routes unchanged.
+    label: 'Personal',
     icon: 'i-lucide-users-round',
     defaultOpen: true,
     children: [
@@ -238,7 +239,8 @@ export const navigationGroups: NavGroup[] = [
   },
   {
     id: 'sistema',
-    label: 'Sistema',
+    // T7 / S5: same word as the role editor (was «Sistema»); id and routes unchanged.
+    label: 'Configuración',
     icon: 'i-lucide-settings',
     defaultOpen: true,
     children: [
@@ -254,7 +256,7 @@ export const navigationGroups: NavGroup[] = [
       // at /system/catalog-settings.
       {
         id: 'sistema-catalog-settings',
-        label: 'Catálogo online',
+        label: 'Tienda en línea',
         icon: 'i-lucide-globe',
         to: '/system/catalog-settings',
         permission: ['read', 'TenantCatalogSettings'],

@@ -1,4 +1,4 @@
-import { computed } from 'vue'
+import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { saleApi } from '../api/sale.api'
 import { saleQueryKeys } from '@/core/shared/constants/query-keys'
@@ -26,8 +26,12 @@ const STALE_TIME_MS = 5 * 60_000 // 5 minutes (REQ-PT-003 — generous so the
  *   - Invalidation is owned by S5A dispatch (PAYMENT_METHOD_NOT_FOUND /
  *     INACTIVE_PAYMENT_METHOD) and admin mutations do NOT invalidate this
  *     key (REQ-PM-010 cross-check).
+ *
+ * `enabled` (T7 B2): the endpoint needs `read:Sale` server-side. A caller whose user may lack it
+ * (the delivery driver) passes `enabled: () => userCan('read', 'Sale')`, so no request is sent and
+ * `data` stays undefined (the caller falls back to the fixed tenders). Defaults to true.
  */
-export function useSalePaymentMethods() {
+export function useSalePaymentMethods(options: { enabled?: MaybeRefOrGetter<boolean> } = {}) {
   const tenantId = useSafeTenantId()
 
   const query = useQuery<ActivePaymentMethodProjection[]>({
@@ -35,7 +39,7 @@ export function useSalePaymentMethods() {
     queryFn: () => saleApi.getPaymentMethods(),
     staleTime: STALE_TIME_MS,
     refetchOnWindowFocus: false,
-    enabled: computed(() => tenantId.value !== ''),
+    enabled: computed(() => tenantId.value !== '' && toValue(options.enabled ?? true)),
   })
 
   return {

@@ -48,10 +48,10 @@ describe('useDashboard — palette derives from navigation registry', () => {
     const pageItems = dashboard.searchGroups.value.find((g) => g.id === 'pages')?.items ?? []
     const labels = pageItems.map((i) => i.label)
 
-    expect(labels).toContain('RR.HH. / Colaboradores')
-    expect(labels).toContain('RR.HH. / Documentos por vencer')
-    expect(labels).toContain('RR.HH. / Validaciones pendientes')
-    expect(labels).toContain('Sistema / Notificaciones')
+    expect(labels).toContain('Personal / Colaboradores')
+    expect(labels).toContain('Personal / Documentos por vencer')
+    expect(labels).toContain('Personal / Validaciones pendientes')
+    expect(labels).toContain('Configuración / Notificaciones')
   })
 
   it('surfaces the "Nuevo colaborador" action when the user can create Employees', async () => {
@@ -81,8 +81,8 @@ describe('useDashboard — palette derives from navigation registry', () => {
     const pageItems = dashboard.searchGroups.value.find((g) => g.id === 'pages')?.items ?? []
     const labels = pageItems.map((i) => i.label)
 
-    expect(labels).not.toContain('RR.HH. / Colaboradores')
-    expect(labels).toContain('Sistema / Notificaciones')
+    expect(labels).not.toContain('Personal / Colaboradores')
+    expect(labels).toContain('Configuración / Notificaciones')
 
     const actionItems = dashboard.searchGroups.value.find((g) => g.id === 'actions')?.items ?? []
     expect(actionItems.some((i) => i.id === 'new-employee')).toBe(false)
@@ -101,8 +101,8 @@ describe('useDashboard — palette derives from navigation registry', () => {
     const pageItems = dashboard.searchGroups.value.find((g) => g.id === 'pages')?.items ?? []
     const labels = pageItems.map((i) => i.label)
 
-    expect(labels).not.toContain('Sistema / Notificaciones')
-    expect(labels).toContain('RR.HH. / Colaboradores')
+    expect(labels).not.toContain('Configuración / Notificaciones')
+    expect(labels).toContain('Personal / Colaboradores')
   })
 
   it('keeps the existing POS and Admin palette labels', async () => {

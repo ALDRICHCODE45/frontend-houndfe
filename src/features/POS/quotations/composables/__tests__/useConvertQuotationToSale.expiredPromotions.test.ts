@@ -27,6 +27,8 @@ vi.mock('@/features/auth/stores/useAuthStore', () => ({
 vi.mock('../../api/quotation.api', () => ({
   quotationApi: { convertToSale: (...args: unknown[]) => convertToSale(...args) },
 }))
+const toastAdd = vi.fn()
+vi.mock('@nuxt/ui/composables/useToast', () => ({ useToast: () => ({ add: toastAdd }) }))
 
 import { useConvertQuotationToSale } from '../useConvertQuotationToSale'
 
@@ -70,6 +72,7 @@ beforeEach(() => {
   queryClientMock.invalidateQueries.mockReset().mockResolvedValue(undefined)
   routerPush.mockReset().mockResolvedValue(undefined)
   convertToSale.mockReset()
+  toastAdd.mockReset()
   localStorage.clear()
 })
 
@@ -111,6 +114,56 @@ describe('useConvertQuotationToSale — expired promotions (S2)', () => {
       expect(routerPush).toHaveBeenCalledWith('/pos/ventas/nueva')
     },
   )
+
+  // T7 (L11): after «Quitar las promociones vencidas» the user is told why the total went up.
+  it('dropping the expired promotions tells the user, once the sale is open', async () => {
+    convertToSale.mockRejectedValueOnce(expiredPromotions()).mockResolvedValueOnce(success())
+    const conversion = useConvertQuotationToSale()
+    await conversion.convert('q-1')
+    expect(toastAdd).not.toHaveBeenCalled()
+
+    expect(await conversion.resolveExpiredPromotions(false)).toBe(true)
+
+    expect(toastAdd).toHaveBeenCalledTimes(1)
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Se quitaron las promociones vencidas; la venta usa los precios de hoy.',
+    }))
+    expect(routerPush.mock.invocationCallOrder[0]!).toBeLessThan(toastAdd.mock.invocationCallOrder[0]!)
+  })
+
+  it('dropping them still tells the user when the manager had to approve first', async () => {
+    convertToSale
+      .mockRejectedValueOnce(expiredPromotions())
+      .mockRejectedValueOnce(approvalRequired())
+      .mockResolvedValueOnce(success())
+    const conversion = useConvertQuotationToSale()
+    await conversion.convert('q-1')
+    await conversion.resolveExpiredPromotions(false)
+    expect(toastAdd).not.toHaveBeenCalled()
+
+    await conversion.convertWithApproval({ honorExpiredPromotions: false, reason: 'Ok', approval: { approverUserId: 'mgr-1', pin: '1' } })
+
+    expect(toastAdd).toHaveBeenCalledTimes(1)
+  })
+
+  it('respecting the quoted price, or a plain conversion, shows no such notice', async () => {
+    convertToSale.mockRejectedValueOnce(expiredPromotions()).mockResolvedValueOnce(success()).mockResolvedValueOnce(success())
+    const conversion = useConvertQuotationToSale()
+    await conversion.convert('q-1')
+    expect(await conversion.resolveExpiredPromotions(true)).toBe(true)
+    expect(await conversion.convert('q-1')).toBe(true)
+    expect(toastAdd).not.toHaveBeenCalled()
+  })
+
+  it('a failed retry after dropping shows no notice', async () => {
+    convertToSale
+      .mockRejectedValueOnce(expiredPromotions())
+      .mockRejectedValueOnce(rejection(409, { error: 'IDEMPOTENCY_KEY_CONFLICT' }))
+    const conversion = useConvertQuotationToSale()
+    await conversion.convert('q-1')
+    expect(await conversion.resolveExpiredPromotions(false)).toBe(false)
+    expect(toastAdd).not.toHaveBeenCalled()
+  })
 
   it('cancel forgets the choice and sends nothing more', async () => {
     convertToSale.mockRejectedValueOnce(expiredPromotions())
