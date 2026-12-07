@@ -82,9 +82,13 @@ export function handleStartError(
   id: string,
   deps: StartMutationDeps,
 ): void {
+  // Handoff 59 §1 row 4: a 403 (not the caller's route, or a permission lost meanwhile) also
+  // resyncs the route; surfaceDeliveryRouteError says it in Spanish.
+  const status = (error as { response?: { status?: number } } | null)?.response?.status
   if (
     extractDeliveryRouteErrorCode(error) ===
-    'DELIVERY_ROUTE_STOP_SALE_ALREADY_ON_ACTIVE_ROUTE'
+    'DELIVERY_ROUTE_STOP_SALE_ALREADY_ON_ACTIVE_ROUTE' ||
+    status === 403
   ) {
     deps.invalidateDetail({ queryKey: deliveryRouteQueryKeys.detail(tenantId, id) })
     deps.invalidateList({ queryKey: deliveryRouteQueryKeys.listPrefix(tenantId) })

@@ -31,6 +31,7 @@ const role = {
   canUpdate: ref(true),
   canDelete: ref(true),
   canRead: ref(true),
+  canStart: ref(false),
 }
 vi.mock('../../composables/useDeliveryRouteRole', () => ({ useDeliveryRouteRole: () => role }))
 
@@ -76,6 +77,13 @@ const driver = {
   refetch: vi.fn(),
 }
 vi.mock('../../composables/useDriverActiveRoutes', () => ({ useDriverActiveRoutes: () => driver }))
+// ODD owner-decisions-permissions T4: the driver DRAFT routes and the driver cash panels are covered
+// by their own specs; here they stay out of the page-state assertions.
+vi.mock('../../composables/useDriverDraftRoutes', () => ({
+  useDriverDraftRoutes: () => ({ data: ref([]), isLoading: ref(false), isError: ref(false), refetch: vi.fn() }),
+}))
+vi.mock('../../components/DriverCashCard.vue', () => ({ default: { name: 'DriverCashCard', render: () => null } }))
+vi.mock('../../components/DriverCashCustodyPanel.vue', () => ({ default: { name: 'DriverCashCustodyPanel', render: () => null } }))
 
 const authMock = { userCan: vi.fn(() => true), currentTenantId: 'tenant-1' }
 vi.mock('@/features/auth/stores/useAuthStore', () => ({ useAuthStore: () => authMock }))

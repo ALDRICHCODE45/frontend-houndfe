@@ -85,6 +85,29 @@ export interface DeliveryRouteRowActionContext {
   canUpdate: boolean
   /** `delete:DeliveryRoute` — gates Delete (with canCreate). */
   canDelete: boolean
+  /**
+   * `start:DeliveryRoute` — «Iniciar mis rutas asignadas» (handoff 59 §1 row 3): starts only a route
+   * whose driver is `currentUserId`. Absent = not granted (fails closed).
+   */
+  canStart?: boolean
+  /** The signed-in user id; the own-route check of `canStart`. */
+  currentUserId?: string | null
+}
+
+/**
+ * canStartDeliveryRoute — «Iniciar ruta» (handoff 59 §1 rows 3-4). A DRAFT with at least one stop,
+ * and either `create` AND `update:DeliveryRoute` (any route) or `start:DeliveryRoute` on a route
+ * assigned to the signed-in user. `create` without `update` is not a manager here. The server
+ * decides; this only hides what it would refuse.
+ */
+export function canStartDeliveryRoute(
+  route: DeliveryRouteResponseDto,
+  ctx: DeliveryRouteRowActionContext,
+): boolean {
+  if (route.status !== 'DRAFT' || route.stops.length === 0) return false
+  if (ctx.canCreate && ctx.canUpdate) return true
+  const userId = ctx.currentUserId
+  return ctx.canStart === true && !!userId && route.driver?.id === userId
 }
 
 /**
@@ -93,7 +116,7 @@ export interface DeliveryRouteRowActionContext {
  * Every gate mirrors `DeliveryRouteDetailView` exactly (REQ-DRM-011/013); every one also needs
  * `canCreate` (handoff 48 §1, route management):
  *   - Edit:   DRAFT + canUpdate
- *   - Start:  DRAFT + at least one stop + canUpdate
+ *   - Start:  canStartDeliveryRoute (create+update, or start on the own route; no canCreate needed)
  *   - Cancel: DRAFT or ACTIVE + canUpdate
  *   - Delete: DRAFT + zero stops + canDelete
  * "Ver detalle" leads, destructive goes last, and the items that open a
@@ -107,17 +130,17 @@ export function deliveryRouteRowActions(
   const isDraft = row.status === 'DRAFT'
   const { actions } = DELIVERY_ROUTE_COPY
   const items: RowAction[] = []
-  if (!ctx.canCreate) return items
-  if (ctx.canUpdate && isDraft) {
+  const manages = ctx.canCreate
+  if (manages && ctx.canUpdate && isDraft) {
     items.push({ key: 'edit', label: actions.edit, icon: 'i-lucide-pencil' })
-    if (row.stops.length > 0) {
-      items.push({ key: 'start', label: `${actions.start}…`, icon: 'i-lucide-play' })
-    }
   }
-  if (ctx.canUpdate && (isDraft || row.status === 'ACTIVE')) {
+  if (canStartDeliveryRoute(row, ctx)) {
+    items.push({ key: 'start', label: `${actions.start}…`, icon: 'i-lucide-play' })
+  }
+  if (manages && ctx.canUpdate && (isDraft || row.status === 'ACTIVE')) {
     items.push({ key: 'cancel', label: `${actions.cancel}…`, icon: 'i-lucide-ban' })
   }
-  if (ctx.canDelete && isDraft && row.stops.length === 0) {
+  if (manages && ctx.canDelete && isDraft && row.stops.length === 0) {
     items.push({ key: 'delete', label: `${actions.delete}…`, icon: 'i-lucide-trash-2', destructive: true })
   }
   if (items.length === 0) return []

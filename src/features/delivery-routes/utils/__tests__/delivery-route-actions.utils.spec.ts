@@ -15,6 +15,7 @@ import { describe, it, expect } from 'vitest'
 import {
   assertReorderCoversStops,
   buildStopProgress,
+  canStartDeliveryRoute,
   deliveryRouteRowActions,
   deliveryRouteRowLabel,
 } from '../delivery-route-actions.utils'
@@ -234,5 +235,55 @@ describe('deliveryRouteRowActions — route management needs create:DeliveryRout
     expect(keys(makeRoute({ stops: [makeStop('s1')] }))).toEqual([])
     expect(keys(makeRoute())).toEqual([])
     expect(keys(makeRoute({ status: 'ACTIVE', stops: [makeStop('s1')] }))).toEqual([])
+  })
+})
+
+// ODD owner-decisions-permissions T4 (handoff 59 §1 rows 3-4): «Iniciar ruta» shows when
+// (create AND update:DeliveryRoute) on any route, OR start:DeliveryRoute on the caller's own route.
+describe('canStartDeliveryRoute (59 rows 3-4)', () => {
+  const own = makeRoute({ driver: { id: 'me', name: 'Yo', email: 'y@x' }, stops: [makeStop('s1')] })
+  const foreign = makeRoute({ driver: { id: 'other', name: 'Otro', email: 'o@x' }, stops: [makeStop('s1')] })
+  const none = { canCreate: false, canUpdate: false, canDelete: false, canStart: false, currentUserId: 'me' }
+  const menuKeys = (row: DeliveryRouteResponseDto, ctx: typeof none) =>
+    deliveryRouteRowActions(row, ctx).map((action) => action.key)
+
+  it('1) create AND update: any route, own or not', () => {
+    const ctx = { ...none, canCreate: true, canUpdate: true }
+    expect(canStartDeliveryRoute(own, ctx)).toBe(true)
+    expect(canStartDeliveryRoute(foreign, ctx)).toBe(true)
+  })
+
+  it('2) start on a route assigned to the caller', () => {
+    expect(canStartDeliveryRoute(own, { ...none, canStart: true })).toBe(true)
+  })
+
+  it('3) start on a route assigned to someone else (or to nobody) stays hidden', () => {
+    expect(canStartDeliveryRoute(foreign, { ...none, canStart: true })).toBe(false)
+    expect(canStartDeliveryRoute(makeRoute({ stops: [makeStop('s1')] }), { ...none, canStart: true })).toBe(false)
+    expect(canStartDeliveryRoute(own, { ...none, canStart: true, currentUserId: null as unknown as string })).toBe(false)
+  })
+
+  it('4) without start and without create+update stays hidden (create alone or update alone is not enough)', () => {
+    expect(canStartDeliveryRoute(own, none)).toBe(false)
+    expect(canStartDeliveryRoute(own, { ...none, canCreate: true })).toBe(false)
+    expect(canStartDeliveryRoute(own, { ...none, canUpdate: true })).toBe(false)
+    expect(canStartDeliveryRoute(foreign, { ...none, canCreate: true, canStart: true })).toBe(false)
+  })
+
+  it('only a DRAFT with at least one stop can start', () => {
+    const ctx = { ...none, canCreate: true, canUpdate: true, canStart: true }
+    expect(canStartDeliveryRoute({ ...own, stops: [] }, ctx)).toBe(false)
+    expect(canStartDeliveryRoute({ ...own, status: 'ACTIVE' }, ctx)).toBe(false)
+  })
+
+  it('the row menu offers «Iniciar» to create-without-update only on the own route with start', () => {
+    const ctx = { ...none, canCreate: true, canStart: true }
+    expect(menuKeys(own, ctx)).toEqual(['view', 'start'])
+    expect(menuKeys(foreign, ctx)).toEqual([])
+  })
+
+  it('a start-only driver gets «Iniciar» on the own route but nothing else', () => {
+    expect(menuKeys(own, { ...none, canStart: true })).toEqual(['view', 'start'])
+    expect(menuKeys(foreign, { ...none, canStart: true })).toEqual([])
   })
 })

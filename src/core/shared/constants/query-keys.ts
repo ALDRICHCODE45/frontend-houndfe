@@ -319,6 +319,19 @@ export const deliveryRouteQueryKeys = {
   detail: (tenantId: string, id: string) => ['delivery-routes', tenantId, 'detail', id] as const,
 }
 
+// ─── Driver cash custody (ODD owner-decisions-permissions T4, handoff 63) ────────────
+//
+// Every slot is scoped by tenant AND user: a same-tenant user switch never reads another
+// principal's cash figures. `all(tenantId)` is the invalidation prefix after a handover or a
+// receipt (my balance, the pending handovers and the custody list all move together).
+export const driverCashQueryKeys = {
+  all: (tenantId: string) => ['driver-cash', tenantId] as const,
+  mine: (tenantId: string, userId: string) => ['driver-cash', tenantId, 'me', userId] as const,
+  handovers: (tenantId: string, userId: string, status: 'PENDING' | 'RECEIVED') =>
+    ['driver-cash', tenantId, 'handovers', userId, status] as const,
+  custody: (tenantId: string, userId: string) => ['driver-cash', tenantId, 'custody', userId] as const,
+}
+
 // ─── Analytics module query keys (ODD branch-sales-summary A1) ───────────────
 //
 // Tenant-scoped. `salesSummaryPrefix` is the stable invalidation prefix that

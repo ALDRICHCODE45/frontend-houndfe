@@ -44,6 +44,10 @@ import { normalizeApiError } from '@/core/shared/utils/error.utils'
 import { useDeliveryRouteRole } from '../composables/useDeliveryRouteRole'
 import { useDeliveryRoutesTable } from '../composables/useDeliveryRoutesTable'
 import { useDriverActiveRoutes } from '../composables/useDriverActiveRoutes'
+import { useDriverDraftRoutes } from '../composables/useDriverDraftRoutes'
+import { useAuthStore } from '@/features/auth/stores/useAuthStore'
+import DriverCashCard from '../components/DriverCashCard.vue'
+import DriverCashCustodyPanel from '../components/DriverCashCustodyPanel.vue'
 import { useCreateDeliveryRoute } from '../composables/useCreateDeliveryRoute'
 import { useStartDeliveryRoute } from '../composables/useStartDeliveryRoute'
 import { useCancelDeliveryRoute } from '../composables/useCancelDeliveryRoute'
@@ -56,6 +60,7 @@ import { summarizeDriverRoutes } from '../utils/delivery-route-driver.utils'
 import { extractSaleConflictIds } from '../interfaces/errors'
 import {
   buildStopProgress,
+  canStartDeliveryRoute,
   deliveryRouteRowActions,
   deliveryRouteRowLabel,
 } from '../utils/delivery-route-actions.utils'
@@ -80,7 +85,9 @@ import {
 
 // ─── Role discriminator (manager vs driver, design §6.4 / §9.3) ──────────────
 // Destructured at top level so the template auto-unwraps the refs.
-const { isManager, isDriver, canCreate, canUpdate, canDelete } = useDeliveryRouteRole()
+const { isManager, isDriver, canCreate, canUpdate, canDelete, canStart } = useDeliveryRouteRole()
+const authStore = useAuthStore()
+const currentUserId = computed(() => authStore.user?.id ?? null)
 
 // ─── Router (driver branch navigates to the detail view, manager stays in-place) ─
 const router = useRouter()
@@ -168,6 +175,22 @@ const {
   error: driverError,
   refetch: driverRefetch,
 } = useDriverActiveRoutes()
+
+// ─── Driver DRAFT routes «Por iniciar» (handoff 59 §1 row 3) ──────────────────
+// Fetched only with start:DeliveryRoute; listed only when the driver can start them (own route
+// with stops). Starting happens in the detail, behind the same confirmation as the manager's.
+const { data: driverDraftRoutes } = useDriverDraftRoutes(canStart)
+const startableDrafts = computed(() =>
+  driverDraftRoutes.value.filter((route) =>
+    canStartDeliveryRoute(route, {
+      canCreate: canCreate.value,
+      canUpdate: canUpdate.value,
+      canDelete: canDelete.value,
+      canStart: canStart.value,
+      currentUserId: currentUserId.value,
+    }),
+  ),
+)
 
 // Workload line under the driver header ("2 rutas · 7 paradas pendientes").
 const driverSummary = computed(() =>
@@ -312,7 +335,14 @@ const { rowProps } = useClickableRow<DeliveryRouteResponseDto>(openRow, { focusa
 
 /** Per-row menu — the pure gate lives in `deliveryRouteRowActions`. */
 function actionsFor(row: DeliveryRouteResponseDto) {
-  return deliveryRouteRowActions(row, { canCreate: canCreate.value, canUpdate: canUpdate.value, canDelete: canDelete.value })
+  return deliveryRouteRowActions(row, {
+    canCreate: canCreate.value,
+    canUpdate: canUpdate.value,
+    canDelete: canDelete.value,
+    // Handoff 59 §1 rows 3-4: start:DeliveryRoute starts only the caller's own route.
+    canStart: canStart.value,
+    currentUserId: currentUserId.value,
+  })
 }
 
 function runAction(key: string, row: DeliveryRouteResponseDto): void {
@@ -383,6 +413,19 @@ function stopsSummary(route: DeliveryRouteResponseDto): string {
         {{ driverSummary }}
       </p>
     </header>
+
+    <!-- Handoff 63: «Efectivo en tus manos» (create:DriverCashHandover; the card gates itself). -->
+    <DriverCashCard />
+
+    <!-- Handoff 59 §1 row 3: own DRAFT routes the driver may start (start:DeliveryRoute). -->
+    <section v-if="startableDrafts.length > 0" class="flex flex-col gap-3" data-testid="driver-list-drafts" aria-labelledby="driver-drafts-title">
+      <h2 id="driver-drafts-title" class="text-base font-semibold text-highlighted">{{ DELIVERY_ROUTE_COPY.list.driverDrafts }}</h2>
+      <ul class="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+        <li v-for="route in startableDrafts" :key="route.id" class="flex">
+          <DriverRouteCard :route="route" @select="onSelectRoute" />
+        </li>
+      </ul>
+    </section>
 
     <!-- Loading skeleton (design §11): card-shaped blocks. -->
     <div
@@ -472,6 +515,13 @@ function stopsSummary(route: DeliveryRouteResponseDto): string {
     <header class="hf-page-header">
       <h1 id="delivery-routes-title" class="hf-page-title">{{ DELIVERY_ROUTE_COPY.list.title }}</h1>
     </header>
+
+    <!-- Handoff 63 / owner L3: who holds route cash (read:DriverCashCustody) and the user's own cash
+         when something is pending (create:DriverCashHandover). Each panel gates itself. -->
+    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2 empty:hidden">
+      <DriverCashCustodyPanel />
+      <DriverCashCard hide-when-empty />
+    </div>
 
     <UCard
       :ui="{ body: 'p-0 sm:p-0' }"

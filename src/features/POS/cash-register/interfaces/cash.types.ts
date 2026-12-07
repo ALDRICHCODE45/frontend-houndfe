@@ -37,9 +37,11 @@ export type CashMovementKind =
   | 'SALE_PAYMENT'
   | 'SALE_CHANGE'
   | 'REFUND_SETTLEMENT'
+  // Handoff 63 §3.5: a driver's handover received into this till, for what the cashier counted.
+  | 'DRIVER_HANDOVER'
 
 /** Origin of a ledger movement. */
-type CashMovementSourceType = 'MANUAL' | 'PAYMENT' | 'SALE' | 'REFUND'
+type CashMovementSourceType = 'MANUAL' | 'PAYMENT' | 'SALE' | 'REFUND' | 'DRIVER_HANDOVER'
 
 /** Count revisions: the cashier declaration and the verifier recount. */
 type CashCountKind = 'DECLARATION' | 'VERIFICATION'
@@ -427,6 +429,12 @@ export interface CashSessionDetail {
   channelSnapshot: CashChannelSnapshotLine[] | null
   /** Identity-only, present only for the owner's frozen blind window. */
   requiredChannels?: CashChannelIdentity[]
+  /**
+   * Handoff 63 §6: cash still in the hands of ALL the branch's drivers (IN_HANDS, shortfalls
+   * included), in cents. Informative only — never blocks a close. `null` = unknown (the server
+   * could not compute it): show nothing. Absent on older servers.
+   */
+  pendingDriverCashCents?: number | null
 }
 
 // ─── Received handovers (handoff 53, CAJA-14) ───────────────────────────────────

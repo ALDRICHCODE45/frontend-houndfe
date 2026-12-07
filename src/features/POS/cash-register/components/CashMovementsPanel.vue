@@ -92,6 +92,7 @@ const MOVEMENT_LABELS: Record<CashMovementKind, string> = {
   SALE_PAYMENT: 'Cobro de venta',
   SALE_CHANGE: 'Cambio de venta',
   REFUND_SETTLEMENT: 'Liquidación de reembolso',
+  DRIVER_HANDOVER: 'Efectivo de repartidor',
 }
 
 const right = { class: { th: 'text-right', td: 'text-right' } }

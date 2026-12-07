@@ -130,3 +130,26 @@ describe('useDeliveryRouteRole — manager/driver discriminator (design.md §6.4
     expect(isDriver.value).toBe(true)
   })
 })
+
+// ODD owner-decisions-permissions T4 (handoff 59 §1 row 3): start:DeliveryRoute is exposed but
+// never promotes to manager.
+describe('useDeliveryRouteRole — start:DeliveryRoute', () => {
+  it('exposes canStart from start:DeliveryRoute and keeps the holder a driver', () => {
+    authMock.userCan.mockImplementation(
+      (action: string, subject: string) =>
+        (action === 'read' || action === 'start') && subject === 'DeliveryRoute',
+    )
+    const { canStart, isManager, isDriver } = useDeliveryRouteRole()
+    expect(canStart.value).toBe(true)
+    expect(isManager.value).toBe(false)
+    expect(isDriver.value).toBe(true)
+  })
+
+  it('canStart is false without the code, even with create and update', () => {
+    authMock.userCan.mockImplementation(
+      (action: string, subject: string) =>
+        (action === 'create' || action === 'update') && subject === 'DeliveryRoute',
+    )
+    expect(useDeliveryRouteRole().canStart.value).toBe(false)
+  })
+})

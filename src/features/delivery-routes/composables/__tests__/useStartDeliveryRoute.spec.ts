@@ -207,3 +207,16 @@ describe('no auto-retry invariant (QueryClient boundary)', () => {
     expect(deliveryRoutesApi.start).toHaveBeenCalledTimes(1)
   })
 })
+
+// ODD owner-decisions-permissions T4 (handoff 59 §1 row 4): a 403 on start (a route that is not
+// the caller's, or a lost permission) says so in Spanish and resyncs the route.
+describe('handleStartError — 403 (59 row 4)', () => {
+  it('toasts the forbidden copy and refreshes the detail and the lists', async () => {
+    const { DELIVERY_ROUTE_FORBIDDEN_MESSAGE } = await import('../../interfaces/errors')
+    const deps = makeDeps()
+    handleStartError({ response: { status: 403, data: { message: 'Forbidden resource' } } }, 'tenant-1', 'r-1', deps)
+    expect(deps.addToast).toHaveBeenCalledWith({ title: DELIVERY_ROUTE_FORBIDDEN_MESSAGE, color: 'error' })
+    expect(deps.invalidateDetail).toHaveBeenCalledWith({ queryKey: deliveryRouteQueryKeys.detail('tenant-1', 'r-1') })
+    expect(deps.invalidateList).toHaveBeenCalledWith({ queryKey: deliveryRouteQueryKeys.listPrefix('tenant-1') })
+  })
+})

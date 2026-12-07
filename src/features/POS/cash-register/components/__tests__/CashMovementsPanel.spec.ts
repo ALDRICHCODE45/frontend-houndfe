@@ -289,6 +289,20 @@ describe('CashMovementsPanel · readable history', () => {
     expect(wrapper.get('tbody tr').text()).toContain('-$45.50')
     expect(wrapper.text()).not.toMatch(/\bm-9\b|\bsrc-1\b/)
   })
+
+  // ODD owner-decisions-permissions T4 (handoff 63 §3.5/§6): a driver handover received into the till.
+  it('names a received driver handover in Spanish, never the raw kind', () => {
+    const wrapper = mountWithUApp(CashMovementsPanel, {
+      props: {
+        detail: makeDetail({
+          movements: [{ ...ONE_MOVEMENT, id: 'm-7', kind: 'DRIVER_HANDOVER', sourceType: 'DRIVER_HANDOVER', reason: null, deltaCents: 34500 }],
+        }),
+        currentUserId: 'cashier-1',
+      },
+    })
+    expect(wrapper.get('[data-testid="cash-movement-m-7"]').text()).toBe('Efectivo de repartidor')
+    expect(wrapper.text()).not.toContain('DRIVER_HANDOVER')
+  })
 })
 
 describe('CashMovementsPanel · four states (S10)', () => {

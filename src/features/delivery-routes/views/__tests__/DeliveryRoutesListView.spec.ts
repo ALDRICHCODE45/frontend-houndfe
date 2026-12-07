@@ -31,6 +31,7 @@ const roleMock = {
   canDelete: ref(false),
   canUpdate: ref(false),
   canRead: ref(true),
+  canStart: ref(false),
 }
 
 vi.mock('../../composables/useDeliveryRouteRole', () => ({
@@ -80,6 +81,32 @@ const driverRoutesMock = {
 
 vi.mock('../../composables/useDriverActiveRoutes', () => ({
   useDriverActiveRoutes: () => driverRoutesMock,
+}))
+
+// ODD owner-decisions-permissions T4: the driver's DRAFT routes (start:DeliveryRoute) and the driver
+// cash panels. The panels gate themselves by permission (their own specs); here only the wiring.
+const draftRoutesMock = { data: ref<unknown[]>([]), enabledArg: null as unknown }
+vi.mock('../../composables/useDriverDraftRoutes', () => ({
+  useDriverDraftRoutes: (enabled: { value: boolean }) => {
+    draftRoutesMock.enabledArg = enabled
+    return { data: draftRoutesMock.data, isLoading: ref(false), isError: ref(false), refetch: vi.fn() }
+  },
+}))
+vi.mock('../../components/DriverCashCard.vue', () => ({
+  default: defineComponent({
+    name: 'DriverCashCard',
+    props: { hideWhenEmpty: { type: Boolean, default: false } },
+    setup(props) {
+      return () => h('div', { 'data-testid': 'driver-cash-card-stub', 'data-hide-when-empty': String(props.hideWhenEmpty) })
+    },
+  }),
+}))
+vi.mock('../../components/DriverCashCustodyPanel.vue', () => ({
+  default: defineComponent({ name: 'DriverCashCustodyPanel', setup: () => () => h('div', { 'data-testid': 'driver-cash-custody-stub' }) }),
+}))
+const listAuthUser = vi.hoisted(() => ({ id: 'd1' }))
+vi.mock('@/features/auth/stores/useAuthStore', () => ({
+  useAuthStore: () => ({ currentTenantId: 'tenant-1', user: listAuthUser, userCan: () => false }),
 }))
 
 // ─── Stub the create/update mutation composables so emitting from the
@@ -483,10 +510,11 @@ function mountView() {
 }
 
 type RoleFlagOverrides = Partial<
-  Record<'isManager' | 'isDriver' | 'canCreate' | 'canDelete' | 'canUpdate' | 'canRead', { value: boolean }>
+  Record<'isManager' | 'isDriver' | 'canCreate' | 'canDelete' | 'canUpdate' | 'canRead' | 'canStart', { value: boolean }>
 >
 
 function resetRoleFlags(overrides: RoleFlagOverrides = {}) {
+  roleMock.canStart.value = overrides.canStart?.value ?? false
   roleMock.isManager.value = overrides.isManager?.value ?? false
   roleMock.isDriver.value = overrides.isDriver?.value ?? false
   // isManager = canCreate || canDelete; the manager fixtures are route managers (create:DeliveryRoute)
@@ -548,6 +576,8 @@ beforeEach(() => {
   resetConfirmModalState()
   resetRoleFlags({ isManager: { value: true }, canCreate: { value: true } })
   resetTableState()
+  draftRoutesMock.data.value = []
+  draftRoutesMock.enabledArg = null
 })
 
 describe('DeliveryRoutesListView — manager branch (design.md §6.4, §11, REQ-DRM-014)', () => {
@@ -1233,3 +1263,69 @@ describe('DeliveryRoutesListView — manager branch (design.md §6.4, §11, REQ-
         expect(wrapper.find('[data-testid="slideover-stub"]').exists()).toBe(false)
       })
     })
+
+// ODD owner-decisions-permissions T4 (handoff 59 §1 row 3, handoff 63).
+describe('DeliveryRoutesListView — start:DeliveryRoute and driver cash (owner decisions T4)', () => {
+  const ownDraft = () => makeRoute({
+    id: 'draft-1',
+    driver: { id: 'd1', name: 'Yo', email: 'y@x' },
+    stops: [{ id: 's1', saleId: 'sale-1', saleFolio: 'F-1', sortOrder: 0, status: 'PENDING', checkedInAt: null, completedAt: null, customer: null, shippingAddress: null }],
+  })
+
+  it('a driver with start lists the own DRAFT routes «Por iniciar»; a tap opens the route', async () => {
+    resetRoleFlags({ isDriver: { value: true }, canStart: { value: true } })
+    resetDriverState()
+    draftRoutesMock.data.value = [ownDraft()]
+    const wrapper = mountView()
+    await flushPromises()
+    expect((draftRoutesMock.enabledArg as { value: boolean }).value).toBe(true)
+    const drafts = wrapper.get('[data-testid="driver-list-drafts"]')
+    expect(drafts.text()).toContain('Por iniciar')
+    await drafts.get('[data-testid="driver-route-card-stub-select"]').trigger('click')
+    expect(routerPushMock).toHaveBeenCalledWith('/pos/rutas-de-entrega/draft-1')
+  })
+
+  it('a driver without start never asks for DRAFT routes nor lists them', async () => {
+    resetRoleFlags({ isDriver: { value: true } })
+    resetDriverState()
+    draftRoutesMock.data.value = [ownDraft()]
+    const wrapper = mountView()
+    await flushPromises()
+    expect((draftRoutesMock.enabledArg as { value: boolean }).value).toBe(false)
+    expect(wrapper.find('[data-testid="driver-list-drafts"]').exists()).toBe(false)
+  })
+
+  it('lists only DRAFT routes the driver can start (own, with stops)', async () => {
+    resetRoleFlags({ isDriver: { value: true }, canStart: { value: true } })
+    resetDriverState()
+    draftRoutesMock.data.value = [makeRoute({ id: 'foreign', driver: { id: 'other', name: 'Otro', email: 'o@x' }, stops: ownDraft().stops }), makeRoute({ id: 'empty', driver: { id: 'd1', name: 'Yo', email: 'y@x' } })]
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="driver-list-drafts"]').exists()).toBe(false)
+  })
+
+  it('the driver branch shows «Efectivo en tus manos»', async () => {
+    resetRoleFlags({ isDriver: { value: true } })
+    resetDriverState()
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="driver-cash-card-stub"]').attributes('data-hide-when-empty')).toBe('false')
+    expect(wrapper.find('[data-testid="driver-cash-custody-stub"]').exists()).toBe(false)
+  })
+
+  it('the manager area shows the custody list and the own cash card only when something is pending', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="driver-cash-custody-stub"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="driver-cash-card-stub"]').attributes('data-hide-when-empty')).toBe('true')
+  })
+
+  it('the row menu offers «Iniciar» to create-without-update only on the own route with start', async () => {
+    resetRoleFlags({ isManager: { value: true }, canCreate: { value: true }, canUpdate: { value: false }, canStart: { value: true } })
+    resetTableState({ data: [ownDraft()], totalCount: 1 })
+    const wrapper = mountView()
+    await flushPromises()
+    const labels = wrapper.findAll('[data-testid="row-action-item"]').map((item) => item.text())
+    expect(labels).toContain(`${DELIVERY_ROUTE_COPY.actions.start}…`)
+  })
+})
