@@ -25,6 +25,7 @@ import {
   captureResetTokenFromRoute,
 } from '@/features/auth/password/utils/resetToken'
 import { canReadEditorial } from '@/features/POS/products/authorization/editorial-access'
+import { canAssignBarcodes } from '@/features/POS/products/authorization/barcode-assign-access'
 import { ORDERS_PATH, ORDERS_ROUTE_NAME } from '@/features/shipping/orders/constants'
 
 type RoutePermission = [AppAction, AppSubject]
@@ -211,6 +212,18 @@ const router = createRouter({
       meta: {
         layout: 'dashboard',
         permission: ['create', 'Product'] as RoutePermission,
+      },
+    },
+    // ODD barcode-assignment T3 (S3, S4): «Cargar códigos de barras». read:Product AND
+    // (update:ProductBarcode OR update:Product): the tuple covers read, `barcodeAssign` the rest.
+    {
+      path: '/pos/products/barcodes',
+      name: 'pos-product-barcodes',
+      component: () => import('@/features/POS/products/views/ProductBarcodeQueueView.vue'),
+      meta: {
+        layout: 'dashboard',
+        permission: ['read', 'Product'] as RoutePermission,
+        barcodeAssign: true,
       },
     },
     {
@@ -852,6 +865,11 @@ router.beforeEach(async (to) => {
     (!authStore.isAuthenticated || authStore.authPhase !== 'authenticated' ||
       !authStore.user?.id || (!authStore.currentTenant?.id && authStore.isSuperAdmin !== true) || !authStore.permissionsLoaded ||
       !canReadEditorial(authStore.permissionCodes, authStore.isSuperAdmin))) {
+    return '/403'
+  }
+
+  // ODD barcode-assignment S4: the assign gate is an AND of permissions, never a role.
+  if (to.meta.barcodeAssign === true && !canAssignBarcodes((action, subject) => authStore.userCan(action, subject))) {
     return '/403'
   }
 

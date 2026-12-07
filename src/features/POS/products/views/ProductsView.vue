@@ -12,6 +12,7 @@ import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import { translateServerMessage, type DomainApiError } from '@/core/shared/utils/error.utils'
 import { productApi } from '../api/product.api'
+import { canAssignBarcodes } from '../authorization/barcode-assign-access'
 import ProductList from '../components/ProductList.vue'
 import ProductUpsertSlideover from '../components/ProductUpsertSlideover.vue'
 import { productStockError } from '../utils/productStockErrors'
@@ -202,6 +203,8 @@ const canReadProduct = computed(() => authStore.userCan('read', 'Product'))
 const canCreateProduct = computed(() => authStore.userCan('create', 'Product'))
 const canUpdateProduct = computed(() => authStore.userCan('update', 'Product'))
 const canDeleteProduct = computed(() => authStore.userCan('delete', 'Product'))
+// ODD barcode-assignment T3 (S4): read:Product AND (update:ProductBarcode OR update:Product).
+const canLoadBarcodes = computed(() => canAssignBarcodes((action, subject) => authStore.userCan(action, subject)))
 
 // ── Reset pagination + clear selection when filterType changes ────────
 //
@@ -747,7 +750,20 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
       @confirm="handleConfirm"
     />
 
-    <header class="hf-page-header"><h1 class="hf-page-title">Productos</h1></header>
+    <header class="hf-page-header">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h1 class="hf-page-title">Productos</h1>
+        <UButton
+          v-if="canLoadBarcodes"
+          to="/pos/products/barcodes"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-scan-barcode"
+          label="Cargar códigos de barras"
+          data-testid="product-barcodes-entry"
+        />
+      </div>
+    </header>
 
     <UCard
       :ui="{ body: 'p-0 sm:p-0' }"

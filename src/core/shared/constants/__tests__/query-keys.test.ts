@@ -10,7 +10,7 @@ import {
   adminPaymentDetailQueryKeys,
 } from '../query-keys'
 import { deliveryRouteQueryKeys, driverCashQueryKeys } from '../query-keys'
-import { analyticsQueryKeys } from '../query-keys'
+import { analyticsQueryKeys, productQueryKeys } from '../query-keys'
 import type { BranchSalesTimeseriesQuery } from '@/features/analytics/interfaces/branch-sales-timeseries.types'
 
 describe('promotionQueryKeys', () => {
@@ -1038,5 +1038,18 @@ describe('driverCashQueryKeys (handoff 63)', () => {
       driverCashQueryKeys.handovers('t-1', 'u-1', 'RECEIVED'),
     )
     expect(driverCashQueryKeys.custody('t-1', 'u-1')).not.toEqual(driverCashQueryKeys.mine('t-1', 'u-1'))
+  })
+})
+
+// ODD barcode-assignment T3: the quick load queue sits under the tenant's products prefix,
+// so invalidating products also refreshes it, and each filter set has its own slot.
+describe('productQueryKeys.barcodeQueue (ODD barcode-assignment T3)', () => {
+  it('is tenant-scoped under the products prefix with its filters', () => {
+    expect(productQueryKeys.barcodeQueue('t1', { search: 'arena', categoryId: null })).toEqual([
+      'products',
+      't1',
+      'barcode-queue',
+      { search: 'arena', categoryId: null },
+    ])
   })
 })

@@ -27,6 +27,9 @@ export const productQueryKeys = {
     ['products', tenantId, 'images', productId] as const,
   variantPrices: (tenantId: string, productId: string, variantId: string) =>
     ['products', tenantId, 'variant-prices', productId, variantId] as const,
+  // ODD barcode-assignment T3 (handoff 65 §7): lines without a barcode, per filter set.
+  barcodeQueue: (tenantId: string, filters: { search: string; categoryId: string | null }) =>
+    ['products', tenantId, 'barcode-queue', filters] as const,
 }
 
 /**
