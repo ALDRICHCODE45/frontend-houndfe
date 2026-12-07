@@ -120,6 +120,7 @@ const SUBJECT_LABELS: Record<string, string> = {
   ProcurementOrderCancellation: 'Cancelación de órdenes de compra',
   ProductEditorialDraft: 'Fichas de la tienda en línea',
   ProductCost: 'Costos de productos',
+  ProductBarcode: 'Códigos de barras',
   Quotation: 'Cotizaciones',
   SaleRefund: 'Reembolsos de ventas',
 }
@@ -182,7 +183,7 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
   { id: 'refunds', label: 'Reembolsos', area: 'sales', subjects: ['SaleRefund'] },
   { id: 'backorders', label: 'Pedidos por reposición', area: 'sales', subjects: ['Backorder'] },
 
-  { id: 'products', label: 'Productos', area: 'catalog', subjects: ['Product', 'ProductCost'] },
+  { id: 'products', label: 'Productos', area: 'catalog', subjects: ['Product', 'ProductBarcode', 'ProductCost'] },
   {
     id: 'inventory',
     label: 'Inventario',
@@ -1292,6 +1293,14 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
     publish: {
       label: 'Publicar fichas en la tienda en línea',
       description: 'Publicar el borrador de la ficha para que lo vean los clientes.',
+    },
+  },
+
+  // ODD barcode-assignment (handoff 65 §1): only the barcode, never the rest of the product.
+  ProductBarcode: {
+    update: {
+      label: 'Asignar códigos de barras',
+      description: 'Asignar o cambiar el código de barras de un producto sin editar el resto del producto.',
     },
   },
 

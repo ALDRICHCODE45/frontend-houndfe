@@ -53,6 +53,12 @@ vi.mock('../../api/sale.api', async (importOriginal) => {
   return { ...actual, saleApi: { ...actual.saleApi, getProductDetail: (id: string) => getProductDetail(id) } }
 })
 
+// barcode-assignment T2: «No encontramos ese código» checks the assign permission. This spec pins
+// the scan without it (the notice alone); the assign flow lives in ProductSearchPanel.assignBarcode.
+vi.mock('@/features/auth/stores/useAuthStore', () => ({
+  useAuthStore: () => ({ userCan: () => false }),
+}))
+
 const globalStubs = {
   ProductSearchResults: {
     name: 'ProductSearchResults',

@@ -6,6 +6,7 @@ import CatalogFilterBar from './catalog/CatalogFilterBar.vue'
 import { productCountLabel as countLabel } from './catalog/catalogFilters'
 import VariantPickerModal from './VariantPickerModal.vue'
 import ProductDetailModal from './ProductDetailModal.vue'
+import BarcodeAssignAction from './BarcodeAssignAction.vue'
 import { useProductSearch } from '../composables/useProductSearch'
 import { usePosCodeScan, type PosCodeMatch } from '../composables/usePosCodeScan'
 import { saleApi } from '../api/sale.api'
@@ -129,6 +130,14 @@ function handleItemSelect(item: PosCatalogItem) {
 // Only an exact product match adds; a name search never adds the first card.
 
 const scanNotice = ref<string | null>(null)
+// barcode-assignment T2 (S2): the code of the last «No encontramos ese código», offered to
+// «Asignar a un producto» (shown only with the assign permission). Cleared with the notice.
+const notFoundCode = ref<string | null>(null)
+
+function setScanNotice(message: string | null, code: string | null = null) {
+  scanNotice.value = message
+  notFoundCode.value = code
+}
 
 function imageOf(productId: string, variantId: string | null): string | null {
   const card = items.value.find((i) => i.id === productId)
@@ -152,7 +161,7 @@ async function openVariantPickerFor(productId: string) {
     try {
       product = await saleApi.getProductDetail(productId)
     } catch {
-      scanNotice.value = 'No se pudo abrir el producto para elegir la variante.'
+      setScanNotice('No se pudo abrir el producto para elegir la variante.')
       return
     }
   }
@@ -161,29 +170,41 @@ async function openVariantPickerFor(productId: string) {
   variantModalOpen.value = true
 }
 
-function handleScanMatch(match: PosCodeMatch) {
+function handleScanMatch(match: PosCodeMatch, code: string) {
   switch (match.kind) {
     case 'add':
-      scanNotice.value = null
+      setScanNotice(null)
       emit('add-product', match.productId, match.variantId, imageOf(match.productId, match.variantId))
       keepSearchFocus()
       break
     case 'pick-variant':
-      scanNotice.value = null
+      setScanNotice(null)
       void openVariantPickerFor(match.productId)
       break
     case 'not-addable':
-      scanNotice.value = match.outOfStock
-        ? `No se puede agregar «${match.title}»: sin existencias.`
-        : `No se puede agregar «${match.title}» a la venta.`
+      setScanNotice(
+        match.outOfStock
+          ? `No se puede agregar «${match.title}»: sin existencias.`
+          : `No se puede agregar «${match.title}» a la venta.`,
+      )
       break
     case 'not-found':
-      scanNotice.value = 'No encontramos ese código'
+      setScanNotice('No encontramos ese código', code)
       break
     case 'error':
-      scanNotice.value = 'No se pudo buscar el código. Intenta de nuevo.'
+      setScanNotice('No se pudo buscar el código. Intenta de nuevo.')
       break
   }
+}
+
+// barcode-assignment T2 (S2): the code is now on the chosen product/variant → add it like a scan,
+// drop the code from the search and put the cursor back for the next scan.
+function handleBarcodeAssigned(productId: string, variantId: string | null, imageUrl: string | null) {
+  const code = notFoundCode.value
+  setScanNotice(null)
+  if (code !== null && query.value.trim() === code) query.value = ''
+  emit('add-product', productId, variantId, imageUrl)
+  nextTick(() => searchEl()?.focus())
 }
 
 const codeScan = usePosCodeScan(query, { onMatch: handleScanMatch })
@@ -191,7 +212,7 @@ const codeScan = usePosCodeScan(query, { onMatch: handleScanMatch })
 function handleSearchEnter(event: KeyboardEvent) {
   if (event.isComposing) return
   event.preventDefault()
-  if (codeScan.submit()) scanNotice.value = null
+  if (codeScan.submit()) setScanNotice(null)
 }
 
 function handleAddVariant(productId: string, variantId: string) {
@@ -233,7 +254,7 @@ function handleAddVariant(productId: string, variantId: string) {
           class="w-full sales-pos-catalog-search"
           :ui="{ base: 'rounded-xl' }"
           @keydown.enter="handleSearchEnter"
-          @update:model-value="scanNotice = null"
+          @update:model-value="setScanNotice(null)"
         />
         <p
           v-if="scanNotice"
@@ -243,6 +264,13 @@ function handleAddVariant(productId: string, variantId: string) {
         >
           {{ scanNotice }}
         </p>
+        <!-- barcode-assignment T2: renders nothing without the assign permission. -->
+        <BarcodeAssignAction
+          v-if="notFoundCode"
+          :code="notFoundCode"
+          :portal-class="portalClass"
+          @assigned="handleBarcodeAssigned"
+        />
 
         <!-- T4e S3/S4: «Categoría» + frequent chips + «Con existencias» (md+);
              «Filtros» + swipeable chips + sheet (phones). -->

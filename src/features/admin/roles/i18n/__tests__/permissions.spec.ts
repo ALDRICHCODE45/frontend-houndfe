@@ -318,6 +318,8 @@ const BACKEND_PERMISSION_REGISTRY: Record<string, readonly string[]> = {
   DeliveryRoute: ['create', 'read', 'update', 'delete', 'start'],
   DriverCashHandover: ['create', 'update'],
   DriverCashCustody: ['read'],
+  // ODD barcode-assignment (handoff 65 §1).
+  ProductBarcode: ['update'],
 }
 
 // Actions the backend adds on top of CRUD for subjects already listed above.
@@ -828,7 +830,7 @@ const S5B_MODULES: Array<[string, string, string[]]> = [
   ['sales', 'Comprobantes de pago', ['ReceiptEvidence']],
   ['sales', 'Reembolsos', ['SaleRefund']],
   ['sales', 'Pedidos por reposición', ['Backorder']],
-  ['catalog', 'Productos', ['Product', 'ProductCost']],
+  ['catalog', 'Productos', ['Product', 'ProductBarcode', 'ProductCost']],
   ['catalog', 'Inventario', ['InventoryJournal', 'InventoryAdjustment']],
   ['catalog', 'Marcas', ['Brand']],
   ['catalog', 'Categorías', ['Category']],
@@ -969,5 +971,18 @@ describe('permissions i18n — start:DeliveryRoute and driver cash (owner decisi
     expect(getPermissionDescription('DriverCashHandover', 'read')).toBe('')
     expect(getPermissionDescription('DriverCashHandover', 'delete')).toBe('')
     expect(getPermissionDescription('DriverCashCustody', 'update')).toBe('')
+  })
+})
+
+// ODD barcode-assignment (handoff 65 §1): update:ProductBarcode opens only the barcode, in «Productos».
+describe('permissions i18n — ProductBarcode (barcode assignment)', () => {
+  it('lists it in the «Productos» module with plain Spanish copy', () => {
+    expect(getPermissionModule('ProductBarcode').label).toBe('Productos')
+    expect(getSubjectArea('ProductBarcode').id).toBe('catalog')
+    expect(getSubjectLabel('ProductBarcode')).toBe('Códigos de barras')
+    expect(getPermissionLabel('ProductBarcode', 'update')).toBe('Asignar códigos de barras')
+    expect(getPermissionDescription('ProductBarcode', 'update')).toBe(
+      'Asignar o cambiar el código de barras de un producto sin editar el resto del producto.',
+    )
   })
 })
