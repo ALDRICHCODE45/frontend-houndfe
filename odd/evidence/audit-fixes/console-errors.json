@@ -1,0 +1,37 @@
+[
+ {
+  "t": "2026-12-06T00:11:32.435Z",
+  "page": "anon",
+  "kind": "console",
+  "url": "http://localhost:4173/reset-password",
+  "msg": "Failed to load resource: the server responded with a status of 400 (Bad Request)"
+ },
+ {
+  "t": "2026-12-06T00:36:58.275Z",
+  "page": "driver",
+  "kind": "console",
+  "url": "http://localhost:4173/pos/rutas-de-entrega/75295f2d-d474-4e2a-929c-6c56d95aa2c0",
+  "msg": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+ },
+ {
+  "t": "2026-12-06T00:41:04.669Z",
+  "page": "admin",
+  "kind": "console",
+  "url": "http://localhost:4173/pos/products/44ee9118-4073-45f6-8122-0c816b72eb53",
+  "msg": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+ },
+ {
+  "t": "2026-12-06T00:41:04.692Z",
+  "page": "admin",
+  "kind": "pageerror",
+  "url": "http://localhost:4173/pos/products/44ee9118-4073-45f6-8122-0c816b72eb53",
+  "msg": "Network Error"
+ },
+ {
+  "t": "2026-12-06T00:41:26.249Z",
+  "page": "admin",
+  "kind": "console",
+  "url": "http://localhost:4173/pos/products/44ee9118-4073-45f6-8122-0c816b72eb53",
+  "msg": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+ }
+]

@@ -8,7 +8,7 @@ Branch feat/barcode-assignment. Products get their barcodes only by hand today (
 - S4 Everything is gated by permissions, never by role (owner rule). Copy in neutral Mexican Spanish. No checkboxes (design system).
 
 ## Tasks
-- T1 Backend contract (assign endpoint + permission + «sin código» filter) — backend session — handoff: pending
+- T1 Backend contract — backend session — handoff: odd/handoffs/65-codigos-de-barras.md (backend main 40072e4a, already in production)
 - T2 S2 assign while selling — worker — commit: pending
 - T3 S3 quick load mode — worker — commit: pending
 
@@ -18,3 +18,4 @@ Branch feat/barcode-assignment. Products get their barcodes only by hand today (
 
 ## Log
 - L1 Owner: «el tema de los codigos de barras lo tienen que cargar ellos a mano en cada producto.. me pregunto si hay alguna forma en la que se pueda mejorar este proceso» → proposals 1–5 given; answer quoted in S1 and «Later».
+- L2 (backend 2026-12-07): handoff 65 ready and deployed to production. update:ProductBarcode or update:Product, plus read:Product to write; default Gerente and Cajero get it. PATCH /products/:id/barcode and /products/:id/variants/:variantId/barcode {barcode|null}; 409 BARCODE_IN_USE {owner}; 422 wrong target or service; 400 format codes; GET /products/barcode-queue.
