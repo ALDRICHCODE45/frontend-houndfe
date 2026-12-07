@@ -88,6 +88,11 @@ vi.mock('../../composables/useAusencias', async (importOriginal) => ({
   useCreateTimeOff: () => mutation(),
   useCancelTimeOff: () => mutation(),
 }))
+// Handoff 62: no branch calendar loaded → the Monday–Friday default applies.
+vi.mock('../../composables/useWorkCalendar', async () => {
+  const { ref: vueRef } = await import('vue')
+  return { useWorkCalendar: () => ({ data: vueRef(undefined) }) }
+})
 vi.mock('../../composables/useReviewTimeOff', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useReviewTimeOff: () => mutation(),
@@ -303,7 +308,8 @@ describe('DocumentosPanel states', () => {
 })
 
 describe('AusenciasPanel states', () => {
-  const props = { employee, canCreate: true, canUpdate: true }
+  // 59 §1 row 2: update reviews, delete cancels.
+  const props = { employee, canCreate: true, canUpdate: true, canCancel: true }
   const request = (overrides: Partial<TimeOffRequest> = {}): TimeOffRequest => ({
     id: 't1',
     employeeId: 'e',
@@ -366,9 +372,9 @@ describe('AusenciasPanel states', () => {
     expect(items).toEqual(['Revisar…', 'Cancelar solicitud'])
   })
 
-  it('shows no ⋮ without update permission', () => {
+  it('shows no ⋮ without update and delete permission', () => {
     q.timeOff.data.value = { data: [request()] }
-    const wrapper = mountPanel(AusenciasPanel, { ...props, canUpdate: false })
+    const wrapper = mountPanel(AusenciasPanel, { ...props, canUpdate: false, canCancel: false })
     expect(wrapper.find('[aria-label^="Acciones de la ausencia"]').exists()).toBe(false)
   })
 })

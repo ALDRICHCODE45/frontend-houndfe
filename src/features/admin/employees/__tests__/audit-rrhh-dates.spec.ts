@@ -34,6 +34,11 @@ vi.mock('../composables/useAusencias', async (importOriginal) => ({
   useCreateTimeOff: () => ({ mutateAsync: vi.fn(), isPending: ref(false) }),
   useCancelTimeOff: () => ({ mutateAsync: vi.fn(), isPending: ref(false) }),
 }))
+// Handoff 62: no branch calendar loaded → the Monday–Friday default applies.
+vi.mock('../composables/useWorkCalendar', async () => {
+  const { ref: vueRef } = await import('vue')
+  return { useWorkCalendar: () => ({ data: vueRef(undefined) }) }
+})
 vi.mock('../composables/useReviewTimeOff', () => ({
   useReviewTimeOff: () => ({ mutateAsync: vi.fn(), isPending: ref(false) }),
 }))

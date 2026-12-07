@@ -26,7 +26,7 @@ Branch feat/owner-decisions-permissions. Implements the frontend side of the own
 ## Tasks
 - T1 S1+S5 permissions modules, ordering and copy in the role editor — worker — commit: see git log (feat(roles): group permissions…)
 - T2 S2 expired-promotion choice on conversion — worker (handoff 60) — commit: see git log (feat(quotations): let the user honor or drop expired promotions)
-- T3 S3 working-days settings UI (odd/handoffs/62-calendario-laboral.md) + cancel time-off gated by delete:EmployeeTimeOff (59 §1 row 2) — worker B — commit: pending
+- T3 S3 working-days settings UI (odd/handoffs/62-calendario-laboral.md) + cancel time-off gated by delete:EmployeeTimeOff (59 §1 row 2) — worker B — commit: see git log (feat(employees): branch work calendar)
 - T4 S4 start:DeliveryRoute + driver cash custody UI (odd/handoffs/63-efectivo-repartidor.md, 59 §1 rows 3-5) — worker A — commit: pending
 - T6 S1 align with 59: new action `start` and new subjects in CASL + role editor modules/copy (start:DeliveryRoute «Iniciar mis rutas asignadas», DriverCashHandover, DriverCashCustody), sale comments shown only with read:SaleComment (59 row 7), drop nothing else — worker A — commit: pending
 
@@ -38,3 +38,4 @@ Branch feat/owner-decisions-permissions. Implements the frontend side of the own
 - L4 (backend handoffs 60/61): 60 quote conversion 409 EXPIRED_PROMOTIONS + honorExpiredPromotions (new Idempotency-Key on retry; true → expired discounts become manual discounts with manager threshold; false → removed, suppressedPromotions). 61 server margin without IEPS; «Starter: General» → «General» (labels only, codes unchanged).
 - L5 (owner 2026-12-06): default «Gerente» role gets read/update:TenantCatalogSettings — «Sí, el Gerente lo trae de fábrica (recomendado)». Backend: setup screens now work with their own permission (only another tenant's tenantId stays manage:all).
 - L6 (backend 2026-12-07): handoffs 59 (final permissions), 62 (work calendar per tenant, read/update:EmployeeTimeOff), 63 (driver cash custody) ready on dev :3003; copies in odd/handoffs/. Dev «Audit» data deleted and D11 applied (dev only, pg_dump backup first). Owner allowed reading houndfe-backend/docs/frontend-handoff/ for this session.
+- L7 (backend 2026-12-07): dev :3003 has the work-calendar migration applied (GET 200, isDefault true); the worker's «500» came from the handoff 62 §6 note, not from a live call.

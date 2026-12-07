@@ -125,6 +125,8 @@ const canDeleteDocument = computed(() => authStore.userCan('delete', 'EmployeeDo
 // ── Additional CASL guards (WU-10) ────────────────────────────────────────────
 const canCreateTimeOff = computed(() => authStore.userCan('create', 'EmployeeTimeOff'))
 const canUpdateTimeOff = computed(() => authStore.userCan('update', 'EmployeeTimeOff'))
+// 59 §1 row 2: cancelling a request needs delete:EmployeeTimeOff.
+const canCancelTimeOff = computed(() => authStore.userCan('delete', 'EmployeeTimeOff'))
 
 // ── Additional CASL guards (WU-11) ────────────────────────────────────────────
 const canCreateEmergencyContact = computed(() =>
@@ -403,6 +405,7 @@ function goBack(): void {
               :employee="employee"
               :can-create="canCreateTimeOff"
               :can-update="canUpdateTimeOff"
+              :can-cancel="canCancelTimeOff"
             />
           </div>
         </template>

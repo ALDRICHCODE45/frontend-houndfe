@@ -26,7 +26,8 @@
  * CASL gates:
  *   - Read list/balance requires can('read', 'EmployeeTimeOff')
  *   - Request requires can('create', 'EmployeeTimeOff')
- *   - Cancel requires can('update', 'EmployeeTimeOff')
+ *   - Cancel requires can('delete', 'EmployeeTimeOff') (handoff 59 §1 row 2;
+ *     update only approves or rejects)
  *   - Seeing SICK reason requires can('read', 'EmployeeTimeOffMedical')
  *     (enforced server-side — null reason = stripped)
  *
@@ -246,6 +247,16 @@ export function firstZodIssueMessage(error: ZodError): string | null {
  *  backend sends no domain code AND the caller passes no fallback. */
 const DEFAULT_CANCEL_FALLBACK = 'No se pudo cancelar la ausencia.'
 
+/** 59 §1 row 2: cancelling needs delete:EmployeeTimeOff; a 403 says so. */
+export const CANCEL_FORBIDDEN_MESSAGE =
+  'No tienes permiso para cancelar solicitudes de ausencia. Pide a un administrador que te lo asigne.'
+
+function httpStatusOf(err: unknown): number | undefined {
+  const response = (err as { response?: { status?: unknown; data?: { statusCode?: unknown } } } | null)?.response
+  if (typeof response?.status === 'number') return response.status
+  return typeof response?.data?.statusCode === 'number' ? response.data.statusCode : undefined
+}
+
 /**
  * Pure message resolver for the cancel mutation's error toast.
  *
@@ -268,6 +279,7 @@ export function resolveCancelErrorMessage(
   err: unknown,
   fallback: string = DEFAULT_CANCEL_FALLBACK,
 ): string {
+  if (httpStatusOf(err) === 403) return CANCEL_FORBIDDEN_MESSAGE
   const { code, message } = normalizeApiError(err, fallback)
   return resolveDomainErrorMessage(code, message)
 }
@@ -463,7 +475,7 @@ export function useCreateTimeOff(employeeId: MaybeRef<string>) {
 /**
  * useCancelTimeOff — mutation composable to cancel a pending or future-approved time-off.
  *
- * Requires update:EmployeeTimeOff permission.
+ * Requires delete:EmployeeTimeOff permission (59 §1 row 2).
  * On success: invalidates time-off list + vacation balance keys.
  * Backend error TIME_OFF_INVALID_TRANSITION if the row is not cancellable.
  *

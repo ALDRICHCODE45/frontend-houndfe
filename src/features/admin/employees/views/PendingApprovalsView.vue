@@ -83,6 +83,7 @@ import { buildManagerMap } from '../composables/useManagerResolution'
 import { formatTimeOffDateRange } from '../composables/useEmployeeColumns'
 
 import AdminMobileCard from '../../shared/components/AdminMobileCard.vue'
+import WorkCalendarButton from '../components/WorkCalendarButton.vue'
 import { noMatchTitleFor } from '../../shared/utils/list-state.utils'
 import { employeesApi } from '../api/employees.api'
 import type { TimeOffRequest, ReviewTimeOffDto, Employee } from '../interfaces/employee.types'
@@ -337,7 +338,11 @@ function rowLabelOf(request: TimeOffRequest): string {
 <template>
   <div class="hf-theme hf-ui employees-visual flex w-full min-w-0 flex-col gap-6 md:px-6 lg:px-10">
     <header class="hf-page-header">
-      <h1 class="hf-page-title">Validaciones pendientes</h1>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h1 class="hf-page-title">Validaciones pendientes</h1>
+        <!-- Handoff 62: the days counted here follow the branch calendar -->
+        <WorkCalendarButton />
+      </div>
     </header>
 
     <section aria-label="Solicitudes pendientes" class="hf-table-surface w-full min-w-0 max-w-full">
