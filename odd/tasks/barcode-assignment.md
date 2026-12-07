@@ -1,0 +1,20 @@
+# Barcode assignment: assign while selling + quick load mode
+Branch feat/barcode-assignment. Products get their barcodes only by hand today (product form «Código de barras»). Owner chose proposals 1 and 2. Needs backend: a narrow permission/endpoint to set a barcode, and a «without barcode» product filter.
+
+## Specs
+- S1 Owner (2026-12-07): «Si, estoy de acuerdo, 1 y 2 para empezar».
+- S2 Proposal 1 «Asignar al vender»: when a scanned/typed code is not found in the sale search («No encontramos ese código»), a user with the assign permission can choose «Asignar a un producto»: search a product (or a variant), confirm, the code is saved on it, and the product is added to the sale. Without the permission the current notice stays. A code already used by another product/variant is rejected with a clear message naming that product.
+- S3 Proposal 2 «Modo carga rápida»: a screen listing products/variants without a barcode; the highlighted row receives the next scan, the code is saved and the selection moves to the next row; skip and undo the last assignment; progress «N de M con código». Same duplicate rule as S2.
+- S4 Everything is gated by permissions, never by role (owner rule). Copy in neutral Mexican Spanish. No checkboxes (design system).
+
+## Tasks
+- T1 Backend contract (assign endpoint + permission + «sin código» filter) — backend session — handoff: pending
+- T2 S2 assign while selling — worker — commit: pending
+- T3 S3 quick load mode — worker — commit: pending
+
+## Later (owner, not now)
+- Import from Pulpos: «vamos a hacer una importacion de los datos de pulpos (productos y si se puede ventas y cajas, etc.. lo que se pueda y sea viable) a este sistema, pero quiero hacerlo aqui, nosotros, quiero dejar los datos de este nuevo sistema lo mas parecido a la realidad operativa de mi cliente».
+- Label creation/printing: «tambien anota para despues implementar la creacion de etiquetas, porque eso tambien lo tiene pulpos».
+
+## Log
+- L1 Owner: «el tema de los codigos de barras lo tienen que cargar ellos a mano en cada producto.. me pregunto si hay alguna forma en la que se pueda mejorar este proceso» → proposals 1–5 given; answer quoted in S1 and «Later».
