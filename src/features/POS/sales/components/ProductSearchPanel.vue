@@ -7,6 +7,8 @@ import { productCountLabel as countLabel } from './catalog/catalogFilters'
 import VariantPickerModal from './VariantPickerModal.vue'
 import ProductDetailModal from './ProductDetailModal.vue'
 import { useProductSearch } from '../composables/useProductSearch'
+import { usePosCodeScan, type PosCodeMatch } from '../composables/usePosCodeScan'
+import { saleApi } from '../api/sale.api'
 import type { PosCatalogItem } from '../interfaces/sale.types'
 
 // ── Emits ─────────────────────────────────────────────────────────────────────
@@ -84,7 +86,8 @@ function handleViewDetail(item: PosCatalogItem) {
 }
 
 // Template ref kept exposed for page-level consumers that focus the search.
-// T4e S7: the panel shows no shortcut hint and owns no key handler.
+// T4e S7: the panel shows no shortcut hint and no Ctrl/⌘ K handler. Its only
+// key handler is the scanner's Enter (pos-barcode-scan T1, below).
 const searchInputRef = ref<HTMLInputElement | { focus: () => void } | null>(null)
 defineExpose({ searchInputRef })
 
@@ -119,6 +122,76 @@ function handleItemSelect(item: PosCatalogItem) {
     emit('add-product', item.id, null, item.mainImage)
     restoreSearchFocus()
   }
+}
+
+// ── Scanner Enter (pos-barcode-scan T1, S1–S4) ───────────────────────────────
+// Enter resolves the typed code through GET /search `exact` (usePosCodeScan).
+// Only an exact product match adds; a name search never adds the first card.
+
+const scanNotice = ref<string | null>(null)
+
+function imageOf(productId: string, variantId: string | null): string | null {
+  const card = items.value.find((i) => i.id === productId)
+  if (!card) return null
+  const variant = variantId ? card.variants.find((v) => v.id === variantId) : undefined
+  return variant?.mainImage ?? card.mainImage ?? null
+}
+
+function keepSearchFocus() {
+  nextTick(() => {
+    const input = searchEl()
+    const active = globalThis.document?.activeElement
+    if (input && (!active || active === input || active === globalThis.document.body)) input.focus()
+  })
+}
+
+async function openVariantPickerFor(productId: string) {
+  const card = items.value.find((i) => i.id === productId && i.hasVariants)
+  let product: PosCatalogItem | null = card ?? null
+  if (!product) {
+    try {
+      product = await saleApi.getProductDetail(productId)
+    } catch {
+      scanNotice.value = 'No se pudo abrir el producto para elegir la variante.'
+      return
+    }
+  }
+  selectedItem.value = product
+  searchHadFocus = true
+  variantModalOpen.value = true
+}
+
+function handleScanMatch(match: PosCodeMatch) {
+  switch (match.kind) {
+    case 'add':
+      scanNotice.value = null
+      emit('add-product', match.productId, match.variantId, imageOf(match.productId, match.variantId))
+      keepSearchFocus()
+      break
+    case 'pick-variant':
+      scanNotice.value = null
+      void openVariantPickerFor(match.productId)
+      break
+    case 'not-addable':
+      scanNotice.value = match.outOfStock
+        ? `No se puede agregar «${match.title}»: sin existencias.`
+        : `No se puede agregar «${match.title}» a la venta.`
+      break
+    case 'not-found':
+      scanNotice.value = 'No encontramos ese código'
+      break
+    case 'error':
+      scanNotice.value = 'No se pudo buscar el código. Intenta de nuevo.'
+      break
+  }
+}
+
+const codeScan = usePosCodeScan(query, { onMatch: handleScanMatch })
+
+function handleSearchEnter(event: KeyboardEvent) {
+  if (event.isComposing) return
+  event.preventDefault()
+  if (codeScan.submit()) scanNotice.value = null
 }
 
 function handleAddVariant(productId: string, variantId: string) {
@@ -159,7 +232,17 @@ function handleAddVariant(productId: string, variantId: string) {
           size="lg"
           class="w-full sales-pos-catalog-search"
           :ui="{ base: 'rounded-xl' }"
+          @keydown.enter="handleSearchEnter"
+          @update:model-value="scanNotice = null"
         />
+        <p
+          v-if="scanNotice"
+          class="text-sm text-error sales-pos-scan-notice"
+          role="status"
+          aria-live="polite"
+        >
+          {{ scanNotice }}
+        </p>
 
         <!-- T4e S3/S4: «Categoría» + frequent chips + «Con existencias» (md+);
              «Filtros» + swipeable chips + sheet (phones). -->
