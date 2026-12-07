@@ -41,6 +41,8 @@ describe('SaleDetailHistoryCard', () => {
         onUpdateComment: vi.fn().mockResolvedValue(undefined),
         onDeleteComment: vi.fn().mockResolvedValue(undefined),
         onSubmitComment: vi.fn().mockResolvedValue(undefined),
+        canReadComments: true,
+        canCreateComments: true,
       },
     })
 
@@ -65,6 +67,8 @@ describe('SaleDetailHistoryCard', () => {
         currentUserId: null,
         commentsPending: false,
         onSubmitComment: vi.fn().mockResolvedValue(undefined),
+        canReadComments: true,
+        canCreateComments: true,
       },
     })
 
@@ -83,6 +87,8 @@ describe('SaleDetailHistoryCard', () => {
         onUpdateComment: vi.fn().mockResolvedValue(undefined),
         onDeleteComment: vi.fn().mockResolvedValue(undefined),
         onSubmitComment: vi.fn().mockResolvedValue(undefined),
+        canReadComments: true,
+        canCreateComments: true,
       },
     })
 
@@ -102,6 +108,8 @@ describe('SaleDetailHistoryCard', () => {
         onUpdateComment: vi.fn().mockResolvedValue(undefined),
         onDeleteComment: vi.fn().mockResolvedValue(undefined),
         onSubmitComment: vi.fn().mockResolvedValue(undefined),
+        canReadComments: true,
+        canCreateComments: true,
       },
     })
 
@@ -122,6 +130,8 @@ describe('SaleDetailHistoryCard', () => {
         onUpdateComment: vi.fn().mockResolvedValue(undefined),
         onDeleteComment: vi.fn().mockResolvedValue(undefined),
         onSubmitComment: vi.fn().mockResolvedValue(undefined),
+        canReadComments: true,
+        canCreateComments: true,
       },
     })
 
@@ -133,5 +143,35 @@ describe('SaleDetailHistoryCard', () => {
     // Body still mounts timeline events; the composer sits inside the same section.
     expect(sections[0]!.findAll('[data-testid="timeline-event"]')).toHaveLength(2)
     expect(sections[0]!.find('[data-testid="sale-comment-input"]').exists()).toBe(true)
+  })
+})
+
+// ODD owner-decisions-permissions T6 (handoff 59 §1 row 7): read:SaleComment gates the comments.
+// The server already strips COMMENT events without it; the card hides them and the composer too.
+describe('SaleDetailHistoryCard — comment permissions (59 row 7)', () => {
+  const mountCard = (props: Record<string, unknown>) =>
+    mountWithUApp(SaleDetailHistoryCard, {
+      props: { timeline: baseTimeline, currentUserId: 'u-1', onSubmitComment: vi.fn().mockResolvedValue(undefined), ...props },
+    })
+
+  it('without read:SaleComment hides the COMMENT events and the composer but keeps the other events', () => {
+    const wrapper = mountCard({ canReadComments: false, canCreateComments: true })
+    expect(wrapper.get('section.hf-section-card .hf-section-card__title').text()).toBe('Historial')
+    expect(wrapper.findAll('[data-testid="timeline-event"]')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="timeline-comment-body"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="sale-comment-input"]').exists()).toBe(false)
+  })
+
+  it('with read but without create:SaleComment shows the comments and hides the composer', () => {
+    const wrapper = mountCard({ canReadComments: true, canCreateComments: false })
+    expect(wrapper.get('[data-testid="timeline-comment-body"]').text()).toContain('Test comment')
+    expect(wrapper.find('[data-testid="sale-comment-input"]').exists()).toBe(false)
+  })
+
+  it('fails closed: without the permission props it shows no comments and no composer', () => {
+    const wrapper = mountCard({})
+    expect(wrapper.find('[data-testid="timeline-comment-body"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="sale-comment-input"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid="timeline-event"]')).toHaveLength(1)
   })
 })

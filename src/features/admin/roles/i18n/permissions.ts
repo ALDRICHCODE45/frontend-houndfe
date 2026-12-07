@@ -68,6 +68,10 @@ const SUBJECT_LABELS: Record<string, string> = {
   // the sidebar/menu AND the role permissions UI. Must stay in sync with
   // auth.types.ts AppSubject + ability.ts APP_SUBJECTS.
   DeliveryRoute: 'Rutas de entrega',
+  // ODD owner-decisions-permissions T6 (handoff 63 §2): driver cash custody. Must stay in sync
+  // with auth.types.ts AppSubject + ability.ts APP_SUBJECTS.
+  DriverCashHandover: 'Entregas de efectivo de repartidores',
+  DriverCashCustody: 'Efectivo en manos de repartidores',
   // ODD human-decisions-restock-inbox HD1: subject label surfaced in the sidebar/
   // menu AND the role permissions UI. Generic and future-safe (not RESTOCK-only).
   // Must stay in sync with auth.types.ts AppSubject + ability.ts APP_SUBJECTS.
@@ -213,6 +217,12 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
   },
 
   { id: 'delivery-routes', label: 'Rutas de reparto', area: 'shipping', subjects: ['DeliveryRoute'] },
+  {
+    id: 'driver-cash',
+    label: 'Efectivo de repartidores',
+    area: 'shipping',
+    subjects: ['DriverCashHandover', 'DriverCashCustody'],
+  },
   { id: 'delivery-zones', label: 'Zonas de entrega', area: 'shipping', subjects: ['DeliveryZone'] },
   {
     id: 'shipments',
@@ -318,12 +328,14 @@ export function getSubjectArea(subject: string): PermissionArea {
 }
 
 /**
- * Action order inside a module (S5c): read, create, update, validate,
+ * Action order inside a module (S5c): read, start, create, update, validate,
  * publish, export, delete, batch_delete; an unknown action next; `manage`
- * («todo») always last.
+ * («todo») always last. `start` («Iniciar mis rutas asignadas») sits right
+ * after `read` (owner decisions T6).
  */
 const ACTION_ORDER = [
   'read',
+  'start',
   'create',
   'update',
   'validate',
@@ -896,7 +908,8 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
   },
 
   // sdd delivery-routes S1a — REQ-AUTH-DR-002 + REQ-AUTH-DR-004: DeliveryRoute
-  // registers exactly the 4 CRUD actions (create / read / update / delete).
+  // registers the 4 CRUD actions (create / read / update / delete) plus `start`
+  // (handoff 59, owner decisions T6).
   // NO `manage`, NO `batch_delete` — the backend RBAC registry exposes only
   // these four; any other key would surface in the role UI as a permission
   // the backend never seeds. `create` and `delete` together are the
@@ -904,19 +917,48 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
   DeliveryRoute: {
     create: {
       label: 'Crear rutas de entrega',
-      description: 'Agrupar ventas pendientes o enviadas en una ruta y asignar un repartidor.',
+      description:
+        'Agrupar ventas pendientes o enviadas en una ruta, asignar un repartidor y administrar cualquier ruta. Junto con «Editar rutas de entrega», iniciar cualquier ruta.',
     },
     read: {
       label: 'Ver rutas de entrega',
       description: 'Listar y consultar rutas de entrega (propias para repartidores).',
     },
+    // ODD owner-decisions-permissions T6 (handoff 59 §1 rows 3-4): new code.
+    start: {
+      label: 'Iniciar mis rutas asignadas',
+      description:
+        'Iniciar solo las rutas en las que uno mismo es el repartidor asignado. Requiere también «Ver rutas de entrega».',
+    },
     update: {
       label: 'Editar rutas de entrega',
-      description: 'Editar rutas en borrador, iniciarlas, cancelarlas y registrar entregas.',
+      description:
+        'Registrar llegadas, saltar paradas y cobrar en las paradas de las rutas propias; con «Crear rutas de entrega», en cualquier ruta.',
     },
     delete: {
       label: 'Eliminar rutas de entrega',
       description: 'Eliminar rutas en borrador sin paradas.',
+    },
+  },
+
+  // ODD owner-decisions-permissions T6 (handoff 63 §2): exactly the three backend codes.
+  DriverCashHandover: {
+    create: {
+      label: 'Entregar efectivo de ruta',
+      description:
+        'Ver el efectivo cobrado en las rutas propias que sigue en manos del repartidor y entregárselo a un cajero con caja abierta.',
+    },
+    update: {
+      label: 'Recibir efectivo de repartidores',
+      description:
+        'Recibir en la caja abierta propia el efectivo que entrega un repartidor y anotar cuánto se contó. Entra a esa caja y a su corte.',
+    },
+  },
+
+  DriverCashCustody: {
+    read: {
+      label: 'Ver quién tiene efectivo de ruta',
+      description: 'Consultar qué repartidores tienen efectivo cobrado pendiente de entregar y cuánto.',
     },
   },
 
@@ -1337,6 +1379,7 @@ const ACTION_FALLBACK_LABELS: Record<string, string> = {
   validate: 'Validar',
   publish: 'Publicar',
   export: 'Exportar',
+  start: 'Iniciar',
 }
 
 export function getPermissionLabel(subject: string, action: string): string {

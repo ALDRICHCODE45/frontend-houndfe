@@ -994,3 +994,57 @@ describe('Sale promotion removal permission (handoff 44 §6.1)', () => {
     expect(ability.rules).toEqual([])
   })
 })
+
+// ODD owner-decisions-permissions T6 (handoff 59 §1 rows 3-4 and 7, handoff 63 §2): the new action
+// `start` (start:DeliveryRoute, «Iniciar mis rutas asignadas»), the driver cash subjects and
+// read:SaleComment. Each must live in the AppAction/AppSubject unions AND the runtime registries,
+// otherwise parsePermissionCode returns null and the grant drops silently.
+describe('owner decisions permissions (handoffs 59 and 63)', () => {
+  afterEach(() => resetAbility())
+
+  it('does NOT silently drop start:DeliveryRoute and does not imply create or update', () => {
+    updateAbilityFromPermissionCodes(['start:DeliveryRoute'])
+    expect(ability.can('start', 'DeliveryRoute')).toBe(true)
+    expect(ability.can('create', 'DeliveryRoute')).toBe(false)
+    expect(ability.can('update', 'DeliveryRoute')).toBe(false)
+    expect(ability.rules).toEqual([{ action: 'start', subject: 'DeliveryRoute' }])
+  })
+
+  it('create and update:DeliveryRoute do not imply start', () => {
+    updateAbilityFromPermissionCodes(['create:DeliveryRoute', 'update:DeliveryRoute'])
+    expect(ability.can('start', 'DeliveryRoute')).toBe(false)
+  })
+
+  it.each([
+    ['create', 'DriverCashHandover'],
+    ['update', 'DriverCashHandover'],
+    ['read', 'DriverCashCustody'],
+    ['read', 'SaleComment'],
+  ] as const)('does NOT silently drop %s:%s', (action, subject) => {
+    updateAbilityFromPermissionCodes([`${action}:${subject}`])
+    expect(ability.can(action, subject)).toBe(true)
+    expect(ability.rules).toEqual([{ action, subject }])
+  })
+
+  it('keeps the driver cash grants apart from each other and from CashHandover', () => {
+    updateAbilityFromPermissionCodes(['create:DriverCashHandover'])
+    expect(ability.can('update', 'DriverCashHandover')).toBe(false)
+    expect(ability.can('read', 'DriverCashCustody')).toBe(false)
+    expect(ability.can('create', 'CashHandover')).toBe(false)
+  })
+
+  it('read:Sale does not imply read:SaleComment', () => {
+    updateAbilityFromPermissionCodes(['read:Sale'])
+    expect(ability.can('read', 'SaleComment')).toBe(false)
+  })
+
+  it('drops misspelled codes and keeps the valid sibling', () => {
+    updateAbilityFromPermissionCodes(['starts:DeliveryRoute', 'read:DriverCashCustodies', 'start:DeliveryRoute:x', 'read:DriverCashCustody'])
+    expect(ability.rules).toEqual([{ action: 'read', subject: 'DriverCashCustody' }])
+  })
+
+  it('accepts the new subjects in the AppSubject union (compile-time guarantee)', () => {
+    const subjects: AppSubject[] = ['DriverCashHandover', 'DriverCashCustody', 'SaleComment']
+    expect(subjects).toHaveLength(3)
+  })
+})

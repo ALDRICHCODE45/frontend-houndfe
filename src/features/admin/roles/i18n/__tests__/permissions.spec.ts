@@ -314,6 +314,10 @@ const BACKEND_PERMISSION_REGISTRY: Record<string, readonly string[]> = {
   SaleRefund: ['read', 'update'],
   DeliveryZone: ['read', 'manage', 'validate'],
   ShippingSettings: ['read', 'update'],
+  // ODD owner-decisions-permissions T6 (handoffs 59 §4 and 63 §2).
+  DeliveryRoute: ['create', 'read', 'update', 'delete', 'start'],
+  DriverCashHandover: ['create', 'update'],
+  DriverCashCustody: ['read'],
 }
 
 // Actions the backend adds on top of CRUD for subjects already listed above.
@@ -837,6 +841,7 @@ const S5B_MODULES: Array<[string, string, string[]]> = [
   ['cash', 'Entregas de efectivo', ['CashHandover']],
   ['cash', 'Supervisión de cajas', ['CashSessionAudit', 'CashVerification']],
   ['shipping', 'Rutas de reparto', ['DeliveryRoute']],
+  ['shipping', 'Efectivo de repartidores', ['DriverCashHandover', 'DriverCashCustody']],
   ['shipping', 'Zonas de entrega', ['DeliveryZone']],
   ['shipping', 'Guías y cobro de envío', ['Shipment', 'ShippingCharge']],
   ['shipping', 'Apoyo de envío', ['ShippingSupport']],
@@ -914,12 +919,55 @@ describe('permission modules (S5b)', () => {
 })
 
 describe('permission action order (S5c)', () => {
-  it('sorts read, create, update, validate, publish, export, delete, batch_delete, manage', () => {
-    const order = ['read', 'create', 'update', 'validate', 'publish', 'export', 'delete', 'batch_delete', 'manage']
+  it('sorts read, start, create, update, validate, publish, export, delete, batch_delete, manage', () => {
+    const order = ['read', 'start', 'create', 'update', 'validate', 'publish', 'export', 'delete', 'batch_delete', 'manage']
     expect([...order].reverse().sort(comparePermissionActions)).toEqual(order)
   })
 
   it('keeps «todo» (manage) last, after an unknown action', () => {
     expect(['manage', 'frobnicate', 'read'].sort(comparePermissionActions)).toEqual(['read', 'frobnicate', 'manage'])
+  })
+})
+
+// ODD owner-decisions-permissions T6 (S1, S4; handoffs 59 §1 row 3 and 63 §2).
+describe('permissions i18n — start:DeliveryRoute and driver cash (owner decisions T6)', () => {
+  it('labels start:DeliveryRoute «Iniciar mis rutas asignadas», limited to the routes assigned to oneself', () => {
+    expect(getPermissionLabel('DeliveryRoute', 'start')).toBe('Iniciar mis rutas asignadas')
+    const description = getPermissionDescription('DeliveryRoute', 'start')
+    expect(description).toMatch(/solo/i)
+    expect(description).toMatch(/asignad/)
+    expect(description).not.toMatch(/\bvos\b|\btenés\b|\bpodés\b/)
+  })
+
+  it('lists the delivery route permissions read, start, create, update, delete', () => {
+    const actions = ['delete', 'update', 'create', 'start', 'read']
+    expect([...actions].sort(comparePermissionActions)).toEqual(['read', 'start', 'create', 'update', 'delete'])
+  })
+
+  it('no longer claims that update:DeliveryRoute alone starts routes', () => {
+    expect(getPermissionDescription('DeliveryRoute', 'update')).not.toMatch(/iniciar/i)
+  })
+
+  it('puts the driver cash permissions in «Efectivo de repartidores» under «Envíos y entregas»', () => {
+    for (const subject of ['DriverCashHandover', 'DriverCashCustody']) {
+      expect(getPermissionModule(subject)).toMatchObject({ label: 'Efectivo de repartidores', area: 'shipping' })
+      expect(getSubjectArea(subject).label).toBe('Envíos y entregas')
+      expect(isSubjectHidden(subject)).toBe(false)
+    }
+  })
+
+  it('names who does what: the driver hands over, the cashier receives, the manager sees who holds cash', () => {
+    expect(getPermissionLabel('DriverCashHandover', 'create')).toMatch(/^Entregar/)
+    expect(getPermissionDescription('DriverCashHandover', 'create')).toMatch(/cajero/)
+    expect(getPermissionLabel('DriverCashHandover', 'update')).toMatch(/^Recibir/)
+    expect(getPermissionDescription('DriverCashHandover', 'update')).toMatch(/caja abierta/)
+    expect(getPermissionLabel('DriverCashCustody', 'read')).toMatch(/^Ver quién tiene/)
+    expect(getPermissionDescription('DriverCashCustody', 'read')).toMatch(/cuánto/)
+  })
+
+  it('gives no curated copy to driver cash actions the backend does not expose', () => {
+    expect(getPermissionDescription('DriverCashHandover', 'read')).toBe('')
+    expect(getPermissionDescription('DriverCashHandover', 'delete')).toBe('')
+    expect(getPermissionDescription('DriverCashCustody', 'update')).toBe('')
   })
 })

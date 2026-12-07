@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
 import SaleDetailTimeline from './SaleDetailTimeline.vue'
 import SaleCommentInput from './SaleCommentInput.vue'
@@ -9,7 +10,7 @@ import type { SaleTimelineEvent } from '../interfaces/sale.types'
 // sits under a hairline instead of a separate card footer). No new contracts; pass-through props only
 // so the unified HISTORIAL card behaves identically to the previous
 // UTabs #comentarios panel.
-defineProps<{
+const props = defineProps<{
   timeline: SaleTimelineEvent[]
   currentUserId?: string | null
   commentsPending?: boolean
@@ -21,14 +22,26 @@ defineProps<{
    * slideover. Absent by default, which preserves the previous `ui` value.
    */
   portalClass?: string
+  /**
+   * ODD owner-decisions-permissions T6 (handoff 59 §1 row 7): read:SaleComment. Without it the
+   * COMMENT events and the composer are hidden (the server strips them too). Fails closed.
+   */
+  canReadComments?: boolean
+  /** create:SaleComment (and read): shows the composer. Fails closed. */
+  canCreateComments?: boolean
 }>()
+
+const visibleTimeline = computed(() =>
+  props.canReadComments ? props.timeline : props.timeline.filter((event) => event.type !== 'COMMENT'),
+)
+const showComposer = computed(() => props.canReadComments === true && props.canCreateComments === true)
 </script>
 
 <template>
   <HfSectionCard title="Historial">
 
     <SaleDetailTimeline
-      :timeline="timeline"
+      :timeline="visibleTimeline"
       :current-user-id="currentUserId"
       :is-pending="commentsPending"
       :on-update-comment="onUpdateComment"
@@ -36,7 +49,7 @@ defineProps<{
     />
 
     <!-- SaleCommentInput brings its own 12px top margin: 4 + 12 = 16px under the hairline. -->
-    <div class="mt-4 border-t border-(--hf-border) pt-1">
+    <div v-if="showComposer" class="mt-4 border-t border-(--hf-border) pt-1">
       <SaleCommentInput
         :is-pending="commentsPending"
         :portal-class="portalClass"

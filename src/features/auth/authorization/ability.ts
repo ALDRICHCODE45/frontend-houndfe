@@ -3,7 +3,17 @@ import type { AppAction, AppSubject } from '../interfaces/auth.types'
 
 export type AppAbility = MongoAbility<[AppAction, AppSubject]>
 
-const APP_ACTIONS: AppAction[] = ['create', 'read', 'update', 'delete', 'batch_delete', 'validate', 'manage']
+const APP_ACTIONS: AppAction[] = [
+  'create',
+  'read',
+  'update',
+  'delete',
+  'batch_delete',
+  'validate',
+  // ODD owner-decisions-permissions T6 (handoff 59): start:DeliveryRoute would drop silently without it.
+  'start',
+  'manage',
+]
 const APP_SUBJECTS: AppSubject[] = [
   'Product',
   'ProcurementSupplier',
@@ -113,6 +123,11 @@ const APP_SUBJECTS: AppSubject[] = [
   // ODD pos-sale-ux-redesign T4i (handoff 44 §6.1): without it delete:SalePromotion drops silently and
   // nobody could remove an automatic promotion from a sale.
   'SalePromotion',
+  // ODD owner-decisions-permissions T6 (handoffs 59 row 7 and 63 §2): without these entries
+  // read:SaleComment and the driver cash grants drop silently.
+  'SaleComment',
+  'DriverCashHandover',
+  'DriverCashCustody',
   'all',
 ]
 
