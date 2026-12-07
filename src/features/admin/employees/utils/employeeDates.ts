@@ -12,6 +12,8 @@ import {
   parseMexicoCityCalendarDate,
 } from '@/core/shared/utils/mexicoCityCalendar'
 import type { Employee, PositionChange, VacationBalance } from '../interfaces/employee.types'
+import type { WorkCalendarRules } from '../interfaces/workCalendar.types'
+import { DEFAULT_WORK_CALENDAR, isCompanyRestDay, isWorkingWeekday } from './workCalendar'
 
 /** Today in Mexico City as `YYYY-MM-DD`. */
 export function mexicoCityTodayIso(nowMs: number = Date.now()): string {
@@ -53,22 +55,29 @@ export function mexicanRestDays(year: number): string[] {
 }
 
 /**
- * D21 — vacation days are business days: Monday to Friday, without the
- * federal mandatory rest days. Both ends are included. An invalid or
- * inverted range counts 0. The backend applies the same rule (handoff 55 §5);
- * this copy only previews the count while the user picks dates.
+ * D21 + handoff 62 — vacation days are business days: the working days of the
+ * branch calendar, without the federal mandatory rest days (LFT art. 74) and
+ * without the company rest days. Without a calendar (not loaded, not readable)
+ * the branch default applies: Monday to Friday, no rest days of its own. Both
+ * ends are included; an invalid or inverted range counts 0. The backend applies
+ * the same rule; this copy only previews the count while the user picks dates.
  */
-export function countVacationBusinessDays(startIso: string, endIso: string): number {
+export function countVacationBusinessDays(
+  startIso: string,
+  endIso: string,
+  calendar?: WorkCalendarRules | null,
+): number {
   const start = toCalendarDay(startIso)
   const end = toCalendarDay(endIso)
   if (!start || !end || start.compare(end) > 0) return 0
+  const rules = calendar ?? DEFAULT_WORK_CALENDAR
   const restDays = new Map<number, Set<string>>()
   let count = 0
   for (let day = start; day.compare(end) <= 0; day = day.add({ days: 1 })) {
-    const weekday = getDayOfWeek(day, 'en-US')
-    if (weekday === 0 || weekday === 6) continue
+    if (!isWorkingWeekday(day, rules)) continue
     if (!restDays.has(day.year)) restDays.set(day.year, new Set(mexicanRestDays(day.year)))
     if (restDays.get(day.year)!.has(day.toString())) continue
+    if (isCompanyRestDay(day, rules.companyRestDays)) continue
     count += 1
   }
   return count
@@ -103,11 +112,12 @@ export function availableVacationDays(balance: VacationBalance): number {
 export function vacationRequestError(
   request: { type: string; startDate: string; endDate: string },
   balance: VacationBalance | null | undefined,
+  calendar?: WorkCalendarRules | null,
 ): string | null {
   if (request.type !== 'VACATION') return null
   const start = toCalendarDay(request.startDate)
   if (!start || !toCalendarDay(request.endDate)) return null
-  const days = countVacationBusinessDays(request.startDate, request.endDate)
+  const days = countVacationBusinessDays(request.startDate, request.endDate, calendar)
   if (days === 0) {
     return 'Las fechas elegidas no tienen días hábiles. Elige al menos un día laborable.'
   }
@@ -188,16 +198,19 @@ export function seniorityYears(hireDate: string, nowMs: number = Date.now()): nu
 /**
  * The day count of an absence as the user reads it (D21): vacations in
  * business days («3 días hábiles»), any other absence in calendar days. A saved
- * vacation shows the server `businessDays`; the local count is the fallback.
+ * vacation shows the server `businessDays`; the local count (with the branch
+ * calendar when known) is the fallback.
  */
 export function timeOffDaysLabel(
   type: string,
   startIso: string,
   endIso: string,
   businessDays?: number | null,
+  calendar?: WorkCalendarRules | null,
 ): string {
   if (type === 'VACATION') {
-    const days = typeof businessDays === 'number' ? businessDays : countVacationBusinessDays(startIso, endIso)
+    const days =
+      typeof businessDays === 'number' ? businessDays : countVacationBusinessDays(startIso, endIso, calendar)
     return `${days} ${days === 1 ? 'día hábil' : 'días hábiles'}`
   }
   const days = countNaturalDays(startIso, endIso)

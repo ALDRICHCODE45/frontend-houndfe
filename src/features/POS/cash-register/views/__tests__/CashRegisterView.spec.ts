@@ -59,6 +59,25 @@ const auth = reactive({
 })
 vi.mock('@/features/auth/stores/useAuthStore', () => ({ useAuthStore: () => auth }))
 
+// ODD owner-decisions-permissions T4 (handoff 63 §3.4): the driver handovers panel has its own spec;
+// here only its placement and the own open till it receives into.
+const driverPanel = vi.hoisted(() => ({ props: [] as Array<Record<string, unknown>> }))
+vi.mock('../../components/CashDriverHandovers.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      name: 'CashDriverHandovers',
+      props: { openSessionId: { type: String, default: null }, currentUserId: { type: String, default: null } },
+      setup(props) {
+        return () => {
+          driverPanel.props.push({ ...props })
+          return h('div', { 'data-testid': 'cash-driver-handovers-stub', 'data-open-session': String(props.openSessionId) })
+        }
+      },
+    }),
+  }
+})
+
 import { cashApi } from '../../api/cash.api'
 import { usersApi } from '@/features/POS/users/api/user.api'
 import CashRegisterView from '../CashRegisterView.vue'
@@ -2085,5 +2104,27 @@ describe('CashRegisterView · audit wave 1', () => {
     await flush()
     await flush()
     expect(api.startCount).toHaveBeenCalledWith('s-own', expect.any(String))
+  })
+})
+
+describe('CashRegisterView — driver handovers (owner decisions T4, handoff 63 §3.4)', () => {
+  it('places «Efectivo de repartidores» in the context column with the own OPEN till', async () => {
+    grant([...GRANTS, 'update:DriverCashHandover'])
+    const own = { ...SESSION, id: 's-own', status: 'OPEN', cashierUserId: 'user-1', blind: true }
+    api.listSessions.mockResolvedValue({ items: [own], page: 1, limit: 25, total: 1 })
+    api.getSession.mockResolvedValue(detailFor(own))
+    const { wrapper } = mountView()
+    await flush()
+    await flush()
+    const panel = wrapper.get('[data-testid="cash-workspace-context"] [data-testid="cash-driver-handovers-stub"]')
+    expect(panel.attributes('data-open-session')).toBe('s-own')
+    expect(driverPanel.props.at(-1)?.currentUserId).toBe('user-1')
+  })
+
+  it('without an own OPEN till it passes no session (the panel then says to open the till)', async () => {
+    grant([...GRANTS, 'update:DriverCashHandover'])
+    const { wrapper } = mountView()
+    await flush()
+    expect(wrapper.get('[data-testid="cash-driver-handovers-stub"]').attributes('data-open-session')).toBe('null')
   })
 })

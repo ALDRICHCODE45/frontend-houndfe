@@ -116,6 +116,12 @@ async function handleReferenceSubmit(payload: { paymentId: string; reference: st
 // BE handoff 24 §3: POST /sales/:id/payments needs `update:Sale`, and ONLINE (bot) sales are
 // chargeable at the counter like POS ones, so the channel plays no part here.
 const canUpdateSale = computed(() => authStore.userCan('update', 'Sale'))
+// ODD owner-decisions-permissions T6 (handoff 59 §1 row 7): comments follow read:SaleComment;
+// writing one also needs create:SaleComment.
+const canReadSaleComments = computed(() => authStore.userCan('read', 'SaleComment'))
+const canCreateSaleComments = computed(
+  () => canReadSaleComments.value && authStore.userCan('create', 'SaleComment'),
+)
 const canRegisterPayment = computed(
   () =>
     canUpdateSale.value
@@ -710,6 +716,8 @@ watch(
               :on-update-comment="updateComment"
               :on-delete-comment="deleteComment"
               :on-submit-comment="addComment"
+              :can-read-comments="canReadSaleComments"
+              :can-create-comments="canCreateSaleComments"
               portal-class="hf-theme hf-ui hf-form-overlay sales-detail-portal"
             />
           </div>

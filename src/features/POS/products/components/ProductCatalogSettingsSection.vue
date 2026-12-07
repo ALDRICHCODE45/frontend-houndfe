@@ -158,7 +158,7 @@ const contextRows = computed(() =>
           data-testid="contexts-gated-note"
           class="m-0 text-sm text-(--hf-muted)"
         >
-          Configura los contextos públicos de la sucursal en Sistema &gt; Catálogo online para habilitar
+          Configura los contextos públicos de la sucursal en Configuración &gt; Tienda en línea para habilitar
           esta selección
         </p>
         <p

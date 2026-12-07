@@ -73,6 +73,18 @@ const canSubmit = computed(
   () => readiness.value.mode === 'ready' && !disabledReason.value && !isClosing.value,
 )
 
+/**
+ * Handoff 63 §6: the branch's cash still in drivers' hands. Informative only (never blocks the
+ * close); shown to whoever sees this step, the cashier included. `null` = unknown → nothing, and
+ * nothing either when no driver holds cash. Review R3-003: never on a closed corte — the value is
+ * the branch's LIVE total, not the figure at that close.
+ */
+const pendingDriverCash = computed<string | null>(() => {
+  if (readiness.value.mode === 'closed') return null
+  const cents = props.detail.pendingDriverCashCents
+  return typeof cents === 'number' && cents > 0 ? formatCentsMXN(cents) : null
+})
+
 const closedFolio = computed(() => props.detail.closing?.folio ? displayClosingFolio(props.detail.closing.folio) : null)
 
 function openConfirm() {
@@ -101,6 +113,17 @@ async function confirmClose() {
   <section class="cc-step" data-testid="cash-close-step" aria-labelledby="cash-close-title">
     <h3 id="cash-close-title" class="sr-only">Cerrar caja</h3>
     <p class="sr-only" role="status" aria-live="polite">{{ statusMessage }}</p>
+
+    <div v-if="pendingDriverCash" class="cc-callout" data-testid="cash-close-driver-cash">
+      <UIcon name="i-lucide-truck" class="cc-callout__icon" aria-hidden="true" />
+      <div class="cc-callout__body">
+        <p class="cc-callout__title">Quedan {{ pendingDriverCash }} en manos de repartidores</p>
+        <p class="cc-meta">
+          No entra en esta caja hasta que un cajero lo reciba. El gerente lo ve en la lista de efectivo de
+          repartidores.
+        </p>
+      </div>
+    </div>
 
     <!-- Closed: the corte exists. -->
     <div v-if="readiness.mode === 'closed'" class="cc-callout cc-callout--ok" data-testid="cash-close-closed">

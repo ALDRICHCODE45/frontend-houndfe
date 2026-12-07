@@ -36,6 +36,11 @@ const catalog = ref<Array<{ id: string; name: string; category: string; subtitle
 vi.mock('@/features/POS/sales/composables/useSalePaymentMethods', () => ({
   useSalePaymentMethods: () => ({ data: catalog }),
 }))
+// The sheet asks the auth store whether the catalog may be requested (read:Sale, T7 B2); the
+// permission cases live in CollectStopPaymentSheet.permission.spec.ts.
+vi.mock('@/features/auth/stores/useAuthStore', () => ({
+  useAuthStore: () => ({ currentTenantId: 'tenant-1', userCan: () => true }),
+}))
 const sessions = ref<Array<{ id: string }>>([])
 vi.mock('@/features/POS/cash-register/composables/useCashSaleSession', () => ({
   useCashSaleSession: () => ({ availableSessions: computed(() => sessions.value), isFetching: computed(() => false), refetch: vi.fn() }),

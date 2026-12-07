@@ -7,8 +7,10 @@
  * this field has NO implicit minimum: `minIso`/`maxIso` restrict the calendar
  * only when a screen passes them. The value is an exact `YYYY-MM-DD` calendar
  * day; no JS Date is involved in selection, so no time zone shifts the day.
+ * Picking a day closes the popover, like the other date fields (T7 / L11);
+ * «Limpiar» keeps it open so another day can be chosen.
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { CalendarDate } from '@internationalized/date'
 import { parseMexicoCityCalendarDate } from '@/core/shared/utils/mexicoCityCalendar'
 
@@ -56,9 +58,14 @@ function formatCalendarDate(date: CalendarDate | null | undefined): string {
   return DATE_LABEL.format(instant)
 }
 
+const open = ref(false)
+
 const calendarValue = computed({
   get: () => parseMexicoCityCalendarDate(props.modelValue) ?? undefined,
-  set: (value: CalendarDate | undefined) => emit('update:modelValue', value ? value.toString() : null),
+  set: (value: CalendarDate | undefined) => {
+    emit('update:modelValue', value ? value.toString() : null)
+    if (value) open.value = false
+  },
 })
 
 const minDate = computed(() => parseMexicoCityCalendarDate(props.minIso) ?? undefined)
@@ -85,7 +92,7 @@ function clearDate() {
 </script>
 
 <template>
-  <UPopover :disabled="disabled" :ui="portalClass ? { content: portalClass } : undefined">
+  <UPopover v-model:open="open" :disabled="disabled" :ui="portalClass ? { content: portalClass } : undefined">
     <UButton
       :label="formattedLabel || placeholder"
       icon="i-lucide-calendar"

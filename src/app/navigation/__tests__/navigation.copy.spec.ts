@@ -33,7 +33,7 @@ describe('shell copy', () => {
   })
 
   it('uses one name for the expiring documents page, the same as its title', () => {
-    const labelsOfHr = navigationGroups.find((group) => group.label === 'RR.HH.')!.children.map((child) => child.label)
+    const labelsOfHr = navigationGroups.find((group) => group.id === 'rrhh')!.children.map((child) => child.label)
     expect(labelsOfHr).toContain('Documentos por vencer')
     expect(labelsOfHr).not.toContain('Vencimientos')
   })

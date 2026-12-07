@@ -26,7 +26,7 @@ import { useSidebar } from '../useSidebar'
 
 function sistemaLabels() {
   const items = useSidebar().getNavigationItems(false)
-  return items.find((item) => item.label === 'Sistema')?.children?.map((child) => child.label) ?? []
+  return items.find((item) => item.label === 'Configuración')?.children?.map((child) => child.label) ?? []
 }
 
 describe('useSidebar — Punto de venta', () => {
@@ -40,7 +40,7 @@ describe('useSidebar — Punto de venta', () => {
     expect(sistemaLabels()).toEqual(['Punto de venta'])
     const entry = useSidebar()
       .getNavigationItems(false)
-      .find((item) => item.label === 'Sistema')!
+      .find((item) => item.label === 'Configuración')!
       .children!.find((child) => child.label === 'Punto de venta')!
     expect(entry.to).toBe('/sistema/punto-de-venta')
   })

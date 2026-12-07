@@ -173,7 +173,7 @@ const verificationNotes = computed(() => verificationCount.value?.notes?.trim() 
       v-if="!canVerify"
       kind="forbidden"
       title="Sin permiso para verificar"
-      description="Necesitas los permisos «Verificar conteos» y «Ver sesiones de toda la sucursal»."
+      description="Necesitas los permisos «Verificar el conteo del cajero» y «Ver los turnos de todos los cajeros»."
       data-testid="cash-verification-forbidden"
     />
 

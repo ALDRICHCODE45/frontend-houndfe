@@ -34,6 +34,11 @@ vi.mock('../composables/useAusencias', async (importOriginal) => ({
   useCreateTimeOff: () => ({ mutateAsync: vi.fn(), isPending: ref(false) }),
   useCancelTimeOff: () => ({ mutateAsync: vi.fn(), isPending: ref(false) }),
 }))
+// Handoff 62: no branch calendar loaded → the Monday–Friday default applies.
+vi.mock('../composables/useWorkCalendar', async () => {
+  const { ref: vueRef } = await import('vue')
+  return { useWorkCalendar: () => ({ data: vueRef(undefined) }) }
+})
 vi.mock('../composables/useReviewTimeOff', () => ({
   useReviewTimeOff: () => ({ mutateAsync: vi.fn(), isPending: ref(false) }),
 }))
@@ -101,6 +106,30 @@ describe('EmployeeDateField', () => {
     expect(disabled).not.toContain('7')
     expect(document.querySelector('[data-testid="date-field-range-hint"]')?.textContent)
       .toContain('Desde el 7 de diciembre de 2026')
+  })
+
+  // T7 (L11): «Días laborales» rest day — the picker stayed open after a day was chosen. Like the
+  // other date fields (SettleRefundSlideover), picking a day sets it and closes the popover.
+  it('closes the calendar once a day is picked', async () => {
+    const wrapper = mountWithUApp(EmployeeDateField, { props: { modelValue: '2026-12-05' }, attachTo: document.body })
+    await openTrigger()
+    const day12 = Array.from(document.querySelectorAll<HTMLElement>('[data-slot="cellTrigger"]'))
+      .find((cell) => cell.textContent?.trim() === '12' && !cell.hasAttribute('data-outside-view'))
+    expect(day12).toBeTruthy()
+    day12!.click()
+    await settle()
+    const emitted = wrapper.emitted('update:modelValue')
+    expect(emitted?.slice(-1)[0]).toEqual(['2026-12-12'])
+    expect(document.querySelectorAll('[data-slot="cellTrigger"]')).toHaveLength(0)
+  })
+
+  it('keeps the calendar open when «Limpiar» empties the date', async () => {
+    const wrapper = mountWithUApp(EmployeeDateField, { props: { modelValue: '2026-12-05' }, attachTo: document.body })
+    await openTrigger()
+    document.querySelector<HTMLButtonElement>('[data-testid="date-field-popover-clear"]')!.click()
+    await settle()
+    expect(wrapper.emitted('update:modelValue')?.slice(-1)[0]).toEqual([null])
+    expect(document.querySelectorAll('[data-slot="cellTrigger"]').length).toBeGreaterThan(27)
   })
 })
 

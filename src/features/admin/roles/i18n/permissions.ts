@@ -4,8 +4,8 @@
  * The backend exposes permissions as `(subject, action)` pairs (e.g.
  * `TenantMembership:create`). Those technical strings are useful for
  * debugging, support tickets, and direct correlation with backend
- * endpoints — they are still rendered as a small monospace badge in the
- * UI — but they are NOT what the user reads first when assigning a role.
+ * endpoints — the search still matches them — but they are NEVER rendered
+ * in the role editor (owner decision S5a, 2026-12-06).
  *
  * This module maps every (subject, action) the backend exposes to:
  *   - a short, action-oriented label in neutral Spanish (the "title")
@@ -55,7 +55,7 @@ const SUBJECT_LABELS: Record<string, string> = {
   SatKey: 'Claves del SAT',
   ReceiptEvidence: 'Comprobantes de pago',
   NotificationConfig: 'Configuración de notificaciones',
-  TenantCatalogSettings: 'Catálogo en línea de la sucursal',
+  TenantCatalogSettings: 'Tienda en línea de la sucursal',
   // sdd payment-details-admin S1 — REQ-AUTH-003: subject label surfaced in
   // the sidebar/menu AND the role permissions UI. Must stay in sync with
   // auth.types.ts AppSubject + ability.ts APP_SUBJECTS.
@@ -68,6 +68,10 @@ const SUBJECT_LABELS: Record<string, string> = {
   // the sidebar/menu AND the role permissions UI. Must stay in sync with
   // auth.types.ts AppSubject + ability.ts APP_SUBJECTS.
   DeliveryRoute: 'Rutas de entrega',
+  // ODD owner-decisions-permissions T6 (handoff 63 §2): driver cash custody. Must stay in sync
+  // with auth.types.ts AppSubject + ability.ts APP_SUBJECTS.
+  DriverCashHandover: 'Entregas de efectivo de repartidores',
+  DriverCashCustody: 'Efectivo en manos de repartidores',
   // ODD human-decisions-restock-inbox HD1: subject label surfaced in the sidebar/
   // menu AND the role permissions UI. Generic and future-safe (not RESTOCK-only).
   // Must stay in sync with auth.types.ts AppSubject + ability.ts APP_SUBJECTS.
@@ -132,7 +136,8 @@ export interface PermissionArea {
 /**
  * Business areas of the role editor (ROLES-04), in the same order as the
  * side menu: POS (split in sales, catalog, cash and shipping), Chatbot,
- * Compras, RR.HH., Admin and Sistema. Unknown subjects go to «Otros», last.
+ * Compras, Personal, Administración and Configuración. Unknown subjects go
+ * to «Otros», last.
  */
 export const PERMISSION_AREAS: readonly PermissionArea[] = [
   { id: 'sales', label: 'Ventas y clientes' },
@@ -141,83 +146,213 @@ export const PERMISSION_AREAS: readonly PermissionArea[] = [
   { id: 'shipping', label: 'Envíos y entregas' },
   { id: 'chatbot', label: 'Chatbot' },
   { id: 'procurement', label: 'Compras' },
-  { id: 'hr', label: 'RR.HH.' },
+  { id: 'hr', label: 'Personal' },
   { id: 'admin', label: 'Administración' },
-  { id: 'system', label: 'Sistema' },
+  { id: 'system', label: 'Configuración' },
   { id: 'other', label: 'Otros' },
 ]
 
-const SUBJECT_AREA: Record<string, string> = {
-  Analytics: 'sales',
-  Sale: 'sales',
-  SaleComment: 'sales',
-  SaleRefund: 'sales',
-  SalePromotion: 'sales',
-  PriceOverride: 'sales',
-  Quotation: 'sales',
-  Promotion: 'sales',
-  Customer: 'sales',
-  CustomerPhone: 'sales',
-  ReceiptEvidence: 'sales',
-  Backorder: 'sales',
-  Product: 'catalog',
-  Brand: 'catalog',
-  Category: 'catalog',
-  GlobalPriceList: 'catalog',
-  SatKey: 'catalog',
-  InventoryJournal: 'catalog',
-  InventoryAdjustment: 'catalog',
-  ProductEditorialDraft: 'catalog',
-  ProductCost: 'catalog',
-  File: 'catalog',
-  CashRegister: 'cash',
-  CashSession: 'cash',
-  CashCount: 'cash',
-  CashIn: 'cash',
-  CashOut: 'cash',
-  CashVerification: 'cash',
-  CashHandover: 'cash',
-  CashClosing: 'cash',
-  CashSessionAudit: 'cash',
-  DeliveryRoute: 'shipping',
-  DeliveryZone: 'shipping',
-  Shipment: 'shipping',
-  ShippingCharge: 'shipping',
-  ShippingSupport: 'shipping',
-  ShippingSettings: 'shipping',
-  ChatbotRequest: 'chatbot',
-  ChatbotRequestAssignment: 'chatbot',
-  ChatbotConversation: 'chatbot',
-  ChatbotEscalation: 'chatbot',
-  HumanDecision: 'chatbot',
-  ProcurementSupplier: 'procurement',
-  ProcurementPurchaseOrder: 'procurement',
-  ProcurementOrderConfirmation: 'procurement',
-  ProcurementOrderCancellation: 'procurement',
-  Employee: 'hr',
-  EmployeeDocument: 'hr',
-  EmployeeEmergencyContact: 'hr',
-  EmployeeSalary: 'hr',
-  EmployeeTimeOff: 'hr',
-  EmployeeTimeOffMedical: 'hr',
-  User: 'admin',
-  Role: 'admin',
-  Tenant: 'admin',
-  TenantMembership: 'admin',
-  PaymentDetail: 'admin',
-  PaymentMethod: 'admin',
-  NotificationConfig: 'system',
-  TenantCatalogSettings: 'system',
-  ChatbotSettings: 'system',
-  ChatbotSettingsAllBranches: 'system',
-  PosSettings: 'system',
+/**
+ * A business «module» of the role editor: one collapsible row that gathers
+ * one or more backend subjects (owner decision S5b, 2026-12-06).
+ */
+export interface PermissionModule {
+  id: string
+  label: string
+  /** Id of a PERMISSION_AREAS entry. */
+  area: string
+  /** Backend subjects, in the order their permissions are listed. */
+  subjects: readonly string[]
+}
+
+/**
+ * Modules in workflow order inside each area (never alphabetical), areas in
+ * PERMISSION_AREAS order. Every visible backend subject belongs to exactly
+ * one module; a subject missing here becomes its own module (see
+ * getPermissionModule).
+ */
+export const PERMISSION_MODULES: readonly PermissionModule[] = [
+  { id: 'sales-summary', label: 'Resumen de ventas', area: 'sales', subjects: ['Analytics'] },
+  { id: 'sales', label: 'Ventas', area: 'sales', subjects: ['Sale', 'SalePromotion', 'PriceOverride'] },
+  { id: 'sale-comments', label: 'Comentarios en ventas', area: 'sales', subjects: ['SaleComment'] },
+  { id: 'quotations', label: 'Cotizaciones', area: 'sales', subjects: ['Quotation'] },
+  { id: 'promotions', label: 'Promociones', area: 'sales', subjects: ['Promotion'] },
+  { id: 'customers', label: 'Clientes', area: 'sales', subjects: ['Customer', 'CustomerPhone'] },
+  { id: 'receipts', label: 'Comprobantes de pago', area: 'sales', subjects: ['ReceiptEvidence'] },
+  { id: 'refunds', label: 'Reembolsos', area: 'sales', subjects: ['SaleRefund'] },
+  { id: 'backorders', label: 'Pedidos por reposición', area: 'sales', subjects: ['Backorder'] },
+
+  { id: 'products', label: 'Productos', area: 'catalog', subjects: ['Product', 'ProductCost'] },
+  {
+    id: 'inventory',
+    label: 'Inventario',
+    area: 'catalog',
+    subjects: ['InventoryJournal', 'InventoryAdjustment'],
+  },
+  { id: 'brands', label: 'Marcas', area: 'catalog', subjects: ['Brand'] },
+  { id: 'categories', label: 'Categorías', area: 'catalog', subjects: ['Category'] },
+  { id: 'price-lists', label: 'Listas de precios', area: 'catalog', subjects: ['GlobalPriceList'] },
+  {
+    id: 'online-store-listings',
+    label: 'Tienda en línea: fichas de producto',
+    area: 'catalog',
+    subjects: ['ProductEditorialDraft'],
+  },
+  { id: 'files', label: 'Fotos y archivos', area: 'catalog', subjects: ['File'] },
+  { id: 'sat-keys', label: 'Claves del SAT', area: 'catalog', subjects: ['SatKey'] },
+
+  { id: 'cash-registers', label: 'Cajas', area: 'cash', subjects: ['CashRegister'] },
+  {
+    id: 'cash-sessions',
+    label: 'Turnos de caja',
+    area: 'cash',
+    subjects: ['CashSession', 'CashIn', 'CashOut', 'CashCount', 'CashClosing'],
+  },
+  { id: 'cash-handovers', label: 'Entregas de efectivo', area: 'cash', subjects: ['CashHandover'] },
+  {
+    id: 'cash-supervision',
+    label: 'Supervisión de cajas',
+    area: 'cash',
+    subjects: ['CashSessionAudit', 'CashVerification'],
+  },
+
+  { id: 'delivery-routes', label: 'Rutas de reparto', area: 'shipping', subjects: ['DeliveryRoute'] },
+  {
+    id: 'driver-cash',
+    label: 'Efectivo de repartidores',
+    area: 'shipping',
+    subjects: ['DriverCashHandover', 'DriverCashCustody'],
+  },
+  { id: 'delivery-zones', label: 'Zonas de entrega', area: 'shipping', subjects: ['DeliveryZone'] },
+  {
+    id: 'shipments',
+    label: 'Guías y cobro de envío',
+    area: 'shipping',
+    subjects: ['Shipment', 'ShippingCharge'],
+  },
+  { id: 'shipping-support', label: 'Apoyo de envío', area: 'shipping', subjects: ['ShippingSupport'] },
+  {
+    id: 'shipping-settings',
+    label: 'Configuración de envíos',
+    area: 'shipping',
+    subjects: ['ShippingSettings'],
+  },
+
+  {
+    id: 'chatbot-requests',
+    label: 'Solicitudes del chatbot',
+    area: 'chatbot',
+    subjects: ['ChatbotRequest', 'ChatbotConversation', 'ChatbotRequestAssignment', 'ChatbotEscalation'],
+  },
+  { id: 'human-decisions', label: 'Decisiones pendientes', area: 'chatbot', subjects: ['HumanDecision'] },
+  {
+    id: 'chatbot-settings',
+    label: 'Configuración del chatbot',
+    area: 'chatbot',
+    subjects: ['ChatbotSettings', 'ChatbotSettingsAllBranches'],
+  },
+
+  { id: 'suppliers', label: 'Proveedores', area: 'procurement', subjects: ['ProcurementSupplier'] },
+  {
+    id: 'purchase-orders',
+    label: 'Órdenes de compra',
+    area: 'procurement',
+    subjects: ['ProcurementPurchaseOrder', 'ProcurementOrderConfirmation', 'ProcurementOrderCancellation'],
+  },
+
+  { id: 'employees', label: 'Colaboradores', area: 'hr', subjects: ['Employee'] },
+  { id: 'employee-documents', label: 'Documentos', area: 'hr', subjects: ['EmployeeDocument'] },
+  {
+    id: 'emergency-contacts',
+    label: 'Contactos de emergencia',
+    area: 'hr',
+    subjects: ['EmployeeEmergencyContact'],
+  },
+  { id: 'salaries', label: 'Sueldos y compensaciones', area: 'hr', subjects: ['EmployeeSalary'] },
+  {
+    id: 'time-off',
+    label: 'Ausencias e incapacidades',
+    area: 'hr',
+    subjects: ['EmployeeTimeOff', 'EmployeeTimeOffMedical'],
+  },
+
+  { id: 'users', label: 'Usuarios', area: 'admin', subjects: ['User', 'TenantMembership'] },
+  { id: 'roles', label: 'Roles', area: 'admin', subjects: ['Role'] },
+  { id: 'branches', label: 'Sucursales', area: 'admin', subjects: ['Tenant'] },
+  { id: 'payment-methods', label: 'Métodos de cobro', area: 'admin', subjects: ['PaymentMethod'] },
+  { id: 'bank-accounts', label: 'Cuentas bancarias', area: 'admin', subjects: ['PaymentDetail'] },
+
+  { id: 'online-store', label: 'Tienda en línea', area: 'system', subjects: ['TenantCatalogSettings'] },
+  { id: 'pos-settings', label: 'Punto de venta', area: 'system', subjects: ['PosSettings'] },
+  { id: 'notifications', label: 'Notificaciones', area: 'system', subjects: ['NotificationConfig'] },
+]
+
+const MODULE_BY_SUBJECT = new Map(
+  PERMISSION_MODULES.flatMap((module) => module.subjects.map((subject) => [subject, module] as const)),
+)
+
+const MODULE_BY_ID = new Map(PERMISSION_MODULES.map((module) => [module.id, module]))
+
+/** Position of a curated module in PERMISSION_MODULES; fallback modules sort after them. */
+export function getPermissionModuleIndex(moduleId: string): number {
+  const module = MODULE_BY_ID.get(moduleId)
+  return module ? PERMISSION_MODULES.indexOf(module) : PERMISSION_MODULES.length
+}
+
+/**
+ * Module of a backend subject. A subject without a curated module becomes
+ * its own module (id and subject = the subject, label = its subject label)
+ * under «Otros».
+ */
+export function getPermissionModule(subject: string): PermissionModule {
+  return (
+    MODULE_BY_SUBJECT.get(subject) ?? {
+      id: subject,
+      label: getSubjectLabel(subject),
+      area: 'other',
+      subjects: [subject],
+    }
+  )
+}
+
+/** Module by id; an unknown id is treated as the fallback module of that subject. */
+export function getPermissionModuleById(moduleId: string): PermissionModule {
+  return MODULE_BY_ID.get(moduleId) ?? getPermissionModule(moduleId)
 }
 
 export function getSubjectArea(subject: string): PermissionArea {
-  const id = SUBJECT_AREA[subject] ?? 'other'
+  const id = getPermissionModule(subject).area
   return (
     PERMISSION_AREAS.find((area) => area.id === id) ?? PERMISSION_AREAS[PERMISSION_AREAS.length - 1]!
   )
+}
+
+/**
+ * Action order inside a module (S5c): read, start, create, update, validate,
+ * publish, export, delete, batch_delete; an unknown action next; `manage`
+ * («todo») always last. `start` («Iniciar mis rutas asignadas») sits right
+ * after `read` (owner decisions T6).
+ */
+const ACTION_ORDER = [
+  'read',
+  'start',
+  'create',
+  'update',
+  'validate',
+  'publish',
+  'export',
+  'delete',
+  'batch_delete',
+] as const
+
+function actionRank(action: string): number {
+  if (action === 'manage') return ACTION_ORDER.length + 1
+  const index = (ACTION_ORDER as readonly string[]).indexOf(action)
+  return index === -1 ? ACTION_ORDER.length : index
+}
+
+export function comparePermissionActions(a: string, b: string): number {
+  return actionRank(a) - actionRank(b)
 }
 
 interface PermissionCopy {
@@ -233,7 +368,7 @@ interface PermissionCopy {
  *     ("Crear", "Agregar", "Editar", "Quitar", "Ver"). Avoid passive phrasing.
  *   - Descriptions explain WHAT the permission unlocks and any caveat
  *     worth knowing (e.g. "La cuenta del usuario sigue existiendo").
- *   - `manage` is the backend wildcard; describe it as "Gestión completa".
+ *   - `manage` is the backend wildcard; label it «Acceso total a …» (S5d).
  */
 const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
   TenantMembership: {
@@ -254,7 +389,7 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       description: 'Sacar a un usuario de esta sucursal. La cuenta del usuario sigue existiendo.',
     },
     manage: {
-      label: 'Gestión completa de miembros',
+      label: 'Acceso total a miembros',
       description:
         'Agregar, ver, cambiar rol y quitar miembros de esta sucursal sin restricciones.',
     },
@@ -275,10 +410,10 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
     },
     delete: {
       label: 'Desactivar usuarios',
-      description: 'Marcar un usuario como inactivo. No se borra de la base; puede reactivarse.',
+      description: 'Marcar un usuario como inactivo. No se borra; puede reactivarse.',
     },
     manage: {
-      label: 'Gestión completa de usuarios',
+      label: 'Acceso total a usuarios',
       description: 'Crear, ver, editar y desactivar cualquier usuario sin restricciones.',
     },
   },
@@ -302,7 +437,7 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
         'Marcar una sucursal como inactiva. Los datos se conservan pero queda inaccesible.',
     },
     manage: {
-      label: 'Gestión completa de sucursales',
+      label: 'Acceso total a sucursales',
       description:
         'Crear, editar y desactivar cualquier sucursal sin restricciones. Asignar con extremo cuidado.',
     },
@@ -327,7 +462,7 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
         'Borrar un rol. Los usuarios que lo tengan asignado pueden quedar sin permisos en esta sucursal.',
     },
     manage: {
-      label: 'Gestión completa de roles',
+      label: 'Acceso total a roles',
       description:
         'Crear, editar y eliminar roles, y asignarles cualquier combinación de permisos.',
     },
@@ -351,7 +486,7 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       description: 'Borrar una marca. Los productos asociados pueden verse afectados.',
     },
     manage: {
-      label: 'Gestión completa de marcas',
+      label: 'Acceso total a marcas',
       description: 'Crear, editar y eliminar marcas sin restricciones.',
     },
   },
@@ -374,7 +509,7 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       description: 'Borrar una categoría. Los productos asociados pueden verse afectados.',
     },
     manage: {
-      label: 'Gestión completa de categorías',
+      label: 'Acceso total a categorías',
       description: 'Crear, editar y eliminar categorías sin restricciones.',
     },
   },
@@ -399,7 +534,7 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       description: 'Borrar productos del catálogo de la sucursal.',
     },
     manage: {
-      label: 'Gestión completa de productos',
+      label: 'Acceso total a productos',
       description:
         'Crear, ver, editar y eliminar productos y todo lo relacionado (variantes, lotes, precios, imágenes).',
     },
@@ -424,7 +559,7 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       description: 'Borrar borradores de venta antes de cobrarlos.',
     },
     manage: {
-      label: 'Gestión completa de ventas',
+      label: 'Acceso total a ventas',
       description:
         'Registrar, ver, editar y eliminar ventas sin restricciones, incluyendo pagos y vendedores.',
     },
@@ -449,7 +584,7 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
         'Borrar los comentarios de venta que uno mismo creó. Los de otros usuarios no se tocan.',
     },
     manage: {
-      label: 'Gestión completa de comentarios',
+      label: 'Acceso total a comentarios',
       description:
         'Crear, ver, editar y eliminar cualquier comentario de venta, incluso de otros usuarios.',
     },
@@ -473,14 +608,14 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       description: 'Borrar clientes de la sucursal.',
     },
     manage: {
-      label: 'Gestión completa de clientes',
+      label: 'Acceso total a clientes',
       description: 'Crear, ver, editar y eliminar clientes y sus direcciones.',
     },
     // customers-bulk-actions: explicit permission; `manage:Customer` does not include it.
     export: {
       label: 'Exportar clientes',
       description:
-        'Descargar en CSV los datos de los clientes seleccionados. Requiere «Ver clientes»; «Gestión completa de clientes» no lo incluye.',
+        'Descargar en CSV los datos de los clientes seleccionados. Requiere «Ver clientes»; «Acceso total a clientes» no lo incluye.',
     },
   },
 
@@ -502,7 +637,7 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       description: 'Borrar promociones de la sucursal.',
     },
     manage: {
-      label: 'Gestión completa de promociones',
+      label: 'Acceso total a promociones',
       description: 'Crear, ver, editar y eliminar promociones sin restricciones.',
     },
     batch_delete: {
@@ -517,15 +652,15 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       description: 'Cargar archivos nuevos (imágenes, documentos) en la sucursal.',
     },
     read: {
-      label: 'Ver archivos',
-      description: 'Consultar metadatos de archivos cargados.',
+      label: 'Ver fotos y archivos',
+      description: 'Ver las fotos y documentos cargados.',
     },
     delete: {
       label: 'Eliminar archivos',
       description: 'Borrar archivos cargados, tanto del almacenamiento como del registro.',
     },
     manage: {
-      label: 'Gestión completa de archivos',
+      label: 'Acceso total a fotos y archivos',
       description: 'Subir, ver y eliminar archivos sin restricciones.',
     },
   },
@@ -548,7 +683,7 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       description: 'Dar de baja a un colaborador. Los datos históricos se conservan.',
     },
     manage: {
-      label: 'Gestión completa de colaboradores',
+      label: 'Acceso total a colaboradores',
       description: 'Registrar, ver, editar y desactivar colaboradores sin restricciones.',
     },
     batch_delete: {
@@ -571,7 +706,7 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       description: 'Borrar documentos del expediente del colaborador.',
     },
     manage: {
-      label: 'Gestión completa de documentos',
+      label: 'Acceso total a documentos',
       description: 'Subir, ver y eliminar documentos de colaboradores sin restricciones.',
     },
   },
@@ -594,7 +729,7 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       description: 'Borrar un contacto de emergencia del expediente.',
     },
     manage: {
-      label: 'Gestión completa de contactos de emergencia',
+      label: 'Acceso total a contactos de emergencia',
       description: 'Agregar, ver, editar y eliminar contactos de emergencia sin restricciones.',
     },
   },
@@ -609,7 +744,7 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       description: 'Consultar el historial salarial y ajustes de un colaborador.',
     },
     manage: {
-      label: 'Gestión completa de compensaciones',
+      label: 'Acceso total a compensaciones',
       description: 'Registrar y consultar compensaciones sin restricciones. Información sensible.',
     },
   },
@@ -632,7 +767,7 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       description: 'Eliminar una solicitud de ausencia pendiente.',
     },
     manage: {
-      label: 'Gestión completa de ausencias',
+      label: 'Acceso total a ausencias',
       description: 'Solicitar, ver, aprobar y cancelar ausencias de cualquier colaborador.',
     },
   },
@@ -663,7 +798,7 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       description: 'Borrar listas de precios completas.',
     },
     manage: {
-      label: 'Gestión completa de listas de precios',
+      label: 'Acceso total a listas de precios',
       description: 'Crear, ver, editar y eliminar listas de precios globales sin restricciones.',
     },
   },
@@ -687,7 +822,7 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       description: 'Confirmar o rechazar los comprobantes de pago enviados para revisión.',
     },
     manage: {
-      label: 'Gestión completa de comprobantes',
+      label: 'Acceso total a comprobantes',
       description: 'Ver, confirmar y rechazar comprobantes de pago sin restricciones.',
     },
   },
@@ -696,13 +831,13 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
   // (alertas de bajo stock). Backend solo expone read + update.
   TenantCatalogSettings: {
     read: {
-      label: 'Ver configuración del catálogo online',
-      description: 'Consultar la publicación y los contextos públicos del catálogo de la sucursal.',
+      label: 'Ver configuración de la tienda en línea',
+      description: 'Consultar la publicación y los contextos públicos de la tienda en línea de la sucursal.',
     },
     update: {
-      label: 'Editar configuración del catálogo online',
+      label: 'Editar configuración de la tienda en línea',
       description:
-        'Modificar la publicación, los contextos públicos y la presentación de stock del catálogo.',
+        'Modificar la publicación, los contextos públicos y la presentación de stock de la tienda en línea.',
     },
   },
 
@@ -773,7 +908,8 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
   },
 
   // sdd delivery-routes S1a — REQ-AUTH-DR-002 + REQ-AUTH-DR-004: DeliveryRoute
-  // registers exactly the 4 CRUD actions (create / read / update / delete).
+  // registers the 4 CRUD actions (create / read / update / delete) plus `start`
+  // (handoff 59, owner decisions T6).
   // NO `manage`, NO `batch_delete` — the backend RBAC registry exposes only
   // these four; any other key would surface in the role UI as a permission
   // the backend never seeds. `create` and `delete` together are the
@@ -781,19 +917,48 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
   DeliveryRoute: {
     create: {
       label: 'Crear rutas de entrega',
-      description: 'Agrupar ventas pendientes o enviadas en una ruta y asignar un repartidor.',
+      description:
+        'Agrupar ventas pendientes o enviadas en una ruta, asignar un repartidor y administrar cualquier ruta. Junto con «Editar rutas de entrega», iniciar cualquier ruta.',
     },
     read: {
       label: 'Ver rutas de entrega',
       description: 'Listar y consultar rutas de entrega (propias para repartidores).',
     },
+    // ODD owner-decisions-permissions T6 (handoff 59 §1 rows 3-4): new code.
+    start: {
+      label: 'Iniciar mis rutas asignadas',
+      description:
+        'Iniciar solo las rutas en las que uno mismo es el repartidor asignado. Requiere también «Ver rutas de entrega».',
+    },
     update: {
       label: 'Editar rutas de entrega',
-      description: 'Editar rutas en borrador, iniciarlas, cancelarlas y registrar entregas.',
+      description:
+        'Registrar llegadas, saltar paradas y cobrar en las paradas de las rutas propias; con «Crear rutas de entrega», en cualquier ruta.',
     },
     delete: {
       label: 'Eliminar rutas de entrega',
       description: 'Eliminar rutas en borrador sin paradas.',
+    },
+  },
+
+  // ODD owner-decisions-permissions T6 (handoff 63 §2): exactly the three backend codes.
+  DriverCashHandover: {
+    create: {
+      label: 'Entregar efectivo de ruta',
+      description:
+        'Ver el efectivo cobrado en las rutas propias que sigue en manos del repartidor y entregárselo a un cajero con caja abierta.',
+    },
+    update: {
+      label: 'Recibir efectivo de repartidores',
+      description:
+        'Recibir en la caja abierta propia el efectivo que entrega un repartidor y anotar cuánto se contó. Entra a esa caja y a su corte.',
+    },
+  },
+
+  DriverCashCustody: {
+    read: {
+      label: 'Ver quién tiene efectivo de ruta',
+      description: 'Consultar qué repartidores tienen efectivo cobrado pendiente de entregar y cuánto.',
     },
   },
 
@@ -898,7 +1063,7 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       description: 'Cancelar una guía comprada; el reembolso va al saldo del proveedor.',
     },
     manage: {
-      label: 'Gestión completa de guías',
+      label: 'Acceso total a guías de envío',
       description: 'Todo lo anterior y conciliar compras con resultado incierto.',
     },
   },
@@ -1011,7 +1176,7 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
 
   CashVerification: {
     create: {
-      label: 'Verificar conteos',
+      label: 'Verificar el conteo del cajero',
       description: 'Recontar por separado el efectivo que declaró el cajero y confirmar o anotar la diferencia.',
     },
   },
@@ -1037,15 +1202,15 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       description: 'Cerrar un turno de caja con su corte.',
     },
     read: {
-      label: 'Ver cortes',
+      label: 'Ver cortes de caja',
       description: 'Consultar los cortes de caja y el historial de cada caja.',
     },
   },
 
   CashSessionAudit: {
     read: {
-      label: 'Ver sesiones de toda la sucursal',
-      description: 'Consultar las sesiones de caja y los movimientos de cualquier cajero, no solo los propios.',
+      label: 'Ver los turnos de todos los cajeros',
+      description: 'Consultar los turnos de caja y los movimientos de cualquier cajero, no solo los propios.',
     },
   },
 
@@ -1209,11 +1374,12 @@ const ACTION_FALLBACK_LABELS: Record<string, string> = {
   read: 'Ver',
   update: 'Editar',
   delete: 'Eliminar',
-  manage: 'Gestión completa',
+  manage: 'Acceso total',
   batch_delete: 'Eliminar varios',
   validate: 'Validar',
   publish: 'Publicar',
   export: 'Exportar',
+  start: 'Iniciar',
 }
 
 export function getPermissionLabel(subject: string, action: string): string {

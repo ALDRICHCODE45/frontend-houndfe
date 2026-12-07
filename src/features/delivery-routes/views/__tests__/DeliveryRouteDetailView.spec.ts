@@ -40,6 +40,7 @@ const roleMock = {
   canDelete: ref(false),
   canUpdate: ref(false),
   canRead: ref(true),
+  canStart: ref(false),
 }
 
 vi.mock('../../composables/useDeliveryRouteRole', () => ({
@@ -451,7 +452,7 @@ const CANCEL = `${DELIVERY_ROUTE_COPY.actions.cancel}…`
 const DELETE = `${DELIVERY_ROUTE_COPY.actions.delete}…`
 
 type RoleFlagOverrides = Partial<
-  Record<'isManager' | 'isDriver' | 'canCreate' | 'canDelete' | 'canUpdate' | 'canRead', { value: boolean }>
+  Record<'isManager' | 'isDriver' | 'canCreate' | 'canDelete' | 'canUpdate' | 'canRead' | 'canStart', { value: boolean }>
 >
 
 function resetRoleFlags(overrides: RoleFlagOverrides = {}) {
@@ -463,6 +464,7 @@ function resetRoleFlags(overrides: RoleFlagOverrides = {}) {
   roleMock.canDelete.value = overrides.canDelete?.value ?? false
   roleMock.canUpdate.value = overrides.canUpdate?.value ?? false
   roleMock.canRead.value = overrides.canRead?.value ?? true
+  roleMock.canStart.value = overrides.canStart?.value ?? false
 }
 
 function resetDetailState(overrides: Partial<{
@@ -1814,5 +1816,78 @@ describe('DeliveryRouteDetailView — handoff 48 (ENVIOS-01, D24, D25, route man
     expect(wrapper.find('[data-testid="detail-start-button"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="detail-append-section"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="detail-reorder-panel-stub"]').exists()).toBe(true)
+  })
+})
+
+// ODD owner-decisions-permissions T4 (handoff 59 §1 rows 3-4): «Iniciar ruta» for
+// (create AND update) on any route, or start:DeliveryRoute on the own route — never by role.
+describe('DeliveryRouteDetailView — «Iniciar ruta» with start:DeliveryRoute (59 rows 3-4)', () => {
+  it('a driver with start sees «Iniciar ruta» on the own DRAFT and starts it after confirming', async () => {
+    const wrapper = await mountDriver({ data: makeDraftRoute() }, { canStart: { value: true } })
+    const button = wrapper.get('[data-testid="detail-driver-start"]')
+    expect(button.text()).toContain(DELIVERY_ROUTE_COPY.actions.start)
+    await button.trigger('click')
+    await flushPromises()
+    expect(confirmModalState.open).toBe(true)
+    expect(confirmModalState.title).toBe(DELIVERY_ROUTE_COPY.confirm.start.title)
+    await wrapper.get('[data-testid="detail-confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(startMutateMock).toHaveBeenCalledWith('route-42')
+  })
+
+  it('a driver without start sees no «Iniciar ruta»', async () => {
+    const wrapper = await mountDriver({ data: makeDraftRoute() }, { canUpdate: { value: true } })
+    expect(wrapper.find('[data-testid="detail-driver-start"]').exists()).toBe(false)
+  })
+
+  it('a driver with start sees no «Iniciar ruta» once the route is active', async () => {
+    const wrapper = await mountDriver({ data: { ...makeDraftRoute(), status: 'ACTIVE' } }, { canStart: { value: true } })
+    expect(wrapper.find('[data-testid="detail-driver-start"]').exists()).toBe(false)
+  })
+
+  it('create without update: «Iniciar ruta» only with start on the own route', async () => {
+    resetRoleFlags({ isManager: { value: true }, canCreate: { value: true }, canUpdate: { value: false }, canStart: { value: true } })
+    resetDetailState({ data: makeDraftRoute() })
+    const own = mountView()
+    await flushPromises()
+    expect(own.find('[data-testid="detail-start-button"]').exists()).toBe(true)
+
+    authUser.current = { id: 'someone-else' }
+    const foreign = mountView()
+    await flushPromises()
+    expect(foreign.find('[data-testid="detail-start-button"]').exists()).toBe(false)
+  })
+
+  it('create and update start any route, even someone else\'s, without start', async () => {
+    authUser.current = { id: 'someone-else' }
+    resetRoleFlags({ isManager: { value: true }, canCreate: { value: true }, canUpdate: { value: true } })
+    resetDetailState({ data: makeDraftRoute() })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="detail-start-button"]').exists()).toBe(true)
+  })
+})
+
+// ODD owner-decisions-permissions T4 (handoff 63 §5, owner L3): closing a route with cash in hands
+// warns «Todavía tienes $X por entregar» — it never blocks the last delivery.
+describe('DeliveryRouteDetailView — cash pending at route close (63 §5, L3)', () => {
+  const withCash = (status: string, pendingCashCents: number) => ({ ...makeDraftRoute(), status, pendingCashCents })
+
+  it('a completed route with cash pending warns the driver', async () => {
+    const wrapper = await mountDriver({ data: withCash('COMPLETED', 35000) })
+    expect(wrapper.get('[data-testid="detail-route-cash-pending"]').text()).toContain('Todavía tienes $350.00 por entregar')
+  })
+
+  it('no warning without pending cash or before completion', async () => {
+    expect((await mountDriver({ data: withCash('COMPLETED', 0) })).find('[data-testid="detail-route-cash-pending"]').exists()).toBe(false)
+    expect((await mountDriver({ data: withCash('ACTIVE', 35000) })).find('[data-testid="detail-route-cash-pending"]').exists()).toBe(false)
+  })
+
+  it('cash in hands never blocks the delivery that completes the route', async () => {
+    const wrapper = await mountDriver({ data: withCash('ACTIVE', 35000) }, { canUpdate: { value: true } })
+    expect(wrapper.get('[data-testid="driver-route-cockpit-stub"]').attributes('data-can-check-in')).toBe('true')
+    await wrapper.get('[data-testid="cockpit-stub-emit-check-in"]').trigger('click')
+    await flushPromises()
+    expect(checkInMutateMock).toHaveBeenCalledWith({ id: 'route-42', stopId: 's1' })
   })
 })

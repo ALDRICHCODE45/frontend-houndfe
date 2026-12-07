@@ -333,10 +333,24 @@ export interface CreateQuotationFromSaleResponse {
 }
 
 /**
- * Optional body of POST /quotations/:id/convert-to-sale (handoff 44 §4.2): only the manager-approved
- * re-send carries it, with the SAME Idempotency-Key. Never stored.
+ * Optional body of POST /quotations/:id/convert-to-sale. Handoff 44 §4.2: the manager-approved
+ * re-send carries `{ reason, approval }` with the SAME Idempotency-Key. Never stored.
+ * Handoff 60 (odd S2): after `409 EXPIRED_PROMOTIONS`, the user's choice is re-sent as
+ * `honorExpiredPromotions` with a NEW key (the flag is part of the key's fingerprint); the approved
+ * re-send keeps the same flag.
  */
-export type ConvertQuotationToSalePayload = ManualPriceApprovalFields
+export type ConvertQuotationToSalePayload = ManualPriceApprovalFields & {
+  /** `true` = keep the quoted (expired) discounts as manual discounts; `false` = drop them. */
+  honorExpiredPromotions?: boolean
+}
+
+/** Entry of `promotions[]` on `409 EXPIRED_PROMOTIONS` (handoff 60 §3), in quotation order. */
+export interface ExpiredPromotion {
+  promotionId: string
+  title: string
+  /** ISO instant (UTC): its endDate, or when it was ended by hand. */
+  expiredAt: string
+}
 
 /** 201 of POST /quotations/:id/convert-to-sale: open the POS with `sale.id`. */
 export interface ConvertQuotationToSaleResponse {

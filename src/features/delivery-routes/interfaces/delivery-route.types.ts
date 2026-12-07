@@ -121,6 +121,9 @@ export const DeliveryRouteResponseSchema = z.object({
   notes: z.string().nullable(), // ≤ 280, trimmed by backend
   stops: z.array(DeliveryRouteStopSchema), // sorted by sortOrder ASC
   timeline: z.array(DeliveryRouteTimelineEventSchema),
+  // Handoff 63 §5: cash collected on this route that no cashier has received yet (0 = none).
+  // Optional: older responses do not carry it.
+  pendingCashCents: z.number().int().nonnegative().optional(),
 })
 
 /**

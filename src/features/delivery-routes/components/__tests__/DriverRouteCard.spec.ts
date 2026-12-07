@@ -173,6 +173,17 @@ describe('DriverRouteCard — rendering (design §4.2, REQ-DRC-001)', () => {
     expect(wrapper.find('[data-testid="driver-route-card-cta"]').text()).toContain('Ver ruta')
   })
 
+  // T7 (L11): a never-started route never says «Continuar ruta».
+  it('a DRAFT route shows «Ver ruta», or «Iniciar ruta» when the parent says it can be started', async () => {
+    const route = makeRoute({ status: 'DRAFT', stops: [makeStop(0)] })
+    const plain = mountCard({ route })
+    await flushPromises()
+    expect(plain.find('[data-testid="driver-route-card-cta"]').text()).toBe('Ver ruta')
+    const startable = mountCard({ route, canStart: true })
+    await flushPromises()
+    expect(startable.find('[data-testid="driver-route-card-cta"]').text()).toBe('Iniciar ruta')
+  })
+
   it('renders "Sin paradas" when the route has no stops', async () => {
     const route = makeRoute({ stops: [] })
     const wrapper = mountCard({ route })

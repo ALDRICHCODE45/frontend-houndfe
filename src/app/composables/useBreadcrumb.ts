@@ -28,8 +28,8 @@ export interface BreadcrumbItem {
  * - A child whose `to` is an exact match or a path-prefix of the current route
  *   (covers sub-routes like `/:id`, `/nueva`, `/crear/:type`). When several
  *   children match, the most specific (longest `to`) wins, so e.g.
- *   `/admin/colaboradores/documentos-vencer` resolves to `RR.HH. / Documentos por vencer`
- *   and not to the shorter `RR.HH. / Colaboradores`.
+ *   `/admin/colaboradores/documentos-vencer` resolves to `Personal / Documentos por vencer`
+ *   and not to the shorter `Personal / Colaboradores`.
  * - No match → fallback to `Resumen` targeting `/dashboard`.
  */
 export const useBreadcrumb = () => {

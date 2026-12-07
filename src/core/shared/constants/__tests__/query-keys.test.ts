@@ -9,7 +9,7 @@ import {
   quotationQueryKeys,
   adminPaymentDetailQueryKeys,
 } from '../query-keys'
-import { deliveryRouteQueryKeys } from '../query-keys'
+import { deliveryRouteQueryKeys, driverCashQueryKeys } from '../query-keys'
 import { analyticsQueryKeys } from '../query-keys'
 import type { BranchSalesTimeseriesQuery } from '@/features/analytics/interfaces/branch-sales-timeseries.types'
 
@@ -1013,5 +1013,30 @@ describe('saleQueryKeys.dashboardRecent / dashboardDebt (ODD dashboard-operation
       'confirmed',
       'pending-refunds',
     ])
+  })
+})
+
+// ODD owner-decisions-permissions T4 (handoff 63): driver cash custody slots. Tenant AND user scope
+// every slot (a same-tenant user switch never reads another principal's cash); `all` is the prefix.
+describe('driverCashQueryKeys (handoff 63)', () => {
+  it('scopes every slot by tenant and user under the all() prefix', () => {
+    const prefix = driverCashQueryKeys.all('t-1')
+    expect(prefix).toEqual(['driver-cash', 't-1'])
+    for (const slot of [
+      driverCashQueryKeys.mine('t-1', 'u-1'),
+      driverCashQueryKeys.handovers('t-1', 'u-1', 'PENDING'),
+      driverCashQueryKeys.custody('t-1', 'u-1'),
+    ]) {
+      expect(slot.slice(0, 2)).toEqual(prefix)
+      expect(slot).toContain('u-1')
+    }
+  })
+
+  it('keeps the slots apart from each other, per user and per status', () => {
+    expect(driverCashQueryKeys.mine('t-1', 'u-1')).not.toEqual(driverCashQueryKeys.mine('t-1', 'u-2'))
+    expect(driverCashQueryKeys.handovers('t-1', 'u-1', 'PENDING')).not.toEqual(
+      driverCashQueryKeys.handovers('t-1', 'u-1', 'RECEIVED'),
+    )
+    expect(driverCashQueryKeys.custody('t-1', 'u-1')).not.toEqual(driverCashQueryKeys.mine('t-1', 'u-1'))
   })
 })

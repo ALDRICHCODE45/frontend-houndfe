@@ -156,3 +156,40 @@ describe('CashCloseStep', () => {
     expect(wrapper.emitted('view-closing')?.[0]).toEqual([CLOSING.id])
   })
 })
+
+// ODD owner-decisions-permissions T4 (handoff 63 §6): `pendingDriverCashCents` — cash still in the
+// hands of the branch's drivers. Informative only: it never blocks closing; `null` = unknown → nothing.
+describe('CashCloseStep — driver cash pending (63 §6)', () => {
+  it('shows the amount still in drivers\' hands and that the manager sees it', () => {
+    const wrapper = mountStep({ detail: makeReadyDetail({ pendingDriverCashCents: 41000 }) })
+    const notice = wrapper.get('[data-testid="cash-close-driver-cash"]')
+    expect(notice.text()).toContain('Quedan $410.00 en manos de repartidores')
+    expect(notice.text()).toMatch(/gerente/)
+  })
+
+  it.each([
+    ['null (unknown)', null],
+    ['missing', undefined],
+    ['zero', 0],
+  ])('shows nothing when the value is %s', (_label, value) => {
+    const wrapper = mountStep({ detail: makeReadyDetail({ pendingDriverCashCents: value }) })
+    expect(wrapper.find('[data-testid="cash-close-driver-cash"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('$0.00 en manos')
+  })
+
+  it('hides it on an already-closed corte: the value is the live branch total, not the one at that close', () => {
+    const wrapper = mountStep({ detail: makeReadyDetail({ pendingDriverCashCents: 41000, closing: CLOSING }) })
+    expect(wrapper.find('[data-testid="cash-close-closed"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="cash-close-driver-cash"]').exists()).toBe(false)
+  })
+
+  it('never blocks the close: the action stays ready with cash pending', () => {
+    const wrapper = mountStep({ detail: makeReadyDetail({ pendingDriverCashCents: 41000 }) })
+    expect(wrapper.get('[data-testid="cash-close-submit"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('the cashier sees the aggregate too (on their own till)', () => {
+    const wrapper = mountStep({ currentUserId: CASHIER, detail: makeReadyDetail({ pendingDriverCashCents: 41000 }) })
+    expect(wrapper.find('[data-testid="cash-close-driver-cash"]').exists()).toBe(true)
+  })
+})

@@ -10,15 +10,21 @@
  *   2. "Solicitudes" section: time-off list with a StatusBadge per request
  *      - Filter by year (current year default)
  *      - Per-row: dates and day count, then type and reason, then status
- *      - ⋮ menu: Revisar… (PENDING, gated by canReview = can('update', 'EmployeeTimeOff'))
- *        and Cancelar solicitud (destructive, last; canCancelTimeOff logic)
+ *      - ⋮ menu: Revisar… (PENDING, gated by canUpdate = can('update', 'EmployeeTimeOff'))
+ *        and Cancelar solicitud (destructive, last; gated by canCancel =
+ *        can('delete', 'EmployeeTimeOff') — handoff 59 §1 row 2 — plus canCancelTimeOff)
  *      - Four states (S10): skeleton, error with Reintentar, empty, data
  *   3. "Solicitar ausencia" button (gated by canCreate = can('create', 'EmployeeTimeOff'))
  *
  * CASL gates:
  *   - Read: can('read', 'EmployeeTimeOff') — enforced at route level
  *   - Create (request): can('create', 'EmployeeTimeOff')
- *   - Cancel / Review: can('update', 'EmployeeTimeOff')
+ *   - Review: can('update', 'EmployeeTimeOff')
+ *   - Cancel: can('delete', 'EmployeeTimeOff') (59 §1 row 2; a 403 reads as a missing permission)
+ *
+ * Day counting (handoff 62): the request preview counts with the branch work
+ * calendar (GET /admin/employees-work-calendar) and falls back to Monday–Friday
+ * while it is not loaded or cannot be read. Saved rows show the server count.
  *   - SICK reason visibility: can('read', 'EmployeeTimeOffMedical') — server-side stripped
  *
  * Backend constraints (§4.5):
@@ -62,6 +68,7 @@ import {
   resolveTimeOffErrorMessage,
 } from '../composables/useAusencias'
 import { useReviewTimeOff } from '../composables/useReviewTimeOff'
+import { useWorkCalendar } from '../composables/useWorkCalendar'
 import { formatTimeOffDateRange } from '../composables/useEmployeeColumns'
 import {
   availableVacationDays,
@@ -73,11 +80,16 @@ import {
 
 // ─── Props ─────────────────────────────────────────────────────────────────────
 
-const props = defineProps<{
-  employee: Employee
-  canCreate: boolean
-  canUpdate: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    employee: Employee
+    canCreate: boolean
+    canUpdate: boolean
+    /** delete:EmployeeTimeOff — cancel a request (59 §1 row 2). */
+    canCancel?: boolean
+  }>(),
+  { canCancel: false },
+)
 
 // ─── Queries & mutations ──────────────────────────────────────────────────────
 
@@ -98,6 +110,11 @@ const { mutateAsync: requestTimeOff, isPending: isRequesting } = useCreateTimeOf
 const { mutateAsync: cancelTimeOff, isPending: isCancelling } = useCancelTimeOff(employeeId)
 const { mutateAsync: reviewTimeOff, isPending: isReviewing } = useReviewTimeOff(employeeId)
 
+// Handoff 62: the branch calendar decides which days count. Null (loading,
+// error, 403) keeps the default Monday–Friday rule, like the server's default.
+const { data: workCalendar } = useWorkCalendar(selectedYear)
+const calendarRules = computed(() => workCalendar.value ?? null)
+
 // ─── Derived data ─────────────────────────────────────────────────────────────
 
 const timeOffList = computed(() => timeOffResponse.value?.data ?? [])
@@ -113,14 +130,14 @@ const requestForm = reactive({
 })
 const requestError = ref<string | null>(null)
 
-// D21: while picking dates, preview the business days (Monday–Friday without
-// federal rest days, the server's rule) against the server `available`. Saved
-// rows show the server `businessDays`.
+// D21 + handoff 62: while picking dates, preview the business days (the branch
+// working days without federal and company rest days, the server's rule) against
+// the server `available`. Saved rows show the server `businessDays`.
 const requestDaysSummary = computed<string | null>(() => {
   if (requestForm.type !== TIME_OFF_TYPE.VACATION) return null
   const start = toCalendarDay(requestForm.startDate)
   if (!start || !toCalendarDay(requestForm.endDate)) return null
-  const days = countVacationBusinessDays(requestForm.startDate, requestForm.endDate)
+  const days = countVacationBusinessDays(requestForm.startDate, requestForm.endDate, calendarRules.value)
   const used = `${days} ${days === 1 ? 'día hábil' : 'días hábiles'}`
   const current = balance.value
   if (!current || current.year !== start.year) return used
@@ -129,7 +146,7 @@ const requestDaysSummary = computed<string | null>(() => {
 
 async function submitRequest(): Promise<void> {
   requestError.value = null
-  const balanceError = vacationRequestError(requestForm, balance.value)
+  const balanceError = vacationRequestError(requestForm, balance.value, calendarRules.value)
   if (balanceError) {
     requestError.value = balanceError
     return
@@ -175,6 +192,8 @@ async function handleCancel(timeOffId: string): Promise<void> {
   cancellingId.value = timeOffId
   try {
     await cancelTimeOff(timeOffId)
+  } catch {
+    // useCancelTimeOff.onError shows the toast (a 403 reads as a missing permission).
   } finally {
     cancellingId.value = null
   }
@@ -271,7 +290,7 @@ function rowActionsFor(item: { status: TimeOffStatus; startDate: string }): RowA
   if (props.canUpdate && item.status === TIME_OFF_STATUS.PENDING) {
     actions.push({ key: 'review', label: 'Revisar…', icon: 'i-lucide-clipboard-check' })
   }
-  if (props.canUpdate && canCancelTimeOff(item.status, item.startDate)) {
+  if (props.canCancel && canCancelTimeOff(item.status, item.startDate)) {
     actions.push({
       key: 'cancel',
       label: 'Cancelar solicitud',
@@ -391,7 +410,7 @@ function onRowAction(key: string, timeOffId: string): void {
             <p class="hf-row-primary">
               {{ formatTimeOffDateRange(item.startDate, item.endDate) }}
               <span class="font-normal text-muted">
-                · {{ timeOffDaysLabel(item.type, item.startDate, item.endDate, item.businessDays) }}
+                · {{ timeOffDaysLabel(item.type, item.startDate, item.endDate, item.businessDays, calendarRules) }}
               </span>
             </p>
             <p class="hf-row-secondary">

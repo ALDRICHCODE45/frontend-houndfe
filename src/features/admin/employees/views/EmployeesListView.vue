@@ -44,6 +44,7 @@ import EmployeeEditSlideover from '../components/EmployeeEditSlideover.vue'
 import TerminateEmployeeDialog from '../components/TerminateEmployeeDialog.vue'
 import ReactivateEmployeeDialog from '../components/ReactivateEmployeeDialog.vue'
 import BatchTerminateModal from '../components/BatchTerminateModal.vue'
+import WorkCalendarButton from '../components/WorkCalendarButton.vue'
 import { useBatchDeleteEmployee } from '../composables/useBatchDeleteEmployee'
 import { useBatchTerminateEmployee } from '../composables/useBatchTerminateEmployee'
 import { useBatchReactivateEmployee } from '../composables/useBatchReactivateEmployee'
@@ -322,7 +323,11 @@ const selectedEmployeeItems = computed<ConfirmModalItem[]>(() =>
 <template>
   <div class="hf-theme hf-ui employees-visual flex w-full min-w-0 flex-col gap-6 md:px-6 lg:px-10">
     <header class="hf-page-header">
-      <h1 class="hf-page-title">Colaboradores</h1>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h1 class="hf-page-title">Colaboradores</h1>
+        <!-- Handoff 62: shown only with read:EmployeeTimeOff -->
+        <WorkCalendarButton />
+      </div>
     </header>
 
     <UCard :ui="{ body: 'p-0 sm:p-0' }" class="hf-table-surface w-full min-w-0 max-w-full overflow-hidden shadow-sm">

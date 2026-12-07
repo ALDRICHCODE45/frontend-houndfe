@@ -11,7 +11,8 @@
  *   - Progress bar "3 de 8 entregadas" (+ skipped count).
  *   - Target stop (the cockpit's current stop): position, customer, folio and
  *     address; "Todas las paradas atendidas" once nothing is left.
- *   - Route notes and a "Continuar ruta" / "Ver ruta" call to action.
+ *   - Route notes and a "Continuar ruta" (ACTIVE) / "Iniciar ruta" (DRAFT the user can start) /
+ *     "Ver ruta" call to action.
  *
  * Interaction: the ENTIRE card is one native <button> tap target (REQ-DRC-007,
  * ≥44px); click or Enter / Space emit `select` with the route id and the
@@ -32,6 +33,8 @@ import {
 const props = defineProps<{
   /** The route this card represents. The list view renders one card per route. */
   route: DeliveryRouteResponseDto
+  /** canStartDeliveryRoute for this route (the parent owns the permission check): a DRAFT card says «Iniciar ruta». */
+  canStart?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -43,7 +46,7 @@ const now = useNow({ interval: 60_000 })
 
 const statusLabel = computed(() => DELIVERY_ROUTE_STATUS_LABELS[props.route.status])
 const statusTone = computed(() => DELIVERY_ROUTE_STATUS_TONES[props.route.status])
-const mission = computed(() => buildDriverRouteMission(props.route, now.value))
+const mission = computed(() => buildDriverRouteMission(props.route, now.value, { canStart: props.canStart }))
 const progressAriaLabel = computed(
   () => `${mission.value.progress.completed} de ${mission.value.progress.total} paradas entregadas`,
 )

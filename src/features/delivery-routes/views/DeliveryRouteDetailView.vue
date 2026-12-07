@@ -60,6 +60,7 @@ import { extractDeliveryRouteErrorCode } from '../interfaces/errors'
 import { buildManagerRouteDetail } from '../utils/delivery-route-detail.utils'
 import { deliveryRouteRowActions } from '../utils/delivery-route-actions.utils'
 import { getRouteIssues, routeAvisoLabel } from '../utils/delivery-route-list.utils'
+import { routeCashPendingWarning } from '../utils/driver-cash.utils'
 import DeliveryRouteTimeline from '../components/DeliveryRouteTimeline.vue'
 import {
   DELIVERY_ROUTE_STATUS_LABELS,
@@ -76,7 +77,7 @@ const router = useRouter()
 const routeId = computed(() => String(route.params.id ?? ''))
 
 // Single discriminator call (REFACTOR target — S6a spec pin).
-const { isManager, isDriver, canUpdate, canDelete, canCreate } = useDeliveryRouteRole()
+const { isManager, isDriver, canUpdate, canDelete, canCreate, canStart } = useDeliveryRouteRole()
 const authStore = useAuthStore()
 
 const {
@@ -315,6 +316,9 @@ const routeActions = computed(() =>
         canCreate: canCreate.value,
         canUpdate: canUpdate.value,
         canDelete: canDelete.value,
+        // Handoff 59 §1 rows 3-4: start:DeliveryRoute starts only the caller's own route.
+        canStart: canStart.value,
+        currentUserId: authStore.user?.id ?? null,
       })
     : [],
 )
@@ -351,6 +355,12 @@ const canShowMove = computed<boolean>(() => {
   return canManageRoute.value
 })
 const canShowReorder = computed<boolean>(() => currentRoute.value?.status === 'DRAFT' && canManageRoute.value)
+
+/**
+ * Handoff 63 §5 / owner L3: a completed route with cash still in the driver's hands warns
+ * «Todavía tienes $X por entregar». Informative only — nothing is ever blocked by it.
+ */
+const cashPendingWarning = computed(() => (currentRoute.value ? routeCashPendingWarning(currentRoute.value) : null))
 
 /** Draft blockers ("Sin paradas", "Sin repartidor") shown as an inline aviso. */
 const routeIssues = computed(() => (currentRoute.value ? getRouteIssues(currentRoute.value) : []))
@@ -537,6 +547,46 @@ defineExpose({
     data-testid="detail-driver-branch"
     class="hf-theme hf-ui delivery-routes-driver flex flex-col gap-6 px-4 py-6 sm:px-6 lg:px-10"
   >
+    <!-- Handoff 63 §5 (L3): cash pending at route close — a warning, never a block. -->
+    <div
+      v-if="cashPendingWarning"
+      class="route-cash-pending"
+      role="status"
+      data-testid="detail-route-cash-pending"
+    >
+      <UIcon name="i-lucide-hand-coins" class="size-5 shrink-0" aria-hidden="true" />
+      <p class="flex flex-col">
+        <span class="font-semibold">{{ cashPendingWarning }}</span>
+        <span class="text-sm text-muted">{{ DELIVERY_ROUTE_COPY.driverCash.routePendingHint }}</span>
+      </p>
+    </div>
+    <!-- Handoff 59 §1 row 3: «Iniciar mis rutas asignadas» (start:DeliveryRoute) on the own DRAFT. -->
+    <div v-if="canShowStart" class="flex justify-end">
+      <UButton
+        color="primary"
+        variant="solid"
+        icon="i-lucide-play"
+        class="hf-primary-control w-full justify-center sm:w-auto"
+        :label="DELIVERY_ROUTE_COPY.actions.start"
+        :loading="startIsPending"
+        data-testid="detail-driver-start"
+        @click="onStart"
+      />
+    </div>
+    <ConfirmModal
+      v-if="canShowStart"
+      :open="isConfirmOpen"
+      :title="confirmTitle"
+      :description="confirmDescription"
+      :confirm-label="confirmLabel"
+      :cancel-label="confirmCancelLabel"
+      :confirm-color="confirmColor"
+      :loading="confirmLoading"
+      :ui="{ content: FORM_PORTAL }"
+      data-testid="detail-driver-confirm-modal"
+      @update:open="(value: boolean) => { if (!value) closeConfirm() }"
+      @confirm="onConfirm"
+    />
     <DriverRouteCockpit
       :route="routeData"
       :is-fetching="isFetching"
@@ -898,6 +948,7 @@ defineExpose({
 .route-aviso { display: inline-flex; align-items: center; gap: 4px; color: var(--hf-warning); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .route-kpi-value { color: var(--hf-heading); font-size: 24px; font-weight: 600; text-align: left; }
 .route-section-title { color: var(--hf-heading); font-size: 16px; font-weight: 600; }
+.route-cash-pending { display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px; border: 1px solid color-mix(in srgb, var(--hf-warning) 40%, var(--hf-border)); border-radius: 12px; background: color-mix(in srgb, var(--hf-warning) 8%, var(--hf-surface)); color: var(--hf-heading); }
 @media (max-width: 767px) { .route-detail-title { font-size: 17px; } }
 /* Mobile: the one primary lives in the frame's footer bar, below the scroller. */
 .route-action-bar { border-top: 1px solid var(--hf-border); background: var(--hf-surface); padding: 12px 16px max(12px, env(safe-area-inset-bottom)); }

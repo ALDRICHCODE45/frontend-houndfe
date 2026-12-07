@@ -54,6 +54,9 @@ export type AppAction =
   | 'delete'
   | 'batch_delete'
   | 'validate'
+  // ODD owner-decisions-permissions T6 (handoff 59 §1 rows 3-4): start:DeliveryRoute
+  // («Iniciar mis rutas asignadas», own routes only). Never implied by create/update.
+  | 'start'
   | 'manage'
 export type AppSubject =
   | 'Product'
@@ -178,6 +181,14 @@ export type AppSubject =
   // ODD pos-sale-ux-redesign T4i (handoff 44 §6.1): removing / re-applying an automatic promotion
   // on a sale draft (delete:SalePromotion). The runtime half is APP_SUBJECTS in authorization/ability.ts.
   | 'SalePromotion'
+  // ODD owner-decisions-permissions T6 (handoff 59 §1 row 7): read:SaleComment gates the
+  // comments of the sale detail timeline. The runtime half is APP_SUBJECTS in ability.ts.
+  | 'SaleComment'
+  // ODD owner-decisions-permissions T6 (handoff 63 §2): driver cash custody.
+  // create:DriverCashHandover = hand over my cash; update = receive it into my open till;
+  // read:DriverCashCustody = see who holds route cash. The runtime half is APP_SUBJECTS.
+  | 'DriverCashHandover'
+  | 'DriverCashCustody'
   | 'all'
 
 interface EffectivePermission {

@@ -151,7 +151,8 @@ beforeEach(() => {
 describe('Catálogo online — layout (S1)', () => {
   it('shows the page header and the four sections in a centred column', () => {
     const wrapper = mountEditor()
-    expect(wrapper.get('.hf-page-title').text()).toBe('Catálogo online')
+    // T7 / S5: same name as the sidebar and the role editor (was «Catálogo online»).
+    expect(wrapper.get('.hf-page-title').text()).toBe('Tienda en línea')
     expect(wrapper.get('.hf-page-subtitle').text()).toBe(
       'Decide si tus clientes ven el catálogo, con qué precios, cómo se muestra el stock y a qué WhatsApp escriben.',
     )
@@ -423,7 +424,7 @@ describe('Catálogo online — save bar (S1 / S4)', () => {
     await saveButton(wrapper).trigger('click')
 
     expect(mutateAsyncMock).not.toHaveBeenCalled()
-    expect(wrapper.get('[data-testid="confirm-title"]').text()).toBe('Despublicar catálogo online')
+    expect(wrapper.get('[data-testid="confirm-title"]').text()).toBe('Despublicar tienda en línea')
     expect(wrapper.get('[data-testid="confirm-accept"]').text()).toBe('Despublicar')
     // L5: no server cache, so no «hasta 5 minutos»; an open page keeps it until it reloads.
     expect(wrapper.get('[data-testid="confirm-modal"]').text()).toContain(

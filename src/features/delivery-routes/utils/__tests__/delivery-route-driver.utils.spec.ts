@@ -143,6 +143,19 @@ describe('buildDriverRouteMission — target stop and call to action', () => {
     expect(mission.ctaLabel).toBe('Ver ruta')
   })
 
+  // T7 (L11): a route that was never started must not say «Continuar ruta».
+  it('a DRAFT route says «Ver ruta», or «Iniciar ruta» when the start rule allows it', () => {
+    const draft = route({ status: 'DRAFT', stops: [stop(0, 'PENDING')] })
+    expect(buildDriverRouteMission(draft, NOW).ctaLabel).toBe('Ver ruta')
+    expect(buildDriverRouteMission(draft, NOW, { canStart: false }).ctaLabel).toBe('Ver ruta')
+    expect(buildDriverRouteMission(draft, NOW, { canStart: true }).ctaLabel).toBe('Iniciar ruta')
+  })
+
+  it('an ACTIVE route with a stop to attend says «Continuar ruta», even if canStart is passed', () => {
+    const active = route({ status: 'ACTIVE', stops: [stop(0, 'PENDING')] })
+    expect(buildDriverRouteMission(active, NOW, { canStart: true }).ctaLabel).toBe('Continuar ruta')
+  })
+
   it('exposes trimmed notes, null when blank', () => {
     expect(buildDriverRouteMission(route({ notes: '  Llevar cambio ' }), NOW).notes).toBe('Llevar cambio')
     expect(buildDriverRouteMission(route({ notes: '   ' }), NOW).notes).toBeNull()

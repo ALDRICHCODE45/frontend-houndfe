@@ -33,6 +33,7 @@ import type {
   UpdateEmergencyContactDto,
   CreateTimeOffDto,
 } from '../interfaces/employee.types'
+import type { SaveWorkCalendarPayload, WorkCalendar } from '../interfaces/workCalendar.types'
 
 // ─── Document query param types ───────────────────────────────────────────────
 
@@ -599,7 +600,9 @@ export const employeesApi = {
   /**
    * POST /admin/employees/:employeeId/time-off/:timeOffId/cancel
    *
-   * Requires update:EmployeeTimeOff permission. Returns 200 OK.
+   * Requires delete:EmployeeTimeOff permission (handoff 59 §1 row 2; it was
+   * update before — update now only approves or rejects). Returns 200 OK.
+   * A role with update but without delete gets 403.
    * No request body.
    * Only PENDING or future-APPROVED rows can be cancelled.
    * Backend error: TIME_OFF_INVALID_TRANSITION if cancellation is not allowed.
@@ -652,6 +655,36 @@ export const employeesApi = {
     const { data } = await http.get<TimeOffRequest[]>(
       '/admin/employees-time-off/pending-approvals',
     )
+    return data
+  },
+
+  // ─── Work calendar of the branch — handoff 62 (S3) ────────────────────────
+
+  /**
+   * GET /admin/employees-work-calendar?year=
+   *
+   * Requires read:EmployeeTimeOff. The branch comes from the JWT. `year`
+   * (2000–2100) only changes `statutoryHolidays` and `companyRestDaysInYear`;
+   * without it the server uses the current year in Mexico City.
+   */
+  async getWorkCalendar(year?: number): Promise<WorkCalendar> {
+    const { data } = await http.get<WorkCalendar>('/admin/employees-work-calendar', {
+      params: year ? { year } : {},
+    })
+    return data
+  },
+
+  /**
+   * PUT /admin/employees-work-calendar?year=
+   *
+   * Requires update:EmployeeTimeOff. Replaces everything: always send both full
+   * lists. Answers the GET shape with `isDefault: false`. Rule errors come as
+   * 400 `WORK_CALENDAR_*` with a Spanish `message` that may be shown as sent.
+   */
+  async saveWorkCalendar(payload: SaveWorkCalendarPayload, year?: number): Promise<WorkCalendar> {
+    const { data } = await http.put<WorkCalendar>('/admin/employees-work-calendar', payload, {
+      params: year ? { year } : {},
+    })
     return data
   },
 

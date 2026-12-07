@@ -36,7 +36,12 @@ export interface DriverRouteMission {
   target: DriverRouteMissionTarget | null
   doneLabel: string | null
   notes: string | null
-  ctaLabel: 'Continuar ruta' | 'Ver ruta'
+  ctaLabel: 'Continuar ruta' | 'Iniciar ruta' | 'Ver ruta'
+}
+
+export interface DriverRouteMissionOptions {
+  /** canStartDeliveryRoute for this route and user (the caller owns the permission check). */
+  canStart?: boolean
 }
 
 function parseDate(iso: string | null): Date | null {
@@ -51,7 +56,24 @@ function formatElapsed(startedAt: Date, now: Date): string {
   return minutes < 1 ? 'Recién iniciada' : `${formatDurationMinutes(minutes)} en ruta`
 }
 
-export function buildDriverRouteMission(route: DeliveryRouteResponseDto, now: Date): DriverRouteMission {
+/**
+ * CTA (T7 / L11): only an ACTIVE route with a stop to attend is «Continuar ruta». A DRAFT route was
+ * never started: «Iniciar ruta» when the start rule allows it, otherwise «Ver ruta».
+ */
+function missionCtaLabel(
+  route: DeliveryRouteResponseDto,
+  hasTarget: boolean,
+  canStart: boolean,
+): DriverRouteMission['ctaLabel'] {
+  if (route.status === 'DRAFT') return canStart ? 'Iniciar ruta' : 'Ver ruta'
+  return route.status === 'ACTIVE' && hasTarget ? 'Continuar ruta' : 'Ver ruta'
+}
+
+export function buildDriverRouteMission(
+  route: DeliveryRouteResponseDto,
+  now: Date,
+  options: DriverRouteMissionOptions = {},
+): DriverRouteMission {
   const startedAt = parseDate(route.startedAt)
   const progress = getRouteProgress(route)
   const skipped = route.stops.filter((stop) => stop.status === 'SKIPPED').length
@@ -80,7 +102,7 @@ export function buildDriverRouteMission(route: DeliveryRouteResponseDto, now: Da
     target,
     doneLabel: target === null && progress.total > 0 ? 'Todas las paradas atendidas' : null,
     notes: notes.length > 0 ? notes : null,
-    ctaLabel: target ? 'Continuar ruta' : 'Ver ruta',
+    ctaLabel: missionCtaLabel(route, target !== null, options.canStart === true),
   }
 }
 

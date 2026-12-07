@@ -111,7 +111,7 @@ describe('EditorialWorkspace — «Publicar» asks first', () => {
     expect(pending.value?.options).toMatchObject({
       title: '¿Publicar esta ficha?',
       confirmLabel: 'Publicar',
-      description: 'La tienda en línea seguirá mostrando el nombre y la descripción del producto: esta ficha se verá cuando se encienda «Mostrar solo productos con ficha publicada» en Sistema › Catálogo online.',
+      description: 'La tienda en línea seguirá mostrando el nombre y la descripción del producto: esta ficha se verá cuando se encienda «Mostrar solo productos con ficha publicada» en Configuración › Tienda en línea.',
     })
     expect(http.post).not.toHaveBeenCalled()
     settle(true)

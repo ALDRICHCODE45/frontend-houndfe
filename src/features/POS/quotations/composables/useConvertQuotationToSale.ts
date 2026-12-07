@@ -22,10 +22,22 @@
  * and `convertWithApproval({ reason, approval })` re-sends ONCE with the SAME Idempotency-Key. An
  * approval error is re-thrown for the dialog to explain; any other error closes the step and lands
  * in `failure`. Nothing is retried automatically and the PIN is never kept here.
+ *
+ * Expired promotions (backend handoff 60, odd owner-decisions-permissions S2): `409
+ * EXPIRED_PROMOTIONS` (nothing written) is a question, not a failure. `expiredPromotions` holds the
+ * list for the dialog; `resolveExpiredPromotions(honor)` retries ONCE with `{ honorExpiredPromotions }`
+ * and a NEW Idempotency-Key (the flag is part of the key's fingerprint: the same key with another
+ * flag is IDEMPOTENCY_KEY_CONFLICT). That retry may still ask for the manager (respected discounts
+ * become manual discounts): the approval step then re-sends the same flag with the retry's key.
+ * `cancelExpiredPromotions()` forgets the question and sends nothing.
+ * When the sale opens after dropping them (`honorExpiredPromotions: false`, also after the manager
+ * step), a toast says so (T7 / L11): the total may have gone up and the user must know why.
+ * Respecting the quoted price shows nothing new.
  */
 import { computed, ref, shallowRef } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useRouter } from 'vue-router'
+import { useToast } from '@nuxt/ui/composables/useToast'
 import { quotationQueryKeys, saleQueryKeys } from '@/core/shared/constants/query-keys'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { POS_ACTIVE_TAB_STORAGE_KEY } from '@/features/POS/sales/constants/sale.constants'
@@ -40,15 +52,23 @@ import { quotationApi } from '../api/quotation.api'
 import type {
   ConvertQuotationToSalePayload,
   ConvertQuotationToSaleResponse,
+  ExpiredPromotion,
   QuotationConversionFailure,
   QuotationResponseDto,
   UnavailableLine,
 } from '../interfaces/quotation.types'
-import { decodeQuotationConversionError } from '../utils/quotation-conversion.errors'
+import {
+  decodeQuotationConversionError,
+  readExpiredPromotions,
+} from '../utils/quotation-conversion.errors'
 import { quotationDisplayStatus } from '../utils/quotation.utils'
 
 /** Where the POS sale workspace lives (`pos-sales`). */
 const POS_SALES_PATH = '/pos/ventas/nueva'
+
+/** T7 (L11): shown once the sale opens after «Quitar las promociones vencidas». */
+export const EXPIRED_PROMOTIONS_DROPPED_NOTICE =
+  'Se quitaron las promociones vencidas; la venta usa los precios de hoy.'
 
 /** The confirm dialog's rule (backend owner rule «Exacto por defecto, se ajusta después»): the sale
  *  opens at the exact quoted total, no new automatic promotions; the cashier adjusts it in the POS. */
@@ -178,6 +198,7 @@ export function useConvertQuotationToSale() {
   const queryClient = useQueryClient()
   const router = useRouter()
   const authStore = useAuthStore()
+  const toast = useToast()
   const tenantId = computed(() => authStore.currentTenantId ?? '')
 
   const pending = ref(false)
@@ -186,6 +207,10 @@ export function useConvertQuotationToSale() {
   const approvalRequest = shallowRef<{ details: ApprovalRequiredDetails; body: object } | null>(null)
   // The attempt waiting for approval: its quotation and Idempotency-Key (reused on the re-send).
   let approvalAttempt: { quotationId: string; idempotencyKey: string } | null = null
+  /** Handoff 60: the quoted promotions that expired, while the user chooses (`null` otherwise). */
+  const expiredPromotions = shallowRef<ExpiredPromotion[] | null>(null)
+  // The quotation whose conversion is waiting for that choice.
+  let expiredAttempt: { quotationId: string } | null = null
 
   function reset(): void {
     failure.value = null
@@ -196,26 +221,61 @@ export function useConvertQuotationToSale() {
     approvalAttempt = null
   }
 
+  function cancelExpiredPromotions(): void {
+    expiredPromotions.value = null
+    expiredAttempt = null
+  }
+
   /** Resolves `true` when the sale draft was created and the POS was opened. */
   async function convert(quotationId: string): Promise<boolean> {
     if (pending.value) return false
-    pending.value = true
     failure.value = null
     cancelApproval()
+    cancelExpiredPromotions()
+    return await attempt(quotationId)
+  }
+
+  /**
+   * The user's answer to `409 EXPIRED_PROMOTIONS`: one retry with `{ honorExpiredPromotions }` and a
+   * NEW Idempotency-Key. Resolves `false` without sending anything when no choice is pending.
+   */
+  async function resolveExpiredPromotions(honor: boolean): Promise<boolean> {
+    const waiting = expiredAttempt
+    if (!waiting || pending.value) return false
+    cancelExpiredPromotions()
+    return await attempt(waiting.quotationId, { honorExpiredPromotions: honor })
+  }
+
+  /** One request with a fresh key; routes the rejection to approval, the expired choice or failure. */
+  async function attempt(
+    quotationId: string,
+    body?: ConvertQuotationToSalePayload,
+  ): Promise<boolean> {
+    pending.value = true
     const detailKey = quotationQueryKeys.detail(tenantId.value, quotationId)
     // One key per attempt: the backend turns a double conversion into
     // QUOTATION_ALREADY_CONVERTED, so a new press never creates a second sale.
     const idempotencyKey = crypto.randomUUID()
     let response: ConvertQuotationToSaleResponse
     try {
-      response = await quotationApi.convertToSale(quotationId, idempotencyKey)
+      response = body
+        ? await quotationApi.convertToSale(quotationId, idempotencyKey, body)
+        : await quotationApi.convertToSale(quotationId, idempotencyKey)
     } catch (error) {
       pending.value = false
       const details = readApprovalRequired(error)
       if (details) {
-        // Nothing was created and the quotation stays DRAFT/SENT: ask for the manager.
+        // Nothing was created and the quotation stays DRAFT/SENT: ask for the manager. The
+        // re-send keeps this attempt's body (the expired-promotions flag, if any) and key.
         approvalAttempt = { quotationId, idempotencyKey }
-        approvalRequest.value = { details, body: {} }
+        approvalRequest.value = { details, body: { ...body } }
+        return false
+      }
+      const expired = readExpiredPromotions(error)
+      if (expired) {
+        // Nothing was written: ask the user whether to respect the quoted price.
+        expiredAttempt = { quotationId }
+        expiredPromotions.value = expired
         return false
       }
       failure.value = decodeQuotationConversionError(error)
@@ -223,7 +283,7 @@ export function useConvertQuotationToSale() {
       return false
     }
 
-    return await openConvertedSale(quotationId, response)
+    return await openConvertedSale(quotationId, response, body)
   }
 
   /**
@@ -252,12 +312,13 @@ export function useConvertQuotationToSale() {
       throw error
     }
     cancelApproval()
-    return await openConvertedSale(attempt.quotationId, response)
+    return await openConvertedSale(attempt.quotationId, response, body as ConvertQuotationToSalePayload)
   }
 
   async function openConvertedSale(
     quotationId: string,
     response: ConvertQuotationToSaleResponse,
+    body?: ConvertQuotationToSalePayload,
   ): Promise<boolean> {
     pending.value = true
     const detailKey = quotationQueryKeys.detail(tenantId.value, quotationId)
@@ -277,6 +338,9 @@ export function useConvertQuotationToSale() {
     } finally {
       pending.value = false
     }
+    if (body?.honorExpiredPromotions === false) {
+      toast.add({ title: EXPIRED_PROMOTIONS_DROPPED_NOTICE, color: 'info', icon: 'i-lucide-badge-percent' })
+    }
     return true
   }
 
@@ -288,5 +352,8 @@ export function useConvertQuotationToSale() {
     approvalRequest,
     convertWithApproval,
     cancelApproval,
+    expiredPromotions,
+    resolveExpiredPromotions,
+    cancelExpiredPromotions,
   }
 }

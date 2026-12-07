@@ -89,7 +89,7 @@ describe('useBreadcrumb', () => {
     routePath.value = '/admin/colaboradores/documentos-vencer'
     const { breadcrumb } = useBreadcrumb()
     expect(breadcrumb.value).toEqual([
-      { label: 'RR.HH.' },
+      { label: 'Personal' },
       { label: 'Documentos por vencer', to: '/admin/colaboradores/documentos-vencer' },
     ])
   })
@@ -107,7 +107,7 @@ describe('useBreadcrumb', () => {
     routePath.value = '/sistema/atencion-chatbot'
     const { breadcrumb } = useBreadcrumb()
     expect(breadcrumb.value).toEqual([
-      { label: 'Sistema' },
+      { label: 'Configuración' },
       { label: 'Atención del chatbot', to: '/sistema/atencion-chatbot' },
     ])
   })
@@ -116,7 +116,7 @@ describe('useBreadcrumb', () => {
     routePath.value = '/sistema/configuracion/notificaciones'
     const { breadcrumb } = useBreadcrumb()
     expect(breadcrumb.value).toEqual([
-      { label: 'Sistema' },
+      { label: 'Configuración' },
       { label: 'Notificaciones', to: '/sistema/configuracion/notificaciones' },
     ])
   })

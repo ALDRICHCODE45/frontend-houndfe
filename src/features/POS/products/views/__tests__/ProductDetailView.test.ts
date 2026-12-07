@@ -577,7 +577,7 @@ describe('ProductDetailView - Variant Image Modal Integration', () => {
       expect(selector.exists()).toBe(true)
       expect(selector.attributes('disabled')).toBeDefined()
       expect(section.find('[data-testid="contexts-gated-note"]').text()).toContain(
-        'Configura los contextos públicos de la sucursal en Sistema > Catálogo online para habilitar esta selección',
+        'Configura los contextos públicos de la sucursal en Configuración > Tienda en línea para habilitar esta selección',
       )
       expect(
         section.find('[data-testid="hide-price-switch"]').attributes('disabled'),

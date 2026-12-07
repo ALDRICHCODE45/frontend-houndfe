@@ -23,6 +23,9 @@ export function useDeliveryRouteRole() {
   const canDelete = computed(() => authStore.userCan('delete', 'DeliveryRoute'))
   const canUpdate = computed(() => authStore.userCan('update', 'DeliveryRoute'))
   const canRead = computed(() => authStore.userCan('read', 'DeliveryRoute'))
+  // Handoff 59 §1 row 3: «Iniciar mis rutas asignadas». Never promotes to manager; the own-route
+  // check lives in canStartDeliveryRoute.
+  const canStart = computed(() => authStore.userCan('start', 'DeliveryRoute'))
 
   const isManager = computed(() => canCreate.value || canDelete.value)
   const isDriver = computed(() => !isManager.value && canRead.value)
@@ -34,5 +37,6 @@ export function useDeliveryRouteRole() {
     canDelete,
     canUpdate,
     canRead,
+    canStart,
   }
 }

@@ -1,0 +1,513 @@
+Permisos del rol
+
+Lo que puede hacer el rol Manager. Solo lectura.
+
+Expandir todo
+Ventas y clientes
+Resumen de ventas
+1 de 1
+Todos los permisos de Resumen de ventas
+Ver el resumen de ventas
+Consultar el tablero con ventas, cobros y tendencias de la sucursal.
+Ventas
+6 de 7
+Todos los permisos de Ventas
+Ver ventas
+Consultar el listado y detalle de ventas de la sucursal.
+Registrar ventas
+Abrir borradores de venta y cobrarlos en el POS.
+Editar ventas
+Modificar borradores, agregar pagos a ventas con deuda, asignar vendedor, cambiar fecha de vencimiento.
+Eliminar ventas
+Borrar borradores de venta antes de cobrarlos.
+Acceso total a ventas
+No puedes otorgar permisos que tú no tienes
+Quitar promociones automáticas de una venta
+Quitar de una venta una promoción que se aplicó sola, escribiendo el motivo, y volver a aplicarla. Queda registrado quién y por qué.
+Autorizar precios y descuentos manuales
+Aprobar con un PIN personal los precios y descuentos manuales que bajan más del límite, y crear o cambiar ese PIN.
+Comentarios en ventas
+4 de 5
+Todos los permisos de Comentarios en ventas
+Ver comentarios de ventas
+Leer los comentarios que otros usuarios dejaron en una venta.
+Comentar en ventas
+Agregar comentarios a una venta para dejar notas internas.
+Editar comentarios propios
+Modificar los comentarios de venta que uno mismo creó.
+Eliminar comentarios propios
+Borrar los comentarios de venta que uno mismo creó. Los de otros usuarios no se tocan.
+Acceso total a comentarios
+No puedes otorgar permisos que tú no tienes
+Cotizaciones
+4 de 4
+Todos los permisos de Cotizaciones
+Ver cotizaciones
+Consultar el listado y el detalle de las cotizaciones.
+Crear cotizaciones
+Abrir cotizaciones nuevas para clientes.
+Editar cotizaciones
+Cambiar el cliente, la lista de precios y los productos de una cotización.
+Cancelar o eliminar cotizaciones
+Cancelar una cotización o eliminar un borrador.
+Promociones
+4 de 6
+Todos los permisos de Promociones
+Ver promociones
+Listar y consultar el detalle de promociones de la sucursal.
+Crear promociones
+Dar de alta promociones nuevas para la sucursal.
+Editar promociones
+Modificar promociones existentes, incluyendo finalizarlas manualmente.
+Eliminar promociones
+Borrar promociones de la sucursal.
+Eliminar varias promociones a la vez
+No puedes otorgar permisos que tú no tienes
+Acceso total a promociones
+No puedes otorgar permisos que tú no tienes
+Clientes
+5 de 7
+Todos los permisos de Clientes
+Ver clientes
+Listar y consultar el detalle de clientes de la sucursal.
+Crear clientes
+Dar de alta clientes nuevos en la sucursal, con sus direcciones.
+Editar clientes
+Modificar datos de clientes y sus direcciones.
+Exportar clientes
+No puedes otorgar permisos que tú no tienes
+Eliminar clientes
+Borrar clientes de la sucursal.
+Acceso total a clientes
+No puedes otorgar permisos que tú no tienes
+Ver teléfono completo del cliente
+Ver el número de teléfono del cliente sin enmascarar en las solicitudes y en los avisos.
+Comprobantes de pago
+2 de 3
+Todos los permisos de Comprobantes de pago
+Ver comprobantes de pago
+Consultar los comprobantes de pago enviados para revisión.
+Revisar comprobantes de pago
+Confirmar o rechazar los comprobantes de pago enviados para revisión.
+Acceso total a comprobantes
+No puedes otorgar permisos que tú no tienes
+Reembolsos
+2 de 2
+Todos los permisos de Reembolsos
+Ver reembolsos pendientes
+Consultar el dinero que se debe devolver a clientes por ventas canceladas.
+Liquidar reembolsos
+Registrar que se devolvió el dinero al cliente.
+Pedidos por reposición
+2 de 2
+Todos los permisos de Pedidos por reposición
+Ver pedidos por reposición
+Consultar los pedidos que esperan mercancía y recibir sus avisos.
+Cancelar pedidos por reposición
+Cancelar un pedido por reposición que está en espera o con mercancía apartada.
+Productos e inventario
+Productos
+5 de 6
+Todos los permisos de Productos
+Ver productos
+Listar productos del catálogo, incluyendo variantes, lotes, precios e imágenes.
+Crear productos
+Dar de alta productos nuevos en el catálogo de la sucursal.
+Editar productos
+Modificar productos, variantes, lotes, precios e imágenes. También cubre operaciones de inventario.
+Eliminar productos
+Borrar productos del catálogo de la sucursal.
+Acceso total a productos
+No puedes otorgar permisos que tú no tienes
+Ver costos de productos
+Ver el costo de compra, el margen y la ganancia de los productos.
+Inventario
+2 de 2
+Todos los permisos de Inventario
+Ver existencias y movimientos de inventario
+Consultar las existencias de cada producto y el historial de entradas y salidas.
+Ajustar existencias
+Registrar entradas, salidas o correcciones de existencias con su motivo.
+Marcas
+4 de 5
+Todos los permisos de Marcas
+Ver marcas
+Listar todas las marcas disponibles en el catálogo.
+Crear marcas
+Dar de alta marcas nuevas en el catálogo compartido de productos.
+Editar marcas
+Modificar el nombre o datos de una marca existente.
+Eliminar marcas
+Borrar una marca. Los productos asociados pueden verse afectados.
+Acceso total a marcas
+No puedes otorgar permisos que tú no tienes
+Categorías
+4 de 5
+Todos los permisos de Categorías
+Ver categorías
+Listar todas las categorías de productos disponibles.
+Crear categorías
+Dar de alta categorías nuevas en el catálogo compartido.
+Editar categorías
+Modificar el nombre o datos de una categoría existente.
+Eliminar categorías
+Borrar una categoría. Los productos asociados pueden verse afectados.
+Acceso total a categorías
+No puedes otorgar permisos que tú no tienes
+Listas de precios
+1 de 5
+Todos los permisos de Listas de precios
+Ver listas de precios globales
+Consultar las listas de precios disponibles para los productos.
+Crear listas de precios globales
+No puedes otorgar permisos que tú no tienes
+Editar listas de precios globales
+No puedes otorgar permisos que tú no tienes
+Eliminar listas de precios globales
+No puedes otorgar permisos que tú no tienes
+Acceso total a listas de precios
+No puedes otorgar permisos que tú no tienes
+Tienda en línea: fichas de producto
+0 de 3
+Todos los permisos de Tienda en línea: fichas de producto
+Ver fichas de la tienda en línea
+No puedes otorgar permisos que tú no tienes
+Editar fichas de la tienda en línea
+No puedes otorgar permisos que tú no tienes
+Publicar fichas en la tienda en línea
+No puedes otorgar permisos que tú no tienes
+Fotos y archivos
+3 de 4
+Todos los permisos de Fotos y archivos
+Ver fotos y archivos
+Ver las fotos y documentos cargados.
+Subir archivos
+Cargar archivos nuevos (imágenes, documentos) en la sucursal.
+Eliminar archivos
+Borrar archivos cargados, tanto del almacenamiento como del registro.
+Acceso total a fotos y archivos
+No puedes otorgar permisos que tú no tienes
+Claves del SAT
+1 de 1
+Todos los permisos de Claves del SAT
+Ver claves del SAT
+Consultar el catálogo de claves de productos y servicios del SAT.
+Caja
+Cajas
+3 de 3
+Todos los permisos de Cajas
+Ver cajas
+Consultar las cajas de la sucursal y si tienen un turno abierto.
+Crear cajas
+Dar de alta una caja nueva en la sucursal.
+Renombrar o desactivar cajas
+Cambiar el nombre de una caja o desactivarla para que ya no se use.
+Turnos de caja
+7 de 7
+Todos los permisos de Turnos de caja
+Ver turnos de caja
+Consultar los turnos de caja y sus movimientos.
+Abrir turno de caja
+Abrir un turno en una caja con su fondo inicial.
+Registrar entradas de efectivo
+Registrar dinero que entra a la caja sin ser una venta, por ejemplo, para tener cambio.
+Registrar salidas de efectivo
+Registrar dinero que sale de la caja sin ser un reembolso, por ejemplo, un gasto.
+Contar el efectivo de la caja
+Declarar a ciegas el efectivo contado al terminar el turno.
+Ver cortes de caja
+Consultar los cortes de caja y el historial de cada caja.
+Hacer corte de caja
+Cerrar un turno de caja con su corte.
+Entregas de efectivo
+3 de 3
+Todos los permisos de Entregas de efectivo
+Ver entregas de efectivo
+Consultar las entregas pendientes de recibir y el fondo disponible para entregar.
+Entregar efectivo
+Registrar la entrega de efectivo de la caja a otra persona, por ejemplo, al gerente.
+Recibir entregas de efectivo
+Confirmar que se recibió el efectivo que entregó otra persona.
+Supervisión de cajas
+2 de 2
+Todos los permisos de Supervisión de cajas
+Ver los turnos de todos los cajeros
+Consultar los turnos de caja y los movimientos de cualquier cajero, no solo los propios.
+Verificar el conteo del cajero
+Recontar por separado el efectivo que declaró el cajero y confirmar o anotar la diferencia.
+Envíos y entregas
+Rutas de reparto
+5 de 5
+Todos los permisos de Rutas de reparto
+Ver rutas de entrega
+Listar y consultar rutas de entrega (propias para repartidores).
+Iniciar mis rutas asignadas
+Iniciar solo las rutas en las que uno mismo es el repartidor asignado. Requiere también «Ver rutas de entrega».
+Crear rutas de entrega
+Agrupar ventas pendientes o enviadas en una ruta, asignar un repartidor y administrar cualquier ruta. Junto con «Editar rutas de entrega», iniciar cualquier ruta.
+Editar rutas de entrega
+Registrar llegadas, saltar paradas y cobrar en las paradas de las rutas propias; con «Crear rutas de entrega», en cualquier ruta.
+Eliminar rutas de entrega
+Eliminar rutas en borrador sin paradas.
+Efectivo de repartidores
+3 de 3
+Todos los permisos de Efectivo de repartidores
+Entregar efectivo de ruta
+Ver el efectivo cobrado en las rutas propias que sigue en manos del repartidor y entregárselo a un cajero con caja abierta.
+Recibir efectivo de repartidores
+Recibir en la caja abierta propia el efectivo que entrega un repartidor y anotar cuánto se contó. Entra a esa caja y a su corte.
+Ver quién tiene efectivo de ruta
+Consultar qué repartidores tienen efectivo cobrado pendiente de entregar y cuánto.
+Zonas de entrega
+3 de 3
+Todos los permisos de Zonas de entrega
+Ver zonas de entrega
+Consultar las zonas de reparto por código postal y lo que cuesta cada una.
+Validar códigos postales sin zona
+Aprobar o rechazar los códigos postales que piden entrega y todavía no tienen zona.
+Gestionar zonas de entrega
+Crear, editar y desactivar zonas de reparto por código postal.
+Guías y cobro de envío
+4 de 5
+Todos los permisos de Guías y cobro de envío
+Ver guías de envío
+Ver las guías de paquetería de los pedidos, su rastreo y descargar el PDF.
+Generar guías de envío
+Comprar guías con el saldo del proveedor, pedir recolecciones y cambiar la tarifa de un pedido cobrado.
+Cancelar guías de envío
+Cancelar una guía comprada; el reembolso va al saldo del proveedor.
+Acceso total a guías de envío
+Todo lo anterior y conciliar compras con resultado incierto.
+Ajustar cobro de envío de pedidos
+No puedes otorgar permisos que tú no tienes
+Apoyo de envío
+0 de 2
+Todos los permisos de Apoyo de envío
+Ver apoyo de envío
+No puedes otorgar permisos que tú no tienes
+Configurar apoyo de envío
+No puedes otorgar permisos que tú no tienes
+Configuración de envíos
+2 de 2
+Todos los permisos de Configuración de envíos
+Ver configuración de envíos
+Consultar las cajas estándar y la dirección de origen de los envíos.
+Editar configuración de envíos
+Cambiar las cajas estándar y la dirección de origen de los envíos.
+Chatbot
+Solicitudes del chatbot
+5 de 5
+Todos los permisos de Solicitudes del chatbot
+Ver solicitudes del chatbot
+Consultar la bandeja, el historial, los contadores y el detalle de las solicitudes, sin la conversación. Las tomadas por otra persona se ven en modo lectura.
+Atender solicitudes del chatbot
+Tomar, liberar las propias, resolver, responder, chatear, enviar archivos y plantillas, finalizar y reagendar. Requiere también Ver solicitudes del chatbot.
+Ver conversaciones del chatbot
+Consultar la conversación con el bot, sus archivos y audios. Sin este permiso, en una atención en vivo solo se ven los mensajes de la propia sesión.
+Reasignar solicitudes del chatbot
+Reasignar o liberar solicitudes que atiende otra persona y forzar que vuelvan al bot.
+Recibir escalamientos del chatbot
+Recibir avisos de solicitudes por vencer, vencidas o sin respuesta durante 15 minutos.
+Decisiones pendientes
+2 de 2
+Todos los permisos de Decisiones pendientes
+Ver decisiones pendientes
+Consultar las decisiones que requieren intervención humana y el contexto autorizado de cada una.
+Resolver decisiones pendientes
+Registrar la respuesta autorizada a una decisión pendiente, sin alterar por sí sola el estado del negocio.
+Configuración del chatbot
+2 de 3
+Todos los permisos de Configuración del chatbot
+Ver configuración del chatbot
+Consultar el horario de atención, los días cerrados, los tiempos límite y la agenda de la sucursal.
+Editar configuración del chatbot
+Modificar el horario de atención, los días cerrados, los tiempos límite y la agenda de la sucursal.
+Aplicar configuración del chatbot a todas las sucursales
+No puedes otorgar permisos que tú no tienes
+Compras
+Proveedores
+4 de 4
+Todos los permisos de Proveedores
+Ver proveedores
+Consultar el listado y los datos de los proveedores.
+Crear proveedores
+Dar de alta proveedores nuevos.
+Editar, archivar y reactivar proveedores
+Cambiar los datos de un proveedor, archivarlo o volver a activarlo.
+Eliminar proveedores
+Borrar un proveedor de forma definitiva.
+Órdenes de compra
+6 de 6
+Todos los permisos de Órdenes de compra
+Ver órdenes de compra
+Consultar el listado y el detalle de las órdenes de compra.
+Crear órdenes de compra
+Armar borradores de órdenes de compra para los proveedores.
+Editar órdenes de compra
+Cambiar los productos, cantidades y costos de una orden en borrador.
+Descartar órdenes de compra
+Eliminar una orden de compra que sigue en borrador.
+Confirmar órdenes de compra
+Confirmar una orden de compra para pedirla al proveedor. Después ya no se puede editar.
+Cancelar órdenes de compra
+Cancelar una orden de compra ya confirmada.
+Personal
+Colaboradores
+4 de 6
+Todos los permisos de Colaboradores
+Ver colaboradores
+Consultar el listado y perfil detallado de colaboradores.
+Registrar colaboradores
+Dar de alta colaboradores nuevos con sus datos personales y laborales.
+Editar colaboradores
+Modificar datos personales, laborales y de contacto de colaboradores.
+Desactivar colaboradores
+Dar de baja a un colaborador. Los datos históricos se conservan.
+Eliminar varios colaboradores a la vez
+No puedes otorgar permisos que tú no tienes
+Acceso total a colaboradores
+No puedes otorgar permisos que tú no tienes
+Documentos
+3 de 4
+Todos los permisos de Documentos
+Ver documentos de colaboradores
+Consultar y descargar documentos del expediente del colaborador.
+Subir documentos de colaboradores
+Cargar documentos (INE, CURP, contratos, etc.) al expediente del colaborador.
+Eliminar documentos de colaboradores
+Borrar documentos del expediente del colaborador.
+Acceso total a documentos
+No puedes otorgar permisos que tú no tienes
+Contactos de emergencia
+4 de 5
+Todos los permisos de Contactos de emergencia
+Ver contactos de emergencia
+Consultar los contactos de emergencia registrados.
+Agregar contactos de emergencia
+Registrar contactos de emergencia para un colaborador.
+Editar contactos de emergencia
+Modificar datos de los contactos de emergencia de un colaborador.
+Eliminar contactos de emergencia
+Borrar un contacto de emergencia del expediente.
+Acceso total a contactos de emergencia
+No puedes otorgar permisos que tú no tienes
+Sueldos y compensaciones
+2 de 3
+Todos los permisos de Sueldos y compensaciones
+Ver historial de compensaciones
+Consultar el historial salarial y ajustes de un colaborador.
+Registrar ajustes salariales
+Crear registros de compensación (alta, aumento, ajuste) para un colaborador.
+Acceso total a compensaciones
+No puedes otorgar permisos que tú no tienes
+Ausencias e incapacidades
+5 de 6
+Todos los permisos de Ausencias e incapacidades
+Ver ausencias
+Consultar las solicitudes de ausencia y su estado de aprobación.
+Solicitar ausencias
+Crear solicitudes de ausencia (vacaciones, permiso, etc.) para colaboradores.
+Aprobar o rechazar ausencias
+Cambiar el estado de una solicitud de ausencia (aprobar, rechazar).
+Cancelar ausencias
+Eliminar una solicitud de ausencia pendiente.
+Acceso total a ausencias
+No puedes otorgar permisos que tú no tienes
+Ver incapacidades médicas
+Consultar las incapacidades médicas de colaboradores. Información confidencial.
+Administración
+Usuarios
+8 de 10
+Todos los permisos de Usuarios
+Ver listado de usuarios
+Listar todos los usuarios de la sucursal actual.
+Crear usuarios nuevos
+Dar de alta una cuenta nueva en la plataforma (email, contraseña, nombre).
+Editar usuarios
+Modificar datos básicos de un usuario, como el nombre.
+Desactivar usuarios
+Marcar un usuario como inactivo. No se borra; puede reactivarse.
+Acceso total a usuarios
+No puedes otorgar permisos que tú no tienes
+Ver miembros de la sucursal
+Listar quiénes pertenecen a esta sucursal y con qué rol.
+Agregar miembros a la sucursal
+Invitar usuarios existentes y asignarles un rol dentro de esta sucursal.
+Cambiar rol de miembros
+Modificar el rol que un usuario tiene dentro de esta sucursal.
+Quitar miembros de la sucursal
+Sacar a un usuario de esta sucursal. La cuenta del usuario sigue existiendo.
+Acceso total a miembros
+No puedes otorgar permisos que tú no tienes
+Roles
+1 de 5
+Todos los permisos de Roles
+Ver roles
+Listar todos los roles disponibles y los permisos que tienen.
+Crear roles
+No puedes otorgar permisos que tú no tienes
+Editar roles
+No puedes otorgar permisos que tú no tienes
+Eliminar roles
+No puedes otorgar permisos que tú no tienes
+Acceso total a roles
+No puedes otorgar permisos que tú no tienes
+Sucursales
+0 de 4
+Todos los permisos de Sucursales
+Ver sucursales
+No puedes otorgar permisos que tú no tienes
+Crear sucursales
+No puedes otorgar permisos que tú no tienes
+Editar sucursales
+No puedes otorgar permisos que tú no tienes
+Desactivar sucursales
+No puedes otorgar permisos que tú no tienes
+Métodos de cobro
+4 de 4
+Todos los permisos de Métodos de cobro
+Ver métodos de cobro
+Listar el catálogo de métodos de cobro activos e inactivos de la sucursal.
+Crear métodos de cobro
+Dar de alta métodos personalizados para recibir pagos (Mercado Pago, SPEI, etc.).
+Editar métodos de cobro
+Modificar el nombre, categoría o estado activo/inactivo de un método de cobro.
+Desactivar métodos de cobro
+Dar de baja un método de cobro. El sistema deja de ofrecerlo al cobrar, pero los datos se conservan.
+Cuentas bancarias
+4 de 4
+Todos los permisos de Cuentas bancarias
+Ver datos bancarios
+Listar las cuentas bancarias de la sucursal.
+Crear datos bancarios
+Dar de alta cuentas bancarias para recibir transferencias.
+Editar datos bancarios
+Modificar banco, beneficiario, CLABE o número de cuenta.
+Desactivar datos bancarios
+Dar de baja una cuenta. El bot deja de mostrarla en el mensaje de transferencia.
+Configuración
+Tienda en línea
+2 de 2
+Todos los permisos de Tienda en línea
+Ver configuración de la tienda en línea
+Consultar la publicación y los contextos públicos de la tienda en línea de la sucursal.
+Editar configuración de la tienda en línea
+Modificar la publicación, los contextos públicos y la presentación de stock de la tienda en línea.
+Punto de venta
+2 de 2
+Todos los permisos de Punto de venta
+Ver ajustes del punto de venta
+Ver desde qué porcentaje de baja de precio la venta pide la autorización de un gerente.
+Editar ajustes del punto de venta
+Cambiar o quitar el porcentaje de baja de precio que pide la autorización de un gerente en esta sucursal.
+Notificaciones
+2 de 2
+Todos los permisos de Notificaciones
+Ver configuración de notificaciones
+Consultar la configuración de notificaciones y alertas de la sucursal.
+Editar configuración de notificaciones
+Modificar qué notificaciones y alertas se envían y quiénes las reciben en la sucursal.
+
+142 de 180 permisos seleccionados
+
+Cerrar

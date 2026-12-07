@@ -58,6 +58,11 @@ export const cashQueryKeys = {
     ['cash', ...scopeSegments(scope), 'closings', 'detail', closingId] as const,
   recipients: (scope: CashCacheScope, kind: CashHandoverKind) =>
     ['cash', ...scopeSegments(scope), 'recipients', kind] as const,
+  /**
+   * Prefix that matches every cash slot of one tenant, whatever the principal. Used by other
+   * features whose write moves a till (a driver handover received into it, handoff 63 §3.5).
+   */
+  tenantPrefix: (tenantId: string) => ['cash', tenantId] as const,
   /** Prefix that matches every slot of one principal (used by invalidation). */
   principalPrefix: (scope: CashCacheScope) => ['cash', ...scopeSegments(scope)] as const,
 } as const

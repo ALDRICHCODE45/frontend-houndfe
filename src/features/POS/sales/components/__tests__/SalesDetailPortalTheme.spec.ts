@@ -334,6 +334,8 @@ describe('Sales detail forwarding chain — intermediate children reach the real
           commentsPending: false,
           onSubmitComment: vi.fn().mockResolvedValue(undefined),
           portalClass: PORTAL,
+          canReadComments: true,
+          canCreateComments: true,
         },
         attachTo: document.body,
       }),

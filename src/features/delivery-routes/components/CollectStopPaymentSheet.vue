@@ -7,7 +7,8 @@
  *   - Methods: the same catalog as the POS charge (`GET /sales/payment-methods` via
  *     useSalePaymentMethods, D11 / D31) — the active rows ARE the tiles (buildCatalogMethodOptions:
  *     no fixed tile beside them, so no duplicates); only an empty catalog falls back to the 4 fixed
- *     tenders. One tender per collection (the door case); a catalog row sends its category as
+ *     tenders (also when the user lacks `read:Sale`, which the catalog needs: no request then, T7 B2).
+ *     One tender per collection (the door case); a catalog row sends its category as
  *     `method` plus its `paymentMethodId`.
  *   - Amount: starts at the open balance; a partial amount is allowed, more than the balance or
  *     zero is not. Reference is optional (never sent blank).
@@ -23,6 +24,7 @@
 import { computed, ref, watch } from 'vue'
 import HfMoneyInput from '@/core/shared/components/form/HfMoneyInput.vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
+import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { useSalePaymentMethods } from '@/features/POS/sales/composables/useSalePaymentMethods'
 import { newIdempotencyKey } from '@/features/POS/sales/utils/idempotency.utils'
 import {
@@ -54,7 +56,10 @@ const emit = defineEmits<{
 
 const copy = DELIVERY_ROUTE_COPY.cockpit.collect
 const { mutateAsync: collect } = useCollectStopPayment()
-const { data: projection } = useSalePaymentMethods()
+const authStore = useAuthStore()
+// T7 B2: `GET /sales/payment-methods` needs `read:Sale`; the default Repartidor role lacks it, so the
+// catalog is not requested and the sheet offers the fixed tenders (cash needs no catalog).
+const { data: projection } = useSalePaymentMethods({ enabled: () => authStore.userCan('read', 'Sale') })
 const cashSaleSession = useCashSaleSession()
 
 const methodOptions = computed<PaymentMethodTile[]>(() => buildCatalogMethodOptions(projection.value ?? []))

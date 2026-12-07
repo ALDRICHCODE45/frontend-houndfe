@@ -78,6 +78,7 @@ import CashWorkspace from '../components/CashWorkspace.vue'
 import CashWorkspaceShiftCard, {
   type CashShiftContext,
 } from '../components/CashWorkspaceShiftCard.vue'
+import CashDriverHandovers from '../components/CashDriverHandovers.vue'
 import '../styles/cash-visual.css'
 import CashOwnShiftCard from '../components/CashOwnShiftCard.vue'
 import CashNextAction from '../components/CashNextAction.vue'
@@ -143,6 +144,8 @@ const sessions = useCashSessions(sessionParams)
 /** «Tu turno» from its own filtered read (S7), never guessed from a list page. */
 const ownShiftQuery = useCashOwnShift()
 const ownShift = computed(() => ownShiftQuery.ownShift.value)
+// Handoff 63 §3.5: a driver's cash is received only into the cashier's OWN OPEN till.
+const ownOpenSessionId = computed(() => (ownShift.value?.status === 'OPEN' ? ownShift.value.id : null))
 
 /** The supervisor list and «Tu turno» move together after a lifecycle command. */
 function refreshSessions() {
@@ -1418,6 +1421,12 @@ function viewClosing() {
           <span v-if="pendingForMe > 0" class="cash-pending-badge" aria-hidden="true">{{ pendingForMe }}</span>
           <UIcon name="i-lucide-chevron-right" class="size-4 shrink-0" aria-hidden="true" />
         </button>
+
+        <!-- Handoff 63: «Efectivo de repartidores» (update:DriverCashHandover; the panel gates itself). -->
+        <CashDriverHandovers
+          :open-session-id="ownOpenSessionId"
+          :current-user-id="access.currentUserId.value"
+        />
 
         <!-- «Cortes» (S5): the closings list of the sucursal (read:CashClosing). -->
         <div v-if="access.canReadClosings.value" data-testid="cash-closings-entry-slot">

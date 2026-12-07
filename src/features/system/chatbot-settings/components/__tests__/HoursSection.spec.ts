@@ -25,6 +25,9 @@ describe('HoursSection', () => {
     const text = mountHours().get('[data-testid="pickup-note"]').text()
     expect(text).toContain('solo para el chatbot')
     expect(text).toContain('No cambia el horario de recolección en tienda')
+    // T7 / S5: the sidebar group is «Configuración» (was «Sistema»).
+    expect(text).toContain('Configuración › Envíos › Horario')
+    expect(text).not.toContain('Sistema')
   })
 
   it('renders seven day rows with their state and no classic checkbox', () => {
