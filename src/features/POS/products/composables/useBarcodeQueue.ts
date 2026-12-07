@@ -153,8 +153,9 @@ export function useBarcodeQueue(filters: { search: Ref<string>; categoryId: Ref<
       // The code is on the server whatever the filter now is: never offer this line again.
       assignedKeys.add(key)
       clearPending(key)
-      if (runSession !== session) return
+      // After a filter change, count it only if the current list also shows this line (R4-001).
       const index = removeRow(key)
+      if (runSession !== session && index < 0) return
       remaining.value = Math.max(0, remaining.value - 1)
       assignedCount.value += 1
       history.value.push({ line, index: Math.max(index, 0), code })
@@ -163,9 +164,9 @@ export function useBarcodeQueue(filters: { search: Ref<string>; categoryId: Ref<
       refillIfDrained()
     } catch (error) {
       clearPending(key)
-      if (runSession !== session) return
+      // The error always shows; the line is re-highlighted only if the current list has it.
       errorMessage.value = `${name}: ${barcodeAssignErrorMessage(error)}`
-      highlightKey.value = key
+      if (rows.value.some((r) => barcodeLineKey(r) === key)) highlightKey.value = key
     }
   }
 

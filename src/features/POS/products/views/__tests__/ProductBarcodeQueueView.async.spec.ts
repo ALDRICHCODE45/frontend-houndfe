@@ -280,6 +280,48 @@ describe('ProductBarcodeQueueView — async reliability (barcode-assignment T3 r
     expect(button(wrapper, 'Deshacer').attributes('disabled')).toBeDefined()
   })
 
+  it('R3-001 — a scan that fails after a filter change still shows its error', async () => {
+    queue.mockImplementation(async (params) => (params.categoryId === 'c1' ? page([C, D]) : page([A, B])))
+    const inFlight = deferred()
+    assign.mockReturnValueOnce(inFlight.promise)
+    const wrapper = await mountView()
+
+    await scanNow(wrapper, 'DUP')
+    await wrapper.get('select[aria-label="Categoría"]').setValue('c1')
+    await flushPromises()
+    inFlight.reject(apiError(409, { code: 'BARCODE_IN_USE', owner: { name: 'Domo', variantName: null } }))
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('Arena: Este código ya es de «Domo»')
+    expect(rows(wrapper)).toHaveLength(2)
+    expect(highlighted(wrapper)[0]!.text()).toContain('Correa')
+  })
+
+  it('R4-001 — a success after a filter change to an overlapping list removes the row, counts it and can be undone', async () => {
+    queue.mockImplementation(async (params) => (params.categoryId === 'c1' ? page([A, C], 5) : page([A, B])))
+    const inFlight = deferred()
+    assign.mockReturnValueOnce(inFlight.promise).mockResolvedValue({})
+    const wrapper = await mountView()
+
+    await scanNow(wrapper, 'CODE-A')
+    await wrapper.get('select[aria-label="Categoría"]').setValue('c1')
+    await flushPromises()
+    expect(rowNamed(wrapper, 'Arena')!.attributes('aria-busy')).toBe('true')
+    inFlight.resolve({})
+    await flushPromises()
+
+    expect(rowNamed(wrapper, 'Arena')).toBeUndefined()
+    expect(wrapper.text()).toContain('Faltan 4 sin código')
+    expect(wrapper.text()).toContain('1 asignado')
+
+    await button(wrapper, 'Deshacer').trigger('click')
+    await flushPromises()
+    expect(assign).toHaveBeenLastCalledWith({ productId: 'pa', variantId: null }, null)
+    expect(rows(wrapper)).toHaveLength(2)
+    expect(wrapper.text()).toContain('Faltan 5 sin código')
+    expect(highlighted(wrapper)[0]!.text()).toContain('Arena')
+  })
+
   it('R3-002 — returning to a cached filter never re-lists a line assigned this session', async () => {
     // The server (and the vue-query cache) still list A for «Todas»: a stale page.
     queue.mockImplementation(async (params) => (params.categoryId === 'c1' ? page([C]) : page([A, B])))
