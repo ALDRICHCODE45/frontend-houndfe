@@ -177,6 +177,12 @@ describe('CashCloseStep — driver cash pending (63 §6)', () => {
     expect(wrapper.text()).not.toContain('$0.00 en manos')
   })
 
+  it('hides it on an already-closed corte: the value is the live branch total, not the one at that close', () => {
+    const wrapper = mountStep({ detail: makeReadyDetail({ pendingDriverCashCents: 41000, closing: CLOSING }) })
+    expect(wrapper.find('[data-testid="cash-close-closed"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="cash-close-driver-cash"]').exists()).toBe(false)
+  })
+
   it('never blocks the close: the action stays ready with cash pending', () => {
     const wrapper = mountStep({ detail: makeReadyDetail({ pendingDriverCashCents: 41000 }) })
     expect(wrapper.get('[data-testid="cash-close-submit"]').attributes('disabled')).toBeUndefined()

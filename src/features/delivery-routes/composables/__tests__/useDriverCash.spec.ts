@@ -5,6 +5,7 @@ import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { driverCashQueryKeys } from '@/core/shared/constants/query-keys'
+import { cashQueryKeys } from '@/features/POS/cash-register/composables/cashQueryKeys'
 
 const grants = vi.hoisted(() => ({ value: new Set<string>() }))
 vi.mock('@/features/auth/stores/useAuthStore', () => ({
@@ -108,6 +109,6 @@ describe('driver cash commands', () => {
     await result.mutateAsync({ id: 'h1', payload: { cashSessionId: 's1', receivedCents: 100 }, idempotencyKey: 'attempt-2' })
     expect(api.receiveHandover).toHaveBeenCalledWith('h1', { cashSessionId: 's1', receivedCents: 100 }, 'attempt-2')
     expect(spy).toHaveBeenCalledWith({ queryKey: driverCashQueryKeys.all('t-1') })
-    expect(spy).toHaveBeenCalledWith({ queryKey: ['cash', 't-1'] })
+    expect(spy).toHaveBeenCalledWith({ queryKey: cashQueryKeys.tenantPrefix('t-1') })
   })
 })

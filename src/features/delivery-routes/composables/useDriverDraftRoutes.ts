@@ -4,8 +4,9 @@
  *
  * `GET /delivery-routes?status=DRAFT`, only while `enabled` (start:DeliveryRoute): without the
  * permission there is nothing the driver could do with a DRAFT, so it is never fetched. CASL scopes
- * the list server-side to the caller's own routes. The slot is the shared list slot, so the prefix
- * invalidation of every route mutation (start included) refreshes it.
+ * the list server-side to the caller's own routes. The slot lives under the list prefix, so every
+ * route mutation (start included) refreshes it, and it is scoped by tenant AND user (review R1-001):
+ * two users of the same tenant never share it. `userId` is cache isolation only, never sent.
  */
 import { computed, type Ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
@@ -17,12 +18,15 @@ import type { DeliveryRouteResponseDto } from '../interfaces/delivery-route.type
 export function useDriverDraftRoutes(enabled: Readonly<Ref<boolean>>) {
   const authStore = useAuthStore()
   const tenantId = computed(() => authStore.currentTenantId ?? '')
+  const userId = computed(() => authStore.user?.id ?? '')
 
   const query = useQuery<DeliveryRouteResponseDto[]>({
-    queryKey: computed(() => deliveryRouteQueryKeys.list(tenantId.value, { status: 'DRAFT' })),
+    queryKey: computed(() =>
+      deliveryRouteQueryKeys.list(tenantId.value, { status: 'DRAFT', userId: userId.value }),
+    ),
     queryFn: () => deliveryRoutesApi.list('DRAFT'),
     refetchOnWindowFocus: false,
-    enabled: computed(() => enabled.value && tenantId.value !== ''),
+    enabled: computed(() => enabled.value && tenantId.value !== '' && userId.value !== ''),
   })
 
   return {

@@ -18,6 +18,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { AxiosError } from 'axios'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { driverCashQueryKeys } from '@/core/shared/constants/query-keys'
+import { cashQueryKeys } from '@/features/POS/cash-register/composables/cashQueryKeys'
 import { driverCashApi } from '../api/driver-cash.api'
 import type {
   DriverCashCustody,
@@ -121,7 +122,7 @@ export function useReceiveDriverCashHandover() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: driverCashQueryKeys.all(tenantId.value) })
       // The money entered the cashier's till: its detail, movements and corte figures change.
-      void queryClient.invalidateQueries({ queryKey: ['cash', tenantId.value] })
+      void queryClient.invalidateQueries({ queryKey: cashQueryKeys.tenantPrefix(tenantId.value) })
     },
   })
   return { mutateAsync: mutation.mutateAsync, isPending: mutation.isPending }

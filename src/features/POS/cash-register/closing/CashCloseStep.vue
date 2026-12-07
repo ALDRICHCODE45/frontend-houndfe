@@ -76,9 +76,11 @@ const canSubmit = computed(
 /**
  * Handoff 63 §6: the branch's cash still in drivers' hands. Informative only (never blocks the
  * close); shown to whoever sees this step, the cashier included. `null` = unknown → nothing, and
- * nothing either when no driver holds cash.
+ * nothing either when no driver holds cash. Review R3-003: never on a closed corte — the value is
+ * the branch's LIVE total, not the figure at that close.
  */
 const pendingDriverCash = computed<string | null>(() => {
+  if (readiness.value.mode === 'closed') return null
   const cents = props.detail.pendingDriverCashCents
   return typeof cents === 'number' && cents > 0 ? formatCentsMXN(cents) : null
 })
