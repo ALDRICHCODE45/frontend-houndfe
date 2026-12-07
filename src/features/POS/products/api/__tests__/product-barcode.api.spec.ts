@@ -51,3 +51,16 @@ describe('productBarcodeApi', () => {
     })
   })
 })
+
+// Review R1-001: ids are path segments, so they are always encoded.
+describe('productBarcodeApi — path segments', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('encodes the product and variant ids', async () => {
+    vi.mocked(http.patch).mockResolvedValue({ data: RESULT })
+    await productBarcodeApi.assign({ productId: 'a/b?c', variantId: 'v#1 2' }, 'X')
+    expect(http.patch).toHaveBeenCalledWith('/products/a%2Fb%3Fc/variants/v%231%202/barcode', { barcode: 'X' })
+    await productBarcodeApi.assign({ productId: '../p', variantId: null }, null)
+    expect(http.patch).toHaveBeenLastCalledWith('/products/..%2Fp/barcode', { barcode: null })
+  })
+})

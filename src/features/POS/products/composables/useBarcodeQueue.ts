@@ -23,6 +23,10 @@ export function barcodeLineKey(line: Pick<BarcodeQueueItem, 'productId' | 'varia
   return `${line.productId}:${line.variantId ?? ''}`
 }
 
+export type ScanResult = 'queued' | 'busy' | 'none'
+
+export const BUSY_NOTICE = 'Espera a que se guarde el código anterior.'
+
 interface Assignment {
   line: BarcodeQueueItem
   index: number
@@ -51,29 +55,53 @@ export function useBarcodeQueue(filters: { search: Ref<string>; categoryId: Ref<
   const rows = ref<BarcodeQueueItem[]>([])
   const remaining = ref(0)
   const highlightKey = ref<string | null>(null)
+  /** Lines whose PATCH is queued or in flight. Kept across page changes (review R3-002). */
   const pending = ref(new Set<string>())
+  /**
+   * Lines that got a code in this screen session, across every filter (review R3-002): a cached or
+   * stale page may still list them, so they are filtered out of any page and never scanned twice.
+   */
+  const assignedKeys = new Set<string>()
   const history = ref<Assignment[]>([])
   const assignedCount = ref(0)
   const errorMessage = ref<string | null>(null)
   const lastMessage = ref<string | null>(null)
   const undoing = ref(false)
+  /** Filter session: bumped on every filter change; a result from an older one leaves the list alone (R3-003). */
+  let session = 0
   let chain: Promise<void> = Promise.resolve()
+
+  function enqueue(task: () => Promise<void>): Promise<void> {
+    chain = chain.then(task, task)
+    return chain
+  }
+
+  function removeRow(key: string): number {
+    const index = rows.value.findIndex((r) => barcodeLineKey(r) === key)
+    if (index >= 0) rows.value.splice(index, 1)
+    return index
+  }
 
   watch(
     () => query.data.value,
     (page) => {
       if (!page) return
-      rows.value = [...page.items]
-      remaining.value = page.total
-      pending.value = new Set()
-      const keep = highlightKey.value && rows.value.some((r) => barcodeLineKey(r) === highlightKey.value)
-      if (!keep) highlightKey.value = rows.value[0] ? barcodeLineKey(rows.value[0]) : null
+      const fresh = page.items.filter((item) => !assignedKeys.has(barcodeLineKey(item)))
+      rows.value = fresh
+      // A stale page still counts the lines it lists that already have a code.
+      remaining.value = Math.max(0, page.total - (page.items.length - fresh.length))
+      const keep =
+        highlightKey.value &&
+        !pending.value.has(highlightKey.value) &&
+        rows.value.some((r) => barcodeLineKey(r) === highlightKey.value)
+      if (!keep) highlightKey.value = nextKey(null)
     },
     { immediate: true },
   )
 
   // A new filter set starts its own session: nothing to undo across lists.
   watch(queryFilters, () => {
+    session += 1
     history.value = []
     errorMessage.value = null
     lastMessage.value = null
@@ -85,7 +113,7 @@ export function useBarcodeQueue(filters: { search: Ref<string>; categoryId: Ref<
   const isEmpty = computed(() => !query.isLoading.value && !query.isFetching.value && rows.value.length === 0 && remaining.value === 0)
   const canUndo = computed(() => history.value.length > 0 && !undoing.value)
 
-  /** The next line after `fromKey` that is not waiting for its answer (wraps around). */
+  /** The next line after `fromKey` (or the first, with null) that is not waiting for its answer (wraps). */
   function nextKey(fromKey: string | null): string | null {
     const list = rows.value
     if (list.length === 0) return null
@@ -111,13 +139,22 @@ export function useBarcodeQueue(filters: { search: Ref<string>; categoryId: Ref<
     if (rows.value.length === 0 && remaining.value > 0) void query.refetch()
   }
 
-  async function runAssign(line: BarcodeQueueItem, code: string) {
+  function clearPending(key: string) {
+    const next = new Set(pending.value)
+    next.delete(key)
+    pending.value = next
+  }
+
+  async function runAssign(line: BarcodeQueueItem, code: string, runSession: number) {
     const key = barcodeLineKey(line)
     const name = barcodeLineName(line.name, line.variantName)
     try {
       await productBarcodeApi.assign({ productId: line.productId, variantId: line.variantId }, code)
-      const index = rows.value.findIndex((r) => barcodeLineKey(r) === key)
-      if (index >= 0) rows.value.splice(index, 1)
+      // The code is on the server whatever the filter now is: never offer this line again.
+      assignedKeys.add(key)
+      clearPending(key)
+      if (runSession !== session) return
+      const index = removeRow(key)
       remaining.value = Math.max(0, remaining.value - 1)
       assignedCount.value += 1
       history.value.push({ line, index: Math.max(index, 0), code })
@@ -125,49 +162,69 @@ export function useBarcodeQueue(filters: { search: Ref<string>; categoryId: Ref<
       if (highlightKey.value === key) highlightKey.value = nextKey(key)
       refillIfDrained()
     } catch (error) {
+      clearPending(key)
+      if (runSession !== session) return
       errorMessage.value = `${name}: ${barcodeAssignErrorMessage(error)}`
       highlightKey.value = key
-    } finally {
-      const next = new Set(pending.value)
-      next.delete(key)
-      pending.value = next
     }
   }
 
-  /** A scan (capture field + Enter). Returns false when there is no code or no highlighted line. */
-  function submitScan(raw: string): boolean {
+  /**
+   * A scan (capture field + Enter). `queued`: sent to the highlighted line. `busy`: the highlighted
+   * line is still saving (no free line left) or an undo runs, so the scan is ignored with a notice and
+   * never writes over the code being saved (verifier bug B). `none`: no code or no line.
+   */
+  function submitScan(raw: string): ScanResult {
     const code = raw.trim()
     const line = highlighted.value
-    if (!code || !line) return false
+    if (!code || !line) return 'none'
     const key = barcodeLineKey(line)
+    if (undoing.value || pending.value.has(key) || assignedKeys.has(key)) {
+      errorMessage.value = BUSY_NOTICE
+      return 'busy'
+    }
     errorMessage.value = null
     pending.value = new Set(pending.value).add(key)
     highlightKey.value = nextKey(key) ?? key
-    chain = chain.then(() => runAssign(line, code))
-    return true
+    const runSession = session
+    void enqueue(() => runAssign(line, code, runSession))
+    return 'queued'
   }
 
-  async function undo() {
-    const last = history.value[history.value.length - 1]
-    if (!last || undoing.value) return
+  /**
+   * «Deshacer» (review R3-001): runs on the same chain as the scans, so it reverts the newest
+   * assignment once every earlier scan has answered; the entry is removed by identity, and the
+   * capture refuses scans until it finishes.
+   */
+  function undo(): Promise<void> {
+    if (history.value.length === 0 || undoing.value) return Promise.resolve()
     undoing.value = true
     errorMessage.value = null
-    const name = barcodeLineName(last.line.name, last.line.variantName)
-    try {
-      await chain
-      await productBarcodeApi.assign({ productId: last.line.productId, variantId: last.line.variantId }, null)
-      history.value.pop()
-      const index = Math.min(last.index, rows.value.length)
-      rows.value.splice(index, 0, last.line)
-      remaining.value += 1
-      assignedCount.value = Math.max(0, assignedCount.value - 1)
-      highlightKey.value = barcodeLineKey(last.line)
-      lastMessage.value = `Se quitó el código «${last.code}» de «${name}».`
-    } catch (error) {
-      errorMessage.value = `${name}: ${barcodeAssignErrorMessage(error)}`
-    } finally {
+    const runSession = session
+    return enqueue(async () => {
+      const entry = runSession === session ? history.value[history.value.length - 1] : undefined
+      if (!entry) return
+      const key = barcodeLineKey(entry.line)
+      const name = barcodeLineName(entry.line.name, entry.line.variantName)
+      try {
+        await productBarcodeApi.assign({ productId: entry.line.productId, variantId: entry.line.variantId }, null)
+        assignedKeys.delete(key)
+        if (runSession !== session) return
+        const at = history.value.indexOf(entry)
+        if (at >= 0) history.value.splice(at, 1)
+        if (!rows.value.some((r) => barcodeLineKey(r) === key)) {
+          rows.value.splice(Math.min(entry.index, rows.value.length), 0, entry.line)
+          remaining.value += 1
+        }
+        assignedCount.value = Math.max(0, assignedCount.value - 1)
+        highlightKey.value = key
+        lastMessage.value = `Se quitó el código «${entry.code}» de «${name}».`
+      } catch (error) {
+        if (runSession === session) errorMessage.value = `${name}: ${barcodeAssignErrorMessage(error)}`
+      }
+    }).finally(() => {
       undoing.value = false
-    }
+    })
   }
 
   return {

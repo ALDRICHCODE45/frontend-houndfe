@@ -78,7 +78,8 @@ onMounted(focusCapture)
 function handleScanEnter(event: KeyboardEvent) {
   if (event.isComposing) return
   event.preventDefault()
-  if (queue.submitScan(scanCode.value)) scanCode.value = ''
+  // An ignored (busy) scan is cleared too, so it never sticks to the next code.
+  if (queue.submitScan(scanCode.value) !== 'none') scanCode.value = ''
 }
 
 function selectRow(line: BarcodeQueueItem) {
@@ -148,7 +149,7 @@ function clearFilters() {
               aria-label="Código escaneado"
               autocomplete="off"
               class="w-full"
-              :disabled="rows.length === 0"
+              :disabled="rows.length === 0 || undoing"
               @keydown.enter="handleScanEnter"
             />
           </div>

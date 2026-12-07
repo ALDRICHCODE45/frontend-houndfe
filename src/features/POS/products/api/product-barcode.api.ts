@@ -46,9 +46,10 @@ export interface BarcodeQueueParams {
 }
 
 function barcodePath({ productId, variantId }: BarcodeTarget): string {
+  const product = encodeURIComponent(productId)
   return variantId
-    ? `/products/${productId}/variants/${variantId}/barcode`
-    : `/products/${productId}/barcode`
+    ? `/products/${product}/variants/${encodeURIComponent(variantId)}/barcode`
+    : `/products/${product}/barcode`
 }
 
 export const productBarcodeApi = {
