@@ -128,6 +128,9 @@ const APP_SUBJECTS: AppSubject[] = [
   'SaleComment',
   'DriverCashHandover',
   'DriverCashCustody',
+  // ODD barcode-assignment (handoff 65 §2): without this entry update:ProductBarcode drops silently and
+  // «Asignar a un producto» / «Cargar códigos de barras» would never open for a Cajero.
+  'ProductBarcode',
   'all',
 ]
 

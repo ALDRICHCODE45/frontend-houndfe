@@ -416,3 +416,30 @@ describe('ProductsView type filter', () => {
     expect(list(wrapper).props()).toMatchObject({ filtered: false, activeFilterCount: 0 })
   })
 })
+
+// ODD barcode-assignment T3 (S4): the «Cargar códigos de barras» entry in the header shows only with
+// read:Product AND (update:ProductBarcode OR update:Product).
+describe('ProductsView barcode quick load entry', () => {
+  const grant = (...codes: string[]) =>
+    userCan.mockImplementation(((action: string, subject: string) => codes.includes(`${action}:${subject}`)) as never)
+
+  it.each([
+    [['read:Product', 'update:ProductBarcode']],
+    [['read:Product', 'update:Product']],
+  ])('shows it with %j', (codes) => {
+    grant(...codes)
+    const wrapper = mountView()
+    const entry = wrapper.get('.hf-page-header [data-testid="product-barcodes-entry"]')
+    expect(entry.attributes('label')).toBe('Cargar códigos de barras')
+    expect(entry.attributes('to')).toBe('/pos/products/barcodes')
+  })
+
+  it.each([[['read:Product']], [['update:ProductBarcode']], [['read:Product', 'create:Product']]])(
+    'hides it with %j',
+    (codes) => {
+      grant(...codes)
+      const wrapper = mountView()
+      expect(wrapper.find('[data-testid="product-barcodes-entry"]').exists()).toBe(false)
+    },
+  )
+})

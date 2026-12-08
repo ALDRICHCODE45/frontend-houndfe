@@ -189,6 +189,10 @@ export type AppSubject =
   // read:DriverCashCustody = see who holds route cash. The runtime half is APP_SUBJECTS.
   | 'DriverCashHandover'
   | 'DriverCashCustody'
+  // ODD barcode-assignment (handoff 65 §1-§2): update:ProductBarcode «Asignar códigos de barras» opens
+  // only the barcode endpoints (with read:Product). Not implied by manage:Product. The runtime half is
+  // APP_SUBJECTS in authorization/ability.ts.
+  | 'ProductBarcode'
   | 'all'
 
 interface EffectivePermission {
