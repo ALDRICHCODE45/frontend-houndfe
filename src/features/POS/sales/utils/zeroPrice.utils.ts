@@ -73,3 +73,28 @@ export function zeroPriceBlockMessage(
   }
   return `${items.length} productos no tienen precio, como ${name}. En cada línea puedes pedir autorización para venderlo en $0.00 o cambiar su precio.`
 }
+
+/** S8: the confirmed sale detail note of a line approved at $0.00. */
+export interface ZeroPriceApprovalNote {
+  /** «Regalo · Autorizó: <nombre>» or «Sin precio · Autorizó: <nombre>». */
+  title: string
+  /** «Motivo: <motivo>», or null when the manager wrote none. */
+  reason: string | null
+}
+
+const APPROVAL_KIND_LABEL: Record<string, string> = { gift: 'Regalo', unpriced_approved: 'Sin precio' }
+
+/**
+ * S8: the note under a confirmed sale line, from `items[].zeroPriceApproval` of `GET /sales/:id`.
+ * Lenient: absent, null or malformed (unknown kind, no name) reads null, so the line renders as usual.
+ */
+export function zeroPriceApprovalNote(flag: unknown): ZeroPriceApprovalNote | null {
+  if (typeof flag !== 'object' || flag === null) return null
+  const { kind, approverName, reason } = flag as Record<string, unknown>
+  const label = typeof kind === 'string' ? APPROVAL_KIND_LABEL[kind] : undefined
+  if (!label || typeof approverName !== 'string' || approverName.trim() === '') return null
+  return {
+    title: `${label} · Autorizó: ${approverName}`,
+    reason: typeof reason === 'string' && reason.trim() !== '' ? `Motivo: ${reason}` : null,
+  }
+}

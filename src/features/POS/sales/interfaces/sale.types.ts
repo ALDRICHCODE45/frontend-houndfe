@@ -272,6 +272,11 @@ export interface SaleDetailItem {
   promotionId?: string | null
   /** Handoff 27 §6: the line's pet («Para: <nombre>»); absent on responses from before the field. */
   pet?: SaleLinePet | null
+  /**
+   * Handoff 67 (zero-price-lines S8): who approved this line at $0.00 and why, as on the draft.
+   * `null` on every other line; absent on sales from before the field.
+   */
+  zeroPriceApproval?: SaleLineZeroPriceApproval | null
 }
 
 /**

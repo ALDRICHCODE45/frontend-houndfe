@@ -6,6 +6,8 @@ import type { SaleDetailItem } from '../interfaces/sale.types'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
 import SaleItemBadges from './SaleItemBadges.vue'
 import SaleLinePetLabel from './SaleLinePetLabel.vue'
+import SaleLineZeroPriceNote from './SaleLineZeroPriceNote.vue'
+import { zeroPriceApprovalNote } from '../utils/zeroPrice.utils'
 
 const props = defineProps<{
   items: SaleDetailItem[]
@@ -31,10 +33,15 @@ const itemsView = computed(() =>
 
     const hasLineDiscount = item.discountType != null && item.prePriceCentsBeforeDiscount != null
 
+    // Handoff 67 S8: who approved a $0.00 line (gift or sold without price); null otherwise.
+    const zeroPriceNote = zeroPriceApprovalNote(item.zeroPriceApproval)
+
     return {
       ...item,
       priceOverridden,
       hasLineDiscount,
+      zeroPriceNote,
+      isGift: item.zeroPriceApproval?.kind === 'gift' && zeroPriceNote !== null,
     }
   }),
 )
@@ -87,7 +94,9 @@ const countText = computed(() => {
           :reward-kind="item.rewardKind"
           :reward-discount-percent="item.rewardDiscountPercent"
           :promotion-id="item.promotionId"
+          :gift="item.isGift"
         />
+        <SaleLineZeroPriceNote v-if="item.zeroPriceNote" :note="item.zeroPriceNote" />
       </li>
     </ul>
     <table
@@ -153,6 +162,12 @@ const countText = computed(() => {
               :reward-kind="item.rewardKind"
               :reward-discount-percent="item.rewardDiscountPercent"
               :promotion-id="item.promotionId"
+              :gift="item.isGift"
+            />
+            <SaleLineZeroPriceNote
+              v-if="item.zeroPriceNote"
+              class="mt-1"
+              :note="item.zeroPriceNote"
             />
           </td>
           <td

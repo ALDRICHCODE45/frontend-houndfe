@@ -44,9 +44,15 @@ const props = withDefaults(
     rewardDiscountPercent?: number | null
     /** Optional native tooltip boundary; omitted keeps the installed ui. */
     portalClass?: string
+    /**
+     * Handoff 67 S8: the line is a manager-approved gift (a 100 % manual discount underneath);
+     * a «Regalo» label replaces the generic discount chip.
+     */
+    gift?: boolean
   }>(),
   {
     removable: false,
+    gift: false,
   },
 )
 
@@ -96,6 +102,7 @@ const hasAnyBadge = computed(
   () =>
     priceSourceBadge.value !== null ||
     props.discountType != null ||
+    props.gift ||
     hasPromotion.value ||
     rewardBadgeLabel.value != null,
 )
@@ -153,8 +160,15 @@ function handleRemovePromo() {
       />
     </span>
 
+    <StatusBadge
+      v-if="gift"
+      tone="success"
+      label="Regalo"
+      aria-label="Regalo"
+      data-testid="sale-item-gift-badge"
+    />
     <UTooltip
-      v-if="discountType && discountTitle"
+      v-else-if="discountType && discountTitle"
       :text="discountTitle"
       :ui="portalClass ? { content: portalClass } : undefined"
     >

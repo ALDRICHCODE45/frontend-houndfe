@@ -9,12 +9,20 @@ Branch feat/zero-price-lines. A variant without its own price entered the sale a
 - S5 Owner answer: «La autorización que ya existe para una venta completa en $0.00 (cortesía total), ¿la dejamos igual? — Sí, dejarla igual». Zero-total approval (PIN + reason) unchanged.
 - S6 Charging with an unpriced line must never show «Los precios cambiaron. Actualizamos la venta para continuar.» nor loop: the message names the product and offers the way out. The amber note must not promise something the screen cannot do: it offers «Pedir autorización» and «Cambiar precio».
 - S7 Permissions, never roles; neutral Mexican Spanish; no checkboxes.
+- S8 Owner (2026-12-08) on the confirmed sale detail: «en la venta me gustaria que apareciera quien dio autorizacion (si no se puede hacer ahora, dejalo anotado)» … «me gustaria que apareciera quien dio autorizacion, el motivo que puso (si es que puso) etc.. … si esto requiere cosas del backend, lo dejamos anotado para despues porque el backend ahora esta ocupado con otra cosa.» Per line: GET /sales/:id items[].zeroPriceApproval {kind, approverName, reason} already exists → FE now. Zero-total sale approval (who + reason) is not in GET /sales/:id → backend later.
 
 ## Tasks
 - [x] T1 S2, S3, S4, S6 backend contract — backend session — handoff: odd/handoffs/67-lineas-precio-cero.md (backend fix/zero-price-lines 95b5f22c, on dev :3003, migration 20261221000000)
 - [x] T2 S3, S5, S6 FE note + per-line approval + charge error copy — worker — commits c1a85107 (with T3; shared files), 1142cdc6, 7e925172
 - [x] T3 S4 FE «Regalar» line action — worker — commits c1a85107, 1142cdc6
 - [x] T4 live Playwright — parent — L5, L6
+- T5 S8 sale detail shows per-line «Regalo / Sin precio · Autorizó X · Motivo» — worker
+
+## Later (backend busy; owner: «lo dejamos anotado para despues»)
+- B1 S8: expose the zero-total sale approval (approver name + reason) on GET /sales/:id (already in sale_manual_price_audits) so the sale detail can show it.
+- B2 approval errors say which approval failed (approvalTarget) — sent to backend mailbox 2026-12-08.
+- F1 tests for the $0.00 shortcut via F8 and phone cart, and a $0.00 order still opening the payment sheet.
+- F2 optional: cortesías ($0.00 sales) linked to the cashier's register/corte, if the owner wants them there.
 - T4 Live Playwright check of S2–S6
 
 ## Log
