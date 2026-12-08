@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, inject, nextTick, ref, useId, watch } from 'vue'
 import type { SaleItem } from '../interfaces/sale.types'
 import type { ApplyItemDiscountPayload, OverrideItemPricePayload } from '../interfaces/sale.types'
 import { formatCentsMXN, lineCents } from '../utils/currency.utils'
@@ -14,6 +14,8 @@ import SaleLinePetPicker from './SaleLinePetPicker.vue'
 import { lineTotalsWithDiscount, priceFallbackNote, readLineDiscount } from './discounts/saleDiscounts'
 import { canRemovePromotion, NO_PROMOTION_REMOVAL, type PromotionRemovalGate } from './discounts/promotionRemoval'
 import type { Pet } from '@/features/POS/customers/pets/pet.types'
+import { SALE_LINE_ZERO_PRICE_KEY } from './zeroPrice/saleLineZeroPrice'
+import { zeroPriceLineState } from '../utils/zeroPrice.utils'
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -127,6 +129,44 @@ function handleDetailKeydown(event: KeyboardEvent) {
   event.stopPropagation()
   setOpen(false)
   void nextTick(() => toggleRef.value?.focus())
+}
+
+// zero-price-lines (handoff 67): a line without price says so and offers «Pedir autorización» (S3,
+// only inside the POS that holds the approval) and «Cambiar precio»; an approved line or a gift says
+// who approved (S3/S4). The context comes from SalesView; without it the draft alone decides.
+const zeroPrice = inject(SALE_LINE_ZERO_PRICE_KEY, null)
+const zeroState = computed(() =>
+  zeroPrice ? zeroPrice.lineState(props.saleId, props.item) : zeroPriceLineState(props.item),
+)
+const zeroApprovalLabel = computed(() => {
+  const state = zeroState.value
+  if (state.kind === 'gift') return `Regalo · Aprobó: ${state.approverName}`
+  if (state.kind === 'unpriced-held' || state.kind === 'unpriced-approved') return `Sin precio · Aprobó: ${state.approverName}`
+  return null
+})
+const isGift = computed(() => zeroState.value.kind === 'gift')
+// S4: «Regalar» needs update:Sale (SalesView decides) and a line with a price (a $0.00 line is S3).
+const canGift = computed(
+  () =>
+    !!zeroPrice?.requestGift &&
+    (zeroPrice.canGift?.() ?? false) &&
+    zeroState.value.kind === 'priced' &&
+    props.item.unitPriceCents > 0,
+)
+// Handoff 67 S4: a gift covers only its pieces (GIFT_QUANTITY_LOCKED); lowering is allowed.
+const maxQty = computed(() => (isGift.value ? props.item.quantity : undefined))
+
+function requestZeroApproval() {
+  zeroPrice?.requestApproval(props.saleId, props.item)
+}
+function withdrawZeroApproval() {
+  zeroPrice?.withdrawApproval(props.saleId, props.item.id)
+}
+function requestGift() {
+  zeroPrice?.requestGift?.(props.saleId, props.item)
+}
+function removeGift() {
+  zeroPrice?.removeGift?.(props.saleId, props.item.id)
 }
 
 const hasDiscount = computed(() => !!props.item.discountType)
@@ -424,6 +464,76 @@ function handleQtyCommit() {
         <span v-if="fallbackNote" data-testid="sale-item-price-fallback" class="sales-pos-line-note">
           <UIcon name="i-lucide-info" class="sales-pos-line-note-icon" aria-hidden="true" />{{ fallbackNote }}
         </span>
+
+        <!-- zero-price-lines S3/S6: a line without price and its two ways out. -->
+        <div
+          v-if="isDraft && zeroState.kind === 'unpriced'"
+          data-testid="sale-item-unpriced"
+          role="status"
+          class="sales-pos-line-note sales-pos-line-above flex-wrap items-center text-(--hf-warning)"
+        >
+          <UIcon name="i-lucide-triangle-alert" class="sales-pos-line-note-icon" aria-hidden="true" />
+          <span class="font-medium">Sin precio en catálogo</span>
+          <UButton
+            v-if="zeroPrice"
+            data-testid="sale-item-request-approval"
+            size="xs"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-shield-check"
+            label="Pedir autorización"
+            :disabled="isUpdating"
+            :aria-label="`Pedir autorización para vender ${item.productName} en $0.00`"
+            @click="requestZeroApproval"
+          />
+          <UButton
+            data-testid="sale-item-unpriced-change-price"
+            size="xs"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-badge-dollar-sign"
+            label="Cambiar precio"
+            :disabled="isUpdating"
+            :aria-label="`Cambiar precio de ${item.productName}`"
+            @click="isPriceModalOpen = true"
+          />
+        </div>
+        <!-- S3/S4: who approved the $0.00 line; a held approval or a gift can be undone here. -->
+        <div
+          v-else-if="isDraft && zeroApprovalLabel"
+          data-testid="sale-item-zero-approval"
+          :data-kind="zeroState.kind"
+          class="sales-pos-line-note sales-pos-line-above flex-wrap items-center"
+        >
+          <UIcon
+            :name="isGift ? 'i-lucide-gift' : 'i-lucide-shield-check'"
+            class="sales-pos-line-note-icon"
+            aria-hidden="true"
+          />
+          <span>{{ zeroApprovalLabel }}</span>
+          <UButton
+            v-if="zeroState.kind === 'unpriced-held'"
+            data-testid="sale-item-withdraw-approval"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            label="Quitar autorización"
+            :disabled="isUpdating"
+            :aria-label="`Quitar la autorización de ${item.productName}`"
+            @click="withdrawZeroApproval"
+          />
+          <UButton
+            v-if="isGift && zeroPrice?.removeGift"
+            data-testid="sale-item-remove-gift"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            label="Quitar regalo"
+            :disabled="isUpdating"
+            :aria-label="`Quitar el regalo de ${item.productName}`"
+            @click="removeGift"
+          />
+        </div>
       </div>
 
       <span class="sales-pos-line-total">
@@ -456,6 +566,7 @@ function handleQtyCommit() {
           v-model="localQty"
           size="md"
           :min="1"
+          :max="maxQty"
           :format-options="{ maximumFractionDigits: 0, useGrouping: false }"
           :disabled="isUpdating"
           :aria-label="`Cantidad de ${item.productName}`"
@@ -491,7 +602,18 @@ function handleQtyCommit() {
           @click="isPriceModalOpen = true"
         />
         <UButton
-          v-if="hasDiscount || canAddDiscount"
+          v-if="canGift"
+          data-testid="sale-item-gift"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-gift"
+          label="Regalar"
+          :disabled="isUpdating"
+          @click="requestGift"
+        />
+        <UButton
+          v-if="!isGift && (hasDiscount || canAddDiscount)"
           data-testid="sale-item-discount"
           color="neutral"
           variant="outline"

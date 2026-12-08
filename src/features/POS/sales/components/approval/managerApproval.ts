@@ -171,6 +171,22 @@ export function approvalErrorMessage(error: ApprovalError, context: ApprovalMess
 
 export const APPROVAL_GENERIC_ERROR = 'No se pudo aplicar el cambio. Revisa tu conexión e intenta de nuevo.'
 
+/**
+ * Thrown by a dialog's `send` when the caller already knows what to say inline (e.g. a PIN error
+ * whose owner the backend does not name). The dialog shows `message` as is, keeps open and marks no
+ * approver. It never carries the original request (risk item 2).
+ */
+export class ApprovalDialogError extends Error {
+  /** Optional way out shown under the message; running it closes the dialog. */
+  readonly action?: { label: string; run: () => void }
+
+  constructor(message: string, action?: { label: string; run: () => void }) {
+    super(message)
+    this.name = 'ApprovalDialogError'
+    this.action = action
+  }
+}
+
 // ── Body and validation ────────────────────────────────────────────────────
 
 export function normalizeReason(text: string): string {

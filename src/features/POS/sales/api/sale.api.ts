@@ -15,6 +15,7 @@ import type {
   PosProductDetail,
   ChargeSalePayload,
   ChargeSaleResponse,
+  GiftSaleItemPayload,
   ListSalesParams,
   ConfirmedSalesListResponse,
   SaleDetail,
@@ -209,6 +210,21 @@ export const saleApi = {
 
   async removeItemDiscount(saleId: string, itemId: string): Promise<Sale> {
     const { data } = await http.delete<Sale>(`/sales/drafts/${saleId}/items/${itemId}/discount`)
+    return data
+  },
+
+  /**
+   * Handoff 67 S4: «Regalar» a line (caller `update:Sale`, approver `validate:PriceOverride`). The body
+   * carries a manager PIN: the caller blanks it once the request ends (risk item 2).
+   */
+  async giftItem(saleId: string, itemId: string, payload: GiftSaleItemPayload): Promise<Sale> {
+    const { data } = await http.post<Sale>(`/sales/drafts/${saleId}/items/${itemId}/gift`, payload)
+    return data
+  },
+
+  /** Handoff 67 S4: «Quitar regalo» — no PIN (it raises the price); idempotent. */
+  async removeGift(saleId: string, itemId: string): Promise<Sale> {
+    const { data } = await http.delete<Sale>(`/sales/drafts/${saleId}/items/${itemId}/gift`)
     return data
   },
 

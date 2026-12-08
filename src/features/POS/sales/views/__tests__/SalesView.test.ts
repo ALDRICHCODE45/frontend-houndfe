@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { computed, ref } from 'vue'
+import { computed, inject, ref } from 'vue'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import type { Sale } from '../../interfaces/sale.types'
 import SalesView from '../SalesView.vue'
+import { SALE_LINE_ZERO_PRICE_KEY } from '../../components/zeroPrice/saleLineZeroPrice'
 
 const addToast = vi.hoisted(() => vi.fn())
 vi.stubGlobal('useToast', () => ({ add: addToast }))
@@ -78,6 +79,14 @@ const updateItemPriceMock = vi.fn()
 const applyItemDiscountMock = vi.fn()
 const applyGlobalDiscountMock = vi.fn()
 const restorePromotionMock = vi.fn()
+// zero-price-lines T3: «Regalar» / «Quitar regalo» and who may see them (update:Sale).
+const giftItemMock = vi.fn()
+const removeGiftMock = vi.fn()
+const giftPermission = vi.hoisted(() => ({ canGift: { value: true } }))
+vi.mock('../../composables/useSaleLineGiftPermission', async () => {
+  const { computed } = await import('vue')
+  return { useSaleLineGiftPermission: () => computed(() => giftPermission.canGift.value) }
+})
 const promotionPermission = vi.hoisted(() => ({ canRemove: { value: true } }))
 vi.mock('../../composables/usePromotionRemoval', async () => {
   const { computed } = await import('vue')
@@ -139,6 +148,8 @@ vi.mock('../../composables/useSalesDrafts', () => ({
     // pos-price-list-tiers — setPriceList mutation consumed by
     // PriceListSelector via ActiveSalePanel's `change-price-list` emit.
     setPriceList: setPriceListMock,
+    giftItem: giftItemMock,
+    removeGift: removeGiftMock,
   }),
 }))
 
@@ -301,8 +312,23 @@ const globalStubs = {
       'remove-manual-promo',
       'update-qty',
     ],
+    // zero-price-lines T2/T3: the rows read the line context SalesView provides.
+    setup() {
+      return { zp: inject(SALE_LINE_ZERO_PRICE_KEY, null) }
+    },
+    methods: {
+      zpItem(this: { activeDraft: Sale | null }, id: string) {
+        return this.activeDraft?.items.find((item) => item.id === id)
+      },
+    },
     template:
       '<div>' +
+      '<p data-testid="zp-states">{{ zp && activeDraft ? activeDraft.items.map((i) => i.id + ":" + JSON.stringify(zp.lineState(activeDraft.id, i))).join("|") : "" }}</p>' +
+      '<p data-testid="zp-can-gift">{{ zp && zp.canGift ? zp.canGift() : "none" }}</p>' +
+      '<button data-testid="zp-request-z" @click="zp.requestApproval(activeDraft.id, zpItem(\'item-z\'))">request</button>' +
+      '<button data-testid="zp-withdraw-z" @click="zp.withdrawApproval(activeDraft.id, \'item-z\')">withdraw</button>' +
+      '<button data-testid="zp-gift-1" @click="zp.requestGift(activeDraft.id, zpItem(\'item-1\'))">gift</button>' +
+      '<button data-testid="zp-remove-gift-1" @click="zp.removeGift(activeDraft.id, \'item-1\')">ungift</button>' +
       '<button data-testid="update-qty" @click="$emit(\'update-qty\', \'item-1\', 3)">qty</button>' +
       '<button data-testid="charge-click" @click="$emit(\'charge-click\')">charge</button>' +
       '<button data-testid="unassign-customer" @click="$emit(\'unassign-customer\')">unassign</button>' +
@@ -406,13 +432,14 @@ const globalStubs = {
   // T4h2: the manager step; «send» re-sends the body with a fake approval the way the dialog does.
   ManagerApprovalDialog: {
     name: 'ManagerApprovalDialog',
-    props: ['open', 'details', 'body', 'send', 'portalClass', 'zeroTotal'],
+    props: ['open', 'details', 'body', 'send', 'portalClass', 'zeroTotal', 'line'],
     emits: ['update:open', 'approved'],
     template:
       '<div data-testid="approval-dialog-stub">' +
       '<p data-testid="approval-open">{{ open }}</p>' +
       '<p data-testid="approval-body">{{ JSON.stringify(body) }}</p>' +
-      '<button data-testid="approval-send" @click="send({ ...body, reason: \'Precio pactado\', approval: { approverUserId: \'mgr-1\', pin: \'4821\' } }).then(() => { $emit(\'approved\'); $emit(\'update:open\', false) }, () => {})">send</button>' +
+      '<p data-testid="approval-line">{{ JSON.stringify(line ?? null) }}</p>' +
+      '<button data-testid="approval-send" @click="send({ ...body, reason: \'Precio pactado\', approval: { approverUserId: \'mgr-1\', pin: \'4821\' } }, { approverName: \'Gerente Uno\' }).then(() => { $emit(\'approved\'); $emit(\'update:open\', false) }, () => {})">send</button>' +
       '</div>',
   },
   // T4i: the reason dialog of an automatic promotion.
@@ -3331,5 +3358,433 @@ describe('SalesView — T4i promotion removal with a reason (§6)', () => {
     expect(toastTitles()).toEqual([
       expect.objectContaining({ description: 'No tienes permiso para volver a aplicar promociones.', color: 'error' }),
     ])
+  })
+})
+
+// ── zero-price-lines (handoff 67) ──────────────────────────────────────────
+// T2 (S3, S5, S6): a line without price is charged at $0.00 only with a manager approval held for the
+// charge (`unpricedLineApprovals`); LINE_PRICE_MISSING names the products and never loops.
+// T3 (S4): «Regalar» a line with a manager PIN; «Quitar regalo» without one.
+describe('SalesView zero-price lines (handoff 67)', () => {
+  const unpricedLine: Sale['items'][number] = {
+    id: 'item-z',
+    productId: 'prod-z',
+    variantId: 'var-z',
+    productName: 'Arnés Acolchado para Paseo',
+    variantName: 'Mediano',
+    quantity: 1,
+    unitPriceCents: 0,
+    unitPriceCurrency: 'MXN',
+  }
+  const pricedLine: Sale['items'][number] = { ...chargeableItem }
+  const chargeOk = {
+    saleId: 'sale-1',
+    folio: 'A-202612-000031',
+    subtotalCents: 10000,
+    discountCents: 0,
+    totalCents: 10000,
+    paidCents: 10000,
+    debtCents: 0,
+    changeDueCents: 0,
+    paymentStatus: 'PAID',
+    confirmedAt: '2026-12-08T18:00:00.000Z',
+  }
+
+  function setDraft(items: Sale['items'], totalCents: number) {
+    drafts.value = [
+      { id: 'sale-1', userId: 'user-1', status: 'DRAFT', items, totalCents, createdAt: 'x', updatedAt: 'x' },
+    ]
+  }
+
+  /** chargeDraft records each body as it was when sent (the view blanks the PINs afterwards). */
+  const sentBodies: unknown[] = []
+  function recordCharges(...outcomes: Array<{ ok: unknown } | { fail: unknown }>) {
+    for (const outcome of outcomes) {
+      chargeDraft.mockImplementationOnce(async (_saleId: string, body: unknown) => {
+        sentBodies.push(JSON.parse(JSON.stringify(body)))
+        if ('fail' in outcome) throw outcome.fail
+        return outcome.ok
+      })
+    }
+  }
+
+  const fail = (status: number, data: Record<string, unknown>) => ({ response: { status, data } })
+  const states = (wrapper: ReturnType<typeof mountView>) => wrapper.get('[data-testid="zp-states"]').text()
+
+  async function approveUnpriced(wrapper: ReturnType<typeof mountView>) {
+    await wrapper.get('[data-testid="zp-request-z"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="approval-send"]').trigger('click')
+    await flushPromises()
+  }
+
+  async function charge(wrapper: ReturnType<typeof mountView>) {
+    await wrapper.get('[data-testid="charge-click"]').trigger('click')
+    await wrapper.get('[data-testid="submit-charge"]').trigger('click')
+    await flushPromises()
+  }
+
+  let original: Sale[]
+  beforeEach(() => {
+    vi.clearAllMocks()
+    chargeDraft.mockReset()
+    sentBodies.length = 0
+    original = drafts.value
+    activeTabId.value = 'sale-1'
+    isMutating.value = false
+    isLoadingList.value = false
+    isListError.value = false
+    giftPermission.canGift.value = true
+    setDraft([pricedLine, unpricedLine], 10000)
+  })
+  afterEach(() => {
+    drafts.value = original
+  })
+
+  describe('T2 — per-line approval (S3)', () => {
+    it('«Pedir autorización» opens the manager step for that line and sends nothing until the charge', async () => {
+      const wrapper = mountView()
+      expect(states(wrapper)).toContain('item-z:{"kind":"unpriced"}')
+
+      await wrapper.get('[data-testid="zp-request-z"]').trigger('click')
+      await flushPromises()
+      expect(JSON.parse(wrapper.get('[data-testid="approval-line"]').text())).toEqual({
+        kind: 'unpriced',
+        productLabel: 'Arnés Acolchado para Paseo · Mediano',
+        amountCents: 0,
+      })
+
+      await wrapper.get('[data-testid="approval-send"]').trigger('click')
+      await flushPromises()
+      expect(chargeDraft).not.toHaveBeenCalled()
+      expect(wrapper.find('[data-testid="approval-line"]').exists()).toBe(false)
+      expect(states(wrapper)).toContain('item-z:{"kind":"unpriced-held","approverName":"Gerente Uno"}')
+    })
+
+    it('the charge sends unpricedLineApprovals for the approved line and blanks the PIN afterwards', async () => {
+      recordCharges({ ok: chargeOk })
+      const wrapper = mountView()
+      await approveUnpriced(wrapper)
+      await charge(wrapper)
+
+      expect(chargeDraft).toHaveBeenCalledTimes(1)
+      expect(sentBodies[0]).toEqual({
+        method: 'cash',
+        amountCents: 10000,
+        unpricedLineApprovals: [
+          { itemId: 'item-z', approval: { approverUserId: 'mgr-1', pin: '4821' }, reason: 'Precio pactado' },
+        ],
+      })
+      const sent = chargeDraft.mock.calls[0]![1] as { unpricedLineApprovals: Array<{ approval: { pin: string } }> }
+      expect(sent.unpricedLineApprovals[0]!.approval.pin).toBe('')
+      expect(wrapper.get('[data-testid="success-modal"]').text()).toContain('A-202612-000031')
+    })
+
+    it('a withdrawn approval is not sent', async () => {
+      recordCharges({ ok: chargeOk })
+      const wrapper = mountView()
+      await approveUnpriced(wrapper)
+      await wrapper.get('[data-testid="zp-withdraw-z"]').trigger('click')
+      await flushPromises()
+      expect(states(wrapper)).toContain('item-z:{"kind":"unpriced"}')
+
+      await charge(wrapper)
+      expect(sentBodies[0]).toEqual({ method: 'cash', amountCents: 10000 })
+    })
+  })
+
+  describe('T2 — charge errors (S6)', () => {
+    it('LINE_PRICE_MISSING names the product, closes the sheet and never reloads the sale', async () => {
+      recordCharges({
+        fail: fail(422, {
+          error: 'LINE_PRICE_MISSING',
+          items: [{ itemId: 'item-1', productName: 'A', variantName: null }, { itemId: 'item-z', productName: 'Arnés Acolchado para Paseo', variantName: 'Mediano' }],
+        }),
+      })
+      const wrapper = mountView()
+      await charge(wrapper)
+
+      expect(addToast).toHaveBeenCalledTimes(1)
+      expect(addToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Cobro no completado',
+          description: '«A» y «Arnés Acolchado para Paseo · Mediano» no tienen precio. Pide autorización o cambia su precio.',
+          color: 'warning',
+        }),
+      )
+      expect(invalidateQueries).not.toHaveBeenCalled()
+      expect(refetchDraftsMock).not.toHaveBeenCalled()
+      expect(wrapper.get('[data-testid="payment-modal-open"]').text()).toBe('false')
+      expect(chargeDraft).toHaveBeenCalledTimes(1)
+      // A line with an old price that the backend reports is now offered the same way out.
+      expect(states(wrapper)).toContain('item-1:{"kind":"unpriced"}')
+    })
+
+    it('UNPRICED_LINE_APPROVAL_NOT_APPLICABLE drops that approval, explains it and reloads once', async () => {
+      recordCharges({ fail: fail(422, { error: 'UNPRICED_LINE_APPROVAL_NOT_APPLICABLE', items: [{ itemId: 'item-z', cause: 'LINE_HAS_PRICE' }] }) })
+      const wrapper = mountView()
+      await approveUnpriced(wrapper)
+      await charge(wrapper)
+
+      expect(addToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description:
+            '«Arnés Acolchado para Paseo · Mediano» ya tiene precio; quitamos su autorización. Revisa la venta y cobra de nuevo.',
+        }),
+      )
+      expect(invalidateQueries).toHaveBeenCalledTimes(1)
+      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['sales', 'tenant-1', 'drafts'] })
+      expect(states(wrapper)).toContain('item-z:{"kind":"unpriced"}')
+      expect(wrapper.get('[data-testid="payment-modal-open"]').text()).toBe('false')
+    })
+
+    it('a PIN error of a line approval names the approver and asks for the approval again', async () => {
+      recordCharges({ fail: fail(422, { error: 'APPROVAL_PIN_INVALID', remainingAttempts: 4 }) })
+      const wrapper = mountView()
+      await approveUnpriced(wrapper)
+      await charge(wrapper)
+
+      expect(addToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Autorización no válida',
+          description:
+            'PIN incorrecto. Quedan 4 intentos antes de que se bloquee 15 minutos. Pide de nuevo la autorización de los productos sin precio.',
+        }),
+      )
+      expect(states(wrapper)).toContain('item-z:{"kind":"unpriced"}')
+      expect(wrapper.get('[data-testid="payment-modal-open"]').text()).toBe('false')
+      expect(invalidateQueries).not.toHaveBeenCalled()
+    })
+
+    it('PRICE_OUT_OF_DATE keeps its reload and message, and the held approval survives for the retry', async () => {
+      recordCharges({ fail: fail(409, { error: 'PRICE_OUT_OF_DATE' }) }, { ok: chargeOk })
+      const wrapper = mountView()
+      await approveUnpriced(wrapper)
+      await charge(wrapper)
+
+      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['sales', 'tenant-1', 'drafts'] })
+      expect(addToast).toHaveBeenCalledWith(
+        expect.objectContaining({ description: 'Los precios cambiaron. Actualizamos la venta para continuar.' }),
+      )
+      expect(wrapper.get('[data-testid="payment-modal-open"]').text()).toBe('false')
+
+      await charge(wrapper)
+      expect((sentBodies[1] as { unpricedLineApprovals: unknown[] }).unpricedLineApprovals).toHaveLength(1)
+    })
+  })
+
+  describe('T2 — held approvals belong to their sale and their line (verify R4-002)', () => {
+    it('approvals held for sale A are not sent when charging sale B after a tab switch', async () => {
+      drafts.value = [
+        { id: 'sale-1', userId: 'user-1', status: 'DRAFT', items: [pricedLine, unpricedLine], totalCents: 10000, createdAt: 'a', updatedAt: 'a' },
+        { id: 'sale-2', userId: 'user-1', status: 'DRAFT', items: [{ ...pricedLine, id: 'item-b' }], totalCents: 10000, createdAt: 'b', updatedAt: 'b' },
+      ]
+      recordCharges({ ok: { ...chargeOk, saleId: 'sale-2' } })
+      const wrapper = mountView()
+      await approveUnpriced(wrapper)
+
+      activeTabId.value = 'sale-2'
+      await flushPromises()
+      await charge(wrapper)
+
+      expect(chargeDraft.mock.calls[0]![0]).toBe('sale-2')
+      expect(sentBodies[0]).toEqual({ method: 'cash', amountCents: 10000 })
+    })
+
+    it('a line reported by LINE_PRICE_MISSING stops being flagged once the draft shows a price again', async () => {
+      recordCharges({
+        fail: fail(422, {
+          error: 'LINE_PRICE_MISSING',
+          items: [
+            { itemId: 'item-1', productName: 'A', variantName: null },
+            { itemId: 'item-z', productName: 'Arnés Acolchado para Paseo', variantName: 'Mediano' },
+          ],
+        }),
+      })
+      const wrapper = mountView()
+      await charge(wrapper)
+      expect(states(wrapper)).toContain('item-1:{"kind":"unpriced"}')
+      expect(states(wrapper)).toContain('item-z:{"kind":"unpriced"}')
+
+      // The draft is read again: item-z got its catalog price, item-1 was repriced.
+      setDraft([{ ...pricedLine, unitPriceCents: 12000 }, { ...unpricedLine, unitPriceCents: 38900 }], 50900)
+      await flushPromises()
+      expect(states(wrapper)).toContain('item-1:{"kind":"priced"}')
+      expect(states(wrapper)).toContain('item-z:{"kind":"priced"}')
+    })
+
+    it('a reported line that still shows the same price stays flagged', async () => {
+      recordCharges({ fail: fail(422, { error: 'LINE_PRICE_MISSING', items: [{ itemId: 'item-1', productName: 'A', variantName: null }] }) })
+      const wrapper = mountView()
+      await charge(wrapper)
+      setDraft([{ ...pricedLine }, unpricedLine], 10000)
+      await flushPromises()
+      expect(states(wrapper)).toContain('item-1:{"kind":"unpriced"}')
+    })
+  })
+
+  describe('T2 — $0.00 total (S5 unchanged)', () => {
+    it('a total of $0.00 only because of an approved line asks the total approval too, in the same charge', async () => {
+      setDraft([unpricedLine], 0)
+      recordCharges({ ok: { ...chargeOk, totalCents: 0, paidCents: 0 } })
+      const wrapper = mountView()
+      await approveUnpriced(wrapper)
+
+      await wrapper.get('[data-testid="charge-click"]').trigger('click')
+      await wrapper.get('[data-testid="submit-charge"]').trigger('click')
+      await flushPromises()
+      expect(chargeDraft).not.toHaveBeenCalled()
+      expect(wrapper.findComponent({ name: 'ManagerApprovalDialog' }).props('zeroTotal')).toBe(true)
+      // The PIN of the line never reaches the dialog props.
+      expect(wrapper.get('[data-testid="approval-body"]').text()).not.toContain('4821')
+
+      await wrapper.get('[data-testid="approval-send"]').trigger('click')
+      await flushPromises()
+      expect(sentBodies[0]).toEqual({
+        method: 'cash',
+        amountCents: 0,
+        reason: 'Precio pactado',
+        approval: { approverUserId: 'mgr-1', pin: '4821' },
+        unpricedLineApprovals: [
+          { itemId: 'item-z', approval: { approverUserId: 'mgr-1', pin: '4821' }, reason: 'Precio pactado' },
+        ],
+      })
+    })
+
+    it('a $0.00 total with a line still without approval skips the total PIN: the server answers LINE_PRICE_MISSING first', async () => {
+      setDraft([unpricedLine], 0)
+      recordCharges({ fail: fail(422, { error: 'LINE_PRICE_MISSING', items: [{ itemId: 'item-z', productName: 'Arnés Acolchado para Paseo', variantName: 'Mediano' }] }) })
+      const wrapper = mountView()
+      // S5: a known $0.00 total skips the payment sheet; «Cobrar» sends the one $0.00 tender itself.
+      await wrapper.get('[data-testid="charge-click"]').trigger('click')
+      await flushPromises()
+
+      expect(chargeDraft).toHaveBeenCalledTimes(1)
+      expect(sentBodies[0]).toEqual({ method: 'cash', amountCents: 0 })
+      expect(wrapper.find('[data-testid="approval-dialog-stub"]').exists()).toBe(false)
+      expect(addToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: '«Arnés Acolchado para Paseo · Mediano» no tiene precio. Pide autorización o cambia su precio.',
+        }),
+      )
+    })
+
+    it('a plain $0.00 total still asks the manager before charging (unchanged)', async () => {
+      setDraft([{ ...pricedLine, unitPriceCents: 0, priceSource: 'custom', customPriceCents: 0 }], 0)
+      recordCharges({ ok: { ...chargeOk, totalCents: 0 } })
+      const wrapper = mountView()
+      await charge(wrapper)
+      expect(chargeDraft).not.toHaveBeenCalled()
+      expect(wrapper.findComponent({ name: 'ManagerApprovalDialog' }).props('zeroTotal')).toBe(true)
+      await wrapper.get('[data-testid="approval-send"]').trigger('click')
+      await flushPromises()
+      expect(sentBodies[0]).toEqual({
+        method: 'cash',
+        amountCents: 0,
+        reason: 'Precio pactado',
+        approval: { approverUserId: 'mgr-1', pin: '4821' },
+      })
+    })
+  })
+
+  describe('T3 — «Regalar» (S4)', () => {
+    const giftedDraft = (): Sale => ({
+      id: 'sale-1',
+      userId: 'user-1',
+      status: 'DRAFT',
+      items: [
+        {
+          ...pricedLine,
+          unitPriceCents: 0,
+          prePriceCentsBeforeDiscount: 10000,
+          zeroPriceApproval: { kind: 'gift', approverUserId: 'mgr-1', approverName: 'Gerente Uno', reason: 'Precio pactado' },
+        },
+      ],
+      totalCents: 0,
+      createdAt: 'x',
+      updatedAt: 'y',
+    })
+
+    it('opens the manager step in gift mode and posts the gift with the approval', async () => {
+      setDraft([pricedLine], 10000)
+      giftItemMock.mockResolvedValueOnce(giftedDraft())
+      const wrapper = mountView()
+      expect(wrapper.get('[data-testid="zp-can-gift"]').text()).toBe('true')
+
+      await wrapper.get('[data-testid="zp-gift-1"]').trigger('click')
+      await flushPromises()
+      expect(JSON.parse(wrapper.get('[data-testid="approval-line"]').text())).toEqual({
+        kind: 'gift',
+        productLabel: 'A',
+        amountCents: 10000,
+      })
+      await wrapper.get('[data-testid="approval-send"]').trigger('click')
+      await flushPromises()
+
+      expect(giftItemMock).toHaveBeenCalledWith('sale-1', 'item-1', {
+        reason: 'Precio pactado',
+        approval: { approverUserId: 'mgr-1', pin: '4821' },
+      })
+      expect(wrapper.find('[data-testid="approval-line"]').exists()).toBe(false)
+      expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Regalo aplicado', color: 'success' }))
+    })
+
+    it('GIFT_NOT_APPLICABLE closes the step with a clear message', async () => {
+      setDraft([pricedLine], 10000)
+      giftItemMock.mockRejectedValueOnce(fail(422, { error: 'GIFT_NOT_APPLICABLE', itemId: 'item-1', cause: 'ALREADY_GIFTED' }))
+      const wrapper = mountView()
+      await wrapper.get('[data-testid="zp-gift-1"]').trigger('click')
+      await flushPromises()
+      await wrapper.get('[data-testid="approval-send"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="approval-line"]').exists()).toBe(false)
+      expect(addToast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'No se pudo regalar', description: '«A» ya es un regalo.', color: 'warning' }),
+      )
+    })
+
+    it('a PIN error goes back to the dialog (no toast)', async () => {
+      setDraft([pricedLine], 10000)
+      giftItemMock.mockRejectedValueOnce(fail(422, { error: 'APPROVAL_PIN_INVALID', remainingAttempts: 2 }))
+      const wrapper = mountView()
+      await wrapper.get('[data-testid="zp-gift-1"]').trigger('click')
+      await flushPromises()
+      await wrapper.get('[data-testid="approval-send"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="approval-line"]').exists()).toBe(true)
+      expect(addToast).not.toHaveBeenCalled()
+    })
+
+    it('«Quitar regalo» deletes the gift without a PIN', async () => {
+      drafts.value = [giftedDraft()]
+      removeGiftMock.mockResolvedValueOnce({ ...giftedDraft(), items: [pricedLine] })
+      const wrapper = mountView()
+      expect(states(wrapper)).toContain('item-1:{"kind":"gift","approverName":"Gerente Uno"}')
+      await wrapper.get('[data-testid="zp-remove-gift-1"]').trigger('click')
+      await flushPromises()
+      expect(removeGiftMock).toHaveBeenCalledWith('sale-1', 'item-1')
+      expect(wrapper.find('[data-testid="approval-dialog-stub"]').exists()).toBe(false)
+    })
+
+    it('GIFT_QUANTITY_LOCKED explains how to give more pieces', async () => {
+      drafts.value = [giftedDraft()]
+      updateQtyMock.mockRejectedValueOnce(fail(422, { error: 'GIFT_QUANTITY_LOCKED', itemId: 'item-1' }))
+      const wrapper = mountView()
+      await wrapper.get('[data-testid="update-qty"]').trigger('click')
+      await flushPromises()
+      expect(addToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: '«A» es un regalo: no puedes subir su cantidad. Quita el regalo, cambia la cantidad y vuelve a regalarlo.',
+        }),
+      )
+    })
+
+    it('without update:Sale the rows get no «Regalar»', () => {
+      giftPermission.canGift.value = false
+      const wrapper = mountView()
+      expect(wrapper.get('[data-testid="zp-can-gift"]').text()).toBe('false')
+    })
   })
 })

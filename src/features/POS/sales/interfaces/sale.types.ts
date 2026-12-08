@@ -272,6 +272,11 @@ export interface SaleDetailItem {
   promotionId?: string | null
   /** Handoff 27 §6: the line's pet («Para: <nombre>»); absent on responses from before the field. */
   pet?: SaleLinePet | null
+  /**
+   * Handoff 67 (zero-price-lines S8): who approved this line at $0.00 and why, as on the draft.
+   * `null` on every other line; absent on sales from before the field.
+   */
+  zeroPriceApproval?: SaleLineZeroPriceApproval | null
 }
 
 /**
@@ -552,9 +557,13 @@ interface MultiPaymentChargePayload {
   cashSessionId?: string
 }
 
-export type ChargeSalePayload =
+export type ChargeSalePayload = (
   | (LegacyChargePayload & { payments?: never })
   | (MultiPaymentChargePayload & { method?: never; amountCents?: never })
+) & {
+  /** Handoff 67 S3: approvals of the lines without price; omitted when there are none. */
+  unpricedLineApprovals?: UnpricedLineApprovalEntry[]
+}
 
 /**
  * Body of `PATCH /sales/:saleId/payments/:paymentId/reference` (REQ-NEW-1).
@@ -705,6 +714,36 @@ export interface SaleItem {
   stockWarning?: SaleItemStockWarning
   /** Handoff 27 §6: the line's pet; absent on responses from before the field. */
   pet?: SaleLinePet | null
+  /**
+   * Handoff 67 parte 2: a line a manager approved at $0.00 — `gift` (S4, «Regalar») or
+   * `unpriced_approved` (S3, sold without price). `null` on every other line; absent before the field.
+   */
+  zeroPriceApproval?: SaleLineZeroPriceApproval | null
+}
+
+/** Handoff 67 parte 2: who approved a $0.00 line, as it was at approval time (never empty). */
+export interface SaleLineZeroPriceApproval {
+  kind: 'gift' | 'unpriced_approved'
+  approverUserId: string
+  approverName: string
+  reason: string | null
+}
+
+/**
+ * Handoff 67 S3: one manager approval per line without price, sent in `POST /sales/drafts/:id/charge`.
+ * Built only at send time and its PIN blanked once the request ends (risk item 2).
+ */
+export interface UnpricedLineApprovalEntry {
+  itemId: string
+  approval: { approverUserId: string; pin: string }
+  /** Optional; trimmed, 3–200 characters when present. */
+  reason?: string
+}
+
+/** Handoff 67 S4: body of `POST /sales/drafts/:id/items/:itemId/gift`. */
+export interface GiftSaleItemPayload {
+  approval: { approverUserId: string; pin: string }
+  reason?: string
 }
 
 export interface SaleDraftCustomer {
