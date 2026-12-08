@@ -9,8 +9,8 @@ Branch feat/barcode-assignment. Products get their barcodes only by hand today (
 
 ## Tasks
 - T1 Backend contract — backend session — handoff: odd/handoffs/65-codigos-de-barras.md (backend main 40072e4a, already in production)
-- T2 S2 assign while selling — worker — commit: see git log (feat(sales): assign an unknown scanned code)
-- T3 S3 quick load mode — worker — commit: see git log (feat(products): quick barcode load)
+- [x] T2 S2 assign while selling — worker — commit: 2212543a
+- [x] T3 S3 quick load mode — worker — commits: 8b55373f, dabf9f12, 582dcc4a, 8a7988ad
 
 ## Later (owner, not now)
 - Import from Pulpos: «vamos a hacer una importacion de los datos de pulpos (productos y si se puede ventas y cajas, etc.. lo que se pueda y sea viable) a este sistema, pero quiero hacerlo aqui, nosotros, quiero dejar los datos de este nuevo sistema lo mas parecido a la realidad operativa de mi cliente».
@@ -22,3 +22,4 @@ Branch feat/barcode-assignment. Products get their barcodes only by hand today (
 - L3 (worker): quick load at /pos/products/barcodes, entry button in the Productos header (no sidebar entry: the sidebar cannot express read AND (update:ProductBarcode OR update:Product)); progress shows the remaining count «Faltan N sin código · K asignados en esta sesión» (the queue has no total with code).
 - L4 (review + verify 2026-12-07): native review review-46116c0468d903aa approved with advisories R1-001, R3-001..004; independent verify PASS 1-4,6, FAIL 5 (undo race, double scan on a busy row). Fixed test-first: serialized undo by identity, session assigned-keys set, filter-session tagging, busy-row refusal «Espera a que se guarde el código anterior.», encoded ids.
 - L5 (review 2026-12-07): R5-001 — a filter change to an uncached page kept the old rows highlighted and scannable. Fixed test-first: no page → rows/highlight/count cleared, scan input disabled and submitScan refused while the list loads.
+- L6 (close 2026-12-07): type-check 0; full suite 1381 files / 22557 tests PASS. R5-001 commit assessed medium, review not due. Branch ~2.8k lines in 9 commits: owner chooses delivery shape (chained PRs suggested); not merged, not pushed.
