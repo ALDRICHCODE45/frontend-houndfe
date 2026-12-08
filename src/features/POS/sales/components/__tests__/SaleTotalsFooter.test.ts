@@ -403,15 +403,15 @@ describe('SaleTotalsFooter — no sale at $0.00 (D9)', () => {
     }
   }
 
-  // Backend handoff 52 §2: the server gates a $0.00 TOTAL with a manager PIN at the charge, so the
-  // cart announces the line without price and «Cobrar» stays available.
+  // Backend handoff 52 §2 + 67 (S6): the cart announces the line without price, points to its own
+  // actions (never a promise the screen cannot keep) and «Cobrar» stays available.
   it('names the line without price and keeps «Cobrar» available', () => {
     const base = makeSale()
     const wrapper = mountFooter(makeSale({ items: [...base.items, zeroLine()], ...TOTALS }))
 
     expect(chargeButton(wrapper).attributes('disabled')).toBeUndefined()
     expect(wrapper.get('[data-testid="zero-price-block"]').text()).toBe(
-      'Arnés Acolchado para Paseo · Chico no tiene precio ($0.00). Cambia su precio o quítalo; vender en $0.00 pide autorización de un gerente.',
+      'Arnés Acolchado para Paseo · Chico no tiene precio. En su línea puedes pedir autorización para venderlo en $0.00 o cambiar su precio.',
     )
   })
 

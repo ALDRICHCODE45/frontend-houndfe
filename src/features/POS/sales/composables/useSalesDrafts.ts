@@ -19,6 +19,7 @@ import type {
   GlobalDiscountResponse,
   ChargeSalePayload,
   ChargeSaleResponse,
+  GiftSaleItemPayload,
 } from '../interfaces/sale.types'
 import type { ManualPriceApprovalFields } from '../interfaces/approval.types'
 
@@ -352,6 +353,28 @@ export function useSalesDrafts() {
     },
   })
 
+  // zero-price-lines T3 (handoff 67 S4): «Regalar» (manager PIN) and «Quitar regalo»; the returned
+  // draft replaces the cached one, like every other line edit.
+  const giftItemMutation = useMutation({
+    mutationFn: ({ saleId, itemId, payload }: { saleId: string; itemId: string; payload: GiftSaleItemPayload }) =>
+      saleApi.giftItem(saleId, itemId, payload),
+    gcTime: APPROVAL_MUTATION_GC_TIME,
+    onSuccess: (updatedSale) => {
+      const currentDrafts = queryClient.getQueryData<Sale[]>(draftsKey.value) ?? []
+      queryClient.setQueryData(draftsKey.value, reconcileDraftMutationInCache(currentDrafts, updatedSale))
+      invalidateApplicablePromotions(updatedSale.id)
+    },
+  })
+
+  const removeGiftMutation = useMutation({
+    mutationFn: ({ saleId, itemId }: { saleId: string; itemId: string }) => saleApi.removeGift(saleId, itemId),
+    onSuccess: (updatedSale) => {
+      const currentDrafts = queryClient.getQueryData<Sale[]>(draftsKey.value) ?? []
+      queryClient.setQueryData(draftsKey.value, reconcileDraftMutationInCache(currentDrafts, updatedSale))
+      invalidateApplicablePromotions(updatedSale.id)
+    },
+  })
+
   const applyGlobalDiscountMutation = useMutation({
     mutationFn: ({ saleId, payload }: { saleId: string; payload: ApplyGlobalDiscountPayload }) =>
       saleApi.applyGlobalDiscount(saleId, payload),
@@ -381,6 +404,9 @@ export function useSalesDrafts() {
   const chargeDraftMutation = useMutation({
     mutationFn: ({ saleId, payload, idempotencyKey }: ChargeDraftMutationInput) =>
       saleApi.chargeDraft(saleId, payload, idempotencyKey),
+    // Handoff 52 §2 / 67 S3 (risk item 2): the body may carry manager PINs (`approval`,
+    // `unpricedLineApprovals`); it leaves the mutation cache as soon as it settles.
+    gcTime: APPROVAL_MUTATION_GC_TIME,
     onSuccess: (response: ChargeSaleResponse) => {
       const currentDrafts = queryClient.getQueryData<Sale[]>(draftsKey.value) ?? []
       queryClient.setQueryData(
@@ -501,6 +527,8 @@ export function useSalesDrafts() {
       applyItemDiscountMutation.isPending.value ||
       removeItemDiscountMutation.isPending.value ||
       removeItemMutation.isPending.value ||
+      giftItemMutation.isPending.value ||
+      removeGiftMutation.isPending.value ||
       applyGlobalDiscountMutation.isPending.value ||
       removeGlobalDiscountMutation.isPending.value ||
       chargeDraftMutation.isPending.value ||
@@ -598,6 +626,13 @@ export function useSalesDrafts() {
     return await removeItemMutation.mutateAsync({ saleId: activeTabId.value, itemId })
   }
 
+  // Handoff 67 S4: the sale id is explicit (the manager step may outlive a tab switch).
+  const giftItem = async (saleId: string, itemId: string, payload: GiftSaleItemPayload): Promise<Sale> =>
+    await giftItemMutation.mutateAsync({ saleId, itemId, payload })
+
+  const removeGift = async (saleId: string, itemId: string): Promise<Sale> =>
+    await removeGiftMutation.mutateAsync({ saleId, itemId })
+
   const applyGlobalDiscount = async (
     payload: ApplyGlobalDiscountPayload,
   ): Promise<GlobalDiscountResponse> => {
@@ -685,6 +720,9 @@ export function useSalesDrafts() {
     applyItemDiscount,
     removeItemDiscount,
     removeItem,
+    // zero-price-lines T3 (handoff 67 S4):
+    giftItem,
+    removeGift,
     applyGlobalDiscount,
     removeGlobalDiscount,
     chargeDraft,

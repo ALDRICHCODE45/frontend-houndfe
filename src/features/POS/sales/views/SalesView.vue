@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import type { AxiosError } from 'axios'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useRouter } from 'vue-router'
@@ -34,6 +34,18 @@ import EmptyState from '@/core/shared/components/EmptyState.vue'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import ManagerApprovalDialog from '../components/approval/ManagerApprovalDialog.vue'
 import { isApprovalFlowError, readApprovalRequired } from '../components/approval/managerApproval'
+import { SALE_LINE_ZERO_PRICE_KEY } from '../components/zeroPrice/saleLineZeroPrice'
+import { useUnpricedLineApprovals } from '../composables/useUnpricedLineApprovals'
+import { useSaleLineGiftPermission } from '../composables/useSaleLineGiftPermission'
+import { saleLineLabel } from '../utils/zeroPrice.utils'
+import { scrubUnpricedLineApprovals } from '../utils/zeroPriceChargeErrors.utils'
+import {
+  giftNotApplicableMessage,
+  giftQuantityLockedMessage,
+  isGiftQuantityLocked,
+  readGiftNotApplicable,
+} from '../utils/saleLineGift.utils'
+import { lineCents } from '../utils/currency.utils'
 import PromotionRemovalDialog from '../components/discounts/PromotionRemovalDialog.vue'
 import { promotionRemovalFlow, promotionRestoreErrorMessage } from '../components/discounts/promotionRemoval'
 import {
@@ -44,7 +56,7 @@ import {
   readOrderPromotion,
 } from '../components/discounts/saleDiscounts'
 import { usePromotionRemovalPermission } from '../composables/usePromotionRemoval'
-import type { ApprovalRequiredDetails } from '../interfaces/approval.types'
+import type { ApprovalRequiredDetails, ManagerApproval } from '../interfaces/approval.types'
 import AppResponsiveDrawer from '@/core/shared/components/AppResponsiveDrawer.vue'
 import GlobalDiscountModal from '../components/GlobalDiscountModal.vue'
 import { useGlobalSearchContext } from '@/features/global-search/context/searchContext'
@@ -60,6 +72,7 @@ import type {
   ChargeSalePayload,
   ChargeSaleResponse,
   ChargeDomainErrorCode,
+  GiftSaleItemPayload,
   OverrideItemPricePayload,
   PosProductDetail,
   Sale,
@@ -157,6 +170,9 @@ const {
   // ActiveSalePanel's `change-price-list` emit, which is itself fed by
   // PriceListSelector (after the confirm-gate for non-empty carts).
   setPriceList,
+  // zero-price-lines T3 (handoff 67 S4): «Regalar» / «Quitar regalo».
+  giftItem,
+  removeGift,
 } = useSalesDrafts()
 
 // T4a (audit #2): stable tab names — the customer, otherwise «Venta N» given once.
@@ -621,6 +637,16 @@ async function handleUpdateQty(itemId: string, quantity: number) {
       qtyApprovalOpen.value = true
       return
     }
+    // zero-price-lines T3 (handoff 67 S4): a gift covers only its pieces; raising them is refused.
+    if (isGiftQuantityLocked(error)) {
+      const item = activeDraft.value?.items.find((line) => line.id === itemId)
+      toast.add({
+        title: 'No se pudo cambiar la cantidad',
+        description: giftQuantityLockedMessage(item ? saleLineLabel(item) : 'Este producto'),
+        color: 'warning',
+      })
+      return
+    }
     const err = error as AxiosError<DomainApiError>
     if (err.response?.status === 422) {
       const message = err.response?.data?.message ?? 'Stock insuficiente'
@@ -733,9 +759,12 @@ async function handleApplyGlobalDiscount(payload: ApplyGlobalDiscountPayload) {
       const amountInvalid = result.skippedItems.filter(
         (s) => s.reason === 'DISCOUNT_AMOUNT_INVALID',
       ).length
+      // Handoff 67 S4: a gifted line is skipped by the global discount (`reason: "GIFT"`).
+      const gifts = result.skippedItems.filter((s) => s.reason === 'GIFT').length
       const parts: string[] = []
       if (alreadyDiscounted > 0) parts.push(`${alreadyDiscounted} ya tenían descuento`)
       if (amountInvalid > 0) parts.push(`${amountInvalid} con precio inferior al monto`)
+      if (gifts > 0) parts.push(`${gifts} ${gifts === 1 ? 'es regalo' : 'son regalo'}`)
       toast.add({
         title: 'Descuento aplicado parcialmente',
         description: `${result.skippedItems.length} producto(s) omitidos: ${parts.join(', ')}.`,
@@ -878,6 +907,99 @@ async function handleCreateTab() {
   await createTab()
 }
 
+// ── zero-price-lines (handoff 67): per-line manager approvals ──────────────
+// T2 (S3): «Pedir autorización» on a line without price holds the approval for the next charge.
+// T3 (S4): «Regalar» posts the gift with the approval; «Quitar regalo» needs no PIN.
+// One manager dialog serves both; the rows reach it through SALE_LINE_ZERO_PRICE_KEY.
+const unpricedLineApprovals = useUnpricedLineApprovals(drafts)
+const canGiftLines = useSaleLineGiftPermission()
+
+interface LineApprovalRequest {
+  saleId: string
+  itemId: string
+  kind: 'unpriced' | 'gift'
+  productLabel: string
+  amountCents: number
+}
+const lineApproval = shallowRef<LineApprovalRequest | null>(null)
+const lineApprovalOpen = ref(false)
+const lineApprovalLine = computed(() => {
+  const pending = lineApproval.value
+  return pending ? { kind: pending.kind, productLabel: pending.productLabel, amountCents: pending.amountCents } : undefined
+})
+
+function openLineApproval(request: LineApprovalRequest) {
+  lineApproval.value = request
+  lineApprovalOpen.value = true
+}
+
+function onLineApprovalOpen(open: boolean) {
+  lineApprovalOpen.value = open
+  if (!open) lineApproval.value = null
+}
+
+watch(activeTabId, () => onLineApprovalOpen(false))
+
+/** The dialog's one send. S3 only holds the approval (a fresh copy); S4 posts the gift. */
+async function sendLineApproval(body: object, context?: { approverName: string }): Promise<unknown> {
+  const pending = lineApproval.value
+  if (!pending) throw new Error('No pending line approval')
+  const { approval, reason } = body as { approval: ManagerApproval; reason?: string }
+  if (pending.kind === 'unpriced') {
+    unpricedLineApprovals.hold(pending.saleId, pending.itemId, approval, context?.approverName ?? '', reason)
+    return null
+  }
+  try {
+    const sale = await giftItem(pending.saleId, pending.itemId, body as GiftSaleItemPayload)
+    toast.add({ title: 'Regalo aplicado', description: `«${pending.productLabel}» va como regalo.`, color: 'success' })
+    return sale
+  } catch (error) {
+    if (isApprovalFlowError(error)) throw error
+    onLineApprovalOpen(false)
+    const cause = readGiftNotApplicable(error)
+    if (cause === 'ALREADY_GIFTED') {
+      await queryClient.invalidateQueries({ queryKey: saleQueryKeys.drafts(tenantId.value) })
+    }
+    toast.add({
+      title: 'No se pudo regalar',
+      description: cause
+        ? giftNotApplicableMessage(cause, pending.productLabel)
+        : normalizeApiError(error, 'Intenta de nuevo en unos segundos.').message,
+      color: cause ? 'warning' : 'error',
+    })
+    return null
+  }
+}
+
+async function handleRemoveGift(saleId: string, itemId: string) {
+  try {
+    await removeGift(saleId, itemId)
+  } catch (error) {
+    toast.add({
+      title: 'No se pudo quitar el regalo',
+      description: normalizeApiError(error, 'Intenta de nuevo en unos segundos.').message,
+      color: 'error',
+    })
+  }
+}
+
+provide(SALE_LINE_ZERO_PRICE_KEY, {
+  lineState: unpricedLineApprovals.lineState,
+  requestApproval: (saleId, item) =>
+    openLineApproval({ saleId, itemId: item.id, kind: 'unpriced', productLabel: saleLineLabel(item), amountCents: 0 }),
+  withdrawApproval: unpricedLineApprovals.withdraw,
+  canGift: () => canGiftLines.value,
+  requestGift: (saleId, item) =>
+    openLineApproval({
+      saleId,
+      itemId: item.id,
+      kind: 'gift',
+      productLabel: saleLineLabel(item),
+      amountCents: lineCents(item.prePriceCentsBeforeDiscount ?? item.unitPriceCents, item.quantity),
+    }),
+  removeGift: (saleId, itemId) => void handleRemoveGift(saleId, itemId),
+})
+
 // D9 (backend handoff 52 §2): a $0.00 total is charged only with a manager approval
 // (`reason` + `approval`). The dialog re-sends the same charge body with them, under a new key.
 const zeroTotalApproval = shallowRef<{ saleId: string; body: ChargeSalePayload } | null>(null)
@@ -898,15 +1020,22 @@ async function sendZeroTotalApproval(body: object): Promise<unknown> {
   const pending = zeroTotalApproval.value
   if (!pending) throw new Error('No pending $0.00 approval')
   const chargingOrder = posOrder.active && posOrder.saleId === pending.saleId
+  // Handoff 67 S5: a total that is $0.00 only because of approved lines needs both approvals in
+  // the same charge. The line PINs are added here, never to the dialog's props.
+  const sent = unpricedLineApprovals.withLineApprovals(pending.saleId, body as ChargeSalePayload)
   try {
-    const response = await chargeDraft(pending.saleId, body as ChargeSalePayload, newIdempotencyKey())
+    const response = await chargeDraft(pending.saleId, sent, newIdempotencyKey())
     await applyChargeSuccess(pending.saleId, response, chargingOrder)
     return response
   } catch (error) {
-    if (isApprovalFlowError(error)) throw error
+    // With line approvals in the body, a PIN error may belong to any of them: it is explained once
+    // outside the dialog and every line approval is asked again (no PIN retried blindly).
+    if (isApprovalFlowError(error) && !sent.unpricedLineApprovals?.length) throw error
     onZeroTotalApprovalOpen(false)
-    await handleChargeError(pending.saleId, error)
+    await handleChargeError(pending.saleId, error, sent)
     return null
+  } finally {
+    scrubUnpricedLineApprovals(sent)
   }
 }
 
@@ -918,6 +1047,7 @@ function isKnownZeroTotal(saleId: string): boolean {
 }
 
 async function applyChargeSuccess(saleId: string, response: ChargeSaleResponse, chargingOrder: boolean) {
+  unpricedLineApprovals.forgetSale(saleId)
   paymentModalOpen.value = false
   latestChargeSuccess.value = response
   successModalOpen.value = true
@@ -939,21 +1069,29 @@ async function handleChargeDraft(
   idempotencyKey: string,
 ) {
   inlineAmountError.value = null
-  if (isKnownZeroTotal(saleId) && !('approval' in payload)) {
+  // Handoff 67 order: LINE_PRICE_MISSING is checked before the $0.00 total, so with a line still
+  // without approval the charge goes out as is (no manager PIN asked for nothing).
+  if (isKnownZeroTotal(saleId) && !('approval' in payload) && !unpricedLineApprovals.hasUnapproved(saleId)) {
     openZeroTotalApproval(saleId, payload)
     return
   }
   const chargingOrder = posOrder.active && posOrder.saleId === saleId
+  // Handoff 67 S3: the held line approvals go as fresh copies; their PINs are blanked once it ends.
+  const sent = unpricedLineApprovals.withLineApprovals(saleId, payload)
+  let failure: unknown
   try {
-    const response = await chargeDraft(saleId, payload, idempotencyKey)
+    const response = await chargeDraft(saleId, sent, idempotencyKey)
     await applyChargeSuccess(saleId, response, chargingOrder)
   } catch (error) {
+    failure = error
     if ((error as AxiosError | null)?.response?.data && readChargeCode(error) === 'ZERO_TOTAL_APPROVAL_REQUIRED') {
       freshKeySignal.value += 1
       openZeroTotalApproval(saleId, payload)
       return
     }
-    await handleChargeError(saleId, error)
+    await handleChargeError(saleId, error, sent)
+  } finally {
+    scrubUnpricedLineApprovals(sent, failure)
   }
 }
 
@@ -962,9 +1100,21 @@ function readChargeCode(error: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined
 }
 
-async function handleChargeError(saleId: string, error: unknown) {
+async function handleChargeError(saleId: string, error: unknown, sentBody?: object) {
   // Backend handoff 52 §2: after a 422 the next attempt must carry a NEW Idempotency-Key.
   if ((error as AxiosError | null)?.response?.status === 422) freshKeySignal.value += 1
+  // zero-price-lines T2 (handoff 67 S6): a line without price is fixed in the cart («Pedir
+  // autorización» / «Cambiar precio»), so the sheet closes and the message names the product.
+  // LINE_PRICE_MISSING never reloads the draft (a reload cannot fix it: no loop).
+  const zeroPriceOutcome = unpricedLineApprovals.handleChargeError(saleId, error, sentBody)
+  if (zeroPriceOutcome) {
+    paymentModalOpen.value = false
+    if (zeroPriceOutcome.reloadDrafts) {
+      await queryClient.invalidateQueries({ queryKey: saleQueryKeys.drafts(tenantId.value) })
+    }
+    toast.add({ title: zeroPriceOutcome.title, description: zeroPriceOutcome.description, color: 'warning' })
+    return
+  }
   {
     const err = error as AxiosError<
       DomainApiError & { error?: ChargeDomainErrorCode; available?: number; reserved?: number }
@@ -2112,6 +2262,17 @@ useGlobalSearchContext({
       :send="sendZeroTotalApproval"
       :portal-class="ENTRY_PORTAL_CLASS"
       @update:open="onZeroTotalApprovalOpen"
+    />
+
+    <!-- zero-price-lines (handoff 67): sell a line without price at $0.00 (S3) or gift it (S4). -->
+    <ManagerApprovalDialog
+      v-if="lineApproval"
+      :open="lineApprovalOpen"
+      :line="lineApprovalLine"
+      :body="{}"
+      :send="sendLineApproval"
+      :portal-class="ENTRY_PORTAL_CLASS"
+      @update:open="onLineApprovalOpen"
     />
 
     <!-- T4h2 (handoff 44 §4.1): a quantity change on a manual line over the threshold. -->

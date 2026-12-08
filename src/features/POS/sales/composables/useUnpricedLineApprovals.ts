@@ -1,0 +1,201 @@
+/**
+ * zero-price-lines T2 (handoff 67 S3, S6): manager approvals of lines without price, held for the charge.
+ *
+ * «Pedir autorización» on a line collects the approver and PIN; nothing is sent then. The next
+ * `POST /sales/drafts/:id/charge` carries `unpricedLineApprovals: [{ itemId, approval, reason? }]`, and
+ * the backend validates each PIN at that moment. The cashier can withdraw an approval before charging.
+ *
+ * Security (risk item 2): the PIN lives ONLY in a plain, non-reactive map owned by this composable —
+ * never in reactive state, props, a query/mutation cache, a URL, a toast or a log. Each charge body
+ * gets fresh copies (blanked by the caller once the request ends). Held approvals are dropped when the
+ * sale is charged or discarded, when their line disappears or gets a price, after a PIN error, and when
+ * the POS view goes away.
+ */
+import { onScopeDispose, ref, watch, type Ref } from 'vue'
+import type { ManagerApproval } from '../interfaces/approval.types'
+import type { Sale, SaleItem, UnpricedLineApprovalEntry } from '../interfaces/sale.types'
+import { approvalErrorMessage, normalizeReason, readApprovalError } from '../components/approval/managerApproval'
+import { zeroPriceLineState, type ZeroPriceLineState } from '../utils/zeroPrice.utils'
+import {
+  linePriceMissingMessage,
+  readLinePriceMissing,
+  readUnpricedApprovalNotApplicable,
+  unpricedNotApplicableMessage,
+} from '../utils/zeroPriceChargeErrors.utils'
+
+interface HeldApproval {
+  approverUserId: string
+  pin: string
+  reason?: string
+}
+
+export interface ZeroPriceChargeOutcome {
+  title: string
+  description: string
+  /** Only when the draft the cashier sees is known to be stale (never for LINE_PRICE_MISSING). */
+  reloadDrafts: boolean
+}
+
+/** Approval codes that can come from a line approval at the charge (the others never do). */
+const LINE_APPROVAL_CODES = new Set(['APPROVAL_NOT_ALLOWED', 'APPROVAL_PIN_NOT_SET', 'APPROVAL_PIN_INVALID', 'APPROVAL_PIN_LOCKED'])
+
+export function useUnpricedLineApprovals(drafts: Readonly<Ref<Sale[]>>) {
+  const secrets = new Map<string, Map<string, HeldApproval>>()
+  /** saleId → itemId → who approved (display only). */
+  const approverNames = ref<Record<string, Record<string, string>>>({})
+  /** saleId → the line ids the last charge reported in LINE_PRICE_MISSING. */
+  const missingIds = ref<Record<string, string[]>>({})
+
+  function draftOf(saleId: string): Sale | undefined {
+    return drafts.value.find((draft) => draft.id === saleId)
+  }
+
+  function blank(entry: HeldApproval | undefined) {
+    if (entry) entry.pin = ''
+  }
+
+  function drop(saleId: string, itemIds: readonly string[]) {
+    const held = secrets.get(saleId)
+    const names = { ...(approverNames.value[saleId] ?? {}) }
+    for (const itemId of itemIds) {
+      blank(held?.get(itemId))
+      held?.delete(itemId)
+      delete names[itemId]
+    }
+    if (held && held.size === 0) secrets.delete(saleId)
+    const next = { ...approverNames.value }
+    if (Object.keys(names).length === 0) delete next[saleId]
+    else next[saleId] = names
+    approverNames.value = next
+  }
+
+  function heldItemIds(saleId: string): string[] {
+    return [...(secrets.get(saleId)?.keys() ?? [])]
+  }
+
+  function hold(saleId: string, itemId: string, approval: ManagerApproval, approverName: string, reason?: string) {
+    const trimmed = reason === undefined ? '' : normalizeReason(reason)
+    const entry: HeldApproval = { approverUserId: approval.approverUserId, pin: approval.pin }
+    if (trimmed) entry.reason = trimmed
+    const held = secrets.get(saleId) ?? new Map<string, HeldApproval>()
+    blank(held.get(itemId))
+    held.set(itemId, entry)
+    secrets.set(saleId, held)
+    approverNames.value = {
+      ...approverNames.value,
+      [saleId]: { ...(approverNames.value[saleId] ?? {}), [itemId]: approverName },
+    }
+  }
+
+  function withdraw(saleId: string, itemId: string) {
+    drop(saleId, [itemId])
+  }
+
+  /** The sale was charged or discarded: nothing of it is kept. */
+  function forgetSale(saleId: string) {
+    drop(saleId, heldItemIds(saleId))
+    if (missingIds.value[saleId]) {
+      const next = { ...missingIds.value }
+      delete next[saleId]
+      missingIds.value = next
+    }
+  }
+
+  function isMissing(saleId: string, itemId: string): boolean {
+    return missingIds.value[saleId]?.includes(itemId) ?? false
+  }
+
+  function lineState(saleId: string, item: SaleItem): ZeroPriceLineState {
+    return zeroPriceLineState(item, {
+      missing: isMissing(saleId, item.id),
+      heldApproverName: approverNames.value[saleId]?.[item.id] ?? null,
+    })
+  }
+
+  /** Some line of the sale still needs an approval or a price (the server stays the authority). */
+  function hasUnapproved(saleId: string): boolean {
+    return draftOf(saleId)?.items.some((item) => lineState(saleId, item).kind === 'unpriced') ?? false
+  }
+
+  /** The charge body plus fresh copies of the held approvals; unchanged when there are none. */
+  function withLineApprovals<T extends object>(
+    saleId: string,
+    payload: T,
+  ): T & { unpricedLineApprovals?: UnpricedLineApprovalEntry[] } {
+    const held = secrets.get(saleId)
+    if (!held || held.size === 0) return { ...payload }
+    const unpricedLineApprovals = [...held.entries()].map(([itemId, entry]) => ({
+      itemId,
+      approval: { approverUserId: entry.approverUserId, pin: entry.pin },
+      ...(entry.reason ? { reason: entry.reason } : {}),
+    }))
+    return { ...payload, unpricedLineApprovals }
+  }
+
+  /**
+   * The zero-price charge errors (handoff 67); null for any other error. Updates the held state:
+   * LINE_PRICE_MISSING marks the reported lines, NOT_APPLICABLE drops those approvals, a PIN error of
+   * a sent line approval drops them all (the cashier asks again).
+   */
+  function handleChargeError(saleId: string, error: unknown, sentBody?: object): ZeroPriceChargeOutcome | null {
+    const missing = readLinePriceMissing(error)
+    if (missing) {
+      missingIds.value = { ...missingIds.value, [saleId]: missing.map((item) => item.itemId) }
+      return { title: 'Cobro no completado', description: linePriceMissingMessage(missing), reloadDrafts: false }
+    }
+
+    const notApplicable = readUnpricedApprovalNotApplicable(error)
+    if (notApplicable) {
+      const description = unpricedNotApplicableMessage(notApplicable, draftOf(saleId)?.items ?? [])
+      drop(saleId, notApplicable.map((entry) => entry.itemId))
+      return { title: 'Cobro no completado', description, reloadDrafts: true }
+    }
+
+    const sentLines = (sentBody as { unpricedLineApprovals?: unknown[] } | undefined)?.unpricedLineApprovals ?? []
+    const approvalError = readApprovalError(error)
+    if (approvalError && sentLines.length > 0 && LINE_APPROVAL_CODES.has(approvalError.code)) {
+      const names = [...new Set(Object.values(approverNames.value[saleId] ?? {}))]
+      const message = approvalErrorMessage(approvalError, names.length === 1 ? { approverName: names[0] } : {})
+      drop(saleId, heldItemIds(saleId))
+      return {
+        title: 'Autorización no válida',
+        description: `${message} Pide de nuevo la autorización de los productos sin precio.`,
+        reloadDrafts: false,
+      }
+    }
+    return null
+  }
+
+  // A held approval or a reported line only lives while its line still needs it.
+  watch(drafts, (current) => {
+    const byId = new Map(current.map((draft) => [draft.id, draft]))
+    for (const saleId of new Set([...secrets.keys(), ...Object.keys(missingIds.value)])) {
+      const draft = byId.get(saleId)
+      if (!draft) {
+        forgetSale(saleId)
+        continue
+      }
+      const items = new Map(draft.items.map((item) => [item.id, item]))
+      const reported = missingIds.value[saleId]
+      if (reported) {
+        const kept = reported.filter((id) => {
+          const item = items.get(id)
+          return !!item && item.priceSource !== 'custom' && !item.zeroPriceApproval
+        })
+        if (kept.length !== reported.length) missingIds.value = { ...missingIds.value, [saleId]: kept }
+      }
+      const stale = heldItemIds(saleId).filter((itemId) => {
+        const item = items.get(itemId)
+        return !item || zeroPriceLineState(item, { missing: isMissing(saleId, itemId) }).kind !== 'unpriced'
+      })
+      if (stale.length > 0) drop(saleId, stale)
+    }
+  })
+
+  onScopeDispose(() => {
+    for (const held of secrets.values()) held.forEach(blank)
+    secrets.clear()
+  })
+
+  return { hold, withdraw, forgetSale, lineState, hasUnapproved, withLineApprovals, handleChargeError }
+}

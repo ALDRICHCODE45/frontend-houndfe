@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, inject, ref, useId } from 'vue'
 import type { Sale } from '../interfaces/sale.types'
 import { formatCentsMXN } from '../utils/currency.utils'
 import { zeroPriceBlockMessage } from '../utils/zeroPrice.utils'
+import { SALE_LINE_ZERO_PRICE_KEY } from './zeroPrice/saleLineZeroPrice'
 import {
   buildDiscountBreakdown,
   excludedPromotionLabel,
@@ -66,9 +67,15 @@ const discountCents = computed(() => props.sale.discountCents ?? 0)
 const totalCents = computed(() => props.sale.totalCents ?? 0)
 
 const hasItems = computed(() => items.value.length > 0)
-// D9: a line without price ($0.00) is announced; a $0.00 TOTAL asks a manager at the charge
-// (backend handoff 52 §2), so «Cobrar» stays available.
-const zeroPriceWarning = computed(() => zeroPriceBlockMessage(items.value))
+// D9 + handoff 67 (S6): the lines still without price are announced and pointed to their own
+// actions («Pedir autorización», «Cambiar precio»); a held approval no longer counts. «Cobrar» stays
+// available: the server is the authority (LINE_PRICE_MISSING / ZERO_TOTAL_APPROVAL_REQUIRED).
+const zeroPrice = inject(SALE_LINE_ZERO_PRICE_KEY, null)
+const zeroPriceWarning = computed(() =>
+  zeroPrice
+    ? zeroPriceBlockMessage(items.value, (item) => zeroPrice.lineState(props.sale.id, item).kind === 'unpriced')
+    : zeroPriceBlockMessage(items.value),
+)
 const isChargeDisabled = computed(() => !hasItems.value || Boolean(props.isChargePending))
 const chargeTooltip = computed(() => {
   if (!hasItems.value) return 'La venta no tiene productos'

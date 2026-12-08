@@ -1,27 +1,75 @@
 import type { SaleItem } from '../interfaces/sale.types'
 
 /**
- * D9 (owner, VENTAS-06): «Vender a $0.00: bloquearlo, salvo con autorización de gerente».
- *
- * A line priced $0.00 by the catalog (a product or variant without price) is announced in the cart;
- * the server gates a $0.00 TOTAL with a manager approval at the charge (handoff 52 §2). Two $0.00
- * lines are legitimate and never announced: a manual price set through «Cambiar precio» (handoff
- * 44) and the free unit of a promotion (`rewardKind`).
+ * D9 + handoff 67 (zero-price-lines S3, S4, S6): a line priced $0.00 by the catalog — neither the
+ * variant nor its parent product has a price — cannot be charged as is (`422 LINE_PRICE_MISSING`).
+ * The cart offers two ways out per line: a manager approval held for the charge (S3) or «Cambiar
+ * precio». Legitimate $0.00 lines are never announced: a manual price (handoff 44), the free unit of a
+ * promotion (`rewardKind`), a line with a manual 100 % discount (it has a price before the discount),
+ * and a line the backend already approved at $0.00 (`zeroPriceApproval`: gift or unpriced_approved).
  */
-export function zeroPriceItems(items: readonly SaleItem[]): SaleItem[] {
-  return items.filter(
-    (item) => item.unitPriceCents === 0 && item.priceSource !== 'custom' && !item.rewardKind,
+
+/** «Producto · Variante», or the product alone. */
+export function saleLineLabel(item: Pick<SaleItem, 'productName' | 'variantName'>): string {
+  return item.variantName ? `${item.productName} · ${item.variantName}` : item.productName
+}
+
+export type ZeroPriceLineState =
+  | { kind: 'priced' }
+  /** Needs «Pedir autorización» or «Cambiar precio» before the charge. */
+  | { kind: 'unpriced' }
+  /** A manager approved it in this POS; the approval goes with the next charge (can be withdrawn). */
+  | { kind: 'unpriced-held'; approverName: string }
+  /** The backend flag `unpriced_approved`. */
+  | { kind: 'unpriced-approved'; approverName: string }
+  /** The backend flag `gift` (S4). */
+  | { kind: 'gift'; approverName: string }
+
+export interface ZeroPriceLineContext {
+  /** The charge reported the line in `LINE_PRICE_MISSING` (it may still show an old price). */
+  missing?: boolean
+  /** Who approved the line in this POS, when an approval is held for the charge. */
+  heldApproverName?: string | null
+}
+
+function isCatalogZeroLine(item: SaleItem): boolean {
+  return (
+    item.unitPriceCents === 0 &&
+    item.priceSource !== 'custom' &&
+    !item.rewardKind &&
+    !((item.prePriceCentsBeforeDiscount ?? 0) > 0)
   )
 }
 
-/** The cart notice naming the first line without price; null when every line has a price. */
-export function zeroPriceBlockMessage(items: readonly SaleItem[]): string | null {
-  const blocking = zeroPriceItems(items)
-  const first = blocking[0]
+export function zeroPriceLineState(item: SaleItem, context: ZeroPriceLineContext = {}): ZeroPriceLineState {
+  const flag = item.zeroPriceApproval
+  if (flag?.kind === 'gift') return { kind: 'gift', approverName: flag.approverName }
+  if (flag?.kind === 'unpriced_approved') return { kind: 'unpriced-approved', approverName: flag.approverName }
+  if (!context.missing && !isCatalogZeroLine(item)) return { kind: 'priced' }
+  if (context.heldApproverName) return { kind: 'unpriced-held', approverName: context.heldApproverName }
+  return { kind: 'unpriced' }
+}
+
+/** The lines without price and without any approval (no context: by the draft alone). */
+export function zeroPriceItems(items: readonly SaleItem[]): SaleItem[] {
+  return items.filter((item) => zeroPriceLineState(item).kind === 'unpriced')
+}
+
+/**
+ * The cart notice over the lines that still need an action; null when none does. It only points to
+ * what the screen offers (S6): «Pedir autorización» and «Cambiar precio» on each line.
+ * `needsAction` lets the POS count its held approvals and the lines the charge reported.
+ */
+export function zeroPriceBlockMessage(
+  allItems: readonly SaleItem[],
+  needsAction: (item: SaleItem) => boolean = (item) => zeroPriceLineState(item).kind === 'unpriced',
+): string | null {
+  const items = allItems.filter(needsAction)
+  const first = items[0]
   if (!first) return null
-  const name = first.variantName ? `${first.productName} · ${first.variantName}` : first.productName
-  if (blocking.length === 1) {
-    return `${name} no tiene precio ($0.00). Cambia su precio o quítalo; vender en $0.00 pide autorización de un gerente.`
+  const name = saleLineLabel(first)
+  if (items.length === 1) {
+    return `${name} no tiene precio. En su línea puedes pedir autorización para venderlo en $0.00 o cambiar su precio.`
   }
-  return `${blocking.length} productos no tienen precio ($0.00), como ${name}. Cambia su precio o quítalos; vender en $0.00 pide autorización de un gerente.`
+  return `${items.length} productos no tienen precio, como ${name}. En cada línea puedes pedir autorización para venderlo en $0.00 o cambiar su precio.`
 }

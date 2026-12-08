@@ -8,6 +8,11 @@
  * `reason` and `approval: { approverUserId, pin }` exactly once per click (handoff 44 §4 «UI flow»);
  * an error is explained inline and nothing is retried automatically.
  *
+ * zero-price-lines (handoff 67 parte 2): with `line` it approves ONE line — sell a line without price
+ * at $0.00 (S3, `kind: 'unpriced'`, held by the caller for the charge) or gift it (S4, `kind: 'gift'`).
+ * Same approver + PIN; the reason is optional (3–200 when written) and omitted from the body when
+ * empty. `send` then also gets the approver's name, so the line can say «Aprobó: …».
+ *
  * Security (risk item 2): the PIN lives only in a local ref and in the one body built at send time.
  * The ref is cleared as soon as the body is built and on close; the body's PIN is blanked and the
  * axios error's serialized request dropped once the request ends. Never logged, emitted, stored,
@@ -18,6 +23,7 @@ import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { loadApprovers } from '../../api/approval.api'
 import type { ApprovalRequiredDetails, ApproverOption, ApproversSource } from '../../interfaces/approval.types'
 import { hasSalesEntryToken } from '../../utils/salesEntryPortal'
+import { formatCentsMXN } from '../../utils/currency.utils'
 import {
   APPROVAL_GENERIC_ERROR,
   REASON_MAX,
@@ -40,8 +46,10 @@ const props = defineProps<{
   zeroTotal?: boolean
   /** The original request body, re-sent unchanged plus `reason` and `approval`. */
   body: object
-  /** Sends one request with the given body (the caller's own submit). */
-  send: (body: object) => Promise<unknown>
+  /** Handoff 67: the approval of one line (S3 sold without price, S4 gift). */
+  line?: { kind: 'unpriced' | 'gift'; productLabel: string; amountCents?: number }
+  /** Sends one request with the given body (the caller's own submit); a `line` also gets who approved. */
+  send: (body: object, context?: { approverName: string }) => Promise<unknown>
   /** Reason already chosen in the caller (e.g. the price dialog's chip). */
   initialReason?: string
   portalClass?: string
@@ -64,11 +72,27 @@ const errorText = ref<string | null>(null)
 const submitting = ref(false)
 
 const summary = computed(() => (props.details ? describeApprovalRequest(props.details) : null))
-const dialogDescription = computed(() =>
-  props.zeroTotal
+const dialogDescription = computed(() => {
+  if (props.line?.kind === 'unpriced') return 'Vender en $0.00 un producto sin precio necesita la autorización de un gerente.'
+  if (props.line?.kind === 'gift') return 'Regalar un producto necesita la autorización de un gerente.'
+  return props.zeroTotal
     ? 'Cobrar una venta en $0.00 necesita la autorización de un gerente.'
-    : 'Este cambio baja el precio más de lo que se permite sin autorización.',
-)
+    : 'Este cambio baja el precio más de lo que se permite sin autorización.'
+})
+// Handoff 67: the reason of a line approval is optional; when written it follows the 3–200 rule.
+const reasonOptional = computed(() => !!props.line)
+const reasonLabel = computed(() => (reasonOptional.value ? 'Motivo (opcional)' : 'Motivo (obligatorio)'))
+const reasonPlaceholder = computed(() => {
+  if (props.line?.kind === 'unpriced') return 'Por qué se vende sin precio'
+  if (props.line?.kind === 'gift') return 'Por qué se regala'
+  return 'Por qué se cambia el precio'
+})
+const confirmLabel = computed(() => {
+  if (props.line?.kind === 'unpriced') return 'Autorizar'
+  if (props.line?.kind === 'gift') return 'Autorizar regalo'
+  return 'Autorizar y aplicar'
+})
+const lineAmount = computed(() => formatCentsMXN(props.line?.amountCents ?? 0))
 const currentUserId = computed(() => auth.user?.id ?? '')
 const currentUserCanApprove = computed(() => auth.userCan('validate', 'PriceOverride'))
 
@@ -81,7 +105,9 @@ const rows = computed(() =>
 )
 const selected = computed(() => rows.value.find((row) => row.id === selectedId.value && row.selectable) ?? null)
 
-const reasonValid = computed(() => isValidReason(reason.value))
+const reasonValid = computed(
+  () => (reasonOptional.value && reason.value.trim().length === 0) || isValidReason(reason.value),
+)
 const canSubmit = computed(
   () => !submitting.value && selected.value !== null && isValidPin(pin.value) && reasonValid.value,
 )
@@ -156,10 +182,15 @@ async function submit() {
   submitting.value = true
   errorText.value = null
   const approver = selected.value
-  const body = withApproval(props.body, reason.value, { approverUserId: approver.id, pin: pin.value })
+  const approval = { approverUserId: approver.id, pin: pin.value }
+  const body =
+    reasonOptional.value && reason.value.trim().length === 0
+      ? { ...props.body, approval }
+      : withApproval(props.body, reason.value, approval)
   clearPin()
   try {
-    await props.send(body)
+    if (props.line) await props.send(body, { approverName: approver.name })
+    else await props.send(body)
     emit('approved')
     emit('update:open', false)
   } catch (error) {
@@ -221,8 +252,28 @@ onBeforeUnmount(clearPin)
   >
     <template #body>
       <div class="space-y-4 sales-pos-checkout-window" data-testid="manager-approval">
+        <!-- Handoff 67: the line being approved (S3 at $0.00, S4 gift). -->
         <section
-          v-if="zeroTotal || !summary"
+          v-if="line"
+          class="space-y-1 rounded-sm bg-(--hf-page) px-3 py-2.5 text-[13px]"
+          data-testid="approval-summary"
+          aria-label="Qué necesita autorización"
+        >
+          <p class="font-semibold text-(--hf-heading)">{{ line.productLabel }}</p>
+          <p v-if="line.kind === 'unpriced'" class="flex items-baseline justify-between gap-2">
+            <span class="text-(--hf-muted)">Se cobra en</span>
+            <span class="font-semibold tabular-nums text-(--hf-heading)">$0.00</span>
+          </p>
+          <p v-else class="flex items-baseline justify-between gap-2">
+            <span class="text-(--hf-muted)">Regalo</span>
+            <span class="font-semibold tabular-nums text-(--hf-heading)">−{{ lineAmount }}</span>
+          </p>
+          <p class="text-(--hf-muted)">
+            <template v-if="line.kind === 'unpriced'">El PIN se revisa al cobrar. </template>Se guarda quién autorizó.
+          </p>
+        </section>
+        <section
+          v-else-if="zeroTotal || !summary"
           class="space-y-1 rounded-sm bg-(--hf-page) px-3 py-2.5 text-[13px]"
           data-testid="approval-summary"
           aria-label="Qué necesita autorización"
@@ -325,13 +376,13 @@ onBeforeUnmount(clearPin)
           />
         </UFormField>
 
-        <UFormField label="Motivo (obligatorio)" :error="reasonError" :ui="{ label: 'text-[13px] font-semibold' }">
+        <UFormField :label="reasonLabel" :error="reasonError" :ui="{ label: 'text-[13px] font-semibold' }">
           <UInput
             :id="reasonId"
             v-model="reason"
             data-testid="approval-reason"
             :maxlength="REASON_MAX"
-            placeholder="Por qué se cambia el precio"
+            :placeholder="reasonPlaceholder"
             class="w-full"
             @keydown.enter.prevent="submit"
           />
@@ -355,7 +406,7 @@ onBeforeUnmount(clearPin)
         <UButton
           type="button"
           color="primary"
-          label="Autorizar y aplicar"
+          :label="confirmLabel"
           :loading="submitting"
           :disabled="!canSubmit"
           class="justify-center max-sm:min-h-12 max-sm:flex-1"
