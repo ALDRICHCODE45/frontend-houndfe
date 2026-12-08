@@ -12,11 +12,12 @@ Branch feat/zero-price-lines. A variant without its own price entered the sale a
 
 ## Tasks
 - [x] T1 S2, S3, S4, S6 backend contract — backend session — handoff: odd/handoffs/67-lineas-precio-cero.md (backend fix/zero-price-lines 95b5f22c, on dev :3003, migration 20261221000000)
-- T2 S3, S5, S6 FE note + per-line approval + charge error copy — inline/worker after T1
-- T3 S4 FE «Regalar» line action — after T1
+- T2 S3, S5, S6 FE note + per-line approval + charge error copy — worker — commit c1a85107 (with T3; shared files)
+- T3 S4 FE «Regalar» line action — worker — commit c1a85107
 - T4 Live Playwright check of S2–S6
 
 ## Log
 - L1 Owner verbatim: S1. Diagnosis (explore 2026-12-08): BE sales.service.ts:1500-1531 throws PRICE_OUT_OF_DATE when no price resolves (no D15 inheritance at validation; parent has priceCents 38900); zero-total gate at :4924 runs after the price check; FE maps PRICE_OUT_OF_DATE to refetch toast (salePaymentErrors.utils.ts:64-67) → loop; note in zeroPrice.utils.ts:18-27 promises a per-line approval that only exists for zero total (ManagerApprovalDialog zeroTotal).
 - L2 Owner answers S3–S5 via questionnaire; «Adelante.» authorizes merge of barcode work (done, main 15448c34) and this feature.
 - L3 (backend 2026-12-08): handoff is 67 (66 taken). Root cause of the owner's line: D15 shipped 2026-12-05 but the draft line was created 2026-12-04 and reads never repriced; now GET drafts reprice $0 lines that have a catalog price. Charge order: 409 PRICE_OUT_OF_DATE → 422 UNPRICED_LINE_APPROVAL_NOT_APPLICABLE → 422 LINE_PRICE_MISSING {items:[{itemId,productName,variantName|null}]} → PIN → 422 ZERO_TOTAL_APPROVAL_REQUIRED. S3 charge body unpricedLineApprovals:[{itemId, approval:{approverUserId,pin}, reason?}]. S4 POST/DELETE /sales/drafts/:id/items/:itemId/gift; flags zeroPriceApproval {kind:'unpriced_approved'|'gift', approverName}. A PUBLICO row at 0 no longer counts as a price.
+- L4 (2026-12-08): c1a85107 native review review-0c6dbe6dd94ac2c4 approved with advisories R1-001, R1-002, R3-001..003, R4-001, R4-002; independent verify PASS S2–S7 contract, FAIL risk item 2 (PIN left in axios error config.data on gift failure and zero-total charge failure; gcTime 0 does not stop retention). Correction worker launched for all of them + missing tests.

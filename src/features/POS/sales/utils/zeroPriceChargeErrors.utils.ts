@@ -86,6 +86,23 @@ export function unpricedNotApplicableMessage(
   return [...parts, 'Revisa la venta y cobra de nuevo.'].join(' ')
 }
 
+/**
+ * Handoff 67 gives approval errors no owner (no approverUserId / itemId). When a $0.00-total charge
+ * also carries line approvals from other credentials, the failing PIN cannot be named: neutral copy.
+ */
+export function ambiguousApprovalMessage(code: string): string {
+  switch (code) {
+    case 'APPROVAL_PIN_LOCKED':
+      return 'El PIN de una de las personas que autorizaron está bloqueado por intentos fallidos. Revisa quién autorizó e intenta de nuevo.'
+    case 'APPROVAL_PIN_NOT_SET':
+      return 'Una de las personas que autorizaron todavía no tiene PIN. Revisa quién autorizó e intenta de nuevo.'
+    case 'APPROVAL_NOT_ALLOWED':
+      return 'Una de las personas que autorizaron no puede autorizar precios en esta sucursal. Revisa quién autorizó e intenta de nuevo.'
+    default:
+      return 'Uno de los PIN no es correcto. Revísalo e intenta de nuevo.'
+  }
+}
+
 /** Blank every line PIN of a sent charge body and drop the serialized request of an axios error. */
 export function scrubUnpricedLineApprovals(
   body: { unpricedLineApprovals?: UnpricedLineApprovalEntry[] } | null | undefined,

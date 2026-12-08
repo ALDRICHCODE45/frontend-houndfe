@@ -43,8 +43,12 @@ export function useUnpricedLineApprovals(drafts: Readonly<Ref<Sale[]>>) {
   const secrets = new Map<string, Map<string, HeldApproval>>()
   /** saleId → itemId → who approved (display only). */
   const approverNames = ref<Record<string, Record<string, string>>>({})
-  /** saleId → the line ids the last charge reported in LINE_PRICE_MISSING. */
-  const missingIds = ref<Record<string, string[]>>({})
+  /**
+   * saleId → line id → the unit price the line showed when the last charge reported it in
+   * LINE_PRICE_MISSING. The flag lasts only while the draft shows that same price: a reprice (or a
+   * catalog price on a $0.00 line) clears it, so no stale «Pedir autorización» / NOT_APPLICABLE cycle.
+   */
+  const missingIds = ref<Record<string, Record<string, number>>>({})
 
   function draftOf(saleId: string): Sale | undefined {
     return drafts.value.find((draft) => draft.id === saleId)
@@ -102,7 +106,7 @@ export function useUnpricedLineApprovals(drafts: Readonly<Ref<Sale[]>>) {
   }
 
   function isMissing(saleId: string, itemId: string): boolean {
-    return missingIds.value[saleId]?.includes(itemId) ?? false
+    return missingIds.value[saleId]?.[itemId] !== undefined
   }
 
   function lineState(saleId: string, item: SaleItem): ZeroPriceLineState {
@@ -140,7 +144,12 @@ export function useUnpricedLineApprovals(drafts: Readonly<Ref<Sale[]>>) {
   function handleChargeError(saleId: string, error: unknown, sentBody?: object): ZeroPriceChargeOutcome | null {
     const missing = readLinePriceMissing(error)
     if (missing) {
-      missingIds.value = { ...missingIds.value, [saleId]: missing.map((item) => item.itemId) }
+      const items = draftOf(saleId)?.items ?? []
+      const snapshot: Record<string, number> = {}
+      for (const entry of missing) {
+        snapshot[entry.itemId] = items.find((item) => item.id === entry.itemId)?.unitPriceCents ?? 0
+      }
+      missingIds.value = { ...missingIds.value, [saleId]: snapshot }
       return { title: 'Cobro no completado', description: linePriceMissingMessage(missing), reloadDrafts: false }
     }
 
@@ -178,11 +187,20 @@ export function useUnpricedLineApprovals(drafts: Readonly<Ref<Sale[]>>) {
       const items = new Map(draft.items.map((item) => [item.id, item]))
       const reported = missingIds.value[saleId]
       if (reported) {
-        const kept = reported.filter((id) => {
-          const item = items.get(id)
-          return !!item && item.priceSource !== 'custom' && !item.zeroPriceApproval
-        })
-        if (kept.length !== reported.length) missingIds.value = { ...missingIds.value, [saleId]: kept }
+        const kept = Object.fromEntries(
+          Object.entries(reported).filter(([id, priceWhenReported]) => {
+            const item = items.get(id)
+            return (
+              !!item &&
+              item.priceSource !== 'custom' &&
+              !item.zeroPriceApproval &&
+              item.unitPriceCents === priceWhenReported
+            )
+          }),
+        )
+        if (Object.keys(kept).length !== Object.keys(reported).length) {
+          missingIds.value = { ...missingIds.value, [saleId]: kept }
+        }
       }
       const stale = heldItemIds(saleId).filter((itemId) => {
         const item = items.get(itemId)

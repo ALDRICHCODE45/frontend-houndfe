@@ -3573,6 +3573,56 @@ describe('SalesView zero-price lines (handoff 67)', () => {
     })
   })
 
+  describe('T2 — held approvals belong to their sale and their line (verify R4-002)', () => {
+    it('approvals held for sale A are not sent when charging sale B after a tab switch', async () => {
+      drafts.value = [
+        { id: 'sale-1', userId: 'user-1', status: 'DRAFT', items: [pricedLine, unpricedLine], totalCents: 10000, createdAt: 'a', updatedAt: 'a' },
+        { id: 'sale-2', userId: 'user-1', status: 'DRAFT', items: [{ ...pricedLine, id: 'item-b' }], totalCents: 10000, createdAt: 'b', updatedAt: 'b' },
+      ]
+      recordCharges({ ok: { ...chargeOk, saleId: 'sale-2' } })
+      const wrapper = mountView()
+      await approveUnpriced(wrapper)
+
+      activeTabId.value = 'sale-2'
+      await flushPromises()
+      await charge(wrapper)
+
+      expect(chargeDraft.mock.calls[0]![0]).toBe('sale-2')
+      expect(sentBodies[0]).toEqual({ method: 'cash', amountCents: 10000 })
+    })
+
+    it('a line reported by LINE_PRICE_MISSING stops being flagged once the draft shows a price again', async () => {
+      recordCharges({
+        fail: fail(422, {
+          error: 'LINE_PRICE_MISSING',
+          items: [
+            { itemId: 'item-1', productName: 'A', variantName: null },
+            { itemId: 'item-z', productName: 'Arnés Acolchado para Paseo', variantName: 'Mediano' },
+          ],
+        }),
+      })
+      const wrapper = mountView()
+      await charge(wrapper)
+      expect(states(wrapper)).toContain('item-1:{"kind":"unpriced"}')
+      expect(states(wrapper)).toContain('item-z:{"kind":"unpriced"}')
+
+      // The draft is read again: item-z got its catalog price, item-1 was repriced.
+      setDraft([{ ...pricedLine, unitPriceCents: 12000 }, { ...unpricedLine, unitPriceCents: 38900 }], 50900)
+      await flushPromises()
+      expect(states(wrapper)).toContain('item-1:{"kind":"priced"}')
+      expect(states(wrapper)).toContain('item-z:{"kind":"priced"}')
+    })
+
+    it('a reported line that still shows the same price stays flagged', async () => {
+      recordCharges({ fail: fail(422, { error: 'LINE_PRICE_MISSING', items: [{ itemId: 'item-1', productName: 'A', variantName: null }] }) })
+      const wrapper = mountView()
+      await charge(wrapper)
+      setDraft([{ ...pricedLine }, unpricedLine], 10000)
+      await flushPromises()
+      expect(states(wrapper)).toContain('item-1:{"kind":"unpriced"}')
+    })
+  })
+
   describe('T2 — $0.00 total (S5 unchanged)', () => {
     it('a total of $0.00 only because of an approved line asks the total approval too, in the same charge', async () => {
       setDraft([unpricedLine], 0)

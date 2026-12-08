@@ -26,6 +26,7 @@ import { hasSalesEntryToken } from '../../utils/salesEntryPortal'
 import { formatCentsMXN } from '../../utils/currency.utils'
 import {
   APPROVAL_GENERIC_ERROR,
+  ApprovalDialogError,
   REASON_MAX,
   approvalErrorMessage,
   approverAvailability,
@@ -195,6 +196,12 @@ async function submit() {
     emit('update:open', false)
   } catch (error) {
     scrubApprovalRequest(body, error)
+    if (error instanceof ApprovalDialogError) {
+      errorText.value = error.message
+      await nextTick()
+      document.getElementById(pinId)?.focus()
+      return
+    }
     const parsed = readApprovalError(error)
     errorText.value = parsed ? approvalErrorMessage(parsed, { approverName: approver.name }) : APPROVAL_GENERIC_ERROR
     if (parsed?.code === 'APPROVAL_PIN_LOCKED') markApprover(approver.id, { lockedUntil: parsed.unlockAt })

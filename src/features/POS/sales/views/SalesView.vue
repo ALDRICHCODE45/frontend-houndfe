@@ -33,12 +33,18 @@ import {
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import ManagerApprovalDialog from '../components/approval/ManagerApprovalDialog.vue'
-import { isApprovalFlowError, readApprovalRequired } from '../components/approval/managerApproval'
+import {
+  ApprovalDialogError,
+  isApprovalFlowError,
+  readApprovalError,
+  readApprovalRequired,
+  scrubApprovalRequest,
+} from '../components/approval/managerApproval'
 import { SALE_LINE_ZERO_PRICE_KEY } from '../components/zeroPrice/saleLineZeroPrice'
 import { useUnpricedLineApprovals } from '../composables/useUnpricedLineApprovals'
 import { useSaleLineGiftPermission } from '../composables/useSaleLineGiftPermission'
 import { saleLineLabel } from '../utils/zeroPrice.utils'
-import { scrubUnpricedLineApprovals } from '../utils/zeroPriceChargeErrors.utils'
+import { ambiguousApprovalMessage, scrubUnpricedLineApprovals } from '../utils/zeroPriceChargeErrors.utils'
 import {
   giftNotApplicableMessage,
   giftQuantityLockedMessage,
@@ -954,7 +960,10 @@ async function sendLineApproval(body: object, context?: { approverName: string }
     toast.add({ title: 'Regalo aplicado', description: `«${pending.productLabel}» va como regalo.`, color: 'success' })
     return sale
   } catch (error) {
+    // Approval errors go back to the dialog, which drops the serialized request itself. Any other
+    // failure ends here: the axios error (kept as the mutation error) loses its PIN now (risk item 2).
     if (isApprovalFlowError(error)) throw error
+    scrubApprovalRequest(body as GiftSaleItemPayload, error)
     onLineApprovalOpen(false)
     const cause = readGiftNotApplicable(error)
     if (cause === 'ALREADY_GIFTED') {
@@ -1022,21 +1031,48 @@ async function sendZeroTotalApproval(body: object): Promise<unknown> {
   const chargingOrder = posOrder.active && posOrder.saleId === pending.saleId
   // Handoff 67 S5: a total that is $0.00 only because of approved lines needs both approvals in
   // the same charge. The line PINs are added here, never to the dialog's props.
-  const sent = unpricedLineApprovals.withLineApprovals(pending.saleId, body as ChargeSalePayload)
+  const sent = unpricedLineApprovals.withLineApprovals(pending.saleId, body as ChargeSalePayload) as ChargeSalePayload & {
+    approval?: ManagerApproval
+  }
+  let failure: unknown
   try {
     const response = await chargeDraft(pending.saleId, sent, newIdempotencyKey())
     await applyChargeSuccess(pending.saleId, response, chargingOrder)
     return response
   } catch (error) {
-    // With line approvals in the body, a PIN error may belong to any of them: it is explained once
-    // outside the dialog and every line approval is asked again (no PIN retried blindly).
-    if (isApprovalFlowError(error) && !sent.unpricedLineApprovals?.length) throw error
+    failure = error
+    // Every approval error stays in the dialog (retry without closing); held line approvals are kept.
+    if (isApprovalFlowError(error)) {
+      const ambiguous = ambiguousLineApprovalError(sent, error)
+      if (ambiguous) throw new ApprovalDialogError(ambiguous)
+      throw error
+    }
     onZeroTotalApprovalOpen(false)
     await handleChargeError(pending.saleId, error, sent)
     return null
   } finally {
-    scrubUnpricedLineApprovals(sent)
+    // The total's PIN is blanked by the dialog (same `approval` object); the line PINs and the
+    // serialized request of the axios error are dropped here (verify D2).
+    scrubUnpricedLineApprovals(sent, failure)
   }
+}
+
+/**
+ * Handoff 67 approval errors name no owner. With line approvals from other credentials than the
+ * total's, the failing PIN is unknown: a neutral inline message, no approver named or marked, and the
+ * held line approvals kept (they are dropped only when an error explicitly targets them). With the
+ * same approver and PIN everywhere the usual message applies (null).
+ */
+function ambiguousLineApprovalError(sent: ChargeSalePayload & { approval?: ManagerApproval }, error: unknown): string | null {
+  const parsed = readApprovalError(error)
+  const lines = sent.unpricedLineApprovals ?? []
+  if (!parsed || lines.length === 0) return null
+  if (parsed.code === 'APPROVAL_REQUIRED' || parsed.code === 'APPROVAL_REASON_REQUIRED') return null
+  const total = sent.approval
+  const sameCredentials = lines.every(
+    (entry) => entry.approval.approverUserId === total?.approverUserId && entry.approval.pin === total?.pin,
+  )
+  return sameCredentials ? null : ambiguousApprovalMessage(parsed.code)
 }
 
 /** The total the sheet charges is known to be exactly $0.00 (an unknown total never asks). */
