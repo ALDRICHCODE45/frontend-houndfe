@@ -149,7 +149,7 @@ function clearFilters() {
               aria-label="Código escaneado"
               autocomplete="off"
               class="w-full"
-              :disabled="rows.length === 0 || undoing"
+              :disabled="isLoading || rows.length === 0 || undoing"
               @keydown.enter="handleScanEnter"
             />
           </div>

@@ -85,7 +85,14 @@ export function useBarcodeQueue(filters: { search: Ref<string>; categoryId: Ref<
   watch(
     () => query.data.value,
     (page) => {
-      if (!page) return
+      // A filter change to a page not cached yet has no data (no placeholderData): drop the old
+      // filter's rows, highlight and count so a scan can never land on a hidden old row (R5-001).
+      if (!page) {
+        rows.value = []
+        remaining.value = 0
+        highlightKey.value = null
+        return
+      }
       const fresh = page.items.filter((item) => !assignedKeys.has(barcodeLineKey(item)))
       rows.value = fresh
       // A stale page still counts the lines it lists that already have a code.
@@ -178,7 +185,7 @@ export function useBarcodeQueue(filters: { search: Ref<string>; categoryId: Ref<
   function submitScan(raw: string): ScanResult {
     const code = raw.trim()
     const line = highlighted.value
-    if (!code || !line) return 'none'
+    if (!code || !line || query.isLoading.value) return 'none'
     const key = barcodeLineKey(line)
     if (undoing.value || pending.value.has(key) || assignedKeys.has(key)) {
       errorMessage.value = BUSY_NOTICE

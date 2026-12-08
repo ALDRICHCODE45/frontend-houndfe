@@ -365,6 +365,40 @@ describe('ProductBarcodeQueueView — async reliability (barcode-assignment T3 r
     await flushPromises()
   })
 
+  it('R5-001 — a filter change to an uncached list hides the old rows and refuses scans until its page arrives', async () => {
+    const c1Page = deferred<BarcodeQueuePage>()
+    queue.mockImplementation((params) =>
+      params.categoryId === 'c1' ? c1Page.promise : Promise.resolve(page([A, B], 2)),
+    )
+    assign.mockResolvedValue({})
+    const wrapper = await mountView()
+    expect(wrapper.text()).toContain('Faltan 2 sin código')
+
+    // No flush: the c1 page is still on its way.
+    await wrapper.get('select[aria-label="Categoría"]').setValue('c1')
+    expect(rows(wrapper)).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('Faltan 2 sin código')
+    expect(capture(wrapper).attributes('disabled')).toBeDefined()
+
+    await scanNow(wrapper, 'CODE-OLD')
+    expect(assign).not.toHaveBeenCalled()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('guardado')
+
+    c1Page.resolve(page([C, D], 7))
+    await flushPromises()
+    expect(rows(wrapper)).toHaveLength(2)
+    expect(highlighted(wrapper)[0]!.text()).toContain('Correa')
+    expect(wrapper.text()).toContain('Faltan 7 sin código')
+    expect(capture(wrapper).attributes('disabled')).toBeUndefined()
+
+    await scanNow(wrapper, 'CODE-C')
+    await flushPromises()
+    expect(assign).toHaveBeenCalledTimes(1)
+    expect(assign).toHaveBeenCalledWith({ productId: 'pc', variantId: null }, 'CODE-C')
+    expect(wrapper.text()).toContain('Faltan 6 sin código')
+  })
+
   it('Bug B — one row left: a second scan while it saves is ignored with a notice, never a second code', async () => {
     queue.mockResolvedValue(page([A], 1))
     const inFlight = deferred()
