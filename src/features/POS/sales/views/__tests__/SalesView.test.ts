@@ -3655,7 +3655,9 @@ describe('SalesView zero-price lines (handoff 67)', () => {
       setDraft([unpricedLine], 0)
       recordCharges({ fail: fail(422, { error: 'LINE_PRICE_MISSING', items: [{ itemId: 'item-z', productName: 'Arnés Acolchado para Paseo', variantName: 'Mediano' }] }) })
       const wrapper = mountView()
-      await charge(wrapper)
+      // S5: a known $0.00 total skips the payment sheet; «Cobrar» sends the one $0.00 tender itself.
+      await wrapper.get('[data-testid="charge-click"]').trigger('click')
+      await flushPromises()
 
       expect(chargeDraft).toHaveBeenCalledTimes(1)
       expect(sentBodies[0]).toEqual({ method: 'cash', amountCents: 0 })

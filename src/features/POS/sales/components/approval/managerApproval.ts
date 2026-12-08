@@ -177,9 +177,13 @@ export const APPROVAL_GENERIC_ERROR = 'No se pudo aplicar el cambio. Revisa tu c
  * approver. It never carries the original request (risk item 2).
  */
 export class ApprovalDialogError extends Error {
-  constructor(message: string) {
+  /** Optional way out shown under the message; running it closes the dialog. */
+  readonly action?: { label: string; run: () => void }
+
+  constructor(message: string, action?: { label: string; run: () => void }) {
     super(message)
     this.name = 'ApprovalDialogError'
+    this.action = action
   }
 }
 

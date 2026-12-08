@@ -18,7 +18,7 @@
  * axios error's serialized request dropped once the request ends. Never logged, emitted, stored,
  * put in a URL, a query key or a toast.
  */
-import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from 'vue'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { loadApprovers } from '../../api/approval.api'
 import type { ApprovalRequiredDetails, ApproverOption, ApproversSource } from '../../interfaces/approval.types'
@@ -70,6 +70,8 @@ const selectedId = ref('')
 const pin = ref('')
 const reason = ref('')
 const errorText = ref<string | null>(null)
+/** A caller-provided way out of the error (ApprovalDialogError.action); cleared with the error. */
+const errorAction = shallowRef<{ label: string; run: () => void } | null>(null)
 const submitting = ref(false)
 
 const summary = computed(() => (props.details ? describeApprovalRequest(props.details) : null))
@@ -182,6 +184,7 @@ async function submit() {
   if (!canSubmit.value || !selected.value) return
   submitting.value = true
   errorText.value = null
+  errorAction.value = null
   const approver = selected.value
   const approval = { approverUserId: approver.id, pin: pin.value }
   const body =
@@ -198,6 +201,7 @@ async function submit() {
     scrubApprovalRequest(body, error)
     if (error instanceof ApprovalDialogError) {
       errorText.value = error.message
+      errorAction.value = error.action ?? null
       await nextTick()
       document.getElementById(pinId)?.focus()
       return
@@ -225,6 +229,14 @@ function close() {
   emit('update:open', false)
 }
 
+function runErrorAction() {
+  const action = errorAction.value
+  if (!action || submitting.value) return
+  errorAction.value = null
+  action.run()
+  close()
+}
+
 function onOpenChange(value: boolean) {
   if (!value) close()
 }
@@ -236,6 +248,7 @@ watch(
     if (!isOpen) return
     reason.value = props.initialReason ?? ''
     errorText.value = null
+    errorAction.value = null
     submitting.value = false
     selectedId.value = ''
     void fetchApprovers()
@@ -396,6 +409,17 @@ onBeforeUnmount(clearPin)
         </UFormField>
 
         <UAlert v-if="errorText" color="error" variant="soft" :description="errorText" data-testid="approval-error" role="alert" />
+        <UButton
+          v-if="errorText && errorAction"
+          type="button"
+          color="neutral"
+          variant="outline"
+          data-testid="approval-error-action"
+          :label="errorAction.label"
+          :disabled="submitting"
+          class="w-full justify-center whitespace-normal"
+          @click="runErrorAction"
+        />
       </div>
     </template>
 

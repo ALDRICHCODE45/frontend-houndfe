@@ -93,7 +93,7 @@ export function unpricedNotApplicableMessage(
 export function ambiguousApprovalMessage(code: string): string {
   switch (code) {
     case 'APPROVAL_PIN_LOCKED':
-      return 'El PIN de una de las personas que autorizaron está bloqueado por intentos fallidos. Revisa quién autorizó e intenta de nuevo.'
+      return 'El PIN de una de las personas que autorizaron está bloqueado por intentos fallidos. Intenta más tarde o pide la autorización a otra persona.'
     case 'APPROVAL_PIN_NOT_SET':
       return 'Una de las personas que autorizaron todavía no tiene PIN. Revisa quién autorizó e intenta de nuevo.'
     case 'APPROVAL_NOT_ALLOWED':
@@ -101,6 +101,14 @@ export function ambiguousApprovalMessage(code: string): string {
     default:
       return 'Uno de los PIN no es correcto. Revísalo e intenta de nuevo.'
   }
+}
+
+/** The dialog action that drops the held line approvals when the failing PIN cannot be named. */
+export const ASK_LINE_APPROVALS_AGAIN = 'Pedir de nuevo las autorizaciones de los productos sin precio'
+
+/** Same approver + PIN on the total and the lines: the PIN error proves the held line PIN wrong. */
+export function sharedPinDroppedMessage(baseMessage: string): string {
+  return `${baseMessage} Quitamos la autorización de los productos sin precio porque usaba el mismo PIN; pídela de nuevo y vuelve a cobrar.`
 }
 
 /** Blank every line PIN of a sent charge body and drop the serialized request of an axios error. */

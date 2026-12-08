@@ -95,6 +95,11 @@ export function useUnpricedLineApprovals(drafts: Readonly<Ref<Sale[]>>) {
     drop(saleId, [itemId])
   }
 
+  /** Every approval held for the sale goes (asked again from the cart); reported lines stay flagged. */
+  function withdrawAll(saleId: string) {
+    drop(saleId, heldItemIds(saleId))
+  }
+
   /** The sale was charged or discarded: nothing of it is kept. */
   function forgetSale(saleId: string) {
     drop(saleId, heldItemIds(saleId))
@@ -215,5 +220,5 @@ export function useUnpricedLineApprovals(drafts: Readonly<Ref<Sale[]>>) {
     secrets.clear()
   })
 
-  return { hold, withdraw, forgetSale, lineState, hasUnapproved, withLineApprovals, handleChargeError }
+  return { hold, withdraw, withdrawAll, forgetSale, lineState, hasUnapproved, withLineApprovals, handleChargeError }
 }

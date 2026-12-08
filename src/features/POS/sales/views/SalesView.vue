@@ -35,6 +35,7 @@ import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import ManagerApprovalDialog from '../components/approval/ManagerApprovalDialog.vue'
 import {
   ApprovalDialogError,
+  approvalErrorMessage,
   isApprovalFlowError,
   readApprovalError,
   readApprovalRequired,
@@ -44,7 +45,12 @@ import { SALE_LINE_ZERO_PRICE_KEY } from '../components/zeroPrice/saleLineZeroPr
 import { useUnpricedLineApprovals } from '../composables/useUnpricedLineApprovals'
 import { useSaleLineGiftPermission } from '../composables/useSaleLineGiftPermission'
 import { saleLineLabel } from '../utils/zeroPrice.utils'
-import { ambiguousApprovalMessage, scrubUnpricedLineApprovals } from '../utils/zeroPriceChargeErrors.utils'
+import {
+  ASK_LINE_APPROVALS_AGAIN,
+  ambiguousApprovalMessage,
+  scrubUnpricedLineApprovals,
+  sharedPinDroppedMessage,
+} from '../utils/zeroPriceChargeErrors.utils'
 import {
   giftNotApplicableMessage,
   giftQuantityLockedMessage,
@@ -279,7 +285,7 @@ function handleCartAfterLeave() {
   }
   if (!pendingCartCharge.value) return
   pendingCartCharge.value = false
-  paymentModalOpen.value = true
+  startCounterCharge()
 }
 
 // ── T2 (quotation-sale-conversion, S1 + S3): sale draft → quotation ────────
@@ -1041,10 +1047,27 @@ async function sendZeroTotalApproval(body: object): Promise<unknown> {
     return response
   } catch (error) {
     failure = error
-    // Every approval error stays in the dialog (retry without closing); held line approvals are kept.
     if (isApprovalFlowError(error)) {
-      const ambiguous = ambiguousLineApprovalError(sent, error)
-      if (ambiguous) throw new ApprovalDialogError(ambiguous)
+      const verdict = lineApprovalVerdict(sent, error)
+      // Same approver + PIN everywhere: the held line PIN is known wrong. It is dropped (never re-sent,
+      // so no attempts are burnt on retries) and the cashier asks for it again from the cart.
+      if (verdict.kind === 'shared') {
+        unpricedLineApprovals.withdrawAll(pending.saleId)
+        onZeroTotalApprovalOpen(false)
+        paymentModalOpen.value = false
+        freshKeySignal.value += 1
+        toast.add({ title: 'Autorización no válida', description: verdict.message, color: 'warning' })
+        return null
+      }
+      // The failing PIN cannot be named: neutral message, nothing dropped, and a way out that drops
+      // the held line approvals (asked again from the cart) instead of re-sending them blindly.
+      if (verdict.kind === 'ambiguous') {
+        throw new ApprovalDialogError(verdict.message, {
+          label: ASK_LINE_APPROVALS_AGAIN,
+          run: () => unpricedLineApprovals.withdrawAll(pending.saleId),
+        })
+      }
+      // Every other approval error stays in the dialog (retry without closing).
       throw error
     }
     onZeroTotalApprovalOpen(false)
@@ -1058,21 +1081,30 @@ async function sendZeroTotalApproval(body: object): Promise<unknown> {
 }
 
 /**
- * Handoff 67 approval errors name no owner. With line approvals from other credentials than the
- * total's, the failing PIN is unknown: a neutral inline message, no approver named or marked, and the
- * held line approvals kept (they are dropped only when an error explicitly targets them). With the
- * same approver and PIN everywhere the usual message applies (null).
+ * Handoff 67 approval errors name no owner (no approverUserId / itemId). In a $0.00 charge that also
+ * carries held line approvals:
+ * - `shared`: every line uses the total's approver + PIN, so the one credential checked is wrong for
+ *   all of them;
+ * - `ambiguous`: other credentials are involved, the failing PIN is unknown;
+ * - `none`: no line approval involved, or a code that is not about a PIN (the dialog explains it).
+ * Must be called before the PINs are blanked.
  */
-function ambiguousLineApprovalError(sent: ChargeSalePayload & { approval?: ManagerApproval }, error: unknown): string | null {
+type LineApprovalVerdict = { kind: 'none' } | { kind: 'shared' | 'ambiguous'; message: string }
+
+function lineApprovalVerdict(
+  sent: ChargeSalePayload & { approval?: ManagerApproval },
+  error: unknown,
+): LineApprovalVerdict {
   const parsed = readApprovalError(error)
   const lines = sent.unpricedLineApprovals ?? []
-  if (!parsed || lines.length === 0) return null
-  if (parsed.code === 'APPROVAL_REQUIRED' || parsed.code === 'APPROVAL_REASON_REQUIRED') return null
+  if (!parsed || lines.length === 0) return { kind: 'none' }
+  if (parsed.code === 'APPROVAL_REQUIRED' || parsed.code === 'APPROVAL_REASON_REQUIRED') return { kind: 'none' }
   const total = sent.approval
-  const sameCredentials = lines.every(
+  const shared = lines.every(
     (entry) => entry.approval.approverUserId === total?.approverUserId && entry.approval.pin === total?.pin,
   )
-  return sameCredentials ? null : ambiguousApprovalMessage(parsed.code)
+  if (!shared) return { kind: 'ambiguous', message: ambiguousApprovalMessage(parsed.code) }
+  return { kind: 'shared', message: sharedPinDroppedMessage(approvalErrorMessage(parsed)) }
 }
 
 /** The total the sheet charges is known to be exactly $0.00 (an unknown total never asks). */
@@ -1357,6 +1389,22 @@ async function handlePrintTicket(saleId: string) {
   }
 }
 
+// S5 (handoff 52 §2 / 67, live check of 1142cdc6): a counter sale whose total is known to be $0.00 has
+// nothing to collect. «Cobrar» goes straight to the $0.00 manager approval (PIN + reason) with one
+// $0.00 tender — the body the backend checks — instead of a method picker stacked under the dialog,
+// where the live sheet closed before the approval could open. With a line still without approval the
+// charge goes out as is and the server answers LINE_PRICE_MISSING first (handleChargeDraft).
+const ZERO_TOTAL_CHARGE: ChargeSalePayload = { method: 'cash', amountCents: 0 }
+
+function startCounterCharge() {
+  const draft = activeDraft.value
+  if (draft && !orderModeActive.value && isKnownZeroTotal(draft.id)) {
+    void handleChargeDraft(draft.id, { ...ZERO_TOTAL_CHARGE }, newIdempotencyKey())
+    return
+  }
+  paymentModalOpen.value = true
+}
+
 function openPaymentModal() {
   if (!activeDraft.value || activeDraft.value.items.length === 0) return
   // An order is charged from its summary («Cobrar pedido»), never through the counter entry points.
@@ -1368,7 +1416,7 @@ function openPaymentModal() {
     return
   }
   pendingCartCharge.value = false
-  paymentModalOpen.value = true
+  startCounterCharge()
 }
 
 function handleF8(event: KeyboardEvent) {

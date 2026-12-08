@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SaleItem } from '../../interfaces/sale.types'
 import {
+  ambiguousApprovalMessage,
   linePriceMissingMessage,
   readLinePriceMissing,
   readUnpricedApprovalNotApplicable,
@@ -85,6 +86,15 @@ describe('UNPRICED_LINE_APPROVAL_NOT_APPLICABLE', () => {
     ).toBe(
       '«Arnés · Mediano» ya tiene precio; quitamos su autorización. Un producto autorizado ya no está en la venta; quitamos su autorización. Revisa la venta y cobra de nuevo.',
     )
+  })
+})
+
+describe('ambiguousApprovalMessage', () => {
+  it('a locked PIN of an unknown approver says what to do', () => {
+    expect(ambiguousApprovalMessage('APPROVAL_PIN_LOCKED')).toBe(
+      'El PIN de una de las personas que autorizaron está bloqueado por intentos fallidos. Intenta más tarde o pide la autorización a otra persona.',
+    )
+    expect(ambiguousApprovalMessage('APPROVAL_PIN_INVALID')).toBe('Uno de los PIN no es correcto. Revísalo e intenta de nuevo.')
   })
 })
 

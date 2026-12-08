@@ -217,6 +217,8 @@ function mutationCacheText(): string {
 }
 
 function expectNoPin(text: string) {
+  // The cache must really hold the mutations being checked (an empty cache proves nothing).
+  expect(queryClient.getMutationCache().getAll().length).toBeGreaterThan(0)
   expect(text).not.toContain(PIN_LINE)
   expect(text).not.toContain(PIN_TOTAL)
 }
@@ -282,7 +284,8 @@ describe('«Regalar» — no PIN survives (verify D1, review R1-002)', () => {
 
     const stored = queryClient.getMutationCache().getAll().map((m) => m.state.variables as { payload?: { approval?: { pin: string } } })
     const gift = stored.find((v) => v?.payload?.approval)
-    expect(gift?.payload?.approval?.pin ?? '').toBe('')
+    expect(gift).toBeDefined()
+    expect(gift!.payload!.approval!.pin).toBe('')
     expectNoPin(mutationCacheText())
   })
 })
@@ -343,7 +346,7 @@ describe('$0.00 total + held line approvals (verify D2/D4, review R1-001, R3-001
     expect(sent!.unpricedLineApprovals).toHaveLength(1)
   })
 
-  it('a PIN error when the same approver and PIN cover everything keeps the usual inline message', async () => {
+  it('a PIN error when the same approver and PIN cover everything drops the held line approvals and says so', async () => {
     vi.mocked(http.post).mockImplementation(async (_url: string, body: unknown) => {
       throw axiosFailure(422, { error: 'APPROVAL_PIN_INVALID', remainingAttempts: 2 }, body)
     })
@@ -351,12 +354,38 @@ describe('$0.00 total + held line approvals (verify D2/D4, review R1-001, R3-001
     await holdLineApproval(wrapper, 'mgr-1', PIN_LINE)
     await chargeWithTotalApproval(wrapper, 'mgr-1', PIN_LINE)
 
-    expect(dialogOpen(wrapper)).toBe(true)
-    expect(wrapper.get('[data-testid="approval-error"]').text()).toBe(
-      'PIN incorrecto. Quedan 2 intentos antes de que se bloquee 15 minutos.',
+    // The held line PIN is known wrong: it is never re-sent (no attempts burnt on retries).
+    expect(states(wrapper)).toContain('item-z:unpriced')
+    expect(states(wrapper)).not.toContain('unpriced-held')
+    expect(dialogOpen(wrapper)).toBe(false)
+    expect(addToast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Autorización no válida',
+        description:
+          'PIN incorrecto. Quedan 2 intentos antes de que se bloquee 15 minutos. Quitamos la autorización de los productos sin precio porque usaba el mismo PIN; pídela de nuevo y vuelve a cobrar.',
+      }),
     )
-    expect(addToast).not.toHaveBeenCalled()
+    expect(http.post).toHaveBeenCalledTimes(1)
     expectNoPin(mutationCacheText())
+  })
+
+  it('in the ambiguous case the dialog offers to ask the line approvals again, which drops them and closes', async () => {
+    vi.mocked(http.post).mockImplementation(async (_url: string, body: unknown) => {
+      throw axiosFailure(422, { error: 'APPROVAL_PIN_INVALID', remainingAttempts: 4 }, body)
+    })
+    const wrapper = await mountView([unpriced], 0)
+    await holdLineApproval(wrapper, 'mgr-1', PIN_LINE)
+    await chargeWithTotalApproval(wrapper, 'mgr-2', PIN_TOTAL)
+
+    const action = wrapper.get('[data-testid="approval-error-action"]')
+    expect(action.text()).toBe('Pedir de nuevo las autorizaciones de los productos sin precio')
+    await action.trigger('click')
+    await flushPromises()
+
+    expect(dialogOpen(wrapper)).toBe(false)
+    expect(states(wrapper)).toContain('item-z:unpriced')
+    expect(states(wrapper)).not.toContain('unpriced-held')
+    expect(http.post).toHaveBeenCalledTimes(1)
   })
 
   it('a non-line approval code stays in the dialog instead of closing it', async () => {
