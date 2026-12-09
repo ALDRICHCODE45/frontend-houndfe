@@ -8,6 +8,7 @@
  */
 import { ref } from 'vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
+import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActionsMenu.vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import type {
   BulkDisplayUnit,
@@ -17,6 +18,15 @@ import type {
 } from '../interfaces/bulk.types'
 import { useProductPresentations } from '../composables/useProductPresentations'
 import ProductPresentationFormModal from './ProductPresentationFormModal.vue'
+
+// useToast is auto-imported by the @nuxt/ui/vite plugin.
+declare const useToast: () => {
+  add: (options: {
+    title: string
+    color?: 'neutral' | 'success' | 'error'
+    actions?: { label: string; onClick: () => void }[]
+  }) => void
+}
 
 const props = defineProps<{
   productId: string
@@ -55,6 +65,27 @@ function submit(body: CreatePresentationBody | UpdatePresentationBody) {
   return create(body as CreatePresentationBody)
 }
 
+const ROW_ACTIONS: RowAction[] = [
+  { key: 'edit', label: 'Editar…', icon: 'i-lucide-pencil' },
+  { key: 'archive', label: 'Archivar', icon: 'i-lucide-archive' },
+]
+
+// Audit B9: archiving can be undone from its toast (restoring is also one click on the row).
+const toast = useToast()
+async function archive(presentation: ProductPresentation) {
+  await setArchived(presentation.id, true)
+  toast.add({
+    title: `«${presentation.name}» archivado`,
+    color: 'neutral',
+    actions: [{ label: 'Deshacer', onClick: () => void setArchived(presentation.id, false) }],
+  })
+}
+
+function onRowAction(key: string, presentation: ProductPresentation) {
+  if (key === 'edit') openEdit(presentation)
+  else if (key === 'archive') void archive(presentation)
+}
+
 function variantName(id: string | null): string | null {
   return id ? (props.variants.find((v) => v.id === id)?.name ?? null) : null
 }
@@ -64,7 +95,7 @@ function variantName(id: string | null): string | null {
   <section class="flex flex-col gap-3" aria-labelledby="product-presentations-title" data-testid="product-presentations">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
-        <h3 id="product-presentations-title" class="m-0 text-sm font-semibold text-highlighted">Presentaciones</h3>
+        <h3 id="product-presentations-title" class="m-0 text-sm font-semibold text-highlighted">Paquetes</h3>
         <p class="m-0 text-[13px] text-muted">Paquetes armados que se venden por pieza: «Bolsa 400 g», «Costal 1 kg».</p>
       </div>
       <UButton
@@ -74,84 +105,69 @@ function variantName(id: string | null): string | null {
         color="neutral"
         variant="outline"
         icon="i-lucide-plus"
-        label="Armar presentación"
-        class="min-h-11 justify-center sm:min-h-0"
+        label="Armar paquete"
+        class="min-h-11 justify-center"
         @click="openCreate"
       />
     </div>
 
-    <p v-if="isLoading && presentations.length === 0" class="m-0 text-sm text-muted">Cargando presentaciones…</p>
+    <p v-if="isLoading && presentations.length === 0" class="m-0 text-sm text-muted">Cargando paquetes…</p>
     <div v-else-if="loadError" role="alert" class="flex items-center gap-2 text-sm">
-      <span class="text-[var(--hf-danger)]">No se pudieron cargar las presentaciones.</span>
-      <UButton type="button" size="xs" color="neutral" variant="ghost" label="Reintentar" @click="load" />
+      <span class="text-[var(--hf-danger)]">No se pudieron cargar los paquetes.</span>
+      <UButton type="button" color="neutral" variant="ghost" label="Reintentar" class="min-h-11" @click="load" />
     </div>
     <p v-else-if="presentations.length === 0" class="m-0 text-sm text-muted" data-testid="presentations-empty">
-      Aún no hay presentaciones. Sin ellas, el producto se vende por peso o por monto.
+      Aún no hay paquetes. Sin ellos, el producto se vende por peso o por monto.
     </p>
 
+    <!-- Audit A6: the name owns a full-width line; quantity, codes, price and the state go beneath, and
+         Editar / Archivar live in one 44px ⋮ menu, so a 390px row never cuts the name. Audit M13: an
+         archived row keeps full ink; the «Archivado» badge says it. -->
     <ul v-else class="m-0 flex list-none flex-col divide-y divide-[var(--hf-border)] rounded-xl border border-[var(--hf-border)] p-0">
       <li
         v-for="presentation in presentations"
         :key="presentation.id"
         data-testid="presentation-row"
-        class="flex flex-wrap items-center gap-3 px-3 py-2"
-        :class="{ 'opacity-70': presentation.archivedAt }"
+        class="flex items-start gap-2 py-2 pl-3 pr-1"
       >
-        <div class="grid min-w-0 flex-1">
-          <span class="truncate text-sm font-medium text-highlighted">
+        <div class="grid min-w-0 flex-1 gap-0.5">
+          <span data-testid="presentation-name-line" class="w-full break-words text-sm font-medium text-highlighted">
             {{ presentation.name }}
             <template v-if="variantName(presentation.variantId)"> · {{ variantName(presentation.variantId) }}</template>
           </span>
-          <span class="truncate text-[13px] text-muted">
+          <span class="break-words text-[13px] text-muted">
             <span class="hf-figure">{{ presentation.baseQuantityDisplay }} {{ presentation.displayUnit ?? displayUnit }}</span>
             <template v-if="presentation.sku"> · SKU {{ presentation.sku }}</template>
             <template v-if="presentation.barcode"> · {{ presentation.barcode }}</template>
           </span>
+          <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+            <span class="hf-figure font-semibold text-highlighted">{{ formatCentsMXN(presentation.priceCents) }}</span>
+            <span class="text-muted">{{ presentation.priceSource === 'FIXED' ? 'Precio fijo' : 'Calculado' }}</span>
+            <StatusBadge v-if="presentation.archivedAt" tone="neutral" label="Archivado" />
+          </span>
         </div>
-        <span class="grid text-right">
-          <span class="hf-figure text-sm font-semibold text-highlighted">{{ formatCentsMXN(presentation.priceCents) }}</span>
-          <span class="text-xs text-muted">{{ presentation.priceSource === 'FIXED' ? 'Precio fijo' : 'Calculado' }}</span>
-        </span>
-        <StatusBadge v-if="presentation.archivedAt" tone="neutral" label="Archivada" />
-        <div v-if="canUpdate" class="flex gap-1">
-          <template v-if="!presentation.archivedAt">
-            <UButton
-              type="button"
-              data-testid="presentation-edit"
-              size="sm"
-              color="neutral"
-              variant="ghost"
-              icon="i-lucide-pencil"
-              :aria-label="`Editar ${presentation.name}`"
-              @click="openEdit(presentation)"
-            />
-            <UButton
-              type="button"
-              data-testid="presentation-archive"
-              size="sm"
-              color="neutral"
-              variant="ghost"
-              icon="i-lucide-archive"
-              label="Archivar"
-              :loading="pendingId === presentation.id"
-              :aria-label="`Archivar ${presentation.name}`"
-              @click="setArchived(presentation.id, true)"
-            />
-          </template>
+        <template v-if="canUpdate">
           <UButton
-            v-else
+            v-if="presentation.archivedAt"
             type="button"
             data-testid="presentation-restore"
-            size="sm"
             color="neutral"
             variant="ghost"
             icon="i-lucide-archive-restore"
             label="Restaurar"
+            class="min-h-11 shrink-0"
             :loading="pendingId === presentation.id"
             :aria-label="`Restaurar ${presentation.name}`"
             @click="setArchived(presentation.id, false)"
           />
-        </div>
+          <RowActionsMenu
+            v-else
+            :actions="ROW_ACTIONS"
+            :row-label="presentation.name"
+            @select="onRowAction($event, presentation)"
+          />
+        </template>
+        <RowActionsMenu v-else :actions="[]" :row-label="presentation.name" />
       </li>
     </ul>
 

@@ -1,6 +1,8 @@
 import type { Product } from '../interfaces/product.types'
+import { quantityText } from './bulk'
 
-type DeletableProduct = Pick<Product, 'name' | 'type' | 'useStock' | 'quantity' | 'hasVariants' | 'variantStockTotal'>
+type DeletableProduct = Pick<Product, 'name' | 'type' | 'useStock' | 'quantity' | 'hasVariants' | 'variantStockTotal'> &
+  Partial<Pick<Product, 'displayUnit' | 'quantityScale' | 'quantityDisplay' | 'variantStockTotalDisplay'>>
 
 const units = (count: number) => `${count} ${count === 1 ? 'unidad' : 'unidades'}`
 
@@ -9,10 +11,15 @@ export function productDeleteConfirmation(product: DeletableProduct): { title: s
   const stock = product.type === 'SERVICE' || !product.useStock
     ? 0
     : Math.max(product.quantity ?? 0, product.hasVariants ? product.variantStockTotal ?? 0 : 0)
+  // Live bulk audit A5: a bulk product's stock reads kg («5.250 kg»), never its gram integer.
+  const display = stock === product.quantity ? product.quantityDisplay : product.variantStockTotalDisplay
+  const amount = product.displayUnit
+    ? quantityText({ value: stock, display, scale: product.quantityScale ?? 1000, unit: product.displayUnit })
+    : units(stock)
   return {
     title: `¿Eliminar ${product.name}?`,
     description: stock > 0
-      ? `Tiene ${units(stock)} en existencia. Se pierden junto con sus movimientos de inventario, precios y fotos. No se puede deshacer.`
+      ? `Tiene ${amount} en existencia. Se pierden junto con sus movimientos de inventario, precios y fotos. No se puede deshacer.`
       : 'Se eliminan también sus precios y fotos. No se puede deshacer.',
   }
 }

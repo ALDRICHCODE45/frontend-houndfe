@@ -30,6 +30,20 @@ export function bulkUnitOf(unit: string | null | undefined): BulkDisplayUnit | n
   return null
 }
 
+/**
+ * Live bulk audit B6 / M11: how the product form names its unit next to cost, price and stock
+ * («$ por kg», «Existencias · Kilogramos»). Units without a measure keep «por Unidad» / «Unidades».
+ */
+const UNIT_WORDS: Record<string, { per: string; plural: string }> = {
+  KILOGRAMO: { per: 'por kg', plural: 'Kilogramos' },
+  LITRO: { per: 'por l', plural: 'Litros' },
+  GRAMO: { per: 'por g', plural: 'Gramos' },
+  MILILITRO: { per: 'por ml', plural: 'Mililitros' },
+}
+export function productUnitWords(unit: string | null | undefined): { per: string; plural: string } {
+  return UNIT_WORDS[unit ?? ''] ?? { per: 'por Unidad', plural: 'Unidades' }
+}
+
 // ── Readings ─────────────────────────────────────────────────────────────────
 
 export interface QuantityReading {
@@ -133,6 +147,8 @@ export interface ConversionPreviewInput {
 export interface ConversionPreview {
   headline: string
   notes: string[]
+  /** Audit M12: what blocks the primary, shown apart (issue checklist); empty when it can go. */
+  issues: string[]
   /** False when the preview already knows the server will refuse (a fraction going back). */
   canConvert: boolean
 }
@@ -151,35 +167,38 @@ export function conversionPreview(input: ConversionPreviewInput): ConversionPrev
         `Los precios no cambian: ahora significan «por 1 ${unit}».`,
         'Las ventas en borrador, cotizaciones abiertas y pedidos pendientes con este producto impiden el cambio.',
       ],
+      issues: [],
       canConvert: true,
     }
   }
 
   const display = input.quantityDisplay
   const whole = /^\d+\.000$/.test(display) ? display.slice(0, -4) : /^\d+$/.test(display) ? display : null
+  // Audit B4: only the product's own unit; audit M12: the server may still find open documents.
   const notes = [
     'El mínimo, los lotes, las variantes y los escalonados también regresan a unidades.',
-    'Solo se puede si todo es un número entero de kg o l.',
+    `Solo se puede si todo es un número entero de ${unit}.`,
+    'Puede haber documentos abiertos con este producto (ventas, cotizaciones, pedidos): se revisa al confirmar.',
   ]
+  const issues: string[] = []
   const presentations = input.activePresentations ?? 0
   if (presentations > 0) {
-    notes.unshift(
+    issues.push(
       presentations === 1
-        ? 'Archiva la presentación activa antes de regresar a unidades.'
-        : `Archiva las ${presentations} presentaciones activas antes de regresar a unidades.`,
+        ? 'Archiva el paquete activo antes de regresar a unidades.'
+        : `Archiva los ${presentations} paquetes activos antes de regresar a unidades.`,
     )
   }
-  if (input.useStock && whole === null) {
-    return {
-      headline: `${display} ${unit} no es un número entero de ${unit}: ajusta el inventario antes de regresar a unidades.`,
-      notes,
-      canConvert: false,
-    }
+  const fraction = input.useStock && whole === null
+  if (fraction) {
+    issues.push(`${display} ${unit} no es un número entero de ${unit}: ajusta el inventario antes de regresar a unidades.`)
   }
-  const headline = input.useStock
-    ? `${display} ${unit} pasan a ${whole} ${whole === '1' ? 'unidad' : 'unidades'}; el precio queda por unidad.`
-    : 'El precio queda por unidad y se vende en piezas enteras.'
-  return { headline, notes, canConvert: presentations === 0 }
+  const headline = fraction
+    ? `Para regresar a unidades, todo debe ser un número entero de ${unit}.`
+    : input.useStock
+      ? `${display} ${unit} pasan a ${whole} ${whole === '1' ? 'unidad' : 'unidades'}; el precio queda por unidad.`
+      : 'El precio queda por unidad y se vende en piezas enteras.'
+  return { headline, notes, issues, canConvert: issues.length === 0 }
 }
 
 // ── Errors ────────────────────────────────────────────────────────────────────
@@ -236,7 +255,7 @@ const BLOCKER_TEXT: Record<string, (count: number) => { title: string; action: s
     action: 'Recibe o cierra las líneas pendientes.',
   }),
   ACTIVE_PRESENTATIONS: (n) => ({
-    title: `${plural(n, 'presentación activa', 'presentaciones activas')}`,
+    title: `${plural(n, 'paquete activo', 'paquetes activos')}`,
     action: n === 1 ? 'Archívala antes de regresar a unidades.' : 'Archívalas antes de regresar a unidades.',
   }),
 }
@@ -318,16 +337,16 @@ export function readBulkConversionError(
 }
 
 const PRESENTATION_MESSAGES: Record<string, string> = {
-  PRODUCT_NOT_BULK: 'Solo un producto a granel puede tener presentaciones.',
+  PRODUCT_NOT_BULK: 'Solo un producto a granel puede tener paquetes.',
   PRODUCT_NOT_FOUND: 'Este producto ya no existe en la sucursal.',
-  PRESENTATION_NOT_FOUND: 'Esa presentación ya no existe.',
+  PRESENTATION_NOT_FOUND: 'Ese paquete ya no existe.',
   VARIANT_NOT_FOUND: 'Esa variante ya no existe.',
-  PRESENTATION_VARIANT_REQUIRED: 'Elige la variante de la que se descuenta esta presentación.',
-  PRESENTATION_VARIANT_NOT_ALLOWED: 'Este producto no tiene variantes: la presentación es del producto.',
+  PRESENTATION_VARIANT_REQUIRED: 'Elige la variante de la que se descuenta este paquete.',
+  PRESENTATION_VARIANT_NOT_ALLOWED: 'Este producto no tiene variantes: el paquete es del producto.',
   PRESENTATION_QUANTITY_REQUIRED: 'Escribe la cantidad en kg, mayor que 0 y con hasta 3 decimales.',
   PRESENTATION_QUANTITY_AMBIGUOUS: 'Escribe la cantidad en kg, mayor que 0 y con hasta 3 decimales.',
   PRESENTATION_QUANTITY_INVALID: 'Escribe la cantidad en kg, mayor que 0 y con hasta 3 decimales.',
-  SKU_IN_USE: 'Ese SKU ya lo tiene otro producto, variante o presentación.',
+  SKU_IN_USE: 'Ese SKU ya lo tiene otro producto, variante o paquete.',
   BARCODE_INVALID: 'El código de barras no es válido. Revisa que se haya leído bien.',
 }
 
@@ -344,10 +363,10 @@ export function presentationErrorMessage(error: unknown): string {
     const name = ownerName(body.owner)
     if (!name) return 'Ese código ya lo tiene otro producto.'
     const isPresentation = typeof (body.owner as Partial<BarcodeOwner>).presentationId === 'string'
-    return isPresentation ? `Ese código ya es de una presentación de «${name}».` : `Ese código ya es de «${name}».`
+    return isPresentation ? `Ese código ya es de un paquete de «${name}».` : `Ese código ya es de «${name}».`
   }
   if (code && PRESENTATION_MESSAGES[code]) return PRESENTATION_MESSAGES[code]
   if (status === 403) return PERMISSION_DENIED_MESSAGE
   if (status === 400) return 'Revisa los datos: nombre de 1 a 60 caracteres, cantidad con hasta 3 decimales y precio mayor que 0.'
-  return 'No se pudo guardar la presentación. Intenta de nuevo.'
+  return 'No se pudo guardar el paquete. Intenta de nuevo.'
 }

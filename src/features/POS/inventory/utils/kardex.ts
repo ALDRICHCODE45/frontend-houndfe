@@ -75,7 +75,18 @@ export interface KardexRow {
   productBalanceText: string
 }
 
-function rowOf(movement: StockMovement, kind: KardexRow['kind'], key: string, untracked?: string): KardexRow {
+/** Audit M7: a scale-1000 movement's figures carry the product unit («5.250 kg»); scale 1 stays bare. */
+function withUnit(text: string, movement: StockMovement, unit: string | null | undefined): string {
+  return unit && (movement.quantityScale ?? 1) > 1 && text !== '—' ? `${text} ${unit}` : text
+}
+
+function rowOf(
+  movement: StockMovement,
+  kind: KardexRow['kind'],
+  key: string,
+  untracked?: string,
+  unit?: string | null,
+): KardexRow {
   return {
     key, kind, typeLabel: movementTypeLabel(movement.type), createdAt: movement.createdAt,
     location: movementLocation(movement, untracked), detail: movementDetail(movement), delta: movement.delta,
@@ -86,10 +97,17 @@ function rowOf(movement: StockMovement, kind: KardexRow['kind'], key: string, un
     saleFolio: kind === 'child' ? null : movement.saleFolio ?? null,
     scale: movement.quantityScale ?? 1,
     unitConversion: movement.type === 'UNIT_CONVERSION',
-    deltaText: movement.type === 'UNIT_CONVERSION' ? '—' : kardexSigned(movement.delta, movement.quantityScale),
-    balanceText: movement.balanceAfterDisplay ?? kardexFigure(movement.balanceAfter, movement.quantityScale),
-    productBalanceText:
+    deltaText: withUnit(
+      movement.type === 'UNIT_CONVERSION' ? '—' : kardexSigned(movement.delta, movement.quantityScale),
+      movement,
+      unit,
+    ),
+    balanceText: withUnit(movement.balanceAfterDisplay ?? kardexFigure(movement.balanceAfter, movement.quantityScale), movement, unit),
+    productBalanceText: withUnit(
       movement.productBalanceAfterDisplay ?? kardexFigure(movement.productBalanceAfter, movement.quantityScale),
+      movement,
+      unit,
+    ),
   }
 }
 const sameOperation = (a: StockMovement, b: StockMovement) =>
@@ -101,6 +119,8 @@ export function buildKardexRows(
   movements: readonly StockMovement[],
   expanded: ReadonlySet<string>,
   untracked?: string,
+  /** Audit M7: the product's display unit («kg» / «l»), added to its scale-1000 movements. */
+  unit?: string | null,
 ): KardexRow[] {
   const rows: KardexRow[] = []
   for (let index = 0; index < movements.length;) {
@@ -109,15 +129,15 @@ export function buildKardexRows(
     const parts = movements.slice(index, end)
     const first = parts[0]!
     if (parts.length === 1) {
-      rows.push(rowOf(first, 'single', first.id, untracked))
+      rows.push(rowOf(first, 'single', first.id, untracked, unit))
     } else {
       const key = `group:${first.id}`
       const delta = parts.reduce((sum, part) => sum + part.delta, 0)
       rows.push({
-        ...rowOf(first, 'group', key, untracked), delta, deltaText: kardexSigned(delta, first.quantityScale),
+        ...rowOf(first, 'group', key, untracked, unit), delta, deltaText: withUnit(kardexSigned(delta, first.quantityScale), first, unit),
         balanceAfter: null, balanceText: null, location: `${parts.length} ubicaciones`, parts: parts.length,
       })
-      if (expanded.has(key)) parts.forEach(part => rows.push(rowOf(part, 'child', `child:${part.id}`, untracked)))
+      if (expanded.has(key)) parts.forEach(part => rows.push(rowOf(part, 'child', `child:${part.id}`, untracked, unit)))
     }
     index = end
   }

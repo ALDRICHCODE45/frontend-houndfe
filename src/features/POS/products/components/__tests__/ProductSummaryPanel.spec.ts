@@ -222,3 +222,19 @@ describe('ProductSummaryPanel stock reading layout', () => {
     expect(plain.get('[data-summary="stock"]').element.parentElement!.classList.contains('product-summary-stock-wide')).toBe(false)
   })
 })
+
+// Live bulk audit A2: with nothing reserved the summary of a bulk product reads kg, never grams.
+describe('ProductSummaryPanel — bulk stock without reservations', () => {
+  it('«5.000 kg», not «5000»', () => {
+    const wrapper = mount(ProductSummaryPanel, {
+      props: {
+        name: 'Croqueta', isProduct: true, sellInPos: true, includeInOnlineCatalog: true, priceCents: 10000,
+        costCents: 0, marginPercent: null, stockTotal: 5000, checklist: [], completedItems: 0,
+        stockFacts: { soldInBulk: true, quantityScale: 1000, displayUnit: 'kg' },
+      } as never,
+      global: { stubs: { UModal: true, Modal: true, UIcon: true } },
+    })
+    expect(wrapper.text()).toContain('5.000 kg')
+    expect(wrapper.text()).not.toMatch(/Stock\s*5000/)
+  })
+})

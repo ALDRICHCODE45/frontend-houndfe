@@ -39,7 +39,9 @@ import { LOOKUP_FAILED_MESSAGE, lookupPosProduct } from '../utils/posProductLook
 import {
   bulkLineErrorMessage,
   lineGrossCents,
+  lineStockUnit,
   lineUnitCount,
+  stockRefusalText,
   type BulkQuantityChoice,
   type LineQuantityBody,
 } from '../utils/bulkLine.utils'
@@ -626,13 +628,13 @@ async function hydrateItemImages(allDrafts: Sale[]) {
 
 const PRODUCT_ARCHIVED_MESSAGE = 'Este producto está archivado y ya no se puede vender.'
 
-function parseStockError(message: string): string {
-  // Parse "Available: 5, Requested: 10" → "Stock insuficiente. Disponible: 5"
-  const match = message.match(/Available:\s*(\d+)/)
-  if (match) {
-    return `Stock insuficiente. Disponible: ${match[1]}`
-  }
-  return message
+/**
+ * Parse "Available: 5, Requested: 10" → "Stock insuficiente. Disponible: 5". Live bulk audit A3: the
+ * figures of a bulk product are base units, so they read kg («Solo hay 5.000 kg disponibles; esta
+ * venta pediría 10.750 kg.»), never grams.
+ */
+function parseStockError(message: string, bulk: { scale: number; unit: 'kg' | 'l' } | null = null): string {
+  return stockRefusalText(message, bulk)
 }
 
 // Restock backorders: the add-item / PATCH response may flag the touched line. Advisory only (the line is
@@ -682,7 +684,9 @@ function addItemErrorMessage(error: unknown, displayUnit: BulkAddTarget['display
     const err = error as AxiosError<DomainApiError>
     // PRODUCTOS-08 (handoff 58): a new line for an archived product.
     if (err.response?.status === 422 && err.response.data?.error === 'PRODUCT_ARCHIVED') return PRODUCT_ARCHIVED_MESSAGE
-    if (err.response?.status === 422) return parseStockError(err.response?.data?.message ?? 'Stock insuficiente')
+    if (err.response?.status === 422) {
+      return parseStockError(err.response?.data?.message ?? 'Stock insuficiente', displayUnit ? { scale: 1000, unit: displayUnit } : null)
+    }
     return normalizeApiError(err, 'No se pudo agregar el producto').message
   }
 }
@@ -725,7 +729,11 @@ async function addProductResolvingBulk(productId: string, variantId: string | nu
 /** A scanned presentation code adds one package of it. */
 async function handleAddPresentation(productId: string, variantId: string | null, presentationId: string) {
   try {
-    notifyStockWarnings(await addBulkItem(productId, variantId, { mode: 'presentation', presentationId, packages: 1 }))
+    const sale = await addBulkItem(productId, variantId, { mode: 'presentation', presentationId, packages: 1 })
+    notifyStockWarnings(sale)
+    // Live bulk audit B2: the pack often merges into its line; say what was added.
+    const line = sale?.items.find((item) => item.presentation?.id === presentationId)
+    if (line?.presentation) toast.add({ title: `+1 ${line.presentation.name}`, color: 'success' })
   } catch (error) {
     toast.add({ title: 'Error', description: addItemErrorMessage(error), color: 'error' })
   }
@@ -761,7 +769,7 @@ async function handleUpdateQty(itemId: string, quantity: number | LineQuantityBo
       toast.add({ title: 'No se pudo cambiar la cantidad', description: bulkMessage, color: 'error' })
     } else if (err.response?.status === 422) {
       const message = err.response?.data?.message ?? 'Stock insuficiente'
-      toast.add({ title: 'Error', description: parseStockError(message), color: 'error' })
+      toast.add({ title: 'Error', description: parseStockError(message, item ? lineStockUnit(item) : null), color: 'error' })
     } else {
       const message = normalizeApiError(err, 'No se pudo actualizar la cantidad').message
       toast.add({ title: 'Error', description: message, color: 'error' })
@@ -796,7 +804,7 @@ async function submitLineQuantity(itemId: string, body: LineQuantityBody): Promi
     if (bulkMessage) throw new Error(bulkMessage)
     const err = error as AxiosError<DomainApiError>
     if (err.response?.status === 422) {
-      throw new Error(parseStockError(err.response?.data?.message ?? 'Stock insuficiente'))
+      throw new Error(parseStockError(err.response?.data?.message ?? 'Stock insuficiente', item ? lineStockUnit(item) : null))
     }
     throw new Error(normalizeApiError(err, 'No se pudo actualizar la cantidad').message)
   }
@@ -2773,14 +2781,10 @@ useGlobalSearchContext({
     <UModal
       v-model:open="closeDialogOpen"
       :title="closeDialogTitle"
-      :description="closeDialogDescription"
       :close="{ 'aria-label': 'Seguir con la venta', class: 'size-11 justify-center' }"
       :ui="{ content: ENTRY_PORTAL_CLASS }"
     >
-      <!-- The dialog keeps its accessible description; the body shows it once. -->
-      <template #description>
-        <span class="sr-only">{{ closeDialogDescription }}</span>
-      </template>
+      <!-- Live bulk audit B7: the body says it once (no second, hidden description read again). -->
       <template #body>
         <div data-testid="close-sale-dialog" class="sales-pos-close-dialog">
           <p data-testid="close-sale-description" class="text-sm text-(--hf-ink)">
@@ -2792,6 +2796,7 @@ useGlobalSearchContext({
         <div class="sales-pos-close-actions">
           <UButton
             data-testid="close-sale-keep"
+            class="min-h-11"
             color="neutral"
             variant="outline"
             icon="i-lucide-arrow-left"
@@ -2801,6 +2806,7 @@ useGlobalSearchContext({
           <UButton
             v-if="canQuoteClosingSale"
             data-testid="close-sale-quote"
+            class="min-h-11"
             color="neutral"
             variant="outline"
             icon="i-lucide-file-text"
@@ -2810,6 +2816,7 @@ useGlobalSearchContext({
           />
           <UButton
             data-testid="close-sale-discard"
+            class="min-h-11"
             color="error"
             icon="i-lucide-trash-2"
             label="Cerrar y descartar"
@@ -2844,7 +2851,7 @@ useGlobalSearchContext({
     />
 
     <!-- D9 (handoff 52 §2): charging a $0.00 total needs a manager. -->
-    <!-- bulk-selling T2: how much of a bulk product (Peso / Monto / Presentación). -->
+    <!-- bulk-selling T2: how much of a bulk product (Peso / Monto / Paquete). -->
     <BulkQuantityDialog
       v-if="bulkAddOpen"
       v-model:open="bulkAddOpen"

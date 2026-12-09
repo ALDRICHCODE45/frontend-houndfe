@@ -2,7 +2,7 @@
 import { computed, inject, ref, useId } from 'vue'
 import type { Sale } from '../interfaces/sale.types'
 import { formatCentsMXN } from '../utils/currency.utils'
-import { lineUnitCount } from '../utils/bulkLine.utils'
+import { lineCountText, lineUnitCount } from '../utils/bulkLine.utils'
 import { zeroPriceBlockMessage } from '../utils/zeroPrice.utils'
 import { SALE_LINE_ZERO_PRICE_KEY } from './zeroPrice/saleLineZeroPrice'
 import {
@@ -53,11 +53,8 @@ const items = computed(() => props.sale.items)
 
 const lineCount = computed(() => items.value.length)
 
-const countText = computed(() => {
-  const lines = lineCount.value
-  const units = totalQuantity.value
-  return `${lines} ${lines === 1 ? 'producto' : 'productos'} · ${units} ${units === 1 ? 'unidad' : 'unidades'}`
-})
+// Live bulk audit M4: weights and packs are counted apart (unit products only: the old wording).
+const countText = computed(() => lineCountText(items.value))
 
 const totalQuantity = computed(() =>
   items.value.reduce((sum, item) => sum + lineUnitCount(item), 0),

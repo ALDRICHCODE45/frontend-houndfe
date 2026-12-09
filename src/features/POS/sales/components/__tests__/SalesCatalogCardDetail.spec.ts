@@ -148,7 +148,8 @@ describe('S12 — v0 catalog card in Venta', () => {
     const wrapper = mountCard(withVariants)
 
     expect(wrapper.get('[data-testid="variant-count-badge"]').text()).toBe('2 variantes')
-    expect(wrapper.get('[data-testid="card-detail-line"]').text()).toBe('2 presentaciones')
+    // Live bulk audit M9: variants are «variantes» (bulk packs are «paquetes»).
+    expect(wrapper.get('[data-testid="card-detail-line"]').text()).toBe('2 variantes')
     expect(wrapper.get('.sales-pos-product-price').text()).toBe('Desde $130.00')
     expect(wrapper.get('[data-testid="card-stock-line"]').text()).toBe('20 disponibles')
     const add = wrapper.get('[data-testid="add-action"]')

@@ -24,7 +24,7 @@ describe('ProductDetailModal — bulk', () => {
     vi.mocked(saleApi.getProductDetail).mockResolvedValue(detail as never)
     // The detail loads when the modal opens.
     const props = reactive({ open: false, productId: 'g1', variantId: null })
-    mountWithUApp(ProductDetailModal, { attachTo: document.body, props })
+    mountWithUApp(ProductDetailModal, { attachTo: document.body, props, global: { stubs: { RouterLink: true } } })
     props.open = true
     await flushPromises()
     const text = document.body.textContent ?? ''

@@ -11,7 +11,7 @@
  */
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import type { BulkDisplayUnit } from '@/features/POS/products/interfaces/bulk.types'
-import { quantityText, readApiError } from '@/features/POS/products/utils/bulk'
+import { kgTextToBaseUnits, quantityText, readApiError, scaledQuantityText } from '@/features/POS/products/utils/bulk'
 
 /** What the cashier chose in the Peso / Monto / Presentación control. */
 export type BulkQuantityChoice =
@@ -96,16 +96,91 @@ export function lineQuantityText(line: BulkLineFields): string {
   return line.quantityDisplay && !line.displayUnit ? line.quantityDisplay : String(line.quantity)
 }
 
-/** «0.400 kg × $100.00/kg» for a weight line, «2 × $40.00» otherwise. */
+/**
+ * «0.400 kg × $100.00 / kg» for a weight line, «2 × $40.00» otherwise. Audit B8: the screen uses one
+ * price spacing, «$100.00 / kg», like every price label.
+ */
 export function lineFormula(line: BulkLineFields, unitPriceCents: number = line.unitPriceCents): string {
-  if (isWeightLine(line)) return `${lineQuantityText(line)} × ${formatCentsMXN(unitPriceCents)}/${line.displayUnit}`
+  if (isWeightLine(line)) return `${lineQuantityText(line)} × ${formatCentsMXN(unitPriceCents)} / ${line.displayUnit}`
   return `${lineQuantityText(line)} × ${formatCentsMXN(unitPriceCents)}`
 }
 
-/** §9.7 ticket / A4 wording: «0.400 kg × $100.00/kg», «2 × Bolsa 400 g $40.00», «3 × $10.00». */
+/**
+ * §9.7: the wording the backend PRINTS on tickets and A4 («0.400 kg × $100.00/kg», «2 × Bolsa 400 g
+ * $40.00»). It mirrors the server PDF, so it keeps the PDF's spacing; the screen uses `lineFormula`.
+ */
 export function ticketLineText(line: BulkLineFields): string {
   if (line.presentation) return `${lineQuantityText(line)} × ${line.presentation.name} ${formatCentsMXN(line.unitPriceCents)}`
+  if (isWeightLine(line)) return `${lineQuantityText(line)} × ${formatCentsMXN(line.unitPriceCents)}/${line.displayUnit}`
   return lineFormula(line)
+}
+
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
+
+/**
+ * Audit M4: «3 productos · 5 unidades» added grams, packs and units together. Lines of unit products
+ * count their units as before; a weight line counts «por peso» and a presentation line its «paquetes».
+ * Only unit products: exactly the old wording.
+ */
+export function lineCountText(lines: readonly Pick<BulkLineFields, 'quantity' | 'displayUnit' | 'presentation'>[]): string {
+  const products = plural(lines.length, 'producto', 'productos')
+  let units = 0
+  let weights = 0
+  let packs = 0
+  for (const line of lines) {
+    if (line.presentation) packs += line.quantity
+    else if (isWeightLine(line)) weights += 1
+    else units += line.quantity
+  }
+  if (!weights && !packs) return `${products} · ${plural(units, 'unidad', 'unidades')}`
+  const parts = [
+    units ? plural(units, 'unidad', 'unidades') : null,
+    weights ? `${weights} por peso` : null,
+    packs ? plural(packs, 'paquete', 'paquetes') : null,
+  ].filter(Boolean)
+  return [products, ...parts].join(' · ')
+}
+
+/**
+ * Audit M5: what the Peso / Monto / Paquete choice comes to, before confirming. A PREVIEW only, with
+ * the server's own rules (§2: grams = floor(cents × 1000 ÷ price per kg); line = price × grams ÷ 1000
+ * rounded half up); the server stays authoritative. Null without a price.
+ */
+export function bulkChoicePreview(
+  choice: BulkQuantityChoice,
+  pricePerUnitCents: number | null,
+  unit: BulkDisplayUnit,
+  packPriceCents: number | null = null,
+): string | null {
+  if (choice.mode === 'presentation') {
+    if (packPriceCents == null) return null
+    return `${choice.packages} × ${formatCentsMXN(packPriceCents)} = ${formatCentsMXN(packPriceCents * choice.packages)}`
+  }
+  if (!pricePerUnitCents || pricePerUnitCents <= 0) return null
+  if (choice.mode === 'amount') {
+    const grams = Math.floor((choice.amountCents * 1000) / pricePerUnitCents)
+    if (grams < 1) return `${formatCentsMXN(choice.amountCents)} no alcanza ni 1 ${unit === 'l' ? 'ml' : 'g'}`
+    const cost = Math.round((pricePerUnitCents * grams) / 1000)
+    return `${formatCentsMXN(choice.amountCents)} → ${scaledQuantityText(grams, 1000, unit)} · ${formatCentsMXN(cost)}`
+  }
+  const grams = kgTextToBaseUnits(choice.quantityKg)
+  if (grams === null || grams < 1) return null
+  return `${scaledQuantityText(grams, 1000, unit)} · ${formatCentsMXN(Math.round((pricePerUnitCents * grams) / 1000))}`
+}
+
+/**
+ * Audit A3: «Available: 5000, Requested: 10750» (base units) for a bulk product reads «Solo hay
+ * 5.000 kg disponibles; esta venta pediría 10.750 kg.» (the shared helper, until the server sends an
+ * `availableDisplay`). A unit product keeps «Stock insuficiente. Disponible: 5».
+ */
+export function stockRefusalText(message: string, bulk: { scale: number; unit: BulkDisplayUnit } | null): string {
+  const available = message.match(/Available:\s*(\d+)/)
+  if (!available) return message
+  if (!bulk) return `Stock insuficiente. Disponible: ${available[1]}`
+  const kg = (value: string) => scaledQuantityText(Number(value), bulk.scale, bulk.unit)
+  const requested = message.match(/Requested:\s*(\d+)/)
+  const asked = requested ? `; esta venta pediría ${kg(requested[1]!)}` : ''
+  return `Solo hay ${kg(available[1]!)} disponibles${asked}.`
 }
 
 /** «Pidió $20.00» on a line sold by amount; null otherwise. */
@@ -131,14 +206,14 @@ const LINE_MESSAGES: Record<string, string> = {
   PRODUCT_NOT_BULK: 'Este producto ya no se vende a granel. Agrégalo por unidades.',
   PROMOTION_BULK_NOT_SUPPORTED:
     '«Lleva X paga Y» no aplica a productos a granel. Usa un descuento por porcentaje o por monto.',
-  PRESENTATION_ARCHIVED: 'Esa presentación está archivada. Elige otra.',
-  PRESENTATION_NOT_FOUND: 'Esa presentación ya no existe. Elige otra.',
-  PRESENTATION_QUANTITY_INVALID: 'Una presentación se vende por paquetes enteros.',
+  PRESENTATION_ARCHIVED: 'Ese paquete está archivado. Elige otro.',
+  PRESENTATION_NOT_FOUND: 'Ese paquete ya no existe. Elige otro.',
+  PRESENTATION_QUANTITY_INVALID: 'Un paquete se vende por piezas enteras.',
   PRESENTATION_PRICE_LIST_NOT_SUPPORTED:
-    'Las presentaciones no usan listas de precios: cambia el precio por paquete.',
+    'Los paquetes no usan listas de precios: cambia el precio por paquete.',
   QUANTITY_INVALID: 'La cantidad debe ser un número entero mayor que 0.',
   QUANTITY_REQUIRED: 'Escribe la cantidad.',
-  QUANTITY_AMBIGUOUS: 'Elige solo una forma: peso, monto o presentación.',
+  QUANTITY_AMBIGUOUS: 'Elige solo una forma: peso, monto o paquete.',
 }
 
 /**
@@ -150,7 +225,7 @@ export function bulkLineErrorMessage(error: unknown, displayUnit: BulkDisplayUni
   if (!code) return null
   const unit = displayUnit ?? 'kg'
   if (code === 'BULK_AMOUNT_TOO_SMALL') {
-    const price = typeof body.pricePerKgCents === 'number' ? ` al precio de ${formatCentsMXN(body.pricePerKgCents)}/${unit}` : ''
+    const price = typeof body.pricePerKgCents === 'number' ? ` al precio de ${formatCentsMXN(body.pricePerKgCents)} / ${unit}` : ''
     return `El monto no alcanza ni 1 ${unit === 'l' ? 'ml' : 'g'}${price}. Escribe un monto mayor.`
   }
   if (code === 'BULK_AMOUNT_UNPRICED') return `Este producto no tiene precio por ${unit}: véndelo por peso.`

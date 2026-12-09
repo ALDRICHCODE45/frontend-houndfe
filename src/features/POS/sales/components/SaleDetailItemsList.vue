@@ -10,7 +10,7 @@ import SaleLineZeroPriceNote from './SaleLineZeroPriceNote.vue'
 import { zeroPriceApprovalNote } from '../utils/zeroPrice.utils'
 import { lineStockNote } from '../utils/saleStock.utils'
 import SaleLineStockNote from './SaleLineStockNote.vue'
-import { isWeightLine, lineFormula, lineGrossCents, lineQuantityText, lineUnitCount, requestedAmountText } from '../utils/bulkLine.utils'
+import { isWeightLine, lineCountText, lineFormula, lineGrossCents, lineQuantityText, requestedAmountText } from '../utils/bulkLine.utils'
 
 const props = defineProps<{
   items: SaleDetailItem[]
@@ -52,15 +52,11 @@ const itemsView = computed(() =>
 )
 /** Handoff 73 §9.2: a weight line's unit price is per kg / l. */
 function unitPriceText(item: SaleDetailItem): string {
-  return isWeightLine(item) ? `${formatCentsMXN(item.unitPriceCents)}/${item.displayUnit}` : formatCentsMXN(item.unitPriceCents)
+  return isWeightLine(item) ? `${formatCentsMXN(item.unitPriceCents)} / ${item.displayUnit}` : formatCentsMXN(item.unitPriceCents)
 }
 // VENTAS-27: «productos · unidades», the words of the sale screen (never «artículos»).
-const countText = computed(() => {
-  const lines = props.items.length
-  // Handoff 73 §9.5: a weight line counts as 1 piece (grams are never summed with units).
-  const units = props.items.reduce((sum, item) => sum + lineUnitCount(item), 0)
-  return `${lines} ${lines === 1 ? 'producto' : 'productos'} · ${units} ${units === 1 ? 'unidad' : 'unidades'}`
-})
+// Live bulk audit M4: weights and packs are counted apart (unit products only: the old wording).
+const countText = computed(() => lineCountText(props.items))
 </script>
 
 <template>

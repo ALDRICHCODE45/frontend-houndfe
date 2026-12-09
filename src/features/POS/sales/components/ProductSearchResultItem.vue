@@ -32,7 +32,8 @@ const identityLine = computed(() =>
 )
 
 const detailLine = computed(() => {
-  if (hasVariantList.value) return `${props.item.variants.length} presentaciones`
+  // Live bulk audit M9: variants read «variantes» (bulk packs are «paquetes»).
+  if (hasVariantList.value) return `${props.item.variants.length} variantes`
   const description = props.item.description?.trim()
   return description ? description : null
 })
@@ -240,7 +241,7 @@ function isLowStock(item: PosCatalogItem): boolean {
         ]"
         data-testid="stock-badge"
       >
-        #{{ bulkStockText ?? item.stock.quantity }}
+        {{ bulkStockText ?? `#${item.stock.quantity}` }}
       </span>
     </div>
 

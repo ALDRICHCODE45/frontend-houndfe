@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useQueryClient } from '@tanstack/vue-query'
 import AppDataTable from '@/core/shared/components/DataTable/AppDataTable.vue'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
@@ -86,9 +87,16 @@ function openSale(saleId: string) {
   void router?.push(`/pos/ventas/${saleId}`)
 }
 
+// Live bulk audit M8: the product page (detail, list, variants, lots) and the POS catalog read the same
+// stock: mark them stale so they follow the adjustment without a reload. The panel keeps the stock the
+// adjustment answered (no re-read of its own).
+const queryClient = useQueryClient()
 function onApplied(result: AdjustmentResult) {
   apply(result.stock)
   void movements.refresh()
+  const tenantId = context.value.tenantId
+  void queryClient.invalidateQueries({ queryKey: ['products', tenantId] })
+  void queryClient.invalidateQueries({ queryKey: ['sales', tenantId, 'pos-catalog'] })
 }
 function reload() {
   void refreshStock()
@@ -210,7 +218,7 @@ function reload() {
       <div class="stock-block">
         <h3 class="stock-title">Movimientos</h3>
         <StockKardex
-          v-model:filter="kardexFilter" :bucket="bucket" :untracked="untracked" :items="movements.items.value" :loading="movements.isLoading.value"
+          v-model:filter="kardexFilter" :bucket="bucket" :untracked="untracked" :unit="stock?.product.displayUnit ?? null" :items="movements.items.value" :loading="movements.isLoading.value"
           :fetching="movements.isFetching.value" :error="kardexError" :has-more="movements.hasMore.value"
           :loading-more="movements.isFetchingMore.value" :load-more-error="movements.loadMoreError.value" :filters="filters"
           @load-more="movements.loadMore" @refresh="movements.refresh" @open-sale="openSale"

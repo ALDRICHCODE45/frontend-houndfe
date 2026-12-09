@@ -128,7 +128,7 @@ describe('ProductBulkSection — preview and confirm', () => {
   it('going back with a fraction explains the whole-number rule and keeps confirm disabled', async () => {
     const wrapper = mountSection({ product: { ...bulkProduct, quantity: 12400, quantityDisplay: '12.400' } })
     await openDialog(wrapper)
-    expect(body().textContent).toContain('12.400 kg no es un número entero de kg')
+    expect(body().querySelector('[data-testid="bulk-convert-issues"]')?.textContent).toContain('12.400 kg no es un número entero de kg')
     expect(confirmButton().disabled).toBe(true)
   })
 
@@ -194,5 +194,23 @@ describe('ProductBulkSection — announces the conversion', () => {
     await flushPromises()
     expect(heard).toEqual(['p1'])
     stop()
+  })
+})
+
+// Live bulk audit M3 / M12 / M1.
+describe('ProductBulkSection — audit', () => {
+  it('M12: the reasons for a disabled primary sit in one issue checklist', async () => {
+    const wrapper = mountSection({ product: { ...bulkProduct, quantity: 12400, quantityDisplay: '12.400' } })
+    await openDialog(wrapper)
+    const issues = body().querySelector('[data-testid="bulk-convert-issues"]')
+    expect(issues?.getAttribute('role')).toBe('status')
+    expect(confirmButton().disabled).toBe(true)
+  })
+
+  it('M3: the dialog focuses its confirm button on open, never the ✕', async () => {
+    const wrapper = mountSection({ product: kgProduct })
+    await openDialog(wrapper)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('bulk-convert-confirm')
   })
 })

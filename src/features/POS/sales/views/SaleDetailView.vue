@@ -699,7 +699,7 @@ watch(
                   color="neutral"
                   variant="outline"
                   icon="i-lucide-arrow-down"
-                  class="min-h-11 sm:min-h-0"
+                  class="min-h-11"
                   data-testid="sale-cancel-go-to-cancel-label"
                   @click="goToCancelLabel"
                 >

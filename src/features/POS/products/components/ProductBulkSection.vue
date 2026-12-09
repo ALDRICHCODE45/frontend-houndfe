@@ -8,7 +8,7 @@
  * Blockers (§3.4) and quantities that are not whole kg (§3.3) stay listed in the dialog.
  * The action needs update:Product; the reading is for everyone who sees the product.
  */
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
 import type { ProductDetail } from '../interfaces/product.types'
 import { useProductBulkConversion } from '../composables/useProductBulkConversion'
@@ -42,6 +42,21 @@ const dialogTitle = computed(() => (isBulk.value ? 'Regresar a unidades' : 'Vend
 const confirmLabel = computed(() => (isBulk.value ? 'Regresar a unidades' : 'Vender a granel'))
 const confirmDisabled = computed(() => preview.value?.canConvert === false)
 
+// Audit M3: the dialog opens on its confirm button (a disabled one is skipped), never the ✕. The
+// dialog's own auto focus is replaced, then the button is focused once it is in the DOM.
+const confirmSelector = '[data-testid="bulk-convert-confirm"]'
+function focusConfirm(event: Event) {
+  event.preventDefault()
+  focusConfirmButton()
+}
+function focusConfirmButton() {
+  const button = document.querySelector<HTMLButtonElement>(confirmSelector)
+  if (button && !button.disabled) button.focus()
+}
+watch(open, (isOpen) => {
+  if (isOpen) setTimeout(focusConfirmButton, 0)
+})
+
 function onOpenChange(value: boolean) {
   if (!value) conversion.close()
 }
@@ -53,7 +68,7 @@ function onOpenChange(value: boolean) {
       <div class="min-w-0 text-sm">
         <template v-if="isBulk">
           <p class="font-medium text-highlighted" data-testid="bulk-status">
-            Se vende a granel por {{ unit }}: por peso, por monto o en presentaciones.
+            Se vende a granel por {{ unit }}: por peso, por monto o en paquetes.
           </p>
           <p class="mt-1 text-muted">
             Precio <span class="hf-figure text-toned" data-testid="bulk-price">{{ priceLabel }}</span>
@@ -65,8 +80,8 @@ function onOpenChange(value: boolean) {
         <template v-else>
           <p class="font-medium text-highlighted" data-testid="bulk-status">Se vende por unidad.</p>
           <p class="mt-1 text-muted">
-            A granel se vende en fracciones: por peso (0.400 {{ unit }}), por monto ($20) o en presentaciones que
-            tú armas.
+            A granel se vende en fracciones: por peso (0.400 {{ unit }}), por monto ($20) o en paquetes que tú
+            armas.
           </p>
         </template>
       </div>
@@ -77,12 +92,12 @@ function onOpenChange(value: boolean) {
         color="neutral"
         variant="outline"
         :icon="isBulk ? 'i-lucide-package' : 'i-lucide-scale'"
-        class="min-h-11 shrink-0 justify-center sm:min-h-0"
+        class="min-h-11 shrink-0 justify-center"
         @click="conversion.start"
       >{{ actionLabel }}</UButton>
     </div>
 
-    <!-- The presentations editor of a bulk product (owner slot). -->
+    <!-- The packs editor of a bulk product (owner slot). -->
     <div v-if="$slots.default" class="mt-4 border-t border-[var(--hf-border)] pt-4">
       <slot />
     </div>
@@ -92,6 +107,7 @@ function onOpenChange(value: boolean) {
       :title="dialogTitle"
       :dismissible="!submitting"
       :close="submitting ? false : { class: 'size-11 justify-center' }"
+      :content="{ onOpenAutoFocus: focusConfirm }"
       @update:open="onOpenChange"
     >
       <template #description>
@@ -99,6 +115,18 @@ function onOpenChange(value: boolean) {
       </template>
       <template #body>
         <div class="flex flex-col gap-3 text-sm">
+          <!-- Audit M12: the only explanation of a disabled primary, as one issue checklist. -->
+          <div
+            v-if="preview && preview.issues.length > 0"
+            role="status"
+            data-testid="bulk-convert-issues"
+            class="rounded-xl border border-[var(--hf-border)] bg-[var(--hf-surface-muted)] p-3 text-[13px]"
+          >
+            <p class="m-0 font-semibold text-[var(--hf-warning)]">Antes de continuar:</p>
+            <ul class="m-0 mt-1 flex list-disc flex-col gap-1 pl-5 text-[var(--hf-ink)]">
+              <li v-for="issue in preview.issues" :key="issue">{{ issue }}</li>
+            </ul>
+          </div>
           <ul v-if="preview" class="m-0 flex list-disc flex-col gap-1 pl-5 text-muted">
             <li v-for="note in preview.notes" :key="note">{{ note }}</li>
           </ul>
@@ -114,6 +142,13 @@ function onOpenChange(value: boolean) {
               <li v-for="item in error.items" :key="item.kind" data-testid="bulk-blocker">
                 <span class="block text-highlighted">{{ item.title }}</span>
                 <span class="block text-muted">{{ item.action }}</span>
+                <!-- Audit M12: a way to the documents that block. -->
+                <RouterLink
+                  v-if="item.kind === 'DRAFT_SALES'"
+                  :to="{ name: 'pos-sales' }"
+                  data-testid="bulk-blocker-drafts-link"
+                  class="inline-flex min-h-11 items-center font-medium text-[var(--hf-action)] underline"
+                >Ver ventas en borrador</RouterLink>
               </li>
             </ul>
           </div>
@@ -150,7 +185,7 @@ function onOpenChange(value: boolean) {
             color="neutral"
             variant="outline"
             :disabled="submitting"
-            class="min-h-11 w-full justify-center sm:min-h-0 sm:w-auto"
+            class="min-h-11 w-full justify-center sm:w-auto"
             @click="conversion.close"
           />
           <UButton
@@ -160,7 +195,7 @@ function onOpenChange(value: boolean) {
             color="primary"
             :loading="submitting"
             :disabled="confirmDisabled"
-            class="min-h-11 w-full justify-center sm:min-h-0 sm:w-auto"
+            class="min-h-11 w-full justify-center sm:w-auto"
             @click="conversion.confirm"
           />
         </div>

@@ -248,7 +248,7 @@ const lineDisplay = computed(() => {
   return { grossPerUnit, grossLine, netLine, showStruckGross }
 })
 
-// Handoff 73 §9.2: «0.400 kg × $100.00/kg» on a weight line, «2 × $89.00» otherwise.
+// Handoff 73 §9.2 + audit B8: «0.400 kg × $100.00 / kg» on a weight line, «2 × $89.00» otherwise.
 const unitTimesQty = computed(() => lineFormula(props.item))
 
 // ── bulk-selling T2: a weight line changes by Peso or Monto in the same dialog as the add ──────
@@ -278,7 +278,10 @@ async function submitBulkEdit(choice: BulkQuantityChoice) {
 }
 const rowLabel = computed(() => {
   const discount = lineDiscount.value ? `, ${lineDiscount.value.description}` : ''
-  return `${props.item.productName}, ${unitTimesQty.value}${discount}, total ${formatCentsMXN(lineDisplay.value.netLine)}`
+  // Audit B1: the accessible name also says the pack and what was asked by amount.
+  const pack = props.item.presentation ? `, ${props.item.presentation.name}` : ''
+  const asked = requestedText.value ? `, ${requestedText.value}` : ''
+  return `${props.item.productName}${pack}, ${unitTimesQty.value}${asked}${discount}, total ${formatCentsMXN(lineDisplay.value.netLine)}`
 })
 
 // Inline badge computed (phase 14b — draft surface renders badges inline instead of SaleItemBadges)
@@ -374,7 +377,7 @@ function handleQtyCommit() {
 <template>
   <div
     data-testid="sale-item-card"
-    :class="[cardClass, { 'sales-pos-line-open': isOpen, 'sales-pos-line-sheet': mobileSheet }]"
+    :class="[cardClass, { 'sales-pos-line-open': isOpen, 'sales-pos-line-sheet': mobileSheet, 'sales-pos-line-bulk': isWeight }]"
     role="listitem"
   >
     <!-- T4a — compact line: quantity · name + «unit × qty» and badges · line total.
@@ -633,6 +636,7 @@ function handleQtyCommit() {
           color="neutral"
           variant="outline"
           size="sm"
+          class="min-h-11"
           icon="i-lucide-scale"
           label="Cambiar cantidad"
           :disabled="isUpdating"

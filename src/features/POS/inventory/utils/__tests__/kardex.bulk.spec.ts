@@ -98,3 +98,20 @@ describe('kardex rows read the server balance texts', () => {
     expect(row!.balanceText).toBe('7.000')
   })
 })
+
+// Live bulk audit M7: kardex figures of a scale-1000 movement carry the unit.
+describe('kardex rows with the unit (audit M7)', () => {
+  it('appends the unit to a bulk movement and leaves scale-1 movements bare', () => {
+    const rows = buildKardexRows(
+      [
+        movement({ quantityScale: 1000, delta: 250, balanceAfterDisplay: '5.250', productBalanceAfterDisplay: '5.250' }),
+        movement({ id: 'm2', quantityScale: 1, delta: 5, balanceAfter: 5, productBalanceAfter: 5, balanceAfterDisplay: '5', productBalanceAfterDisplay: '5' }),
+      ],
+      new Set(),
+      undefined,
+      'kg',
+    )
+    expect([rows[0]!.deltaText, rows[0]!.balanceText, rows[0]!.productBalanceText]).toEqual(['+0.250 kg', '5.250 kg', '5.250 kg'])
+    expect([rows[1]!.deltaText, rows[1]!.balanceText]).toEqual(['+5', '5'])
+  })
+})

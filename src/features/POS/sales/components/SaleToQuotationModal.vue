@@ -205,14 +205,14 @@ function handleOpenChange(value: boolean) {
           label="Seguir vendiendo"
           color="neutral"
           variant="outline"
-          class="min-h-11 w-full justify-center sm:min-h-0 sm:w-auto"
+          class="min-h-11 w-full justify-center sm:w-auto"
           data-testid="sale-to-quotation-stay"
           @click="close"
         />
         <UButton
           label="Abrir cotización"
           icon="i-lucide-file-text"
-          class="hf-primary-control min-h-11 w-full justify-center sm:min-h-0 sm:w-auto"
+          class="hf-primary-control min-h-11 w-full justify-center sm:w-auto"
           data-testid="sale-to-quotation-open"
           @click="handleOpenQuotation"
         />
@@ -223,7 +223,7 @@ function handleOpenChange(value: boolean) {
           color="neutral"
           variant="outline"
           :disabled="isPending"
-          class="min-h-11 w-full justify-center sm:min-h-0 sm:w-auto"
+          class="min-h-11 w-full justify-center sm:w-auto"
           data-testid="sale-to-quotation-cancel"
           @click="close"
         />
@@ -231,7 +231,7 @@ function handleOpenChange(value: boolean) {
           :label="submitLabel"
           :loading="isPending"
           :disabled="notesTooLong || !saleId"
-          class="hf-primary-control min-h-11 w-full justify-center sm:min-h-0 sm:w-auto"
+          class="hf-primary-control min-h-11 w-full justify-center sm:w-auto"
           data-testid="sale-to-quotation-submit"
           @click="handleSubmit"
         />

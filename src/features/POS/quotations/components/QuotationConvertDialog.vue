@@ -175,7 +175,7 @@ function handleViewSale(): void {
           color="neutral"
           variant="outline"
           :disabled="props.pending"
-          class="min-h-11 w-full justify-center sm:min-h-0 sm:w-auto"
+          class="min-h-11 w-full justify-center sm:w-auto"
           data-testid="convert-dialog-cancel"
           @click="handleClose"
         />
@@ -185,7 +185,7 @@ function handleViewSale(): void {
             color="neutral"
             variant="outline"
             :disabled="props.pending"
-            class="min-h-11 w-full justify-center sm:min-h-0 sm:w-auto"
+            class="min-h-11 w-full justify-center sm:w-auto"
             data-testid="convert-dialog-drop"
             @click="emit('drop-expired')"
           />
@@ -193,7 +193,7 @@ function handleViewSale(): void {
             label="Respetar el precio cotizado"
             color="primary"
             :disabled="props.pending"
-            class="min-h-11 w-full justify-center sm:min-h-0 sm:w-auto"
+            class="min-h-11 w-full justify-center sm:w-auto"
             data-testid="convert-dialog-honor"
             @click="emit('honor-expired')"
           />
@@ -203,7 +203,7 @@ function handleViewSale(): void {
           :label="confirmText"
           color="primary"
           :loading="props.pending"
-          class="min-h-11 w-full justify-center sm:min-h-0 sm:w-auto"
+          class="min-h-11 w-full justify-center sm:w-auto"
           data-testid="convert-dialog-confirm"
           @click="emit('confirm')"
         />

@@ -85,7 +85,7 @@ describe('BulkQuantityDialog — Peso / Monto / Presentación', () => {
     expect(document.body.textContent).toContain('$80.00 / kg')
     expect(segment('Peso')).toBeTruthy()
     expect(segment('Monto')).toBeTruthy()
-    expect(segment('Presentación')).toBeTruthy()
+    expect(segment('Paquete')).toBeTruthy()
     expect(http.get).not.toHaveBeenCalled()
   })
 
@@ -119,7 +119,7 @@ describe('BulkQuantityDialog — Peso / Monto / Presentación', () => {
   it('by presentation hands over the presentation and the package count', async () => {
     const { wrapper, onSubmit } = mountDialog()
     await flushPromises()
-    segment('Presentación')!.click()
+    segment('Paquete')!.click()
     await flushPromises()
     const card = [...document.body.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) =>
       b.textContent?.includes('Costal 1 kg'),
@@ -144,7 +144,7 @@ describe('BulkQuantityDialog — Peso / Monto / Presentación', () => {
       },
     })
     await flushPromises()
-    segment('Presentación')!.click()
+    segment('Paquete')!.click()
     await flushPromises()
     expect(document.body.textContent).toContain('Bolsa Pollo')
     expect(document.body.textContent).not.toContain('Bolsa Res')
@@ -153,7 +153,7 @@ describe('BulkQuantityDialog — Peso / Monto / Presentación', () => {
   it('without presentations the segment is disabled', async () => {
     mountDialog({ target: { ...target, presentations: [] } })
     await flushPromises()
-    expect(segment('Presentación')!.disabled).toBe(true)
+    expect(segment('Paquete')!.disabled).toBe(true)
   })
 
   it('a refused amount shows BULK_AMOUNT_TOO_SMALL in clear Spanish and keeps the dialog open', async () => {
@@ -166,7 +166,7 @@ describe('BulkQuantityDialog — Peso / Monto / Presentación', () => {
     await flushPromises()
     await type('[data-testid="bulk-qty-amount"]', '0.01')
     await submit()
-    expect(q('[data-testid="bulk-qty-error"]')?.textContent).toContain('El monto no alcanza ni 1 g al precio de $80.00/kg')
+    expect(q('[data-testid="bulk-qty-error"]')?.textContent).toContain('El monto no alcanza ni 1 g al precio de $80.00 / kg')
     expect(wrapper.emitted('update:open')).toBeUndefined()
   })
 })
@@ -175,7 +175,7 @@ describe('BulkQuantityDialog — changing a weight line', () => {
   it('offers only Peso and Monto, prefilled with the line', async () => {
     const { onSubmit } = mountDialog({ mode: 'edit', initialKg: '0.400' })
     await flushPromises()
-    expect(segment('Presentación')).toBeUndefined()
+    expect(segment('Paquete')).toBeUndefined()
     expect(http.get).not.toHaveBeenCalled()
     expect(q<HTMLInputElement>('[data-testid="bulk-qty-kg"]')!.value).toBe('0.400')
     await type('[data-testid="bulk-qty-kg"]', '1.25')
@@ -211,5 +211,45 @@ describe('BulkQuantityDialog — a scanned code is not a quantity', () => {
     await type('[data-testid="bulk-qty-kg"]', '999.5')
     await submit()
     expect(onSubmit).toHaveBeenCalledWith({ mode: 'weight', quantityKg: '999.5' })
+  })
+})
+
+// Live bulk audit M5 / M6 / M9 / M2.
+describe('BulkQuantityDialog — audit', () => {
+  it('M5: shows what the amount weighs and what a weight costs, before confirming', async () => {
+    mountDialog()
+    await flushPromises()
+    await type('[data-testid="bulk-qty-kg"]', '0.4')
+    expect(q('[data-testid="bulk-qty-preview"]')?.textContent).toBe('0.400 kg · $32.00')
+    segment('Monto')!.click()
+    await flushPromises()
+    await type('[data-testid="bulk-qty-amount"]', '20')
+    expect(q('[data-testid="bulk-qty-preview"]')?.textContent).toBe('$20.00 → 0.250 kg · $20.00')
+  })
+
+  it('M5: a pack shows packs × price', async () => {
+    const { wrapper } = mountDialog()
+    await flushPromises()
+    segment('Paquete')!.click()
+    await flushPromises()
+    ;[...document.body.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.includes('Bolsa 400 g'))!.click()
+    await flushPromises()
+    const stepper = wrapper.findAllComponents(UInputNumber as never)[0] as unknown as { vm: { $emit: (e: string, v: number) => void } }
+    stepper.vm.$emit('update:modelValue', 2)
+    await flushPromises()
+    expect(q('[data-testid="bulk-qty-preview"]')?.textContent).toBe('2 × $32.00 = $64.00')
+  })
+
+  it('M6: the placeholder reads as an example, not as a value', async () => {
+    mountDialog()
+    await flushPromises()
+    expect(q<HTMLInputElement>('[data-testid="bulk-qty-kg"]')!.placeholder).toBe('Ej. 0.400')
+  })
+
+  it('M9: bulk packs are «Paquete», never «Presentación»', async () => {
+    mountDialog()
+    await flushPromises()
+    expect(segment('Paquete')).toBeTruthy()
+    expect(segment('Presentación')).toBeUndefined()
   })
 })
