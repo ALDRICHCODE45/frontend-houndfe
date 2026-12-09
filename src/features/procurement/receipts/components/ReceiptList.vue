@@ -8,7 +8,7 @@ import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import type { TableColumn } from '@/core/shared/types/table.types'
 import type { GoodsReceiptSummary } from '../interfaces/goods-receipt.types'
-import { receiptPaymentState } from '../utils/receipt-payment-state'
+import { receiptPaymentState, receiptsTotalText } from '../utils/receipt-payment-state'
 import { receiptOrigin, receiptSupplierName } from '../utils/receipt-presentation'
 const props = defineProps<{ items: readonly GoodsReceiptSummary[]; loading?: boolean; fetching?: boolean; error?: boolean; filtered?: boolean; canCreate?: boolean; activeFilterCount?: number }>()
 const emit = defineEmits<{ open: [receipt: GoodsReceiptSummary]; refresh: []; create: []; 'clear-filters': [] }>()
@@ -28,7 +28,8 @@ const columns: TableColumn<GoodsReceiptSummary, unknown>[] = [
   { id: 'payment', header: 'Pago', enableSorting: false, size: 224 },
   { accessorKey: 'receivedAt', header: 'Recibida', enableSorting: false, size: 144 },
   // Report 7.13: the totals row adds the amounts; a reversed receipt no longer counts as a purchase.
-  { id: 'total', header: 'Total', enableSorting: false, size: 132, meta: { ...right, total: { kind: 'sum', value: (row: GoodsReceiptSummary) => row.status === 'REVERSED' ? 0 : row.totals.totalCents, format: formatCentsMXN } } },
+  // N8: and names the reversed ones instead of showing a bare $0.00 under a reversed-only filter.
+  { id: 'total', header: 'Total', enableSorting: false, size: 132, meta: { ...right, total: { kind: 'custom', compute: receiptsTotalText, format: formatCentsMXN } } },
 ]
 const { columnOrder, columnPinning, columnSizing, columnVisibility, density, reset: resetLayout } = useTablePreferences({
   persistKey: 'procurement-goods-receipts',

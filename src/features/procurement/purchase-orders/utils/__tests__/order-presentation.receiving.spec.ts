@@ -56,6 +56,12 @@ describe('header actions per state and permission', () => {
   it('keeps the PDF and the email once received or closed (L2.8), and nothing on CANCELLED', () => {
     for (const status of ['RECEIVED', 'CLOSED'] as const) expect(keys(orderHeaderActions(status, headerGates))).toEqual(['pdf', 'email'])
     expect(orderHeaderActions('CANCELLED', headerGates)).toEqual([])
+  })  // N3: closing cancels what is pending and cancelling ends the order: both are destructive, so the ⋮ puts them last,
+  // after a separator, in --hf-danger (RowActionsMenu groups destructive items).
+  it('marks «Cerrar con faltante…» and «Cancelar orden…» as destructive, the rest not', () => {
+    const actions = orderHeaderActions('CONFIRMED', headerGates)
+    expect(actions.filter(action => action.destructive).map(action => action.key)).toEqual(['close', 'cancel'])
+    expect(actions.filter(action => !action.destructive).map(action => action.key)).toEqual(['pdf', 'email'])
   })
 })
 

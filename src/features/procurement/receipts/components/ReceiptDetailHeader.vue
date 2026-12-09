@@ -36,7 +36,8 @@ function select(key: string) {
           <StatusBadge data-testid="receipt-payment" :label="state.label" :tone="state.tone" :aria-prefix="state.reversed ? 'Estado:' : 'Pago:'" />
           <span class="order-header-text"><span class="order-header-where">{{ meta }}</span></span>
         </div>
-        <h2 class="order-header-title">{{ title }}</h2>
+        <!-- tabindex=-1: the opening focus lands here, not on a button (report N10). -->
+        <h2 class="order-header-title" tabindex="-1">{{ title }}</h2>
       </div>
       <div class="order-header-actions">
         <button v-if="showPrimary && !mobile" type="button" data-testid="register-payment" class="hf-primary-control" :disabled="disabled" @click="emit('register-payment')"><UIcon name="i-lucide-wallet" aria-hidden="true" />Registrar pago…</button>

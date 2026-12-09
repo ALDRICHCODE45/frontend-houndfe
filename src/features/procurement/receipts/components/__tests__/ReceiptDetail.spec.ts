@@ -15,6 +15,11 @@ describe('receipt detail', () => {
     expect(wrapper.text()).toContain('Playera · Chica')
     expect(wrapper.text()).toContain('Fuera de la orden')
   })
+  // N1: a direct purchase (no order) never says «Fuera de la orden».
+  it('does not mark lines of a direct purchase as outside an order', () => {
+    const wrapper = mount(ReceiptDetail, { props: { receipt: { ...receipt, orderId: null } } })
+    expect(wrapper.text()).not.toContain('Fuera de la orden')
+  })
 })
 
 describe('receipt detail amounts and cost (§3.1, §3.2, §9.11)', () => {

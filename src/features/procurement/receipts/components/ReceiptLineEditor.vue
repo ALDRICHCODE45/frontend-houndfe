@@ -10,6 +10,8 @@ import type { OverReceiptSettings, ReceiptLineBuffer } from '../utils/receipt-fo
 import ReceiptLineDetail from './ReceiptLineDetail.vue'
 import ReceiptQuantityStepper from './ReceiptQuantityStepper.vue'
 
+// A card is tinted only for what needs attention (warning or danger); a neutral «Sin cantidad» before an attempt is not
+// (report N2).
 // One line of the checklist: «Pedido · Ya recibido · Llega ahora · Resultado» in one row (a card on a phone),
 // with lot, cost, policy and note behind ▾. The parent decides when it is open.
 const props = defineProps<{
@@ -66,7 +68,7 @@ const toggleLabel = computed(() => `${props.expanded ? 'Ocultar' : 'Ver'} lote, 
 </script>
 
 <template>
-  <li v-if="mobile" :id="uid" data-testid="receipt-line-card" class="rc-card" :class="{ 'is-flagged': status.tone !== 'success' && status.tone !== 'info' && status.kind !== 'idle' }" :data-expanded="String(expanded)">
+  <li v-if="mobile" :id="uid" data-testid="receipt-line-card" class="rc-card" :class="{ 'is-flagged': status.tone === 'warning' || status.tone === 'danger' }" :data-expanded="String(expanded)">
     <div data-testid="receipt-line" class="rc-card-top" :data-expanded="String(expanded)">
       <div class="rc-card-name">
         <p class="rc-name">{{ name }}</p>
@@ -99,8 +101,10 @@ const toggleLabel = computed(() => `${props.expanded ? 'Ocultar' : 'Ver'} lote, 
           <span v-if="line.lotsMode === 'required'" class="rc-tag"><UIcon name="i-lucide-tag" aria-hidden="true" />Con lote</span>
         </span>
       </div>
-      <div role="cell" class="rc-cell rc-num"><span class="rc-fig hf-figure">{{ line.orderedQuantity ?? '—' }}</span></div>
-      <div role="cell" class="rc-cell rc-num"><span class="rc-fig hf-figure">{{ fromOrderLine ? line.receivedQuantity ?? 0 : '—' }}</span></div>
+      <template v-if="fromOrder">
+        <div role="cell" class="rc-cell rc-num"><span class="rc-fig hf-figure">{{ line.orderedQuantity ?? '—' }}</span></div>
+        <div role="cell" class="rc-cell rc-num"><span class="rc-fig hf-figure">{{ fromOrderLine ? line.receivedQuantity ?? 0 : '—' }}</span></div>
+      </template>
       <div role="cell" class="rc-cell rc-center">
         <ReceiptQuantityStepper :model-value="line.quantity" :name="name" :min="fromOrderLine ? 0 : 1" :max="max" :pending="line.pendingQuantity" :disabled="disabled" :invalid="quantityMessages.length > 0" :describedby="quantityMessages.length ? `${uid}-quantity` : undefined" @update:model-value="setQuantity" />
         <span v-if="pendingText" data-testid="line-pending" class="rc-sub">{{ pendingText }}</span>
@@ -120,7 +124,7 @@ const toggleLabel = computed(() => `${props.expanded ? 'Ocultar' : 'Ver'} lote, 
       </div>
     </div>
     <div v-if="expanded" class="rc-detail-row" role="row">
-      <div role="cell" aria-colspan="7" class="rc-detail-cell">
+      <div role="cell" :aria-colspan="fromOrder ? 7 : 5" class="rc-detail-cell">
         <ReceiptLineDetail :model-value="line" :index="index" :context="context" :disabled="disabled" :messages="messages" :settings="settings" :cost-change="costChange" :policy="policy" :receipt-policy-label="receiptPolicyLabel" @update:model-value="emit('update:modelValue', $event)" @quantity="setQuantity" @remove="emit('remove')" />
       </div>
     </div>

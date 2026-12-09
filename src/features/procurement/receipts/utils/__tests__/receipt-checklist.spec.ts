@@ -112,14 +112,40 @@ describe('footer summary', () => {
   })
 })
 
+// N4: closing with shortfall cancelled what was pending, so «Agregar renglón de la orden» never offers that line again,
+// whatever the over-receipt policy. A line simply received in full (nothing closed) can still take more.
 describe('order lines closed with shortfall', () => {
-  const closed = { orderedQuantity: '48', receivedQuantity: '20', pendingQuantity: '0', closedQuantity: '28' }
-  it('are offered only when the branch allows receiving more on them', () => {
-    expect(offersOrderLine(closed, { overReceiptPolicy: 'BLOCK', overReceiptTolerancePercent: null })).toBe(false)
-    expect(offersOrderLine(closed, null)).toBe(false)
-    expect(offersOrderLine(closed, { overReceiptPolicy: 'ALLOW_WITH_NOTE', overReceiptTolerancePercent: null })).toBe(true)
-    expect(offersOrderLine(closed, { overReceiptPolicy: 'ALLOW_WITH_TOLERANCE', overReceiptTolerancePercent: 0 })).toBe(true)
-    expect(offersOrderLine({ ...closed, receivedQuantity: '48', closedQuantity: '0.000' }, { overReceiptPolicy: 'BLOCK', overReceiptTolerancePercent: null })).toBe(true)
-    expect(offersOrderLine({ ...closed, receivedQuantity: '48', closedQuantity: '1' }, { overReceiptPolicy: 'ALLOW_WITH_TOLERANCE', overReceiptTolerancePercent: 0 })).toBe(false)
+  // The live GET /procurement/purchase-orders/:id line (decimal strings), «Arenero cubierto» closed without receiving.
+  const arenero = {
+    lineId: 'd6d82d3e-f614-5f49-93ba-96f241276425', productId: '17bd619a-038f-4495-a75e-c8ad5264efe1', variantId: null, orderedQuantity: '18',
+    informedUnitCost: { amount: '120.00', currency: 'MXN', unit: 'UNIDAD', taxBasis: 'EXCLUDES_TAX' as const }, useLotsAndExpirations: false,
+    receivedQuantity: '0', pendingQuantity: '0', closedQuantity: '18',
+  }
+  const partlyClosed = { ...arenero, orderedQuantity: '48', receivedQuantity: '20', closedQuantity: '28' }
+  it('are never offered, whatever the branch over-receipt policy', () => {
+    expect(offersOrderLine(arenero)).toBe(false)
+    expect(offersOrderLine(partlyClosed)).toBe(false)
+    expect(offersOrderLine({ ...arenero, closedQuantity: '18.000', pendingQuantity: '0.000' })).toBe(false)
+  })
+  it('still offers a line received in full or still pending', () => {
+    const receivedInFull = { ...arenero, receivedQuantity: '18', closedQuantity: '0' }
+    expect(offersOrderLine(receivedInFull)).toBe(true)
+    expect(offersOrderLine({ ...receivedInFull, closedQuantity: '0.000' })).toBe(true)
+    expect(offersOrderLine({ ...arenero, pendingQuantity: '6', closedQuantity: '12' })).toBe(true)
+  })
+})
+
+// N1: a direct purchase has no order, so a line is never «Fuera de la orden». N2: an empty quantity stays neutral
+// until the person tries to register (design system: empty values are not errors before an attempt).
+describe('line result without an order and before an attempt', () => {
+  it('reads «Listo» for a direct purchase line with its quantity', () => {
+    expect(lineStatus({ ...outsideLine(null), quantity: '2' }, null, { withOrder: false })).toMatchObject({ kind: 'outside', label: 'Listo', tone: 'success' })
+    expect(lineStatus({ ...outsideLine(null), quantity: '2' }, null, { withOrder: true })).toMatchObject({ label: 'Fuera de la orden' })
+  })
+  it('keeps an empty quantity neutral until an attempt, then marks it', () => {
+    expect(lineStatus({ ...outsideLine(null), quantity: '' }, null, { attempted: false })).toMatchObject({ kind: 'invalid', tone: 'neutral', label: 'Sin cantidad' })
+    expect(lineStatus({ ...outsideLine(null), quantity: '' }, null, { attempted: true })).toMatchObject({ kind: 'invalid', tone: 'danger', label: 'Falta cantidad' })
+    // A typed value that is wrong is wrong at once.
+    expect(lineStatus({ ...outsideLine(null), quantity: '2.5' }, null, { attempted: false })).toMatchObject({ tone: 'danger', label: 'Cantidad no válida' })
   })
 })

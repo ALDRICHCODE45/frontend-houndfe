@@ -45,3 +45,15 @@ export function receiptPaymentState(receipt: Input): ReceiptPaymentState {
 export const paymentFilterItems = [
   { label: 'Todos', value: 'ALL' }, { label: 'Pagadas', value: 'PAID' }, { label: 'Por pagar', value: 'OWED' }, { label: 'Sin adeudo (revertida)', value: 'VOID' },
 ]
+
+/**
+ * The Total of the receipts totals row (report N8): the active receipts added up, and the reversed ones named, since a
+ * reversal is no longer a purchase («2 revertidas, no suman», as Órdenes says «canceladas, no suman»).
+ */
+export function receiptsTotalText(rows: readonly Pick<GoodsReceiptSummary, 'status' | 'totals'>[]): string {
+  const active = rows.filter(row => row.status !== 'REVERSED')
+  const reversed = rows.length - active.length
+  const lines = active.length ? [formatCentsMXN(active.reduce((sum, row) => sum + row.totals.totalCents, 0))] : []
+  if (reversed) lines.push(reversed === 1 ? '1 revertida, no suma' : `${reversed} revertidas, no suman`)
+  return lines.join('\n') || formatCentsMXN(0)
+}

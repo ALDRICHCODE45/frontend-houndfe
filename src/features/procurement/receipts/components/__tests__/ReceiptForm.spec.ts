@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ReceiptForm from '../ReceiptForm.vue'
+import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import type { PurchaseOrder } from '@/features/procurement/purchase-orders/interfaces/purchase-order.types'
 import type { CreateReceiptInput } from '../../interfaces/goods-receipt.types'
 
@@ -140,5 +141,27 @@ describe('order lines that are not prefilled (owner 2026-12-09)', () => {
     expect(wrapper.findAll('.combo[data-label="Agregar renglón de la orden"] .combo-item').map(item => item.text())).toEqual(['Gasas'])
     await pick(wrapper, 'Agregar renglón de la orden', 'l-2')
     expect(wrapper.findAll('[data-testid="line-quantity"]').map(input => (input.element as HTMLInputElement).value)).toEqual(['4', '2'])
+  })
+})
+
+// N1 / N2: a direct purchase has no order columns nor «Fuera de la orden», and a new line waits neutrally for its quantity.
+describe('direct purchase lines', () => {
+  it('drops Pedido and Ya recibido, never says «Fuera de la orden», and keeps the empty quantity neutral until an attempt', async () => {
+    picker.items = [{ id: 'p-9', name: 'Jeringas', type: 'PRODUCT', unit: 'UNIDAD', hasVariants: false, useStock: true, useLotsAndExpirations: false }]
+    const wrapper = mountForm({ order: null })
+    await wrapper.get('[data-testid="receipt-empty-search"]').trigger('click')
+    await wrapper.get('.ref-picker[data-label="Elegir producto"] .ref-item').trigger('click')
+    const headers = wrapper.findAll('[role="columnheader"]').map(cell => cell.text())
+    expect(headers).not.toContain('Pedido')
+    expect(headers).not.toContain('Ya recibido')
+    expect(wrapper.findAll('[data-testid="receipt-line"] [role="cell"]')).toHaveLength(5)
+    expect(wrapper.find('[data-testid="line-outside"]').exists()).toBe(false)
+    const result = wrapper.getComponent(StatusBadge)
+    expect(result.props('label')).toBe('Sin cantidad')
+    expect(result.props('tone')).toBe('neutral')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.getComponent(StatusBadge).props()).toMatchObject({ label: 'Falta cantidad', tone: 'danger' })
+    await wrapper.get('[data-testid="line-quantity"]').setValue('3')
+    expect(wrapper.getComponent(StatusBadge).props('label')).toBe('Listo')
   })
 })

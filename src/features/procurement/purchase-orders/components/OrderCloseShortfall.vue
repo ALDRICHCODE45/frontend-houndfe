@@ -35,13 +35,13 @@ const waitingForLines = computed(() => props.lineIds !== null && props.lineIds.l
           <small v-if="shortfall.missing > 0" class="order-hint">No incluye {{ shortfall.missing }} {{ shortfall.missing === 1 ? 'renglón sin costo' : 'renglones sin costo' }}</small>
         </span>
       </div>
-      <p class="order-hint">Importe aproximado: lo pendiente por el costo informado en la orden. Lo que ya se recibió se conserva.</p>
+      <p class="order-hint">Importe aproximado: lo pendiente por el costo informado en la orden.</p>
     </template>
   </section>
 </template>
 
 <style scoped>
-.order-shortfall { display: grid; gap: 8px; margin-bottom: 16px; font-size: 14px; }
+.order-shortfall { display: grid; gap: 8px; font-size: 14px; }
 .order-shortfall-title { margin: 0; color: var(--hf-heading); font-size: 14px; font-weight: 600; }
 .order-shortfall-lines { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--hf-border); border-radius: 10px; }
 .order-shortfall-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: baseline; padding: 10px 12px; border-bottom: 1px solid var(--hf-border); }
@@ -54,7 +54,8 @@ const waitingForLines = computed(() => props.lineIds !== null && props.lineIds.l
 .order-shortfall-totals { display: grid; justify-items: end; gap: 2px; white-space: nowrap; }
 .order-hint { margin: 0; }
 @media (min-width: 640px) {
-  .order-shortfall-line { grid-template-columns: minmax(0, 1fr) 8rem 9rem; }
+  /* N12: the name takes the free width; quantity and amount only what they need. */
+  .order-shortfall-line { grid-template-columns: minmax(0, 1fr) auto auto; }
   .order-shortfall-name { grid-column: auto; }
   .order-shortfall-qty { text-align: right; }
   .order-shortfall-amount { text-align: right; }

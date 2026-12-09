@@ -60,6 +60,7 @@
 /* ── Lines: one compact row each (Producto · Pedido · Ya recibido · Llega ahora · Resultado · Costo · ▾) ── */
 .rc-lines { overflow: hidden; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); }
 .rc-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 96px 156px 132px 176px 56px; align-items: center; border-bottom: 1px solid var(--hf-border); }
+.rc-lines.is-direct .rc-row { grid-template-columns: minmax(0, 1fr) 156px 132px 176px 56px; }
 .rc-head-row { min-height: 40px; background: color-mix(in srgb, var(--hf-ink) 4%, var(--hf-surface)); color: var(--hf-muted); font-size: 13px; font-weight: 600; }
 .rc-head-row > span { padding: 0 12px; }
 .rc-line .rc-row:hover { background: color-mix(in srgb, var(--hf-surface-muted) 45%, var(--hf-surface)); }
@@ -97,11 +98,11 @@
 .rc-step { display: inline-flex; align-items: center; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-control); background: var(--hf-field); }
 .rc-step:hover { border-color: var(--hf-field-border); }
 .rc-step.is-invalid { border-color: var(--hf-danger); }
-.rc-step-button { display: grid; place-items: center; width: 40px; height: 40px; min-height: 40px; border: 0; border-radius: var(--hf-radius-control); background: transparent; color: var(--hf-ink); cursor: pointer; }
+.rc-step-button { display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; border: 0; border-radius: var(--hf-radius-control); background: transparent; color: var(--hf-ink); cursor: pointer; }
 .rc-step-button:hover:not(:disabled) { background: var(--hf-surface-muted); }
 .rc-step-button:disabled { color: var(--hf-border); cursor: not-allowed; }
 .rc-step-button:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: -2px; }
-.rc-step-input { width: 56px; height: 40px; border: 0; background: transparent; color: var(--hf-heading); font: inherit; font-size: 15px; font-weight: 600; text-align: center; }
+.rc-step-input { width: 56px; height: 44px; border: 0; background: transparent; color: var(--hf-heading); font: inherit; font-size: 15px; font-weight: 600; text-align: center; }
 .rc-step-input:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: -2px; }
 .rc-step.is-large .rc-step-button { width: 44px; height: 44px; min-height: 44px; }
 .rc-step.is-large .rc-step-input { width: 60px; height: 44px; font-size: 17px; }

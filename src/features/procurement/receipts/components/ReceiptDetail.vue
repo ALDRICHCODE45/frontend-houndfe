@@ -15,7 +15,8 @@ const lines = computed(() => props.receipt.lines.map(line => ({
   key: line.id,
   name: line.productName,
   variant: line.variantName,
-  outside: line.outsideOrder,
+  // A direct purchase has no order to be outside of (report N1).
+  outside: line.outsideOrder && Boolean(props.receipt.orderId),
   stockApplied: line.stockApplied,
   // The unit cost as captured, with its tax basis.
   quantity: `${line.receivedQuantity} × ${formatDecimalMoneyExact(line.unitCost.amount)} ${taxBasisLabels[line.unitCost.taxBasis]}`,

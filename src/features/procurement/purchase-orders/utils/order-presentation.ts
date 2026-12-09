@@ -99,9 +99,10 @@ export function orderHeaderActions(status: PurchaseOrderStatus, gates: HeaderAct
   }
   // On a RECEIVED order receiving is no longer the main thing to do, so it moves to the menu (owner 2026-12-09).
   if (status === 'RECEIVED' && gates.canReceive) actions.push({ key: 'receive', label: 'Recibir mercancía adicional…', icon: 'i-lucide-package-plus', disabled: gates.busy })
-  // Handoff 69 §2: closing with shortfall ends what is still pending, from CONFIRMED or PARTIALLY_RECEIVED.
-  if (receivable(status) && gates.canClose) actions.push({ key: 'close', label: 'Cerrar con faltante…', icon: 'i-lucide-circle-slash', disabled: !gates.closeEnabled })
-  if (cancellable(status) && gates.canCancel) actions.push({ key: 'cancel', label: 'Cancelar orden…', icon: 'i-lucide-ban', disabled: !gates.cancelEnabled })
+  // Handoff 69 §2: closing with shortfall ends what is still pending, from CONFIRMED or PARTIALLY_RECEIVED. Closing and
+  // cancelling are destructive: the ⋮ puts them last, after a separator, in --hf-danger (report N3).
+  if (receivable(status) && gates.canClose) actions.push({ key: 'close', label: 'Cerrar con faltante…', icon: 'i-lucide-circle-slash', destructive: true, disabled: !gates.closeEnabled })
+  if (cancellable(status) && gates.canCancel) actions.push({ key: 'cancel', label: 'Cancelar orden…', icon: 'i-lucide-ban', destructive: true, disabled: !gates.cancelEnabled })
   if (status === 'DRAFT' && gates.canDelete) actions.push({ key: 'discard', label: 'Descartar borrador', icon: 'i-lucide-trash-2', destructive: true, disabled: gates.busy })
   return actions
 }

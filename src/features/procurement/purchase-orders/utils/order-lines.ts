@@ -16,6 +16,8 @@ const isZero = (value: string | null | undefined) => !value || /^0+(\.0+)?$/.tes
 /** Handoff 69 §2: «Recibido 4 · Pendiente 6 · Cerrado 2» from the server decimals, as they come; null before receiving exists. */
 export function receivingProgress(line: Pick<PurchaseOrder['lines'][number], 'receivedQuantity' | 'pendingQuantity' | 'closedQuantity'>): string | null {
   if (line.receivedQuantity == null && line.pendingQuantity == null) return null
+  // N13: nothing arrived and nothing is pending: the whole line was closed.
+  if (isZero(line.receivedQuantity) && isZero(line.pendingQuantity) && !isZero(line.closedQuantity)) return `Cerrado sin recibir ${line.closedQuantity}`
   return [`Recibido ${line.receivedQuantity ?? '0'}`, `Pendiente ${line.pendingQuantity ?? '0'}`, isZero(line.closedQuantity) ? '' : `Cerrado ${line.closedQuantity}`].filter(Boolean).join(' · ')
 }
 

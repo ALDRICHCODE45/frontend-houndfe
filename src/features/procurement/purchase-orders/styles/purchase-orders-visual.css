@@ -6,7 +6,8 @@
 :where(.purchase-orders-page, .purchase-orders-portal) .order-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 :where(.purchase-orders-page, .purchase-orders-portal) .order-pagination { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; border-top: 1px solid var(--hf-border); padding-top: 16px; margin-top: 16px; }
 :where(.purchase-orders-page, .purchase-orders-portal) .order-warning { background: var(--hf-warning-soft); color: var(--hf-warning); padding: 8px 12px; border-radius: 6px; overflow-wrap: anywhere; font-size: 13px; }
-:where(.purchase-orders-page, .purchase-orders-portal) .order-notice { background: var(--hf-active-soft); color: var(--hf-ink); padding: 12px 16px; border-radius: 6px; }
+/* N7: an action result is a compact 13px line, never a 16px banner. */
+:where(.purchase-orders-page, .purchase-orders-portal) .order-notice { background: var(--hf-active-soft); color: var(--hf-ink); padding: 10px 12px; border-radius: 6px; font-size: 13px; }
 :where(.purchase-orders-page, .purchase-orders-portal) .order-link { display: inline-block; margin-top: 8px; color: var(--hf-ink); font-weight: 600; text-decoration: underline; min-height: 44px; line-height: 44px; }
 :where(.purchase-orders-page, .purchase-orders-portal) .order-link:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; }
 
@@ -28,6 +29,11 @@
 .purchase-orders-portal .order-header.is-mobile .order-header-heading { padding-top: 4px; }
 .purchase-orders-portal .order-header.is-mobile .order-header-meta { margin-bottom: 4px; font-size: 12px; }
 .purchase-orders-portal .order-header.is-mobile .order-header-title { font-size: 17px; line-height: 1.3; }
+/* N13: on the phone a long supplier name wraps to two lines instead of «Alimentos Premium para Mascotas…». */
+.purchase-orders-portal .order-header.is-mobile .order-header-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+/* N10: the title takes the opening focus by script, never with a ring. N11: close and back are 44×44 hit areas. */
+.purchase-orders-portal .order-header-title:focus { outline: none; }
+.purchase-orders-portal .order-header-close { justify-content: center; min-width: 44px; min-height: 44px; }
 .purchase-orders-portal .order-header.is-mobile .order-steps { margin: 12px 8px 0; }
 
 /* Step strip: Completar → Guardar → Confirmar. It shows where the draft is; it never navigates or blocks. */
@@ -69,6 +75,7 @@
 .purchase-orders-portal .order-field { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 6px; min-width: 0; font-size: 13px; font-weight: 600; }
 /* Report 7.9: a field never stretches to its neighbour's hint (the 65px «Prefijo»), section titles are 16px/600, and
    pickers are as tall as the 44px inputs beside them. */
+.purchase-orders-portal .order-field .hf-combobox__trigger { font-weight: 400; } /* N13: a picked value reads like a typed one. */
 .purchase-orders-portal .order-section > h2 { color: var(--hf-heading); font-size: 16px; font-weight: 600; }
 .hf-ui.purchase-orders-portal, .purchase-orders-portal .hf-ui { --hf-form-control: var(--hf-control-height); }
 /* A truncated picker value has a min-content width of its full text; keep the
@@ -83,7 +90,8 @@
 .purchase-orders-portal .order-picker { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--hf-border); border-radius: 12px; background: var(--hf-surface); }
 
 /* ── Lines: a compact table whose rows open an inline edit row ── */
-.purchase-orders-portal .order-lines { min-width: 0; border: 1px solid var(--hf-border); border-radius: 12px; background: var(--hf-surface); }
+.purchase-orders-portal .order-lines { min-width: 0; overflow: hidden; border: 1px solid var(--hf-border); border-radius: 12px; background: var(--hf-surface); }
+/* N9: overflow hidden keeps the rows inside the 12px corners (menus and pickers are portaled, so nothing is clipped). */
 .purchase-orders-portal .order-lines-head, .purchase-orders-portal .order-line-row { display: grid; grid-template-columns: minmax(0, 1fr) 104px 112px 120px 52px; align-items: center; column-gap: 8px; padding: 0 8px 0 16px; }
 .purchase-orders-portal .order-lines.is-readonly .order-lines-head, .purchase-orders-portal .order-lines.is-readonly .order-line-row { grid-template-columns: minmax(0, 1fr) 104px 112px 120px; padding-right: 16px; }
 .purchase-orders-portal .order-lines-head { height: 36px; border-bottom: 1px solid var(--hf-border); color: var(--hf-muted); font-size: 12px; font-weight: 600; }
@@ -135,7 +143,9 @@
 .purchase-orders-portal .order-detail dt { color: var(--hf-muted); font-size: 13px; }
 .purchase-orders-portal .order-detail dd { margin: 0; min-width: 0; }
 .purchase-orders-portal .order-readonly-note { white-space: pre-wrap; }
-.purchase-orders-portal .order-summary { margin-bottom: 16px; }
+.purchase-orders-portal .order-summary { margin-bottom: 0; }
+/* A dialog body: one 16px rhythm between summary, fields and messages (report N12). */
+.purchase-orders-portal .order-dialog-body { display: grid; gap: 16px; min-width: 0; }
 .purchase-orders-portal .order-detail-wide { grid-column: 1 / -1; }
 .purchase-orders-portal .order-summary-lines { padding-top: 12px; border-top: 1px solid var(--hf-border); }
 .purchase-orders-portal .order-summary-lines ul { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; }
