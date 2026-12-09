@@ -94,7 +94,7 @@ async function openPicker() {
 // Order lines not in the receipt (removed, or nothing pending, as on a RECEIVED order) can be added back to
 // receive more on them, under the branch over-receipt policy (owner 2026-12-09).
 const orderLineItems = computed(() => (props.order?.lines ?? [])
-  .filter(line => !buffer.lines.some(item => item.orderLineId === line.lineId) && orderLineOf(props.order!, line.lineId) !== null && offersOrderLine(line, props.settings))
+  .filter(line => !buffer.lines.some(item => item.orderLineId === line.lineId) && orderLineOf(props.order!, line.lineId) !== null && offersOrderLine(line))
   .map(line => {
     const display = props.order!.lineDisplaySnapshots.find(item => item.lineId === line.lineId)
     return { label: [display?.productName || 'Sin nombre', display?.variantName].filter(Boolean).join(' · '), value: line.lineId }
@@ -132,7 +132,7 @@ function pickPolicy(value: string | string[] | null) { if (typeof value === 'str
 const receiptPolicyLabel = computed(() => buffer.costPolicy ? costPolicyLabels[buffer.costPolicy] : policyItems.value[0]!.label)
 
 // The checklist: result, cost change and attention of every row, and the footer summary.
-const statuses = computed(() => buffer.lines.map(line => lineStatus(line, props.settings)))
+const statuses = computed(() => buffer.lines.map(line => lineStatus(line, props.settings, { withOrder: Boolean(props.order), attempted: attempted.value })))
 const policies = computed(() => buffer.lines.map(line => effectivePolicy(line, buffer, branchDefault.value)))
 const costChanges = computed(() => buffer.lines.map((line, index) => costChangeOf(line, costs.get(line.key), policies.value[index]!)))
 const issuePaths = computed(() => attempted.value ? issues.value.map(issue => issue.path) : [])
@@ -326,10 +326,12 @@ function submit() {
           <ul v-if="mobile" class="rc-cards" aria-label="Productos de la recepción">
             <ReceiptLineEditor v-for="{ line, index } in visible" :key="line.key" :model-value="line" :index="index" :context="context" :disabled="disabled" :messages="messages" :settings="settings" :from-order="Boolean(order)" mobile :expanded="isExpanded(line)" :status="statuses[index]!" :cost-change="costChanges[index]!" :policy="policies[index]!" :receipt-policy-label="receiptPolicyLabel" @update:model-value="updateLine(index, $event)" @toggle="toggle(line)" @remove="removeLine(index)" />
           </ul>
-          <div v-else class="rc-lines" role="table" :aria-label="order ? 'Productos de la orden' : 'Productos de la compra'">
+          <div v-else class="rc-lines" :class="{ 'is-direct': !order }" role="table" :aria-label="order ? 'Productos de la orden' : 'Productos de la compra'">
             <div class="rc-head" role="rowgroup">
               <div class="rc-row rc-head-row" role="row">
-                <span role="columnheader">Producto</span><span role="columnheader" class="rc-num">Pedido</span><span role="columnheader" class="rc-num">Ya recibido</span>
+                <span role="columnheader">Producto</span>
+                <!-- Report N1: a direct purchase has no order to compare with, so no Pedido / Ya recibido columns. -->
+                <template v-if="order"><span role="columnheader" class="rc-num">Pedido</span><span role="columnheader" class="rc-num">Ya recibido</span></template>
                 <span role="columnheader" class="rc-center">Llega ahora</span><span role="columnheader">Resultado</span><span role="columnheader">Costo unitario</span><span role="columnheader"><span class="sr-only">Detalle</span></span>
               </div>
             </div>

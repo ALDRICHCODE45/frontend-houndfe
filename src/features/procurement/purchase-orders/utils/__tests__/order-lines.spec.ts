@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { closeShortfallOf, quantityWithUnit } from '../order-lines'
+import { closeShortfallOf, quantityWithUnit, receivingProgress } from '../order-lines'
 import type { PurchaseOrder } from '../../interfaces/purchase-order.types'
 
 // Report 7.2 / design-system expansion 17: «48 unidades», with the unit in plural.
@@ -44,5 +44,14 @@ describe('close shortfall', () => {
     const result = closeShortfallOf(noCost, null)
     expect(result.lines[0]!.amount).toBeNull()
     expect(result.missing).toBe(1)
+  })
+})
+
+// N13: a line closed before anything arrived says so in a few words.
+describe('receiving progress words', () => {
+  it('reads «Cerrado sin recibir 18» instead of «Recibido 0 · Pendiente 0 · Cerrado 18»', () => {
+    expect(receivingProgress({ receivedQuantity: '0', pendingQuantity: '0', closedQuantity: '18' })).toBe('Cerrado sin recibir 18')
+    expect(receivingProgress({ receivedQuantity: '20', pendingQuantity: '0', closedQuantity: '28' })).toBe('Recibido 20 · Pendiente 0 · Cerrado 28')
+    expect(receivingProgress({ receivedQuantity: '20', pendingQuantity: '28', closedQuantity: '0' })).toBe('Recibido 20 · Pendiente 28')
   })
 })

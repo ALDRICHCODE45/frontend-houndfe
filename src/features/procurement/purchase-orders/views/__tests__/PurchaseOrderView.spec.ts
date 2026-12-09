@@ -647,7 +647,12 @@ describe('purchase receiving from the order', () => {
     const confirm = wrapper.get('[data-testid="confirm-transition"]')
     expect(confirm.text()).toBe('Sí, cerrar orden')
     expect(confirm.attributes('disabled')).toBeDefined()
+    // N6: the reason is marked required, and the disabled confirmation says why.
+    expect(wrapper.get('[data-testid="close-reason-field"]').text()).toContain('Motivo (obligatorio)')
+    expect(wrapper.get('[data-testid="close-reason"]').attributes('aria-required')).toBe('true')
+    expect(wrapper.get('[data-testid="close-reason-hint"]').text()).toBe('Escribe el motivo para poder cerrar.')
     await wrapper.get('[data-testid="close-reason"]').setValue('El proveedor ya no surtirá')
+    expect(wrapper.find('[data-testid="close-reason-hint"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="confirm-transition"]').attributes('disabled')).toBeUndefined()
     wrapper.unmount()
   })

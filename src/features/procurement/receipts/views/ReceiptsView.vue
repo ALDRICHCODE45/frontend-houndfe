@@ -15,6 +15,7 @@ import ReceiptPaymentFields from '../components/ReceiptPaymentFields.vue'
 import ReceivingSettingsForm from '../components/ReceivingSettingsForm.vue'
 import { formatDay } from '../utils/receipt-presentation'
 import { paymentFilterItems, receiptPaymentState } from '../utils/receipt-payment-state'
+import { focusDetailTitle } from '@/features/procurement/purchase-orders/utils/detail-focus'
 import '@/features/procurement/purchase-orders/styles/purchase-orders-visual.css'
 const auth = useAuthStore()
 const route = useRoute()
@@ -85,7 +86,7 @@ useLeaveGuard(() => locked.value || settingsDirty.value)
         <div v-if="hasNext || hasPrevious" class="order-pagination" aria-label="Páginas de recepciones"><UButton type="button" color="neutral" variant="outline" :disabled="!hasPrevious || isFetching" @click="list.back">Anterior</UButton><UButton type="button" color="neutral" variant="outline" :disabled="!hasNext || isFetching" @click="list.next">Siguiente</UButton></div>
       </div>
     </UCard>
-    <USlideover v-model:open="detailOpen" :title="receipt ? `Recepción ${receipt.folio}` : 'Recepción'" description="Detalle de la mercancía recibida, su costo y su pago." :dismissible="!locked" :ui="{ content: 'hf-theme hf-ui hf-form-overlay purchase-orders-portal max-w-3xl' }">
+    <USlideover v-model:open="detailOpen" :content="{ onOpenAutoFocus: focusDetailTitle }" :title="receipt ? `Recepción ${receipt.folio}` : 'Recepción'" description="Detalle de la mercancía recibida, su costo y su pago." :dismissible="!locked" :ui="{ content: 'hf-theme hf-ui hf-form-overlay purchase-orders-portal max-w-3xl' }">
       <template #content>
         <div class="order-shell">
           <ReceiptDetailHeader :receipt="receipt" :can-change-payment="canChangePayment" :can-reverse="canReverse" :disabled="locked" :mobile="mobile"
@@ -104,11 +105,13 @@ useLeaveGuard(() => locked.value || settingsDirty.value)
     </USlideover>
     <UModal v-model:open="modalOpen" :title="modalTitle" :description="dialog === 'reverse' ? reverseDescription : 'No hay pagos parciales: la recepción queda pagada o por pagar completa.'" :dismissible="!locked" :close="locked ? false : { class: 'size-11 justify-center' }" :ui="{ content: 'hf-theme hf-ui purchase-orders-portal' }">
       <template #body>
-        <label v-if="dialog === 'reverse'" class="order-field">Motivo
-          <textarea v-model="reason" data-testid="reverse-reason" rows="3" placeholder="Ej. Se registró con la factura equivocada" :disabled="locked" />
+        <!-- Report N6: the reason is required, and while it is empty the disabled confirmation says why. -->
+        <label v-if="dialog === 'reverse'" data-testid="reverse-reason-field" class="order-field">Motivo (obligatorio)
+          <textarea v-model="reason" data-testid="reverse-reason" rows="3" required aria-required="true" placeholder="Ej. Se registró con la factura equivocada" :disabled="locked" />
+          <span v-if="!reason.trim()" id="reverse-reason-hint" data-testid="reverse-reason-hint" class="order-hint">Escribe el motivo para poder revertir.</span>
         </label>
         <template v-else>
-          <ReceiptPaymentFields v-model:status="newPayment" v-model:due-date="dueDate" id-prefix="change" :disabled="locked" />
+          <ReceiptPaymentFields v-model:status="newPayment" v-model:due-date="dueDate" id-prefix="change" :amount-cents="receipt?.totals.totalCents" :disabled="locked" />
           <!-- §3.3: PAID always clears the due date on the server. -->
           <p v-if="newPayment === 'PAID' && receipt?.payment.dueDate" data-testid="change-paid-clears" class="order-hint">Al marcarla pagada se borra la fecha de vencimiento ({{ formatDay(receipt.payment.dueDate) }}).</p>
         </template>
@@ -122,7 +125,7 @@ useLeaveGuard(() => locked.value || settingsDirty.value)
         <div class="order-dialog-footer">
           <UButton type="button" data-testid="cancel-receipt-command" color="neutral" variant="outline" :disabled="locked" @click="workspace.dismiss">Cancelar</UButton>
           <button v-if="hasUncertainResult" type="button" data-testid="retry-receipt-command" class="hf-primary-control" :disabled="isPending" @click="workspace.retry">Reintentar</button>
-          <button v-else-if="dialog === 'reverse'" type="button" data-testid="confirm-reverse" class="hf-primary-control order-confirm-danger" :disabled="isPending || rejected || !reason.trim()" @click="workspace.confirmReverse"><UIcon name="i-lucide-undo-2" aria-hidden="true" />Sí, revertir</button>
+          <button v-else-if="dialog === 'reverse'" type="button" data-testid="confirm-reverse" class="hf-primary-control order-confirm-danger" :disabled="isPending || rejected || !reason.trim()" :aria-describedby="reason.trim() ? undefined : 'reverse-reason-hint'" @click="workspace.confirmReverse"><UIcon name="i-lucide-undo-2" aria-hidden="true" />Sí, revertir</button>
           <button v-else type="button" data-testid="confirm-payment" class="hf-primary-control" :disabled="isPending || rejected || !newPayment || !paymentChanged" @click="workspace.confirmPayment">Guardar pago</button>
         </div>
       </template>

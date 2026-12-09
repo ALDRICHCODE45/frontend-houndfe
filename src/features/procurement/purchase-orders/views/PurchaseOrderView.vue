@@ -20,6 +20,7 @@ import PurchaseOrderReceipts from '@/features/procurement/receipts/components/Pu
 import type { PurchaseOrderStatus, PurchaseOrderSummary as OrderRow } from '../interfaces/purchase-order.types'
 import { buildChecklist, ORDER_FORM_ID } from '../utils/order-checklist'
 import { orderHeaderActions, receivable } from '../utils/order-presentation'
+import { focusDetailTitle } from '../utils/detail-focus'
 import '../styles/purchase-orders-visual.css'
 const auth = useAuthStore()
 const context = computed(() => {
@@ -150,7 +151,7 @@ useLeaveGuard(() => dirty.value || locked.value, ORDER_LEAVE_COPY)
       </div>
     </UCard>
     <!-- The title and description stay as the dialog's hidden name; the visible header is ours (#content). -->
-    <USlideover v-model:open="editorOpen" :content="{ onCloseAutoFocus: workspace.restoreInvoker }" :title="editorTitle" :description="editorDescription" :dismissible="!busy" :ui="{ content: 'hf-theme hf-ui hf-form-overlay purchase-orders-portal max-w-3xl' }">
+    <USlideover v-model:open="editorOpen" :content="{ onOpenAutoFocus: focusDetailTitle, onCloseAutoFocus: workspace.restoreInvoker }" :title="editorTitle" :description="editorDescription" :dismissible="!busy" :ui="{ content: 'hf-theme hf-ui hf-form-overlay purchase-orders-portal max-w-3xl' }">
       <template #content>
         <div class="order-shell">
           <PurchaseOrderDetailHeader ref="header" :order="selected" :mobile="mobile" :read-only="readOnlyDraft" :close-disabled="busy" :show-confirm="Boolean(showConfirm)" :confirm-enabled="canConfirm" :show-receive="showReceive" :receive-enabled="!busy && !dirty" :actions="headerActions" :dirty="dirty" :pending="pending" @confirm="workspace.requestTransition('confirm')" @receive="selected && receive(selected)" @action="onHeaderAction" @close="workspace.close" />
@@ -174,10 +175,28 @@ useLeaveGuard(() => dirty.value || locked.value, ORDER_LEAVE_COPY)
       </template>
     </USlideover>
     <UModal v-model:open="transitionOpen" :content="{ onCloseAutoFocus: workspace.restoreTransitionInvoker }" :title="transitionCopy.title" :description="transitionCopy.description" :dismissible="!locked" :close="locked ? false : { class: 'size-11 justify-center' }" :ui="{ content: 'hf-theme hf-ui purchase-orders-portal' }">
-      <template #body><OrderCloseShortfall v-if="selected && transition === 'close'" :order="selected" :line-ids="closeScope === 'lines' ? closeLineIds : null" /><PurchaseOrderSummary v-else-if="selected" :order="selected" /><template v-if="transition === 'close'"><label class="order-field">Qué cerrar<HfCombobox data-testid="close-scope" label="Qué cerrar" :items="closeScopeItems" :model-value="closeScope" :disabled="locked" @update:model-value="pickCloseScope" /></label><label v-if="closeScope === 'lines'" class="order-field">Renglones a cerrar<HfCombobox data-testid="close-lines" label="Renglones a cerrar" multiple placeholder="Elige los renglones" :items="closeLineItems" :model-value="closeLineIds" :disabled="locked" @update:model-value="pickCloseLines" /></label><label class="order-field">Motivo<textarea v-model="closeReason" data-testid="close-reason" rows="2" placeholder="Ej. El proveedor ya no surtirá lo pendiente" :disabled="locked" /></label></template><p v-if="detailLoading && transition" role="status">Consultando la versión actual de la orden…</p><p v-if="transitionStale" data-testid="transition-stale" role="alert" class="order-warning">La orden cambió desde que la abriste y ya no permite esta acción. Revisa su estado actual.</p><p v-if="message" role="alert" class="order-warning">{{ message }}</p></template>
+      <template #body>
+        <!-- Report N12: in «Cerrar con faltante» the controls that decide come first, then what gets cancelled, then the
+             required reason (N6), 16px apart. -->
+        <div class="order-dialog-body">
+          <PurchaseOrderSummary v-if="selected && transition !== 'close'" :order="selected" />
+          <template v-if="transition === 'close'">
+            <label class="order-field">Qué cerrar<HfCombobox data-testid="close-scope" label="Qué cerrar" :items="closeScopeItems" :model-value="closeScope" :disabled="locked" @update:model-value="pickCloseScope" /></label>
+            <label v-if="closeScope === 'lines'" class="order-field">Renglones a cerrar<HfCombobox data-testid="close-lines" label="Renglones a cerrar" multiple placeholder="Elige los renglones" :items="closeLineItems" :model-value="closeLineIds" :disabled="locked" @update:model-value="pickCloseLines" /></label>
+            <OrderCloseShortfall v-if="selected" :order="selected" :line-ids="closeScope === 'lines' ? closeLineIds : null" />
+            <label data-testid="close-reason-field" class="order-field">Motivo (obligatorio)
+              <textarea v-model="closeReason" data-testid="close-reason" rows="2" required aria-required="true" placeholder="Ej. El proveedor ya no surtirá lo pendiente" :disabled="locked" />
+              <span v-if="!closeReason.trim()" id="close-reason-hint" data-testid="close-reason-hint" class="order-hint">Escribe el motivo para poder cerrar.</span>
+            </label>
+          </template>
+          <p v-if="detailLoading && transition" role="status">Consultando la versión actual de la orden…</p>
+          <p v-if="transitionStale" data-testid="transition-stale" role="alert" class="order-warning">La orden cambió desde que la abriste y ya no permite esta acción. Revisa su estado actual.</p>
+          <p v-if="message" role="alert" class="order-warning">{{ message }}</p>
+        </div>
+      </template>
       <!-- System «Pie de diálogo» (report 7.10): right-aligned, the dismiss outline then the confirmation. «Volver» only
            beside «Sí, cancelar orden», where «Cancelar» would read as the destructive action itself. -->
-      <template #footer><div class="order-dialog-footer"><UButton type="button" data-testid="cancel-transition" color="neutral" variant="outline" :disabled="locked" @click="transition = null">{{ transition === 'cancel' ? 'Volver' : 'Cancelar' }}</UButton><button v-if="hasUncertainResult" type="button" data-testid="retry-transition" class="hf-primary-control" :disabled="isPending" @click="workspace.retry">Reintentar</button><button v-else type="button" data-testid="confirm-transition" class="hf-primary-control" :class="{ 'order-confirm-danger': transition === 'cancel' || transition === 'close' }" :disabled="isPending || transitionRejected || transitionStale || closeIncomplete" @click="workspace.confirmTransition">{{ transitionCopy.action }}</button></div></template>
+      <template #footer><div class="order-dialog-footer"><UButton type="button" data-testid="cancel-transition" color="neutral" variant="outline" :disabled="locked" @click="transition = null">{{ transition === 'cancel' ? 'Volver' : 'Cancelar' }}</UButton><button v-if="hasUncertainResult" type="button" data-testid="retry-transition" class="hf-primary-control" :disabled="isPending" @click="workspace.retry">Reintentar</button><button v-else type="button" data-testid="confirm-transition" class="hf-primary-control" :class="{ 'order-confirm-danger': transition === 'cancel' || transition === 'close' }" :disabled="isPending || transitionRejected || transitionStale || closeIncomplete" :aria-describedby="transition === 'close' && !closeReason.trim() ? 'close-reason-hint' : undefined" @click="workspace.confirmTransition">{{ transitionCopy.action }}</button></div></template>
     </UModal>
     <UModal v-model:open="emailOpen" title="Enviar orden por correo" :description="emailDescription" :dismissible="!sending" :close="sending ? false : { class: 'size-11 justify-center' }" :ui="{ content: 'hf-theme hf-ui purchase-orders-portal' }">
       <template #body>

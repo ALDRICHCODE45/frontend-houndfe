@@ -37,7 +37,8 @@ const meta = computed(() => {
           <span v-if="readOnly" class="order-readonly-chip">Solo lectura</span>
           <span v-if="meta" class="order-header-text"><span class="order-header-where">{{ meta.where }}</span> <span class="order-header-when">{{ meta.when }}</span></span>
         </div>
-        <h2 class="order-header-title">{{ title }}</h2>
+        <!-- tabindex=-1: the opening focus lands here, not on a button (report N10). -->
+        <h2 class="order-header-title" tabindex="-1">{{ title }}</h2>
       </div>
       <div class="order-header-actions">
         <button v-if="showConfirm && !mobile" ref="primary" type="button" data-testid="confirm-order" class="hf-primary-control" :aria-disabled="confirmEnabled ? undefined : 'true'" :aria-describedby="confirmEnabled ? undefined : CHECKLIST_ID" @click="confirmEnabled && emit('confirm')"><UIcon name="i-lucide-check" aria-hidden="true" />Confirmar orden</button>

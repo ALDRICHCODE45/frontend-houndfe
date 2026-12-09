@@ -72,6 +72,7 @@ export function useReceiptsWorkspace(context: MaybeRefOrGetter<ReceiptsWorkspace
     if (outcome.status === 'applied') {
       dialog.value = null
       settingsDirty.value = false
+      // An empty success leaves no banner (the reversal: its record already says it, report 7.14 / N7).
       notice.value = success
       return
     }
@@ -79,8 +80,9 @@ export function useReceiptsWorkspace(context: MaybeRefOrGetter<ReceiptsWorkspace
       await Promise.allSettled([detail.refresh(), settingsQuery.refresh()])
     }
   }
-  // Short on purpose: the reversed record itself explains the stock and the cost (report 7.14, one message once).
-  const REVERSED = 'Recepción revertida.'
+  // No banner after reversing: the reversed record shows its own panel (who, when, why, stock and cost), so the fact is
+  // said once (report 7.14 / N7).
+  const REVERSED = ''
   async function confirmReverse() {
     const current = receipt.value
     const text = reason.value.trim()

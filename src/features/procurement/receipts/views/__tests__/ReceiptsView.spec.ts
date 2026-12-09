@@ -1,3 +1,4 @@
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import RowActionsMenu from '@/core/shared/components/RowActionsMenu.vue'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
@@ -100,11 +101,18 @@ describe('reversal', () => {
     await chooseMenu(wrapper, 'reverse')
     expect(wrapper.get('.modal-description').text()).toContain('El costo de los productos no se revierte')
     expect(wrapper.get('[data-testid="confirm-reverse"]').attributes('disabled')).toBeDefined()
+    // N6: the reason is marked required, and the disabled confirmation says why.
+    expect(wrapper.get('[data-testid="reverse-reason-field"]').text()).toContain('Motivo (obligatorio)')
+    expect(wrapper.get('[data-testid="reverse-reason"]').attributes('aria-required')).toBe('true')
+    expect(wrapper.get('[data-testid="reverse-reason-hint"]').text()).toBe('Escribe el motivo para poder revertir.')
+    expect(wrapper.get('[data-testid="confirm-reverse"]').attributes('aria-describedby')).toBe(wrapper.get('[data-testid="reverse-reason-hint"]').attributes('id'))
     await wrapper.get('[data-testid="reverse-reason"]').setValue('Factura equivocada')
+    expect(wrapper.find('[data-testid="reverse-reason-hint"]').exists()).toBe(false)
     await wrapper.get('[data-testid="confirm-reverse"]').trigger('click'); await flushPromises()
     expect(goodsReceiptsApi.reverse).toHaveBeenCalledWith('r-1', { expectedVersion: 3, reason: 'Factura equivocada' }, expect.any(String), expect.any(AbortSignal))
-    // One message once (report 7.14): a short notice; the reversed record explains stock and cost.
-    expect(wrapper.get('[data-testid="receipt-notice"]').text()).toBe('Recepción revertida.')
+    // One message once (report 7.14 / N7): no banner over the reversed record, which says it in its own panel.
+    expect(wrapper.find('[data-testid="receipt-notice"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="receipts-notice"]').exists()).toBe(false)
     expect(invalidate.mock.calls.map(([filters]) => (filters as { queryKey: string[] }).queryKey[0])).toEqual(expect.arrayContaining(['inventory-stock', 'inventory-movements', 'procurement-purchase-order']))
     wrapper.unmount()
   })
@@ -130,6 +138,8 @@ describe('payment', () => {
     const { wrapper } = await mountView('/procurement/receipts?recepcion=r-1')
     await chooseMenu(wrapper, 'payment')
     expect(wrapper.find('[data-testid="change-due-date"]').exists()).toBe(true)
+    // N13: the owed hint names the amount of this receipt, once.
+    expect(wrapper.get('[data-testid="change-owed-hint"]').text()).toBe(`El adeudo es el total de la recepción: ${formatCentsMXN(receipt.totals.totalCents)} con imp.`)
     await wrapper.get('.combo[data-label="Pago"] .combo-item[data-value="PAID"]').trigger('click')
     expect(wrapper.find('[data-testid="change-due-date"]').exists()).toBe(false)
     // §3.3: switching to PAID always clears the due date on the server.

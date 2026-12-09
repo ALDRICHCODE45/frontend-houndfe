@@ -293,12 +293,12 @@ describe('order lines closed with shortfall', () => {
       wrapper.unmount()
     }
   })
-  it('offers it when the policy allows receiving more (with a note, or within the tolerance)', async () => {
+  // N4: closing cancelled the pending, so the line is not offered again even when the branch allows receiving more.
+  it('never offers it, not even when the policy allows receiving more (with a note, or within the tolerance)', async () => {
     const note = await mountForm({ order: partial })
-    expect(offered(note)).toEqual(['arena', 'amox', 'arnes'])
+    expect(offered(note)).toEqual(['amox', 'arnes'])
     note.unmount()
-    // 48 ordered × 1.10 = 52 in total; 20 received leaves room for more.
     const tolerance = await mountForm({ order: partial, settings: { overReceiptPolicy: 'ALLOW_WITH_TOLERANCE', overReceiptTolerancePercent: 10, defaultCostPolicy: 'LAST_COST' } })
-    expect(offered(tolerance)).toEqual(['arena', 'amox', 'arnes'])
+    expect(offered(tolerance)).toEqual(['amox', 'arnes'])
   })
 })

@@ -37,18 +37,14 @@ export function onScreenIssues(issues: readonly ReceiptIssue[], indexes: readonl
 }
 
 /**
- * Whether «Agregar renglón de la orden» may offer this order line. A line closed with shortfall (nothing pending,
- * part of it closed) only takes more when the branch allows receiving over the pending quantity: with a note, or
- * while the tolerance on the ordered quantity leaves room. With BLOCK or unknown settings it is not offered.
+ * Whether «Agregar renglón de la orden» may offer this order line. Closing with shortfall cancelled what was pending
+ * (the supplier will not deliver it), so a line with anything closed and nothing pending is never offered again,
+ * whatever the over-receipt policy (report N4). A line received in full, with nothing closed, can still take more under
+ * the branch policy, which the line itself enforces.
  */
-export function offersOrderLine(line: Pick<OrderLine, 'orderedQuantity' | 'receivedQuantity' | 'pendingQuantity' | 'closedQuantity'>, settings: OverReceiptSettings | null): boolean {
+export function offersOrderLine(line: Pick<OrderLine, 'pendingQuantity' | 'closedQuantity'>): boolean {
   const amount = (value: string | null | undefined) => Number(value ?? 0) || 0
-  const closedWithShortfall = amount(line.pendingQuantity) === 0 && amount(line.closedQuantity) > 0
-  if (!closedWithShortfall) return true
-  if (settings?.overReceiptPolicy === 'ALLOW_WITH_NOTE') return true
-  if (settings?.overReceiptPolicy !== 'ALLOW_WITH_TOLERANCE') return false
-  const ceiling = Math.floor((amount(line.orderedQuantity) * (100 + (settings.overReceiptTolerancePercent ?? 0))) / 100)
-  return ceiling - amount(line.receivedQuantity) > 0
+  return !(amount(line.pendingQuantity) === 0 && amount(line.closedQuantity) > 0)
 }
 
 /** A line with lots whose lot number or expiry is still missing (only while it arrives). */
@@ -72,14 +68,24 @@ export type LineStatusKind = 'complete' | 'missing' | 'short' | 'over' | 'lot' |
 export interface LineStatus { kind: LineStatusKind; tone: LineTone; label: string }
 const plural = (word: string, count: number) => `${word}${count === 1 ? '' : 'n'} ${count}`
 
+export interface LineStatusOptions {
+  // The receipt belongs to a purchase order; a direct purchase has no «Fuera de la orden» (report N1).
+  withOrder?: boolean
+  // The person already tried to register: an empty quantity stays neutral until then (report N2).
+  attempted?: boolean
+}
 /** The «Resultado» column: how this receipt leaves the line. */
-export function lineStatus(line: ReceiptLineBuffer, settings: OverReceiptSettings | null): LineStatus {
+export function lineStatus(line: ReceiptLineBuffer, settings: OverReceiptSettings | null, { withOrder = true, attempted = true }: LineStatusOptions = {}): LineStatus {
   const quantity = integerQuantity(line.quantity)
   if (!isNotArriving(line) && quantity === null) {
-    return { kind: 'invalid', tone: 'danger', label: line.quantity ? 'Cantidad no válida' : 'Falta cantidad' }
+    if (line.quantity) return { kind: 'invalid', tone: 'danger', label: 'Cantidad no válida' }
+    return attempted ? { kind: 'invalid', tone: 'danger', label: 'Falta cantidad' } : { kind: 'invalid', tone: 'neutral', label: 'Sin cantidad' }
   }
   const lot: LineStatus = { kind: 'lot', tone: 'warning', label: 'Falta lote' }
-  if (line.orderLineId === null) return lotsIncomplete(line) ? lot : { kind: 'outside', tone: 'info', label: 'Fuera de la orden' }
+  if (line.orderLineId === null) {
+    if (lotsIncomplete(line)) return lot
+    return withOrder ? { kind: 'outside', tone: 'info', label: 'Fuera de la orden' } : { kind: 'outside', tone: 'success', label: 'Listo' }
+  }
   const pending = line.pendingQuantity ?? 0
   const now = quantity ?? 0
   if (now === 0) return pending > 0 ? { kind: 'missing', tone: 'warning', label: `No llegó · ${plural('falta', pending)}` } : { kind: 'idle', tone: 'neutral', label: 'Sin pendiente' }
