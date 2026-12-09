@@ -171,11 +171,16 @@ function productRow(item: RemoteSearchItem, exact: boolean, deps: RemoteRowDeps)
 
   const priceCents = meta.priceCents
   const priced = typeof priceCents === 'number' && priceCents > 0
-  const value = !priced
-    ? 'Sin precio'
-    : presentationId
-      ? `${formatCentsMXN(priceCents)} / paquete`
-      : formatPricePerUnit(priceCents, bulkUnit)
+  // T5 (handoff 73 §9.3): on a sale with another list, a pack without a fixed price is charged at
+  // that list; the PUBLICO figure of the search is not shown as its price.
+  const saleList = presentationId && pack?.priceSource !== 'FIXED' ? (deps.sale?.packPriceListName?.() ?? null) : null
+  const value = saleList
+    ? `Precio de ${saleList}`
+    : !priced
+      ? 'Sin precio'
+      : presentationId
+        ? `${formatCentsMXN(priceCents)} / paquete`
+        : formatPricePerUnit(priceCents, bulkUnit)
   let status: string | undefined
   let tone: 'danger' | undefined
   if (typeof meta.stock === 'number') {

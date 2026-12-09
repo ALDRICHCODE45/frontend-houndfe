@@ -9,6 +9,14 @@
  *   plus the package count on the quantity stepper.
  * Changing a weight line (`mode: 'edit'`) offers Peso and Monto only (a PATCH takes no presentation).
  * The owner's `onSubmit` sends the request; a rejection stays in the dialog in clear Spanish.
+ *
+ * T5 (S7, handoff 73 §4.2, §9.3): every price here is PUBLICO (the POS catalog takes no list). With
+ * another list on the sale (`priceListName`), a pack without a fixed price and any weight or amount
+ * is charged at that list, so the dialog hides every figure it would take from PUBLICO — the price
+ * per kg too — and says the line shows the final price once added; a fixed pack costs the same on
+ * every list and keeps its price. Hiding beats a «PUBLICO» caption: one figure the cashier could
+ * read out loud as the price would be wrong, and the cart line (the server's `unitPriceCents`)
+ * shows the right one a moment later.
  */
 import { computed, ref, watch } from 'vue'
 import HfSegmented from '@/core/shared/components/form/HfSegmented.vue'
@@ -21,6 +29,7 @@ import type { ProductPresentation } from '@/features/POS/products/interfaces/bul
 import { formatPricePerUnit, kgTextToBaseUnits, parseKgInput } from '@/features/POS/products/utils/bulk'
 import { bulkChoicePreview, bulkLineErrorMessage, type BulkQuantityChoice } from '../../utils/bulkLine.utils'
 import type { BulkAddTarget } from './bulkTarget'
+import { SALE_PRICE_LIST_FALLBACK } from '../../utils/salePriceList'
 
 type Mode = BulkQuantityChoice['mode']
 
@@ -41,8 +50,10 @@ const props = withDefaults(
     initialAmountCents?: number | null
     onSubmit: (choice: BulkQuantityChoice) => Promise<unknown>
     portalClass?: string
+    /** The sale's list when it is not PUBLICO (null / absent = PUBLICO). */
+    priceListName?: string | null
   }>(),
-  { mode: 'add', initialKg: null, initialAmountCents: null, portalClass: undefined },
+  { mode: 'add', initialKg: null, initialAmountCents: null, portalClass: undefined, priceListName: null },
 )
 
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
@@ -73,9 +84,24 @@ const title = computed(() => {
   if (!target) return ''
   return target.variantName ? `${target.productName} · ${target.variantName}` : target.productName
 })
-const priceLabel = computed(() =>
-  props.target?.priceCents != null ? formatPricePerUnit(props.target.priceCents, unit.value) : 'Sin precio por kg',
+const onOtherList = computed(() => !!props.priceListName)
+/** «la lista MAYOREO», or the fallback that already reads as a phrase (never «la lista la lista…»). */
+const listPhrase = computed(() =>
+  props.priceListName === SALE_PRICE_LIST_FALLBACK ? SALE_PRICE_LIST_FALLBACK : `la lista ${props.priceListName}`,
 )
+const priceLabel = computed(() => {
+  if (onOtherList.value) return `Precio por ${unit.value} de ${listPhrase.value}`
+  if (props.target?.priceCents == null) return 'Sin precio por kg'
+  return formatPricePerUnit(props.target.priceCents, unit.value)
+})
+const listNote = computed(() =>
+  onOtherList.value ? `Con ${listPhrase.value}, el precio final aparece al agregarlo.` : null,
+)
+
+/** A pack whose price does not depend on the list: fixed, or any pack on PUBLICO. */
+function packPriceKnown(pack: ProductPresentation): boolean {
+  return !onOtherList.value || pack.priceSource === 'FIXED'
+}
 
 const segments = computed(() => {
   const items = [
@@ -93,7 +119,9 @@ const presentationItems = computed(() =>
   presentations.value.map((p) => ({
     value: p.id,
     label: p.name,
-    description: `${p.baseQuantityDisplay} ${p.displayUnit ?? unit.value} · ${formatCentsMXN(p.priceCents)}`,
+    description: `${p.baseQuantityDisplay} ${p.displayUnit ?? unit.value} · ${
+      packPriceKnown(p) ? formatCentsMXN(p.priceCents) : `Precio de ${props.priceListName}`
+    }`,
   })),
 )
 
@@ -126,6 +154,7 @@ function onAmountValidation(error: string | null) {
 
 const previewText = computed(() => {
   const price = props.target?.priceCents ?? null
+  if (onOtherList.value && choice.value !== 'presentation') return null
   if (choice.value === 'weight') {
     const parsed = parseKgInput(kg.value)
     return parsed.ok ? bulkChoicePreview({ mode: 'weight', quantityKg: parsed.value }, price, unit.value) : null
@@ -135,7 +164,7 @@ const previewText = computed(() => {
     return bulkChoicePreview({ mode: 'amount', amountCents: amountCents.value }, price, unit.value)
   }
   const pack = presentations.value.find((p) => p.id === presentationId.value)
-  if (!pack || !Number.isInteger(packages.value) || packages.value < 1) return null
+  if (!pack || !packPriceKnown(pack) || !Number.isInteger(packages.value) || packages.value < 1) return null
   return bulkChoicePreview({ mode: 'presentation', presentationId: pack.id, packages: packages.value }, price, unit.value, pack.priceCents)
 })
 
@@ -282,6 +311,7 @@ function close() {
         </template>
 
         <!-- Audit M5: what the choice comes to, before confirming (a preview; the server decides). -->
+        <p v-if="listNote" data-testid="bulk-qty-list-note" class="m-0 text-[13px] text-muted">{{ listNote }}</p>
         <p v-if="previewText" data-testid="bulk-qty-preview" class="m-0 text-[13px] text-muted tabular-nums" aria-live="polite">{{ previewText }}</p>
         <p v-if="serverError" role="alert" class="m-0 text-sm text-[var(--hf-danger)]" data-testid="bulk-qty-error">
           {{ serverError }}

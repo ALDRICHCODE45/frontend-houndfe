@@ -12,6 +12,11 @@ const props = defineProps<{
   dataSource: 'CATEGORIES' | 'BRANDS' | 'PRODUCTS'
   /** v-model: current staged entries. Parent confirms/cancels. */
   staged: PromotionTargetItemFormEntry[]
+  /**
+   * Handoff 73 §9.5.1: the promotion takes packs («Lleva X paga Y», ADVANCED), so a bulk product
+   * is staged with `soldInBulk` and its row says a pack is picked next. Discounts leave it off.
+   */
+  markBulk?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -78,6 +83,7 @@ const { data: products } = useQuery({
 interface ChecklistRow {
   id: string
   name: string
+  soldInBulk?: boolean
 }
 
 const rawRows = computed<ChecklistRow[]>(() => {
@@ -87,7 +93,11 @@ const rawRows = computed<ChecklistRow[]>(() => {
   if (props.dataSource === PROMOTION_TARGET_TYPE.BRANDS) {
     return (brands.value ?? []).map((b) => ({ id: b.id, name: b.name }))
   }
-  return (products.value ?? []).map((p) => ({ id: p.id, name: p.name }))
+  return (products.value ?? []).map((p) =>
+    props.markBulk && p.soldInBulk === true
+      ? { id: p.id, name: p.name, soldInBulk: true }
+      : { id: p.id, name: p.name },
+  )
 })
 
 // For CATEGORIES/BRANDS we filter the full list client-side (the API returns
@@ -119,18 +129,25 @@ function toggleRow(row: ChecklistRow) {
   }
   emit('update:staged', [
     ...props.staged,
-    { targetId: row.id, name: row.name },
+    row.soldInBulk ? { targetId: row.id, name: row.name, soldInBulk: true } : { targetId: row.id, name: row.name },
   ])
 }
 
 // ── Selectable rows (Selección sin checkboxes) ───────────────────────────────
 
 const rowItems = computed<HfSelectableRowItem[]>(() =>
-  visibleRows.value.map((row) => ({ value: row.id, label: row.name })),
+  visibleRows.value.map((row) =>
+    row.soldInBulk
+      ? { value: row.id, label: row.name, description: 'A granel: elige un paquete abajo' }
+      : { value: row.id, label: row.name },
+  ),
 )
 
-/** Every staged id, so entries hidden by the search keep their place. */
-const stagedIdList = computed(() => props.staged.map((s) => s.targetId))
+/** Every staged product once (two packs share it), so entries hidden by the search keep their place. */
+const stagedIdList = computed(() => [...new Set(props.staged.map((s) => s.targetId))])
+
+/** Packs among the staged entries (handoff 73 §9.5.1). */
+const stagedPackCount = computed(() => props.staged.filter((s) => s.presentationId).length)
 
 /** Apply the one toggled visible row through the same add/remove as before. */
 function onSelectionUpdate(next: string[]) {
@@ -164,10 +181,16 @@ const countNouns: Record<typeof props.dataSource, [string, string, string]> = {
   [PROMOTION_TARGET_TYPE.PRODUCTS]: ['producto', 'productos', 'seleccionado'],
 }
 
-/** Counts every staged entry, the ones hidden by the search included. */
+/**
+ * Counts every staged product, the ones hidden by the search included; packs are counted apart
+ * («1 producto seleccionado · 2 paquetes», verify F3).
+ */
 function countLabel(selected: number): string {
   const [one, many, chosen] = countNouns[props.dataSource]
-  return selected === 1 ? `1 ${one} ${chosen}` : `${selected} ${many} ${chosen}s`
+  const base = selected === 1 ? `1 ${one} ${chosen}` : `${selected} ${many} ${chosen}s`
+  const packs = stagedPackCount.value
+  if (packs === 0) return base
+  return `${base} · ${packs === 1 ? '1 paquete' : `${packs} paquetes`}`
 }
 </script>
 

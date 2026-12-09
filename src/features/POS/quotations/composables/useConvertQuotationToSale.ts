@@ -78,14 +78,14 @@ export const CONVERT_TO_SALE_RULE =
 /**
  * Convertible (handoff 23 §2-§3): DRAFT or SENT and not expired (the backend's `effectiveStatus`
  * already reads an expired draft as EXPIRED; a SENT one is also checked locally against
- * `expiresAt`), or CONVERTED_TO_SALE whose sale draft was discarded (`saleId: null`, «Convertir de
- * nuevo»). Permissions are the caller's job (create:Sale + update:Quotation).
+ * `expiresAt`). A discarded sale draft sends the quotation back to SENT (handoff 23 §3,
+ * 2026-12-09), so a converted one is never convertible. Permissions are the caller's job
+ * (create:Sale + update:Quotation).
  */
 export function canConvertQuotation(quotation: QuotationResponseDto): boolean {
   // COT-03: an expired draft or sent quotation (API or local expiry) is not convertible.
   const status = quotationDisplayStatus(quotation)
-  if (status === 'DRAFT' || status === 'SENT') return true
-  return status === 'CONVERTED_TO_SALE' && quotation.saleId === null
+  return status === 'DRAFT' || status === 'SENT'
 }
 
 export interface ConversionFailureCopy {

@@ -455,7 +455,7 @@ describe('PromotionDetailView — Field-level API errors (FIX 2)', () => {
     expect(errors).toEqual([
       {
         path: 'targetItems',
-        message: '«Lleva X paga Y» no aplica a productos a granel. Usa un descuento por porcentaje o por monto.',
+        message: 'Un producto a granel entra en «Lleva X paga Y» solo por paquete: elige un paquete (por ejemplo, «Bolsa 400 g»). Lo vendido por peso o por monto no cuenta.',
       },
     ])
     expect(mockToastAdd).not.toHaveBeenCalledWith(expect.objectContaining({ color: 'error' }))

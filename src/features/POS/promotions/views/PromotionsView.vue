@@ -28,6 +28,7 @@ import type {
 } from '../interfaces/promotion.types'
 import PromotionTypeSelector from '../components/PromotionTypeSelector.vue'
 import PromotionCapacityStatus from '../components/PromotionCapacityStatus.vue'
+import { promotionPackTargetsText } from '../utils/promotionPackTargets'
 import '../styles/promotions-visual.css'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
@@ -53,6 +54,13 @@ const tenantId = computed(() => authStore.currentTenantId)
 const { columns, getStatusConfig, getTypeConfig, getMethodConfig, formatWindow } =
   usePromotionColumns()
 const WHATSAPP_LABEL = 'WhatsApp'
+
+/** Type, plus the packs it targets (handoff 73 §9.5.1): «2x1, 3x2 o similares · Paquete: Croqueta a granel · Bolsa 400 g». */
+function secondaryLine(promotion: PromotionResponse): string {
+  const type = getTypeConfig(promotion.type).label
+  const packs = promotionPackTargetsText(promotion)
+  return packs ? `${type} · ${packs}` : type
+}
 
 // ── Permission helpers ────────────────────────────────────────────────────────
 //
@@ -788,7 +796,7 @@ defineExpose({
                   <UIcon name="i-lucide-message-circle" aria-hidden="true" />{{ WHATSAPP_LABEL }}
                 </span>
               </span>
-              <span class="hf-row-secondary">{{ getTypeConfig(row.original.type).label }}</span>
+              <span class="hf-row-secondary">{{ secondaryLine(row.original) }}</span>
             </div>
           </template>
 
@@ -852,7 +860,7 @@ defineExpose({
                   @select="handleRowAction($event, row)"
                 />
               </div>
-              <span class="hf-row-secondary">{{ getTypeConfig(row.type).label }}</span>
+              <span class="hf-row-secondary">{{ secondaryLine(row) }}</span>
               <div class="promotion-card-meta">
                 <StatusBadge
                   :tone="getStatusConfig(row.status).tone"

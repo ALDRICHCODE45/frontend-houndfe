@@ -8,12 +8,14 @@ Branch feat/bulk-selling in worktree ../frontend-houndfe-worktrees/bulk-selling,
 - S4 Handoff §10 (T3) receiving and transfers accept kg decimals for bulk; staff views without display fields show quantity / quantityScale; 409 TRANSFER_SCALE_MISMATCH and RECEIPT_SCALE_MISMATCH. Lives in feat/po-receiving and feat/transfers: done there after this branch, not here.
 - S5 Handoff §12 «Decisiones por confirmar con el dueño (agente)» are backend-agent decisions pending owner confirmation; implement them as specified and list them for the owner.
 - S6 Permissions never roles; neutral Mexican Spanish; no checkboxes; follow design/system.md.
+- S7 Owner (2026-12-09), asked whether pack price lists and BUY_X_GET_Y on bulk matter: «vale la pena que mejor sobre o que no se use regularmente pero que cuando se use no falte», then chose «Hacer las dos versiones viables»: packs without a fixed price follow the customer's price list (mayoreo, veterinarias); «Lleva X paga Y» allowed on packs, counting packs, still blocked by kg or amount. Contract: handoff 73 §4.2, §5.1, §9.3, §9.5, §9.5.1 «Promos sobre paquetes», §9.6, §12 (6, 9, 10) (backend 3e92512a, on dev).
 
 ## Tasks
 - T1 S2, S3, S6 product: «Vender a granel» conversion with preview and blockers, presentations editor, readings and price labels — worker
 - T2 S2, S3, S6 POS and quotations: add by weight (kg), by amount ($) or by presentation; line display; errors; tickets — same worker
 - T3 S4 kg decimals in receiving and transfers — on their branches, after T1/T2
 - T4 live Playwright on dev
+- T5 S7, S6 pack price by price list (readings and POS/quotation lines) and promotion targets on packs (BUY_X_GET_Y, ADVANCED) — branch feat/owner-decisions-1209, worker
 
 ## Log
 - L1 (2026-12-09): handoff 73 copied (466 lines, complete).
@@ -21,4 +23,6 @@ Branch feat/bulk-selling in worktree ../frontend-houndfe-worktrees/bulk-selling,
 - L3 (2026-12-09): backend accepted all gaps (branch fix/bulk-read-gaps): PRESENTATION search hits (presentationId, productId, name, base, package price) by barcode and SKU; soldInBulk/quantityScale/displayUnit in GET /search and POS catalog; active presentations inside the POS catalog product (cashier permission); reservedQuantityDisplay/stockShortageQuantityDisplay on lines and balanceAfterDisplay/productBalanceAfterDisplay in kardex; deltaKg confirmation pending. FE follow-up after it lands on dev.
 - L4 (2026-12-09): verify fixes + backend read gaps committed (12344 tests PASS, type-check 0). Remaining gaps: sale-level 409 STOCK_RESERVED_FOR_DEFERRED_SALE has no scale (raw figures); global-search «Agregar a la venta» on a PRESENTATION hit adds the product (handler in global-search); restockedItems has no scale. Next: merge feat/customer-credit fixes in, live test.
 - L5 (2026-12-09): merged feat/customer-credit (2f419e88) in; conflicts in InventoryStockPanel.vue and ProductSearchResultItem.vue resolved keeping both (bulk kg text + reserved PIN policy); line stock notices write kg; 14398 tests PASS, type-check 0. Follow-up: sendQtyApproval should pass pending.itemId to notifyStockWarnings.
+- L6 (2026-12-09): owner decision S7 (see Specs). Backend 9b done and on dev (3e92512a); handoff 73 re-copied into feat/owner-decisions-1209.
 - L7 (2026-12-09): T3 done on feat/bulk-kg-receiving-transfers (cut from main 9792be68): kg with 3 decimals in receiving and transfers; verify FAIL (2 medium, 5 low) fixed; backend gaps closed (PO line bulk fields, mismatches[].lineId, shortage display fields; backend 5ca1d012) folded in; re-verify PASS; full suite 1505 files / 23880 tests PASS, type-check 0. Open LOW: older backend without shortage display fields shows bare grams for a pieces->bulk line.
+- L8 (2026-12-09): T5 built and live-checked on dev (2x1 on a pack: Mayoreo $32.00, PUBLICO $40.00); verify FAIL (stale test, pack swap kept both, copy) fixed; plain products keep add-only in the target modal by contract (REQ-2).

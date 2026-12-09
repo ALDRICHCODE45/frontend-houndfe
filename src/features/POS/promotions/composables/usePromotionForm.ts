@@ -25,6 +25,14 @@ import { computeOverlappingTargets, type OverlappingTarget } from '../utils/adva
 import { promotionInstantToCalendarDay } from '../utils/promotionDate.utils'
 import { PROMOTION_BULK_NOT_SUPPORTED_MESSAGE } from '@/features/POS/products/utils/bulk'
 
+/** Handoff 73 §9.5.1: a pack target the server refuses. */
+const PROMOTION_PRESENTATION_TARGET_INVALID_MESSAGE =
+  'Ese paquete ya no se puede usar: está archivado, se borró o es de otro producto. Quítalo y elige otro.'
+
+/** Same target on both sides, including a whole product on one side and one of its packs on the other (§9.5.1). */
+const ADVANCED_OVERLAPPING_TARGETS_MESSAGE =
+  'Lo que compra y lo que obtiene no pueden coincidir. Un producto completo y uno de sus paquetes tampoco pueden ir uno en cada lado; dos paquetes distintos sí.'
+
 // ── Select option types ────────────────────────────────────────────────────────
 
 export interface SelectOption<T extends string = string> {
@@ -163,6 +171,16 @@ export function getInitialState(type: PromotionType): PromotionFormState {
 function hydrateTargetItem(
   ti: PromotionResponse['targetItems'][number],
 ): PromotionFormState['targetItems'][number] {
+  // Handoff 73 §9.5.1: a pack target names its pack and its product
+  // («Croqueta a granel · Bolsa 400 g»); `presentationId` goes back on save.
+  if (ti.presentationId) {
+    return {
+      targetId: ti.targetId,
+      name: ti.presentationName || 'Paquete',
+      ...(ti.productName != null ? { productName: ti.productName } : {}),
+      presentationId: ti.presentationId,
+    }
+  }
   if (ti.targetType === PROMOTION_TARGET_TYPE.VARIANTS && typeof ti.variantName === 'string') {
     return {
       targetId: ti.targetId,
@@ -286,6 +304,8 @@ export function toCreatePayload(state: PromotionFormState): CreatePromotionPaylo
             targetItems: state.targetItems.map((ti) => ({
               targetType: state.appliesTo as PromotionTargetType,
               targetId: ti.targetId,
+              // Handoff 73 §9.5.1: a pack of a bulk product (PRODUCTS only).
+              ...packField(ti, state.appliesTo),
             })),
           }
         : {}),
@@ -302,10 +322,20 @@ export function toCreatePayload(state: PromotionFormState): CreatePromotionPaylo
     ...(state.buyTargetType ? { buyTargetType: state.buyTargetType as PromotionTargetType } : {}),
     ...(state.getTargetType ? { getTargetType: state.getTargetType as PromotionTargetType } : {}),
     ...(state.buyTargetItems.length > 0
-      ? { buyTargetItems: state.buyTargetItems.map((ti) => ({ targetId: ti.targetId })) }
+      ? {
+          buyTargetItems: state.buyTargetItems.map((ti) => ({
+            targetId: ti.targetId,
+            ...packField(ti, state.buyTargetType),
+          })),
+        }
       : {}),
     ...(state.getTargetItems.length > 0
-      ? { getTargetItems: state.getTargetItems.map((ti) => ({ targetId: ti.targetId })) }
+      ? {
+          getTargetItems: state.getTargetItems.map((ti) => ({
+            targetId: ti.targetId,
+            ...packField(ti, state.getTargetType),
+          })),
+        }
       : {}),
   }
 }
@@ -333,6 +363,20 @@ export function toUpdatePayload(state: PromotionFormState): UpdatePromotionPaylo
 }
 
 // ── Private helpers ───────────────────────────────────────────────────────────
+
+/**
+ * Handoff 73 §9.5.1: `{ presentationId }` for a pack entry of a `PRODUCTS` target, `{}` otherwise.
+ * Only BUY_X_GET_Y and ADVANCED call it; a discount promotion never sends a pack (the server
+ * answers PROMOTION_PRESENTATION_TARGET_INVALID).
+ */
+function packField(
+  entry: PromotionFormState['targetItems'][number],
+  targetType: PromotionTargetType | '',
+): { presentationId?: string } {
+  return entry.presentationId && targetType === PROMOTION_TARGET_TYPE.PRODUCTS
+    ? { presentationId: entry.presentationId }
+    : {}
+}
 
 function buildBasePayload(state: PromotionFormState) {
   return {
@@ -471,11 +515,21 @@ export function mapApiErrorToFields(input: ApiErrorInput): ApiErrorMapping {
   }
 
   // ── PROMOTION_BULK_NOT_SUPPORTED → field-level error on targetItems ──────
-  // Handoff 73 §9.5: «Lleva X paga Y» targeting a product sold in bulk (POST /promotions and
-  // PATCH /promotions/:id answer 400; the code is in `error`). Same copy as the sale screen.
+  // Handoff 73 §9.5 / §9.5.1: «Lleva X paga Y» on a bulk product without a pack (POST /promotions
+  // and PATCH /promotions/:id answer 400; the code is in `error`). Packs are allowed: pick one.
   if (code === 'PROMOTION_BULK_NOT_SUPPORTED') {
     return {
       fieldErrors: [{ path: 'targetItems', message: PROMOTION_BULK_NOT_SUPPORTED_MESSAGE }],
+      toastMessage: null,
+    }
+  }
+
+  // ── PROMOTION_PRESENTATION_TARGET_INVALID → field-level error on targetItems ──
+  // Handoff 73 §9.5.1: the pack is archived, gone, of another product, or sent where packs do not
+  // apply (another target type, a discount promotion).
+  if (code === 'PROMOTION_PRESENTATION_TARGET_INVALID') {
+    return {
+      fieldErrors: [{ path: 'targetItems', message: PROMOTION_PRESENTATION_TARGET_INVALID_MESSAGE }],
       toastMessage: null,
     }
   }
@@ -521,7 +575,7 @@ export function mapApiErrorToFields(input: ApiErrorInput): ApiErrorMapping {
       fieldErrors: [
         {
           path: 'getTargetItems',
-          message: 'Los objetivos de compra y obtención no pueden superponerse.',
+          message: ADVANCED_OVERLAPPING_TARGETS_MESSAGE,
         },
       ],
       toastMessage: null,

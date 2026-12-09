@@ -205,7 +205,7 @@ describe('SalesView — a $0.00 total only because of a gift (S5, live bug of 11
     expect(q('[data-testid="manager-approval"]')).toBeTruthy()
   })
 
-  it('«Cobrar» goes to the $0.00 manager approval (PIN + reason) and charges', async () => {
+  it('«Cobrar» charges a total of $0.00 only from gifts at once: no third PIN (owner decision 2026-12-09)', async () => {
     const charges: unknown[] = []
     vi.mocked(http.post).mockImplementation(async (url: string, body: unknown) => {
       if (url.endsWith('/gift')) return { data: draft([gifted], 0) }
@@ -237,22 +237,10 @@ describe('SalesView — a $0.00 total only because of a gift (S5, live bug of 11
     await click(q('[data-testid="charge-click"]'))
     await settle()
 
-    // Nothing to collect: no payment sheet under the manager step, straight to the $0.00 approval.
+    // Nothing to collect and every line already approved: no payment sheet, no manager step.
     expect(q('[data-testid="confirm-charge"]')).toBeNull()
-    expect(q('[data-testid="manager-approval"]')).toBeTruthy()
-    expect(document.body.textContent).toContain('Cobrar una venta en $0.00 necesita la autorización de un gerente.')
-    expect(charges).toHaveLength(0)
-
-    await approve('Autorizar y cobrar', 'Cortesía de la casa')
-
-    expect(charges).toEqual([
-      {
-        method: 'cash',
-        amountCents: 0,
-        reason: 'Cortesía de la casa',
-        approval: { approverUserId: 'mgr-1', pin: '1357' },
-      },
-    ])
+    expect(q('[data-testid="manager-approval"]')).toBeNull()
+    expect(charges).toEqual([{ method: 'cash', amountCents: 0 }])
     expect(q('[data-testid="success"]')!.textContent).toBe('A-202612-000040')
   })
 })

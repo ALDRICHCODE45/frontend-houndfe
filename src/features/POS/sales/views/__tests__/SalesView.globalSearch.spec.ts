@@ -579,7 +579,7 @@ describe('SalesView — bulk line refusals', () => {
     await flushPromises()
     await expect(panelAttr(wrapper, 'onSubmitPriceOverride')('item-1', { priceListId: 'pl-1' })).rejects.toBeTruthy()
     expect(addToast).toHaveBeenCalledWith(
-      expect.objectContaining({ description: 'Los paquetes no usan listas de precios: cambia el precio por paquete.' }),
+      expect.objectContaining({ description: 'Un paquete sigue la lista de precios de la venta; no se le puede poner otra lista. Si necesitas otro precio, cámbialo por paquete.' }),
     )
     wrapper.unmount()
   })

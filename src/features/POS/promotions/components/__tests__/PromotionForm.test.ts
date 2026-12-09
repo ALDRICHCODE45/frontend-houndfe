@@ -317,7 +317,7 @@ describe('PromotionForm', () => {
   // Handoff 73 §9.5: a server error about the chosen products (PROMOTION_BULK_NOT_SUPPORTED,
   // DUPLICATE_TARGET, INVALID_TARGET) reads under «Aplica a», where the products are chosen.
   it('shows a targetItems API error under «Aplica a», as an alert', () => {
-    const message = '«Lleva X paga Y» no aplica a productos a granel. Usa un descuento por porcentaje o por monto.'
+    const message = 'Un producto a granel entra en «Lleva X paga Y» solo por paquete: elige un paquete (por ejemplo, «Bolsa 400 g»). Lo vendido por peso o por monto no cuenta.'
     for (const type of ['BUY_X_GET_Y', 'PRODUCT_DISCOUNT'] as const) {
       const wrapper = mountForm(type, { apiErrors: [{ path: 'targetItems', message }] })
       const error = wrapper.get('[data-testid="target-items-error"]')
@@ -415,11 +415,26 @@ describe('PromotionForm', () => {
     // when v-if=overlappingTargets.length>0 triggers.
     const alert = wrapper.find('[data-testid="overlap-alert"]')
     expect(alert.exists()).toBe(true)
-    expect(alert.text()).toContain('superponerse')
+    // F1: the copy names what the sides hold (here categories), never «producto» for a category.
+    expect(alert.text()).toContain(
+      'Una misma categoría no puede estar en «Si el cliente compra» y en «El cliente obtiene». Si lo dejas así, la promoción no se podrá guardar.',
+    )
 
     // The submit button MUST still be present (non-blocking).
     const submit = wrapper.find('[data-testid="submit-btn"]')
     expect(submit.exists()).toBe(true)
+  })
+
+  // T5 F4 (handoff 73 §9.5.1): ADVANCED target errors from the server read under the sides.
+  it('A4.3: ADVANCED shows the server target errors (advanced-target-error)', () => {
+    const wrapper = mountForm('ADVANCED', {
+      apiErrors: [
+        { path: 'getTargetItems', message: 'Lo que compra y lo que obtiene no pueden coincidir.' },
+        { path: 'targetItems', message: 'Ese paquete ya no se puede usar.' },
+      ],
+    })
+    const errors = wrapper.findAll('[data-testid="advanced-target-error"]').map((node) => node.text())
+    expect(errors).toEqual(['Lo que compra y lo que obtiene no pueden coincidir.', 'Ese paquete ya no se puede usar.'])
   })
 
   it('A4.2: ADVANCED form does NOT render the overlap UAlert when BUY and GET are disjoint', () => {

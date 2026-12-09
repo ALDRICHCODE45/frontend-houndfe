@@ -20,7 +20,7 @@ import { usePromotionTargetNames } from '../composables/usePromotionTargetNames'
 import { usePromotionBotEligibility } from '../composables/usePromotionBotEligibility'
 import { usePromotionPriceLists } from '../composables/usePromotionPriceLists'
 import { getTypeConfig } from '../utils/promotionStatusConfig.utils'
-import { computeOverlappingTargets } from '../utils/advancedTargets.utils'
+import { computeOverlappingTargets, overlapAlertDescription } from '../utils/advancedTargets.utils'
 import {
   DISCOUNT_TYPE,
   PROMOTION_METHOD,
@@ -139,9 +139,18 @@ watch(
   },
 )
 
-// Server errors about the chosen products (PROMOTION_BULK_NOT_SUPPORTED, DUPLICATE_TARGET,
-// INVALID_TARGET) have no input of their own: they read under «Aplica a».
-const targetItemsError = computed(() => props.apiErrors?.find((error) => error.path === 'targetItems')?.message ?? null)
+// Server errors about the chosen products (PROMOTION_BULK_NOT_SUPPORTED,
+// PROMOTION_PRESENTATION_TARGET_INVALID, DUPLICATE_TARGET, INVALID_TARGET) have no input of their
+// own: they read under «Aplica a». ADVANCED reads them under its sides (overlap under «obtiene»).
+function apiErrorAt(path: string): string | null {
+  return props.apiErrors?.find((error) => error.path === path)?.message ?? null
+}
+const targetItemsError = computed(() => apiErrorAt('targetItems'))
+const advancedTargetErrors = computed(() =>
+  [apiErrorAt('buyTargetItems'), apiErrorAt('getTargetItems'), apiErrorAt('targetItems')].filter(
+    (message): message is string => !!message,
+  ),
+)
 
 // Clear API errors when user modifies the form
 watch(
@@ -332,6 +341,15 @@ const overlappingTargets = computed(() =>
     formState.getTargetItems,
   ),
 )
+
+/** F1: names what the sides hold (producto, categoría, marca, variante) and the pack case. */
+const overlapDescription = computed(() => {
+  const ids = new Set(overlappingTargets.value.map((target) => target.targetId))
+  const withPack = [...formState.buyTargetItems, ...formState.getTargetItems].some(
+    (item) => ids.has(item.targetId) && !!item.presentationId,
+  )
+  return overlapAlertDescription(formState.buyTargetType || '', withPack)
+})
 
 const overlapTitle = computed(() =>
   overlappingTargets.value.length === 1
@@ -684,6 +702,7 @@ const overlapTitle = computed(() =>
                 :selected-items="formState.targetItems"
                 :allow-variants="true"
                 :side="TARGET_SIDE.DEFAULT"
+                pack-mode="required"
                 @update:target-type="onAppliesToChange"
                 @update:selected-items="formState.targetItems = $event"
               />
@@ -716,6 +735,7 @@ const overlapTitle = computed(() =>
                 :selected-items="formState.buyTargetItems"
                 :allow-variants="true"
                 :side="TARGET_SIDE.BUY"
+                pack-mode="optional"
                 label="Elementos de cualquiera de los siguientes"
                 @update:target-type="onBuyTargetTypeChange"
                 @update:selected-items="formState.buyTargetItems = $event"
@@ -753,12 +773,21 @@ const overlapTitle = computed(() =>
                 :selected-items="formState.getTargetItems"
                 :allow-variants="true"
                 :side="TARGET_SIDE.GET"
+                pack-mode="optional"
                 label="De cualquiera de los siguientes"
                 @update:target-type="onGetTargetTypeChange"
                 @update:selected-items="formState.getTargetItems = $event"
               />
             </div>
           </div>
+
+          <p
+            v-for="message in advancedTargetErrors"
+            :key="message"
+            data-testid="advanced-target-error"
+            role="alert"
+            class="mt-4 flex items-start gap-1.5 text-[13px] font-medium text-(--hf-danger)"
+          ><UIcon name="i-lucide-circle-alert" class="mt-0.5 size-4 shrink-0" aria-hidden="true" /><span>{{ message }}</span></p>
 
           <!-- ── Non-blocking overlap warning (advanced-promotion-type WU-A) ──
                Spec: surface a non-blocking UI hint when BUY and GET share a
@@ -773,7 +802,7 @@ const overlapTitle = computed(() =>
             data-testid="overlap-alert"
             class="mt-4"
             :title="overlapTitle"
-            description="Los objetivos de compra y obtención no pueden superponerse. El backend rechazará la promoción si los mismos productos aparecen en ambos lados."
+            :description="overlapDescription"
           />
         </HfSectionCard>
 

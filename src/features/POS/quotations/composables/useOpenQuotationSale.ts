@@ -31,7 +31,7 @@ const POS_SALES_PATH = '/pos/ventas/nueva'
 export const SALE_IN_PROGRESS_ELSEWHERE =
   'La venta está en curso en el punto de venta de quien la convirtió.'
 export const SALE_OPEN_FAILED = 'No pudimos abrir la venta. Inténtalo de nuevo.'
-export const SALE_DISCARDED = 'La venta que salió de esta cotización se eliminó.'
+export const SALE_DISCARDED = 'La venta que salió de esta cotización se eliminó. La cotización volvió a «Enviada».'
 
 /** «Ver venta» is offered when there is a sale and its status is not `null` (deleted / no link).
  *  A payload without `saleStatus` keeps the link; the status is resolved on click. */
@@ -111,6 +111,8 @@ export function useOpenQuotationSale() {
       if (!resolved) return await openDraft(target.saleId, true)
       if (!resolved.saleId || resolved.saleStatus === null) {
         if (target.saleStatus === undefined) notice.value = SALE_DISCARDED
+        // Handoff 23 §3: the quotation is SENT again; refresh what the screen shows.
+        void queryClient.invalidateQueries({ queryKey: ['quotations'] })
         return false
       }
       if (resolved.saleStatus === 'DRAFT') return await openDraft(resolved.saleId, false)

@@ -97,6 +97,11 @@ function variantName(id: string | null): string | null {
       <div>
         <h3 id="product-presentations-title" class="m-0 text-sm font-semibold text-highlighted">Paquetes</h3>
         <p class="m-0 text-[13px] text-muted">Paquetes armados que se venden por pieza: «Bolsa 400 g», «Costal 1 kg».</p>
+        <!-- T5 (S7, handoff 73 §4.2, §9.3): the price shown is PUBLICO; at the sale a computed pack
+             uses the sale's list (the customer's or the one chosen), a fixed one never changes. -->
+        <p class="m-0 text-[13px] text-muted" data-testid="presentations-price-list-note">
+          Sin precio fijo, el paquete sigue la lista de precios de la venta (la del cliente o la elegida); aquí ves el de PUBLICO.
+        </p>
       </div>
       <UButton
         v-if="canUpdate"
@@ -142,7 +147,7 @@ function variantName(id: string | null): string | null {
           </span>
           <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
             <span class="hf-figure font-semibold text-highlighted">{{ formatCentsMXN(presentation.priceCents) }}</span>
-            <span class="text-muted">{{ presentation.priceSource === 'FIXED' ? 'Precio fijo' : 'Calculado' }}</span>
+            <span class="text-muted">{{ presentation.priceSource === 'FIXED' ? 'Precio fijo · en todas las listas' : 'Calculado · PUBLICO' }}</span>
             <StatusBadge v-if="presentation.archivedAt" tone="neutral" label="Archivado" />
           </span>
         </div>

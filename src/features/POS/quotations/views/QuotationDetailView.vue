@@ -15,6 +15,7 @@ import AssignCustomerSlideover from '@/features/POS/sales/components/AssignCusto
 import PriceListSelector from '@/features/POS/sales/components/PriceListSelector.vue'
 import ProductSearchPanel from '@/features/POS/sales/components/ProductSearchPanel.vue'
 import BulkQuantityDialog from '@/features/POS/sales/components/bulk/BulkQuantityDialog.vue'
+import { nonPublicPriceListName } from '@/features/POS/sales/utils/salePriceList'
 import type { BulkAddTarget } from '@/features/POS/sales/components/bulk/bulkTarget'
 import type { BulkQuantityChoice, LineQuantityBody } from '@/features/POS/sales/utils/bulkLine.utils'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
@@ -200,6 +201,14 @@ const priceListLabel = computed<string>(() => {
   if (!id) return 'PUBLICO'
   return priceListsQuery.data.value?.find((list) => list.id === id)?.name ?? '—'
 })
+
+/**
+ * T5 (handoff 73 §9.6): the quotation's list when it is not PUBLICO. The bulk dialog then hides the
+ * PUBLICO figures of computed packs; the quotation line shows the price of its list.
+ */
+const quotationNonPublicPriceListName = computed<string | null>(() =>
+  nonPublicPriceListName(quotation.value?.globalPriceListId ?? null, priceListsQuery.data.value),
+)
 
 // ── REQ-QTN-016: seller assignment (backend §3.13d) ───────────────────────────
 // The backend exposes `PUT /quotations/drafts/:id/seller` and the cache
@@ -973,13 +982,11 @@ const conversion = useConvertQuotationToSale()
 const isConvertDialogOpen = ref(false)
 
 const isConverted = computed(() => quotation.value?.status === 'CONVERTED_TO_SALE')
-/** Converted, but its sale draft was deleted from the POS (`saleId: null`): it can convert again. */
-const isSaleDiscarded = computed(() => isConverted.value && quotation.value?.saleId === null)
 
 const canConvert = computed(
   () => !!quotation.value && canConvertPermission.value && canConvertQuotation(quotation.value),
 )
-const convertLabel = computed(() => (isSaleDiscarded.value ? 'Convertir de nuevo' : 'Convertir en venta'))
+const convertLabel = 'Convertir en venta'
 /** DRAFT keeps «Enviar cotización» as its one primary, so there the action lives in the ⋮ menu. */
 const showConvertButton = computed(() => canConvert.value && !isDraft.value)
 
@@ -1639,35 +1646,29 @@ function onHeaderAction(key: string): void {
               </section>
 
               <!-- odd T3 / S5 — converted to sale: when, and the way to the sale. A discarded sale
-                   draft (saleId null) can be converted again from the header. -->
+                   draft sends the quotation back to «Enviada» (handoff 23 §3). -->
               <section
                 v-if="isConverted"
                 class="min-w-0 quotation-banner"
                 data-testid="converted-banner"
               >
-                <template v-if="isSaleDiscarded">
-                  <p class="font-semibold">Venta descartada</p>
-                  <p class="mt-1 text-muted">La venta que salió de esta cotización se eliminó.</p>
-                </template>
-                <template v-else>
-                  <p class="font-semibold">
-                    Convertida en venta<template v-if="convertedAtFormatted">
-                      el {{ convertedAtFormatted }}</template>
-                  </p>
-                  <button
-                    v-if="showSaleLink"
-                    type="button"
-                    class="quotation-inline-link mt-1"
-                    data-testid="converted-view-sale"
-                    :disabled="saleOpener.isPending.value"
-                    @click="viewConvertedSale"
-                  >Ver venta</button>
-                  <p
-                    v-if="saleOpener.notice.value"
-                    class="mt-1 text-muted"
-                    data-testid="converted-sale-notice"
-                  >{{ saleOpener.notice.value }}</p>
-                </template>
+                <p class="font-semibold">
+                  Convertida en venta<template v-if="convertedAtFormatted">
+                    el {{ convertedAtFormatted }}</template>
+                </p>
+                <button
+                  v-if="showSaleLink"
+                  type="button"
+                  class="quotation-inline-link mt-1"
+                  data-testid="converted-view-sale"
+                  :disabled="saleOpener.isPending.value"
+                  @click="viewConvertedSale"
+                >Ver venta</button>
+                <p
+                  v-if="saleOpener.notice.value"
+                  class="mt-1 text-muted"
+                  data-testid="converted-sale-notice"
+                >{{ saleOpener.notice.value }}</p>
               </section>
 
               <!-- S8 — CANCELLED detail banner (REQ-QTN-012). The backend stamps the
@@ -1925,6 +1926,7 @@ function onHeaderAction(key: string): void {
           v-model:open="bulkAddOpen"
           :target="bulkAddTarget"
           portal-class="quotations-workspace-portal"
+          :price-list-name="quotationNonPublicPriceListName"
           :on-submit="submitBulkAdd"
         />
       </div>

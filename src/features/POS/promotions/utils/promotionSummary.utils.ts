@@ -323,7 +323,10 @@ export function buildPromotionSummaryBullets(state: PromotionFormState): string[
  * - 3+ items: "Lámpara de mesa, Vela aromática y 1 más"
  */
 function formatTargetNames(items: PromotionTargetItemFormEntry[]): string {
-  const names = items.map((i) => i.name).filter(Boolean)
+  // Handoff 73 §9.5.1: a pack reads with its product («Croqueta a granel · Bolsa 400 g»).
+  const names = items
+    .map((i) => (i.presentationId && i.productName && i.name ? `${i.productName} · ${i.name}` : i.name))
+    .filter(Boolean)
   if (names.length === 0) return ''
   if (names.length === 1) return names[0]!
   if (names.length === 2) return `${names[0]} y ${names[1]}`

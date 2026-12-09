@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type {
   PromotionTargetItemFormEntry,
   PromotionTargetType,
@@ -7,6 +7,8 @@ import type {
 import { chipLabel } from '../../utils/promotionChipLabel'
 import FlatChecklistPanel from './FlatChecklistPanel.vue'
 import VariantsPanel from './VariantsPanel.vue'
+import PromotionPackGroup from './PromotionPackGroup.vue'
+import type { PromotionPackMode } from '../../utils/promotionPackTargets'
 import { PROMOTION_TARGET_TYPE } from '../../constants/promotion.constants'
 
 // ── Props & emits ─────────────────────────────────────────────────────────────
@@ -20,6 +22,8 @@ const props = defineProps<{
   selectedItems: PromotionTargetItemFormEntry[]
   /** Reserved — VARIANTS routing honors allowVariants. */
   allowVariants?: boolean
+  /** Handoff 73 §9.5.1: whether chosen bulk products offer their packs (PRODUCTS only). */
+  packMode?: PromotionPackMode
 }>()
 
 const emit = defineEmits<{
@@ -62,6 +66,23 @@ watch(
 )
 
 // ── Handlers ─────────────────────────────────────────────────────────────────
+
+// ── Packs of the chosen bulk products (handoff 73 §9.5.1) ─────────────────────
+const offersPacks = computed(
+  () => props.type === PROMOTION_TARGET_TYPE.PRODUCTS && !!props.packMode && props.packMode !== 'none',
+)
+
+/** One group per chosen bulk product, in pick order. */
+const packGroups = computed(() => {
+  if (!offersPacks.value) return []
+  const groups = new Map<string, string>()
+  for (const entry of staged.value) {
+    if (!entry.soldInBulk && !entry.presentationId) continue
+    if (groups.has(entry.targetId)) continue
+    groups.set(entry.targetId, entry.presentationId ? (entry.productName ?? entry.targetId) : entry.name)
+  }
+  return [...groups].map(([productId, productName]) => ({ productId, productName }))
+})
 
 function onUpdateStaged(next: PromotionTargetItemFormEntry[]) {
   staged.value = next
@@ -147,12 +168,25 @@ defineExpose({ onConfirm, onCancel, staged })
     <template #body>
       <div class="flex flex-col gap-4">
         <!-- Flat panel: CATEGORIES | BRANDS | PRODUCTS (REQ-1, REQ-3, REQ-5) -->
-        <FlatChecklistPanel
+        <template
           v-if="type === PROMOTION_TARGET_TYPE.CATEGORIES || type === PROMOTION_TARGET_TYPE.BRANDS || type === PROMOTION_TARGET_TYPE.PRODUCTS"
+        >
+        <FlatChecklistPanel
           :data-source="type"
           :staged="staged"
+          :mark-bulk="offersPacks"
           @update:staged="onUpdateStaged"
         />
+        <PromotionPackGroup
+          v-for="group in packGroups"
+          :key="group.productId"
+          :product-id="group.productId"
+          :product-name="group.productName"
+          :staged="staged"
+          :pack-mode="packMode === 'required' ? 'required' : 'optional'"
+          @update:staged="onUpdateStaged"
+        />
+        </template>
         <!-- Variants accordion: VARIANTS (REQ-4) -->
         <VariantsPanel
           v-else-if="type === PROMOTION_TARGET_TYPE.VARIANTS"

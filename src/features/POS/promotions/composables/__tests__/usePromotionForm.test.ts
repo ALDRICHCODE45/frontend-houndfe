@@ -1206,7 +1206,7 @@ describe('mapApiErrorToFields', () => {
       expect(result.fieldErrors).toEqual([
         {
           path: 'targetItems',
-          message: '«Lleva X paga Y» no aplica a productos a granel. Usa un descuento por porcentaje o por monto.',
+          message: 'Un producto a granel entra en «Lleva X paga Y» solo por paquete: elige un paquete (por ejemplo, «Bolsa 400 g»). Lo vendido por peso o por monto no cuenta.',
         },
       ])
       expect(result.toastMessage).toBeNull()
@@ -1310,7 +1310,7 @@ describe('mapApiErrorToFields', () => {
     expect(result.fieldErrors).toHaveLength(1)
     expect(result.fieldErrors[0]!.path).toBe('getTargetItems')
     expect(result.fieldErrors[0]!.message).toBe(
-      'Los objetivos de compra y obtención no pueden superponerse.',
+      'Lo que compra y lo que obtiene no pueden coincidir. Un producto completo y uno de sus paquetes tampoco pueden ir uno en cada lado; dos paquetes distintos sí.',
     )
     expect(result.toastMessage).toBeNull()
   })
@@ -1323,7 +1323,7 @@ describe('mapApiErrorToFields', () => {
     expect(result.fieldErrors).toHaveLength(1)
     expect(result.fieldErrors[0]!.path).toBe('getTargetItems')
     expect(result.fieldErrors[0]!.message).toBe(
-      'Los objetivos de compra y obtención no pueden superponerse.',
+      'Lo que compra y lo que obtiene no pueden coincidir. Un producto completo y uno de sus paquetes tampoco pueden ir uno en cada lado; dos paquetes distintos sí.',
     )
     expect(result.toastMessage).toBeNull()
   })
@@ -1369,7 +1369,7 @@ describe('mapApiErrorToFields', () => {
     expect(result.fieldErrors).toHaveLength(1)
     expect(result.fieldErrors[0]!.path).toBe('getTargetItems')
     expect(result.fieldErrors[0]!.message).toBe(
-      'Los objetivos de compra y obtención no pueden superponerse.',
+      'Lo que compra y lo que obtiene no pueden coincidir. Un producto completo y uno de sus paquetes tampoco pueden ir uno en cada lado; dos paquetes distintos sí.',
     )
   })
 

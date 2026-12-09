@@ -35,6 +35,7 @@ import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import ManagerApprovalDialog from '../components/approval/ManagerApprovalDialog.vue'
 import BulkQuantityDialog from '../components/bulk/BulkQuantityDialog.vue'
 import { bulkTargetOf, type BulkAddTarget } from '../components/bulk/bulkTarget'
+import { nonPublicPriceListName } from '../utils/salePriceList'
 import { LOOKUP_FAILED_MESSAGE, lookupPosProduct } from '../utils/posProductLookup'
 import {
   bulkLineErrorMessage,
@@ -707,10 +708,19 @@ function addItemErrorMessage(error: unknown, displayUnit: BulkAddTarget['display
 // ── bulk-selling T2 (handoff 73 §9.1): Peso / Monto / Presentación ──────────
 const bulkAddTarget = shallowRef<BulkAddTarget | null>(null)
 const bulkAddOpen = ref(false)
+/** T5 (handoff 73 §9.3): the sale's list when it is not PUBLICO, read when the dialog opens. */
+const bulkAddPriceListName = ref<string | null>(null)
+
+/** The active sale's list name when it is not PUBLICO (the catalog and the search only know PUBLICO). */
+function activeNonPublicPriceListName(): string | null {
+  const lists = queryClient.getQueryData?.<GlobalPriceList[]>(productQueryKeys.globalPriceLists()) ?? []
+  return nonPublicPriceListName(activeDraft.value?.globalPriceListId ?? null, lists)
+}
 
 function handleAddBulkProduct(target: BulkAddTarget) {
   if (target.imageUrl) setImage(getImageKey(target.productId, target.variantId), target.imageUrl)
   bulkAddTarget.value = target
+  bulkAddPriceListName.value = activeNonPublicPriceListName()
   bulkAddOpen.value = true
 }
 
@@ -1618,12 +1628,14 @@ async function handleChargeDraft(
 ) {
   inlineAmountError.value = null
   // Handoff 67 order: LINE_PRICE_MISSING is checked before the $0.00 total, so with a line still
-  // without approval the charge goes out as is (no manager PIN asked for nothing).
+  // without approval the charge goes out as is (no manager PIN asked for nothing). S5 (owner decision
+  // 2026-12-09): when every line is a gift or an approved line without price, no total PIN either.
   if (
     isKnownZeroTotal(saleId) &&
     !('approval' in payload) &&
     !chargeApprovals.holds(saleId, 'approval') &&
-    !unpricedLineApprovals.hasUnapproved(saleId)
+    !unpricedLineApprovals.hasUnapproved(saleId) &&
+    !unpricedLineApprovals.allLinesApproved(saleId)
   ) {
     openZeroTotalApproval(saleId, payload)
     return
@@ -1911,7 +1923,8 @@ async function handlePrintTicket(saleId: string) {
 }
 
 // S5 (handoff 52 §2 / 67, live check of 1142cdc6): a counter sale whose total is known to be $0.00 has
-// nothing to collect. «Cobrar» goes straight to the $0.00 manager approval (PIN + reason) with one
+// nothing to collect. «Cobrar» charges at once when every line is already approved (gifts, lines
+// without price; owner decision 2026-12-09); otherwise it goes to the $0.00 manager approval (PIN + reason) with one
 // $0.00 tender — the body the backend checks — instead of a method picker stacked under the dialog,
 // where the live sheet closed before the approval could open. With a line still without approval the
 // charge goes out as is and the server answers LINE_PRICE_MISSING first (handleChargeDraft).
@@ -2327,6 +2340,8 @@ const searchSaleHandlers: SearchSaleHandlers = {
   addProduct: (productId, variantId) => addProductResolvingBulk(productId, variantId),
   // Handoff 73 §5.2: a PRESENTATION hit adds one pack through the scan's own pack add.
   addPresentation: (productId, variantId, presentationId) => handleAddPresentation(productId, variantId, presentationId),
+  // T5 (handoff 73 §9.3): with another list, a computed pack is charged at it, not at the PUBLICO search price.
+  packPriceListName: activeNonPublicPriceListName,
   pickVariant: openVariantPickerFromSearch,
   assignCustomer: handleAssignCustomerFromSearch,
 }
@@ -2887,6 +2902,7 @@ useGlobalSearchContext({
       v-model:open="bulkAddOpen"
       :target="bulkAddTarget"
       :portal-class="ENTRY_PORTAL_CLASS"
+      :price-list-name="bulkAddPriceListName"
       :on-submit="submitBulkAdd"
     />
 

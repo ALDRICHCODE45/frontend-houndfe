@@ -5,9 +5,11 @@ import {
   DAY_OF_WEEK,
   DISCOUNT_TYPE,
   PROMOTION_METHOD,
+  PROMOTION_TARGET_TYPE,
   PROMOTION_TYPE,
 } from '../constants/promotion.constants'
 import { MAX_PRODUCT_UNITS_LIMIT, PROMOTION_CAPACITY_MODE } from './promotion.types'
+import { bareBulkEntries, packRequiredMessage } from '../utils/promotionPackTargets'
 
 // ── BXGY-only constants (REQ-11) ───────────────────────────────────────────────
 //
@@ -17,6 +19,19 @@ import { MAX_PRODUCT_UNITS_LIMIT, PROMOTION_CAPACITY_MODE } from './promotion.ty
 // scoped to the BXGY branch only so the base `appliesTo: z.string()` stays
 // free for ORDER_DISCOUNT (`appliesTo: ''`) and ADVANCED (`appliesTo: ''`).
 // Tuple lives in `constants/promotion.constants.ts` — see BXGY_ALLOWED_APPLIES_TO.
+
+// ── Target entries ─────────────────────────────────────────────────────────────
+//
+// Handoff 73 §9.5.1: an entry may stand for a pack of a bulk product (`presentationId`), and a bulk
+// product chosen without a pack carries `soldInBulk` so «Lleva X paga Y» can ask for one before
+// saving. Both are optional so every existing entry keeps validating.
+const targetItemSchema = z.object({
+  targetId: z.string(),
+  name: z.string(),
+  productName: z.string().optional(),
+  presentationId: z.string().optional(),
+  soldInBulk: z.boolean().optional(),
+})
 
 // ── Base shared fields ─────────────────────────────────────────────────────────
 
@@ -38,7 +53,7 @@ const baseSchema = z.object({
   discountValue: z.number(),
   // PRODUCT_DISCOUNT
   appliesTo: z.string(),
-  targetItems: z.array(z.object({ targetId: z.string(), name: z.string() })),
+  targetItems: z.array(targetItemSchema),
   // ORDER_DISCOUNT
   hasMinPurchase: z.boolean(),
   minPurchaseAmountCents: z.number(),
@@ -48,9 +63,9 @@ const baseSchema = z.object({
   getDiscountPercent: z.number(),
   // ADVANCED sides
   buyTargetType: z.string(),
-  buyTargetItems: z.array(z.object({ targetId: z.string(), name: z.string() })),
+  buyTargetItems: z.array(targetItemSchema),
   getTargetType: z.string(),
-  getTargetItems: z.array(z.object({ targetId: z.string(), name: z.string() })),
+  getTargetItems: z.array(targetItemSchema),
   // Conditions
   hasVigencia: z.boolean(),
   startDate: z.string(),
@@ -240,6 +255,19 @@ export const promotionFormSchema = baseSchema.superRefine((data, ctx) => {
         message: 'Debe seleccionar al menos un producto',
         path: ['targetItems'],
       })
+    }
+
+    // Handoff 73 §9.5.1: a bulk product enters «Lleva X paga Y» only through one of its packs
+    // (the server answers PROMOTION_BULK_NOT_SUPPORTED otherwise). The section shows the same hint.
+    if (data.appliesTo === PROMOTION_TARGET_TYPE.PRODUCTS) {
+      const bare = bareBulkEntries(data.targetItems)[0]
+      if (bare) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: packRequiredMessage(bare.name || bare.targetId),
+          path: ['targetItems'],
+        })
+      }
     }
 
     if (data.buyQuantity == null || data.buyQuantity === 0) {
