@@ -9,10 +9,10 @@ Branch feat/multi-axis-variants. Products get an ordered list of free-named axes
 - S5 Owner UX preference (relayed by backend 2026-12-08): «Siempre lo más configurable y flexible: que el cliente pueda armar sus propias opciones, cambiar y revertir, aunque la curva de aprendizaje sea mayor. Evitar comportamientos fijos.» Permissions never roles; neutral Mexican Spanish; no checkboxes.
 
 ## Tasks
-- T1 S2–S5 product editor (types, new product axes+options, existing product axes endpoints, composed name, errors) — worker A
-- T2 S3 item 3 public catalog detail selector per axis — worker B
-- T3 S3 item 4 option/value readers prefer options/name (within product surfaces) — worker A
-- T4 Live Playwright once backend runs the branch on dev
+- [x] T1 S2–S5 product editor (types, new product axes+options, existing product axes endpoints, composed name, errors) — worker A — commits d849b158, 40335d26
+- [x] T2 S3 item 3 public catalog detail selector per axis — worker B — commit 7bdf15d5
+- [x] T3 S3 item 4 option/value readers prefer options/name (within product surfaces) — worker A — commit d849b158
+- [x] T4 Live Playwright — parent — L5, L7
 
 ## Log
 - L1 Owner: S1. Backend peer message (2026-12-08) relayed the Pulpos gap roadmap (receiving O4 next) and S5; handoff 68 copied to odd/handoffs/.
@@ -20,3 +20,6 @@ Branch feat/multi-axis-variants. Products get an ordered list of free-named axes
 - L3 (backend 2026-12-08 23:52): dev :3003 now serves multi-axis (worktree /tmp/houndfe-deploy-main at 59071aa2, migration 20261222000000 applied); product detail returns axes and options. T4 unblocked.
 - L4 (backend): products whose variants don't all share one option with unique values (e.g. dev showcase products created by name only, like «Arnés Acolchado») stay axes [] / options [] and work by name. Converting in the UI = adding the first axis (POST /products/:id/axes with a value per variant), which replaces each variant name with its value (handoff 68 §compat). Live test: convert «Arnés Acolchado» (prefill current names) and create a new 2-axis product.
 - L5 (live Playwright 2026-12-08, preview → :3003, after 7bdf15d5 + d849b158): «Arnés Acolchado» Presentaciones shows «Agregar eje» + suggestion chips; add «Tamaño» prefilled Chico/Mediano/Grande → POST axes 201; add «Color» Negro/Rojo/Azul → 201, table one column per axis, names «Chico / Negro»; reorder with confirm «¿Cambiar el orden de los ejes?» → PUT 200, names «Negro / Chico»; public catalog /catalogo/centro/p/3dc07955… shows Color and Tamaño selectors, Negro disables Mediano/Grande, choosing Azul jumps to Grande, «Presentación Azul / Grande»; remove Color with confirm → DELETE 200, back to Chico/Mediano/Grande on axis Tamaño. FAIL: new product (/pos/products/new) has no «Agregar eje»; «Agregar variante» opens the old single fixed «Opción» select, so a new multi-axis product (S3: axes + options in POST /products) cannot be created from the UI.
+- L6 (verify 2026-12-08, native review unavailable): PASS items 1–6 (bodies/paths, warnings, error mapping, duplicates, no regression without axes, catalog prefix-disabling judged sound, copy). MEDIUM D1 removing the last axis on a new product → POST {value} without name → 400; MEDIUM D2 axes editor hidden on new product (same as L5); LOW D3 add axis while variants load → 400; LOW D4 repeated internal spaces not collapsed client-side. Correction worker launched.
+- L7 (2026-12-09): correction 40335d26 (products tests 3708 PASS, type-check clean). Live re-check: /pos/products/new → Presentaciones shows «Agregar eje» + chips; Tamaño + Color added; «Agregar variante» uses per-axis fields; variants Chico/Azul and Grande/Rojo; «Crear producto» → POST /products 201 with axes [{Tamaño},{Color}] and per-variant options; GET shows axes Tamaño, Color and variants «Chico / Azul», «Grande / Rojo». Test product QA Collar multi-eje deleted (204). Arnés Acolchado left with axis Tamaño (Chico/Mediano/Grande).
+- L8 (2026-12-09): full suite 1399 files / 22717 tests PASS, type-check clean. Backend multi-axis branch is merged only locally on its side (dev worktree 59071aa2); FE tolerates missing axes/options, so main works against an older backend.
