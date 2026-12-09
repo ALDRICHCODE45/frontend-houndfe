@@ -2,6 +2,7 @@
 import { computed, inject, ref, useId } from 'vue'
 import type { Sale } from '../interfaces/sale.types'
 import { formatCentsMXN } from '../utils/currency.utils'
+import { lineUnitCount } from '../utils/bulkLine.utils'
 import { zeroPriceBlockMessage } from '../utils/zeroPrice.utils'
 import { SALE_LINE_ZERO_PRICE_KEY } from './zeroPrice/saleLineZeroPrice'
 import {
@@ -59,7 +60,7 @@ const countText = computed(() => {
 })
 
 const totalQuantity = computed(() =>
-  items.value.reduce((sum, item) => sum + item.quantity, 0),
+  items.value.reduce((sum, item) => sum + lineUnitCount(item), 0),
 )
 
 const subtotalCents = computed(() => props.sale.subtotalCents ?? 0)

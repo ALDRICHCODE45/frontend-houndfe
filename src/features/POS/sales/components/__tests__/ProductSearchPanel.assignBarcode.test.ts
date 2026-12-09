@@ -45,6 +45,20 @@ vi.mock('@/features/global-search/remote/httpRemoteSource', () => ({
   }),
 }))
 
+// bulk-selling: a scanned product off the visible cards is looked up to know if it is bulk (a failed
+// lookup never adds); here every lookup answers a unit product.
+vi.mock('../../api/sale.api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/sale.api')>()
+  return {
+    ...actual,
+    saleApi: {
+      ...actual.saleApi,
+      getProductDetail: (id: string) =>
+        Promise.resolve({ id, name: 'Croquetas', soldInBulk: false, price: null, mainImage: null, variants: [] }),
+    },
+  }
+})
+
 const fetchPosCatalog = vi.fn()
 vi.mock('../../api/posCatalog', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/posCatalog')>()

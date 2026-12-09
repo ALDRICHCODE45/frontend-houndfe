@@ -169,8 +169,8 @@ describe('ProductDetailView — read-only quantity on edit', () => {
     const view = await mountView()
     const stock = view.get('[data-testid="product-detail-stock-readonly"]')
     expect(stock.text()).toContain('Disponible 1')
-    expect(stock.text()).toContain('Apartado 2')
-    expect(view.get('[data-summary="stock"]').text()).toContain('Apartado 2')
+    expect(stock.text()).toContain('2 apartados')
+    expect(view.get('[data-summary="stock"]').text()).toContain('2 apartados')
   })
 
   it('shows the same plain figure with reserved 0', async () => {
@@ -207,13 +207,13 @@ describe('ProductDetailView — read-only quantity on edit', () => {
       ])
       const view = await mountView()
       const cells = view.findAll('[data-testid="variant-stock-readonly"]')
-      expect(cells[0]!.text()).toContain('Apartado 2')
+      expect(cells[0]!.text()).toContain('2 apartados')
       expect(cells[1]!.text()).toBe('9')
       view.findComponent(ProductVariantsTable).vm.$emit('action', 'edit', 'v1')
       await flushPromises()
       const stock = document.querySelector('[data-testid="variant-edit-stock-readonly"]')!
       expect(stock.textContent).toContain('Disponible 4')
-      expect(stock.textContent).toContain('Apartado 2')
+      expect(stock.textContent).toContain('2 apartados')
     })
 
     it('edits a saved variant without quantity: read-only figure and a PATCH without the key', async () => {

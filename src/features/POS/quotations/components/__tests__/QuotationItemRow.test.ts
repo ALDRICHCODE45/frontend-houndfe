@@ -541,3 +541,50 @@ describe('QuotationItemRow — read-only quantity (COT-08)', () => {
     expect(wrapper.text().match(/\$24\.65 c\/u/g)).toHaveLength(1)
   })
 })
+
+// bulk-selling verify item 3: a weight line never reads «Descuento en 1 de 400 unidades».
+describe('QuotationItemRow — bulk discount units', () => {
+  it('a weight line with a partial reward shows no unit count', () => {
+    const wrapper = mountRow(makeItem({
+      quantity: 400,
+      quantityScale: 1000,
+      displayUnit: 'kg',
+      quantityDisplay: '0.400',
+      presentation: null,
+      rewardKind: 'CAPPED_DISCOUNT',
+      rewardUnitCount: 1,
+      discountAmountCents: 500,
+      lineDiscountCents: 500,
+    }))
+    expect(wrapper.find('[data-testid="discount-units"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('de 400 unidades')
+  })
+})
+
+// bulk-selling verify L3: the quotation weight-line dialog waits for the request too.
+describe('QuotationItemRow — weight-line change waits for the server', () => {
+  it('awaits onUpdateQuantity and rethrows its refusal for the dialog', async () => {
+    const onUpdateQuantity = vi.fn().mockRejectedValue(new Error('Escribe un peso mayor que 0 con hasta 3 decimales.'))
+    const wrapper = mount(QuotationItemRow, {
+      props: {
+        item: makeItem({ quantity: 400, quantityScale: 1000, displayUnit: 'kg', quantityDisplay: '0.400', presentation: null }),
+        onUpdateQuantity,
+      },
+      global: {
+        stubs: {
+          ...stubs,
+          BulkQuantityDialog: {
+            name: 'BulkQuantityDialog',
+            props: ['onSubmit', 'open', 'mode', 'target', 'initialKg', 'initialAmountCents', 'portalClass'],
+            template: '<div />',
+          },
+        },
+        components: { UButton: stubs.UButton, UInputNumber: stubs.UInputNumber, InputNumber: stubs.InputNumber },
+      },
+    })
+    await wrapper.get('[data-testid="bulk-quantity-change"]').trigger('click')
+    const dialog = wrapper.getComponent({ name: 'BulkQuantityDialog' })
+    await expect((dialog.props('onSubmit') as (c: unknown) => Promise<void>)({ mode: 'weight', quantityKg: '1' })).rejects.toThrow('hasta 3 decimales')
+    expect(onUpdateQuantity).toHaveBeenCalledWith('item-1', { quantityKg: '1' })
+  })
+})

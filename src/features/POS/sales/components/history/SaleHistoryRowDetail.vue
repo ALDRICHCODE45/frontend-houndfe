@@ -5,6 +5,8 @@
  * sale detail; «Cobrar» only when the consumer allows it, the user may register a payment
  * (`update:Sale`, as on the sale detail page) and the confirmed sale still owes.
  */
+import { isWeightLine, lineQuantityText } from '../../utils/bulkLine.utils'
+import type { SaleDetailItem } from '../../interfaces/sale.types'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
@@ -61,6 +63,11 @@ const canCharge = computed(
     sale.value.debtCents > 0 &&
     authStore.userCan('update', 'Sale'),
 )
+
+/** Handoff 73 §9.2: «0.400 kg» for a weight line (never the gram integer), «2 pzas» otherwise. */
+function historyQuantity(item: SaleDetailItem): string {
+  return isWeightLine(item) ? lineQuantityText(item) : quantityLabel(item.quantity)
+}
 
 function quantityLabel(quantity: number): string {
   return `${quantity} ${quantity === 1 ? 'pza' : 'pzas'}`
@@ -158,7 +165,7 @@ function charge() {
                 class="col-start-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--hf-muted)]"
               >
                 <span>{{
-                  [item.variantName, quantityLabel(item.quantity)].filter(Boolean).join(' · ')
+                  [item.variantName, item.presentation?.name, historyQuantity(item)].filter(Boolean).join(' · ')
                 }}</span>
                 <SaleLinePetLabel v-if="item.pet" :pet="item.pet" />
               </span>

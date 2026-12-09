@@ -24,7 +24,18 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useQuotationItemStock } from '../composables/useQuotationItemStock'
 import type { QuotationItemResponseDto } from '../interfaces/quotation.types'
-import { formatCentsMXN, lineCents } from '../utils/currency.utils'
+import { formatCentsMXN } from '../utils/currency.utils'
+import BulkQuantityDialog from '@/features/POS/sales/components/bulk/BulkQuantityDialog.vue'
+import type { BulkAddTarget } from '@/features/POS/sales/components/bulk/bulkTarget'
+import {
+  changeQuantityBody,
+  isWeightLine,
+  lineGrossCents,
+  lineQuantityText,
+  requestedAmountText,
+  type BulkQuantityChoice,
+  type LineQuantityBody,
+} from '@/features/POS/sales/utils/bulkLine.utils'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActionsMenu.vue'
 
@@ -32,12 +43,15 @@ const props = withDefaults(
   defineProps<{
     item: QuotationItemResponseDto
     readonly?: boolean
+    /** Verify L3: a weight line's Peso / Monto change, awaited by its dialog (inline errors). */
+    onUpdateQuantity?: (itemId: string, body: LineQuantityBody) => Promise<unknown>
   }>(),
-  { readonly: false },
+  { readonly: false, onUpdateQuantity: undefined },
 )
 
 const emit = defineEmits<{
-  'update-quantity': [itemId: string, quantity: number]
+  /** Handoff 73 §9.1: a number for units / packages; a weight line sends its `quantityKg` / `amountCents` body. */
+  'update-quantity': [itemId: string, quantity: number | LineQuantityBody]
   'request-price-override': [itemId: string]
   'request-remove': [itemId: string]
 }>()
@@ -68,7 +82,8 @@ const lineSavingCents = computed(() => {
 /** NET line total: the API's `subtotalCents` when sent (never `unit × qty` on a reward line). */
 const lineSubtotalCents = computed(() => {
   if (typeof props.item.subtotalCents === 'number') return props.item.subtotalCents
-  const gross = lineCents(props.item.unitPriceCents, props.item.quantity)
+  // Handoff 73 §2: a weight line is per kg rounded half up, never price × grams.
+  const gross = lineGrossCents(props.item.unitPriceCents, props.item)
   return isRewardLine.value ? Math.max(0, gross - lineSavingCents.value) : gross
 })
 
@@ -80,13 +95,45 @@ const rewardSavingText = computed(() =>
 /** D18: «Descuento en 3 de 5 unidades» when the promotion reached only part of the line. */
 const discountUnitsText = computed<string | null>(() => {
   const units = props.item.rewardUnitCount
+  // Handoff 73 §9.5: a weight line is 1 unit of a promotion's quota; it never reads «1 de 400 unidades».
+  if (isWeightLine(props.item)) return null
   if (!isRewardLine.value || typeof units !== 'number' || units <= 0) return null
   if (units >= props.item.quantity) return null
   return `Descuento en ${units} de ${props.item.quantity} ${props.item.quantity === 1 ? 'unidad' : 'unidades'}`
 })
 
-/** Compact `${formatted}` for the unit price — matches SaleItemRow. */
-const unitPriceText = computed(() => formatCentsMXN(props.item.unitPriceCents))
+// ── bulk-selling T2 (handoff 73 §9.2) ────────────────────────────────────────
+const isWeight = computed(() => isWeightLine(props.item))
+const quantityText = computed(() => lineQuantityText(props.item))
+const requestedText = computed(() => requestedAmountText(props.item))
+const bulkEditOpen = ref(false)
+const bulkEditTarget = computed<BulkAddTarget | null>(() =>
+  isWeight.value && props.item.displayUnit
+    ? {
+        productId: props.item.productId,
+        variantId: props.item.variantId,
+        productName: props.item.productName,
+        variantName: props.item.variantName,
+        displayUnit: props.item.displayUnit,
+        priceCents: props.item.unitPriceCents,
+      }
+    : null,
+)
+async function submitBulkEdit(choice: BulkQuantityChoice) {
+  const body = changeQuantityBody(choice)
+  if (props.onUpdateQuantity) {
+    await props.onUpdateQuantity(props.item.id, body)
+    return
+  }
+  emit('update-quantity', props.item.id, body)
+}
+
+/** Compact `${formatted}` for the unit price — matches SaleItemRow. A weight line's price is per kg / l. */
+const unitPriceText = computed(() =>
+  isWeight.value
+    ? `${formatCentsMXN(props.item.unitPriceCents)}/${props.item.displayUnit}`
+    : formatCentsMXN(props.item.unitPriceCents),
+)
 
 /** Subtotal for the line (price × qty). Backend also returns this indirectly
  *  via quotation totals, but per-line is what the cashier mentally tracks. */
@@ -134,7 +181,7 @@ const stockBadgeTone = computed<'danger' | 'warning' | 'neutral'>(() => {
 const stockBadgeLabel = computed<string | null>(() => {
   if (!stock.value) return null
   if (stock.value.isOut) return 'Agotado'
-  return `Stock: ${stock.value.quantity}`
+  return `Stock: ${stock.value.display ?? stock.value.quantity}`
 })
 
 // ── Quantity stepper handlers ────────────────────────────────────────────────
@@ -243,10 +290,14 @@ function onItemAction(key: string): void {
         <span v-if="props.item.product?.sku" class="font-mono"
           >{{ props.item.product.sku }} ·
         </span>
+        <span v-if="props.item.presentation" data-testid="presentation-name"
+          >{{ props.item.presentation.name }} ·
+        </span>
         <span class="font-medium text-toned" data-testid="unit-price">
-          {{ unitPriceText }} c/u
+          {{ unitPriceText }}{{ isWeight ? '' : ' c/u' }}
         </span>
       </p>
+      <p v-if="requestedText" class="text-xs text-muted" data-testid="requested-amount">{{ requestedText }}</p>
 
       <!-- Discount info -->
       <p v-if="hasDiscount" class="text-xs text-muted truncate" data-testid="discount-info">
@@ -257,7 +308,24 @@ function onItemAction(key: string): void {
       </p>
 
       <!-- Stepper + subtotal (DRAFT only) -->
-      <div v-if="!props.readonly" class="flex items-center gap-1.5 mt-1" data-testid="quantity-row">
+      <div v-if="!props.readonly && isWeight" class="flex items-center gap-1.5 mt-1" data-testid="quantity-row">
+        <span class="hf-figure text-sm font-medium" data-testid="bulk-quantity">{{ quantityText }}</span>
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-scale"
+          label="Cambiar cantidad"
+          data-testid="bulk-quantity-change"
+          :aria-label="`Cambiar la cantidad de ${props.item.productName}`"
+          @click="bulkEditOpen = true"
+        />
+        <span class="text-sm tabular-nums ml-auto whitespace-nowrap" data-testid="line-subtotal">
+          <span class="text-muted">× {{ unitPriceText }}{{ rewardSavingText }} = </span>
+          <span class="font-semibold text-highlighted">{{ lineSubtotalText }}</span>
+        </span>
+      </div>
+      <div v-else-if="!props.readonly" class="flex items-center gap-1.5 mt-1" data-testid="quantity-row">
         <UInputNumber
           v-model="localQty"
           size="sm"
@@ -307,10 +375,21 @@ function onItemAction(key: string): void {
     <!-- COT-08: read-only says the quantity, once: «2 × $24.65 = $49.30». -->
     <div v-if="props.readonly" class="shrink-0 text-right flex flex-col items-end min-w-[80px]">
       <p class="text-sm tabular-nums whitespace-nowrap" data-testid="readonly-line">
-        <span class="text-muted">{{ props.item.quantity }} × {{ unitPriceText }}{{ rewardSavingText }} = </span>
+        <span class="text-muted">{{ quantityText }} × {{ unitPriceText }}{{ rewardSavingText }} = </span>
         <span class="font-semibold text-highlighted">{{ lineSubtotalText }}</span>
       </p>
     </div>
+
+    <BulkQuantityDialog
+      v-if="bulkEditOpen"
+      v-model:open="bulkEditOpen"
+      mode="edit"
+      :target="bulkEditTarget"
+      :initial-kg="props.item.requestedAmountCents == null ? (props.item.quantityDisplay ?? null) : null"
+      :initial-amount-cents="props.item.requestedAmountCents ?? null"
+      portal-class="quotations-workspace-portal"
+      :on-submit="submitBulkEdit"
+    />
 
     <!-- Item actions (DRAFT only, right-aligned) -->
     <RowActionsMenu

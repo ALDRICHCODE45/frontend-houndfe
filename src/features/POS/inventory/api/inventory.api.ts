@@ -14,9 +14,11 @@ function closedTarget(target: AdjustmentTarget): AdjustmentTarget {
     ...(target.variantId !== undefined && { variantId: target.variantId }),
   }
 }
-function closedAdjustment(input: AdjustmentInput): AdjustmentInput {
+function closedAdjustment(input: AdjustmentInput): Omit<AdjustmentInput, 'delta'> & { delta?: number } {
   return {
-    target: closedTarget(input.target), expectedVersion: input.expectedVersion, delta: input.delta,
+    target: closedTarget(input.target), expectedVersion: input.expectedVersion,
+    // Handoff 73 §10.3: exactly one of `delta` (base units) or `deltaKg` (bulk, kg / l text).
+    ...(input.deltaKg !== undefined ? { deltaKg: input.deltaKg } : { delta: input.delta }),
     reason: input.reason, ...(input.note !== undefined && { note: input.note }),
   }
 }

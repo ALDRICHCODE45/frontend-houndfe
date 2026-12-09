@@ -10,6 +10,9 @@ import type {
 } from '../interfaces/sale.types'
 import { PAYMENT_METHOD } from '../constants/sale.constants' // sdd/magic-string-constants slice 3 — lowercase contract.
 import DateFieldPopover from './DateFieldPopover.vue'
+import CustomerCreditLine from './CustomerCreditLine.vue'
+import type { CustomerCreditBlock } from '@/features/POS/customers/interfaces/customer.types'
+import { daysLabel } from '@/features/POS/customers/utils/customerCredit'
 import { newIdempotencyKey } from '../utils/idempotency.utils'
 import { formatCentsMXN } from '../utils/currency.utils'
 import {
@@ -99,6 +102,12 @@ const props = defineProps<{
    * method. Absent for a counter sale: the sheet is exactly as before.
    */
   orderMethod?: DeliveryMethod | null
+  /**
+   * customer-credit T1 (handoff 72 §4, §6): the picked customer's credit block (absent without
+   * access) and where the default due date comes from (the customer's own term, else the branch's).
+   */
+  customerCredit?: CustomerCreditBlock | null
+  creditDaysSource?: 'CUSTOMER' | 'BRANCH' | null
 }>()
 
 const emit = defineEmits<{
@@ -158,6 +167,19 @@ function todayISODate(): string {
 }
 
 const minDueDate = computed(() => todayISODate())
+// Handoff 72 §6: without a date the debt is due after the effective term (customer, else branch).
+const dueDateDefaultText = computed(() => {
+  const credit = props.customerCredit
+  // Live audit L13: only a charge that leaves debt has a due date.
+  if (!credit || !props.customer || debtToGenerateCents.value <= 0) return null
+  const origin =
+    props.creditDaysSource === 'CUSTOMER'
+      ? ' (plazo del cliente)'
+      : props.creditDaysSource === 'BRANCH'
+        ? ' (plazo de la sucursal)'
+        : ''
+  return `Si no eliges fecha, vence a ${daysLabel(credit.days)}${origin}.`
+})
 const isDueDateValid = computed(() => {
   if (!dueDateInput.value) return true // empty is valid (optional)
   return dueDateInput.value >= minDueDate.value
@@ -940,6 +962,9 @@ const slideoverUi = computed(() => ({
 
           <!-- Optional due date for resulting debt — collapsed by default -->
           <section data-testid="due-date-section" class="sales-pos-checkout-due-date">
+            <p v-if="dueDateDefaultText" class="mb-1.5 text-xs text-muted" data-testid="due-date-default">
+              {{ dueDateDefaultText }}
+            </p>
             <button
               v-if="!isDueDateExpanded && !dueDateInput"
               type="button"
@@ -1101,6 +1126,13 @@ const slideoverUi = computed(() => ({
               <span class="font-semibold">{{ formatCentsMXN(debtToGenerateCents) }}</span>
             </p>
           </div>
+          <!-- Handoff 72 §11: with a customer and debt, the available credit before charging. -->
+          <CustomerCreditLine
+            v-if="(isPartial || entries.length === 0) && hasCustomer && customerCredit"
+            :credit="customerCredit"
+            test-id="payment-customer-credit"
+            class="hf-pay-panel"
+          />
 
           <p v-if="bindingError || inlineError || externalError" class="text-sm text-error">
             {{ bindingError ?? inlineError ?? externalError }}
@@ -1110,7 +1142,7 @@ const slideoverUi = computed(() => ({
             <UButton
               color="neutral"
               variant="soft"
-              class="w-full justify-center sm:w-auto"
+              class="min-h-11 w-full justify-center sm:w-auto"
               :disabled="isSubmitting"
               @click="emit('update:open', false)"
             >
@@ -1121,7 +1153,7 @@ const slideoverUi = computed(() => ({
               color="primary"
               :loading="isSubmitting"
               :disabled="!canSubmit"
-              class="w-full justify-center sales-entry-primary-action rounded-xl font-semibold shadow-sm sm:w-auto"
+              class="min-h-11 w-full justify-center sales-entry-primary-action rounded-xl font-semibold shadow-sm sm:w-auto"
               @click="handleSubmit"
             >
               {{ confirmButtonLabel }}

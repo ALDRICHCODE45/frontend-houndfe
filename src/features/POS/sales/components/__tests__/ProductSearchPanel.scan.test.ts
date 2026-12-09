@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, VueWrapper } from '@vue/test-utils'
 import { computed, nextTick, ref } from 'vue'
 import ProductSearchPanel from '../ProductSearchPanel.vue'
+import { resetPosProductLookups } from '../../utils/posProductLookup'
 import type { PosCatalogItem, PosProductDetail } from '../../interfaces/sale.types'
 import type { RemoteSearchResponse, RemoteSearchScope } from '@/features/global-search/remote/remote.types'
 
@@ -55,9 +56,18 @@ vi.mock('../../api/sale.api', async (importOriginal) => {
 
 // barcode-assignment T2: «no está en ningún producto» checks the assign permission. This spec pins
 // the scan without it (the notice alone); the assign flow lives in ProductSearchPanel.assignBarcode.
+// bulk-selling (handoff 73 §5.2): GET /search needs read:Product; without it the scan goes through
+// the POS catalog (read:Sale). `canReadProduct` switches between the two paths.
+let canReadProduct = true
 vi.mock('@/features/auth/stores/useAuthStore', () => ({
-  useAuthStore: () => ({ userCan: () => false }),
+  useAuthStore: () => ({ userCan: (action: string, subject: string) => action === 'read' && subject === 'Product' && canReadProduct }),
 }))
+
+const fetchPosCatalog = vi.fn()
+vi.mock('../../api/posCatalog', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/posCatalog')>()
+  return { ...actual, fetchPosCatalog: (...args: unknown[]) => fetchPosCatalog(...args) }
+})
 
 const globalStubs = {
   ProductSearchResults: {
@@ -147,6 +157,11 @@ describe('ProductSearchPanel — barcode scan adds to the sale (pos-barcode-scan
   beforeEach(() => {
     searchRemote.mockReset()
     getProductDetail.mockReset()
+    // Off-card scans are looked up (bulk or not); by default the answer is a unit product.
+    getProductDetail.mockImplementation(async (id: string) => ({ ...item(id), description: null, enabledForPos: true, stock: null }) as never)
+    resetPosProductLookups()
+    canReadProduct = true
+    fetchPosCatalog.mockReset()
     mockQuery.value = ''
     mockItems.value = []
     wrappers = []
@@ -394,5 +409,230 @@ describe('ProductSearchPanel — barcode scan adds to the sale (pos-barcode-scan
 
     expect(wrapper.emitted('add-product')).toEqual([['a', null, 'a.webp']])
     expect(searchRemote).not.toHaveBeenCalled()
+  })
+})
+
+describe('ProductSearchPanel — bulk products ask how much (bulk-selling T2, handoff 73 §9.1)', () => {
+  beforeEach(() => {
+    searchRemote.mockReset()
+    getProductDetail.mockReset()
+    // Off-card scans are looked up (bulk or not); by default the answer is a unit product.
+    getProductDetail.mockImplementation(async (id: string) => ({ ...item(id), description: null, enabledForPos: true, stock: null }) as never)
+    resetPosProductLookups()
+    canReadProduct = true
+    fetchPosCatalog.mockReset()
+    mockQuery.value = ''
+    mockItems.value = []
+    wrappers = []
+  })
+
+  afterEach(() => {
+    for (const w of wrappers) w.unmount()
+  })
+
+  const bulkCard = (id: string) =>
+    item(id, {
+      name: 'Croqueta granel',
+      unit: 'KILOGRAMO',
+      soldInBulk: true,
+      displayUnit: 'kg',
+      price: { priceCents: 8000, priceDecimal: 80, priceListName: 'PUBLICO' },
+    })
+
+  it('tapping a bulk card emits add-bulk-product (never add-product, which would be 1 g)', async () => {
+    mockItems.value = [bulkCard('g1')]
+    const wrapper = mountPanel()
+    await wrapper.get('[data-testid="add-g1"]').trigger('click')
+    expect(wrapper.emitted('add-product')).toBeUndefined()
+    expect(wrapper.emitted('add-bulk-product')).toEqual([
+      [
+        {
+          productId: 'g1',
+          variantId: null,
+          productName: 'Croqueta granel',
+          variantName: null,
+          displayUnit: 'kg',
+          priceCents: 8000,
+          imageUrl: null,
+          presentations: [],
+        },
+      ],
+    ])
+  })
+
+  it('tapping a normal card still emits add-product', async () => {
+    mockItems.value = [item('n1')]
+    const wrapper = mountPanel()
+    await wrapper.get('[data-testid="add-n1"]').trigger('click')
+    expect(wrapper.emitted('add-product')).toEqual([['n1', null, null]])
+    expect(wrapper.emitted('add-bulk-product')).toBeUndefined()
+  })
+
+  it('scanning a bulk product off the visible cards looks it up once and asks how much', async () => {
+    searchRemote.mockResolvedValue(productExact({ productId: 'g2' }))
+    getProductDetail.mockResolvedValue({ ...bulkCard('g2'), description: null, enabledForPos: true, stock: null, variants: [] })
+    const wrapper = mountPanel()
+    await scan(wrapper, '7501')
+    await flushPromises()
+    expect(getProductDetail).toHaveBeenCalledWith('g2')
+    expect(wrapper.emitted('add-product')).toBeUndefined()
+    expect(wrapper.emitted('add-bulk-product')?.[0]?.[0]).toMatchObject({ productId: 'g2', displayUnit: 'kg' })
+  })
+
+  it('a scanned presentation code adds that presentation', async () => {
+    searchRemote.mockResolvedValue(productExact({ productId: 'g3', presentationId: 'pr-9' }))
+    const wrapper = mountPanel()
+    await scan(wrapper, '7509')
+    await flushPromises()
+    expect(wrapper.emitted('add-presentation')).toEqual([['g3', null, 'pr-9']])
+    expect(wrapper.emitted('add-product')).toBeUndefined()
+  })
+})
+
+describe('ProductSearchPanel — scan safety (bulk-selling verify item 1, L1, handoff 73 §5.1–§5.2)', () => {
+  beforeEach(() => {
+    searchRemote.mockReset()
+    getProductDetail.mockReset()
+    resetPosProductLookups()
+    canReadProduct = true
+    fetchPosCatalog.mockReset()
+    mockQuery.value = ''
+    mockItems.value = []
+    wrappers = []
+  })
+
+  afterEach(() => {
+    for (const w of wrappers) w.unmount()
+  })
+
+  it('a failed lookup never adds (a unit add of a bulk product is 1 g) and says to retry', async () => {
+    searchRemote.mockResolvedValue(productExact({ productId: 'x1' }))
+    getProductDetail.mockRejectedValue(new Error('offline'))
+    const wrapper = mountPanel()
+    await scan(wrapper, '7501')
+    await flushPromises()
+    expect(wrapper.emitted('add-product')).toBeUndefined()
+    expect(wrapper.emitted('add-bulk-product')).toBeUndefined()
+    expect(wrapper.text()).toContain('No se pudo revisar el producto')
+  })
+
+  it('soldInBulk false on the search row adds directly, with no lookup', async () => {
+    searchRemote.mockResolvedValue(productExact({ productId: 'u1', soldInBulk: false }))
+    const wrapper = mountPanel()
+    await scan(wrapper, '7501')
+    await flushPromises()
+    expect(getProductDetail).not.toHaveBeenCalled()
+    expect(wrapper.emitted('add-product')).toEqual([['u1', null, null]])
+  })
+
+  it('soldInBulk true off the cards reads the POS product for its price and presentations', async () => {
+    searchRemote.mockResolvedValue(productExact({ productId: 'g9', soldInBulk: true }))
+    getProductDetail.mockResolvedValue({
+      ...item('g9', { soldInBulk: true, displayUnit: 'kg', price: { priceCents: 8000, priceDecimal: 80, priceListName: 'PUBLICO' } }),
+      description: null, enabledForPos: true, stock: null,
+      presentations: [{ id: 'pr1', name: 'Bolsa 400 g' }],
+    } as never)
+    const wrapper = mountPanel()
+    await scan(wrapper, '7501')
+    await flushPromises()
+    const target = wrapper.emitted('add-bulk-product')?.[0]?.[0] as { presentations: unknown[]; priceCents: number }
+    expect(target.priceCents).toBe(8000)
+    expect(target.presentations).toHaveLength(1)
+  })
+
+  it('a PRESENTATION row that does not fit in stock is not added and says why', async () => {
+    searchRemote.mockResolvedValue(
+      productExact({ productId: 'g3', kind: 'PRESENTATION', presentationId: 'pr-9', addable: false, stock: 100 }, 'Croqueta — Bolsa 400 g'),
+    )
+    const wrapper = mountPanel()
+    await scan(wrapper, '7509')
+    await flushPromises()
+    expect(wrapper.emitted('add-presentation')).toBeUndefined()
+    expect(wrapper.text()).toContain('Croqueta — Bolsa 400 g')
+  })
+
+  it('L1 — a presentation scanned after a pending lookup is emitted after it', async () => {
+    let release!: (value: unknown) => void
+    getProductDetail.mockReturnValue(new Promise((resolve) => { release = resolve }) as never)
+    searchRemote
+      .mockResolvedValueOnce(productExact({ productId: 'g1' }))
+      .mockResolvedValueOnce(productExact({ productId: 'g2', kind: 'PRESENTATION', presentationId: 'pr-2' }))
+    const wrapper = mountPanel()
+    await scan(wrapper, 'AAA')
+    await flushPromises()
+    await scan(wrapper, 'BBB')
+    await flushPromises()
+    expect(wrapper.emitted('add-presentation')).toBeUndefined()
+    release({ ...item('g1'), description: null, enabledForPos: true, stock: null })
+    await flushPromises()
+    expect(wrapper.emitted('add-product')).toEqual([['g1', null, null]])
+    expect(wrapper.emitted('add-presentation')).toEqual([['g2', null, 'pr-2']])
+  })
+
+  it('L1 — a not-found answer after a pending lookup waits for it too', async () => {
+    let release!: (value: unknown) => void
+    getProductDetail.mockReturnValue(new Promise((resolve) => { release = resolve }) as never)
+    searchRemote.mockResolvedValueOnce(productExact({ productId: 'g1' })).mockResolvedValueOnce(NO_EXACT)
+    const wrapper = mountPanel()
+    await scan(wrapper, 'AAA')
+    await flushPromises()
+    await scan(wrapper, 'ZZZ')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('El código «ZZZ» no está en ningún producto.')
+    release({ ...item('g1'), description: null, enabledForPos: true, stock: null })
+    await flushPromises()
+    expect(wrapper.text()).toContain('El código «ZZZ» no está en ningún producto.')
+  })
+
+  describe('a cashier without read:Product scans through the POS catalog (read:Sale)', () => {
+    beforeEach(() => {
+      canReadProduct = false
+    })
+
+    it('a presentation code adds that presentation from matchedPresentation', async () => {
+      fetchPosCatalog.mockResolvedValue({
+        items: [{ ...item('g1', { soldInBulk: true, displayUnit: 'kg' }), matchedPresentation: { id: 'pr-1', variantId: null, name: 'Bolsa' } }],
+        total: 1, limit: 10, offset: 0,
+      })
+      const wrapper = mountPanel()
+      await scan(wrapper, '0012345678912')
+      await flushPromises()
+      expect(searchRemote).not.toHaveBeenCalled()
+      expect(fetchPosCatalog).toHaveBeenCalledWith(expect.objectContaining({ q: '0012345678912' }))
+      expect(wrapper.emitted('add-presentation')).toEqual([['g1', null, 'pr-1']])
+    })
+
+    it('a product barcode adds the product whose code is exactly that one', async () => {
+      fetchPosCatalog.mockResolvedValue({
+        items: [item('other', { barcode: '75012345678901' }), item('u1', { barcode: '7501234567890' })],
+        total: 2, limit: 10, offset: 0,
+      })
+      const wrapper = mountPanel()
+      await scan(wrapper, '7501234567890')
+      await flushPromises()
+      expect(wrapper.emitted('add-product')).toEqual([['u1', null, null]])
+    })
+
+    it('a bulk product barcode asks how much', async () => {
+      fetchPosCatalog.mockResolvedValue({
+        items: [item('g1', { barcode: '7501', soldInBulk: true, displayUnit: 'kg' })],
+        total: 1, limit: 10, offset: 0,
+      })
+      const wrapper = mountPanel()
+      await scan(wrapper, '7501')
+      await flushPromises()
+      expect(wrapper.emitted('add-product')).toBeUndefined()
+      expect(wrapper.emitted('add-bulk-product')?.[0]?.[0]).toMatchObject({ productId: 'g1' })
+    })
+
+    // UX audit 2.1: the not-found notice names the code.
+    it('no exact code: «El código … no está en ningún producto»', async () => {
+      fetchPosCatalog.mockResolvedValue({ items: [item('a', { barcode: '1111' })], total: 1, limit: 10, offset: 0 })
+      const wrapper = mountPanel()
+      await scan(wrapper, '7501')
+      await flushPromises()
+      expect(wrapper.emitted('add-product')).toBeUndefined()
+      expect(wrapper.text()).toContain('El código «7501» no está en ningún producto.')
+    })
   })
 })

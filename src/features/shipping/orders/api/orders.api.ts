@@ -12,9 +12,14 @@ import type {
 } from '../interfaces/orders.types'
 
 async function list(params: OrdersListParams, options: { signal?: AbortSignal } = {}): Promise<OrdersListResponse> {
-  // `pickupOverdue` accepts the exact string "true"; it travels only when set.
-  const { pickupOverdue, ...rest } = params
-  const wire: Record<string, unknown> = pickupOverdue === true ? { ...rest, pickupOverdue: 'true' } : rest
+  // `pickupOverdue` and `hasStockShortage` (handoff 70 §8.3) accept the exact string "true"; they
+  // travel only when set.
+  const { pickupOverdue, hasStockShortage, ...rest } = params
+  const wire: Record<string, unknown> = {
+    ...rest,
+    ...(pickupOverdue === true ? { pickupOverdue: 'true' } : {}),
+    ...(hasStockShortage === true ? { hasStockShortage: 'true' } : {}),
+  }
   const { data } = await http.get<OrdersListResponse>('/sales', { params: wire, signal: options.signal })
   return data
 }

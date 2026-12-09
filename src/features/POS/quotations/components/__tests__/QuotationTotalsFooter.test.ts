@@ -427,3 +427,22 @@ describe('QuotationTotalsFooter — review round 1', () => {
     expect(actions.classes()).toContain('lg:flex')
   })
 })
+
+// bulk-selling verify item 3: a weight line counts as 1 piece in «M unidades».
+describe('QuotationTotalsFooter — bulk lines', () => {
+  it('counts a weight line as 1 unit, never its grams', () => {
+    const line = (id: string, quantity: number, bulk: Record<string, unknown> = {}) => ({
+      id, productId: `product-${id}`, variantId: null, productName: 'P', variantName: null, quantity,
+      unitPriceCents: 100, priceSource: 'PRICE_LIST' as const, discountType: null, discountValue: null,
+      discountAmountCents: 0, discountTitle: null, promotionId: null, ...bulk,
+    })
+    const wrapper = mount(QuotationTotalsFooter, {
+      props: {
+        quotation: makeQuotation({
+          items: [line('a', 400, { quantityScale: 1000, displayUnit: 'kg', quantityDisplay: '0.400', presentation: null }), line('b', 3)] as never,
+        }),
+      },
+    })
+    expect(wrapper.find('[data-testid="items-count"]').text()).toMatch(/4\s*unidades/i)
+  })
+})

@@ -6,8 +6,9 @@
  * surface only: the account block (name and email from the session, read-only) and the
  * notifications block (server preferences as switch rows + the per-device browser permission).
  * Anyone signed in can change their own password (D23, handoff 51 §1). With
- * `validate:PriceOverride` (permission, never a role) it also shows the manager's own approval PIN
- * block (handoff 44 §3).
+ * `validate:PriceOverride`, `approve:ReservedStockOverride` or `approve:CreditLimitOverride`
+ * (permissions, never a role) it also shows the manager's own approval PIN block (handoff 44 §3,
+ * 70 §8.2, 72 §5.2; customer-credit T2).
  */
 import { computed } from 'vue'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
@@ -17,12 +18,13 @@ import ApprovalPinSection from '../components/ApprovalPinSection.vue'
 import ChangePasswordSection from '../components/ChangePasswordSection.vue'
 import { useBrowserNotificationPermission } from '../composables/useBrowserNotificationPermission'
 import { useNotificationPreferences } from '../composables/useNotificationPreferences'
+import { canSetApprovalPin } from '../utils/approvalPin'
 import '../styles/profile.css'
 
 const auth = useAuthStore()
 const name = computed(() => auth.user?.name ?? '')
 const email = computed(() => auth.user?.email ?? '')
-const canApprovePrices = computed(() => auth.userCan('validate', 'PriceOverride'))
+const canApprove = computed(() => canSetApprovalPin(auth.userCan))
 
 const preferences = useNotificationPreferences()
 const browser = useBrowserNotificationPermission()
@@ -39,7 +41,7 @@ const browser = useBrowserNotificationPermission()
 
     <ChangePasswordSection />
 
-    <ApprovalPinSection v-if="canApprovePrices" />
+    <ApprovalPinSection v-if="canApprove" />
 
     <NotificationPreferencesSection
       :preferences="preferences.preferences.value"

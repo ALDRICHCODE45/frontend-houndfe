@@ -669,7 +669,7 @@ describe('useSalesDrafts - pure cache update functions', () => {
 
       const response = await result.updateQty('item-1', 3)
 
-      expect(response.items[0]?.stockWarning?.reserved).toBe(3)
+      expect(response.items[0]?.stockWarning).toMatchObject({ reserved: 3 })
       expect(queryClient.getQueryData<Sale[]>(tenantDraftsKey)?.[0]?.items[0]).not.toHaveProperty('stockWarning')
     })
   })

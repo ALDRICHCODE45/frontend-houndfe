@@ -17,6 +17,8 @@ const APP_ACTIONS: AppAction[] = [
   'receive',
   'cancel',
   'resolve',
+  // reserved-stock T2 (handoff 70 §8.2): approve:ReservedStockOverride would drop silently without it.
+  'approve',
   'manage',
 ]
 const APP_SUBJECTS: AppSubject[] = [
@@ -131,6 +133,11 @@ const APP_SUBJECTS: AppSubject[] = [
   // validate:PriceOverride drop silently — «Punto de venta» and the manager PIN would never open.
   'PosSettings',
   'PriceOverride',
+  // reserved-stock T2 (handoff 70 §8.2): selling stock held by deferred sales with a manager PIN.
+  'ReservedStockOverride',
+  // customer-credit T1 (handoff 72 §8): without them the credit codes drop silently.
+  'CustomerCredit',
+  'CreditLimitOverride',
   'ProductCost',
   // ODD pos-sale-ux-redesign T4i (handoff 44 §6.1): without it delete:SalePromotion drops silently and
   // nobody could remove an automatic promotion from a sale.

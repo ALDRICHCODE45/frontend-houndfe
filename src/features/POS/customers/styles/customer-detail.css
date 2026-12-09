@@ -308,3 +308,12 @@
   color: var(--hf-muted);
   font-size: 13px;
 }
+
+/* Live audit M11: in dark mode the selected «De la sucursal / Propio» segment is marked with the
+   selection tokens (surface on the muted track read about 1.1:1). Feature-level until system.md
+   settles the HfSegmented dark rule. */
+.dark .hf-ui .customer-credit-choices .hf-segmented__segment[aria-checked='true'] {
+  border-color: var(--hf-active);
+  background-color: var(--hf-active-soft);
+  color: var(--hf-active);
+}

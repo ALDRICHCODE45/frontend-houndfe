@@ -51,5 +51,8 @@ export function createSalesFiltersSchema(sources: SalesFilterSchemaSources) {
     filter.numericRange({ id: 'debtCents', section: 'Montos', label: 'Deuda', minParam: 'debtMin', maxParam: 'debtMax', unit: '$', formatAs: 'currency', step: 100 }),
     filter.dateRange({ id: 'confirmedAt', section: 'Fechas', label: 'Fecha de venta', fromParam: 'confirmedFrom', toParam: 'confirmedTo', presets: true }),
     filter.dateRange({ id: 'dueDate', section: 'Fechas', label: 'Vencimiento', fromParam: 'dueDateFrom', toParam: 'dueDateTo', presets: true, includeNull: { param: 'dueDateIncludeNull', label: 'Incluir ventas sin vencimiento' } }),
+    // Handoff 70 §8.3: sales whose reserved units were sold with a manager PIN (`hasStockShortage=true`,
+    // a page filter: counts and summary do not change).
+    filter.singleEnum({ id: 'hasStockShortage', section: 'Estado', label: 'Stock', options: [{ value: 'true', label: 'Con faltante de stock' }] }),
   ])
 }

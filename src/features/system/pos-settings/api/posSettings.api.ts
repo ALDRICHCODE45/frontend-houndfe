@@ -1,7 +1,9 @@
 /**
  * POS settings transport (handoff 44 §2): `GET` / `PUT /tenants/:tenantId/pos-settings`.
- * The PUT is a full replace whose body is exactly `{ manualPriceManagerApprovalPercent }` (an unknown
- * field answers 400), built by allow-list. Responses are parsed at the boundary.
+ * The PUT is a full replace whose body is `{ manualPriceManagerApprovalPercent }` plus, only when given,
+ * `stockDeductionMode` / `reservedStockPolicy` (handoff 70 §2; an unknown field answers 400), built by
+ * allow-list. Handoff 72 §2 adds the six credit keys (absent = unchanged; a `null` policy, days,
+ * switch or offsets would answer 400, so it is never sent). Responses are parsed at the boundary.
  */
 import { http } from '@/core/shared/api/http'
 import { posSettingsSchema, type PosSettings, type PosSettingsPutBody } from '../interfaces/pos-settings.types'
@@ -13,8 +15,23 @@ async function get(tenantId: string): Promise<PosSettings> {
   return posSettingsSchema.parse(data)
 }
 
+/** A key that never accepts `null` on the wire: only a real value goes, else the key is omitted. */
+const given = <K extends keyof PosSettingsPutBody>(body: PosSettingsPutBody, key: K) =>
+  body[key] !== undefined && body[key] !== null ? { [key]: body[key] } : {}
+
 async function put(tenantId: string, body: PosSettingsPutBody): Promise<PosSettings> {
-  const wire: PosSettingsPutBody = { manualPriceManagerApprovalPercent: body.manualPriceManagerApprovalPercent }
+  const wire: PosSettingsPutBody = {
+    manualPriceManagerApprovalPercent: body.manualPriceManagerApprovalPercent,
+    ...given(body, 'stockDeductionMode'),
+    ...given(body, 'reservedStockPolicy'),
+    // Handoff 72 §2: `null` removes the limit, so only this credit key may carry it.
+    ...(body.defaultCreditLimitCents !== undefined && { defaultCreditLimitCents: body.defaultCreditLimitCents }),
+    ...given(body, 'defaultCreditDays'),
+    ...given(body, 'creditOverLimitPolicy'),
+    ...given(body, 'creditOverduePolicy'),
+    ...given(body, 'creditRemindersEnabled'),
+    ...given(body, 'creditReminderOffsetsDays'),
+  }
   const { data } = await http.put(path(tenantId), wire)
   return posSettingsSchema.parse(data)
 }

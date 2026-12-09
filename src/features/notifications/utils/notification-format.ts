@@ -36,6 +36,9 @@ const TYPE_META: Record<string, NotificationMeta> = {
   // Handoff 71 §10.4: a shortage asks the source to decide, never danger red.
   TRANSFER_SENT: { icon: 'i-lucide-truck', tone: 'info', label: 'Traspaso por recibir' },
   TRANSFER_RECEIVED_WITH_DIFFERENCES: { icon: 'i-lucide-package-minus', tone: 'warning', label: 'Traspaso con diferencias' },
+  // Handoff 72 §9: credit notices ask the staff to act (collect, review), never danger red.
+  'credit.overdue': { icon: 'i-lucide-calendar-clock', tone: 'warning', label: 'Deuda vencida' },
+  'credit.bot_over_limit': { icon: 'i-lucide-hand-coins', tone: 'warning', label: 'Venta fuera del crédito' },
 }
 
 /** Server copy of the BACKORDER_* notices (the server sends it; kept for tests and fallbacks). */
@@ -168,17 +171,25 @@ export function notificationTransferPath(transferId: string | null | undefined):
   return transferId ? `/inventory/transfers?traspaso=${encodeURIComponent(transferId)}` : null
 }
 
+/** Customer page of a credit notice (handoff 72 §9.1); `null` without a customer. */
+export function notificationCustomerPath(customerId: string | null | undefined): string | null {
+  return customerId ? `/pos/customers/${encodeURIComponent(customerId)}` : null
+}
+
 /**
  * Where any notice leads: the transfer when it carries `transferId`, else the backorder
- * (`backorderId`), else the sale (`saleId`, SALE_HOLD_REVIEW), else its request.
+ * (`backorderId`), else the sale (`saleId`, SALE_HOLD_REVIEW, credit.bot_over_limit), else the
+ * customer (`customerId`, credit.overdue), else its request.
  */
 export function notificationTargetPath(
-  item: Pick<NotificationItem, 'requestId'> & Partial<Pick<NotificationItem, 'saleId' | 'backorderId' | 'transferId'>>,
+  item: Pick<NotificationItem, 'requestId'> &
+    Partial<Pick<NotificationItem, 'saleId' | 'backorderId' | 'transferId' | 'customerId'>>,
 ): string | null {
   return (
     notificationTransferPath(item.transferId) ??
     notificationBackorderPath(item.backorderId) ??
     notificationSalePath(item.saleId) ??
+    notificationCustomerPath(item.customerId) ??
     notificationDetailPath(item.requestId)
   )
 }

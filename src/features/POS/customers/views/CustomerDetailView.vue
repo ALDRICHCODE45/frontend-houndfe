@@ -32,12 +32,14 @@ import CustomerSalesHistoryBody from '../components/CustomerSalesHistoryBody.vue
 import CustomerSalesHistoryPager from '../components/CustomerSalesHistoryPager.vue'
 import CustomerStatementDownload from '../components/CustomerStatementDownload.vue'
 import CustomerUpsertSlideover from '../components/CustomerUpsertSlideover.vue'
+import CustomerCreditCard from '../components/detail/CustomerCreditCard.vue'
 import CustomerDataTab from '../components/detail/CustomerDataTab.vue'
 import CustomerKpiStrip from '../components/detail/CustomerKpiStrip.vue'
 import CustomerPaymentsTab from '../components/detail/CustomerPaymentsTab.vue'
 import CustomerQuotationsTab from '../components/detail/CustomerQuotationsTab.vue'
 import CustomerSummaryTab from '../components/detail/CustomerSummaryTab.vue'
 import { useCustomerArchive } from '../composables/useCustomerArchive'
+import { useCustomerCreditAccess } from '../composables/useCustomerCreditEditor'
 import { useCustomerDelete } from '../composables/useCustomerDelete'
 import { formatListingInstant } from '../config/customersListingFormat'
 import { useCustomerDetail } from '../composables/useCustomerDetail'
@@ -65,6 +67,9 @@ const canReadSales = computed(() => authStore.userCan('read', 'Sale'))
 const canCollect = computed(() => authStore.userCan('update', 'Sale'))
 const canReadQuotations = computed(() => authStore.userCan('read', 'Quotation'))
 const isPhone = useBreakpoints(breakpointsTailwind).smaller('md')
+// Handoff 72 §3: the credit fields need update:CustomerCredit (the block itself comes with read:Sale
+// or read:CustomerCredit, decided by the server).
+const creditAccess = useCustomerCreditAccess()
 
 const customerId = computed(() => String(route.params.id ?? ''))
 const { canRead, customer, isError, isNotFound, refetch } = useCustomerDetail(customerId)
@@ -433,6 +438,12 @@ const showMobileBar = computed(
           :loading="salesSummary.isLoading.value"
           :failed="salesSummary.isFailed.value"
           @retry="salesSummary.refetch()"
+        />
+
+        <CustomerCreditCard
+          v-if="customer.credit"
+          :customer="customer"
+          :can-edit="creditAccess.canEdit.value"
         />
 
         <div class="customer-page-tabs-scroll">

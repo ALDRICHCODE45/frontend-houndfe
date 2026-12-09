@@ -25,6 +25,10 @@ export type NotificationType =
   /** Handoff 71 §10.4: a transfer was sent to this branch, or received with a shortage at the source. */
   | 'TRANSFER_SENT'
   | 'TRANSFER_RECEIVED_WITH_DIFFERENCES'
+  /** Handoff 72 §9.1: a customer of the branch has overdue debt (one per customer and day). */
+  | 'credit.overdue'
+  /** Handoff 72 §9.2: a bot sale left the customer over the limit, with overdue debt or without credit. */
+  | 'credit.bot_over_limit'
 
 /** Close causes of a REQUEST_CANCELLED notice (13 §2). A future cause still renders (no cause line). */
 export type NotificationCause =
@@ -59,6 +63,11 @@ export interface NotificationItem {
    * every other notice. Optional: a backend before handoff 71 omits it.
    */
   transferId?: string | null
+  /**
+   * Handoff 72 §9.1: the customer a credit notice is about; `null` on every other notice. Optional:
+   * a backend before handoff 72 omits it.
+   */
+  customerId?: string | null
   /** ISO instant. For a notice held out of hours, the instant it was released. */
   createdAt: string
   /** ISO instant, `null` while unread. */

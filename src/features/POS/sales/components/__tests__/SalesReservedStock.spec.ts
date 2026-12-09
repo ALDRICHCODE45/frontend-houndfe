@@ -190,6 +190,16 @@ describe('product detail — reserved stock', () => {
     return wrapper
   }
 
+  // Live audit H1: units held by deferred sales are part of the reading («Stock 0 unidades» hid them).
+  it('Venta composition: counts the units held by deferred sales («Disponible 0 · Apartado 2»)', async () => {
+    const wrapper = await mountDetail(
+      detail({ quantity: 0, minQuantity: 1, stockOnHand: 2, reserved: { total: 2, backorders: 0, deferredSales: 2 }, location: null }),
+      'hf-theme hf-ui sales-entry-portal',
+    )
+    const stockRow = wrapper.findAll('[data-testid="detail-data-row"]').find((row) => row.get('dt').text() === 'Stock')!
+    expect(stockRow.get('dd').text()).toBe('Disponible 0 · Apartado 2')
+  })
+
   it('Venta composition: the Stock row reads «Disponible 3 · Apartado 2»', async () => {
     const wrapper = await mountDetail(
       detail({ ...reservedStock, location: null }),

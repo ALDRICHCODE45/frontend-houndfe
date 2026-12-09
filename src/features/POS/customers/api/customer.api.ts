@@ -19,8 +19,11 @@ import type {
   CustomerAddressBackendResponse,
   CustomerBackendListResponse,
   CustomerBackendResponse,
+  CustomerCreditBlock,
+  CustomerCreditSettings,
   CustomerDetail,
   UpdateCustomerAddressPayload,
+  UpdateCustomerCreditPayload,
   UpdateCustomerPayload,
 } from '../interfaces/customer.types'
 import type {
@@ -97,6 +100,9 @@ function mapListingRow(item: CustomerListingBackendRow): CustomerListingRow {
   }
   if (item.matchedAddressId) row.matchedAddressId = item.matchedAddressId
   if (item.metrics) row.metrics = item.metrics
+  // Handoff 72 §4: like `metrics`, the credit block stays absent without access.
+  const credit = mapCreditBlock(item.credit)
+  if (credit) row.credit = credit
   return row
 }
 
@@ -126,7 +132,41 @@ function mapAddress(item: CustomerAddressBackendResponse): CustomerAddress {
   }
 }
 
+const intOrNull = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isInteger(value) ? value : null
+
+/** Handoff 72 §4: the credit block, or `undefined` when absent or malformed (never invented). */
+export function mapCreditBlock(raw: unknown): CustomerCreditBlock | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const block = raw as Record<string, unknown>
+  if (typeof block.enabled !== 'boolean' || typeof block.days !== 'number') return undefined
+  return {
+    enabled: block.enabled,
+    limitCents: intOrNull(block.limitCents),
+    days: block.days,
+    note: typeof block.note === 'string' && block.note.length > 0 ? block.note : null,
+    openDebtCents: intOrNull(block.openDebtCents) ?? 0,
+    overdueDebtCents: intOrNull(block.overdueDebtCents) ?? 0,
+    availableCents: intOrNull(block.availableCents),
+    source: block.source === 'CUSTOMER' ? 'CUSTOMER' : 'BRANCH',
+  }
+}
+
+/** Handoff 72 §3: the own credit columns, only when the response carries at least one of them. */
+function mapCreditSettings(item: CustomerBackendResponse): CustomerCreditSettings | undefined {
+  const keys = ['creditEnabled', 'creditLimitCents', 'creditDays', 'creditNote'] as const
+  if (!keys.some((key) => key in item)) return undefined
+  return {
+    creditEnabled: typeof item.creditEnabled === 'boolean' ? item.creditEnabled : null,
+    creditLimitCents: intOrNull(item.creditLimitCents),
+    creditDays: intOrNull(item.creditDays),
+    creditNote: typeof item.creditNote === 'string' && item.creditNote.length > 0 ? item.creditNote : null,
+  }
+}
+
 function mapCustomerDetail(item: CustomerBackendResponse): CustomerDetail {
+  const credit = mapCreditBlock(item.credit)
+  const creditSettings = mapCreditSettings(item)
   return {
     ...mapCustomer(item),
     businessName: item.businessName ?? null,
@@ -148,6 +188,8 @@ function mapCustomerDetail(item: CustomerBackendResponse): CustomerDetail {
     // Handoff 49 §1.3: absent on older responses, which then read as active.
     archivedAt: item.archivedAt ?? null,
     archivedBy: item.archivedBy ?? null,
+    ...(credit ? { credit } : {}),
+    ...(creditSettings ? { creditSettings } : {}),
   }
 }
 
@@ -278,6 +320,18 @@ export const customerApi = {
 
   async create(payload: CreateCustomerPayload): Promise<CustomerDetail> {
     const { data } = await http.post<CustomerBackendResponse>('/customers', payload)
+    return mapCustomerDetail(data)
+  },
+
+  /**
+   * Handoff 72 §3: PATCH only the credit keys that changed (absent = unchanged, `null` = back to the
+   * branch). Needs update:CustomerCredit; without it the server answers 403 CUSTOMER_CREDIT_FORBIDDEN.
+   */
+  async updateCredit(customerId: string, payload: UpdateCustomerCreditPayload): Promise<CustomerDetail> {
+    const keys = ['creditEnabled', 'creditLimitCents', 'creditDays', 'creditNote'] as const
+    const wire: UpdateCustomerCreditPayload = {}
+    for (const key of keys) if (payload[key] !== undefined) Object.assign(wire, { [key]: payload[key] })
+    const { data } = await http.patch<CustomerBackendResponse>(`/customers/${customerId}`, wire)
     return mapCustomerDetail(data)
   },
 

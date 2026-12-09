@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import type { SellerReportFailure } from '../../interfaces/seller-report.types'
 import {
+  formatSellerReportProductQuantity,
   SELLER_REPORT_DOWNLOAD_FAILURE_MESSAGE,
   SELLER_REPORT_FAILURE_MESSAGES,
   SELLER_REPORT_PAYMENT_STATUS_LABELS,
@@ -259,5 +260,17 @@ describe('sellerReportPreviousPeriodComparison — S8', () => {
     expect(sellerReportPreviousPeriodComparison(1_120_000, previous).title).toBe(
       'Período anterior: 2 – 31 oct 2026 · 21 ventas · $10,000.00',
     )
+  })
+})
+
+// bulk-selling T2 (handoff 73 §9.8): a bulk row reads its quantityDisplay with the unit.
+describe('formatSellerReportProductQuantity', () => {
+  it('a bulk row reads «1.250 kg», never the gram integer', () => {
+    expect(formatSellerReportProductQuantity({ quantity: 1250, quantityDisplay: '1.250', displayUnit: 'kg' })).toBe('1.250 kg')
+  })
+
+  it('a unit row (or an older row without the fields) reads its units as before', () => {
+    expect(formatSellerReportProductQuantity({ quantity: 3, quantityDisplay: '3', displayUnit: null })).toBe('3 unidades')
+    expect(formatSellerReportProductQuantity({ quantity: 1 })).toBe('1 unidad')
   })
 })

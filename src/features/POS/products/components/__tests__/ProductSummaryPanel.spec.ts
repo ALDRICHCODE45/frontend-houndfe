@@ -52,7 +52,7 @@ describe('ProductSummaryPanel reserved stock (restock backorder S6)', () => {
     const wrapper = mount(ProductSummaryPanel, { props: { ...props, stockTotal: 1, reservedStock: 2 } })
     const stock = wrapper.get('[data-summary="stock"]')
     expect(stock.text()).toContain('Disponible 1')
-    expect(stock.text()).toContain('Apartado 2')
+    expect(stock.text()).toContain('2 apartados')
   })
 
   it('keeps the plain total with reserved 0 or absent', () => {
@@ -208,5 +208,17 @@ describe('ProductSummaryPanel', () => {
     expect(wrapper.get('.product-summary-body').attributes('style') ?? '').not.toContain('display: none')
     expect(wrapper.find('[data-testid="summary-toggle"]').exists()).toBe(false)
     wrapper.unmount()
+  })
+})
+
+// Live audit M1: «N · M apartados» never wraps mid-word in the three-column grid: with a reading the
+// Stock value takes its own row, and words keep whole.
+describe('ProductSummaryPanel stock reading layout', () => {
+  it('gives the stock reading the full row; the plain figure stays in the grid', () => {
+    const reading = mount(ProductSummaryPanel, { props: { ...props, stockTotal: 0, reservedStock: 2 } })
+    const stock = reading.get('[data-summary="stock"]').element.parentElement!
+    expect(stock.classList.contains('product-summary-stock-wide')).toBe(true)
+    const plain = mount(ProductSummaryPanel, { props: { ...props, stockTotal: 4 } })
+    expect(plain.get('[data-summary="stock"]').element.parentElement!.classList.contains('product-summary-stock-wide')).toBe(false)
   })
 })

@@ -6,7 +6,8 @@
  */
 import { computed, ref } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
-import ReservedStockLabel, { hasReservedStock } from '@/core/shared/components/ReservedStockLabel.vue'
+import { readStock, type StockFacts } from '../utils/stockReading'
+import StockReadingLabel from './StockReadingLabel.vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import ProductImageLightbox from './ProductImageLightbox.vue'
 
@@ -28,18 +29,23 @@ const props = withDefaults(defineProps<{
   stockTotal: number | null
   /** Units held for restock backorders: shown with the available total only when above 0. */
   reservedStock?: number | null
+  /** Handoff 70 §6: the product's stock fields; wins over `reservedStock` when given. */
+  stockFacts?: StockFacts | null
   checklist: ProductSummaryChecklistItem[]
   completedItems: number
   applicableItems: number
   completionPercent: number
   /** D3 (PRODUCTOS-12): cost and margin show only to who may see the cost. */
   showCost?: boolean
-}>(), { imageUrl: null, reservedStock: null, showCost: true })
+}>(), { imageUrl: null, reservedStock: null, stockFacts: null, showCost: true })
 
 // Below 720px the summary leads the page, so its figures and checklist fold
 // behind a toggle instead of pushing the form down.
 const isNarrow = useMediaQuery('(max-width: 720px)')
 const expanded = ref(false)
+const stockReading = computed(() =>
+  props.stockTotal == null ? null : readStock(props.stockTotal, props.stockFacts ?? { reservedForBackorders: props.reservedStock }),
+)
 const bodyVisible = computed(() => !isNarrow.value || expanded.value)
 
 // The count and the list agree: only applicable items are rows; what waits for
@@ -115,14 +121,11 @@ const previewOpen = ref(false)
             {{ marginPercent == null ? '—' : `${marginPercent}%` }}
           </dd>
         </div>
-        <div>
+        <!-- Live audit M1: with a reading, Stock takes its own row (no «apartado / s» mid-word wrap). -->
+        <div :class="{ 'product-summary-stock-wide': stockReading }">
           <dt>Stock</dt>
           <dd class="hf-figure" data-summary="stock">
-            <ReservedStockLabel
-              v-if="stockTotal != null && hasReservedStock(reservedStock)"
-              :available="stockTotal"
-              :reserved="reservedStock"
-            />
+            <StockReadingLabel v-if="stockReading" :reading="stockReading" />
             <template v-else>{{ stockTotal ?? '—' }}</template>
           </dd>
         </div>
@@ -255,6 +258,13 @@ const previewOpen = ref(false)
   font-size: 2rem;
   line-height: 1.15;
   letter-spacing: -0.04em;
+}
+.product-summary-values > .product-summary-stock-wide {
+  grid-column: 1 / -1;
+}
+.product-summary-values dd {
+  overflow-wrap: normal;
+  word-break: normal;
 }
 .product-summary-values dt {
   color: var(--hf-muted);

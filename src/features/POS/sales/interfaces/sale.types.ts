@@ -12,6 +12,8 @@ import type {
 } from '../constants/sale.constants'
 import type { PendingRefundRow } from './pending-refund.types'
 import type { ManualPriceApprovalFields } from './approval.types'
+import type { BulkLineFields, LineQuantityBody } from '../utils/bulkLine.utils'
+import type { BulkDisplayUnit, ProductPresentation } from '@/features/POS/products/interfaces/bulk.types'
 import type { SaleShippingAddressSnapshot } from './sale-shipping-address.schema'
 import type {
   OrderChargeResponseFields,
@@ -122,7 +124,19 @@ export interface ConfirmedSaleRow {
   itemsPreview?: SaleRowItemPreview[]
   /** Handoff 28 §2.1: number of lines (not units); «+N más» is `itemsCount - itemsPreview.length`. */
   itemsCount?: number
+  /** Handoff 70 §8.3: some line misses stock taken by another sale; always present on T2 rows. */
+  hasStockShortage?: boolean
 }
+
+/** Handoff 70 §8.5: answer of `POST /sales/:id/stock/re-reserve`. */
+export interface SaleStockReReserveResponse {
+  saleId: string
+  hasStockShortage: boolean
+  reReserved: Array<{ productId: string; variantId: string | null; quantity: number }>
+}
+
+/** Handoff 70 §3: what the charge did with the stock (`AT_DELIVERY` = reserved; deducts on delivery). */
+export type SaleStockMode = 'AT_SALE' | 'AT_DELIVERY'
 
 /** `POS` rung at the counter, `ONLINE` a chatbot sale. */
 export type SaleChannel = 'POS' | 'ONLINE'
@@ -238,7 +252,8 @@ export type SaleCommentErrorCode =
   | 'COMMENT_AUTHOR_FORBIDDEN'
   | 'SALE_NOT_FOUND'
 
-export interface SaleDetailItem {
+/** Handoff 73 §9.2: detail lines carry the bulk fields too (`quantity` in grams on a weight line). */
+export interface SaleDetailItem extends Omit<BulkLineFields, 'quantity' | 'unitPriceCents'> {
   productName: string
   variantName: string | null
   imageUrl: string | null
@@ -277,6 +292,10 @@ export interface SaleDetailItem {
    * `null` on every other line; absent on sales from before the field.
    */
   zeroPriceApproval?: SaleLineZeroPriceApproval | null
+  /** Handoff 70 §3: units this line holds reserved (0 once delivered or cancelled, and on AT_SALE). */
+  reservedQuantity?: number
+  /** Handoff 70 §8.3: units another sale took with a manager PIN, still missing. */
+  stockShortageQuantity?: number
 }
 
 /**
@@ -433,6 +452,12 @@ export interface SaleDetail {
   quotationFolio?: string | null
   /** BE handoff 24 §1: the pay-in-store hold. `parseSaleDetail` fills null when absent. */
   hold?: SaleHold | null
+  /** Handoff 70 §3: captured at the charge; absent on older payloads (= AT_SALE). */
+  stockMode?: SaleStockMode
+  /** Handoff 70 §8.3: some line has `stockShortageQuantity > 0`. */
+  hasStockShortage?: boolean
+  /** Shipping-zones T7: `PICKUP` (store pickup) / `DELIVERY` on bot sales; absent on POS sales. */
+  fulfillmentMode?: 'DELIVERY' | 'PICKUP'
 }
 
 /** One refund obligation of a cancelled sale: the pending-list row without `saleId`. */
@@ -563,6 +588,38 @@ export type ChargeSalePayload = (
 ) & {
   /** Handoff 67 S3: approvals of the lines without price; omitted when there are none. */
   unpricedLineApprovals?: UnpricedLineApprovalEntry[]
+  /**
+   * Handoff 70 §8.2: a manager authorizes selling stock held by deferred sales. Built only by the
+   * approval dialog at send time; the PIN is blanked once the request ends.
+   */
+  reservedStockApproval?: { approverUserId: string; pin: string }
+  /**
+   * Handoff 72 §5.2: a manager authorizes a debt over the customer's credit limit or with overdue
+   * debt. Built only at send time (dialog or the approvals held for the same charge); blanked once
+   * the request ends.
+   */
+  creditApproval?: { approverUserId: string; pin: string }
+  /** D9 (handoff 52 §2): the $0.00-total approval and its reason, added only at send time. */
+  approval?: { approverUserId: string; pin: string }
+  reason?: string
+}
+
+/** Handoff 72 §5.1: a WARN policy let the charge through; `openDebtCents` is the debt BEFORE it. */
+export interface CreditWarning {
+  reason: 'OVER_LIMIT' | 'OVERDUE'
+  reasons: Array<'OVER_LIMIT' | 'OVERDUE'>
+  limitCents: number | null
+  openDebtCents: number
+  requestedCents: number
+  overdueDebtCents: number
+}
+
+/** Handoff 72 §6: the chosen due day is after the last day of the customer's credit term. */
+export interface DueDateWarning {
+  reason: 'BEYOND_CREDIT_TERM'
+  creditDays: number
+  requestedDueDate: string
+  maxDueDate: string
 }
 
 /**
@@ -631,6 +688,9 @@ export interface ChargeSaleResponse extends OrderChargeResponseFields {
   changeDueCents: number
   paymentStatus: SalePaymentStatus
   confirmedAt: string
+  /** Handoff 72 §5.1 / §6: absent without a warning (the response stays as before). */
+  creditWarning?: CreditWarning
+  dueDateWarning?: DueDateWarning
 }
 
 export type ChargeDomainErrorCode =
@@ -648,6 +708,8 @@ export type ChargeDomainErrorCode =
   | 'STOCK_INSUFFICIENT_AT_CONFIRM'
   // Restock backorders: 409 on charge when `available + reserved` covers the sale but units are held for backorders.
   | 'STOCK_RESERVED_FOR_BACKORDER'
+  // Handoff 70 §8.1: 409 when deferred sales hold the missing units (PIN flow when pinOverrideAllowed).
+  | 'STOCK_RESERVED_FOR_DEFERRED_SALE'
   | 'IDEMPOTENCY_KEY_CONFLICT'
   | 'IDEMPOTENCY_KEY_IN_FLIGHT'
   | 'IDEMPOTENCY_KEY_REQUIRED'
@@ -668,15 +730,21 @@ export type ChargeDomainErrorCode =
   // charge-change-cap S1: 422 on charge when the change due exceeds the sum of
   // cash entries (card 1100 + cash 100 on 1000). PaymentModal blocks it first.
   | 'CHANGE_EXCEEDS_CASH_TENDERED'
+  // customer-credit T1 (handoff 72 §5, §10): SalesView resolves them first (messages, manager PIN).
+  | 'CREDIT_DISABLED'
+  | 'CREDIT_LIMIT_EXCEEDED'
+  | 'CREDIT_OVERDUE'
+  // Handoff 72 §10: the charge collided with another operation on the same customer; nothing saved.
+  | 'CONCURRENT_UPDATE_CONFLICT'
 
 /** Restock backorders: advisory notice on the touched line of an add-item / PATCH response only. Never persisted. */
-export interface SaleItemStockWarning {
-  code: 'STOCK_RESERVED_FOR_BACKORDER'
-  available: number
-  reserved: number
-}
+export type SaleItemStockWarning =
+  | { code: 'STOCK_RESERVED_FOR_BACKORDER'; available: number; reserved: number }
+  // Handoff 70 §8.1: the line was added although deferred sales hold the missing units.
+  | { code: 'STOCK_RESERVED_FOR_DEFERRED_SALE'; available: number; reservedForDeferredSales: number }
 
-export interface SaleItem {
+/** Handoff 73 §9.2: a draft line may be by weight (grams, price per kg), by package or by unit. */
+export interface SaleItem extends Omit<BulkLineFields, 'quantity' | 'unitPriceCents'> {
   id: string
   productId: string
   variantId: string | null
@@ -927,14 +995,20 @@ export interface ListApplicablePromotionsResponse {
 export interface AddItemPayload {
   productId: string
   variantId?: string | null
-  quantity: number
+  /** Handoff 73 §9.1: exactly one of `quantity`, `quantityKg` (bulk) or `amountCents` (bulk). */
+  quantity?: number
+  quantityKg?: string
+  amountCents?: number
+  /** Handoff 73 §9.3: a presentation line; `quantity` is then the package count. */
+  presentationId?: string
   /** Handoff 27 §5.1: absent keeps the line's pet, a UUID assigns it, `null` clears it. */
   petId?: string | null
 }
 
 // Handoff 44 §4.1: a custom-priced / manually discounted line may need `reason` + `approval`
 // when its quantity changes (same fields as the manual price routes).
-export type UpdateQtyPayload = { quantity: number } & ManualPriceApprovalFields
+// Handoff 73 §9.1: the quantity is `quantity`, `quantityKg` or `amountCents` (exactly one).
+export type UpdateQtyPayload = LineQuantityBody & ManualPriceApprovalFields
 
 export interface AvailablePriceOption {
   priceListId: string
@@ -1003,6 +1077,9 @@ export interface PosCatalogPrice {
 export interface PosCatalogStock {
   quantity: number
   minQuantity: number
+  /** Handoff 73 §5: «12.400» on a bulk product; read with the product's `displayUnit`. */
+  quantityDisplay?: string
+  availableToSellDisplay?: string
   location?: string | null
   /** Restock backorders (handoff 26): units on hand = available + reserved. Absent until served. */
   stockOnHand?: number
@@ -1010,6 +1087,8 @@ export interface PosCatalogStock {
   reservedForBackorders?: number
   /** What the counter can sell now (= `quantity`). */
   availableToSell?: number
+  /** Handoff 70 §2: every reservation (deferred sales + restock backorders). Absent on older backends. */
+  reserved?: { total: number; backorders: number; deferredSales: number }
 }
 
 export interface PosCatalogVariant {
@@ -1039,6 +1118,14 @@ export interface PosCatalogItem {
   price: PosCatalogPrice | null
   stock: PosCatalogStock | null
   variants: PosCatalogVariant[]
+  /** Handoff 73 §5: bulk products are sold by weight, by amount or by presentation. */
+  soldInBulk?: boolean
+  quantityScale?: number
+  displayUnit?: BulkDisplayUnit | null
+  /** Handoff 73 §5.1: active presentations (`priceCents` = price per pack). `[]` when none. */
+  presentations?: ProductPresentation[]
+  /** Handoff 73 §5.1: on a search, the presentation whose barcode / SKU equals `q`. */
+  matchedPresentation?: ProductPresentation | null
 }
 
 export interface PosCatalogResponse {
@@ -1073,6 +1160,9 @@ export interface PosCatalogSearchParams {
 interface PosProductDetailStock {
   quantity: number
   minQuantity: number
+  /** Handoff 73 §5: «12.400» on a bulk product. */
+  quantityDisplay?: string
+  availableToSellDisplay?: string
   location: string | null
   /** Restock backorders (handoff 26): units on hand = available + reserved. Absent until served. */
   stockOnHand?: number
@@ -1080,6 +1170,8 @@ interface PosProductDetailStock {
   reservedForBackorders?: number
   /** What the counter can sell now (= `quantity`). */
   availableToSell?: number
+  /** Handoff 70 §2: every reservation (deferred sales + restock backorders). */
+  reserved?: { total: number; backorders: number; deferredSales: number }
 }
 
 interface PosProductDetailVariant {
@@ -1109,4 +1201,11 @@ export interface PosProductDetail {
   price: PosCatalogPrice | null
   stock: PosProductDetailStock | null
   variants: PosProductDetailVariant[]
+  /** Handoff 73 §5. */
+  soldInBulk?: boolean
+  quantityScale?: number
+  displayUnit?: BulkDisplayUnit | null
+  /** Handoff 73 §5.1. */
+  presentations?: ProductPresentation[]
+  matchedPresentation?: ProductPresentation | null
 }

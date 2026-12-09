@@ -297,4 +297,20 @@ describe('ProfileView — approval PIN gate', () => {
     expect(wrapper.find('[data-testid="profile-approval-pin"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('PIN de autorización')
   })
+
+  // customer-credit T2 (handoff 70 §8.2, 72 §5.2): the same PIN serves every manager approval.
+  it.each(['approve:ReservedStockOverride', 'approve:CreditLimitOverride'])('shows it with %s alone', async (code) => {
+    permissions.codes = new Set([code])
+    const { wrapper } = await mountLoaded()
+    expect(wrapper.find('[data-testid="profile-approval-pin"]').exists()).toBe(true)
+  })
+
+  it('names only what this person can authorize', async () => {
+    permissions.codes = new Set(['approve:CreditLimitOverride'])
+    const { wrapper } = await mountLoaded()
+    const text = wrapper.get('[data-testid="profile-approval-pin"]').text()
+    expect(text).toContain('ventas a crédito sobre el límite o con deuda vencida')
+    expect(text).not.toContain('precios')
+    expect(text).not.toContain('stock apartado')
+  })
 })

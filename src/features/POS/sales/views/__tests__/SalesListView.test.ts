@@ -607,6 +607,18 @@ describe('SalesListView', () => {
     expect(badge.attributes('aria-label')).toBe('Entrega: Entregada')
   })
 
+  // reserved-stock T2 (handoff 70 §8.3): «Falta stock» next to the delivery, desktop and phone card.
+  it('marks a row with a stock shortage «Falta stock» (warning), desktop and card', () => {
+    mockState.data.value = [{ ...initialRow, deliveryStatus: 'PENDING', hasStockShortage: true }]
+    const wrapper = mountSalesList()
+    const badges = wrapper.findAll('[data-testid="sale-stock-shortage"]')
+    expect(badges.length).toBeGreaterThan(0)
+    expect(badges[0]!.text()).toBe('Falta stock')
+    expect(badges[0]!.attributes('data-tone')).toBe('warning')
+    mockState.data.value = [{ ...initialRow, hasStockShortage: false }]
+    expect(mountSalesList().find('[data-testid="sale-stock-shortage"]').exists()).toBe(false)
+  })
+
   it('renders PENDING delivery status with the danger tone (No entregada)', () => {
     mockState.data.value = [{ ...initialRow, deliveryStatus: 'PENDING' }]
     const badge = cellBadge(mountSalesList(), 'sale-delivery-status')
@@ -1134,13 +1146,14 @@ describe('SalesListView — list visual adaptation (S1, S3-S5)', () => {
 // These are approval tests — they pin behavior that already exists so a later
 // toolbar or column change cannot quietly regress it.
 describe('SalesListView — preserved invariants (REQ-16)', () => {
-  it('keeps salesFiltersSchema at 11 fields across 4 sections', () => {
+  // reserved-stock T2 (handoff 70 §8.3) added «Con faltante de stock» under Estado: 12 fields.
+  it('keeps salesFiltersSchema at 12 fields across 4 sections', () => {
     const wrapper = mountSalesList()
     const schema = JSON.parse(
       wrapper.get('[data-testid="sales-filters"]').attributes('data-schema') ?? '{}',
     ) as { fields?: Array<{ id: string; section?: string }> }
 
-    expect(schema.fields).toHaveLength(11)
+    expect(schema.fields).toHaveLength(12)
     expect([...new Set(schema.fields!.map((f) => f.section).filter(Boolean))]).toEqual([
       'Estado',
       'Personas',

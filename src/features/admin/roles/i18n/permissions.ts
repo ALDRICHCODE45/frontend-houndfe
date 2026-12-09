@@ -96,6 +96,11 @@ const SUBJECT_LABELS: Record<string, string> = {
   // ability.ts APP_SUBJECTS.
   PosSettings: 'Ajustes del punto de venta',
   PriceOverride: 'Autorización de precios',
+  // reserved-stock T2 (handoff 70 §8.2). Must stay in sync with auth.types.ts AppSubject + ability.ts.
+  ReservedStockOverride: 'Venta de stock apartado',
+  // customer-credit T1 (handoff 72 §8). Must stay in sync with auth.types.ts AppSubject + ability.ts.
+  CustomerCredit: 'Crédito de clientes',
+  CreditLimitOverride: 'Venta a crédito sobre el límite',
   // ODD pos-sale-ux-redesign T4i (handoff 44 §6.1). Must stay in sync with auth.types.ts AppSubject +
   // ability.ts APP_SUBJECTS.
   SalePromotion: 'Promociones en la venta',
@@ -182,11 +187,11 @@ export interface PermissionModule {
  */
 export const PERMISSION_MODULES: readonly PermissionModule[] = [
   { id: 'sales-summary', label: 'Resumen de ventas', area: 'sales', subjects: ['Analytics'] },
-  { id: 'sales', label: 'Ventas', area: 'sales', subjects: ['Sale', 'SalePromotion', 'PriceOverride'] },
+  { id: 'sales', label: 'Ventas', area: 'sales', subjects: ['Sale', 'SalePromotion', 'PriceOverride', 'ReservedStockOverride', 'CreditLimitOverride'] },
   { id: 'sale-comments', label: 'Comentarios en ventas', area: 'sales', subjects: ['SaleComment'] },
   { id: 'quotations', label: 'Cotizaciones', area: 'sales', subjects: ['Quotation'] },
   { id: 'promotions', label: 'Promociones', area: 'sales', subjects: ['Promotion'] },
-  { id: 'customers', label: 'Clientes', area: 'sales', subjects: ['Customer', 'CustomerPhone'] },
+  { id: 'customers', label: 'Clientes', area: 'sales', subjects: ['Customer', 'CustomerPhone', 'CustomerCredit'] },
   { id: 'receipts', label: 'Comprobantes de pago', area: 'sales', subjects: ['ReceiptEvidence'] },
   { id: 'refunds', label: 'Reembolsos', area: 'sales', subjects: ['SaleRefund'] },
   { id: 'backorders', label: 'Pedidos por reposición', area: 'sales', subjects: ['Backorder'] },
@@ -361,6 +366,7 @@ const ACTION_ORDER = [
   'cancel',
   'update',
   'validate',
+  'approve',
   'publish',
   'export',
   'delete',
@@ -1130,6 +1136,35 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
     },
   },
 
+  // customer-credit T1 (handoff 72 §8).
+  CustomerCredit: {
+    read: {
+      label: 'Ver el crédito de los clientes',
+      description:
+        'Ver el límite, el plazo, la deuda y el crédito disponible de cada cliente aunque no se puedan ver las ventas, y recibir los avisos de deuda vencida y de ventas del bot fuera del crédito.',
+    },
+    update: {
+      label: 'Editar el crédito de los clientes',
+      description: 'Dar o quitar crédito a un cliente y cambiar su límite, su plazo y su nota de crédito.',
+    },
+  },
+
+  CreditLimitOverride: {
+    approve: {
+      label: 'Autorizar ventas a crédito sobre el límite o con deuda vencida',
+      description:
+        'Aprobar con un PIN personal una venta a crédito que pasa el límite del cliente o cuando tiene deuda vencida, si la sucursal lo pide. También deja crear o cambiar ese PIN.',
+    },
+  },
+
+  ReservedStockOverride: {
+    approve: {
+      label: 'Autorizar la venta de stock apartado',
+      description:
+        'Aprobar con un PIN personal que se venda stock apartado para ventas por entregar; esa venta queda con faltante. También deja crear o cambiar ese PIN.',
+    },
+  },
+
   // ROLES-01 — copy for the modules that showed «Permiso del sistema para este recurso.»
   Analytics: {
     read: {
@@ -1487,6 +1522,7 @@ const ACTION_FALLBACK_LABELS: Record<string, string> = {
   manage: 'Acceso total',
   batch_delete: 'Eliminar varios',
   validate: 'Validar',
+  approve: 'Autorizar',
   publish: 'Publicar',
   export: 'Exportar',
   start: 'Iniciar',

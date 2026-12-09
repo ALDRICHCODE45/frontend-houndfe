@@ -1,5 +1,7 @@
 /**
- * The caller's own approval PIN (handoff 44 §3), `validate:PriceOverride`.
+ * The caller's own approval PIN (handoff 44 §3). Opens with `validate:PriceOverride`,
+ * `approve:ReservedStockOverride` or `approve:CreditLimitOverride` (handoff 70 §8.2, 72 §5.2); the same
+ * PIN authorizes every approval the person has.
  *
  * `GET /pos-settings/approval-pin` → `{ hasPin, lockedUntil, pinSetAt }` (the PIN is never returned).
  * `PUT` sets or changes it with the login password; the body is exactly `{ currentPassword, pin }`.

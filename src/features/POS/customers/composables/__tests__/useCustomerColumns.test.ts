@@ -19,7 +19,7 @@ type Column = {
 const keyOf = (column: Column) => column.id ?? column.accessorKey
 
 describe('useCustomerColumns (customers-module T6)', () => {
-  const columns = useCustomerColumns({ canReadSales: true }).columns as Column[]
+  const columns = useCustomerColumns({ canReadSales: true, canReadCredit: true }).columns as Column[]
 
   it('shows 7 data columns by default plus ⋮: Cliente, Deuda, Vencido desde, Última compra, Total comprado, Mascotas, Lista de precios', () => {
     const visible = columns.filter((column) => CUSTOMERS_DEFAULT_COLUMN_VISIBILITY[keyOf(column)!] !== false)
@@ -45,7 +45,7 @@ describe('useCustomerColumns (customers-module T6)', () => {
     ])
   })
 
-  it('keeps Correo, Colonia y ciudad, RFC, Alta, Compras, Ticket promedio and De confianza in «Columnas»', () => {
+  it('keeps Correo, Colonia y ciudad, RFC, Alta, Compras, Ticket promedio, De confianza and Crédito disponible in «Columnas»', () => {
     const hidden = columns.filter((column) => CUSTOMERS_DEFAULT_COLUMN_VISIBILITY[keyOf(column)!] === false)
     expect(hidden.map((column) => columnLabel(column as never))).toEqual([
       'Correo',
@@ -55,7 +55,19 @@ describe('useCustomerColumns (customers-module T6)', () => {
       'Compras',
       'Ticket promedio',
       'De confianza',
+      'Crédito disponible',
     ])
+  })
+
+  // customer-credit T1 (handoff 72 §11): «Crédito disponible», with read:Sale or read:CustomerCredit.
+  it('offers «Crédito disponible» only when the credit block can come', () => {
+    const credit = (columns.find((column) => keyOf(column) === 'credit') ?? null) as Column | null
+    expect(credit?.enableSorting).toBe(false)
+    expect(credit?.meta?.class?.td).toContain('text-right')
+    const without = (useCustomerColumns({ canReadSales: true, canReadCredit: false }).columns as Column[]).map(keyOf)
+    expect(without).not.toContain('credit')
+    const creditOnly = (useCustomerColumns({ canReadSales: false, canReadCredit: true }).columns as Column[]).map(keyOf)
+    expect(creditOnly).toContain('credit')
   })
 
   it('makes sortable only what GET /customers/listing can order by, with the column id as sortBy', () => {

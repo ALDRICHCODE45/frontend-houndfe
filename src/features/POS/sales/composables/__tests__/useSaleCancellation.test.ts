@@ -18,6 +18,7 @@ import { mount } from '@vue/test-utils'
 import { computed, defineComponent, h } from 'vue'
 import { saleApi } from '../../api/sale.api'
 import { useSaleCancellation } from '../useSaleCancellation'
+import { saleQueryKeys } from '@/core/shared/constants/query-keys'
 import type { SaleCancellationResponse } from '../../interfaces/sale.types'
 
 vi.mock('../../api/sale.api', () => ({
@@ -69,7 +70,7 @@ function mountComposable(saleIdRef: () => string, options?: Parameters<typeof us
     },
   })
 
-  return { composable: result!, invalidateQueries }
+  return { composable: result!, invalidateQueries, queryClient }
 }
 
 function invalidatedKeys(spy: MockInstance): unknown[][] {
@@ -386,5 +387,38 @@ describe('useSaleCancellation (PCA-3)', () => {
     resolve(response)
     await pending
     expect(composable.isPending.value).toBe(false)
+  })
+})
+
+// bulk-selling verify item 3: restored stock comes back in base units (grams on a bulk line, packs ×
+// base on a presentation line); the toast counts pieces, a weight line as 1, never «400 unidades».
+describe('useSaleCancellation — bulk lines in the restored count', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('a weight line counts as 1 piece and a presentation line as its packs', async () => {
+    vi.mocked(saleApi.cancelSale).mockResolvedValue({
+      ...response,
+      restockedItems: [
+        { productId: 'g1', variantId: null, quantity: 400 },
+        { productId: 'g2', variantId: null, quantity: 800 },
+        { productId: 'prod-1', variantId: null, quantity: 2 },
+      ],
+    })
+    const { composable, queryClient } = mountComposable(() => 'sale-1')
+    queryClient.setQueryData(saleQueryKeys.detail('tenant-1', 'sale-1'), {
+      id: 'sale-1',
+      items: [
+        { productId: 'g1', variantId: null, quantity: 400, quantityScale: 1000, displayUnit: 'kg', presentation: null },
+        {
+          productId: 'g2', variantId: null, quantity: 2, quantityScale: 1, displayUnit: null,
+          presentation: { id: 'pr', name: 'Bolsa', baseQuantity: 400, baseQuantityDisplay: '0.400', displayUnit: 'kg' },
+        },
+        { productId: 'prod-1', variantId: null, quantity: 2 },
+      ],
+    })
+    await composable.cancelSale('CUSTOMER_REQUEST')
+    const toast = toastAddMock.mock.calls[0]?.[0] as { description: string }
+    expect(toast.description).toContain('5 unidades restauradas')
+    expect(toast.description).not.toContain('1202')
   })
 })

@@ -9,6 +9,7 @@ import {
 import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
 import type { ExpireSaleHoldResponse, SaleHoldExpireOutcome } from '../interfaces/sale.types'
 import { newIdempotencyKey } from '../utils/idempotency.utils'
+import { invalidateStockReadings } from '@/features/POS/inventory/utils/stockRefresh'
 import {
   decodeSaleHoldExpireError,
   saleHoldExpireErrorMessage,
@@ -62,6 +63,8 @@ export function useSaleHoldExpire(saleId: MaybeRefOrGetter<string>) {
     ]) {
       void queryClient.invalidateQueries({ queryKey })
     }
+    // Handoff 70 §5: the expiry cancels the sale, which releases its reserved stock.
+    invalidateStockReadings(queryClient, tenant)
   }
 
   const mutation = useMutation<ExpireSaleHoldResponse, unknown, { expectedVersion: number; key: string }>({

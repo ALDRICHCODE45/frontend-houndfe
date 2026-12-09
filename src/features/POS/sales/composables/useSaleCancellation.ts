@@ -14,6 +14,13 @@ import type {
   SaleCancellationResponse,
 } from '../interfaces/sale.types'
 import { formatCentsMXN } from '../utils/currency.utils'
+import { lineStockUnit, lineUnitCount, type BulkLineFields } from '../utils/bulkLine.utils'
+
+type SaleDetailItemLike = Pick<BulkLineFields, 'quantity' | 'quantityScale' | 'displayUnit' | 'presentation'> & {
+  productId: string
+  variantId?: string | null
+}
+import { invalidateStockReadings } from '@/features/POS/inventory/utils/stockRefresh'
 import { normalizeApiError } from '@/core/shared/utils/error.utils'
 
 // useToast is auto-imported by the @nuxt/ui/vite plugin (unplugin-auto-import).
@@ -94,6 +101,9 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: S
     ]) {
       void queryClient.invalidateQueries({ queryKey })
     }
+    // Handoff 70 §5 / §9: the cancellation releases reserved stock even when the available figure
+    // does not change.
+    invalidateStockReadings(queryClient, tenant)
   }
 
   function refreshSaleState() {
@@ -110,12 +120,28 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: S
     if (data.refundedCents > 0) parts.push(`Reembolso pendiente: ${formatCentsMXN(data.refundedCents)}`)
     // The authoritative restored quantity is the SUM of each returned line's
     // `quantity`, never the number of restocked rows.
-    const restoredUnits = data.restockedItems.reduce((total, item) => total + item.quantity, 0)
+    const restoredUnits = restoredPieces(data)
     if (restoredUnits > 0) {
       const noun = restoredUnits === 1 ? 'unidad restaurada' : 'unidades restauradas'
       parts.push(`${restoredUnits} ${noun}`)
     }
     return parts.length > 0 ? parts.join(' · ') : 'No había pagos que devolver.'
+  }
+
+  /**
+   * Handoff 73 §9.2: `restockedItems[].quantity` is base units (grams on a weight line, packs × base
+   * on a presentation line). With the sale detail at hand each line counts as its pieces (a weight
+   * line as 1, a presentation line as its packs); a line not found keeps its quantity.
+   */
+  function restoredPieces(data: SaleCancellationResponse): number {
+    const detail = queryClient.getQueryData<{ items?: SaleDetailItemLike[] }>(saleQueryKeys.detail(tenantId.value, toValue(saleId)))
+    const lines = [...(detail?.items ?? [])]
+    return data.restockedItems.reduce((total, restocked) => {
+      const index = lines.findIndex((line) => line.productId === restocked.productId && (line.variantId ?? null) === restocked.variantId)
+      if (index < 0) return total + restocked.quantity
+      const [line] = lines.splice(index, 1)
+      return total + (line && lineStockUnit(line) ? lineUnitCount(line) : restocked.quantity)
+    }, 0)
   }
 
   const mutation = useMutation<SaleCancellationResponse, unknown, SaleCancellationRequest>({

@@ -2,7 +2,9 @@
 /**
  * ApprovalPinSection — «PIN de autorización» in Mi perfil (handoff 44 §3, ODD pos-sale-ux-redesign T4h1).
  *
- * Rendered by ProfileView only with `validate:PriceOverride`. Shows the caller's own status
+ * Rendered by ProfileView with `validate:PriceOverride`, `approve:ReservedStockOverride` or
+ * `approve:CreditLimitOverride` (customer-credit T2); the copy names what this person authorizes.
+ * Shows the caller's own status
  * (`GET /pos-settings/approval-pin`: hasPin, lockedUntil, pinSetAt) and «Crear PIN» / «Cambiar PIN»:
  * login password + PIN (4–6 digits) + confirmation, `PUT { currentPassword, pin }`. Setting a PIN also
  * lifts an active lock.
@@ -16,7 +18,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { approvalPinApi } from '../api/approval-pin.api'
 import { profileKeys } from '../constants/queryKeys'
-import { approvalPinErrorMessage } from '../utils/approvalPin'
+import { approvalPinErrorMessage, approvalScopes, joinScopes } from '../utils/approvalPin'
 
 const auth = useAuthStore()
 const queryClient = useQueryClient()
@@ -35,6 +37,9 @@ const query = useQuery({
 })
 
 const status = computed(() => query.data.value ?? null)
+const scopesText = computed(() =>
+  joinScopes(approvalScopes(auth.userCan)),
+)
 
 const formOpen = ref(false)
 const currentPassword = ref('')
@@ -66,7 +71,7 @@ const lockedText = computed(() => {
 const statusText = computed(() => {
   const current = status.value
   if (!current) return ''
-  if (!current.hasPin) return 'Todavía no tienes PIN. Sin él no puedes autorizar precios ni descuentos.'
+  if (!current.hasPin) return 'Todavía no tienes PIN. Sin él no puedes autorizar en el punto de venta.'
   const date = current.pinSetAt ? new Date(current.pinSetAt) : null
   return date && !Number.isNaN(date.getTime())
     ? `Tienes un PIN desde el ${DATE.format(date).replace('.', '')}.`
@@ -174,8 +179,8 @@ onBeforeUnmount(clearSecrets)
       <div class="grid gap-0.5">
         <h2 :id="headingId" class="pf-group-title">PIN de autorización</h2>
         <p class="pf-group-sub">
-          Con él autorizas en el punto de venta los precios y descuentos manuales que bajan más del límite. Es
-          tuyo: vale en todas tus sucursales y nadie más lo ve.
+          Con él autorizas en el punto de venta {{ scopesText }}. Es tuyo: vale en todas tus sucursales y nadie
+          más lo ve.
         </p>
       </div>
     </div>

@@ -42,6 +42,7 @@ import type {
 } from '../interfaces/sale.types'
 import { CustomerSalesMonthlyResponseSchema, SaleCommentError } from '../interfaces/sale.types'
 import { parseSaleDetail } from '../interfaces/sale-detail.schema'
+import type { SaleStockReReserveResponse } from '../interfaces/sale.types'
 import {
   parsePendingRefundsResponse,
   type PendingRefundsQuery,
@@ -447,6 +448,13 @@ export const saleApi = {
     )
 
     return parseRefundSettlementResponse(data, { refundId })
+  },
+
+  // reserved-stock T2 (handoff 70 §8.5): re-reserve from the available stock what the sale lost to a
+  // manager-approved sale (`update:Sale`, no body). 409 SALE_STOCK_SHORTAGE when it does not cover it.
+  async reReserveStock(saleId: string): Promise<SaleStockReReserveResponse> {
+    const { data } = await http.post<SaleStockReReserveResponse>(`/sales/${encodeURIComponent(saleId)}/stock/re-reserve`)
+    return data
   },
 
   async getById(id: string): Promise<SaleDetail> {

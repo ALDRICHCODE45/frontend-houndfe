@@ -403,3 +403,92 @@ describe('reopening', () => {
     expect((noteArea(wrapper).element as HTMLTextAreaElement).value).toBe('')
   })
 })
+
+// reserved-stock T1 (handoff 70 §6): delta of a physical count = counted − physical (available + reserved).
+describe('physical count with reserved units', () => {
+  it('measures the count against the physical figure: 810 on hand, 805 counted → delta −5', async () => {
+    vi.mocked(inventoryApi.adjust).mockResolvedValue(result)
+    const wrapper = mountDialog({ target: target({ lotId: undefined, variantId: 'v1', bucketLabel: 'Chica', quantity: 790, reserved: 20 }) })
+    const summary = wrapper.get('[data-testid="adjustment-summary"]').text()
+    expect(summary).toContain('En almacén')
+    expect(summary).toContain('810')
+    expect(summary).toContain('20 apartados')
+    await chooseMode(wrapper, 'count')
+    await quantityInput(wrapper).setValue('805')
+    await nextTick()
+    expect(wrapper.get('[data-testid="count-delta"]').text()).toBe('Diferencia: −5')
+    expect(wrapper.get('[data-testid="adjustment-result"]').text()).toContain('785')
+    await submit(wrapper).trigger('click')
+    await flushPromises()
+    expect(vi.mocked(inventoryApi.adjust).mock.calls[0]![0]).toMatchObject({ delta: -5, reason: 'PHYSICAL_COUNT' })
+  })
+
+  it('a count equal to the physical figure is «igual al stock actual»', async () => {
+    const wrapper = mountDialog({ target: target({ lotId: undefined, variantId: 'v1', quantity: 790, reserved: 20 }) })
+    await chooseMode(wrapper, 'count')
+    await quantityInput(wrapper).setValue('810')
+    await submit(wrapper).trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('La cantidad contada es igual al stock actual.')
+    expect(inventoryApi.adjust).not.toHaveBeenCalled()
+  })
+
+  it('warns on a lot that the product has reserved units not split by lot', async () => {
+    const wrapper = mountDialog({ target: target({ unattributedReserved: 20 }) })
+    await chooseMode(wrapper, 'count')
+    expect(wrapper.get('[data-testid="count-reserved-note"]').text()).toContain('20 unidades apartadas')
+  })
+})
+
+// bulk-selling verify item 2 + handoff 73 §10.3: a bulk bucket is adjusted in kg / l (typed with up
+// to 3 decimals, sent as `deltaKg`), and every figure it reads back is in kg.
+describe('StockAdjustmentDialog — bulk bucket', () => {
+  const bulkTarget = target({
+    quantity: 12400,
+    bulk: { baseUnit: 'g', displayUnit: 'kg', quantityDisplay: '12.400' },
+  })
+
+  it('«Quedará en» reads kg, never the gram integer', async () => {
+    const wrapper = mountDialog({ target: bulkTarget })
+    await chooseMode(wrapper, 'add')
+    await quantityInput(wrapper).setValue('0.4')
+    const result = wrapper.get('[data-testid="adjustment-result"]').text()
+    expect(result).toContain('12.800 kg')
+    expect(result).not.toContain('12,800')
+  })
+
+  it('the count difference reads kg too', async () => {
+    const wrapper = mountDialog({ target: bulkTarget })
+    await chooseMode(wrapper, 'count')
+    await quantityInput(wrapper).setValue('12')
+    expect(wrapper.get('[data-testid="count-delta"]').text()).toBe('Diferencia: −0.400 kg')
+  })
+
+  it('a removal of 0.4 kg is sent as deltaKg "-0.400", not as grams', async () => {
+    const wrapper = mountDialog({ target: bulkTarget })
+    vi.mocked(inventoryApi.adjust).mockResolvedValue(result)
+    await fill(wrapper, { mode: 'remove', quantity: '0,4', reason: 'DAMAGE' })
+    await submit(wrapper).trigger('click')
+    await flushPromises()
+    const body = vi.mocked(inventoryApi.adjust).mock.calls[0]![0]
+    expect(body.deltaKg).toBe('-0.400')
+  })
+
+  it('a count of 12 kg sends the difference in kg', async () => {
+    const wrapper = mountDialog({ target: bulkTarget })
+    vi.mocked(inventoryApi.adjust).mockResolvedValue(result)
+    await fill(wrapper, { mode: 'count', quantity: '12', reason: 'PHYSICAL_COUNT' })
+    await submit(wrapper).trigger('click')
+    await flushPromises()
+    expect(vi.mocked(inventoryApi.adjust).mock.calls[0]![0].deltaKg).toBe('-0.400')
+  })
+
+  it('more than 3 decimals is refused before any request', async () => {
+    const wrapper = mountDialog({ target: bulkTarget })
+    await fill(wrapper, { mode: 'add', quantity: '0.4005', reason: 'DAMAGE' })
+    await submit(wrapper).trigger('click')
+    await flushPromises()
+    expect(inventoryApi.adjust).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('hasta 3 decimales')
+  })
+})

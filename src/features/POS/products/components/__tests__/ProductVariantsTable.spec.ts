@@ -47,7 +47,7 @@ describe('ProductVariantsTable reserved stock (restock backorder S6)', () => {
     const wrapper = mountTable({ rows: [{ ...row, quantity: 4, reservedForBackorders: 2 }] })
     const cell = wrapper.get('[data-testid="variant-stock-readonly"]')
     expect(cell.text()).toContain('Disponible 4')
-    expect(cell.text()).toContain('Apartado 2')
+    expect(cell.text()).toContain('2 apartados')
     wrapper.unmount()
   })
 

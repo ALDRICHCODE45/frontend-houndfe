@@ -38,6 +38,9 @@ import ProductPriceMarginTable, {
   type ProductPriceRow,
 } from '../components/ProductPriceMarginTable.vue'
 import ReadOnlyStock from '../components/ReadOnlyStock.vue'
+import ProductBulkSection from '../components/ProductBulkSection.vue'
+import ProductPresentationsEditor from '../components/ProductPresentationsEditor.vue'
+import type { ProductDetail } from '../interfaces/product.types'
 import ProductQuickCreateModal from '../components/ProductQuickCreateModal.vue'
 import ProductSummaryPanel from '../components/ProductSummaryPanel.vue'
 import ProductVariantsTable, {
@@ -564,6 +567,38 @@ const { data: lots, isFetching: isFetchingLots, isError: isLotsError, refetch: r
 
 const variantsList = computed(() => variants.value ?? [])
 const lotsList = computed(() => lots.value ?? [])
+
+// bulk-selling T1 (handoff 73 §3.1): the conversion rewrites stock, lots, variants, minimums and
+// tier thresholds, so every reading of the product is fetched again; prices are untouched (§2).
+const bulkVariantOptions = computed(() => variantsList.value.map((variant) => ({ id: variant.id, name: variant.name })))
+async function refreshAfterBulkChange() {
+  const tenant = tenantId.value
+  const id = productIdOrEmpty.value
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.detail(tenant, id) }),
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.variants(tenant, id) }),
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.lots(tenant, id) }),
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.priceLists(tenant, id) }),
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenant) }),
+    queryClient.invalidateQueries({ queryKey: ['inventory-stock'] }),
+  ])
+}
+// Handoff 73 §1: the existing integer fields of a bulk product travel in base unit (grams / ml).
+const bulkStockDisplay = computed(() =>
+  product.value?.soldInBulk && product.value.quantityDisplay
+    ? `${product.value.quantityDisplay} ${product.value.displayUnit ?? 'kg'}`
+    : undefined,
+)
+const minQuantityHint = computed(() => {
+  if (!product.value?.soldInBulk) return 'Unidades'
+  const base = product.value.displayUnit === 'l' ? 'Mililitros' : 'Gramos'
+  const shown = product.value.minQuantityDisplay ? ` · hoy ${product.value.minQuantityDisplay} ${product.value.displayUnit ?? 'kg'}` : ''
+  return `${base} (1 ${product.value.displayUnit ?? 'kg'} = 1000)${shown}`
+})
+function handleBulkConverted(detail: ProductDetail) {
+  queryClient.setQueryData(productQueryKeys.detail(tenantId.value, productIdOrEmpty.value), detail)
+  void refreshAfterBulkChange()
+}
 
 // ── Variant axes (handoff 68) ──
 // UX audit 5.9: always in axis order (by position), so the value chips and columns follow a reorder.
@@ -2506,7 +2541,22 @@ const variantTableRows = computed<ProductVariantRow[]>(() =>
         sku: variant.sku ?? '',
         barcode: variant.barcode ?? '',
         quantity: variant.quantity,
+        ...(variant.displayUnit && variant.quantityDisplay
+          ? { quantityDisplay: `${variant.quantityDisplay} ${variant.displayUnit}` }
+          : {}),
+        // Handoff 73 §5: the reserved-stock reading of a bulk variant reads kg, never grams.
+        ...(variant.displayUnit && variant.quantityScale && variant.quantityScale > 1
+          ? {
+              quantityScale: variant.quantityScale,
+              displayUnit: variant.displayUnit,
+              stockOnHandDisplay: variant.stockOnHandDisplay ?? null,
+              availableToSellDisplay: variant.availableToSellDisplay ?? variant.quantityDisplay ?? null,
+              reservedTotalDisplay: variant.reservedTotalDisplay ?? null,
+            }
+          : {}),
         reservedForBackorders: variant.reservedForBackorders,
+        stockOnHand: variant.stockOnHand,
+        reserved: variant.reserved,
         priceCents: getPublicPrice(variant)?.priceCents ?? 0,
         deleteName: variant.name,
         options: hasAxes.value ? variantValuesFor(variant, axisNames.value) : undefined,
@@ -2562,6 +2612,9 @@ const lotTableRows = computed<ProductLotRow[]>(() =>
         lotNumber: lot.lotNumber,
         expirationDate: lot.expirationDate,
         quantity: lot.quantity,
+        ...(product.value?.soldInBulk && lot.quantityDisplay
+          ? { quantityDisplay: `${lot.quantityDisplay} ${product.value.displayUnit ?? 'kg'}` }
+          : {}),
       })),
 )
 
@@ -3042,7 +3095,8 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                   <ReadOnlyStock
                     v-if="!isCreateMode"
                     :value="formState.quantity"
-                    :reserved="product?.reservedForBackorders"
+                    :display="bulkStockDisplay"
+                    :stock="product"
                     label="Existencias"
                     data-testid="product-detail-stock-readonly"
                   />
@@ -3062,7 +3116,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
 
                 <UFormField label="Existencias mínimas" name="minQuantity">
                   <UInputNumber v-model="formState.minQuantity" :min="0" class="w-full" />
-                  <p class="product-field-hint">Unidades</p>
+                  <p class="product-field-hint">{{ minQuantityHint }}</p>
                 </UFormField>
               </HfFieldGrid>
 
@@ -3239,7 +3293,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
 
               <UFormField label="Existencias mínimas" name="minQuantity">
                 <UInputNumber v-model="formState.minQuantity" :min="0" class="w-full md:max-w-xs" />
-                <p class="product-field-hint">Unidades</p>
+                <p class="product-field-hint">{{ minQuantityHint }}</p>
               </UFormField>
             </div>
           </HfSectionCard>
@@ -3318,6 +3372,25 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
           </div>
         </fieldset>
       </UForm>
+        <!-- bulk-selling T1 (handoff 73 §3–§4): «Venta a granel» and its presentations, outside the
+             product form (they save on their own endpoints, never through «Guardar»). -->
+        <ProductBulkSection
+          v-if="!isCreateMode && product"
+          v-show="activeTask === 'presentations'"
+          class="mt-6"
+          :product="product"
+          :can-update="canUpdateProduct"
+          @converted="handleBulkConverted"
+        >
+          <ProductPresentationsEditor
+            v-if="product.soldInBulk"
+            :product-id="product.id"
+            :display-unit="product.displayUnit ?? 'kg'"
+            :can-update="canUpdateProduct"
+            :variants="bulkVariantOptions"
+            @changed="refreshAfterBulkChange"
+          />
+        </ProductBulkSection>
         </div>
 
         <ProductSummaryPanel
@@ -3332,6 +3405,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
           :show-cost="canViewCost"
           :stock-total="previewStockTotal"
           :reserved-stock="isCreateMode ? null : product?.reservedForBackorders"
+          :stock-facts="isCreateMode ? null : product"
           :checklist="previewChecklistItems"
           :completed-items="previewCompletedItems"
           :applicable-items="previewApplicableChecklistItems.length"
@@ -3839,7 +3913,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             <ReadOnlyStock
               v-if="!isCreateMode && editingVariantId"
               :value="variantState.quantity"
-              :reserved="findSavedVariant(editingVariantId)?.reservedForBackorders"
+              :stock="findSavedVariant(editingVariantId)"
               label="Existencias"
               data-testid="variant-edit-stock-readonly"
             />

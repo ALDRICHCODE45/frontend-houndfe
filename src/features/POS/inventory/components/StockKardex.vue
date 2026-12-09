@@ -63,8 +63,6 @@ const layout = useTablePreferences({
   columnIds: () => columns.value.map(column => column.id ?? ''),
 })
 const { columnOrder, columnPinning, columnSizing, columnVisibility, density } = layout
-const number = (value: number) => value.toLocaleString('es-MX')
-const signed = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${number(Math.abs(value))}`
 const isActive = (option: KardexFilterOption | null) =>
   option === null ? filter.value === null : filter.value?.kind === option.kind && filter.value.id === option.id
 function choose(option: KardexFilterOption | null) {
@@ -127,11 +125,11 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
         </div>
       </template>
       <template #location-cell="{ row }">{{ row.original.location }}</template>
-      <template #delta-cell="{ row }"><span class="hf-figure" data-testid="kardex-delta">{{ signed(row.original.delta) }}</span></template>
+      <template #delta-cell="{ row }"><span class="hf-figure" data-testid="kardex-delta">{{ row.original.deltaText }}</span></template>
       <template #balance-cell="{ row }">
-        <span class="hf-figure">{{ row.original.balanceAfter === null ? '—' : number(row.original.balanceAfter) }}</span>
+        <span class="hf-figure">{{ row.original.balanceText ?? '—' }}</span>
       </template>
-      <template #total-cell="{ row }"><span class="hf-figure">{{ number(row.original.productBalanceAfter) }}</span></template>
+      <template #total-cell="{ row }"><span class="hf-figure">{{ row.original.productBalanceText }}</span></template>
       <template #mobile-card="{ row }">
         <article data-testid="kardex-card" class="kardex-card" :class="{ 'is-child': row.kind === 'child' }">
           <div class="kardex-card-head">
@@ -143,7 +141,7 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
               {{ row.typeLabel }}
             </button>
             <span v-else class="hf-row-primary">{{ row.kind === 'child' ? row.location : row.typeLabel }}</span>
-            <span class="hf-figure kardex-card-delta">{{ signed(row.delta) }}</span>
+            <span class="hf-figure kardex-card-delta">{{ row.deltaText }}</span>
           </div>
           <span v-if="row.detail" class="hf-row-secondary">{{ row.detail }}</span>
           <span v-if="row.kind !== 'child' && !plain" class="hf-row-secondary">{{ row.location }}</span>
@@ -160,8 +158,8 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
             @click="emit('open-transfer', row.transferId)"
           >Ver {{ row.transferFolio ?? 'traspaso' }}</button>
           <div class="kardex-card-footer">
-            <span v-if="plain" class="hf-figure">Existencias {{ number(row.productBalanceAfter) }}</span>
-            <span v-else class="hf-figure">Saldo {{ row.balanceAfter === null ? '—' : number(row.balanceAfter) }} · Total {{ number(row.productBalanceAfter) }}</span>
+            <span v-if="plain" class="hf-figure">Existencias {{ row.productBalanceText }}</span>
+            <span v-else class="hf-figure">Saldo {{ row.balanceText ?? '—' }} · Total {{ row.productBalanceText }}</span>
             <span>{{ formatShortDateTime(row.createdAt) }} · {{ row.actor }}</span>
           </div>
         </article>

@@ -16,14 +16,17 @@ import CashSaleSessionPicker from '@/features/POS/sales/components/CashSaleSessi
 import { cashSessionLabel } from '@/features/POS/sales/utils/cashSessionLabel.utils'
 import { useOrderHandover } from '../composables/useOrderHandover'
 import type { HandoverPayload, HandoverPaymentMethod } from '../interfaces/orders.types'
+import type { ShortageLine } from '@/features/POS/sales/utils/saleStock.utils'
 
 const props = defineProps<{
   open: boolean
   saleId: string
   /** Open balance as last read (row `openDebtCents` or detail `debtCents`). */
   openDebtCents: number
-  /** «Venta #12 · Cliente» under the title. */
+  /** «Venta A-202612-000012 · Cliente» under the title. */
   title?: string
+  /** The sale's lines, when known: a `SALE_STOCK_SHORTAGE` then names the product (handoff 70 §8.4). */
+  items?: ReadonlyArray<ShortageLine>
   portalClass?: string
 }>()
 
@@ -39,7 +42,7 @@ const METHODS: { value: HandoverPaymentMethod; label: string; icon: string }[] =
   { value: 'transfer', label: 'Transferencia', icon: 'i-lucide-arrow-right-left' },
 ]
 
-const { handover, resetAttempt, isPending } = useOrderHandover(() => props.saleId)
+const { handover, resetAttempt, isPending } = useOrderHandover(() => props.saleId, () => props.items)
 
 const debtCents = ref(props.openDebtCents)
 const method = ref<HandoverPaymentMethod>('cash')
