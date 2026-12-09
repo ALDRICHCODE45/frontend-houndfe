@@ -33,6 +33,8 @@ const presentation = (id: string, name: string, variantId: string | null = null)
   updatedAt: 'x',
 })
 
+// Handoff 73 §5.1: the presentations come with the POS catalog product (read:Sale), never from
+// GET /products/:id/presentations (read:Product).
 const target = {
   productId: 'p1',
   variantId: null,
@@ -40,6 +42,7 @@ const target = {
   variantName: null,
   displayUnit: 'kg',
   priceCents: 8000,
+  presentations: [presentation('pr1', 'Bolsa 400 g'), presentation('pr2', 'Costal 1 kg')],
 }
 
 function mountDialog(props: Record<string, unknown> = {}) {
@@ -73,7 +76,6 @@ async function submit() {
 beforeEach(() => {
   vi.clearAllMocks()
   document.body.innerHTML = ''
-  vi.mocked(http.get).mockResolvedValue({ data: [presentation('pr1', 'Bolsa 400 g'), presentation('pr2', 'Costal 1 kg')] })
 })
 
 describe('BulkQuantityDialog — Peso / Monto / Presentación', () => {
@@ -84,7 +86,7 @@ describe('BulkQuantityDialog — Peso / Monto / Presentación', () => {
     expect(segment('Peso')).toBeTruthy()
     expect(segment('Monto')).toBeTruthy()
     expect(segment('Presentación')).toBeTruthy()
-    expect(http.get).toHaveBeenCalledWith('/products/p1/presentations', { params: { archived: 'exclude' } })
+    expect(http.get).not.toHaveBeenCalled()
   })
 
   it('by weight hands over the kg text («0,4» → "0.4")', async () => {
@@ -133,10 +135,14 @@ describe('BulkQuantityDialog — Peso / Monto / Presentación', () => {
   })
 
   it('a variant only offers its own presentations', async () => {
-    vi.mocked(http.get).mockResolvedValue({
-      data: [presentation('pr1', 'Bolsa Pollo', 'v1'), presentation('pr2', 'Bolsa Res', 'v2')],
+    mountDialog({
+      target: {
+        ...target,
+        variantId: 'v1',
+        variantName: 'Pollo',
+        presentations: [presentation('pr1', 'Bolsa Pollo', 'v1'), presentation('pr2', 'Bolsa Res', 'v2')],
+      },
     })
-    mountDialog({ target: { ...target, variantId: 'v1', variantName: 'Pollo' } })
     await flushPromises()
     segment('Presentación')!.click()
     await flushPromises()
@@ -145,8 +151,7 @@ describe('BulkQuantityDialog — Peso / Monto / Presentación', () => {
   })
 
   it('without presentations the segment is disabled', async () => {
-    vi.mocked(http.get).mockResolvedValue({ data: [] })
-    mountDialog()
+    mountDialog({ target: { ...target, presentations: [] } })
     await flushPromises()
     expect(segment('Presentación')!.disabled).toBe(true)
   })
@@ -176,5 +181,35 @@ describe('BulkQuantityDialog — changing a weight line', () => {
     await type('[data-testid="bulk-qty-kg"]', '1.25')
     await submit()
     expect(onSubmit).toHaveBeenCalledWith({ mode: 'weight', quantityKg: '1.25' })
+  })
+})
+
+// bulk-selling verify L2: a second scan while the dialog is open must never become a weight or amount.
+describe('BulkQuantityDialog — a scanned code is not a quantity', () => {
+  it('a barcode typed into Peso is refused with a message (above the sane maximum)', async () => {
+    const { onSubmit } = mountDialog()
+    await flushPromises()
+    await type('[data-testid="bulk-qty-kg"]', '7501234567893')
+    await submit()
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('parece un código de barras')
+  })
+
+  it('a barcode typed into Monto is refused too', async () => {
+    const { onSubmit } = mountDialog()
+    await flushPromises()
+    segment('Monto')!.click()
+    await flushPromises()
+    await type('[data-testid="bulk-qty-amount"]', '7501234567893')
+    await submit()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('a real weight up to the maximum still goes', async () => {
+    const { onSubmit } = mountDialog()
+    await flushPromises()
+    await type('[data-testid="bulk-qty-kg"]', '999.5')
+    await submit()
+    expect(onSubmit).toHaveBeenCalledWith({ mode: 'weight', quantityKg: '999.5' })
   })
 })

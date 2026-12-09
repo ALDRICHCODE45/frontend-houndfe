@@ -35,6 +35,7 @@ import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import ManagerApprovalDialog from '../components/approval/ManagerApprovalDialog.vue'
 import BulkQuantityDialog from '../components/bulk/BulkQuantityDialog.vue'
 import { bulkTargetOf, type BulkAddTarget } from '../components/bulk/bulkTarget'
+import { LOOKUP_FAILED_MESSAGE, lookupPosProduct } from '../utils/posProductLookup'
 import {
   bulkLineErrorMessage,
   lineGrossCents,
@@ -691,19 +692,16 @@ async function submitBulkAdd(choice: BulkQuantityChoice): Promise<void> {
   }
 }
 
-// Entry points that only know ids («Vender ahora», global search): the POS detail says whether the
-// product is bulk (cached per product); a failed lookup adds as before.
-const bulkDetailLookups = new Map<string, Promise<PosProductDetail | null>>()
+// Entry points that only know ids («Vender ahora», global search): the POS product (posProductLookup:
+// cached briefly, dropped on a conversion) says whether it is bulk. A failed lookup never adds (a unit
+// add of a bulk product is 1 gram): it says so, and the next try asks again.
 async function addProductResolvingBulk(productId: string, variantId: string | null) {
-  let pending = bulkDetailLookups.get(productId)
-  if (!pending) {
-    pending = Promise.resolve()
-      .then(() => saleApi.getProductDetail(productId))
-      .then((detail) => (detail && typeof detail === 'object' ? detail : null), () => null)
-    bulkDetailLookups.set(productId, pending)
+  const lookup = await lookupPosProduct(productId)
+  if (!lookup.ok) {
+    toast.add({ title: 'No se agregó el producto', description: LOOKUP_FAILED_MESSAGE, color: 'error' })
+    return
   }
-  const detail = await pending
-  const bulk = detail ? bulkTargetOf(detail, variantId) : null
+  const bulk = bulkTargetOf(lookup.item, variantId)
   if (bulk) handleAddBulkProduct(bulk)
   else await handleAddProduct(productId, variantId)
 }
@@ -758,6 +756,35 @@ async function handleUpdateQty(itemId: string, quantity: number | LineQuantityBo
   }
 }
 
+/**
+ * Verify L3: a weight line's Peso / Monto change, awaited by its dialog. A refusal comes back as the
+ * clear message (shown inline, the dialog stays open); a change that needs a manager hands over to the
+ * approval dialog (the same one the stepper uses) and closes the Peso / Monto dialog.
+ */
+async function submitLineQuantity(itemId: string, body: LineQuantityBody): Promise<void> {
+  try {
+    notifyStockWarnings(await updateQty(itemId, body))
+  } catch (error) {
+    const details = readApprovalRequired(error)
+    if (details) {
+      qtyApproval.value = { itemId, details, body }
+      qtyApprovalOpen.value = true
+      return
+    }
+    const item = activeDraft.value?.items.find((line) => line.id === itemId)
+    if (isGiftQuantityLocked(error)) {
+      throw new Error(giftQuantityLockedMessage(item ? saleLineLabel(item) : 'Este producto'))
+    }
+    const bulkMessage = bulkLineErrorMessage(error, item?.displayUnit ?? null)
+    if (bulkMessage) throw new Error(bulkMessage)
+    const err = error as AxiosError<DomainApiError>
+    if (err.response?.status === 422) {
+      throw new Error(parseStockError(err.response?.data?.message ?? 'Stock insuficiente'))
+    }
+    throw new Error(normalizeApiError(err, 'No se pudo actualizar la cantidad').message)
+  }
+}
+
 // ── T4h2 (handoff 44 §4.1): manager approval of a quantity change ──────────
 const ADD_UNITS_NEEDS_APPROVAL =
   'Este producto ya está en la venta con precio manual o descuento. Para agregar más, cambia la cantidad en su línea y pide la autorización del gerente.'
@@ -807,7 +834,8 @@ async function handleSubmitPriceOverride(itemId: string, payload: OverrideItemPr
     // T4h1: the manager dialog explains approval errors inline; no raw-code toast over it.
     if (isApprovalFlowError(error)) throw error
     const err = error as AxiosError<DomainApiError>
-    const message = normalizeApiError(err, 'No se pudo aplicar el cambio de precio').message
+    // Verify L4 (handoff 73 §9.3): a price list on a presentation line is explained, never a raw code.
+    const message = bulkLineErrorMessage(error) ?? normalizeApiError(err, 'No se pudo aplicar el cambio de precio').message
     toast.add({ title: 'Error', description: message, color: 'error' })
     throw error
   }
@@ -2353,6 +2381,7 @@ useGlobalSearchContext({
               :on-apply-discount="handleApplyDiscount"
               :on-remove-discount="handleRemoveDiscount"
               :on-remove-item="handleRemoveItem"
+              :on-update-quantity="submitLineQuantity"
               :customer-pets="customerPets"
               :can-read-pets="canReadPets"
               :on-set-item-pet="setLinePet"
@@ -2455,6 +2484,7 @@ useGlobalSearchContext({
               :on-apply-discount="handleApplyDiscount"
               :on-remove-discount="handleRemoveDiscount"
               :on-remove-item="handleRemoveItem"
+              :on-update-quantity="submitLineQuantity"
               :customer-pets="customerPets"
               :can-read-pets="canReadPets"
               :on-set-item-pet="setLinePet"
@@ -2491,6 +2521,8 @@ useGlobalSearchContext({
       :product-id="searchVariantProduct?.id ?? null"
       :product-name="searchVariantProduct?.name ?? ''"
       :variants="searchVariantProduct?.variants ?? []"
+      :display-unit="searchVariantProduct?.soldInBulk ? (searchVariantProduct.displayUnit ?? 'kg') : null"
+      :quantity-scale="searchVariantProduct?.quantityScale ?? null"
       :portal-class="ENTRY_PORTAL_CLASS"
       @add-variant="handleAddSearchVariant"
     />

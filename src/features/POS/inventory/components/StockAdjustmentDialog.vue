@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { kgTextToBaseUnits, scaledQuantityText } from '@/features/POS/products/utils/bulk'
 import { computed, reactive, ref, watch } from 'vue'
 import type { AdjustmentDialogTarget, AdjustmentInput, AdjustmentReason, AdjustmentResult } from '../interfaces/inventory.types'
 import { useInventoryContext } from '../composables/useInventoryAccess'
@@ -45,12 +46,21 @@ const counted = computed(() => form.mode === 'count')
 // against the physical one (available + reserved): 790 + 20 on hand, 805 counted → −5.
 const reservedUnits = computed(() => props.target.reserved ?? 0)
 const onHand = computed(() => props.target.quantity + reservedUnits.value)
-const unitsText = (value: number) => `${value.toLocaleString('es-MX')} ${value === 1 ? 'unidad apartada' : 'unidades apartadas'}`
-const quantity = computed(() => /^\d+$/.test(form.quantity.trim()) ? Number(form.quantity.trim()) : null)
+const unitsText = (value: number) =>
+  props.target.bulk ? `${fig(value)} apartados` : `${value.toLocaleString('es-MX')} ${value === 1 ? 'unidad apartada' : 'unidades apartadas'}`
+// Handoff 73 §10.3: a bulk bucket is typed in kg / l (up to 3 decimals) and kept here in base units.
+const quantity = computed(() => {
+  const text = form.quantity.trim()
+  if (props.target.bulk) return kgTextToBaseUnits(text)
+  return /^\d+$/.test(text) ? Number(text) : null
+})
 const delta = computed(() => {
   if (quantity.value === null) return null
   return counted.value ? countDelta(quantity.value, onHand.value) : signedDelta(form.mode as 'add' | 'remove', quantity.value)
 })
+// Handoff 73 §7: base-unit figures of a bulk bucket read back in kg / l (the shared helper).
+const fig = (value: number) =>
+  props.target.bulk ? scaledQuantityText(value, 1000, props.target.bulk.displayUnit) : value.toLocaleString('es-MX')
 const resulting = computed(() => delta.value === null ? null : props.target.quantity + delta.value)
 
 function build(patch: Partial<AdjustmentInput> = {}): AdjustmentInput {
@@ -58,6 +68,8 @@ function build(patch: Partial<AdjustmentInput> = {}): AdjustmentInput {
   return {
     target: { productId, ...(lotId !== undefined && { lotId }), ...(variantId !== undefined && { variantId }) },
     expectedVersion: props.target.version, delta: delta.value ?? 0, reason: form.reason as AdjustmentReason,
+    // Handoff 73 §10.3: a bulk adjustment travels as `deltaKg` (the same delta, written in kg / l).
+    ...(props.target.bulk && delta.value !== null && { deltaKg: scaledQuantityText(delta.value, 1000, null) }),
     ...(normalizeNote(form.note) !== undefined && { note: form.note }), ...patch,
   }
 }
@@ -77,6 +89,9 @@ const noteIssue = computed(() => {
 function quantityCopy(issue: NonNullable<typeof quantityIssue.value>) {
   if (issue === 'REQUIRED') return counted.value ? 'Escribe la cantidad contada.' : 'Escribe una cantidad.'
   if (issue === 'SAME_COUNT') return 'La cantidad contada es igual al stock actual.'
+  if (issue === 'DELTA_INVALID' && props.target.bulk) {
+    return `Escribe la cantidad en ${props.target.bulk.displayUnit}, con hasta 3 decimales.`
+  }
   return adjustmentIssueCopy(issue)
 }
 const serverOnQuantity = computed(() => adjustment.errorCode.value === 'INSUFFICIENT_STOCK')
@@ -99,7 +114,7 @@ const countText = computed(() => `${noteLength.value.toLocaleString('es-MX')} / 
 const deltaText = computed(() => {
   if (delta.value === null) return null
   if (delta.value === 0) return 'Sin diferencia'
-  return `Diferencia: ${delta.value > 0 ? '+' : '−'}${Math.abs(delta.value).toLocaleString('es-MX')}`
+  return `Diferencia: ${delta.value > 0 ? '+' : '−'}${fig(Math.abs(delta.value))}`
 })
 
 async function submit() {
@@ -151,21 +166,21 @@ function onOpenChange(value: boolean) {
           <div><dt>Producto</dt><dd>{{ target.productName }}</dd></div>
           <div v-if="target.bucketLabel !== target.productName"><dt>Ubicación</dt><dd>{{ target.bucketLabel }}</dd></div>
           <template v-if="reservedUnits > 0">
-            <div><dt>En almacén</dt><dd class="hf-figure">{{ onHand.toLocaleString('es-MX') }}</dd></div>
+            <div><dt>En almacén</dt><dd class="hf-figure">{{ fig(onHand) }}</dd></div>
             <div>
               <dt>Apartado</dt>
-              <dd class="hf-figure">{{ reservedUnits.toLocaleString('es-MX') }} {{ reservedUnits === 1 ? 'apartado' : 'apartados' }}</dd>
+              <dd class="hf-figure">{{ fig(reservedUnits) }} {{ reservedUnits === 1 && !target.bulk ? 'apartado' : 'apartados' }}</dd>
             </div>
-            <div><dt>Disponible</dt><dd class="hf-figure">{{ target.quantity.toLocaleString('es-MX') }}</dd></div>
+            <div><dt>Disponible</dt><dd class="hf-figure">{{ target.bulk?.quantityDisplay ? `${target.bulk.quantityDisplay} ${target.bulk.displayUnit}` : fig(target.quantity) }}</dd></div>
           </template>
           <div v-else>
             <dt>Stock actual</dt>
             <dd class="hf-figure">
-              {{ target.bulk?.quantityDisplay ? `${target.bulk.quantityDisplay} ${target.bulk.displayUnit}` : target.quantity.toLocaleString('es-MX') }}
+              {{ target.bulk?.quantityDisplay ? `${target.bulk.quantityDisplay} ${target.bulk.displayUnit}` : fig(target.quantity) }}
             </dd>
           </div>
           <div v-if="resulting !== null && !quantityIssue" data-testid="adjustment-result">
-            <dt>Quedará en</dt><dd class="hf-figure">{{ resulting.toLocaleString('es-MX') }}</dd>
+            <dt>Quedará en</dt><dd class="hf-figure">{{ fig(resulting) }}</dd>
           </div>
         </dl>
 
@@ -183,7 +198,7 @@ function onOpenChange(value: boolean) {
           <UInput
             v-model="form.quantity"
             name="quantity"
-            inputmode="numeric"
+            :inputmode="target.bulk ? 'decimal' : 'numeric'"
             autocomplete="off"
             class="w-full"
             :disabled="locked"
@@ -198,8 +213,8 @@ function onOpenChange(value: boolean) {
         </UFormField>
         <!-- Handoff 73 §7: a bulk product is adjusted in base unit (grams / millilitres). -->
         <p v-if="target.bulk" data-testid="adjustment-bulk-note" class="inventory-note">
-          Escribe la cantidad en {{ target.bulk.baseUnit === 'ml' ? 'mililitros' : 'gramos' }}: 400 = 0.400
-          {{ target.bulk.displayUnit }}.
+          Escribe la cantidad en {{ target.bulk.displayUnit }}, con hasta 3 decimales: 0.400 =
+          400 {{ target.bulk.baseUnit }}.
         </p>
         <p v-if="counted && reservedUnits > 0" data-testid="count-reserved-note" class="inventory-note">
           Cuenta todo lo que hay en el almacén, incluidas las {{ unitsText(reservedUnits) }}.

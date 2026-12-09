@@ -979,15 +979,27 @@ describe('useQuotationDraft — bulk add-item and quantity-change bodies', () =>
     expect(quotationApi.updateQuantity).toHaveBeenLastCalledWith('quotation-1', 'item-2', 4)
   })
 
-  it('maps PRODUCT_NOT_BULK and BULK_AMOUNT_TOO_SMALL to clear Spanish', async () => {
+  // Verify L5: the Peso / Monto / Presentación dialog shows the refusal inline, so the draft does not
+  // toast it as well: it rejects with the clear message.
+  it('a refused bulk add rejects with the clear message and does not toast (the dialog shows it)', async () => {
     const { quotationApi } = await import('../../api/quotation.api')
     vi.mocked(quotationApi.addItem).mockRejectedValueOnce({
       response: { status: 422, data: { code: 'BULK_AMOUNT_TOO_SMALL', amountCents: 1, pricePerKgCents: 8000 } },
     })
     const draft = useQuotationDraft('quotation-1')
-    await expect(draft.addBulkItem('product-1', null, { mode: 'amount', amountCents: 1 })).rejects.toBeTruthy()
-    expect(toastAdd).toHaveBeenLastCalledWith(
-      expect.objectContaining({ description: 'El monto no alcanza ni 1 g al precio de $80.00/kg. Escribe un monto mayor.' }),
+    await expect(draft.addBulkItem('product-1', null, { mode: 'amount', amountCents: 1 })).rejects.toThrow(
+      'El monto no alcanza ni 1 g al precio de $80.00/kg. Escribe un monto mayor.',
     )
+    expect(toastAdd).not.toHaveBeenCalled()
   })
+
+  it('a refused weight-line change rejects with the clear message and does not toast', async () => {
+    const { quotationApi } = await import('../../api/quotation.api')
+    vi.mocked(quotationApi.updateQuantity).mockRejectedValueOnce({ response: { status: 400, data: { code: 'BULK_QUANTITY_INVALID' } } })
+    const draft = useQuotationDraft('quotation-1')
+    await expect(draft.updateBulkQuantity('item-1', { quantityKg: '0' })).rejects.toThrow('Escribe un peso mayor que 0')
+    expect(quotationApi.updateQuantity).toHaveBeenCalledWith('quotation-1', 'item-1', { quantityKg: '0' })
+    expect(toastAdd).not.toHaveBeenCalled()
+  })
+
 })

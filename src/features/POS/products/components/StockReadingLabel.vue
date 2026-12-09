@@ -6,7 +6,7 @@
  * red: the stock is not gone, it is promised.
  */
 import { computed } from 'vue'
-import { reservedBreakdownText, reservedUnitsText, stockReadingLabel, type StockReading } from '../utils/stockReading'
+import { readingFigure, reservedBreakdownText, reservedUnitsText, stockReadingLabel, type StockReading } from '../utils/stockReading'
 
 const props = defineProps<{ reading: StockReading }>()
 
@@ -17,11 +17,11 @@ const label = computed(() => stockReadingLabel(props.reading))
 <template>
   <span class="stock-reading" data-testid="reserved-stock" role="group" :aria-label="label">
     <span class="hf-figure" data-testid="stock-reading-main" aria-hidden="true">
-      <span>{{ reading.onHand.toLocaleString('es-MX') }}</span> ·
+      <span>{{ readingFigure(reading, 'onHand') }}</span> ·
       <span class="font-semibold text-(--hf-warning)">{{ reservedUnitsText(reading) }}</span>
     </span>
     <span class="stock-reading__detail" data-testid="stock-reading-detail" aria-hidden="true">
-      <span class="hf-figure">Disponible {{ reading.available.toLocaleString('es-MX') }}</span>
+      <span class="hf-figure">Disponible {{ readingFigure(reading, 'available') }}</span>
       <template v-if="breakdown"> · {{ breakdown }}</template>
     </span>
   </span>

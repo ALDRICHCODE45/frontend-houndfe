@@ -8,6 +8,7 @@ import { flushPromises } from '@vue/test-utils'
 import { http } from '@/core/shared/api/http'
 import { mountWithUApp } from '@/test/mountWithUApp'
 import ProductBulkSection from '../ProductBulkSection.vue'
+import { onBulkConverted } from '../../utils/bulkConversionEvents'
 
 vi.mock('@/core/shared/api/http', () => ({
   http: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
@@ -174,5 +175,24 @@ describe('ProductBulkSection — preview and confirm', () => {
     confirmButton().click()
     await flushPromises()
     expect(body().querySelector('[data-testid="bulk-not-whole"]')?.textContent).toContain('Un lote: 6.600 kg')
+  })
+})
+
+// bulk-selling verify item 1: a conversion drops the POS «is it bulk?» answers for the product.
+describe('ProductBulkSection — announces the conversion', () => {
+  it('notifies the conversion once it succeeds, never on a refusal', async () => {
+    const heard: string[] = []
+    const stop = onBulkConverted((id) => heard.push(id))
+    vi.mocked(http.post).mockRejectedValueOnce({ response: { status: 409, data: { code: 'BULK_CONVERSION_BLOCKED', blockers: [] } } })
+    const wrapper = mountSection({ product: kgProduct })
+    await openDialog(wrapper)
+    confirmButton().click()
+    await flushPromises()
+    expect(heard).toEqual([])
+    vi.mocked(http.post).mockResolvedValueOnce({ data: { ...bulkProduct, createdAt: 'x', updatedAt: 'x' } })
+    confirmButton().click()
+    await flushPromises()
+    expect(heard).toEqual(['p1'])
+    stop()
   })
 })

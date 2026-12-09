@@ -36,6 +36,7 @@
  *   send button:      summary-send-btn
  *   draft button:     summary-save-draft-btn
  */
+import { lineUnitCount } from '@/features/POS/sales/utils/bulkLine.utils'
 import { computed } from 'vue'
 import type { QuotationResponseDto } from '../interfaces/quotation.types'
 import { formatCentsMXN } from '../utils/currency.utils'
@@ -62,8 +63,9 @@ const emit = defineEmits<{
 
 const itemCount = computed(() => props.quotation.items.length)
 
+// Handoff 73 §9.5: a weight line counts as 1 piece (grams are never summed with units).
 const totalUnits = computed(() =>
-  props.quotation.items.reduce((sum, item) => sum + item.quantity, 0),
+  props.quotation.items.reduce((sum, item) => sum + lineUnitCount(item), 0),
 )
 
 const hasDiscount = computed(() => props.quotation.discountCents > 0)

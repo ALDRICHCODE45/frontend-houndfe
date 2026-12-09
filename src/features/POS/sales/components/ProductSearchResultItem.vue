@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { posBulkUnitOf, posReservedStockText, posStockQuantityText } from '../utils/posStockText'
 import ReservedStockLabel, {
   hasReservedStock,
   reservedStockText,
@@ -72,11 +73,14 @@ const reservedUnits = computed(() => {
   return hasReservedStock(reserved) ? reserved : null
 })
 
-const bulkStockText = computed(() => {
-  const stock = props.item.stock
-  const unit = props.item.displayUnit
-  return props.item.soldInBulk && unit && stock?.quantityDisplay ? `${stock.quantityDisplay} ${unit}` : null
-})
+// Handoff 73 §5: the stock of a bulk product (or the gram sum of its variants) reads kg.
+const bulkUnit = computed(() => posBulkUnitOf(props.item))
+const bulkStockText = computed(() => (stockFacts.value ? posStockQuantityText(stockFacts.value, bulkUnit.value) : null))
+const bulkReservedText = computed(() =>
+  stockFacts.value && reservedUnits.value != null && bulkUnit.value
+    ? posReservedStockText(stockFacts.value, reservedUnits.value, bulkUnit.value)
+    : null,
+)
 
 const isStockLow = computed(
   () => stockFacts.value != null && stockFacts.value.quantity <= stockFacts.value.minQuantity,
@@ -90,7 +94,7 @@ const isSoldOut = computed(
 const stockLabel = computed(() => {
   if (!stockFacts.value) return null
   const { quantity } = stockFacts.value
-  if (reservedUnits.value != null) return reservedStockText(quantity, reservedUnits.value)
+  if (reservedUnits.value != null) return posReservedStockText(stockFacts.value, reservedUnits.value, bulkUnit.value)
   if (isSoldOut.value) return 'Agotado'
   // Handoff 73 §5: a bulk product reads its display text («12.400 kg disponibles»), never grams.
   const bulkText = bulkStockText.value
@@ -278,7 +282,8 @@ function isLowStock(item: PosCatalogItem): boolean {
       </div>
 
       <p v-if="item.useStock && reservedUnits != null && stockFacts" class="text-[11px] text-(--hf-muted)">
-        <ReservedStockLabel :available="stockFacts.quantity" :reserved="reservedUnits" />
+        <span v-if="bulkReservedText" class="tabular-nums">{{ bulkReservedText }}</span>
+        <ReservedStockLabel v-else :available="stockFacts.quantity" :reserved="reservedUnits" />
       </p>
 
       <!-- Variant count badge -->

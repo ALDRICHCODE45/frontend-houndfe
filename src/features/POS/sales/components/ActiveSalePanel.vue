@@ -36,6 +36,8 @@ const props = defineProps<{
   onApplyDiscount: (itemId: string, payload: ApplyItemDiscountPayload) => Promise<unknown>
   onRemoveDiscount: (itemId: string) => Promise<unknown>
   onRemoveItem: (itemId: string) => Promise<unknown>
+  /** Verify L3: a weight line's Peso / Monto change, awaited by its dialog (inline errors). */
+  onUpdateQuantity?: (itemId: string, body: LineQuantityBody) => Promise<unknown>
   onApplyGlobalDiscount: (payload: ApplyGlobalDiscountPayload) => Promise<unknown>
   onRemoveGlobalDiscount: () => Promise<unknown>
   // promotions-in-sale C.4: data for the manual-promo accordion. Kept
@@ -476,6 +478,7 @@ function handleConfirmPriceListChange() {
           :on-apply-discount="onApplyDiscount"
           :on-remove-discount="onRemoveDiscount"
           :on-remove-item="onRemoveItem"
+          :on-update-quantity="onUpdateQuantity"
           :pets="linePets"
           :can-read-pets="canReadLinePets"
           :on-set-pet="onSetItemPet"

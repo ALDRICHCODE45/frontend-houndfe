@@ -11,13 +11,14 @@ import { useInventoryContext } from '../composables/useInventoryAccess'
 import { useProductStock } from '../composables/useProductStock'
 import { useStockMovements } from '../composables/useStockMovements'
 import {
-  adjustmentTargetFor, bucketKind, bucketRows, kardexFilters, productSellableDisplay, productTotalDisplay, untrackedLabel,
+  adjustmentTargetFor, bucketKind, bucketRows, kardexFilters, productSellableDisplay, productStockReading, productTotalDisplay,
+  untrackedLabel,
   type BucketRow,
 } from '../utils/stock'
 import StockAdjustmentDialog from './StockAdjustmentDialog.vue'
 import StockKardex from './StockKardex.vue'
 import StockReadingLabel from '@/features/POS/products/components/StockReadingLabel.vue'
-import { readStock, reservedBreakdownText } from '@/features/POS/products/utils/stockReading'
+import { readingFigure, reservedBreakdownText } from '@/features/POS/products/utils/stockReading'
 
 const props = defineProps<{ productId: string }>()
 const context = useInventoryContext()
@@ -46,9 +47,7 @@ const untracked = computed(() => (stock.value ? untrackedLabel(stock.value) : un
 const kardexError = computed(() => Boolean(movements.error.value) && movements.items.value.length === 0)
 const number = (value: number) => value.toLocaleString('es-MX')
 // Handoff 70 §6: physical / reserved / available, only when something is reserved.
-const productReading = computed(() =>
-  stock.value ? readStock(stock.value.product.quantity, { stockOnHand: stock.value.product.stockOnHand, reserved: stock.value.product.reserved ?? null }) : null,
-)
+const productReading = computed(() => (stock.value ? productStockReading(stock.value) : null))
 
 // The buckets on the shared AppDataTable (premium tables S7). «Vence» exists only next to lots and
 // Acciones only for a role that adjusts; the layout is one for every product. Acciones is the
@@ -120,10 +119,10 @@ function reload() {
           <h3 class="stock-title">Existencias</h3>
           <dl class="stock-figures">
             <template v-if="productReading">
-              <div><dt>En almacén</dt><dd data-testid="stock-on-hand" class="hf-figure">{{ number(productReading.onHand) }}</dd></div>
+              <div><dt>En almacén</dt><dd data-testid="stock-on-hand" class="hf-figure">{{ readingFigure(productReading, 'onHand') }}</dd></div>
               <div>
                 <dt>Apartados</dt>
-                <dd data-testid="stock-reserved" class="hf-figure stock-reserved">{{ number(productReading.reserved.total) }}</dd>
+                <dd data-testid="stock-reserved" class="hf-figure stock-reserved">{{ readingFigure(productReading, 'reserved') }}</dd>
               </div>
             </template>
             <div>

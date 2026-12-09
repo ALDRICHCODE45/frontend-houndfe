@@ -66,6 +66,11 @@ const props = withDefaults(
        * Defaults to no automatic removal; SalesView passes the real gate.
        */
       promotionRemoval?: PromotionRemovalGate
+      /**
+       * Verify L3: sends a weight line's new quantity and resolves once saved. The Peso / Monto dialog
+       * waits for it and shows a refusal inline. Without it the row emits `update-qty` (fire and forget).
+       */
+      onUpdateQuantity?: (itemId: string, body: LineQuantityBody) => Promise<unknown>
      }>(),
   {
     pets: () => [],
@@ -260,7 +265,12 @@ const bulkEditTarget = computed<BulkAddTarget | null>(() =>
     : null,
 )
 async function submitBulkEdit(choice: BulkQuantityChoice) {
-  emit('update-qty', props.item.id, changeQuantityBody(choice))
+  const body = changeQuantityBody(choice)
+  if (props.onUpdateQuantity) {
+    await props.onUpdateQuantity(props.item.id, body)
+    return
+  }
+  emit('update-qty', props.item.id, body)
 }
 const rowLabel = computed(() => {
   const discount = lineDiscount.value ? `, ${lineDiscount.value.description}` : ''
@@ -730,6 +740,8 @@ function handleQtyCommit() {
       :on-submit="onSubmitPriceOverride"
       :product-name="item.productName"
       :quantity="isWeight ? undefined : item.quantity"
+      :unit-label="isWeight ? item.displayUnit : null"
+      :quantity-text="isWeight ? quantityText : null"
       :current-unit-price-cents="item.unitPriceCents"
     />
 

@@ -59,10 +59,34 @@ export function untrackedLabel(stock: StockSnapshot) {
   return bucketKind(stock) === 'product' ? stock.product.name : 'Sin lote'
 }
 
+/** Handoff 73 §5: the scale, unit and texts a bulk reading needs (nothing for a normal product). */
+function bulkFacts(
+  stock: StockSnapshot,
+  texts: { available?: string; onHand?: string; reserved?: string },
+): StockFacts {
+  const { soldInBulk, quantityScale, displayUnit } = stock.product
+  if (!soldInBulk || !displayUnit || !quantityScale || quantityScale <= 1) return {}
+  return {
+    quantityScale,
+    displayUnit,
+    availableToSellDisplay: texts.available ?? null,
+    stockOnHandDisplay: texts.onHand ?? null,
+    reservedTotalDisplay: texts.reserved ?? null,
+  }
+}
+
 // Added only when something is reserved, so rows without it keep their exact shape.
-function readingOf(quantity: number, facts: StockFacts): { reading?: StockReading } {
-  const reading = readStock(quantity, { stockOnHand: facts.stockOnHand, reserved: facts.reserved ?? null })
+function readingOf(quantity: number, facts: StockFacts, bulk: StockFacts = {}): { reading?: StockReading } {
+  const reading = readStock(quantity, { stockOnHand: facts.stockOnHand, reserved: facts.reserved ?? null, ...bulk })
   return reading ? { reading } : {}
+}
+
+/** Handoff 70 §6 + 73 §5: the product reading of the panel header (kg texts on a bulk product). */
+export function productStockReading(stock: StockSnapshot): StockReading | null {
+  const product = stock.product
+  return readingOf(product.quantity, product, bulkFacts(stock, {
+    available: product.quantityDisplay, onHand: product.stockOnHandDisplay, reserved: product.reservedTotalDisplay,
+  })).reading ?? null
 }
 
 // The server sends lots in FEFO order (expiration, then id): keep it.
@@ -71,7 +95,9 @@ export function bucketRows(stock: StockSnapshot): BucketRow[] {
   if (stock.variants.length) {
     return stock.variants.map(variant => ({
       kind: 'variant', id: variant.id, label: variant.label, quantity: variant.quantity, version: variant.version,
-      expired: false, expiration: null, ...readingOf(variant.quantity, variant), ...displayOf(stock, variant.quantityDisplay),
+      expired: false, expiration: null, ...readingOf(variant.quantity, variant, bulkFacts(stock, {
+        available: variant.quantityDisplay, onHand: variant.stockOnHandDisplay, reserved: variant.reservedTotalDisplay,
+      })), ...displayOf(stock, variant.quantityDisplay),
     }))
   }
   return [
@@ -80,7 +106,13 @@ export function bucketRows(stock: StockSnapshot): BucketRow[] {
       version: stock.product.untracked.version, expired: false, expiration: null,
       ...displayOf(stock, stock.product.untracked.quantityDisplay),
       // A plain product's one bucket is the product: its reading is the product's.
-      ...(stock.lots.length === 0 ? readingOf(stock.product.untracked.quantity, stock.product) : {}),
+      ...(stock.lots.length === 0
+        ? readingOf(stock.product.untracked.quantity, stock.product, bulkFacts(stock, {
+            available: stock.product.untracked.quantityDisplay,
+            onHand: stock.product.stockOnHandDisplay,
+            reserved: stock.product.reservedTotalDisplay,
+          }))
+        : {}),
     },
     ...stock.lots.map((lot): BucketRow => ({
       kind: 'lot', id: lot.id, label: `Lote ${lot.lotNumber}`, quantity: lot.quantity, version: lot.version,

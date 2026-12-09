@@ -47,6 +47,38 @@ export function formatBulkQuantity(reading: QuantityReading): string {
   return reading.displayUnit && reading.quantityDisplay ? `${text} ${reading.displayUnit}` : text
 }
 
+/**
+ * THE single exception to «never divide a bulk quantity on the client» (handoff 73 §1, §3.2, §11).
+ *
+ * Use it ONLY for a figure the server sends without its `*Display` text (kardex balances on an older
+ * backend, reserved / shortage quantities, sums of variant stock, balances after an adjustment). The
+ * figure is scaled by its OWN `quantityScale` (the movement's, the line's or the product's) and written
+ * in the server's display format: 3 decimals, no thousands grouping («1234.500 kg»). Scale 1 (or no
+ * scale) returns the integer untouched. Everything else reads the server text through `quantityText`.
+ */
+export function scaledQuantityText(
+  value: number,
+  scale: number | null | undefined,
+  unit: BulkDisplayUnit | null | undefined,
+): string {
+  if (!scale || scale <= 1) return String(value)
+  const text = (value / scale).toFixed(3)
+  return unit ? `${text} ${unit}` : text
+}
+
+/** A quantity reading: the server display text when present, else the shared scale helper. */
+export function quantityText(reading: {
+  value: number
+  display?: string | null
+  scale?: number | null
+  unit?: BulkDisplayUnit | null
+}): string {
+  if (reading.display != null && reading.display !== '') {
+    return reading.unit ? `${reading.display} ${reading.unit}` : reading.display
+  }
+  return scaledQuantityText(reading.value, reading.scale, reading.unit)
+}
+
 /** «$80.00 / kg» for a bulk product (every price means «per 1 kg / l», §2); «$80.00» otherwise. */
 export function formatPricePerUnit(cents: number, displayUnit: BulkDisplayUnit | null | undefined): string {
   const price = formatCentsMXN(cents)
@@ -70,6 +102,20 @@ export function parseKgInput(input: string): KgInputResult {
   const value = text.startsWith('.') ? `0${text}` : text
   if (!/[1-9]/.test(value)) return { ok: false, error: KG_INPUT_ERROR }
   return { ok: true, value }
+}
+
+/**
+ * kg / l text («0,4», «12», «.5», «0») → whole base units (400, 12000, 500, 0), read digit by digit
+ * so no float rounding can creep in. Null for anything that is not a kg amount with up to 3 decimals.
+ */
+export function kgTextToBaseUnits(input: string): number | null {
+  const text = input.trim().replace(',', '.')
+  const match = /^(\d*)(?:\.(\d{1,3}))?$/.exec(text)
+  if (!match || text === '' || text === '.' || (match[1] === '' && match[2] === undefined)) return null
+  const whole = Number(match[1] || '0')
+  const fraction = Number((match[2] ?? '').padEnd(3, '0'))
+  const units = whole * 1000 + fraction
+  return Number.isSafeInteger(units) ? units : null
 }
 
 // ── Conversion preview (§11) ────────────────────────────────────────────────

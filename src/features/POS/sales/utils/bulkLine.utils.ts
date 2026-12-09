@@ -11,7 +11,7 @@
  */
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import type { BulkDisplayUnit } from '@/features/POS/products/interfaces/bulk.types'
-import { readApiError } from '@/features/POS/products/utils/bulk'
+import { quantityText, readApiError } from '@/features/POS/products/utils/bulk'
 
 /** What the cashier chose in the Peso / Monto / Presentación control. */
 export type BulkQuantityChoice =
@@ -44,6 +44,32 @@ export interface BulkLineFields {
   presentation?: SaleLinePresentation | null
   stockQuantity?: number
   stockQuantityDisplay?: string
+  /** Handoff 73 §9.2 (backend adding): texts of the base-unit reserved / shortage quantities. */
+  reservedQuantityDisplay?: string
+  stockShortageQuantityDisplay?: string
+}
+
+/**
+ * The scale and unit of a line's STOCK figures (base unit): a weight line uses its own; a presentation
+ * line holds grams / ml of its product (packages × base), so scale 1000 with the presentation's unit.
+ * Null for a normal line.
+ */
+export function lineStockUnit(
+  line: Pick<BulkLineFields, 'quantityScale' | 'displayUnit' | 'presentation'>,
+): { scale: number; unit: BulkDisplayUnit } | null {
+  if (line.displayUnit && line.quantityScale && line.quantityScale > 1) return { scale: line.quantityScale, unit: line.displayUnit }
+  if (line.presentation?.displayUnit) return { scale: 1000, unit: line.presentation.displayUnit }
+  return null
+}
+
+/** A base-unit stock figure of a line: server text first, else the shared scale helper. */
+export function lineStockFigure(
+  line: Pick<BulkLineFields, 'quantityScale' | 'displayUnit' | 'presentation'>,
+  value: number,
+  display?: string | null,
+): string | null {
+  const unit = lineStockUnit(line)
+  return unit ? quantityText({ value, display, scale: unit.scale, unit: unit.unit }) : null
 }
 
 export function addItemQuantityBody(choice: BulkQuantityChoice): AddItemQuantityBody {

@@ -469,9 +469,21 @@ async function submitBulkAdd(choice: BulkQuantityChoice): Promise<void> {
 async function handleAddPresentation(productId: string, variantId: string | null, presentationId: string) {
   try {
     await addBulkLine(productId, variantId, { mode: 'presentation', presentationId, packages: 1 })
-  } catch {
-    // The draft composable already explained the refusal in a toast.
+  } catch (error) {
+    // Verify L5: the draft no longer toasts bulk refusals (the dialog shows them inline); a scan has
+    // no dialog, so it says it here, once.
+    useToast().add({
+      title: 'No se agregó la presentación',
+      description: error instanceof Error ? error.message : 'No se pudo agregar la presentación.',
+      color: 'error',
+    })
   }
+}
+
+/** Verify L3: the weight-line dialog waits for this and shows a refusal inline. */
+async function handleUpdateBulkQuantity(itemId: string, body: LineQuantityBody): Promise<void> {
+  if (!isDraft.value) return
+  await draft.updateBulkQuantity(itemId, body)
 }
 
 // ── Remove confirmation flow ─────────────────────────────────────────────────
@@ -1526,6 +1538,7 @@ function onHeaderAction(key: string): void {
                     <QuotationItemRow
                       :item="item"
                       :readonly="!isDraft"
+                      :on-update-quantity="handleUpdateBulkQuantity"
                       @update-quantity="handleUpdateQuantity"
                       @request-price-override="handleRequestPriceOverride"
                       @request-remove="handleRequestRemove"

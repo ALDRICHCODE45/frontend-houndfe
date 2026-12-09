@@ -20,6 +20,8 @@ export interface StockVariant {
   quantity: number
   /** Handoff 73 §5: «3.000» on a bulk product. */
   quantityDisplay?: string
+  stockOnHandDisplay?: string
+  reservedTotalDisplay?: string
   version: number
   /** Handoff 70 §6: physical units and every reserved unit; absent on older responses. */
   stockOnHand?: number
@@ -39,6 +41,8 @@ export interface StockSnapshot {
     displayUnit?: 'kg' | 'l' | null
     quantityDisplay?: string
     sellableDisplay?: string
+    stockOnHandDisplay?: string
+    reservedTotalDisplay?: string
     /** Handoff 70 §6: physical = available (`quantity`) + reserved; absent on older responses. */
     stockOnHand?: number
     reserved?: ReservedBreakdown
@@ -79,6 +83,9 @@ export interface StockMovement {
   saleFolio?: string | null
   /** Handoff 73 §3.2: the product's scale when written (1000 = grams of a bulk product). Absent before the field. */
   quantityScale?: number
+  /** Handoff 73 §3.2: balance texts by the movement's own scale («4.600» / «9»). */
+  balanceAfterDisplay?: string
+  productBalanceAfterDisplay?: string
 }
 export interface MovementPage {
   items: StockMovement[]
@@ -100,7 +107,10 @@ export interface AdjustmentTarget {
 export interface AdjustmentInput {
   target: AdjustmentTarget
   expectedVersion: number
+  /** Base units (grams / ml on a bulk product). Validated locally; not sent when `deltaKg` is. */
   delta: number
+  /** Handoff 73 §10.3: signed kg / l text with up to 3 decimals («-0.400»). Bulk products only. */
+  deltaKg?: string
   reason: AdjustmentReason
   note?: string
 }

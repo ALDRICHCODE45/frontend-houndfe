@@ -35,10 +35,16 @@ describe('kardex figures by scale', () => {
     expect(kardexFigure(11600, 1000)).toBe('11.600')
   })
 
-  it('a movement at scale 1 (or an older one without the field) reads its integer as before', () => {
+  it('a movement at scale 1 (or an older one without the field) reads its integer', () => {
     expect(kardexSigned(-2, 1)).toBe('−2')
     expect(kardexSigned(3, undefined)).toBe('+3')
-    expect(kardexFigure(1200, undefined)).toBe('1,200')
+  })
+
+  // L7: one format for every kardex figure — the server's display format (no thousands grouping).
+  it('every kardex figure uses the server format, without thousands grouping', () => {
+    expect(kardexFigure(1200, undefined)).toBe('1200')
+    expect(kardexFigure(1234500, 1000)).toBe('1234.500')
+    expect(kardexSigned(-1234500, 1000)).toBe('−1234.500')
   })
 
   it('rows keep the scale of their own movement', () => {
@@ -54,5 +60,41 @@ describe('kardex figures by scale', () => {
     expect(row!.typeLabel).toBe('Cambio de unidad')
     expect(row!.unitConversion).toBe(true)
     expect(kardexFigure(row!.balanceAfter!, row!.scale)).toBe('7.000')
+  })
+})
+
+// Handoff 73 §3.2: every movement carries balanceAfterDisplay / productBalanceAfterDisplay (by its
+// own scale); the row reads them instead of dividing. The delta has no text: the shared helper.
+describe('kardex rows read the server balance texts', () => {
+  it('uses balanceAfterDisplay and productBalanceAfterDisplay when present', () => {
+    const [row] = buildKardexRows(
+      [movement({ quantityScale: 1000, balanceAfter: 11600, productBalanceAfter: 11600, balanceAfterDisplay: '11.600', productBalanceAfterDisplay: '11.600' })],
+      new Set(),
+    )
+    expect(row!.balanceText).toBe('11.600')
+    expect(row!.productBalanceText).toBe('11.600')
+    expect(row!.deltaText).toBe('−0.400')
+  })
+
+  it('without the texts (older backend) the shared helper scales by the movement scale', () => {
+    const [row] = buildKardexRows([movement({ quantityScale: 1000 })], new Set())
+    expect(row!.balanceText).toBe('11.600')
+    expect(row!.productBalanceText).toBe('11.600')
+  })
+
+  it('a grouped sale sums the deltas and has no bucket balance', () => {
+    const sale = { type: 'SALE' as const, id: 'sale-1' }
+    const rows = buildKardexRows(
+      [movement({ id: 'a', group: sale, quantityScale: 1000, productBalanceAfterDisplay: '11.600' }), movement({ id: 'b', group: sale, quantityScale: 1000, delta: -200 })],
+      new Set(),
+    )
+    expect(rows[0]!.deltaText).toBe('−0.600')
+    expect(rows[0]!.balanceText).toBeNull()
+  })
+
+  it('a UNIT_CONVERSION shows «—» as its delta', () => {
+    const [row] = buildKardexRows([movement({ type: 'UNIT_CONVERSION', delta: 6993, quantityScale: 1000, balanceAfterDisplay: '7.000' })], new Set())
+    expect(row!.deltaText).toBe('—')
+    expect(row!.balanceText).toBe('7.000')
   })
 })

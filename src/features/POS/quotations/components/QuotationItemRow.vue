@@ -43,8 +43,10 @@ const props = withDefaults(
   defineProps<{
     item: QuotationItemResponseDto
     readonly?: boolean
+    /** Verify L3: a weight line's Peso / Monto change, awaited by its dialog (inline errors). */
+    onUpdateQuantity?: (itemId: string, body: LineQuantityBody) => Promise<unknown>
   }>(),
-  { readonly: false },
+  { readonly: false, onUpdateQuantity: undefined },
 )
 
 const emit = defineEmits<{
@@ -93,6 +95,8 @@ const rewardSavingText = computed(() =>
 /** D18: «Descuento en 3 de 5 unidades» when the promotion reached only part of the line. */
 const discountUnitsText = computed<string | null>(() => {
   const units = props.item.rewardUnitCount
+  // Handoff 73 §9.5: a weight line is 1 unit of a promotion's quota; it never reads «1 de 400 unidades».
+  if (isWeightLine(props.item)) return null
   if (!isRewardLine.value || typeof units !== 'number' || units <= 0) return null
   if (units >= props.item.quantity) return null
   return `Descuento en ${units} de ${props.item.quantity} ${props.item.quantity === 1 ? 'unidad' : 'unidades'}`
@@ -116,7 +120,12 @@ const bulkEditTarget = computed<BulkAddTarget | null>(() =>
     : null,
 )
 async function submitBulkEdit(choice: BulkQuantityChoice) {
-  emit('update-quantity', props.item.id, changeQuantityBody(choice))
+  const body = changeQuantityBody(choice)
+  if (props.onUpdateQuantity) {
+    await props.onUpdateQuantity(props.item.id, body)
+    return
+  }
+  emit('update-quantity', props.item.id, body)
 }
 
 /** Compact `${formatted}` for the unit price — matches SaleItemRow. A weight line's price is per kg / l. */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { StockSnapshot } from '../../interfaces/inventory.types'
-import { adjustmentTargetFor, bucketKind, bucketRows, formatExpirationDate, kardexFilters, untrackedLabel } from '../stock'
+import { adjustmentTargetFor, bucketKind, bucketRows, formatExpirationDate, kardexFilters, productStockReading, untrackedLabel } from '../stock'
+import { readingFigure } from '@/features/POS/products/utils/stockReading'
 
 const withLots: StockSnapshot = {
   product: { id: 'p1', name: 'Croquetas Adulto 15 kg', useStock: true, quantity: 72, untracked: { quantity: 12, version: 1 }, sellable: 64 },
@@ -116,5 +117,38 @@ describe('kardexFilters', () => {
       { kind: 'variant', id: 'v1', label: 'Chico · Azul' }, { kind: 'variant', id: 'v2', label: 'Mediano · Rojo' },
     ])
     expect(kardexFilters({ ...withLots, lots: [] })).toEqual([])
+  })
+})
+
+// bulk-selling verify item 2 (handoff 73 §5): a bulk bucket with reserved stock reads kg, not grams.
+describe('bulk buckets with reserved stock', () => {
+  const bulk: StockSnapshot = {
+    product: {
+      id: 'g1', name: 'Croqueta granel', useStock: true, quantity: 12400, untracked: { quantity: 12400, version: 3, quantityDisplay: '12.400' },
+      sellable: 12400, soldInBulk: true, quantityScale: 1000, displayUnit: 'kg', quantityDisplay: '12.400',
+      stockOnHand: 12800, stockOnHandDisplay: '12.800', reservedTotalDisplay: '0.400',
+      reserved: { total: 400, backorders: 0, deferredSales: 400 },
+    },
+    lots: [],
+    variants: [],
+  }
+
+  it('the plain bucket reading carries the kg texts', () => {
+    const reading = bucketRows(bulk)[0]!.reading!
+    expect(readingFigure(reading, 'onHand')).toBe('12.800 kg')
+    expect(readingFigure(reading, 'available')).toBe('12.400 kg')
+    expect(readingFigure(reading, 'reserved')).toBe('0.400 kg')
+  })
+
+  it('the product reading of the panel header too', () => {
+    expect(readingFigure(productStockReading(bulk)!, 'reserved')).toBe('0.400 kg')
+  })
+
+  it('a bulk variant without display texts is scaled by the product scale', () => {
+    const withVariant: StockSnapshot = {
+      ...bulk,
+      variants: [{ id: 'v1', label: 'Pollo', quantity: 3000, version: 1, stockOnHand: 3400, reserved: { total: 400, backorders: 400, deferredSales: 0 } }],
+    }
+    expect(readingFigure(bucketRows(withVariant)[0]!.reading!, 'onHand')).toBe('3.400 kg')
   })
 })

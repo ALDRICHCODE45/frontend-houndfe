@@ -24,6 +24,7 @@ function freezeAdjustment(input: AdjustmentInput): AdjustmentInput {
       ...(input.target.variantId !== undefined && { variantId: input.target.variantId }),
     }),
     expectedVersion: input.expectedVersion, delta: input.delta, reason: input.reason,
+    ...(input.deltaKg !== undefined && { deltaKg: input.deltaKg }),
     ...(note !== undefined && { note }),
   })
 }

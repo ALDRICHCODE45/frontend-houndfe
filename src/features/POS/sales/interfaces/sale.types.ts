@@ -13,7 +13,7 @@ import type {
 import type { PendingRefundRow } from './pending-refund.types'
 import type { ManualPriceApprovalFields } from './approval.types'
 import type { BulkLineFields, LineQuantityBody } from '../utils/bulkLine.utils'
-import type { BulkDisplayUnit } from '@/features/POS/products/interfaces/bulk.types'
+import type { BulkDisplayUnit, ProductPresentation } from '@/features/POS/products/interfaces/bulk.types'
 import type { SaleShippingAddressSnapshot } from './sale-shipping-address.schema'
 import type {
   OrderChargeResponseFields,
@@ -1120,6 +1120,10 @@ export interface PosCatalogItem {
   soldInBulk?: boolean
   quantityScale?: number
   displayUnit?: BulkDisplayUnit | null
+  /** Handoff 73 §5.1: active presentations (`priceCents` = price per pack). `[]` when none. */
+  presentations?: ProductPresentation[]
+  /** Handoff 73 §5.1: on a search, the presentation whose barcode / SKU equals `q`. */
+  matchedPresentation?: ProductPresentation | null
 }
 
 export interface PosCatalogResponse {
@@ -1197,4 +1201,7 @@ export interface PosProductDetail {
   soldInBulk?: boolean
   quantityScale?: number
   displayUnit?: BulkDisplayUnit | null
+  /** Handoff 73 §5.1. */
+  presentations?: ProductPresentation[]
+  matchedPresentation?: ProductPresentation | null
 }

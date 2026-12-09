@@ -6,6 +6,7 @@ import ReservedStockLabel, {
   reservedStockText,
 } from '@/core/shared/components/ReservedStockLabel.vue'
 import { saleApi } from '../api/sale.api'
+import { posBulkUnitOf, posReservedStockText, posStockQuantityText } from '../utils/posStockText'
 import type { PosProductDetail } from '../interfaces/sale.types'
 
 const props = defineProps<{
@@ -50,9 +51,19 @@ const displayReserved = computed(() => {
 
 // Handoff 73 §5, §11: a bulk product reads «12.400 kg» and «$80.00 / kg» (never grams).
 const bulkUnit = computed(() => (detail.value?.soldInBulk ? (detail.value.displayUnit ?? null) : null))
-const bulkStockText = computed(() =>
-  bulkUnit.value && displayStock.value?.quantityDisplay ? `${displayStock.value.quantityDisplay} ${bulkUnit.value}` : null,
+const posBulk = computed(() => (detail.value ? posBulkUnitOf(detail.value) : null))
+const bulkStockText = computed(() => (displayStock.value ? posStockQuantityText(displayStock.value, posBulk.value) : null))
+const bulkReservedText = computed(() =>
+  displayStock.value && displayReserved.value != null && posBulk.value
+    ? posReservedStockText(displayStock.value, displayReserved.value, posBulk.value)
+    : null,
 )
+function variantBulkText(stock: { quantity: number; quantityDisplay?: string }): string | null {
+  return posStockQuantityText(stock, posBulk.value)
+}
+function variantReservedText(stock: { quantity: number; quantityDisplay?: string }, reserved: number): string | null {
+  return posBulk.value ? posReservedStockText(stock, reserved, posBulk.value) : null
+}
 
 // S12: the v0 detail composition is the Venta opt-in (exact token only).
 const isSalesEntry = computed(
@@ -75,7 +86,7 @@ const dataRows = computed(() => [
     label: 'Stock',
     value: displayStock.value
       ? displayReserved.value != null
-        ? reservedStockText(displayStock.value.quantity, displayReserved.value)
+        ? posReservedStockText(displayStock.value, displayReserved.value, posBulk.value)
         : bulkStockText.value ?? `${displayStock.value.quantity} unidades`
       : 'No registrado',
     low: displayStock.value
@@ -292,7 +303,8 @@ watch(
             </p>
             <p v-else class="text-sm text-muted">N/A</p>
             <p v-if="displayStock && displayReserved != null" class="text-[11px]" data-testid="detail-reserved-stock">
-              <ReservedStockLabel :available="displayStock.quantity" :reserved="displayReserved" />
+              <span v-if="bulkReservedText" class="tabular-nums">{{ bulkReservedText }}</span>
+              <ReservedStockLabel v-else :available="displayStock.quantity" :reserved="displayReserved" />
             </p>
             <p v-else-if="displayStock" class="text-[11px] text-muted">Unidades</p>
           </div>
@@ -342,13 +354,17 @@ watch(
                   v-if="variant.stock && hasReservedStock(variant.stock.reservedForBackorders)"
                   class="text-xs"
                 >
+                  <span v-if="variantReservedText(variant.stock, variant.stock.reservedForBackorders!)" class="tabular-nums">
+                    {{ variantReservedText(variant.stock, variant.stock.reservedForBackorders!) }}
+                  </span>
                   <ReservedStockLabel
+                    v-else
                     :available="variant.stock.quantity"
                     :reserved="variant.stock.reservedForBackorders!"
                   />
                 </p>
                 <p v-else-if="variant.stock" class="text-xs tabular-nums" :class="isLowStock(variant.stock.quantity, variant.stock.minQuantity) ? 'text-warning font-semibold' : 'text-muted'">
-                  {{ variant.stock.quantity }} u
+                  {{ variantBulkText(variant.stock) ?? `${variant.stock.quantity} u` }}
                 </p>
               </div>
 

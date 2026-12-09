@@ -96,3 +96,22 @@ describe('stockWarningNoticesOf', () => {
     ])
   })
 })
+
+// bulk-selling verify item 2: the add / quantity warnings of a bulk line read kg, never grams.
+describe('stockWarningNoticesOf — bulk line', () => {
+  const line = (stockWarning: SaleItem['stockWarning']) =>
+    ({ id: 'i1', productId: 'g1', variantId: null, productName: 'Croqueta', variantName: null, quantity: 400,
+      unitPriceCents: 8000, unitPriceCurrency: 'MXN', quantityScale: 1000, displayUnit: 'kg', quantityDisplay: '0.400',
+      stockWarning }) as SaleItem
+  const sale = (item: SaleItem) => ({ id: 's1', items: [item] }) as unknown as Sale
+
+  it('backorder reservation: «Hay 0.400 kg apartados …; solo puedes vender 1.200 kg.»', () => {
+    const [notice] = stockWarningNoticesOf(sale(line({ code: 'STOCK_RESERVED_FOR_BACKORDER', available: 1200, reserved: 400 })))
+    expect(notice!.description).toBe('Hay 0.400 kg apartados para pedidos por reposición; solo puedes vender 1.200 kg.')
+  })
+
+  it('deferred sales: «Solo hay 1.200 kg disponibles; 0.400 kg están apartados …»', () => {
+    const [notice] = stockWarningNoticesOf(sale(line({ code: 'STOCK_RESERVED_FOR_DEFERRED_SALE', available: 1200, reservedForDeferredSales: 400 })))
+    expect(notice!.description).toContain('Solo hay 1.200 kg disponibles; 0.400 kg están apartados para ventas por entregar.')
+  })
+})

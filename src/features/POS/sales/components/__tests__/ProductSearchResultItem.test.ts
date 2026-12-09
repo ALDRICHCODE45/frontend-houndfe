@@ -380,3 +380,31 @@ describe('ProductSearchResultItem.vue', () => {
     })
   })
 })
+
+// bulk-selling verify item 2 (handoff 73 §5): bulk cards read kg for reserved stock and variant sums.
+describe('ProductSearchResultItem — bulk stock texts', () => {
+  const bulkBase = {
+    id: 'g1', name: 'Croqueta granel', sku: null, barcode: null, unit: 'KILOGRAMO', hasVariants: false, useStock: true,
+    category: null, brand: null, mainImage: null, images: [], price: null, variants: [],
+    soldInBulk: true, quantityScale: 1000, displayUnit: 'kg' as const,
+  }
+
+  it('reserved stock reads «Disponible 12.400 kg · Apartado 0.400 kg»', () => {
+    const wrapper = mount(ProductSearchResultItem, {
+      props: { composition: true, item: { ...bulkBase, stock: { quantity: 12400, minQuantity: 0, quantityDisplay: '12.400', reservedForBackorders: 400 } } },
+    })
+    expect(wrapper.text()).toContain('Disponible 12.400 kg · Apartado 0.400 kg')
+    expect(wrapper.text()).not.toContain('Disponible 12400')
+  })
+
+  it('a bulk product with variants sums them in grams and reads the sum in kg', () => {
+    const variant = (id: string, quantity: number) => ({
+      id, name: id, sku: null, barcode: null, mainImage: null, price: null, stock: { quantity, minQuantity: 0 },
+    })
+    const wrapper = mount(ProductSearchResultItem, {
+      props: { composition: true, item: { ...bulkBase, hasVariants: true, stock: null, variants: [variant('a', 1200), variant('b', 3400)] } },
+    })
+    expect(wrapper.text()).toContain('4.600 kg disponibles')
+    expect(wrapper.text()).not.toContain('4600')
+  })
+})

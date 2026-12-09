@@ -366,8 +366,17 @@ export function useQuotationDraft(
         ...addItemQuantityBody(choice),
       })
     } catch (error) {
-      toastError(toast, userMessageForError(error), error)
-      throw error
+      // Verify L5: the caller (the Peso / Monto / Presentación dialog) shows this inline; no toast.
+      throw new Error(userMessageForError(error))
+    }
+  }
+
+  /** Verify L3: a weight line's Peso / Monto change; the dialog shows a refusal inline (no toast). */
+  async function updateBulkQuantity(itemId: string, body: LineQuantityBody): Promise<QuotationResponseDto> {
+    try {
+      return await updateQuantityMutation.mutateAsync({ itemId, quantity: body })
+    } catch (error) {
+      throw new Error(userMessageForError(error))
     }
   }
 
@@ -524,6 +533,7 @@ export function useQuotationDraft(
   return {
     addItem,
     addBulkItem,
+    updateBulkQuantity,
     updateQuantity,
     removeItem,
     overridePrice,

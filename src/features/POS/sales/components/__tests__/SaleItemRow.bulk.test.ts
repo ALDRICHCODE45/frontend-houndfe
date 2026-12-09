@@ -3,7 +3,7 @@
  * sold by and changes by Peso / Monto; a presentation line shows its name and keeps the stepper; a
  * normal unit line is unchanged.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import SaleItemRow from '../SaleItemRow.vue'
 import type { SaleItem } from '../../interfaces/sale.types'
@@ -129,5 +129,23 @@ describe('SaleItemRow — a normal unit line is unchanged', () => {
     stepper.vm.$emit('change')
     await wrapper.vm.$nextTick()
     expect(wrapper.emitted('update-qty')).toEqual([['item-1', 4]])
+  })
+})
+
+// bulk-selling verify L3: the weight-line dialog waits for the request; a refusal stays inline.
+describe('SaleItemRow — weight-line change waits for the server', () => {
+  it('hands the body to onUpdateQuantity and passes its refusal back to the dialog', async () => {
+    const onUpdateQuantity = vi.fn().mockRejectedValue(new Error('El monto no alcanza ni 1 g al precio de $80.00/kg.'))
+    const wrapper = mount(SaleItemRow, {
+      props: { item: weightLine, saleId: 'sale-1', onSubmitPriceOverride: noop, onApplyDiscount: noop, onRemoveDiscount: noop, onUpdateQuantity },
+      global: { stubs },
+    })
+    await wrapper.get('[data-testid="sale-item-bulk-change"]').trigger('click')
+    const dialog = wrapper.getComponent({ name: 'BulkQuantityDialog' })
+    await expect(
+      (dialog.props('onSubmit') as (c: unknown) => Promise<void>)({ mode: 'amount', amountCents: 1 }),
+    ).rejects.toThrow('El monto no alcanza')
+    expect(onUpdateQuantity).toHaveBeenCalledWith('item-1', { amountCents: 1 })
+    expect(wrapper.emitted('update-qty')).toBeUndefined()
   })
 })

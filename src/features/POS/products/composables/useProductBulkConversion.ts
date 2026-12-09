@@ -10,6 +10,7 @@
 import { computed, ref, shallowRef, toValue, type MaybeRefOrGetter } from 'vue'
 import { inventoryApi } from '@/features/POS/inventory/api/inventory.api'
 import { productBulkApi } from '../api/product-bulk.api'
+import { notifyBulkConverted } from '../utils/bulkConversionEvents'
 import type { ProductDetail } from '../interfaces/product.types'
 import { canOfferBulk, conversionPreview, readBulkConversionError, type BulkConversionError } from '../utils/bulk'
 
@@ -68,6 +69,8 @@ export function useProductBulkConversion(
       }
       const detail = await productBulkApi.convert(current.id, body)
       open.value = false
+      // Verify item 1: the POS forgets what it knew about this product («bulk or not»).
+      notifyBulkConverted(current.id)
       onConverted(detail)
     } catch (caught) {
       error.value = readBulkConversionError(caught, current.displayUnit ?? null)

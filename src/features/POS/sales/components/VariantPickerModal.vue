@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue'
 import type { PosCatalogVariant } from '../interfaces/sale.types'
 import { hasReservedStock, reservedStockText } from '@/core/shared/components/ReservedStockLabel.vue'
+import { posBulkUnitOf, posReservedStockText, posStockQuantityText } from '../utils/posStockText'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { hasSalesEntryToken } from '../utils/salesEntryPortal'
 
@@ -12,6 +13,9 @@ const props = defineProps<{
   productId: string | null
   productName: string
   variants: PosCatalogVariant[]
+  /** Handoff 73 §5: the variants of a bulk product read kg (never «12400 unidades»). */
+  displayUnit?: 'kg' | 'l' | null
+  quantityScale?: number | null
   /**
    * Optional teleport boundary marker forwarded to the installed modal content
    * root. Absent by default, which preserves every existing consumer's
@@ -80,9 +84,11 @@ function reservedOf(variant: PosCatalogVariant): number | null {
 }
 
 function stockLabel(variant: PosCatalogVariant): string {
-  const quantity = variant.stock?.quantity ?? 0
+  const stock = variant.stock ?? { quantity: 0 }
   const reserved = reservedOf(variant)
-  return reserved != null ? reservedStockText(quantity, reserved) : `${quantity} unidades`
+  const bulk = posBulkUnitOf({ soldInBulk: !!props.displayUnit, displayUnit: props.displayUnit, quantityScale: props.quantityScale })
+  if (reserved != null) return bulk ? posReservedStockText(stock, reserved, bulk) : reservedStockText(stock.quantity, reserved)
+  return posStockQuantityText(stock, bulk) ?? `${stock.quantity} unidades`
 }
 </script>
 

@@ -1,6 +1,6 @@
 // reserved-stock T1 (handoff 70 §6): physical / reserved / available, shown only when something is reserved.
 import { describe, expect, it } from 'vitest'
-import { readStock, reservedBreakdownText, stockReadingLabel, stockReadingText } from '../stockReading'
+import { readingFigure, readStock, reservedBreakdownText, stockReadingLabel, stockReadingText } from '../stockReading'
 
 describe('readStock', () => {
   it('reads the handoff 70 figures: physical, reserved breakdown and available (= quantity)', () => {
@@ -46,5 +46,42 @@ describe('texts', () => {
 
   it('says every figure for assistive tech', () => {
     expect(stockReadingLabel(reading)).toBe('810 en almacén, 20 apartados, 790 disponibles para vender')
+  })
+})
+
+// bulk-selling verify item 2 (handoff 73 §5): a bulk product reads its display texts with the unit;
+// a figure without a display text goes through the one shared scale helper, never a gram integer.
+describe('bulk readings', () => {
+  const facts = {
+    soldInBulk: true,
+    quantityScale: 1000,
+    displayUnit: 'kg' as const,
+    stockOnHand: 12800,
+    stockOnHandDisplay: '12.800',
+    availableToSellDisplay: '12.400',
+    reservedTotalDisplay: '0.400',
+    reserved: { total: 400, backorders: 0, deferredSales: 400 },
+  }
+
+  it('reads «12.800 kg · 0.400 kg apartados» from the display texts', () => {
+    const reading = readStock(12400, facts)!
+    expect(stockReadingText(reading)).toBe('12.800 kg · 0.400 kg apartados')
+    expect(readingFigure(reading, 'available')).toBe('12.400 kg')
+    expect(stockReadingLabel(reading)).toBe('12.800 kg en almacén, 0.400 kg apartados, 12.400 kg disponibles para vender')
+  })
+
+  it('the breakdown without display texts is scaled by the shared helper', () => {
+    expect(reservedBreakdownText(readStock(12400, facts)!)).toBe('0.400 kg en venta por entregar')
+  })
+
+  it('without display texts the figures are scaled by quantityScale, never shown in grams', () => {
+    const reading = readStock(12400, { ...facts, stockOnHandDisplay: undefined, availableToSellDisplay: undefined, reservedTotalDisplay: undefined })!
+    expect(stockReadingText(reading)).toBe('12.800 kg · 0.400 kg apartados')
+  })
+
+  it('a normal product reads exactly as before', () => {
+    const reading = readStock(790, { stockOnHand: 810, reserved: { total: 20, backorders: 5, deferredSales: 15 } })!
+    expect(reading).toEqual({ onHand: 810, available: 790, reserved: { total: 20, backorders: 5, deferredSales: 15 } })
+    expect(readingFigure(reading, 'available')).toBe('790')
   })
 })

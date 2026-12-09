@@ -78,3 +78,33 @@ describe('409 SALE_STOCK_SHORTAGE', () => {
     )
   })
 })
+
+// bulk-selling verify item 2 (handoff 73 §9.2): reserved / shortage of a bulk line are in base unit;
+// the line reads the server display text when present, else the shared scale helper.
+describe('lineStockNote — bulk lines', () => {
+  const weight = { quantityScale: 1000, displayUnit: 'kg' as const, presentation: null }
+
+  it('reads reservedQuantityDisplay / stockShortageQuantityDisplay when present', () => {
+    expect(
+      lineStockNote({ ...weight, reservedQuantity: 400, reservedQuantityDisplay: '0.400', stockShortageQuantity: 200, stockShortageQuantityDisplay: '0.200' })?.text,
+    ).toBe('Apartado: 0.400 kg · Falta: 0.200 kg')
+  })
+
+  it('without display texts scales by the line scale', () => {
+    expect(lineStockNote({ ...weight, reservedQuantity: 400 })?.text).toBe('Apartado: 0.400 kg')
+  })
+
+  it('a presentation line holds grams of its product (paquetes × base): scale 1000 with the presentation unit', () => {
+    const line = {
+      quantityScale: 1,
+      displayUnit: null,
+      presentation: { id: 'p', name: 'Bolsa', baseQuantity: 400, baseQuantityDisplay: '0.400', displayUnit: 'kg' as const },
+      reservedQuantity: 800,
+    }
+    expect(lineStockNote(line)?.text).toBe('Apartado: 0.800 kg')
+  })
+
+  it('a normal line is unchanged', () => {
+    expect(lineStockNote({ reservedQuantity: 1, stockShortageQuantity: 2 })?.text).toBe('Apartado: 1 · Falta: 2')
+  })
+})

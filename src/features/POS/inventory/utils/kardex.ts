@@ -1,5 +1,6 @@
 import type { AdjustmentReason, MovementType, RemovalCause, StockMovement } from '../interfaces/inventory.types'
 import { ADJUSTMENT_REASONS } from './adjustment'
+import { scaledQuantityText } from '@/features/POS/products/utils/bulk'
 
 const TYPE_LABELS: Record<MovementType, string> = {
   OPENING: 'Apertura',
@@ -22,13 +23,12 @@ const reasonLabel = (reason: AdjustmentReason) => ADJUSTMENT_REASONS.find(item =
 export const movementTypeLabel = (type: MovementType) => TYPE_LABELS[type] ?? type
 
 /**
- * Handoff 73 §3.2 — the only client-side division of a bulk quantity in the app: a kardex figure is
- * `value ÷ quantityScale` with 3 decimals when the movement was written at scale 1000. Scale 1 (or
- * an older movement without the field) reads its integer as before.
+ * Handoff 73 §3.2 — a kardex figure without a server text (the delta always; balances on an older
+ * backend) goes through the shared scale helper with the movement's OWN scale. L7: every kardex
+ * figure is written in the server's display format (no thousands grouping), texts or not.
  */
 export function kardexFigure(value: number, scale: number | undefined): string {
-  if (!scale || scale <= 1) return value.toLocaleString('es-MX')
-  return (value / scale).toLocaleString('es-MX', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
+  return scaledQuantityText(value, scale, null)
 }
 export function kardexSigned(value: number, scale: number | undefined): string {
   return `${value > 0 ? '+' : value < 0 ? '−' : ''}${kardexFigure(Math.abs(value), scale)}`
@@ -68,6 +68,11 @@ export interface KardexRow {
   scale: number
   /** UNIT_CONVERSION: show the new balance, not the delta (it is not a physical in or out). */
   unitConversion: boolean
+  /** Ready texts: «−0.400» / «+3»; «—» for a unit change. */
+  deltaText: string
+  /** `balanceAfterDisplay` (else scaled); null on a group row. */
+  balanceText: string | null
+  productBalanceText: string
 }
 
 function rowOf(movement: StockMovement, kind: KardexRow['kind'], key: string, untracked?: string): KardexRow {
@@ -81,6 +86,10 @@ function rowOf(movement: StockMovement, kind: KardexRow['kind'], key: string, un
     saleFolio: kind === 'child' ? null : movement.saleFolio ?? null,
     scale: movement.quantityScale ?? 1,
     unitConversion: movement.type === 'UNIT_CONVERSION',
+    deltaText: movement.type === 'UNIT_CONVERSION' ? '—' : kardexSigned(movement.delta, movement.quantityScale),
+    balanceText: movement.balanceAfterDisplay ?? kardexFigure(movement.balanceAfter, movement.quantityScale),
+    productBalanceText:
+      movement.productBalanceAfterDisplay ?? kardexFigure(movement.productBalanceAfter, movement.quantityScale),
   }
 }
 const sameOperation = (a: StockMovement, b: StockMovement) =>
@@ -103,9 +112,10 @@ export function buildKardexRows(
       rows.push(rowOf(first, 'single', first.id, untracked))
     } else {
       const key = `group:${first.id}`
+      const delta = parts.reduce((sum, part) => sum + part.delta, 0)
       rows.push({
-        ...rowOf(first, 'group', key, untracked), delta: parts.reduce((sum, part) => sum + part.delta, 0),
-        balanceAfter: null, location: `${parts.length} ubicaciones`, parts: parts.length,
+        ...rowOf(first, 'group', key, untracked), delta, deltaText: kardexSigned(delta, first.quantityScale),
+        balanceAfter: null, balanceText: null, location: `${parts.length} ubicaciones`, parts: parts.length,
       })
       if (expanded.has(key)) parts.forEach(part => rows.push(rowOf(part, 'child', `child:${part.id}`, untracked)))
     }

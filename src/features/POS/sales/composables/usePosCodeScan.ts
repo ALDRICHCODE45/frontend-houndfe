@@ -5,6 +5,7 @@ import type {
   RemoteProductMeta,
   RemoteSearchResponse,
 } from '@/features/global-search/remote/remote.types'
+import type { PosCatalogItem } from '../interfaces/sale.types'
 
 /**
  * ODD pos-barcode-scan T1 (S1–S4) — Enter in «Buscar producto» resolves the
@@ -20,8 +21,11 @@ import type {
  */
 
 export type PosCodeMatch =
-  /** `soldInBulk` only when GET /search reports it (not documented yet; handoff 73 contract gap). */
-  | { kind: 'add'; productId: string; variantId: string | null; soldInBulk?: boolean }
+  /**
+   * `soldInBulk` from the search row (handoff 73 §5.2; absent on an older backend). `item` = the POS
+   * catalog product when the code was resolved there (cashier path), so no lookup is needed.
+   */
+  | { kind: 'add'; productId: string; variantId: string | null; soldInBulk?: boolean; item?: PosCatalogItem }
   /** bulk-selling T2: the code of a presentation of a bulk product (when GET /search reports it). */
   | { kind: 'add-presentation'; productId: string; variantId: string | null; presentationId: string }
   | { kind: 'pick-variant'; productId: string }
@@ -40,10 +44,13 @@ export function resolvePosCode(response: RemoteSearchResponse | null): PosCodeMa
   const meta = exact.item.meta as Partial<RemoteProductMeta>
   const productId = str(meta.productId) ?? exact.item.id
   const variantId = str(meta.variantId)
-  // Handoff 73 §4.1: a presentation's barcode adds that presentation. GET /search does not document
-  // presentation hits yet (contract gap); a `presentationId` in the meta is honoured when present.
+  // Handoff 73 §5.2: a presentation row (`kind: "PRESENTATION"`) adds one pack; it is `addable` only
+  // when a whole pack fits in stock.
   const presentationId = str((meta as { presentationId?: unknown }).presentationId)
-  if (presentationId) return { kind: 'add-presentation', productId, variantId, presentationId }
+  if (presentationId) {
+    if (meta.addable === false) return { kind: 'not-addable', title: exact.item.title, outOfStock: true }
+    return { kind: 'add-presentation', productId, variantId, presentationId }
+  }
   if (meta.hasVariants === true && !variantId) return { kind: 'pick-variant', productId }
   if (meta.addable === true) {
     const soldInBulk = (meta as { soldInBulk?: unknown }).soldInBulk
@@ -58,11 +65,46 @@ export function resolvePosCode(response: RemoteSearchResponse | null): PosCodeMa
   }
 }
 
+/**
+ * Handoff 73 §5.1 — the cashier path (no read:Product, so no GET /search): the code is looked up in
+ * the POS catalog (read:Sale). A presentation code comes back as `matchedPresentation`; otherwise only
+ * a product or variant whose barcode or SKU is exactly the code is taken (the catalog search is fuzzy).
+ */
+export function resolvePosCatalogCode(code: string, items: readonly PosCatalogItem[]): PosCodeMatch {
+  const presentationHit = items.find((item) => item.matchedPresentation)
+  if (presentationHit?.matchedPresentation) {
+    const presentation = presentationHit.matchedPresentation
+    return {
+      kind: 'add-presentation',
+      productId: presentationHit.id,
+      variantId: presentation.variantId ?? null,
+      presentationId: presentation.id,
+    }
+  }
+  const wanted = code.trim()
+  const same = (value: string | null | undefined, caseless = false) =>
+    !!value && (caseless ? value.trim().toUpperCase() === wanted.toUpperCase() : value.trim() === wanted)
+  for (const item of items) {
+    if (same(item.barcode) || same(item.sku, true)) {
+      if (item.hasVariants) return { kind: 'pick-variant', productId: item.id }
+      return { kind: 'add', productId: item.id, variantId: null, soldInBulk: item.soldInBulk === true, item }
+    }
+    const variant = item.variants.find((v) => same(v.barcode) || same(v.sku, true))
+    if (variant) return { kind: 'add', productId: item.id, variantId: variant.id, soldInBulk: item.soldInBulk === true, item }
+  }
+  return { kind: 'not-found' }
+}
+
 export interface PosCodeScanOptions {
   /** Called once per scanned code, in scan order, with the code's own answer. */
   onMatch: (match: PosCodeMatch, code: string) => void
   /** Defaults to the global search's live GET /search source. */
   remote?: GlobalSearchRemoteSource
+  /**
+   * Handoff 73 §5.1: resolves a code without GET /search (the cashier path through the POS catalog).
+   * Read on every scan, so a permission change applies to the next code.
+   */
+  resolve?: () => ((code: string, signal: AbortSignal) => Promise<PosCodeMatch>) | null
 }
 
 export function usePosCodeScan(query: Ref<string>, options: PosCodeScanOptions) {
@@ -76,10 +118,13 @@ export function usePosCodeScan(query: Ref<string>, options: PosCodeScanOptions) 
   function lookup(code: string): Promise<PosCodeMatch> {
     const controller = new AbortController()
     controllers.add(controller)
-    return remote
-      .searchRemote(code, ['products'], { signal: controller.signal, limit: 1 })
-      .then(resolvePosCode, (): PosCodeMatch => ({ kind: 'error' }))
-      .finally(() => controllers.delete(controller))
+    const custom = options.resolve?.() ?? null
+    const answer: Promise<PosCodeMatch> = custom
+      ? custom(code, controller.signal).catch((): PosCodeMatch => ({ kind: 'error' }))
+      : remote
+          .searchRemote(code, ['products'], { signal: controller.signal, limit: 1 })
+          .then(resolvePosCode, (): PosCodeMatch => ({ kind: 'error' }))
+    return answer.finally(() => controllers.delete(controller))
   }
 
   function settle(segment: string, code: string, match: PosCodeMatch) {

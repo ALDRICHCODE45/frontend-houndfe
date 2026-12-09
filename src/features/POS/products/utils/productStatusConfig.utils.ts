@@ -122,7 +122,10 @@ export const getProductStockReading = (product: Product): StockReading | null =>
   const available =
     product.availableToSell ??
     (product.hasVariants ? (product.variantStockTotal ?? product.quantity) : product.quantity)
-  return readStock(available, product)
+  // Handoff 73 §5: the available text of a bulk product follows the figure it reads.
+  const availableText =
+    product.availableToSellDisplay ?? (product.hasVariants ? product.variantStockTotalDisplay : product.quantityDisplay)
+  return readStock(available, { ...product, availableToSellDisplay: availableText ?? null })
 }
 
 /** Only low or empty stock earns a badge; healthy stock reads as plain text. */

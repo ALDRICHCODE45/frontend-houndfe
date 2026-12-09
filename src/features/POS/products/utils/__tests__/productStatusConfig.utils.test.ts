@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   getProductStockCompactLabel,
+  getProductStockReading,
   getProductReservedStock,
   getProductStockDisplay,
   getProductStockNote,
@@ -10,6 +11,7 @@ import {
   stockNeedsAttention,
 } from '../productStatusConfig.utils'
 import type { Product } from '../../interfaces/product.types'
+import { readingFigure } from '../stockReading'
 
 function makeProduct(overrides: Partial<Product> = {}): Product {
   return {
@@ -212,5 +214,19 @@ describe('getProductStockNote agrees in number', () => {
   it('says nothing extra for healthy or empty stock', () => {
     expect(getProductStockNote(makeProduct({ quantity: 50, minQuantity: 5 }))).toBe('50 unidades')
     expect(getProductStockNote(makeProduct({ quantity: 0, minQuantity: 5 }))).toBe('0 unidades')
+  })
+})
+
+// bulk-selling verify item 2: the list reading of a bulk product with reserved stock reads kg.
+describe('getProductStockReading — bulk', () => {
+  it('a bulk product with variants reads the variant total display as available', () => {
+    const product = {
+      id: 'g1', name: 'Croqueta', type: 'PRODUCT', useStock: true, hasVariants: true, quantity: 0, minQuantity: 0,
+      variantStockTotal: 3000, variantStockTotalDisplay: '3.000', soldInBulk: true, quantityScale: 1000, displayUnit: 'kg',
+      stockOnHand: 3400, reserved: { total: 400, backorders: 400, deferredSales: 0 },
+    } as unknown as Product
+    const reading = getProductStockReading(product)!
+    expect(readingFigure(reading, 'available')).toBe('3.000 kg')
+    expect(readingFigure(reading, 'onHand')).toBe('3.400 kg')
   })
 })

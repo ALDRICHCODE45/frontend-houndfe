@@ -234,3 +234,29 @@ describe('VariantPickerModal.vue', () => {
     wrapper.unmount()
   })
 })
+
+// bulk-selling verify item 2 (handoff 73 §5): a bulk product's variants never read «12400 unidades».
+describe('VariantPickerModal — bulk variants', () => {
+  it('reads each variant stock in kg (display text, else scaled), reserved too', async () => {
+    const wrapper = mount(VariantPickerModal, {
+      props: {
+        open: true,
+        productId: 'g1',
+        productName: 'Croqueta',
+        displayUnit: 'kg',
+        quantityScale: 1000,
+        variants: [
+          { id: 'v1', name: 'Pollo', sku: null, barcode: null, mainImage: null, price: null, stock: { quantity: 12400, minQuantity: 0, quantityDisplay: '12.400' } },
+          { id: 'v2', name: 'Res', sku: null, barcode: null, mainImage: null, price: null, stock: { quantity: 3000, minQuantity: 0, reservedForBackorders: 400 } },
+        ],
+      },
+      attachTo: document.body,
+    })
+    await wrapper.vm.$nextTick()
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('12.400 kg')
+    expect(text).toContain('Disponible 3.000 kg · Apartado 0.400 kg')
+    expect(text).not.toContain('12400 unidades')
+    wrapper.unmount()
+  })
+})

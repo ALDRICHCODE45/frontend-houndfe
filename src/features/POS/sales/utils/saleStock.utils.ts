@@ -10,6 +10,8 @@
  * Raw codes never reach the screen.
  */
 import type { SaleStockMode } from '../interfaces/sale.types'
+import { lineStockFigure, lineStockUnit, type BulkLineFields } from './bulkLine.utils'
+import { quantityText } from '@/features/POS/products/utils/bulk'
 
 type Envelope = Record<string, unknown>
 
@@ -37,12 +39,26 @@ export interface LineStockNote {
   shortage: number
 }
 
-/** «Apartado: 1 · Falta: 2» for a line; null when it holds nothing and misses nothing. */
-export function lineStockNote(item: { reservedQuantity?: number | null; stockShortageQuantity?: number | null }): LineStockNote | null {
+/**
+ * «Apartado: 1 · Falta: 2» for a line; null when it holds nothing and misses nothing. Handoff 73 §9.2:
+ * a bulk line's figures are base unit: «Apartado: 0.400 kg» (server text, else the shared helper).
+ */
+export function lineStockNote(
+  item: {
+    reservedQuantity?: number | null
+    stockShortageQuantity?: number | null
+    reservedQuantityDisplay?: string | null
+    stockShortageQuantityDisplay?: string | null
+  } & Partial<Pick<BulkLineFields, 'quantityScale' | 'displayUnit' | 'presentation'>>,
+): LineStockNote | null {
   const reserved = count(item.reservedQuantity) && item.reservedQuantity > 0 ? item.reservedQuantity : 0
   const shortage = count(item.stockShortageQuantity) && item.stockShortageQuantity > 0 ? item.stockShortageQuantity : 0
   if (!reserved && !shortage) return null
-  const parts = [reserved ? `Apartado: ${reserved}` : null, shortage ? `Falta: ${shortage}` : null].filter(Boolean)
+  const figure = (value: number, display?: string | null) => lineStockFigure(item, value, display) ?? String(value)
+  const parts = [
+    reserved ? `Apartado: ${figure(reserved, item.reservedQuantityDisplay)}` : null,
+    shortage ? `Falta: ${figure(shortage, item.stockShortageQuantityDisplay)}` : null,
+  ].filter(Boolean)
   return { text: parts.join(' · '), shortage }
 }
 
@@ -66,9 +82,19 @@ export function readReservedForDeferredSale(error: unknown): ReservedForDeferred
   }
 }
 
-/** «Solo hay 2 disponibles; 8 están apartados para ventas por entregar.» */
-export function reservedForDeferredSaleMessage(figures: { available: number; reservedForDeferredSales: number }): string {
+/**
+ * «Solo hay 2 disponibles; 8 están apartados para ventas por entregar.» Handoff 73: with a bulk unit
+ * the figures read kg («Solo hay 1.200 kg disponibles; 0.400 kg están apartados …»).
+ */
+export function reservedForDeferredSaleMessage(
+  figures: { available: number; reservedForDeferredSales: number },
+  bulk: ReturnType<typeof lineStockUnit> = null,
+): string {
   const { available, reservedForDeferredSales: reserved } = figures
+  if (bulk) {
+    const kg = (value: number) => quantityText({ value, scale: bulk.scale, unit: bulk.unit })
+    return `Solo hay ${kg(available)} disponibles; ${kg(reserved)} están apartados para ventas por entregar.`
+  }
   const sellable = `Solo hay ${available} ${available === 1 ? 'disponible' : 'disponibles'}`
   const held = `${reserved} ${reserved === 1 ? 'está apartado' : 'están apartados'} para ventas por entregar`
   return `${sellable}; ${held}.`

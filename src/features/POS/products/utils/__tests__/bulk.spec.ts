@@ -12,6 +12,8 @@ import {
   formatPricePerUnit,
   parseKgInput,
   presentationErrorMessage,
+  quantityText,
+  scaledQuantityText,
   readBulkConversionError,
 } from '../bulk'
 
@@ -242,5 +244,26 @@ describe('presentationErrorMessage (§4.3)', () => {
     expect(presentationErrorMessage(apiError(400, { code: 'PRESENTATION_QUANTITY_INVALID' }))).toBe(
       'Escribe la cantidad en kg, mayor que 0 y con hasta 3 decimales.',
     )
+  })
+})
+
+// bulk-selling verify item 2: THE single exception to «never divide»: a figure that has no server
+// display text is scaled by its own quantityScale, with the server's format (3 decimals, no grouping).
+describe('scaledQuantityText / quantityText', () => {
+  it('scale 1000 reads kg with 3 decimals and no thousands grouping', () => {
+    expect(scaledQuantityText(12400, 1000, 'kg')).toBe('12.400 kg')
+    expect(scaledQuantityText(-400, 1000, 'l')).toBe('-0.400 l')
+    expect(scaledQuantityText(1234500, 1000, 'kg')).toBe('1234.500 kg')
+  })
+
+  it('scale 1 (or none) reads the integer as it is', () => {
+    expect(scaledQuantityText(7, 1, null)).toBe('7')
+    expect(scaledQuantityText(7, undefined, undefined)).toBe('7')
+  })
+
+  it('quantityText prefers the server display text', () => {
+    expect(quantityText({ value: 12400, display: '12.400', scale: 1000, unit: 'kg' })).toBe('12.400 kg')
+    expect(quantityText({ value: 12400, scale: 1000, unit: 'kg' })).toBe('12.400 kg')
+    expect(quantityText({ value: 3, display: '3', scale: 1, unit: null })).toBe('3')
   })
 })

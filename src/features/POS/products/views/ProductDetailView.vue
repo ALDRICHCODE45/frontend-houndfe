@@ -2526,6 +2526,16 @@ const variantTableRows = computed<ProductVariantRow[]>(() =>
         ...(variant.displayUnit && variant.quantityDisplay
           ? { quantityDisplay: `${variant.quantityDisplay} ${variant.displayUnit}` }
           : {}),
+        // Handoff 73 §5: the reserved-stock reading of a bulk variant reads kg, never grams.
+        ...(variant.displayUnit && variant.quantityScale && variant.quantityScale > 1
+          ? {
+              quantityScale: variant.quantityScale,
+              displayUnit: variant.displayUnit,
+              stockOnHandDisplay: variant.stockOnHandDisplay ?? null,
+              availableToSellDisplay: variant.availableToSellDisplay ?? variant.quantityDisplay ?? null,
+              reservedTotalDisplay: variant.reservedTotalDisplay ?? null,
+            }
+          : {}),
         reservedForBackorders: variant.reservedForBackorders,
         stockOnHand: variant.stockOnHand,
         reserved: variant.reserved,

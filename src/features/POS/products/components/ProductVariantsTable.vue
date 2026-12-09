@@ -28,9 +28,15 @@ import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActi
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import InlinePriceInput from './InlinePriceInput.vue'
 import ReadOnlyStock, { STOCK_ADJUST_HINT } from './ReadOnlyStock.vue'
-import type { ReservedBreakdown } from '../utils/stockReading'
+import type { ReservedBreakdown, StockFacts } from '../utils/stockReading'
 
-export interface ProductVariantRow {
+/** Handoff 73 §5: a variant of a bulk product carries its scale, unit and texts for the reading. */
+type VariantBulkFacts = Pick<
+  StockFacts,
+  'quantityScale' | 'displayUnit' | 'stockOnHandDisplay' | 'availableToSellDisplay' | 'reservedTotalDisplay'
+>
+
+export interface ProductVariantRow extends VariantBulkFacts {
   id: string
   label: string
   sku: string

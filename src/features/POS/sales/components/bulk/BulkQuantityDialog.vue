@@ -14,15 +14,22 @@ import { computed, ref, watch } from 'vue'
 import HfSegmented from '@/core/shared/components/form/HfSegmented.vue'
 import HfFormField from '@/core/shared/components/form/HfFormField.vue'
 import HfMoneyInput from '@/core/shared/components/form/HfMoneyInput.vue'
+import { MONEY_INPUT_ERRORS } from '@/core/shared/utils/money-input.utils'
 import { HfRadioCards } from '@/core/shared/components/selection'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
-import { productBulkApi } from '@/features/POS/products/api/product-bulk.api'
 import type { ProductPresentation } from '@/features/POS/products/interfaces/bulk.types'
-import { formatPricePerUnit, parseKgInput } from '@/features/POS/products/utils/bulk'
+import { formatPricePerUnit, kgTextToBaseUnits, parseKgInput } from '@/features/POS/products/utils/bulk'
 import { bulkLineErrorMessage, type BulkQuantityChoice } from '../../utils/bulkLine.utils'
 import type { BulkAddTarget } from './bulkTarget'
 
 type Mode = BulkQuantityChoice['mode']
+
+// Verify L2: a scanner burst (a second scan while this dialog is open) types a long number and an
+// Enter. Anything above these sane limits is refused as «not a quantity» instead of being sent.
+const MAX_WEIGHT_UNITS = 1000 // kg / l in one line
+const MAX_AMOUNT_CENTS = 10_000_000 // $100,000.00
+const SCANNED_CODE_MESSAGE =
+  'Eso parece un código de barras, no una cantidad. Escribe la cantidad o cierra esta ventana para escanear.'
 
 const props = withDefaults(
   defineProps<{
@@ -44,14 +51,20 @@ const choice = ref<Mode>('weight')
 const kg = ref('')
 const amountCents = ref<number | null>(null)
 const amountInvalid = ref(false)
+const amountTooLarge = ref(false)
 const presentationId = ref<string | null>(null)
 const packages = ref<number>(1)
 const fieldError = ref<string | null>(null)
 const serverError = ref<string | null>(null)
 const saving = ref(false)
 
-const presentations = ref<ProductPresentation[]>([])
-const presentationsState = ref<'idle' | 'loading' | 'error'>('idle')
+// Handoff 73 §5.1: the presentations travel with the POS catalog product (read:Sale); a variant
+// offers only its own. Edit mode (a weight line) offers none.
+const presentations = computed<readonly ProductPresentation[]>(() => {
+  const target = props.target
+  if (!target || props.mode !== 'add') return []
+  return (target.presentations ?? []).filter((p) => !target.variantId || p.variantId === target.variantId)
+})
 
 const unit = computed(() => props.target?.displayUnit ?? 'kg')
 const baseUnit = computed(() => (unit.value === 'l' ? 'ml' : 'g'))
@@ -83,21 +96,6 @@ const presentationItems = computed(() =>
   })),
 )
 
-async function loadPresentations() {
-  const target = props.target
-  if (!target || props.mode !== 'add') return
-  presentationsState.value = 'loading'
-  try {
-    const list = await productBulkApi.listPresentations(target.productId, 'exclude')
-    presentations.value = list.filter((p) => !target.variantId || p.variantId === target.variantId)
-    presentationsState.value = 'idle'
-  } catch {
-    // read:Product missing or network: the cashier still sells by weight or by amount.
-    presentations.value = []
-    presentationsState.value = 'error'
-  }
-}
-
 watch(
   () => [props.open, props.target?.productId, props.target?.variantId] as const,
   ([open]) => {
@@ -110,8 +108,6 @@ watch(
     packages.value = 1
     fieldError.value = null
     serverError.value = null
-    presentations.value = []
-    void loadPresentations()
   },
   { immediate: true },
 )
@@ -121,8 +117,19 @@ watch(choice, () => {
   serverError.value = null
 })
 
+function onAmountValidation(error: string | null) {
+  amountInvalid.value = error !== null
+  // HfMoneyInput refuses a value above maxCents (or one too large to read): a scanned code, not a typo.
+  amountTooLarge.value = error !== null && (error.startsWith('El monto máximo') || error === MONEY_INPUT_ERRORS.range)
+}
+
 function readChoice(): BulkQuantityChoice | null {
   if (choice.value === 'weight') {
+    const units = kgTextToBaseUnits(kg.value)
+    if (units !== null && units > MAX_WEIGHT_UNITS * 1000) {
+      fieldError.value = SCANNED_CODE_MESSAGE
+      return null
+    }
     const parsed = parseKgInput(kg.value)
     if (!parsed.ok) {
       fieldError.value = `Escribe el peso en ${unit.value}, mayor que 0 y con hasta 3 decimales.`
@@ -131,6 +138,10 @@ function readChoice(): BulkQuantityChoice | null {
     return { mode: 'weight', quantityKg: parsed.value }
   }
   if (choice.value === 'amount') {
+    if (amountTooLarge.value) {
+      fieldError.value = SCANNED_CODE_MESSAGE
+      return null
+    }
     if (amountInvalid.value || amountCents.value == null || amountCents.value < 1) {
       fieldError.value = 'Escribe el monto en pesos, mayor que $0.00.'
       return null
@@ -228,7 +239,8 @@ function close() {
             data-testid="bulk-qty-amount"
             size="lg"
             placeholder="20.00"
-            @validation="amountInvalid = $event !== null"
+            :max-cents="MAX_AMOUNT_CENTS"
+            @validation="onAmountValidation"
           />
         </HfFormField>
 
@@ -252,9 +264,6 @@ function close() {
           </HfFormField>
         </template>
 
-        <p v-if="mode === 'add' && presentationsState === 'error'" class="m-0 text-xs text-muted">
-          No se pudieron leer las presentaciones; puedes vender por peso o por monto.
-        </p>
         <p v-if="serverError" role="alert" class="m-0 text-sm text-[var(--hf-danger)]" data-testid="bulk-qty-error">
           {{ serverError }}
         </p>
