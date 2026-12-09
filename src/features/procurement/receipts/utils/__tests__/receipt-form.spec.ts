@@ -169,3 +169,14 @@ describe('request body', () => {
     })
   })
 })
+
+describe('optional receivedAt (§3.1)', () => {
+  it('starts empty, is not required, and is omitted so the server stamps the time', () => {
+    const buffer = { ...createReceiptBuffer(null), supplierId: 's', paymentStatus: 'PAID' as const }
+    expect(buffer.receivedAt).toBe('')
+    expect(paths(buffer)).not.toContain('/receivedAt')
+    buffer.lines.push({ ...outsideLine({ id: 'p', name: 'Pan', type: 'PRODUCT', unit: null, hasVariants: false, useStock: true, useLotsAndExpirations: false }), quantity: '1', amount: '1', taxBasis: 'EXCLUDES_TAX' })
+    expect(serializeReceipt(buffer)).not.toHaveProperty('receivedAt')
+    expect(paths({ ...buffer, receivedAt: 'no es fecha' })).toContain('/receivedAt')
+  })
+})

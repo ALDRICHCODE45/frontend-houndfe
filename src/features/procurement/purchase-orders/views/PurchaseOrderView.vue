@@ -8,6 +8,7 @@ import { ORDER_LEAVE_COPY, usePurchaseOrderWorkspace } from '../composables/useP
 import { usePurchaseOrderDocuments } from '../composables/usePurchaseOrderDocuments'
 import { useLeaveGuard } from '@/core/shared/composables/useLeaveGuard'
 import ToolbarSelectFilter from '@/core/shared/components/DataTable/ToolbarSelectFilter.vue'
+import HfCombobox from '@/core/shared/components/form/HfCombobox.vue'
 import PurchaseOrderList from '../components/PurchaseOrderList.vue'
 import PurchaseOrderDetailHeader from '../components/PurchaseOrderDetailHeader.vue'
 import PurchaseOrderEditorFooter from '../components/PurchaseOrderEditorFooter.vue'
@@ -40,7 +41,7 @@ const list = usePurchaseOrders(context)
 const { search, status, items, hasNext, hasPrevious, isLoading, isFetching, error } = list
 const header = useTemplateRef<InstanceType<typeof PurchaseOrderDetailHeader>>('header')
 const workspace = usePurchaseOrderWorkspace(context, list.refresh, () => header.value?.focusTarget() ?? null)
-const { commands, selected, open, editorOpen, deleteOpen, dirty, formKey, detailLoading, detailError, deleteTarget, notice, locked, message, conflict, deleteRejected, canSave, transition, transitionOpen, transitionRejected, canConfirm, canCancel, canClose, closeReason } = workspace
+const { commands, selected, open, editorOpen, deleteOpen, dirty, formKey, detailLoading, detailError, deleteTarget, notice, locked, message, conflict, deleteRejected, canSave, transition, transitionOpen, transitionRejected, canConfirm, canCancel, canClose, closeReason, closeScope, closeLineIds, closableLines, transitionStale } = workspace
 const documents = usePurchaseOrderDocuments(context)
 const { emailTarget, sending, downloading } = documents
 // Feedback about a document belongs to the order it was asked for.
@@ -91,8 +92,16 @@ function receive(order: Pick<OrderRow, 'id'>) {
 const transitionCopy = computed(() => ({
   confirm: { title: 'Confirmar orden', description: 'Se congelarán el proveedor, los productos y los costos de esta orden. No se modifican existencias, pagos ni deuda.', action: 'Sí, confirmar' },
   cancel: { title: 'Cancelar orden', description: 'La orden quedará en el historial como cancelada; la cancelación es definitiva y no se puede deshacer. No se modifican existencias, pagos ni deuda.', action: 'Sí, cancelar orden' },
-  close: { title: 'Cerrar con faltante', description: 'Lo que falta por recibir se cancelará y la orden ya no admitirá recepciones. Lo que ya se recibió se conserva en el inventario.', action: 'Sí, cerrar orden' },
+  close: closeScope.value === 'lines'
+    ? { title: 'Cerrar con faltante', description: 'Lo pendiente de los renglones que elijas se cancelará; la orden sigue abierta para lo demás. Si ya no queda nada pendiente, la orden se cierra.', action: 'Sí, cerrar renglones' }
+    : { title: 'Cerrar con faltante', description: 'Lo que falta por recibir se cancelará y la orden ya no admitirá recepciones. Lo que ya se recibió se conserva en el inventario.', action: 'Sí, cerrar orden' },
 }[transition.value ?? 'confirm']))
+// §9.1: the whole order or only some of its pending lines.
+const closeScopeItems = [{ label: 'Toda la orden', value: 'order' }, { label: 'Solo algunos renglones', value: 'lines' }]
+const closeLineItems = computed(() => closableLines.value.map(line => ({ label: line.label, value: line.lineId })))
+function pickCloseScope(value: string | string[] | null) { if (value === 'order' || value === 'lines') closeScope.value = value }
+function pickCloseLines(value: string | string[] | null) { closeLineIds.value = Array.isArray(value) ? value : typeof value === 'string' ? [value] : [] }
+const closeIncomplete = computed(() => transition.value === 'close' && (!closeReason.value.trim() || (closeScope.value === 'lines' && !closeLineIds.value.length)))
 const { isPending, hasUncertainResult } = commands
 const editable = computed(() => !selected.value || (selected.value.status === 'DRAFT' && !readOnlyDraft.value))
 const showConfirm = computed(() => selected.value?.status === 'DRAFT' && context.value.canConfirm)
@@ -160,8 +169,8 @@ useLeaveGuard(() => dirty.value || locked.value, ORDER_LEAVE_COPY)
       </template>
     </USlideover>
     <UModal v-model:open="transitionOpen" :content="{ onCloseAutoFocus: workspace.restoreTransitionInvoker }" :title="transitionCopy.title" :description="transitionCopy.description" :dismissible="!locked" :close="locked ? false : undefined" :ui="{ content: 'hf-theme hf-ui purchase-orders-portal' }">
-      <template #body><PurchaseOrderSummary v-if="selected" :order="selected" /><label v-if="transition === 'close'" class="order-field">Motivo<textarea v-model="closeReason" data-testid="close-reason" rows="2" placeholder="Ej. El proveedor ya no surtirá lo pendiente" :disabled="locked" /></label><p v-if="message" role="alert" class="order-warning">{{ message }}</p></template>
-      <template #footer><UButton type="button" data-testid="cancel-transition" color="neutral" variant="outline" :disabled="locked" @click="transition = null">Volver</UButton><button v-if="hasUncertainResult" type="button" data-testid="retry-transition" class="hf-primary-control" :disabled="isPending" @click="workspace.retry">Reintentar</button><button v-else type="button" data-testid="confirm-transition" class="hf-primary-control" :class="{ 'order-confirm-danger': transition === 'cancel' || transition === 'close' }" :disabled="isPending || transitionRejected || (transition === 'close' && !closeReason.trim())" @click="workspace.confirmTransition">{{ transitionCopy.action }}</button></template>
+      <template #body><PurchaseOrderSummary v-if="selected" :order="selected" /><template v-if="transition === 'close'"><label class="order-field">Qué cerrar<HfCombobox data-testid="close-scope" label="Qué cerrar" :items="closeScopeItems" :model-value="closeScope" :disabled="locked" @update:model-value="pickCloseScope" /></label><label v-if="closeScope === 'lines'" class="order-field">Renglones a cerrar<HfCombobox data-testid="close-lines" label="Renglones a cerrar" multiple placeholder="Elige los renglones" :items="closeLineItems" :model-value="closeLineIds" :disabled="locked" @update:model-value="pickCloseLines" /></label><label class="order-field">Motivo<textarea v-model="closeReason" data-testid="close-reason" rows="2" placeholder="Ej. El proveedor ya no surtirá lo pendiente" :disabled="locked" /></label></template><p v-if="detailLoading && transition" role="status">Consultando la versión actual de la orden…</p><p v-if="transitionStale" data-testid="transition-stale" role="alert" class="order-warning">La orden cambió desde que la abriste y ya no permite esta acción. Revisa su estado actual.</p><p v-if="message" role="alert" class="order-warning">{{ message }}</p></template>
+      <template #footer><UButton type="button" data-testid="cancel-transition" color="neutral" variant="outline" :disabled="locked" @click="transition = null">Volver</UButton><button v-if="hasUncertainResult" type="button" data-testid="retry-transition" class="hf-primary-control" :disabled="isPending" @click="workspace.retry">Reintentar</button><button v-else type="button" data-testid="confirm-transition" class="hf-primary-control" :class="{ 'order-confirm-danger': transition === 'cancel' || transition === 'close' }" :disabled="isPending || transitionRejected || transitionStale || closeIncomplete" @click="workspace.confirmTransition">{{ transitionCopy.action }}</button></template>
     </UModal>
     <UModal v-model:open="emailOpen" title="Enviar orden por correo" :description="emailDescription" :dismissible="!sending" :close="sending ? false : undefined" :ui="{ content: 'hf-theme hf-ui purchase-orders-portal' }">
       <template #body>

@@ -56,6 +56,8 @@ export interface PurchaseOrder extends OrderInput {
   cancelledAt: string | null
   // Handoff 69: when the order was closed with shortfall.
   closedAt?: string | null
+  closedBy?: { displayName: string } | null
+  closeReason?: string | null
   cancelledBy: { displayName: string } | null
 }
 export interface ConfirmOrderInput {
@@ -64,9 +66,11 @@ export interface ConfirmOrderInput {
   expectedReferenceToken: string | null
 }
 // Handoff 69 §2: POST /:id/close, from CONFIRMED or PARTIALLY_RECEIVED; what is pending is cancelled.
+// §9.1: without lineIds the whole order closes; with them only those lines (the order closes when nothing is left pending).
 export interface CloseOrderInput {
   expectedVersion: number
   reason: string
+  lineIds?: readonly string[]
 }
 export interface SaveDraftInput {
   expectedVersion: number

@@ -20,6 +20,8 @@ const locked = computed(() => props.disabled || !props.canUpdate)
 const errors = computed(() => {
   const out: Record<string, string> = {}
   if (!/^[A-Za-z0-9-]{0,10}$/.test(draft.folioPrefix)) out.folioPrefix = 'Usa hasta 10 letras, números o guiones.'
+  // §3.4: a prefix ending in a digit would collide with another prefix (C3 + 1 = C31 = C + 31).
+  else if (/[0-9]$/.test(draft.folioPrefix)) out.folioPrefix = 'El prefijo no puede terminar en número (por ejemplo, usa «C3-»), para que ningún folio choque con otro prefijo.'
   if (!/^[1-9][0-9]{0,8}$/.test(draft.nextFolioNumber)) out.nextFolioNumber = 'Escribe un número entero mayor que cero.'
   // Same range as the backend: 0 to 1000 %.
   if (draft.overReceiptPolicy === 'ALLOW_WITH_TOLERANCE' && !(/^(1000|[1-9]?[0-9]{1,2}|0)$/.test(draft.tolerance) && Number(draft.tolerance) <= 1000)) out.tolerance = 'Escribe un porcentaje entero del 0 al 1000.'
@@ -57,7 +59,7 @@ function save() {
         <label class="order-field">Siguiente número
           <input v-model="draft.nextFolioNumber" data-testid="settings-next-folio" type="text" inputmode="numeric" />
           <span v-if="shown('nextFolioNumber')" class="order-warning">{{ shown('nextFolioNumber') }}</span>
-          <span v-else class="order-hint">No puede ser menor que el último folio emitido.</span>
+          <span v-else class="order-hint">No puede volver a emitir un folio que ya existe, con este o con otro prefijo.</span>
         </label>
       </div>
       <p class="order-hint">La próxima recepción será la <strong data-testid="settings-folio-preview">{{ preview }}</strong>.</p>

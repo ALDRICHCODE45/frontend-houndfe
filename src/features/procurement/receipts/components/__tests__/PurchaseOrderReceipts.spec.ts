@@ -6,7 +6,7 @@ import { goodsReceiptsApi } from '../../api/goods-receipts.api'
 import type { GoodsReceiptSummary } from '../../interfaces/goods-receipt.types'
 
 vi.mock('../../api/goods-receipts.api', () => ({ goodsReceiptsApi: { list: vi.fn() } }))
-const row = (n: number): GoodsReceiptSummary => ({ id: `r-${n}`, folio: `C${n}`, status: 'ACTIVE', version: 1, orderId: 'o', supplierId: 's', supplierDisplaySnapshot: { id: 's', displayName: 'X' }, receivedAt: '2026-12-09T16:00:00.000Z', totals: { subtotalCents: 100, taxCents: 0, totalCents: 100 }, payment: { status: 'PAID', dueDate: null } })
+const row = (n: number): GoodsReceiptSummary => ({ id: `r-${n}`, folio: `C${n}`, status: 'ACTIVE', version: 1, orderId: 'o', supplierId: 's', supplierDisplaySnapshot: 'X', receivedAt: '2026-12-09T16:00:00.000Z', totals: { subtotalCents: 100, taxCents: 0, totalCents: 100 }, payment: { status: 'PAID', dueDate: null, amountCents: 100 } })
 describe('receipts of an order (L2.3)', () => {
   it('counts every receipt from total, not the first page', async () => {
     vi.mocked(goodsReceiptsApi.list).mockResolvedValue({ items: Array.from({ length: 25 }, (_, n) => row(n)), total: 30, page: 1, limit: 25 })

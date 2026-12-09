@@ -17,13 +17,14 @@ const copy: Record<string, string> = {
   OVER_RECEIPT_BLOCKED: 'La sucursal no permite recibir más de lo pendiente en la orden. Ajusta la cantidad.',
   OVER_RECEIPT_TOLERANCE_EXCEEDED: 'La cantidad rebasa la tolerancia de sobre-recepción de la sucursal. Ajusta la cantidad.',
   OVER_RECEIPT_NOTE_REQUIRED: 'Si recibes más de lo pendiente, escribe una nota que lo explique.',
-  RECEIPT_STOCK_CONSUMED: 'No se puede revertir: parte de la mercancía de esta recepción ya se vendió o se usó, y el inventario nunca queda en negativo.',
+  // §3.2: units reserved for restock orders already left the sellable stock, so they count as consumed.
+  RECEIPT_STOCK_CONSUMED: 'No se puede revertir: parte de la mercancía de esta recepción ya se vendió, se usó o está apartada para pedidos por reposición, y el inventario nunca queda en negativo. Para revertir, libera o cancela antes esos pedidos.',
   RECEIPT_ALREADY_REVERSED: 'Esta recepción ya estaba revertida.',
   ORDER_HAS_RECEIPTS: 'Esta orden ya tiene recepciones y no se puede cancelar. Para dar por terminado lo pendiente, usa «Cerrar con faltante».',
   VERSION_CONFLICT: 'La recepción cambió en otra sesión. Ya se cargó su versión actual; revísala antes de continuar.',
   IDEMPOTENCY_KEY_REUSED: 'Este intento ya se registró con otros datos. Consulta la lista de recepciones antes de volver a intentarlo.',
-  FOLIO_NUMBER_IN_USE: 'El siguiente folio no puede ser menor que el último folio emitido. Elige un número mayor.',
-  IDEMPOTENCY_KEY_IN_FLIGHT: 'El intento sigue en proceso.',
+  FOLIO_NUMBER_IN_USE: 'Con ese prefijo y número se volvería a emitir un folio que ya existe. Elige un número mayor o cambia el prefijo.',
+  IDEMPOTENCY_KEY_IN_FLIGHT: 'El intento sigue en proceso. Espera un momento y reintenta.',
   MALFORMED: 'Algún dato no tiene el formato esperado. Revisa la recepción e inténtalo de nuevo.',
   RECEIPT_VARIANT_REQUIRED: 'Un producto con variantes necesita su variante. Elige la variante en ese renglón.',
   SUPPLIER_ARCHIVED: 'El proveedor está archivado. Elige un proveedor activo o pide que lo reactiven.',
@@ -43,6 +44,8 @@ export function receiptCommandMessage(error: unknown, uncertain: boolean, operat
     : 'El resultado no está confirmado. Reintenta: no se repetirá la operación.'
   if (!error) return ''
   const code = errorCodeOf(error)
+  // §9.10: a receipt that would reuse an issued folio saves nothing; only the settings can fix the numbering.
+  if (code === 'FOLIO_NUMBER_IN_USE' && operation === 'create') return 'El folio que tocaba ya existe. Pide a quien administra la configuración de recepciones que corrija la numeración; no se guardó nada.'
   if (code === 'VERSION_CONFLICT' && operation === 'settings') return 'La configuración cambió en otra sesión. Ya se cargó su versión actual; revísala y vuelve a guardar.'
   return code && Object.prototype.hasOwnProperty.call(copy, code) ? copy[code]! : 'No se pudo completar la operación.'
 }

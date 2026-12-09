@@ -26,7 +26,7 @@ function closedLine(line: ReceiptLineInput): ReceiptLineInput {
 export function closedReceipt(input: CreateReceiptInput): CreateReceiptInput {
   const body: Partial<CreateReceiptInput> = { orderId: input.orderId, supplierId: input.supplierId }
   if (input.supplierInvoiceNumber) body.supplierInvoiceNumber = input.supplierInvoiceNumber
-  body.receivedAt = input.receivedAt
+  if (input.receivedAt) body.receivedAt = input.receivedAt
   if (input.note) body.note = input.note
   if (input.costPolicy) body.costPolicy = input.costPolicy
   body.payment = { status: input.payment.status, ...(input.payment.status === 'OWED' && input.payment.dueDate ? { dueDate: input.payment.dueDate } : {}) }

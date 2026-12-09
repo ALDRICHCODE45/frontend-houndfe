@@ -11,6 +11,7 @@ import ReceiptList from '../components/ReceiptList.vue'
 import ReceiptDetail from '../components/ReceiptDetail.vue'
 import ReceiptPaymentFields from '../components/ReceiptPaymentFields.vue'
 import ReceivingSettingsForm from '../components/ReceivingSettingsForm.vue'
+import { formatDay } from '../utils/receipt-presentation'
 import '@/features/procurement/purchase-orders/styles/purchase-orders-visual.css'
 const auth = useAuthStore()
 const route = useRoute()
@@ -97,7 +98,11 @@ useLeaveGuard(() => locked.value || settingsDirty.value)
         <label v-if="dialog === 'reverse'" class="order-field">Motivo
           <textarea v-model="reason" data-testid="reverse-reason" rows="3" placeholder="Ej. Se registró con la factura equivocada" :disabled="locked" />
         </label>
-        <ReceiptPaymentFields v-else v-model:status="newPayment" v-model:due-date="dueDate" id-prefix="change" :disabled="locked" />
+        <template v-else>
+          <ReceiptPaymentFields v-model:status="newPayment" v-model:due-date="dueDate" id-prefix="change" :disabled="locked" />
+          <!-- §3.3: PAID always clears the due date on the server. -->
+          <p v-if="newPayment === 'PAID' && receipt?.payment.dueDate" data-testid="change-paid-clears" class="order-hint">Al marcarla pagada se borra la fecha de vencimiento ({{ formatDay(receipt.payment.dueDate) }}).</p>
+        </template>
         <div v-if="message" data-testid="receipt-command-error" role="alert" class="order-warning">
           {{ message }}
           <ul v-if="consumed.length" class="receipt-consumed"><li v-for="item in consumed" :key="item">{{ item }}</li></ul>

@@ -80,7 +80,8 @@ export const purchaseOrdersApi = {
   // Handoff 69 §2: close with shortfall.
   async close(id: string, input: CloseOrderInput, key: string, signal?: AbortSignal): Promise<PurchaseOrder> {
     const response = await http.post<PurchaseOrder>(path(id) + '/close',
-      { expectedVersion: input.expectedVersion, reason: input.reason }, { headers: { 'Idempotency-Key': key }, signal })
+      { expectedVersion: input.expectedVersion, reason: input.reason, ...(input.lineIds?.length ? { lineIds: [...input.lineIds] } : {}) },
+      { headers: { 'Idempotency-Key': key }, signal })
     return response.data
   },
   async cancel(id: string, input: { expectedVersion: number }, key: string, signal?: AbortSignal): Promise<PurchaseOrder> {

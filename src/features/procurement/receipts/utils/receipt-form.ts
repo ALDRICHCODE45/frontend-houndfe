@@ -33,7 +33,7 @@ export interface ReceiptBuffer {
   orderId: string | null
   supplierId: string | null
   supplierInvoiceNumber: string
-  // datetime-local value (local wall time); sent as an ISO instant.
+  // datetime-local value (local wall time), sent as an ISO instant; empty lets the server stamp the time (§3.1).
   receivedAt: string
   note: string
   costPolicy: CostPolicy | ''
@@ -86,7 +86,7 @@ export function orderLineOf(order: PurchaseOrder, lineId: string): ReceiptLineBu
 }
 
 /** Handoff 69 §8: a receipt of an order starts from its pending lines, with the order's cost; a direct purchase starts empty. */
-export function createReceiptBuffer(order: PurchaseOrder | null, now = new Date()): ReceiptBuffer {
+export function createReceiptBuffer(order: PurchaseOrder | null, now: Date | null = null): ReceiptBuffer {
   const lines: ReceiptLineBuffer[] = []
   const skipped: ReceiptBuffer['skipped'] = []
   for (const line of order?.lines ?? []) {
@@ -97,7 +97,7 @@ export function createReceiptBuffer(order: PurchaseOrder | null, now = new Date(
     else skipped.push({ name: order!.lineDisplaySnapshots.find(item => item.lineId === line.lineId)?.productName || 'Sin nombre', pending })
   }
   return {
-    orderId: order?.id ?? null, supplierId: order?.supplierId ?? null, supplierInvoiceNumber: '', receivedAt: localDateTime(now), note: '',
+    orderId: order?.id ?? null, supplierId: order?.supplierId ?? null, supplierInvoiceNumber: '', receivedAt: now ? localDateTime(now) : '', note: '',
     costPolicy: '', paymentStatus: '', dueDate: '', lines, skipped,
   }
 }
@@ -143,7 +143,7 @@ export function receiptErrors(buffer: ReceiptBuffer, settings: OverReceiptSettin
   const issues: ReceiptIssue[] = []
   const add = (path: string, message: string) => issues.push({ path, message })
   if (!buffer.supplierId) add('/supplierId', 'Elige el proveedor.')
-  if (!buffer.receivedAt || Number.isNaN(new Date(buffer.receivedAt).getTime())) add('/receivedAt', 'Indica la fecha de recepción.')
+  if (buffer.receivedAt && Number.isNaN(new Date(buffer.receivedAt).getTime())) add('/receivedAt', 'Escribe una fecha de recepción válida o déjala vacía.')
   if (!buffer.paymentStatus) add('/payment/status', 'Indica si la compra está pagada o por pagar.')
   if ([...buffer.note].length > 2000) add('/note', 'La nota admite hasta 2000 caracteres.')
   if (!buffer.lines.length) add('/lines', 'Agrega al menos un producto.')
@@ -184,9 +184,9 @@ export function receiptErrors(buffer: ReceiptBuffer, settings: OverReceiptSettin
 /** The closed body of §3.1; call only when receiptErrors() is empty. */
 export function serializeReceipt(buffer: ReceiptBuffer): CreateReceiptInput {
   const body: CreateReceiptInput = {
-    orderId: buffer.orderId, supplierId: buffer.supplierId!, receivedAt: new Date(buffer.receivedAt).toISOString(),
-    payment: { status: buffer.paymentStatus as PaymentStatus }, lines: [],
+    orderId: buffer.orderId, supplierId: buffer.supplierId!, payment: { status: buffer.paymentStatus as PaymentStatus }, lines: [],
   }
+  if (buffer.receivedAt) body.receivedAt = new Date(buffer.receivedAt).toISOString()
   const invoice = buffer.supplierInvoiceNumber.trim()
   if (invoice) body.supplierInvoiceNumber = invoice
   const note = buffer.note.trim()

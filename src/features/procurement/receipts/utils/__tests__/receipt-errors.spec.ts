@@ -27,7 +27,7 @@ describe('receiving error copy (handoff 69 §7)', () => {
   })
   it.each([
     ['ORDER_HAS_RECEIPTS', 'Esta orden ya tiene recepciones y no se puede cancelar. Para dar por terminado lo pendiente, usa «Cerrar con faltante».'],
-    ['RECEIPT_STOCK_CONSUMED', 'No se puede revertir: parte de la mercancía de esta recepción ya se vendió o se usó, y el inventario nunca queda en negativo.'],
+    ['RECEIPT_STOCK_CONSUMED', 'No se puede revertir: parte de la mercancía de esta recepción ya se vendió, se usó o está apartada para pedidos por reposición, y el inventario nunca queda en negativo. Para revertir, libera o cancela antes esos pedidos.'],
     ['LOT_EXPIRATION_MISMATCH', 'Ese número de lote ya existe con otra fecha de caducidad. Revisa la caducidad o usa otro número de lote.'],
     ['OVER_RECEIPT_BLOCKED', 'La sucursal no permite recibir más de lo pendiente en la orden. Ajusta la cantidad.'],
     ['OVER_RECEIPT_TOLERANCE_EXCEEDED', 'La cantidad rebasa la tolerancia de sobre-recepción de la sucursal. Ajusta la cantidad.'],
@@ -42,7 +42,7 @@ describe('receiving error copy (handoff 69 §7)', () => {
   })
   it('lists the shortages of details.shortages with the names of the receipt lines (L2.6)', () => {
     const lines = [
-      { productId: 'p-1', variantId: null, productName: 'Amoxicilina', variantName: null, lots: [{ lotId: 'lot-1', lotNumber: 'L-1', expirationDate: null, quantity: 4 }] },
+      { productId: 'p-1', variantId: null, productName: 'Amoxicilina', variantName: null, lots: [{ lotId: 'lot-1', lotNumber: 'L-1', expirationDate: null, manufactureDate: null, quantity: 4 }] },
       { productId: 'p-2', variantId: 'v-2', productName: 'Playera', variantName: 'Chica', lots: [] },
     ]
     const error = failure('RECEIPT_STOCK_CONSUMED', { message: 'stock consumed', details: { shortages: [
@@ -60,5 +60,18 @@ describe('receiving error copy (handoff 69 §7)', () => {
   it('falls back to the server message without shortages, and to nothing without either', () => {
     expect(stockConsumedDetail(failure('RECEIPT_STOCK_CONSUMED', { message: 'Faltan 2 piezas de Amoxicilina' }), [])).toEqual(['Faltan 2 piezas de Amoxicilina'])
     expect(stockConsumedDetail(failure('RECEIPT_STOCK_CONSUMED'), [])).toEqual([])
+  })
+})
+
+describe('operation-specific copy (§9.10, §3.2)', () => {
+  it('says how to fix FOLIO_NUMBER_IN_USE on a receipt and on the settings', () => {
+    expect(receiptCommandMessage(failure('FOLIO_NUMBER_IN_USE'), false, 'create')).toBe('El folio que tocaba ya existe. Pide a quien administra la configuración de recepciones que corrija la numeración; no se guardó nada.')
+    expect(receiptCommandMessage(failure('FOLIO_NUMBER_IN_USE'), false, 'settings')).toBe('Con ese prefijo y número se volvería a emitir un folio que ya existe. Elige un número mayor o cambia el prefijo.')
+  })
+  it('maps the generic codes of §7 plainly', () => {
+    expect(receiptCommandMessage(failure('RECEIPT_ALREADY_REVERSED'), false, 'reverse')).toBe('Esta recepción ya estaba revertida.')
+    expect(receiptCommandMessage({ response: { status: 403, data: { error: 'FORBIDDEN' } } }, false, 'payment')).toBe('No tienes permiso para realizar esta operación.')
+    expect(receiptCommandMessage({ response: { status: 404, data: { error: 'NOT_FOUND' } } }, false, 'reverse')).toBe('La recepción, la orden o un producto ya no está disponible.')
+    expect(receiptCommandMessage(failure('IDEMPOTENCY_KEY_IN_FLIGHT'), false, 'create')).toBe('El intento sigue en proceso. Espera un momento y reintenta.')
   })
 })

@@ -83,10 +83,29 @@ describe('receiving settings adapter (handoff 69 §3.4)', () => {
   })
 })
 
+describe('optional receivedAt (§3.1, §9.6)', () => {
+  it('omits receivedAt so the server uses its own time', async () => {
+    vi.mocked(http.post).mockResolvedValue({ data: { id: 'r' } })
+    const { receivedAt: _, ...rest } = fromOrder
+    await goodsReceiptsApi.create(rest, 'key-1', signal)
+    expect(vi.mocked(http.post).mock.calls[0]![1]).not.toHaveProperty('receivedAt')
+  })
+})
+
 describe('close with shortfall (handoff 69 §2)', () => {
   it('posts expectedVersion and reason to /close with the attempt key', async () => {
     vi.mocked(http.post).mockResolvedValue({ data: { id: 'o/1', status: 'CLOSED' } })
     await purchaseOrdersApi.close('o/1', { expectedVersion: 5, reason: 'El proveedor ya no surtirá', ...{ junk: 1 } } as never, 'key-1', signal)
     expect(http.post).toHaveBeenCalledExactlyOnceWith('/procurement/purchase-orders/o%2F1/close', { expectedVersion: 5, reason: 'El proveedor ya no surtirá' }, { headers, signal })
+  })
+})
+
+describe('close individual lines with shortfall (§9.1)', () => {
+  it('sends lineIds only when given', async () => {
+    vi.mocked(http.post).mockResolvedValue({ data: { id: 'o-1' } })
+    await purchaseOrdersApi.close('o-1', { expectedVersion: 5, reason: 'Ya no se surtirá', lineIds: ['l-1', 'l-2'] }, 'key-1', signal)
+    expect(http.post).toHaveBeenLastCalledWith('/procurement/purchase-orders/o-1/close', { expectedVersion: 5, reason: 'Ya no se surtirá', lineIds: ['l-1', 'l-2'] }, { headers, signal })
+    await purchaseOrdersApi.close('o-1', { expectedVersion: 6, reason: 'Toda', lineIds: [] }, 'key-1', signal)
+    expect(http.post).toHaveBeenLastCalledWith('/procurement/purchase-orders/o-1/close', { expectedVersion: 6, reason: 'Toda' }, { headers, signal })
   })
 })

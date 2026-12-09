@@ -4,9 +4,9 @@ import ReceiptDetail from '../ReceiptDetail.vue'
 import type { GoodsReceipt } from '../../interfaces/goods-receipt.types'
 
 const receipt: GoodsReceipt = {
-  id: 'r', folio: 'C1', status: 'REVERSED', version: 2, orderId: 'o', supplierId: 's', supplierDisplaySnapshot: { id: 's', displayName: 'Distribuidora' },
-  receivedAt: '2026-12-09T16:00:00.000Z', reversedAt: null, reverseReason: 'Factura equivocada', totals: { subtotalCents: 0, taxCents: 0, totalCents: 0 }, payment: { status: 'PAID', dueDate: null },
-  lines: [{ orderLineId: null, outsideOrder: true, productId: 'p', variantId: 'v', productName: 'Playera', variantName: 'Chica', receivedQuantity: 1, unitCostNetCents: 100, costPolicyApplied: 'KEEP', previousCostNetCents: 100, newCostNetCents: 100, lots: [] }],
+  id: 'r', folio: 'C1', status: 'REVERSED', version: 2, orderId: 'o', supplierId: 's', supplierDisplaySnapshot: 'Distribuidora',
+  receivedAt: '2026-12-09T16:00:00.000Z', reversedAt: null, reverseReason: 'Factura equivocada', totals: { subtotalCents: 1250, taxCents: 200, totalCents: 1450 }, payment: { status: 'PAID', dueDate: null, amountCents: 1450 },
+  lines: [{ id: 'line-1', orderLineId: null, outsideOrder: true, productId: 'p', variantId: 'v', productName: 'Playera', variantName: 'Chica', unit: 'UNIDAD', receivedQuantity: 100, unitCost: { amount: '0.125', taxBasis: 'EXCLUDES_TAX' }, unitCostNetCents: 13, costPolicyApplied: 'LAST_COST', previousCostNetCents: 10, newCostNetCents: 13, subtotalCents: 1250, taxCents: 200, overReceiptQuantity: 0, overReceiptNote: null, stockApplied: true, lots: [] }],
 }
 describe('receipt detail', () => {
   it('reads reverseReason and the frozen product and variant names', () => {
@@ -14,5 +14,30 @@ describe('receipt detail', () => {
     expect(wrapper.get('[data-testid="receipt-reversed-note"]').text()).toContain(': Factura equivocada.')
     expect(wrapper.text()).toContain('Playera · Chica')
     expect(wrapper.text()).toContain('Fuera de la orden')
+  })
+})
+
+describe('receipt detail amounts and cost (§3.1, §3.2, §9.11)', () => {
+  it('shows the supplier string, the line amounts as the server sent them and the cost before and after', () => {
+    const wrapper = mount(ReceiptDetail, { props: { receipt: { ...receipt, status: 'ACTIVE' } } })
+    expect(wrapper.text()).toContain('Distribuidora')
+    const line = wrapper.get('[data-testid="receipt-line"]').text()
+    // 0.125 × 100 is 12.50 exact: never 0.13 × 100 = 13.00.
+    expect(line).toContain('100 × $0.125 sin imp.')
+    expect(wrapper.get('[data-testid="receipt-line-subtotal"]').text()).toBe('$12.50')
+    expect(wrapper.get('[data-testid="receipt-line-tax"]').text()).toBe('Impuestos $2.00')
+    expect(line).not.toContain('$13.00')
+    expect(wrapper.get('[data-testid="receipt-line-cost"]').text()).toBe('Costo antes $0.10 / después $0.13 · Último costo')
+    expect(wrapper.get('[data-testid="receipt-total"]').text()).toBe('$14.50')
+  })
+  it('says the cost did not change with KEEP and when stock was not applied', () => {
+    const keep = { ...receipt, lines: [{ ...receipt.lines[0]!, costPolicyApplied: 'KEEP' as const, newCostNetCents: 10, stockApplied: false }] }
+    const wrapper = mount(ReceiptDetail, { props: { receipt: keep } })
+    expect(wrapper.get('[data-testid="receipt-line-cost"]').text()).toBe('Costo antes $0.10 / después $0.10 (sin cambio) · Conservar el costo actual')
+    expect(wrapper.text()).toContain('No mueve existencias')
+  })
+  it('shows the owed amount from payment.amountCents', () => {
+    const wrapper = mount(ReceiptDetail, { props: { receipt: { ...receipt, status: 'ACTIVE', payment: { status: 'OWED', dueDate: '2026-12-24', amountCents: 1450 } } } })
+    expect(wrapper.get('[data-testid="receipt-owed"]').text()).toBe('Adeudo $14.50 · vence 24 dic 2026')
   })
 })

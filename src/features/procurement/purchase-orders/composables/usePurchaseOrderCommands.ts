@@ -163,7 +163,8 @@ export function usePurchaseOrderCommands(context: MaybeRefOrGetter<PurchaseOrder
   }
   function close(id: string, input: CloseOrderInput): Promise<Outcome> {
     if (attempt || request || !allowed('close')) return Promise.resolve({ status: 'blocked' })
-    return run({ kind: 'close', id, key: crypto.randomUUID(), input: Object.freeze({ expectedVersion: input.expectedVersion, reason: input.reason }) })
+    return run({ kind: 'close', id, key: crypto.randomUUID(), input: Object.freeze({ expectedVersion: input.expectedVersion, reason: input.reason,
+      ...(input.lineIds?.length ? { lineIds: Object.freeze([...input.lineIds]) } : {}) }) })
   }
   function retry(): Promise<Outcome> {
     return attempt && hasUncertainResult.value ? run(attempt) : Promise.resolve({ status: 'blocked' })

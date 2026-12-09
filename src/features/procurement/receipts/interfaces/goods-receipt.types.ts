@@ -25,7 +25,8 @@ export interface CreateReceiptInput {
   orderId: string | null
   supplierId: string
   supplierInvoiceNumber?: string
-  receivedAt: string
+  // §3.1 / §9.6: optional; the server stamps its own time when absent.
+  receivedAt?: string
   note?: string
   costPolicy?: CostPolicy
   payment: ReceiptPaymentInput
@@ -35,26 +36,37 @@ export interface ReverseReceiptInput { expectedVersion: number; reason: string }
 // §3.3. No partial payments; dueDate only applies to OWED. L2.7: null clears it, omitted keeps it.
 export interface UpdatePaymentInput { expectedVersion: number; status: PaymentStatus; dueDate?: string | null }
 
-export interface ReceiptLot { lotId?: string; lotNumber: string; expirationDate: string | null; manufactureDate?: string | null; quantity: number | string }
+export interface ReceiptLot { lotId: string; lotNumber: string; expirationDate: string | null; manufactureDate: string | null; quantity: number; lotCreated?: boolean }
+// §3.1: the line as the server returns it. Its amounts come from the exact cost × quantity, rounded once (§9.11):
+// never recompute them from unitCostNetCents.
 export interface GoodsReceiptLine {
-  lineId?: string
+  id: string
+  position?: number
   orderLineId: string | null
-  outsideOrder?: boolean
+  outsideOrder: boolean
   productId: string
   variantId: string | null
-  // L2.2: frozen at receipt, always present.
+  // Frozen at receipt.
   productName: string
   variantName: string | null
-  receivedQuantity: number | string
-  unitCostNetCents: number | null
-  costPolicyApplied: CostPolicy | null
+  unit: string | null
+  receivedQuantity: number
+  unitCost: ReceiptUnitCost
+  unitCostNetCents: number
+  costPolicyApplied: CostPolicy
   previousCostNetCents: number | null
   newCostNetCents: number | null
-  overReceiptNote?: string | null
+  subtotalCents: number
+  taxCents: number
+  overReceiptQuantity: number
+  overReceiptNote: string | null
+  // Services and products without stock control update the cost but move no stock.
+  stockApplied: boolean
   lots: ReceiptLot[]
 }
 export interface ReceiptTotals { subtotalCents: number; taxCents: number; totalCents: number }
-export interface ReceiptPayment { status: PaymentStatus; dueDate: string | null; amountCents?: number }
+// §3.1: amountCents is always totals.totalCents.
+export interface ReceiptPayment { status: PaymentStatus; dueDate: string | null; amountCents: number }
 export interface GoodsReceipt {
   id: string
   folio: string
@@ -62,8 +74,8 @@ export interface GoodsReceipt {
   version: number
   orderId: string | null
   supplierId: string
-  // L2.2: frozen at receipt, always present.
-  supplierDisplaySnapshot: { id: string; displayName: string }
+  // §9.3: the supplier name frozen at receipt, as a string.
+  supplierDisplaySnapshot: string
   supplierInvoiceNumber?: string | null
   receivedAt: string
   note?: string | null
@@ -72,7 +84,9 @@ export interface GoodsReceipt {
   payment: ReceiptPayment
   lines: GoodsReceiptLine[]
   createdAt?: string
+  createdBy?: { displayName: string } | null
   reversedAt?: string | null
+  reversedBy?: { displayName: string } | null
   reverseReason?: string | null
   // §3.2: the reversal answer says the cost stayed as the receipt left it.
   costReverted?: boolean

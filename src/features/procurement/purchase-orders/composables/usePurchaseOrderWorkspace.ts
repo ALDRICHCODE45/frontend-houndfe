@@ -32,6 +32,11 @@ export function usePurchaseOrderWorkspace(context: MaybeRefOrGetter<OrderWorkspa
   const transition = shallowRef<OrderTransition | null>(null)
   // Handoff 69 §2: closing with shortfall says why; the reason travels with the command.
   const closeReason = shallowRef('')
+  // §9.1: close the whole order, or only some lines with something pending.
+  const closeScope = shallowRef<'order' | 'lines'>('order')
+  const closeLineIds = shallowRef<string[]>([])
+  // §9.7: each receipt and close bumps the order version, so cancel and close re-read it when their dialog opens.
+  let fresh: Promise<void> | null = null
   // The intent of the last command owns how its error reads and what its success says.
   const lastKind = shallowRef<'save' | 'delete' | OrderTransition>('save')
   const notice = shallowRef('')
@@ -54,6 +59,18 @@ export function usePurchaseOrderWorkspace(context: MaybeRefOrGetter<OrderWorkspa
   const canConfirm = computed(() => !dirty.value && !locked.value && transitionAllowed('confirm'))
   const canCancel = computed(() => !dirty.value && !locked.value && transitionAllowed('cancel'))
   const canClose = computed(() => !dirty.value && !locked.value && transitionAllowed('close'))
+  // The re-read order no longer allows the open dialog's action (for example a receipt arrived meanwhile).
+  const transitionStale = computed(() => transition.value !== null && transition.value !== 'confirm' && !detailLoading.value && !transitionAllowed(transition.value))
+  const pendingOf = (value: string | null | undefined) => Boolean(value) && !/^0+(\.0+)?$/.test(value!)
+  const closableLines = computed(() => {
+    const order = selected.value
+    if (!order) return []
+    return order.lines.filter(line => pendingOf(line.pendingQuantity)).map(line => {
+      const display = order.lineDisplaySnapshots.find(item => item.lineId === line.lineId)
+      const name = [display?.productName || 'Sin producto', display?.variantName].filter(Boolean).join(' · ')
+      return { lineId: line.lineId, label: `${name} · pendiente ${line.pendingQuantity}` }
+    })
+  })
   // A created draft becomes an update target: create-only users must not keep
   // an enabled form whose save would be silently refused.
   const canSave = computed(() => {
@@ -81,7 +98,7 @@ export function usePurchaseOrderWorkspace(context: MaybeRefOrGetter<OrderWorkspa
   }
   function reset() {
     epoch++; request++; invoker = null; transitionInvoker = null; id.value = null; selected.value = null; open.value = false; dirty.value = false
-    deleteTarget.value = null; transition.value = null; closeReason.value = ''; lastKind.value = 'save'; detailLoading.value = false; detailError.value = ''; notice.value = ''
+    deleteTarget.value = null; transition.value = null; closeReason.value = ''; closeScope.value = 'order'; closeLineIds.value = []; fresh = null; lastKind.value = 'save'; detailLoading.value = false; detailError.value = ''; notice.value = ''
   }
   watch(() => { const c = toValue(context); return [c.userId, c.tenantId, c.ready, c.canRead, c.canCreate, c.canUpdate, c.canDelete, c.canConfirm, c.canCancel, c.canClose, c.canReadProduct, c.canReadSupplier] }, reset, { flush: 'sync' })
   onScopeDispose(reset)
@@ -154,7 +171,7 @@ export function usePurchaseOrderWorkspace(context: MaybeRefOrGetter<OrderWorkspa
     if (origin !== epoch || !['applied', 'deleted'].includes(outcome.status)) return
     if (outcome.status === 'applied') {
       selected.value = outcome.order; id.value = outcome.order.id; dirty.value = false; formKey.value++; transition.value = null
-      notice.value = { save: 'Borrador guardado correctamente.', confirm: 'Orden confirmada correctamente.', cancel: 'Orden cancelada correctamente.', close: 'Orden cerrada con faltante. Lo pendiente quedó cancelado.', delete: '' }[lastKind.value]
+      notice.value = { save: 'Borrador guardado correctamente.', confirm: 'Orden confirmada correctamente.', cancel: 'Orden cancelada correctamente.', close: closedNotice(), delete: '' }[lastKind.value]
     } else if (outcome.status === 'deleted') {
       // Discarding the open draft from its header closes the editor with it; a list row has no editor to close.
       if (selected.value?.id === outcome.id) { open.value = false; selected.value = null; id.value = null; dirty.value = false; formKey.value++; request++; detailLoading.value = false } else invoker = null
@@ -189,7 +206,17 @@ export function usePurchaseOrderWorkspace(context: MaybeRefOrGetter<OrderWorkspa
   function requestTransition(kind: OrderTransition, from?: HTMLElement | null) {
     if (detailLoading.value || locked.value || dirty.value || !transitionAllowed(kind)) return
     transitionInvoker = from ?? (document.activeElement instanceof HTMLButtonElement ? document.activeElement : null) ?? transitionFocus?.() ?? null
-    commands.clearFeedback(); closeReason.value = ''; transition.value = kind
+    commands.clearFeedback(); closeReason.value = ''; closeScope.value = 'order'; closeLineIds.value = []; transition.value = kind
+    if (kind !== 'confirm') {
+      const origin = epoch
+      fresh = reread(origin).finally(() => { if (origin === epoch) fresh = null })
+    }
+  }
+  let closedLines = 0
+  function closedNotice() {
+    if (!closedLines) return 'Orden cerrada con faltante. Lo pendiente quedó cancelado.'
+    return closedLines === 1 ? 'Se cerró con faltante 1 renglón. Lo pendiente de ese renglón quedó cancelado.'
+      : `Se cerraron con faltante ${closedLines} renglones. Lo pendiente de esos renglones quedó cancelado.`
   }
   // Row menu Confirmar… / Cancelar…: open the order first so the dialog summarizes the freshly read version.
   async function showThenTransition(row: Pick<PurchaseOrderSummary, 'id'>, kind: OrderTransition, from?: HTMLElement | null) {
@@ -199,20 +226,24 @@ export function usePurchaseOrderWorkspace(context: MaybeRefOrGetter<OrderWorkspa
     if (open.value && selected.value?.id === row.id) requestTransition(kind)
   }
   async function confirmTransition() {
+    if (fresh) await fresh
     const kind = transition.value; const order = selected.value
     if (!kind || !order || locked.value || detailLoading.value || dirty.value || transitionRejected.value || !transitionAllowed(kind)) return
     const reason = closeReason.value.trim()
     if (kind === 'close' && !reason) return
+    const lineIds = kind === 'close' && closeScope.value === 'lines' ? closeLineIds.value.filter(id => closableLines.value.some(line => line.lineId === id)) : []
+    if (kind === 'close' && closeScope.value === 'lines' && !lineIds.length) return
+    closedLines = lineIds.length
     const origin = epoch
     lastKind.value = kind
     await finish(kind === 'confirm'
       ? await commands.confirm(order.id, { expectedVersion: order.version, expectedSupplierVersion: order.supplierCurrentVersion, expectedReferenceToken: order.referenceToken })
-      : kind === 'close' ? await commands.close(order.id, { expectedVersion: order.version, reason })
+      : kind === 'close' ? await commands.close(order.id, { expectedVersion: order.version, reason, ...(lineIds.length ? { lineIds } : {}) })
       : await commands.cancel(order.id, { expectedVersion: order.version }), origin)
   }
   async function retry() { const origin = epoch; await finish(await commands.retry(), origin) }
   function reload() { if (selected.value) return show(selected.value, true) }
   return { commands, selected, open, editorOpen, deleteOpen, dirty, formKey, detailLoading, detailError, deleteTarget, notice, locked, message, conflict, deleteRejected, canSave,
-    transition, transitionOpen, transitionRejected, canConfirm, canCancel, canClose, closeReason,
+    transition, transitionOpen, transitionRejected, canConfirm, canCancel, canClose, closeReason, closeScope, closeLineIds, closableLines, transitionStale,
     create, show, showThenTransition, save, close, requestDelete, confirmDelete, requestTransition, confirmTransition, retry, reload, restoreInvoker, restoreTransitionInvoker }
 }

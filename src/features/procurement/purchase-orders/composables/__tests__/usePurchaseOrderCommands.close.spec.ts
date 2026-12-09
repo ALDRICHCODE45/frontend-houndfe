@@ -31,3 +31,15 @@ describe('close with shortfall command', () => {
     scope.stop()
   })
 })
+
+describe('closing some lines (§9.1)', () => {
+  it('freezes and sends the chosen lineIds', async () => {
+    vi.mocked(purchaseOrdersApi.close).mockResolvedValue(order)
+    const { owner, scope } = setup()
+    await owner.close('order-1', { expectedVersion: 5, reason: 'Sin surtido', lineIds: ['l-1'] })
+    const body = vi.mocked(purchaseOrdersApi.close).mock.calls[0]![1]
+    expect(body).toEqual({ expectedVersion: 5, reason: 'Sin surtido', lineIds: ['l-1'] })
+    expect(Object.isFrozen(body.lineIds)).toBe(true)
+    scope.stop()
+  })
+})

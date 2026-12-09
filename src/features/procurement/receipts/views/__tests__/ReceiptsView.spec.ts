@@ -20,9 +20,9 @@ vi.mock('@/features/auth/stores/useAuthStore', async () => {
 vi.mock('@/core/shared/composables/useLeaveGuard', () => ({ useLeaveGuard: vi.fn(), confirmLeave: vi.fn().mockResolvedValue(true) }))
 
 const receipt: GoodsReceipt = {
-  id: 'r-1', folio: 'C3036', status: 'ACTIVE', version: 3, orderId: null, supplierId: 's', supplierDisplaySnapshot: { id: 's', displayName: 'VARIOS' },
-  receivedAt: '2026-12-09T16:00:00.000Z', totals: { subtotalCents: 10000, taxCents: 1600, totalCents: 11600 }, payment: { status: 'OWED', dueDate: '2026-12-24' },
-  lines: [{ orderLineId: null, outsideOrder: false, productId: 'p', variantId: null, productName: 'Amoxicilina', variantName: null, receivedQuantity: 4, unitCostNetCents: 2500, costPolicyApplied: 'LAST_COST', previousCostNetCents: 2000, newCostNetCents: 2500, lots: [{ lotNumber: 'L-1', expirationDate: '2027-06-30', quantity: 4 }] }],
+  id: 'r-1', folio: 'C3036', status: 'ACTIVE', version: 3, orderId: null, supplierId: 's', supplierDisplaySnapshot: 'VARIOS',
+  receivedAt: '2026-12-09T16:00:00.000Z', totals: { subtotalCents: 10000, taxCents: 1600, totalCents: 11600 }, payment: { status: 'OWED', dueDate: '2026-12-24', amountCents: 11600 },
+  lines: [{ id: 'line-1', orderLineId: null, outsideOrder: false, productId: 'p', variantId: null, productName: 'Amoxicilina', variantName: null, unit: 'UNIDAD', receivedQuantity: 4, unitCost: { amount: '25.00', taxBasis: 'EXCLUDES_TAX' }, unitCostNetCents: 2500, costPolicyApplied: 'LAST_COST', previousCostNetCents: 2000, newCostNetCents: 2500, subtotalCents: 10000, taxCents: 1600, overReceiptQuantity: 0, overReceiptNote: null, stockApplied: true, lots: [{ lotId: 'lot-1', lotNumber: 'L-1', expirationDate: '2027-06-30', manufactureDate: null, quantity: 4, lotCreated: true }] }],
 }
 const stubs = {
   Card: { template: '<div><slot/></div>' }, Button: { template: '<button type="button" v-bind="$attrs"><slot/></button>' }, Icon: true,
@@ -59,7 +59,8 @@ describe('receipts list and detail', () => {
     expect(goodsReceiptsApi.get).toHaveBeenCalledWith('r-1', expect.any(AbortSignal))
     const detail = wrapper.get('[data-testid="receipt-detail"]').text()
     expect(detail).toContain('Compra directa')
-    expect(detail).toContain('$20.00 → $25.00')
+    expect(detail).toContain('VARIOS')
+    expect(detail).toContain('Costo antes $20.00 / después $25.00')
     expect(detail).toContain('Lote L-1 · 4 · caduca 30 jun 2027')
     expect(wrapper.get('[data-testid="receipt-payment"]').attributes('aria-label') ?? wrapper.get('[data-testid="receipt-payment"]').text()).toContain('Por pagar')
     wrapper.unmount()
@@ -97,14 +98,14 @@ describe('reversal', () => {
     wrapper.unmount()
   })
   it('says clearly when the stock was already consumed, with what is missing', async () => {
-    vi.mocked(goodsReceiptsApi.get).mockResolvedValue({ ...receipt, lines: [{ ...receipt.lines[0]!, lots: [{ lotId: 'lot-1', lotNumber: 'L-1', expirationDate: '2027-06-30', quantity: 4 }] }] })
+    vi.mocked(goodsReceiptsApi.get).mockResolvedValue({ ...receipt, lines: [{ ...receipt.lines[0]!, lots: [{ lotId: 'lot-1', lotNumber: 'L-1', expirationDate: '2027-06-30', manufactureDate: null, quantity: 4 }] }] })
     vi.mocked(goodsReceiptsApi.reverse).mockRejectedValue(httpError(409, 'RECEIPT_STOCK_CONSUMED', { details: { shortages: [{ productId: 'p', variantId: null, lotId: 'lot-1', required: 4, available: 2 }] } }))
     const { wrapper } = await mountView('/procurement/receipts?recepcion=r-1')
     await wrapper.get('[data-testid="reverse-receipt"]').trigger('click')
     await wrapper.get('[data-testid="reverse-reason"]').setValue('Error')
     await wrapper.get('[data-testid="confirm-reverse"]').trigger('click'); await flushPromises()
     const error = wrapper.get('[data-testid="receipt-command-error"]').text()
-    expect(error).toContain('ya se vendió o se usó')
+    expect(error).toContain('ya se vendió, se usó o está apartada para pedidos por reposición')
     expect(error).toContain('Amoxicilina · lote L-1: se necesitan 4 y hay 2')
     expect(wrapper.get('[data-testid="confirm-reverse"]').attributes('disabled')).toBeDefined()
     wrapper.unmount()
@@ -114,12 +115,14 @@ describe('reversal', () => {
 describe('payment', () => {
   it('changes an owed receipt to paid with expectedVersion and no due date', async () => {
     grants.add('update:ProcurementGoodsReceipt')
-    vi.mocked(goodsReceiptsApi.updatePayment).mockResolvedValue({ ...receipt, payment: { status: 'PAID', dueDate: null }, version: 4 })
+    vi.mocked(goodsReceiptsApi.updatePayment).mockResolvedValue({ ...receipt, payment: { status: 'PAID', dueDate: null, amountCents: 11600 }, version: 4 })
     const { wrapper } = await mountView('/procurement/receipts?recepcion=r-1')
     await wrapper.get('[data-testid="change-payment"]').trigger('click')
     expect(wrapper.find('[data-testid="change-due-date"]').exists()).toBe(true)
     await wrapper.get('.combo[data-label="Pago"] .combo-item[data-value="PAID"]').trigger('click')
     expect(wrapper.find('[data-testid="change-due-date"]').exists()).toBe(false)
+    // §3.3: switching to PAID always clears the due date on the server.
+    expect(wrapper.get('[data-testid="change-paid-clears"]').text()).toBe('Al marcarla pagada se borra la fecha de vencimiento (24 dic 2026).')
     await wrapper.get('[data-testid="confirm-payment"]').trigger('click'); await flushPromises()
     expect(goodsReceiptsApi.updatePayment).toHaveBeenCalledWith('r-1', { expectedVersion: 3, status: 'PAID' }, expect.any(String), expect.any(AbortSignal))
     expect(wrapper.get('[data-testid="receipt-notice"]').text()).toBe('Estado de pago actualizado.')
@@ -127,7 +130,7 @@ describe('payment', () => {
   })
   it('sends dueDate: null when the due date is cleared, so the server drops it (L2.7)', async () => {
     grants.add('update:ProcurementGoodsReceipt')
-    vi.mocked(goodsReceiptsApi.updatePayment).mockResolvedValue({ ...receipt, payment: { status: 'OWED', dueDate: null }, version: 4 })
+    vi.mocked(goodsReceiptsApi.updatePayment).mockResolvedValue({ ...receipt, payment: { status: 'OWED', dueDate: null, amountCents: 11600 }, version: 4 })
     const { wrapper } = await mountView('/procurement/receipts?recepcion=r-1')
     await wrapper.get('[data-testid="change-payment"]').trigger('click')
     await wrapper.get('[data-testid="change-due-date"]').setValue('')
@@ -162,7 +165,7 @@ describe('receiving settings', () => {
     await wrapper.get('[data-testid="settings-next-folio"]').setValue('12')
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(receivingSettingsApi.update).toHaveBeenCalledWith({ folioPrefix: 'C', nextFolioNumber: 12, overReceiptPolicy: 'ALLOW_WITH_TOLERANCE', overReceiptTolerancePercent: 10, defaultCostPolicy: 'LAST_COST', version: 1 }, expect.any(String), expect.any(AbortSignal))
-    expect(wrapper.text()).toContain('El siguiente folio no puede ser menor que el último folio emitido.')
+    expect(wrapper.text()).toContain('Con ese prefijo y número se volvería a emitir un folio que ya existe. Elige un número mayor o cambia el prefijo.')
     wrapper.unmount()
   })
 })
@@ -187,6 +190,23 @@ describe('settings version conflict and branch switch', () => {
     expect(wrapper.find('[data-testid="reverse-reason"]').exists()).toBe(true)
     auth.store.currentTenantId = 'other'; await flushPromises()
     expect(wrapper.find('[data-testid="reverse-reason"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})
+
+describe('folio prefix rule (§3.4, §9.10)', () => {
+  it('rejects a prefix that ends in a digit and accepts one ending in a hyphen', async () => {
+    grants.add('read:ProcurementReceivingSettings'); grants.add('update:ProcurementReceivingSettings')
+    vi.mocked(receivingSettingsApi.update).mockResolvedValue({ folioPrefix: 'C3-', nextFolioNumber: 3036, overReceiptPolicy: 'ALLOW_WITH_NOTE', overReceiptTolerancePercent: null, defaultCostPolicy: 'LAST_COST', version: 2 })
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-testid="open-receiving-settings"]').trigger('click'); await flushPromises()
+    await wrapper.get('[data-testid="settings-folio-prefix"]').setValue('C3')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.text()).toContain('El prefijo no puede terminar en número (por ejemplo, usa «C3-»), para que ningún folio choque con otro prefijo.')
+    expect(receivingSettingsApi.update).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="settings-folio-prefix"]').setValue('C3-')
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(receivingSettingsApi.update).toHaveBeenCalledWith(expect.objectContaining({ folioPrefix: 'C3-' }), expect.any(String), expect.any(AbortSignal))
     wrapper.unmount()
   })
 })

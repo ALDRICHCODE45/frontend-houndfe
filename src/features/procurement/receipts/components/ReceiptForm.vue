@@ -126,9 +126,10 @@ function submit() {
           <span v-if="!messages['/supplierId']" class="order-hint">Para compras sin proveedor fijo, usa el proveedor genérico de tu sucursal (por ejemplo «VARIOS»).</span>
         </UFormField>
         <label class="order-field">Factura del proveedor (opcional)<input v-model="buffer.supplierInvoiceNumber" data-testid="receipt-invoice" type="text" placeholder="Ej. FAC-1234" /></label>
-        <label class="order-field">Fecha de recepción
+        <label class="order-field">Fecha de recepción (opcional)
           <input v-model="buffer.receivedAt" data-testid="receipt-received-at" type="datetime-local" />
           <span v-for="(message, n) in messages['/receivedAt']" :key="n" class="order-warning">{{ message }}</span>
+          <span v-if="!messages['/receivedAt'] && !buffer.receivedAt" class="order-hint">Si la dejas vacía, se usa la hora en que se registre.</span>
         </label>
         <label class="order-field">Política de costo
           <HfCombobox data-testid="receipt-cost-policy" label="Política de costo de la recepción" :items="policyItems" :model-value="buffer.costPolicy || INHERIT" :disabled="disabled" @update:model-value="pickPolicy" />
