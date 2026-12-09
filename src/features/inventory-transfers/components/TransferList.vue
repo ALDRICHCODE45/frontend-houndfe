@@ -7,7 +7,7 @@ import { useClickableRow } from '@/core/shared/composables/useClickableRow'
 import { useTablePreferences } from '@/core/shared/composables/useTablePreferences'
 import type { TableColumn } from '@/core/shared/types/table.types'
 import type { BranchTransfer } from '../interfaces/transfer.types'
-import { dateText, folioLabel, nextStep, routeText, statusLabels, statusTones } from '../utils/transfer-presentation'
+import { dateText, folioLabel, listAmount, nextStep, routeText, statusLabels, statusTones } from '../utils/transfer-presentation'
 import { plural, productsText } from '../utils/plural'
 
 // Design 01 «Bandeja»: Folio (with the route and the products), Estado, Piezas, Qué sigue, Fecha, ⋮.
@@ -23,7 +23,7 @@ const right = { class: { th: 'text-right', td: 'text-right' } }
 const columns: TableColumn<BranchTransfer, unknown>[] = [
   { accessorKey: 'folio', header: 'Folio', enableSorting: false, size: 264 },
   { id: 'status', header: 'Estado', enableSorting: false, size: 200 },
-  { accessorKey: 'totalQuantity', header: 'Piezas', enableSorting: false, size: 96, meta: right },
+  { accessorKey: 'totalQuantity', header: 'Cantidad', enableSorting: false, size: 160, meta: right },
   // Audit A2: «Qué sigue» is the signal of a stuck transfer; it gets its own width and never truncates silently.
   { id: 'next', header: 'Qué sigue', enableSorting: false, size: 280, minSize: 240 },
   { id: 'date', header: 'Fecha', enableSorting: false, size: 160 },
@@ -69,7 +69,7 @@ function onAction(transfer: BranchTransfer, key: string) { if (key === 'cancel')
         </div>
       </template>
       <template #status-cell="{ row }"><StatusBadge v-bind="badge(row.original)" /></template>
-      <template #totalQuantity-cell="{ row }"><span class="hf-figure">{{ row.original.totalQuantity }}</span></template>
+      <template #totalQuantity-cell="{ row }"><span v-if="listAmount(row.original).figure !== null" class="hf-figure">{{ listAmount(row.original).figure }}</span><span v-else data-testid="transfer-amount-text" class="tr-amount-text">{{ listAmount(row.original).text }}</span></template>
       <template #next-cell="{ row }">
         <span data-testid="transfer-next" class="tr-next" :class="{ 'is-warning': nextStep(row.original, now).tone === 'warning' }" :title="nextStep(row.original, now).text">
           <UIcon v-if="nextStep(row.original, now).icon" :name="nextStep(row.original, now).icon!" aria-hidden="true" />{{ nextStep(row.original, now).text }}
@@ -93,7 +93,8 @@ function onAction(transfer: BranchTransfer, key: string) { if (key === 'cancel')
             </span>
             <span><StatusBadge v-bind="badge(row)" /></span>
           </div>
-          <p class="tr-card-figure hf-figure">{{ row.totalQuantity }}<small>{{ plural(row.totalQuantity, 'pieza', 'piezas') }}</small></p>
+          <p v-if="listAmount(row).figure !== null" class="tr-card-figure hf-figure">{{ row.totalQuantity }}<small>{{ plural(row.totalQuantity, 'pieza', 'piezas') }}</small></p>
+          <p v-else data-testid="transfer-amount-text" class="tr-amount-text">{{ listAmount(row).text }}</p>
         </article>
       </template>
     </AppDataTable>

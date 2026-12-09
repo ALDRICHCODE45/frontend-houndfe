@@ -1,5 +1,6 @@
 // Wire contract agreed with backend for O3b draft orders. Quantities and
 // amounts are canonical decimal strings owned by the server; never reformat.
+import type { BulkDisplayUnit } from '@/features/POS/products/interfaces/bulk.types'
 export type TaxBasis = 'INCLUDES_TAX' | 'EXCLUDES_TAX'
 // Handoff 69 §2: CONFIRMED → PARTIALLY_RECEIVED → RECEIVED, or CLOSED (closed with shortfall).
 export type PurchaseOrderStatus = 'DRAFT' | 'CONFIRMED' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'CLOSED' | 'CANCELLED'
@@ -21,6 +22,11 @@ export interface OrderLine {
   closedQuantity?: string | null
   // L2.1: always on detail lines from the receiving backend; drives lot capture on receipts.
   useLotsAndExpirations?: boolean
+  // Handoff 69 §2 / §9.13 (73 §10.1): read live from the product on every response that returns the order; never
+  // sent back. Optional: an older backend omits them (the receipt then looks the product up).
+  soldInBulk?: boolean
+  quantityScale?: number
+  displayUnit?: BulkDisplayUnit | null
 }
 export interface OrderInput {
   supplierId: string | null

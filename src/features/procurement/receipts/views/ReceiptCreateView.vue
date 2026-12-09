@@ -7,6 +7,7 @@ import { usePurchaseOrder } from '@/features/procurement/purchase-orders/composa
 import { acceptsReceipts, statusLabels, statusTones } from '@/features/procurement/purchase-orders/utils/order-presentation'
 import { useGoodsReceiptCommands } from '../composables/useGoodsReceiptCommands'
 import { useGoodsReceipt, useReceivingSettings } from '../composables/useGoodsReceipts'
+import { useReceiptBulkProducts } from '../composables/useReceiptBulkProducts'
 import type { CreateReceiptInput, GoodsReceipt } from '../interfaces/goods-receipt.types'
 import { receiptCommandMessage } from '../utils/receipt-errors'
 import { RECEIPT_FORM_ID } from '../utils/receipt-form'
@@ -31,6 +32,9 @@ const context = computed(() => {
 const orderId = computed(() => typeof route.query.orden === 'string' && route.query.orden ? route.query.orden : null)
 const orderQuery = usePurchaseOrder(orderId, () => ({ ...context.value, canRead: context.value.canReadOrder }))
 const order = orderQuery.order
+// Handoff 73 §10.1: products of the order sold in bulk are received in kg; the form opens once this is known.
+// Resolved once per open form; only another session or branch (where the form restarts anyway) reads it again.
+const bulk = useReceiptBulkProducts(order, () => context.value.canReadProduct, () => `${context.value.userId}|${context.value.tenantId}`)
 const settings = useReceivingSettings(() => ({ ...context.value, canRead: context.value.canReadSettings })).settings
 const commands = useGoodsReceiptCommands(() => ({ ...context.value, canReverse: false, canUpdatePayment: false, canUpdateSettings: false }))
 const { isPending, hasUncertainResult } = commands
@@ -60,7 +64,7 @@ const blocked = computed(() => {
     return `Esta orden está «${statusLabels[order.value.status].toLowerCase()}» y ya no admite recepciones.`
   return ''
 })
-const ready = computed(() => !blocked.value && (!orderId.value || Boolean(order.value)))
+const ready = computed(() => !blocked.value && (!orderId.value || (Boolean(order.value) && bulk.settled.value)))
 
 function done(receipt: GoodsReceipt) {
   created.value = receipt; dirty.value = false
@@ -126,12 +130,13 @@ useLeaveGuard(() => dirty.value || locked.value, { description: 'Tienes una rece
       </div>
       <div v-else-if="blocked" class="rc-state"><p data-testid="receipt-blocked" role="status" class="order-warning">{{ blocked }}</p></div>
       <template v-else>
-        <div v-if="(orderId && (orderQuery.isLoading.value || orderQuery.error.value)) || (!context.canReadSupplier && !orderId)" class="rc-state">
+        <div v-if="(orderId && (orderQuery.isLoading.value || orderQuery.error.value || (order && !bulk.settled.value))) || (!context.canReadSupplier && !orderId)" class="rc-state">
           <p v-if="orderId && orderQuery.isLoading.value" role="status">Consultando orden…</p>
+          <p v-else-if="orderId && order && !bulk.settled.value" role="status">Consultando productos…</p>
           <p v-else-if="orderId && orderQuery.error.value" role="alert" class="order-warning">No se pudo consultar la orden. <UButton type="button" color="neutral" variant="outline" @click="orderQuery.refresh">Reintentar</UButton></p>
           <p v-if="!context.canReadSupplier && !orderId" role="status" class="order-warning">Para elegir el proveedor necesitas permiso para ver proveedores.</p>
         </div>
-        <ReceiptForm v-if="ready" :key="formKey" :order="order" :context="context" :settings="settings" :disabled="locked" @submit="submit" @dirty="dirty = $event">
+        <ReceiptForm v-if="ready" :key="formKey" :order="order" :context="context" :settings="settings" :bulk-products="bulk.bulkProducts.value" :disabled="locked" @submit="submit" @dirty="dirty = $event">
           <template #actions="{ mobile }">
             <div class="rc-actions">
               <div v-if="message" data-testid="receipt-create-error" role="alert" class="order-warning rc-actions-error">{{ message }}</div>

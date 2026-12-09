@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import type { BranchTransfer, ShortageAction, TransferLine } from '../interfaces/transfer.types'
-import { lineName, receiveWarnings, savedIn, shortageActionLabels, warningText, type Tone } from '../utils/transfer-presentation'
+import { lineAmount, lineName, receiveWarnings, savedIn, shortageActionLabels, warningText, type Tone } from '../utils/transfer-presentation'
 import TransferShortageResolver from './TransferShortageResolver.vue'
 
 // What was sent and, once received, what arrived (design 01 «Resolver faltante» rows): Enviado · Llegó · Resultado ·
@@ -14,16 +14,20 @@ const lines = computed(() => [...props.transfer.lines].sort((a, b) => a.position
 const resolvable = computed(() => props.canResolve && props.transfer.direction === 'OUTGOING' && props.transfer.status === 'RECEIVED_WITH_DIFFERENCES')
 const pendingLines = computed(() => lines.value.filter(line => (line.shortageQuantity ?? 0) > 0 && !line.shortageResolution))
 
+// Handoff 73 §10.2: every figure of a bulk line reads in kg from its server text (pieces keep the integer).
+const sentText = (line: TransferLine) => lineAmount(line, line.quantity, line.quantityDisplay)
+const arrivedText = (line: TransferLine) => lineAmount(line, line.receivedQuantity ?? 0, line.receivedQuantityDisplay)
 function result(line: TransferLine): { label: string; tone: Tone } {
   if (props.transfer.status === 'CANCELLED') return { label: 'Cancelado', tone: 'neutral' }
   if (!received.value) return props.transfer.status === 'DRAFT' ? { label: 'Borrador', tone: 'neutral' } : { label: 'En camino', tone: 'info' }
   const short = line.shortageQuantity ?? 0
   const over = line.surplusQuantity ?? 0
+  const shortText = lineAmount(line, short, line.shortageQuantityDisplay)
   if (short > 0) return line.shortageResolution
-    ? { label: `Faltó ${short} · ${shortageActionLabels[line.shortageResolution.action].toLowerCase()}`, tone: 'neutral' }
-    : { label: `Falta ${short} · por resolver`, tone: 'warning' }
+    ? { label: `Faltó ${shortText} · ${shortageActionLabels[line.shortageResolution.action].toLowerCase()}`, tone: 'neutral' }
+    : { label: `Falta ${shortText} · por resolver`, tone: 'warning' }
   // Audit B10: once closed, a surplus is a fact, not something to act on.
-  if (over > 0) return { label: `Sobró ${over}`, tone: props.transfer.status === 'RECEIVED' ? 'neutral' : 'warning' }
+  if (over > 0) return { label: `Sobró ${lineAmount(line, over, line.surplusQuantityDisplay)}`, tone: props.transfer.status === 'RECEIVED' ? 'neutral' : 'warning' }
   return { label: 'Completo', tone: 'success' }
 }
 // Read gap §4.2: names frozen at receive, both branches see them («Se guardó en …»). Integration smoke M3/L2: a line
@@ -34,7 +38,7 @@ const warningsOf = (line: TransferLine) => {
   // NOT_RECEIVED already shows in «Se guardó en» when that column is on screen.
   return showDestination.value ? warnings.filter(code => code !== 'NOT_RECEIVED') : warnings
 }
-const lots = (line: TransferLine) => (line.sentLots ?? []).map(lot => `${lot.lotNumber} × ${lot.quantity}`).join(' · ')
+const lots = (line: TransferLine) => (line.sentLots ?? []).map(lot => `${lot.lotNumber} × ${lineAmount(line, lot.quantity, lot.quantityDisplay)}`).join(' · ')
 </script>
 
 <template>
@@ -44,7 +48,7 @@ const lots = (line: TransferLine) => (line.sentLots ?? []).map(lot => `${lot.lot
         <div class="tr-card-top">
           <div class="min-w-0">
             <p class="rc-name">{{ lineName(line) }}</p>
-            <p class="rc-sub">Enviado <b class="hf-figure">{{ line.quantity }}</b><template v-if="received"> · llegó <b class="hf-figure">{{ line.receivedQuantity ?? 0 }}</b></template><template v-if="lots(line)"> · {{ lots(line) }}</template></p>
+            <p class="rc-sub">Enviado <b class="hf-figure">{{ sentText(line) }}</b><template v-if="received"> · llegó <b class="hf-figure">{{ arrivedText(line) }}</b></template><template v-if="lots(line)"> · {{ lots(line) }}</template></p>
           </div>
           <StatusBadge :label="result(line).label" :tone="result(line).tone" aria-prefix="Resultado:" />
         </div>
@@ -67,8 +71,8 @@ const lots = (line: TransferLine) => (line.sentLots ?? []).map(lot => `${lot.lot
             <span class="rc-name">{{ lineName(line) }}</span>
             <span class="rc-sub"><span v-if="line.sku">{{ line.sku }}</span><span v-if="lots(line)" class="rc-tag"><UIcon name="i-lucide-tag" aria-hidden="true" />{{ lots(line) }}</span></span>
           </div>
-          <div role="cell" class="rc-cell rc-num"><span class="rc-fig hf-figure">{{ line.quantity }}</span></div>
-          <div role="cell" class="rc-cell rc-num"><span class="rc-fig hf-figure">{{ received ? line.receivedQuantity ?? 0 : '—' }}</span></div>
+          <div role="cell" class="rc-cell rc-num"><span class="rc-fig hf-figure">{{ sentText(line) }}</span></div>
+          <div role="cell" class="rc-cell rc-num"><span class="rc-fig hf-figure">{{ received ? arrivedText(line) : '—' }}</span></div>
           <div role="cell" class="rc-cell">
             <StatusBadge :label="result(line).label" :tone="result(line).tone" aria-prefix="Resultado:" wrap />
             <span v-if="line.surplusNote" class="tr-note">«{{ line.surplusNote }}»</span>

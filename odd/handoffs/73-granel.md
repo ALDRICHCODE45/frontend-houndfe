@@ -1,6 +1,6 @@
 # 73 — Venta a granel: productos por kg / l y presentaciones
 
-**Estado:** backend T1, T2, T3 y los arreglos de T4 implementados en la rama `feat/bulk-selling` (sin merge). T1: marcar un producto como granel y regresarlo a unidades (conversión del stock), precio por kg / l, presentaciones («armar presentaciones») y campos de visualización en las lecturas de producto, POS e inventario. T2: venta en el POS y cotizaciones por kg o por monto, líneas de presentación, tickets y PDF, guardia de «lleva X paga Y» y reporte del vendedor (§9). T3: recepción de compras y traspasos con kg decimales, ajuste de inventario con `deltaKg`, catálogo público y chatbot en kg, envíos y resumen de entrega con el redondeo por kg (§10). **Huecos de lectura (rama `fix/bulk-read-gaps`, sin migraciones, solo se agregan campos):** presentaciones en el catálogo POS y en `GET /search` (§5.1, §5.2), banderas de granel en los resultados de búsqueda, textos `*Display` de apartado / faltante en las líneas de venta (§9.2) y de saldos en el kardex (§3.2). Migraciones: `20261227000000_bulk_selling_enums`, `20261227000100_bulk_selling_storage`, `20261228000000_bulk_selling_lines` (T2) y `20261229000000_bulk_selling_receiving_transfers` (T3).
+**Estado:** backend T1, T2, T3 y los arreglos de T4 implementados en la rama `feat/bulk-selling` (sin merge). T1: marcar un producto como granel y regresarlo a unidades (conversión del stock), precio por kg / l, presentaciones («armar presentaciones») y campos de visualización en las lecturas de producto, POS e inventario. T2: venta en el POS y cotizaciones por kg o por monto, líneas de presentación, tickets y PDF, guardia de «lleva X paga Y» y reporte del vendedor (§9). T3: recepción de compras y traspasos con kg decimales, ajuste de inventario con `deltaKg`, catálogo público y chatbot en kg, envíos y resumen de entrega con el redondeo por kg (§10). **Huecos de lectura (rama `fix/bulk-read-gaps`, sin migraciones, solo se agregan campos):** presentaciones en el catálogo POS y en `GET /search` (§5.1, §5.2), banderas de granel en los resultados de búsqueda, textos `*Display` de apartado / faltante en las líneas de venta (§9.2) y de saldos en el kardex (§3.2). **Decisión del dueño L4 (2026-12-09, rama `feat/owner-decisions-1209`):** (a) los paquetes sin precio fijo se calculan con el precio por kg de la lista de la venta / cotización (la del cliente o la elegida en el borrador), no solo PUBLICO (§4.2, §9.3); (b) «lleva X paga Y» y `ADVANCED` sobre paquetes, eligiendo el paquete con `presentationId` en el objetivo (§9.5.1). Migraciones: `20261227000000_bulk_selling_enums`, `20261227000100_bulk_selling_storage`, `20261228000000_bulk_selling_lines` (T2), `20261229000000_bulk_selling_receiving_transfers` (T3) y `20270103000000_promotion_presentation_targets` (L4).
 **Por qué:** IKAAN PETS vende croqueta a granel por kg fraccionado. En Pulpos se vende por peso.
 **Criterio del dueño:** muy configurable: «quiero que se puedan "armar" presentaciones y dejar también la opción de poner cuántos gramos se va a llevar el cliente porque hay clientes que llegan por 20 pesos o 400 gramos». Las decisiones marcadas *(agente)* en la §12 las tomó el agente y el dueño las confirma.
 
@@ -191,6 +191,7 @@ POST /products/:id/presentations
 ```
 
 - `priceCents` = `fixedPriceCents` si existe (`priceSource: "FIXED"`); si no, el precio PUBLICO por kg × cantidad base, redondeado (§2) (`priceSource: "COMPUTED"`). Para una presentación de variante se usa el precio PUBLICO de la variante (o el del producto si la variante no tiene uno propio).
+- **Lecturas sin lista (L4):** este `priceCents` es siempre el de **PUBLICO**, porque estas rutas no tienen venta ni cliente: `GET /products/:id/presentations`, `presentations` del detalle de producto, el catálogo POS (`GET /sales/pos-catalog…`, §5.1, no recibe lista) y `GET /search` (§5.2). Sirve como etiqueta de referencia. **El precio que se cobra** es el de la línea (`unitPriceCents`) después de agregarla: ahí ya se usa la lista de la venta (§9.3). Con precio fijo, las dos cifras son iguales.
 - El detalle del producto (`GET /products/:id`) trae `presentations`: las activas, en orden de `position`.
 
 ### 4.3 Errores
@@ -251,7 +252,7 @@ Cada producto trae (todos los productos; `[]` / `null` si no aplica):
 | `matchedPresentation` | Solo en la búsqueda (`q`): la presentación cuyo código de barras (incluido el gemelo UPC-A ↔ EAN-13) o SKU (sin espacios, sin distinguir mayúsculas) es **igual** a `q`. Mismo formato. `null` si `q` no es el código de una presentación, y siempre `null` en `GET /sales/pos-catalog/:productId` |
 
 - **Búsqueda:** `q` encuentra además el producto por el SKU o el código de barras (contiene, o el gemelo UPC-A ↔ EAN-13 exacto) de una presentación **activa**. Escanear «Bolsa 400 g» devuelve su producto con `matchedPresentation` lleno: el POS agrega directo `POST /sales/drafts/:id/items { productId, presentationId: matchedPresentation.id, quantity: 1 }` (más `variantId` si `matchedPresentation.variantId` no es `null`).
-- El precio por paquete usa el precio PUBLICO por kg del producto (o de la variante de la presentación, con el del producto si la variante no tiene uno propio), igual que §4.2.
+- El precio por paquete usa el precio PUBLICO por kg del producto (o de la variante de la presentación, con el del producto si la variante no tiene uno propio), igual que §4.2. El catálogo POS no recibe lista de precios: si la venta tiene lista (o cliente con lista), el precio real del paquete calculado es el `unitPriceCents` de la línea al agregarla (§9.3, L4).
 
 ### 5.2 Presentaciones y banderas en `GET /search` (huecos de lectura)
 
@@ -388,7 +389,13 @@ Se agregan a cada línea (en el detalle de venta `GET /sales/:id`, en los borrad
 ### 9.3 Líneas de presentación
 
 - `presentationId` en el alta: la presentación debe ser del producto (y de la variante si se manda `variantId`; si no, se usa la variante de la presentación). `quantity` = número de paquetes. `quantityKg` / `amountCents` → `400 PRESENTATION_QUANTITY_INVALID`.
-- Precio por paquete = `fixedPriceCents` o el precio PUBLICO por kg × cantidad base (doc §4.2). *(agente)* Las listas de precios y escalonados **no** aplican a las presentaciones; el precio se actualiza al recalcular si cambia la presentación o el PUBLICO. Se puede poner un precio personalizado por paquete (`PATCH …/price` con `customPriceCents`); con `priceListId` → `422 PRESENTATION_PRICE_LIST_NOT_SUPPORTED`. `GET /sales/drafts/:id/items/:itemId/available-prices` devuelve `prices: []` para estas líneas.
+- **Precio por paquete (L4, decisión del dueño 2026-12-09):**
+  - **Con precio fijo** (`fixedPriceCents`): ese precio, **para todas las listas** y todos los clientes.
+  - **Sin precio fijo:** redondeo (precio por kg **de la lista de la venta** × cantidad base ÷ 1000), mitad hacia arriba. La lista de la venta es la misma que usan las líneas normales: la del cliente asignado o la que el cajero eligió en el borrador (`PUT /sales/drafts/:id/price-list`); sin ninguna, PUBLICO. Ejemplo: PUBLICO $100.00/kg, MAYOREO $80.00/kg → «Bolsa 400 g» = $40.00 en PUBLICO y $32.00 para un cliente MAYOREO.
+  - Si la lista no tiene precio (o tiene $0) para el producto, se usa PUBLICO (igual que una línea normal). Presentación de variante: el precio de la variante en esa lista; si no lo tiene, su PUBLICO propio; si la variante no tiene precio propio, el del producto en la lista y luego el PUBLICO del producto.
+  - *(agente)* **Sin escalonados:** se usa el **precio base** por kg de la lista; los escalonados («desde 5 kg») no aplican a los paquetes, así el precio por paquete no cambia con cuántos paquetes lleva.
+  - **Se recalcula** al cambiar la lista de la venta o el cliente (asignar, cambiar o quitar), al cambiar la presentación o los precios de la lista, y al cobrar (si el precio cambió entre la vista y el cobro: el `409 PRICE_OUT_OF_DATE` de siempre). Una línea con precio personalizado o descuento manual no se recalcula.
+  - Se puede poner un precio personalizado por paquete (`PATCH …/price` con `customPriceCents`); con `priceListId` (lista **por línea**) sigue siendo `422 PRESENTATION_PRICE_LIST_NOT_SUPPORTED`: el paquete sigue la lista **de la venta**. `GET /sales/drafts/:id/items/:itemId/available-prices` devuelve `prices: []` para estas líneas.
 - Al cobrar descuenta `paquetes × cantidad base` gramos del producto padre (lotes FEFO, kardex `SALE` en gramos con `quantityScale: 1000`); cancelar regresa los mismos gramos. Apartados (doc 70) igual, en gramos.
 - La línea guarda el nombre y la cantidad base como foto: editar o archivar la presentación después no cambia la venta.
 
@@ -414,19 +421,73 @@ La validación del cuerpo (campos desconocidos, `amountCents` no entero, `quanti
 
 ### 9.5 Promociones
 
-- **«Lleva X paga Y» (`BUY_X_GET_Y`)**: crearla o editarla con un objetivo `PRODUCTS` / `VARIANTS` de un producto a granel → `400` con `error: "PROMOTION_BULK_NOT_SUPPORTED"` (formato de errores de promociones). **Exactamente dos endpoints** lo devuelven:
+- **«Lleva X paga Y» (`BUY_X_GET_Y`)**: crearla o editarla con un objetivo `VARIANTS` de un producto a granel, o `PRODUCTS` de un producto a granel **sin `presentationId`**, → `400` con `error: "PROMOTION_BULK_NOT_SUPPORTED"` (formato de errores de promociones): son objetivos que solo se podrían cumplir por peso o por monto. **Sobre paquetes sí se permite (L4):** ver §9.5.1. **Exactamente dos endpoints** lo devuelven:
   - `POST /promotions` (`create:Promotion`; `src/promotions/promotions.controller.ts:48` → `PromotionsService.create`, revisión en `src/promotions/promotions.service.ts:142`);
   - `PATCH /promotions/:id` (`update:Promotion`; `promotions.controller.ts:73` → `PromotionsService.update`, `promotions.service.ts:235`), revisando los `targetItems` resultantes (los enviados o, si no se mandan, los que ya tenía), solo si la promoción es `BUY_X_GET_Y`.
-  - La regla vive en `assertNoBulkBuyXGetYTargets` (`promotions.service.ts:857`, lanza en la línea 889). Cuerpo (`DomainExceptionFilter`): `{ "statusCode": 400, "error": "PROMOTION_BULK_NOT_SUPPORTED", "message": "BUY_X_GET_Y promotions cannot target products sold in bulk", "timestamp": "…" }` — el código va en `error`, no en `code`. Activar / terminar / borrar (`PATCH …/activate`, `…/end`, lotes) no lo revisan. Si llega por categoría o marca, no se aplica a las líneas por peso. *(agente)* `ADVANCED` («compra X lleva Y») tampoco cuenta ni premia líneas por peso.
+  - La regla vive en `assertNoBulkBuyXGetYTargets` (`promotions.service.ts`). Cuerpo (`DomainExceptionFilter`): `{ "statusCode": 400, "error": "PROMOTION_BULK_NOT_SUPPORTED", "message": "BUY_X_GET_Y promotions cannot target products sold in bulk", "timestamp": "…" }` — el código va en `error`, no en `code`. Activar / terminar / borrar (`PATCH …/activate`, `…/end`, lotes) no lo revisan. Si llega por categoría o marca, no se aplica a las líneas por peso (los paquetes del producto sí cuentan como piezas). *(agente)* `ADVANCED` («compra X lleva Y») tampoco cuenta ni premia líneas por peso.
 - **Porcentaje y monto** sí funcionan. Un descuento por **monto** es por unidad como siempre; en una línea por peso la unidad es el kg / l («$5 menos por kg»). Igual el descuento manual y el global por monto. *(agente)*
-- Para el cupo de una promoción (`maxProductUnits`) una línea por peso cuenta como **1 unidad** y nunca se aplica parcial. *(agente)*
+- Para el cupo de una promoción (`maxProductUnits`) una línea por peso cuenta como **1 unidad** y nunca se aplica parcial. *(agente)* Una línea de paquetes cuenta **paquetes** (como piezas; en «lleva X paga Y» se consumen los paquetes premiados).
 - El ahorro de una promoción por monto en una línea por peso (el que se compara al cobrar para detectar un cupo que cambió, y el `discountCents` de `droppedAdjustments` al pasar una venta a cotización, §9.6) es la diferencia de los dos importes redondeados por kg, nunca descuento × gramos: $5.00/kg menos en 0.400 kg = $2.00 (T4).
 - El mínimo de compra y el descuento al total usan los importes ya redondeados por kg.
+
+### 9.5.1 Promos sobre paquetes (L4)
+
+Decisión del dueño (2026-12-09): «BUY_X_GET_Y permitido para paquetes (contando paquetes como piezas); se sigue rechazando para líneas por peso o por monto».
+
+**Cómo se elige un paquete en la promo:** con un objetivo de tipo `PRODUCTS` cuyo `targetId` es el **producto** a granel y con el campo nuevo **`presentationId`** = el id de la presentación (el `id` de §4.2 / `presentations[].id` del catálogo POS / `meta.presentationId` de `GET /search`). Es decir, `productId` + `presentationId`. No hay tipo de objetivo nuevo.
+
+```json
+POST /promotions
+{
+  "title": "2×1 Bolsa 400 g",
+  "type": "BUY_X_GET_Y",
+  "method": "AUTOMATIC",
+  "buyQuantity": 1,
+  "getQuantity": 1,
+  "getDiscountPercent": 100,
+  "appliesTo": "PRODUCTS",
+  "targetItems": [
+    { "targetType": "PRODUCTS", "targetId": "<productId>", "presentationId": "<presentationId Bolsa 400 g>" }
+  ]
+}
+```
+
+`ADVANCED`: el mismo campo en `buyTargetItems[]` / `getTargetItems[]`, con `buyTargetType` / `getTargetType` = `"PRODUCTS"`:
+
+```json
+{
+  "type": "ADVANCED",
+  "buyQuantity": 2, "getQuantity": 1, "getDiscountPercent": 100,
+  "buyTargetType": "PRODUCTS",
+  "buyTargetItems": [{ "targetId": "<productId>", "presentationId": "<presentationId>" }],
+  "getTargetType": "PRODUCTS",
+  "getTargetItems": [{ "targetId": "<collarId>" }]
+}
+```
+
+Reglas:
+
+| Caso | Resultado |
+|---|---|
+| `BUY_X_GET_Y` / `ADVANCED` con `presentationId` de una presentación activa del producto `targetId` | `201`. Se pueden poner varios paquetes (del mismo producto o de otros) en la misma promo |
+| `BUY_X_GET_Y` con `targetType: "PRODUCTS"` de un producto a granel **sin** `presentationId`, o `"VARIANTS"` de un producto a granel | `400 PROMOTION_BULK_NOT_SUPPORTED` (aunque otro objetivo de la misma promo sí traiga paquete) |
+| `presentationId` con otro tipo de objetivo (`VARIANTS`, `CATEGORIES`, `BRANDS`), en `PRODUCT_DISCOUNT` / `ORDER_DISCOUNT`, de otro producto, inexistente o archivada | `400 PROMOTION_PRESENTATION_TARGET_INVALID` (mismo formato: el código en `error`) |
+| `presentationId` que no es UUID o campo desconocido | `400` estándar del pipe |
+
+- **Venta (POS y cotizaciones):** un objetivo con `presentationId` cuenta y premia **solo** las líneas de esa presentación; `quantity` de la línea = paquetes = piezas. 2×1 en «Bolsa 400 g» con 2 bolsas de $40.00 → $40.00 de descuento en esa línea. Nunca toca las líneas por peso / monto del mismo producto ni las de otra presentación.
+- Para presentaciones de variante también se usa `targetType: "PRODUCTS"` + el producto + `presentationId` (la variante ya va en la presentación).
+- **Respuesta** (`POST`, `GET` lista y detalle, `PATCH`): los objetivos de paquete traen `presentationId` y, para mostrar, `presentationName`, `baseQuantity` (unidad base) y `productName`. Los demás objetivos **no** traen estos campos (sin cambios).
+- **Editar:** `PATCH /promotions/:id` sin `targetItems` conserva los objetivos de paquete (también si la presentación se archivó después). Mandar `targetItems` los reemplaza: hay que volver a incluir `presentationId`.
+- Una presentación archivada sigue contando en las promos que ya la tenían (las líneas que ya estaban en un borrador), pero no se puede agregar a una promo nueva.
+- `ADVANCED` sin `presentationId` sobre un producto a granel sigue permitido: cuenta todos los paquetes del producto como piezas y nunca las líneas por peso. Categoría / marca: igual (paquetes sí, peso no).
+- `ADVANCED`: dos paquetes **distintos** del mismo producto pueden ir uno en BUY y otro en GET; el producto completo en un lado y uno de sus paquetes en el otro es `400 advanced_overlapping_targets`.
+- El chatbot y el catálogo público no venden paquetes, así que estas promos nunca aplican ahí.
 
 ### 9.6 Cotizaciones
 
 - Mismas reglas que el POS (§9.1–§9.3), sin revisar stock. Respuesta de cada línea con los campos de §9.2.
-- **Convertir a venta** (`POST /quotations/:id/convert-to-sale`): las líneas pasan tal cual (gramos siguen en gramos, paquetes en paquetes, el monto pedido se conserva); la revisión de stock usa la unidad base. Convertir una venta en cotización (`POST /quotations/from-sale/:saleId`) también conserva las líneas.
+- Los paquetes calculados usan la lista de la cotización (la del cliente o `PUT /quotations/drafts/:id/price-list`), igual que §9.3 (L4); los de precio fijo quedan fijos.
+- **Convertir a venta** (`POST /quotations/:id/convert-to-sale`): las líneas pasan tal cual (gramos siguen en gramos, paquetes en paquetes, el monto pedido se conserva); la revisión de stock usa la unidad base. La venta hereda la lista de la cotización, así que un paquete calculado queda al mismo precio. Convertir una venta en cotización (`POST /quotations/from-sale/:saleId`) también conserva las líneas.
 
 ### 9.7 Tickets y PDF
 
@@ -447,23 +508,25 @@ Regla común: para un producto a granel la cantidad **que se envía** en estas r
 ### 10.1 Recepción de compras (doc 69)
 
 - `POST /procurement/goods-receipts`: en una línea de producto a granel, `quantity` y `lots[].quantity` van en kg / l. La suma de los lotes se compara en gramos (`LOTS_QUANTITY_MISMATCH`).
+- **Líneas de la OC** (`GET /procurement/purchase-orders/:id` y toda respuesta que devuelve la OC): cada línea trae `soldInBulk`, `quantityScale` y `displayUnit`, leídos del producto en vivo como `useLotsAndExpirations` (doc 69 §2). Con eso el formulario de recepción sabe qué líneas van en kg / l sin `GET /products/:id`.
 - **Contra una orden de compra:** las líneas de la OC ya guardan kg decimales; la recepción compara kg contra lo pendiente y la OC avanza en kg (`receivedQuantity: "1.25"`). El excedente (`overReceiptQuantity`) se guarda en gramos.
 - **Costo por kg:** `unitCost.amount` de una línea a granel es **por kg / l**. `subtotalCents` = monto × kg exacto, redondeado una vez (ejemplo: $80.00/kg × 1.250 kg = $100.00). `unitCostNetCents`, `previousCostNetCents`, `newCostNetCents` y el costo del producto son **por kg / l**. `WEIGHTED_AVERAGE` pondera con gramos de los dos lados: 2 kg a $60.00/kg + 1.250 kg a $80.00/kg → $67.69/kg.
 - **Respuesta** (cada línea; solo se agregan campos): `receivedQuantity` y `overReceiptQuantity` en unidad base, `quantityScale` (foto de la escala al recibir), `displayUnit`, `receivedQuantityDisplay` (`"1.250"` / `"3"`), `overReceiptQuantityDisplay`; cada lote trae `quantityDisplay`.
 - **Productos normales:** una fracción sigue respondiendo `400 RECEIPT_DECIMAL_QUANTITY_UNSUPPORTED`, igual que una línea de OC con cantidad decimal; un 4º decimal responde ese código para cualquier producto. **Cambio forzado:** la fracción ya no se rechaza al leer el cuerpo sino al conocer el producto, así que una fracción de un producto inexistente ahora responde `404 NOT_FOUND`.
-- **Cancelar una recepción** (`POST …/reverse`) quita exactamente lo que entró, en la escala guardada en la línea. Si el producto cambió de unidad después: de unidades a granel se convierte (2 piezas → 2000 g); si no da un número entero (1.250 kg → unidades) responde `409 RECEIPT_SCALE_MISMATCH` y **no cambia nada**. Los `shortages[]` de `RECEIPT_STOCK_CONSUMED` van en unidad base.
+- **Cancelar una recepción** (`POST …/reverse`) quita exactamente lo que entró, en la escala guardada en la línea. Si el producto cambió de unidad después: de unidades a granel se convierte (2 piezas → 2000 g); si no da un número entero (1.250 kg → unidades) responde `409 RECEIPT_SCALE_MISMATCH` y **no cambia nada**. Los `shortages[]` de `RECEIPT_STOCK_CONSUMED` van en unidad base y traen `quantityScale`, `displayUnit`, `requiredDisplay` y `availableDisplay` (doc 69 §3.2).
 
 ### 10.2 Traspasos (doc 71)
 
 - **Borrador** (`POST /inventory/transfers`, `PUT …/draft`): en una línea de producto a granel `quantity` y `lots[].quantity` van en kg / l; se guardan en gramos con la escala del producto como foto. Fracción en un producto normal: `400 TRANSFER_DECIMAL_QUANTITY_UNSUPPORTED` (un 4º decimal, para cualquiera).
-- **Respuesta** (cada línea, solo se agregan campos): `quantity` en unidad base, `quantityScale`, `displayUnit`, `quantityDisplay`, `untrackedQuantityDisplay`, `receivedQuantityDisplay`, `shortageQuantityDisplay`, `surplusQuantityDisplay`; `sentLots[].quantityDisplay`. `requestedLots[].quantity` va en unidad base.
+- **Respuesta** (cada línea, solo se agregan campos): `quantity` en unidad base, `quantityScale`, `displayUnit`, `quantityDisplay`, `untrackedQuantityDisplay`, `receivedQuantityDisplay`, `shortageQuantityDisplay`, `surplusQuantityDisplay`; `sentLots[].quantityDisplay`. `requestedLots[].quantity` va en unidad base, con `requestedLots[].quantityDisplay`.
+- **Faltantes al enviar** (`409 TRANSFER_INSUFFICIENT_STOCK`): cada `shortages[]` trae `required` / `available` en unidad base más `quantityScale`, `displayUnit`, `requiredDisplay` y `availableDisplay` (doc 71 §3.2), también cuando la línea pidió lotes a mano (`lotId`).
 - **Recibir** (`POST …/receive`): `receivedQuantity` de una línea a granel va en kg / l. La vista previa (`GET …/receive-preview`) agrega `quantityScale`, `displayUnit`, `quantityDisplay`, `untrackedQuantityDisplay` y `lots[].quantityDisplay`.
-- **Escala distinta en el destino** *(agente)*: si el producto destino (MATCH, PICK o el que ya tiene el código al copiar) no tiene la misma escala que la línea (granel contra unidades), la recepción responde `409 TRANSFER_SCALE_MISMATCH` y **no cambia nada**; la vista previa lo avisa con el warning `DESTINATION_SCALE_MISMATCH` (solo en la vista previa). Hay que convertir el producto destino o elegir otro. No se convierte en automático para nunca meter gramos como piezas.
+- **Escala distinta en el destino** *(agente)*: si el producto destino (MATCH, PICK o el que ya tiene el código al copiar) no tiene la misma escala que la línea (granel contra unidades), la recepción responde `409 TRANSFER_SCALE_MISMATCH` con `details.mismatches` (cada línea que choca: `lineId`, `productId`, `destinationProductId`, escalas; doc 71 §9) y **no cambia nada**; la vista previa lo avisa con el warning `DESTINATION_SCALE_MISMATCH` (solo en la vista previa). Hay que convertir el producto destino o elegir otro. No se convierte en automático para nunca meter gramos como piezas.
 - **Copiar (COPY)** un producto a granel crea la copia **a granel** (`soldInBulk`, escala 1000, mínimo y escalonados en gramos) y copia sus **presentaciones activas** (nombre, cantidad base, precio fijo, orden; SKU y código de barras solo si no están ocupados en el destino, si no `COPY_CODE_DROPPED`; la presentación de una variante se liga a la variante copiada con la misma combinación). Las archivadas no se copian. La revisión de códigos ocupados al copiar ahora también mira las presentaciones del destino.
 - **Costo en el destino:** el costo de origen es por kg; el promedio pondera con gramos.
 - **Cancelar un enviado / regresar faltante:** regresan los mismos gramos (escala de cada movimiento).
 - **Cambio forzado:** `totalQuantity` del traspaso y la cantidad de los avisos (enviado / con diferencias) cuentan **1 por línea a granel** (nunca suman gramos con piezas).
-- Al enviar, si la escala del producto cambió desde el borrador (no debería: la conversión se bloquea con traspasos abiertos, §3.4): `409 TRANSFER_SCALE_MISMATCH`.
+- Al enviar, si la escala del producto cambió desde el borrador (no debería: la conversión se bloquea con traspasos abiertos, §3.4): `409 TRANSFER_SCALE_MISMATCH` con `details.mismatches` de todas esas líneas (`destinationProductId: null`), antes de revisar el stock.
 
 ### 10.3 Ajuste de inventario
 
@@ -529,11 +592,11 @@ Regla común: para un producto a granel la cantidad **que se envía** en estas r
 3. **Regresar a unidades** solo si todo (stock, lotes, variantes, mínimos, escalonados y cantidad del catálogo) es un número entero de kg / l; si no, `409` con el detalle.
 4. **Cancelar una venta cobrada antes de un cambio de unidad** devuelve el stock convertido a la escala actual; de granel a unidades se redondea a la unidad más cercana (mitad hacia arriba).
 5. Los movimientos `UNIT_CONVERSION` guardan `delta` = valor nuevo − valor anterior (no es una entrada ni salida física).
-6. Presentaciones: precio fijo > 0 opcional, si no, calculado con el precio PUBLICO; archivar en vez de borrar; las archivadas siguen ocupando su SKU y código de barras.
+6. Presentaciones: precio fijo > 0 opcional, si no, calculado con el precio por kg (PUBLICO en las lecturas; la lista de la venta al vender, L4, §9.3); archivar en vez de borrar; las archivadas siguen ocupando su SKU y código de barras.
 7. Solo `KILOGRAMO` y `LITRO`; `GRAMO` queda en escala 1.
 8. (T2) Por monto: piso de gramos al precio vigente antes de descuentos; un cambio posterior de lista no recalcula los gramos; cada línea por monto queda separada (§9.1).
-9. (T2) Presentaciones: precio fijo o PUBLICO × cantidad base, sin listas ni escalonados; precio personalizado por paquete permitido (§9.3).
-10. (T2) Descuentos por monto en líneas por peso son por kg / l; una línea por peso cuenta como 1 unidad del cupo de una promoción; `ADVANCED` también ignora las líneas por peso (§9.5).
+9. ~~(T2) Presentaciones: precio fijo o PUBLICO × cantidad base, sin listas ni escalonados.~~ **Reemplazada por el dueño (L4, 2026-12-09):** precio fijo para todas las listas; sin precio fijo, precio base por kg de la lista de la venta / cotización (cliente o borrador) × cantidad base, con PUBLICO si la lista no tiene precio. *(agente)* Sin escalonados en paquetes; la lista por línea (`priceListId`) sigue sin aplicar. Precio personalizado por paquete permitido (§9.3). Las lecturas sin venta (presentaciones, detalle, catálogo POS, búsqueda) siguen mostrando PUBLICO (§4.2).
+10. (T2) Descuentos por monto en líneas por peso son por kg / l; una línea por peso cuenta como 1 unidad del cupo de una promoción; `ADVANCED` también ignora las líneas por peso (§9.5). **L4 (dueño):** «lleva X paga Y» se permite sobre paquetes eligiéndolos con `targetType: "PRODUCTS"` + `targetId` del producto + `presentationId`; los paquetes cuentan como piezas (también en el cupo); sin `presentationId` sobre un producto a granel sigue el `400 PROMOTION_BULK_NOT_SUPPORTED` (§9.5.1). *(agente)* `presentationId` solo en `BUY_X_GET_Y` / `ADVANCED`.
 11. (T2) Reporte del vendedor: filas separadas por escala, cantidades de granel en gramos con `quantityDisplay` (§9.8).
 12. (T3) Recepción, traspasos, carrito del catálogo y chatbot reciben la cantidad de un producto a granel en kg / l (`2` = 2 kg), no en gramos (§10).
 13. (T3) Un traspaso hacia un producto destino con otra escala se rechaza con `409 TRANSFER_SCALE_MISMATCH` en vez de convertirse (§10.2); la copia de un producto a granel copia sus presentaciones activas.
@@ -545,3 +608,4 @@ Regla común: para un producto a granel la cantidad **que se envía** en estas r
 19. (huecos de lectura) Las presentaciones activas viajan en el catálogo POS (`read:Sale`) en vez de abrir `GET /products/:id/presentations` a `read:Sale`; el escaneo de una presentación regresa su producto con `matchedPresentation` (§5.1). En `GET /search` la presentación es una fila propia con `kind: "PRESENTATION"` y `meta.priceCents` = precio por paquete (§5.2).
 20. (huecos de lectura) `GET /search` también encuentra presentaciones por «producto + nombre de presentación»; una fila de presentación es `addable` solo si cabe un paquete completo.
 21. (huecos de lectura) Los textos `reservedQuantityDisplay` / `stockShortageQuantityDisplay` y los de saldo del kardex siempre se mandan (también `"9"` en escala 1), con la regla de §1; el kardex usa la escala guardada en cada movimiento.
+22. (huecos de lectura de compras) Las líneas de la OC llevan `soldInBulk` / `quantityScale` / `displayUnit` del producto en vivo (una línea con variante, los de su producto; sin producto, `false` / 1 / `null`). Los faltantes de `RECEIPT_STOCK_CONSUMED` y `TRANSFER_INSUFFICIENT_STOCK` traen escala, unidad y textos `requiredDisplay` / `availableDisplay`; `TRANSFER_SCALE_MISMATCH` nombra todas las líneas que chocan (§10.1, §10.2).

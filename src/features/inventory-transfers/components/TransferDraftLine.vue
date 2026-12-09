@@ -4,12 +4,14 @@ import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import HfCombobox from '@/core/shared/components/form/HfCombobox.vue'
 import { usePurchaseOrderVariants, type OrderProductReadContext } from '@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts'
 import ReceiptQuantityStepper from '@/features/procurement/receipts/components/ReceiptQuantityStepper.vue'
-import { exceedsAvailable, integerOf, type DraftRow } from '../utils/transfer-draft'
+import { quantityText } from '@/features/POS/products/utils/bulk'
+import { exceedsAvailable, rowAmountText, rowQuantity, type DraftRow } from '../utils/transfer-draft'
 import { plural } from '../utils/plural'
 
 // One product of the draft (design 01): Producto (variant and SKU on its second line) · Disponible · Envías ·
 // Resultado · Quitar; a card on a phone.
-const props = defineProps<{ row: DraftRow; context: OrderProductReadContext; mobile: boolean; disabled?: boolean; messages: string[]; available: number | null; sourceName: string; showAvailable: boolean }>()
+// `available` / `availableText`: what TRANSFER_INSUFFICIENT_STOCK said is available (base units and how it reads).
+const props = defineProps<{ row: DraftRow; context: OrderProductReadContext; mobile: boolean; disabled?: boolean; messages: string[]; available: number | null; availableText?: string | null; sourceName: string; showAvailable: boolean }>()
 const emit = defineEmits<{ 'update:row': [row: DraftRow]; remove: [] }>()
 const name = computed(() => [props.row.name || 'Sin nombre', props.row.variantName].filter(Boolean).join(' · '))
 const choosingVariant = computed(() => props.row.hasVariants === true && props.row.lineId === null)
@@ -21,13 +23,19 @@ function pickVariant(value: string | string[] | null) {
 }
 function setQuantity(value: string) { emit('update:row', { ...props.row, quantity: value }) }
 // Read gap §4.2/§11: availableAtSource (or the search's estimate for a new line), and a warning before sending.
-const availableText = computed(() => props.row.available?.quantityDisplay ?? '—')
+// Handoff 73 §10.2: a bulk line reads it in kg (server text plus unit).
+const unit = computed(() => props.row.bulk?.unit ?? null)
+const availableText = computed(() => {
+  const available = props.row.available
+  if (!available) return '—'
+  return unit.value ? quantityText({ value: available.quantity, display: available.quantityDisplay, scale: available.quantityScale, unit: unit.value }) : available.quantityDisplay
+})
 const shortText = computed(() => exceedsAvailable(props.row)
-  ? `Envías ${integerOf(props.row.quantity)} y hay ${props.row.available!.quantityDisplay} ${plural(props.row.available!.quantity, 'disponible', 'disponibles')}: no alcanzará al enviar.` : '')
-const lotsText = computed(() => props.row.lots ? `Lotes elegidos: ${props.row.lots.map(lot => lot.quantity).join(' + ')} (salen esos lotes, no por caducidad)` : '')
+  ? `Envías ${rowAmountText(props.row, rowQuantity(props.row) ?? 0)} y hay ${availableText.value} ${plural(unit.value ? 2 : props.row.available!.quantity, 'disponible', 'disponibles')}: no alcanzará al enviar.` : '')
+const lotsText = computed(() => props.row.lots ? `Lotes elegidos: ${props.row.lots.map(lot => rowAmountText(props.row, lot.quantity)).join(' + ')} (salen esos lotes, no por caducidad)` : '')
 const secondary = computed(() => [props.row.lineId && props.row.variantName ? `Variante ${props.row.variantName}` : null, props.row.sku].filter(Boolean).join(' · '))
 const result = computed(() => {
-  if (props.available !== null) return { label: `Disponible: ${props.available}`, tone: 'warning' as const }
+  if (props.available !== null) return { label: `Disponible: ${props.availableText ?? props.available}`, tone: 'warning' as const }
   if (props.messages.length) return { label: 'Revisa este producto', tone: 'danger' as const }
   if (exceedsAvailable(props.row)) return { label: 'No alcanza', tone: 'warning' as const }
   return { label: 'Listo', tone: 'success' as const }
@@ -50,7 +58,7 @@ const availableTitle = computed(() => `Disponible en ${props.sourceName}`)
     </div>
     <HfCombobox v-if="choosingVariant" data-testid="draft-variant" label="Variante" placeholder="Elige la variante" :items="variantItems" :model-value="row.variantId" :disabled="disabled" @update:model-value="pickVariant" />
     <div class="rc-card-control">
-      <ReceiptQuantityStepper :model-value="row.quantity" :name="name" :min="1" :pending="null" quantity-label="Envías" :disabled="disabled" :invalid="messages.length > 0" large @update:model-value="setQuantity" />
+      <ReceiptQuantityStepper :model-value="row.quantity" :name="name" :min="1" :pending="null" :unit="unit" quantity-label="Envías" :disabled="disabled" :invalid="messages.length > 0" large @update:model-value="setQuantity" />
       <StatusBadge :label="result.label" :tone="result.tone" aria-prefix="Resultado:" />
     </div>
     <p v-if="shortText" class="tr-notice is-warning"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ shortText }}</p>
@@ -66,7 +74,7 @@ const availableTitle = computed(() => `Disponible en ${props.sourceName}`)
       </div>
       <div v-if="showAvailable" role="cell" class="rc-cell rc-num"><span data-testid="line-available" class="rc-fig hf-figure" :title="availableTitle">{{ availableText }}</span></div>
       <div role="cell" class="rc-cell rc-center">
-        <ReceiptQuantityStepper :model-value="row.quantity" :name="name" :min="1" :pending="null" quantity-label="Envías" :disabled="disabled" :invalid="messages.length > 0" @update:model-value="setQuantity" />
+        <ReceiptQuantityStepper :model-value="row.quantity" :name="name" :min="1" :pending="null" :unit="unit" quantity-label="Envías" :disabled="disabled" :invalid="messages.length > 0" @update:model-value="setQuantity" />
       </div>
       <div role="cell" class="rc-cell">
         <StatusBadge :label="result.label" :tone="result.tone" aria-prefix="Resultado:" />

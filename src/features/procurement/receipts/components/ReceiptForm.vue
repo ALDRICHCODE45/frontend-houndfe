@@ -17,7 +17,8 @@ import {
   arrivingBuffer, arrivingOf, offersOrderLine, checklistSummary, costChangeOf, costMoves, effectivePolicy, isComplete, isNotArriving, lineStatus, onScreenIssues,
   scanMatch, stepQuantity, withQuantity, withStarterLot, type ChecklistBlocker,
 } from '../utils/receipt-checklist'
-import { createReceiptBuffer, integerQuantity, orderLineOf, RECEIPT_FORM_ID, outsideLine, receiptErrors, serializeReceipt, type OverReceiptSettings, type ReceiptLineBuffer } from '../utils/receipt-form'
+import type { BulkScale } from '@/features/POS/products/utils/bulk'
+import { createReceiptBuffer, lineAmountText, lineDecimalText, lineInputText, lineQuantity, orderLineOf, RECEIPT_FORM_ID, outsideLine, receiptErrors, serializeReceipt, type BulkLookup, type OverReceiptSettings, type ReceiptLineBuffer } from '../utils/receipt-form'
 import { costPolicyHelp, costPolicyItems, costPolicyLabels } from '../utils/receipt-presentation'
 import ReceiptChecklistSummary from './ReceiptChecklistSummary.vue'
 import ReceiptLineEditor from './ReceiptLineEditor.vue'
@@ -32,6 +33,8 @@ const props = defineProps<{
   context: OrderProductReadContext & { canReadSupplier: boolean }
   settings: (OverReceiptSettings & { defaultCostPolicy?: CostPolicy }) | null
   disabled?: boolean
+  // Handoff 73 §10.1: the products of the order sold in bulk (received in kg), read before the form opens.
+  bulkProducts?: Readonly<Record<string, BulkScale | null>>
 }>()
 const emit = defineEmits<{ submit: [input: CreateReceiptInput]; dirty: [value: boolean] }>()
 defineSlots<{ actions?: (props: { mobile: boolean }) => unknown }>()
@@ -39,7 +42,8 @@ const mobile = useBreakpoints(breakpointsTailwind).smaller('md')
 const formRef = useTemplateRef<HTMLFormElement>('form')
 
 // The parent keys this component on each new receipt; query refreshes never reset what is typed.
-const initial = createReceiptBuffer(props.order)
+const bulkOf: BulkLookup = productId => props.bulkProducts?.[productId] ?? null
+const initial = createReceiptBuffer(props.order, null, bulkOf)
 const buffer = reactive({ ...initial, lines: initial.lines.map(withStarterLot) })
 const baseline = JSON.stringify(buffer)
 watch(buffer, () => emit('dirty', JSON.stringify(buffer) !== baseline), { flush: 'sync' })
@@ -94,13 +98,13 @@ async function openPicker() {
 // Order lines not in the receipt (removed, or nothing pending, as on a RECEIVED order) can be added back to
 // receive more on them, under the branch over-receipt policy (owner 2026-12-09).
 const orderLineItems = computed(() => (props.order?.lines ?? [])
-  .filter(line => !buffer.lines.some(item => item.orderLineId === line.lineId) && orderLineOf(props.order!, line.lineId) !== null && offersOrderLine(line))
+  .filter(line => !buffer.lines.some(item => item.orderLineId === line.lineId) && orderLineOf(props.order!, line.lineId, bulkOf) !== null && offersOrderLine(line))
   .map(line => {
     const display = props.order!.lineDisplaySnapshots.find(item => item.lineId === line.lineId)
     return { label: [display?.productName || 'Sin nombre', display?.variantName].filter(Boolean).join(' · '), value: line.lineId }
   }))
 function orderLine(lineId: string): ReceiptLineBuffer | null {
-  const line = props.order ? orderLineOf(props.order, lineId) : null
+  const line = props.order ? orderLineOf(props.order, lineId, bulkOf) : null
   return line ? withStarterLot({ ...line, quantity: line.quantity || '0' }) : null
 }
 function addOrderLine(value: string | string[] | null) {
@@ -170,13 +174,13 @@ function pickFilter(value: string) { if (value === 'all' || value === 'review' |
 // «Todo llegó completo» / «Empezar en cero» act on the lines of the order.
 const orderLines = computed(() => buffer.lines.filter(line => line.orderLineId !== null))
 const pendingLines = computed(() => orderLines.value.filter(line => (line.pendingQuantity ?? 0) > 0))
-const differing = computed(() => orderLines.value.filter(line => arrivingOf(line) !== (line.pendingQuantity ?? 0) || (!isNotArriving(line) && integerQuantity(line.quantity) === null)).length)
+const differing = computed(() => orderLines.value.filter(line => arrivingOf(line) !== (line.pendingQuantity ?? 0) || (!isNotArriving(line) && lineQuantity(line) === null)).length)
 const allZero = computed(() => orderLines.value.every(isNotArriving))
 function setAll(quantity: (line: ReceiptLineBuffer) => string) {
   if (props.disabled) return
   buffer.lines = buffer.lines.map(line => line.orderLineId === null ? line : withQuantity(line, quantity(line)))
 }
-const allIn = () => setAll(line => String(line.pendingQuantity ?? 0))
+const allIn = () => setAll(line => lineInputText(line, line.pendingQuantity ?? 0))
 const allOut = () => setAll(() => '0')
 
 // Scan or type, Enter adds one: a product name on the receipt first, then the catalog (a barcode or SKU search).
@@ -186,6 +190,12 @@ let scanRequest: AbortController | null = null
 onBeforeUnmount(() => scanRequest?.abort())
 function bump(index: number) {
   const line = buffer.lines[index]!
+  // §10.1: a bulk product is weighed, not counted; a scan points at its kg field instead of adding 1 kg.
+  if (line.bulk) {
+    scanStatus.value = `${[line.name || 'El producto', line.variantName].filter(Boolean).join(' · ')} se recibe en ${line.bulk.unit}: escribe cuánto llegó${line.pendingQuantity !== null ? ` (pendiente ${lineAmountText(line, line.pendingQuantity)})` : ''}.`
+    scanText.value = ''
+    return
+  }
   const next = withQuantity(line, stepQuantity(line, 1))
   buffer.lines[index] = next
   const name = [line.name || 'el producto', line.variantName].filter(Boolean).join(' · ')
@@ -217,10 +227,18 @@ async function scan() {
 
 // An estimate while typing (quantity × cost per tax basis) of what arrives; the receipt keeps the server's totals.
 const totals = computed(() => sumByBasis(submission.value.buffer.lines.map(line => {
-  const amount = integerQuantity(line.quantity) !== null ? lineSubtotalOf(line.quantity, line.amount) : null
+  const quantity = lineDecimalText(line)
+  const amount = quantity !== null ? lineSubtotalOf(quantity, line.amount) : null
   return amount && line.taxBasis ? { amount, taxBasis: line.taxBasis } : null
 })))
-const unitsText = computed(() => `${summary.value.units} ${summary.value.units === 1 ? 'pieza' : 'piezas'}`)
+// Pieces are never added to kg (handoff 73 §12.15): the bulk lines that arrive are counted apart.
+const unitsText = computed(() => {
+  const pieces = `${summary.value.units} ${summary.value.units === 1 ? 'pieza' : 'piezas'}`
+  const bulk = summary.value.bulk ?? 0
+  if (!bulk) return pieces
+  const granel = `${bulk} ${bulk === 1 ? 'producto' : 'productos'} a granel`
+  return summary.value.units ? `${pieces} · ${granel}` : granel
+})
 const issueCount = computed(() => attempted.value ? issues.value.length : 0)
 // At most three distinct messages; the rest are on their fields and in the summary links.
 const issueTexts = computed(() => [...new Set(issues.value.map(issue => issue.message))].slice(0, 3))
