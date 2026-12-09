@@ -158,7 +158,12 @@ function onOpenChange(value: boolean) {
             </div>
             <div><dt>Disponible</dt><dd class="hf-figure">{{ target.quantity.toLocaleString('es-MX') }}</dd></div>
           </template>
-          <div v-else><dt>Stock actual</dt><dd class="hf-figure">{{ target.quantity.toLocaleString('es-MX') }}</dd></div>
+          <div v-else>
+            <dt>Stock actual</dt>
+            <dd class="hf-figure">
+              {{ target.bulk?.quantityDisplay ? `${target.bulk.quantityDisplay} ${target.bulk.displayUnit}` : target.quantity.toLocaleString('es-MX') }}
+            </dd>
+          </div>
           <div v-if="resulting !== null && !quantityIssue" data-testid="adjustment-result">
             <dt>Quedará en</dt><dd class="hf-figure">{{ resulting.toLocaleString('es-MX') }}</dd>
           </div>
@@ -191,6 +196,11 @@ function onOpenChange(value: boolean) {
             <span data-testid="count-delta" class="hf-figure">{{ deltaText }}</span>
           </template>
         </UFormField>
+        <!-- Handoff 73 §7: a bulk product is adjusted in base unit (grams / millilitres). -->
+        <p v-if="target.bulk" data-testid="adjustment-bulk-note" class="inventory-note">
+          Escribe la cantidad en {{ target.bulk.baseUnit === 'ml' ? 'mililitros' : 'gramos' }}: 400 = 0.400
+          {{ target.bulk.displayUnit }}.
+        </p>
         <p v-if="counted && reservedUnits > 0" data-testid="count-reserved-note" class="inventory-note">
           Cuenta todo lo que hay en el almacén, incluidas las {{ unitsText(reservedUnits) }}.
         </p>

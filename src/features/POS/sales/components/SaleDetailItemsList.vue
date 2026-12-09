@@ -10,6 +10,7 @@ import SaleLineZeroPriceNote from './SaleLineZeroPriceNote.vue'
 import { zeroPriceApprovalNote } from '../utils/zeroPrice.utils'
 import { lineStockNote } from '../utils/saleStock.utils'
 import SaleLineStockNote from './SaleLineStockNote.vue'
+import { isWeightLine, lineFormula, lineGrossCents, lineQuantityText, lineUnitCount, requestedAmountText } from '../utils/bulkLine.utils'
 
 const props = defineProps<{
   items: SaleDetailItem[]
@@ -49,10 +50,15 @@ const itemsView = computed(() =>
     }
   }),
 )
+/** Handoff 73 §9.2: a weight line's unit price is per kg / l. */
+function unitPriceText(item: SaleDetailItem): string {
+  return isWeightLine(item) ? `${formatCentsMXN(item.unitPriceCents)}/${item.displayUnit}` : formatCentsMXN(item.unitPriceCents)
+}
 // VENTAS-27: «productos · unidades», the words of the sale screen (never «artículos»).
 const countText = computed(() => {
   const lines = props.items.length
-  const units = props.items.reduce((sum, item) => sum + item.quantity, 0)
+  // Handoff 73 §9.5: a weight line counts as 1 piece (grams are never summed with units).
+  const units = props.items.reduce((sum, item) => sum + lineUnitCount(item), 0)
   return `${lines} ${lines === 1 ? 'producto' : 'productos'} · ${units} ${units === 1 ? 'unidad' : 'unidades'}`
 })
 </script>
@@ -78,7 +84,9 @@ const countText = computed(() => {
         <SaleLineStockNote v-if="item.stockNote" :note="item.stockNote" :data-testid="`item-stock-${index}`" />
         <div class="flex items-baseline justify-between gap-3 text-sm">
           <span class="text-(--hf-muted) tabular-nums">
-            {{ item.quantity }} × {{ formatCentsMXN(item.unitPriceCents) }}
+            {{ lineFormula(item) }}
+            <span v-if="item.presentation"> · {{ item.presentation.name }}</span>
+            <span v-if="requestedAmountText(item)"> · {{ requestedAmountText(item) }}</span>
             <span v-if="item.discountAmountCents">
               · -{{ formatCentsMXN(item.discountAmountCents) }}</span
             >
@@ -180,10 +188,12 @@ const countText = computed(() => {
             :data-testid="`item-quantity-${index}`"
             class="py-2 pl-4 text-right text-(--hf-muted) tabular-nums"
           >
-            × {{ item.quantity }}
+            × {{ lineQuantityText(item) }}
+            <span v-if="item.presentation" class="block text-xs">{{ item.presentation.name }}</span>
+            <span v-if="requestedAmountText(item)" class="block text-xs">{{ requestedAmountText(item) }}</span>
           </td>
           <td class="py-2 pl-4 text-right tabular-nums">
-            {{ formatCentsMXN(item.unitPriceCents) }}
+            {{ unitPriceText(item) }}
           </td>
           <td :data-testid="`item-discount-${index}`" class="py-2 pl-4 text-right tabular-nums">
             <span v-if="item.discountAmountCents" class="text-(--hf-muted)">
@@ -203,7 +213,7 @@ const countText = computed(() => {
               :data-testid="`item-line-original-${index}`"
               class="text-right text-xs text-(--hf-muted) line-through tabular-nums"
             >
-              {{ formatCentsMXN((item.prePriceCentsBeforeDiscount ?? 0) * item.quantity) }}
+              {{ formatCentsMXN(lineGrossCents(item.prePriceCentsBeforeDiscount ?? 0, item)) }}
             </p>
           </td>
         </tr>

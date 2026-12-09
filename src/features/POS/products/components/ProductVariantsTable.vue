@@ -36,6 +36,8 @@ export interface ProductVariantRow {
   sku: string
   barcode: string
   quantity: number | undefined
+  /** Handoff 73 §5: «3.000 kg» for a variant of a bulk product (never the gram integer). */
+  quantityDisplay?: string
   /** Units held for restock backorders (saved rows): shown only when above 0. */
   reservedForBackorders?: number
   /** Handoff 70 §6: physical units and every reserved unit (backorders + deferred sales). */
@@ -203,6 +205,7 @@ function actionsFor(): RowAction[] {
             <ReadOnlyStock
               v-if="!pending"
               :value="row.quantity ?? 0"
+              :display="row.quantityDisplay"
               :stock="row"
               :label="`Existencias de ${row.label}`"
               compact

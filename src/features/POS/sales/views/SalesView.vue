@@ -33,6 +33,15 @@ import {
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import ManagerApprovalDialog from '../components/approval/ManagerApprovalDialog.vue'
+import BulkQuantityDialog from '../components/bulk/BulkQuantityDialog.vue'
+import { bulkTargetOf, type BulkAddTarget } from '../components/bulk/bulkTarget'
+import {
+  bulkLineErrorMessage,
+  lineGrossCents,
+  lineUnitCount,
+  type BulkQuantityChoice,
+  type LineQuantityBody,
+} from '../utils/bulkLine.utils'
 import {
   ApprovalDialogError,
   approvalErrorMessage,
@@ -174,6 +183,7 @@ const {
   closeTab,
   switchTab,
   addItem,
+  addBulkItem,
   updateQty,
   clearItems,
   updateItemPrice,
@@ -642,29 +652,81 @@ async function handleAddProduct(
       toast.add({ title: 'Necesita autorización', description: ADD_UNITS_NEEDS_APPROVAL, color: 'warning' })
       return
     }
-    const err = error as AxiosError<DomainApiError>
-    // PRODUCTOS-08 (handoff 58): a new line for an archived product.
-    if (err.response?.status === 422 && err.response.data?.error === 'PRODUCT_ARCHIVED') {
-      toast.add({ title: 'Error', description: PRODUCT_ARCHIVED_MESSAGE, color: 'error' })
-    } else if (err.response?.status === 422) {
-      const message = err.response?.data?.message ?? 'Stock insuficiente'
-      toast.add({ title: 'Error', description: parseStockError(message), color: 'error' })
-    } else {
-      const message = normalizeApiError(err, 'No se pudo agregar el producto').message
-      toast.add({ title: 'Error', description: message, color: 'error' })
-    }
+    toast.add({ title: 'Error', description: addItemErrorMessage(error), color: 'error' })
   }
 }
 
-async function handleUpdateQty(itemId: string, quantity: number) {
+/** The add-item refusal in clear Spanish: bulk codes (handoff 73 §9.4), archived product, stock. */
+function addItemErrorMessage(error: unknown, displayUnit: BulkAddTarget['displayUnit'] | null = null): string {
+  const bulk = bulkLineErrorMessage(error, displayUnit)
+  if (bulk) return bulk
+  if (readApprovalRequired(error)) return ADD_UNITS_NEEDS_APPROVAL
+  {
+    const err = error as AxiosError<DomainApiError>
+    // PRODUCTOS-08 (handoff 58): a new line for an archived product.
+    if (err.response?.status === 422 && err.response.data?.error === 'PRODUCT_ARCHIVED') return PRODUCT_ARCHIVED_MESSAGE
+    if (err.response?.status === 422) return parseStockError(err.response?.data?.message ?? 'Stock insuficiente')
+    return normalizeApiError(err, 'No se pudo agregar el producto').message
+  }
+}
+
+// ── bulk-selling T2 (handoff 73 §9.1): Peso / Monto / Presentación ──────────
+const bulkAddTarget = shallowRef<BulkAddTarget | null>(null)
+const bulkAddOpen = ref(false)
+
+function handleAddBulkProduct(target: BulkAddTarget) {
+  if (target.imageUrl) setImage(getImageKey(target.productId, target.variantId), target.imageUrl)
+  bulkAddTarget.value = target
+  bulkAddOpen.value = true
+}
+
+/** The dialog's one request; a refusal comes back as its message and the dialog stays open. */
+async function submitBulkAdd(choice: BulkQuantityChoice): Promise<void> {
+  const target = bulkAddTarget.value
+  if (!target) return
+  try {
+    notifyStockWarnings(await addBulkItem(target.productId, target.variantId, choice))
+  } catch (error) {
+    throw new Error(addItemErrorMessage(error, target.displayUnit))
+  }
+}
+
+// Entry points that only know ids («Vender ahora», global search): the POS detail says whether the
+// product is bulk (cached per product); a failed lookup adds as before.
+const bulkDetailLookups = new Map<string, Promise<PosProductDetail | null>>()
+async function addProductResolvingBulk(productId: string, variantId: string | null) {
+  let pending = bulkDetailLookups.get(productId)
+  if (!pending) {
+    pending = Promise.resolve()
+      .then(() => saleApi.getProductDetail(productId))
+      .then((detail) => (detail && typeof detail === 'object' ? detail : null), () => null)
+    bulkDetailLookups.set(productId, pending)
+  }
+  const detail = await pending
+  const bulk = detail ? bulkTargetOf(detail, variantId) : null
+  if (bulk) handleAddBulkProduct(bulk)
+  else await handleAddProduct(productId, variantId)
+}
+
+/** A scanned presentation code adds one package of it. */
+async function handleAddPresentation(productId: string, variantId: string | null, presentationId: string) {
+  try {
+    notifyStockWarnings(await addBulkItem(productId, variantId, { mode: 'presentation', presentationId, packages: 1 }))
+  } catch (error) {
+    toast.add({ title: 'Error', description: addItemErrorMessage(error), color: 'error' })
+  }
+}
+
+async function handleUpdateQty(itemId: string, quantity: number | LineQuantityBody) {
   try {
     notifyStockWarnings(await updateQty(itemId, quantity))
   } catch (error) {
     // T4h2 (handoff 44 §4.1): the line has a manual price or discount over the threshold at the
     // new quantity. The manager step re-sends the same body once; the stepper keeps the server value.
+    // Handoff 73 §9.1: a bulk line re-sends its own `quantityKg` / `amountCents` body.
     const details = readApprovalRequired(error)
     if (details) {
-      qtyApproval.value = { itemId, details, body: { quantity } }
+      qtyApproval.value = { itemId, details, body: typeof quantity === 'number' ? { quantity } : quantity }
       qtyApprovalOpen.value = true
       return
     }
@@ -678,8 +740,12 @@ async function handleUpdateQty(itemId: string, quantity: number) {
       })
       return
     }
+    const item = activeDraft.value?.items.find((line) => line.id === itemId)
+    const bulkMessage = bulkLineErrorMessage(error, item?.displayUnit ?? null)
     const err = error as AxiosError<DomainApiError>
-    if (err.response?.status === 422) {
+    if (bulkMessage) {
+      toast.add({ title: 'No se pudo cambiar la cantidad', description: bulkMessage, color: 'error' })
+    } else if (err.response?.status === 422) {
       const message = err.response?.data?.message ?? 'Stock insuficiente'
       toast.add({ title: 'Error', description: parseStockError(message), color: 'error' })
     } else {
@@ -707,8 +773,10 @@ const qtyApprovalOpen = ref(false)
 async function sendQtyApproval(body: object): Promise<unknown> {
   const pending = qtyApproval.value
   if (!pending) throw new Error('No pending quantity approval')
-  const { quantity, ...approvalFields } = body as UpdateQtyPayload
-  const sale = await updateQty(pending.itemId, quantity, approvalFields)
+  // Handoff 73 §9.1: the quantity part may be `quantity`, `quantityKg` or `amountCents`.
+  const { reason, approval, ...quantityBody } = body as UpdateQtyPayload
+  const quantity = 'quantity' in quantityBody ? quantityBody.quantity : (quantityBody as LineQuantityBody)
+  const sale = await updateQty(pending.itemId, quantity, { reason, approval })
   notifyStockWarnings(sale)
   return sale
 }
@@ -1029,7 +1097,8 @@ provide(SALE_LINE_ZERO_PRICE_KEY, {
       itemId: item.id,
       kind: 'gift',
       productLabel: saleLineLabel(item),
-      amountCents: lineCents(item.prePriceCentsBeforeDiscount ?? item.unitPriceCents, item.quantity),
+      // Handoff 73 §2: a weight line's amount is per kg, rounded half up (never price × grams).
+      amountCents: lineGrossCents(item.prePriceCentsBeforeDiscount ?? item.unitPriceCents, item),
     }),
   removeGift: (saleId, itemId) => void handleRemoveGift(saleId, itemId),
 })
@@ -1926,7 +1995,7 @@ function saleSearchActions(): SearchContextAction[] {
   }
 
   if (hasItems && counterSale && idle) {
-    const units = draft.items.reduce((sum, item) => sum + item.quantity, 0)
+    const units = draft.items.reduce((sum, item) => sum + lineUnitCount(item), 0)
     actions.push(
       {
         id: 'global-discount',
@@ -2007,6 +2076,11 @@ async function handleAddSearchVariant(productId: string, variantId: string) {
   const product = searchVariantProduct.value
   const variant = product?.variants.find((v) => v.id === variantId)
   searchVariantOpen.value = false
+  const bulk = product ? bulkTargetOf(product, variantId) : null
+  if (bulk) {
+    handleAddBulkProduct(bulk)
+    return
+  }
   await handleAddProduct(productId, variantId, variant?.mainImage ?? product?.mainImage ?? null)
 }
 
@@ -2020,7 +2094,7 @@ async function handleAssignCustomerFromSearch(customerId: string) {
 
 const searchSaleHandlers: SearchSaleHandlers = {
   requires: [['update', 'Sale']],
-  addProduct: (productId, variantId) => handleAddProduct(productId, variantId),
+  addProduct: (productId, variantId) => addProductResolvingBulk(productId, variantId),
   pickVariant: openVariantPickerFromSearch,
   assignCustomer: handleAssignCustomerFromSearch,
 }
@@ -2042,7 +2116,7 @@ async function consumeSaleIntent() {
       const active = activeDraft.value
       if (!created || !active || active.id === draft.id) return
     }
-    await handleAddProduct(intent.productId, intent.variantId)
+    await addProductResolvingBulk(intent.productId, intent.variantId)
   } finally {
     consumingSaleIntent = false
   }
@@ -2211,6 +2285,8 @@ useGlobalSearchContext({
               class="sales-entry-product-search sales-pos-catalog"
               :portal-class="ENTRY_PORTAL_CLASS"
               @add-product="handleAddProduct"
+              @add-bulk-product="handleAddBulkProduct"
+              @add-presentation="handleAddPresentation"
             />
             <!-- T3: «Pasar a pedido» — the catalog area becomes the order workspace.
                  Phone: the summary follows it in the same scroll (07 «página completa»). -->
@@ -2566,6 +2642,15 @@ useGlobalSearchContext({
     />
 
     <!-- D9 (handoff 52 §2): charging a $0.00 total needs a manager. -->
+    <!-- bulk-selling T2: how much of a bulk product (Peso / Monto / Presentación). -->
+    <BulkQuantityDialog
+      v-if="bulkAddOpen"
+      v-model:open="bulkAddOpen"
+      :target="bulkAddTarget"
+      :portal-class="ENTRY_PORTAL_CLASS"
+      :on-submit="submitBulkAdd"
+    />
+
     <ManagerApprovalDialog
       v-if="zeroTotalApproval"
       :open="zeroTotalApprovalOpen"

@@ -1,0 +1,58 @@
+/**
+ * bulk-selling T1 (handoff 73 §3.2): every movement carries `quantityScale`; the kardex is the one
+ * place that divides: `delta ÷ quantityScale` with 3 decimals when the scale is 1000. A
+ * UNIT_CONVERSION reads «Cambio de unidad» and its new balance, not its delta.
+ */
+import { describe, expect, it } from 'vitest'
+import { buildKardexRows, kardexFigure, kardexSigned } from '../kardex'
+import type { StockMovement } from '../../interfaces/inventory.types'
+
+function movement(over: Partial<StockMovement>): StockMovement {
+  return {
+    id: 'm1',
+    type: 'SALE',
+    bucket: 'PRODUCT_UNTRACKED',
+    productId: 'p1',
+    variantId: null,
+    lotId: null,
+    labels: { product: 'Croqueta', variant: null, lot: null },
+    delta: -400,
+    balanceAfter: 11600,
+    productBalanceAfter: 11600,
+    reason: null,
+    note: null,
+    removalCause: null,
+    group: null,
+    actor: { displayName: 'Ana' },
+    createdAt: '2026-12-09T10:00:00.000Z',
+    ...over,
+  }
+}
+
+describe('kardex figures by scale', () => {
+  it('a movement at scale 1000 reads kg with 3 decimals', () => {
+    expect(kardexSigned(-400, 1000)).toBe('−0.400')
+    expect(kardexFigure(11600, 1000)).toBe('11.600')
+  })
+
+  it('a movement at scale 1 (or an older one without the field) reads its integer as before', () => {
+    expect(kardexSigned(-2, 1)).toBe('−2')
+    expect(kardexSigned(3, undefined)).toBe('+3')
+    expect(kardexFigure(1200, undefined)).toBe('1,200')
+  })
+
+  it('rows keep the scale of their own movement', () => {
+    const rows = buildKardexRows([movement({ quantityScale: 1000 }), movement({ id: 'm2', delta: -2, quantityScale: 1 })], new Set())
+    expect(rows.map((row) => row.scale)).toEqual([1000, 1])
+  })
+
+  it('UNIT_CONVERSION reads «Cambio de unidad» and is flagged so the delta is not shown', () => {
+    const [row] = buildKardexRows(
+      [movement({ type: 'UNIT_CONVERSION', delta: 6993, balanceAfter: 7000, quantityScale: 1000, group: { type: 'PRODUCT', id: 'p1' } })],
+      new Set(),
+    )
+    expect(row!.typeLabel).toBe('Cambio de unidad')
+    expect(row!.unitConversion).toBe(true)
+    expect(kardexFigure(row!.balanceAfter!, row!.scale)).toBe('7.000')
+  })
+})

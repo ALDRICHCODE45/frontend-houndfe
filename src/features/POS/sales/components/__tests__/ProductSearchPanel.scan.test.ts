@@ -396,3 +396,74 @@ describe('ProductSearchPanel — barcode scan adds to the sale (pos-barcode-scan
     expect(searchRemote).not.toHaveBeenCalled()
   })
 })
+
+describe('ProductSearchPanel — bulk products ask how much (bulk-selling T2, handoff 73 §9.1)', () => {
+  beforeEach(() => {
+    searchRemote.mockReset()
+    getProductDetail.mockReset()
+    mockQuery.value = ''
+    mockItems.value = []
+    wrappers = []
+  })
+
+  afterEach(() => {
+    for (const w of wrappers) w.unmount()
+  })
+
+  const bulkCard = (id: string) =>
+    item(id, {
+      name: 'Croqueta granel',
+      unit: 'KILOGRAMO',
+      soldInBulk: true,
+      displayUnit: 'kg',
+      price: { priceCents: 8000, priceDecimal: 80, priceListName: 'PUBLICO' },
+    })
+
+  it('tapping a bulk card emits add-bulk-product (never add-product, which would be 1 g)', async () => {
+    mockItems.value = [bulkCard('g1')]
+    const wrapper = mountPanel()
+    await wrapper.get('[data-testid="add-g1"]').trigger('click')
+    expect(wrapper.emitted('add-product')).toBeUndefined()
+    expect(wrapper.emitted('add-bulk-product')).toEqual([
+      [
+        {
+          productId: 'g1',
+          variantId: null,
+          productName: 'Croqueta granel',
+          variantName: null,
+          displayUnit: 'kg',
+          priceCents: 8000,
+          imageUrl: null,
+        },
+      ],
+    ])
+  })
+
+  it('tapping a normal card still emits add-product', async () => {
+    mockItems.value = [item('n1')]
+    const wrapper = mountPanel()
+    await wrapper.get('[data-testid="add-n1"]').trigger('click')
+    expect(wrapper.emitted('add-product')).toEqual([['n1', null, null]])
+    expect(wrapper.emitted('add-bulk-product')).toBeUndefined()
+  })
+
+  it('scanning a bulk product off the visible cards looks it up once and asks how much', async () => {
+    searchRemote.mockResolvedValue(productExact({ productId: 'g2' }))
+    getProductDetail.mockResolvedValue({ ...bulkCard('g2'), description: null, enabledForPos: true, stock: null, variants: [] })
+    const wrapper = mountPanel()
+    await scan(wrapper, '7501')
+    await flushPromises()
+    expect(getProductDetail).toHaveBeenCalledWith('g2')
+    expect(wrapper.emitted('add-product')).toBeUndefined()
+    expect(wrapper.emitted('add-bulk-product')?.[0]?.[0]).toMatchObject({ productId: 'g2', displayUnit: 'kg' })
+  })
+
+  it('a scanned presentation code adds that presentation', async () => {
+    searchRemote.mockResolvedValue(productExact({ productId: 'g3', presentationId: 'pr-9' }))
+    const wrapper = mountPanel()
+    await scan(wrapper, '7509')
+    await flushPromises()
+    expect(wrapper.emitted('add-presentation')).toEqual([['g3', null, 'pr-9']])
+    expect(wrapper.emitted('add-product')).toBeUndefined()
+  })
+})

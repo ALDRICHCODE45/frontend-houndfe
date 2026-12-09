@@ -48,6 +48,12 @@ const displayReserved = computed(() => {
   return hasReservedStock(reserved) ? reserved : null
 })
 
+// Handoff 73 §5, §11: a bulk product reads «12.400 kg» and «$80.00 / kg» (never grams).
+const bulkUnit = computed(() => (detail.value?.soldInBulk ? (detail.value.displayUnit ?? null) : null))
+const bulkStockText = computed(() =>
+  bulkUnit.value && displayStock.value?.quantityDisplay ? `${displayStock.value.quantityDisplay} ${bulkUnit.value}` : null,
+)
+
 // S12: the v0 detail composition is the Venta opt-in (exact token only).
 const isSalesEntry = computed(
   () => hasSalesEntryToken(props.portalClass),
@@ -70,7 +76,7 @@ const dataRows = computed(() => [
     value: displayStock.value
       ? displayReserved.value != null
         ? reservedStockText(displayStock.value.quantity, displayReserved.value)
-        : `${displayStock.value.quantity} unidades`
+        : bulkStockText.value ?? `${displayStock.value.quantity} unidades`
       : 'No registrado',
     low: displayStock.value
       ? isLowStock(displayStock.value.quantity, displayStock.value.minQuantity)
@@ -92,12 +98,13 @@ const modalUi = computed(() => {
 })
 
 function formatPrice(priceDecimal: number): string {
-  return new Intl.NumberFormat('es-MX', {
+  const price = new Intl.NumberFormat('es-MX', {
     style: 'currency',
     currency: 'MXN',
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(priceDecimal)
+  return bulkUnit.value ? `${price} / ${bulkUnit.value}` : price
 }
 
 function isLowStock(qty: number, min: number): boolean {
@@ -281,7 +288,7 @@ watch(
           <div class="rounded-lg border border-default p-3 space-y-1">
             <p class="text-xs text-muted font-medium">Existencias</p>
             <p v-if="displayStock" class="text-lg font-semibold tabular-nums" :class="isLowStock(displayStock.quantity, displayStock.minQuantity) ? 'text-warning' : 'text-highlighted'">
-              {{ displayStock.quantity }}
+              {{ bulkStockText ?? displayStock.quantity }}
             </p>
             <p v-else class="text-sm text-muted">N/A</p>
             <p v-if="displayStock && displayReserved != null" class="text-[11px]" data-testid="detail-reserved-stock">

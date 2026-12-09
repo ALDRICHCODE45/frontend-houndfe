@@ -20,7 +20,10 @@ import type {
  */
 
 export type PosCodeMatch =
-  | { kind: 'add'; productId: string; variantId: string | null }
+  /** `soldInBulk` only when GET /search reports it (not documented yet; handoff 73 contract gap). */
+  | { kind: 'add'; productId: string; variantId: string | null; soldInBulk?: boolean }
+  /** bulk-selling T2: the code of a presentation of a bulk product (when GET /search reports it). */
+  | { kind: 'add-presentation'; productId: string; variantId: string | null; presentationId: string }
   | { kind: 'pick-variant'; productId: string }
   | { kind: 'not-addable'; title: string; outOfStock: boolean }
   | { kind: 'not-found' }
@@ -37,8 +40,17 @@ export function resolvePosCode(response: RemoteSearchResponse | null): PosCodeMa
   const meta = exact.item.meta as Partial<RemoteProductMeta>
   const productId = str(meta.productId) ?? exact.item.id
   const variantId = str(meta.variantId)
+  // Handoff 73 §4.1: a presentation's barcode adds that presentation. GET /search does not document
+  // presentation hits yet (contract gap); a `presentationId` in the meta is honoured when present.
+  const presentationId = str((meta as { presentationId?: unknown }).presentationId)
+  if (presentationId) return { kind: 'add-presentation', productId, variantId, presentationId }
   if (meta.hasVariants === true && !variantId) return { kind: 'pick-variant', productId }
-  if (meta.addable === true) return { kind: 'add', productId, variantId }
+  if (meta.addable === true) {
+    const soldInBulk = (meta as { soldInBulk?: unknown }).soldInBulk
+    return typeof soldInBulk === 'boolean'
+      ? { kind: 'add', productId, variantId, soldInBulk }
+      : { kind: 'add', productId, variantId }
+  }
   return {
     kind: 'not-addable',
     title: exact.item.title,
@@ -73,7 +85,7 @@ export function usePosCodeScan(query: Ref<string>, options: PosCodeScanOptions) 
   function settle(segment: string, code: string, match: PosCodeMatch) {
     pendingText = pendingText.startsWith(segment) ? pendingText.slice(segment.length) : ''
     if (disposed) return
-    if (match.kind === 'add' && query.value.startsWith(segment)) {
+    if ((match.kind === 'add' || match.kind === 'add-presentation') && query.value.startsWith(segment)) {
       query.value = query.value.slice(segment.length)
     }
     options.onMatch(match, code)

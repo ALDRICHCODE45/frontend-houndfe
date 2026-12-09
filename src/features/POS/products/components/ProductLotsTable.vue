@@ -22,6 +22,8 @@ export interface ProductLotRow {
   lotNumber: string
   expirationDate: string | null | undefined
   quantity: number
+  /** Handoff 73 §5: «7.000 kg» for a lot of a bulk product (never the gram integer). */
+  quantityDisplay?: string
 }
 
 const props = defineProps<{
@@ -114,7 +116,7 @@ function onAction(key: string, lot: ProductLotRow) {
         <span class="product-lots-muted">{{ expiryText(row.original.expirationDate) }}</span>
       </template>
       <template #quantity-cell="{ row }">
-        <span class="hf-figure">{{ row.original.quantity }}</span>
+        <span class="hf-figure">{{ row.original.quantityDisplay ?? row.original.quantity }}</span>
       </template>
       <template #actions-header><span class="sr-only">Acciones</span></template>
       <template #actions-cell="{ row }">
@@ -131,7 +133,7 @@ function onAction(key: string, lot: ProductLotRow) {
             <span class="hf-row-secondary">Caduca: {{ expiryText(row.expirationDate) }}</span>
           </div>
           <span class="product-lot-card__stock">
-            <span class="hf-figure">{{ row.quantity }}</span>
+            <span class="hf-figure">{{ row.quantityDisplay ?? row.quantity }}</span>
             <span class="product-lots-muted">existencias</span>
           </span>
           <RowActionsMenu

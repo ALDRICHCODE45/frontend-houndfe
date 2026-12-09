@@ -11,11 +11,16 @@ import { useProductSearch } from '../composables/useProductSearch'
 import { usePosCodeScan, type PosCodeMatch } from '../composables/usePosCodeScan'
 import { saleApi } from '../api/sale.api'
 import type { PosCatalogItem } from '../interfaces/sale.types'
+import { bulkTargetOf, type BulkAddTarget } from './bulk/bulkTarget'
 
 // ── Emits ─────────────────────────────────────────────────────────────────────
 
 const emit = defineEmits<{
   'add-product': [productId: string, variantId: string | null, imageUrl: string | null]
+  /** bulk-selling T2 (handoff 73 §9.1): a bulk product asks how much (Peso / Monto / Presentación). */
+  'add-bulk-product': [target: BulkAddTarget]
+  /** bulk-selling T2: a scanned presentation code adds one package of that presentation. */
+  'add-presentation': [productId: string, variantId: string | null, presentationId: string]
 }>()
 
 /**
@@ -119,10 +124,45 @@ function handleItemSelect(item: PosCatalogItem) {
   if (item.hasVariants) {
     selectedItem.value = item
     variantModalOpen.value = true
-  } else {
-    emit('add-product', item.id, null, item.mainImage)
-    restoreSearchFocus()
+    return
   }
+  // bulk-selling T2: a bulk product never adds «1» (that would be 1 gram): it asks how much.
+  const bulk = bulkTargetOf(item)
+  if (bulk) emit('add-bulk-product', bulk)
+  else emit('add-product', item.id, null, item.mainImage)
+  restoreSearchFocus()
+}
+
+// bulk-selling T2: a scanned product off the visible cards is looked up once (POS detail) to know if
+// it is bulk; the answer is cached per product. A failed lookup adds as before.
+const bulkLookups = new Map<string, Promise<PosCatalogItem | null>>()
+function catalogItemFor(productId: string): Promise<PosCatalogItem | null> {
+  const card = items.value.find((i) => i.id === productId)
+  if (card) return Promise.resolve(card)
+  let pending = bulkLookups.get(productId)
+  if (!pending) {
+    pending = Promise.resolve()
+      .then(() => saleApi.getProductDetail(productId))
+      .then(
+      (detail) => (detail && typeof detail === 'object' ? (detail as PosCatalogItem) : null),
+      () => null,
+    )
+    bulkLookups.set(productId, pending)
+  }
+  return pending
+}
+
+// Scanned adds are emitted in scan order, even when one waits for its product lookup.
+let scanAdds: Promise<void> = Promise.resolve()
+function emitScannedAdd(productId: string, variantId: string | null, soldInBulk?: boolean) {
+  scanAdds = scanAdds.then(async () => {
+    // A search answer that says «not bulk» needs no lookup.
+    const product = soldInBulk === false ? null : await catalogItemFor(productId)
+    const bulk = product ? bulkTargetOf(product, variantId) : null
+    if (bulk) emit('add-bulk-product', bulk)
+    else emit('add-product', productId, variantId, imageOf(productId, variantId))
+    keepSearchFocus()
+  })
 }
 
 // ── Scanner Enter (pos-barcode-scan T1, S1–S4) ───────────────────────────────
@@ -174,7 +214,11 @@ function handleScanMatch(match: PosCodeMatch, code: string) {
   switch (match.kind) {
     case 'add':
       setScanNotice(null)
-      emit('add-product', match.productId, match.variantId, imageOf(match.productId, match.variantId))
+      emitScannedAdd(match.productId, match.variantId, match.soldInBulk)
+      break
+    case 'add-presentation':
+      setScanNotice(null)
+      emit('add-presentation', match.productId, match.variantId, match.presentationId)
       keepSearchFocus()
       break
     case 'pick-variant':
@@ -218,7 +262,9 @@ function handleSearchEnter(event: KeyboardEvent) {
 function handleAddVariant(productId: string, variantId: string) {
   const variant = selectedItem.value?.variants.find((v) => v.id === variantId)
   const imageUrl = variant?.mainImage ?? selectedItem.value?.mainImage ?? null
-  emit('add-product', productId, variantId, imageUrl)
+  const bulk = selectedItem.value ? bulkTargetOf(selectedItem.value, variantId) : null
+  if (bulk) emit('add-bulk-product', bulk)
+  else emit('add-product', productId, variantId, imageUrl)
   variantModalOpen.value = false
   selectedItem.value = null
   restoreSearchFocus()

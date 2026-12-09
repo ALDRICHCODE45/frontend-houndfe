@@ -16,6 +16,8 @@ import StockReadingLabel from './StockReadingLabel.vue'
 const props = defineProps<{
   /** The available figure (`quantity`). */
   value: number
+  /** Handoff 73 §5: the ready text of a bulk figure («12.400 kg»); shown instead of the gram integer. */
+  display?: string
   /** Names the figure for assistive tech, e.g. `Existencias de Chico · Azul`. */
   label?: string
   /** Right-aligns the figure and its hint, for a table cell. */
@@ -34,7 +36,7 @@ const reading = computed(() => readStock(props.value, props.stock ?? { reservedF
 <template>
   <div :class="compact ? 'ml-auto flex flex-col items-end text-right' : 'flex flex-col'" :aria-label="label">
     <StockReadingLabel v-if="reading" class="text-sm text-highlighted" :reading="reading" />
-    <span v-else class="hf-figure text-sm font-semibold text-highlighted">{{ value }}</span>
+    <span v-else class="hf-figure text-sm font-semibold text-highlighted">{{ display ?? value }}</span>
     <span v-if="!hideHint" class="text-xs text-muted">{{ STOCK_ADJUST_HINT }}</span>
   </div>
 </template>

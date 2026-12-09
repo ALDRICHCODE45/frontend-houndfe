@@ -10,6 +10,7 @@ const TYPE_LABELS: Record<MovementType, string> = {
   REMOVAL: 'Baja',
   SALE_RESERVE: 'Apartado por venta',
   SALE_RELEASE: 'Liberación de apartado',
+  UNIT_CONVERSION: 'Cambio de unidad',
 }
 const REMOVAL_LABELS: Record<RemovalCause, string> = {
   PRODUCT_DELETED: 'Producto eliminado',
@@ -18,7 +19,20 @@ const REMOVAL_LABELS: Record<RemovalCause, string> = {
 }
 const reasonLabel = (reason: AdjustmentReason) => ADJUSTMENT_REASONS.find(item => item.value === reason)?.label ?? ''
 
-export const movementTypeLabel = (type: MovementType) => TYPE_LABELS[type]
+export const movementTypeLabel = (type: MovementType) => TYPE_LABELS[type] ?? type
+
+/**
+ * Handoff 73 §3.2 — the only client-side division of a bulk quantity in the app: a kardex figure is
+ * `value ÷ quantityScale` with 3 decimals when the movement was written at scale 1000. Scale 1 (or
+ * an older movement without the field) reads its integer as before.
+ */
+export function kardexFigure(value: number, scale: number | undefined): string {
+  if (!scale || scale <= 1) return value.toLocaleString('es-MX')
+  return (value / scale).toLocaleString('es-MX', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
+}
+export function kardexSigned(value: number, scale: number | undefined): string {
+  return `${value > 0 ? '+' : value < 0 ? '−' : ''}${kardexFigure(Math.abs(value), scale)}`
+}
 // `untracked` names the product-level bucket: «Sin lote» next to lots, «Existencias» for a plain product.
 export function movementLocation(movement: StockMovement, untracked = 'Sin lote') {
   if (movement.bucket === 'LOT') return movement.labels.lot ? `Lote ${movement.labels.lot}` : 'Lote'
@@ -50,6 +64,10 @@ export interface KardexRow {
   saleId: string | null
   /** Its full folio, the link text; null when the server has none. */
   saleFolio: string | null
+  /** Handoff 73 §3.2: the movement's own scale (1 or 1000). */
+  scale: number
+  /** UNIT_CONVERSION: show the new balance, not the delta (it is not a physical in or out). */
+  unitConversion: boolean
 }
 
 function rowOf(movement: StockMovement, kind: KardexRow['kind'], key: string, untracked?: string): KardexRow {
@@ -61,6 +79,8 @@ function rowOf(movement: StockMovement, kind: KardexRow['kind'], key: string, un
     // Handoff 50 §10: the server says which sale (and folio) a movement belongs to; split rows sit under the operation.
     saleId: kind === 'child' ? null : movement.saleId ?? null,
     saleFolio: kind === 'child' ? null : movement.saleFolio ?? null,
+    scale: movement.quantityScale ?? 1,
+    unitConversion: movement.type === 'UNIT_CONVERSION',
   }
 }
 const sameOperation = (a: StockMovement, b: StockMovement) =>

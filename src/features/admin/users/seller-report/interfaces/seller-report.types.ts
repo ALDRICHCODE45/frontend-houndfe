@@ -109,9 +109,15 @@ export interface SellerReportTopProduct {
   variantId: string | null
   productName: string
   variantName: string | null
-  /** Units sold. */
+  /** Units sold; grams / ml on a bulk row (handoff 73 §9.8). */
   quantity: number
   netSalesCents: number
+  /** Handoff 73 §9.8: 1000 on a bulk row (grams), 1 otherwise. Absent on an older backend. */
+  quantityScale?: number
+  /** `"kg"` / `"l"` on a bulk row; null otherwise. */
+  displayUnit?: 'kg' | 'l' | null
+  /** Ready text: `"1.250"` on a bulk row, `"3"` otherwise. Never divide `quantity` on the client. */
+  quantityDisplay?: string
 }
 
 /** One local day of `[from, to)` (handoff 28 §5.3); zero days included. */
@@ -260,6 +266,10 @@ const topProductSchema: z.ZodType<SellerReportTopProduct> = z
     variantName: z.string().min(1).nullable(),
     quantity: metricSchema,
     netSalesCents: metricSchema,
+    // Handoff 73 §9.8: added only; an older backend omits them.
+    quantityScale: z.number().int().positive().optional(),
+    displayUnit: z.enum(['kg', 'l']).nullable().optional(),
+    quantityDisplay: z.string().min(1).optional(),
   })
   .strict()
 

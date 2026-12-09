@@ -134,6 +134,19 @@ export function formatSellerReportUnits(count: number): string {
   return `${countFormatter.format(count)} ${count === 1 ? 'unidad' : 'unidades'}`
 }
 
+/**
+ * bulk-selling T2 (handoff 73 §9.8): «1.250 kg» for a bulk top product (its `quantityDisplay`, never
+ * the gram integer divided here); «3 unidades» for a unit row or an older row without the fields.
+ */
+export function formatSellerReportProductQuantity(row: {
+  quantity: number
+  quantityDisplay?: string
+  displayUnit?: 'kg' | 'l' | null
+}): string {
+  if (row.displayUnit && row.quantityDisplay) return `${row.quantityDisplay} ${row.displayUnit}`
+  return formatSellerReportUnits(row.quantity)
+}
+
 /** Handoff 28 §5.1: a row without customer is a público-en-general sale. */
 export const SELLER_REPORT_NO_CUSTOMER_LABEL = 'Público en general'
 

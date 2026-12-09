@@ -39,6 +39,7 @@ vi.mock('@vueuse/core', async (importOriginal) => {
 
 const openNewTab = vi.fn()
 const addItem = vi.fn(async () => undefined)
+const addBulkItem = vi.fn(async () => undefined)
 const assignCustomer = vi.fn(async () => undefined)
 const openPriceList = vi.fn(() => true)
 const activeTabId = ref<string | null>('sale-a')
@@ -57,6 +58,7 @@ vi.mock('../../composables/useSalesDrafts', () => ({
     closeTab: vi.fn(),
     switchTab: vi.fn((id: string) => (activeTabId.value = id)),
     addItem,
+    addBulkItem,
     updateQty: vi.fn(),
     clearItems: vi.fn(),
     updateItemPrice: vi.fn(),
@@ -448,3 +450,32 @@ describe('SalesView — search results act on the sale (T3b)', () => {
   })
 })
 
+
+// bulk-selling T2 (handoff 73 §9.1): «Agregar a la venta» of a bulk product asks how much instead of
+// adding `quantity: 1` (that would be 1 gram); the dialog's choice goes out as the bulk body.
+describe('SalesView — bulk products from the search ask how much', () => {
+  const handlers = () => registry.current.value!.handlers!
+
+  it('opens the Peso / Monto / Presentación dialog and adds with the chosen body', async () => {
+    vi.mocked(saleApi.getProductDetail).mockResolvedValue({
+      id: 'g-1',
+      name: 'Croqueta granel',
+      mainImage: null,
+      soldInBulk: true,
+      displayUnit: 'kg',
+      price: { priceCents: 8000, priceDecimal: 80, priceListName: 'PUBLICO' },
+      variants: [],
+    } as never)
+    const wrapper = mountView()
+    await flushPromises()
+    await handlers().addProduct('g-1', null)
+    await flushPromises()
+    expect(addItem).not.toHaveBeenCalled()
+    const dialog = wrapper.findComponent({ name: 'BulkQuantityDialog' })
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.props('target')).toMatchObject({ productId: 'g-1', displayUnit: 'kg', priceCents: 8000 })
+    await (dialog.props('onSubmit') as (choice: unknown) => Promise<void>)({ mode: 'weight', quantityKg: '0.4' })
+    expect(addBulkItem).toHaveBeenCalledWith('g-1', null, { mode: 'weight', quantityKg: '0.4' })
+    wrapper.unmount()
+  })
+})

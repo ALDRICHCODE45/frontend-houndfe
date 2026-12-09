@@ -10,7 +10,10 @@ import type { AdjustmentResult } from '../interfaces/inventory.types'
 import { useInventoryContext } from '../composables/useInventoryAccess'
 import { useProductStock } from '../composables/useProductStock'
 import { useStockMovements } from '../composables/useStockMovements'
-import { adjustmentTargetFor, bucketKind, bucketRows, kardexFilters, untrackedLabel, type BucketRow } from '../utils/stock'
+import {
+  adjustmentTargetFor, bucketKind, bucketRows, kardexFilters, productSellableDisplay, productTotalDisplay, untrackedLabel,
+  type BucketRow,
+} from '../utils/stock'
 import StockAdjustmentDialog from './StockAdjustmentDialog.vue'
 import StockKardex from './StockKardex.vue'
 import StockReadingLabel from '@/features/POS/products/components/StockReadingLabel.vue'
@@ -125,10 +128,10 @@ function reload() {
             </template>
             <div>
               <dt>{{ productReading ? 'Disponible' : 'Total' }}</dt>
-              <dd data-testid="stock-total" class="hf-figure">{{ number(stock.product.quantity) }}</dd>
+              <dd data-testid="stock-total" class="hf-figure">{{ productTotalDisplay(stock) ?? number(stock.product.quantity) }}</dd>
             </div>
             <div v-if="stock.product.sellable !== null">
-              <dt>Vendible</dt><dd data-testid="stock-sellable" class="hf-figure">{{ number(stock.product.sellable) }}</dd>
+              <dt>Vendible</dt><dd data-testid="stock-sellable" class="hf-figure">{{ productSellableDisplay(stock) ?? number(stock.product.sellable) }}</dd>
             </div>
           </dl>
           <p v-if="productReading" data-testid="stock-reserved-breakdown" class="stock-breakdown">{{ reservedBreakdownText(productReading) }}</p>
@@ -163,7 +166,7 @@ function reload() {
             <template #quantity-cell="{ row }">
               <span data-testid="stock-quantity" class="hf-figure">
                 <StockReadingLabel v-if="row.original.reading" class="items-end" :reading="row.original.reading" />
-                <template v-else>{{ number(row.original.quantity) }}</template>
+                <template v-else>{{ row.original.display ?? number(row.original.quantity) }}</template>
               </span>
             </template>
             <template #actions-header><span class="sr-only">Acciones</span></template>
@@ -185,7 +188,7 @@ function reload() {
                 </div>
                 <span data-testid="stock-quantity" class="hf-figure stock-card-quantity">
                   <StockReadingLabel v-if="row.reading" class="items-end text-right" :reading="row.reading" />
-                  <template v-else>{{ number(row.quantity) }}</template>
+                  <template v-else>{{ row.display ?? number(row.quantity) }}</template>
                 </span>
                 <UButton
                   v-if="context.canAdjust" data-testid="stock-adjust" size="sm" color="neutral" variant="outline"

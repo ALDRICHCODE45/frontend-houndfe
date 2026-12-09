@@ -7,14 +7,15 @@
  */
 import { useId } from 'vue'
 import type { SellerReportTopProduct } from '../interfaces/seller-report.types'
-import { formatSellerReportCents, formatSellerReportUnits } from '../utils/sellerReportPresentation'
+import { formatSellerReportCents, formatSellerReportProductQuantity } from '../utils/sellerReportPresentation'
 
 defineProps<{ products: readonly SellerReportTopProduct[] }>()
 
 const titleId = useId()
 
 function productKey(product: SellerReportTopProduct): string {
-  return `${product.productId}:${product.variantId ?? ''}`
+  // Handoff 73 §9.8: one product may come twice (units and bulk) in the same period.
+  return `${product.productId}:${product.variantId ?? ''}:${product.quantityScale ?? 1}`
 }
 </script>
 
@@ -45,7 +46,7 @@ function productKey(product: SellerReportTopProduct): string {
           >
           <span class="truncate text-[13px] text-[var(--hf-muted)]">
             <template v-if="product.variantName">{{ product.variantName }} · </template>
-            <span class="hf-figure">{{ formatSellerReportUnits(product.quantity) }}</span>
+            <span class="hf-figure">{{ formatSellerReportProductQuantity(product) }}</span>
           </span>
         </span>
         <span class="hf-figure shrink-0 text-right text-sm font-semibold text-[var(--hf-ink)]">{{

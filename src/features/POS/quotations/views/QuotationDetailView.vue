@@ -14,6 +14,9 @@ import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActi
 import AssignCustomerSlideover from '@/features/POS/sales/components/AssignCustomerSlideover.vue'
 import PriceListSelector from '@/features/POS/sales/components/PriceListSelector.vue'
 import ProductSearchPanel from '@/features/POS/sales/components/ProductSearchPanel.vue'
+import BulkQuantityDialog from '@/features/POS/sales/components/bulk/BulkQuantityDialog.vue'
+import type { BulkAddTarget } from '@/features/POS/sales/components/bulk/bulkTarget'
+import type { BulkQuantityChoice, LineQuantityBody } from '@/features/POS/sales/utils/bulkLine.utils'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import { CANCEL_REASON_LABEL } from '../constants/quotation.constants'
 import { quotationApi, QuotationPdfError } from '../api/quotation.api'
@@ -428,9 +431,47 @@ async function handleAddProduct(productId: string, variantId: string | null): Pr
   await draft.addItem(productId, 1, variantId ?? undefined)
 }
 
-async function handleUpdateQuantity(itemId: string, quantity: number): Promise<void> {
+async function handleUpdateQuantity(itemId: string, quantity: number | LineQuantityBody): Promise<void> {
   if (!isDraft.value) return
   await draft.updateQuantity(itemId, quantity)
+}
+
+// ── bulk-selling T2 (handoff 73 §9.1, §9.6): Peso / Monto / Presentación ──────
+const bulkAddTarget = shallowRef<BulkAddTarget | null>(null)
+const bulkAddOpen = ref(false)
+
+function handleAddBulkProduct(target: BulkAddTarget): void {
+  if (!isUnsavedNew.value && !isDraft.value) return
+  bulkAddTarget.value = target
+  bulkAddOpen.value = true
+}
+
+/** Same order as a unit product: a new quotation is saved first, then the line goes in. */
+async function addBulkLine(productId: string, variantId: string | null, choice: BulkQuantityChoice): Promise<void> {
+  if (isUnsavedNew.value) {
+    const created = await saveNewQuotation(queryCustomerId())
+    if (!created) {
+      isProductSearchOpen.value = false
+      return
+    }
+  } else if (!isDraft.value) {
+    return
+  }
+  await draft.addBulkItem(productId, variantId, choice)
+}
+
+async function submitBulkAdd(choice: BulkQuantityChoice): Promise<void> {
+  const target = bulkAddTarget.value
+  if (!target) return
+  await addBulkLine(target.productId, target.variantId, choice)
+}
+
+async function handleAddPresentation(productId: string, variantId: string | null, presentationId: string) {
+  try {
+    await addBulkLine(productId, variantId, { mode: 'presentation', presentationId, packages: 1 })
+  } catch {
+    // The draft composable already explained the refusal in a toast.
+  }
 }
 
 // ── Remove confirmation flow ─────────────────────────────────────────────────
@@ -1257,6 +1298,8 @@ function onHeaderAction(key: string): void {
                 data-testid="product-search-panel"
                 portal-class="hf-theme hf-ui hf-form-overlay quotations-workspace-portal"
                 @add-product="handleAddProduct"
+                @add-bulk-product="handleAddBulkProduct"
+                @add-presentation="handleAddPresentation"
               />
             </template>
           </USlideover>
@@ -1856,10 +1899,21 @@ function onHeaderAction(key: string): void {
                 data-testid="product-search-panel"
                 portal-class="hf-theme hf-ui hf-form-overlay quotations-workspace-portal"
                 @add-product="handleAddProduct"
+                @add-bulk-product="handleAddBulkProduct"
+                @add-presentation="handleAddPresentation"
               />
             </template>
           </USlideover>
         </template>
+        <!-- bulk-selling T2: how much of a bulk product (Peso / Monto / Presentación), for a new
+             quotation and a saved draft alike. -->
+        <BulkQuantityDialog
+          v-if="bulkAddOpen"
+          v-model:open="bulkAddOpen"
+          :target="bulkAddTarget"
+          portal-class="quotations-workspace-portal"
+          :on-submit="submitBulkAdd"
+        />
       </div>
     </div>
 

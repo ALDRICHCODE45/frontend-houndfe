@@ -1,4 +1,5 @@
 import type { ReservedBreakdown } from '../utils/stockReading'
+import type { ProductBulkFields, ProductPresentation } from './bulk.types'
 type ProductStatus = 'active' | 'inactive' | 'out_of_stock'
 
 // WU4: the advanced catalog vocabulary is owned by the WU2 catalog-settings module.
@@ -29,7 +30,8 @@ export interface CreateBrandPayload {
   name: string
 }
 
-export interface Product {
+/** bulk-selling (handoff 73 §5): the bulk reading fields are optional and added only when sent. */
+export interface Product extends ProductBulkFields {
   id: string
   name: string
   type: ProductType
@@ -124,6 +126,8 @@ export interface ProductDetail extends Product {
   purchaseNetCostCents: number
   purchaseGrossCostCents: number
   serviceDetail: ServiceDetail | null
+  /** Handoff 73 §4.2: the active presentations of a bulk product, in position order. */
+  presentations?: ProductPresentation[]
 }
 
 interface VariantPriceMargin {
@@ -151,7 +155,8 @@ export interface VariantPrice {
   tierPrices: VariantTierPrice[]
 }
 
-export interface ProductVariant {
+/** Handoff 73 §5: a variant of a bulk product carries `quantityScale`, `displayUnit` and the texts. */
+export interface ProductVariant extends ProductBulkFields {
   id: string
   productId: string
   name: string
@@ -189,6 +194,8 @@ export interface ProductLot {
   lotNumber: string
   expirationDate: string | null
   quantity: number
+  /** Handoff 73 §5: `lots[].quantityDisplay` on a bulk product. */
+  quantityDisplay?: string
   manufactureDate: string | null
   createdAt: string
   updatedAt: string
@@ -212,7 +219,7 @@ interface PurchaseCostResponse {
   grossDecimal: number
 }
 
-export interface ProductBackendResponse {
+export interface ProductBackendResponse extends ProductBulkFields {
   id: string
   name: string
   archivedAt?: string | null
@@ -277,6 +284,8 @@ export interface ProductBackendResponse {
   /** Handoff 68: the detail (not the list) carries the axes and, on the axes endpoints, the variants. */
   axes?: ProductAxis[] | null
   variants?: ProductVariantBackendResponse[]
+  /** Handoff 73 §4.2: the detail carries the active presentations of a bulk product. */
+  presentations?: ProductPresentation[]
   createdAt: string
   updatedAt: string
 }
@@ -284,7 +293,7 @@ export interface ProductBackendResponse {
 /** The detail the axes endpoints answer: the product plus its recomposed variants. */
 export type ProductDetailWithVariants = ProductDetail & { variants?: ProductVariant[] }
 
-export interface ProductVariantBackendResponse {
+export interface ProductVariantBackendResponse extends ProductBulkFields {
   id: string
   productId?: string
   name: string
@@ -327,6 +336,7 @@ export interface ProductLotBackendResponse {
   expirationDate?: string | null
   expiresAt?: string | null
   quantity?: number
+  quantityDisplay?: string
   costCents?: number | null
   cost?: {
     costCents?: number | null

@@ -38,12 +38,14 @@ const detailLine = computed(() => {
 })
 
 // D9 / VENTAS-06: a $0.00 price means «no price», never a sellable «$0.00» or «Desde $0.00».
+// Handoff 73 §11: a bulk product's price reads «$80.00 / kg».
+const unitSuffix = computed(() => (props.item.soldInBulk && props.item.displayUnit ? ` / ${props.item.displayUnit}` : ''))
 const priceLabel = computed(() => {
-  if (props.item.price && props.item.price.priceDecimal > 0) return formatPrice(props.item.price.priceDecimal)
+  if (props.item.price && props.item.price.priceDecimal > 0) return `${formatPrice(props.item.price.priceDecimal)}${unitSuffix.value}`
   const prices = props.item.variants
     .map((variant) => variant.price?.priceDecimal)
     .filter((price): price is number => typeof price === 'number' && price > 0)
-  if (prices.length > 0) return `Desde ${formatPrice(Math.min(...prices))}`
+  if (prices.length > 0) return `Desde ${formatPrice(Math.min(...prices))}${unitSuffix.value}`
   return 'Sin precio'
 })
 
@@ -70,6 +72,12 @@ const reservedUnits = computed(() => {
   return hasReservedStock(reserved) ? reserved : null
 })
 
+const bulkStockText = computed(() => {
+  const stock = props.item.stock
+  const unit = props.item.displayUnit
+  return props.item.soldInBulk && unit && stock?.quantityDisplay ? `${stock.quantityDisplay} ${unit}` : null
+})
+
 const isStockLow = computed(
   () => stockFacts.value != null && stockFacts.value.quantity <= stockFacts.value.minQuantity,
 )
@@ -84,7 +92,11 @@ const stockLabel = computed(() => {
   const { quantity } = stockFacts.value
   if (reservedUnits.value != null) return reservedStockText(quantity, reservedUnits.value)
   if (isSoldOut.value) return 'Agotado'
-  const units = `${quantity} ${quantity === 1 ? 'disponible' : 'disponibles'}`
+  // Handoff 73 §5: a bulk product reads its display text («12.400 kg disponibles»), never grams.
+  const bulkText = bulkStockText.value
+  const units = bulkText
+    ? `${bulkText} disponibles`
+    : `${quantity} ${quantity === 1 ? 'disponible' : 'disponibles'}`
   return isStockLow.value ? `Solo ${units}` : units
 })
 
@@ -223,7 +235,7 @@ function isLowStock(item: PosCatalogItem): boolean {
         ]"
         data-testid="stock-badge"
       >
-        #{{ item.stock.quantity }}
+        #{{ bulkStockText ?? item.stock.quantity }}
       </span>
     </div>
 
@@ -246,7 +258,7 @@ function isLowStock(item: PosCatalogItem): boolean {
       <div class="flex items-center justify-between pt-1">
         <div>
           <p v-if="item.price" class="text-sm font-semibold text-(--hf-heading) tabular-nums sales-pos-product-price">
-            {{ formatPrice(item.price.priceDecimal) }}
+            {{ formatPrice(item.price.priceDecimal) }}{{ unitSuffix }}
           </p>
           <p v-else class="text-xs text-toned flex items-center gap-0.5">
             Ver variantes

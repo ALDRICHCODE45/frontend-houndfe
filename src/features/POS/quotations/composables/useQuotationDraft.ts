@@ -22,6 +22,8 @@
  * path stays out of the network on the common case and the toast
  * wording is identical to what the API would have returned.
  */
+import { addItemQuantityBody, bulkLineErrorMessage, type BulkQuantityChoice, type LineQuantityBody } from '@/features/POS/sales/utils/bulkLine.utils'
+import type { QuotationAddItemPayload } from '../api/quotation.api'
 import { computed, type MaybeRefOrGetter, toValue } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { useToast } from '@nuxt/ui/composables/useToast'
@@ -90,6 +92,9 @@ function userMessageForError(error: unknown): string {
   // unrecognized falls through to the raw message — keeps the surface
   // testable (every assertion reads exactly what the backend sent) while
   // letting us localize incrementally per backend doc §8.
+  // Handoff 73 §9.4: the bulk codes first (BULK_AMOUNT_TOO_SMALL is a 422, PRODUCT_NOT_BULK a 400).
+  const bulk = bulkLineErrorMessage(error)
+  if (bulk) return bulk
   if (status === 409) return 'La cotización ya no admite cambios'
   if (status === 502) return 'Error al enviar, reintenta'
   if (status === 422 && innerCode === 'QUOTATION_HAS_NO_ITEMS') {
@@ -189,13 +194,8 @@ export function useQuotationDraft(
 
   // ─── addItem (REQ-QTN-005 / backend §3.7) ──────────────────────────────────
 
-  const addItemMutation = useMutation<
-    QuotationResponseDto,
-    Error,
-    { productId: string; variantId?: string; quantity: number }
-  >({
-    mutationFn: ({ productId, variantId, quantity }) =>
-      quotationApi.addItem(id.value, { productId, variantId, quantity }),
+  const addItemMutation = useMutation<QuotationResponseDto, Error, QuotationAddItemPayload>({
+    mutationFn: (payload) => quotationApi.addItem(id.value, payload),
     onSuccess: (updated) => updateCaches(updated),
   })
 
@@ -204,7 +204,7 @@ export function useQuotationDraft(
   const updateQuantityMutation = useMutation<
     QuotationResponseDto,
     Error,
-    { itemId: string; quantity: number }
+    { itemId: string; quantity: number | LineQuantityBody }
   >({
     mutationFn: ({ itemId, quantity }) =>
       quotationApi.updateQuantity(id.value, itemId, quantity),
@@ -350,8 +350,29 @@ export function useQuotationDraft(
     }
   }
 
-  async function updateQuantity(itemId: string, quantity: number): Promise<QuotationResponseDto> {
-    assertValidQuantity(quantity)
+  /**
+   * bulk-selling T2 (handoff 73 §9.1, §9.6): a bulk product goes by weight (`quantityKg`), by amount
+   * (`amountCents`) or by presentation (`presentationId` + packages), never `quantity: 1` alone.
+   */
+  async function addBulkItem(
+    productId: string,
+    variantId: string | null,
+    choice: BulkQuantityChoice,
+  ): Promise<QuotationResponseDto> {
+    try {
+      return await addItemMutation.mutateAsync({
+        productId,
+        ...(variantId ? { variantId } : {}),
+        ...addItemQuantityBody(choice),
+      })
+    } catch (error) {
+      toastError(toast, userMessageForError(error), error)
+      throw error
+    }
+  }
+
+  async function updateQuantity(itemId: string, quantity: number | LineQuantityBody): Promise<QuotationResponseDto> {
+    if (typeof quantity === 'number') assertValidQuantity(quantity)
     try {
       return await updateQuantityMutation.mutateAsync({ itemId, quantity })
     } catch (error) {
@@ -502,6 +523,7 @@ export function useQuotationDraft(
 
   return {
     addItem,
+    addBulkItem,
     updateQuantity,
     removeItem,
     overridePrice,

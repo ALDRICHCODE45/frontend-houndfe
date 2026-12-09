@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { LineQuantityBody } from '../utils/bulkLine.utils'
 import { ref, computed, useId } from 'vue'
 import SaleItemRow from './SaleItemRow.vue'
 import SaleTotalsFooter from './SaleTotalsFooter.vue'
@@ -98,7 +99,7 @@ const emit = defineEmits<{
   'switch-tab': [saleId: string]
   'close-tab': [saleId: string]
   'create-tab': []
-  'update-qty': [itemId: string, quantity: number]
+  'update-qty': [itemId: string, quantity: number | LineQuantityBody]
   'clear-items': []
   'charge-click': []
   'open-customer-assignment': []

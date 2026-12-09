@@ -37,6 +37,7 @@ import { createReusableTemplate } from '@vueuse/core'
 import HfMoneyInput from '@/core/shared/components/form/HfMoneyInput.vue'
 import { HfSwitchRow } from '@/core/shared/components/selection'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
+import { isWeightLine, lineGrossCents, lineQuantityText, lineUnitCount } from '../../utils/bulkLine.utils'
 import {
   DECLARED_VALUE_MAX_CENTS,
   DECLARED_VALUE_MIN_CENTS,
@@ -71,10 +72,15 @@ const emit = defineEmits<{ charge: [] }>()
 const [DefineSummary, ReuseSummary] = createReusableTemplate()
 
 function lineTotal(item: SaleItem): number {
-  return item.subtotalCents ?? item.unitPriceCents * item.quantity
+  return item.subtotalCents ?? lineGrossCents(item.unitPriceCents, item)
 }
 
-const units = computed(() => props.draft.items.reduce((sum, item) => sum + item.quantity, 0))
+/** « × 3» for units, « × 0.400 kg» for a weight line (handoff 73 §9.2); nothing for a single unit. */
+function orderLineQuantity(item: SaleItem): string {
+  if (isWeightLine(item)) return ` × ${lineQuantityText(item)}`
+  return item.quantity > 1 ? ` × ${item.quantity}` : ''
+}
+const units = computed(() => props.draft.items.reduce((sum, item) => sum + lineUnitCount(item), 0))
 const itemsText = computed(() => {
   const n = props.draft.items.length
   return `${n} ${n === 1 ? 'producto' : 'productos'} · ${units.value} ${units.value === 1 ? 'unidad' : 'unidades'}`
@@ -353,7 +359,7 @@ const pendingChargeText = computed(() => {
           <div v-show="itemsOpen" :id="itemsId" class="order-summary-items">
             <div v-for="item in draft.items" :key="item.id" class="order-summary-row order-summary-row--item">
               <span class="order-summary-row__name">
-                {{ item.productName }}{{ item.variantName ? ` · ${item.variantName}` : '' }}{{ item.quantity > 1 ? ` × ${item.quantity}` : '' }}
+                {{ item.productName }}{{ item.variantName ? ` · ${item.variantName}` : '' }}{{ orderLineQuantity(item) }}
               </span>
               <span>{{ formatCentsMXN(lineTotal(item)) }}</span>
             </div>

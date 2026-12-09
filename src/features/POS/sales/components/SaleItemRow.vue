@@ -2,7 +2,19 @@
 import { computed, inject, nextTick, ref, useId, watch } from 'vue'
 import type { SaleItem } from '../interfaces/sale.types'
 import type { ApplyItemDiscountPayload, OverrideItemPricePayload } from '../interfaces/sale.types'
-import { formatCentsMXN, lineCents } from '../utils/currency.utils'
+import { formatCentsMXN } from '../utils/currency.utils'
+import {
+  changeQuantityBody,
+  isWeightLine,
+  lineFormula,
+  lineGrossCents,
+  lineQuantityText,
+  requestedAmountText,
+  type BulkQuantityChoice,
+  type LineQuantityBody,
+} from '../utils/bulkLine.utils'
+import BulkQuantityDialog from './bulk/BulkQuantityDialog.vue'
+import type { BulkAddTarget } from './bulk/bulkTarget'
 import { getRewardBadgeLabel } from '../utils/promotion.utils'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import SaleItemBadges from './SaleItemBadges.vue'
@@ -94,7 +106,8 @@ const cardClass =
 // ── Emits ─────────────────────────────────────────────────────────────────────
 
 const emit = defineEmits<{
-  'update-qty': [itemId: string, quantity: number]
+  /** Handoff 73 §9.1: a number for units / packages; a weight line sends its `quantityKg` / `amountCents` body. */
+  'update-qty': [itemId: string, quantity: number | LineQuantityBody]
   'remove-promo': [promotionId: string]
   /** The line opened (true) or closed (false); ActiveSalePanel keeps one open at a time. */
   toggle: [itemId: string, open: boolean]
@@ -219,15 +232,36 @@ const lineDisplay = computed(() => {
     return { grossPerUnit: props.item.unitPriceCents, grossLine, netLine, showStruckGross: netLine < grossLine }
   }
   const grossPerUnit = props.item.prePriceCentsBeforeDiscount ?? props.item.unitPriceCents
-  const grossLine = lineCents(grossPerUnit, props.item.quantity)
+  // Handoff 73 §2: a weight line is per kg rounded half up, never price × grams.
+  const grossLine = lineGrossCents(grossPerUnit, props.item)
   const netLine = props.item.subtotalCents ?? grossLine
   const showStruckGross = netLine < grossLine
   return { grossPerUnit, grossLine, netLine, showStruckGross }
 })
 
-const unitTimesQty = computed(
-  () => `${props.item.quantity} × ${formatCentsMXN(props.item.unitPriceCents)}`,
+// Handoff 73 §9.2: «0.400 kg × $100.00/kg» on a weight line, «2 × $89.00» otherwise.
+const unitTimesQty = computed(() => lineFormula(props.item))
+
+// ── bulk-selling T2: a weight line changes by Peso or Monto in the same dialog as the add ──────
+const isWeight = computed(() => isWeightLine(props.item))
+const quantityText = computed(() => lineQuantityText(props.item))
+const requestedText = computed(() => requestedAmountText(props.item))
+const bulkEditOpen = ref(false)
+const bulkEditTarget = computed<BulkAddTarget | null>(() =>
+  isWeight.value && props.item.displayUnit
+    ? {
+        productId: props.item.productId,
+        variantId: props.item.variantId,
+        productName: props.item.productName,
+        variantName: props.item.variantName,
+        displayUnit: props.item.displayUnit,
+        priceCents: props.item.unitPriceCents,
+      }
+    : null,
 )
+async function submitBulkEdit(choice: BulkQuantityChoice) {
+  emit('update-qty', props.item.id, changeQuantityBody(choice))
+}
 const rowLabel = computed(() => {
   const discount = lineDiscount.value ? `, ${lineDiscount.value.description}` : ''
   return `${props.item.productName}, ${unitTimesQty.value}${discount}, total ${formatCentsMXN(lineDisplay.value.netLine)}`
@@ -332,7 +366,7 @@ function handleQtyCommit() {
     <!-- T4a — compact line: quantity · name + «unit × qty» and badges · line total.
          The toggle stretches over the whole line; the badge ✕ stays above it. -->
     <div data-testid="sale-item-head" class="sales-pos-line-main">
-      <span data-testid="sale-item-qty-badge" class="sales-pos-line-qty" aria-hidden="true">{{ item.quantity }}</span>
+      <span data-testid="sale-item-qty-badge" class="sales-pos-line-qty" aria-hidden="true">{{ quantityText }}</span>
 
       <div class="sales-pos-line-body">
         <button
@@ -369,6 +403,13 @@ function handleQtyCommit() {
           </span>
           <span v-if="item.variantName" data-testid="sale-item-detail" class="sales-pos-line-variant sales-pos-cart-row-detail">
             {{ item.variantName }}
+          </span>
+          <!-- Handoff 73 §9.2: the presentation of a package line and the amount of a line sold by amount. -->
+          <span v-if="item.presentation" data-testid="sale-item-presentation" class="sales-pos-line-variant sales-pos-cart-row-detail">
+            {{ item.presentation.name }}
+          </span>
+          <span v-if="requestedText" data-testid="sale-item-requested-amount" class="sales-pos-line-variant sales-pos-cart-row-detail">
+            {{ requestedText }}
           </span>
           <SaleLinePetLabel v-if="item.pet" :pet="item.pet" class="sales-pos-line-pet" />
 
@@ -560,7 +601,22 @@ function handleQtyCommit() {
       :aria-label="`Detalle de ${item.productName}`"
       @keydown="handleDetailKeydown"
     >
-      <div data-testid="sale-item-qty-row" class="sales-pos-line-field sales-pos-cart-row-qty">
+      <div v-if="isWeight" data-testid="sale-item-qty-row" class="sales-pos-line-field sales-pos-cart-row-qty">
+        <span class="sales-pos-line-label">Cantidad</span>
+        <span class="hf-figure" data-testid="sale-item-bulk-qty">{{ quantityText }}</span>
+        <UButton
+          data-testid="sale-item-bulk-change"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-scale"
+          label="Cambiar cantidad"
+          :disabled="isUpdating"
+          :aria-label="`Cambiar la cantidad de ${item.productName}`"
+          @click="bulkEditOpen = true"
+        />
+      </div>
+      <div v-else data-testid="sale-item-qty-row" class="sales-pos-line-field sales-pos-cart-row-qty">
         <span class="sales-pos-line-label">Cantidad</span>
         <UInputNumber
           v-model="localQty"
@@ -673,8 +729,19 @@ function handleQtyCommit() {
       :portal-class="portalClass"
       :on-submit="onSubmitPriceOverride"
       :product-name="item.productName"
-      :quantity="item.quantity"
+      :quantity="isWeight ? undefined : item.quantity"
       :current-unit-price-cents="item.unitPriceCents"
+    />
+
+    <BulkQuantityDialog
+      v-if="bulkEditOpen"
+      v-model:open="bulkEditOpen"
+      mode="edit"
+      :target="bulkEditTarget"
+      :initial-kg="item.requestedAmountCents == null ? (item.quantityDisplay ?? null) : null"
+      :initial-amount-cents="item.requestedAmountCents ?? null"
+      :portal-class="portalClass"
+      :on-submit="submitBulkEdit"
     />
 
     <ItemDiscountModal

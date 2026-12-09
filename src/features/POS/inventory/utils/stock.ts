@@ -9,9 +9,31 @@ export interface BucketRow {
   id?: string
   label: string
   quantity: number
+  /** Handoff 73 §5: «7.000 kg» on a bulk product (shown instead of the gram integer). */
+  display?: string
   version: number
   expired: boolean
   expiration: string | null
+}
+
+/** Handoff 73 §5: the display text of a bulk bucket, or nothing for a normal product. */
+function displayOf(stock: StockSnapshot, text: string | undefined): { display?: string } {
+  const unit = stock.product.displayUnit
+  return stock.product.soldInBulk && unit && text ? { display: `${text} ${unit}` } : {}
+}
+
+/** «12.400 kg» for a bulk product total, or null to keep the integer. */
+export function productTotalDisplay(stock: StockSnapshot): string | null {
+  return displayOf(stock, stock.product.quantityDisplay).display ?? null
+}
+export function productSellableDisplay(stock: StockSnapshot): string | null {
+  return displayOf(stock, stock.product.sellableDisplay).display ?? null
+}
+
+function bulkOf(stock: StockSnapshot, text: string | undefined): Pick<AdjustmentDialogTarget, 'bulk'> {
+  const unit = stock.product.displayUnit
+  if (!stock.product.soldInBulk || !unit) return {}
+  return { bulk: { baseUnit: unit === 'l' ? 'ml' : 'g', displayUnit: unit, ...(text ? { quantityDisplay: text } : {}) } }
 }
 
 // Calendar date to short Spanish text. The parts are used as they are, so no
@@ -49,19 +71,20 @@ export function bucketRows(stock: StockSnapshot): BucketRow[] {
   if (stock.variants.length) {
     return stock.variants.map(variant => ({
       kind: 'variant', id: variant.id, label: variant.label, quantity: variant.quantity, version: variant.version,
-      expired: false, expiration: null, ...readingOf(variant.quantity, variant),
+      expired: false, expiration: null, ...readingOf(variant.quantity, variant), ...displayOf(stock, variant.quantityDisplay),
     }))
   }
   return [
     {
       kind: 'untracked', label: untrackedLabel(stock), quantity: stock.product.untracked.quantity,
       version: stock.product.untracked.version, expired: false, expiration: null,
+      ...displayOf(stock, stock.product.untracked.quantityDisplay),
       // A plain product's one bucket is the product: its reading is the product's.
       ...(stock.lots.length === 0 ? readingOf(stock.product.untracked.quantity, stock.product) : {}),
     },
     ...stock.lots.map((lot): BucketRow => ({
       kind: 'lot', id: lot.id, label: `Lote ${lot.lotNumber}`, quantity: lot.quantity, version: lot.version,
-      expired: lot.expired, expiration: formatExpirationDate(lot.expirationDate),
+      expired: lot.expired, expiration: formatExpirationDate(lot.expirationDate), ...displayOf(stock, lot.quantityDisplay),
     })),
   ]
 }
@@ -81,7 +104,7 @@ export function adjustmentTargetFor(stock: StockSnapshot, row: BucketRow): Adjus
   if (row.kind === 'untracked') {
     const { quantity, version } = stock.product.untracked
     return {
-      ...base, bucketLabel: row.label, quantity, version,
+      ...base, bucketLabel: row.label, quantity, version, ...bulkOf(stock, stock.product.untracked.quantityDisplay),
       ...(plain ? withReserved(productReserved) : withUnattributed(productReserved)),
     }
   }
@@ -90,14 +113,14 @@ export function adjustmentTargetFor(stock: StockSnapshot, row: BucketRow): Adjus
     if (!lot) return null
     return {
       ...base, lotId: lot.id, bucketLabel: `Lote ${lot.lotNumber}`, quantity: lot.quantity, version: lot.version,
-      ...withUnattributed(productReserved),
+      ...bulkOf(stock, lot.quantityDisplay), ...withUnattributed(productReserved),
     }
   }
   const variant = stock.variants.find(item => item.id === row.id)
   if (!variant) return null
   return {
     ...base, variantId: variant.id, bucketLabel: variant.label, quantity: variant.quantity, version: variant.version,
-    ...withReserved(reservedUnits(variant.reserved)),
+    ...bulkOf(stock, variant.quantityDisplay), ...withReserved(reservedUnits(variant.reserved)),
   }
 }
 

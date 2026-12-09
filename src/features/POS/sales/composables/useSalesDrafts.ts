@@ -1,3 +1,4 @@
+import { addItemQuantityBody, type BulkQuantityChoice, type LineQuantityBody } from '../utils/bulkLine.utils'
 import { ref, computed } from 'vue'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import { saleApi } from '../api/sale.api'
@@ -573,17 +574,36 @@ export function useSalesDrafts() {
     })
   }
 
+  /**
+   * bulk-selling T2 (handoff 73 §9.1): a bulk product is added by weight (`quantityKg`), by amount
+   * (`amountCents`) or by presentation (`presentationId` + package count). Never `quantity: 1`
+   * on its own: for a bulk product that would be 1 gram.
+   */
+  const addBulkItem = async (
+    productId: string,
+    variantId: string | null,
+    choice: BulkQuantityChoice,
+  ): Promise<Sale> => {
+    if (!activeTabId.value) throw new Error('No active tab')
+    return await addItemMutation.mutateAsync({
+      saleId: activeTabId.value,
+      payload: { productId, variantId, ...addItemQuantityBody(choice) },
+    })
+  }
+
   // Handoff 44 §4.1: `approval` re-sends the same quantity plus `reason` + `approval` (manager step).
+  // Handoff 73 §9.1: a number is `{ quantity }` as always; a bulk line passes its own body.
   const updateQty = async (
     itemId: string,
-    qty: number,
+    qty: number | LineQuantityBody,
     approval?: ManualPriceApprovalFields,
   ): Promise<Sale> => {
     if (!activeTabId.value) throw new Error('No active tab')
+    const body: LineQuantityBody = typeof qty === 'number' ? { quantity: qty } : qty
     return await updateQtyMutation.mutateAsync({
       saleId: activeTabId.value,
       itemId,
-      payload: { quantity: qty, ...approval },
+      payload: { ...body, ...approval },
     })
   }
 
@@ -714,6 +734,7 @@ export function useSalesDrafts() {
     closeTab,
     switchTab,
     addItem,
+    addBulkItem,
     updateQty,
     clearItems,
     updateItemPrice,

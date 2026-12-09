@@ -45,6 +45,13 @@ vi.mock('@/features/global-search/remote/httpRemoteSource', () => ({
   }),
 }))
 
+// bulk-selling T2: a scanned product off the visible cards is looked up once to know if it is bulk;
+// a failed lookup adds as before.
+vi.mock('../../api/sale.api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/sale.api')>()
+  return { ...actual, saleApi: { ...actual.saleApi, getProductDetail: () => Promise.reject(new Error('offline')) } }
+})
+
 const fetchPosCatalog = vi.fn()
 vi.mock('../../api/posCatalog', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/posCatalog')>()

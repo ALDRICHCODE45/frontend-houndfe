@@ -20,6 +20,7 @@
  * "replace cache head" pattern — see design.md §Data Flow).
  */
 
+import type { LineQuantityBody } from '@/features/POS/sales/utils/bulkLine.utils'
 import { http } from '@/core/shared/api/http'
 import type { AxiosError } from 'axios'
 import { clearSuppressedPromotions } from '@/features/POS/sales/composables/useSuppressedPromotions'
@@ -92,17 +93,18 @@ interface CreateDraftPayload {
   customerId?: string
 }
 
-/** Body of POST /quotations/drafts/:id/items. */
-interface AddItemPayload {
+/** Body of POST /quotations/drafts/:id/items. Handoff 73 §9.1: exactly one quantity field. */
+export interface QuotationAddItemPayload {
   productId: string
   variantId?: string
-  quantity: number
+  quantity?: number
+  quantityKg?: string
+  amountCents?: number
+  presentationId?: string
 }
 
-/** Body of PATCH /quotations/drafts/:id/items/:itemId/quantity. */
-interface UpdateQuantityPayload {
-  quantity: number
-}
+/** Body of PATCH /quotations/drafts/:id/items/:itemId/quantity (handoff 73 §9.1). */
+type UpdateQuantityPayload = LineQuantityBody
 
 /** Body of PATCH /quotations/drafts/:id/items/:itemId/price. D17 (handoff 56 §9): plus the POS
  *  manual-price `reason` + `approval` when the manager approved a cut beyond the threshold. */
@@ -214,14 +216,8 @@ export const quotationApi = {
   /** POST /quotations/drafts/:id/items — add a product (and optional variant)
    * to the draft. No stock validation; the price is resolved from the active
    * list and any automatic promos are re-evaluated. */
-  async addItem(
-    id: string,
-    payload: { productId: string; variantId?: string; quantity: number },
-  ): Promise<QuotationResponseDto> {
-    const { data } = await http.post<QuotationResponseDto>(
-      `/quotations/drafts/${id}/items`,
-      payload satisfies AddItemPayload,
-    )
+  async addItem(id: string, payload: QuotationAddItemPayload): Promise<QuotationResponseDto> {
+    const { data } = await http.post<QuotationResponseDto>(`/quotations/drafts/${id}/items`, payload)
     return data
   },
 
@@ -230,11 +226,13 @@ export const quotationApi = {
   async updateQuantity(
     id: string,
     itemId: string,
-    quantity: number,
+    quantity: number | LineQuantityBody,
   ): Promise<QuotationResponseDto> {
+    // Handoff 73 §9.1: a number is `{ quantity }` as always; a bulk line sends its own body.
+    const body: UpdateQuantityPayload = typeof quantity === 'number' ? { quantity } : quantity
     const { data } = await http.patch<QuotationResponseDto>(
       `/quotations/drafts/${id}/items/${itemId}/quantity`,
-      { quantity } satisfies UpdateQuantityPayload,
+      body,
     )
     return data
   },

@@ -12,6 +12,8 @@ import type {
 } from '../constants/sale.constants'
 import type { PendingRefundRow } from './pending-refund.types'
 import type { ManualPriceApprovalFields } from './approval.types'
+import type { BulkLineFields, LineQuantityBody } from '../utils/bulkLine.utils'
+import type { BulkDisplayUnit } from '@/features/POS/products/interfaces/bulk.types'
 import type { SaleShippingAddressSnapshot } from './sale-shipping-address.schema'
 import type {
   OrderChargeResponseFields,
@@ -250,7 +252,8 @@ export type SaleCommentErrorCode =
   | 'COMMENT_AUTHOR_FORBIDDEN'
   | 'SALE_NOT_FOUND'
 
-export interface SaleDetailItem {
+/** Handoff 73 §9.2: detail lines carry the bulk fields too (`quantity` in grams on a weight line). */
+export interface SaleDetailItem extends Omit<BulkLineFields, 'quantity' | 'unitPriceCents'> {
   productName: string
   variantName: string | null
   imageUrl: string | null
@@ -740,7 +743,8 @@ export type SaleItemStockWarning =
   // Handoff 70 §8.1: the line was added although deferred sales hold the missing units.
   | { code: 'STOCK_RESERVED_FOR_DEFERRED_SALE'; available: number; reservedForDeferredSales: number }
 
-export interface SaleItem {
+/** Handoff 73 §9.2: a draft line may be by weight (grams, price per kg), by package or by unit. */
+export interface SaleItem extends Omit<BulkLineFields, 'quantity' | 'unitPriceCents'> {
   id: string
   productId: string
   variantId: string | null
@@ -991,14 +995,20 @@ export interface ListApplicablePromotionsResponse {
 export interface AddItemPayload {
   productId: string
   variantId?: string | null
-  quantity: number
+  /** Handoff 73 §9.1: exactly one of `quantity`, `quantityKg` (bulk) or `amountCents` (bulk). */
+  quantity?: number
+  quantityKg?: string
+  amountCents?: number
+  /** Handoff 73 §9.3: a presentation line; `quantity` is then the package count. */
+  presentationId?: string
   /** Handoff 27 §5.1: absent keeps the line's pet, a UUID assigns it, `null` clears it. */
   petId?: string | null
 }
 
 // Handoff 44 §4.1: a custom-priced / manually discounted line may need `reason` + `approval`
 // when its quantity changes (same fields as the manual price routes).
-export type UpdateQtyPayload = { quantity: number } & ManualPriceApprovalFields
+// Handoff 73 §9.1: the quantity is `quantity`, `quantityKg` or `amountCents` (exactly one).
+export type UpdateQtyPayload = LineQuantityBody & ManualPriceApprovalFields
 
 export interface AvailablePriceOption {
   priceListId: string
@@ -1067,6 +1077,9 @@ export interface PosCatalogPrice {
 export interface PosCatalogStock {
   quantity: number
   minQuantity: number
+  /** Handoff 73 §5: «12.400» on a bulk product; read with the product's `displayUnit`. */
+  quantityDisplay?: string
+  availableToSellDisplay?: string
   location?: string | null
   /** Restock backorders (handoff 26): units on hand = available + reserved. Absent until served. */
   stockOnHand?: number
@@ -1103,6 +1116,10 @@ export interface PosCatalogItem {
   price: PosCatalogPrice | null
   stock: PosCatalogStock | null
   variants: PosCatalogVariant[]
+  /** Handoff 73 §5: bulk products are sold by weight, by amount or by presentation. */
+  soldInBulk?: boolean
+  quantityScale?: number
+  displayUnit?: BulkDisplayUnit | null
 }
 
 export interface PosCatalogResponse {
@@ -1137,6 +1154,9 @@ export interface PosCatalogSearchParams {
 interface PosProductDetailStock {
   quantity: number
   minQuantity: number
+  /** Handoff 73 §5: «12.400» on a bulk product. */
+  quantityDisplay?: string
+  availableToSellDisplay?: string
   location: string | null
   /** Restock backorders (handoff 26): units on hand = available + reserved. Absent until served. */
   stockOnHand?: number
@@ -1173,4 +1193,8 @@ export interface PosProductDetail {
   price: PosCatalogPrice | null
   stock: PosProductDetailStock | null
   variants: PosProductDetailVariant[]
+  /** Handoff 73 §5. */
+  soldInBulk?: boolean
+  quantityScale?: number
+  displayUnit?: BulkDisplayUnit | null
 }

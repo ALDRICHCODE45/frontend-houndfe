@@ -44,6 +44,7 @@ import type {
   VariantPatchCatalogPayload,
   VariantPrice,
 } from '../interfaces/product.types'
+import type { ProductBulkFields } from '../interfaces/bulk.types'
 
 // ── List query params ─────────────────────────────────────────────────────────
 
@@ -108,6 +109,28 @@ function reservedStockFields(item: {
   return fields
 }
 
+/**
+ * bulk-selling (handoff 73 §5): `soldInBulk`, `quantityScale`, `displayUnit` and the `*Display` texts,
+ * added only when the backend sends them, so a normal (or older) response maps exactly as before.
+ */
+const BULK_KEYS = [
+  'soldInBulk',
+  'quantityScale',
+  'displayUnit',
+  'quantityDisplay',
+  'minQuantityDisplay',
+  'stockOnHandDisplay',
+  'availableToSellDisplay',
+  'reservedTotalDisplay',
+  'variantStockTotalDisplay',
+] as const satisfies readonly (keyof ProductBulkFields)[]
+
+export function bulkFieldsOf(item: ProductBulkFields): ProductBulkFields {
+  const fields: Record<string, unknown> = {}
+  for (const key of BULK_KEYS) if (item[key] !== undefined) fields[key] = item[key]
+  return fields as ProductBulkFields
+}
+
 /** PRODUCTOS-08 (handoff 58): the archive stamp, added only when the backend sends it. */
 function archiveFields(item: ProductBackendResponse): Pick<Product, 'archivedAt' | 'archivedBy'> {
   const fields: Pick<Product, 'archivedAt' | 'archivedBy'> = {}
@@ -159,6 +182,7 @@ function mapProduct(item: ProductBackendResponse): Product {
     variantStockTotal: item.variantStockTotal ?? null,
     variantCount: item.variantCount ?? null,
     ...reservedStockFields(item),
+    ...bulkFieldsOf(item),
     ...archiveFields(item),
     ...fromProductRawAdvancedCatalog(item),
     status: mapStatus(item),
@@ -188,7 +212,13 @@ function mapProductDetail(item: ProductBackendResponse): ProductDetail {
     purchaseGrossCostCents: item.purchaseCost?.grossCents ?? item.purchaseGrossCostCents ?? 0,
     serviceDetail: normalizeServiceDetail(item.serviceDetail),
     axes: sortAxes(item.axes),
+    ...(Array.isArray(item.presentations) ? { presentations: item.presentations } : {}),
   }
+}
+
+/** The detail mapper for sibling transports (bulk conversion answers the same shape, handoff 73 §3). */
+export function mapProductDetailResponse(item: ProductBackendResponse): ProductDetail {
+  return mapProductDetail(item)
 }
 
 /** Handoff 68: `axes` in position order; a product without axes (or an older response) reads `[]`. */
@@ -292,6 +322,7 @@ function mapVariant(productId: string, item: ProductVariantBackendResponse): Pro
       (item.purchaseNetCostCents != null ? item.purchaseNetCostCents / 100 : null),
     variantPrices: item.variantPrices ?? [],
     ...reservedStockFields(item),
+    ...bulkFieldsOf(item),
     ...fromVariantRawCatalog(item),
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
@@ -365,6 +396,7 @@ function mapLot(productId: string, item: ProductLotBackendResponse): ProductLot 
     lotNumber: item.lotNumber ?? item.lot ?? '—',
     expirationDate: item.expirationDate ?? item.expiresAt ?? null,
     quantity: item.quantity ?? 0,
+    ...(typeof item.quantityDisplay === 'string' ? { quantityDisplay: item.quantityDisplay } : {}),
     manufactureDate: item.manufactureDate ?? null,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,

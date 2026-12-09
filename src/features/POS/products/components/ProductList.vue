@@ -9,7 +9,6 @@ import {
 import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActionsMenu.vue'
 import StockReadingLabel from './StockReadingLabel.vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
-import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import type { ColumnOrderState, ColumnSizingState } from '@tanstack/vue-table'
 import type {
   ColumnPinningState,
@@ -20,6 +19,7 @@ import type {
   VisibilityState,
 } from '@/core/shared/types/table.types'
 import { useProductColumns } from '../composables/useProductColumns'
+import { formatPricePerUnit } from '../utils/bulk'
 import type { Product } from '../interfaces/product.types'
 import {
   getProductStockReading,
@@ -91,7 +91,7 @@ const PRODUCT_MOBILE: Record<string, TableMobileField<Product>[]> = {
     { role: 'secondary', value: (product) => product.sku },
   ],
   categoryName: [{ role: 'secondary', value: (product) => product.categoryName }],
-  priceCents: [{ role: 'figure', value: (product) => formatCentsMXN(product.priceCents) }],
+  priceCents: [{ role: 'figure', value: (product) => formatPricePerUnit(product.priceCents, product.displayUnit) }],
   quantity: [{ role: 'figureNote', value: (product) => stockNote(product), tone: (product) => stockNoteTone(product) }],
 }
 function stockNote(product: Product): string {
@@ -262,7 +262,7 @@ const rowOpen = computed(() => (props.canRead ? open : undefined))
     <template #brandName-cell="{ row }">{{ row.original.brandName }}</template>
 
     <template #priceCents-cell="{ row }">
-      <span class="hf-figure block font-semibold">{{ formatCentsMXN(row.original.priceCents) }}</span>
+      <span class="hf-figure block font-semibold">{{ formatPricePerUnit(row.original.priceCents, row.original.displayUnit) }}</span>
     </template>
 
     <template #quantity-cell="{ row }">
