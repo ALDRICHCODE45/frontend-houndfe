@@ -85,6 +85,18 @@ describe('ProductAxesEditor — names', () => {
     expect(wrapper.emitted('remove')).toEqual([['a2']])
   })
 
+  it('with a reason to wait, «Agregar eje» and the chips are disabled and the reason is shown', async () => {
+    const wrapper = mountEditor({ addDisabledReason: 'Espera a que carguen las variantes para agregar un eje.' })
+    expect(button(wrapper, 'Agregar eje')!.attributes('disabled')).toBeDefined()
+    expect(button(wrapper, 'Material')!.attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="axis-add-blocked"]').text()).toBe(
+      'Espera a que carguen las variantes para agregar un eje.',
+    )
+    await wrapper.get('input[aria-label="Nombre del eje nuevo"]').setValue('Sabor')
+    await wrapper.get('input[aria-label="Nombre del eje nuevo"]').trigger('keydown.enter')
+    expect(wrapper.emitted('add')).toBeUndefined()
+  })
+
   it('locks every action without update rights', () => {
     const wrapper = mountEditor({ disabled: true })
     expect(wrapper.find('input[aria-label="Nombre del eje nuevo"]').exists()).toBe(false)

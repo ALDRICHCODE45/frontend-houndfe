@@ -22,9 +22,10 @@ export function missingAxisValueMessage(axis: string): string {
   return `Falta el valor de ${axis}`
 }
 
-/** The key two texts share when the backend treats them as the same. */
+/** The key two texts share when the backend treats them as the same (its axisTextKey): accents and case
+ * ignored, ends trimmed and repeated inner spaces collapsed («Chico  Azul» = «chico azul»). */
 export function normalizeVariantText(text: string): string {
-  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase()
 }
 
 /** Null when `name` can be an axis next to `otherNames` (the product's other axes). */

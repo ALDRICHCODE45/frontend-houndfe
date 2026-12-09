@@ -24,6 +24,13 @@ describe('variantAxes — the backend comparison rule (case and accents ignored)
     expect(normalizeVariantText('COLOR')).toBe('color')
   })
 
+  it('collapses repeated internal spaces like the backend axisTextKey («Chico  Azul» = «chico azul»)', () => {
+    expect(normalizeVariantText('Chico   Azul')).toBe(normalizeVariantText('chico azul'))
+    expect(axisNameError('Color  base', ['color base'])).toBe(AXIS_DUPLICATE_MESSAGE)
+    expect(isDuplicateCombination(['Talla  Chica', 'Azul'], [['talla chica', 'azul']])).toBe(true)
+    expect(hasDuplicateCombination([['Chico  Azul'], ['chico azul']])).toBe(true)
+  })
+
   it('rejects an axis name already in the product, ignoring case and accents', () => {
     expect(axisNameError('cólor', ['Tamaño', 'Color'])).toBe(AXIS_DUPLICATE_MESSAGE)
     expect(axisNameError('TAMANO', ['Tamaño'])).toBe(AXIS_DUPLICATE_MESSAGE)

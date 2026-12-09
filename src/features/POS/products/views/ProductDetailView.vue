@@ -573,10 +573,16 @@ const editorAxes = computed<AxisItem[]>(() =>
 )
 const axisNames = computed(() => editorAxes.value.map((axis) => axis.name))
 const hasAxes = computed(() => axisNames.value.length > 0)
-/** Axes need variants on (PRODUCT_AXES_REQUIRE_VARIANTS): the creation switch, or the saved product. */
-const showAxesEditor = computed(() =>
-  isCreateMode.value ? formState.hasVariants : Boolean(product.value?.hasVariants),
-)
+/** A new product always offers axes where variants are added (adding one turns variants on); a saved
+ * product needs variants on (PRODUCT_AXES_REQUIRE_VARIANTS). */
+const showAxesEditor = computed(() => isCreateMode.value || Boolean(product.value?.hasVariants))
+/** D3: a saved product's new axis needs a value per variant, so it waits for the variants to load. */
+const addAxisDisabledReason = computed(() => {
+  if (isCreateMode.value) return undefined
+  if (isVariantsError.value) return 'No se pudieron cargar las variantes; usa «Reintentar» en la tabla para agregar un eje.'
+  if (variants.value === undefined) return 'Espera a que carguen las variantes para agregar un eje.'
+  return undefined
+})
 const axisSuggestions = computed(() =>
   isService(formState.type) ? SERVICE_AXIS_SUGGESTIONS : PRODUCT_AXIS_SUGGESTIONS,
 )
@@ -1153,7 +1159,10 @@ function buildFullCreatePayload(formValues: MainFormValues): CreateProductPayloa
     base.variants = pendingVariants.value.map((v) => ({
       ...(withAxes
         ? { options: pendingAxes.value.map((axis) => ({ axis: axis.name, value: (v.axisValues?.[axis.key] ?? '').trim() })) }
-        : { option: v.option || undefined, value: v.value || undefined }),
+        : v.option
+          ? { option: v.option, value: v.value || undefined }
+          : // D1: a variant without option (its last axis removed) is created by its name.
+            { name: v.value.trim() }),
       ...(showInventory && v.sku ? { sku: v.sku } : {}),
       ...(showInventory && v.barcode ? { barcode: v.barcode } : {}),
       quantity: showInventory ? v.quantity : 0,
@@ -1575,7 +1584,28 @@ function closeCreateBrandModal() {
   resetBrandForm()
 }
 
-function openAddVariantModal() {
+/**
+ * New product: adding a variant or an axis turns variants on, like the «Tiene variantes» switch (whose
+ * watcher zeroes the stock). With stock typed, it asks first, as the first variant of a saved product does.
+ */
+async function ensureVariantsOn(): Promise<boolean> {
+  if (!isCreateMode.value || formState.hasVariants) return true
+  if (formState.useStock && formState.quantity > 0) {
+    const ok = await useConfirm().confirm({
+      title: '¿Activar variantes?',
+      description: 'El stock actual pasa a 0.',
+      confirmLabel: 'Activar variantes',
+      cancelLabel: 'Cancelar',
+      tone: 'danger',
+    })
+    if (!ok) return false
+  }
+  formState.hasVariants = true
+  return true
+}
+
+async function openAddVariantModal() {
+  if (!(await ensureVariantsOn())) return
   resetVariantForm()
   isVariantModalOpen.value = true
 }
@@ -2169,12 +2199,13 @@ function removePendingAxis(key: string) {
   }
 }
 
-function handleAxisAdd(name: string) {
+async function handleAxisAdd(name: string) {
   axesError.value = ''
   if (isCreateMode.value) {
-    addPendingAxis(name)
+    if (await ensureVariantsOn()) addPendingAxis(name)
     return
   }
+  if (addAxisDisabledReason.value) return
   productAxes.clearError()
   if (variantsList.value.length === 0) {
     void productAxes.addAxis({ name })
@@ -2231,7 +2262,11 @@ function handleVariantOptionUpdate(id: string, axisIndex: number, value: string)
 
 /** What keeps the new product from being created with its axes: a missing value or a repeated combination. */
 function pendingAxesBlocker(): string | null {
-  if (!formState.hasVariants || pendingAxes.value.length === 0) return null
+  if (!formState.hasVariants) return null
+  if (pendingAxes.value.length === 0) {
+    const nameless = pendingVariants.value.some((pv) => !pv.option && !pv.value.trim())
+    return nameless ? 'Escribe el nombre de cada variante' : null
+  }
   for (const pending of pendingVariants.value) {
     const missing = pendingAxes.value.find((axis) => !(pending.axisValues?.[axis.key] ?? '').trim())
     if (missing) return missingAxisValueMessage(missing.name)
@@ -3088,6 +3123,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
               :save-order="!isCreateMode"
               :busy="productAxes.isPending.value"
               :error="axesError || productAxes.error.value"
+              :add-disabled-reason="addAxisDisabledReason"
               @add="handleAxisAdd"
               @rename="handleAxisRename"
               @reorder="handleAxisReorder"

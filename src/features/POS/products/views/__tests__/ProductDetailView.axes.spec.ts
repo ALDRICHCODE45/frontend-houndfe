@@ -465,3 +465,113 @@ describe('legacy product without axes', () => {
     expect(body).not.toHaveProperty('options')
   })
 })
+
+// ── Live L5 / verify L6 corrections ──
+
+function hasVariantsSwitch() {
+  const label = [...document.querySelectorAll('.hf-switch-row__label')].find(
+    (item) => item.textContent?.trim() === 'Tiene variantes',
+  )!
+  return label.closest<HTMLElement>('[role="switch"]')!
+}
+
+describe('new product — axes reachable where variants are added (L5, D2)', () => {
+  it('shows «Agregar eje» and the suggestion chips in Variantes without touching the switch, and creates with axes + options', async () => {
+    await mountView({})
+    expect(hasVariantsSwitch().getAttribute('aria-checked')).toBe('false')
+    expect(byLabel('Agregar eje', variantsCard())).toBeDefined()
+    const chips = variantsCard().querySelector('[data-testid="axis-suggestions"]')!
+    expect(buttons(chips).map((chip) => chip.textContent?.trim())).toEqual(['Tamaño', 'Color', 'Material', 'Estilo'])
+
+    await click(byLabel('Tamaño', chips))
+    await addAxisFromEditor('Color')
+    // Adding an axis turns variants on, as the switch does.
+    expect(hasVariantsSwitch().getAttribute('aria-checked')).toBe('true')
+
+    await addVariantWith(['Chico', 'Azul'])
+    await addVariantWith(['Grande', 'Rojo'])
+    await createProduct()
+
+    expect(api.create).toHaveBeenCalledTimes(1)
+    const payload = api.create.mock.calls[0]![0]
+    expect(payload.hasVariants).toBe(true)
+    expect(payload.axes).toEqual([{ name: 'Tamaño' }, { name: 'Color' }])
+    expect(payload.variants.map((inline: { options: unknown }) => inline.options)).toEqual([
+      [{ axis: 'Tamaño', value: 'Chico' }, { axis: 'Color', value: 'Azul' }],
+      [{ axis: 'Tamaño', value: 'Grande' }, { axis: 'Color', value: 'Rojo' }],
+    ])
+  })
+
+  it('turning variants on from «Agregar eje» keeps the stock-zeroing question; cancelling adds nothing', async () => {
+    await mountView({})
+    // The field name sits on UInputNumber's hidden input; the visible spinbutton is its sibling.
+    const quantity = document
+      .querySelector('#product-detail-form input[name="quantity"]')
+      ?.parentElement?.querySelector<HTMLInputElement>('input[role="spinbutton"]') ?? null
+    expect(quantity).not.toBeNull()
+    // UInputNumber commits the typed text on Enter/blur.
+    await typeInto(quantity, '5')
+    quantity!.dispatchEvent(new Event('blur', { bubbles: true }))
+    await flushPromises()
+    expect(quantity!.value).toBe('5')
+
+    await addAxisFromEditor('Tamaño')
+    const asked = await answerConfirm(false)
+    expect(asked.description).toBe('El stock actual pasa a 0.')
+    expect(variantsCard().querySelectorAll('[data-testid="axis-row"]')).toHaveLength(0)
+    expect(hasVariantsSwitch().getAttribute('aria-checked')).toBe('false')
+
+    await addAxisFromEditor('Tamaño')
+    await answerConfirm(true)
+    expect(variantsCard().querySelectorAll('[data-testid="axis-row"]')).toHaveLength(1)
+    expect(hasVariantsSwitch().getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('«Agregar variante» on a new product turns variants on too, so the variant reaches the POST', async () => {
+    await mountView({})
+    await click(byLabel('Agregar variante', variantsCard()))
+    expect(hasVariantsSwitch().getAttribute('aria-checked')).toBe('true')
+  })
+})
+
+describe('new product — removing the last axis (D1)', () => {
+  it('each pending variant falls back to its composed name, and the POST sends a valid name', async () => {
+    await mountView({})
+    await addAxisFromEditor('Tamaño')
+    await addVariantWith(['Chico'])
+    await addVariantWith(['Grande'])
+    await click(byLabel('Quitar Tamaño', variantsCard()))
+    expect(variantsCard().querySelectorAll('[data-testid="axis-row"]')).toHaveLength(0)
+
+    await createProduct()
+    expect(api.create).toHaveBeenCalledTimes(1)
+    const payload = api.create.mock.calls[0]![0]
+    expect(payload).not.toHaveProperty('axes')
+    expect(payload.variants.map((inline: { name?: string }) => inline.name)).toEqual(['Chico', 'Grande'])
+    for (const inline of payload.variants) expect(inline).not.toHaveProperty('options')
+  })
+})
+
+describe('saved product — adding an axis waits for the variants (D3)', () => {
+  it('while the variants load, «Agregar eje» is disabled with the reason', async () => {
+    api.getById.mockResolvedValue({ ...baseProduct, axes: [] })
+    api.getVariants.mockReturnValue(new Promise(() => {}))
+    await mountView()
+    expect(byLabel('Agregar eje', variantsCard())!.disabled).toBe(true)
+    expect(variantsCard().textContent).toContain('Espera a que carguen las variantes para agregar un eje.')
+  })
+
+  it('when the variants failed to load, «Agregar eje» stays disabled and nothing is sent', async () => {
+    api.getById.mockResolvedValue({ ...baseProduct, axes: [] })
+    api.getVariants.mockRejectedValue(new Error('offline'))
+    await mountView()
+    expect(byLabel('Agregar eje', variantsCard())!.disabled).toBe(true)
+    expect(variantsCard().textContent).toContain('No se pudieron cargar las variantes')
+    await typeInto(variantsCard().querySelector('input[aria-label="Nombre del eje nuevo"]'), 'Peso')
+    variantsCard()
+      .querySelector('input[aria-label="Nombre del eje nuevo"]')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    expect(api.addAxis).not.toHaveBeenCalled()
+  })
+})

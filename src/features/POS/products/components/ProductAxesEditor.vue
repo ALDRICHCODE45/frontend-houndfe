@@ -35,6 +35,8 @@ const props = defineProps<{
   busy?: boolean
   /** The last server error for an axis action, shown under the list. */
   error?: string
+  /** Why a new axis cannot be added yet (e.g. the saved variants have not loaded): add waits, the reason shows. */
+  addDisabledReason?: string
 }>()
 
 const emit = defineEmits<{
@@ -64,7 +66,10 @@ const nameError = shallowRef('')
 const editingKey = shallowRef<string | null>(null)
 const editingName = shallowRef('')
 
+const addBlocked = computed(() => Boolean(props.busy || props.addDisabledReason))
+
 function submitNew(name: string = newName.value) {
+  if (addBlocked.value) return
   const error = axisNameError(name, names.value)
   if (error) {
     nameError.value = error
@@ -227,10 +232,11 @@ function undoOrder() {
           icon="i-lucide-plus"
           color="neutral"
           variant="outline"
-          :disabled="busy"
+          :disabled="addBlocked"
           @click="submitNew()"
         />
       </div>
+      <p v-if="addDisabledReason" class="product-axes__hint" data-testid="axis-add-blocked">{{ addDisabledReason }}</p>
       <div v-if="chips.length > 0" class="product-axes__suggestions" data-testid="axis-suggestions">
         <span class="product-axes__suggestions-label">Sugerencias:</span>
         <UButton
@@ -240,7 +246,7 @@ function undoOrder() {
           color="neutral"
           variant="soft"
           :label="chip"
-          :disabled="busy"
+          :disabled="addBlocked"
           @click="submitNew(chip)"
         />
       </div>
