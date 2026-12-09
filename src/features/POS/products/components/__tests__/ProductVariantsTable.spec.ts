@@ -47,7 +47,7 @@ describe('ProductVariantsTable reserved stock (restock backorder S6)', () => {
     const wrapper = mountTable({ rows: [{ ...row, quantity: 4, reservedForBackorders: 2 }] })
     const cell = wrapper.get('[data-testid="variant-stock-readonly"]')
     expect(cell.text()).toContain('Disponible 4')
-    expect(cell.text()).toContain('Apartado 2')
+    expect(cell.text()).toContain('2 apartados')
     wrapper.unmount()
   })
 
@@ -314,9 +314,23 @@ describe('ProductVariantsTable', () => {
 
 // D15 (owner, PRODUCTOS-01): «Que tome el precio del producto principal».
 describe('ProductVariantsTable — variant without its own price', () => {
+  // UX audit 5.1 (system «Campo heredado»): the input is empty with the inherited price as its
+  // placeholder, never a literal «0.00»; the note says where it comes from.
   it('says it sells at the product price instead of reading as $0.00', () => {
     const wrapper = mountTable({ rows: [{ ...row, priceCents: 0 }], inheritedPriceCents: 12000 })
-    expect(wrapper.get('[data-testid="variant-inherited-price"]').text()).toBe('Usa el precio del producto ($120.00)')
+    expect(wrapper.get('[data-testid="variant-inherited-price"]').text()).toBe('Hereda del producto ($120.00)')
+    const input = wrapper.get('input[aria-label="Precio público de Tamaño: Grande"]')
+    expect((input.element as HTMLInputElement).value).toBe('')
+    expect(input.attributes('placeholder')).toBe('120.00')
+    wrapper.unmount()
+  })
+
+  it('leaving the inherited price blank saves nothing and shows no error', async () => {
+    const wrapper = mountTable({ rows: [{ ...row, priceCents: 0 }], inheritedPriceCents: 12000 })
+    const input = wrapper.get('input[aria-label="Precio público de Tamaño: Grande"]')
+    await input.trigger('blur')
+    expect(wrapper.emitted('commit-price')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('Escribe el monto')
     wrapper.unmount()
   })
 
@@ -326,3 +340,29 @@ describe('ProductVariantsTable — variant without its own price', () => {
     wrapper.unmount()
   })
 })
+
+// Recheck N10: a table 4px wider than its card showed the fade and «Desplaza la tabla…» for nothing.
+describe('ProductVariantsTable — side-scroll hint threshold (recheck N10)', () => {
+  async function withWidths(scrollWidth: number, clientWidth: number) {
+    const wrapper = mountTable()
+    const scroller = wrapper.get('[data-testid="product-variants-table"]').element as HTMLElement
+    Object.defineProperty(scroller, 'scrollWidth', { configurable: true, value: scrollWidth })
+    Object.defineProperty(scroller, 'clientWidth', { configurable: true, value: clientWidth })
+    scroller.dispatchEvent(new Event('scroll'))
+    await tick()
+    return wrapper
+  }
+
+  it('ignores an overflow of a few pixels', async () => {
+    const wrapper = await withWidths(712, 708)
+    expect(wrapper.find('[data-testid="variants-scroll-hint"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows the hint when columns are really cut', async () => {
+    const wrapper = await withWidths(799, 708)
+    expect(wrapper.find('[data-testid="variants-scroll-hint"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
+

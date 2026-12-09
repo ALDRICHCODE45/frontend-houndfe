@@ -807,3 +807,49 @@ describe('parseSellerSalesReportResponse — handoff 28 additions', () => {
     expectRejection(withPrevious({ timeZone: 'America/Mexico_City' }))
   })
 })
+
+// bulk-selling T2 (handoff 73 §9.8): each top product row adds `quantityScale`, `displayUnit` and
+// `quantityDisplay`; a product sold in units and then in bulk comes as two rows.
+describe('parseSellerSalesReportResponse — bulk top products (handoff 73 §9.8)', () => {
+  function withBulkTopProducts(): Record<string, unknown> {
+    const payload = structuredClone(makeReport())
+    payload.topProducts = [
+      {
+        productId: 'p-1',
+        variantId: null,
+        productName: 'Croqueta granel',
+        variantName: null,
+        quantity: 1250,
+        netSalesCents: 10_000,
+        quantityScale: 1000,
+        displayUnit: 'kg',
+        quantityDisplay: '1.250',
+      },
+      {
+        productId: 'p-1',
+        variantId: null,
+        productName: 'Croqueta granel',
+        variantName: null,
+        quantity: 3,
+        netSalesCents: 24_000,
+        quantityScale: 1,
+        displayUnit: null,
+        quantityDisplay: '3',
+      },
+    ]
+    return payload
+  }
+
+  it('accepts the bulk fields verbatim, two rows for the same product at two scales', () => {
+    const payload = withBulkTopProducts()
+    const report = parseSellerSalesReportResponse(payload, EXPECTATION)
+    expect(report).toEqual(payload)
+    expect(report.topProducts?.map((row) => row.quantityScale)).toEqual([1000, 1])
+  })
+
+  it('still rejects a malformed scale', () => {
+    const payload = withBulkTopProducts()
+    ;(payload.topProducts as Array<Record<string, unknown>>)[0]!.quantityScale = 0
+    expect(() => parseSellerSalesReportResponse(payload, EXPECTATION)).toThrow(ZodError)
+  })
+})

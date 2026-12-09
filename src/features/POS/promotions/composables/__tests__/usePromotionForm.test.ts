@@ -1199,6 +1199,20 @@ describe('mapApiErrorToFields', () => {
     expect(result.toastMessage).not.toBeNull()
   })
 
+  // Handoff 73 §9.5: «Lleva X paga Y» on a bulk product → 400 with the code in `error`.
+  it('maps PROMOTION_BULK_NOT_SUPPORTED (any casing) to a clear Spanish error on targetItems, no toast', () => {
+    for (const error of ['PROMOTION_BULK_NOT_SUPPORTED', 'promotion_bulk_not_supported']) {
+      const result = mapApiErrorToFields({ error, message: 'BUY_X_GET_Y promotions cannot target products sold in bulk' })
+      expect(result.fieldErrors).toEqual([
+        {
+          path: 'targetItems',
+          message: '«Lleva X paga Y» no aplica a productos a granel. Usa un descuento por porcentaje o por monto.',
+        },
+      ])
+      expect(result.toastMessage).toBeNull()
+    }
+  })
+
   it('maps DUPLICATE_TARGET to field-level error on targetItems (S39)', () => {
     const result = mapApiErrorToFields({ error: 'DUPLICATE_TARGET', message: 'duplicate' })
     expect(result.fieldErrors).toHaveLength(1)

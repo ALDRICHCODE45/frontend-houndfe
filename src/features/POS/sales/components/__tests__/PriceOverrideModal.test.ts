@@ -558,4 +558,11 @@ describe('PriceOverrideModal', () => {
     expect(wrapper.find('[data-testid="manager-approval"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('No se pudo aplicar el cambio de precio.')
   })
+
+  // bulk-selling verify L6 (handoff 73 §9.2): a weight line's price is per kg / l.
+  it('a weight line reads «Precio por kg», never «Precio por unidad»', async () => {
+    const wrapper = await openModal(BOARD_PRICES, { productName: 'Croqueta', currentUnitPriceCents: 8000, unitLabel: 'kg', quantityText: '0.400 kg' })
+    expect(wrapper.text()).toContain('Precio por kg')
+    expect(wrapper.text()).not.toContain('Precio por unidad')
+  })
 })

@@ -70,8 +70,9 @@ function navigate(to: string) {
 }
 
 /** «Vender ahora» (owner L6): the POS opens and runs its own new-tab + add flow. */
-function sellNow(productId: string, variantId: string | null) {
-  requestSaleWithProduct({ productId, variantId })
+function sellNow(productId: string, variantId: string | null, presentationId?: string) {
+  // Handoff 73 §5.2: a PRESENTATION hit sells that pack.
+  requestSaleWithProduct(presentationId ? { productId, variantId, presentationId } : { productId, variantId })
   navigate('/pos/ventas/nueva')
 }
 

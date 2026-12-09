@@ -1,0 +1,21 @@
+/*
+ * POS settings choices (live audit H3, M11). Feature-level until design/system.md settles the
+ * HfSegmented rules (label length, height, dark selection):
+ * - a long label wraps inside its segment instead of being cut («Pedir PIN de…»);
+ * - in dark mode the selected segment is marked with the selection tokens, not only by text weight
+ *   (surface on the muted track measured about 1.1:1).
+ */
+.hf-ui .pos-settings-choices .hf-segmented__segment {
+  padding: 6px 8px;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: normal;
+}
+
+.dark .hf-ui .pos-settings-choices .hf-segmented__segment[aria-checked='true'],
+.dark .hf-ui.pos-settings-choices .hf-segmented__segment[aria-checked='true'],
+.hf-ui.dark .pos-settings-choices .hf-segmented__segment[aria-checked='true'] {
+  border-color: var(--hf-active);
+  background-color: var(--hf-active-soft);
+  color: var(--hf-active);
+}

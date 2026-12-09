@@ -12,6 +12,13 @@ const APP_ACTIONS: AppAction[] = [
   'validate',
   // ODD owner-decisions-permissions T6 (handoff 59): start:DeliveryRoute would drop silently without it.
   'start',
+  // Handoff 71 §7: send/receive/cancel/resolve:BranchTransfer would drop silently without them.
+  'send',
+  'receive',
+  'cancel',
+  'resolve',
+  // reserved-stock T2 (handoff 70 §8.2): approve:ReservedStockOverride would drop silently without it.
+  'approve',
   'manage',
 ]
 const APP_SUBJECTS: AppSubject[] = [
@@ -20,6 +27,13 @@ const APP_SUBJECTS: AppSubject[] = [
   'ProcurementPurchaseOrder',
   'ProcurementOrderConfirmation',
   'ProcurementOrderCancellation',
+  'ProcurementOrderClosure',
+  'ProcurementGoodsReceipt',
+  'ProcurementGoodsReceiptReversal',
+  'ProcurementReceivingSettings',
+  // Handoff 71 §7: without these entries every transfer grant drops silently.
+  'BranchTransfer',
+  'BranchTransferSettings',
   'Order',
   'User',
   'Role',
@@ -119,6 +133,11 @@ const APP_SUBJECTS: AppSubject[] = [
   // validate:PriceOverride drop silently — «Punto de venta» and the manager PIN would never open.
   'PosSettings',
   'PriceOverride',
+  // reserved-stock T2 (handoff 70 §8.2): selling stock held by deferred sales with a manager PIN.
+  'ReservedStockOverride',
+  // customer-credit T1 (handoff 72 §8): without them the credit codes drop silently.
+  'CustomerCredit',
+  'CreditLimitOverride',
   'ProductCost',
   // ODD pos-sale-ux-redesign T4i (handoff 44 §6.1): without it delete:SalePromotion drops silently and
   // nobody could remove an automatic promotion from a sale.

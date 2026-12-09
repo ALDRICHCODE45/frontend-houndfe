@@ -1845,3 +1845,10 @@ body[data-catalog-theme='light'] .catalog-filter-sheet-foot .catalog-button {
     transition: none;
   }
 }
+
+/* UX audit 6.4: with room to spare, «Precios: Precio regular» is not cut. */
+@media (min-width: 1280px) {
+  body[data-catalog-theme='light'] .catalog-header-controls {
+    max-width: 18rem;
+  }
+}

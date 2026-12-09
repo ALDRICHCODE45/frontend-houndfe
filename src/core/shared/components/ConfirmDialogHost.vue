@@ -13,6 +13,7 @@ const options = computed(() => pending.value?.options)
 <template>
   <ConfirmModal
     :open="pending !== null"
+    :class="options?.dialogClass"
     :title="options?.title"
     :description="options?.description ?? ''"
     :confirm-label="options?.confirmLabel"

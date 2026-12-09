@@ -215,7 +215,7 @@ const requirementLabel = (key: string) => prepared.value?.requirements.find(entr
     </template>
   </USlideover>
 
-  <UModal v-model:open="editingOpen" :title="editing?.kind === 'warnings' ? (editing.index === null ? 'Nuevo aviso' : 'Editar aviso') : (editing?.index === null ? 'Nuevo requisito' : 'Editar requisito')"
+  <UModal class="hf-dialog" v-model:open="editingOpen" :title="editing?.kind === 'warnings' ? (editing.index === null ? 'Nuevo aviso' : 'Editar aviso') : (editing?.index === null ? 'Nuevo requisito' : 'Editar requisito')"
     description="Se guarda con la fuente de la tarjeta." :ui="{ content: 'hf-theme hf-ui' }">
     <template #body>
       <div v-if="editing" class="care">
@@ -261,9 +261,9 @@ const requirementLabel = (key: string) => prepared.value?.requirements.find(entr
     </template>
   </UModal>
 
-  <ConfirmModal v-model:open="askDiscard" title="¿Descartar la revisión de cuidado?" confirm-label="Descartar revisión" confirm-color="error"
+  <ConfirmModal class="hf-dialog" v-model:open="askDiscard" title="¿Descartar la revisión de cuidado?" confirm-label="Descartar revisión" confirm-color="error"
     description="Se quitan los requisitos, los avisos y lo escrito en esta revisión." :ui="{ content: 'hf-theme hf-ui' }" @confirm="discardConfirmed" />
-  <ConfirmModal v-model:open="removingOpen" :title="removing?.kind === 'warnings' ? '¿Quitar el aviso?' : '¿Quitar el requisito?'"
+  <ConfirmModal class="hf-dialog" v-model:open="removingOpen" :title="removing?.kind === 'warnings' ? '¿Quitar el aviso?' : '¿Quitar el requisito?'"
     :confirm-label="removing?.kind === 'warnings' ? 'Quitar aviso' : 'Quitar requisito'" confirm-color="error"
     :description="removing?.kind === 'warnings' ? 'El aviso deja de guardarse en esta revisión.' : 'Los avisos que vienen de él dejan de mencionarlo.'"
     :ui="{ content: 'hf-theme hf-ui' }" @confirm="removeConfirmed" />

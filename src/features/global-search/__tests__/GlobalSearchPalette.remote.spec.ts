@@ -127,6 +127,52 @@ describe('GlobalSearchPalette — live results', () => {
     expect(router.currentRoute.value.path).toBe('/pos/ventas/nueva')
   })
 
+  // Live bulk audit A4 (handoff 73 §5.2): kg readings, and a pack row sells that pack.
+  it('a bulk product reads kg; «Vender ahora» on a pack row hands over the pack', async () => {
+    const bulk: RemoteSearchResponse = {
+      groups: [
+        {
+          scope: 'products',
+          total: 2,
+          totalCapped: false,
+          hasMore: false,
+          items: [
+            {
+              id: 'g1',
+              title: 'Croqueta granel',
+              meta: { kind: 'PRODUCT', productId: 'g1', variantId: null, sellInPos: true, stock: 5250, stockDisplay: '5.250', addable: true, priceCents: 10000, sku: null, barcode: null, brand: null, isService: false, hasVariants: false, soldInBulk: true, quantityScale: 1000, displayUnit: 'kg', presentationId: null, presentation: null },
+            },
+            {
+              id: 'pr-1',
+              title: 'Croqueta granel — Bolsa 400 g',
+              meta: {
+                kind: 'PRESENTATION', productId: 'g1', variantId: null, presentationId: 'pr-1', sellInPos: true, stock: 5250, stockDisplay: '5.250', addable: true, priceCents: 4000, sku: null, barcode: null, brand: null, isService: false, hasVariants: false, soldInBulk: true, quantityScale: 1000, displayUnit: 'kg',
+                presentation: { id: 'pr-1', name: 'Bolsa 400 g', baseQuantity: 400, baseQuantityDisplay: '0.400', displayUnit: 'kg', priceCents: 4000, priceSource: 'FIXED' },
+              },
+            },
+          ],
+        },
+      ],
+      exact: null,
+    }
+    const remote: GlobalSearchRemoteSource = { available: true, searchRemote: vi.fn(async () => bulk) }
+    await openPalette({ remote })
+    await type('croqueta')
+    const rows = $$('[role="option"]')
+    const product = rows.find((o) => o.textContent?.includes('Croqueta granel') && !o.textContent.includes('Bolsa'))!
+    expect(product.textContent).toContain('$100.00 / kg')
+    expect(product.textContent).toContain('5.250 kg disponibles')
+    expect(product.textContent).not.toContain('5250')
+    const pack = rows.find((o) => o.textContent?.includes('Bolsa 400 g'))!
+    expect(pack.textContent).toContain('Paquete de 0.400 kg')
+    expect(pack.textContent).toContain('$40.00 / paquete')
+    pack.querySelector<HTMLButtonElement>('[data-slot="gs-primary"]')!.click()
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 5))
+    await flushPromises()
+    expect(takeSaleIntent()).toEqual({ productId: 'g1', variantId: null, presentationId: 'pr-1' })
+  })
+
   it('«Ver los 23» in the group header applies the Productos scope', async () => {
     const remote: GlobalSearchRemoteSource = { available: true, searchRemote: vi.fn(async () => RESPONSE) }
     await openPalette({ remote })

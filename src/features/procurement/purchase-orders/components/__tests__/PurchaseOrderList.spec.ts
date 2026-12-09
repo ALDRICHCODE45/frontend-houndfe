@@ -82,7 +82,7 @@ describe('proveedor cell', () => {
 })
 
 describe('estado cell', () => {
-  it.each([['DRAFT', 'Borrador', 'neutral'], ['CONFIRMED', 'Confirmada', 'success'], ['CANCELLED', 'Cancelada', 'neutral']] as const)('shows a %s order as a %s status badge with the %s tone, in cells and cards', (status, label, tone) => {
+  it.each([['DRAFT', 'Borrador', 'neutral'], ['CONFIRMED', 'Confirmada', 'info'], ['CANCELLED', 'Cancelada', 'neutral']] as const)('shows a %s order as a %s status badge with the %s tone, in cells and cards', (status, label, tone) => {
     const wrapper = mountList([{ ...row, status }])
     const badges = wrapper.findAll('[data-testid="order-status"]')
     expect(badges.map(badge => badge.text())).toEqual([label, label])

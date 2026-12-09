@@ -1,6 +1,7 @@
 import type { PaginatedResponse, ServerTableParams } from '@/core/shared/types/table.types'
 import type { AxiosProgressEvent } from 'axios'
 import { http } from '@/core/shared/api/http'
+import { parseReservedBreakdown, type ReservedBreakdown } from '../utils/stockReading'
 import type {
   AddProductAxisBody,
   BrandOption,
@@ -43,6 +44,7 @@ import type {
   VariantPatchCatalogPayload,
   VariantPrice,
 } from '../interfaces/product.types'
+import type { ProductBulkFields } from '../interfaces/bulk.types'
 
 // ── List query params ─────────────────────────────────────────────────────────
 
@@ -82,19 +84,51 @@ function getBrandName(item: ProductBackendResponse): string {
 }
 
 /**
- * Restock backorder stock fields (handoff 26). Added only when the backend sends them, so a response
- * without them maps exactly as before.
+ * Restock backorder stock fields (handoff 26) and the reserved breakdown (handoff 70 §6). Added only
+ * when the backend sends them, so a response without them maps exactly as before.
  */
+type ReservedStockFields = {
+  stockOnHand?: number
+  reservedForBackorders?: number
+  availableToSell?: number
+  reserved?: ReservedBreakdown
+}
+
 function reservedStockFields(item: {
   stockOnHand?: number
   reservedForBackorders?: number
   availableToSell?: number
-}): { stockOnHand?: number; reservedForBackorders?: number; availableToSell?: number } {
-  const fields: { stockOnHand?: number; reservedForBackorders?: number; availableToSell?: number } = {}
+  reserved?: unknown
+}): ReservedStockFields {
+  const fields: ReservedStockFields = {}
   if (typeof item.stockOnHand === 'number') fields.stockOnHand = item.stockOnHand
   if (typeof item.reservedForBackorders === 'number') fields.reservedForBackorders = item.reservedForBackorders
   if (typeof item.availableToSell === 'number') fields.availableToSell = item.availableToSell
+  const reserved = parseReservedBreakdown(item.reserved)
+  if (reserved) fields.reserved = reserved
   return fields
+}
+
+/**
+ * bulk-selling (handoff 73 §5): `soldInBulk`, `quantityScale`, `displayUnit` and the `*Display` texts,
+ * added only when the backend sends them, so a normal (or older) response maps exactly as before.
+ */
+const BULK_KEYS = [
+  'soldInBulk',
+  'quantityScale',
+  'displayUnit',
+  'quantityDisplay',
+  'minQuantityDisplay',
+  'stockOnHandDisplay',
+  'availableToSellDisplay',
+  'reservedTotalDisplay',
+  'variantStockTotalDisplay',
+] as const satisfies readonly (keyof ProductBulkFields)[]
+
+export function bulkFieldsOf(item: ProductBulkFields): ProductBulkFields {
+  const fields: Record<string, unknown> = {}
+  for (const key of BULK_KEYS) if (item[key] !== undefined) fields[key] = item[key]
+  return fields as ProductBulkFields
 }
 
 /** PRODUCTOS-08 (handoff 58): the archive stamp, added only when the backend sends it. */
@@ -112,8 +146,9 @@ function mapStatus(item: ProductBackendResponse): Product['status'] {
 
   if (!(item.useStock ?? true)) return 'active'
 
-  // Units held for backorders are promised, not gone: the product is not «Sin stock».
+  // Units held for backorders or deferred sales are promised, not gone: the product is not «Sin stock».
   if ((item.reservedForBackorders ?? 0) > 0) return 'active'
+  if ((parseReservedBreakdown(item.reserved)?.total ?? 0) > 0) return 'active'
 
   if (item.hasVariants && item.variantStockTotal != null) {
     return item.variantStockTotal > 0 ? 'active' : 'out_of_stock'
@@ -147,6 +182,7 @@ function mapProduct(item: ProductBackendResponse): Product {
     variantStockTotal: item.variantStockTotal ?? null,
     variantCount: item.variantCount ?? null,
     ...reservedStockFields(item),
+    ...bulkFieldsOf(item),
     ...archiveFields(item),
     ...fromProductRawAdvancedCatalog(item),
     status: mapStatus(item),
@@ -176,7 +212,13 @@ function mapProductDetail(item: ProductBackendResponse): ProductDetail {
     purchaseGrossCostCents: item.purchaseCost?.grossCents ?? item.purchaseGrossCostCents ?? 0,
     serviceDetail: normalizeServiceDetail(item.serviceDetail),
     axes: sortAxes(item.axes),
+    ...(Array.isArray(item.presentations) ? { presentations: item.presentations } : {}),
   }
+}
+
+/** The detail mapper for sibling transports (bulk conversion answers the same shape, handoff 73 §3). */
+export function mapProductDetailResponse(item: ProductBackendResponse): ProductDetail {
+  return mapProductDetail(item)
 }
 
 /** Handoff 68: `axes` in position order; a product without axes (or an older response) reads `[]`. */
@@ -280,6 +322,7 @@ function mapVariant(productId: string, item: ProductVariantBackendResponse): Pro
       (item.purchaseNetCostCents != null ? item.purchaseNetCostCents / 100 : null),
     variantPrices: item.variantPrices ?? [],
     ...reservedStockFields(item),
+    ...bulkFieldsOf(item),
     ...fromVariantRawCatalog(item),
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
@@ -353,6 +396,7 @@ function mapLot(productId: string, item: ProductLotBackendResponse): ProductLot 
     lotNumber: item.lotNumber ?? item.lot ?? '—',
     expirationDate: item.expirationDate ?? item.expiresAt ?? null,
     quantity: item.quantity ?? 0,
+    ...(typeof item.quantityDisplay === 'string' ? { quantityDisplay: item.quantityDisplay } : {}),
     manufactureDate: item.manufactureDate ?? null,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,

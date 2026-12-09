@@ -1,3 +1,34 @@
+/**
+ * Handoff 72 §4: the customer's credit as the server computes it. `limitCents` and `days` are the
+ * EFFECTIVE values (customer's own, else the branch's); `source` tells where the LIMIT comes from
+ * (never the days). `availableCents` is `null` without a limit and `0` when credit is off. The block
+ * only comes with `read:Sale` or `read:CustomerCredit`: absent means «no access», never «no credit».
+ */
+export interface CustomerCreditBlock {
+  enabled: boolean
+  limitCents: number | null
+  days: number
+  note: string | null
+  openDebtCents: number
+  overdueDebtCents: number
+  availableCents: number | null
+  source: 'CUSTOMER' | 'BRANCH'
+}
+
+/**
+ * Handoff 72 §3: the customer's OWN credit values (`null` = follows the branch). Present only when
+ * the response carries the raw columns; `undefined` = unknown.
+ */
+export interface CustomerCreditSettings {
+  creditEnabled: boolean | null
+  creditLimitCents: number | null
+  creditDays: number | null
+  creditNote: string | null
+}
+
+/** Handoff 72 §3: PATCH body of the credit fields. Absent = unchanged; `null` = back to the branch. */
+export type UpdateCustomerCreditPayload = Partial<CustomerCreditSettings>
+
 // Backend response shape
 export interface CustomerBackendResponse {
   id: string
@@ -34,6 +65,12 @@ export interface CustomerBackendResponse {
   // Handoff 49 §1.3: on `GET /customers/:id`, POST/PATCH and archive/restore. ISO instant / user id.
   archivedAt?: string | null
   archivedBy?: string | null
+  // Handoff 72 §3–§4: the own credit columns and the computed block (with read:Sale or read:CustomerCredit).
+  creditEnabled?: boolean | null
+  creditLimitCents?: number | null
+  creditDays?: number | null
+  creditNote?: string | null
+  credit?: CustomerCreditBlock
   createdAt: string
   updatedAt: string
 }
@@ -114,6 +151,10 @@ export interface CustomerDetail extends Customer {
    */
   archivedAt?: string | null
   archivedBy?: string | null
+  /** Handoff 72 §4: absent without read:Sale nor read:CustomerCredit (never «no credit»). */
+  credit?: CustomerCreditBlock
+  /** Handoff 72 §3: the customer's own values, when the response carries them. */
+  creditSettings?: CustomerCreditSettings
 }
 
 export interface CustomerAddress {

@@ -21,6 +21,7 @@
  * data), address + package in ONE card, and «Tarifa» (Servicio | Entrega |
  * Precio, ✓ on the chosen rate). Every button has an icon and a label.
  */
+import { lineCountText, lineUnitCount } from '../../utils/bulkLine.utils'
 import { computed, nextTick, ref, watch } from 'vue'
 import type { CalendarDate } from '@internationalized/date'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
@@ -54,12 +55,10 @@ const customerName = computed(() => {
 })
 /** Board 07: «Pedido de Bruno Hernández» (just «Pedido» without a customer). */
 const title = computed(() => (customerName.value ? `Pedido de ${customerName.value}` : 'Pedido'))
-const units = computed(() => props.draft.items.reduce((sum, item) => sum + item.quantity, 0))
+const units = computed(() => props.draft.items.reduce((sum, item) => sum + lineUnitCount(item), 0))
 /** «productos / unidades» everywhere (ODD pos-sale-ux-redesign S10, audit «artículos»). */
-const countText = computed(() => {
-  const n = props.draft.items.length
-  return `${n} ${n === 1 ? 'producto' : 'productos'} · ${units.value} ${units.value === 1 ? 'unidad' : 'unidades'}`
-})
+// Live bulk audit M4: weights and packs are counted apart (unit products only: the old wording).
+const countText = computed(() => lineCountText(props.draft.items))
 
 const METHOD_TEXT: Record<DeliveryMethod, { label: string; icon: string }> = {
   CARRIER: { label: 'Paquetería', icon: 'i-lucide-package' },

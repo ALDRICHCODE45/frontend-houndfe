@@ -33,11 +33,13 @@ describe('detail header', () => {
   it('words the meta date after what closed the order', () => {
     const confirmed = mountHeader({ order: { ...order, status: 'CONFIRMED', confirmedAt: '2026-11-04T09:00:00Z' } })
     expect(confirmed.get('.order-header-meta').text()).toContain(`confirmada ${formatShortDateTime('2026-11-04T09:00:00Z')}`)
-    expect(confirmed.get('[data-testid="order-status"]').attributes('data-tone')).toBe('success')
+    expect(confirmed.get('[data-testid="order-status"]').attributes('data-tone')).toBe('info')
     const cancelled = mountHeader({ order: { ...order, status: 'CANCELLED', cancelledAt: '2026-11-05T09:00:00Z' } })
     expect(cancelled.get('.order-header-meta').text()).toContain(`cancelada ${formatShortDateTime('2026-11-05T09:00:00Z')}`)
     expect(cancelled.get('[data-testid="order-status"]').attributes('data-tone')).toBe('neutral')
-    confirmed.unmount(); cancelled.unmount()
+    const closed = mountHeader({ order: { ...order, status: 'CLOSED', confirmedAt: '2026-11-04T09:00:00Z', closedAt: '2026-11-06T09:00:00Z' } })
+    expect(closed.get('.order-header-meta').text()).toContain(`cerrada ${formatShortDateTime('2026-11-06T09:00:00Z')}`)
+    confirmed.unmount(); cancelled.unmount(); closed.unmount()
   })
   it('titles a missing supplier and a new order', () => {
     expect(mountHeader({ order: { ...order, supplierDisplaySnapshot: null } }).get('h2').text()).toBe('Sin proveedor')
@@ -115,5 +117,18 @@ describe('detail header', () => {
     expect(buttons[buttons.length - 1]!.attributes('aria-label')).toBe('Más acciones de la orden')
     expect(wrapper.getComponent(OrderStepStrip).props('compact')).toBe(true)
     wrapper.unmount()
+  })
+})
+
+// Report 7.3: on the phone «Recibir mercancía» rides the sticky bar, never over the status and the title.
+describe('receive primary on the phone', () => {
+  it('shows it in the header on desktop only', () => {
+    const received = { ...order, status: 'PARTIALLY_RECEIVED' as const }
+    const desktop = mountHeader({ order: received, showConfirm: false, showReceive: true, receiveEnabled: true })
+    expect(desktop.find('[data-testid="receive-order"]').exists()).toBe(true)
+    desktop.unmount()
+    const phone = mountHeader({ order: received, showConfirm: false, showReceive: true, receiveEnabled: true, mobile: true })
+    expect(phone.find('[data-testid="receive-order"]').exists()).toBe(false)
+    phone.unmount()
   })
 })

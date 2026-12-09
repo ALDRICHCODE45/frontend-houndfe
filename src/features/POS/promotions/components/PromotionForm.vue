@@ -139,6 +139,10 @@ watch(
   },
 )
 
+// Server errors about the chosen products (PROMOTION_BULK_NOT_SUPPORTED, DUPLICATE_TARGET,
+// INVALID_TARGET) have no input of their own: they read under «Aplica a».
+const targetItemsError = computed(() => props.apiErrors?.find((error) => error.path === 'targetItems')?.message ?? null)
+
 // Clear API errors when user modifies the form
 watch(
   () => ({ ...formState }),
@@ -536,6 +540,12 @@ const overlapTitle = computed(() =>
                 @update:target-type="onAppliesToChange"
                 @update:selected-items="formState.targetItems = $event"
               />
+              <p
+                v-if="targetItemsError"
+                data-testid="target-items-error"
+                role="alert"
+                class="mt-2 flex items-start gap-1.5 text-[13px] font-medium text-(--hf-danger)"
+              ><UIcon name="i-lucide-circle-alert" class="mt-0.5 size-4 shrink-0" aria-hidden="true" /><span>{{ targetItemsError }}</span></p>
             </div>
           </div>
         </HfSectionCard>
@@ -677,6 +687,12 @@ const overlapTitle = computed(() =>
                 @update:target-type="onAppliesToChange"
                 @update:selected-items="formState.targetItems = $event"
               />
+              <p
+                v-if="targetItemsError"
+                data-testid="target-items-error"
+                role="alert"
+                class="mt-2 flex items-start gap-1.5 text-[13px] font-medium text-(--hf-danger)"
+              ><UIcon name="i-lucide-circle-alert" class="mt-0.5 size-4 shrink-0" aria-hidden="true" /><span>{{ targetItemsError }}</span></p>
             </div>
           </div>
         </HfSectionCard>

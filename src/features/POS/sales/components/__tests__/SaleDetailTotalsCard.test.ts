@@ -80,7 +80,7 @@ describe('SaleDetailTotalsCard', () => {
     })
 
     const discountValue = wrapper.get('[data-testid="totals-discount-value"]')
-    expect(discountValue.text()).toBe('-$140.00')
+    expect(discountValue.text()).toBe('\u2212$140.00')
   })
 
   // sales-detail-redesign: receipt totals now show the full payment
@@ -257,5 +257,16 @@ describe('SaleDetailTotalsCard — the shipping of an order (ENVIOS-09)', () => 
       props: { subtotalCents: 159900, discountCents: 10000, totalCents: 149900, paidCents: 149900, debtCents: 0, changeDueCents: 0 },
     })
     expect(wrapper.find('[data-testid="totals-shipping-row"]').exists()).toBe(false)
+  })
+
+  // Live audit M10: a sale with debt shows when it is due.
+  it('shows «Vence el 19 dic 2026» under Deuda when there is debt and a due date', () => {
+    const base = { subtotalCents: 18900, discountCents: 0, totalCents: 18900, paidCents: 0, debtCents: 18900, changeDueCents: 0 }
+    const withDue = mountCard({ props: { ...base, dueDate: '2026-12-19T11:33:34.000Z' } })
+    expect(withDue.get('[data-testid="totals-due-date"]').text()).toBe('Vence el 19 dic 2026')
+    const paid = mountCard({ props: { ...base, debtCents: 0, paidCents: 18900, dueDate: '2026-12-19T11:33:34.000Z' } })
+    expect(paid.find('[data-testid="totals-due-date"]').exists()).toBe(false)
+    const none = mountCard({ props: { ...base, dueDate: null } })
+    expect(none.find('[data-testid="totals-due-date"]').exists()).toBe(false)
   })
 })

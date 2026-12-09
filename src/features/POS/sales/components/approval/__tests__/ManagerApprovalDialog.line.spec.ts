@@ -33,7 +33,7 @@ const stubs: Record<string, Exclude<Stubs, string[]>[string]> = {
   UModal: { props: ['title', 'description'], template: '<div><h2>{{ title }}</h2><p data-testid="desc">{{ description }}</p><slot name="body" /><slot name="footer" /></div>' },
   UButton: buttonStub,
   UInput: inputStub,
-  UFormField: { props: ['label', 'error'], template: '<div><span>{{ label }}</span><slot /><p v-if="error">{{ error }}</p></div>' },
+  UFormField: { props: ['label', 'error'], template: '<div><span>{{ label }}</span><slot /><div v-if="typeof error === \'string\' && error" :id="`${label}-error`"><slot name="error" :error="error">{{ error }}</slot></div></div>' },
   UAlert: { props: ['description'], template: '<p role="alert">{{ description }}</p>' },
   UIcon: { template: '<i />' },
 }
@@ -137,7 +137,7 @@ describe('ManagerApprovalDialog — gift a line (S4)', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="approval-error"]').text()).toBe(
-      'PIN incorrecto. Quedan 3 intentos antes de que se bloquee 15 minutos.',
+      'PIN incorrecto de Gerente Uno. Quedan 3 intentos antes de que se bloquee 15 minutos.',
     )
     expect(send.mock.calls[0]![0].approval.pin).toBe('')
     expect(wrapper.emitted('update:open')).toBeUndefined()

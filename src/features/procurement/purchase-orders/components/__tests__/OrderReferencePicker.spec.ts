@@ -39,3 +39,36 @@ describe('searchable order reference picker', () => {
     wrapper.unmount()
   })
 })
+
+// Shared picker bug (seen live in transfers): USelectMenu reset its search on every pick, so the next list was the
+// cached unfiltered page and an Enter or a click before fresh results added the wrong product.
+describe('only a choice from results of the typed text counts', () => {
+  const stubs = { global: { stubs: { SelectMenu: select, USelectMenu: select, UButton: true } } }
+  const croquetas = { id: 'croquetas', label: 'Croquetas' }
+  const arena = { id: 'arena', label: 'Arena' }
+  it('keeps the search after a pick instead of falling back to the unfiltered page', () => {
+    const menuStub = defineComponent({ props: ['resetSearchTermOnSelect'], template: '<div/>' })
+    const wrapper = mount(OrderReferencePicker, { props: { modelValue: null, items: [], searchTerm: '', placeholder: 'Producto', searchPlaceholder: 'Buscar...' }, global: { stubs: { SelectMenu: menuStub, USelectMenu: menuStub, UButton: true } } })
+    expect(wrapper.getComponent(menuStub).props('resetSearchTermOnSelect')).toBe(false)
+  })
+  it('ignores a pick on a stale page and hides it until the items answer what is typed', async () => {
+    // The unfiltered page is still on screen; the person has already typed «are».
+    const wrapper = mount(OrderReferencePicker, { props: { modelValue: null, items: [croquetas], resultsFor: '', searchTerm: '', placeholder: 'Producto', searchPlaceholder: 'Buscar...' }, ...stubs })
+    const menu = wrapper.getComponent(select)
+    menu.vm.$emit('update:searchTerm', 'are')
+    await wrapper.vm.$nextTick()
+    expect(menu.props('items')).toEqual([])
+    menu.vm.$emit('update:modelValue', 'croquetas')
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    // The results of «are» arrive: now the pick counts, and it is the product chosen.
+    await wrapper.setProps({ searchTerm: 'are', items: [arena], resultsFor: 'are' })
+    expect(menu.props('items')).toEqual([arena])
+    menu.vm.$emit('update:modelValue', 'arena')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[arena]])
+  })
+  it('accepts results while the owner gives no resultsFor (supplier pickers)', () => {
+    const wrapper = mount(OrderReferencePicker, { props: { modelValue: null, items: [arena], searchTerm: '', placeholder: 'Producto', searchPlaceholder: 'Buscar...' }, ...stubs })
+    wrapper.getComponent(select).vm.$emit('update:modelValue', 'arena')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[arena]])
+  })
+})

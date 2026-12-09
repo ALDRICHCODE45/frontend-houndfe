@@ -8,7 +8,7 @@ describe('purchase order product adapter', () => {
     const product = { id: 'p', name: 'Arroz', type: 'PRODUCT', unit: 'KILOGRAMO', hasVariants: true, useStock: false }
     vi.mocked(http.get).mockResolvedValue({ data: [{ ...product, price: '123', privateField: 'omit' }] })
     const signal = new AbortController().signal
-    expect(await purchaseOrderProductsApi.list({ search: ' arroz ', page: 2, limit: 25 }, signal)).toEqual([product])
+    expect(await purchaseOrderProductsApi.list({ search: ' arroz ', page: 2, limit: 25 }, signal)).toEqual([{ ...product, useLotsAndExpirations: false }])
     expect(http.get).toHaveBeenCalledExactlyOnceWith('/products', { params: { search: ' arroz ', type: 'PRODUCT', page: 2, limit: 25 }, signal })
   })
   it('reads encoded product variants as a plain array without filtering', async () => {
@@ -16,6 +16,14 @@ describe('purchase order product adapter', () => {
     const signal = new AbortController().signal
     expect(await purchaseOrderProductsApi.variants('p/a', signal)).toEqual([{ id: 'v', name: 'Grande' }, { id: 'w', name: 'Chico' }])
     expect(http.get).toHaveBeenCalledExactlyOnceWith('/products/p%2Fa/variants', { signal })
+  })
+  // Handoff 69 §8: the receiving form shows lot capture from this flag.
+  it('keeps useLotsAndExpirations and useStock of every GET /products item (§8)', async () => {
+    vi.mocked(http.get).mockResolvedValue({ data: [{ id: 'p', name: 'A', type: 'PRODUCT', unit: null, hasVariants: false, useStock: true, useLotsAndExpirations: true }, { id: 'q', name: 'B', type: 'PRODUCT', unit: null, hasVariants: false, useStock: false, useLotsAndExpirations: false }] })
+    const [withLots, plain] = await purchaseOrderProductsApi.list({ search: '', page: 1, limit: 25 })
+    expect(withLots).toMatchObject({ useStock: true, useLotsAndExpirations: true })
+    expect(plain).toMatchObject({ useStock: false, useLotsAndExpirations: false })
+    expect(Object.keys(plain!)).toEqual(['id', 'name', 'type', 'unit', 'hasVariants', 'useStock', 'useLotsAndExpirations'])
   })
   // D30 / COMPRAS-22: the cost proposal comes from GET /procurement/purchase-orders/current-cost, not from the catalog rows.
   it('carries no cost of its own from the catalog rows', async () => {

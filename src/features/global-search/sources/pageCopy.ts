@@ -25,6 +25,14 @@ export const PAGE_COPY: Record<string, PageCopy> = {
   'chatbot-requests': { description: 'Solicitudes que llegaron por el chatbot', keywords: ['whatsapp', 'bandeja'] },
   'procurement-suppliers': { description: 'Proveedores y sus datos de contacto' },
   'procurement-purchase-orders': { description: 'Pedidos a proveedores', keywords: ['compras', 'oc'] },
+  'procurement-receipts': {
+    description: 'Mercancía recibida y compras directas',
+    keywords: ['recepción', 'recibir mercancía', 'compra directa', 'entrada'],
+  },
+  'inventory-transfers': {
+    description: 'Mercancía entre tus sucursales: enviar, recibir y resolver faltantes',
+    keywords: ['traspaso', 'traspasos', 'transferencia', 'enviar a sucursal', 'cedis'],
+  },
   'rrhh-colaboradores': { description: 'Equipo, expedientes y contratos', keywords: ['empleados', 'personal'] },
   'rrhh-vencimientos': { description: 'Documentos de colaboradores por vencer' },
   'rrhh-aprobaciones': { description: 'Vacaciones y permisos por validar', keywords: ['vacaciones', 'permisos'] },

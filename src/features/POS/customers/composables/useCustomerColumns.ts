@@ -41,6 +41,8 @@ export const CUSTOMERS_DEFAULT_COLUMN_VISIBILITY: VisibilityState = {
   salesCount: false,
   averageTicket: false,
   isTrusted: false,
+  // customer-credit T1: kept in «Columnas» so the S3 default of 7 data columns does not change.
+  credit: false,
 }
 
 const RIGHT = { class: { th: 'text-right', td: 'text-right' } }
@@ -51,7 +53,14 @@ const RIGHT = { class: { th: 'text-right', td: 'text-right' } }
  * on every column so none inherits TanStack's default-on sort. Headers of the sortable columns come
  * from the #<id>-header slots (SortableHeader) in CustomersView.vue.
  */
-export function useCustomerColumns({ canReadSales }: { canReadSales: boolean }) {
+export function useCustomerColumns({
+  canReadSales,
+  canReadCredit = false,
+}: {
+  canReadSales: boolean
+  /** Handoff 72 §4: the row `credit` block comes with read:Sale or read:CustomerCredit. */
+  canReadCredit?: boolean
+}) {
   const money = new Set<string>(CUSTOMERS_MONEY_COLUMN_IDS)
   const all: TableColumn<CustomerListingRow>[] = [
     // Name, phone and the pet-match hint; the only column that is always visible.
@@ -69,6 +78,7 @@ export function useCustomerColumns({ canReadSales }: { canReadSales: boolean }) 
     { id: 'salesCount', header: 'Compras', enableSorting: true, size: 112, meta: RIGHT },
     { id: 'averageTicket', header: 'Ticket promedio', enableSorting: true, size: 152, meta: RIGHT },
     { id: 'isTrusted', header: 'De confianza', enableSorting: false, size: 144 },
+    { id: 'credit', header: 'Crédito disponible', enableSorting: false, size: 168, meta: RIGHT },
     {
       id: 'actions',
       header: 'Acciones',
@@ -79,7 +89,9 @@ export function useCustomerColumns({ canReadSales }: { canReadSales: boolean }) 
   ]
 
   // Default columns first, then the ones hidden in «Columnas», then ⋮.
-  const columns = all.filter((column) => canReadSales || !money.has(column.id!))
+  const columns = all.filter(
+    (column) => (canReadSales || !money.has(column.id!)) && (canReadCredit || column.id !== 'credit'),
+  )
 
   return { columns }
 }

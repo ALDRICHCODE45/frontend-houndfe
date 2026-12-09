@@ -137,6 +137,8 @@ describe('salesFiltersSchema — toggle chips', () => {
       'paymentStatus',
       'paymentMethod',
       'deliveryStatus',
+      // reserved-stock T2 (handoff 70 §8.3): «Con faltante de stock», a single chip.
+      'hasStockShortage',
     ])
     expect(usesToggleChips(schema.byId.customerId!)).toBe(false)
     expect(usesToggleChips(schema.byId.cashierUserId!)).toBe(false)

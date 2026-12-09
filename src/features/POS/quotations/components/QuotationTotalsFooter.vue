@@ -36,6 +36,7 @@
  *   send button:      summary-send-btn
  *   draft button:     summary-save-draft-btn
  */
+import { lineCountText, lineUnitCount } from '@/features/POS/sales/utils/bulkLine.utils'
 import { computed } from 'vue'
 import type { QuotationResponseDto } from '../interfaces/quotation.types'
 import { formatCentsMXN } from '../utils/currency.utils'
@@ -62,8 +63,9 @@ const emit = defineEmits<{
 
 const itemCount = computed(() => props.quotation.items.length)
 
+// Handoff 73 §9.5: a weight line counts as 1 piece (grams are never summed with units).
 const totalUnits = computed(() =>
-  props.quotation.items.reduce((sum, item) => sum + item.quantity, 0),
+  props.quotation.items.reduce((sum, item) => sum + lineUnitCount(item), 0),
 )
 
 const hasDiscount = computed(() => props.quotation.discountCents > 0)
@@ -90,11 +92,8 @@ const hasIva = computed<boolean>(() => includedIvaCents.value !== null)
 const ivaFormatted = computed(() => formatCentsMXN(includedIvaCents.value ?? 0))
 
 /** Counts agree in number: "1 producto · 1 unidad", "2 productos · 3 unidades". */
-const legacyItemsCount = computed<string>(() => {
-  const products = itemCount.value === 1 ? 'producto' : 'productos'
-  const units = totalUnits.value === 1 ? 'unidad' : 'unidades'
-  return `${itemCount.value} ${products} · ${totalUnits.value} ${units}`
-})
+// Live bulk audit M4: weights and packs are counted apart (unit products only: the old wording).
+const legacyItemsCount = computed<string>(() => lineCountText(props.quotation.items))
 
 function handleSend(): void {
   emit('send')

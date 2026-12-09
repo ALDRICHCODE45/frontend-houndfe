@@ -54,6 +54,8 @@ export interface OrderListRow {
   confirmedAt: string | null
   customer: OrderActorRef | null
   order: OrderRowBlock | null
+  /** Handoff 70 §8.3: some line misses stock taken by another sale (always present on T2 rows). */
+  hasStockShortage?: boolean
 }
 
 export interface OrdersListParams {
@@ -70,6 +72,8 @@ export interface OrdersListParams {
   pickupOverdue?: boolean
   status?: string
   paymentStatus?: string
+  /** Handoff 70 §8.3: only sales with a stock shortage; sent as the string "true" only when set. */
+  hasStockShortage?: boolean
 }
 
 export interface OrdersListResponse {

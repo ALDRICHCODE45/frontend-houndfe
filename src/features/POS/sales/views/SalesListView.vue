@@ -281,6 +281,14 @@ function clearFilters() {
 watch(() => filtersCtl.serializedState.value, () => {
   pagination.value = { ...pagination.value, pageIndex: 0 }
 })
+
+// Handoff 70 §8.3: the sale lost reserved units to a manager-approved sale. Warning, never red.
+const STOCK_SHORTAGE_BADGE = {
+  label: 'Falta stock',
+  tone: 'warning',
+  icon: 'i-lucide-package-x',
+  ariaPrefix: 'Inventario:',
+} as const
 </script>
 
 <template>
@@ -481,13 +489,20 @@ watch(() => filtersCtl.serializedState.value, () => {
           </template>
 
           <template #deliveryStatus-cell="{ row }">
-            <StatusBadge
-              v-if="saleDeliveryBadge(row.original)"
-              data-testid="sale-delivery-status"
-              v-bind="saleDeliveryBadge(row.original)!"
-            />
-            <!-- An empty slot lets the table render the raw accessor value («PENDING»). -->
-            <span v-else data-testid="sale-delivery-none" class="text-muted">—</span>
+            <span class="inline-flex flex-wrap items-center gap-1">
+              <StatusBadge
+                v-if="saleDeliveryBadge(row.original)"
+                data-testid="sale-delivery-status"
+                v-bind="saleDeliveryBadge(row.original)!"
+              />
+              <!-- An empty slot lets the table render the raw accessor value («PENDING»). -->
+              <span v-else data-testid="sale-delivery-none" class="text-muted">—</span>
+              <StatusBadge
+                v-if="row.original.hasStockShortage && !isCanceledSale(row.original)"
+                v-bind="STOCK_SHORTAGE_BADGE"
+                data-testid="sale-stock-shortage"
+              />
+            </span>
           </template>
 
           <template #cashier-cell="{ row }">
@@ -532,6 +547,11 @@ watch(() => filtersCtl.serializedState.value, () => {
               v-if="saleDeliveryBadge(row)"
               data-testid="sale-delivery-status"
               v-bind="saleDeliveryBadge(row)!"
+            />
+            <StatusBadge
+              v-if="row.hasStockShortage && !isCanceledSale(row)"
+              v-bind="STOCK_SHORTAGE_BADGE"
+              data-testid="sale-stock-shortage"
             />
             <PaymentMethodPills
               v-if="row.paymentMethods.length > 0"

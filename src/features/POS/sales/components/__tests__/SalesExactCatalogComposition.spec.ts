@@ -132,6 +132,19 @@ vi.mock('../../api/sale.api', () => ({
 }))
 
 // customer-pets T3: the line pet picker reads the customer's pets (its own spec covers it).
+// customer-credit T1: the picked customer's credit block has its own spec (SalesView.customerCredit).
+// Live audit H1: the branch reserved-stock policy has its own spec (useReservedStockPolicy).
+vi.mock('../../composables/useReservedStockPolicy', async () => {
+  const { computed } = await import('vue')
+  return {
+    useReservedStockPolicy: () => computed(() => null),
+    usePosStockRules: () => ({ policy: computed(() => null), mode: computed(() => null) }),
+  }
+})
+vi.mock('../../composables/useDraftCustomerCredit', async () => {
+  const { computed } = await import('vue')
+  return { useDraftCustomerCredit: () => ({ credit: computed(() => null), daysSource: computed(() => null) }) }
+})
 vi.mock('../../composables/useDraftLinePets', () => ({
   useDraftLinePets: () => ({ pets: ref([]), setLinePet: vi.fn(), isPending: ref(false) }),
 }))

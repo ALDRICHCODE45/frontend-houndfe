@@ -9,9 +9,9 @@ import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import type { TableColumn } from '@/core/shared/types/table.types'
 import type { PurchaseOrderSummary } from '../interfaces/purchase-order.types'
 import { avisoText, orderRowActions, orderRowLabel, orderTotals, ordersTotalText, statusLabels, statusTones, type OrderRowActionKey } from '../utils/order-presentation'
-const props = defineProps<{ items: readonly PurchaseOrderSummary[]; canEdit: boolean; canDelete: boolean; canCreate?: boolean; filtered?: boolean; canConfirm?: boolean; canCancel?: boolean; loading?: boolean; fetching?: boolean; error?: boolean; disabled?: boolean; activeFilterCount?: number }>()
+const props = defineProps<{ items: readonly PurchaseOrderSummary[]; canEdit: boolean; canDelete: boolean; canCreate?: boolean; filtered?: boolean; canConfirm?: boolean; canCancel?: boolean; canReceive?: boolean; loading?: boolean; fetching?: boolean; error?: boolean; disabled?: boolean; activeFilterCount?: number }>()
 // `origin` is the row's primary button: the element focus returns to when the order it opened is closed.
-const emit = defineEmits<{ open: [order: PurchaseOrderSummary, origin: HTMLElement | null]; confirm: [order: PurchaseOrderSummary, origin: HTMLElement | null]; cancel: [order: PurchaseOrderSummary, origin: HTMLElement | null]; discard: [order: PurchaseOrderSummary]; refresh: []; create: []; 'clear-filters': [] }>()
+const emit = defineEmits<{ open: [order: PurchaseOrderSummary, origin: HTMLElement | null]; confirm: [order: PurchaseOrderSummary, origin: HTMLElement | null]; cancel: [order: PurchaseOrderSummary, origin: HTMLElement | null]; receive: [order: PurchaseOrderSummary]; discard: [order: PurchaseOrderSummary]; refresh: []; create: []; 'clear-filters': [] }>()
 const search = defineModel<string>('search', { default: '' })
 const data = computed(() => [...props.items])
 // "Nada todavía" vs "sin resultados": the table picks by `filtered`; the create action only shows with permission.
@@ -41,13 +41,14 @@ const primaries = new Map<string, HTMLElement>()
 function setPrimary(id: string, element: unknown) { if (element instanceof HTMLElement) primaries.set(id, element); else primaries.delete(id) }
 const originOf = (order: PurchaseOrderSummary) => primaries.get(order.id) ?? null
 function open(order: PurchaseOrderSummary) { if (!props.disabled) emit('open', order, originOf(order)) }
-const actionsFor = (order: PurchaseOrderSummary) => orderRowActions(order, { canEdit: props.canEdit, canConfirm: Boolean(props.canConfirm), canCancel: Boolean(props.canCancel), canDelete: props.canDelete, disabled: props.disabled })
+const actionsFor = (order: PurchaseOrderSummary) => orderRowActions(order, { canEdit: props.canEdit, canConfirm: Boolean(props.canConfirm), canCancel: Boolean(props.canCancel), canDelete: props.canDelete, canReceive: Boolean(props.canReceive), disabled: props.disabled })
 function run(key: string, order: PurchaseOrderSummary) {
   const action = key as OrderRowActionKey
   if (props.disabled) return
   if (action === 'open') open(order)
   else if (action === 'confirm') emit('confirm', order, originOf(order))
   else if (action === 'cancel') emit('cancel', order, originOf(order))
+  else if (action === 'receive') emit('receive', order)
   else if (action === 'discard') emit('discard', order)
 }
 // The whole row opens the order: AppDataTable's `row-open` for table rows, `rowProps` for cards. The primary cell holds a real button (the tab stop), so neither is focusable itself.

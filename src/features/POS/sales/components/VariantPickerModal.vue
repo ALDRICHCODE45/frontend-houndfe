@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue'
 import type { PosCatalogVariant } from '../interfaces/sale.types'
 import { hasReservedStock, reservedStockText } from '@/core/shared/components/ReservedStockLabel.vue'
+import { posBulkUnitOf, posReservedStockText, posStockQuantityText } from '../utils/posStockText'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { hasSalesEntryToken } from '../utils/salesEntryPortal'
 
@@ -12,6 +13,9 @@ const props = defineProps<{
   productId: string | null
   productName: string
   variants: PosCatalogVariant[]
+  /** Handoff 73 §5: the variants of a bulk product read kg (never «12400 unidades»). */
+  displayUnit?: 'kg' | 'l' | null
+  quantityScale?: number | null
   /**
    * Optional teleport boundary marker forwarded to the installed modal content
    * root. Absent by default, which preserves every existing consumer's
@@ -54,8 +58,19 @@ const modalUi = computed(() => {
 
 // ── Handlers ──────────────────────────────────────────────────────────────────
 
+/**
+ * UX audit 3.7: a stock-tracked variant with nothing left cannot be sold at the counter (the add would
+ * answer «Stock insuficiente»), so the picker blocks it and says «Agotado» in the danger tone, like
+ * the catalog card does.
+ */
+function isSoldOut(variant: PosCatalogVariant): boolean {
+  return variant.stock != null && variant.stock.quantity <= 0 && reservedOf(variant) == null
+}
+
 function handleVariantClick(variantId: string) {
   if (!props.productId) return
+  const variant = props.variants.find((v) => v.id === variantId)
+  if (variant && isSoldOut(variant)) return
   emit('add-variant', props.productId, variantId)
 }
 
@@ -80,16 +95,18 @@ function reservedOf(variant: PosCatalogVariant): number | null {
 }
 
 function stockLabel(variant: PosCatalogVariant): string {
-  const quantity = variant.stock?.quantity ?? 0
+  const stock = variant.stock ?? { quantity: 0 }
   const reserved = reservedOf(variant)
-  return reserved != null ? reservedStockText(quantity, reserved) : `${quantity} unidades`
+  const bulk = posBulkUnitOf({ soldInBulk: !!props.displayUnit, displayUnit: props.displayUnit, quantityScale: props.quantityScale })
+  if (reserved != null) return bulk ? posReservedStockText(stock, reserved, bulk) : reservedStockText(stock.quantity, reserved)
+  return posStockQuantityText(stock, bulk) ?? `${stock.quantity} unidades`
 }
 </script>
 
 <template>
-  <UModal
+  <UModal class="hf-dialog"
     :open="open"
-    :title="`Añadir ${productName}`"
+    :title="`Agregar ${productName}`"
     :ui="modalUi"
     @update:open="emit('update:open', $event)"
   >
@@ -105,11 +122,14 @@ function stockLabel(variant: PosCatalogVariant): string {
 
       <!-- Variant list (immediate render, no loading) -->
       <div v-if="filteredVariants.length > 0" class="space-y-2 max-h-96 overflow-y-auto sales-pos-checkout-variant-list">
-        <div
+        <button
           v-for="variant in filteredVariants"
           :key="variant.id"
+          type="button"
           :data-testid="`variant-row-${variant.id}`"
-          class="flex items-center gap-3 p-3 rounded-lg border border-default hover:bg-elevated/60 hover:border-primary/30 cursor-pointer transition-all duration-150 sales-pos-checkout-variant-row"
+          :disabled="isSoldOut(variant)"
+          class="flex w-full items-center gap-3 p-3 rounded-lg border border-default text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--hf-focus) sales-pos-checkout-variant-row"
+          :class="isSoldOut(variant) ? 'cursor-not-allowed bg-(--hf-page)' : 'hover:bg-elevated/60 hover:border-primary/30 cursor-pointer'"
           @click="handleVariantClick(variant.id)"
         >
           <!-- Variant image or placeholder -->
@@ -147,12 +167,19 @@ function stockLabel(variant: PosCatalogVariant): string {
           <!-- Stock badge -->
           <div v-if="variant.stock != null" class="shrink-0">
             <StatusBadge
+              v-if="isSoldOut(variant)"
+              tone="danger"
+              label="Agotado"
+              aria-prefix="Existencias:"
+            />
+            <StatusBadge
+              v-else
               :tone="reservedOf(variant) != null || isLowStock(variant) ? 'warning' : 'success'"
               :label="stockLabel(variant)"
               aria-prefix="Existencias:"
             />
           </div>
-        </div>
+        </button>
       </div>
 
       <!-- Empty state (no variants after filter) -->

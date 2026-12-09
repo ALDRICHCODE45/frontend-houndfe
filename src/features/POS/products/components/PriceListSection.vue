@@ -88,6 +88,18 @@ function globalListOf(list: PriceList): GlobalPriceList | undefined {
 
 const customerNameOf = (list: PriceList) => globalListOf(list)?.customerFacingName?.trim() || ''
 
+/**
+ * Recheck N5 (system «Inherited-value field»): a list without its own price sells at the default
+ * list's price (the sale says «Sin precio en Mayoreo: se usa PUBLICO»), so its field stays empty with
+ * that price as placeholder and a note; leaving it blank saves nothing.
+ */
+const defaultList = computed(() => lists.value.find((list) => globalListOf(list)?.isDefault) ?? null)
+function inheritedFrom(list: PriceList): PriceList | null {
+  const fallback = defaultList.value
+  if (!fallback || fallback.id === list.id || list.priceCents > 0 || fallback.priceCents <= 0) return null
+  return fallback
+}
+
 // PRODUCTOS-19: the same order as when creating — PUBLICO first, then the rest by name.
 const lists = computed(() =>
   [...(priceLists.value ?? [])].sort((a, b) => {
@@ -597,10 +609,16 @@ function onAction(key: string, list: PriceList) {
                   <InlinePriceInput
                     class="ml-auto max-w-xs"
                     :price-cents="list.priceCents"
+                    :inherited-cents="inheritedFrom(list)?.priceCents"
                     :disabled="!canUpdate"
                     :label="`Precio de venta de ${list.name}, con impuestos incluidos`"
                     @commit="handleInlinePriceSave(list, $event)"
                   />
+                  <p
+                    v-if="inheritedFrom(list)"
+                    class="mt-1 text-xs text-(--hf-muted)"
+                    :data-testid="`price-list-inherited-${list.id}`"
+                  >Sin precio propio: usa {{ inheritedFrom(list)!.name }} ({{ currencyFormatter.format(inheritedFrom(list)!.priceCents / 100) }})</p>
                 </td>
 
                 <td
@@ -678,7 +696,7 @@ function onAction(key: string, list: PriceList) {
   </HfSectionCard>
 
   <!-- Create list modal (global) -->
-  <UModal
+  <UModal class="hf-dialog"
     v-model:open="isModalOpen"
     :title="isEditing ? `Editar lista: ${editingList?.name}` : 'Nueva lista de precios'"
     :content="{ class: 'hf-theme hf-ui sm:max-w-md' }"
@@ -802,7 +820,7 @@ function onAction(key: string, list: PriceList) {
   </UModal>
 
   <!-- D33: «Nombre para clientes» of a global list (PUBLICO included) -->
-  <UModal
+  <UModal class="hf-dialog"
     v-model:open="isCustomerNameOpen"
     :title="`Nombre para clientes: ${customerNameList?.name ?? ''}`"
     :content="{ class: 'hf-theme hf-ui sm:max-w-md' }"
@@ -850,7 +868,7 @@ function onAction(key: string, list: PriceList) {
   </UModal>
 
   <!-- Tier prices modal (from table "+" button) -->
-  <UModal
+  <UModal class="hf-dialog"
     v-model:open="isTierModalOpen"
     title="Precios por cantidad"
     :content="{ class: 'hf-theme hf-ui sm:max-w-3xl' }"
@@ -949,7 +967,7 @@ function onAction(key: string, list: PriceList) {
     </template>
   </UModal>
 
-  <ConfirmModal
+  <ConfirmModal class="hf-dialog"
     :open="confirmState.open"
     :description="confirmState.description"
     confirm-label="Eliminar"

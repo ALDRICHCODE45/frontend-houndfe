@@ -2,6 +2,7 @@
 import { computed, inject, ref, useId } from 'vue'
 import type { Sale } from '../interfaces/sale.types'
 import { formatCentsMXN } from '../utils/currency.utils'
+import { lineCountText, lineUnitCount } from '../utils/bulkLine.utils'
 import { zeroPriceBlockMessage } from '../utils/zeroPrice.utils'
 import { SALE_LINE_ZERO_PRICE_KEY } from './zeroPrice/saleLineZeroPrice'
 import {
@@ -52,14 +53,11 @@ const items = computed(() => props.sale.items)
 
 const lineCount = computed(() => items.value.length)
 
-const countText = computed(() => {
-  const lines = lineCount.value
-  const units = totalQuantity.value
-  return `${lines} ${lines === 1 ? 'producto' : 'productos'} · ${units} ${units === 1 ? 'unidad' : 'unidades'}`
-})
+// Live bulk audit M4: weights and packs are counted apart (unit products only: the old wording).
+const countText = computed(() => lineCountText(items.value))
 
 const totalQuantity = computed(() =>
-  items.value.reduce((sum, item) => sum + item.quantity, 0),
+  items.value.reduce((sum, item) => sum + lineUnitCount(item), 0),
 )
 
 const subtotalCents = computed(() => props.sale.subtotalCents ?? 0)
@@ -76,6 +74,18 @@ const zeroPriceWarning = computed(() =>
     ? zeroPriceBlockMessage(items.value, (item) => zeroPrice.lineState(props.sale.id, item).kind === 'unpriced')
     : zeroPriceBlockMessage(items.value),
 )
+/**
+ * «Resolver»: brings the first line without price into view and focuses its first action
+ * («Pedir autorización» or «Cambiar precio»). Both carts (desktop and the phone sheet) may be mounted,
+ * so only a visible one counts.
+ */
+function focusFirstUnpricedLine() {
+  const actions = [...document.querySelectorAll<HTMLElement>('[data-testid="sale-item-unpriced"] button')]
+  const target = actions.find((el) => el.offsetParent !== null) ?? actions[0]
+  target?.scrollIntoView?.({ block: 'nearest' })
+  target?.focus()
+}
+
 const isChargeDisabled = computed(() => !hasItems.value || Boolean(props.isChargePending))
 const chargeTooltip = computed(() => {
   if (!hasItems.value) return 'La venta no tiene productos'
@@ -92,6 +102,8 @@ const totalFormatted = computed(() => formatCentsMXN(totalCents.value))
 const breakdown = computed(() => buildDiscountBreakdown(props.sale))
 const hasDiscounts = computed(() => discountCents.value > 0)
 const discountsOpen = ref(false)
+/** Recheck N14: a gift line makes the discounts row neutral (a gift is never a success). */
+const hasGift = computed(() => items.value.some((item) => item.zeroPriceApproval?.kind === 'gift'))
 const breakdownId = `sale-discounts-${useId()}`
 
 const ROW_ICON: Record<DiscountRowKind, string> = {
@@ -144,6 +156,7 @@ function handleRemoveOrderPromo(promotionId: string | null) {
         type="button"
         data-testid="totals-discount-toggle"
         class="sales-pos-totals-row sales-pos-totals-discount sales-pos-discount-toggle"
+        :data-gift="hasGift ? 'true' : undefined"
         :aria-expanded="discountsOpen ? 'true' : 'false'"
         :aria-controls="breakdownId"
         @click="discountsOpen = !discountsOpen"
@@ -244,14 +257,24 @@ function handleRemoveOrderPromo(promotionId: string | null) {
       </li>
     </ul>
 
-    <p
+    <!-- UX audit 3.9 (system «Issue checklist»): one short pending item and «Resolver». -->
+    <div
       v-if="zeroPriceWarning"
       data-testid="zero-price-block"
       role="status"
-      class="text-xs font-medium text-(--hf-warning)"
+      class="flex items-center justify-between gap-2 rounded-(--hf-radius-card) border border-(--hf-border) bg-(--hf-surface-muted) px-3 py-1.5 text-[13px]"
     >
-      {{ zeroPriceWarning }}
-    </p>
+      <span class="flex min-w-0 items-center gap-1.5 font-semibold text-(--hf-warning)">
+        <UIcon name="i-lucide-triangle-alert" class="size-4 shrink-0" aria-hidden="true" />
+        {{ zeroPriceWarning }}
+      </span>
+      <button
+        type="button"
+        data-testid="zero-price-resolve"
+        class="min-h-9 pointer-coarse:min-h-11 shrink-0 rounded-(--hf-radius-control) px-2 font-semibold text-(--hf-action) underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--hf-focus)"
+        @click="focusFirstUnpricedLine"
+      >Resolver</button>
+    </div>
 
     <div class="sales-pos-paybar">
       <div class="sales-pos-paybar-total" role="status" aria-live="polite" aria-atomic="true">

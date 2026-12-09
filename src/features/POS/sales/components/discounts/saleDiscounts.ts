@@ -13,6 +13,7 @@
  *                 + appliedOrderPromotion.discountAmountCents
  *                 + unattributedDiscountCents
  */
+import { lineGrossCents, type BulkLineFields } from '../../utils/bulkLine.utils'
 import { formatCentsMXN } from '../../utils/currency.utils'
 import type { PromotionMethod } from '../../interfaces/sale.types'
 
@@ -115,9 +116,10 @@ export function readLineDiscount(item: unknown): LineDiscount | null | undefined
  */
 export function lineTotalsWithDiscount(
   discount: LineDiscount,
-  item: { unitPriceCents: number; quantity: number; subtotalCents?: number | null },
+  item: BulkLineFields & { subtotalCents?: number | null },
 ): { netLine: number; grossLine: number } {
-  const listed = item.unitPriceCents * item.quantity
+  // Handoff 73 §2: a weight line is per kg rounded half up, never price × grams.
+  const listed = lineGrossCents(item.unitPriceCents, item)
   // A reward keeps the full unit price; the saving rides apart.
   const netLine = item.subtotalCents ?? (discount.kind === 'reward' ? listed - discount.cents : listed)
   return { netLine, grossLine: netLine + discount.cents }

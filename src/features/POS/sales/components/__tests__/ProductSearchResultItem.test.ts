@@ -140,6 +140,16 @@ describe('ProductSearchResultItem.vue', () => {
       expect(wrapper.text()).toContain('2 variantes')
     })
 
+    // Integration smoke L3: one variant is «1 variante», never «1 variantes».
+    it('says «1 variante» in the singular', () => {
+      const one = { ...variantProduct, variants: [variantProduct.variants[0]!] }
+      const wrapper = mount(ProductSearchResultItem, { props: { item: one, composition: true } })
+      expect(wrapper.get('[data-testid="variant-count-badge"]').text()).toBe('1 variante')
+      const list = mount(ProductSearchResultItem, { props: { item: one } })
+      expect(list.findAll('p').some((node) => node.text() === '1 variante')).toBe(true)
+      expect(list.text()).not.toContain('1 variantes')
+    })
+
     it('should show chevron icon as affordance for variant selection', () => {
       const wrapper = mount(ProductSearchResultItem, {
         props: { item: variantProduct },
@@ -378,5 +388,49 @@ describe('ProductSearchResultItem.vue', () => {
 
       expect(wrapper.classes()).toContain('cursor-pointer')
     })
+  })
+})
+
+// bulk-selling verify item 2 (handoff 73 §5): bulk cards read kg for reserved stock and variant sums.
+describe('ProductSearchResultItem — bulk stock texts', () => {
+  const bulkBase = {
+    id: 'g1', name: 'Croqueta granel', sku: null, barcode: null, unit: 'KILOGRAMO', hasVariants: false, useStock: true,
+    category: null, brand: null, mainImage: null, images: [], price: null, variants: [],
+    soldInBulk: true, quantityScale: 1000, displayUnit: 'kg' as const,
+  }
+
+  it('reserved stock reads «Disponible 12.400 kg · Apartado 0.400 kg»', () => {
+    const wrapper = mount(ProductSearchResultItem, {
+      props: { composition: true, item: { ...bulkBase, stock: { quantity: 12400, minQuantity: 0, quantityDisplay: '12.400', reservedForBackorders: 400 } } },
+    })
+    expect(wrapper.text()).toContain('Disponible 12.400 kg · Apartado 0.400 kg')
+    expect(wrapper.text()).not.toContain('Disponible 12400')
+  })
+
+  it('a bulk product with variants sums them in grams and reads the sum in kg', () => {
+    const variant = (id: string, quantity: number) => ({
+      id, name: id, sku: null, barcode: null, mainImage: null, price: null, stock: { quantity, minQuantity: 0 },
+    })
+    const wrapper = mount(ProductSearchResultItem, {
+      props: { composition: true, item: { ...bulkBase, hasVariants: true, stock: null, variants: [variant('a', 1200), variant('b', 3400)] } },
+    })
+    expect(wrapper.text()).toContain('4.600 kg disponibles')
+    expect(wrapper.text()).not.toContain('4600')
+  })
+})
+
+// Live bulk audit B3: a bulk stock badge reads «5.000 kg», never «#5.000 kg».
+describe('ProductSearchResultItem — bulk stock badge (audit B3)', () => {
+  it('drops the «#» in front of a kg figure; unit products keep «#120»', () => {
+    const bulk = mount(ProductSearchResultItem, {
+      props: {
+        item: {
+          id: 'g1', name: 'Croqueta', sku: null, barcode: null, unit: 'KILOGRAMO', hasVariants: false, useStock: true,
+          category: null, brand: null, mainImage: null, images: [], price: null, variants: [],
+          soldInBulk: true, quantityScale: 1000, displayUnit: 'kg', stock: { quantity: 5000, minQuantity: 0, quantityDisplay: '5.000' },
+        },
+      },
+    })
+    expect(bulk.get('[data-testid="stock-badge"]').text()).toBe('5.000 kg')
   })
 })

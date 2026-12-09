@@ -71,7 +71,7 @@ async function openAdjust(wrapper: VueWrapper, label: string) {
   await flushPromises()
 }
 async function typeAdjustment(wrapper: VueWrapper, quantity: string, reason = 'DAMAGE') {
-  await wrapper.get('[data-testid="adjustment-mode"] [value="remove"]').trigger('click')
+  await wrapper.findAll('[data-testid="adjustment-mode"] [role="radio"]').find((b) => b.text() === 'Restar')!.trigger('click')
   await wrapper.get('input[name="quantity"]').setValue(quantity)
   wrapper.findComponent({ name: 'Select' }).vm.$emit('update:modelValue', reason)
   await flushPromises()
@@ -461,5 +461,123 @@ describe('stock panel — column layout (premium tables T9)', () => {
     const table = stockTableComponent(wrapper)
     const labels = (table.props('columns') as Parameters<typeof columnLabel>[0][]).map(columnLabel)
     expect(labels).toEqual(['Lote', 'Vence', 'Existencias'])
+  })
+})
+
+// reserved-stock T1 (handoff 70 §6): physical / reserved / available only when something is reserved.
+describe('reserved stock in the panel', () => {
+  const reservedStock = snapshot({
+    product: {
+      id: 'p2', name: 'Collar ajustable', useStock: true, quantity: 790, untracked: { quantity: 0, version: 0 }, sellable: 790,
+      stockOnHand: 810, reserved: { total: 20, backorders: 5, deferredSales: 15 },
+    },
+    lots: [],
+    variants: [
+      { id: 'v1', label: 'Chica', quantity: 3, version: 1, stockOnHand: 5, reserved: { total: 2, backorders: 0, deferredSales: 2 } },
+      { id: 'v2', label: 'Grande', quantity: 9, version: 1, stockOnHand: 9, reserved: { total: 0, backorders: 0, deferredSales: 0 } },
+    ],
+  })
+
+  it('shows En almacén, Apartados with the breakdown and Disponible', async () => {
+    vi.mocked(inventoryApi.getStock).mockResolvedValue(reservedStock)
+    vi.mocked(inventoryApi.listMovements).mockResolvedValue({ items: [], nextCursor: null })
+    const wrapper = setup({}, 'p2')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="stock-on-hand"]').text()).toBe('810')
+    expect(wrapper.get('[data-testid="stock-reserved"]').text()).toBe('20')
+    expect(wrapper.get('[data-testid="stock-total"]').text()).toBe('790')
+    expect(wrapper.get('[data-testid="stock-reserved-breakdown"]').text()).toBe(
+      '15 en ventas por entregar · 5 en pedidos por reposición',
+    )
+    const quantities = rows(wrapper).map(row => row.get('[data-testid="stock-quantity"]').text().replace(/\s+/g, ' '))
+    expect(quantities[0]).toContain('5 · 2 apartados')
+    expect(quantities[0]).toContain('Disponible 3')
+    expect(quantities[1]).toBe('9')
+  })
+
+  it('keeps today\'s figures with nothing reserved', async () => {
+    vi.mocked(inventoryApi.getStock).mockResolvedValue(variantStock)
+    vi.mocked(inventoryApi.listMovements).mockResolvedValue({ items: [], nextCursor: null })
+    const wrapper = setup({}, 'p2')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="stock-on-hand"]').exists()).toBe(false)
+    expect(total(wrapper)).toBe('24')
+  })
+})
+
+// Live audit H2, L8, M6: the stock reading is fully visible at 1440 and 390, «Vendible» only when it
+// differs, and «Ajustar» is a 44px control.
+describe('stock reading layout (live audit)', () => {
+  const reservedPlain = snapshot({
+    product: {
+      id: 'p3', name: 'Rascador de Sisal Torre 80 cm', useStock: true, quantity: 0, untracked: { quantity: 0, version: 1 }, sellable: 0,
+      stockOnHand: 2, reserved: { total: 2, backorders: 0, deferredSales: 2 },
+    },
+    lots: [], variants: [],
+  })
+
+  it('gives Existencias room for «N · M apartados» and its breakdown (≥ 240px, never squeezed under it)', async () => {
+    vi.mocked(inventoryApi.getStock).mockResolvedValue(reservedPlain)
+    vi.mocked(inventoryApi.listMovements).mockResolvedValue({ items: [], nextCursor: null })
+    const wrapper = setup({}, 'p3')
+    await flushPromises()
+    const columns = stockTableComponent(wrapper).props('columns') as Array<{ id?: string; size?: number; minSize?: number }>
+    const quantity = columns.find(column => column.id === 'quantity')!
+    expect(quantity.size).toBeGreaterThanOrEqual(240)
+    expect(quantity.minSize).toBeGreaterThanOrEqual(240)
+    expect(rows(wrapper)[0]!.get('[data-testid="stock-quantity"]').text().replace(/\s+/g, ' ')).toContain('2 · 2 apartados')
+  })
+
+  it('on phones puts the name on its own line and the figures with «Ajustar» below it', async () => {
+    isBelowBreakpoint.value = true
+    vi.mocked(inventoryApi.getStock).mockResolvedValue(reservedPlain)
+    vi.mocked(inventoryApi.listMovements).mockResolvedValue({ items: [], nextCursor: null })
+    const wrapper = setup({}, 'p3')
+    await flushPromises()
+    const card = wrapper.get('[data-testid="stock-card"]')
+    expect(card.get('[data-testid="stock-card-text"] [data-testid="stock-label"]').text()).toBe('Rascador de Sisal Torre 80 cm')
+    const footer = card.get('[data-testid="stock-card-footer"]')
+    expect(footer.find('[data-testid="stock-quantity"]').exists()).toBe(true)
+    expect(footer.find('[data-testid="stock-adjust"]').exists()).toBe(true)
+    expect(card.get('[data-testid="stock-card-text"]').find('[data-testid="stock-quantity"]').exists()).toBe(false)
+  })
+
+  it('«Ajustar» is a 44px control', async () => {
+    const wrapper = setup()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="stock-adjust"]').classes()).toContain('min-h-11')
+  })
+
+  it('hides «Vendible» when it equals Disponible, and explains it when it differs', async () => {
+    vi.mocked(inventoryApi.getStock).mockResolvedValue(reservedPlain)
+    vi.mocked(inventoryApi.listMovements).mockResolvedValue({ items: [], nextCursor: null })
+    const same = setup({}, 'p3')
+    await flushPromises()
+    expect(same.find('[data-testid="stock-sellable"]').exists()).toBe(false)
+    vi.mocked(inventoryApi.getStock).mockResolvedValue(snapshot())
+    const differs = setup()
+    await flushPromises()
+    expect(differs.get('[data-testid="stock-sellable"]').text()).toBe('64')
+    expect(differs.get('[data-testid="stock-sellable-hint"]').text()).toBe('Vendible no cuenta los lotes vencidos.')
+  })
+})
+
+// Live bulk audit M8: after an applied adjustment the product readings (detail, list, variants, lots
+// and the POS catalog) are marked stale, for unit and bulk products alike; the panel keeps the stock
+// it got back (no re-read of its own).
+describe('stock panel — the product page follows an adjustment (audit M8)', () => {
+  it('invalidates the product and POS catalog readings, not the panel stock', async () => {
+    const wrapper = setup()
+    await flushPromises()
+    const client = mounted[mounted.length - 1]!.client
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    await openAdjust(wrapper, 'Lote L-2027-01')
+    vi.mocked(inventoryApi.adjust).mockResolvedValue({ movement: movement('m2'), stock: snapshot() } as AdjustmentResult)
+    await typeAdjustment(wrapper, '8')
+    const keys = invalidate.mock.calls.map((call) => (call[0] as { queryKey: unknown[] }).queryKey)
+    expect(keys).toContainEqual(['products', 'branch-1'])
+    expect(keys).toContainEqual(['sales', 'branch-1', 'pos-catalog'])
+    expect(keys).not.toContainEqual(['inventory-stock'])
+    expect(inventoryApi.getStock).toHaveBeenCalledTimes(1)
   })
 })

@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
 import { formatCentsMXN } from '../utils/currency.utils'
+import { formatSaleDueDateLong } from '../utils/saleDate.utils'
 
 const props = defineProps<{
   subtotalCents: number
@@ -10,12 +11,19 @@ const props = defineProps<{
   paidCents: number
   debtCents: number
   changeDueCents: number
+  /** Live audit M10 (handoff 72 §6): when the debt is due; shown only while there is debt. */
+  dueDate?: string | null
 }>()
+
+const dueDateText = computed(() =>
+  props.debtCents > 0 && props.dueDate ? `Vence el ${formatSaleDueDateLong(props.dueDate)}` : null,
+)
 
 // Discount is a positive number coming from the backend (e.g. 14000 ==
 // $140.00). We render it with a leading minus so it reads as a deduction,
 // matching the POS draft footer convention ("Descuentos -$140.00").
-const discountLabel = computed(() => `-${formatCentsMXN(props.discountCents)}`)
+// UX audit 4.4: the typographic minus (U+2212), as in the POS.
+const discountLabel = computed(() => `\u2212${formatCentsMXN(props.discountCents)}`)
 
 // An outstanding balance is pending, not wrong: warning ink. A settled one
 // reads as success.
@@ -79,6 +87,9 @@ const shippingCents = computed(() =>
           </span>
         </dd>
       </div>
+      <p v-if="dueDateText" class="text-right text-[13px] text-(--hf-muted)" data-testid="totals-due-date">
+        {{ dueDateText }}
+      </p>
       <div
         v-if="showChangeRow"
         class="flex items-center justify-between gap-4"

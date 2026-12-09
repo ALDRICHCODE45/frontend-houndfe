@@ -9,6 +9,7 @@ import {
   type GlobalSearchContextRegistry,
 } from '@/features/global-search'
 import { requestSaleWithProduct, takeSaleIntent } from '@/features/global-search/context/saleIntent'
+import { resetPosProductLookups } from '../../utils/posProductLookup'
 import { saleApi } from '../../api/sale.api'
 import SalesView from '../SalesView.vue'
 
@@ -39,6 +40,9 @@ vi.mock('@vueuse/core', async (importOriginal) => {
 
 const openNewTab = vi.fn()
 const addItem = vi.fn(async () => undefined)
+const addBulkItem = vi.fn(async () => undefined)
+const updateQty = vi.fn()
+const updateItemPrice = vi.fn()
 const assignCustomer = vi.fn(async () => undefined)
 const openPriceList = vi.fn(() => true)
 const activeTabId = ref<string | null>('sale-a')
@@ -57,9 +61,10 @@ vi.mock('../../composables/useSalesDrafts', () => ({
     closeTab: vi.fn(),
     switchTab: vi.fn((id: string) => (activeTabId.value = id)),
     addItem,
-    updateQty: vi.fn(),
+    addBulkItem,
+    updateQty,
     clearItems: vi.fn(),
-    updateItemPrice: vi.fn(),
+    updateItemPrice,
     applyItemDiscount: vi.fn(),
     removeItemDiscount: vi.fn(),
     removeItem: vi.fn(),
@@ -102,6 +107,19 @@ vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>()
   return { ...actual, useRouter: () => ({ push }) }
 })
+// customer-credit T1: the picked customer's credit block has its own spec (SalesView.customerCredit).
+// Live audit H1: the branch reserved-stock policy has its own spec (useReservedStockPolicy).
+vi.mock('../../composables/useReservedStockPolicy', async () => {
+  const { computed } = await import('vue')
+  return {
+    useReservedStockPolicy: () => computed(() => null),
+    usePosStockRules: () => ({ policy: computed(() => null), mode: computed(() => null) }),
+  }
+})
+vi.mock('../../composables/useDraftCustomerCredit', async () => {
+  const { computed } = await import('vue')
+  return { useDraftCustomerCredit: () => ({ credit: computed(() => null), daysSource: computed(() => null) }) }
+})
 vi.mock('../../composables/useDraftLinePets', () => ({
   useDraftLinePets: () => ({ pets: ref([]), canReadPets: ref(false), setLinePet: vi.fn() }),
 }))
@@ -114,14 +132,17 @@ vi.mock('../../composables/useDraftCustomerAssignment', () => ({
   }),
 }))
 
-const stubs = {
-  ProductSearchPanel: { template: '<div />' },
-  ActiveSalePanel: {
-    template: '<div data-testid="active-sale-panel" />',
-    setup(_: unknown, { expose }: { expose: (e: Record<string, unknown>) => void }) {
-      expose({ openPriceList })
-    },
+const ActiveSalePanelStub = {
+  name: 'ActiveSalePanelStub',
+  inheritAttrs: false,
+  template: '<div data-testid="active-sale-panel" />',
+  setup(_: unknown, { expose }: { expose: (e: Record<string, unknown>) => void }) {
+    expose({ openPriceList })
   },
+}
+const stubs = {
+  ProductSearchPanel: { name: 'ProductSearchPanel', template: '<div />' },
+  ActiveSalePanel: ActiveSalePanelStub,
   VariantPickerModal: {
     name: 'VariantPickerModal',
     props: ['open', 'productId', 'productName', 'variants'],
@@ -189,6 +210,13 @@ beforeEach(() => {
   openPriceList.mockClear()
   addToast.mockClear()
   vi.mocked(saleApi.getProductDetail).mockReset()
+  // bulk-selling: entry points that only know ids look the product up (bulk or not); by default the
+  // answer is a unit product. A failed lookup never adds.
+  vi.mocked(saleApi.getProductDetail).mockImplementation(
+    async (id: string) => ({ id, name: 'Producto', soldInBulk: false, price: null, mainImage: null, variants: [] }) as never,
+  )
+  resetPosProductLookups()
+  addBulkItem.mockClear()
   registry = createGlobalSearchContextRegistry()
   canUseOrders.value = false
   openNewTab.mockReset()
@@ -443,3 +471,184 @@ describe('SalesView — search results act on the sale (T3b)', () => {
   })
 })
 
+
+// bulk-selling T2 (handoff 73 §9.1): «Agregar a la venta» of a bulk product asks how much instead of
+// adding `quantity: 1` (that would be 1 gram); the dialog's choice goes out as the bulk body.
+describe('SalesView — bulk products from the search ask how much', () => {
+  const handlers = () => registry.current.value!.handlers!
+
+  it('opens the Peso / Monto / Presentación dialog and adds with the chosen body', async () => {
+    vi.mocked(saleApi.getProductDetail).mockResolvedValue({
+      id: 'g-1',
+      name: 'Croqueta granel',
+      mainImage: null,
+      soldInBulk: true,
+      displayUnit: 'kg',
+      price: { priceCents: 8000, priceDecimal: 80, priceListName: 'PUBLICO' },
+      variants: [],
+    } as never)
+    const wrapper = mountView()
+    await flushPromises()
+    await handlers().addProduct('g-1', null)
+    await flushPromises()
+    expect(addItem).not.toHaveBeenCalled()
+    const dialog = wrapper.findComponent({ name: 'BulkQuantityDialog' })
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.props('target')).toMatchObject({ productId: 'g-1', displayUnit: 'kg', priceCents: 8000 })
+    await (dialog.props('onSubmit') as (choice: unknown) => Promise<void>)({ mode: 'weight', quantityKg: '0.4' })
+    expect(addBulkItem).toHaveBeenCalledWith('g-1', null, { mode: 'weight', quantityKg: '0.4' })
+    wrapper.unmount()
+  })
+})
+
+// bulk-selling verify item 1: a failed lookup never adds a unit (1 g of a bulk product) and says so.
+describe('SalesView — a failed product lookup never adds', () => {
+  const handlers = () => registry.current.value!.handlers!
+
+  it('«Agregar a la venta» shows a retry message and adds nothing', async () => {
+    vi.mocked(saleApi.getProductDetail).mockRejectedValue(new Error('offline'))
+    const wrapper = mountView()
+    await flushPromises()
+    await handlers().addProduct('g-2', null)
+    await flushPromises()
+    expect(addItem).not.toHaveBeenCalled()
+    expect(addBulkItem).not.toHaveBeenCalled()
+    expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining('No se pudo revisar el producto') }))
+    wrapper.unmount()
+  })
+
+  it('the next try looks the product up again (failures are not cached)', async () => {
+    let failed = false
+    vi.mocked(saleApi.getProductDetail).mockImplementation(async (id: string) => {
+      if (id === 'g-3' && !failed) {
+        failed = true
+        throw new Error('offline')
+      }
+      return { id, name: 'Producto', soldInBulk: false, price: null, mainImage: null, variants: [] } as never
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await handlers().addProduct('g-3', null)
+    await flushPromises()
+    await handlers().addProduct('g-3', null)
+    await flushPromises()
+    expect(addItem).toHaveBeenCalledTimes(1)
+    expect(addItem).toHaveBeenCalledWith('g-3', null, 1)
+    wrapper.unmount()
+  })
+})
+
+// bulk-selling verify L3 + L4: the weight-line dialog gets the refusal as its message; a price list on
+// a presentation line is explained in clear Spanish.
+describe('SalesView — bulk line refusals', () => {
+  const panelAttr = (wrapper: ReturnType<typeof mountView>, name: string) => {
+    const attrs = wrapper.findAllComponents(ActiveSalePanelStub)[0]!.vm.$attrs
+    const kebab = name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
+    return (attrs[name] ?? attrs[kebab]) as (...args: unknown[]) => Promise<unknown>
+  }
+
+  beforeEach(() => {
+    updateQty.mockReset()
+    updateItemPrice.mockReset()
+    drafts.value = [draft('sale-a', '2026-12-03T10:00:00Z')]
+    activeTabId.value = 'sale-a'
+  })
+
+  it('L3 — a refused weight-line change rejects with the clear message (the dialog stays open)', async () => {
+    updateQty.mockRejectedValue({ response: { status: 400, data: { code: 'BULK_QUANTITY_INVALID' } } })
+    const wrapper = mountView()
+    await flushPromises()
+    await expect(panelAttr(wrapper, 'onUpdateQuantity')('item-1', { quantityKg: '0' })).rejects.toThrow(
+      'Escribe un peso mayor que 0 con hasta 3 decimales.',
+    )
+    expect(updateQty).toHaveBeenCalledWith('item-1', { quantityKg: '0' })
+    wrapper.unmount()
+  })
+
+  it('L3 — a saved weight-line change resolves', async () => {
+    updateQty.mockResolvedValue({ id: 'sale-a', items: [] })
+    const wrapper = mountView()
+    await flushPromises()
+    await expect(panelAttr(wrapper, 'onUpdateQuantity')('item-1', { amountCents: 2000 })).resolves.toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('L4 — PRESENTATION_PRICE_LIST_NOT_SUPPORTED on the price override reads in Spanish', async () => {
+    updateItemPrice.mockRejectedValue({ response: { status: 422, data: { code: 'PRESENTATION_PRICE_LIST_NOT_SUPPORTED' } } })
+    const wrapper = mountView()
+    await flushPromises()
+    await expect(panelAttr(wrapper, 'onSubmitPriceOverride')('item-1', { priceListId: 'pl-1' })).rejects.toBeTruthy()
+    expect(addToast).toHaveBeenCalledWith(
+      expect.objectContaining({ description: 'Los paquetes no usan listas de precios: cambia el precio por paquete.' }),
+    )
+    wrapper.unmount()
+  })
+})
+
+// Live bulk audit A3: an over-stock bulk add reads kg in the dialog, never grams.
+describe('SalesView — bulk stock refusal (audit A3)', () => {
+  const handlers = () => registry.current.value!.handlers!
+
+  it('«Solo hay 5.000 kg disponibles; esta venta pediría 10.750 kg.»', async () => {
+    vi.mocked(saleApi.getProductDetail).mockResolvedValue({
+      id: 'g-9', name: 'Croqueta granel', mainImage: null, soldInBulk: true, displayUnit: 'kg',
+      price: { priceCents: 10000, priceDecimal: 100, priceListName: 'PUBLICO' }, variants: [], presentations: [],
+    } as never)
+    addBulkItem.mockRejectedValueOnce({
+      response: { status: 422, data: { error: 'BUSINESS_RULE_VIOLATION', message: 'Available: 5000, Requested: 10750' } },
+    } as never)
+    const wrapper = mountView()
+    await flushPromises()
+    await handlers().addProduct('g-9', null)
+    await flushPromises()
+    const dialog = wrapper.findComponent({ name: 'BulkQuantityDialog' })
+    await expect((dialog.props('onSubmit') as (c: unknown) => Promise<void>)({ mode: 'weight', quantityKg: '9' })).rejects.toThrow(
+      'Solo hay 5.000 kg disponibles; esta venta pediría 10.750 kg.',
+    )
+    wrapper.unmount()
+  })
+})
+
+// Live bulk audit B2: a scanned pack that merges into its line says so.
+describe('SalesView — scanned pack feedback (audit B2)', () => {
+  it('toasts «+1 Bolsa 400 g» after the add', async () => {
+    addBulkItem.mockResolvedValueOnce({
+      id: 'sale-a',
+      items: [{ id: 'i1', productId: 'g-1', variantId: null, productName: 'Croqueta', variantName: null, quantity: 3, unitPriceCents: 4000,
+        presentation: { id: 'pr-1', name: 'Bolsa 400 g', baseQuantity: 400, baseQuantityDisplay: '0.400', displayUnit: 'kg' } }],
+    } as never)
+    const wrapper = mountView()
+    await flushPromises()
+    wrapper.findComponent({ name: 'ProductSearchPanel' }).vm.$emit('add-presentation', 'g-1', null, 'pr-1')
+    await flushPromises()
+    expect(addBulkItem).toHaveBeenCalledWith('g-1', null, { mode: 'presentation', presentationId: 'pr-1', packages: 1 })
+    expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ title: '+1 Bolsa 400 g' }))
+    wrapper.unmount()
+  })
+})
+
+// Handoff 73 §5.2: a PRESENTATION hit of the global search adds that pack (presentationId + 1)
+// through the sale's own pack add, never the bare product (which would open the weight dialog).
+describe('SalesView — a pack from the global search', () => {
+  const handlers = () => registry.current.value!.handlers!
+
+  it('«Agregar a la venta» on a PRESENTATION hit adds one pack', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    await handlers().addPresentation!('g-1', null, 'pr-1')
+    await flushPromises()
+    expect(addBulkItem).toHaveBeenCalledWith('g-1', null, { mode: 'presentation', presentationId: 'pr-1', packages: 1 })
+    expect(addItem).not.toHaveBeenCalled()
+    expect(wrapper.findComponent({ name: 'BulkQuantityDialog' }).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('«Vender ahora» on a PRESENTATION hit adds that pack to the sale', async () => {
+    requestSaleWithProduct({ productId: 'g-1', variantId: 'v-1', presentationId: 'pr-2' })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(addBulkItem).toHaveBeenCalledWith('g-1', 'v-1', { mode: 'presentation', presentationId: 'pr-2', packages: 1 })
+    expect(addItem).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+})

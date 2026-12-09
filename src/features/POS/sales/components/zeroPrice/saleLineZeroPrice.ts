@@ -24,6 +24,8 @@ export interface SaleLineZeroPriceContext {
   requestGift?: (saleId: string, item: SaleItem) => void
   /** S4: «Quitar regalo» (no PIN). */
   removeGift?: (saleId: string, itemId: string) => void
+  /** Recheck N8: the line had an approval held before a reload; its PIN is gone, so it is asked again. */
+  approvalLost?: (saleId: string, itemId: string) => boolean
 }
 
 export const SALE_LINE_ZERO_PRICE_KEY: InjectionKey<SaleLineZeroPriceContext> = Symbol('sale-line-zero-price')

@@ -942,7 +942,8 @@ describe('ability with Shipment and ShippingCharge subjects (ODD pos-orders-ship
   })
 
   it('rejects malformed Shipment codes without revoking the valid sibling grant', () => {
-    updateAbilityFromPermissionCodes(['read:Shipment:extra', 'cancel:Shipment', 'read:Shipment'])
+    // `cancel` became a real verb with handoff 71 (cancel:BranchTransfer); an unknown verb keeps the case.
+    updateAbilityFromPermissionCodes(['read:Shipment:extra', 'frobnicate:Shipment', 'read:Shipment'])
     expect(ability.can('read', 'Shipment')).toBe(true)
     expect(ability.rules).toEqual([{ action: 'read', subject: 'Shipment' }])
   })
@@ -974,6 +975,40 @@ describe('POS manager approval permissions (handoff 44 §1)', () => {
   it('still drops an unknown subject and keeps an existing one (ShippingSupport)', () => {
     updateAbilityFromPermissionCodes(['read:PosSetting', 'validate:PriceOverrides', 'read:ShippingSupport'])
     expect(ability.rules).toEqual([{ action: 'read', subject: 'ShippingSupport' }])
+  })
+})
+
+// reserved-stock T2 (handoff 70 §8.2): the new CASL verb «approve» and approve:ReservedStockOverride.
+describe('Reserved stock override permission (handoff 70 §8.2)', () => {
+  afterEach(() => resetAbility())
+
+  it('parses and grants approve:ReservedStockOverride without implying validate:PriceOverride', () => {
+    updateAbilityFromPermissionCodes(['approve:ReservedStockOverride'])
+    expect(ability.can('approve', 'ReservedStockOverride')).toBe(true)
+    expect(ability.can('validate', 'PriceOverride')).toBe(false)
+    expect(ability.rules).toEqual([{ action: 'approve', subject: 'ReservedStockOverride' }])
+  })
+
+  it('validate:PriceOverride does not grant the reserved stock override', () => {
+    updateAbilityFromPermissionCodes(['validate:PriceOverride'])
+    expect(ability.can('approve', 'ReservedStockOverride')).toBe(false)
+  })
+})
+
+// customer-credit T1 (handoff 72 §8): read/update:CustomerCredit and approve:CreditLimitOverride.
+describe('Customer credit permissions (handoff 72 §8)', () => {
+  afterEach(() => resetAbility())
+
+  it('parses and grants the three codes', () => {
+    updateAbilityFromPermissionCodes(['read:CustomerCredit', 'update:CustomerCredit', 'approve:CreditLimitOverride'])
+    expect(ability.can('read', 'CustomerCredit')).toBe(true)
+    expect(ability.can('update', 'CustomerCredit')).toBe(true)
+    expect(ability.can('approve', 'CreditLimitOverride')).toBe(true)
+  })
+
+  it('no other approval implies approve:CreditLimitOverride', () => {
+    updateAbilityFromPermissionCodes(['validate:PriceOverride', 'approve:ReservedStockOverride'])
+    expect(ability.can('approve', 'CreditLimitOverride')).toBe(false)
   })
 })
 

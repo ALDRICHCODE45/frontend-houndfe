@@ -326,7 +326,8 @@ describe('ProductDetailView - Variant Image Modal Integration', () => {
     await new Promise((resolve) => setTimeout(resolve, 100))
 
     expect(wrapper.find('.product-workspace.hf-theme.hf-ui').exists()).toBe(true)
-    expect(wrapper.get('h1').classes()).toContain('hf-page-title')
+    // UX audit 5.8 (system «Detail header»): a detail title (22px, 17px on phones), not the page title.
+    expect(wrapper.get('h1').classes()).toContain('product-detail-title')
     // Identidad saves from its bar; the header primary serves the other tasks.
     expect(wrapper.findAll('[data-testid="identity-save-bar"] .hf-primary-control')).toHaveLength(1)
     await wrapper.get('[data-task="presentations"]').trigger('click')

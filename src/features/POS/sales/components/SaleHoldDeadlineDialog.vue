@@ -164,7 +164,7 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
 </script>
 
 <template>
-  <UModal
+  <UModal class="hf-dialog"
     :open="open"
     title="Cambiar plazo del apartado"
     description="Le avisamos al cliente la nueva fecha por WhatsApp."
@@ -223,7 +223,7 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
         <UButton
           type="submit"
           form="sale-hold-deadline-form"
-          class="hf-primary-control min-h-11 sm:min-h-0"
+          class="hf-primary-control min-h-11"
           data-testid="hold-deadline-save"
           :disabled="!canSave"
           :loading="isPending"

@@ -309,10 +309,22 @@ const BACKEND_PERMISSION_REGISTRY: Record<string, readonly string[]> = {
   ProcurementPurchaseOrder: ['create', 'read', 'update', 'delete'],
   ProcurementOrderConfirmation: ['create'],
   ProcurementOrderCancellation: ['create'],
+  // Handoff 69 §6.
+  ProcurementOrderClosure: ['create'],
+  ProcurementGoodsReceipt: ['create', 'read', 'update'],
+  ProcurementGoodsReceiptReversal: ['create'],
+  ProcurementReceivingSettings: ['read', 'update'],
+  // Handoff 71 §7: send, receive, cancel and resolve are new verbs.
+  BranchTransfer: ['read', 'create', 'send', 'receive', 'cancel', 'resolve'],
+  BranchTransferSettings: ['read', 'update'],
   ProductEditorialDraft: ['read', 'update', 'publish'],
   Quotation: ['create', 'read', 'update', 'delete'],
   SaleRefund: ['read', 'update'],
   DeliveryZone: ['read', 'manage', 'validate'],
+  ReservedStockOverride: ['approve'],
+  // customer-credit (handoff 72 §8).
+  CustomerCredit: ['read', 'update'],
+  CreditLimitOverride: ['approve'],
   ShippingSettings: ['read', 'update'],
   // ODD owner-decisions-permissions T6 (handoffs 59 §4 and 63 §2).
   DeliveryRoute: ['create', 'read', 'update', 'delete', 'start'],
@@ -794,6 +806,45 @@ describe('POS manager approval permissions copy', () => {
   })
 })
 
+// reserved-stock T2 (handoff 70 §8.2): selling stock held by deferred sales with a manager PIN.
+describe('Reserved stock override permission copy', () => {
+  it('ReservedStockOverride has a Spanish subject label, is visible and sits under Ventas', () => {
+    expect(getSubjectLabel('ReservedStockOverride')).toBe('Venta de stock apartado')
+    expect(isSubjectHidden('ReservedStockOverride')).toBe(false)
+    expect(getSubjectArea('ReservedStockOverride').id).toBe('sales')
+  })
+
+  it('names approve:ReservedStockOverride and explains the PIN', () => {
+    expect(getPermissionLabel('ReservedStockOverride', 'approve')).toBe('Autorizar la venta de stock apartado')
+    expect(getPermissionDescription('ReservedStockOverride', 'approve')).toContain('PIN')
+  })
+
+  it('an unknown pair with approve falls back to «Autorizar»', () => {
+    expect(getPermissionLabel('Sale', 'approve')).toContain('Autorizar')
+  })
+})
+
+// customer-credit T1 (handoff 72 §8): customer credit and the manager PIN over the credit limit.
+describe('Customer credit permissions copy', () => {
+  it('CustomerCredit sits under Clientes with Spanish labels for read and update', () => {
+    expect(getSubjectLabel('CustomerCredit')).toBe('Crédito de clientes')
+    expect(isSubjectHidden('CustomerCredit')).toBe(false)
+    expect(getSubjectArea('CustomerCredit').id).toBe('sales')
+    expect(getPermissionLabel('CustomerCredit', 'read')).toBe('Ver el crédito de los clientes')
+    expect(getPermissionLabel('CustomerCredit', 'update')).toBe('Editar el crédito de los clientes')
+    expect(getPermissionDescription('CustomerCredit', 'read')).toContain('deuda vencida')
+  })
+
+  it('CreditLimitOverride sits under Ventas and explains the PIN', () => {
+    expect(getSubjectLabel('CreditLimitOverride')).toBe('Venta a crédito sobre el límite')
+    expect(isSubjectHidden('CreditLimitOverride')).toBe(false)
+    expect(getPermissionLabel('CreditLimitOverride', 'approve')).toBe(
+      'Autorizar ventas a crédito sobre el límite o con deuda vencida',
+    )
+    expect(getPermissionDescription('CreditLimitOverride', 'approve')).toContain('PIN')
+  })
+})
+
 // ODD pos-sale-ux-redesign T4i (handoff 44 §6.1): removing automatic promotions from a sale.
 describe('Sale promotion removal permission copy', () => {
   it('SalePromotion has a Spanish subject label and is visible', () => {
@@ -822,16 +873,17 @@ describe('permissions i18n — ProductCost', () => {
 // S5b: backend subjects grouped into business modules, in workflow order inside each area.
 const S5B_MODULES: Array<[string, string, string[]]> = [
   ['sales', 'Resumen de ventas', ['Analytics']],
-  ['sales', 'Ventas', ['Sale', 'SalePromotion', 'PriceOverride']],
+  ['sales', 'Ventas', ['Sale', 'SalePromotion', 'PriceOverride', 'ReservedStockOverride', 'CreditLimitOverride']],
   ['sales', 'Comentarios en ventas', ['SaleComment']],
   ['sales', 'Cotizaciones', ['Quotation']],
   ['sales', 'Promociones', ['Promotion']],
-  ['sales', 'Clientes', ['Customer', 'CustomerPhone']],
+  ['sales', 'Clientes', ['Customer', 'CustomerPhone', 'CustomerCredit']],
   ['sales', 'Comprobantes de pago', ['ReceiptEvidence']],
   ['sales', 'Reembolsos', ['SaleRefund']],
   ['sales', 'Pedidos por reposición', ['Backorder']],
   ['catalog', 'Productos', ['Product', 'ProductBarcode', 'ProductCost']],
   ['catalog', 'Inventario', ['InventoryJournal', 'InventoryAdjustment']],
+  ['catalog', 'Traspasos entre sucursales', ['BranchTransfer', 'BranchTransferSettings']],
   ['catalog', 'Marcas', ['Brand']],
   ['catalog', 'Categorías', ['Category']],
   ['catalog', 'Listas de precios', ['GlobalPriceList']],
@@ -859,8 +911,9 @@ const S5B_MODULES: Array<[string, string, string[]]> = [
   [
     'procurement',
     'Órdenes de compra',
-    ['ProcurementPurchaseOrder', 'ProcurementOrderConfirmation', 'ProcurementOrderCancellation'],
+    ['ProcurementPurchaseOrder', 'ProcurementOrderConfirmation', 'ProcurementOrderCancellation', 'ProcurementOrderClosure'],
   ],
+  ['procurement', 'Recepciones de compra', ['ProcurementGoodsReceipt', 'ProcurementGoodsReceiptReversal', 'ProcurementReceivingSettings']],
   ['hr', 'Colaboradores', ['Employee']],
   ['hr', 'Documentos', ['EmployeeDocument']],
   ['hr', 'Contactos de emergencia', ['EmployeeEmergencyContact']],

@@ -49,7 +49,7 @@ function confirmed() {
     </HfFormField>
     <!-- The error takes the field's message line; the note on an unavailable family stays visible under it. -->
     <p v-if="issue && notice" class="notice">{{ notice }}</p>
-    <ConfirmModal v-model:open="asking" title="¿Cambiar la familia?" description="Se borran los datos de la familia actual en este borrador."
+    <ConfirmModal class="hf-dialog" v-model:open="asking" title="¿Cambiar la familia?" description="Se borran los datos de la familia actual en este borrador."
       confirm-label="Cambiar familia" confirm-color="error" :ui="{ content: 'hf-theme hf-ui' }" @confirm="confirmed" />
   </div>
 </template>

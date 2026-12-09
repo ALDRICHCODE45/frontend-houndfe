@@ -123,7 +123,7 @@ const stubs: Record<string, Exclude<Stubs, string[]>[string]> = {
   UModal: { props: ['title', 'description'], template: '<div data-testid="modal"><p>{{ description }}</p><slot name="body" /><slot name="footer" /></div>' },
   UButton: buttonStub,
   UInput: inputStub,
-  UFormField: { props: ['label', 'error'], template: '<div><span>{{ label }}</span><slot /></div>' },
+  UFormField: { props: ['label', 'error'], template: '<div><span>{{ label }}</span><slot /><div v-if="typeof error === \'string\' && error" :id="`${label}-error`"><slot name="error" :error="error">{{ error }}</slot></div></div>' },
   UAlert: { props: ['description'], template: '<p role="alert">{{ description }}</p>' },
   UIcon: true,
   USkeleton: true,
@@ -194,7 +194,7 @@ async function approveInDialog(wrapper: VueWrapper, approverId: string, pin: str
   await flushPromises()
   await wrapper.get(`[data-testid="approver-${approverId}"]`).trigger('click')
   await wrapper.get('[data-testid="approval-pin"]').setValue(pin)
-  if (wrapper.find('[data-testid="approval-reason"]').exists() && confirm === 'Autorizar y aplicar') {
+  if (wrapper.find('[data-testid="approval-reason"]').exists() && confirm === 'Autorizar y cobrar') {
     await wrapper.get('[data-testid="approval-reason"]').setValue('Cortesía')
   }
   await wrapper.findAll('button').find((b) => b.text() === confirm)!.trigger('click')
@@ -204,7 +204,7 @@ async function approveInDialog(wrapper: VueWrapper, approverId: string, pin: str
 async function chargeWithTotalApproval(wrapper: VueWrapper, approverId: string, pin: string) {
   await wrapper.get('[data-testid="charge-click"]').trigger('click')
   await wrapper.get('[data-testid="submit-charge"]').trigger('click')
-  await approveInDialog(wrapper, approverId, pin, 'Autorizar y aplicar')
+  await approveInDialog(wrapper, approverId, pin, 'Autorizar y cobrar')
 }
 
 function mutationCacheText(): string {
@@ -341,7 +341,7 @@ describe('$0.00 total + held line approvals (verify D2/D4, review R1-001, R3-001
       return { data: { saleId: 'sale-1', folio: 'A-1', totalCents: 0, debtCents: 0, paymentStatus: 'PAID' } }
     })
     await wrapper.get('[data-testid="approval-pin"]').setValue(PIN_TOTAL)
-    await wrapper.findAll('button').find((b) => b.text() === 'Autorizar y aplicar')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === 'Autorizar y cobrar')!.trigger('click')
     await flushPromises()
     expect(sent!.unpricedLineApprovals).toHaveLength(1)
   })

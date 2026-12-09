@@ -57,4 +57,16 @@ describe('inventory transport', () => {
       target: { productId: 'p1', variantId: 'v1' }, expectedVersion: 1, delta: 2, reason: 'DAMAGE',
     })
   })
+
+  // Handoff 73 §10.3: a bulk adjustment sends `deltaKg` (kg / l text) instead of `delta`.
+  it('a bulk adjustment sends deltaKg and never delta', async () => {
+    vi.mocked(http.post).mockResolvedValue({ data: {} })
+    await inventoryApi.adjust(
+      { target: { productId: 'g1' }, expectedVersion: 2, delta: -400, deltaKg: '-0.400', reason: 'DAMAGE' },
+      'k3',
+    )
+    expect(vi.mocked(http.post).mock.calls[0]![1]).toStrictEqual({
+      target: { productId: 'g1' }, expectedVersion: 2, deltaKg: '-0.400', reason: 'DAMAGE',
+    })
+  })
 })

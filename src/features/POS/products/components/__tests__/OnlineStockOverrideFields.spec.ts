@@ -199,3 +199,14 @@ describe('OnlineStockOverrideFields — shared nullable stock override', () => {
     }
   })
 })
+
+// Integration smoke L7: reka-ui names every combobox trigger «Show popup»; the field's own label names it instead.
+describe('OnlineStockOverrideFields — Spanish accessible name', () => {
+  it('names the mode trigger «Stock en catálogo», never «Show popup»', () => {
+    const wrapper = mountField({ mode: null, customQuantity: null })
+    const trigger = wrapper.get('[data-testid="stock-override-mode"]')
+    expect(trigger.attributes('aria-haspopup')).toBe('listbox')
+    expect(trigger.attributes('aria-label')).toBe('Stock en catálogo')
+    expect(wrapper.html()).not.toContain('Show popup')
+  })
+})

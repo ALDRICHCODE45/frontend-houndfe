@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>01 · Lista de verificación · Recibir mercancía</title>
+<style>
+:root{
+  --hf-page:#f5f6f8;--hf-surface:#ffffff;--hf-surface-muted:#e7eef7;--hf-field:#ffffff;--hf-field-border:#8593a3;
+  --hf-ink:#24313d;--hf-heading:#173968;--hf-muted:#576574;--hf-border:#dce2e8;
+  --hf-action:#2442f6;--hf-on-action:#ffffff;--hf-active:#2442f6;--hf-active-soft:#edf0ff;--hf-focus:#2442f6;
+  --hf-gold:#f6bb13;--hf-gold-soft:#fff5d6;--hf-gold-ink:#443218;
+  --hf-warning:#805511;--hf-warning-soft:#fff5d6;--hf-success:#236044;
+  --hf-danger:#b42318;--hf-danger-soft:#fef3f2;--hf-danger-border:#f4b8b2;
+  --hf-radius-card:12px;--hf-radius-control:6px;--hf-control-height:44px;
+  --hf-font:'Geist',ui-sans-serif,system-ui,sans-serif;
+}
+[data-theme="dark"]{
+  --hf-page:#0e1520;--hf-surface:#192332;--hf-surface-muted:#202e43;--hf-field:#121d2c;--hf-field-border:#64758d;
+  --hf-ink:#edf2fa;--hf-heading:#edf2fa;--hf-muted:#adbcd0;--hf-border:#354459;
+  --hf-action:#91b0ff;--hf-on-action:#132344;--hf-active:#b3caff;--hf-active-soft:#223555;--hf-focus:#a6c1ff;
+  --hf-gold:#f2c456;--hf-gold-soft:#3b311d;--hf-gold-ink:#f2cb71;
+  --hf-warning:#f2cb71;--hf-warning-soft:#3b311d;--hf-success:#a2d9b9;
+  --hf-danger:#ffb4ab;--hf-danger-soft:#3d2220;--hf-danger-border:#7a3f3b;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:var(--hf-font);font-size:14px;line-height:1.5;color:var(--hf-ink);background:var(--hf-page);-webkit-font-smoothing:antialiased;font-feature-settings:"cv11","ss01","tnum"}
+h1,h2,h3,p,ul,ol,dl,dd{margin:0;padding:0}
+ul,ol{list-style:none}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--hf-focus);outline-offset:2px}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.tnum{font-variant-numeric:tabular-nums}
+svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+svg.i.sm{width:16px;height:16px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:var(--hf-control-height);padding:0 16px;border-radius:var(--hf-radius-control);border:1px solid transparent;font-size:14px;font-weight:600;white-space:nowrap;background:transparent;color:var(--hf-ink)}
+.btn-primary{background:var(--hf-action);color:var(--hf-on-action)}
+.btn-primary:hover{background:color-mix(in srgb,var(--hf-action) 88%,var(--hf-ink))}
+.btn-outline{background:var(--hf-surface);border-color:var(--hf-field-border)}
+.btn-outline:hover,.btn-ghost:hover{background:var(--hf-surface-muted)}
+.btn:disabled{background:var(--hf-page);color:var(--hf-muted);border-color:var(--hf-border);cursor:not-allowed}
+[data-theme="dark"] .btn:disabled{color:color-mix(in srgb,var(--hf-muted) 60%,var(--hf-page))}
+.btn-icon{width:var(--hf-control-height);padding:0}
+.link{border:0;background:none;padding:0;color:var(--hf-action);font-weight:600;text-decoration:underline;text-underline-offset:2px;font-size:13px}
+.field{display:block;width:100%;min-height:var(--hf-control-height);padding:0 12px;background:var(--hf-field);border:1px solid var(--hf-border);border-radius:var(--hf-radius-control);font-size:14px}
+.field:hover{border-color:var(--hf-field-border)}
+.field:focus-visible{outline:2px solid var(--hf-focus);outline-offset:-1px}
+.field::placeholder{color:var(--hf-muted);opacity:1}
+.field[aria-invalid="true"]{border-color:var(--hf-danger)}
+label.lbl,.lbl{display:block;font-size:13px;font-weight:600;color:var(--hf-ink);margin-bottom:6px}
+.badge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:var(--hf-radius-control);font-size:12px;font-weight:600;white-space:nowrap}
+.badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.t-ok{background:color-mix(in srgb,var(--hf-success) 12%,var(--hf-surface));color:var(--hf-success)}
+.t-warn{background:var(--hf-warning-soft);color:var(--hf-warning)}
+.t-info{background:var(--hf-active-soft);color:var(--hf-active)}
+.t-neutral{background:var(--hf-surface-muted);color:var(--hf-muted)}
+.t-danger{background:var(--hf-danger-soft);color:var(--hf-danger)}
+.seg{display:inline-flex;padding:2px;background:var(--hf-surface-muted);border-radius:8px;gap:2px}
+.seg button{min-height:36px;padding:0 12px;border:1px solid transparent;border-radius:6px;background:transparent;font-size:13px;font-weight:500;color:var(--hf-muted)}
+.seg button[aria-pressed="true"],.seg button[aria-checked="true"]{background:var(--hf-surface);border-color:var(--hf-border);color:var(--hf-heading);font-weight:600}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* shell */
+.app{display:grid;grid-template-columns:256px minmax(0,1fr);height:100vh;min-height:900px;overflow:hidden}
+.side{display:flex;flex-direction:column;background:var(--hf-surface);border-right:1px solid var(--hf-border);padding:16px}
+.brand{height:48px;display:flex;align-items:center;margin-bottom:16px}
+.tenant{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);margin-bottom:12px}
+.tenant .av{width:32px;height:32px;border-radius:var(--hf-radius-control);background:var(--hf-active-soft);color:var(--hf-active);display:grid;place-items:center;font-weight:600}
+.tenant .n{font-weight:600;color:var(--hf-heading)}
+.navgroup{display:flex;align-items:center;justify-content:space-between;height:32px;padding:0 8px;font-size:12px;font-weight:600;letter-spacing:.06em;color:var(--hf-muted)}
+.navitem{display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;border-radius:var(--hf-radius-control);color:var(--hf-ink);font-weight:500}
+.navitem[aria-current]{background:var(--hf-active-soft);color:var(--hf-active);font-weight:600}
+.sidefoot{margin-top:auto;display:flex;align-items:center;gap:12px;padding:16px 16px 0;border-top:1px solid var(--hf-border);margin:auto -16px 0;font-weight:600;color:var(--hf-heading)}
+.mg{width:32px;height:32px;border-radius:50%;background:var(--hf-surface-muted);display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--hf-ink)}
+.mainarea{display:flex;flex-direction:column;min-width:0;height:100%;position:relative}
+.top{display:flex;align-items:center;gap:12px;height:64px;padding:0 24px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border);flex:none}
+.crumbs{display:flex;align-items:center;gap:12px;color:var(--hf-muted)}
+.crumbs b{color:var(--hf-ink);font-weight:600}
+.top .sp{margin-left:auto;display:flex;gap:8px;align-items:center}
+.page{flex:1;overflow:hidden;padding:24px}
+.page h1{font-size:2rem;line-height:1.25;font-weight:600;letter-spacing:-.045em;color:var(--hf-heading);margin-bottom:24px}
+.ghostlist{background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:var(--hf-radius-card)}
+.ghostlist div{height:64px;border-bottom:1px solid var(--hf-border);padding:12px 16px;color:var(--hf-muted)}
+.ghostlist b{display:block;color:var(--hf-heading)}
+.dim{position:absolute;inset:0;background:color-mix(in srgb,var(--hf-surface) 78%,transparent);z-index:40}
+
+/* slideover */
+.slide{position:fixed;top:0;right:0;bottom:0;width:1040px;display:flex;flex-direction:column;background:var(--hf-surface);border-left:1px solid var(--hf-border);z-index:50;box-shadow:0 12px 32px color-mix(in srgb,var(--hf-ink) 16%,transparent)}
+.hd{padding:20px 24px 16px;border-bottom:1px solid var(--hf-border);flex:none}
+.hd .r1{display:flex;align-items:flex-start;gap:8px}
+.hd .ttl{flex:1;min-width:0}
+.meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--hf-muted);margin-bottom:6px}
+.hd h2{font-size:22px;line-height:1.25;font-weight:600;letter-spacing:-.02em;color:var(--hf-heading)}
+.hd h2 small{font-size:14px;font-weight:400;color:var(--hf-muted);letter-spacing:0;margin-left:8px}
+.body{flex:1;min-height:0;overflow:auto;padding:20px 24px 24px}
+
+/* quick bar */
+.quick{display:flex;align-items:center;gap:12px;padding:12px 16px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);background:var(--hf-surface-muted);margin-bottom:16px}
+.quick .msg{flex:1;font-size:13px;color:var(--hf-ink)}
+.quick .msg b{font-weight:600;color:var(--hf-heading)}
+.tools{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.scan{position:relative;width:340px}
+.scan .i{position:absolute;left:12px;top:13px;color:var(--hf-muted)}
+.scan input{padding-left:40px}
+.tools .grow{flex:1}
+.policy{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--hf-muted)}
+.policy select{width:auto;min-width:180px;font-weight:500;color:var(--hf-ink)}
+
+/* lines table */
+.lines{border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);overflow:hidden}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+thead th{height:40px;padding:0 12px;background:color-mix(in srgb,var(--hf-ink) 4%,var(--hf-surface));font-size:13px;font-weight:600;color:var(--hf-muted);text-align:left;border-bottom:1px solid var(--hf-border)}
+th.num,td.num{text-align:right}
+th.c,td.c{text-align:center}
+tbody td{padding:10px 12px;border-bottom:1px solid var(--hf-border);vertical-align:middle}
+tr.row.flag td{background:var(--hf-warning-soft)}
+tr.row:hover td{background:color-mix(in srgb,var(--hf-surface-muted) 45%,var(--hf-surface))}
+tr.row.flag:hover td{background:var(--hf-warning-soft)}
+.pn{font-weight:600;color:var(--hf-heading);display:block;line-height:1.35}
+.ps{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--hf-muted);margin-top:2px;white-space:nowrap;overflow:hidden}
+.ps .tag{display:inline-flex;align-items:center;gap:4px;color:var(--hf-ink);font-weight:500}
+.fig{font-weight:600;color:var(--hf-heading)}
+.fig small{display:block;font-weight:400;font-size:12px;color:var(--hf-muted)}
+.step{display:inline-flex;align-items:center;border:1px solid var(--hf-border);border-radius:var(--hf-radius-control);background:var(--hf-field)}
+.step:hover{border-color:var(--hf-field-border)}
+.step button{width:40px;height:40px;border:0;background:transparent;display:grid;place-items:center;color:var(--hf-ink);border-radius:var(--hf-radius-control)}
+.step button:hover{background:var(--hf-surface-muted)}
+.step button:disabled{color:var(--hf-border);cursor:not-allowed;background:transparent}
+.step input{width:56px;height:40px;border:0;background:transparent;text-align:center;font-weight:600;color:var(--hf-heading);font-size:15px}
+.step input:focus-visible{outline:2px solid var(--hf-focus);outline-offset:-2px}
+.cost{font-size:13px;line-height:1.35}
+.cost b{font-weight:600;color:var(--hf-heading)}
+.cost .chg{display:flex;align-items:center;gap:4px;color:var(--hf-warning);font-weight:600;font-size:12px}
+.cost .same{color:var(--hf-muted);font-size:12px}
+.exp{width:44px;height:44px;border:0;background:transparent;border-radius:var(--hf-radius-control);display:grid;place-items:center;color:var(--hf-muted)}
+.exp:hover{background:var(--hf-surface-muted)}
+.exp[aria-expanded="true"] svg{transform:rotate(180deg)}
+tr.det td{padding:0;background:color-mix(in srgb,var(--hf-surface-muted) 45%,var(--hf-surface))}
+.detin{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px 16px;padding:16px 16px 16px 44px;border-left:3px solid var(--hf-border)}
+.detin.att{border-left-color:var(--hf-warning)}
+.detin h4{grid-column:1/-1;display:flex;align-items:center;gap:6px;margin:0;font-size:13px;font-weight:600;color:var(--hf-heading)}
+.detin h4.w{color:var(--hf-warning)}
+.note{font-size:12px;color:var(--hf-muted);margin-top:4px}
+.note.w{color:var(--hf-warning);font-weight:600}
+.money{position:relative}
+.money span{position:absolute;left:12px;top:12px;color:var(--hf-muted)}
+.money input{padding-left:24px;text-align:right}
+.addline{display:flex;align-items:center;gap:8px;padding:12px 16px;color:var(--hf-action);font-weight:600;border:0;background:transparent;width:100%;text-align:left}
+.addline:hover{background:var(--hf-surface-muted)}
+
+/* datos */
+.datos{margin-top:20px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);padding:16px}
+.datos h3{font-size:16px;font-weight:600;color:var(--hf-heading);margin-bottom:12px}
+.dgrid{display:grid;grid-template-columns:auto 172px 1fr 172px auto;gap:16px;align-items:end}
+
+/* footer summary */
+.foot{flex:none;display:flex;align-items:center;gap:16px;padding:12px 24px;border-top:1px solid var(--hf-border);background:var(--hf-surface)}
+.sum{flex:1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;font-size:13px}
+.sum .k{display:inline-flex;align-items:center;gap:6px;font-weight:500}
+.sum .k b{font-weight:600}
+.sum .ok{color:var(--hf-success)}
+.sum .w{color:var(--hf-warning);font-weight:600}
+.sum .w button{color:inherit}
+.tot{text-align:right;font-size:12px;color:var(--hf-muted)}
+.tot b{display:block;font-size:18px;font-weight:600;color:var(--hf-heading)}
+.proto{position:fixed;left:16px;bottom:16px;z-index:70;max-width:360px;padding:8px 12px;background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);font-size:12px;color:var(--hf-muted)}
+.proto b{color:var(--hf-ink)}
+</style>
+</head>
+<body>
+<div class="app" inert>
+  <aside class="side" aria-label="Navegación principal">
+    <div class="brand"><svg viewBox="0 0 48 48" width="40" height="40" role="img" aria-label="Hound"><rect width="48" height="48" rx="12" fill="var(--hf-heading)"/><g fill="var(--hf-gold)"><ellipse cx="24" cy="31" rx="8" ry="6.5"/><ellipse cx="14" cy="22" rx="3.6" ry="4.6"/><ellipse cx="22" cy="15" rx="3.6" ry="4.6"/><ellipse cx="30" cy="15" rx="3.6" ry="4.6"/><ellipse cx="38" cy="22" rx="3.6" ry="4.6"/></g></svg></div>
+    <div class="tenant"><span class="av" aria-hidden="true">C</span><span class="n">Sucursal Centro</span></div>
+    <nav aria-label="Módulos"><div class="navgroup">POS</div><div class="navgroup">COMPRAS</div><div class="navitem" aria-current="page">Órdenes de compra</div><div class="navitem">Recepciones</div><div class="navitem">Proveedores</div></nav>
+    <div class="sidefoot"><span class="mg">MG</span>María González</div>
+  </aside>
+  <div class="mainarea">
+    <header class="top"><nav class="crumbs" aria-label="Ruta"><span>Compras</span><span>›</span><b>Órdenes de compra</b></nav><div class="sp"><span class="mg">MG</span></div></header>
+    <main class="page"><h1>Órdenes de compra</h1>
+      <div class="ghostlist"><div><b>Accesorios y Juguetes Patitas</b>Orden confirmada: juguetes de temporada</div><div><b>Distribuidora Veterinaria del Norte</b>Reposición mensual de croquetas y collares</div><div><b>Mascotas y Alimentos El Roble</b>Croquetas a granel para el área de adopciones</div></div>
+    </main>
+    <div class="dim"></div>
+  </div>
+</div>
+
+<section class="slide" role="dialog" aria-modal="true" aria-labelledby="ttl">
+  <header class="hd">
+    <div class="r1">
+      <div class="ttl">
+        <div class="meta"><span class="badge t-warn">Parcialmente recibida</span><span>Accesorios y Juguetes Patitas · Sucursal Centro · Recepción C1 el 2 dic</span></div>
+        <h2 id="ttl">Recibir mercancía<small>Orden confirmada: juguetes de temporada</small></h2>
+      </div>
+      <button class="btn btn-ghost btn-icon" type="button" aria-label="Más acciones de la recepción" title="Agregar producto fuera de la orden · Cerrar renglones con faltante… · Ver orden"><i data-i="more"></i></button>
+      <button class="btn btn-ghost btn-icon" type="button" aria-label="Cerrar sin registrar"><i data-i="x"></i></button>
+      <button class="btn btn-ghost btn-icon" id="theme" type="button" aria-label="Cambiar tema claro u oscuro"><i data-i="sun"></i></button>
+    </div>
+  </header>
+
+  <div class="body">
+    <div class="quick" role="status" aria-live="polite">
+      <i data-i="checks"></i>
+      <p class="msg" id="quickmsg"></p>
+      <button class="btn btn-outline" id="allin" type="button"><i data-i="checks"></i>Todo llegó completo</button>
+      <button class="btn btn-ghost" id="allzero" type="button">Empezar en cero</button>
+    </div>
+
+    <div class="tools">
+      <div class="scan"><i data-i="scan"></i><input class="field" id="scan" type="search" placeholder="Escanea o busca para sumar 1" aria-label="Escanear código o buscar producto para sumar una pieza"></div>
+      <div class="seg" role="group" aria-label="Mostrar">
+        <button type="button" aria-pressed="true" data-f="all">Todos <span id="cAll"></span></button>
+        <button type="button" aria-pressed="false" data-f="att">Revisar <span id="cAtt"></span></button>
+        <button type="button" aria-pressed="false" data-f="ok">Completos <span id="cOk"></span></button>
+      </div>
+      <span class="grow"></span>
+      <label class="policy">Costo al recibir
+        <select class="field" id="policy" aria-label="Política de costo de esta recepción">
+          <option value="LAST">Último costo (sucursal)</option><option value="AVG">Promedio ponderado</option><option value="KEEP">Mantener costo</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="lines">
+      <table aria-label="Productos de la orden">
+        <colgroup><col><col style="width:84px"><col style="width:96px"><col style="width:156px"><col style="width:132px"><col style="width:176px"><col style="width:56px"></colgroup>
+        <thead><tr><th scope="col">Producto</th><th scope="col" class="num">Pedido</th><th scope="col" class="num">Ya recibido</th><th scope="col" class="c">Llega ahora</th><th scope="col">Resultado</th><th scope="col">Costo unitario</th><th scope="col"><span class="sr">Detalle</span></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <button class="addline" type="button"><i data-i="plus"></i>Agregar producto fuera de la orden</button>
+    </div>
+
+    <section class="datos" aria-labelledby="dt">
+      <h3 id="dt">Pago y factura</h3>
+      <div class="dgrid">
+        <div><span class="lbl" id="pl">Pago</span><div class="seg" role="radiogroup" aria-labelledby="pl" id="pay"><button type="button" role="radio" aria-checked="false" data-p="PAID">Pagada</button><button type="button" role="radio" aria-checked="true" data-p="OWED">Por pagar</button></div></div>
+        <div id="duewrap"><label class="lbl" for="due">Vence</label><input class="field" id="due" type="date" value="2026-12-24"></div>
+        <div><label class="lbl" for="inv">Factura del proveedor <span style="font-weight:400;color:var(--hf-muted)">(opcional)</span></label><input class="field" id="inv" placeholder="Ej. FAC-2291"></div>
+        <div><label class="lbl" for="rd">Fecha de recepción</label><input class="field" id="rd" type="date" value="2026-12-09" aria-describedby="rdn"><span class="sr" id="rdn">Por defecto, hoy</span></div>
+        <div><span class="lbl">&nbsp;</span><button class="btn btn-ghost" type="button" id="notebtn"><i data-i="plus"></i>Nota</button></div>
+      </div>
+      <div id="notewrap" hidden style="margin-top:12px"><label class="lbl" for="nt">Nota</label><input class="field" id="nt" placeholder="Ej. La caja de areneros llegó golpeada"></div>
+    </section>
+  </div>
+
+  <footer class="foot">
+    <div class="sum" id="sum" aria-live="polite"></div>
+    <div class="tot"><span id="totlbl">Total con impuestos</span><b class="tnum" id="total"></b></div>
+    <button class="btn btn-outline" type="button">Cancelar</button>
+    <button class="btn btn-primary" id="submit" type="button" aria-describedby="sum">Registrar recepción</button>
+  </footer>
+</section>
+
+<p class="proto"><b>Prototipo.</b> Cambia «Llega ahora», abre ▾, escanea «arena», «catit», «amox» o «arnés». Política de sobre-recepción de Sucursal Centro: <b>con nota</b>.</p>
+
+<script>
+const P={more:'<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',x:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',checks:'<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>',scan:'<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 7v10M12 7v10M17 7v10"/>',plus:'<path d="M5 12h14"/><path d="M12 5v14"/>',minus:'<path d="M5 12h14"/>',down:'<path d="m6 9 6 6 6-6"/>',alert:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',tag:'<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5"/>',check:'<path d="M20 6 9 17l-5-5"/>',arrow:'<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>'};
+const ic=(n,c='')=>`<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${P[n]}</svg>`;
+document.querySelectorAll('i[data-i]').forEach(e=>e.outerHTML=ic(e.dataset.i));
+const mx=n=>n.toLocaleString('es-MX',{style:'currency',currency:'MXN'});
+const PN={LAST:'Último costo',AVG:'Promedio ponderado',KEEP:'Mantener costo'};
+const L=[
+ {id:'arena',short:'Arena Ever Clean 9 kg',name:'Arena aglutinante para gato Ever Clean 9 kg',sub:'ARE-EC9',ordered:48,before:20,cost:39.90,cur:275.40,stock:6,now:28,lots:false},
+ {id:'catit',short:'Arenero Catit',name:'Arenero cubierto para gato Catit',sub:'CAT-ARC',ordered:18,before:0,cost:120,cur:120,stock:4,now:15,lots:false},
+ {id:'amox',short:'Amoxicilina 250 mg',name:'Antibiótico Veterinario Amoxicilina 250 mg',sub:'AMX-250',ordered:30,before:0,cost:86.50,cur:86.50,stock:10,now:30,lots:true,lot:'',exp:''},
+ {id:'arnes',short:'Arnés Mediano',name:'Arnés Acolchado para Paseo',variant:'Mediano',sub:'ARN-ACO-M',ordered:12,before:0,cost:145,cur:145,stock:3,now:12,lots:false}
+];
+L.forEach(l=>{l.pend=l.ordered-l.before;l.pol=null;l.open=false;l.note=''});
+let filter='all',hdrPol='LAST';
+const pol=l=>l.pol||hdrPol;
+const newCost=l=>{const p=pol(l);if(p==='KEEP')return l.cur;if(p==='AVG'&&l.stock>0)return Math.round(((l.stock*l.cur+l.now*l.cost)/(l.stock+l.now))*100)/100;return l.cost};
+const costChanges=l=>l.now>0&&Math.abs(newCost(l)-l.cur)>=0.005;
+const lotMissing=l=>l.lots&&l.now>0&&(!l.lot.trim()||!l.exp);
+const overNoNote=l=>l.now>l.pend&&!l.note.trim();
+const qtyDiff=l=>l.now!==l.pend;
+const complete=l=>!qtyDiff(l)&&!lotMissing(l);
+const attention=l=>qtyDiff(l)||lotMissing(l)||costChanges(l);
+function result(l){
+  if(l.now===0)return'<span class="badge t-warn">No llegó · falta '+l.pend+'</span>';
+  if(l.now<l.pend)return'<span class="badge t-warn">Falta '+(l.pend-l.now)+'</span>';
+  if(l.now>l.pend)return'<span class="badge t-warn">Sobra '+(l.now-l.pend)+(l.note.trim()?'':' · nota')+'</span>';
+  if(lotMissing(l))return'<span class="badge t-warn">Falta lote</span>';
+  return'<span class="badge t-ok">Completo</span>';
+}
+function costCell(l){
+  const nc=newCost(l);
+  if(costChanges(l)){const pct=((nc-l.cur)/l.cur*100);return`<div class="cost"><b class="tnum">${mx(l.cost)}</b> <span class="same">sin imp.</span><span class="chg">${ic(nc<l.cur?'down':'alert','sm')}<span class="tnum">${mx(l.cur)} → ${mx(nc)} (${pct>0?'+':''}${pct.toFixed(1)} %)</span></span></div>`}
+  return`<div class="cost"><b class="tnum">${mx(l.cost)}</b> <span class="same">sin imp.</span><span class="same" style="display:block">Costo sin cambio</span></div>`;
+}
+function detail(l,i){
+  const att=lotMissing(l)||costChanges(l)||l.now>l.pend;
+  let h=`<div class="detin ${att?'att':''}">`;
+  if(l.now>l.pend){h+=`<h4 class="w">${ic('alert','sm')}Llegan ${l.now-l.pend} más de lo pendiente. Sucursal Centro pide una nota.</h4><div style="grid-column:span 12"><label class="lbl" for="on${i}">Nota de sobre-recepción</label><input class="field" id="on${i}" data-k="note" data-i="${i}" value="${l.note}" placeholder="Ej. El proveedor mandó 2 de regalo"></div>`}
+  if(l.lots){h+=`<h4 class="${lotMissing(l)?'w':''}">${ic('tag','sm')}Lote y caducidad ${lotMissing(l)?'· obligatorio para este producto':''}</h4>
+   <div style="grid-column:span 4"><label class="lbl" for="lt${i}">Lote</label><input class="field" id="lt${i}" data-k="lot" data-i="${i}" value="${l.lot}" placeholder="Ej. AMX-2611"></div>
+   <div style="grid-column:span 3"><label class="lbl" for="ex${i}">Caducidad</label><input class="field" type="date" id="ex${i}" data-k="exp" data-i="${i}" value="${l.exp}"></div>
+   <div style="grid-column:span 2"><label class="lbl" for="lq${i}">Piezas</label><input class="field tnum" id="lq${i}" value="${l.now}" readonly aria-describedby="lqn${i}"></div>
+   <div style="grid-column:span 3;align-self:end"><button class="btn btn-ghost" type="button">${ic('plus','sm')}Dividir en otro lote</button></div>
+   <p class="note" id="lqn${i}" style="grid-column:1/-1">Si llegaron dos lotes, divide las ${l.now} piezas. Si el lote ya existe, se suma a él.</p>`}
+  h+=`<h4>Costo de esta entrega</h4>
+   <div style="grid-column:span 3"><label class="lbl" for="uc${i}">Costo unitario</label><div class="money"><span>$</span><input class="field tnum" id="uc${i}" data-k="cost" data-i="${i}" value="${l.cost.toFixed(2)}" inputmode="decimal"></div></div>
+   <div style="grid-column:span 3"><span class="lbl" id="tb${i}">Impuestos</span><div class="seg" role="radiogroup" aria-labelledby="tb${i}"><button type="button" role="radio" aria-checked="true">Sin impuestos</button><button type="button" role="radio" aria-checked="false">Con impuestos</button></div></div>
+   <div style="grid-column:span 6"><span class="lbl" id="pp${i}">Política para este producto</span><div class="seg" role="radiogroup" aria-labelledby="pp${i}">${[null,'LAST','AVG','KEEP'].map(p=>`<button type="button" role="radio" data-pol="${p}" data-i="${i}" aria-checked="${l.pol===p}">${p?PN[p]:'Como la recepción'}</button>`).join('')}</div></div>
+   <p class="note ${costChanges(l)&&Math.abs(newCost(l)-l.cur)/l.cur>.5?'w':''}" style="grid-column:1/-1">Costo actual del producto ${mx(l.cur)} → quedará en ${mx(newCost(l))} con ${PN[pol(l)].toLowerCase()}.${costChanges(l)&&Math.abs(newCost(l)-l.cur)/l.cur>.5?' Cambia más de 50 %: revisa que el costo sea por pieza y no por caja.':''}</p></div>`;
+  return h;
+}
+function render(){
+  const tb=document.getElementById('rows');let h='';
+  L.forEach((l,i)=>{
+    const vis=filter==='all'||(filter==='att'&&attention(l))||(filter==='ok'&&complete(l)&&!attention(l));
+    if(!vis)return;
+    const open=l.open;
+    h+=`<tr class="row ${qtyDiff(l)?'flag':''}">
+     <td><span class="pn">${l.name}${l.variant?' · '+l.variant:''}</span><span class="ps">${l.sub}${l.variant?' · <span class="tag">Variante '+l.variant+'</span>':''}${l.lots?' · <span class="tag">'+ic('tag','sm')+'Con lote</span>':''}</span></td>
+     <td class="num"><span class="fig tnum">${l.ordered}</span></td>
+     <td class="num"><span class="fig tnum">${l.before}</span><span class="fig"><small>${l.before?'en C1':'—'}</small></span></td>
+     <td class="c"><div class="step"><button type="button" data-d="-1" data-i="${i}" aria-label="Restar 1 a ${l.name}" ${l.now<=0?'disabled':''}>${ic('minus','sm')}</button><input class="tnum" data-k="now" data-i="${i}" value="${l.now}" inputmode="numeric" aria-label="Llega ahora de ${l.name}, pendiente ${l.pend}"><button type="button" data-d="1" data-i="${i}" aria-label="Sumar 1 a ${l.name}">${ic('plus','sm')}</button></div><div class="note">de ${l.pend} pendientes</div></td>
+     <td>${result(l)}</td>
+     <td>${costCell(l)}</td>
+     <td class="c"><button class="exp" type="button" data-x="${i}" aria-expanded="${open}" aria-label="${open?'Ocultar':'Ver'} lote, costo y detalle de ${l.name}">${ic('down')}</button></td></tr>`;
+    if(open)h+=`<tr class="det"><td colspan="7">${detail(l,i)}</td></tr>`;
+  });
+  if(!h)h='<tr><td colspan="7" style="text-align:center;padding:32px;color:var(--hf-muted)">Nada que mostrar con este filtro. <button class="link" data-f="all">Ver todos</button></td></tr>';
+  tb.innerHTML=h;summary();
+}
+function summary(){
+  const ok=L.filter(complete).length,att=L.filter(attention).length;
+  document.getElementById('cAll').textContent=L.length;document.getElementById('cAtt').textContent=att;document.getElementById('cOk').textContent=L.filter(l=>complete(l)&&!attention(l)).length;
+  const fal=L.filter(l=>l.now<l.pend),sob=L.filter(l=>l.now>l.pend),cc=L.filter(costChanges),lm=L.filter(lotMissing),on=L.filter(overNoNote);
+  let s=`<span class="k ok">${ic('check','sm')}<b class="tnum">${ok} de ${L.length}</b> productos completos</span>`;
+  if(fal.length)s+=`<span class="k w">Faltan piezas en ${fal.length}</span>`;
+  if(sob.length)s+=`<span class="k w">Sobran piezas en ${sob.length}</span>`;
+  if(cc.length)s+=`<span class="k w">Costo cambia en ${cc.length}</span>`;
+  const block=[...lm.map(l=>['Captura el lote de '+l.short,l]),...on.map(l=>['Escribe la nota de '+l.short,l])];
+  block.forEach(([t,l])=>s+=`<span class="k w">${ic('alert','sm')}<button class="link" data-go="${L.indexOf(l)}">${t}</button></span>`);
+  document.getElementById('sum').innerHTML=s;
+  const sub=L.reduce((a,l)=>a+l.now*l.cost,0),tot=Math.round(sub*1.16*100)/100;
+  document.getElementById('total').textContent=mx(tot);
+  const units=L.reduce((a,l)=>a+l.now,0);document.getElementById('totlbl').textContent=units+' piezas · total con IVA';
+  const sb=document.getElementById('submit');sb.disabled=block.length>0;
+  const allPend=L.every(l=>l.now===l.pend);
+  document.getElementById('quickmsg').innerHTML=allPend?'<b>Supusimos que llegó todo lo pendiente.</b> Ajusta solo lo que llegó diferente.':`<b>${L.filter(qtyDiff).length} producto${L.filter(qtyDiff).length>1?'s':''} con cantidad distinta a lo pendiente.</b> Están resaltados.`;
+  document.getElementById('allin').disabled=allPend;
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.d){const l=L[b.dataset.i];l.now=Math.max(0,l.now+ +b.dataset.d);if(l.now>l.pend||lotMissing(l))l.open=true;render();document.querySelector(`[data-d="${b.dataset.d}"][data-i="${b.dataset.i}"]`)?.focus();}
+  else if(b.dataset.x){L[b.dataset.x].open=!L[b.dataset.x].open;render();document.querySelector(`[data-x="${b.dataset.x}"]`).focus();}
+  else if(b.dataset.f){filter=b.dataset.f;document.querySelectorAll('.tools .seg button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.f===filter));render();}
+  else if(b.dataset.pol!==undefined){const l=L[b.dataset.i];l.pol=b.dataset.pol==='null'?null:b.dataset.pol;render();}
+  else if(b.dataset.go){const l=L[b.dataset.go];l.open=true;filter='all';render();setTimeout(()=>document.querySelector(`#lt${b.dataset.go},#on${b.dataset.go}`)?.focus(),0);}
+  else if(b.id==='allin'){L.forEach(l=>{l.now=l.pend});render();}
+  else if(b.id==='allzero'){L.forEach(l=>{l.now=0});render();}
+  else if(b.dataset.p){document.querySelectorAll('#pay button').forEach(x=>x.setAttribute('aria-checked',x===b));document.getElementById('duewrap').style.visibility=b.dataset.p==='OWED'?'visible':'hidden';}
+  else if(b.id==='notebtn'){document.getElementById('notewrap').hidden=false;b.hidden=true;document.getElementById('nt').focus();}
+  else if(b.id==='theme'){const d=document.documentElement;d.dataset.theme=d.dataset.theme==='dark'?'':'dark';}
+  else if(b.id==='submit'){b.textContent='Registrando…';b.disabled=true;setTimeout(()=>{b.textContent='Recepción C2 registrada';},700);}
+});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='policy'){hdrPol=t.value;render();return}
+  if(!t.dataset.k)return;const l=L[t.dataset.i];
+  if(t.dataset.k==='now'){l.now=Math.max(0,parseInt(t.value,10)||0);if(l.now>l.pend||lotMissing(l))l.open=true}
+  else if(t.dataset.k==='cost'){l.cost=parseFloat(t.value)||0;l.open=true}
+  else l[t.dataset.k]=t.value;render();});
+document.getElementById('scan').addEventListener('keydown',e=>{if(e.key!=='Enter')return;const q=e.target.value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');const l=L.find(x=>x.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').includes(q)||x.sub.toLowerCase().includes(q));if(l){l.now++;if(l.now>l.pend)l.open=true;e.target.value='';render();}});
+L[0].open=true;L[2].open=true;
+render();
+</script>
+</body>
+</html>

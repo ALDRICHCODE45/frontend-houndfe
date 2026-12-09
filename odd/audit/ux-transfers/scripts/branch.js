@@ -1,0 +1,5 @@
+// globals: BR ('Centro'|'Norte')
+await page.goto('http://127.0.0.1:4175/select-tenant'); await L.settle(page, 600)
+await page.getByRole('button', { name: new RegExp('Sucursal ' + BR) }).click()
+await page.getByRole('button', { name: 'Continuar' }).click()
+await L.settle(page, 1000)

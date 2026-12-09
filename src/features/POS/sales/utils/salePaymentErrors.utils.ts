@@ -75,6 +75,11 @@ const ERROR_ACTIONS: Record<ChargeDomainErrorCode, SalePaymentUxAction> = {
     type: 'refetch',
     message: reservedForBackorderChargeMessage(undefined, undefined),
   },
+  // Handoff 70 §8.1: SalesView resolves it first (figures, manager PIN); this is the fallback text.
+  STOCK_RESERVED_FOR_DEFERRED_SALE: {
+    type: 'refetch',
+    message: 'Hay unidades apartadas para ventas por entregar. La venta sigue abierta: ajusta las cantidades para cobrar.',
+  },
   IDEMPOTENCY_KEY_CONFLICT: {
     type: 'new-key',
     message: 'Ese intento ya fue usado con otros datos. Genera una nueva clave y reintenta.',
@@ -115,6 +120,24 @@ const ERROR_ACTIONS: Record<ChargeDomainErrorCode, SalePaymentUxAction> = {
   CHANGE_EXCEEDS_CASH_TENDERED: {
     type: 'inline',
     message: CHANGE_EXCEEDS_CASH_MESSAGE,
+  },
+  // customer-credit T1 (handoff 72 §5): SalesView resolves them first (figures, manager PIN); these
+  // are the fallback texts.
+  CREDIT_DISABLED: {
+    type: 'inline',
+    message: 'Este cliente no tiene crédito: solo puede llevarse la venta pagada completa.',
+  },
+  CREDIT_LIMIT_EXCEEDED: {
+    type: 'inline',
+    message: 'El cliente supera su límite de crédito. Cobra más para dejar menos deuda, o cobra completo.',
+  },
+  CREDIT_OVERDUE: {
+    type: 'inline',
+    message: 'El cliente tiene deuda vencida. Cobra completo.',
+  },
+  CONCURRENT_UPDATE_CONFLICT: {
+    type: 'new-key',
+    message: 'Otra operación cambió a este cliente al mismo tiempo. No se cobró nada: vuelve a confirmar el cobro.',
   },
 }
 

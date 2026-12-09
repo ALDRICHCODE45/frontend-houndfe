@@ -360,6 +360,33 @@ describe('productApi reserved stock fields (restock backorder S6/S11)', () => {
     expect(variant).not.toHaveProperty('reservedForBackorders')
   })
 
+  // reserved-stock T1 (handoff 70 §6): the `reserved` breakdown travels on products and variants.
+  it('maps the reserved breakdown on GET /products/:id and its variants', async () => {
+    const reserved = { total: 20, backorders: 5, deferredSales: 15 }
+    vi.mocked(http.get).mockResolvedValueOnce({
+      data: { ...rawProduct, quantity: 790, stockOnHand: 810, reservedForBackorders: 5, availableToSell: 790, reserved },
+    })
+    expect(await productApi.getById('prod-1')).toMatchObject({ stockOnHand: 810, reserved })
+
+    vi.mocked(http.get).mockResolvedValueOnce({
+      data: [{ id: 'v1', name: 'Chico', quantity: 3, stockOnHand: 5, reserved: { total: 2, backorders: 0, deferredSales: 2 }, createdAt: 'x', updatedAt: 'x' }],
+    })
+    const [variant] = await productApi.getVariants('prod-1')
+    expect(variant).toMatchObject({ reserved: { total: 2, backorders: 0, deferredSales: 2 } })
+  })
+
+  it('drops a malformed reserved object', async () => {
+    vi.mocked(http.get).mockResolvedValueOnce({ data: { ...rawProduct, reserved: { total: '20' } } })
+    expect(await productApi.getById('prod-1')).not.toHaveProperty('reserved')
+  })
+
+  it('does not call a product whose units are all held by deferred sales «Sin stock»', async () => {
+    vi.mocked(http.get).mockResolvedValueOnce({
+      data: { ...rawProduct, quantity: 0, stockOnHand: 3, reservedForBackorders: 0, availableToSell: 0, reserved: { total: 3, backorders: 0, deferredSales: 3 } },
+    })
+    expect((await productApi.getById('prod-1')).status).toBe('active')
+  })
+
   it('does not call a product with only reserved units «Sin stock»: units are held, not gone', async () => {
     vi.mocked(http.get).mockResolvedValueOnce({
       data: { ...rawProduct, quantity: 0, stockOnHand: 2, reservedForBackorders: 2, availableToSell: 0 },

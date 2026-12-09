@@ -68,3 +68,15 @@ describe('productDeleteBlockedMessage', () => {
     expect(productDeleteBlockedMessage(new Error('boom'), 'X')).toBeNull()
   })
 })
+
+// Live bulk audit A5: a bulk product's stock reads kg in the delete confirmation.
+describe('productDeleteConfirmation — bulk product', () => {
+  it('«Tiene 5.250 kg en existencia», never «5250 unidades»', () => {
+    const { description } = productDeleteConfirmation({
+      name: 'Croqueta', type: 'PRODUCT', useStock: true, quantity: 5250, hasVariants: false, variantStockTotal: null,
+      soldInBulk: true, quantityScale: 1000, displayUnit: 'kg', quantityDisplay: '5.250',
+    } as never)
+    expect(description).toContain('Tiene 5.250 kg en existencia')
+    expect(description).not.toContain('5250')
+  })
+})

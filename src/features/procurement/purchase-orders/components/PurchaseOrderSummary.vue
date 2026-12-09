@@ -24,7 +24,7 @@ const totals = computed(() => orderTotalsOf(props.order))
       <dt>Renglones</dt><dd>{{ lines.length }}</dd>
       <dd v-if="!lines.length" class="order-summary-lines">Sin renglones</dd>
       <dd v-else class="order-summary-lines">
-        <ul><li v-for="line in shown" :key="line.lineId">{{ line.product }}<template v-if="line.variant"> · {{ line.variant }}</template> — {{ line.quantity }} {{ line.unit }}{{ costOf(line) }}</li></ul>
+        <ul><li v-for="line in shown" :key="line.lineId">{{ line.product }}<template v-if="line.variant"> · {{ line.variant }}</template> — {{ line.quantityText }}{{ costOf(line) }}</li></ul>
         <p v-if="rest > 0">y {{ rest }} {{ rest === 1 ? 'renglón' : 'renglones' }} más</p>
       </dd>
     </div>

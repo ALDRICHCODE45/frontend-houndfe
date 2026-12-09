@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import ReservedStockLabel, {
-  hasReservedStock,
-  reservedStockText,
-} from '@/core/shared/components/ReservedStockLabel.vue'
+import { computed, inject, ref } from 'vue'
+import ReservedStockLabel, { hasReservedStock } from '@/core/shared/components/ReservedStockLabel.vue'
+import { posBulkUnitOf, posReservedStockText, posStockQuantityText } from '../utils/posStockText'
 import type { PosCatalogItem } from '../interfaces/sale.types'
+import { catalogStockReading, reservedUnitsOf, type CatalogStockFacts } from '../utils/posCatalogStock.utils'
+import { RESERVED_STOCK_POLICY_KEY } from './reservedStockPolicy'
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -26,66 +26,88 @@ const emit = defineEmits<{
 
 // S12 composition facts: real catalog fields only, nothing invented.
 const hasVariantList = computed(() => props.item.hasVariants && props.item.variants.length > 0)
+// Integration smoke L3: «1 variante», «2 variantes».
+const variantCountLabel = computed(() => {
+  const count = props.item.variants.length
+  return `${count} ${count === 1 ? 'variante' : 'variantes'}`
+})
 
 const identityLine = computed(() =>
   [props.item.brand?.name, props.item.sku].filter((part) => part && part.trim() !== '').join(' · '),
 )
 
+// UX audit 3.8: the image badge already says «N variantes»; one term, never «N presentaciones» too.
 const detailLine = computed(() => {
-  if (hasVariantList.value) return `${props.item.variants.length} presentaciones`
   const description = props.item.description?.trim()
   return description ? description : null
 })
 
 // D9 / VENTAS-06: a $0.00 price means «no price», never a sellable «$0.00» or «Desde $0.00».
+// Handoff 73 §11: a bulk product's price reads «$80.00 / kg».
+const unitSuffix = computed(() => (props.item.soldInBulk && props.item.displayUnit ? ` / ${props.item.displayUnit}` : ''))
 const priceLabel = computed(() => {
-  if (props.item.price && props.item.price.priceDecimal > 0) return formatPrice(props.item.price.priceDecimal)
+  if (props.item.price && props.item.price.priceDecimal > 0) return `${formatPrice(props.item.price.priceDecimal)}${unitSuffix.value}`
   const prices = props.item.variants
     .map((variant) => variant.price?.priceDecimal)
     .filter((price): price is number => typeof price === 'number' && price > 0)
-  if (prices.length > 0) return `Desde ${formatPrice(Math.min(...prices))}`
+  if (prices.length > 0) return `Desde ${formatPrice(Math.min(...prices))}${unitSuffix.value}`
   return 'Sin precio'
 })
 
 // Stock is shown only under the existing `useStock` gate: product stock, or
 // the sum of variant stock when the product row carries none.
-const stockFacts = computed(() => {
+const stockFacts = computed<CatalogStockFacts | null>(() => {
   if (!props.item.useStock) return null
   if (props.item.stock) return props.item.stock
   const variantStocks = props.item.variants
     .map((variant) => variant.stock)
     .filter((stock): stock is NonNullable<typeof stock> => stock != null)
   if (variantStocks.length === 0) return null
-  const reserved = variantStocks.reduce((sum, stock) => sum + (stock.reservedForBackorders ?? 0), 0)
+  const deferred = variantStocks.reduce((sum, stock) => sum + reservedUnitsOf(stock).deferred, 0)
+  const backorders = variantStocks.reduce((sum, stock) => sum + reservedUnitsOf(stock).backorders, 0)
   return {
     quantity: variantStocks.reduce((sum, stock) => sum + stock.quantity, 0),
     minQuantity: variantStocks.reduce((sum, stock) => sum + stock.minQuantity, 0),
-    ...(reserved > 0 ? { reservedForBackorders: reserved } : {}),
+    ...(deferred + backorders > 0 ? { reserved: { total: deferred + backorders, backorders, deferredSales: deferred } } : {}),
   }
 })
 
-// Restock backorders: units held for «pedidos por reposición» are shown next to what is sellable now.
+// Live audit H1 (handoff 70 §2, §8.1): the branch policy decides whether units held by deferred sales
+// can be added (the charge then asks for the PIN). `null` = unknown, the charge decides.
+const reservedPolicy = inject(RESERVED_STOCK_POLICY_KEY, null)
+// Handoff 73 §5: a bulk product (or the gram sum of its variants) writes its figures in kg; the
+// policy decision above is the same for it (catalogStockReading runs on base units).
+const bulkUnit = computed(() => posBulkUnitOf(props.item))
+const reading = computed(() =>
+  stockFacts.value
+    ? catalogStockReading(stockFacts.value, hasVariantList.value, reservedPolicy?.value ?? null, bulkUnit.value)
+    : null,
+)
+
+// Units held by restock backorders and deferred sales, shown next to what is sellable now.
 const reservedUnits = computed(() => {
-  const reserved = stockFacts.value?.reservedForBackorders
-  return hasReservedStock(reserved) ? reserved : null
+  if (!stockFacts.value) return null
+  const { deferred, backorders } = reservedUnitsOf(stockFacts.value)
+  return hasReservedStock(deferred + backorders) ? deferred + backorders : null
 })
 
-const isStockLow = computed(
-  () => stockFacts.value != null && stockFacts.value.quantity <= stockFacts.value.minQuantity,
+const bulkStockText = computed(() => (stockFacts.value ? posStockQuantityText(stockFacts.value, bulkUnit.value) : null))
+const bulkReservedText = computed(() =>
+  stockFacts.value && reservedUnits.value != null && bulkUnit.value
+    ? posReservedStockText(stockFacts.value, reservedUnits.value, bulkUnit.value)
+    : null,
 )
 
-// VENTAS-05: a product without variants and nothing in stock cannot be sold at the counter.
-const isSoldOut = computed(
-  () => !hasVariantList.value && stockFacts.value != null && stockFacts.value.quantity <= 0,
-)
+const isStockLow = computed(() => reading.value?.tone === 'low')
 
+// VENTAS-05: a product without variants and nothing sellable cannot be added at the counter.
+const isSoldOut = computed(() => reading.value?.soldOut === true)
+const stockNote = computed(() => reading.value?.note ?? null)
+// UX audit 3.8: nothing left (also across every variant) reads «Agotado», never «Solo 0 disponibles».
 const stockLabel = computed(() => {
-  if (!stockFacts.value) return null
-  const { quantity } = stockFacts.value
-  if (reservedUnits.value != null) return reservedStockText(quantity, reservedUnits.value)
-  if (isSoldOut.value) return 'Agotado'
-  const units = `${quantity} ${quantity === 1 ? 'disponible' : 'disponibles'}`
-  return isStockLow.value ? `Solo ${units}` : units
+  if (!reading.value || !stockFacts.value) return null
+  if (reading.value.tone !== 'reserved' && stockFacts.value.quantity <= 0) return 'Agotado'
+  return reading.value.label
 })
 
 // ── Image Error Handling ──────────────────────────────────────────────────────
@@ -146,7 +168,7 @@ function isLowStock(item: PosCatalogItem): boolean {
         v-if="hasVariantList"
         data-testid="variant-count-badge"
         class="sales-pos-product-image-badge"
-      >{{ item.variants.length }} variantes</span>
+      >{{ variantCountLabel }}</span>
     </button>
 
     <div class="flex-1 min-w-0 flex flex-col sales-pos-product-body">
@@ -163,8 +185,13 @@ function isLowStock(item: PosCatalogItem): boolean {
         v-if="stockLabel"
         data-testid="card-stock-line"
         class="sales-pos-product-stock-line"
-        :data-sales-pos-stock="reservedUnits != null ? 'reserved' : isStockLow ? 'low' : 'ok'"
+        :data-sales-pos-stock="reservedUnits != null ? 'reserved' : stockLabel === 'Agotado' ? 'out' : isStockLow ? 'low' : 'ok'"
       ><span class="sales-pos-product-stock-dot" aria-hidden="true" />{{ stockLabel }}</p>
+      <p
+        v-if="stockNote"
+        data-testid="card-stock-note"
+        class="text-xs font-semibold text-(--hf-warning)"
+      >{{ stockNote }}</p>
       <button
         type="button"
         data-testid="add-action"
@@ -223,7 +250,7 @@ function isLowStock(item: PosCatalogItem): boolean {
         ]"
         data-testid="stock-badge"
       >
-        #{{ item.stock.quantity }}
+        {{ bulkStockText ?? `#${item.stock.quantity}` }}
       </span>
     </div>
 
@@ -246,7 +273,7 @@ function isLowStock(item: PosCatalogItem): boolean {
       <div class="flex items-center justify-between pt-1">
         <div>
           <p v-if="item.price" class="text-sm font-semibold text-(--hf-heading) tabular-nums sales-pos-product-price">
-            {{ formatPrice(item.price.priceDecimal) }}
+            {{ formatPrice(item.price.priceDecimal) }}{{ unitSuffix }}
           </p>
           <p v-else class="text-xs text-toned flex items-center gap-0.5">
             Ver variantes
@@ -266,12 +293,13 @@ function isLowStock(item: PosCatalogItem): boolean {
       </div>
 
       <p v-if="item.useStock && reservedUnits != null && stockFacts" class="text-[11px] text-(--hf-muted)">
-        <ReservedStockLabel :available="stockFacts.quantity" :reserved="reservedUnits" />
+        <span v-if="bulkReservedText" class="tabular-nums">{{ bulkReservedText }}</span>
+        <ReservedStockLabel v-else :available="stockFacts.quantity" :reserved="reservedUnits" />
       </p>
 
       <!-- Variant count badge -->
       <p v-if="item.hasVariants && item.variants.length > 0" class="text-[11px] text-(--hf-muted) font-medium">
-        {{ item.variants.length }} variantes
+        {{ variantCountLabel }}
       </p>
 
       <button

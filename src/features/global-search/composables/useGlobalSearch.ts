@@ -50,7 +50,7 @@ export interface UseGlobalSearchOptions {
   /** Per-user server recents (T3c). Absent = no «Recientes» group. */
   recents?: GlobalSearchRecentsSource
   /** «Vender ahora» outside the sale (offered only with the permission to sell). */
-  sellNow?: ((productId: string, variantId: string | null) => void) | null
+  sellNow?: ((productId: string, variantId: string | null, presentationId?: string) => void) | null
   debounceMs?: number
   minChars?: number
   /** Quiet time before the live region speaks: once per settled result set (default 400 ms). */

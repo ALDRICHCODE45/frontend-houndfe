@@ -92,3 +92,20 @@ describe('scoped order product picker', () => {
     expect(variants.error.value).toBeTruthy(); expect(purchaseOrderProductsApi.variants).toHaveBeenCalledTimes(1)
   })
 })
+
+// Shared picker bug: the picker needs to know which text the shown items answer.
+describe('results of the typed text', () => {
+  it('reports the search the shown items answer, and null while the next text loads', async () => {
+    const { list } = setup(); await flushPromises()
+    expect(list.resultsFor.value).toBe('')
+    let resolve!: (value: OrderPickerProduct[]) => void
+    vi.mocked(purchaseOrderProductsApi.list).mockReturnValueOnce(new Promise(done => { resolve = done }))
+    list.search.value = 'arroz'
+    expect(list.resultsFor.value).toBeNull()
+    expect(list.items.value).toEqual([])
+    resolve([product]); await flushPromises()
+    expect(list.resultsFor.value).toBe('arroz')
+    expect(list.items.value).toEqual([product])
+  })
+})
+

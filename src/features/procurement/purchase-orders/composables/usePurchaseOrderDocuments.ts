@@ -2,6 +2,7 @@ import { computed, onScopeDispose, readonly, shallowRef, toValue, watch, type Ma
 import { parseContentDispositionFileName, saveBlobAsFile } from '@/core/shared/utils/downloadFile'
 import { purchaseOrdersApi } from '../api/purchase-orders.api'
 import type { PurchaseOrder } from '../interfaces/purchase-order.types'
+import { hasDocuments } from '../utils/order-presentation'
 
 export interface PurchaseOrderDocumentContext {
   userId: string
@@ -16,13 +17,13 @@ const statusOf = (caught: unknown) => (caught as { response?: { status?: number 
 const SEND_MESSAGES: Record<string, string> = {
   SUPPLIER_EMAIL_MISSING: 'El proveedor no tiene correo.',
   EMAIL_DELIVERY_FAILED: 'El servicio de correo rechazó el mensaje y no se envió nada. Puedes intentarlo de nuevo.',
-  ORDER_STATE_CONFLICT: 'La orden ya no está confirmada. Ciérrala y vuelve a abrirla para ver su estado.',
+  ORDER_STATE_CONFLICT: 'La orden ya no está en un estado que permita enviarla. Ciérrala y vuelve a abrirla para ver su estado.',
   NOT_FOUND: 'La orden ya no está disponible en esta sucursal.',
   FORBIDDEN: 'No tienes permiso para enviar órdenes por correo.',
   UNAUTHORIZED: 'La sesión dejó de estar disponible. Vuelve a iniciar sesión.',
 }
 
-// D29 / COMPRAS-07: PDF download and email of a CONFIRMED order. Each send emails the supplier again
+// D29 / COMPRAS-07: PDF download and email of a confirmed order, also once received or closed (handoff 69 L2.8). Each send emails the supplier again
 // (no idempotency key), so the screen asks first and allows one send at a time. Results are fenced by context.
 export function usePurchaseOrderDocuments(context: MaybeRefOrGetter<PurchaseOrderDocumentContext>) {
   const emailTarget = shallowRef<PurchaseOrder | null>(null)
@@ -55,7 +56,7 @@ export function usePurchaseOrderDocuments(context: MaybeRefOrGetter<PurchaseOrde
   }
 
   async function downloadPdf(order: PurchaseOrder) {
-    if (order.status !== 'CONFIRMED' || downloading.value || !allowed(false)) return
+    if (!hasDocuments(order.status) || downloading.value || !allowed(false)) return
     const origin = epoch
     const controller = new AbortController()
     download = controller
@@ -73,7 +74,7 @@ export function usePurchaseOrderDocuments(context: MaybeRefOrGetter<PurchaseOrde
     }
   }
   function requestEmail(order: PurchaseOrder) {
-    if (order.status !== 'CONFIRMED' || sending.value || !allowed(true)) return
+    if (!hasDocuments(order.status) || sending.value || !allowed(true)) return
     sendError.value = null
     notice.value = ''
     documentError.value = ''

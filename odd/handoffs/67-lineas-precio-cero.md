@@ -194,8 +194,30 @@ Ningún PIN se valida mientras el cobro no pueda pasar esta revisión, así que 
 
    `LINE_HAS_PRICE` también aplica a líneas con precio manual o con regalo.
 3. **422 `LINE_PRICE_MISSING`**: quedan líneas sin precio y sin aprobación. `items` trae **solo esas** (la aprobación parcial no basta).
-4. Se valida cada aprobación. Si falla, se devuelven los errores de aprobación de siempre.
-5. **422 `ZERO_TOTAL_APPROVAL_REQUIRED`** si el total queda en $0.00 (S5, ver abajo).
+4. Se valida cada aprobación. Si falla, se devuelven los errores de aprobación de siempre, con `approvalTarget: "LINE"`, `lineId` (la línea cuya aprobación falló) y `lineIds` (todas las líneas con el mismo aprobador + PIN, que se valida una sola vez). Ver abajo.
+5. **422 `ZERO_TOTAL_APPROVAL_REQUIRED`** si el total queda en $0.00 (S5, ver abajo); su PIN falla con `approvalTarget: "ZERO_TOTAL"`.
+
+Después siguen los pagos, el crédito (doc 72) y el stock (doc 70). Orden completo del cobro: doc 72 §13.
+
+### ¿Qué PIN falló? `approvalTarget`
+
+Un cobro puede llevar varias aprobaciones (líneas sin precio, total en $0.00, stock apartado, crédito). Los errores `APPROVAL_NOT_ALLOWED`, `APPROVAL_PIN_NOT_SET`, `APPROVAL_PIN_INVALID` y `APPROVAL_PIN_LOCKED` del cobro dicen cuál falló (código y HTTP sin cambios):
+
+```json
+{
+  "statusCode": 422,
+  "error": "APPROVAL_PIN_INVALID",
+  "remainingAttempts": 4,
+  "approvalTarget": "LINE",
+  "lineId": "f6231455-f3b5-4ce8-8a5d-920418da5311",
+  "lineIds": ["f6231455-f3b5-4ce8-8a5d-920418da5311"]
+}
+```
+
+- `approvalTarget`: `LINE` (una entrada de `unpricedLineApprovals`), `ZERO_TOTAL` (`approval` + `reason`), `RESERVED_STOCK` (`reservedStockApproval`) o `CREDIT_LIMIT` (`creditApproval`).
+- `lineId` / `lineIds` solo con `LINE`.
+- La ruta de «Regalar» (S4) tiene una sola aprobación y sus errores **no** traen `approvalTarget`.
+- Detalle completo: doc 72 §14.
 
 Si cualquier paso falla no se escribe nada: el borrador queda en `DRAFT`, sin folio, sin stock, sin pagos y sin auditoría. Solo queda registrado el intento de PIN fallido.
 
@@ -296,6 +318,8 @@ Implementamos la opción conservadora que pidió el dueño («zero-total approva
   ```
 
   `listUnitPriceCents` es el precio unitario antes del regalo; es `null` en las líneas sin precio. En `topProducts`, el regalo cuenta sus piezas con venta neta $0.00.
+
+  - **Granel (doc 73 §9.8, solo se agregan campos):** cada fila de `zeroPriceLines` y de `topProducts` trae también **`quantityScale`** (`1` o `1000`), **`displayUnit`** (`"kg"` / `"l"` en una línea por peso, si no `null`) y **`quantityDisplay`** (`"0.400"` en granel, `"2"` en los demás). Cuando `quantityScale` es 1000, `quantity` va en gramos / mililitros: mostrar «0.400 kg» con `quantityDisplay` + `displayUnit`. `listUnitPriceCents` de un regalo por peso es el precio **por kg / l**.
 
   - **Límite:** solo trae líneas de las ventas que vienen en `confirmed.rows`, y como máximo `rowLimit` (1000) líneas. Campo nuevo **`zeroPriceLinesTruncated`** (boolean): es `true` cuando el periodo tenía más líneas y la lista viene recortada a las primeras `rowLimit`, de la más antigua a la más nueva. En ese caso el PDF agrega la nota «Lista recortada: solo las primeras 1000 líneas del periodo.».
   - Si una línea guardada tiene el nombre de quien aprobó vacío (datos viejos), el reporte muestra «Usuario sin nombre» en lugar de fallar.

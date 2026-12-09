@@ -144,11 +144,13 @@ describe('S12 — v0 catalog card in Venta', () => {
     expect(wrapper.get('[data-testid="add-action"]').attributes('type')).toBe('button')
   })
 
-  it('shows variant products with count badge, presentations, lowest price and the variants action', async () => {
+  it('shows variant products with count badge, lowest price and the variants action', async () => {
     const wrapper = mountCard(withVariants)
 
     expect(wrapper.get('[data-testid="variant-count-badge"]').text()).toBe('2 variantes')
-    expect(wrapper.get('[data-testid="card-detail-line"]').text()).toBe('2 presentaciones')
+    // UX audit 3.8: one term — the badge says «2 variantes» (live bulk audit M9: never «presentaciones»,
+    // bulk packs are «paquetes»), and no second «2 variantes» line repeats it.
+    expect(wrapper.find('[data-testid="card-detail-line"]').exists()).toBe(false)
     expect(wrapper.get('.sales-pos-product-price').text()).toBe('Desde $130.00')
     expect(wrapper.get('[data-testid="card-stock-line"]').text()).toBe('20 disponibles')
     const add = wrapper.get('[data-testid="add-action"]')

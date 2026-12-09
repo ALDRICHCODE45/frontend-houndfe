@@ -56,6 +56,13 @@ const {
 
 /** The listing's price list travels in the query; without one, the branch default applies. */
 const requestedPriceListId = computed(() => routeParam(route.query.priceListId))
+/** UX audit 6.2: the chosen presentation travels in the URL (`?v=`), so a shared link opens on it. */
+const requestedVariantId = computed(() => routeParam(route.query.v))
+function onVariantChange(variantId: string | null) {
+  if ((variantId ?? null) === requestedVariantId.value) return
+  const { v: _previous, ...rest } = route.query
+  void router.replace({ query: variantId ? { ...rest, v: variantId } : rest, hash: route.hash })
+}
 const defaultPriceListId = computed(
   () => contexts.value.find((context) => context.isCatalogDefault)?.priceListId ?? null,
 )
@@ -184,7 +191,8 @@ const pageUrl = computed(() => {
   const href = router.resolve({
     name: 'public-catalog-product',
     params: { branchSlug: branchSlug.value, productId: productId.value },
-    query: priceListQuery.value,
+    // UX audit 6.2: the WhatsApp message names the chosen presentation's own URL.
+    query: requestedVariantId.value ? { ...priceListQuery.value, v: requestedVariantId.value } : priceListQuery.value,
   }).href
   return new URL(href, window.location.origin).href
 })
@@ -195,6 +203,7 @@ const shareUrl = computed(() =>
     branchSlug.value ?? '',
     productId.value ?? '',
     requestedPriceListId.value,
+    requestedVariantId.value,
   ),
 )
 
@@ -300,6 +309,8 @@ async function selectPriceContext(id: string) {
           :page-url="pageUrl"
           :whatsapp-number="whatsappNumber"
           :branch-detail="branchDetail"
+          :initial-variant-id="requestedVariantId"
+          @update:variant="onVariantChange"
         />
 
         <CatalogDetailNotice

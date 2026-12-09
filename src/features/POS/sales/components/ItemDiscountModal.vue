@@ -11,6 +11,7 @@ import { computed, ref, watch } from 'vue'
 import type { ApprovalRequiredDetails } from '../interfaces/approval.types'
 import type { ApplyItemDiscountPayload, SaleItem } from '../interfaces/sale.types'
 import ManagerApprovalDialog from './approval/ManagerApprovalDialog.vue'
+import HfSegmented from '@/core/shared/components/form/HfSegmented.vue'
 import { REASON_MAX, REASON_MIN, normalizeReason, readApprovalRequired } from './approval/managerApproval'
 import { formatCentsMXN } from '../utils/currency.utils'
 import { parseDecimalInput, parseMoneyInput } from '@/core/shared/utils/money-input.utils'
@@ -30,6 +31,11 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
 const mode = ref<'amount' | 'percentage'>('amount')
+// Recheck N6: a short single choice (system «Segmented geometry»).
+const MODE_ITEMS = [
+  { label: 'Monto', value: 'amount' },
+  { label: 'Porcentaje', value: 'percentage' },
+]
 const amountInput = ref('')
 const percentInput = ref('')
 const titleInput = ref('')
@@ -157,7 +163,7 @@ watch(
 </script>
 
 <template>
-  <UModal :open="open" title="Agregar descuento" :content="{ class: 'sm:max-w-lg' }" :ui="modalUi" @update:open="emit('update:open', $event)">
+  <UModal class="hf-dialog" :open="open" title="Agregar descuento" :content="{ class: 'sm:max-w-lg' }" :ui="modalUi" @update:open="emit('update:open', $event)">
     <template #body>
       <form id="item-discount-form" class="space-y-4 sales-pos-checkout-window" @submit.prevent="submit">
         <section class="rounded-lg border border-default p-3 space-y-2 bg-elevated/30">
@@ -166,11 +172,13 @@ watch(
         </section>
 
         <section class="rounded-lg border border-default p-3 space-y-3">
-          <p class="text-sm font-medium">Modo de descuento</p>
-          <div class="grid grid-cols-2 gap-2">
-            <UButton type="button" class="w-full" label="Monto" :variant="mode === 'amount' ? 'solid' : 'outline'" @click="mode = 'amount'" />
-            <UButton type="button" class="w-full" label="Porcentaje" :variant="mode === 'percentage' ? 'solid' : 'outline'" @click="mode = 'percentage'" />
-          </div>
+          <p id="item-discount-mode-label" class="text-sm font-medium">Modo de descuento</p>
+          <HfSegmented
+            :items="MODE_ITEMS"
+            :model-value="mode"
+            labelledby="item-discount-mode-label"
+            @update:model-value="mode = $event as 'amount' | 'percentage'"
+          />
           <p v-if="mode === 'amount'" class="text-xs text-muted">Descuenta un monto fijo en MXN sobre el precio unitario.</p>
           <p v-else class="text-xs text-muted">Aplica un porcentaje mayor a 0 y hasta 100 sobre el precio unitario.</p>
         </section>
@@ -233,8 +241,8 @@ watch(
     </template>
 
     <template #footer>
-      <div class="flex justify-end gap-2">
-        <UButton type="button" color="neutral" variant="soft" label="Cancelar" @click="emit('update:open', false)" />
+      <div class="flex w-full justify-end gap-2">
+        <UButton type="button" color="neutral" variant="outline" label="Cancelar" @click="emit('update:open', false)" />
         <UButton type="submit" form="item-discount-form" color="primary" label="Aplicar descuento" :disabled="!canSubmit" :loading="isSubmitting" />
       </div>
     </template>

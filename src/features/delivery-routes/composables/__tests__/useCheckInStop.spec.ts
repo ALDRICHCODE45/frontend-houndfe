@@ -165,3 +165,31 @@ describe('check-in payload contract (no request body, REQ-DRC-002)', () => {
     expect(inputKeys).toEqual(['id', 'stopId'])
   })
 })
+
+// reserved-stock T1/T2 (handoff 70 §4, §8.4): the check-in converts reserved stock (reload every stock
+// reading) and a sale with a stock shortage is refused with SALE_STOCK_SHORTAGE (explained, never raw).
+describe('check-in and reserved stock', () => {
+  it('reloads the stock readings after a check-in when the caller passes the collaborator', () => {
+    const invalidateStock = vi.fn()
+    handleCheckInSuccess('tenant-1', 'route-42', 'stop-7', makeDeps({ invalidateStock }))
+    expect(invalidateStock).toHaveBeenCalledTimes(1)
+  })
+
+  it('SALE_STOCK_SHORTAGE (409) → a toast that says what is missing', () => {
+    const deps = makeDeps()
+    const error = Object.assign(new Error('x'), {
+      isAxiosError: true,
+      response: {
+        status: 409,
+        data: { statusCode: 409, error: 'SALE_STOCK_SHORTAGE', code: 'SALE_STOCK_SHORTAGE', details: [{ productId: 'p1', variantId: null, missing: 2, available: 0 }] },
+      },
+    })
+    handleCheckInError(error, deps)
+    expect(deps.addToast).toHaveBeenCalledTimes(1)
+    expect(deps.addToast).toHaveBeenCalledWith({
+      title: 'No se puede entregar: faltan 2 unidades de un producto (disponibles: 0).',
+      description: 'La venta tiene faltante de stock. Pide en la sucursal que la vuelvan a apartar; la parada sigue pendiente.',
+      color: 'warning',
+    })
+  })
+})

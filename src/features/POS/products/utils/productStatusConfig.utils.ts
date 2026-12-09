@@ -1,5 +1,6 @@
 import type { AppBadgeTone, StatusBadgeTone } from '@/core/shared/utils/badge.utils'
 import type { Product, ProductType as ProductTypeAlias } from '../interfaces/product.types'
+import { readStock, type StockReading } from './stockReading'
 
 /** Product status → StatusBadge tone: archived-like states are neutral, never red. */
 export const productStatusConfig = {
@@ -26,6 +27,16 @@ export const getStockTone = (stock: number, minQuantity = 10): AppBadgeTone => {
 
 /** "1 unidad", "24 unidades": the noun agrees in number. */
 const unitsLabel = (count: number): string => `${count} ${count === 1 ? 'unidad' : 'unidades'}`
+
+/** Handoff 73 §5: a bulk product reads its display text («12.400 kg»), never its gram integer. */
+const stockLabel = (product: Product): string =>
+  product.displayUnit && product.quantityDisplay
+    ? `${product.quantityDisplay} ${product.displayUnit}`
+    : unitsLabel(product.quantity)
+const variantTotalLabel = (product: Product, total: number): string =>
+  product.displayUnit && product.variantStockTotalDisplay
+    ? `${product.variantStockTotalDisplay} ${product.displayUnit}`
+    : String(total)
 
 export interface ProductStockDisplay {
   label: string
@@ -59,7 +70,7 @@ export const getProductStockDisplay = (product: Product): ProductStockDisplay =>
   if (product.hasVariants && product.variantStockTotal != null) {
     const variantWord = product.variantCount === 1 ? 'variante' : 'variantes'
     return {
-      label: `${product.variantStockTotal} · ${product.variantCount} ${variantWord}`,
+      label: `${variantTotalLabel(product, product.variantStockTotal)} · ${product.variantCount} ${variantWord}`,
       tone: getProductStockTone(product),
     }
   }
@@ -69,7 +80,7 @@ export const getProductStockDisplay = (product: Product): ProductStockDisplay =>
   }
 
   return {
-    label: unitsLabel(product.quantity),
+    label: stockLabel(product),
     tone: getProductStockTone(product),
   }
 }
@@ -81,9 +92,10 @@ export const getProductStockDisplay = (product: Product): ProductStockDisplay =>
 export const getProductStockCompactLabel = (product: Product): string => {
   if (carriesNoStock(product)) return '—'
   if (product.hasVariants) {
-    return product.variantStockTotal != null ? unitsLabel(product.variantStockTotal) : 'En variantes'
+    if (product.variantStockTotal == null) return 'En variantes'
+    return product.displayUnit ? variantTotalLabel(product, product.variantStockTotal) : unitsLabel(product.variantStockTotal)
   }
-  return unitsLabel(product.quantity)
+  return stockLabel(product)
 }
 
 /**
@@ -100,6 +112,20 @@ export const getProductReservedStock = (
     product.availableToSell ??
     (product.hasVariants ? (product.variantStockTotal ?? product.quantity) : product.quantity)
   return { available, reserved }
+}
+
+/**
+ * Handoff 70 §6: «810 · 20 apartados» for a product, or null when nothing is reserved (backorders or
+ * deferred sales). The available figure is the one the list already shows.
+ */
+export const getProductStockReading = (product: Product): StockReading | null => {
+  const available =
+    product.availableToSell ??
+    (product.hasVariants ? (product.variantStockTotal ?? product.quantity) : product.quantity)
+  // Handoff 73 §5: the available text of a bulk product follows the figure it reads.
+  const availableText =
+    product.availableToSellDisplay ?? (product.hasVariants ? product.variantStockTotalDisplay : product.quantityDisplay)
+  return readStock(available, { ...product, availableToSellDisplay: availableText ?? null })
 }
 
 /** Only low or empty stock earns a badge; healthy stock reads as plain text. */

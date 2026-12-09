@@ -548,6 +548,39 @@ const router = createRouter({
         permission: ['read', 'ProcurementPurchaseOrder'] as RoutePermission,
       },
     },
+    // Handoff 69 §8: receipts list (detail as ?recepcion=<id>) and the receiving form. The form takes an
+    // optional ?orden=<id> to receive a purchase order; without it, it is a direct purchase.
+    {
+      path: '/procurement/receipts',
+      name: 'procurement-receipts',
+      component: () => import('@/features/procurement/receipts/views/ReceiptsView.vue'),
+      meta: {
+        layout: 'dashboard',
+        rememberAsLanding: true,
+        permission: ['read', 'ProcurementGoodsReceipt'] as RoutePermission,
+      },
+    },
+    {
+      path: '/procurement/receipts/nueva',
+      name: 'procurement-receipt-new',
+      component: () => import('@/features/procurement/receipts/views/ReceiptCreateView.vue'),
+      meta: {
+        layout: 'dashboard',
+        permission: ['create', 'ProcurementGoodsReceipt'] as RoutePermission,
+      },
+    },
+    // Handoff 71 §11: transfers between branches. Tab (?vista), status (?estado), stuck filter (?atorados=1) and the
+    // open transfer (?traspaso=<id> or «nuevo») live in the URL, so notifications and the kardex can link to them.
+    {
+      path: '/inventory/transfers',
+      name: 'inventory-transfers',
+      component: () => import('@/features/inventory-transfers/views/TransfersView.vue'),
+      meta: {
+        layout: 'dashboard',
+        rememberAsLanding: true,
+        permission: ['read', 'BranchTransfer'] as RoutePermission,
+      },
+    },
     {
       path: '/procurement/suppliers',
       name: 'procurement-suppliers',

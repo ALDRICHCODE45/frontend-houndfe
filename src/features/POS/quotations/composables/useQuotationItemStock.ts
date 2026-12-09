@@ -34,6 +34,12 @@ export interface QuotationItemStock {
   isLow: boolean
   /** `quantity <= 0` — error tone ("Agotado"). */
   isOut: boolean
+  /** Handoff 73 §5: «12.400 kg» for a bulk product; shown instead of the gram integer. */
+  display?: string
+}
+
+function bulkDisplay(unit: string | null | undefined, text: string | undefined): { display?: string } {
+  return unit && text ? { display: `${text} ${unit}` } : {}
 }
 
 export function useQuotationItemStock(
@@ -60,6 +66,9 @@ export function useQuotationItemStock(
         minQuantity: p.minQuantity,
         hasVariants: p.hasVariants,
         variantStockTotal: p.variantStockTotal,
+        displayUnit: p.displayUnit ?? null,
+        quantityDisplay: p.quantityDisplay,
+        variantStockTotalDisplay: p.variantStockTotalDisplay,
       }
     }),
     enabled: isEnabled,
@@ -108,6 +117,7 @@ export function useQuotationItemStock(
           minQuantity: variant.minQuantity,
           isOut: variant.quantity <= 0,
           isLow: variant.quantity <= variant.minQuantity,
+          ...bulkDisplay(variant.displayUnit ?? p.displayUnit, variant.quantityDisplay),
         }
       }
     }
@@ -122,6 +132,7 @@ export function useQuotationItemStock(
       minQuantity: p.minQuantity,
       isOut: stockQty <= 0,
       isLow: stockQty <= p.minQuantity,
+      ...bulkDisplay(p.displayUnit, p.hasVariants ? p.variantStockTotalDisplay : p.quantityDisplay),
     }
   })
 

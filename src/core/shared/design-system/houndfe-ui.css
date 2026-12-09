@@ -250,8 +250,10 @@ body.hf-app {
   text-overflow: ellipsis;
 }
 
-/* A status badge is never cut by an ellipsis. (The name column's priority is now its width: 16rem
- * by default plus the free space of the surface, set by AppDataTable.) */
+/* The cell of a status badge never adds its own ellipsis over the badge: the badge cuts itself only
+ * when the user narrows the column, or wraps with `wrap` (see «Status badge» below). (The name
+ * column's priority is now its width: 16rem by default plus the free space of the surface, set by
+ * AppDataTable.) */
 .hf-ui .hf-data-table :is(td[data-slot='td'], th[data-slot='th']):has(.hf-status-badge) {
   overflow: visible;
   white-space: nowrap;
@@ -1465,7 +1467,9 @@ body.hf-app {
 }
 
 /* In a table cell the badge never runs into the next column: at a narrow width it shrinks to the
- * cell and its label ends in an ellipsis (an inline block, so the text can carry one). */
+ * cell and its label ends in an ellipsis (an inline block, so the text can carry one). That ellipsis
+ * is only the fallback for a column the user narrowed: a label that carries an action («reclamar
+ * reembolso») uses `wrap` and its column fits it (design/system.md «Status badge in a narrow column»). */
 .hf-ui .hf-data-table td[data-slot='td'] .hf-status-badge {
   display: inline-block;
   max-width: 100%;
@@ -1479,6 +1483,34 @@ body.hf-app {
   display: inline-block;
   margin-right: 0.1875rem;
   vertical-align: middle;
+}
+
+/* `wrap` (StatusBadge): a long state wraps onto a second line inside its column instead of being cut,
+ * in a table cell or anywhere else (integration smoke M1, M2). The dot stays on the first line. */
+.hf-ui .hf-status-badge[data-wrap='true'] {
+  align-items: flex-start;
+  height: auto;
+  min-height: 1.5rem;
+  max-width: 100%;
+  padding-block: 0.1875rem;
+  line-height: 1.25;
+  white-space: normal;
+}
+
+.hf-ui .hf-status-badge[data-wrap='true'] > .hf-status-badge__dot {
+  margin-top: 0.28125rem;
+}
+
+.hf-ui .hf-data-table td[data-slot='td'] .hf-status-badge[data-wrap='true'] {
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.25;
+  white-space: normal;
+}
+
+.hf-ui .hf-data-table td[data-slot='td'] .hf-status-badge[data-wrap='true'] :is(.hf-status-badge__dot, .hf-status-badge__icon) {
+  margin-top: 0;
+  vertical-align: 0.0625rem;
 }
 
 /* ── Row actions menu (RowActionsMenu.vue) ───────────────────────────────── */
@@ -1633,6 +1665,66 @@ body.hf-app {
 
   .hf-ui.hf-form-overlay [role='tablist'] > [role='tab'] {
     min-height: 44px;
+  }
+}
+
+/* ── Row actions (`hf-line-actions`) ─────────────────────────────────────── */
+
+/* UX audit 2026-12-09 3.5, system «Acciones de renglón»: the actions of a cart line
+ * or an editable row sit in one wrapping row, outline chips 44px tall on touch and
+ * 36px with a fine pointer; the destructive one goes last (DOM order). */
+.hf-ui .hf-line-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.hf-ui .hf-line-actions > :is(button, a) {
+  min-height: var(--hf-control-height);
+  justify-content: center;
+}
+
+@media (pointer: fine) {
+  .hf-ui .hf-line-actions > :is(button, a) {
+    min-height: 2.25rem;
+  }
+}
+
+/* ── Dialog footer sizing (opt-in `hf-dialog`) ─────────────────────────────── */
+
+/* UX audit 2026-12-09 X.1, system «Pie de diálogo». A centred UModal whose content
+ * carries `hf-dialog` gets 44px footer buttons and a 44px header ✕ at every width
+ * (Nuxt's defaults are 32px and 28px). Below sm a buttons-only footer stacks the
+ * buttons full width in DOM order («Cancelar», then the confirmation). Slideovers
+ * (`[data-side]`) keep their own rules above. Opt-in so other features keep theirs.
+ * Teleported dialogs sit under `body.hf-ui` (useHfAppTheme) or carry `hf-ui` themselves. */
+.hf-ui .hf-dialog:not([data-side]) > [data-slot='footer'] button,
+.hf-ui.hf-dialog:not([data-side]) > [data-slot='footer'] button {
+  min-height: var(--hf-control-height);
+  justify-content: center;
+}
+
+.hf-ui .hf-dialog:not([data-side]) > [data-slot='header'] > button,
+.hf-ui.hf-dialog:not([data-side]) > [data-slot='header'] > button {
+  top: 0.5rem;
+  inset-inline-end: 0.5rem;
+  justify-content: center;
+  min-width: var(--hf-control-height);
+  min-height: var(--hf-control-height);
+}
+
+@media (max-width: 639px) {
+  .hf-ui .hf-dialog:not([data-side]) > [data-slot='footer'] > div:only-child:not(:has(> :not(button, a))),
+  .hf-ui.hf-dialog:not([data-side]) > [data-slot='footer'] > div:only-child:not(:has(> :not(button, a))) {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .hf-ui .hf-dialog:not([data-side]) > [data-slot='footer'] > div:only-child:not(:has(> :not(button, a))) > :is(button, a),
+  .hf-ui.hf-dialog:not([data-side]) > [data-slot='footer'] > div:only-child:not(:has(> :not(button, a))) > :is(button, a) {
+    width: 100%;
   }
 }
 

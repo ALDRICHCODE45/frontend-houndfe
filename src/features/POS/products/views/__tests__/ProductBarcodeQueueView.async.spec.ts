@@ -163,7 +163,7 @@ describe('ProductBarcodeQueueView — async reliability (barcode-assignment T3 r
 
     expect(rows(wrapper)).toHaveLength(1)
     expect(highlighted(wrapper)[0]!.text()).toContain('Correa')
-    expect(wrapper.text()).toContain('Faltan 1 sin código')
+    expect(wrapper.text()).toContain('1 producto sin código')
     expect(wrapper.text()).toContain('2 asignados')
   })
 
@@ -183,7 +183,7 @@ describe('ProductBarcodeQueueView — async reliability (barcode-assignment T3 r
     expect(rows(wrapper).map((r) => r.text().includes('Collar'))).not.toContain(true)
     expect(rowNamed(wrapper, 'Arena')!.attributes('aria-busy')).toBeUndefined()
     expect(highlighted(wrapper)[0]!.text()).toContain('Arena')
-    expect(wrapper.text()).toContain('Faltan 2 sin código')
+    expect(wrapper.text()).toContain('2 productos sin código')
   })
 
   it('R3-001 — undo while a scan is in flight reverts that newest scan once, never the older one', async () => {
@@ -268,14 +268,14 @@ describe('ProductBarcodeQueueView — async reliability (barcode-assignment T3 r
     await wrapper.get('select[aria-label="Categoría"]').setValue('c1')
     await flushPromises()
     expect(rows(wrapper)).toHaveLength(2)
-    expect(wrapper.text()).toContain('Faltan 7 sin código')
+    expect(wrapper.text()).toContain('7 coinciden con los filtros')
 
     inFlight.resolve({})
     await flushPromises()
 
     expect(rows(wrapper)).toHaveLength(2)
     expect(highlighted(wrapper)[0]!.text()).toContain('Correa')
-    expect(wrapper.text()).toContain('Faltan 7 sin código')
+    expect(wrapper.text()).toContain('7 coinciden con los filtros')
     expect(wrapper.text()).not.toContain('asignado')
     expect(button(wrapper, 'Deshacer').attributes('disabled')).toBeDefined()
   })
@@ -311,14 +311,14 @@ describe('ProductBarcodeQueueView — async reliability (barcode-assignment T3 r
     await flushPromises()
 
     expect(rowNamed(wrapper, 'Arena')).toBeUndefined()
-    expect(wrapper.text()).toContain('Faltan 4 sin código')
+    expect(wrapper.text()).toContain('4 coinciden con los filtros')
     expect(wrapper.text()).toContain('1 asignado')
 
     await button(wrapper, 'Deshacer').trigger('click')
     await flushPromises()
     expect(assign).toHaveBeenLastCalledWith({ productId: 'pa', variantId: null }, null)
     expect(rows(wrapper)).toHaveLength(2)
-    expect(wrapper.text()).toContain('Faltan 5 sin código')
+    expect(wrapper.text()).toContain('5 coinciden con los filtros')
     expect(highlighted(wrapper)[0]!.text()).toContain('Arena')
   })
 
@@ -338,7 +338,7 @@ describe('ProductBarcodeQueueView — async reliability (barcode-assignment T3 r
     expect(rowNamed(wrapper, 'Arena')).toBeUndefined()
     expect(rows(wrapper)).toHaveLength(1)
     expect(highlighted(wrapper)[0]!.text()).toContain('Collar')
-    expect(wrapper.text()).toContain('Faltan 1 sin código')
+    expect(wrapper.text()).toContain('1 producto sin código')
 
     await scanNow(wrapper, 'CODE-B')
     await flushPromises()
@@ -372,12 +372,12 @@ describe('ProductBarcodeQueueView — async reliability (barcode-assignment T3 r
     )
     assign.mockResolvedValue({})
     const wrapper = await mountView()
-    expect(wrapper.text()).toContain('Faltan 2 sin código')
+    expect(wrapper.text()).toContain('2 productos sin código')
 
     // No flush: the c1 page is still on its way.
     await wrapper.get('select[aria-label="Categoría"]').setValue('c1')
     expect(rows(wrapper)).toHaveLength(0)
-    expect(wrapper.text()).not.toContain('Faltan 2 sin código')
+    expect(wrapper.text()).not.toContain('2 productos sin código')
     expect(capture(wrapper).attributes('disabled')).toBeDefined()
 
     await scanNow(wrapper, 'CODE-OLD')
@@ -389,14 +389,14 @@ describe('ProductBarcodeQueueView — async reliability (barcode-assignment T3 r
     await flushPromises()
     expect(rows(wrapper)).toHaveLength(2)
     expect(highlighted(wrapper)[0]!.text()).toContain('Correa')
-    expect(wrapper.text()).toContain('Faltan 7 sin código')
+    expect(wrapper.text()).toContain('7 coinciden con los filtros')
     expect(capture(wrapper).attributes('disabled')).toBeUndefined()
 
     await scanNow(wrapper, 'CODE-C')
     await flushPromises()
     expect(assign).toHaveBeenCalledTimes(1)
     expect(assign).toHaveBeenCalledWith({ productId: 'pc', variantId: null }, 'CODE-C')
-    expect(wrapper.text()).toContain('Faltan 6 sin código')
+    expect(wrapper.text()).toContain('6 coinciden con los filtros')
   })
 
   it('Bug B — one row left: a second scan while it saves is ignored with a notice, never a second code', async () => {
@@ -418,7 +418,7 @@ describe('ProductBarcodeQueueView — async reliability (barcode-assignment T3 r
     expect(assign).toHaveBeenCalledTimes(1)
     expect(assign).toHaveBeenCalledWith({ productId: 'pa', variantId: null }, 'CODE-1')
     expect(wrapper.text()).toContain('1 asignado')
-    expect(wrapper.text()).toContain('Faltan 0 sin código')
+    expect(wrapper.text()).toContain('0 productos sin código')
 
     await button(wrapper, 'Deshacer').trigger('click')
     await flushPromises()

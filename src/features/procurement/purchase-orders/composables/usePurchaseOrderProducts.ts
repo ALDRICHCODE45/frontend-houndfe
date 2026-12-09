@@ -41,7 +41,10 @@ export function usePurchaseOrderProducts(context: MaybeRefOrGetter<OrderProductR
     placeholderData: undefined,
   })
   // Fence the observer's previous value even before Vue Query's next-tick update.
-  const items = computed(() => enabled.value && query.data.value?.key === JSON.stringify(queryKey.value) ? query.data.value.data : [])
+  const fresh = computed(() => enabled.value && query.data.value?.key === JSON.stringify(queryKey.value))
+  const items = computed(() => fresh.value ? query.data.value!.data : [])
+  // The search text the shown items answer (null while none does), so a picker accepts only a current choice.
+  const resultsFor = computed(() => fresh.value ? input.value.search : null)
   const hasNext = computed(() => enabled.value && items.value.length === limit)
   const hasPrevious = computed(() => enabled.value && page.value > 1)
   function next() {
@@ -56,7 +59,7 @@ export function usePurchaseOrderProducts(context: MaybeRefOrGetter<OrderProductR
     if (!enabled.value) return
     return query.refetch()
   }
-  return { search, items, hasNext, hasPrevious, next, back, refresh,
+  return { search, items, resultsFor, hasNext, hasPrevious, next, back, refresh,
     isLoading: query.isLoading, isFetching: query.isFetching,
     error: computed(() => enabled.value ? query.error.value : null) }
 }

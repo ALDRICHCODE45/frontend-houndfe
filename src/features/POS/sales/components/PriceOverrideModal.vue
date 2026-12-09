@@ -48,6 +48,10 @@ const props = defineProps<{
   /** Optional context for the header («Producto · 2 unidades») and the line total. */
   productName?: string
   quantity?: number
+  /** bulk-selling (handoff 73 §9.2): a weight line's unit («kg» / «l»); its price is per that unit. */
+  unitLabel?: string | null
+  /** «0.400 kg»: the weight line's quantity, for the description. */
+  quantityText?: string | null
   /**
    * The line's unit price today. When absent the current list's price is used
    * (a current list without price gives no difference rather than a wrong one).
@@ -184,7 +188,7 @@ const lineTotals = computed(() => {
   const quantity = typeof props.quantity === 'number' && props.quantity > 0 ? props.quantity : null
   return quantity
     ? { label: 'Total de la línea', before: current * quantity, after: target * quantity }
-    : { label: 'Precio por unidad', before: current, after: target }
+    : { label: props.unitLabel ? `Precio por ${props.unitLabel}` : 'Precio por unidad', before: current, after: target }
 })
 
 const applyLabel = computed(() => {
@@ -197,6 +201,7 @@ const applyLabel = computed(() => {
 
 const description = computed(() => {
   if (!props.productName) return undefined
+  if (props.quantityText) return `${props.productName} · ${props.quantityText}`
   const quantity = props.quantity
   if (typeof quantity !== 'number' || quantity <= 0) return props.productName
   return `${props.productName} · ${quantity} ${quantity === 1 ? 'unidad' : 'unidades'}`
@@ -434,7 +439,7 @@ watch(
 </script>
 
 <template>
-  <UModal
+  <UModal class="hf-dialog"
     :open="open"
     title="Cambiar precio"
     :description="description"

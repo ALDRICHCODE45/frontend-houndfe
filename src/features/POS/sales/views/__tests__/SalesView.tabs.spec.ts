@@ -93,6 +93,19 @@ vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>()
   return { ...actual, useRouter: () => ({ push: vi.fn() }) }
 })
+// customer-credit T1: the picked customer's credit block has its own spec (SalesView.customerCredit).
+// Live audit H1: the branch reserved-stock policy has its own spec (useReservedStockPolicy).
+vi.mock('../../composables/useReservedStockPolicy', async () => {
+  const { computed } = await import('vue')
+  return {
+    useReservedStockPolicy: () => computed(() => null),
+    usePosStockRules: () => ({ policy: computed(() => null), mode: computed(() => null) }),
+  }
+})
+vi.mock('../../composables/useDraftCustomerCredit', async () => {
+  const { computed } = await import('vue')
+  return { useDraftCustomerCredit: () => ({ credit: computed(() => null), daysSource: computed(() => null) }) }
+})
 vi.mock('../../composables/useDraftLinePets', () => ({
   useDraftLinePets: () => ({ pets: ref([]), canReadPets: ref(false), setLinePet: vi.fn() }),
 }))
@@ -216,6 +229,13 @@ describe('SalesView — closing a sale tab (T4a, audit #2)', () => {
     expect(closeTabMock).not.toHaveBeenCalled()
     const dialog = wrapper.get('[data-testid="close-sale-dialog"]')
     expect(wrapper.get('[data-testid="umodal-title"]').text()).toBe('¿Cerrar Venta 2?')
+    // Live bulk audit B7: the description is said once (the body), not again as the dialog
+    // description; and every footer button keeps 44px at every width.
+    const modal = wrapper.findAllComponents({ name: 'UModal' }).find((m) => m.props('open') && m.find('[data-testid="close-sale-dialog"]').exists())!
+    expect(modal.props('description')).toBeUndefined()
+    for (const id of ['close-sale-keep', 'close-sale-discard']) {
+      expect(wrapper.get(`[data-testid="${id}"]`).classes()).toContain('min-h-11')
+    }
     expect(dialog.text()).toContain('2 productos')
     expect(dialog.text()).toContain('$267.00')
     expect(dialog.text()).toContain('no se puede recuperar')

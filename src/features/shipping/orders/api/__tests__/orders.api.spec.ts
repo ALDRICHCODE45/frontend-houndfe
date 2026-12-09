@@ -35,6 +35,16 @@ describe('ordersApi.list', () => {
   })
 })
 
+describe('ordersApi.list — stock shortage (handoff 70 §8.3)', () => {
+  it('sends hasStockShortage as the string "true" only when set', async () => {
+    http.get.mockResolvedValue({ data: { data: [], pagination: { page: 1, limit: 20, total: 0, totalPages: 0 } } })
+    await ordersApi.list({ page: 1, limit: 20, deliveryMethod: 'ANY', hasStockShortage: true })
+    expect(http.get.mock.calls[0]![1].params.hasStockShortage).toBe('true')
+    await ordersApi.list({ page: 1, limit: 20, deliveryMethod: 'ANY', hasStockShortage: false })
+    expect(http.get.mock.calls[1]![1].params).not.toHaveProperty('hasStockShortage')
+  })
+})
+
 describe('ordersApi.handover', () => {
   it('POSTs /sales/:id/handover with the Idempotency-Key and the optional payments', async () => {
     const response = { saleId: 's-1', deliveryStatus: 'DELIVERED', totalCents: 1000, paidCents: 1000, debtCents: 0, paymentStatus: 'PAID', paymentIds: [] }

@@ -51,7 +51,7 @@ describe('SaleTotalsFooter — zero-price note with the POS context', () => {
       props: { sale },
       global: { stubs, provide: { [SALE_LINE_ZERO_PRICE_KEY as symbol]: ctx } },
     })
-    expect(wrapper.get('[data-testid="zero-price-block"]').text()).toContain('Arnés Acolchado para Paseo · Mediano no tiene precio.')
+    expect(wrapper.get('[data-testid="zero-price-block"]').text()).toContain('1 producto sin precio')
 
     held['item-z'] = 'Gerente Uno'
     await wrapper.vm.$nextTick()

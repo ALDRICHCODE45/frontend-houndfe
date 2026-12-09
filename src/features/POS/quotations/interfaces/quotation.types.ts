@@ -5,6 +5,7 @@
  * L). They are two different backend contracts.
  */
 
+import type { BulkLineFields } from '@/features/POS/sales/utils/bulkLine.utils'
 import type { ManualPriceApprovalFields } from '@/features/POS/sales/interfaces/approval.types'
 import type {
   CANCEL_REASONS,
@@ -57,7 +58,8 @@ export interface QuotationItemVariant {
  * required (backend contract), nested objects are kept as optional for
  * backward-compatibility with tests.
  */
-export interface QuotationItemResponseDto {
+/** Handoff 73 §9.6: quotation lines carry the §9.2 bulk fields (grams on a weight line, packages on a presentation line). */
+export interface QuotationItemResponseDto extends Omit<BulkLineFields, 'quantity' | 'unitPriceCents'> {
   id: string
   /** Optional: present when backend embeds nested product (not in current API). */
   product?: QuotationItemProduct

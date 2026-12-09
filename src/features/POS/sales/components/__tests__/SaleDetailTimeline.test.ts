@@ -340,3 +340,50 @@ describe('SaleDetailTimeline', () => {
     })
   })
 })
+
+// UX audit 4.3: the history records who authorized a gift or a line without price, and every date uses
+// one short format («6 may, 08:41»), never «Ayer a las…» beside «04/12/2026 21:39».
+describe('SaleDetailTimeline — authorizations and one date format (UX audit 4.3)', () => {
+  it('lists the approvals with who authorized and the reason', () => {
+    const wrapper = mountWithUApp(SaleDetailTimeline, {
+      props: {
+        timeline: [{ type: 'SALE_REGISTERED', at: '2026-05-06T14:41:00.000Z', actor: null, register: 'Principal' }],
+        approvals: [
+          { id: 'a-1', at: '2026-05-06T14:41:00.000Z', label: 'Autorizó regalo · Arnés · Chico', actor: 'Manager Centro', reason: 'Motivo: Cliente frecuente' },
+        ],
+      },
+    })
+
+    const approval = wrapper.get('[data-testid="timeline-approval"]')
+    expect(approval.text()).toContain('Autorizó regalo · Arnés · Chico')
+    expect(approval.text()).toContain('Manager Centro')
+    expect(approval.text()).toContain('Motivo: Cliente frecuente')
+  })
+
+  it('shows every event date in the short format', () => {
+    const wrapper = mountWithUApp(SaleDetailTimeline, {
+      props: { timeline: [{ type: 'SALE_REGISTERED', at: '2020-05-06T14:41:00.000Z', actor: null, register: 'Principal' }] },
+    })
+    const date = wrapper.get('[data-testid="timeline-date"]').text()
+    expect(date).toMatch(/^\d{1,2} [a-z]+ 2020, \d{2}:\d{2}$/)
+  })
+})
+
+describe('saleApprovalEvents (UX audit 4.3)', () => {
+  it('turns the approved lines into history entries at the sale time', async () => {
+    const { saleApprovalEvents } = await import('../../utils/zeroPrice.utils')
+    const events = saleApprovalEvents(
+      [
+        { productName: 'Arnés', variantName: 'Chico', zeroPriceApproval: { kind: 'gift', approverUserId: 'm', approverName: 'Manager Centro', reason: 'Cliente frecuente' } },
+        { productName: 'Collar', variantName: null, zeroPriceApproval: { kind: 'unpriced_approved', approverUserId: 'm', approverName: 'Gerente Uno', reason: null } },
+        { productName: 'Croquetas', variantName: null, zeroPriceApproval: null },
+      ],
+      '2026-05-06T14:41:00.000Z',
+    )
+    expect(events).toEqual([
+      { id: 'approval-0', kind: 'gift', at: '2026-05-06T14:41:00.000Z', label: 'Autorizó regalo · Arnés · Chico', actor: 'Manager Centro', reason: 'Motivo: Cliente frecuente' },
+      { id: 'approval-1', kind: 'unpriced_approved', at: '2026-05-06T14:41:00.000Z', label: 'Autorizó vender sin precio · Collar', actor: 'Gerente Uno', reason: null },
+    ])
+  })
+})
+

@@ -394,7 +394,7 @@ function handleSaveTierPrices() {
     </table>
   </div>
 
-  <UModal
+  <UModal class="hf-dialog"
     v-model:open="isTierModalOpen"
     title="Precios por cantidad"
     :content="{ class: 'hf-theme hf-ui sm:max-w-3xl' }"

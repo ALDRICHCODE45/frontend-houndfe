@@ -199,16 +199,17 @@ describe('SaleDetailItemsList', () => {
     })
 
     expect(wrapper.text()).toContain('DESCUENTO -10%')
-    // Strikethrough pre-discount unit price ($700.00) appears in subtitle.
-    const preDiscount = wrapper.get('[data-testid="item-pre-discount-price-0"]')
-    expect(preDiscount.classes()).toContain('line-through')
-    expect(preDiscount.text()).toContain('$700.00')
+    // UX audit 4.1 / system «Línea monetaria con descuento»: the row adds up — the unit price is the
+    // price before the discount, «Desc.» names its kind with the amount, the subtotal is the net.
+    expect(wrapper.get('[data-testid="item-unit-price-0"]').text()).toBe('$700.00')
+    expect(wrapper.get('[data-testid="item-discount-0"]').text()).toBe('Descuento −$140.00')
+    expect(wrapper.get('[data-testid="item-subtotal-0"]').text()).toBe('$1,260.00')
+    // No struck unit price beside the name any more (the unit column already shows it).
+    expect(wrapper.find('[data-testid="item-pre-discount-price-0"]').exists()).toBe(false)
     // Strikethrough pre-discount line total ($1,400.00) appears under subtotal.
     const lineOriginal = wrapper.get('[data-testid="item-line-original-0"]')
     expect(lineOriginal.classes()).toContain('line-through')
     expect(lineOriginal.text()).toContain('$1,400.00')
-    // Final unit price shown unstruck.
-    expect(wrapper.text()).toContain('$630.00')
   })
 
   it('shows PRECIO MANUAL badge and strikethrough catalog price when priceSource is custom', () => {

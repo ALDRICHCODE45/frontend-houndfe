@@ -36,7 +36,7 @@ describe('useLeaveGuard', () => {
     confirm.mockResolvedValueOnce(false)
     await router.push('/away')
     expect(router.currentRoute.value.path).toBe('/edit')
-    expect(confirm).toHaveBeenCalledWith({ title: '¿Salir sin guardar?', description: 'Tienes cambios sin guardar. Si sales ahora, se pierden.', confirmLabel: 'Salir sin guardar', cancelLabel: 'Seguir editando', tone: 'danger' })
+    expect(confirm).toHaveBeenCalledWith({ title: '¿Salir sin guardar?', description: 'Tienes cambios sin guardar. Si sales ahora, se pierden.', confirmLabel: 'Salir sin guardar', cancelLabel: 'Seguir editando', tone: 'danger', dialogClass: 'hf-dialog' })
     expect(LEAVE_COPY.title).toBe('¿Salir sin guardar?')
     confirm.mockResolvedValueOnce(true)
     await router.push('/away')

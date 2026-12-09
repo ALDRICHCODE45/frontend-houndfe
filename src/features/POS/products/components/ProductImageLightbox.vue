@@ -15,7 +15,7 @@ const emit = defineEmits<{ close: [] }>()
 </script>
 
 <template>
-  <UModal
+  <UModal class="hf-dialog"
     :open="open"
     :title="alt"
     description="Vista completa de la imagen"

@@ -4,10 +4,13 @@
  * offered as suggestion chips (never a fixed list, no visible limit), unique ignoring case and
  * accents. Presentational: the owner keeps the axes and runs every action.
  *
- * Order: drag by the handle (vuedraggable, as in DeliveryRouteReorderPanel) or ↑/↓. With
- * `saveOrder` (a saved product, where reordering recomposes every variant name) moving only
- * proposes the order until «Guardar orden»; «Deshacer orden» puts it back. Without it (nothing
- * saved yet) every move is emitted at once.
+ * Order: drag by the handle (vuedraggable, as in DeliveryRouteReorderPanel) or ↑/↓. Every move is
+ * emitted at once. With `confirmOrder` (a saved product, where reordering recomposes every variant
+ * name) the owner confirms it like adding or removing, and the saved order stays on screen until the
+ * owner's axes change — UX audit 5.4: one save model, no parallel «Guardar orden» bar.
+ *
+ * Row actions (UX audit 5.3, system «Editor de ejes»): 44px targets from sm; on phones one ⋮ menu
+ * per axis with «Quitar…» last in the danger tone. Suggestions are outline chips (5.11).
  *
  * Events:
  *   add(name) — a valid new name, typed or picked from a suggestion
@@ -17,6 +20,7 @@
  */
 import { computed, ref, shallowRef, watch } from 'vue'
 import draggable from 'vuedraggable'
+import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActionsMenu.vue'
 import { axisNameError, unusedSuggestions } from '../utils/variantAxes'
 
 export interface AxisItem {
@@ -29,8 +33,8 @@ const props = defineProps<{
   suggestions: readonly string[]
   /** No update rights: everything reads, nothing changes. */
   disabled?: boolean
-  /** A saved product: reordering waits for «Guardar orden». */
-  saveOrder?: boolean
+  /** A saved product: the owner confirms every reorder; the saved order stays until it changes. */
+  confirmOrder?: boolean
   /** A request is running: actions wait for it. */
   busy?: boolean
   /** The last server error for an axis action, shown under the list. */
@@ -106,8 +110,11 @@ function submitRename() {
   if (name !== current.name) emit('rename', key, name)
 }
 
-function emitOrderIfImmediate() {
-  if (!props.saveOrder && orderChanged.value) emit('reorder', ordered.value.map((axis) => axis.key))
+function emitOrder() {
+  if (!orderChanged.value) return
+  emit('reorder', ordered.value.map((axis) => axis.key))
+  // Confirmed by the owner: show the saved order until its axes change (a cancel moves nothing).
+  if (props.confirmOrder) ordered.value = props.axes.map((axis) => ({ ...axis }))
 }
 
 function move(index: number, direction: -1 | 1) {
@@ -118,15 +125,24 @@ function move(index: number, direction: -1 | 1) {
   if (!moved) return
   next.splice(target, 0, moved)
   ordered.value = next
-  emitOrderIfImmediate()
+  emitOrder()
 }
 
-function saveOrder() {
-  if (orderChanged.value) emit('reorder', ordered.value.map((axis) => axis.key))
+/** The phone ⋮ menu of one axis: the same actions, «Quitar…» last (RowActionsMenu puts it after a separator). */
+function rowActions(index: number): RowAction[] {
+  return [
+    { key: 'rename', label: 'Renombrar', icon: 'i-lucide-pencil', disabled: locked.value },
+    { key: 'up', label: 'Subir', icon: 'i-lucide-arrow-up', disabled: locked.value || index === 0 },
+    { key: 'down', label: 'Bajar', icon: 'i-lucide-arrow-down', disabled: locked.value || index === ordered.value.length - 1 },
+    { key: 'remove', label: 'Quitar…', icon: 'i-lucide-trash-2', destructive: true, disabled: locked.value },
+  ]
 }
 
-function undoOrder() {
-  ordered.value = props.axes.map((axis) => ({ ...axis }))
+function onRowAction(key: string, axis: AxisItem, index: number) {
+  if (key === 'rename') startRename(axis)
+  else if (key === 'up') move(index, -1)
+  else if (key === 'down') move(index, 1)
+  else if (key === 'remove') emit('remove', axis.key)
 }
 </script>
 
@@ -149,11 +165,11 @@ function undoOrder() {
       ghost-class="opacity-50"
       class="product-axes__list"
       :disabled="locked"
-      @change="emitOrderIfImmediate"
+      @change="emitOrder"
     >
       <template #item="{ element: axis, index }">
         <li class="product-axes__row" data-testid="axis-row">
-          <span class="product-axes__handle" aria-hidden="true">⋮⋮</span>
+          <span class="product-axes__handle" aria-hidden="true"><UIcon name="i-lucide-grip-vertical" class="size-4" /></span>
           <template v-if="editingKey === axis.key">
             <UInput
               v-model="editingName"
@@ -163,59 +179,63 @@ function undoOrder() {
               @keydown.enter.prevent="submitRename"
               @keydown.esc.prevent="cancelRename"
             />
-            <UButton size="sm" label="Guardar" aria-label="Guardar nombre" color="primary" @click="submitRename" />
-            <UButton size="sm" label="Cancelar" color="neutral" variant="ghost" @click="cancelRename" />
+            <UButton label="Guardar" aria-label="Guardar nombre" color="primary" class="product-axes__action min-h-11 min-w-11 justify-center" @click="submitRename" />
+            <UButton label="Cancelar" color="neutral" variant="outline" class="product-axes__action min-h-11 min-w-11 justify-center" @click="cancelRename" />
           </template>
           <template v-else>
             <span class="product-axes__name">{{ axis.name }}</span>
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              icon="i-lucide-pencil"
-              :aria-label="`Renombrar ${axis.name}`"
-              :disabled="locked"
-              @click="startRename(axis)"
+            <span class="product-axes__actions">
+              <UButton
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-pencil"
+                class="product-axes__action min-h-11 min-w-11 justify-center"
+                :aria-label="`Renombrar ${axis.name}`"
+                :disabled="locked"
+                @click="startRename(axis)"
+              />
+              <UButton
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-arrow-up"
+                class="product-axes__action min-h-11 min-w-11 justify-center"
+                :aria-label="`Subir ${axis.name}`"
+                :disabled="locked || index === 0"
+                @click="move(index, -1)"
+              />
+              <UButton
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-arrow-down"
+                class="product-axes__action min-h-11 min-w-11 justify-center"
+                :aria-label="`Bajar ${axis.name}`"
+                :disabled="locked || index === ordered.length - 1"
+                @click="move(index, 1)"
+              />
+              <UButton
+                color="error"
+                variant="ghost"
+                icon="i-lucide-trash-2"
+                class="product-axes__action ms-1.5 min-h-11 min-w-11 justify-center"
+                :aria-label="`Quitar ${axis.name}`"
+                :disabled="locked"
+                @click="emit('remove', axis.key)"
+              />
+            </span>
+            <RowActionsMenu
+              class="product-axes__menu"
+              :actions="rowActions(index)"
+              :row-label="`el eje ${axis.name}`"
+              :aria-label="`Acciones del eje ${axis.name}`"
+              @select="onRowAction($event, axis, index)"
             />
           </template>
-          <UButton
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            icon="i-lucide-arrow-up"
-            :aria-label="`Subir ${axis.name}`"
-            :disabled="locked || index === 0"
-            @click="move(index, -1)"
-          />
-          <UButton
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            icon="i-lucide-arrow-down"
-            :aria-label="`Bajar ${axis.name}`"
-            :disabled="locked || index === ordered.length - 1"
-            @click="move(index, 1)"
-          />
-          <UButton
-            size="xs"
-            color="error"
-            variant="ghost"
-            icon="i-lucide-trash-2"
-            :aria-label="`Quitar ${axis.name}`"
-            :disabled="locked"
-            @click="emit('remove', axis.key)"
-          />
         </li>
       </template>
     </draggable>
     <p v-else class="product-axes__empty">
       Sin ejes: cada variante tiene solo su nombre. Agrega un eje para darles un valor por característica.
     </p>
-
-    <div v-if="saveOrder && orderChanged" class="product-axes__order-actions">
-      <UButton size="sm" label="Guardar orden" color="primary" :loading="busy" @click="saveOrder" />
-      <UButton size="sm" label="Deshacer orden" color="neutral" variant="ghost" :disabled="busy" @click="undoOrder" />
-    </div>
 
     <template v-if="!disabled">
       <div class="product-axes__add">
@@ -242,9 +262,10 @@ function undoOrder() {
         <UButton
           v-for="chip in chips"
           :key="chip"
-          size="xs"
           color="neutral"
-          variant="soft"
+          variant="outline"
+          icon="i-lucide-plus"
+          class="product-axes__chip min-h-11 rounded-full"
           :label="chip"
           :disabled="addBlocked"
           @click="submitNew(chip)"
@@ -265,20 +286,30 @@ function undoOrder() {
 .product-axes__empty,
 .product-axes__suggestions-label { font-size: 12px; color: var(--hf-muted); }
 .product-axes__list { display: grid; gap: 6px; }
+/* System «Editor de ejes»: 52px rows, a grip, the name, then 44px actions (destructive last). */
 .product-axes__row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  min-height: 52px;
   border: 1px solid var(--hf-border);
   border-radius: var(--hf-radius-control);
   background: var(--hf-surface);
-  padding: 4px 8px;
+  padding: 4px 4px 4px 8px;
 }
-.product-axes__handle { cursor: grab; color: var(--hf-muted); user-select: none; }
+.product-axes__handle { display: inline-flex; cursor: grab; color: var(--hf-muted); user-select: none; }
 .product-axes__name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .product-axes__name-input { flex: 1; min-width: 0; }
+.product-axes__actions { display: flex; align-items: center; gap: 2px; }
+/* Recheck 5.3: a Nuxt UButton root never gets this component's scope attribute, so the 44px
+   targets and the pill chips are utilities on the buttons (min-h-11 min-w-11, rounded-full). */
+.product-axes__menu { display: none; }
+/* Phones: one ⋮ per axis instead of four inline icons. */
+@media (max-width: 639px) {
+  .product-axes__actions { display: none; }
+  .product-axes__menu { display: inline-flex; }
+}
 .product-axes__add { display: flex; gap: 8px; align-items: center; }
-.product-axes__suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.product-axes__order-actions { display: flex; gap: 8px; }
+.product-axes__suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .product-axes__error { font-size: 12px; color: var(--hf-danger); }
 </style>

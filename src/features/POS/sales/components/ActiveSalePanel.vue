@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { LineQuantityBody } from '../utils/bulkLine.utils'
 import { ref, computed, useId } from 'vue'
 import SaleItemRow from './SaleItemRow.vue'
 import SaleTotalsFooter from './SaleTotalsFooter.vue'
@@ -17,6 +18,8 @@ import type {
 } from '../interfaces/sale.types'
 import { SALE_STATUS } from '../constants/sale.constants' // sdd/magic-string-constants slice 3
 import type { Pet } from '@/features/POS/customers/pets/pet.types'
+import type { CustomerCreditBlock } from '@/features/POS/customers/interfaces/customer.types'
+import CustomerCreditLine from './CustomerCreditLine.vue'
 import { NO_PROMOTION_REMOVAL, type PromotionRemovalGate } from './discounts/promotionRemoval'
 
 // ── Props ─────────────────────────────────────────────────────────────────────
@@ -33,6 +36,8 @@ const props = defineProps<{
   onApplyDiscount: (itemId: string, payload: ApplyItemDiscountPayload) => Promise<unknown>
   onRemoveDiscount: (itemId: string) => Promise<unknown>
   onRemoveItem: (itemId: string) => Promise<unknown>
+  /** Verify L3: a weight line's Peso / Monto change, awaited by its dialog (inline errors). */
+  onUpdateQuantity?: (itemId: string, body: LineQuantityBody) => Promise<unknown>
   onApplyGlobalDiscount: (payload: ApplyGlobalDiscountPayload) => Promise<unknown>
   onRemoveGlobalDiscount: () => Promise<unknown>
   // promotions-in-sale C.4: data for the manual-promo accordion. Kept
@@ -60,6 +65,8 @@ const props = defineProps<{
   canConvertToOrder?: boolean
   /** Handoff 27 §5.2: ACTIVE pets of the draft customer and the line pet write (SalesView owns both). */
   customerPets?: Pet[]
+  /** customer-credit T1 (handoff 72 §4): the picked customer's credit block (absent without access). */
+  customerCredit?: CustomerCreditBlock | null
   /** read:Customer: the line pet picker needs it (archived-line-pet S2). */
   canReadPets?: boolean
   onSetItemPet?: (itemId: string, petId: string | null) => Promise<unknown>
@@ -94,7 +101,7 @@ const emit = defineEmits<{
   'switch-tab': [saleId: string]
   'close-tab': [saleId: string]
   'create-tab': []
-  'update-qty': [itemId: string, quantity: number]
+  'update-qty': [itemId: string, quantity: number | LineQuantityBody]
   'clear-items': []
   'charge-click': []
   'open-customer-assignment': []
@@ -429,6 +436,14 @@ function handleConfirmPriceListChange() {
       </UDropdownMenu>
     </header>
 
+    <!-- customer-credit T1 (handoff 72 §4): the picked customer's credit, one short line. -->
+    <CustomerCreditLine
+      v-if="activeDraft?.customer && customerCredit"
+      :credit="customerCredit"
+      test-id="cart-customer-credit"
+      class="shrink-0 border-b border-(--hf-border) px-4 py-1.5"
+    />
+
     <!-- cart-body — the only scrolling region: compact lines, then the
          available promotions. -->
     <section data-testid="cart-body" class="flex-1 min-h-0 overflow-y-auto sales-pos-cart-body">
@@ -463,6 +478,7 @@ function handleConfirmPriceListChange() {
           :on-apply-discount="onApplyDiscount"
           :on-remove-discount="onRemoveDiscount"
           :on-remove-item="onRemoveItem"
+          :on-update-quantity="onUpdateQuantity"
           :pets="linePets"
           :can-read-pets="canReadLinePets"
           :on-set-pet="onSetItemPet"
@@ -510,7 +526,7 @@ function handleConfirmPriceListChange() {
     />
 
     <!-- Confirm modals -->
-    <ConfirmModal
+    <ConfirmModal class="hf-dialog"
       v-model:open="trashConfirmOpen"
       title="Quitar todos los productos"
       description="Vas a quitar todos los productos de esta venta. ¿Continuar?"
@@ -524,7 +540,7 @@ function handleConfirmPriceListChange() {
          price list when the sale has items. The backend will reprice all
          non-sticky lines on success — the seller gets one chance to back
          out. -->
-    <ConfirmModal
+    <ConfirmModal class="hf-dialog"
       v-model:open="priceListConfirmOpen"
       title="Cambiar lista de precios"
       description="Esto va a recalcular los precios de todos los ítems."

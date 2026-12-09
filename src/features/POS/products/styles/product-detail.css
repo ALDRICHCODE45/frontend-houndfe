@@ -39,6 +39,8 @@
  * 16px between blocks, a hairline before a block that starts a new topic. */
 .hf-ui .product-section-body {
   display: grid;
+  /* UX audit 5.2: one shrinkable track, so a wide variants table scrolls inside the card. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   min-width: 0;
 }

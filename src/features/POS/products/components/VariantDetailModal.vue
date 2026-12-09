@@ -337,7 +337,7 @@ function handleCancel() {
 <template>
   <!-- The header end keeps the absolute close button's lane, so a wrapped title
        never runs under the X at 390 (T8 D6). -->
-  <UModal
+  <UModal class="hf-dialog"
     v-model:open="modalOpen"
     :title="modalTitle"
     :content="{ class: 'hf-theme hf-ui sm:max-w-3xl' }"
@@ -408,7 +408,7 @@ function handleCancel() {
             <UFormField label="Cantidad">
               <ReadOnlyStock
                 :value="variant.quantity"
-                :reserved="variant.reservedForBackorders"
+                :stock="variant"
                 label="Cantidad"
                 data-testid="variant-modal-stock-readonly"
               />

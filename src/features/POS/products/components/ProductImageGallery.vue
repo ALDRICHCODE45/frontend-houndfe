@@ -322,7 +322,7 @@ function capitalize(text: string): string {
     </div>
   </div>
 
-  <ConfirmModal
+  <ConfirmModal class="hf-dialog"
     :open="pendingDelete !== null"
     title="¿Eliminar esta foto?"
     :description="pendingDelete ? `Se quita de ${destinationOf(pendingDelete.variantId)} y deja de verse en la venta y el catálogo.` : ''"

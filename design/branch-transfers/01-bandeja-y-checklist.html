@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>01 · Bandeja + checklist · Traspasos entre sucursales</title>
+<style>
+:root{
+  --hf-page:#f5f6f8;--hf-surface:#ffffff;--hf-surface-muted:#e7eef7;--hf-field:#ffffff;--hf-field-border:#8593a3;
+  --hf-ink:#24313d;--hf-heading:#173968;--hf-muted:#576574;--hf-border:#dce2e8;
+  --hf-action:#2442f6;--hf-on-action:#ffffff;--hf-active:#2442f6;--hf-active-soft:#edf0ff;--hf-focus:#2442f6;
+  --hf-gold:#f6bb13;--hf-gold-soft:#fff5d6;--hf-gold-ink:#443218;
+  --hf-warning:#805511;--hf-warning-soft:#fff5d6;--hf-success:#236044;
+  --hf-danger:#b42318;--hf-danger-soft:#fef3f2;--hf-danger-border:#f4b8b2;
+  --hf-radius-card:12px;--hf-radius-control:6px;--hf-radius-sheet:16px;--hf-control-height:44px;
+  --hf-font:'Geist',ui-sans-serif,system-ui,sans-serif;
+  --hf-table-head:color-mix(in srgb,var(--hf-ink) 4%,var(--hf-surface));
+}
+[data-theme="dark"]{
+  --hf-page:#0e1520;--hf-surface:#192332;--hf-surface-muted:#202e43;--hf-field:#121d2c;--hf-field-border:#64758d;
+  --hf-ink:#edf2fa;--hf-heading:#edf2fa;--hf-muted:#adbcd0;--hf-border:#354459;
+  --hf-action:#91b0ff;--hf-on-action:#132344;--hf-active:#b3caff;--hf-active-soft:#223555;--hf-focus:#a6c1ff;
+  --hf-gold:#f2c456;--hf-gold-soft:#3b311d;--hf-gold-ink:#f2cb71;
+  --hf-warning:#f2cb71;--hf-warning-soft:#3b311d;--hf-success:#a2d9b9;
+  --hf-danger:#ffb4ab;--hf-danger-soft:#3d2220;--hf-danger-border:#7a3f3b;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:var(--hf-font);font-size:14px;line-height:1.5;color:var(--hf-ink);background:var(--hf-page);-webkit-font-smoothing:antialiased;font-feature-settings:"cv11","ss01","tnum"}
+h1,h2,h3,h4,p,ul,ol{margin:0;padding:0}
+ul,ol{list-style:none}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--hf-focus);outline-offset:2px}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.tnum{font-variant-numeric:tabular-nums}
+svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+svg.i.sm{width:16px;height:16px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:var(--hf-control-height);padding:0 16px;border-radius:var(--hf-radius-control);border:1px solid transparent;font-size:14px;font-weight:600;white-space:nowrap;background:transparent;color:var(--hf-ink)}
+.btn-primary{background:var(--hf-action);color:var(--hf-on-action)}
+.btn-primary:hover{background:color-mix(in srgb,var(--hf-action) 88%,var(--hf-ink))}
+.btn-outline{background:var(--hf-surface);border-color:var(--hf-field-border)}
+.btn-outline:hover,.btn-ghost:hover{background:var(--hf-surface-muted)}
+.btn:disabled{background:var(--hf-page);color:var(--hf-muted);border-color:var(--hf-border);cursor:not-allowed}
+[data-theme="dark"] .btn:disabled{color:color-mix(in srgb,var(--hf-muted) 60%,var(--hf-page))}
+.btn-icon{width:var(--hf-control-height);padding:0}
+.link{border:0;background:none;padding:0;color:var(--hf-action);font-weight:600;text-decoration:underline;text-underline-offset:2px;font-size:13px}
+.field{display:block;width:100%;min-height:var(--hf-control-height);padding:0 12px;background:var(--hf-field);border:1px solid var(--hf-border);border-radius:var(--hf-radius-control);font-size:14px}
+.field:hover{border-color:var(--hf-field-border)}
+.field:focus-visible{outline:2px solid var(--hf-focus);outline-offset:-1px}
+.field::placeholder{color:var(--hf-muted);opacity:1}
+.field[aria-invalid="true"]{border-color:var(--hf-danger)}
+.lbl{display:block;font-size:13px;font-weight:600;color:var(--hf-ink);margin-bottom:6px}
+.lbl small{font-weight:400;color:var(--hf-muted);font-size:13px}
+.badge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:var(--hf-radius-control);font-size:12px;font-weight:600;white-space:nowrap}
+.badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.t-ok{background:color-mix(in srgb,var(--hf-success) 12%,var(--hf-surface));color:var(--hf-success)}
+.t-warn{background:var(--hf-warning-soft);color:var(--hf-warning)}
+.t-info{background:var(--hf-active-soft);color:var(--hf-active)}
+.t-neutral{background:var(--hf-surface-muted);color:var(--hf-muted)}
+.t-danger{background:var(--hf-danger-soft);color:var(--hf-danger)}
+.seg{display:inline-flex;padding:2px;background:var(--hf-surface-muted);border-radius:8px;gap:2px}
+.seg button{min-height:36px;padding:0 12px;border:1px solid transparent;border-radius:6px;background:transparent;font-size:13px;font-weight:500;color:var(--hf-muted)}
+.seg button[aria-pressed="true"],.seg button[aria-checked="true"]{background:var(--hf-surface);border-color:var(--hf-border);color:var(--hf-heading);font-weight:600}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* shell */
+.app{display:grid;grid-template-columns:256px minmax(0,1fr);height:100vh;min-height:900px;overflow:hidden}
+.side{display:flex;flex-direction:column;background:var(--hf-surface);border-right:1px solid var(--hf-border);padding:16px}
+.brand{height:48px;display:flex;align-items:center;margin-bottom:16px}
+.tenant{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);margin-bottom:12px}
+.tenant .av{width:32px;height:32px;border-radius:var(--hf-radius-control);background:var(--hf-active-soft);color:var(--hf-active);display:grid;place-items:center;font-weight:600}
+.tenant .n{font-weight:600;color:var(--hf-heading);line-height:1.2}
+.tenant .n small{display:block;font-weight:400;font-size:12px;color:var(--hf-muted)}
+.navgroup{display:flex;align-items:center;height:32px;padding:0 8px;font-size:12px;font-weight:600;letter-spacing:.06em;color:var(--hf-muted)}
+.navitem{display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;border-radius:var(--hf-radius-control);color:var(--hf-ink);font-weight:500}
+.navitem[aria-current]{background:var(--hf-active-soft);color:var(--hf-active);font-weight:600}
+.navitem .cnt{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--hf-active);color:var(--hf-on-action);font-size:12px;font-weight:600;display:grid;place-items:center}
+.sidefoot{display:flex;align-items:center;gap:12px;padding:16px 16px 0;border-top:1px solid var(--hf-border);margin:auto -16px 0;font-weight:600;color:var(--hf-heading)}
+.mg{width:32px;height:32px;border-radius:50%;background:var(--hf-surface-muted);display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--hf-ink)}
+.mainarea{display:flex;flex-direction:column;min-width:0;height:100%;position:relative}
+.top{display:flex;align-items:center;gap:12px;height:64px;padding:0 24px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border);flex:none}
+.crumbs{display:flex;align-items:center;gap:12px;color:var(--hf-muted)}
+.crumbs b{color:var(--hf-ink);font-weight:600}
+.top .sp{margin-left:auto;display:flex;gap:8px;align-items:center}
+.page{flex:1;overflow:auto;padding:24px}
+.ph{display:flex;align-items:flex-end;gap:16px;margin-bottom:24px}
+.ph .t{flex:1}
+.ph h1{font-size:2rem;line-height:1.25;font-weight:600;letter-spacing:-.045em;color:var(--hf-heading)}
+.ph p{font-size:.875rem;color:var(--hf-muted);max-width:62ch;margin-top:.35rem}
+.dim{position:absolute;inset:0;background:color-mix(in srgb,var(--hf-surface) 78%,transparent);z-index:40}
+
+/* tabs + toolbar + table */
+.views{display:flex;gap:4px;border-bottom:1px solid var(--hf-border);margin-bottom:16px}
+.views button{min-height:44px;padding:0 14px;border:0;background:none;font-weight:500;color:var(--hf-muted);border-bottom:2px solid transparent;margin-bottom:-1px;display:inline-flex;gap:8px;align-items:center}
+.views button[aria-selected="true"]{color:var(--hf-heading);font-weight:600;border-bottom-color:var(--hf-action)}
+.views .n{font-size:12px;font-weight:600;color:var(--hf-muted)}
+.surface{background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);box-shadow:0 1px 2px color-mix(in srgb,var(--hf-ink) 5%,transparent);overflow:hidden}
+.toolbar{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--hf-border)}
+.search{position:relative;width:320px}
+.search svg{position:absolute;left:12px;top:13px;color:var(--hf-muted)}
+.search input{padding-left:40px}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:1px solid var(--hf-muted);border-radius:18px;background:var(--hf-surface);font-size:13px;font-weight:500;color:var(--hf-ink)}
+.chip[aria-pressed="true"]{background:var(--hf-active-soft);border-color:var(--hf-active);color:var(--hf-active);font-weight:600}
+.chip .n{font-weight:600}
+.toolbar .grow{flex:1}
+.stalebar{display:flex;gap:12px;align-items:center;padding:12px 16px;background:var(--hf-warning-soft);border-bottom:1px solid var(--hf-border);font-size:13px}
+.stalebar svg{color:var(--hf-warning)}
+.stalebar p{flex:1}
+.stalebar b{color:var(--hf-warning);font-weight:600}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+thead th{height:40px;padding:0 12px;background:var(--hf-table-head);font-size:13px;font-weight:600;color:var(--hf-muted);text-align:left;border-bottom:1px solid var(--hf-border)}
+th.num,td.num{text-align:right}
+th.c,td.c{text-align:center}
+tbody td{padding:10px 12px;border-bottom:1px solid var(--hf-border);vertical-align:middle}
+tbody tr:last-child td{border-bottom:0}
+.lt tbody tr{height:64px;cursor:pointer}
+.lt tbody tr:hover td{background:color-mix(in srgb,var(--hf-surface-muted) 45%,var(--hf-surface))}
+.lt tbody tr.stale td{background:var(--hf-warning-soft)}
+.lines .pn{white-space:normal}
+.pn{font-weight:600;color:var(--hf-heading);display:block;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ps{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--hf-muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ps .tag{display:inline-flex;align-items:center;gap:4px;color:var(--hf-ink);font-weight:500}
+.fig{font-weight:600;color:var(--hf-heading)}
+.fig small{display:block;font-weight:400;font-size:12px;color:var(--hf-muted)}
+.next{font-size:13px;color:var(--hf-ink)}
+.next.w{color:var(--hf-warning);font-weight:600}
+.next small{display:block;color:var(--hf-muted);font-weight:400;font-size:12px}
+.rowact{width:44px;height:44px;border:0;background:transparent;border-radius:var(--hf-radius-control);display:grid;place-items:center;color:var(--hf-muted)}
+.rowact:hover{background:var(--hf-surface-muted)}
+.pager{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-top:1px solid var(--hf-border);font-size:13px;color:var(--hf-muted)}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:40px 16px;min-height:8rem}
+.empty svg{color:var(--hf-muted);width:24px;height:24px}
+.empty h3{font-size:15px;font-weight:600;color:var(--hf-heading)}
+.empty p{font-size:13px;color:var(--hf-muted);max-width:28rem}
+
+/* slideover (same as purchase receiving) */
+.slide{position:fixed;top:0;right:0;bottom:0;width:1040px;display:flex;flex-direction:column;background:var(--hf-surface);border-left:1px solid var(--hf-border);z-index:50;box-shadow:0 12px 32px color-mix(in srgb,var(--hf-ink) 16%,transparent)}
+.slide.narrow{width:600px}
+.hd{padding:20px 24px 16px;border-bottom:1px solid var(--hf-border);flex:none}
+.hd .r1{display:flex;align-items:flex-start;gap:8px}
+.hd .ttl{flex:1;min-width:0}
+.meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--hf-muted);margin-bottom:6px}
+.hd h2{font-size:22px;line-height:1.25;font-weight:600;letter-spacing:-.02em;color:var(--hf-heading)}
+.hd h2 small{font-size:14px;font-weight:400;color:var(--hf-muted);letter-spacing:0;margin-left:8px}
+.route{display:inline-flex;align-items:center;gap:6px;color:var(--hf-ink);font-weight:600}
+.steps{display:flex;align-items:center;gap:0;margin-top:14px}
+.steps li{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--hf-muted)}
+.steps li+li::before{content:"";width:24px;height:1px;background:var(--hf-border);margin:0 8px}
+.steps .dot{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--hf-muted);display:grid;place-items:center;font-size:12px}
+.steps .done .dot{background:var(--hf-success);border-color:var(--hf-success);color:var(--hf-surface)}
+.steps .cur{color:var(--hf-heading)}
+.steps .cur .dot{background:var(--hf-action);border-color:var(--hf-action);color:var(--hf-on-action)}
+.steps .wn{color:var(--hf-warning);font-weight:500}
+.body{flex:1;min-height:0;overflow:auto;padding:20px 24px 24px}
+.quick{display:flex;align-items:center;gap:12px;padding:12px 16px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);background:var(--hf-surface-muted);margin-bottom:16px}
+.quick .msg{flex:1;font-size:13px;color:var(--hf-ink)}
+.quick .msg b{font-weight:600;color:var(--hf-heading)}
+.tools{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.tools .grow{flex:1}
+.scan{position:relative;width:340px}
+.scan svg{position:absolute;left:12px;top:13px;color:var(--hf-muted)}
+.scan input{padding-left:40px}
+.policy{font-size:13px;color:var(--hf-muted);display:flex;align-items:center;gap:6px}
+.policy b{color:var(--hf-ink);font-weight:600}
+.lines{border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);overflow:hidden}
+tr.row.flag td{background:var(--hf-warning-soft)}
+tr.row:hover td{background:color-mix(in srgb,var(--hf-surface-muted) 45%,var(--hf-surface))}
+tr.row.flag:hover td{background:var(--hf-warning-soft)}
+.step{display:inline-flex;align-items:center;border:1px solid var(--hf-border);border-radius:var(--hf-radius-control);background:var(--hf-field)}
+.step:hover{border-color:var(--hf-field-border)}
+.step.bad{border-color:var(--hf-danger)}
+.step button{width:40px;height:40px;border:0;background:transparent;display:grid;place-items:center;color:var(--hf-ink);border-radius:var(--hf-radius-control)}
+.step button:hover{background:var(--hf-surface-muted)}
+.step button:disabled{color:var(--hf-border);cursor:not-allowed;background:transparent}
+.step input{width:56px;height:40px;border:0;background:transparent;text-align:center;font-weight:600;color:var(--hf-heading);font-size:15px}
+.step input:focus-visible{outline:2px solid var(--hf-focus);outline-offset:-2px}
+.note{font-size:12px;color:var(--hf-muted);margin-top:4px}
+.note.w{color:var(--hf-warning);font-weight:600}
+.note.d{color:var(--hf-danger);font-weight:600}
+.dest{font-size:13px;line-height:1.35;min-width:0}
+.dest b{display:block;font-weight:600;color:var(--hf-heading);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dest .why{display:flex;flex-wrap:wrap;align-items:center;gap:2px 4px;color:var(--hf-muted);font-size:12px}
+.dest .why.w{color:var(--hf-warning);font-weight:600}
+.dest .link{font-size:12px}
+.exp{width:44px;height:44px;border:0;background:transparent;border-radius:var(--hf-radius-control);display:grid;place-items:center;color:var(--hf-muted)}
+.exp:hover{background:var(--hf-surface-muted)}
+.exp[aria-expanded="true"] svg{transform:rotate(180deg)}
+tr.det td{padding:0;background:color-mix(in srgb,var(--hf-surface-muted) 45%,var(--hf-surface))}
+.detin{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px 16px;padding:16px 16px 16px 44px;border-left:3px solid var(--hf-border)}
+.detin.att{border-left-color:var(--hf-warning)}
+.detin h4{grid-column:1/-1;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--hf-heading)}
+.detin h4.w{color:var(--hf-warning)}
+.detin .full{grid-column:1/-1}
+.rc{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;grid-column:1/-1}
+.rc.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.rcard{display:flex;gap:10px;align-items:flex-start;text-align:left;padding:12px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);background:var(--hf-surface);min-height:64px}
+.rcard:hover{border-color:var(--hf-field-border)}
+.rcard[aria-checked="true"]{background:var(--hf-active-soft);border-color:var(--hf-active)}
+.rcard .mk{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--hf-muted);flex:none;display:grid;place-items:center;margin-top:1px}
+.rcard[aria-checked="true"] .mk{background:var(--hf-active);border-color:var(--hf-active);color:var(--hf-on-action)}
+.rcard[aria-checked="true"] .mk svg{width:12px;height:12px;stroke-width:3}
+.rcard b{display:block;font-weight:600;color:var(--hf-heading);font-size:13px}
+.rcard[aria-checked="true"] b{color:var(--hf-active)}
+.rcard span.d{display:block;font-size:12px;color:var(--hf-muted);margin-top:2px}
+.picks{grid-column:1/-1;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);background:var(--hf-surface);overflow:hidden}
+.picks button{display:flex;width:100%;align-items:center;gap:12px;min-height:48px;padding:6px 12px;border:0;border-bottom:1px solid var(--hf-border);background:transparent;text-align:left}
+.picks button:last-child{border-bottom:0}
+.picks button[aria-checked="true"]{background:var(--hf-active-soft);font-weight:600}
+.picks .nm{flex:1;font-size:13px}
+.picks .nm small{display:block;font-size:12px;color:var(--hf-muted);font-weight:400}
+.picks .mk{width:24px;height:24px;border-radius:50%;border:1.5px solid var(--hf-muted);display:grid;place-items:center}
+.picks [aria-checked="true"] .mk{background:var(--hf-active);border-color:var(--hf-active);color:var(--hf-on-action)}
+.picks [aria-checked="true"] .mk svg{width:14px;height:14px;stroke-width:3}
+.lots{grid-column:1/-1;display:grid;grid-template-columns:auto 1fr auto auto;gap:4px 16px;font-size:13px;padding:10px 12px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);background:var(--hf-surface)}
+.lots .h{font-size:12px;font-weight:600;color:var(--hf-muted)}
+.lots .q{text-align:right;font-weight:600;color:var(--hf-heading)}
+.lots .ok{color:var(--hf-success);font-weight:600}
+.lots .w{color:var(--hf-warning);font-weight:600}
+.inline{display:flex;gap:6px;align-items:flex-start;font-size:12px;grid-column:1/-1}
+.inline svg{margin-top:1px}
+.inline.w{color:var(--hf-warning);font-weight:600}
+.inline.m{color:var(--hf-muted)}
+.addline{display:flex;align-items:center;gap:8px;padding:12px 16px;color:var(--hf-action);font-weight:600;border:0;background:transparent;width:100%;text-align:left;border-top:1px solid var(--hf-border)}
+.addline:hover{background:var(--hf-surface-muted)}
+.hdrgrid{display:grid;grid-template-columns:260px 1fr;gap:16px;margin-bottom:16px}
+.foot{flex:none;display:flex;align-items:center;gap:16px;padding:12px 24px;border-top:1px solid var(--hf-border);background:var(--hf-surface)}
+.sum{flex:1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;font-size:13px}
+.sum .k{display:inline-flex;align-items:center;gap:6px;font-weight:500}
+.sum .k b{font-weight:600}
+.sum .ok{color:var(--hf-success)}
+.sum .w{color:var(--hf-warning);font-weight:600}
+.tot{text-align:right;font-size:12px;color:var(--hf-muted)}
+.tot b{display:block;font-size:18px;font-weight:600;color:var(--hf-heading)}
+/* settings */
+.sec{padding:20px 0;border-bottom:1px solid var(--hf-border)}
+.sec:first-child{padding-top:0}
+.sec h3{font-size:16px;font-weight:600;color:var(--hf-heading);margin-bottom:4px}
+.sec>p{font-size:13px;color:var(--hf-muted);margin-bottom:12px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.sw{display:flex;align-items:center;gap:16px;min-height:48px;padding:12px 16px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);width:100%;background:var(--hf-surface);text-align:left;margin-top:12px}
+.sw .t{flex:1}
+.sw .t b{display:block;font-size:14px;font-weight:500;color:var(--hf-ink)}
+.sw .t span{font-size:13px;color:var(--hf-muted)}
+.sw .st{font-size:12px;font-weight:600;color:var(--hf-muted)}
+.sw[aria-checked="true"] .st{color:var(--hf-active)}
+.trk{width:44px;height:24px;border-radius:12px;background:var(--hf-surface-muted);box-shadow:inset 0 0 0 1px var(--hf-muted);position:relative;flex:none}
+.trk::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--hf-muted)}
+.sw[aria-checked="true"] .trk{background:var(--hf-action);box-shadow:none}
+.sw[aria-checked="true"] .trk::after{left:23px;background:var(--hf-on-action)}
+.savebar{flex:none;display:flex;align-items:center;gap:12px;padding:12px 24px;border-top:1px solid var(--hf-border);background:var(--hf-surface)}
+.savebar .st{flex:1;font-size:13px;color:var(--hf-muted)}
+.proto{position:fixed;left:16px;bottom:16px;z-index:70;width:224px;padding:10px 12px;background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);font-size:12px;color:var(--hf-muted);box-shadow:0 2px 8px color-mix(in srgb,var(--hf-ink) 10%,transparent)}
+.proto b{color:var(--hf-ink)}
+.proto .pv{display:grid;gap:2px;margin-top:6px}
+.proto .pv button{min-height:32px;text-align:left;padding:0 8px;border:0;border-radius:var(--hf-radius-control);background:transparent;font-size:12px;font-weight:500;color:var(--hf-ink)}
+.proto .pv button[aria-pressed="true"]{background:var(--hf-active-soft);color:var(--hf-active);font-weight:600}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side" aria-label="Navegación principal">
+    <div class="brand"><svg viewBox="0 0 48 48" width="40" height="40" role="img" aria-label="Hound"><rect width="48" height="48" rx="12" fill="var(--hf-heading)"/><g fill="var(--hf-gold)"><ellipse cx="24" cy="31" rx="8" ry="6.5"/><ellipse cx="14" cy="22" rx="3.6" ry="4.6"/><ellipse cx="22" cy="15" rx="3.6" ry="4.6"/><ellipse cx="30" cy="15" rx="3.6" ry="4.6"/><ellipse cx="38" cy="22" rx="3.6" ry="4.6"/></g></svg></div>
+    <div class="tenant"><span class="av" id="tav" aria-hidden="true">I</span><span class="n" id="tname">IKAAN PETS<small>Sucursal de la sesión</small></span></div>
+    <nav aria-label="Módulos"><div class="navgroup">POS</div><div class="navgroup">INVENTARIO</div><div class="navitem">Productos</div><div class="navitem">Kardex</div><div class="navitem" aria-current="page">Traspasos <span class="cnt" id="navcnt">3</span></div><div class="navgroup">COMPRAS</div></nav>
+    <div class="sidefoot"><span class="mg" id="uav">LM</span><span id="uname">Laura Méndez</span></div>
+  </aside>
+  <div class="mainarea">
+    <header class="top"><nav class="crumbs" aria-label="Ruta"><span>Inventario</span><span>›</span><b>Traspasos</b></nav><div class="sp"><button class="btn btn-ghost btn-icon" id="theme" type="button" aria-label="Cambiar tema claro u oscuro"><i data-i="sun"></i></button></div></header>
+    <main class="page">
+      <div class="ph"><div class="t"><h1>Traspasos</h1><p id="phsub">Mercancía entre tus sucursales. Lo que te envían aparece en «Por recibir».</p></div>
+        <button class="btn btn-outline" type="button" data-view="settings"><i data-i="sliders"></i>Configuración</button>
+        <button class="btn btn-primary" type="button" data-view="send" id="newbtn"><i data-i="plus"></i>Nuevo traspaso</button></div>
+      <div class="views" role="tablist" aria-label="Traspasos">
+        <button role="tab" type="button" data-tab="sent" aria-selected="false">Enviados <span class="n" id="nSent"></span></button>
+        <button role="tab" type="button" data-tab="incoming" aria-selected="true">Por recibir <span class="n" id="nIn"></span></button>
+        <button role="tab" type="button" data-tab="all" aria-selected="false">Todos <span class="n" id="nAll"></span></button>
+      </div>
+      <section class="surface" aria-label="Lista de traspasos">
+        <div class="toolbar">
+          <div class="search"><i data-i="search"></i><input class="field" type="search" placeholder="Folio, producto o nota" aria-label="Buscar por folio, producto o nota"></div>
+          <button class="chip" type="button" id="stalechip" aria-pressed="false"><i data-i="clock" class="sm"></i>Atorados en «Enviado» · <span class="n" id="nStale"></span></button>
+          <span class="grow"></span>
+          <select class="field" style="width:208px" aria-label="Estado"><option>Estado · Todos</option><option>Borrador</option><option>Enviado</option><option>Recibido con diferencias</option><option>Recibido</option><option>Cancelado</option></select>
+        </div>
+        <div class="stalebar" id="stalebar" hidden><i data-i="alert"></i><p id="staletext"></p></div>
+        <table class="lt" aria-label="Traspasos">
+          <colgroup><col style="width:220px"><col style="width:200px"><col style="width:128px"><col><col style="width:150px"><col style="width:64px"></colgroup>
+          <thead><tr><th scope="col">Folio</th><th scope="col">Estado</th><th scope="col" class="num">Piezas</th><th scope="col">Qué sigue</th><th scope="col">Fecha</th><th scope="col"><span class="sr">Acciones</span></th></tr></thead>
+          <tbody id="list"></tbody>
+        </table>
+        <div class="pager"><span id="pgtxt"></span><span>Más recientes primero</span></div>
+      </section>
+    </main>
+    <div class="dim" id="dim"></div>
+  </div>
+</div>
+
+<!-- RECIBIR (IKAAN PETS) -->
+<section class="slide" id="v-receive" role="dialog" aria-modal="true" aria-labelledby="rt">
+  <header class="hd"><div class="r1"><div class="ttl">
+    <div class="meta"><span class="badge t-info">Enviado</span><span class="route">CEDIS <i data-i="arrow" class="sm"></i> IKAAN PETS</span><span>· enviado hoy 10:40 por Rita Hernández · 4 productos</span></div>
+    <h2 id="rt">Recibir traspaso T-0235<small>Para el fin de semana</small></h2></div>
+    <button class="btn btn-ghost btn-icon" type="button" aria-label="Más acciones del traspaso" title="Ver lo que salió de CEDIS · Imprimir"><i data-i="more"></i></button>
+    <button class="btn btn-ghost btn-icon" type="button" data-view="list" aria-label="Cerrar sin recibir"><i data-i="x"></i></button></div>
+    <ol class="steps" aria-label="Avance del traspaso"><li class="done"><span class="dot"><i data-i="check" class="sm"></i></span>Creado</li><li class="done"><span class="dot"><i data-i="check" class="sm"></i></span>Enviado</li><li class="cur"><span class="dot">3</span>Recibir</li><li><span class="dot">4</span>Cerrado</li></ol>
+  </header>
+  <div class="body">
+    <div class="quick" role="status" aria-live="polite"><i data-i="checks"></i><p class="msg" id="rquick"></p>
+      <button class="btn btn-outline" id="allin" type="button"><i data-i="checks"></i>Todo llegó completo</button></div>
+    <div class="tools">
+      <div class="scan"><i data-i="scan"></i><input class="field" id="rscan" type="search" placeholder="Escanea o busca para sumar 1" aria-label="Escanear código o buscar producto para sumar una pieza"></div>
+      <div class="seg" role="group" aria-label="Mostrar"><button type="button" aria-pressed="true" data-f="all">Todos <span id="cAll"></span></button><button type="button" aria-pressed="false" data-f="att">Revisar <span id="cAtt"></span></button></div>
+      <span class="grow"></span>
+      <p class="policy"><i data-i="sliders" class="sm"></i>Productos nuevos: <b>preguntar</b> · costo: <b>último costo</b> <button class="link" type="button" data-view="settings">Cambiar</button></p>
+    </div>
+    <div class="lines">
+      <table aria-label="Productos del traspaso">
+        <colgroup><col><col style="width:84px"><col style="width:152px"><col style="width:140px"><col style="width:232px"><col style="width:56px"></colgroup>
+        <thead><tr><th scope="col">Producto</th><th scope="col" class="num">Enviado</th><th scope="col" class="c">Llega ahora</th><th scope="col">Resultado</th><th scope="col">Se guarda en</th><th scope="col"><span class="sr">Detalle</span></th></tr></thead>
+        <tbody id="rrows"></tbody>
+      </table>
+    </div>
+  </div>
+  <footer class="foot"><div class="sum" id="rsum" aria-live="polite"></div>
+    <div class="tot"><span>Llegan</span><b class="tnum" id="rtot"></b></div>
+    <button class="btn btn-outline" type="button" data-view="list">Cancelar</button>
+    <button class="btn btn-primary" id="rsubmit" type="button" aria-describedby="rsum">Recibir en IKAAN PETS</button></footer>
+</section>
+
+<!-- NUEVO / ENVIAR (CEDIS) -->
+<section class="slide" id="v-send" role="dialog" aria-modal="true" aria-labelledby="st" hidden>
+  <header class="hd"><div class="r1"><div class="ttl">
+    <div class="meta"><span class="badge t-neutral">Borrador</span><span>CEDIS · guardado hoy 10:31 · aún no sale stock</span></div>
+    <h2 id="st">Traspaso T-0235</h2></div>
+    <button class="btn btn-ghost btn-icon" type="button" aria-label="Más acciones del borrador" title="Eliminar borrador…"><i data-i="more"></i></button>
+    <button class="btn btn-ghost btn-icon" type="button" data-view="list" aria-label="Cerrar"><i data-i="x"></i></button></div>
+    <ol class="steps" aria-label="Avance del traspaso"><li class="cur"><span class="dot">1</span>Armar</li><li><span class="dot">2</span>Enviado</li><li><span class="dot">3</span>Recibido</li><li><span class="dot">4</span>Cerrado</li></ol>
+  </header>
+  <div class="body">
+    <div class="hdrgrid">
+      <div><label class="lbl" for="sdest">Envías a</label><select class="field" id="sdest"><option>IKAAN PETS</option></select></div>
+      <div><label class="lbl" for="snote">Nota para quien recibe <small>(opcional)</small></label><input class="field" id="snote" value="Para el fin de semana"></div>
+    </div>
+    <div class="tools">
+      <div class="scan"><i data-i="scan"></i><input class="field" id="sscan" type="search" placeholder="Escanea o busca para agregar" aria-label="Escanear o buscar producto para agregar al traspaso"></div>
+      <span class="grow"></span>
+      <p class="policy"><i data-i="clock" class="sm"></i>Lotes: <b>primero los que caducan antes</b> (los caducados nunca salen)</p>
+    </div>
+    <div class="lines">
+      <table aria-label="Productos a enviar">
+        <colgroup><col><col style="width:128px"><col style="width:152px"><col style="width:200px"><col style="width:56px"></colgroup>
+        <thead><tr><th scope="col">Producto</th><th scope="col" class="num">Disponible en CEDIS</th><th scope="col" class="c">Envías</th><th scope="col">Resultado</th><th scope="col"><span class="sr">Detalle</span></th></tr></thead>
+        <tbody id="srows"></tbody>
+      </table>
+      <button class="addline" type="button"><i data-i="plus"></i>Agregar producto</button>
+    </div>
+  </div>
+  <footer class="foot"><div class="sum" id="ssum" aria-live="polite"></div>
+    <div class="tot"><span>Salen de CEDIS</span><b class="tnum" id="stot"></b></div>
+    <button class="btn btn-outline" type="button">Guardar borrador</button>
+    <button class="btn btn-primary" id="ssubmit" type="button" aria-describedby="ssum"><i data-i="send"></i>Enviar a IKAAN PETS</button></footer>
+</section>
+
+<!-- RESOLVER FALTANTE (CEDIS) -->
+<section class="slide" id="v-resolve" role="dialog" aria-modal="true" aria-labelledby="vt" hidden>
+  <header class="hd"><div class="r1"><div class="ttl">
+    <div class="meta"><span class="badge t-warn">Recibido con diferencias</span><span class="route">CEDIS <i data-i="arrow" class="sm"></i> IKAAN PETS</span><span>· recibido hoy 13:22 por Laura Méndez</span></div>
+    <h2 id="vt">Traspaso T-0235<small>Para el fin de semana</small></h2></div>
+    <button class="btn btn-ghost btn-icon" type="button" aria-label="Más acciones del traspaso" title="Ver en kardex · Imprimir"><i data-i="more"></i></button>
+    <button class="btn btn-ghost btn-icon" type="button" data-view="list" aria-label="Cerrar"><i data-i="x"></i></button></div>
+    <ol class="steps" aria-label="Avance del traspaso"><li class="done"><span class="dot"><i data-i="check" class="sm"></i></span>Creado</li><li class="done"><span class="dot"><i data-i="check" class="sm"></i></span>Enviado</li><li class="done"><span class="dot"><i data-i="check" class="sm"></i></span>Recibido</li><li class="cur"><span class="dot">4</span>Cerrar <span class="wn">· 1 faltante</span></li></ol>
+  </header>
+  <div class="body">
+    <div class="quick" role="status"><i data-i="alert"></i><p class="msg"><b>A IKAAN PETS le llegaron 2 piezas menos de Amoxicilina.</b> Decide si regresan a tu stock o se dan de baja para cerrar el traspaso.</p></div>
+    <div class="lines">
+      <table aria-label="Resultado de la recepción">
+        <colgroup><col><col style="width:84px"><col style="width:84px"><col style="width:168px"><col style="width:248px"><col style="width:56px"></colgroup>
+        <thead><tr><th scope="col">Producto</th><th scope="col" class="num">Enviado</th><th scope="col" class="num">Llegó</th><th scope="col">Resultado</th><th scope="col">Se guardó en IKAAN PETS</th><th scope="col"><span class="sr">Detalle</span></th></tr></thead>
+        <tbody>
+          <tr class="row"><td><span class="pn">Arena aglutinante para gato Ever Clean 9 kg</span><span class="ps">ARE-EC9</span></td><td class="num fig tnum">24</td><td class="num fig tnum">24</td><td><span class="badge t-ok">Completo</span></td><td><div class="dest"><b>Arena aglutinante para gato Ever Clean 9 kg</b><span class="why">Mismo código de barras</span></div></td><td></td></tr>
+          <tr class="row"><td><span class="pn">Croqueta Diamond Naturals Cordero y Arroz 13.6 kg</span><span class="ps">DIA-CA136</span></td><td class="num fig tnum">10</td><td class="num fig tnum">11</td><td><span class="badge t-warn">Sobró 1</span><div class="note">«Venía un bulto extra en la tarima»</div></td><td><div class="dest"><b>Croqueta Diamond Naturals Cordero y Arroz 13.6 kg</b><span class="why">Vinculado en T-0231</span></div></td><td></td></tr>
+          <tr class="row"><td><span class="pn">Arnés Acolchado para Paseo · Mediano</span><span class="ps">ARN-ACO-M · <span class="tag">Variante Mediano</span></span></td><td class="num fig tnum">6</td><td class="num fig tnum">6</td><td><span class="badge t-ok">Completo</span></td><td><div class="dest"><b>Copia nueva en IKAAN PETS</b><span class="why w"><i data-i="alert" class="sm"></i>Se creó sin código de barras</span></div></td><td></td></tr>
+          <tr class="row flag"><td><span class="pn">Antibiótico Veterinario Amoxicilina 250 mg</span><span class="ps">AMX-250 · <span class="tag"><i data-i="tag" class="sm"></i>Con lote</span></span></td><td class="num fig tnum">12</td><td class="num fig tnum">10</td><td><span class="badge t-warn">Falta 2 · por resolver</span></td><td><div class="dest"><b>Antibiótico Veterinario Amoxicilina 250 mg</b><span class="why">Mismo SKU</span></div></td><td class="c"><button class="exp" type="button" aria-expanded="true" aria-label="Ocultar detalle de Amoxicilina"><i data-i="down"></i></button></td></tr>
+          <tr class="det"><td colspan="6"><div class="detin att">
+            <h4 class="w"><i data-i="alert" class="sm"></i>Faltan 2 piezas del lote AMX-2702 (cad. 28 feb 2028). ¿Qué pasa con ellas?</h4>
+            <div class="rc two" role="radiogroup" aria-label="Qué hacer con el faltante">
+              <button class="rcard" type="button" role="radio" aria-checked="false" data-res="ret"><span class="mk"></span><span><b>Devolver a CEDIS</b><span class="d">Las 2 piezas regresan a tu stock, al mismo lote AMX-2702. Úsalo si nunca salieron o vuelven en el próximo viaje.</span></span></button>
+              <button class="rcard" type="button" role="radio" aria-checked="false" data-res="off"><span class="mk"></span><span><b>Dar de baja</b><span class="d">Se dan por perdidas. No regresan a ningún stock; queda quién, cuándo y por qué.</span></span></button>
+            </div>
+            <div style="grid-column:span 9"><label class="lbl" for="resn">Motivo <small>(obligatorio)</small></label><input class="field" id="resn" placeholder="Ej. Se quedaron en el camión"></div>
+            <p class="inline m" style="grid-column:1/-1"><i data-i="history" class="sm"></i>Devolver escribe «Devolución de faltante» en el kardex de CEDIS. Necesitas el permiso para resolver faltantes de traspasos.</p>
+          </div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <footer class="foot"><div class="sum" id="vsum"></div>
+    <button class="btn btn-outline" type="button" data-view="list">Cerrar</button>
+    <button class="btn btn-primary" id="vsubmit" type="button" disabled aria-describedby="vsum">Resolver faltante</button></footer>
+</section>
+
+<!-- CONFIGURACIÓN -->
+<section class="slide narrow" id="v-settings" role="dialog" aria-modal="true" aria-labelledby="gt" hidden>
+  <header class="hd"><div class="r1"><div class="ttl"><div class="meta"><span id="gbranch">IKAAN PETS</span><span>· aplica solo a esta sucursal</span></div><h2 id="gt">Configuración de traspasos</h2></div>
+    <button class="btn btn-ghost btn-icon" type="button" data-view="list" aria-label="Cerrar configuración"><i data-i="x"></i></button></div></header>
+  <div class="body">
+    <section class="sec"><h3>Al recibir</h3><p>Qué pasa cuando llega un producto que no existe en esta sucursal.</p>
+      <div class="rc two" role="radiogroup" aria-label="Productos que no existen aquí" style="grid-column:auto">
+        <button class="rcard" type="button" role="radio" aria-checked="true" data-pol="ASK"><span class="mk"><i data-i="check"></i></span><span><b>Preguntar en cada uno</b><span class="d">Al recibir eliges: crear copia o guardarlo en otro producto.</span></span></button>
+        <button class="rcard" type="button" role="radio" aria-checked="false" data-pol="AUTO"><span class="mk"></span><span><b>Crear copia automáticamente</b><span class="d">Recibes sin tocar nada; puedes cambiar la propuesta si quieres.</span></span></button>
+      </div>
+      <button class="sw" type="button" role="switch" aria-checked="true" id="cpp"><span class="t"><b>Copiar precios del origen</b><span>La copia nueva trae listas de precios y escalones de CEDIS.</span></span><span class="st">Activado</span><span class="trk"></span></button>
+      <div style="margin-top:16px"><span class="lbl" id="cpl">Costo al recibir</span><div class="seg" role="radiogroup" aria-labelledby="cpl"><button type="button" role="radio" aria-checked="true">Último costo</button><button type="button" role="radio" aria-checked="false">Promedio ponderado</button><button type="button" role="radio" aria-checked="false">Mantener costo</button></div></div>
+    </section>
+    <section class="sec"><h3>Al enviar</h3><p>El folio se asigna al crear el borrador.</p>
+      <div class="g2"><div><label class="lbl" for="fp">Prefijo del folio</label><input class="field" id="fp" value="T-"></div><div><label class="lbl" for="fn">Siguiente número</label><input class="field tnum" id="fn" value="236" inputmode="numeric" aria-describedby="fnn"><p class="note" id="fnn">El próximo traspaso será T-0236.</p></div></div>
+    </section>
+    <section class="sec" style="border-bottom:0"><h3>Atorados</h3><p>Resalta los traspasos que llevan tiempo en «Enviado» sin recibirse.</p>
+      <div style="max-width:220px"><label class="lbl" for="sd">Días en «Enviado»</label><input class="field tnum" id="sd" value="3" inputmode="numeric"></div>
+    </section>
+  </div>
+  <footer class="savebar"><span class="st">Sin cambios</span><button class="btn btn-ghost" type="button">Descartar</button><button class="btn btn-primary" type="button">Guardar</button></footer>
+</section>
+
+<aside class="proto" aria-label="Controles del prototipo"><b>Prototipo.</b> Cambia de sucursal y de paso:
+  <div class="pv" role="group" aria-label="Pantalla">
+    <button type="button" data-view="list" aria-pressed="false">1 · Bandeja (IKAAN PETS)</button>
+    <button type="button" data-view="send" aria-pressed="false">2 · Armar y enviar (CEDIS)</button>
+    <button type="button" data-view="receive" aria-pressed="true">3 · Recibir (IKAAN PETS)</button>
+    <button type="button" data-view="resolve" aria-pressed="false">4 · Resolver faltante (CEDIS)</button>
+    <button type="button" data-view="settings" aria-pressed="false">5 · Configuración</button>
+  </div>
+</aside>
+
+<script>
+const P={more:'<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',x:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',checks:'<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>',scan:'<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 7v10M12 7v10M17 7v10"/>',plus:'<path d="M5 12h14"/><path d="M12 5v14"/>',minus:'<path d="M5 12h14"/>',down:'<path d="m6 9 6 6 6-6"/>',alert:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',tag:'<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5"/>',check:'<path d="M20 6 9 17l-5-5"/>',arrow:'<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',sliders:'<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',send:'<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/>',link:'<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',copy:'<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',history:'<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',inbox:'<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>'};
+const ic=(n,c='')=>`<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${P[n]}</svg>`;
+document.querySelectorAll('i[data-i]').forEach(e=>e.outerHTML=ic(e.dataset.i,e.className));
+const $=s=>document.querySelector(s);
+
+/* ---------- Bandeja ---------- */
+const SESS={IKAAN:{name:'IKAAN PETS',av:'I',user:'Laura Méndez',ua:'LM'},CEDIS:{name:'CEDIS',av:'C',user:'Rita Hernández',ua:'RH'}};
+const T=[
+ {f:'T-0236',st:'DRAFT',dir:'OUT',pz:18,np:3,next:'Listo para enviar',date:'Creado hoy 11:05'},
+ {f:'T-0235',st:'SENT',dir:'BOTH',pz:52,np:4,next:'Por recibir en IKAAN PETS',date:'Enviado hoy 10:40'},
+ {f:'T-0233',st:'DIFF',dir:'BOTH',pz:40,np:6,next:'Falta resolver 3 piezas',nextIn:'CEDIS resuelve 3 piezas faltantes',date:'Recibido 5 dic'},
+ {f:'T-0231',st:'SENT',dir:'BOTH',pz:36,np:5,stale:6,next:'Lleva 6 días sin recibirse',date:'Enviado 3 dic'},
+ {f:'T-0229',st:'SENT',dir:'BOTH',pz:12,np:2,stale:12,next:'Lleva 12 días sin recibirse',date:'Enviado 27 nov'},
+ {f:'T-0228',st:'RECV',dir:'BOTH',pz:64,np:8,next:'Cerrado',date:'Recibido 26 nov'},
+ {f:'T-0227',st:'CANC',dir:'OUT',pz:20,np:3,next:'Envío cancelado · stock regresó',date:'Cancelado 25 nov'}
+];
+const ST={DRAFT:['t-neutral','Borrador'],SENT:['t-info','Enviado'],DIFF:['t-warn','Recibido con diferencias'],RECV:['t-ok','Recibido'],CANC:['t-neutral','Cancelado']};
+let sess='IKAAN',tab='incoming',staleOnly=false;
+function inTab(t){
+  if(sess==='IKAAN'){if(t.dir==='OUT')return false;if(tab==='sent')return false;if(tab==='incoming')return t.st==='SENT';return true}
+  if(tab==='incoming')return false;return true;
+}
+function renderList(){
+  const s=SESS[sess];$('#tname').innerHTML=s.name+'<small>Sucursal de la sesión</small>';$('#tav').textContent=s.av;$('#uname').textContent=s.user;$('#uav').textContent=s.ua;$('#gbranch').textContent=s.name;
+  $('#newbtn').hidden=sess==='IKAAN';
+  $('#phsub').textContent=sess==='IKAAN'?'Mercancía entre tus sucursales. Lo que te envían aparece en «Por recibir».':'Mercancía entre tus sucursales. Lo que envías sale de tu stock al enviarlo.';
+  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===tab));
+  const cnt=k=>{const keep=tab;tab=k;const n=T.filter(inTab).length;tab=keep;return n};
+  $('#nSent').textContent=sess==='IKAAN'?0:234;$('#nIn').textContent=cnt('incoming');$('#nAll').textContent=sess==='IKAAN'?231:234;
+  $('#navcnt').textContent=sess==='IKAAN'?3:1;
+  let rows=T.filter(inTab);const stale=rows.filter(t=>t.stale);$('#nStale').textContent=stale.length;
+  $('#stalechip').setAttribute('aria-pressed',staleOnly);
+  if(staleOnly)rows=stale;
+  $('#stalebar').hidden=!stale.length;
+  $('#staletext').innerHTML=sess==='IKAAN'?`<b>${stale.length} traspasos de CEDIS llevan más de 3 días en «Enviado».</b> Si ya llegaron, recíbelos para que el stock aparezca aquí.`:`<b>${stale.length} traspasos llevan más de 3 días en «Enviado».</b> Pide a IKAAN PETS que los reciba, o cancela el envío para regresar el stock a CEDIS.`;
+  let h='';
+  rows.forEach(t=>{const [tc,tl]=ST[t.st];const other=sess==='IKAAN'?'De CEDIS':'A IKAAN PETS';
+    const nx=sess==='IKAAN'&&t.nextIn?t.nextIn:(sess==='IKAAN'&&t.st==='SENT'&&!t.stale?'Recíbelo cuando llegue':t.next);
+    h+=`<tr class="${t.stale?'stale':''}" tabindex="0" data-open="${t.f}"><td><span class="pn">${t.f}</span><span class="ps">${other} · ${t.np} productos</span></td><td><span class="badge ${tc}">${tl}</span></td><td class="num"><span class="fig tnum">${t.pz}</span></td><td><span class="next ${t.stale||t.st==='DIFF'?'w':''}">${t.stale?ic('clock','sm')+' ':''}${nx}</span></td><td><span class="next">${t.date}</span></td><td class="c"><button class="rowact" type="button" aria-label="Acciones de ${t.f}" title="${sess==='CEDIS'&&t.st==='SENT'?'Ver · Cancelar envío…':'Ver · Imprimir'}">${ic('more')}</button></td></tr>`;});
+  if(!rows.length)h=`<tr><td colspan="6"><div class="empty">${ic('inbox')}<h3>${tab==='sent'&&sess==='IKAAN'?'IKAAN PETS no ha enviado traspasos':'No tienes traspasos por recibir'}</h3><p>Cuando CEDIS te envíe mercancía, aparece aquí y te llega un aviso.</p></div></td></tr>`;
+  $('#list').innerHTML=h;$('#pgtxt').textContent=`${rows.length} de ${tab==='all'?(sess==='IKAAN'?231:234):rows.length} traspasos`;
+}
+
+/* ---------- Recibir ---------- */
+const R=[
+ {id:'arena',short:'Arena Ever Clean',name:'Arena aglutinante para gato Ever Clean 9 kg',sku:'ARE-EC9',sent:24,now:24,prop:{by:'BARCODE',name:'Arena aglutinante para gato Ever Clean 9 kg'},choice:'MATCH'},
+ {id:'cro',short:'Croqueta Diamond',name:'Croqueta Diamond Naturals Cordero y Arroz 13.6 kg',sku:'DIA-CA136',sent:10,now:11,prop:{by:'LINK',name:'Croqueta Diamond Naturals Cordero y Arroz 13.6 kg'},choice:'MATCH',note:''},
+ {id:'arn',short:'Arnés Mediano',name:'Arnés Acolchado para Paseo',variant:'Mediano',sku:'ARN-ACO-M',sent:6,now:6,prop:null,choice:null,pick:null},
+ {id:'amx',short:'Amoxicilina',name:'Antibiótico Veterinario Amoxicilina 250 mg',sku:'AMX-250',sent:12,now:10,prop:{by:'SKU',name:'Antibiótico Veterinario Amoxicilina 250 mg'},choice:'MATCH',lots:[['AMX-2611','30 nov 2027',8],['AMX-2702','28 feb 2028',4]],lotWarn:'31 oct 2027'}
+];
+R.forEach(l=>{l.open=false;l.note=l.note||''});
+const BY={LINK:'Vinculado en T-0231',BARCODE:'Mismo código de barras',SKU:'Mismo SKU'};
+const BYL={LINK:'vinculado en T-0231',BARCODE:'mismo código de barras',SKU:'mismo SKU'};
+const PICKS=[['Arnés Acolchado Talla M','ARN-M · 4 en stock'],['Arnés Reflectivo Mediano','ARN-REF-M · 2 en stock']];
+let rfilter='all';
+const needsDest=l=>!l.choice||(l.choice==='PICK'&&!l.pick);
+const noteMissing=l=>l.now>l.sent&&!l.note.trim();
+const attn=l=>l.now!==l.sent||needsDest(l)||!!l.lotWarn;
+function rResult(l){
+  if(l.now===0)return'<span class="badge t-warn">No llegó · falta '+l.sent+'</span>';
+  if(l.now<l.sent)return'<span class="badge t-warn">Falta '+(l.sent-l.now)+'</span><div class="note">CEDIS decide qué pasa</div>';
+  if(l.now>l.sent)return'<span class="badge t-warn">Sobra '+(l.now-l.sent)+(l.note.trim()?'':' · nota')+'</span>';
+  return'<span class="badge t-ok">Completo</span>';
+}
+function rDest(l,i){
+  const ch=`<button class="link" type="button" data-x="${i}" data-focus="dest">${l.choice?'Cambiar':'Elegir'}</button>`;
+  if(l.choice==='MATCH')return`<div class="dest"><b title="${l.prop.name}">${l.prop.name}</b><span class="why">${ic(l.prop.by==='LINK'?'link':'check','sm')}${BY[l.prop.by]} · ${ch}</span></div>`;
+  if(l.choice==='COPY')return`<div class="dest"><b>Crear copia en IKAAN PETS</b><span class="why">${ic('copy','sm')}Con precios de CEDIS · ${ch}</span></div>`;
+  if(l.choice==='PICK'&&l.pick)return`<div class="dest"><b>${l.pick}</b><span class="why">Elegido por ti · se recordará · ${ch}</span></div>`;
+  return`<div class="dest"><b>No existe en IKAAN PETS</b><span class="why w">${ic('alert','sm')}Elige dónde se guarda · ${ch}</span></div>`;
+}
+function rDetail(l,i){
+  let h=`<div class="detin ${attn(l)?'att':''}">`;
+  h+=`<h4 class="${needsDest(l)?'w':''}">${needsDest(l)?ic('alert','sm'):''}Se guarda en${l.prop?'':' · este producto no existe en IKAAN PETS'}</h4><div class="rc" role="radiogroup" aria-label="Dónde se guarda ${l.short}">`;
+  if(l.prop)h+=`<button class="rcard" type="button" role="radio" aria-checked="${l.choice==='MATCH'}" data-ch="MATCH" data-i="${i}" id="d${i}"><span class="mk">${l.choice==='MATCH'?ic('check'):''}</span><span><b>Usar el que ya tienes</b><span class="d">${l.prop.name} · ${BYL[l.prop.by]}</span></span></button>`;
+  h+=`<button class="rcard" type="button" role="radio" aria-checked="${l.choice==='COPY'}" data-ch="COPY" data-i="${i}" ${l.prop?'':`id="d${i}"`}><span class="mk">${l.choice==='COPY'?ic('check'):''}</span><span><b>Crear copia</b><span class="d">Mismo nombre, SKU, código, variantes y precios de CEDIS. Empieza con estas ${l.now} piezas.</span></span></button>`;
+  h+=`<button class="rcard" type="button" role="radio" aria-checked="${l.choice==='PICK'}" data-ch="PICK" data-i="${i}"><span class="mk">${l.choice==='PICK'?ic('check'):''}</span><span><b>Elegir otro producto</b><span class="d">Si aquí lo tienes con otro nombre o código.</span></span></button></div>`;
+  if(l.choice==='PICK'){h+=`<div class="full"><label class="lbl" for="pq${i}">Busca en IKAAN PETS</label><input class="field" id="pq${i}" value="arnés mediano"></div><div class="picks" role="radiogroup" aria-label="Resultados">${PICKS.map(([n,s])=>`<button type="button" role="radio" aria-checked="${l.pick===n}" data-pick="${n}" data-i="${i}"><span class="nm">${n}<small>${s}</small></span><span class="mk">${l.pick===n?ic('check'):''}</span></button>`).join('')}</div>`}
+  h+=`<p class="inline m">${ic('link','sm')}Lo que elijas se recuerda: el próximo traspaso de este producto se guarda igual sin preguntarte.</p>`;
+  if(l.now>l.sent)h+=`<h4 class="w">${ic('alert','sm')}Llegan ${l.now-l.sent} más de lo enviado. Escribe por qué.</h4><div class="full"><label class="lbl" for="sn${i}">Nota del sobrante <small>(obligatoria)</small></label><input class="field" id="sn${i}" data-note="${i}" value="${l.note}" placeholder="Ej. Venía un bulto extra en la tarima" ${noteMissing(l)?'aria-invalid="true"':''}></div>`;
+  if(l.now<l.sent)h+=`<p class="inline w">${ic('alert','sm')}Faltan ${l.sent-l.now}. Se guarda lo que llegó y el traspaso queda «Recibido con diferencias» hasta que CEDIS decida si las devuelve a su stock o las da de baja.</p>`;
+  if(l.lots){let left=l.now;h+=`<h4>${ic('tag','sm')}Lotes que salieron de CEDIS</h4><div class="lots"><span class="h">Lote</span><span class="h">Caducidad</span><span class="h" style="text-align:right">Enviado</span><span class="h" style="text-align:right">Entra</span>${l.lots.map(([n,e,q])=>{const inq=Math.min(q,Math.max(0,left));left-=q;return`<span class="tnum">${n}</span><span>${e}</span><span class="q tnum">${q}</span><span class="q tnum ${inq<q?'w':'ok'}">${inq}${inq<q?' · falta '+(q-inq):''}</span>`}).join('')}</div>`;
+    h+=`<p class="inline w">${ic('alert','sm')}En IKAAN PETS el lote AMX-2611 ya existe y caduca el ${l.lotWarn}. Se suma igual; revisa la caducidad de la caja.</p>`}
+  return h+'</div>';
+}
+function renderR(){
+  let h='';R.forEach((l,i)=>{if(rfilter==='att'&&!attn(l))return;
+    h+=`<tr class="row ${l.now!==l.sent||needsDest(l)?'flag':''}"><td><span class="pn">${l.name}${l.variant?' · '+l.variant:''}</span><span class="ps">${l.sku}${l.variant?' · <span class="tag">Variante '+l.variant+'</span>':''}${l.lots?' · <span class="tag">'+ic('tag','sm')+'2 lotes</span>':''}</span></td>
+    <td class="num"><span class="fig tnum">${l.sent}</span></td>
+    <td class="c"><div class="step"><button type="button" data-d="-1" data-i="${i}" aria-label="Restar 1 a ${l.short}" ${l.now<=0?'disabled':''}>${ic('minus','sm')}</button><input class="tnum" data-now="${i}" value="${l.now}" inputmode="numeric" aria-label="Llega ahora de ${l.short}, enviado ${l.sent}"><button type="button" data-d="1" data-i="${i}" aria-label="Sumar 1 a ${l.short}">${ic('plus','sm')}</button></div></td>
+    <td>${rResult(l)}</td><td>${rDest(l,i)}</td>
+    <td class="c"><button class="exp" type="button" data-x="${i}" aria-expanded="${l.open}" aria-label="${l.open?'Ocultar':'Ver'} detalle de ${l.short}">${ic('down')}</button></td></tr>`;
+    if(l.open)h+=`<tr class="det"><td colspan="6">${rDetail(l,i)}</td></tr>`;});
+  $('#rrows').innerHTML=h;
+  const ok=R.filter(l=>!attn(l)).length,diff=R.filter(l=>l.now!==l.sent);
+  $('#cAll').textContent=R.length;$('#cAtt').textContent=R.filter(attn).length;
+  let s=`<span class="k ok">${ic('check','sm')}<b class="tnum">${ok} de ${R.length}</b> listos</span>`;
+  const fal=R.filter(l=>l.now<l.sent),sob=R.filter(l=>l.now>l.sent);
+  if(fal.length)s+=`<span class="k w">Faltan ${fal.reduce((a,l)=>a+l.sent-l.now,0)} piezas</span>`;
+  if(sob.length)s+=`<span class="k w">Sobran ${sob.reduce((a,l)=>a+l.now-l.sent,0)}</span>`;
+  const block=[...R.filter(needsDest).map(l=>['Elige dónde se guarda '+l.short,l]),...R.filter(noteMissing).map(l=>['Escribe la nota de '+l.short,l])];
+  block.forEach(([t,l])=>s+=`<span class="k w">${ic('alert','sm')}<button class="link" type="button" data-go="${R.indexOf(l)}">${t}</button></span>`);
+  $('#rsum').innerHTML=s;
+  const sent=R.reduce((a,l)=>a+l.sent,0),now=R.reduce((a,l)=>a+l.now,0);$('#rtot').textContent=`${now} de ${sent}`;
+  $('#rsubmit').disabled=block.length>0;
+  $('#rquick').innerHTML=!diff.length?'<b>Supusimos que llegó todo lo enviado.</b> Ajusta solo lo que llegó diferente.':`<b>${diff.length} productos con cantidad distinta a lo enviado.</b> Están resaltados y se abrieron solos.`;
+  $('#allin').disabled=!diff.length;
+}
+
+/* ---------- Enviar ---------- */
+const S=[
+ {short:'Arena Ever Clean',name:'Arena aglutinante para gato Ever Clean 9 kg',sku:'ARE-EC9',avail:130,q:24},
+ {short:'Croqueta Diamond',name:'Croqueta Diamond Naturals Cordero y Arroz 13.6 kg',sku:'DIA-CA136',avail:12,res:2,q:10},
+ {short:'Arnés Mediano',name:'Arnés Acolchado para Paseo',variant:'Mediano',sku:'ARN-ACO-M',avail:9,q:6},
+ {short:'Amoxicilina',name:'Antibiótico Veterinario Amoxicilina 250 mg',sku:'AMX-250',avail:15,q:12,lots:[['AMX-2605','31 oct 2026',3,true],['AMX-2611','30 nov 2027',8],['AMX-2702','28 feb 2028',4]]}
+];
+S.forEach(l=>l.open=!!l.lots);
+function sResult(l){if(l.q>l.avail)return`<span class="badge t-danger">Solo hay ${l.avail}</span><div class="note d">Baja a ${l.avail} o quítalo</div>`;if(l.lots)return`<span class="badge t-ok">Listo</span><div class="note">2 lotes por caducidad</div>`;return`<span class="badge t-ok">Listo</span>${l.res?`<div class="note">${l.res} apartadas no salen</div>`:''}`}
+function sDetail(l){if(!l.lots)return`<div class="detin"><p class="inline m">${ic('check','sm')}Sale del stock sin lote${l.variant?' de la variante '+l.variant:''}.</p></div>`;
+  let left=l.q;return`<div class="detin"><h4>${ic('tag','sm')}Lotes que saldrán (primero los que caducan antes)</h4><div class="lots"><span class="h">Lote</span><span class="h">Caducidad</span><span class="h" style="text-align:right">Hay</span><span class="h" style="text-align:right">Sale</span>${l.lots.map(([n,e,q,x])=>{if(x)return`<span class="tnum">${n}</span><span>${e}</span><span class="q tnum">${q}</span><span class="q" style="color:var(--hf-muted)">Caducado, no sale</span>`;const out=Math.min(q,Math.max(0,left));left-=out;return`<span class="tnum">${n}</span><span>${e}</span><span class="q tnum">${q}</span><span class="q tnum">${out}</span>`}).join('')}</div><div style="grid-column:span 4"><button class="btn btn-ghost" type="button">${ic('tag','sm')}Elegir lotes a mano</button></div></div>`}
+function renderS(){let h='';S.forEach((l,i)=>{const bad=l.q>l.avail;
+  h+=`<tr class="row ${bad?'flag':''}"><td><span class="pn">${l.name}${l.variant?' · '+l.variant:''}</span><span class="ps">${l.sku}${l.variant?' · <span class="tag">Variante '+l.variant+'</span>':''}${l.lots?' · <span class="tag">'+ic('tag','sm')+'Con lote</span>':''}</span></td>
+  <td class="num"><span class="fig tnum">${l.avail}</span><span class="fig"><small>disponibles</small></span></td>
+  <td class="c"><div class="step ${bad?'bad':''}"><button type="button" data-sd="-1" data-i="${i}" aria-label="Restar 1 a ${l.short}" ${l.q<=1?'disabled':''}>${ic('minus','sm')}</button><input class="tnum" data-sq="${i}" value="${l.q}" inputmode="numeric" aria-label="Envías de ${l.short}, disponibles ${l.avail}" ${bad?'aria-invalid="true"':''}><button type="button" data-sd="1" data-i="${i}" aria-label="Sumar 1 a ${l.short}">${ic('plus','sm')}</button></div></td>
+  <td>${sResult(l)}</td><td class="c"><button class="exp" type="button" data-sx="${i}" aria-expanded="${l.open}" aria-label="${l.open?'Ocultar':'Ver'} lotes de ${l.short}">${ic('down')}</button></td></tr>`;
+  if(l.open)h+=`<tr class="det"><td colspan="5">${sDetail(l)}</td></tr>`;});
+  $('#srows').innerHTML=h;const bad=S.filter(l=>l.q>l.avail);const pz=S.reduce((a,l)=>a+l.q,0);
+  let s=`<span class="k ok">${ic('check','sm')}<b class="tnum">${S.length-bad.length} de ${S.length}</b> productos listos</span><span class="k">Al enviar sale de CEDIS y IKAAN PETS lo ve en «Por recibir»</span>`;
+  bad.forEach(l=>s+=`<span class="k w">${ic('alert','sm')}Solo hay ${l.avail} de ${l.short}</span>`);
+  $('#ssum').innerHTML=s;$('#stot').textContent=pz+' piezas';$('#ssubmit').disabled=bad.length>0;}
+
+/* ---------- vistas ---------- */
+let view='receive';
+function setView(v){view=v;
+  if(v==='send'||v==='resolve'){sess='CEDIS';tab='sent'}else if(v==='receive'){sess='IKAAN';tab='incoming'}else if(v==='list'){sess='IKAAN';tab='incoming'}
+  ['receive','send','resolve','settings'].forEach(k=>$('#v-'+k).hidden=k!==v);
+  $('#dim').hidden=v==='list';document.querySelector('.app').inert=v!=='list';
+  document.querySelectorAll('.proto [data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===v));
+  renderList();
+}
+document.addEventListener('click',e=>{
+  const tr=e.target.closest('tr[data-open]');if(tr&&!e.target.closest('button')){setView(sess==='IKAAN'&&tr.dataset.open==='T-0235'?'receive':(tr.dataset.open==='T-0235'||tr.dataset.open==='T-0233'?'resolve':'list'));return}
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.view){setView(b.dataset.view);return}
+  if(b.dataset.tab){tab=b.dataset.tab;staleOnly=false;renderList();return}
+  if(b.id==='stalechip'){staleOnly=!staleOnly;renderList();return}
+  if(b.id==='theme'){const d=document.documentElement;d.dataset.theme=d.dataset.theme==='dark'?'':'dark';return}
+  if(b.dataset.d){const l=R[b.dataset.i];l.now=Math.max(0,l.now+ +b.dataset.d);if(attn(l))l.open=true;renderR();document.querySelector(`[data-d="${b.dataset.d}"][data-i="${b.dataset.i}"]`)?.focus();return}
+  if(b.dataset.x){const l=R[b.dataset.x];l.open=b.dataset.focus?true:!l.open;renderR();if(b.dataset.focus)$('#d'+b.dataset.x)?.focus();else document.querySelector(`.exp[data-x="${b.dataset.x}"]`)?.focus();return}
+  if(b.dataset.ch){const l=R[b.dataset.i];l.choice=b.dataset.ch;renderR();document.querySelector(`[data-ch="${b.dataset.ch}"][data-i="${b.dataset.i}"]`)?.focus();return}
+  if(b.dataset.pick){const l=R[b.dataset.i];l.pick=b.dataset.pick;renderR();document.querySelector(`[data-pick="${b.dataset.pick}"]`)?.focus();return}
+  if(b.dataset.f){rfilter=b.dataset.f;document.querySelectorAll('[data-f]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.f===rfilter));renderR();return}
+  if(b.dataset.go){const i=+b.dataset.go;R[i].open=true;rfilter='all';renderR();setTimeout(()=>($('#sn'+i)||$('#d'+i))?.focus(),0);return}
+  if(b.id==='allin'){R.forEach(l=>l.now=l.sent);renderR();return}
+  if(b.id==='rsubmit'){b.textContent='Recibiendo…';b.disabled=true;setTimeout(()=>{b.textContent='Traspaso T-0235 recibido'},700);return}
+  if(b.dataset.sd){const l=S[b.dataset.i];l.q=Math.max(1,l.q+ +b.dataset.sd);renderS();document.querySelector(`[data-sd="${b.dataset.sd}"][data-i="${b.dataset.i}"]`)?.focus();return}
+  if(b.dataset.sx){S[b.dataset.sx].open=!S[b.dataset.sx].open;renderS();return}
+  if(b.id==='ssubmit'){b.textContent='Enviando…';b.disabled=true;setTimeout(()=>{b.textContent='Enviado a IKAAN PETS'},700);return}
+  if(b.dataset.res){document.querySelectorAll('[data-res]').forEach(x=>{const on=x===b;x.setAttribute('aria-checked',on);x.querySelector('.mk').innerHTML=on?ic('check'):''});vcheck();return}
+  if(b.dataset.pol){document.querySelectorAll('[data-pol]').forEach(x=>{const on=x===b;x.setAttribute('aria-checked',on);x.querySelector('.mk').innerHTML=on?ic('check'):''});return}
+  if(b.id==='cpp'){const on=b.getAttribute('aria-checked')!=='true';b.setAttribute('aria-checked',on);b.querySelector('.st').textContent=on?'Activado':'Desactivado';return}
+  if(b.id==='vsubmit'){b.textContent='Faltante resuelto · T-0235 cerrado';b.disabled=true;return}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('tr[data-open]'))e.target.click()});
+document.addEventListener('change',e=>{const t=e.target;
+  if(t.dataset.now!==undefined){const l=R[t.dataset.now];l.now=Math.max(0,parseInt(t.value,10)||0);if(attn(l))l.open=true;renderR()}
+  if(t.dataset.note!==undefined){R[t.dataset.note].note=t.value;renderR()}
+  if(t.dataset.sq!==undefined){S[t.dataset.sq].q=Math.max(1,parseInt(t.value,10)||1);renderS()}});
+function vcheck(){const ch=document.querySelector('[data-res][aria-checked="true"]'),m=$('#resn').value.trim();$('#vsubmit').disabled=!(ch&&m);
+  $('#vsum').innerHTML=`<span class="k ok">${ic('check','sm')}<b>3 de 4</b> sin pendientes</span>`+(!ch?`<span class="k w">${ic('alert','sm')}Elige qué pasa con 2 de Amoxicilina</span>`:'')+(!m?`<span class="k w">${ic('alert','sm')}Escribe el motivo</span>`:'')}
+$('#resn').addEventListener('input',vcheck);
+$('#rscan').addEventListener('keydown',e=>{if(e.key!=='Enter')return;const q=e.target.value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');const l=R.find(x=>x.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').includes(q)||x.sku.toLowerCase().includes(q));if(l){l.now++;if(attn(l))l.open=true;e.target.value='';renderR()}});
+R[1].open=true;R[2].open=true;R[3].open=true;
+renderR();renderS();vcheck();setView('receive');
+</script>
+</body>
+</html>

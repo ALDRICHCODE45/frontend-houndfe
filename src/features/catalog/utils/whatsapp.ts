@@ -49,8 +49,14 @@ export function buildSharePreviewUrl(
   branchSlug: string,
   productId: string,
   priceListId: string | null,
+  /** UX audit 6.2: the chosen presentation (`v`), so the shared link can open on it. */
+  variantId: string | null = null,
 ): string {
   const base = apiBase.replace(/\/$/, '')
   const path = `${base}/share/${encodeURIComponent(branchSlug)}/p/${encodeURIComponent(productId)}`
-  return priceListId ? `${path}?priceListId=${encodeURIComponent(priceListId)}` : path
+  const query = [
+    priceListId ? `priceListId=${encodeURIComponent(priceListId)}` : null,
+    variantId ? `v=${encodeURIComponent(variantId)}` : null,
+  ].filter((part): part is string => part !== null)
+  return query.length > 0 ? `${path}?${query.join('&')}` : path
 }

@@ -18,7 +18,7 @@ function deps(overrides: Partial<RemoteRowDeps> = {}): RemoteRowDeps {
 }
 
 function saleHandlers() {
-  return { addProduct: vi.fn(), pickVariant: vi.fn(), assignCustomer: vi.fn() }
+  return { addProduct: vi.fn(), addPresentation: vi.fn(), pickVariant: vi.fn(), assignCustomer: vi.fn() }
 }
 
 function product(meta: Record<string, unknown> = {}, extra: Partial<RemoteSearchItem> = {}): RemoteSearchItem {
@@ -175,6 +175,116 @@ describe('products', () => {
       refId: 'v5',
       label: 'Arena — 5kg',
     })
+  })
+})
+
+// Live bulk audit A4 (handoff 73 §5.2): a bulk product reads «$100.00 / kg · 5.250 kg disponibles»,
+// never grams; a PRESENTATION hit is a pack, and adding it adds that pack, never the bare product.
+describe('products sold in bulk', () => {
+  const bulk = (meta: Record<string, unknown> = {}) =>
+    product({
+      kind: 'PRODUCT',
+      priceCents: 10000,
+      stock: 5250,
+      stockDisplay: '5.250',
+      soldInBulk: true,
+      quantityScale: 1000,
+      displayUnit: 'kg',
+      presentationId: null,
+      presentation: null,
+      ...meta,
+    })
+  const pack = (meta: Record<string, unknown> = {}) =>
+    product(
+      {
+        kind: 'PRESENTATION',
+        productId: 'g1',
+        presentationId: 'pr-1',
+        priceCents: 4000,
+        stock: 5250,
+        stockDisplay: '5.250',
+        sku: 'CROQ-400',
+        brand: null,
+        soldInBulk: true,
+        quantityScale: 1000,
+        displayUnit: 'kg',
+        presentation: {
+          id: 'pr-1',
+          name: 'Bolsa 400 g',
+          baseQuantity: 400,
+          baseQuantityDisplay: '0.400',
+          displayUnit: 'kg',
+          priceCents: 4000,
+          priceSource: 'FIXED',
+        },
+        ...meta,
+      },
+      { id: 'pr-1', title: 'Croqueta granel — Bolsa 400 g', subtitle: 'CROQ-400' },
+    )
+
+  it('reads the price per kg and the stock in kg', () => {
+    const entry = buildRemoteEntry('products', bulk(), 'remote:products', deps())
+    expect(entry.meta).toEqual({ value: '$100.00 / kg', status: '5.250 kg disponibles' })
+  })
+
+  it('scales the stock itself when the server sends no stockDisplay, and says «Sin existencias» at 0', () => {
+    expect(buildRemoteEntry('products', bulk({ stockDisplay: null }), 'remote:products', deps()).meta?.status).toBe(
+      '5.250 kg disponibles',
+    )
+    const out = buildRemoteEntry('products', bulk({ stock: 0, stockDisplay: '0.000', addable: false }), 'remote:products', deps())
+    expect(out.meta).toEqual({ value: '$100.00 / kg', status: 'Sin existencias', tone: 'danger' })
+  })
+
+  it('a unit product keeps «$250.00 · 5 disponibles»', () => {
+    const entry = buildRemoteEntry('products', product({ kind: 'PRODUCT', soldInBulk: false, displayUnit: null, stockDisplay: '5' }), 'remote:products', deps())
+    expect(entry.meta).toEqual({ value: '$250.00', status: '5 disponibles' })
+  })
+
+  it('a PRESENTATION hit reads as a pack: its size, the price per pack and the stock in kg', () => {
+    const entry = buildRemoteEntry('products', pack(), 'remote:products', deps())
+    expect(entry.context).toBe('Paquete de 0.400 kg · SKU CROQ-400')
+    expect(entry.meta).toEqual({ value: '$40.00 / paquete', status: '5.250 kg disponibles' })
+  })
+
+  it('a pack that does not fit in stock says so', () => {
+    const entry = buildRemoteEntry('products', pack({ stock: 300, stockDisplay: '0.300', addable: false }), 'remote:products', deps())
+    expect(entry.meta).toEqual({ value: '$40.00 / paquete', status: 'No alcanza para un paquete', tone: 'danger' })
+  })
+
+  it('«Agregar a la venta» on a PRESENTATION hit adds one pack, never the bare product', () => {
+    const sale = saleHandlers()
+    const entry = buildRemoteEntry('products', pack(), 'remote:products', deps({ sale }))
+    expect(entry.primary?.label).toBe('Agregar a la venta')
+    expect(entry.primary?.ariaLabel).toBe('Agregar 1 Bolsa 400 g de Croqueta granel — Bolsa 400 g a la venta')
+    void entry.primary!.run()
+    expect(sale.addPresentation).toHaveBeenCalledWith('g1', null, 'pr-1')
+    expect(sale.addProduct).not.toHaveBeenCalled()
+  })
+
+  it('an exact PRESENTATION match on the sale screen: Enter adds the pack', () => {
+    const sale = saleHandlers()
+    void buildRemoteEntry('products', pack({ variantId: 'v2' }), 'exact', deps({ sale })).run()
+    expect(sale.addPresentation).toHaveBeenCalledWith('g1', 'v2', 'pr-1')
+    expect(sale.addProduct).not.toHaveBeenCalled()
+  })
+
+  it('a PRESENTATION hit offers no add when the screen cannot add a pack or the pack does not fit', () => {
+    const { addPresentation: _ignored, ...withoutPack } = saleHandlers()
+    expect(buildRemoteEntry('products', pack(), 'remote:products', deps({ sale: withoutPack })).primary).toBeUndefined()
+    const sale = saleHandlers()
+    expect(buildRemoteEntry('products', pack({ addable: false }), 'remote:products', deps({ sale })).primary).toBeUndefined()
+  })
+
+  it('«Vender ahora» on a PRESENTATION hit passes the pack along', () => {
+    const sellNow = vi.fn()
+    void buildRemoteEntry('products', pack(), 'remote:products', deps({ sellNow })).primary!.run()
+    expect(sellNow).toHaveBeenCalledWith('g1', null, 'pr-1')
+  })
+
+  it('Enter on a PRESENTATION hit opens its product', () => {
+    const d = deps()
+    void buildRemoteEntry('products', pack(), 'remote:products', d).run()
+    expect(d.navigate).toHaveBeenCalledWith('/pos/products/g1')
   })
 })
 

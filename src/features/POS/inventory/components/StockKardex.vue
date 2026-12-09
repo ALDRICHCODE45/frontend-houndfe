@@ -9,6 +9,8 @@ import { buildKardexRows, type KardexRow } from '../utils/kardex'
 
 const props = defineProps<{
   items: readonly StockMovement[]
+  /** Audit M7: the product's display unit («kg» / «l»); scale-1000 movements show it. */
+  unit?: string | null
   loading?: boolean
   fetching?: boolean
   error?: boolean
@@ -21,11 +23,11 @@ const props = defineProps<{
   /** The name of the product-level bucket (`Sin lote` next to lots, `Existencias` for a plain product). */
   untracked?: string
 }>()
-const emit = defineEmits<{ 'load-more': []; refresh: []; 'open-sale': [saleId: string] }>()
+const emit = defineEmits<{ 'load-more': []; refresh: []; 'open-sale': [saleId: string]; 'open-receipt': [receiptId: string]; 'open-transfer': [transferId: string] }>()
 const filter = defineModel<{ kind: 'lot' | 'variant'; id: string } | null>('filter', { default: null })
 
 const expanded = ref<ReadonlySet<string>>(new Set())
-const rows = computed(() => buildKardexRows(props.items, expanded.value, props.untracked))
+const rows = computed(() => buildKardexRows(props.items, expanded.value, props.untracked, props.unit))
 function toggle(row: KardexRow) {
   if (row.kind !== 'group') return
   const next = new Set(expanded.value)
@@ -63,8 +65,6 @@ const layout = useTablePreferences({
   columnIds: () => columns.value.map(column => column.id ?? ''),
 })
 const { columnOrder, columnPinning, columnSizing, columnVisibility, density } = layout
-const number = (value: number) => value.toLocaleString('es-MX')
-const signed = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${number(Math.abs(value))}`
 const isActive = (option: KardexFilterOption | null) =>
   option === null ? filter.value === null : filter.value?.kind === option.kind && filter.value.id === option.id
 function choose(option: KardexFilterOption | null) {
@@ -110,6 +110,14 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
             v-if="row.original.saleId" type="button" data-testid="kardex-sale" class="kardex-sale"
             @click="emit('open-sale', row.original.saleId)"
           >{{ saleLabel(row.original) }}</button>
+          <button
+            v-if="row.original.receiptId" type="button" data-testid="kardex-receipt" class="kardex-sale"
+            @click="emit('open-receipt', row.original.receiptId)"
+          >Ver recepción</button>
+          <button
+            v-if="row.original.transferId" type="button" data-testid="kardex-transfer" class="kardex-sale"
+            @click="emit('open-transfer', row.original.transferId)"
+          >Ver {{ row.original.transferFolio ?? 'traspaso' }}</button>
         </div>
       </template>
       <template #createdAt-cell="{ row }">
@@ -119,11 +127,11 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
         </div>
       </template>
       <template #location-cell="{ row }">{{ row.original.location }}</template>
-      <template #delta-cell="{ row }"><span class="hf-figure" data-testid="kardex-delta">{{ signed(row.original.delta) }}</span></template>
+      <template #delta-cell="{ row }"><span class="hf-figure" data-testid="kardex-delta">{{ row.original.deltaText }}</span></template>
       <template #balance-cell="{ row }">
-        <span class="hf-figure">{{ row.original.balanceAfter === null ? '—' : number(row.original.balanceAfter) }}</span>
+        <span class="hf-figure">{{ row.original.balanceText ?? '—' }}</span>
       </template>
-      <template #total-cell="{ row }"><span class="hf-figure">{{ number(row.original.productBalanceAfter) }}</span></template>
+      <template #total-cell="{ row }"><span class="hf-figure">{{ row.original.productBalanceText }}</span></template>
       <template #mobile-card="{ row }">
         <article data-testid="kardex-card" class="kardex-card" :class="{ 'is-child': row.kind === 'child' }">
           <div class="kardex-card-head">
@@ -135,7 +143,7 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
               {{ row.typeLabel }}
             </button>
             <span v-else class="hf-row-primary">{{ row.kind === 'child' ? row.location : row.typeLabel }}</span>
-            <span class="hf-figure kardex-card-delta">{{ signed(row.delta) }}</span>
+            <span class="hf-figure kardex-card-delta">{{ row.deltaText }}</span>
           </div>
           <span v-if="row.detail" class="hf-row-secondary">{{ row.detail }}</span>
           <span v-if="row.kind !== 'child' && !plain" class="hf-row-secondary">{{ row.location }}</span>
@@ -143,9 +151,17 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
             v-if="row.saleId" type="button" data-testid="kardex-sale" class="kardex-sale"
             @click="emit('open-sale', row.saleId)"
           >{{ saleLabel(row) }}</button>
+          <button
+            v-if="row.receiptId" type="button" data-testid="kardex-receipt" class="kardex-sale"
+            @click="emit('open-receipt', row.receiptId)"
+          >Ver recepción</button>
+          <button
+            v-if="row.transferId" type="button" data-testid="kardex-transfer" class="kardex-sale"
+            @click="emit('open-transfer', row.transferId)"
+          >Ver {{ row.transferFolio ?? 'traspaso' }}</button>
           <div class="kardex-card-footer">
-            <span v-if="plain" class="hf-figure">Existencias {{ number(row.productBalanceAfter) }}</span>
-            <span v-else class="hf-figure">Saldo {{ row.balanceAfter === null ? '—' : number(row.balanceAfter) }} · Total {{ number(row.productBalanceAfter) }}</span>
+            <span v-if="plain" class="hf-figure">Existencias {{ row.productBalanceText }}</span>
+            <span v-else class="hf-figure">Saldo {{ row.balanceText ?? '—' }} · Total {{ row.productBalanceText }}</span>
             <span>{{ formatShortDateTime(row.createdAt) }} · {{ row.actor }}</span>
           </div>
         </article>
@@ -163,8 +179,13 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
 </template>
 
 <style scoped>
-.kardex-sale { justify-self: start; min-height: 24px; padding: 0; border: 0; background: none; color: var(--hf-action); font-size: 13px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.kardex-sale { position: relative; justify-self: start; min-height: 24px; padding: 0; border: 0; background: none; color: var(--hf-action); font-size: 13px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+/* Integration smoke L8: in the desktop cell the link keeps its 24px line but its hit area is 44px tall and at least
+ * 44px wide («Ver T1»), like the photo ⋯ (product-images.css), so the row does not grow. */
+.kardex-sale::after { content: ''; position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); }
 .kardex-sale:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; border-radius: 2px; }
+/* Audit M13: a touch target of 44px for the links of a phone card («Ver T4», «Ver recepción», the sale folio). */
+.kardex-card .kardex-sale { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 .kardex { display: grid; gap: 12px; min-width: 0; }
 .kardex-filters { display: flex; flex-wrap: wrap; gap: 8px; }
 .kardex-chip { min-height: 32px; padding: 0 12px; border: 1px solid var(--hf-border); border-radius: 999px; background: var(--hf-surface); color: var(--hf-ink); font-size: 13px; font-weight: 500; cursor: pointer; }

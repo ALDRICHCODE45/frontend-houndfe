@@ -83,4 +83,10 @@ describe('StatusBadge', () => {
     const calm = mountBadge()
     expect(calm.get('.hf-status-badge__dot').attributes('aria-hidden')).toBe('true')
   })
+
+  // Integration smoke M1/M2: a long label in a narrow column wraps instead of hiding its action words.
+  it('wraps only when asked', () => {
+    expect(mountBadge().get('.hf-status-badge').attributes('data-wrap')).toBeUndefined()
+    expect(mountBadge({ wrap: true }).get('.hf-status-badge').attributes('data-wrap')).toBe('true')
+  })
 })

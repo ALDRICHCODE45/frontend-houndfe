@@ -53,7 +53,7 @@ const stubs = {
     emits: ['update:modelValue'],
     template: '<textarea v-bind="$attrs" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
   },
-  UFormField: { props: ['label', 'error'], template: '<div><span>{{ label }}</span><slot /><p v-if="error">{{ error }}</p></div>' },
+  UFormField: { props: ['label', 'error'], template: '<div><span>{{ label }}</span><slot /><div v-if="typeof error === \'string\' && error" :id="`${label}-error`"><slot name="error" :error="error">{{ error }}</slot></div></div>' },
   UAlert: { props: ['description'], template: '<p role="alert">{{ description }}</p>' },
   UIcon: { template: '<i />' },
 }
@@ -92,7 +92,8 @@ async function openDialog(options: { send?: ReturnType<typeof vi.fn>; approvers?
 const approverRow = (wrapper: VueWrapper, id: string) => wrapper.get(`[data-testid="approver-${id}"]`)
 const pinInput = (wrapper: VueWrapper) => wrapper.get('[data-testid="approval-pin"]')
 const reasonInput = (wrapper: VueWrapper) => wrapper.get('[data-testid="approval-reason"]')
-const confirmButton = (wrapper: VueWrapper) => wrapper.findAll('button').find((b) => b.text().includes('Autorizar y aplicar'))!
+// UX audit 3.1: «Autorizar y aplicar» for a price or discount, «Autorizar y cobrar» for a $0.00 charge.
+const confirmButton = (wrapper: VueWrapper) => wrapper.findAll('button').find((b) => /Autorizar y (aplicar|cobrar)/.test(b.text()))!
 
 function rejection(status: number, data: Record<string, unknown>) {
   return Object.assign(new Error('Request failed'), {
@@ -154,21 +155,21 @@ describe('ManagerApprovalDialog — approver picker', () => {
     expect(approverRow(wrapper, 'u-beto').text()).toContain('Sin PIN')
     expect(approverRow(wrapper, 'u-carla').attributes('disabled')).toBeDefined()
     expect(approverRow(wrapper, 'u-carla').text()).toContain('Bloqueado hasta')
-    expect(approverRow(wrapper, 'u-me').attributes('aria-pressed')).toBe('true')
+    expect(approverRow(wrapper, 'u-me').attributes('aria-checked')).toBe('true')
     expect(approverRow(wrapper, 'u-me').text()).toContain('(tú)')
   })
 
   it('with the /users/assignable fallback explains who may approve and adds the current approver', async () => {
     const { wrapper } = await openDialog({ approvers: [{ id: 'u-ana', name: 'Ana López', hasPin: null, lockedUntil: null }], source: 'assignable' })
     expect(wrapper.text()).toContain('Solo puede aprobar quien tiene permiso para autorizar precios')
-    expect(approverRow(wrapper, 'u-me').attributes('aria-pressed')).toBe('true')
+    expect(approverRow(wrapper, 'u-me').attributes('aria-checked')).toBe('true')
   })
 
   it('does not preselect the current user without validate:PriceOverride', async () => {
     auth.userCan.mockReturnValue(false)
     const { wrapper } = await openDialog({ approvers: [{ id: 'u-ana', name: 'Ana López', hasPin: null, lockedUntil: null }], source: 'assignable' })
     expect(wrapper.find('[data-testid="approver-u-me"]').exists()).toBe(false)
-    expect(approverRow(wrapper, 'u-ana').attributes('aria-pressed')).toBe('false')
+    expect(approverRow(wrapper, 'u-ana').attributes('aria-checked')).toBe('false')
   })
 
   it('says so when nobody can approve and keeps the confirm disabled', async () => {
@@ -245,7 +246,7 @@ describe('ManagerApprovalDialog — re-send', () => {
   })
 
   it.each([
-    [{ error: 'APPROVAL_PIN_INVALID', remainingAttempts: 3 }, 'PIN incorrecto. Quedan 3 intentos antes de que se bloquee 15 minutos.'],
+    [{ error: 'APPROVAL_PIN_INVALID', remainingAttempts: 3 }, 'PIN incorrecto de Ana López. Quedan 3 intentos antes de que se bloquee 15 minutos.'],
     [{ error: 'APPROVAL_PIN_NOT_SET' }, 'Ana López todavía no tiene PIN. Puede crearlo en Mi perfil, o elige a otra persona.'],
     [{ error: 'APPROVAL_NOT_ALLOWED' }, 'Ana López no puede autorizar precios en esta sucursal. Elige a otra persona.'],
     [{ error: 'APPROVAL_REASON_REQUIRED' }, 'Escribe el motivo del cambio (de 3 a 200 caracteres).'],
@@ -308,7 +309,8 @@ describe('ManagerApprovalDialog — locked while sending', () => {
 
     const modal = wrapper.findComponent(stubs.UModal)
     expect(modal.props('dismissible')).toBe(false)
-    expect(modal.props('close')).toEqual({ disabled: true })
+    // Live audit M6: the ✕ keeps its 44px target while disabled.
+    expect(modal.props('close')).toMatchObject({ disabled: true })
     const cancel = wrapper.findAll('button').find((b) => b.text() === 'Cancelar')!
     expect(cancel.attributes('disabled')).toBeDefined()
 
@@ -322,7 +324,7 @@ describe('ManagerApprovalDialog — locked while sending', () => {
     await flushPromises()
     expect(wrapper.emitted('update:open')).toEqual([[false]])
     expect(modal.props('dismissible')).toBe(true)
-    expect(modal.props('close')).toBe(true)
+    expect(modal.props('close')).not.toHaveProperty('disabled')
   })
 })
 
@@ -348,11 +350,69 @@ describe('ManagerApprovalDialog — a $0.00 sale (D9)', () => {
     await reasonInput(wrapper).setValue('Cortesía por reclamo')
     await fillAndConfirm(wrapper)
 
-    expect(send).toHaveBeenCalledWith({
-      method: 'cash',
-      amountCents: 0,
-      reason: 'Cortesía por reclamo',
-      approval: { approverUserId: 'u-ana', pin: expect.any(String) },
-    })
+    expect(send).toHaveBeenCalledWith(
+      {
+        method: 'cash',
+        amountCents: 0,
+        reason: 'Cortesía por reclamo',
+        approval: { approverUserId: 'u-ana', pin: expect.any(String) },
+      },
+      // customer-credit follow-up: charge steps tell who approved (a reopened step names them).
+      { approverName: 'Ana López' },
+    )
   })
 })
+
+// UX audit 2026-12-09 3.1 and 3.6. The owner keeps the $0.00 approval (odd/tasks/zero-price-lines.md
+// S5); its copy now says what it authorizes. The approver is a single choice (radio), the PIN takes
+// the focus and its error sits under it with aria-invalid.
+describe('ManagerApprovalDialog — UX audit (3.1, 3.6)', () => {
+  async function openZeroTotal() {
+    vi.mocked(loadApprovers).mockResolvedValue({ approvers: APPROVERS, source: 'approvers' })
+    const send = vi.fn().mockResolvedValue({ ok: true })
+    const wrapper = mount(ManagerApprovalDialog, {
+      props: { open: true, zeroTotal: true, body: { method: 'cash', amountCents: 0 }, send },
+      global: { stubs },
+      attachTo: document.body,
+    })
+    mounted.push(wrapper)
+    await flushPromises()
+    return { wrapper, send }
+  }
+
+  it('3.1 — the $0.00 charge asks «Por qué se cobra en $0.00» and confirms with «Autorizar y cobrar»', async () => {
+    const { wrapper } = await openZeroTotal()
+
+    expect(reasonInput(wrapper).attributes('placeholder')).toBe('Por qué se cobra en $0.00')
+    expect(wrapper.findAll('button').some((b) => b.text() === 'Autorizar y cobrar')).toBe(true)
+    expect(wrapper.text()).not.toContain('Autorizar y aplicar')
+    expect(wrapper.get('[data-testid="approval-summary"]').text()).toContain('autoriza cobrar toda la venta en $0.00')
+  })
+
+  it('3.6 — «Quién autoriza» is a radio group with the mark at the start', async () => {
+    const { wrapper } = await openDialog()
+
+    expect(wrapper.find('[role="radiogroup"]').exists()).toBe(true)
+    expect(approverRow(wrapper, 'u-ana').attributes('role')).toBe('radio')
+    expect(approverRow(wrapper, 'u-me').attributes('aria-checked')).toBe('true')
+    expect(approverRow(wrapper, 'u-ana').attributes('aria-checked')).toBe('false')
+  })
+
+  it('3.6 — a PIN error sits under the PIN field and marks it invalid', async () => {
+    const send = vi.fn().mockRejectedValue(rejection(422, { error: 'APPROVAL_PIN_INVALID', remainingAttempts: 3 }))
+    const { wrapper } = await openDialog({ send })
+    await fillAndConfirm(wrapper)
+
+    const pin = pinInput(wrapper)
+    expect(pin.attributes('aria-invalid')).toBe('true')
+    // The field owns aria-describedby (checked with the real UFormField in ManagerApprovalDialog.aria.spec).
+    expect(wrapper.get('[data-testid="approval-error"]').text()).toContain('PIN incorrecto')
+  })
+
+  it('3.6 — the PIN field takes the initial focus once the approvers load', async () => {
+    const { wrapper } = await openDialog()
+    await flushPromises()
+    expect(document.activeElement).toBe(pinInput(wrapper).element)
+  })
+})
+

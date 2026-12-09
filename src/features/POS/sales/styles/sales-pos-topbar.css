@@ -138,6 +138,19 @@
   cursor: pointer;
 }
 
+/* Recheck N11: on touch the tab and its named ✕ are 44px targets. */
+@media (pointer: coarse) {
+  .sales-pos-topbar .sales-pos-draft-tab {
+    height: var(--hf-control-height);
+  }
+
+  .sales-pos-topbar .sales-pos-tab-close {
+    width: var(--hf-control-height);
+    height: var(--hf-control-height);
+    margin-right: 0;
+  }
+}
+
 .sales-pos-topbar .sales-pos-tab-close:hover {
   background-color: color-mix(in srgb, var(--hf-ink) 8%, transparent);
   color: var(--hf-ink);
@@ -262,8 +275,5 @@
     min-height: var(--hf-control-height);
   }
 
-  /* Board 08: on phones the destructive choice reads first, full width. */
-  .sales-entry-portal .sales-pos-close-actions > [data-testid='close-sale-discard'] {
-    order: -1;
-  }
+  /* Recheck N7: the stack keeps the DOM order, so the destructive choice is last, never first. */
 }

@@ -301,11 +301,11 @@ function careChanged(next: EditorialFactsEditingRow) {
 
     <EditorialCareReviewDrawer v-if="!readonly && card" v-model:open="careOpen" :title="card.row?.presentation || card.presentation"
       :row="card.row ?? blankRow(card)" :source-missing="!source.sourceRef.trim()" :next-id="nextId" :disabled="disabled" @update:row="careChanged" />
-    <ConfirmModal v-model:open="confirmClear" :title="`¿Borrar las respuestas de ${card?.title ?? 'la presentación'}?`" confirm-label="Borrar respuestas" confirm-color="error"
+    <ConfirmModal class="hf-dialog" v-model:open="confirmClear" :title="`¿Borrar las respuestas de ${card?.title ?? 'la presentación'}?`" confirm-label="Borrar respuestas" confirm-color="error"
       description="Se quitan las respuestas y la revisión de esta presentación. Los demás datos no cambian." :ui="{ content: 'hf-theme hf-ui' }" @confirm="cleared" />
-    <ConfirmModal v-model:open="removeOpen" :title="`¿Quitar ${removing?.presentation.trim() || 'la presentación'}?`" confirm-label="Quitar" confirm-color="error"
+    <ConfirmModal class="hf-dialog" v-model:open="removeOpen" :title="`¿Quitar ${removing?.presentation.trim() || 'la presentación'}?`" confirm-label="Quitar" confirm-color="error"
       description="Se quita lo guardado de esta presentación, que ya no existe." :ui="{ content: 'hf-theme hf-ui' }" @confirm="removed" />
-    <UModal v-model:open="renaming" title="Nombre en la ficha" description="Así se nombra esta presentación en el catálogo." :ui="{ content: 'hf-theme hf-ui' }">
+    <UModal class="hf-dialog" v-model:open="renaming" title="Nombre en la ficha" description="Así se nombra esta presentación en el catálogo." :ui="{ content: 'hf-theme hf-ui' }">
       <template #body>
         <input v-model="nameDraft" class="psection__input" type="text" maxlength="300" aria-label="Nombre en la ficha" data-testid="card-name" @keydown.enter.prevent="rename">
       </template>

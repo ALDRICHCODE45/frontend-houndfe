@@ -156,7 +156,7 @@ describe('ProductList — data', () => {
       const wrapper = mountList({ items: [{ ...product, ...reserved, minQuantity: 5 }] })
       const cell = wrapper.get('td [data-testid="reserved-stock"]')
       expect(cell.text().replace(/\s+/g, ' ')).toContain('Disponible 1')
-      expect(cell.text()).toContain('Apartado 2')
+      expect(cell.text()).toContain('2 apartados')
       // Status badge plus the low-stock badge: the purchasing manager keeps the alert.
       const lowStock = wrapper.get('td [aria-label^="Stock:"]')
       expect(lowStock.text()).toContain('1 unidad')
@@ -168,7 +168,7 @@ describe('ProductList — data', () => {
       const wrapper = mountList({
         items: [{ ...product, quantity: 20, stockOnHand: 22, reservedForBackorders: 2, availableToSell: 20, minQuantity: 5 }],
       })
-      expect(wrapper.get('td [data-testid="reserved-stock"]').text()).toContain('Apartado 2')
+      expect(wrapper.get('td [data-testid="reserved-stock"]').text()).toContain('2 apartados')
       expect(wrapper.findAll('.hf-status-badge')).toHaveLength(1)
       wrapper.unmount()
     })
@@ -178,9 +178,24 @@ describe('ProductList — data', () => {
         items: [{ ...product, quantity: 0, stockOnHand: 2, reservedForBackorders: 2, availableToSell: 0 }],
       })
       expect(wrapper.text()).toContain('Disponible 0')
-      expect(wrapper.text()).toContain('Apartado 2')
+      expect(wrapper.text()).toContain('2 apartados')
       expect(wrapper.text()).toContain('0 unidades')
       expect(wrapper.findAll('.hf-status-badge')).toHaveLength(2)
+      wrapper.unmount()
+    })
+
+    // reserved-stock T1 (handoff 70 §6): units held by deferred sales, with the breakdown.
+    it('shows «810 · 20 apartados» with the breakdown when deferred sales hold units', () => {
+      const wrapper = mountList({
+        items: [{
+          ...product, quantity: 790, availableToSell: 790, stockOnHand: 810, reservedForBackorders: 5,
+          reserved: { total: 20, backorders: 5, deferredSales: 15 }, minQuantity: 5,
+        }],
+      })
+      const cell = wrapper.get('td [data-testid="reserved-stock"]')
+      expect(cell.text().replace(/\s+/g, ' ')).toContain('810 · 20 apartados')
+      expect(cell.text()).toContain('Disponible 790')
+      expect(cell.text()).toContain('15 en ventas por entregar · 5 en pedidos por reposición')
       wrapper.unmount()
     })
 
@@ -197,7 +212,7 @@ describe('ProductList — data', () => {
       isMobile.value = true
       const wrapper = mountList({ items: [{ ...product, ...reserved }] })
       const row = wrapper.get('[data-testid="mobile-list-row"]')
-      expect(row.get('[data-testid="reserved-stock"]').text()).toContain('Apartado 2')
+      expect(row.get('[data-testid="reserved-stock"]').text()).toContain('2 apartados')
       isMobile.value = false
       wrapper.unmount()
     })

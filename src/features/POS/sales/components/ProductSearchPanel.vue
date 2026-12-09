@@ -8,14 +8,22 @@ import VariantPickerModal from './VariantPickerModal.vue'
 import ProductDetailModal from './ProductDetailModal.vue'
 import BarcodeAssignAction from './BarcodeAssignAction.vue'
 import { useProductSearch } from '../composables/useProductSearch'
-import { usePosCodeScan, type PosCodeMatch } from '../composables/usePosCodeScan'
+import { resolvePosCatalogCode, usePosCodeScan, type PosCodeMatch } from '../composables/usePosCodeScan'
+import { LOOKUP_FAILED_MESSAGE, lookupPosProduct } from '../utils/posProductLookup'
+import { fetchPosCatalog } from '../api/posCatalog'
+import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { saleApi } from '../api/sale.api'
 import type { PosCatalogItem } from '../interfaces/sale.types'
+import { bulkTargetOf, type BulkAddTarget } from './bulk/bulkTarget'
 
 // ── Emits ─────────────────────────────────────────────────────────────────────
 
 const emit = defineEmits<{
   'add-product': [productId: string, variantId: string | null, imageUrl: string | null]
+  /** bulk-selling T2 (handoff 73 §9.1): a bulk product asks how much (Peso / Monto / Presentación). */
+  'add-bulk-product': [target: BulkAddTarget]
+  /** bulk-selling T2: a scanned presentation code adds one package of that presentation. */
+  'add-presentation': [productId: string, variantId: string | null, presentationId: string]
 }>()
 
 /**
@@ -119,10 +127,67 @@ function handleItemSelect(item: PosCatalogItem) {
   if (item.hasVariants) {
     selectedItem.value = item
     variantModalOpen.value = true
-  } else {
-    emit('add-product', item.id, null, item.mainImage)
-    restoreSearchFocus()
+    return
   }
+  // bulk-selling T2: a bulk product never adds «1» (that would be 1 gram): it asks how much.
+  const bulk = bulkTargetOf(item)
+  if (bulk) emit('add-bulk-product', bulk)
+  else emit('add-product', item.id, null, item.mainImage)
+  restoreSearchFocus()
+}
+
+// bulk-selling (verify item 1, L1, handoff 73 §5.2): a scanned product whose search row says
+// `soldInBulk: false` adds at once. Otherwise the visible card, or the POS product (cached, see
+// posProductLookup), decides: bulk asks how much. A failed lookup never adds (1 g) and asks to retry.
+// Every scan outcome is handled in scan order, behind any lookup still pending.
+let scanQueue: Promise<void> = Promise.resolve()
+function inScanOrder(step: () => void | Promise<void>) {
+  scanQueue = scanQueue.then(step, step)
+}
+
+async function scannedProduct(productId: string, known?: PosCatalogItem): Promise<PosCatalogItem | null | 'failed'> {
+  if (known) return known
+  const card = items.value.find((i) => i.id === productId)
+  if (card) return card
+  const lookup = await lookupPosProduct(productId)
+  return lookup.ok ? lookup.item : 'failed'
+}
+
+async function emitScannedAdd(match: Extract<PosCodeMatch, { kind: 'add' }>) {
+  const { productId, variantId } = match
+  if (match.soldInBulk === false && !match.item) {
+    emit('add-product', productId, variantId, imageOf(productId, variantId))
+    keepSearchFocus()
+    return
+  }
+  const product = await scannedProduct(productId, match.item)
+  if (product === 'failed') {
+    setScanNotice(LOOKUP_FAILED_MESSAGE)
+    return
+  }
+  const bulk = product ? bulkTargetOf(product, variantId) : null
+  if (bulk) emit('add-bulk-product', bulk)
+  else emit('add-product', productId, variantId, product?.mainImage ? imageOfItem(product, variantId) : imageOf(productId, variantId))
+  keepSearchFocus()
+}
+
+function imageOfItem(product: PosCatalogItem, variantId: string | null): string | null {
+  const variant = variantId ? product.variants.find((v) => v.id === variantId) : undefined
+  return variant?.mainImage ?? product.mainImage ?? null
+}
+
+// Handoff 73 §5.1: without read:Product (no GET /search) the code goes through the POS catalog.
+// Read per scan; without an auth store (isolated mounts) the scan keeps GET /search.
+function canSearchProducts(): boolean {
+  try {
+    return useAuthStore().userCan('read', 'Product')
+  } catch {
+    return true
+  }
+}
+async function resolveThroughPosCatalog(code: string): Promise<PosCodeMatch> {
+  const response = await fetchPosCatalog({ q: code, limit: 10 })
+  return resolvePosCatalogCode(code, response?.items ?? [])
 }
 
 // ── Scanner Enter (pos-barcode-scan T1, S1–S4) ───────────────────────────────
@@ -171,10 +236,18 @@ async function openVariantPickerFor(productId: string) {
 }
 
 function handleScanMatch(match: PosCodeMatch, code: string) {
+  inScanOrder(() => applyScanMatch(match, code))
+}
+
+async function applyScanMatch(match: PosCodeMatch, code: string) {
   switch (match.kind) {
     case 'add':
       setScanNotice(null)
-      emit('add-product', match.productId, match.variantId, imageOf(match.productId, match.variantId))
+      await emitScannedAdd(match)
+      break
+    case 'add-presentation':
+      setScanNotice(null)
+      emit('add-presentation', match.productId, match.variantId, match.presentationId)
       keepSearchFocus()
       break
     case 'pick-variant':
@@ -189,7 +262,8 @@ function handleScanMatch(match: PosCodeMatch, code: string) {
       )
       break
     case 'not-found':
-      setScanNotice('No encontramos ese código', code)
+      // UX audit 2.1: one message of its own for codes (no red notice plus the generic «Ningún resultado»).
+      setScanNotice(null, code)
       break
     case 'error':
       setScanNotice('No se pudo buscar el código. Intenta de nuevo.')
@@ -203,11 +277,24 @@ function handleBarcodeAssigned(productId: string, variantId: string | null, imag
   const code = notFoundCode.value
   setScanNotice(null)
   if (code !== null && query.value.trim() === code) query.value = ''
-  emit('add-product', productId, variantId, imageUrl)
-  nextTick(() => searchEl()?.focus())
+  // bulk-selling: the product may be bulk, so it goes through the same check as a scan.
+  inScanOrder(async () => {
+    const product = await scannedProduct(productId)
+    if (product === 'failed') {
+      setScanNotice(LOOKUP_FAILED_MESSAGE)
+      return
+    }
+    const bulk = product ? bulkTargetOf(product, variantId) : null
+    if (bulk) emit('add-bulk-product', bulk)
+    else emit('add-product', productId, variantId, imageUrl)
+    nextTick(() => searchEl()?.focus())
+  })
 }
 
-const codeScan = usePosCodeScan(query, { onMatch: handleScanMatch })
+const codeScan = usePosCodeScan(query, {
+  onMatch: handleScanMatch,
+  resolve: () => (canSearchProducts() ? null : resolveThroughPosCatalog),
+})
 
 function handleSearchEnter(event: KeyboardEvent) {
   if (event.isComposing) return
@@ -218,7 +305,9 @@ function handleSearchEnter(event: KeyboardEvent) {
 function handleAddVariant(productId: string, variantId: string) {
   const variant = selectedItem.value?.variants.find((v) => v.id === variantId)
   const imageUrl = variant?.mainImage ?? selectedItem.value?.mainImage ?? null
-  emit('add-product', productId, variantId, imageUrl)
+  const bulk = selectedItem.value ? bulkTargetOf(selectedItem.value, variantId) : null
+  if (bulk) emit('add-bulk-product', bulk)
+  else emit('add-product', productId, variantId, imageUrl)
   variantModalOpen.value = false
   selectedItem.value = null
   restoreSearchFocus()
@@ -264,13 +353,24 @@ function handleAddVariant(productId: string, variantId: string) {
         >
           {{ scanNotice }}
         </p>
-        <!-- barcode-assignment T2: renders nothing without the assign permission. -->
-        <BarcodeAssignAction
+        <!-- UX audit 2.1: the unknown-code state. «Asignar a un producto» renders nothing without the
+             assign permission (barcode-assignment T2). -->
+        <div
           v-if="notFoundCode"
-          :code="notFoundCode"
-          :portal-class="portalClass"
-          @assigned="handleBarcodeAssigned"
-        />
+          class="flex flex-col gap-2 rounded-(--hf-radius-card) border border-(--hf-border) bg-(--hf-surface) p-3 sm:flex-row sm:items-center sm:justify-between"
+          data-testid="pos-code-not-found"
+        >
+          <p class="flex min-w-0 items-start gap-2 text-sm text-highlighted" role="status" aria-live="polite">
+            <UIcon name="i-lucide-scan-barcode" class="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
+            <span class="min-w-0 break-words">El código «{{ notFoundCode }}» no está en ningún producto.</span>
+          </p>
+          <BarcodeAssignAction
+            :code="notFoundCode"
+            :portal-class="portalClass"
+            class="shrink-0"
+            @assigned="handleBarcodeAssigned"
+          />
+        </div>
 
         <!-- T4e S3/S4: «Categoría» + frequent chips + «Con existencias» (md+);
              «Filtros» + swipeable chips + sheet (phones). -->
@@ -298,6 +398,7 @@ function handleAddVariant(productId: string, variantId: string) {
       :is-error="isError"
       :composition="isSaleWorkspace"
       :filters-active="filtersActive"
+      :code-not-found="!!notFoundCode"
       @pointerdown.capture="rememberSearchFocus"
       @retry="refetch()"
       @select="handleItemSelect"
@@ -320,6 +421,8 @@ function handleAddVariant(productId: string, variantId: string) {
       :product-id="selectedItem?.id || null"
       :product-name="selectedItem?.name || ''"
       :variants="selectedItem?.variants || []"
+      :display-unit="selectedItem?.soldInBulk ? (selectedItem.displayUnit ?? 'kg') : null"
+      :quantity-scale="selectedItem?.quantityScale ?? null"
       :portal-class="portalClass"
       @add-variant="handleAddVariant"
     />

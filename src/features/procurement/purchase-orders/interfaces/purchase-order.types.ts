@@ -1,7 +1,8 @@
 // Wire contract agreed with backend for O3b draft orders. Quantities and
 // amounts are canonical decimal strings owned by the server; never reformat.
 export type TaxBasis = 'INCLUDES_TAX' | 'EXCLUDES_TAX'
-export type PurchaseOrderStatus = 'DRAFT' | 'CONFIRMED' | 'CANCELLED'
+// Handoff 69 §2: CONFIRMED → PARTIALLY_RECEIVED → RECEIVED, or CLOSED (closed with shortfall).
+export type PurchaseOrderStatus = 'DRAFT' | 'CONFIRMED' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'CLOSED' | 'CANCELLED'
 interface InformedUnitCost {
   amount: string | null
   currency: string | null
@@ -14,6 +15,12 @@ export interface OrderLine {
   variantId: string | null
   orderedQuantity: string | null
   informedUnitCost: InformedUnitCost | null
+  // Handoff 69 §2, detail responses only (decimal strings like orderedQuantity); never sent back.
+  receivedQuantity?: string | null
+  pendingQuantity?: string | null
+  closedQuantity?: string | null
+  // L2.1: always on detail lines from the receiving backend; drives lot capture on receipts.
+  useLotsAndExpirations?: boolean
 }
 export interface OrderInput {
   supplierId: string | null
@@ -34,7 +41,7 @@ export interface PurchaseOrder extends OrderInput {
   createdAt: string
   updatedAt: string
   supplierDisplaySnapshot: { id: string; displayName: string; status: 'ACTIVE' | 'ARCHIVED' } | null
-  lineDisplaySnapshots: Array<{ lineId: string; productName: string | null; variantName: string | null; unit: string | null }>
+    lineDisplaySnapshots: Array<{ lineId: string; productName: string | null; variantName: string | null; unit: string | null }>
   lineSubtotals: Array<{ lineId: string; subtotal: { amount: string; currency: string; taxBasis: TaxBasis } | null }>
   locationSnapshot: { tenantId: string; tenantName: string; detail: string | null }
   validation: { issues: ValidationIssue[] }
@@ -47,12 +54,23 @@ export interface PurchaseOrder extends OrderInput {
   confirmedAt: string | null
   confirmedBy: { displayName: string } | null
   cancelledAt: string | null
+  // Handoff 69: when the order was closed with shortfall.
+  closedAt?: string | null
+  closedBy?: { displayName: string } | null
+  closeReason?: string | null
   cancelledBy: { displayName: string } | null
 }
 export interface ConfirmOrderInput {
   expectedVersion: number
   expectedSupplierVersion: number | null
   expectedReferenceToken: string | null
+}
+// Handoff 69 §2: POST /:id/close, from CONFIRMED or PARTIALLY_RECEIVED; what is pending is cancelled.
+// §9.1: without lineIds the whole order closes; with them only those lines (the order closes when nothing is left pending).
+export interface CloseOrderInput {
+  expectedVersion: number
+  reason: string
+  lineIds?: readonly string[]
 }
 export interface SaveDraftInput {
   expectedVersion: number

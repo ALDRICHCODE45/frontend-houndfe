@@ -141,7 +141,7 @@ describe('VariantPackagingModal — choose inherit (DELETE) or own (PUT)', () =>
     state.remove.mutateAsync.mockResolvedValue(undefined)
     mountModal()
     await flushPromises()
-    const productChoice = body().findAll('[role="radio"]').find((item) => item.attributes('value') === 'product')
+    const productChoice = body().findAll('[role="radio"]').find((item) => item.attributes('value') === 'product' || item.attributes('data-value') === 'product')
     await productChoice!.trigger('click')
     await body().find('[data-testid="variant-packaging-save"]').trigger('click')
     await flushPromises()
@@ -180,3 +180,31 @@ describe('VariantPackagingModal — choose inherit (DELETE) or own (PUT)', () =>
     expect(body().text()).not.toContain('not found')
   })
 })
+
+// Browser recheck N16 (system «Selección sin checkboxes», «Dialog footer sizing»): the choice is radio
+// cards with the 24px round mark, and the footer offers «Cancelar» before «Guardar».
+describe('VariantPackagingModal — radio cards and footer (recheck N16)', () => {
+  it('offers the two choices as radio cards with the round mark', async () => {
+    state.data.value = inheriting
+    mountModal()
+    await flushPromises()
+    const group = body().get('[data-testid="variant-packaging-choice"]')
+    expect(group.classes()).toContain('hf-radio-cards')
+    expect(group.findAll('.hf-sel-mark')).toHaveLength(2)
+  })
+
+  it('has «Cancelar» (outline) then «Guardar» in the footer; «Cancelar» closes without saving', async () => {
+    state.data.value = inheriting
+    const wrapper = mountModal()
+    await flushPromises()
+    const footer = body().get('[data-slot="footer"]')
+    const labels = footer.findAll('button').map((button) => button.text())
+    expect(labels).toEqual(['Cancelar', 'Guardar'])
+    await footer.findAll('button')[0]!.trigger('click')
+    await flushPromises()
+    const events = wrapper.emitted('update:open') ?? []
+    expect(events[events.length - 1]).toEqual([false])
+    expect(state.save.mutateAsync).not.toHaveBeenCalled()
+  })
+})
+

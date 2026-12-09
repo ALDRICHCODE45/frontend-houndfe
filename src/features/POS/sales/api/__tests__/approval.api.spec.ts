@@ -64,3 +64,33 @@ describe('loadApprovers', () => {
     })
   })
 })
+
+// reserved-stock T2 (handoff 70 §8.2): the approvers of selling reserved stock.
+describe('loadApprovers(RESERVED_STOCK)', () => {
+  it('asks for ?purpose=RESERVED_STOCK', async () => {
+    get.mockResolvedValueOnce({ data: [{ id: 'u-1', name: 'Ana López', hasPin: true, lockedUntil: null }] })
+    await expect(loadApprovers('RESERVED_STOCK')).resolves.toEqual({
+      source: 'approvers',
+      approvers: [{ id: 'u-1', name: 'Ana López', hasPin: true, lockedUntil: null }],
+    })
+    expect(get).toHaveBeenCalledWith('/pos-settings/approvers', { params: { purpose: 'RESERVED_STOCK' } })
+  })
+
+  it('never falls back to /users/assignable (that list does not know the permission)', async () => {
+    get.mockRejectedValueOnce(httpError(404))
+    await expect(loadApprovers('RESERVED_STOCK')).rejects.toBeTruthy()
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+})
+
+// customer-credit T1 (handoff 72 §5.2): who may authorize a credit sale over the limit / with overdue debt.
+describe('loadApprovers(CREDIT_LIMIT)', () => {
+  it('asks for ?purpose=CREDIT_LIMIT and never falls back', async () => {
+    get.mockResolvedValueOnce({ data: [{ id: 'u-1', name: 'Ana López', hasPin: true, lockedUntil: null }] })
+    await expect(loadApprovers('CREDIT_LIMIT')).resolves.toMatchObject({ source: 'approvers' })
+    expect(get).toHaveBeenCalledWith('/pos-settings/approvers', { params: { purpose: 'CREDIT_LIMIT' } })
+    get.mockRejectedValueOnce(httpError(404))
+    await expect(loadApprovers('CREDIT_LIMIT')).rejects.toBeTruthy()
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+})

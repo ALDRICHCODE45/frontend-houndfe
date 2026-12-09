@@ -21,6 +21,24 @@ export const SALE_TAB_NUMBERS_STORAGE_KEY = 'hf-pos-sale-tab-numbers'
 
 type NumberedDraft = Pick<Sale, 'id' | 'createdAt'>
 
+/**
+ * UX audit 2.4: the open-sales tabs keep creation order, so a new sale never lands in the middle and
+ * then jumps when the list is re-read (the server answers in no fixed order). A missing or unreadable
+ * `createdAt` (a sale just created) counts as the newest, so the comparator stays consistent; two of
+ * them keep the incoming order (stable sort).
+ */
+function creationTime(sale: Pick<Sale, 'createdAt'>): number {
+  const time = Date.parse(sale.createdAt)
+  return Number.isFinite(time) ? time : Number.POSITIVE_INFINITY
+}
+
+export function compareSaleCreation(a: Pick<Sale, 'createdAt'>, b: Pick<Sale, 'createdAt'>): number {
+  const ta = creationTime(a)
+  const tb = creationTime(b)
+  if (ta === tb) return 0
+  return ta < tb ? -1 : 1
+}
+
 function byCreation(a: NumberedDraft, b: NumberedDraft): number {
   const ta = Date.parse(a.createdAt)
   const tb = Date.parse(b.createdAt)

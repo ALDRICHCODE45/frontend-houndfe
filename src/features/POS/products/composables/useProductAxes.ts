@@ -33,6 +33,14 @@ interface UseProductAxesOptions {
 
 const KEEP_TEXT = 'Las ventas, cotizaciones y demás registros ya guardados conservan su texto.'
 const GENERIC_ERROR = 'No pudimos completar la operación. Reintenta en unos segundos.'
+/** UX audit 5.7 / X.1: the axis confirmations use the 44px dialog footer. */
+const DIALOG_CLASS = 'hf-dialog'
+
+/** UX audit 5.7: the reorder confirmation shows a real variant, «Chico / Azul» → «Azul / Chico». */
+export interface AxisReorderExample {
+  from: string
+  to: string
+}
 
 function serverMessage(error: unknown): string | null {
   const message = (error as { response?: { data?: { message?: unknown } } } | null)?.response?.data?.message
@@ -94,6 +102,7 @@ export function useProductAxes(options: UseProductAxesOptions) {
       description: `El eje «${axis.name}» pasa a llamarse «${name}» en todas las variantes. Sus nombres no cambian porque solo llevan los valores. ${KEEP_TEXT}`,
       confirmLabel: 'Cambiar nombre',
       cancelLabel: 'Cancelar',
+      dialogClass: DIALOG_CLASS,
     })
     if (!ok) return false
     return run(
@@ -103,12 +112,14 @@ export function useProductAxes(options: UseProductAxesOptions) {
     )
   }
 
-  async function reorderAxes(axisIds: string[]): Promise<boolean> {
+  async function reorderAxes(axisIds: string[], example?: AxisReorderExample | null): Promise<boolean> {
+    const sample = example && example.from !== example.to ? `«${example.from}» pasa a «${example.to}»` : null
     const ok = await confirm({
       title: '¿Cambiar el orden de los ejes?',
-      description: `Los nombres de todas las variantes se vuelven a armar con el nuevo orden (ej. «Chico / Azul» pasa a «Azul / Chico»). ${KEEP_TEXT}`,
+      description: `Los nombres de todas las variantes se vuelven a armar con el nuevo orden${sample ? ` (por ejemplo, ${sample})` : ''}. ${KEEP_TEXT}`,
       confirmLabel: 'Cambiar orden',
       cancelLabel: 'Cancelar',
+      dialogClass: DIALOG_CLASS,
     })
     if (!ok) return false
     return run(
@@ -128,6 +139,7 @@ export function useProductAxes(options: UseProductAxesOptions) {
       confirmLabel: 'Quitar eje',
       cancelLabel: 'Cancelar',
       tone: 'danger',
+      dialogClass: DIALOG_CLASS,
     })
     if (!ok) return false
     return run(

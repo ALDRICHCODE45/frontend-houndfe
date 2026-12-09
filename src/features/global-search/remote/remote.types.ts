@@ -36,6 +36,33 @@ export interface RemoteProductMeta {
   isService: boolean
   /** Parent row of a product with variants: open the variant picker. */
   hasVariants: boolean
+  // Handoff 73 §5.2 (bulk read gaps). Absent on an older backend.
+  /** `PRODUCT` (also a parent with variants), `VARIANT`, or `PRESENTATION` (a pack of a bulk product). */
+  kind: 'PRODUCT' | 'VARIANT' | 'PRESENTATION'
+  /** The product (the parent of a presentation) is sold by kg / l. */
+  soldInBulk: boolean
+  /** 1000 for a bulk product (`stock` is in g / ml), 1 otherwise. */
+  quantityScale: number
+  /** `kg` / `l` for a bulk product; null otherwise. */
+  displayUnit: 'kg' | 'l' | null
+  /** Text of `stock` («5.000» / «7»); null when `stock` is null. A presentation carries its parent's. */
+  stockDisplay: string | null
+  /** Set on a PRESENTATION row; null otherwise. */
+  presentationId: string | null
+  /** Set on a PRESENTATION row (its `priceCents` = the price per pack); null otherwise. */
+  presentation: RemoteSearchPresentation | null
+}
+
+/** Handoff 73 §5.2: the pack a PRESENTATION search row stands for. */
+export interface RemoteSearchPresentation {
+  id: string
+  name: string
+  /** In base units (g / ml). */
+  baseQuantity: number
+  baseQuantityDisplay: string
+  displayUnit: 'kg' | 'l' | null
+  priceCents: number
+  priceSource: string
 }
 
 export interface RemoteCustomerMeta {

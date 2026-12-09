@@ -10,7 +10,8 @@ import { useSaleComments } from '../composables/useSaleComments'
 import { useUpdatePaymentReference } from '../composables/useUpdatePaymentReference'
 import { saleApi, SalePdfError, type SalePdfFormat } from '../api/sale.api'
 import { formatCentsMXN } from '../utils/currency.utils'
-import { formatSaleDate } from '../utils/saleDate.utils'
+import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
+import { saleApprovalEvents } from '../utils/zeroPrice.utils'
 import { getDeliveryStatusBadge, getPaymentStatusBadge, saleBadgeTone } from '../utils/saleStatus.utils'
 import { SALE_PAYMENT_STATUS, SALE_STATUS } from '../constants/sale.constants'
 import SaleDetailItemsList from '../components/SaleDetailItemsList.vue'
@@ -31,6 +32,8 @@ import {
 } from '../utils/saleCancellation.utils'
 import SaleDetailRefundsCard from '../components/SaleDetailRefundsCard.vue'
 import SaleDetailHoldCard from '../components/SaleDetailHoldCard.vue'
+import SaleDetailStockSection from '../components/SaleDetailStockSection.vue'
+import SaleDetailPickupCard, { isBotPickupAwaitingHandover } from '../components/SaleDetailPickupCard.vue'
 import SaleHoldDeadlineDialog from '../components/SaleHoldDeadlineDialog.vue'
 import {
   canExpireSaleHold,
@@ -67,6 +70,8 @@ const authStore = useAuthStore()
 const saleId = computed(() => String(route.params.id ?? ''))
 const canReadSales = computed(() => authStore.userCan('read', 'Sale'))
 const { sale, isLoading, isError, isNotFound, refetch } = useSaleDetail(saleId)
+// UX audit 4.3: the line authorizations (gift, sold without price) also go to the history.
+const approvalEvents = computed(() => (sale.value ? saleApprovalEvents(sale.value.items, sale.value.confirmedAt) : []))
 // Below md the one primary action moves to the sticky bottom bar.
 const mobile = useBreakpoints(breakpointsTailwind).smaller('md')
 const { addComment, updateComment, deleteComment, isPending: commentsPending, lastError } = useSaleComments(saleId)
@@ -128,6 +133,16 @@ const canRegisterPayment = computed(
     && sale.value?.paymentStatus !== SALE_PAYMENT_STATUS.PAID
     && sale.value?.status === SALE_STATUS.CONFIRMED,
 )
+// One primary per surface: while a shortage blocks the sale and «Volver a apartar» is offered (same
+// rule as SaleDetailStockCard), that action leads and «Registrar pago» drops to secondary.
+const reReserveLeads = computed(
+  () => sale.value?.hasStockShortage === true && canUpdateSale.value && sale.value?.status === SALE_STATUS.CONFIRMED,
+)
+const registerPaymentButton = computed(() =>
+  reReserveLeads.value
+    ? { color: 'neutral' as const, variant: 'outline' as const, class: 'sales-detail-primary-action' }
+    : { class: 'hf-primary-control sales-detail-primary-action' },
+)
 
 // BE handoff 24 §1–§2: the live pay-in-store hold and its «Cambiar plazo» (`update:Sale`). Any
 // payment or a cancellation ends it, and the refetched sale hides it.
@@ -142,6 +157,14 @@ const showHoldCard = computed(
   () => (sale.value ? saleHoldLine(sale.value) !== null : false) || canExpireHold.value,
 )
 const canEditHold = computed(() => liveHold.value !== null && canUpdateSale.value)
+
+// reserved-stock T1/T2 (handoff 70 §3, §8.3, §8.5): «Descuenta al entregar», «Falta stock» and
+// «Volver a apartar» (`update:Sale`). The section mounts only when it has something to say.
+const showStockCard = computed(
+  () => !!sale.value && (sale.value.stockMode === 'AT_DELIVERY' || sale.value.hasStockShortage === true),
+)
+// Handoff 70 §8.6: a bot «recoger en tienda» order is handed over at the counter like a POS one.
+const showPickupCard = computed(() => !!sale.value && isBotPickupAwaitingHandover(sale.value))
 const holdDialogOpen = ref(false)
 
 const { expireHold, resetAttempt: resetExpireAttempt, isPending: expirePending } = useSaleHoldExpire(saleId)
@@ -443,6 +466,7 @@ watch(
                 variant="ghost"
                 color="neutral"
                 size="sm"
+                class="min-h-11 min-w-11 justify-center"
                 aria-label="Volver"
                 @click="goBack"
               />
@@ -481,9 +505,18 @@ watch(
                     aria-prefix="Pago:"
                     data-testid="badge"
                   />
+                  <!-- Live audit M3 (handoff 70 §8.3): «Falta stock» in the header too. -->
+                  <StatusBadge
+                    v-if="sale.hasStockShortage && !isCanceled"
+                    label="Falta stock"
+                    tone="warning"
+                    icon="i-lucide-package-x"
+                    aria-prefix="Inventario:"
+                    data-testid="badge-stock-shortage"
+                  />
                 </div>
                 <p class="sale-detail-meta" data-testid="header-date">
-                  {{ formatSaleDate(sale.confirmedAt) }}
+                  {{ formatShortDateTime(sale.confirmedAt) }}
                 </p>
               </div>
             </div>
@@ -500,7 +533,7 @@ watch(
                 icon="i-lucide-credit-card"
                 size="sm"
                 data-testid="register-payment-header"
-                class="hf-primary-control sales-detail-primary-action"
+                v-bind="registerPaymentButton"
                 :disabled="isSubmitting"
                 @click="debtModalOpen = true"
               >
@@ -602,7 +635,7 @@ watch(
       v-else-if="!sale"
       data-testid="sale-detail-skeleton"
       aria-busy="true"
-      class="mx-auto w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6 sm:pt-16"
+      class="mx-auto w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6"
     >
       <div class="grid gap-6 lg:grid-cols-[1fr_360px]">
         <div class="contents lg:block lg:space-y-6">
@@ -635,7 +668,7 @@ watch(
     </div>
 
     <!-- Flat two-column body — replaces the previous UTabs workbench. -->
-    <div v-else class="mx-auto w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6 sm:pt-16">
+    <div v-else class="mx-auto w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6">
       <div
         class="grid gap-6 lg:grid-cols-[1fr_360px]"
         data-testid="sale-detail-layout-body"
@@ -670,7 +703,7 @@ watch(
                   color="neutral"
                   variant="outline"
                   icon="i-lucide-arrow-down"
-                  class="min-h-11 sm:min-h-0"
+                  class="min-h-11"
                   data-testid="sale-cancel-go-to-cancel-label"
                   @click="goToCancelLabel"
                 >
@@ -711,6 +744,7 @@ watch(
           <div :class="sectionOrder.history" class="lg:order-none" data-testid="sale-detail-section-history">
             <SaleDetailHistoryCard
               :timeline="sale.timeline"
+              :approvals="approvalEvents"
               :current-user-id="authStore.user?.id ?? null"
               :comments-pending="commentsPending"
               :on-update-comment="updateComment"
@@ -749,6 +783,22 @@ watch(
               @expire="openExpireModal"
             />
           </div>
+          <div v-if="showPickupCard" class="order-first lg:order-none" data-testid="sale-detail-section-pickup">
+            <SaleDetailPickupCard
+              :sale="sale"
+              :can-handover="canUpdateSale"
+              portal-class="hf-theme hf-ui hf-form-overlay sales-detail-portal"
+            />
+          </div>
+          <!-- A shortage blocks the delivery, so on mobile it leads the page too. -->
+          <div
+            v-if="showStockCard"
+            :class="sale.hasStockShortage ? 'order-first lg:order-none' : sectionOrder.totals"
+            class="lg:order-none"
+            data-testid="sale-detail-section-stock"
+          >
+            <SaleDetailStockSection :sale="sale" :can-re-reserve="canUpdateSale" />
+          </div>
           <div :class="sectionOrder.totals" class="lg:order-none" data-testid="sale-detail-section-totals">
             <SaleDetailTotalsCard
               :subtotal-cents="sale.subtotalCents"
@@ -757,6 +807,7 @@ watch(
               :paid-cents="sale.paidCents"
               :debt-cents="sale.debtCents"
               :change-due-cents="sale.changeDueCents"
+              :due-date="sale.dueDate"
             />
           </div>
           <div :class="sectionOrder.payments" class="lg:order-none" data-testid="sale-detail-section-payments">
@@ -800,7 +851,7 @@ watch(
         @update:open="cancelModalOpen = $event"
         @confirm="handleConfirmCancellation"
       />
-      <ConfirmModal
+      <ConfirmModal class="hf-dialog"
         :open="expireModalOpen"
         title="¿Vencer el apartado ahora?"
         :description="expireDescription"
@@ -831,7 +882,7 @@ watch(
           block
           icon="i-lucide-credit-card"
           data-testid="register-payment-mobile"
-          class="hf-primary-control sales-detail-primary-action"
+          v-bind="registerPaymentButton"
           :disabled="isSubmitting"
           @click="debtModalOpen = true"
         >

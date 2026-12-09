@@ -735,6 +735,8 @@ describe('CustomersView — column layout (premium tables T9)', () => {
       'Compras',
       'Ticket promedio',
       'De confianza',
+      // customer-credit T1 (handoff 72 §11): with read:Sale the credit block comes too.
+      'Crédito disponible',
       'Acciones',
     ])
   })

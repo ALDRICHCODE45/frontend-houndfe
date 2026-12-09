@@ -20,13 +20,17 @@
  * winning rule («Apoyo · Por pieza») with its cap and «Por qué» breakdown, or says «Sin apoyo»; a
  * preset adjustment reads «Ajuste del cobro · Envío gratis». Without `support` it renders as before.
  * No upsell here: the sale is already made.
+ *
+ * Live audit M4: with a stock shortage (`hasStockShortage`) the stock card leads with «Volver a
+ * apartar», so «Entregar pedido» drops to outline and says why. It stays usable: the backend answers
+ * 409 SALE_STOCK_SHORTAGE and the handover dialog explains it. Live audit L7: the handover dialog
+ * names the sale by its full folio, as the rest of the sale detail does.
  */
 import { computed, ref } from 'vue'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { formatAddress, type AddressFormatInput } from '@/core/shared/utils/formatAddress'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
-import { extractFolioNumber } from '@/features/POS/sales/utils/saleFolio.utils'
 import ShippingSupportWhy from '@/features/shipping/pos-order/components/ShippingSupportWhy.vue'
 import { usePosOrderPermissions } from '@/features/shipping/pos-order/composables/usePosOrderPermissions'
 import { chargePresetLabel, supportRuleLabel } from '@/features/shipping/pos-order/utils/shippingSupport'
@@ -63,6 +67,10 @@ interface OrderBlockSale {
   shippingChargeCents?: number | null
   folio?: string | null
   customer?: { id?: string; name: string } | null
+  /** Handoff 70: some line is short of stock; the handover would answer 409 SALE_STOCK_SHORTAGE. */
+  hasStockShortage?: boolean
+  /** Handoff 70 §8.4: the lines name the product of a SALE_STOCK_SHORTAGE in the handover. */
+  items?: Array<{ productName: string; variantName?: string | null; stockShortageQuantity?: number }>
   shippingAddress?: AddressFormatInput | null
   /** Filled from tracking (handoff 38 §3.1); passed through by the sale detail decoder. */
   estimatedDeliveryAt?: string | null
@@ -202,6 +210,17 @@ const actions = computed(() => {
   return failedPanel.value ? list.filter((action) => !PANEL_ACTIONS.has(action.key)) : list
 })
 const backendActions = computed(() => order.value?.actions ?? [])
+const stockShortage = computed(() => props.sale.hasStockShortage === true)
+const shortageBlocksHandover = computed(() => stockShortage.value && actions.value.some((a) => a.key === 'handover'))
+/** The first action leads, unless it is a handover blocked by a stock shortage (M4). */
+function isPrimary(key: string, index: number): boolean {
+  return index === 0 && !(key === 'handover' && stockShortage.value)
+}
+function actionClass(key: string, index: number): string {
+  if (isPrimary(key, index)) return 'hf-primary-control'
+  // The demoted handover keeps its 44 px so the bar does not jump when the shortage clears.
+  return key === 'handover' && stockShortage.value ? 'min-h-11' : 'min-h-11 sm:min-h-0'
+}
 const handoverOpen = ref(false)
 const purchaseOpen = ref(false)
 const reprintOpen = ref(false)
@@ -219,7 +238,7 @@ function revealCancelLabel(): boolean {
 defineExpose({ revealCancelLabel })
 
 const handoverTitle = computed(() => {
-  const folio = props.sale.folio ? `Venta ${extractFolioNumber(props.sale.folio)}` : 'Venta'
+  const folio = props.sale.folio ? `Venta ${props.sale.folio}` : 'Venta'
   return props.sale.customer?.name ? `${folio} · ${props.sale.customer.name}` : folio
 })
 
@@ -360,15 +379,23 @@ function runAction(key: string) {
     />
 
     <div v-if="actions.length > 0" class="sale-order-block__actions">
+      <p
+        v-if="shortageBlocksHandover"
+        id="order-handover-shortage"
+        class="sale-order-block__shortage"
+        data-testid="order-handover-shortage"
+      >
+        Falta stock: vuelve a apartarlo antes de entregar.
+      </p>
       <UButton
         v-for="(action, index) in actions"
         :key="action.key"
         :icon="action.icon"
-        :color="index === 0 ? 'primary' : 'neutral'"
-        :variant="index === 0 ? 'solid' : 'outline'"
+        :color="isPrimary(action.key, index) ? 'primary' : 'neutral'"
+        :variant="isPrimary(action.key, index) ? 'solid' : 'outline'"
         size="sm"
-        :class="index === 0 ? 'hf-primary-control' : undefined"
-        class="min-h-11 sm:min-h-0"
+        :class="actionClass(action.key, index)"
+        :aria-describedby="action.key === 'handover' && shortageBlocksHandover ? 'order-handover-shortage' : undefined"
         :data-testid="`order-action-${action.key}`"
         @click="runAction(action.key)"
       >
@@ -382,6 +409,7 @@ function runAction(key: string) {
       :sale-id="sale.id"
       :open-debt-cents="Math.max(0, sale.debtCents)"
       :title="handoverTitle"
+      :items="sale.items"
       :portal-class="portalClass"
     />
     <LabelPurchaseDialog
@@ -446,6 +474,7 @@ function runAction(key: string) {
 .sale-order-block__support { margin-top: -4px; }
 .sale-order-block__charge--total dt, .sale-order-block__charge--total dd { color: var(--hf-heading); font-weight: 600; }
 .sale-order-block__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--hf-border); }
+.sale-order-block__shortage { flex: 1 1 100%; font-size: 13px; font-weight: 600; color: var(--hf-warning); }
 @media (max-width: 639px) {
   .sale-order-block__row { grid-template-columns: 1fr; }
   .sale-order-block__actions > * { flex: 1 1 100%; justify-content: center; }

@@ -56,9 +56,14 @@ const props = withDefaults(
   whatsappNumber?: string | null
   /** The public branch card; without it no branch block is rendered. */
   branchDetail?: PublicCatalogBranchDetailDto | null
+  /** UX audit 6.2: the variant named in the URL (`?v=`); unknown ids fall back to the default. */
+  initialVariantId?: string | null
 }>(),
-  { pageUrl: '', whatsappNumber: null, branchDetail: null },
+  { pageUrl: '', whatsappNumber: null, branchDetail: null, initialVariantId: null },
 )
+
+/** UX audit 6.2: the chosen variant, so the page can keep it in the URL. */
+const emit = defineEmits<{ 'update:variant': [variantId: string | null] }>()
 
 function savingLabel(saving: { percent: number; versus: string } | null): string | null {
   return saving ? `Ahorras ${saving.percent} % vs ${saving.versus}` : null
@@ -132,6 +137,11 @@ const selectedId = shallowRef<string | null>(null)
 watch(
   () => props.detail.id,
   () => {
+    const fromUrl = props.initialVariantId
+    if (fromUrl && options.value.some((option) => option.id === fromUrl)) {
+      selectedId.value = fromUrl
+      return
+    }
     selectedId.value = defaultPresentationId(
       options.value.map((option) => ({
         id: option.id,
@@ -144,6 +154,9 @@ watch(
 const selected = computed(
   () => variants.value.find((entry) => entry.variant.id === selectedId.value) ?? null,
 )
+watch(selectedId, (id, previous) => {
+  if (previous !== undefined) emit('update:variant', id)
+})
 
 /**
  * With axes (handoff 68) the same selection is picked one value per axis; without them, or with
@@ -310,6 +323,20 @@ const showEmptyNote = computed(
     />
 
     <div class="catalog-pdp-buy">
+      <!-- UX audit 6.3: the selector comes first, before the price, stock and actions that depend on it. -->
+      <CatalogDetailAxisSelector
+        v-if="axisModel"
+        ref="presentations"
+        :axes="axisChoices"
+        :selection="axisSelection"
+        @select="selectAxisValue"
+      />
+      <CatalogDetailPresentations
+        v-else-if="options.length > 0"
+        ref="presentations"
+        v-model="selectedId"
+        :options="options"
+      />
       <div class="catalog-pdp-buytop">
         <div class="catalog-pdp-pricebox" aria-live="polite" aria-atomic="true">
           <p v-if="price" data-testid="catalog-detail-price" class="catalog-pdp-price">
@@ -351,19 +378,7 @@ const showEmptyNote = computed(
         </p>
       </div>
 
-      <CatalogDetailAxisSelector
-        v-if="axisModel"
-        ref="presentations"
-        :axes="axisChoices"
-        :selection="axisSelection"
-        @select="selectAxisValue"
-      />
-      <CatalogDetailPresentations
-        v-else-if="options.length > 0"
-        ref="presentations"
-        v-model="selectedId"
-        :options="options"
-      />
+
 
       <CatalogBranchBlock v-if="branchDetail" :branch="branchDetail" />
 

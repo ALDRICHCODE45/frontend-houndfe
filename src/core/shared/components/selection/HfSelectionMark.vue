@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * HfSelectionMark — the painted 24px round mark shared by the selection
- * primitives (internal, not exported): an empty ring at rest, a filled
+ * primitives (not in the index; imported by path only where a feature control owns
+ * the role, e.g. the manager approval «Quién autoriza» radios): an empty ring at rest, a filled
  * `--hf-active` disc with a check when checked, a dash when mixed. Decorative:
  * the owning control carries the role and the state.
  */

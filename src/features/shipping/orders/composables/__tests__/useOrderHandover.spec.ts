@@ -159,3 +159,49 @@ describe('useOrderHandover', () => {
     expect((result as { message: string }).message).not.toContain('PAYMENT_EXCEEDS_DEBT')
   })
 })
+
+// reserved-stock T1/T2 (handoff 70 §4, §8.4, §9): the delivery converts reserved stock; a sale with a
+// shortage is refused until it is re-reserved.
+describe('useOrderHandover — reserved stock', () => {
+  it('reloads every stock reading after a handover', async () => {
+    api.handover.mockResolvedValue(delivered)
+    const { composable, invalidateQueries } = mountComposable()
+    await composable.handover({})
+    const keys = invalidated(invalidateQueries)
+    expect(keys).toContain('products|tenant-1')
+    expect(keys).toContain('inventory-stock')
+  })
+
+  it('explains 409 SALE_STOCK_SHORTAGE inline, drops the key and reloads the sale', async () => {
+    api.handover.mockRejectedValueOnce(httpError(409, {
+      statusCode: 409, error: 'SALE_STOCK_SHORTAGE', code: 'SALE_STOCK_SHORTAGE', message: 'SALE_STOCK_SHORTAGE',
+      details: [{ productId: 'p1', variantId: null, missing: 2, available: 0 }],
+    })).mockResolvedValueOnce(delivered)
+    const { composable, invalidateQueries } = mountComposable()
+    const result = await composable.handover({})
+    expect(result).toEqual({
+      ok: false,
+      code: 'SALE_STOCK_SHORTAGE',
+      message: 'No se puede entregar: faltan 2 unidades de un producto (disponibles: 0). Cuando haya stock, usa «Volver a apartar» en la venta.',
+    })
+    expect(invalidated(invalidateQueries)).toContain('sales|tenant-1|detail|sale-1')
+    await composable.handover({})
+    expect(keysSent()).toEqual(['key-1', 'key-2'])
+  })
+
+  it('names the product when the caller knows the lines', async () => {
+    api.handover.mockRejectedValueOnce(httpError(409, {
+      code: 'SALE_STOCK_SHORTAGE', details: [{ productId: 'p1', variantId: null, missing: 2, available: 0 }],
+    }))
+    const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+    let result: ReturnType<typeof useOrderHandover> | undefined
+    mount(defineComponent({
+      setup() {
+        result = useOrderHandover(() => 'sale-1', () => [{ productName: 'Croquetas 20 kg', variantName: null, stockShortageQuantity: 2 }])
+        return () => h('div')
+      },
+    }), { global: { plugins: [[VueQueryPlugin, { queryClient }]] } })
+    const outcome = await result!.handover({})
+    expect(outcome.ok ? '' : outcome.message).toContain('faltan 2 de Croquetas 20 kg (disponibles: 0)')
+  })
+})

@@ -57,7 +57,7 @@ function confirm() {
 </script>
 
 <template>
-  <UModal
+  <UModal class="hf-dialog"
     :open="open"
     title="Cancelar venta"
     :dismissible="!loading"
@@ -125,7 +125,7 @@ function confirm() {
           color="neutral"
           variant="outline"
           :disabled="loading"
-          class="min-h-11 w-full justify-center sm:min-h-0 sm:w-auto"
+          class="min-h-11 w-full justify-center sm:w-auto"
           @click="emit('update:open', false)"
         />
         <UButton
@@ -134,7 +134,7 @@ function confirm() {
           color="error"
           :loading="loading"
           :disabled="reason === null"
-          class="min-h-11 w-full justify-center sm:min-h-0 sm:w-auto"
+          class="min-h-11 w-full justify-center sm:w-auto"
           @click="confirm"
         />
       </div>

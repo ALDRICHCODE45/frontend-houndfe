@@ -1,0 +1,204 @@
+/* Branch transfers (design/branch-transfers/01 and 04). Tokens only: design/system.md. The checklist pieces (rc-*) come
+   from the receiving checklist (src/features/procurement/receipts/styles/receipt-checklist.css). */
+
+/* ── Page: tabs, stuck filter, warning strip ── */
+.tr-page { display: grid; gap: 16px; min-width: 0; }
+.tr-page-header { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.tr-page-header > .hf-page-header { flex: 1; min-width: 16rem; }
+.tr-page-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tr-tabs { margin-bottom: -8px; }
+.tr-stale-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 1px solid var(--hf-muted); border-radius: 9999px; background: var(--hf-surface); color: var(--hf-ink); font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.tr-stale-chip[aria-pressed='true'] { border-color: var(--hf-active); background: var(--hf-active-soft); color: var(--hf-active); font-weight: 600; }
+.tr-stale-chip:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; }
+.tr-stale-chip svg, .tr-stale-chip [class*='i-lucide'] { width: 16px; height: 16px; flex: none; }
+@media (max-width: 767px) { .tr-stale-chip { min-height: 44px; } }
+.tr-stale-strip { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border-radius: var(--hf-radius-control); background: var(--hf-warning-soft); color: var(--hf-ink); font-size: 13px; }
+.tr-stale-strip strong { color: var(--hf-warning); font-weight: 600; }
+.tr-stale-strip svg, .tr-stale-strip [class*='i-lucide'] { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--hf-warning); }
+.tr-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; color: var(--hf-muted); font-size: 13px; }
+.tr-pager-actions { display: flex; gap: 8px; }
+
+/* List cells */
+.tr-folio { display: grid; gap: 2px; min-width: 0; }
+/* Integration smoke L5: «T1 · 2 productos» on the first line, the route «Sucursal Norte → Sucursal Centro» under it. */
+.tr-folio-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.tr-folio-line > .tr-row-link { flex: none; width: auto; }
+.tr-folio-line > .hf-row-secondary { flex: none; }
+.tr-next { display: inline-flex; align-items: center; gap: 4px; color: var(--hf-muted); font-size: 13px; }
+.tr-next.is-warning { color: var(--hf-warning); font-weight: 600; }
+.tr-next svg, .tr-next [class*='i-lucide'] { width: 14px; height: 14px; flex: none; }
+.tr-row-link { padding: 0; border: 0; background: none; text-align: left; font-size: 14px; cursor: pointer; }
+.tr-row-link:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; border-radius: 4px; }
+.tr-card { position: relative; display: flex; align-items: flex-start; gap: 12px; min-width: 0; padding: 12px 16px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); }
+.tr-card.is-stale { background: var(--hf-warning-soft); }
+.tr-card-text { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.tr-card-figure { color: var(--hf-heading); font-weight: 600; text-align: right; }
+.tr-card-figure small { display: block; color: var(--hf-muted); font-size: 12px; font-weight: 400; }
+
+/* ── Panel (slideover): header, step strip, body, sticky footer ── */
+.tr-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; color: var(--hf-ink); }
+.tr-panel-body { display: grid; flex: 1; align-content: start; gap: 16px; min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; padding: 20px 24px 24px; }
+.tr-panel.is-mobile .tr-panel-body { gap: 12px; padding: 12px 16px 16px; }
+.tr-route { display: inline-flex; align-items: center; gap: 4px; color: var(--hf-ink); font-weight: 500; }
+.tr-route svg, .tr-route [class*='i-lucide'] { flex: none; width: 14px; height: 14px; }
+.tr-title-note { color: var(--hf-muted); font-size: 14px; font-weight: 400; }
+.tr-header-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px; }
+.tr-panel.is-mobile .tr-header-grid { grid-template-columns: minmax(0, 1fr); }
+.tr-policy { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--hf-muted); font-size: 13px; }
+.tr-policy b { color: var(--hf-ink); font-weight: 600; }
+.tr-policy svg, .tr-policy [class*='i-lucide'] { width: 14px; height: 14px; }
+.tr-notice { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; color: var(--hf-muted); }
+.tr-notice.is-warning { color: var(--hf-warning); font-weight: 600; }
+.tr-notice.is-danger { color: var(--hf-danger); font-weight: 600; }
+.tr-notice svg, .tr-notice [class*='i-lucide'] { width: 14px; height: 14px; flex: none; margin-top: 1px; }
+
+/* Rows: receive (Producto · Enviado · Llega ahora · Resultado · Se guarda en · ▾), draft and the read-only result. */
+.tr-row { display: grid; align-items: center; border-bottom: 1px solid var(--hf-border); }
+.tr-row.is-receive { grid-template-columns: minmax(0, 1fr) 84px 156px 148px 240px 56px; }
+.tr-row.is-draft { grid-template-columns: minmax(0, 1fr) 156px 176px 56px; }
+.tr-row.is-result { grid-template-columns: minmax(0, 1fr) 84px 84px 176px 248px; }
+.tr-row.is-flagged, .tr-line .tr-row.is-flagged:hover { background: var(--hf-warning-soft); }
+.tr-line .tr-row:hover { background: color-mix(in srgb, var(--hf-surface-muted) 45%, var(--hf-surface)); }
+.tr-head { min-height: 40px; background: color-mix(in srgb, var(--hf-ink) 4%, var(--hf-surface)); color: var(--hf-muted); font-size: 13px; font-weight: 600; }
+.tr-head > span { padding: 0 12px; }
+.tr-dest { display: grid; gap: 2px; min-width: 0; font-size: 13px; line-height: 1.35; }
+.tr-dest b { overflow: hidden; color: var(--hf-heading); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+/* Integration smoke M3/L2: «No llegó» and «Mismo producto» say where nothing new went; quiet, never a product name. */
+.tr-dest.is-muted b { color: var(--hf-muted); font-weight: 500; }
+/* Integration smoke L1/M2: a result badge keeps its own width (the cell's grid would stretch it) and wraps inside the
+ * column instead of running into «Se guardó en». */
+.tr-row .rc-cell > .hf-status-badge { justify-self: start; }
+.tr-why { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--hf-muted); font-size: 12px; }
+.tr-why.is-warning { color: var(--hf-warning); font-weight: 600; }
+.tr-why svg, .tr-why [class*='i-lucide'] { width: 14px; height: 14px; flex: none; }
+.tr-detail { display: grid; gap: 12px; padding: 16px 16px 16px 44px; border-left: 3px solid var(--hf-border); }
+.tr-detail.is-attention { border-left-color: var(--hf-warning); }
+.tr-detail-title { display: flex; align-items: center; gap: 6px; color: var(--hf-heading); font-size: 13px; font-weight: 600; }
+.tr-detail-title.is-warning { color: var(--hf-warning); }
+.tr-detail-title svg, .tr-detail-title [class*='i-lucide'] { width: 16px; height: 16px; flex: none; }
+.tr-lots { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 80px; gap: 6px 12px; max-width: 32rem; font-size: 13px; }
+.tr-lots .is-head { color: var(--hf-muted); font-weight: 600; }
+.tr-lots .is-num { text-align: right; }
+.tr-note { color: var(--hf-muted); font-size: 12px; }
+.tr-remove { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: var(--hf-radius-control); background: transparent; color: var(--hf-muted); cursor: pointer; }
+.tr-remove:hover { background: var(--hf-surface-muted); color: var(--hf-danger); }
+.tr-remove:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: -2px; }
+.tr-picker { display: grid; gap: 8px; }
+
+/* Phone (design 04): rows become cards with 44px targets. */
+.tr-cards { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--hf-border); }
+.tr-cards > li { display: grid; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--hf-border); background: var(--hf-surface); }
+.tr-cards > li.is-flagged { background: var(--hf-warning-soft); }
+.tr-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.tr-panel.is-mobile .tr-detail { padding: 12px 0 0; border-left: 0; border-top: 1px solid var(--hf-border); }
+
+/* Shortage resolution (source) */
+.tr-shortage { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--hf-border); border-left: 3px solid var(--hf-warning); border-radius: var(--hf-radius-card); background: var(--hf-surface); }
+.tr-shortage-actions { display: flex; justify-content: flex-end; }
+
+/* Footer reuses .rc-foot / .rc-summary; the total of pieces sits before the actions. */
+.tr-total { display: grid; justify-items: end; color: var(--hf-muted); font-size: 12px; }
+.tr-total b { color: var(--hf-heading); font-size: 18px; font-weight: 600; }
+.rc-foot.is-mobile .tr-total { display: flex; align-items: baseline; justify-content: space-between; font-size: 13px; }
+.rc-foot.is-mobile .tr-total b { font-size: 16px; }
+
+/* Settings */
+.tr-settings-section h3 { color: var(--hf-heading); font-size: 16px; font-weight: 600; }
+.tr-settings-section > p { color: var(--hf-muted); font-size: 13px; }
+
+/* Draft with «Disponible en {origen}» (read gap §4.2). */
+.tr-row.is-draft.has-available { grid-template-columns: minmax(0, 1fr) 104px 156px 176px 56px; }
+/* Integration smoke M2: the result column fits «Faltó 1 · devuelto a su stock» on one line at 1440; «Avisos» gives the room. */
+.tr-row.is-result.has-destination { grid-template-columns: minmax(0, 1fr) 84px 84px 216px 220px 160px; }
+
+/* Product search (design 01 «Escanea o busca para agregar»): results only for the term typed. */
+.tr-search { position: relative; display: grid; gap: 4px; min-width: 0; width: min(100%, 420px); }
+.tr-search-status:empty { display: none; }
+/* Audit M8: a floating listbox of two-line options (name, then SKU · Disponible), never inline buttons. */
+.tr-search-popover { position: absolute; top: calc(var(--hf-control-height) + 4px); left: 0; right: 0; z-index: 20; display: grid; gap: 4px; padding: 4px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); box-shadow: 0 12px 32px color-mix(in srgb, var(--hf-ink) 16%, transparent); }
+.tr-search-results { display: grid; max-height: 280px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.tr-search-result { display: grid; gap: 2px; min-height: 44px; padding: 6px 12px; border-radius: var(--hf-radius-control); color: var(--hf-ink); cursor: pointer; }
+.tr-search-result:hover, .tr-search-result[aria-selected='true'] { background: var(--hf-active-soft); }
+.tr-search-result[aria-selected='true'] { outline: 2px solid var(--hf-focus); outline-offset: -2px; }
+.tr-search-name { color: var(--hf-heading); font-weight: 600; line-height: 1.35; }
+.tr-search-result small { color: var(--hf-muted); font-size: 13px; }
+.tr-search-status { min-height: 0; }
+
+/* ── UX audit (odd/audit/ux-transfers/report.md) ── */
+/* A1: page actions in the header (artboard 01). */
+.tr-page-header { justify-content: space-between; }
+.tr-page-actions { align-self: center; }
+@media (max-width: 767px) { .tr-page-actions { width: 100%; } .tr-page-actions > * { flex: 1; justify-content: center; } }
+/* A2: the stuck row tinted on desktop too (a marker in its first cell); no truncation surprises in «Qué sigue». */
+.hf-ui .hf-data-table tbody tr:has(.tr-stale-mark) > td[data-slot="td"],
+.hf-ui .hf-data-table tbody tr:has(.tr-stale-mark) > td[data-slot="td"][data-pinned] { background-color: var(--hf-warning-soft); }
+.tr-stale-mark { display: none; }
+.tr-next { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* M15: the stale chip on a phone sits above the list, in sight. */
+.tr-stale-chip-mobile { align-self: flex-start; justify-self: start; margin: 0 0 12px; }
+/* A3: «Traspaso recibido» summary (artboard 04 · 6). */
+.tr-done-list { display: grid; gap: 0; width: 100%; max-width: 32rem; margin: 8px auto 0; padding: 0; list-style: none; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); text-align: left; }
+.tr-done-item { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--hf-border); }
+.tr-done-item:last-child { border-bottom: 0; }
+.tr-done-icon { width: 20px; height: 20px; margin-top: 1px; }
+.tr-done-item[data-tone='success'] .tr-done-icon { color: var(--hf-success); }
+.tr-done-item[data-tone='warning'] .tr-done-icon { color: var(--hf-warning); }
+.tr-done-copy { display: grid; gap: 2px; min-width: 0; }
+.tr-done-title { color: var(--hf-heading); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.tr-done-text { color: var(--hf-muted); font-size: 13px; }
+.tr-done-actions { justify-content: center; margin-top: 8px; }
+/* A5/M14: settings scroll with the save bar pinned below; hairlines between sections. */
+.tr-settings-shell { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--hf-ink); }
+.tr-settings-header { flex: none; }
+.tr-settings-notice { margin: 12px 24px 0; }
+.tr-settings { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.tr-settings-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 24px 24px; }
+.tr-settings-section { display: grid; gap: 12px; margin: 0; padding: 20px 0; border: 0; border-bottom: 1px solid var(--hf-border); }
+.tr-settings-section:last-of-type { border-bottom: 0; }
+.tr-settings-section > p { margin-bottom: 4px; }
+.tr-settings-days { max-width: 220px; }
+.tr-settings-foot { flex: none; }
+@media (max-width: 639px) { .tr-settings-body { padding: 4px 16px 16px; } .tr-settings-notice { margin: 12px 16px 0; } }
+/* A7: the phone header bar (✕, meta on one line and title, ⋮) and the one-line step summary. */
+.tr-header.is-mobile .order-header-row { align-items: center; }
+.tr-header.is-mobile .order-header-meta { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+.tr-header.is-mobile .order-header-meta > :not(.hf-status-badge) { overflow: hidden; text-overflow: ellipsis; }
+.tr-header.is-mobile .order-header-meta .hf-status-badge { flex: none; }
+.tr-header.is-mobile .tr-route { flex: none; max-width: 60%; }
+.tr-header.is-mobile .order-header-title { white-space: normal; }
+.tr-step-summary { margin: 8px 8px 0 52px; color: var(--hf-muted); font-size: 13px; font-weight: 600; }
+/* M11: a cancelled step is a terminal neutral one, never a green done. */
+.order-steps li[data-state='cancelled'] .order-step-mark { background: var(--hf-surface-muted); border-color: var(--hf-muted); color: var(--hf-muted); }
+.order-steps li[data-state='cancelled'] .order-step-label { color: var(--hf-muted); }
+/* M1/M16: confirmations. Right-aligned footer; on a phone a bottom sheet with equal 44px columns. */
+.tr-confirm-footer { justify-content: flex-end; gap: 8px; }
+.tr-confirm-footer > :where(button) { min-height: var(--hf-control-height); }
+@media (max-width: 639px) {
+  .hf-ui.tr-confirm { top: auto; bottom: 0; left: 0; right: 0; width: 100%; max-width: none; transform: none; translate: none; border-radius: var(--hf-radius-sheet) var(--hf-radius-sheet) 0 0; }
+  .tr-confirm-footer { display: grid; grid-template-columns: 1fr 1fr; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .tr-confirm-footer > :where(button) { justify-content: center; width: 100%; }
+}
+/* M4/M5: field errors under the field in the danger tone; label hints inline. */
+.tr-label { display: inline; }
+.tr-hint { color: var(--hf-muted); font-weight: 400; }
+.tr-field-error { display: flex; align-items: flex-start; gap: 4px; color: var(--hf-danger); font-size: 12px; font-weight: 600; }
+.tr-field-error svg, .tr-field-error [class*='i-lucide'] { width: 14px; height: 14px; flex: none; margin-top: 1px; }
+/* M9: three destination choices side by side on a wide row (two for the shortage). */
+@media (min-width: 1024px) { .tr-choices.hf-radio-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } .tr-choices.is-two.hf-radio-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* M10: the resolver inside the tinted detail is flat (no nested card); its pending item explains the disabled button. */
+.tr-detail .tr-shortage { padding: 0; border: 0; border-radius: 0; background: transparent; }
+.tr-shortage-actions { align-items: center; gap: 12px; flex-wrap: wrap; }
+.tr-pending { color: var(--hf-warning); font-size: 13px; font-weight: 600; }
+/* M12: phone receive card — the destination on two lines, the quick action on one. */
+.tr-dest-mobile { display: grid; gap: 2px; font-size: 13px; }
+.tr-dest-mobile b { color: var(--hf-heading); font-weight: 600; }
+.tr-nowrap { white-space: nowrap; }
+.rc-quick.is-mobile .tr-quick-actions { grid-template-columns: 1fr; }
+/* B5: the draft search is wide enough for its placeholder; on a phone it aligns with the other fields. */
+.tr-draft-tools .tr-picker { flex: 1 1 360px; min-width: 0; }
+.tr-draft-tools .tr-search { width: min(100%, 480px); }
+.rc-form.is-mobile .tr-draft-tools .tr-picker, .rc-form.is-mobile .tr-draft-tools .tr-search { width: 100%; flex-basis: 100%; }
+.rc-form.is-mobile .tr-draft-tools .rc-scan { flex: 1 1 100%; }
+.tr-receive-tools .tr-policy .rc-link { margin-left: 4px; }
+/* B5: inside the panel body (already 16px in on a phone) the receiving margins would indent the tools twice. */
+.rc-form.is-mobile .tr-panel-body .rc-fieldset > :where(.rc-tools, .order-field, .order-warning, .order-hint, .hf-empty-state, .tr-field-error) { margin-left: 0; margin-right: 0; }

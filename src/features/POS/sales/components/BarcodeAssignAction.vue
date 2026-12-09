@@ -134,16 +134,17 @@ async function confirm() {
   <div v-if="canAssign" class="sales-pos-barcode-assign">
     <UButton
       type="button"
-      size="sm"
-      variant="soft"
-      color="primary"
+      variant="outline"
+      color="neutral"
       icon="i-lucide-barcode"
       label="Asignar a un producto"
+      class="min-h-(--hf-control-height) w-full justify-center sm:w-auto"
       @click="openPicker"
     />
 
     <UModal
       v-model:open="open"
+      class="hf-dialog"
       :title="`Asignar el código «${code}»`"
       description="El código se guarda en el producto que elijas y el producto se agrega."
       :dismissible="!saving"
@@ -151,16 +152,23 @@ async function confirm() {
     >
       <template #body>
         <div class="space-y-4">
-          <UInput
-            v-model="term"
-            icon="i-lucide-search"
-            placeholder="Nombre o SKU"
-            aria-label="Buscar el producto del código"
-            autofocus
-            class="w-full"
-          />
+          <div class="flex flex-col gap-1">
+            <label for="barcode-assign-search" class="text-sm font-medium text-highlighted">Producto</label>
+            <UInput
+              id="barcode-assign-search"
+              v-model="term"
+              icon="i-lucide-search"
+              placeholder="Nombre o SKU"
+              aria-label="Buscar el producto del código"
+              autofocus
+              class="w-full"
+            />
+          </div>
 
-          <p v-if="searching" class="text-sm text-muted" role="status">Buscando…</p>
+          <p v-if="!term.trim() && !searching" class="text-sm text-muted" data-testid="barcode-assign-hint">
+            Escribe el nombre o el SKU del producto que lleva este código.
+          </p>
+          <p v-else-if="searching" class="text-sm text-muted" role="status">Buscando…</p>
           <p v-else-if="searchFailed" class="text-sm text-error" role="status">
             No se pudo buscar. Intenta de nuevo.
           </p>
@@ -172,13 +180,18 @@ async function confirm() {
             v-if="productItems.length"
             v-model="productId"
             :items="productItems"
-            label="Producto"
+            label="Resultados"
             :selected-label="''"
           />
 
-          <div v-if="product?.hasVariants" class="space-y-2">
+          <!-- UX audit 2.3: the variant step is its own indented group under the chosen product. -->
+          <div
+            v-if="product?.hasVariants"
+            class="space-y-2 border-s-2 border-(--hf-border) ps-3 sm:ps-4"
+            data-testid="barcode-assign-variants"
+          >
             <p id="barcode-assign-variant-label" class="text-sm font-medium text-highlighted">
-              ¿A qué variante?
+              ¿A qué variante de «{{ product.name }}»?
             </p>
             <HfRadioCards
               v-model="variantId"
@@ -197,7 +210,7 @@ async function confirm() {
 
       <template #footer>
         <div class="flex w-full justify-end gap-2">
-          <UButton type="button" color="neutral" variant="ghost" label="Cancelar" :disabled="saving" @click="open = false" />
+          <UButton type="button" color="neutral" variant="outline" label="Cancelar" :disabled="saving" @click="open = false" />
           <UButton
             type="button"
             color="primary"

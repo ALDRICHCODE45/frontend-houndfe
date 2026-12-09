@@ -56,26 +56,24 @@ export function zeroPriceItems(items: readonly SaleItem[]): SaleItem[] {
 }
 
 /**
- * The cart notice over the lines that still need an action; null when none does. It only points to
- * what the screen offers (S6): «Pedir autorización» and «Cambiar precio» on each line.
+ * The cart notice over the lines that still need an action; null when none does. UX audit 3.9
+ * (system «Issue checklist»): a short pending item («1 producto sin precio») — the line itself says
+ * «Sin precio en catálogo» and offers «Pedir autorización» and «Cambiar precio» (S6).
  * `needsAction` lets the POS count its held approvals and the lines the charge reported.
  */
 export function zeroPriceBlockMessage(
   allItems: readonly SaleItem[],
   needsAction: (item: SaleItem) => boolean = (item) => zeroPriceLineState(item).kind === 'unpriced',
 ): string | null {
-  const items = allItems.filter(needsAction)
-  const first = items[0]
-  if (!first) return null
-  const name = saleLineLabel(first)
-  if (items.length === 1) {
-    return `${name} no tiene precio. En su línea puedes pedir autorización para venderlo en $0.00 o cambiar su precio.`
-  }
-  return `${items.length} productos no tienen precio, como ${name}. En cada línea puedes pedir autorización para venderlo en $0.00 o cambiar su precio.`
+  const count = allItems.filter(needsAction).length
+  if (count === 0) return null
+  return `${count} ${count === 1 ? 'producto' : 'productos'} sin precio`
 }
 
 /** S8: the confirmed sale detail note of a line approved at $0.00. */
 export interface ZeroPriceApprovalNote {
+  /** Recheck N14: the kind picks the icon (gift or shield). */
+  kind: 'gift' | 'unpriced_approved'
   /** «Regalo · Autorizó: <nombre>» or «Sin precio · Autorizó: <nombre>». */
   title: string
   /** «Motivo: <motivo>», or null when the manager wrote none. */
@@ -94,7 +92,48 @@ export function zeroPriceApprovalNote(flag: unknown): ZeroPriceApprovalNote | nu
   const label = typeof kind === 'string' ? APPROVAL_KIND_LABEL[kind] : undefined
   if (!label || typeof approverName !== 'string' || approverName.trim() === '') return null
   return {
+    kind: kind as 'gift' | 'unpriced_approved',
     title: `${label} · Autorizó: ${approverName}`,
     reason: typeof reason === 'string' && reason.trim() !== '' ? `Motivo: ${reason}` : null,
   }
+}
+
+/** UX audit 4.3: one history entry per line a manager authorized at $0.00. */
+export interface SaleApprovalEvent {
+  id: string
+  kind: 'gift' | 'unpriced_approved'
+  /** The sale's confirmation time: line approvals are sent with the charge. */
+  at: string
+  /** «Autorizó regalo · Arnés · Chico» or «Autorizó vender sin precio · Collar». */
+  label: string
+  actor: string
+  reason: string | null
+}
+
+const APPROVAL_EVENT_VERB: Record<string, string> = {
+  gift: 'Autorizó regalo',
+  unpriced_approved: 'Autorizó vender sin precio',
+}
+
+/** The history entries of the approved lines of a confirmed sale (lenient like the line note). */
+export function saleApprovalEvents(
+  items: readonly { productName: string; variantName?: string | null; zeroPriceApproval?: unknown }[],
+  at: string | null | undefined,
+): SaleApprovalEvent[] {
+  if (!at) return []
+  return items.flatMap((item, index) => {
+    const note = zeroPriceApprovalNote(item.zeroPriceApproval)
+    if (!note) return []
+    const flag = item.zeroPriceApproval as { kind: string; approverName: string }
+    return [
+      {
+        id: `approval-${index}`,
+        kind: note.kind,
+        at,
+        label: `${APPROVAL_EVENT_VERB[flag.kind]} · ${saleLineLabel({ productName: item.productName, variantName: item.variantName ?? null })}`,
+        actor: flag.approverName,
+        reason: note.reason,
+      },
+    ]
+  })
 }

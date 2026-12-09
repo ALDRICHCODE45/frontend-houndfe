@@ -101,6 +101,27 @@ describe('VariantPickerModal.vue', () => {
     wrapper.unmount()
   })
 
+  // UX audit 3.7: a sold-out variant is blocked with «Agotado» (danger), never added to fail later.
+  it('blocks a sold-out variant and says «Agotado»', async () => {
+    const out = { ...mockVariants[0]!, stock: { quantity: 0, minQuantity: 2 } }
+    const wrapper = mount(VariantPickerModal, {
+      props: { open: true, productId: 'prod-1', productName: 'Arnés', variants: [out] },
+      attachTo: document.body,
+    })
+    await wrapper.vm.$nextTick()
+
+    const row = document.body.querySelector('[data-testid="variant-row-var-1"]') as HTMLButtonElement
+    expect(row.disabled).toBe(true)
+    expect(row.textContent).toContain('Agotado')
+    expect(row.textContent).not.toContain('0 unidades')
+    row.click()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.emitted('add-variant')).toBeUndefined()
+    expect(document.body.textContent).toContain('Agregar Arnés')
+
+    wrapper.unmount()
+  })
+
   it('emits add-variant with productId and variantId on click', async () => {
     const wrapper = mount(VariantPickerModal, {
       props: {
@@ -231,6 +252,32 @@ describe('VariantPickerModal.vue', () => {
     expect(contentRoot).not.toBeNull()
     expect(contentRoot!.classList.contains('quotations-workspace-portal')).toBe(false)
 
+    wrapper.unmount()
+  })
+})
+
+// bulk-selling verify item 2 (handoff 73 §5): a bulk product's variants never read «12400 unidades».
+describe('VariantPickerModal — bulk variants', () => {
+  it('reads each variant stock in kg (display text, else scaled), reserved too', async () => {
+    const wrapper = mount(VariantPickerModal, {
+      props: {
+        open: true,
+        productId: 'g1',
+        productName: 'Croqueta',
+        displayUnit: 'kg',
+        quantityScale: 1000,
+        variants: [
+          { id: 'v1', name: 'Pollo', sku: null, barcode: null, mainImage: null, price: null, stock: { quantity: 12400, minQuantity: 0, quantityDisplay: '12.400' } },
+          { id: 'v2', name: 'Res', sku: null, barcode: null, mainImage: null, price: null, stock: { quantity: 3000, minQuantity: 0, reservedForBackorders: 400 } },
+        ],
+      },
+      attachTo: document.body,
+    })
+    await wrapper.vm.$nextTick()
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('12.400 kg')
+    expect(text).toContain('Disponible 3.000 kg · Apartado 0.400 kg')
+    expect(text).not.toContain('12400 unidades')
     wrapper.unmount()
   })
 })

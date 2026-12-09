@@ -37,6 +37,7 @@ import { createReusableTemplate } from '@vueuse/core'
 import HfMoneyInput from '@/core/shared/components/form/HfMoneyInput.vue'
 import { HfSwitchRow } from '@/core/shared/components/selection'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
+import { isWeightLine, lineCountText, lineGrossCents, lineQuantityText, lineUnitCount } from '../../utils/bulkLine.utils'
 import {
   DECLARED_VALUE_MAX_CENTS,
   DECLARED_VALUE_MIN_CENTS,
@@ -64,6 +65,8 @@ const props = defineProps<{
   canAdjustCharge: boolean
   /** Phone: a bottom bar in the page flow, the summary in a sheet. */
   compact?: boolean
+  /** Live audit M2 (handoff 70 §2): the branch stock deduction mode; `null` when unknown. */
+  stockMode?: 'AT_SALE' | 'AT_DELIVERY' | null
 }>()
 
 const emit = defineEmits<{ charge: [] }>()
@@ -71,14 +74,17 @@ const emit = defineEmits<{ charge: [] }>()
 const [DefineSummary, ReuseSummary] = createReusableTemplate()
 
 function lineTotal(item: SaleItem): number {
-  return item.subtotalCents ?? item.unitPriceCents * item.quantity
+  return item.subtotalCents ?? lineGrossCents(item.unitPriceCents, item)
 }
 
-const units = computed(() => props.draft.items.reduce((sum, item) => sum + item.quantity, 0))
-const itemsText = computed(() => {
-  const n = props.draft.items.length
-  return `${n} ${n === 1 ? 'producto' : 'productos'} · ${units.value} ${units.value === 1 ? 'unidad' : 'unidades'}`
-})
+/** « × 3» for units, « × 0.400 kg» for a weight line (handoff 73 §9.2); nothing for a single unit. */
+function orderLineQuantity(item: SaleItem): string {
+  if (isWeightLine(item)) return ` × ${lineQuantityText(item)}`
+  return item.quantity > 1 ? ` × ${item.quantity}` : ''
+}
+const units = computed(() => props.draft.items.reduce((sum, item) => sum + lineUnitCount(item), 0))
+// Live bulk audit M4: weights and packs are counted apart (unit products only: the old wording).
+const itemsText = computed(() => lineCountText(props.draft.items))
 /** Board 07: the products list is open. */
 const itemsOpen = ref(true)
 const itemsId = useId()
@@ -273,7 +279,13 @@ const methodNote = computed(() => {
     case 'OWN_ROUTE':
       return 'Reparto propio: puede quedar saldo para cobrar al entregar.'
     case 'STORE_PICKUP':
-      return 'Recoger en tienda: el inventario se descuenta al crear el pedido y el saldo se paga al recoger.'
+      if (props.stockMode === 'AT_DELIVERY') {
+        return 'Recoger en tienda: el stock se aparta al cobrar y sale del inventario cuando el cliente recoge. El saldo se paga al recoger.'
+      }
+      if (props.stockMode === 'AT_SALE') {
+        return 'Recoger en tienda: el inventario se descuenta al cobrar. El saldo se paga al recoger.'
+      }
+      return 'Recoger en tienda: el saldo se paga al recoger.'
     default:
       return null
   }
@@ -353,7 +365,7 @@ const pendingChargeText = computed(() => {
           <div v-show="itemsOpen" :id="itemsId" class="order-summary-items">
             <div v-for="item in draft.items" :key="item.id" class="order-summary-row order-summary-row--item">
               <span class="order-summary-row__name">
-                {{ item.productName }}{{ item.variantName ? ` · ${item.variantName}` : '' }}{{ item.quantity > 1 ? ` × ${item.quantity}` : '' }}
+                {{ item.productName }}{{ item.variantName ? ` · ${item.variantName}` : '' }}{{ orderLineQuantity(item) }}
               </span>
               <span>{{ formatCentsMXN(lineTotal(item)) }}</span>
             </div>

@@ -53,7 +53,7 @@ const modalUi = computed(() => ({
 </script>
 
 <template>
-  <UModal
+  <UModal class="hf-dialog"
     :open="open"
     title="Cobro confirmado"
     description="La venta fue registrada correctamente."
