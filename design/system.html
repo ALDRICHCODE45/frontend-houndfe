@@ -359,6 +359,124 @@
   .money .muted { color: var(--hf-muted); }
   .money s { display: block; color: var(--hf-muted); font-size: 12px; }
 
+  /* Overnight features, synced 9 dic 2026 (read with git show, see design/system.md «Patterns from the overnight features»):
+     feat/po-receiving receipt-checklist.css + purchase-orders-visual.css, feat/transfers transfers.css,
+     feat/customer-credit StockReadingLabel + pos-settings-choices.css, feat/bulk-selling BulkQuantityDialog. */
+  .on-lines { overflow: hidden; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); }
+  .on-row { display: grid; grid-template-columns: minmax(0, 1fr) 64px 156px 132px 56px; align-items: center; border-bottom: 1px solid var(--hf-border); }
+  .on-row:last-child { border-bottom: 0; }
+  .on-row.is-head { min-height: 40px; background: color-mix(in srgb, var(--hf-ink) 4%, var(--hf-surface)); color: var(--hf-muted); font-size: 13px; font-weight: 600; }
+  .on-row.is-head > span { padding: 0 12px; }
+  .on-row.is-flagged { background: var(--hf-warning-soft); }
+  .on-cell { display: grid; gap: 2px; min-width: 0; padding: 10px 12px; }
+  .on-num { justify-items: end; text-align: right; font-variant-numeric: tabular-nums; }
+  .on-center { justify-items: center; text-align: center; }
+  .on-name { color: var(--hf-heading); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+  .on-sub { color: var(--hf-muted); font-size: 13px; }
+  .on-fig { color: var(--hf-heading); font-weight: 600; }
+  .on-progress { display: block; margin-top: 2px; color: var(--hf-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .on-expand { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: var(--hf-radius-control); background: transparent; color: var(--hf-muted); }
+  .on-detail { padding: 12px 16px 12px 44px; border-left: 3px solid var(--hf-warning); border-bottom: 1px solid var(--hf-border); background: color-mix(in srgb, var(--hf-surface-muted) 45%, var(--hf-surface)); font-size: 13px; }
+  .on-detail b { display: flex; align-items: center; gap: 6px; color: var(--hf-warning); font-weight: 600; }
+  .on-step { display: inline-flex; align-items: center; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-control); background: var(--hf-field); }
+  .on-step.is-invalid { border-color: var(--hf-danger); }
+  .on-step button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: var(--hf-radius-control); background: transparent; color: var(--hf-ink); }
+  .on-step button:disabled { color: var(--hf-border); }
+  .on-step input { width: 56px; height: 44px; border: 0; background: transparent; color: var(--hf-heading); font: inherit; font-size: 15px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+  .on-step :focus-visible, .on-step .is-focus { outline: 2px solid var(--hf-focus); outline-offset: -2px; }
+  .on-notice { display: flex; align-items: flex-start; gap: 4px; color: var(--hf-danger); font-size: 12px; font-weight: 600; }
+  .on-notice .ico { margin-top: 1px; }
+  .on-olines { overflow: hidden; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); }
+  .on-oline { display: grid; grid-template-columns: minmax(0, 1fr) 112px 112px 120px; align-items: center; column-gap: 8px; padding: 10px 16px; border-top: 1px solid var(--hf-border); font-size: 14px; }
+  .on-oline.is-head { padding-block: 0; height: 36px; border-top: 0; color: var(--hf-muted); font-size: 12px; font-weight: 600; }
+  .on-oline > :not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+  .on-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 12px 24px; border: 1px solid var(--hf-border); border-radius: 0 0 var(--hf-radius-card) var(--hf-radius-card); background: var(--hf-surface); }
+  .on-summary { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-width: 0; font-size: 13px; }
+  .on-sum-item { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; color: var(--hf-ink); }
+  .on-sum-item b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .on-sum-item.is-warning { color: var(--hf-warning); font-weight: 600; }
+  .on-link { padding: 0; border: 0; background: none; color: var(--hf-action); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+  .on-total { display: grid; justify-items: end; color: var(--hf-muted); font-size: 12px; }
+  .on-total b { color: var(--hf-heading); font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .on-created { display: grid; gap: 16px; width: 100%; max-width: 32rem; margin: 0 auto; }
+  .on-done { display: grid; justify-items: center; gap: 8px; padding: 16px 0 4px; text-align: center; }
+  .on-done-tile { display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--hf-radius-card); background: color-mix(in srgb, var(--hf-success) 12%, var(--hf-surface)); color: var(--hf-success); }
+  .on-done h3 { color: var(--hf-heading); font-size: 16px; font-weight: 600; }
+  .on-done p { color: var(--hf-muted); font-size: 13px; }
+  .on-done-list { width: 100%; margin: 0; padding: 0; list-style: none; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); }
+  .on-done-list li { display: flex; justify-content: space-between; gap: 12px; padding: 12px; border-bottom: 1px solid var(--hf-border); font-size: 13px; }
+  .on-done-list li:last-child { border-bottom: 0; }
+  .on-done-list span { color: var(--hf-muted); }
+  .on-done-list b { color: var(--hf-heading); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+  .on-done-note { display: flex; align-items: flex-start; gap: 6px; color: var(--hf-muted); font-size: 12px; }
+  .on-done-note .ico { margin-top: 2px; }
+  .on-done-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+  .on-result { width: 100%; max-width: 32rem; margin: 0; padding: 0; list-style: none; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); text-align: left; }
+  .on-result li { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--hf-border); }
+  .on-result li:last-child { border-bottom: 0; }
+  .on-result svg { width: 20px; height: 20px; margin-top: 1px; }
+  .on-result li[data-tone='success'] svg { color: var(--hf-success); }
+  .on-result li[data-tone='warning'] svg { color: var(--hf-warning); }
+  .on-result b { display: block; color: var(--hf-heading); font-size: 14px; font-weight: 600; }
+  .on-result span { color: var(--hf-muted); font-size: 13px; }
+  .on-dialog-body { display: grid; gap: 16px; }
+  .on-field { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--hf-ink); }
+  .on-field textarea { min-height: 64px; padding: 8px 12px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-control); background: var(--hf-field); color: var(--hf-ink); font: inherit; font-size: 14px; font-weight: 400; resize: none; }
+  .on-field textarea::placeholder { color: var(--hf-muted); opacity: 1; }
+  .on-hint { color: var(--hf-muted); font-size: 12px; font-weight: 400; }
+  .on-label-hint { color: var(--hf-muted); font-weight: 400; }
+  .on-cancel-sum { padding-top: 12px; border-top: 1px solid var(--hf-border); font-size: 14px; font-weight: 400; }
+  .on-cancel-sum p { display: flex; justify-content: space-between; gap: 8px; }
+  .on-cancel-sum .k { color: var(--hf-muted); font-size: 13px; }
+  .btn-danger-solid { background-color: var(--hf-danger); color: var(--hf-surface); }
+  .modal-f.on-stack { justify-content: flex-end; }
+  .on-ferr { display: flex; align-items: flex-start; gap: 4px; margin-top: 4px; color: var(--hf-danger); font-size: 12px; font-weight: 600; }
+  .on-ferr .ico { margin-top: 1px; }
+  .field.is-invalid { border-color: var(--hf-danger); }
+  .on-seg { width: 100%; }
+  .on-seg.is-pay { max-width: 16rem; }
+  .on-seg .hf-segmented__segment { min-height: 38px; }
+  .on-seg.is-wrap .hf-segmented__segment { padding: 6px 8px; line-height: 1.25; white-space: normal; overflow-wrap: normal; text-overflow: clip; }
+  .hf-theme.dark .on-seg .hf-segmented__segment[aria-checked='true'] { border-color: var(--hf-active); background-color: var(--hf-active-soft); color: var(--hf-active); }
+  .on-search { position: relative; display: grid; gap: 4px; }
+  .on-scan { position: relative; }
+  .on-scan svg { position: absolute; top: 13px; left: 12px; width: 18px; height: 18px; color: var(--hf-muted); }
+  .on-scan .field { padding-left: 40px; }
+  .on-pop { display: grid; gap: 4px; margin-top: 4px; padding: 4px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); box-shadow: 0 12px 32px color-mix(in srgb, var(--hf-ink) 16%, transparent); }
+  .on-pop ul { display: grid; margin: 0; padding: 0; list-style: none; }
+  .on-opt { display: grid; gap: 2px; min-height: 44px; padding: 6px 12px; border-radius: var(--hf-radius-control); color: var(--hf-ink); }
+  .on-opt[aria-selected='true'] { background: var(--hf-active-soft); outline: 2px solid var(--hf-focus); outline-offset: -2px; }
+  .on-opt b { color: var(--hf-heading); font-weight: 600; line-height: 1.35; }
+  .on-opt small { color: var(--hf-muted); font-size: 13px; }
+  .on-reading { display: inline-flex; flex-direction: column; gap: 2px; min-width: 0; font-variant-numeric: tabular-nums; }
+  .on-reading .w { color: var(--hf-warning); font-weight: 600; }
+  .on-reading small { color: var(--hf-muted); font-size: 12px; font-weight: 400; }
+  .on-figs { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 24px; }
+  .on-figs div { display: grid; gap: 2px; justify-items: end; }
+  .on-figs dt { color: var(--hf-muted); font-size: 13px; }
+  .on-figs dd { margin: 0; color: var(--hf-heading); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .on-figs dd.w { color: var(--hf-warning); }
+  .on-figs p { flex-basis: 100%; color: var(--hf-muted); font-size: 13px; text-align: right; }
+  .on-scard { display: grid; gap: 8px; padding: 12px 16px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); }
+  .on-scard-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .on-linenote { display: flex; align-items: flex-start; gap: 4px; margin-top: 4px; color: var(--hf-warning); font-size: 12px; font-weight: 600; }
+  .on-linenote .ico { margin-top: 2px; }
+  .on-alert { margin-top: 8px; padding: 10px 12px; border-radius: var(--hf-radius-control); background: color-mix(in srgb, var(--hf-warning) 10%, var(--hf-surface)); color: var(--hf-warning); font-size: 13px; }
+  .steps li.cancelled .c { background-color: var(--hf-surface-muted); border-color: var(--hf-muted); color: var(--hf-muted); }
+  .steps li.cancelled { color: var(--hf-muted); }
+  .on-next { display: inline-flex; align-items: center; gap: 4px; color: var(--hf-muted); font-size: 13px; }
+  .on-next.is-warning { color: var(--hf-warning); font-weight: 600; }
+  .on-cell-link { padding: 0; border: 0; background: none; color: var(--hf-action); font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 2px; }
+  .on-cell-link.is-touch { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+  .on-strip { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; padding: 10px 12px; border-radius: var(--hf-radius-control); background: var(--hf-warning-soft); color: var(--hf-ink); font-size: 13px; }
+  .on-strip strong { color: var(--hf-warning); font-weight: 600; }
+  .on-strip .ico-16 { margin-top: 2px; color: var(--hf-warning); }
+  .on-unit { position: relative; }
+  .on-unit span { position: absolute; top: 50%; right: 12px; transform: translateY(-50%); color: var(--hf-muted); font-size: 14px; }
+  .on-help { margin-top: 4px; color: var(--hf-muted); font-size: 12px; }
+  .on-formula { color: var(--hf-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .on-cap-note { margin-top: 6px; color: var(--hf-muted); font-size: 12px; }
+
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
   /* Phone lists (mobile-list.css), docked bulk bar and side-scroll hint (houndfe-ui.css) — synced 1 dic 2026 */
@@ -425,6 +543,13 @@
   <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M8 7v10M12 7v10M17 7v10"/></symbol>
   <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M12 19V5"/></symbol>
   <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></symbol>
+  <symbol id="i-package-x" viewBox="0 0 24 24"><path d="M21 10V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l2-1.14"/><path d="m7.5 4.27 9 5.15M3.29 7 12 12l8.71-5M12 22V12m5 5 5 5m0-5-5 5"/></symbol>
+  <symbol id="i-package-check" viewBox="0 0 24 24"><path d="m16 16 2 2 4-4"/><path d="M21 10V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l2-1.14"/><path d="m7.5 4.27 9 5.15M3.29 7 12 12l8.71-5M12 22V12"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+  <symbol id="i-file-down" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M12 18v-6m-3 3 3 3 3-3"/></symbol>
+  <symbol id="i-circle-slash" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 15 6-6"/></symbol>
+  <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
 </svg>
 
 <main class="board">
@@ -432,7 +557,7 @@
 <template id="panel">
   <header>
     <h1 class="sys-title" data-label></h1>
-    <p class="sys-sub">Tokens --hf-* y componentes base de HoundFe. Fuente de cada valor en design/system.md. Sincronizado el 1 dic 2026: listas en teléfono, hojas de formulario a pantalla completa, barra masiva acoplada y aviso de desplazamiento lateral.</p>
+    <p class="sys-sub">Tokens --hf-* y componentes base de HoundFe. Fuente de cada valor en design/system.md. Sincronizado el 1 dic 2026: listas en teléfono, hojas de formulario a pantalla completa, barra masiva acoplada y aviso de desplazamiento lateral. 9 dic 2026: patrones de la auditoría UX y de las funciones nocturnas (recepción, traspasos, crédito y apartados, granel).</p>
   </header>
 
   <section aria-label="Colores">
@@ -856,6 +981,260 @@
             </tbody>
           </table>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="ux-section" aria-label="Patrones de las funciones nocturnas">
+    <h2 class="sec-h">Patrones de las funciones nocturnas · 9 dic 2026</h2>
+    <p class="meta" style="margin:-4px 0 12px">Recepción de compras, traspasos, crédito y stock apartado, venta a granel. Leído de cada rama con git show; fuente en design/system.md.</p>
+
+    <div class="ux-grid">
+      <div class="span-all">
+        <p class="sel-cap">Cantidad en plural · avance bajo el producto (orden de compra)</p>
+        <div class="on-olines" role="table" aria-label="Renglones de la orden">
+          <div class="on-oline is-head" role="row"><span role="columnheader">Producto</span><span role="columnheader">Cantidad</span><span role="columnheader">Costo</span><span role="columnheader">Subtotal</span></div>
+          <div class="on-oline" role="row"><span role="cell"><span class="on-name">Arena aglutinante para gato 10 kg</span><small class="on-progress">Recibido 20 · Pendiente 28</small></span><span role="cell">48 unidades</span><span role="cell">$39.90</span><span role="cell" class="on-fig">$1,915.20</span></div>
+          <div class="on-oline" role="row"><span role="cell"><span class="on-name">Rascador de cartón</span><small class="on-progress">Recibido 1 · Pendiente 0</small></span><span role="cell">1 unidad</span><span role="cell">$189.00</span><span role="cell" class="on-fig">$189.00</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="ux-grid">
+      <div class="span-all">
+        <p class="sel-cap">Fila de checklist con resultado · stepper 44px · pie fijo con enlaces a lo que bloquea (columnas reducidas para el tablero)</p>
+        <div class="on-lines" role="table" aria-label="Renglones de la recepción" style="border-radius:var(--hf-radius-card) var(--hf-radius-card) 0 0;border-bottom:0">
+          <div class="on-row is-head" role="row"><span role="columnheader">Producto</span><span role="columnheader" style="text-align:right">Pedido</span><span role="columnheader" style="text-align:center">Llega ahora</span><span role="columnheader">Resultado</span><span role="columnheader"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Detalle</span></span></div>
+          <div class="on-row" role="row">
+            <div class="on-cell" role="cell"><span class="on-name">Acondicionador de Agua 250 ml</span></div>
+            <div class="on-cell on-num" role="cell"><span class="on-fig">12</span></div>
+            <div class="on-cell on-center" role="cell"><div class="on-step"><button type="button" aria-label="Restar 1 a Acondicionador de Agua 250 ml"><svg class="ico-16" aria-hidden="true"><use href="#i-minus"/></svg></button><input type="text" inputmode="numeric" value="12" aria-label="Llega ahora de Acondicionador de Agua 250 ml, pendiente 12"><button type="button" disabled aria-label="Sumar 1 a Acondicionador de Agua 250 ml, no disponible: la sucursal no permite más"><svg class="ico-16" aria-hidden="true"><use href="#i-plus"/></svg></button></div></div>
+            <div class="on-cell" role="cell"><span class="hf-status-badge" data-tone="success"><span class="dot" aria-hidden="true"></span>Completo</span></div>
+            <div class="on-cell on-center" role="cell"><button class="on-expand" type="button" aria-expanded="false" aria-label="Ver lote, costo y detalle de Acondicionador de Agua 250 ml"><svg class="ico-16" aria-hidden="true"><use href="#i-chevron"/></svg></button></div>
+          </div>
+          <div class="on-row is-flagged" role="row">
+            <div class="on-cell" role="cell"><span class="on-name">Arena aglutinante para gato 10 kg</span><span class="on-sub">Con lote</span></div>
+            <div class="on-cell on-num" role="cell"><span class="on-fig">28</span></div>
+            <div class="on-cell on-center" role="cell"><div class="on-step"><button type="button" aria-label="Restar 1 a Arena aglutinante"><svg class="ico-16" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="is-focus" type="text" inputmode="numeric" value="27" aria-label="Llega ahora de Arena aglutinante, pendiente 28 (con foco)"><button type="button" aria-label="Sumar 1 a Arena aglutinante"><svg class="ico-16" aria-hidden="true"><use href="#i-plus"/></svg></button></div></div>
+            <div class="on-cell" role="cell"><span class="hf-status-badge" data-tone="warning"><span class="dot" aria-hidden="true"></span>Falta 1</span></div>
+            <div class="on-cell on-center" role="cell"><button class="on-expand" type="button" aria-expanded="true" aria-label="Ocultar lote, costo y detalle de Arena aglutinante"><svg class="ico-16" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-chevron"/></svg></button></div>
+          </div>
+          <div class="on-detail" role="row"><div role="cell"><b><svg class="ico-16" aria-hidden="true"><use href="#i-warn"/></svg>Lote y caducidad · obligatorio para este producto</b></div></div>
+          <div class="on-row" role="row" style="border-bottom:0">
+            <div class="on-cell" role="cell"><span class="on-name">Fuente de agua para mascotas 2 l</span></div>
+            <div class="on-cell on-num" role="cell"><span class="on-fig">—</span></div>
+            <div class="on-cell on-center" role="cell"><div class="on-step is-invalid"><button type="button" disabled aria-label="Restar 1 a Fuente de agua"><svg class="ico-16" aria-hidden="true"><use href="#i-minus"/></svg></button><input type="text" inputmode="numeric" value="" aria-invalid="true" aria-describedby="on-q-err" aria-label="Llega ahora de Fuente de agua"><button type="button" aria-label="Sumar 1 a Fuente de agua"><svg class="ico-16" aria-hidden="true"><use href="#i-plus"/></svg></button></div><span class="on-notice" id="on-q-err">Escribe una cantidad entera mayor que cero.</span></div>
+            <div class="on-cell" role="cell"><span class="hf-status-badge" data-tone="danger"><span class="dot" aria-hidden="true"></span>Falta cantidad</span></div>
+            <div class="on-cell on-center" role="cell"><button class="on-expand" type="button" aria-expanded="false" aria-label="Ver lote, costo y detalle de Fuente de agua"><svg class="ico-16" aria-hidden="true"><use href="#i-chevron"/></svg></button></div>
+          </div>
+        </div>
+        <div class="on-foot">
+          <div class="on-summary" aria-live="polite">
+            <span class="on-sum-item"><b>1 de 3</b> productos completos</span>
+            <span class="on-sum-item is-warning">Faltan piezas en 1</span>
+            <span class="on-sum-item is-warning"><svg class="ico-16" aria-hidden="true"><use href="#i-warn"/></svg><button class="on-link" type="button">Captura el lote de Arena aglutinante</button></span>
+            <span class="on-sum-item is-warning"><svg class="ico-16" aria-hidden="true"><use href="#i-warn"/></svg><button class="on-link" type="button">Revisa Fuente de agua</button></span>
+          </div>
+          <div class="on-total">Total estimado<b>$1,489.70</b></div>
+          <button class="btn btn-primary" type="button">Registrar recepción</button>
+        </div>
+        <p class="on-cap-note">«Sin cantidad» es neutral hasta el primer intento de registrar; después pasa a «Falta cantidad» en rojo.</p>
+      </div>
+    </div>
+
+    <div class="ux-grid">
+      <div>
+        <p class="sel-cap">Panel de éxito que sobrevive a la recarga (?recepcion=id)</p>
+        <div class="card">
+          <div class="on-created">
+            <div class="on-done" role="status"><span class="on-done-tile"><svg class="ico-24" aria-hidden="true"><use href="#i-circle-check"/></svg></span><h3>Recepción C5 registrada</h3><p>La mercancía ya se sumó al inventario.</p></div>
+            <ul class="on-done-list" aria-label="Resumen de la recepción">
+              <li><span>Entraron al inventario</span><b>12 piezas · 1 producto</b></li>
+              <li><span>Total</span><b>$83.52 con imp. · pagada</b></li>
+            </ul>
+            <p class="on-done-note"><svg class="ico" aria-hidden="true"><use href="#i-undo"/></svg>¿Algo salió mal? Se puede revertir desde su detalle mientras la mercancía no se haya vendido.</p>
+            <div class="on-done-actions"><button class="btn btn-outline" type="button">Registrar otra compra</button><button class="btn btn-primary" type="button">Ver recepción</button></div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <p class="sel-cap">Lista de resultados (traspaso recibido)</p>
+        <div class="card">
+          <div class="on-done" role="status"><span class="on-done-tile"><svg class="ico-24" aria-hidden="true"><use href="#i-package-check"/></svg></span><h3>Traspaso T5 recibido</h3><p>De Sucursal Centro · hoy, 10:42</p><span class="hf-status-badge" data-tone="warning"><span class="dot" aria-hidden="true"></span>Recibido con diferencias</span></div>
+          <ul class="on-result" style="margin-top:12px">
+            <li data-tone="success"><svg aria-hidden="true"><use href="#i-circle-check"/></svg><span><b>2 piezas entraron a Sucursal Norte</b><span>Alimento en hojuelas Tetra TetraMin 200 g, en una copia nueva.</span></span></li>
+            <li data-tone="warning"><svg aria-hidden="true"><use href="#i-warn"/></svg><span><b>Faltó 1 pieza</b><span>Sucursal Centro decide si regresa a su stock o se da de baja.</span></span></li>
+          </ul>
+          <div class="on-done-actions" style="justify-content:center;margin-top:12px"><button class="btn btn-outline" type="button">Volver a la lista</button><button class="btn btn-primary" type="button">Ver traspaso</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="ux-grid">
+      <div>
+        <p class="sel-cap">Motivo obligatorio ligado al botón deshabilitado · pie 44px</p>
+        <div class="modal-stage">
+          <div class="modal" role="dialog" aria-label="Cerrar con faltante">
+            <div class="modal-h"><h3>Cerrar con faltante</h3><button class="btn btn-ghost btn-icon is-44" type="button" aria-label="Cerrar"><svg class="ico-16" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+            <div class="modal-b on-dialog-body">
+              <div class="on-cancel-sum"><p><span>Arena aglutinante · 28 unidades</span><b class="on-fig">≈ $1,117.20</b></p><p class="k">Se cancela sin imp.; lo que ya se recibió se conserva.</p></div>
+              <label class="on-field">Motivo (obligatorio)<textarea rows="2" required aria-required="true" aria-describedby="on-reason-hint" placeholder="Ej. El proveedor ya no surtirá lo pendiente"></textarea><span class="on-hint" id="on-reason-hint">Escribe el motivo para poder cerrar.</span></label>
+            </div>
+            <div class="modal-f is-44"><button class="btn btn-outline" type="button">Cancelar</button><button class="btn btn-disabled-primary" type="button" disabled aria-describedby="on-reason-hint">Sí, cerrar orden</button></div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <p class="sel-cap">ConfirmModal de escritorio · sin cuerpo vacío · foco en la acción segura</p>
+        <div class="modal-stage">
+          <div class="modal" role="dialog" aria-label="Enviar traspaso T5">
+            <div class="modal-h" style="align-items:flex-start;padding-top:16px"><div><h3>¿Enviar el traspaso T5?</h3><p class="meta" style="margin-top:4px">Salen 3 piezas de Sucursal Centro hacia Sucursal Norte.</p></div><button class="btn btn-ghost btn-icon is-44" type="button" aria-label="Cerrar" style="margin-top:-8px"><svg class="ico-16" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+            <div class="modal-f is-44"><button class="btn btn-outline is-focus" type="button">Volver</button><button class="btn btn-primary" type="button">Sí, enviar</button></div>
+          </div>
+        </div>
+        <p class="sel-cap" style="margin-top:16px">⋮ del detalle · lo destructivo al final, tras un separador</p>
+        <div class="menu" role="menu" aria-label="Más acciones de la orden" style="margin-left:0">
+          <div class="item" role="menuitem"><svg class="ico-16" aria-hidden="true"><use href="#i-file-down"/></svg>Descargar PDF</div>
+          <hr>
+          <div class="item danger" role="menuitem"><svg class="ico-16" aria-hidden="true"><use href="#i-circle-slash"/></svg>Cerrar con faltante…</div>
+          <div class="item danger" role="menuitem"><svg class="ico-16" aria-hidden="true"><use href="#i-ban"/></svg>Cancelar orden…</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="ux-grid">
+      <div>
+        <p class="sel-cap">Segmentado: alto del control del formulario (44px en compras), texto que se parte, selección en oscuro</p>
+        <p class="lbl" id="on-pay">Pago</p>
+        <div class="hf-segmented on-seg is-pay" role="radiogroup" aria-labelledby="on-pay"><button class="hf-segmented__segment" type="button" role="radio" aria-checked="true">Pagada</button><button class="hf-segmented__segment" type="button" role="radio" aria-checked="false">Por pagar</button></div>
+        <p class="lbl" id="on-reserved" style="margin-top:12px">Stock apartado</p>
+        <div class="hf-segmented on-seg is-wrap" role="radiogroup" aria-labelledby="on-reserved" style="max-width:240px"><button class="hf-segmented__segment" type="button" role="radio" aria-checked="false">Bloquear</button><button class="hf-segmented__segment" type="button" role="radio" aria-checked="true">Permitir con PIN</button></div>
+        <p class="on-cap-note">En oscuro la opción elegida usa --hf-active-soft con borde y texto --hf-active (≥ 3:1).</p>
+      </div>
+      <div>
+        <p class="sel-cap">Buscador que solo acepta resultados del texto escrito · listbox de dos líneas</p>
+        <div class="on-search">
+          <div class="on-scan"><svg aria-hidden="true"><use href="#i-scan"/></svg><input class="field is-focus" type="search" role="combobox" aria-expanded="true" aria-controls="on-results" aria-activedescendant="on-opt-1" aria-autocomplete="list" value="alimento" aria-label="Escanea o busca para agregar"></div>
+          <p class="on-hint" role="status">2 productos para «alimento». Elige uno de la lista.</p>
+          <div class="on-pop">
+            <ul id="on-results" role="listbox" aria-label="Resultados para alimento">
+              <li class="on-opt" id="on-opt-1" role="option" aria-selected="true"><b>Alimento en hojuelas Tetra TetraMin 200 g</b><small>DEVSEED-ACU-001 · Disponible 8</small></li>
+              <li class="on-opt" role="option" aria-selected="false"><b>Alimento húmedo para gato 85 g</b><small>GAT-085 · Disponible 24 · Con variantes</small></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="ux-grid">
+      <div class="span-all">
+        <p class="sel-cap">Lectura de stock «N · M apartados» · columna mínima 240px · figuras del panel · tarjeta de teléfono</p>
+        <dl class="on-figs">
+          <div><dt>En almacén</dt><dd>810</dd></div>
+          <div><dt>Apartados</dt><dd class="w">20</dd></div>
+          <div><dt>Disponible</dt><dd>790</dd></div>
+          <p>15 en ventas por entregar · 5 en pedidos por reposición</p>
+        </dl>
+        <div class="surface" style="margin-top:12px">
+          <table class="dt">
+            <thead><tr><th>Variante</th><th class="num" style="width:264px">Existencias</th><th class="col-act" style="width:112px"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Acciones</span></th></tr></thead>
+            <tbody><tr><td><span class="row-primary">Croqueta Diamond Naturals · 13.6 kg</span></td><td class="num" style="white-space:normal"><span class="on-reading" role="group" aria-label="810 en almacén, 20 apartados, 790 disponibles para vender"><span aria-hidden="true">810 · <span class="w">20 apartados</span></span><small aria-hidden="true">Disponible 790 · 15 en ventas por entregar · 5 en pedidos por reposición</small></span></td><td class="col-act"><button class="btn btn-outline" type="button" aria-label="Ajustar stock de Croqueta Diamond Naturals 13.6 kg">Ajustar</button></td></tr></tbody>
+          </table>
+        </div>
+        <div class="on-scard" style="max-width:390px;margin-top:12px">
+          <span class="row-primary" style="white-space:normal">Croqueta Diamond Naturals · 13.6 kg</span>
+          <div class="on-scard-foot"><span class="on-reading" role="group" aria-label="810 en almacén, 20 apartados, 790 disponibles para vender"><span aria-hidden="true" class="on-fig">810 · <span class="w">20 apartados</span></span><small aria-hidden="true">Disponible 790 · 15 en ventas por entregar</small></span><button class="btn btn-outline" type="button" aria-label="Ajustar stock de Croqueta Diamond Naturals 13.6 kg">Ajustar</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="ux-grid">
+      <div>
+        <p class="sel-cap">Aviso persistente en la línea (cambia lo que pasa al cobrar)</p>
+        <div class="cart-line">
+          <p class="nm">Cama ortopédica para perro mediana</p>
+          <p class="on-linenote" role="status"><svg class="ico" aria-hidden="true"><use href="#i-package-x"/></svg>1 disponible · 1 apartado para ventas por entregar</p>
+        </div>
+        <p class="sel-cap" style="margin-top:16px">«Falta stock» y su arreglo como primario · error en línea bajo el botón</p>
+        <div class="card">
+          <p class="sec-h" style="margin-bottom:8px">Inventario</p>
+          <span class="hf-status-badge" data-tone="warning"><svg class="ico" aria-hidden="true"><use href="#i-package-x"/></svg>Falta stock</span>
+          <p style="margin:8px 0;font-size:13px">Se vendieron unidades apartadas de esta venta con autorización de un gerente. No se puede entregar hasta volver a apartarlas.</p>
+          <button class="btn btn-primary" type="button"><svg class="ico-16" aria-hidden="true"><use href="#i-package-check"/></svg>Volver a apartar</button>
+          <div role="alert"><p class="on-alert">No se pudo volver a apartar. Revisa tu conexión e intenta de nuevo.</p></div>
+        </div>
+      </div>
+      <div>
+        <p class="sel-cap">Autorización de crédito · error que nombra a quien autoriza</p>
+        <div class="modal-stage">
+          <div class="modal" role="dialog" aria-label="Autorizar venta a crédito">
+            <div class="modal-h"><h3>Autorizar venta a crédito</h3><button class="btn btn-ghost btn-icon is-44" type="button" aria-label="Cerrar"><svg class="ico-16" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+            <div class="modal-b">
+              <div class="ap-sum"><p><b>El cliente supera su límite de crédito: disponible $100.00, esta venta $189.00.</b></p><p class="k">Se guarda quién autorizó, el límite, la deuda y el monto.</p></div>
+              <label class="lbl" for="on-pin" style="margin-top:12px;font-size:13px;font-weight:600">PIN de Ana López</label>
+              <input class="field is-invalid" id="on-pin" type="password" value="1111" aria-invalid="true" aria-describedby="on-pin-err">
+              <p class="ap-err" id="on-pin-err" role="alert"><svg class="ico-16" aria-hidden="true"><use href="#i-circle-alert"/></svg>PIN incorrecto de Ana López. Quedan 4 intentos antes de que se bloquee 15 minutos.</p>
+            </div>
+            <div class="modal-f is-44"><button class="btn btn-outline" type="button">Cancelar</button><button class="btn btn-primary" type="button">Autorizar y cobrar</button></div>
+          </div>
+        </div>
+        <p class="sel-cap" style="margin-top:16px">Interruptor: Activado / Desactivado; la descripción explica el cambio</p>
+        <div class="card sel-card">
+          <div class="hf-switch-row"><button class="hf-switch-row__button" type="button" role="switch" aria-checked="true"><span class="hf-switch-row__text"><span class="hf-switch-row__label">Puede comprar a crédito</span><span class="hf-switch-row__desc">Si lo apagas, solo puede llevarse ventas pagadas completas.</span></span><span class="hf-switch-row__state">Activado</span><span class="hf-switch-row__track" aria-hidden="true"></span></button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="ux-grid">
+      <div>
+        <p class="sel-cap">Error bajo el campo · indicación en la etiqueta · barra de guardado fija en el panel</p>
+        <div class="card">
+          <label class="lbl" for="on-next">Siguiente número</label>
+          <input class="field is-invalid" id="on-next" type="text" inputmode="numeric" value="4" aria-invalid="true" aria-describedby="on-next-err">
+          <p class="on-ferr" id="on-next-err"><svg class="ico" aria-hidden="true"><use href="#i-circle-alert"/></svg>Ese número volvería a emitir un folio que ya existe. Elige un número mayor o cambia el prefijo.</p>
+          <label class="lbl" for="on-note" style="margin-top:12px">Motivo <span class="on-label-hint">(opcional)</span></label>
+          <input class="field" id="on-note" type="text" placeholder="Ej. Ya no se necesita">
+        </div>
+        <div class="hf-save-bar" style="margin-top:8px;padding-inline:16px"><span class="hf-save-bar__status" data-state="error" role="alert"><svg class="ico-16" aria-hidden="true"><use href="#i-circle-alert"/></svg>No se guardó: revisa «Siguiente número».</span><span class="hf-save-bar__actions"><button class="btn btn-ghost" type="button">Descartar</button><button class="btn btn-primary" type="button">Guardar</button></span></div>
+      </div>
+      <div>
+        <p class="sel-cap">Paso cancelado: estado terminal neutral, nunca verde</p>
+        <div class="card">
+          <ol class="steps" aria-label="Avance del traspaso" style="margin-top:0;flex-wrap:wrap;row-gap:8px">
+            <li class="done"><span class="c" aria-hidden="true"><svg class="ico"><use href="#i-check"/></svg></span>Borrador</li>
+            <li class="cancelled" aria-current="step"><span class="c" aria-hidden="true"><svg class="ico"><use href="#i-x"/></svg></span>Cancelado</li>
+            <li><span class="c" aria-hidden="true">3</span>Recibido</li>
+          </ol>
+        </div>
+        <p class="sel-cap" style="margin-top:16px">Venta a granel · peso / monto / presentación · «$80.00 / kg»</p>
+        <div class="modal-stage">
+          <div class="modal" role="dialog" aria-label="Croqueta a granel">
+            <div class="modal-h" style="align-items:flex-start;padding-top:16px"><div><h3>Croqueta a granel Premium</h3><p class="meta" style="margin-top:4px">$80.00 / kg</p></div><button class="btn btn-ghost btn-icon is-44" type="button" aria-label="Cerrar" style="margin-top:-8px"><svg class="ico-16" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+            <div class="modal-b" style="display:grid;gap:16px">
+              <div class="hf-segmented on-seg" role="radiogroup" aria-label="Cómo se vende" style="--hf-segments:3"><button class="hf-segmented__segment" type="button" role="radio" aria-checked="true">Peso</button><button class="hf-segmented__segment" type="button" role="radio" aria-checked="false">Monto</button><button class="hf-segmented__segment" type="button" role="radio" aria-checked="false">Presentación</button></div>
+              <div><label class="lbl" for="on-kg">Peso (kg)</label><div class="on-unit"><input class="field" id="on-kg" type="text" inputmode="decimal" placeholder="0.400" aria-describedby="on-kg-help"><span aria-hidden="true">kg</span></div><p class="on-help" id="on-kg-help">Hasta 3 decimales: 0.400 = 400 g.</p></div>
+            </div>
+            <div class="modal-f is-44"><button class="btn btn-outline" type="button">Cancelar</button><button class="btn btn-primary" type="button">Agregar</button></div>
+          </div>
+        </div>
+        <p class="on-formula" style="margin-top:8px">En la línea: 0.400 kg × $100.00/kg · Pidió $20.00</p>
+      </div>
+    </div>
+
+    <div class="ux-grid">
+      <div class="span-all">
+        <p class="sel-cap">Fila atorada teñida en la tabla de escritorio · «Qué sigue» con ancho propio · enlace de 44px en táctil</p>
+        <p class="on-strip"><svg class="ico-16" aria-hidden="true"><use href="#i-clock"/></svg><span><strong>1 traspaso atorado:</strong> lleva más de 3 días en «Enviado».</span></p>
+        <div class="surface">
+          <table class="dt">
+            <thead><tr><th>Folio</th><th class="col-stat">Estado</th><th style="width:280px">Qué sigue</th><th class="col-num num">Piezas</th></tr></thead>
+            <tbody>
+              <tr class="pending"><td><span class="row-primary">T4</span><span class="row-secondary">A Sucursal Norte</span></td><td class="col-stat"><span class="hf-status-badge" data-tone="info"><span class="dot" aria-hidden="true"></span>Enviado</span></td><td><span class="on-next is-warning"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>Lleva 5 días sin recibirse</span></td><td class="num">3</td></tr>
+              <tr><td><span class="row-primary">T5</span><span class="row-secondary">De Sucursal Centro</span></td><td class="col-stat"><span class="hf-status-badge" data-tone="neutral"><span class="dot" aria-hidden="true"></span>Cancelado</span></td><td><span class="on-next">Cancelado hoy</span></td><td class="num">1</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="meta" style="margin-top:8px">Kárdex: <button class="on-cell-link" type="button">Ver recepción</button> en la celda de escritorio (24px) · <button class="on-cell-link is-touch" type="button">Ver T4</button> en la tarjeta de teléfono (44×44)</p>
       </div>
     </div>
   </section>
