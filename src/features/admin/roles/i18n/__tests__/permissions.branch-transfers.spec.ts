@@ -6,9 +6,10 @@ describe('branch transfer permissions in the role editor', () => {
   it.each([
     ['BranchTransfer', 'Traspasos entre sucursales'],
     ['BranchTransferSettings', 'Configuración de traspasos'],
-  ])('names %s «%s» in the purchasing area, in the transfers module', (subject, label) => {
+  ])('names %s «%s» in «Productos e inventario», in the transfers module', (subject, label) => {
     expect(getSubjectLabel(subject)).toBe(label)
-    expect(getSubjectArea(subject).id).toBe('procurement')
+    // Audit B1: same place as the «Inventario» menu.
+    expect(getSubjectArea(subject).id).toBe('catalog')
     expect(getPermissionModule(subject).id).toBe('branch-transfers')
   })
   it.each([

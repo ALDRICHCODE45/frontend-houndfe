@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import HfSegmented from '@/core/shared/components/form/HfSegmented.vue'
 import type { OrderProductReadContext } from '@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts'
-import ReceiptChecklistSummary from '@/features/procurement/receipts/components/ReceiptChecklistSummary.vue'
 import type { ChecklistBlocker } from '@/features/procurement/receipts/utils/receipt-checklist'
 import type { BranchTransfer, ReceiveInput, ReceivePreview } from '../interfaces/transfer.types'
-import { createReceiveRows, needsAttention, receiveSummary, serializeReceive, type ReceiveRow } from '../utils/transfer-receive'
-import TransferReceiveRow from './TransferReceiveRow.vue'
+import { arrivesNothing, createReceiveRows, needsAttention, receivedOf, receiveSummary, rowName, scanRow, serializeReceive, type ReceiveRow } from '../utils/transfer-receive'
 import { plural, productsText } from '../utils/plural'
+import TransferChecklistSummary from './TransferChecklistSummary.vue'
+import TransferReceiveRow from './TransferReceiveRow.vue'
 
 // Handoff 71 §10 as design 01 «Recibir»: it supposes everything arrived; rows with a difference, a warning or no
-// destination open by themselves; the sticky summary links to what blocks «Recibir».
-const props = defineProps<{ transfer: BranchTransfer; preview: ReceivePreview; context: OrderProductReadContext; mobile: boolean; disabled?: boolean; copyPrices: boolean | null }>()
-const emit = defineEmits<{ submit: [input: ReceiveInput]; dirty: [value: boolean]; close: [] }>()
+// destination open by themselves; the sticky summary links to what blocks «Recibir». Audit M9: «Escanea o busca para
+// sumar 1», «Todos / Revisar» and the branch policy («Productos nuevos: preguntar · costo: último costo · Cambiar»).
+const props = defineProps<{ transfer: BranchTransfer; preview: ReceivePreview; context: OrderProductReadContext; mobile: boolean; disabled?: boolean; copyPrices: boolean | null; costPolicy?: string | null; canOpenSettings?: boolean }>()
+const emit = defineEmits<{ submit: [input: ReceiveInput, copies: string[]]; dirty: [value: boolean]; close: []; 'open-settings': [] }>()
 defineSlots<{ error?: () => unknown }>()
 const formRef = useTemplateRef<HTMLFormElement>('form')
 
@@ -31,11 +33,39 @@ watch(() => rows.value.filter(needsAttention).map(row => row.lineId), keys => { 
 const isExpanded = (row: ReceiveRow) => toggled.get(row.lineId) ?? autoOpened.has(row.lineId)
 function toggle(row: ReceiveRow) { toggled.set(row.lineId, !isExpanded(row)) }
 function update(index: number, row: ReceiveRow) { rows.value[index] = row }
-function allIn() { if (!props.disabled) rows.value = rows.value.map(row => ({ ...row, quantity: String(row.sent) })) }
+function allIn() {
+  if (props.disabled) return
+  rows.value = rows.value.map(row => ({ ...row, quantity: String(row.sent) }))
+  scanStatus.value = ''
+}
+
+// «Todos / Revisar»: «Revisar» keeps the rows that needed attention (they stay while being fixed).
+type Filter = 'all' | 'review'
+const filter = shallowRef<Filter>('all')
+const reviewCount = computed(() => rows.value.filter(row => needsAttention(row) || autoOpened.has(row.lineId)).length)
+const filterItems = computed(() => [{ label: `Todos ${rows.value.length}`, value: 'all' }, { label: `Revisar ${reviewCount.value}`, value: 'review' }])
+const visible = computed(() => rows.value.map((row, index) => ({ row, index })).filter(({ row }) => filter.value === 'all' || needsAttention(row) || autoOpened.has(row.lineId)))
+function pickFilter(value: string) { if (value === 'all' || value === 'review') filter.value = value }
+
+// Scan or type, Enter adds one to the row whose SKU or name matches.
+const scanText = shallowRef('')
+const scanStatus = shallowRef('')
+function scan() {
+  const text = scanText.value.trim()
+  if (!text || props.disabled) return
+  const index = scanRow(rows.value, text)
+  if (index < 0) { scanStatus.value = `«${text}» no está en este traspaso.`; return }
+  const row = rows.value[index]!
+  const next = String((receivedOf(row) ?? 0) + 1)
+  rows.value[index] = { ...row, quantity: next }
+  scanStatus.value = `Se sumó 1 a ${rowName(row)}: llegan ${next} de ${row.sent}.`
+  scanText.value = ''
+}
 
 async function go(blocker: ChecklistBlocker) {
   const row = blocker.index !== null ? rows.value[blocker.index] : null
   if (!row) return
+  filter.value = 'all'
   toggled.set(row.lineId, true)
   await nextTick()
   const box = formRef.value?.querySelector<HTMLElement>(`[id="receive-line-${row.lineId}"]`)
@@ -45,16 +75,19 @@ async function go(blocker: ChecklistBlocker) {
   ;(target ?? box)?.focus()
   box?.scrollIntoView?.({ block: 'nearest' })
 }
+// Audit A3: which lines create a new product here: COPY on a line with no match. §10.2: a COPY whose SKU or barcode
+// already belongs to a product here (a row that had a MATCH) lands in that product, so it is not a new copy.
+const copies = computed(() => rows.value.filter(row => !arrivesNothing(row) && row.choice === 'COPY' && row.proposal.mode === 'COPY').map(row => row.lineId))
 function submit() {
   if (props.disabled || blocked.value) return
-  emit('submit', serializeReceive(rows.value, props.preview.version))
+  emit('submit', serializeReceive(rows.value, props.preview.version), copies.value)
 }
 const policyText = computed(() => props.preview.copyPolicy === 'AUTO' ? 'crear copia automáticamente' : 'preguntar')
 </script>
 
 <template>
   <form ref="form" class="rc-form" :class="{ 'is-mobile': mobile }" novalidate @submit.prevent="submit">
-    <ReceiptChecklistSummary v-if="mobile" :summary="summary" placement="top" @go="go" />
+    <TransferChecklistSummary v-if="mobile" :summary="summary" placement="top" @go="go" />
     <div class="tr-panel-body">
       <slot name="error" />
       <div class="rc-quick" :class="{ 'is-mobile': mobile }">
@@ -63,14 +96,27 @@ const policyText = computed(() => props.preview.copyPolicy === 'AUTO' ? 'crear c
           <template v-if="!differing"><strong>Supusimos que llegó todo.</strong> Ajusta solo lo que llegó diferente.</template>
           <template v-else><strong>{{ productsText(differing) }} {{ plural(differing, 'llega', 'llegan') }} diferente a lo enviado.</strong> Están resaltados.</template>
         </p>
-        <div class="rc-quick-actions">
-          <UButton type="button" color="neutral" variant="outline" icon="i-lucide-check-check" :disabled="disabled || !differing" @click="allIn">Todo llegó completo</UButton>
+        <div class="rc-quick-actions tr-quick-actions">
+          <UButton type="button" color="neutral" variant="outline" icon="i-lucide-check-check" class="tr-nowrap" :disabled="disabled || !differing" @click="allIn">{{ mobile ? 'Todo completo' : 'Todo llegó completo' }}</UButton>
         </div>
       </div>
-      <p class="tr-policy"><UIcon name="i-lucide-sliders-horizontal" aria-hidden="true" />Productos nuevos: <b>{{ policyText }}</b></p>
+      <div class="rc-tools tr-receive-tools">
+        <div class="rc-scan">
+          <UIcon name="i-lucide-scan-barcode" class="rc-scan-icon" aria-hidden="true" />
+          <input v-model="scanText" data-testid="receive-scan" class="rc-scan-input" type="search" enterkeyhint="done" autocomplete="off" :placeholder="mobile ? 'Escanea o busca' : 'Escanea o busca para sumar 1'"
+            aria-label="Escanear código o buscar producto para sumar una pieza" :disabled="disabled" @keydown.enter.prevent="scan" />
+        </div>
+        <HfSegmented v-if="!mobile && rows.length > 1" label="Mostrar" :items="filterItems" :model-value="filter" @update:model-value="pickFilter" />
+        <span class="rc-grow" />
+        <p class="tr-policy">
+          <UIcon name="i-lucide-sliders-horizontal" aria-hidden="true" />Productos nuevos: <b>{{ policyText }}</b><template v-if="costPolicy"> · costo: <b>{{ costPolicy.toLowerCase() }}</b></template>
+          <button v-if="canOpenSettings" type="button" class="rc-link" @click="emit('open-settings')">Cambiar</button>
+        </p>
+      </div>
+      <p data-testid="receive-scan-status" class="order-hint rc-scan-status" role="status" aria-live="polite">{{ scanStatus }}</p>
       <fieldset :disabled="disabled" class="rc-fieldset">
         <ul v-if="mobile" class="tr-cards" aria-label="Productos del traspaso">
-          <TransferReceiveRow v-for="(row, index) in rows" :key="row.lineId" :row="row" :index="index" :context="context" mobile :expanded="isExpanded(row)" :disabled="disabled"
+          <TransferReceiveRow v-for="{ row, index } in visible" :key="row.lineId" :row="row" :index="index" :context="context" mobile :expanded="isExpanded(row)" :disabled="disabled"
             :source-name="transfer.source.name" :destination-name="transfer.destination.name" :copy-prices="copyPrices" @update:row="update(index, $event)" @toggle="toggle(row)" />
         </ul>
         <div v-else class="rc-lines" role="table" aria-label="Productos del traspaso">
@@ -78,13 +124,14 @@ const policyText = computed(() => props.preview.copyPolicy === 'AUTO' ? 'crear c
             <span role="columnheader">Producto</span><span role="columnheader" class="rc-num">Enviado</span><span role="columnheader" class="rc-center">Llega ahora</span>
             <span role="columnheader">Resultado</span><span role="columnheader">Se guarda en</span><span role="columnheader"><span class="sr-only">Detalle</span></span>
           </div>
-          <TransferReceiveRow v-for="(row, index) in rows" :key="row.lineId" :row="row" :index="index" :context="context" :mobile="false" :expanded="isExpanded(row)" :disabled="disabled"
+          <TransferReceiveRow v-for="{ row, index } in visible" :key="row.lineId" :row="row" :index="index" :context="context" :mobile="false" :expanded="isExpanded(row)" :disabled="disabled"
             :source-name="transfer.source.name" :destination-name="transfer.destination.name" :copy-prices="copyPrices" @update:row="update(index, $event)" @toggle="toggle(row)" />
+          <p v-if="!visible.length" class="rc-filter-empty">Nada que revisar. <button type="button" class="rc-link" @click="filter = 'all'">Ver todos</button></p>
         </div>
       </fieldset>
     </div>
     <footer class="rc-foot" :class="{ 'is-mobile': mobile }">
-      <ReceiptChecklistSummary v-if="!mobile" :summary="summary" placement="footer" @go="go" />
+      <TransferChecklistSummary v-if="!mobile" :summary="summary" placement="footer" @go="go" />
       <div class="tr-total"><span>Llegan</span><b class="hf-figure">{{ summary.units }} de {{ sent }}</b></div>
       <div class="rc-actions">
         <UButton type="button" color="neutral" variant="outline" :disabled="disabled" @click="emit('close')">Cancelar</UButton>

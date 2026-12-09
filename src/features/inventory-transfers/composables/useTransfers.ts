@@ -38,7 +38,7 @@ function useFencedQuery<T>(prefix: string, context: MaybeRefOrGetter<TransferRea
     if (!enabled.value) return
     return query.refetch()
   }
-  return { data, refresh, isLoading: query.isLoading, isFetching: query.isFetching, error: computed(() => enabled.value ? query.error.value : null) }
+  return { data, refresh, isLoading: query.isLoading, isFetching: query.isFetching, dataUpdatedAt: query.dataUpdatedAt, error: computed(() => enabled.value ? query.error.value : null) }
 }
 
 const PAGE_SIZE = 25
@@ -87,7 +87,11 @@ export function useTransfer(id: MaybeRefOrGetter<string | null | undefined>, con
 /** §10.1, gated by receive:BranchTransfer (`canRead` here) and by the caller (an INCOMING transfer in SENT). */
 export function useReceivePreview(id: MaybeRefOrGetter<string | null | undefined>, context: MaybeRefOrGetter<TransferReadContext>, when: () => boolean) {
   const query = useFencedQuery('inventory-transfer-preview', context, () => [toValue(id)], signal => transfersApi.receivePreview(toValue(id)!, signal), () => Boolean(toValue(id)) && when())
-  return { preview: computed(() => query.data.value ?? null), refresh: query.refresh, isLoading: query.isLoading, error: query.error }
+  // Audit B7: the form is seeded only from a preview read after this panel opened, never from the cached one
+  // (a link saved meanwhile would not show).
+  const openedAt = Date.now()
+  const preview = computed(() => query.data.value && query.dataUpdatedAt.value >= openedAt ? query.data.value : null)
+  return { preview, refresh: query.refresh, isLoading: query.isLoading, error: query.error }
 }
 
 /** §5 directory of destination branches, gated by read:BranchTransfer. */

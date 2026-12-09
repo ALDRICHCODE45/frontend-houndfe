@@ -21,7 +21,7 @@ describe('purchase order route and canonical navigation', () => {
     expect(route?.meta.layout).toBe('dashboard')
     const group = navigationGroups.find(item => item.id === 'procurement')!
     expect(group.label).toBe('Compras')
-    expect(group.children.map(child => child.to)).toEqual(['/procurement/suppliers', '/procurement/purchase-orders', '/procurement/receipts', '/inventory/transfers'])
+    expect(group.children.map(child => child.to)).toEqual(['/procurement/suppliers', '/procurement/purchase-orders', '/procurement/receipts'])
     const groups = filterAccessibleGroups(navigationGroups, permission => permission?.[0] === 'read' && permission?.[1] === 'ProcurementPurchaseOrder')
     expect(groups.flatMap(item => item.children).map(child => child.to)).toEqual(['/procurement/purchase-orders'])
   })

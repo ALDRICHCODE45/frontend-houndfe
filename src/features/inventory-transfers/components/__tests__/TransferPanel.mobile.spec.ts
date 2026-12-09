@@ -15,6 +15,7 @@ vi.mock('../../api/transfers.api', () => ({
   branchesApi: { list: vi.fn() },
   transferSettingsApi: { get: vi.fn() },
 }))
+vi.mock('../../composables/useTransferProducts', async () => ({ useTransferProducts: (await import('@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts')).usePurchaseOrderProducts }))
 vi.mock('@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts', async () => {
   const { shallowRef } = await import('vue')
   return {
@@ -33,11 +34,23 @@ describe('transfer panel on a phone', () => {
     const wrapper = mount(TransferPanel, { props: { transferId: 't-235', context }, global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }]], stubs }, attachTo: document.body })
     await flushPromises()
     expect(wrapper.findAll('li[data-testid="receive-row"]')).toHaveLength(4)
-    expect(wrapper.get('[data-testid="receipt-summary"]').attributes('data-placement')).toBe('top')
+    expect(wrapper.get('[data-testid="transfer-summary"]').attributes('data-placement')).toBe('top')
     expect(wrapper.get('[data-testid="submit-receive"]').text()).toBe('Recibir')
     expect(wrapper.get('li[data-line="arnes"]').classes()).toContain('is-flagged')
     expect(wrapper.get('li[data-line="arnes"] [data-testid="row-destination"]').text()).toContain('No existe en IKAAN PETS')
     expect(wrapper.find('.rc-foot').classes()).toContain('is-mobile')
+    wrapper.unmount()
+  })
+  it('A7 · the phone header is a bar: close, one-line meta, title, ⋮ with «Cancelar envío», and a one-line step summary', async () => {
+    vi.mocked(transfersApi.get).mockResolvedValue(transfer({ direction: 'OUTGOING' }))
+    const wrapper = mount(TransferPanel, { props: { transferId: 't-235', context: { ...context, tenantId: 'cedis', canCancel: true } }, global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }]], stubs: { ...stubs, DropdownMenu: { props: ['items'], template: '<div data-testid="menu"><slot/><span v-for="item in (items ?? []).flat()" :key="item.label">{{ item.label }}</span></div>' } } }, attachTo: document.body })
+    await flushPromises()
+    const header = wrapper.get('.order-header')
+    expect(header.classes()).toContain('is-mobile')
+    expect(header.find('[data-testid="cancel-transfer"]').exists()).toBe(false)
+    expect(header.get('[data-testid="menu"]').text()).toContain('Cancelar envío…')
+    expect(header.find('ol.order-steps').exists()).toBe(false)
+    expect(header.get('[data-testid="step-summary"]').text()).toBe('Paso 3 de 4 · Recibir')
     wrapper.unmount()
   })
   it('shows the result as cards with the surplus note', async () => {

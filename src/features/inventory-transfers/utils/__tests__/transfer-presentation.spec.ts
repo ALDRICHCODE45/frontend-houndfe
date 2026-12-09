@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { matchReason, nextStep, otherBranchText, statusLabels, statusTones, transferSteps, warningText } from '../transfer-presentation'
+import { closedAt, matchReason, nextStep, otherBranchText, statusLabels, statusTones, stepSummary, transferSteps, warningText } from '../transfer-presentation'
 import { lines, transfer, transferLine } from '../../__tests__/fixtures'
 
 const now = new Date('2026-12-15T18:00:00.000Z')
@@ -47,5 +47,20 @@ describe('transfer presentation', () => {
     const diff = transferSteps(transfer({ status: 'RECEIVED_WITH_DIFFERENCES', lines: [{ ...lines.amox, shortageQuantity: 2 }] }))
     expect(diff[3]).toMatchObject({ label: 'Cerrar', state: 'current', count: 1 })
     expect(transferSteps(transfer({ status: 'RECEIVED' })).every(step => step.state === 'done')).toBe(true)
+    // Audit M11: a cancelled transfer ends in a neutral terminal step, never a green done one.
+    expect(transferSteps(transfer({ status: 'CANCELLED' })).map(step => [step.label, step.state])).toEqual([['Creado', 'done'], ['Enviado', 'done'], ['Cancelado', 'cancelled']])
+    expect(transferSteps(transfer({ status: 'CANCELLED', sentAt: null })).map(step => step.state)).toEqual(['done', 'cancelled'])
+  })
+  it('the phone step summary says where it stands (audit A7)', () => {
+    expect(stepSummary(transfer())).toBe('Paso 3 de 4 · Recibir')
+    expect(stepSummary(transfer({ status: 'RECEIVED_WITH_DIFFERENCES', lines: [{ ...lines.amox, shortageQuantity: 2 }] }))).toBe('Paso 4 de 4 · Cerrar · 1 faltante')
+    expect(stepSummary(transfer({ status: 'RECEIVED' }))).toBe('Cerrado')
+    expect(stepSummary(transfer({ status: 'CANCELLED' }))).toBe('Cancelado')
+  })
+  it('the closed meta says when it closed (audit B10)', () => {
+    const closed = transfer({ status: 'RECEIVED', receivedAt: '2026-12-09T19:22:00.000Z', lines: [{ ...lines.amox, shortageQuantity: 2, shortageResolution: { action: 'WRITE_OFF', reason: 'x', resolvedAt: '2026-12-10T15:05:00.000Z', resolvedBy: null } }] })
+    expect(closedAt(closed)).toBe('2026-12-10T15:05:00.000Z')
+    expect(closedAt(transfer({ status: 'RECEIVED', receivedAt: '2026-12-09T19:22:00.000Z' }))).toBe('2026-12-09T19:22:00.000Z')
+    expect(closedAt(transfer())).toBeNull()
   })
 })

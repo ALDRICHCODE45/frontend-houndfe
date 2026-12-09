@@ -59,12 +59,15 @@ export interface KardexRow {
   receiptId: string | null
   /** Handoff 71 §8: the branch transfer behind a transfer row (its group id); null otherwise. */
   transferId: string | null
+  /** Its folio (the row note), the text of the single «Ver T4» link (audit B12); null otherwise. */
+  transferFolio: string | null
 }
 
 function rowOf(movement: StockMovement, kind: KardexRow['kind'], key: string, untracked?: string): KardexRow {
   return {
     key, kind, typeLabel: movementTypeLabel(movement.type), createdAt: movement.createdAt,
-    location: movementLocation(movement, untracked), detail: movementDetail(movement), delta: movement.delta,
+    // A transfer row's note is its folio, already in its «Ver T4» link.
+    location: movementLocation(movement, untracked), detail: movement.group?.type === 'TRANSFER' && kind !== 'child' ? '' : movementDetail(movement), delta: movement.delta,
     balanceAfter: movement.balanceAfter, productBalanceAfter: movement.productBalanceAfter,
     actor: actorOf(movement), parts: 1,
     // Handoff 50 §10: the server says which sale (and folio) a movement belongs to; split rows sit under the operation.
@@ -72,6 +75,7 @@ function rowOf(movement: StockMovement, kind: KardexRow['kind'], key: string, un
     saleFolio: kind === 'child' ? null : movement.saleFolio ?? null,
     receiptId: kind !== 'child' && movement.group?.type === 'PURCHASE_RECEIPT' ? movement.group.id : null,
     transferId: kind !== 'child' && movement.group?.type === 'TRANSFER' ? movement.group.id : null,
+    transferFolio: kind !== 'child' && movement.group?.type === 'TRANSFER' ? movement.note || null : null,
   }
 }
 // A sale writes a row per bucket it consumed; a receipt one per lot it filled. Both fold under their group.

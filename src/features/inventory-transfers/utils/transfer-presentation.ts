@@ -99,7 +99,7 @@ export function warningText(code: string): string {
 export const shortageActionLabels: Record<ShortageAction, string> = { RETURN_TO_SOURCE: 'Devuelto a su stock', WRITE_OFF: 'Dado de baja' }
 export const costPolicyLabels: Record<TransferCostPolicy, string> = { LAST_COST: 'Último costo', WEIGHTED_AVERAGE: 'Promedio ponderado', KEEP: 'Mantener costo' }
 
-export interface TransferStep { key: string; label: string; state: 'done' | 'current' | 'upcoming'; count: number }
+export interface TransferStep { key: string; label: string; state: 'done' | 'current' | 'upcoming' | 'cancelled'; count: number }
 /** design/system.md step strip; shows where the transfer stands, never navigation. */
 export function transferSteps(transfer: Pick<BranchTransfer, 'status' | 'lines' | 'sentAt'>): TransferStep[] {
   const step = (key: string, label: string, state: TransferStep['state'], count = 0): TransferStep => ({ key, label, state, count })
@@ -109,8 +109,25 @@ export function transferSteps(transfer: Pick<BranchTransfer, 'status' | 'lines' 
     case 'RECEIVED_WITH_DIFFERENCES':
       return [step('created', 'Creado', 'done'), step('sent', 'Enviado', 'done'), step('received', 'Recibido', 'done'), step('close', 'Cerrar', 'current', unresolvedShortageLines(transfer).length)]
     case 'RECEIVED': return [step('created', 'Creado', 'done'), step('sent', 'Enviado', 'done'), step('received', 'Recibido', 'done'), step('closed', 'Cerrado', 'done')]
-    case 'CANCELLED': return [step('created', 'Creado', 'done'), ...(transfer.sentAt ? [step('sent', 'Enviado', 'done')] : []), step('cancelled', 'Cancelado', 'done')]
+    // Audit M11: a terminal neutral step, never a green «done».
+    case 'CANCELLED': return [step('created', 'Creado', 'done'), ...(transfer.sentAt ? [step('sent', 'Enviado', 'done')] : []), step('cancelled', 'Cancelado', 'cancelled')]
   }
+}
+
+/** Audit A7: the phone header says the step in one line instead of the strip. */
+export function stepSummary(transfer: Pick<BranchTransfer, 'status' | 'lines' | 'sentAt'>): string {
+  if (transfer.status === 'RECEIVED') return 'Cerrado'
+  if (transfer.status === 'CANCELLED') return 'Cancelado'
+  const steps = transferSteps(transfer)
+  const index = steps.findIndex(item => item.state === 'current')
+  const current = steps[index]!
+  return `Paso ${index + 1} de ${steps.length} · ${current.label}${current.count ? ` · ${current.count} ${plural(current.count, 'faltante', 'faltantes')}` : ''}`
+}
+/** Audit B10: when a received transfer closed (its last shortage resolution, or the receipt itself). */
+export function closedAt(transfer: Pick<BranchTransfer, 'status' | 'receivedAt' | 'lines'>): string | null {
+  if (transfer.status !== 'RECEIVED') return null
+  const resolutions = transfer.lines.map(line => line.shortageResolution?.resolvedAt).filter((value): value is string => Boolean(value)).sort()
+  return resolutions[resolutions.length - 1] ?? transfer.receivedAt
 }
 
 export const lineName = (line: Pick<TransferLine, 'productName' | 'variantName'>) => [line.productName || 'Sin nombre', line.variantName].filter(Boolean).join(' · ')

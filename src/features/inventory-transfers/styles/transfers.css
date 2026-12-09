@@ -36,7 +36,7 @@
 .tr-panel-body { display: grid; flex: 1; align-content: start; gap: 16px; min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; padding: 20px 24px 24px; }
 .tr-panel.is-mobile .tr-panel-body { gap: 12px; padding: 12px 16px 16px; }
 .tr-route { display: inline-flex; align-items: center; gap: 4px; color: var(--hf-ink); font-weight: 500; }
-.tr-route svg, .tr-route [class*='i-lucide'] { width: 14px; height: 14px; }
+.tr-route svg, .tr-route [class*='i-lucide'] { flex: none; width: 14px; height: 14px; }
 .tr-title-note { color: var(--hf-muted); font-size: 14px; font-weight: 400; }
 .tr-header-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px; }
 .tr-panel.is-mobile .tr-header-grid { grid-template-columns: minmax(0, 1fr); }
@@ -51,7 +51,7 @@
 /* Rows: receive (Producto · Enviado · Llega ahora · Resultado · Se guarda en · ▾), draft and the read-only result. */
 .tr-row { display: grid; align-items: center; border-bottom: 1px solid var(--hf-border); }
 .tr-row.is-receive { grid-template-columns: minmax(0, 1fr) 84px 156px 148px 240px 56px; }
-.tr-row.is-draft { grid-template-columns: minmax(0, 1fr) 200px 156px 160px 56px; }
+.tr-row.is-draft { grid-template-columns: minmax(0, 1fr) 156px 176px 56px; }
 .tr-row.is-result { grid-template-columns: minmax(0, 1fr) 84px 84px 176px 248px; }
 .tr-row.is-flagged, .tr-line .tr-row.is-flagged:hover { background: var(--hf-warning-soft); }
 .tr-line .tr-row:hover { background: color-mix(in srgb, var(--hf-surface-muted) 45%, var(--hf-surface)); }
@@ -71,7 +71,7 @@
 .tr-lots .is-head { color: var(--hf-muted); font-weight: 600; }
 .tr-lots .is-num { text-align: right; }
 .tr-note { color: var(--hf-muted); font-size: 12px; }
-.tr-remove { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: var(--hf-radius-control); background: transparent; color: var(--hf-muted); cursor: pointer; }
+.tr-remove { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: var(--hf-radius-control); background: transparent; color: var(--hf-muted); cursor: pointer; }
 .tr-remove:hover { background: var(--hf-surface-muted); color: var(--hf-danger); }
 .tr-remove:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: -2px; }
 .tr-picker { display: grid; gap: 8px; }
@@ -94,23 +94,101 @@
 .rc-foot.is-mobile .tr-total b { font-size: 16px; }
 
 /* Settings */
-.tr-settings { display: grid; gap: 0; }
-.tr-settings-section { display: grid; gap: 12px; padding: 20px 0; border-bottom: 1px solid var(--hf-border); }
-.tr-settings-section:first-of-type { padding-top: 0; }
-.tr-settings-section:last-of-type { border-bottom: 0; }
 .tr-settings-section h3 { color: var(--hf-heading); font-size: 16px; font-weight: 600; }
 .tr-settings-section > p { color: var(--hf-muted); font-size: 13px; }
-.tr-settings-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid var(--hf-border); }
 
 /* Draft with «Disponible en {origen}» (read gap §4.2). */
-.tr-row.is-draft.has-available { grid-template-columns: minmax(0, 1fr) 176px 120px 156px 160px 56px; }
+.tr-row.is-draft.has-available { grid-template-columns: minmax(0, 1fr) 104px 156px 176px 56px; }
 .tr-row.is-result.has-destination { grid-template-columns: minmax(0, 1fr) 84px 84px 176px 220px 200px; }
 
 /* Product search (design 01 «Escanea o busca para agregar»): results only for the term typed. */
-.tr-search { display: grid; gap: 4px; min-width: 0; width: min(100%, 420px); }
+.tr-search { position: relative; display: grid; gap: 4px; min-width: 0; width: min(100%, 420px); }
 .tr-search-status:empty { display: none; }
-.tr-search-results { display: grid; max-height: 280px; margin: 0; padding: 4px; overflow-y: auto; list-style: none; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); }
-.tr-search-result { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--hf-radius-control); background: transparent; color: var(--hf-ink); font: inherit; text-align: left; cursor: pointer; }
-.tr-search-result:hover:not(:disabled) { background: var(--hf-active-soft); }
-.tr-search-result:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: -2px; }
-.tr-search-result small { color: var(--hf-muted); font-size: 12px; }
+/* Audit M8: a floating listbox of two-line options (name, then SKU · Disponible), never inline buttons. */
+.tr-search-popover { position: absolute; top: calc(var(--hf-control-height) + 4px); left: 0; right: 0; z-index: 20; display: grid; gap: 4px; padding: 4px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); box-shadow: 0 12px 32px color-mix(in srgb, var(--hf-ink) 16%, transparent); }
+.tr-search-results { display: grid; max-height: 280px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.tr-search-result { display: grid; gap: 2px; min-height: 44px; padding: 6px 12px; border-radius: var(--hf-radius-control); color: var(--hf-ink); cursor: pointer; }
+.tr-search-result:hover, .tr-search-result[aria-selected='true'] { background: var(--hf-active-soft); }
+.tr-search-result[aria-selected='true'] { outline: 2px solid var(--hf-focus); outline-offset: -2px; }
+.tr-search-name { color: var(--hf-heading); font-weight: 600; line-height: 1.35; }
+.tr-search-result small { color: var(--hf-muted); font-size: 13px; }
+.tr-search-status { min-height: 0; }
+
+/* ── UX audit (odd/audit/ux-transfers/report.md) ── */
+/* A1: page actions in the header (artboard 01). */
+.tr-page-header { justify-content: space-between; }
+.tr-page-actions { align-self: center; }
+@media (max-width: 767px) { .tr-page-actions { width: 100%; } .tr-page-actions > * { flex: 1; justify-content: center; } }
+/* A2: the stuck row tinted on desktop too (a marker in its first cell); no truncation surprises in «Qué sigue». */
+.hf-ui .hf-data-table tbody tr:has(.tr-stale-mark) > td[data-slot="td"],
+.hf-ui .hf-data-table tbody tr:has(.tr-stale-mark) > td[data-slot="td"][data-pinned] { background-color: var(--hf-warning-soft); }
+.tr-stale-mark { display: none; }
+.tr-next { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* M15: the stale chip on a phone sits above the list, in sight. */
+.tr-stale-chip-mobile { align-self: flex-start; justify-self: start; margin: 0 0 12px; }
+/* A3: «Traspaso recibido» summary (artboard 04 · 6). */
+.tr-done-list { display: grid; gap: 0; width: 100%; max-width: 32rem; margin: 8px auto 0; padding: 0; list-style: none; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); text-align: left; }
+.tr-done-item { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--hf-border); }
+.tr-done-item:last-child { border-bottom: 0; }
+.tr-done-icon { width: 20px; height: 20px; margin-top: 1px; }
+.tr-done-item[data-tone='success'] .tr-done-icon { color: var(--hf-success); }
+.tr-done-item[data-tone='warning'] .tr-done-icon { color: var(--hf-warning); }
+.tr-done-copy { display: grid; gap: 2px; min-width: 0; }
+.tr-done-title { color: var(--hf-heading); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.tr-done-text { color: var(--hf-muted); font-size: 13px; }
+.tr-done-actions { justify-content: center; margin-top: 8px; }
+/* A5/M14: settings scroll with the save bar pinned below; hairlines between sections. */
+.tr-settings-shell { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--hf-ink); }
+.tr-settings-header { flex: none; }
+.tr-settings-notice { margin: 12px 24px 0; }
+.tr-settings { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.tr-settings-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 24px 24px; }
+.tr-settings-section { display: grid; gap: 12px; margin: 0; padding: 20px 0; border: 0; border-bottom: 1px solid var(--hf-border); }
+.tr-settings-section:last-of-type { border-bottom: 0; }
+.tr-settings-section > p { margin-bottom: 4px; }
+.tr-settings-days { max-width: 220px; }
+.tr-settings-foot { flex: none; }
+@media (max-width: 639px) { .tr-settings-body { padding: 4px 16px 16px; } .tr-settings-notice { margin: 12px 16px 0; } }
+/* A7: the phone header bar (✕, meta on one line and title, ⋮) and the one-line step summary. */
+.tr-header.is-mobile .order-header-row { align-items: center; }
+.tr-header.is-mobile .order-header-meta { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+.tr-header.is-mobile .order-header-meta > :not(.hf-status-badge) { overflow: hidden; text-overflow: ellipsis; }
+.tr-header.is-mobile .order-header-meta .hf-status-badge { flex: none; }
+.tr-header.is-mobile .tr-route { flex: none; max-width: 60%; }
+.tr-header.is-mobile .order-header-title { white-space: normal; }
+.tr-step-summary { margin: 8px 8px 0 52px; color: var(--hf-muted); font-size: 13px; font-weight: 600; }
+/* M11: a cancelled step is a terminal neutral one, never a green done. */
+.order-steps li[data-state='cancelled'] .order-step-mark { background: var(--hf-surface-muted); border-color: var(--hf-muted); color: var(--hf-muted); }
+.order-steps li[data-state='cancelled'] .order-step-label { color: var(--hf-muted); }
+/* M1/M16: confirmations. Right-aligned footer; on a phone a bottom sheet with equal 44px columns. */
+.tr-confirm-footer { justify-content: flex-end; gap: 8px; }
+.tr-confirm-footer > :where(button) { min-height: var(--hf-control-height); }
+@media (max-width: 639px) {
+  .hf-ui.tr-confirm { top: auto; bottom: 0; left: 0; right: 0; width: 100%; max-width: none; transform: none; translate: none; border-radius: var(--hf-radius-sheet) var(--hf-radius-sheet) 0 0; }
+  .tr-confirm-footer { display: grid; grid-template-columns: 1fr 1fr; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .tr-confirm-footer > :where(button) { justify-content: center; width: 100%; }
+}
+/* M4/M5: field errors under the field in the danger tone; label hints inline. */
+.tr-label { display: inline; }
+.tr-hint { color: var(--hf-muted); font-weight: 400; }
+.tr-field-error { display: flex; align-items: flex-start; gap: 4px; color: var(--hf-danger); font-size: 12px; font-weight: 600; }
+.tr-field-error svg, .tr-field-error [class*='i-lucide'] { width: 14px; height: 14px; flex: none; margin-top: 1px; }
+/* M9: three destination choices side by side on a wide row (two for the shortage). */
+@media (min-width: 1024px) { .tr-choices.hf-radio-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } .tr-choices.is-two.hf-radio-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* M10: the resolver inside the tinted detail is flat (no nested card); its pending item explains the disabled button. */
+.tr-detail .tr-shortage { padding: 0; border: 0; border-radius: 0; background: transparent; }
+.tr-shortage-actions { align-items: center; gap: 12px; flex-wrap: wrap; }
+.tr-pending { color: var(--hf-warning); font-size: 13px; font-weight: 600; }
+/* M12: phone receive card — the destination on two lines, the quick action on one. */
+.tr-dest-mobile { display: grid; gap: 2px; font-size: 13px; }
+.tr-dest-mobile b { color: var(--hf-heading); font-weight: 600; }
+.tr-nowrap { white-space: nowrap; }
+.rc-quick.is-mobile .tr-quick-actions { grid-template-columns: 1fr; }
+/* B5: the draft search is wide enough for its placeholder; on a phone it aligns with the other fields. */
+.tr-draft-tools .tr-picker { flex: 1 1 360px; min-width: 0; }
+.tr-draft-tools .tr-search { width: min(100%, 480px); }
+.rc-form.is-mobile .tr-draft-tools .tr-picker, .rc-form.is-mobile .tr-draft-tools .tr-search { width: 100%; flex-basis: 100%; }
+.rc-form.is-mobile .tr-draft-tools .rc-scan { flex: 1 1 100%; }
+.tr-receive-tools .tr-policy .rc-link { margin-left: 4px; }
+/* B5: inside the panel body (already 16px in on a phone) the receiving margins would indent the tools twice. */
+.rc-form.is-mobile .tr-panel-body .rc-fieldset > :where(.rc-tools, .order-field, .order-warning, .order-hint, .hf-empty-state, .tr-field-error) { margin-left: 0; margin-right: 0; }

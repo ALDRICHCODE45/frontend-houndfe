@@ -22,7 +22,8 @@ function result(line: TransferLine): { label: string; tone: Tone } {
   if (short > 0) return line.shortageResolution
     ? { label: `Faltó ${short} · ${shortageActionLabels[line.shortageResolution.action].toLowerCase()}`, tone: 'neutral' }
     : { label: `Falta ${short} · por resolver`, tone: 'warning' }
-  if (over > 0) return { label: `Sobró ${over}`, tone: 'warning' }
+  // Audit B10: once closed, a surplus is a fact, not something to act on.
+  if (over > 0) return { label: `Sobró ${over}`, tone: props.transfer.status === 'RECEIVED' ? 'neutral' : 'warning' }
   return { label: 'Completo', tone: 'success' }
 }
 // Read gap §4.2: names frozen at receive, both branches see them («Se guardó en …»).

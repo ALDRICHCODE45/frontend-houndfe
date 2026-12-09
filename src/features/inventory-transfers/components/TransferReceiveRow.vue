@@ -59,7 +59,11 @@ const toggleLabel = computed(() => `${props.expanded ? 'Ocultar' : 'Ver'} detall
         <span class="rc-sub">de {{ row.sent }} {{ plural(row.sent, 'enviada', 'enviadas') }}</span>
       </div>
       <p v-if="arrivesNothing(row)" data-testid="row-destination" class="tr-why"><UIcon :name="destination.icon" aria-hidden="true" />{{ destination.title }}</p>
-      <p v-else data-testid="row-destination" class="tr-why" :class="{ 'is-warning': destination.warning }"><UIcon :name="destination.icon" aria-hidden="true" />Se guarda en <b>{{ destination.title }}</b> · {{ destination.why }}</p>
+      <!-- Audit M12: where it goes, then why, on their own lines (no orphan «· Vinculado en T2»). -->
+      <div v-else data-testid="row-destination" class="tr-dest-mobile">
+        <span>Se guarda en <b>{{ destination.title }}</b></span>
+        <span class="tr-why" :class="{ 'is-warning': destination.warning }"><UIcon :name="destination.icon" aria-hidden="true" />{{ destination.why }}</span>
+      </div>
       <button type="button" data-testid="row-toggle" class="rc-more" :aria-expanded="expanded" :aria-controls="`${uid}-detail`" :aria-label="toggleLabel" @click="emit('toggle')">
         {{ expanded ? 'Ocultar detalle' : 'Cambiar dónde se guarda o ver lotes' }}<UIcon :name="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-right'" aria-hidden="true" />
       </button>
@@ -97,13 +101,14 @@ const toggleLabel = computed(() => `${props.expanded ? 'Ocultar' : 'Ver'} detall
         <p class="tr-detail-title" :class="{ 'is-warning': needsDestination(row) }">
           <UIcon v-if="needsDestination(row)" name="i-lucide-triangle-alert" aria-hidden="true" />Se guarda en<template v-if="!row.proposal.productId"> · este producto no existe en {{ destinationName }}</template>
         </p>
-        <HfRadioCards :items="choices" :model-value="row.choice" :label="`Dónde se guarda ${name}`" :disabled="disabled" @update:model-value="choose" />
+        <!-- Audit M9/B11: three columns on a wide row, and no «Seleccionado» word next to the round mark. -->
+        <HfRadioCards class="tr-choices" :items="choices" :model-value="row.choice" :label="`Dónde se guarda ${name}`" selected-label="" :disabled="disabled" @update:model-value="choose" />
         <TransferProductPick v-if="row.choice === 'PICK'" :model-value="row.pick" :context="context" :name="name" :disabled="disabled" @update:model-value="setPick" />
         <p class="tr-notice"><UIcon name="i-lucide-link" aria-hidden="true" />Lo que elijas se recuerda: el próximo traspaso de este producto se guarda igual sin preguntarte.</p>
         </template>
         <template v-if="result.kind === 'over'">
           <p class="tr-detail-title is-warning"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ plural(result.diff, 'Llega', 'Llegan') }} {{ result.diff }} más de lo enviado. Escribe por qué.</p>
-          <label class="order-field">Nota del sobrante <span class="order-hint">(obligatoria)</span>
+          <label class="order-field"><span class="tr-label">Nota del sobrante <span class="tr-hint">(obligatoria)</span></span>
             <input data-testid="surplus-note" type="text" maxlength="500" :value="row.note" placeholder="Ej. Venía un bulto extra en la tarima" :aria-invalid="noteMissing(row) ? 'true' : undefined" :disabled="disabled" @input="setNote" />
           </label>
           <p class="tr-notice">{{ plural(result.diff, 'La pieza de más entra', 'Las piezas de más entran') }} sin lote.</p>

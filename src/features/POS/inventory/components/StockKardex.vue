@@ -117,7 +117,7 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
           <button
             v-if="row.original.transferId" type="button" data-testid="kardex-transfer" class="kardex-sale"
             @click="emit('open-transfer', row.original.transferId)"
-          >Ver traspaso</button>
+          >Ver {{ row.original.transferFolio ?? 'traspaso' }}</button>
         </div>
       </template>
       <template #createdAt-cell="{ row }">
@@ -158,7 +158,7 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
           <button
             v-if="row.transferId" type="button" data-testid="kardex-transfer" class="kardex-sale"
             @click="emit('open-transfer', row.transferId)"
-          >Ver traspaso</button>
+          >Ver {{ row.transferFolio ?? 'traspaso' }}</button>
           <div class="kardex-card-footer">
             <span v-if="plain" class="hf-figure">Existencias {{ number(row.productBalanceAfter) }}</span>
             <span v-else class="hf-figure">Saldo {{ row.balanceAfter === null ? '—' : number(row.balanceAfter) }} · Total {{ number(row.productBalanceAfter) }}</span>
@@ -181,6 +181,8 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
 <style scoped>
 .kardex-sale { justify-self: start; min-height: 24px; padding: 0; border: 0; background: none; color: var(--hf-action); font-size: 13px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .kardex-sale:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; border-radius: 2px; }
+/* Audit M13: a touch target of 44px for the links of a phone card («Ver T4», «Ver recepción», the sale folio). */
+.kardex-card .kardex-sale { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 .kardex { display: grid; gap: 12px; min-width: 0; }
 .kardex-filters { display: flex; flex-wrap: wrap; gap: 8px; }
 .kardex-chip { min-height: 32px; padding: 0 12px; border: 1px solid var(--hf-border); border-radius: 999px; background: var(--hf-surface); color: var(--hf-ink); font-size: 13px; font-weight: 500; cursor: pointer; }

@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import HfCombobox from '@/core/shared/components/form/HfCombobox.vue'
 import { usePurchaseOrderVariants, type OrderProductReadContext } from '@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts'
-import type { OrderPickerProduct } from '@/features/procurement/purchase-orders/api/purchase-order-products.api'
+import type { TransferProduct } from '../api/transfer-products.api'
 import type { PickedProduct } from '../utils/transfer-receive'
 import TransferProductSearch from './TransferProductSearch.vue'
 
@@ -10,7 +10,7 @@ import TransferProductSearch from './TransferProductSearch.vue'
 // Same search as the draft (live L3): only the product actually chosen is saved.
 const props = defineProps<{ modelValue: PickedProduct | null; context: OrderProductReadContext; name: string; disabled?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: PickedProduct | null] }>()
-function pick(product: OrderPickerProduct) {
+function pick(product: TransferProduct) {
   emit('update:modelValue', { productId: product.id, variantId: null, name: product.name, variantName: null, hasVariants: product.hasVariants })
 }
 const variants = usePurchaseOrderVariants(() => props.modelValue?.hasVariants ? props.modelValue.productId : null, () => props.context)

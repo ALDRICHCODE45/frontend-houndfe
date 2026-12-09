@@ -20,7 +20,9 @@ function setup(overrides: Partial<TransferCommandContext> = {}) {
   let owner!: ReturnType<typeof useTransferCommands>
   const wrapper = mount(defineComponent({ setup() { owner = useTransferCommands(context); return () => h('div') } }), { global: { plugins: [[VueQueryPlugin, { queryClient: client }]] } })
   const invalidated = () => invalidate.mock.calls.map(([filters]) => (filters as { queryKey: unknown[] }).queryKey[0])
-  return { context, owner, wrapper, invalidated }
+  const removeSpy = vi.spyOn(client, 'removeQueries')
+  const removed = () => removeSpy.mock.calls.map(([filters]) => (filters as { queryKey: unknown[] }).queryKey)
+  return { context, owner, wrapper, invalidated, removed }
 }
 beforeEach(() => vi.resetAllMocks())
 
@@ -44,29 +46,33 @@ describe('branch transfer commands', () => {
     ['send', () => transfersApi.send, (o: ReturnType<typeof useTransferCommands>) => o.send('t-1', { expectedVersion: 1 })],
     ['cancel', () => transfersApi.cancel, (o: ReturnType<typeof useTransferCommands>) => o.cancel('t-1', { expectedVersion: 2, reason: 'No llegó' })],
     ['resolve', () => transfersApi.resolveShortage, (o: ReturnType<typeof useTransferCommands>) => o.resolve('t-1', { expectedVersion: 3, lineId: 'a', action: 'RETURN_TO_SOURCE', reason: 'Camión' })],
-  ] as const)('%s moves stock: refreshes transfers, the preview, inventory stock and kardex', async (_kind, api, call) => {
+  ] as const)('%s moves stock: refreshes transfers, inventory stock and kardex (never the receive preview, audit B6)', async (_kind, api, call) => {
     vi.mocked(api()).mockResolvedValue(sent as never)
     const { owner, wrapper, invalidated } = setup()
     expect(await call(owner)).toMatchObject({ status: 'applied', transfer: sent })
     expect(vi.mocked(api()).mock.calls[0]![0]).toBe('t-1')
     expect(vi.mocked(api()).mock.calls[0]![2]).toEqual(expect.any(String))
-    expect(invalidated()).toEqual(['inventory-transfers', 'inventory-transfer', 'inventory-transfer-preview', 'inventory-stock', 'inventory-movements'])
+    expect(invalidated()).toEqual(['inventory-transfers', 'inventory-transfer', 'inventory-stock', 'inventory-movements'])
     wrapper.unmount()
   })
   it('receive also refreshes the product searches, since it can create a copy in this branch', async () => {
     vi.mocked(transfersApi.receive).mockResolvedValue(sent)
     const { owner, wrapper, invalidated } = setup()
     expect(await owner.receive('t-1', { expectedVersion: 2, lines: [{ lineId: 'a', receivedQuantity: 1 }] })).toMatchObject({ status: 'applied', kind: 'receive' })
-    expect(invalidated()).toEqual(['inventory-transfers', 'inventory-transfer', 'inventory-transfer-preview', 'inventory-stock', 'inventory-movements', 'procurement-purchase-order-products', 'procurement-purchase-order-variants', 'products'])
+    // Audit B6: the preview of a received transfer answers 409, so it is never read again after receiving.
+    expect(invalidated()).toEqual(['inventory-transfers', 'inventory-transfer', 'inventory-stock', 'inventory-movements', 'transfer-products', 'procurement-purchase-order-products', 'procurement-purchase-order-variants', 'products'])
     wrapper.unmount()
   })
   it('updates and deletes a draft without touching stock', async () => {
     vi.mocked(transfersApi.updateDraft).mockResolvedValue(sent)
     vi.mocked(transfersApi.remove).mockResolvedValue(undefined)
-    const { owner, wrapper, invalidated } = setup()
+    const { owner, wrapper, invalidated, removed } = setup()
     expect(await owner.update('t-1', { ...draft, expectedVersion: 1 })).toMatchObject({ status: 'applied', kind: 'update' })
     expect(await owner.remove('t-1', { expectedVersion: 2 })).toEqual({ status: 'applied', kind: 'remove', transfer: null })
     expect(invalidated()).not.toContain('inventory-stock')
+    // Audit B6: the deleted draft's detail is dropped, not read again (it would answer 404).
+    expect(invalidated().slice(-1)).toEqual(['inventory-transfers'])
+    expect(removed()).toEqual([['inventory-transfer', 'u', 'cedis']])
     wrapper.unmount()
   })
   it('saves the settings and refreshes them and the list (stale depends on staleDays)', async () => {

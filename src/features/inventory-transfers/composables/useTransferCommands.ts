@@ -36,12 +36,14 @@ export type TransferOutcome =
 // What each write changes on the server, by query-key prefix (handoff 71 §2–§10). A draft never moves stock (creating
 // one advances the folio of the settings); send, cancel, receive and resolve move stock and write the kardex.
 const TRANSFER_KEYS = ['inventory-transfers', 'inventory-transfer']
-const STOCK_WRITE_KEYS = [...TRANSFER_KEYS, 'inventory-transfer-preview', 'inventory-stock', 'inventory-movements']
+// Audit B6: never the receive preview (a received transfer answers 409); a conflict reloads it on purpose.
+const STOCK_WRITE_KEYS = [...TRANSFER_KEYS, 'inventory-stock', 'inventory-movements']
 const INVALIDATES: Record<TransferCommandKind, string[]> = {
-  create: [...TRANSFER_KEYS, 'inventory-transfer-settings'], update: TRANSFER_KEYS, remove: TRANSFER_KEYS,
+  // A deleted draft's detail is dropped (REMOVES), not read again: it would answer 404.
+  create: [...TRANSFER_KEYS, 'inventory-transfer-settings'], update: TRANSFER_KEYS, remove: ['inventory-transfers'],
   // Receiving can create a copy of a product here (§10.2): the product searches read again so it shows up.
   send: STOCK_WRITE_KEYS, cancel: STOCK_WRITE_KEYS, resolve: STOCK_WRITE_KEYS,
-  receive: [...STOCK_WRITE_KEYS, 'procurement-purchase-order-products', 'procurement-purchase-order-variants', 'products'],
+  receive: [...STOCK_WRITE_KEYS, 'transfer-products', 'procurement-purchase-order-products', 'procurement-purchase-order-variants', 'products'],
   // `stale` depends on staleDays, so the list reads again too.
   settings: ['inventory-transfer-settings', 'inventory-transfers'],
 }
@@ -138,6 +140,10 @@ export function useTransferCommands(context: MaybeRefOrGetter<TransferCommandCon
       hasUncertainResult.value = false
       outcome = applied(current, result)
       // Every screen that shows what this write changed reads it again; failures there never undo the write.
+      if (current.kind === 'remove') {
+        const scope = toValue(context)
+        client.removeQueries({ queryKey: ['inventory-transfer', scope.userId, scope.tenantId] })
+      }
       await Promise.allSettled(INVALIDATES[current.kind].map(key => client.invalidateQueries({ queryKey: [key] })))
     } catch (caught) {
       if (!owns()) return { status: 'discarded' }

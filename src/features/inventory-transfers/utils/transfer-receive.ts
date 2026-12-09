@@ -1,6 +1,7 @@
 import type { ChecklistBlocker, ChecklistSummary } from '@/features/procurement/receipts/utils/receipt-checklist'
 import type { BranchTransfer, CopyPolicy, DestinationMode, ReceiveInput, ReceiveLineInput, ReceivePreviewLine, ReceiveProposal } from '../interfaces/transfer.types'
 import type { Tone } from './transfer-presentation'
+import { plural } from './plural'
 
 // Handoff 71 §10 as a checklist (design 01): it starts as if everything arrived and the person adjusts what differs.
 export interface PickedProduct { productId: string; variantId: string | null; name: string; variantName?: string | null; hasVariants: boolean }
@@ -74,7 +75,7 @@ export interface RowResult { kind: 'complete' | 'short' | 'missing' | 'over' | '
 export function rowResult(row: ReceiveRow): RowResult {
   const received = receivedOf(row)
   if (received === null) return { kind: 'invalid', label: 'Revisa la cantidad', tone: 'danger', diff: 0 }
-  if (received === 0) return { kind: 'missing', label: `No llegó · faltan ${row.sent}`, tone: 'warning', diff: row.sent }
+  if (received === 0) return { kind: 'missing', label: `No llegó · ${plural(row.sent, 'falta', 'faltan')} ${row.sent}`, tone: 'warning', diff: row.sent }
   if (received < row.sent) return { kind: 'short', label: `Falta ${row.sent - received}`, tone: 'warning', diff: row.sent - received }
   if (received > row.sent) return { kind: 'over', label: `Sobra ${received - row.sent}${noteMissing(row) ? ' · falta nota' : ''}`, tone: 'warning', diff: received - row.sent }
   return { kind: 'complete', label: 'Completo', tone: 'success', diff: 0 }
@@ -94,9 +95,12 @@ export function receiveBlockers(rows: readonly ReceiveRow[]): ChecklistBlocker[]
   return blockers
 }
 
-export function receiveSummary(rows: readonly ReceiveRow[]): ChecklistSummary {
+export interface ReceiveSummary extends ChecklistSummary { missingPieces: number; extraPieces: number }
+export function receiveSummary(rows: readonly ReceiveRow[]): ReceiveSummary {
   const results = rows.map(rowResult)
   return {
+    missingPieces: results.reduce((sum, result) => sum + (result.kind === 'short' || result.kind === 'missing' ? result.diff : 0), 0),
+    extraPieces: results.reduce((sum, result) => sum + (result.kind === 'over' ? result.diff : 0), 0),
     total: rows.length,
     complete: rows.filter((row, index) => results[index]!.kind === 'complete' && !needsDestination(row)).length,
     short: results.filter(result => result.kind === 'short' || result.kind === 'missing').length,
@@ -105,6 +109,19 @@ export function receiveSummary(rows: readonly ReceiveRow[]): ChecklistSummary {
     units: rows.reduce((sum, row) => sum + (receivedOf(row) ?? 0), 0),
     blockers: receiveBlockers(rows),
   }
+}
+
+const fold = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+/** Design 01 «Escanea o busca para sumar 1»: the row whose SKU, or name, matches what was scanned or typed. */
+export function scanRow(rows: readonly ReceiveRow[], text: string): number {
+  const term = fold(text)
+  if (term.length < 2) return -1
+  const bySku = rows.findIndex(row => row.sku !== null && fold(row.sku) === term)
+  if (bySku >= 0) return bySku
+  const exact = rows.findIndex(row => fold(rowName(row)) === term || fold(row.name) === term)
+  if (exact >= 0) return exact
+  const partial = rows.map((row, index) => ({ row, index })).filter(({ row }) => fold(rowName(row)).includes(term))
+  return partial.length === 1 ? partial[0]!.index : -1
 }
 
 export function serializeReceive(rows: readonly ReceiveRow[], expectedVersion: number): ReceiveInput {

@@ -12,6 +12,7 @@ vi.mock('../../api/transfers.api', () => ({
   branchesApi: { list: vi.fn() },
   transferSettingsApi: { get: vi.fn(), update: vi.fn() },
 }))
+vi.mock('../../composables/useTransferProducts', async () => ({ useTransferProducts: (await import('@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts')).usePurchaseOrderProducts }))
 vi.mock('@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts', async () => {
   const { shallowRef } = await import('vue')
   return {
@@ -182,14 +183,15 @@ describe('backend read fields (optional until handoff 71 lists them)', () => {
     const available = (quantity: number) => ({ quantity, quantityScale: 1, displayUnit: null, quantityDisplay: String(quantity) })
     vi.mocked(transfersApi.get).mockResolvedValue({ ...draft, lines: [{ ...lines.arena, availableAtSource: available(30) }, { ...lines.croqueta, availableAtSource: available(4) }] })
     const wrapper = mountPanel('t-235'); await flushPromises()
-    expect(wrapper.text()).toContain('Disponible en CEDIS')
+    expect(wrapper.get('[role="columnheader"][title="Disponible en CEDIS"]').text()).toBe('Disponible')
     expect(wrapper.get('[data-testid="draft-line-arena"] [data-testid="line-available"]').text()).toBe('30')
     expect(wrapper.get('[data-testid="draft-line-croqueta"] [data-testid="line-available"]').text()).toBe('4')
     // §11: warn before sending when a quantity is more than what is available now.
     expect(wrapper.get('[data-testid="draft-line-croqueta"]').text()).toContain('Envías 10 y hay 4 disponibles: no alcanzará al enviar.')
     expect(wrapper.get('[data-testid="draft-line-arena"]').text()).not.toContain('no alcanzará')
-    await wrapper.get('[data-testid="draft-send"]').trigger('click')
-    expect(wrapper.get('[data-testid="modal"]').text()).toContain('1 producto no alcanza con lo disponible hoy en CEDIS; el envío se rechazará si no lo corriges.')
+    // Audit M2: the known rejection blocks «Enviar» and says why in the footer checklist.
+    expect(wrapper.get('[data-testid="draft-send"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="draft-blocker"]').text()).toBe('1 producto no alcanza con lo disponible en CEDIS')
     wrapper.unmount()
   })
 })

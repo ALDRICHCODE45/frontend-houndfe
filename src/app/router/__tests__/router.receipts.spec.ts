@@ -25,9 +25,9 @@ describe('goods receipt routes and navigation (handoff 69 §8)', () => {
     expect(list?.meta.layout).toBe('dashboard')
     expect(direct?.meta.layout).toBe('dashboard')
   })
-  it('lists «Recepciones» under Compras, after the orders (then «Traspasos»), only with read:ProcurementGoodsReceipt', () => {
+  it('lists «Recepciones» under Compras, after the orders, only with read:ProcurementGoodsReceipt', () => {
     const group = navigationGroups.find(item => item.id === 'procurement')!
-    expect(group.children.map(child => child.to)).toEqual(['/procurement/suppliers', '/procurement/purchase-orders', '/procurement/receipts', '/inventory/transfers'])
+    expect(group.children.map(child => child.to)).toEqual(['/procurement/suppliers', '/procurement/purchase-orders', '/procurement/receipts'])
     expect(group.children[2]).toMatchObject({ label: 'Recepciones', permission: ['read', 'ProcurementGoodsReceipt'] })
     const groups = filterAccessibleGroups(navigationGroups, permission => permission?.[0] === 'read' && permission?.[1] === 'ProcurementGoodsReceipt')
     expect(groups.flatMap(item => item.children).map(child => child.to)).toEqual(['/procurement/receipts'])

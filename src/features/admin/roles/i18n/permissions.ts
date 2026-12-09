@@ -198,6 +198,8 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
     area: 'catalog',
     subjects: ['InventoryJournal', 'InventoryAdjustment'],
   },
+  // Handoff 71 §7: next to inventory, like «Traspasos» in the «Inventario» menu (audit B1).
+  { id: 'branch-transfers', label: 'Traspasos entre sucursales', area: 'catalog', subjects: ['BranchTransfer', 'BranchTransferSettings'] },
   { id: 'brands', label: 'Marcas', area: 'catalog', subjects: ['Brand'] },
   { id: 'categories', label: 'Categorías', area: 'catalog', subjects: ['Category'] },
   { id: 'price-lists', label: 'Listas de precios', area: 'catalog', subjects: ['GlobalPriceList'] },
@@ -274,8 +276,6 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
     area: 'procurement',
     subjects: ['ProcurementGoodsReceipt', 'ProcurementGoodsReceiptReversal', 'ProcurementReceivingSettings'],
   },
-  // Handoff 71 §7: next to receipts, like «Traspasos» in the Compras menu.
-  { id: 'branch-transfers', label: 'Traspasos entre sucursales', area: 'procurement', subjects: ['BranchTransfer', 'BranchTransferSettings'] },
 
   { id: 'employees', label: 'Colaboradores', area: 'hr', subjects: ['Employee'] },
   { id: 'employee-documents', label: 'Documentos', area: 'hr', subjects: ['EmployeeDocument'] },

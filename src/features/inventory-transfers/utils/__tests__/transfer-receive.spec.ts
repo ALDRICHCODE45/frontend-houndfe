@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createReceiveRows, needsDestination, noteMissing, receiveBlockers, receiveSummary, rowResult, serializeReceive, withChoice } from '../transfer-receive'
+import { createReceiveRows, needsAttention, needsDestination, noteMissing, receiveBlockers, receiveSummary, rowResult, scanRow, serializeReceive, withChoice } from '../transfer-receive'
 import { preview, transfer } from '../../__tests__/fixtures'
 
 const rowsFor = (policy: 'ASK' | 'AUTO') => createReceiveRows(transfer(), preview(policy))
@@ -48,6 +48,8 @@ describe('receive checklist rows', () => {
     const rows = rowsFor('AUTO')
     expect(rowResult({ ...byId(rows, 'amox'), quantity: '10' })).toMatchObject({ kind: 'short', label: 'Falta 2', tone: 'warning' })
     expect(rowResult({ ...byId(rows, 'amox'), quantity: '0' })).toMatchObject({ kind: 'missing', label: 'No llegó · faltan 12' })
+    // Audit M6: one piece agrees.
+    expect(rowResult({ ...byId(rows, 'amox'), sent: 1, quantity: '0' })).toMatchObject({ kind: 'missing', label: 'No llegó · falta 1' })
     expect(receiveBlockers([{ ...byId(rows, 'amox'), quantity: '10' }])).toEqual([])
     expect(rowResult(byId(rows, 'arena'))).toMatchObject({ kind: 'complete', label: 'Completo', tone: 'success' })
   })
@@ -58,7 +60,7 @@ describe('receive checklist rows', () => {
   })
   it('summarizes ready rows, missing and extra pieces', () => {
     const rows = rowsFor('ASK').map(row => row.lineId === 'croqueta' ? { ...row, quantity: '11' } : row.lineId === 'amox' ? { ...row, quantity: '10' } : row)
-    expect(receiveSummary(rows)).toMatchObject({ total: 4, complete: 1, short: 1, over: 1, units: 51, costChanges: 0 })
+    expect(receiveSummary(rows)).toMatchObject({ total: 4, complete: 1, short: 1, over: 1, units: 51, costChanges: 0, missingPieces: 2, extraPieces: 1 })
     expect(receiveSummary(rows).blockers.map(blocker => blocker.key)).toEqual(['dest-arnes', 'note-croqueta'])
   })
 })
@@ -80,6 +82,28 @@ describe('a line that did not arrive (0)', () => {
     expect(body.lines[0]).toEqual({ lineId: 'arena', receivedQuantity: 0 })
     expect(body.lines[2]).toEqual({ lineId: 'arnes', receivedQuantity: 0 })
     expect(receiveSummary(rows).blockers).toEqual([])
+  })
+})
+
+describe('scan to add one (audit M9)', () => {
+  it('matches a row by SKU or name and adds one piece', () => {
+    const rows = rowsFor('AUTO')
+    expect(scanRow(rows, 'are-ec9')).toBe(0)
+    expect(scanRow(rows, 'amoxicilina')).toBe(3)
+    expect(scanRow(rows, 'Arnés Acolchado para Paseo · Mediano')).toBe(2)
+    expect(scanRow(rows, 'zzz')).toBe(-1)
+    expect(scanRow(rows, 'c')).toBe(-1)
+  })
+  it('«Revisar» keeps the rows with a difference, a warning or no destination', () => {
+    const rows = rowsFor('ASK')
+    expect(rows.filter(needsAttention).map(row => row.lineId)).toEqual(['arnes', 'amox'])
+  })
+})
+
+describe('copies created (audit A3)', () => {
+  it('only a COPY on a line without a match creates a product', () => {
+    const rows = rowsFor('ASK').map(row => withChoice(row, 'COPY'))
+    expect(rows.filter(row => row.choice === 'COPY' && row.proposal.mode === 'COPY').map(row => row.lineId)).toEqual(['arnes'])
   })
 })
 

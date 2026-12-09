@@ -21,6 +21,7 @@ vi.mock('@/features/auth/stores/useAuthStore', async () => {
   return { useAuthStore: () => auth.store }
 })
 vi.mock('@/core/shared/composables/useLeaveGuard', () => ({ useLeaveGuard: vi.fn(), confirmLeave: vi.fn().mockResolvedValue(true) }))
+vi.mock('../../composables/useTransferProducts', async () => ({ useTransferProducts: (await import('@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts')).usePurchaseOrderProducts }))
 vi.mock('@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts', async () => {
   const { shallowRef, computed } = await import('vue')
   return {

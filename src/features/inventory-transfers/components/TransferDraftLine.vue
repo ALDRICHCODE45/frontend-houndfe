@@ -7,7 +7,8 @@ import ReceiptQuantityStepper from '@/features/procurement/receipts/components/R
 import { exceedsAvailable, integerOf, type DraftRow } from '../utils/transfer-draft'
 import { plural } from '../utils/plural'
 
-// One product of the draft: Producto · Variante · Envías · Resultado · Quitar (a card on a phone).
+// One product of the draft (design 01): Producto (variant and SKU on its second line) · Disponible · Envías ·
+// Resultado · Quitar; a card on a phone.
 const props = defineProps<{ row: DraftRow; context: OrderProductReadContext; mobile: boolean; disabled?: boolean; messages: string[]; available: number | null; sourceName: string; showAvailable: boolean }>()
 const emit = defineEmits<{ 'update:row': [row: DraftRow]; remove: [] }>()
 const name = computed(() => [props.row.name || 'Sin nombre', props.row.variantName].filter(Boolean).join(' · '))
@@ -19,27 +20,30 @@ function pickVariant(value: string | string[] | null) {
   emit('update:row', { ...props.row, variantId: value, variantName: variants.items.value.find(item => item.id === value)?.name ?? null })
 }
 function setQuantity(value: string) { emit('update:row', { ...props.row, quantity: value }) }
+// Read gap §4.2/§11: availableAtSource (or the search's estimate for a new line), and a warning before sending.
+const availableText = computed(() => props.row.available?.quantityDisplay ?? '—')
+const shortText = computed(() => exceedsAvailable(props.row)
+  ? `Envías ${integerOf(props.row.quantity)} y hay ${props.row.available!.quantityDisplay} ${plural(props.row.available!.quantity, 'disponible', 'disponibles')}: no alcanzará al enviar.` : '')
+const lotsText = computed(() => props.row.lots ? `Lotes elegidos: ${props.row.lots.map(lot => lot.quantity).join(' + ')} (salen esos lotes, no por caducidad)` : '')
+const secondary = computed(() => [props.row.lineId && props.row.variantName ? `Variante ${props.row.variantName}` : null, props.row.sku].filter(Boolean).join(' · '))
 const result = computed(() => {
   if (props.available !== null) return { label: `Disponible: ${props.available}`, tone: 'warning' as const }
   if (props.messages.length) return { label: 'Revisa este producto', tone: 'danger' as const }
   if (exceedsAvailable(props.row)) return { label: 'No alcanza', tone: 'warning' as const }
   return { label: 'Listo', tone: 'success' as const }
 })
-// Read gap §4.2/§11: availableAtSource, and a warning before sending when the quantity is more than it.
-const availableText = computed(() => props.row.available?.quantityDisplay ?? '—')
-const shortText = computed(() => exceedsAvailable(props.row)
-  ? `Envías ${integerOf(props.row.quantity)} y hay ${props.row.available!.quantityDisplay} ${plural(props.row.available!.quantity, 'disponible', 'disponibles')}: no alcanzará al enviar.` : '')
-const lotsText = computed(() => props.row.lots ? `Lotes elegidos: ${props.row.lots.map(lot => lot.quantity).join(' + ')} (salen esos lotes, no por caducidad)` : '')
+const flagged = computed(() => props.available !== null || props.messages.length > 0 || Boolean(shortText.value))
 const testId = computed(() => `draft-line-${props.row.lineId ?? props.row.key}`)
+const availableTitle = computed(() => `Disponible en ${props.sourceName}`)
 </script>
 
 <template>
-  <li v-if="mobile" :data-testid="testId" :class="{ 'is-flagged': available !== null || messages.length }">
+  <li v-if="mobile" :data-testid="testId" :class="{ 'is-flagged': flagged }">
     <div class="tr-card-top">
       <div class="min-w-0">
         <p class="rc-name">{{ name }}</p>
-        <p v-if="row.lineId && row.variantName" class="rc-sub">Variante {{ row.variantName }}</p>
-        <p v-if="showAvailable" class="rc-sub">Disponible en {{ sourceName }}: <b data-testid="line-available" class="hf-figure">{{ availableText }}</b></p>
+        <p v-if="secondary" class="rc-sub">{{ secondary }}</p>
+        <p v-if="showAvailable" class="rc-sub">{{ availableTitle }}: <b data-testid="line-available" class="hf-figure">{{ availableText }}</b></p>
         <p v-if="lotsText" class="rc-sub">{{ lotsText }}</p>
       </div>
       <button type="button" class="tr-remove" :aria-label="`Quitar ${name}`" :disabled="disabled" @click="emit('remove')"><UIcon name="i-lucide-x" aria-hidden="true" /></button>
@@ -50,23 +54,24 @@ const testId = computed(() => `draft-line-${props.row.lineId ?? props.row.key}`)
       <StatusBadge :label="result.label" :tone="result.tone" aria-prefix="Resultado:" />
     </div>
     <p v-if="shortText" class="tr-notice is-warning"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ shortText }}</p>
-    <p v-for="(message, n) in messages" :key="n" class="tr-notice is-danger"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ message }}</p>
+    <p v-for="(message, n) in messages" :key="n" class="tr-field-error"><UIcon name="i-lucide-circle-alert" aria-hidden="true" />{{ message }}</p>
   </li>
   <div v-else :data-testid="testId" class="tr-line" role="row">
-    <div class="tr-row is-draft" :class="{ 'is-flagged': available !== null || messages.length || shortText, 'has-available': showAvailable }">
-      <div role="cell" class="rc-cell"><span class="rc-name">{{ row.name || 'Sin nombre' }}</span><span v-if="lotsText" class="rc-sub">{{ lotsText }}</span></div>
+    <div class="tr-row is-draft" :class="{ 'is-flagged': flagged, 'has-available': showAvailable }">
       <div role="cell" class="rc-cell">
+        <span class="rc-name">{{ row.name || 'Sin nombre' }}</span>
+        <span v-if="secondary" class="rc-sub">{{ secondary }}</span>
         <HfCombobox v-if="choosingVariant" data-testid="draft-variant" :label="`Variante de ${row.name}`" placeholder="Elige la variante" :items="variantItems" :model-value="row.variantId" :disabled="disabled" @update:model-value="pickVariant" />
-        <span v-else class="rc-sub">{{ row.variantName ?? '—' }}</span>
+        <span v-if="lotsText" class="rc-sub">{{ lotsText }}</span>
       </div>
-      <div v-if="showAvailable" role="cell" class="rc-cell rc-num"><span data-testid="line-available" class="rc-fig hf-figure">{{ availableText }}</span></div>
+      <div v-if="showAvailable" role="cell" class="rc-cell rc-num"><span data-testid="line-available" class="rc-fig hf-figure" :title="availableTitle">{{ availableText }}</span></div>
       <div role="cell" class="rc-cell rc-center">
         <ReceiptQuantityStepper :model-value="row.quantity" :name="name" :min="1" :pending="null" quantity-label="Envías" :disabled="disabled" :invalid="messages.length > 0" @update:model-value="setQuantity" />
       </div>
       <div role="cell" class="rc-cell">
         <StatusBadge :label="result.label" :tone="result.tone" aria-prefix="Resultado:" />
         <span v-if="shortText" class="tr-notice is-warning">{{ shortText }}</span>
-        <span v-for="(message, n) in messages" :key="n" class="tr-notice is-danger">{{ message }}</span>
+        <span v-for="(message, n) in messages" :key="n" class="tr-field-error">{{ message }}</span>
       </div>
       <div role="cell" class="rc-cell rc-center">
         <button type="button" class="tr-remove" :aria-label="`Quitar ${name}`" :disabled="disabled" @click="emit('remove')"><UIcon name="i-lucide-x" aria-hidden="true" /></button>

@@ -133,6 +133,20 @@ export const navigationGroups: NavGroup[] = [
       },
     ],
   },
+  // Handoff 71 §11 and artboard 01 (audit B1): «Traspasos» lives in «Inventario», before «Compras».
+  {
+    id: 'inventory',
+    label: 'Inventario',
+    icon: 'i-lucide-warehouse',
+    defaultOpen: true,
+    children: [{
+      id: 'inventory-transfers',
+      label: 'Traspasos',
+      icon: 'i-lucide-arrow-left-right',
+      to: '/inventory/transfers',
+      permission: ['read', 'BranchTransfer'],
+    }],
+  },
   {
     id: 'procurement',
     label: 'Compras',
@@ -157,14 +171,6 @@ export const navigationGroups: NavGroup[] = [
       icon: 'i-lucide-package-check',
       to: '/procurement/receipts',
       permission: ['read', 'ProcurementGoodsReceipt'],
-    }, {
-      // Handoff 71 §11: transfers between branches. Here (not a new «Inventario» group) because the sidebar has no
-      // inventory group, the structure guard caps it at 7 groups, and transfers reuse the receiving checklist.
-      id: 'inventory-transfers',
-      label: 'Traspasos',
-      icon: 'i-lucide-arrow-left-right',
-      to: '/inventory/transfers',
-      permission: ['read', 'BranchTransfer'],
     }],
   },
   // ODD dashboard-analytics D1: the "Analítica" navigation group and the

@@ -24,7 +24,7 @@ vi.mock('@/core/shared/composables/useLeaveGuard', () => ({ useLeaveGuard: vi.fn
 const stubs = {
   Card: { template: '<div><slot/></div>' }, Button: { template: '<button type="button" v-bind="$attrs"><slot/></button>' }, Icon: true,
   Slideover: { props: ['open', 'title'], template: '<section v-if="open" role="dialog" :data-title="title"><slot name="content"/><slot name="body"/></section>' },
-  TransferList: { props: ['items', 'loading', 'canCreate'], emits: ['open', 'create'], template: '<div><slot name="filters"/><slot name="actions"/><slot name="above"/><button v-for="item in items" :key="item.id" type="button" data-testid="transfer-row" @click="$emit(\'open\', item)">{{ item.folio }}</button></div>' },
+  TransferList: { props: ['items', 'loading', 'canCreate'], emits: ['open', 'create'], template: '<div><slot name="filters"/><slot name="above"/><button v-for="item in items" :key="item.id" type="button" data-testid="transfer-row" @click="$emit(\'open\', item)">{{ item.folio }}</button></div>' },
   ToolbarSelectFilter: { props: ['modelValue', 'items', 'label'], emits: ['update:modelValue'], template: '<div data-testid="status-filter"><button v-for="item in items" :key="item.value" type="button" class="status-item" :data-value="item.value" @click="$emit(\'update:modelValue\', item.value)">{{ item.label }}</button></div>' },
   TransferPanel: { props: ['transferId'], template: '<div data-testid="transfer-panel" :data-id="String(transferId)" />' },
   TransferSettingsForm: { props: ['settings'], template: '<div data-testid="settings-form" />' },
@@ -97,6 +97,30 @@ describe('Traspasos page (design 01 · bandeja)', () => {
     const { wrapper } = await mountView('/inventory/transfers?vista=incoming')
     expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['Enviados234', 'Por recibir3', 'Todos237'])
     expect(wrapper.get('[data-testid="transfer-stale-strip"]').text()).toBe('2 traspasos llevan más de 5 días en «Enviado». Si ya llegaron, recíbelos para que el stock aparezca aquí.')
+    wrapper.unmount()
+  })
+  it('A1 · puts «Configuración» and «Nuevo traspaso» in the page header, not in the toolbar', async () => {
+    grants.add('create:BranchTransfer'); grants.add('read:BranchTransferSettings')
+    const { wrapper } = await mountView()
+    const header = wrapper.get('[data-testid="transfers-header"]')
+    expect(header.find('[data-testid="open-transfer-settings"]').exists()).toBe(true)
+    expect(header.find('[data-testid="new-transfer"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+  it('B2 · words the subtitle for the branch that mostly receives or mostly sends', async () => {
+    vi.mocked(transfersApi.list).mockImplementation(async (input: TransferListInput) => ({ items: [], total: 0, page: 1, limit: input.limit, counts: { sent: 0, incoming: 3, stale: 0 } }))
+    let view = await mountView()
+    expect(view.wrapper.get('.hf-page-subtitle').text()).toBe('Mercancía entre tus sucursales. Lo que te envían aparece en «Por recibir».')
+    view.wrapper.unmount()
+    vi.mocked(transfersApi.list).mockImplementation(async (input: TransferListInput) => ({ items: [], total: 0, page: 1, limit: input.limit, counts: { sent: 3, incoming: 0, stale: 0 } }))
+    view = await mountView()
+    expect(view.wrapper.get('.hf-page-subtitle').text()).toBe('Mercancía entre tus sucursales. Lo que envías sale de tu stock al enviarlo.')
+    view.wrapper.unmount()
+  })
+  it('B3 · closes the list with «N de M traspasos · Más recientes primero»', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.get('[data-testid="transfer-pager"]').text()).toContain('1 de 1 traspaso')
+    expect(wrapper.get('[data-testid="transfer-pager"]').text()).toContain('Más recientes primero')
     wrapper.unmount()
   })
   it('filters by status', async () => {

@@ -18,13 +18,14 @@ describe('transfer movements in the kardex', () => {
   ] as const)('names %s «%s»', (type, label) => {
     expect(movementTypeLabel(type)).toBe(label)
   })
-  it('folds the buckets of one transfer into one row that links to the transfer, with the folio as detail', () => {
+  it('folds the buckets of one transfer into one row whose single link names the folio (audit B12: «Ver T-0235»)', () => {
     const rows = buildKardexRows([movement({ id: 'b', lotId: 'l2', labels: { product: 'Amoxicilina', variant: null, lot: 'AMX-2702' }, delta: -4 }), movement({ id: 'a' })], new Set())
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ kind: 'group', typeLabel: 'Salida por traspaso', delta: -12, transferId: 't-235', receiptId: null, detail: 'T-0235' })
+    expect(rows[0]).toMatchObject({ kind: 'group', typeLabel: 'Salida por traspaso', delta: -12, transferId: 't-235', transferFolio: 'T-0235', receiptId: null, detail: '' })
   })
   it('links no transfer for other movements', () => {
     const rows = buildKardexRows([movement({ id: 'x', type: 'ADJUSTMENT', group: { type: 'ADJUSTMENT', id: 'adj' } })], new Set())
     expect(rows[0]!.transferId).toBeNull()
+    expect(rows[0]!.transferFolio).toBeNull()
   })
 })

@@ -12,6 +12,7 @@ vi.mock('../../api/transfers.api', () => ({
   transferSettingsApi: { get: vi.fn(), update: vi.fn() },
 }))
 const picker = vi.hoisted(() => ({ items: [] as unknown[] }))
+vi.mock('../../composables/useTransferProducts', async () => ({ useTransferProducts: (await import('@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts')).usePurchaseOrderProducts }))
 vi.mock('@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts', async () => {
   const { shallowRef, computed } = await import('vue')
   return {
@@ -80,7 +81,7 @@ describe('receive in the destination (design 01 · checklist)', () => {
     await row(wrapper, 'amox').get('[data-testid="line-quantity"]').setValue('10')
     expect(row(wrapper, 'amox').get('[data-testid="row-result"]').text()).toContain('Falta 2')
     expect(wrapper.get('[data-testid="receive-detail-amox"]').text()).toContain('queda «Recibido con diferencias»')
-    expect(wrapper.get('[data-testid="receipt-summary"]').text()).toContain('Faltan piezas en 1')
+    expect(wrapper.get('[data-testid="transfer-summary"]').text()).toContain('Faltan 2 piezas')
     await wrapper.get('[data-testid="submit-receive"]').trigger('click'); await flushPromises()
     const [id, body, key] = vi.mocked(transfersApi.receive).mock.calls[0]!
     expect(id).toBe('t-235')
@@ -213,7 +214,7 @@ describe('draft and send in the source', () => {
     const wrapper = mountPanel('t-235', { tenantId: 'cedis' }); await flushPromises()
     expect(wrapper.get('[data-testid="transfer-title"]').text()).toBe('Traspaso T-0235')
     await wrapper.get('[data-testid="draft-send"]').trigger('click')
-    expect(wrapper.get('[data-testid="modal-description"]').text()).toBe('Las 34 piezas salen del stock de CEDIS en cuanto confirmes, y IKAAN PETS podrá recibirlas. Si te equivocas, puedes cancelar el envío y el stock regresa a los mismos lotes.')
+    expect(wrapper.get('[data-testid="modal-description"]').text()).toBe('Las 34 piezas salen del stock de CEDIS en cuanto confirmes, y IKAAN PETS podrá recibirlas. Si te equivocas, puedes cancelar el envío y el stock regresa.')
     expect(transfersApi.send).not.toHaveBeenCalled()
     await wrapper.get('[data-testid="confirm-send"]').trigger('click'); await flushPromises()
     expect(transfersApi.updateDraft).not.toHaveBeenCalled()
@@ -272,11 +273,11 @@ describe('draft and send in the source', () => {
 })
 
 describe('recover a sent transfer and resolve a shortage (source)', () => {
-  it('says «La pieza regresa» when only one piece was sent', async () => {
+  it('says «La pieza regresa» when only one piece was sent (no lots: no «mismo lote», audit M10)', async () => {
     vi.mocked(transfersApi.get).mockResolvedValue(transfer({ direction: 'OUTGOING', totalQuantity: 1, lines: [{ ...lines.arena, quantity: 1 }] }))
     const wrapper = mountPanel('t-235', { tenantId: 'cedis' }); await flushPromises()
     await wrapper.get('[data-testid="cancel-transfer"]').trigger('click')
-    expect(wrapper.get('[data-testid="modal-description"]').text()).toBe('La pieza regresa al stock de CEDIS, al mismo lote de donde salió. IKAAN PETS ya no podrá recibirlo.')
+    expect(wrapper.get('[data-testid="modal-description"]').text()).toBe('La pieza regresa al stock de CEDIS. IKAAN PETS ya no podrá recibirlo.')
     wrapper.unmount()
   })
   it('«Cancelar envío» requires the reason and says the stock comes back', async () => {

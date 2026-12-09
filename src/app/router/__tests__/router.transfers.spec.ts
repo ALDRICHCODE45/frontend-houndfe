@@ -23,9 +23,14 @@ describe('branch transfer route and navigation', () => {
     expect(route?.meta.permission).toEqual(['read', 'BranchTransfer'])
     expect(route?.meta.layout).toBe('dashboard')
   })
-  it('lists «Traspasos» under Compras after Recepciones, only with read:BranchTransfer', () => {
-    const group = navigationGroups.find(item => item.id === 'procurement')!
-    expect(group.children[group.children.length - 1]).toMatchObject({ id: 'inventory-transfers', label: 'Traspasos', to: '/inventory/transfers', permission: ['read', 'BranchTransfer'] })
+  // Audit B1: handoff 71 §11 and artboard 01 put «Traspasos» under «Inventario», before «Compras».
+  it('lists «Traspasos» in its own «Inventario» group before Compras, only with read:BranchTransfer', () => {
+    const ids = navigationGroups.map(item => item.id)
+    expect(ids.indexOf('inventory')).toBe(ids.indexOf('procurement') - 1)
+    const group = navigationGroups.find(item => item.id === 'inventory')!
+    expect(group.label).toBe('Inventario')
+    expect(group.children).toHaveLength(1)
+    expect(group.children[0]).toMatchObject({ id: 'inventory-transfers', label: 'Traspasos', to: '/inventory/transfers', permission: ['read', 'BranchTransfer'] })
     const groups = filterAccessibleGroups(navigationGroups, permission => permission?.[0] === 'read' && permission?.[1] === 'BranchTransfer')
     expect(groups.flatMap(item => item.children).map(child => child.to)).toEqual(['/inventory/transfers'])
   })

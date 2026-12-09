@@ -35,6 +35,8 @@ export function useTransferPanel(transferId: MaybeRefOrGetter<string | null>, co
   })
   const commands = useTransferCommands(() => ({ ...scope.value, canUpdateSettings: false }))
   const received = shallowRef<BranchTransfer | null>(null)
+  /** Lines received as a new copy (audit A3: «Se creó …» on the success screen). */
+  const receivedCopies = shallowRef<string[]>([])
   const receivable = computed(() => transfer.value?.direction === 'INCOMING' && transfer.value.status === 'SENT' && scope.value.canReceive)
   const preview = useReceivePreview(id, () => ({ ...scope.value, canRead: scope.value.canReceive }), () => receivable.value)
   const isDraft = computed(() => id.value === null || (transfer.value?.direction === 'OUTGOING' && transfer.value.status === 'DRAFT'))
@@ -144,10 +146,11 @@ export function useTransferPanel(transferId: MaybeRefOrGetter<string | null>, co
     settle(outcome)
     if (outcome.status === 'applied') hooks.deleted()
   }
-  async function receive(input: ReceiveInput) {
+  async function receive(input: ReceiveInput, copies: string[] = []) {
     const current = transfer.value
     if (!current) return
     startFeedback()
+    receivedCopies.value = copies
     const outcome = await commands.receive(current.id, input)
     settle(outcome)
     if (outcome.status === 'applied' && outcome.kind === 'receive') { adopt(outcome.transfer); received.value = outcome.transfer }
@@ -177,7 +180,11 @@ export function useTransferPanel(transferId: MaybeRefOrGetter<string | null>, co
     // §4.2: a replay with the same key answers the stored response; the command's invalidation reads the live GET.
   }
   function showTransfer() { received.value = null }
+  /** Audit A4: a line edit after an out-of-stock send makes its banner and footer stale. */
+  function dropStaleShortages() {
+    if (commands.lastKind.value === 'send' && commands.error.value && !commands.isPending.value && !commands.hasUncertainResult.value) commands.clearFeedback()
+  }
 
-  return { id, transfer, detail, preview, branches, commands, mode, dialog, reason, notice, pending, formKey, message, readMessage, previewMessage, locked, shortages,
+  return { id, transfer, detail, preview, branches, commands, mode, dialog, reason, notice, pending, formKey, message, readMessage, previewMessage, locked, shortages, receivedCopies, dropStaleShortages,
     saveDraft, requestSend, confirmSend, open, dismiss, confirmCancel, confirmDelete, receive, resolve, retry, showTransfer }
 }

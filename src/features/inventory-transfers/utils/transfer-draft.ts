@@ -10,6 +10,7 @@ export interface DraftRow {
   variantId: string | null
   name: string
   variantName: string | null
+  sku: string | null
   /** null = unknown (a saved line keeps the variant it has). */
   hasVariants: boolean | null
   quantity: string
@@ -31,16 +32,18 @@ export function draftFromTransfer(transfer: BranchTransfer | null): DraftBuffer 
     notes: transfer.notes ?? '',
     lines: [...transfer.lines].sort((a, b) => a.position - b.position).map(line => ({
       key: nextKey(), lineId: line.id, productId: line.sourceProductId, variantId: line.sourceVariantId, name: line.productName,
-      variantName: line.variantName, hasVariants: line.sourceVariantId ? true : null, quantity: String(line.quantity),
+      variantName: line.variantName, sku: line.sku, hasVariants: line.sourceVariantId ? true : null, quantity: String(line.quantity),
       lots: line.requestedLots?.length ? line.requestedLots.map(lot => ({ lotId: lot.lotId, quantity: lot.quantity })) : null,
       available: line.availableAtSource ?? null,
     })),
   }
 }
 
-/** A product picked from the branch catalog, starting at 1. */
-export function withProduct(product: { id: string; name: string; hasVariants: boolean }): DraftRow {
-  return { key: nextKey(), lineId: null, productId: product.id, variantId: null, name: product.name, variantName: null, hasVariants: product.hasVariants, quantity: '1', lots: null, available: null }
+/** A product picked from the branch catalog, starting at 1; its availability is seeded from the search (audit M3). */
+export function withProduct(product: { id: string; name: string; hasVariants: boolean; sku?: string | null; available?: number | null }): DraftRow {
+  const available = typeof product.available === 'number' && !product.hasVariants
+    ? { quantity: product.available, quantityScale: 1, displayUnit: null, quantityDisplay: String(product.available) } : null
+  return { key: nextKey(), lineId: null, productId: product.id, variantId: null, name: product.name, variantName: null, sku: product.sku ?? null, hasVariants: product.hasVariants, quantity: '1', lots: null, available }
 }
 
 export const integerOf = (text: string): number | null => /^\s*\d+\s*$/.test(text) ? Number(text) : null
