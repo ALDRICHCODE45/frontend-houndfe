@@ -1,3 +1,4 @@
+import { SALE_PRICE_LIST_FALLBACK } from '../../../utils/salePriceList'
 /**
  * bulk-selling T5 (S7, handoff 73 §4.2, §9.3): the POS catalog only knows PUBLICO prices. A pack
  * without a fixed price is charged at the sale's list (the line's `unitPriceCents`), so with a
@@ -91,6 +92,16 @@ describe('BulkQuantityDialog — price list of the sale', () => {
     expect(bolsa).not.toContain('$40.00')
     expect(q('[data-testid="bulk-qty-list-note"]')!.textContent).toBe(
       'Con la lista MAYOREO, el precio final aparece al agregarlo.',
+    )
+  })
+
+  // Re-verify N2: a list not loaded yet has no name; never «la lista la lista de la venta».
+  it('a list without a loaded name reads «la lista de la venta» once', async () => {
+    mountDialog({ priceListName: SALE_PRICE_LIST_FALLBACK })
+    await flushPromises()
+    expect(document.body.textContent).not.toContain('la lista la lista')
+    expect(q('[data-testid="bulk-qty-list-note"]')!.textContent).toBe(
+      'Con la lista de la venta, el precio final aparece al agregarlo.',
     )
   })
 

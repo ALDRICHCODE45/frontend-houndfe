@@ -98,7 +98,7 @@ export function findOverlappingTargets(
  * pointed at the same helper guarantees the form's `UAlert` shows exactly
  * what the tests prove.
  */
-const OVERLAP_TAIL = 'no puede estar en «Compra» y en «Obtiene». Si lo dejas así, la promoción no se podrá guardar.'
+const OVERLAP_TAIL = 'no puede estar en «Si el cliente compra» y en «El cliente obtiene». Si lo dejas así, la promoción no se podrá guardar.'
 
 const OVERLAP_SUBJECT: Record<PromotionTargetType, string> = {
   PRODUCTS: 'Un mismo producto',
@@ -113,7 +113,7 @@ const OVERLAP_SUBJECT: Record<PromotionTargetType, string> = {
  */
 export function overlapAlertDescription(targetType: PromotionTargetType | '', withPack: boolean): string {
   if (targetType === 'PRODUCTS' && withPack) {
-    return 'Un producto y sus paquetes no pueden estar uno en «Compra» y otro en «Obtiene»; dos paquetes distintos sí. Si lo dejas así, la promoción no se podrá guardar.'
+    return 'Un producto y sus paquetes no pueden estar uno en «Si el cliente compra» y otro en «El cliente obtiene»; dos paquetes distintos sí. Si lo dejas así, la promoción no se podrá guardar.'
   }
   const subject = targetType ? OVERLAP_SUBJECT[targetType] : 'Lo mismo'
   return `${subject} ${OVERLAP_TAIL}`

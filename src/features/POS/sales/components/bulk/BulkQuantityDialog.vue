@@ -29,6 +29,7 @@ import type { ProductPresentation } from '@/features/POS/products/interfaces/bul
 import { formatPricePerUnit, kgTextToBaseUnits, parseKgInput } from '@/features/POS/products/utils/bulk'
 import { bulkChoicePreview, bulkLineErrorMessage, type BulkQuantityChoice } from '../../utils/bulkLine.utils'
 import type { BulkAddTarget } from './bulkTarget'
+import { SALE_PRICE_LIST_FALLBACK } from '../../utils/salePriceList'
 
 type Mode = BulkQuantityChoice['mode']
 
@@ -84,13 +85,17 @@ const title = computed(() => {
   return target.variantName ? `${target.productName} · ${target.variantName}` : target.productName
 })
 const onOtherList = computed(() => !!props.priceListName)
+/** «la lista MAYOREO», or the fallback that already reads as a phrase (never «la lista la lista…»). */
+const listPhrase = computed(() =>
+  props.priceListName === SALE_PRICE_LIST_FALLBACK ? SALE_PRICE_LIST_FALLBACK : `la lista ${props.priceListName}`,
+)
 const priceLabel = computed(() => {
-  if (onOtherList.value) return `Precio por ${unit.value} de la lista ${props.priceListName}`
+  if (onOtherList.value) return `Precio por ${unit.value} de ${listPhrase.value}`
   if (props.target?.priceCents == null) return 'Sin precio por kg'
   return formatPricePerUnit(props.target.priceCents, unit.value)
 })
 const listNote = computed(() =>
-  onOtherList.value ? `Con la lista ${props.priceListName}, el precio final aparece al agregarlo.` : null,
+  onOtherList.value ? `Con ${listPhrase.value}, el precio final aparece al agregarlo.` : null,
 )
 
 /** A pack whose price does not depend on the list: fixed, or any pack on PUBLICO. */

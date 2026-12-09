@@ -266,7 +266,7 @@ describe('ADVANCED overlap with packs', () => {
 })
 
 describe('ADVANCED overlap alert copy (F1)', () => {
-  const tail = 'no puede estar en «Compra» y en «Obtiene». Si lo dejas así, la promoción no se podrá guardar.'
+  const tail = 'no puede estar en «Si el cliente compra» y en «El cliente obtiene». Si lo dejas así, la promoción no se podrá guardar.'
   it('names what the sides hold', () => {
     expect(overlapAlertDescription('PRODUCTS', false)).toBe(`Un mismo producto ${tail}`)
     expect(overlapAlertDescription('CATEGORIES', false)).toBe(`Una misma categoría ${tail}`)
@@ -276,7 +276,7 @@ describe('ADVANCED overlap alert copy (F1)', () => {
 
   it('a product and one of its packs is named as such', () => {
     expect(overlapAlertDescription('PRODUCTS', true)).toBe(
-      'Un producto y sus paquetes no pueden estar uno en «Compra» y otro en «Obtiene»; dos paquetes distintos sí. Si lo dejas así, la promoción no se podrá guardar.',
+      'Un producto y sus paquetes no pueden estar uno en «Si el cliente compra» y otro en «El cliente obtiene»; dos paquetes distintos sí. Si lo dejas así, la promoción no se podrá guardar.',
     )
   })
 })

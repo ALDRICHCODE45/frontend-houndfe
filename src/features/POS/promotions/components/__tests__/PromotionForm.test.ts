@@ -417,7 +417,7 @@ describe('PromotionForm', () => {
     expect(alert.exists()).toBe(true)
     // F1: the copy names what the sides hold (here categories), never «producto» for a category.
     expect(alert.text()).toContain(
-      'Una misma categoría no puede estar en «Compra» y en «Obtiene». Si lo dejas así, la promoción no se podrá guardar.',
+      'Una misma categoría no puede estar en «Si el cliente compra» y en «El cliente obtiene». Si lo dejas así, la promoción no se podrá guardar.',
     )
 
     // The submit button MUST still be present (non-blocking).
