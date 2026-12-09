@@ -130,6 +130,32 @@ describe('fetchCatalogProductDetail', () => {
     await expect(fetchCatalogProductDetail('centro', productId, priceListId)).resolves.toEqual(body)
   })
 
+  it('accepts the axes of the product and the options of each variant (handoff 68)', async () => {
+    const body = withResponse({
+      axes: [
+        { name: 'Tamaño', position: 0 },
+        { name: 'Color', position: 1 },
+      ],
+      variants: [
+        {
+          ...response.variants[0],
+          name: 'Chico / Azul',
+          option: 'Tamaño',
+          value: 'Chico',
+          options: [
+            { axis: 'Tamaño', value: 'Chico' },
+            { axis: 'Color', value: 'Azul' },
+          ],
+        },
+      ],
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 200 })),
+    )
+    await expect(fetchCatalogProductDetail('centro', productId, priceListId)).resolves.toEqual(body)
+  })
+
   it('accepts documented nullable detail fields', async () => {
     const nullableResponse = withResponse({
       description: null,

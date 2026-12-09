@@ -13,6 +13,11 @@ import '../styles/products-plain-table.css'
  *                             amount (InlinePriceInput)
  *   action(key, id) — photos | details | packaging | edit | delete (delete is confirmed by the owner)
  *   retry() — the error state's Reintentar
+ *   update-option(id, axisIndex, value) — pending rows with axes: the value typed in that axis cell
+ *
+ * Axes (handoff 68): with `axes`, one column per axis follows the name; each cell is the row's
+ * value on that axis (`row.options`, same order), required, and editable only while pending. The
+ * name column then shows the composed name, read-only.
  *
  * Slots:
  *   photo({ row }) — saved rows only: the variant's photo thumbnail (VariantImagesPopover), first column
@@ -35,6 +40,8 @@ export interface ProductVariantRow {
   priceCents: number
   /** Name used in the owner's delete confirmation. */
   deleteName: string
+  /** Handoff 68: the value on each of the table's `axes`, in the same order. */
+  options?: string[]
 }
 
 const props = defineProps<{
@@ -51,6 +58,8 @@ const props = defineProps<{
   packaging?: boolean
   /** D15: the product's public price, used by a variant without its own price. */
   inheritedPriceCents?: number
+  /** Handoff 68: the product's axis names, in order; empty or absent for a product without axes. */
+  axes?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -59,12 +68,20 @@ const emit = defineEmits<{
   'commit-price': [id: string, cents: number]
   action: [key: string, id: string]
   retry: []
+  'update-option': [id: string, axisIndex: number, value: string]
 }>()
 
 const slots = useSlots()
 /** The photo column: saved variants only (a pending one has nowhere to keep photos yet). */
 const showPhoto = computed(() => !props.pending && Boolean(slots.photo))
-const columnCount = computed(() => (props.showStock ? 4 : 3) + (showPhoto.value ? 1 : 0))
+const axisNames = computed(() => props.axes ?? [])
+const hasAxes = computed(() => axisNames.value.length > 0)
+const columnCount = computed(
+  () => (props.showStock ? 4 : 3) + (showPhoto.value ? 1 : 0) + axisNames.value.length,
+)
+function axisValue(row: ProductVariantRow, index: number): string {
+  return row.options?.[index] ?? ''
+}
 /** Below 640px the rows stack as cards and the heading (with the stock hint) is visually hidden: say it once
  * above them (aria-hidden, since screen readers still read the heading). */
 const showPhoneStockHint = computed(() => props.showStock && !props.pending && props.rows.length > 0)
@@ -120,7 +137,11 @@ function actionsFor(): RowAction[] {
       <thead>
         <tr>
           <th v-if="showPhoto" class="w-[72px] px-4 py-3"><span class="sr-only">Foto</span></th>
-          <th class="px-4 py-3 text-left font-semibold">Variante</th>
+          <th class="px-4 py-3 text-left font-semibold">
+            Variante
+            <span v-if="hasAxes" class="block text-xs font-normal text-muted">Se arma con los valores</span>
+          </th>
+          <th v-for="axis in axisNames" :key="axis" class="px-4 py-3 text-left font-semibold">{{ axis }}</th>
           <th v-if="showStock" class="px-4 py-3 text-right font-semibold">
             Existencias
             <span v-if="!pending" class="block text-xs font-normal text-muted">{{ STOCK_ADJUST_HINT }}</span>
@@ -154,6 +175,25 @@ function actionsFor(): RowAction[] {
           <td class="px-4 py-3" data-area="name">
             <div class="font-semibold text-highlighted">{{ row.label }}</div>
             <div v-if="codesOf(row)" class="text-xs text-muted" data-testid="variant-codes">{{ codesOf(row) }}</div>
+          </td>
+          <td
+            v-for="(axis, axisIndex) in axisNames"
+            :key="axis"
+            class="px-4 py-3"
+            data-area="axis"
+            :data-label="axis"
+          >
+            <UInput
+              v-if="pending"
+              :model-value="axisValue(row, axisIndex)"
+              :aria-label="`${axis} de ${row.label}`"
+              :aria-invalid="axisValue(row, axisIndex).trim() ? undefined : 'true'"
+              :maxlength="100"
+              aria-required="true"
+              class="min-w-[7rem]"
+              @update:model-value="emit('update-option', row.id, axisIndex, String($event ?? ''))"
+            />
+            <template v-else>{{ axisValue(row, axisIndex) }}</template>
           </td>
           <td v-if="showStock" class="px-4 py-3 text-right" data-area="stock" data-label="Existencias">
             <ReadOnlyStock

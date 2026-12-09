@@ -2,6 +2,7 @@ import type { PaginatedResponse, ServerTableParams } from '@/core/shared/types/t
 import type { AxiosProgressEvent } from 'axios'
 import { http } from '@/core/shared/api/http'
 import type {
+  AddProductAxisBody,
   BrandOption,
   BulkUpsertVariantPricesPayload,
   CreateBrandPayload,
@@ -23,11 +24,15 @@ import type {
   ProductAdvancedCatalogForm,
   ProductBackendListResponse,
   ProductBackendResponse,
+  ProductAxis,
   ProductDetail,
+  ProductDetailWithVariants,
   ProductPatchAdvancedCatalogPayload,
   ProductType,
   ProductVariant,
   ProductVariantBackendResponse,
+  RenameProductAxisBody,
+  ReorderProductAxesBody,
   ServiceDetail,
   UpdateLotPayload,
   UpdatePriceListPayload,
@@ -170,7 +175,22 @@ function mapProductDetail(item: ProductBackendResponse): ProductDetail {
     purchaseNetCostCents: item.purchaseCost?.netCents ?? item.purchaseNetCostCents ?? 0,
     purchaseGrossCostCents: item.purchaseCost?.grossCents ?? item.purchaseGrossCostCents ?? 0,
     serviceDetail: normalizeServiceDetail(item.serviceDetail),
+    axes: sortAxes(item.axes),
   }
+}
+
+/** Handoff 68: `axes` in position order; a product without axes (or an older response) reads `[]`. */
+function sortAxes(axes: ProductAxis[] | null | undefined): ProductAxis[] {
+  return [...(axes ?? [])]
+    .sort((a, b) => a.position - b.position)
+    .map((axis) => ({ id: axis.id, name: axis.name, position: axis.position }))
+}
+
+/** The detail the axes endpoints answer, with its recomposed variants when the response carries them. */
+function mapProductDetailWithVariants(item: ProductBackendResponse): ProductDetailWithVariants {
+  const detail: ProductDetailWithVariants = mapProductDetail(item)
+  if (Array.isArray(item.variants)) detail.variants = item.variants.map((variant) => mapVariant(item.id, variant))
+  return detail
 }
 
 function normalizeServiceDetail(raw: ServiceDetail | null | undefined): ServiceDetail | null {
@@ -248,6 +268,7 @@ function mapVariant(productId: string, item: ProductVariantBackendResponse): Pro
     name: item.name,
     option: item.option ?? null,
     value: item.value ?? null,
+    options: (item.options ?? []).map((option) => ({ axis: option.axis, value: option.value })),
     sku: item.sku ?? null,
     barcode: item.barcode ?? null,
     priceCents: item.priceCents ?? item.price?.priceCents ?? 0,
@@ -540,6 +561,28 @@ export const productApi = {
 
   async removeVariant(productId: string, variantId: string): Promise<void> {
     await http.delete(`/products/${productId}/variants/${variantId}`)
+  },
+
+  // ── Variant axes (handoff 68): each answers the full product detail ──
+
+  async addAxis(productId: string, body: AddProductAxisBody): Promise<ProductDetailWithVariants> {
+    const { data } = await http.post<ProductBackendResponse>(`/products/${productId}/axes`, body)
+    return mapProductDetailWithVariants(data)
+  },
+
+  async renameAxis(productId: string, axisId: string, body: RenameProductAxisBody): Promise<ProductDetailWithVariants> {
+    const { data } = await http.patch<ProductBackendResponse>(`/products/${productId}/axes/${axisId}`, body)
+    return mapProductDetailWithVariants(data)
+  },
+
+  async reorderAxes(productId: string, body: ReorderProductAxesBody): Promise<ProductDetailWithVariants> {
+    const { data } = await http.put<ProductBackendResponse>(`/products/${productId}/axes/order`, body)
+    return mapProductDetailWithVariants(data)
+  },
+
+  async removeAxis(productId: string, axisId: string): Promise<ProductDetailWithVariants> {
+    const { data } = await http.delete<ProductBackendResponse>(`/products/${productId}/axes/${axisId}`)
+    return mapProductDetailWithVariants(data)
   },
 
   async getLots(productId: string): Promise<ProductLot[]> {
