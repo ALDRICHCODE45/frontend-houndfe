@@ -504,3 +504,60 @@ describe('reserved stock in the panel', () => {
     expect(total(wrapper)).toBe('24')
   })
 })
+
+// Live audit H2, L8, M6: the stock reading is fully visible at 1440 and 390, «Vendible» only when it
+// differs, and «Ajustar» is a 44px control.
+describe('stock reading layout (live audit)', () => {
+  const reservedPlain = snapshot({
+    product: {
+      id: 'p3', name: 'Rascador de Sisal Torre 80 cm', useStock: true, quantity: 0, untracked: { quantity: 0, version: 1 }, sellable: 0,
+      stockOnHand: 2, reserved: { total: 2, backorders: 0, deferredSales: 2 },
+    },
+    lots: [], variants: [],
+  })
+
+  it('gives Existencias room for «N · M apartados» and its breakdown (≥ 240px, never squeezed under it)', async () => {
+    vi.mocked(inventoryApi.getStock).mockResolvedValue(reservedPlain)
+    vi.mocked(inventoryApi.listMovements).mockResolvedValue({ items: [], nextCursor: null })
+    const wrapper = setup({}, 'p3')
+    await flushPromises()
+    const columns = stockTableComponent(wrapper).props('columns') as Array<{ id?: string; size?: number; minSize?: number }>
+    const quantity = columns.find(column => column.id === 'quantity')!
+    expect(quantity.size).toBeGreaterThanOrEqual(240)
+    expect(quantity.minSize).toBeGreaterThanOrEqual(240)
+    expect(rows(wrapper)[0]!.get('[data-testid="stock-quantity"]').text().replace(/\s+/g, ' ')).toContain('2 · 2 apartados')
+  })
+
+  it('on phones puts the name on its own line and the figures with «Ajustar» below it', async () => {
+    isBelowBreakpoint.value = true
+    vi.mocked(inventoryApi.getStock).mockResolvedValue(reservedPlain)
+    vi.mocked(inventoryApi.listMovements).mockResolvedValue({ items: [], nextCursor: null })
+    const wrapper = setup({}, 'p3')
+    await flushPromises()
+    const card = wrapper.get('[data-testid="stock-card"]')
+    expect(card.get('[data-testid="stock-card-text"] [data-testid="stock-label"]').text()).toBe('Rascador de Sisal Torre 80 cm')
+    const footer = card.get('[data-testid="stock-card-footer"]')
+    expect(footer.find('[data-testid="stock-quantity"]').exists()).toBe(true)
+    expect(footer.find('[data-testid="stock-adjust"]').exists()).toBe(true)
+    expect(card.get('[data-testid="stock-card-text"]').find('[data-testid="stock-quantity"]').exists()).toBe(false)
+  })
+
+  it('«Ajustar» is a 44px control', async () => {
+    const wrapper = setup()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="stock-adjust"]').classes()).toContain('min-h-11')
+  })
+
+  it('hides «Vendible» when it equals Disponible, and explains it when it differs', async () => {
+    vi.mocked(inventoryApi.getStock).mockResolvedValue(reservedPlain)
+    vi.mocked(inventoryApi.listMovements).mockResolvedValue({ items: [], nextCursor: null })
+    const same = setup({}, 'p3')
+    await flushPromises()
+    expect(same.find('[data-testid="stock-sellable"]').exists()).toBe(false)
+    vi.mocked(inventoryApi.getStock).mockResolvedValue(snapshot())
+    const differs = setup()
+    await flushPromises()
+    expect(differs.get('[data-testid="stock-sellable"]').text()).toBe('64')
+    expect(differs.get('[data-testid="stock-sellable-hint"]').text()).toBe('Vendible no cuenta los lotes vencidos.')
+  })
+})

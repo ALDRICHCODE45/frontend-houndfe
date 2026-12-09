@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import ReservedStockLabel, {
-  hasReservedStock,
-  reservedStockText,
-} from '@/core/shared/components/ReservedStockLabel.vue'
+import { computed, inject, ref } from 'vue'
+import ReservedStockLabel, { hasReservedStock } from '@/core/shared/components/ReservedStockLabel.vue'
 import type { PosCatalogItem } from '../interfaces/sale.types'
+import { catalogStockReading, reservedUnitsOf, type CatalogStockFacts } from '../utils/posCatalogStock.utils'
+import { RESERVED_STOCK_POLICY_KEY } from './reservedStockPolicy'
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -49,44 +48,42 @@ const priceLabel = computed(() => {
 
 // Stock is shown only under the existing `useStock` gate: product stock, or
 // the sum of variant stock when the product row carries none.
-const stockFacts = computed(() => {
+const stockFacts = computed<CatalogStockFacts | null>(() => {
   if (!props.item.useStock) return null
   if (props.item.stock) return props.item.stock
   const variantStocks = props.item.variants
     .map((variant) => variant.stock)
     .filter((stock): stock is NonNullable<typeof stock> => stock != null)
   if (variantStocks.length === 0) return null
-  const reserved = variantStocks.reduce((sum, stock) => sum + (stock.reservedForBackorders ?? 0), 0)
+  const deferred = variantStocks.reduce((sum, stock) => sum + reservedUnitsOf(stock).deferred, 0)
+  const backorders = variantStocks.reduce((sum, stock) => sum + reservedUnitsOf(stock).backorders, 0)
   return {
     quantity: variantStocks.reduce((sum, stock) => sum + stock.quantity, 0),
     minQuantity: variantStocks.reduce((sum, stock) => sum + stock.minQuantity, 0),
-    ...(reserved > 0 ? { reservedForBackorders: reserved } : {}),
+    ...(deferred + backorders > 0 ? { reserved: { total: deferred + backorders, backorders, deferredSales: deferred } } : {}),
   }
 })
 
-// Restock backorders: units held for «pedidos por reposición» are shown next to what is sellable now.
+// Live audit H1 (handoff 70 §2, §8.1): the branch policy decides whether units held by deferred sales
+// can be added (the charge then asks for the PIN). `null` = unknown, the charge decides.
+const reservedPolicy = inject(RESERVED_STOCK_POLICY_KEY, null)
+const reading = computed(() =>
+  stockFacts.value ? catalogStockReading(stockFacts.value, hasVariantList.value, reservedPolicy?.value ?? null) : null,
+)
+
+// Units held by restock backorders and deferred sales, shown next to what is sellable now.
 const reservedUnits = computed(() => {
-  const reserved = stockFacts.value?.reservedForBackorders
-  return hasReservedStock(reserved) ? reserved : null
-})
-
-const isStockLow = computed(
-  () => stockFacts.value != null && stockFacts.value.quantity <= stockFacts.value.minQuantity,
-)
-
-// VENTAS-05: a product without variants and nothing in stock cannot be sold at the counter.
-const isSoldOut = computed(
-  () => !hasVariantList.value && stockFacts.value != null && stockFacts.value.quantity <= 0,
-)
-
-const stockLabel = computed(() => {
   if (!stockFacts.value) return null
-  const { quantity } = stockFacts.value
-  if (reservedUnits.value != null) return reservedStockText(quantity, reservedUnits.value)
-  if (isSoldOut.value) return 'Agotado'
-  const units = `${quantity} ${quantity === 1 ? 'disponible' : 'disponibles'}`
-  return isStockLow.value ? `Solo ${units}` : units
+  const { deferred, backorders } = reservedUnitsOf(stockFacts.value)
+  return hasReservedStock(deferred + backorders) ? deferred + backorders : null
 })
+
+const isStockLow = computed(() => reading.value?.tone === 'low')
+
+// VENTAS-05: a product without variants and nothing sellable cannot be added at the counter.
+const isSoldOut = computed(() => reading.value?.soldOut === true)
+const stockNote = computed(() => reading.value?.note ?? null)
+const stockLabel = computed(() => reading.value?.label ?? null)
 
 // ── Image Error Handling ──────────────────────────────────────────────────────
 
@@ -165,6 +162,11 @@ function isLowStock(item: PosCatalogItem): boolean {
         class="sales-pos-product-stock-line"
         :data-sales-pos-stock="reservedUnits != null ? 'reserved' : isStockLow ? 'low' : 'ok'"
       ><span class="sales-pos-product-stock-dot" aria-hidden="true" />{{ stockLabel }}</p>
+      <p
+        v-if="stockNote"
+        data-testid="card-stock-note"
+        class="text-xs font-semibold text-(--hf-warning)"
+      >{{ stockNote }}</p>
       <button
         type="button"
         data-testid="add-action"

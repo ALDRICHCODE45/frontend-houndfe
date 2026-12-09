@@ -8,6 +8,7 @@
  * disables it again. Without `update:PosSettings` it is read-only.
  */
 import { computed, ref, shallowRef, useId, watch } from 'vue'
+import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import HfMoneyInput from '@/core/shared/components/form/HfMoneyInput.vue'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
 import HfSegmented from '@/core/shared/components/form/HfSegmented.vue'
@@ -23,6 +24,7 @@ import {
 import {
   CREDIT_PIN_NOTE,
   CREDIT_SCOPE_NOTE,
+  REMINDER_OFFSETS_OFF_REASON,
   OVERDUE_POLICY_ITEMS,
   OVER_LIMIT_POLICY_ITEMS,
   formatReminderOffsets,
@@ -31,6 +33,7 @@ import {
   parseCreditDaysInput,
   parseReminderOffsetsInput,
 } from '../utils/creditRules'
+import '../styles/pos-settings-choices.css'
 
 const props = defineProps<{
   settings: PosSettings
@@ -38,6 +41,10 @@ const props = defineProps<{
   saving: boolean
   save: (body: PosSettingsPutBody) => Promise<unknown>
 }>()
+
+// Live audit H3: below sm the 4-option groups stack 2×2 so every label reads whole.
+const isPhone = useBreakpoints(breakpointsTailwind).smaller('sm')
+const policyColumns = computed(() => (isPhone.value ? 2 : 4))
 
 const uid = useId()
 const ids = {
@@ -182,6 +189,8 @@ async function onSave() {
         <p :id="ids.overLimit" class="text-[13px] font-semibold text-(--hf-ink)">Si se pasa del límite</p>
         <HfSegmented
           data-testid="pos-credit-over-limit"
+          class="pos-settings-choices"
+          :columns="policyColumns"
           :items="OVER_LIMIT_POLICY_ITEMS"
           :model-value="overLimit"
           :labelledby="ids.overLimit"
@@ -195,6 +204,8 @@ async function onSave() {
         <p :id="ids.overdue" class="text-[13px] font-semibold text-(--hf-ink)">Si tiene deuda vencida</p>
         <HfSegmented
           data-testid="pos-credit-overdue"
+          class="pos-settings-choices"
+          :columns="policyColumns"
           :items="OVERDUE_POLICY_ITEMS"
           :model-value="overdue"
           :labelledby="ids.overdue"
@@ -204,7 +215,8 @@ async function onSave() {
         <p class="text-[13px] text-(--hf-muted)" data-testid="pos-credit-overdue-help">{{ overdueHelp(overdue) }}</p>
       </div>
 
-      <p v-if="asksPin" class="text-[13px] text-(--hf-muted)">{{ CREDIT_PIN_NOTE }}</p>
+      <!-- Live audit L4: the approver note covers both groups, so it sits after both. -->
+      <p v-if="asksPin" class="text-[13px] text-(--hf-muted)" data-testid="pos-credit-pin-note">{{ CREDIT_PIN_NOTE }}</p>
 
       <div class="space-y-3">
         <HfSwitchRow
@@ -224,11 +236,17 @@ async function onSave() {
             data-testid="pos-credit-offsets"
             placeholder="Ningún recordatorio"
             class="w-full sm:w-64"
-            :disabled="!canUpdate"
+            :disabled="!canUpdate || !reminders"
             :aria-invalid="offsetsError ? 'true' : undefined"
             :aria-describedby="`${ids.offsets}-hint`"
           />
-          <p v-if="offsetsError" :id="`${ids.offsets}-hint`" class="text-[13px] text-(--hf-danger)" role="alert">
+          <p
+            v-if="!reminders"
+            :id="`${ids.offsets}-hint`"
+            class="flex items-center gap-1 text-[13px] text-(--hf-muted)"
+            data-testid="pos-credit-offsets-off"
+          ><UIcon name="i-lucide-lock" class="size-3.5 shrink-0" aria-hidden="true" />{{ REMINDER_OFFSETS_OFF_REASON }}</p>
+          <p v-else-if="offsetsError" :id="`${ids.offsets}-hint`" class="text-[13px] text-(--hf-danger)" role="alert">
             {{ offsetsError }}
           </p>
           <p v-else :id="`${ids.offsets}-hint`" class="text-[13px] text-(--hf-muted)">
@@ -251,6 +269,7 @@ async function onSave() {
           color="primary"
           label="Guardar"
           data-testid="pos-credit-save"
+          class="min-h-11"
           :loading="saving"
           :disabled="!canSave"
         />

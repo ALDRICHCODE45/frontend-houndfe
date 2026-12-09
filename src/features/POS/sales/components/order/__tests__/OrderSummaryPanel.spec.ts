@@ -140,6 +140,17 @@ describe('OrderSummaryPanel — charges', () => {
     expect(charges.text()).not.toContain('Apoyo de envío')
   })
 
+  // Live audit M2: the pickup note follows the branch's stock deduction mode.
+  it.each([
+    ['AT_DELIVERY', 'Recoger en tienda: el stock se aparta al cobrar y sale del inventario cuando el cliente recoge. El saldo se paga al recoger.'],
+    ['AT_SALE', 'Recoger en tienda: el inventario se descuenta al cobrar. El saldo se paga al recoger.'],
+    [null, 'Recoger en tienda: el saldo se paga al recoger.'],
+  ])('store pickup under %s explains when the stock leaves', (stockMode, note) => {
+    const wrapper = mountSummary(makeOrder({ method: 'STORE_PICKUP' }), { stockMode })
+    expect(wrapper.text()).toContain(note)
+    expect(wrapper.text()).not.toContain('al crear el pedido')
+  })
+
   it('store pickup has no shipping lines', () => {
     const wrapper = mountSummary(makeOrder({ method: 'STORE_PICKUP' }))
     expect(wrapper.find('[data-testid="order-charges"]').exists()).toBe(false)

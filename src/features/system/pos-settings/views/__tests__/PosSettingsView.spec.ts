@@ -2,7 +2,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
+import { ref } from 'vue'
 import PosSettingsView from '../PosSettingsView.vue'
+
+// Live audit H3: below sm the 4-option groups stack 2×2.
+const isPhone = ref(false)
+vi.mock('@vueuse/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@vueuse/core')>()
+  return { ...actual, useBreakpoints: () => ({ smaller: () => isPhone }) }
+})
 
 vi.mock('../../api/posSettings.api', () => ({ posSettingsApi: { get: vi.fn(), put: vi.fn() } }))
 
@@ -44,6 +52,7 @@ const saveButton = (wrapper: VueWrapper) => wrapper.get('[data-testid="pos-setti
 
 beforeEach(() => {
   vi.clearAllMocks()
+  isPhone.value = false
   auth.codes = new Set(['read:PosSettings', 'update:PosSettings'])
   api.get.mockResolvedValue({
     manualPriceManagerApprovalPercent: 15,
@@ -167,7 +176,7 @@ describe('PosSettingsView', () => {
       await flushPromises()
       await radio(wrapper, 'pos-stock-mode', 'Al entregar').trigger('click')
       expect(wrapper.get('[data-testid="pos-stock-mode-help"]').text()).toContain('aparta')
-      await radio(wrapper, 'pos-reserved-policy', 'Permitir con PIN de gerente').trigger('click')
+      await radio(wrapper, 'pos-reserved-policy', 'Permitir con PIN').trigger('click')
       await stockSave(wrapper).trigger('click')
       await flushPromises()
       expect(api.put).toHaveBeenCalledWith('tenant-1', {
@@ -231,7 +240,7 @@ describe('PosSettingsView', () => {
       await flushPromises()
       await input(wrapper, 'pos-credit-days').setValue('30')
       await input(wrapper, 'pos-credit-limit').setValue('1000')
-      await radio(wrapper, 'pos-credit-over-limit', 'Pedir PIN de gerente').trigger('click')
+      await radio(wrapper, 'pos-credit-over-limit', 'Pedir PIN').trigger('click')
       await radio(wrapper, 'pos-credit-overdue', 'Bloquear').trigger('click')
       await input(wrapper, 'pos-credit-reminders').trigger('click')
       await input(wrapper, 'pos-credit-offsets').setValue('7, -5')
@@ -275,6 +284,8 @@ describe('PosSettingsView', () => {
       expect(card(wrapper).text()).toContain('Escribe un número entero de días de 1 a 365.')
       expect(creditSave(wrapper).attributes('disabled')).toBeDefined()
       await input(wrapper, 'pos-credit-days').setValue('20')
+      // Live audit L4: the reminder days are editable only with reminders on.
+      await input(wrapper, 'pos-credit-reminders').trigger('click')
       await input(wrapper, 'pos-credit-offsets').setValue('1, 1')
       expect(card(wrapper).text()).toContain('Hasta 5 días distintos')
       expect(creditSave(wrapper).attributes('disabled')).toBeDefined()
@@ -292,7 +303,7 @@ describe('PosSettingsView', () => {
     it('explains the chosen policy and who can authorize with a PIN', async () => {
       const wrapper = mountView()
       await flushPromises()
-      await radio(wrapper, 'pos-credit-over-limit', 'Pedir PIN de gerente').trigger('click')
+      await radio(wrapper, 'pos-credit-over-limit', 'Pedir PIN').trigger('click')
       expect(card(wrapper).text()).toContain('«Autorizar ventas a crédito sobre el límite o con deuda vencida»')
     })
 
@@ -303,6 +314,61 @@ describe('PosSettingsView', () => {
       expect(input(wrapper, 'pos-credit-days').attributes('disabled')).toBeDefined()
       expect(radio(wrapper, 'pos-credit-overdue', 'Bloquear').attributes('disabled')).toBeDefined()
       expect(wrapper.find('[data-testid="pos-credit-save"]').exists()).toBe(false)
+    })
+  })
+
+  // Live audit H3, L4, M6: readable choices on a phone, one PIN label, the note under both groups, the
+  // reminder days off while reminders are off, 44px «Guardar».
+  describe('live audit', () => {
+    const group = (wrapper: VueWrapper, id: string) => wrapper.get(`[data-testid="${id}"]`)
+    const labels = (wrapper: VueWrapper, id: string) => group(wrapper, id).findAll('[role="radio"]').map((n) => n.text())
+
+    it('uses short labels: «Permitir con PIN» and «Pedir PIN» in both credit groups, «de gerente» in the help', async () => {
+      const wrapper = mountView()
+      await flushPromises()
+      expect(labels(wrapper, 'pos-reserved-policy')).toEqual(['Bloquear', 'Permitir con PIN'])
+      expect(labels(wrapper, 'pos-credit-over-limit')).toEqual(['Permitir', 'Avisar', 'Pedir PIN', 'Bloquear'])
+      expect(labels(wrapper, 'pos-credit-overdue')).toEqual(['No revisar', 'Avisar', 'Pedir PIN', 'Bloquear'])
+      await group(wrapper, 'pos-reserved-policy').findAll('[role="radio"]')[1]!.trigger('click')
+      expect(wrapper.get('[data-testid="pos-reserved-policy-help"]').text()).toContain('gerente')
+    })
+
+    it('stacks the 4-option credit groups 2×2 below sm, one row on wider screens', async () => {
+      const wide = mountView()
+      await flushPromises()
+      expect(group(wide, 'pos-credit-over-limit').attributes('style')).toContain('--hf-segments: 4')
+      isPhone.value = true
+      const phone = mountView()
+      await flushPromises()
+      expect(group(phone, 'pos-credit-over-limit').attributes('style')).toContain('--hf-segments: 2')
+      expect(group(phone, 'pos-credit-overdue').attributes('style')).toContain('--hf-segments: 2')
+    })
+
+    it('puts the approver note under both credit groups (after the overdue group)', async () => {
+      const wrapper = mountView()
+      await flushPromises()
+      await wrapper.get('[data-testid="pos-credit-over-limit"]').findAll('[role="radio"]')[2]!.trigger('click')
+      const card = wrapper.get('[data-testid="pos-credit-rules"]').html()
+      const note = card.indexOf('data-testid="pos-credit-pin-note"')
+      expect(note).toBeGreaterThan(card.indexOf('data-testid="pos-credit-overdue-help"'))
+    })
+
+    it('dims the reminder days with a reason while reminders are off', async () => {
+      const wrapper = mountView()
+      await flushPromises()
+      const offsets = wrapper.get('[data-testid="pos-credit-offsets"]')
+      expect(offsets.attributes('disabled')).toBeDefined()
+      expect(wrapper.get('[data-testid="pos-credit-offsets-off"]').text()).toBe('Enciende el recordatorio para elegir los días.')
+      await wrapper.get('[data-testid="pos-credit-reminders"]').trigger('click')
+      expect(wrapper.get('[data-testid="pos-credit-offsets"]').attributes('disabled')).toBeUndefined()
+    })
+
+    it('«Guardar» of each card is a 44px control', async () => {
+      const wrapper = mountView()
+      await flushPromises()
+      for (const id of ['pos-settings-save', 'pos-stock-save', 'pos-credit-save']) {
+        expect(wrapper.get(`[data-testid="${id}"]`).classes()).toContain('min-h-11')
+      }
     })
   })
 })

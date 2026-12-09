@@ -201,4 +201,13 @@ describe('SaleDetailView — reserved stock', () => {
     grants.value = new Set(['read:Sale'])
     expect(mountView({ ...onlineHeld, fulfillmentMode: 'PICKUP' }).find('[data-testid="sale-pickup-handover"]').exists()).toBe(false)
   })
+
+  // Live audit M3, L11: «Falta stock» also in the header meta; no empty band above the first card.
+  it('shows «Falta stock» in the header and no 64px band above the content', () => {
+    const wrapper = mountView({ ...onlineHeld, hold: null, stockMode: 'AT_DELIVERY', hasStockShortage: true })
+    expect(wrapper.get('[data-testid="sale-detail-header"] [data-testid="badge-stock-shortage"]').text()).toContain('Falta stock')
+    expect(wrapper.html()).not.toContain('sm:pt-16')
+    const ok = mountView({ ...onlineHeld, hold: null, stockMode: 'AT_DELIVERY', hasStockShortage: false })
+    expect(ok.find('[data-testid="badge-stock-shortage"]').exists()).toBe(false)
+  })
 })

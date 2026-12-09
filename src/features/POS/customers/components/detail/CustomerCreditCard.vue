@@ -50,7 +50,14 @@ const ids = {
 const editor = useCustomerCreditEditor()
 const summary = computed(() => describeCustomerCredit(credit.value))
 const debtText = computed(() => `Debe ${formatCentsMXN(credit.value.openDebtCents)}`)
-const termText = computed(() => `Plazo: ${daysLabel(credit.value.days)}`)
+// Live audit L1: say where the values come from when they follow the branch.
+const termText = computed(() => {
+  const fromBranch = props.customer.creditSettings?.creditDays === null ? ' (de la sucursal)' : ''
+  return `Plazo: ${daysLabel(credit.value.days)}${fromBranch}`
+})
+const noLimitFromBranch = computed(
+  () => credit.value.enabled && credit.value.limitCents === null && credit.value.source === 'BRANCH',
+)
 
 const editing = shallowRef(false)
 const initial = shallowRef<CustomerCreditFormState | null>(null)
@@ -126,10 +133,18 @@ async function save() {
         <p class="text-sm text-(--hf-ink)" data-testid="customer-credit-available">
           <span class="hf-figure">{{ summary.available }}</span>
           <span v-if="summary.source" class="text-(--hf-muted)"> {{ summary.source }}</span>
+          <span v-else-if="noLimitFromBranch" class="text-(--hf-muted)"> (de la sucursal)</span>
         </p>
         <p class="flex flex-wrap gap-x-3 text-[13px] text-(--hf-muted)">
           <span class="hf-figure">{{ debtText }}</span>
           <span v-if="credit.enabled && credit.limitCents === null">{{ termText }}</span>
+        </p>
+        <p
+          v-if="summary.overLimit"
+          class="text-[13px] font-semibold text-(--hf-warning)"
+          data-testid="customer-credit-over-limit"
+        >
+          <span class="hf-figure">{{ summary.overLimit }}</span>
         </p>
         <p
           v-if="summary.overdue"
@@ -160,15 +175,14 @@ async function save() {
         v-model="form.enabled"
         test-id="customer-credit-enabled"
         label="Puede comprar a crédito"
-        description="Apagado, el cliente solo puede llevarse ventas pagadas completas."
-        on-label="Sí"
-        off-label="No"
+        description="Si lo apagas, solo puede llevarse ventas pagadas completas."
       />
 
       <div class="space-y-1.5">
         <p :id="ids.limitMode" class="text-[13px] font-semibold text-(--hf-ink)">Límite de crédito</p>
         <HfSegmented
           data-testid="customer-credit-limit-mode"
+          class="customer-credit-choices"
           :items="CREDIT_MODE_ITEMS"
           :model-value="form.limitMode"
           :labelledby="ids.limitMode"
@@ -192,6 +206,7 @@ async function save() {
         <p :id="ids.daysMode" class="text-[13px] font-semibold text-(--hf-ink)">Plazo de crédito</p>
         <HfSegmented
           data-testid="customer-credit-days-mode"
+          class="customer-credit-choices"
           :items="CREDIT_MODE_ITEMS"
           :model-value="form.daysMode"
           :labelledby="ids.daysMode"
@@ -231,13 +246,14 @@ async function save() {
         {{ saveError }}
       </p>
 
-      <div class="flex flex-wrap items-center justify-end gap-2">
+      <!-- Live audit L10: on phones two equal 44px columns (HfSaveBar phone rule). -->
+      <div class="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:justify-end" data-testid="customer-credit-actions">
         <UButton
           type="button"
           color="neutral"
           variant="outline"
           label="Cancelar"
-          class="min-h-11"
+          class="min-h-11 justify-center"
           :disabled="editor.saving.value"
           @click="cancel"
         />
@@ -245,7 +261,7 @@ async function save() {
           type="submit"
           color="primary"
           label="Guardar"
-          class="min-h-11"
+          class="min-h-11 justify-center"
           data-testid="customer-credit-save"
           :loading="editor.saving.value"
           :disabled="!canSave"

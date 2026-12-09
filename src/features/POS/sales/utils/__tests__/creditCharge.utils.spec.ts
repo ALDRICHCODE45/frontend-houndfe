@@ -64,16 +64,16 @@ describe('readCreditChargeError', () => {
 describe('creditApprovalSummary (modal)', () => {
   it('over the limit, with the handoff copy', () => {
     expect(creditApprovalSummary(readCreditChargeError(failure(422, LIMIT))!)).toBe(
-      'El cliente supera su límite de crédito (disponible $10.00, esta venta $20.00). Autorizar con PIN de gerente',
+      'El cliente supera su límite de crédito: disponible $10.00, esta venta $20.00.',
     )
   })
 
   it('with overdue debt, and with both reasons', () => {
     const overdue = readCreditChargeError(failure(422, { ...LIMIT, error: 'CREDIT_OVERDUE', reasons: ['OVERDUE'], overdueDebtCents: 3000 }))!
-    expect(creditApprovalSummary(overdue)).toBe('El cliente tiene deuda vencida ($30.00). Autorizar con PIN de gerente')
+    expect(creditApprovalSummary(overdue)).toBe('El cliente tiene deuda vencida: $30.00.')
     const both = readCreditChargeError(failure(422, { ...LIMIT, reasons: ['OVER_LIMIT', 'OVERDUE'], overdueDebtCents: 3000 }))!
     expect(creditApprovalSummary(both)).toBe(
-      'El cliente supera su límite de crédito (disponible $10.00, esta venta $20.00) y tiene deuda vencida ($30.00). Autorizar con PIN de gerente',
+      'El cliente supera su límite de crédito (disponible $10.00, esta venta $20.00) y tiene deuda vencida ($30.00).',
     )
   })
 })

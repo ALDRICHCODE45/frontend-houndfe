@@ -122,6 +122,7 @@ async function onSave() {
             color="primary"
             label="Guardar"
             data-testid="pos-settings-save"
+            class="min-h-11"
             :loading="saving"
             :disabled="!canSave"
           />

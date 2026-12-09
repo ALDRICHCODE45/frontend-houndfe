@@ -32,6 +32,15 @@ export function formatSaleDate(iso: string): string {
  * matches what the user picked, regardless of browser timezone, and
  * omits the time component entirely (a due date has no meaningful hour).
  */
+const SHORT_MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+
+/** Live audit M10: «19 dic 2026» from the same UTC calendar day as `formatSaleDueDate`. */
+export function formatSaleDueDateLong(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${d.getUTCDate()} ${SHORT_MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`
+}
+
 export function formatSaleDueDate(iso: string): string {
   const d = new Date(iso)
   const yyyy = d.getUTCFullYear()

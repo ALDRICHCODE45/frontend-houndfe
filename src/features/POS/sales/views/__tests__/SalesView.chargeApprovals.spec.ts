@@ -368,7 +368,7 @@ describe('approvalTarget', () => {
 
     expect(dialogOpen(wrapper)).toBe(true)
     expect(wrapper.get('[data-testid="approval-error"]').text()).toBe(
-      'PIN incorrecto. Quedan 4 intentos antes de que se bloquee 15 minutos.',
+      'PIN incorrecto de Gerente Dos. Quedan 4 intentos antes de que se bloquee 15 minutos.',
     )
     expect(wrapper.find('[data-testid="approval-error-action"]').exists()).toBe(false)
     expect(states(wrapper)).toContain('item-z:unpriced-held')

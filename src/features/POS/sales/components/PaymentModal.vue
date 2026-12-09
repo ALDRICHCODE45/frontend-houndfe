@@ -170,7 +170,8 @@ const minDueDate = computed(() => todayISODate())
 // Handoff 72 §6: without a date the debt is due after the effective term (customer, else branch).
 const dueDateDefaultText = computed(() => {
   const credit = props.customerCredit
-  if (!credit || !props.customer) return null
+  // Live audit L13: only a charge that leaves debt has a due date.
+  if (!credit || !props.customer || debtToGenerateCents.value <= 0) return null
   const origin =
     props.creditDaysSource === 'CUSTOMER'
       ? ' (plazo del cliente)'
@@ -1141,7 +1142,7 @@ const slideoverUi = computed(() => ({
             <UButton
               color="neutral"
               variant="soft"
-              class="w-full justify-center sm:w-auto"
+              class="min-h-11 w-full justify-center sm:w-auto"
               :disabled="isSubmitting"
               @click="emit('update:open', false)"
             >
@@ -1152,7 +1153,7 @@ const slideoverUi = computed(() => ({
               color="primary"
               :loading="isSubmitting"
               :disabled="!canSubmit"
-              class="w-full justify-center sales-entry-primary-action rounded-xl font-semibold shadow-sm sm:w-auto"
+              class="min-h-11 w-full justify-center sales-entry-primary-action rounded-xl font-semibold shadow-sm sm:w-auto"
               @click="handleSubmit"
             >
               {{ confirmButtonLabel }}

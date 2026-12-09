@@ -53,8 +53,12 @@ import {
 } from '../utils/saleStock.utils'
 import { invalidateStockReadings } from '@/features/POS/inventory/utils/stockRefresh'
 import { useUnpricedLineApprovals } from '../composables/useUnpricedLineApprovals'
+import { useLineStockNotices } from '../composables/useLineStockNotices'
+import { SALE_LINE_STOCK_NOTICE_KEY } from '../components/saleLineStockNotice'
 import { useChargeApprovalChain, withoutChargeApprovals } from '../composables/useChargeApprovalChain'
 import { useDraftCustomerCredit } from '../composables/useDraftCustomerCredit'
+import { usePosStockRules } from '../composables/useReservedStockPolicy'
+import { RESERVED_STOCK_POLICY_KEY } from '../components/reservedStockPolicy'
 import {
   CONCURRENT_UPDATE_CONFLICT_MESSAGE,
   creditRefusalMessage,
@@ -210,6 +214,11 @@ const {
 // customer-credit T1 (handoff 72 §4, §6): the picked customer's credit block and where the default
 // due date comes from, for the cart and the payment sheet.
 const draftCustomerCredit = useDraftCustomerCredit(() => activeDraft.value?.customer?.id ?? null)
+
+// Live audit H1 (handoff 70 §2, §8.1): the catalog cards may add units held by deferred sales when the
+// branch allows them with a manager PIN (the charge asks for it).
+const posStockRules = usePosStockRules()
+provide(RESERVED_STOCK_POLICY_KEY, posStockRules.policy)
 
 // T4a (audit #2): stable tab names — the customer, otherwise «Venta N» given once.
 const tabLabels = useSaleTabLabels(drafts, tenantId)
@@ -617,8 +626,13 @@ function parseStockError(message: string): string {
 
 // Restock backorders: the add-item / PATCH response may flag the touched line. Advisory only (the line is
 // saved), so a warning toast, never an error and never «sin stock». Not stored anywhere.
-function notifyStockWarnings(sale: Sale | undefined): void {
+// Live audit M5: the warning also stays on its cart line (the toast alone covered «Cobrar»).
+const lineStockNotices = useLineStockNotices(drafts)
+provide(SALE_LINE_STOCK_NOTICE_KEY, lineStockNotices.noticeOf)
+
+function notifyStockWarnings(sale: Sale | undefined, touchedItemId?: string): void {
   if (!sale) return
+  lineStockNotices.record(sale, touchedItemId)
   // Handoff 70 §8.1: also the deferred-sale notice (same union, by `code`).
   for (const notice of stockWarningNoticesOf(sale)) {
     toast.add({ title: notice.title, description: notice.description, color: 'warning' })
@@ -660,7 +674,7 @@ async function handleAddProduct(
 
 async function handleUpdateQty(itemId: string, quantity: number) {
   try {
-    notifyStockWarnings(await updateQty(itemId, quantity))
+    notifyStockWarnings(await updateQty(itemId, quantity), itemId)
   } catch (error) {
     // T4h2 (handoff 44 §4.1): the line has a manual price or discount over the threshold at the
     // new quantity. The manager step re-sends the same body once; the stepper keeps the server value.
@@ -1444,6 +1458,7 @@ function isKnownZeroTotal(saleId: string): boolean {
 
 async function applyChargeSuccess(saleId: string, response: ChargeSaleResponse, chargingOrder: boolean) {
   unpricedLineApprovals.forgetSale(saleId)
+  lineStockNotices.forgetSale(saleId)
   forgetCharge(saleId)
   paymentModalOpen.value = false
   latestChargeSuccess.value = response
@@ -2380,6 +2395,7 @@ useGlobalSearchContext({
                   :order="posOrder"
                   :draft="activeDraft"
                   :can-adjust-charge="canAdjustShippingCharge"
+                  :stock-mode="posStockRules.mode.value"
                   compact
                   @charge="openOrderPayment"
                 />
@@ -2408,6 +2424,7 @@ useGlobalSearchContext({
               :order="posOrder"
               :draft="activeDraft"
               :can-adjust-charge="canAdjustShippingCharge"
+              :stock-mode="posStockRules.mode.value"
               @charge="openOrderPayment"
             />
             <ActiveSalePanel

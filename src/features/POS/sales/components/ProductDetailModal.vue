@@ -5,6 +5,7 @@ import ReservedStockLabel, {
   hasReservedStock,
   reservedStockText,
 } from '@/core/shared/components/ReservedStockLabel.vue'
+import { reservedUnitsOf } from '../utils/posCatalogStock.utils'
 import { saleApi } from '../api/sale.api'
 import type { PosProductDetail } from '../interfaces/sale.types'
 
@@ -42,10 +43,13 @@ const displaySku = computed(() => activeVariant.value?.sku ?? detail.value?.sku 
 const displayBarcode = computed(() => activeVariant.value?.barcode ?? detail.value?.barcode ?? null)
 const displayPrice = computed(() => activeVariant.value?.price ?? detail.value?.price ?? null)
 const displayStock = computed(() => activeVariant.value?.stock ?? detail.value?.stock ?? null)
-// Restock backorders: units held for «pedidos por reposición», shown beside what is sellable.
+// Units held for «pedidos por reposición» and by deferred sales (live audit H1, handoff 70 §2), shown
+// beside what is sellable.
 const displayReserved = computed(() => {
-  const reserved = displayStock.value?.reservedForBackorders
-  return hasReservedStock(reserved) ? reserved : null
+  const stock = displayStock.value
+  if (!stock) return null
+  const { deferred, backorders } = reservedUnitsOf(stock)
+  return hasReservedStock(deferred + backorders) ? deferred + backorders : null
 })
 
 // S12: the v0 detail composition is the Venta opt-in (exact token only).

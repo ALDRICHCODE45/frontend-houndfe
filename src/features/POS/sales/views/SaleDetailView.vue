@@ -491,6 +491,15 @@ watch(
                     aria-prefix="Pago:"
                     data-testid="badge"
                   />
+                  <!-- Live audit M3 (handoff 70 §8.3): «Falta stock» in the header too. -->
+                  <StatusBadge
+                    v-if="sale.hasStockShortage && !isCanceled"
+                    label="Falta stock"
+                    tone="warning"
+                    icon="i-lucide-package-x"
+                    aria-prefix="Inventario:"
+                    data-testid="badge-stock-shortage"
+                  />
                 </div>
                 <p class="sale-detail-meta" data-testid="header-date">
                   {{ formatSaleDate(sale.confirmedAt) }}
@@ -612,7 +621,7 @@ watch(
       v-else-if="!sale"
       data-testid="sale-detail-skeleton"
       aria-busy="true"
-      class="mx-auto w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6 sm:pt-16"
+      class="mx-auto w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6"
     >
       <div class="grid gap-6 lg:grid-cols-[1fr_360px]">
         <div class="contents lg:block lg:space-y-6">
@@ -645,7 +654,7 @@ watch(
     </div>
 
     <!-- Flat two-column body — replaces the previous UTabs workbench. -->
-    <div v-else class="mx-auto w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6 sm:pt-16">
+    <div v-else class="mx-auto w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6">
       <div
         class="grid gap-6 lg:grid-cols-[1fr_360px]"
         data-testid="sale-detail-layout-body"
@@ -783,6 +792,7 @@ watch(
               :paid-cents="sale.paidCents"
               :debt-cents="sale.debtCents"
               :change-due-cents="sale.changeDueCents"
+              :due-date="sale.dueDate"
             />
           </div>
           <div :class="sectionOrder.payments" class="lg:order-none" data-testid="sale-detail-section-payments">

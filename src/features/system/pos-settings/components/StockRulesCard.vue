@@ -21,6 +21,7 @@ import {
   reservedPolicyHelp,
   stockModeHelp,
 } from '../utils/stockRules'
+import '../styles/pos-settings-choices.css'
 
 const props = defineProps<{
   settings: PosSettings
@@ -82,6 +83,7 @@ async function onSave() {
         <p :id="modeLabelId" class="text-[13px] font-semibold text-(--hf-ink)">Cuándo se descuenta el inventario</p>
         <HfSegmented
           data-testid="pos-stock-mode"
+          class="pos-settings-choices"
           :items="STOCK_MODE_ITEMS"
           :model-value="mode"
           :labelledby="modeLabelId"
@@ -96,6 +98,7 @@ async function onSave() {
         <p :id="policyLabelId" class="text-[13px] font-semibold text-(--hf-ink)">Stock apartado</p>
         <HfSegmented
           data-testid="pos-reserved-policy"
+          class="pos-settings-choices"
           :items="RESERVED_POLICY_ITEMS"
           :model-value="policy"
           :labelledby="policyLabelId"
@@ -122,6 +125,7 @@ async function onSave() {
           color="primary"
           label="Guardar"
           data-testid="pos-stock-save"
+          class="min-h-11"
           :loading="saving"
           :disabled="!canSave"
         />

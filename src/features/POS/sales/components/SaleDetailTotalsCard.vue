@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
 import { formatCentsMXN } from '../utils/currency.utils'
+import { formatSaleDueDateLong } from '../utils/saleDate.utils'
 
 const props = defineProps<{
   subtotalCents: number
@@ -10,7 +11,13 @@ const props = defineProps<{
   paidCents: number
   debtCents: number
   changeDueCents: number
+  /** Live audit M10 (handoff 72 §6): when the debt is due; shown only while there is debt. */
+  dueDate?: string | null
 }>()
+
+const dueDateText = computed(() =>
+  props.debtCents > 0 && props.dueDate ? `Vence el ${formatSaleDueDateLong(props.dueDate)}` : null,
+)
 
 // Discount is a positive number coming from the backend (e.g. 14000 ==
 // $140.00). We render it with a leading minus so it reads as a deduction,
@@ -79,6 +86,9 @@ const shippingCents = computed(() =>
           </span>
         </dd>
       </div>
+      <p v-if="dueDateText" class="text-right text-[13px] text-(--hf-muted)" data-testid="totals-due-date">
+        {{ dueDateText }}
+      </p>
       <div
         v-if="showChangeRow"
         class="flex items-center justify-between gap-4"

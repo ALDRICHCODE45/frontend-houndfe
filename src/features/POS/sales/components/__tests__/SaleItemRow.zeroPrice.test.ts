@@ -162,3 +162,25 @@ describe('SaleItemRow — «Regalar» (S4)', () => {
     expect(ctx.removeGift).toHaveBeenCalledWith('sale-1', 'item-1')
   })
 })
+
+// Live audit M5: the add-time stock warning, inline on its line.
+describe('SaleItemRow — line stock notice', () => {
+  it('renders the notice provided for the line, as a warning status', async () => {
+    const { SALE_LINE_STOCK_NOTICE_KEY } = await import('../saleLineStockNotice')
+    const wrapper = mount(SaleItemRow, {
+      props: { item: line({ unitPriceCents: 159900 }), saleId: 'sale-1', isDraft: true } as never,
+      global: {
+        stubs,
+        provide: { [SALE_LINE_STOCK_NOTICE_KEY as symbol]: (_s: string, id: string) => (id === 'item-1' ? '1 disponible · 1 apartado para ventas por entregar' : null) },
+      },
+    })
+    const notice = wrapper.get('[data-testid="sale-item-stock-notice"]')
+    expect(notice.text()).toBe('1 disponible · 1 apartado para ventas por entregar')
+    expect(notice.attributes('role')).toBe('status')
+  })
+
+  it('renders nothing without a notice', () => {
+    const wrapper = mount(SaleItemRow, { props: { item: line({ unitPriceCents: 159900 }), saleId: 'sale-1', isDraft: true } as never, global: { stubs } })
+    expect(wrapper.find('[data-testid="sale-item-stock-notice"]').exists()).toBe(false)
+  })
+})

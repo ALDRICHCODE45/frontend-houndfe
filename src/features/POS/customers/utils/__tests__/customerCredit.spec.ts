@@ -76,11 +76,23 @@ describe('describeCustomerCredit', () => {
       available: 'Crédito disponible: $50.00 de $100.00 (vence a 15 días)',
       source: '(de la sucursal)',
       overdue: 'Deuda vencida: $30.00',
+      overLimit: null,
       exhausted: false,
     })
   })
 
   it('marks a used-up limit', () => {
     expect(describeCustomerCredit(block({ openDebtCents: 10000, availableCents: 0 })).exhausted).toBe(true)
+  })
+})
+
+// Live audit L2: over the limit the block says by how much.
+describe('creditOverLimitText', () => {
+  it('«Pasó su límite por $89.00» only when the open debt is over the limit', async () => {
+    const { creditOverLimitText } = await import('../customerCredit')
+    expect(creditOverLimitText(block({ limitCents: 10000, openDebtCents: 18900, availableCents: 0 }))).toBe('Pasó su límite por $89.00')
+    expect(creditOverLimitText(block({ limitCents: 10000, openDebtCents: 10000, availableCents: 0 }))).toBeNull()
+    expect(creditOverLimitText(block({ limitCents: null, availableCents: null }))).toBeNull()
+    expect(creditOverLimitText(block({ enabled: false, limitCents: 10000, openDebtCents: 20000 }))).toBeNull()
   })
 })

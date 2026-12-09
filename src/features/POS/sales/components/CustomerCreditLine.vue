@@ -22,6 +22,9 @@ const summary = computed(() => describeCustomerCredit(props.credit))
       <span class="hf-figure">{{ summary.available }}</span>
       <span v-if="summary.source" class="text-(--hf-muted)"> {{ summary.source }}</span>
     </p>
+    <p v-if="summary.overLimit" class="font-semibold text-(--hf-warning)" :data-testid="`${testId}-over-limit`">
+      <span class="hf-figure">{{ summary.overLimit }}</span>
+    </p>
     <p v-if="summary.overdue" class="font-semibold text-(--hf-danger)" :data-testid="`${testId}-overdue`">
       <span class="hf-figure">{{ summary.overdue }}</span>
     </p>

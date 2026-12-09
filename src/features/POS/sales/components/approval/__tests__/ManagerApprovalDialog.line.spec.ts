@@ -137,7 +137,7 @@ describe('ManagerApprovalDialog — gift a line (S4)', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="approval-error"]').text()).toBe(
-      'PIN incorrecto. Quedan 3 intentos antes de que se bloquee 15 minutos.',
+      'PIN incorrecto de Gerente Uno. Quedan 3 intentos antes de que se bloquee 15 minutos.',
     )
     expect(send.mock.calls[0]![0].approval.pin).toBe('')
     expect(wrapper.emitted('update:open')).toBeUndefined()

@@ -30,10 +30,23 @@ describe('SaleDetailStockCard', () => {
     expect(mountCard({ hasStockShortage: true }, { canReReserve: false }).find('[data-testid="sale-stock-re-reserve"]').exists()).toBe(false)
     expect(mountCard({ hasStockShortage: true, status: 'CANCELED' }).find('[data-testid="sale-stock-re-reserve"]').exists()).toBe(false)
     const wrapper = mountCard({ hasStockShortage: true }, { errorMessage: 'No se pudo volver a apartar: faltan 2.' })
-    expect(wrapper.get('[role="alert"]').text()).toBe('No se pudo volver a apartar: faltan 2.')
+    expect(wrapper.get('[data-testid="sale-stock-re-reserve-error"]').text()).toBe('No se pudo volver a apartar: faltan 2.')
   })
 
   it('renders nothing for an AT_SALE sale without shortage', () => {
     expect(mountCard({ stockMode: 'AT_SALE' }).find('[data-testid="sale-stock-card"]').exists()).toBe(false)
+  })
+
+  // Live audit M4, M6, M7: while the shortage lasts «Volver a apartar» is the primary 44px action, and
+  // its error is a live region.
+  it('makes «Volver a apartar» the 44px primary and wraps its error in a live region', () => {
+    const wrapper = mountCard({ hasStockShortage: true }, { errorMessage: 'No hay stock disponible para volver a apartar.' })
+    const action = wrapper.get('[data-testid="sale-stock-re-reserve"]')
+    expect(action.classes()).toContain('hf-primary-control')
+    expect(action.classes()).toContain('min-h-11')
+    expect(action.attributes('variant')).toBeUndefined()
+    const live = wrapper.get('[data-testid="sale-stock-re-reserve-error"]')
+    expect(live.attributes('role')).toBe('alert')
+    expect(live.text()).toBe('No hay stock disponible para volver a apartar.')
   })
 })

@@ -64,6 +64,8 @@ const props = defineProps<{
   canAdjustCharge: boolean
   /** Phone: a bottom bar in the page flow, the summary in a sheet. */
   compact?: boolean
+  /** Live audit M2 (handoff 70 §2): the branch stock deduction mode; `null` when unknown. */
+  stockMode?: 'AT_SALE' | 'AT_DELIVERY' | null
 }>()
 
 const emit = defineEmits<{ charge: [] }>()
@@ -273,7 +275,13 @@ const methodNote = computed(() => {
     case 'OWN_ROUTE':
       return 'Reparto propio: puede quedar saldo para cobrar al entregar.'
     case 'STORE_PICKUP':
-      return 'Recoger en tienda: el inventario se descuenta al crear el pedido y el saldo se paga al recoger.'
+      if (props.stockMode === 'AT_DELIVERY') {
+        return 'Recoger en tienda: el stock se aparta al cobrar y sale del inventario cuando el cliente recoge. El saldo se paga al recoger.'
+      }
+      if (props.stockMode === 'AT_SALE') {
+        return 'Recoger en tienda: el inventario se descuenta al cobrar. El saldo se paga al recoger.'
+      }
+      return 'Recoger en tienda: el saldo se paga al recoger.'
     default:
       return null
   }

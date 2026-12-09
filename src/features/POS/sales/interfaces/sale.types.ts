@@ -1074,6 +1074,8 @@ export interface PosCatalogStock {
   reservedForBackorders?: number
   /** What the counter can sell now (= `quantity`). */
   availableToSell?: number
+  /** Handoff 70 §2: every reservation (deferred sales + restock backorders). Absent on older backends. */
+  reserved?: { total: number; backorders: number; deferredSales: number }
 }
 
 export interface PosCatalogVariant {
@@ -1144,6 +1146,8 @@ interface PosProductDetailStock {
   reservedForBackorders?: number
   /** What the counter can sell now (= `quantity`). */
   availableToSell?: number
+  /** Handoff 70 §2: every reservation (deferred sales + restock backorders). */
+  reserved?: { total: number; backorders: number; deferredSales: number }
 }
 
 interface PosProductDetailVariant {

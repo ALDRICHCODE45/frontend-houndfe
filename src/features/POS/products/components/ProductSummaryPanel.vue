@@ -121,7 +121,8 @@ const previewOpen = ref(false)
             {{ marginPercent == null ? '—' : `${marginPercent}%` }}
           </dd>
         </div>
-        <div>
+        <!-- Live audit M1: with a reading, Stock takes its own row (no «apartado / s» mid-word wrap). -->
+        <div :class="{ 'product-summary-stock-wide': stockReading }">
           <dt>Stock</dt>
           <dd class="hf-figure" data-summary="stock">
             <StockReadingLabel v-if="stockReading" :reading="stockReading" />
@@ -257,6 +258,13 @@ const previewOpen = ref(false)
   font-size: 2rem;
   line-height: 1.15;
   letter-spacing: -0.04em;
+}
+.product-summary-values > .product-summary-stock-wide {
+  grid-column: 1 / -1;
+}
+.product-summary-values dd {
+  overflow-wrap: normal;
+  word-break: normal;
 }
 .product-summary-values dt {
   color: var(--hf-muted);

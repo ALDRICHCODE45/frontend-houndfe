@@ -210,3 +210,15 @@ describe('ProductSummaryPanel', () => {
     wrapper.unmount()
   })
 })
+
+// Live audit M1: «N · M apartados» never wraps mid-word in the three-column grid: with a reading the
+// Stock value takes its own row, and words keep whole.
+describe('ProductSummaryPanel stock reading layout', () => {
+  it('gives the stock reading the full row; the plain figure stays in the grid', () => {
+    const reading = mount(ProductSummaryPanel, { props: { ...props, stockTotal: 0, reservedStock: 2 } })
+    const stock = reading.get('[data-summary="stock"]').element.parentElement!
+    expect(stock.classList.contains('product-summary-stock-wide')).toBe(true)
+    const plain = mount(ProductSummaryPanel, { props: { ...props, stockTotal: 4 } })
+    expect(plain.get('[data-summary="stock"]').element.parentElement!.classList.contains('product-summary-stock-wide')).toBe(false)
+  })
+})

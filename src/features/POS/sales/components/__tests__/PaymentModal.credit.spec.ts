@@ -101,4 +101,21 @@ describe('PaymentModal — customer credit', () => {
     expect(q('[data-testid="payment-customer-credit"]')).toBeNull()
     expect(q('[data-testid="due-date-default"]')).toBeNull()
   })
+
+  // Live audit L13: the default due date only matters when the charge leaves debt.
+  it('hides the due-date default once the payments cover the total', async () => {
+    await mountSheet({ customerCredit: CREDIT, creditDaysSource: 'BRANCH' })
+    expect(q('[data-testid="due-date-default"]')).not.toBeNull()
+    q('[data-method="cash"]')!.click()
+    await flushPromises()
+    expect(q('[data-testid="due-date-default"]')).toBeNull()
+  })
+
+  // Live audit M6: the sheet's footer buttons are 44px controls.
+  it('«Cancelar» and «Confirmar cobro» are 44px controls', async () => {
+    await mountSheet({})
+    const actions = [...q('[data-testid="payment-actions"]')!.querySelectorAll('button')]
+    expect(actions).toHaveLength(2)
+    for (const button of actions) expect(button.className).toContain('min-h-11')
+  })
 })

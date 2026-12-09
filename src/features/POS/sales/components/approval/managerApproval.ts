@@ -173,11 +173,14 @@ export function approvalErrorMessage(error: ApprovalError, context: ApprovalMess
   const who = context.approverName?.trim() || 'Esta persona'
   switch (error.code) {
     case 'APPROVAL_PIN_INVALID': {
+      // Live audit M7: the message names whose PIN was wrong when it is known.
+      const name = context.approverName?.trim()
+      const base = name ? `PIN incorrecto de ${name}.` : 'PIN incorrecto.'
       const left = error.remainingAttempts
-      if (!left || left < 1) return 'PIN incorrecto.'
+      if (!left || left < 1) return base
       return left === 1
-        ? 'PIN incorrecto. Queda 1 intento antes de que se bloquee 15 minutos.'
-        : `PIN incorrecto. Quedan ${left} intentos antes de que se bloquee 15 minutos.`
+        ? `${base} Queda 1 intento antes de que se bloquee 15 minutos.`
+        : `${base} Quedan ${left} intentos antes de que se bloquee 15 minutos.`
     }
     case 'APPROVAL_PIN_LOCKED': {
       const owner = context.approverName?.trim() ? `El PIN de ${context.approverName.trim()}` : 'El PIN de esta persona'
