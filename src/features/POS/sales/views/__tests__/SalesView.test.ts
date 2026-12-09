@@ -3665,32 +3665,71 @@ describe('SalesView zero-price lines (handoff 67)', () => {
     })
   })
 
-  describe('T2 — $0.00 total (S5 unchanged)', () => {
-    it('a total of $0.00 only because of an approved line asks the total approval too, in the same charge', async () => {
+  describe('T2 — $0.00 total (S5, owner decision 2026-12-09)', () => {
+    it('a total of $0.00 only because of an approved line charges straight away: no third PIN', async () => {
       setDraft([unpricedLine], 0)
       recordCharges({ ok: { ...chargeOk, totalCents: 0, paidCents: 0 } })
       const wrapper = mountView()
       await approveUnpriced(wrapper)
 
       await wrapper.get('[data-testid="charge-click"]').trigger('click')
-      await wrapper.get('[data-testid="submit-charge"]').trigger('click')
       await flushPromises()
-      expect(chargeDraft).not.toHaveBeenCalled()
-      expect(wrapper.findComponent({ name: 'ManagerApprovalDialog' }).props('zeroTotal')).toBe(true)
-      // The PIN of the line never reaches the dialog props.
-      expect(wrapper.get('[data-testid="approval-body"]').text()).not.toContain('4821')
-
-      await wrapper.get('[data-testid="approval-send"]').trigger('click')
-      await flushPromises()
+      expect(wrapper.find('[data-testid="approval-dialog-stub"]').exists()).toBe(false)
+      expect(chargeDraft).toHaveBeenCalledTimes(1)
       expect(sentBodies[0]).toEqual({
         method: 'cash',
         amountCents: 0,
-        reason: 'Precio pactado',
-        approval: { approverUserId: 'mgr-1', pin: '4821' },
         unpricedLineApprovals: [
           { itemId: 'item-z', approval: { approverUserId: 'mgr-1', pin: '4821' }, reason: 'Precio pactado' },
         ],
       })
+    })
+
+    it('a total of $0.00 only because of gifts charges straight away: no third PIN', async () => {
+      const gift = {
+        ...pricedLine,
+        unitPriceCents: 0,
+        prePriceCentsBeforeDiscount: 10000,
+        zeroPriceApproval: { kind: 'gift' as const, approverUserId: 'mgr-1', approverName: 'Gerente Uno', reason: 'Precio pactado' },
+      }
+      setDraft([gift], 0)
+      recordCharges({ ok: { ...chargeOk, totalCents: 0, paidCents: 0 } })
+      const wrapper = mountView()
+
+      await wrapper.get('[data-testid="charge-click"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="approval-dialog-stub"]').exists()).toBe(false)
+      expect(sentBodies[0]).toEqual({ method: 'cash', amountCents: 0 })
+    })
+
+    it('a gift plus a line at $0.00 for another cause still asks the total PIN', async () => {
+      const gift = {
+        ...pricedLine,
+        unitPriceCents: 0,
+        zeroPriceApproval: { kind: 'gift' as const, approverUserId: 'mgr-1', approverName: 'Gerente Uno', reason: 'Precio pactado' },
+      }
+      const manualZero = { ...pricedLine, id: 'item-2', unitPriceCents: 0, priceSource: 'custom' as const, customPriceCents: 0 }
+      setDraft([gift, manualZero], 0)
+      recordCharges({ ok: { ...chargeOk, totalCents: 0 } })
+      const wrapper = mountView()
+      await charge(wrapper)
+      expect(chargeDraft).not.toHaveBeenCalled()
+      expect(wrapper.findComponent({ name: 'ManagerApprovalDialog' }).props('zeroTotal')).toBe(true)
+    })
+
+    it('if the server still asks for the $0.00 approval, the PIN dialog opens (fallback)', async () => {
+      const gift = {
+        ...pricedLine,
+        unitPriceCents: 0,
+        zeroPriceApproval: { kind: 'gift' as const, approverUserId: 'mgr-1', approverName: 'Gerente Uno', reason: 'Precio pactado' },
+      }
+      setDraft([gift], 0)
+      recordCharges({ fail: fail(422, { error: 'ZERO_TOTAL_APPROVAL_REQUIRED' }) })
+      const wrapper = mountView()
+      await wrapper.get('[data-testid="charge-click"]').trigger('click')
+      await flushPromises()
+      expect(chargeDraft).toHaveBeenCalledTimes(1)
+      expect(wrapper.findComponent({ name: 'ManagerApprovalDialog' }).props('zeroTotal')).toBe(true)
     })
 
     it('a $0.00 total with a line still without approval skips the total PIN: the server answers LINE_PRICE_MISSING first', async () => {

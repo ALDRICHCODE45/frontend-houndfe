@@ -3016,20 +3016,13 @@ describe('QuotationDetailView — converted to sale is read-only (T3 / S5)', () 
     expect(wrapper.get('[data-testid="stepper-step-2"]').attributes('data-state')).toBe('completed')
   })
 
-  it('sale discarded (saleId null): «Venta descartada» and «Convertir de nuevo»', async () => {
+  it('converted without sale (old data): no «Venta descartada», no convert again', async () => {
     state.quotation.value = converted(null)
     const wrapper = mountView()
     await flushPromises()
 
-    const banner = wrapper.get('[data-testid="converted-banner"]')
-    expect(banner.text()).toContain('Venta descartada')
-    expect(banner.find('[data-testid="converted-view-sale"]').exists()).toBe(false)
-    const button = wrapper.get('[data-testid="convert-to-sale-button"]')
-    expect(button.text()).toContain('Convertir de nuevo')
-    await button.trigger('click')
-    expect(wrapper.get('[data-testid="quotation-convert-dialog"]').attributes('data-confirm-label')).toBe(
-      'Convertir de nuevo',
-    )
+    expect(wrapper.text()).not.toContain('Venta descartada')
+    expect(wrapper.find('[data-testid="convert-to-sale-button"]').exists()).toBe(false)
   })
 })
 

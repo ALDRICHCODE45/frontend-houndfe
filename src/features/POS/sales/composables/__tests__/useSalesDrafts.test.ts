@@ -400,6 +400,35 @@ describe('useSalesDrafts - pure cache update functions', () => {
     })
   })
 
+  // Handoff 23 §3 (owner decision 2026-12-09): discarding a draft that came from a quotation returns
+  // the quotation to SENT, so its cached list/detail must be refetched.
+  describe('closeTab and quotations', () => {
+    it('refetches the quotations when the closed draft came from one', async () => {
+      const fromQuotation = [{ ...mockSales[0]!, quotationId: 'q-1' }, mockSales[1]!]
+      vi.mocked(saleApi.listDrafts).mockResolvedValue(fromQuotation)
+      vi.mocked(saleApi.closeDraft).mockResolvedValue(undefined)
+      const { result, queryClient } = mountComposable(() => useSalesDrafts())
+      await vi.waitFor(() => expect(queryClient.getQueryData<Sale[]>(tenantDraftsKey)).toEqual(fromQuotation))
+      const spy = vi.spyOn(queryClient, 'invalidateQueries')
+
+      await result.closeTab(fromQuotation[0]!.id)
+
+      expect(spy).toHaveBeenCalledWith({ queryKey: ['quotations', 'tenant-1'] })
+    })
+
+    it('leaves the quotations alone for a plain draft', async () => {
+      vi.mocked(saleApi.listDrafts).mockResolvedValue(mockSales)
+      vi.mocked(saleApi.closeDraft).mockResolvedValue(undefined)
+      const { result, queryClient } = mountComposable(() => useSalesDrafts())
+      await vi.waitFor(() => expect(queryClient.getQueryData<Sale[]>(tenantDraftsKey)).toEqual(mockSales))
+      const spy = vi.spyOn(queryClient, 'invalidateQueries')
+
+      await result.closeTab(mockSales[0]!.id)
+
+      expect(spy).not.toHaveBeenCalledWith({ queryKey: ['quotations', 'tenant-1'] })
+    })
+  })
+
   describe('chargeDraft mutation skeleton', () => {
     const expectedAnalyticsPrefix = analyticsQueryKeys.salesSummaryPrefix('tenant-1')
 

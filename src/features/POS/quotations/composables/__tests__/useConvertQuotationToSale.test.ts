@@ -277,12 +277,14 @@ describe('canConvertQuotation — DRAFT and SENT only (S4/S5)', () => {
     ).toBe(false)
   })
 
-  it('a converted quotation whose sale draft was discarded (saleId null) can convert again', () => {
+  // Handoff 23 §3 (2026-12-09): a discarded draft sends the quotation back to SENT; a converted one
+  // is never convertible, even with saleId null (old data, repaired by the backend migration).
+  it('a converted quotation without sale (old data) is not convertible', () => {
     expect(
       canConvertQuotation(
         makeQuotation({ status: 'CONVERTED_TO_SALE', effectiveStatus: 'CONVERTED_TO_SALE', saleId: null }),
       ),
-    ).toBe(true)
+    ).toBe(false)
   })
 
   it('a DRAFT the backend reads as EXPIRED (effectiveStatus) is not convertible', () => {

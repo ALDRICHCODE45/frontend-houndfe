@@ -54,10 +54,12 @@ const now = useNow({ interval: 60_000 })
 const mobile = useBreakpoints(breakpointsTailwind).smaller('md')
 
 const tabs: { value: TransferRole; label: string }[] = [{ value: 'sent', label: 'Enviados' }, { value: 'incoming', label: 'Por recibir' }, { value: 'all', label: 'Todos' }]
-// §3.4: counts ignore filters and pagination, so every tab shows its total; without them only the active one.
+// §3.4: counts ignore filters and pagination. «Enviados» shows everything sent; «Por recibir» only what
+// is still SENT to this branch (§12.17, owner decision 2026-12-09), so «Todos» has no total from counts
+// and shows its own only when active (like every tab without counts).
 function tabCount(value: TransferRole): number | null {
   const current = counts.value
-  if (current) return value === 'sent' ? current.sent : value === 'incoming' ? current.incoming : current.sent + current.incoming
+  if (current && value !== 'all') return value === 'sent' ? current.sent : current.incoming
   return value === role.value && total.value ? total.value : null
 }
 function pickTab(value: TransferRole) { setQuery({ vista: value === 'all' ? undefined : value, atorados: stale.value ? '1' : undefined }) }

@@ -225,6 +225,10 @@ export function useSalesDrafts() {
     mutationFn: saleApi.closeDraft,
     onSuccess: (_data, saleId) => {
       const currentDrafts = queryClient.getQueryData<Sale[]>(draftsKey.value) ?? []
+      // Handoff 23 §3: a discarded draft from a quotation sends the quotation back to SENT.
+      if (currentDrafts.find((draft) => draft.id === saleId)?.quotationId) {
+        void queryClient.invalidateQueries({ queryKey: ['quotations', tenantId.value] })
+      }
       const newDrafts = removeSaleFromCache(currentDrafts, saleId)
       queryClient.setQueryData(draftsKey.value, newDrafts)
 

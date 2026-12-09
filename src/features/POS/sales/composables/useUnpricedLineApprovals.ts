@@ -78,6 +78,8 @@ function writeMarkers(markers: LineMarkers) {
   }
 }
 
+const APPROVED_KINDS: ReadonlySet<ZeroPriceLineState['kind']> = new Set(['gift', 'unpriced-held', 'unpriced-approved'])
+
 export function useUnpricedLineApprovals(drafts: Readonly<Ref<Sale[]>>) {
   const secrets = new Map<string, Map<string, HeldApproval>>()
   /** saleId → itemId → who approved (display only). */
@@ -189,6 +191,16 @@ export function useUnpricedLineApprovals(drafts: Readonly<Ref<Sale[]>>) {
   /** Some line of the sale still needs an approval or a price (the server stays the authority). */
   function hasUnapproved(saleId: string): boolean {
     return draftOf(saleId)?.items.some((item) => lineState(saleId, item).kind === 'unpriced') ?? false
+  }
+
+  /**
+   * Every line is a gift or a line without price approved (held for this charge or saved): a $0.00
+   * total then needs no total approval (handoff 67 S5, owner decision 2026-12-09). The server stays
+   * the authority: ZERO_TOTAL_APPROVAL_REQUIRED still opens the PIN.
+   */
+  function allLinesApproved(saleId: string): boolean {
+    const items = draftOf(saleId)?.items ?? []
+    return items.length > 0 && items.every((item) => APPROVED_KINDS.has(lineState(saleId, item).kind))
   }
 
   /** The charge body plus fresh copies of the held approvals; unchanged when there are none. */
@@ -324,6 +336,7 @@ export function useUnpricedLineApprovals(drafts: Readonly<Ref<Sale[]>>) {
     forgetSale,
     lineState,
     hasUnapproved,
+    allLinesApproved,
     withLineApprovals,
     handleChargeError,
     approvalLost,

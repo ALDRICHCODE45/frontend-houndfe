@@ -1618,12 +1618,14 @@ async function handleChargeDraft(
 ) {
   inlineAmountError.value = null
   // Handoff 67 order: LINE_PRICE_MISSING is checked before the $0.00 total, so with a line still
-  // without approval the charge goes out as is (no manager PIN asked for nothing).
+  // without approval the charge goes out as is (no manager PIN asked for nothing). S5 (owner decision
+  // 2026-12-09): when every line is a gift or an approved line without price, no total PIN either.
   if (
     isKnownZeroTotal(saleId) &&
     !('approval' in payload) &&
     !chargeApprovals.holds(saleId, 'approval') &&
-    !unpricedLineApprovals.hasUnapproved(saleId)
+    !unpricedLineApprovals.hasUnapproved(saleId) &&
+    !unpricedLineApprovals.allLinesApproved(saleId)
   ) {
     openZeroTotalApproval(saleId, payload)
     return
@@ -1911,7 +1913,8 @@ async function handlePrintTicket(saleId: string) {
 }
 
 // S5 (handoff 52 §2 / 67, live check of 1142cdc6): a counter sale whose total is known to be $0.00 has
-// nothing to collect. «Cobrar» goes straight to the $0.00 manager approval (PIN + reason) with one
+// nothing to collect. «Cobrar» charges at once when every line is already approved (gifts, lines
+// without price; owner decision 2026-12-09); otherwise it goes to the $0.00 manager approval (PIN + reason) with one
 // $0.00 tender — the body the backend checks — instead of a method picker stacked under the dialog,
 // where the live sheet closed before the approval could open. With a line still without approval the
 // charge goes out as is and the server answers LINE_PRICE_MISSING first (handleChargeDraft).

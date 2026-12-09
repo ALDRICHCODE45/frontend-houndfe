@@ -9,13 +9,14 @@ import { saleQueryKeys } from '@/core/shared/constants/query-keys'
 import { POS_ACTIVE_TAB_STORAGE_KEY } from '@/features/POS/sales/constants/sale.constants'
 
 const fetchQuery = vi.fn()
+const invalidateQueries = vi.fn()
 const routerPush = vi.fn().mockResolvedValue(undefined)
 const getById = vi.fn()
 const listDrafts = vi.fn()
 
 vi.mock('@tanstack/vue-query', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/vue-query')>()
-  return { ...actual, useQueryClient: () => ({ fetchQuery }) }
+  return { ...actual, useQueryClient: () => ({ fetchQuery, invalidateQueries }) }
 })
 
 vi.mock('vue-router', async (importOriginal) => {
@@ -119,6 +120,8 @@ describe('useOpenQuotationSale', () => {
     const { open } = useOpenQuotationSale()
     expect(await open({ saleId: 's-1', saleStatus: null })).toBe(false)
     expect(routerPush).not.toHaveBeenCalled()
+    // Handoff 23 §3: the quotation is SENT again, so the screen refetches it.
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['quotations'] })
   })
 
   it('unknown status (QUOTATION_ALREADY_CONVERTED) → reads the quotation for its live saleStatus', async () => {

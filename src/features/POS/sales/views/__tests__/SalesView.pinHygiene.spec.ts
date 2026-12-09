@@ -291,6 +291,9 @@ describe('«Regalar» — no PIN survives (verify D1, review R1-002)', () => {
 })
 
 describe('$0.00 total + held line approvals (verify D2/D4, review R1-001, R3-001..003, R4-001)', () => {
+  // Handoff 67 S5 (owner decision 2026-12-09): with only approved lines no total PIN is asked, so a
+  // line at $0.00 for another cause (manual price) keeps the total approval in these cases.
+  const manualZero = { ...unpriced, id: 'item-m', priceSource: 'custom', customPriceCents: 0 } as Sale['items'][number]
   async function holdLineApproval(wrapper: VueWrapper, approverId = 'mgr-1', pin = PIN_LINE) {
     await wrapper.get('[data-testid="zp-request-z"]').trigger('click')
     await approveInDialog(wrapper, approverId, pin, 'Autorizar')
@@ -303,7 +306,7 @@ describe('$0.00 total + held line approvals (verify D2/D4, review R1-001, R3-001
       failure = axiosFailure(409, { error: 'PRICE_OUT_OF_DATE' }, body)
       throw failure
     })
-    const wrapper = await mountView([unpriced], 0)
+    const wrapper = await mountView([unpriced, manualZero], 0)
     await holdLineApproval(wrapper)
     await chargeWithTotalApproval(wrapper, 'mgr-2', PIN_TOTAL)
 
@@ -320,7 +323,7 @@ describe('$0.00 total + held line approvals (verify D2/D4, review R1-001, R3-001
       failure = axiosFailure(422, { error: 'APPROVAL_PIN_INVALID', remainingAttempts: 4 }, body)
       throw failure
     })
-    const wrapper = await mountView([unpriced], 0)
+    const wrapper = await mountView([unpriced, manualZero], 0)
     await holdLineApproval(wrapper, 'mgr-1', PIN_LINE)
     await chargeWithTotalApproval(wrapper, 'mgr-2', PIN_TOTAL)
 
@@ -350,7 +353,7 @@ describe('$0.00 total + held line approvals (verify D2/D4, review R1-001, R3-001
     vi.mocked(http.post).mockImplementation(async (_url: string, body: unknown) => {
       throw axiosFailure(422, { error: 'APPROVAL_PIN_INVALID', remainingAttempts: 2 }, body)
     })
-    const wrapper = await mountView([unpriced], 0)
+    const wrapper = await mountView([unpriced, manualZero], 0)
     await holdLineApproval(wrapper, 'mgr-1', PIN_LINE)
     await chargeWithTotalApproval(wrapper, 'mgr-1', PIN_LINE)
 
@@ -373,7 +376,7 @@ describe('$0.00 total + held line approvals (verify D2/D4, review R1-001, R3-001
     vi.mocked(http.post).mockImplementation(async (_url: string, body: unknown) => {
       throw axiosFailure(422, { error: 'APPROVAL_PIN_INVALID', remainingAttempts: 4 }, body)
     })
-    const wrapper = await mountView([unpriced], 0)
+    const wrapper = await mountView([unpriced, manualZero], 0)
     await holdLineApproval(wrapper, 'mgr-1', PIN_LINE)
     await chargeWithTotalApproval(wrapper, 'mgr-2', PIN_TOTAL)
 
@@ -392,7 +395,7 @@ describe('$0.00 total + held line approvals (verify D2/D4, review R1-001, R3-001
     vi.mocked(http.post).mockImplementation(async (_url: string, body: unknown) => {
       throw axiosFailure(422, { error: 'APPROVAL_REASON_REQUIRED' }, body)
     })
-    const wrapper = await mountView([unpriced], 0)
+    const wrapper = await mountView([unpriced, manualZero], 0)
     await holdLineApproval(wrapper)
     await chargeWithTotalApproval(wrapper, 'mgr-2', PIN_TOTAL)
 

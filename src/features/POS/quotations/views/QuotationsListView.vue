@@ -375,8 +375,7 @@ function actionsFor(quotation: QuotationResponseDto): RowAction[] {
     quotation.status === QUOTATION_STATUS.CANCELLED
 
   const convertible = canConvertPermission.value && canConvertQuotation(quotation)
-  const convertLabel =
-    quotation.status === QUOTATION_STATUS.CONVERTED_TO_SALE ? 'Convertir de nuevo…' : 'Convertir en venta…'
+  const convertLabel = 'Convertir en venta…'
 
   return [
     { key: 'open', label: 'Ver detalle', icon: 'i-lucide-eye' },
