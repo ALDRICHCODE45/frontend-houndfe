@@ -150,7 +150,7 @@ describe('sticky footer summary', () => {
     await wrapper.findAll('[data-testid="line-step-down"]')[1]!.trigger('click')
     const summary = wrapper.get('[data-testid="receipt-summary"]')
     expect(summary.text()).toContain('2 de 4 productos completos')
-    expect(summary.text()).toContain('Faltan piezas en 1')
+    expect(summary.text()).toContain('Falta mercancía en 1 producto')
     expect(summary.text()).toContain('Costo cambia en 1')
     const blockers = wrapper.findAll('[data-testid="summary-blocker"]')
     expect(blockers.map(item => item.text())).toEqual(['Captura el lote de Antibiótico Veterinario Amoxicilina 250 mg'])

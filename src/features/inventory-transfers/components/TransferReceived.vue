@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import type { BranchTransfer } from '../interfaces/transfer.types'
-import { lineName, shortDate, statusLabels, statusTones, warningText } from '../utils/transfer-presentation'
+import { amountSummary, isBulkLine, lineAmount, lineName, shortDate, statusLabels, statusTones, warningText } from '../utils/transfer-presentation'
 import { arrivedText, piecesText, plural } from '../utils/plural'
 
 // Design 04 · 6 «Traspaso recibido» (audit A3): a centered head, then a list where every outcome is a 20px icon in its
@@ -14,10 +14,16 @@ type Tone = 'success' | 'warning'
 interface Item { key: string; tone: Tone; icon: string; title: string; text: string }
 const items = computed<Item[]>(() => {
   const transfer = props.transfer
-  const units = transfer.lines.reduce((sum, line) => sum + (line.receivedQuantity ?? 0), 0)
-  const missing = transfer.lines.reduce((sum, line) => sum + (line.shortageQuantity ?? 0), 0)
-  const extra = transfer.lines.reduce((sum, line) => sum + (line.surplusQuantity ?? 0), 0)
-  const out: Item[] = [{ key: 'in', tone: 'success', icon: 'i-lucide-check', title: `${piecesText(units)} ${plural(units, 'entró', 'entraron')} a tu stock`, text: `«Entrada por traspaso» en el kardex de ${transfer.destination.name}.` }]
+  // Handoff 73 §10.2 / §12.15: grams of a bulk line are never added to pieces; they read «0.400 kg de Croqueta».
+  const unitLines = transfer.lines.filter(line => !isBulkLine(line))
+  const bulkLines = transfer.lines.filter(isBulkLine)
+  const units = unitLines.reduce((sum, line) => sum + (line.receivedQuantity ?? 0), 0)
+  const missing = unitLines.reduce((sum, line) => sum + (line.shortageQuantity ?? 0), 0)
+  const extra = unitLines.reduce((sum, line) => sum + (line.surplusQuantity ?? 0), 0)
+  const arrivedBulk = bulkLines.filter(line => (line.receivedQuantity ?? 0) > 0)
+  const entered = amountSummary([...unitLines, ...arrivedBulk], line => ({ value: line.receivedQuantity ?? 0, display: line.receivedQuantityDisplay })) || piecesText(0)
+  const many = arrivedBulk.length > 0 || units !== 1
+  const out: Item[] = [{ key: 'in', tone: 'success', icon: 'i-lucide-check', title: `${entered} ${many ? 'entraron' : 'entró'} a tu stock`, text: `«Entrada por traspaso» en el kardex de ${transfer.destination.name}.` }]
   const prices = props.copyPrices === true ? `Con los precios de ${transfer.source.name}` : props.copyPrices === false ? `Sin los precios de ${transfer.source.name}` : `Con los datos de ${transfer.source.name}`
   for (const line of transfer.lines.filter(item => props.copies.includes(item.id) && (item.receivedQuantity ?? 0) > 0)) {
     const name = line.destinationProductName ? [line.destinationProductName, line.destinationVariantName].filter(Boolean).join(' · ') : lineName(line)
@@ -25,6 +31,10 @@ const items = computed<Item[]>(() => {
   }
   if (missing) out.push({ key: 'missing', tone: 'warning', icon: 'i-lucide-triangle-alert', title: arrivedText(missing, 'missing'), text: `Avisamos a ${transfer.source.name} para que decida qué pasa con ${plural(missing, 'ella', 'ellas')}.` })
   if (extra) out.push({ key: 'extra', tone: 'warning', icon: 'i-lucide-triangle-alert', title: arrivedText(extra, 'extra'), text: `${plural(extra, 'Entró', 'Entraron')} sin lote, con la nota que escribiste.` })
+  for (const line of bulkLines) {
+    if ((line.shortageQuantity ?? 0) > 0) out.push({ key: `missing-${line.id}`, tone: 'warning', icon: 'i-lucide-triangle-alert', title: `Faltaron ${lineAmount(line, line.shortageQuantity, line.shortageQuantityDisplay)} de ${lineName(line)}`, text: `Avisamos a ${transfer.source.name} para que decida qué pasa con ellos.` })
+    if ((line.surplusQuantity ?? 0) > 0) out.push({ key: `extra-${line.id}`, tone: 'warning', icon: 'i-lucide-triangle-alert', title: `Sobraron ${lineAmount(line, line.surplusQuantity, line.surplusQuantityDisplay)} de ${lineName(line)}`, text: 'Entraron sin lote, con la nota que escribiste.' })
+  }
   for (const line of transfer.lines) for (const code of line.warnings.filter(item => item !== 'NOT_RECEIVED'))
     out.push({ key: `${line.id}-${code}`, tone: 'warning', icon: 'i-lucide-triangle-alert', title: lineName(line), text: warningText(code) })
   return out

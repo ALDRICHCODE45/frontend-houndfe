@@ -1,20 +1,27 @@
 import type { CatalogCost } from '@/features/procurement/purchase-orders/api/purchase-order-products.api'
 import type { OrderLine } from '@/features/procurement/purchase-orders/interfaces/purchase-order.types'
 import type { CostPolicy } from '../interfaces/goods-receipt.types'
-import { emptyLot, integerQuantity, lotsEnabled, overReceiptOf, type OverReceiptSettings, type ReceiptBuffer, type ReceiptIssue, type ReceiptLineBuffer } from './receipt-form'
+import type { BulkScale } from '@/features/POS/products/utils/bulk'
+import { emptyLot, lineAmountText, lineQuantity, lotsEnabled, overReceiptOf, type OverReceiptSettings, type ReceiptBuffer, type ReceiptIssue, type ReceiptLineBuffer } from './receipt-form'
 
 // The checklist view of a receipt (design 01): every order line starts at what is pending and the person only
 // adjusts what arrived differently. An order line left at 0 «no llegó»: it stays on screen but never reaches the
 // body, exactly as removing the line did before; the body of every arriving line is unchanged.
 
+/** A zero as typed: «», «0»; on a bulk line also «0.000» or «0,0». */
+const isZeroText = (text: string, bulk: boolean) => bulk ? /^\s*0*(?:[.,]0*)?\s*$/.test(text) : /^0*$/.test(text)
 /** An order line at 0 (or emptied) is not arriving. Lines outside the order always need a quantity. */
-export function isNotArriving(line: Pick<ReceiptLineBuffer, 'orderLineId' | 'quantity'>): boolean {
-  return line.orderLineId !== null && /^0*$/.test(line.quantity)
+export function isNotArriving(line: Pick<ReceiptLineBuffer, 'orderLineId' | 'quantity'> & { bulk?: BulkScale | null }): boolean {
+  return line.orderLineId !== null && isZeroText(line.quantity, Boolean(line.bulk))
 }
-/** What the stepper counts from: the typed integer, or 0 while empty or not an integer. */
-export const arrivingOf = (line: Pick<ReceiptLineBuffer, 'quantity'>): number => integerQuantity(line.quantity) ?? 0
-/** The quantity after the stepper or a scan moves it by `by`, never below `min`. */
-export function stepQuantity(line: Pick<ReceiptLineBuffer, 'quantity'>, by: number, min = 0): string {
+/** What the stepper counts from: the typed integer (grams on a bulk line), or 0 while empty or not valid. */
+export const arrivingOf = (line: Pick<ReceiptLineBuffer, 'quantity'> & { bulk?: BulkScale | null }): number => lineQuantity(line) ?? 0
+/**
+ * The quantity after the stepper or a scan moves it by `by`, never below `min`. A bulk line is weighed, not counted:
+ * its kg stay as typed (stepping would write grams as kg text).
+ */
+export function stepQuantity(line: Pick<ReceiptLineBuffer, 'quantity'> & { bulk?: BulkScale | null }, by: number, min = 0): string {
+  if (line.bulk) return line.quantity
   return String(Math.max(min, arrivingOf(line) + by))
 }
 
@@ -59,7 +66,7 @@ export function withStarterLot(line: ReceiptLineBuffer): ReceiptLineBuffer {
 }
 /** A new quantity; a single lot follows it (several lots are split by hand and must add up). */
 export function withQuantity(line: ReceiptLineBuffer, quantity: string): ReceiptLineBuffer {
-  const lots = line.lots.length === 1 ? [{ ...line.lots[0]!, quantity: /^0*$/.test(quantity) ? '' : quantity }] : line.lots
+  const lots = line.lots.length === 1 ? [{ ...line.lots[0]!, quantity: isZeroText(quantity, Boolean(line.bulk)) ? '' : quantity }] : line.lots
   return { ...line, quantity, lots }
 }
 
@@ -67,6 +74,8 @@ export type LineTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral'
 export type LineStatusKind = 'complete' | 'missing' | 'short' | 'over' | 'lot' | 'invalid' | 'idle' | 'outside'
 export interface LineStatus { kind: LineStatusKind; tone: LineTone; label: string }
 const plural = (word: string, count: number) => `${word}${count === 1 ? '' : 'n'} ${count}`
+/** «Falta 1» / «Faltan 2» in pieces; always plural with the kg of a bulk line: «Faltan 0.250 kg». */
+const amountLabel = (line: ReceiptLineBuffer, word: string, value: number) => line.bulk ? `${word}n ${lineAmountText(line, value)}` : plural(word, value)
 
 export interface LineStatusOptions {
   // The receipt belongs to a purchase order; a direct purchase has no «Fuera de la orden» (report N1).
@@ -76,7 +85,7 @@ export interface LineStatusOptions {
 }
 /** The «Resultado» column: how this receipt leaves the line. */
 export function lineStatus(line: ReceiptLineBuffer, settings: OverReceiptSettings | null, { withOrder = true, attempted = true }: LineStatusOptions = {}): LineStatus {
-  const quantity = integerQuantity(line.quantity)
+  const quantity = lineQuantity(line)
   if (!isNotArriving(line) && quantity === null) {
     if (line.quantity) return { kind: 'invalid', tone: 'danger', label: 'Cantidad no válida' }
     return attempted ? { kind: 'invalid', tone: 'danger', label: 'Falta cantidad' } : { kind: 'invalid', tone: 'neutral', label: 'Sin cantidad' }
@@ -88,13 +97,13 @@ export function lineStatus(line: ReceiptLineBuffer, settings: OverReceiptSetting
   }
   const pending = line.pendingQuantity ?? 0
   const now = quantity ?? 0
-  if (now === 0) return pending > 0 ? { kind: 'missing', tone: 'warning', label: `No llegó · ${plural('falta', pending)}` } : { kind: 'idle', tone: 'neutral', label: 'Sin pendiente' }
-  if (now < pending) return { kind: 'short', tone: 'warning', label: plural('Falta', pending - now) }
+  if (now === 0) return pending > 0 ? { kind: 'missing', tone: 'warning', label: `No llegó · ${amountLabel(line, 'falta', pending)}` } : { kind: 'idle', tone: 'neutral', label: 'Sin pendiente' }
+  if (now < pending) return { kind: 'short', tone: 'warning', label: amountLabel(line, 'Falta', pending - now) }
   if (now > pending) {
     const over = overReceiptOf(line, settings)
     const refused = over.kind === 'blocked' || over.kind === 'exceeded'
     const noteMissing = over.kind === 'note' && !line.overReceiptNote.trim()
-    return { kind: 'over', tone: refused ? 'danger' : 'warning', label: `${plural('Sobra', now - pending)}${noteMissing ? ' · nota' : ''}` }
+    return { kind: 'over', tone: refused ? 'danger' : 'warning', label: `${amountLabel(line, 'Sobra', now - pending)}${noteMissing ? ' · nota' : ''}` }
   }
   return lotsIncomplete(line) ? lot : { kind: 'complete', tone: 'success', label: 'Completo' }
 }
@@ -143,7 +152,8 @@ export function scanMatch(lines: readonly Pick<ReceiptLineBuffer, 'name' | 'vari
 
 // `field` says what to focus on the row: the first missing lot field, the over-receipt note, the quantity or any invalid field.
 export interface ChecklistBlocker { key: string; index: number | null; target: 'line' | 'payment' | 'supplier'; field?: 'lot' | 'note' | 'quantity' | 'invalid'; text: string }
-export interface ChecklistSummary { total: number; complete: number; short: number; over: number; costChanges: number; units: number; blockers: ChecklistBlocker[] }
+// `units` adds pieces only; `bulk` counts the arriving bulk lines (kg are never added to pieces, handoff 73 §12.15).
+export interface ChecklistSummary { total: number; complete: number; short: number; over: number; costChanges: number; units: number; bulk?: number; blockers: ChecklistBlocker[] }
 export interface SummaryInput {
   lines: readonly ReceiptLineBuffer[]
   statuses: readonly LineStatus[]
@@ -157,13 +167,17 @@ const shortName = (line: ReceiptLineBuffer) => [line.name || 'el producto sin no
 /** The sticky footer: «N de M productos completos · Faltan piezas en X · Costo cambia en Y» and what blocks. */
 export function checklistSummary({ lines, statuses, costChanges, settings, issuePaths }: SummaryInput): ChecklistSummary {
   const blockers: ChecklistBlocker[] = []
-  let complete = 0, short = 0, over = 0, moves = 0, units = 0
+  let complete = 0, short = 0, over = 0, moves = 0, units = 0, bulk = 0
   lines.forEach((line, index) => {
     const status = statuses[index]!
     if (isComplete(status)) complete += 1
     if (status.kind === 'short' || status.kind === 'missing') short += 1
     if (status.kind === 'over') over += 1
-    if (!isNotArriving(line)) { units += arrivingOf(line); if (costMoves(costChanges[index]!)) moves += 1 }
+    if (!isNotArriving(line)) {
+      if (line.bulk) bulk += 1
+      else units += arrivingOf(line)
+      if (costMoves(costChanges[index]!)) moves += 1
+    }
     const name = shortName(line)
     const overReceipt = overReceiptOf(line, settings)
     const reported = new Set<string>()
@@ -175,5 +189,5 @@ export function checklistSummary({ lines, statuses, costChanges, settings, issue
   })
   if (issuePaths.includes('/supplierId')) blockers.unshift({ key: 'supplier', index: null, target: 'supplier', text: 'Elige el proveedor' })
   if (issuePaths.includes('/payment/status')) blockers.push({ key: 'payment', index: null, target: 'payment', text: 'Indica si está pagada o por pagar' })
-  return { total: lines.length, complete, short, over, costChanges: moves, units, blockers }
+  return { total: lines.length, complete, short, over, costChanges: moves, units, bulk, blockers }
 }

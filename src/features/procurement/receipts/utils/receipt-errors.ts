@@ -1,3 +1,4 @@
+import { quantityText } from '@/features/POS/products/utils/bulk'
 import type { GoodsReceiptLine, StockShortage } from '../interfaces/goods-receipt.types'
 
 export type ReceiptOperation = 'create' | 'reverse' | 'payment' | 'settings'
@@ -20,6 +21,8 @@ const copy: Record<string, string> = {
   // §3.2: units reserved for restock orders already left the sellable stock, so they count as consumed.
   RECEIPT_STOCK_CONSUMED: 'No se puede revertir: parte de la mercancía de esta recepción ya se vendió, se usó o está apartada para pedidos por reposición, y el inventario nunca queda en negativo. Para revertir, libera o cancela antes esos pedidos.',
   RECEIPT_ALREADY_REVERSED: 'Esta recepción ya estaba revertida.',
+  // Handoff 73 §10.1 / §12.14: the product changed unit after this receipt and the grams do not give whole units.
+  RECEIPT_SCALE_MISMATCH: 'No se puede revertir: un producto de esta recepción cambió de unidad (de granel a piezas o al revés) y lo recibido no da una cantidad exacta en la unidad nueva. No se cambió nada. Regresa el producto a su unidad anterior o ajusta el inventario a mano.',
   ORDER_HAS_RECEIPTS: 'Esta orden ya tiene recepciones y no se puede cancelar. Para dar por terminado lo pendiente, usa «Cerrar con faltante».',
   VERSION_CONFLICT: 'La recepción cambió en otra sesión. Ya se cargó su versión actual; revísala antes de continuar.',
   IDEMPOTENCY_KEY_REUSED: 'Este intento ya se registró con otros datos. Consulta la lista de recepciones antes de volver a intentarlo.',
@@ -51,9 +54,13 @@ export function receiptCommandMessage(error: unknown, uncertain: boolean, operat
 }
 
 // L2.6: RECEIPT_STOCK_CONSUMED carries details.shortages; the receipt's own lines name products, variants and lots.
-// Without shortages the server message is the fallback.
-type NamedLine = Pick<GoodsReceiptLine, 'productId' | 'variantId' | 'productName' | 'variantName' | 'lots'>
-export function stockConsumedDetail(error: unknown, lines: readonly NamedLine[]): string[] {
+// Without shortages the server message is the fallback. Handoff 73 §10.1: the figures are base units of the product's
+// CURRENT scale (the reversal rescales them), which the error does not name. A bulk line writes kg only when
+// `currentScaleOf` confirms the product still has the scale the line saved; otherwise it says what happened without
+// figures, never with a unit it cannot vouch for.
+// §10.1: the figures are in base units, so a bulk line (quantityScale 1000) reads them in kg through the shared helper.
+type NamedLine = Pick<GoodsReceiptLine, 'productId' | 'variantId' | 'productName' | 'variantName' | 'lots' | 'quantityScale' | 'displayUnit'>
+export function stockConsumedDetail(error: unknown, lines: readonly NamedLine[], currentScaleOf?: (productId: string) => number | null | undefined): string[] {
   const data = (error as { response?: { data?: { details?: { shortages?: unknown }; message?: unknown } } } | null)?.response?.data
   const shortages = data?.details?.shortages
   if (!Array.isArray(shortages) || !shortages.length) return typeof data?.message === 'string' && data.message ? [data.message] : []
@@ -64,6 +71,14 @@ export function stockConsumedDetail(error: unknown, lines: readonly NamedLine[])
     const line = lines.find(candidate => candidate.productId === entry.productId && (candidate.variantId ?? null) === (entry.variantId ?? null))
     const name = line ? [line.productName, line.variantName].filter(Boolean).join(' · ') : 'Producto de la recepción'
     const lot = entry.lotId ? line?.lots.find(candidate => candidate.lotId === entry.lotId)?.lotNumber : undefined
-    return [`${name}${lot ? ` · lote ${lot}` : ''}: se necesitan ${entry.required} y hay ${entry.available}`]
+    // §3.2 / §9.13: the server names the scale and texts of each shortage; they win over anything read here.
+    if (typeof entry.requiredDisplay === 'string' && typeof entry.availableDisplay === 'string') {
+      const text = (display: string) => entry.displayUnit ? `${display} ${entry.displayUnit}` : display
+      return [`${name}${lot ? ` · lote ${lot}` : ''}: se necesitan ${text(entry.requiredDisplay)} y hay ${text(entry.availableDisplay)}`]
+    }
+    const savedScale = line?.quantityScale ?? 1
+    if (savedScale > 1 && currentScaleOf?.(entry.productId ?? '') !== savedScale) return [`${name}${lot ? ` · lote ${lot}` : ''}: ya se vendió, se usó o está apartada parte de lo que entró con esta recepción`]
+    const amount = (value: number) => quantityText({ value, scale: line?.quantityScale, unit: line?.displayUnit })
+    return [`${name}${lot ? ` · lote ${lot}` : ''}: se necesitan ${amount(entry.required)} y hay ${amount(entry.available)}`]
   })
 }

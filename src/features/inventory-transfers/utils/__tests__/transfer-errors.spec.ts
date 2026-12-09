@@ -10,6 +10,8 @@ const HANDOFF_CODES = [
   'TRANSFER_DESTINATION_REQUIRED', 'TRANSFER_DESTINATION_PRODUCT_INVALID', 'TRANSFER_LOT_EXPIRED', 'TRANSFER_INSUFFICIENT_STOCK', 'TRANSFER_STATE_CONFLICT',
   'TRANSFER_NO_SHORTAGE', 'TRANSFER_COPY_FAILED', 'TRANSFER_ALREADY_RECEIVED', 'FOLIO_NUMBER_IN_USE', 'VERSION_CONFLICT', 'IDEMPOTENCY_KEY_REUSED',
   'IDEMPOTENCY_KEY_IN_FLIGHT',
+  // Handoff 73 §10.2 (bulk): the destination product has another scale.
+  'TRANSFER_SCALE_MISMATCH',
 ]
 
 describe('transfer error copy', () => {
@@ -54,8 +56,8 @@ describe('transfer error copy', () => {
       { lineId: 'amox', productId: 'p-amox', variantId: null, lotId: 'lot-2', required: 4, available: 1 },
     ] } })
     expect(insufficientStockDetail(error, [lines.arena, lines.amox])).toEqual([
-      { lineId: 'arena', text: 'Arena aglutinante para gato Ever Clean 9 kg: envías 24 y hay 20 disponibles', available: 20 },
-      { lineId: 'amox', text: 'Antibiótico Veterinario Amoxicilina 250 mg · lote AMX-2702: envías 4 y hay 1 disponible', available: 1 },
+      { lineId: 'arena', text: 'Arena aglutinante para gato Ever Clean 9 kg: envías 24 y hay 20 disponibles', available: 20, availableText: '20' },
+      { lineId: 'amox', text: 'Antibiótico Veterinario Amoxicilina 250 mg · lote AMX-2702: envías 4 y hay 1 disponible', available: 1, availableText: '1' },
     ])
     expect(insufficientStockDetail(httpError(409, 'TRANSFER_STATE_CONFLICT'), [lines.arena])).toEqual([])
   })

@@ -1,6 +1,8 @@
 // Wire contract of handoff 69 (purchase receiving). Unit costs are decimal strings like the order's;
-// totals and payment amounts are integer cents owned by the server. Quantities are integers for now.
+// totals and payment amounts are integer cents owned by the server. Quantities are integers, except a bulk product
+// (handoff 73 §10.1): the body takes kg / l (up to 3 decimals) and the answer returns grams with quantityScale.
 import type { TaxBasis } from '@/features/procurement/purchase-orders/interfaces/purchase-order.types'
+import type { BulkDisplayUnit } from '@/features/POS/products/interfaces/bulk.types'
 
 export type CostPolicy = 'LAST_COST' | 'WEIGHTED_AVERAGE' | 'KEEP'
 // What a person can set: a receipt is paid or owed in full (§3.3, no partial payments).
@@ -11,6 +13,7 @@ export type ReceiptStatus = 'ACTIVE' | 'REVERSED'
 export type OverReceiptPolicy = 'BLOCK' | 'ALLOW_WITH_NOTE' | 'ALLOW_WITH_TOLERANCE'
 
 export interface ReceiptUnitCost { amount: string; taxBasis: TaxBasis }
+// `quantity` is kg / l (1.25) on a bulk line, a whole number on every other line.
 export interface ReceiptLotInput { lotNumber: string; expirationDate: string; manufactureDate?: string; quantity: number }
 export interface ReceiptLineInput {
   orderLineId: string | null
@@ -40,7 +43,7 @@ export interface ReverseReceiptInput { expectedVersion: number; reason: string }
 // §3.3: a REVERSED receipt answers 409 RECEIPT_ALREADY_REVERSED.
 export interface UpdatePaymentInput { expectedVersion: number; status: PaymentInputStatus; dueDate?: string | null }
 
-export interface ReceiptLot { lotId: string; lotNumber: string; expirationDate: string | null; manufactureDate: string | null; quantity: number; lotCreated?: boolean }
+export interface ReceiptLot { lotId: string; lotNumber: string; expirationDate: string | null; manufactureDate: string | null; quantity: number; quantityDisplay?: string; lotCreated?: boolean }
 // §3.1: the line as the server returns it. Its amounts come from the exact cost × quantity, rounded once (§9.11):
 // never recompute them from unitCostNetCents.
 export interface GoodsReceiptLine {
@@ -54,7 +57,13 @@ export interface GoodsReceiptLine {
   productName: string
   variantName: string | null
   unit: string | null
+  // Base units (grams on a bulk line). Handoff 73 §10.1 adds the scale snapshot and the display texts (optional:
+  // an older answer omits them).
   receivedQuantity: number
+  quantityScale?: number
+  displayUnit?: BulkDisplayUnit | null
+  receivedQuantityDisplay?: string
+  overReceiptQuantityDisplay?: string
   unitCost: ReceiptUnitCost
   unitCostNetCents: number
   costPolicyApplied: CostPolicy
@@ -116,7 +125,12 @@ export interface GoodsReceiptListInput {
 // L2.4: PUT sends the read version back as expectedVersion.
 export type ReceivingSettingsInput = Omit<ReceivingSettings, 'version'> & { expectedVersion: number }
 // L2.6: one entry per stock bucket that cannot give back what the receipt added.
-export interface StockShortage { productId: string; variantId: string | null; lotId: string | null; required: number; available: number }
+// Handoff 69 §3.2 / §9.13: base units of the product's current scale, with that scale and the display texts (optional:
+// an older backend omits them).
+export interface StockShortage {
+  productId: string; variantId: string | null; lotId: string | null; required: number; available: number
+  quantityScale?: number; displayUnit?: BulkDisplayUnit | null; requiredDisplay?: string; availableDisplay?: string
+}
 // §3.4. Defaults by owner decision: "C", 1, ALLOW_WITH_NOTE, LAST_COST.
 export interface ReceivingSettings {
   folioPrefix: string

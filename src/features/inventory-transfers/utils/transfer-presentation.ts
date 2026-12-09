@@ -1,4 +1,5 @@
 import type { BranchTransfer, MatchedBy, ShortageAction, TransferCostPolicy, TransferLine, TransferStatus } from '../interfaces/transfer.types'
+import { bulkScaleOf, quantityText } from '@/features/POS/products/utils/bulk'
 import { daysText, piecesText, plural } from './plural'
 
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
@@ -20,12 +21,18 @@ export { piecesText }
 export function daysSinceSent(transfer: Pick<BranchTransfer, 'sentAt'>, now: Date): number {
   return transfer.sentAt ? Math.max(0, Math.floor((now.getTime() - new Date(transfer.sentAt).getTime()) / DAY)) : 0
 }
-/** Units still waiting for the source to decide (shortages without resolution). */
+/**
+ * Pieces still waiting for the source to decide (shortages without resolution). The grams of a bulk line are never
+ * pieces (handoff 73 §12.15): they are left out here and written apart by `pendingShortageText`.
+ */
 export function pendingShortage(transfer: Pick<BranchTransfer, 'lines'>): number {
-  return transfer.lines.reduce((sum, line) => sum + (line.shortageResolution ? 0 : line.shortageQuantity ?? 0), 0)
+  return transfer.lines.reduce((sum, line) => sum + (line.shortageResolution || isBulkLine(line) ? 0 : line.shortageQuantity ?? 0), 0)
 }
 export const unresolvedShortageLines = (transfer: Pick<BranchTransfer, 'lines'>): TransferLine[] =>
   transfer.lines.filter(line => (line.shortageQuantity ?? 0) > 0 && !line.shortageResolution)
+/** What is still missing in words: «2 piezas», «2 piezas y 0.100 kg de Croqueta», «0.100 kg de Croqueta». */
+export const pendingShortageText = (transfer: Pick<BranchTransfer, 'lines'>) =>
+  amountSummary(unresolvedShortageLines(transfer), line => ({ value: line.shortageQuantity ?? 0, display: line.shortageQuantityDisplay }))
 
 export interface NextStep { text: string; tone: 'warning' | 'muted'; icon: string | null }
 /** Design 01 «Qué sigue»: what happens next, from the point of view of the branch that looks. */
@@ -42,6 +49,10 @@ export function nextStep(transfer: BranchTransfer, now: Date): NextStep {
     }
     case 'RECEIVED_WITH_DIFFERENCES': {
       const missing = pendingShortage(transfer)
+      if (unresolvedShortageLines(transfer).some(isBulkLine)) {
+        const text = pendingShortageText(transfer)
+        return { text: outgoing ? `Falta resolver ${text}` : `${transfer.source.name} resuelve lo que faltó: ${text}`, tone: 'warning', icon: null }
+      }
       return { text: outgoing ? `Falta resolver ${pieces(missing)}` : `${transfer.source.name} resuelve ${pieces(missing)} ${plural(missing, 'faltante', 'faltantes')}`, tone: 'warning', icon: null }
     }
     case 'RECEIVED': return { text: 'Cerrado', tone: 'muted', icon: null }
@@ -101,6 +112,8 @@ const WARNINGS: Record<string, string> = {
   COPY_CODE_DROPPED: 'La copia se creó sin código de barras o SKU: aquí ya lo usa otro producto. Revísalo en el producto.',
   // §4.2 / §12.20: a line received as 0 has no destination product; everything sent is shortage.
   NOT_RECEIVED: 'No llegó',
+  // Handoff 73 §10.2 / §12.13: grams never enter a product counted in pieces (or the reverse).
+  DESTINATION_SCALE_MISMATCH: 'Aquí este producto se maneja con otra unidad (a granel contra piezas) y no puede recibir este renglón. Elige otro producto o pide que lo conviertan.',
 }
 export function warningText(code: string): string {
   return WARNINGS[code] ?? `Aviso de la recepción: ${code}`
@@ -162,4 +175,40 @@ export function savedIn(line: ReceivedLine): SavedIn {
 /** The receive warnings of a line; a line received as 0 always carries NOT_RECEIVED (once), as §10.2 now answers. */
 export function receiveWarnings(line: ReceivedLine): string[] {
   return arrivedNothing(line) && !line.warnings.includes('NOT_RECEIVED') ? [...line.warnings, 'NOT_RECEIVED'] : [...line.warnings]
+}
+
+// ── Bulk lines (handoff 73 §10.2) ───────────────────────────────────────────────────────────────────────────────
+type ScaledLine = Pick<TransferLine, 'quantityScale' | 'displayUnit' | 'unit'>
+/** A line in bulk (grams with quantityScale 1000); its figures read in kg. */
+export const isBulkLine = (line: ScaledLine) => bulkScaleOf({ quantityScale: line.quantityScale, displayUnit: line.displayUnit, unit: line.unit }) !== null
+/**
+ * A figure of a line: «0.500 kg» from the server text on a bulk line (or the shared scale helper without it), the
+ * plain integer on every other line.
+ */
+export function lineAmount(line: ScaledLine, value: number | null | undefined, display?: string | null): string {
+  const scale = bulkScaleOf({ quantityScale: line.quantityScale, displayUnit: line.displayUnit, unit: line.unit })
+  return scale ? quantityText({ value: value ?? 0, display, scale: scale.scale, unit: scale.unit }) : String(value ?? 0)
+}
+/**
+ * What a transfer moves, in words: «3 piezas», «3 piezas y 0.500 kg de Croqueta granel», «2 productos a granel».
+ * `amounts` picks the figure of each line (what was sent by default, or what arrived / is missing) with its text;
+ * grams are never added to pieces (§12.15).
+ */
+export interface LineFigure { value: number; display?: string | null }
+type SummaryLine = ScaledLine & Pick<TransferLine, 'quantity' | 'productName' | 'quantityDisplay'>
+export function amountSummary<T extends SummaryLine>(lines: readonly T[], amounts: (line: T) => LineFigure = line => ({ value: line.quantity, display: line.quantityDisplay })): string {
+  const bulk = lines.filter(isBulkLine)
+  const pieces = lines.filter(line => !isBulkLine(line)).reduce((sum, line) => sum + amounts(line).value, 0)
+  const only = bulk.length === 1 ? amounts(bulk[0]!) : null
+  const kg = only ? `${lineAmount(bulk[0]!, only.value, only.display)} de ${bulk[0]!.productName}` : bulk.length ? `${bulk.length} productos a granel` : ''
+  return [bulk.length < lines.length ? piecesText(pieces) : '', kg].filter(Boolean).join(' y ')
+}
+
+/**
+ * The list's amount cell: the piece count when every line is in pieces, otherwise the pieces and the
+ * kg in words (§12.15 counts a bulk line as 1 in `totalQuantity`, which is no amount to show).
+ */
+export function listAmount(transfer: Pick<BranchTransfer, 'lines' | 'totalQuantity'>): { figure: string | null; text: string | null } {
+  if (!transfer.lines.some(isBulkLine)) return { figure: String(transfer.totalQuantity), text: null }
+  return { figure: null, text: amountSummary(transfer.lines) }
 }

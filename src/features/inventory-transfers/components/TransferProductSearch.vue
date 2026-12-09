@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { quantityText } from '@/features/POS/products/utils/bulk'
 import type { OrderProductReadContext } from '@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts'
 import type { TransferProduct } from '../api/transfer-products.api'
 import { useTransferProducts } from '../composables/useTransferProducts'
@@ -36,7 +37,11 @@ const status = computed(() => {
   return `${productsText(results.value.length)} para «${term.value}».${results.value.length > 1 && asked.value ? ' Elige uno de la lista.' : ''}`
 })
 const optionId = (index: number) => `${uid}-option-${index}`
-const secondary = (product: TransferProduct) => [product.sku, typeof product.available === 'number' ? `Disponible ${product.available}` : null, product.hasVariants ? 'Con variantes' : null].filter(Boolean).join(' · ')
+// Handoff 73 §10.2: a bulk product reads its availability in kg («Disponible 12.400 kg · A granel»).
+const availableText = (product: TransferProduct) => product.bulk
+  ? quantityText({ value: product.available ?? 0, display: product.availableDisplay, scale: product.bulk.scale, unit: product.bulk.unit })
+  : String(product.available)
+const secondary = (product: TransferProduct) => [product.sku, typeof product.available === 'number' ? `Disponible ${availableText(product)}` : null, product.bulk ? 'A granel' : null, product.hasVariants ? 'Con variantes' : null].filter(Boolean).join(' · ')
 function onInput(event: Event) {
   text.value = (event.target as HTMLInputElement).value
   search.value = term.value

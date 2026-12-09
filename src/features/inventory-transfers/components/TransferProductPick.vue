@@ -11,7 +11,8 @@ import TransferProductSearch from './TransferProductSearch.vue'
 const props = defineProps<{ modelValue: PickedProduct | null; context: OrderProductReadContext; name: string; disabled?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: PickedProduct | null] }>()
 function pick(product: TransferProduct) {
-  emit('update:modelValue', { productId: product.id, variantId: null, name: product.name, variantName: null, hasVariants: product.hasVariants })
+  // Handoff 73 §10.2: the scale travels with the choice, so a product with another scale is flagged before receiving.
+  emit('update:modelValue', { productId: product.id, variantId: null, name: product.name, variantName: null, hasVariants: product.hasVariants, quantityScale: product.bulk?.scale ?? 1 })
 }
 const variants = usePurchaseOrderVariants(() => props.modelValue?.hasVariants ? props.modelValue.productId : null, () => props.context)
 const variantItems = computed(() => variants.items.value.map(item => ({ label: item.name, value: item.id })))

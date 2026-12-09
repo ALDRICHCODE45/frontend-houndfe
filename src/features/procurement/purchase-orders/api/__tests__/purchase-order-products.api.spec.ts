@@ -31,3 +31,24 @@ describe('purchase order product adapter', () => {
     expect((await purchaseOrderProductsApi.list({ search: '', page: 1, limit: 25 }))[0]).not.toHaveProperty('currentCost')
   })
 })
+
+// bulk-selling T3 (S4, handoff 73 §5, §10.1): the receipt needs to know which products take kg.
+describe('bulk reading of the purchase picker', () => {
+  it('keeps soldInBulk, quantityScale and displayUnit only for a bulk product', async () => {
+    vi.mocked(http.get).mockResolvedValue({ data: [
+      { id: 'k', name: 'Croqueta granel', type: 'PRODUCT', unit: 'KILOGRAMO', hasVariants: false, useStock: true, useLotsAndExpirations: false, soldInBulk: true, quantityScale: 1000, displayUnit: 'kg' },
+      { id: 'u', name: 'Collar', type: 'PRODUCT', unit: 'UNIDAD', hasVariants: false, useStock: true, useLotsAndExpirations: false, soldInBulk: false, quantityScale: 1, displayUnit: null },
+    ] })
+    const [bulk, unit] = await purchaseOrderProductsApi.list({ search: '', page: 1, limit: 25 })
+    expect(bulk).toMatchObject({ soldInBulk: true, quantityScale: 1000, displayUnit: 'kg' })
+    expect(Object.keys(unit!)).toEqual(['id', 'name', 'type', 'unit', 'hasVariants', 'useStock', 'useLotsAndExpirations'])
+  })
+  it('reads the bulk scale of one product from GET /products/:id', async () => {
+    const signal = new AbortController().signal
+    vi.mocked(http.get).mockResolvedValueOnce({ data: { id: 'k', soldInBulk: true, quantityScale: 1000, displayUnit: 'kg' } })
+    expect(await purchaseOrderProductsApi.bulkScale('k/1', signal)).toEqual({ scale: 1000, unit: 'kg' })
+    expect(http.get).toHaveBeenCalledExactlyOnceWith('/products/k%2F1', { signal })
+    vi.mocked(http.get).mockResolvedValueOnce({ data: { id: 'u', soldInBulk: false, quantityScale: 1, displayUnit: null } })
+    expect(await purchaseOrderProductsApi.bulkScale('u')).toBeNull()
+  })
+})

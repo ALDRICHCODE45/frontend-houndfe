@@ -6,7 +6,7 @@ import type { OrderProductReadContext } from '@/features/procurement/purchase-or
 import { taxBasisLabels } from '@/features/procurement/purchase-orders/utils/order-lines'
 import type { CostPolicy } from '../interfaces/goods-receipt.types'
 import { percentText, withQuantity, type CostChange, type LineStatus } from '../utils/receipt-checklist'
-import type { OverReceiptSettings, ReceiptLineBuffer } from '../utils/receipt-form'
+import { lineAmountText, type OverReceiptSettings, type ReceiptLineBuffer } from '../utils/receipt-form'
 import ReceiptLineDetail from './ReceiptLineDetail.vue'
 import ReceiptQuantityStepper from './ReceiptQuantityStepper.vue'
 
@@ -41,7 +41,7 @@ function setQuantity(value: string) { emit('update:modelValue', withQuantity(pro
 // + stops where the branch stops: the pending quantity under BLOCK, the tolerance ceiling under ALLOW_WITH_TOLERANCE.
 const max = computed(() => {
   const current = line.value
-  if (current.orderLineId === null || current.pendingQuantity === null || !props.settings) return null
+  if (current.bulk || current.orderLineId === null || current.pendingQuantity === null || !props.settings) return null
   if (props.settings.overReceiptPolicy === 'BLOCK') return current.pendingQuantity
   if (props.settings.overReceiptPolicy === 'ALLOW_WITH_TOLERANCE') {
     const percent = props.settings.overReceiptTolerancePercent ?? 0
@@ -49,10 +49,21 @@ const max = computed(() => {
   }
   return null
 })
-const pendingText = computed(() => line.value.pendingQuantity === null ? '' : `de ${line.value.pendingQuantity} ${line.value.pendingQuantity === 1 ? 'pendiente' : 'pendientes'}`)
+// Handoff 73 §10.1: a bulk line reads every quantity in kg (base units through the shared helper).
+const amount = (value: number | null | undefined) => value === null || value === undefined ? null : lineAmountText(line.value, value)
+const ordered = computed(() => amount(line.value.orderedQuantity))
+const received = computed(() => amount(line.value.receivedQuantity ?? 0))
+const pending = computed(() => amount(line.value.pendingQuantity))
+const pendingText = computed(() => {
+  const value = line.value.pendingQuantity
+  if (value === null) return ''
+  return line.value.bulk ? `de ${pending.value} pendientes` : `de ${value} ${value === 1 ? 'pendiente' : 'pendientes'}`
+})
+const unit = computed(() => line.value.bulk?.unit ?? null)
 
 const money = (amount: string) => formatDecimalMoney(amount, 'MXN')
-const costText = computed(() => line.value.amount ? `${money(line.value.amount)}${line.value.taxBasis ? ` ${taxBasisLabels[line.value.taxBasis]}` : ''}` : 'Sin costo')
+// §10.1: the cost of a bulk line is per kg / l («$80.00 por kg sin imp.»).
+const costText = computed(() => line.value.amount ? `${money(line.value.amount)}${unit.value ? ` por ${unit.value}` : ''}${line.value.taxBasis ? ` ${taxBasisLabels[line.value.taxBasis]}` : ''}` : 'Sin costo')
 const change = computed(() => {
   const current = props.costChange.current
   switch (props.costChange.kind) {
@@ -72,13 +83,13 @@ const toggleLabel = computed(() => `${props.expanded ? 'Ocultar' : 'Ver'} lote, 
     <div data-testid="receipt-line" class="rc-card-top" :data-expanded="String(expanded)">
       <div class="rc-card-name">
         <p class="rc-name">{{ name }}</p>
-        <p v-if="fromOrderLine" class="rc-sub">Pedido <b class="hf-figure">{{ line.orderedQuantity }}</b> · antes <b class="hf-figure">{{ line.receivedQuantity ?? 0 }}</b> · pendientes <b class="hf-figure">{{ line.pendingQuantity }}</b></p>
+        <p v-if="fromOrderLine" class="rc-sub">Pedido <b class="hf-figure">{{ ordered }}</b> · antes <b class="hf-figure">{{ received }}</b> · pendientes <b class="hf-figure">{{ pending }}</b></p>
         <p v-else class="rc-sub"><span v-if="outside" data-testid="line-outside" class="order-readonly-chip">Fuera de la orden</span><span v-if="line.lotsMode === 'required'"> · con lote</span></p>
       </div>
       <StatusBadge data-testid="line-result" :label="status.label" :tone="status.tone" aria-prefix="Resultado:" />
     </div>
     <div class="rc-card-control">
-      <ReceiptQuantityStepper :model-value="line.quantity" :name="name" :min="fromOrderLine ? 0 : 1" :max="max" :pending="line.pendingQuantity" :disabled="disabled" :invalid="quantityMessages.length > 0" :describedby="quantityMessages.length ? `${uid}-quantity` : undefined" large @update:model-value="setQuantity" />
+      <ReceiptQuantityStepper :model-value="line.quantity" :name="name" :min="fromOrderLine ? 0 : 1" :max="max" :pending="line.pendingQuantity" :pending-label="pending ?? undefined" :unit="unit" :disabled="disabled" :invalid="quantityMessages.length > 0" :describedby="quantityMessages.length ? `${uid}-quantity` : undefined" large @update:model-value="setQuantity" />
       <span v-if="pendingText" data-testid="line-pending" class="rc-sub">{{ pendingText }}</span>
     </div>
     <p v-for="(message, n) in quantityMessages" :id="`${uid}-quantity`" :key="n" class="rc-notice is-danger"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ message }}</p>
@@ -102,11 +113,11 @@ const toggleLabel = computed(() => `${props.expanded ? 'Ocultar' : 'Ver'} lote, 
         </span>
       </div>
       <template v-if="fromOrder">
-        <div role="cell" class="rc-cell rc-num"><span class="rc-fig hf-figure">{{ line.orderedQuantity ?? '—' }}</span></div>
-        <div role="cell" class="rc-cell rc-num"><span class="rc-fig hf-figure">{{ fromOrderLine ? line.receivedQuantity ?? 0 : '—' }}</span></div>
+        <div role="cell" class="rc-cell rc-num"><span class="rc-fig hf-figure">{{ ordered ?? '—' }}</span></div>
+        <div role="cell" class="rc-cell rc-num"><span class="rc-fig hf-figure">{{ fromOrderLine ? received : '—' }}</span></div>
       </template>
       <div role="cell" class="rc-cell rc-center">
-        <ReceiptQuantityStepper :model-value="line.quantity" :name="name" :min="fromOrderLine ? 0 : 1" :max="max" :pending="line.pendingQuantity" :disabled="disabled" :invalid="quantityMessages.length > 0" :describedby="quantityMessages.length ? `${uid}-quantity` : undefined" @update:model-value="setQuantity" />
+        <ReceiptQuantityStepper :model-value="line.quantity" :name="name" :min="fromOrderLine ? 0 : 1" :max="max" :pending="line.pendingQuantity" :pending-label="pending ?? undefined" :unit="unit" :disabled="disabled" :invalid="quantityMessages.length > 0" :describedby="quantityMessages.length ? `${uid}-quantity` : undefined" @update:model-value="setQuantity" />
         <span v-if="pendingText" data-testid="line-pending" class="rc-sub">{{ pendingText }}</span>
         <span v-for="(message, n) in quantityMessages" :id="`${uid}-quantity`" :key="n" class="rc-notice is-danger">{{ message }}</span>
       </div>

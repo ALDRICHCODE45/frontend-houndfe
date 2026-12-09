@@ -34,6 +34,7 @@
 .tr-card-text { display: grid; flex: 1; gap: 2px; min-width: 0; }
 .tr-card-figure { color: var(--hf-heading); font-weight: 600; text-align: right; }
 .tr-card-figure small { display: block; color: var(--hf-muted); font-size: 12px; font-weight: 400; }
+.tr-amount-text { color: var(--hf-heading); font-size: 13px; line-height: 1.35; text-align: right; overflow-wrap: break-word; }
 
 /* ── Panel (slideover): header, step strip, body, sticky footer ── */
 .tr-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; color: var(--hf-ink); }

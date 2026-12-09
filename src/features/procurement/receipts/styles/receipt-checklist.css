@@ -106,6 +106,14 @@
 .rc-step-input:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: -2px; }
 .rc-step.is-large .rc-step-button { width: 44px; height: 44px; min-height: 44px; }
 .rc-step.is-large .rc-step-input { width: 60px; height: 44px; font-size: 17px; }
+/* Bulk (handoff 73 §10): a kg / l field the width of the stepper, the unit as trailing muted text (POS bulk dialog). */
+.rc-step.is-bulk { width: 144px; padding-right: 12px; }
+.rc-step.is-bulk .rc-step-input { flex: 1; min-width: 0; width: auto; padding: 0 6px 0 12px; text-align: right; }
+.rc-step.is-bulk.is-large { width: 148px; }
+.rc-step.is-bulk.is-large .rc-step-input { width: auto; }
+.rc-step.is-bulk:focus-within { outline: 2px solid var(--hf-focus); outline-offset: -2px; }
+.rc-step.is-bulk .rc-step-input:focus-visible { outline: 0; }
+.rc-step-unit { flex: none; color: var(--hf-muted); font-size: 14px; }
 .rc-notice { display: flex; align-items: flex-start; gap: 4px; font-size: 12px; }
 .rc-notice.is-danger { color: var(--hf-danger); font-weight: 600; }
 .rc-notice svg, .rc-notice [class*='i-lucide'] { width: 14px; height: 14px; flex: none; margin-top: 1px; }
