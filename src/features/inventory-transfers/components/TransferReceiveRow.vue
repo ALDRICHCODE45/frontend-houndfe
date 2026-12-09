@@ -26,14 +26,15 @@ function setPick(pick: PickedProduct | null) { emit('update:row', { ...props.row
 const proposalName = computed(() => [props.row.proposal.productName, props.row.proposal.variantName].filter(Boolean).join(' · '))
 const destination = computed(() => {
   const row = props.row
-  if (row.choice === 'MATCH' && row.proposal.productId) return { title: proposalName.value, why: matchReason(row.proposal.matchedBy), icon: row.proposal.matchedBy === 'LINK' ? 'i-lucide-link' : 'i-lucide-check', warning: false }
+  if (row.choice === 'MATCH' && row.proposal.productId) return { title: proposalName.value, why: matchReason(row.proposal.matchedBy, row.proposal.linkedFromFolio), icon: row.proposal.matchedBy === 'LINK' ? 'i-lucide-link' : 'i-lucide-check', warning: false }
   if (row.choice === 'COPY') return { title: `Crear copia en ${props.destinationName}`, why: `Con los datos de ${props.sourceName}`, icon: 'i-lucide-copy', warning: false }
   if (row.choice === 'PICK' && row.pick) return { title: [row.pick.name, row.pick.variantName].filter(Boolean).join(' · '), why: row.pick.hasVariants && !row.pick.variantId ? 'Elige la variante' : 'Elegido por ti · se recordará', icon: 'i-lucide-hand', warning: row.pick.hasVariants && !row.pick.variantId }
   if (row.choice === 'PICK') return { title: 'Otro producto', why: 'Busca dónde se guarda', icon: 'i-lucide-triangle-alert', warning: true }
   return { title: `No existe en ${props.destinationName}`, why: 'Elige dónde se guarda', icon: 'i-lucide-triangle-alert', warning: true }
 })
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
 const choices = computed(() => [
-  ...(props.row.proposal.productId ? [{ value: 'MATCH', label: 'Usar el que ya tienes', description: `${proposalName.value} · ${matchReason(props.row.proposal.matchedBy).toLowerCase()}` }] : []),
+  ...(props.row.proposal.productId ? [{ value: 'MATCH', label: 'Usar el que ya tienes', description: `${proposalName.value} · ${lowerFirst(matchReason(props.row.proposal.matchedBy, props.row.proposal.linkedFromFolio))}` }] : []),
   { value: 'COPY', label: 'Crear copia', description: `Mismo nombre, SKU, código y variantes de ${props.sourceName}${props.copyPrices === false ? ', sin sus precios' : props.copyPrices ? ', con sus precios' : ''}. Empieza con estas ${received.value ?? props.row.sent} piezas.` },
   { value: 'PICK', label: 'Elegir otro producto', description: 'Si aquí lo tienes con otro nombre o código.' },
 ])

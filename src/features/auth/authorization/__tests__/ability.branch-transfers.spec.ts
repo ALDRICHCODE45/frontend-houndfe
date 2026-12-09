@@ -15,6 +15,16 @@ describe('branch transfer permission registration', () => {
     expect(ability.can('read', 'BranchTransferSettings')).toBe(true)
     expect(ability.can('update', 'BranchTransferSettings')).toBe(false)
   })
+  it('grants cancel only on the subject of the code (the parser does not scope verbs to subjects)', () => {
+    // Documented fact: any registered verb parses on any registered subject; the backend decides which pairs exist.
+    // A cancel:BranchTransfer grant never leaks to another subject.
+    updateAbilityFromPermissionCodes(['cancel:BranchTransfer'])
+    expect(ability.can('cancel', 'BranchTransfer')).toBe(true)
+    expect(ability.can('cancel', 'Shipment')).toBe(false)
+    expect(ability.can('cancel', 'ProcurementPurchaseOrder')).toBe(false)
+    updateAbilityFromPermissionCodes(['cancel:Shipment'])
+    expect(ability.can('cancel', 'Shipment')).toBe(true)
+  })
   it('admits receive, cancel, create and update:BranchTransferSettings', () => {
     updateAbilityFromPermissionCodes(['receive:BranchTransfer', 'cancel:BranchTransfer', 'create:BranchTransfer', 'update:BranchTransferSettings'])
     expect(ability.can('receive', 'BranchTransfer')).toBe(true)

@@ -43,7 +43,6 @@ describe('branch transfer commands', () => {
   it.each([
     ['send', () => transfersApi.send, (o: ReturnType<typeof useTransferCommands>) => o.send('t-1', { expectedVersion: 1 })],
     ['cancel', () => transfersApi.cancel, (o: ReturnType<typeof useTransferCommands>) => o.cancel('t-1', { expectedVersion: 2, reason: 'No llegó' })],
-    ['receive', () => transfersApi.receive, (o: ReturnType<typeof useTransferCommands>) => o.receive('t-1', { expectedVersion: 2, lines: [{ lineId: 'a', receivedQuantity: 1 }] })],
     ['resolve', () => transfersApi.resolveShortage, (o: ReturnType<typeof useTransferCommands>) => o.resolve('t-1', { expectedVersion: 3, lineId: 'a', action: 'RETURN_TO_SOURCE', reason: 'Camión' })],
   ] as const)('%s moves stock: refreshes transfers, the preview, inventory stock and kardex', async (_kind, api, call) => {
     vi.mocked(api()).mockResolvedValue(sent as never)
@@ -52,6 +51,13 @@ describe('branch transfer commands', () => {
     expect(vi.mocked(api()).mock.calls[0]![0]).toBe('t-1')
     expect(vi.mocked(api()).mock.calls[0]![2]).toEqual(expect.any(String))
     expect(invalidated()).toEqual(['inventory-transfers', 'inventory-transfer', 'inventory-transfer-preview', 'inventory-stock', 'inventory-movements'])
+    wrapper.unmount()
+  })
+  it('receive also refreshes the product searches, since it can create a copy in this branch', async () => {
+    vi.mocked(transfersApi.receive).mockResolvedValue(sent)
+    const { owner, wrapper, invalidated } = setup()
+    expect(await owner.receive('t-1', { expectedVersion: 2, lines: [{ lineId: 'a', receivedQuantity: 1 }] })).toMatchObject({ status: 'applied', kind: 'receive' })
+    expect(invalidated()).toEqual(['inventory-transfers', 'inventory-transfer', 'inventory-transfer-preview', 'inventory-stock', 'inventory-movements', 'procurement-purchase-order-products', 'procurement-purchase-order-variants', 'products'])
     wrapper.unmount()
   })
   it('updates and deletes a draft without touching stock', async () => {

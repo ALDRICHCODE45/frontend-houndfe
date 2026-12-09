@@ -66,14 +66,17 @@ export function useTransfers(context: MaybeRefOrGetter<TransferReadContext>, fil
   const hasPrevious = computed(() => page.value > 1 && query.data.value !== undefined)
   function next() { if (hasNext.value && !query.isFetching.value) page.value++ }
   function back() { if (hasPrevious.value && !query.isFetching.value) page.value-- }
-  return { items, total, page, hasNext, hasPrevious, next, back, refresh: query.refresh, isLoading: query.isLoading, isFetching: query.isFetching, error: query.error }
+  // Read gaps §3.4: tab totals and the session branch staleDays, when the backend sends them.
+  const counts = computed(() => query.data.value?.counts ?? null)
+  const staleDays = computed(() => query.data.value?.staleDays ?? null)
+  return { items, total, counts, staleDays, page, hasNext, hasPrevious, next, back, refresh: query.refresh, isLoading: query.isLoading, isFetching: query.isFetching, error: query.error }
 }
 
 /** How many of the tab are stuck in «Enviado» (stale=true, total only). */
 export function useStaleTransferCount(context: MaybeRefOrGetter<TransferReadContext>, role: MaybeRefOrGetter<TransferRole>) {
   const input = computed<TransferListInput>(() => ({ role: toValue(role), stale: true, page: 1, limit: 1 }))
   const query = useFencedQuery('inventory-transfers', context, () => ['stale-count', input.value], signal => transfersApi.list({ ...input.value }, signal))
-  return { count: computed(() => query.data.value?.total ?? 0) }
+  return { count: computed(() => query.data.value?.total ?? 0), staleDays: computed(() => query.data.value?.staleDays ?? query.data.value?.items[0]?.staleDays ?? null) }
 }
 
 export function useTransfer(id: MaybeRefOrGetter<string | null | undefined>, context: MaybeRefOrGetter<TransferReadContext>) {

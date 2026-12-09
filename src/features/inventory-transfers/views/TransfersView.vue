@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { confirmLeave, useLeaveGuard } from '@/core/shared/composables/useLeaveGuard'
@@ -42,13 +42,20 @@ function setQuery(patch: Record<string, string | undefined>) {
 }
 
 const list = useTransfers(context, () => ({ role: role.value, status: status.value, stale: stale.value }))
-const { items, total, hasNext, hasPrevious, isLoading, isFetching, error } = list
-const staleCount = useStaleTransferCount(context, role).count
+const { items, total, counts, hasNext, hasPrevious, isLoading, isFetching, error } = list
+const staleQuery = useStaleTransferCount(context, role)
+const staleCount = staleQuery.count
 const settingsQuery = useTransferSettings(() => ({ ...context.value, canRead: context.value.canReadSettings }))
 const settings = settingsQuery.settings
 const now = shallowRef(new Date())
 
 const tabs: { value: TransferRole; label: string }[] = [{ value: 'sent', label: 'Enviados' }, { value: 'incoming', label: 'Por recibir' }, { value: 'all', label: 'Todos' }]
+// §3.4: counts ignore filters and pagination, so every tab shows its total; without them only the active one.
+function tabCount(value: TransferRole): number | null {
+  const current = counts.value
+  if (current) return value === 'sent' ? current.sent : value === 'incoming' ? current.incoming : current.sent + current.incoming
+  return value === role.value && total.value ? total.value : null
+}
 function pickTab(value: TransferRole) { setQuery({ vista: value === 'all' ? undefined : value, atorados: stale.value ? '1' : undefined }) }
 function onTabsKey(event: KeyboardEvent) {
   const index = tabs.findIndex(tab => tab.value === role.value)
@@ -71,7 +78,9 @@ function clearFilters() { setQuery({ estado: undefined, atorados: undefined }) }
 // The warning strip says what to do, for the branch that looks (design 01).
 const staleText = computed(() => {
   const count = staleCount.value
-  const days = settings.value ? `más de ${settings.value.staleDays} ${settings.value.staleDays === 1 ? 'día' : 'días'}` : 'varios días'
+  // §3.4: staleDays comes with the list (read:BranchTransfer); the settings are the fallback for an older backend.
+  const value = list.staleDays.value ?? staleQuery.staleDays.value ?? settings.value?.staleDays ?? null
+  const days = value !== null ? `más de ${value} ${value === 1 ? 'día' : 'días'}` : 'varios días'
   const head = `${count} ${count === 1 ? 'traspaso lleva' : 'traspasos llevan'} ${days} en «Enviado».`
   const advice = role.value === 'incoming'
     ? 'Si ya llegaron, recíbelos para que el stock aparezca aquí.'
@@ -87,6 +96,10 @@ const emptyCopy = computed(() => {
 
 // The open transfer: ?traspaso=<id>, or «nuevo» for a new draft.
 const selected = computed(() => queryText('traspaso') || null)
+// Verify H1: a new draft that gets its id keeps the same panel mounted (its send must not be aborted mid-flight), so
+// the adopted id keeps the key the panel had as «nuevo».
+const adopted = shallowRef<string | null>(null)
+const panelKey = computed(() => selected.value !== null && selected.value === adopted.value ? 'nuevo' : selected.value ?? '')
 const panelId = computed(() => selected.value === 'nuevo' ? null : selected.value)
 const panelLocked = shallowRef(false)
 const panelDirty = shallowRef(false)
@@ -96,10 +109,19 @@ function createTransfer() { setQuery({ traspaso: 'nuevo' }) }
 async function closePanel() {
   if (panelLocked.value || (panelDirty.value && !(await confirmLeave()))) return
   panelDirty.value = false
+  adopted.value = null
   setQuery({ traspaso: undefined })
 }
-function onCreated(id: string) { panelDirty.value = false; void router.replace({ query: { ...route.query, traspaso: id } }) }
-function onClosed() { panelDirty.value = false; setQuery({ traspaso: undefined }) }
+function onCreated(id: string) { adopted.value = id; void router.replace({ query: { ...route.query, traspaso: id } }) }
+function onClosed() { panelDirty.value = false; panelLocked.value = false; adopted.value = null; setQuery({ traspaso: undefined }) }
+// Verify M2: a branch or session change closes the open transfer and the settings of the previous branch.
+watch(() => [context.value.userId, context.value.tenantId], () => {
+  panelDirty.value = false
+  panelLocked.value = false
+  settingsDirty.value = false
+  settingsOpenState.value = false
+  if (selected.value !== null) onClosed()
+})
 
 // Settings slideover: read with read:, saved with update:BranchTransferSettings.
 const settingsCommands = useTransferCommands(() => ({ ...context.value, canCreate: false, canSend: false, canCancel: false, canReceive: false, canResolve: false }))
@@ -145,7 +167,7 @@ useLeaveGuard(() => panelLocked.value || panelDirty.value || settingsDirty.value
           <button v-for="tab in tabs" :id="`transfer-tab-${tab.value}`" :key="tab.value" type="button" role="tab" class="hf-views__tab" :data-testid="`transfer-tab-${tab.value}`"
             :aria-selected="tab.value === role ? 'true' : 'false'" :tabindex="tab.value === role ? 0 : -1" aria-controls="transfer-list" @click="pickTab(tab.value)">
             <span class="hf-views__name">{{ tab.label }}</span>
-            <span v-if="tab.value === role && total" class="hf-views__count">{{ total }}</span>
+            <span v-if="tabCount(tab.value) !== null" class="hf-views__count">{{ tabCount(tab.value) }}</span>
           </button>
         </div>
       </div>
@@ -181,7 +203,7 @@ useLeaveGuard(() => panelLocked.value || panelDirty.value || settingsDirty.value
     <USlideover v-model:open="panelOpen" :title="panelId ? 'Traspaso' : 'Nuevo traspaso'" description="Armar, enviar, recibir o resolver un traspaso entre sucursales." :dismissible="!panelLocked"
       :ui="{ content: 'hf-theme hf-ui hf-form-overlay purchase-orders-portal max-w-6xl' }">
       <template #content>
-        <TransferPanel v-if="selected !== null" :key="selected" :transfer-id="panelId" :context="context" @close="closePanel" @closed="onClosed" @created="onCreated"
+        <TransferPanel v-if="selected !== null" :key="panelKey" :transfer-id="panelId" :context="context" @close="closePanel" @closed="onClosed" @created="onCreated"
           @locked="panelLocked = $event" @dirty="panelDirty = $event" />
       </template>
     </USlideover>

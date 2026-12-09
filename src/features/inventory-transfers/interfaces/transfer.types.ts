@@ -44,7 +44,14 @@ export interface TransferLine {
   destinationVariantId: string | null
   shortageResolution: ShortageResolution | null
   warnings: (TransferWarning | (string & {}))[]
+  // Read gaps (handoff 71 §4.2, branch feat/transfers-read-gaps). Optional: a backend before them omits them.
+  /** Destination product and variant names, frozen at receive; both branches see them («Se guardó en …»). */
+  destinationProductName?: string | null
+  destinationVariantName?: string | null
+  /** Live availability for FEFO, only for the source on a DRAFT; null otherwise (the destination never gets it). */
+  availableAtSource?: AvailableAtSource | null
 }
+export interface AvailableAtSource { quantity: number; quantityScale: number; displayUnit: string | null; quantityDisplay: string }
 
 export interface BranchTransfer {
   id: string
@@ -57,6 +64,8 @@ export interface BranchTransfer {
   notes: string | null
   /** SENT for longer than the staleDays of the branch that looks (§4.1). */
   stale: boolean
+  /** §4.1 read gap: the staleDays of the session branch, without read:BranchTransferSettings. */
+  staleDays?: number
   totalQuantity: number
   lines: TransferLine[]
   createdBy: TransferActor | null
@@ -71,7 +80,9 @@ export interface BranchTransfer {
   receivedBy: TransferActor | null
 }
 
-export interface TransferPage { items: BranchTransfer[]; total: number; page: number; limit: number }
+/** §3.4 read gaps: tab totals of the session branch, ignoring role, status, stale, page and limit. */
+export interface TransferCounts { sent: number; incoming: number; stale: number }
+export interface TransferPage { items: BranchTransfer[]; total: number; page: number; limit: number; staleDays?: number; counts?: TransferCounts }
 export interface TransferListInput { role?: TransferRole; status?: TransferStatus; stale?: boolean; page: number; limit: number }
 
 // §3.1 draft body.
@@ -111,6 +122,8 @@ export interface ReceiveProposal {
   variantId: string | null
   productName: string
   variantName: string | null
+  /** §10.1 read gap: with LINK, the folio that last saved the link; null for older links or an invisible transfer. */
+  linkedFromFolio?: string | null
 }
 export interface ReceivePreviewLine {
   lineId: string

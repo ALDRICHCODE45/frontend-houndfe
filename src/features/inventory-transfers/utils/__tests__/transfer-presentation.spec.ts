@@ -27,6 +27,8 @@ describe('transfer presentation', () => {
   })
   it('explains why a product is saved where it is', () => {
     expect(matchReason('LINK')).toBe('Vinculado en un traspaso anterior')
+    expect(matchReason('LINK', 'T-0231')).toBe('Vinculado en T-0231')
+    expect(matchReason('BARCODE', 'T-0231')).toBe('Mismo código de barras')
     expect(matchReason('BARCODE')).toBe('Mismo código de barras')
     expect(matchReason('SKU')).toBe('Mismo SKU')
     expect(matchReason('NONE')).toBe('No existe en esta sucursal')

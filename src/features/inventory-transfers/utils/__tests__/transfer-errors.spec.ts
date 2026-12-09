@@ -22,9 +22,20 @@ describe('transfer error copy', () => {
     }
   })
   it('says a third branch cannot see it (404) and that only the source acts (403)', () => {
-    expect(transferCommandMessage(httpError(404, 'NOT_FOUND'), false, 'send')).toBe('Este traspaso no existe o es de otra sucursal. Si te pasaron el enlace, revisa que estés en la sucursal correcta.')
+    expect(transferCommandMessage(httpError(404, 'NOT_FOUND'), false, 'read')).toBe('Este traspaso no existe o es de otra sucursal. Si te pasaron el enlace, revisa que estés en la sucursal correcta.')
     expect(transferCommandMessage(httpError(403, 'TRANSFER_NOT_SOURCE'), false, 'cancel')).toBe('Solo la sucursal que envía puede editar, enviar, cancelar o resolver este traspaso. Cambia a esa sucursal para hacerlo.')
     expect(transferCommandMessage(httpError(403, 'TRANSFER_NOT_DESTINATION'), false, 'receive')).toMatch(/Solo la sucursal que recibe/)
+  })
+  it('NOT_FOUND on a draft command is a missing product, variant or lot of the source', () => {
+    for (const operation of ['create', 'update', 'send'] as const) {
+      expect(transferCommandMessage(httpError(404, 'NOT_FOUND'), false, operation)).toBe('Un producto, variante o lote del traspaso ya no existe en esta sucursal. Quítalo del traspaso o vuelve a agregarlo.')
+    }
+    expect(transferCommandMessage(httpError(404, 'NOT_FOUND'), false, 'cancel')).toMatch(/^Este traspaso no existe/)
+  })
+  it('maps the receive preview errors', () => {
+    expect(transferCommandMessage(httpError(403, 'TRANSFER_NOT_DESTINATION'), false, 'preview')).toMatch(/^Solo la sucursal que recibe/)
+    expect(transferCommandMessage(httpError(404, 'NOT_FOUND'), false, 'preview')).toMatch(/^Este traspaso no existe o es de otra sucursal/)
+    expect(transferCommandMessage(httpError(409, 'TRANSFER_STATE_CONFLICT'), false, 'preview')).toBe('Este traspaso ya no está por recibir: se recibió o se canceló. Ya se cargó su estado actual.')
   })
   it('names the receive codes that the draft of the contract did not have', () => {
     expect(transferCommandMessage(httpError(400, 'TRANSFER_DESTINATION_REQUIRED'), false, 'receive')).toBe('Esta sucursal pide elegir dónde se guarda cada producto. Elige «Usar el que ya tienes», «Crear copia» u «Otro producto» en los renglones marcados.')

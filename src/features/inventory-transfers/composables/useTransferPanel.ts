@@ -1,7 +1,7 @@
-import { computed, shallowRef, toValue, type MaybeRefOrGetter } from 'vue'
+import { computed, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import type { BranchTransfer, DraftInput, ReceiveInput, ShortageAction } from '../interfaces/transfer.types'
-import { insufficientStockDetail, transferCommandMessage, type TransferOperation } from '../utils/transfer-errors'
-import { useTransferCommands, type TransferCommandKind } from './useTransferCommands'
+import { errorCodeOf, insufficientStockDetail, RELOAD_CODES, transferCommandMessage, type TransferOperation } from '../utils/transfer-errors'
+import { useTransferCommands, type TransferCommandKind, type TransferOutcome } from './useTransferCommands'
 import { useBranches, useReceivePreview, useTransfer } from './useTransfers'
 
 export interface TransferPanelContext {
@@ -18,11 +18,11 @@ export interface TransferPanelContext {
 }
 export type PanelMode = 'loading' | 'error' | 'new' | 'draft' | 'receive' | 'received' | 'view'
 export type PanelDialog = 'send' | 'cancel' | 'delete' | null
-export interface PendingDraft { input: DraftInput; dirty: boolean; pieces: number; destinationName: string }
+export interface PendingDraft { input: DraftInput; dirty: boolean; pieces: number; destinationName: string; /** Lines above availableAtSource (read gap §11). */ short: number }
 
 // One transfer in the slideover (design 01): the draft for the source, the receive checklist for the destination,
 // the result (and the shortage resolution) afterwards. Every write goes through useTransferCommands.
-export function useTransferPanel(transferId: MaybeRefOrGetter<string | null>, context: MaybeRefOrGetter<TransferPanelContext>, hooks: { created: (id: string) => void; deleted: () => void }) {
+export function useTransferPanel(transferId: MaybeRefOrGetter<string | null>, context: MaybeRefOrGetter<TransferPanelContext>, hooks: { created: (id: string) => void; deleted: () => void; branchChanged?: () => void }) {
   const id = shallowRef<string | null>(toValue(transferId))
   const scope = computed(() => toValue(context))
   const detail = useTransfer(id, scope)
@@ -57,6 +57,9 @@ export function useTransferPanel(transferId: MaybeRefOrGetter<string | null>, co
   const operationOf: Record<TransferCommandKind, TransferOperation> = { create: 'create', update: 'update', remove: 'remove', send: 'send', cancel: 'cancel', receive: 'receive', resolve: 'resolve', settings: 'settings' }
   const message = computed(() => transferCommandMessage(commands.error.value, commands.hasUncertainResult.value, operationOf[commands.lastKind.value ?? 'send']))
   const readMessage = computed(() => detail.error.value ? transferCommandMessage(detail.error.value, false, 'read') : '')
+  const previewMessage = computed(() => preview.error.value ? transferCommandMessage(preview.error.value, false, 'preview') : '')
+  // A preview refused because the transfer moved on (received or cancelled): read its current state.
+  watch(() => errorCodeOf(preview.error.value), code => { if (code === 'TRANSFER_STATE_CONFLICT') void detail.refresh() })
   const locked = computed(() => commands.isPending.value || commands.hasUncertainResult.value)
   const shortages = computed(() => commands.lastKind.value === 'send' ? insufficientStockDetail(commands.error.value, transfer.value?.lines ?? []) : [])
 
@@ -65,11 +68,28 @@ export function useTransferPanel(transferId: MaybeRefOrGetter<string | null>, co
     if (id.value !== next.id) { id.value = next.id; hooks.created(next.id) }
   }
   function startFeedback() { notice.value = ''; commands.clearFeedback() }
+  // Verify M1: the copy of these codes says the current state was loaded; make it true.
+  function settle(outcome: TransferOutcome) {
+    if (outcome.status !== 'rejected' || !RELOAD_CODES.has(errorCodeOf(commands.error.value) ?? '')) return
+    latest.value = null
+    void detail.refresh()
+    void preview.refresh()
+  }
+  // Verify M2: another session or branch never sees this transfer, its answers or its dialogs.
+  watch(() => [scope.value.userId, scope.value.tenantId], () => {
+    latest.value = null
+    received.value = null
+    dialog.value = null
+    pending.value = null
+    notice.value = ''
+    hooks.branchChanged?.()
+  })
 
   /** Saves the draft (create or replace) and answers the saved transfer, or null when it did not save. */
   async function save(input: DraftInput): Promise<BranchTransfer | null> {
     const current = transfer.value
     const outcome = id.value === null || !current ? await commands.create(input) : await commands.update(current.id, { ...input, expectedVersion: current.version })
+    settle(outcome)
     if (outcome.status !== 'applied' || outcome.kind === 'remove' || outcome.kind === 'settings') return null
     adopt(outcome.transfer)
     return outcome.transfer
@@ -95,11 +115,13 @@ export function useTransferPanel(transferId: MaybeRefOrGetter<string | null>, co
     }
     const outcome = await commands.send(current.id, { expectedVersion: current.version })
     dialog.value = null
-    if (outcome.status === 'applied' && outcome.kind === 'send') {
-      adopt(outcome.transfer)
-      pending.value = null
-      notice.value = `Traspaso ${outcome.transfer.folio} enviado. El stock ya salió de ${outcome.transfer.source.name}.`
-    }
+    settle(outcome)
+    if (outcome.status === 'applied' && outcome.kind === 'send') sent(outcome.transfer)
+  }
+  function sent(next: BranchTransfer) {
+    adopt(next)
+    pending.value = null
+    notice.value = `Traspaso ${next.folio} enviado. El stock ya salió de ${next.source.name}.`
   }
   function open(next: Exclude<PanelDialog, null>) { startFeedback(); reason.value = ''; dialog.value = next }
   function dismiss() { if (!locked.value) { dialog.value = null; commands.clearFeedback() } }
@@ -107,6 +129,7 @@ export function useTransferPanel(transferId: MaybeRefOrGetter<string | null>, co
     const current = transfer.value
     if (!current) return
     const outcome = await commands.cancel(current.id, { expectedVersion: current.version, reason: reason.value })
+    settle(outcome)
     if (outcome.status === 'applied' && outcome.kind === 'cancel') {
       dialog.value = null
       adopt(outcome.transfer)
@@ -118,6 +141,7 @@ export function useTransferPanel(transferId: MaybeRefOrGetter<string | null>, co
     if (!current) return
     const outcome = await commands.remove(current.id, { expectedVersion: current.version })
     dialog.value = null
+    settle(outcome)
     if (outcome.status === 'applied') hooks.deleted()
   }
   async function receive(input: ReceiveInput) {
@@ -125,6 +149,7 @@ export function useTransferPanel(transferId: MaybeRefOrGetter<string | null>, co
     if (!current) return
     startFeedback()
     const outcome = await commands.receive(current.id, input)
+    settle(outcome)
     if (outcome.status === 'applied' && outcome.kind === 'receive') { adopt(outcome.transfer); received.value = outcome.transfer }
   }
   async function resolve(lineId: string, action: ShortageAction, text: string) {
@@ -132,6 +157,7 @@ export function useTransferPanel(transferId: MaybeRefOrGetter<string | null>, co
     if (!current) return
     startFeedback()
     const outcome = await commands.resolve(current.id, { expectedVersion: current.version, lineId, action, reason: text })
+    settle(outcome)
     if (outcome.status === 'applied' && outcome.kind === 'resolve') {
       adopt(outcome.transfer)
       notice.value = outcome.transfer.status === 'RECEIVED' ? `Faltante resuelto. El traspaso ${outcome.transfer.folio} quedó cerrado.` : 'Faltante resuelto.'
@@ -140,15 +166,18 @@ export function useTransferPanel(transferId: MaybeRefOrGetter<string | null>, co
   async function retry() {
     const kind = commands.lastKind.value
     const outcome = await commands.retry()
+    settle(outcome)
     if (outcome.status !== 'applied' || outcome.kind === 'settings') return
     if (outcome.kind === 'remove') { hooks.deleted(); return }
-    adopt(outcome.transfer)
     dialog.value = null
+    if (kind === 'send') sent(outcome.transfer)
+    else adopt(outcome.transfer)
     if (kind === 'receive') received.value = outcome.transfer
-    if (kind === 'create' || kind === 'update') formKey.value++
+    if (kind === 'create' || kind === 'update') { formKey.value++; notice.value = `Borrador ${outcome.transfer.folio} guardado. Aún no sale stock.` }
+    // §4.2: a replay with the same key answers the stored response; the command's invalidation reads the live GET.
   }
   function showTransfer() { received.value = null }
 
-  return { id, transfer, detail, preview, branches, commands, mode, dialog, reason, notice, pending, formKey, message, readMessage, locked, shortages,
+  return { id, transfer, detail, preview, branches, commands, mode, dialog, reason, notice, pending, formKey, message, readMessage, previewMessage, locked, shortages,
     saveDraft, requestSend, confirmSend, open, dismiss, confirmCancel, confirmDelete, receive, resolve, retry, showTransfer }
 }

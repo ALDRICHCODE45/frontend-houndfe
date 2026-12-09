@@ -27,6 +27,12 @@ describe('transfer draft buffer (handoff 71 §3.1)', () => {
       { path: '/lines/4/quantity', message: 'Escribe una cantidad mayor que cero.' },
     ])
   })
+  it('keeps the hand-picked lots of a saved draft and checks they still add up', () => {
+    const buffer = draftFromTransfer(transfer({ status: 'DRAFT', direction: 'OUTGOING', lines: [{ ...transfer().lines[3]!, requestedLots: [{ lotId: 'lot-2', quantity: 4 }, { lotId: 'lot-1', quantity: 8 }] }] }))
+    expect(serializeDraft(buffer).lines).toEqual([{ productId: 'p-amox', variantId: null, quantity: 12, lots: [{ lotId: 'lot-2', quantity: 4 }, { lotId: 'lot-1', quantity: 8 }] }])
+    buffer.lines[0]!.quantity = '10'
+    expect(draftIssues(buffer)).toEqual([{ path: '/lines/0/quantity', message: 'Los lotes elegidos suman 12. Envía 12 o arma de nuevo el renglón para que salga por caducidad.' }])
+  })
   it('serializes integers, the variant and trimmed notes', () => {
     const buffer = { destTenantId: 'ikaan', notes: '  Para el fin de semana ', lines: [
       { ...withProduct({ id: 'p', name: 'Arena', hasVariants: false }), quantity: '06' },

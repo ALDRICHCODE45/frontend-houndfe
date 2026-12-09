@@ -4,10 +4,10 @@ import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import HfCombobox from '@/core/shared/components/form/HfCombobox.vue'
 import { usePurchaseOrderVariants, type OrderProductReadContext } from '@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts'
 import ReceiptQuantityStepper from '@/features/procurement/receipts/components/ReceiptQuantityStepper.vue'
-import type { DraftRow } from '../utils/transfer-draft'
+import { exceedsAvailable, integerOf, type DraftRow } from '../utils/transfer-draft'
 
 // One product of the draft: Producto · Variante · Envías · Resultado · Quitar (a card on a phone).
-const props = defineProps<{ row: DraftRow; context: OrderProductReadContext; mobile: boolean; disabled?: boolean; messages: string[]; available: number | null }>()
+const props = defineProps<{ row: DraftRow; context: OrderProductReadContext; mobile: boolean; disabled?: boolean; messages: string[]; available: number | null; sourceName: string; showAvailable: boolean }>()
 const emit = defineEmits<{ 'update:row': [row: DraftRow]; remove: [] }>()
 const name = computed(() => [props.row.name || 'Sin nombre', props.row.variantName].filter(Boolean).join(' · '))
 const choosingVariant = computed(() => props.row.hasVariants === true && props.row.lineId === null)
@@ -21,8 +21,14 @@ function setQuantity(value: string) { emit('update:row', { ...props.row, quantit
 const result = computed(() => {
   if (props.available !== null) return { label: `Disponible: ${props.available}`, tone: 'warning' as const }
   if (props.messages.length) return { label: 'Revisa este producto', tone: 'danger' as const }
+  if (exceedsAvailable(props.row)) return { label: 'No alcanza', tone: 'warning' as const }
   return { label: 'Listo', tone: 'success' as const }
 })
+// Read gap §4.2/§11: availableAtSource, and a warning before sending when the quantity is more than it.
+const availableText = computed(() => props.row.available?.quantityDisplay ?? '—')
+const shortText = computed(() => exceedsAvailable(props.row)
+  ? `Envías ${integerOf(props.row.quantity)} y hay ${props.row.available!.quantityDisplay} ${props.row.available!.quantity === 1 ? 'disponible' : 'disponibles'}: no alcanzará al enviar.` : '')
+const lotsText = computed(() => props.row.lots ? `Lotes elegidos: ${props.row.lots.map(lot => lot.quantity).join(' + ')} (salen esos lotes, no por caducidad)` : '')
 const testId = computed(() => `draft-line-${props.row.lineId ?? props.row.key}`)
 </script>
 
@@ -32,6 +38,8 @@ const testId = computed(() => `draft-line-${props.row.lineId ?? props.row.key}`)
       <div class="min-w-0">
         <p class="rc-name">{{ name }}</p>
         <p v-if="row.lineId && row.variantName" class="rc-sub">Variante {{ row.variantName }}</p>
+        <p v-if="showAvailable" class="rc-sub">Disponible en {{ sourceName }}: <b data-testid="line-available" class="hf-figure">{{ availableText }}</b></p>
+        <p v-if="lotsText" class="rc-sub">{{ lotsText }}</p>
       </div>
       <button type="button" class="tr-remove" :aria-label="`Quitar ${name}`" :disabled="disabled" @click="emit('remove')"><UIcon name="i-lucide-x" aria-hidden="true" /></button>
     </div>
@@ -40,20 +48,23 @@ const testId = computed(() => `draft-line-${props.row.lineId ?? props.row.key}`)
       <ReceiptQuantityStepper :model-value="row.quantity" :name="name" :min="1" :pending="null" quantity-label="Envías" :disabled="disabled" :invalid="messages.length > 0" large @update:model-value="setQuantity" />
       <StatusBadge :label="result.label" :tone="result.tone" aria-prefix="Resultado:" />
     </div>
+    <p v-if="shortText" class="tr-notice is-warning"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ shortText }}</p>
     <p v-for="(message, n) in messages" :key="n" class="tr-notice is-danger"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ message }}</p>
   </li>
   <div v-else :data-testid="testId" class="tr-line" role="row">
-    <div class="tr-row is-draft" :class="{ 'is-flagged': available !== null || messages.length }">
-      <div role="cell" class="rc-cell"><span class="rc-name">{{ row.name || 'Sin nombre' }}</span></div>
+    <div class="tr-row is-draft" :class="{ 'is-flagged': available !== null || messages.length || shortText, 'has-available': showAvailable }">
+      <div role="cell" class="rc-cell"><span class="rc-name">{{ row.name || 'Sin nombre' }}</span><span v-if="lotsText" class="rc-sub">{{ lotsText }}</span></div>
       <div role="cell" class="rc-cell">
         <HfCombobox v-if="choosingVariant" data-testid="draft-variant" :label="`Variante de ${row.name}`" placeholder="Elige la variante" :items="variantItems" :model-value="row.variantId" :disabled="disabled" @update:model-value="pickVariant" />
         <span v-else class="rc-sub">{{ row.variantName ?? '—' }}</span>
       </div>
+      <div v-if="showAvailable" role="cell" class="rc-cell rc-num"><span data-testid="line-available" class="rc-fig hf-figure">{{ availableText }}</span></div>
       <div role="cell" class="rc-cell rc-center">
         <ReceiptQuantityStepper :model-value="row.quantity" :name="name" :min="1" :pending="null" quantity-label="Envías" :disabled="disabled" :invalid="messages.length > 0" @update:model-value="setQuantity" />
       </div>
       <div role="cell" class="rc-cell">
         <StatusBadge :label="result.label" :tone="result.tone" aria-prefix="Resultado:" />
+        <span v-if="shortText" class="tr-notice is-warning">{{ shortText }}</span>
         <span v-for="(message, n) in messages" :key="n" class="tr-notice is-danger">{{ message }}</span>
       </div>
       <div role="cell" class="rc-cell rc-center">

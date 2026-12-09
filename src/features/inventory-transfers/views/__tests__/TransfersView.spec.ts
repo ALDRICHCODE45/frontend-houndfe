@@ -90,6 +90,15 @@ describe('Traspasos page (design 01 · bandeja)', () => {
     expect(view.wrapper.get('[data-testid="transfer-stale-strip"]').text()).toBe('2 traspasos llevan más de 3 días en «Enviado». Si ya llegaron, recíbelos para que el stock aparezca aquí.')
     view.wrapper.unmount()
   })
+  it('uses the backend counts on every tab and the real staleDays of the list when present', async () => {
+    vi.mocked(transfersApi.list).mockImplementation(async (input: TransferListInput) => input.stale
+      ? { items: [transfer({ id: 't-231', stale: true, staleDays: 5 })], total: 2, page: 1, limit: input.limit, staleDays: 5, counts: { sent: 234, incoming: 3, stale: 2 } }
+      : { items: [transfer({ staleDays: 5 })], total: 1, page: 1, limit: input.limit, staleDays: 5, counts: { sent: 234, incoming: 3, stale: 2 } })
+    const { wrapper } = await mountView('/inventory/transfers?vista=incoming')
+    expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['Enviados234', 'Por recibir3', 'Todos237'])
+    expect(wrapper.get('[data-testid="transfer-stale-strip"]').text()).toBe('2 traspasos llevan más de 5 días en «Enviado». Si ya llegaron, recíbelos para que el stock aparezca aquí.')
+    wrapper.unmount()
+  })
   it('filters by status', async () => {
     const { wrapper, router } = await mountView()
     await wrapper.get('.status-item[data-value="RECEIVED_WITH_DIFFERENCES"]').trigger('click'); await flushPromises()

@@ -101,3 +101,16 @@
 .tr-settings-section h3 { color: var(--hf-heading); font-size: 16px; font-weight: 600; }
 .tr-settings-section > p { color: var(--hf-muted); font-size: 13px; }
 .tr-settings-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid var(--hf-border); }
+
+/* Draft with «Disponible en {origen}» (read gap §4.2). */
+.tr-row.is-draft.has-available { grid-template-columns: minmax(0, 1fr) 176px 120px 156px 160px 56px; }
+.tr-row.is-result.has-destination { grid-template-columns: minmax(0, 1fr) 84px 84px 176px 220px 200px; }
+
+/* Product search (design 01 «Escanea o busca para agregar»): results only for the term typed. */
+.tr-search { display: grid; gap: 4px; min-width: 0; width: min(100%, 420px); }
+.tr-search-status:empty { display: none; }
+.tr-search-results { display: grid; max-height: 280px; margin: 0; padding: 4px; overflow-y: auto; list-style: none; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); }
+.tr-search-result { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--hf-radius-control); background: transparent; color: var(--hf-ink); font: inherit; text-align: left; cursor: pointer; }
+.tr-search-result:hover:not(:disabled) { background: var(--hf-active-soft); }
+.tr-search-result:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: -2px; }
+.tr-search-result small { color: var(--hf-muted); font-size: 12px; }

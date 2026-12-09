@@ -18,8 +18,8 @@ const props = defineProps<{ transferId: string | null; context: TransferPanelCon
 const emit = defineEmits<{ close: []; closed: []; created: [id: string]; locked: [value: boolean]; dirty: [value: boolean] }>()
 const mobile = useBreakpoints(breakpointsTailwind).smaller('md')
 const now = shallowRef(new Date())
-const panel = useTransferPanel(() => props.transferId, () => props.context, { created: id => emit('created', id), deleted: () => emit('closed') })
-const { transfer, mode, dialog, reason, notice, pending, formKey, message, readMessage, locked, shortages, commands } = panel
+const panel = useTransferPanel(() => props.transferId, () => props.context, { created: id => emit('created', id), deleted: () => emit('closed'), branchChanged: () => emit('closed') })
+const { transfer, mode, dialog, reason, notice, pending, formKey, message, readMessage, previewMessage, locked, shortages, commands } = panel
 const preview = panel.preview.preview
 const branches = panel.branches.branches
 watch(locked, value => emit('locked', value), { immediate: true })
@@ -55,7 +55,8 @@ const modal = computed(() => {
     case 'send': {
       const draft = pending.value
       const destination = draft?.destinationName || current?.destination.name || 'la sucursal destino'
-      return { title: `Enviar a ${destination}`, description: `Las ${draft?.pieces ?? current?.totalQuantity ?? 0} piezas salen del stock de ${sourceName.value} en cuanto confirmes, y ${destination} podrá recibirlas. Si te equivocas, puedes cancelar el envío y el stock regresa a los mismos lotes.` }
+      const short = draft?.short ? ` ${draft.short} ${draft.short === 1 ? 'producto no alcanza' : 'productos no alcanzan'} con lo disponible hoy en ${sourceName.value}; el envío se rechazará si no lo corriges.` : ''
+      return { title: `Enviar a ${destination}`, description: `Las ${draft?.pieces ?? current?.totalQuantity ?? 0} piezas salen del stock de ${sourceName.value} en cuanto confirmes, y ${destination} podrá recibirlas. Si te equivocas, puedes cancelar el envío y el stock regresa a los mismos lotes.${short}` }
     }
     case 'cancel':
       return isSentCancel.value
@@ -87,7 +88,7 @@ function close() { if (!locked.value) emit('close') }
 
 <template>
   <div class="tr-panel" :class="{ 'is-mobile': mobile }">
-    <TransferHeader :transfer="transfer" :title="title" :mobile="mobile" :now="now">
+    <TransferHeader :transfer="transfer" :is-new="mode === 'new'" :title="title" :mobile="mobile" :now="now">
       <template #actions>
         <UButton v-if="canCancelSent && mode === 'view'" data-testid="cancel-transfer" type="button" color="neutral" variant="outline" icon="i-lucide-undo-2" :disabled="locked" @click="panel.open('cancel')">{{ mobile ? 'Cancelar envío' : 'Cancelar envío…' }}</UButton>
         <UDropdownMenu v-if="draftMenu.length" :items="draftMenu" :content="{ align: 'end' }" :ui="{ content: 'hf-theme hf-ui' }">
@@ -108,7 +109,7 @@ function close() { if (!locked.value) emit('close') }
       <template #error>
         <p v-if="notice" role="status" class="order-notice">{{ notice }}</p>
         <div v-if="message && !dialog" data-testid="transfer-error" role="alert" class="order-warning">{{ message }}
-          <UButton v-if="commands.hasUncertainResult.value" type="button" color="neutral" variant="outline" :disabled="commands.isPending.value" @click="panel.retry">Reintentar</UButton>
+          <UButton v-if="commands.hasUncertainResult.value" type="button" data-testid="retry-command" color="neutral" variant="outline" :disabled="commands.isPending.value" @click="panel.retry">Reintentar</UButton>
         </div>
       </template>
     </TransferDraftForm>
@@ -116,13 +117,13 @@ function close() { if (!locked.value) emit('close') }
     <template v-else-if="mode === 'receive' && transfer">
       <div v-if="!preview" class="tr-panel-body">
         <p v-if="!panel.preview.error.value" role="status">Consultando qué producto corresponde a cada renglón…</p>
-        <div v-else role="alert" class="order-warning">{{ message || 'No se pudo consultar la propuesta de recepción.' }} <UButton type="button" color="neutral" variant="outline" @click="panel.preview.refresh">Reintentar</UButton></div>
+        <div v-else data-testid="preview-error" role="alert" class="order-warning">{{ previewMessage || 'No se pudo consultar la propuesta de recepción.' }} <UButton type="button" color="neutral" variant="outline" @click="panel.preview.refresh">Reintentar</UButton></div>
       </div>
       <TransferReceiveForm v-else :key="`receive-${preview.version}`" :transfer="transfer" :preview="preview" :context="productContext" :mobile="mobile" :disabled="locked" :copy-prices="copyPrices"
         @submit="panel.receive" @dirty="dirty = $event" @close="close">
         <template #error>
           <div v-if="message" data-testid="transfer-error" role="alert" class="order-warning">{{ message }}
-            <UButton v-if="commands.hasUncertainResult.value" type="button" color="neutral" variant="outline" :disabled="commands.isPending.value" @click="panel.retry">Reintentar</UButton>
+            <UButton v-if="commands.hasUncertainResult.value" type="button" data-testid="retry-command" color="neutral" variant="outline" :disabled="commands.isPending.value" @click="panel.retry">Reintentar</UButton>
           </div>
         </template>
       </TransferReceiveForm>
@@ -135,7 +136,7 @@ function close() { if (!locked.value) emit('close') }
     <div v-else-if="transfer" class="tr-panel-body">
       <p v-if="notice" role="status" class="order-notice">{{ notice }}</p>
       <div v-if="message && !dialog" data-testid="transfer-error" role="alert" class="order-warning">{{ message }}
-        <UButton v-if="commands.hasUncertainResult.value" type="button" color="neutral" variant="outline" :disabled="commands.isPending.value" @click="panel.retry">Reintentar</UButton>
+        <UButton v-if="commands.hasUncertainResult.value" type="button" data-testid="retry-command" color="neutral" variant="outline" :disabled="commands.isPending.value" @click="panel.retry">Reintentar</UButton>
       </div>
       <div v-if="differencesNotice" class="rc-quick" role="status"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" /><p class="rc-quick-message">{{ differencesNotice }}</p></div>
       <p v-if="viewNotice" class="order-hint" role="status">{{ viewNotice }}</p>

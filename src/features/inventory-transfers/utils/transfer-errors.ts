@@ -1,6 +1,6 @@
 import type { TransferLine, TransferStockShortage } from '../interfaces/transfer.types'
 
-export type TransferOperation = 'create' | 'update' | 'remove' | 'send' | 'cancel' | 'receive' | 'resolve' | 'settings' | 'read'
+export type TransferOperation = 'create' | 'update' | 'remove' | 'send' | 'cancel' | 'receive' | 'resolve' | 'settings' | 'read' | 'preview'
 
 // Handoff 71 §9, one plain message per code (neutral Mexican Spanish, tú).
 const copy: Record<string, string> = {
@@ -36,6 +36,9 @@ const copy: Record<string, string> = {
 }
 export const TRANSFER_ERROR_CODES = Object.keys(copy)
 
+/** Codes whose copy says the current state was loaded again: the panel refetches on them (verify M1). */
+export const RELOAD_CODES = new Set(['TRANSFER_STATE_CONFLICT', 'TRANSFER_NO_SHORTAGE', 'VERSION_CONFLICT', 'TRANSFER_ALREADY_RECEIVED', 'TRANSFER_LINE_NOT_FOUND'])
+
 export const errorCodeOf = (error: unknown): string | undefined =>
   (error as { response?: { data?: { error?: string } } } | null)?.response?.data?.error
 
@@ -51,6 +54,9 @@ export function transferCommandMessage(error: unknown, uncertain: boolean, opera
   const code = errorCodeOf(error)
   if (code === 'VERSION_CONFLICT' && operation === 'settings') return 'La configuración cambió en otra sesión. Ya se cargó su versión actual; revísala y vuelve a guardar.'
   if (code === 'FOLIO_NUMBER_IN_USE' && operation === 'create') return 'El folio que tocaba ya existe. Pide a quien administra la configuración de traspasos que corrija la numeración; no se guardó nada.'
+  // §3.1: on a draft command NOT_FOUND is a product, variant or lot of the source, not the transfer.
+  if (code === 'NOT_FOUND' && (operation === 'create' || operation === 'update' || operation === 'send')) return 'Un producto, variante o lote del traspaso ya no existe en esta sucursal. Quítalo del traspaso o vuelve a agregarlo.'
+  if (code === 'TRANSFER_STATE_CONFLICT' && operation === 'preview') return 'Este traspaso ya no está por recibir: se recibió o se canceló. Ya se cargó su estado actual.'
   // §10.3: an empty reason to resolve is MALFORMED (no code of its own).
   if (code === 'MALFORMED' && operation === 'resolve') return 'Escribe el motivo para resolver el faltante.'
   return code && Object.prototype.hasOwnProperty.call(copy, code) ? copy[code]! : 'No se pudo completar la operación.'

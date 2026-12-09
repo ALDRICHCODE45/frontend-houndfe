@@ -78,8 +78,9 @@ export function dateText(transfer: BranchTransfer, now: Date): string {
   }
 }
 
-/** §10.1 matchedBy, as design 01 «Se guarda en» explains it. The link's origin folio is not in the contract. */
-export function matchReason(matchedBy: MatchedBy): string {
+/** §10.1 matchedBy, as design 01 «Se guarda en» explains it; LINK names its folio when the backend sends it. */
+export function matchReason(matchedBy: MatchedBy, linkedFromFolio?: string | null): string {
+  if (matchedBy === 'LINK' && linkedFromFolio) return `Vinculado en ${linkedFromFolio}`
   return { LINK: 'Vinculado en un traspaso anterior', BARCODE: 'Mismo código de barras', SKU: 'Mismo SKU', NONE: 'No existe en esta sucursal' }[matchedBy]
 }
 

@@ -39,7 +39,9 @@ const TRANSFER_KEYS = ['inventory-transfers', 'inventory-transfer']
 const STOCK_WRITE_KEYS = [...TRANSFER_KEYS, 'inventory-transfer-preview', 'inventory-stock', 'inventory-movements']
 const INVALIDATES: Record<TransferCommandKind, string[]> = {
   create: [...TRANSFER_KEYS, 'inventory-transfer-settings'], update: TRANSFER_KEYS, remove: TRANSFER_KEYS,
-  send: STOCK_WRITE_KEYS, cancel: STOCK_WRITE_KEYS, receive: STOCK_WRITE_KEYS, resolve: STOCK_WRITE_KEYS,
+  // Receiving can create a copy of a product here (§10.2): the product searches read again so it shows up.
+  send: STOCK_WRITE_KEYS, cancel: STOCK_WRITE_KEYS, resolve: STOCK_WRITE_KEYS,
+  receive: [...STOCK_WRITE_KEYS, 'procurement-purchase-order-products', 'procurement-purchase-order-variants', 'products'],
   // `stale` depends on staleDays, so the list reads again too.
   settings: ['inventory-transfer-settings', 'inventory-transfers'],
 }
