@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>04 · Móvil y estados · Lista de verificación</title>
+<style>
+:root{
+  --hf-page:#f5f6f8;--hf-surface:#ffffff;--hf-surface-muted:#e7eef7;--hf-field:#ffffff;--hf-field-border:#8593a3;
+  --hf-ink:#24313d;--hf-heading:#173968;--hf-muted:#576574;--hf-border:#dce2e8;
+  --hf-action:#2442f6;--hf-on-action:#ffffff;--hf-active:#2442f6;--hf-active-soft:#edf0ff;--hf-focus:#2442f6;
+  --hf-gold:#f6bb13;--hf-gold-soft:#fff5d6;--hf-gold-ink:#443218;
+  --hf-warning:#805511;--hf-warning-soft:#fff5d6;--hf-success:#236044;
+  --hf-danger:#b42318;--hf-danger-soft:#fef3f2;--hf-danger-border:#f4b8b2;
+  --hf-radius-card:12px;--hf-radius-control:6px;--hf-radius-sheet:16px;--hf-control-height:44px;
+  --hf-font:'Geist',ui-sans-serif,system-ui,sans-serif;
+}
+[data-theme="dark"]{
+  --hf-page:#0e1520;--hf-surface:#192332;--hf-surface-muted:#202e43;--hf-field:#121d2c;--hf-field-border:#64758d;
+  --hf-ink:#edf2fa;--hf-heading:#edf2fa;--hf-muted:#adbcd0;--hf-border:#354459;
+  --hf-action:#91b0ff;--hf-on-action:#132344;--hf-active:#b3caff;--hf-active-soft:#223555;--hf-focus:#a6c1ff;
+  --hf-gold:#f2c456;--hf-gold-soft:#3b311d;--hf-gold-ink:#f2cb71;
+  --hf-warning:#f2cb71;--hf-warning-soft:#3b311d;--hf-success:#a2d9b9;
+  --hf-danger:#ffb4ab;--hf-danger-soft:#3d2220;--hf-danger-border:#7a3f3b;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:var(--hf-font);font-size:14px;line-height:1.5;color:var(--hf-ink);background:var(--hf-surface-muted);-webkit-font-smoothing:antialiased;font-feature-settings:"cv11","ss01","tnum"}
+h1,h2,h3,p,ul,ol{margin:0;padding:0}
+ul,ol{list-style:none}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--hf-focus);outline-offset:2px}
+.tnum{font-variant-numeric:tabular-nums}
+svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+svg.i.sm{width:16px;height:16px}
+svg.i.lg{width:24px;height:24px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:var(--hf-control-height);padding:0 16px;border-radius:var(--hf-radius-control);border:1px solid transparent;font-size:14px;font-weight:600;background:transparent;color:var(--hf-ink);text-align:center}
+.btn-primary{background:var(--hf-action);color:var(--hf-on-action)}
+.btn-outline{background:var(--hf-surface);border-color:var(--hf-field-border)}
+.btn:disabled{background:var(--hf-page);color:var(--hf-muted);border-color:var(--hf-border);cursor:not-allowed}
+.btn-icon{width:44px;padding:0}
+.btn-block{width:100%}
+.field{display:block;width:100%;min-height:44px;padding:0 12px;background:var(--hf-field);border:1px solid var(--hf-border);border-radius:var(--hf-radius-control);font-size:16px}
+.field::placeholder{color:var(--hf-muted);opacity:1}
+.field[aria-invalid="true"]{border-color:var(--hf-danger)}
+.lbl{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
+.err{display:flex;gap:4px;align-items:flex-start;font-size:12px;font-weight:600;color:var(--hf-danger);margin-top:4px}
+.err svg{margin-top:1px}
+.badge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:var(--hf-radius-control);font-size:12px;font-weight:600;white-space:nowrap}
+.badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.t-ok{background:color-mix(in srgb,var(--hf-success) 12%,var(--hf-surface));color:var(--hf-success)}
+.t-warn{background:var(--hf-warning-soft);color:var(--hf-warning)}
+.t-danger{background:var(--hf-danger-soft);color:var(--hf-danger)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+.board{padding:32px;display:grid;grid-template-columns:repeat(3,390px);gap:32px 40px;justify-content:center}
+.boardhd{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between}
+.boardhd h1{font-size:22px;font-weight:600;color:var(--hf-heading);letter-spacing:-.02em}
+.boardhd p{font-size:13px;color:var(--hf-muted)}
+figure{margin:0}
+figcaption{font-size:13px;font-weight:600;color:var(--hf-heading);margin-bottom:8px}
+figcaption span{font-weight:400;color:var(--hf-muted)}
+.phone{width:390px;height:844px;display:flex;flex-direction:column;background:var(--hf-page);border:1px solid var(--hf-border);border-radius:var(--hf-radius-sheet);overflow:hidden}
+.mbar{flex:none;display:flex;align-items:center;gap:4px;padding:8px 4px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.mbar .t{flex:1;min-width:0}
+.mbar .meta{font-size:12px;color:var(--hf-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mbar h2{font-size:17px;font-weight:600;letter-spacing:-.02em;color:var(--hf-heading);line-height:1.25}
+.scroll{flex:1;overflow:auto}
+.pad{padding:12px 16px}
+.sumline{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;padding:10px 16px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.sumline .ok{color:var(--hf-success);font-weight:600;display:inline-flex;gap:4px;align-items:center}
+.sumline .w{color:var(--hf-warning);font-weight:600}
+.qa{display:grid;grid-template-columns:1fr 44px;gap:8px;padding:12px 16px}
+.scan{position:relative}.scan svg{position:absolute;left:12px;top:13px;color:var(--hf-muted)}.scan input{padding-left:40px}
+.mrow{padding:12px 16px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.mrow.flag{background:var(--hf-warning-soft)}
+.mrow .top{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+.mrow .nm{font-weight:600;color:var(--hf-heading);line-height:1.35}
+.mrow .sec{font-size:13px;color:var(--hf-muted);margin-top:2px}
+.mrow .sec b{color:var(--hf-ink);font-weight:600}
+.ctl{display:flex;align-items:center;gap:12px;margin-top:10px}
+.step{display:inline-flex;align-items:center;border:1px solid var(--hf-border);border-radius:var(--hf-radius-control);background:var(--hf-field)}
+.step button{width:44px;height:44px;border:0;background:transparent;display:grid;place-items:center;border-radius:var(--hf-radius-control)}
+.step button:disabled{color:var(--hf-border);cursor:not-allowed}
+.step input{width:60px;height:44px;border:0;background:transparent;text-align:center;font-weight:600;font-size:17px;color:var(--hf-heading)}
+.step.bad{border-color:var(--hf-danger)}
+.ctl .of{font-size:13px;color:var(--hf-muted)}
+.costl{display:flex;gap:4px;align-items:flex-start;font-size:12px;margin-top:8px;color:var(--hf-muted)}
+.costl.w{color:var(--hf-warning);font-weight:600}
+.costl svg{margin-top:1px}
+.more{border:0;background:none;color:var(--hf-action);font-weight:600;font-size:13px;min-height:44px;padding:0;display:inline-flex;align-items:center;gap:4px}
+.lotbox{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.sect{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 16px;margin-top:12px;border:0;border-top:1px solid var(--hf-border);border-bottom:1px solid var(--hf-border);background:var(--hf-surface);text-align:left}
+.sect .t{flex:1}
+.sect .t b{display:block;font-weight:600;color:var(--hf-heading)}
+.sect .t span{font-size:13px;color:var(--hf-muted)}
+.add{display:flex;align-items:center;gap:8px;min-height:48px;padding:0 16px;color:var(--hf-action);font-weight:600;border:0;background:transparent;width:100%}
+.sticky{flex:none;padding:12px 16px;background:var(--hf-surface);border-top:1px solid var(--hf-border)}
+.sticky .tl{display:flex;justify-content:space-between;font-size:13px;color:var(--hf-muted);margin-bottom:8px}
+.sticky .tl b{font-size:16px;color:var(--hf-heading);font-weight:600}
+.sticky .g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.check{margin:12px 16px 0;padding:12px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);background:var(--hf-surface-muted);font-size:13px}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:40px 16px;min-height:8rem}
+.empty svg{color:var(--hf-muted)}
+.empty h3{font-size:15px;font-weight:600;color:var(--hf-heading)}
+.empty p{font-size:13px;color:var(--hf-muted);max-width:28rem}
+.empty .btn{margin-top:8px}
+.alert{margin:12px 16px 0;padding:12px;border:1px solid var(--hf-danger-border);border-radius:var(--hf-radius-card);background:var(--hf-danger-soft);font-size:13px;color:var(--hf-ink)}
+.alert b{display:flex;gap:6px;align-items:center;color:var(--hf-danger);font-weight:600;margin-bottom:4px}
+.alert a{color:var(--hf-action);font-weight:600}
+.notice{display:flex;gap:6px;align-items:flex-start;font-size:12px;margin-top:8px}
+.notice svg{margin-top:1px}
+.notice.d{color:var(--hf-danger);font-weight:600}
+.notice.m{color:var(--hf-muted)}
+.list{margin:0 16px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);background:var(--hf-surface)}
+.list li{display:flex;justify-content:space-between;gap:12px;padding:12px;border-bottom:1px solid var(--hf-border);font-size:13px}
+.list li:last-child{border-bottom:0}
+.list li b{font-weight:600;color:var(--hf-heading)}
+.list li .m{color:var(--hf-muted)}
+.done{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:32px 16px 20px}
+.done .tile{width:56px;height:56px;border-radius:var(--hf-radius-card);display:grid;place-items:center;background:color-mix(in srgb,var(--hf-success) 12%,var(--hf-surface));color:var(--hf-success)}
+.done h3{font-size:20px;font-weight:600;color:var(--hf-heading);letter-spacing:-.02em}
+.done p{font-size:13px;color:var(--hf-muted)}
+.stack{display:grid;gap:8px}
+</style>
+</head>
+<body>
+<main class="board">
+  <header class="boardhd">
+    <div><h1>Recibir mercancía · móvil 390 y estados</h1><p>Dirección recomendada: 01 · Lista de verificación. Cada teléfono es un estado independiente.</p></div>
+    <button class="btn btn-outline" id="theme" type="button"><i data-i="sun"></i>Tema claro u oscuro</button>
+  </header>
+
+  <!-- 1 principal -->
+  <figure>
+    <figcaption>1 · Principal <span>· solo se resalta lo diferente</span></figcaption>
+    <section class="phone" aria-label="Pantalla principal">
+      <div class="mbar"><button class="btn btn-icon" type="button" aria-label="Cerrar sin registrar"><i data-i="x"></i></button><div class="t"><p class="meta">Patitas · Juguetes de temporada · C1 el 2 dic</p><h2>Recibir mercancía</h2></div><button class="btn btn-icon" type="button" aria-label="Más acciones"><i data-i="more"></i></button></div>
+      <div class="scroll">
+        <p class="sumline" aria-live="polite"><span class="ok"><i data-i="check" class="sm"></i>2 de 4 completos</span><span class="w">Falta en 1</span><span class="w">Costo cambia en 1</span></p>
+        <div class="qa"><div class="scan"><i data-i="scan"></i><input class="field" placeholder="Escanea o busca" aria-label="Escanear o buscar producto para sumar 1"></div><button class="btn btn-outline btn-icon" type="button" aria-label="Escanear con la cámara"><i data-i="camera"></i></button></div>
+        <div class="pad" style="padding-top:0"><button class="btn btn-outline btn-block" type="button" id="m-all"><i data-i="checks"></i>Todo llegó completo</button></div>
+        <ul id="m-rows"></ul>
+        <button class="add" type="button"><i data-i="plus"></i>Agregar producto fuera de la orden</button>
+        <button class="sect" type="button" aria-haspopup="dialog"><span class="t"><b>Pago y factura</b><span>Por pagar · vence 24 dic · sin factura</span></span><i data-i="right"></i></button>
+        <div style="height:12px"></div>
+      </div>
+      <div class="sticky"><p class="tl"><span id="m-units"></span><b class="tnum" id="m-total"></b></p><div class="g2"><button class="btn btn-outline" type="button">Cancelar</button><button class="btn btn-primary" type="button">Registrar</button></div></div>
+    </section>
+  </figure>
+
+  <!-- 2 vacío: compra directa -->
+  <figure>
+    <figcaption>2 · Compra directa vacía <span>· mismo formulario, sin orden</span></figcaption>
+    <section class="phone" aria-label="Compra directa sin productos">
+      <div class="mbar"><button class="btn btn-icon" type="button" aria-label="Cerrar"><i data-i="x"></i></button><div class="t"><p class="meta">Sucursal Centro · sin orden de compra</p><h2>Compra directa</h2></div><button class="btn btn-icon" type="button" aria-label="Más acciones"><i data-i="more"></i></button></div>
+      <div class="scroll">
+        <div class="pad" style="background:var(--hf-surface);border-bottom:1px solid var(--hf-border)"><label class="lbl" for="sup">Proveedor</label><input class="field" id="sup" value="Accesorios y Juguetes Patitas"></div>
+        <div class="qa"><div class="scan"><i data-i="scan"></i><input class="field" placeholder="Escanea o busca" aria-label="Escanear o buscar producto"></div><button class="btn btn-outline btn-icon" type="button" aria-label="Escanear con la cámara"><i data-i="camera"></i></button></div>
+        <div class="empty"><i data-i="inbox" class="lg"></i><h3>Agrega lo que llegó</h3><p>Escanea cada producto o búscalo por nombre. Después ajustas cantidad, costo y lote.</p><button class="btn btn-outline" type="button"><i data-i="search"></i>Buscar producto</button></div>
+      </div>
+      <div class="sticky"><p class="tl"><span>0 piezas</span><b class="tnum">$0.00</b></p><div class="g2"><button class="btn btn-outline" type="button">Cancelar</button><button class="btn btn-primary" type="button" disabled aria-describedby="why2">Registrar</button></div><p id="why2" class="notice m"><i data-i="info" class="sm"></i>Agrega al menos un producto para registrar.</p></div>
+    </section>
+  </figure>
+
+  <!-- 3 todo recibido -->
+  <figure>
+    <figcaption>3 · Ya llegó todo <span>· solo queda recibir adicional</span></figcaption>
+    <section class="phone" aria-label="Orden recibida completa">
+      <div class="mbar"><button class="btn btn-icon" type="button" aria-label="Cerrar"><i data-i="x"></i></button><div class="t"><p class="meta">Patitas · Juguetes de temporada</p><h2>Recibir mercancía</h2></div><button class="btn btn-icon" type="button" aria-label="Más acciones"><i data-i="more"></i></button></div>
+      <div class="scroll">
+        <div class="empty"><i data-i="checkc" class="lg" style="color:var(--hf-success)"></i><h3>Ya llegó todo lo de esta orden</h3><p>Los 4 productos están completos con las recepciones C1 y C2. Si llegó algo de más o un producto que no estaba en la orden, regístralo aparte.</p><button class="btn btn-outline" type="button"><i data-i="plus"></i>Recibir mercancía adicional</button></div>
+        <ul class="list" aria-label="Recepciones de la orden">
+          <li><span><b>Recepción C2</b><br><span class="m">9 dic · 88 piezas · Por pagar</span></span><span class="badge t-ok">Activa</span></li>
+          <li><span><b>Recepción C1</b><br><span class="m">2 dic · 20 piezas · Pagada</span></span><span class="badge t-ok">Activa</span></li>
+        </ul>
+        <p class="notice m" style="margin:12px 16px"><i data-i="info" class="sm"></i>Sucursal Centro permite recibir de más con una nota. Esta regla se cambia en Configuración de recepción.</p>
+      </div>
+    </section>
+  </figure>
+
+  <!-- 4 sobre-recepción bloqueada -->
+  <figure>
+    <figcaption>4 · Sobra y la sucursal no lo permite <span>· política «Bloquear»</span></figcaption>
+    <section class="phone" aria-label="Sobre-recepción bloqueada">
+      <div class="mbar"><button class="btn btn-icon" type="button" aria-label="Cerrar sin registrar"><i data-i="x"></i></button><div class="t"><p class="meta">Patitas · Juguetes de temporada · C1 el 2 dic</p><h2>Recibir mercancía</h2></div><button class="btn btn-icon" type="button" aria-label="Más acciones"><i data-i="more"></i></button></div>
+      <div class="scroll">
+        <p class="sumline"><span class="ok"><i data-i="check" class="sm"></i>2 de 4 completos</span><span class="w" style="color:var(--hf-danger)">1 cantidad no permitida</span></p>
+        <ul>
+          <li class="mrow"><div class="top"><div><p class="nm">Arena aglutinante para gato Ever Clean 9 kg</p><p class="sec">Pedido <b>48</b> · antes <b>20</b> · pendientes <b>28</b></p></div><span class="badge t-danger">Sobran 2</span></div>
+            <div class="ctl"><div class="step bad"><button type="button" aria-label="Restar 1"><i data-i="minus" class="sm"></i></button><input class="tnum" value="30" aria-invalid="true" aria-describedby="ob" aria-label="Llega ahora, pendiente 28"><button type="button" disabled aria-label="Sumar 1, no disponible: llegaste al pendiente"><i data-i="plus" class="sm"></i></button></div><span class="of">de 28</span></div>
+            <p class="notice d" id="ob"><i data-i="alert" class="sm"></i>Sucursal Centro no permite recibir más de lo pendiente. Registra 28; el resto se devuelve al proveedor.</p>
+            <div style="display:flex;gap:8px;margin-top:8px"><button class="btn btn-outline" type="button">Dejar en 28</button></div>
+            <p class="notice m"><i data-i="lock" class="sm"></i>Para cambiar la regla se necesita el permiso «Configurar recepción».</p>
+          </li>
+          <li class="mrow flag"><div class="top"><div><p class="nm">Arenero cubierto para gato Catit</p><p class="sec">Pedido <b>18</b> · pendientes <b>18</b></p></div><span class="badge t-warn">Falta 3</span></div><div class="ctl"><div class="step"><button type="button" aria-label="Restar 1"><i data-i="minus" class="sm"></i></button><input class="tnum" value="15" aria-label="Llega ahora"><button type="button" aria-label="Sumar 1"><i data-i="plus" class="sm"></i></button></div><span class="of">de 18</span></div></li>
+          <li class="mrow"><div class="top"><div><p class="nm">Arnés Acolchado para Paseo · Mediano</p><p class="sec">Pedido <b>12</b> · pendientes <b>12</b></p></div><span class="badge t-ok">Completo</span></div></li>
+        </ul>
+      </div>
+      <div class="sticky"><div class="g2"><button class="btn btn-outline" type="button">Cancelar</button><button class="btn btn-primary" type="button" disabled aria-describedby="ob">Registrar</button></div></div>
+    </section>
+  </figure>
+
+  <!-- 5 lote obligatorio -->
+  <figure>
+    <figcaption>5 · Falta el lote <span>· al intentar registrar</span></figcaption>
+    <section class="phone" aria-label="Error: lote obligatorio">
+      <div class="mbar"><button class="btn btn-icon" type="button" aria-label="Cerrar sin registrar"><i data-i="x"></i></button><div class="t"><p class="meta">Patitas · Juguetes de temporada · C1 el 2 dic</p><h2>Recibir mercancía</h2></div><button class="btn btn-icon" type="button" aria-label="Más acciones"><i data-i="more"></i></button></div>
+      <div class="scroll">
+        <div class="alert" role="alert"><b><i data-i="alert" class="sm"></i>No se registró nada todavía</b>Falta 1 dato: <a href="#lt5">lote y caducidad de Amoxicilina 250 mg</a>. Tus cantidades siguen aquí.</div>
+        <ul style="margin-top:12px">
+          <li class="mrow" style="border-top:1px solid var(--hf-border)"><div class="top"><div><p class="nm">Antibiótico Veterinario Amoxicilina 250 mg</p><p class="sec">Pedido <b>30</b> · pendientes <b>30</b> · con lote</p></div><span class="badge t-danger">Falta lote</span></div>
+            <div class="ctl"><div class="step"><button type="button" aria-label="Restar 1"><i data-i="minus" class="sm"></i></button><input class="tnum" value="30" aria-label="Llega ahora"><button type="button" aria-label="Sumar 1"><i data-i="plus" class="sm"></i></button></div><span class="of">de 30</span></div>
+            <div class="lotbox">
+              <div><label class="lbl" for="lt5">Lote</label><input class="field" id="lt5" aria-invalid="true" aria-describedby="e1" placeholder="Ej. AMX-2611"><p class="err" id="e1"><i data-i="alert" class="sm"></i>Escribe el lote</p></div>
+              <div><label class="lbl" for="ex5">Caducidad</label><input class="field" id="ex5" type="date" aria-invalid="true" aria-describedby="e2"><p class="err" id="e2"><i data-i="alert" class="sm"></i>Elige la fecha</p></div>
+            </div>
+            <button class="more" type="button"><i data-i="plus" class="sm"></i>Dividir en otro lote</button>
+          </li>
+          <li class="mrow"><div class="top"><div><p class="nm">Arena aglutinante para gato Ever Clean 9 kg</p><p class="sec">Llegan <b>28</b> de 28</p></div><span class="badge t-ok">Completo</span></div></li>
+        </ul>
+      </div>
+      <div class="sticky"><p class="tl"><span>85 piezas</span><b class="tnum">$8,412.55</b></p><div class="g2"><button class="btn btn-outline" type="button">Cancelar</button><button class="btn btn-primary" type="button">Registrar</button></div></div>
+    </section>
+  </figure>
+
+  <!-- 6 éxito -->
+  <figure>
+    <figcaption>6 · Registrada <span>· con folio y camino de vuelta</span></figcaption>
+    <section class="phone" aria-label="Recepción registrada">
+      <div class="mbar"><button class="btn btn-icon" type="button" aria-label="Cerrar"><i data-i="x"></i></button><div class="t"><p class="meta">Patitas · Juguetes de temporada</p><h2>Recepción C2</h2></div></div>
+      <div class="scroll">
+        <div class="done" role="status"><span class="tile"><i data-i="checkc" class="lg"></i></span><h3>Recepción C2 registrada</h3><p>9 dic, 10:48 · Sucursal Centro · María González</p></div>
+        <ul class="list" aria-label="Resumen">
+          <li><span class="m">Entraron al inventario</span><b class="tnum">85 piezas · 4 productos</b></li>
+          <li><span class="m">Queda pendiente</span><b>Arenero Catit · 3</b></li>
+          <li><span class="m">Costo actualizado</span><b class="tnum">Arena · $275.40 → $39.90</b></li>
+          <li><span class="m">Lote nuevo</span><b>AMX-2611 · cad. 30 jun 2027</b></li>
+          <li><span class="m">Total</span><b class="tnum">$8,412.55 · por pagar, vence 24 dic</b></li>
+        </ul>
+        <p class="notice m" style="margin:12px 16px"><i data-i="undo" class="sm"></i>¿Algo salió mal? Puedes revertirla desde su detalle mientras el stock no se haya vendido. El costo no se revierte solo.</p>
+      </div>
+      <div class="sticky"><div class="g2"><button class="btn btn-outline" type="button">Volver a la orden</button><button class="btn btn-primary" type="button">Ver recepción</button></div></div>
+    </section>
+  </figure>
+</main>
+<script>
+const P={x:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',more:'<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',check:'<path d="M20 6 9 17l-5-5"/>',checks:'<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>',checkc:'<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',scan:'<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 7v10M12 7v10M17 7v10"/>',camera:'<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',plus:'<path d="M5 12h14"/><path d="M12 5v14"/>',minus:'<path d="M5 12h14"/>',right:'<path d="m9 18 6-6-6-6"/>',down:'<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',alert:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',info:'<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',lock:'<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',inbox:'<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',tag:'<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5"/>'};
+const ic=(n,c='')=>`<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${P[n]}</svg>`;
+const mx=n=>n.toLocaleString('es-MX',{style:'currency',currency:'MXN'});
+const L=[
+ {name:'Arena aglutinante para gato Ever Clean 9 kg',ordered:48,before:20,cost:39.90,cur:275.40,now:28},
+ {name:'Arenero cubierto para gato Catit',ordered:18,before:0,cost:120,cur:120,now:15},
+ {name:'Antibiótico Veterinario Amoxicilina 250 mg',ordered:30,before:0,cost:86.50,cur:86.50,now:30,lots:true},
+ {name:'Arnés Acolchado para Paseo · Mediano',ordered:12,before:0,cost:145,cur:145,now:12}
+];
+L.forEach(l=>l.pend=l.ordered-l.before);
+function render(){
+  document.getElementById('m-rows').innerHTML=L.map((l,i)=>{const d=l.now-l.pend,chg=Math.abs(l.cost-l.cur)>.005;
+   const badge=d<0?`<span class="badge t-warn">Falta ${-d}</span>`:d>0?`<span class="badge t-warn">Sobra ${d}</span>`:l.lots?'<span class="badge t-warn">Falta lote</span>':'<span class="badge t-ok">Completo</span>';
+   return`<li class="mrow ${d?'flag':''}"><div class="top"><div><p class="nm">${l.name}</p><p class="sec">Pedido <b>${l.ordered}</b> · antes <b>${l.before}</b> · pendientes <b>${l.pend}</b></p></div>${badge}</div>
+   <div class="ctl"><div class="step"><button type="button" data-d="-1" data-i="${i}" aria-label="Restar 1 a ${l.name}">${ic('minus','sm')}</button><input class="tnum" value="${l.now}" data-i="${i}" inputmode="numeric" aria-label="Llega ahora de ${l.name}"><button type="button" data-d="1" data-i="${i}" aria-label="Sumar 1 a ${l.name}">${ic('plus','sm')}</button></div><span class="of">de ${l.pend}</span></div>
+   ${chg?`<p class="costl w">${ic('down','sm')}<span>Costo ${mx(l.cost)} sin imp. · antes ${mx(l.cur)} (−85.5 %). Revisa que sea por pieza.</span></p><button class="more" type="button">Cambiar costo o política${ic('right','sm')}</button>`:`<p class="costl">Costo ${mx(l.cost)} sin imp. · sin cambio</p>`}
+   ${l.lots?`<div class="lotbox"><div><label class="lbl" for="ml${i}">Lote</label><input class="field" id="ml${i}" placeholder="Ej. AMX-2611"></div><div><label class="lbl" for="me${i}">Caducidad</label><input class="field" id="me${i}" type="date"></div></div>`:''}</li>`}).join('');
+  const units=L.reduce((a,l)=>a+l.now,0),sub=L.reduce((a,l)=>a+l.now*l.cost,0);
+  document.getElementById('m-units').textContent=units+' piezas · con IVA';document.getElementById('m-total').textContent=mx(Math.round(sub*116)/100);
+}
+document.querySelectorAll('i[data-i]').forEach(e=>e.outerHTML=ic(e.dataset.i,e.className));
+render();
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.d&&document.getElementById('m-rows').contains(b)){const l=L[b.dataset.i];l.now=Math.max(0,l.now+ +b.dataset.d);render()}
+  else if(b.id==='m-all'){L.forEach(l=>l.now=l.pend);render()}
+  else if(b.id==='theme'){const d=document.documentElement;d.dataset.theme=d.dataset.theme==='dark'?'':'dark'}});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset.i!==undefined&&t.closest('#m-rows')){L[t.dataset.i].now=Math.max(0,parseInt(t.value,10)||0);render()}});
+</script>
+</body>
+</html>
