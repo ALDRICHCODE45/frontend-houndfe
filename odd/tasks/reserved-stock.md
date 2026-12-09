@@ -17,3 +17,4 @@ Branch feat/reserved-stock in worktree ../frontend-houndfe-worktrees/reserved-st
 
 ## Log
 - L1 (2026-12-09): handoff 70 copied (complete with §8). Backend reminder: add CASL action «approve» to the FE mirror and grant approve:ReservedStockOverride to the dev Manager role for testing.
+- L2 (2026-12-09): e9df3cd4 + 4a3bec32. Verify PASS S2–S7 and PIN hygiene; HIGH profile PIN gate (approve:ReservedStockOverride can't set a PIN); MEDIUM reserved-stock retry skips lineApprovalVerdict; LOW zero-total + reserved stock never offers the PIN, weak expectNoPin, «Al vender» vs «Al cobrar». Fixes routed to the customer-credit worker (same charge flow, branch built on this one): merge reserved-stock and customer-credit together.
