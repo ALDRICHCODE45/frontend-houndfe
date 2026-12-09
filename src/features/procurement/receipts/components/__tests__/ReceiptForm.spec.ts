@@ -22,6 +22,9 @@ const stubs = {
   HfCombobox: { props: ['modelValue', 'items', 'label'], emits: ['update:modelValue'], template: '<div class="combo" :data-label="label" :data-value="modelValue"><button v-for="item in items" :key="item.value" type="button" class="combo-item" :data-value="item.value" @click="$emit(\'update:modelValue\', item.value)">{{ item.label }}</button></div>' },
   OrderReferencePicker: { props: ['modelValue', 'items', 'label'], emits: ['update:modelValue'], template: '<div class="ref-picker" :data-label="label"><button v-for="item in items" :key="item.id" type="button" class="ref-item" @click="$emit(\'update:modelValue\', item)">{{ item.label }}</button></div>' },
   OrderTotals: true,
+  HfSegmented: { props: ['modelValue', 'items', 'label'], emits: ['update:modelValue'], template: '<div class="combo" :data-label="label" :data-value="modelValue"><button v-for="item in items" :key="item.value" type="button" class="combo-item" :data-value="item.value" @click="$emit(\'update:modelValue\', item.value)">{{ item.label }}</button></div>' },
+  ReceiptDateField: { props: ['modelValue'], emits: ['update:modelValue'], template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />' },
+  AppResponsiveDrawer: { props: ['open'], template: '<div v-if="open"><slot name="body"/><slot name="footer"/></div>' },
 }
 const context = { userId: 'u', tenantId: 't', ready: true, canReadProduct: true, canReadSupplier: true }
 const order = {
@@ -43,10 +46,9 @@ beforeEach(() => { picker.items = [] })
 describe('receipt form from a purchase order', () => {
   it('shows the order supplier, prefills the pending lines and captures lots only where the product has them', () => {
     const wrapper = mountForm()
-    expect(wrapper.get('[data-testid="receipt-supplier"]').text()).toBe('Distribuidora del Norte')
     expect(wrapper.find('.ref-picker[data-label="Elegir proveedor"]').exists()).toBe(false)
     expect(wrapper.findAll('[data-testid="line-quantity"]').map(input => (input.element as HTMLInputElement).value)).toEqual(['4', '2'])
-    expect(wrapper.findAll('[data-testid="line-pending"]').map(node => node.text())).toEqual(['Pendiente 4 de 4', 'Pendiente 2 de 2'])
+    expect(wrapper.findAll('[data-testid="line-pending"]').map(node => node.text())).toEqual(['de 4 pendientes', 'de 2 pendientes'])
     expect(wrapper.findAll('[aria-label^="Lotes del renglón"]')).toHaveLength(1)
     expect(wrapper.text()).toContain('La de la sucursal (Último costo)')
   })
@@ -56,10 +58,10 @@ describe('receipt form from a purchase order', () => {
     expect(wrapper.emitted('submit')).toBeUndefined()
     expect(wrapper.get('[data-testid="receipt-issues"]').text()).toContain('Revisa')
     expect(wrapper.text()).toContain('Indica si la compra está pagada o por pagar.')
-    expect(wrapper.text()).toContain('Este producto maneja lotes y caducidades: agrega al menos un lote.')
+    expect(wrapper.text()).toContain('Escribe el número de lote.')
+    expect(wrapper.text()).toContain('Indica la fecha de caducidad del lote.')
     await pick(wrapper, 'Pago', 'OWED')
     await wrapper.get('[data-testid="receipt-due-date"]').setValue('2026-12-24')
-    await wrapper.get('[data-testid="line-add-lot"]').trigger('click')
     await wrapper.get('[data-testid="lot-number"]').setValue('L-1')
     await wrapper.get('[data-testid="lot-expiration"]').setValue('2027-06-30')
     expect((wrapper.get('[data-testid="lot-quantity"]').element as HTMLInputElement).value).toBe('4')
@@ -94,14 +96,15 @@ describe('receipt form from a purchase order', () => {
     await wrapper.get('.ref-picker[data-label="Elegir producto"] .ref-item').trigger('click')
     await new Promise(resolve => setTimeout(resolve))
     expect(wrapper.findAll('[data-testid="line-outside"]')).toHaveLength(1)
-    expect((wrapper.findAll('[data-testid="line-amount"]')[2]!.element as HTMLInputElement).value).toBe('12.00')
+    const amounts = wrapper.findAll('[data-testid="line-amount"]')
+    expect((amounts[amounts.length - 1]!.element as HTMLInputElement).value).toBe('12.00')
   })
 })
 
 describe('direct purchase form', () => {
   it('requires a supplier and starts without lines', async () => {
     const wrapper = mountForm({ order: null, settings: null })
-    expect(wrapper.text()).toContain('Todavía no hay productos.')
+    expect(wrapper.text()).toContain('Agrega lo que llegó')
     await wrapper.get('form').trigger('submit')
     expect(wrapper.text()).toContain('Elige el proveedor.')
     expect(wrapper.text()).toContain('Agrega al menos un producto.')
@@ -116,10 +119,10 @@ describe('order lines that are not prefilled (owner 2026-12-09)', () => {
   it('opens a RECEIVED order with no lines and lets the user receive more on an order line, under the policy', async () => {
     const wrapper = mountForm({ order: received })
     expect(wrapper.findAll('[data-testid="line-quantity"]')).toHaveLength(0)
-    expect(wrapper.text()).toContain('Ya se recibió todo lo pedido.')
-    await pick(wrapper, 'Agregar renglón de la orden', 'l-2')
-    expect(wrapper.findAll('[data-testid="line-pending"]').map(node => node.text())).toEqual(['Pendiente 0 de 2'])
-    await wrapper.get('[data-testid="line-quantity"]').setValue('1')
+    expect(wrapper.text()).toContain('Ya llegó todo lo de esta orden')
+    await wrapper.get('[data-testid="receipt-receive-additional"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="line-pending"]').map(node => node.text())).toEqual(['de 0 pendientes', 'de 0 pendientes'])
+    await wrapper.findAll('[data-testid="line-quantity"]')[1]!.setValue('1')
     expect(wrapper.get('[data-testid="line-over-receipt"]').text()).toBe('Recibes 1 más de lo pendiente. La sucursal lo permite con una nota.')
     await pick(wrapper, 'Pago', 'PAID')
     await wrapper.get('[data-testid="line-over-note"]').setValue('Bonificación del proveedor')
@@ -130,6 +133,7 @@ describe('order lines that are not prefilled (owner 2026-12-09)', () => {
   it('offers back an order line removed from the receipt, and only the lines not already in it', async () => {
     const wrapper = mountForm()
     expect(wrapper.find('.combo[data-label="Agregar renglón de la orden"]').exists()).toBe(false)
+    await wrapper.findAll('[data-testid="line-toggle-detail"]')[1]!.trigger('click')
     await wrapper.get('[aria-label="Quitar Gasas de esta recepción"]').trigger('click')
     expect(wrapper.findAll('.combo[data-label="Agregar renglón de la orden"] .combo-item').map(item => item.text())).toEqual(['Gasas'])
     await pick(wrapper, 'Agregar renglón de la orden', 'l-2')

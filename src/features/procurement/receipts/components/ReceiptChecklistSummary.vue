@@ -1,0 +1,21 @@
+<script setup lang="ts">
+import type { ChecklistBlocker, ChecklistSummary } from '../utils/receipt-checklist'
+// «2 de 4 productos completos · Faltan piezas en 1 · Costo cambia en 1», then a link to every row that blocks.
+defineProps<{ summary: ChecklistSummary; placement: 'top' | 'footer' }>()
+const emit = defineEmits<{ go: [blocker: ChecklistBlocker] }>()
+</script>
+
+<template>
+  <div data-testid="receipt-summary" class="rc-summary" :data-placement="placement" aria-live="polite">
+    <span v-if="summary.total" data-testid="summary-complete" class="rc-summary-item is-ok">
+      <UIcon name="i-lucide-check" aria-hidden="true" /><b class="hf-figure">{{ summary.complete }} de {{ summary.total }}</b> {{ summary.total === 1 ? 'producto completo' : 'productos completos' }}
+    </span>
+    <span v-if="summary.short" data-testid="summary-short" class="rc-summary-item is-warning">Faltan piezas en {{ summary.short }}</span>
+    <span v-if="summary.over" data-testid="summary-over" class="rc-summary-item is-warning">Sobran piezas en {{ summary.over }}</span>
+    <span v-if="summary.costChanges" data-testid="summary-cost" class="rc-summary-item is-warning">Costo cambia en {{ summary.costChanges }}</span>
+    <span v-for="blocker in summary.blockers" :key="blocker.key" class="rc-summary-item is-warning">
+      <UIcon name="i-lucide-triangle-alert" aria-hidden="true" />
+      <button type="button" data-testid="summary-blocker" class="rc-link" @click="emit('go', blocker)">{{ blocker.text }}</button>
+    </span>
+  </div>
+</template>

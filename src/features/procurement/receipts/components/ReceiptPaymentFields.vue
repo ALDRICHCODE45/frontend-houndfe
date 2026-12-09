@@ -1,23 +1,28 @@
 <script setup lang="ts">
-import HfCombobox from '@/core/shared/components/form/HfCombobox.vue'
+import HfSegmented from '@/core/shared/components/form/HfSegmented.vue'
 import type { PaymentStatus } from '../interfaces/goods-receipt.types'
 import { paymentItems } from '../utils/receipt-presentation'
+import ReceiptDateField from './ReceiptDateField.vue'
 // Handoff 69 §3.1/§3.3: paid or owed, no partial payments; the due date only applies to an owed receipt.
-defineProps<{ disabled?: boolean; statusMessage?: string; idPrefix: string }>()
+// Two short options: a segmented control (design system «Selección sin checkboxes»).
+const props = defineProps<{ disabled?: boolean; statusMessage?: string; idPrefix: string }>()
 const status = defineModel<PaymentStatus | ''>('status', { required: true })
 const dueDate = defineModel<string>('dueDate', { required: true })
-function pick(value: string | string[] | null) { if (value === 'PAID' || value === 'OWED') status.value = value }
+function pick(value: string) { if (value === 'PAID' || value === 'OWED') status.value = value }
+const labelId = `${props.idPrefix}-payment-label`
 </script>
 
 <template>
   <div class="order-grid receipt-payment">
-    <label class="order-field">Pago
-      <HfCombobox :data-testid="`${idPrefix}-payment-status`" label="Pago" placeholder="Elige si está pagada o por pagar" :items="paymentItems" :model-value="status || null" :disabled="disabled" :invalid="Boolean(statusMessage)" @update:model-value="pick" />
+    <div class="order-field">
+      <span :id="labelId">Pago</span>
+      <HfSegmented :data-testid="`${idPrefix}-payment-status`" label="Pago" :labelledby="labelId" :items="paymentItems" :model-value="status || null" :disabled="disabled" :aria-invalid="statusMessage ? 'true' : undefined" @update:model-value="pick" />
       <span v-if="statusMessage" class="order-warning">{{ statusMessage }}</span>
-    </label>
-    <label v-if="status === 'OWED'" class="order-field">Vence el (opcional)
-      <input v-model="dueDate" :data-testid="`${idPrefix}-due-date`" type="date" :disabled="disabled" />
+    </div>
+    <div v-if="status === 'OWED'" class="order-field">
+      <span>Vence el (opcional)</span>
+      <ReceiptDateField v-model="dueDate" :data-testid="`${idPrefix}-due-date`" label="Vence el" :disabled="disabled" />
       <span class="order-hint">El adeudo es el total de la recepción.</span>
-    </label>
+    </div>
   </div>
 </template>

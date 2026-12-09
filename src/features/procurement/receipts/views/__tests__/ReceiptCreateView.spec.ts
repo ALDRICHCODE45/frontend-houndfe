@@ -21,7 +21,7 @@ vi.mock('@/core/shared/composables/useLeaveGuard', () => ({ useLeaveGuard: vi.fn
 const body: CreateReceiptInput = { orderId: 'order-1', supplierId: 's', receivedAt: '2026-12-09T16:00:00.000Z', payment: { status: 'PAID' }, lines: [{ orderLineId: 'l', productId: 'p', variantId: null, quantity: 1, unitCost: { amount: '1', taxBasis: 'EXCLUDES_TAX' } }] }
 const stubs = {
   Card: { template: '<div v-bind="$attrs"><slot/></div>' }, Button: { template: '<button type="button" v-bind="$attrs"><slot/></button>' }, Icon: true,
-  ReceiptForm: { props: ['order', 'settings', 'disabled'], emits: ['submit', 'dirty'], template: '<form data-testid="receipt-form" :data-order="order?.id ?? \'none\'" :data-policy="settings?.overReceiptPolicy ?? \'none\'" @submit.prevent="$emit(\'submit\', body)" />', setup: () => ({ body }) },
+  ReceiptForm: { props: ['order', 'settings', 'disabled'], emits: ['submit', 'dirty'], template: '<form data-testid="receipt-form" :data-order="order?.id ?? \'none\'" :data-policy="settings?.overReceiptPolicy ?? \'none\'" @submit.prevent="$emit(\'submit\', body)"><slot name="actions" :mobile="false" /></form>', setup: () => ({ body }) },
 }
 async function mountView(path: string) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/procurement/receipts/nueva', component: ReceiptCreateView }, { path: '/procurement/receipts', component: { template: '<p>List</p>' } }, { path: '/procurement/purchase-orders', component: { template: '<p>Orders</p>' } }] })
@@ -43,6 +43,9 @@ describe('receive a purchase order', () => {
   it('loads the order of ?orden into the form, titled «Recibir mercancía»', async () => {
     const { wrapper } = await mountView('/procurement/receipts/nueva?orden=order-1')
     expect(wrapper.get('h1').text()).toBe('Recibir mercancía')
+    // Design 01: the order supplier rides in the header meta, beside the order status.
+    expect(wrapper.get('.rc-header-meta').text()).toContain('Distribuidora del Norte')
+    expect(wrapper.get('.rc-header-meta').text()).toContain('Confirmada')
     expect(purchaseOrdersApi.get).toHaveBeenCalledWith('order-1', expect.any(AbortSignal))
     expect(wrapper.get('[data-testid="receipt-form"]').attributes('data-order')).toBe('order-1')
     expect(receivingSettingsApi.get).not.toHaveBeenCalled()

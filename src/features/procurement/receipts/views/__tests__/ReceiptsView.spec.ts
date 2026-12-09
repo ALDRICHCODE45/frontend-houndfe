@@ -31,6 +31,9 @@ const stubs = {
   ReceiptList: { props: ['items'], emits: ['open'], template: '<div><slot name="filters"/><slot name="actions"/><button v-for="item in items" :key="item.id" type="button" class="row" @click="$emit(\'open\', item)">{{ item.folio }}</button></div>' },
   ToolbarSelectFilter: true,
   HfCombobox: { props: ['modelValue', 'items', 'label'], emits: ['update:modelValue'], template: '<div class="combo" :data-label="label"><button v-for="item in items" :key="item.value" type="button" class="combo-item" :data-value="item.value" @click="$emit(\'update:modelValue\', item.value)">{{ item.label }}</button></div>' },
+  // The payment choice is a segmented control and the due date the system date field (design 01, receiving redesign).
+  HfSegmented: { props: ['modelValue', 'items', 'label'], emits: ['update:modelValue'], template: '<div class="combo" :data-label="label"><button v-for="item in items" :key="item.value" type="button" class="combo-item" :data-value="item.value" @click="$emit(\'update:modelValue\', item.value)">{{ item.label }}</button></div>' },
+  ReceiptDateField: { props: ['modelValue'], emits: ['update:modelValue'], template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />' },
 }
 async function mountView(path = '/procurement/receipts') {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/procurement/receipts', component: ReceiptsView }, { path: '/procurement/receipts/nueva', component: { template: '<p/>' } }] })

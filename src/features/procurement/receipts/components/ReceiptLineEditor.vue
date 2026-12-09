@@ -1,148 +1,127 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import HfCombobox, { type HfComboboxItem } from '@/core/shared/components/form/HfCombobox.vue'
-import { decimalMoneyTitle, formatDecimalMoney } from '@/core/shared/utils/currency.utils'
+import StatusBadge from '@/core/shared/components/StatusBadge.vue'
+import { formatDecimalMoney } from '@/core/shared/utils/currency.utils'
 import type { OrderProductReadContext } from '@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts'
-import { usePurchaseOrderVariants } from '@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts'
-import { lineSubtotalOf } from '@/features/procurement/purchase-orders/utils/order-money'
-import { unitLabel } from '@/features/procurement/purchase-orders/utils/order-quantities'
-import { emptyLot, integerQuantity, lotsEnabled, overReceiptOf, type LotBuffer, type OverReceiptSettings, type ReceiptLineBuffer } from '../utils/receipt-form'
-import { costPolicyItems } from '../utils/receipt-presentation'
-const props = defineProps<{ modelValue: ReceiptLineBuffer; index: number; context: OrderProductReadContext; disabled?: boolean; messages: Record<string, string[]>; settings: OverReceiptSettings | null; fromOrder: boolean }>()
-const emit = defineEmits<{ 'update:modelValue': [line: ReceiptLineBuffer]; remove: [] }>()
-const line = computed(() => props.modelValue)
-function update(patch: Partial<ReceiptLineBuffer>) { emit('update:modelValue', { ...props.modelValue, ...patch }) }
-const at = (field: string) => props.messages[`/lines/${props.index}/${field}`] ?? []
-// Lines of the order keep the ordered product; only outside products pick a variant here.
-const variants = usePurchaseOrderVariants(() => line.value.orderLineId === null && line.value.hasVariants === true ? line.value.productId : null, () => props.context)
-const variantItems = computed<HfComboboxItem[]>(() => variants.items.value.map(variant => ({ label: variant.name, value: variant.id })))
-function pickVariant(value: string | string[] | null) {
-  if (typeof value !== 'string') return
-  const variant = variants.items.value.find(item => item.id === value)
-  // Variants have no lots yet (§3.1): picking one drops the lots typed for the product.
-  update({ variantId: value, variantName: variant?.name ?? null, lots: [], captureLots: false })
-}
-const taxItems: HfComboboxItem[] = [{ label: 'Incluye impuestos', value: 'INCLUDES_TAX' }, { label: 'No incluye impuestos', value: 'EXCLUDES_TAX' }]
-function pickTax(value: string | string[] | null) { if (value === 'INCLUDES_TAX' || value === 'EXCLUDES_TAX') update({ taxBasis: value }) }
-const INHERIT = '__receipt'
-const policyItems = costPolicyItems('Usar la de la recepción', INHERIT)
-function pickPolicy(value: string | string[] | null) { if (typeof value === 'string') update({ costPolicy: value === INHERIT ? '' : value as ReceiptLineBuffer['costPolicy'] }) }
+import { taxBasisLabels } from '@/features/procurement/purchase-orders/utils/order-lines'
+import type { CostPolicy } from '../interfaces/goods-receipt.types'
+import { percentText, withQuantity, type CostChange, type LineStatus } from '../utils/receipt-checklist'
+import type { OverReceiptSettings, ReceiptLineBuffer } from '../utils/receipt-form'
+import ReceiptLineDetail from './ReceiptLineDetail.vue'
+import ReceiptQuantityStepper from './ReceiptQuantityStepper.vue'
 
-const unit = computed(() => unitLabel(line.value.unit))
+// One line of the checklist: «Pedido · Ya recibido · Llega ahora · Resultado» in one row (a card on a phone),
+// with lot, cost, policy and note behind ▾. The parent decides when it is open.
+const props = defineProps<{
+  modelValue: ReceiptLineBuffer
+  index: number
+  context: OrderProductReadContext
+  disabled?: boolean
+  messages: Record<string, string[]>
+  settings: OverReceiptSettings | null
+  fromOrder: boolean
+  mobile: boolean
+  expanded: boolean
+  status: LineStatus
+  costChange: CostChange
+  policy: CostPolicy | ''
+}>()
+const emit = defineEmits<{ 'update:modelValue': [line: ReceiptLineBuffer]; toggle: []; remove: [] }>()
+const line = computed(() => props.modelValue)
+const uid = computed(() => `receipt-line-${line.value.key}`)
+const name = computed(() => [line.value.name || 'Sin producto', line.value.variantName].filter(Boolean).join(' · '))
 const outside = computed(() => props.fromOrder && line.value.orderLineId === null)
-const pendingText = computed(() => line.value.pendingQuantity === null ? '' : `Pendiente ${line.value.pendingQuantity}${line.value.orderedQuantity !== null ? ` de ${line.value.orderedQuantity}` : ''}`)
-const over = computed(() => overReceiptOf(line.value, props.settings))
-const overText = computed(() => {
-  const current = over.value
-  if (current.kind === 'none') return ''
-  const base = `Recibes ${current.excess} más de lo pendiente.`
-  if (current.kind === 'blocked') return `${base} La sucursal no permite recibir de más.`
-  if (current.kind === 'note') return `${base} La sucursal lo permite con una nota.`
-  const percent = props.settings?.overReceiptTolerancePercent ?? 0
-  if (current.kind === 'tolerance') return `${base} Está dentro de la tolerancia de la sucursal (${percent} %): puedes recibir hasta ${current.allowed}.`
-  if (current.kind === 'exceeded') return `${base} Rebasa la tolerancia de la sucursal (${percent} %): puedes recibir hasta ${current.allowed}.`
-  return `${base} Según la configuración de la sucursal, puede requerir una nota.`
+const fromOrderLine = computed(() => line.value.orderLineId !== null)
+const quantityMessages = computed(() => props.messages[`/lines/${props.index}/quantity`] ?? [])
+function setQuantity(value: string) { emit('update:modelValue', withQuantity(props.modelValue, value)) }
+
+// + stops where the branch stops: the pending quantity under BLOCK, the tolerance ceiling under ALLOW_WITH_TOLERANCE.
+const max = computed(() => {
+  const current = line.value
+  if (current.orderLineId === null || current.pendingQuantity === null || !props.settings) return null
+  if (props.settings.overReceiptPolicy === 'BLOCK') return current.pendingQuantity
+  if (props.settings.overReceiptPolicy === 'ALLOW_WITH_TOLERANCE') {
+    const percent = props.settings.overReceiptTolerancePercent ?? 0
+    return Math.max(0, Math.floor(((current.orderedQuantity ?? 0) * (100 + percent)) / 100) - (current.receivedQuantity ?? 0))
+  }
+  return null
 })
-const showNote = computed(() => !['none', 'blocked', 'exceeded'].includes(over.value.kind))
-const lots = computed(() => lotsEnabled(line.value))
-// Unknown lot control (older backend): the person may capture lots; a variant never has them.
-const canToggleLots = computed(() => line.value.lotsMode === 'unknown' && !line.value.variantId)
-function toggleLots() {
-  const capture = !line.value.captureLots
-  update({ captureLots: capture, lots: capture ? [emptyLot(line.value.quantity)] : [] })
-}
-function updateLot(n: number, patch: Partial<LotBuffer>) { update({ lots: line.value.lots.map((lot, i) => i === n ? { ...lot, ...patch } : lot) }) }
-function addLot() {
-  const quantity = integerQuantity(line.value.quantity)
-  const used = line.value.lots.reduce((sum, lot) => sum + (integerQuantity(lot.quantity) ?? 0), 0)
-  update({ lots: [...line.value.lots, emptyLot(quantity !== null && quantity > used ? String(quantity - used) : '')] })
-}
-function removeLot(n: number) { update({ lots: line.value.lots.filter((_, i) => i !== n) }) }
-const lotAt = (n: number, field: string) => at(`lots/${n}/${field}`)
-// An estimate of quantity × cost while typing; the receipt total is the server's.
-const subtotal = computed(() => {
-  const amount = integerQuantity(line.value.quantity) !== null ? lineSubtotalOf(line.value.quantity, line.value.amount) : null
-  return amount ? { text: formatDecimalMoney(amount, 'MXN'), title: decimalMoneyTitle(amount, 'MXN') } : null
+const pendingText = computed(() => line.value.pendingQuantity === null ? '' : `de ${line.value.pendingQuantity} ${line.value.pendingQuantity === 1 ? 'pendiente' : 'pendientes'}`)
+
+const money = (amount: string) => formatDecimalMoney(amount, 'MXN')
+const costText = computed(() => line.value.amount ? `${money(line.value.amount)}${line.value.taxBasis ? ` ${taxBasisLabels[line.value.taxBasis]}` : ''}` : 'Sin costo')
+const change = computed(() => {
+  const current = props.costChange.current
+  switch (props.costChange.kind) {
+    case 'change': return { tone: 'warning', icon: 'i-lucide-arrow-down-up', text: `${money(current!.amount)} → ${money(line.value.amount)} ${percentText(props.costChange.percent)}`.trim() }
+    case 'average': return { tone: 'warning', icon: 'i-lucide-arrow-down-up', text: `${money(current!.amount)} → promedio con ${money(line.value.amount)}` }
+    case 'keep': return { tone: 'muted', icon: '', text: `Actual ${money(current!.amount)}: se conserva` }
+    case 'basis': return { tone: 'muted', icon: '', text: `Actual ${money(current!.amount)} ${taxBasisLabels[current!.taxBasis]}` }
+    case 'same': return { tone: 'muted', icon: '', text: 'Costo sin cambio' }
+    default: return { tone: 'muted', icon: '', text: '' }
+  }
 })
-const value = (event: Event) => (event.target as HTMLInputElement).value
+const toggleLabel = computed(() => `${props.expanded ? 'Ocultar' : 'Ver'} lote, costo y detalle de ${name.value}`)
 </script>
 
 <template>
-  <div class="order-line-group receipt-line" role="group" :aria-label="`Renglón ${index + 1}: ${line.name || 'Sin producto'}`">
-    <div class="receipt-line-head">
-      <div class="order-line-product">
-        <span class="order-line-name">{{ line.name || 'Sin producto' }}</span>
-        <span v-if="line.variantName" class="order-line-variant">{{ line.variantName }}</span>
-        <span v-if="pendingText" data-testid="line-pending" class="order-hint">{{ pendingText }}</span>
-        <span v-if="outside" data-testid="line-outside" class="order-readonly-chip">Fuera de la orden</span>
+  <li v-if="mobile" :id="uid" data-testid="receipt-line-card" class="rc-card" :class="{ 'is-flagged': status.tone !== 'success' && status.tone !== 'info' && status.kind !== 'idle' }" :data-expanded="String(expanded)">
+    <div data-testid="receipt-line" class="rc-card-top" :data-expanded="String(expanded)">
+      <div class="rc-card-name">
+        <p class="rc-name">{{ name }}</p>
+        <p v-if="fromOrderLine" class="rc-sub">Pedido <b class="hf-figure">{{ line.orderedQuantity }}</b> · antes <b class="hf-figure">{{ line.receivedQuantity ?? 0 }}</b> · pendientes <b class="hf-figure">{{ line.pendingQuantity }}</b></p>
+        <p v-else class="rc-sub"><span v-if="outside" data-testid="line-outside" class="order-readonly-chip">Fuera de la orden</span><span v-if="line.lotsMode === 'required'"> · con lote</span></p>
       </div>
-      <span data-testid="line-subtotal" class="order-money order-line-subtotal" :title="subtotal?.title">{{ subtotal?.text ?? '—' }}</span>
-      <UButton type="button" color="neutral" variant="ghost" icon="i-lucide-x" :aria-label="`Quitar ${line.name || 'renglón'} de esta recepción`" :disabled="disabled" @click="emit('remove')" />
+      <StatusBadge data-testid="line-result" :label="status.label" :tone="status.tone" aria-prefix="Resultado:" />
     </div>
-    <div class="order-edit-grid">
-      <p v-for="(message, n) in at('productId')" :key="`p${n}`" class="order-warning order-edit-wide">{{ message }}</p>
-      <label v-if="line.orderLineId === null && line.hasVariants === true" class="order-field order-edit-wide">Variante
-        <HfCombobox data-testid="line-variant" label="Variante" placeholder="Elige la variante" :items="variantItems" :model-value="line.variantId" :disabled="disabled || variants.isFetching.value" :invalid="at('variantId').length > 0" @update:model-value="pickVariant" />
-        <span v-for="(message, n) in at('variantId')" :key="n" class="order-warning">{{ message }}</span>
-      </label>
-      <label class="order-field">Cantidad recibida{{ unit ? ` · ${unit}` : '' }}
-        <input data-testid="line-quantity" type="text" inputmode="numeric" :value="line.quantity" :disabled="disabled" :aria-invalid="at('quantity').length ? 'true' : undefined" @input="update({ quantity: value($event) })" />
-        <span v-for="(message, n) in at('quantity')" :key="n" class="order-warning">{{ message }}</span>
-      </label>
-      <label class="order-field">Costo unitario (MXN)
-        <input data-testid="line-amount" type="text" inputmode="decimal" placeholder="0.00" :value="line.amount" :disabled="disabled" :aria-invalid="at('unitCost/amount').length ? 'true' : undefined" @input="update({ amount: value($event) })" />
-        <span v-for="(message, n) in at('unitCost/amount')" :key="n" class="order-warning">{{ message }}</span>
-      </label>
-      <label class="order-field">Impuestos
-        <HfCombobox data-testid="line-tax" label="Impuestos" placeholder="Elige una opción" :items="taxItems" :model-value="line.taxBasis || null" :disabled="disabled" :invalid="at('unitCost/taxBasis').length > 0" @update:model-value="pickTax" />
-        <span v-for="(message, n) in at('unitCost/taxBasis')" :key="n" class="order-warning">{{ message }}</span>
-      </label>
-      <label class="order-field">Política de costo
-        <HfCombobox data-testid="line-cost-policy" label="Política de costo del renglón" :items="policyItems" :model-value="line.costPolicy || INHERIT" :disabled="disabled" @update:model-value="pickPolicy" />
-      </label>
-      <p v-if="overText" data-testid="line-over-receipt" class="order-edit-wide" :class="['blocked', 'note', 'exceeded'].includes(over.kind) ? 'order-warning' : 'order-hint'">{{ overText }}</p>
-      <label v-if="showNote" class="order-field order-edit-wide">Nota de sobre-recepción{{ over.kind === 'note' ? '' : ' (opcional)' }}
-        <textarea data-testid="line-over-note" rows="2" :value="line.overReceiptNote" :disabled="disabled" placeholder="Ej. llegaron 2 de más" @input="update({ overReceiptNote: value($event) })" />
-        <span v-for="(message, n) in at('overReceiptNote')" :key="n" class="order-warning">{{ message }}</span>
-      </label>
+    <div class="rc-card-control">
+      <ReceiptQuantityStepper :model-value="line.quantity" :name="name" :min="fromOrderLine ? 0 : 1" :max="max" :pending="line.pendingQuantity" :disabled="disabled" :invalid="quantityMessages.length > 0" :describedby="quantityMessages.length ? `${uid}-quantity` : undefined" large @update:model-value="setQuantity" />
+      <span v-if="pendingText" data-testid="line-pending" class="rc-sub">{{ pendingText }}</span>
     </div>
-    <section v-if="lots || canToggleLots" class="receipt-lots" :aria-label="`Lotes del renglón ${index + 1}`">
-      <div class="order-section-heading">
-        <h3>Lotes y caducidades</h3>
-        <UButton v-if="canToggleLots" type="button" color="neutral" variant="outline" data-testid="line-toggle-lots" :disabled="disabled" @click="toggleLots">{{ line.captureLots ? 'No capturar lotes' : 'Capturar lotes' }}</UButton>
+    <p v-for="(message, n) in quantityMessages" :id="`${uid}-quantity`" :key="n" class="rc-notice is-danger"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ message }}</p>
+    <p data-testid="line-cost-change" class="rc-cost-line" :class="{ 'is-warning': change.tone === 'warning' }">
+      <UIcon v-if="change.icon" :name="change.icon" aria-hidden="true" />
+      <span>Costo {{ costText }}<template v-if="change.text"> · {{ change.text }}</template></span>
+    </p>
+    <button type="button" data-testid="line-toggle-detail" class="rc-more" :aria-expanded="expanded" :aria-controls="`${uid}-detail`" :aria-label="toggleLabel" @click="emit('toggle')">
+      {{ expanded ? 'Ocultar detalle' : 'Cambiar costo, lote o política' }}<UIcon :name="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-right'" aria-hidden="true" />
+    </button>
+    <ReceiptLineDetail v-if="expanded" :model-value="line" :index="index" :context="context" :disabled="disabled" :messages="messages" :settings="settings" :cost-change="costChange" :policy="policy" @update:model-value="emit('update:modelValue', $event)" @quantity="setQuantity" @remove="emit('remove')" />
+  </li>
+  <div v-else :id="uid" class="rc-line" role="rowgroup" :aria-label="`Renglón ${index + 1}: ${name}`">
+    <div data-testid="receipt-line" class="rc-row" :class="{ 'is-flagged': status.kind === 'short' || status.kind === 'missing' || status.kind === 'over' }" role="row" :data-expanded="String(expanded)">
+      <div role="cell" class="rc-cell rc-product">
+        <span class="rc-name">{{ name }}</span>
+        <span class="rc-sub">
+          <span v-if="outside" data-testid="line-outside" class="order-readonly-chip">Fuera de la orden</span>
+          <span v-if="line.variantName" class="rc-tag">Variante {{ line.variantName }}</span>
+          <span v-if="line.lotsMode === 'required'" class="rc-tag"><UIcon name="i-lucide-tag" aria-hidden="true" />Con lote</span>
+        </span>
       </div>
-      <template v-if="lots">
-        <div v-for="(lot, n) in line.lots" :key="lot.key" class="receipt-lot" role="group" :aria-label="`Lote ${n + 1}`">
-          <label class="order-field">Número de lote
-            <input data-testid="lot-number" type="text" :value="lot.lotNumber" :disabled="disabled" @input="updateLot(n, { lotNumber: value($event) })" />
-            <span v-for="(message, k) in lotAt(n, 'lotNumber')" :key="k" class="order-warning">{{ message }}</span>
-          </label>
-          <label class="order-field">Caducidad
-            <input data-testid="lot-expiration" type="date" :value="lot.expirationDate" :disabled="disabled" @input="updateLot(n, { expirationDate: value($event) })" />
-            <span v-for="(message, k) in lotAt(n, 'expirationDate')" :key="k" class="order-warning">{{ message }}</span>
-          </label>
-          <label class="order-field">Fabricación (opcional)
-            <input data-testid="lot-manufacture" type="date" :value="lot.manufactureDate" :disabled="disabled" @input="updateLot(n, { manufactureDate: value($event) })" />
-            <span v-for="(message, k) in lotAt(n, 'manufactureDate')" :key="k" class="order-warning">{{ message }}</span>
-          </label>
-          <label class="order-field">Cantidad
-            <input data-testid="lot-quantity" type="text" inputmode="numeric" :value="lot.quantity" :disabled="disabled" @input="updateLot(n, { quantity: value($event) })" />
-            <span v-for="(message, k) in lotAt(n, 'quantity')" :key="k" class="order-warning">{{ message }}</span>
-          </label>
-          <UButton type="button" color="neutral" variant="ghost" icon="i-lucide-trash-2" :aria-label="`Quitar lote ${n + 1}`" :disabled="disabled" @click="removeLot(n)" />
-        </div>
-        <p v-for="(message, n) in at('lots')" :key="n" data-testid="line-lots-error" class="order-warning">{{ message }}</p>
-        <UButton type="button" color="neutral" variant="outline" icon="i-lucide-plus" data-testid="line-add-lot" :disabled="disabled" @click="addLot">Agregar lote</UButton>
-      </template>
-    </section>
+      <div role="cell" class="rc-cell rc-num"><span class="rc-fig hf-figure">{{ line.orderedQuantity ?? '—' }}</span></div>
+      <div role="cell" class="rc-cell rc-num"><span class="rc-fig hf-figure">{{ fromOrderLine ? line.receivedQuantity ?? 0 : '—' }}</span></div>
+      <div role="cell" class="rc-cell rc-center">
+        <ReceiptQuantityStepper :model-value="line.quantity" :name="name" :min="fromOrderLine ? 0 : 1" :max="max" :pending="line.pendingQuantity" :disabled="disabled" :invalid="quantityMessages.length > 0" :describedby="quantityMessages.length ? `${uid}-quantity` : undefined" @update:model-value="setQuantity" />
+        <span v-if="pendingText" data-testid="line-pending" class="rc-sub">{{ pendingText }}</span>
+        <span v-for="(message, n) in quantityMessages" :id="`${uid}-quantity`" :key="n" class="rc-notice is-danger">{{ message }}</span>
+      </div>
+      <div role="cell" class="rc-cell"><StatusBadge data-testid="line-result" :label="status.label" :tone="status.tone" aria-prefix="Resultado:" /></div>
+      <div role="cell" class="rc-cell rc-cost">
+        <b class="hf-figure">{{ costText }}</b>
+        <span data-testid="line-cost-change" class="rc-cost-change" :class="{ 'is-warning': change.tone === 'warning' }">
+          <UIcon v-if="change.icon" :name="change.icon" aria-hidden="true" /><span class="hf-figure">{{ change.text }}</span>
+        </span>
+      </div>
+      <div role="cell" class="rc-cell rc-center">
+        <button type="button" data-testid="line-toggle-detail" class="rc-expand" :aria-expanded="expanded" :aria-controls="`${uid}-detail`" :aria-label="toggleLabel" @click="emit('toggle')">
+          <UIcon name="i-lucide-chevron-down" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+    <div v-if="expanded" class="rc-detail-row" role="row">
+      <div role="cell" aria-colspan="7" class="rc-detail-cell">
+        <ReceiptLineDetail :model-value="line" :index="index" :context="context" :disabled="disabled" :messages="messages" :settings="settings" :cost-change="costChange" :policy="policy" @update:model-value="emit('update:modelValue', $event)" @quantity="setQuantity" @remove="emit('remove')" />
+      </div>
+    </div>
   </div>
 </template>
-
-<style scoped>
-.receipt-line { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--hf-border); border-radius: 12px; background: var(--hf-surface); }
-.receipt-line-head { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
-.receipt-line-head .order-line-product { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-.receipt-lots { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--hf-border); }
-.receipt-lots h3 { font-size: 14px; font-weight: 600; }
-.receipt-lot { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)) auto; gap: 8px; align-items: end; }
-</style>

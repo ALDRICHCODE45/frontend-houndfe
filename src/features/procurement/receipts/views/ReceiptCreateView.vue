@@ -4,14 +4,18 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { useLeaveGuard } from '@/core/shared/composables/useLeaveGuard'
 import { usePurchaseOrder } from '@/features/procurement/purchase-orders/composables/usePurchaseOrders'
-import { acceptsReceipts, statusLabels } from '@/features/procurement/purchase-orders/utils/order-presentation'
+import { acceptsReceipts, statusLabels, statusTones } from '@/features/procurement/purchase-orders/utils/order-presentation'
 import { useGoodsReceiptCommands } from '../composables/useGoodsReceiptCommands'
 import { useReceivingSettings } from '../composables/useGoodsReceipts'
 import type { CreateReceiptInput, GoodsReceipt } from '../interfaces/goods-receipt.types'
 import { receiptCommandMessage } from '../utils/receipt-errors'
 import { RECEIPT_FORM_ID } from '../utils/receipt-form'
+import DetailPageFrame from '@/core/shared/components/DetailPageFrame.vue'
+import StatusBadge from '@/core/shared/components/StatusBadge.vue'
+import ReceiptCreated from '../components/ReceiptCreated.vue'
 import ReceiptForm from '../components/ReceiptForm.vue'
 import '@/features/procurement/purchase-orders/styles/purchase-orders-visual.css'
+import '../styles/receipt-checklist.css'
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
@@ -35,7 +39,14 @@ const message = computed(() => receiptCommandMessage(commands.error.value, hasUn
 const created = shallowRef<GoodsReceipt | null>(null)
 const dirty = shallowRef(false)
 const formKey = shallowRef(0)
-const title = computed(() => orderId.value ? 'Recibir mercancía' : 'Compra directa')
+const title = computed(() => created.value ? `Recepción ${created.value.folio}` : orderId.value ? 'Recibir mercancía' : 'Compra directa')
+// Design 01 header meta: supplier and branch of the order, or «sin orden de compra».
+const meta = computed(() => {
+  if (!orderId.value) return 'Sin orden de compra'
+  const current = order.value
+  if (!current) return 'Orden de compra'
+  return [current.supplierDisplaySnapshot?.displayName || 'Proveedor de la orden', current.locationSnapshot?.tenantName].filter(Boolean).join(' · ')
+})
 const blocked = computed(() => {
   const c = context.value
   if (!c.ready || !c.canCreate) return 'No tienes permiso para recibir mercancía en esta sucursal.'
@@ -45,9 +56,6 @@ const blocked = computed(() => {
   return ''
 })
 const ready = computed(() => !blocked.value && (!orderId.value || Boolean(order.value)))
-const description = computed(() => order.value
-  ? `Orden de ${order.value.supplierDisplaySnapshot?.displayName || 'proveedor'}. Se precargaron los productos pendientes; ajusta lo que llegó realmente.`
-  : 'Registra mercancía que llegó sin orden de compra. Suma al inventario y actualiza el costo según la política.')
 
 async function submit(input: CreateReceiptInput) {
   const outcome = await commands.create(input)
@@ -70,39 +78,45 @@ useLeaveGuard(() => dirty.value || locked.value, { description: 'Tienes una rece
 </script>
 
 <template>
-  <div class="hf-theme hf-ui purchase-orders-page md:px-10">
-    <header class="hf-page-header"><h1 class="hf-page-title">{{ title }}</h1></header>
-    <!-- The success card wins: the refresh after a receipt that completes the order re-reads it as RECEIVED or CLOSED. -->
-    <template v-if="created">
-      <UCard data-testid="receipt-created" class="hf-table-surface">
-        <p role="status" class="order-notice">Recepción {{ created.folio }} registrada. La mercancía ya se sumó al inventario.</p>
-        <div class="order-actions">
-          <UButton v-if="context.canReadReceipts" type="button" data-testid="view-created-receipt" class="hf-primary-control" @click="viewReceipt">Ver recepción</UButton>
-          <UButton v-if="orderId" type="button" color="neutral" variant="outline" @click="back">Volver a las órdenes</UButton>
-          <UButton v-else type="button" color="neutral" variant="outline" data-testid="another-receipt" @click="another">Registrar otra compra</UButton>
+  <DetailPageFrame scroll-testid="receipt-scroll" class="hf-theme hf-ui purchase-orders-portal rc-page">
+    <template #header>
+      <header class="rc-header">
+        <div class="rc-header-text">
+          <div class="rc-header-meta">
+            <StatusBadge v-if="order" :label="statusLabels[order.status]" :tone="statusTones[order.status]" />
+            <span>{{ meta }}</span>
+          </div>
+          <div class="rc-header-title">
+            <h1>{{ title }}</h1>
+            <small v-if="order?.note && !created">{{ order.note }}</small>
+          </div>
         </div>
-      </UCard>
+        <UButton type="button" color="neutral" variant="ghost" icon="i-lucide-x" class="min-h-11 min-w-11" :aria-label="created ? 'Cerrar' : 'Cerrar sin registrar'" :disabled="locked" @click="back" />
+      </header>
     </template>
-    <p v-else-if="blocked" data-testid="receipt-blocked" role="status" class="order-warning">{{ blocked }}</p>
-    <template v-else>
-      <p v-if="orderId && orderQuery.isLoading.value" role="status">Consultando orden…</p>
-      <p v-else-if="orderId && orderQuery.error.value" role="alert" class="order-warning">No se pudo consultar la orden. <UButton type="button" color="neutral" variant="outline" @click="orderQuery.refresh">Reintentar</UButton></p>
-      <UCard v-if="ready" class="hf-table-surface w-full min-w-0">
-        <p class="order-hint receipt-description">{{ description }}</p>
-        <p v-if="!context.canReadSupplier && !orderId" role="status" class="order-warning">Para elegir el proveedor necesitas permiso para ver proveedores.</p>
-        <ReceiptForm :key="formKey" :order="order" :context="context" :settings="settings" :disabled="locked" @submit="submit" @dirty="dirty = $event" />
-        <div v-if="message" data-testid="receipt-create-error" role="alert" class="order-warning">{{ message }}</div>
-        <div class="order-actions receipt-footer">
-          <UButton type="button" color="neutral" variant="outline" :disabled="locked" @click="back">Cancelar</UButton>
-          <button v-if="hasUncertainResult" type="button" data-testid="retry-receipt" class="hf-primary-control" :disabled="isPending" @click="retry">Reintentar</button>
-          <button v-else type="submit" :form="RECEIPT_FORM_ID" data-testid="submit-receipt" class="hf-primary-control" :disabled="isPending"><UIcon name="i-lucide-package-check" aria-hidden="true" />{{ isPending ? 'Registrando…' : 'Registrar recepción' }}</button>
+    <div class="rc-content">
+      <!-- The success card wins: the refresh after a receipt that completes the order re-reads it as RECEIVED or CLOSED. -->
+      <div v-if="created" class="rc-state">
+        <ReceiptCreated :receipt="created" :can-view="context.canReadReceipts" :from-order="Boolean(orderId)" @view="viewReceipt" @back="back" @another="another" />
+      </div>
+      <div v-else-if="blocked" class="rc-state"><p data-testid="receipt-blocked" role="status" class="order-warning">{{ blocked }}</p></div>
+      <template v-else>
+        <div v-if="(orderId && (orderQuery.isLoading.value || orderQuery.error.value)) || (!context.canReadSupplier && !orderId)" class="rc-state">
+          <p v-if="orderId && orderQuery.isLoading.value" role="status">Consultando orden…</p>
+          <p v-else-if="orderId && orderQuery.error.value" role="alert" class="order-warning">No se pudo consultar la orden. <UButton type="button" color="neutral" variant="outline" @click="orderQuery.refresh">Reintentar</UButton></p>
+          <p v-if="!context.canReadSupplier && !orderId" role="status" class="order-warning">Para elegir el proveedor necesitas permiso para ver proveedores.</p>
         </div>
-      </UCard>
-    </template>
-  </div>
+        <ReceiptForm v-if="ready" :key="formKey" :order="order" :context="context" :settings="settings" :disabled="locked" @submit="submit" @dirty="dirty = $event">
+          <template #actions="{ mobile }">
+            <div class="rc-actions">
+              <div v-if="message" data-testid="receipt-create-error" role="alert" class="order-warning rc-actions-error">{{ message }}</div>
+              <UButton type="button" color="neutral" variant="outline" :disabled="locked" @click="back">Cancelar</UButton>
+              <button v-if="hasUncertainResult" type="button" data-testid="retry-receipt" class="hf-primary-control" :disabled="isPending" @click="retry">Reintentar</button>
+              <button v-else type="submit" :form="RECEIPT_FORM_ID" data-testid="submit-receipt" class="hf-primary-control" :disabled="isPending"><UIcon name="i-lucide-package-check" aria-hidden="true" />{{ isPending ? 'Registrando…' : mobile ? 'Registrar' : 'Registrar recepción' }}</button>
+            </div>
+          </template>
+        </ReceiptForm>
+      </template>
+    </div>
+  </DetailPageFrame>
 </template>
-
-<style scoped>
-.receipt-description { margin-bottom: 16px; }
-.receipt-footer { justify-content: flex-end; margin-top: 16px; }
-</style>
