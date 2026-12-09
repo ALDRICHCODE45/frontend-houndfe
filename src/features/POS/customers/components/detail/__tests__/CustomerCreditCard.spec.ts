@@ -94,8 +94,8 @@ describe('CustomerCreditCard — texts', () => {
   it('«Sin límite de crédito» and «Sin crédito»', async () => {
     mountCard({ customer: customer({ limitCents: null, availableCents: null }), canEdit: false })
     await flushPromises()
-    expect(text()).toContain('Sin límite de crédito')
-    expect(text()).not.toContain('(de la sucursal)')
+    // Live audit L1: a missing limit that comes from the branch says so.
+    expect(text()).toContain('Sin límite de crédito (de la sucursal)')
     wrapper!.vm.$root?.$?.appContext.app.unmount()
     document.body.innerHTML = ''
     mountCard({ customer: customer({ enabled: false, availableCents: 0 }), canEdit: false })
@@ -189,5 +189,64 @@ describe('CustomerCreditCard — editing (update:CustomerCredit)', () => {
       'No tienes permiso para cambiar el crédito de los clientes. No se guardó ningún cambio.',
     )
     expect(q('[data-testid="customer-credit-form"]')).not.toBeNull()
+  })
+})
+
+// Handoff 72 §4 (refreshed): the own values come at the root with the block, so nothing is inferred
+// from `source`. A response without them offers no editing (it cannot tell «propio» from «sucursal»).
+describe('CustomerCreditCard — own values', () => {
+  it('starts from the stored values: own days 30 with a branch limit', async () => {
+    mountCard({
+      customer: customer({ source: 'BRANCH', days: 30 }, { creditSettings: { creditEnabled: null, creditLimitCents: null, creditDays: 30, creditNote: null } }),
+      canEdit: true,
+    })
+    await flushPromises()
+    await click('[data-testid="customer-credit-edit"]')
+    expect(segment('customer-credit-limit-mode', 'De la sucursal').getAttribute('aria-checked')).toBe('true')
+    expect(segment('customer-credit-days-mode', 'Propio').getAttribute('aria-checked')).toBe('true')
+    expect((q('[data-testid="customer-credit-days"]') as HTMLInputElement).value).toBe('30')
+  })
+
+  it('without the own values there is no «Editar crédito» (never inferred from source)', async () => {
+    mountCard({ customer: customer({ source: 'CUSTOMER' }, { creditSettings: undefined }), canEdit: true })
+    await flushPromises()
+    expect(text()).toContain('Crédito disponible')
+    expect(q('[data-testid="customer-credit-edit"]')).toBeNull()
+  })
+})
+
+// Live audit M9, L1, L2, L10, M11.
+describe('CustomerCreditCard — live audit', () => {
+  it('the switch uses «Activado/Desactivado» and its description explains the change', async () => {
+    mountCard({ customer: customer(), canEdit: true })
+    await flushPromises()
+    await click('[data-testid="customer-credit-edit"]')
+    const row = q('[data-testid="customer-credit-enabled"]')!
+    expect(row.textContent).toContain('Activado')
+    expect(row.textContent).not.toMatch(/\bSí\b/)
+    expect(row.textContent).toContain('Si lo apagas, solo puede llevarse ventas pagadas completas.')
+  })
+
+  it('says «(de la sucursal)» after «Sin límite de crédito» and after the term when both follow the branch', async () => {
+    mountCard({ customer: customer({ limitCents: null, availableCents: null }), canEdit: false })
+    await flushPromises()
+    expect(text()).toContain('Sin límite de crédito (de la sucursal)')
+    expect(text()).toContain('Plazo: 15 días (de la sucursal)')
+  })
+
+  it('warns when the debt is over the limit: «Pasó su límite por $89.00»', async () => {
+    mountCard({ customer: customer({ limitCents: 10000, openDebtCents: 18900, availableCents: 0 }), canEdit: false })
+    await flushPromises()
+    expect(q('[data-testid="customer-credit-over-limit"]')?.textContent).toContain('Pasó su límite por $89.00')
+  })
+
+  it('the edit footer is two equal 44px columns on phones, and the choices wrap and mark selection', async () => {
+    mountCard({ customer: customer(), canEdit: true })
+    await flushPromises()
+    await click('[data-testid="customer-credit-edit"]')
+    const footer = q('[data-testid="customer-credit-actions"]')!
+    expect(footer.className).toContain('grid-cols-2')
+    expect(q('[data-testid="customer-credit-save"]')!.className).toContain('min-h-11')
+    expect(q('[data-testid="customer-credit-limit-mode"]')!.className).toContain('customer-credit-choices')
   })
 })

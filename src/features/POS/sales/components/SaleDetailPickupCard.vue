@@ -32,6 +32,8 @@ import OrderHandoverDialog from '@/features/shipping/orders/components/OrderHand
 const props = defineProps<{ sale: SaleDetail; canHandover: boolean; portalClass?: string }>()
 
 const open = shallowRef(false)
+// Live audit M4: a shortage blocks the handover (409 SALE_STOCK_SHORTAGE), so it is not the primary.
+const shortage = computed(() => props.sale.hasStockShortage === true)
 const title = computed(() => {
   const who = props.sale.customer?.name
   return `Venta ${props.sale.folio}${who ? ` · ${who}` : ''}`
@@ -41,8 +43,18 @@ const title = computed(() => {
 <template>
   <HfSectionCard title="Recoger en tienda" data-testid="sale-pickup-card">
     <p class="text-sm text-(--hf-ink)">Pedido del chatbot para recoger en la sucursal.</p>
-    <div v-if="canHandover" class="mt-3">
-      <UButton size="sm" color="primary" icon="i-lucide-package-check" data-testid="sale-pickup-handover" @click="open = true">
+    <div v-if="canHandover" class="mt-3 space-y-2">
+      <p v-if="shortage" class="text-[13px] font-semibold text-(--hf-warning)" data-testid="sale-pickup-shortage">
+        Falta stock: vuelve a apartarlo antes de entregar.
+      </p>
+      <UButton
+        :color="shortage ? 'neutral' : 'primary'"
+        :variant="shortage ? 'outline' : 'solid'"
+        icon="i-lucide-package-check"
+        class="min-h-11"
+        data-testid="sale-pickup-handover"
+        @click="open = true"
+      >
         Entregar pedido
       </UButton>
     </div>

@@ -130,6 +130,16 @@ const canRegisterPayment = computed(
     && sale.value?.paymentStatus !== SALE_PAYMENT_STATUS.PAID
     && sale.value?.status === SALE_STATUS.CONFIRMED,
 )
+// One primary per surface: while a shortage blocks the sale and «Volver a apartar» is offered (same
+// rule as SaleDetailStockCard), that action leads and «Registrar pago» drops to secondary.
+const reReserveLeads = computed(
+  () => sale.value?.hasStockShortage === true && canUpdateSale.value && sale.value?.status === SALE_STATUS.CONFIRMED,
+)
+const registerPaymentButton = computed(() =>
+  reReserveLeads.value
+    ? { color: 'neutral' as const, variant: 'outline' as const, class: 'sales-detail-primary-action' }
+    : { class: 'hf-primary-control sales-detail-primary-action' },
+)
 
 // BE handoff 24 §1–§2: the live pay-in-store hold and its «Cambiar plazo» (`update:Sale`). Any
 // payment or a cancellation ends it, and the refetched sale hides it.
@@ -491,6 +501,15 @@ watch(
                     aria-prefix="Pago:"
                     data-testid="badge"
                   />
+                  <!-- Live audit M3 (handoff 70 §8.3): «Falta stock» in the header too. -->
+                  <StatusBadge
+                    v-if="sale.hasStockShortage && !isCanceled"
+                    label="Falta stock"
+                    tone="warning"
+                    icon="i-lucide-package-x"
+                    aria-prefix="Inventario:"
+                    data-testid="badge-stock-shortage"
+                  />
                 </div>
                 <p class="sale-detail-meta" data-testid="header-date">
                   {{ formatSaleDate(sale.confirmedAt) }}
@@ -510,7 +529,7 @@ watch(
                 icon="i-lucide-credit-card"
                 size="sm"
                 data-testid="register-payment-header"
-                class="hf-primary-control sales-detail-primary-action"
+                v-bind="registerPaymentButton"
                 :disabled="isSubmitting"
                 @click="debtModalOpen = true"
               >
@@ -612,7 +631,7 @@ watch(
       v-else-if="!sale"
       data-testid="sale-detail-skeleton"
       aria-busy="true"
-      class="mx-auto w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6 sm:pt-16"
+      class="mx-auto w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6"
     >
       <div class="grid gap-6 lg:grid-cols-[1fr_360px]">
         <div class="contents lg:block lg:space-y-6">
@@ -645,7 +664,7 @@ watch(
     </div>
 
     <!-- Flat two-column body — replaces the previous UTabs workbench. -->
-    <div v-else class="mx-auto w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6 sm:pt-16">
+    <div v-else class="mx-auto w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6">
       <div
         class="grid gap-6 lg:grid-cols-[1fr_360px]"
         data-testid="sale-detail-layout-body"
@@ -783,6 +802,7 @@ watch(
               :paid-cents="sale.paidCents"
               :debt-cents="sale.debtCents"
               :change-due-cents="sale.changeDueCents"
+              :due-date="sale.dueDate"
             />
           </div>
           <div :class="sectionOrder.payments" class="lg:order-none" data-testid="sale-detail-section-payments">
@@ -857,7 +877,7 @@ watch(
           block
           icon="i-lucide-credit-card"
           data-testid="register-payment-mobile"
-          class="hf-primary-control sales-detail-primary-action"
+          v-bind="registerPaymentButton"
           :disabled="isSubmitting"
           @click="debtModalOpen = true"
         >

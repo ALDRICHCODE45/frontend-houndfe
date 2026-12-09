@@ -30,22 +30,18 @@ export const CREDIT_LIMIT_REQUIRED = 'Escribe el límite del cliente, o elige «
 export const CREDIT_DAYS_INVALID = 'Escribe un número entero de días de 1 a 365.'
 
 /**
- * Without the own values (an older response) the limit's origin comes from `source` and the days are
- * shown as the branch's; since only changed keys are sent, an untouched field never overwrites them.
+ * The form starts from the customer's stored values (handoff 72 §4: `creditEnabled`,
+ * `creditLimitCents`, `creditDays`, `creditNote` at the root, `null` = follows the branch); the
+ * effective block only fills what a «De la sucursal» field shows. Nothing is inferred from `source`.
  */
-export function initialCreditForm(
-  credit: CustomerCreditBlock,
-  own: CustomerCreditSettings | undefined,
-): CustomerCreditFormState {
-  const ownLimit = own ? own.creditLimitCents : credit.source === 'CUSTOMER' ? credit.limitCents : null
-  const ownDays = own ? own.creditDays : null
+export function initialCreditForm(credit: CustomerCreditBlock, own: CustomerCreditSettings): CustomerCreditFormState {
   return {
-    enabled: own?.creditEnabled ?? credit.enabled,
-    limitMode: ownLimit !== null ? 'own' : 'branch',
-    limitCents: ownLimit,
-    daysMode: ownDays !== null ? 'own' : 'branch',
-    daysText: String(ownDays ?? credit.days),
-    note: own?.creditNote ?? credit.note ?? '',
+    enabled: own.creditEnabled ?? credit.enabled,
+    limitMode: own.creditLimitCents !== null ? 'own' : 'branch',
+    limitCents: own.creditLimitCents,
+    daysMode: own.creditDays !== null ? 'own' : 'branch',
+    daysText: String(own.creditDays ?? credit.days),
+    note: own.creditNote ?? '',
   }
 }
 

@@ -73,9 +73,16 @@ function reasonSentence(refusal: CreditRefusal): string {
   return `El cliente supera su límite de crédito (${overLimitPart(refusal)}).`
 }
 
-/** The manager dialog summary (handoff 72 §5.2 suggested modal copy). */
+/**
+ * The manager dialog summary (handoff 72 §5.2). Live audit L3: one sentence of figures; the dialog's
+ * title and button already say it is authorized with a manager PIN.
+ */
 export function creditApprovalSummary(refusal: CreditRefusal): string {
-  return `${reasonSentence(refusal).slice(0, -1)}. Autorizar con PIN de gerente`
+  const overLimit = refusal.reasons.includes('OVER_LIMIT')
+  const overdue = refusal.reasons.includes('OVERDUE')
+  if (overLimit && !overdue) return `El cliente supera su límite de crédito: ${overLimitPart(refusal)}.`
+  if (overdue && !overLimit) return `El cliente tiene deuda vencida: ${formatCentsMXN(refusal.overdueDebtCents)}.`
+  return reasonSentence(refusal)
 }
 
 /** A refusal without PIN (handoff 72 §5.3): say why and what the cashier can do. */

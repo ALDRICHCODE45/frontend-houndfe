@@ -27,6 +27,7 @@ import { lineTotalsWithDiscount, priceFallbackNote, readLineDiscount } from './d
 import { canRemovePromotion, NO_PROMOTION_REMOVAL, type PromotionRemovalGate } from './discounts/promotionRemoval'
 import type { Pet } from '@/features/POS/customers/pets/pet.types'
 import { SALE_LINE_ZERO_PRICE_KEY } from './zeroPrice/saleLineZeroPrice'
+import { SALE_LINE_STOCK_NOTICE_KEY } from './saleLineStockNotice'
 import { zeroPriceLineState } from '../utils/zeroPrice.utils'
 
 // ── Props ─────────────────────────────────────────────────────────────────────
@@ -153,6 +154,9 @@ function handleDetailKeydown(event: KeyboardEvent) {
 // only inside the POS that holds the approval) and «Cambiar precio»; an approved line or a gift says
 // who approved (S3/S4). The context comes from SalesView; without it the draft alone decides.
 const zeroPrice = inject(SALE_LINE_ZERO_PRICE_KEY, null)
+// Live audit M5 (handoff 70 §8.1): the add-time stock warning stays on the line.
+const stockNoticeOf = inject(SALE_LINE_STOCK_NOTICE_KEY, null)
+const stockNotice = computed(() => (stockNoticeOf ? stockNoticeOf(props.saleId, props.item.id) : null))
 const zeroState = computed(() =>
   zeroPrice ? zeroPrice.lineState(props.saleId, props.item) : zeroPriceLineState(props.item),
 )
@@ -514,6 +518,16 @@ function handleQtyCommit() {
         <!-- T4c (handoff 43 §4): the list had no price; the line uses the default one. -->
         <span v-if="fallbackNote" data-testid="sale-item-price-fallback" class="sales-pos-line-note">
           <UIcon name="i-lucide-info" class="sales-pos-line-note-icon" aria-hidden="true" />{{ fallbackNote }}
+        </span>
+
+        <!-- Live audit M5: what the add-time stock warning said, kept on the line. -->
+        <span
+          v-if="stockNotice"
+          data-testid="sale-item-stock-notice"
+          role="status"
+          class="sales-pos-line-note font-semibold text-(--hf-warning)"
+        >
+          <UIcon name="i-lucide-package-x" class="sales-pos-line-note-icon" aria-hidden="true" />{{ stockNotice }}
         </span>
 
         <!-- zero-price-lines S3/S6: a line without price and its two ways out. -->

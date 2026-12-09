@@ -49,7 +49,9 @@ import {
   isApprovalFlowError,
   readApprovalError,
   readApprovalRequired,
+  readApprovalTarget,
   scrubApprovalRequest,
+  type ApprovalTarget,
 } from '../components/approval/managerApproval'
 import { SALE_LINE_ZERO_PRICE_KEY } from '../components/zeroPrice/saleLineZeroPrice'
 import {
@@ -61,8 +63,12 @@ import {
 } from '../utils/saleStock.utils'
 import { invalidateStockReadings } from '@/features/POS/inventory/utils/stockRefresh'
 import { useUnpricedLineApprovals } from '../composables/useUnpricedLineApprovals'
+import { useLineStockNotices } from '../composables/useLineStockNotices'
+import { SALE_LINE_STOCK_NOTICE_KEY } from '../components/saleLineStockNotice'
 import { useChargeApprovalChain, withoutChargeApprovals } from '../composables/useChargeApprovalChain'
 import { useDraftCustomerCredit } from '../composables/useDraftCustomerCredit'
+import { usePosStockRules } from '../composables/useReservedStockPolicy'
+import { RESERVED_STOCK_POLICY_KEY } from '../components/reservedStockPolicy'
 import {
   CONCURRENT_UPDATE_CONFLICT_MESSAGE,
   creditRefusalMessage,
@@ -219,6 +225,11 @@ const {
 // customer-credit T1 (handoff 72 §4, §6): the picked customer's credit block and where the default
 // due date comes from, for the cart and the payment sheet.
 const draftCustomerCredit = useDraftCustomerCredit(() => activeDraft.value?.customer?.id ?? null)
+
+// Live audit H1 (handoff 70 §2, §8.1): the catalog cards may add units held by deferred sales when the
+// branch allows them with a manager PIN (the charge asks for it).
+const posStockRules = usePosStockRules()
+provide(RESERVED_STOCK_POLICY_KEY, posStockRules.policy)
 
 // T4a (audit #2): stable tab names — the customer, otherwise «Venta N» given once.
 const tabLabels = useSaleTabLabels(drafts, tenantId)
@@ -626,8 +637,13 @@ function parseStockError(message: string): string {
 
 // Restock backorders: the add-item / PATCH response may flag the touched line. Advisory only (the line is
 // saved), so a warning toast, never an error and never «sin stock». Not stored anywhere.
-function notifyStockWarnings(sale: Sale | undefined): void {
+// Live audit M5: the warning also stays on its cart line (the toast alone covered «Cobrar»).
+const lineStockNotices = useLineStockNotices(drafts)
+provide(SALE_LINE_STOCK_NOTICE_KEY, lineStockNotices.noticeOf)
+
+function notifyStockWarnings(sale: Sale | undefined, touchedItemId?: string): void {
   if (!sale) return
+  lineStockNotices.record(sale, touchedItemId)
   // Handoff 70 §8.1: also the deferred-sale notice (same union, by `code`).
   for (const notice of stockWarningNoticesOf(sale)) {
     toast.add({ title: notice.title, description: notice.description, color: 'warning' })
@@ -717,7 +733,7 @@ async function handleAddPresentation(productId: string, variantId: string | null
 
 async function handleUpdateQty(itemId: string, quantity: number | LineQuantityBody) {
   try {
-    notifyStockWarnings(await updateQty(itemId, quantity))
+    notifyStockWarnings(await updateQty(itemId, quantity), itemId)
   } catch (error) {
     // T4h2 (handoff 44 §4.1): the line has a manual price or discount over the threshold at the
     // new quantity. The manager step re-sends the same body once; the stepper keeps the server value.
@@ -763,7 +779,8 @@ async function handleUpdateQty(itemId: string, quantity: number | LineQuantityBo
  */
 async function submitLineQuantity(itemId: string, body: LineQuantityBody): Promise<void> {
   try {
-    notifyStockWarnings(await updateQty(itemId, body))
+    // Live audit M5: the touched line's notice clears when it comes back without a warning.
+    notifyStockWarnings(await updateQty(itemId, body), itemId)
   } catch (error) {
     const details = readApprovalRequired(error)
     if (details) {
@@ -1133,11 +1150,11 @@ provide(SALE_LINE_ZERO_PRICE_KEY, {
 
 // D9 (backend handoff 52 §2): a $0.00 total is charged only with a manager approval
 // (`reason` + `approval`). The dialog re-sends the same charge body with them, under a new key.
-const zeroTotalApproval = shallowRef<{ saleId: string; body: ChargeSalePayload } | null>(null)
+const zeroTotalApproval = shallowRef<{ saleId: string; body: ChargeSalePayload; error?: string } | null>(null)
 const zeroTotalApprovalOpen = ref(false)
 
-function openZeroTotalApproval(saleId: string, payload: ChargeSalePayload) {
-  zeroTotalApproval.value = { saleId, body: withoutChargeApprovals(payload) as ChargeSalePayload }
+function openZeroTotalApproval(saleId: string, payload: ChargeSalePayload, error?: string) {
+  zeroTotalApproval.value = { saleId, body: withoutChargeApprovals(payload) as ChargeSalePayload, error }
   zeroTotalApprovalOpen.value = true
 }
 
@@ -1157,6 +1174,7 @@ const reservedStockApproval = shallowRef<{
   saleId: string
   body: ChargeSalePayload
   figures: ReservedForDeferredSale
+  error?: string
 } | null>(null)
 const reservedStockApprovalOpen = ref(false)
 
@@ -1177,15 +1195,21 @@ function reservedStockBlocked(figures: ReservedForDeferredSale, title = 'Stock a
   })
 }
 
-function handleReservedStockConflict(saleId: string, payload: ChargeSalePayload, figures: ReservedForDeferredSale) {
+function handleReservedStockConflict(
+  saleId: string,
+  payload: ChargeSalePayload,
+  figures: ReservedForDeferredSale,
+  error?: string,
+) {
   freshKeySignal.value += 1
   if (!figures.pinOverrideAllowed) {
-    chargeApprovals.drop(saleId)
+    forgetCharge(saleId)
     reservedStockBlocked(figures)
     return
   }
+  stepOf(saleId).reservedStock = figures
   // The dialog gets the sheet's own body: never a PIN (every approval is added again at send time).
-  reservedStockApproval.value = { saleId, body: withoutChargeApprovals(payload) as ChargeSalePayload, figures }
+  reservedStockApproval.value = { saleId, body: withoutChargeApprovals(payload) as ChargeSalePayload, figures, error }
   reservedStockApprovalOpen.value = true
 }
 
@@ -1193,7 +1217,12 @@ function handleReservedStockConflict(saleId: string, payload: ChargeSalePayload,
 // CREDIT_LIMIT_EXCEEDED / CREDIT_OVERDUE. Without `pinOverrideAllowed` the sheet explains it and stays
 // open (charge more, or in full); with it a manager may approve and the dialog re-sends the SAME
 // charge body plus `creditApproval` under a new key. Same PIN hygiene as reserved stock.
-const creditApprovalRequest = shallowRef<{ saleId: string; body: ChargeSalePayload; figures: CreditRefusal } | null>(null)
+const creditApprovalRequest = shallowRef<{
+  saleId: string
+  body: ChargeSalePayload
+  figures: CreditRefusal
+  error?: string
+} | null>(null)
 const creditApprovalOpen = ref(false)
 
 function onCreditApprovalOpen(open: boolean) {
@@ -1203,16 +1232,17 @@ function onCreditApprovalOpen(open: boolean) {
   if (!open && saleId) forgetChargeApprovalsUnlessPending(saleId)
 }
 
-function handleCreditRefusal(saleId: string, payload: ChargeSalePayload, refusal: CreditRefusal) {
+function handleCreditRefusal(saleId: string, payload: ChargeSalePayload, refusal: CreditRefusal, error?: string) {
   // Handoff 52 §2: after a 422 the next attempt carries a NEW Idempotency-Key.
   freshKeySignal.value += 1
   if (!refusal.pinOverrideAllowed) {
-    chargeApprovals.drop(saleId)
+    forgetCharge(saleId)
     paymentModalOpen.value = true
     inlineAmountError.value = creditRefusalMessage(refusal)
     return
   }
-  creditApprovalRequest.value = { saleId, body: withoutChargeApprovals(payload) as ChargeSalePayload, figures: refusal }
+  stepOf(saleId).credit = refusal
+  creditApprovalRequest.value = { saleId, body: withoutChargeApprovals(payload) as ChargeSalePayload, figures: refusal, error }
   creditApprovalOpen.value = true
 }
 
@@ -1220,6 +1250,41 @@ function handleCreditRefusal(saleId: string, payload: ChargeSalePayload, refusal
 // reserved stock and the credit approvals. The ones already granted are kept (non-reactive, see the
 // composable) while the next is asked, and are forgotten once the charge ends or the cashier cancels.
 const chargeApprovals = useChargeApprovalChain()
+
+/**
+ * What a charge step needs to be asked again (handoff 72 §14): the 409/422 figures and who approved
+ * each step. No secret here (the PINs live only in the chain).
+ */
+interface ChargeStepInfo {
+  reservedStock?: ReservedForDeferredSale
+  credit?: CreditRefusal
+  approvers: Partial<Record<ChargeApprovalKind, string>>
+}
+const chargeSteps = new Map<string, ChargeStepInfo>()
+
+function stepOf(saleId: string): ChargeStepInfo {
+  let info = chargeSteps.get(saleId)
+  if (!info) {
+    info = { approvers: {} }
+    chargeSteps.set(saleId, info)
+  }
+  return info
+}
+
+/** Forget everything kept for a charge of this sale: the held approvals and their step info. */
+function forgetCharge(saleId: string) {
+  chargeApprovals.drop(saleId)
+  chargeSteps.delete(saleId)
+}
+
+// Verify L2 (MEDIUM): a tab switch (or a drafts refetch that moves the active tab) ends the charge
+// in progress: its approval steps close and every approval kept for it is forgotten.
+watch(activeTabId, (_current, previous) => {
+  closeChargeApproval('zeroTotal')
+  closeChargeApproval('reservedStock')
+  closeChargeApproval('credit')
+  if (previous) forgetCharge(previous)
+})
 
 function chargeApprovalPending(saleId: string): boolean {
   return [zeroTotalApproval.value, reservedStockApproval.value, creditApprovalRequest.value].some(
@@ -1229,15 +1294,57 @@ function chargeApprovalPending(saleId: string): boolean {
 
 /** A dialog closed: unless another approval step of the same charge just opened, forget the chain. */
 function forgetChargeApprovalsUnlessPending(saleId: string) {
-  if (!chargeApprovalPending(saleId)) chargeApprovals.drop(saleId)
+  if (!chargeApprovalPending(saleId)) forgetCharge(saleId)
 }
 
 type ChargeApprovalKind = 'zeroTotal' | 'reservedStock' | 'credit'
 
-function closeChargeApproval(kind: ChargeApprovalKind) {
+/** Close a step. `keepChain`: the kept approvals stay for the next charge (handoff 72 §14, LINE). */
+function closeChargeApproval(kind: ChargeApprovalKind, keepChain = false) {
+  if (keepChain) {
+    if (kind === 'zeroTotal') { zeroTotalApprovalOpen.value = false; zeroTotalApproval.value = null }
+    else if (kind === 'reservedStock') { reservedStockApprovalOpen.value = false; reservedStockApproval.value = null }
+    else { creditApprovalOpen.value = false; creditApprovalRequest.value = null }
+    return
+  }
   if (kind === 'zeroTotal') onZeroTotalApprovalOpen(false)
   else if (kind === 'reservedStock') onReservedStockApprovalOpen(false)
   else onCreditApprovalOpen(false)
+}
+
+const KIND_OF_TARGET: Record<Exclude<ApprovalTarget, 'LINE'>, ChargeApprovalKind> = {
+  ZERO_TOTAL: 'zeroTotal',
+  RESERVED_STOCK: 'reservedStock',
+  CREDIT_LIMIT: 'credit',
+}
+const FIELD_OF_KIND = { zeroTotal: 'approval', reservedStock: 'reservedStockApproval', credit: 'creditApproval' } as const
+const PURPOSE_OF_KIND = { zeroTotal: 'PRICE_OVERRIDE', reservedStock: 'RESERVED_STOCK', credit: 'CREDIT_LIMIT' } as const
+
+/**
+ * Handoff 72 §14: a PIN failure of an approval KEPT for the charge (not the one just typed). Only that
+ * approval is dropped, the others stay, and its step opens again with the specific message. Returns
+ * false when the step cannot be asked again (its figures are unknown).
+ */
+function reopenFailedStep(saleId: string, failing: ChargeApprovalKind, base: ChargeSalePayload, error: unknown): boolean {
+  const parsed = readApprovalError(error)
+  const info = stepOf(saleId)
+  chargeApprovals.forget(saleId, FIELD_OF_KIND[failing])
+  const message = parsed
+    ? approvalErrorMessage(parsed, { approverName: info.approvers[failing], purpose: PURPOSE_OF_KIND[failing] })
+    : undefined
+  if (failing === 'zeroTotal') {
+    openZeroTotalApproval(saleId, base, message)
+    return true
+  }
+  if (failing === 'reservedStock' && info.reservedStock) {
+    handleReservedStockConflict(saleId, base, { ...info.reservedStock, pinOverrideAllowed: true }, message)
+    return true
+  }
+  if (failing === 'credit' && info.credit) {
+    handleCreditRefusal(saleId, base, { ...info.credit, pinOverrideAllowed: true }, message)
+    return true
+  }
+  return false
 }
 
 function pendingChargeApproval(kind: ChargeApprovalKind): { saleId: string } | null {
@@ -1256,7 +1363,7 @@ function dialogApprovalOf(kind: ChargeApprovalKind, sent: ChargeSalePayload): Ma
 /** Drop every held approval of the charge: line approvals (handoff 67) and the chain. */
 function dropAllChargeApprovals(saleId: string) {
   unpricedLineApprovals.withdrawAll(saleId)
-  chargeApprovals.drop(saleId)
+  forgetCharge(saleId)
 }
 
 /**
@@ -1266,10 +1373,15 @@ function dropAllChargeApprovals(saleId: string) {
  * shows a held PIN is involved; a refusal that needs ANOTHER approval keeps the granted ones and opens
  * the next step; any other outcome is handled by the charge error path.
  */
-async function sendChargeApproval(kind: ChargeApprovalKind, body: object): Promise<unknown> {
+async function sendChargeApproval(
+  kind: ChargeApprovalKind,
+  body: object,
+  context?: { approverName: string },
+): Promise<unknown> {
   const pending = pendingChargeApproval(kind)
   if (!pending) throw new Error('No pending charge approval')
   const saleId = pending.saleId
+  if (context?.approverName) stepOf(saleId).approvers[kind] = context.approverName
   const chargingOrder = posOrder.active && posOrder.saleId === saleId
   // Handoff 67 S5: line PINs are added here, never to the dialog's props.
   const sent = chargeApprovals.attach(
@@ -1279,7 +1391,7 @@ async function sendChargeApproval(kind: ChargeApprovalKind, body: object): Promi
   let failure: unknown
   try {
     const response = await chargeDraft(saleId, sent, newIdempotencyKey())
-    chargeApprovals.drop(saleId)
+    forgetCharge(saleId)
     await applyChargeSuccess(saleId, response, chargingOrder)
     if (sent.reservedStockApproval) {
       // Another deferred sale lost units: its «Falta stock» and every stock reading changed.
@@ -1290,6 +1402,30 @@ async function sendChargeApproval(kind: ChargeApprovalKind, body: object): Promi
     return response
   } catch (error) {
     failure = error
+    const base = withoutChargeApprovals(sent) as ChargeSalePayload
+    // Handoff 72 §14: the server names the failing approval; attribute the error to exactly it.
+    const target = readApprovalTarget(error)
+    if (target?.target === 'LINE') {
+      // Lines are checked first, so the approvals of this charge stay for the next attempt; only the
+      // reported lines are dropped (the cashier asks for them again in the cart).
+      chargeApprovals.keep(saleId, sent)
+      closeChargeApproval(kind, true)
+      await handleChargeError(saleId, error, sent)
+      return null
+    }
+    if (target && KIND_OF_TARGET[target.target] !== kind) {
+      chargeApprovals.keep(saleId, sent)
+      const reopened = reopenFailedStep(saleId, KIND_OF_TARGET[target.target], base, error)
+      if (!reopened) {
+        dropAllChargeApprovals(saleId)
+        toast.add({ title: 'Autorización no válida', description: APPROVAL_ASK_AGAIN, color: 'warning' })
+      }
+      freshKeySignal.value += 1
+      closeChargeApproval(kind)
+      return null
+    }
+    // The dialog's own approval failed: it explains it and keeps every other approval.
+    if (target) throw error
     if (isApprovalFlowError(error)) {
       const verdict = lineApprovalVerdict(sent, error, dialogApprovalOf(kind, sent))
       // Same approver + PIN everywhere: every held PIN is known wrong. They are dropped (never
@@ -1315,17 +1451,24 @@ async function sendChargeApproval(kind: ChargeApprovalKind, body: object): Promi
     }
     // Another approval is needed for the same charge: keep what was granted (before the PINs are
     // blanked below) and ask the next one. Never «ajusta las cantidades» when a PIN can solve it.
+    // Doc 72 §13 / verify L2 LOW-2: the $0.00 step can appear after another step's re-send.
+    if (kind !== 'zeroTotal' && readChargeCode(error) === 'ZERO_TOTAL_APPROVAL_REQUIRED') {
+      chargeApprovals.keep(saleId, sent)
+      freshKeySignal.value += 1
+      openZeroTotalApproval(saleId, base)
+      closeChargeApproval(kind)
+      return null
+    }
     const reserved = readReservedForDeferredSale(error)
     const credit = readCreditChargeError(error)
     if (reserved && sent.reservedStockApproval) {
       // Already authorized, yet the deferred sales no longer cover it (§8.2): nothing changed.
-      chargeApprovals.drop(saleId)
+      forgetCharge(saleId)
       closeChargeApproval(kind)
       freshKeySignal.value += 1
       reservedStockBlocked(reserved, 'Ya no alcanza el stock apartado')
       return null
     }
-    const base = withoutChargeApprovals(sent) as ChargeSalePayload
     if (reserved || credit) {
       // An already authorized credit refused again cannot be fixed with another PIN.
       const refusal = credit && sent.creditApproval ? { ...credit, pinOverrideAllowed: false } : credit
@@ -1337,7 +1480,7 @@ async function sendChargeApproval(kind: ChargeApprovalKind, body: object): Promi
       closeChargeApproval(kind)
       return null
     }
-    chargeApprovals.drop(saleId)
+    forgetCharge(saleId)
     closeChargeApproval(kind)
     await handleChargeError(saleId, error, sent)
     return null
@@ -1349,12 +1492,17 @@ async function sendChargeApproval(kind: ChargeApprovalKind, body: object): Promi
   }
 }
 
-const sendZeroTotalApproval = (body: object) => sendChargeApproval('zeroTotal', body)
-const sendReservedStockApproval = (body: object) => sendChargeApproval('reservedStock', body)
-const sendCreditApproval = (body: object) => sendChargeApproval('credit', body)
+const APPROVAL_ASK_AGAIN = 'Una de las autorizaciones ya no es válida. Vuelve a cobrar para pedirla de nuevo.'
+
+type DialogContext = { approverName: string }
+const sendZeroTotalApproval = (body: object, context?: DialogContext) => sendChargeApproval('zeroTotal', body, context)
+const sendReservedStockApproval = (body: object, context?: DialogContext) =>
+  sendChargeApproval('reservedStock', body, context)
+const sendCreditApproval = (body: object, context?: DialogContext) => sendChargeApproval('credit', body, context)
 
 /**
- * Handoff 67 / 70 / 72 approval errors name no owner (no approverUserId / itemId). In a charge whose
+ * Fallback for a charge PIN failure WITHOUT `approvalTarget` (a backend before handoff 72 §14; with
+ * it the error is attributed to exactly one approval, see sendChargeApproval). In a charge whose
  * re-send carries more than one credential (held line approvals, approvals kept for the same charge):
  * - `shared`: every credential uses the dialog's approver + PIN, so the one checked is wrong for all;
  * - `ambiguous`: other credentials are involved, the failing PIN is unknown;
@@ -1408,7 +1556,8 @@ function isKnownZeroTotal(saleId: string): boolean {
 
 async function applyChargeSuccess(saleId: string, response: ChargeSaleResponse, chargingOrder: boolean) {
   unpricedLineApprovals.forgetSale(saleId)
-  chargeApprovals.drop(saleId)
+  lineStockNotices.forgetSale(saleId)
+  forgetCharge(saleId)
   paymentModalOpen.value = false
   latestChargeSuccess.value = response
   successModalOpen.value = true
@@ -1443,13 +1592,19 @@ async function handleChargeDraft(
   inlineAmountError.value = null
   // Handoff 67 order: LINE_PRICE_MISSING is checked before the $0.00 total, so with a line still
   // without approval the charge goes out as is (no manager PIN asked for nothing).
-  if (isKnownZeroTotal(saleId) && !('approval' in payload) && !unpricedLineApprovals.hasUnapproved(saleId)) {
+  if (
+    isKnownZeroTotal(saleId) &&
+    !('approval' in payload) &&
+    !chargeApprovals.holds(saleId, 'approval') &&
+    !unpricedLineApprovals.hasUnapproved(saleId)
+  ) {
     openZeroTotalApproval(saleId, payload)
     return
   }
   const chargingOrder = posOrder.active && posOrder.saleId === saleId
-  // Handoff 67 S3: the held line approvals go as fresh copies; their PINs are blanked once it ends.
-  const sent = unpricedLineApprovals.withLineApprovals(saleId, payload)
+  // Handoff 67 S3: the held line approvals go as fresh copies; so do the approvals kept for this
+  // charge (handoff 72 §14: kept when only a line PIN failed). Every PIN is blanked once it ends.
+  const sent = chargeApprovals.attach(saleId, unpricedLineApprovals.withLineApprovals(saleId, payload)) as ChargeSalePayload
   let failure: unknown
   try {
     const response = await chargeDraft(saleId, sent, idempotencyKey)
@@ -1459,6 +1614,16 @@ async function handleChargeDraft(
     if ((error as AxiosError | null)?.response?.data && readChargeCode(error) === 'ZERO_TOTAL_APPROVAL_REQUIRED') {
       freshKeySignal.value += 1
       openZeroTotalApproval(saleId, payload)
+      return
+    }
+    // Handoff 72 §14: a kept approval of this charge failed; only it is asked again.
+    const target = readApprovalTarget(error)
+    if (target && target.target !== 'LINE') {
+      freshKeySignal.value += 1
+      if (!reopenFailedStep(saleId, KIND_OF_TARGET[target.target], payload, error)) {
+        forgetCharge(saleId)
+        toast.add({ title: 'Autorización no válida', description: APPROVAL_ASK_AGAIN, color: 'warning' })
+      }
       return
     }
     const reservedStock = readReservedForDeferredSale(error)
@@ -1473,6 +1638,7 @@ async function handleChargeDraft(
     }
     await handleChargeError(saleId, error, sent)
   } finally {
+    scrubApprovalRequest(sent, failure)
     scrubUnpricedLineApprovals(sent, failure)
   }
 }
@@ -1496,6 +1662,8 @@ async function handleChargeError(saleId: string, error: unknown, sentBody?: obje
   // autorización» / «Cambiar precio»), so the sheet closes and the message names the product.
   // LINE_PRICE_MISSING never reloads the draft (a reload cannot fix it: no loop).
   const zeroPriceOutcome = unpricedLineApprovals.handleChargeError(saleId, error, sentBody)
+  // The approvals kept for the charge stay only while a line still has to be fixed in the cart.
+  if (!zeroPriceOutcome) forgetCharge(saleId)
   if (zeroPriceOutcome) {
     paymentModalOpen.value = false
     if (zeroPriceOutcome.reloadDrafts) {
@@ -2332,6 +2500,7 @@ useGlobalSearchContext({
                   :order="posOrder"
                   :draft="activeDraft"
                   :can-adjust-charge="canAdjustShippingCharge"
+                  :stock-mode="posStockRules.mode.value"
                   compact
                   @charge="openOrderPayment"
                 />
@@ -2360,6 +2529,7 @@ useGlobalSearchContext({
               :order="posOrder"
               :draft="activeDraft"
               :can-adjust-charge="canAdjustShippingCharge"
+              :stock-mode="posStockRules.mode.value"
               @charge="openOrderPayment"
             />
             <ActiveSalePanel
@@ -2687,6 +2857,7 @@ useGlobalSearchContext({
       v-if="zeroTotalApproval"
       :open="zeroTotalApprovalOpen"
       :zero-total="true"
+      :initial-error="zeroTotalApproval.error"
       :body="zeroTotalApproval.body"
       :send="sendZeroTotalApproval"
       :portal-class="ENTRY_PORTAL_CLASS"
@@ -2698,6 +2869,7 @@ useGlobalSearchContext({
       v-if="reservedStockApproval"
       :open="reservedStockApprovalOpen"
       :reserved-stock="reservedStockApproval.figures"
+      :initial-error="reservedStockApproval.error"
       :body="reservedStockApproval.body"
       :send="sendReservedStockApproval"
       :portal-class="ENTRY_PORTAL_CLASS"
@@ -2709,6 +2881,7 @@ useGlobalSearchContext({
       v-if="creditApprovalRequest"
       :open="creditApprovalOpen"
       :credit="creditApprovalRequest.figures"
+      :initial-error="creditApprovalRequest.error"
       :body="creditApprovalRequest.body"
       :send="sendCreditApproval"
       :portal-class="ENTRY_PORTAL_CLASS"

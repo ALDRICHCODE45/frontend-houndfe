@@ -123,7 +123,7 @@ function mountList() {
         DataTableToolbar: { template: '<div data-testid="toolbar"><slot name="filters" /></div>' },
         DataTablePagination: { template: '<div data-testid="pagination" />' },
         DataTableFilters: true,
-        OrderHandoverDialog: { props: ['open', 'saleId', 'openDebtCents'], template: '<div data-testid="handover-dialog-stub" :data-open="String(open)" :data-sale="saleId" :data-debt="openDebtCents" />' },
+        OrderHandoverDialog: { props: ['open', 'saleId', 'openDebtCents', 'title'], template: '<div data-testid="handover-dialog-stub" :data-open="String(open)" :data-sale="saleId" :data-debt="openDebtCents" :data-title="title" />' },
         OrderRowLabelHost: { props: ['open', 'saleId', 'action'], template: '<div data-testid="label-host-stub" :data-open="String(open)" :data-sale="saleId" :data-action="action" />' },
         DebtPaymentModal: { props: ['open', 'saleId', 'debtCents'], template: '<div data-testid="debt-modal-stub" :data-open="String(open)" :data-sale="saleId" :data-debt="debtCents" />' },
       },
@@ -261,6 +261,8 @@ describe('OrdersListView — rows', () => {
     expect(dialog.attributes('data-open')).toBe('true')
     expect(dialog.attributes('data-sale')).toBe('sale-1')
     expect(dialog.attributes('data-debt')).toBe('152600')
+    // Live audit L7: the dialog names the sale by its full folio, as the sale detail does.
+    expect(dialog.attributes('data-title')).toBe('Venta A-202611-000031 · Jorge Gutiérrez')
 
     await wrapper.get(`tbody tr ${ROW_MENU}`).trigger('click')
     await flushPromises()

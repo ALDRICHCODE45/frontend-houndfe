@@ -46,6 +46,10 @@ const tableLabel = computed(() =>
 const untracked = computed(() => (stock.value ? untrackedLabel(stock.value) : undefined))
 const kardexError = computed(() => Boolean(movements.error.value) && movements.items.value.length === 0)
 const number = (value: number) => value.toLocaleString('es-MX')
+// Live audit L8: «Vendible» only when it differs from Disponible (expired lots), with why.
+const showSellable = computed(
+  () => stock.value?.product.sellable != null && stock.value.product.sellable !== stock.value.product.quantity,
+)
 // Handoff 70 §6: physical / reserved / available, only when something is reserved.
 const productReading = computed(() => (stock.value ? productStockReading(stock.value) : null))
 
@@ -57,7 +61,8 @@ const right = { class: { th: 'text-right', td: 'text-right' } }
 const columns = computed<TableColumn<BucketRow, unknown>[]>(() => [
   { id: 'bucket', header: bucketHeading.value, enableSorting: false },
   ...(hasLots.value ? [{ id: 'expiration', header: 'Vence', size: 144, enableSorting: false }] : []),
-  { id: 'quantity', header: 'Existencias', size: 128, enableSorting: false, meta: right },
+  // Live audit H2: room for «N · M apartados» and «Disponible N · M en ventas por entregar».
+  { id: 'quantity', header: 'Existencias', size: 264, minSize: 240, enableSorting: false, meta: right },
   ...(context.value.canAdjust
     ? [{ id: 'actions', header: 'Acciones', size: 112, enableSorting: false, meta: right }]
     : []),
@@ -129,10 +134,11 @@ function reload() {
               <dt>{{ productReading ? 'Disponible' : 'Total' }}</dt>
               <dd data-testid="stock-total" class="hf-figure">{{ productTotalDisplay(stock) ?? number(stock.product.quantity) }}</dd>
             </div>
-            <div v-if="stock.product.sellable !== null">
+            <div v-if="showSellable && stock.product.sellable !== null">
               <dt>Vendible</dt><dd data-testid="stock-sellable" class="hf-figure">{{ productSellableDisplay(stock) ?? number(stock.product.sellable) }}</dd>
             </div>
           </dl>
+          <p v-if="showSellable" data-testid="stock-sellable-hint" class="stock-breakdown">Vendible no cuenta los lotes vencidos.</p>
           <p v-if="productReading" data-testid="stock-reserved-breakdown" class="stock-breakdown">{{ reservedBreakdownText(productReading) }}</p>
         </div>
         <div class="stock-surface" data-testid="stock-table">
@@ -163,7 +169,7 @@ function reload() {
               <span class="stock-when">{{ row.original.expiration ?? '—' }}</span>
             </template>
             <template #quantity-cell="{ row }">
-              <span data-testid="stock-quantity" class="hf-figure">
+              <span data-testid="stock-quantity" class="hf-figure stock-cell-reading">
                 <StockReadingLabel v-if="row.original.reading" class="items-end" :reading="row.original.reading" />
                 <template v-else>{{ row.original.display ?? number(row.original.quantity) }}</template>
               </span>
@@ -171,13 +177,13 @@ function reload() {
             <template #actions-header><span class="sr-only">Acciones</span></template>
             <template #actions-cell="{ row }">
               <UButton
-                data-testid="stock-adjust" size="sm" color="neutral" variant="outline"
+                data-testid="stock-adjust" color="neutral" variant="outline" class="min-h-11"
                 label="Ajustar" :aria-label="`Ajustar stock de ${row.original.label}`" @click="selected = row.original"
               />
             </template>
             <template #mobile-card="{ row }">
               <article data-testid="stock-card" class="stock-card">
-                <div class="stock-card-text">
+                <div class="stock-card-text" data-testid="stock-card-text">
                   <span class="stock-label">
                     <span data-testid="stock-label" class="hf-row-primary">{{ row.label }}</span>
                     <StatusBadge v-if="row.expired" label="Vencido" tone="danger" aria-prefix="Lote:" />
@@ -185,14 +191,17 @@ function reload() {
                   <span v-if="row.expired" class="hf-row-secondary">No se vende</span>
                   <span v-if="row.expiration" class="hf-row-secondary stock-expires">{{ row.expired ? 'Venció' : 'Vence' }} {{ row.expiration }}</span>
                 </div>
-                <span data-testid="stock-quantity" class="hf-figure stock-card-quantity">
-                  <StockReadingLabel v-if="row.reading" class="items-end text-right" :reading="row.reading" />
-                  <template v-else>{{ row.display ?? number(row.quantity) }}</template>
-                </span>
-                <UButton
-                  v-if="context.canAdjust" data-testid="stock-adjust" size="sm" color="neutral" variant="outline"
-                  label="Ajustar" :aria-label="`Ajustar stock de ${row.label}`" @click="selected = row"
-                />
+                <!-- Live audit H2: on phones the name keeps its own line; figures and «Ajustar» go below. -->
+                <div class="stock-card-footer" data-testid="stock-card-footer">
+                  <span data-testid="stock-quantity" class="hf-figure stock-card-quantity">
+                    <StockReadingLabel v-if="row.reading" :reading="row.reading" />
+                    <template v-else>{{ row.display ?? number(row.quantity) }}</template>
+                  </span>
+                  <UButton
+                    v-if="context.canAdjust" data-testid="stock-adjust" color="neutral" variant="outline" class="min-h-11 shrink-0"
+                    label="Ajustar" :aria-label="`Ajustar stock de ${row.label}`" @click="selected = row"
+                  />
+                </div>
               </article>
             </template>
           </AppDataTable>
@@ -231,8 +240,11 @@ function reload() {
 }
 .stock-when { color: var(--hf-muted); white-space: nowrap; }
 .stock-label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-.stock-card { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 16px; border: 1px solid var(--hf-border); border-radius: 12px; background: var(--hf-surface); }
-.stock-card-text { display: grid; flex: 1; min-width: 0; }
+.stock-card { display: grid; gap: 8px; min-width: 0; padding: 12px 16px; border: 1px solid var(--hf-border); border-radius: 12px; background: var(--hf-surface); }
+.stock-card-text { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.stock-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+/* The reading wraps inside its column instead of running under «Ajustar». */
+.stock-cell-reading { display: inline-block; max-width: 100%; white-space: normal; text-align: right; }
 .stock-card-quantity { color: var(--hf-heading); font-size: 14px; font-weight: 600; }
 .stock-skeleton { display: grid; gap: 12px; }
 .stock-skeleton-figures { display: flex; justify-content: flex-end; gap: 24px; }

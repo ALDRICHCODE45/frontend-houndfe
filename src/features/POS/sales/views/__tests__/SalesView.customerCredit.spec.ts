@@ -362,8 +362,8 @@ describe('credit refusals without PIN (handoff 72 §5.3)', () => {
 
 describe('credit refusal with PIN (handoff 72 §5.2) — risk item 2', () => {
   it.each([
-    ['CREDIT_LIMIT_EXCEEDED', {}, 'El cliente supera su límite de crédito (disponible $10.00, esta venta $20.00). Autorizar con PIN de gerente'],
-    ['CREDIT_OVERDUE', { error: 'CREDIT_OVERDUE', reasons: ['OVERDUE'], overdueDebtCents: 3000 }, 'El cliente tiene deuda vencida ($30.00). Autorizar con PIN de gerente'],
+    ['CREDIT_LIMIT_EXCEEDED', {}, 'El cliente supera su límite de crédito: disponible $10.00, esta venta $20.00.'],
+    ['CREDIT_OVERDUE', { error: 'CREDIT_OVERDUE', reasons: ['OVERDUE'], overdueDebtCents: 3000 }, 'El cliente tiene deuda vencida: $30.00.'],
   ])('%s: the manager approves and the SAME charge goes again with creditApproval, under a new idempotency key', async (_code, over, summary) => {
     const sent = recordPosts((n, body) => (n === 1 ? CREDIT_422(over, body) : CHARGED))
     const { loadApprovers } = await import('../../api/approval.api')

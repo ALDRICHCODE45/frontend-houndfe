@@ -83,3 +83,13 @@ describe('PATCH /customers/:id credit', () => {
     expect(httpPatch).toHaveBeenCalledWith('/customers/c-1', { creditLimitCents: null, creditDays: 20 })
   })
 })
+
+describe('POST/PATCH responses carry the own values (handoff 72 §4)', () => {
+  it('maps the root credit fields of a PATCH answer', async () => {
+    httpPatch.mockResolvedValue({
+      data: detail({ credit: CREDIT, creditEnabled: false, creditLimitCents: 2000, creditDays: null, creditNote: 'Paga los viernes' }),
+    })
+    const saved = await customerApi.updateCredit('c-1', { creditEnabled: false })
+    expect(saved.creditSettings).toEqual({ creditEnabled: false, creditLimitCents: 2000, creditDays: null, creditNote: 'Paga los viernes' })
+  })
+})

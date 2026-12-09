@@ -47,12 +47,11 @@ const showAction = computed(() => shortage.value && props.canReReserve && props.
           Se vendieron unidades apartadas de esta venta con autorización de un gerente. No se puede entregar hasta
           volver a apartarlas.
         </p>
+        <!-- Live audit M4/M6: while the shortage lasts this is the page's primary action (44px). -->
         <UButton
           v-if="showAction"
-          size="sm"
-          color="neutral"
-          variant="outline"
           icon="i-lucide-package-check"
+          class="hf-primary-control min-h-11"
           data-testid="sale-stock-re-reserve"
           :loading="pending"
           :disabled="pending"
@@ -60,7 +59,10 @@ const showAction = computed(() => shortage.value && props.canReReserve && props.
         >
           Volver a apartar
         </UButton>
-        <UAlert v-if="errorMessage" color="warning" variant="soft" :description="errorMessage" role="alert" />
+        <!-- Live audit M7: the inline error of the action is a live region under its button. -->
+        <div v-if="errorMessage" role="alert" data-testid="sale-stock-re-reserve-error">
+          <UAlert color="warning" variant="soft" :description="errorMessage" />
+        </div>
       </div>
     </div>
   </HfSectionCard>

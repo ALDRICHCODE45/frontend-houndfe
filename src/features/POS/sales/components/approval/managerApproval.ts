@@ -76,6 +76,31 @@ export function readApprovalError(error: unknown): ApprovalError | null {
   }
 }
 
+/** Handoff 72 §14: which approval of a charge a PIN failure is about. */
+export type ApprovalTarget = 'ZERO_TOTAL' | 'RESERVED_STOCK' | 'CREDIT_LIMIT' | 'LINE'
+
+const PIN_FAILURE_CODES = new Set(['APPROVAL_NOT_ALLOWED', 'APPROVAL_PIN_NOT_SET', 'APPROVAL_PIN_INVALID', 'APPROVAL_PIN_LOCKED'])
+const TARGETS: readonly ApprovalTarget[] = ['ZERO_TOTAL', 'RESERVED_STOCK', 'CREDIT_LIMIT', 'LINE']
+
+/**
+ * The `approvalTarget` of a charge PIN failure (handoff 72 §14, also 70/67/44), with every line that
+ * shares the failing approver + PIN (`lineIds`, plus `lineId`) for `LINE`. `null` when absent: the
+ * manual price and gift routes carry one approval and never send it.
+ */
+export function readApprovalTarget(error: unknown): { target: ApprovalTarget; lineIds: string[] } | null {
+  const response = responseOf(error)
+  if (!response || response.status !== 422) return null
+  const { error: code, approvalTarget, lineId, lineIds } = response.data
+  if (typeof code !== 'string' || !PIN_FAILURE_CODES.has(code)) return null
+  if (typeof approvalTarget !== 'string' || !(TARGETS as readonly string[]).includes(approvalTarget)) return null
+  const ids = new Set<string>()
+  if (approvalTarget === 'LINE') {
+    if (typeof lineId === 'string') ids.add(lineId)
+    if (Array.isArray(lineIds)) for (const id of lineIds) if (typeof id === 'string') ids.add(id)
+  }
+  return { target: approvalTarget as ApprovalTarget, lineIds: [...ids] }
+}
+
 /** The numbers of a `422 APPROVAL_REQUIRED`, or `null`. */
 export function readApprovalRequired(error: unknown): ApprovalRequiredDetails | null {
   const parsed = readApprovalError(error)
@@ -148,11 +173,14 @@ export function approvalErrorMessage(error: ApprovalError, context: ApprovalMess
   const who = context.approverName?.trim() || 'Esta persona'
   switch (error.code) {
     case 'APPROVAL_PIN_INVALID': {
+      // Live audit M7: the message names whose PIN was wrong when it is known.
+      const name = context.approverName?.trim()
+      const base = name ? `PIN incorrecto de ${name}.` : 'PIN incorrecto.'
       const left = error.remainingAttempts
-      if (!left || left < 1) return 'PIN incorrecto.'
+      if (!left || left < 1) return base
       return left === 1
-        ? 'PIN incorrecto. Queda 1 intento antes de que se bloquee 15 minutos.'
-        : `PIN incorrecto. Quedan ${left} intentos antes de que se bloquee 15 minutos.`
+        ? `${base} Queda 1 intento antes de que se bloquee 15 minutos.`
+        : `${base} Quedan ${left} intentos antes de que se bloquee 15 minutos.`
     }
     case 'APPROVAL_PIN_LOCKED': {
       const owner = context.approverName?.trim() ? `El PIN de ${context.approverName.trim()}` : 'El PIN de esta persona'

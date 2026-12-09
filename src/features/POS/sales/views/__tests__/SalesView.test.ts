@@ -234,6 +234,14 @@ const linePets = vi.hoisted(() => ({
   customerId: null as (() => string | null) | null,
 }))
 // customer-credit T1: the picked customer's credit block has its own spec (SalesView.customerCredit).
+// Live audit H1: the branch reserved-stock policy has its own spec (useReservedStockPolicy).
+vi.mock('../../composables/useReservedStockPolicy', async () => {
+  const { computed } = await import('vue')
+  return {
+    useReservedStockPolicy: () => computed(() => null),
+    usePosStockRules: () => ({ policy: computed(() => null), mode: computed(() => null) }),
+  }
+})
 vi.mock('../../composables/useDraftCustomerCredit', async () => {
   const { computed } = await import('vue')
   return { useDraftCustomerCredit: () => ({ credit: computed(() => null), daysSource: computed(() => null) }) }
@@ -3560,7 +3568,7 @@ describe('SalesView zero-price lines (handoff 67)', () => {
         expect.objectContaining({
           title: 'Autorización no válida',
           description:
-            'PIN incorrecto. Quedan 4 intentos antes de que se bloquee 15 minutos. Pide de nuevo la autorización de los productos sin precio.',
+            'PIN incorrecto de Gerente Uno. Quedan 4 intentos antes de que se bloquee 15 minutos. Pide de nuevo la autorización de los productos sin precio.',
         }),
       )
       expect(states(wrapper)).toContain('item-z:{"kind":"unpriced"}')

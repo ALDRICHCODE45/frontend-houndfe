@@ -127,7 +127,7 @@ function mountBlock(props: Record<string, unknown>) {
     props,
     global: {
       stubs: {
-        OrderHandoverDialog: { props: ['open', 'saleId', 'openDebtCents'], template: '<div data-testid="handover-dialog-stub" :data-open="String(open)" :data-debt="openDebtCents" />' },
+        OrderHandoverDialog: { props: ['open', 'saleId', 'openDebtCents', 'title'], template: '<div data-testid="handover-dialog-stub" :data-open="String(open)" :data-debt="openDebtCents" :data-title="title" />' },
         LabelPurchaseDialog: { props: ['open', 'sale', 'canReselect'], emits: ['collect-balance', 'reselect', 'reconcile'], template: '<div data-testid="purchase-dialog-stub" :data-open="String(open)" :data-reselect="String(!!canReselect)"><button data-testid="stub-collect" @click="$emit(\'collect-balance\')" /><button data-testid="stub-reselect" @click="$emit(\'reselect\')" /><button data-testid="stub-reconcile" @click="$emit(\'reconcile\')" /></div>' },
         ShipmentReconcileDialog: { props: ['open', 'shipment'], template: '<div data-testid="reconcile-dialog-stub" :data-open="String(open)" :data-shipment="shipment && shipment.id" />' },
         LabelReprintDialog: { props: ['open', 'shipment'], template: '<div data-testid="reprint-dialog-stub" :data-open="String(open)" :data-shipment="shipment && shipment.id" />' },
@@ -182,6 +182,35 @@ describe('SaleOrderBlock — store pickup', () => {
     const dialog = wrapper.get('[data-testid="handover-dialog-stub"]')
     expect(dialog.attributes('data-open')).toBe('true')
     expect(dialog.attributes('data-debt')).toBe('152600')
+  })
+
+  it('live audit L7: titles the handover dialog with the full folio and the customer', () => {
+    const wrapper = mountBlock({ sale: sale(pickupOrder, { folio: 'A-202612-000037' }) })
+    expect(wrapper.get('[data-testid="handover-dialog-stub"]').attributes('data-title')).toBe('Venta A-202612-000037 · Mariana López')
+  })
+
+  it('live audit L7: without folio or customer the title degrades to «Venta»', () => {
+    const wrapper = mountBlock({ sale: sale(pickupOrder, { folio: null, customer: null }) })
+    expect(wrapper.get('[data-testid="handover-dialog-stub"]').attributes('data-title')).toBe('Venta')
+  })
+
+  it('live audit M4: with a stock shortage «Entregar pedido» is outline, explains why and stays usable', async () => {
+    const wrapper = mountBlock({ sale: sale(pickupOrder, { hasStockShortage: true }) })
+    const button = wrapper.get('[data-testid="order-action-handover"]')
+    expect(button.classes()).not.toContain('hf-primary-control')
+    expect(button.attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('[data-testid="order-handover-shortage"]').text()).toBe('Falta stock: vuelve a apartarlo antes de entregar.')
+    // No other solid primary takes its place in the bar.
+    expect(wrapper.get('[data-testid="order-action-collect_balance"]').classes()).not.toContain('hf-primary-control')
+
+    await button.trigger('click')
+    expect(wrapper.get('[data-testid="handover-dialog-stub"]').attributes('data-open')).toBe('true')
+  })
+
+  it('live audit M4: without a shortage «Entregar pedido» stays the primary and no reason shows', () => {
+    const wrapper = mountBlock({ sale: sale(pickupOrder, { hasStockShortage: false }) })
+    expect(wrapper.get('[data-testid="order-action-handover"]').classes()).toContain('hf-primary-control')
+    expect(wrapper.find('[data-testid="order-handover-shortage"]').exists()).toBe(false)
   })
 
   it('«Cobrar saldo» asks the page to open the existing payment sheet', async () => {

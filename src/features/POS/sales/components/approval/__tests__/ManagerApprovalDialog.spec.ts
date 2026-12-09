@@ -245,7 +245,7 @@ describe('ManagerApprovalDialog — re-send', () => {
   })
 
   it.each([
-    [{ error: 'APPROVAL_PIN_INVALID', remainingAttempts: 3 }, 'PIN incorrecto. Quedan 3 intentos antes de que se bloquee 15 minutos.'],
+    [{ error: 'APPROVAL_PIN_INVALID', remainingAttempts: 3 }, 'PIN incorrecto de Ana López. Quedan 3 intentos antes de que se bloquee 15 minutos.'],
     [{ error: 'APPROVAL_PIN_NOT_SET' }, 'Ana López todavía no tiene PIN. Puede crearlo en Mi perfil, o elige a otra persona.'],
     [{ error: 'APPROVAL_NOT_ALLOWED' }, 'Ana López no puede autorizar precios en esta sucursal. Elige a otra persona.'],
     [{ error: 'APPROVAL_REASON_REQUIRED' }, 'Escribe el motivo del cambio (de 3 a 200 caracteres).'],
@@ -308,7 +308,8 @@ describe('ManagerApprovalDialog — locked while sending', () => {
 
     const modal = wrapper.findComponent(stubs.UModal)
     expect(modal.props('dismissible')).toBe(false)
-    expect(modal.props('close')).toEqual({ disabled: true })
+    // Live audit M6: the ✕ keeps its 44px target while disabled.
+    expect(modal.props('close')).toMatchObject({ disabled: true })
     const cancel = wrapper.findAll('button').find((b) => b.text() === 'Cancelar')!
     expect(cancel.attributes('disabled')).toBeDefined()
 
@@ -322,7 +323,7 @@ describe('ManagerApprovalDialog — locked while sending', () => {
     await flushPromises()
     expect(wrapper.emitted('update:open')).toEqual([[false]])
     expect(modal.props('dismissible')).toBe(true)
-    expect(modal.props('close')).toBe(true)
+    expect(modal.props('close')).not.toHaveProperty('disabled')
   })
 })
 
@@ -348,11 +349,15 @@ describe('ManagerApprovalDialog — a $0.00 sale (D9)', () => {
     await reasonInput(wrapper).setValue('Cortesía por reclamo')
     await fillAndConfirm(wrapper)
 
-    expect(send).toHaveBeenCalledWith({
-      method: 'cash',
-      amountCents: 0,
-      reason: 'Cortesía por reclamo',
-      approval: { approverUserId: 'u-ana', pin: expect.any(String) },
-    })
+    expect(send).toHaveBeenCalledWith(
+      {
+        method: 'cash',
+        amountCents: 0,
+        reason: 'Cortesía por reclamo',
+        approval: { approverUserId: 'u-ana', pin: expect.any(String) },
+      },
+      // customer-credit follow-up: charge steps tell who approved (a reopened step names them).
+      { approverName: 'Ana López' },
+    )
   })
 })

@@ -29,6 +29,13 @@ export function creditSourceText(credit: CustomerCreditBlock): string | null {
   return credit.source === 'BRANCH' ? '(de la sucursal)' : null
 }
 
+/** Live audit L2: over the limit, by how much («Pasó su límite por $89.00»). */
+export function creditOverLimitText(credit: CustomerCreditBlock): string | null {
+  if (!credit.enabled || credit.limitCents === null) return null
+  const over = credit.openDebtCents - credit.limitCents
+  return over > 0 ? `Pasó su límite por ${formatCentsMXN(over)}` : null
+}
+
 /** «Crédito disponible» column of the customer list; «—» when the block is absent (no access). */
 export function creditListingText(credit: CustomerCreditBlock | undefined): string {
   if (!credit) return '—'
@@ -41,6 +48,8 @@ export interface CustomerCreditSummary {
   available: string
   source: string | null
   overdue: string | null
+  /** Live audit L2: the debt over the limit, or `null`. */
+  overLimit: string | null
   /** A limit that is fully used (nothing more can be owed without the branch policy). */
   exhausted: boolean
 }
@@ -50,6 +59,7 @@ export function describeCustomerCredit(credit: CustomerCreditBlock): CustomerCre
     available: creditAvailableText(credit),
     source: creditSourceText(credit),
     overdue: creditOverdueText(credit),
+    overLimit: creditOverLimitText(credit),
     exhausted: credit.enabled && credit.limitCents !== null && (credit.availableCents ?? 0) <= 0,
   }
 }

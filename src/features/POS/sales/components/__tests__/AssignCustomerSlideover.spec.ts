@@ -291,6 +291,14 @@ describe('AssignCustomerSlideover', () => {
     }
   })
 
+  // Live audit L6: the ✕ has an accessible name.
+  it('names the close button «Cerrar»', async () => {
+    customerApiMock.getPaginated.mockResolvedValueOnce(makePaginatedResponse([makeCustomer()]))
+    mountSlideover()
+    await flushPromises()
+    expect(getByTestId('assign-customer-close').getAttribute('aria-label')).toBe('Cerrar')
+  })
+
   it('loads customer list and renders rows', async () => {
     const ada = makeCustomer()
     const bob = makeCustomer({

@@ -1,13 +1,15 @@
 /**
  * «Crédito a clientes» of the branch (handoff 72 §2, customer-credit T1): the choices, their plain
- * explanation and the parsing of the two typed fields. Labels follow the handoff's suggested copy.
+ * explanation and the parsing of the two typed fields. Labels follow the handoff's suggested copy,
+ * shortened to «Pedir PIN» in both groups so a phone can read them (live audit H3/L4); the help says
+ * who authorizes (a manager).
  */
 import type { CreditOverduePolicy, CreditOverLimitPolicy } from '../interfaces/pos-settings.types'
 
 export const OVER_LIMIT_POLICY_ITEMS: ReadonlyArray<{ value: CreditOverLimitPolicy; label: string }> = [
   { value: 'ALLOW', label: 'Permitir' },
   { value: 'WARN', label: 'Avisar' },
-  { value: 'ALLOW_WITH_PIN', label: 'Pedir PIN de gerente' },
+  { value: 'ALLOW_WITH_PIN', label: 'Pedir PIN' },
   { value: 'BLOCK', label: 'Bloquear' },
 ]
 
@@ -42,6 +44,9 @@ export const CREDIT_PIN_NOTE =
 /** Only sales that leave debt are checked; paid-in-full sales never are. */
 export const CREDIT_SCOPE_NOTE =
   'Solo se revisan las ventas que dejan deuda. Cada cliente puede tener su propio límite y plazo en su ficha.'
+
+/** Live audit L4: why the reminder days cannot be edited while reminders are off. */
+export const REMINDER_OFFSETS_OFF_REASON = 'Enciende el recordatorio para elegir los días.'
 
 export const CREDIT_DAYS_ERROR = 'Escribe un número entero de días de 1 a 365.'
 export const REMINDER_OFFSETS_ERROR =

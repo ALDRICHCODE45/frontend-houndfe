@@ -201,4 +201,33 @@ describe('SaleDetailView — reserved stock', () => {
     grants.value = new Set(['read:Sale'])
     expect(mountView({ ...onlineHeld, fulfillmentMode: 'PICKUP' }).find('[data-testid="sale-pickup-handover"]').exists()).toBe(false)
   })
+
+  // Live audit M3, L11: «Falta stock» also in the header meta; no empty band above the first card.
+  it('shows «Falta stock» in the header and no 64px band above the content', () => {
+    const wrapper = mountView({ ...onlineHeld, hold: null, stockMode: 'AT_DELIVERY', hasStockShortage: true })
+    expect(wrapper.get('[data-testid="sale-detail-header"] [data-testid="badge-stock-shortage"]').text()).toContain('Falta stock')
+    expect(wrapper.html()).not.toContain('sm:pt-16')
+    const ok = mountView({ ...onlineHeld, hold: null, stockMode: 'AT_DELIVERY', hasStockShortage: false })
+    expect(ok.find('[data-testid="badge-stock-shortage"]').exists()).toBe(false)
+  })
+
+  // One primary per surface: while a shortage blocks the sale, «Volver a apartar» leads and
+  // «Registrar pago» drops to secondary; otherwise «Registrar pago» stays the primary.
+  it('drops «Registrar pago» to secondary while «Volver a apartar» is offered, and restores it without shortage', () => {
+    const short = mountView({ ...onlineHeld, hold: null, stockMode: 'AT_DELIVERY', hasStockShortage: true })
+    const pay = short.get('[data-testid="register-payment-header"]')
+    expect(pay.classes()).not.toContain('hf-primary-control')
+    expect(short.get('[data-testid="sale-stock-re-reserve"]').classes()).toContain('hf-primary-control')
+    expect(short.findAll('.hf-primary-control')).toHaveLength(1)
+
+    const ok = mountView({ ...onlineHeld, hold: null, stockMode: 'AT_DELIVERY', hasStockShortage: false })
+    expect(ok.get('[data-testid="register-payment-header"]').classes()).toContain('hf-primary-control')
+  })
+
+  it('without update:Sale neither action shows (no second primary to arbitrate)', () => {
+    grants.value = new Set(['read:Sale'])
+    const short = mountView({ ...onlineHeld, hold: null, stockMode: 'AT_DELIVERY', hasStockShortage: true })
+    expect(short.find('[data-testid="register-payment-header"]').exists()).toBe(false)
+    expect(short.find('[data-testid="sale-stock-re-reserve"]').exists()).toBe(false)
+  })
 })

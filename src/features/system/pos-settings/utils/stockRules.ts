@@ -11,7 +11,7 @@ export const STOCK_MODE_ITEMS: ReadonlyArray<{ value: StockDeductionMode; label:
 
 export const RESERVED_POLICY_ITEMS: ReadonlyArray<{ value: ReservedStockPolicy; label: string }> = [
   { value: 'BLOCK', label: 'Bloquear' },
-  { value: 'ALLOW_WITH_PIN', label: 'Permitir con PIN de gerente' },
+  { value: 'ALLOW_WITH_PIN', label: 'Permitir con PIN' },
 ]
 
 const STOCK_MODE_HELP: Record<StockDeductionMode, string> = {

@@ -799,7 +799,9 @@ describe('CustomerDetailView — credit', () => {
   })
 
   it('offers «Editar crédito» only with update:CustomerCredit', async () => {
-    api.getById.mockResolvedValue(detail({ credit }))
+    // Handoff 72 §4: the stored values come at the root together with the block.
+    const creditSettings = { creditEnabled: null, creditLimitCents: null, creditDays: null, creditNote: null }
+    api.getById.mockResolvedValue(detail({ credit, creditSettings }))
     await mountPage()
     expect(q('[data-testid="customer-credit-edit"]')).toBeNull()
     wrapper?.vm.$root?.$?.appContext.app.unmount()

@@ -222,3 +222,30 @@ describe('describeApprovalRequest', () => {
     expect(summary.linesNote).toBe('3 productos pasan el límite; se muestra el de mayor baja.')
   })
 })
+
+// Handoff 72 §14: which approval of a charge a PIN failure is about.
+describe('readApprovalTarget', () => {
+  const fail = (data: Record<string, unknown>, status = 422) => ({ response: { status, data } })
+
+  it('reads the three single-approval targets', async () => {
+    const { readApprovalTarget } = await import('../managerApproval')
+    for (const target of ['ZERO_TOTAL', 'RESERVED_STOCK', 'CREDIT_LIMIT']) {
+      expect(readApprovalTarget(fail({ error: 'APPROVAL_PIN_INVALID', approvalTarget: target }))).toEqual({ target, lineIds: [] })
+    }
+  })
+
+  it('LINE carries every line sharing the approver + PIN (lineId and lineIds, once)', async () => {
+    const { readApprovalTarget } = await import('../managerApproval')
+    expect(
+      readApprovalTarget(fail({ error: 'APPROVAL_PIN_LOCKED', approvalTarget: 'LINE', lineId: 'a', lineIds: ['a', 'b'] })),
+    ).toEqual({ target: 'LINE', lineIds: ['a', 'b'] })
+  })
+
+  it('is null when absent (manual price and gift routes), unknown, or not a PIN failure', async () => {
+    const { readApprovalTarget } = await import('../managerApproval')
+    expect(readApprovalTarget(fail({ error: 'APPROVAL_PIN_INVALID' }))).toBeNull()
+    expect(readApprovalTarget(fail({ error: 'APPROVAL_PIN_INVALID', approvalTarget: 'OTHER' }))).toBeNull()
+    expect(readApprovalTarget(fail({ error: 'APPROVAL_REASON_REQUIRED', approvalTarget: 'ZERO_TOTAL' }))).toBeNull()
+    expect(readApprovalTarget(fail({ error: 'APPROVAL_PIN_INVALID', approvalTarget: 'LINE' }, 409))).toBeNull()
+  })
+})

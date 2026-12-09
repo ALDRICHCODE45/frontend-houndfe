@@ -72,6 +72,11 @@ const props = defineProps<{
   line?: { kind: 'unpriced' | 'gift'; productLabel: string; amountCents?: number }
   /** Sends one request with the given body (the caller's own submit); a `line` also gets who approved. */
   send: (body: object, context?: { approverName: string }) => Promise<unknown>
+  /**
+   * Handoff 72 §14: the step reopens because the server attributed a PIN failure to it
+   * (`approvalTarget`); the message is shown from the start.
+   */
+  initialError?: string
   /** Reason already chosen in the caller (e.g. the price dialog's chip). */
   initialReason?: string
   portalClass?: string
@@ -82,6 +87,7 @@ const emit = defineEmits<{ 'update:open': [value: boolean]; approved: [] }>()
 const auth = useAuthStore()
 const uid = useId()
 const pinId = `${uid}-pin`
+const errorId = `${uid}-error`
 const reasonId = `${uid}-reason`
 
 const approvers = ref<ApproverOption[]>([])
@@ -190,9 +196,15 @@ async function fetchApprovers() {
     const mine = rows.value.find((row) => row.isMe && row.selectable)
     const mayPreselectMe = result.source === 'approvers' || currentUserCanApprove.value
     selectedId.value = mine && mayPreselectMe ? mine.id : ''
+    // Live audit M8: with the approver already chosen, the next thing to do is the PIN.
+    if (selectedId.value) focusPin()
   } catch {
     loadState.value = 'error'
   }
+}
+
+function focusPin() {
+  void nextTick(() => document.getElementById(pinId)?.focus())
 }
 
 function selectApprover(id: string) {
@@ -200,6 +212,7 @@ function selectApprover(id: string) {
   if (!row?.selectable) return
   selectedId.value = id
   errorText.value = null
+  focusPin()
 }
 
 function onPin(value: string | number | null | undefined) {
@@ -238,7 +251,8 @@ async function submit() {
       : withApproval(props.body, reason.value, approval)
   clearPin()
   try {
-    if (props.line) await props.send(body, { approverName: approver.name })
+    // Lines and charge steps tell who approved (the charge reopens a step naming its approver).
+    if (props.line || chargeMode.value || props.zeroTotal) await props.send(body, { approverName: approver.name })
     else await props.send(body)
     emit('approved')
     emit('update:open', false)
@@ -268,7 +282,12 @@ async function submit() {
 
 // Security verify F2: with a request in flight the dialog cannot vanish (Cancel, ✕, Esc and an
 // outside click are all ignored until the request ends).
-const modalClose = computed(() => (submitting.value ? { disabled: true } : true))
+// Live audit M6: the ✕ is a 44px target on every size.
+const modalClose = computed(() => ({
+  class: 'min-h-11 min-w-11 justify-center',
+  'aria-label': 'Cerrar',
+  ...(submitting.value ? { disabled: true } : {}),
+}))
 
 function close() {
   if (submitting.value) return
@@ -294,7 +313,7 @@ watch(
     clearPin()
     if (!isOpen) return
     reason.value = props.initialReason ?? ''
-    errorText.value = null
+    errorText.value = props.initialError ?? null
     errorAction.value = null
     submitting.value = false
     selectedId.value = ''
@@ -459,11 +478,18 @@ onBeforeUnmount(clearPin)
           </p>
         </fieldset>
 
-        <UFormField :label="selected ? `PIN de ${selected.name}` : 'PIN del gerente'" :ui="{ label: 'text-[13px] font-semibold' }">
+        <!-- Live audit M7: a plain label (no UFormField), so the input keeps the dialog's aria-invalid and
+             aria-describedby; Nuxt's form field would replace both with its own state and ids. -->
+        <div class="space-y-1.5">
+          <label :for="pinId" class="block text-[13px] font-semibold text-(--hf-ink)">
+            {{ selected ? `PIN de ${selected.name}` : 'PIN del gerente' }}
+          </label>
           <UInput
             :id="pinId"
             :model-value="pin"
             data-testid="approval-pin"
+            :aria-invalid="errorText ? 'true' : 'false'"
+            :aria-describedby="errorText ? errorId : undefined"
             type="password"
             inputmode="numeric"
             pattern="[0-9]*"
@@ -474,7 +500,7 @@ onBeforeUnmount(clearPin)
             @update:model-value="onPin"
             @keydown.enter.prevent="submit"
           />
-        </UFormField>
+        </div>
 
         <UFormField v-if="!chargeMode" :label="reasonLabel" :error="reasonError" :ui="{ label: 'text-[13px] font-semibold' }">
           <UInput
@@ -488,7 +514,10 @@ onBeforeUnmount(clearPin)
           />
         </UFormField>
 
-        <UAlert v-if="errorText" color="error" variant="soft" :description="errorText" data-testid="approval-error" role="alert" />
+        <!-- Live audit M7: the error is a live region linked to the PIN field. -->
+        <div v-if="errorText" :id="errorId" role="alert">
+          <UAlert color="error" variant="soft" :description="errorText" data-testid="approval-error" />
+        </div>
         <UButton
           v-if="errorText && errorAction"
           type="button"
@@ -511,7 +540,7 @@ onBeforeUnmount(clearPin)
           variant="outline"
           label="Cancelar"
           :disabled="submitting"
-          class="justify-center max-sm:min-h-12 max-sm:flex-1"
+          class="min-h-11 justify-center max-sm:min-h-12 max-sm:flex-1"
           @click="close"
         />
         <UButton
@@ -520,7 +549,7 @@ onBeforeUnmount(clearPin)
           :label="confirmLabel"
           :loading="submitting"
           :disabled="!canSubmit"
-          class="justify-center max-sm:min-h-12 max-sm:flex-1"
+          class="min-h-11 justify-center max-sm:min-h-12 max-sm:flex-1"
           @click="submit"
         />
       </div>

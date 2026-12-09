@@ -260,3 +260,15 @@ describe('ActiveSalePanel — customer credit', () => {
     expect(mountPanel({ draft: { customer } }).find('[data-testid="cart-customer-credit"]').exists()).toBe(false)
   })
 })
+
+// Live audit L2: over the limit the cart says by how much.
+describe('ActiveSalePanel — credit over the limit', () => {
+  it('adds «Pasó su límite por $89.00» in warning tone', () => {
+    const credit: CustomerCreditBlock = {
+      enabled: true, limitCents: 10000, days: 10, note: null, openDebtCents: 18900, overdueDebtCents: 0,
+      availableCents: 0, source: 'CUSTOMER',
+    }
+    const wrapper = mountPanel({ draft: { customer: { id: 'c-1', firstName: 'Ana', lastName: null } }, customerCredit: credit })
+    expect(wrapper.get('[data-testid="cart-customer-credit-over-limit"]').text()).toBe('Pasó su límite por $89.00')
+  })
+})

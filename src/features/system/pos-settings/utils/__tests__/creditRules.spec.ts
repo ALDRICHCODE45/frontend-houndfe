@@ -52,7 +52,7 @@ describe('policy choices', () => {
     expect(OVER_LIMIT_POLICY_ITEMS.map((item) => [item.value, item.label])).toEqual([
       ['ALLOW', 'Permitir'],
       ['WARN', 'Avisar'],
-      ['ALLOW_WITH_PIN', 'Pedir PIN de gerente'],
+      ['ALLOW_WITH_PIN', 'Pedir PIN'],
       ['BLOCK', 'Bloquear'],
     ])
     expect(OVERDUE_POLICY_ITEMS.map((item) => [item.value, item.label])).toEqual([

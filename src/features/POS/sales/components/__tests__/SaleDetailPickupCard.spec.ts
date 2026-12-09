@@ -45,4 +45,23 @@ describe('SaleDetailPickupCard', () => {
     })
     expect(wrapper.find('[data-testid="sale-pickup-handover"]').exists()).toBe(false)
   })
+
+  // Live audit M4: a shortage blocks the handover, so «Entregar pedido» stops being the primary.
+  it('demotes «Entregar pedido» to outline and says why while stock is short; 44px either way', () => {
+    const outline = { props: ['variant', 'color'], emits: ['click'], template: '<button :data-variant="variant" :data-color="color" @click="$emit(\'click\')"><slot /></button>' }
+    const short = mount(SaleDetailPickupCard, {
+      props: { sale: { ...botPickup, hasStockShortage: true } as never, canHandover: true },
+      global: { stubs: { OrderHandoverDialog: dialog, UButton: outline, Button: outline } },
+    })
+    const action = short.get('[data-testid="sale-pickup-handover"]')
+    expect(action.attributes('data-variant')).toBe('outline')
+    expect(action.classes()).toContain('min-h-11')
+    expect(short.get('[data-testid="sale-pickup-shortage"]').text()).toBe('Falta stock: vuelve a apartarlo antes de entregar.')
+    const ready = mount(SaleDetailPickupCard, {
+      props: { sale: botPickup as never, canHandover: true },
+      global: { stubs: { OrderHandoverDialog: dialog, UButton: outline, Button: outline } },
+    })
+    expect(ready.get('[data-testid="sale-pickup-handover"]').attributes('data-color')).toBe('primary')
+    expect(ready.find('[data-testid="sale-pickup-shortage"]').exists()).toBe(false)
+  })
 })

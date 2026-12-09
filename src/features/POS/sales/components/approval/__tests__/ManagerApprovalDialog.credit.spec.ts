@@ -98,7 +98,7 @@ describe('ManagerApprovalDialog — credit', () => {
     expect(loadApprovers).toHaveBeenCalledWith('CREDIT_LIMIT')
     expect(wrapper.find('h2').text()).toBe('Autorizar venta a crédito')
     expect(wrapper.get('[data-testid="approval-summary"]').text()).toContain(
-      'El cliente supera su límite de crédito (disponible $10.00, esta venta $20.00). Autorizar con PIN de gerente',
+      'El cliente supera su límite de crédito: disponible $10.00, esta venta $20.00.',
     )
     expect(wrapper.find('[data-testid="approval-reason"]').exists()).toBe(false)
     // approve:CreditLimitOverride preselects the current user.
@@ -144,5 +144,68 @@ describe('ManagerApprovalDialog — credit', () => {
     expect(empty.get('[data-testid="approvers-empty"]').text()).toContain(
       '«Autorizar ventas a crédito sobre el límite o con deuda vencida»',
     )
+  })
+})
+
+// Live audit M6, M7, M8, L3.
+describe('ManagerApprovalDialog — live audit', () => {
+  it('a wrong PIN names the approver, marks the field invalid, links it and is announced', async () => {
+    const { wrapper } = await openDialog(vi.fn().mockRejectedValue(rejection(422, { error: 'APPROVAL_PIN_INVALID', remainingAttempts: 4 })))
+    await fillAndConfirm(wrapper)
+    const error = wrapper.get('[data-testid="approval-error"]')
+    expect(error.text()).toBe('PIN incorrecto de Ana López. Quedan 4 intentos antes de que se bloquee 15 minutos.')
+    const pin = wrapper.get('[data-testid="approval-pin"]')
+    expect(pin.attributes('aria-invalid')).toBe('true')
+    const describedBy = pin.attributes('aria-describedby')!
+    const live = wrapper.get(`[id="${describedBy}"]`)
+    expect(live.attributes('role')).toBe('alert')
+    expect(live.text()).toContain('PIN incorrecto de Ana López')
+  })
+
+  it('focuses the PIN field when it opens with an approver preselected', async () => {
+    const { wrapper } = await openDialog()
+    expect(wrapper.get('[data-testid="approver-u-me"]').attributes('aria-pressed')).toBe('true')
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="approval-pin"]').element)
+  })
+
+  it('the footer buttons are 44px controls', async () => {
+    const { wrapper } = await openDialog()
+    for (const label of ['Cancelar', 'Autorizar y cobrar']) {
+      expect(wrapper.findAll('button').find((b) => b.text() === label)!.classes()).toContain('min-h-11')
+    }
+  })
+
+  it('the summary is a sentence: «…: disponible $10.00, esta venta $20.00.»', async () => {
+    const { wrapper } = await openDialog()
+    expect(wrapper.get('[data-testid="approval-summary"]').text()).toContain(
+      'El cliente supera su límite de crédito: disponible $10.00, esta venta $20.00.',
+    )
+  })
+})
+
+// Live audit M7 (found live): with the REAL Nuxt field, a plain aria-invalid was overridden by the
+// form field state. The field's own error state keeps aria-invalid="true" on the input.
+describe('ManagerApprovalDialog — real PIN field', () => {
+  it('keeps aria-invalid="true" and the describedby link on the real input after a wrong PIN', async () => {
+    const { mountWithUApp } = await import('@/test/mountWithUApp')
+    vi.mocked(loadApprovers).mockResolvedValue({ approvers: APPROVERS, source: 'approvers' })
+    const send = vi.fn().mockRejectedValue(rejection(422, { error: 'APPROVAL_PIN_INVALID', remainingAttempts: 4 }))
+    const wrapper = mountWithUApp(ManagerApprovalDialog, {
+      props: { open: true, credit: CREDIT, body: { method: 'credit', amountCents: 0 }, send },
+      global: { stubs: { UModal: stubs.UModal, Modal: stubs.UModal } },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const pin = () => document.querySelector<HTMLInputElement>('input[data-testid="approval-pin"]')!
+    pin().value = PIN
+    pin().dispatchEvent(new Event('input'))
+    await flushPromises()
+    document.querySelectorAll<HTMLButtonElement>('button').forEach((b) => { if (b.textContent?.trim() === 'Autorizar y cobrar') b.click() })
+    await flushPromises()
+    expect(pin().getAttribute('aria-invalid')).toBe('true')
+    const live = document.getElementById(pin().getAttribute('aria-describedby') ?? '')
+    expect(live?.getAttribute('role')).toBe('alert')
+    expect(live?.textContent).toContain('PIN incorrecto de')
+    wrapper.vm.$root?.$?.appContext.app.unmount()
   })
 })

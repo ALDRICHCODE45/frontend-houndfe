@@ -240,10 +240,12 @@ async function handleCreateAddress(payload: CreateCustomerAddressPayload) {
               <p class="sales-pos-customer-subtitle text-sm text-(--hf-muted)">Selecciona un cliente</p>
             </div>
             <UButton
-              class="sales-pos-customer-close"
+              class="sales-pos-customer-close min-h-11 min-w-11 justify-center"
               color="neutral"
               variant="ghost"
               icon="i-lucide-x"
+              aria-label="Cerrar"
+              data-testid="assign-customer-close"
               @click="emit('update:open', false)"
             />
           </div>
@@ -282,10 +284,12 @@ async function handleCreateAddress(payload: CreateCustomerAddressPayload) {
               </div>
             </div>
             <UButton
-              class="sales-pos-customer-close"
+              class="sales-pos-customer-close min-h-11 min-w-11 justify-center"
               color="neutral"
               variant="ghost"
               icon="i-lucide-x"
+              aria-label="Cerrar"
+              data-testid="assign-customer-close"
               @click="emit('update:open', false)"
             />
           </div>
