@@ -70,8 +70,13 @@ const patch = computed(() => (initial.value ? creditPatch(initial.value, form) :
 const valid = computed(() => !errors.value.limit && !errors.value.days && !errors.value.note && !limitParseError.value)
 const canSave = computed(() => valid.value && Object.keys(patch.value).length > 0 && !editor.saving.value)
 
+/** Editing needs the stored values (handoff 72 §4); without them «propio» and «sucursal» are unknown. */
+const editable = computed(() => props.canEdit && !!props.customer.creditSettings)
+
 function startEdit() {
-  const start = initialCreditForm(credit.value, props.customer.creditSettings)
+  const own = props.customer.creditSettings
+  if (!own) return
+  const start = initialCreditForm(credit.value, own)
   initial.value = start
   Object.assign(form, start)
   limitParseError.value = null
@@ -138,7 +143,7 @@ async function save() {
         </p>
       </div>
       <UButton
-        v-if="canEdit && !editing"
+        v-if="editable && !editing"
         type="button"
         color="neutral"
         variant="outline"
@@ -150,7 +155,7 @@ async function save() {
       />
     </div>
 
-    <form v-if="canEdit && editing" class="space-y-4 border-t border-(--hf-border) pt-3" data-testid="customer-credit-form" @submit.prevent="save">
+    <form v-if="editable && editing" class="space-y-4 border-t border-(--hf-border) pt-3" data-testid="customer-credit-form" @submit.prevent="save">
       <HfSwitchRow
         v-model="form.enabled"
         test-id="customer-credit-enabled"

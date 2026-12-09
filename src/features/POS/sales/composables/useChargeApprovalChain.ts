@@ -73,6 +73,21 @@ export function useChargeApprovalChain() {
     return held.has(saleId)
   }
 
+  function holds(saleId: string, key: (typeof APPROVAL_KEYS)[number]): boolean {
+    return !!held.get(saleId)?.[key]
+  }
+
+  /** Handoff 72 §14: drop only the approval a PIN failure named (`approval` takes its `reason`). */
+  function forget(saleId: string, key: (typeof APPROVAL_KEYS)[number]) {
+    const current = held.get(saleId)
+    const approval = current?.[key]
+    if (!current || !approval) return
+    approval.pin = ''
+    delete current[key]
+    if (key === 'approval') delete current.reason
+    if (!APPROVAL_KEYS.some((name) => current[name])) held.delete(saleId)
+  }
+
   function drop(saleId: string) {
     const current = held.get(saleId)
     if (!current) return
@@ -89,5 +104,5 @@ export function useChargeApprovalChain() {
 
   onScopeDispose(dropAll)
 
-  return { keep, attach, has, drop, dropAll }
+  return { keep, attach, has, holds, forget, drop, dropAll }
 }

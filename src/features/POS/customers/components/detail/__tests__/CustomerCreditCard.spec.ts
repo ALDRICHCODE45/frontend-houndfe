@@ -191,3 +191,26 @@ describe('CustomerCreditCard — editing (update:CustomerCredit)', () => {
     expect(q('[data-testid="customer-credit-form"]')).not.toBeNull()
   })
 })
+
+// Handoff 72 §4 (refreshed): the own values come at the root with the block, so nothing is inferred
+// from `source`. A response without them offers no editing (it cannot tell «propio» from «sucursal»).
+describe('CustomerCreditCard — own values', () => {
+  it('starts from the stored values: own days 30 with a branch limit', async () => {
+    mountCard({
+      customer: customer({ source: 'BRANCH', days: 30 }, { creditSettings: { creditEnabled: null, creditLimitCents: null, creditDays: 30, creditNote: null } }),
+      canEdit: true,
+    })
+    await flushPromises()
+    await click('[data-testid="customer-credit-edit"]')
+    expect(segment('customer-credit-limit-mode', 'De la sucursal').getAttribute('aria-checked')).toBe('true')
+    expect(segment('customer-credit-days-mode', 'Propio').getAttribute('aria-checked')).toBe('true')
+    expect((q('[data-testid="customer-credit-days"]') as HTMLInputElement).value).toBe('30')
+  })
+
+  it('without the own values there is no «Editar crédito» (never inferred from source)', async () => {
+    mountCard({ customer: customer({ source: 'CUSTOMER' }, { creditSettings: undefined }), canEdit: true })
+    await flushPromises()
+    expect(text()).toContain('Crédito disponible')
+    expect(q('[data-testid="customer-credit-edit"]')).toBeNull()
+  })
+})

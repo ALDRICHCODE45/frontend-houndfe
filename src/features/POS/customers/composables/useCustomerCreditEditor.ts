@@ -2,7 +2,10 @@
  * Saves the customer's credit fields (handoff 72 §3, customer-credit T1): `PATCH /customers/:id`
  * with only the changed credit keys. The answer carries the fresh credit block, so it replaces the
  * customer page cache at once; the customer list (prefix) and the POS reading refresh too.
- * Gate (permissions, never roles): update:CustomerCredit, plus update:Customer for the PATCH route.
+ * Gate (permissions, never roles), handoff 72 §3: editing credit = update:Customer AND
+ * update:CustomerCredit (the PATCH route needs the first; any credit key needs the second). A create
+ * with credit would need create:Customer AND update:CustomerCredit; the create form sends no credit
+ * keys, so credit is set from the customer page after creating.
  */
 import { computed } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'

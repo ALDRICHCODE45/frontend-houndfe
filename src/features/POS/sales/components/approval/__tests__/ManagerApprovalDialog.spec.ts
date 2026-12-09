@@ -348,11 +348,15 @@ describe('ManagerApprovalDialog — a $0.00 sale (D9)', () => {
     await reasonInput(wrapper).setValue('Cortesía por reclamo')
     await fillAndConfirm(wrapper)
 
-    expect(send).toHaveBeenCalledWith({
-      method: 'cash',
-      amountCents: 0,
-      reason: 'Cortesía por reclamo',
-      approval: { approverUserId: 'u-ana', pin: expect.any(String) },
-    })
+    expect(send).toHaveBeenCalledWith(
+      {
+        method: 'cash',
+        amountCents: 0,
+        reason: 'Cortesía por reclamo',
+        approval: { approverUserId: 'u-ana', pin: expect.any(String) },
+      },
+      // customer-credit follow-up: charge steps tell who approved (a reopened step names them).
+      { approverName: 'Ana López' },
+    )
   })
 })

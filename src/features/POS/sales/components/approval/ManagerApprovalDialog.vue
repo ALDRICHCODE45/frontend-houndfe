@@ -72,6 +72,11 @@ const props = defineProps<{
   line?: { kind: 'unpriced' | 'gift'; productLabel: string; amountCents?: number }
   /** Sends one request with the given body (the caller's own submit); a `line` also gets who approved. */
   send: (body: object, context?: { approverName: string }) => Promise<unknown>
+  /**
+   * Handoff 72 §14: the step reopens because the server attributed a PIN failure to it
+   * (`approvalTarget`); the message is shown from the start.
+   */
+  initialError?: string
   /** Reason already chosen in the caller (e.g. the price dialog's chip). */
   initialReason?: string
   portalClass?: string
@@ -238,7 +243,8 @@ async function submit() {
       : withApproval(props.body, reason.value, approval)
   clearPin()
   try {
-    if (props.line) await props.send(body, { approverName: approver.name })
+    // Lines and charge steps tell who approved (the charge reopens a step naming its approver).
+    if (props.line || chargeMode.value || props.zeroTotal) await props.send(body, { approverName: approver.name })
     else await props.send(body)
     emit('approved')
     emit('update:open', false)
@@ -294,7 +300,7 @@ watch(
     clearPin()
     if (!isOpen) return
     reason.value = props.initialReason ?? ''
-    errorText.value = null
+    errorText.value = props.initialError ?? null
     errorAction.value = null
     submitting.value = false
     selectedId.value = ''

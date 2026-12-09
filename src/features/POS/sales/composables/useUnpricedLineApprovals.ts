@@ -14,8 +14,13 @@
 import { onScopeDispose, ref, watch, type Ref } from 'vue'
 import type { ManagerApproval } from '../interfaces/approval.types'
 import type { Sale, SaleItem, UnpricedLineApprovalEntry } from '../interfaces/sale.types'
-import { approvalErrorMessage, normalizeReason, readApprovalError } from '../components/approval/managerApproval'
-import { zeroPriceLineState, type ZeroPriceLineState } from '../utils/zeroPrice.utils'
+import {
+  approvalErrorMessage,
+  normalizeReason,
+  readApprovalError,
+  readApprovalTarget,
+} from '../components/approval/managerApproval'
+import { saleLineLabel, zeroPriceLineState, type ZeroPriceLineState } from '../utils/zeroPrice.utils'
 import {
   linePriceMissingMessage,
   readLinePriceMissing,
@@ -143,8 +148,10 @@ export function useUnpricedLineApprovals(drafts: Readonly<Ref<Sale[]>>) {
 
   /**
    * The zero-price charge errors (handoff 67); null for any other error. Updates the held state:
-   * LINE_PRICE_MISSING marks the reported lines, NOT_APPLICABLE drops those approvals, a PIN error of
-   * a sent line approval drops them all (the cashier asks again).
+   * LINE_PRICE_MISSING marks the reported lines, NOT_APPLICABLE drops those approvals. A PIN error with
+   * `approvalTarget: LINE` (handoff 72 §14) drops only the reported lines (`lineIds`) and names their
+   * approver and products; a PIN error of another approval is not a line error (`null`); without
+   * `approvalTarget` (older backend) a PIN error of a sent line approval drops them all.
    */
   function handleChargeError(saleId: string, error: unknown, sentBody?: object): ZeroPriceChargeOutcome | null {
     const missing = readLinePriceMissing(error)
@@ -168,6 +175,25 @@ export function useUnpricedLineApprovals(drafts: Readonly<Ref<Sale[]>>) {
     const sentLines = (sentBody as { unpricedLineApprovals?: unknown[] } | undefined)?.unpricedLineApprovals ?? []
     const approvalError = readApprovalError(error)
     if (approvalError && sentLines.length > 0 && LINE_APPROVAL_CODES.has(approvalError.code)) {
+      const target = readApprovalTarget(error)
+      if (target && target.target !== 'LINE') return null
+      if (target) {
+        const ids = target.lineIds.filter((id) => heldItemIds(saleId).includes(id))
+        const lineNames = [...new Set(ids.map((id) => approverNames.value[saleId]?.[id]).filter((name): name is string => !!name))]
+        const items = draftOf(saleId)?.items ?? []
+        const labels = ids
+          .map((id) => items.find((item) => item.id === id))
+          .filter((item): item is SaleItem => !!item)
+          .map((item) => `«${saleLineLabel(item)}»`)
+        const message = approvalErrorMessage(approvalError, lineNames.length === 1 ? { approverName: lineNames[0] } : {})
+        drop(saleId, ids)
+        const what = labels.length > 0 ? `de ${labels.join(', ')}` : 'de los productos sin precio'
+        return {
+          title: 'Autorización no válida',
+          description: `${message} Pide de nuevo la autorización ${what} y vuelve a cobrar.`,
+          reloadDrafts: false,
+        }
+      }
       const names = [...new Set(Object.values(approverNames.value[saleId] ?? {}))]
       const message = approvalErrorMessage(approvalError, names.length === 1 ? { approverName: names[0] } : {})
       drop(saleId, heldItemIds(saleId))
