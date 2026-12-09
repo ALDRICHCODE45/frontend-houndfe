@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>04 · Móvil 390 y estados · Traspasos (de la 01)</title>
+<style>
+:root{
+  --hf-page:#f5f6f8;--hf-surface:#ffffff;--hf-surface-muted:#e7eef7;--hf-field:#ffffff;--hf-field-border:#8593a3;
+  --hf-ink:#24313d;--hf-heading:#173968;--hf-muted:#576574;--hf-border:#dce2e8;
+  --hf-action:#2442f6;--hf-on-action:#ffffff;--hf-active:#2442f6;--hf-active-soft:#edf0ff;--hf-focus:#2442f6;
+  --hf-gold:#f6bb13;--hf-gold-soft:#fff5d6;--hf-gold-ink:#443218;
+  --hf-warning:#805511;--hf-warning-soft:#fff5d6;--hf-success:#236044;
+  --hf-danger:#b42318;--hf-danger-soft:#fef3f2;--hf-danger-border:#f4b8b2;
+  --hf-radius-card:12px;--hf-radius-control:6px;--hf-radius-sheet:16px;--hf-control-height:44px;
+  --hf-font:'Geist',ui-sans-serif,system-ui,sans-serif;
+  --hf-table-head:color-mix(in srgb,var(--hf-ink) 4%,var(--hf-surface));
+}
+[data-theme="dark"]{
+  --hf-page:#0e1520;--hf-surface:#192332;--hf-surface-muted:#202e43;--hf-field:#121d2c;--hf-field-border:#64758d;
+  --hf-ink:#edf2fa;--hf-heading:#edf2fa;--hf-muted:#adbcd0;--hf-border:#354459;
+  --hf-action:#91b0ff;--hf-on-action:#132344;--hf-active:#b3caff;--hf-active-soft:#223555;--hf-focus:#a6c1ff;
+  --hf-gold:#f2c456;--hf-gold-soft:#3b311d;--hf-gold-ink:#f2cb71;
+  --hf-warning:#f2cb71;--hf-warning-soft:#3b311d;--hf-success:#a2d9b9;
+  --hf-danger:#ffb4ab;--hf-danger-soft:#3d2220;--hf-danger-border:#7a3f3b;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:var(--hf-font);font-size:14px;line-height:1.5;color:var(--hf-ink);background:var(--hf-page);-webkit-font-smoothing:antialiased;font-feature-settings:"cv11","ss01","tnum"}
+h1,h2,h3,h4,p,ul,ol{margin:0;padding:0}
+ul,ol{list-style:none}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--hf-focus);outline-offset:2px}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.tnum{font-variant-numeric:tabular-nums}
+svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+svg.i.sm{width:16px;height:16px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:var(--hf-control-height);padding:0 16px;border-radius:var(--hf-radius-control);border:1px solid transparent;font-size:14px;font-weight:600;white-space:nowrap;background:transparent;color:var(--hf-ink)}
+.btn-primary{background:var(--hf-action);color:var(--hf-on-action)}
+.btn-primary:hover{background:color-mix(in srgb,var(--hf-action) 88%,var(--hf-ink))}
+.btn-outline{background:var(--hf-surface);border-color:var(--hf-field-border)}
+.btn-outline:hover,.btn-ghost:hover{background:var(--hf-surface-muted)}
+.btn:disabled{background:var(--hf-page);color:var(--hf-muted);border-color:var(--hf-border);cursor:not-allowed}
+[data-theme="dark"] .btn:disabled{color:color-mix(in srgb,var(--hf-muted) 60%,var(--hf-page))}
+.btn-icon{width:var(--hf-control-height);padding:0}
+.link{border:0;background:none;padding:0;color:var(--hf-action);font-weight:600;text-decoration:underline;text-underline-offset:2px;font-size:13px}
+.field{display:block;width:100%;min-height:var(--hf-control-height);padding:0 12px;background:var(--hf-field);border:1px solid var(--hf-border);border-radius:var(--hf-radius-control);font-size:14px}
+.field:hover{border-color:var(--hf-field-border)}
+.field:focus-visible{outline:2px solid var(--hf-focus);outline-offset:-1px}
+.field::placeholder{color:var(--hf-muted);opacity:1}
+.field[aria-invalid="true"]{border-color:var(--hf-danger)}
+.lbl{display:block;font-size:13px;font-weight:600;color:var(--hf-ink);margin-bottom:6px}
+.lbl small{font-weight:400;color:var(--hf-muted);font-size:13px}
+.badge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:var(--hf-radius-control);font-size:12px;font-weight:600;white-space:nowrap}
+.badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.t-ok{background:color-mix(in srgb,var(--hf-success) 12%,var(--hf-surface));color:var(--hf-success)}
+.t-warn{background:var(--hf-warning-soft);color:var(--hf-warning)}
+.t-info{background:var(--hf-active-soft);color:var(--hf-active)}
+.t-neutral{background:var(--hf-surface-muted);color:var(--hf-muted)}
+.t-danger{background:var(--hf-danger-soft);color:var(--hf-danger)}
+.seg{display:inline-flex;padding:2px;background:var(--hf-surface-muted);border-radius:8px;gap:2px}
+.seg button{min-height:36px;padding:0 12px;border:1px solid transparent;border-radius:6px;background:transparent;font-size:13px;font-weight:500;color:var(--hf-muted)}
+.seg button[aria-pressed="true"],.seg button[aria-checked="true"]{background:var(--hf-surface);border-color:var(--hf-border);color:var(--hf-heading);font-weight:600}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+html,body{height:auto}
+.field{font-size:16px}
+.board{padding:32px;display:grid;grid-template-columns:repeat(3,390px);gap:32px 40px;justify-content:center}
+.boardhd{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.boardhd h1{font-size:22px;font-weight:600;color:var(--hf-heading);letter-spacing:-.02em}
+.boardhd p{font-size:13px;color:var(--hf-muted)}
+figure{margin:0}
+figcaption{font-size:13px;font-weight:600;color:var(--hf-heading);margin-bottom:8px}
+figcaption span{font-weight:400;color:var(--hf-muted)}
+.phone{position:relative;width:390px;height:844px;display:flex;flex-direction:column;background:var(--hf-page);border:1px solid var(--hf-border);border-radius:var(--hf-radius-sheet);overflow:hidden}
+.mbar{flex:none;display:flex;align-items:center;gap:4px;padding:8px 4px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.mbar .t{flex:1;min-width:0}
+.mbar .meta{font-size:12px;color:var(--hf-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mbar h2{font-size:17px;font-weight:600;letter-spacing:-.02em;color:var(--hf-heading);line-height:1.25}
+.tabs{flex:none;display:flex;background:var(--hf-surface);border-bottom:1px solid var(--hf-border);padding:0 8px}
+.tabs button{flex:1;min-height:44px;border:0;background:none;font-size:14px;font-weight:500;color:var(--hf-muted);border-bottom:2px solid transparent}
+.tabs button[aria-selected="true"]{color:var(--hf-heading);font-weight:600;border-bottom-color:var(--hf-action)}
+.mtool{flex:none;display:flex;gap:8px;align-items:center;padding:12px 16px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border:1px solid var(--hf-muted);border-radius:22px;background:var(--hf-surface);font-size:13px;font-weight:500;white-space:nowrap}
+.chip[aria-pressed="true"]{background:var(--hf-active-soft);border-color:var(--hf-active);color:var(--hf-active);font-weight:600}
+.resbar{display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:0 16px;font-size:13px;color:var(--hf-muted)}
+.resbar b{color:var(--hf-ink);font-weight:600}
+.scroll{flex:1;min-height:0;overflow:auto}
+.warnbar{display:flex;gap:8px;align-items:flex-start;padding:12px 16px;background:var(--hf-warning-soft);border-bottom:1px solid var(--hf-border);font-size:13px}
+.warnbar svg{color:var(--hf-warning);margin-top:1px}
+.warnbar b{color:var(--hf-warning);font-weight:600}
+.mrow{position:relative;display:flex;gap:12px;align-items:flex-start;min-height:72px;padding:10px 16px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.mrow.flag{background:var(--hf-warning-soft)}
+.mrow .tx{flex:1;min-width:0}
+.mrow .nm{font-weight:600;color:var(--hf-heading);line-height:1.35}
+.mrow .sec{font-size:13px;color:var(--hf-muted);line-height:1.4}
+.mrow .st{font-size:13px;font-weight:600;color:var(--hf-warning);display:flex;gap:4px;align-items:center;margin-top:2px}
+.mrow .fg{text-align:right;font-weight:600;color:var(--hf-heading)}
+.mrow .fg small{display:block;font-size:12px;font-weight:400;color:var(--hf-muted)}
+.line{padding:12px 16px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.line.flag{background:var(--hf-warning-soft)}
+.line .top{display:flex;gap:8px;justify-content:space-between;align-items:flex-start}
+.line .nm{font-weight:600;color:var(--hf-heading);line-height:1.35}
+.line .sec{font-size:13px;color:var(--hf-muted);margin-top:2px}
+.ctl{display:flex;align-items:center;gap:12px;margin-top:10px}
+.ctl .of{font-size:13px;color:var(--hf-muted)}
+.step{display:inline-flex;align-items:center;border:1px solid var(--hf-border);border-radius:var(--hf-radius-control);background:var(--hf-field)}
+.step button{width:44px;height:44px;border:0;background:transparent;display:grid;place-items:center;border-radius:var(--hf-radius-control)}
+.step input{width:56px;height:44px;border:0;background:transparent;text-align:center;font-weight:600;font-size:17px;color:var(--hf-heading)}
+.dst{display:flex;gap:6px;align-items:flex-start;font-size:13px;margin-top:10px}
+.dst svg{margin-top:2px;color:var(--hf-muted)}
+.dst b{font-weight:600;color:var(--hf-heading)}
+.dst .m{color:var(--hf-muted)}
+.dst.w,.dst.w svg,.dst.w b{color:var(--hf-warning)}
+.rc{display:grid;gap:8px;margin-top:10px}
+.rcard{display:flex;gap:10px;align-items:flex-start;text-align:left;width:100%;padding:12px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);background:var(--hf-surface);min-height:56px}
+.rcard[aria-checked="true"]{background:var(--hf-active-soft);border-color:var(--hf-active)}
+.rcard .mk{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--hf-muted);flex:none;display:grid;place-items:center;margin-top:1px}
+.rcard[aria-checked="true"] .mk{background:var(--hf-active);border-color:var(--hf-active);color:var(--hf-on-action)}
+.rcard[aria-checked="true"] .mk svg{width:12px;height:12px;stroke-width:3}
+.rcard b{display:block;font-weight:600;color:var(--hf-heading);font-size:14px}
+.rcard[aria-checked="true"] b{color:var(--hf-active)}
+.rcard .d{display:block;font-size:13px;color:var(--hf-muted);margin-top:2px}
+.notice{display:flex;gap:6px;align-items:flex-start;font-size:12px;margin-top:8px}
+.notice svg{margin-top:1px}
+.notice.w{color:var(--hf-warning);font-weight:600}
+.notice.d{color:var(--hf-danger);font-weight:600}
+.notice.m{color:var(--hf-muted)}
+.sumline{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;padding:10px 16px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.sumline .ok{color:var(--hf-success);font-weight:600;display:inline-flex;gap:4px;align-items:center}
+.sumline .w{color:var(--hf-warning);font-weight:600}
+.quick{display:flex;gap:8px;align-items:center;margin:12px 16px;padding:10px 12px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);background:var(--hf-surface-muted);font-size:13px}
+.quick p{flex:1}.quick b{color:var(--hf-heading);font-weight:600}
+.sticky{flex:none;padding:12px 16px;background:var(--hf-surface);border-top:1px solid var(--hf-border)}
+.sticky .tl{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--hf-muted);margin-bottom:8px}
+.sticky .tl b{color:var(--hf-heading);font-weight:600}
+.sticky .tl .w{color:var(--hf-warning);font-weight:600;display:inline-flex;gap:4px;align-items:center}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.g2 .btn{white-space:normal}
+.btn-block{width:100%}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:40px 16px;min-height:8rem}
+.empty svg{color:var(--hf-muted);width:24px;height:24px}
+.empty h3{font-size:15px;font-weight:600;color:var(--hf-heading)}
+.empty p{font-size:13px;color:var(--hf-muted);max-width:28rem}
+.scrim{position:absolute;inset:0;background:color-mix(in srgb,var(--hf-ink) 40%,transparent)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--hf-surface);border-radius:var(--hf-radius-sheet) var(--hf-radius-sheet) 0 0;border-top:1px solid var(--hf-border);padding:8px 16px 16px;box-shadow:0 -12px 32px color-mix(in srgb,var(--hf-ink) 16%,transparent)}
+.sheet .hdl{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.sheet h3{flex:1;font-size:17px;font-weight:600;color:var(--hf-heading)}
+.sheet p{font-size:13px;color:var(--hf-ink);margin-bottom:12px}
+.done{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:32px 16px 20px}
+.done .tile{width:56px;height:56px;border-radius:var(--hf-radius-card);display:grid;place-items:center;background:color-mix(in srgb,var(--hf-success) 12%,var(--hf-surface));color:var(--hf-success)}
+.done .tile svg{width:28px;height:28px}
+.done h3{font-size:20px;font-weight:600;color:var(--hf-heading);letter-spacing:-.02em}
+.done p{font-size:13px;color:var(--hf-muted)}
+.list{margin:0 16px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);background:var(--hf-surface)}
+.list li{display:flex;gap:10px;padding:12px;border-bottom:1px solid var(--hf-border);font-size:13px}
+.list li:last-child{border-bottom:0}
+.list li svg{margin-top:1px;flex:none}
+.list li b{display:block;font-weight:600;color:var(--hf-heading)}
+.list li .m{color:var(--hf-muted)}
+.list li.ok svg{color:var(--hf-success)}
+.list li.w svg{color:var(--hf-warning)}
+.stack{display:grid;gap:8px}
+</style>
+</head>
+<body>
+<main class="board">
+  <header class="boardhd">
+    <div><h1>Traspasos · móvil 390 y estados</h1><p>Dirección recomendada: 01 · Bandeja + checklist. Cada teléfono es un estado independiente. Misma lista de verificación que «Recibir mercancía».</p></div>
+    <button class="btn btn-outline" id="theme" type="button"><i data-i="sun"></i>Tema claro u oscuro</button>
+  </header>
+
+  <!-- 1 bandeja vacía -->
+  <figure>
+    <figcaption>1 · Bandeja vacía <span>· IKAAN PETS, nada por recibir</span></figcaption>
+    <section class="phone" aria-label="Bandeja vacía">
+      <div class="mbar"><button class="btn btn-icon" type="button" aria-label="Abrir menú"><i data-i="menu"></i></button><div class="t"><p class="meta">Inventario · IKAAN PETS</p><h2>Traspasos</h2></div><button class="btn btn-icon" type="button" aria-label="Configuración de traspasos"><i data-i="sliders"></i></button></div>
+      <div class="tabs" role="tablist" aria-label="Traspasos"><button role="tab" type="button" aria-selected="false">Enviados</button><button role="tab" type="button" aria-selected="true">Por recibir</button><button role="tab" type="button" aria-selected="false">Todos</button></div>
+      <div class="scroll">
+        <div class="empty"><i data-i="inbox"></i><h3>No tienes traspasos por recibir</h3><p>Cuando CEDIS te envíe mercancía aparece aquí y te llega el aviso «Traspaso por recibir».</p><button class="btn btn-outline" type="button" style="margin-top:8px">Ver todos los traspasos</button></div>
+      </div>
+    </section>
+  </figure>
+
+  <!-- 2 atorado -->
+  <figure>
+    <figcaption>2 · Atorados en «Enviado» <span>· CEDIS, cancelar un envío</span></figcaption>
+    <section class="phone" aria-label="Atorados en Enviado">
+      <div class="mbar"><button class="btn btn-icon" type="button" aria-label="Abrir menú"><i data-i="menu"></i></button><div class="t"><p class="meta">Inventario · CEDIS</p><h2>Traspasos</h2></div><button class="btn btn-icon btn-primary" type="button" aria-label="Nuevo traspaso"><i data-i="plus"></i></button></div>
+      <div class="tabs" role="tablist" aria-label="Traspasos"><button role="tab" type="button" aria-selected="true">Enviados</button><button role="tab" type="button" aria-selected="false">Por recibir</button><button role="tab" type="button" aria-selected="false">Todos</button></div>
+      <div class="mtool"><button class="chip" type="button" aria-pressed="true"><i data-i="clock" class="sm"></i>Atorados · 2</button><button class="chip" type="button" aria-pressed="false">Estado</button></div>
+      <div class="scroll">
+        <div class="warnbar"><i data-i="alert" class="sm"></i><p><b>2 traspasos llevan más de 3 días en «Enviado».</b> Pide a IKAAN PETS que los reciba o cancela el envío para regresar el stock.</p></div>
+        <div class="mrow flag"><div class="tx"><p class="nm">T-0231</p><p class="sec">A IKAAN PETS · 5 productos</p><p class="st"><i data-i="clock" class="sm"></i>Lleva 6 días sin recibirse</p></div><p class="fg tnum">36<small>piezas</small></p></div>
+        <div class="mrow flag"><div class="tx"><p class="nm">T-0229</p><p class="sec">A IKAAN PETS · 2 productos</p><p class="st"><i data-i="clock" class="sm"></i>Lleva 12 días sin recibirse</p></div><p class="fg tnum">12<small>piezas</small></p></div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="cx">
+        <div class="hdl"><h3 id="cx">Cancelar envío de T-0229</h3><button class="btn btn-icon" type="button" aria-label="Cerrar"><i data-i="x"></i></button></div>
+        <p>Las 12 piezas regresan al stock de CEDIS, a los mismos lotes de donde salieron. IKAAN PETS ya no podrá recibirlo.</p>
+        <label class="lbl" for="cr">Motivo <small>(obligatorio)</small></label><input class="field" id="cr" value="IKAAN PETS no lo recibió; la mercancía sigue aquí">
+        <div class="g2" style="margin-top:16px"><button class="btn btn-outline" type="button">Volver</button><button class="btn btn-primary" type="button">Cancelar envío</button></div>
+      </div>
+    </section>
+  </figure>
+
+  <!-- 3 no existe en destino -->
+  <figure>
+    <figcaption>3 · Producto que no existe en IKAAN PETS <span>· copiar o elegir</span></figcaption>
+    <section class="phone" aria-label="Recibir, producto nuevo">
+      <div class="mbar"><button class="btn btn-icon" type="button" aria-label="Cerrar sin recibir"><i data-i="x"></i></button><div class="t"><p class="meta">De CEDIS · enviado hoy 10:40</p><h2>Recibir T-0235</h2></div><button class="btn btn-icon" type="button" aria-label="Más acciones"><i data-i="more"></i></button></div>
+      <div class="sumline"><span class="ok"><i data-i="check" class="sm"></i>3 de 4 listos</span><span class="w">Elige dónde va 1</span></div>
+      <div class="scroll">
+        <div class="quick"><i data-i="checks" class="sm"></i><p><b>Supusimos que llegó todo.</b> Ajusta lo diferente.</p></div>
+        <div class="line"><div class="top"><div><p class="nm">Arena aglutinante para gato Ever Clean 9 kg</p><p class="sec">Enviado 24</p></div><span class="badge t-ok">Completo</span></div><p class="dst"><i data-i="arrow" class="sm"></i><span>Se guarda en <b>el mismo producto</b> <span class="m">· mismo código de barras</span></span></p></div>
+        <div class="line flag"><div class="top"><div><p class="nm">Arnés Acolchado para Paseo · Mediano</p><p class="sec">ARN-ACO-M · Enviado 6</p></div><span class="badge t-ok">Completo</span></div>
+          <div class="ctl"><span class="step"><button type="button" aria-label="Restar 1 al arnés"><i data-i="minus" class="sm"></i></button><input class="tnum" value="6" inputmode="numeric" aria-label="Llega ahora del arnés"><button type="button" aria-label="Sumar 1 al arnés"><i data-i="plus" class="sm"></i></button></span><span class="of">de 6 enviadas</span></div>
+          <p class="dst w"><i data-i="alert" class="sm"></i><span><b>No existe en IKAAN PETS.</b> ¿Dónde se guarda?</span></p>
+          <div class="rc" role="radiogroup" aria-label="Dónde se guarda el arnés">
+            <button class="rcard" type="button" role="radio" aria-checked="false"><span class="mk"></span><span><b>Crear copia</b><span class="d">Con el nombre, variantes y precios de CEDIS.</span></span></button>
+            <button class="rcard" type="button" role="radio" aria-checked="false"><span class="mk"></span><span><b>Elegir otro producto</b><span class="d">Si aquí lo tienes con otro nombre.</span></span></button>
+          </div>
+          <p class="notice m"><i data-i="link" class="sm"></i>Se recordará para el próximo traspaso.</p>
+        </div>
+        <div class="line"><div class="top"><div><p class="nm">Croqueta Diamond Naturals Cordero y Arroz 13.6 kg</p><p class="sec">Enviado 10</p></div><span class="badge t-ok">Completo</span></div><p class="dst"><i data-i="link" class="sm"></i><span>Se guarda en <b>el mismo producto</b> <span class="m">· vinculado en T-0231</span></span></p></div>
+      </div>
+      <div class="sticky"><div class="tl"><span>Llegan <b class="tnum">52 de 52</b></span><span class="w"><i data-i="alert" class="sm"></i>Elige dónde va el arnés</span></div><div class="g2"><button class="btn btn-outline" type="button">Cancelar</button><button class="btn btn-primary" type="button" disabled>Recibir</button></div></div>
+    </section>
+  </figure>
+
+  <!-- 4 sobrante -->
+  <figure>
+    <figcaption>4 · Sobrante pide nota <span>· al tocar «Recibir»</span></figcaption>
+    <section class="phone" aria-label="Sobrante sin nota">
+      <div class="mbar"><button class="btn btn-icon" type="button" aria-label="Cerrar sin recibir"><i data-i="x"></i></button><div class="t"><p class="meta">De CEDIS · enviado hoy 10:40</p><h2>Recibir T-0235</h2></div><button class="btn btn-icon" type="button" aria-label="Más acciones"><i data-i="more"></i></button></div>
+      <div class="sumline"><span class="ok"><i data-i="check" class="sm"></i>2 de 4 listos</span><span class="w">Sobra 1</span><span class="w">Falta 2</span></div>
+      <div class="scroll">
+        <div class="line flag"><div class="top"><div><p class="nm">Croqueta Diamond Naturals Cordero y Arroz 13.6 kg</p><p class="sec">Enviado 10</p></div><span class="badge t-warn">Sobra 1 · nota</span></div>
+          <div class="ctl"><span class="step"><button type="button" aria-label="Restar 1 a la croqueta"><i data-i="minus" class="sm"></i></button><input class="tnum" value="11" inputmode="numeric" aria-label="Llega ahora de la croqueta"><button type="button" aria-label="Sumar 1 a la croqueta"><i data-i="plus" class="sm"></i></button></span><span class="of">de 10 enviadas</span></div>
+          <div style="margin-top:12px"><label class="lbl" for="sn">Nota del sobrante <small>(obligatoria)</small></label><input class="field" id="sn" placeholder="Ej. Venía un bulto extra en la tarima" aria-invalid="true" aria-describedby="sne"><p class="notice d" id="sne"><i data-i="alert" class="sm"></i>Escribe por qué llegó 1 de más para poder recibir.</p></div>
+          <p class="notice m"><i data-i="tag" class="sm"></i>La pieza de más entra sin lote.</p>
+        </div>
+        <div class="line flag"><div class="top"><div><p class="nm">Antibiótico Veterinario Amoxicilina 250 mg</p><p class="sec">Enviado 12 · 2 lotes</p></div><span class="badge t-warn">Falta 2</span></div>
+          <div class="ctl"><span class="step"><button type="button" aria-label="Restar 1 a Amoxicilina"><i data-i="minus" class="sm"></i></button><input class="tnum" value="10" inputmode="numeric" aria-label="Llega ahora de Amoxicilina"><button type="button" aria-label="Sumar 1 a Amoxicilina"><i data-i="plus" class="sm"></i></button></span><span class="of">de 12 enviadas</span></div>
+          <p class="notice w"><i data-i="alert" class="sm"></i>Lote AMX-2611: aquí caduca el 31 oct 2027 y CEDIS dice 30 nov 2027. Se suma igual.</p>
+          <p class="notice m"><i data-i="history" class="sm"></i>Faltan 2: CEDIS decide si las devuelve a su stock o las da de baja.</p>
+        </div>
+        <div class="line"><div class="top"><div><p class="nm">Arnés Acolchado para Paseo · Mediano</p><p class="sec">Enviado 6</p></div><span class="badge t-ok">Completo</span></div><p class="dst"><i data-i="copy" class="sm"></i><span>Se guarda en <b>una copia nueva</b> <span class="m">· con precios de CEDIS</span></span></p></div>
+      </div>
+      <div class="sticky"><div class="tl"><span>Llegan <b class="tnum">51 de 52</b></span><span class="w"><i data-i="alert" class="sm"></i>Falta la nota de la croqueta</span></div><div class="g2"><button class="btn btn-outline" type="button">Cancelar</button><button class="btn btn-primary" type="button" disabled>Recibir</button></div></div>
+    </section>
+  </figure>
+
+  <!-- 5 faltante en origen -->
+  <figure>
+    <figcaption>5 · Resolver faltante <span>· CEDIS: devolver o dar de baja</span></figcaption>
+    <section class="phone" aria-label="Resolver faltante">
+      <div class="mbar"><button class="btn btn-icon" type="button" aria-label="Volver"><i data-i="back"></i></button><div class="t"><p class="meta">Recibido con diferencias · IKAAN PETS hoy 13:22</p><h2>Traspaso T-0235</h2></div><button class="btn btn-icon" type="button" aria-label="Más acciones"><i data-i="more"></i></button></div>
+      <div class="sumline"><span class="ok"><i data-i="check" class="sm"></i>3 de 4 sin pendientes</span><span class="w">1 faltante por resolver</span></div>
+      <div class="scroll">
+        <div class="line flag"><div class="top"><div><p class="nm">Antibiótico Veterinario Amoxicilina 250 mg</p><p class="sec">Enviado 12 · llegó 10 · lote AMX-2702</p></div><span class="badge t-warn">Falta 2</span></div>
+          <div class="rc" role="radiogroup" aria-label="Qué hacer con las 2 piezas">
+            <button class="rcard" type="button" role="radio" aria-checked="true"><span class="mk"><i data-i="check"></i></span><span><b>Devolver a CEDIS</b><span class="d">Regresan a tu stock, al lote AMX-2702.</span></span></button>
+            <button class="rcard" type="button" role="radio" aria-checked="false"><span class="mk"></span><span><b>Dar de baja</b><span class="d">Se dan por perdidas; no regresan a ningún stock.</span></span></button>
+          </div>
+          <div style="margin-top:12px"><label class="lbl" for="rm">Motivo <small>(obligatorio)</small></label><input class="field" id="rm" value="Se quedaron en el camión"></div>
+        </div>
+        <div class="line"><div class="top"><div><p class="nm">Croqueta Diamond Naturals Cordero y Arroz 13.6 kg</p><p class="sec">Enviado 10 · llegó 11</p></div><span class="badge t-warn">Sobró 1</span></div><p class="notice m"><i data-i="note" class="sm"></i>«Venía un bulto extra en la tarima» · Laura Méndez</p></div>
+        <div class="line"><div class="top"><div><p class="nm">Arena aglutinante para gato Ever Clean 9 kg</p><p class="sec">Enviado 24 · llegó 24</p></div><span class="badge t-ok">Completo</span></div></div>
+        <div class="line"><div class="top"><div><p class="nm">Arnés Acolchado para Paseo · Mediano</p><p class="sec">Enviado 6 · llegó 6</p></div><span class="badge t-ok">Completo</span></div></div>
+      </div>
+      <div class="sticky"><div class="g2"><button class="btn btn-outline" type="button">Después</button><button class="btn btn-primary" type="button">Resolver faltante</button></div></div>
+    </section>
+  </figure>
+
+  <!-- 6 éxito -->
+  <figure>
+    <figcaption>6 · Recibido <span>· IKAAN PETS, con avisos</span></figcaption>
+    <section class="phone" aria-label="Traspaso recibido">
+      <div class="mbar"><button class="btn btn-icon" type="button" aria-label="Cerrar"><i data-i="x"></i></button><div class="t"><p class="meta">De CEDIS</p><h2>T-0235</h2></div></div>
+      <div class="scroll">
+        <div class="done" role="status"><span class="tile"><i data-i="checkc"></i></span><h3>Traspaso T-0235 recibido</h3><p>Hoy 13:22 · IKAAN PETS · Laura Méndez</p><span class="badge t-warn">Recibido con diferencias</span></div>
+        <ul class="list">
+          <li class="ok"><i data-i="check" class="sm"></i><span><b>51 piezas entraron a tu stock</b><span class="m">«Entrada por traspaso» en el kardex de IKAAN PETS.</span></span></li>
+          <li class="w"><i data-i="alert" class="sm"></i><span><b>Faltaron 2 de Amoxicilina</b><span class="m">Avisamos a CEDIS para que decida qué pasa con ellas.</span></span></li>
+          <li class="ok"><i data-i="copy" class="sm"></i><span><b>Se creó Arnés Acolchado para Paseo · Mediano</b><span class="m">Con precios de CEDIS. El próximo traspaso se guarda ahí solo.</span></span></li>
+          <li class="w"><i data-i="alert" class="sm"></i><span><b>La copia quedó sin código de barras</b><span class="m">Aquí ya lo usa otra variante. Revísalo en el producto.</span></span></li>
+        </ul>
+      </div>
+      <div class="sticky"><div class="stack"><button class="btn btn-primary btn-block" type="button">Ver traspaso</button><button class="btn btn-outline btn-block" type="button">Volver a «Por recibir»</button></div></div>
+    </section>
+  </figure>
+</main>
+<script>
+const P={more:'<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',x:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',checks:'<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>',scan:'<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 7v10M12 7v10M17 7v10"/>',plus:'<path d="M5 12h14"/><path d="M12 5v14"/>',minus:'<path d="M5 12h14"/>',down:'<path d="m6 9 6 6 6-6"/>',alert:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',tag:'<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5"/>',check:'<path d="M20 6 9 17l-5-5"/>',arrow:'<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',sliders:'<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',send:'<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/>',link:'<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',copy:'<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',history:'<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',inbox:'<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>'};
+const ic=(n,c='')=>`<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${P[n]}</svg>`;
+P.menu='<path d="M4 12h16"/><path d="M4 6h16"/><path d="M4 18h16"/>';
+P.back='<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>';
+P.checkc='<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>';
+P.note='<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>';
+document.querySelectorAll('i[data-i]').forEach(e=>e.outerHTML=ic(e.dataset.i,e.className));
+document.getElementById('theme').addEventListener('click',()=>{const d=document.documentElement;d.dataset.theme=d.dataset.theme==='dark'?'':'dark'});
+document.querySelectorAll('[role="radiogroup"]').forEach(g=>g.addEventListener('click',e=>{const b=e.target.closest('[role="radio"]');if(!b)return;g.querySelectorAll('[role="radio"]').forEach(x=>{const on=x===b;x.setAttribute('aria-checked',on);const m=x.querySelector('.mk');if(m)m.innerHTML=on?ic('check'):''})}));
+</script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+{
+  "title": "Inventario · Traspasos entre sucursales",
+  "brief": "Traspasos entre sucursales (handoff 71) para CEDIS → IKAAN PETS, el flujo que el cliente tenía en Pulpos (234 traspasos, algunos atorados en «Enviado»). Estados Borrador → Enviado → Recibido / Recibido con diferencias → resuelto, más Cancelado; folio T asignado al crear el borrador; el origen arma, envía, cancela y resuelve faltantes, el destino solo ve lo enviado y lo recibe. Al recibir, cada producto se guarda por vínculo guardado → código de barras → SKU → copia, y quien recibe puede crear la copia o elegir otro producto (se recuerda); preguntar o automático según la configuración del destino; el sobrante pide nota; el faltante lo resuelve el origen devolviéndolo a su stock o dándolo de baja; avisos de lote con otra caducidad, destino sin lotes y copia sin código. Filtro de atorados en «Enviado» y configuración (folio, días para atorado, productos nuevos, precios de la copia, costo). El dueño rechazó una pantalla tipo formulario largo y pidió que se vea como «Recibir mercancía» (lista de verificación con Enviado · Llega ahora · Resultado, barra fija de resumen y renglones que se abren solos). Tres direcciones de estructura distinta a 1440×900 más móvil 390 con estados para la recomendada. Productos de dev: Arena aglutinante para gato Ever Clean 9 kg, Croqueta Diamond Naturals Cordero y Arroz 13.6 kg, Arnés Acolchado para Paseo · Mediano y Antibiótico Veterinario Amoxicilina 250 mg con lotes. Sin checkboxes, permisos y no roles, español neutro de México con tú; interacciones simuladas, sin peticiones.",
+  "feature": "odd/tasks/branch-transfers.md",
+  "artboards": [
+    {
+      "file": "01-bandeja-y-checklist.html",
+      "title": "01 · Bandeja + checklist (recomendada)",
+      "tradeoff": "Se siente igual que «Recibir mercancía», que al dueño ya le gustó: la página Traspasos tiene pestañas Enviados / Por recibir / Todos, el filtro «Atorados en «Enviado»» con una franja que dice qué hacer, y la columna «Qué sigue». Armar, recibir y resolver abren el mismo slideover grande con la lista de verificación (Enviado · Llega ahora · Resultado · Se guarda en), suponen que llegó todo, resaltan y abren solos los renglones con diferencia o sin destino, y la barra fija enlaza a lo que bloquea. La columna «Se guarda en» explica el porqué («Vinculado en T-0231», «Mismo código de barras») y deja crear copia o elegir otro. Pierde: no da una vista de todo el flujo a la vez (eso lo hace la 02) y la historia del traspaso queda en el detalle, no a la vista (eso lo hace la 03).",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-tablero-por-estado.html",
+      "title": "02 · Tablero por estado",
+      "tradeoff": "Es lo mejor para ver dónde se atora el flujo: columnas Borrador / Enviado / Recibido con diferencias / Cerrado con a quién le toca, tarjetas con folio, piezas y antigüedad, los atorados en color, y un panel lateral con el paso de la tarjeta elegida (recibir, resolver, cancelar envío). Pierde: el panel de 480 px apila cada producto en vez de una fila comparable, cuesta más con 20 o más productos; el tablero se ve distinto en cada sucursal (IKAAN PETS no ve borradores, así que su primera columna queda vacía); con 228 cerrados la última columna solo puede resumir; y no se parece a «Recibir mercancía».",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-linea-de-tiempo.html",
+      "title": "03 · Línea de tiempo del traspaso",
+      "tradeoff": "Es la más fácil de auditar: un traspaso es una historia (Creado → Enviado → Recibir → Diferencias resueltas), con quién y cuándo en cada paso, lo que salió por lote, una bitácora con avisos y movimientos de kardex, y el paso actual abierto como formulario. Pierde: no resuelve la bandeja (necesita otra lista para llegar aquí); el formulario vive dentro de una columna y la elección de destino es un select que corta los nombres largos; es más lento para quien recibe varios traspasos al día; y se acerca al «formulario largo» que el dueño rechazó.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "04-movil-y-estados.html",
+      "title": "04 · Móvil 390 y estados (de la 01, recomendada)",
+      "tradeoff": "Muestra la 01 en el teléfono con las mismas filas de verificación, botones de 44 px y barra fija con «Llegan 51 de 52» y lo que bloquea. Cubre seis estados: bandeja vacía, atorados en «Enviado» con «Cancelar envío» y motivo, producto que no existe en IKAAN PETS (crear copia o elegir otro), sobrante que pide nota (con aviso de lote con otra caducidad), faltante que CEDIS resuelve (Devolver a CEDIS o Dar de baja) y «Traspaso T-0235 recibido» con el aviso de copia sin código de barras. Pierde: elegir otro producto abre una búsqueda a pantalla completa (no dibujada) y el tablero es alto porque pone los seis teléfonos lado a lado.",
+      "width": 1320,
+      "height": 1940
+    }
+  ]
+}

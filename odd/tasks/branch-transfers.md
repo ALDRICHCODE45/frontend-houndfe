@@ -15,3 +15,4 @@ Branch feat/branch-transfers in worktree ../frontend-houndfe-worktrees/branch-tr
 
 ## Log
 - L1 (2026-12-09): handoff 71 copied (486 lines, receive §10 implemented). Backend spec read from houndfe-backend/odd/tasks/branch-transfers.md.
+- L2 (2026-12-09): design/branch-transfers/ written: 01-bandeja-y-checklist.html (recommended, chosen for implementation per owner «implementa la que recomiendes»), 02-tablero-por-estado.html and 03-linea-de-tiempo.html (alternatives), 04-movil-y-estados.html (mobile 390 + states of 01). Branch rebased on feat/po-receiving to reuse the receiving checklist components (dependent branch: merge after feat/po-receiving).
