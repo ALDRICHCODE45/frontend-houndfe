@@ -130,6 +130,16 @@ const canRegisterPayment = computed(
     && sale.value?.paymentStatus !== SALE_PAYMENT_STATUS.PAID
     && sale.value?.status === SALE_STATUS.CONFIRMED,
 )
+// One primary per surface: while a shortage blocks the sale and «Volver a apartar» is offered (same
+// rule as SaleDetailStockCard), that action leads and «Registrar pago» drops to secondary.
+const reReserveLeads = computed(
+  () => sale.value?.hasStockShortage === true && canUpdateSale.value && sale.value?.status === SALE_STATUS.CONFIRMED,
+)
+const registerPaymentButton = computed(() =>
+  reReserveLeads.value
+    ? { color: 'neutral' as const, variant: 'outline' as const, class: 'sales-detail-primary-action' }
+    : { class: 'hf-primary-control sales-detail-primary-action' },
+)
 
 // BE handoff 24 §1–§2: the live pay-in-store hold and its «Cambiar plazo» (`update:Sale`). Any
 // payment or a cancellation ends it, and the refetched sale hides it.
@@ -519,7 +529,7 @@ watch(
                 icon="i-lucide-credit-card"
                 size="sm"
                 data-testid="register-payment-header"
-                class="hf-primary-control sales-detail-primary-action"
+                v-bind="registerPaymentButton"
                 :disabled="isSubmitting"
                 @click="debtModalOpen = true"
               >
@@ -867,7 +877,7 @@ watch(
           block
           icon="i-lucide-credit-card"
           data-testid="register-payment-mobile"
-          class="hf-primary-control sales-detail-primary-action"
+          v-bind="registerPaymentButton"
           :disabled="isSubmitting"
           @click="debtModalOpen = true"
         >
