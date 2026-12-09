@@ -314,6 +314,9 @@ const BACKEND_PERMISSION_REGISTRY: Record<string, readonly string[]> = {
   ProcurementGoodsReceipt: ['create', 'read', 'update'],
   ProcurementGoodsReceiptReversal: ['create'],
   ProcurementReceivingSettings: ['read', 'update'],
+  // Handoff 71 §7: send, receive, cancel and resolve are new verbs.
+  BranchTransfer: ['read', 'create', 'send', 'receive', 'cancel', 'resolve'],
+  BranchTransferSettings: ['read', 'update'],
   ProductEditorialDraft: ['read', 'update', 'publish'],
   Quotation: ['create', 'read', 'update', 'delete'],
   SaleRefund: ['read', 'update'],
@@ -867,6 +870,7 @@ const S5B_MODULES: Array<[string, string, string[]]> = [
     ['ProcurementPurchaseOrder', 'ProcurementOrderConfirmation', 'ProcurementOrderCancellation', 'ProcurementOrderClosure'],
   ],
   ['procurement', 'Recepciones de compra', ['ProcurementGoodsReceipt', 'ProcurementGoodsReceiptReversal', 'ProcurementReceivingSettings']],
+  ['procurement', 'Traspasos entre sucursales', ['BranchTransfer', 'BranchTransferSettings']],
   ['hr', 'Colaboradores', ['Employee']],
   ['hr', 'Documentos', ['EmployeeDocument']],
   ['hr', 'Contactos de emergencia', ['EmployeeEmergencyContact']],

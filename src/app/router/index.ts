@@ -569,6 +569,18 @@ const router = createRouter({
         permission: ['create', 'ProcurementGoodsReceipt'] as RoutePermission,
       },
     },
+    // Handoff 71 §11: transfers between branches. Tab (?vista), status (?estado), stuck filter (?atorados=1) and the
+    // open transfer (?traspaso=<id> or «nuevo») live in the URL, so notifications and the kardex can link to them.
+    {
+      path: '/inventory/transfers',
+      name: 'inventory-transfers',
+      component: () => import('@/features/inventory-transfers/views/TransfersView.vue'),
+      meta: {
+        layout: 'dashboard',
+        rememberAsLanding: true,
+        permission: ['read', 'BranchTransfer'] as RoutePermission,
+      },
+    },
     {
       path: '/procurement/suppliers',
       name: 'procurement-suppliers',

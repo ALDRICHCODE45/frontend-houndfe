@@ -1,0 +1,112 @@
+import type { BranchTransfer, MatchedBy, ShortageAction, TransferCostPolicy, TransferLine, TransferStatus } from '../interfaces/transfer.types'
+
+export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
+
+export const statusLabels: Record<TransferStatus, string> = {
+  DRAFT: 'Borrador', SENT: 'Enviado', RECEIVED: 'Recibido', RECEIVED_WITH_DIFFERENCES: 'Recibido con diferencias', CANCELLED: 'Cancelado',
+}
+// design/system.md StatusBadge: a draft is always neutral; a pending difference is warning, never danger.
+export const statusTones: Record<TransferStatus, Tone> = {
+  DRAFT: 'neutral', SENT: 'info', RECEIVED: 'success', RECEIVED_WITH_DIFFERENCES: 'warning', CANCELLED: 'neutral',
+}
+export const statusItems = (Object.keys(statusLabels) as TransferStatus[]).map(value => ({ label: statusLabels[value], value }))
+
+const DAY = 86_400_000
+const pieces = (count: number) => `${count} ${count === 1 ? 'pieza' : 'piezas'}`
+export const piecesText = pieces
+
+/** Whole days since the transfer was sent (for «Lleva N días sin recibirse»). */
+export function daysSinceSent(transfer: Pick<BranchTransfer, 'sentAt'>, now: Date): number {
+  return transfer.sentAt ? Math.max(0, Math.floor((now.getTime() - new Date(transfer.sentAt).getTime()) / DAY)) : 0
+}
+/** Units still waiting for the source to decide (shortages without resolution). */
+export function pendingShortage(transfer: Pick<BranchTransfer, 'lines'>): number {
+  return transfer.lines.reduce((sum, line) => sum + (line.shortageResolution ? 0 : line.shortageQuantity ?? 0), 0)
+}
+export const unresolvedShortageLines = (transfer: Pick<BranchTransfer, 'lines'>): TransferLine[] =>
+  transfer.lines.filter(line => (line.shortageQuantity ?? 0) > 0 && !line.shortageResolution)
+
+export interface NextStep { text: string; tone: 'warning' | 'muted'; icon: string | null }
+/** Design 01 «Qué sigue»: what happens next, from the point of view of the branch that looks. */
+export function nextStep(transfer: BranchTransfer, now: Date): NextStep {
+  const outgoing = transfer.direction === 'OUTGOING'
+  switch (transfer.status) {
+    case 'DRAFT': return { text: 'Listo para enviar', tone: 'muted', icon: null }
+    case 'SENT': {
+      if (transfer.stale) {
+        const days = daysSinceSent(transfer, now)
+        return { text: `Lleva ${days} ${days === 1 ? 'día' : 'días'} sin recibirse`, tone: 'warning', icon: 'i-lucide-clock' }
+      }
+      return { text: outgoing ? `Por recibir en ${transfer.destination.name}` : 'Recíbelo cuando llegue', tone: 'muted', icon: null }
+    }
+    case 'RECEIVED_WITH_DIFFERENCES': {
+      const missing = pendingShortage(transfer)
+      return { text: outgoing ? `Falta resolver ${pieces(missing)}` : `${transfer.source.name} resuelve ${pieces(missing)} ${missing === 1 ? 'faltante' : 'faltantes'}`, tone: 'warning', icon: null }
+    }
+    case 'RECEIVED': return { text: 'Cerrado', tone: 'muted', icon: null }
+    case 'CANCELLED': return { text: transfer.sentAt ? 'Envío cancelado · el stock regresó' : 'Borrador cancelado', tone: 'muted', icon: null }
+  }
+}
+
+/** «De CEDIS» for the destination, «A IKAAN PETS» for the source. */
+export function otherBranchText(transfer: Pick<BranchTransfer, 'direction' | 'source' | 'destination'>): string {
+  return transfer.direction === 'INCOMING' ? `De ${transfer.source.name}` : `A ${transfer.destination.name}`
+}
+
+const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+const pad = (value: number) => String(value).padStart(2, '0')
+export function shortDate(iso: string | null, now: Date): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  const sameDay = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate()
+  if (sameDay) return `hoy ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  return `${date.getDate()} ${MONTHS[date.getMonth()]}${date.getFullYear() === now.getFullYear() ? '' : ` ${date.getFullYear()}`}`
+}
+export function dayText(iso: string | null): string {
+  if (!iso) return '—'
+  const [year, month, day] = iso.slice(0, 10).split('-').map(Number)
+  return `${day} ${MONTHS[(month ?? 1) - 1]} ${year}`
+}
+/** The date column: the last thing that happened. */
+export function dateText(transfer: BranchTransfer, now: Date): string {
+  switch (transfer.status) {
+    case 'DRAFT': return `Creado ${shortDate(transfer.createdAt, now)}`
+    case 'SENT': return `Enviado ${shortDate(transfer.sentAt, now)}`
+    case 'RECEIVED':
+    case 'RECEIVED_WITH_DIFFERENCES': return `Recibido ${shortDate(transfer.receivedAt, now)}`
+    case 'CANCELLED': return `Cancelado ${shortDate(transfer.cancelledAt, now)}`
+  }
+}
+
+/** §10.1 matchedBy, as design 01 «Se guarda en» explains it. The link's origin folio is not in the contract. */
+export function matchReason(matchedBy: MatchedBy): string {
+  return { LINK: 'Vinculado en un traspaso anterior', BARCODE: 'Mismo código de barras', SKU: 'Mismo SKU', NONE: 'No existe en esta sucursal' }[matchedBy]
+}
+
+const WARNINGS: Record<string, string> = {
+  DESTINATION_WITHOUT_LOTS: 'Aquí el producto no maneja lotes: todo entra sin lote.',
+  LOT_EXPIRATION_DIFFERS: 'Un lote ya existía aquí con otra caducidad. Se sumó igual; revisa la caducidad de la caja.',
+  COPY_CODE_DROPPED: 'La copia se creó sin código de barras o SKU: aquí ya lo usa otro producto. Revísalo en el producto.',
+}
+export function warningText(code: string): string {
+  return WARNINGS[code] ?? `Aviso de la recepción: ${code}`
+}
+
+export const shortageActionLabels: Record<ShortageAction, string> = { RETURN_TO_SOURCE: 'Devuelto a su stock', WRITE_OFF: 'Dado de baja' }
+export const costPolicyLabels: Record<TransferCostPolicy, string> = { LAST_COST: 'Último costo', WEIGHTED_AVERAGE: 'Promedio ponderado', KEEP: 'Mantener costo' }
+
+export interface TransferStep { key: string; label: string; state: 'done' | 'current' | 'upcoming'; count: number }
+/** design/system.md step strip; shows where the transfer stands, never navigation. */
+export function transferSteps(transfer: Pick<BranchTransfer, 'status' | 'lines' | 'sentAt'>): TransferStep[] {
+  const step = (key: string, label: string, state: TransferStep['state'], count = 0): TransferStep => ({ key, label, state, count })
+  switch (transfer.status) {
+    case 'DRAFT': return [step('build', 'Armar', 'current'), step('sent', 'Enviado', 'upcoming'), step('received', 'Recibido', 'upcoming'), step('closed', 'Cerrado', 'upcoming')]
+    case 'SENT': return [step('created', 'Creado', 'done'), step('sent', 'Enviado', 'done'), step('receive', 'Recibir', 'current'), step('closed', 'Cerrado', 'upcoming')]
+    case 'RECEIVED_WITH_DIFFERENCES':
+      return [step('created', 'Creado', 'done'), step('sent', 'Enviado', 'done'), step('received', 'Recibido', 'done'), step('close', 'Cerrar', 'current', unresolvedShortageLines(transfer).length)]
+    case 'RECEIVED': return [step('created', 'Creado', 'done'), step('sent', 'Enviado', 'done'), step('received', 'Recibido', 'done'), step('closed', 'Cerrado', 'done')]
+    case 'CANCELLED': return [step('created', 'Creado', 'done'), ...(transfer.sentAt ? [step('sent', 'Enviado', 'done')] : []), step('cancelled', 'Cancelado', 'done')]
+  }
+}
+
+export const lineName = (line: Pick<TransferLine, 'productName' | 'variantName'>) => [line.productName || 'Sin nombre', line.variantName].filter(Boolean).join(' · ')

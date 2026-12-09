@@ -30,7 +30,9 @@ export interface StockSnapshot {
 }
 
 // Handoff 69 §5: PURCHASE_RECEIPT / PURCHASE_RECEIPT_REVERSAL, grouped under the receipt id.
+// Handoff 71 §8: TRANSFER_OUT / TRANSFER_IN / TRANSFER_OUT_REVERSAL / TRANSFER_SHORTAGE_RETURN, grouped under the transfer id.
 export type MovementType = 'OPENING' | 'INITIAL' | 'ADJUSTMENT' | 'SALE' | 'SALE_CANCELLATION' | 'REMOVAL' | 'PURCHASE_RECEIPT' | 'PURCHASE_RECEIPT_REVERSAL'
+  | 'TRANSFER_OUT' | 'TRANSFER_IN' | 'TRANSFER_OUT_REVERSAL' | 'TRANSFER_SHORTAGE_RETURN'
 export type RemovalCause = 'PRODUCT_DELETED' | 'VARIANT_DELETED' | 'FIRST_VARIANT_ZEROING'
 export type AdjustmentReason = 'PHYSICAL_COUNT' | 'DAMAGE' | 'EXPIRED' | 'THEFT_LOSS' | 'DATA_ENTRY_CORRECTION' | 'OTHER'
 
@@ -48,7 +50,7 @@ export interface StockMovement {
   reason: AdjustmentReason | null
   note: string | null
   removalCause: RemovalCause | null
-  group: { type: 'SALE' | 'ADJUSTMENT' | 'PRODUCT' | 'PURCHASE_RECEIPT'; id: string } | null
+  group: { type: 'SALE' | 'ADJUSTMENT' | 'PRODUCT' | 'PURCHASE_RECEIPT' | 'TRANSFER'; id: string } | null
   actor: { displayName: string }
   createdAt: string
   /** Handoff 50 §10: the sale of a SALE/SALE_CANCELLATION movement; null otherwise (a replayed adjustment receipt may omit it). */

@@ -1,0 +1,64 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import StatusBadge from '@/core/shared/components/StatusBadge.vue'
+import HfCombobox from '@/core/shared/components/form/HfCombobox.vue'
+import { usePurchaseOrderVariants, type OrderProductReadContext } from '@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts'
+import ReceiptQuantityStepper from '@/features/procurement/receipts/components/ReceiptQuantityStepper.vue'
+import type { DraftRow } from '../utils/transfer-draft'
+
+// One product of the draft: Producto · Variante · Envías · Resultado · Quitar (a card on a phone).
+const props = defineProps<{ row: DraftRow; context: OrderProductReadContext; mobile: boolean; disabled?: boolean; messages: string[]; available: number | null }>()
+const emit = defineEmits<{ 'update:row': [row: DraftRow]; remove: [] }>()
+const name = computed(() => [props.row.name || 'Sin nombre', props.row.variantName].filter(Boolean).join(' · '))
+const choosingVariant = computed(() => props.row.hasVariants === true && props.row.lineId === null)
+const variants = usePurchaseOrderVariants(() => choosingVariant.value ? props.row.productId : null, () => props.context)
+const variantItems = computed(() => variants.items.value.map(item => ({ label: item.name, value: item.id })))
+function pickVariant(value: string | string[] | null) {
+  if (typeof value !== 'string') return
+  emit('update:row', { ...props.row, variantId: value, variantName: variants.items.value.find(item => item.id === value)?.name ?? null })
+}
+function setQuantity(value: string) { emit('update:row', { ...props.row, quantity: value }) }
+const result = computed(() => {
+  if (props.available !== null) return { label: `Disponible: ${props.available}`, tone: 'warning' as const }
+  if (props.messages.length) return { label: 'Revisa este producto', tone: 'danger' as const }
+  return { label: 'Listo', tone: 'success' as const }
+})
+const testId = computed(() => `draft-line-${props.row.lineId ?? props.row.key}`)
+</script>
+
+<template>
+  <li v-if="mobile" :data-testid="testId" :class="{ 'is-flagged': available !== null || messages.length }">
+    <div class="tr-card-top">
+      <div class="min-w-0">
+        <p class="rc-name">{{ name }}</p>
+        <p v-if="row.lineId && row.variantName" class="rc-sub">Variante {{ row.variantName }}</p>
+      </div>
+      <button type="button" class="tr-remove" :aria-label="`Quitar ${name}`" :disabled="disabled" @click="emit('remove')"><UIcon name="i-lucide-x" aria-hidden="true" /></button>
+    </div>
+    <HfCombobox v-if="choosingVariant" data-testid="draft-variant" label="Variante" placeholder="Elige la variante" :items="variantItems" :model-value="row.variantId" :disabled="disabled" @update:model-value="pickVariant" />
+    <div class="rc-card-control">
+      <ReceiptQuantityStepper :model-value="row.quantity" :name="name" :min="1" :pending="null" quantity-label="Envías" :disabled="disabled" :invalid="messages.length > 0" large @update:model-value="setQuantity" />
+      <StatusBadge :label="result.label" :tone="result.tone" aria-prefix="Resultado:" />
+    </div>
+    <p v-for="(message, n) in messages" :key="n" class="tr-notice is-danger"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ message }}</p>
+  </li>
+  <div v-else :data-testid="testId" class="tr-line" role="row">
+    <div class="tr-row is-draft" :class="{ 'is-flagged': available !== null || messages.length }">
+      <div role="cell" class="rc-cell"><span class="rc-name">{{ row.name || 'Sin nombre' }}</span></div>
+      <div role="cell" class="rc-cell">
+        <HfCombobox v-if="choosingVariant" data-testid="draft-variant" :label="`Variante de ${row.name}`" placeholder="Elige la variante" :items="variantItems" :model-value="row.variantId" :disabled="disabled" @update:model-value="pickVariant" />
+        <span v-else class="rc-sub">{{ row.variantName ?? '—' }}</span>
+      </div>
+      <div role="cell" class="rc-cell rc-center">
+        <ReceiptQuantityStepper :model-value="row.quantity" :name="name" :min="1" :pending="null" quantity-label="Envías" :disabled="disabled" :invalid="messages.length > 0" @update:model-value="setQuantity" />
+      </div>
+      <div role="cell" class="rc-cell">
+        <StatusBadge :label="result.label" :tone="result.tone" aria-prefix="Resultado:" />
+        <span v-for="(message, n) in messages" :key="n" class="tr-notice is-danger">{{ message }}</span>
+      </div>
+      <div role="cell" class="rc-cell rc-center">
+        <button type="button" class="tr-remove" :aria-label="`Quitar ${name}`" :disabled="disabled" @click="emit('remove')"><UIcon name="i-lucide-x" aria-hidden="true" /></button>
+      </div>
+    </div>
+  </div>
+</template>

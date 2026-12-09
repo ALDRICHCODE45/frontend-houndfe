@@ -76,6 +76,10 @@ function openSale(saleId: string) {
 function openReceipt(receiptId: string) {
   void router?.push({ path: '/procurement/receipts', query: { recepcion: receiptId } })
 }
+// Handoff 71 §8: a transfer row opens its transfer (the route checks read:BranchTransfer).
+function openTransfer(transferId: string) {
+  void router?.push({ path: '/inventory/transfers', query: { traspaso: transferId } })
+}
 
 function onApplied(result: AdjustmentResult) {
   apply(result.stock)
@@ -184,6 +188,7 @@ function reload() {
           :fetching="movements.isFetching.value" :error="kardexError" :has-more="movements.hasMore.value"
           :loading-more="movements.isFetchingMore.value" :load-more-error="movements.loadMoreError.value" :filters="filters"
           @load-more="movements.loadMore" @refresh="movements.refresh" @open-sale="openSale" @open-receipt="openReceipt"
+          @open-transfer="openTransfer"
         />
       </div>
       <StockAdjustmentDialog

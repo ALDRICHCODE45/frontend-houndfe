@@ -2,13 +2,14 @@
 import { computed } from 'vue'
 import { arrivingOf } from '../utils/receipt-checklist'
 // «Llega ahora»: − / the typed quantity / +. The text stays as typed, so a decimal still reaches validation.
-const props = defineProps<{ modelValue: string; name: string; min: number; max?: number | null; pending: number | null; disabled?: boolean; invalid?: boolean; describedby?: string; large?: boolean }>()
+// Shared with branch transfers (handoff 71): `referenceLabel` names the reference figure («enviado» there).
+const props = withDefaults(defineProps<{ modelValue: string; name: string; min: number; max?: number | null; pending: number | null; disabled?: boolean; invalid?: boolean; describedby?: string; large?: boolean; referenceLabel?: string; quantityLabel?: string }>(), { max: undefined, describedby: undefined, referenceLabel: 'pendiente', quantityLabel: 'Llega ahora' })
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const count = computed(() => arrivingOf({ quantity: props.modelValue }))
 const canAdd = computed(() => props.max === null || props.max === undefined || count.value < props.max)
 function step(by: number) { emit('update:modelValue', String(Math.max(props.min, count.value + by))) }
 const valueOf = (event: Event) => (event.target as HTMLInputElement).value
-const inputLabel = computed(() => `Llega ahora de ${props.name}${props.pending !== null ? `, pendiente ${props.pending}` : ''}`)
+const inputLabel = computed(() => `${props.quantityLabel} de ${props.name}${props.pending !== null ? `, ${props.referenceLabel} ${props.pending}` : ''}`)
 </script>
 
 <template>

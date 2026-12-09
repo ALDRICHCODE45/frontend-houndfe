@@ -1,0 +1,120 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import StatusBadge from '@/core/shared/components/StatusBadge.vue'
+import HfRadioCards from '@/core/shared/components/selection/HfRadioCards.vue'
+import type { OrderProductReadContext } from '@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts'
+import ReceiptQuantityStepper from '@/features/procurement/receipts/components/ReceiptQuantityStepper.vue'
+import type { DestinationMode } from '../interfaces/transfer.types'
+import { dayText, matchReason, warningText } from '../utils/transfer-presentation'
+import { needsDestination, noteMissing, receivedOf, rowName, rowResult, withChoice, type PickedProduct, type ReceiveRow } from '../utils/transfer-receive'
+import TransferProductPick from './TransferProductPick.vue'
+
+// One line of the receive checklist (design 01): Enviado · Llega ahora · Resultado · Se guarda en, with where it goes,
+// the surplus note, the shortage and the lots behind ▾ (a card on a phone, design 04). The parent decides when it opens.
+const props = defineProps<{ row: ReceiveRow; index: number; context: OrderProductReadContext; mobile: boolean; expanded: boolean; disabled?: boolean; sourceName: string; destinationName: string; copyPrices: boolean | null }>()
+const emit = defineEmits<{ 'update:row': [row: ReceiveRow]; toggle: [] }>()
+const name = computed(() => rowName(props.row))
+const uid = computed(() => `receive-line-${props.row.lineId}`)
+const result = computed(() => rowResult(props.row))
+const flagged = computed(() => result.value.kind !== 'complete' || needsDestination(props.row))
+const received = computed(() => receivedOf(props.row))
+function setQuantity(value: string) { emit('update:row', { ...props.row, quantity: value }) }
+function setNote(event: Event) { emit('update:row', { ...props.row, note: (event.target as HTMLInputElement).value }) }
+function choose(value: string) { if (value === 'MATCH' || value === 'COPY' || value === 'PICK') emit('update:row', withChoice(props.row, value as DestinationMode)) }
+function setPick(pick: PickedProduct | null) { emit('update:row', { ...props.row, pick, touched: true }) }
+
+const proposalName = computed(() => [props.row.proposal.productName, props.row.proposal.variantName].filter(Boolean).join(' · '))
+const destination = computed(() => {
+  const row = props.row
+  if (row.choice === 'MATCH' && row.proposal.productId) return { title: proposalName.value, why: matchReason(row.proposal.matchedBy), icon: row.proposal.matchedBy === 'LINK' ? 'i-lucide-link' : 'i-lucide-check', warning: false }
+  if (row.choice === 'COPY') return { title: `Crear copia en ${props.destinationName}`, why: `Con los datos de ${props.sourceName}`, icon: 'i-lucide-copy', warning: false }
+  if (row.choice === 'PICK' && row.pick) return { title: [row.pick.name, row.pick.variantName].filter(Boolean).join(' · '), why: row.pick.hasVariants && !row.pick.variantId ? 'Elige la variante' : 'Elegido por ti · se recordará', icon: 'i-lucide-hand', warning: row.pick.hasVariants && !row.pick.variantId }
+  if (row.choice === 'PICK') return { title: 'Otro producto', why: 'Busca dónde se guarda', icon: 'i-lucide-triangle-alert', warning: true }
+  return { title: `No existe en ${props.destinationName}`, why: 'Elige dónde se guarda', icon: 'i-lucide-triangle-alert', warning: true }
+})
+const choices = computed(() => [
+  ...(props.row.proposal.productId ? [{ value: 'MATCH', label: 'Usar el que ya tienes', description: `${proposalName.value} · ${matchReason(props.row.proposal.matchedBy).toLowerCase()}` }] : []),
+  { value: 'COPY', label: 'Crear copia', description: `Mismo nombre, SKU, código y variantes de ${props.sourceName}${props.copyPrices === false ? ', sin sus precios' : props.copyPrices ? ', con sus precios' : ''}. Empieza con estas ${received.value ?? props.row.sent} piezas.` },
+  { value: 'PICK', label: 'Elegir otro producto', description: 'Si aquí lo tienes con otro nombre o código.' },
+])
+const lots = computed(() => props.row.lots)
+const toggleLabel = computed(() => `${props.expanded ? 'Ocultar' : 'Ver'} detalle de ${name.value}`)
+</script>
+
+<template>
+  <component :is="mobile ? 'li' : 'div'" :id="uid" data-testid="receive-row" :data-line="row.lineId" :class="mobile ? { 'is-flagged': flagged } : 'tr-line'" :role="mobile ? undefined : 'rowgroup'" :aria-label="mobile ? undefined : `Renglón ${index + 1}: ${name}`">
+    <template v-if="mobile">
+      <div class="tr-card-top">
+        <div class="min-w-0">
+          <p class="rc-name">{{ name }}</p>
+          <p class="rc-sub">{{ row.sku ? `${row.sku} · ` : '' }}Enviado <b class="hf-figure">{{ row.sent }}</b><template v-if="lots.length"> · {{ lots.length }} {{ lots.length === 1 ? 'lote' : 'lotes' }}</template></p>
+        </div>
+        <StatusBadge data-testid="row-result" :label="result.label" :tone="result.tone" aria-prefix="Resultado:" />
+      </div>
+      <div class="rc-card-control">
+        <ReceiptQuantityStepper :model-value="row.quantity" :name="name" :min="0" :pending="row.sent" reference-label="enviado" :disabled="disabled" :invalid="result.kind === 'invalid'" large @update:model-value="setQuantity" />
+        <span class="rc-sub">de {{ row.sent }} {{ row.sent === 1 ? 'enviada' : 'enviadas' }}</span>
+      </div>
+      <p data-testid="row-destination" class="tr-why" :class="{ 'is-warning': destination.warning }"><UIcon :name="destination.icon" aria-hidden="true" />Se guarda en <b>{{ destination.title }}</b> · {{ destination.why }}</p>
+      <button type="button" data-testid="row-toggle" class="rc-more" :aria-expanded="expanded" :aria-controls="`${uid}-detail`" :aria-label="toggleLabel" @click="emit('toggle')">
+        {{ expanded ? 'Ocultar detalle' : 'Cambiar dónde se guarda o ver lotes' }}<UIcon :name="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-right'" aria-hidden="true" />
+      </button>
+    </template>
+    <div v-else class="tr-row is-receive" :class="{ 'is-flagged': flagged }" role="row">
+      <div role="cell" class="rc-cell">
+        <span class="rc-name">{{ name }}</span>
+        <span class="rc-sub">
+          <span v-if="row.sku">{{ row.sku }}</span>
+          <span v-if="row.variantName" class="rc-tag">Variante {{ row.variantName }}</span>
+          <span v-if="lots.length" class="rc-tag"><UIcon name="i-lucide-tag" aria-hidden="true" />{{ lots.length }} {{ lots.length === 1 ? 'lote' : 'lotes' }}</span>
+        </span>
+      </div>
+      <div role="cell" class="rc-cell rc-num"><span class="rc-fig hf-figure">{{ row.sent }}</span></div>
+      <div role="cell" class="rc-cell rc-center">
+        <ReceiptQuantityStepper :model-value="row.quantity" :name="name" :min="0" :pending="row.sent" reference-label="enviado" :disabled="disabled" :invalid="result.kind === 'invalid'" @update:model-value="setQuantity" />
+      </div>
+      <div role="cell" class="rc-cell">
+        <StatusBadge data-testid="row-result" :label="result.label" :tone="result.tone" aria-prefix="Resultado:" />
+        <span v-if="result.kind === 'short' || result.kind === 'missing'" class="tr-note">{{ sourceName }} decide qué pasa</span>
+      </div>
+      <div role="cell" class="rc-cell">
+        <div data-testid="row-destination" class="tr-dest">
+          <b :title="destination.title">{{ destination.title }}</b>
+          <span class="tr-why" :class="{ 'is-warning': destination.warning }"><UIcon :name="destination.icon" aria-hidden="true" />{{ destination.why }}</span>
+        </div>
+      </div>
+      <div role="cell" class="rc-cell rc-center">
+        <button type="button" data-testid="row-toggle" class="rc-expand" :aria-expanded="expanded" :aria-controls="`${uid}-detail`" :aria-label="toggleLabel" @click="emit('toggle')"><UIcon name="i-lucide-chevron-down" aria-hidden="true" /></button>
+      </div>
+    </div>
+    <div v-if="expanded" :id="`${uid}-detail`" :data-testid="`receive-detail-${row.lineId}`" :class="mobile ? 'tr-detail' : 'rc-detail-row'" :role="mobile ? undefined : 'row'">
+      <div :role="mobile ? undefined : 'cell'" :class="mobile ? undefined : ['tr-detail', { 'is-attention': flagged || row.warnings.length > 0 }]">
+        <p class="tr-detail-title" :class="{ 'is-warning': needsDestination(row) }">
+          <UIcon v-if="needsDestination(row)" name="i-lucide-triangle-alert" aria-hidden="true" />Se guarda en<template v-if="!row.proposal.productId"> · este producto no existe en {{ destinationName }}</template>
+        </p>
+        <HfRadioCards :items="choices" :model-value="row.choice" :label="`Dónde se guarda ${name}`" :disabled="disabled" @update:model-value="choose" />
+        <TransferProductPick v-if="row.choice === 'PICK'" :model-value="row.pick" :context="context" :name="name" :disabled="disabled" @update:model-value="setPick" />
+        <p class="tr-notice"><UIcon name="i-lucide-link" aria-hidden="true" />Lo que elijas se recuerda: el próximo traspaso de este producto se guarda igual sin preguntarte.</p>
+        <template v-if="result.kind === 'over'">
+          <p class="tr-detail-title is-warning"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />Llegan {{ result.diff }} más de lo enviado. Escribe por qué.</p>
+          <label class="order-field">Nota del sobrante <span class="order-hint">(obligatoria)</span>
+            <input data-testid="surplus-note" type="text" maxlength="500" :value="row.note" placeholder="Ej. Venía un bulto extra en la tarima" :aria-invalid="noteMissing(row) ? 'true' : undefined" :disabled="disabled" @input="setNote" />
+          </label>
+          <p class="tr-notice">Las piezas de más entran sin lote.</p>
+        </template>
+        <p v-if="result.kind === 'short' || result.kind === 'missing'" class="tr-notice is-warning">
+          <UIcon name="i-lucide-triangle-alert" aria-hidden="true" />Faltan {{ result.diff }}. Se guarda lo que llegó y el traspaso queda «Recibido con diferencias» hasta que {{ sourceName }} decida si las devuelve a su stock o las da de baja.
+        </p>
+        <template v-if="lots.length">
+          <p class="tr-detail-title"><UIcon name="i-lucide-tag" aria-hidden="true" />Lotes que salieron de {{ sourceName }}</p>
+          <div class="tr-lots" role="table" :aria-label="`Lotes de ${name}`">
+            <span class="is-head" role="columnheader">Lote</span><span class="is-head" role="columnheader">Caducidad</span><span class="is-head is-num" role="columnheader">Enviado</span>
+            <template v-for="lot in lots" :key="lot.lotNumber"><span class="hf-figure">{{ lot.lotNumber }}</span><span>{{ dayText(lot.expirationDate) }}</span><span class="is-num hf-figure">{{ lot.quantity }}</span></template>
+          </div>
+          <p class="tr-notice">Lo que llega llena los lotes en este orden; lo que falte es lo último.</p>
+        </template>
+        <p v-for="warning in row.warnings" :key="warning" class="tr-notice is-warning"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ warningText(warning) }}</p>
+      </div>
+    </div>
+  </component>
+</template>

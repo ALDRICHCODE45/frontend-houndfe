@@ -1,0 +1,154 @@
+import { computed, shallowRef, toValue, type MaybeRefOrGetter } from 'vue'
+import type { BranchTransfer, DraftInput, ReceiveInput, ShortageAction } from '../interfaces/transfer.types'
+import { insufficientStockDetail, transferCommandMessage, type TransferOperation } from '../utils/transfer-errors'
+import { useTransferCommands, type TransferCommandKind } from './useTransferCommands'
+import { useBranches, useReceivePreview, useTransfer } from './useTransfers'
+
+export interface TransferPanelContext {
+  userId: string
+  tenantId: string
+  ready: boolean
+  canRead: boolean
+  canCreate: boolean
+  canSend: boolean
+  canCancel: boolean
+  canReceive: boolean
+  canResolve: boolean
+  canReadProduct: boolean
+}
+export type PanelMode = 'loading' | 'error' | 'new' | 'draft' | 'receive' | 'received' | 'view'
+export type PanelDialog = 'send' | 'cancel' | 'delete' | null
+export interface PendingDraft { input: DraftInput; dirty: boolean; pieces: number; destinationName: string }
+
+// One transfer in the slideover (design 01): the draft for the source, the receive checklist for the destination,
+// the result (and the shortage resolution) afterwards. Every write goes through useTransferCommands.
+export function useTransferPanel(transferId: MaybeRefOrGetter<string | null>, context: MaybeRefOrGetter<TransferPanelContext>, hooks: { created: (id: string) => void; deleted: () => void }) {
+  const id = shallowRef<string | null>(toValue(transferId))
+  const scope = computed(() => toValue(context))
+  const detail = useTransfer(id, scope)
+  // A command answers the whole transfer: it shows at once, and the refetch replaces it when it is as new.
+  const latest = shallowRef<BranchTransfer | null>(null)
+  const transfer = computed(() => {
+    const read = detail.transfer.value
+    if (latest.value && (!read || read.id !== latest.value.id || read.version < latest.value.version)) return latest.value
+    return read
+  })
+  const commands = useTransferCommands(() => ({ ...scope.value, canUpdateSettings: false }))
+  const received = shallowRef<BranchTransfer | null>(null)
+  const receivable = computed(() => transfer.value?.direction === 'INCOMING' && transfer.value.status === 'SENT' && scope.value.canReceive)
+  const preview = useReceivePreview(id, () => ({ ...scope.value, canRead: scope.value.canReceive }), () => receivable.value)
+  const isDraft = computed(() => id.value === null || (transfer.value?.direction === 'OUTGOING' && transfer.value.status === 'DRAFT'))
+  const branches = useBranches(() => ({ ...scope.value, canRead: scope.value.canRead && isDraft.value && scope.value.canCreate }))
+
+  const mode = computed<PanelMode>(() => {
+    if (received.value) return 'received'
+    if (id.value === null) return 'new'
+    if (!transfer.value) return detail.error.value ? 'error' : 'loading'
+    if (isDraft.value && scope.value.canCreate) return 'draft'
+    if (receivable.value) return 'receive'
+    return 'view'
+  })
+
+  const dialog = shallowRef<PanelDialog>(null)
+  const reason = shallowRef('')
+  const notice = shallowRef('')
+  const pending = shallowRef<PendingDraft | null>(null)
+  const formKey = shallowRef(0)
+  const operationOf: Record<TransferCommandKind, TransferOperation> = { create: 'create', update: 'update', remove: 'remove', send: 'send', cancel: 'cancel', receive: 'receive', resolve: 'resolve', settings: 'settings' }
+  const message = computed(() => transferCommandMessage(commands.error.value, commands.hasUncertainResult.value, operationOf[commands.lastKind.value ?? 'send']))
+  const readMessage = computed(() => detail.error.value ? transferCommandMessage(detail.error.value, false, 'read') : '')
+  const locked = computed(() => commands.isPending.value || commands.hasUncertainResult.value)
+  const shortages = computed(() => commands.lastKind.value === 'send' ? insufficientStockDetail(commands.error.value, transfer.value?.lines ?? []) : [])
+
+  function adopt(next: BranchTransfer) {
+    latest.value = next
+    if (id.value !== next.id) { id.value = next.id; hooks.created(next.id) }
+  }
+  function startFeedback() { notice.value = ''; commands.clearFeedback() }
+
+  /** Saves the draft (create or replace) and answers the saved transfer, or null when it did not save. */
+  async function save(input: DraftInput): Promise<BranchTransfer | null> {
+    const current = transfer.value
+    const outcome = id.value === null || !current ? await commands.create(input) : await commands.update(current.id, { ...input, expectedVersion: current.version })
+    if (outcome.status !== 'applied' || outcome.kind === 'remove' || outcome.kind === 'settings') return null
+    adopt(outcome.transfer)
+    return outcome.transfer
+  }
+  async function saveDraft(input: DraftInput) {
+    startFeedback()
+    const saved = await save(input)
+    if (saved) { notice.value = `Borrador ${saved.folio} guardado. Aún no sale stock.`; formKey.value++ }
+  }
+  function requestSend(draft: PendingDraft) {
+    startFeedback()
+    pending.value = draft
+    dialog.value = 'send'
+  }
+  async function confirmSend() {
+    const draft = pending.value
+    if (!draft) return
+    let current = transfer.value
+    if (id.value === null || !current || draft.dirty) {
+      current = await save(draft.input)
+      if (!current) { dialog.value = null; return }
+      formKey.value++
+    }
+    const outcome = await commands.send(current.id, { expectedVersion: current.version })
+    dialog.value = null
+    if (outcome.status === 'applied' && outcome.kind === 'send') {
+      adopt(outcome.transfer)
+      pending.value = null
+      notice.value = `Traspaso ${outcome.transfer.folio} enviado. El stock ya salió de ${outcome.transfer.source.name}.`
+    }
+  }
+  function open(next: Exclude<PanelDialog, null>) { startFeedback(); reason.value = ''; dialog.value = next }
+  function dismiss() { if (!locked.value) { dialog.value = null; commands.clearFeedback() } }
+  async function confirmCancel() {
+    const current = transfer.value
+    if (!current) return
+    const outcome = await commands.cancel(current.id, { expectedVersion: current.version, reason: reason.value })
+    if (outcome.status === 'applied' && outcome.kind === 'cancel') {
+      dialog.value = null
+      adopt(outcome.transfer)
+      notice.value = current.status === 'SENT' ? `Envío cancelado. El stock regresó a ${current.source.name}.` : 'Borrador cancelado. No se movió stock.'
+    }
+  }
+  async function confirmDelete() {
+    const current = transfer.value
+    if (!current) return
+    const outcome = await commands.remove(current.id, { expectedVersion: current.version })
+    dialog.value = null
+    if (outcome.status === 'applied') hooks.deleted()
+  }
+  async function receive(input: ReceiveInput) {
+    const current = transfer.value
+    if (!current) return
+    startFeedback()
+    const outcome = await commands.receive(current.id, input)
+    if (outcome.status === 'applied' && outcome.kind === 'receive') { adopt(outcome.transfer); received.value = outcome.transfer }
+  }
+  async function resolve(lineId: string, action: ShortageAction, text: string) {
+    const current = transfer.value
+    if (!current) return
+    startFeedback()
+    const outcome = await commands.resolve(current.id, { expectedVersion: current.version, lineId, action, reason: text })
+    if (outcome.status === 'applied' && outcome.kind === 'resolve') {
+      adopt(outcome.transfer)
+      notice.value = outcome.transfer.status === 'RECEIVED' ? `Faltante resuelto. El traspaso ${outcome.transfer.folio} quedó cerrado.` : 'Faltante resuelto.'
+    }
+  }
+  async function retry() {
+    const kind = commands.lastKind.value
+    const outcome = await commands.retry()
+    if (outcome.status !== 'applied' || outcome.kind === 'settings') return
+    if (outcome.kind === 'remove') { hooks.deleted(); return }
+    adopt(outcome.transfer)
+    dialog.value = null
+    if (kind === 'receive') received.value = outcome.transfer
+    if (kind === 'create' || kind === 'update') formKey.value++
+  }
+  function showTransfer() { received.value = null }
+
+  return { id, transfer, detail, preview, branches, commands, mode, dialog, reason, notice, pending, formKey, message, readMessage, locked, shortages,
+    saveDraft, requestSend, confirmSend, open, dismiss, confirmCancel, confirmDelete, receive, resolve, retry, showTransfer }
+}

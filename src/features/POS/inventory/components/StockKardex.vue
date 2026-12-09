@@ -21,7 +21,7 @@ const props = defineProps<{
   /** The name of the product-level bucket (`Sin lote` next to lots, `Existencias` for a plain product). */
   untracked?: string
 }>()
-const emit = defineEmits<{ 'load-more': []; refresh: []; 'open-sale': [saleId: string]; 'open-receipt': [receiptId: string] }>()
+const emit = defineEmits<{ 'load-more': []; refresh: []; 'open-sale': [saleId: string]; 'open-receipt': [receiptId: string]; 'open-transfer': [transferId: string] }>()
 const filter = defineModel<{ kind: 'lot' | 'variant'; id: string } | null>('filter', { default: null })
 
 const expanded = ref<ReadonlySet<string>>(new Set())
@@ -114,6 +114,10 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
             v-if="row.original.receiptId" type="button" data-testid="kardex-receipt" class="kardex-sale"
             @click="emit('open-receipt', row.original.receiptId)"
           >Ver recepción</button>
+          <button
+            v-if="row.original.transferId" type="button" data-testid="kardex-transfer" class="kardex-sale"
+            @click="emit('open-transfer', row.original.transferId)"
+          >Ver traspaso</button>
         </div>
       </template>
       <template #createdAt-cell="{ row }">
@@ -151,6 +155,10 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
             v-if="row.receiptId" type="button" data-testid="kardex-receipt" class="kardex-sale"
             @click="emit('open-receipt', row.receiptId)"
           >Ver recepción</button>
+          <button
+            v-if="row.transferId" type="button" data-testid="kardex-transfer" class="kardex-sale"
+            @click="emit('open-transfer', row.transferId)"
+          >Ver traspaso</button>
           <div class="kardex-card-footer">
             <span v-if="plain" class="hf-figure">Existencias {{ number(row.productBalanceAfter) }}</span>
             <span v-else class="hf-figure">Saldo {{ row.balanceAfter === null ? '—' : number(row.balanceAfter) }} · Total {{ number(row.productBalanceAfter) }}</span>

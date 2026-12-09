@@ -12,6 +12,11 @@ const APP_ACTIONS: AppAction[] = [
   'validate',
   // ODD owner-decisions-permissions T6 (handoff 59): start:DeliveryRoute would drop silently without it.
   'start',
+  // Handoff 71 §7: send/receive/cancel/resolve:BranchTransfer would drop silently without them.
+  'send',
+  'receive',
+  'cancel',
+  'resolve',
   'manage',
 ]
 const APP_SUBJECTS: AppSubject[] = [
@@ -24,6 +29,9 @@ const APP_SUBJECTS: AppSubject[] = [
   'ProcurementGoodsReceipt',
   'ProcurementGoodsReceiptReversal',
   'ProcurementReceivingSettings',
+  // Handoff 71 §7: without these entries every transfer grant drops silently.
+  'BranchTransfer',
+  'BranchTransferSettings',
   'Order',
   'User',
   'Role',

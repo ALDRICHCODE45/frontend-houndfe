@@ -57,6 +57,11 @@ export type AppAction =
   // ODD owner-decisions-permissions T6 (handoff 59 §1 rows 3-4): start:DeliveryRoute
   // («Iniciar mis rutas asignadas», own routes only). Never implied by create/update.
   | 'start'
+  // Handoff 71 §7: branch transfer verbs. New, never implied by create/update.
+  | 'send'
+  | 'receive'
+  | 'cancel'
+  | 'resolve'
   | 'manage'
 export type AppSubject =
   | 'Product'
@@ -69,6 +74,9 @@ export type AppSubject =
   | 'ProcurementGoodsReceipt'
   | 'ProcurementGoodsReceiptReversal'
   | 'ProcurementReceivingSettings'
+  // Handoff 71 §7: branch transfers (read/create/send/receive/cancel/resolve) and their settings (read/update).
+  | 'BranchTransfer'
+  | 'BranchTransferSettings'
   | 'Order'
   | 'User'
   | 'Role'

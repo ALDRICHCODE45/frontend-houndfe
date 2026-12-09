@@ -10,6 +10,11 @@ const TYPE_LABELS: Record<MovementType, string> = {
   REMOVAL: 'Baja',
   PURCHASE_RECEIPT: 'Entrada por compra',
   PURCHASE_RECEIPT_REVERSAL: 'Reversa de compra',
+  // Handoff 71 §8: the backend does not translate movement types.
+  TRANSFER_OUT: 'Salida por traspaso',
+  TRANSFER_IN: 'Entrada por traspaso',
+  TRANSFER_OUT_REVERSAL: 'Reversa de traspaso',
+  TRANSFER_SHORTAGE_RETURN: 'Devolución de faltante',
 }
 const REMOVAL_LABELS: Record<RemovalCause, string> = {
   PRODUCT_DELETED: 'Producto eliminado',
@@ -52,6 +57,8 @@ export interface KardexRow {
   saleFolio: string | null
   /** Handoff 69 §5: the goods receipt behind a purchase row (its group id); null otherwise. */
   receiptId: string | null
+  /** Handoff 71 §8: the branch transfer behind a transfer row (its group id); null otherwise. */
+  transferId: string | null
 }
 
 function rowOf(movement: StockMovement, kind: KardexRow['kind'], key: string, untracked?: string): KardexRow {
@@ -64,10 +71,12 @@ function rowOf(movement: StockMovement, kind: KardexRow['kind'], key: string, un
     saleId: kind === 'child' ? null : movement.saleId ?? null,
     saleFolio: kind === 'child' ? null : movement.saleFolio ?? null,
     receiptId: kind !== 'child' && movement.group?.type === 'PURCHASE_RECEIPT' ? movement.group.id : null,
+    transferId: kind !== 'child' && movement.group?.type === 'TRANSFER' ? movement.group.id : null,
   }
 }
 // A sale writes a row per bucket it consumed; a receipt one per lot it filled. Both fold under their group.
-const FOLDED_GROUPS = new Set(['SALE', 'PURCHASE_RECEIPT'])
+// A transfer writes one row per bucket too (handoff 71 §8).
+const FOLDED_GROUPS = new Set(['SALE', 'PURCHASE_RECEIPT', 'TRANSFER'])
 const sameOperation = (a: StockMovement, b: StockMovement) =>
   Boolean(a.group && b.group && FOLDED_GROUPS.has(a.group.type)) && a.group!.type === b.group!.type && a.group!.id === b.group!.id && a.type === b.type
 

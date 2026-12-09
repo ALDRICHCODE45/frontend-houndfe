@@ -942,7 +942,8 @@ describe('ability with Shipment and ShippingCharge subjects (ODD pos-orders-ship
   })
 
   it('rejects malformed Shipment codes without revoking the valid sibling grant', () => {
-    updateAbilityFromPermissionCodes(['read:Shipment:extra', 'cancel:Shipment', 'read:Shipment'])
+    // `cancel` became a real verb with handoff 71 (cancel:BranchTransfer); an unknown verb keeps the case.
+    updateAbilityFromPermissionCodes(['read:Shipment:extra', 'frobnicate:Shipment', 'read:Shipment'])
     expect(ability.can('read', 'Shipment')).toBe(true)
     expect(ability.rules).toEqual([{ action: 'read', subject: 'Shipment' }])
   })
