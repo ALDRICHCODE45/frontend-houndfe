@@ -443,6 +443,7 @@ describe('QuotationTotalsFooter — bulk lines', () => {
         }),
       },
     })
-    expect(wrapper.find('[data-testid="items-count"]').text()).toMatch(/4\s*unidades/i)
+    // Live bulk audit M4: weights are counted apart, never added to the units.
+    expect(wrapper.find('[data-testid="items-count"]').text()).toContain('2 productos · 3 unidades · 1 por peso')
   })
 })

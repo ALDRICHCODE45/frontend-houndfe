@@ -71,7 +71,7 @@ async function openAdjust(wrapper: VueWrapper, label: string) {
   await flushPromises()
 }
 async function typeAdjustment(wrapper: VueWrapper, quantity: string, reason = 'DAMAGE') {
-  await wrapper.get('[data-testid="adjustment-mode"] [value="remove"]').trigger('click')
+  await wrapper.findAll('[data-testid="adjustment-mode"] [role="radio"]').find((b) => b.text() === 'Restar')!.trigger('click')
   await wrapper.get('input[name="quantity"]').setValue(quantity)
   wrapper.findComponent({ name: 'Select' }).vm.$emit('update:modelValue', reason)
   await flushPromises()
@@ -559,5 +559,25 @@ describe('stock reading layout (live audit)', () => {
     await flushPromises()
     expect(differs.get('[data-testid="stock-sellable"]').text()).toBe('64')
     expect(differs.get('[data-testid="stock-sellable-hint"]').text()).toBe('Vendible no cuenta los lotes vencidos.')
+  })
+})
+
+// Live bulk audit M8: after an applied adjustment the product readings (detail, list, variants, lots
+// and the POS catalog) are marked stale, for unit and bulk products alike; the panel keeps the stock
+// it got back (no re-read of its own).
+describe('stock panel — the product page follows an adjustment (audit M8)', () => {
+  it('invalidates the product and POS catalog readings, not the panel stock', async () => {
+    const wrapper = setup()
+    await flushPromises()
+    const client = mounted[mounted.length - 1]!.client
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    await openAdjust(wrapper, 'Lote L-2027-01')
+    vi.mocked(inventoryApi.adjust).mockResolvedValue({ movement: movement('m2'), stock: snapshot() } as AdjustmentResult)
+    await typeAdjustment(wrapper, '8')
+    const keys = invalidate.mock.calls.map((call) => (call[0] as { queryKey: unknown[] }).queryKey)
+    expect(keys).toContainEqual(['products', 'branch-1'])
+    expect(keys).toContainEqual(['sales', 'branch-1', 'pos-catalog'])
+    expect(keys).not.toContainEqual(['inventory-stock'])
+    expect(inventoryApi.getStock).toHaveBeenCalledTimes(1)
   })
 })

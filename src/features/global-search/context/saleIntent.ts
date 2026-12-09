@@ -9,6 +9,8 @@ import { readonly, shallowRef } from 'vue'
 export interface SaleIntent {
   productId: string
   variantId: string | null
+  /** Handoff 73 §5.2: a PRESENTATION hit sells one pack of it, never the bare product. */
+  presentationId?: string
 }
 
 const pending = shallowRef<SaleIntent | null>(null)
@@ -17,7 +19,9 @@ const pending = shallowRef<SaleIntent | null>(null)
 export const pendingSaleIntent = readonly(pending)
 
 export function requestSaleWithProduct(intent: SaleIntent): void {
-  pending.value = { productId: intent.productId, variantId: intent.variantId }
+  pending.value = intent.presentationId
+    ? { productId: intent.productId, variantId: intent.variantId, presentationId: intent.presentationId }
+    : { productId: intent.productId, variantId: intent.variantId }
 }
 
 /** Returns the pending product once and clears it. */

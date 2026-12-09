@@ -131,7 +131,7 @@ async function submitBulkEdit(choice: BulkQuantityChoice) {
 /** Compact `${formatted}` for the unit price — matches SaleItemRow. A weight line's price is per kg / l. */
 const unitPriceText = computed(() =>
   isWeight.value
-    ? `${formatCentsMXN(props.item.unitPriceCents)}/${props.item.displayUnit}`
+    ? `${formatCentsMXN(props.item.unitPriceCents)} / ${props.item.displayUnit}`
     : formatCentsMXN(props.item.unitPriceCents),
 )
 
@@ -311,11 +311,12 @@ function onItemAction(key: string): void {
       <div v-if="!props.readonly && isWeight" class="flex items-center gap-1.5 mt-1" data-testid="quantity-row">
         <span class="hf-figure text-sm font-medium" data-testid="bulk-quantity">{{ quantityText }}</span>
         <UButton
-          size="xs"
+          size="sm"
           color="neutral"
           variant="outline"
           icon="i-lucide-scale"
           label="Cambiar cantidad"
+          class="min-h-11"
           data-testid="bulk-quantity-change"
           :aria-label="`Cambiar la cantidad de ${props.item.productName}`"
           @click="bulkEditOpen = true"

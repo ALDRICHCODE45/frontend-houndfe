@@ -408,3 +408,19 @@ describe('ProductSearchResultItem — bulk stock texts', () => {
     expect(wrapper.text()).not.toContain('4600')
   })
 })
+
+// Live bulk audit B3: a bulk stock badge reads «5.000 kg», never «#5.000 kg».
+describe('ProductSearchResultItem — bulk stock badge (audit B3)', () => {
+  it('drops the «#» in front of a kg figure; unit products keep «#120»', () => {
+    const bulk = mount(ProductSearchResultItem, {
+      props: {
+        item: {
+          id: 'g1', name: 'Croqueta', sku: null, barcode: null, unit: 'KILOGRAMO', hasVariants: false, useStock: true,
+          category: null, brand: null, mainImage: null, images: [], price: null, variants: [],
+          soldInBulk: true, quantityScale: 1000, displayUnit: 'kg', stock: { quantity: 5000, minQuantity: 0, quantityDisplay: '5.000' },
+        },
+      },
+    })
+    expect(bulk.get('[data-testid="stock-badge"]').text()).toBe('5.000 kg')
+  })
+})

@@ -473,8 +473,8 @@ async function handleAddPresentation(productId: string, variantId: string | null
     // Verify L5: the draft no longer toasts bulk refusals (the dialog shows them inline); a scan has
     // no dialog, so it says it here, once.
     useToast().add({
-      title: 'No se agregó la presentación',
-      description: error instanceof Error ? error.message : 'No se pudo agregar la presentación.',
+      title: 'No se agregó el paquete',
+      description: error instanceof Error ? error.message : 'No se pudo agregar el paquete.',
       color: 'error',
     })
   }

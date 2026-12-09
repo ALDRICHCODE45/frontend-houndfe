@@ -12,6 +12,7 @@ import {
   formatPricePerUnit,
   parseKgInput,
   presentationErrorMessage,
+  productUnitWords,
   quantityText,
   scaledQuantityText,
   readBulkConversionError,
@@ -74,7 +75,7 @@ describe('conversionPreview — what happens before converting (§11)', () => {
       displayUnit: 'kg',
     })
     expect(preview.canConvert).toBe(false)
-    expect(preview.headline).toContain('12.400 kg no es un número entero de kg')
+    expect(preview.issues.join(' ')).toContain('12.400 kg no es un número entero de kg')
   })
 
   it('back to units with active presentations asks to archive them first', () => {
@@ -86,7 +87,7 @@ describe('conversionPreview — what happens before converting (§11)', () => {
       displayUnit: 'kg',
       activePresentations: 2,
     })
-    expect(preview.notes.join(' ')).toContain('Archiva las 2 presentaciones')
+    expect(preview.issues.join(' ')).toContain('Archiva los 2 paquetes')
   })
 })
 
@@ -153,7 +154,7 @@ describe('bulkBlockerText — every §3.4 kind has its own text', () => {
     ['SALE_STOCK_SHORTAGES', 1, '1 venta con stock faltante sin resolver'],
     ['TRANSFERS_IN_PROGRESS', 2, '2 traspasos sin cerrar con este producto'],
     ['PENDING_PURCHASE_ORDERS', 1, '1 orden de compra con pendiente de recibir'],
-    ['ACTIVE_PRESENTATIONS', 2, '2 presentaciones activas'],
+    ['ACTIVE_PRESENTATIONS', 2, '2 paquetes activos'],
   ])('%s × %i', (kind, count, title) => {
     expect(bulkBlockerText({ kind, count }).title).toBe(title)
   })
@@ -220,7 +221,7 @@ describe('presentationErrorMessage (§4.3)', () => {
           owner: { productId: 'p', variantId: null, name: 'Croqueta Adulto', variantName: null, presentationId: 'pr1' },
         }),
       ),
-    ).toBe('Ese código ya es de una presentación de «Croqueta Adulto».')
+    ).toBe('Ese código ya es de un paquete de «Croqueta Adulto».')
     expect(
       presentationErrorMessage(
         apiError(409, {
@@ -233,13 +234,13 @@ describe('presentationErrorMessage (§4.3)', () => {
 
   it('maps the other codes in clear Spanish', () => {
     expect(presentationErrorMessage(apiError(409, { code: 'SKU_IN_USE' }))).toBe(
-      'Ese SKU ya lo tiene otro producto, variante o presentación.',
+      'Ese SKU ya lo tiene otro producto, variante o paquete.',
     )
     expect(presentationErrorMessage(apiError(422, { code: 'PRODUCT_NOT_BULK' }))).toBe(
-      'Solo un producto a granel puede tener presentaciones.',
+      'Solo un producto a granel puede tener paquetes.',
     )
     expect(presentationErrorMessage(apiError(422, { code: 'PRESENTATION_VARIANT_REQUIRED' }))).toBe(
-      'Elige la variante de la que se descuenta esta presentación.',
+      'Elige la variante de la que se descuenta este paquete.',
     )
     expect(presentationErrorMessage(apiError(400, { code: 'PRESENTATION_QUANTITY_INVALID' }))).toBe(
       'Escribe la cantidad en kg, mayor que 0 y con hasta 3 decimales.',
@@ -265,5 +266,41 @@ describe('scaledQuantityText / quantityText', () => {
     expect(quantityText({ value: 12400, display: '12.400', scale: 1000, unit: 'kg' })).toBe('12.400 kg')
     expect(quantityText({ value: 12400, scale: 1000, unit: 'kg' })).toBe('12.400 kg')
     expect(quantityText({ value: 3, display: '3', scale: 1, unit: null })).toBe('3')
+  })
+})
+
+// Live bulk audit B4 / M12: the back-to-units preview names the product's unit only and keeps the
+// reasons that block the primary apart from the informative notes.
+describe('conversionPreview — audit B4 / M12', () => {
+  it('B4: the whole-number note names only the product unit', () => {
+    const preview = conversionPreview({ toBulk: false, unit: 'KILOGRAMO', useStock: true, quantityDisplay: '2.000', displayUnit: 'kg' })
+    expect(preview.notes.join(' ')).toContain('número entero de kg.')
+    expect(preview.notes.join(' ')).not.toContain('kg o l')
+  })
+
+  it('M12: blocking reasons are listed apart, and say open documents may still block', () => {
+    const preview = conversionPreview({
+      toBulk: false, unit: 'KILOGRAMO', useStock: true, quantityDisplay: '5.250', displayUnit: 'kg', activePresentations: 2,
+    })
+    expect(preview.issues).toEqual([
+      'Archiva los 2 paquetes activos antes de regresar a unidades.',
+      '5.250 kg no es un número entero de kg: ajusta el inventario antes de regresar a unidades.',
+    ])
+    expect(preview.notes.join(' ')).not.toContain('Archiva')
+    expect(preview.notes.join(' ')).toContain('documentos abiertos')
+  })
+})
+
+// Live bulk audit B6 / M11: the product form names the product's unit («por kg», «Kilogramos»).
+describe('productUnitWords (audit B6 / M11)', () => {
+  it.each([
+    ['KILOGRAMO', 'por kg', 'Kilogramos'],
+    ['LITRO', 'por l', 'Litros'],
+    ['GRAMO', 'por g', 'Gramos'],
+    ['MILILITRO', 'por ml', 'Mililitros'],
+    ['UNIDAD', 'por Unidad', 'Unidades'],
+    ['PIEZA', 'por Unidad', 'Unidades'],
+  ])('%s → %s / %s', (unit, per, plural) => {
+    expect(productUnitWords(unit)).toEqual({ per, plural })
   })
 })

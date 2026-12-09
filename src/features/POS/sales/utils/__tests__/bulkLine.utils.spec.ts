@@ -5,6 +5,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   addItemQuantityBody,
+  bulkChoicePreview,
+  lineCountText,
+  stockRefusalText,
   bulkLineErrorMessage,
   changeQuantityBody,
   isWeightLine,
@@ -80,8 +83,8 @@ describe('line readings (§9.2) — quantityDisplay + displayUnit, never divided
     expect(lineQuantityText({ quantity: 400, quantityScale: 1000, displayUnit: 'kg', unitPriceCents: 100 })).toBe('400')
   })
 
-  it('the formula reads «0.400 kg × $100.00/kg» for weight and «2 × $40.00» for packages', () => {
-    expect(lineFormula(weightLine)).toBe('0.400 kg × $100.00/kg')
+  it('the formula reads «0.400 kg × $100.00 / kg» for weight and «2 × $40.00» for packages', () => {
+    expect(lineFormula(weightLine)).toBe('0.400 kg × $100.00 / kg')
     expect(lineFormula(presentationLine)).toBe('2 × $40.00')
     expect(lineFormula(normalLine)).toBe('3 × $10.00')
   })
@@ -125,7 +128,7 @@ describe('bulkLineErrorMessage (§9.4, §9.5)', () => {
   it('BULK_AMOUNT_TOO_SMALL names the price per kg', () => {
     expect(
       bulkLineErrorMessage(err(422, { code: 'BULK_AMOUNT_TOO_SMALL', amountCents: 1, pricePerKgCents: 8000 }), 'kg'),
-    ).toBe('El monto no alcanza ni 1 g al precio de $80.00/kg. Escribe un monto mayor.')
+    ).toBe('El monto no alcanza ni 1 g al precio de $80.00 / kg. Escribe un monto mayor.')
   })
 
   it('PRODUCT_NOT_BULK and PROMOTION_BULK_NOT_SUPPORTED', () => {
@@ -140,10 +143,10 @@ describe('bulkLineErrorMessage (§9.4, §9.5)', () => {
   it.each([
     ['BULK_QUANTITY_INVALID', 'Escribe un peso mayor que 0 con hasta 3 decimales.'],
     ['BULK_AMOUNT_UNPRICED', 'Este producto no tiene precio por kg: véndelo por peso.'],
-    ['PRESENTATION_ARCHIVED', 'Esa presentación está archivada. Elige otra.'],
-    ['PRESENTATION_NOT_FOUND', 'Esa presentación ya no existe. Elige otra.'],
-    ['PRESENTATION_QUANTITY_INVALID', 'Una presentación se vende por paquetes enteros.'],
-    ['PRESENTATION_PRICE_LIST_NOT_SUPPORTED', 'Las presentaciones no usan listas de precios: cambia el precio por paquete.'],
+    ['PRESENTATION_ARCHIVED', 'Ese paquete está archivado. Elige otro.'],
+    ['PRESENTATION_NOT_FOUND', 'Ese paquete ya no existe. Elige otro.'],
+    ['PRESENTATION_QUANTITY_INVALID', 'Un paquete se vende por piezas enteras.'],
+    ['PRESENTATION_PRICE_LIST_NOT_SUPPORTED', 'Los paquetes no usan listas de precios: cambia el precio por paquete.'],
     ['QUANTITY_INVALID', 'La cantidad debe ser un número entero mayor que 0.'],
   ])('%s', (code, message) => {
     expect(bulkLineErrorMessage(err(400, { code }), 'kg')).toBe(message)
@@ -152,5 +155,71 @@ describe('bulkLineErrorMessage (§9.4, §9.5)', () => {
   it('an unrelated error is not claimed (the caller keeps its own mapping)', () => {
     expect(bulkLineErrorMessage(err(422, { error: 'PRODUCT_ARCHIVED' }))).toBeNull()
     expect(bulkLineErrorMessage(new Error('x'))).toBeNull()
+  })
+})
+
+// Live bulk audit M4: summaries never add grams, packs and units together.
+describe('lineCountText (audit M4)', () => {
+  const weight = { quantity: 750, quantityScale: 1000, displayUnit: 'kg' as const, presentation: null, unitPriceCents: 1 }
+  const pack = {
+    quantity: 3, quantityScale: 1, displayUnit: null, unitPriceCents: 1,
+    presentation: { id: 'p', name: 'Bolsa', baseQuantity: 400, baseQuantityDisplay: '0.400', displayUnit: 'kg' as const },
+  }
+  const unit = { quantity: 2, unitPriceCents: 1 }
+
+  it('unit lines only read as before', () => {
+    expect(lineCountText([unit, { ...unit, quantity: 3 }])).toBe('2 productos · 5 unidades')
+    expect(lineCountText([])).toBe('0 productos · 0 unidades')
+    expect(lineCountText([{ ...unit, quantity: 1 }])).toBe('1 producto · 1 unidad')
+  })
+
+  it('weights and packs are counted on their own', () => {
+    expect(lineCountText([weight, { ...weight, quantity: 200 }, pack])).toBe('3 productos · 2 por peso · 3 paquetes')
+    expect(lineCountText([weight, unit, { ...pack, quantity: 1 }])).toBe('3 productos · 2 unidades · 1 por peso · 1 paquete')
+  })
+})
+
+// Live bulk audit M5: the dialog shows the result before confirming (preview only; the server decides).
+describe('bulkChoicePreview (audit M5)', () => {
+  it('by amount: the floor of the grams the money buys, and the money it costs', () => {
+    expect(bulkChoicePreview({ mode: 'amount', amountCents: 2000 }, 10000, 'kg')).toBe('$20.00 → 0.200 kg · $20.00')
+    expect(bulkChoicePreview({ mode: 'amount', amountCents: 2000 }, 7000, 'kg')).toBe('$20.00 → 0.285 kg · $19.95')
+  })
+
+  it('by weight: the price rounded half up per kg', () => {
+    expect(bulkChoicePreview({ mode: 'weight', quantityKg: '0.4' }, 10000, 'kg')).toBe('0.400 kg · $40.00')
+    expect(bulkChoicePreview({ mode: 'weight', quantityKg: '0.333' }, 12345, 'kg')).toBe('0.333 kg · $41.11')
+  })
+
+  it('by pack: packs × pack price', () => {
+    expect(bulkChoicePreview({ mode: 'presentation', presentationId: 'p', packages: 2 }, 10000, 'kg', 4000)).toBe('2 × $40.00 = $80.00')
+  })
+
+  it('no price, or an amount that buys nothing: no preview', () => {
+    expect(bulkChoicePreview({ mode: 'weight', quantityKg: '0.4' }, null, 'kg')).toBeNull()
+    expect(bulkChoicePreview({ mode: 'amount', amountCents: 5 }, 10000, 'kg')).toBe('$0.05 no alcanza ni 1 g')
+  })
+})
+
+// Live bulk audit A3: the over-stock refusal of a bulk product reads kg, never grams.
+describe('stockRefusalText (audit A3)', () => {
+  it('a bulk product: «Solo hay 5.000 kg disponibles; esta venta pediría 10.750 kg.»', () => {
+    expect(stockRefusalText('Available: 5000, Requested: 10750', { scale: 1000, unit: 'kg' })).toBe(
+      'Solo hay 5.000 kg disponibles; esta venta pediría 10.750 kg.',
+    )
+  })
+
+  it('a unit product keeps «Stock insuficiente. Disponible: 5»', () => {
+    expect(stockRefusalText('Available: 5, Requested: 10', null)).toBe('Stock insuficiente. Disponible: 5')
+    expect(stockRefusalText('otro mensaje', null)).toBe('otro mensaje')
+  })
+})
+
+// Live bulk audit B8: one price spacing in the UI: «$100.00 / kg».
+describe('price spacing (audit B8)', () => {
+  it('formulas use «$100.00 / kg» like the labels', () => {
+    expect(lineFormula({ quantity: 400, quantityScale: 1000, displayUnit: 'kg', quantityDisplay: '0.400', presentation: null, unitPriceCents: 10000 })).toBe(
+      '0.400 kg × $100.00 / kg',
+    )
   })
 })

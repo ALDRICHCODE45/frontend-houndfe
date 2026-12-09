@@ -354,3 +354,13 @@ describe('R6 — the body scrolls and the actions stay available', () => {
     expect(control, 'the cart must keep the shared 44px control height').toBeDefined()
   })
 })
+
+// Live bulk audit A1: «0.400 kg» never wraps out of the 32px quantity chip.
+describe('bulk quantity chip (audit A1)', () => {
+  it('a weight line sizes its chip to the content, on one line, at desktop and in the phone sheet', () => {
+    const css = readFileSync('src/features/POS/sales/styles/sales-pos-cart.css', 'utf8')
+    expect(css).toMatch(/\.sales-pos-line-bulk \.sales-pos-line-qty\s*\{[^}]*white-space:\s*nowrap/)
+    expect(css).toMatch(/\.sales-pos-line-bulk \.sales-pos-line-qty\s*\{[^}]*width:\s*auto/)
+    expect(css).toMatch(/\.sales-pos-line-bulk \.sales-pos-line-main\s*\{[^}]*grid-template-columns:\s*auto/)
+  })
+})

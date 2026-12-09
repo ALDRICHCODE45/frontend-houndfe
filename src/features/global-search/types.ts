@@ -83,6 +83,11 @@ export interface SearchSaleHandlers {
   requires?: readonly PermissionTuple[]
   /** One unit to the active sale (the catalog's add-to-sale handler). */
   addProduct: (productId: string, variantId: string | null) => void | Promise<void>
+  /**
+   * Handoff 73 §5.2: one pack of a bulk product (a PRESENTATION hit), through the sale's own pack
+   * add (`presentationId` + quantity 1). Without it a PRESENTATION hit offers no add.
+   */
+  addPresentation?: (productId: string, variantId: string | null, presentationId: string) => void | Promise<void>
   /** Opens the variant picker for a parent product (variantId null, hasVariants). */
   pickVariant: (productId: string) => void | Promise<void>
   /** Assigns the customer to the active sale. */

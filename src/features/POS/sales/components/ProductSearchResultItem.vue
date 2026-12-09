@@ -245,7 +245,7 @@ function isLowStock(item: PosCatalogItem): boolean {
         ]"
         data-testid="stock-badge"
       >
-        #{{ bulkStockText ?? item.stock.quantity }}
+        {{ bulkStockText ?? `#${item.stock.quantity}` }}
       </span>
     </div>
 

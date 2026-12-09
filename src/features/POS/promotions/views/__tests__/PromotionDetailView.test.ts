@@ -434,6 +434,33 @@ describe('PromotionDetailView — Field-level API errors (FIX 2)', () => {
     expect(errors[0].message).toBe('Hay targets duplicados. Revisa que no haya items repetidos.')
   })
 
+  it('a PROMOTION_BULK_NOT_SUPPORTED answer (code in `error`) reads in Spanish on targetItems, no toast', async () => {
+    const axiosErr = {
+      response: {
+        status: 400,
+        data: { statusCode: 400, error: 'PROMOTION_BULK_NOT_SUPPORTED', message: 'BUY_X_GET_Y promotions cannot target products sold in bulk' },
+      },
+      isAxiosError: true,
+    }
+    vi.mocked(promotionApi.create).mockRejectedValueOnce(axiosErr)
+
+    const wrapper = mountCreate()
+    await wrapper.find('[data-testid="form-submit-btn"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    await wrapper.vm.$nextTick()
+
+    const form = wrapper.find('[data-testid="promotion-form"]')
+    const errors = JSON.parse(form.attributes('data-api-errors') ?? '[]')
+    expect(errors).toEqual([
+      {
+        path: 'targetItems',
+        message: '«Lleva X paga Y» no aplica a productos a granel. Usa un descuento por porcentaje o por monto.',
+      },
+    ])
+    expect(mockToastAdd).not.toHaveBeenCalledWith(expect.objectContaining({ color: 'error' }))
+  })
+
   it('clears apiErrors when PromotionForm emits errorsCleared', async () => {
     const axiosErr = {
       response: { data: { error: 'INVALID_DATE_RANGE', message: 'date range' } },

@@ -1,4 +1,5 @@
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
+import { formatPricePerUnit, quantityText } from '@/features/POS/products/utils/bulk'
 import { QUOTATION_STATUS_LABEL } from '@/features/POS/quotations/constants/quotation.constants'
 import { BUSINESS_TIME_ZONE, orderMethodLabel } from '@/features/shipping/orders/utils/orderFormat'
 import { shipmentStatusBadge } from '@/features/shipping/orders/utils/shipmentFormat'
@@ -27,6 +28,10 @@ import type { SearchEntry, SearchEntryPrimary, SearchGroupId, SearchSaleHandlers
  * The exact match (group `exact`, owner L7) confirms its primary action on
  * Enter on the sale screen. Nothing here runs by itself.
  *
+ * Bulk (handoff 73 §5.2, live bulk audit A4): a bulk product reads «$100.00 / kg» and «5.250 kg
+ * disponibles» (the server text, never grams). A PRESENTATION hit is a pack: «Paquete de 0.400 kg»,
+ * «$40.00 / paquete», and its add adds that pack (`presentationId` + 1), never the bare product.
+ *
  * Privacy (risk item 2): the customer phone is shown exactly as the server
  * sends it (full only with read:CustomerPhone, «55 **** 5678» otherwise).
  */
@@ -35,8 +40,11 @@ export interface RemoteRowDeps {
   navigate: (to: string) => void
   /** Present only on the sale screen AND with the permissions its actions need. */
   sale: SearchSaleHandlers | null
-  /** «Vender ahora» outside the sale; null without the permission to sell. */
-  sellNow: ((productId: string, variantId: string | null) => void) | null
+  /**
+   * «Vender ahora» outside the sale; null without the permission to sell. A PRESENTATION hit also
+   * passes its pack, so the sale adds that pack (handoff 73 §5.2).
+   */
+  sellNow: ((productId: string, variantId: string | null, presentationId?: string) => void) | null
   now?: Date
 }
 
@@ -143,21 +151,43 @@ function productRow(item: RemoteSearchItem, exact: boolean, deps: RemoteRowDeps)
   const parentWithVariants = meta.hasVariants === true && !variantId
 
   const sku = str(meta.sku)
+  const packSize =
+    meta.presentation && str(meta.presentation.baseQuantityDisplay)
+      ? `Paquete de ${quantityText({ value: meta.presentation.baseQuantity, display: meta.presentation.baseQuantityDisplay, unit: meta.presentation.displayUnit ?? meta.displayUnit ?? null })}`
+      : str(meta.presentationId)
+        ? 'Paquete'
+        : null
   const context = join([
+    packSize,
     str(meta.brand),
     item.match?.field === 'barcode' ? `Código ${item.match.value}` : sku ? `SKU ${sku}` : null,
     item.match?.field === 'sku' && item.match.value !== sku ? `SKU ${item.match.value}` : null,
     !str(meta.brand) && !sku && item.match?.field !== 'barcode' ? str(item.subtitle) : null,
   ])
 
+  const presentationId = str(meta.presentationId)
+  const pack = presentationId ? (meta.presentation ?? null) : null
+  const bulkUnit = meta.soldInBulk === true && meta.displayUnit ? meta.displayUnit : null
+
   const priceCents = meta.priceCents
-  const value = typeof priceCents === 'number' && priceCents > 0 ? formatCentsMXN(priceCents) : 'Sin precio'
+  const priced = typeof priceCents === 'number' && priceCents > 0
+  const value = !priced
+    ? 'Sin precio'
+    : presentationId
+      ? `${formatCentsMXN(priceCents)} / paquete`
+      : formatPricePerUnit(priceCents, bulkUnit)
   let status: string | undefined
   let tone: 'danger' | undefined
   if (typeof meta.stock === 'number') {
-    if (meta.stock <= 0) {
+    if (presentationId && meta.addable === false && meta.stock > 0) {
+      // Handoff 73 §5.2: a pack row is addable only when a whole pack fits.
+      status = 'No alcanza para un paquete'
+      tone = 'danger'
+    } else if (meta.stock <= 0) {
       status = 'Sin existencias'
       tone = 'danger'
+    } else if (bulkUnit) {
+      status = `${quantityText({ value: meta.stock, display: meta.stockDisplay, scale: meta.quantityScale ?? 1000, unit: bulkUnit })} disponibles`
     } else {
       status = `${meta.stock} ${meta.stock === 1 ? 'disponible' : 'disponibles'}`
     }
@@ -168,7 +198,17 @@ function productRow(item: RemoteSearchItem, exact: boolean, deps: RemoteRowDeps)
   let primary: SearchEntryPrimary | undefined
   if (deps.sale) {
     const sale = deps.sale
-    if (parentWithVariants) {
+    if (presentationId) {
+      const addPresentation = sale.addPresentation
+      if (addPresentation && meta.addable === true) {
+        primary = {
+          label: 'Agregar a la venta',
+          ariaLabel: `Agregar 1 ${pack?.name ?? 'paquete'} de ${item.title} a la venta`,
+          icon: 'i-lucide-plus',
+          run: () => addPresentation(productId, variantId, presentationId),
+        }
+      }
+    } else if (parentWithVariants) {
       primary = {
         label: 'Elegir variante',
         ariaLabel: `Elegir variante de ${item.title}`,
@@ -189,7 +229,7 @@ function productRow(item: RemoteSearchItem, exact: boolean, deps: RemoteRowDeps)
       label: 'Vender ahora',
       ariaLabel: `Vender ahora ${item.title}`,
       icon: 'i-lucide-shopping-cart',
-      run: () => sellNow(productId, variantId),
+      run: () => (presentationId ? sellNow(productId, variantId, presentationId) : sellNow(productId, variantId)),
     }
   }
 

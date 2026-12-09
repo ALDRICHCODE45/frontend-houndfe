@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HfSegmented from '@/core/shared/components/form/HfSegmented.vue'
 import { kgTextToBaseUnits, scaledQuantityText } from '@/features/POS/products/utils/bulk'
 import { computed, reactive, ref, watch } from 'vue'
 import type { AdjustmentDialogTarget, AdjustmentInput, AdjustmentReason, AdjustmentResult } from '../interfaces/inventory.types'
@@ -152,7 +153,7 @@ function onOpenChange(value: boolean) {
     :open="open"
     title="Ajustar stock"
     :dismissible="!adjustment.isPending.value"
-    :close="!adjustment.isPending.value"
+    :close="adjustment.isPending.value ? false : { class: 'size-11 justify-center' }"
     :ui="{ content: 'hf-theme hf-ui hf-form-overlay inventory-portal' }"
     @update:open="onOpenChange"
   >
@@ -184,26 +185,32 @@ function onOpenChange(value: boolean) {
           </div>
         </dl>
 
-        <URadioGroup
-          v-model="form.mode"
+        <!-- Audit B5: 2–4 short options = segmented control (design/system.md «Selección sin checkboxes»). -->
+        <HfSegmented
           data-testid="adjustment-mode"
-          legend="Tipo de ajuste"
-          orientation="horizontal"
+          label="Tipo de ajuste"
           :items="MODES"
-          value-key="value"
+          :model-value="form.mode"
           :disabled="locked"
+          @update:model-value="form.mode = $event as Mode"
         />
 
         <UFormField :label="counted ? 'Cantidad contada' : 'Cantidad'" name="quantity" required :error="quantityError">
+          <!-- Audit M3: the first field takes the focus on open; B5: a bulk bucket shows its unit. -->
           <UInput
             v-model="form.quantity"
             name="quantity"
             :inputmode="target.bulk ? 'decimal' : 'numeric'"
             autocomplete="off"
+            autofocus
             class="w-full"
             :disabled="locked"
             :aria-invalid="quantityError ? 'true' : undefined"
-          />
+          >
+            <template v-if="target.bulk" #trailing>
+              <span data-testid="adjustment-unit" class="text-sm text-muted">{{ target.bulk.displayUnit }}</span>
+            </template>
+          </UInput>
           <template v-if="quantityError" #error>
             <span data-testid="quantity-error">{{ quantityError }}</span>
           </template>
@@ -262,6 +269,16 @@ function onOpenChange(value: boolean) {
 
     <template #footer>
       <div class="inventory-actions">
+        <UButton
+          data-testid="adjustment-cancel"
+          type="button"
+          color="neutral"
+          variant="outline"
+          label="Cancelar"
+          class="min-h-11 justify-center"
+          :disabled="adjustment.isPending.value"
+          @click="onOpenChange(false)"
+        />
         <UButton
           v-if="adjustment.hasUncertainResult.value && !adjustment.isPending.value"
           data-testid="adjustment-review"

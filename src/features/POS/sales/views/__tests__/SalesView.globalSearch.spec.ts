@@ -141,7 +141,7 @@ const ActiveSalePanelStub = {
   },
 }
 const stubs = {
-  ProductSearchPanel: { template: '<div />' },
+  ProductSearchPanel: { name: 'ProductSearchPanel', template: '<div />' },
   ActiveSalePanel: ActiveSalePanelStub,
   VariantPickerModal: {
     name: 'VariantPickerModal',
@@ -579,8 +579,76 @@ describe('SalesView — bulk line refusals', () => {
     await flushPromises()
     await expect(panelAttr(wrapper, 'onSubmitPriceOverride')('item-1', { priceListId: 'pl-1' })).rejects.toBeTruthy()
     expect(addToast).toHaveBeenCalledWith(
-      expect.objectContaining({ description: 'Las presentaciones no usan listas de precios: cambia el precio por paquete.' }),
+      expect.objectContaining({ description: 'Los paquetes no usan listas de precios: cambia el precio por paquete.' }),
     )
+    wrapper.unmount()
+  })
+})
+
+// Live bulk audit A3: an over-stock bulk add reads kg in the dialog, never grams.
+describe('SalesView — bulk stock refusal (audit A3)', () => {
+  const handlers = () => registry.current.value!.handlers!
+
+  it('«Solo hay 5.000 kg disponibles; esta venta pediría 10.750 kg.»', async () => {
+    vi.mocked(saleApi.getProductDetail).mockResolvedValue({
+      id: 'g-9', name: 'Croqueta granel', mainImage: null, soldInBulk: true, displayUnit: 'kg',
+      price: { priceCents: 10000, priceDecimal: 100, priceListName: 'PUBLICO' }, variants: [], presentations: [],
+    } as never)
+    addBulkItem.mockRejectedValueOnce({
+      response: { status: 422, data: { error: 'BUSINESS_RULE_VIOLATION', message: 'Available: 5000, Requested: 10750' } },
+    } as never)
+    const wrapper = mountView()
+    await flushPromises()
+    await handlers().addProduct('g-9', null)
+    await flushPromises()
+    const dialog = wrapper.findComponent({ name: 'BulkQuantityDialog' })
+    await expect((dialog.props('onSubmit') as (c: unknown) => Promise<void>)({ mode: 'weight', quantityKg: '9' })).rejects.toThrow(
+      'Solo hay 5.000 kg disponibles; esta venta pediría 10.750 kg.',
+    )
+    wrapper.unmount()
+  })
+})
+
+// Live bulk audit B2: a scanned pack that merges into its line says so.
+describe('SalesView — scanned pack feedback (audit B2)', () => {
+  it('toasts «+1 Bolsa 400 g» after the add', async () => {
+    addBulkItem.mockResolvedValueOnce({
+      id: 'sale-a',
+      items: [{ id: 'i1', productId: 'g-1', variantId: null, productName: 'Croqueta', variantName: null, quantity: 3, unitPriceCents: 4000,
+        presentation: { id: 'pr-1', name: 'Bolsa 400 g', baseQuantity: 400, baseQuantityDisplay: '0.400', displayUnit: 'kg' } }],
+    } as never)
+    const wrapper = mountView()
+    await flushPromises()
+    wrapper.findComponent({ name: 'ProductSearchPanel' }).vm.$emit('add-presentation', 'g-1', null, 'pr-1')
+    await flushPromises()
+    expect(addBulkItem).toHaveBeenCalledWith('g-1', null, { mode: 'presentation', presentationId: 'pr-1', packages: 1 })
+    expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ title: '+1 Bolsa 400 g' }))
+    wrapper.unmount()
+  })
+})
+
+// Handoff 73 §5.2: a PRESENTATION hit of the global search adds that pack (presentationId + 1)
+// through the sale's own pack add, never the bare product (which would open the weight dialog).
+describe('SalesView — a pack from the global search', () => {
+  const handlers = () => registry.current.value!.handlers!
+
+  it('«Agregar a la venta» on a PRESENTATION hit adds one pack', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    await handlers().addPresentation!('g-1', null, 'pr-1')
+    await flushPromises()
+    expect(addBulkItem).toHaveBeenCalledWith('g-1', null, { mode: 'presentation', presentationId: 'pr-1', packages: 1 })
+    expect(addItem).not.toHaveBeenCalled()
+    expect(wrapper.findComponent({ name: 'BulkQuantityDialog' }).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('«Vender ahora» on a PRESENTATION hit adds that pack to the sale', async () => {
+    requestSaleWithProduct({ productId: 'g-1', variantId: 'v-1', presentationId: 'pr-2' })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(addBulkItem).toHaveBeenCalledWith('g-1', 'v-1', { mode: 'presentation', presentationId: 'pr-2', packages: 1 })
+    expect(addItem).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 })

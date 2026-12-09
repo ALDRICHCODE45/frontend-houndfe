@@ -39,6 +39,7 @@ import ProductPriceMarginTable, {
 } from '../components/ProductPriceMarginTable.vue'
 import ReadOnlyStock from '../components/ReadOnlyStock.vue'
 import ProductBulkSection from '../components/ProductBulkSection.vue'
+import { canOfferBulk, kgTextToBaseUnits, productUnitWords, scaledQuantityText } from '../utils/bulk'
 import ProductPresentationsEditor from '../components/ProductPresentationsEditor.vue'
 import type { ProductDetail } from '../interfaces/product.types'
 import ProductQuickCreateModal from '../components/ProductQuickCreateModal.vue'
@@ -589,12 +590,33 @@ const bulkStockDisplay = computed(() =>
     ? `${product.value.quantityDisplay} ${product.value.displayUnit ?? 'kg'}`
     : undefined,
 )
-const minQuantityHint = computed(() => {
-  if (!product.value?.soldInBulk) return 'Unidades'
-  const base = product.value.displayUnit === 'l' ? 'Mililitros' : 'Gramos'
-  const shown = product.value.minQuantityDisplay ? ` · hoy ${product.value.minQuantityDisplay} ${product.value.displayUnit ?? 'kg'}` : ''
-  return `${base} (1 ${product.value.displayUnit ?? 'kg'} = 1000)${shown}`
-})
+// Live bulk audit B6: cost, price and stock name the product's own unit («por kg», «Kilogramos»).
+const unitWords = computed(() => productUnitWords(formState.unit))
+const isBulkProduct = computed(() => !isCreateMode.value && product.value?.soldInBulk === true)
+// Live bulk audit M11: a bulk product's minimum is typed in kg with decimals (sent ×1000: the
+// contract takes base units on the wire). Read on change, so typing «1.» is never reset.
+const bulkMinUnit = computed(() => product.value?.displayUnit ?? 'kg')
+const minQuantityKgText = computed(() => scaledQuantityText(formState.minQuantity, 1000, null))
+const minQuantityKgError = ref<string | null>(null)
+function onMinQuantityKgChange(event: Event) {
+  const text = (event.target as HTMLInputElement | null)?.value ?? ''
+  const units = kgTextToBaseUnits(text)
+  if (units === null) {
+    minQuantityKgError.value = `Escribe el mínimo en ${bulkMinUnit.value}, con hasta 3 decimales.`
+    return
+  }
+  minQuantityKgError.value = null
+  formState.minQuantity = units
+}
+const minQuantityHint = computed(() => (isBulkProduct.value ? `Hasta 3 decimales, en ${bulkMinUnit.value}` : unitWords.value.plural))
+// Live bulk audit M10: the bulk section lives in another tab; a kg / l product says where.
+const showBulkHint = computed(
+  () => !isCreateMode.value && formState.type === 'PRODUCT' && canOfferBulk({ unit: formState.unit, type: formState.type }),
+)
+function goToBulkSection() {
+  activeTask.value = 'presentations'
+  void nextTick(() => document.getElementById('product-bulk')?.scrollIntoView?.({ block: 'start' }))
+}
 function handleBulkConverted(detail: ProductDetail) {
   queryClient.setQueryData(productQueryKeys.detail(tenantId.value, productIdOrEmpty.value), detail)
   void refreshAfterBulkChange()
@@ -2841,6 +2863,12 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                       :disabled="isFormReadonly"
                       @update:model-value="formState.unit = fromChoice($event) || formState.unit"
                     />
+                    <p v-if="showBulkHint" class="product-field-hint" data-testid="bulk-unit-hint">
+                      {{ product?.soldInBulk ? 'Se vende a granel.' : 'Se puede vender a granel.' }}
+                      <button type="button" class="inline-flex min-h-11 items-center font-medium text-[var(--hf-action)] underline" @click="goToBulkSection">
+                        Ir a Venta a granel
+                      </button>
+                    </p>
                   </HfFormField>
                 </UFormField>
 
@@ -2990,7 +3018,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                       />
                       <span
                         class="pointer-events-none absolute right-3 top-1/2 z-10 -translate-y-1/2 text-xs text-muted"
-                        >por Unidad</span
+                        >{{ unitWords.per }}</span
                       >
                     </div>
                     <p v-if="!canViewCost" class="mt-1 text-xs text-muted" data-testid="product-cost-hidden-hint">
@@ -3102,7 +3130,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                   />
                   <template v-else>
                     <UInputNumber v-model="formState.quantity" :min="0" class="w-full" />
-                    <p class="product-field-hint">Unidades</p>
+                    <p class="product-field-hint">{{ unitWords.plural }}</p>
                   </template>
                   <p
                     v-if="stockErrors.quantity"
@@ -3115,8 +3143,19 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                 </UFormField>
 
                 <UFormField label="Existencias mínimas" name="minQuantity">
-                  <UInputNumber v-model="formState.minQuantity" :min="0" class="w-full" />
+                  <UInput
+                    v-if="isBulkProduct"
+                    data-testid="min-quantity-kg"
+                    :model-value="minQuantityKgText"
+                    inputmode="decimal"
+                    class="w-full"
+                    @change="onMinQuantityKgChange"
+                  >
+                    <template #trailing><span class="text-sm text-muted">{{ bulkMinUnit }}</span></template>
+                  </UInput>
+                  <UInputNumber v-else v-model="formState.minQuantity" :min="0" class="w-full" />
                   <p class="product-field-hint">{{ minQuantityHint }}</p>
+                  <p v-if="minQuantityKgError" class="mt-1 text-xs text-[var(--hf-danger)]" role="alert">{{ minQuantityKgError }}</p>
                 </UFormField>
               </HfFieldGrid>
 
@@ -3292,8 +3331,18 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
               <hr class="product-section-divider" />
 
               <UFormField label="Existencias mínimas" name="minQuantity">
-                <UInputNumber v-model="formState.minQuantity" :min="0" class="w-full md:max-w-xs" />
+                <UInput
+                  v-if="isBulkProduct"
+                  :model-value="minQuantityKgText"
+                  inputmode="decimal"
+                  class="w-full md:max-w-xs"
+                  @change="onMinQuantityKgChange"
+                >
+                  <template #trailing><span class="text-sm text-muted">{{ bulkMinUnit }}</span></template>
+                </UInput>
+                <UInputNumber v-else v-model="formState.minQuantity" :min="0" class="w-full md:max-w-xs" />
                 <p class="product-field-hint">{{ minQuantityHint }}</p>
+                <p v-if="minQuantityKgError" class="mt-1 text-xs text-[var(--hf-danger)]" role="alert">{{ minQuantityKgError }}</p>
               </UFormField>
             </div>
           </HfSectionCard>
@@ -3525,7 +3574,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                     :aria-describedby="pendingVariantCostError ? 'pending-variant-cost-message' : undefined"
                   />
                   <span class="pointer-events-none absolute right-3 top-1/2 z-10 -translate-y-1/2 text-xs text-muted"
-                    >por Unidad</span
+                    >{{ unitWords.per }}</span
                   >
                 </div>
                 <p
@@ -3619,7 +3668,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                   />
                   <span
                     class="pointer-events-none absolute right-3 top-1/2 z-10 -translate-y-1/2 text-xs text-muted"
-                    >por Unidad</span
+                    >{{ unitWords.per }}</span
                   >
                 </div>
                 <p

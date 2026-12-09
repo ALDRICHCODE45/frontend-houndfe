@@ -37,7 +37,7 @@ import { createReusableTemplate } from '@vueuse/core'
 import HfMoneyInput from '@/core/shared/components/form/HfMoneyInput.vue'
 import { HfSwitchRow } from '@/core/shared/components/selection'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
-import { isWeightLine, lineGrossCents, lineQuantityText, lineUnitCount } from '../../utils/bulkLine.utils'
+import { isWeightLine, lineCountText, lineGrossCents, lineQuantityText, lineUnitCount } from '../../utils/bulkLine.utils'
 import {
   DECLARED_VALUE_MAX_CENTS,
   DECLARED_VALUE_MIN_CENTS,
@@ -83,10 +83,8 @@ function orderLineQuantity(item: SaleItem): string {
   return item.quantity > 1 ? ` × ${item.quantity}` : ''
 }
 const units = computed(() => props.draft.items.reduce((sum, item) => sum + lineUnitCount(item), 0))
-const itemsText = computed(() => {
-  const n = props.draft.items.length
-  return `${n} ${n === 1 ? 'producto' : 'productos'} · ${units.value} ${units.value === 1 ? 'unidad' : 'unidades'}`
-})
+// Live bulk audit M4: weights and packs are counted apart (unit products only: the old wording).
+const itemsText = computed(() => lineCountText(props.draft.items))
 /** Board 07: the products list is open. */
 const itemsOpen = ref(true)
 const itemsId = useId()

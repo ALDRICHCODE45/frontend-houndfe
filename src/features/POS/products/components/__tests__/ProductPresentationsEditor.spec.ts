@@ -8,6 +8,7 @@ import { flushPromises } from '@vue/test-utils'
 import { http } from '@/core/shared/api/http'
 import { mountWithUApp } from '@/test/mountWithUApp'
 import ProductPresentationsEditor from '../ProductPresentationsEditor.vue'
+import RowActionsMenu from '@/core/shared/components/RowActionsMenu.vue'
 
 vi.mock('@/core/shared/api/http', () => ({
   http: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
@@ -65,6 +66,12 @@ async function type(selector: string, value: string) {
   await flushPromises()
 }
 
+// Audit A6 / M2: Editar and Archivar live in the 44px ⋮ menu of each active row.
+async function rowAction(wrapper: ReturnType<typeof mountEditor>, index: number, key: 'edit' | 'archive') {
+  wrapper.findAllComponents(RowActionsMenu)[index]!.vm.$emit('select', key)
+  await flushPromises()
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   document.body.innerHTML = ''
@@ -83,14 +90,15 @@ describe('ProductPresentationsEditor — list', () => {
     expect(rows[0]!.text()).toContain('$32.00')
     expect(rows[0]!.text()).toContain('Calculado')
     expect(rows[1]!.text()).toContain('Precio fijo')
-    expect(rows[1]!.text()).toContain('Archivada')
+    expect(rows[1]!.text()).toContain('Archivado')
   })
 
   it('without update:Product there is no «Armar presentación» nor row actions', async () => {
     const wrapper = mountEditor({ canUpdate: false })
     await flushPromises()
     expect(wrapper.find('[data-testid="presentation-add"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="presentation-archive"]').exists()).toBe(false)
+    expect(wrapper.findAllComponents(RowActionsMenu).every((menu) => (menu.props('actions') as unknown[]).length === 0)).toBe(true)
+    expect(wrapper.find('[data-testid="presentation-restore"]').exists()).toBe(false)
   })
 })
 
@@ -148,8 +156,7 @@ describe('ProductPresentationsEditor — create / edit bodies', () => {
     vi.mocked(http.patch).mockResolvedValue({ data: bolsa })
     const wrapper = mountEditor()
     await flushPromises()
-    await wrapper.findAll('[data-testid="presentation-edit"]')[0]!.trigger('click')
-    await flushPromises()
+    await rowAction(wrapper, 0, 'edit')
     expect(q<HTMLInputElement>('[data-testid="presentation-kg"]').value).toBe('0.400')
     await type('[data-testid="presentation-kg"]', '0.5')
     await type('[data-testid="presentation-price"]', '40')
@@ -190,13 +197,52 @@ describe('ProductPresentationsEditor — archive instead of delete', () => {
     vi.mocked(http.patch).mockResolvedValue({ data: bolsa })
     const wrapper = mountEditor()
     await flushPromises()
-    await wrapper.find('[data-testid="presentation-archive"]').trigger('click')
-    await flushPromises()
+    await rowAction(wrapper, 0, 'archive')
     expect(http.patch).toHaveBeenCalledWith('/products/p1/presentations/pr1', { archived: true })
     await wrapper.find('[data-testid="presentation-restore"]').trigger('click')
     await flushPromises()
     expect(http.patch).toHaveBeenLastCalledWith('/products/p1/presentations/pr2', { archived: false })
     expect(http.delete).not.toHaveBeenCalled()
     expect(wrapper.emitted('changed')).toBeTruthy()
+  })
+})
+
+// Live bulk audit M9 / M13 / A6.
+describe('ProductPresentationsEditor — audit naming, contrast and phone rows', () => {
+  it('M9: bulk packs are «Paquetes» («Armar paquete»), never «Presentaciones»', async () => {
+    const wrapper = mountEditor()
+    await flushPromises()
+    expect(wrapper.find('#product-presentations-title').text()).toBe('Paquetes')
+    expect(wrapper.find('[data-testid="presentation-add"]').text()).toBe('Armar paquete')
+    expect(wrapper.text()).not.toContain('Presentaciones')
+  })
+
+  it('M13: an archived row keeps full ink (no opacity); the badge says «Archivado»', async () => {
+    const wrapper = mountEditor()
+    await flushPromises()
+    const archived = wrapper.findAll('[data-testid="presentation-row"]')[1]!
+    expect(archived.classes().join(' ')).not.toContain('opacity')
+    expect(archived.text()).toContain('Archivado')
+  })
+
+  it('A6: the name has its own full-width line (it never shares it with the price and the actions)', async () => {
+    const wrapper = mountEditor()
+    await flushPromises()
+    const row = wrapper.findAll('[data-testid="presentation-row"]')[0]!
+    expect(row.find('[data-testid="presentation-name-line"]').classes()).toContain('w-full')
+    expect(row.find('[data-testid="presentation-name-line"]').text()).toContain('Bolsa 400 g')
+  })
+})
+
+// Live bulk audit M3 / M9 in the pack form.
+describe('ProductPresentationFormModal — audit', () => {
+  it('opens as «Armar paquete» with the focus on Nombre (not the ✕)', async () => {
+    const wrapper = mountEditor()
+    await flushPromises()
+    await wrapper.find('[data-testid="presentation-add"]').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('Armar paquete')
+    const name = wrapper.findAllComponents({ name: 'Input' }).find((c) => c.find('[data-testid="presentation-name"]').exists())
+    expect(name?.props('autofocus')).toBe(true)
   })
 })

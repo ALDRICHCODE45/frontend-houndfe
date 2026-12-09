@@ -40,7 +40,9 @@ const quantityInput = (wrapper: VueWrapper) => wrapper.get('input[name="quantity
 const noteArea = (wrapper: VueWrapper) => wrapper.get('textarea[name="note"]')
 const submit = (wrapper: VueWrapper) => wrapper.get('[data-testid="adjustment-submit"]')
 async function chooseMode(wrapper: VueWrapper, mode: 'add' | 'remove' | 'count') {
-  await wrapper.get(`[data-testid="adjustment-mode"] [value="${mode}"]`).trigger('click')
+  // Audit B5: the mode is a segmented control (no classic radios).
+  const label = { add: 'Sumar', remove: 'Restar', count: 'Conteo físico' }[mode]
+  await wrapper.findAll('[data-testid="adjustment-mode"] [role="radio"]').find((b) => b.text() === label)!.trigger('click')
   await nextTick()
 }
 async function chooseReason(wrapper: VueWrapper, reason: string) {
@@ -490,5 +492,32 @@ describe('StockAdjustmentDialog — bulk bucket', () => {
     await flushPromises()
     expect(inventoryApi.adjust).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('hasta 3 decimales')
+  })
+})
+
+// Live bulk audit B5 / M3.
+describe('StockAdjustmentDialog — audit B5 / M3', () => {
+  it('the mode is a segmented control, never classic radios', () => {
+    const wrapper = mountDialog()
+    expect(wrapper.find('[data-testid="adjustment-mode"].hf-segmented').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="adjustment-mode"] input[type="radio"]').exists()).toBe(false)
+  })
+
+  it('a bulk bucket shows the unit next to Cantidad', () => {
+    const wrapper = mountDialog({ target: target({ quantity: 12400, bulk: { baseUnit: 'g', displayUnit: 'kg', quantityDisplay: '12.400' } }) })
+    expect(wrapper.get('[data-testid="adjustment-unit"]').text()).toBe('kg')
+  })
+
+  it('there is a «Cancelar» that closes without sending', async () => {
+    const wrapper = mountDialog()
+    await wrapper.get('[data-testid="adjustment-cancel"]').trigger('click')
+    expect(wrapper.emitted('update:open')).toEqual([[false]])
+    expect(inventoryApi.adjust).not.toHaveBeenCalled()
+  })
+
+  it('M3: the quantity field takes the focus on open (not the ✕)', () => {
+    const wrapper = mountDialog()
+    const field = wrapper.findAllComponents({ name: 'Input' }).find((c) => c.find('input[name="quantity"]').exists())
+    expect(field?.props('autofocus')).toBe(true)
   })
 })

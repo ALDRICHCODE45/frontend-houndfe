@@ -42,7 +42,8 @@ const serverError = ref<string | null>(null)
 const saving = ref(false)
 
 const isEdit = computed(() => props.presentation !== null)
-const title = computed(() => (isEdit.value ? 'Editar presentación' : 'Armar presentación'))
+// Audit M9: bulk packs are «Paquetes» on screen (the contract calls them presentations).
+const title = computed(() => (isEdit.value ? 'Editar paquete' : 'Armar paquete'))
 const variantItems = computed(() => props.variants.map((v) => ({ label: v.name, value: v.id })))
 const needsVariant = computed(() => !isEdit.value && props.variants.length > 0)
 
@@ -105,7 +106,7 @@ function close() {
   <UModal
     :open="open"
     :title="title"
-    description="Un paquete armado del producto: descuenta su cantidad del stock al venderse."
+    description="Un paquete armado del producto: al venderse descuenta su cantidad del stock."
     :dismissible="!saving"
     :close="saving ? false : { class: 'size-11 justify-center' }"
     @update:open="(value: boolean) => (value ? emit('update:open', true) : close())"
@@ -117,7 +118,8 @@ function close() {
             id="presentation-name"
             v-model="name"
             data-testid="presentation-name"
-            placeholder="Ej: Bolsa 400 g"
+            placeholder="Ej. Bolsa 400 g"
+            autofocus
             class="w-full"
             :maxlength="60"
           />
@@ -154,7 +156,7 @@ function close() {
             v-model="kg"
             data-testid="presentation-kg"
             inputmode="decimal"
-            placeholder="0.400"
+            placeholder="Ej. 0.400"
             class="w-full"
           >
             <template #trailing>
@@ -209,16 +211,16 @@ function close() {
           color="neutral"
           variant="outline"
           :disabled="saving"
-          class="min-h-11 w-full justify-center sm:min-h-0 sm:w-auto"
+          class="min-h-11 w-full justify-center sm:w-auto"
           @click="close"
         />
         <UButton
           type="button"
           data-testid="presentation-save"
-          :label="isEdit ? 'Guardar' : 'Armar presentación'"
+          :label="isEdit ? 'Guardar' : 'Armar paquete'"
           color="primary"
           :loading="saving"
-          class="min-h-11 w-full justify-center sm:min-h-0 sm:w-auto"
+          class="min-h-11 w-full justify-center sm:w-auto"
           @click="save"
         />
       </div>

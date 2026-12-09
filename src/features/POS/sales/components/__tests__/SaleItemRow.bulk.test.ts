@@ -66,10 +66,10 @@ function mountRow(item: SaleItem) {
 }
 
 describe('SaleItemRow — weight line (§9.2)', () => {
-  it('reads «0.400 kg × $100.00/kg» and its server total, never price × grams', () => {
+  it('reads «0.400 kg × $100.00 / kg» (audit B8) and its server total, never price × grams', () => {
     const wrapper = mountRow(weightLine)
     expect(wrapper.get('[data-testid="sale-item-qty-badge"]').text()).toBe('0.400 kg')
-    expect(wrapper.get('[data-testid="sale-item-unit"]').text()).toContain('0.400 kg × $100.00/kg')
+    expect(wrapper.get('[data-testid="sale-item-unit"]').text()).toContain('0.400 kg × $100.00 / kg')
     expect(wrapper.get('[data-testid="sale-item-line-net"]').text()).toBe('$40.00')
     expect(wrapper.find('[data-testid="sale-item-line-gross-strike"]').exists()).toBe(false)
   })
@@ -147,5 +147,24 @@ describe('SaleItemRow — weight-line change waits for the server', () => {
     ).rejects.toThrow('El monto no alcanza')
     expect(onUpdateQuantity).toHaveBeenCalledWith('item-1', { amountCents: 1 })
     expect(wrapper.emitted('update-qty')).toBeUndefined()
+  })
+})
+
+// Live bulk audit A1 + B1: the weight chip reads on one line; accessible names carry the pack and amount.
+describe('SaleItemRow — audit A1 / B1', () => {
+  it('a weight line marks itself so the quantity chip sizes to «0.400 kg» on one line', () => {
+    const wrapper = mountRow(weightLine)
+    expect(wrapper.get('[data-testid="sale-item-card"]').classes()).toContain('sales-pos-line-bulk')
+    expect(mountRow({ ...base, quantity: 3, unitPriceCents: 1000 } as unknown as SaleItem).get('[data-testid="sale-item-card"]').classes()).not.toContain('sales-pos-line-bulk')
+  })
+
+  it('the accessible name says the pack and what was asked by amount', () => {
+    const pack = mountRow({
+      ...base, quantity: 2, unitPriceCents: 4000, subtotalCents: 8000, quantityScale: 1, displayUnit: null, quantityDisplay: '2',
+      presentation: { id: 'pr1', name: 'Bolsa 400 g', baseQuantity: 400, baseQuantityDisplay: '0.400', displayUnit: 'kg' },
+    } as unknown as SaleItem)
+    expect(pack.get('[data-testid="sale-item-toggle"]').attributes('aria-label')).toContain('Bolsa 400 g')
+    const amount = mountRow({ ...weightLine, requestedAmountCents: 2000 } as unknown as SaleItem)
+    expect(amount.get('[data-testid="sale-item-toggle"]').attributes('aria-label')).toContain('Pidió $20.00')
   })
 })

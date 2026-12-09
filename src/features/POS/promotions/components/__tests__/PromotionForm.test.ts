@@ -314,6 +314,19 @@ describe('PromotionForm', () => {
     expect(section.props('allowVariants')).toBe(true)
   })
 
+  // Handoff 73 §9.5: a server error about the chosen products (PROMOTION_BULK_NOT_SUPPORTED,
+  // DUPLICATE_TARGET, INVALID_TARGET) reads under «Aplica a», where the products are chosen.
+  it('shows a targetItems API error under «Aplica a», as an alert', () => {
+    const message = '«Lleva X paga Y» no aplica a productos a granel. Usa un descuento por porcentaje o por monto.'
+    for (const type of ['BUY_X_GET_Y', 'PRODUCT_DISCOUNT'] as const) {
+      const wrapper = mountForm(type, { apiErrors: [{ path: 'targetItems', message }] })
+      const error = wrapper.get('[data-testid="target-items-error"]')
+      expect(error.text()).toBe(message)
+      expect(error.attributes('role')).toBe('alert')
+    }
+    expect(mountForm('BUY_X_GET_Y').find('[data-testid="target-items-error"]').exists()).toBe(false)
+  })
+
   it('REQ-1 (PRODUCT_DISCOUNT parity): PRODUCT_DISCOUNT card still passes allow-variants=true', () => {
     const wrapper = mountForm('PRODUCT_DISCOUNT')
     const section = wrapper.findComponent({ name: 'PromotionTargetItemsSection' })

@@ -7,6 +7,7 @@
 import { computed, ref } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { readStock, type StockFacts } from '../utils/stockReading'
+import { quantityText } from '../utils/bulk'
 import StockReadingLabel from './StockReadingLabel.vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import ProductImageLightbox from './ProductImageLightbox.vue'
@@ -43,6 +44,15 @@ const props = withDefaults(defineProps<{
 // behind a toggle instead of pushing the form down.
 const isNarrow = useMediaQuery('(max-width: 720px)')
 const expanded = ref(false)
+// Live bulk audit A2: without reservations a bulk product's total still reads kg (the shared helper).
+const stockTotalText = computed(() => {
+  if (props.stockTotal == null) return '—'
+  const facts = props.stockFacts
+  if (facts?.displayUnit && facts.quantityScale && facts.quantityScale > 1) {
+    return quantityText({ value: props.stockTotal, scale: facts.quantityScale, unit: facts.displayUnit })
+  }
+  return String(props.stockTotal)
+})
 const stockReading = computed(() =>
   props.stockTotal == null ? null : readStock(props.stockTotal, props.stockFacts ?? { reservedForBackorders: props.reservedStock }),
 )
@@ -126,7 +136,7 @@ const previewOpen = ref(false)
           <dt>Stock</dt>
           <dd class="hf-figure" data-summary="stock">
             <StockReadingLabel v-if="stockReading" :reading="stockReading" />
-            <template v-else>{{ stockTotal ?? '—' }}</template>
+            <template v-else>{{ stockTotalText }}</template>
           </dd>
         </div>
       </dl>

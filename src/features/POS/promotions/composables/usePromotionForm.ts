@@ -23,6 +23,7 @@ import {
 } from '../constants/promotion.constants'
 import { computeOverlappingTargets, type OverlappingTarget } from '../utils/advancedTargets.utils'
 import { promotionInstantToCalendarDay } from '../utils/promotionDate.utils'
+import { PROMOTION_BULK_NOT_SUPPORTED_MESSAGE } from '@/features/POS/products/utils/bulk'
 
 // ── Select option types ────────────────────────────────────────────────────────
 
@@ -466,6 +467,16 @@ export function mapApiErrorToFields(input: ApiErrorInput): ApiErrorMapping {
     return {
       fieldErrors: [],
       toastMessage: rawMessage || 'Uno o más valores del formulario son inválidos.',
+    }
+  }
+
+  // ── PROMOTION_BULK_NOT_SUPPORTED → field-level error on targetItems ──────
+  // Handoff 73 §9.5: «Lleva X paga Y» targeting a product sold in bulk (POST /promotions and
+  // PATCH /promotions/:id answer 400; the code is in `error`). Same copy as the sale screen.
+  if (code === 'PROMOTION_BULK_NOT_SUPPORTED') {
+    return {
+      fieldErrors: [{ path: 'targetItems', message: PROMOTION_BULK_NOT_SUPPORTED_MESSAGE }],
+      toastMessage: null,
     }
   }
 

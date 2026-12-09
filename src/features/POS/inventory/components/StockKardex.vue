@@ -9,6 +9,8 @@ import { buildKardexRows, type KardexRow } from '../utils/kardex'
 
 const props = defineProps<{
   items: readonly StockMovement[]
+  /** Audit M7: the product's display unit («kg» / «l»); scale-1000 movements show it. */
+  unit?: string | null
   loading?: boolean
   fetching?: boolean
   error?: boolean
@@ -25,7 +27,7 @@ const emit = defineEmits<{ 'load-more': []; refresh: []; 'open-sale': [saleId: s
 const filter = defineModel<{ kind: 'lot' | 'variant'; id: string } | null>('filter', { default: null })
 
 const expanded = ref<ReadonlySet<string>>(new Set())
-const rows = computed(() => buildKardexRows(props.items, expanded.value, props.untracked))
+const rows = computed(() => buildKardexRows(props.items, expanded.value, props.untracked, props.unit))
 function toggle(row: KardexRow) {
   if (row.kind !== 'group') return
   const next = new Set(expanded.value)

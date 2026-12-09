@@ -19,7 +19,7 @@ import { HfRadioCards } from '@/core/shared/components/selection'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import type { ProductPresentation } from '@/features/POS/products/interfaces/bulk.types'
 import { formatPricePerUnit, kgTextToBaseUnits, parseKgInput } from '@/features/POS/products/utils/bulk'
-import { bulkLineErrorMessage, type BulkQuantityChoice } from '../../utils/bulkLine.utils'
+import { bulkChoicePreview, bulkLineErrorMessage, type BulkQuantityChoice } from '../../utils/bulkLine.utils'
 import type { BulkAddTarget } from './bulkTarget'
 
 type Mode = BulkQuantityChoice['mode']
@@ -83,7 +83,8 @@ const segments = computed(() => {
     { label: 'Monto', value: 'amount' },
   ]
   if (props.mode === 'add') {
-    items.push({ label: 'Presentación', value: 'presentation', disabled: presentations.value.length === 0 } as never)
+    // Audit M9: bulk packs read «Paquete» (the contract calls them presentations).
+    items.push({ label: 'Paquete', value: 'presentation', disabled: presentations.value.length === 0 } as never)
   }
   return items
 })
@@ -123,6 +124,21 @@ function onAmountValidation(error: string | null) {
   amountTooLarge.value = error !== null && (error.startsWith('El monto máximo') || error === MONEY_INPUT_ERRORS.range)
 }
 
+const previewText = computed(() => {
+  const price = props.target?.priceCents ?? null
+  if (choice.value === 'weight') {
+    const parsed = parseKgInput(kg.value)
+    return parsed.ok ? bulkChoicePreview({ mode: 'weight', quantityKg: parsed.value }, price, unit.value) : null
+  }
+  if (choice.value === 'amount') {
+    if (amountInvalid.value || amountCents.value == null || amountCents.value < 1) return null
+    return bulkChoicePreview({ mode: 'amount', amountCents: amountCents.value }, price, unit.value)
+  }
+  const pack = presentations.value.find((p) => p.id === presentationId.value)
+  if (!pack || !Number.isInteger(packages.value) || packages.value < 1) return null
+  return bulkChoicePreview({ mode: 'presentation', presentationId: pack.id, packages: packages.value }, price, unit.value, pack.priceCents)
+})
+
 function readChoice(): BulkQuantityChoice | null {
   if (choice.value === 'weight') {
     const units = kgTextToBaseUnits(kg.value)
@@ -149,7 +165,7 @@ function readChoice(): BulkQuantityChoice | null {
     return { mode: 'amount', amountCents: amountCents.value }
   }
   if (!presentationId.value) {
-    fieldError.value = 'Elige una presentación.'
+    fieldError.value = 'Elige un paquete.'
     return null
   }
   if (!Number.isInteger(packages.value) || packages.value < 1) {
@@ -217,7 +233,7 @@ function close() {
             data-testid="bulk-qty-kg"
             inputmode="decimal"
             autocomplete="off"
-            placeholder="0.400"
+            placeholder="Ej. 0.400"
             size="lg"
             class="w-full"
             autofocus
@@ -238,7 +254,7 @@ function close() {
             v-model="amountCents"
             data-testid="bulk-qty-amount"
             size="lg"
-            placeholder="20.00"
+            placeholder="Ej. 20.00"
             :max-cents="MAX_AMOUNT_CENTS"
             @validation="onAmountValidation"
           />
@@ -248,7 +264,7 @@ function close() {
           <HfRadioCards
             v-model="presentationId"
             :items="presentationItems"
-            label="Presentación"
+            label="Paquete"
             selected-label=""
           />
           <HfFormField label="Paquetes" label-id="bulk-qty-packages-label" :error="fieldError ?? undefined">
@@ -258,12 +274,15 @@ function close() {
               :min="1"
               :format-options="{ maximumFractionDigits: 0, useGrouping: false }"
               aria-labelledby="bulk-qty-packages-label"
-              :increment="{ 'aria-label': 'Agregar un paquete' }"
-              :decrement="{ 'aria-label': 'Quitar un paquete' }"
+              size="xl"
+              :increment="{ 'aria-label': 'Agregar un paquete', class: 'min-h-11 min-w-11 justify-center' }"
+              :decrement="{ 'aria-label': 'Quitar un paquete', class: 'min-h-11 min-w-11 justify-center' }"
             />
           </HfFormField>
         </template>
 
+        <!-- Audit M5: what the choice comes to, before confirming (a preview; the server decides). -->
+        <p v-if="previewText" data-testid="bulk-qty-preview" class="m-0 text-[13px] text-muted tabular-nums" aria-live="polite">{{ previewText }}</p>
         <p v-if="serverError" role="alert" class="m-0 text-sm text-[var(--hf-danger)]" data-testid="bulk-qty-error">
           {{ serverError }}
         </p>
@@ -277,7 +296,7 @@ function close() {
           color="neutral"
           variant="outline"
           :disabled="saving"
-          class="min-h-11 w-full justify-center sm:min-h-0 sm:w-auto"
+          class="min-h-11 w-full justify-center sm:w-auto"
           @click="close"
         />
         <UButton
@@ -286,7 +305,7 @@ function close() {
           :label="mode === 'edit' ? 'Cambiar cantidad' : 'Agregar'"
           color="primary"
           :loading="saving"
-          class="min-h-11 w-full justify-center sm:min-h-0 sm:w-auto"
+          class="min-h-11 w-full justify-center sm:w-auto"
           @click="submit"
         />
       </div>

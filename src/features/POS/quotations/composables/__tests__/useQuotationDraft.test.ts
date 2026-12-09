@@ -988,7 +988,7 @@ describe('useQuotationDraft — bulk add-item and quantity-change bodies', () =>
     })
     const draft = useQuotationDraft('quotation-1')
     await expect(draft.addBulkItem('product-1', null, { mode: 'amount', amountCents: 1 })).rejects.toThrow(
-      'El monto no alcanza ni 1 g al precio de $80.00/kg. Escribe un monto mayor.',
+      'El monto no alcanza ni 1 g al precio de $80.00 / kg. Escribe un monto mayor.',
     )
     expect(toastAdd).not.toHaveBeenCalled()
   })
