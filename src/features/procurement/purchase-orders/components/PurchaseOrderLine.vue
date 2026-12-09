@@ -8,7 +8,7 @@ import type { OrderProductReadContext } from '../composables/usePurchaseOrderPro
 import { usePurchaseOrderVariants } from '../composables/usePurchaseOrderProducts'
 import type { LineBuffer } from '../utils/order-buffer'
 import type { LineFlags } from '../utils/order-checklist'
-import { quantityRule, unitLabel } from '../utils/order-quantities'
+import { quantityRule, quantityWithUnit, unitLabel } from '../utils/order-quantities'
 import { taxBasisLabels, unitCostText } from '../utils/order-lines'
 const props = defineProps<{ modelValue: LineBuffer; index: number; context: OrderProductReadContext; disabled?: boolean; messages: Record<string, string[]>; subtotal?: { amount: string; currency: string } | null; flags: LineFlags; open: boolean; describedby?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [line: LineBuffer]; 'update:open': [open: boolean]; replace: []; remove: [] }>()
@@ -49,7 +49,8 @@ const missing = computed(() => ({
 const otherIssue = computed(() => props.flags.any && !(props.flags.product || props.flags.variant || props.flags.quantity || props.flags.cost || props.flags.tax))
 const flagged = computed(() => otherIssue.value || Object.values(missing.value).some(Boolean))
 const unit = computed(() => unitLabel(props.modelValue.unit))
-const quantityText = computed(() => props.modelValue.quantity ? `${props.modelValue.quantity}${unit.value ? ` ${unit.value}` : ''}` : '—')
+// «24 unidades»: the unit word in plural, as everywhere else (design system 17).
+const quantityText = computed(() => quantityWithUnit(props.modelValue.quantity, props.modelValue.unit))
 // COMPRAS-11: the cost as captured (up to four decimals), so quantity × cost adds up on screen.
 const costText = computed(() => unitCostText(props.modelValue.amount, 'MXN'))
 const subtotalTitle = computed(() => props.subtotal ? decimalMoneyTitle(props.subtotal.amount, props.subtotal.currency) : undefined)

@@ -1,0 +1,35 @@
+{
+  "title": "Compras · Recibir mercancía (rediseño)",
+  "brief": "Rediseño de «Recibir mercancía» (recepción contra orden de compra y compra directa) para Sucursal Centro. El dueño marcó: formulario largo y pesado, recibir renglón por renglón es lento, no se entiende pedido vs recibido vs costo, y se ve distinto al resto del sistema. Tres direcciones de estructura distinta a 1440×900 más móvil 390 con estados para la recomendada. Datos de dev: Accesorios y Juguetes Patitas, «Orden confirmada: juguetes de temporada», recepción C1 previa; captura cantidades enteras, lote y caducidad solo en productos con lotes, costo con base de impuestos, política de costo por recepción con excepción por producto, productos fuera de la orden, sobre-recepción según la sucursal, pago, factura, fecha y nota. Sin checkboxes, permisos y no roles, español neutro de México con tú; interacciones simuladas, sin peticiones.",
+  "feature": "odd/tasks/po-receiving.md",
+  "artboards": [
+    {
+      "file": "01-lista-de-verificacion.html",
+      "title": "01 · Lista de verificación (recomendada)",
+      "tradeoff": "Lo más rápido en el caso común: arranca suponiendo que llegó todo lo pendiente, así que «Todo llegó completo» es el estado inicial y solo ajustas lo diferente; lo distinto se resalta y lote, costo o nota se abren solos cuando hacen falta. Pedido · Ya recibido · Llega ahora · Resultado se leen en una fila, y una barra fija resume «2 de 4 completos · Costo cambia en 1» con enlaces a lo que bloquea. Usa el slideover grande que ya te gustó en la orden. Pierde: el costo detallado y la política por producto quedan tras ▾ (un clic) y, con más de unos 30 renglones, el escaneo es un acelerador y no un modo de conteo.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-escanear-y-contar.html",
+      "title": "02 · Escanear y contar",
+      "tradeoff": "Es lo más confiable cuando la entrega es grande o mezclada: el conteo arranca en cero, cada escaneo suma (también por caja de 6 o 12), hay avance por producto y total, escaneos recientes que se pueden deshacer, y un paso de revisión que agrupa faltan, sobran, costo que cambia y lote. Pierde: son dos pasos aunque haya llegado todo (existe «Llegó todo lo pendiente» como atajo), depende de que los productos tengan código de barras y para retomar un conteo a medias habría que guardarlo en el equipo, porque el backend no tiene borradores de recepción.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-tabla-comparativa.html",
+      "title": "03 · Tabla comparativa",
+      "tradeoff": "Es lo más denso y lo más fácil de auditar: Pedido | Recibido antes | Llega ahora | Diferencia | Costo pedido | Costo nuevo | Cambio de costo | Lote/Caducidad en una sola cuadrícula con edición en línea, flechas y Enter para moverte, totales al pie y acciones masivas con marcas redondas (copiar pendiente, poner en cero, política de costo para los seleccionados). Pierde: necesita contraer el menú lateral para que quepan 11 columnas, en el teléfono se convierte en otra pantalla, y quien recibe pocas veces ve muchos números a la vez.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "04-movil-y-estados.html",
+      "title": "04 · Móvil 390 y estados (de la 01, recomendada)",
+      "tradeoff": "Muestra la 01 en el teléfono con filas tocables de 44 px, escaneo con lector o cámara, «Todo llegó completo» y una barra fija con el total. Cubre seis estados: principal, compra directa vacía, ya llegó todo con «Recibir mercancía adicional», sobra bloqueada por la sucursal, falta el lote al registrar y registrada con folio «Recepción C2» y «Ver recepción». Pierde: pago y factura van en una hoja aparte (un toque más) y el tablero es alto porque pone los seis teléfonos lado a lado.",
+      "width": 1320,
+      "height": 1940
+    }
+  ]
+}

@@ -304,6 +304,22 @@ describe('kardex — the sale behind a sale row', () => {
   })
 })
 
+// Handoff 69 §5: a purchase row opens its goods receipt.
+describe('kardex — purchase receipts', () => {
+  it('labels the entry and links its receipt, in rows and on phone cards', async () => {
+    const entry = movement({ id: 'p', type: 'PURCHASE_RECEIPT', delta: 4, group: { type: 'PURCHASE_RECEIPT', id: 'receipt-1' }, saleId: null })
+    const wrapper = mountKardex({ items: [entry] })
+    expect(wrapper.text()).toContain('Entrada por compra')
+    expect(wrapper.find('[data-testid="kardex-sale"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="kardex-receipt"]').trigger('click')
+    expect(wrapper.emitted('open-receipt')).toEqual([['receipt-1']])
+    isBelowBreakpoint.value = true
+    const cards = mountKardex({ items: [entry] })
+    await cards.get('[data-testid="kardex-card"] [data-testid="kardex-receipt"]').trigger('click')
+    expect(cards.emitted('open-receipt')).toEqual([['receipt-1']])
+  })
+})
+
 // PRODUCTOS-10: a plain product has one bucket, itself: no column repeats its name, and «Saldo»
 // (the bucket) would only repeat «Total» (the product).
 describe('kardex — plain product', () => {

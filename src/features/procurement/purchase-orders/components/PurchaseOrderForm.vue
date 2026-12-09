@@ -26,7 +26,7 @@ watch(buffer, () => { dirty.value = JSON.stringify(buffer) !== baseline; emit('d
 const suppliers = useSuppliers(() => ({ ...props.context, canRead: props.context.canReadSupplier }))
 const products = usePurchaseOrderProducts(() => props.context)
 const { search: supplierSearch, items: supplierItems, error: supplierError, isFetching: supplierFetching, hasNext: supplierNext, hasPrevious: supplierPrevious } = suppliers
-const { search: productSearch, items: productItems, error: productError, isFetching: productFetching, hasNext: productNext, hasPrevious: productPrevious } = products
+const { search: productSearch, items: productItems, resultsFor: productResultsFor, error: productError, isFetching: productFetching, hasNext: productNext, hasPrevious: productPrevious } = products
 const picker = shallowRef<number | 'add' | null>(null)
 const replaceNotice = shallowRef('')
 const attempted = shallowRef(false)
@@ -204,7 +204,7 @@ function remove(index: number) {
       <p v-if="replaceNotice" data-testid="replace-notice" role="status" class="order-warning">{{ replaceNotice }}</p>
       <div v-if="picker !== null" class="order-picker">
         <h3>{{ picker === 'add' ? 'Agregar producto' : 'Cambiar producto' }}</h3>
-        <OrderReferencePicker :model-value="null" label="Elegir producto" v-model:search-term="productSearch" :items="productOptions" placeholder="Seleccionar producto" search-placeholder="Buscar producto..." :loading="productFetching" :disabled="disabled" :error="!!productError" :has-next="productNext" :has-previous="productPrevious" @update:model-value="selectProduct" @previous="products.back" @next="products.next" @retry="products.refresh" />
+        <OrderReferencePicker :model-value="null" label="Elegir producto" :results-for="productResultsFor" v-model:search-term="productSearch" :items="productOptions" placeholder="Seleccionar producto" search-placeholder="Buscar producto..." :loading="productFetching" :disabled="disabled" :error="!!productError" :has-next="productNext" :has-previous="productPrevious" @update:model-value="selectProduct" @previous="products.back" @next="products.next" @retry="products.refresh" />
         <div class="order-actions"><UButton v-if="picker === 'add'" type="button" color="neutral" variant="outline" :disabled="disabled" @click="chooseProduct(null)">Agregar sin producto</UButton><UButton type="button" color="neutral" variant="outline" :disabled="disabled" @click="picker = null">Cerrar búsqueda</UButton></div>
       </div>
       <p v-if="!buffer.lines.length" class="order-empty">Todavía no hay renglones.</p>

@@ -133,6 +133,20 @@ export const navigationGroups: NavGroup[] = [
       },
     ],
   },
+  // Handoff 71 §11 and artboard 01 (audit B1): «Traspasos» lives in «Inventario», before «Compras».
+  {
+    id: 'inventory',
+    label: 'Inventario',
+    icon: 'i-lucide-warehouse',
+    defaultOpen: true,
+    children: [{
+      id: 'inventory-transfers',
+      label: 'Traspasos',
+      icon: 'i-lucide-arrow-left-right',
+      to: '/inventory/transfers',
+      permission: ['read', 'BranchTransfer'],
+    }],
+  },
   {
     id: 'procurement',
     label: 'Compras',
@@ -150,6 +164,13 @@ export const navigationGroups: NavGroup[] = [
       icon: 'i-lucide-clipboard-list',
       to: '/procurement/purchase-orders',
       permission: ['read', 'ProcurementPurchaseOrder'],
+    }, {
+      // Handoff 69: goods receipts and direct purchases.
+      id: 'procurement-receipts',
+      label: 'Recepciones',
+      icon: 'i-lucide-package-check',
+      to: '/procurement/receipts',
+      permission: ['read', 'ProcurementGoodsReceipt'],
     }],
   },
   // ODD dashboard-analytics D1: the "Analítica" navigation group and the

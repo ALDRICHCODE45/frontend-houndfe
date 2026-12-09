@@ -22,6 +22,9 @@ export type NotificationType =
   | 'BACKORDER_RESERVED'
   | 'BACKORDER_EXPIRED'
   | 'BACKORDER_NOTICE_UNDELIVERED'
+  /** Handoff 71 §10.4: a transfer was sent to this branch, or received with a shortage at the source. */
+  | 'TRANSFER_SENT'
+  | 'TRANSFER_RECEIVED_WITH_DIFFERENCES'
 
 /** Close causes of a REQUEST_CANCELLED notice (13 §2). A future cause still renders (no cause line). */
 export type NotificationCause =
@@ -51,6 +54,11 @@ export interface NotificationItem {
    * every other notice. Optional: a backend before T2 omits it.
    */
   backorderId?: string | null
+  /**
+   * Handoff 71 §10.4: the branch transfer a TRANSFER_* notice is about (its `folio` is the T folio); `null` on
+   * every other notice. Optional: a backend before handoff 71 omits it.
+   */
+  transferId?: string | null
   /** ISO instant. For a notice held out of hours, the instant it was released. */
   createdAt: string
   /** ISO instant, `null` while unread. */

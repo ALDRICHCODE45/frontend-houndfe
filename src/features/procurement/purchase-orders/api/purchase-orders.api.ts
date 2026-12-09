@@ -1,6 +1,6 @@
 import { http } from '@/core/shared/api/http'
 import type {
-  ConfirmOrderInput, CurrentCostResponse, OrderEmailReceipt, OrderInput, OrderLine, PurchaseOrder, PurchaseOrderListInput, PurchaseOrderPage, SaveDraftInput,
+  CloseOrderInput, ConfirmOrderInput, CurrentCostResponse, OrderEmailReceipt, OrderInput, OrderLine, PurchaseOrder, PurchaseOrderListInput, PurchaseOrderPage, SaveDraftInput,
 } from '../interfaces/purchase-order.types'
 import type { CatalogCost } from './purchase-order-products.api'
 
@@ -76,6 +76,13 @@ export const purchaseOrdersApi = {
     const response = await http.get<CurrentCostResponse>(base + '/current-cost', { params, signal })
     const cost = response.data.currentUnitCost
     return cost ? { amount: cost.amount, taxBasis: cost.taxBasis } : null
+  },
+  // Handoff 69 §2: close with shortfall.
+  async close(id: string, input: CloseOrderInput, key: string, signal?: AbortSignal): Promise<PurchaseOrder> {
+    const response = await http.post<PurchaseOrder>(path(id) + '/close',
+      { expectedVersion: input.expectedVersion, reason: input.reason, ...(input.lineIds?.length ? { lineIds: [...input.lineIds] } : {}) },
+      { headers: { 'Idempotency-Key': key }, signal })
+    return response.data
   },
   async cancel(id: string, input: { expectedVersion: number }, key: string, signal?: AbortSignal): Promise<PurchaseOrder> {
     const response = await http.post<PurchaseOrder>(path(id) + '/cancel',

@@ -72,6 +72,14 @@ const router = useRouter()
 function openSale(saleId: string) {
   void router?.push(`/pos/ventas/${saleId}`)
 }
+// Handoff 69 §5: a purchase row opens its goods receipt (the route checks read:ProcurementGoodsReceipt).
+function openReceipt(receiptId: string) {
+  void router?.push({ path: '/procurement/receipts', query: { recepcion: receiptId } })
+}
+// Handoff 71 §8: a transfer row opens its transfer (the route checks read:BranchTransfer).
+function openTransfer(transferId: string) {
+  void router?.push({ path: '/inventory/transfers', query: { traspaso: transferId } })
+}
 
 function onApplied(result: AdjustmentResult) {
   apply(result.stock)
@@ -179,7 +187,8 @@ function reload() {
           v-model:filter="kardexFilter" :bucket="bucket" :untracked="untracked" :items="movements.items.value" :loading="movements.isLoading.value"
           :fetching="movements.isFetching.value" :error="kardexError" :has-more="movements.hasMore.value"
           :loading-more="movements.isFetchingMore.value" :load-more-error="movements.loadMoreError.value" :filters="filters"
-          @load-more="movements.loadMore" @refresh="movements.refresh" @open-sale="openSale"
+          @load-more="movements.loadMore" @refresh="movements.refresh" @open-sale="openSale" @open-receipt="openReceipt"
+          @open-transfer="openTransfer"
         />
       </div>
       <StockAdjustmentDialog

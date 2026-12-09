@@ -31,12 +31,12 @@ export function diagnosticTarget(path: string, lineCount: number): string {
   if (parts.length >= 4 && parts[2] === 'informedUnitCost' && ['amount', 'currency', 'unit', 'taxBasis'].includes(parts[3]!)) return `${base}/informedUnitCost/${parts[3]}`
   return 'summary'
 }
-export function commandMessage(error: unknown, uncertain = false, operation: 'edit' | 'confirm' | 'cancel' = 'edit'): string {
+export function commandMessage(error: unknown, uncertain = false, operation: 'edit' | 'confirm' | 'cancel' | 'close' = 'edit'): string {
   if (uncertain) return 'El resultado no está confirmado.'
   if (!error) return ''
   const code = (error as { response?: { data?: { error?: string } } }).response?.data?.error
   // Transitions re-read the order after a conflict, so there are no local edits to keep.
-  if (code === 'ORDER_VERSION_CONFLICT' && operation !== 'edit') return 'La orden cambió en otra sesión. Ya se cargó su versión actual; revísala antes de continuar.'
+  if ((code === 'ORDER_VERSION_CONFLICT' || code === 'VERSION_CONFLICT') && operation !== 'edit') return 'La orden cambió en otra sesión. Ya se cargó su versión actual; revísala antes de continuar.'
   if (code === 'SUPPLIER_ARCHIVED' && operation === 'confirm') return 'El proveedor de esta orden está archivado. Elige un proveedor activo y guarda el borrador antes de confirmar.'
   const copy: Record<string, string> = {
     ORDER_VERSION_CONFLICT: 'La orden cambió en otra sesión. Tus cambios locales se conservan. Puedes cargar la versión actual.',
@@ -51,6 +51,10 @@ export function commandMessage(error: unknown, uncertain = false, operation: 'ed
     SUPPLIER_VERSION_CONFLICT: 'Los datos del proveedor cambiaron. Revisa la orden actualizada antes de confirmar.',
     ORDER_STATE_CONFLICT: 'La orden ya no está en un estado que permita esta acción. Revisa su estado actual.',
     IDEMPOTENCY_KEY_IN_FLIGHT: 'El intento sigue en proceso.',
+    // Handoff 69 §7: what receiving adds to the order transitions.
+    ORDER_HAS_RECEIPTS: 'Esta orden ya tiene recepciones y no se puede cancelar. Para dar por terminado lo pendiente, usa «Cerrar con faltante».',
+    ORDER_NOT_RECEIVABLE: 'La orden ya no admite recepciones: está en borrador, cancelada o cerrada. Revisa su estado actual.',
+    IDEMPOTENCY_KEY_REUSED: 'Este intento ya se registró con otros datos. Consulta la orden antes de volver a intentarlo.',
   }
   return code && Object.prototype.hasOwnProperty.call(copy, code) ? copy[code]! : 'No se pudo completar la operación.'
 }

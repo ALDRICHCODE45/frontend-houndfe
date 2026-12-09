@@ -10,8 +10,8 @@ const keys = (actions: Array<{ key: string }>) => actions.map(action => action.k
 
 describe('status presentation', () => {
   it('maps each status to its label and badge tone (a draft is neutral like every other draft, Confirmada success, Cancelada neutral)', () => {
-    expect(statusLabels).toEqual({ DRAFT: 'Borrador', CONFIRMED: 'Confirmada', CANCELLED: 'Cancelada' })
-    expect(statusTones).toEqual({ DRAFT: 'neutral', CONFIRMED: 'success', CANCELLED: 'neutral' })
+    expect(statusLabels).toEqual({ DRAFT: 'Borrador', CONFIRMED: 'Confirmada', PARTIALLY_RECEIVED: 'Recibida parcialmente', RECEIVED: 'Recibida', CLOSED: 'Cerrada con faltante', CANCELLED: 'Cancelada' })
+    expect(statusTones).toEqual({ DRAFT: 'neutral', CONFIRMED: 'info', PARTIALLY_RECEIVED: 'warning', RECEIVED: 'success', CLOSED: 'neutral', CANCELLED: 'neutral' })
   })
   it('words the marker from the server checklist count: 1 aviso, N avisos', () => {
     expect(avisoText(row({ issueCount: 4, checklistItemCount: 1 }))).toBe('1 aviso')

@@ -8,6 +8,13 @@ const TYPE_LABELS: Record<MovementType, string> = {
   SALE: 'Venta',
   SALE_CANCELLATION: 'Cancelación de venta',
   REMOVAL: 'Baja',
+  PURCHASE_RECEIPT: 'Entrada por compra',
+  PURCHASE_RECEIPT_REVERSAL: 'Reversa de compra',
+  // Handoff 71 §8: the backend does not translate movement types.
+  TRANSFER_OUT: 'Salida por traspaso',
+  TRANSFER_IN: 'Entrada por traspaso',
+  TRANSFER_OUT_REVERSAL: 'Reversa de traspaso',
+  TRANSFER_SHORTAGE_RETURN: 'Devolución de faltante',
 }
 const REMOVAL_LABELS: Record<RemovalCause, string> = {
   PRODUCT_DELETED: 'Producto eliminado',
@@ -48,21 +55,34 @@ export interface KardexRow {
   saleId: string | null
   /** Its full folio, the link text; null when the server has none. */
   saleFolio: string | null
+  /** Handoff 69 §5: the goods receipt behind a purchase row (its group id); null otherwise. */
+  receiptId: string | null
+  /** Handoff 71 §8: the branch transfer behind a transfer row (its group id); null otherwise. */
+  transferId: string | null
+  /** Its folio (the row note), the text of the single «Ver T4» link (audit B12); null otherwise. */
+  transferFolio: string | null
 }
 
 function rowOf(movement: StockMovement, kind: KardexRow['kind'], key: string, untracked?: string): KardexRow {
   return {
     key, kind, typeLabel: movementTypeLabel(movement.type), createdAt: movement.createdAt,
-    location: movementLocation(movement, untracked), detail: movementDetail(movement), delta: movement.delta,
+    // A transfer row's note is its folio, already in its «Ver T4» link.
+    location: movementLocation(movement, untracked), detail: movement.group?.type === 'TRANSFER' && kind !== 'child' ? '' : movementDetail(movement), delta: movement.delta,
     balanceAfter: movement.balanceAfter, productBalanceAfter: movement.productBalanceAfter,
     actor: actorOf(movement), parts: 1,
     // Handoff 50 §10: the server says which sale (and folio) a movement belongs to; split rows sit under the operation.
     saleId: kind === 'child' ? null : movement.saleId ?? null,
     saleFolio: kind === 'child' ? null : movement.saleFolio ?? null,
+    receiptId: kind !== 'child' && movement.group?.type === 'PURCHASE_RECEIPT' ? movement.group.id : null,
+    transferId: kind !== 'child' && movement.group?.type === 'TRANSFER' ? movement.group.id : null,
+    transferFolio: kind !== 'child' && movement.group?.type === 'TRANSFER' ? movement.note || null : null,
   }
 }
+// A sale writes a row per bucket it consumed; a receipt one per lot it filled. Both fold under their group.
+// A transfer writes one row per bucket too (handoff 71 §8).
+const FOLDED_GROUPS = new Set(['SALE', 'PURCHASE_RECEIPT', 'TRANSFER'])
 const sameOperation = (a: StockMovement, b: StockMovement) =>
-  a.group?.type === 'SALE' && b.group?.type === 'SALE' && a.group.id === b.group.id && a.type === b.type
+  Boolean(a.group && b.group && FOLDED_GROUPS.has(a.group.type)) && a.group!.type === b.group!.type && a.group!.id === b.group!.id && a.type === b.type
 
 // One sale writes a row per bucket it consumed (FEFO), all under one group id:
 // consecutive rows of the same operation fold into a single expandable row.

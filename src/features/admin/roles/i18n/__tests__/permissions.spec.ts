@@ -309,6 +309,14 @@ const BACKEND_PERMISSION_REGISTRY: Record<string, readonly string[]> = {
   ProcurementPurchaseOrder: ['create', 'read', 'update', 'delete'],
   ProcurementOrderConfirmation: ['create'],
   ProcurementOrderCancellation: ['create'],
+  // Handoff 69 §6.
+  ProcurementOrderClosure: ['create'],
+  ProcurementGoodsReceipt: ['create', 'read', 'update'],
+  ProcurementGoodsReceiptReversal: ['create'],
+  ProcurementReceivingSettings: ['read', 'update'],
+  // Handoff 71 §7: send, receive, cancel and resolve are new verbs.
+  BranchTransfer: ['read', 'create', 'send', 'receive', 'cancel', 'resolve'],
+  BranchTransferSettings: ['read', 'update'],
   ProductEditorialDraft: ['read', 'update', 'publish'],
   Quotation: ['create', 'read', 'update', 'delete'],
   SaleRefund: ['read', 'update'],
@@ -832,6 +840,7 @@ const S5B_MODULES: Array<[string, string, string[]]> = [
   ['sales', 'Pedidos por reposición', ['Backorder']],
   ['catalog', 'Productos', ['Product', 'ProductBarcode', 'ProductCost']],
   ['catalog', 'Inventario', ['InventoryJournal', 'InventoryAdjustment']],
+  ['catalog', 'Traspasos entre sucursales', ['BranchTransfer', 'BranchTransferSettings']],
   ['catalog', 'Marcas', ['Brand']],
   ['catalog', 'Categorías', ['Category']],
   ['catalog', 'Listas de precios', ['GlobalPriceList']],
@@ -859,8 +868,9 @@ const S5B_MODULES: Array<[string, string, string[]]> = [
   [
     'procurement',
     'Órdenes de compra',
-    ['ProcurementPurchaseOrder', 'ProcurementOrderConfirmation', 'ProcurementOrderCancellation'],
+    ['ProcurementPurchaseOrder', 'ProcurementOrderConfirmation', 'ProcurementOrderCancellation', 'ProcurementOrderClosure'],
   ],
+  ['procurement', 'Recepciones de compra', ['ProcurementGoodsReceipt', 'ProcurementGoodsReceiptReversal', 'ProcurementReceivingSettings']],
   ['hr', 'Colaboradores', ['Employee']],
   ['hr', 'Documentos', ['EmployeeDocument']],
   ['hr', 'Contactos de emergencia', ['EmployeeEmergencyContact']],

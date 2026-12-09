@@ -118,6 +118,14 @@ const SUBJECT_LABELS: Record<string, string> = {
   ProcurementPurchaseOrder: 'Órdenes de compra',
   ProcurementOrderConfirmation: 'Confirmación de órdenes de compra',
   ProcurementOrderCancellation: 'Cancelación de órdenes de compra',
+  // Handoff 69 §6: purchase receiving.
+  ProcurementOrderClosure: 'Cierre de órdenes de compra con faltante',
+  ProcurementGoodsReceipt: 'Recepciones de compra',
+  ProcurementGoodsReceiptReversal: 'Reversa de recepciones de compra',
+  ProcurementReceivingSettings: 'Configuración de recepciones de compra',
+  // Handoff 71 §7: transfers between branches.
+  BranchTransfer: 'Traspasos entre sucursales',
+  BranchTransferSettings: 'Configuración de traspasos',
   ProductEditorialDraft: 'Fichas de la tienda en línea',
   ProductCost: 'Costos de productos',
   ProductBarcode: 'Códigos de barras',
@@ -190,6 +198,8 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
     area: 'catalog',
     subjects: ['InventoryJournal', 'InventoryAdjustment'],
   },
+  // Handoff 71 §7: next to inventory, like «Traspasos» in the «Inventario» menu (audit B1).
+  { id: 'branch-transfers', label: 'Traspasos entre sucursales', area: 'catalog', subjects: ['BranchTransfer', 'BranchTransferSettings'] },
   { id: 'brands', label: 'Marcas', area: 'catalog', subjects: ['Brand'] },
   { id: 'categories', label: 'Categorías', area: 'catalog', subjects: ['Category'] },
   { id: 'price-lists', label: 'Listas de precios', area: 'catalog', subjects: ['GlobalPriceList'] },
@@ -258,7 +268,13 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
     id: 'purchase-orders',
     label: 'Órdenes de compra',
     area: 'procurement',
-    subjects: ['ProcurementPurchaseOrder', 'ProcurementOrderConfirmation', 'ProcurementOrderCancellation'],
+    subjects: ['ProcurementPurchaseOrder', 'ProcurementOrderConfirmation', 'ProcurementOrderCancellation', 'ProcurementOrderClosure'],
+  },
+  {
+    id: 'goods-receipts',
+    label: 'Recepciones de compra',
+    area: 'procurement',
+    subjects: ['ProcurementGoodsReceipt', 'ProcurementGoodsReceiptReversal', 'ProcurementReceivingSettings'],
   },
 
   { id: 'employees', label: 'Colaboradores', area: 'hr', subjects: ['Employee'] },
@@ -332,12 +348,17 @@ export function getSubjectArea(subject: string): PermissionArea {
  * Action order inside a module (S5c): read, start, create, update, validate,
  * publish, export, delete, batch_delete; an unknown action next; `manage`
  * («todo») always last. `start` («Iniciar mis rutas asignadas») sits right
- * after `read` (owner decisions T6).
+ * after `read` (owner decisions T6). The transfer verbs (handoff 71 §7) follow
+ * `create` in workflow order: send, receive, resolve, cancel.
  */
 const ACTION_ORDER = [
   'read',
   'start',
   'create',
+  'send',
+  'receive',
+  'resolve',
+  'cancel',
   'update',
   'validate',
   'publish',
@@ -1281,6 +1302,86 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
     },
   },
 
+  // Handoff 69 §6: none of these is granted by default; each is assigned like the rest.
+  ProcurementOrderClosure: {
+    create: {
+      label: 'Cerrar órdenes de compra con faltante',
+      description: 'Dar por terminada una orden que no llegó completa; lo pendiente queda cancelado.',
+    },
+  },
+
+  ProcurementGoodsReceipt: {
+    read: {
+      label: 'Ver recepciones de compra',
+      description: 'Consultar las recepciones de mercancía, sus costos y su estado de pago.',
+    },
+    create: {
+      label: 'Recibir mercancía y registrar compras directas',
+      description: 'Registrar la mercancía que llega, contra una orden o sin orden, y sumarla al inventario.',
+    },
+    update: {
+      label: 'Cambiar el estado de pago de las recepciones',
+      description: 'Marcar una recepción como pagada o por pagar y su fecha de vencimiento.',
+    },
+  },
+
+  ProcurementGoodsReceiptReversal: {
+    create: {
+      label: 'Revertir recepciones de compra',
+      description: 'Restar del inventario todo lo que entró con una recepción. El costo de los productos no se revierte.',
+    },
+  },
+
+  ProcurementReceivingSettings: {
+    read: {
+      label: 'Ver la configuración de recepciones',
+      description: 'Consultar el folio, la política de sobre-recepción y la política de costo de la sucursal.',
+    },
+    update: {
+      label: 'Cambiar la configuración de recepciones',
+      description: 'Cambiar el folio, la política de sobre-recepción y la política de costo de la sucursal.',
+    },
+  },
+
+  // Handoff 71 §7: only the factory Manager has them by default; each is assigned like the rest.
+  BranchTransfer: {
+    read: {
+      label: 'Ver traspasos',
+      description: 'Consultar los traspasos que la sucursal envía y los que le llegan, y el directorio de sucursales.',
+    },
+    create: {
+      label: 'Armar borradores de traspaso',
+      description: 'Crear, editar y eliminar borradores. Un borrador todavía no mueve stock.',
+    },
+    send: {
+      label: 'Enviar traspasos',
+      description: 'Enviar un borrador: descuenta el stock de esta sucursal en ese momento.',
+    },
+    receive: {
+      label: 'Recibir traspasos',
+      description: 'Recibir lo que otra sucursal envió: suma el stock aquí y puede crear la copia de un producto. Recibe el aviso de traspaso por recibir.',
+    },
+    cancel: {
+      label: 'Cancelar traspasos o recuperar envíos',
+      description: 'Cancelar un borrador, o recuperar un envío que no se ha recibido: el stock regresa a los mismos lotes.',
+    },
+    resolve: {
+      label: 'Resolver faltantes de traspasos',
+      description: 'Decidir si lo que no llegó regresa al stock de esta sucursal o se da de baja.',
+    },
+  },
+
+  BranchTransferSettings: {
+    read: {
+      label: 'Ver la configuración de traspasos',
+      description: 'Consultar el folio, los días para marcar un traspaso como atorado y qué pasa al recibir productos nuevos.',
+    },
+    update: {
+      label: 'Cambiar la configuración de traspasos',
+      description: 'Cambiar el folio, los días para marcar un traspaso como atorado, las copias de productos y el costo al recibir.',
+    },
+  },
+
   ProductEditorialDraft: {
     read: {
       label: 'Ver fichas de la tienda en línea',
@@ -1389,6 +1490,10 @@ const ACTION_FALLBACK_LABELS: Record<string, string> = {
   publish: 'Publicar',
   export: 'Exportar',
   start: 'Iniciar',
+  send: 'Enviar',
+  receive: 'Recibir',
+  resolve: 'Resolver',
+  cancel: 'Cancelar',
 }
 
 export function getPermissionLabel(subject: string, action: string): string {

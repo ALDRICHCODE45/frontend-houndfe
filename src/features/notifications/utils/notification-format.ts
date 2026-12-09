@@ -33,6 +33,9 @@ const TYPE_META: Record<string, NotificationMeta> = {
   BACKORDER_RESERVED: { icon: 'i-lucide-package-check', tone: 'info', label: 'Pedido apartado' },
   BACKORDER_EXPIRED: { icon: 'i-lucide-package-x', tone: 'neutral', label: 'Pedido vencido' },
   BACKORDER_NOTICE_UNDELIVERED: { icon: 'i-lucide-phone-missed', tone: 'warning', label: 'Avisar al cliente' },
+  // Handoff 71 §10.4: a shortage asks the source to decide, never danger red.
+  TRANSFER_SENT: { icon: 'i-lucide-truck', tone: 'info', label: 'Traspaso por recibir' },
+  TRANSFER_RECEIVED_WITH_DIFFERENCES: { icon: 'i-lucide-package-minus', tone: 'warning', label: 'Traspaso con diferencias' },
 }
 
 /** Server copy of the BACKORDER_* notices (the server sends it; kept for tests and fallbacks). */
@@ -160,14 +163,20 @@ export function notificationBackorderPath(backorderId: string | null | undefined
   return backorderId ? `${BACKORDERS_PATH}/${encodeURIComponent(backorderId)}` : null
 }
 
+/** Transfer detail of a TRANSFER_* notice (handoff 71 §10.4); `null` without a transfer. */
+export function notificationTransferPath(transferId: string | null | undefined): string | null {
+  return transferId ? `/inventory/transfers?traspaso=${encodeURIComponent(transferId)}` : null
+}
+
 /**
- * Where any notice leads: the backorder when it carries `backorderId`, else the sale (`saleId`,
- * SALE_HOLD_REVIEW), else its request.
+ * Where any notice leads: the transfer when it carries `transferId`, else the backorder
+ * (`backorderId`), else the sale (`saleId`, SALE_HOLD_REVIEW), else its request.
  */
 export function notificationTargetPath(
-  item: Pick<NotificationItem, 'requestId'> & Partial<Pick<NotificationItem, 'saleId' | 'backorderId'>>,
+  item: Pick<NotificationItem, 'requestId'> & Partial<Pick<NotificationItem, 'saleId' | 'backorderId' | 'transferId'>>,
 ): string | null {
   return (
+    notificationTransferPath(item.transferId) ??
     notificationBackorderPath(item.backorderId) ??
     notificationSalePath(item.saleId) ??
     notificationDetailPath(item.requestId)

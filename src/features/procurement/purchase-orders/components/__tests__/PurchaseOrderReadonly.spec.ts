@@ -20,7 +20,7 @@ describe('closed order read-only block', () => {
   it('shows the frozen lines by readable names, quantities, costs and subtotal; supplier and status now live in the header', () => {
     const wrapper = mount(PurchaseOrderReadonly, { props: { order: confirmed } })
     const text = wrapper.text()
-    for (const expected of ['Croquetas Premium 10 kg', 'Pollo', '12 Bolsa', '$250.00', 'con imp.', '$3,000.00', 'Entrega por la puerta trasera', 'Sucursal Centro', 'Bodega 2']) expect(text).toContain(expected)
+    for (const expected of ['Croquetas Premium 10 kg', 'Pollo', '12 bolsas', '$250.00', 'con imp.', '$3,000.00', 'Entrega por la puerta trasera', 'Sucursal Centro', 'Bodega 2']) expect(text).toContain(expected)
     expect(text).not.toContain('250.00 MXN')
     expect(wrapper.find('dl.order-readonly-details').text()).not.toContain('Estado')
   })
@@ -146,5 +146,18 @@ describe('draft shown read-only', () => {
     const exact = { ...confirmed, lines: [{ ...confirmed.lines[0]!, orderedQuantity: '3', informedUnitCost: { ...confirmed.lines[0]!.informedUnitCost!, amount: '28.3333' } }] }
     const wrapper = mount(PurchaseOrderReadonly, { props: { order: exact } })
     expect(wrapper.get('[data-testid="line-cost"]').text()).toBe('$28.3333')
+  })
+})
+
+// Report 7.2: the quantity cell reads «48 unidades», and the progress is its own line, never glued to the unit.
+describe('receiving progress', () => {
+  it('puts the quantity with its plural unit on one line and «Recibido · Pendiente» on another', () => {
+    const partial = { ...confirmed, status: 'PARTIALLY_RECEIVED' as const, lines: [{ ...confirmed.lines[0]!, orderedQuantity: '48', receivedQuantity: '20', pendingQuantity: '28', closedQuantity: '0' }], lineDisplaySnapshots: [{ ...confirmed.lineDisplaySnapshots[0]!, unit: 'UNIDAD' }] }
+    const wrapper = mount(PurchaseOrderReadonly, { props: { order: partial } })
+    expect(wrapper.get('[data-testid="line-quantity"]').text()).toBe('48 unidades')
+    const progress = wrapper.get('[data-testid="line-progress"]')
+    expect(progress.text()).toBe('Recibido 20 · Pendiente 28')
+    expect(progress.element.closest('.order-line-qty')).toBeNull()
+    expect(progress.classes()).toContain('order-line-progress')
   })
 })

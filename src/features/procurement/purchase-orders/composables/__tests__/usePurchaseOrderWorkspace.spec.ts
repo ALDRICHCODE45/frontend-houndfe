@@ -2,7 +2,7 @@ import { effectScope, nextTick, reactive, shallowRef } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { usePurchaseOrderWorkspace } from '../usePurchaseOrderWorkspace'
 import type { PurchaseOrder } from '../../interfaces/purchase-order.types'
-const mocks = vi.hoisted(() => ({ create: vi.fn(), saveDraft: vi.fn(), delete: vi.fn(), confirm: vi.fn(), cancel: vi.fn(), refresh: vi.fn(), detailRefresh: vi.fn(), ask: vi.fn() }))
+const mocks = vi.hoisted(() => ({ create: vi.fn(), saveDraft: vi.fn(), delete: vi.fn(), confirm: vi.fn(), cancel: vi.fn(), close: vi.fn(), refresh: vi.fn(), detailRefresh: vi.fn(), ask: vi.fn() }))
 vi.mock('../../api/purchase-orders.api', () => ({ purchaseOrdersApi: mocks }))
 vi.mock('@/core/shared/composables/useConfirm', () => ({ useConfirm: () => ({ confirm: mocks.ask }) }))
 const current = shallowRef<PurchaseOrder | null>(null)
@@ -15,7 +15,7 @@ const input = { supplierId: null, note: 'local', location: { detail: null }, lin
 const scopes: ReturnType<typeof effectScope>[] = []
 afterEach(() => { scopes.forEach(scope => scope.stop()); scopes.length = 0; vi.resetAllMocks(); current.value = null })
 function setup(draft: PurchaseOrder = order, transitionFocus?: () => HTMLElement | null) {
-  const context = reactive({ userId: 'u', tenantId: 't', ready: true, canRead: true, canCreate: true, canUpdate: true, canDelete: true, canConfirm: true, canCancel: true, canReadProduct: true, canReadSupplier: true })
+  const context = reactive({ userId: 'u', tenantId: 't', ready: true, canRead: true, canCreate: true, canUpdate: true, canDelete: true, canConfirm: true, canCancel: true, canClose: true, canReadProduct: true, canReadSupplier: true })
   const scope = effectScope(); scopes.push(scope)
   mocks.detailRefresh.mockImplementation(async () => { current.value = draft; return { isError: false } })
   const workspace = scope.run(() => usePurchaseOrderWorkspace(() => context, mocks.refresh, transitionFocus))!
@@ -374,5 +374,58 @@ describe('focus after a confirmation dialog opened from a menu', () => {
     await nextTick()
     expect(document.activeElement).toBe(focused)
     target.remove(); focused.remove()
+  })
+})
+
+// §2 / §9.7: every receipt and close bumps the order version, so cancel and close re-read it first.
+describe('cancel and close with a fresh order version (§9.7)', () => {
+  const confirmed: PurchaseOrder = { ...ready, status: 'CONFIRMED', canConfirm: false, lines: [
+    { lineId: 'l-1', productId: 'p', variantId: null, orderedQuantity: '4', informedUnitCost: null, receivedQuantity: '1', pendingQuantity: '3', closedQuantity: '0', useLotsAndExpirations: false },
+    { lineId: 'l-2', productId: 'q', variantId: null, orderedQuantity: '2', informedUnitCost: null, receivedQuantity: '0', pendingQuantity: '2', closedQuantity: '0', useLotsAndExpirations: false },
+  ] }
+  it('re-reads the order when the cancel dialog opens and sends the version it read', async () => {
+    const { workspace: w } = setup(confirmed)
+    await w.show({ id: 'o' })
+    mocks.detailRefresh.mockClear()
+    mocks.detailRefresh.mockImplementation(async () => { current.value = { ...confirmed, version: 7 }; return { isError: false } })
+    w.requestTransition('cancel')
+    mocks.cancel.mockResolvedValue({ ...confirmed, status: 'CANCELLED', version: 8 })
+    await w.confirmTransition()
+    expect(mocks.detailRefresh).toHaveBeenCalledTimes(1)
+    expect(mocks.cancel).toHaveBeenCalledWith('o', { expectedVersion: 7 }, expect.any(String), expect.any(AbortSignal))
+  })
+  it('does not send when the fresh order no longer allows it', async () => {
+    const { workspace: w } = setup(confirmed)
+    await w.show({ id: 'o' })
+    mocks.detailRefresh.mockImplementation(async () => { current.value = { ...confirmed, status: 'PARTIALLY_RECEIVED', version: 7 }; return { isError: false } })
+    w.requestTransition('cancel')
+    await w.confirmTransition()
+    expect(mocks.cancel).not.toHaveBeenCalled()
+    expect(w.transitionStale.value).toBe(true)
+  })
+  it('closes the whole order without lineIds, or only the chosen lines', async () => {
+    const { workspace: w } = setup(confirmed)
+    await w.show({ id: 'o' })
+    mocks.detailRefresh.mockImplementation(async () => { current.value = { ...confirmed, version: 9 }; return { isError: false } })
+    mocks.close.mockResolvedValue({ ...confirmed, version: 10 })
+    w.requestTransition('close')
+    w.closeReason.value = 'El proveedor ya no surtirá'
+    await w.confirmTransition()
+    expect(mocks.close).toHaveBeenLastCalledWith('o', { expectedVersion: 9, reason: 'El proveedor ya no surtirá' }, expect.any(String), expect.any(AbortSignal))
+    expect(w.notice.value).toBe('Orden cerrada con faltante. Lo pendiente quedó cancelado.')
+    w.requestTransition('close')
+    w.closeReason.value = 'Descontinuado'
+    w.closeScope.value = 'lines'
+    await w.confirmTransition()
+    expect(mocks.close).toHaveBeenCalledTimes(1)
+    w.closeLineIds.value = ['l-2']
+    await w.confirmTransition()
+    expect(mocks.close).toHaveBeenLastCalledWith('o', { expectedVersion: 9, reason: 'Descontinuado', lineIds: ['l-2'] }, expect.any(String), expect.any(AbortSignal))
+    expect(w.notice.value).toBe('Se cerró con faltante 1 renglón. Lo pendiente de ese renglón quedó cancelado.')
+  })
+  it('lists only the lines with something pending as closable', async () => {
+    const { workspace: w } = setup({ ...confirmed, lines: [{ ...confirmed.lines[0]!, pendingQuantity: '0' }, confirmed.lines[1]!] })
+    await w.show({ id: 'o' })
+    expect(w.closableLines.value.map(line => line.lineId)).toEqual(['l-2'])
   })
 })

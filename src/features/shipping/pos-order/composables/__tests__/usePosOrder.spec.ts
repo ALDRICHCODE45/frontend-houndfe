@@ -324,6 +324,8 @@ describe('usePosOrder', () => {
   })
 
   it('store pickup sends the informative pickup date and never quotes', async () => {
+    // Past pickup dates are rejected (audit ENVIOS-10): pin «today» so the fixed date stays future.
+    vi.setSystemTime(new Date('2026-12-05T18:00:00Z'))
     const { order } = setup()
     api.setFulfillment.mockResolvedValue(fulfillment('STORE_PICKUP', { pickupBy: '2026-12-08' }))
     order.enter()
