@@ -8,6 +8,13 @@ import type {
 import { TARGET_TYPE_OPTIONS } from '../composables/usePromotionForm'
 import { chipLabel } from '../utils/promotionChipLabel'
 import {
+  bareBulkEntries,
+  packRequiredMessage,
+  targetKey,
+  withoutReplacedBareEntries,
+  type PromotionPackMode,
+} from '../utils/promotionPackTargets'
+import {
   PROMOTION_TARGET_TYPE,
   TARGET_SIDE,
 } from '../constants/promotion.constants'
@@ -25,11 +32,17 @@ const props = withDefaults(
     // The parent opts in explicitly via this prop; the default keeps VARIANTS
     // hidden so other instances stay scoped to their promotion-type semantics.
     allowVariants?: boolean
+    /**
+     * Handoff 73 §9.5.1: «Lleva X paga Y» needs a pack of a bulk product (`required`), ADVANCED
+     * may take one (`optional`, the bare product counts all its packs), discounts never (`none`).
+     */
+    packMode?: PromotionPackMode
   }>(),
   {
     side: TARGET_SIDE.DEFAULT,
     label: undefined,
     allowVariants: false,
+    packMode: 'none',
   },
 )
 
@@ -88,20 +101,37 @@ function onModalConfirm(items: PromotionTargetItemFormEntry[]) {
   // its staged set against itself; we additionally dedupe against the
   // existing selectedItems so a confirmed chip that was already in the form
   // doesn't produce a duplicate.
-  const existingIds = new Set(props.selectedItems.map((s) => s.targetId))
-  const merged = [
-    ...props.selectedItems,
-    ...items.filter((entry) => !existingIds.has(entry.targetId)),
-  ]
-  emit('update:selectedItems', merged)
+  // A pack shares its product's `targetId`, so entries are told apart by `targetKey`.
+  //
+  // Packs (handoff 73 §9.5.1, verify F2): the modal is seeded with every chosen entry and its pack
+  // group shows ALL the packs of a chosen bulk product, so what it confirms for that product IS the
+  // product's selection: an unticked pack goes away and a swap replaces. Products the modal
+  // confirmed nothing for keep their entries. Plain products keep the REQ-2 merge (existing chips
+  // + confirmed new ones; a chip leaves through its ✕), as the section contract and its tests say.
+  const packProducts = new Set(
+    items.filter((entry) => entry.presentationId || entry.soldInBulk).map((entry) => entry.targetId),
+  )
+  const kept = props.selectedItems.filter(
+    (entry) => !((entry.presentationId || entry.soldInBulk) && packProducts.has(entry.targetId)),
+  )
+  const keptKeys = new Set(kept.map(targetKey))
+  const merged = [...kept, ...items.filter((entry) => !keptKeys.has(targetKey(entry)))]
+  emit('update:selectedItems', withoutReplacedBareEntries(merged))
 }
 
-function removeItem(id: string) {
+function removeItem(key: string) {
   emit(
     'update:selectedItems',
-    props.selectedItems.filter((i) => i.targetId !== id),
+    props.selectedItems.filter((i) => targetKey(i) !== key),
   )
 }
+
+// ── Packs (handoff 73 §9.5.1) ────────────────────────────────────────────────
+
+const showsPacks = computed(() => props.packMode !== 'none' && props.targetType === PROMOTION_TARGET_TYPE.PRODUCTS)
+
+/** Bulk products still without a pack. */
+const bareBulk = computed(() => (showsPacks.value ? bareBulkEntries(props.selectedItems) : []))
 
 // ── Empty state text ─────────────────────────────────────────────────────────
 
@@ -175,7 +205,7 @@ defineExpose({ openModal, removeItem, onTargetTypeChange, onModalConfirm })
     >
       <span
         v-for="item in selectedItems"
-        :key="item.targetId"
+        :key="targetKey(item)"
         class="promotions-chip"
       >
         {{ chipLabel(item, targetType) }}
@@ -184,12 +214,41 @@ defineExpose({ openModal, removeItem, onTargetTypeChange, onModalConfirm })
           data-testid="remove-chip"
           :aria-label="`Quitar ${chipLabel(item, targetType)}`"
           class="cursor-pointer ml-1 rounded-full hover:bg-elevated transition-colors"
-          @click="removeItem(item.targetId)"
+          @click="removeItem(targetKey(item))"
         >
           <UIcon name="i-lucide-x" class="h-3 w-3" />
         </button>
       </span>
     </div>
+
+    <!-- Handoff 73 §9.5.1: a bulk product without a pack. «Lleva X paga Y» needs one (the save
+         is refused until then); ADVANCED counts all its packs. -->
+    <template v-if="bareBulk.length > 0">
+      <p
+        v-if="packMode === 'required'"
+        data-testid="pack-required-hint"
+        role="status"
+        class="m-0 flex items-start gap-1.5 text-[13px] font-medium text-(--hf-warning)"
+      >
+        <UIcon name="i-lucide-package" class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        <span>
+          <template v-for="(item, index) in bareBulk" :key="item.targetId">
+            {{ packRequiredMessage(item.name || item.targetId) }}<template v-if="index < bareBulk.length - 1"> </template>
+          </template>
+          Ábrelo en «{{ addButtonLabel }}».
+        </span>
+      </p>
+      <p
+        v-else
+        data-testid="pack-all-note"
+        class="m-0 flex items-start gap-1.5 text-[13px] text-muted"
+      >
+        <UIcon name="i-lucide-package" class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        <span>
+          Sin paquete elegido cuentan todos sus paquetes como piezas; lo vendido por peso o por monto no cuenta.
+        </span>
+      </p>
+    </template>
 
     <!-- Transactional selection modal — handles ALL four target types via
          FlatChecklistPanel (CATEGORIES|BRANDS|PRODUCTS) + VariantsPanel
@@ -199,6 +258,7 @@ defineExpose({ openModal, removeItem, onTargetTypeChange, onModalConfirm })
       :type="targetType"
       :selected-items="selectedItems"
       :allow-variants="allowVariants"
+      :pack-mode="packMode"
       @update:open="(v: boolean) => (modalOpen = v)"
       @confirm="onModalConfirm"
     />

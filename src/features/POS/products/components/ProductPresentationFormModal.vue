@@ -3,8 +3,8 @@
  * bulk-selling T1 (handoff 73 §4.1) — «Armar presentación» / «Editar presentación».
  *
  * The quantity is typed in kg / l with up to 3 decimals and sent as `baseQuantityKg` (text, never a
- * float). Fixed price, SKU and barcode are optional (an empty price = «calculado» from the PUBLICO
- * price per kg). A product with variants picks the variant on create; it cannot change later.
+ * float). Fixed price, SKU and barcode are optional (an empty price = «calculado» from the price
+ * per kg of the sale's list, PUBLICO when it has none — handoff 73 §9.3, owner 2026-12-09). A product with variants picks the variant on create; it cannot change later.
  * Server errors (BARCODE_IN_USE with its owner, SKU_IN_USE, …) stay inside the dialog.
  */
 import { computed, ref, watch } from 'vue'
@@ -168,7 +168,7 @@ function close() {
         <HfFormField
           label="Precio fijo (opcional)"
           for="presentation-price"
-          :help="`Vacío: se calcula con el precio por ${displayUnit}.`"
+          :help="`Vacío: se calcula con el precio por ${displayUnit} de la lista de la venta (PUBLICO si no tiene). Con precio fijo, cuesta lo mismo en todas las listas.`"
         >
           <HfMoneyInput
             id="presentation-price"

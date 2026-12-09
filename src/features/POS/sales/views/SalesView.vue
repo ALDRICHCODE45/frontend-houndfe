@@ -35,6 +35,7 @@ import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import ManagerApprovalDialog from '../components/approval/ManagerApprovalDialog.vue'
 import BulkQuantityDialog from '../components/bulk/BulkQuantityDialog.vue'
 import { bulkTargetOf, type BulkAddTarget } from '../components/bulk/bulkTarget'
+import { nonPublicPriceListName } from '../utils/salePriceList'
 import { LOOKUP_FAILED_MESSAGE, lookupPosProduct } from '../utils/posProductLookup'
 import {
   bulkLineErrorMessage,
@@ -707,10 +708,19 @@ function addItemErrorMessage(error: unknown, displayUnit: BulkAddTarget['display
 // ── bulk-selling T2 (handoff 73 §9.1): Peso / Monto / Presentación ──────────
 const bulkAddTarget = shallowRef<BulkAddTarget | null>(null)
 const bulkAddOpen = ref(false)
+/** T5 (handoff 73 §9.3): the sale's list when it is not PUBLICO, read when the dialog opens. */
+const bulkAddPriceListName = ref<string | null>(null)
+
+/** The active sale's list name when it is not PUBLICO (the catalog and the search only know PUBLICO). */
+function activeNonPublicPriceListName(): string | null {
+  const lists = queryClient.getQueryData?.<GlobalPriceList[]>(productQueryKeys.globalPriceLists()) ?? []
+  return nonPublicPriceListName(activeDraft.value?.globalPriceListId ?? null, lists)
+}
 
 function handleAddBulkProduct(target: BulkAddTarget) {
   if (target.imageUrl) setImage(getImageKey(target.productId, target.variantId), target.imageUrl)
   bulkAddTarget.value = target
+  bulkAddPriceListName.value = activeNonPublicPriceListName()
   bulkAddOpen.value = true
 }
 
@@ -2330,6 +2340,8 @@ const searchSaleHandlers: SearchSaleHandlers = {
   addProduct: (productId, variantId) => addProductResolvingBulk(productId, variantId),
   // Handoff 73 §5.2: a PRESENTATION hit adds one pack through the scan's own pack add.
   addPresentation: (productId, variantId, presentationId) => handleAddPresentation(productId, variantId, presentationId),
+  // T5 (handoff 73 §9.3): with another list, a computed pack is charged at it, not at the PUBLICO search price.
+  packPriceListName: activeNonPublicPriceListName,
   pickVariant: openVariantPickerFromSearch,
   assignCustomer: handleAssignCustomerFromSearch,
 }
@@ -2890,6 +2902,7 @@ useGlobalSearchContext({
       v-model:open="bulkAddOpen"
       :target="bulkAddTarget"
       :portal-class="ENTRY_PORTAL_CLASS"
+      :price-list-name="bulkAddPriceListName"
       :on-submit="submitBulkAdd"
     />
 

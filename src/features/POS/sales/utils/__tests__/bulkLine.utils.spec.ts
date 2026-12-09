@@ -136,7 +136,7 @@ describe('bulkLineErrorMessage (§9.4, §9.5)', () => {
       'Este producto ya no se vende a granel. Agrégalo por unidades.',
     )
     expect(bulkLineErrorMessage(err(400, { error: 'PROMOTION_BULK_NOT_SUPPORTED' }))).toBe(
-      '«Lleva X paga Y» no aplica a productos a granel. Usa un descuento por porcentaje o por monto.',
+      '«Lleva X paga Y» solo aplica a paquetes de un producto a granel, no a lo vendido por peso o por monto.',
     )
   })
 
@@ -146,7 +146,7 @@ describe('bulkLineErrorMessage (§9.4, §9.5)', () => {
     ['PRESENTATION_ARCHIVED', 'Ese paquete está archivado. Elige otro.'],
     ['PRESENTATION_NOT_FOUND', 'Ese paquete ya no existe. Elige otro.'],
     ['PRESENTATION_QUANTITY_INVALID', 'Un paquete se vende por piezas enteras.'],
-    ['PRESENTATION_PRICE_LIST_NOT_SUPPORTED', 'Los paquetes no usan listas de precios: cambia el precio por paquete.'],
+    ['PRESENTATION_PRICE_LIST_NOT_SUPPORTED', 'Un paquete sigue la lista de precios de la venta; no se le puede poner otra lista. Si necesitas otro precio, cámbialo por paquete.'],
     ['QUANTITY_INVALID', 'La cantidad debe ser un número entero mayor que 0.'],
   ])('%s', (code, message) => {
     expect(bulkLineErrorMessage(err(400, { code }), 'kg')).toBe(message)

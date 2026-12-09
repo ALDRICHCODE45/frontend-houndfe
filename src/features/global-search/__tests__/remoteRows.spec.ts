@@ -384,3 +384,57 @@ describe('sales, orders, quotations, shipments', () => {
     expect(entry.recent).toEqual({ kind: 'sale', refId: 's46', label: 'TRK123456789MX' })
   })
 })
+
+// bulk-selling T5 (S7, handoff 73 §4.2, §9.3): GET /search prices a pack in PUBLICO. On the sale
+// screen with another list, a computed pack is charged at that list, so its PUBLICO figure is not
+// shown as the price; a fixed pack costs the same on every list. Outside the sale, PUBLICO stays.
+describe('pack price and the sale price list', () => {
+  const computedPack = (meta: Record<string, unknown> = {}) =>
+    product(
+      {
+        kind: 'PRESENTATION',
+        productId: 'g1',
+        presentationId: 'pr-1',
+        priceCents: 4000,
+        stock: 5250,
+        stockDisplay: '5.250',
+        sku: 'CROQ-400',
+        brand: null,
+        soldInBulk: true,
+        quantityScale: 1000,
+        displayUnit: 'kg',
+        presentation: {
+          id: 'pr-1',
+          name: 'Bolsa 400 g',
+          baseQuantity: 400,
+          baseQuantityDisplay: '0.400',
+          displayUnit: 'kg',
+          priceCents: 4000,
+          priceSource: 'COMPUTED',
+        },
+        ...meta,
+      },
+      { id: 'pr-1', title: 'Croqueta granel — Bolsa 400 g', subtitle: 'CROQ-400' },
+    )
+
+  it('a computed pack on a sale with MAYOREO reads «Precio de MAYOREO», not the PUBLICO figure', () => {
+    const sale = { ...saleHandlers(), packPriceListName: () => 'MAYOREO' }
+    const entry = buildRemoteEntry('products', computedPack(), 'remote:products', deps({ sale }))
+    expect(entry.meta?.value).toBe('Precio de MAYOREO')
+  })
+
+  it('a fixed pack keeps its price on any list', () => {
+    const sale = { ...saleHandlers(), packPriceListName: () => 'MAYOREO' }
+    const fixed = computedPack({
+      presentation: { id: 'pr-1', name: 'Bolsa 400 g', baseQuantity: 400, baseQuantityDisplay: '0.400', displayUnit: 'kg', priceCents: 4500, priceSource: 'FIXED' },
+      priceCents: 4500,
+    })
+    expect(buildRemoteEntry('products', fixed, 'remote:products', deps({ sale })).meta?.value).toBe('$45.00 / paquete')
+  })
+
+  it('PUBLICO on the sale, or outside it, keeps the price per pack', () => {
+    const sale = { ...saleHandlers(), packPriceListName: () => null }
+    expect(buildRemoteEntry('products', computedPack(), 'remote:products', deps({ sale })).meta?.value).toBe('$40.00 / paquete')
+    expect(buildRemoteEntry('products', computedPack(), 'remote:products', deps()).meta?.value).toBe('$40.00 / paquete')
+  })
+})

@@ -88,6 +88,12 @@ export interface SearchSaleHandlers {
    * add (`presentationId` + quantity 1). Without it a PRESENTATION hit offers no add.
    */
   addPresentation?: (productId: string, variantId: string | null, presentationId: string) => void | Promise<void>
+  /**
+   * Handoff 73 §4.2 / §9.3: the sale's list when it is not PUBLICO (null on PUBLICO). GET /search
+   * prices a pack in PUBLICO; with another list a pack without a fixed price is charged at that
+   * list, so its row names the list instead of the PUBLICO figure.
+   */
+  packPriceListName?: () => string | null
   /** Opens the variant picker for a parent product (variantId null, hasVariants). */
   pickVariant: (productId: string) => void | Promise<void>
   /** Assigns the customer to the active sale. */

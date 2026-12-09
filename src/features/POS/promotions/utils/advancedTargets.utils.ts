@@ -45,6 +45,17 @@ function countById(items: PromotionTargetItemFormEntry[]): Map<string, number> {
   return counts
 }
 
+/**
+ * Handoff 73 §9.5.1: two entries of the same product clash unless both are packs and the packs
+ * differ — the whole product on one side and one of its packs on the other is
+ * `advanced_overlapping_targets`; two different packs may go one in BUY and one in GET.
+ */
+function entriesClash(a: PromotionTargetItemFormEntry, b: PromotionTargetItemFormEntry): boolean {
+  if (a.targetId !== b.targetId) return false
+  if (a.presentationId && b.presentationId) return a.presentationId === b.presentationId
+  return true
+}
+
 export function findOverlappingTargets(
   buyType: PromotionTargetType,
   buyItems: PromotionTargetItemFormEntry[],
@@ -60,9 +71,11 @@ export function findOverlappingTargets(
 
   for (const [targetId, buyCount] of buyCounts.entries()) {
     const getCount = getCounts.get(targetId)
-    if (getCount != null) {
-      overlaps.push({ targetType: buyType, targetId, buyCount, getCount })
-    }
+    if (getCount == null) continue
+    const clash = buyItems.some(
+      (buy) => buy.targetId === targetId && getItems.some((get) => entriesClash(buy, get)),
+    )
+    if (clash) overlaps.push({ targetType: buyType, targetId, buyCount, getCount })
   }
 
   return overlaps
@@ -85,6 +98,27 @@ export function findOverlappingTargets(
  * pointed at the same helper guarantees the form's `UAlert` shows exactly
  * what the tests prove.
  */
+const OVERLAP_TAIL = 'no puede estar en «Compra» y en «Obtiene». Si lo dejas así, la promoción no se podrá guardar.'
+
+const OVERLAP_SUBJECT: Record<PromotionTargetType, string> = {
+  PRODUCTS: 'Un mismo producto',
+  VARIANTS: 'Una misma variante',
+  CATEGORIES: 'Una misma categoría',
+  BRANDS: 'Una misma marca',
+}
+
+/**
+ * Copy of the BUY∩GET overlap alert, named after what both sides hold. With a pack involved
+ * (handoff 73 §9.5.1) it says that a product and its packs clash, but two different packs do not.
+ */
+export function overlapAlertDescription(targetType: PromotionTargetType | '', withPack: boolean): string {
+  if (targetType === 'PRODUCTS' && withPack) {
+    return 'Un producto y sus paquetes no pueden estar uno en «Compra» y otro en «Obtiene»; dos paquetes distintos sí. Si lo dejas así, la promoción no se podrá guardar.'
+  }
+  const subject = targetType ? OVERLAP_SUBJECT[targetType] : 'Lo mismo'
+  return `${subject} ${OVERLAP_TAIL}`
+}
+
 export function computeOverlappingTargets(
   promotionType: PromotionType | string,
   buyTargetType: PromotionTargetType | '',

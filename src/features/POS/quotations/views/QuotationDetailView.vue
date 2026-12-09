@@ -15,6 +15,7 @@ import AssignCustomerSlideover from '@/features/POS/sales/components/AssignCusto
 import PriceListSelector from '@/features/POS/sales/components/PriceListSelector.vue'
 import ProductSearchPanel from '@/features/POS/sales/components/ProductSearchPanel.vue'
 import BulkQuantityDialog from '@/features/POS/sales/components/bulk/BulkQuantityDialog.vue'
+import { nonPublicPriceListName } from '@/features/POS/sales/utils/salePriceList'
 import type { BulkAddTarget } from '@/features/POS/sales/components/bulk/bulkTarget'
 import type { BulkQuantityChoice, LineQuantityBody } from '@/features/POS/sales/utils/bulkLine.utils'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
@@ -200,6 +201,14 @@ const priceListLabel = computed<string>(() => {
   if (!id) return 'PUBLICO'
   return priceListsQuery.data.value?.find((list) => list.id === id)?.name ?? '—'
 })
+
+/**
+ * T5 (handoff 73 §9.6): the quotation's list when it is not PUBLICO. The bulk dialog then hides the
+ * PUBLICO figures of computed packs; the quotation line shows the price of its list.
+ */
+const quotationNonPublicPriceListName = computed<string | null>(() =>
+  nonPublicPriceListName(quotation.value?.globalPriceListId ?? null, priceListsQuery.data.value),
+)
 
 // ── REQ-QTN-016: seller assignment (backend §3.13d) ───────────────────────────
 // The backend exposes `PUT /quotations/drafts/:id/seller` and the cache
@@ -1917,6 +1926,7 @@ function onHeaderAction(key: string): void {
           v-model:open="bulkAddOpen"
           :target="bulkAddTarget"
           portal-class="quotations-workspace-portal"
+          :price-list-name="quotationNonPublicPriceListName"
           :on-submit="submitBulkAdd"
         />
       </div>

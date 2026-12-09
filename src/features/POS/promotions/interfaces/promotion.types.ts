@@ -87,6 +87,14 @@ interface PromotionTargetItem {
   variantName?: string
   /** Response-only. Parent product display name for VARIANTS enrichment. Never serialized. */
   productName?: string
+  /**
+   * Handoff 73 §9.5.1: a pack of a bulk product (`targetType: "PRODUCTS"`, `targetId` = the product).
+   * Pack targets also carry `presentationName`, `baseQuantity` (base unit, never divided here) and
+   * `productName`; other targets carry none of them.
+   */
+  presentationId?: string
+  presentationName?: string
+  baseQuantity?: number
 }
 
 interface PromotionCustomer {
@@ -157,10 +165,14 @@ export interface PromotionResponse {
 interface PromotionTargetItemPayload {
   targetType: PromotionTargetType
   targetId: string
+  /** Handoff 73 §9.5.1: only BUY_X_GET_Y, with `targetType: "PRODUCTS"`. */
+  presentationId?: string
 }
 
 interface PromotionAdvancedTargetItemPayload {
   targetId: string
+  /** Handoff 73 §9.5.1: only with `buyTargetType` / `getTargetType` = `"PRODUCTS"`. */
+  presentationId?: string
 }
 
 export type CreatePromotionPayload =
@@ -234,6 +246,13 @@ export interface PromotionTargetItemFormEntry {
   productId?: string
   /** Optional parent product display name for chip rendering. Session-only. */
   productName?: string
+  /**
+   * Handoff 73 §9.5.1: the pack of a bulk product this entry stands for (`targetId` is the
+   * product). Sent only by BUY_X_GET_Y and ADVANCED; discount promotions never send it.
+   */
+  presentationId?: string
+  /** Session-only: the product is sold in bulk, so «Lleva X paga Y» needs one of its packs. */
+  soldInBulk?: boolean
 }
 
 export interface PromotionFormState {

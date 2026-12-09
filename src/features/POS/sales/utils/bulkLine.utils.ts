@@ -12,7 +12,7 @@
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import type { BulkDisplayUnit } from '@/features/POS/products/interfaces/bulk.types'
 import {
-  PROMOTION_BULK_NOT_SUPPORTED_MESSAGE,
+  PROMOTION_BULK_LINE_MESSAGE,
   kgTextToBaseUnits,
   quantityText,
   readApiError,
@@ -210,12 +210,12 @@ export function lineGrossCents(unitPriceCents: number, line: BulkLineFields): nu
 
 const LINE_MESSAGES: Record<string, string> = {
   PRODUCT_NOT_BULK: 'Este producto ya no se vende a granel. Agrégalo por unidades.',
-  PROMOTION_BULK_NOT_SUPPORTED: PROMOTION_BULK_NOT_SUPPORTED_MESSAGE,
+  PROMOTION_BULK_NOT_SUPPORTED: PROMOTION_BULK_LINE_MESSAGE,
   PRESENTATION_ARCHIVED: 'Ese paquete está archivado. Elige otro.',
   PRESENTATION_NOT_FOUND: 'Ese paquete ya no existe. Elige otro.',
   PRESENTATION_QUANTITY_INVALID: 'Un paquete se vende por piezas enteras.',
   PRESENTATION_PRICE_LIST_NOT_SUPPORTED:
-    'Los paquetes no usan listas de precios: cambia el precio por paquete.',
+    'Un paquete sigue la lista de precios de la venta; no se le puede poner otra lista. Si necesitas otro precio, cámbialo por paquete.',
   QUANTITY_INVALID: 'La cantidad debe ser un número entero mayor que 0.',
   QUANTITY_REQUIRED: 'Escribe la cantidad.',
   QUANTITY_AMBIGUOUS: 'Elige solo una forma: peso, monto o paquete.',

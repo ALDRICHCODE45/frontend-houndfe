@@ -94,11 +94,16 @@ export function quantityText(reading: {
 }
 
 /**
- * Handoff 73 §9.5: «Lleva X paga Y» cannot target a bulk product. The server answers
- * `PROMOTION_BULK_NOT_SUPPORTED` (promotions form, POST / PATCH /promotions; and a sale line).
+ * Handoff 73 §9.5 / §9.5.1 (owner, 2026-12-09): «Lleva X paga Y» on a bulk product needs one of its
+ * packs; weight and amount lines never count. The server answers `PROMOTION_BULK_NOT_SUPPORTED` in
+ * the promotions form (POST / PATCH /promotions) when a bulk product goes without `presentationId`.
  */
 export const PROMOTION_BULK_NOT_SUPPORTED_MESSAGE =
-  '«Lleva X paga Y» no aplica a productos a granel. Usa un descuento por porcentaje o por monto.'
+  'Un producto a granel entra en «Lleva X paga Y» solo por paquete: elige un paquete (por ejemplo, «Bolsa 400 g»). Lo vendido por peso o por monto no cuenta.'
+
+/** The same code on a sale line: the promotion counts packs, never a weight or amount line. */
+export const PROMOTION_BULK_LINE_MESSAGE =
+  '«Lleva X paga Y» solo aplica a paquetes de un producto a granel, no a lo vendido por peso o por monto.'
 
 /** «$80.00 / kg» for a bulk product (every price means «per 1 kg / l», §2); «$80.00» otherwise. */
 export function formatPricePerUnit(cents: number, displayUnit: BulkDisplayUnit | null | undefined): string {
