@@ -233,6 +233,11 @@ const linePets = vi.hoisted(() => ({
   setLinePet: vi.fn(),
   customerId: null as (() => string | null) | null,
 }))
+// customer-credit T1: the picked customer's credit block has its own spec (SalesView.customerCredit).
+vi.mock('../../composables/useDraftCustomerCredit', async () => {
+  const { computed } = await import('vue')
+  return { useDraftCustomerCredit: () => ({ credit: computed(() => null), daysSource: computed(() => null) }) }
+})
 vi.mock('../../composables/useDraftLinePets', () => ({
   useDraftLinePets: (_saleId: unknown, customerId: () => string | null) => {
     linePets.customerId = customerId
@@ -687,17 +692,22 @@ describe('SalesView charge orchestration', () => {
     onTestFinished(() => {
       drafts.value = [original]
     })
-    chargeDraft.mockResolvedValueOnce({
-      saleId: 'sale-1',
-      folio: 'A-202612-000020',
-      subtotalCents: 0,
-      discountCents: 0,
-      totalCents: 0,
-      paidCents: 0,
-      debtCents: 0,
-      changeDueCents: 0,
-      paymentStatus: 'PAID',
-      confirmedAt: '2026-12-05T21:00:00.000Z',
+    // The body as it was sent (the PIN is blanked once the request ends, so read it at call time).
+    let sentAtCall: unknown
+    chargeDraft.mockImplementationOnce(async (_saleId: string, payload: unknown) => {
+      sentAtCall = JSON.parse(JSON.stringify(payload))
+      return {
+        saleId: 'sale-1',
+        folio: 'A-202612-000020',
+        subtotalCents: 0,
+        discountCents: 0,
+        totalCents: 0,
+        paidCents: 0,
+        debtCents: 0,
+        changeDueCents: 0,
+        paymentStatus: 'PAID',
+        confirmedAt: '2026-12-05T21:00:00.000Z',
+      }
     })
     const wrapper = mountView()
     await wrapper.get('[data-testid="charge-click"]').trigger('click')
@@ -713,15 +723,17 @@ describe('SalesView charge orchestration', () => {
     await flushPromises()
 
     expect(chargeDraft).toHaveBeenCalledTimes(1)
-    const [saleId, body, key] = chargeDraft.mock.calls[0]!
+    const [saleId, body, idem] = chargeDraft.mock.calls[0]!
     expect(saleId).toBe('sale-1')
-    expect(body).toEqual({
+    expect(sentAtCall).toEqual({
       method: 'cash',
       amountCents: 0,
       reason: 'Precio pactado',
       approval: { approverUserId: 'mgr-1', pin: '4821' },
     })
-    expect(key).not.toBe('idem-1')
+    // customer-credit T1: the sent body's PIN is blanked once the request ends (risk item 2).
+    expect((body as { approval: { pin: string } }).approval.pin).toBe('')
+    expect(idem).not.toBe('idem-1')
     expect(wrapper.get('[data-testid="success-modal"]').text()).toContain('A-202612-000020')
   })
 

@@ -123,6 +123,9 @@ const APP_SUBJECTS: AppSubject[] = [
   'PriceOverride',
   // reserved-stock T2 (handoff 70 §8.2): selling stock held by deferred sales with a manager PIN.
   'ReservedStockOverride',
+  // customer-credit T1 (handoff 72 §8): without them the credit codes drop silently.
+  'CustomerCredit',
+  'CreditLimitOverride',
   'ProductCost',
   // ODD pos-sale-ux-redesign T4i (handoff 44 §6.1): without it delete:SalePromotion drops silently and
   // nobody could remove an automatic promotion from a sale.

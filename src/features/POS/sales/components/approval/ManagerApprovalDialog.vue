@@ -17,6 +17,10 @@
  * sales. The approvers come from `?purpose=RESERVED_STOCK` (`approve:ReservedStockOverride`), there is
  * no reason, and the charge body is re-sent with `reservedStockApproval: { approverUserId, pin }`.
  *
+ * customer-credit T1 (handoff 72 §5.2): with `credit` it authorizes a debt over the customer's
+ * credit limit or with overdue debt. Approvers from `?purpose=CREDIT_LIMIT`
+ * (`approve:CreditLimitOverride`), no reason, the charge re-sent with `creditApproval`.
+ *
  * Security (risk item 2): the PIN lives only in a local ref and in the one body built at send time.
  * The ref is cleared as soon as the body is built and on close; the body's PIN is blanked and the
  * axios error's serialized request dropped once the request ends. Never logged, emitted, stored,
@@ -46,8 +50,10 @@ import {
   sanitizePinInput,
   scrubApprovalRequest,
   withApproval,
+  withCreditApproval,
   withReservedStockApproval,
 } from './managerApproval'
+import { creditApprovalSummary, type CreditRefusal } from '../../utils/creditCharge.utils'
 import { reservedForDeferredSaleMessage } from '../../utils/saleStock.utils'
 
 const props = defineProps<{
@@ -60,6 +66,8 @@ const props = defineProps<{
   body: object
   /** Handoff 70 §8.2: the charge needs units held by deferred sales (409 figures). */
   reservedStock?: { available: number; reservedForDeferredSales: number }
+  /** Handoff 72 §5.2: the charge leaves debt over the credit limit or with overdue debt (422 figures). */
+  credit?: CreditRefusal
   /** Handoff 67: the approval of one line (S3 sold without price, S4 gift). */
   line?: { kind: 'unpriced' | 'gift'; productLabel: string; amountCents?: number }
   /** Sends one request with the given body (the caller's own submit); a `line` also gets who approved. */
@@ -89,10 +97,21 @@ const submitting = ref(false)
 
 const summary = computed(() => (props.details ? describeApprovalRequest(props.details) : null))
 const reservedMode = computed(() => !!props.reservedStock)
-const purpose = computed<ApprovalPurpose>(() => (reservedMode.value ? 'RESERVED_STOCK' : 'PRICE_OVERRIDE'))
+const creditMode = computed(() => !!props.credit)
+/** The charge approvals (reserved stock, credit) carry no reason and re-send the charge. */
+const chargeMode = computed(() => reservedMode.value || creditMode.value)
+const purpose = computed<ApprovalPurpose>(() => {
+  if (creditMode.value) return 'CREDIT_LIMIT'
+  return reservedMode.value ? 'RESERVED_STOCK' : 'PRICE_OVERRIDE'
+})
+const creditSummary = computed(() => (props.credit ? creditApprovalSummary(props.credit) : ''))
 const reservedSummary = computed(() => (props.reservedStock ? reservedForDeferredSaleMessage(props.reservedStock) : ''))
-const dialogTitle = computed(() => (reservedMode.value ? 'Autorizar venta de stock apartado' : 'Autorización de gerente'))
+const dialogTitle = computed(() => {
+  if (creditMode.value) return 'Autorizar venta a crédito'
+  return reservedMode.value ? 'Autorizar venta de stock apartado' : 'Autorización de gerente'
+})
 const dialogDescription = computed(() => {
+  if (creditMode.value) return 'Dejar esta deuda al cliente necesita la autorización de un gerente.'
   if (reservedMode.value) return 'Vender stock apartado para ventas por entregar necesita la autorización de un gerente.'
   if (props.line?.kind === 'unpriced') return 'Vender en $0.00 un producto sin precio necesita la autorización de un gerente.'
   if (props.line?.kind === 'gift') return 'Regalar un producto necesita la autorización de un gerente.'
@@ -109,16 +128,17 @@ const reasonPlaceholder = computed(() => {
   return 'Por qué se cambia el precio'
 })
 const confirmLabel = computed(() => {
-  if (reservedMode.value) return 'Autorizar y cobrar'
+  if (chargeMode.value) return 'Autorizar y cobrar'
   if (props.line?.kind === 'unpriced') return 'Autorizar'
   if (props.line?.kind === 'gift') return 'Autorizar regalo'
   return 'Autorizar y aplicar'
 })
 const lineAmount = computed(() => formatCentsMXN(props.line?.amountCents ?? 0))
 const currentUserId = computed(() => auth.user?.id ?? '')
-const currentUserCanApprove = computed(() =>
-  reservedMode.value ? auth.userCan('approve', 'ReservedStockOverride') : auth.userCan('validate', 'PriceOverride'),
-)
+const currentUserCanApprove = computed(() => {
+  if (creditMode.value) return auth.userCan('approve', 'CreditLimitOverride')
+  return reservedMode.value ? auth.userCan('approve', 'ReservedStockOverride') : auth.userCan('validate', 'PriceOverride')
+})
 
 const rows = computed(() =>
   approvers.value.map((option) => ({
@@ -129,9 +149,9 @@ const rows = computed(() =>
 )
 const selected = computed(() => rows.value.find((row) => row.id === selectedId.value && row.selectable) ?? null)
 
-// Handoff 70 §8.2: the reserved-stock approval carries no reason.
+// Handoff 70 §8.2 / 72 §5.2: the reserved-stock and credit approvals carry no reason.
 const reasonValid = computed(
-  () => reservedMode.value || (reasonOptional.value && reason.value.trim().length === 0) || isValidReason(reason.value),
+  () => chargeMode.value || (reasonOptional.value && reason.value.trim().length === 0) || isValidReason(reason.value),
 )
 const canSubmit = computed(
   () => !submitting.value && selected.value !== null && isValidPin(pin.value) && reasonValid.value,
@@ -209,7 +229,9 @@ async function submit() {
   errorAction.value = null
   const approver = selected.value
   const approval = { approverUserId: approver.id, pin: pin.value }
-  const body = reservedMode.value
+  const body = creditMode.value
+    ? withCreditApproval(props.body, approval)
+    : reservedMode.value
     ? withReservedStockApproval(props.body, approval)
     : reasonOptional.value && reason.value.trim().length === 0
       ? { ...props.body, approval }
@@ -297,9 +319,19 @@ onBeforeUnmount(clearPin)
   >
     <template #body>
       <div class="space-y-4 sales-pos-checkout-window" data-testid="manager-approval">
+        <!-- Handoff 72 §5.2: why the credit sale needs a manager. -->
+        <section
+          v-if="credit"
+          class="space-y-1 rounded-sm bg-(--hf-page) px-3 py-2.5 text-[13px]"
+          data-testid="approval-summary"
+          aria-label="Qué necesita autorización"
+        >
+          <p class="font-semibold text-(--hf-heading)">{{ creditSummary }}</p>
+          <p class="text-(--hf-muted)">Se guarda quién autorizó, el límite, la deuda y el monto.</p>
+        </section>
         <!-- Handoff 70 §8.2: why the charge needs a manager, and what happens to the deferred sale. -->
         <section
-          v-if="reservedStock"
+          v-else-if="reservedStock"
           class="space-y-1 rounded-sm bg-(--hf-page) px-3 py-2.5 text-[13px]"
           data-testid="approval-summary"
           aria-label="Qué necesita autorización"
@@ -374,7 +406,11 @@ onBeforeUnmount(clearPin)
           </div>
 
           <p v-else-if="loadState === 'ready' && rows.length === 0" class="text-sm text-(--hf-muted)" data-testid="approvers-empty">
-            <template v-if="reservedStock">
+            <template v-if="credit">
+              No hay nadie en esta sucursal que pueda autorizar ventas a crédito sobre el límite. Pide que den a un
+              gerente el permiso «Autorizar ventas a crédito sobre el límite o con deuda vencida».
+            </template>
+            <template v-else-if="reservedStock">
               No hay nadie en esta sucursal que pueda autorizar la venta de stock apartado. Pide que den a un gerente
               el permiso «Autorizar la venta de stock apartado».
             </template>
@@ -440,7 +476,7 @@ onBeforeUnmount(clearPin)
           />
         </UFormField>
 
-        <UFormField v-if="!reservedStock" :label="reasonLabel" :error="reasonError" :ui="{ label: 'text-[13px] font-semibold' }">
+        <UFormField v-if="!chargeMode" :label="reasonLabel" :error="reasonError" :ui="{ label: 'text-[13px] font-semibold' }">
           <UInput
             :id="reasonId"
             v-model="reason"

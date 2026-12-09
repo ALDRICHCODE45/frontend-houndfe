@@ -121,6 +121,24 @@ const ERROR_ACTIONS: Record<ChargeDomainErrorCode, SalePaymentUxAction> = {
     type: 'inline',
     message: CHANGE_EXCEEDS_CASH_MESSAGE,
   },
+  // customer-credit T1 (handoff 72 §5): SalesView resolves them first (figures, manager PIN); these
+  // are the fallback texts.
+  CREDIT_DISABLED: {
+    type: 'inline',
+    message: 'Este cliente no tiene crédito: solo puede llevarse la venta pagada completa.',
+  },
+  CREDIT_LIMIT_EXCEEDED: {
+    type: 'inline',
+    message: 'El cliente supera su límite de crédito. Cobra más para dejar menos deuda, o cobra completo.',
+  },
+  CREDIT_OVERDUE: {
+    type: 'inline',
+    message: 'El cliente tiene deuda vencida. Cobra completo.',
+  },
+  CONCURRENT_UPDATE_CONFLICT: {
+    type: 'new-key',
+    message: 'Otra operación cambió a este cliente al mismo tiempo. No se cobró nada: vuelve a confirmar el cobro.',
+  },
 }
 
 export function getSalePaymentErrorAction(code: ChargeDomainErrorCode): SalePaymentUxAction {

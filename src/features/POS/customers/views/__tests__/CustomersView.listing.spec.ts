@@ -353,6 +353,36 @@ describe('CustomersView — cells', () => {
   })
 })
 
+// customer-credit T1 (handoff 72 §11): «Crédito disponible» from the row credit block.
+describe('CustomersView — credit column', () => {
+  const credit = {
+    enabled: true, limitCents: 10000, days: 15, note: null, openDebtCents: 5000, overdueDebtCents: 0,
+    availableCents: 5000, source: 'BRANCH' as const,
+  }
+
+  it.each([
+    [credit, '$50.00'],
+    [{ ...credit, limitCents: null, availableCents: null }, 'Sin límite'],
+    [{ ...credit, enabled: false, availableCents: 0 }, 'Sin crédito'],
+    [undefined, '—'],
+  ])('shows the available credit, «Sin límite», «Sin crédito» or «—»', async (block, text) => {
+    mockState.data.value = [row({ credit: block })]
+    const wrapper = mount(CustomersView)
+    await flushPromises()
+    expect(wrapper.get('[data-testid="cell-credit"]').text()).toBe(text)
+  })
+
+  it('offers the column with read:CustomerCredit even without read:Sale', async () => {
+    authMock.userCan.mockImplementation((action: string, subject: string) => subject === 'Customer' || (action === 'read' && subject === 'CustomerCredit'))
+    mockState.data.value = [row({ metrics: undefined, credit })]
+    const wrapper = mount(CustomersView)
+    await flushPromises()
+    const ids = (wrapper.getComponent({ name: 'AppDataTable' }).props('columns') as Array<{ id?: string }>).map((c) => c.id)
+    expect(ids).toContain('credit')
+    expect(ids).not.toContain('openDebt')
+  })
+})
+
 describe('CustomersView — without read:Sale', () => {
   it('hides money columns, money filters, money sorts and money views, and sends no metric param', async () => {
     authMock.userCan.mockImplementation(onlyCustomer)

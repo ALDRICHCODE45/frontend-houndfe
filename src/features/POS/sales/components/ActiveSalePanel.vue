@@ -17,6 +17,8 @@ import type {
 } from '../interfaces/sale.types'
 import { SALE_STATUS } from '../constants/sale.constants' // sdd/magic-string-constants slice 3
 import type { Pet } from '@/features/POS/customers/pets/pet.types'
+import type { CustomerCreditBlock } from '@/features/POS/customers/interfaces/customer.types'
+import CustomerCreditLine from './CustomerCreditLine.vue'
 import { NO_PROMOTION_REMOVAL, type PromotionRemovalGate } from './discounts/promotionRemoval'
 
 // ── Props ─────────────────────────────────────────────────────────────────────
@@ -60,6 +62,8 @@ const props = defineProps<{
   canConvertToOrder?: boolean
   /** Handoff 27 §5.2: ACTIVE pets of the draft customer and the line pet write (SalesView owns both). */
   customerPets?: Pet[]
+  /** customer-credit T1 (handoff 72 §4): the picked customer's credit block (absent without access). */
+  customerCredit?: CustomerCreditBlock | null
   /** read:Customer: the line pet picker needs it (archived-line-pet S2). */
   canReadPets?: boolean
   onSetItemPet?: (itemId: string, petId: string | null) => Promise<unknown>
@@ -428,6 +432,14 @@ function handleConfirmPriceListChange() {
         />
       </UDropdownMenu>
     </header>
+
+    <!-- customer-credit T1 (handoff 72 §4): the picked customer's credit, one short line. -->
+    <CustomerCreditLine
+      v-if="activeDraft?.customer && customerCredit"
+      :credit="customerCredit"
+      test-id="cart-customer-credit"
+      class="shrink-0 border-b border-(--hf-border) px-4 py-1.5"
+    />
 
     <!-- cart-body — the only scrolling region: compact lines, then the
          available promotions. -->

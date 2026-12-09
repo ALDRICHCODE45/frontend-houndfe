@@ -77,6 +77,19 @@ describe('ApprovalPinSection — status', () => {
     expect(byTestId(wrapper, 'approval-pin-open').text()).toBe('Crear PIN')
   })
 
+  // customer-credit T2: the copy names every approval the PIN serves, never only prices.
+  it('without a PIN the status is generic and the subtitle lists prices, reserved stock and credit', async () => {
+    const wrapper = mountSection()
+    await flushPromises()
+    expect(byTestId(wrapper, 'approval-pin-status').text()).toBe(
+      'Todavía no tienes PIN. Sin él no puedes autorizar en el punto de venta.',
+    )
+    const text = wrapper.text()
+    expect(text).toContain('precios y descuentos manuales que bajan más del límite')
+    expect(text).toContain('la venta de stock apartado')
+    expect(text).toContain('las ventas a crédito sobre el límite o con deuda vencida')
+  })
+
   it('with a PIN offers «Cambiar PIN»', async () => {
     api.getStatus.mockResolvedValue({ hasPin: true, lockedUntil: null, pinSetAt: '2026-12-05T16:25:00.000Z' })
     const wrapper = mountSection()

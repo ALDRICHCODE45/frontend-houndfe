@@ -10,6 +10,7 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import ActiveSalePanel from '../ActiveSalePanel.vue'
 import type { Sale, SaleItem } from '../../interfaces/sale.types'
 import type { Pet } from '@/features/POS/customers/pets/pet.types'
+import type { CustomerCreditBlock } from '@/features/POS/customers/interfaces/customer.types'
 
 const ITEM: SaleItem = {
   id: 'item-1',
@@ -46,6 +47,7 @@ function mountPanel(
     canConvertToOrder?: boolean
     isMutating?: boolean
     customerPets?: Pet[]
+    customerCredit?: CustomerCreditBlock | null
   } = {},
 ) {
   const draft = makeDraft(options.items ?? [ITEM], options.draft)
@@ -72,6 +74,7 @@ function mountPanel(
       canConvertToQuotation: options.canConvertToQuotation ?? true,
       canConvertToOrder: options.canConvertToOrder ?? true,
       customerPets: options.customerPets,
+      customerCredit: options.customerCredit,
       portalClass: 'hf-theme hf-ui sales-entry-portal',
       onSubmitPriceOverride: vi.fn(async () => undefined),
       onApplyDiscount: vi.fn(async () => undefined),
@@ -233,5 +236,27 @@ describe('ActiveSalePanel — one-row cart header (T4a S5)', () => {
 
     await rows()[1]!.get('[data-testid="row-toggle"]').trigger('click')
     expect(rows().map((r) => r.attributes('data-expanded'))).toEqual(['false', 'true'])
+  })
+})
+
+// customer-credit T1 (handoff 72 §4): the picked customer's credit under the header row.
+describe('ActiveSalePanel — customer credit', () => {
+  const credit: CustomerCreditBlock = {
+    enabled: true, limitCents: 10000, days: 15, note: null, openDebtCents: 5000, overdueDebtCents: 3000,
+    availableCents: 5000, source: 'CUSTOMER',
+  }
+  const customer = { id: 'c-1', firstName: 'Ana', lastName: 'López' }
+
+  it('shows the credit line of the picked customer, with the overdue debt in red', () => {
+    const wrapper = mountPanel({ draft: { customer }, customerCredit: credit })
+    const line = wrapper.get('[data-testid="cart-customer-credit"]')
+    expect(line.text()).toContain('Crédito disponible: $50.00 de $100.00 (vence a 15 días)')
+    expect(line.text()).not.toContain('(de la sucursal)')
+    expect(wrapper.get('[data-testid="cart-customer-credit-overdue"]').text()).toBe('Deuda vencida: $30.00')
+  })
+
+  it('shows nothing without a customer or without the block', () => {
+    expect(mountPanel({ customerCredit: credit }).find('[data-testid="cart-customer-credit"]').exists()).toBe(false)
+    expect(mountPanel({ draft: { customer } }).find('[data-testid="cart-customer-credit"]').exists()).toBe(false)
   })
 })

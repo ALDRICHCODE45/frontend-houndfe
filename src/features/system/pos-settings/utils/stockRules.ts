@@ -5,7 +5,7 @@
 import type { ReservedStockPolicy, StockDeductionMode } from '../interfaces/pos-settings.types'
 
 export const STOCK_MODE_ITEMS: ReadonlyArray<{ value: StockDeductionMode; label: string }> = [
-  { value: 'AT_SALE', label: 'Al vender' },
+  { value: 'AT_SALE', label: 'Al cobrar' },
   { value: 'AT_DELIVERY', label: 'Al entregar' },
 ]
 

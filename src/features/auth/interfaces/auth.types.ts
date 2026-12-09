@@ -181,6 +181,11 @@ export type AppSubject =
   | 'PriceOverride'
   // reserved-stock T2 (handoff 70 §8.2): approve:ReservedStockOverride. Runtime half in ability.ts.
   | 'ReservedStockOverride'
+  // customer-credit T1 (handoff 72 §8): read/update:CustomerCredit (the customer's credit block and
+  // its fields) and approve:CreditLimitOverride (manager PIN over the limit or with overdue debt).
+  // Runtime half in ability.ts.
+  | 'CustomerCredit'
+  | 'CreditLimitOverride'
   // Product cost, margin and gain (backend handoff 50 §11, D3); only Manager by default.
   | 'ProductCost'
   // ODD pos-sale-ux-redesign T4i (handoff 44 §6.1): removing / re-applying an automatic promotion

@@ -590,6 +590,33 @@ export type ChargeSalePayload = (
    * approval dialog at send time; the PIN is blanked once the request ends.
    */
   reservedStockApproval?: { approverUserId: string; pin: string }
+  /**
+   * Handoff 72 §5.2: a manager authorizes a debt over the customer's credit limit or with overdue
+   * debt. Built only at send time (dialog or the approvals held for the same charge); blanked once
+   * the request ends.
+   */
+  creditApproval?: { approverUserId: string; pin: string }
+  /** D9 (handoff 52 §2): the $0.00-total approval and its reason, added only at send time. */
+  approval?: { approverUserId: string; pin: string }
+  reason?: string
+}
+
+/** Handoff 72 §5.1: a WARN policy let the charge through; `openDebtCents` is the debt BEFORE it. */
+export interface CreditWarning {
+  reason: 'OVER_LIMIT' | 'OVERDUE'
+  reasons: Array<'OVER_LIMIT' | 'OVERDUE'>
+  limitCents: number | null
+  openDebtCents: number
+  requestedCents: number
+  overdueDebtCents: number
+}
+
+/** Handoff 72 §6: the chosen due day is after the last day of the customer's credit term. */
+export interface DueDateWarning {
+  reason: 'BEYOND_CREDIT_TERM'
+  creditDays: number
+  requestedDueDate: string
+  maxDueDate: string
 }
 
 /**
@@ -658,6 +685,9 @@ export interface ChargeSaleResponse extends OrderChargeResponseFields {
   changeDueCents: number
   paymentStatus: SalePaymentStatus
   confirmedAt: string
+  /** Handoff 72 §5.1 / §6: absent without a warning (the response stays as before). */
+  creditWarning?: CreditWarning
+  dueDateWarning?: DueDateWarning
 }
 
 export type ChargeDomainErrorCode =
@@ -697,6 +727,12 @@ export type ChargeDomainErrorCode =
   // charge-change-cap S1: 422 on charge when the change due exceeds the sum of
   // cash entries (card 1100 + cash 100 on 1000). PaymentModal blocks it first.
   | 'CHANGE_EXCEEDS_CASH_TENDERED'
+  // customer-credit T1 (handoff 72 §5, §10): SalesView resolves them first (messages, manager PIN).
+  | 'CREDIT_DISABLED'
+  | 'CREDIT_LIMIT_EXCEEDED'
+  | 'CREDIT_OVERDUE'
+  // Handoff 72 §10: the charge collided with another operation on the same customer; nothing saved.
+  | 'CONCURRENT_UPDATE_CONFLICT'
 
 /** Restock backorders: advisory notice on the touched line of an add-item / PATCH response only. Never persisted. */
 export type SaleItemStockWarning =

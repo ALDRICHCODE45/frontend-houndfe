@@ -994,6 +994,23 @@ describe('Reserved stock override permission (handoff 70 §8.2)', () => {
   })
 })
 
+// customer-credit T1 (handoff 72 §8): read/update:CustomerCredit and approve:CreditLimitOverride.
+describe('Customer credit permissions (handoff 72 §8)', () => {
+  afterEach(() => resetAbility())
+
+  it('parses and grants the three codes', () => {
+    updateAbilityFromPermissionCodes(['read:CustomerCredit', 'update:CustomerCredit', 'approve:CreditLimitOverride'])
+    expect(ability.can('read', 'CustomerCredit')).toBe(true)
+    expect(ability.can('update', 'CustomerCredit')).toBe(true)
+    expect(ability.can('approve', 'CreditLimitOverride')).toBe(true)
+  })
+
+  it('no other approval implies approve:CreditLimitOverride', () => {
+    updateAbilityFromPermissionCodes(['validate:PriceOverride', 'approve:ReservedStockOverride'])
+    expect(ability.can('approve', 'CreditLimitOverride')).toBe(false)
+  })
+})
+
 // ODD pos-sale-ux-redesign T4h2/T4i (handoff 44 §6.1): delete:SalePromotion gates removing and
 // re-applying an automatic promotion; without an APP_SUBJECTS entry it would drop silently.
 describe('Sale promotion removal permission (handoff 44 §6.1)', () => {

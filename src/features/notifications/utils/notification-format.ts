@@ -33,6 +33,9 @@ const TYPE_META: Record<string, NotificationMeta> = {
   BACKORDER_RESERVED: { icon: 'i-lucide-package-check', tone: 'info', label: 'Pedido apartado' },
   BACKORDER_EXPIRED: { icon: 'i-lucide-package-x', tone: 'neutral', label: 'Pedido vencido' },
   BACKORDER_NOTICE_UNDELIVERED: { icon: 'i-lucide-phone-missed', tone: 'warning', label: 'Avisar al cliente' },
+  // Handoff 72 §9: credit notices ask the staff to act (collect, review), never danger red.
+  'credit.overdue': { icon: 'i-lucide-calendar-clock', tone: 'warning', label: 'Deuda vencida' },
+  'credit.bot_over_limit': { icon: 'i-lucide-hand-coins', tone: 'warning', label: 'Venta fuera del crédito' },
 }
 
 /** Server copy of the BACKORDER_* notices (the server sends it; kept for tests and fallbacks). */
@@ -160,16 +163,24 @@ export function notificationBackorderPath(backorderId: string | null | undefined
   return backorderId ? `${BACKORDERS_PATH}/${encodeURIComponent(backorderId)}` : null
 }
 
+/** Customer page of a credit notice (handoff 72 §9.1); `null` without a customer. */
+export function notificationCustomerPath(customerId: string | null | undefined): string | null {
+  return customerId ? `/pos/customers/${encodeURIComponent(customerId)}` : null
+}
+
 /**
  * Where any notice leads: the backorder when it carries `backorderId`, else the sale (`saleId`,
- * SALE_HOLD_REVIEW), else its request.
+ * SALE_HOLD_REVIEW, credit.bot_over_limit), else the customer (`customerId`, credit.overdue), else
+ * its request.
  */
 export function notificationTargetPath(
-  item: Pick<NotificationItem, 'requestId'> & Partial<Pick<NotificationItem, 'saleId' | 'backorderId'>>,
+  item: Pick<NotificationItem, 'requestId'> &
+    Partial<Pick<NotificationItem, 'saleId' | 'backorderId' | 'customerId'>>,
 ): string | null {
   return (
     notificationBackorderPath(item.backorderId) ??
     notificationSalePath(item.saleId) ??
+    notificationCustomerPath(item.customerId) ??
     notificationDetailPath(item.requestId)
   )
 }

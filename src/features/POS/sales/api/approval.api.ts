@@ -9,6 +9,8 @@
  *
  * Handoff 70 §8.2: `purpose: 'RESERVED_STOCK'` lists who may approve selling stock held by deferred
  * sales (`approve:ReservedStockOverride`). It never falls back: the assignable list cannot tell.
+ * Handoff 72 §5.2: `purpose: 'CREDIT_LIMIT'` lists who may authorize a credit sale over the limit or
+ * with overdue debt (`approve:CreditLimitOverride`); no fallback either.
  */
 import { http } from '@/core/shared/api/http'
 import type { ApprovalPurpose, ApproverOption, ApproversResult } from '../interfaces/approval.types'
@@ -35,7 +37,7 @@ function toOptions(data: unknown): ApproverOption[] {
 }
 
 export async function loadApprovers(purpose: ApprovalPurpose = 'PRICE_OVERRIDE'): Promise<ApproversResult> {
-  if (purpose === 'RESERVED_STOCK') {
+  if (purpose === 'RESERVED_STOCK' || purpose === 'CREDIT_LIMIT') {
     const { data } = await http.get<unknown>('/pos-settings/approvers', { params: { purpose } })
     return { source: 'approvers', approvers: toOptions(data) }
   }

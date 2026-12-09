@@ -102,6 +102,11 @@ vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>()
   return { ...actual, useRouter: () => ({ push }) }
 })
+// customer-credit T1: the picked customer's credit block has its own spec (SalesView.customerCredit).
+vi.mock('../../composables/useDraftCustomerCredit', async () => {
+  const { computed } = await import('vue')
+  return { useDraftCustomerCredit: () => ({ credit: computed(() => null), daysSource: computed(() => null) }) }
+})
 vi.mock('../../composables/useDraftLinePets', () => ({
   useDraftLinePets: () => ({ pets: ref([]), canReadPets: ref(false), setLinePet: vi.fn() }),
 }))

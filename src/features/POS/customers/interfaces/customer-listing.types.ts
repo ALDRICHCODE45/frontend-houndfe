@@ -4,6 +4,7 @@
  * customer.types.ts and does not change.
  */
 import type { PaginatedResponse } from '@/core/shared/types/table.types'
+import type { CustomerCreditBlock } from './customer.types'
 
 export type CustomerListingSortBy =
   | 'name'
@@ -68,6 +69,8 @@ export interface CustomerListingBackendRow {
   /** Only with a location filter: the oldest address that satisfies every location filter. */
   matchedAddressId?: string
   metrics?: CustomerSalesMetrics
+  /** Handoff 72 §4: absent without read:Sale nor read:CustomerCredit. */
+  credit?: CustomerCreditBlock
 }
 
 /** Totals of every matching customer. Without read:Sale only `count`. */
@@ -107,6 +110,7 @@ export interface CustomerListingRow {
   matchedPetName: string | null
   matchedAddressId?: string
   metrics?: CustomerSalesMetrics
+  credit?: CustomerCreditBlock
 }
 
 /**

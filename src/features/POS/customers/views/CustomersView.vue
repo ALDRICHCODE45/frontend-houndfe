@@ -32,6 +32,7 @@ import CustomerUpsertSlideover from '../components/CustomerUpsertSlideover.vue'
 import { createCustomersFiltersSchema } from '../config/customersFiltersSchema'
 import { formatListingDay, formatListingInstant } from '../config/customersListingFormat'
 import { formatPetMatchHint, useCustomerColumns } from '../composables/useCustomerColumns'
+import { creditListingText } from '../utils/customerCredit'
 import { mapCustomersSort, useCustomersListing } from '../composables/useCustomersListing'
 import { useCustomersViews } from '../composables/useCustomersViews'
 import { useCustomerEditor } from '../composables/useCustomerEditor'
@@ -223,7 +224,9 @@ function customerMobileNote(row: CustomerListingRow): string | null {
   if (debtOf(row) > 0) return row.metrics.overdueCount > 0 ? 'Vencida' : 'Deuda'
   return row.metrics.lastPurchaseAt ? 'Última compra' : 'Sin compras'
 }
-const columns = useCustomerColumns({ canReadSales: moneyAccess }).columns.map((column) => {
+// Handoff 72 §4: the row credit block comes with read:Sale or read:CustomerCredit.
+const creditAccess = moneyAccess || authStore.userCan('read', 'CustomerCredit')
+const columns = useCustomerColumns({ canReadSales: moneyAccess, canReadCredit: creditAccess }).columns.map((column) => {
   const total = CUSTOMER_TOTALS[column.id ?? '']
   const mobile = CUSTOMER_MOBILE[column.id ?? '']
   return total || mobile
@@ -1007,6 +1010,13 @@ function clearFilters() {
               }}</span>
             </template>
 
+            <template #credit-cell="{ row }">
+              <span
+                class="hf-figure"
+                :class="row.original.credit?.enabled === false ? 'text-(--hf-muted)' : ''"
+                data-testid="customer-credit-available"
+              >{{ creditListingText(row.original.credit) }}</span>
+            </template>
             <template #isTrusted-cell="{ row }">
               <StatusBadge v-if="row.original.isTrusted" tone="success" label="De confianza" />
               <span v-else class="text-muted">—</span>

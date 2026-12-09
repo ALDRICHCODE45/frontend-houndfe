@@ -82,3 +82,15 @@ describe('loadApprovers(RESERVED_STOCK)', () => {
     expect(get).toHaveBeenCalledTimes(1)
   })
 })
+
+// customer-credit T1 (handoff 72 §5.2): who may authorize a credit sale over the limit / with overdue debt.
+describe('loadApprovers(CREDIT_LIMIT)', () => {
+  it('asks for ?purpose=CREDIT_LIMIT and never falls back', async () => {
+    get.mockResolvedValueOnce({ data: [{ id: 'u-1', name: 'Ana López', hasPin: true, lockedUntil: null }] })
+    await expect(loadApprovers('CREDIT_LIMIT')).resolves.toMatchObject({ source: 'approvers' })
+    expect(get).toHaveBeenCalledWith('/pos-settings/approvers', { params: { purpose: 'CREDIT_LIMIT' } })
+    get.mockRejectedValueOnce(httpError(404))
+    await expect(loadApprovers('CREDIT_LIMIT')).rejects.toBeTruthy()
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+})

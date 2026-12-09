@@ -776,3 +776,36 @@ describe('CustomerDetailView — address details (D26)', () => {
     expect(item).toContain('Teléfono de quien recibe: 55 1234 9901')
   })
 })
+
+// customer-credit T1 (handoff 72 §3–§4): the «Crédito» card and the edit permission gate.
+describe('CustomerDetailView — credit', () => {
+  const credit = {
+    enabled: true, limitCents: 10000, days: 15, note: null, openDebtCents: 5000, overdueDebtCents: 3000,
+    availableCents: 5000, source: 'BRANCH' as const,
+  }
+
+  it('shows the credit block when the customer carries it', async () => {
+    api.getById.mockResolvedValue(detail({ credit }))
+    await mountPage()
+    const card = q('[data-testid="customer-credit"]')
+    expect(card?.textContent).toContain('Crédito disponible: $50.00 de $100.00 (vence a 15 días)')
+    expect(card?.textContent).toContain('(de la sucursal)')
+    expect(card?.textContent).toContain('Deuda vencida: $30.00')
+  })
+
+  it('shows no card when the block is absent (no read:Sale nor read:CustomerCredit)', async () => {
+    await mountPage()
+    expect(q('[data-testid="customer-credit"]')).toBeNull()
+  })
+
+  it('offers «Editar crédito» only with update:CustomerCredit', async () => {
+    api.getById.mockResolvedValue(detail({ credit }))
+    await mountPage()
+    expect(q('[data-testid="customer-credit-edit"]')).toBeNull()
+    wrapper?.vm.$root?.$?.appContext.app.unmount()
+    document.body.innerHTML = ''
+    grants.set = new Set([...ALL, 'update:CustomerCredit'])
+    await mountPage()
+    expect(q('[data-testid="customer-credit-edit"]')).not.toBeNull()
+  })
+})

@@ -211,8 +211,13 @@ function mutationCacheText(): string {
 }
 
 function expectNoPin(text: string) {
-  // The cache must really hold the mutations being checked (an empty cache proves nothing).
-  expect(queryClient.getMutationCache().getAll().length).toBeGreaterThan(0)
+  // The cache must really hold the retry being checked (an empty cache proves nothing): the mutation
+  // whose payload carried `reservedStockApproval` keeps it, with the PIN blanked (verify finding 4).
+  const retries = queryClient.getMutationCache().getAll()
+    .map((mutation) => mutation.state.variables as { payload?: { reservedStockApproval?: { pin: string } } } | undefined)
+    .filter((variables) => variables?.payload?.reservedStockApproval)
+  expect(retries.length).toBeGreaterThan(0)
+  for (const retry of retries) expect(retry!.payload!.reservedStockApproval!.pin).toBe('')
   expect(text).not.toContain(PIN)
 }
 
