@@ -203,3 +203,12 @@ export function amountSummary<T extends SummaryLine>(lines: readonly T[], amount
   const kg = only ? `${lineAmount(bulk[0]!, only.value, only.display)} de ${bulk[0]!.productName}` : bulk.length ? `${bulk.length} productos a granel` : ''
   return [bulk.length < lines.length ? piecesText(pieces) : '', kg].filter(Boolean).join(' y ')
 }
+
+/**
+ * The list's amount cell: the piece count when every line is in pieces, otherwise the pieces and the
+ * kg in words (§12.15 counts a bulk line as 1 in `totalQuantity`, which is no amount to show).
+ */
+export function listAmount(transfer: Pick<BranchTransfer, 'lines' | 'totalQuantity'>): { figure: string | null; text: string | null } {
+  if (!transfer.lines.some(isBulkLine)) return { figure: String(transfer.totalQuantity), text: null }
+  return { figure: null, text: amountSummary(transfer.lines) }
+}
