@@ -9,6 +9,8 @@ export const LEAVE_COPY = {
   confirmLabel: 'Salir sin guardar',
   cancelLabel: 'Seguir editando',
   tone: 'danger',
+  /** 44px footer buttons and close control (design/system.md «Dialog footer sizing»). */
+  dialogClass: 'hf-dialog',
 } as const satisfies ConfirmOptions
 
 export type LeaveCopy = Partial<Omit<ConfirmOptions, 'tone'>>
