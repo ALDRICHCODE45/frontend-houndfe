@@ -75,7 +75,40 @@ export interface Product {
 /** PRODUCTOS-08 (handoff 58): `GET /products?archived=` — the server default is `exclude`. */
 export type ProductArchivedFilter = 'exclude' | 'include' | 'only'
 
+// ── Variant axes (handoff 68) ────────────────────────────────
+
+/** One free-named axis of a product (Tamaño, Color, …); `position` is its order, from 0. */
+export interface ProductAxis {
+  id: string
+  name: string
+  position: number
+}
+
+/** A variant's value on one axis, identified by the axis name. */
+export interface VariantOption {
+  axis: string
+  value: string
+}
+
+/** `POST /products/:id/axes`: the axis goes last; one value per existing variant (none while it has no variants). */
+export interface AddProductAxisBody {
+  name: string
+  values?: { variantId: string; value: string }[]
+}
+
+/** `PATCH /products/:id/axes/:axisId`. */
+export interface RenameProductAxisBody {
+  name: string
+}
+
+/** `PUT /products/:id/axes/order`: every axis of the product, exactly once. */
+export interface ReorderProductAxesBody {
+  axisIds: string[]
+}
+
 export interface ProductDetail extends Product {
+  /** Handoff 68: ordered by position; `[]` for a product without axes. Absent only on older cached values. */
+  axes?: ProductAxis[]
   description: string | null
   location: string | null
   satKey: string | null
@@ -129,6 +162,8 @@ export interface ProductVariant {
   purchaseNetCostCents: number | null
   purchaseNetCostDecimal: number | null
   variantPrices: VariantPrice[]
+  /** Handoff 68: one value per axis, in axis order; `[]` for a names-only variant. */
+  options?: VariantOption[]
   /** Restock backorders (handoff 26): units on hand = available + reserved. Absent until the backend serves them. */
   stockOnHand?: number
   /** Units held for RESERVED restock backorders; the counter cannot sell them. */
@@ -232,9 +267,15 @@ export interface ProductBackendResponse {
   purchaseNetCostCents?: number
   purchaseGrossCostCents?: number
   serviceDetail?: ServiceDetail | null
+  /** Handoff 68: the detail (not the list) carries the axes and, on the axes endpoints, the variants. */
+  axes?: ProductAxis[] | null
+  variants?: ProductVariantBackendResponse[]
   createdAt: string
   updatedAt: string
 }
+
+/** The detail the axes endpoints answer: the product plus its recomposed variants. */
+export type ProductDetailWithVariants = ProductDetail & { variants?: ProductVariant[] }
 
 export interface ProductVariantBackendResponse {
   id: string
@@ -242,6 +283,7 @@ export interface ProductVariantBackendResponse {
   name: string
   option?: string | null
   value?: string | null
+  options?: VariantOption[] | null
   sku?: string | null
   barcode?: string | null
   priceCents?: number
@@ -313,6 +355,8 @@ export interface CreateProductPayload {
   iepsRate?: string
   purchaseCost?: PurchaseCostPayload
   priceCents: number
+  /** Handoff 68: requires `hasVariants`; body order is the axis order. */
+  axes?: { name: string }[]
   variants?: CreateVariantInline[]
   lots?: CreateLotInline[]
   priceLists?: CreatePriceListInline[]
@@ -331,6 +375,8 @@ interface CreateVariantInline {
   option?: string
   value?: string
   name?: string
+  /** With `axes`: one value per axis (the name is composed by the server). */
+  options?: VariantOption[]
   sku?: string
   barcode?: string
   quantity?: number
@@ -365,7 +411,10 @@ interface CreateImageInline {
 export interface PendingVariant {
   _localId: string
   option: string
+  /** With axes, the composed name («Chico / Azul»), kept in step with `axisValues`. */
   value: string
+  /** Handoff 68, create mode: the value per pending axis, keyed by the axis's local key. */
+  axisValues?: Record<string, string>
   sku: string
   barcode: string
   quantity: number
@@ -402,6 +451,8 @@ export interface CreateVariantPayload {
   name?: string
   option?: string
   value?: string
+  /** Handoff 68: on a product with axes, every axis (POST) or the ones that change (PATCH). */
+  options?: VariantOption[]
   sku?: string
   barcode?: string
   quantity: number

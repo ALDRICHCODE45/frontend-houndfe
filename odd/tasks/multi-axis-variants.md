@@ -17,3 +17,5 @@ Branch feat/multi-axis-variants. Products get an ordered list of free-named axes
 ## Log
 - L1 Owner: S1. Backend peer message (2026-12-08) relayed the Pulpos gap roadmap (receiving O4 next) and S5; handoff 68 copied to odd/handoffs/.
 - L2 (2026-12-08) dev :3003 does not serve the branch yet (product detail has no `axes`); live check waits for backend.
+- L3 (backend 2026-12-08 23:52): dev :3003 now serves multi-axis (worktree /tmp/houndfe-deploy-main at 59071aa2, migration 20261222000000 applied); product detail returns axes and options. T4 unblocked.
+- L4 (backend): products whose variants don't all share one option with unique values (e.g. dev showcase products created by name only, like «Arnés Acolchado») stay axes [] / options [] and work by name. Converting in the UI = adding the first axis (POST /products/:id/axes with a value per variant), which replaces each variant name with its value (handoff 68 §compat). Live test: convert «Arnés Acolchado» (prefill current names) and create a new 2-axis product.
