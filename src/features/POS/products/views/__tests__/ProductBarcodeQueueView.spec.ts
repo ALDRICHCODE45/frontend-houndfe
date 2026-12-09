@@ -133,7 +133,7 @@ describe('ProductBarcodeQueueView — quick load mode (barcode-assignment T3)', 
     expect(rows(wrapper)[1]!.text()).toContain('COL-1')
     expect(highlighted(wrapper)).toHaveLength(1)
     expect(highlighted(wrapper)[0]!.text()).toContain('Arena')
-    expect(wrapper.text()).toContain('Faltan 2 sin código')
+    expect(wrapper.text()).toContain('2 productos sin código')
   })
 
   it('S3 — a scan assigns the code to the highlighted row, removes it and highlights the next', async () => {
@@ -147,7 +147,7 @@ describe('ProductBarcodeQueueView — quick load mode (barcode-assignment T3)', 
     expect(rows(wrapper)).toHaveLength(1)
     expect(highlighted(wrapper)[0]!.text()).toContain('Collar')
     expect((capture(wrapper).element as HTMLInputElement).value).toBe('')
-    expect(wrapper.text()).toContain('Faltan 9 sin código')
+    expect(wrapper.text()).toContain('9 productos sin código')
     expect(wrapper.text()).toContain('1 asignado')
   })
 
@@ -190,7 +190,7 @@ describe('ProductBarcodeQueueView — quick load mode (barcode-assignment T3)', 
     expect(assign).toHaveBeenLastCalledWith({ productId: 'p1', variantId: 'v1' }, null)
     expect(rows(wrapper)).toHaveLength(2)
     expect(highlighted(wrapper)[0]!.text()).toContain('Arena')
-    expect(wrapper.text()).toContain('Faltan 2 sin código')
+    expect(wrapper.text()).toContain('2 productos sin código')
   })
 
   it('S3 — 409 BARCODE_IN_USE names the owner; the row stays highlighted and nothing changes', async () => {
@@ -205,7 +205,7 @@ describe('ProductBarcodeQueueView — quick load mode (barcode-assignment T3)', 
     expect(wrapper.get('[role="alert"]').text()).toContain('Este código ya es de «Croquetas Perro»')
     expect(rows(wrapper)).toHaveLength(2)
     expect(highlighted(wrapper)[0]!.text()).toContain('Arena')
-    expect(wrapper.text()).toContain('Faltan 2 sin código')
+    expect(wrapper.text()).toContain('2 productos sin código')
   })
 
   it('S3 — 409 with owner null gives the generic message', async () => {

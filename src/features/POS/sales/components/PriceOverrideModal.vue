@@ -434,7 +434,7 @@ watch(
 </script>
 
 <template>
-  <UModal
+  <UModal class="hf-dialog"
     :open="open"
     title="Cambiar precio"
     :description="description"

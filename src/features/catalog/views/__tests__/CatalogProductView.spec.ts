@@ -1152,6 +1152,41 @@ describe('CatalogProductView v0 extras', () => {
       expect(isDisabled('Color', 'Rojo')).toBe(false)
     })
 
+    // UX audit 6.1: the chosen value carries a mark, not only a blue border (which reads like focus).
+    it('marks the chosen value with a check', async () => {
+      fake.detail.value = axisFixture()
+      await mountPage()
+      const chosen = axisInput('Color', 'Rojo').element.closest('label')!
+      expect(chosen.querySelector('[data-testid="catalog-axis-check"]')).not.toBeNull()
+      const other = axisInput('Color', 'Azul').element.closest('label')!
+      expect(other.querySelector('[data-testid="catalog-axis-check"]')).toBeNull()
+    })
+
+    // UX audit 6.2: the URL carries the chosen variant, and opening it selects that variant.
+    it('reflects the chosen variant in the URL', async () => {
+      fake.detail.value = axisFixture()
+      await mountPage()
+      await pick('Tamaño', 'Grande')
+      await flushPromises()
+      expect(router.currentRoute.value.query).toEqual({ priceListId: 'list-1', v: 'v-ga' })
+    })
+
+    it('opens on the variant named in the URL', async () => {
+      fake.detail.value = axisFixture()
+      await mountPage('/catalogo/centro/p/product-1?priceListId=list-1&v=v-ga')
+      expect(isChecked('Tamaño', 'Grande')).toBe(true)
+      expect(get('[data-testid="catalog-detail-price"]').text()).toContain(formatCentsMXN(15000))
+    })
+
+    // UX audit 6.3: the selector sits right under the title, before the price that depends on it.
+    it('places the selector before the price', async () => {
+      fake.detail.value = axisFixture()
+      await mountPage()
+      const axes = get('[data-testid="catalog-detail-axes"]').element
+      const price = get('[data-testid="catalog-detail-price"]').element
+      expect(axes.compareDocumentPosition(price) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
     it('keeps the list by name for a product without axes', async () => {
       const detail = detailFixture()
       fake.detail.value = {

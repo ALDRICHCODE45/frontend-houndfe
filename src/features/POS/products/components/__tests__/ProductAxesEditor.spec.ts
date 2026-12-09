@@ -111,17 +111,31 @@ describe('ProductAxesEditor — order', () => {
     expect(wrapper.emitted('reorder')).toEqual([[['a2', 'a1']]])
   })
 
-  it('for a saved product, moving only proposes the order until «Guardar orden», and «Deshacer» reverts it', async () => {
-    const wrapper = mountEditor({ saveOrder: true })
+  // UX audit 5.4 (system «Editor de ejes»): every axis operation is immediate with a confirmation, like
+  // adding and removing — no parallel «Guardar orden» bar. The saved order stays on screen until the
+  // owner's axes change (a cancelled confirmation leaves nothing moved).
+  it('for a saved product, a move asks the owner at once and keeps the saved order on screen', async () => {
+    const wrapper = mountEditor({ confirmOrder: true })
     await button(wrapper, 'Bajar Tamaño')!.trigger('click')
-    expect(wrapper.emitted('reorder')).toBeUndefined()
-    expect(wrapper.findAll('[data-testid="axis-row"]')[0]!.text()).toContain('Color')
-
-    await button(wrapper, 'Deshacer orden')!.trigger('click')
-    expect(wrapper.findAll('[data-testid="axis-row"]')[0]!.text()).toContain('Tamaño')
-
-    await button(wrapper, 'Bajar Tamaño')!.trigger('click')
-    await button(wrapper, 'Guardar orden')!.trigger('click')
     expect(wrapper.emitted('reorder')).toEqual([[['a2', 'a1']]])
+    expect(wrapper.findAll('[data-testid="axis-row"]')[0]!.text()).toContain('Tamaño')
+    expect(button(wrapper, 'Guardar orden')).toBeUndefined()
+    expect(button(wrapper, 'Deshacer orden')).toBeUndefined()
+  })
+})
+
+describe('ProductAxesEditor — UX audit 5.3 and 5.11', () => {
+  it('each row action is a 44px target, and phones get one ⋮ menu per axis', () => {
+    const wrapper = mountEditor()
+    for (const label of ['Renombrar Tamaño', 'Subir Color', 'Bajar Tamaño', 'Quitar Color']) {
+      expect(button(wrapper, label)!.classes()).toContain('product-axes__action')
+    }
+    expect(wrapper.find('button[aria-label="Acciones del eje Tamaño"]').exists()).toBe(true)
+  })
+
+  it('suggestions read as chips (outline), not as plain text', () => {
+    const wrapper = mountEditor()
+    const chip = wrapper.findAll('[data-testid="axis-suggestions"] button')[0]!
+    expect(chip.classes()).toContain('product-axes__chip')
   })
 })

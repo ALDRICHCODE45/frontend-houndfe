@@ -36,15 +36,34 @@ const itemsView = computed(() =>
     // Handoff 67 S8: who approved a $0.00 line (gift or sold without price); null otherwise.
     const zeroPriceNote = zeroPriceApprovalNote(item.zeroPriceApproval)
 
+    const isGift = item.zeroPriceApproval?.kind === 'gift' && zeroPriceNote !== null
+
+    // UX audit 4.1 (system «Línea monetaria con descuento»): the row adds up. With a line discount the
+    // unit price is the price before it; «Desc.» names the kind and shows what pre × qty − subtotal
+    // takes off; a gift reads «Regalo −$149.00», never «$0.00 · −$149.00».
+    const shownUnitCents = hasLineDiscount ? (item.prePriceCentsBeforeDiscount ?? item.unitPriceCents) : item.unitPriceCents
+    const discountCents = hasLineDiscount
+      ? Math.max(0, shownUnitCents * item.quantity - item.subtotalCents)
+      : (item.discountAmountCents ?? 0)
+    const discountKind = isGift ? 'Regalo' : item.promotionId || item.rewardKind ? 'Promoción' : 'Descuento'
+    const discountText = discountCents > 0 ? `${discountKind} ${minus(discountCents)}` : null
+
     return {
       ...item,
       priceOverridden,
       hasLineDiscount,
       zeroPriceNote,
-      isGift: item.zeroPriceApproval?.kind === 'gift' && zeroPriceNote !== null,
+      isGift,
+      shownUnitCents,
+      discountText,
     }
   }),
 )
+/** The typographic minus (U+2212) of every amount taken off in the app. */
+function minus(cents: number): string {
+  return `\u2212${formatCentsMXN(cents)}`
+}
+
 // VENTAS-27: «productos · unidades», the words of the sale screen (never «artículos»).
 const countText = computed(() => {
   const lines = props.items.length
@@ -73,16 +92,16 @@ const countText = computed(() => {
         <SaleLinePetLabel v-if="item.pet" :pet="item.pet" />
         <div class="flex items-baseline justify-between gap-3 text-sm">
           <span class="text-(--hf-muted) tabular-nums">
-            {{ item.quantity }} × {{ formatCentsMXN(item.unitPriceCents) }}
-            <span v-if="item.discountAmountCents">
-              · -{{ formatCentsMXN(item.discountAmountCents) }}</span
-            >
+            {{ item.quantity }} × {{ formatCentsMXN(item.shownUnitCents) }}
+            <span v-if="item.discountText"> · {{ item.discountText }}</span>
           </span>
           <span class="hf-figure font-semibold text-(--hf-heading)">{{
             formatCentsMXN(item.subtotalCents)
           }}</span>
         </div>
+        <!-- UX audit 4.2: a gift says «Regalo» once, in its attribution line (no badge). -->
         <SaleItemBadges
+          v-if="!item.isGift"
           :portal-class="portalClass"
           :price-source="item.priceSource"
           :original-price-cents="item.originalPriceCents"
@@ -125,13 +144,12 @@ const countText = computed(() => {
               {{ item.productName }}
             </p>
             <p
-              v-if="item.variantName || item.priceOverridden || item.hasLineDiscount"
+              v-if="item.variantName || item.priceOverridden"
               :data-testid="`item-subtitle-${index}`"
               class="text-xs text-(--hf-muted)"
             >
               <span v-if="item.variantName"
-                >{{ item.variantName
-                }}<template v-if="item.priceOverridden || item.hasLineDiscount"> · </template></span
+                >{{ item.variantName }}<template v-if="item.priceOverridden"> · </template></span
               >
               <span
                 v-if="item.priceOverridden"
@@ -140,16 +158,10 @@ const countText = computed(() => {
               >
                 {{ formatCentsMXN(item.originalPriceCents ?? 0) }}
               </span>
-              <span
-                v-if="item.hasLineDiscount"
-                :data-testid="`item-pre-discount-price-${index}`"
-                class="line-through mr-1"
-              >
-                {{ formatCentsMXN(item.prePriceCentsBeforeDiscount ?? 0) }}
-              </span>
             </p>
             <SaleLinePetLabel v-if="item.pet" :pet="item.pet" />
             <SaleItemBadges
+              v-if="!item.isGift"
               class="mt-1"
               :portal-class="portalClass"
               :price-source="item.priceSource"
@@ -176,15 +188,13 @@ const countText = computed(() => {
           >
             × {{ item.quantity }}
           </td>
-          <td class="py-2 pl-4 text-right tabular-nums">
-            {{ formatCentsMXN(item.unitPriceCents) }}
-          </td>
-          <td :data-testid="`item-discount-${index}`" class="py-2 pl-4 text-right tabular-nums">
-            <span v-if="item.discountAmountCents" class="text-(--hf-muted)">
-              -{{ formatCentsMXN(item.discountAmountCents) }}
-            </span>
-            <span v-else>—</span>
-          </td>
+          <td :data-testid="`item-unit-price-${index}`" class="py-2 pl-4 text-right tabular-nums">{{
+            formatCentsMXN(item.shownUnitCents)
+          }}</td>
+          <td :data-testid="`item-discount-${index}`" class="py-2 pl-4 text-right tabular-nums"><span
+            v-if="item.discountText"
+            class="whitespace-nowrap text-(--hf-muted)"
+          >{{ item.discountText }}</span><span v-else>—</span></td>
           <td class="py-2 pl-4 text-right">
             <p
               :data-testid="`item-subtotal-${index}`"

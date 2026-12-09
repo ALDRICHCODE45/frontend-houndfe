@@ -85,7 +85,7 @@ function submit() {
 </script>
 
 <template>
-  <UModal
+  <UModal class="hf-dialog"
     v-model:open="open"
     title="Agregar eje"
     :content="{ class: 'hf-theme hf-ui sm:max-w-xl' }"

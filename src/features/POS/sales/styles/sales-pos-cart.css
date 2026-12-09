@@ -463,9 +463,16 @@
   gap: 0.5rem;
 }
 
+/* UX audit 3.5 (system «Acciones de renglón»): 44px on touch, 36px with a fine pointer. */
 .sales-pos-cart-composition .sales-pos-line-actions button {
-  min-height: 2.25rem;
+  min-height: var(--hf-control-height);
   background-color: var(--hf-surface);
+}
+
+@media (pointer: fine) {
+  .sales-pos-cart-composition .sales-pos-line-actions button {
+    min-height: 2.25rem;
+  }
 }
 
 /* Phone sheet: the same line, 56 px, and 44 px targets (board 08). */

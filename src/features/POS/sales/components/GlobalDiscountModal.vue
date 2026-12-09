@@ -157,7 +157,7 @@ watch(
 </script>
 
 <template>
-  <UModal :open="open" title="Descuento global" :content="{ class: 'sm:max-w-lg' }" :ui="modalUi" @update:open="emit('update:open', $event)">
+  <UModal class="hf-dialog" :open="open" title="Descuento global" :content="{ class: 'sm:max-w-lg' }" :ui="modalUi" @update:open="emit('update:open', $event)">
     <template #body>
       <form id="global-discount-form" class="space-y-4 sales-pos-checkout-window" @submit.prevent="submit">
         <!-- Info section -->

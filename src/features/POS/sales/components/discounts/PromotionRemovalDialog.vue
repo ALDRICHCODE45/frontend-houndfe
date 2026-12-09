@@ -93,7 +93,7 @@ watch(
 </script>
 
 <template>
-  <UModal
+  <UModal class="hf-dialog"
     :open="open"
     title="Quitar promoción"
     :description="`Se quitará «${promotionTitle}» de esta venta. Queda registrado quién la quitó y por qué.`"

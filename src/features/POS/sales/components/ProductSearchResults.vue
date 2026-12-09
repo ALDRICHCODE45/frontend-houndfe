@@ -16,6 +16,8 @@ defineProps<{
   composition?: boolean
   /** T4e: a category or «Con existencias» is on; an empty result offers «Quitar filtros». */
   filtersActive?: boolean
+  /** UX audit 2.1: the panel already shows «El código … no está en ningún producto»; no generic empty state. */
+  codeNotFound?: boolean
 }>()
 
 // ── Emits ─────────────────────────────────────────────────────────────────────
@@ -75,6 +77,9 @@ const emit = defineEmits<{
       class="py-20 sales-pos-catalog-empty"
       @action="emit('clear-filters')"
     />
+
+    <!-- An unknown scanned code: the panel's code notice is the only message. -->
+    <div v-else-if="isEmpty && codeNotFound" aria-hidden="true" class="py-20" />
 
     <!-- Nothing yet, or nothing matches the search. -->
     <EmptyState

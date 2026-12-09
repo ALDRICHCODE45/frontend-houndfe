@@ -57,7 +57,7 @@ function handleAccept() {
 </script>
 
 <template>
-  <UModal
+  <UModal class="hf-dialog"
     :open="open"
     :dismissible="false"
     :close="false"

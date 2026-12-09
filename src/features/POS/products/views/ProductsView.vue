@@ -642,7 +642,7 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
       @close="clearFormContext"
     />
 
-    <UModal
+    <UModal class="hf-dialog"
       v-model:open="isCreateCategoryModalOpen"
       title="Nueva categoría"
       :content="{ class: 'sm:max-w-lg' }"
@@ -690,7 +690,7 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
       </template>
     </UModal>
 
-    <UModal
+    <UModal class="hf-dialog"
       v-model:open="isCreateBrandModalOpen"
       title="Nueva marca"
       :content="{ class: 'sm:max-w-lg' }"
@@ -738,7 +738,7 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
       </template>
     </UModal>
 
-    <ConfirmModal
+    <ConfirmModal class="hf-dialog"
       :open="confirmState.open"
       :title="confirmState.title"
       :description="confirmState.description"
@@ -760,6 +760,7 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
           variant="outline"
           icon="i-lucide-scan-barcode"
           label="Cargar códigos de barras"
+          class="min-h-(--hf-control-height)"
           data-testid="product-barcodes-entry"
         />
       </div>

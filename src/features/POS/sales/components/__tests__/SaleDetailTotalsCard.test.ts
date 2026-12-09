@@ -80,7 +80,7 @@ describe('SaleDetailTotalsCard', () => {
     })
 
     const discountValue = wrapper.get('[data-testid="totals-discount-value"]')
-    expect(discountValue.text()).toBe('-$140.00')
+    expect(discountValue.text()).toBe('\u2212$140.00')
   })
 
   // sales-detail-redesign: receipt totals now show the full payment

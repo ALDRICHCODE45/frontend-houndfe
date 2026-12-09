@@ -7,6 +7,11 @@ export interface ConfirmOptions {
   cancelLabel?: string
   /** `danger` paints the confirm button as destructive (losing work, deleting). */
   tone?: 'danger' | 'default'
+  /**
+   * Extra class on the dialog content, e.g. `hf-dialog` for 44px footer buttons and ✕ (system «Pie de
+   * diálogo»). Opt-in: without it the dialog keeps its default sizing.
+   */
+  dialogClass?: string
 }
 
 interface PendingConfirm { options: ConfirmOptions; resolve: (answer: boolean) => void }

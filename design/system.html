@@ -292,6 +292,69 @@
   .modal-b ul { margin: 0; padding: 0; list-style: none; }
   .modal-f { display: flex; justify-content: flex-end; gap: 12px; padding: 16px 24px; }
 
+
+  /* UX audit patterns, synced 9 dic 2026: houndfe-ui.css .hf-dialog / .hf-line-actions, ManagerApprovalDialog,
+     SaleItemRow attribution, ProductBarcodeQueueView scanner field, SaleTotalsFooter checklist item,
+     ProductAxesEditor, InlinePriceInput inherited, CatalogDetailAxisSelector, SaleDetailItemsList money line */
+  .ux-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .ux-grid + .ux-grid { margin-top: 16px; }
+  .modal-f.is-44 .btn { min-height: var(--hf-control-height); }
+  .modal-h .btn-icon.is-44 { width: 44px; min-width: 44px; min-height: 44px; }
+  .ap-sum { padding: 10px 12px; border-radius: var(--hf-radius-control); background-color: var(--hf-page); font-size: 13px; }
+  .ap-sum p { display: flex; justify-content: space-between; gap: 8px; }
+  .ap-sum .k { color: var(--hf-muted); }
+  .ap-sum b { color: var(--hf-heading); font-weight: 600; }
+  .ap-legend { margin: 12px 0 8px; color: var(--hf-ink); font-size: 13px; font-weight: 600; }
+  .ap-list { border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); overflow: hidden; }
+  .ap-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 14px; border: 0; border-bottom: 1px solid var(--hf-border); background-color: var(--hf-surface); color: var(--hf-ink); font: inherit; font-size: 14px; text-align: left; }
+  .ap-row:last-child { border-bottom: 0; }
+  .ap-row[aria-checked='true'] { background-color: var(--hf-active-soft); box-shadow: inset 0 0 0 1px var(--hf-active); font-weight: 600; color: var(--hf-heading); }
+  .ap-row[disabled] { background-color: var(--hf-page); color: var(--hf-muted); }
+  .ap-row small { color: var(--hf-muted); font-size: 12px; font-weight: 400; }
+  .ap-err { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; color: var(--hf-danger); font-size: 13px; font-weight: 500; }
+  .attr { display: inline-flex; align-items: center; gap: 4px; color: var(--hf-muted); font-size: 12px; }
+  .attr.is-warning { color: var(--hf-warning); font-weight: 500; }
+  .line-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  .line-acts .btn { min-height: var(--hf-control-height); padding-inline: 12px; font-size: 13px; }
+  .line-acts .btn.is-fine { min-height: 36px; }
+  .cart-line { padding: 10px 12px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background-color: var(--hf-surface); }
+  .cart-line + .cart-line { margin-top: 8px; }
+  .cart-line .nm { color: var(--hf-heading); font-size: 14px; font-weight: 600; }
+  .scan { padding: 12px 16px 4px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card) var(--hf-radius-card) 0 0; background-color: var(--hf-surface); }
+  .scan-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: end; }
+  .scan-fb { display: flex; align-items: flex-start; gap: 6px; min-height: 40px; padding: 8px 0; font-size: 14px; font-weight: 500; }
+  .scan-fb.ok { color: var(--hf-success); }
+  .scan-fb.bad { color: var(--hf-danger); }
+  .scan-list { border: 1px solid var(--hf-border); border-top: 0; border-radius: 0 0 var(--hf-radius-card) var(--hf-radius-card); background-color: var(--hf-surface); }
+  .scan-item { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; border-top: 1px solid var(--hf-border); }
+  .scan-item.is-target { background-color: var(--hf-active-soft); }
+  .scan-item .nm { flex: 1; color: var(--hf-heading); font-weight: 600; font-size: 14px; }
+  .scan-item.is-target .nm, .scan-item .tg { color: var(--hf-active); }
+  .scan-item .tg { font-size: 12px; font-weight: 600; }
+  .chk-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background-color: var(--hf-surface-muted); font-size: 13px; }
+  .chk-item b { display: inline-flex; align-items: center; gap: 6px; color: var(--hf-warning); font-weight: 600; }
+  .chk-item .link { color: var(--hf-action); font-weight: 600; }
+  .axis-row { display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 4px 4px 4px 8px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-control); background-color: var(--hf-surface); }
+  .axis-row + .axis-row { margin-top: 6px; }
+  .axis-row .nm { flex: 1; font-weight: 600; color: var(--hf-ink); }
+  .axis-row .grip { color: var(--hf-muted); }
+  .axis-row .btn-icon { width: 44px; min-width: 44px; min-height: 44px; }
+  .axis-row .danger { margin-inline-start: 6px; color: var(--hf-danger); }
+  .pill { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 12px; border: 1px solid var(--hf-field-border); border-radius: 999px; background-color: var(--hf-surface); color: var(--hf-ink); font: inherit; font-size: 13px; font-weight: 600; }
+  .inherit-note { margin-top: 4px; color: var(--hf-muted); font-size: 12px; }
+  .opt-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .opt-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--hf-field-border); border-radius: var(--hf-radius-control); background-color: var(--hf-surface); color: var(--hf-heading); font: inherit; font-size: 14px; font-weight: 600; }
+  .opt-chip[aria-checked='true'] { border-color: var(--hf-active); background-color: var(--hf-active-soft); box-shadow: inset 0 0 0 1px var(--hf-active); color: var(--hf-active); }
+  .opt-chip[aria-disabled='true'] { border-color: var(--hf-border); background-color: var(--hf-page); color: var(--hf-muted); text-decoration: line-through; }
+  .money { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .money th { padding: 8px 0 8px 12px; background-color: var(--hf-table-head); color: var(--hf-muted); font-size: 13px; font-weight: 600; text-align: right; }
+  .money th:first-child, .money td:first-child { padding-left: 12px; text-align: left; }
+  .money td { padding: 8px 0 8px 12px; text-align: right; font-variant-numeric: tabular-nums; vertical-align: top; }
+  .money td:last-child, .money th:last-child { padding-right: 12px; }
+  .money .nm { color: var(--hf-heading); font-weight: 600; }
+  .money .muted { color: var(--hf-muted); }
+  .money s { display: block; color: var(--hf-muted); font-size: 12px; }
+
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
   /* Phone lists (mobile-list.css), docked bulk bar and side-scroll hint (houndfe-ui.css) — synced 1 dic 2026 */
@@ -351,6 +414,13 @@
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
   <symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4m0 4h.01"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-shield-alert" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4m0 4h.01"/></symbol>
+  <symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></symbol>
+  <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M8 7v10M12 7v10M17 7v10"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M12 19V5"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></symbol>
 </svg>
 
 <main class="board">
@@ -681,6 +751,100 @@
     <div style="margin-top:16px">
       <p class="scroll-hint"><svg class="ico-16" aria-hidden="true"><use href="#i-chevron"/></svg>Desliza para ver más columnas</p>
       <div class="fade-demo"><table><thead><tr><th>Cliente</th><th>Teléfono</th><th>Colonia</th><th>Saldo</th><th>Última compra</th></tr></thead><tbody><tr><td>María Rodríguez Peña</td><td>55 1234 5678</td><td>Del Valle</td><td>$1,240.00</td><td>28 nov</td></tr></tbody></table></div>
+    </div>
+  </section>
+
+  <section aria-label="Patrones de la auditoría UX">
+    <h2 class="sec-h">Patrones de la auditoría UX · 9 dic 2026</h2>
+    <div class="ux-grid">
+      <div>
+        <p class="sel-cap">Diálogo de autorización de gerente · hf-dialog (pie y ✕ de 44px)</p>
+        <div class="modal-stage">
+          <div class="modal" role="dialog" aria-label="Autorización de gerente">
+            <div class="modal-h"><h3>Autorización de gerente</h3><button class="btn btn-ghost btn-icon is-44" type="button" aria-label="Cerrar"><svg class="ico-16" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+            <div class="modal-b">
+              <div class="ap-sum"><p><span class="k">Total a cobrar</span><b>$0.00</b></p><p class="k">Esto autoriza cobrar toda la venta en $0.00, aunque sus productos ya tengan autorización.</p></div>
+              <p class="ap-legend">Quién autoriza</p>
+              <div class="ap-list" role="radiogroup" aria-label="Quién autoriza">
+                <button class="ap-row" type="button" role="radio" aria-checked="true"><span class="hf-sel-mark" data-state="checked" aria-hidden="true"><svg><use href="#i-check"/></svg></span><span>Ana López (tú)</span><small></small></button>
+                <button class="ap-row" type="button" role="radio" aria-checked="false" disabled><span class="hf-sel-mark" data-state="unchecked" aria-hidden="true"><svg><use href="#i-check"/></svg></span><span>Beto Ruiz</span><small>Sin PIN</small></button>
+              </div>
+              <label class="lbl" style="margin-top:12px">PIN de Ana López</label>
+              <input class="field is-error" type="password" value="1111" aria-invalid="true" aria-label="PIN de Ana López (con error)">
+              <p class="ap-err" role="alert"><svg class="ico-16" aria-hidden="true"><use href="#i-circle-alert"/></svg>PIN incorrecto. Quedan 3 intentos antes de que se bloquee 15 minutos.</p>
+            </div>
+            <div class="modal-f is-44"><button class="btn btn-outline" type="button">Cancelar</button><button class="btn btn-primary" type="button">Autorizar y cobrar</button></div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <p class="sel-cap">Línea de atribución · acciones de renglón (44px táctil, 36px con puntero fino)</p>
+        <div class="cart-line">
+          <p class="nm">Arnés Acolchado para Paseo</p>
+          <p class="attr is-warning"><svg class="ico" aria-hidden="true"><use href="#i-shield-alert"/></svg>Autorización pendiente de cobro · Autorizó: Ana López</p>
+          <div class="line-acts"><button class="btn btn-outline" type="button">Quitar autorización</button></div>
+        </div>
+        <div class="cart-line">
+          <p class="nm">Collar ajustable · Chico / Azul</p>
+          <p class="attr"><svg class="ico" aria-hidden="true"><use href="#i-gift"/></svg>Regalo −$389.00 · Autorizó: Ana López</p>
+          <div class="line-acts"><button class="btn btn-outline is-fine" type="button">Ver detalles</button><button class="btn btn-outline is-fine" type="button">Quitar regalo</button><button class="btn btn-outline is-fine" type="button" style="color:var(--hf-danger)">Quitar</button></div>
+        </div>
+        <p class="sel-cap" style="margin-top:16px">Pendiente en el pie del POS (issue checklist)</p>
+        <div class="chk-item" role="status"><b><svg class="ico-16" aria-hidden="true"><use href="#i-warn"/></svg>1 producto sin precio</b><a class="link" href="#">Resolver</a></div>
+      </div>
+    </div>
+    <div class="ux-grid">
+      <div>
+        <p class="sel-cap">Campo de captura por escáner · retroalimentación fija · lista con separadores</p>
+        <div class="scan">
+          <label class="lbl">Código escaneado</label>
+          <div class="scan-row">
+            <input class="field is-focus" type="text" placeholder="Escanea el código" aria-label="Código escaneado (con foco)">
+            <button class="btn btn-outline" type="button">Saltar</button>
+            <button class="btn btn-outline" type="button">Deshacer</button>
+          </div>
+          <p class="scan-fb ok" role="status"><svg class="ico-16" aria-hidden="true"><use href="#i-circle-check"/></svg>Código «7501000000012» guardado en «Arena aglutinante».</p>
+        </div>
+        <div class="scan-list">
+          <p class="meta" style="padding:8px 16px">132 productos sin código · Mostrando 50 de 132</p>
+          <div class="scan-item is-target"><span class="nm">Acondicionador de Agua 250 ml</span><span class="tg">Siguiente escaneo</span></div>
+          <div class="scan-item"><span class="nm">Collar ajustable · Chico / Azul</span></div>
+        </div>
+      </div>
+      <div>
+        <p class="sel-cap">Editor de ejes · filas de 52px · acciones de 44px · sugerencias como chips</p>
+        <div class="axis-row"><svg class="ico-16 grip" aria-hidden="true"><use href="#i-grip"/></svg><span class="nm">Tamaño</span><button class="btn btn-ghost btn-icon" type="button" aria-label="Renombrar Tamaño"><svg class="ico-16" aria-hidden="true"><use href="#i-pencil"/></svg></button><button class="btn btn-ghost btn-icon" type="button" aria-label="Subir Tamaño" disabled><svg class="ico-16" aria-hidden="true"><use href="#i-arrow-up"/></svg></button><button class="btn btn-ghost btn-icon" type="button" aria-label="Bajar Tamaño"><svg class="ico-16" aria-hidden="true"><use href="#i-arrow-down"/></svg></button><button class="btn btn-ghost btn-icon danger" type="button" aria-label="Quitar Tamaño"><svg class="ico-16" aria-hidden="true"><use href="#i-trash"/></svg></button></div>
+        <div class="axis-row"><svg class="ico-16 grip" aria-hidden="true"><use href="#i-grip"/></svg><span class="nm">Color</span><button class="btn btn-ghost btn-icon" type="button" aria-label="Acciones del eje Color"><svg class="ico-16" aria-hidden="true"><use href="#i-dots"/></svg></button></div>
+        <div class="row" style="margin-top:8px"><span class="meta">Sugerencias:</span><button class="pill" type="button"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>Material</button><button class="pill" type="button"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>Estilo</button></div>
+        <p class="sel-cap" style="margin-top:16px">Campo heredado · vacío con el valor heredado de placeholder</p>
+        <input class="field" type="text" placeholder="389.00" aria-label="Precio público de Chico / Azul" style="max-width:160px;text-align:right">
+        <p class="inherit-note">Hereda del producto ($389.00)</p>
+      </div>
+    </div>
+    <div class="ux-grid">
+      <div>
+        <p class="sel-cap">Selector de opciones del catálogo · antes del precio · marca en la elegida</p>
+        <div class="card">
+          <p class="lbl">Tamaño</p>
+          <div class="opt-chips" role="radiogroup" aria-label="Tamaño">
+            <button class="opt-chip" type="button" role="radio" aria-checked="false">Chico</button>
+            <button class="opt-chip" type="button" role="radio" aria-checked="true"><svg class="ico-16" aria-hidden="true"><use href="#i-check"/></svg>Mediano</button>
+            <button class="opt-chip" type="button" role="radio" aria-checked="false" aria-disabled="true">Grande</button>
+          </div>
+          <p class="meta" style="margin-top:8px">La URL lleva la variante: …/p/arnes?v=mediano</p>
+        </div>
+      </div>
+      <div>
+        <p class="sel-cap">Línea monetaria con descuento · signo «−» tipográfico</p>
+        <div class="surface">
+          <table class="money">
+            <thead><tr><th>Producto</th><th>Cant.</th><th>Precio unit.</th><th>Desc.</th><th>Subtotal</th></tr></thead>
+            <tbody>
+              <tr><td><span class="nm">Arnés Acolchado</span><br><span class="attr"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>Regalo · Autorizó: Ana López</span></td><td class="muted">× 1</td><td>$149.00</td><td class="muted">Regalo −$149.00</td><td><b>$0.00</b><s>$149.00</s></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   </section>
 </template>

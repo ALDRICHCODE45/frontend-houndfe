@@ -138,13 +138,27 @@ const zeroPrice = inject(SALE_LINE_ZERO_PRICE_KEY, null)
 const zeroState = computed(() =>
   zeroPrice ? zeroPrice.lineState(props.saleId, props.item) : zeroPriceLineState(props.item),
 )
+const isGift = computed(() => zeroState.value.kind === 'gift')
+/** What the gift takes off the line: the applied discount, else the price before it times the pieces. */
+const giftCents = computed(
+  () => lineDiscount.value?.cents ?? (props.item.prePriceCentsBeforeDiscount ?? 0) * props.item.quantity,
+)
+/**
+ * UX audit 3.2–3.4 (system «Línea de atribución»): one line, one verb («Autorizó»). A held approval
+ * is checked at the charge (no PIN-verify endpoint), so it reads «Autorización pendiente de cobro»
+ * in the warning tone; a gift carries its amount, so no second «Manual · Regalo» chip is needed.
+ */
 const zeroApprovalLabel = computed(() => {
   const state = zeroState.value
-  if (state.kind === 'gift') return `Regalo · Aprobó: ${state.approverName}`
-  if (state.kind === 'unpriced-held' || state.kind === 'unpriced-approved') return `Sin precio · Aprobó: ${state.approverName}`
+  if (state.kind === 'gift') {
+    const amount = giftCents.value > 0 ? ` −${formatCentsMXN(giftCents.value)}` : ''
+    return `Regalo${amount} · Autorizó: ${state.approverName}`
+  }
+  if (state.kind === 'unpriced-held') return `Autorización pendiente de cobro · Autorizó: ${state.approverName}`
+  if (state.kind === 'unpriced-approved') return `Sin precio · Autorizó: ${state.approverName}`
   return null
 })
-const isGift = computed(() => zeroState.value.kind === 'gift')
+const zeroApprovalTone = computed(() => (zeroState.value.kind === 'unpriced-held' ? 'warning' : 'neutral'))
 // S4: «Regalar» needs update:Sale (SalesView decides) and a line with a price (a $0.00 line is S3).
 const canGift = computed(
   () =>
@@ -268,10 +282,13 @@ const inlineRewardLabel = computed(() =>
 /** The old promotion / discount / reward chips, only for drafts without `appliedPromotion`. */
 const showLegacyDiscountChips = computed(() => lineDiscount.value === undefined)
 
+/** UX audit 3.4: a gift's discount is said in its attribution line, never as a second chip. */
+const showLineDiscountBadge = computed(() => !!lineDiscount.value && !isGift.value)
+
 const inlineHasAnyBadge = computed(
   () =>
     inlinePriceSourceBadge.value !== null ||
-    !!lineDiscount.value ||
+    showLineDiscountBadge.value ||
     (showLegacyDiscountChips.value &&
       (props.item.discountType != null || props.item.promotionId != null || inlineRewardLabel.value != null)),
 )
@@ -387,7 +404,7 @@ function handleQtyCommit() {
             />
             <!-- T4c: «Premios de temporada −$20.00», «Manual · Cortesía −$3.00», 🎁 «3 × 2 en latas −$46.00». -->
             <span
-              v-if="lineDiscount"
+              v-if="lineDiscount && showLineDiscountBadge"
               data-testid="sale-item-discount-badge"
               :data-kind="lineDiscount.kind"
               class="sales-pos-line-discount"
@@ -402,7 +419,7 @@ function handleQtyCommit() {
               <span class="tabular-nums">−{{ formatCentsMXN(lineDiscount.cents) }}</span>
             </span>
             <UButton
-              v-if="lineDiscount && lineDiscount.kind !== 'manual' && lineDiscount.promotionId && canRemoveLinePromotion"
+              v-if="lineDiscount && showLineDiscountBadge && lineDiscount.kind !== 'manual' && lineDiscount.promotionId && canRemoveLinePromotion"
               size="xs"
               color="neutral"
               variant="ghost"
@@ -474,6 +491,8 @@ function handleQtyCommit() {
         >
           <UIcon name="i-lucide-triangle-alert" class="sales-pos-line-note-icon" aria-hidden="true" />
           <span class="font-medium">Sin precio en catálogo</span>
+          <!-- UX audit 3.5 (system «Acciones de renglón»): one row, 44px on touch. -->
+          <span class="hf-line-actions basis-full">
           <UButton
             v-if="zeroPrice"
             data-testid="sale-item-request-approval"
@@ -497,26 +516,34 @@ function handleQtyCommit() {
             :aria-label="`Cambiar precio de ${item.productName}`"
             @click="isPriceModalOpen = true"
           />
+          </span>
         </div>
         <!-- S3/S4: who approved the $0.00 line; a held approval or a gift can be undone here. -->
         <div
           v-else-if="isDraft && zeroApprovalLabel"
           data-testid="sale-item-zero-approval"
           :data-kind="zeroState.kind"
+          :data-tone="zeroApprovalTone"
+          :role="zeroApprovalTone === 'warning' ? 'status' : undefined"
           class="sales-pos-line-note sales-pos-line-above flex-wrap items-center"
+          :class="zeroApprovalTone === 'warning' ? 'font-medium text-(--hf-warning)' : undefined"
         >
           <UIcon
-            :name="isGift ? 'i-lucide-gift' : 'i-lucide-shield-check'"
+            :name="isGift ? 'i-lucide-gift' : zeroApprovalTone === 'warning' ? 'i-lucide-shield-alert' : 'i-lucide-shield-check'"
             class="sales-pos-line-note-icon"
             aria-hidden="true"
           />
           <span>{{ zeroApprovalLabel }}</span>
+          <span
+            v-if="zeroState.kind === 'unpriced-held' || (isGift && zeroPrice?.removeGift)"
+            class="hf-line-actions basis-full"
+          >
           <UButton
             v-if="zeroState.kind === 'unpriced-held'"
             data-testid="sale-item-withdraw-approval"
             size="xs"
             color="neutral"
-            variant="ghost"
+            variant="outline"
             label="Quitar autorización"
             :disabled="isUpdating"
             :aria-label="`Quitar la autorización de ${item.productName}`"
@@ -527,12 +554,13 @@ function handleQtyCommit() {
             data-testid="sale-item-remove-gift"
             size="xs"
             color="neutral"
-            variant="ghost"
+            variant="outline"
             label="Quitar regalo"
             :disabled="isUpdating"
             :aria-label="`Quitar el regalo de ${item.productName}`"
             @click="removeGift"
           />
+          </span>
         </div>
       </div>
 
@@ -591,8 +619,10 @@ function handleQtyCommit() {
         />
       </div>
 
-      <div class="sales-pos-line-actions">
+      <div class="sales-pos-line-actions hf-line-actions">
+        <!-- UX audit 3.4: a gift is undone with «Quitar regalo», not repriced. -->
         <UButton
+          v-if="!isGift"
           data-testid="sale-item-change-price"
           color="neutral"
           variant="outline"

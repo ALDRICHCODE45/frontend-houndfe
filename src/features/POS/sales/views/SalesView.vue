@@ -77,6 +77,7 @@ import { pendingSaleIntent, takeSaleIntent } from '@/features/global-search/cont
 import type { GlobalPriceList } from '@/features/POS/products/interfaces/product.types'
 import '../styles/sales-entry-visual.css' // T3: feature-owned Sales-entry presentation boundary.
 import '../styles/sales-pos-workspace.css' // T2: workspace/catalog/cart composition boundary.
+import '../styles/sales-pos-toast.css' // UX audit 3.7: toasts never cover «Cobrar» or the total.
 import '../styles/sales-pos-topbar.css' // T4a: open-sale tabs in the dashboard top bar.
 import type {
   ApplyItemDiscountPayload,
@@ -629,7 +630,8 @@ async function handleAddProduct(
       toast.add({ title: 'Error', description: PRODUCT_ARCHIVED_MESSAGE, color: 'error' })
     } else if (err.response?.status === 422) {
       const message = err.response?.data?.message ?? 'Stock insuficiente'
-      toast.add({ title: 'Error', description: parseStockError(message), color: 'error' })
+      // UX audit 3.7 (system «Toast en POS»): the title says what happened, never a bare «Error».
+      toast.add({ title: 'No se pudo agregar el producto', description: parseStockError(message), color: 'error' })
     } else {
       const message = normalizeApiError(err, 'No se pudo agregar el producto').message
       toast.add({ title: 'Error', description: message, color: 'error' })
@@ -662,7 +664,7 @@ async function handleUpdateQty(itemId: string, quantity: number) {
     const err = error as AxiosError<DomainApiError>
     if (err.response?.status === 422) {
       const message = err.response?.data?.message ?? 'Stock insuficiente'
-      toast.add({ title: 'Error', description: parseStockError(message), color: 'error' })
+      toast.add({ title: 'No se pudo cambiar la cantidad', description: parseStockError(message), color: 'error' })
     } else {
       const message = normalizeApiError(err, 'No se pudo actualizar la cantidad').message
       toast.add({ title: 'Error', description: message, color: 'error' })
@@ -2264,7 +2266,7 @@ useGlobalSearchContext({
     />
 
     <!-- T4a (audit #2, board 08): closing a sale with content. -->
-    <UModal
+    <UModal class="hf-dialog"
       v-model:open="closeDialogOpen"
       :title="closeDialogTitle"
       :description="closeDialogDescription"
@@ -2316,7 +2318,7 @@ useGlobalSearchContext({
     <!-- promotions-in-sale C.5: auto-promo veto confirmation.
          Serves BOTH the order-level `remove-order-promo` and the per-line
          `remove-promo` (kind is irrelevant — both call vetoAutoPromotion). -->
-    <ConfirmModal
+    <ConfirmModal class="hf-dialog"
       v-model:open="vetoConfirmOpen"
       title="Quitar promoción"
       description="La promoción vuelve a «Promociones disponibles»; puedes aplicarla de nuevo."

@@ -53,7 +53,7 @@ vi.mock('../../api/sale.api', async (importOriginal) => {
   return { ...actual, saleApi: { ...actual.saleApi, getProductDetail: (id: string) => getProductDetail(id) } }
 })
 
-// barcode-assignment T2: «No encontramos ese código» checks the assign permission. This spec pins
+// barcode-assignment T2: «no está en ningún producto» checks the assign permission. This spec pins
 // the scan without it (the notice alone); the assign flow lives in ProductSearchPanel.assignBarcode.
 vi.mock('@/features/auth/stores/useAuthStore', () => ({
   useAuthStore: () => ({ userCan: () => false }),
@@ -195,7 +195,7 @@ describe('ProductSearchPanel — barcode scan adds to the sale (pos-barcode-scan
     ])
   })
 
-  it('S2 — an unknown code shows «No encontramos ese código» and adds nothing', async () => {
+  it('S2 — an unknown code shows «no está en ningún producto» and adds nothing', async () => {
     mockItems.value = [item('first')]
     searchRemote.mockResolvedValue(NO_EXACT)
     const wrapper = mountPanel()
@@ -204,7 +204,7 @@ describe('ProductSearchPanel — barcode scan adds to the sale (pos-barcode-scan
     await flushPromises()
 
     expect(wrapper.emitted('add-product')).toBeUndefined()
-    expect(wrapper.text()).toContain('No encontramos ese código')
+    expect(wrapper.text()).toContain('no está en ningún producto')
     // The typed text stays so the cashier can see / fix it.
     expect(mockQuery.value).toBe('0000000')
   })
@@ -227,10 +227,10 @@ describe('ProductSearchPanel — barcode scan adds to the sale (pos-barcode-scan
 
     await scan(wrapper, '0000000')
     await flushPromises()
-    expect(wrapper.text()).toContain('No encontramos ese código')
+    expect(wrapper.text()).toContain('no está en ningún producto')
 
     await searchInput(wrapper).setValue('00000001')
-    expect(wrapper.text()).not.toContain('No encontramos ese código')
+    expect(wrapper.text()).not.toContain('no está en ningún producto')
   })
 
   it('S2 — an exact match outside products (a sale folio) is not a product code', async () => {
@@ -244,7 +244,7 @@ describe('ProductSearchPanel — barcode scan adds to the sale (pos-barcode-scan
     await flushPromises()
 
     expect(wrapper.emitted('add-product')).toBeUndefined()
-    expect(wrapper.text()).toContain('No encontramos ese código')
+    expect(wrapper.text()).toContain('no está en ningún producto')
   })
 
   it('S2 — an exact product that cannot be added is not added and says why', async () => {

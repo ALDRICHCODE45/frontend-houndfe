@@ -1,0 +1,16 @@
+/* UX audit 2026-12-09 3.7 (system «Toast en POS»): a toast never covers «Cobrar» or the total.
+ * From lg the cart and its pay bar are the right column, so toasts move to the bottom-left over
+ * the catalog; below lg they rise above the sticky pay bar. The global viewport is untouched
+ * elsewhere (`body:has()` scopes it to the POS workspace). The workspace adapter only styles inside its boundary, so this lives in its own sheet. */
+@media (min-width: 64rem) {
+  body:has(.sales-pos-workspace) .hf-toast-viewport {
+    right: auto;
+    left: 1rem;
+  }
+}
+
+@media (max-width: 63.99rem) {
+  body:has(.sales-pos-workspace) .hf-toast-viewport {
+    bottom: calc(5.5rem + env(safe-area-inset-bottom));
+  }
+}

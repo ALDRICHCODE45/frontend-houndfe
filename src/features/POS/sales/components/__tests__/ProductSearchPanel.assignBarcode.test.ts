@@ -168,7 +168,7 @@ describe('ProductSearchPanel — assign an unknown code while selling (barcode-a
 
     await scanUnknown(wrapper)
 
-    expect(wrapper.text()).toContain('No encontramos ese código')
+    expect(wrapper.text()).toContain('no está en ningún producto')
     expect(assignButton(wrapper)).toBeUndefined()
   })
 
@@ -190,7 +190,7 @@ describe('ProductSearchPanel — assign an unknown code while selling (barcode-a
 
     await scanUnknown(wrapper)
 
-    expect(wrapper.text()).toContain('No encontramos ese código')
+    expect(wrapper.text()).toContain('no está en ningún producto')
     expect(assignButton(wrapper)).toBeDefined()
   })
 
@@ -217,7 +217,7 @@ describe('ProductSearchPanel — assign an unknown code while selling (barcode-a
 
     expect(assign).toHaveBeenCalledWith({ productId: 'p1', variantId: null }, '7501000000012')
     expect(wrapper.emitted('add-product')).toEqual([['p1', null, 'crq.webp']])
-    expect(wrapper.text()).not.toContain('No encontramos ese código')
+    expect(wrapper.text()).not.toContain('no está en ningún producto')
     expect(wrapper.find('[data-testid="assign-modal"]').exists()).toBe(false)
     expect(mockQuery.value).toBe('')
     expect(document.activeElement).toBe(searchInput(wrapper).element)
@@ -292,7 +292,7 @@ describe('ProductSearchPanel — assign an unknown code while selling (barcode-a
     await confirmButton(wrapper).trigger('click')
     await flushPromises()
 
-    expect(wrapper.get('[role="alert"]').text()).toBe('Este código ya es de «Arena Grande»')
+    expect(wrapper.get('[role="alert"]').text()).toBe('Este código ya es de «Arena Grande».')
     expect(wrapper.emitted('add-product')).toBeUndefined()
     expect(wrapper.find('[data-testid="assign-modal"]').exists()).toBe(true)
   })
@@ -350,5 +350,31 @@ describe('ProductSearchPanel — assign an unknown code while selling (barcode-a
 
     expect(wrapper.emitted('add-product')).toEqual([['p1', null, null]])
     expect(assignButton(wrapper)).toBeUndefined()
+  })
+
+  it('UX audit 2.1 — one code-specific message naming the code, with a full-size assign button', async () => {
+    granted = ['read:Product', 'update:ProductBarcode']
+    const wrapper = mountPanel()
+
+    await scanUnknown(wrapper, '7509990002221')
+
+    const notice = wrapper.get('[data-testid="pos-code-not-found"]')
+    expect(notice.text()).toContain('El código «7509990002221» no está en ningún producto.')
+    expect(wrapper.find('.text-error').exists()).toBe(false)
+    expect(assignButton(wrapper)!.classes()).toContain('min-h-(--hf-control-height)')
+    expect(wrapper.findComponent({ name: 'ProductSearchResults' }).props('codeNotFound')).toBe(true)
+  })
+
+  it('UX audit 2.2 — the picker search has a visible «Producto» label, a hint and an outline «Cancelar»', async () => {
+    granted = ['read:Product', 'update:ProductBarcode']
+    const wrapper = mountPanel()
+    await scanUnknown(wrapper)
+    await assignButton(wrapper)!.trigger('click')
+
+    const label = wrapper.get('label[for="barcode-assign-search"]')
+    expect(label.text()).toBe('Producto')
+    expect(wrapper.get('[data-testid="barcode-assign-hint"]').text()).toContain('Escribe el nombre o el SKU')
+    const cancel = wrapper.findAll('button').find((b) => b.text() === 'Cancelar')!
+    expect(cancel.classes().join(' ')).toMatch(/ring|outline/)
   })
 })

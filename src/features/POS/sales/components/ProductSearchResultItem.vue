@@ -31,8 +31,8 @@ const identityLine = computed(() =>
   [props.item.brand?.name, props.item.sku].filter((part) => part && part.trim() !== '').join(' · '),
 )
 
+// UX audit 3.8: the image badge already says «N variantes»; one term, never «N presentaciones» too.
 const detailLine = computed(() => {
-  if (hasVariantList.value) return `${props.item.variants.length} presentaciones`
   const description = props.item.description?.trim()
   return description ? description : null
 })
@@ -83,7 +83,8 @@ const stockLabel = computed(() => {
   if (!stockFacts.value) return null
   const { quantity } = stockFacts.value
   if (reservedUnits.value != null) return reservedStockText(quantity, reservedUnits.value)
-  if (isSoldOut.value) return 'Agotado'
+  // UX audit 3.8: nothing left (also across every variant) reads «Agotado», never «Solo 0 disponibles».
+  if (isSoldOut.value || quantity <= 0) return 'Agotado'
   const units = `${quantity} ${quantity === 1 ? 'disponible' : 'disponibles'}`
   return isStockLow.value ? `Solo ${units}` : units
 })
@@ -163,7 +164,7 @@ function isLowStock(item: PosCatalogItem): boolean {
         v-if="stockLabel"
         data-testid="card-stock-line"
         class="sales-pos-product-stock-line"
-        :data-sales-pos-stock="reservedUnits != null ? 'reserved' : isStockLow ? 'low' : 'ok'"
+        :data-sales-pos-stock="reservedUnits != null ? 'reserved' : stockLabel === 'Agotado' ? 'out' : isStockLow ? 'low' : 'ok'"
       ><span class="sales-pos-product-stock-dot" aria-hidden="true" />{{ stockLabel }}</p>
       <button
         type="button"

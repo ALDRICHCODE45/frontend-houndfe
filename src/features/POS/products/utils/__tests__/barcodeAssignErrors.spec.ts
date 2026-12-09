@@ -12,7 +12,7 @@ describe('barcodeAssignErrorMessage', () => {
       code: 'BARCODE_IN_USE',
       owner: { productId: 'p2', variantId: null, name: 'Croquetas Perro', variantName: null },
     })
-    expect(barcodeAssignErrorMessage(error)).toBe('Este código ya es de «Croquetas Perro»')
+    expect(barcodeAssignErrorMessage(error)).toBe('Este código ya es de «Croquetas Perro».')
   })
 
   it('409 BARCODE_IN_USE names the owner product and variant', () => {
@@ -20,7 +20,7 @@ describe('barcodeAssignErrorMessage', () => {
       code: 'BARCODE_IN_USE',
       owner: { productId: 'p2', variantId: 'v2', name: 'Arena', variantName: 'Grande' },
     })
-    expect(barcodeAssignErrorMessage(error)).toBe('Este código ya es de «Arena Grande»')
+    expect(barcodeAssignErrorMessage(error)).toBe('Este código ya es de «Arena Grande».')
   })
 
   it('409 BARCODE_IN_USE without owner gives the generic message', () => {

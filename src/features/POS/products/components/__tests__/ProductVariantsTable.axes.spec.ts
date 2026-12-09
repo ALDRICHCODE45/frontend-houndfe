@@ -51,13 +51,20 @@ describe('ProductVariantsTable — axes columns', () => {
     expect(wrapper.get('[data-area="name"]').text()).toContain('Chico / Azul')
   })
 
-  it('a pending row edits each value in its cell; an empty one is marked required', async () => {
+  // UX audit 5.5: an empty value is pending (neutral, with a hint) until a create attempt; only then red.
+  it('a pending row edits each value in its cell; an empty one is required but not red before an attempt', async () => {
     const wrapper = mountTable({ pending: true, rows: [{ ...row, options: ['Chico', ''] }] })
     const color = wrapper.get('input[aria-label="Color de Chico / Azul"]')
-    expect(color.attributes('aria-invalid')).toBe('true')
+    expect(color.attributes('aria-invalid')).toBeUndefined()
     expect(color.attributes('aria-required')).toBe('true')
+    expect(wrapper.get('[data-testid="variant-axis-pending-hint"]').text()).toBe('Escribe el Color de cada variante.')
     await color.setValue('Rojo')
     expect(wrapper.emitted('update-option')).toEqual([['v1', 1, 'Rojo']])
+  })
+
+  it('after a create attempt an empty value is marked invalid', () => {
+    const wrapper = mountTable({ pending: true, showAxisErrors: true, rows: [{ ...row, options: ['Chico', ''] }] })
+    expect(wrapper.get('input[aria-label="Color de Chico / Azul"]').attributes('aria-invalid')).toBe('true')
   })
 
   it('without axes the table keeps its legacy columns', () => {

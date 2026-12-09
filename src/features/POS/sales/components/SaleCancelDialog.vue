@@ -57,7 +57,7 @@ function confirm() {
 </script>
 
 <template>
-  <UModal
+  <UModal class="hf-dialog"
     :open="open"
     title="Cancelar venta"
     :dismissible="!loading"

@@ -267,7 +267,7 @@ const fmt = (cents: number | null) => (cents == null ? '—' : formatCentsMXN(ce
 </script>
 
 <template>
-  <UModal
+  <UModal class="hf-dialog"
     :open="open"
     title="Ajustar cobro de envío"
     :description="description"

@@ -171,6 +171,14 @@
   outline-offset: 2px;
 }
 
+/* UX audit 6.1: a check mark rides on the chosen value (selection is never color alone). */
+.catalog-pdp-axis-check {
+  width: 16px;
+  height: 16px;
+  margin-inline-end: 6px;
+  flex-shrink: 0;
+}
+
 /* No such combination: still listed, struck through and not selectable. */
 .catalog-pdp-axis-value.is-disabled {
   border-color: var(--catalog-border);

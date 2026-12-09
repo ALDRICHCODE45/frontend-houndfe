@@ -54,6 +54,11 @@ export function useBarcodeQueue(filters: { search: Ref<string>; categoryId: Ref<
 
   const rows = ref<BarcodeQueueItem[]>([])
   const remaining = ref(0)
+  /**
+   * Lines without a code across every filter (UX audit 1.2): the unfiltered page's total, kept while a
+   * filter is active so the count never reads «0» just because nothing matches. Null until seen.
+   */
+  const overallRemaining = ref<number | null>(null)
   const highlightKey = ref<string | null>(null)
   /** Lines whose PATCH is queued or in flight. Kept across page changes (review R3-002). */
   const pending = ref(new Set<string>())
@@ -97,6 +102,7 @@ export function useBarcodeQueue(filters: { search: Ref<string>; categoryId: Ref<
       rows.value = fresh
       // A stale page still counts the lines it lists that already have a code.
       remaining.value = Math.max(0, page.total - (page.items.length - fresh.length))
+      if (!queryFilters.value.search && !queryFilters.value.categoryId) overallRemaining.value = remaining.value
       const keep =
         highlightKey.value &&
         !pending.value.has(highlightKey.value) &&
@@ -133,12 +139,19 @@ export function useBarcodeQueue(filters: { search: Ref<string>; categoryId: Ref<
     return null
   }
 
+  /** The feedback belongs to the last scan: choosing another line or skipping clears it (UX audit 1.5). */
+  function clearFeedback() {
+    errorMessage.value = null
+    lastMessage.value = null
+  }
+
   function highlight(line: BarcodeQueueItem) {
+    if (highlightKey.value !== barcodeLineKey(line)) clearFeedback()
     highlightKey.value = barcodeLineKey(line)
   }
 
   function skip() {
-    errorMessage.value = null
+    clearFeedback()
     highlightKey.value = nextKey(highlightKey.value)
   }
 
@@ -160,18 +173,21 @@ export function useBarcodeQueue(filters: { search: Ref<string>; categoryId: Ref<
       // The code is on the server whatever the filter now is: never offer this line again.
       assignedKeys.add(key)
       clearPending(key)
+      if (overallRemaining.value !== null) overallRemaining.value = Math.max(0, overallRemaining.value - 1)
       // After a filter change, count it only if the current list also shows this line (R4-001).
       const index = removeRow(key)
       if (runSession !== session && index < 0) return
       remaining.value = Math.max(0, remaining.value - 1)
       assignedCount.value += 1
       history.value.push({ line, index: Math.max(index, 0), code })
+      // An error from an earlier scan of the same burst stays visible over this success.
       lastMessage.value = `Código «${code}» guardado en «${name}».`
       if (highlightKey.value === key) highlightKey.value = nextKey(key)
       refillIfDrained()
     } catch (error) {
       clearPending(key)
       // The error always shows; the line is re-highlighted only if the current list has it.
+      lastMessage.value = null
       errorMessage.value = `${name}: ${barcodeAssignErrorMessage(error)}`
       if (rows.value.some((r) => barcodeLineKey(r) === key)) highlightKey.value = key
     }
@@ -217,6 +233,7 @@ export function useBarcodeQueue(filters: { search: Ref<string>; categoryId: Ref<
       try {
         await productBarcodeApi.assign({ productId: entry.line.productId, variantId: entry.line.variantId }, null)
         assignedKeys.delete(key)
+        if (overallRemaining.value !== null) overallRemaining.value += 1
         if (runSession !== session) return
         const at = history.value.indexOf(entry)
         if (at >= 0) history.value.splice(at, 1)
@@ -238,6 +255,7 @@ export function useBarcodeQueue(filters: { search: Ref<string>; categoryId: Ref<
   return {
     rows,
     remaining,
+    overallRemaining,
     assignedCount,
     highlightKey,
     highlighted,

@@ -8,7 +8,7 @@
  * saving, «Deshacer» removes the last code. Route guarded by read:Product AND
  * (update:ProductBarcode OR update:Product). Rows are buttons with aria-pressed: no checkboxes.
  */
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { refDebounced } from '@vueuse/core'
 import { useQuery } from '@tanstack/vue-query'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
@@ -44,6 +44,7 @@ const queue = useBarcodeQueue({ search: debouncedSearch, categoryId })
 const {
   rows,
   remaining,
+  overallRemaining,
   assignedCount,
   highlightKey,
   pending,
@@ -58,13 +59,55 @@ const {
 
 const filtersActive = computed(() => debouncedSearch.value.trim() !== '' || categoryId.value !== null)
 
+/**
+ * UX audit 1.2 and 1.8: «132 productos sin código» without filters; with a filter the count is what
+ * matches, never a «Faltan 0» that reads as done, plus the overall total when it is known.
+ */
 const progressLabel = computed(() => {
-  const left = `Faltan ${remaining.value} sin código`
-  if (assignedCount.value === 0) return left
-  return `${left} · ${assignedCount.value} ${assignedCount.value === 1 ? 'asignado' : 'asignados'} en esta sesión`
+  const n = remaining.value
+  const parts: string[] = []
+  if (filtersActive.value) {
+    parts.push(`${n} ${n === 1 ? 'coincide' : 'coinciden'} con los filtros`)
+    if (overallRemaining.value !== null) parts.push(`faltan ${overallRemaining.value} en total`)
+  } else {
+    parts.push(`${n} ${n === 1 ? 'producto' : 'productos'} sin código`)
+  }
+  if (assignedCount.value > 0) {
+    parts.push(`${assignedCount.value} ${assignedCount.value === 1 ? 'asignado' : 'asignados'} en esta sesión`)
+  }
+  return parts.join(' · ')
 })
 
+/** UX audit 1.3: the queue loads 50 lines at a time; say so instead of cutting the list silently. */
+const truncationLabel = computed(() =>
+  rows.value.length > 0 && rows.value.length < remaining.value
+    ? `Mostrando ${rows.value.length} de ${remaining.value}. Al terminar estos se cargan los siguientes.`
+    : null,
+)
+
 const scanCode = ref('')
+const captureDisabled = computed(() => isLoading.value || rows.value.length === 0 || undoing.value)
+
+/** UX audit 1.4: a disabled capture always says why. */
+const disabledReason = computed(() => {
+  if (isLoading.value || isError.value || undoing.value || rows.value.length > 0) return null
+  if (filtersActive.value) return 'No hay producto resaltado: limpia la búsqueda o elige otra categoría.'
+  return null
+})
+
+/** UX audit 1.5: one fixed feedback place under the field, with a tone. */
+const feedback = computed<{ tone: 'danger' | 'success' | 'muted'; text: string } | null>(() => {
+  if (errorMessage.value) return { tone: 'danger', text: errorMessage.value }
+  if (lastMessage.value) return { tone: 'success', text: lastMessage.value }
+  if (disabledReason.value) return { tone: 'muted', text: disabledReason.value }
+  return null
+})
+
+const FEEDBACK_ICON = {
+  danger: 'i-lucide-circle-alert',
+  success: 'i-lucide-circle-check',
+  muted: 'i-lucide-info',
+} as const
 
 function focusCapture() {
   nextTick(() => {
@@ -73,7 +116,20 @@ function focusCapture() {
   })
 }
 
-onMounted(focusCapture)
+/**
+ * UX audit 1.1: focus() on a disabled input does nothing, so the capture takes the focus when it
+ * becomes usable (the queue arrived), unless the user is already typing somewhere else.
+ */
+watch(
+  captureDisabled,
+  (disabled) => {
+    if (disabled) return
+    const active = document.activeElement
+    if (active && active !== document.body && active.id !== 'barcode-capture') return
+    focusCapture()
+  },
+  { immediate: true, flush: 'post' },
+)
 
 function handleScanEnter(event: KeyboardEvent) {
   if (event.isComposing) return
@@ -134,9 +190,14 @@ function clearFilters() {
       </p>
     </header>
 
-    <UCard class="hf-table-surface w-full min-w-0 max-w-full shadow-sm" :ui="{ body: 'p-0 sm:p-0' }">
-      <div class="flex w-full min-w-0 flex-col gap-4 px-3 py-3 sm:px-4 sm:py-4">
-        <!-- Capture: the scanner types into this field and presses Enter. -->
+    <section
+      class="barcode-queue-surface w-full min-w-0 max-w-full rounded-(--hf-radius-card) border border-(--hf-border) bg-(--hf-surface) shadow-sm"
+      aria-label="Carga de códigos"
+    >
+      <!-- Scanner field (system «Campo de captura por escáner»): sticky, feedback in a fixed place under it. -->
+      <div
+        class="sticky top-0 z-10 flex flex-col gap-1 rounded-t-(--hf-radius-card) border-b border-(--hf-border) bg-(--hf-surface) px-3 pt-3 pb-1 sm:px-4 sm:pt-4"
+      >
         <div class="flex flex-col gap-3 md:flex-row md:items-end">
           <div class="flex min-w-0 flex-1 flex-col gap-1">
             <label for="barcode-capture" class="text-sm font-medium text-highlighted">Código escaneado</label>
@@ -145,21 +206,26 @@ function clearFilters() {
               v-model="scanCode"
               icon="i-lucide-scan-barcode"
               size="lg"
-              placeholder="Escanea aquí el código del producto resaltado"
+              placeholder="Escanea el código"
               aria-label="Código escaneado"
+              aria-describedby="barcode-capture-feedback"
               autocomplete="off"
               class="w-full"
-              :disabled="isLoading || rows.length === 0 || undoing"
+              :color="feedback?.tone === 'danger' ? 'error' : undefined"
+              :highlight="feedback?.tone === 'danger'"
+              :aria-invalid="feedback?.tone === 'danger' ? 'true' : undefined"
+              :disabled="captureDisabled"
               @keydown.enter="handleScanEnter"
             />
           </div>
-          <div class="flex gap-2">
+          <div class="grid grid-cols-2 gap-2 md:flex">
             <UButton
               type="button"
               color="neutral"
               variant="outline"
               icon="i-lucide-skip-forward"
               size="lg"
+              class="min-h-(--hf-control-height) justify-center"
               :disabled="rows.length < 2"
               @click="handleSkip"
             >Saltar</UButton>
@@ -169,6 +235,7 @@ function clearFilters() {
               variant="outline"
               icon="i-lucide-undo-2"
               size="lg"
+              class="min-h-(--hf-control-height) justify-center"
               :disabled="!canUndo"
               :loading="undoing"
               @click="handleUndo"
@@ -176,11 +243,28 @@ function clearFilters() {
           </div>
         </div>
 
-        <p class="text-sm font-medium text-highlighted tabular-nums" role="status" aria-live="polite">
+        <div
+          id="barcode-capture-feedback"
+          data-testid="barcode-capture-feedback"
+          class="barcode-feedback flex min-h-10 items-start gap-1.5 py-2 text-sm"
+          :data-tone="feedback?.tone ?? 'none'"
+        >
+          <template v-if="feedback">
+            <UIcon :name="FEEDBACK_ICON[feedback.tone]" class="barcode-feedback__icon mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <p :role="feedback.tone === 'danger' ? 'alert' : 'status'">{{ feedback.text }}</p>
+          </template>
+        </div>
+      </div>
+
+      <div class="flex w-full min-w-0 flex-col gap-3 px-3 py-3 sm:px-4 sm:py-4">
+        <p
+          class="text-sm font-medium text-highlighted tabular-nums"
+          role="status"
+          aria-live="polite"
+          data-testid="barcode-queue-progress"
+        >
           {{ progressLabel }}
         </p>
-        <p v-if="errorMessage" class="text-sm text-error" role="alert">{{ errorMessage }}</p>
-        <p v-else-if="lastMessage" class="text-sm text-muted" role="status">{{ lastMessage }}</p>
 
         <!-- Filters -->
         <div class="flex flex-col gap-2 md:flex-row">
@@ -199,6 +283,8 @@ function clearFilters() {
             :ui="{ content: 'hf-theme hf-ui hf-shell-products-portal' }"
           />
         </div>
+
+        <p v-if="truncationLabel" class="text-[0.8125rem] text-muted tabular-nums">{{ truncationLabel }}</p>
 
         <!-- List -->
         <p v-if="isLoading" class="py-6 text-center text-sm text-muted" role="status">Cargando productos…</p>
@@ -223,17 +309,18 @@ function clearFilters() {
           title="Todos los productos tienen código de barras"
           description="Cuando haya productos o variantes sin código aparecerán aquí."
         />
-        <ul v-else class="flex flex-col gap-2" aria-label="Productos sin código">
+        <!-- One list with hairlines (no card per row); the target row is tinted, its label on its own line on phones. -->
+        <ul
+          v-else
+          class="-mx-3 flex flex-col divide-y divide-(--hf-border) border-y border-(--hf-border) sm:mx-0 sm:rounded-(--hf-radius-card) sm:border"
+          aria-label="Productos sin código"
+        >
           <li v-for="line in rows" :key="barcodeLineKey(line)">
             <button
               type="button"
               data-testid="barcode-queue-row"
-              class="flex min-h-14 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--hf-focus)"
-              :class="
-                isHighlighted(line)
-                  ? 'border-(--hf-active) bg-(--hf-active-soft)'
-                  : 'border-(--hf-border) hover:bg-(--hf-surface-muted)'
-              "
+              class="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--hf-focus)"
+              :class="isHighlighted(line) ? 'bg-(--hf-active-soft)' : 'hover:bg-(--hf-surface-muted)'"
               :aria-pressed="isHighlighted(line) ? 'true' : 'false'"
               :aria-busy="isPending(line) ? 'true' : undefined"
               @click="selectRow(line)"
@@ -249,19 +336,37 @@ function clearFilters() {
                 <UIcon name="i-lucide-package" class="size-5 text-muted" />
               </span>
               <span class="flex min-w-0 flex-1 flex-col">
-                <span class="truncate text-sm font-medium" :class="isHighlighted(line) ? 'text-(--hf-active)' : 'text-highlighted'">
+                <span class="text-sm font-semibold break-words" :class="isHighlighted(line) ? 'text-(--hf-active)' : 'text-highlighted'">
                   {{ line.name }}<template v-if="line.variantName"> · {{ line.variantName }}</template>
                 </span>
-                <span class="truncate text-xs text-muted">
+                <span class="text-xs text-muted">
                   {{ line.sku ? `SKU ${line.sku}` : 'Sin SKU' }}<template v-if="line.categoryName"> · {{ line.categoryName }}</template>
                 </span>
+                <span v-if="isPending(line)" class="text-xs text-muted sm:hidden">Guardando…</span>
+                <span v-else-if="isHighlighted(line)" class="text-xs font-semibold text-(--hf-active) sm:hidden">Siguiente escaneo</span>
               </span>
-              <span v-if="isPending(line)" class="text-xs text-muted">Guardando…</span>
-              <span v-else-if="isHighlighted(line)" class="text-xs font-semibold text-(--hf-active)">Siguiente escaneo</span>
+              <span v-if="isPending(line)" class="hidden shrink-0 text-xs text-muted sm:inline" aria-hidden="true">Guardando…</span>
+              <span v-else-if="isHighlighted(line)" class="hidden shrink-0 text-xs font-semibold text-(--hf-active) sm:inline" aria-hidden="true">Siguiente escaneo</span>
             </button>
           </li>
         </ul>
       </div>
-    </UCard>
+    </section>
   </div>
 </template>
+
+<style scoped>
+.barcode-feedback[data-tone='danger'] {
+  color: var(--hf-danger);
+  font-weight: 500;
+}
+
+.barcode-feedback[data-tone='success'] {
+  color: var(--hf-success);
+  font-weight: 500;
+}
+
+.barcode-feedback[data-tone='muted'] {
+  color: var(--hf-muted);
+}
+</style>

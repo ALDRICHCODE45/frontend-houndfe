@@ -99,7 +99,9 @@ describe('SaleItemRow — a line without price (S3, S6)', () => {
 
     expect(wrapper.find('[data-testid="sale-item-unpriced"]').exists()).toBe(false)
     const approved = wrapper.get('[data-testid="sale-item-zero-approval"]')
-    expect(approved.text()).toContain('Sin precio · Aprobó: Gerente Uno')
+    // UX audit 3.2: the PIN is checked at the charge, so the held state reads as pending (warning).
+    expect(approved.text()).toContain('Autorización pendiente de cobro · Autorizó: Gerente Uno')
+    expect(approved.attributes('data-tone')).toBe('warning')
     await approved.get('[data-testid="sale-item-withdraw-approval"]').trigger('click')
     expect(ctx.withdrawApproval).toHaveBeenCalledWith('sale-1', 'item-1')
   })
@@ -110,7 +112,8 @@ describe('SaleItemRow — a line without price (S3, S6)', () => {
       context(),
     )
     const approved = wrapper.get('[data-testid="sale-item-zero-approval"]')
-    expect(approved.text()).toContain('Sin precio · Aprobó: Gerente Uno')
+    expect(approved.text()).toContain('Sin precio · Autorizó: Gerente Uno')
+    expect(approved.attributes('data-tone')).toBe('neutral')
     expect(approved.find('[data-testid="sale-item-withdraw-approval"]').exists()).toBe(false)
   })
 
@@ -147,12 +150,12 @@ describe('SaleItemRow — «Regalar» (S4)', () => {
     expect(mountRow(priced, null).find('[data-testid="sale-item-gift"]').exists()).toBe(false)
   })
 
-  it('a gift shows «Regalo · Aprobó: …», «Quitar regalo», no discount action and a locked quantity', async () => {
+  it('a gift shows «Regalo · Autorizó: …», «Quitar regalo», no discount action and a locked quantity', async () => {
     const ctx = context()
     const wrapper = mountRow(gifted, ctx)
 
     const note = wrapper.get('[data-testid="sale-item-zero-approval"]')
-    expect(note.text()).toContain('Regalo · Aprobó: Gerente Uno')
+    expect(note.text()).toContain('Regalo −$389.00 · Autorizó: Gerente Uno')
     expect(wrapper.find('[data-testid="sale-item-unpriced"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="sale-item-gift"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="sale-item-discount"]').exists()).toBe(false)
@@ -162,3 +165,45 @@ describe('SaleItemRow — «Regalar» (S4)', () => {
     expect(ctx.removeGift).toHaveBeenCalledWith('sale-1', 'item-1')
   })
 })
+
+describe('SaleItemRow — UX audit 2026-12-09 (3.3, 3.4, 3.5)', () => {
+  // The draft line carries `appliedPromotion` (handoff 43), read leniently by readLineDiscount.
+  const gifted = {
+    ...line({
+      unitPriceCents: 0,
+      prePriceCentsBeforeDiscount: 38900,
+      discountType: 'percentage',
+      discountValue: 100,
+      discountAmountCents: 38900,
+      discountTitle: 'Regalo',
+      subtotalCents: 0,
+      zeroPriceApproval: { kind: 'gift', approverUserId: 'm', approverName: 'Gerente Uno', reason: null },
+    }),
+    appliedPromotion: { promotionId: null, title: 'Regalo', discountCents: 38900 },
+  } as SaleItem
+
+  it('3.3 — the cart never says «Aprobó»', () => {
+    const wrapper = mountRow(gifted, context())
+    expect(wrapper.text()).not.toContain('Aprobó')
+  })
+
+  it('3.4 — a gift says it once, with the amount, and offers no «Cambiar precio»', () => {
+    const wrapper = mountRow(gifted, context())
+    const note = wrapper.get('[data-testid="sale-item-zero-approval"]')
+    expect(note.text()).toContain('Regalo −$389.00 · Autorizó: Gerente Uno')
+    expect(wrapper.find('[data-testid="sale-item-discount-badge"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="sale-item-change-price"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Manual')
+  })
+
+  it('3.5 — the line actions sit in one row-actions group', () => {
+    const unpriced = mountRow(line(), context())
+    const group = unpriced.get('[data-testid="sale-item-unpriced"] .hf-line-actions')
+    expect(group.find('[data-testid="sale-item-request-approval"]').exists()).toBe(true)
+    expect(group.find('[data-testid="sale-item-unpriced-change-price"]').exists()).toBe(true)
+
+    const held = mountRow(line(), context({}, { 'item-1': 'Gerente Uno' }))
+    expect(held.find('[data-testid="sale-item-zero-approval"] .hf-line-actions [data-testid="sale-item-withdraw-approval"]').exists()).toBe(true)
+  })
+})
+

@@ -10,7 +10,7 @@ describe('SalesTabsStrip', () => {
       userId: 'user-1',
       status: 'DRAFT',
       items: [],
-      createdAt: '2026-04-21T10:00:00Z',
+      createdAt: '2026-04-21T08:00:00Z',
       updatedAt: '2026-04-21T10:00:00Z',
     },
     {
@@ -151,5 +151,33 @@ describe('SalesTabsStrip', () => {
     // The sheet's overlay would otherwise sit over the confirmation dialog.
     expect(wrapper.find('[data-testid="sheet"]').exists()).toBe(false)
     expect(wrapper.emitted('close')).toEqual([['sale-2']])
+  })
+
+  it('UX audit 2.4 — tabs keep creation order whatever order the list arrives in', () => {
+    const wrapper = mount(SalesTabsStrip, {
+      props: { drafts: [mockDrafts[1]!, mockDrafts[0]!], activeTabId: 'sale-2' },
+      global: { stubs: { UIcon: true, UButton: true } },
+    })
+    const ids = wrapper.findAll('[data-testid^="tab-sale"]').map((t) => t.attributes('data-testid'))
+    expect(ids).toEqual(['tab-sale-1', 'tab-sale-2'])
+  })
+
+  it('UX audit 2.4 — the active tab is scrolled into view when it changes', async () => {
+    const calls: string[] = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element) {
+      calls.push((this as HTMLElement).dataset.testid ?? '')
+    }
+    try {
+      const wrapper = mount(SalesTabsStrip, {
+        props: { drafts: mockDrafts, activeTabId: 'sale-1' },
+        global: { stubs: { UIcon: true, UButton: true } },
+      })
+      await wrapper.setProps({ activeTabId: 'sale-2' })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(calls).toContain('tab-sale-2')
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
   })
 })

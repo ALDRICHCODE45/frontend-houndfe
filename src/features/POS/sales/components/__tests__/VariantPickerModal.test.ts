@@ -101,6 +101,27 @@ describe('VariantPickerModal.vue', () => {
     wrapper.unmount()
   })
 
+  // UX audit 3.7: a sold-out variant is blocked with «Agotado» (danger), never added to fail later.
+  it('blocks a sold-out variant and says «Agotado»', async () => {
+    const out = { ...mockVariants[0]!, stock: { quantity: 0, minQuantity: 2 } }
+    const wrapper = mount(VariantPickerModal, {
+      props: { open: true, productId: 'prod-1', productName: 'Arnés', variants: [out] },
+      attachTo: document.body,
+    })
+    await wrapper.vm.$nextTick()
+
+    const row = document.body.querySelector('[data-testid="variant-row-var-1"]') as HTMLButtonElement
+    expect(row.disabled).toBe(true)
+    expect(row.textContent).toContain('Agotado')
+    expect(row.textContent).not.toContain('0 unidades')
+    row.click()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.emitted('add-variant')).toBeUndefined()
+    expect(document.body.textContent).toContain('Agregar Arnés')
+
+    wrapper.unmount()
+  })
+
   it('emits add-variant with productId and variantId on click', async () => {
     const wrapper = mount(VariantPickerModal, {
       props: {

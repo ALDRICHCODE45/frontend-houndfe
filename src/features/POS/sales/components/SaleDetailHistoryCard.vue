@@ -4,6 +4,7 @@ import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
 import SaleDetailTimeline from './SaleDetailTimeline.vue'
 import SaleCommentInput from './SaleCommentInput.vue'
 import type { SaleTimelineEvent } from '../interfaces/sale.types'
+import type { SaleApprovalEvent } from '../utils/zeroPrice.utils'
 
 // sale-detail-redesign WU-B: thin section wrapper that composes the existing
 // Timeline + CommentInput children (T6c: the shared HfSectionCard; the composer
@@ -29,6 +30,8 @@ const props = defineProps<{
   canReadComments?: boolean
   /** create:SaleComment (and read): shows the composer. Fails closed. */
   canCreateComments?: boolean
+  /** UX audit 4.3: the line authorizations (gift, sold without price) shown in the history. */
+  approvals?: SaleApprovalEvent[]
 }>()
 
 const visibleTimeline = computed(() =>
@@ -46,6 +49,7 @@ const showComposer = computed(() => props.canReadComments === true && props.canC
       :is-pending="commentsPending"
       :on-update-comment="onUpdateComment"
       :on-delete-comment="onDeleteComment"
+      :approvals="approvals"
     />
 
     <!-- SaleCommentInput brings its own 12px top margin: 4 + 12 = 16px under the hairline. -->

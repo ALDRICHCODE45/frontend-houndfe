@@ -410,9 +410,10 @@ describe('SaleTotalsFooter — no sale at $0.00 (D9)', () => {
     const wrapper = mountFooter(makeSale({ items: [...base.items, zeroLine()], ...TOTALS }))
 
     expect(chargeButton(wrapper).attributes('disabled')).toBeUndefined()
-    expect(wrapper.get('[data-testid="zero-price-block"]').text()).toBe(
-      'Arnés Acolchado para Paseo · Chico no tiene precio. En su línea puedes pedir autorización para venderlo en $0.00 o cambiar su precio.',
-    )
+    // UX audit 3.9: a short checklist item with «Resolver», not a three-line paragraph.
+    const block = wrapper.get('[data-testid="zero-price-block"]')
+    expect(block.text()).toContain('1 producto sin precio')
+    expect(block.find('[data-testid="zero-price-resolve"]').text()).toBe('Resolver')
   })
 
   it('does not block a manual price or a promotion reward line at $0.00', () => {

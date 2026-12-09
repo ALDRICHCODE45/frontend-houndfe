@@ -15,7 +15,8 @@ const props = defineProps<{
 // Discount is a positive number coming from the backend (e.g. 14000 ==
 // $140.00). We render it with a leading minus so it reads as a deduction,
 // matching the POS draft footer convention ("Descuentos -$140.00").
-const discountLabel = computed(() => `-${formatCentsMXN(props.discountCents)}`)
+// UX audit 4.4: the typographic minus (U+2212), as in the POS.
+const discountLabel = computed(() => `\u2212${formatCentsMXN(props.discountCents)}`)
 
 // An outstanding balance is pending, not wrong: warning ink. A settled one
 // reads as success.

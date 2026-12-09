@@ -57,7 +57,7 @@ function onSubmit(event: FormSubmitEvent<{ name: string }>) {
 </script>
 
 <template>
-  <UModal v-model:open="open" :title="title" :content="{ class: 'hf-theme hf-ui sm:max-w-lg' }">
+  <UModal class="hf-dialog" v-model:open="open" :title="title" :content="{ class: 'hf-theme hf-ui sm:max-w-lg' }">
     <template #body>
       <UForm :id="formId" :schema="schema" :state="state" class="space-y-3" @submit="onSubmit">
         <UFormField :label="label" name="name">

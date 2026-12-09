@@ -10,7 +10,8 @@ import { useSaleComments } from '../composables/useSaleComments'
 import { useUpdatePaymentReference } from '../composables/useUpdatePaymentReference'
 import { saleApi, SalePdfError, type SalePdfFormat } from '../api/sale.api'
 import { formatCentsMXN } from '../utils/currency.utils'
-import { formatSaleDate } from '../utils/saleDate.utils'
+import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
+import { saleApprovalEvents } from '../utils/zeroPrice.utils'
 import { getDeliveryStatusBadge, getPaymentStatusBadge, saleBadgeTone } from '../utils/saleStatus.utils'
 import { SALE_PAYMENT_STATUS, SALE_STATUS } from '../constants/sale.constants'
 import SaleDetailItemsList from '../components/SaleDetailItemsList.vue'
@@ -67,6 +68,8 @@ const authStore = useAuthStore()
 const saleId = computed(() => String(route.params.id ?? ''))
 const canReadSales = computed(() => authStore.userCan('read', 'Sale'))
 const { sale, isLoading, isError, isNotFound, refetch } = useSaleDetail(saleId)
+// UX audit 4.3: the line authorizations (gift, sold without price) also go to the history.
+const approvalEvents = computed(() => (sale.value ? saleApprovalEvents(sale.value.items, sale.value.confirmedAt) : []))
 // Below md the one primary action moves to the sticky bottom bar.
 const mobile = useBreakpoints(breakpointsTailwind).smaller('md')
 const { addComment, updateComment, deleteComment, isPending: commentsPending, lastError } = useSaleComments(saleId)
@@ -483,7 +486,7 @@ watch(
                   />
                 </div>
                 <p class="sale-detail-meta" data-testid="header-date">
-                  {{ formatSaleDate(sale.confirmedAt) }}
+                  {{ formatShortDateTime(sale.confirmedAt) }}
                 </p>
               </div>
             </div>
@@ -602,7 +605,7 @@ watch(
       v-else-if="!sale"
       data-testid="sale-detail-skeleton"
       aria-busy="true"
-      class="mx-auto w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6 sm:pt-16"
+      class="mx-auto w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6"
     >
       <div class="grid gap-6 lg:grid-cols-[1fr_360px]">
         <div class="contents lg:block lg:space-y-6">
@@ -635,7 +638,7 @@ watch(
     </div>
 
     <!-- Flat two-column body — replaces the previous UTabs workbench. -->
-    <div v-else class="mx-auto w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6 sm:pt-16">
+    <div v-else class="mx-auto w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6">
       <div
         class="grid gap-6 lg:grid-cols-[1fr_360px]"
         data-testid="sale-detail-layout-body"
@@ -711,6 +714,7 @@ watch(
           <div :class="sectionOrder.history" class="lg:order-none" data-testid="sale-detail-section-history">
             <SaleDetailHistoryCard
               :timeline="sale.timeline"
+              :approvals="approvalEvents"
               :current-user-id="authStore.user?.id ?? null"
               :comments-pending="commentsPending"
               :on-update-comment="updateComment"
@@ -800,7 +804,7 @@ watch(
         @update:open="cancelModalOpen = $event"
         @confirm="handleConfirmCancellation"
       />
-      <ConfirmModal
+      <ConfirmModal class="hf-dialog"
         :open="expireModalOpen"
         title="¿Vencer el apartado ahora?"
         :description="expireDescription"

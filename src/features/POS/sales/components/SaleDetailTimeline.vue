@@ -6,6 +6,8 @@ import { formatCentsMXN } from '../utils/currency.utils'
 import { paymentMethodDisplayLabel, paymentMethodSubtitleText } from '../utils/paymentMethodMeta'
 import { formatPaymentMethod } from '../utils/salePaymentMethod.utils'
 import { formatSaleDate } from '../utils/saleDate.utils'
+import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
+import type { SaleApprovalEvent } from '../utils/zeroPrice.utils'
 
 declare const useToast: () => {
   add: (options: {
@@ -21,6 +23,8 @@ const props = defineProps<{
   isPending?: boolean
   onUpdateComment?: (commentId: string, payload: { body: string }) => Promise<unknown>
   onDeleteComment?: (commentId: string) => Promise<unknown>
+  /** UX audit 4.3: who authorized a gift or a line without price, merged by time. */
+  approvals?: SaleApprovalEvent[]
 }>()
 
 const toast = useToast()
@@ -41,7 +45,27 @@ const EVENT_COLORS: Readonly<Record<SaleTimelineEventType, { text: string; bg: s
   [SALE_TIMELINE_EVENT_TYPE.COMMENT]: { text: 'text-(--hf-muted)', bg: 'bg-(--hf-surface-muted)' },
 }
 
-const orderedTimeline = computed(() => [...props.timeline].sort((a, b) => b.at.localeCompare(a.at)))
+type TimelineRow =
+  | { kind: 'event'; key: string; at: string; event: SaleTimelineEvent }
+  | { kind: 'approval'; key: string; at: string; approval: SaleApprovalEvent }
+
+// Newest first; an approval shares the registration time and is listed right after it (stable sort).
+const orderedTimeline = computed<TimelineRow[]>(() =>
+  [
+    ...props.timeline.map((event): TimelineRow => ({
+      kind: 'event',
+      key: event.type === SALE_TIMELINE_EVENT_TYPE.COMMENT ? event.commentId : `${event.type}-${event.at}`,
+      at: event.at,
+      event,
+    })),
+    ...(props.approvals ?? []).map((approval): TimelineRow => ({ kind: 'approval', key: approval.id, at: approval.at, approval })),
+  ].sort((a, b) => b.at.localeCompare(a.at)),
+)
+
+/** UX audit 4.3: one short format in the history («3 nov, 20:43»); the full date stays in the tooltip. */
+function shortDate(iso: string): string {
+  return formatShortDateTime(iso)
+}
 
 function eventLabel(event: SaleTimelineEvent): string {
   if (event.type === SALE_TIMELINE_EVENT_TYPE.SALE_REGISTERED) return 'Venta registrada'
@@ -129,9 +153,9 @@ async function deleteCommentForEvent(event: SaleTimelineEvent) {
 <template>
   <div class="space-y-4">
     <div
-      v-for="(event, index) in orderedTimeline"
-      :key="event.type === SALE_TIMELINE_EVENT_TYPE.COMMENT ? event.commentId : `${event.type}-${event.at}`"
-      data-testid="timeline-event"
+      v-for="(row, index) in orderedTimeline"
+      :key="row.key"
+      :data-testid="row.kind === 'approval' ? 'timeline-approval' : 'timeline-event'"
       class="flex items-start gap-3 relative"
     >
       <!-- Vertical connector line (except for last event) -->
@@ -140,58 +164,76 @@ async function deleteCommentForEvent(event: SaleTimelineEvent) {
         class="absolute left-5 top-10 bottom-0 w-px bg-(--hf-border)"
       />
 
+      <!-- An authorization (system «Línea de atribución»): shield, never the success tone. -->
+      <template v-if="row.kind === 'approval'">
+        <div class="flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center relative text-(--hf-muted) bg-(--hf-surface-muted)">
+          <UIcon name="i-lucide-shield-check" class="size-5" />
+        </div>
+        <div class="flex-1 min-w-0">
+          <p class="font-medium text-(--hf-heading)">{{ row.approval.label }}</p>
+          <div class="flex flex-wrap items-center justify-between gap-x-3">
+            <p class="text-sm text-(--hf-muted)">{{ row.approval.actor }}</p>
+            <UTooltip :text="formatSaleDate(row.at)" :ui="{ content: 'hf-theme hf-ui sales-detail-portal' }">
+              <p class="text-sm text-(--hf-muted) tabular-nums" data-testid="timeline-date">{{ shortDate(row.at) }}</p>
+            </UTooltip>
+          </div>
+          <p v-if="row.approval.reason" class="mt-1 text-sm text-(--hf-ink) break-words">{{ row.approval.reason }}</p>
+        </div>
+      </template>
+
+      <template v-else>
       <!-- Icon container -->
       <div
         class="flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center relative"
-        :data-testid="`timeline-event-icon-${event.type}`"
-        :class="eventIconColor(event)"
+        :data-testid="`timeline-event-icon-${row.event.type}`"
+        :class="eventIconColor(row.event)"
       >
-        <UIcon :name="eventIcon(event)" class="size-5" data-testid="timeline-icon" />
+        <UIcon :name="eventIcon(row.event)" class="size-5" data-testid="timeline-icon" />
       </div>
-
       <div class="flex-1 min-w-0">
-        <p class="font-medium text-(--hf-heading)">{{ eventLabel(event) }}</p>
+        <p class="font-medium text-(--hf-heading)">{{ eventLabel(row.event) }}</p>
         <p
-          v-if="paymentSubtitle(event)"
+          v-if="paymentSubtitle(row.event)"
           class="text-sm text-(--hf-muted)"
           data-testid="timeline-payment-subtitle"
         >
-          {{ paymentSubtitle(event) }}
+          {{ paymentSubtitle(row.event) }}
         </p>
         <div class="flex flex-wrap items-center justify-between gap-x-3">
-          <p v-if="actorLabel(event)" class="text-sm text-(--hf-muted)" data-testid="timeline-actor">
-            {{ actorLabel(event) }}
+          <p v-if="actorLabel(row.event)" class="text-sm text-(--hf-muted)" data-testid="timeline-actor">
+            {{ actorLabel(row.event) }}
           </p>
           <UTooltip
-            :text="formatSaleDate(event.at)"
+            :text="formatSaleDate(row.event.at)"
             :ui="{ content: 'hf-theme hf-ui sales-detail-portal' }"
           >
-            <p class="text-sm text-(--hf-muted)">{{ formatSaleDate(event.at) }}</p>
+            <p class="text-sm text-(--hf-muted) tabular-nums" data-testid="timeline-date">{{ shortDate(row.event.at) }}</p>
           </UTooltip>
         </div>
 
-        <p v-if="event.type === SALE_TIMELINE_EVENT_TYPE.COMMENT" class="mt-2 text-sm text-(--hf-ink)" data-testid="timeline-comment-body">
-          {{ event.body }}
+        <p v-if="row.event.type === SALE_TIMELINE_EVENT_TYPE.COMMENT" class="mt-2 text-sm text-(--hf-ink)" data-testid="timeline-comment-body">
+          {{ row.event.body }}
         </p>
 
         <div
-          v-if="event.type === SALE_TIMELINE_EVENT_TYPE.COMMENT && editingCommentId === event.commentId"
+          v-if="row.event.type === SALE_TIMELINE_EVENT_TYPE.COMMENT && editingCommentId === row.event.commentId"
           class="mt-2 space-y-2"
           data-testid="comment-edit-form"
         >
           <UTextarea v-model="editingBody" data-testid="comment-edit-textarea" />
           <div class="flex gap-2">
             <UButton variant="ghost" size="xs" class="min-h-(--hf-control-height) md:min-h-8" data-testid="comment-edit-cancel" @click="cancelEdit">Cancelar</UButton>
-            <UButton size="xs" class="min-h-(--hf-control-height) md:min-h-8" :disabled="isPending || editingBody.trim().length === 0" data-testid="comment-edit-save" @click="saveEditForEvent(event)">
+            <UButton size="xs" class="min-h-(--hf-control-height) md:min-h-8" :disabled="isPending || editingBody.trim().length === 0" data-testid="comment-edit-save" @click="saveEditForEvent(row.event)">
               Guardar
             </UButton>
           </div>
         </div>
-        <div v-else-if="canManageComment(event)" class="mt-1 flex gap-2">
-          <UButton variant="link" color="neutral" size="xs" class="min-h-(--hf-control-height) md:min-h-8" data-testid="comment-edit-trigger" @click="startEdit(event)">Editar</UButton>
-          <UButton variant="link" color="neutral" size="xs" class="min-h-(--hf-control-height) md:min-h-8" data-testid="comment-delete-trigger" @click="deleteCommentForEvent(event)">Eliminar</UButton>
+        <div v-else-if="canManageComment(row.event)" class="mt-1 flex gap-2">
+          <UButton variant="link" color="neutral" size="xs" class="min-h-(--hf-control-height) md:min-h-8" data-testid="comment-edit-trigger" @click="startEdit(row.event)">Editar</UButton>
+          <UButton variant="link" color="neutral" size="xs" class="min-h-(--hf-control-height) md:min-h-8" data-testid="comment-delete-trigger" @click="deleteCommentForEvent(row.event)">Eliminar</UButton>
         </div>
       </div>
+      </template>
     </div>
   </div>
 </template>

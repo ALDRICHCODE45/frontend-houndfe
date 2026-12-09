@@ -137,7 +137,7 @@ watch(
 </script>
 
 <template>
-  <UModal :open="open" title="Detalle del producto" :content="{ class: isSalesEntry ? 'sm:max-w-xl' : 'sm:max-w-2xl' }" :ui="modalUi" @update:open="emit('update:open', $event)">
+  <UModal class="hf-dialog" :open="open" title="Detalle del producto" :content="{ class: isSalesEntry ? 'sm:max-w-xl' : 'sm:max-w-2xl' }" :ui="modalUi" @update:open="emit('update:open', $event)">
     <template #body>
       <!-- Loading state -->
       <div v-if="isLoading" class="space-y-4 py-4">

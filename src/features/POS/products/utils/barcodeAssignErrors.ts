@@ -52,7 +52,7 @@ export function barcodeAssignErrorMessage(error: unknown): string {
 
   if (code === 'BARCODE_IN_USE') {
     const owner = body?.owner ? barcodeLineName(body.owner.name, body.owner.variantName) : ''
-    return owner ? `Este código ya es de «${owner}»` : BARCODE_IN_USE_UNKNOWN_OWNER
+    return owner ? `Este código ya es de «${owner}».` : BARCODE_IN_USE_UNKNOWN_OWNER
   }
   if (code === 'BARCODE_INVALID') {
     const reason = text(body?.reason)

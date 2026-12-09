@@ -678,7 +678,7 @@ function onAction(key: string, list: PriceList) {
   </HfSectionCard>
 
   <!-- Create list modal (global) -->
-  <UModal
+  <UModal class="hf-dialog"
     v-model:open="isModalOpen"
     :title="isEditing ? `Editar lista: ${editingList?.name}` : 'Nueva lista de precios'"
     :content="{ class: 'hf-theme hf-ui sm:max-w-md' }"
@@ -802,7 +802,7 @@ function onAction(key: string, list: PriceList) {
   </UModal>
 
   <!-- D33: «Nombre para clientes» of a global list (PUBLICO included) -->
-  <UModal
+  <UModal class="hf-dialog"
     v-model:open="isCustomerNameOpen"
     :title="`Nombre para clientes: ${customerNameList?.name ?? ''}`"
     :content="{ class: 'hf-theme hf-ui sm:max-w-md' }"
@@ -850,7 +850,7 @@ function onAction(key: string, list: PriceList) {
   </UModal>
 
   <!-- Tier prices modal (from table "+" button) -->
-  <UModal
+  <UModal class="hf-dialog"
     v-model:open="isTierModalOpen"
     title="Precios por cantidad"
     :content="{ class: 'hf-theme hf-ui sm:max-w-3xl' }"
@@ -949,7 +949,7 @@ function onAction(key: string, list: PriceList) {
     </template>
   </UModal>
 
-  <ConfirmModal
+  <ConfirmModal class="hf-dialog"
     :open="confirmState.open"
     :description="confirmState.description"
     confirm-label="Eliminar"

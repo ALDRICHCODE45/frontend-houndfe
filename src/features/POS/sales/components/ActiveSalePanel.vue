@@ -510,7 +510,7 @@ function handleConfirmPriceListChange() {
     />
 
     <!-- Confirm modals -->
-    <ConfirmModal
+    <ConfirmModal class="hf-dialog"
       v-model:open="trashConfirmOpen"
       title="Quitar todos los productos"
       description="Vas a quitar todos los productos de esta venta. ¿Continuar?"
@@ -524,7 +524,7 @@ function handleConfirmPriceListChange() {
          price list when the sale has items. The backend will reprice all
          non-sticky lines on success — the seller gets one chance to back
          out. -->
-    <ConfirmModal
+    <ConfirmModal class="hf-dialog"
       v-model:open="priceListConfirmOpen"
       title="Cambiar lista de precios"
       description="Esto va a recalcular los precios de todos los ítems."

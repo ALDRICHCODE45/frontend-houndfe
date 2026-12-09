@@ -164,7 +164,7 @@ const modalUi = computed(() => (props.portalClass ? { content: props.portalClass
 </script>
 
 <template>
-  <UModal
+  <UModal class="hf-dialog"
     :open="open"
     title="Cambiar plazo del apartado"
     description="Le avisamos al cliente la nueva fecha por WhatsApp."

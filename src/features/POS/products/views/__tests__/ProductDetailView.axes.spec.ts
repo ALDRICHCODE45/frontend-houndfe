@@ -253,11 +253,14 @@ describe('new product — axes + options in POST /products', () => {
     await addVariantWith(['Chico'])
     await addAxisFromEditor('Color')
     const cell = variantsCard().querySelector<HTMLInputElement>('input[aria-label="Color de Chico"]')!
-    expect(cell.getAttribute('aria-invalid')).toBe('true')
+    // UX audit 5.5: pending and neutral until the user tries to create.
+    expect(cell.getAttribute('aria-invalid')).toBeNull()
+    expect(variantsCard().textContent).toContain('Escribe el Color de cada variante.')
 
     await createProduct()
     expect(api.create).not.toHaveBeenCalled()
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: 'Falta el valor de Color' }))
+    expect(variantsCard().querySelector('input[aria-label="Color de Chico"]')!.getAttribute('aria-invalid')).toBe('true')
 
     await typeInto(cell, 'Azul')
     await createProduct()
@@ -349,16 +352,18 @@ describe('saved product — axes endpoints', () => {
     expect(headings()).toContain('Talla')
   })
 
-  it('reorder by moving then «Guardar orden» warns that names are recomposed, then PUTs every axis id', async () => {
+  // UX audit 5.4 and 5.7: a move asks at once (no «Guardar orden» bar), with the first real variant as
+  // the example and the 44px dialog footer.
+  it('reorder by moving warns at once that names are recomposed, with a real variant, then PUTs every axis id', async () => {
     api.reorderAxes.mockResolvedValue({ ...baseProduct, axes: [{ ...axes[1], position: 0 }, { ...axes[0], position: 1 }], variants: axisVariants })
     await mountView()
     await click(byLabel('Subir Color', variantsCard()))
-    expect(api.reorderAxes).not.toHaveBeenCalled()
-    await click(byLabel('Guardar orden', variantsCard()))
 
     const asked = await answerConfirm(true)
     expect(asked.description).toContain('se vuelven a armar')
+    expect(asked.description).toContain('«Chico / Azul» pasa a «Azul / Chico»')
     expect(asked.description).toContain('conservan')
+    expect(asked.dialogClass).toBe('hf-dialog')
     expect(api.reorderAxes).toHaveBeenCalledWith('product-1', { axisIds: ['a2', 'a1'] })
   })
 

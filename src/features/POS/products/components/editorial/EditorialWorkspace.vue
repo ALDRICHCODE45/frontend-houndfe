@@ -538,7 +538,7 @@ function valuesChanged(values: EditorialDocumentEditingState['values']) {
           :saving="bulkSaving" :disabled="!editable && !bulkSaving" :error="bulkError" :unsaved="hasUnsavedChanges" @apply="applyBulk" />
         <EditorialHistoryDrawer v-model:open="historyOpen" :has-draft="Boolean(authoritative.draft)" :has-published="Boolean(authoritative.published)"
           :saved-at="savedAt" :changes="historyChanges" :warnings="warnings" />
-        <ConfirmModal v-model:open="discardDraftOpen" title="¿Descartar el borrador?" confirm-label="Descartar borrador" confirm-color="error"
+        <ConfirmModal class="hf-dialog" v-model:open="discardDraftOpen" title="¿Descartar el borrador?" confirm-label="Descartar borrador" confirm-color="error"
           description="Se pierden los cambios guardados y los que no has guardado. Lo publicado no cambia." :ui="{ content: 'hf-theme hf-ui' }" @confirm="confirmDiscardDraft" />
       </template>
     </template>

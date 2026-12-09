@@ -549,6 +549,15 @@
   background-color: var(--hf-warning);
 }
 
+/* UX audit 3.8: sold out (also every variant) is the danger tone, as in the variant picker. */
+.sales-pos-workspace .sales-pos-product-card-composition .sales-pos-product-stock-line[data-sales-pos-stock='out'] {
+  color: var(--hf-danger);
+}
+
+.sales-pos-workspace .sales-pos-product-card-composition .sales-pos-product-stock-line[data-sales-pos-stock='out'] .sales-pos-product-stock-dot {
+  background-color: var(--hf-danger);
+}
+
 .sales-pos-workspace .sales-pos-product-card-composition .sales-pos-product-add {
   display: flex;
   align-items: center;

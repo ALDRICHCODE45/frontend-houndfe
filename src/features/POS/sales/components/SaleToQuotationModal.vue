@@ -114,7 +114,7 @@ function handleOpenChange(value: boolean) {
 </script>
 
 <template>
-  <UModal
+  <UModal class="hf-dialog"
     :open="open"
     :title="title"
     :dismissible="!isPending"

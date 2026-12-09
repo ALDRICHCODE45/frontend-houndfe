@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import type { Sale } from '../interfaces/sale.types'
 import { formatCentsMXN } from '../utils/currency.utils'
+import { compareSaleCreation } from '../composables/useSaleTabLabels'
 import AppResponsiveDrawer from '@/core/shared/components/AppResponsiveDrawer.vue'
 
 // T4a (pos-sale-ux-redesign S1, audit #2 + #10): the open sales live in the top
@@ -31,6 +32,24 @@ const emit = defineEmits<{
 
 const switcherOpen = ref(false)
 
+/** UX audit 2.4: tabs in creation order, whatever order the drafts list arrives in. */
+const orderedDrafts = computed(() => [...props.drafts].sort(compareSaleCreation))
+
+/** UX audit 2.4: the active tab is always scrolled into the strip (a new sale was left past the edge). */
+const tabsList = useTemplateRef<HTMLElement>('tabsList')
+watch(
+  () => [props.activeTabId, orderedDrafts.value.length] as const,
+  async ([id]) => {
+    if (!id || props.variant !== 'tabs') return
+    await nextTick()
+    const tab = [...(tabsList.value?.children ?? [])].find(
+      (el): el is HTMLElement => el instanceof HTMLElement && el.dataset.testid === `tab-${id}`,
+    )
+    tab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  },
+  { immediate: true, flush: 'post' },
+)
+
 function labelOf(draft: Sale, index: number): string {
   return props.labels[draft.id] ?? `Venta ${index + 1}`
 }
@@ -43,12 +62,12 @@ function productsText(count: number): string {
   return count === 1 ? '1 producto' : `${count} productos`
 }
 
-const activeIndex = computed(() => props.drafts.findIndex((d) => d.id === props.activeTabId))
+const activeIndex = computed(() => orderedDrafts.value.findIndex((d) => d.id === props.activeTabId))
 const activeLabel = computed(() => {
-  const draft = props.drafts[activeIndex.value]
+  const draft = orderedDrafts.value[activeIndex.value]
   return draft ? labelOf(draft, activeIndex.value) : 'Venta'
 })
-const activeCount = computed(() => props.drafts[activeIndex.value]?.items.length ?? 0)
+const activeCount = computed(() => orderedDrafts.value[activeIndex.value]?.items.length ?? 0)
 
 function pick(saleId: string) {
   emit('switch', saleId)
@@ -72,13 +91,14 @@ function createFromSwitcher() {
     <!-- Desktop / tablet: tabs in the top bar. -->
     <!-- Tabs scroll on their own; the create button stays pinned so the "+" is never clipped. -->
     <div
+      ref="tabsList"
       class="sales-pos-tabs-list"
       role="tablist"
       aria-label="Ventas abiertas"
       data-testid="draft-tabs-scroll"
     >
       <div
-        v-for="(draft, index) in drafts"
+        v-for="(draft, index) in orderedDrafts"
         :key="draft.id"
         :data-testid="`tab-${draft.id}`"
         :data-sales-pos-state="isActive(draft.id) ? 'active' : 'idle'"
@@ -161,7 +181,7 @@ function createFromSwitcher() {
             />
           </div>
           <div
-            v-for="(draft, index) in drafts"
+            v-for="(draft, index) in orderedDrafts"
             :key="draft.id"
             class="sales-pos-switcher-row"
             :data-sales-pos-state="isActive(draft.id) ? 'active' : 'idle'"

@@ -205,7 +205,7 @@ const dismissible = computed(() => pendingDelete.value === null && previewImage.
     </template>
   </UPopover>
 
-  <ConfirmModal
+  <ConfirmModal class="hf-dialog"
     :open="pendingDelete !== null"
     title="¿Eliminar esta foto?"
     :description="`Se quita de ${label} y deja de verse en la venta y el catálogo.`"

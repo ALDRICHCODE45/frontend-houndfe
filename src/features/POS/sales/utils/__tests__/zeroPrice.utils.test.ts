@@ -74,15 +74,14 @@ describe('zeroPriceItems', () => {
 })
 
 describe('zeroPriceBlockMessage (S6: the note never promises what the screen cannot do)', () => {
-  it('names the one line and points to its actions', () => {
-    expect(zeroPriceBlockMessage([line()])).toBe(
-      'Arnés Acolchado para Paseo · Mediano no tiene precio. En su línea puedes pedir autorización para venderlo en $0.00 o cambiar su precio.',
-    )
+  // UX audit 3.9 (system «Issue checklist»): one short pending item; the line itself offers the actions.
+  it('counts one line in a short checklist item', () => {
+    expect(zeroPriceBlockMessage([line()])).toBe('1 producto sin precio')
   })
 
   it('counts several lines', () => {
     expect(zeroPriceBlockMessage([line(), line({ id: 'b', productName: 'Collar', variantName: null })])).toBe(
-      '2 productos no tienen precio, como Arnés Acolchado para Paseo · Mediano. En cada línea puedes pedir autorización para venderlo en $0.00 o cambiar su precio.',
+      '2 productos sin precio',
     )
   })
 

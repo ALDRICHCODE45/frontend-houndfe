@@ -566,7 +566,8 @@ const variantsList = computed(() => variants.value ?? [])
 const lotsList = computed(() => lots.value ?? [])
 
 // ── Variant axes (handoff 68) ──
-const savedAxes = computed(() => product.value?.axes ?? [])
+// UX audit 5.9: always in axis order (by position), so the value chips and columns follow a reorder.
+const savedAxes = computed(() => [...(product.value?.axes ?? [])].sort((a, b) => a.position - b.position))
 /** The axes the editor, the table and the variant form use: local while creating, saved otherwise. */
 const editorAxes = computed<AxisItem[]>(() =>
   isCreateMode.value ? pendingAxes.value : savedAxes.value.map((axis) => ({ key: axis.id, name: axis.name })),
@@ -724,7 +725,8 @@ const fromChoice = (value: string | string[] | null) => (typeof value === 'strin
 const fieldError = (error: unknown) => (typeof error === 'string' && error ? error : undefined)
 
 const showLotsCheckbox = computed(() => formState.useStock && !formState.hasVariants)
-const showStockByVariantMessage = computed(() => formState.hasVariants)
+// UX audit 5.9: only when stock is tracked; with inventory off there is no stock to manage.
+const showStockByVariantMessage = computed(() => formState.hasVariants && formState.useStock)
 const showInventoryCard = computed(() => formState.type === 'PRODUCT')
 const showInventoryFields = computed(() => inventoryFieldsVisible(formState.type))
 // Stock moves only by adjustment, so tracking cannot be switched off while units remain.
@@ -1965,6 +1967,7 @@ function handleSubmitMainForm(event: FormSubmitEvent<MainFormValues>) {
 
   if (isCreateMode.value) {
     const blocker = pendingAxesBlocker()
+    axisCreateAttempted.value = true
     if (blocker) {
       saveError.value = blocker
       activeTask.value = 'presentations'
@@ -2237,7 +2240,19 @@ function handleAxisReorder(keys: string[]) {
     for (const pending of pendingVariants.value) syncPendingName(pending)
     return
   }
-  void productAxes.reorderAxes(keys)
+  void productAxes.reorderAxes(keys, reorderExample(keys))
+}
+
+/** UX audit 5.7: the first saved variant with every value, its name now and in the new order. */
+function reorderExample(keys: string[]): { from: string; to: string } | null {
+  const byId = new Map(savedAxes.value.map((axis) => [axis.id, axis.name]))
+  const newNames = keys.map((key) => byId.get(key)).filter((name): name is string => name !== undefined)
+  for (const variant of variantsList.value) {
+    const current = variantValuesFor(variant, axisNames.value)
+    if (current.some((value) => !value.trim())) continue
+    return { from: composeVariantName(current), to: composeVariantName(variantValuesFor(variant, newNames)) }
+  }
+  return null
 }
 
 function handleAxisRemove(key: string) {
@@ -2261,6 +2276,9 @@ function handleVariantOptionUpdate(id: string, axisIndex: number, value: string)
 }
 
 /** What keeps the new product from being created with its axes: a missing value or a repeated combination. */
+/** UX audit 5.5: empty axis values turn red only after the first create attempt. */
+const axisCreateAttempted = ref(false)
+
 function pendingAxesBlocker(): string | null {
   if (!formState.hasVariants) return null
   if (pendingAxes.value.length === 0) {
@@ -2611,7 +2629,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                 <StatusBadge :label="productStatus.label" :tone="productStatus.tone" />
                 <span v-if="product?.updatedAt">Actualizado {{ formatShortDateTime(product.updatedAt) }}</span>
               </div>
-              <h1 class="hf-page-title line-clamp-2 break-words">
+              <h1 class="product-detail-title line-clamp-2 break-words">
                 {{ isCreateMode ? createModeTitle : showWorkspace ? formState.name || 'Producto' : 'Producto' }}
               </h1>
             </div>
@@ -3060,7 +3078,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                 <HfSwitchRow
                   v-model="formState.hasVariants"
                   label="Tiene variantes"
-                  description="Talles, colores u otras opciones"
+                  description="Tallas, colores u otras opciones"
                 />
               </div>
 
@@ -3120,7 +3138,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
               :axes="editorAxes"
               :suggestions="axisSuggestions"
               :disabled="!isCreateMode && !canUpdateProduct"
-              :save-order="!isCreateMode"
+              :confirm-order="!isCreateMode"
               :busy="productAxes.isPending.value"
               :error="axesError || productAxes.error.value"
               :add-disabled-reason="addAxisDisabledReason"
@@ -3156,6 +3174,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
 :packaging="showPackaging"
               :inherited-price-cents="previewPublicPriceCents"
               :axes="hasAxes ? axisNames : undefined"
+              :show-axis-errors="axisCreateAttempted"
               @update-option="handleVariantOptionUpdate"
               @update-quantity="handleVariantQuantityUpdate"
               @commit-price="handleVariantPriceCommit"
@@ -3321,7 +3340,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       </div>
     </div>
 
-    <UModal
+    <UModal class="hf-dialog"
       v-model:open="isTierPricesModalOpen"
       title="Precios por cantidad"
       :content="{ class: 'hf-theme hf-ui sm:max-w-3xl' }"
@@ -3401,7 +3420,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       </template>
     </UModal>
 
-    <UModal
+    <UModal class="hf-dialog"
       v-model:open="isPendingVariantDetailModalOpen"
       title="Editar variante"
       :content="{ class: 'hf-theme hf-ui sm:max-w-4xl' }"
@@ -3486,7 +3505,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       </template>
     </UModal>
 
-    <UModal
+    <UModal class="hf-dialog"
       v-model:open="isPendingVariantTierModalOpen"
       title="Precios por cantidad"
       :content="{ class: 'hf-theme hf-ui sm:max-w-3xl' }"
@@ -3602,7 +3621,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       @update:open="handleVariantDetailModalOpenChange"
     />
 
-    <ConfirmModal
+    <ConfirmModal class="hf-dialog"
       :open="confirmState.open"
       :description="confirmState.description"
       confirm-label="Eliminar"
@@ -3612,7 +3631,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       @confirm="handleConfirm"
     />
 
-    <ConfirmModal
+    <ConfirmModal class="hf-dialog"
       :open="firstVariantConfirm.open"
       title="¿Crear la primera variante?"
       description="El stock actual pasa a 0."
@@ -3655,7 +3674,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       @cancel="closeCreateBrandModal"
     />
 
-    <UModal
+    <UModal class="hf-dialog"
       v-model:open="isLotModalOpen"
       title="Agregar lote"
       :content="{ class: 'hf-theme hf-ui sm:max-w-2xl' }"
@@ -3743,7 +3762,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       </template>
     </UModal>
 
-    <UModal
+    <UModal class="hf-dialog"
       v-model:open="isVariantModalOpen"
       :title="variantModalTitle"
       :content="{ class: 'hf-theme hf-ui sm:max-w-2xl' }"
@@ -3767,10 +3786,13 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             >
               <UInput v-model="variantState.axisValues[axisIndex]" :maxlength="100" class="w-full" />
             </UFormField>
+            <!-- UX audit 5.9: the name in plain words, or how it will be made while nothing is typed. -->
             <p class="text-sm text-muted md:col-span-2" data-testid="variant-composed-name">
-              Nombre de la variante:
-              <span class="font-semibold text-highlighted">{{ composeVariantName(variantState.axisValues.filter((value) => value.trim())) || '—' }}</span>
-              · se arma solo con los valores
+              <template v-if="composeVariantName(variantState.axisValues.filter((value) => value.trim()))">
+                Nombre de la variante:
+                <span class="font-semibold text-highlighted">{{ composeVariantName(variantState.axisValues.filter((value) => value.trim())) }}</span>
+              </template>
+              <template v-else>El nombre de la variante se arma con estos valores.</template>
             </p>
             <p
               v-if="variantFormError"
@@ -3806,11 +3828,11 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
           </template>
 
           <UFormField v-if="inventoryFieldsVisible(formState.type)" label="SKU" name="sku">
-            <UInput v-model="variantState.sku" placeholder="Opcional" />
+            <UInput v-model="variantState.sku" placeholder="Opcional" class="w-full" />
           </UFormField>
 
           <UFormField v-if="inventoryFieldsVisible(formState.type)" label="Código de barras" name="barcode">
-            <UInput v-model="variantState.barcode" placeholder="Opcional" />
+            <UInput v-model="variantState.barcode" placeholder="Opcional" class="w-full" />
           </UFormField>
 
           <UFormField v-if="inventoryFieldsVisible(formState.type)" label="Existencias" name="quantity">
@@ -3828,7 +3850,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             <UInputNumber v-model="variantState.minQuantity" :min="0" class="w-full" />
           </UFormField>
 
-          <UFormField v-if="canEnterCost" label="Costo de compra (neto)" name="purchaseCost" class="md:col-span-2">
+          <UFormField v-if="canEnterCost" label="Costo de compra (neto)" name="purchaseCost">
             <div class="relative w-full">
               <span
                 class="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-sm text-muted"
@@ -3837,11 +3859,12 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
               <UInput
                 v-model="variantState.purchaseCost"
                 inputmode="decimal"
-                placeholder="0.00 (hereda del producto si está vacío)"
+                placeholder="0.00"
                 class="w-full"
                 :ui="{ base: 'pl-7' }"
               />
             </div>
+            <p class="mt-1 text-xs text-muted" data-testid="variant-cost-inherit-hint">Vacío: usa el costo del producto.</p>
             <p v-if="!canViewCost" class="mt-1 text-xs text-muted">{{ COST_HIDDEN_HINT }}</p>
           </UFormField>
         </UForm>
@@ -3958,5 +3981,23 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
   font-size: 14px;
   font-weight: 600;
 }
-.product-bar-primary:disabled { cursor: not-allowed; opacity: 0.5; }
+/* UX audit 5.8: the system's disabled primary (page fill, muted label, border), never a faded blue. */
+.product-bar-primary:disabled {
+  cursor: not-allowed;
+  border: 1px solid var(--hf-border);
+  background: var(--hf-page);
+  color: var(--hf-muted);
+}
+:global(.dark) .product-bar-primary:disabled { color: color-mix(in srgb, var(--hf-muted) 60%, var(--hf-page)); }
+/* UX audit 5.8: a detail title is 22px (17px on phones), 600 — not the 28–32px page title. */
+.product-detail-title {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--hf-heading);
+}
+@media (max-width: 639px) {
+  .product-detail-title { font-size: 17px; }
+}
 </style>

@@ -314,9 +314,23 @@ describe('ProductVariantsTable', () => {
 
 // D15 (owner, PRODUCTOS-01): «Que tome el precio del producto principal».
 describe('ProductVariantsTable — variant without its own price', () => {
+  // UX audit 5.1 (system «Campo heredado»): the input is empty with the inherited price as its
+  // placeholder, never a literal «0.00»; the note says where it comes from.
   it('says it sells at the product price instead of reading as $0.00', () => {
     const wrapper = mountTable({ rows: [{ ...row, priceCents: 0 }], inheritedPriceCents: 12000 })
-    expect(wrapper.get('[data-testid="variant-inherited-price"]').text()).toBe('Usa el precio del producto ($120.00)')
+    expect(wrapper.get('[data-testid="variant-inherited-price"]').text()).toBe('Hereda del producto ($120.00)')
+    const input = wrapper.get('input[aria-label="Precio público de Tamaño: Grande"]')
+    expect((input.element as HTMLInputElement).value).toBe('')
+    expect(input.attributes('placeholder')).toBe('120.00')
+    wrapper.unmount()
+  })
+
+  it('leaving the inherited price blank saves nothing and shows no error', async () => {
+    const wrapper = mountTable({ rows: [{ ...row, priceCents: 0 }], inheritedPriceCents: 12000 })
+    const input = wrapper.get('input[aria-label="Precio público de Tamaño: Grande"]')
+    await input.trigger('blur')
+    expect(wrapper.emitted('commit-price')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('Escribe el monto')
     wrapper.unmount()
   })
 

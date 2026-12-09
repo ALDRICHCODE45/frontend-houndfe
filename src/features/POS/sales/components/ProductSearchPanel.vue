@@ -189,7 +189,8 @@ function handleScanMatch(match: PosCodeMatch, code: string) {
       )
       break
     case 'not-found':
-      setScanNotice('No encontramos ese código', code)
+      // UX audit 2.1: one message of its own for codes (no red notice plus the generic «Ningún resultado»).
+      setScanNotice(null, code)
       break
     case 'error':
       setScanNotice('No se pudo buscar el código. Intenta de nuevo.')
@@ -264,13 +265,24 @@ function handleAddVariant(productId: string, variantId: string) {
         >
           {{ scanNotice }}
         </p>
-        <!-- barcode-assignment T2: renders nothing without the assign permission. -->
-        <BarcodeAssignAction
+        <!-- UX audit 2.1: the unknown-code state. «Asignar a un producto» renders nothing without the
+             assign permission (barcode-assignment T2). -->
+        <div
           v-if="notFoundCode"
-          :code="notFoundCode"
-          :portal-class="portalClass"
-          @assigned="handleBarcodeAssigned"
-        />
+          class="flex flex-col gap-2 rounded-(--hf-radius-card) border border-(--hf-border) bg-(--hf-surface) p-3 sm:flex-row sm:items-center sm:justify-between"
+          data-testid="pos-code-not-found"
+        >
+          <p class="flex min-w-0 items-start gap-2 text-sm text-highlighted" role="status" aria-live="polite">
+            <UIcon name="i-lucide-scan-barcode" class="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
+            <span class="min-w-0 break-words">El código «{{ notFoundCode }}» no está en ningún producto.</span>
+          </p>
+          <BarcodeAssignAction
+            :code="notFoundCode"
+            :portal-class="portalClass"
+            class="shrink-0"
+            @assigned="handleBarcodeAssigned"
+          />
+        </div>
 
         <!-- T4e S3/S4: «Categoría» + frequent chips + «Con existencias» (md+);
              «Filtros» + swipeable chips + sheet (phones). -->
@@ -298,6 +310,7 @@ function handleAddVariant(productId: string, variantId: string) {
       :is-error="isError"
       :composition="isSaleWorkspace"
       :filters-active="filtersActive"
+      :code-not-found="!!notFoundCode"
       @pointerdown.capture="rememberSearchFocus"
       @retry="refetch()"
       @select="handleItemSelect"

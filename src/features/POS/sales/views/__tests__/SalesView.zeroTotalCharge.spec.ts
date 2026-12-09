@@ -243,7 +243,7 @@ describe('SalesView — a $0.00 total only because of a gift (S5, live bug of 11
     expect(document.body.textContent).toContain('Cobrar una venta en $0.00 necesita la autorización de un gerente.')
     expect(charges).toHaveLength(0)
 
-    await approve('Autorizar y aplicar', 'Cortesía de la casa')
+    await approve('Autorizar y cobrar', 'Cortesía de la casa')
 
     expect(charges).toEqual([
       {

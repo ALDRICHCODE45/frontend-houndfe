@@ -76,6 +76,18 @@ const zeroPriceWarning = computed(() =>
     ? zeroPriceBlockMessage(items.value, (item) => zeroPrice.lineState(props.sale.id, item).kind === 'unpriced')
     : zeroPriceBlockMessage(items.value),
 )
+/**
+ * «Resolver»: brings the first line without price into view and focuses its first action
+ * («Pedir autorización» or «Cambiar precio»). Both carts (desktop and the phone sheet) may be mounted,
+ * so only a visible one counts.
+ */
+function focusFirstUnpricedLine() {
+  const actions = [...document.querySelectorAll<HTMLElement>('[data-testid="sale-item-unpriced"] button')]
+  const target = actions.find((el) => el.offsetParent !== null) ?? actions[0]
+  target?.scrollIntoView?.({ block: 'nearest' })
+  target?.focus()
+}
+
 const isChargeDisabled = computed(() => !hasItems.value || Boolean(props.isChargePending))
 const chargeTooltip = computed(() => {
   if (!hasItems.value) return 'La venta no tiene productos'
@@ -244,14 +256,24 @@ function handleRemoveOrderPromo(promotionId: string | null) {
       </li>
     </ul>
 
-    <p
+    <!-- UX audit 3.9 (system «Issue checklist»): one short pending item and «Resolver». -->
+    <div
       v-if="zeroPriceWarning"
       data-testid="zero-price-block"
       role="status"
-      class="text-xs font-medium text-(--hf-warning)"
+      class="flex items-center justify-between gap-2 rounded-(--hf-radius-card) border border-(--hf-border) bg-(--hf-surface-muted) px-3 py-1.5 text-[13px]"
     >
-      {{ zeroPriceWarning }}
-    </p>
+      <span class="flex min-w-0 items-center gap-1.5 font-semibold text-(--hf-warning)">
+        <UIcon name="i-lucide-triangle-alert" class="size-4 shrink-0" aria-hidden="true" />
+        {{ zeroPriceWarning }}
+      </span>
+      <button
+        type="button"
+        data-testid="zero-price-resolve"
+        class="min-h-9 shrink-0 rounded-(--hf-radius-control) px-2 font-semibold text-(--hf-action) underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--hf-focus)"
+        @click="focusFirstUnpricedLine"
+      >Resolver</button>
+    </div>
 
     <div class="sales-pos-paybar">
       <div class="sales-pos-paybar-total" role="status" aria-live="polite" aria-atomic="true">

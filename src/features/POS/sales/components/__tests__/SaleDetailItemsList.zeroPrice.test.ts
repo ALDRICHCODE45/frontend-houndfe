@@ -85,15 +85,18 @@ describe.each([
     expect(note.text()).toContain('Motivo: Cliente frecuente')
   })
 
-  it('a gift shows a «Regalo» label instead of the generic «DESCUENTO -100%» chip', () => {
+  // UX audit 4.1 and 4.2: the gift row adds up (price $249.00, «Regalo −$249.00», subtotal $0.00) and
+  // says «Regalo» once, in the attribution line — no green badge, no «DESCUENTO -100%» chip.
+  it('a gift adds up and says «Regalo» once, never as a success badge', () => {
     isMobile.value = mobile
-    const wrapper = mount([gift(null)])
+    const wrapper = mount([{ ...gift(null), unitPriceCents: 0 }])
 
-    const badges = row(wrapper, 0).get('[data-testid="sale-item-badge-group"]')
-    expect(badges.text()).toContain('Regalo')
-    expect(badges.text()).not.toContain('DESCUENTO')
-    // The discount amount is still there.
-    expect(row(wrapper, 0).text()).toContain('-$249.00')
+    expect(row(wrapper, 0).find('[data-testid="sale-item-badge-group"]').exists()).toBe(false)
+    expect(row(wrapper, 0).text()).not.toContain('DESCUENTO')
+    expect(row(wrapper, 0).text()).toContain('$249.00')
+    expect(row(wrapper, 0).text()).toContain('Regalo −$249.00')
+    expect(row(wrapper, 0).text()).not.toContain('$0.00 ·')
+    expect(row(wrapper, 0).text()).not.toContain('-$')
   })
 
   it('an approved line without price shows «Sin precio · Autorizó: …» and its reason', () => {

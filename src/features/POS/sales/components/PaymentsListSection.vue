@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import type { SaleDetailPayment } from '../interfaces/sale.types'
 import { formatCentsMXN } from '../utils/currency.utils'
 import { paymentChargeBreakdown } from '../utils/paymentChange.utils'
-import { formatSaleDate } from '../utils/saleDate.utils'
+import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import { getMethodMeta, paymentMethodDisplayLabel } from '../utils/paymentMethodMeta'
 import { shouldShowEditReference } from '../utils/referenceEditAffordance'
 import EditReferenceSlideover from './EditReferenceSlideover.vue'
@@ -140,11 +140,12 @@ function isReferenceTruncated(reference: string | null): boolean {
     </p>
 
     <!-- Real list -->
-    <ul v-else class="space-y-2" data-testid="payments-list">
+    <!-- UX audit 4.4: one list with hairlines inside the section card, never a card per payment. -->
+    <ul v-else class="divide-y divide-(--hf-border)" data-testid="payments-list">
       <li
         v-for="payment in payments"
         :key="payment.paymentId"
-        class="flex items-center justify-between gap-3 rounded-lg border border-default p-3"
+        class="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
         :data-testid="`payment-row-${payment.paymentId}`"
       >
         <div class="min-w-0 flex-1">
@@ -167,7 +168,8 @@ function isReferenceTruncated(reference: string | null): boolean {
           </p>
 
           <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-            <span class="tabular-nums">{{ formatSaleDate(payment.paidAt) }}</span>
+            <!-- UX audit 4.3: one short date format across the sale detail. -->
+            <span class="tabular-nums">{{ formatShortDateTime(payment.paidAt) }}</span>
             <UTooltip
               v-if="payment.reference"
               :text="payment.reference"
