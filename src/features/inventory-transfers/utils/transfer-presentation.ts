@@ -1,4 +1,5 @@
 import type { BranchTransfer, MatchedBy, ShortageAction, TransferCostPolicy, TransferLine, TransferStatus } from '../interfaces/transfer.types'
+import { daysText, piecesText, plural } from './plural'
 
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
 
@@ -12,8 +13,8 @@ export const statusTones: Record<TransferStatus, Tone> = {
 export const statusItems = (Object.keys(statusLabels) as TransferStatus[]).map(value => ({ label: statusLabels[value], value }))
 
 const DAY = 86_400_000
-const pieces = (count: number) => `${count} ${count === 1 ? 'pieza' : 'piezas'}`
-export const piecesText = pieces
+const pieces = piecesText
+export { piecesText }
 
 /** Whole days since the transfer was sent (for «Lleva N días sin recibirse»). */
 export function daysSinceSent(transfer: Pick<BranchTransfer, 'sentAt'>, now: Date): number {
@@ -35,13 +36,13 @@ export function nextStep(transfer: BranchTransfer, now: Date): NextStep {
     case 'SENT': {
       if (transfer.stale) {
         const days = daysSinceSent(transfer, now)
-        return { text: `Lleva ${days} ${days === 1 ? 'día' : 'días'} sin recibirse`, tone: 'warning', icon: 'i-lucide-clock' }
+        return { text: `Lleva ${daysText(days)} sin recibirse`, tone: 'warning', icon: 'i-lucide-clock' }
       }
       return { text: outgoing ? `Por recibir en ${transfer.destination.name}` : 'Recíbelo cuando llegue', tone: 'muted', icon: null }
     }
     case 'RECEIVED_WITH_DIFFERENCES': {
       const missing = pendingShortage(transfer)
-      return { text: outgoing ? `Falta resolver ${pieces(missing)}` : `${transfer.source.name} resuelve ${pieces(missing)} ${missing === 1 ? 'faltante' : 'faltantes'}`, tone: 'warning', icon: null }
+      return { text: outgoing ? `Falta resolver ${pieces(missing)}` : `${transfer.source.name} resuelve ${pieces(missing)} ${plural(missing, 'faltante', 'faltantes')}`, tone: 'warning', icon: null }
     }
     case 'RECEIVED': return { text: 'Cerrado', tone: 'muted', icon: null }
     case 'CANCELLED': return { text: transfer.sentAt ? 'Envío cancelado · el stock regresó' : 'Borrador cancelado', tone: 'muted', icon: null }
@@ -88,6 +89,8 @@ const WARNINGS: Record<string, string> = {
   DESTINATION_WITHOUT_LOTS: 'Aquí el producto no maneja lotes: todo entra sin lote.',
   LOT_EXPIRATION_DIFFERS: 'Un lote ya existía aquí con otra caducidad. Se sumó igual; revisa la caducidad de la caja.',
   COPY_CODE_DROPPED: 'La copia se creó sin código de barras o SKU: aquí ya lo usa otro producto. Revísalo en el producto.',
+  // §4.2 / §12.20: a line received as 0 has no destination product; everything sent is shortage.
+  NOT_RECEIVED: 'No llegó',
 }
 export function warningText(code: string): string {
   return WARNINGS[code] ?? `Aviso de la recepción: ${code}`

@@ -49,7 +49,15 @@ export const rowName = (row: Pick<ReceiveRow, 'name' | 'variantName'>) => [row.n
 /** Integer ≥ 0 as typed, else null. */
 export const receivedOf = (row: Pick<ReceiveRow, 'quantity'>): number | null => /^\s*\d+\s*$/.test(row.quantity) ? Number(row.quantity) : null
 
+/**
+ * Backend decision (handoff 71 follow-up): a line received as 0 needs no destination under ASK or AUTO; one sent for
+ * it is ignored (no copy, no link, no TRANSFER_IN, no cost change) and everything sent becomes shortage. Kept in one
+ * place so the rule is easy to change.
+ */
+export const arrivesNothing = (row: Pick<ReceiveRow, 'quantity'>) => receivedOf(row) === 0
+
 export function needsDestination(row: ReceiveRow): boolean {
+  if (arrivesNothing(row)) return false
   if (row.choice === null) return true
   if (row.choice === 'MATCH') return !row.proposal.productId
   if (row.choice === 'PICK') return !row.pick || (row.pick.hasVariants && !row.pick.variantId)
@@ -107,7 +115,8 @@ export function serializeReceive(rows: readonly ReceiveRow[], expectedVersion: n
       const line: ReceiveLineInput = { lineId: row.lineId, receivedQuantity: received }
       if (received > row.sent) line.surplusNote = row.note.trim()
       // §10.2: ASK requires every destination; AUTO applies the proposal to the rows the person left alone.
-      if (row.policy === 'ASK' || row.touched) {
+      // A line that did not arrive never carries one (arrivesNothing).
+      if (!arrivesNothing(row) && (row.policy === 'ASK' || row.touched)) {
         if (row.choice === 'MATCH') line.destination = { mode: 'MATCH', productId: row.proposal.productId, variantId: row.proposal.variantId }
         else if (row.choice === 'COPY') line.destination = { mode: 'COPY' }
         else if (row.choice === 'PICK' && row.pick) line.destination = { mode: 'PICK', productId: row.pick.productId, variantId: row.pick.variantId }

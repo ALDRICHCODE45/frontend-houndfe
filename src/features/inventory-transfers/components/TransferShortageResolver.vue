@@ -3,6 +3,7 @@ import { computed, shallowRef } from 'vue'
 import HfRadioCards from '@/core/shared/components/selection/HfRadioCards.vue'
 import type { ShortageAction, TransferLine } from '../interfaces/transfer.types'
 import { lineName } from '../utils/transfer-presentation'
+import { missingText, plural, thePiecesText } from '../utils/plural'
 
 // Handoff 71 §10.3 and design 01 «Resolver faltante»: the source decides, one line per request, reason required.
 const props = defineProps<{ line: TransferLine; sourceName: string; disabled?: boolean; primary: boolean }>()
@@ -10,10 +11,9 @@ const emit = defineEmits<{ resolve: [action: ShortageAction, reason: string] }>(
 const action = shallowRef<ShortageAction | null>(null)
 const reason = shallowRef('')
 const missing = computed(() => props.line.shortageQuantity ?? 0)
-const pieces = computed(() => `${missing.value} ${missing.value === 1 ? 'pieza' : 'piezas'}`)
 const items = computed(() => [
-  { value: 'RETURN_TO_SOURCE', label: `Devolver a ${props.sourceName}`, description: `Las ${pieces.value} regresan a tu stock, a los mismos lotes de donde salieron. Úsalo si nunca salieron o vuelven en el próximo viaje.` },
-  { value: 'WRITE_OFF', label: 'Dar de baja', description: 'Se dan por perdidas. No regresan a ningún stock; queda quién, cuándo y por qué.' },
+  { value: 'RETURN_TO_SOURCE', label: `Devolver a ${props.sourceName}`, description: `${thePiecesText(missing.value, 'regresa', 'regresan')} a tu stock, ${plural(missing.value, 'al mismo lote de donde salió', 'a los mismos lotes de donde salieron')}. Úsalo si nunca ${plural(missing.value, 'salió o vuelve', 'salieron o vuelven')} en el próximo viaje.` },
+  { value: 'WRITE_OFF', label: 'Dar de baja', description: `${plural(missing.value, 'Se da por perdida', 'Se dan por perdidas')}. No ${plural(missing.value, 'regresa', 'regresan')} a ningún stock; queda quién, cuándo y por qué.` },
 ])
 const reasonLength = computed(() => [...reason.value.trim()].length)
 const ready = computed(() => action.value !== null && reasonLength.value >= 1 && reasonLength.value <= 500)
@@ -24,7 +24,7 @@ const uid = computed(() => `shortage-${props.line.id}`)
 
 <template>
   <section data-testid="shortage-block" class="tr-shortage" :aria-labelledby="`${uid}-title`">
-    <p :id="`${uid}-title`" class="tr-detail-title is-warning"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />Faltan {{ pieces }} de {{ lineName(line) }}. ¿Qué pasa con ellas?</p>
+    <p :id="`${uid}-title`" class="tr-detail-title is-warning"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ missingText(missing) }} de {{ lineName(line) }}. ¿Qué pasa con {{ plural(missing, 'ella', 'ellas') }}?</p>
     <HfRadioCards :items="items" :model-value="action" label="Qué hacer con el faltante" :disabled="disabled" @update:model-value="pick" />
     <label class="order-field">Motivo <span class="order-hint">(obligatorio)</span>
       <input v-model="reason" data-testid="shortage-reason" type="text" maxlength="500" placeholder="Ej. Se quedaron en el camión" :disabled="disabled" />

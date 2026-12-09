@@ -3,7 +3,8 @@ import { computed, shallowRef, watch } from 'vue'
 import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import { useTransferPanel, type TransferPanelContext } from '../composables/useTransferPanel'
 import { useTransferSettings } from '../composables/useTransfers'
-import { nextStep, piecesText } from '../utils/transfer-presentation'
+import { nextStep } from '../utils/transfer-presentation'
+import { piecesText, plural, productsText, thePiecesText } from '../utils/plural'
 import TransferDraftForm from './TransferDraftForm.vue'
 import TransferHeader from './TransferHeader.vue'
 import TransferReceiveForm from './TransferReceiveForm.vue'
@@ -23,8 +24,11 @@ const { transfer, mode, dialog, reason, notice, pending, formKey, message, readM
 const preview = panel.preview.preview
 const branches = panel.branches.branches
 watch(locked, value => emit('locked', value), { immediate: true })
+// Polish 2: only typed edits of an open draft or receive form are unsaved. Once a command applies (success screen,
+// a sent or cancelled transfer) the form is gone and the leave guard is released.
 const dirty = shallowRef(false)
-watch(dirty, value => emit('dirty', value))
+const unsaved = computed(() => dirty.value && (mode.value === 'new' || mode.value === 'draft' || mode.value === 'receive'))
+watch(unsaved, value => emit('dirty', value))
 // copyPrices is shown when the branch settings can be read; the server applies them either way.
 const settings = useTransferSettings(() => ({ ...props.context, canRead: Boolean(props.context.canReadSettings) && mode.value === 'receive' })).settings
 const copyPrices = computed(() => settings.value?.copyPrices ?? null)
@@ -55,12 +59,13 @@ const modal = computed(() => {
     case 'send': {
       const draft = pending.value
       const destination = draft?.destinationName || current?.destination.name || 'la sucursal destino'
-      const short = draft?.short ? ` ${draft.short} ${draft.short === 1 ? 'producto no alcanza' : 'productos no alcanzan'} con lo disponible hoy en ${sourceName.value}; el envío se rechazará si no lo corriges.` : ''
-      return { title: `Enviar a ${destination}`, description: `Las ${draft?.pieces ?? current?.totalQuantity ?? 0} piezas salen del stock de ${sourceName.value} en cuanto confirmes, y ${destination} podrá recibirlas. Si te equivocas, puedes cancelar el envío y el stock regresa a los mismos lotes.${short}` }
+      const count = draft?.pieces ?? current?.totalQuantity ?? 0
+      const short = draft?.short ? ` ${productsText(draft.short)} ${plural(draft.short, 'no alcanza', 'no alcanzan')} con lo disponible hoy en ${sourceName.value}; el envío se rechazará si no lo corriges.` : ''
+      return { title: `Enviar a ${destination}`, description: `${thePiecesText(count, 'sale', 'salen')} del stock de ${sourceName.value} en cuanto confirmes, y ${destination} podrá ${plural(count, 'recibirla', 'recibirlas')}. Si te equivocas, puedes cancelar el envío y el stock regresa a los mismos lotes.${short}` }
     }
     case 'cancel':
       return isSentCancel.value
-        ? { title: `Cancelar envío de ${current?.folio ?? ''}`, description: `Las ${current?.totalQuantity ?? 0} piezas regresan al stock de ${current?.source.name ?? ''}, a los mismos lotes de donde salieron. ${current?.destination.name ?? ''} ya no podrá recibirlo.` }
+        ? { title: `Cancelar envío de ${current?.folio ?? ''}`, description: `${thePiecesText(current?.totalQuantity ?? 0, 'regresa', 'regresan')} al stock de ${current?.source.name ?? ''}, ${plural(current?.totalQuantity ?? 0, 'al mismo lote de donde salió', 'a los mismos lotes de donde salieron')}. ${current?.destination.name ?? ''} ya no podrá recibirlo.` }
         : { title: `Cancelar borrador ${current?.folio ?? ''}`, description: 'El borrador queda cancelado y no se mueve stock. Su folio no se vuelve a usar.' }
     case 'delete':
       return { title: `Eliminar borrador ${current?.folio ?? ''}`, description: 'Se elimina el borrador. No se mueve stock y su folio queda sin usar.' }
@@ -142,7 +147,7 @@ function close() { if (!locked.value) emit('close') }
       <p v-if="viewNotice" class="order-hint" role="status">{{ viewNotice }}</p>
       <p v-if="transfer.notes && mobile" class="tr-title-note">{{ transfer.notes }}</p>
       <TransferResult :transfer="transfer" :mobile="mobile" :can-resolve="context.canResolve" :disabled="locked" @resolve="panel.resolve" />
-      <p class="order-hint">{{ piecesText(transfer.totalQuantity) }} en {{ transfer.lines.length }} {{ transfer.lines.length === 1 ? 'producto' : 'productos' }}.</p>
+      <p class="order-hint">{{ piecesText(transfer.totalQuantity) }} en {{ productsText(transfer.lines.length) }}.</p>
     </div>
 
     <UModal v-model:open="modalOpen" :title="modal.title" :description="modal.description" :dismissible="!locked" :close="locked ? false : undefined" :ui="{ content: 'hf-theme hf-ui purchase-orders-portal' }">

@@ -1,4 +1,5 @@
 import type { TransferLine, TransferStockShortage } from '../interfaces/transfer.types'
+import { countText } from './plural'
 
 export type TransferOperation = 'create' | 'update' | 'remove' | 'send' | 'cancel' | 'receive' | 'resolve' | 'settings' | 'read' | 'preview'
 
@@ -77,7 +78,7 @@ export function insufficientStockDetail(error: unknown, lines: readonly NamedLin
     const line = lines.find(candidate => candidate.id === entry.lineId)
     const name = line ? [line.productName, line.variantName].filter(Boolean).join(' · ') : 'Producto del traspaso'
     const lot = entry.lotId ? [...(line?.sentLots ?? []), ...(line?.lots ?? [])].find(candidate => candidate.lotId === entry.lotId)?.lotNumber : undefined
-    const available = `${entry.available} ${entry.available === 1 ? 'disponible' : 'disponibles'}`
+    const available = countText(entry.available, 'disponible', 'disponibles')
     return [{ lineId: entry.lineId, text: `${name}${lot ? ` · lote ${lot}` : ''}: envías ${entry.required} y hay ${available}`, available: entry.available }]
   })
 }

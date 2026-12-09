@@ -5,6 +5,7 @@ import HfCombobox from '@/core/shared/components/form/HfCombobox.vue'
 import { usePurchaseOrderVariants, type OrderProductReadContext } from '@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts'
 import ReceiptQuantityStepper from '@/features/procurement/receipts/components/ReceiptQuantityStepper.vue'
 import { exceedsAvailable, integerOf, type DraftRow } from '../utils/transfer-draft'
+import { plural } from '../utils/plural'
 
 // One product of the draft: Producto · Variante · Envías · Resultado · Quitar (a card on a phone).
 const props = defineProps<{ row: DraftRow; context: OrderProductReadContext; mobile: boolean; disabled?: boolean; messages: string[]; available: number | null; sourceName: string; showAvailable: boolean }>()
@@ -27,7 +28,7 @@ const result = computed(() => {
 // Read gap §4.2/§11: availableAtSource, and a warning before sending when the quantity is more than it.
 const availableText = computed(() => props.row.available?.quantityDisplay ?? '—')
 const shortText = computed(() => exceedsAvailable(props.row)
-  ? `Envías ${integerOf(props.row.quantity)} y hay ${props.row.available!.quantityDisplay} ${props.row.available!.quantity === 1 ? 'disponible' : 'disponibles'}: no alcanzará al enviar.` : '')
+  ? `Envías ${integerOf(props.row.quantity)} y hay ${props.row.available!.quantityDisplay} ${plural(props.row.available!.quantity, 'disponible', 'disponibles')}: no alcanzará al enviar.` : '')
 const lotsText = computed(() => props.row.lots ? `Lotes elegidos: ${props.row.lots.map(lot => lot.quantity).join(' + ')} (salen esos lotes, no por caducidad)` : '')
 const testId = computed(() => `draft-line-${props.row.lineId ?? props.row.key}`)
 </script>

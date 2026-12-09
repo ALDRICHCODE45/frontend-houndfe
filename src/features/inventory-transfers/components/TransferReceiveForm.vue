@@ -6,6 +6,7 @@ import type { ChecklistBlocker } from '@/features/procurement/receipts/utils/rec
 import type { BranchTransfer, ReceiveInput, ReceivePreview } from '../interfaces/transfer.types'
 import { createReceiveRows, needsAttention, receiveSummary, serializeReceive, type ReceiveRow } from '../utils/transfer-receive'
 import TransferReceiveRow from './TransferReceiveRow.vue'
+import { plural, productsText } from '../utils/plural'
 
 // Handoff 71 §10 as design 01 «Recibir»: it supposes everything arrived; rows with a difference, a warning or no
 // destination open by themselves; the sticky summary links to what blocks «Recibir».
@@ -60,7 +61,7 @@ const policyText = computed(() => props.preview.copyPolicy === 'AUTO' ? 'crear c
         <UIcon v-if="!mobile" name="i-lucide-list-checks" aria-hidden="true" />
         <p class="rc-quick-message" role="status">
           <template v-if="!differing"><strong>Supusimos que llegó todo.</strong> Ajusta solo lo que llegó diferente.</template>
-          <template v-else><strong>{{ differing }} {{ differing === 1 ? 'producto llega' : 'productos llegan' }} diferente a lo enviado.</strong> Están resaltados.</template>
+          <template v-else><strong>{{ productsText(differing) }} {{ plural(differing, 'llega', 'llegan') }} diferente a lo enviado.</strong> Están resaltados.</template>
         </p>
         <div class="rc-quick-actions">
           <UButton type="button" color="neutral" variant="outline" icon="i-lucide-check-check" :disabled="disabled || !differing" @click="allIn">Todo llegó completo</UButton>

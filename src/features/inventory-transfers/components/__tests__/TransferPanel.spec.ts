@@ -98,6 +98,38 @@ describe('receive in the destination (design 01 · checklist)', () => {
     expect(done).toContain('Un lote ya existía aquí con otra caducidad')
     wrapper.unmount()
   })
+  it('a row that did not arrive (0) shows «No llegó: queda como faltante», hides «Se guarda en» and sends no destination', async () => {
+    vi.mocked(transfersApi.receive).mockResolvedValue(transfer({ status: 'RECEIVED_WITH_DIFFERENCES', version: 3 }))
+    const wrapper = mountPanel('t-235'); await flushPromises()
+    await row(wrapper, 'arnes').get('[data-testid="line-quantity"]').setValue('0')
+    expect(row(wrapper, 'arnes').get('[data-testid="row-destination"]').text()).toBe('No llegó: queda como faltante')
+    expect(wrapper.get('[data-testid="receive-detail-arnes"]').findAll('[role="radio"]')).toHaveLength(0)
+    expect(wrapper.get('[data-testid="receive-detail-arnes"]').text()).not.toContain('Crear copia')
+    expect(wrapper.find('[data-testid="summary-blocker"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="submit-receive"]').attributes('disabled')).toBeUndefined()
+    await wrapper.get('[data-testid="submit-receive"]').trigger('click'); await flushPromises()
+    expect(vi.mocked(transfersApi.receive).mock.calls[0]![1].lines[2]).toEqual({ lineId: 'arnes', receivedQuantity: 0 })
+    wrapper.unmount()
+  })
+  it('«Crear copia» says how many pieces the copy starts with, in agreement', async () => {
+    const wrapper = mountPanel('t-235'); await flushPromises()
+    await row(wrapper, 'arnes').get('[data-testid="line-quantity"]').setValue('1')
+    expect(radio(wrapper.get('[data-testid="receive-detail-arnes"]'), 'Crear copia').text()).toContain('Empieza con esta pieza.')
+    await row(wrapper, 'arnes').get('[data-testid="line-quantity"]').setValue('3')
+    expect(radio(wrapper.get('[data-testid="receive-detail-arnes"]'), 'Crear copia').text()).toContain('Empieza con estas 3 piezas.')
+    wrapper.unmount()
+  })
+  it('releases the leave guard once received: only typed edits of a form count as unsaved', async () => {
+    vi.mocked(transfersApi.receivePreview).mockResolvedValue(preview('AUTO'))
+    vi.mocked(transfersApi.receive).mockResolvedValue(transfer({ status: 'RECEIVED', version: 3, receivedAt: '2026-12-09T19:22:00.000Z' }))
+    const wrapper = mountPanel('t-235'); await flushPromises()
+    await row(wrapper, 'arena').get('[data-testid="line-quantity"]').setValue('23')
+    expect(wrapper.emitted('dirty')!.slice(-1)[0]).toEqual([true])
+    await wrapper.get('[data-testid="submit-receive"]').trigger('click'); await flushPromises()
+    expect(wrapper.find('[data-testid="transfer-received"]').exists()).toBe(true)
+    expect(wrapper.emitted('dirty')!.slice(-1)[0]).toEqual([false])
+    wrapper.unmount()
+  })
   it('PICK searches this branch and saves the chosen product and variant', async () => {
     picker.items = [{ id: 'd-arnes', name: 'Arnés Acolchado Talla M', type: 'PRODUCT', unit: 'UNIDAD', hasVariants: true, useStock: true }, { id: 'svc', name: 'Baño', type: 'PRODUCT', unit: null, hasVariants: false, useStock: false }]
     vi.mocked(transfersApi.receive).mockResolvedValue(transfer({ status: 'RECEIVED', version: 3 }))
@@ -240,6 +272,13 @@ describe('draft and send in the source', () => {
 })
 
 describe('recover a sent transfer and resolve a shortage (source)', () => {
+  it('says «La pieza regresa» when only one piece was sent', async () => {
+    vi.mocked(transfersApi.get).mockResolvedValue(transfer({ direction: 'OUTGOING', totalQuantity: 1, lines: [{ ...lines.arena, quantity: 1 }] }))
+    const wrapper = mountPanel('t-235', { tenantId: 'cedis' }); await flushPromises()
+    await wrapper.get('[data-testid="cancel-transfer"]').trigger('click')
+    expect(wrapper.get('[data-testid="modal-description"]').text()).toBe('La pieza regresa al stock de CEDIS, al mismo lote de donde salió. IKAAN PETS ya no podrá recibirlo.')
+    wrapper.unmount()
+  })
   it('«Cancelar envío» requires the reason and says the stock comes back', async () => {
     vi.mocked(transfersApi.get).mockResolvedValue(transfer({ direction: 'OUTGOING' }))
     vi.mocked(transfersApi.cancel).mockResolvedValue(transfer({ direction: 'OUTGOING', status: 'CANCELLED', version: 3 }))

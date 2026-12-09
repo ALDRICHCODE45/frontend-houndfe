@@ -37,6 +37,8 @@ describe('transfer presentation', () => {
     expect(warningText('DESTINATION_WITHOUT_LOTS')).toBe('Aquí el producto no maneja lotes: todo entra sin lote.')
     expect(warningText('LOT_EXPIRATION_DIFFERS')).toBe('Un lote ya existía aquí con otra caducidad. Se sumó igual; revisa la caducidad de la caja.')
     expect(warningText('COPY_CODE_DROPPED')).toBe('La copia se creó sin código de barras o SKU: aquí ya lo usa otro producto. Revísalo en el producto.')
+    // §4.2 / §12.20: a line received as 0 comes back with NOT_RECEIVED.
+    expect(warningText('NOT_RECEIVED')).toBe('No llegó')
     expect(warningText('SOMETHING_NEW')).toBe('Aviso de la recepción: SOMETHING_NEW')
   })
   it('draws the step strip of each state', () => {

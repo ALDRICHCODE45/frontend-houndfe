@@ -10,6 +10,7 @@ import type { ShortageNotice } from '../utils/transfer-errors'
 import type { PendingDraft } from '../composables/useTransferPanel'
 import TransferDraftLine from './TransferDraftLine.vue'
 import TransferProductSearch from './TransferProductSearch.vue'
+import { piecesText, plural, productsText } from '../utils/plural'
 
 // Handoff 71 §3.1 and design 01 «Armar y enviar»: destination from the branches directory, products from this
 // branch's catalog, integer quantities. Saving keeps a draft (no stock moves); sending is confirmed by the panel.
@@ -57,7 +58,7 @@ const pieces = computed(() => totalPieces(buffer))
 // Read gap §4.2: «Disponible en {origen}» shows when the backend sends availableAtSource (source, DRAFT only).
 const showAvailable = computed(() => buffer.lines.some(row => row.available !== null))
 const short = computed(() => buffer.lines.filter(exceedsAvailable).length)
-const summary = computed(() => `${buffer.lines.length} ${buffer.lines.length === 1 ? 'producto' : 'productos'}`)
+const summary = computed(() => productsText(buffer.lines.length))
 function valid() {
   attempted.value = true
   return !issues.value.length
@@ -75,7 +76,7 @@ function send() {
       <slot name="error" />
       <div v-if="shown.length" role="alert" class="rc-alert">
         <strong><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />No se guardó nada todavía</strong>
-        Revisa {{ shown.length === 1 ? 'un dato' : `${shown.length} datos` }}. Lo que capturaste sigue aquí.
+        Revisa {{ plural(shown.length, 'un dato', `${shown.length} datos`) }}. Lo que capturaste sigue aquí.
       </div>
       <fieldset :disabled="disabled" class="rc-fieldset">
         <div class="tr-header-grid">
@@ -115,7 +116,7 @@ function send() {
         <span class="rc-summary-item">{{ summary }}</span>
         <span v-for="item in shortages" :key="item.lineId" class="rc-summary-item is-warning"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ item.text }}</span>
       </div>
-      <div class="tr-total"><span>Salen de {{ sourceName }} al enviar</span><b class="hf-figure">{{ pieces }} {{ pieces === 1 ? 'pieza' : 'piezas' }}</b></div>
+      <div class="tr-total"><span>Salen de {{ sourceName }} al enviar</span><b class="hf-figure">{{ piecesText(pieces) }}</b></div>
       <div class="rc-actions">
         <UButton v-if="canSave" type="button" data-testid="draft-save" color="neutral" variant="outline" :disabled="disabled" @click="save">Guardar borrador</UButton>
         <UButton v-else type="button" color="neutral" variant="outline" :disabled="disabled" @click="emit('close')">Cerrar</UButton>

@@ -2,6 +2,7 @@
 import { computed, shallowRef, useId, watch } from 'vue'
 import { usePurchaseOrderProducts, type OrderProductReadContext } from '@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts'
 import type { OrderPickerProduct } from '@/features/procurement/purchase-orders/api/purchase-order-products.api'
+import { productsText } from '../utils/plural'
 
 // Design 01 «Escanea o busca para agregar». Replaces the select-menu picker for transfers (live L3): that picker chose
 // the highlighted option of whatever list was on screen, and choosing reset its search to the cached unfiltered page,
@@ -26,8 +27,7 @@ const status = computed(() => {
   if (!resolved.value) return `Buscando «${term.value}»…`
   if (error.value) return 'No se pudo buscar. Intenta de nuevo.'
   if (!results.value.length) return `Ningún producto con stock coincide con «${term.value}».`
-  if (results.value.length === 1) return `1 producto para «${term.value}».`
-  return `${results.value.length} productos para «${term.value}».${asked.value ? ' Elige uno de la lista.' : ''}`
+  return `${productsText(results.value.length)} para «${term.value}».${results.value.length > 1 && asked.value ? ' Elige uno de la lista.' : ''}`
 })
 function onInput(event: Event) {
   text.value = (event.target as HTMLInputElement).value

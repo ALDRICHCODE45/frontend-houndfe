@@ -8,6 +8,7 @@ import { useStaleTransferCount, useTransferSettings, useTransfers } from '../com
 import { useTransferCommands } from '../composables/useTransferCommands'
 import type { BranchTransfer, TransferRole, TransferSettings, TransferStatus } from '../interfaces/transfer.types'
 import { statusItems } from '../utils/transfer-presentation'
+import { daysText, plural, transfersText } from '../utils/plural'
 import { transferCommandMessage } from '../utils/transfer-errors'
 import TransferList from '../components/TransferList.vue'
 import TransferPanel from '../components/TransferPanel.vue'
@@ -80,8 +81,8 @@ const staleText = computed(() => {
   const count = staleCount.value
   // §3.4: staleDays comes with the list (read:BranchTransfer); the settings are the fallback for an older backend.
   const value = list.staleDays.value ?? staleQuery.staleDays.value ?? settings.value?.staleDays ?? null
-  const days = value !== null ? `más de ${value} ${value === 1 ? 'día' : 'días'}` : 'varios días'
-  const head = `${count} ${count === 1 ? 'traspaso lleva' : 'traspasos llevan'} ${days} en «Enviado».`
+  const days = value !== null ? `más de ${daysText(value)}` : 'varios días'
+  const head = `${transfersText(count)} ${plural(count, 'lleva', 'llevan')} ${days} en «Enviado».`
   const advice = role.value === 'incoming'
     ? 'Si ya llegaron, recíbelos para que el stock aparezca aquí.'
     : role.value === 'sent' ? 'Pide a la sucursal que los reciba, o cancela el envío para regresar el stock.'
@@ -191,7 +192,7 @@ useLeaveGuard(() => panelLocked.value || panelDirty.value || settingsDirty.value
             </template>
           </TransferList>
           <div v-if="hasNext || hasPrevious" class="tr-pager" aria-label="Páginas de traspasos">
-            <span>{{ total }} {{ total === 1 ? 'traspaso' : 'traspasos' }} · más recientes primero</span>
+            <span>{{ transfersText(total) }} · más recientes primero</span>
             <span class="tr-pager-actions">
               <UButton type="button" color="neutral" variant="outline" :disabled="!hasPrevious || isFetching" @click="list.back">Anterior</UButton>
               <UButton type="button" color="neutral" variant="outline" :disabled="!hasNext || isFetching" @click="list.next">Siguiente</UButton>

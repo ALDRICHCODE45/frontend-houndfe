@@ -63,6 +63,26 @@ describe('receive checklist rows', () => {
   })
 })
 
+// Backend decision (handoff 71 follow-up): a line received as 0 needs no destination under ASK or AUTO; a destination
+// sent for it is ignored (no copy, no link, no TRANSFER_IN) and everything sent becomes shortage.
+describe('a line that did not arrive (0)', () => {
+  it('needs no destination and never blocks, under ASK or AUTO', () => {
+    for (const policy of ['ASK', 'AUTO'] as const) {
+      const row = { ...byId(rowsFor(policy), 'arnes'), quantity: '0' }
+      expect(needsDestination(row)).toBe(false)
+      expect(receiveBlockers([row])).toEqual([])
+      expect(rowResult(row)).toMatchObject({ kind: 'missing', label: 'No llegó · faltan 6' })
+    }
+  })
+  it('never sends a destination for it, even one the person chose before typing 0', () => {
+    const rows = rowsFor('ASK').map(row => row.lineId === 'arnes' ? { ...withChoice(row, 'COPY'), quantity: '0' } : row.lineId === 'arena' ? { ...row, quantity: '0' } : row)
+    const body = serializeReceive(rows, 2)
+    expect(body.lines[0]).toEqual({ lineId: 'arena', receivedQuantity: 0 })
+    expect(body.lines[2]).toEqual({ lineId: 'arnes', receivedQuantity: 0 })
+    expect(receiveSummary(rows).blockers).toEqual([])
+  })
+})
+
 describe('receive body', () => {
   it('with ASK sends every destination explicitly: MATCH with the proposal ids, COPY bare, PICK with the chosen ids', () => {
     const rows = rowsFor('ASK').map(row => {

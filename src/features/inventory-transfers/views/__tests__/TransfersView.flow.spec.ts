@@ -3,6 +3,7 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import TransfersView from '../TransfersView.vue'
+import { useLeaveGuard } from '@/core/shared/composables/useLeaveGuard'
 import { branchesApi, transferSettingsApi, transfersApi } from '../../api/transfers.api'
 import { lines, transfer } from '../../__tests__/fixtures'
 
@@ -79,6 +80,20 @@ describe('new transfer → send, through the page', () => {
     expect(router.currentRoute.value.query.traspaso).toBe('t-236')
     expect(wrapper.text()).toContain('Traspaso T-0236 enviado. El stock ya salió de CEDIS.')
     expect(invalidated()).toEqual(expect.arrayContaining(['inventory-transfers', 'inventory-stock', 'inventory-movements']))
+    wrapper.unmount()
+  })
+  it('releases the leave guard once the transfer is sent (polish 2: no beforeunload prompt after a command applied)', async () => {
+    vi.mocked(transfersApi.send).mockResolvedValue({ ...draft, status: 'SENT', version: 2, sentAt: '2026-12-09T17:00:00.000Z' })
+    vi.mocked(transfersApi.get).mockResolvedValue({ ...draft, status: 'SENT', version: 2, sentAt: '2026-12-09T17:00:00.000Z' })
+    const { wrapper } = await mountView('/inventory/transfers?traspaso=nuevo')
+    const guard = vi.mocked(useLeaveGuard).mock.calls.slice(-1)[0]![0] as () => boolean
+    expect(guard()).toBe(false)
+    await fillDraft(wrapper)
+    expect(guard()).toBe(true)
+    await wrapper.get('[data-testid="draft-send"]').trigger('click')
+    await wrapper.get('[data-testid="confirm-send"]').trigger('click'); await flushPromises()
+    expect(wrapper.text()).toContain('Traspaso T-0236 enviado.')
+    expect(guard()).toBe(false)
     wrapper.unmount()
   })
   it('keeps the «Borrador … guardado» notice after saving a new draft', async () => {

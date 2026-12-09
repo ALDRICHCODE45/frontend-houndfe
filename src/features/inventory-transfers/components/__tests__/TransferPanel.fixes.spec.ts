@@ -148,6 +148,19 @@ describe('LOW items', () => {
   })
 })
 
+describe('a line received as 0 (§10.2, §12.20)', () => {
+  it('shows «No llegó» from NOT_RECEIVED in the result, with no «Se guardó en»', async () => {
+    vi.mocked(transfersApi.get).mockResolvedValue(transfer({ status: 'RECEIVED_WITH_DIFFERENCES', receivedAt: '2026-12-09T19:22:00.000Z', lines: [
+      { ...lines.arena, receivedQuantity: 24, shortageQuantity: 0, surplusQuantity: 0, destinationProductName: 'Arena aglutinante para gato Ever Clean 9 kg' },
+      { ...lines.arnes, receivedQuantity: 0, shortageQuantity: 6, surplusQuantity: 0, destinationProductName: null, destinationVariantName: null, warnings: ['NOT_RECEIVED'] },
+    ] }))
+    const wrapper = mountPanel('t-235', { tenantId: 'ikaan' }); await flushPromises()
+    expect(wrapper.text()).toContain('No llegó')
+    expect(wrapper.text()).not.toContain('Aviso de la recepción: NOT_RECEIVED')
+    wrapper.unmount()
+  })
+})
+
 describe('backend read fields (optional until handoff 71 lists them)', () => {
   it('shows «Vinculado en T-…» when the preview carries linkedFromFolio', async () => {
     const withFolio = preview('ASK')

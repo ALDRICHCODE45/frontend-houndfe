@@ -8,7 +8,7 @@ export type TransferDirection = 'OUTGOING' | 'INCOMING'
 /** §3.4 list filter. */
 export type TransferRole = 'sent' | 'incoming' | 'all'
 /** §4.2 / §10.2 receive warnings; an unknown future code still renders. */
-export type TransferWarning = 'LOT_EXPIRATION_DIFFERS' | 'DESTINATION_WITHOUT_LOTS' | 'COPY_CODE_DROPPED'
+export type TransferWarning = 'LOT_EXPIRATION_DIFFERS' | 'DESTINATION_WITHOUT_LOTS' | 'COPY_CODE_DROPPED' | 'NOT_RECEIVED'
 export type ShortageAction = 'RETURN_TO_SOURCE' | 'WRITE_OFF'
 export type MatchedBy = 'LINK' | 'BARCODE' | 'SKU' | 'NONE'
 export type DestinationMode = 'MATCH' | 'COPY' | 'PICK'

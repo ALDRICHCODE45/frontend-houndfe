@@ -7,6 +7,7 @@ import { useTablePreferences } from '@/core/shared/composables/useTablePreferenc
 import type { TableColumn } from '@/core/shared/types/table.types'
 import type { BranchTransfer } from '../interfaces/transfer.types'
 import { dateText, nextStep, otherBranchText, statusLabels, statusTones } from '../utils/transfer-presentation'
+import { plural, productsText, transfersText } from '../utils/plural'
 
 // Design 01 «Bandeja»: Folio (with the other branch and the products), Estado, Piezas, Qué sigue, Fecha.
 const props = defineProps<{ items: readonly BranchTransfer[]; loading?: boolean; fetching?: boolean; error?: boolean; filtered?: boolean; canCreate?: boolean; emptyTitle: string; emptyDescription: string; now: Date }>()
@@ -17,7 +18,7 @@ const data = computed(() => [...props.items])
 const emptyState = computed(() => ({ title: props.emptyTitle, description: props.emptyDescription, ...(props.canCreate ? { actionLabel: 'Nuevo traspaso' } : {}) }))
 const right = { class: { th: 'text-right', td: 'text-right' } }
 const columns: TableColumn<BranchTransfer, unknown>[] = [
-  { accessorKey: 'folio', header: 'Folio', enableSorting: false, size: 220, meta: { total: { kind: 'count', label: n => `${n} ${n === 1 ? 'traspaso' : 'traspasos'}` } } },
+  { accessorKey: 'folio', header: 'Folio', enableSorting: false, size: 220, meta: { total: { kind: 'count', label: n => transfersText(n) } } },
   { id: 'status', header: 'Estado', enableSorting: false, size: 200 },
   { accessorKey: 'totalQuantity', header: 'Piezas', enableSorting: false, size: 112, meta: right },
   { id: 'next', header: 'Qué sigue', enableSorting: false },
@@ -30,7 +31,7 @@ const { columnOrder, columnPinning, columnSizing, columnVisibility, density, res
 const open = (transfer: BranchTransfer) => emit('open', transfer)
 const { rowProps } = useClickableRow<BranchTransfer>(open, { focusable: false })
 const badge = (transfer: BranchTransfer) => ({ label: statusLabels[transfer.status], tone: statusTones[transfer.status] })
-const products = (transfer: BranchTransfer) => `${transfer.lines.length} ${transfer.lines.length === 1 ? 'producto' : 'productos'}`
+const products = (transfer: BranchTransfer) => productsText(transfer.lines.length)
 </script>
 
 <template>
@@ -69,7 +70,7 @@ const products = (transfer: BranchTransfer) => `${transfer.lines.length} ${trans
             </span>
             <span><StatusBadge v-bind="badge(row)" /></span>
           </div>
-          <p class="tr-card-figure hf-figure">{{ row.totalQuantity }}<small>{{ row.totalQuantity === 1 ? 'pieza' : 'piezas' }}</small></p>
+          <p class="tr-card-figure hf-figure">{{ row.totalQuantity }}<small>{{ plural(row.totalQuantity, 'pieza', 'piezas') }}</small></p>
         </article>
       </template>
     </AppDataTable>
