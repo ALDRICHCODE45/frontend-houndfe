@@ -44,7 +44,7 @@ describe('shipping settings permission registration (ODD shipping-settings T1)',
 
   it('keeps existing codes unchanged and well-formed grants beside malformed siblings', () => {
     updateAbilityFromPermissionCodes([
-      'read:Product', 'validate:DeliveryZone', 'validate:DeliveryZone:extra', 'approve:DeliveryZone',
+      'read:Product', 'validate:DeliveryZone', 'validate:DeliveryZone:extra', 'authorize:DeliveryZone',
       'read:ShippingSettings', 'read:Unknown',
     ])
     expect(ability.can('read', 'Product')).toBe(true)

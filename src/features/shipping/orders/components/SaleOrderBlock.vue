@@ -63,6 +63,8 @@ interface OrderBlockSale {
   shippingChargeCents?: number | null
   folio?: string | null
   customer?: { id?: string; name: string } | null
+  /** Handoff 70 §8.4: the lines name the product of a SALE_STOCK_SHORTAGE in the handover. */
+  items?: Array<{ productName: string; variantName?: string | null; stockShortageQuantity?: number }>
   shippingAddress?: AddressFormatInput | null
   /** Filled from tracking (handoff 38 §3.1); passed through by the sale detail decoder. */
   estimatedDeliveryAt?: string | null
@@ -382,6 +384,7 @@ function runAction(key: string) {
       :sale-id="sale.id"
       :open-debt-cents="Math.max(0, sale.debtCents)"
       :title="handoverTitle"
+      :items="sale.items"
       :portal-class="portalClass"
     />
     <LabelPurchaseDialog

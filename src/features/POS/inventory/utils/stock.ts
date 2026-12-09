@@ -1,7 +1,10 @@
+import { readStock, type StockFacts, type StockReading } from '@/features/POS/products/utils/stockReading'
 import type { AdjustmentDialogTarget, KardexFilterOption, StockSnapshot } from '../interfaces/inventory.types'
 
 export interface BucketRow {
   kind: 'untracked' | 'lot' | 'variant'
+  /** Handoff 70 §6: «5 · 2 apartados» for a variant with reserved units; null otherwise. */
+  reading?: StockReading | null
   // The product id is never needed: the untracked bucket is the product itself.
   id?: string
   label: string
@@ -34,19 +37,27 @@ export function untrackedLabel(stock: StockSnapshot) {
   return bucketKind(stock) === 'product' ? stock.product.name : 'Sin lote'
 }
 
+// Added only when something is reserved, so rows without it keep their exact shape.
+function readingOf(quantity: number, facts: StockFacts): { reading?: StockReading } {
+  const reading = readStock(quantity, { stockOnHand: facts.stockOnHand, reserved: facts.reserved ?? null })
+  return reading ? { reading } : {}
+}
+
 // The server sends lots in FEFO order (expiration, then id): keep it.
 export function bucketRows(stock: StockSnapshot): BucketRow[] {
   if (!stock.product.useStock) return []
   if (stock.variants.length) {
     return stock.variants.map(variant => ({
       kind: 'variant', id: variant.id, label: variant.label, quantity: variant.quantity, version: variant.version,
-      expired: false, expiration: null,
+      expired: false, expiration: null, ...readingOf(variant.quantity, variant),
     }))
   }
   return [
     {
       kind: 'untracked', label: untrackedLabel(stock), quantity: stock.product.untracked.quantity,
       version: stock.product.untracked.version, expired: false, expiration: null,
+      // A plain product's one bucket is the product: its reading is the product's.
+      ...(stock.lots.length === 0 ? readingOf(stock.product.untracked.quantity, stock.product) : {}),
     },
     ...stock.lots.map((lot): BucketRow => ({
       kind: 'lot', id: lot.id, label: `Lote ${lot.lotNumber}`, quantity: lot.quantity, version: lot.version,
@@ -57,20 +68,37 @@ export function bucketRows(stock: StockSnapshot): BucketRow[] {
 
 // Always read from the current snapshot, so a reload hands the open dialog the
 // new quantity and version.
+// Handoff 70 §6: a physical count is measured against the physical figure. The reserved units are
+// known per variant and per product, never per lot: a product with lots only gets a warning.
+const reservedUnits = (reserved: { total: number } | undefined) => (reserved && reserved.total > 0 ? reserved.total : 0)
+const withReserved = (units: number) => (units > 0 ? { reserved: units } : {})
+const withUnattributed = (units: number) => (units > 0 ? { unattributedReserved: units } : {})
+
 export function adjustmentTargetFor(stock: StockSnapshot, row: BucketRow): AdjustmentDialogTarget | null {
   const base = { productId: stock.product.id, productName: stock.product.name }
+  const productReserved = reservedUnits(stock.product.reserved)
+  const plain = stock.lots.length === 0
   if (row.kind === 'untracked') {
     const { quantity, version } = stock.product.untracked
-    return { ...base, bucketLabel: row.label, quantity, version }
+    return {
+      ...base, bucketLabel: row.label, quantity, version,
+      ...(plain ? withReserved(productReserved) : withUnattributed(productReserved)),
+    }
   }
   if (row.kind === 'lot') {
     const lot = stock.lots.find(item => item.id === row.id)
     if (!lot) return null
-    return { ...base, lotId: lot.id, bucketLabel: `Lote ${lot.lotNumber}`, quantity: lot.quantity, version: lot.version }
+    return {
+      ...base, lotId: lot.id, bucketLabel: `Lote ${lot.lotNumber}`, quantity: lot.quantity, version: lot.version,
+      ...withUnattributed(productReserved),
+    }
   }
   const variant = stock.variants.find(item => item.id === row.id)
   if (!variant) return null
-  return { ...base, variantId: variant.id, bucketLabel: variant.label, quantity: variant.quantity, version: variant.version }
+  return {
+    ...base, variantId: variant.id, bucketLabel: variant.label, quantity: variant.quantity, version: variant.version,
+    ...withReserved(reservedUnits(variant.reserved)),
+  }
 }
 
 export function kardexFilters(stock: StockSnapshot): KardexFilterOption[] {

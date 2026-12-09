@@ -52,7 +52,7 @@ describe('ProductSummaryPanel reserved stock (restock backorder S6)', () => {
     const wrapper = mount(ProductSummaryPanel, { props: { ...props, stockTotal: 1, reservedStock: 2 } })
     const stock = wrapper.get('[data-summary="stock"]')
     expect(stock.text()).toContain('Disponible 1')
-    expect(stock.text()).toContain('Apartado 2')
+    expect(stock.text()).toContain('2 apartados')
   })
 
   it('keeps the plain total with reserved 0 or absent', () => {

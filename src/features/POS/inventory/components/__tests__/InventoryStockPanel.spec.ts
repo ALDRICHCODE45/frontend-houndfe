@@ -463,3 +463,44 @@ describe('stock panel — column layout (premium tables T9)', () => {
     expect(labels).toEqual(['Lote', 'Vence', 'Existencias'])
   })
 })
+
+// reserved-stock T1 (handoff 70 §6): physical / reserved / available only when something is reserved.
+describe('reserved stock in the panel', () => {
+  const reservedStock = snapshot({
+    product: {
+      id: 'p2', name: 'Collar ajustable', useStock: true, quantity: 790, untracked: { quantity: 0, version: 0 }, sellable: 790,
+      stockOnHand: 810, reserved: { total: 20, backorders: 5, deferredSales: 15 },
+    },
+    lots: [],
+    variants: [
+      { id: 'v1', label: 'Chica', quantity: 3, version: 1, stockOnHand: 5, reserved: { total: 2, backorders: 0, deferredSales: 2 } },
+      { id: 'v2', label: 'Grande', quantity: 9, version: 1, stockOnHand: 9, reserved: { total: 0, backorders: 0, deferredSales: 0 } },
+    ],
+  })
+
+  it('shows En almacén, Apartados with the breakdown and Disponible', async () => {
+    vi.mocked(inventoryApi.getStock).mockResolvedValue(reservedStock)
+    vi.mocked(inventoryApi.listMovements).mockResolvedValue({ items: [], nextCursor: null })
+    const wrapper = setup({}, 'p2')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="stock-on-hand"]').text()).toBe('810')
+    expect(wrapper.get('[data-testid="stock-reserved"]').text()).toBe('20')
+    expect(wrapper.get('[data-testid="stock-total"]').text()).toBe('790')
+    expect(wrapper.get('[data-testid="stock-reserved-breakdown"]').text()).toBe(
+      '15 en ventas por entregar · 5 en pedidos por reposición',
+    )
+    const quantities = rows(wrapper).map(row => row.get('[data-testid="stock-quantity"]').text().replace(/\s+/g, ' '))
+    expect(quantities[0]).toContain('5 · 2 apartados')
+    expect(quantities[0]).toContain('Disponible 3')
+    expect(quantities[1]).toBe('9')
+  })
+
+  it('keeps today\'s figures with nothing reserved', async () => {
+    vi.mocked(inventoryApi.getStock).mockResolvedValue(variantStock)
+    vi.mocked(inventoryApi.listMovements).mockResolvedValue({ items: [], nextCursor: null })
+    const wrapper = setup({}, 'p2')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="stock-on-hand"]').exists()).toBe(false)
+    expect(total(wrapper)).toBe('24')
+  })
+})

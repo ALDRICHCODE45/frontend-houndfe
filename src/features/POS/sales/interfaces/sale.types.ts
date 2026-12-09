@@ -122,7 +122,19 @@ export interface ConfirmedSaleRow {
   itemsPreview?: SaleRowItemPreview[]
   /** Handoff 28 §2.1: number of lines (not units); «+N más» is `itemsCount - itemsPreview.length`. */
   itemsCount?: number
+  /** Handoff 70 §8.3: some line misses stock taken by another sale; always present on T2 rows. */
+  hasStockShortage?: boolean
 }
+
+/** Handoff 70 §8.5: answer of `POST /sales/:id/stock/re-reserve`. */
+export interface SaleStockReReserveResponse {
+  saleId: string
+  hasStockShortage: boolean
+  reReserved: Array<{ productId: string; variantId: string | null; quantity: number }>
+}
+
+/** Handoff 70 §3: what the charge did with the stock (`AT_DELIVERY` = reserved; deducts on delivery). */
+export type SaleStockMode = 'AT_SALE' | 'AT_DELIVERY'
 
 /** `POS` rung at the counter, `ONLINE` a chatbot sale. */
 export type SaleChannel = 'POS' | 'ONLINE'
@@ -277,6 +289,10 @@ export interface SaleDetailItem {
    * `null` on every other line; absent on sales from before the field.
    */
   zeroPriceApproval?: SaleLineZeroPriceApproval | null
+  /** Handoff 70 §3: units this line holds reserved (0 once delivered or cancelled, and on AT_SALE). */
+  reservedQuantity?: number
+  /** Handoff 70 §8.3: units another sale took with a manager PIN, still missing. */
+  stockShortageQuantity?: number
 }
 
 /**
@@ -433,6 +449,12 @@ export interface SaleDetail {
   quotationFolio?: string | null
   /** BE handoff 24 §1: the pay-in-store hold. `parseSaleDetail` fills null when absent. */
   hold?: SaleHold | null
+  /** Handoff 70 §3: captured at the charge; absent on older payloads (= AT_SALE). */
+  stockMode?: SaleStockMode
+  /** Handoff 70 §8.3: some line has `stockShortageQuantity > 0`. */
+  hasStockShortage?: boolean
+  /** Shipping-zones T7: `PICKUP` (store pickup) / `DELIVERY` on bot sales; absent on POS sales. */
+  fulfillmentMode?: 'DELIVERY' | 'PICKUP'
 }
 
 /** One refund obligation of a cancelled sale: the pending-list row without `saleId`. */
@@ -563,6 +585,11 @@ export type ChargeSalePayload = (
 ) & {
   /** Handoff 67 S3: approvals of the lines without price; omitted when there are none. */
   unpricedLineApprovals?: UnpricedLineApprovalEntry[]
+  /**
+   * Handoff 70 §8.2: a manager authorizes selling stock held by deferred sales. Built only by the
+   * approval dialog at send time; the PIN is blanked once the request ends.
+   */
+  reservedStockApproval?: { approverUserId: string; pin: string }
 }
 
 /**
@@ -648,6 +675,8 @@ export type ChargeDomainErrorCode =
   | 'STOCK_INSUFFICIENT_AT_CONFIRM'
   // Restock backorders: 409 on charge when `available + reserved` covers the sale but units are held for backorders.
   | 'STOCK_RESERVED_FOR_BACKORDER'
+  // Handoff 70 §8.1: 409 when deferred sales hold the missing units (PIN flow when pinOverrideAllowed).
+  | 'STOCK_RESERVED_FOR_DEFERRED_SALE'
   | 'IDEMPOTENCY_KEY_CONFLICT'
   | 'IDEMPOTENCY_KEY_IN_FLIGHT'
   | 'IDEMPOTENCY_KEY_REQUIRED'
@@ -670,11 +699,10 @@ export type ChargeDomainErrorCode =
   | 'CHANGE_EXCEEDS_CASH_TENDERED'
 
 /** Restock backorders: advisory notice on the touched line of an add-item / PATCH response only. Never persisted. */
-export interface SaleItemStockWarning {
-  code: 'STOCK_RESERVED_FOR_BACKORDER'
-  available: number
-  reserved: number
-}
+export type SaleItemStockWarning =
+  | { code: 'STOCK_RESERVED_FOR_BACKORDER'; available: number; reserved: number }
+  // Handoff 70 §8.1: the line was added although deferred sales hold the missing units.
+  | { code: 'STOCK_RESERVED_FOR_DEFERRED_SALE'; available: number; reservedForDeferredSales: number }
 
 export interface SaleItem {
   id: string

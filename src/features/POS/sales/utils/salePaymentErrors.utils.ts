@@ -75,6 +75,11 @@ const ERROR_ACTIONS: Record<ChargeDomainErrorCode, SalePaymentUxAction> = {
     type: 'refetch',
     message: reservedForBackorderChargeMessage(undefined, undefined),
   },
+  // Handoff 70 §8.1: SalesView resolves it first (figures, manager PIN); this is the fallback text.
+  STOCK_RESERVED_FOR_DEFERRED_SALE: {
+    type: 'refetch',
+    message: 'Hay unidades apartadas para ventas por entregar. La venta sigue abierta: ajusta las cantidades para cobrar.',
+  },
   IDEMPOTENCY_KEY_CONFLICT: {
     type: 'new-key',
     message: 'Ese intento ya fue usado con otros datos. Genera una nueva clave y reintenta.',

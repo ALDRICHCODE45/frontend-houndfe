@@ -6,9 +6,12 @@
  * it answers 404 and the picker falls back to the branch members of `GET /users/assignable`, whose PIN
  * state is unknown (the backend then answers APPROVAL_NOT_ALLOWED / APPROVAL_PIN_NOT_SET inline).
  * Any other error reaches the caller. This is the only seam the dialog depends on.
+ *
+ * Handoff 70 §8.2: `purpose: 'RESERVED_STOCK'` lists who may approve selling stock held by deferred
+ * sales (`approve:ReservedStockOverride`). It never falls back: the assignable list cannot tell.
  */
 import { http } from '@/core/shared/api/http'
-import type { ApproverOption, ApproversResult } from '../interfaces/approval.types'
+import type { ApprovalPurpose, ApproverOption, ApproversResult } from '../interfaces/approval.types'
 
 function statusOf(error: unknown): number | null {
   const status = (error as { response?: { status?: unknown } } | null)?.response?.status
@@ -31,7 +34,11 @@ function toOptions(data: unknown): ApproverOption[] {
   return Array.isArray(data) ? data.map(toOption).filter((row): row is ApproverOption => row !== null) : []
 }
 
-export async function loadApprovers(): Promise<ApproversResult> {
+export async function loadApprovers(purpose: ApprovalPurpose = 'PRICE_OVERRIDE'): Promise<ApproversResult> {
+  if (purpose === 'RESERVED_STOCK') {
+    const { data } = await http.get<unknown>('/pos-settings/approvers', { params: { purpose } })
+    return { source: 'approvers', approvers: toOptions(data) }
+  }
   try {
     const { data } = await http.get<unknown>('/pos-settings/approvers')
     return { source: 'approvers', approvers: toOptions(data) }

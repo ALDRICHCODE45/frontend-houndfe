@@ -313,6 +313,7 @@ const BACKEND_PERMISSION_REGISTRY: Record<string, readonly string[]> = {
   Quotation: ['create', 'read', 'update', 'delete'],
   SaleRefund: ['read', 'update'],
   DeliveryZone: ['read', 'manage', 'validate'],
+  ReservedStockOverride: ['approve'],
   ShippingSettings: ['read', 'update'],
   // ODD owner-decisions-permissions T6 (handoffs 59 §4 and 63 §2).
   DeliveryRoute: ['create', 'read', 'update', 'delete', 'start'],
@@ -794,6 +795,24 @@ describe('POS manager approval permissions copy', () => {
   })
 })
 
+// reserved-stock T2 (handoff 70 §8.2): selling stock held by deferred sales with a manager PIN.
+describe('Reserved stock override permission copy', () => {
+  it('ReservedStockOverride has a Spanish subject label, is visible and sits under Ventas', () => {
+    expect(getSubjectLabel('ReservedStockOverride')).toBe('Venta de stock apartado')
+    expect(isSubjectHidden('ReservedStockOverride')).toBe(false)
+    expect(getSubjectArea('ReservedStockOverride').id).toBe('sales')
+  })
+
+  it('names approve:ReservedStockOverride and explains the PIN', () => {
+    expect(getPermissionLabel('ReservedStockOverride', 'approve')).toBe('Autorizar la venta de stock apartado')
+    expect(getPermissionDescription('ReservedStockOverride', 'approve')).toContain('PIN')
+  })
+
+  it('an unknown pair with approve falls back to «Autorizar»', () => {
+    expect(getPermissionLabel('Sale', 'approve')).toContain('Autorizar')
+  })
+})
+
 // ODD pos-sale-ux-redesign T4i (handoff 44 §6.1): removing automatic promotions from a sale.
 describe('Sale promotion removal permission copy', () => {
   it('SalePromotion has a Spanish subject label and is visible', () => {
@@ -822,7 +841,7 @@ describe('permissions i18n — ProductCost', () => {
 // S5b: backend subjects grouped into business modules, in workflow order inside each area.
 const S5B_MODULES: Array<[string, string, string[]]> = [
   ['sales', 'Resumen de ventas', ['Analytics']],
-  ['sales', 'Ventas', ['Sale', 'SalePromotion', 'PriceOverride']],
+  ['sales', 'Ventas', ['Sale', 'SalePromotion', 'PriceOverride', 'ReservedStockOverride']],
   ['sales', 'Comentarios en ventas', ['SaleComment']],
   ['sales', 'Cotizaciones', ['Quotation']],
   ['sales', 'Promociones', ['Promotion']],

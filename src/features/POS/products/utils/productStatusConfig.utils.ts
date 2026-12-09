@@ -1,5 +1,6 @@
 import type { AppBadgeTone, StatusBadgeTone } from '@/core/shared/utils/badge.utils'
 import type { Product, ProductType as ProductTypeAlias } from '../interfaces/product.types'
+import { readStock, type StockReading } from './stockReading'
 
 /** Product status → StatusBadge tone: archived-like states are neutral, never red. */
 export const productStatusConfig = {
@@ -100,6 +101,17 @@ export const getProductReservedStock = (
     product.availableToSell ??
     (product.hasVariants ? (product.variantStockTotal ?? product.quantity) : product.quantity)
   return { available, reserved }
+}
+
+/**
+ * Handoff 70 §6: «810 · 20 apartados» for a product, or null when nothing is reserved (backorders or
+ * deferred sales). The available figure is the one the list already shows.
+ */
+export const getProductStockReading = (product: Product): StockReading | null => {
+  const available =
+    product.availableToSell ??
+    (product.hasVariants ? (product.variantStockTotal ?? product.quantity) : product.quantity)
+  return readStock(available, product)
 }
 
 /** Only low or empty stock earns a badge; healthy stock reads as plain text. */

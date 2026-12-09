@@ -61,6 +61,8 @@ export function handoverCloses(code: string): boolean {
 /** Results that change what the screen shows (balance, state): reload the sale and the lists. */
 const RELOADS: ReadonlySet<string> = new Set([
   'ORDER_BALANCE_DUE',
+  // Handoff 70 §8.4: the shortage may have changed under the user (another sale, a re-reservation).
+  'SALE_STOCK_SHORTAGE',
   'HANDOVER_NOT_ALLOWED',
   'SALE_NOT_FOUND',
   'PAYMENT_EXCEEDS_DEBT',

@@ -96,6 +96,8 @@ const SUBJECT_LABELS: Record<string, string> = {
   // ability.ts APP_SUBJECTS.
   PosSettings: 'Ajustes del punto de venta',
   PriceOverride: 'Autorización de precios',
+  // reserved-stock T2 (handoff 70 §8.2). Must stay in sync with auth.types.ts AppSubject + ability.ts.
+  ReservedStockOverride: 'Venta de stock apartado',
   // ODD pos-sale-ux-redesign T4i (handoff 44 §6.1). Must stay in sync with auth.types.ts AppSubject +
   // ability.ts APP_SUBJECTS.
   SalePromotion: 'Promociones en la venta',
@@ -174,7 +176,7 @@ export interface PermissionModule {
  */
 export const PERMISSION_MODULES: readonly PermissionModule[] = [
   { id: 'sales-summary', label: 'Resumen de ventas', area: 'sales', subjects: ['Analytics'] },
-  { id: 'sales', label: 'Ventas', area: 'sales', subjects: ['Sale', 'SalePromotion', 'PriceOverride'] },
+  { id: 'sales', label: 'Ventas', area: 'sales', subjects: ['Sale', 'SalePromotion', 'PriceOverride', 'ReservedStockOverride'] },
   { id: 'sale-comments', label: 'Comentarios en ventas', area: 'sales', subjects: ['SaleComment'] },
   { id: 'quotations', label: 'Cotizaciones', area: 'sales', subjects: ['Quotation'] },
   { id: 'promotions', label: 'Promociones', area: 'sales', subjects: ['Promotion'] },
@@ -340,6 +342,7 @@ const ACTION_ORDER = [
   'create',
   'update',
   'validate',
+  'approve',
   'publish',
   'export',
   'delete',
@@ -1109,6 +1112,14 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
     },
   },
 
+  ReservedStockOverride: {
+    approve: {
+      label: 'Autorizar la venta de stock apartado',
+      description:
+        'Aprobar con un PIN personal que se venda stock apartado para ventas por entregar; esa venta queda con faltante. También deja crear o cambiar ese PIN.',
+    },
+  },
+
   // ROLES-01 — copy for the modules that showed «Permiso del sistema para este recurso.»
   Analytics: {
     read: {
@@ -1386,6 +1397,7 @@ const ACTION_FALLBACK_LABELS: Record<string, string> = {
   manage: 'Acceso total',
   batch_delete: 'Eliminar varios',
   validate: 'Validar',
+  approve: 'Autorizar',
   publish: 'Publicar',
   export: 'Exportar',
   start: 'Iniciar',

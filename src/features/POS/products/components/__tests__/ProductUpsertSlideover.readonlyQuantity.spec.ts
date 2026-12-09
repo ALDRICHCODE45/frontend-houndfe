@@ -83,7 +83,7 @@ describe('ProductUpsertSlideover — read-only quantity', () => {
     await flushPromises()
     const stock = document.querySelector('[data-testid="product-stock-readonly"]')!
     expect(stock.textContent).toContain('Disponible 4')
-    expect(stock.textContent).toContain('Apartado 2')
+    expect(stock.textContent).toContain('2 apartados')
   })
 
   it('keeps the plain figure with reserved 0', async () => {

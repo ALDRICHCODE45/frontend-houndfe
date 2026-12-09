@@ -39,5 +39,11 @@ export function createOrdersFiltersSchema() {
         { value: 'DELIVERED', label: 'Entregado' },
       ],
     }),
+    // Handoff 70 §8.3: orders that lost reserved units to a manager-approved sale.
+    filter.singleEnum({
+      id: 'hasStockShortage',
+      label: 'Stock',
+      options: [{ value: 'true', label: 'Con faltante de stock' }],
+    }),
   ])
 }

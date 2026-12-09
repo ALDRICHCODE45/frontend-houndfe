@@ -23,6 +23,8 @@ describe('kardex labels', () => {
   it.each([
     ['OPENING', 'Apertura'], ['INITIAL', 'Inicial'], ['ADJUSTMENT', 'Ajuste'], ['SALE', 'Venta'],
     ['SALE_CANCELLATION', 'Cancelación de venta'], ['REMOVAL', 'Baja'],
+    // reserved-stock T1 (handoff 70 §7).
+    ['SALE_RESERVE', 'Apartado por venta'], ['SALE_RELEASE', 'Liberación de apartado'],
   ] as const)('names %s «%s»', (type, label) => expect(movementTypeLabel(type)).toBe(label))
 
   it('names the bucket: lot number, variant label or «Sin lote»', () => {

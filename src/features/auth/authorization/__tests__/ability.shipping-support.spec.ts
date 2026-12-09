@@ -33,7 +33,7 @@ describe('ShippingSupport permission registration (ODD shipping-support-policy T
 
   it('keeps the well-formed grant beside malformed siblings', () => {
     updateAbilityFromPermissionCodes([
-      'read:ShippingSupport', 'read:ShippingSupport:extra', 'approve:ShippingSupport', 'manage:ShippingSupports',
+      'read:ShippingSupport', 'read:ShippingSupport:extra', 'authorize:ShippingSupport', 'manage:ShippingSupports',
     ])
     expect(ability.can('read', subject)).toBe(true)
     expect(ability.can('manage', subject)).toBe(false)

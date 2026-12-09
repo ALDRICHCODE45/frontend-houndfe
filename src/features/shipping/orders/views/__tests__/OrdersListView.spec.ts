@@ -443,3 +443,15 @@ describe('OrdersListView — tracking', () => {
     expect(wrapper.findAll('[data-testid="order-last-event"]')).toHaveLength(0)
   })
 })
+
+// reserved-stock T2 (handoff 70 §8.3): «Falta stock» on the row.
+describe('OrdersListView — stock shortage', () => {
+  it('marks a row with «Falta stock» only when hasStockShortage', async () => {
+    state.data.value = [{ ...pickupRow, hasStockShortage: true }, carrierRow]
+    const wrapper = mountList()
+    await flushPromises()
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows[0]!.get('[data-testid="order-stock-shortage"]').text()).toContain('Falta stock')
+    expect(rows[1]!.find('[data-testid="order-stock-shortage"]').exists()).toBe(false)
+  })
+})

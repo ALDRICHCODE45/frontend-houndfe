@@ -57,6 +57,9 @@ export type AppAction =
   // ODD owner-decisions-permissions T6 (handoff 59 §1 rows 3-4): start:DeliveryRoute
   // («Iniciar mis rutas asignadas», own routes only). Never implied by create/update.
   | 'start'
+  // reserved-stock T2 (handoff 70 §8.2): approve:ReservedStockOverride, a manager authorizes with
+  // a PIN the sale of stock held by deferred sales. Never implied by validate:PriceOverride.
+  | 'approve'
   | 'manage'
 export type AppSubject =
   | 'Product'
@@ -176,6 +179,8 @@ export type AppSubject =
   // The runtime half is APP_SUBJECTS in authorization/ability.ts.
   | 'PosSettings'
   | 'PriceOverride'
+  // reserved-stock T2 (handoff 70 §8.2): approve:ReservedStockOverride. Runtime half in ability.ts.
+  | 'ReservedStockOverride'
   // Product cost, margin and gain (backend handoff 50 §11, D3); only Manager by default.
   | 'ProductCost'
   // ODD pos-sale-ux-redesign T4i (handoff 44 §6.1): removing / re-applying an automatic promotion

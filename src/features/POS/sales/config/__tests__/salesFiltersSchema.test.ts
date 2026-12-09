@@ -19,7 +19,20 @@ describe('salesFiltersSchema', () => {
       'debtCents',
       'confirmedAt',
       'dueDate',
+      'hasStockShortage',
     ])
+  })
+
+  // reserved-stock T2 (handoff 70 §8.3): «Con faltante de stock» → hasStockShortage=true.
+  it('serializes «Con faltante de stock» as hasStockShortage=true, nothing when off', () => {
+    const schema = createSalesFiltersSchema({ customerOptions: [], customerLoading: false, cashierOptions: [], cashierLoading: false })
+    const field = schema.fields.find(candidate => candidate.id === 'hasStockShortage')!
+    expect(field).toMatchObject({ section: 'Estado', label: 'Stock' })
+    expect('options' in field ? field.options : []).toEqual([{ value: 'true', label: 'Con faltante de stock' }])
+    const state = schema.defaults()
+    expect(schema.serialize(state)).not.toHaveProperty('hasStockShortage')
+    state.hasStockShortage = ['true']
+    expect(schema.serialize(state).hasStockShortage).toBe('true')
   })
 
   it('defines includeNull behavior for paymentMethod, customerId and dueDate', () => {
@@ -114,7 +127,7 @@ describe('salesFiltersSchema', () => {
 
       // REQ-19 invariant: option-array expansion on deliveryStatus MUST NOT change
       // the total field count or section layout.
-      expect(schema.fields).toHaveLength(11)
+      expect(schema.fields).toHaveLength(12)
 
       const sectionCounts = schema.fields.reduce<Record<string, number>>((acc, field) => {
         const section = field.section ?? '__none__'
@@ -123,7 +136,7 @@ describe('salesFiltersSchema', () => {
       }, {})
       expect(sectionCounts).toEqual({
         __none__: 1, // folio (no section)
-        Estado: 4, // status + paymentStatus + paymentMethod + deliveryStatus
+        Estado: 5, // status + paymentStatus + paymentMethod + deliveryStatus + hasStockShortage (handoff 70)
         Personas: 2, // customerId + cashierUserId
         Montos: 2, // totalCents + debtCents
         Fechas: 2, // confirmedAt + dueDate

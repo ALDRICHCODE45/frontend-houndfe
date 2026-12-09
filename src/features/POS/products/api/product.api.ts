@@ -1,6 +1,7 @@
 import type { PaginatedResponse, ServerTableParams } from '@/core/shared/types/table.types'
 import type { AxiosProgressEvent } from 'axios'
 import { http } from '@/core/shared/api/http'
+import { parseReservedBreakdown, type ReservedBreakdown } from '../utils/stockReading'
 import type {
   AddProductAxisBody,
   BrandOption,
@@ -82,18 +83,28 @@ function getBrandName(item: ProductBackendResponse): string {
 }
 
 /**
- * Restock backorder stock fields (handoff 26). Added only when the backend sends them, so a response
- * without them maps exactly as before.
+ * Restock backorder stock fields (handoff 26) and the reserved breakdown (handoff 70 §6). Added only
+ * when the backend sends them, so a response without them maps exactly as before.
  */
+type ReservedStockFields = {
+  stockOnHand?: number
+  reservedForBackorders?: number
+  availableToSell?: number
+  reserved?: ReservedBreakdown
+}
+
 function reservedStockFields(item: {
   stockOnHand?: number
   reservedForBackorders?: number
   availableToSell?: number
-}): { stockOnHand?: number; reservedForBackorders?: number; availableToSell?: number } {
-  const fields: { stockOnHand?: number; reservedForBackorders?: number; availableToSell?: number } = {}
+  reserved?: unknown
+}): ReservedStockFields {
+  const fields: ReservedStockFields = {}
   if (typeof item.stockOnHand === 'number') fields.stockOnHand = item.stockOnHand
   if (typeof item.reservedForBackorders === 'number') fields.reservedForBackorders = item.reservedForBackorders
   if (typeof item.availableToSell === 'number') fields.availableToSell = item.availableToSell
+  const reserved = parseReservedBreakdown(item.reserved)
+  if (reserved) fields.reserved = reserved
   return fields
 }
 
@@ -112,8 +123,9 @@ function mapStatus(item: ProductBackendResponse): Product['status'] {
 
   if (!(item.useStock ?? true)) return 'active'
 
-  // Units held for backorders are promised, not gone: the product is not «Sin stock».
+  // Units held for backorders or deferred sales are promised, not gone: the product is not «Sin stock».
   if ((item.reservedForBackorders ?? 0) > 0) return 'active'
+  if ((parseReservedBreakdown(item.reserved)?.total ?? 0) > 0) return 'active'
 
   if (item.hasVariants && item.variantStockTotal != null) {
     return item.variantStockTotal > 0 ? 'active' : 'out_of_stock'

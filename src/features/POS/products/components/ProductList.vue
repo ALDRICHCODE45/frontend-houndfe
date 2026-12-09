@@ -7,7 +7,7 @@ import {
   type TableDensity,
 } from '@/core/shared/components/DataTable'
 import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActionsMenu.vue'
-import ReservedStockLabel from '@/core/shared/components/ReservedStockLabel.vue'
+import StockReadingLabel from './StockReadingLabel.vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import type { ColumnOrderState, ColumnSizingState } from '@tanstack/vue-table'
@@ -22,7 +22,7 @@ import type {
 import { useProductColumns } from '../composables/useProductColumns'
 import type { Product } from '../interfaces/product.types'
 import {
-  getProductReservedStock,
+  getProductStockReading,
   getProductStockDisplay,
   getProductStockNote,
   getProductStockTone,
@@ -266,10 +266,10 @@ const rowOpen = computed(() => (props.canRead ? open : undefined))
     </template>
 
     <template #quantity-cell="{ row }">
-      <ReservedStockLabel
-        v-if="getProductReservedStock(row.original)"
+      <StockReadingLabel
+        v-if="getProductStockReading(row.original)"
         class="block"
-        v-bind="getProductReservedStock(row.original)!"
+        :reading="getProductStockReading(row.original)!"
       />
       <!-- Owner S13: the low-stock alert stays next to the reserved label. -->
       <StatusBadge
@@ -279,7 +279,7 @@ const rowOpen = computed(() => (props.canRead ? open : undefined))
         aria-prefix="Stock:"
       />
       <span
-        v-else-if="!getProductReservedStock(row.original)"
+        v-else-if="!getProductStockReading(row.original)"
         class="hf-figure block"
       >{{ getProductStockDisplay(row.original).label }}</span>
     </template>
@@ -301,7 +301,7 @@ const rowOpen = computed(() => (props.canRead ? open : undefined))
         :label="statusOf(row).label"
         :tone="statusOf(row).tone"
       />
-      <ReservedStockLabel v-if="getProductReservedStock(row)" v-bind="getProductReservedStock(row)!" />
+      <StockReadingLabel v-if="getProductStockReading(row)" :reading="getProductStockReading(row)!" />
     </template>
   </AppDataTable>
 </template>

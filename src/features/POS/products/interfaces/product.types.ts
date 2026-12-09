@@ -1,3 +1,4 @@
+import type { ReservedBreakdown } from '../utils/stockReading'
 type ProductStatus = 'active' | 'inactive' | 'out_of_stock'
 
 // WU4: the advanced catalog vocabulary is owned by the WU2 catalog-settings module.
@@ -61,6 +62,8 @@ export interface Product {
   stockOnHand?: number
   /** Units held for RESERVED restock backorders; the counter cannot sell them. */
   reservedForBackorders?: number
+  /** Handoff 70 §6: every reserved unit (backorders + deferred sales). Absent on older responses. */
+  reserved?: ReservedBreakdown
   /** What the counter can sell now (= `quantity`). */
   availableToSell?: number
   /** PRODUCTOS-08 (handoff 58): when the product was archived (hidden from the list, POS and store); null when active. Absent from older payloads. */
@@ -168,6 +171,8 @@ export interface ProductVariant {
   stockOnHand?: number
   /** Units held for RESERVED restock backorders; the counter cannot sell them. */
   reservedForBackorders?: number
+  /** Handoff 70 §6: every reserved unit (backorders + deferred sales). Absent on older responses. */
+  reserved?: ReservedBreakdown
   /** What the counter can sell now (= `quantity`). */
   availableToSell?: number
   // WU4 persisted-variant catalog fields (PATCH-only; absent on new/inline).
@@ -247,6 +252,8 @@ export interface ProductBackendResponse {
   stockOnHand?: number
   /** Units held for RESERVED restock backorders; the counter cannot sell them. */
   reservedForBackorders?: number
+  /** Handoff 70 §6: every reserved unit (backorders + deferred sales). Absent on older responses. */
+  reserved?: ReservedBreakdown
   /** What the counter can sell now (= `quantity`). */
   availableToSell?: number
   status?: string | null
@@ -299,6 +306,8 @@ export interface ProductVariantBackendResponse {
   stockOnHand?: number
   /** Units held for RESERVED restock backorders; the counter cannot sell them. */
   reservedForBackorders?: number
+  /** Handoff 70 §6: every reserved unit (backorders + deferred sales). Absent on older responses. */
+  reserved?: ReservedBreakdown
   /** What the counter can sell now (= `quantity`). */
   availableToSell?: number
   // WU4 persisted-variant catalog fields (raw response surface).

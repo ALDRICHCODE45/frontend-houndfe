@@ -13,6 +13,8 @@ import { useStockMovements } from '../composables/useStockMovements'
 import { adjustmentTargetFor, bucketKind, bucketRows, kardexFilters, untrackedLabel, type BucketRow } from '../utils/stock'
 import StockAdjustmentDialog from './StockAdjustmentDialog.vue'
 import StockKardex from './StockKardex.vue'
+import StockReadingLabel from '@/features/POS/products/components/StockReadingLabel.vue'
+import { readStock, reservedBreakdownText } from '@/features/POS/products/utils/stockReading'
 
 const props = defineProps<{ productId: string }>()
 const context = useInventoryContext()
@@ -40,6 +42,10 @@ const tableLabel = computed(() =>
 const untracked = computed(() => (stock.value ? untrackedLabel(stock.value) : undefined))
 const kardexError = computed(() => Boolean(movements.error.value) && movements.items.value.length === 0)
 const number = (value: number) => value.toLocaleString('es-MX')
+// Handoff 70 §6: physical / reserved / available, only when something is reserved.
+const productReading = computed(() =>
+  stock.value ? readStock(stock.value.product.quantity, { stockOnHand: stock.value.product.stockOnHand, reserved: stock.value.product.reserved ?? null }) : null,
+)
 
 // The buckets on the shared AppDataTable (premium tables S7). «Vence» exists only next to lots and
 // Acciones only for a role that adjusts; the layout is one for every product. Acciones is the
@@ -110,11 +116,22 @@ function reload() {
         <div class="stock-head">
           <h3 class="stock-title">Existencias</h3>
           <dl class="stock-figures">
-            <div><dt>Total</dt><dd data-testid="stock-total" class="hf-figure">{{ number(stock.product.quantity) }}</dd></div>
+            <template v-if="productReading">
+              <div><dt>En almacén</dt><dd data-testid="stock-on-hand" class="hf-figure">{{ number(productReading.onHand) }}</dd></div>
+              <div>
+                <dt>Apartados</dt>
+                <dd data-testid="stock-reserved" class="hf-figure stock-reserved">{{ number(productReading.reserved.total) }}</dd>
+              </div>
+            </template>
+            <div>
+              <dt>{{ productReading ? 'Disponible' : 'Total' }}</dt>
+              <dd data-testid="stock-total" class="hf-figure">{{ number(stock.product.quantity) }}</dd>
+            </div>
             <div v-if="stock.product.sellable !== null">
               <dt>Vendible</dt><dd data-testid="stock-sellable" class="hf-figure">{{ number(stock.product.sellable) }}</dd>
             </div>
           </dl>
+          <p v-if="productReading" data-testid="stock-reserved-breakdown" class="stock-breakdown">{{ reservedBreakdownText(productReading) }}</p>
         </div>
         <div class="stock-surface" data-testid="stock-table">
           <AppDataTable
@@ -144,7 +161,10 @@ function reload() {
               <span class="stock-when">{{ row.original.expiration ?? '—' }}</span>
             </template>
             <template #quantity-cell="{ row }">
-              <span data-testid="stock-quantity" class="hf-figure">{{ number(row.original.quantity) }}</span>
+              <span data-testid="stock-quantity" class="hf-figure">
+                <StockReadingLabel v-if="row.original.reading" class="items-end" :reading="row.original.reading" />
+                <template v-else>{{ number(row.original.quantity) }}</template>
+              </span>
             </template>
             <template #actions-header><span class="sr-only">Acciones</span></template>
             <template #actions-cell="{ row }">
@@ -163,7 +183,10 @@ function reload() {
                   <span v-if="row.expired" class="hf-row-secondary">No se vende</span>
                   <span v-if="row.expiration" class="hf-row-secondary stock-expires">{{ row.expired ? 'Venció' : 'Vence' }} {{ row.expiration }}</span>
                 </div>
-                <span data-testid="stock-quantity" class="hf-figure stock-card-quantity">{{ number(row.quantity) }}</span>
+                <span data-testid="stock-quantity" class="hf-figure stock-card-quantity">
+                  <StockReadingLabel v-if="row.reading" class="items-end text-right" :reading="row.reading" />
+                  <template v-else>{{ number(row.quantity) }}</template>
+                </span>
                 <UButton
                   v-if="context.canAdjust" data-testid="stock-adjust" size="sm" color="neutral" variant="outline"
                   label="Ajustar" :aria-label="`Ajustar stock de ${row.label}`" @click="selected = row"
@@ -198,6 +221,8 @@ function reload() {
 .stock-figures > div { display: grid; gap: 2px; justify-items: end; }
 .stock-figures dt { font-size: 13px; color: var(--hf-muted); }
 .stock-figures dd { margin: 0; font-size: 22px; font-weight: 600; color: var(--hf-heading); }
+.stock-figures dd.stock-reserved { color: var(--hf-warning); }
+.stock-breakdown { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--hf-muted); text-align: right; }
 /* From md the table sits in the same bordered card as the kardex; phone cards keep their own. */
 @media (min-width: 768px) {
   .stock-surface { overflow: hidden; border: 1px solid var(--hf-border); border-radius: 12px; background: var(--hf-surface); }

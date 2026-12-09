@@ -41,10 +41,15 @@ watch(() => [form.mode, form.quantity, form.reason, form.note], () => {
 watch(() => form.mode, (mode) => { if (mode === 'count') form.reason = 'PHYSICAL_COUNT' })
 
 const counted = computed(() => form.mode === 'count')
+// Handoff 70 §6: the delta still applies to the available figure, but a physical count is measured
+// against the physical one (available + reserved): 790 + 20 on hand, 805 counted → −5.
+const reservedUnits = computed(() => props.target.reserved ?? 0)
+const onHand = computed(() => props.target.quantity + reservedUnits.value)
+const unitsText = (value: number) => `${value.toLocaleString('es-MX')} ${value === 1 ? 'unidad apartada' : 'unidades apartadas'}`
 const quantity = computed(() => /^\d+$/.test(form.quantity.trim()) ? Number(form.quantity.trim()) : null)
 const delta = computed(() => {
   if (quantity.value === null) return null
-  return counted.value ? countDelta(quantity.value, props.target.quantity) : signedDelta(form.mode as 'add' | 'remove', quantity.value)
+  return counted.value ? countDelta(quantity.value, onHand.value) : signedDelta(form.mode as 'add' | 'remove', quantity.value)
 })
 const resulting = computed(() => delta.value === null ? null : props.target.quantity + delta.value)
 
@@ -145,7 +150,15 @@ function onOpenChange(value: boolean) {
         <dl data-testid="adjustment-summary" class="inventory-summary">
           <div><dt>Producto</dt><dd>{{ target.productName }}</dd></div>
           <div v-if="target.bucketLabel !== target.productName"><dt>Ubicación</dt><dd>{{ target.bucketLabel }}</dd></div>
-          <div><dt>Stock actual</dt><dd class="hf-figure">{{ target.quantity.toLocaleString('es-MX') }}</dd></div>
+          <template v-if="reservedUnits > 0">
+            <div><dt>En almacén</dt><dd class="hf-figure">{{ onHand.toLocaleString('es-MX') }}</dd></div>
+            <div>
+              <dt>Apartado</dt>
+              <dd class="hf-figure">{{ reservedUnits.toLocaleString('es-MX') }} {{ reservedUnits === 1 ? 'apartado' : 'apartados' }}</dd>
+            </div>
+            <div><dt>Disponible</dt><dd class="hf-figure">{{ target.quantity.toLocaleString('es-MX') }}</dd></div>
+          </template>
+          <div v-else><dt>Stock actual</dt><dd class="hf-figure">{{ target.quantity.toLocaleString('es-MX') }}</dd></div>
           <div v-if="resulting !== null && !quantityIssue" data-testid="adjustment-result">
             <dt>Quedará en</dt><dd class="hf-figure">{{ resulting.toLocaleString('es-MX') }}</dd>
           </div>
@@ -178,6 +191,13 @@ function onOpenChange(value: boolean) {
             <span data-testid="count-delta" class="hf-figure">{{ deltaText }}</span>
           </template>
         </UFormField>
+        <p v-if="counted && reservedUnits > 0" data-testid="count-reserved-note" class="inventory-note">
+          Cuenta todo lo que hay en el almacén, incluidas las {{ unitsText(reservedUnits) }}.
+        </p>
+        <p v-else-if="counted && target.unattributedReserved" data-testid="count-reserved-note" class="inventory-note">
+          Este producto tiene {{ unitsText(target.unattributedReserved) }} que no se reparten por lote. Resta lo
+          apartado de lo que cuentes, o cuenta el producto completo.
+        </p>
 
         <UFormField label="Motivo" name="reason" required :error="reasonError">
           <USelect
@@ -245,6 +265,7 @@ function onOpenChange(value: boolean) {
 .inventory-summary > div { display: flex; justify-content: space-between; gap: 12px; min-width: 0; }
 .inventory-summary dt { color: var(--hf-muted); }
 .inventory-summary dd { margin: 0; min-width: 0; font-weight: 600; color: var(--hf-heading); text-align: right; overflow-wrap: anywhere; }
+.inventory-note { margin: -8px 0 0; font-size: 13px; color: var(--hf-muted); }
 .inventory-count { margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--hf-warning); text-align: right; }
 .inventory-count.at-limit { color: var(--hf-danger); }
 .inventory-alert { margin: 0; padding: 12px; border: 1px solid var(--hf-danger-border); border-radius: 8px; background: var(--hf-danger-soft); color: var(--hf-danger); font-size: 13px; }

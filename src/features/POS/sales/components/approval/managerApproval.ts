@@ -139,6 +139,8 @@ export function describeApprovalRequest(details: ApprovalRequiredDetails): Appro
 export interface ApprovalMessageContext {
   approverName?: string
   now?: Date
+  /** Handoff 70 §8.2: what is being approved (the NOT_ALLOWED text names it). */
+  purpose?: 'PRICE_OVERRIDE' | 'RESERVED_STOCK'
 }
 
 /** Spanish inline message for an approval error (never mentions the PIN digits). */
@@ -161,7 +163,9 @@ export function approvalErrorMessage(error: ApprovalError, context: ApprovalMess
     case 'APPROVAL_PIN_NOT_SET':
       return `${who} todavía no tiene PIN. Puede crearlo en Mi perfil, o elige a otra persona.`
     case 'APPROVAL_NOT_ALLOWED':
-      return `${who} no puede autorizar precios en esta sucursal. Elige a otra persona.`
+      return context.purpose === 'RESERVED_STOCK'
+        ? `${who} no puede autorizar la venta de stock apartado en esta sucursal. Elige a otra persona.`
+        : `${who} no puede autorizar precios en esta sucursal. Elige a otra persona.`
     case 'APPROVAL_REASON_REQUIRED':
       return `Escribe el motivo del cambio (de ${REASON_MIN} a ${REASON_MAX} caracteres).`
     case 'APPROVAL_REQUIRED':
@@ -222,9 +226,24 @@ export function withApproval<T extends object>(
   }
 }
 
+/**
+ * The reserved-stock re-send (handoff 70 §8.2): the SAME charge body plus `reservedStockApproval`.
+ * A fresh object; the original is never mutated.
+ */
+export function withReservedStockApproval<T extends object>(
+  original: T,
+  approval: ManagerApproval,
+): T & { reservedStockApproval: ManagerApproval } {
+  return { ...original, reservedStockApproval: { approverUserId: approval.approverUserId, pin: approval.pin } }
+}
+
 /** Blank the PIN of a sent body and drop the serialized request kept by an axios error. */
-export function scrubApprovalRequest(body: { approval?: ManagerApproval } | null | undefined, error?: unknown): void {
+export function scrubApprovalRequest(
+  body: { approval?: ManagerApproval; reservedStockApproval?: ManagerApproval } | null | undefined,
+  error?: unknown,
+): void {
   if (body?.approval) body.approval.pin = ''
+  if (body?.reservedStockApproval) body.reservedStockApproval.pin = ''
   if (error && typeof error === 'object') {
     const config = (error as { config?: { data?: unknown } }).config
     if (config && 'data' in config) config.data = undefined

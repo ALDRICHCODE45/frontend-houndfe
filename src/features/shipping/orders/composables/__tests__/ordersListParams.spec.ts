@@ -73,3 +73,11 @@ describe('ORDERS_VIEWS', () => {
     expect(sanitizeOrdersViewQuery(null)).toBeUndefined()
   })
 })
+
+// reserved-stock T2 (handoff 70 §8.3): «Con faltante de stock».
+describe('buildOrdersListParams — stock shortage', () => {
+  it('sends hasStockShortage=true only when the filter is on', () => {
+    expect(buildOrdersListParams(table, { hasStockShortage: ['true'] }, 'todos')).toMatchObject({ hasStockShortage: true })
+    expect(buildOrdersListParams(table, {}, 'todos')).not.toHaveProperty('hasStockShortage')
+  })
+})

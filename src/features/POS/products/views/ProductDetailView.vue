@@ -2489,6 +2489,8 @@ const variantTableRows = computed<ProductVariantRow[]>(() =>
         barcode: variant.barcode ?? '',
         quantity: variant.quantity,
         reservedForBackorders: variant.reservedForBackorders,
+        stockOnHand: variant.stockOnHand,
+        reserved: variant.reserved,
         priceCents: getPublicPrice(variant)?.priceCents ?? 0,
         deleteName: variant.name,
         options: hasAxes.value ? variantValuesFor(variant, axisNames.value) : undefined,
@@ -3024,7 +3026,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                   <ReadOnlyStock
                     v-if="!isCreateMode"
                     :value="formState.quantity"
-                    :reserved="product?.reservedForBackorders"
+                    :stock="product"
                     label="Existencias"
                     data-testid="product-detail-stock-readonly"
                   />
@@ -3313,6 +3315,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
           :show-cost="canViewCost"
           :stock-total="previewStockTotal"
           :reserved-stock="isCreateMode ? null : product?.reservedForBackorders"
+          :stock-facts="isCreateMode ? null : product"
           :checklist="previewChecklistItems"
           :completed-items="previewCompletedItems"
           :applicable-items="previewApplicableChecklistItems.length"
@@ -3817,7 +3820,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             <ReadOnlyStock
               v-if="!isCreateMode && editingVariantId"
               :value="variantState.quantity"
-              :reserved="findSavedVariant(editingVariantId)?.reservedForBackorders"
+              :stock="findSavedVariant(editingVariantId)"
               label="Existencias"
               data-testid="variant-edit-stock-readonly"
             />

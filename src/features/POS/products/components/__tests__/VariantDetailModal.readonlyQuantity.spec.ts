@@ -99,7 +99,7 @@ describe('VariantDetailModal — read-only quantity', () => {
     await mountModal({ quantity: 4, stockOnHand: 6, reservedForBackorders: 2, availableToSell: 4 })
     const stock = q('[data-testid="variant-modal-stock-readonly"]')
     expect(stock.text()).toContain('Disponible 4')
-    expect(stock.text()).toContain('Apartado 2')
+    expect(stock.text()).toContain('2 apartados')
     root?.unmount()
     document.body.innerHTML = ''
     await mountModal({ reservedForBackorders: 0 })

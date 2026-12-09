@@ -28,6 +28,7 @@ import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActi
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import InlinePriceInput from './InlinePriceInput.vue'
 import ReadOnlyStock, { STOCK_ADJUST_HINT } from './ReadOnlyStock.vue'
+import type { ReservedBreakdown } from '../utils/stockReading'
 
 export interface ProductVariantRow {
   id: string
@@ -37,6 +38,9 @@ export interface ProductVariantRow {
   quantity: number | undefined
   /** Units held for restock backorders (saved rows): shown only when above 0. */
   reservedForBackorders?: number
+  /** Handoff 70 §6: physical units and every reserved unit (backorders + deferred sales). */
+  stockOnHand?: number
+  reserved?: ReservedBreakdown
   priceCents: number
   /** Name used in the owner's delete confirmation. */
   deleteName: string
@@ -199,7 +203,7 @@ function actionsFor(): RowAction[] {
             <ReadOnlyStock
               v-if="!pending"
               :value="row.quantity ?? 0"
-              :reserved="row.reservedForBackorders"
+              :stock="row"
               :label="`Existencias de ${row.label}`"
               compact
               hide-hint

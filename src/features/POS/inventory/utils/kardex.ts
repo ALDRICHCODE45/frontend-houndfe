@@ -8,6 +8,8 @@ const TYPE_LABELS: Record<MovementType, string> = {
   SALE: 'Venta',
   SALE_CANCELLATION: 'Cancelación de venta',
   REMOVAL: 'Baja',
+  SALE_RESERVE: 'Apartado por venta',
+  SALE_RELEASE: 'Liberación de apartado',
 }
 const REMOVAL_LABELS: Record<RemovalCause, string> = {
   PRODUCT_DELETED: 'Producto eliminado',

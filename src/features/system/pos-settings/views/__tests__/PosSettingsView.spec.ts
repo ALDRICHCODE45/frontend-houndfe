@@ -37,8 +37,18 @@ const saveButton = (wrapper: VueWrapper) => wrapper.get('[data-testid="pos-setti
 beforeEach(() => {
   vi.clearAllMocks()
   auth.codes = new Set(['read:PosSettings', 'update:PosSettings'])
-  api.get.mockResolvedValue({ manualPriceManagerApprovalPercent: 15, updatedAt: '2026-12-05T16:20:11.512Z' })
-  api.put.mockImplementation(async (_tenant, body) => ({ ...body, updatedAt: '2026-12-06T10:00:00.000Z' }))
+  api.get.mockResolvedValue({
+    manualPriceManagerApprovalPercent: 15,
+    stockDeductionMode: 'AT_SALE',
+    reservedStockPolicy: 'BLOCK',
+    updatedAt: '2026-12-05T16:20:11.512Z',
+  })
+  api.put.mockImplementation(async (_tenant, body) => ({
+    stockDeductionMode: 'AT_SALE' as const,
+    reservedStockPolicy: 'BLOCK' as const,
+    ...body,
+    updatedAt: '2026-12-06T10:00:00.000Z',
+  }))
 })
 
 afterEach(() => {
@@ -121,5 +131,58 @@ describe('PosSettingsView', () => {
     expect(api.get).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="pos-threshold-input"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('No tienes acceso')
+  })
+
+  // reserved-stock T1 (handoff 70 §2): «Cuándo se descuenta el inventario» and «Stock apartado».
+  describe('stock rules', () => {
+    const radio = (wrapper: VueWrapper, group: string, label: string) =>
+      wrapper.get(`[data-testid="${group}"]`).findAll('[role="radio"]').find((node) => node.text() === label)!
+    const stockSave = (wrapper: VueWrapper) => wrapper.get('[data-testid="pos-stock-save"]')
+
+    it('shows both choices as radio groups with the saved values and plain explanations, no checkboxes', async () => {
+      const wrapper = mountView()
+      await flushPromises()
+      expect(wrapper.text()).toContain('Cuándo se descuenta el inventario')
+      expect(wrapper.text()).toContain('Stock apartado')
+      expect(radio(wrapper, 'pos-stock-mode', 'Al vender').attributes('aria-checked')).toBe('true')
+      expect(radio(wrapper, 'pos-stock-mode', 'Al entregar').attributes('aria-checked')).toBe('false')
+      expect(radio(wrapper, 'pos-reserved-policy', 'Bloquear').attributes('aria-checked')).toBe('true')
+      expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="pos-stock-mode-help"]').text()).toContain('al cobrar')
+      expect(stockSave(wrapper).attributes('disabled')).toBeDefined()
+    })
+
+    it('PUTs the chosen mode and policy with the saved threshold', async () => {
+      const wrapper = mountView()
+      await flushPromises()
+      await radio(wrapper, 'pos-stock-mode', 'Al entregar').trigger('click')
+      expect(wrapper.get('[data-testid="pos-stock-mode-help"]').text()).toContain('aparta')
+      await radio(wrapper, 'pos-reserved-policy', 'Permitir con PIN de gerente').trigger('click')
+      await stockSave(wrapper).trigger('click')
+      await flushPromises()
+      expect(api.put).toHaveBeenCalledWith('tenant-1', {
+        manualPriceManagerApprovalPercent: 15,
+        stockDeductionMode: 'AT_DELIVERY',
+        reservedStockPolicy: 'ALLOW_WITH_PIN',
+      })
+      expect(wrapper.get('[data-testid="pos-stock-rules"]').text()).toContain('Guardado')
+    })
+
+    it('is reversible: going back to the saved value disables Guardar', async () => {
+      const wrapper = mountView()
+      await flushPromises()
+      await radio(wrapper, 'pos-stock-mode', 'Al entregar').trigger('click')
+      expect(stockSave(wrapper).attributes('disabled')).toBeUndefined()
+      await radio(wrapper, 'pos-stock-mode', 'Al vender').trigger('click')
+      expect(stockSave(wrapper).attributes('disabled')).toBeDefined()
+    })
+
+    it('is read-only without update:PosSettings', async () => {
+      auth.codes = new Set(['read:PosSettings'])
+      const wrapper = mountView()
+      await flushPromises()
+      expect(radio(wrapper, 'pos-stock-mode', 'Al entregar').attributes('disabled')).toBeDefined()
+      expect(wrapper.find('[data-testid="pos-stock-save"]').exists()).toBe(false)
+    })
   })
 })

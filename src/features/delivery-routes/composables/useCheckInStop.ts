@@ -36,6 +36,8 @@ import {
   type DeliveryRouteErrorSurface,
 } from '../interfaces/errors'
 import type { DeliveryRouteResponseDto } from '../interfaces/delivery-route.types'
+import { invalidateStockReadings } from '@/features/POS/inventory/utils/stockRefresh'
+import { readStockShortage, stockShortageMessage } from '@/features/POS/sales/utils/saleStock.utils'
 
 // useToast is auto-imported by @nuxt/ui/vite plugin (unplugin-auto-import).
 declare const useToast: () => {
@@ -56,6 +58,8 @@ export interface CheckInMutationDeps extends DeliveryRouteErrorSurface {
   invalidateDetail: (args: { queryKey: readonly unknown[] }) => void
   /** Invalidate the per-tenant list prefix query. */
   invalidateList: (args: { queryKey: readonly unknown[] }) => void
+  /** Handoff 70 §4: the check-in converts reserved stock; reload every stock reading. */
+  invalidateStock?: () => void
 }
 
 /**
@@ -76,6 +80,7 @@ export function handleCheckInSuccess(
   void stopId // referenced for audit symmetry; the cache invalidation is route-scoped.
   deps.invalidateDetail({ queryKey: deliveryRouteQueryKeys.detail(tenantId, id) })
   deps.invalidateList({ queryKey: deliveryRouteQueryKeys.listPrefix(tenantId) })
+  deps.invalidateStock?.()
   deps.addToast({ title: DELIVERY_ROUTE_COPY.toasts.checkInSuccess, color: 'success' })
 }
 
@@ -88,6 +93,16 @@ export function handleCheckInSuccess(
  * TRIANGULATE invariant — we never fire a success toast on a rejected promise).
  */
 export function handleCheckInError(error: unknown, deps: CheckInMutationDeps): void {
+  // Handoff 70 §8.4: the sale lost reserved units to another sale; nothing was delivered.
+  const shortage = readStockShortage(error)
+  if (shortage) {
+    deps.addToast({
+      title: stockShortageMessage(shortage),
+      description: 'La venta tiene faltante de stock. Pide en la sucursal que la vuelvan a apartar; la parada sigue pendiente.',
+      color: 'warning',
+    })
+    return
+  }
   surfaceDeliveryRouteError(error, 'toast', deps, 'No se pudo marcar la parada como entregada')
 }
 
@@ -122,6 +137,7 @@ export function useCheckInStop() {
         invalidateList: ({ queryKey }) => {
           void queryClient.invalidateQueries({ queryKey })
         },
+        invalidateStock: () => invalidateStockReadings(queryClient, tenantId.value ?? ''),
         addToast: (t) => toast.add(t),
       })
     },

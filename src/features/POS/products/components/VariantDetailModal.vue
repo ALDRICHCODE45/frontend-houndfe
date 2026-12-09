@@ -408,7 +408,7 @@ function handleCancel() {
             <UFormField label="Cantidad">
               <ReadOnlyStock
                 :value="variant.quantity"
-                :reserved="variant.reservedForBackorders"
+                :stock="variant"
                 label="Cantidad"
                 data-testid="variant-modal-stock-readonly"
               />

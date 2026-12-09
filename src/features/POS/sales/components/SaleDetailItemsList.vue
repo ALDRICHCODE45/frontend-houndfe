@@ -8,6 +8,8 @@ import SaleItemBadges from './SaleItemBadges.vue'
 import SaleLinePetLabel from './SaleLinePetLabel.vue'
 import SaleLineZeroPriceNote from './SaleLineZeroPriceNote.vue'
 import { zeroPriceApprovalNote } from '../utils/zeroPrice.utils'
+import { lineStockNote } from '../utils/saleStock.utils'
+import SaleLineStockNote from './SaleLineStockNote.vue'
 
 const props = defineProps<{
   items: SaleDetailItem[]
@@ -41,6 +43,8 @@ const itemsView = computed(() =>
       priceOverridden,
       hasLineDiscount,
       zeroPriceNote,
+      // Handoff 70 §3 / §8.3: «Apartado: 1 · Falta: 2»; null when the line holds and misses nothing.
+      stockNote: lineStockNote(item),
       isGift: item.zeroPriceApproval?.kind === 'gift' && zeroPriceNote !== null,
     }
   }),
@@ -71,6 +75,7 @@ const countText = computed(() => {
         <p class="line-clamp-2 text-sm font-semibold text-(--hf-heading)">{{ item.productName }}</p>
         <p v-if="item.variantName" class="text-[13px] text-(--hf-muted)">{{ item.variantName }}</p>
         <SaleLinePetLabel v-if="item.pet" :pet="item.pet" />
+        <SaleLineStockNote v-if="item.stockNote" :note="item.stockNote" :data-testid="`item-stock-${index}`" />
         <div class="flex items-baseline justify-between gap-3 text-sm">
           <span class="text-(--hf-muted) tabular-nums">
             {{ item.quantity }} × {{ formatCentsMXN(item.unitPriceCents) }}
@@ -149,6 +154,7 @@ const countText = computed(() => {
               </span>
             </p>
             <SaleLinePetLabel v-if="item.pet" :pet="item.pet" />
+            <SaleLineStockNote v-if="item.stockNote" :note="item.stockNote" :data-testid="`item-stock-${index}`" />
             <SaleItemBadges
               class="mt-1"
               :portal-class="portalClass"

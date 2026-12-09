@@ -13,6 +13,10 @@
  * Same approver + PIN; the reason is optional (3–200 when written) and omitted from the body when
  * empty. `send` then also gets the approver's name, so the line can say «Aprobó: …».
  *
+ * reserved-stock T2 (handoff 70 §8.2): with `reservedStock` it authorizes selling stock held by deferred
+ * sales. The approvers come from `?purpose=RESERVED_STOCK` (`approve:ReservedStockOverride`), there is
+ * no reason, and the charge body is re-sent with `reservedStockApproval: { approverUserId, pin }`.
+ *
  * Security (risk item 2): the PIN lives only in a local ref and in the one body built at send time.
  * The ref is cleared as soon as the body is built and on close; the body's PIN is blanked and the
  * axios error's serialized request dropped once the request ends. Never logged, emitted, stored,
@@ -21,7 +25,12 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from 'vue'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { loadApprovers } from '../../api/approval.api'
-import type { ApprovalRequiredDetails, ApproverOption, ApproversSource } from '../../interfaces/approval.types'
+import type {
+  ApprovalPurpose,
+  ApprovalRequiredDetails,
+  ApproverOption,
+  ApproversSource,
+} from '../../interfaces/approval.types'
 import { hasSalesEntryToken } from '../../utils/salesEntryPortal'
 import { formatCentsMXN } from '../../utils/currency.utils'
 import {
@@ -37,7 +46,9 @@ import {
   sanitizePinInput,
   scrubApprovalRequest,
   withApproval,
+  withReservedStockApproval,
 } from './managerApproval'
+import { reservedForDeferredSaleMessage } from '../../utils/saleStock.utils'
 
 const props = defineProps<{
   open: boolean
@@ -47,6 +58,8 @@ const props = defineProps<{
   zeroTotal?: boolean
   /** The original request body, re-sent unchanged plus `reason` and `approval`. */
   body: object
+  /** Handoff 70 §8.2: the charge needs units held by deferred sales (409 figures). */
+  reservedStock?: { available: number; reservedForDeferredSales: number }
   /** Handoff 67: the approval of one line (S3 sold without price, S4 gift). */
   line?: { kind: 'unpriced' | 'gift'; productLabel: string; amountCents?: number }
   /** Sends one request with the given body (the caller's own submit); a `line` also gets who approved. */
@@ -75,7 +88,12 @@ const errorAction = shallowRef<{ label: string; run: () => void } | null>(null)
 const submitting = ref(false)
 
 const summary = computed(() => (props.details ? describeApprovalRequest(props.details) : null))
+const reservedMode = computed(() => !!props.reservedStock)
+const purpose = computed<ApprovalPurpose>(() => (reservedMode.value ? 'RESERVED_STOCK' : 'PRICE_OVERRIDE'))
+const reservedSummary = computed(() => (props.reservedStock ? reservedForDeferredSaleMessage(props.reservedStock) : ''))
+const dialogTitle = computed(() => (reservedMode.value ? 'Autorizar venta de stock apartado' : 'Autorización de gerente'))
 const dialogDescription = computed(() => {
+  if (reservedMode.value) return 'Vender stock apartado para ventas por entregar necesita la autorización de un gerente.'
   if (props.line?.kind === 'unpriced') return 'Vender en $0.00 un producto sin precio necesita la autorización de un gerente.'
   if (props.line?.kind === 'gift') return 'Regalar un producto necesita la autorización de un gerente.'
   return props.zeroTotal
@@ -91,13 +109,16 @@ const reasonPlaceholder = computed(() => {
   return 'Por qué se cambia el precio'
 })
 const confirmLabel = computed(() => {
+  if (reservedMode.value) return 'Autorizar y cobrar'
   if (props.line?.kind === 'unpriced') return 'Autorizar'
   if (props.line?.kind === 'gift') return 'Autorizar regalo'
   return 'Autorizar y aplicar'
 })
 const lineAmount = computed(() => formatCentsMXN(props.line?.amountCents ?? 0))
 const currentUserId = computed(() => auth.user?.id ?? '')
-const currentUserCanApprove = computed(() => auth.userCan('validate', 'PriceOverride'))
+const currentUserCanApprove = computed(() =>
+  reservedMode.value ? auth.userCan('approve', 'ReservedStockOverride') : auth.userCan('validate', 'PriceOverride'),
+)
 
 const rows = computed(() =>
   approvers.value.map((option) => ({
@@ -108,8 +129,9 @@ const rows = computed(() =>
 )
 const selected = computed(() => rows.value.find((row) => row.id === selectedId.value && row.selectable) ?? null)
 
+// Handoff 70 §8.2: the reserved-stock approval carries no reason.
 const reasonValid = computed(
-  () => (reasonOptional.value && reason.value.trim().length === 0) || isValidReason(reason.value),
+  () => reservedMode.value || (reasonOptional.value && reason.value.trim().length === 0) || isValidReason(reason.value),
 )
 const canSubmit = computed(
   () => !submitting.value && selected.value !== null && isValidPin(pin.value) && reasonValid.value,
@@ -135,7 +157,7 @@ const modalContent = {
 async function fetchApprovers() {
   loadState.value = 'loading'
   try {
-    const result = await loadApprovers()
+    const result = await loadApprovers(purpose.value)
     let list = result.approvers
     const me = auth.user
     // Fallback list: the backend does not filter it; the current user may approve only with the permission.
@@ -187,8 +209,9 @@ async function submit() {
   errorAction.value = null
   const approver = selected.value
   const approval = { approverUserId: approver.id, pin: pin.value }
-  const body =
-    reasonOptional.value && reason.value.trim().length === 0
+  const body = reservedMode.value
+    ? withReservedStockApproval(props.body, approval)
+    : reasonOptional.value && reason.value.trim().length === 0
       ? { ...props.body, approval }
       : withApproval(props.body, reason.value, approval)
   clearPin()
@@ -207,7 +230,9 @@ async function submit() {
       return
     }
     const parsed = readApprovalError(error)
-    errorText.value = parsed ? approvalErrorMessage(parsed, { approverName: approver.name }) : APPROVAL_GENERIC_ERROR
+    errorText.value = parsed
+      ? approvalErrorMessage(parsed, { approverName: approver.name, purpose: purpose.value })
+      : APPROVAL_GENERIC_ERROR
     if (parsed?.code === 'APPROVAL_PIN_LOCKED') markApprover(approver.id, { lockedUntil: parsed.unlockAt })
     if (parsed?.code === 'APPROVAL_PIN_NOT_SET') markApprover(approver.id, { hasPin: false })
     await nextTick()
@@ -262,7 +287,7 @@ onBeforeUnmount(clearPin)
 <template>
   <UModal
     :open="open"
-    title="Autorización de gerente"
+    :title="dialogTitle"
     :description="dialogDescription"
     :content="modalContent"
     :ui="modalUi"
@@ -272,9 +297,22 @@ onBeforeUnmount(clearPin)
   >
     <template #body>
       <div class="space-y-4 sales-pos-checkout-window" data-testid="manager-approval">
+        <!-- Handoff 70 §8.2: why the charge needs a manager, and what happens to the deferred sale. -->
+        <section
+          v-if="reservedStock"
+          class="space-y-1 rounded-sm bg-(--hf-page) px-3 py-2.5 text-[13px]"
+          data-testid="approval-summary"
+          aria-label="Qué necesita autorización"
+        >
+          <p class="font-semibold text-(--hf-heading)">{{ reservedSummary }}</p>
+          <p class="text-(--hf-muted)">
+            Se toma de la venta por entregar más reciente, que queda con faltante de stock hasta que se vuelva a
+            apartar. Se guarda quién autorizó.
+          </p>
+        </section>
         <!-- Handoff 67: the line being approved (S3 at $0.00, S4 gift). -->
         <section
-          v-if="line"
+          v-else-if="line"
           class="space-y-1 rounded-sm bg-(--hf-page) px-3 py-2.5 text-[13px]"
           data-testid="approval-summary"
           aria-label="Qué necesita autorización"
@@ -336,8 +374,14 @@ onBeforeUnmount(clearPin)
           </div>
 
           <p v-else-if="loadState === 'ready' && rows.length === 0" class="text-sm text-(--hf-muted)" data-testid="approvers-empty">
-            No hay nadie en esta sucursal que pueda autorizar precios. Pide que den a un gerente el permiso «Autorizar
-            precios y descuentos manuales».
+            <template v-if="reservedStock">
+              No hay nadie en esta sucursal que pueda autorizar la venta de stock apartado. Pide que den a un gerente
+              el permiso «Autorizar la venta de stock apartado».
+            </template>
+            <template v-else>
+              No hay nadie en esta sucursal que pueda autorizar precios. Pide que den a un gerente el permiso «Autorizar
+              precios y descuentos manuales».
+            </template>
           </p>
 
           <div
@@ -396,7 +440,7 @@ onBeforeUnmount(clearPin)
           />
         </UFormField>
 
-        <UFormField :label="reasonLabel" :error="reasonError" :ui="{ label: 'text-[13px] font-semibold' }">
+        <UFormField v-if="!reservedStock" :label="reasonLabel" :error="reasonError" :ui="{ label: 'text-[13px] font-semibold' }">
           <UInput
             :id="reasonId"
             v-model="reason"

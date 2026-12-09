@@ -447,7 +447,18 @@ const handoverTitle = computed(() => {
             </template>
 
             <template #orderStatus-cell="{ row }">
-              <StatusBadge v-bind="statusOf(row.original)" aria-prefix="Pedido:" data-testid="order-status" />
+              <span class="inline-flex flex-wrap items-center gap-1">
+                <StatusBadge v-bind="statusOf(row.original)" aria-prefix="Pedido:" data-testid="order-status" />
+                <!-- Handoff 70 §8.3: units of this order were sold with a manager PIN. -->
+                <StatusBadge
+                  v-if="row.original.hasStockShortage"
+                  label="Falta stock"
+                  tone="warning"
+                  icon="i-lucide-package-x"
+                  aria-prefix="Inventario:"
+                  data-testid="order-stock-shortage"
+                />
+              </span>
             </template>
 
             <template #debtCents-cell="{ row }">

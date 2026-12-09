@@ -14,6 +14,7 @@ import type {
   SaleCancellationResponse,
 } from '../interfaces/sale.types'
 import { formatCentsMXN } from '../utils/currency.utils'
+import { invalidateStockReadings } from '@/features/POS/inventory/utils/stockRefresh'
 import { normalizeApiError } from '@/core/shared/utils/error.utils'
 
 // useToast is auto-imported by the @nuxt/ui/vite plugin (unplugin-auto-import).
@@ -94,6 +95,9 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: S
     ]) {
       void queryClient.invalidateQueries({ queryKey })
     }
+    // Handoff 70 §5 / §9: the cancellation releases reserved stock even when the available figure
+    // does not change.
+    invalidateStockReadings(queryClient, tenant)
   }
 
   function refreshSaleState() {

@@ -977,6 +977,23 @@ describe('POS manager approval permissions (handoff 44 §1)', () => {
   })
 })
 
+// reserved-stock T2 (handoff 70 §8.2): the new CASL verb «approve» and approve:ReservedStockOverride.
+describe('Reserved stock override permission (handoff 70 §8.2)', () => {
+  afterEach(() => resetAbility())
+
+  it('parses and grants approve:ReservedStockOverride without implying validate:PriceOverride', () => {
+    updateAbilityFromPermissionCodes(['approve:ReservedStockOverride'])
+    expect(ability.can('approve', 'ReservedStockOverride')).toBe(true)
+    expect(ability.can('validate', 'PriceOverride')).toBe(false)
+    expect(ability.rules).toEqual([{ action: 'approve', subject: 'ReservedStockOverride' }])
+  })
+
+  it('validate:PriceOverride does not grant the reserved stock override', () => {
+    updateAbilityFromPermissionCodes(['validate:PriceOverride'])
+    expect(ability.can('approve', 'ReservedStockOverride')).toBe(false)
+  })
+})
+
 // ODD pos-sale-ux-redesign T4h2/T4i (handoff 44 §6.1): delete:SalePromotion gates removing and
 // re-applying an automatic promotion; without an APP_SUBJECTS entry it would drop silently.
 describe('Sale promotion removal permission (handoff 44 §6.1)', () => {

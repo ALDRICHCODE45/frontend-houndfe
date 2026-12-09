@@ -61,6 +61,29 @@ describe('bucketRows', () => {
 })
 
 describe('adjustmentTargetFor', () => {
+  // reserved-stock T1 (handoff 70 §6): a physical count is measured against the physical figure.
+  it('carries the reserved units of a variant or a plain product, never of a lot', () => {
+    const reserved = { total: 2, backorders: 0, deferredSales: 2 }
+    const variants: StockSnapshot = {
+      ...withVariants,
+      variants: withVariants.variants.map((variant, index) => (index === 0 ? { ...variant, stockOnHand: 17, reserved } : variant)),
+    }
+    expect(adjustmentTargetFor(variants, bucketRows(variants)[0]!)).toMatchObject({ variantId: 'v1', quantity: 15, reserved: 2 })
+    expect(adjustmentTargetFor(variants, bucketRows(variants)[1]!)).not.toHaveProperty('reserved')
+
+    const plain: StockSnapshot = {
+      ...withLots, lots: [],
+      product: { ...withLots.product, stockOnHand: 32, reserved: { total: 20, backorders: 5, deferredSales: 15 } },
+    }
+    expect(adjustmentTargetFor(plain, bucketRows(plain)[0]!)).toMatchObject({ quantity: 12, reserved: 20 })
+
+    const lots: StockSnapshot = { ...withLots, product: { ...withLots.product, reserved: { total: 20, backorders: 5, deferredSales: 15 } } }
+    const [untracked, lot] = bucketRows(lots)
+    expect(adjustmentTargetFor(lots, lot!)).toMatchObject({ unattributedReserved: 20 })
+    expect(adjustmentTargetFor(lots, lot!)).not.toHaveProperty('reserved')
+    expect(adjustmentTargetFor(lots, untracked!)).toMatchObject({ unattributedReserved: 20 })
+  })
+
   it('builds the dialog target for each bucket kind from the current stock', () => {
     const [untracked, lot] = bucketRows(withLots)
     expect(adjustmentTargetFor(withLots, untracked!)).toEqual({

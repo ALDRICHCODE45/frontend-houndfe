@@ -62,6 +62,12 @@ export interface ApproverOption {
 
 export type ApproversSource = 'approvers' | 'assignable'
 
+/** `?purpose=` of the approvers list (handoff 70 §8.2); PRICE_OVERRIDE is the list of always. */
+export type ApprovalPurpose = 'PRICE_OVERRIDE' | 'RESERVED_STOCK'
+
+/** Handoff 70 §8.2: `reservedStockApproval` of the charge, same shape as `approval`. */
+export type ReservedStockApproval = ManagerApproval
+
 export interface ApproversResult {
   approvers: ApproverOption[]
   source: ApproversSource

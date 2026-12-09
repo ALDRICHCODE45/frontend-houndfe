@@ -87,6 +87,7 @@ export function buildOrdersListParams(
   const q = table.globalFilter?.trim()
   const deliveryStatus = csv(filters.deliveryStatus)
   const shipmentStatus = csv(filters.shipmentStatus)
+  const hasStockShortage = csv(filters.hasStockShortage) === 'true'
   return {
     page: table.pageIndex + 1,
     limit: table.pageSize,
@@ -96,6 +97,7 @@ export function buildOrdersListParams(
     deliveryMethod: csv(filters.deliveryMethod) ?? 'ANY',
     ...(deliveryStatus ? { deliveryStatus } : {}),
     ...(shipmentStatus ? { shipmentStatus } : {}),
+    ...(hasStockShortage ? { hasStockShortage: true } : {}),
     ...VIEW_FILTERS[view],
   }
 }

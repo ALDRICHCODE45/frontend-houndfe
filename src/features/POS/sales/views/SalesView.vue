@@ -42,6 +42,14 @@ import {
   scrubApprovalRequest,
 } from '../components/approval/managerApproval'
 import { SALE_LINE_ZERO_PRICE_KEY } from '../components/zeroPrice/saleLineZeroPrice'
+import {
+  RESERVED_STOCK_APPROVED_MESSAGE,
+  RESERVED_STOCK_BLOCKED_HINT,
+  readReservedForDeferredSale,
+  reservedForDeferredSaleMessage,
+  type ReservedForDeferredSale,
+} from '../utils/saleStock.utils'
+import { invalidateStockReadings } from '@/features/POS/inventory/utils/stockRefresh'
 import { useUnpricedLineApprovals } from '../composables/useUnpricedLineApprovals'
 import { useSaleLineGiftPermission } from '../composables/useSaleLineGiftPermission'
 import { saleLineLabel } from '../utils/zeroPrice.utils'
@@ -99,8 +107,7 @@ import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
 import { getSalePaymentErrorAction } from '../utils/salePaymentErrors.utils'
 import {
   reservedForBackorderChargeMessage,
-  reservedForBackorderWarningMessage,
-  stockWarningsOf,
+  stockWarningNoticesOf,
 } from '../utils/stockReservation.utils'
 import { applyCatalogChargeErrorAction } from '../utils/paymentMethodChargeErrors.utils' // sdd custom-payment-methods S5A
 import {
@@ -595,12 +602,9 @@ function parseStockError(message: string): string {
 // saved), so a warning toast, never an error and never «sin stock». Not stored anywhere.
 function notifyStockWarnings(sale: Sale | undefined): void {
   if (!sale) return
-  for (const warning of stockWarningsOf(sale)) {
-    toast.add({
-      title: 'Unidades apartadas',
-      description: reservedForBackorderWarningMessage(warning.available, warning.reserved),
-      color: 'warning',
-    })
+  // Handoff 70 §8.1: also the deferred-sale notice (same union, by `code`).
+  for (const notice of stockWarningNoticesOf(sale)) {
+    toast.add({ title: notice.title, description: notice.description, color: 'warning' })
   }
 }
 
@@ -1080,6 +1084,79 @@ async function sendZeroTotalApproval(body: object): Promise<unknown> {
   }
 }
 
+// reserved-stock T2 (handoff 70 §8.1–§8.2): a counter charge answered 409
+// STOCK_RESERVED_FOR_DEFERRED_SALE. With BLOCK it only explains the figures; with ALLOW_WITH_PIN a
+// manager may approve, and the dialog re-sends the SAME charge body plus `reservedStockApproval`
+// under a new key. The PIN lives only in the body built by the dialog; it is blanked (and the axios
+// request dropped) once the request ends, success or failure.
+const reservedStockApproval = shallowRef<{
+  saleId: string
+  body: ChargeSalePayload
+  figures: ReservedForDeferredSale
+} | null>(null)
+const reservedStockApprovalOpen = ref(false)
+
+function onReservedStockApprovalOpen(open: boolean) {
+  reservedStockApprovalOpen.value = open
+  if (!open) reservedStockApproval.value = null
+}
+
+function reservedStockBlocked(figures: ReservedForDeferredSale, title = 'Stock apartado') {
+  paymentModalOpen.value = false
+  void queryClient.invalidateQueries({ queryKey: saleQueryKeys.drafts(tenantId.value) })
+  toast.add({
+    title,
+    description: `${reservedForDeferredSaleMessage(figures)} ${RESERVED_STOCK_BLOCKED_HINT}`,
+    color: 'warning',
+  })
+}
+
+function handleReservedStockConflict(saleId: string, payload: ChargeSalePayload, figures: ReservedForDeferredSale) {
+  freshKeySignal.value += 1
+  if (!figures.pinOverrideAllowed) {
+    reservedStockBlocked(figures)
+    return
+  }
+  // The dialog gets the sheet's own body: never a PIN (line approvals are added again at send time).
+  const { reservedStockApproval: _approval, unpricedLineApprovals: _lines, ...body } = payload
+  reservedStockApproval.value = { saleId, body: body as ChargeSalePayload, figures }
+  reservedStockApprovalOpen.value = true
+}
+
+/** The dialog's one re-send. Approval errors go back to the dialog; any other outcome is handled here. */
+async function sendReservedStockApproval(body: object): Promise<unknown> {
+  const pending = reservedStockApproval.value
+  if (!pending) throw new Error('No pending reserved stock approval')
+  const chargingOrder = posOrder.active && posOrder.saleId === pending.saleId
+  const sent = unpricedLineApprovals.withLineApprovals(pending.saleId, body as ChargeSalePayload)
+  let failure: unknown
+  try {
+    const response = await chargeDraft(pending.saleId, sent, newIdempotencyKey())
+    await applyChargeSuccess(pending.saleId, response, chargingOrder)
+    // Another deferred sale lost units: its «Falta stock» and every stock reading changed.
+    void queryClient.invalidateQueries({ queryKey: saleQueryKeys.confirmedPrefix(tenantId.value) })
+    invalidateStockReadings(queryClient, tenantId.value)
+    toast.add({ title: 'Stock apartado vendido', description: RESERVED_STOCK_APPROVED_MESSAGE, color: 'warning' })
+    return response
+  } catch (error) {
+    failure = error
+    if (isApprovalFlowError(error)) throw error
+    onReservedStockApprovalOpen(false)
+    const again = readReservedForDeferredSale(error)
+    if (again) {
+      // The deferred sales no longer cover it (§8.2): nothing changed.
+      freshKeySignal.value += 1
+      reservedStockBlocked(again, 'Ya no alcanza el stock apartado')
+      return null
+    }
+    await handleChargeError(pending.saleId, error, sent)
+    return null
+  } finally {
+    scrubApprovalRequest(sent, failure)
+    scrubUnpricedLineApprovals(sent, failure)
+  }
+}
+
 /**
  * Handoff 67 approval errors name no owner (no approverUserId / itemId). In a $0.00 charge that also
  * carries held line approvals:
@@ -1155,6 +1232,11 @@ async function handleChargeDraft(
     if ((error as AxiosError | null)?.response?.data && readChargeCode(error) === 'ZERO_TOTAL_APPROVAL_REQUIRED') {
       freshKeySignal.value += 1
       openZeroTotalApproval(saleId, payload)
+      return
+    }
+    const reservedStock = readReservedForDeferredSale(error)
+    if (reservedStock) {
+      handleReservedStockConflict(saleId, payload, reservedStock)
       return
     }
     await handleChargeError(saleId, error, sent)
@@ -2346,6 +2428,17 @@ useGlobalSearchContext({
       :send="sendZeroTotalApproval"
       :portal-class="ENTRY_PORTAL_CLASS"
       @update:open="onZeroTotalApprovalOpen"
+    />
+
+    <!-- reserved-stock T2 (handoff 70 §8.2): selling stock held by deferred sales needs a manager. -->
+    <ManagerApprovalDialog
+      v-if="reservedStockApproval"
+      :open="reservedStockApprovalOpen"
+      :reserved-stock="reservedStockApproval.figures"
+      :body="reservedStockApproval.body"
+      :send="sendReservedStockApproval"
+      :portal-class="ENTRY_PORTAL_CLASS"
+      @update:open="onReservedStockApprovalOpen"
     />
 
     <!-- zero-price-lines (handoff 67): sell a line without price at $0.00 (S3) or gift it (S4). -->

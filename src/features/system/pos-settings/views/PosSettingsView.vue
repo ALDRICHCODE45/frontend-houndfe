@@ -2,13 +2,16 @@
 /**
  * PosSettingsView — «Punto de venta» under Sistema (`/sistema/punto-de-venta`, handoff 44 §2, T4h1).
  *
- * One rule today: «Pedir gerente si el precio baja más de» N % (integer 1–99; empty = never). Manual
- * prices and manual discounts that lower a line by more than N % against the sale's list price need a
- * manager's PIN. Price lists never ask. `read:PosSettings` opens it, `update:PosSettings` edits it.
+ * «Pedir gerente si el precio baja más de» N % (integer 1–99; empty = never): manual prices and manual
+ * discounts that lower a line by more than N % against the sale's list price need a manager's PIN.
+ * Price lists never ask. Handoff 70 §2: the «Inventario» card (StockRulesCard) chooses when stock
+ * leaves inventory and whether reserved stock can be sold with a manager PIN. `read:PosSettings`
+ * opens it, `update:PosSettings` edits it.
  */
 import { computed, ref, useId, watch } from 'vue'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
+import StockRulesCard from '../components/StockRulesCard.vue'
 import { usePosSettings } from '../composables/usePosSettings'
 import { describeThreshold, parseThresholdInput } from '../utils/posSettingsForm'
 
@@ -123,5 +126,13 @@ async function onSave() {
         </div>
       </form>
     </HfSectionCard>
+
+    <StockRulesCard
+      v-if="access.canRead.value && !isLoading && !isError && settings"
+      :settings="settings"
+      :can-update="access.canUpdate.value"
+      :saving="saving"
+      :save="save"
+    />
   </div>
 </template>

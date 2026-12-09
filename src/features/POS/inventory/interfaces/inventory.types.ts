@@ -1,5 +1,7 @@
 // Wire contract of the backend O1 inventory journal (handoff 01). Quantities
 // are integers; the stock snapshot and every movement are server-owned.
+import type { ReservedBreakdown } from '@/features/POS/products/utils/stockReading'
+
 export type StockBucket = 'PRODUCT_UNTRACKED' | 'LOT' | 'VARIANT'
 
 export interface StockLot {
@@ -15,6 +17,9 @@ export interface StockVariant {
   label: string
   quantity: number
   version: number
+  /** Handoff 70 §6: physical units and every reserved unit; absent on older responses. */
+  stockOnHand?: number
+  reserved?: ReservedBreakdown
 }
 export interface StockSnapshot {
   product: {
@@ -24,12 +29,18 @@ export interface StockSnapshot {
     quantity: number
     untracked: { quantity: number; version: number }
     sellable: number | null
+    /** Handoff 70 §6: physical = available (`quantity`) + reserved; absent on older responses. */
+    stockOnHand?: number
+    reserved?: ReservedBreakdown
   }
   lots: StockLot[]
   variants: StockVariant[]
 }
 
-export type MovementType = 'OPENING' | 'INITIAL' | 'ADJUSTMENT' | 'SALE' | 'SALE_CANCELLATION' | 'REMOVAL'
+// Handoff 70 §7: SALE_RESERVE (− out of available, a deferred sale holds it) and SALE_RELEASE (+ back
+// to available, on delivery or cancellation), both in the SALE group with saleId / saleFolio.
+export type MovementType =
+  | 'OPENING' | 'INITIAL' | 'ADJUSTMENT' | 'SALE' | 'SALE_CANCELLATION' | 'REMOVAL' | 'SALE_RESERVE' | 'SALE_RELEASE'
 export type RemovalCause = 'PRODUCT_DELETED' | 'VARIANT_DELETED' | 'FIRST_VARIANT_ZEROING'
 export type AdjustmentReason = 'PHYSICAL_COUNT' | 'DAMAGE' | 'EXPIRED' | 'THEFT_LOSS' | 'DATA_ENTRY_CORRECTION' | 'OTHER'
 
@@ -94,6 +105,10 @@ export interface AdjustmentDialogTarget {
   bucketLabel: string
   quantity: number
   version: number
+  /** Handoff 70 §6: units of this bucket held as reserved; a physical count adds them to `quantity`. */
+  reserved?: number
+  /** Reserved units of a product with lots: not split by lot, so the count cannot include them. */
+  unattributedReserved?: number
 }
 
 export interface KardexFilterOption {

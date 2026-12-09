@@ -31,6 +31,8 @@ import {
 } from '../utils/saleCancellation.utils'
 import SaleDetailRefundsCard from '../components/SaleDetailRefundsCard.vue'
 import SaleDetailHoldCard from '../components/SaleDetailHoldCard.vue'
+import SaleDetailStockSection from '../components/SaleDetailStockSection.vue'
+import SaleDetailPickupCard, { isBotPickupAwaitingHandover } from '../components/SaleDetailPickupCard.vue'
 import SaleHoldDeadlineDialog from '../components/SaleHoldDeadlineDialog.vue'
 import {
   canExpireSaleHold,
@@ -142,6 +144,14 @@ const showHoldCard = computed(
   () => (sale.value ? saleHoldLine(sale.value) !== null : false) || canExpireHold.value,
 )
 const canEditHold = computed(() => liveHold.value !== null && canUpdateSale.value)
+
+// reserved-stock T1/T2 (handoff 70 §3, §8.3, §8.5): «Descuenta al entregar», «Falta stock» and
+// «Volver a apartar» (`update:Sale`). The section mounts only when it has something to say.
+const showStockCard = computed(
+  () => !!sale.value && (sale.value.stockMode === 'AT_DELIVERY' || sale.value.hasStockShortage === true),
+)
+// Handoff 70 §8.6: a bot «recoger en tienda» order is handed over at the counter like a POS one.
+const showPickupCard = computed(() => !!sale.value && isBotPickupAwaitingHandover(sale.value))
 const holdDialogOpen = ref(false)
 
 const { expireHold, resetAttempt: resetExpireAttempt, isPending: expirePending } = useSaleHoldExpire(saleId)
@@ -748,6 +758,22 @@ watch(
               @edit="holdDialogOpen = true"
               @expire="openExpireModal"
             />
+          </div>
+          <div v-if="showPickupCard" class="order-first lg:order-none" data-testid="sale-detail-section-pickup">
+            <SaleDetailPickupCard
+              :sale="sale"
+              :can-handover="canUpdateSale"
+              portal-class="hf-theme hf-ui hf-form-overlay sales-detail-portal"
+            />
+          </div>
+          <!-- A shortage blocks the delivery, so on mobile it leads the page too. -->
+          <div
+            v-if="showStockCard"
+            :class="sale.hasStockShortage ? 'order-first lg:order-none' : sectionOrder.totals"
+            class="lg:order-none"
+            data-testid="sale-detail-section-stock"
+          >
+            <SaleDetailStockSection :sale="sale" :can-re-reserve="canUpdateSale" />
           </div>
           <div :class="sectionOrder.totals" class="lg:order-none" data-testid="sale-detail-section-totals">
             <SaleDetailTotalsCard

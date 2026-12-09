@@ -3,6 +3,7 @@ import type { Sale, SaleItem } from '../../interfaces/sale.types'
 import {
   reservedForBackorderChargeMessage,
   reservedForBackorderWarningMessage,
+  stockWarningNoticesOf,
   stockWarningsOf,
   withoutStockWarnings,
 } from '../stockReservation.utils'
@@ -79,5 +80,19 @@ describe('stockWarningsOf / withoutStockWarnings', () => {
   it('returns the very same sale when there is nothing to strip', () => {
     const clean = sale([item('a')])
     expect(withoutStockWarnings(clean)).toBe(clean)
+  })
+})
+
+// reserved-stock T2 (handoff 70 §8.1): the add-item notice is a union by `code`.
+describe('stockWarningNoticesOf', () => {
+  it('words each code in its own terms', () => {
+    const deferred = { code: 'STOCK_RESERVED_FOR_DEFERRED_SALE', available: 2, reservedForDeferredSales: 8 } as const
+    expect(stockWarningNoticesOf(sale([item('a', warning), item('b', deferred), item('c')]))).toEqual([
+      { title: 'Unidades apartadas', description: reservedForBackorderWarningMessage(2, 3) },
+      {
+        title: 'Apartado para ventas por entregar',
+        description: 'Solo hay 2 disponibles; 8 están apartados para ventas por entregar. Al cobrar se revisará si se pueden vender.',
+      },
+    ])
   })
 })
