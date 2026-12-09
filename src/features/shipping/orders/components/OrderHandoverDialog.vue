@@ -23,7 +23,7 @@ const props = defineProps<{
   saleId: string
   /** Open balance as last read (row `openDebtCents` or detail `debtCents`). */
   openDebtCents: number
-  /** «Venta #12 · Cliente» under the title. */
+  /** «Venta A-202612-000012 · Cliente» under the title. */
   title?: string
   /** The sale's lines, when known: a `SALE_STOCK_SHORTAGE` then names the product (handoff 70 §8.4). */
   items?: ReadonlyArray<ShortageLine>

@@ -310,7 +310,8 @@ function collectFromLabel() {
 
 const handoverTitle = computed(() => {
   const row = handoverRow.value
-  return row ? `Venta ${folioText(row)} · ${customerName(row)}` : undefined
+  // Live audit L7: the full folio, as the sale detail names it.
+  return row ? `Venta ${row.folio ?? 'sin folio'} · ${customerName(row)}` : undefined
 })
 </script>
 

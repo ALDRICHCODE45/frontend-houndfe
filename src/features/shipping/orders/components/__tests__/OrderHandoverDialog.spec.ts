@@ -36,7 +36,7 @@ vi.mock('@/features/POS/sales/composables/useCashRegisterNames', () => ({
 
 function mountDialog(props: Record<string, unknown> = {}) {
   return mountWithUApp(OrderHandoverDialog, {
-    props: { open: true, saleId: 'sale-1', openDebtCents: 0, title: 'Venta #12 · Ana', ...props },
+    props: { open: true, saleId: 'sale-1', openDebtCents: 0, title: 'Venta A-202612-000012 · Ana', ...props },
     attachTo: document.body,
   })
 }
