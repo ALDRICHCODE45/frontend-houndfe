@@ -1,3 +1,5 @@
+import type { GoodsReceiptLine, StockShortage } from '../interfaces/goods-receipt.types'
+
 export type ReceiptOperation = 'create' | 'reverse' | 'payment' | 'settings'
 
 // Handoff 69 §7 (and FOLIO_NUMBER_IN_USE of §3.4), one plain message per code.
@@ -22,6 +24,10 @@ const copy: Record<string, string> = {
   IDEMPOTENCY_KEY_REUSED: 'Este intento ya se registró con otros datos. Consulta la lista de recepciones antes de volver a intentarlo.',
   FOLIO_NUMBER_IN_USE: 'El siguiente folio no puede ser menor que el último folio emitido. Elige un número mayor.',
   IDEMPOTENCY_KEY_IN_FLIGHT: 'El intento sigue en proceso.',
+  MALFORMED: 'Algún dato no tiene el formato esperado. Revisa la recepción e inténtalo de nuevo.',
+  RECEIPT_VARIANT_REQUIRED: 'Un producto con variantes necesita su variante. Elige la variante en ese renglón.',
+  SUPPLIER_ARCHIVED: 'El proveedor está archivado. Elige un proveedor activo o pide que lo reactiven.',
+  ORDER_STATE_CONFLICT: 'La orden cambió de estado y ya no permite esta acción. Revisa su estado actual.',
   NOT_FOUND: 'La recepción, la orden o un producto ya no está disponible.',
   FORBIDDEN: 'No tienes permiso para realizar esta operación.',
   UNAUTHORIZED: 'La sesión dejó de estar disponible. Vuelve a iniciar sesión.',
@@ -41,18 +47,20 @@ export function receiptCommandMessage(error: unknown, uncertain: boolean, operat
   return code && Object.prototype.hasOwnProperty.call(copy, code) ? copy[code]! : 'No se pudo completar la operación.'
 }
 
-// §3.2: RECEIPT_STOCK_CONSUMED comes "con el detalle de qué falta". The shape is not spelled out, so each entry
-// is read defensively (product, lot, missing quantity) and anything unreadable is skipped.
-export function stockConsumedDetail(error: unknown): string[] {
-  const details = (error as { response?: { data?: { details?: unknown } } } | null)?.response?.data?.details
-  if (!Array.isArray(details)) return []
-  return details.flatMap(item => {
+// L2.6: RECEIPT_STOCK_CONSUMED carries details.shortages; the receipt's own lines name products, variants and lots.
+// Without shortages the server message is the fallback.
+type NamedLine = Pick<GoodsReceiptLine, 'productId' | 'variantId' | 'productName' | 'variantName' | 'lots'>
+export function stockConsumedDetail(error: unknown, lines: readonly NamedLine[]): string[] {
+  const data = (error as { response?: { data?: { details?: { shortages?: unknown }; message?: unknown } } } | null)?.response?.data
+  const shortages = data?.details?.shortages
+  if (!Array.isArray(shortages) || !shortages.length) return typeof data?.message === 'string' && data.message ? [data.message] : []
+  return shortages.flatMap(item => {
     if (!item || typeof item !== 'object') return []
-    const entry = item as Record<string, unknown>
-    const name = typeof entry.productName === 'string' ? entry.productName : typeof entry.productId === 'string' ? entry.productId : null
-    const missing = entry.missingQuantity ?? entry.missing ?? entry.shortfall
-    if (!name || (typeof missing !== 'number' && typeof missing !== 'string')) return []
-    const lot = typeof entry.lotNumber === 'string' ? ` · lote ${entry.lotNumber}` : ''
-    return [`${name}${lot}: ${Number(missing) === 1 ? 'falta' : 'faltan'} ${missing}`]
+    const entry = item as Partial<StockShortage>
+    if (typeof entry.required !== 'number' || typeof entry.available !== 'number') return []
+    const line = lines.find(candidate => candidate.productId === entry.productId && (candidate.variantId ?? null) === (entry.variantId ?? null))
+    const name = line ? [line.productName, line.variantName].filter(Boolean).join(' · ') : 'Producto de la recepción'
+    const lot = entry.lotId ? line?.lots.find(candidate => candidate.lotId === entry.lotId)?.lotNumber : undefined
+    return [`${name}${lot ? ` · lote ${lot}` : ''}: se necesitan ${entry.required} y hay ${entry.available}`]
   })
 }

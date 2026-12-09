@@ -35,8 +35,12 @@ export function useReceiptsWorkspace(context: MaybeRefOrGetter<ReceiptsWorkspace
   const locked = computed(() => commands.isPending.value || commands.hasUncertainResult.value)
   const operation = computed<ReceiptOperation>(() => commands.lastKind.value ?? 'reverse')
   const message = computed(() => receiptCommandMessage(commands.error.value, commands.hasUncertainResult.value, operation.value))
-  const consumed = computed(() => errorCodeOf(commands.error.value) === 'RECEIPT_STOCK_CONSUMED' ? stockConsumedDetail(commands.error.value) : [])
+  const consumed = computed(() => errorCodeOf(commands.error.value) === 'RECEIPT_STOCK_CONSUMED' ? stockConsumedDetail(commands.error.value, detail.receipt.value?.lines ?? []) : [])
   const rejected = computed(() => commands.error.value !== null && !commands.hasUncertainResult.value)
+  // A session or branch change retires the commands; the dialogs and notices of the old branch go with them.
+  watch(() => { const c = toValue(context); return [c.userId, c.tenantId, c.ready] }, () => {
+    dialog.value = null; notice.value = ''; reason.value = ''; settingsDirty.value = false
+  }, { flush: 'sync' })
   watch(() => toValue(selectedId), () => { notice.value = ''; if (!locked.value) { dialog.value = null; commands.clearFeedback() } })
 
   const receipt = detail.receipt
@@ -76,7 +80,7 @@ export function useReceiptsWorkspace(context: MaybeRefOrGetter<ReceiptsWorkspace
   async function confirmPayment() {
     const current = receipt.value
     if (!current || !paymentStatus.value || !canChangePayment.value || locked.value) return
-    await settle(await commands.updatePayment(current.id, { expectedVersion: current.version, status: paymentStatus.value, ...(paymentStatus.value === 'OWED' && dueDate.value ? { dueDate: dueDate.value } : {}) }), 'Estado de pago actualizado.')
+    await settle(await commands.updatePayment(current.id, { expectedVersion: current.version, status: paymentStatus.value, ...(paymentStatus.value === 'OWED' ? { dueDate: dueDate.value || null } : {}) }), 'Estado de pago actualizado.')
   }
   async function saveSettings(input: ReceivingSettings) {
     if (locked.value) return

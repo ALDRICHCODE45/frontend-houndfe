@@ -10,8 +10,8 @@ const props = defineProps<{ receipt: GoodsReceipt }>()
 const cents = (value: number | null | undefined) => typeof value === 'number' ? formatCentsMXN(value) : '—'
 const lines = computed(() => props.receipt.lines.map((line, index) => ({
   key: line.lineId ?? `${index}`,
-  name: line.productName || 'Producto',
-  variant: line.variantName || null,
+  name: line.productName,
+  variant: line.variantName,
   outside: line.outsideOrder === true,
   quantity: String(line.receivedQuantity),
   unitCost: cents(line.unitCostNetCents),
@@ -30,7 +30,7 @@ const lines = computed(() => props.receipt.lines.map((line, index) => ({
       <StatusBadge data-testid="receipt-payment" :label="paymentText(receipt.payment)" :tone="paymentTones[receipt.payment.status]" aria-prefix="Pago:" />
     </div>
     <p v-if="receipt.status === 'REVERSED'" data-testid="receipt-reversed-note" role="status" class="order-warning">
-      Recepción revertida{{ receipt.reversedAt ? ` el ${formatShortDateTime(receipt.reversedAt)}` : '' }}{{ receipt.reversalReason ? `: ${receipt.reversalReason}` : '' }}. Se restó del inventario lo recibido; el costo de los productos quedó como lo dejó esta recepción.
+      Recepción revertida{{ receipt.reversedAt ? ` el ${formatShortDateTime(receipt.reversedAt)}` : '' }}{{ receipt.reverseReason ? `: ${receipt.reverseReason}` : '' }}. Se restó del inventario lo recibido; el costo de los productos quedó como lo dejó esta recepción.
     </p>
     <dl class="order-readonly-details">
       <div class="order-detail"><dt>Proveedor</dt><dd>{{ receiptSupplierName(receipt) }}</dd></div>

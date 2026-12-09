@@ -22,7 +22,7 @@ const meta = computed(() => {
   const order = props.order
   if (!order) return null
   // Receiving states keep the confirmation date: receipts carry their own dates in the order's receipts section.
-  const [word, at] = order.status === 'DRAFT' ? ['guardada', order.updatedAt] : order.status === 'CANCELLED' ? ['cancelada', order.cancelledAt] : order.status === 'CLOSED' ? ['cerrada', order.updatedAt] : ['confirmada', order.confirmedAt]
+  const [word, at] = order.status === 'DRAFT' ? ['guardada', order.updatedAt] : order.status === 'CANCELLED' ? ['cancelada', order.cancelledAt] : order.status === 'CLOSED' ? ['cerrada', order.closedAt ?? order.updatedAt] : ['confirmada', order.confirmedAt]
   return { where: order.locationSnapshot.tenantName, when: `· ${word} ${formatShortDateTime(at ?? order.updatedAt)}` }
 })
 </script>

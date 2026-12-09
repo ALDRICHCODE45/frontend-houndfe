@@ -28,12 +28,12 @@ const order = {
   id: 'order-1', version: 2, status: 'CONFIRMED', supplierId: 'supplier-1',
   supplierDisplaySnapshot: { id: 'supplier-1', displayName: 'Distribuidora del Norte', status: 'ACTIVE' },
   lines: [
-    { lineId: 'l-1', productId: 'p-1', variantId: null, orderedQuantity: '4', informedUnitCost: { amount: '10.00', currency: 'MXN', unit: 'UNIDAD', taxBasis: 'EXCLUDES_TAX' }, receivedQuantity: '0', pendingQuantity: '4', closedQuantity: '0' },
-    { lineId: 'l-2', productId: 'p-2', variantId: null, orderedQuantity: '2', informedUnitCost: { amount: '5.50', currency: 'MXN', unit: 'UNIDAD', taxBasis: 'INCLUDES_TAX' }, receivedQuantity: '0', pendingQuantity: '2', closedQuantity: '0' },
+    { lineId: 'l-1', productId: 'p-1', variantId: null, orderedQuantity: '4', informedUnitCost: { amount: '10.00', currency: 'MXN', unit: 'UNIDAD', taxBasis: 'EXCLUDES_TAX' }, receivedQuantity: '0', pendingQuantity: '4', closedQuantity: '0', useLotsAndExpirations: true },
+    { lineId: 'l-2', productId: 'p-2', variantId: null, orderedQuantity: '2', informedUnitCost: { amount: '5.50', currency: 'MXN', unit: 'UNIDAD', taxBasis: 'INCLUDES_TAX' }, receivedQuantity: '0', pendingQuantity: '2', closedQuantity: '0', useLotsAndExpirations: false },
   ],
   lineDisplaySnapshots: [
-    { lineId: 'l-1', productName: 'Amoxicilina', variantName: null, unit: 'UNIDAD', useLotsAndExpirations: true },
-    { lineId: 'l-2', productName: 'Gasas', variantName: null, unit: 'UNIDAD', useLotsAndExpirations: false },
+    { lineId: 'l-1', productName: 'Amoxicilina', variantName: null, unit: 'UNIDAD' },
+    { lineId: 'l-2', productName: 'Gasas', variantName: null, unit: 'UNIDAD' },
   ],
 } as unknown as PurchaseOrder
 const mountForm = (props: Record<string, unknown> = {}) => mount(ReceiptForm, { props: { order, context, settings: { overReceiptPolicy: 'ALLOW_WITH_NOTE', overReceiptTolerancePercent: null, defaultCostPolicy: 'LAST_COST' }, ...props }, global: { stubs } })
@@ -108,5 +108,31 @@ describe('direct purchase form', () => {
     await wrapper.get('.ref-picker[data-label="Elegir proveedor"] .ref-item').trigger('click')
     await wrapper.get('form').trigger('submit')
     expect(wrapper.text()).not.toContain('Elige el proveedor.')
+  })
+})
+
+describe('order lines that are not prefilled (owner 2026-12-09)', () => {
+  const received = { ...order, status: 'RECEIVED', lines: order.lines.map(line => ({ ...line, receivedQuantity: line.orderedQuantity, pendingQuantity: '0' })) } as unknown as PurchaseOrder
+  it('opens a RECEIVED order with no lines and lets the user receive more on an order line, under the policy', async () => {
+    const wrapper = mountForm({ order: received })
+    expect(wrapper.findAll('[data-testid="line-quantity"]')).toHaveLength(0)
+    expect(wrapper.text()).toContain('Ya se recibió todo lo pedido.')
+    await pick(wrapper, 'Agregar renglón de la orden', 'l-2')
+    expect(wrapper.findAll('[data-testid="line-pending"]').map(node => node.text())).toEqual(['Pendiente 0 de 2'])
+    await wrapper.get('[data-testid="line-quantity"]').setValue('1')
+    expect(wrapper.get('[data-testid="line-over-receipt"]').text()).toBe('Recibes 1 más de lo pendiente. La sucursal lo permite con una nota.')
+    await pick(wrapper, 'Pago', 'PAID')
+    await wrapper.get('[data-testid="line-over-note"]').setValue('Bonificación del proveedor')
+    await wrapper.get('form').trigger('submit')
+    const [body] = wrapper.emitted('submit')![0] as [CreateReceiptInput]
+    expect(body.lines).toEqual([{ orderLineId: 'l-2', productId: 'p-2', variantId: null, quantity: 1, unitCost: { amount: '5.50', taxBasis: 'INCLUDES_TAX' }, overReceiptNote: 'Bonificación del proveedor' }])
+  })
+  it('offers back an order line removed from the receipt, and only the lines not already in it', async () => {
+    const wrapper = mountForm()
+    expect(wrapper.find('.combo[data-label="Agregar renglón de la orden"]').exists()).toBe(false)
+    await wrapper.get('[aria-label="Quitar Gasas de esta recepción"]').trigger('click')
+    expect(wrapper.findAll('.combo[data-label="Agregar renglón de la orden"] .combo-item').map(item => item.text())).toEqual(['Gasas'])
+    await pick(wrapper, 'Agregar renglón de la orden', 'l-2')
+    expect(wrapper.findAll('[data-testid="line-quantity"]').map(input => (input.element as HTMLInputElement).value)).toEqual(['4', '2'])
   })
 })

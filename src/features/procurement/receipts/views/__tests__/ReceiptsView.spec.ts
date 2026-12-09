@@ -11,13 +11,18 @@ vi.mock('../../api/goods-receipts.api', () => ({
   receivingSettingsApi: { get: vi.fn(), update: vi.fn() },
 }))
 const grants = new Set<string>()
-vi.mock('@/features/auth/stores/useAuthStore', () => ({ useAuthStore: () => ({ user: { id: 'u' }, currentTenantId: 't', authPhase: 'authenticated', permissionsLoaded: true, userCan: (action: string, subject: string) => grants.has(`${action}:${subject}`) }) }))
+const auth = vi.hoisted(() => ({ store: null as unknown as { currentTenantId: string } }))
+vi.mock('@/features/auth/stores/useAuthStore', async () => {
+  const { reactive } = await import('vue')
+  auth.store = reactive({ user: { id: 'u' }, currentTenantId: 't', authPhase: 'authenticated', permissionsLoaded: true, userCan: (action: string, subject: string) => grants.has(`${action}:${subject}`) })
+  return { useAuthStore: () => auth.store }
+})
 vi.mock('@/core/shared/composables/useLeaveGuard', () => ({ useLeaveGuard: vi.fn(), confirmLeave: vi.fn().mockResolvedValue(true) }))
 
 const receipt: GoodsReceipt = {
   id: 'r-1', folio: 'C3036', status: 'ACTIVE', version: 3, orderId: null, supplierId: 's', supplierDisplaySnapshot: { id: 's', displayName: 'VARIOS' },
   receivedAt: '2026-12-09T16:00:00.000Z', totals: { subtotalCents: 10000, taxCents: 1600, totalCents: 11600 }, payment: { status: 'OWED', dueDate: '2026-12-24' },
-  lines: [{ orderLineId: null, outsideOrder: false, productId: 'p', variantId: null, productName: 'Amoxicilina', receivedQuantity: 4, unitCostNetCents: 2500, costPolicyApplied: 'LAST_COST', previousCostNetCents: 2000, newCostNetCents: 2500, lots: [{ lotNumber: 'L-1', expirationDate: '2027-06-30', quantity: 4 }] }],
+  lines: [{ orderLineId: null, outsideOrder: false, productId: 'p', variantId: null, productName: 'Amoxicilina', variantName: null, receivedQuantity: 4, unitCostNetCents: 2500, costPolicyApplied: 'LAST_COST', previousCostNetCents: 2000, newCostNetCents: 2500, lots: [{ lotNumber: 'L-1', expirationDate: '2027-06-30', quantity: 4 }] }],
 }
 const stubs = {
   Card: { template: '<div><slot/></div>' }, Button: { template: '<button type="button" v-bind="$attrs"><slot/></button>' }, Icon: true,
@@ -39,8 +44,9 @@ async function mountView(path = '/procurement/receipts') {
 const httpError = (status: number, error: string, extra = {}) => Object.assign(new Error(error), { response: { status, data: { error, ...extra } } })
 beforeEach(() => {
   vi.resetAllMocks()
+  auth.store.currentTenantId = 't'
   grants.clear(); grants.add('read:ProcurementGoodsReceipt')
-  vi.mocked(goodsReceiptsApi.list).mockResolvedValue({ items: [receipt], total: 1 })
+  vi.mocked(goodsReceiptsApi.list).mockResolvedValue({ items: [receipt], total: 1, page: 1, limit: 25 })
   vi.mocked(goodsReceiptsApi.get).mockResolvedValue(receipt)
   vi.mocked(receivingSettingsApi.get).mockResolvedValue({ folioPrefix: 'C', nextFolioNumber: 3036, overReceiptPolicy: 'ALLOW_WITH_NOTE', overReceiptTolerancePercent: null, defaultCostPolicy: 'LAST_COST', version: 1 })
 })
@@ -65,11 +71,12 @@ describe('receipts list and detail', () => {
   })
   it('never offers reversal or payment change on a reversed receipt', async () => {
     grants.add('create:ProcurementGoodsReceiptReversal'); grants.add('update:ProcurementGoodsReceipt')
-    vi.mocked(goodsReceiptsApi.get).mockResolvedValue({ ...receipt, status: 'REVERSED', reversalReason: 'Factura equivocada' })
+    vi.mocked(goodsReceiptsApi.get).mockResolvedValue({ ...receipt, status: 'REVERSED', reverseReason: 'Factura equivocada' })
     const { wrapper } = await mountView('/procurement/receipts?recepcion=r-1')
     expect(wrapper.find('[data-testid="reverse-receipt"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="change-payment"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="receipt-reversed-note"]').text()).toContain('el costo de los productos quedó como lo dejó esta recepción')
+    expect(wrapper.get('[data-testid="receipt-reversed-note"]').text()).toContain(': Factura equivocada.')
     wrapper.unmount()
   })
 })
@@ -90,14 +97,15 @@ describe('reversal', () => {
     wrapper.unmount()
   })
   it('says clearly when the stock was already consumed, with what is missing', async () => {
-    vi.mocked(goodsReceiptsApi.reverse).mockRejectedValue(httpError(409, 'RECEIPT_STOCK_CONSUMED', { details: [{ productName: 'Amoxicilina', lotNumber: 'L-1', missingQuantity: 2 }] }))
+    vi.mocked(goodsReceiptsApi.get).mockResolvedValue({ ...receipt, lines: [{ ...receipt.lines[0]!, lots: [{ lotId: 'lot-1', lotNumber: 'L-1', expirationDate: '2027-06-30', quantity: 4 }] }] })
+    vi.mocked(goodsReceiptsApi.reverse).mockRejectedValue(httpError(409, 'RECEIPT_STOCK_CONSUMED', { details: { shortages: [{ productId: 'p', variantId: null, lotId: 'lot-1', required: 4, available: 2 }] } }))
     const { wrapper } = await mountView('/procurement/receipts?recepcion=r-1')
     await wrapper.get('[data-testid="reverse-receipt"]').trigger('click')
     await wrapper.get('[data-testid="reverse-reason"]').setValue('Error')
     await wrapper.get('[data-testid="confirm-reverse"]').trigger('click'); await flushPromises()
     const error = wrapper.get('[data-testid="receipt-command-error"]').text()
     expect(error).toContain('ya se vendió o se usó')
-    expect(error).toContain('Amoxicilina · lote L-1: faltan 2')
+    expect(error).toContain('Amoxicilina · lote L-1: se necesitan 4 y hay 2')
     expect(wrapper.get('[data-testid="confirm-reverse"]').attributes('disabled')).toBeDefined()
     wrapper.unmount()
   })
@@ -115,6 +123,16 @@ describe('payment', () => {
     await wrapper.get('[data-testid="confirm-payment"]').trigger('click'); await flushPromises()
     expect(goodsReceiptsApi.updatePayment).toHaveBeenCalledWith('r-1', { expectedVersion: 3, status: 'PAID' }, expect.any(String), expect.any(AbortSignal))
     expect(wrapper.get('[data-testid="receipt-notice"]').text()).toBe('Estado de pago actualizado.')
+    wrapper.unmount()
+  })
+  it('sends dueDate: null when the due date is cleared, so the server drops it (L2.7)', async () => {
+    grants.add('update:ProcurementGoodsReceipt')
+    vi.mocked(goodsReceiptsApi.updatePayment).mockResolvedValue({ ...receipt, payment: { status: 'OWED', dueDate: null }, version: 4 })
+    const { wrapper } = await mountView('/procurement/receipts?recepcion=r-1')
+    await wrapper.get('[data-testid="change-payment"]').trigger('click')
+    await wrapper.get('[data-testid="change-due-date"]').setValue('')
+    await wrapper.get('[data-testid="confirm-payment"]').trigger('click'); await flushPromises()
+    expect(goodsReceiptsApi.updatePayment).toHaveBeenCalledWith('r-1', { expectedVersion: 3, status: 'OWED', dueDate: null }, expect.any(String), expect.any(AbortSignal))
     wrapper.unmount()
   })
 })
@@ -136,12 +154,39 @@ describe('receiving settings', () => {
     await wrapper.get('[data-testid="open-receiving-settings"]').trigger('click'); await flushPromises()
     await wrapper.get('.combo[data-label="Política de sobre-recepción"] .combo-item[data-value="ALLOW_WITH_TOLERANCE"]').trigger('click')
     await wrapper.get('[data-testid="settings-save"]').trigger('submit')
-    expect(wrapper.text()).toContain('Escribe un porcentaje entero del 1 al 100.')
+    expect(wrapper.text()).toContain('Escribe un porcentaje entero del 0 al 1000.')
+    await wrapper.get('[data-testid="settings-tolerance"]').setValue('1001')
+    await wrapper.get('form').trigger('submit')
+    expect(receivingSettingsApi.update).not.toHaveBeenCalled()
     await wrapper.get('[data-testid="settings-tolerance"]').setValue('10')
     await wrapper.get('[data-testid="settings-next-folio"]').setValue('12')
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(receivingSettingsApi.update).toHaveBeenCalledWith({ folioPrefix: 'C', nextFolioNumber: 12, overReceiptPolicy: 'ALLOW_WITH_TOLERANCE', overReceiptTolerancePercent: 10, defaultCostPolicy: 'LAST_COST', version: 1 }, expect.any(String), expect.any(AbortSignal))
     expect(wrapper.text()).toContain('El siguiente folio no puede ser menor que el último folio emitido.')
+    wrapper.unmount()
+  })
+})
+
+describe('settings version conflict and branch switch', () => {
+  it('reloads the settings after VERSION_CONFLICT and says so', async () => {
+    grants.add('read:ProcurementReceivingSettings'); grants.add('update:ProcurementReceivingSettings')
+    vi.mocked(receivingSettingsApi.update).mockRejectedValue(httpError(409, 'VERSION_CONFLICT'))
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-testid="open-receiving-settings"]').trigger('click'); await flushPromises()
+    vi.mocked(receivingSettingsApi.get).mockResolvedValue({ folioPrefix: 'D', nextFolioNumber: 50, overReceiptPolicy: 'BLOCK', overReceiptTolerancePercent: null, defaultCostPolicy: 'KEEP', version: 2 })
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(receivingSettingsApi.get).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('La configuración cambió en otra sesión. Ya se cargó su versión actual; revísala y vuelve a guardar.')
+    expect(wrapper.get('[data-testid="settings-folio-preview"]').text()).toBe('D50')
+    wrapper.unmount()
+  })
+  it('closes an open dialog when the branch changes', async () => {
+    grants.add('create:ProcurementGoodsReceiptReversal')
+    const { wrapper } = await mountView('/procurement/receipts?recepcion=r-1')
+    await wrapper.get('[data-testid="reverse-receipt"]').trigger('click')
+    expect(wrapper.find('[data-testid="reverse-reason"]').exists()).toBe(true)
+    auth.store.currentTenantId = 'other'; await flushPromises()
+    expect(wrapper.find('[data-testid="reverse-reason"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

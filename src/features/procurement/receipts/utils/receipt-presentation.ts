@@ -45,6 +45,6 @@ export function formatDay(value: string | null | undefined): string {
 export function paymentText(payment: GoodsReceiptSummary['payment']): string {
   return payment.status === 'OWED' && payment.dueDate ? `${paymentLabels.OWED} · vence ${formatDay(payment.dueDate)}` : paymentLabels[payment.status]
 }
-export const receiptSupplierName = (receipt: Pick<GoodsReceiptSummary, 'supplierDisplaySnapshot'>) => receipt.supplierDisplaySnapshot?.displayName || 'Proveedor'
+export const receiptSupplierName = (receipt: Pick<GoodsReceiptSummary, 'supplierDisplaySnapshot'>) => receipt.supplierDisplaySnapshot.displayName
 /** The order a receipt belongs to, or «Compra directa» (orderId null). */
 export const receiptOrigin = (receipt: Pick<GoodsReceiptSummary, 'orderId'>) => receipt.orderId ? 'Orden de compra' : 'Compra directa'

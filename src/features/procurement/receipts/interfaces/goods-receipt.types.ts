@@ -32,7 +32,7 @@ export interface CreateReceiptInput {
   lines: ReceiptLineInput[]
 }
 export interface ReverseReceiptInput { expectedVersion: number; reason: string }
-// §3.3. No partial payments; dueDate only applies to OWED.
+// §3.3. No partial payments; dueDate only applies to OWED. L2.7: null clears it, omitted keeps it.
 export interface UpdatePaymentInput { expectedVersion: number; status: PaymentStatus; dueDate?: string | null }
 
 export interface ReceiptLot { lotId?: string; lotNumber: string; expirationDate: string | null; manufactureDate?: string | null; quantity: number | string }
@@ -42,9 +42,9 @@ export interface GoodsReceiptLine {
   outsideOrder?: boolean
   productId: string
   variantId: string | null
-  // Display names are not spelled out in the contract; read when present.
-  productName?: string | null
-  variantName?: string | null
+  // L2.2: frozen at receipt, always present.
+  productName: string
+  variantName: string | null
   receivedQuantity: number | string
   unitCostNetCents: number | null
   costPolicyApplied: CostPolicy | null
@@ -62,7 +62,8 @@ export interface GoodsReceipt {
   version: number
   orderId: string | null
   supplierId: string
-  supplierDisplaySnapshot?: { id: string; displayName: string } | null
+  // L2.2: frozen at receipt, always present.
+  supplierDisplaySnapshot: { id: string; displayName: string }
   supplierInvoiceNumber?: string | null
   receivedAt: string
   note?: string | null
@@ -72,14 +73,14 @@ export interface GoodsReceipt {
   lines: GoodsReceiptLine[]
   createdAt?: string
   reversedAt?: string | null
-  reversalReason?: string | null
+  reverseReason?: string | null
   // §3.2: the reversal answer says the cost stayed as the receipt left it.
   costReverted?: boolean
 }
 export type GoodsReceiptSummary = Pick<GoodsReceipt, 'id' | 'folio' | 'status' | 'version' | 'orderId' | 'supplierId' | 'supplierDisplaySnapshot' | 'receivedAt' | 'totals' | 'payment'>
   & { supplierInvoiceNumber?: string | null }
-// "Lista paginada" by page and limit; total is read when the server sends it.
-export interface GoodsReceiptPage { items: GoodsReceiptSummary[]; total?: number; page?: number; limit?: number }
+// L2.3: always this shape.
+export interface GoodsReceiptPage { items: GoodsReceiptSummary[]; total: number; page: number; limit: number }
 export interface GoodsReceiptListInput {
   supplierId?: string
   orderId?: string
@@ -91,6 +92,10 @@ export interface GoodsReceiptListInput {
   limit?: number
 }
 
+// L2.4: PUT sends the read version back as expectedVersion.
+export type ReceivingSettingsInput = Omit<ReceivingSettings, 'version'> & { expectedVersion: number }
+// L2.6: one entry per stock bucket that cannot give back what the receipt added.
+export interface StockShortage { productId: string; variantId: string | null; lotId: string | null; required: number; available: number }
 // §3.4. Defaults by owner decision: "C", 1, ALLOW_WITH_NOTE, LAST_COST.
 export interface ReceivingSettings {
   folioPrefix: string

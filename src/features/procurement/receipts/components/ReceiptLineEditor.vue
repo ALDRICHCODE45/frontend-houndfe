@@ -33,15 +33,17 @@ const outside = computed(() => props.fromOrder && line.value.orderLineId === nul
 const pendingText = computed(() => line.value.pendingQuantity === null ? '' : `Pendiente ${line.value.pendingQuantity}${line.value.orderedQuantity !== null ? ` de ${line.value.orderedQuantity}` : ''}`)
 const over = computed(() => overReceiptOf(line.value, props.settings))
 const overText = computed(() => {
-  const { kind, excess } = over.value
-  if (kind === 'none') return ''
-  const base = `Recibes ${excess} más de lo pendiente.`
-  if (kind === 'blocked') return `${base} La sucursal no permite recibir de más.`
-  if (kind === 'note') return `${base} La sucursal lo permite con una nota.`
-  if (kind === 'tolerance') return `${base} La sucursal admite hasta ${props.settings?.overReceiptTolerancePercent ?? 0} % de más; si se rebasa, no se registrará.`
+  const current = over.value
+  if (current.kind === 'none') return ''
+  const base = `Recibes ${current.excess} más de lo pendiente.`
+  if (current.kind === 'blocked') return `${base} La sucursal no permite recibir de más.`
+  if (current.kind === 'note') return `${base} La sucursal lo permite con una nota.`
+  const percent = props.settings?.overReceiptTolerancePercent ?? 0
+  if (current.kind === 'tolerance') return `${base} Está dentro de la tolerancia de la sucursal (${percent} %): puedes recibir hasta ${current.allowed}.`
+  if (current.kind === 'exceeded') return `${base} Rebasa la tolerancia de la sucursal (${percent} %): puedes recibir hasta ${current.allowed}.`
   return `${base} Según la configuración de la sucursal, puede requerir una nota.`
 })
-const showNote = computed(() => over.value.kind !== 'none' && over.value.kind !== 'blocked')
+const showNote = computed(() => !['none', 'blocked', 'exceeded'].includes(over.value.kind))
 const lots = computed(() => lotsEnabled(line.value))
 // Unknown lot control (older backend): the person may capture lots; a variant never has them.
 const canToggleLots = computed(() => line.value.lotsMode === 'unknown' && !line.value.variantId)
@@ -98,7 +100,7 @@ const value = (event: Event) => (event.target as HTMLInputElement).value
       <label class="order-field">Política de costo
         <HfCombobox data-testid="line-cost-policy" label="Política de costo del renglón" :items="policyItems" :model-value="line.costPolicy || INHERIT" :disabled="disabled" @update:model-value="pickPolicy" />
       </label>
-      <p v-if="overText" data-testid="line-over-receipt" class="order-edit-wide" :class="over.kind === 'blocked' || over.kind === 'note' ? 'order-warning' : 'order-hint'">{{ overText }}</p>
+      <p v-if="overText" data-testid="line-over-receipt" class="order-edit-wide" :class="['blocked', 'note', 'exceeded'].includes(over.kind) ? 'order-warning' : 'order-hint'">{{ overText }}</p>
       <label v-if="showNote" class="order-field order-edit-wide">Nota de sobre-recepción{{ over.kind === 'note' ? '' : ' (opcional)' }}
         <textarea data-testid="line-over-note" rows="2" :value="line.overReceiptNote" :disabled="disabled" placeholder="Ej. llegaron 2 de más" @input="update({ overReceiptNote: value($event) })" />
         <span v-for="(message, n) in at('overReceiptNote')" :key="n" class="order-warning">{{ message }}</span>

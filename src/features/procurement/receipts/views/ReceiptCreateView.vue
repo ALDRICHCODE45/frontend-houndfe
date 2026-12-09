@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { useLeaveGuard } from '@/core/shared/composables/useLeaveGuard'
 import { usePurchaseOrder } from '@/features/procurement/purchase-orders/composables/usePurchaseOrders'
-import { receivable, statusLabels } from '@/features/procurement/purchase-orders/utils/order-presentation'
+import { acceptsReceipts, statusLabels } from '@/features/procurement/purchase-orders/utils/order-presentation'
 import { useGoodsReceiptCommands } from '../composables/useGoodsReceiptCommands'
 import { useReceivingSettings } from '../composables/useGoodsReceipts'
 import type { CreateReceiptInput, GoodsReceipt } from '../interfaces/goods-receipt.types'
@@ -40,7 +40,7 @@ const blocked = computed(() => {
   const c = context.value
   if (!c.ready || !c.canCreate) return 'No tienes permiso para recibir mercancía en esta sucursal.'
   if (orderId.value && !c.canReadOrder) return 'Para recibir una orden necesitas permiso para ver las órdenes de compra.'
-  if (orderId.value && order.value && !receivable(order.value.status))
+  if (orderId.value && order.value && !acceptsReceipts(order.value.status))
     return `Esta orden está «${statusLabels[order.value.status].toLowerCase()}» y ya no admite recepciones.`
   return ''
 })
@@ -57,6 +57,10 @@ async function retry() {
   const outcome = await commands.retry()
   if (outcome.status === 'applied' && outcome.kind === 'create') { created.value = outcome.receipt; dirty.value = false }
 }
+// A session or branch change drops the success card of the old branch and starts a clean form.
+watch(() => [context.value.userId, context.value.tenantId, context.value.ready], () => {
+  created.value = null; dirty.value = false; formKey.value++
+}, { flush: 'sync' })
 function another() { created.value = null; commands.clearFeedback(); dirty.value = false; formKey.value++ }
 function viewReceipt() { if (created.value) void router.push({ path: '/procurement/receipts', query: { recepcion: created.value.id } }) }
 function back() { void router.push(orderId.value ? '/procurement/purchase-orders' : '/procurement/receipts') }
@@ -68,8 +72,8 @@ useLeaveGuard(() => dirty.value || locked.value, { description: 'Tienes una rece
 <template>
   <div class="hf-theme hf-ui purchase-orders-page md:px-10">
     <header class="hf-page-header"><h1 class="hf-page-title">{{ title }}</h1></header>
-    <p v-if="blocked" data-testid="receipt-blocked" role="status" class="order-warning">{{ blocked }}</p>
-    <template v-else-if="created">
+    <!-- The success card wins: the refresh after a receipt that completes the order re-reads it as RECEIVED or CLOSED. -->
+    <template v-if="created">
       <UCard data-testid="receipt-created" class="hf-table-surface">
         <p role="status" class="order-notice">Recepción {{ created.folio }} registrada. La mercancía ya se sumó al inventario.</p>
         <div class="order-actions">
@@ -79,6 +83,7 @@ useLeaveGuard(() => dirty.value || locked.value, { description: 'Tienes una rece
         </div>
       </UCard>
     </template>
+    <p v-else-if="blocked" data-testid="receipt-blocked" role="status" class="order-warning">{{ blocked }}</p>
     <template v-else>
       <p v-if="orderId && orderQuery.isLoading.value" role="status">Consultando orden…</p>
       <p v-else-if="orderId && orderQuery.error.value" role="alert" class="order-warning">No se pudo consultar la orden. <UButton type="button" color="neutral" variant="outline" @click="orderQuery.refresh">Reintentar</UButton></p>

@@ -37,7 +37,9 @@ describe('detail header', () => {
     const cancelled = mountHeader({ order: { ...order, status: 'CANCELLED', cancelledAt: '2026-11-05T09:00:00Z' } })
     expect(cancelled.get('.order-header-meta').text()).toContain(`cancelada ${formatShortDateTime('2026-11-05T09:00:00Z')}`)
     expect(cancelled.get('[data-testid="order-status"]').attributes('data-tone')).toBe('neutral')
-    confirmed.unmount(); cancelled.unmount()
+    const closed = mountHeader({ order: { ...order, status: 'CLOSED', confirmedAt: '2026-11-04T09:00:00Z', closedAt: '2026-11-06T09:00:00Z' } })
+    expect(closed.get('.order-header-meta').text()).toContain(`cerrada ${formatShortDateTime('2026-11-06T09:00:00Z')}`)
+    confirmed.unmount(); cancelled.unmount(); closed.unmount()
   })
   it('titles a missing supplier and a new order', () => {
     expect(mountHeader({ order: { ...order, supplierDisplaySnapshot: null } }).get('h2').text()).toBe('Sin proveedor')

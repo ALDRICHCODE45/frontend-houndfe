@@ -49,7 +49,7 @@ export function useGoodsReceipts(context: MaybeRefOrGetter<ReceiptReadContext>, 
   const hasNext = computed(() => {
     const data = result.value
     if (!data) return false
-    return typeof data.total === 'number' ? page.value * PAGE_SIZE < data.total : data.items.length === PAGE_SIZE
+    return data.page * data.limit < data.total
   })
   const hasPrevious = computed(() => enabled.value && page.value > 1)
   function next() { if (hasNext.value && !query.isFetching.value) page.value++ }
@@ -58,7 +58,9 @@ export function useGoodsReceipts(context: MaybeRefOrGetter<ReceiptReadContext>, 
     if (!enabled.value) return
     return query.refetch()
   }
-  return { paymentStatus, items, hasNext, hasPrevious, next, back, refresh, isLoading: query.isLoading, isFetching: query.isFetching,
+  // L2.3: every receipt that matches, across pages.
+  const total = computed(() => result.value?.total ?? 0)
+  return { paymentStatus, items, total, hasNext, hasPrevious, next, back, refresh, isLoading: query.isLoading, isFetching: query.isFetching,
     error: computed(() => enabled.value ? query.error.value : null) }
 }
 

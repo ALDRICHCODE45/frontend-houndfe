@@ -1,6 +1,6 @@
 import { http } from '@/core/shared/api/http'
 import type {
-  CreateReceiptInput, GoodsReceipt, GoodsReceiptListInput, GoodsReceiptPage, ReceiptLineInput, ReceivingSettings,
+  CreateReceiptInput, GoodsReceipt, GoodsReceiptListInput, GoodsReceiptPage, ReceiptLineInput, ReceivingSettings, ReceivingSettingsInput,
   ReverseReceiptInput, UpdatePaymentInput,
 } from '../interfaces/goods-receipt.types'
 
@@ -56,7 +56,8 @@ export const goodsReceiptsApi = {
   },
   async updatePayment(id: string, input: UpdatePaymentInput, key: string, signal?: AbortSignal): Promise<GoodsReceipt> {
     const body: UpdatePaymentInput = { expectedVersion: input.expectedVersion, status: input.status }
-    if (input.status === 'OWED' && input.dueDate) body.dueDate = input.dueDate
+    // L2.7: a string sets it, null clears it, absent keeps it; a paid receipt has none to send.
+    if (input.status === 'OWED' && input.dueDate !== undefined) body.dueDate = input.dueDate
     const response = await http.patch<GoodsReceipt>(path(id) + '/payment', body, { headers: headers(key), signal })
     return response.data
   },
@@ -67,11 +68,11 @@ export const receivingSettingsApi = {
     const response = await http.get<ReceivingSettings>('/procurement/receiving-settings', { signal })
     return response.data
   },
-  // §3.4 shows one JSON for GET and PUT, version included: it is sent back as read.
+  // L2.4: GET answers `version`; PUT takes it back as `expectedVersion` (409 VERSION_CONFLICT when stale).
   async update(input: ReceivingSettings, key: string, signal?: AbortSignal): Promise<ReceivingSettings> {
     const { folioPrefix, nextFolioNumber, overReceiptPolicy, overReceiptTolerancePercent, defaultCostPolicy, version } = input
     const response = await http.put<ReceivingSettings>('/procurement/receiving-settings',
-      { folioPrefix, nextFolioNumber, overReceiptPolicy, overReceiptTolerancePercent, defaultCostPolicy, version },
+      { folioPrefix, nextFolioNumber, overReceiptPolicy, overReceiptTolerancePercent, defaultCostPolicy, expectedVersion: version } satisfies ReceivingSettingsInput,
       { headers: headers(key), signal })
     return response.data
   },

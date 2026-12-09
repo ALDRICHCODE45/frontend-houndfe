@@ -8,7 +8,7 @@ import { paymentText, paymentTones } from '../utils/receipt-presentation'
 // Handoff 69 §1: an order may have several receipts; its record lists them and links each one.
 const props = defineProps<{ orderId: string; context: ReceiptReadContext }>()
 const receipts = useGoodsReceipts(() => props.context, () => props.orderId)
-const { items, isLoading, error } = receipts
+const { items, total, isLoading, error } = receipts
 const href = (id: string) => `/procurement/receipts?recepcion=${encodeURIComponent(id)}`
 const router = getCurrentInstance()?.appContext.config.globalProperties.$router
 function go(event: MouseEvent, id: string) {
@@ -20,7 +20,7 @@ function go(event: MouseEvent, id: string) {
 
 <template>
   <section data-testid="order-receipts" class="order-section" aria-label="Recepciones de la orden">
-    <h2>Recepciones · {{ items.length }}</h2>
+    <h2>Recepciones · {{ total }}</h2>
     <p v-if="isLoading" role="status">Consultando recepciones…</p>
     <p v-else-if="error" role="alert" class="order-warning">No se pudieron cargar las recepciones. <UButton type="button" color="neutral" variant="outline" @click="receipts.refresh">Reintentar</UButton></p>
     <p v-else-if="!items.length" class="order-empty">Todavía no se ha recibido mercancía de esta orden.</p>
@@ -33,6 +33,7 @@ function go(event: MouseEvent, id: string) {
         <span class="order-money order-receipt-total">{{ formatCentsMXN(receipt.totals.totalCents) }}</span>
       </li>
     </ul>
+    <p v-if="total > items.length" class="order-hint">Se muestran las {{ items.length }} más recientes.</p>
   </section>
 </template>
 

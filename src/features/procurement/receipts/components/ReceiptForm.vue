@@ -9,7 +9,7 @@ import { lineSubtotalOf, sumByBasis } from '@/features/procurement/purchase-orde
 import OrderReferencePicker, { type OrderReferenceOption } from '@/features/procurement/purchase-orders/components/OrderReferencePicker.vue'
 import OrderTotals from '@/features/procurement/purchase-orders/components/OrderTotals.vue'
 import type { CostPolicy, CreateReceiptInput } from '../interfaces/goods-receipt.types'
-import { createReceiptBuffer, integerQuantity, RECEIPT_FORM_ID, outsideLine, receiptErrors, serializeReceipt, type OverReceiptSettings, type ReceiptLineBuffer } from '../utils/receipt-form'
+import { createReceiptBuffer, integerQuantity, orderLineOf, RECEIPT_FORM_ID, outsideLine, receiptErrors, serializeReceipt, type OverReceiptSettings, type ReceiptLineBuffer } from '../utils/receipt-form'
 import { costPolicyHelp, costPolicyItems, costPolicyLabels } from '../utils/receipt-presentation'
 import ReceiptLineEditor from './ReceiptLineEditor.vue'
 import ReceiptPaymentFields from './ReceiptPaymentFields.vue'
@@ -69,6 +69,20 @@ function addProduct(option: OrderReferenceOption | null) {
   picking.value = false
   void proposeCost(line.key, product.id)
 }
+// Order lines not in the receipt (removed, or nothing pending, as on a RECEIVED order) can be added back to
+// receive more on them, under the branch over-receipt policy (owner 2026-12-09).
+const orderLineItems = computed(() => (props.order?.lines ?? [])
+  .filter(line => !buffer.lines.some(item => item.orderLineId === line.lineId) && orderLineOf(props.order!, line.lineId) !== null)
+  .map(line => {
+    const display = props.order!.lineDisplaySnapshots.find(item => item.lineId === line.lineId)
+    return { label: [display?.productName || 'Sin nombre', display?.variantName].filter(Boolean).join(' · '), value: line.lineId }
+  }))
+function addOrderLine(value: string | string[] | null) {
+  if (typeof value !== 'string' || !props.order || props.disabled) return
+  const line = orderLineOf(props.order, value)
+  if (line && !buffer.lines.some(item => item.orderLineId === value)) buffer.lines.push(line)
+}
+const allReceived = computed(() => Boolean(props.order?.lines.length) && props.order!.lines.every(line => !line.pendingQuantity || /^0+(\.0+)?$/.test(line.pendingQuantity)))
 function updateLine(index: number, line: ReceiptLineBuffer) { buffer.lines[index] = line }
 function removeLine(index: number) { const [line] = buffer.lines.splice(index, 1); if (line) costRequests.get(line.key)?.abort() }
 
@@ -136,7 +150,11 @@ function submit() {
         <OrderReferencePicker v-model:search-term="productSearch" :model-value="null" label="Elegir producto" :items="productOptions" placeholder="Seleccionar producto" search-placeholder="Buscar producto..." :loading="productFetching" :disabled="disabled" :error="!!productError" :has-next="productNext" :has-previous="productPrevious" @update:model-value="addProduct" @previous="products.back" @next="products.next" @retry="products.refresh" />
         <div class="order-actions"><UButton type="button" color="neutral" variant="outline" :disabled="disabled" @click="picking = false">Cerrar búsqueda</UButton></div>
       </div>
-      <p v-if="!buffer.lines.length" class="order-empty">{{ order ? 'No quedan productos pendientes en esta orden.' : 'Todavía no hay productos.' }}</p>
+      <label v-if="orderLineItems.length" class="order-field">Agregar renglón de la orden
+        <HfCombobox data-testid="receipt-add-order-line" label="Agregar renglón de la orden" placeholder="Elige un producto de la orden" :items="orderLineItems" :model-value="null" :disabled="disabled" @update:model-value="addOrderLine" />
+      </label>
+      <p v-if="allReceived" data-testid="receipt-all-received" class="order-hint">Ya se recibió todo lo pedido. Puedes recibir de más en un renglón de la orden, según la política de la sucursal, o agregar productos fuera de la orden.</p>
+      <p v-if="!buffer.lines.length" class="order-empty">{{ order ? 'No hay productos en esta recepción.' : 'Todavía no hay productos.' }}</p>
       <div v-else class="receipt-lines">
         <ReceiptLineEditor v-for="(line, index) in buffer.lines" :key="line.key" :model-value="line" :index="index" :context="context" :disabled="disabled" :messages="messages" :settings="settings" :from-order="Boolean(order)" @update:model-value="updateLine(index, $event)" @remove="removeLine(index)" />
       </div>

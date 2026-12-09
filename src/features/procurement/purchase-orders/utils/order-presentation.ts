@@ -14,6 +14,10 @@ export const statusTones = {
 } as const satisfies Record<PurchaseOrderStatus, string>
 /** Handoff 69 §2/§8: «Recibir mercancía» applies to these states only. */
 export const receivable = (status: PurchaseOrderStatus) => status === 'CONFIRMED' || status === 'PARTIALLY_RECEIVED'
+/** Owner 2026-12-09: a RECEIVED order still takes receipts (over-receipt or outside-order lines, per the branch policy). */
+export const acceptsReceipts = (status: PurchaseOrderStatus) => receivable(status) || status === 'RECEIVED'
+/** L2.8: the PDF and the email exist from confirmation on, except for a cancelled order. */
+export const hasDocuments = (status: PurchaseOrderStatus) => acceptsReceipts(status) || status === 'CLOSED'
 /** Handoff 69 §2: nothing received yet, so the order can still be cancelled (a PO with receipts is closed instead). */
 export const cancellable = (status: PurchaseOrderStatus) => status === 'DRAFT' || status === 'CONFIRMED'
 const basisLabels: Record<OrderTotal['taxBasis'], string> = { EXCLUDES_TAX: 'sin imp.', INCLUDES_TAX: 'con imp.' }
@@ -78,21 +82,23 @@ export function orderRowActions(order: PurchaseOrderSummary, gates: RowActionGat
   ]
   // The list only knows the issue count, but an order with avisos can never be confirmed.
   if (draft && gates.canConfirm) actions.push({ key: 'confirm', label: 'Confirmar…', icon: 'i-lucide-check', disabled: order.issueCount > 0 })
-  if (receivable(order.status) && gates.canReceive) actions.push({ key: 'receive', label: 'Recibir mercancía', icon: 'i-lucide-package-check' })
+  if (acceptsReceipts(order.status) && gates.canReceive) actions.push({ key: 'receive', label: 'Recibir mercancía', icon: 'i-lucide-package-check' })
   if (cancellable(order.status) && gates.canCancel) actions.push({ key: 'cancel', label: 'Cancelar…', icon: 'i-lucide-ban' })
   if (draft && gates.canDelete) actions.push({ key: 'discard', label: 'Descartar borrador', icon: 'i-lucide-trash-2', destructive: true })
   return gates.disabled ? actions.map(action => ({ ...action, disabled: true })) : actions
 }
 
-export interface HeaderActionGates { canCancel: boolean; canDelete: boolean; cancelEnabled: boolean; busy: boolean; canSendEmail: boolean; canClose?: boolean; closeEnabled?: boolean }
-export type OrderHeaderActionKey = 'pdf' | 'email' | 'close' | 'cancel' | 'discard'
+export interface HeaderActionGates { canCancel: boolean; canDelete: boolean; cancelEnabled: boolean; busy: boolean; canSendEmail: boolean; canClose?: boolean; closeEnabled?: boolean; canReceive?: boolean }
+export type OrderHeaderActionKey = 'pdf' | 'email' | 'receive' | 'close' | 'cancel' | 'discard'
 export function orderHeaderActions(status: PurchaseOrderStatus, gates: HeaderActionGates): Array<RowAction & { key: OrderHeaderActionKey }> {
   const actions: Array<RowAction & { key: OrderHeaderActionKey }> = []
   // D29 / COMPRAS-07: only a confirmed order has a PDF; emailing it takes the confirm permission.
-  if (status === 'CONFIRMED') {
+  if (hasDocuments(status)) {
     actions.push({ key: 'pdf', label: 'Descargar PDF', icon: 'i-lucide-file-down', disabled: gates.busy })
     if (gates.canSendEmail) actions.push({ key: 'email', label: 'Enviar por correo…', icon: 'i-lucide-mail', disabled: gates.busy })
   }
+  // On a RECEIVED order receiving is no longer the main thing to do, so it moves to the menu (owner 2026-12-09).
+  if (status === 'RECEIVED' && gates.canReceive) actions.push({ key: 'receive', label: 'Recibir mercancía adicional…', icon: 'i-lucide-package-plus', disabled: gates.busy })
   // Handoff 69 §2: closing with shortfall ends what is still pending, from CONFIRMED or PARTIALLY_RECEIVED.
   if (receivable(status) && gates.canClose) actions.push({ key: 'close', label: 'Cerrar con faltante…', icon: 'i-lucide-circle-slash', disabled: !gates.closeEnabled })
   if (cancellable(status) && gates.canCancel) actions.push({ key: 'cancel', label: 'Cancelar orden…', icon: 'i-lucide-ban', disabled: !gates.cancelEnabled })

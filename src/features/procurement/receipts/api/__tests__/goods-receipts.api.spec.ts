@@ -52,6 +52,11 @@ describe('goods receipt adapter (handoff 69 §3)', () => {
     expect(http.patch).toHaveBeenLastCalledWith('/procurement/goods-receipts/r-1/payment', { expectedVersion: 3, status: 'OWED', dueDate: '2026-12-24' }, { headers, signal })
     await goodsReceiptsApi.updatePayment('r-1', { expectedVersion: 4, status: 'PAID', dueDate: '2026-12-24' }, 'key-1', signal)
     expect(http.patch).toHaveBeenLastCalledWith('/procurement/goods-receipts/r-1/payment', { expectedVersion: 4, status: 'PAID' }, { headers, signal })
+    // L2.7: null clears the due date, an omitted one keeps it.
+    await goodsReceiptsApi.updatePayment('r-1', { expectedVersion: 5, status: 'OWED', dueDate: null }, 'key-1', signal)
+    expect(http.patch).toHaveBeenLastCalledWith('/procurement/goods-receipts/r-1/payment', { expectedVersion: 5, status: 'OWED', dueDate: null }, { headers, signal })
+    await goodsReceiptsApi.updatePayment('r-1', { expectedVersion: 6, status: 'OWED' }, 'key-1', signal)
+    expect(http.patch).toHaveBeenLastCalledWith('/procurement/goods-receipts/r-1/payment', { expectedVersion: 6, status: 'OWED' }, { headers, signal })
   })
   it('lists with the contract filters and reads one receipt', async () => {
     vi.mocked(http.get).mockResolvedValue({ data: { items: [], total: 0, page: 1, limit: 25 } })
@@ -67,13 +72,14 @@ describe('goods receipt adapter (handoff 69 §3)', () => {
 
 describe('receiving settings adapter (handoff 69 §3.4)', () => {
   const settings = { folioPrefix: 'C', nextFolioNumber: 3036, overReceiptPolicy: 'ALLOW_WITH_TOLERANCE', overReceiptTolerancePercent: 10, defaultCostPolicy: 'LAST_COST', version: 1 } as const
-  it('reads and writes the branch settings with the contract keys only', async () => {
+  it('reads the version and writes it back as expectedVersion (L2.4), with the contract keys only', async () => {
     vi.mocked(http.get).mockResolvedValue({ data: settings })
     expect(await receivingSettingsApi.get(signal)).toEqual(settings)
     expect(http.get).toHaveBeenCalledExactlyOnceWith('/procurement/receiving-settings', { signal })
     vi.mocked(http.put).mockResolvedValue({ data: { ...settings, version: 2 } })
     await receivingSettingsApi.update({ ...settings, extra: true } as never, 'key-1', signal)
-    expect(http.put).toHaveBeenCalledExactlyOnceWith('/procurement/receiving-settings', settings, { headers, signal })
+    const { version, ...rest } = settings
+    expect(http.put).toHaveBeenCalledExactlyOnceWith('/procurement/receiving-settings', { ...rest, expectedVersion: version }, { headers, signal })
   })
 })
 

@@ -5,16 +5,16 @@ import { createReceiptBuffer, lotsEnabled, outsideLine, overReceiptOf, receiptEr
 const order = (patch: Partial<PurchaseOrder> = {}): PurchaseOrder => ({
   id: 'order-1', version: 4, status: 'PARTIALLY_RECEIVED', supplierId: 'supplier-1', note: null, location: { detail: null },
   lines: [
-    { lineId: 'l-1', productId: 'p-1', variantId: null, orderedQuantity: '10', informedUnitCost: { amount: '125.50', currency: 'MXN', unit: 'UNIDAD', taxBasis: 'EXCLUDES_TAX' }, receivedQuantity: '4', pendingQuantity: '6', closedQuantity: '0' },
-    { lineId: 'l-2', productId: 'p-2', variantId: 'v-2', orderedQuantity: '3', informedUnitCost: { amount: '10', currency: 'MXN', unit: 'UNIDAD', taxBasis: 'INCLUDES_TAX' }, receivedQuantity: '3', pendingQuantity: '0', closedQuantity: '0' },
-    { lineId: 'l-3', productId: 'p-3', variantId: null, orderedQuantity: '2.5', informedUnitCost: null, receivedQuantity: '0', pendingQuantity: '2.5', closedQuantity: '0' },
-    { lineId: 'l-4', productId: 'p-4', variantId: null, orderedQuantity: '5.000', informedUnitCost: null, receivedQuantity: '0', pendingQuantity: '5.000', closedQuantity: '0' },
+    { lineId: 'l-1', productId: 'p-1', variantId: null, orderedQuantity: '10', informedUnitCost: { amount: '125.50', currency: 'MXN', unit: 'UNIDAD', taxBasis: 'EXCLUDES_TAX' }, receivedQuantity: '4', pendingQuantity: '6', closedQuantity: '0', useLotsAndExpirations: true },
+    { lineId: 'l-2', productId: 'p-2', variantId: 'v-2', orderedQuantity: '3', informedUnitCost: { amount: '10', currency: 'MXN', unit: 'UNIDAD', taxBasis: 'INCLUDES_TAX' }, receivedQuantity: '3', pendingQuantity: '0', closedQuantity: '0', useLotsAndExpirations: false },
+    { lineId: 'l-3', productId: 'p-3', variantId: null, orderedQuantity: '2.5', informedUnitCost: null, receivedQuantity: '0', pendingQuantity: '2.5', closedQuantity: '0', useLotsAndExpirations: false },
+    { lineId: 'l-4', productId: 'p-4', variantId: null, orderedQuantity: '5.000', informedUnitCost: null, receivedQuantity: '0', pendingQuantity: '5.000', closedQuantity: '0', useLotsAndExpirations: false },
   ],
   createdAt: '', updatedAt: '',
   supplierDisplaySnapshot: { id: 'supplier-1', displayName: 'Distribuidora del Norte', status: 'ACTIVE' },
   lineDisplaySnapshots: [
-    { lineId: 'l-1', productName: 'Amoxicilina', variantName: null, unit: 'UNIDAD', useLotsAndExpirations: true },
-    { lineId: 'l-2', productName: 'Playera', variantName: 'Chica', unit: 'UNIDAD', useLotsAndExpirations: false },
+    { lineId: 'l-1', productName: 'Amoxicilina', variantName: null, unit: 'UNIDAD' },
+    { lineId: 'l-2', productName: 'Playera', variantName: 'Chica', unit: 'UNIDAD' },
     { lineId: 'l-3', productName: 'Arroz', variantName: null, unit: 'KILOGRAMO' },
     { lineId: 'l-4', productName: 'Jabón', variantName: null, unit: 'UNIDAD' },
   ],
@@ -32,8 +32,8 @@ describe('prefill from a purchase order (handoff 69 §8)', () => {
     expect(buffer.orderId).toBe('order-1')
     expect(buffer.supplierId).toBe('supplier-1')
     expect(buffer.lines.map(line => line.orderLineId)).toEqual(['l-1', 'l-4'])
-    expect(buffer.lines[0]).toMatchObject({ productId: 'p-1', name: 'Amoxicilina', quantity: '6', pendingQuantity: 6, orderedQuantity: 10, amount: '125.50', taxBasis: 'EXCLUDES_TAX', lotsMode: 'required', costPolicy: '' })
-    expect(buffer.lines[1]).toMatchObject({ quantity: '5', pendingQuantity: 5, amount: '', taxBasis: '', lotsMode: 'unknown' })
+    expect(buffer.lines[0]).toMatchObject({ productId: 'p-1', name: 'Amoxicilina', quantity: '6', pendingQuantity: 6, orderedQuantity: 10, receivedQuantity: 4, amount: '125.50', taxBasis: 'EXCLUDES_TAX', lotsMode: 'required', costPolicy: '' })
+    expect(buffer.lines[1]).toMatchObject({ quantity: '5', pendingQuantity: 5, receivedQuantity: 0, amount: '', taxBasis: '', lotsMode: 'none' })
   })
   it('leaves out a decimal pending line and says why (RECEIPT_DECIMAL_QUANTITY_UNSUPPORTED)', () => {
     expect(createReceiptBuffer(order()).skipped).toEqual([{ name: 'Arroz', pending: '2.5' }])
@@ -75,11 +75,15 @@ describe('lot and expiry rules', () => {
     expect(issues.find(issue => issue.path === '/lines/0/lots/0/quantity')).toBeTruthy()
     expect(issues.find(issue => issue.path === '/lines/0/lots/2/lotNumber')?.message).toBe('Este número de lote ya está en el renglón.')
   })
-  it('never sends lots for a product without lots or for a variant, and lets an unknown product opt in', () => {
+  it('reads the lot flag from the order line (L2.1), and keeps the picker flag outside the order', () => {
     const buffer = ready(createReceiptBuffer(order()))
+    expect(buffer.lines.map(line => line.lotsMode)).toEqual(['required', 'none'])
     expect(lotsEnabled(buffer.lines[1]!)).toBe(false)
     buffer.lines[1]!.captureLots = true
-    expect(lotsEnabled(buffer.lines[1]!)).toBe(true)
+    expect(lotsEnabled(buffer.lines[1]!)).toBe(false)
+    const unknown = outsideLine({ id: 'p', name: 'X', type: 'PRODUCT', unit: null, hasVariants: false, useStock: true })
+    expect(unknown.lotsMode).toBe('unknown')
+    expect(lotsEnabled({ ...unknown, captureLots: true })).toBe(true)
     expect(lotsEnabled({ ...buffer.lines[0]!, variantId: 'v' })).toBe(false)
     expect(lotsEnabled({ ...buffer.lines[0]!, lotsMode: 'none', captureLots: true })).toBe(false)
   })
@@ -102,10 +106,19 @@ describe('over-receipt policy (handoff 69 §3.4)', () => {
     expect(serializeReceipt({ ...buffer, lines: [{ ...buffer.lines[1]!, quantity: '5', amount: '1', taxBasis: 'EXCLUDES_TAX' }] }).lines[0]).not.toHaveProperty('overReceiptNote')
     expect(paths(buffer, settings)).not.toContain('/lines/1/overReceiptNote')
   })
-  it('leaves the tolerance to the server, and accepts anything up to the pending quantity', () => {
-    const buffer = over()
-    expect(overReceiptOf(buffer.lines[1]!, { overReceiptPolicy: 'ALLOW_WITH_TOLERANCE', overReceiptTolerancePercent: 10 })).toEqual({ kind: 'tolerance', excess: 2 })
-    expect(paths(buffer, { overReceiptPolicy: 'ALLOW_WITH_TOLERANCE', overReceiptTolerancePercent: 10 }).filter(path => path === '/lines/1/quantity' || path === '/lines/1/overReceiptNote')).toEqual([])
+  it('measures the tolerance on the ordered quantity, counting what the line already received (L2.5)', () => {
+    const tolerance = { overReceiptPolicy: 'ALLOW_WITH_TOLERANCE', overReceiptTolerancePercent: 10 } as const
+    const buffer = ready(createReceiptBuffer(order()))
+    // Ordered 10, received 4: 10 × 1.10 = 11 in total, so up to 7 more.
+    buffer.lines[0]!.quantity = '7'
+    expect(overReceiptOf(buffer.lines[0]!, tolerance)).toEqual({ kind: 'tolerance', excess: 1, allowed: 7 })
+    expect(paths(buffer, tolerance)).not.toContain('/lines/0/quantity')
+    buffer.lines[0]!.quantity = '8'
+    expect(overReceiptOf(buffer.lines[0]!, tolerance)).toEqual({ kind: 'exceeded', excess: 2, allowed: 7 })
+    expect(receiptErrors(buffer, tolerance).find(issue => issue.path === '/lines/0/quantity')?.message)
+      .toBe('La tolerancia de la sucursal (10 %) permite recibir hasta 7 en este renglón.')
+    expect(overReceiptOf(buffer.lines[0]!, { ...tolerance, overReceiptTolerancePercent: 0 }).kind).toBe('exceeded')
+    expect(overReceiptOf({ ...buffer.lines[0]!, quantity: '96' }, { ...tolerance, overReceiptTolerancePercent: 1000 }).kind).toBe('tolerance')
     buffer.lines[1]!.quantity = '5'
     expect(overReceiptOf(buffer.lines[1]!, { overReceiptPolicy: 'BLOCK', overReceiptTolerancePercent: null }).kind).toBe('none')
   })

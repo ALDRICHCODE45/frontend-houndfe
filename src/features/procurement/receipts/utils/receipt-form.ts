@@ -17,8 +17,10 @@ export interface ReceiptLineBuffer {
   hasVariants: boolean | null
   lotsMode: 'required' | 'none' | 'unknown'
   captureLots: boolean
-  // Only lines of the order have them; null for products outside the order.
+  // Only lines of the order have them; null for products outside the order. `receivedQuantity` is what active
+  // receipts already brought for the line (the tolerance counts it, L2.5).
   orderedQuantity: number | null
+  receivedQuantity: number | null
   pendingQuantity: number | null
   quantity: string
   amount: string
@@ -61,24 +63,38 @@ export function localDateTime(date: Date): string {
 export const emptyLot = (quantity = ''): LotBuffer => ({ key: crypto.randomUUID(), lotNumber: '', expirationDate: '', manufactureDate: '', quantity })
 const lotsModeOf = (flag: boolean | undefined): ReceiptLineBuffer['lotsMode'] => flag === true ? 'required' : flag === false ? 'none' : 'unknown'
 
+/**
+ * One order line as a receipt line, or null when it cannot be received yet (no product, or a decimal quantity:
+ * RECEIPT_DECIMAL_QUANTITY_UNSUPPORTED). The quantity starts at what is pending; a fully received line starts empty.
+ */
+export function orderLineOf(order: PurchaseOrder, lineId: string): ReceiptLineBuffer | null {
+  const line = order.lines.find(item => item.lineId === lineId)
+  if (!line?.productId) return null
+  const pending = wholeOf(line.pendingQuantity ?? '0')
+  const ordered = wholeOf(line.orderedQuantity)
+  if (pending === null || ordered === null) return null
+  const display = order.lineDisplaySnapshots.find(item => item.lineId === line.lineId)
+  const cost = line.informedUnitCost
+  return {
+    key: crypto.randomUUID(), orderLineId: line.lineId, productId: line.productId, variantId: line.variantId,
+    name: display?.productName ?? '', variantName: display?.variantName ?? null, unit: display?.unit ?? null, hasVariants: null,
+    // L2.1: the order line says whether the product takes lots.
+    lotsMode: lotsModeOf(line.useLotsAndExpirations), captureLots: false,
+    orderedQuantity: ordered, receivedQuantity: wholeOf(line.receivedQuantity ?? '0') ?? 0, pendingQuantity: pending, quantity: pending > 0 ? String(pending) : '',
+    amount: cost?.amount ?? '', taxBasis: cost?.taxBasis ?? '', costPolicy: '', overReceiptNote: '', lots: [],
+  }
+}
+
 /** Handoff 69 §8: a receipt of an order starts from its pending lines, with the order's cost; a direct purchase starts empty. */
 export function createReceiptBuffer(order: PurchaseOrder | null, now = new Date()): ReceiptBuffer {
   const lines: ReceiptLineBuffer[] = []
   const skipped: ReceiptBuffer['skipped'] = []
   for (const line of order?.lines ?? []) {
-    const display = order!.lineDisplaySnapshots.find(item => item.lineId === line.lineId)
     const pending = line.pendingQuantity ?? null
     if (!line.productId || !pending || /^0+(\.0+)?$/.test(pending)) continue
-    const whole = wholeOf(pending)
-    if (whole === null) { skipped.push({ name: display?.productName || 'Sin nombre', pending }); continue }
-    const cost = line.informedUnitCost
-    lines.push({
-      key: crypto.randomUUID(), orderLineId: line.lineId, productId: line.productId, variantId: line.variantId,
-      name: display?.productName ?? '', variantName: display?.variantName ?? null, unit: display?.unit ?? null, hasVariants: null,
-      lotsMode: lotsModeOf(display?.useLotsAndExpirations), captureLots: false,
-      orderedQuantity: wholeOf(line.orderedQuantity), pendingQuantity: whole, quantity: String(whole),
-      amount: cost?.amount ?? '', taxBasis: cost?.taxBasis ?? '', costPolicy: '', overReceiptNote: '', lots: [],
-    })
+    const receivable = orderLineOf(order!, line.lineId)
+    if (receivable) lines.push(receivable)
+    else skipped.push({ name: order!.lineDisplaySnapshots.find(item => item.lineId === line.lineId)?.productName || 'Sin nombre', pending })
   }
   return {
     orderId: order?.id ?? null, supplierId: order?.supplierId ?? null, supplierInvoiceNumber: '', receivedAt: localDateTime(now), note: '',
@@ -91,7 +107,7 @@ export function outsideLine(product: OrderPickerProduct | null): ReceiptLineBuff
   return {
     key: crypto.randomUUID(), orderLineId: null, productId: product?.id ?? null, variantId: null, name: product?.name ?? '', variantName: null,
     unit: product?.unit ?? null, hasVariants: product?.hasVariants ?? null, lotsMode: lotsModeOf(product?.useLotsAndExpirations), captureLots: false,
-    orderedQuantity: null, pendingQuantity: null, quantity: '', amount: '', taxBasis: '', costPolicy: '', overReceiptNote: '', lots: [],
+    orderedQuantity: null, receivedQuantity: null, pendingQuantity: null, quantity: '', amount: '', taxBasis: '', costPolicy: '', overReceiptNote: '', lots: [],
   }
 }
 
@@ -101,17 +117,26 @@ export function lotsEnabled(line: ReceiptLineBuffer): boolean {
   return line.lotsMode === 'required' || (line.lotsMode === 'unknown' && line.captureLots)
 }
 
+export type OverReceipt =
+  | { kind: 'none' | 'blocked' | 'note' | 'unknown'; excess: number }
+  | { kind: 'tolerance' | 'exceeded'; excess: number; allowed: number }
 /**
- * §3.4: receiving more than the pending quantity of an order line. BLOCK is refused here; ALLOW_WITH_NOTE asks for the
- * note; the tolerance is left to the server (the contract does not say which quantity the percent applies to); without
- * the settings the note is offered, not required.
+ * §3.4: receiving more than the pending quantity of an order line. BLOCK is refused; ALLOW_WITH_NOTE asks for the
+ * note; ALLOW_WITH_TOLERANCE allows the line's total received across active receipts up to ordered × (1 + % / 100)
+ * (L2.5), and `allowed` is how much this receipt may still bring. Without the settings the note is offered, not required.
  */
-export function overReceiptOf(line: ReceiptLineBuffer, settings: OverReceiptSettings | null): { kind: 'none' | 'blocked' | 'note' | 'tolerance' | 'unknown'; excess: number } {
+export function overReceiptOf(line: ReceiptLineBuffer, settings: OverReceiptSettings | null): OverReceipt {
   const quantity = integerQuantity(line.quantity)
   if (line.orderLineId === null || line.pendingQuantity === null || quantity === null || quantity <= line.pendingQuantity) return { kind: 'none', excess: 0 }
   const excess = quantity - line.pendingQuantity
   if (!settings) return { kind: 'unknown', excess }
-  return { kind: { BLOCK: 'blocked', ALLOW_WITH_NOTE: 'note', ALLOW_WITH_TOLERANCE: 'tolerance' }[settings.overReceiptPolicy] as 'blocked' | 'note' | 'tolerance', excess }
+  if (settings.overReceiptPolicy === 'BLOCK') return { kind: 'blocked', excess }
+  if (settings.overReceiptPolicy === 'ALLOW_WITH_NOTE') return { kind: 'note', excess }
+  // Integer math in hundredths: total × 100 ≤ ordered × (100 + %).
+  const percent = settings.overReceiptTolerancePercent ?? 0
+  const ceiling = Math.floor(((line.orderedQuantity ?? 0) * (100 + percent)) / 100)
+  const allowed = Math.max(0, ceiling - (line.receivedQuantity ?? 0))
+  return { kind: quantity <= allowed ? 'tolerance' : 'exceeded', excess, allowed }
 }
 
 export function receiptErrors(buffer: ReceiptBuffer, settings: OverReceiptSettings | null): ReceiptIssue[] {
@@ -130,6 +155,7 @@ export function receiptErrors(buffer: ReceiptBuffer, settings: OverReceiptSettin
     if (quantity === null) add(`${at}/quantity`, 'Escribe una cantidad entera mayor que cero. Por ahora no se reciben decimales.')
     const over = overReceiptOf(line, settings)
     if (over.kind === 'blocked') add(`${at}/quantity`, `La sucursal no permite recibir más de lo pendiente (${line.pendingQuantity}).`)
+    if (over.kind === 'exceeded') add(`${at}/quantity`, `La tolerancia de la sucursal (${settings?.overReceiptTolerancePercent ?? 0} %) permite recibir hasta ${over.allowed} en este renglón.`)
     if (over.kind === 'note' && !line.overReceiptNote.trim()) add(`${at}/overReceiptNote`, `Recibes ${over.excess} más de lo pendiente: escribe una nota que lo explique.`)
     if (!line.amount) add(`${at}/unitCost/amount`, 'Indica el costo unitario.')
     else if (!isValidOrderAmount(line.amount)) add(`${at}/unitCost/amount`, 'Escribe el importe sin comas; usa punto para los decimales (hasta cuatro).')

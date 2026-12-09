@@ -21,7 +21,8 @@ const errors = computed(() => {
   const out: Record<string, string> = {}
   if (!/^[A-Za-z0-9-]{0,10}$/.test(draft.folioPrefix)) out.folioPrefix = 'Usa hasta 10 letras, números o guiones.'
   if (!/^[1-9][0-9]{0,8}$/.test(draft.nextFolioNumber)) out.nextFolioNumber = 'Escribe un número entero mayor que cero.'
-  if (draft.overReceiptPolicy === 'ALLOW_WITH_TOLERANCE' && !(/^(100|[1-9][0-9]?)$/.test(draft.tolerance))) out.tolerance = 'Escribe un porcentaje entero del 1 al 100.'
+  // Same range as the backend: 0 to 1000 %.
+  if (draft.overReceiptPolicy === 'ALLOW_WITH_TOLERANCE' && !(/^(1000|[1-9]?[0-9]{1,2}|0)$/.test(draft.tolerance) && Number(draft.tolerance) <= 1000)) out.tolerance = 'Escribe un porcentaje entero del 0 al 1000.'
   return out
 })
 const shown = (key: string) => attempted.value ? errors.value[key] : undefined

@@ -10,7 +10,12 @@ import type { CreateReceiptInput } from '../../interfaces/goods-receipt.types'
 vi.mock('../../api/goods-receipts.api', () => ({ goodsReceiptsApi: { create: vi.fn() }, receivingSettingsApi: { get: vi.fn() } }))
 vi.mock('@/features/procurement/purchase-orders/api/purchase-orders.api', () => ({ purchaseOrdersApi: { get: vi.fn() } }))
 const grants = new Set<string>()
-vi.mock('@/features/auth/stores/useAuthStore', () => ({ useAuthStore: () => ({ user: { id: 'u' }, currentTenantId: 't', authPhase: 'authenticated', permissionsLoaded: true, userCan: (action: string, subject: string) => grants.has(`${action}:${subject}`) }) }))
+const auth = vi.hoisted(() => ({ store: null as unknown as { currentTenantId: string } }))
+vi.mock('@/features/auth/stores/useAuthStore', async () => {
+  const { reactive } = await import('vue')
+  auth.store = reactive({ user: { id: 'u' }, currentTenantId: 't', authPhase: 'authenticated', permissionsLoaded: true, userCan: (action: string, subject: string) => grants.has(`${action}:${subject}`) })
+  return { useAuthStore: () => auth.store }
+})
 vi.mock('@/core/shared/composables/useLeaveGuard', () => ({ useLeaveGuard: vi.fn() }))
 
 const body: CreateReceiptInput = { orderId: 'order-1', supplierId: 's', receivedAt: '2026-12-09T16:00:00.000Z', payment: { status: 'PAID' }, lines: [{ orderLineId: 'l', productId: 'p', variantId: null, quantity: 1, unitCost: { amount: '1', taxBasis: 'EXCLUDES_TAX' } }] }
@@ -29,6 +34,7 @@ async function mountView(path: string) {
 const order = (status: string) => ({ id: 'order-1', status, version: 2, supplierDisplaySnapshot: { displayName: 'Distribuidora del Norte' }, lines: [], lineDisplaySnapshots: [] })
 beforeEach(() => {
   vi.resetAllMocks()
+  auth.store.currentTenantId = 't'
   grants.clear(); grants.add('create:ProcurementGoodsReceipt'); grants.add('read:ProcurementPurchaseOrder'); grants.add('read:ProcurementGoodsReceipt')
   vi.mocked(purchaseOrdersApi.get).mockResolvedValue(order('CONFIRMED') as never)
 })
@@ -49,7 +55,7 @@ describe('receive a purchase order', () => {
     expect(wrapper.get('[data-testid="receipt-form"]').attributes('data-policy')).toBe('BLOCK')
     wrapper.unmount()
   })
-  it.each(['DRAFT', 'RECEIVED', 'CLOSED', 'CANCELLED'])('refuses a %s order', async status => {
+  it.each(['DRAFT', 'CLOSED', 'CANCELLED'])('refuses a %s order', async status => {
     vi.mocked(purchaseOrdersApi.get).mockResolvedValue(order(status) as never)
     const { wrapper } = await mountView('/procurement/receipts/nueva?orden=order-1')
     expect(wrapper.get('[data-testid="receipt-blocked"]').text()).toContain('ya no admite recepciones')
@@ -101,6 +107,45 @@ describe('direct purchase', () => {
     grants.delete('create:ProcurementGoodsReceipt')
     const { wrapper } = await mountView('/procurement/receipts/nueva')
     expect(wrapper.get('[data-testid="receipt-blocked"]').text()).toBe('No tienes permiso para recibir mercancía en esta sucursal.')
+    wrapper.unmount()
+  })
+})
+
+describe('verify L3 and owner decision', () => {
+  it('keeps the folio on screen when the order re-reads as no longer receivable after the receipt', async () => {
+    vi.mocked(purchaseOrdersApi.get).mockResolvedValueOnce(order('PARTIALLY_RECEIVED') as never).mockResolvedValue(order('CLOSED') as never)
+    vi.mocked(goodsReceiptsApi.create).mockResolvedValue({ id: 'r-9', folio: 'C3036' } as never)
+    const { wrapper } = await mountView('/procurement/receipts/nueva?orden=order-1')
+    await wrapper.get('[data-testid="receipt-form"]').trigger('submit'); await flushPromises()
+    expect(purchaseOrdersApi.get).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="receipt-blocked"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="receipt-created"]').text()).toContain('Recepción C3036 registrada')
+    expect(wrapper.find('[data-testid="view-created-receipt"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+  it('keeps the folio when the order re-reads as RECEIVED', async () => {
+    vi.mocked(purchaseOrdersApi.get).mockResolvedValueOnce(order('CONFIRMED') as never).mockResolvedValue(order('RECEIVED') as never)
+    vi.mocked(goodsReceiptsApi.create).mockResolvedValue({ id: 'r-9', folio: 'C3036' } as never)
+    const { wrapper } = await mountView('/procurement/receipts/nueva?orden=order-1')
+    await wrapper.get('[data-testid="receipt-form"]').trigger('submit'); await flushPromises()
+    expect(wrapper.get('[data-testid="receipt-created"]').text()).toContain('C3036')
+    wrapper.unmount()
+  })
+  it('opens the form on a RECEIVED order to receive more (owner 2026-12-09)', async () => {
+    vi.mocked(purchaseOrdersApi.get).mockResolvedValue(order('RECEIVED') as never)
+    const { wrapper } = await mountView('/procurement/receipts/nueva?orden=order-1')
+    expect(wrapper.find('[data-testid="receipt-blocked"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="receipt-form"]').attributes('data-order')).toBe('order-1')
+    wrapper.unmount()
+  })
+  it('drops the success card when the branch changes', async () => {
+    vi.mocked(goodsReceiptsApi.create).mockResolvedValue({ id: 'r-1', folio: 'C1' } as never)
+    const { wrapper } = await mountView('/procurement/receipts/nueva')
+    await wrapper.get('[data-testid="receipt-form"]').trigger('submit'); await flushPromises()
+    expect(wrapper.find('[data-testid="receipt-created"]').exists()).toBe(true)
+    auth.store.currentTenantId = 'other'; await flushPromises()
+    expect(wrapper.find('[data-testid="receipt-created"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="receipt-form"]').exists()).toBe(true)
     wrapper.unmount()
   })
 })

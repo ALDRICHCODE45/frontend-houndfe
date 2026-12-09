@@ -98,7 +98,7 @@ const editable = computed(() => !selected.value || (selected.value.status === 'D
 const showConfirm = computed(() => selected.value?.status === 'DRAFT' && context.value.canConfirm)
 const busy = computed(() => locked.value || detailLoading.value)
 const pending = computed(() => selected.value ? buildChecklist(selected.value).length : 0)
-const headerActions = computed(() => selected.value ? orderHeaderActions(selected.value.status, { canCancel: context.value.canCancel, canDelete: context.value.canDelete, cancelEnabled: canCancel.value, busy: busy.value || sending.value || downloading.value, canSendEmail: context.value.canConfirm, canClose: context.value.canClose, closeEnabled: canClose.value }) : [])
+const headerActions = computed(() => selected.value ? orderHeaderActions(selected.value.status, { canCancel: context.value.canCancel, canDelete: context.value.canDelete, cancelEnabled: canCancel.value, busy: busy.value || sending.value || downloading.value, canSendEmail: context.value.canConfirm, canClose: context.value.canClose, closeEnabled: canClose.value, canReceive: context.value.canReceive }) : [])
 // Read-only drafts still confirm on mobile, so the bar stays for them even though nothing can be saved.
 const footerVisible = computed(() => open.value && (editable.value || (mobile.value && Boolean(showConfirm.value))))
 // The discard dialog names the draft by supplier, the first line of its note and its line count (COMPRAS-08).
@@ -112,6 +112,7 @@ const discardLabel = computed(() => {
 function onHeaderAction(key: string) {
   if (key === 'cancel') workspace.requestTransition('cancel', header.value?.menuTrigger())
   else if (key === 'close') workspace.requestTransition('close', header.value?.menuTrigger())
+  else if (key === 'receive' && selected.value) receive(selected.value)
   else if (key === 'discard' && selected.value) workspace.requestDelete(selected.value)
   else if (key === 'pdf' && selected.value) void documents.downloadPdf(selected.value)
   else if (key === 'email' && selected.value) documents.requestEmail(selected.value)

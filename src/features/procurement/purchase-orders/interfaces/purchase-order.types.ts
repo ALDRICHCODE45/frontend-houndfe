@@ -19,6 +19,8 @@ export interface OrderLine {
   receivedQuantity?: string | null
   pendingQuantity?: string | null
   closedQuantity?: string | null
+  // L2.1: always on detail lines from the receiving backend; drives lot capture on receipts.
+  useLotsAndExpirations?: boolean
 }
 export interface OrderInput {
   supplierId: string | null
@@ -39,8 +41,7 @@ export interface PurchaseOrder extends OrderInput {
   createdAt: string
   updatedAt: string
   supplierDisplaySnapshot: { id: string; displayName: string; status: 'ACTIVE' | 'ARCHIVED' } | null
-  // useLotsAndExpirations: handoff 69 §8 says the backend adds it to the product data the order uses; absent means unknown.
-  lineDisplaySnapshots: Array<{ lineId: string; productName: string | null; variantName: string | null; unit: string | null; useLotsAndExpirations?: boolean }>
+    lineDisplaySnapshots: Array<{ lineId: string; productName: string | null; variantName: string | null; unit: string | null }>
   lineSubtotals: Array<{ lineId: string; subtotal: { amount: string; currency: string; taxBasis: TaxBasis } | null }>
   locationSnapshot: { tenantId: string; tenantName: string; detail: string | null }
   validation: { issues: ValidationIssue[] }
@@ -53,6 +54,8 @@ export interface PurchaseOrder extends OrderInput {
   confirmedAt: string | null
   confirmedBy: { displayName: string } | null
   cancelledAt: string | null
+  // Handoff 69: when the order was closed with shortfall.
+  closedAt?: string | null
   cancelledBy: { displayName: string } | null
 }
 export interface ConfirmOrderInput {

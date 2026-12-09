@@ -9,6 +9,8 @@ const contractCodes = [
   'LOT_EXPIRATION_MISMATCH', 'OVER_RECEIPT_BLOCKED', 'OVER_RECEIPT_TOLERANCE_EXCEEDED', 'OVER_RECEIPT_NOTE_REQUIRED',
   'RECEIPT_STOCK_CONSUMED', 'RECEIPT_ALREADY_REVERSED', 'ORDER_HAS_RECEIPTS', 'VERSION_CONFLICT', 'IDEMPOTENCY_KEY_REUSED',
   'FOLIO_NUMBER_IN_USE',
+  // Verify L3: codes the backend also returns on these endpoints.
+  'MALFORMED', 'RECEIPT_VARIANT_REQUIRED', 'SUPPLIER_ARCHIVED', 'ORDER_STATE_CONFLICT',
 ]
 
 describe('receiving error copy (handoff 69 §7)', () => {
@@ -38,9 +40,25 @@ describe('receiving error copy (handoff 69 §7)', () => {
     expect(receiptCommandMessage(new Error('network'), true, 'create')).toBe('El resultado no está confirmado. Reintenta: no se duplicará la recepción.')
     expect(receiptCommandMessage(null, false, 'create')).toBe('')
   })
-  it('lists what is missing when the server details a consumed stock', () => {
-    const error = failure('RECEIPT_STOCK_CONSUMED', { details: [{ productName: 'Amoxicilina', lotNumber: 'L-1', missingQuantity: 2 }, { productName: 'Gasas', missingQuantity: 1 }, 'ruido'] })
-    expect(stockConsumedDetail(error)).toEqual(['Amoxicilina · lote L-1: faltan 2', 'Gasas: falta 1'])
-    expect(stockConsumedDetail(failure('RECEIPT_STOCK_CONSUMED'))).toEqual([])
+  it('lists the shortages of details.shortages with the names of the receipt lines (L2.6)', () => {
+    const lines = [
+      { productId: 'p-1', variantId: null, productName: 'Amoxicilina', variantName: null, lots: [{ lotId: 'lot-1', lotNumber: 'L-1', expirationDate: null, quantity: 4 }] },
+      { productId: 'p-2', variantId: 'v-2', productName: 'Playera', variantName: 'Chica', lots: [] },
+    ]
+    const error = failure('RECEIPT_STOCK_CONSUMED', { message: 'stock consumed', details: { shortages: [
+      { productId: 'p-1', variantId: null, lotId: 'lot-1', required: 4, available: 2 },
+      { productId: 'p-2', variantId: 'v-2', lotId: null, required: 1, available: 0 },
+      { productId: 'p-9', variantId: null, lotId: null, required: 3, available: 1 },
+      'ruido',
+    ] } })
+    expect(stockConsumedDetail(error, lines)).toEqual([
+      'Amoxicilina · lote L-1: se necesitan 4 y hay 2',
+      'Playera · Chica: se necesitan 1 y hay 0',
+      'Producto de la recepción: se necesitan 3 y hay 1',
+    ])
+  })
+  it('falls back to the server message without shortages, and to nothing without either', () => {
+    expect(stockConsumedDetail(failure('RECEIPT_STOCK_CONSUMED', { message: 'Faltan 2 piezas de Amoxicilina' }), [])).toEqual(['Faltan 2 piezas de Amoxicilina'])
+    expect(stockConsumedDetail(failure('RECEIPT_STOCK_CONSUMED'), [])).toEqual([])
   })
 })
