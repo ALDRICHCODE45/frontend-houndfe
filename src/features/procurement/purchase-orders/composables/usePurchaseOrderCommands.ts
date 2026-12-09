@@ -1,6 +1,6 @@
 import { onScopeDispose, readonly, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import { purchaseOrdersApi } from '../api/purchase-orders.api'
-import type { ConfirmOrderInput, OrderInput, PurchaseOrder, SaveDraftInput } from '../interfaces/purchase-order.types'
+import type { CloseOrderInput, ConfirmOrderInput, OrderInput, PurchaseOrder, SaveDraftInput } from '../interfaces/purchase-order.types'
 
 export interface PurchaseOrderCommandContext {
   userId: string
@@ -11,6 +11,8 @@ export interface PurchaseOrderCommandContext {
   canDelete: boolean
   canConfirm: boolean
   canCancel: boolean
+  // create:ProcurementOrderClosure (handoff 69 §6); optional so contexts that predate receiving keep compiling.
+  canClose?: boolean
 }
 type Attempt = { key: string } & (
   | { kind: 'create'; input: OrderInput }
@@ -18,6 +20,7 @@ type Attempt = { key: string } & (
   | { kind: 'delete'; id: string; input: { expectedVersion: number } }
   | { kind: 'confirm'; id: string; input: ConfirmOrderInput }
   | { kind: 'cancel'; id: string; input: { expectedVersion: number } }
+  | { kind: 'close'; id: string; input: CloseOrderInput }
 )
 type Outcome = { status: 'applied'; order: PurchaseOrder } | { status: 'deleted'; id: string } | {
   status: 'blocked' | 'discarded' | 'uncertain' | 'rejected'
@@ -61,7 +64,7 @@ export function usePurchaseOrderCommands(context: MaybeRefOrGetter<PurchaseOrder
   watch(() => {
     const scope = toValue(context)
     return [scope.userId, scope.tenantId, scope.ready, scope.canCreate, scope.canUpdate, scope.canDelete,
-      scope.canConfirm, scope.canCancel]
+      scope.canConfirm, scope.canCancel, scope.canClose]
   }, retire, { flush: 'sync' })
   onScopeDispose(() => { disposed = true; retire() })
 
@@ -70,7 +73,7 @@ export function usePurchaseOrderCommands(context: MaybeRefOrGetter<PurchaseOrder
     return !disposed && scope.ready && Boolean(scope.userId && scope.tenantId)
       && {
         create: scope.canCreate, update: scope.canUpdate, delete: scope.canDelete,
-        confirm: scope.canConfirm, cancel: scope.canCancel,
+        confirm: scope.canConfirm, cancel: scope.canCancel, close: scope.canClose === true,
       }[kind]
   }
 
@@ -80,6 +83,7 @@ export function usePurchaseOrderCommands(context: MaybeRefOrGetter<PurchaseOrder
       case 'update': return purchaseOrdersApi.saveDraft(current.id, current.input, current.key, signal)
       case 'confirm': return purchaseOrdersApi.confirm(current.id, current.input, current.key, signal)
       case 'cancel': return purchaseOrdersApi.cancel(current.id, current.input, current.key, signal)
+      case 'close': return purchaseOrdersApi.close(current.id, current.input, current.key, signal)
     }
   }
 
@@ -157,12 +161,16 @@ export function usePurchaseOrderCommands(context: MaybeRefOrGetter<PurchaseOrder
     if (attempt || request || !allowed('cancel')) return Promise.resolve({ status: 'blocked' })
     return run({ kind: 'cancel', id, key: crypto.randomUUID(), input: Object.freeze({ expectedVersion: input.expectedVersion }) })
   }
+  function close(id: string, input: CloseOrderInput): Promise<Outcome> {
+    if (attempt || request || !allowed('close')) return Promise.resolve({ status: 'blocked' })
+    return run({ kind: 'close', id, key: crypto.randomUUID(), input: Object.freeze({ expectedVersion: input.expectedVersion, reason: input.reason }) })
+  }
   function retry(): Promise<Outcome> {
     return attempt && hasUncertainResult.value ? run(attempt) : Promise.resolve({ status: 'blocked' })
   }
   function clearFeedback() {
     if (!isPending.value && !hasUncertainResult.value) error.value = null
   }
-  return { create, save, delete: remove, confirm, cancel, retry, clearFeedback, isPending: readonly(isPending),
+  return { create, save, delete: remove, confirm, cancel, close, retry, clearFeedback, isPending: readonly(isPending),
     hasUncertainResult: readonly(hasUncertainResult), acknowledged: readonly(acknowledged), error: readonly(error) }
 }

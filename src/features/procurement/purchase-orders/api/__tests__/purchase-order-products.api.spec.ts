@@ -17,6 +17,13 @@ describe('purchase order product adapter', () => {
     expect(await purchaseOrderProductsApi.variants('p/a', signal)).toEqual([{ id: 'v', name: 'Grande' }, { id: 'w', name: 'Chico' }])
     expect(http.get).toHaveBeenCalledExactlyOnceWith('/products/p%2Fa/variants', { signal })
   })
+  // Handoff 69 §8: the receiving form shows lot capture from this flag.
+  it('exposes useLotsAndExpirations when the server sends it, and leaves it unknown otherwise', async () => {
+    vi.mocked(http.get).mockResolvedValue({ data: [{ id: 'p', name: 'A', type: 'PRODUCT', unit: null, hasVariants: false, useStock: true, useLotsAndExpirations: true }, { id: 'q', name: 'B', type: 'PRODUCT', unit: null, hasVariants: false, useStock: true }] })
+    const [withLots, unknown] = await purchaseOrderProductsApi.list({ search: '', page: 1, limit: 25 })
+    expect(withLots!.useLotsAndExpirations).toBe(true)
+    expect(unknown).not.toHaveProperty('useLotsAndExpirations')
+  })
   // D30 / COMPRAS-22: the cost proposal comes from GET /procurement/purchase-orders/current-cost, not from the catalog rows.
   it('carries no cost of its own from the catalog rows', async () => {
     vi.mocked(http.get).mockResolvedValue({ data: [{ id: 'p', name: 'A', type: 'PRODUCT', unit: 'UNIDAD', hasVariants: false, useStock: true, purchaseCost: { mode: 'NET', netCents: 7200 } }] })

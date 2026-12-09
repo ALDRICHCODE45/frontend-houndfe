@@ -150,6 +150,13 @@ export const navigationGroups: NavGroup[] = [
       icon: 'i-lucide-clipboard-list',
       to: '/procurement/purchase-orders',
       permission: ['read', 'ProcurementPurchaseOrder'],
+    }, {
+      // Handoff 69: goods receipts and direct purchases.
+      id: 'procurement-receipts',
+      label: 'Recepciones',
+      icon: 'i-lucide-package-check',
+      to: '/procurement/receipts',
+      permission: ['read', 'ProcurementGoodsReceipt'],
     }],
   },
   // ODD dashboard-analytics D1: the "Analítica" navigation group and the

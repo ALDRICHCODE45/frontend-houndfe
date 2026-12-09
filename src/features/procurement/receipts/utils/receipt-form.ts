@@ -1,0 +1,186 @@
+import type { OrderPickerProduct } from '@/features/procurement/purchase-orders/api/purchase-order-products.api'
+import type { PurchaseOrder, TaxBasis } from '@/features/procurement/purchase-orders/interfaces/purchase-order.types'
+import { isValidOrderAmount } from '@/features/procurement/purchase-orders/utils/order-quantities'
+import type { CostPolicy, CreateReceiptInput, PaymentStatus, ReceiptLineInput, ReceivingSettings } from '../interfaces/goods-receipt.types'
+
+export const RECEIPT_FORM_ID = 'goods-receipt-form'
+export interface LotBuffer { key: string; lotNumber: string; expirationDate: string; manufactureDate: string; quantity: string }
+// `lotsMode` comes from useLotsAndExpirations: 'unknown' when the server did not say, and then the person may opt in.
+export interface ReceiptLineBuffer {
+  key: string
+  orderLineId: string | null
+  productId: string | null
+  variantId: string | null
+  name: string
+  variantName: string | null
+  unit: string | null
+  hasVariants: boolean | null
+  lotsMode: 'required' | 'none' | 'unknown'
+  captureLots: boolean
+  // Only lines of the order have them; null for products outside the order.
+  orderedQuantity: number | null
+  pendingQuantity: number | null
+  quantity: string
+  amount: string
+  taxBasis: TaxBasis | ''
+  costPolicy: CostPolicy | ''
+  overReceiptNote: string
+  lots: LotBuffer[]
+}
+export interface ReceiptBuffer {
+  orderId: string | null
+  supplierId: string | null
+  supplierInvoiceNumber: string
+  // datetime-local value (local wall time); sent as an ISO instant.
+  receivedAt: string
+  note: string
+  costPolicy: CostPolicy | ''
+  paymentStatus: PaymentStatus | ''
+  dueDate: string
+  lines: ReceiptLineBuffer[]
+  // Order lines that cannot be received yet (decimal pending quantity, RECEIPT_DECIMAL_QUANTITY_UNSUPPORTED).
+  skipped: Array<{ name: string; pending: string }>
+}
+export type OverReceiptSettings = Pick<ReceivingSettings, 'overReceiptPolicy' | 'overReceiptTolerancePercent'>
+export interface ReceiptIssue { path: string; message: string }
+
+const INTEGER = /^[1-9][0-9]{0,8}$/
+/** A positive integer typed as plain digits, or null. */
+export function integerQuantity(value: string): number | null {
+  return INTEGER.test(value) ? Number(value) : null
+}
+// Server quantities are canonical decimal strings ("5", "5.000"): integral ones are receivable.
+function wholeOf(value: string | null | undefined): number | null {
+  if (!value || !/^\d+(\.0+)?$/.test(value)) return null
+  return Number(value.split('.')[0])
+}
+const pad = (value: number) => String(value).padStart(2, '0')
+export function localDateTime(date: Date): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+export const emptyLot = (quantity = ''): LotBuffer => ({ key: crypto.randomUUID(), lotNumber: '', expirationDate: '', manufactureDate: '', quantity })
+const lotsModeOf = (flag: boolean | undefined): ReceiptLineBuffer['lotsMode'] => flag === true ? 'required' : flag === false ? 'none' : 'unknown'
+
+/** Handoff 69 §8: a receipt of an order starts from its pending lines, with the order's cost; a direct purchase starts empty. */
+export function createReceiptBuffer(order: PurchaseOrder | null, now = new Date()): ReceiptBuffer {
+  const lines: ReceiptLineBuffer[] = []
+  const skipped: ReceiptBuffer['skipped'] = []
+  for (const line of order?.lines ?? []) {
+    const display = order!.lineDisplaySnapshots.find(item => item.lineId === line.lineId)
+    const pending = line.pendingQuantity ?? null
+    if (!line.productId || !pending || /^0+(\.0+)?$/.test(pending)) continue
+    const whole = wholeOf(pending)
+    if (whole === null) { skipped.push({ name: display?.productName || 'Sin nombre', pending }); continue }
+    const cost = line.informedUnitCost
+    lines.push({
+      key: crypto.randomUUID(), orderLineId: line.lineId, productId: line.productId, variantId: line.variantId,
+      name: display?.productName ?? '', variantName: display?.variantName ?? null, unit: display?.unit ?? null, hasVariants: null,
+      lotsMode: lotsModeOf(display?.useLotsAndExpirations), captureLots: false,
+      orderedQuantity: wholeOf(line.orderedQuantity), pendingQuantity: whole, quantity: String(whole),
+      amount: cost?.amount ?? '', taxBasis: cost?.taxBasis ?? '', costPolicy: '', overReceiptNote: '', lots: [],
+    })
+  }
+  return {
+    orderId: order?.id ?? null, supplierId: order?.supplierId ?? null, supplierInvoiceNumber: '', receivedAt: localDateTime(now), note: '',
+    costPolicy: '', paymentStatus: '', dueDate: '', lines, skipped,
+  }
+}
+
+/** A product picked outside the order (or any line of a direct purchase). */
+export function outsideLine(product: OrderPickerProduct | null): ReceiptLineBuffer {
+  return {
+    key: crypto.randomUUID(), orderLineId: null, productId: product?.id ?? null, variantId: null, name: product?.name ?? '', variantName: null,
+    unit: product?.unit ?? null, hasVariants: product?.hasVariants ?? null, lotsMode: lotsModeOf(product?.useLotsAndExpirations), captureLots: false,
+    orderedQuantity: null, pendingQuantity: null, quantity: '', amount: '', taxBasis: '', costPolicy: '', overReceiptNote: '', lots: [],
+  }
+}
+
+/** Variants have no lots yet (§3.1); a product without lots never sends them. */
+export function lotsEnabled(line: ReceiptLineBuffer): boolean {
+  if (line.variantId) return false
+  return line.lotsMode === 'required' || (line.lotsMode === 'unknown' && line.captureLots)
+}
+
+/**
+ * §3.4: receiving more than the pending quantity of an order line. BLOCK is refused here; ALLOW_WITH_NOTE asks for the
+ * note; the tolerance is left to the server (the contract does not say which quantity the percent applies to); without
+ * the settings the note is offered, not required.
+ */
+export function overReceiptOf(line: ReceiptLineBuffer, settings: OverReceiptSettings | null): { kind: 'none' | 'blocked' | 'note' | 'tolerance' | 'unknown'; excess: number } {
+  const quantity = integerQuantity(line.quantity)
+  if (line.orderLineId === null || line.pendingQuantity === null || quantity === null || quantity <= line.pendingQuantity) return { kind: 'none', excess: 0 }
+  const excess = quantity - line.pendingQuantity
+  if (!settings) return { kind: 'unknown', excess }
+  return { kind: { BLOCK: 'blocked', ALLOW_WITH_NOTE: 'note', ALLOW_WITH_TOLERANCE: 'tolerance' }[settings.overReceiptPolicy] as 'blocked' | 'note' | 'tolerance', excess }
+}
+
+export function receiptErrors(buffer: ReceiptBuffer, settings: OverReceiptSettings | null): ReceiptIssue[] {
+  const issues: ReceiptIssue[] = []
+  const add = (path: string, message: string) => issues.push({ path, message })
+  if (!buffer.supplierId) add('/supplierId', 'Elige el proveedor.')
+  if (!buffer.receivedAt || Number.isNaN(new Date(buffer.receivedAt).getTime())) add('/receivedAt', 'Indica la fecha de recepción.')
+  if (!buffer.paymentStatus) add('/payment/status', 'Indica si la compra está pagada o por pagar.')
+  if ([...buffer.note].length > 2000) add('/note', 'La nota admite hasta 2000 caracteres.')
+  if (!buffer.lines.length) add('/lines', 'Agrega al menos un producto.')
+  buffer.lines.forEach((line, index) => {
+    const at = `/lines/${index}`
+    if (!line.productId) add(`${at}/productId`, 'Elige el producto.')
+    if (line.hasVariants === true && !line.variantId) add(`${at}/variantId`, 'Elige la variante.')
+    const quantity = integerQuantity(line.quantity)
+    if (quantity === null) add(`${at}/quantity`, 'Escribe una cantidad entera mayor que cero. Por ahora no se reciben decimales.')
+    const over = overReceiptOf(line, settings)
+    if (over.kind === 'blocked') add(`${at}/quantity`, `La sucursal no permite recibir más de lo pendiente (${line.pendingQuantity}).`)
+    if (over.kind === 'note' && !line.overReceiptNote.trim()) add(`${at}/overReceiptNote`, `Recibes ${over.excess} más de lo pendiente: escribe una nota que lo explique.`)
+    if (!line.amount) add(`${at}/unitCost/amount`, 'Indica el costo unitario.')
+    else if (!isValidOrderAmount(line.amount)) add(`${at}/unitCost/amount`, 'Escribe el importe sin comas; usa punto para los decimales (hasta cuatro).')
+    if (!line.taxBasis) add(`${at}/unitCost/taxBasis`, 'Indica si el costo incluye impuestos.')
+    if (!lotsEnabled(line)) return
+    if (!line.lots.length) { add(`${at}/lots`, 'Este producto maneja lotes y caducidades: agrega al menos un lote.'); return }
+    const seen = new Set<string>()
+    let sum = 0
+    line.lots.forEach((lot, n) => {
+      const lotAt = `${at}/lots/${n}`
+      const number = lot.lotNumber.trim()
+      if (!number) add(`${lotAt}/lotNumber`, 'Escribe el número de lote.')
+      else if (seen.has(number.toLowerCase())) add(`${lotAt}/lotNumber`, 'Este número de lote ya está en el renglón.')
+      seen.add(number.toLowerCase())
+      if (!lot.expirationDate) add(`${lotAt}/expirationDate`, 'Indica la fecha de caducidad del lote.')
+      if (lot.manufactureDate && lot.expirationDate && lot.manufactureDate > lot.expirationDate) add(`${lotAt}/manufactureDate`, 'La fabricación no puede ser posterior a la caducidad.')
+      const lotQuantity = integerQuantity(lot.quantity)
+      if (lotQuantity === null) add(`${lotAt}/quantity`, 'Escribe una cantidad entera mayor que cero.')
+      else sum += lotQuantity
+    })
+    if (quantity !== null && line.lots.every(lot => integerQuantity(lot.quantity) !== null) && sum !== quantity) add(`${at}/lots`, `Los lotes suman ${sum} y recibiste ${quantity}. Deben ser iguales.`)
+  })
+  return issues
+}
+
+/** The closed body of §3.1; call only when receiptErrors() is empty. */
+export function serializeReceipt(buffer: ReceiptBuffer): CreateReceiptInput {
+  const body: CreateReceiptInput = {
+    orderId: buffer.orderId, supplierId: buffer.supplierId!, receivedAt: new Date(buffer.receivedAt).toISOString(),
+    payment: { status: buffer.paymentStatus as PaymentStatus }, lines: [],
+  }
+  const invoice = buffer.supplierInvoiceNumber.trim()
+  if (invoice) body.supplierInvoiceNumber = invoice
+  const note = buffer.note.trim()
+  if (note) body.note = note
+  if (buffer.costPolicy) body.costPolicy = buffer.costPolicy
+  if (buffer.paymentStatus === 'OWED' && buffer.dueDate) body.payment.dueDate = buffer.dueDate
+  body.lines = buffer.lines.map(line => {
+    const out: ReceiptLineInput = {
+      orderLineId: line.orderLineId, productId: line.productId!, variantId: line.variantId, quantity: Number(line.quantity),
+      unitCost: { amount: line.amount, taxBasis: line.taxBasis as TaxBasis },
+    }
+    if (line.costPolicy) out.costPolicy = line.costPolicy
+    const note = line.overReceiptNote.trim()
+    // The note only explains an over-receipt; a leftover note on a line back within the pending quantity is dropped.
+    if (note && line.pendingQuantity !== null && line.orderLineId !== null && Number(line.quantity) > line.pendingQuantity) out.overReceiptNote = note
+    if (lotsEnabled(line)) out.lots = line.lots.map(lot => ({
+      lotNumber: lot.lotNumber.trim(), expirationDate: lot.expirationDate,
+      ...(lot.manufactureDate ? { manufactureDate: lot.manufactureDate } : {}), quantity: Number(lot.quantity),
+    }))
+    return out
+  })
+  return body
+}

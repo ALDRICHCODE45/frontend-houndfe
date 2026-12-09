@@ -1,7 +1,8 @@
 // Wire contract agreed with backend for O3b draft orders. Quantities and
 // amounts are canonical decimal strings owned by the server; never reformat.
 export type TaxBasis = 'INCLUDES_TAX' | 'EXCLUDES_TAX'
-export type PurchaseOrderStatus = 'DRAFT' | 'CONFIRMED' | 'CANCELLED'
+// Handoff 69 §2: CONFIRMED → PARTIALLY_RECEIVED → RECEIVED, or CLOSED (closed with shortfall).
+export type PurchaseOrderStatus = 'DRAFT' | 'CONFIRMED' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'CLOSED' | 'CANCELLED'
 interface InformedUnitCost {
   amount: string | null
   currency: string | null
@@ -14,6 +15,10 @@ export interface OrderLine {
   variantId: string | null
   orderedQuantity: string | null
   informedUnitCost: InformedUnitCost | null
+  // Handoff 69 §2, detail responses only (decimal strings like orderedQuantity); never sent back.
+  receivedQuantity?: string | null
+  pendingQuantity?: string | null
+  closedQuantity?: string | null
 }
 export interface OrderInput {
   supplierId: string | null
@@ -34,7 +39,8 @@ export interface PurchaseOrder extends OrderInput {
   createdAt: string
   updatedAt: string
   supplierDisplaySnapshot: { id: string; displayName: string; status: 'ACTIVE' | 'ARCHIVED' } | null
-  lineDisplaySnapshots: Array<{ lineId: string; productName: string | null; variantName: string | null; unit: string | null }>
+  // useLotsAndExpirations: handoff 69 §8 says the backend adds it to the product data the order uses; absent means unknown.
+  lineDisplaySnapshots: Array<{ lineId: string; productName: string | null; variantName: string | null; unit: string | null; useLotsAndExpirations?: boolean }>
   lineSubtotals: Array<{ lineId: string; subtotal: { amount: string; currency: string; taxBasis: TaxBasis } | null }>
   locationSnapshot: { tenantId: string; tenantName: string; detail: string | null }
   validation: { issues: ValidationIssue[] }
@@ -53,6 +59,11 @@ export interface ConfirmOrderInput {
   expectedVersion: number
   expectedSupplierVersion: number | null
   expectedReferenceToken: string | null
+}
+// Handoff 69 §2: POST /:id/close, from CONFIRMED or PARTIALLY_RECEIVED; what is pending is cancelled.
+export interface CloseOrderInput {
+  expectedVersion: number
+  reason: string
 }
 export interface SaveDraftInput {
   expectedVersion: number

@@ -10,6 +10,13 @@ export function unitCostText(amount: string | null | undefined, currency?: strin
   return amount ? formatDecimalMoneyExact(amount, currency ?? undefined) : '—'
 }
 
+const isZero = (value: string | null | undefined) => !value || /^0+(\.0+)?$/.test(value)
+/** Handoff 69 §2: «Recibido 4 · Pendiente 6 · Cerrado 2» from the server decimals, as they come; null before receiving exists. */
+export function receivingProgress(line: Pick<PurchaseOrder['lines'][number], 'receivedQuantity' | 'pendingQuantity' | 'closedQuantity'>): string | null {
+  if (line.receivedQuantity == null && line.pendingQuantity == null) return null
+  return [`Recibido ${line.receivedQuantity ?? '0'}`, `Pendiente ${line.pendingQuantity ?? '0'}`, isZero(line.closedQuantity) ? '' : `Cerrado ${line.closedQuantity}`].filter(Boolean).join(' · ')
+}
+
 // Readable view of the frozen line snapshots; raw wire strings, no recalculation. COMPRAS-03: a cancelled draft
 // keeps its server subtotals; a line the server left without one (incomplete when saved) stays without one here too.
 export function describeLines(order: PurchaseOrder) {
@@ -24,6 +31,7 @@ export function describeLines(order: PurchaseOrder) {
       unit: unitLabel(display?.unit ?? cost?.unit) ?? '',
       cost,
       subtotal: order.lineSubtotals.find(item => item.lineId === line.lineId)?.subtotal ?? null,
+      progress: receivingProgress(line),
     }
   })
 }

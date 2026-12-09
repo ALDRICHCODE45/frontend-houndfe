@@ -23,13 +23,13 @@ vi.mock('../../composables/usePurchaseOrders', async () => {
   state.search = shallowRef('')
   return { usePurchaseOrders: () => ({ search: state.search, status: state.status, items: shallowRef([]), hasNext: shallowRef(false), hasPrevious: shallowRef(false), next: vi.fn(), back: vi.fn(), refresh: vi.fn(), isLoading: shallowRef(false), isFetching: shallowRef(false), error: shallowRef(null) }) }
 })
-const workspace = vi.hoisted(() => ({ selected: null as unknown, open: null as unknown, transition: null as unknown, canConfirm: null as unknown, canCancel: null as unknown, message: null as unknown, dirty: null as unknown, requestTransition: null as unknown, confirmTransition: null as unknown, retry: null as unknown, uncertain: null as unknown, show: null as unknown, showThenTransition: null as unknown, requestDelete: null as unknown, close: null as unknown, deleteTarget: null as unknown }))
+const workspace = vi.hoisted(() => ({ selected: null as unknown, open: null as unknown, transition: null as unknown, canConfirm: null as unknown, canCancel: null as unknown, message: null as unknown, dirty: null as unknown, requestTransition: null as unknown, confirmTransition: null as unknown, retry: null as unknown, uncertain: null as unknown, canClose: null as unknown, closeReason: null as unknown, show: null as unknown, showThenTransition: null as unknown, requestDelete: null as unknown, close: null as unknown, deleteTarget: null as unknown }))
 vi.mock('../../composables/usePurchaseOrderWorkspace', async () => {
   const { shallowRef, computed } = await import('vue')
   workspace.selected = shallowRef(null); workspace.open = shallowRef(false); workspace.transition = shallowRef(null); workspace.canConfirm = shallowRef(false); workspace.canCancel = shallowRef(false)
-  workspace.message = shallowRef(''); workspace.dirty = shallowRef(false); workspace.uncertain = shallowRef(false); workspace.deleteTarget = shallowRef(null)
+  workspace.message = shallowRef(''); workspace.dirty = shallowRef(false); workspace.uncertain = shallowRef(false); workspace.deleteTarget = shallowRef(null); workspace.canClose = shallowRef(false); workspace.closeReason = shallowRef('')
   workspace.requestTransition = vi.fn(); workspace.confirmTransition = vi.fn(); workspace.retry = vi.fn(); workspace.show = vi.fn(); workspace.showThenTransition = vi.fn(); workspace.requestDelete = vi.fn(); workspace.close = vi.fn()
-  return { usePurchaseOrderWorkspace: () => ({ commands: { isPending: shallowRef(false), hasUncertainResult: workspace.uncertain }, selected: workspace.selected, open: workspace.open, editorOpen: workspace.open, deleteOpen: computed(() => (workspace.deleteTarget as { value: unknown }).value !== null), dirty: workspace.dirty, formKey: shallowRef(0), detailLoading: shallowRef(false), detailError: shallowRef(''), deleteTarget: workspace.deleteTarget, notice: shallowRef(''), locked: shallowRef(false), message: workspace.message, conflict: shallowRef(false), deleteRejected: shallowRef(false), canSave: shallowRef(true), transition: workspace.transition, transitionOpen: computed(() => workspace.transition !== null && (workspace.transition as { value: unknown }).value !== null), transitionRejected: shallowRef(false), canConfirm: workspace.canConfirm, canCancel: workspace.canCancel, requestTransition: workspace.requestTransition, confirmTransition: workspace.confirmTransition, retry: workspace.retry, show: workspace.show, showThenTransition: workspace.showThenTransition, requestDelete: workspace.requestDelete, create: vi.fn(), close: workspace.close, restoreInvoker: vi.fn(), restoreTransitionInvoker: vi.fn() }), ORDER_LEAVE_COPY: { description: 'Tienes cambios sin guardar en el borrador de la orden.' } }
+  return { usePurchaseOrderWorkspace: () => ({ commands: { isPending: shallowRef(false), hasUncertainResult: workspace.uncertain }, selected: workspace.selected, open: workspace.open, editorOpen: workspace.open, deleteOpen: computed(() => (workspace.deleteTarget as { value: unknown }).value !== null), dirty: workspace.dirty, formKey: shallowRef(0), detailLoading: shallowRef(false), detailError: shallowRef(''), deleteTarget: workspace.deleteTarget, notice: shallowRef(''), locked: shallowRef(false), message: workspace.message, conflict: shallowRef(false), deleteRejected: shallowRef(false), canSave: shallowRef(true), transition: workspace.transition, transitionOpen: computed(() => workspace.transition !== null && (workspace.transition as { value: unknown }).value !== null), transitionRejected: shallowRef(false), canConfirm: workspace.canConfirm, canCancel: workspace.canCancel, canClose: workspace.canClose, closeReason: workspace.closeReason, requestTransition: workspace.requestTransition, confirmTransition: workspace.confirmTransition, retry: workspace.retry, show: workspace.show, showThenTransition: workspace.showThenTransition, requestDelete: workspace.requestDelete, create: vi.fn(), close: workspace.close, restoreInvoker: vi.fn(), restoreTransitionInvoker: vi.fn() }), ORDER_LEAVE_COPY: { description: 'Tienes cambios sin guardar en el borrador de la orden.' } }
 })
 const api = vi.hoisted(() => ({ pdf: vi.fn(), sendEmail: vi.fn() }))
 vi.mock('../../api/purchase-orders.api', () => ({ purchaseOrdersApi: api }))
@@ -47,13 +47,14 @@ const stubs = {
   Slideover: { props: ['open', 'title', 'description'], template: '<section v-if="open" role="dialog"><h2 class="sr-title">{{ title }}</h2><p class="sr-description">{{ description }}</p><slot name="content"/></section>' },
   Modal: { props: ['open', 'title', 'description'], template: '<aside v-if="open"><h2>{{ title }}</h2><p>{{ description }}</p><slot name="body"/><slot name="footer"/></aside>' },
   PurchaseOrderForm: { template: '<form data-testid="draft-form"/>' },
+  PurchaseOrderReceipts: { props: ['orderId', 'context'], template: '<section data-testid="order-receipts">{{ orderId }}</section>' },
   PurchaseOrderList: { props: ['canEdit', 'canDelete', 'canCreate', 'filtered', 'canConfirm', 'canCancel', 'activeFilterCount'], emits: ['clear-filters', 'open', 'confirm', 'cancel', 'discard'], template: '<div><slot name="filters"/><slot name="actions"/><span>{{canEdit}}/{{canDelete}}</span></div>' },
   ToolbarSelectFilter: { props: ['modelValue', 'items', 'label', 'portalClass', 'testId'], emits: ['update:modelValue'], template: '<div :data-testid="testId" :data-value="modelValue" :data-label="label" />' },
 }
 const mountView = () => mount(PurchaseOrderView, { global: { stubs }, attachTo: document.body })
 beforeEach(() => {
   grants.clear(); grants.add('read:ProcurementPurchaseOrder')
-  set('selected', null); set('open', false); set('transition', null); set('canConfirm', false); set('canCancel', false); set('message', ''); set('dirty', false); set('uncertain', false); set('deleteTarget', null)
+  set('selected', null); set('open', false); set('transition', null); set('canConfirm', false); set('canCancel', false); set('message', ''); set('dirty', false); set('uncertain', false); set('deleteTarget', null); set('canClose', false); set('closeReason', '')
   state.status.value = undefined; state.search.value = ''; viewport.mobile.value = false
   for (const name of ['show', 'showThenTransition', 'requestDelete', 'close'] as const) vi.mocked(workspace[name] as ReturnType<typeof vi.fn>).mockClear()
   vi.mocked(workspace.requestTransition as ReturnType<typeof vi.fn>).mockClear(); vi.mocked(workspace.confirmTransition as ReturnType<typeof vi.fn>).mockClear()
@@ -94,7 +95,7 @@ describe('order status filter', () => {
     expect(select.attributes('data-testid')).toBe('order-status-filter')
     expect(select.props('label')).toBe('Estado')
     expect(select.props('modelValue')).toBe('ALL')
-    expect(select.props('items')).toEqual([{ label: 'Todas', value: 'ALL' }, { label: 'Borradores', value: 'DRAFT' }, { label: 'Confirmadas', value: 'CONFIRMED' }, { label: 'Canceladas', value: 'CANCELLED' }])
+    expect(select.props('items')).toEqual([{ label: 'Todas', value: 'ALL' }, { label: 'Borradores', value: 'DRAFT' }, { label: 'Confirmadas', value: 'CONFIRMED' }, { label: 'Recibidas parcialmente', value: 'PARTIALLY_RECEIVED' }, { label: 'Recibidas', value: 'RECEIVED' }, { label: 'Cerradas con faltante', value: 'CLOSED' }, { label: 'Canceladas', value: 'CANCELLED' }])
     expect(select.props('portalClass')).toContain('purchase-orders-portal')
     expect(wrapper.find('select').exists()).toBe(false)
     wrapper.unmount()
@@ -586,5 +587,66 @@ describe('confirmed order documents', () => {
     const wrapper = mountView()
     expect((menuOf(wrapper).props('actions') as Array<{ key: string }>).map(action => action.key)).toEqual(['pdf'])
     wrapper.unmount()
+  })
+})
+
+// Handoff 69: receiving from the order, closing with shortfall and the order's receipts.
+describe('purchase receiving from the order', () => {
+  const confirmed = { ...order, status: 'CONFIRMED' as const, canConfirm: false, confirmedAt: '2026-11-03T10:00:00Z' }
+  it('makes «Recibir mercancía» the primary of a CONFIRMED or PARTIALLY_RECEIVED order with create:ProcurementGoodsReceipt', async () => {
+    grants.add('create:ProcurementGoodsReceipt')
+    set('selected', confirmed); set('open', true)
+    const wrapper = mountView()
+    expect(wrapper.get('[data-testid="receive-order"]').text()).toContain('Recibir mercancía')
+    set('selected', { ...confirmed, status: 'PARTIALLY_RECEIVED' }); await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-testid="receive-order"]').exists()).toBe(true)
+    expect(wrapper.get('.sr-title').text()).toBe('Orden recibida parcialmente')
+    for (const status of ['RECEIVED', 'CLOSED', 'CANCELLED', 'DRAFT'] as const) {
+      set('selected', { ...confirmed, status }); await wrapper.vm.$nextTick()
+      expect(wrapper.find('[data-testid="receive-order"]').exists()).toBe(false)
+    }
+    wrapper.unmount()
+  })
+  it('hides it without the grant and no longer says stock never moves', () => {
+    set('selected', confirmed); set('open', true)
+    const wrapper = mountView()
+    expect(wrapper.find('[data-testid="receive-order"]').exists()).toBe(false)
+    expect(wrapper.get('.sr-description').text()).toBe('Proveedor, productos y costos quedaron congelados. Las existencias suben cuando registras la recepción de la mercancía.')
+    wrapper.unmount()
+  })
+  it('opens the receipt form for that order', async () => {
+    grants.add('create:ProcurementGoodsReceipt')
+    set('selected', confirmed); set('open', true)
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/orders', component: PurchaseOrderView }, { path: '/procurement/receipts/nueva', component: { template: '<p>Form</p>' } }] })
+    await router.push('/orders'); await router.isReady()
+    const wrapper = mount({ template: '<router-view />' }, { global: { plugins: [router], stubs }, attachTo: document.body }); await flushPromises()
+    await wrapper.get('[data-testid="receive-order"]').trigger('click'); await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/procurement/receipts/nueva?orden=order-id-9f2')
+    wrapper.unmount()
+  })
+  it('asks a reason before closing with shortfall', async () => {
+    grants.add('create:ProcurementOrderClosure')
+    set('selected', { ...confirmed, status: 'PARTIALLY_RECEIVED' }); set('open', true); set('transition', 'close')
+    const wrapper = mountView()
+    expect(wrapper.text()).toContain('Cerrar con faltante')
+    expect(wrapper.text()).toContain('Lo que falta por recibir se cancelará')
+    const confirm = wrapper.get('[data-testid="confirm-transition"]')
+    expect(confirm.text()).toBe('Sí, cerrar orden')
+    expect(confirm.attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid="close-reason"]').setValue('El proveedor ya no surtirá')
+    expect(wrapper.get('[data-testid="confirm-transition"]').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+  it('lists the order receipts with read:ProcurementGoodsReceipt, never on drafts', async () => {
+    set('selected', confirmed); set('open', true)
+    const wrapper = mountView()
+    expect(wrapper.find('[data-testid="order-receipts"]').exists()).toBe(false)
+    wrapper.unmount()
+    grants.add('read:ProcurementGoodsReceipt')
+    const granted = mountView()
+    expect(granted.get('[data-testid="order-receipts"]').text()).toBe('order-id-9f2')
+    set('selected', order); await granted.vm.$nextTick()
+    expect(granted.find('[data-testid="order-receipts"]').exists()).toBe(false)
+    granted.unmount()
   })
 })

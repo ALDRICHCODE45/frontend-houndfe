@@ -118,6 +118,11 @@ const SUBJECT_LABELS: Record<string, string> = {
   ProcurementPurchaseOrder: 'Órdenes de compra',
   ProcurementOrderConfirmation: 'Confirmación de órdenes de compra',
   ProcurementOrderCancellation: 'Cancelación de órdenes de compra',
+  // Handoff 69 §6: purchase receiving.
+  ProcurementOrderClosure: 'Cierre de órdenes de compra con faltante',
+  ProcurementGoodsReceipt: 'Recepciones de compra',
+  ProcurementGoodsReceiptReversal: 'Reversa de recepciones de compra',
+  ProcurementReceivingSettings: 'Configuración de recepciones de compra',
   ProductEditorialDraft: 'Fichas de la tienda en línea',
   ProductCost: 'Costos de productos',
   ProductBarcode: 'Códigos de barras',
@@ -258,7 +263,13 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
     id: 'purchase-orders',
     label: 'Órdenes de compra',
     area: 'procurement',
-    subjects: ['ProcurementPurchaseOrder', 'ProcurementOrderConfirmation', 'ProcurementOrderCancellation'],
+    subjects: ['ProcurementPurchaseOrder', 'ProcurementOrderConfirmation', 'ProcurementOrderCancellation', 'ProcurementOrderClosure'],
+  },
+  {
+    id: 'goods-receipts',
+    label: 'Recepciones de compra',
+    area: 'procurement',
+    subjects: ['ProcurementGoodsReceipt', 'ProcurementGoodsReceiptReversal', 'ProcurementReceivingSettings'],
   },
 
   { id: 'employees', label: 'Colaboradores', area: 'hr', subjects: ['Employee'] },
@@ -1278,6 +1289,47 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
     create: {
       label: 'Cancelar órdenes de compra',
       description: 'Cancelar una orden de compra ya confirmada.',
+    },
+  },
+
+  // Handoff 69 §6: none of these is granted by default; each is assigned like the rest.
+  ProcurementOrderClosure: {
+    create: {
+      label: 'Cerrar órdenes de compra con faltante',
+      description: 'Dar por terminada una orden que no llegó completa; lo pendiente queda cancelado.',
+    },
+  },
+
+  ProcurementGoodsReceipt: {
+    read: {
+      label: 'Ver recepciones de compra',
+      description: 'Consultar las recepciones de mercancía, sus costos y su estado de pago.',
+    },
+    create: {
+      label: 'Recibir mercancía y registrar compras directas',
+      description: 'Registrar la mercancía que llega, contra una orden o sin orden, y sumarla al inventario.',
+    },
+    update: {
+      label: 'Cambiar el estado de pago de las recepciones',
+      description: 'Marcar una recepción como pagada o por pagar y su fecha de vencimiento.',
+    },
+  },
+
+  ProcurementGoodsReceiptReversal: {
+    create: {
+      label: 'Revertir recepciones de compra',
+      description: 'Restar del inventario todo lo que entró con una recepción. El costo de los productos no se revierte.',
+    },
+  },
+
+  ProcurementReceivingSettings: {
+    read: {
+      label: 'Ver la configuración de recepciones',
+      description: 'Consultar el folio, la política de sobre-recepción y la política de costo de la sucursal.',
+    },
+    update: {
+      label: 'Cambiar la configuración de recepciones',
+      description: 'Cambiar el folio, la política de sobre-recepción y la política de costo de la sucursal.',
     },
   },
 

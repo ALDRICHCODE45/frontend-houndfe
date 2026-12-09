@@ -10,6 +10,8 @@ export interface OrderPickerProduct {
   unit: string | null
   hasVariants: boolean
   useStock: boolean
+  // Handoff 69 §8: lot capture on receipts; absent from a backend that predates it (unknown, not false).
+  useLotsAndExpirations?: boolean
 }
 export interface OrderPickerVariant {
   id: string
@@ -26,7 +28,9 @@ export const purchaseOrderProductsApi = {
     const response = await http.get<OrderPickerProduct[]>('/products', {
       params: { search, type: 'PRODUCT', page, limit }, signal,
     })
-    return response.data.map(({ id, name, type, unit, hasVariants, useStock }) => ({ id, name, type, unit, hasVariants, useStock }))
+    return response.data.map(({ id, name, type, unit, hasVariants, useStock, useLotsAndExpirations }) => ({
+      id, name, type, unit, hasVariants, useStock, ...(typeof useLotsAndExpirations === 'boolean' ? { useLotsAndExpirations } : {}),
+    }))
   },
   async variants(productId: string, signal?: AbortSignal): Promise<OrderPickerVariant[]> {
     const response = await http.get<OrderPickerVariant[]>('/products/' + encodeURIComponent(productId) + '/variants', { signal })

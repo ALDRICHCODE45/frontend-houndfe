@@ -33,7 +33,7 @@ describe('detail header', () => {
   it('words the meta date after what closed the order', () => {
     const confirmed = mountHeader({ order: { ...order, status: 'CONFIRMED', confirmedAt: '2026-11-04T09:00:00Z' } })
     expect(confirmed.get('.order-header-meta').text()).toContain(`confirmada ${formatShortDateTime('2026-11-04T09:00:00Z')}`)
-    expect(confirmed.get('[data-testid="order-status"]').attributes('data-tone')).toBe('success')
+    expect(confirmed.get('[data-testid="order-status"]').attributes('data-tone')).toBe('info')
     const cancelled = mountHeader({ order: { ...order, status: 'CANCELLED', cancelledAt: '2026-11-05T09:00:00Z' } })
     expect(cancelled.get('.order-header-meta').text()).toContain(`cancelada ${formatShortDateTime('2026-11-05T09:00:00Z')}`)
     expect(cancelled.get('[data-testid="order-status"]').attributes('data-tone')).toBe('neutral')

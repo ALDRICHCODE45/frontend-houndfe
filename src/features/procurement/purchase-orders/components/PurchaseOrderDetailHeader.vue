@@ -7,8 +7,8 @@ import type { PurchaseOrder } from '../interfaces/purchase-order.types'
 import { CHECKLIST_ID } from '../utils/order-checklist'
 import { statusLabels, statusTones } from '../utils/order-presentation'
 import OrderStepStrip from './OrderStepStrip.vue'
-const props = defineProps<{ order: PurchaseOrder | null; mobile?: boolean; readOnly?: boolean; closeDisabled?: boolean; showConfirm: boolean; confirmEnabled: boolean; actions: RowAction[]; dirty: boolean; pending: number }>()
-const emit = defineEmits<{ confirm: []; action: [key: string]; close: [] }>()
+const props = defineProps<{ order: PurchaseOrder | null; mobile?: boolean; readOnly?: boolean; closeDisabled?: boolean; showConfirm: boolean; confirmEnabled: boolean; showReceive?: boolean; receiveEnabled?: boolean; actions: RowAction[]; dirty: boolean; pending: number }>()
+const emit = defineEmits<{ confirm: []; receive: []; action: [key: string]; close: [] }>()
 const primary = useTemplateRef<HTMLButtonElement>('primary')
 const root = useTemplateRef<HTMLElement>('root')
 // Menu items vanish when their dialog closes, so the owner gives focus back to the ⋮ trigger or, failing that, the primary.
@@ -21,7 +21,8 @@ const title = computed(() => props.order ? props.order.supplierDisplaySnapshot?.
 const meta = computed(() => {
   const order = props.order
   if (!order) return null
-  const [word, at] = order.status === 'CONFIRMED' ? ['confirmada', order.confirmedAt] : order.status === 'CANCELLED' ? ['cancelada', order.cancelledAt] : ['guardada', order.updatedAt]
+  // Receiving states keep the confirmation date: receipts carry their own dates in the order's receipts section.
+  const [word, at] = order.status === 'DRAFT' ? ['guardada', order.updatedAt] : order.status === 'CANCELLED' ? ['cancelada', order.cancelledAt] : order.status === 'CLOSED' ? ['cerrada', order.updatedAt] : ['confirmada', order.confirmedAt]
   return { where: order.locationSnapshot.tenantName, when: `· ${word} ${formatShortDateTime(at ?? order.updatedAt)}` }
 })
 </script>
@@ -40,6 +41,8 @@ const meta = computed(() => {
       </div>
       <div class="order-header-actions">
         <button v-if="showConfirm && !mobile" ref="primary" type="button" data-testid="confirm-order" class="hf-primary-control" :aria-disabled="confirmEnabled ? undefined : 'true'" :aria-describedby="confirmEnabled ? undefined : CHECKLIST_ID" @click="confirmEnabled && emit('confirm')"><UIcon name="i-lucide-check" aria-hidden="true" />Confirmar orden</button>
+        <!-- Handoff 69 §8: the primary of a CONFIRMED or PARTIALLY_RECEIVED order. -->
+        <button v-if="showReceive" ref="primary" type="button" data-testid="receive-order" class="hf-primary-control" :disabled="receiveEnabled === false" @click="emit('receive')"><UIcon name="i-lucide-package-check" aria-hidden="true" />Recibir mercancía</button>
         <RowActionsMenu :actions="actions" row-label="la orden" aria-label="Más acciones de la orden" portal-class="purchase-orders-portal" @select="emit('action', $event)" />
         <UButton v-if="!mobile" type="button" color="neutral" variant="ghost" icon="i-lucide-x" class="order-header-close" aria-label="Cerrar" :disabled="closeDisabled" @click="emit('close')" />
       </div>

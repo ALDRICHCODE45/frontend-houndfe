@@ -55,7 +55,7 @@ const totals = computed(() => orderTotalsOf(props.order))
               <span v-if="line.missing.product" class="order-line-variant order-missing"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />Falta el producto</span>
               <span v-else-if="line.variant" class="order-line-variant">{{ line.variant }}</span>
             </div>
-            <div class="order-line-qty order-money"><span v-if="line.missing.quantity" class="order-missing" title="Falta la cantidad"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />Falta <span class="order-missing-part">la cantidad</span></span><template v-else>{{ line.quantity }}{{ line.unit ? ` ${line.unit}` : '' }}</template></div>
+            <div class="order-line-qty order-money"><span v-if="line.missing.quantity" class="order-missing" title="Falta la cantidad"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />Falta <span class="order-missing-part">la cantidad</span></span><template v-else>{{ line.quantity }}{{ line.unit ? ` ${line.unit}` : '' }}</template><small v-if="line.progress && order.status !== 'DRAFT'" data-testid="line-progress" class="order-line-tax">{{ line.progress }}</small></div>
             <div class="order-line-cost">
               <span data-testid="line-cost" class="order-money" :class="{ 'order-missing': line.missing.cost }" :title="line.missing.cost ? 'Falta el costo' : undefined"><template v-if="line.missing.cost"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />Falta <span class="order-missing-part">el costo</span></template><template v-else>{{ line.unitCost }}</template></span>
               <small v-if="line.tax" class="order-line-tax">{{ line.tax }}</small>

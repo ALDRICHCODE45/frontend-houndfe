@@ -64,6 +64,11 @@ export type AppSubject =
   | 'ProcurementPurchaseOrder'
   | 'ProcurementOrderConfirmation'
   | 'ProcurementOrderCancellation'
+  // Handoff 69 §6 (purchase receiving): separate grants, none implied by another.
+  | 'ProcurementOrderClosure'
+  | 'ProcurementGoodsReceipt'
+  | 'ProcurementGoodsReceiptReversal'
+  | 'ProcurementReceivingSettings'
   | 'Order'
   | 'User'
   | 'Role'

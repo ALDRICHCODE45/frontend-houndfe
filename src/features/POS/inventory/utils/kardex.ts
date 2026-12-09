@@ -8,6 +8,8 @@ const TYPE_LABELS: Record<MovementType, string> = {
   SALE: 'Venta',
   SALE_CANCELLATION: 'Cancelación de venta',
   REMOVAL: 'Baja',
+  PURCHASE_RECEIPT: 'Entrada por compra',
+  PURCHASE_RECEIPT_REVERSAL: 'Reversa de compra',
 }
 const REMOVAL_LABELS: Record<RemovalCause, string> = {
   PRODUCT_DELETED: 'Producto eliminado',
@@ -48,6 +50,8 @@ export interface KardexRow {
   saleId: string | null
   /** Its full folio, the link text; null when the server has none. */
   saleFolio: string | null
+  /** Handoff 69 §5: the goods receipt behind a purchase row (its group id); null otherwise. */
+  receiptId: string | null
 }
 
 function rowOf(movement: StockMovement, kind: KardexRow['kind'], key: string, untracked?: string): KardexRow {
@@ -59,10 +63,13 @@ function rowOf(movement: StockMovement, kind: KardexRow['kind'], key: string, un
     // Handoff 50 §10: the server says which sale (and folio) a movement belongs to; split rows sit under the operation.
     saleId: kind === 'child' ? null : movement.saleId ?? null,
     saleFolio: kind === 'child' ? null : movement.saleFolio ?? null,
+    receiptId: kind !== 'child' && movement.group?.type === 'PURCHASE_RECEIPT' ? movement.group.id : null,
   }
 }
+// A sale writes a row per bucket it consumed; a receipt one per lot it filled. Both fold under their group.
+const FOLDED_GROUPS = new Set(['SALE', 'PURCHASE_RECEIPT'])
 const sameOperation = (a: StockMovement, b: StockMovement) =>
-  a.group?.type === 'SALE' && b.group?.type === 'SALE' && a.group.id === b.group.id && a.type === b.type
+  Boolean(a.group && b.group && FOLDED_GROUPS.has(a.group.type)) && a.group!.type === b.group!.type && a.group!.id === b.group!.id && a.type === b.type
 
 // One sale writes a row per bucket it consumed (FEFO), all under one group id:
 // consecutive rows of the same operation fold into a single expandable row.
