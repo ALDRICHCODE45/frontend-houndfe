@@ -139,6 +139,57 @@ export function kgTextToBaseUnits(input: string): number | null {
   return Number.isSafeInteger(units) ? units : null
 }
 
+// ── Receiving and transfers (T3, §10) ─────────────────────────────────────────
+
+/** The bulk reading of a product or a line: its base-unit scale (1000) and display unit. */
+export interface BulkScale {
+  scale: number
+  unit: BulkDisplayUnit
+}
+
+/**
+ * A product or a line in bulk: `soldInBulk: true` (product reads) or a scale above 1 (line snapshots). Null for every
+ * other product, whose quantities stay whole units.
+ */
+export function bulkScaleOf(reading: {
+  soldInBulk?: boolean | null
+  quantityScale?: number | null
+  displayUnit?: BulkDisplayUnit | null
+  unit?: string | null
+}): BulkScale | null {
+  const scale = reading.quantityScale ?? null
+  if (reading.soldInBulk !== true && !(scale !== null && scale > 1)) return null
+  return { scale: scale !== null && scale > 1 ? scale : 1000, unit: reading.displayUnit ?? bulkUnitOf(reading.unit) ?? 'kg' }
+}
+
+export type BulkQuantityResult = { ok: true; base: number; text: string } | { ok: false; error: string }
+
+/** 999999.999 kg at most (base units stay well under a 32-bit integer); a longer figure is a scanned barcode. */
+const BULK_MAX_WHOLE_DIGITS = 6
+
+/**
+ * A kg / l amount typed on a receipt or a transfer line (§10: these routes take kg / l, up to 3 decimals). Returns the
+ * base units (grams) for comparisons and the canonical kg text («1.250») that goes on the wire, read digit by digit so
+ * nothing is rounded. Never negative; 0 only when `allowZero` (a transfer line that did not arrive).
+ */
+export function parseBulkQuantity(
+  input: string,
+  options: { allowZero?: boolean; unit?: BulkDisplayUnit | null } = {},
+): BulkQuantityResult {
+  const unit = options.unit ?? 'kg'
+  const invalid = { ok: false as const, error: `Escribe la cantidad en ${unit}, mayor que 0 y con hasta 3 decimales (por ejemplo 1.250).` }
+  const text = input.trim().replace(',', '.')
+  const match = /^(\d*)(?:\.(\d+))?$/.exec(text)
+  if (!match || text === '' || text === '.' || (match[1] === '' && match[2] === undefined)) return invalid
+  if (match[1]!.replace(/^0+(?=\d)/, '').length > BULK_MAX_WHOLE_DIGITS) {
+    return { ok: false, error: 'Esa cantidad es demasiado grande. Revisa que no se haya escaneado un código de barras en este campo.' }
+  }
+  if ((match[2] ?? '').length > 3) return invalid
+  const base = kgTextToBaseUnits(text)
+  if (base === null || (base === 0 && !options.allowZero)) return invalid
+  return { ok: true, base, text: scaledQuantityText(base, 1000, null) }
+}
+
 // ── Conversion preview (§11) ────────────────────────────────────────────────
 
 export interface ConversionPreviewInput {

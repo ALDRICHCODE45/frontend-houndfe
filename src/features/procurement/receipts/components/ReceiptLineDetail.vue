@@ -8,7 +8,7 @@ import { usePurchaseOrderVariants } from '@/features/procurement/purchase-orders
 import { lineSubtotalOf } from '@/features/procurement/purchase-orders/utils/order-money'
 import type { CostPolicy } from '../interfaces/goods-receipt.types'
 import { arrivingOf, isNotArriving, type CostChange } from '../utils/receipt-checklist'
-import { emptyLot, integerQuantity, lotsEnabled, overReceiptOf, type LotBuffer, type OverReceiptSettings, type ReceiptLineBuffer } from '../utils/receipt-form'
+import { emptyLot, lineAmountText, lineDecimalText, lineInputText, lineQuantity, lotsEnabled, overReceiptOf, type LotBuffer, type OverReceiptSettings, type ReceiptLineBuffer } from '../utils/receipt-form'
 import { costPolicyHelp, costPolicyLabels } from '../utils/receipt-presentation'
 import ReceiptDateField from './ReceiptDateField.vue'
 
@@ -54,15 +54,18 @@ const policyHint = computed(() => line.value.costPolicy
 function pickPolicy(value: string) { update({ costPolicy: value === INHERIT ? '' : value as CostPolicy }) }
 
 const over = computed(() => overReceiptOf(line.value, props.settings))
+// Handoff 73 §10.1: on a bulk line every figure is grams, written in kg by the shared helper.
+const amount = (value: number) => lineAmountText(line.value, value)
+const unit = computed(() => line.value.bulk?.unit ?? null)
 const overText = computed(() => {
   const current = over.value
   if (current.kind === 'none') return ''
-  const base = `Recibes ${current.excess} más de lo pendiente.`
+  const base = `Recibes ${amount(current.excess)} más de lo pendiente.`
   if (current.kind === 'blocked') return `${base} La sucursal no permite recibir de más.`
   if (current.kind === 'note') return `${base} La sucursal lo permite con una nota.`
   const percent = props.settings?.overReceiptTolerancePercent ?? 0
-  if (current.kind === 'tolerance') return `${base} Está dentro de la tolerancia de la sucursal (${percent} %): puedes recibir hasta ${current.allowed}.`
-  if (current.kind === 'exceeded') return `${base} Rebasa la tolerancia de la sucursal (${percent} %): puedes recibir hasta ${current.allowed}.`
+  if (current.kind === 'tolerance') return `${base} Está dentro de la tolerancia de la sucursal (${percent} %): puedes recibir hasta ${amount(current.allowed)}.`
+  if (current.kind === 'exceeded') return `${base} Rebasa la tolerancia de la sucursal (${percent} %): puedes recibir hasta ${amount(current.allowed)}.`
   return `${base} Según la configuración de la sucursal, puede requerir una nota.`
 })
 const refused = computed(() => over.value.kind === 'blocked' || over.value.kind === 'exceeded')
@@ -84,9 +87,9 @@ function toggleLots() {
 }
 function updateLot(n: number, patch: Partial<LotBuffer>) { update({ lots: line.value.lots.map((lot, i) => i === n ? { ...lot, ...patch } : lot) }) }
 function addLot() {
-  const quantity = integerQuantity(line.value.quantity)
-  const used = line.value.lots.reduce((sum, lot) => sum + (integerQuantity(lot.quantity) ?? 0), 0)
-  update({ lots: [...line.value.lots, emptyLot(quantity !== null && quantity > used ? String(quantity - used) : '')] })
+  const quantity = lineQuantity(line.value)
+  const used = line.value.lots.reduce((sum, lot) => sum + (lineQuantity(line.value, lot.quantity) ?? 0), 0)
+  update({ lots: [...line.value.lots, emptyLot(quantity !== null && quantity > used ? lineInputText(line.value, quantity - used) : '')] })
 }
 function removeLot(n: number) { update({ lots: line.value.lots.filter((_, i) => i !== n) }) }
 const lotAt = (n: number, field: string) => at(`lots/${n}/${field}`)
@@ -106,9 +109,11 @@ const costNote = computed(() => {
 })
 // An estimate of quantity × cost while typing; the receipt total is the server's.
 const subtotal = computed(() => {
-  const amount = integerQuantity(line.value.quantity) !== null ? lineSubtotalOf(line.value.quantity, line.value.amount) : null
-  return amount ? { text: formatDecimalMoney(amount, 'MXN'), title: decimalMoneyTitle(amount, 'MXN') } : null
+  const quantity = lineDecimalText(line.value)
+  const value = quantity !== null ? lineSubtotalOf(quantity, line.value.amount) : null
+  return value ? { text: formatDecimalMoney(value, 'MXN'), title: decimalMoneyTitle(value, 'MXN') } : null
 })
+const arrivingText = computed(() => unit.value ? `los ${amount(arrivingOf(line.value))}` : `las ${arrivingOf(line.value)} piezas`)
 const value = (event: Event) => (event.target as HTMLInputElement).value
 </script>
 
@@ -125,7 +130,7 @@ const value = (event: Event) => (event.target as HTMLInputElement).value
         <UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ overText }}
       </p>
       <div v-if="leaveAt !== null" class="rc-span-all rc-detail-actions">
-        <UButton type="button" color="neutral" variant="outline" data-testid="line-leave-pending" :disabled="disabled" @click="emit('quantity', String(leaveAt))">Dejar en {{ leaveAt }}</UButton>
+        <UButton type="button" color="neutral" variant="outline" data-testid="line-leave-pending" :disabled="disabled" @click="emit('quantity', lineInputText(line, leaveAt))">Dejar en {{ amount(leaveAt) }}</UButton>
         <span class="order-hint">La regla de sobre-recepción se cambia en la configuración de recepciones.</span>
       </div>
       <label v-if="showNote" class="order-field rc-span-all">Nota de sobre-recepción{{ over.kind === 'note' ? '' : ' (opcional)' }}
@@ -155,8 +160,8 @@ const value = (event: Event) => (event.target as HTMLInputElement).value
             <ReceiptDateField data-testid="lot-manufacture" :label="`Fabricación del lote ${n + 1}`" :model-value="lot.manufactureDate" :disabled="disabled" :invalid="lotAt(n, 'manufactureDate').length > 0" @update:model-value="updateLot(n, { manufactureDate: $event })" />
             <span v-for="(message, k) in lotAt(n, 'manufactureDate')" :key="k" class="order-warning">{{ message }}</span>
           </div>
-          <label class="order-field">Piezas
-            <input data-testid="lot-quantity" class="hf-figure" type="text" inputmode="numeric" :value="lot.quantity" :disabled="disabled" :readonly="line.lots.length === 1" :aria-invalid="lotAt(n, 'quantity').length ? 'true' : undefined" @input="updateLot(n, { quantity: value($event) })" />
+          <label class="order-field">{{ unit ? `Cantidad (${unit})` : 'Piezas' }}
+            <input data-testid="lot-quantity" class="hf-figure" type="text" :inputmode="unit ? 'decimal' : 'numeric'" :value="lot.quantity" :disabled="disabled" :readonly="line.lots.length === 1" :aria-invalid="lotAt(n, 'quantity').length ? 'true' : undefined" @input="updateLot(n, { quantity: value($event) })" />
             <span v-for="(message, k) in lotAt(n, 'quantity')" :key="k" class="order-warning">{{ message }}</span>
           </label>
           <UButton v-if="line.lots.length > 1" type="button" color="neutral" variant="ghost" icon="i-lucide-trash-2" :aria-label="`Quitar lote ${n + 1}`" :disabled="disabled" @click="removeLot(n)" />
@@ -164,13 +169,13 @@ const value = (event: Event) => (event.target as HTMLInputElement).value
         <p v-for="(message, n) in at('lots')" :key="n" data-testid="line-lots-error" class="order-warning">{{ message }}</p>
         <div class="rc-detail-actions">
           <UButton type="button" color="neutral" variant="ghost" icon="i-lucide-plus" data-testid="line-add-lot" :disabled="disabled" @click="addLot">{{ line.lots.length ? 'Dividir en otro lote' : 'Agregar lote' }}</UButton>
-          <span class="order-hint">Si llegaron dos lotes, divide las {{ arrivingOf(line) }} piezas. Si el lote ya existe, se suma a él.</span>
+          <span class="order-hint">Si llegaron dos lotes, divide {{ arrivingText }}. Si el lote ya existe, se suma a él.</span>
         </div>
       </template>
     </section>
 
     <h3 class="rc-detail-title rc-span-all">Costo de esta entrega</h3>
-    <label class="order-field rc-cost-amount">Costo unitario (MXN)
+    <label class="order-field rc-cost-amount">{{ unit ? `Costo por ${unit} (MXN)` : 'Costo unitario (MXN)' }}
       <input data-testid="line-amount" class="hf-figure" type="text" inputmode="decimal" placeholder="0.00" :value="line.amount" :disabled="disabled" :aria-invalid="at('unitCost/amount').length ? 'true' : undefined" @input="update({ amount: value($event) })" />
       <span v-for="(message, n) in at('unitCost/amount')" :key="n" class="order-warning">{{ message }}</span>
     </label>

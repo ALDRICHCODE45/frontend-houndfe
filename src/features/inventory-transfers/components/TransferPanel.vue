@@ -5,6 +5,7 @@ import { useTransferPanel, type TransferPanelContext } from '../composables/useT
 import { useTransferSettings } from '../composables/useTransfers'
 import { costPolicyLabels, nextStep } from '../utils/transfer-presentation'
 import { piecesText, plural, productsText, thePiecesText } from '../utils/plural'
+import { amountSummary, isBulkLine } from '../utils/transfer-presentation'
 import TransferDraftForm from './TransferDraftForm.vue'
 import TransferHeader from './TransferHeader.vue'
 import TransferReceiveForm from './TransferReceiveForm.vue'
@@ -21,7 +22,7 @@ const mobile = useBreakpoints(breakpointsTailwind).smaller('md')
 // Audit B8: «hoy …» and «Lleva N días» advance in a panel left open.
 const now = useNow({ interval: 60_000 })
 const panel = useTransferPanel(() => props.transferId, () => props.context, { created: id => emit('created', id), deleted: () => emit('closed'), branchChanged: () => emit('closed') })
-const { transfer, mode, dialog, reason, notice, pending, formKey, message, readMessage, previewMessage, locked, shortages, commands, receivedCopies } = panel
+const { transfer, mode, dialog, reason, notice, pending, formKey, message, readMessage, previewMessage, locked, shortages, sendMismatches, receiveMismatches, commands, receivedCopies } = panel
 const preview = panel.preview.preview
 const branches = panel.branches.branches
 watch(locked, value => emit('locked', value), { immediate: true })
@@ -65,6 +66,9 @@ const stopInitial = watch(() => [mode.value, canCancelSent.value] as const, ([cu
 const productContext = computed(() => ({ userId: props.context.userId, tenantId: props.context.tenantId, ready: props.context.ready, canReadProduct: props.context.canReadProduct }))
 
 const isSentCancel = computed(() => transfer.value?.status === 'SENT')
+// Handoff 73 §12.15: totalQuantity counts a bulk line as 1; the dialogs and the hint write its kg instead.
+const bulkAmount = computed(() => transfer.value?.lines.some(isBulkLine) ? amountSummary(transfer.value.lines) : '')
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 const reasonLength = computed(() => [...reason.value.trim()].length)
 const modalOpen = computed({ get: () => dialog.value !== null, set: value => { if (!value) panel.dismiss() } })
 // Audit M10: «a los mismos lotes» only when lots left; otherwise the stock simply comes back.
@@ -76,12 +80,16 @@ const modal = computed(() => {
       const draft = pending.value
       const destination = draft?.destinationName || current?.destination.name || 'la sucursal destino'
       const count = draft?.pieces ?? current?.totalQuantity ?? 0
+      // Handoff 73 §12.15: with a bulk line the kg are said apart («3 piezas y 0.500 kg de Croqueta salen…»).
+      const amount = draft ? draft.amountText : bulkAmount.value
+      if (amount) return { title: `Enviar a ${destination}`, description: `${capitalize(amount)} salen del stock de ${sourceName.value} en cuanto confirmes, y ${destination} podrá recibirlos. Si te equivocas, puedes cancelar el envío y el stock regresa.` }
       return { title: `Enviar a ${destination}`, description: `${thePiecesText(count, 'sale', 'salen')} del stock de ${sourceName.value} en cuanto confirmes, y ${destination} podrá ${plural(count, 'recibirla', 'recibirlas')}. Si te equivocas, puedes cancelar el envío y el stock regresa.` }
     }
     case 'cancel': {
       if (!isSentCancel.value) return { title: `Cancelar borrador ${current?.folio ?? ''}`, description: 'El borrador queda en la lista como cancelado, con su folio. No se mueve stock.' }
       const count = current?.totalQuantity ?? 0
       const where = withLots.value ? `, ${plural(count, 'al mismo lote de donde salió', 'a los mismos lotes de donde salieron')}` : ''
+      if (bulkAmount.value) return { title: `Cancelar envío de ${current?.folio ?? ''}`, description: `${capitalize(bulkAmount.value)} regresan al stock de ${current?.source.name ?? ''}${withLots.value ? ', a los mismos lotes de donde salieron' : ''}. ${current?.destination.name ?? ''} ya no podrá recibirlo.` }
       return { title: `Cancelar envío de ${current?.folio ?? ''}`, description: `${thePiecesText(count, 'regresa', 'regresan')} al stock de ${current?.source.name ?? ''}${where}. ${current?.destination.name ?? ''} ya no podrá recibirlo.` }
     }
     case 'delete':
@@ -103,7 +111,7 @@ const differencesNotice = computed(() => {
   if (!current || current.status !== 'RECEIVED_WITH_DIFFERENCES') return null
   if (current.direction === 'INCOMING') return { text: nextStep(current, now.value).text + '.', icon: 'i-lucide-info' }
   if (!props.context.canResolve) return { text: `${nextStep(current, now.value).text}. No tienes permiso para resolver faltantes de traspasos.`, icon: 'i-lucide-info' }
-  return { text: `A ${current.destination.name} le llegaron menos piezas de las enviadas. Decide si regresan a tu stock o se dan de baja para cerrar el traspaso.`, icon: 'i-lucide-triangle-alert' }
+  return { text: `A ${current.destination.name} ${bulkAmount.value ? 'le llegó menos de lo enviado' : 'le llegaron menos piezas de las enviadas'}. Decide si regresan a tu stock o se dan de baja para cerrar el traspaso.`, icon: 'i-lucide-triangle-alert' }
 })
 const viewNotice = computed(() => {
   const current = transfer.value
@@ -138,7 +146,7 @@ function close() { if (!locked.value) emit('close') }
     </div>
 
     <TransferDraftForm v-else-if="mode === 'new' || mode === 'draft'" :key="`draft-${formKey}`" :transfer="transfer" :branches="branches" :context="productContext" :mobile="mobile" :disabled="locked"
-      :can-save="context.canCreate" :can-send="context.canSend" :shortages="shortages" :source-name="sourceName"
+      :can-save="context.canCreate" :can-send="context.canSend" :shortages="shortages" :mismatches="sendMismatches" :source-name="sourceName"
       @save="panel.saveDraft" @send="panel.requestSend" @dirty="dirty = $event" @edited="panel.dropStaleShortages" @close="close">
       <template #error>
         <p v-if="notice" role="status" class="order-notice">{{ notice }}</p>
@@ -153,7 +161,7 @@ function close() { if (!locked.value) emit('close') }
         <p v-if="!panel.preview.error.value" role="status">Consultando qué producto corresponde a cada renglón…</p>
         <div v-else data-testid="preview-error" role="alert" class="order-warning">{{ previewMessage || 'No se pudo consultar la propuesta de recepción.' }} <UButton type="button" color="neutral" variant="outline" @click="panel.preview.refresh">Reintentar</UButton></div>
       </div>
-      <TransferReceiveForm v-else :key="`receive-${preview.version}`" :transfer="transfer" :preview="preview" :context="productContext" :mobile="mobile" :disabled="locked" :copy-prices="copyPrices"
+      <TransferReceiveForm v-else :key="`receive-${preview.version}`" :transfer="transfer" :preview="preview" :context="productContext" :mobile="mobile" :disabled="locked" :copy-prices="copyPrices" :mismatches="receiveMismatches"
         :cost-policy="costPolicy" :can-open-settings="Boolean(context.canReadSettings)" @submit="panel.receive" @dirty="dirty = $event" @close="close" @open-settings="emit('open-settings')">
         <template #error>
           <div v-if="message" data-testid="transfer-error" role="alert" class="order-warning">{{ message }}
@@ -176,7 +184,7 @@ function close() { if (!locked.value) emit('close') }
       <p v-if="viewNotice" class="order-hint" role="status">{{ viewNotice }}</p>
       <p v-if="transfer.notes && mobile" class="tr-title-note">{{ transfer.notes }}</p>
       <TransferResult :transfer="transfer" :mobile="mobile" :can-resolve="context.canResolve" :disabled="locked" @resolve="panel.resolve" />
-      <p class="order-hint">{{ piecesText(transfer.totalQuantity) }} en {{ productsText(transfer.lines.length) }}.</p>
+      <p class="order-hint">{{ bulkAmount ? capitalize(bulkAmount) : piecesText(transfer.totalQuantity) }} en {{ productsText(transfer.lines.length) }}.</p>
     </div>
 
     <!-- Audit M1/M16: a body only when there is something to type or say, footer on the right (equal 44px columns at

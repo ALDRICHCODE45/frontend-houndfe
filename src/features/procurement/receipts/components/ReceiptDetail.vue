@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { formatCentsMXN, formatDecimalMoneyExact } from '@/core/shared/utils/currency.utils'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import { taxBasisLabels } from '@/features/procurement/purchase-orders/utils/order-lines'
+import { quantityText } from '@/features/POS/products/utils/bulk'
 import type { GoodsReceipt } from '../interfaces/goods-receipt.types'
 import { receiptPaymentState } from '../utils/receipt-payment-state'
 import { costPolicyLabels, formatDay, receiptOrigin, receiptSupplierName } from '../utils/receipt-presentation'
@@ -11,6 +12,9 @@ import { costPolicyLabels, formatDay, receiptOrigin, receiptSupplierName } from 
 // they are never recomputed from unitCostNetCents here.
 const props = defineProps<{ receipt: GoodsReceipt }>()
 const cents = (value: number | null | undefined) => typeof value === 'number' ? formatCentsMXN(value) : '—'
+// Handoff 73 §10.1: a bulk line reads its server text with the unit («1.250 kg») and its cost per kg.
+const amountOf = (line: GoodsReceipt['lines'][number], value: number, display?: string) => quantityText({ value, display, scale: line.quantityScale, unit: line.displayUnit })
+const perUnit = (line: GoodsReceipt['lines'][number]) => line.displayUnit ? ` por ${line.displayUnit}` : ''
 const lines = computed(() => props.receipt.lines.map(line => ({
   key: line.id,
   name: line.productName,
@@ -19,13 +23,13 @@ const lines = computed(() => props.receipt.lines.map(line => ({
   outside: line.outsideOrder && Boolean(props.receipt.orderId),
   stockApplied: line.stockApplied,
   // The unit cost as captured, with its tax basis.
-  quantity: `${line.receivedQuantity} × ${formatDecimalMoneyExact(line.unitCost.amount)} ${taxBasisLabels[line.unitCost.taxBasis]}`,
+  quantity: `${amountOf(line, line.receivedQuantity, line.receivedQuantityDisplay)} × ${formatDecimalMoneyExact(line.unitCost.amount)}${perUnit(line)} ${taxBasisLabels[line.unitCost.taxBasis]}`,
   subtotal: cents(line.subtotalCents),
   tax: `Impuestos ${cents(line.taxCents)}`,
   // §3.2: the product cost before and after this receipt; a reversal keeps it, so it can be corrected by hand.
   cost: `Costo antes ${cents(line.previousCostNetCents)} / después ${cents(line.newCostNetCents)}${line.previousCostNetCents === line.newCostNetCents ? ' (sin cambio)' : ''} · ${costPolicyLabels[line.costPolicyApplied]}`,
   note: line.overReceiptNote,
-  lots: line.lots.map(lot => `Lote ${lot.lotNumber} · ${lot.quantity} · caduca ${formatDay(lot.expirationDate)}`),
+  lots: line.lots.map(lot => `Lote ${lot.lotNumber} · ${amountOf(line, lot.quantity, lot.quantityDisplay)} · caduca ${formatDay(lot.expirationDate)}`),
 })))
 // Report 7.1: owed, voided by a reversal or due back as a refund; a plain paid receipt needs no row (its badge says it).
 const payment = computed(() => {

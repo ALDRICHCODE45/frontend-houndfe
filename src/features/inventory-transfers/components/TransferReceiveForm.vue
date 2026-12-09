@@ -3,8 +3,8 @@ import { computed, nextTick, reactive, ref, shallowRef, useTemplateRef, watch } 
 import HfSegmented from '@/core/shared/components/form/HfSegmented.vue'
 import type { OrderProductReadContext } from '@/features/procurement/purchase-orders/composables/usePurchaseOrderProducts'
 import type { ChecklistBlocker } from '@/features/procurement/receipts/utils/receipt-checklist'
-import type { BranchTransfer, ReceiveInput, ReceivePreview } from '../interfaces/transfer.types'
-import { arrivesNothing, createReceiveRows, needsAttention, receivedOf, receiveSummary, rowName, scanRow, serializeReceive, type ReceiveRow } from '../utils/transfer-receive'
+import type { BranchTransfer, ReceiveInput, ReceivePreview, TransferScaleMismatch } from '../interfaces/transfer.types'
+import { arrivesNothing, createReceiveRows, needsAttention, receivedOf, receiveSummary, rowAmountText, rowInputText, rowName, scanRow, serializeReceive, withScaleMismatches, type ReceiveRow } from '../utils/transfer-receive'
 import { plural, productsText } from '../utils/plural'
 import TransferChecklistSummary from './TransferChecklistSummary.vue'
 import TransferReceiveRow from './TransferReceiveRow.vue'
@@ -12,7 +12,8 @@ import TransferReceiveRow from './TransferReceiveRow.vue'
 // Handoff 71 §10 as design 01 «Recibir»: it supposes everything arrived; rows with a difference, a warning or no
 // destination open by themselves; the sticky summary links to what blocks «Recibir». Audit M9: «Escanea o busca para
 // sumar 1», «Todos / Revisar» and the branch policy («Productos nuevos: preguntar · costo: último costo · Cambiar»).
-const props = defineProps<{ transfer: BranchTransfer; preview: ReceivePreview; context: OrderProductReadContext; mobile: boolean; disabled?: boolean; copyPrices: boolean | null; costPolicy?: string | null; canOpenSettings?: boolean }>()
+// `mismatches`: the rows the last receive refused with TRANSFER_SCALE_MISMATCH (§9, handoff 73 §10.2).
+const props = defineProps<{ transfer: BranchTransfer; preview: ReceivePreview; context: OrderProductReadContext; mobile: boolean; disabled?: boolean; copyPrices: boolean | null; costPolicy?: string | null; canOpenSettings?: boolean; mismatches?: readonly TransferScaleMismatch[] }>()
 const emit = defineEmits<{ submit: [input: ReceiveInput, copies: string[]]; dirty: [value: boolean]; close: []; 'open-settings': [] }>()
 defineSlots<{ error?: () => unknown }>()
 const formRef = useTemplateRef<HTMLFormElement>('form')
@@ -21,10 +22,15 @@ const formRef = useTemplateRef<HTMLFormElement>('form')
 const rows = ref<ReceiveRow[]>(createReceiveRows(props.transfer, props.preview))
 const baseline = JSON.stringify(rows.value)
 watch(rows, value => emit('dirty', JSON.stringify(value) !== baseline), { deep: true, flush: 'sync' })
+// §9: mark exactly the rows the server named; applied once per answer (by content), so a later pick is never undone.
+watch(() => JSON.stringify(props.mismatches ?? []), () => {
+  if (props.mismatches?.length) rows.value = withScaleMismatches(rows.value, props.mismatches)
+}, { immediate: true })
 const summary = computed(() => receiveSummary(rows.value))
 const blocked = computed(() => summary.value.blockers.length > 0)
-const sent = computed(() => rows.value.reduce((sum, row) => sum + row.sent, 0))
-const differing = computed(() => rows.value.filter(row => row.quantity.trim() !== String(row.sent)).length)
+// A bulk row counts as 1 (handoff 73 §12.15), like `summary.units`; it differs when its grams differ.
+const sent = computed(() => rows.value.reduce((sum, row) => sum + (row.bulk ? 1 : row.sent), 0))
+const differing = computed(() => rows.value.filter(row => row.bulk ? receivedOf(row) !== row.sent : row.quantity.trim() !== String(row.sent)).length)
 
 // A row that needed attention once stays open while it is fixed; ▾ always wins.
 const autoOpened = reactive(new Set<string>())
@@ -35,7 +41,7 @@ function toggle(row: ReceiveRow) { toggled.set(row.lineId, !isExpanded(row)) }
 function update(index: number, row: ReceiveRow) { rows.value[index] = row }
 function allIn() {
   if (props.disabled) return
-  rows.value = rows.value.map(row => ({ ...row, quantity: String(row.sent) }))
+  rows.value = rows.value.map(row => ({ ...row, quantity: rowInputText(row, row.sent) }))
   scanStatus.value = ''
 }
 
@@ -56,6 +62,8 @@ function scan() {
   const index = scanRow(rows.value, text)
   if (index < 0) { scanStatus.value = `«${text}» no está en este traspaso.`; return }
   const row = rows.value[index]!
+  // A bulk row is weighed, not counted: the scan says to type its kg instead of adding 1 kg.
+  if (row.bulk) { scanStatus.value = `${rowName(row)} se recibe en ${row.bulk.unit}: escribe cuánto llegó (se enviaron ${rowAmountText(row, row.sent)}).`; scanText.value = ''; return }
   const next = String((receivedOf(row) ?? 0) + 1)
   rows.value[index] = { ...row, quantity: next }
   scanStatus.value = `Se sumó 1 a ${rowName(row)}: llegan ${next} de ${row.sent}.`

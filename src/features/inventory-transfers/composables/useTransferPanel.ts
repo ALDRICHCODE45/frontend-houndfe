@@ -1,6 +1,6 @@
 import { computed, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import type { BranchTransfer, DraftInput, ReceiveInput, ShortageAction } from '../interfaces/transfer.types'
-import { errorCodeOf, insufficientStockDetail, RELOAD_CODES, transferCommandMessage, type TransferOperation } from '../utils/transfer-errors'
+import { errorCodeOf, insufficientStockDetail, RELOAD_CODES, scaleMismatchDetail, transferCommandMessage, type TransferOperation } from '../utils/transfer-errors'
 import { useTransferCommands, type TransferCommandKind, type TransferOutcome } from './useTransferCommands'
 import { useBranches, useReceivePreview, useTransfer } from './useTransfers'
 
@@ -18,7 +18,11 @@ export interface TransferPanelContext {
 }
 export type PanelMode = 'loading' | 'error' | 'new' | 'draft' | 'receive' | 'received' | 'view'
 export type PanelDialog = 'send' | 'cancel' | 'delete' | null
-export interface PendingDraft { input: DraftInput; dirty: boolean; pieces: number; destinationName: string; /** Lines above availableAtSource (read gap §11). */ short: number }
+export interface PendingDraft {
+  input: DraftInput; dirty: boolean; pieces: number; destinationName: string; /** Lines above availableAtSource (read gap §11). */ short: number
+  /** Handoff 73 §12.15: with a bulk line, what leaves in words («3 piezas y 0.500 kg de Croqueta»); absent otherwise. */
+  amountText?: string
+}
 
 // One transfer in the slideover (design 01): the draft for the source, the receive checklist for the destination,
 // the result (and the shortage resolution) afterwards. Every write goes through useTransferCommands.
@@ -64,6 +68,9 @@ export function useTransferPanel(transferId: MaybeRefOrGetter<string | null>, co
   watch(() => errorCodeOf(preview.error.value), code => { if (code === 'TRANSFER_STATE_CONFLICT') void detail.refresh() })
   const locked = computed(() => commands.isPending.value || commands.hasUncertainResult.value)
   const shortages = computed(() => commands.lastKind.value === 'send' ? insufficientStockDetail(commands.error.value, transfer.value?.lines ?? []) : [])
+  // §9 / handoff 73 §10.2: the lines TRANSFER_SCALE_MISMATCH named, for the draft (send) or the receive checklist.
+  const sendMismatches = computed(() => commands.lastKind.value === 'send' ? scaleMismatchDetail(commands.error.value) : [])
+  const receiveMismatches = computed(() => commands.lastKind.value === 'receive' ? scaleMismatchDetail(commands.error.value) : [])
 
   function adopt(next: BranchTransfer) {
     latest.value = next
@@ -185,6 +192,6 @@ export function useTransferPanel(transferId: MaybeRefOrGetter<string | null>, co
     if (commands.lastKind.value === 'send' && commands.error.value && !commands.isPending.value && !commands.hasUncertainResult.value) commands.clearFeedback()
   }
 
-  return { id, transfer, detail, preview, branches, commands, mode, dialog, reason, notice, pending, formKey, message, readMessage, previewMessage, locked, shortages, receivedCopies, dropStaleShortages,
+  return { id, transfer, detail, preview, branches, commands, mode, dialog, reason, notice, pending, formKey, message, readMessage, previewMessage, locked, shortages, sendMismatches, receiveMismatches, receivedCopies, dropStaleShortages,
     saveDraft, requestSend, confirmSend, open, dismiss, confirmCancel, confirmDelete, receive, resolve, retry, showTransfer }
 }
