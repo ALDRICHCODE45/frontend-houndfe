@@ -14,6 +14,21 @@ export function quantityRule(unit: string | null | undefined): 'fractional' | 'i
 export function unitLabel(unit: string | null | undefined): string | null {
   return unit ? labels.get(unit) ?? null : null
 }
+// Running-text unit words (design system 17, report 7.2): «1 unidad», «48 unidades», «2.5 kilogramos».
+const unitWords: Readonly<Record<string, readonly [singular: string, plural: string]>> = {
+  UNIDAD: ['unidad', 'unidades'], CAJA: ['caja', 'cajas'], BOLSA: ['bolsa', 'bolsas'], METRO: ['metro', 'metros'],
+  CENTIMETRO: ['centímetro', 'centímetros'], KILOGRAMO: ['kilogramo', 'kilogramos'], GRAMO: ['gramo', 'gramos'], LITRO: ['litro', 'litros'],
+  HORA: ['hora', 'horas'], SESION: ['sesión', 'sesiones'], DIA: ['día', 'días'], CONSULTA: ['consulta', 'consultas'],
+  CURSO: ['curso', 'cursos'], PAQUETE: ['paquete', 'paquetes'],
+}
+/** The quantity as it reads in a sentence or a cell: «48 unidades», «1 caja»; «7» without a known unit, «—» without a quantity. */
+export function quantityWithUnit(quantity: string | number | null | undefined, unit: string | null | undefined): string {
+  const text = quantity == null ? '' : String(quantity)
+  if (!text) return '—'
+  const words = unit ? unitWords[unit] : undefined
+  if (!words) return text
+  return `${text} ${Number(text) === 1 ? words[0] : words[1]}`
+}
 // JS $ also matches before a trailing newline. Require a full-string match
 // without trimming, coercing, or rewriting the caller's decimal string.
 function matchesEntire(pattern: RegExp, value: string): boolean {

@@ -26,7 +26,7 @@ describe('compact line row', () => {
     const toggle = wrapper.get('button.order-line-toggle')
     expect(toggle.text()).toContain('Harina')
     expect(wrapper.get('.order-line-variant').text()).toBe('Grande')
-    expect(wrapper.get('.order-line-qty').text()).toBe('1.230 Kilogramo')
+    expect(wrapper.get('.order-line-qty').text()).toBe('1.230 kilogramos')
     expect(wrapper.get('[data-testid="line-cost"]').text()).toBe('$12.00')
     expect(wrapper.get('.order-line-tax').text()).toBe('con imp.')
     expect(wrapper.get('[data-testid="line-subtotal"]').text()).toBe('$23.10')

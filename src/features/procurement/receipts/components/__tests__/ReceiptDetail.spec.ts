@@ -41,3 +41,34 @@ describe('receipt detail amounts and cost (§3.1, §3.2, §9.11)', () => {
     expect(wrapper.get('[data-testid="receipt-owed"]').text()).toBe('Adeudo $14.50 · vence 24 dic 2026')
   })
 })
+
+// Report 7.1: a reversed receipt is never presented as a pending debt.
+describe('reversed receipt payment', () => {
+  it('shows a voided payment as «Sin adeudo (revertida)», never as a debt', () => {
+    const wrapper = mount(ReceiptDetail, { props: { receipt: { ...receipt, payment: { status: 'VOID', dueDate: null, amountCents: 1450 } } } })
+    expect(wrapper.get('[data-testid="receipt-owed"]').text()).toBe('Sin adeudo (revertida)')
+    expect(wrapper.text()).not.toContain('Por pagar')
+    expect(wrapper.text()).not.toContain('Adeudo $')
+  })
+  it('keeps a reversed receipt still OWED (before the migration) without debt', () => {
+    const wrapper = mount(ReceiptDetail, { props: { receipt: { ...receipt, payment: { status: 'OWED', dueDate: '2026-12-24', amountCents: 1450 } } } })
+    expect(wrapper.get('[data-testid="receipt-owed"]').text()).toBe('Sin adeudo (revertida)')
+  })
+  it('asks to claim the refund of a paid receipt that was reversed', () => {
+    const wrapper = mount(ReceiptDetail, { props: { receipt: { ...receipt, refundDue: true } } })
+    expect(wrapper.get('[data-testid="receipt-owed"]').text()).toBe('Pagada $14.50 · reclama el reembolso al proveedor')
+  })
+  it('says the reversal once, in one notice', () => {
+    const wrapper = mount(ReceiptDetail, { props: { receipt } })
+    expect(wrapper.findAll('[data-testid="receipt-reversed-note"]')).toHaveLength(1)
+  })
+})
+
+// Report 7.14: totals as right-aligned rows, like a sale.
+describe('receipt totals', () => {
+  it('lists subtotal, taxes and total as rows labelled with the tax basis', () => {
+    const wrapper = mount(ReceiptDetail, { props: { receipt: { ...receipt, status: 'ACTIVE' } } })
+    const rows = wrapper.findAll('[data-testid="receipt-totals"] > div').map(row => row.text())
+    expect(rows).toEqual(['Subtotal sin imp.$12.50', 'Impuestos$2.00', 'Total con imp.$14.50'])
+  })
+})

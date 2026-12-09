@@ -66,7 +66,11 @@
 .purchase-orders-portal .order-more-body { display: grid; gap: 12px; padding: 0 12px 12px; }
 .purchase-orders-portal .order-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .purchase-orders-portal .order-section-heading h2, .purchase-orders-portal .order-readonly h2 { color: var(--hf-heading); font-size: 16px; font-weight: 600; }
-.purchase-orders-portal .order-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; font-size: 13px; font-weight: 600; }
+.purchase-orders-portal .order-field { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 6px; min-width: 0; font-size: 13px; font-weight: 600; }
+/* Report 7.9: a field never stretches to its neighbour's hint (the 65px «Prefijo»), section titles are 16px/600, and
+   pickers are as tall as the 44px inputs beside them. */
+.purchase-orders-portal .order-section > h2 { color: var(--hf-heading); font-size: 16px; font-weight: 600; }
+.hf-ui.purchase-orders-portal, .purchase-orders-portal .hf-ui { --hf-form-control: var(--hf-control-height); }
 /* A truncated picker value has a min-content width of its full text; keep the
    field track and its wrappers from growing to it. */
 .purchase-orders-portal .order-field > * { min-width: 0; }
@@ -95,6 +99,7 @@
 .purchase-orders-portal .order-line-qty, .purchase-orders-portal .order-line-total { text-align: right; }
 .purchase-orders-portal .order-line-cost { display: flex; flex-direction: column; align-items: flex-end; }
 .purchase-orders-portal .order-line-tax { color: var(--hf-muted); font-size: 12px; }
+.purchase-orders-portal .order-line-progress { display: block; margin-top: 2px; color: var(--hf-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .purchase-orders-portal .order-line-subtotal { font-weight: 600; }
 .purchase-orders-portal .order-money { font-variant-numeric: tabular-nums; text-align: right; }
 .purchase-orders-portal .order-missing { display: inline-flex; align-items: center; gap: 4px; color: var(--hf-warning); font-weight: 600; }
@@ -136,6 +141,18 @@
 .purchase-orders-portal .order-summary-lines ul { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; }
 .purchase-orders-portal .order-summary-lines p { margin-top: 4px; color: var(--hf-muted); font-size: 13px; }
 .purchase-orders-portal .hf-primary-control.order-confirm-danger:not(:disabled) { display: inline-flex; align-items: center; gap: 6px; background: var(--ui-error); border-color: var(--ui-error); color: var(--ui-bg); }
+/* Report 7.7 / 7.11 (system expansion 1): the payment segmented keeps one width whatever is chosen, and is as tall
+   as the other controls (44px) in the form, the sheet and the payment dialog alike (here, since both the receipt form and the receipts view load this file). */
+.purchase-orders-portal .receipt-payment .hf-segmented { width: 100%; max-width: 16rem; }
+.purchase-orders-portal .receipt-payment .hf-segmented__segment { min-height: calc(var(--hf-control-height) - 6px); }
+/* Dialog footer (system «Pie de diálogo», as ConfirmModal): right-aligned, the dismiss outline then the confirmation;
+   stacked full-width 44px buttons on phones. */
+.purchase-orders-portal .order-dialog-footer { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.purchase-orders-portal .order-dialog-footer > * { justify-content: center; width: 100%; min-height: var(--hf-control-height); }
+@media (min-width: 640px) {
+  .purchase-orders-portal .order-dialog-footer { flex-direction: row; justify-content: flex-end; gap: 12px; }
+  .purchase-orders-portal .order-dialog-footer > * { width: auto; }
+}
 :where(.purchase-orders-page, .purchase-orders-portal) :where(button, input, textarea):focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; }
 :where(.purchase-orders-page, .purchase-orders-portal) :where(button, input, textarea):disabled { cursor: not-allowed; }
 @media (min-width: 768px) {

@@ -64,7 +64,7 @@ function selectSupplier(option: OrderReferenceOption | null) {
 }
 
 const products = usePurchaseOrderProducts(() => props.context)
-const { search: productSearch, items: productItems, error: productError, isFetching: productFetching, hasNext: productNext, hasPrevious: productPrevious } = products
+const { search: productSearch, items: productItems, resultsFor: productResultsFor, error: productError, isFetching: productFetching, hasNext: productNext, hasPrevious: productPrevious } = products
 const picking = shallowRef(false)
 const productOptions = computed(() => productItems.value.map(item => ({ id: item.id, label: item.name })))
 // D30: the current cost of each product shows how this delivery moves it; an added product gets it proposed,
@@ -222,6 +222,8 @@ const totals = computed(() => sumByBasis(submission.value.buffer.lines.map(line 
 })))
 const unitsText = computed(() => `${summary.value.units} ${summary.value.units === 1 ? 'pieza' : 'piezas'}`)
 const issueCount = computed(() => attempted.value ? issues.value.length : 0)
+// At most three distinct messages; the rest are on their fields and in the summary links.
+const issueTexts = computed(() => [...new Set(issues.value.map(issue => issue.message))].slice(0, 3))
 const paymentOpen = shallowRef(false)
 
 // A link of the summary opens its row (or the payment) and focuses what is missing.
@@ -261,7 +263,9 @@ function submit() {
     <div class="rc-body">
       <div v-if="issueCount" data-testid="receipt-issues" role="alert" class="rc-alert">
         <strong><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />No se registró nada todavía</strong>
-        Revisa {{ issueCount === 1 ? 'un dato' : `${issueCount} datos` }} antes de registrar la recepción. Tus cantidades siguen aquí.
+        Revisa {{ issueCount === 1 ? 'un dato' : `${issueCount} datos` }} antes de registrar la recepción.{{ buffer.lines.length ? ' Tus cantidades siguen aquí.' : '' }}
+        <!-- Report 7.7: name what blocks (for example the payment); a partial delivery is never the problem. -->
+        <ul data-testid="receipt-issue-list" class="rc-alert-list"><li v-for="text in issueTexts" :key="text">{{ text }}</li></ul>
       </div>
       <p v-if="buffer.skipped.length" data-testid="receipt-skipped" role="status" class="order-warning">
         Por ahora solo se reciben cantidades enteras. No se incluyeron: {{ buffer.skipped.map(item => `${item.name} (pendiente ${item.pending})`).join(', ') }}.
@@ -279,7 +283,7 @@ function submit() {
           <UIcon v-if="!mobile" name="i-lucide-list-checks" aria-hidden="true" />
           <p data-testid="receipt-quick-message" class="rc-quick-message" role="status">
             <template v-if="!differing"><strong>Supusimos que llegó todo lo pendiente.</strong> Ajusta solo lo que llegó diferente.</template>
-            <template v-else><strong>{{ differing }} {{ differing === 1 ? 'producto con cantidad distinta' : 'productos con cantidad distinta' }} a lo pendiente.</strong> Están resaltados.</template>
+            <template v-else><strong>{{ differing }} {{ differing === 1 ? 'producto con cantidad distinta' : 'productos con cantidad distinta' }} a lo pendiente.</strong> Se registra tal cual: lo que falte sigue pendiente en la orden.</template>
           </p>
           <div class="rc-quick-actions">
             <UButton type="button" color="neutral" variant="outline" icon="i-lucide-check-check" data-testid="receipt-all-in" :disabled="disabled || !differing" @click="allIn">Todo llegó completo</UButton>
@@ -300,11 +304,11 @@ function submit() {
           </label>
         </div>
         <p data-testid="receipt-scan-status" class="order-hint rc-scan-status" role="status" aria-live="polite">{{ scanStatus }}</p>
-        <p v-if="!mobile" class="order-hint rc-policy-help">{{ policyHelp }} Cada producto puede usar otra.</p>
+        <p v-if="!mobile" class="order-hint rc-policy-help">{{ policyHelp }} Puedes cambiarla en cada producto.</p>
 
         <div v-if="picking" data-testid="receipt-product-picker" class="order-picker" tabindex="-1">
           <h3>Agregar producto</h3>
-          <OrderReferencePicker v-model:search-term="productSearch" :model-value="null" label="Elegir producto" :auto-open="true" :items="productOptions" placeholder="Seleccionar producto" search-placeholder="Buscar producto..." :loading="productFetching" :disabled="disabled" :error="!!productError" :has-next="productNext" :has-previous="productPrevious" @update:model-value="addProduct" @previous="products.back" @next="products.next" @retry="products.refresh" />
+          <OrderReferencePicker v-model:search-term="productSearch" :model-value="null" label="Elegir producto" :results-for="productResultsFor" :auto-open="true" :items="productOptions" placeholder="Seleccionar producto" search-placeholder="Buscar producto..." :loading="productFetching" :disabled="disabled" :error="!!productError" :has-next="productNext" :has-previous="productPrevious" @update:model-value="addProduct" @previous="products.back" @next="products.next" @retry="products.refresh" />
           <div class="order-actions"><UButton type="button" color="neutral" variant="outline" :disabled="disabled" @click="picking = false">Cerrar búsqueda</UButton></div>
         </div>
         <label v-if="orderLineItems.length && buffer.lines.length" class="order-field">Agregar renglón de la orden
@@ -333,13 +337,14 @@ function submit() {
             <p v-if="!visible.length" class="rc-filter-empty">Nada que mostrar con este filtro. <button type="button" class="rc-link" @click="filter = 'all'">Ver todos</button></p>
           </div>
         </template>
-        <button type="button" data-testid="receipt-add-product" class="rc-add" :disabled="disabled || !context.canReadProduct" @click="openPicker">
+        <!-- Report 7.15: one way in at a time. The empty direct purchase already offers «Buscar producto», and an open search needs no second button. -->
+        <button v-if="(buffer.lines.length || order) && !picking" type="button" data-testid="receipt-add-product" class="rc-add" :disabled="disabled || !context.canReadProduct" @click="openPicker">
           <UIcon name="i-lucide-plus" aria-hidden="true" />{{ order ? 'Agregar producto fuera de la orden' : 'Agregar producto' }}
         </button>
 
         <label v-if="mobile" class="order-field">Costo al recibir
           <HfCombobox data-testid="receipt-cost-policy" label="Política de costo de la recepción" :items="policyItems" :model-value="buffer.costPolicy || INHERIT" :disabled="disabled" @update:model-value="pickPolicy" />
-          <span class="order-hint">{{ policyHelp }} Cada producto puede usar otra.</span>
+          <span class="order-hint">{{ policyHelp }} Puedes cambiarla en cada producto.</span>
         </label>
         <ReceiptPaymentSection v-model:status="buffer.paymentStatus" v-model:due-date="buffer.dueDate" v-model:invoice="buffer.supplierInvoiceNumber" v-model:received-at="buffer.receivedAt" v-model:note="buffer.note" v-model:open="paymentOpen" :mobile="mobile" :disabled="disabled" :messages="messages" />
       </fieldset>

@@ -15,7 +15,8 @@ const costs = computed(() => lines.value
   .map(line => `${name(line)} · ${formatCentsMXN(line.previousCostNetCents!)} → ${formatCentsMXN(line.newCostNetCents!)}`))
 const lots = computed(() => lines.value.flatMap(line => (line.lots ?? []).filter(lot => lot.lotCreated)
   .map(lot => `${lot.lotNumber}${lot.expirationDate ? ` · cad. ${formatDay(lot.expirationDate)}` : ''}`)))
-const total = computed(() => props.receipt.totals && props.receipt.payment ? `${formatCentsMXN(props.receipt.totals.totalCents)} · ${paymentText(props.receipt.payment).toLowerCase()}` : '')
+// Report 7.8: the receipt total includes taxes, and says so («con imp.»), since the form summed «sin imp.».
+const total = computed(() => props.receipt.totals && props.receipt.payment ? `${formatCentsMXN(props.receipt.totals.totalCents)} con imp. · ${paymentText(props.receipt.payment).toLowerCase()}` : '')
 </script>
 
 <template>

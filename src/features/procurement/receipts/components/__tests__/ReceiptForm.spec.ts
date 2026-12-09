@@ -57,6 +57,8 @@ describe('receipt form from a purchase order', () => {
     await wrapper.get('form').trigger('submit')
     expect(wrapper.emitted('submit')).toBeUndefined()
     expect(wrapper.get('[data-testid="receipt-issues"]').text()).toContain('Revisa')
+    // Report 7.7: the banner names what blocks (the payment first), not the quantities.
+    expect(wrapper.get('[data-testid="receipt-issue-list"]').text()).toContain('Indica si la compra está pagada o por pagar.')
     expect(wrapper.text()).toContain('Indica si la compra está pagada o por pagar.')
     expect(wrapper.text()).toContain('Escribe el número de lote.')
     expect(wrapper.text()).toContain('Indica la fecha de caducidad del lote.')

@@ -4,7 +4,7 @@ import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import { useGoodsReceipts, type ReceiptReadContext } from '../composables/useGoodsReceipts'
-import { paymentText, paymentTones } from '../utils/receipt-presentation'
+import { receiptPaymentState } from '../utils/receipt-payment-state'
 // Handoff 69 §1: an order may have several receipts; its record lists them and links each one.
 const props = defineProps<{ orderId: string; context: ReceiptReadContext }>()
 const receipts = useGoodsReceipts(() => props.context, () => props.orderId)
@@ -28,8 +28,8 @@ function go(event: MouseEvent, id: string) {
       <li v-for="receipt in items" :key="receipt.id" class="order-receipt">
         <a data-testid="order-receipt-link" class="order-link" :href="href(receipt.id)" @click="go($event, receipt.id)">{{ receipt.folio }}</a>
         <span class="order-hint">{{ formatShortDateTime(receipt.receivedAt) }}</span>
-        <StatusBadge v-if="receipt.status === 'REVERSED'" label="Revertida" tone="neutral" />
-        <StatusBadge :label="paymentText(receipt.payment)" :tone="paymentTones[receipt.payment.status]" aria-prefix="Pago:" />
+        <!-- Report 7.1: one badge; a reversed receipt reads «Revertida · sin adeudo», never «Por pagar». -->
+        <StatusBadge data-testid="order-receipt-payment" :label="receiptPaymentState(receipt).label" :tone="receiptPaymentState(receipt).tone" :aria-prefix="receipt.status === 'REVERSED' ? 'Estado:' : 'Pago:'" />
         <span class="order-money order-receipt-total">{{ formatCentsMXN(receipt.totals.totalCents) }}</span>
       </li>
     </ul>

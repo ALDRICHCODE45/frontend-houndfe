@@ -21,7 +21,7 @@ describe('registered receipt (design 04 · 6)', () => {
     expect(text).toContain('Arena Ever Clean 9 kg · $275.40 → $39.90')
     expect(text).not.toContain('Amoxicilina 250 mg · $86.50')
     expect(text).toContain('AMX-2611 · cad. 30 jun 2027')
-    expect(text).toContain('$8,412.74 · por pagar · vence 24 dic 2026')
+    expect(text).toContain('$8,412.74 con imp. · por pagar · vence 24 dic 2026')
     expect(wrapper.find('[data-testid="view-created-receipt"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="another-receipt"]').exists()).toBe(false)
   })

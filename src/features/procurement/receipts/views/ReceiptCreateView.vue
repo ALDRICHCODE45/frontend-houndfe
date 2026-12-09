@@ -6,7 +6,7 @@ import { useLeaveGuard } from '@/core/shared/composables/useLeaveGuard'
 import { usePurchaseOrder } from '@/features/procurement/purchase-orders/composables/usePurchaseOrders'
 import { acceptsReceipts, statusLabels, statusTones } from '@/features/procurement/purchase-orders/utils/order-presentation'
 import { useGoodsReceiptCommands } from '../composables/useGoodsReceiptCommands'
-import { useReceivingSettings } from '../composables/useGoodsReceipts'
+import { useGoodsReceipt, useReceivingSettings } from '../composables/useGoodsReceipts'
 import type { CreateReceiptInput, GoodsReceipt } from '../interfaces/goods-receipt.types'
 import { receiptCommandMessage } from '../utils/receipt-errors'
 import { RECEIPT_FORM_ID } from '../utils/receipt-form'
@@ -37,9 +37,14 @@ const { isPending, hasUncertainResult } = commands
 const locked = computed(() => isPending.value || hasUncertainResult.value)
 const message = computed(() => receiptCommandMessage(commands.error.value, hasUncertainResult.value, 'create'))
 const created = shallowRef<GoodsReceipt | null>(null)
+// Report 7.6: once registered, the URL carries ?recepcion=<id> (router.replace), so a reload shows the success panel
+// again, read from the server, and never a fresh form that could register the same goods twice.
+const registeredId = computed(() => typeof route.query.recepcion === 'string' && route.query.recepcion ? route.query.recepcion : null)
+const registered = useGoodsReceipt(() => created.value ? null : registeredId.value, () => ({ ...context.value, canRead: context.value.canReadReceipts }))
+const shown = computed(() => created.value ?? registered.receipt.value)
 const dirty = shallowRef(false)
 const formKey = shallowRef(0)
-const title = computed(() => created.value ? `Recepción ${created.value.folio}` : orderId.value ? 'Recibir mercancía' : 'Compra directa')
+const title = computed(() => shown.value ? `Recepción ${shown.value.folio}` : registeredId.value ? 'Recepción registrada' : orderId.value ? 'Recibir mercancía' : 'Compra directa')
 // Design 01 header meta: supplier and branch of the order, or «sin orden de compra».
 const meta = computed(() => {
   if (!orderId.value) return 'Sin orden de compra'
@@ -57,20 +62,29 @@ const blocked = computed(() => {
 })
 const ready = computed(() => !blocked.value && (!orderId.value || Boolean(order.value)))
 
+function done(receipt: GoodsReceipt) {
+  created.value = receipt; dirty.value = false
+  void router.replace({ query: { ...route.query, recepcion: receipt.id } })
+}
 async function submit(input: CreateReceiptInput) {
+  if (registeredId.value) return
   const outcome = await commands.create(input)
-  if (outcome.status === 'applied' && outcome.kind === 'create') { created.value = outcome.receipt; dirty.value = false }
+  if (outcome.status === 'applied' && outcome.kind === 'create') done(outcome.receipt)
 }
 async function retry() {
   const outcome = await commands.retry()
-  if (outcome.status === 'applied' && outcome.kind === 'create') { created.value = outcome.receipt; dirty.value = false }
+  if (outcome.status === 'applied' && outcome.kind === 'create') done(outcome.receipt)
+}
+function dropRegistered() {
+  if (!registeredId.value) return
+  void router.replace({ query: Object.fromEntries(Object.entries(route.query).filter(([key]) => key !== 'recepcion')) })
 }
 // A session or branch change drops the success card of the old branch and starts a clean form.
 watch(() => [context.value.userId, context.value.tenantId, context.value.ready], () => {
-  created.value = null; dirty.value = false; formKey.value++
+  created.value = null; dirty.value = false; formKey.value++; dropRegistered()
 }, { flush: 'sync' })
-function another() { created.value = null; commands.clearFeedback(); dirty.value = false; formKey.value++ }
-function viewReceipt() { if (created.value) void router.push({ path: '/procurement/receipts', query: { recepcion: created.value.id } }) }
+function another() { created.value = null; commands.clearFeedback(); dirty.value = false; formKey.value++; dropRegistered() }
+function viewReceipt() { if (shown.value) void router.push({ path: '/procurement/receipts', query: { recepcion: shown.value.id } }) }
 function back() { void router.push(orderId.value ? '/procurement/purchase-orders' : '/procurement/receipts') }
 // A command in flight cannot be left mid-way; unsaved lines ask first and hold the tab close.
 onBeforeRouteLeave(() => !locked.value)
@@ -88,16 +102,27 @@ useLeaveGuard(() => dirty.value || locked.value, { description: 'Tienes una rece
           </div>
           <div class="rc-header-title">
             <h1>{{ title }}</h1>
-            <small v-if="order?.note && !created">{{ order.note }}</small>
+            <small v-if="order?.note && !registeredId && !created">{{ order.note }}</small>
           </div>
         </div>
-        <UButton type="button" color="neutral" variant="ghost" icon="i-lucide-x" class="min-h-11 min-w-11" :aria-label="created ? 'Cerrar' : 'Cerrar sin registrar'" :disabled="locked" @click="back" />
+        <UButton type="button" color="neutral" variant="ghost" icon="i-lucide-x" class="min-h-11 min-w-11" :aria-label="created || registeredId ? 'Cerrar' : 'Cerrar sin registrar'" :disabled="locked" @click="back" />
       </header>
     </template>
     <div class="rc-content">
       <!-- The success card wins: the refresh after a receipt that completes the order re-reads it as RECEIVED or CLOSED. -->
-      <div v-if="created" class="rc-state">
-        <ReceiptCreated :receipt="created" :can-view="context.canReadReceipts" :from-order="Boolean(orderId)" @view="viewReceipt" @back="back" @another="another" />
+      <div v-if="shown" class="rc-state">
+        <ReceiptCreated :receipt="shown" :can-view="context.canReadReceipts" :from-order="Boolean(orderId)" @view="viewReceipt" @back="back" @another="another" />
+      </div>
+      <!-- Reloaded after registering: never the form again. While it loads, or without read permission, say so. -->
+      <div v-else-if="registeredId" class="rc-state">
+        <p v-if="registered.isLoading.value" role="status">Consultando la recepción…</p>
+        <div v-else data-testid="receipt-already-registered" role="status" class="rc-created">
+          <p>Esta recepción ya se registró{{ registered.error.value ? ', pero no se pudo consultar su detalle' : '' }}. Para recibir más mercancía, empieza una recepción nueva.</p>
+          <div class="order-actions rc-done-actions">
+            <UButton type="button" color="neutral" variant="outline" @click="back">{{ orderId ? 'Volver a las órdenes' : 'Volver a las recepciones' }}</UButton>
+            <UButton v-if="!orderId" type="button" data-testid="another-receipt" class="hf-primary-control" @click="another">Registrar otra compra</UButton>
+          </div>
+        </div>
       </div>
       <div v-else-if="blocked" class="rc-state"><p data-testid="receipt-blocked" role="status" class="order-warning">{{ blocked }}</p></div>
       <template v-else>

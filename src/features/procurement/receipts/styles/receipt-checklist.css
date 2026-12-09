@@ -28,6 +28,7 @@
 .rc-form.is-mobile .rc-fieldset > :where(.order-field, .order-picker, .order-warning, .order-hint, .rc-quick, .rc-tools, .hf-empty-state, .order-empty) { margin: 12px 16px 0; }
 .rc-alert { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--hf-danger-border); border-radius: var(--hf-radius-card); background: var(--hf-danger-soft); color: var(--hf-ink); font-size: 13px; }
 .rc-alert strong { display: flex; align-items: center; gap: 6px; color: var(--hf-danger); font-weight: 600; }
+.rc-alert-list { margin: 0; padding-left: 20px; list-style: disc; }
 .rc-form.is-mobile .rc-alert { margin: 12px 16px 0; }
 
 /* Quick bar: «Supusimos que llegó todo lo pendiente» with «Todo llegó completo» and «Empezar en cero». */
@@ -35,6 +36,8 @@
 .rc-quick-message { flex: 1; min-width: 16rem; font-size: 13px; }
 .rc-quick-message strong { color: var(--hf-heading); font-weight: 600; }
 .rc-quick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Report 7.16: a disabled quick action never reads as chosen, on the muted panel and in dark mode. */
+.rc-quick-actions :where(button):disabled { border-color: var(--hf-border); background: transparent; box-shadow: none; color: var(--hf-muted); opacity: 0.6; }
 .rc-quick.is-mobile { padding: 12px; }
 .rc-quick.is-mobile .rc-quick-message { min-width: 0; flex-basis: 100%; }
 .rc-quick.is-mobile .rc-quick-actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
@@ -156,7 +159,7 @@
 .rc-datos { display: grid; gap: 12px; margin-top: 8px; padding: 16px; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); }
 .rc-datos h2 { color: var(--hf-heading); font-size: 16px; font-weight: 600; }
 .rc-datos-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1.4fr) auto; gap: 16px; align-items: start; }
-.rc-datos-grid > .receipt-payment { grid-template-columns: auto minmax(0, 1fr); gap: 16px; }
+.rc-datos-grid > .receipt-payment { grid-template-columns: 16rem minmax(0, 1fr); gap: 16px; }
 .rc-datos-note-button { align-self: end; }
 @media (max-width: 1023px) { .rc-datos-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 
@@ -169,6 +172,7 @@
 .rc-summary-item svg, .rc-summary-item [class*='i-lucide'] { width: 16px; height: 16px; flex: none; }
 .rc-summary-item b { font-weight: 600; }
 .rc-summary-item.is-ok { color: var(--hf-success); }
+.rc-summary-item.is-count { color: var(--hf-ink); }
 .rc-summary-item.is-warning { color: var(--hf-warning); font-weight: 600; }
 .rc-link { min-height: 0; padding: 0; border: 0; background: none; color: var(--hf-action); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .rc-link:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; }
@@ -181,17 +185,27 @@
 .rc-foot.is-mobile .rc-actions { display: grid; grid-template-columns: 1fr 1fr; }
 .rc-foot.is-mobile .rc-actions > :where(button, a) { justify-content: center; width: 100%; }
 
-/* ── Success (design 04 · 6) ── */
-.rc-done { display: grid; justify-items: center; gap: 8px; padding: 32px 16px 20px; text-align: center; }
+/* ── Success (design 04 · 6; system expansion 11 «Panel de éxito», report 7.6): one centred 32rem column that holds the
+   summary, the note and the buttons; nothing aligns to the page edge. ── */
+.rc-created { display: grid; gap: 16px; width: 100%; max-width: 32rem; margin: 0 auto; }
+.rc-created > p { color: var(--hf-ink); font-size: 14px; }
+.rc-done { display: grid; justify-items: center; gap: 8px; padding: 32px 0 4px; text-align: center; }
 .rc-done-tile { display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--hf-radius-card); background: color-mix(in srgb, var(--hf-success) 12%, var(--hf-surface)); color: var(--hf-success); }
 .rc-done-tile svg, .rc-done-tile [class*='i-lucide'] { width: 24px; height: 24px; }
-.rc-done h2 { color: var(--hf-heading); font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+.rc-done h2 { color: var(--hf-heading); font-size: 16px; font-weight: 600; }
 .rc-done p { color: var(--hf-muted); font-size: 13px; }
-.rc-done-list { width: 100%; max-width: 40rem; margin: 0 auto; padding: 0; list-style: none; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); }
+.rc-done-list { width: 100%; margin: 0; padding: 0; list-style: none; border: 1px solid var(--hf-border); border-radius: var(--hf-radius-card); background: var(--hf-surface); }
 .rc-done-list li { display: flex; justify-content: space-between; gap: 12px; padding: 12px; border-bottom: 1px solid var(--hf-border); font-size: 13px; }
 .rc-done-list li:last-child { border-bottom: 0; }
 .rc-done-list span { color: var(--hf-muted); }
 .rc-done-list b { color: var(--hf-heading); font-weight: 600; text-align: right; }
-.rc-done-note { display: flex; align-items: flex-start; justify-content: center; gap: 6px; color: var(--hf-muted); font-size: 12px; }
+.rc-done-note { display: flex; align-items: flex-start; gap: 6px; color: var(--hf-muted); font-size: 12px; }
+.rc-done-note > :first-child { flex: none; margin-top: 2px; }
+.rc-created .rc-done-actions { justify-content: flex-end; }
+.rc-created .rc-done-actions > * { min-height: var(--hf-control-height); }
+@media (max-width: 639px) {
+  .rc-created .rc-done-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .rc-created .rc-done-actions > * { justify-content: center; width: 100%; min-height: 44px; }
+}
 
 @media (prefers-reduced-motion: reduce) { .rc-expand > * { transition: none; } }

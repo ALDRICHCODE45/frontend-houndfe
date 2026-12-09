@@ -19,7 +19,7 @@ describe('order summary for the confirm and cancel dialogs', () => {
     const text = wrapper.text()
     for (const expected of ['Proveedor', 'Distribuidora del Norte', 'Ubicación', 'Sucursal Centro · Bodega 2', 'Renglones', '2']) expect(text).toContain(expected)
     const items = wrapper.findAll('li').map(item => item.text())
-    expect(items).toEqual(['Producto 1 · Variante 1 — 1.5 Kilogramo × $10.00 con imp. = $15.00', 'Producto 2 — 2.5 Kilogramo × $10.00 con imp. = $15.00'])
+    expect(items).toEqual(['Producto 1 · Variante 1 — 1.5 kilogramos × $10.00 con imp. = $15.00', 'Producto 2 — 2.5 kilogramos × $10.00 con imp. = $15.00'])
     expect(wrapper.element.tagName).toBe('DL')
     expect(text).not.toContain('y 0')
   })

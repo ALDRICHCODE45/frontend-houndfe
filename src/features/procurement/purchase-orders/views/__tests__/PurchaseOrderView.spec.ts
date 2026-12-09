@@ -285,7 +285,7 @@ describe('transition dialogs show an order summary', () => {
     const wrapper = mountView()
     const modal = wrapper.get('aside')
     const summary = modal.get('[data-testid="order-summary"]')
-    for (const expected of ['Distribuidora del Norte', 'Sucursal Centro', '7', 'Producto 1 — 1 Bolsa', 'Producto 5 — 5 Bolsa', 'y 2 renglones más']) expect(summary.text()).toContain(expected)
+    for (const expected of ['Distribuidora del Norte', 'Sucursal Centro', '7', 'Producto 1 — 1 bolsa', 'Producto 5 — 5 bolsas', 'y 2 renglones más']) expect(summary.text()).toContain(expected)
     expect(summary.text()).not.toContain('Producto 6')
     // COMPRAS-05: the costs being frozen and the total are in the dialog.
     expect(summary.text()).toContain('× $10.00 con imp.')
@@ -649,6 +649,18 @@ describe('purchase receiving from the order', () => {
     expect(confirm.attributes('disabled')).toBeDefined()
     await wrapper.get('[data-testid="close-reason"]').setValue('El proveedor ya no surtirá')
     expect(wrapper.get('[data-testid="confirm-transition"]').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+  // Report 7.5 / 7.10: the dialog lists what gets cancelled instead of the whole order, behind a right-aligned «Cancelar».
+  it('shows what closing cancels, not the order summary', () => {
+    grants.add('create:ProcurementOrderClosure')
+    set('selected', { ...confirmed, status: 'PARTIALLY_RECEIVED' }); set('open', true); set('transition', 'close')
+    const wrapper = mountView()
+    const modal = wrapper.get('aside')
+    expect(modal.find('[data-testid="close-shortfall"]').exists()).toBe(true)
+    expect(modal.find('[data-testid="order-summary"]').exists()).toBe(false)
+    expect(modal.get('[data-testid="cancel-transition"]').text()).toBe('Cancelar')
+    expect(modal.find('.order-dialog-footer').exists()).toBe(true)
     wrapper.unmount()
   })
   it('lists the order receipts with read:ProcurementGoodsReceipt, never on drafts', async () => {

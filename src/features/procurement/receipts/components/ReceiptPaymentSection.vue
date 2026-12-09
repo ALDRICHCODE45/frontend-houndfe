@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue'
-import type { PaymentStatus } from '../interfaces/goods-receipt.types'
+import type { PaymentInputStatus } from '../interfaces/goods-receipt.types'
 import { formatDay, paymentLabels } from '../utils/receipt-presentation'
 import AppResponsiveDrawer from '@/core/shared/components/AppResponsiveDrawer.vue'
 import ReceiptDateField from './ReceiptDateField.vue'
 import ReceiptPaymentFields from './ReceiptPaymentFields.vue'
 // «Pago y factura»: one compact section on desktop; on a phone one row that opens a bottom sheet (design 04).
 const props = defineProps<{ mobile: boolean; disabled?: boolean; messages: Record<string, string[]> }>()
-const status = defineModel<PaymentStatus | ''>('status', { required: true })
+const status = defineModel<PaymentInputStatus | ''>('status', { required: true })
 const dueDate = defineModel<string>('dueDate', { required: true })
 const invoice = defineModel<string>('invoice', { required: true })
 const receivedAt = defineModel<string>('receivedAt', { required: true })

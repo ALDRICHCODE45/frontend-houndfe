@@ -8,7 +8,8 @@ import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import type { TableColumn } from '@/core/shared/types/table.types'
 import type { GoodsReceiptSummary } from '../interfaces/goods-receipt.types'
-import { paymentText, paymentTones, receiptOrigin, receiptSupplierName } from '../utils/receipt-presentation'
+import { receiptPaymentState } from '../utils/receipt-payment-state'
+import { receiptOrigin, receiptSupplierName } from '../utils/receipt-presentation'
 const props = defineProps<{ items: readonly GoodsReceiptSummary[]; loading?: boolean; fetching?: boolean; error?: boolean; filtered?: boolean; canCreate?: boolean; activeFilterCount?: number }>()
 const emit = defineEmits<{ open: [receipt: GoodsReceiptSummary]; refresh: []; create: []; 'clear-filters': [] }>()
 const search = defineModel<string>('search', { default: '' })
@@ -20,12 +21,14 @@ const emptyState = computed(() => ({
 }))
 const right = { class: { th: 'text-right', td: 'text-right' } }
 const columns: TableColumn<GoodsReceiptSummary, unknown>[] = [
-  { accessorKey: 'folio', header: 'Folio', enableSorting: false, size: 120, meta: { total: { kind: 'count', label: n => `${n} ${n === 1 ? 'recepción' : 'recepciones'}` } } },
-  { id: 'supplier', header: 'Proveedor', enableSorting: false },
+  { accessorKey: 'folio', header: 'Folio', enableSorting: false, size: 112, meta: { total: { kind: 'count', label: n => `${n} ${n === 1 ? 'recepción' : 'recepciones'}` } } },
+  // Report 7.13: the supplier is the name column, so it takes the free space instead of the folio.
+  { id: 'supplier', header: 'Proveedor', enableSorting: false, meta: { primary: true } },
   { id: 'origin', header: 'Origen', enableSorting: false, size: 160 },
-  { id: 'payment', header: 'Pago', enableSorting: false, size: 200 },
+  { id: 'payment', header: 'Pago', enableSorting: false, size: 224 },
   { accessorKey: 'receivedAt', header: 'Recibida', enableSorting: false, size: 144 },
-  { id: 'total', header: 'Total', enableSorting: false, size: 132, meta: right },
+  // Report 7.13: the totals row adds the amounts; a reversed receipt no longer counts as a purchase.
+  { id: 'total', header: 'Total', enableSorting: false, size: 132, meta: { ...right, total: { kind: 'sum', value: (row: GoodsReceiptSummary) => row.status === 'REVERSED' ? 0 : row.totals.totalCents, format: formatCentsMXN } } },
 ]
 const { columnOrder, columnPinning, columnSizing, columnVisibility, density, reset: resetLayout } = useTablePreferences({
   persistKey: 'procurement-goods-receipts',
@@ -33,14 +36,18 @@ const { columnOrder, columnPinning, columnSizing, columnVisibility, density, res
 })
 const open = (receipt: GoodsReceiptSummary) => emit('open', receipt)
 const { rowProps } = useClickableRow<GoodsReceiptSummary>(open, { focusable: false })
-const paymentBadge = (receipt: GoodsReceiptSummary) => ({ label: paymentText(receipt.payment), tone: paymentTones[receipt.payment.status] })
+// Report 7.1: one badge per receipt; a reversed one reads «Revertida · sin adeudo», never «Por pagar».
+const paymentBadge = (receipt: GoodsReceiptSummary) => {
+  const state = receiptPaymentState(receipt)
+  return { label: state.label, tone: state.tone, ariaPrefix: state.reversed ? 'Estado:' : 'Pago:' }
+}
 const total = (receipt: GoodsReceiptSummary) => formatCentsMXN(receipt.totals.totalCents)
 </script>
 
 <template>
   <div class="order-list">
     <AppDataTable v-model:global-filter="search" v-model:column-order="columnOrder" v-model:column-pinning="columnPinning" v-model:column-sizing="columnSizing"
-      v-model:column-visibility="columnVisibility" v-model:density="density" :persist-layout="true" search-placeholder="Buscar en esta página..."
+      v-model:column-visibility="columnVisibility" v-model:density="density" :persist-layout="true" search-placeholder="Buscar en la página"
       :row-open="open" :columns="columns" :data="data" :loading="loading" :fetching="fetching" :error="error"
       error-message="No se pudieron cargar las recepciones" :empty-state="emptyState" :filtered="filtered"
       no-match-title="Ninguna recepción con estos filtros" portal-class="hf-theme hf-ui" :active-filter-count="activeFilterCount"
@@ -49,14 +56,11 @@ const total = (receipt: GoodsReceiptSummary) => formatCentsMXN(receipt.totals.to
       <template v-if="$slots.filters" #filters><slot name="filters" /></template>
       <template v-if="$slots.actions" #actions><slot name="actions" /></template>
       <template #folio-cell="{ row }">
-        <div class="receipt-folio">
-          <button type="button" data-testid="receipt-row" class="hf-row-primary order-row-link" @click="open(row.original)">{{ row.original.folio }}</button>
-          <StatusBadge v-if="row.original.status === 'REVERSED'" label="Revertida" tone="neutral" />
-        </div>
+        <button type="button" data-testid="receipt-row" class="order-row-link receipt-folio" @click="open(row.original)">{{ row.original.folio }}</button>
       </template>
-      <template #supplier-cell="{ row }">{{ receiptSupplierName(row.original) }}</template>
+      <template #supplier-cell="{ row }"><span class="hf-row-primary">{{ receiptSupplierName(row.original) }}</span></template>
       <template #origin-cell="{ row }"><span data-testid="receipt-origin">{{ receiptOrigin(row.original) }}</span></template>
-      <template #payment-cell="{ row }"><StatusBadge data-testid="receipt-payment" v-bind="paymentBadge(row.original)" aria-prefix="Pago:" /></template>
+      <template #payment-cell="{ row }"><StatusBadge data-testid="receipt-payment" v-bind="paymentBadge(row.original)" /></template>
       <template #receivedAt-cell="{ row }"><span class="order-when">{{ formatShortDateTime(row.original.receivedAt) }}</span></template>
       <template #total-cell="{ row }"><span class="hf-figure">{{ total(row.original) }}</span></template>
       <template #mobile-card="{ row }">
@@ -65,8 +69,7 @@ const total = (receipt: GoodsReceiptSummary) => formatCentsMXN(receipt.totals.to
             <button type="button" class="hf-row-primary order-row-link" @click="open(row)">{{ row.folio }} · {{ receiptSupplierName(row) }}</button>
           </div>
           <div class="order-card-meta">
-            <StatusBadge v-bind="paymentBadge(row)" aria-prefix="Pago:" />
-            <StatusBadge v-if="row.status === 'REVERSED'" label="Revertida" tone="neutral" />
+            <StatusBadge data-testid="receipt-payment" v-bind="paymentBadge(row)" />
           </div>
           <div class="order-card-footer"><span>{{ receiptOrigin(row) }} · <span class="hf-figure">{{ total(row) }}</span></span><span>{{ formatShortDateTime(row.receivedAt) }}</span></div>
         </article>
@@ -77,7 +80,7 @@ const total = (receipt: GoodsReceiptSummary) => formatCentsMXN(receipt.totals.to
 
 <style scoped>
 .order-list { display: grid; gap: 16px; min-width: 0; }
-.receipt-folio { display: flex; align-items: center; gap: 8px; }
+.receipt-folio { color: var(--hf-ink); font-weight: 600; }
 .order-row-link { padding: 0; border: 0; background: none; text-align: left; font-size: 14px; cursor: pointer; }
 .order-row-link:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; border-radius: 4px; }
 .order-when { color: var(--hf-muted); white-space: nowrap; }

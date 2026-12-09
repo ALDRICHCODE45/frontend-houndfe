@@ -1,5 +1,5 @@
 import { computed, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
-import type { PaymentStatus, ReceivingSettings } from '../interfaces/goods-receipt.types'
+import type { PaymentInputStatus, ReceivingSettings } from '../interfaces/goods-receipt.types'
 import { errorCodeOf, receiptCommandMessage, stockConsumedDetail, type ReceiptOperation } from '../utils/receipt-errors'
 import { useGoodsReceiptCommands } from './useGoodsReceiptCommands'
 import { useGoodsReceipt, useReceivingSettings } from './useGoodsReceipts'
@@ -29,7 +29,7 @@ export function useReceiptsWorkspace(context: MaybeRefOrGetter<ReceiptsWorkspace
   const notice = shallowRef('')
   const dialog = shallowRef<'reverse' | 'payment' | 'settings' | null>(null)
   const reason = shallowRef('')
-  const paymentStatus = shallowRef<PaymentStatus | ''>('')
+  const paymentStatus = shallowRef<PaymentInputStatus | ''>('')
   const dueDate = shallowRef('')
   const settingsDirty = shallowRef(false)
   const locked = computed(() => commands.isPending.value || commands.hasUncertainResult.value)
@@ -45,15 +45,24 @@ export function useReceiptsWorkspace(context: MaybeRefOrGetter<ReceiptsWorkspace
 
   const receipt = detail.receipt
   const canReverse = computed(() => toValue(context).canReverse && receipt.value?.status === 'ACTIVE')
-  // A reversed receipt keeps its payment as it was; changing it there would only confuse the debt.
+  // §3.3: a REVERSED receipt refuses a payment change (409 RECEIPT_ALREADY_REVERSED), so «Cambiar pago…» hides there.
   const canChangePayment = computed(() => toValue(context).canUpdatePayment && receipt.value?.status === 'ACTIVE')
 
-  function open(kind: 'reverse' | 'payment' | 'settings') {
+  // What the payment dialog started from, so «Guardar pago» waits for a real change (report 7.10).
+  const storedPayment = computed(() => {
+    const status = receipt.value?.payment.status
+    const stored: PaymentInputStatus | '' = status === 'PAID' || status === 'OWED' ? status : ''
+    return { status: stored, dueDate: receipt.value?.payment.dueDate ?? '' }
+  })
+  const paymentChanged = computed(() => paymentStatus.value !== storedPayment.value.status
+    || (paymentStatus.value === 'OWED' && dueDate.value !== storedPayment.value.dueDate))
+  /** `preset` pre-selects a status («Registrar pago…» opens on PAID); the person still confirms. */
+  function open(kind: 'reverse' | 'payment' | 'settings', preset?: PaymentInputStatus) {
     if (locked.value) return
     commands.clearFeedback()
     notice.value = ''
     if (kind === 'reverse') reason.value = ''
-    if (kind === 'payment') { paymentStatus.value = receipt.value?.payment.status ?? ''; dueDate.value = receipt.value?.payment.dueDate ?? '' }
+    if (kind === 'payment') { paymentStatus.value = preset ?? storedPayment.value.status; dueDate.value = storedPayment.value.dueDate }
     if (kind === 'settings') settingsDirty.value = false
     dialog.value = kind
   }
@@ -70,7 +79,8 @@ export function useReceiptsWorkspace(context: MaybeRefOrGetter<ReceiptsWorkspace
       await Promise.allSettled([detail.refresh(), settingsQuery.refresh()])
     }
   }
-  const REVERSED = 'Recepción revertida: se restó del inventario todo lo recibido, incluidos sus lotes. El costo de los productos no se revirtió; si quieres corregirlo, revisa el costo anterior de cada renglón.'
+  // Short on purpose: the reversed record itself explains the stock and the cost (report 7.14, one message once).
+  const REVERSED = 'Recepción revertida.'
   async function confirmReverse() {
     const current = receipt.value
     const text = reason.value.trim()
@@ -79,7 +89,7 @@ export function useReceiptsWorkspace(context: MaybeRefOrGetter<ReceiptsWorkspace
   }
   async function confirmPayment() {
     const current = receipt.value
-    if (!current || !paymentStatus.value || !canChangePayment.value || locked.value) return
+    if (!current || !paymentStatus.value || !paymentChanged.value || !canChangePayment.value || locked.value) return
     await settle(await commands.updatePayment(current.id, { expectedVersion: current.version, status: paymentStatus.value, ...(paymentStatus.value === 'OWED' ? { dueDate: dueDate.value || null } : {}) }), 'Estado de pago actualizado.')
   }
   async function saveSettings(input: ReceivingSettings) {
@@ -91,5 +101,5 @@ export function useReceiptsWorkspace(context: MaybeRefOrGetter<ReceiptsWorkspace
     await settle(await commands.retry(), kind === 'settings' ? 'Configuración de recepciones guardada.' : kind === 'payment' ? 'Estado de pago actualizado.' : REVERSED)
   }
   return { commands, detail, receipt, settings: settingsQuery.settings, settingsQuery, notice, dialog, reason, paymentStatus, dueDate, settingsDirty,
-    locked, message, consumed, rejected, canReverse, canChangePayment, open, dismiss, confirmReverse, confirmPayment, saveSettings, retry }
+    locked, message, consumed, rejected, canReverse, canChangePayment, paymentChanged, open, dismiss, confirmReverse, confirmPayment, saveSettings, retry }
 }
