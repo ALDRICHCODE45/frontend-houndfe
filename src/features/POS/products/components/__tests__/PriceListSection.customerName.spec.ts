@@ -152,3 +152,22 @@ describe('PriceListSection — «Nombre para clientes» (D33)', () => {
     expect(apiMocks.createGlobalPriceList).toHaveBeenCalledWith({ name: 'Distribuidor', customerFacingName: 'Precio distribuidor' })
   })
 })
+
+// Browser recheck N5 (system «Inherited-value field»): a list without its own price sells at the
+// default list's price (the sale says «Sin precio en Mayoreo: se usa PUBLICO»), so the field stays
+// empty with that price as placeholder and a note, never a literal «0.00».
+describe('PriceListSection — a list without its own price (recheck N5)', () => {
+  it('is empty with the default price as placeholder and says where the price comes from', async () => {
+    apiMocks.getPriceLists.mockResolvedValue([
+      { ...lists[0]!, priceCents: 38900 },
+      { ...lists[1]!, priceCents: 0 },
+    ])
+    await mountSection()
+    const input = document.querySelector<HTMLInputElement>('input[aria-label^="Precio de venta de Mayoreo"]')!
+    expect(input.value).toBe('')
+    expect(input.placeholder).toBe('389.00')
+    expect(byTestId('price-list-inherited-pl-mayoreo')?.textContent).toBe('Sin precio propio: usa PUBLICO ($389.00)')
+    expect(byTestId('price-list-inherited-pl-publico')).toBeNull()
+  })
+})
+

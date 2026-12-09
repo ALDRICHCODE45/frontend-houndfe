@@ -76,6 +76,16 @@ describe.each([
     expect(note.text()).not.toContain('Motivo')
   })
 
+  // Recheck N14 (system «Attribution line»): a gift wears the gift icon, a line without price the shield.
+  it('the note icon says the kind: gift for a gift, shield for a line without price', () => {
+    isMobile.value = mobile
+    const gifted = mount([gift(null)])
+    expect(row(gifted, 0).get('[data-testid="sale-line-zero-price"]').attributes('data-kind')).toBe('gift')
+    expect(row(gifted, 0).get('[data-testid="sale-line-zero-price-icon"]').attributes('data-icon')).toBe('i-lucide-gift')
+    const approved = mount([unpriced])
+    expect(row(approved, 0).get('[data-testid="sale-line-zero-price-icon"]').attributes('data-icon')).toBe('i-lucide-shield-check')
+  })
+
   it('a gift with reason also shows «Motivo: …»', () => {
     isMobile.value = mobile
     const wrapper = mount([gift('Cliente frecuente')])

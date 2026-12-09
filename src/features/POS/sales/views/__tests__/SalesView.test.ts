@@ -3520,6 +3520,28 @@ describe('SalesView zero-price lines (handoff 67)', () => {
       expect(states(wrapper)).toContain('item-1:{"kind":"unpriced"}')
     })
 
+    // Browser recheck N15: on a phone the cart sheet closed for the payment and stayed closed when the
+    // charge failed, so the toast showed over the catalog. It reopens on the lines to fix.
+    it('on a phone, a charge started from the cart sheet reopens the sheet when it fails', async () => {
+      mobileViewport.value = true
+      try {
+        recordCharges({ fail: fail(422, { error: 'LINE_PRICE_MISSING', items: [{ itemId: 'item-z', productName: 'Arnés', variantName: null }] }) })
+        const wrapper = mountView()
+        await wrapper.get('[data-testid="mobile-cart-fab"]').trigger('click')
+        const drawer = cartDrawerOf(wrapper)
+        await wrapper.get('[data-testid="mobile-cart-drawer"]').get('[data-testid="charge-click"]').trigger('click')
+        drawer.vm.$emit('after:leave')
+        await flushPromises()
+        await wrapper.get('[data-testid="submit-charge"]').trigger('click')
+        await flushPromises()
+
+        expect(wrapper.get('[data-testid="payment-modal-open"]').text()).toBe('false')
+        expect(cartDrawerOf(wrapper).props('open')).toBe(true)
+      } finally {
+        mobileViewport.value = false
+      }
+    })
+
     it('UNPRICED_LINE_APPROVAL_NOT_APPLICABLE drops that approval, explains it and reloads once', async () => {
       recordCharges({ fail: fail(422, { error: 'UNPRICED_LINE_APPROVAL_NOT_APPLICABLE', items: [{ itemId: 'item-z', cause: 'LINE_HAS_PRICE' }] }) })
       const wrapper = mountView()

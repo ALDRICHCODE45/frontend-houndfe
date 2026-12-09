@@ -179,8 +179,8 @@ function onRowAction(key: string, axis: AxisItem, index: number) {
               @keydown.enter.prevent="submitRename"
               @keydown.esc.prevent="cancelRename"
             />
-            <UButton label="Guardar" aria-label="Guardar nombre" color="primary" class="product-axes__action" @click="submitRename" />
-            <UButton label="Cancelar" color="neutral" variant="outline" class="product-axes__action" @click="cancelRename" />
+            <UButton label="Guardar" aria-label="Guardar nombre" color="primary" class="product-axes__action min-h-11 min-w-11 justify-center" @click="submitRename" />
+            <UButton label="Cancelar" color="neutral" variant="outline" class="product-axes__action min-h-11 min-w-11 justify-center" @click="cancelRename" />
           </template>
           <template v-else>
             <span class="product-axes__name">{{ axis.name }}</span>
@@ -189,7 +189,7 @@ function onRowAction(key: string, axis: AxisItem, index: number) {
                 color="neutral"
                 variant="ghost"
                 icon="i-lucide-pencil"
-                class="product-axes__action"
+                class="product-axes__action min-h-11 min-w-11 justify-center"
                 :aria-label="`Renombrar ${axis.name}`"
                 :disabled="locked"
                 @click="startRename(axis)"
@@ -198,7 +198,7 @@ function onRowAction(key: string, axis: AxisItem, index: number) {
                 color="neutral"
                 variant="ghost"
                 icon="i-lucide-arrow-up"
-                class="product-axes__action"
+                class="product-axes__action min-h-11 min-w-11 justify-center"
                 :aria-label="`Subir ${axis.name}`"
                 :disabled="locked || index === 0"
                 @click="move(index, -1)"
@@ -207,7 +207,7 @@ function onRowAction(key: string, axis: AxisItem, index: number) {
                 color="neutral"
                 variant="ghost"
                 icon="i-lucide-arrow-down"
-                class="product-axes__action"
+                class="product-axes__action min-h-11 min-w-11 justify-center"
                 :aria-label="`Bajar ${axis.name}`"
                 :disabled="locked || index === ordered.length - 1"
                 @click="move(index, 1)"
@@ -216,7 +216,7 @@ function onRowAction(key: string, axis: AxisItem, index: number) {
                 color="error"
                 variant="ghost"
                 icon="i-lucide-trash-2"
-                class="product-axes__action product-axes__action--danger"
+                class="product-axes__action ms-1.5 min-h-11 min-w-11 justify-center"
                 :aria-label="`Quitar ${axis.name}`"
                 :disabled="locked"
                 @click="emit('remove', axis.key)"
@@ -265,7 +265,7 @@ function onRowAction(key: string, axis: AxisItem, index: number) {
           color="neutral"
           variant="outline"
           icon="i-lucide-plus"
-          class="product-axes__chip"
+          class="product-axes__chip min-h-11 rounded-full"
           :label="chip"
           :disabled="addBlocked"
           @click="submitNew(chip)"
@@ -301,8 +301,8 @@ function onRowAction(key: string, axis: AxisItem, index: number) {
 .product-axes__name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .product-axes__name-input { flex: 1; min-width: 0; }
 .product-axes__actions { display: flex; align-items: center; gap: 2px; }
-.product-axes__action { min-width: var(--hf-control-height); min-height: var(--hf-control-height); justify-content: center; }
-.product-axes__action--danger { margin-inline-start: 6px; }
+/* Recheck 5.3: a Nuxt UButton root never gets this component's scope attribute, so the 44px
+   targets and the pill chips are utilities on the buttons (min-h-11 min-w-11, rounded-full). */
 .product-axes__menu { display: none; }
 /* Phones: one ⋮ per axis instead of four inline icons. */
 @media (max-width: 639px) {
@@ -311,9 +311,5 @@ function onRowAction(key: string, axis: AxisItem, index: number) {
 }
 .product-axes__add { display: flex; gap: 8px; align-items: center; }
 .product-axes__suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.product-axes__chip { min-height: 36px; border-radius: 999px; }
-@media (max-width: 767px) {
-  .product-axes__chip { min-height: var(--hf-control-height); }
-}
 .product-axes__error { font-size: 12px; color: var(--hf-danger); }
 </style>

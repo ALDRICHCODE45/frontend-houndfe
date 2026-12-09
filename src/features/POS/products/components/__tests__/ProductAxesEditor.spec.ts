@@ -127,8 +127,9 @@ describe('ProductAxesEditor — order', () => {
 describe('ProductAxesEditor — UX audit 5.3 and 5.11', () => {
   it('each row action is a 44px target, and phones get one ⋮ menu per axis', () => {
     const wrapper = mountEditor()
+    // Recheck 5.3: scoped CSS never reaches the Nuxt UButton root, so the size is utilities on it.
     for (const label of ['Renombrar Tamaño', 'Subir Color', 'Bajar Tamaño', 'Quitar Color']) {
-      expect(button(wrapper, label)!.classes()).toContain('product-axes__action')
+      expect(button(wrapper, label)!.classes()).toEqual(expect.arrayContaining(['min-w-11', 'min-h-11']))
     }
     expect(wrapper.find('button[aria-label="Acciones del eje Tamaño"]').exists()).toBe(true)
   })
@@ -136,6 +137,8 @@ describe('ProductAxesEditor — UX audit 5.3 and 5.11', () => {
   it('suggestions read as chips (outline), not as plain text', () => {
     const wrapper = mountEditor()
     const chip = wrapper.findAll('[data-testid="axis-suggestions"] button')[0]!
-    expect(chip.classes()).toContain('product-axes__chip')
+    // Recheck 5.11 / N12: a pill, as utilities on the button itself. 44px at every width: the product
+    // form gives every button a control-height target (`#product-detail-form button`), so 36px never applies.
+    expect(chip.classes()).toEqual(expect.arrayContaining(['rounded-full', 'min-h-11']))
   })
 })

@@ -255,6 +255,8 @@ const CAPACITY_RACE_MESSAGE =
 // layouts, only the surrounding chrome changes. No emits, no state, no
 // callbacks differ from the desktop split — this is purely UX.
 const cartDrawerOpen = ref(false)
+/** Recheck N15: the charge was asked from the phone cart sheet, so a fixable failure reopens it. */
+const chargeStartedFromSheet = ref(false)
 const pendingCartCharge = ref(false)
 const isMobileViewport = useBreakpoints(breakpointsTailwind).smaller('lg')
 
@@ -1015,6 +1017,7 @@ provide(SALE_LINE_ZERO_PRICE_KEY, {
       amountCents: lineCents(item.prePriceCentsBeforeDiscount ?? item.unitPriceCents, item.quantity),
     }),
   removeGift: (saleId, itemId) => void handleRemoveGift(saleId, itemId),
+  approvalLost: unpricedLineApprovals.approvalLost,
 })
 
 // D9 (backend handoff 52 §2): a $0.00 total is charged only with a manager approval
@@ -1179,6 +1182,11 @@ async function handleChargeError(saleId: string, error: unknown, sentBody?: obje
   const zeroPriceOutcome = unpricedLineApprovals.handleChargeError(saleId, error, sentBody)
   if (zeroPriceOutcome) {
     paymentModalOpen.value = false
+    // Recheck N15: back to the lines to fix, not the catalog, when the charge came from the sheet.
+    if (chargeStartedFromSheet.value && isMobileViewport.value) {
+      chargeStartedFromSheet.value = false
+      cartDrawerOpen.value = true
+    }
     if (zeroPriceOutcome.reloadDrafts) {
       await queryClient.invalidateQueries({ queryKey: saleQueryKeys.drafts(tenantId.value) })
     }
@@ -1414,10 +1422,12 @@ function openPaymentModal() {
   if (isMutating.value || isChargeTemporarilyBlocked.value) return
   if (cartDrawerOpen.value) {
     pendingCartCharge.value = true
+    chargeStartedFromSheet.value = true
     cartDrawerOpen.value = false
     return
   }
   pendingCartCharge.value = false
+  chargeStartedFromSheet.value = false
   startCounterCharge()
 }
 
@@ -2268,6 +2278,7 @@ useGlobalSearchContext({
     <!-- T4a (audit #2, board 08): closing a sale with content. -->
     <UModal class="hf-dialog"
       v-model:open="closeDialogOpen"
+      :content="{ class: 'sm:max-w-2xl' }"
       :title="closeDialogTitle"
       :description="closeDialogDescription"
       :close="{ 'aria-label': 'Seguir con la venta', class: 'size-11 justify-center' }"

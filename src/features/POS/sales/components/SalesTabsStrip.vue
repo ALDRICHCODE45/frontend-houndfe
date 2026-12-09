@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
 import type { Sale } from '../interfaces/sale.types'
 import { formatCentsMXN } from '../utils/currency.utils'
 import { compareSaleCreation } from '../composables/useSaleTabLabels'
@@ -37,18 +38,21 @@ const orderedDrafts = computed(() => [...props.drafts].sort(compareSaleCreation)
 
 /** UX audit 2.4: the active tab is always scrolled into the strip (a new sale was left past the edge). */
 const tabsList = useTemplateRef<HTMLElement>('tabsList')
-watch(
-  () => [props.activeTabId, orderedDrafts.value.length] as const,
-  async ([id]) => {
-    if (!id || props.variant !== 'tabs') return
-    await nextTick()
-    const tab = [...(tabsList.value?.children ?? [])].find(
-      (el): el is HTMLElement => el instanceof HTMLElement && el.dataset.testid === `tab-${id}`,
-    )
-    tab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  },
-  { immediate: true, flush: 'post' },
-)
+async function revealActiveTab() {
+  const id = props.activeTabId
+  if (!id || props.variant !== 'tabs') return
+  await nextTick()
+  const tab = [...(tabsList.value?.children ?? [])].find(
+    (el): el is HTMLElement => el instanceof HTMLElement && el.dataset.testid === `tab-${id}`,
+  )
+  tab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+}
+// Recheck 2.4: also after the phone switcher turns back into tabs, and whenever the strip resizes.
+watch(() => [props.activeTabId, orderedDrafts.value.length, props.variant] as const, revealActiveTab, {
+  immediate: true,
+  flush: 'post',
+})
+useResizeObserver(tabsList, () => void revealActiveTab())
 
 function labelOf(draft: Sale, index: number): string {
   return props.labels[draft.id] ?? `Venta ${index + 1}`

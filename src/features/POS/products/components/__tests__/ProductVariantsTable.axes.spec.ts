@@ -67,6 +67,15 @@ describe('ProductVariantsTable — axes columns', () => {
     expect(wrapper.get('input[aria-label="Color de Chico / Azul"]').attributes('aria-invalid')).toBe('true')
   })
 
+  // Recheck N13: after the attempt the explanation stays with the table, in the danger tone, not only a toast.
+  it('after a create attempt the hint stays, in the danger tone, as an alert', () => {
+    const wrapper = mountTable({ pending: true, showAxisErrors: true, rows: [{ ...row, options: ['Chico', ''] }] })
+    const hint = wrapper.get('[data-testid="variant-axis-pending-hint"]')
+    expect(hint.text()).toBe('Escribe el Color de cada variante.')
+    expect(hint.attributes('data-tone')).toBe('danger')
+    expect(hint.attributes('role')).toBe('alert')
+  })
+
   it('without axes the table keeps its legacy columns', () => {
     const wrapper = mountTable({ axes: undefined, rows: [{ ...row, options: undefined, label: 'Tamaño: Grande' }] })
     expect(wrapper.findAll('[data-area="axis"]')).toHaveLength(0)

@@ -486,11 +486,19 @@ function handleQtyCommit() {
         <div
           v-if="isDraft && zeroState.kind === 'unpriced'"
           data-testid="sale-item-unpriced"
+          data-tone="warning"
           role="status"
           class="sales-pos-line-note sales-pos-line-above flex-wrap items-center text-(--hf-warning)"
         >
           <UIcon name="i-lucide-triangle-alert" class="sales-pos-line-note-icon" aria-hidden="true" />
-          <span class="font-medium">Sin precio en catálogo</span>
+          <span class="min-w-0 flex-1 font-medium">Sin precio en catálogo</span>
+          <!-- Recheck N8: a held approval does not survive a reload (the PIN is never stored). -->
+          <span
+            v-if="zeroPrice?.approvalLost?.(saleId, item.id)"
+            class="basis-full"
+            role="status"
+            data-testid="sale-item-approval-lost"
+          >La autorización se perdió al recargar: pídela de nuevo.</span>
           <!-- UX audit 3.5 (system «Acciones de renglón»): one row, 44px on touch. -->
           <span class="hf-line-actions basis-full">
           <UButton
@@ -525,15 +533,15 @@ function handleQtyCommit() {
           :data-kind="zeroState.kind"
           :data-tone="zeroApprovalTone"
           :role="zeroApprovalTone === 'warning' ? 'status' : undefined"
-          class="sales-pos-line-note sales-pos-line-above flex-wrap items-center"
-          :class="zeroApprovalTone === 'warning' ? 'font-medium text-(--hf-warning)' : undefined"
+          class="sales-pos-line-note sales-pos-line-above flex-wrap"
         >
           <UIcon
             :name="isGift ? 'i-lucide-gift' : zeroApprovalTone === 'warning' ? 'i-lucide-shield-alert' : 'i-lucide-shield-check'"
             class="sales-pos-line-note-icon"
             aria-hidden="true"
           />
-          <span>{{ zeroApprovalLabel }}</span>
+          <!-- Recheck R1: the text shrinks beside the icon; only the actions take a row of their own. -->
+          <span class="min-w-0 flex-1" data-testid="sale-item-zero-approval-text">{{ zeroApprovalLabel }}</span>
           <span
             v-if="zeroState.kind === 'unpriced-held' || (isGift && zeroPrice?.removeGift)"
             class="hf-line-actions basis-full"
@@ -598,8 +606,9 @@ function handleQtyCommit() {
           :format-options="{ maximumFractionDigits: 0, useGrouping: false }"
           :disabled="isUpdating"
           :aria-label="`Cantidad de ${item.productName}`"
-          :increment="{ 'aria-label': 'Agregar uno' }"
-          :decrement="{ 'aria-label': 'Quitar uno' }"
+          :increment="{ 'aria-label': 'Agregar uno', class: 'size-11 justify-center' }"
+          :decrement="{ 'aria-label': 'Quitar uno', class: 'size-11 justify-center' }"
+          :ui="{ base: 'px-12', increment: 'pe-0', decrement: 'ps-0' }"
           class="sales-pos-line-stepper"
           @blur="handleQtyCommit"
           @change="handleQtyCommit"

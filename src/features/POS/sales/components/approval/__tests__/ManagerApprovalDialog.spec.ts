@@ -53,7 +53,7 @@ const stubs = {
     emits: ['update:modelValue'],
     template: '<textarea v-bind="$attrs" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
   },
-  UFormField: { props: ['label', 'error'], template: '<div><span>{{ label }}</span><slot /><p v-if="error">{{ error }}</p></div>' },
+  UFormField: { props: ['label', 'error'], template: '<div><span>{{ label }}</span><slot /><div v-if="typeof error === \'string\' && error" :id="`${label}-error`"><slot name="error" :error="error">{{ error }}</slot></div></div>' },
   UAlert: { props: ['description'], template: '<p role="alert">{{ description }}</p>' },
   UIcon: { template: '<i />' },
 }
@@ -400,8 +400,8 @@ describe('ManagerApprovalDialog — UX audit (3.1, 3.6)', () => {
 
     const pin = pinInput(wrapper)
     expect(pin.attributes('aria-invalid')).toBe('true')
-    const error = wrapper.get('[data-testid="approval-error"]')
-    expect(pin.attributes('aria-describedby')).toBe(error.attributes('id'))
+    // The field owns aria-describedby (checked with the real UFormField in ManagerApprovalDialog.aria.spec).
+    expect(wrapper.get('[data-testid="approval-error"]').text()).toContain('PIN incorrecto')
   })
 
   it('3.6 — the PIN field takes the initial focus once the approvers load', async () => {

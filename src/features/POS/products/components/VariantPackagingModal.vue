@@ -16,6 +16,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import PackagingFields from './PackagingFields.vue'
+import { HfRadioCards } from '@/core/shared/components/selection'
 import { useVariantPackaging } from '../composables/useProductPackaging'
 import type { PackagingRecord } from '../interfaces/product-packaging.types'
 import {
@@ -139,7 +140,7 @@ async function submit() {
         @action="refetch()"
       />
 
-      <form v-else-if="data" class="flex flex-col gap-5" novalidate @submit.prevent="submit">
+      <form v-else-if="data" id="variant-packaging-form" class="flex flex-col gap-5" novalidate @submit.prevent="submit">
         <section
           class="rounded-md border border-default bg-elevated/20 p-3"
           aria-labelledby="variant-packaging-effective-title"
@@ -156,15 +157,21 @@ async function submit() {
         </section>
 
         <template v-if="canUpdate">
-          <URadioGroup
-            :model-value="choice"
-            legend="¿Qué empaque usa esta variante?"
-            variant="card"
-            :items="choiceItems"
-            :disabled="busy"
-            data-testid="variant-packaging-choice"
-            @update:model-value="onChoice"
-          />
+          <!-- Recheck N16: radio cards with the round mark (system «Selección sin checkboxes»). -->
+          <div class="flex flex-col gap-2">
+            <p id="variant-packaging-choice-label" class="text-sm font-medium text-highlighted">
+              ¿Qué empaque usa esta variante?
+            </p>
+            <HfRadioCards
+              :model-value="choice"
+              :items="choiceItems"
+              :disabled="busy"
+              labelledby="variant-packaging-choice-label"
+              :selected-label="''"
+              data-testid="variant-packaging-choice"
+              @update:model-value="onChoice"
+            />
+          </div>
 
           <PackagingFields
             v-if="choice === 'own'"
@@ -183,18 +190,32 @@ async function submit() {
             {{ formError }}
           </p>
 
-          <div class="flex justify-end">
-            <UButton
-              type="submit"
-              label="Guardar"
-              class="hf-primary-control w-full justify-center sm:w-auto"
-              :loading="busy"
-              :disabled="nothingToSave"
-              data-testid="variant-packaging-save"
-            />
-          </div>
         </template>
       </form>
+    </template>
+
+    <!-- Recheck N16 (system «Dialog footer sizing»): «Cancelar» outline, then «Guardar». -->
+    <template v-if="canUpdate && data" #footer>
+      <div class="flex w-full justify-end gap-2">
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          label="Cancelar"
+          :disabled="busy"
+          data-testid="variant-packaging-cancel"
+          @click="open = false"
+        />
+        <UButton
+          type="submit"
+          form="variant-packaging-form"
+          label="Guardar"
+          class="hf-primary-control justify-center"
+          :loading="busy"
+          :disabled="nothingToSave"
+          data-testid="variant-packaging-save"
+        />
+      </div>
     </template>
   </UModal>
 </template>

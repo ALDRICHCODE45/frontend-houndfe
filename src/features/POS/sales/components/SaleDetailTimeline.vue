@@ -167,7 +167,7 @@ async function deleteCommentForEvent(event: SaleTimelineEvent) {
       <!-- An authorization (system «Línea de atribución»): shield, never the success tone. -->
       <template v-if="row.kind === 'approval'">
         <div class="flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center relative text-(--hf-muted) bg-(--hf-surface-muted)">
-          <UIcon name="i-lucide-shield-check" class="size-5" />
+          <UIcon :name="row.approval.kind === 'gift' ? 'i-lucide-gift' : 'i-lucide-shield-check'" class="size-5" />
         </div>
         <div class="flex-1 min-w-0">
           <p class="font-medium text-(--hf-heading)">{{ row.approval.label }}</p>

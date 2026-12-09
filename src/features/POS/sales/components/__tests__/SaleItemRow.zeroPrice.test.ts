@@ -11,7 +11,7 @@ type Stubs = NonNullable<NonNullable<ComponentMountingOptions<typeof SaleItemRow
 const stubs: Record<string, Exclude<Stubs, string[]>[string]> = {
   UInputNumber: {
     name: 'UInputNumber',
-    props: ['modelValue', 'min', 'max', 'disabled'],
+    props: ['modelValue', 'min', 'max', 'disabled', 'increment', 'decrement', 'ui'],
     template: '<input data-testid="qty-stepper" :data-max="max" :disabled="disabled" />',
   },
   UIcon: { template: '<i />' },
@@ -204,6 +204,45 @@ describe('SaleItemRow — UX audit 2026-12-09 (3.3, 3.4, 3.5)', () => {
 
     const held = mountRow(line(), context({}, { 'item-1': 'Gerente Uno' }))
     expect(held.find('[data-testid="sale-item-zero-approval"] .hf-line-actions [data-testid="sale-item-withdraw-approval"]').exists()).toBe(true)
+  })
+})
+
+describe('SaleItemRow — browser recheck (3.2, R1)', () => {
+  it('3.2 — the line without price and the held approval carry the warning tone attribute', () => {
+    expect(mountRow(line(), context()).get('[data-testid="sale-item-unpriced"]').attributes('data-tone')).toBe('warning')
+    const held = mountRow(line(), context({}, { 'item-1': 'Gerente Uno' }))
+    expect(held.get('[data-testid="sale-item-zero-approval"]').attributes('data-tone')).toBe('warning')
+  })
+
+  it('R1 — the note text shrinks beside its icon instead of wrapping under it', () => {
+    const held = mountRow(line(), context({}, { 'item-1': 'Gerente Uno' }))
+    const text = held.get('[data-testid="sale-item-zero-approval-text"]')
+    expect(text.classes()).toEqual(expect.arrayContaining(['min-w-0', 'flex-1']))
+    expect(text.text()).toContain('Autorización pendiente de cobro')
+  })
+})
+
+describe('SaleItemRow — an approval lost on reload (recheck N8)', () => {
+  it('the line without price says the authorization was lost and must be asked again', () => {
+    const wrapper = mountRow(line(), context({ approvalLost: () => true }))
+    const note = wrapper.get('[data-testid="sale-item-approval-lost"]')
+    expect(note.text()).toBe('La autorización se perdió al recargar: pídela de nuevo.')
+    expect(note.attributes('role')).toBe('status')
+  })
+
+  it('says nothing when nothing was lost', () => {
+    expect(mountRow(line(), context()).find('[data-testid="sale-item-approval-lost"]').exists()).toBe(false)
+  })
+})
+
+// Recheck N17 (system «Quantity stepper in the cart»): the − and + inside the 44px field were 28×28;
+// they are 44×44 targets now, with the number padded clear of them.
+describe('SaleItemRow — quantity stepper targets (recheck N17)', () => {
+  it('gives − and + a 44px square and pads the number between them', () => {
+    const stepper = mountRow(line({ unitPriceCents: 1000 }), context()).findComponent({ name: 'UInputNumber' })
+    expect(stepper.props('increment')).toEqual(expect.objectContaining({ class: expect.stringContaining('size-11') }))
+    expect(stepper.props('decrement')).toEqual(expect.objectContaining({ class: expect.stringContaining('size-11') }))
+    expect(stepper.props('ui')).toEqual(expect.objectContaining({ base: expect.stringContaining('px-12') }))
   })
 })
 

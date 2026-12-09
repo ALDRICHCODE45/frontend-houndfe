@@ -12,6 +12,7 @@ import { computed, ref, watch } from 'vue'
 import type { ApprovalRequiredDetails } from '../interfaces/approval.types'
 import type { ApplyGlobalDiscountPayload, GlobalDiscountStrategy } from '../interfaces/sale.types'
 import ManagerApprovalDialog from './approval/ManagerApprovalDialog.vue'
+import HfSegmented from '@/core/shared/components/form/HfSegmented.vue'
 import { REASON_MAX, REASON_MIN, normalizeReason, readApprovalRequired } from './approval/managerApproval'
 import { parseDecimalInput, parseMoneyInput } from '@/core/shared/utils/money-input.utils'
 import { hasSalesEntryToken } from '../utils/salesEntryPortal'
@@ -33,6 +34,15 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
 const mode = ref<'amount' | 'percentage'>('percentage')
 const strategy = ref<GlobalDiscountStrategy>('replace')
+// Recheck N6: the kind and the strategy are short single choices (system «Segmented geometry»).
+const MODE_ITEMS = [
+  { label: 'Porcentaje', value: 'percentage' },
+  { label: 'Monto fijo', value: 'amount' },
+]
+const STRATEGY_ITEMS = [
+  { label: 'Reemplazar', value: 'replace' },
+  { label: 'Mantener', value: 'skip' },
+]
 const amountInput = ref('')
 const percentInput = ref('')
 const titleInput = ref('')
@@ -174,11 +184,13 @@ watch(
 
         <!-- Mode toggle -->
         <section class="rounded-lg border border-default p-3 space-y-3">
-          <p class="text-sm font-medium">Tipo de descuento</p>
-          <div class="grid grid-cols-2 gap-2">
-            <UButton type="button" class="w-full" label="Porcentaje" :variant="mode === 'percentage' ? 'solid' : 'outline'" @click="mode = 'percentage'" />
-            <UButton type="button" class="w-full" label="Monto fijo" :variant="mode === 'amount' ? 'solid' : 'outline'" @click="mode = 'amount'" />
-          </div>
+          <p id="global-discount-mode-label" class="text-sm font-medium">Tipo de descuento</p>
+          <HfSegmented
+            :items="MODE_ITEMS"
+            :model-value="mode"
+            labelledby="global-discount-mode-label"
+            @update:model-value="mode = $event as 'amount' | 'percentage'"
+          />
           <p v-if="mode === 'percentage'" class="text-xs text-muted">Aplica un porcentaje (1–99%) sobre el precio unitario de cada producto.</p>
           <p v-else class="text-xs text-muted">Descuenta un monto fijo en MXN a cada producto. Si algún producto tiene precio menor, se omitirá.</p>
         </section>
@@ -226,30 +238,12 @@ watch(
         <section v-if="hasExistingDiscounts" class="rounded-lg border border-default p-3 space-y-3">
           <p class="text-sm font-medium">Descuentos existentes</p>
           <p class="text-xs text-muted">Algunos productos ya tienen descuento. ¿Qué hacer con ellos?</p>
-          <div class="grid grid-cols-2 gap-2">
-            <UButton
-              type="button"
-              class="w-full"
-              :variant="strategy === 'replace' ? 'solid' : 'outline'"
-              @click="strategy = 'replace'"
-            >
-              <template #leading>
-                <UIcon name="i-lucide-replace" class="h-4 w-4" />
-              </template>
-              Reemplazar
-            </UButton>
-            <UButton
-              type="button"
-              class="w-full"
-              :variant="strategy === 'skip' ? 'solid' : 'outline'"
-              @click="strategy = 'skip'"
-            >
-              <template #leading>
-                <UIcon name="i-lucide-shield-check" class="h-4 w-4" />
-              </template>
-              Mantener
-            </UButton>
-          </div>
+          <HfSegmented
+            :items="STRATEGY_ITEMS"
+            :model-value="strategy"
+            label="Descuentos existentes"
+            @update:model-value="strategy = $event as GlobalDiscountStrategy"
+          />
           <p v-if="strategy === 'replace'" class="text-xs text-muted">
             Se reemplazarán todos los descuentos actuales con el nuevo descuento global.
           </p>
@@ -275,8 +269,8 @@ watch(
     </template>
 
     <template #footer>
-      <div class="flex justify-end gap-2">
-        <UButton type="button" color="neutral" variant="soft" label="Cancelar" @click="emit('update:open', false)" />
+      <div class="flex w-full justify-end gap-2">
+        <UButton type="button" color="neutral" variant="outline" label="Cancelar" @click="emit('update:open', false)" />
         <UButton
           type="submit"
           form="global-discount-form"

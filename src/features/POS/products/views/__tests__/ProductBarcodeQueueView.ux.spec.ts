@@ -212,4 +212,16 @@ describe('ProductBarcodeQueueView — UX audit 2026-12-09 (section 1)', () => {
 
     expect(wrapper.get('[role="alert"]').text()).toContain('Este código ya es de «Domo».')
   })
+
+  // Recheck N9: the shell body pads 16px (24px from sm); a sticky top of 0 left that gap above the
+  // field with rows showing through. The offset cancels the padding, and below sm the two actions are
+  // 44px icon buttons on the field's row (their names stay for screen readers).
+  it('N9 — the capture block sticks flush to the scroll edge and keeps a compact phone row', async () => {
+    queue.mockResolvedValue(page([line('p1'), line('p2')]))
+    const wrapper = await mountView()
+    const block = wrapper.get('[data-testid="barcode-capture-block"]')
+    expect(block.classes()).toEqual(expect.arrayContaining(['sticky', '-top-4', 'sm:-top-6']))
+    expect(button(wrapper, 'Saltar').find('.max-sm\\:sr-only').exists()).toBe(true)
+  })
 })
+

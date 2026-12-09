@@ -180,4 +180,34 @@ describe('SalesTabsStrip', () => {
       Element.prototype.scrollIntoView = original
     }
   })
+
+  it('recheck 2.4 — a sale without a readable createdAt counts as the newest and goes last', () => {
+    const fresh = { ...mockDrafts[0]!, id: 'sale-new', createdAt: undefined as unknown as string }
+    const wrapper = mount(SalesTabsStrip, {
+      props: { drafts: [fresh, mockDrafts[1]!, mockDrafts[0]!], activeTabId: 'sale-new' },
+      global: { stubs: { UIcon: true, UButton: true } },
+    })
+    const ids = wrapper.findAll('[data-testid^="tab-sale"]').map((t) => t.attributes('data-testid'))
+    expect(ids).toEqual(['tab-sale-1', 'tab-sale-2', 'tab-sale-new'])
+  })
+
+  it('recheck 2.4 — switching from the phone switcher back to tabs scrolls to the active tab again', async () => {
+    const calls: string[] = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element) {
+      calls.push((this as HTMLElement).dataset.testid ?? '')
+    }
+    try {
+      const wrapper = mount(SalesTabsStrip, {
+        props: { drafts: mockDrafts, activeTabId: 'sale-2', variant: 'switcher' },
+        global: { stubs: { UIcon: true, UButton: true, AppResponsiveDrawer: true } },
+      })
+      await wrapper.setProps({ variant: 'tabs' })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(calls).toContain('tab-sale-2')
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
 })
+

@@ -67,7 +67,6 @@ const auth = useAuthStore()
 const uid = useId()
 const pinId = `${uid}-pin`
 const reasonId = `${uid}-reason`
-const errorId = `${uid}-error`
 
 const approvers = ref<ApproverOption[]>([])
 const source = ref<ApproversSource>('approvers')
@@ -410,7 +409,13 @@ onBeforeUnmount(clearPin)
           </p>
         </fieldset>
 
-        <UFormField :label="selected ? `PIN de ${selected.name}` : 'PIN del gerente'" :ui="{ label: 'text-[13px] font-semibold' }">
+        <!-- Recheck 3.6: the error goes through the field (`:error` + #error), so Nuxt sets the input's
+             aria-invalid and aria-describedby to the message; a sibling message left it «false». -->
+        <UFormField
+          :label="selected ? `PIN de ${selected.name}` : 'PIN del gerente'"
+          :error="pinInError ? (errorText ?? undefined) : undefined"
+          :ui="{ label: 'text-[13px] font-semibold', error: 'mt-1.5' }"
+        >
           <UInput
             :id="pinId"
             :model-value="pin"
@@ -425,26 +430,25 @@ onBeforeUnmount(clearPin)
             :color="pinInError ? 'error' : undefined"
             :highlight="pinInError"
             :aria-invalid="pinInError ? 'true' : undefined"
-            :aria-describedby="pinInError ? errorId : undefined"
             @update:model-value="onPin"
             @keydown.enter.prevent="submit"
           />
-          <p
-            v-if="errorText && !reasonErrorFromServer"
-            :id="errorId"
-            class="mt-1.5 flex items-start gap-1.5 text-[13px] font-medium text-(--hf-danger)"
-            data-testid="approval-error"
-            role="alert"
-          >
-            <UIcon name="i-lucide-circle-alert" class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <span>{{ errorText }}</span>
-          </p>
+          <template #error="{ error }">
+            <span
+              class="flex items-start gap-1.5 text-[13px] font-medium text-(--hf-danger)"
+              data-testid="approval-error"
+              role="alert"
+            >
+              <UIcon name="i-lucide-circle-alert" class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <span>{{ error }}</span>
+            </span>
+          </template>
         </UFormField>
 
         <UFormField
           :label="reasonLabel"
-          :error="reasonErrorFromServer ? undefined : reasonError"
-          :ui="{ label: 'text-[13px] font-semibold' }"
+          :error="reasonErrorFromServer ? (errorText ?? undefined) : reasonError"
+          :ui="{ label: 'text-[13px] font-semibold', error: 'mt-1.5' }"
         >
           <UInput
             :id="reasonId"
@@ -454,19 +458,20 @@ onBeforeUnmount(clearPin)
             :placeholder="reasonPlaceholder"
             class="w-full"
             :aria-invalid="reasonErrorFromServer ? 'true' : undefined"
-            :aria-describedby="reasonErrorFromServer ? errorId : undefined"
             @keydown.enter.prevent="submit"
           />
-          <p
-            v-if="errorText && reasonErrorFromServer"
-            :id="errorId"
-            class="mt-1.5 flex items-start gap-1.5 text-[13px] font-medium text-(--hf-danger)"
-            data-testid="approval-error"
-            role="alert"
-          >
-            <UIcon name="i-lucide-circle-alert" class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <span>{{ errorText }}</span>
-          </p>
+          <template #error="{ error }">
+            <span
+              v-if="reasonErrorFromServer"
+              class="flex items-start gap-1.5 text-[13px] font-medium text-(--hf-danger)"
+              data-testid="approval-error"
+              role="alert"
+            >
+              <UIcon name="i-lucide-circle-alert" class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <span>{{ error }}</span>
+            </span>
+            <template v-else>{{ error }}</template>
+          </template>
         </UFormField>
         <UButton
           v-if="errorText && errorAction"

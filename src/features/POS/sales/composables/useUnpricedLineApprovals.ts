@@ -10,6 +10,11 @@
  * gets fresh copies (blanked by the caller once the request ends). Held approvals are dropped when the
  * sale is charged or discarded, when their line disappears or gets a price, after a PIN error, and when
  * the POS view goes away.
+ *
+ * Browser recheck N8: so a reload never drops an approval silently, a PIN-free marker (sale id → line
+ * ids, nothing else) is kept in sessionStorage while an approval is held. A new POS instance that
+ * finds markers it has no PIN for reports those lines as `approvalLost` until they are asked again,
+ * get a price, or leave the sale.
  */
 import { onScopeDispose, ref, watch, type Ref } from 'vue'
 import type { ManagerApproval } from '../interfaces/approval.types'
@@ -39,6 +44,35 @@ export interface ZeroPriceChargeOutcome {
 /** Approval codes that can come from a line approval at the charge (the others never do). */
 const LINE_APPROVAL_CODES = new Set(['APPROVAL_NOT_ALLOWED', 'APPROVAL_PIN_NOT_SET', 'APPROVAL_PIN_INVALID', 'APPROVAL_PIN_LOCKED'])
 
+/** sessionStorage key of the PIN-free markers: `{ [saleId]: itemId[] }`. */
+export const HELD_APPROVALS_STORAGE_KEY = 'hf-pos-held-line-approvals'
+
+type LineMarkers = Record<string, string[]>
+
+function readMarkers(): LineMarkers {
+  try {
+    const raw = globalThis.sessionStorage?.getItem(HELD_APPROVALS_STORAGE_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : {}
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const markers: LineMarkers = {}
+    for (const [saleId, ids] of Object.entries(parsed as Record<string, unknown>)) {
+      const valid = Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []
+      if (valid.length > 0) markers[saleId] = valid
+    }
+    return markers
+  } catch {
+    return {}
+  }
+}
+
+function writeMarkers(markers: LineMarkers) {
+  try {
+    globalThis.sessionStorage?.setItem(HELD_APPROVALS_STORAGE_KEY, JSON.stringify(markers))
+  } catch {
+    // Storage full or blocked: the approval still works, only the reload notice is lost.
+  }
+}
+
 export function useUnpricedLineApprovals(drafts: Readonly<Ref<Sale[]>>) {
   const secrets = new Map<string, Map<string, HeldApproval>>()
   /** saleId → itemId → who approved (display only). */
@@ -49,6 +83,29 @@ export function useUnpricedLineApprovals(drafts: Readonly<Ref<Sale[]>>) {
    * catalog price on a $0.00 line) clears it, so no stale «Pedir autorización» / NOT_APPLICABLE cycle.
    */
   const missingIds = ref<Record<string, Record<string, number>>>({})
+  /** Lines held by an earlier POS instance (a reload): their PIN is gone, so they ask again. */
+  const lost = ref<LineMarkers>(readMarkers())
+  writeMarkers({})
+
+  function syncMarkers() {
+    const markers: LineMarkers = {}
+    for (const [saleId, held] of secrets) if (held.size > 0) markers[saleId] = [...held.keys()]
+    writeMarkers(markers)
+  }
+
+  function clearLost(saleId: string, itemIds: readonly string[]) {
+    const current = lost.value[saleId]
+    if (!current) return
+    const kept = current.filter((id) => !itemIds.includes(id))
+    const next = { ...lost.value }
+    if (kept.length === 0) delete next[saleId]
+    else next[saleId] = kept
+    lost.value = next
+  }
+
+  function approvalLost(saleId: string, itemId: string): boolean {
+    return lost.value[saleId]?.includes(itemId) ?? false
+  }
 
   function draftOf(saleId: string): Sale | undefined {
     return drafts.value.find((draft) => draft.id === saleId)
@@ -71,6 +128,7 @@ export function useUnpricedLineApprovals(drafts: Readonly<Ref<Sale[]>>) {
     if (Object.keys(names).length === 0) delete next[saleId]
     else next[saleId] = names
     approverNames.value = next
+    syncMarkers()
   }
 
   function heldItemIds(saleId: string): string[] {
@@ -89,6 +147,8 @@ export function useUnpricedLineApprovals(drafts: Readonly<Ref<Sale[]>>) {
       ...approverNames.value,
       [saleId]: { ...(approverNames.value[saleId] ?? {}), [itemId]: approverName },
     }
+    clearLost(saleId, [itemId])
+    syncMarkers()
   }
 
   function withdraw(saleId: string, itemId: string) {
@@ -183,6 +243,17 @@ export function useUnpricedLineApprovals(drafts: Readonly<Ref<Sale[]>>) {
   // A held approval or a reported line only lives while its line still needs it.
   watch(drafts, (current) => {
     const byId = new Map(current.map((draft) => [draft.id, draft]))
+    // A lost marker goes once its line no longer needs an approval (the list must be loaded to know).
+    if (current.length > 0) {
+      for (const [saleId, itemIds] of Object.entries(lost.value)) {
+        const draft = byId.get(saleId)
+        const resolved = itemIds.filter((itemId) => {
+          const item = draft?.items.find((candidate) => candidate.id === itemId)
+          return !item || zeroPriceLineState(item).kind !== 'unpriced'
+        })
+        if (resolved.length > 0) clearLost(saleId, resolved)
+      }
+    }
     for (const saleId of new Set([...secrets.keys(), ...Object.keys(missingIds.value)])) {
       const draft = byId.get(saleId)
       if (!draft) {
@@ -220,5 +291,15 @@ export function useUnpricedLineApprovals(drafts: Readonly<Ref<Sale[]>>) {
     secrets.clear()
   })
 
-  return { hold, withdraw, withdrawAll, forgetSale, lineState, hasUnapproved, withLineApprovals, handleChargeError }
+  return {
+    hold,
+    withdraw,
+    withdrawAll,
+    forgetSale,
+    lineState,
+    hasUnapproved,
+    withLineApprovals,
+    handleChargeError,
+    approvalLost,
+  }
 }

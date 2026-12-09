@@ -340,3 +340,29 @@ describe('ProductVariantsTable — variant without its own price', () => {
     wrapper.unmount()
   })
 })
+
+// Recheck N10: a table 4px wider than its card showed the fade and «Desplaza la tabla…» for nothing.
+describe('ProductVariantsTable — side-scroll hint threshold (recheck N10)', () => {
+  async function withWidths(scrollWidth: number, clientWidth: number) {
+    const wrapper = mountTable()
+    const scroller = wrapper.get('[data-testid="product-variants-table"]').element as HTMLElement
+    Object.defineProperty(scroller, 'scrollWidth', { configurable: true, value: scrollWidth })
+    Object.defineProperty(scroller, 'clientWidth', { configurable: true, value: clientWidth })
+    scroller.dispatchEvent(new Event('scroll'))
+    await tick()
+    return wrapper
+  }
+
+  it('ignores an overflow of a few pixels', async () => {
+    const wrapper = await withWidths(712, 708)
+    expect(wrapper.find('[data-testid="variants-scroll-hint"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows the hint when columns are really cut', async () => {
+    const wrapper = await withWidths(799, 708)
+    expect(wrapper.find('[data-testid="variants-scroll-hint"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
+

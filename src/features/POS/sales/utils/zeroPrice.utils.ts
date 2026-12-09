@@ -72,6 +72,8 @@ export function zeroPriceBlockMessage(
 
 /** S8: the confirmed sale detail note of a line approved at $0.00. */
 export interface ZeroPriceApprovalNote {
+  /** Recheck N14: the kind picks the icon (gift or shield). */
+  kind: 'gift' | 'unpriced_approved'
   /** «Regalo · Autorizó: <nombre>» or «Sin precio · Autorizó: <nombre>». */
   title: string
   /** «Motivo: <motivo>», or null when the manager wrote none. */
@@ -90,6 +92,7 @@ export function zeroPriceApprovalNote(flag: unknown): ZeroPriceApprovalNote | nu
   const label = typeof kind === 'string' ? APPROVAL_KIND_LABEL[kind] : undefined
   if (!label || typeof approverName !== 'string' || approverName.trim() === '') return null
   return {
+    kind: kind as 'gift' | 'unpriced_approved',
     title: `${label} · Autorizó: ${approverName}`,
     reason: typeof reason === 'string' && reason.trim() !== '' ? `Motivo: ${reason}` : null,
   }
@@ -98,6 +101,7 @@ export function zeroPriceApprovalNote(flag: unknown): ZeroPriceApprovalNote | nu
 /** UX audit 4.3: one history entry per line a manager authorized at $0.00. */
 export interface SaleApprovalEvent {
   id: string
+  kind: 'gift' | 'unpriced_approved'
   /** The sale's confirmation time: line approvals are sent with the charge. */
   at: string
   /** «Autorizó regalo · Arnés · Chico» or «Autorizó vender sin precio · Collar». */
@@ -124,6 +128,7 @@ export function saleApprovalEvents(
     return [
       {
         id: `approval-${index}`,
+        kind: note.kind,
         at,
         label: `${APPROVAL_EVENT_VERB[flag.kind]} · ${saleLineLabel({ productName: item.productName, variantName: item.variantName ?? null })}`,
         actor: flag.approverName,

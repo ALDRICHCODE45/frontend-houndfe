@@ -384,6 +384,12 @@
   color: var(--hf-muted);
 }
 
+.sales-pos-cart-composition .sales-pos-line-note[data-tone='warning'] {
+  /* Recheck 3.2: the base rule above out-ranks a `text-(--hf-warning)` utility; the tone must win. */
+  color: var(--hf-warning);
+  font-weight: 500;
+}
+
 .sales-pos-cart-composition .sales-pos-line-note-icon {
   flex-shrink: 0;
   width: 0.875rem;
@@ -449,7 +455,8 @@
 }
 
 .sales-pos-cart-composition .sales-pos-line-stepper {
-  width: 8.5rem;
+  /* Recheck N17: two 44px buttons inside the field, the number between them. */
+  width: 9.5rem;
 }
 
 .sales-pos-cart-composition .sales-pos-line-stepper input {
@@ -543,6 +550,18 @@
   font-weight: 600;
   text-align: left;
   cursor: pointer;
+}
+
+.sales-pos-cart-composition .sales-pos-totals-discount[data-gift='true'] {
+  /* Recheck N14: a gift is never shown in the success tone. */
+  color: var(--hf-ink);
+}
+
+/* Recheck N11: touch targets of the totals are 44px. */
+@media (pointer: coarse) {
+  .sales-pos-cart-composition .sales-pos-discount-toggle {
+    min-height: var(--hf-control-height);
+  }
 }
 
 .sales-pos-cart-composition .sales-pos-discount-toggle:hover {

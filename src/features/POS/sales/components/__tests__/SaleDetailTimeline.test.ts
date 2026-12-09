@@ -381,8 +381,8 @@ describe('saleApprovalEvents (UX audit 4.3)', () => {
       '2026-05-06T14:41:00.000Z',
     )
     expect(events).toEqual([
-      { id: 'approval-0', at: '2026-05-06T14:41:00.000Z', label: 'Autorizó regalo · Arnés · Chico', actor: 'Manager Centro', reason: 'Motivo: Cliente frecuente' },
-      { id: 'approval-1', at: '2026-05-06T14:41:00.000Z', label: 'Autorizó vender sin precio · Collar', actor: 'Gerente Uno', reason: null },
+      { id: 'approval-0', kind: 'gift', at: '2026-05-06T14:41:00.000Z', label: 'Autorizó regalo · Arnés · Chico', actor: 'Manager Centro', reason: 'Motivo: Cliente frecuente' },
+      { id: 'approval-1', kind: 'unpriced_approved', at: '2026-05-06T14:41:00.000Z', label: 'Autorizó vender sin precio · Collar', actor: 'Gerente Uno', reason: null },
     ])
   })
 })

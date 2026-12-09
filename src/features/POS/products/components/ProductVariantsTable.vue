@@ -23,7 +23,7 @@ import '../styles/products-plain-table.css'
  *   photo({ row }) — saved rows only: the variant's photo thumbnail (VariantImagesPopover), first column
  */
 import { computed, onMounted, ref, useSlots, watch } from 'vue'
-import { useEventListener, useResizeObserver } from '@vueuse/core'
+import { useResizeObserver } from '@vueuse/core'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActionsMenu.vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
@@ -80,6 +80,7 @@ const slots = useSlots()
  * UX audit 5.2 (system «Table side scroll»): with several axis columns the table can be wider than
  * its card. It scrolls inside the card, the clipped side fades and one line says so in words.
  */
+const SCROLL_HINT_THRESHOLD = 8
 const scroller = ref<HTMLElement | null>(null)
 const scrolledLeft = ref(false)
 const scrolledRight = ref(false)
@@ -87,11 +88,16 @@ function measureScroll() {
   const el = scroller.value
   if (!el) return
   const max = el.scrollWidth - el.clientWidth
+  // Recheck N10: a few pixels of rounding (712 vs 708) is not a cut column; no fade, no hint.
+  if (max <= SCROLL_HINT_THRESHOLD) {
+    scrolledLeft.value = false
+    scrolledRight.value = false
+    return
+  }
   scrolledLeft.value = el.scrollLeft > 0
-  scrolledRight.value = max > 1 && el.scrollLeft < max - 1
+  scrolledRight.value = el.scrollLeft < max - 1
 }
 useResizeObserver(scroller, measureScroll)
-useEventListener(scroller, 'scroll', measureScroll, { passive: true })
 onMounted(measureScroll)
 watch(() => [props.rows.length, props.axes?.length], () => queueMicrotask(measureScroll))
 const showScrollHint = computed(() => scrolledLeft.value || scrolledRight.value)
@@ -110,7 +116,7 @@ function axisValue(row: ProductVariantRow, index: number): string {
  * the first axis still missing a value («Escribe el Color de cada variante.»).
  */
 const pendingAxisHint = computed(() => {
-  if (!props.pending || props.showAxisErrors) return null
+  if (!props.pending) return null
   const index = axisNames.value.findIndex((_axis, i) => props.rows.some((row) => !axisValue(row, i).trim()))
   return index >= 0 ? `Escribe el ${axisNames.value[index]} de cada variante.` : null
 })
@@ -159,16 +165,25 @@ function actionsFor(): RowAction[] {
   </p>
   <div
     ref="scroller"
+    @scroll.passive="measureScroll"
     class="min-w-0 max-w-full overflow-x-auto rounded-md border border-default"
     :class="{ 'hf-table-fade-left': scrolledLeft, 'hf-table-fade-right': scrolledRight }"
     data-testid="product-variants-table"
   >
     <p
       v-if="pendingAxisHint"
-      class="flex items-start gap-1.5 px-4 pt-3 text-xs text-muted"
+      class="flex items-start gap-1.5 px-4 pt-3 text-xs"
+      :class="showAxisErrors ? 'font-medium text-(--hf-danger)' : 'text-muted'"
+      :data-tone="showAxisErrors ? 'danger' : 'muted'"
+      :role="showAxisErrors ? 'alert' : undefined"
       data-testid="variant-axis-pending-hint"
     >
-      <UIcon name="i-lucide-info" class="mt-px size-3.5 shrink-0" aria-hidden="true" />{{ pendingAxisHint }}
+      <!-- Recheck N13: after a create attempt the same hint stays, in the danger tone. -->
+      <UIcon
+        :name="showAxisErrors ? 'i-lucide-circle-alert' : 'i-lucide-info'"
+        class="mt-px size-3.5 shrink-0"
+        aria-hidden="true"
+      />{{ pendingAxisHint }}
     </p>
     <p
       v-if="showPhoneStockHint"

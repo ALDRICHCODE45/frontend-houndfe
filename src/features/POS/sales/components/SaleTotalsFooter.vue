@@ -104,6 +104,8 @@ const totalFormatted = computed(() => formatCentsMXN(totalCents.value))
 const breakdown = computed(() => buildDiscountBreakdown(props.sale))
 const hasDiscounts = computed(() => discountCents.value > 0)
 const discountsOpen = ref(false)
+/** Recheck N14: a gift line makes the discounts row neutral (a gift is never a success). */
+const hasGift = computed(() => items.value.some((item) => item.zeroPriceApproval?.kind === 'gift'))
 const breakdownId = `sale-discounts-${useId()}`
 
 const ROW_ICON: Record<DiscountRowKind, string> = {
@@ -156,6 +158,7 @@ function handleRemoveOrderPromo(promotionId: string | null) {
         type="button"
         data-testid="totals-discount-toggle"
         class="sales-pos-totals-row sales-pos-totals-discount sales-pos-discount-toggle"
+        :data-gift="hasGift ? 'true' : undefined"
         :aria-expanded="discountsOpen ? 'true' : 'false'"
         :aria-controls="breakdownId"
         @click="discountsOpen = !discountsOpen"
@@ -270,7 +273,7 @@ function handleRemoveOrderPromo(promotionId: string | null) {
       <button
         type="button"
         data-testid="zero-price-resolve"
-        class="min-h-9 shrink-0 rounded-(--hf-radius-control) px-2 font-semibold text-(--hf-action) underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--hf-focus)"
+        class="min-h-9 pointer-coarse:min-h-11 shrink-0 rounded-(--hf-radius-control) px-2 font-semibold text-(--hf-action) underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--hf-focus)"
         @click="focusFirstUnpricedLine"
       >Resolver</button>
     </div>

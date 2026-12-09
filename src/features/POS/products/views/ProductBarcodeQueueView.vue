@@ -196,9 +196,12 @@ function clearFilters() {
     >
       <!-- Scanner field (system «Campo de captura por escáner»): sticky, feedback in a fixed place under it. -->
       <div
-        class="sticky top-0 z-10 flex flex-col gap-1 rounded-t-(--hf-radius-card) border-b border-(--hf-border) bg-(--hf-surface) px-3 pt-3 pb-1 sm:px-4 sm:pt-4"
+        data-testid="barcode-capture-block"
+        class="sticky -top-4 z-10 flex flex-col gap-1 sm:-top-6 rounded-t-(--hf-radius-card) border-b border-(--hf-border) bg-(--hf-surface) px-3 pt-3 pb-1 sm:px-4 sm:pt-4"
       >
-        <div class="flex flex-col gap-3 md:flex-row md:items-end">
+        <!-- Recheck N9: below sm the actions are 44px icon buttons on the field's row (labels stay for
+             screen readers), so the sticky block stays short. -->
+        <div class="flex flex-row items-end gap-2 md:gap-3">
           <div class="flex min-w-0 flex-1 flex-col gap-1">
             <label for="barcode-capture" class="text-sm font-medium text-highlighted">Código escaneado</label>
             <UInput
@@ -218,28 +221,28 @@ function clearFilters() {
               @keydown.enter="handleScanEnter"
             />
           </div>
-          <div class="grid grid-cols-2 gap-2 md:flex">
+          <div class="flex gap-2">
             <UButton
               type="button"
               color="neutral"
               variant="outline"
               icon="i-lucide-skip-forward"
               size="lg"
-              class="min-h-(--hf-control-height) justify-center"
+              class="min-h-(--hf-control-height) min-w-(--hf-control-height) justify-center"
               :disabled="rows.length < 2"
               @click="handleSkip"
-            >Saltar</UButton>
+            ><span class="max-sm:sr-only">Saltar</span></UButton>
             <UButton
               type="button"
               color="neutral"
               variant="outline"
               icon="i-lucide-undo-2"
               size="lg"
-              class="min-h-(--hf-control-height) justify-center"
+              class="min-h-(--hf-control-height) min-w-(--hf-control-height) justify-center"
               :disabled="!canUndo"
               :loading="undoing"
               @click="handleUndo"
-            >Deshacer</UButton>
+            ><span class="max-sm:sr-only">Deshacer</span></UButton>
           </div>
         </div>
 

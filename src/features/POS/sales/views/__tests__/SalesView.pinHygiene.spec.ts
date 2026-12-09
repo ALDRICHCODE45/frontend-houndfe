@@ -123,7 +123,7 @@ const stubs: Record<string, Exclude<Stubs, string[]>[string]> = {
   UModal: { props: ['title', 'description'], template: '<div data-testid="modal"><p>{{ description }}</p><slot name="body" /><slot name="footer" /></div>' },
   UButton: buttonStub,
   UInput: inputStub,
-  UFormField: { props: ['label', 'error'], template: '<div><span>{{ label }}</span><slot /></div>' },
+  UFormField: { props: ['label', 'error'], template: '<div><span>{{ label }}</span><slot /><div v-if="typeof error === \'string\' && error" :id="`${label}-error`"><slot name="error" :error="error">{{ error }}</slot></div></div>' },
   UAlert: { props: ['description'], template: '<p role="alert">{{ description }}</p>' },
   UIcon: true,
   USkeleton: true,
