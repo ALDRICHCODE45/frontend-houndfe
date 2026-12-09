@@ -100,9 +100,14 @@ const menuItems = computed(() => [
 
 // UInputMenu model binding. When globalPriceListId is null the draft is
 // using PUBLICO (the system default), so we bind to the PUBLICO sentinel.
-const modelValue = computed<string | null>(() =>
-  props.activeDraft?.globalPriceListId ?? PUBLICO_SENTINEL,
-)
+// T5 live check: after a reload the draft arrives before the lists, and UInputMenu then prints the raw id
+// and keeps it. Bind only an id the menu knows (nothing while the lists load) and remount the field when
+// they arrive, so it always reads the list name.
+const modelValue = computed<string | null>(() => {
+  const value = props.activeDraft?.globalPriceListId ?? PUBLICO_SENTINEL
+  return menuItems.value.some((item) => item.value === value) ? value : null
+})
+const menuKey = computed(() => (priceListsQuery.data.value ? 'lists-ready' : 'lists-loading'))
 
 const activeListLabel = computed(
   () => menuItems.value.find((item) => item.value === modelValue.value)?.label ?? PUBLICO_LABEL,
@@ -185,6 +190,7 @@ defineExpose({ handleUpdate })
       stale/missing data. PUBLICO remains always reachable via the sentinel.
     -->
     <UInputMenu
+      :key="menuKey"
       :model-value="modelValue"
       :items="menuItems"
       :placeholder="'Cambiar lista'"
