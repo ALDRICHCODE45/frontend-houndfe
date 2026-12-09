@@ -7,7 +7,7 @@ import { goodsReceiptsApi, receivingSettingsApi } from '../../api/goods-receipts
 import { purchaseOrdersApi } from '@/features/procurement/purchase-orders/api/purchase-orders.api'
 import type { CreateReceiptInput } from '../../interfaces/goods-receipt.types'
 
-vi.mock('../../api/goods-receipts.api', () => ({ goodsReceiptsApi: { create: vi.fn() }, receivingSettingsApi: { get: vi.fn() } }))
+vi.mock('../../api/goods-receipts.api', () => ({ goodsReceiptsApi: { create: vi.fn(), get: vi.fn() }, receivingSettingsApi: { get: vi.fn() } }))
 vi.mock('@/features/procurement/purchase-orders/api/purchase-orders.api', () => ({ purchaseOrdersApi: { get: vi.fn() } }))
 const grants = new Set<string>()
 const auth = vi.hoisted(() => ({ store: null as unknown as { currentTenantId: string } }))
@@ -148,6 +148,45 @@ describe('verify L3 and owner decision', () => {
     expect(wrapper.find('[data-testid="receipt-created"]').exists()).toBe(true)
     auth.store.currentTenantId = 'other'; await flushPromises()
     expect(wrapper.find('[data-testid="receipt-created"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="receipt-form"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
+
+// Report 7.6: the success panel lives in the URL, so a reload shows it again instead of a fresh form.
+describe('reload after registering', () => {
+  const created = { id: 'r-9', folio: 'C3036', status: 'ACTIVE', totals: { subtotalCents: 100, taxCents: 16, totalCents: 116 }, payment: { status: 'PAID', dueDate: null, amountCents: 116 }, lines: [] }
+  it('replaces the URL with ?recepcion=<id> once the receipt is registered', async () => {
+    vi.mocked(goodsReceiptsApi.create).mockResolvedValue(created as never)
+    const { wrapper, router } = await mountView('/procurement/receipts/nueva?orden=order-1')
+    const push = vi.spyOn(router, 'push')
+    await wrapper.get('[data-testid="receipt-form"]').trigger('submit'); await flushPromises()
+    expect(router.currentRoute.value.query).toMatchObject({ orden: 'order-1', recepcion: 'r-9' })
+    expect(push).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+  it('opens the success panel of ?recepcion without the form and without registering again', async () => {
+    vi.mocked(goodsReceiptsApi.get).mockResolvedValue(created as never)
+    const { wrapper } = await mountView('/procurement/receipts/nueva?orden=order-1&recepcion=r-9')
+    expect(goodsReceiptsApi.get).toHaveBeenCalledWith('r-9', expect.any(AbortSignal))
+    expect(wrapper.get('[data-testid="receipt-created"]').text()).toContain('Recepción C3036 registrada')
+    expect(wrapper.find('[data-testid="receipt-form"]').exists()).toBe(false)
+    expect(goodsReceiptsApi.create).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+  it('never shows the form for ?recepcion, even without permission to read receipts', async () => {
+    grants.delete('read:ProcurementGoodsReceipt')
+    const { wrapper } = await mountView('/procurement/receipts/nueva?recepcion=r-9')
+    expect(wrapper.find('[data-testid="receipt-form"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="receipt-already-registered"]').text()).toContain('ya se registró')
+    expect(goodsReceiptsApi.get).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+  it('«Registrar otra compra» drops ?recepcion and opens a clean form', async () => {
+    vi.mocked(goodsReceiptsApi.get).mockResolvedValue({ ...created, orderId: null } as never)
+    const { wrapper, router } = await mountView('/procurement/receipts/nueva?recepcion=r-9')
+    await wrapper.get('[data-testid="another-receipt"]').trigger('click'); await flushPromises()
+    expect(router.currentRoute.value.query.recepcion).toBeUndefined()
     expect(wrapper.find('[data-testid="receipt-form"]').exists()).toBe(true)
     wrapper.unmount()
   })

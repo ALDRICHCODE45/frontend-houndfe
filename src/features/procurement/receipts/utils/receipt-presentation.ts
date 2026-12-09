@@ -1,8 +1,10 @@
 import type { HfComboboxItem } from '@/core/shared/components/form/HfCombobox.vue'
 import type { CostPolicy, GoodsReceiptSummary, OverReceiptPolicy, PaymentStatus, ReceiptStatus } from '../interfaces/goods-receipt.types'
 
-export const paymentLabels: Record<PaymentStatus, string> = { PAID: 'Pagada', OWED: 'Por pagar' }
-export const paymentTones = { PAID: 'success', OWED: 'warning' } as const satisfies Record<PaymentStatus, string>
+// Raw payment words. Screens that show a stored receipt go through receiptPaymentState (receipt-payment-state.ts),
+// which also weighs the receipt status (a reversed receipt is never a pending debt).
+export const paymentLabels: Record<PaymentStatus, string> = { PAID: 'Pagada', OWED: 'Por pagar', VOID: 'Sin adeudo' }
+export const paymentTones = { PAID: 'success', OWED: 'warning', VOID: 'neutral' } as const satisfies Record<PaymentStatus, string>
 export const receiptStatusLabels: Record<ReceiptStatus, string> = { ACTIVE: 'Activa', REVERSED: 'Revertida' }
 export const receiptStatusTones = { ACTIVE: 'success', REVERSED: 'neutral' } as const satisfies Record<ReceiptStatus, string>
 
@@ -41,7 +43,7 @@ export function formatDay(value: string | null | undefined): string {
   return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
     .format(new Date(Date.UTC(year!, month! - 1, day!))).replace('.', '')
 }
-/** «Por pagar · vence 24 dic 2026». */
+/** «Por pagar · vence 24 dic 2026», for a receipt known to be active (the success panel). */
 export function paymentText(payment: GoodsReceiptSummary['payment']): string {
   return payment.status === 'OWED' && payment.dueDate ? `${paymentLabels.OWED} · vence ${formatDay(payment.dueDate)}` : paymentLabels[payment.status]
 }

@@ -1,4 +1,5 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import RowActionsMenu from '@/core/shared/components/RowActionsMenu.vue'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -44,6 +45,11 @@ async function mountView(path = '/procurement/receipts') {
   await flushPromises()
   return { wrapper, router, invalidate }
 }
+// Report 7.4: «Cambiar pago…» and «Revertir recepción…» live in the detail's ⋮.
+const menuLabels = (wrapper: VueWrapper) => wrapper.findAllComponents(RowActionsMenu).flatMap(menu => menu.props('actions').map(item => item.label))
+async function chooseMenu(wrapper: VueWrapper, choice: 'payment' | 'reverse') {
+  wrapper.getComponent(RowActionsMenu).vm.$emit('select', choice); await flushPromises()
+}
 const httpError = (status: number, error: string, extra = {}) => Object.assign(new Error(error), { response: { status, data: { error, ...extra } } })
 beforeEach(() => {
   vi.resetAllMocks()
@@ -70,15 +76,16 @@ describe('receipts list and detail', () => {
   })
   it('offers no direct purchase, settings, reversal or payment change without their grants', async () => {
     const { wrapper } = await mountView('/procurement/receipts?recepcion=r-1')
-    for (const id of ['create-direct-purchase', 'open-receiving-settings', 'reverse-receipt', 'change-payment']) expect(wrapper.find(`[data-testid="${id}"]`).exists()).toBe(false)
+    for (const id of ['create-direct-purchase', 'open-receiving-settings', 'register-payment']) expect(wrapper.find(`[data-testid="${id}"]`).exists()).toBe(false)
+    expect(menuLabels(wrapper)).toEqual([])
     wrapper.unmount()
   })
   it('never offers reversal or payment change on a reversed receipt', async () => {
     grants.add('create:ProcurementGoodsReceiptReversal'); grants.add('update:ProcurementGoodsReceipt')
     vi.mocked(goodsReceiptsApi.get).mockResolvedValue({ ...receipt, status: 'REVERSED', reverseReason: 'Factura equivocada' })
     const { wrapper } = await mountView('/procurement/receipts?recepcion=r-1')
-    expect(wrapper.find('[data-testid="reverse-receipt"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="change-payment"]').exists()).toBe(false)
+    expect(menuLabels(wrapper)).toEqual([])
+    expect(wrapper.find('[data-testid="register-payment"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="receipt-reversed-note"]').text()).toContain('el costo de los productos quedó como lo dejó esta recepción')
     expect(wrapper.get('[data-testid="receipt-reversed-note"]').text()).toContain(': Factura equivocada.')
     wrapper.unmount()
@@ -90,13 +97,14 @@ describe('reversal', () => {
   it('warns that cost is not reverted, needs a reason and sends expectedVersion', async () => {
     vi.mocked(goodsReceiptsApi.reverse).mockResolvedValue({ ...receipt, status: 'REVERSED', costReverted: false, version: 4 })
     const { wrapper, invalidate } = await mountView('/procurement/receipts?recepcion=r-1')
-    await wrapper.get('[data-testid="reverse-receipt"]').trigger('click')
+    await chooseMenu(wrapper, 'reverse')
     expect(wrapper.get('.modal-description').text()).toContain('El costo de los productos no se revierte')
     expect(wrapper.get('[data-testid="confirm-reverse"]').attributes('disabled')).toBeDefined()
     await wrapper.get('[data-testid="reverse-reason"]').setValue('Factura equivocada')
     await wrapper.get('[data-testid="confirm-reverse"]').trigger('click'); await flushPromises()
     expect(goodsReceiptsApi.reverse).toHaveBeenCalledWith('r-1', { expectedVersion: 3, reason: 'Factura equivocada' }, expect.any(String), expect.any(AbortSignal))
-    expect(wrapper.get('[data-testid="receipt-notice"]').text()).toContain('El costo de los productos no se revirtió')
+    // One message once (report 7.14): a short notice; the reversed record explains stock and cost.
+    expect(wrapper.get('[data-testid="receipt-notice"]').text()).toBe('Recepción revertida.')
     expect(invalidate.mock.calls.map(([filters]) => (filters as { queryKey: string[] }).queryKey[0])).toEqual(expect.arrayContaining(['inventory-stock', 'inventory-movements', 'procurement-purchase-order']))
     wrapper.unmount()
   })
@@ -104,7 +112,7 @@ describe('reversal', () => {
     vi.mocked(goodsReceiptsApi.get).mockResolvedValue({ ...receipt, lines: [{ ...receipt.lines[0]!, lots: [{ lotId: 'lot-1', lotNumber: 'L-1', expirationDate: '2027-06-30', manufactureDate: null, quantity: 4 }] }] })
     vi.mocked(goodsReceiptsApi.reverse).mockRejectedValue(httpError(409, 'RECEIPT_STOCK_CONSUMED', { details: { shortages: [{ productId: 'p', variantId: null, lotId: 'lot-1', required: 4, available: 2 }] } }))
     const { wrapper } = await mountView('/procurement/receipts?recepcion=r-1')
-    await wrapper.get('[data-testid="reverse-receipt"]').trigger('click')
+    await chooseMenu(wrapper, 'reverse')
     await wrapper.get('[data-testid="reverse-reason"]').setValue('Error')
     await wrapper.get('[data-testid="confirm-reverse"]').trigger('click'); await flushPromises()
     const error = wrapper.get('[data-testid="receipt-command-error"]').text()
@@ -120,7 +128,7 @@ describe('payment', () => {
     grants.add('update:ProcurementGoodsReceipt')
     vi.mocked(goodsReceiptsApi.updatePayment).mockResolvedValue({ ...receipt, payment: { status: 'PAID', dueDate: null, amountCents: 11600 }, version: 4 })
     const { wrapper } = await mountView('/procurement/receipts?recepcion=r-1')
-    await wrapper.get('[data-testid="change-payment"]').trigger('click')
+    await chooseMenu(wrapper, 'payment')
     expect(wrapper.find('[data-testid="change-due-date"]').exists()).toBe(true)
     await wrapper.get('.combo[data-label="Pago"] .combo-item[data-value="PAID"]').trigger('click')
     expect(wrapper.find('[data-testid="change-due-date"]').exists()).toBe(false)
@@ -135,7 +143,7 @@ describe('payment', () => {
     grants.add('update:ProcurementGoodsReceipt')
     vi.mocked(goodsReceiptsApi.updatePayment).mockResolvedValue({ ...receipt, payment: { status: 'OWED', dueDate: null, amountCents: 11600 }, version: 4 })
     const { wrapper } = await mountView('/procurement/receipts?recepcion=r-1')
-    await wrapper.get('[data-testid="change-payment"]').trigger('click')
+    await chooseMenu(wrapper, 'payment')
     await wrapper.get('[data-testid="change-due-date"]').setValue('')
     await wrapper.get('[data-testid="confirm-payment"]').trigger('click'); await flushPromises()
     expect(goodsReceiptsApi.updatePayment).toHaveBeenCalledWith('r-1', { expectedVersion: 3, status: 'OWED', dueDate: null }, expect.any(String), expect.any(AbortSignal))
@@ -189,7 +197,7 @@ describe('settings version conflict and branch switch', () => {
   it('closes an open dialog when the branch changes', async () => {
     grants.add('create:ProcurementGoodsReceiptReversal')
     const { wrapper } = await mountView('/procurement/receipts?recepcion=r-1')
-    await wrapper.get('[data-testid="reverse-receipt"]').trigger('click')
+    await chooseMenu(wrapper, 'reverse')
     expect(wrapper.find('[data-testid="reverse-reason"]').exists()).toBe(true)
     auth.store.currentTenantId = 'other'; await flushPromises()
     expect(wrapper.find('[data-testid="reverse-reason"]').exists()).toBe(false)
@@ -229,6 +237,30 @@ describe('settings validate while typing (T5 polish)', () => {
     expect(wrapper.text()).not.toContain('El prefijo no puede terminar en número')
     expect(wrapper.get('[data-testid="settings-save"]').attributes('disabled')).toBeUndefined()
     expect(receivingSettingsApi.update).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+})
+
+// Report 7.4 / 7.10: «Registrar pago…» is the primary of an owed receipt; the dialog waits for a real change.
+describe('payment dialog', () => {
+  beforeEach(() => grants.add('update:ProcurementGoodsReceipt'))
+  it('keeps «Guardar pago» disabled until something changes, behind a right-aligned «Cancelar»', async () => {
+    const { wrapper } = await mountView('/procurement/receipts?recepcion=r-1')
+    await chooseMenu(wrapper, 'payment')
+    expect(wrapper.get('aside h2').text()).toBe('Cambiar pago')
+    expect(wrapper.get('[data-testid="cancel-receipt-command"]').text()).toBe('Cancelar')
+    expect(wrapper.get('[data-testid="confirm-payment"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('.combo[data-label="Pago"] .combo-item[data-value="PAID"]').trigger('click')
+    expect(wrapper.get('[data-testid="confirm-payment"]').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+  it('opens «Registrar pago» already on Pagada and sends the same body', async () => {
+    vi.mocked(goodsReceiptsApi.updatePayment).mockResolvedValue({ ...receipt, payment: { status: 'PAID', dueDate: null, amountCents: 11600 }, version: 4 })
+    const { wrapper } = await mountView('/procurement/receipts?recepcion=r-1')
+    await wrapper.get('[data-testid="register-payment"]').trigger('click')
+    expect(wrapper.get('aside h2').text()).toBe('Registrar pago')
+    await wrapper.get('[data-testid="confirm-payment"]').trigger('click'); await flushPromises()
+    expect(goodsReceiptsApi.updatePayment).toHaveBeenCalledWith('r-1', { expectedVersion: 3, status: 'PAID' }, expect.any(String), expect.any(AbortSignal))
     wrapper.unmount()
   })
 })

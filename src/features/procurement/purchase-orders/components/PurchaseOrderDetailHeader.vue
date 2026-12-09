@@ -41,8 +41,8 @@ const meta = computed(() => {
       </div>
       <div class="order-header-actions">
         <button v-if="showConfirm && !mobile" ref="primary" type="button" data-testid="confirm-order" class="hf-primary-control" :aria-disabled="confirmEnabled ? undefined : 'true'" :aria-describedby="confirmEnabled ? undefined : CHECKLIST_ID" @click="confirmEnabled && emit('confirm')"><UIcon name="i-lucide-check" aria-hidden="true" />Confirmar orden</button>
-        <!-- Handoff 69 §8: the primary of a CONFIRMED or PARTIALLY_RECEIVED order. -->
-        <button v-if="showReceive" ref="primary" type="button" data-testid="receive-order" class="hf-primary-control" :disabled="receiveEnabled === false" @click="emit('receive')"><UIcon name="i-lucide-package-check" aria-hidden="true" />Recibir mercancía</button>
+        <!-- Handoff 69 §8: the primary of a CONFIRMED or PARTIALLY_RECEIVED order. On the phone it rides the sticky bar (report 7.3). -->
+        <button v-if="showReceive && !mobile" ref="primary" type="button" data-testid="receive-order" class="hf-primary-control" :disabled="receiveEnabled === false" @click="emit('receive')"><UIcon name="i-lucide-package-check" aria-hidden="true" />Recibir mercancía</button>
         <RowActionsMenu :actions="actions" row-label="la orden" aria-label="Más acciones de la orden" portal-class="purchase-orders-portal" @select="emit('action', $event)" />
         <UButton v-if="!mobile" type="button" color="neutral" variant="ghost" icon="i-lucide-x" class="order-header-close" aria-label="Cerrar" :disabled="closeDisabled" @click="emit('close')" />
       </div>

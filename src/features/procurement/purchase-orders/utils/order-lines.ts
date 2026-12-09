@@ -1,7 +1,9 @@
 import { formatDecimalMoneyExact } from '@/core/shared/utils/currency.utils'
 import type { OrderTotal, PurchaseOrder, TaxBasis } from '../interfaces/purchase-order.types'
-import { sumByBasis } from './order-money'
-import { unitLabel } from './order-quantities'
+import { multiplyDecimals, addDecimals, sumByBasis } from './order-money'
+import { quantityWithUnit, unitLabel } from './order-quantities'
+
+export { quantityWithUnit }
 
 export const taxBasisLabels: Record<TaxBasis, string> = { EXCLUDES_TAX: 'sin imp.', INCLUDES_TAX: 'con imp.' }
 
@@ -29,6 +31,8 @@ export function describeLines(order: PurchaseOrder) {
       variant: display?.variantName || null,
       quantity: line.orderedQuantity ?? '—',
       unit: unitLabel(display?.unit ?? cost?.unit) ?? '',
+      // «48 unidades»: the quantity with its unit word, singular or plural (design system 17).
+      quantityText: quantityWithUnit(line.orderedQuantity, display?.unit ?? cost?.unit),
       cost,
       subtotal: order.lineSubtotals.find(item => item.lineId === line.lineId)?.subtotal ?? null,
       progress: receivingProgress(line),
@@ -38,6 +42,30 @@ export function describeLines(order: PurchaseOrder) {
 /** The order total: one exact sum of the line subtotals per tax basis, and how many lines have none. */
 export function orderTotalsOf(order: PurchaseOrder): { totals: OrderTotal[]; missing: number } {
   return sumByBasis(describeLines(order).map(line => line.subtotal ? { amount: line.subtotal.amount, taxBasis: line.subtotal.taxBasis } : null))
+}
+const hasPending = (value: string | null | undefined) => Boolean(value) && !isZero(value)
+export interface ShortfallLine { lineId: string; name: string; quantity: string; amount: OrderTotal | null }
+/**
+ * Report 7.5: what «Cerrar con faltante» cancels: every line still pending (or only `lineIds`, when the person
+ * chose some), with its pending quantity and its approximate amount (pending × informed unit cost, exact decimals).
+ * The totals follow the order total: one per tax basis, never mixed; `missing` counts lines without a cost.
+ */
+export function closeShortfallOf(order: PurchaseOrder, lineIds: readonly string[] | null): { lines: ShortfallLine[]; units: string; totals: OrderTotal[]; missing: number } {
+  const chosen = lineIds ? new Set(lineIds) : null
+  const pending = order.lines.filter(line => hasPending(line.pendingQuantity) && (!chosen || chosen.has(line.lineId)))
+  const lines = pending.map((line): ShortfallLine => {
+    const display = order.lineDisplaySnapshots.find(item => item.lineId === line.lineId)
+    const cost = line.informedUnitCost
+    const quantity = line.pendingQuantity!
+    return {
+      lineId: line.lineId,
+      name: [display?.productName || 'Sin producto', display?.variantName].filter(Boolean).join(' · '),
+      quantity: quantityWithUnit(quantity, display?.unit ?? cost?.unit),
+      amount: cost?.amount && cost.taxBasis ? { amount: multiplyDecimals(quantity, cost.amount), currency: 'MXN', taxBasis: cost.taxBasis } : null,
+    }
+  })
+  const units = pending.length ? addDecimals(pending.map(line => line.pendingQuantity!)) : '0'
+  return { lines, units, ...sumByBasis(lines.map(line => line.amount)) }
 }
 export function locationLabel(order: PurchaseOrder): string {
   const { tenantName, detail } = order.locationSnapshot

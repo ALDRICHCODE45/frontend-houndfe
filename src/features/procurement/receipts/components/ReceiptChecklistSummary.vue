@@ -7,8 +7,9 @@ const emit = defineEmits<{ go: [blocker: ChecklistBlocker] }>()
 
 <template>
   <div data-testid="receipt-summary" class="rc-summary" :data-placement="placement" aria-live="polite">
-    <span v-if="summary.total" data-testid="summary-complete" class="rc-summary-item is-ok">
-      <UIcon name="i-lucide-check" aria-hidden="true" /><b class="hf-figure">{{ summary.complete }} de {{ summary.total }}</b> {{ summary.total === 1 ? 'producto completo' : 'productos completos' }}
+    <!-- Report 7.7: the green check only when every product is complete; «0 de 1» is a plain count. -->
+    <span v-if="summary.total" data-testid="summary-complete" class="rc-summary-item" :class="summary.complete === summary.total ? 'is-ok' : 'is-count'">
+      <UIcon v-if="summary.complete === summary.total" name="i-lucide-check" aria-hidden="true" /><b class="hf-figure">{{ summary.complete }} de {{ summary.total }}</b> {{ summary.total === 1 ? 'producto completo' : 'productos completos' }}
     </span>
     <span v-if="summary.short" data-testid="summary-short" class="rc-summary-item is-warning">Faltan piezas en {{ summary.short }}</span>
     <span v-if="summary.over" data-testid="summary-over" class="rc-summary-item is-warning">Sobran piezas en {{ summary.over }}</span>

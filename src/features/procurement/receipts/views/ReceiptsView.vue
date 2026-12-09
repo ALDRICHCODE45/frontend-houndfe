@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { confirmLeave, useLeaveGuard } from '@/core/shared/composables/useLeaveGuard'
 import ToolbarSelectFilter from '@/core/shared/components/DataTable/ToolbarSelectFilter.vue'
@@ -9,9 +10,11 @@ import { useReceiptsWorkspace } from '../composables/useReceiptsWorkspace'
 import type { GoodsReceiptSummary, PaymentStatus } from '../interfaces/goods-receipt.types'
 import ReceiptList from '../components/ReceiptList.vue'
 import ReceiptDetail from '../components/ReceiptDetail.vue'
+import ReceiptDetailHeader from '../components/ReceiptDetailHeader.vue'
 import ReceiptPaymentFields from '../components/ReceiptPaymentFields.vue'
 import ReceivingSettingsForm from '../components/ReceivingSettingsForm.vue'
 import { formatDay } from '../utils/receipt-presentation'
+import { paymentFilterItems, receiptPaymentState } from '../utils/receipt-payment-state'
 import '@/features/procurement/purchase-orders/styles/purchase-orders-visual.css'
 const auth = useAuthStore()
 const route = useRoute()
@@ -30,7 +33,7 @@ const { paymentStatus, items, hasNext, hasPrevious, isLoading, isFetching, error
 // The open receipt lives in the URL (?recepcion=<id>), so the kardex and the order can link to it.
 const selectedId = computed(() => typeof route.query.recepcion === 'string' && route.query.recepcion ? route.query.recepcion : null)
 const workspace = useReceiptsWorkspace(context, selectedId)
-const { receipt, settings, notice, dialog, reason, paymentStatus: newPayment, dueDate, settingsDirty, locked, message, consumed, rejected, canReverse, canChangePayment, commands } = workspace
+const { receipt, settings, notice, dialog, reason, paymentStatus: newPayment, dueDate, settingsDirty, locked, message, consumed, rejected, canReverse, canChangePayment, paymentChanged, commands } = workspace
 const { isPending, hasUncertainResult } = commands
 const detailLoading = workspace.detail.isLoading
 const detailError = workspace.detail.error
@@ -45,10 +48,20 @@ async function closeSettings() {
   settingsDirty.value = false
   workspace.dismiss()
 }
-const paymentItems = [{ label: 'Todos', value: 'ALL' }, { label: 'Pagadas', value: 'PAID' }, { label: 'Por pagar', value: 'OWED' }]
+const paymentItems = paymentFilterItems
 const paymentFilter = computed({ get: () => paymentStatus.value ?? 'ALL', set: value => { paymentStatus.value = value === 'ALL' ? undefined : value as PaymentStatus } })
 const filtered = computed(() => Boolean(paymentStatus.value))
 function goCreate() { void router.push('/procurement/receipts/nueva') }
+const mobile = useBreakpoints(breakpointsTailwind).smaller('md')
+// Report 7.4: the one primary of the detail, for an owed receipt; on the phone it rides the sticky bar.
+const showRegisterPayment = computed(() => canChangePayment.value && Boolean(receipt.value && receiptPaymentState(receipt.value).owes))
+// The payment dialog keeps the words of what opened it: «Registrar pago…» or «Cambiar pago…» (report 7.10).
+const paymentTitle = shallowRef('Cambiar pago')
+function openPayment(register: boolean) {
+  paymentTitle.value = register ? 'Registrar pago' : 'Cambiar pago'
+  workspace.open('payment', register ? 'PAID' : undefined)
+}
+const modalTitle = computed(() => dialog.value === 'reverse' ? 'Revertir recepción' : paymentTitle.value)
 const reverseDescription = 'Se restará del inventario todo lo que entró con esta recepción, incluidos sus lotes, y la orden recalculará lo pendiente. El costo de los productos no se revierte: queda como lo dejó esta recepción.'
 useLeaveGuard(() => locked.value || settingsDirty.value)
 </script>
@@ -64,8 +77,9 @@ useLeaveGuard(() => locked.value || settingsDirty.value)
         <ReceiptList :items="items" :loading="isLoading" :fetching="isFetching" :error="!!error" :filtered="filtered" :can-create="context.canCreate" :active-filter-count="filtered ? 1 : 0" @refresh="list.refresh" @open="openReceipt" @create="goCreate" @clear-filters="paymentFilter = 'ALL'">
           <template #filters><ToolbarSelectFilter v-model="paymentFilter" :items="paymentItems" label="Pago" portal-class="hf-theme hf-ui purchase-orders-portal" test-id="receipt-payment-filter" /></template>
           <template #actions>
-            <UButton v-if="context.canReadSettings" data-testid="open-receiving-settings" type="button" color="neutral" variant="outline" icon="i-lucide-settings" :disabled="locked" @click="workspace.open('settings')">Configuración</UButton>
-            <UButton v-if="context.canCreate" data-testid="create-direct-purchase" class="hf-primary-control" icon="i-lucide-plus" @click="goCreate">Compra directa</UButton>
+            <!-- Report 7.17: on the phone both actions share the row in equal columns, no gap on the left. -->
+            <UButton v-if="context.canReadSettings" data-testid="open-receiving-settings" type="button" color="neutral" variant="outline" icon="i-lucide-settings" class="max-md:flex-1 max-md:justify-center" :disabled="locked" @click="workspace.open('settings')">Configuración</UButton>
+            <UButton v-if="context.canCreate" data-testid="create-direct-purchase" class="hf-primary-control max-md:flex-1 max-md:justify-center" icon="i-lucide-plus" @click="goCreate">Compra directa</UButton>
           </template>
         </ReceiptList>
         <div v-if="hasNext || hasPrevious" class="order-pagination" aria-label="Páginas de recepciones"><UButton type="button" color="neutral" variant="outline" :disabled="!hasPrevious || isFetching" @click="list.back">Anterior</UButton><UButton type="button" color="neutral" variant="outline" :disabled="!hasNext || isFetching" @click="list.next">Siguiente</UButton></div>
@@ -74,26 +88,21 @@ useLeaveGuard(() => locked.value || settingsDirty.value)
     <USlideover v-model:open="detailOpen" :title="receipt ? `Recepción ${receipt.folio}` : 'Recepción'" description="Detalle de la mercancía recibida, su costo y su pago." :dismissible="!locked" :ui="{ content: 'hf-theme hf-ui hf-form-overlay purchase-orders-portal max-w-3xl' }">
       <template #content>
         <div class="order-shell">
-          <header class="order-header">
-            <div class="order-header-row">
-              <div class="order-header-heading"><h2 class="order-header-title">{{ receipt ? `Recepción ${receipt.folio}` : 'Recepción' }}</h2></div>
-              <div class="order-header-actions">
-                <UButton v-if="canChangePayment" data-testid="change-payment" type="button" color="neutral" variant="outline" :disabled="locked" @click="workspace.open('payment')">Cambiar pago…</UButton>
-                <button v-if="canReverse" type="button" data-testid="reverse-receipt" class="hf-primary-control order-confirm-danger" :disabled="locked" @click="workspace.open('reverse')"><UIcon name="i-lucide-undo-2" aria-hidden="true" />Revertir recepción…</button>
-                <UButton type="button" color="neutral" variant="ghost" icon="i-lucide-x" class="order-header-close" aria-label="Cerrar" :disabled="locked" @click="closeDetail" />
-              </div>
-            </div>
-          </header>
+          <ReceiptDetailHeader :receipt="receipt" :can-change-payment="canChangePayment" :can-reverse="canReverse" :disabled="locked" :mobile="mobile"
+            @register-payment="openPayment(true)" @payment="openPayment(false)" @reverse="workspace.open('reverse')" @close="closeDetail" />
           <div class="order-body">
             <p v-if="notice" data-testid="receipt-notice" role="status" class="order-notice">{{ notice }}</p>
             <p v-if="detailLoading && !receipt" role="status">Consultando recepción…</p>
             <p v-else-if="detailError && !receipt" role="alert" class="order-warning">No se pudo consultar la recepción. <UButton type="button" color="neutral" variant="outline" @click="workspace.detail.refresh">Reintentar</UButton></p>
             <ReceiptDetail v-if="receipt" :receipt="receipt" />
           </div>
+          <div v-if="mobile && showRegisterPayment" class="order-action-bar">
+            <button type="button" data-testid="register-payment" class="hf-primary-control" :disabled="locked" @click="openPayment(true)"><UIcon name="i-lucide-wallet" aria-hidden="true" />Registrar pago…</button>
+          </div>
         </div>
       </template>
     </USlideover>
-    <UModal v-model:open="modalOpen" :title="dialog === 'reverse' ? 'Revertir recepción' : 'Cambiar estado de pago'" :description="dialog === 'reverse' ? reverseDescription : 'No hay pagos parciales: la recepción queda pagada o por pagar completa.'" :dismissible="!locked" :close="locked ? false : undefined" :ui="{ content: 'hf-theme hf-ui purchase-orders-portal' }">
+    <UModal v-model:open="modalOpen" :title="modalTitle" :description="dialog === 'reverse' ? reverseDescription : 'No hay pagos parciales: la recepción queda pagada o por pagar completa.'" :dismissible="!locked" :close="locked ? false : { class: 'size-11 justify-center' }" :ui="{ content: 'hf-theme hf-ui purchase-orders-portal' }">
       <template #body>
         <label v-if="dialog === 'reverse'" class="order-field">Motivo
           <textarea v-model="reason" data-testid="reverse-reason" rows="3" placeholder="Ej. Se registró con la factura equivocada" :disabled="locked" />
@@ -108,11 +117,14 @@ useLeaveGuard(() => locked.value || settingsDirty.value)
           <ul v-if="consumed.length" class="receipt-consumed"><li v-for="item in consumed" :key="item">{{ item }}</li></ul>
         </div>
       </template>
+      <!-- System «Pie de diálogo»: right-aligned, Cancelar outline then the confirmation; stacked full width on phones. -->
       <template #footer>
-        <UButton type="button" color="neutral" variant="outline" :disabled="locked" @click="workspace.dismiss">Volver</UButton>
-        <button v-if="hasUncertainResult" type="button" data-testid="retry-receipt-command" class="hf-primary-control" :disabled="isPending" @click="workspace.retry">Reintentar</button>
-        <button v-else-if="dialog === 'reverse'" type="button" data-testid="confirm-reverse" class="hf-primary-control order-confirm-danger" :disabled="isPending || rejected || !reason.trim()" @click="workspace.confirmReverse">Sí, revertir</button>
-        <button v-else type="button" data-testid="confirm-payment" class="hf-primary-control" :disabled="isPending || rejected || !newPayment" @click="workspace.confirmPayment">Guardar pago</button>
+        <div class="order-dialog-footer">
+          <UButton type="button" data-testid="cancel-receipt-command" color="neutral" variant="outline" :disabled="locked" @click="workspace.dismiss">Cancelar</UButton>
+          <button v-if="hasUncertainResult" type="button" data-testid="retry-receipt-command" class="hf-primary-control" :disabled="isPending" @click="workspace.retry">Reintentar</button>
+          <button v-else-if="dialog === 'reverse'" type="button" data-testid="confirm-reverse" class="hf-primary-control order-confirm-danger" :disabled="isPending || rejected || !reason.trim()" @click="workspace.confirmReverse"><UIcon name="i-lucide-undo-2" aria-hidden="true" />Sí, revertir</button>
+          <button v-else type="button" data-testid="confirm-payment" class="hf-primary-control" :disabled="isPending || rejected || !newPayment || !paymentChanged" @click="workspace.confirmPayment">Guardar pago</button>
+        </div>
       </template>
     </UModal>
     <USlideover v-model:open="settingsOpen" title="Configuración de recepciones" description="Folio, sobre-recepción y política de costo de esta sucursal." :dismissible="!locked" :ui="{ content: 'hf-theme hf-ui hf-form-overlay purchase-orders-portal max-w-2xl' }">

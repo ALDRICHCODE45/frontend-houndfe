@@ -119,3 +119,16 @@ describe('detail header', () => {
     wrapper.unmount()
   })
 })
+
+// Report 7.3: on the phone «Recibir mercancía» rides the sticky bar, never over the status and the title.
+describe('receive primary on the phone', () => {
+  it('shows it in the header on desktop only', () => {
+    const received = { ...order, status: 'PARTIALLY_RECEIVED' as const }
+    const desktop = mountHeader({ order: received, showConfirm: false, showReceive: true, receiveEnabled: true })
+    expect(desktop.find('[data-testid="receive-order"]').exists()).toBe(true)
+    desktop.unmount()
+    const phone = mountHeader({ order: received, showConfirm: false, showReceive: true, receiveEnabled: true, mobile: true })
+    expect(phone.find('[data-testid="receive-order"]').exists()).toBe(false)
+    phone.unmount()
+  })
+})

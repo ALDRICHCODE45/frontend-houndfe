@@ -1,7 +1,7 @@
 import type { OrderPickerProduct } from '@/features/procurement/purchase-orders/api/purchase-order-products.api'
 import type { PurchaseOrder, TaxBasis } from '@/features/procurement/purchase-orders/interfaces/purchase-order.types'
 import { isValidOrderAmount } from '@/features/procurement/purchase-orders/utils/order-quantities'
-import type { CostPolicy, CreateReceiptInput, PaymentStatus, ReceiptLineInput, ReceivingSettings } from '../interfaces/goods-receipt.types'
+import type { CostPolicy, CreateReceiptInput, PaymentInputStatus, ReceiptLineInput, ReceivingSettings } from '../interfaces/goods-receipt.types'
 
 export const RECEIPT_FORM_ID = 'goods-receipt-form'
 export interface LotBuffer { key: string; lotNumber: string; expirationDate: string; manufactureDate: string; quantity: string }
@@ -37,7 +37,7 @@ export interface ReceiptBuffer {
   receivedAt: string
   note: string
   costPolicy: CostPolicy | ''
-  paymentStatus: PaymentStatus | ''
+  paymentStatus: PaymentInputStatus | ''
   dueDate: string
   lines: ReceiptLineBuffer[]
   // Order lines that cannot be received yet (decimal pending quantity, RECEIPT_DECIMAL_QUANTITY_UNSUPPORTED).
@@ -184,7 +184,7 @@ export function receiptErrors(buffer: ReceiptBuffer, settings: OverReceiptSettin
 /** The closed body of §3.1; call only when receiptErrors() is empty. */
 export function serializeReceipt(buffer: ReceiptBuffer): CreateReceiptInput {
   const body: CreateReceiptInput = {
-    orderId: buffer.orderId, supplierId: buffer.supplierId!, payment: { status: buffer.paymentStatus as PaymentStatus }, lines: [],
+    orderId: buffer.orderId, supplierId: buffer.supplierId!, payment: { status: buffer.paymentStatus as PaymentInputStatus }, lines: [],
   }
   if (buffer.receivedAt) body.receivedAt = new Date(buffer.receivedAt).toISOString()
   const invoice = buffer.supplierInvoiceNumber.trim()

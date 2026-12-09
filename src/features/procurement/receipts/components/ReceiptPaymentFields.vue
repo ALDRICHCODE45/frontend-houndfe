@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import HfSegmented from '@/core/shared/components/form/HfSegmented.vue'
-import type { PaymentStatus } from '../interfaces/goods-receipt.types'
+import type { PaymentInputStatus } from '../interfaces/goods-receipt.types'
 import { paymentItems } from '../utils/receipt-presentation'
 import ReceiptDateField from './ReceiptDateField.vue'
 // Handoff 69 §3.1/§3.3: paid or owed, no partial payments; the due date only applies to an owed receipt.
 // Two short options: a segmented control (design system «Selección sin checkboxes»).
 const props = defineProps<{ disabled?: boolean; statusMessage?: string; idPrefix: string }>()
-const status = defineModel<PaymentStatus | ''>('status', { required: true })
+const status = defineModel<PaymentInputStatus | ''>('status', { required: true })
 const dueDate = defineModel<string>('dueDate', { required: true })
 function pick(value: string) { if (value === 'PAID' || value === 'OWED') status.value = value }
 const labelId = `${props.idPrefix}-payment-label`

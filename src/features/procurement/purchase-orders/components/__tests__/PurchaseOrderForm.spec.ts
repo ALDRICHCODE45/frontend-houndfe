@@ -312,7 +312,7 @@ describe('picking products', () => {
     wrapper.findAllComponents(RowActionsMenu)[1]!.vm.$emit('select', 'replace')
     await nextTick()
     await pick(wrapper, peine)
-    expect(wrapper.findAll('.order-line-qty')[1]!.text()).toBe('24 Unidad')
+    expect(wrapper.findAll('.order-line-qty')[1]!.text()).toBe('24 unidades')
     expect(wrapper.find('[data-testid="replace-notice"]').exists()).toBe(false)
     wrapper.unmount()
   })
