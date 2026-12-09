@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { arrivingBuffer, checklistSummary, costChangeOf, isNotArriving, lineStatus, onScreenIssues, percentText, scanMatch, stepQuantity, withQuantity, withStarterLot } from '../receipt-checklist'
+import { arrivingBuffer, checklistSummary, costChangeOf, isNotArriving, offersOrderLine, lineStatus, onScreenIssues, percentText, scanMatch, stepQuantity, withQuantity, withStarterLot } from '../receipt-checklist'
 import { createReceiptBuffer, outsideLine, receiptErrors, serializeReceipt, type ReceiptLineBuffer } from '../receipt-form'
 
 const orderLine = (patch: Partial<ReceiptLineBuffer> = {}): ReceiptLineBuffer => ({
@@ -109,5 +109,17 @@ describe('footer summary', () => {
     const summary = checklistSummary({ lines, statuses: lines.map(line => lineStatus(line, null)), costChanges: lines.map(line => costChangeOf(line, null, '')), settings: null, issuePaths: ['/supplierId', '/payment/status', '/lines/0/unitCost/amount'] })
     expect(summary.blockers.map(blocker => blocker.target)).toEqual(['supplier', 'line', 'payment'])
     expect(summary.blockers[1]!.text).toBe('Revisa Arena')
+  })
+})
+
+describe('order lines closed with shortfall', () => {
+  const closed = { orderedQuantity: '48', receivedQuantity: '20', pendingQuantity: '0', closedQuantity: '28' }
+  it('are offered only when the branch allows receiving more on them', () => {
+    expect(offersOrderLine(closed, { overReceiptPolicy: 'BLOCK', overReceiptTolerancePercent: null })).toBe(false)
+    expect(offersOrderLine(closed, null)).toBe(false)
+    expect(offersOrderLine(closed, { overReceiptPolicy: 'ALLOW_WITH_NOTE', overReceiptTolerancePercent: null })).toBe(true)
+    expect(offersOrderLine(closed, { overReceiptPolicy: 'ALLOW_WITH_TOLERANCE', overReceiptTolerancePercent: 0 })).toBe(true)
+    expect(offersOrderLine({ ...closed, receivedQuantity: '48', closedQuantity: '0.000' }, { overReceiptPolicy: 'BLOCK', overReceiptTolerancePercent: null })).toBe(true)
+    expect(offersOrderLine({ ...closed, receivedQuantity: '48', closedQuantity: '1' }, { overReceiptPolicy: 'ALLOW_WITH_TOLERANCE', overReceiptTolerancePercent: 0 })).toBe(false)
   })
 })

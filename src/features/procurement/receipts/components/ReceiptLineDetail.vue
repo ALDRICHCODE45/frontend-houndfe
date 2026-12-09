@@ -9,7 +9,7 @@ import { lineSubtotalOf } from '@/features/procurement/purchase-orders/utils/ord
 import type { CostPolicy } from '../interfaces/goods-receipt.types'
 import { arrivingOf, isNotArriving, type CostChange } from '../utils/receipt-checklist'
 import { emptyLot, integerQuantity, lotsEnabled, overReceiptOf, type LotBuffer, type OverReceiptSettings, type ReceiptLineBuffer } from '../utils/receipt-form'
-import { costPolicyLabels } from '../utils/receipt-presentation'
+import { costPolicyHelp, costPolicyLabels } from '../utils/receipt-presentation'
 import ReceiptDateField from './ReceiptDateField.vue'
 
 // What hides behind ▾ on a row: over-receipt note, lots, cost of this delivery, the line's cost policy and removal.
@@ -22,6 +22,10 @@ const props = defineProps<{
   settings: OverReceiptSettings | null
   costChange: CostChange
   policy: CostPolicy | ''
+  // What «Como la recepción» means right now, e.g. «La de la sucursal (Último costo)».
+  receiptPolicyLabel: string
+  // Phone card: the four policies stack 2 × 2 so no label is cut.
+  compact?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [line: ReceiptLineBuffer]; quantity: [value: string]; remove: [] }>()
 const line = computed(() => props.modelValue)
@@ -41,7 +45,12 @@ function pickVariant(value: string | string[] | null) {
 const taxItems: HfComboboxItem[] = [{ label: 'Sin impuestos', value: 'EXCLUDES_TAX' }, { label: 'Con impuestos', value: 'INCLUDES_TAX' }]
 function pickTax(value: string) { if (value === 'INCLUDES_TAX' || value === 'EXCLUDES_TAX') update({ taxBasis: value }) }
 const INHERIT = '__receipt'
-const policyItems: HfComboboxItem[] = [{ label: 'Como la recepción', value: INHERIT }, ...(Object.keys(costPolicyLabels) as CostPolicy[]).map(value => ({ label: costPolicyLabels[value], value }))]
+// Short names so the four options read whole in the segmented control; the full name and its meaning go in the hint.
+const shortPolicyLabels: Record<CostPolicy, string> = { LAST_COST: 'Último costo', WEIGHTED_AVERAGE: 'Promedio', KEEP: 'Conservar' }
+const policyItems: HfComboboxItem[] = [{ label: 'Como la recepción', value: INHERIT }, ...(Object.keys(shortPolicyLabels) as CostPolicy[]).map(value => ({ label: shortPolicyLabels[value], value }))]
+const policyHint = computed(() => line.value.costPolicy
+  ? `${costPolicyLabels[line.value.costPolicy]}: ${costPolicyHelp[line.value.costPolicy]}`
+  : `Como la recepción: ${props.receiptPolicyLabel}.`)
 function pickPolicy(value: string) { update({ costPolicy: value === INHERIT ? '' : value as CostPolicy }) }
 
 const over = computed(() => overReceiptOf(line.value, props.settings))
@@ -172,7 +181,8 @@ const value = (event: Event) => (event.target as HTMLInputElement).value
     </div>
     <div class="order-field rc-cost-policy">
       <span :id="`${uid}-policy`">Política para este producto</span>
-      <HfSegmented data-testid="line-cost-policy" label="Política de costo del renglón" :labelledby="`${uid}-policy`" :items="policyItems" :model-value="line.costPolicy || INHERIT" :disabled="disabled" @update:model-value="pickPolicy" />
+      <HfSegmented data-testid="line-cost-policy" label="Política de costo del renglón" :labelledby="`${uid}-policy`" :items="policyItems" :model-value="line.costPolicy || INHERIT" :columns="compact ? 2 : undefined" :disabled="disabled" :aria-describedby="`${uid}-policy-hint`" @update:model-value="pickPolicy" />
+      <span :id="`${uid}-policy-hint`" data-testid="line-cost-policy-hint" class="order-hint">{{ policyHint }}</span>
     </div>
     <p v-if="costNote" data-testid="line-cost-note" class="order-hint rc-span-all">{{ costNote }}</p>
     <div class="rc-detail-foot rc-span-all">

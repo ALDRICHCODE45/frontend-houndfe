@@ -1,4 +1,5 @@
 import type { CatalogCost } from '@/features/procurement/purchase-orders/api/purchase-order-products.api'
+import type { OrderLine } from '@/features/procurement/purchase-orders/interfaces/purchase-order.types'
 import type { CostPolicy } from '../interfaces/goods-receipt.types'
 import { emptyLot, integerQuantity, lotsEnabled, overReceiptOf, type OverReceiptSettings, type ReceiptBuffer, type ReceiptIssue, type ReceiptLineBuffer } from './receipt-form'
 
@@ -33,6 +34,21 @@ export function onScreenIssues(issues: readonly ReceiptIssue[], indexes: readonl
     const match = /^\/lines\/(\d+)(.*)$/.exec(issue.path)
     return match ? { path: `/lines/${indexes[Number(match[1])] ?? match[1]}${match[2]}`, message: issue.message } : issue
   })
+}
+
+/**
+ * Whether «Agregar renglón de la orden» may offer this order line. A line closed with shortfall (nothing pending,
+ * part of it closed) only takes more when the branch allows receiving over the pending quantity: with a note, or
+ * while the tolerance on the ordered quantity leaves room. With BLOCK or unknown settings it is not offered.
+ */
+export function offersOrderLine(line: Pick<OrderLine, 'orderedQuantity' | 'receivedQuantity' | 'pendingQuantity' | 'closedQuantity'>, settings: OverReceiptSettings | null): boolean {
+  const amount = (value: string | null | undefined) => Number(value ?? 0) || 0
+  const closedWithShortfall = amount(line.pendingQuantity) === 0 && amount(line.closedQuantity) > 0
+  if (!closedWithShortfall) return true
+  if (settings?.overReceiptPolicy === 'ALLOW_WITH_NOTE') return true
+  if (settings?.overReceiptPolicy !== 'ALLOW_WITH_TOLERANCE') return false
+  const ceiling = Math.floor((amount(line.orderedQuantity) * (100 + (settings.overReceiptTolerancePercent ?? 0))) / 100)
+  return ceiling - amount(line.receivedQuantity) > 0
 }
 
 /** A line with lots whose lot number or expiry is still missing (only while it arrives). */

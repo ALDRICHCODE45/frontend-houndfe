@@ -25,6 +25,7 @@ const props = defineProps<{
   status: LineStatus
   costChange: CostChange
   policy: CostPolicy | ''
+  receiptPolicyLabel: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [line: ReceiptLineBuffer]; toggle: []; remove: [] }>()
 const line = computed(() => props.modelValue)
@@ -86,7 +87,7 @@ const toggleLabel = computed(() => `${props.expanded ? 'Ocultar' : 'Ver'} lote, 
     <button type="button" data-testid="line-toggle-detail" class="rc-more" :aria-expanded="expanded" :aria-controls="`${uid}-detail`" :aria-label="toggleLabel" @click="emit('toggle')">
       {{ expanded ? 'Ocultar detalle' : 'Cambiar costo, lote o política' }}<UIcon :name="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-right'" aria-hidden="true" />
     </button>
-    <ReceiptLineDetail v-if="expanded" :model-value="line" :index="index" :context="context" :disabled="disabled" :messages="messages" :settings="settings" :cost-change="costChange" :policy="policy" @update:model-value="emit('update:modelValue', $event)" @quantity="setQuantity" @remove="emit('remove')" />
+    <ReceiptLineDetail v-if="expanded" :model-value="line" :index="index" :context="context" :disabled="disabled" :messages="messages" :settings="settings" :cost-change="costChange" :policy="policy" :receipt-policy-label="receiptPolicyLabel" compact @update:model-value="emit('update:modelValue', $event)" @quantity="setQuantity" @remove="emit('remove')" />
   </li>
   <div v-else :id="uid" class="rc-line" role="rowgroup" :aria-label="`Renglón ${index + 1}: ${name}`">
     <div data-testid="receipt-line" class="rc-row" :class="{ 'is-flagged': status.kind === 'short' || status.kind === 'missing' || status.kind === 'over' }" role="row" :data-expanded="String(expanded)">
@@ -120,7 +121,7 @@ const toggleLabel = computed(() => `${props.expanded ? 'Ocultar' : 'Ver'} lote, 
     </div>
     <div v-if="expanded" class="rc-detail-row" role="row">
       <div role="cell" aria-colspan="7" class="rc-detail-cell">
-        <ReceiptLineDetail :model-value="line" :index="index" :context="context" :disabled="disabled" :messages="messages" :settings="settings" :cost-change="costChange" :policy="policy" @update:model-value="emit('update:modelValue', $event)" @quantity="setQuantity" @remove="emit('remove')" />
+        <ReceiptLineDetail :model-value="line" :index="index" :context="context" :disabled="disabled" :messages="messages" :settings="settings" :cost-change="costChange" :policy="policy" :receipt-policy-label="receiptPolicyLabel" @update:model-value="emit('update:modelValue', $event)" @quantity="setQuantity" @remove="emit('remove')" />
       </div>
     </div>
   </div>

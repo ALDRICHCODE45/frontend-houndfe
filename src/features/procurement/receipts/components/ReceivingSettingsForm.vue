@@ -27,11 +27,20 @@ const errors = computed(() => {
   if (draft.overReceiptPolicy === 'ALLOW_WITH_TOLERANCE' && !(/^(1000|[1-9]?[0-9]{1,2}|0)$/.test(draft.tolerance) && Number(draft.tolerance) <= 1000)) out.tolerance = 'Escribe un porcentaje entero del 0 al 1000.'
   return out
 })
-const shown = (key: string) => attempted.value ? errors.value[key] : undefined
+// A field says what is wrong as soon as it is typed in or left, not only on save (T5 polish).
+const touched = reactive(new Set<string>())
+const touch = (key: string) => { touched.add(key) }
+const shown = (key: string) => attempted.value || touched.has(key) ? errors.value[key] : undefined
+const invalid = computed(() => Object.keys(errors.value).length > 0)
 const preview = computed(() => /^[1-9][0-9]{0,8}$/.test(draft.nextFolioNumber) ? `${draft.folioPrefix}${draft.nextFolioNumber}` : '—')
 const overItems = (Object.keys(overReceiptLabels) as OverReceiptPolicy[]).map(value => ({ label: overReceiptLabels[value], value }))
 const costItems = (Object.keys(costPolicyLabels) as CostPolicy[]).map(value => ({ label: costPolicyLabels[value], value }))
-function pickOver(value: string | string[] | null) { if (typeof value === 'string' && value in overReceiptLabels) draft.overReceiptPolicy = value as OverReceiptPolicy }
+function pickOver(value: string | string[] | null) {
+  if (typeof value !== 'string' || !(value in overReceiptLabels)) return
+  draft.overReceiptPolicy = value as OverReceiptPolicy
+  // Choosing the tolerance asks for its percentage right away, since save stays disabled without it.
+  if (value === 'ALLOW_WITH_TOLERANCE') touch('tolerance')
+}
 function pickCost(value: string | string[] | null) { if (typeof value === 'string' && value in costPolicyLabels) draft.defaultCostPolicy = value as CostPolicy }
 function save() {
   if (locked.value) return
@@ -53,11 +62,11 @@ function save() {
       <h2>Folio</h2>
       <div class="order-grid">
         <label class="order-field">Prefijo
-          <input v-model="draft.folioPrefix" data-testid="settings-folio-prefix" type="text" maxlength="10" />
+          <input v-model="draft.folioPrefix" data-testid="settings-folio-prefix" type="text" maxlength="10" :aria-invalid="shown('folioPrefix') ? 'true' : undefined" @input="touch('folioPrefix')" @blur="touch('folioPrefix')" />
           <span v-if="shown('folioPrefix')" class="order-warning">{{ shown('folioPrefix') }}</span>
         </label>
         <label class="order-field">Siguiente número
-          <input v-model="draft.nextFolioNumber" data-testid="settings-next-folio" type="text" inputmode="numeric" />
+          <input v-model="draft.nextFolioNumber" data-testid="settings-next-folio" type="text" inputmode="numeric" :aria-invalid="shown('nextFolioNumber') ? 'true' : undefined" @input="touch('nextFolioNumber')" @blur="touch('nextFolioNumber')" />
           <span v-if="shown('nextFolioNumber')" class="order-warning">{{ shown('nextFolioNumber') }}</span>
           <span v-else class="order-hint">No puede volver a emitir un folio que ya existe, con este o con otro prefijo.</span>
         </label>
@@ -71,7 +80,7 @@ function save() {
         <span class="order-hint">{{ overReceiptHelp[draft.overReceiptPolicy] }}</span>
       </label>
       <label v-if="draft.overReceiptPolicy === 'ALLOW_WITH_TOLERANCE'" class="order-field">Tolerancia (%)
-        <input v-model="draft.tolerance" data-testid="settings-tolerance" type="text" inputmode="numeric" placeholder="10" />
+        <input v-model="draft.tolerance" data-testid="settings-tolerance" type="text" inputmode="numeric" placeholder="10" :aria-invalid="shown('tolerance') ? 'true' : undefined" @input="touch('tolerance')" @blur="touch('tolerance')" />
         <span v-if="shown('tolerance')" class="order-warning">{{ shown('tolerance') }}</span>
       </label>
     </fieldset>
@@ -82,6 +91,9 @@ function save() {
         <span class="order-hint">{{ costPolicyHelp[draft.defaultCostPolicy] }} Cada recepción y cada renglón pueden usar otra.</span>
       </label>
     </fieldset>
-    <div v-if="canUpdate" class="order-actions"><button type="submit" data-testid="settings-save" class="hf-primary-control" :disabled="disabled">Guardar configuración</button></div>
+    <div v-if="canUpdate" class="order-actions">
+      <span v-if="invalid" data-testid="settings-invalid" class="order-hint" role="status">Corrige los datos marcados para guardar.</span>
+      <button type="submit" data-testid="settings-save" class="hf-primary-control" :disabled="disabled || invalid">Guardar configuración</button>
+    </div>
   </form>
 </template>

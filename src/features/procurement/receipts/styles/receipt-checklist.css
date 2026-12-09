@@ -112,7 +112,9 @@
 .rc-span-all { grid-column: 1 / -1; }
 .rc-cost-amount { grid-column: span 3; }
 .rc-cost-tax { grid-column: span 3; }
-.rc-cost-policy { grid-column: span 6; }
+.rc-cost-policy { grid-column: 1 / -1; }
+/* Never an ellipsis in the line's choices: a label that does not fit wraps inside its segment. */
+.hf-ui .rc-detail .hf-segmented__segment { overflow: visible; padding: 4px 6px; line-height: 1.2; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
 .rc-detail-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .rc-detail-title { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--hf-heading); font-size: 13px; font-weight: 600; }
 .rc-detail-title svg, .rc-detail-title [class*='i-lucide'] { width: 16px; height: 16px; flex: none; }

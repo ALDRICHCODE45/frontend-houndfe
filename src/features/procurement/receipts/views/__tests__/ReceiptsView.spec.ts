@@ -213,3 +213,22 @@ describe('folio prefix rule (§3.4, §9.10)', () => {
     wrapper.unmount()
   })
 })
+
+describe('settings validate while typing (T5 polish)', () => {
+  it('flags a prefix ending in a digit as soon as it is typed or left, and keeps save disabled while invalid', async () => {
+    grants.add('read:ProcurementReceivingSettings'); grants.add('update:ProcurementReceivingSettings')
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-testid="open-receiving-settings"]').trigger('click'); await flushPromises()
+    const prefix = wrapper.get('[data-testid="settings-folio-prefix"]')
+    await prefix.setValue('C3')
+    await prefix.trigger('blur')
+    expect(wrapper.text()).toContain('El prefijo no puede terminar en número')
+    expect(prefix.attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get('[data-testid="settings-save"]').attributes('disabled')).toBeDefined()
+    await prefix.setValue('C3-')
+    expect(wrapper.text()).not.toContain('El prefijo no puede terminar en número')
+    expect(wrapper.get('[data-testid="settings-save"]').attributes('disabled')).toBeUndefined()
+    expect(receivingSettingsApi.update).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+})

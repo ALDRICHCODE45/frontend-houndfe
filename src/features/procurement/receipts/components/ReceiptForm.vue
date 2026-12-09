@@ -14,7 +14,7 @@ import OrderTotals from '@/features/procurement/purchase-orders/components/Order
 import type { CostPolicy, CreateReceiptInput } from '../interfaces/goods-receipt.types'
 import { useReceiptCatalogCosts } from '../composables/useReceiptCatalogCosts'
 import {
-  arrivingBuffer, arrivingOf, checklistSummary, costChangeOf, costMoves, effectivePolicy, isComplete, isNotArriving, lineStatus, onScreenIssues,
+  arrivingBuffer, arrivingOf, offersOrderLine, checklistSummary, costChangeOf, costMoves, effectivePolicy, isComplete, isNotArriving, lineStatus, onScreenIssues,
   scanMatch, stepQuantity, withQuantity, withStarterLot, type ChecklistBlocker,
 } from '../utils/receipt-checklist'
 import { createReceiptBuffer, integerQuantity, orderLineOf, RECEIPT_FORM_ID, outsideLine, receiptErrors, serializeReceipt, type OverReceiptSettings, type ReceiptLineBuffer } from '../utils/receipt-form'
@@ -80,10 +80,21 @@ function addProduct(option: OrderReferenceOption | null) {
   picking.value = false
   scanStatus.value = ''
 }
+// «Buscar producto» and «Agregar producto» open the search at once: the picker shows, scrolls into view, takes the
+// focus on its trigger, and opens its list (OrderReferencePicker auto-open moves the focus into the search).
+async function openPicker() {
+  if (props.disabled || !props.context.canReadProduct) return
+  picking.value = true
+  await nextTick()
+  const box = formRef.value?.querySelector<HTMLElement>('[data-testid="receipt-product-picker"]')
+  if (!box) return
+  box.scrollIntoView?.({ block: 'nearest' })
+  ;(box.querySelector<HTMLElement>('button, input') ?? box).focus()
+}
 // Order lines not in the receipt (removed, or nothing pending, as on a RECEIVED order) can be added back to
 // receive more on them, under the branch over-receipt policy (owner 2026-12-09).
 const orderLineItems = computed(() => (props.order?.lines ?? [])
-  .filter(line => !buffer.lines.some(item => item.orderLineId === line.lineId) && orderLineOf(props.order!, line.lineId) !== null)
+  .filter(line => !buffer.lines.some(item => item.orderLineId === line.lineId) && orderLineOf(props.order!, line.lineId) !== null && offersOrderLine(line, props.settings))
   .map(line => {
     const display = props.order!.lineDisplaySnapshots.find(item => item.lineId === line.lineId)
     return { label: [display?.productName || 'Sin nombre', display?.variantName].filter(Boolean).join(' · '), value: line.lineId }
@@ -117,6 +128,8 @@ const policyHelp = computed(() => {
   return policy ? costPolicyHelp[policy] : 'Se aplica la política de costo configurada en la sucursal.'
 })
 function pickPolicy(value: string | string[] | null) { if (typeof value === 'string') buffer.costPolicy = value === INHERIT ? '' : value as CostPolicy }
+// What a line «Como la recepción» gets: the receipt's own policy, or the branch's.
+const receiptPolicyLabel = computed(() => buffer.costPolicy ? costPolicyLabels[buffer.costPolicy] : policyItems.value[0]!.label)
 
 // The checklist: result, cost change and attention of every row, and the footer summary.
 const statuses = computed(() => buffer.lines.map(line => lineStatus(line, props.settings)))
@@ -289,9 +302,9 @@ function submit() {
         <p data-testid="receipt-scan-status" class="order-hint rc-scan-status" role="status" aria-live="polite">{{ scanStatus }}</p>
         <p v-if="!mobile" class="order-hint rc-policy-help">{{ policyHelp }} Cada producto puede usar otra.</p>
 
-        <div v-if="picking" class="order-picker">
+        <div v-if="picking" data-testid="receipt-product-picker" class="order-picker" tabindex="-1">
           <h3>Agregar producto</h3>
-          <OrderReferencePicker v-model:search-term="productSearch" :model-value="null" label="Elegir producto" :items="productOptions" placeholder="Seleccionar producto" search-placeholder="Buscar producto..." :loading="productFetching" :disabled="disabled" :error="!!productError" :has-next="productNext" :has-previous="productPrevious" @update:model-value="addProduct" @previous="products.back" @next="products.next" @retry="products.refresh" />
+          <OrderReferencePicker v-model:search-term="productSearch" :model-value="null" label="Elegir producto" :auto-open="true" :items="productOptions" placeholder="Seleccionar producto" search-placeholder="Buscar producto..." :loading="productFetching" :disabled="disabled" :error="!!productError" :has-next="productNext" :has-previous="productPrevious" @update:model-value="addProduct" @previous="products.back" @next="products.next" @retry="products.refresh" />
           <div class="order-actions"><UButton type="button" color="neutral" variant="outline" :disabled="disabled" @click="picking = false">Cerrar búsqueda</UButton></div>
         </div>
         <label v-if="orderLineItems.length && buffer.lines.length" class="order-field">Agregar renglón de la orden
@@ -303,11 +316,11 @@ function submit() {
           description="Si llegó algo de más o un producto que no estaba en la orden, regístralo aquí. Se aplica la regla de sobre-recepción de la sucursal."
           action-label="Recibir mercancía adicional" action-icon="i-lucide-plus" action-test-id="receipt-receive-additional" @action="receiveAdditional" />
         <EmptyState v-else-if="!buffer.lines.length && !order" data-testid="receipt-empty" title="Agrega lo que llegó" description="Escanea cada producto o búscalo por nombre. Después ajustas cantidad, costo y lote."
-          :action-label="context.canReadProduct ? 'Buscar producto' : undefined" action-icon="i-lucide-search" action-test-id="receipt-empty-search" @action="picking = true" />
+          :action-label="context.canReadProduct ? 'Buscar producto' : undefined" action-icon="i-lucide-search" action-test-id="receipt-empty-search" @action="openPicker" />
         <p v-else-if="!buffer.lines.length" class="order-empty">No hay productos en esta recepción.</p>
         <template v-else>
           <ul v-if="mobile" class="rc-cards" aria-label="Productos de la recepción">
-            <ReceiptLineEditor v-for="{ line, index } in visible" :key="line.key" :model-value="line" :index="index" :context="context" :disabled="disabled" :messages="messages" :settings="settings" :from-order="Boolean(order)" mobile :expanded="isExpanded(line)" :status="statuses[index]!" :cost-change="costChanges[index]!" :policy="policies[index]!" @update:model-value="updateLine(index, $event)" @toggle="toggle(line)" @remove="removeLine(index)" />
+            <ReceiptLineEditor v-for="{ line, index } in visible" :key="line.key" :model-value="line" :index="index" :context="context" :disabled="disabled" :messages="messages" :settings="settings" :from-order="Boolean(order)" mobile :expanded="isExpanded(line)" :status="statuses[index]!" :cost-change="costChanges[index]!" :policy="policies[index]!" :receipt-policy-label="receiptPolicyLabel" @update:model-value="updateLine(index, $event)" @toggle="toggle(line)" @remove="removeLine(index)" />
           </ul>
           <div v-else class="rc-lines" role="table" :aria-label="order ? 'Productos de la orden' : 'Productos de la compra'">
             <div class="rc-head" role="rowgroup">
@@ -316,11 +329,11 @@ function submit() {
                 <span role="columnheader" class="rc-center">Llega ahora</span><span role="columnheader">Resultado</span><span role="columnheader">Costo unitario</span><span role="columnheader"><span class="sr-only">Detalle</span></span>
               </div>
             </div>
-            <ReceiptLineEditor v-for="{ line, index } in visible" :key="line.key" :model-value="line" :index="index" :context="context" :disabled="disabled" :messages="messages" :settings="settings" :from-order="Boolean(order)" :mobile="false" :expanded="isExpanded(line)" :status="statuses[index]!" :cost-change="costChanges[index]!" :policy="policies[index]!" @update:model-value="updateLine(index, $event)" @toggle="toggle(line)" @remove="removeLine(index)" />
+            <ReceiptLineEditor v-for="{ line, index } in visible" :key="line.key" :model-value="line" :index="index" :context="context" :disabled="disabled" :messages="messages" :settings="settings" :from-order="Boolean(order)" :mobile="false" :expanded="isExpanded(line)" :status="statuses[index]!" :cost-change="costChanges[index]!" :policy="policies[index]!" :receipt-policy-label="receiptPolicyLabel" @update:model-value="updateLine(index, $event)" @toggle="toggle(line)" @remove="removeLine(index)" />
             <p v-if="!visible.length" class="rc-filter-empty">Nada que mostrar con este filtro. <button type="button" class="rc-link" @click="filter = 'all'">Ver todos</button></p>
           </div>
         </template>
-        <button type="button" data-testid="receipt-add-product" class="rc-add" :disabled="disabled || !context.canReadProduct" @click="picking = true">
+        <button type="button" data-testid="receipt-add-product" class="rc-add" :disabled="disabled || !context.canReadProduct" @click="openPicker">
           <UIcon name="i-lucide-plus" aria-hidden="true" />{{ order ? 'Agregar producto fuera de la orden' : 'Agregar producto' }}
         </button>
 

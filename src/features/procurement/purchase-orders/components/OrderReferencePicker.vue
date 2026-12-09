@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onMounted, shallowRef } from 'vue'
 export interface OrderReferenceOption { id: string; label: string }
 const props = defineProps<{
   modelValue: OrderReferenceOption | null
@@ -15,6 +15,8 @@ const props = defineProps<{
   error?: boolean
   hasPrevious?: boolean
   hasNext?: boolean
+  // Opens the list (and its search) right after mounting, for pickers shown on demand.
+  autoOpen?: boolean
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: OrderReferenceOption | null]
@@ -31,13 +33,15 @@ const options = computed(() => [
   ...(props.modelValue && !props.items.some(item => item.id === props.modelValue?.id) ? [props.modelValue] : []),
   ...props.items,
 ])
+const open = shallowRef(false)
+onMounted(async () => { if (props.autoOpen && !props.disabled) { await nextTick(); open.value = true } })
 function select(id: string) {
   if (!props.disabled) emit('update:modelValue', options.value.find(item => item.id === id && item.id !== CLEAR) ?? null)
 }
 </script>
 
 <template>
-  <USelectMenu :model-value="modelValue?.id ?? (clearLabel ? CLEAR : undefined)" :search-term="searchTerm" :items="options"
+  <USelectMenu v-model:open="open" :model-value="modelValue?.id ?? (clearLabel ? CLEAR : undefined)" :search-term="searchTerm" :items="options"
     value-key="id" label-key="label" :ignore-filter="true" :loading="loading" :disabled="disabled"
     :aria-label="label" :placeholder="placeholder" :search-input="{ placeholder: searchPlaceholder }" class="w-full min-w-0"
     :ui="{ base: 'w-full min-w-0', value: 'truncate', placeholder: 'truncate', content: 'hf-theme hf-ui purchase-orders-portal' }"

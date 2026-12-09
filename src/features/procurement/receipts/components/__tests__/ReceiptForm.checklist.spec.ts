@@ -36,8 +36,9 @@ const combo = (cls: string) => ({ props: ['modelValue', 'items', 'label'], emits
 const stubs = {
   Button: { template: '<button type="button" v-bind="$attrs"><slot/></button>' }, Icon: true,
   FormField: { props: ['label'], template: '<div><span>{{ label }}</span><slot/></div>' },
-  HfCombobox: combo('combo'), HfSegmented: combo('combo'),
-  OrderReferencePicker: { props: ['modelValue', 'items', 'label'], emits: ['update:modelValue'], template: '<div class="ref-picker" :data-label="label"><button v-for="item in items" :key="item.id" type="button" class="ref-item" @click="$emit(\'update:modelValue\', item)">{{ item.label }}</button></div>' },
+  HfCombobox: combo('combo'),
+  HfSegmented: { props: ['modelValue', 'items', 'label', 'columns'], emits: ['update:modelValue'], template: `<div class="combo" :data-label="label" :data-value="modelValue" :data-columns="columns"><button v-for="item in items" :key="item.value" type="button" class="combo-item" :data-value="item.value" @click="$emit('update:modelValue', item.value)">{{ item.label }}</button></div>` },
+  OrderReferencePicker: { props: ['modelValue', 'items', 'label', 'autoOpen'], emits: ['update:modelValue'], template: '<div class="ref-picker" :data-label="label" :data-open="String(Boolean(autoOpen))"><button v-for="item in items" :key="item.id" type="button" class="ref-item" @click="$emit(\'update:modelValue\', item)">{{ item.label }}</button></div>' },
   OrderTotals: true,
   AppResponsiveDrawer: { props: ['open', 'title'], template: '<div v-if="open" data-testid="sheet" :data-title="title"><slot name="body"/><slot name="footer"/></div>' },
   ReceiptDateField: { props: ['modelValue'], emits: ['update:modelValue'], template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />' },
@@ -241,5 +242,63 @@ describe('mobile 390', () => {
     const link = wrapper.findAll('[data-testid="summary-blocker"]').find(item => item.text() === 'Indica si está pagada o por pagar')!
     await link.trigger('click')
     expect(wrapper.find('[data-testid="sheet"]').exists()).toBe(true)
+  })
+})
+
+describe('polish after the live run (T5)', () => {
+  const policyLabels = (wrapper: Wrapper) => wrapper.findAll('.combo[data-label="Política de costo del renglón"]')[0]!.findAll('.combo-item').map(item => item.text())
+  it('names the four per-line cost policies short, explains the chosen one, and stacks them 2 × 2 on a phone', async () => {
+    const wrapper = await mountForm()
+    expect(policyLabels(wrapper)).toEqual(['Como la recepción', 'Último costo', 'Promedio', 'Conservar'])
+    expect(wrapper.findAll('.combo[data-label="Política de costo del renglón"]')[0]!.attributes('data-columns')).toBeUndefined()
+    expect(wrapper.get('[data-testid="line-cost-policy-hint"]').text()).toContain('Como la recepción: La de la sucursal (Último costo).')
+    await pick(wrapper, 'Política de costo del renglón', 'WEIGHTED_AVERAGE')
+    expect(wrapper.get('[data-testid="line-cost-policy-hint"]').text()).toBe('Costo promedio: Promedia el costo actual con el de esta compra según las existencias.')
+    wrapper.unmount()
+    viewport.mobile.value = true
+    const phone = await mountForm()
+    expect(phone.findAll('.combo[data-label="Política de costo del renglón"]')[0]!.attributes('data-columns')).toBe('2')
+  })
+  it('opens the product search at once from the empty direct purchase and moves focus to it', async () => {
+    const wrapper = await mountForm({ order: null, settings: null })
+    await wrapper.get('[data-testid="receipt-empty-search"]').trigger('click'); await flushPromises()
+    const picker = wrapper.get('.ref-picker[data-label="Elegir producto"]')
+    expect(picker.attributes('data-open')).toBe('true')
+    expect(wrapper.get('[data-testid="receipt-product-picker"]').element.contains(document.activeElement)).toBe(true)
+  })
+  it('opens the product search the same way from «Agregar producto fuera de la orden»', async () => {
+    const wrapper = await mountForm()
+    await wrapper.get('[data-testid="receipt-add-product"]').trigger('click'); await flushPromises()
+    expect(wrapper.get('.ref-picker[data-label="Elegir producto"]').attributes('data-open')).toBe('true')
+    expect(wrapper.get('[data-testid="receipt-product-picker"]').element.contains(document.activeElement)).toBe(true)
+  })
+})
+
+describe('order lines closed with shortfall', () => {
+  // arena: 20 received, the other 28 closed; catit: pending; amox and arnes: received in full.
+  const partial = {
+    ...order, status: 'PARTIALLY_RECEIVED',
+    lines: [
+      { ...order.lines[0]!, receivedQuantity: '20', pendingQuantity: '0', closedQuantity: '28' },
+      order.lines[1]!,
+      { ...order.lines[2]!, receivedQuantity: '30', pendingQuantity: '0' },
+      { ...order.lines[3]!, receivedQuantity: '12', pendingQuantity: '0' },
+    ],
+  } as unknown as PurchaseOrder
+  const offered = (wrapper: Wrapper) => wrapper.findAll('.combo[data-label="Agregar renglón de la orden"] .combo-item').map(item => item.attributes('data-value'))
+  it('does not offer a closed line when the branch blocks receiving more, nor when the policy is unknown', async () => {
+    for (const settings of [{ overReceiptPolicy: 'BLOCK', overReceiptTolerancePercent: null, defaultCostPolicy: 'LAST_COST' }, null]) {
+      const wrapper = await mountForm({ order: partial, settings })
+      expect(offered(wrapper)).toEqual(['amox', 'arnes'])
+      wrapper.unmount()
+    }
+  })
+  it('offers it when the policy allows receiving more (with a note, or within the tolerance)', async () => {
+    const note = await mountForm({ order: partial })
+    expect(offered(note)).toEqual(['arena', 'amox', 'arnes'])
+    note.unmount()
+    // 48 ordered × 1.10 = 52 in total; 20 received leaves room for more.
+    const tolerance = await mountForm({ order: partial, settings: { overReceiptPolicy: 'ALLOW_WITH_TOLERANCE', overReceiptTolerancePercent: 10, defaultCostPolicy: 'LAST_COST' } })
+    expect(offered(tolerance)).toEqual(['arena', 'amox', 'arnes'])
   })
 })
