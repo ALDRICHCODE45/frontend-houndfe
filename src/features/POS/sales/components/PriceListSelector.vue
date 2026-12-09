@@ -38,7 +38,7 @@ import { hasSalesEntryToken } from '../utils/salesEntryPortal'
  *   because PUBLICO is always active. When `globalPriceListId` is null we
  *   render "Lista: PUBLICO" as the default.
  */
-import { computed } from 'vue'
+import { computed, onMounted, onUpdated, useTemplateRef } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { productApi } from '@/features/POS/products/api/product.api'
 import { productQueryKeys } from '@/core/shared/constants/query-keys'
@@ -137,6 +137,19 @@ function handleUpdate(raw: unknown) {
   }
 }
 
+// Integration smoke L7: UInputMenu's chevron is reka's ComboboxTrigger, hard-coded to aria-label «Show popup» with no
+// prop or slot to rename it. Its vnode never patches that static attribute again, so naming the element after each
+// render keeps the Spanish name.
+const TRIGGER_LABEL = 'Abrir lista de precios'
+const root = useTemplateRef<HTMLElement>('root')
+function nameTrigger() {
+  root.value?.querySelectorAll<HTMLElement>('button[aria-haspopup="listbox"]').forEach((trigger) => {
+    if (trigger.getAttribute('aria-label') !== TRIGGER_LABEL) trigger.setAttribute('aria-label', TRIGGER_LABEL)
+  })
+}
+onMounted(nameTrigger)
+onUpdated(nameTrigger)
+
 // Exposed for tests so the selection-flow contract can be driven without
 // depending on the (unstubbable) UInputMenu popover mechanics. Not part of
 // the public component surface — production callers go through the
@@ -146,6 +159,7 @@ defineExpose({ handleUpdate })
 
 <template>
   <div
+    ref="root"
     class="flex items-center gap-2"
     :class="{ 'sales-pos-price-list-compact': compact }"
     data-testid="price-list-selector"

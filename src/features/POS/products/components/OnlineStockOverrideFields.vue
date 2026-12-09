@@ -82,12 +82,14 @@ function onQuantityInput(raw: string | number) {
     "
     :disabled="props.disabled"
   >
+    <!-- reka-ui gives the trigger an English default name; the aria-label gives it the field's Spanish one (integration smoke L7). -->
     <USelectMenu
       :model-value="props.value.mode"
       :items="MODE_OPTIONS"
       value-key="value"
       label-key="label"
       data-testid="stock-override-mode"
+      aria-label="Stock en catálogo"
       class="w-full sm:max-w-xs"
       :disabled="props.disabled"
       @update:model-value="onModeChange"

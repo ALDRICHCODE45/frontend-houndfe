@@ -26,6 +26,11 @@ const emit = defineEmits<{
 
 // S12 composition facts: real catalog fields only, nothing invented.
 const hasVariantList = computed(() => props.item.hasVariants && props.item.variants.length > 0)
+// Integration smoke L3: «1 variante», «2 variantes».
+const variantCountLabel = computed(() => {
+  const count = props.item.variants.length
+  return `${count} ${count === 1 ? 'variante' : 'variantes'}`
+})
 
 const identityLine = computed(() =>
   [props.item.brand?.name, props.item.sku].filter((part) => part && part.trim() !== '').join(' · '),
@@ -163,7 +168,7 @@ function isLowStock(item: PosCatalogItem): boolean {
         v-if="hasVariantList"
         data-testid="variant-count-badge"
         class="sales-pos-product-image-badge"
-      >{{ item.variants.length }} variantes</span>
+      >{{ variantCountLabel }}</span>
     </button>
 
     <div class="flex-1 min-w-0 flex flex-col sales-pos-product-body">
@@ -294,7 +299,7 @@ function isLowStock(item: PosCatalogItem): boolean {
 
       <!-- Variant count badge -->
       <p v-if="item.hasVariants && item.variants.length > 0" class="text-[11px] text-(--hf-muted) font-medium">
-        {{ item.variants.length }} variantes
+        {{ variantCountLabel }}
       </p>
 
       <button

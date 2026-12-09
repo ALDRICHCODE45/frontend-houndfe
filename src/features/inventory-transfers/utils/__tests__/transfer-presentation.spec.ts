@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { closedAt, matchReason, nextStep, otherBranchText, statusLabels, statusTones, stepSummary, transferSteps, warningText } from '../transfer-presentation'
+import { closedAt, folioLabel, matchReason, nextStep, otherBranchText, receiveWarnings, routeText, savedIn, statusLabels, statusTones, stepSummary, transferSteps, warningText } from '../transfer-presentation'
 import { lines, transfer, transferLine } from '../../__tests__/fixtures'
 
 const now = new Date('2026-12-15T18:00:00.000Z')
@@ -62,5 +62,35 @@ describe('transfer presentation', () => {
     expect(closedAt(closed)).toBe('2026-12-10T15:05:00.000Z')
     expect(closedAt(transfer({ status: 'RECEIVED', receivedAt: '2026-12-09T19:22:00.000Z' }))).toBe('2026-12-09T19:22:00.000Z')
     expect(closedAt(transfer())).toBeNull()
+  })
+})
+
+// Integration smoke M3/L2/L5 (odd/audit/integration-smoke/report.md).
+describe('where the stock went («Se guardó en»)', () => {
+  const received = { ...lines.arnes, shortageQuantity: 0, surplusQuantity: 0 }
+  it('a line received as 0 reads «No llegó», even when an older answer still names a product (§12.20)', () => {
+    expect(savedIn({ ...received, receivedQuantity: 0, warnings: ['NOT_RECEIVED'] })).toEqual({ kind: 'not-received', text: 'No llegó' })
+    expect(savedIn({ ...received, receivedQuantity: 0, destinationProductName: 'Arnés Acolchado para Paseo', destinationVariantName: 'Mediano' })).toEqual({ kind: 'not-received', text: 'No llegó' })
+  })
+  it('the same product reads «Mismo producto»; another one is named in full', () => {
+    expect(savedIn({ ...received, receivedQuantity: 6, destinationProductName: 'Arnés Acolchado para Paseo', destinationVariantName: 'Mediano' })).toEqual({ kind: 'same', text: 'Mismo producto' })
+    expect(savedIn({ ...received, receivedQuantity: 6, destinationProductName: 'Arnés Acolchado Talla M', destinationVariantName: 'M' })).toEqual({ kind: 'product', text: 'Arnés Acolchado Talla M · M' })
+  })
+  it('says nothing before the receipt or without destination names', () => {
+    expect(savedIn(lines.arnes)).toEqual({ kind: 'none', text: '' })
+    expect(savedIn({ ...received, receivedQuantity: 6 })).toEqual({ kind: 'none', text: '' })
+  })
+  it('a 0 line always carries the NOT_RECEIVED warning, once', () => {
+    expect(receiveWarnings({ ...received, receivedQuantity: 0, destinationProductName: 'Arnés' })).toEqual(['NOT_RECEIVED'])
+    expect(receiveWarnings({ ...received, receivedQuantity: 0, warnings: ['NOT_RECEIVED'] })).toEqual(['NOT_RECEIVED'])
+    expect(receiveWarnings({ ...received, receivedQuantity: 6, warnings: ['COPY_CODE_DROPPED'] })).toEqual(['COPY_CODE_DROPPED'])
+  })
+})
+
+describe('folio route (each branch numbers what it sends)', () => {
+  it('names the source and the destination, whichever branch looks', () => {
+    expect(routeText(transfer({ direction: 'INCOMING' }))).toBe('CEDIS → IKAAN PETS')
+    expect(routeText(transfer({ direction: 'OUTGOING' }))).toBe('CEDIS → IKAAN PETS')
+    expect(folioLabel(transfer())).toBe('Traspaso T-0235 de CEDIS a IKAAN PETS')
   })
 })

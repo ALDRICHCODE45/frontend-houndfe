@@ -234,7 +234,7 @@ const formType = computed<PromotionType>(() => {
               icon="i-lucide-arrow-left"
               color="neutral"
               variant="ghost"
-              class="cursor-pointer"
+              class="min-h-11 min-w-11 cursor-pointer justify-center"
               aria-label="Volver a promociones"
               @click="handleCancel"
             />
@@ -254,7 +254,7 @@ const formType = computed<PromotionType>(() => {
             <UButton
               :label="isCreateMode ? 'Crear promoción' : 'Guardar cambios'"
               :loading="isSubmitting"
-              class="cursor-pointer"
+              class="min-h-11 cursor-pointer"
               type="submit"
               form="promotion-detail-form"
             />

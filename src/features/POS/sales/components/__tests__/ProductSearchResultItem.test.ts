@@ -140,6 +140,16 @@ describe('ProductSearchResultItem.vue', () => {
       expect(wrapper.text()).toContain('2 variantes')
     })
 
+    // Integration smoke L3: one variant is «1 variante», never «1 variantes».
+    it('says «1 variante» in the singular', () => {
+      const one = { ...variantProduct, variants: [variantProduct.variants[0]!] }
+      const wrapper = mount(ProductSearchResultItem, { props: { item: one, composition: true } })
+      expect(wrapper.get('[data-testid="variant-count-badge"]').text()).toBe('1 variante')
+      const list = mount(ProductSearchResultItem, { props: { item: one } })
+      expect(list.findAll('p').some((node) => node.text() === '1 variante')).toBe(true)
+      expect(list.text()).not.toContain('1 variantes')
+    })
+
     it('should show chevron icon as affordance for variant selection', () => {
       const wrapper = mount(ProductSearchResultItem, {
         props: { item: variantProduct },

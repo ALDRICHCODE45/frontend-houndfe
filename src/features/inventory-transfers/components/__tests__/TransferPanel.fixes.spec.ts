@@ -195,3 +195,44 @@ describe('backend read fields (optional until handoff 71 lists them)', () => {
     wrapper.unmount()
   })
 })
+
+// Integration smoke (odd/audit/integration-smoke/report.md) M2, M3, L1, L2, L6.
+describe('integration smoke · result and draft', () => {
+  const closed = (patch: Partial<typeof lines.arena>[]) => transfer({ status: 'RECEIVED', direction: 'OUTGOING', receivedAt: '2026-12-09T19:22:00.000Z', lines: [
+    { ...lines.arena, receivedQuantity: 24, shortageQuantity: 0, surplusQuantity: 0, destinationProductName: 'Arena aglutinante para gato Ever Clean 9 kg', ...patch[0] },
+    { ...lines.arnes, receivedQuantity: 0, shortageQuantity: 6, surplusQuantity: 0, ...patch[1],
+      shortageResolution: { action: 'RETURN_TO_SOURCE', reason: 'No venía en la caja', resolvedAt: '2026-12-09T19:30:00.000Z', resolvedBy: { displayName: 'Rita' } } },
+  ] })
+  const cellsOf = (wrapper: ReturnType<typeof mountPanel>, index: number) => wrapper.findAll('.tr-line')[index]!.findAll('[role="cell"]')
+  it('M3: a line received as 0 reads «No llegó» under «Se guardó en», even with an older destination name', async () => {
+    vi.mocked(transfersApi.get).mockResolvedValue(closed([{}, { destinationProductName: 'Arnés Acolchado para Paseo', destinationVariantName: 'Mediano' }]))
+    const wrapper = mountPanel('t-235'); await flushPromises()
+    expect(cellsOf(wrapper, 1)[4]!.text()).toBe('No llegó')
+    expect(cellsOf(wrapper, 1)[4]!.find('.tr-dest').classes()).toContain('is-muted')
+    wrapper.unmount()
+  })
+  it('L2: the same product reads «Mismo producto» instead of repeating its name', async () => {
+    vi.mocked(transfersApi.get).mockResolvedValue(closed([{}, { warnings: ['NOT_RECEIVED'] }]))
+    const wrapper = mountPanel('t-235'); await flushPromises()
+    expect(cellsOf(wrapper, 0)[4]!.text()).toBe('Mismo producto')
+    wrapper.unmount()
+  })
+  it('M2, L1: the result badge wraps inside its column and never stretches to the cell', async () => {
+    vi.mocked(transfersApi.get).mockResolvedValue(closed([{}, { warnings: ['NOT_RECEIVED'] }]))
+    const wrapper = mountPanel('t-235'); await flushPromises()
+    const badge = cellsOf(wrapper, 1)[3]!.get('.hf-status-badge')
+    expect(badge.text()).toBe('Faltó 6 · devuelto a su stock')
+    expect(badge.attributes('data-wrap')).toBe('true')
+    expect(cellsOf(wrapper, 0)[3]!.get('.hf-status-badge').attributes('data-wrap')).toBe('true')
+    wrapper.unmount()
+  })
+  it('L6: «Enviar» stays disabled on an empty new transfer and says what is missing', async () => {
+    const wrapper = mountPanel(null); await flushPromises()
+    const send = wrapper.get('[data-testid="draft-send"]')
+    expect(send.attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="draft-send-missing"]').text()).toBe('Para enviar, elige la sucursal y agrega productos')
+    expect(send.attributes('aria-describedby')).toBe('draft-blocker-note')
+    expect(wrapper.get('#draft-blocker-note').text()).toBe('No se puede enviar: para enviar, elige la sucursal y agrega productos.')
+    wrapper.unmount()
+  })
+})

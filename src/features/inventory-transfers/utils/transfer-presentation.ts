@@ -49,6 +49,16 @@ export function nextStep(transfer: BranchTransfer, now: Date): NextStep {
   }
 }
 
+/**
+ * Integration smoke L5: each branch numbers the transfers it sends (§3.1 folio), so «T1» of Norte and «T1» of Centro
+ * are different transfers in the same list. The route under the folio tells them apart: «Sucursal Norte → Sucursal
+ * Centro», source first, the same text for both branches.
+ */
+export const routeText = (transfer: Pick<BranchTransfer, 'source' | 'destination'>) => `${transfer.source.name} → ${transfer.destination.name}`
+/** The folio button's name: «Traspaso T1 de Sucursal Norte a Sucursal Centro». */
+export const folioLabel = (transfer: Pick<BranchTransfer, 'folio' | 'source' | 'destination'>) =>
+  `Traspaso ${transfer.folio} de ${transfer.source.name} a ${transfer.destination.name}`
+
 /** «De CEDIS» for the destination, «A IKAAN PETS» for the source. */
 export function otherBranchText(transfer: Pick<BranchTransfer, 'direction' | 'source' | 'destination'>): string {
   return transfer.direction === 'INCOMING' ? `De ${transfer.source.name}` : `A ${transfer.destination.name}`
@@ -131,3 +141,25 @@ export function closedAt(transfer: Pick<BranchTransfer, 'status' | 'receivedAt' 
 }
 
 export const lineName = (line: Pick<TransferLine, 'productName' | 'variantName'>) => [line.productName || 'Sin nombre', line.variantName].filter(Boolean).join(' · ')
+
+/**
+ * «Se guardó en …» of a received line (§4.2, §11). Integration smoke M3/L2:
+ * - a line received as 0 has no destination: «No llegó», even when an answer from before §12.20 still names the
+ *   product chosen then;
+ * - the same product (same name and variant) reads «Mismo producto» instead of repeating the name beside it;
+ * - another product is named in full.
+ */
+export interface SavedIn { kind: 'none' | 'not-received' | 'same' | 'product'; text: string }
+type ReceivedLine = Pick<TransferLine, 'productName' | 'variantName' | 'receivedQuantity' | 'warnings' | 'destinationProductName' | 'destinationVariantName'>
+const arrivedNothing = (line: ReceivedLine) => line.warnings.includes('NOT_RECEIVED') || line.receivedQuantity === 0
+export function savedIn(line: ReceivedLine): SavedIn {
+  if (line.receivedQuantity === null && !line.warnings.includes('NOT_RECEIVED')) return { kind: 'none', text: '' }
+  if (arrivedNothing(line)) return { kind: 'not-received', text: warningText('NOT_RECEIVED') }
+  const name = [line.destinationProductName, line.destinationVariantName].filter(Boolean).join(' · ')
+  if (!name) return { kind: 'none', text: '' }
+  return name === lineName(line) ? { kind: 'same', text: 'Mismo producto' } : { kind: 'product', text: name }
+}
+/** The receive warnings of a line; a line received as 0 always carries NOT_RECEIVED (once), as §10.2 now answers. */
+export function receiveWarnings(line: ReceivedLine): string[] {
+  return arrivedNothing(line) && !line.warnings.includes('NOT_RECEIVED') ? [...line.warnings, 'NOT_RECEIVED'] : [...line.warnings]
+}

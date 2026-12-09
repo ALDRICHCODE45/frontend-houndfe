@@ -291,6 +291,12 @@
 
 /* ── List toolbar: three named filters beside the search and the primary ─── */
 
+/* Integration smoke L8: one 44px control height for the whole toolbar row («Columnas», «Nueva promoción»), as the
+ * other list pages (sales, products, procurement). */
+.promotions-visual .hf-toolbar-actions :where(button, [data-slot='root']):not([role='switch'], [role='checkbox']) {
+  min-height: var(--hf-control-height);
+}
+
 @media (min-width: 768px) {
   .promotions-visual .hf-toolbar-select.hf-toolbar-select { width: 9.5rem; }
   .promotions-visual .hf-toolbar-search { max-width: 16rem; }

@@ -20,6 +20,10 @@
 
 /* List cells */
 .tr-folio { display: grid; gap: 2px; min-width: 0; }
+/* Integration smoke L5: «T1 · 2 productos» on the first line, the route «Sucursal Norte → Sucursal Centro» under it. */
+.tr-folio-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.tr-folio-line > .tr-row-link { flex: none; width: auto; }
+.tr-folio-line > .hf-row-secondary { flex: none; }
 .tr-next { display: inline-flex; align-items: center; gap: 4px; color: var(--hf-muted); font-size: 13px; }
 .tr-next.is-warning { color: var(--hf-warning); font-weight: 600; }
 .tr-next svg, .tr-next [class*='i-lucide'] { width: 14px; height: 14px; flex: none; }
@@ -59,6 +63,11 @@
 .tr-head > span { padding: 0 12px; }
 .tr-dest { display: grid; gap: 2px; min-width: 0; font-size: 13px; line-height: 1.35; }
 .tr-dest b { overflow: hidden; color: var(--hf-heading); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+/* Integration smoke M3/L2: «No llegó» and «Mismo producto» say where nothing new went; quiet, never a product name. */
+.tr-dest.is-muted b { color: var(--hf-muted); font-weight: 500; }
+/* Integration smoke L1/M2: a result badge keeps its own width (the cell's grid would stretch it) and wraps inside the
+ * column instead of running into «Se guardó en». */
+.tr-row .rc-cell > .hf-status-badge { justify-self: start; }
 .tr-why { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--hf-muted); font-size: 12px; }
 .tr-why.is-warning { color: var(--hf-warning); font-weight: 600; }
 .tr-why svg, .tr-why [class*='i-lucide'] { width: 14px; height: 14px; flex: none; }
@@ -99,7 +108,8 @@
 
 /* Draft with «Disponible en {origen}» (read gap §4.2). */
 .tr-row.is-draft.has-available { grid-template-columns: minmax(0, 1fr) 104px 156px 176px 56px; }
-.tr-row.is-result.has-destination { grid-template-columns: minmax(0, 1fr) 84px 84px 176px 220px 200px; }
+/* Integration smoke M2: the result column fits «Faltó 1 · devuelto a su stock» on one line at 1440; «Avisos» gives the room. */
+.tr-row.is-result.has-destination { grid-template-columns: minmax(0, 1fr) 84px 84px 216px 220px 160px; }
 
 /* Product search (design 01 «Escanea o busca para agregar»): results only for the term typed. */
 .tr-search { position: relative; display: grid; gap: 4px; min-width: 0; width: min(100%, 420px); }

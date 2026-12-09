@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import type { BranchTransfer, ShortageAction, TransferLine } from '../interfaces/transfer.types'
-import { lineName, shortageActionLabels, warningText, type Tone } from '../utils/transfer-presentation'
+import { lineName, receiveWarnings, savedIn, shortageActionLabels, warningText, type Tone } from '../utils/transfer-presentation'
 import TransferShortageResolver from './TransferShortageResolver.vue'
 
 // What was sent and, once received, what arrived (design 01 «Resolver faltante» rows): Enviado · Llegó · Resultado ·
@@ -26,13 +26,14 @@ function result(line: TransferLine): { label: string; tone: Tone } {
   if (over > 0) return { label: `Sobró ${over}`, tone: props.transfer.status === 'RECEIVED' ? 'neutral' : 'warning' }
   return { label: 'Completo', tone: 'success' }
 }
-// Read gap §4.2: names frozen at receive, both branches see them («Se guardó en …»).
-// §11: a line received as 0 (NOT_RECEIVED) has no destination and reads «No llegó» there.
-const notReceived = (line: TransferLine) => line.warnings.includes('NOT_RECEIVED')
-const savedIn = (line: TransferLine) => line.destinationProductName ? [line.destinationProductName, line.destinationVariantName].filter(Boolean).join(' · ') : notReceived(line) ? warningText('NOT_RECEIVED') : ''
-// NOT_RECEIVED already shows in «Se guardó en» when that column is on screen.
-const warningsOf = (line: TransferLine) => showDestination.value ? line.warnings.filter(code => code !== 'NOT_RECEIVED') : line.warnings
+// Read gap §4.2: names frozen at receive, both branches see them («Se guardó en …»). Integration smoke M3/L2: a line
+// received as 0 reads «No llegó» (§11, §12.20) and the same product «Mismo producto», both muted.
 const showDestination = computed(() => lines.value.some(line => Boolean(line.destinationProductName)))
+const warningsOf = (line: TransferLine) => {
+  const warnings = receiveWarnings(line)
+  // NOT_RECEIVED already shows in «Se guardó en» when that column is on screen.
+  return showDestination.value ? warnings.filter(code => code !== 'NOT_RECEIVED') : warnings
+}
 const lots = (line: TransferLine) => (line.sentLots ?? []).map(lot => `${lot.lotNumber} × ${lot.quantity}`).join(' · ')
 </script>
 
@@ -47,10 +48,11 @@ const lots = (line: TransferLine) => (line.sentLots ?? []).map(lot => `${lot.lot
           </div>
           <StatusBadge :label="result(line).label" :tone="result(line).tone" aria-prefix="Resultado:" />
         </div>
-        <p v-if="line.destinationProductName" class="rc-sub">Se guardó en <b>{{ savedIn(line) }}</b></p>
+        <p v-if="savedIn(line).kind === 'same'" class="rc-sub">Se guardó en el mismo producto</p>
+        <p v-else-if="savedIn(line).kind === 'product'" class="rc-sub">Se guardó en <b>{{ savedIn(line).text }}</b></p>
         <p v-if="line.surplusNote" class="tr-note">«{{ line.surplusNote }}»</p>
         <p v-if="line.shortageResolution" class="tr-note">«{{ line.shortageResolution.reason }}»<template v-if="line.shortageResolution.resolvedBy"> · {{ line.shortageResolution.resolvedBy.displayName }}</template></p>
-        <p v-for="warning in line.warnings" :key="warning" class="tr-notice is-warning"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ warningText(warning) }}</p>
+        <p v-for="warning in receiveWarnings(line)" :key="warning" class="tr-notice is-warning"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ warningText(warning) }}</p>
         <TransferShortageResolver v-if="resolvable && pendingLines.includes(line)" :line="line" :source-name="transfer.source.name" :disabled="disabled" :primary="pendingLines.length === 1" @resolve="(action, reason) => emit('resolve', line.id, action, reason)" />
       </li>
     </ul>
@@ -68,11 +70,13 @@ const lots = (line: TransferLine) => (line.sentLots ?? []).map(lot => `${lot.lot
           <div role="cell" class="rc-cell rc-num"><span class="rc-fig hf-figure">{{ line.quantity }}</span></div>
           <div role="cell" class="rc-cell rc-num"><span class="rc-fig hf-figure">{{ received ? line.receivedQuantity ?? 0 : '—' }}</span></div>
           <div role="cell" class="rc-cell">
-            <StatusBadge :label="result(line).label" :tone="result(line).tone" aria-prefix="Resultado:" />
+            <StatusBadge :label="result(line).label" :tone="result(line).tone" aria-prefix="Resultado:" wrap />
             <span v-if="line.surplusNote" class="tr-note">«{{ line.surplusNote }}»</span>
             <span v-if="line.shortageResolution" class="tr-note">«{{ line.shortageResolution.reason }}»<template v-if="line.shortageResolution.resolvedBy"> · {{ line.shortageResolution.resolvedBy.displayName }}</template></span>
           </div>
-          <div v-if="showDestination" role="cell" class="rc-cell"><span class="tr-dest"><b :title="savedIn(line)">{{ savedIn(line) || '—' }}</b></span></div>
+          <div v-if="showDestination" role="cell" class="rc-cell">
+            <span class="tr-dest" :class="{ 'is-muted': savedIn(line).kind !== 'product' }"><b :title="savedIn(line).kind === 'product' ? savedIn(line).text : undefined">{{ savedIn(line).text || '—' }}</b></span>
+          </div>
           <div role="cell" class="rc-cell">
             <span v-for="warning in warningsOf(line)" :key="warning" class="tr-notice is-warning"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ warningText(warning) }}</span>
             <span v-if="!warningsOf(line).length" class="rc-sub">—</span>

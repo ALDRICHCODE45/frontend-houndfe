@@ -15,6 +15,8 @@
  *   icon         — icon used when urgent (default triangle-alert)
  *   ariaLabel    — full aria-label override
  *   ariaPrefix   — prefix used when ariaLabel is not provided (default "Estado:")
+ *   wrap         — the label wraps onto a second line instead of being cut (a long
+ *                  state in a narrow table column, e.g. «Revertida · pagada (reclamar reembolso)»)
  */
 import { computed } from 'vue'
 import { statusBadgeTone, type AppBadgeTone } from '@/core/shared/utils/badge.utils'
@@ -27,12 +29,14 @@ const props = withDefaults(
     icon?: string
     ariaLabel?: string
     ariaPrefix?: string
+    wrap?: boolean
   }>(),
   {
     tone: 'neutral',
     urgent: false,
     icon: 'i-lucide-triangle-alert',
     ariaPrefix: 'Estado:',
+    wrap: false,
   },
 )
 
@@ -48,6 +52,7 @@ const resolvedAriaLabel = computed(
     role="img"
     :data-tone="resolvedTone"
     :data-urgent="urgent ? 'true' : undefined"
+    :data-wrap="wrap ? 'true' : undefined"
     :aria-label="resolvedAriaLabel"
   >
     <UIcon v-if="urgent" :name="icon" :data-icon="icon" class="hf-status-badge__icon" aria-hidden="true" />

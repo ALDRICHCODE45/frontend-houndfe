@@ -64,7 +64,15 @@ const pieces = computed(() => totalPieces(buffer))
 const showAvailable = computed(() => buffer.lines.some(row => row.available !== null))
 // Audit M2: a quantity above what is available now is a known rejection; it blocks «Enviar» and says why.
 const short = computed(() => buffer.lines.filter(exceedsAvailable).length)
-const blocker = computed(() => short.value ? `${productsText(short.value)} ${plural(short.value, 'no alcanza', 'no alcanzan')} con lo disponible en ${props.sourceName}` : '')
+const shortText = computed(() => short.value ? `${productsText(short.value)} ${plural(short.value, 'no alcanza', 'no alcanzan')} con lo disponible en ${props.sourceName}` : '')
+// Integration smoke L6: nothing to send yet (no destination or no products) keeps «Enviar» disabled and says what is
+// missing; «Guardar borrador» still validates on click with the errors under each field.
+const missing = computed(() => {
+  const parts = [!buffer.destTenantId ? 'elige la sucursal' : '', !buffer.lines.length ? 'agrega productos' : ''].filter(Boolean)
+  return parts.length ? `Para enviar, ${parts.join(' y ')}` : ''
+})
+const blocker = computed(() => shortText.value || missing.value)
+const blockerNote = computed(() => blocker.value && `No se puede enviar: ${blocker.value.charAt(0).toLowerCase()}${blocker.value.slice(1)}.`)
 const summary = computed(() => productsText(buffer.lines.length))
 async function valid() {
   attempted.value = true
@@ -127,17 +135,18 @@ async function send() {
     <footer class="rc-foot" :class="{ 'is-mobile': mobile }">
       <div class="rc-summary" aria-live="polite">
         <span class="rc-summary-item">{{ summary }}</span>
-        <span v-if="blocker" data-testid="draft-blocker" class="rc-summary-item is-warning"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ blocker }}</span>
+        <span v-if="shortText" data-testid="draft-blocker" class="rc-summary-item is-warning"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ shortText }}</span>
+        <span v-else-if="canSend && missing" data-testid="draft-send-missing" class="rc-summary-item">{{ missing }}</span>
         <span v-for="item in liveShortages" :key="item.lineId" class="rc-summary-item is-warning"><UIcon name="i-lucide-triangle-alert" aria-hidden="true" />{{ item.text }}</span>
       </div>
       <div class="tr-total"><span>Salen de {{ sourceName }} al enviar</span><b class="hf-figure">{{ piecesText(pieces) }}</b></div>
       <div class="rc-actions">
         <UButton v-if="canSave" type="button" data-testid="draft-save" color="neutral" variant="outline" :disabled="disabled" @click="save">Guardar borrador</UButton>
         <UButton v-else type="button" color="neutral" variant="outline" :disabled="disabled" @click="emit('close')">Cerrar</UButton>
-        <button v-if="canSend" type="button" data-testid="draft-send" class="hf-primary-control" :disabled="disabled || short > 0" :aria-describedby="blocker ? 'draft-blocker-note' : undefined" @click="send">
+        <button v-if="canSend" type="button" data-testid="draft-send" class="hf-primary-control" :disabled="disabled || Boolean(blocker)" :aria-describedby="blocker ? 'draft-blocker-note' : undefined" @click="send">
           <UIcon name="i-lucide-send" aria-hidden="true" />{{ mobile || !destinationName ? 'Enviar' : `Enviar a ${destinationName}` }}
         </button>
-        <span v-if="blocker" id="draft-blocker-note" class="sr-only">No se puede enviar: {{ blocker }}.</span>
+        <span v-if="blocker" id="draft-blocker-note" class="sr-only">{{ blockerNote }}</span>
       </div>
     </footer>
   </form>

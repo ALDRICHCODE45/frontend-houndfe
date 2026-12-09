@@ -38,9 +38,11 @@ const { columnOrder, columnPinning, columnSizing, columnVisibility, density, res
 const open = (receipt: GoodsReceiptSummary) => emit('open', receipt)
 const { rowProps } = useClickableRow<GoodsReceiptSummary>(open, { focusable: false })
 // Report 7.1: one badge per receipt; a reversed one reads «Revertida · sin adeudo», never «Por pagar».
+// Integration smoke M1: «Revertida · pagada (reclamar reembolso)» is longer than the column; it wraps instead of
+// hiding the action, and keeps the full label as its title for a column the user narrowed.
 const paymentBadge = (receipt: GoodsReceiptSummary) => {
   const state = receiptPaymentState(receipt)
-  return { label: state.label, tone: state.tone, ariaPrefix: state.reversed ? 'Estado:' : 'Pago:' }
+  return { label: state.label, tone: state.tone, ariaPrefix: state.reversed ? 'Estado:' : 'Pago:', wrap: true, title: state.label }
 }
 const total = (receipt: GoodsReceiptSummary) => formatCentsMXN(receipt.totals.totalCents)
 </script>

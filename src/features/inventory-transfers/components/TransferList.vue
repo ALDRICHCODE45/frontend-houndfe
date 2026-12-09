@@ -7,10 +7,12 @@ import { useClickableRow } from '@/core/shared/composables/useClickableRow'
 import { useTablePreferences } from '@/core/shared/composables/useTablePreferences'
 import type { TableColumn } from '@/core/shared/types/table.types'
 import type { BranchTransfer } from '../interfaces/transfer.types'
-import { dateText, nextStep, otherBranchText, statusLabels, statusTones } from '../utils/transfer-presentation'
+import { dateText, folioLabel, nextStep, routeText, statusLabels, statusTones } from '../utils/transfer-presentation'
 import { plural, productsText } from '../utils/plural'
 
-// Design 01 «Bandeja»: Folio (with the other branch and the products), Estado, Piezas, Qué sigue, Fecha, ⋮.
+// Design 01 «Bandeja»: Folio (with the route and the products), Estado, Piezas, Qué sigue, Fecha, ⋮.
+// Integration smoke L5: each branch numbers what it sends, so «T1» can appear twice (Norte's and Centro's); the route
+// «Sucursal Norte → Sucursal Centro» under the folio, and the folio's name, tell them apart.
 const props = defineProps<{ items: readonly BranchTransfer[]; loading?: boolean; fetching?: boolean; error?: boolean; filtered?: boolean; canCreate?: boolean; canCancel?: boolean; emptyTitle: string; emptyDescription: string; now: Date }>()
 const emit = defineEmits<{ open: [transfer: BranchTransfer]; cancel: [transfer: BranchTransfer]; refresh: []; create: []; 'clear-filters': [] }>()
 defineSlots<{ filters?: () => unknown; above?: () => unknown }>()
@@ -19,9 +21,9 @@ const data = computed(() => [...props.items])
 const emptyState = computed(() => ({ title: props.emptyTitle, description: props.emptyDescription, ...(props.canCreate ? { actionLabel: 'Nuevo traspaso' } : {}) }))
 const right = { class: { th: 'text-right', td: 'text-right' } }
 const columns: TableColumn<BranchTransfer, unknown>[] = [
-  { accessorKey: 'folio', header: 'Folio', enableSorting: false, size: 220 },
+  { accessorKey: 'folio', header: 'Folio', enableSorting: false, size: 264 },
   { id: 'status', header: 'Estado', enableSorting: false, size: 200 },
-  { accessorKey: 'totalQuantity', header: 'Piezas', enableSorting: false, size: 112, meta: right },
+  { accessorKey: 'totalQuantity', header: 'Piezas', enableSorting: false, size: 96, meta: right },
   // Audit A2: «Qué sigue» is the signal of a stuck transfer; it gets its own width and never truncates silently.
   { id: 'next', header: 'Qué sigue', enableSorting: false, size: 280, minSize: 240 },
   { id: 'date', header: 'Fecha', enableSorting: false, size: 160 },
@@ -59,8 +61,11 @@ function onAction(transfer: BranchTransfer, key: string) { if (key === 'cancel')
         <!-- Audit A2: the marker lets the table tint the whole stuck row on --hf-warning-soft (tr:has()). -->
         <span v-if="row.original.stale" class="tr-stale-mark" aria-hidden="true" />
         <div class="tr-folio">
-          <button type="button" data-testid="transfer-row" class="hf-row-primary tr-row-link" @click="open(row.original)">{{ row.original.folio }}</button>
-          <span class="hf-row-secondary">{{ otherBranchText(row.original) }} · {{ products(row.original) }}</span>
+          <span class="tr-folio-line">
+            <button type="button" data-testid="transfer-row" class="hf-row-primary tr-row-link" :aria-label="folioLabel(row.original)" :title="folioLabel(row.original)" @click="open(row.original)">{{ row.original.folio }}</button>
+            <span class="hf-row-secondary">· {{ products(row.original) }}</span>
+          </span>
+          <span data-testid="transfer-route" class="hf-row-secondary" :title="routeText(row.original)">{{ routeText(row.original) }}</span>
         </div>
       </template>
       <template #status-cell="{ row }"><StatusBadge v-bind="badge(row.original)" /></template>
@@ -78,8 +83,11 @@ function onAction(transfer: BranchTransfer, key: string) { if (key === 'cancel')
       <template #mobile-card="{ row }">
         <article class="tr-card" :class="{ 'is-stale': row.stale }" v-bind="rowProps(row)">
           <div class="tr-card-text">
-            <button type="button" class="hf-row-primary tr-row-link" @click="open(row)">{{ row.folio }}</button>
-            <span class="hf-row-secondary">{{ otherBranchText(row) }} · {{ products(row) }}</span>
+            <span class="tr-folio-line">
+              <button type="button" class="hf-row-primary tr-row-link" :aria-label="folioLabel(row)" @click="open(row)">{{ row.folio }}</button>
+              <span class="hf-row-secondary">· {{ products(row) }}</span>
+            </span>
+            <span data-testid="transfer-route" class="hf-row-secondary">{{ routeText(row) }}</span>
             <span class="tr-next" :class="{ 'is-warning': nextStep(row, now).tone === 'warning' }">
               <UIcon v-if="nextStep(row, now).icon" :name="nextStep(row, now).icon!" aria-hidden="true" />{{ nextStep(row, now).text }}
             </span>

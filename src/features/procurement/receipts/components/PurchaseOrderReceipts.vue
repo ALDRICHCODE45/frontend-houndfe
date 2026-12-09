@@ -41,4 +41,6 @@ function go(event: MouseEvent, id: string) {
 .order-receipts { display: grid; gap: 8px; }
 .order-receipt { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--hf-border); }
 .order-receipt-total { margin-left: auto; }
+/* Integration smoke L8: a short folio («C4») still gets a 44px-wide target (the link is already 44px tall). */
+.order-receipt .order-link { min-width: 44px; }
 </style>

@@ -207,6 +207,7 @@ function isReferenceTruncated(reference: string | null): boolean {
             variant="ghost"
             color="neutral"
             icon="i-lucide-pencil"
+            class="min-h-11 min-w-11 justify-center"
             :disabled="loading"
             :data-testid="`payment-edit-${payment.paymentId}`"
             aria-label="Editar referencia"

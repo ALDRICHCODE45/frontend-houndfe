@@ -179,7 +179,10 @@ const toggleLabel = (row: KardexRow) => `${isOpen(row) ? 'Ocultar' : 'Ver'} el d
 </template>
 
 <style scoped>
-.kardex-sale { justify-self: start; min-height: 24px; padding: 0; border: 0; background: none; color: var(--hf-action); font-size: 13px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.kardex-sale { position: relative; justify-self: start; min-height: 24px; padding: 0; border: 0; background: none; color: var(--hf-action); font-size: 13px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+/* Integration smoke L8: in the desktop cell the link keeps its 24px line but its hit area is 44px tall and at least
+ * 44px wide («Ver T1»), like the photo ⋯ (product-images.css), so the row does not grow. */
+.kardex-sale::after { content: ''; position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); }
 .kardex-sale:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; border-radius: 2px; }
 /* Audit M13: a touch target of 44px for the links of a phone card («Ver T4», «Ver recepción», the sale folio). */
 .kardex-card .kardex-sale { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }

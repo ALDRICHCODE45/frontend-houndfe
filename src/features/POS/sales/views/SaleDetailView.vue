@@ -466,6 +466,7 @@ watch(
                 variant="ghost"
                 color="neutral"
                 size="sm"
+                class="min-h-11 min-w-11 justify-center"
                 aria-label="Volver"
                 @click="goBack"
               />

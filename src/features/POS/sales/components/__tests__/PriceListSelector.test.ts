@@ -14,6 +14,7 @@
 // system-wide default price list — it's always active, never "no list".
 import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import PriceListSelector from '../PriceListSelector.vue'
 import type { Sale } from '../../interfaces/sale.types'
@@ -259,5 +260,16 @@ describe('PriceListSelector — compact (POS one-row cart header)', () => {
 
     expect(wrapper.get('[data-testid="price-list-active-label"]').classes()).not.toContain('sr-only')
     expect(wrapper.html()).not.toContain('Lista de precios:')
+  })
+})
+
+// Integration smoke L7: the trailing chevron of UInputMenu is reka's ComboboxTrigger, named «Show popup» in English.
+describe('PriceListSelector — Spanish accessible names', () => {
+  it('names the chevron trigger «Abrir lista de precios»', async () => {
+    const wrapper = mountSelector({}, { preSeedLists: sampleLists })
+    await nextTick()
+    const trigger = wrapper.get('button[aria-haspopup="listbox"]')
+    expect(trigger.attributes('aria-label')).toBe('Abrir lista de precios')
+    expect(wrapper.html()).not.toContain('Show popup')
   })
 })
