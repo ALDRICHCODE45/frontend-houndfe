@@ -43,6 +43,22 @@ import ProductSummaryPanel from '../components/ProductSummaryPanel.vue'
 import ProductVariantsTable, {
   type ProductVariantRow,
 } from '../components/ProductVariantsTable.vue'
+import ProductAxesEditor, { type AxisItem } from '../components/ProductAxesEditor.vue'
+import ProductAxisAddModal, { type AxisAddVariantRow } from '../components/ProductAxisAddModal.vue'
+import { useProductAxes } from '../composables/useProductAxes'
+import {
+  COMBINATION_DUPLICATE_MESSAGE,
+  PRODUCT_AXIS_SUGGESTIONS,
+  SERVICE_AXIS_SUGGESTIONS,
+  axisValueError,
+  composeVariantName,
+  hasDuplicateCombination,
+  isDuplicateCombination,
+  missingAxisValueMessage,
+  variantAxisErrorMessage,
+  variantDisplayName,
+  variantValuesFor,
+} from '../utils/variantAxes'
 import { productStatusConfig } from '../utils/productStatusConfig.utils'
 import { productStockTotal } from '../utils/productStockTotal'
 import {
@@ -223,7 +239,21 @@ const variantSchema = z.object({
   purchaseCost: optionalMoneyText(),
 })
 
-type VariantFormState = z.infer<typeof variantSchema>
+/** Handoff 68: with axes, one required value per axis replaces Opción/Valor (`axisValues`, in axis order). */
+type VariantFormState = z.infer<typeof variantSchema> & { axisValues: string[] }
+
+function axesVariantSchema(axisNames: readonly string[]) {
+  return variantSchema.extend({
+    option: z.string().optional().default(''),
+    value: z.string().optional().default(''),
+    axisValues: z.array(z.string()).superRefine((values, ctx) => {
+      axisNames.forEach((axis, index) => {
+        const error = axisValueError(axis, values[index] ?? '')
+        if (error) ctx.addIssue({ code: z.ZodIssueCode.custom, message: error, path: [index] })
+      })
+    }),
+  })
+}
 
 const lotSchema = z.object({
   lotNumber: z.string().trim().min(2, 'El lote debe tener al menos 2 caracteres').max(120),
@@ -319,6 +349,7 @@ const variantState = reactive<VariantFormState>({
   option: '',
   customOption: '',
   value: '',
+  axisValues: [],
   sku: '',
   barcode: '',
   quantity: 0,
@@ -352,6 +383,8 @@ function nextLocalId(): string {
 }
 
 const pendingVariants = ref<PendingVariant[]>([])
+/** Handoff 68, create mode: the axes the new product will be created with, in order. */
+const pendingAxes = ref<AxisItem[]>([])
 const pendingLots = ref<PendingLot[]>([])
 const pendingPriceLists = ref<PendingPriceList[]>([])
 const isAddPriceListPickerOpen = ref(false)
@@ -532,6 +565,52 @@ const { data: lots, isFetching: isFetchingLots, isError: isLotsError, refetch: r
 const variantsList = computed(() => variants.value ?? [])
 const lotsList = computed(() => lots.value ?? [])
 
+// ── Variant axes (handoff 68) ──
+const savedAxes = computed(() => product.value?.axes ?? [])
+/** The axes the editor, the table and the variant form use: local while creating, saved otherwise. */
+const editorAxes = computed<AxisItem[]>(() =>
+  isCreateMode.value ? pendingAxes.value : savedAxes.value.map((axis) => ({ key: axis.id, name: axis.name })),
+)
+const axisNames = computed(() => editorAxes.value.map((axis) => axis.name))
+const hasAxes = computed(() => axisNames.value.length > 0)
+/** A new product always offers axes where variants are added (adding one turns variants on); a saved
+ * product needs variants on (PRODUCT_AXES_REQUIRE_VARIANTS). */
+const showAxesEditor = computed(() => isCreateMode.value || Boolean(product.value?.hasVariants))
+/** D3: a saved product's new axis needs a value per variant, so it waits for the variants to load. */
+const addAxisDisabledReason = computed(() => {
+  if (isCreateMode.value) return undefined
+  if (isVariantsError.value) return 'No se pudieron cargar las variantes; usa «Reintentar» en la tabla para agregar un eje.'
+  if (variants.value === undefined) return 'Espera a que carguen las variantes para agregar un eje.'
+  return undefined
+})
+const axisSuggestions = computed(() =>
+  isService(formState.type) ? SERVICE_AXIS_SUGGESTIONS : PRODUCT_AXIS_SUGGESTIONS,
+)
+/** Create-mode axis messages (a removal that would repeat a combination). */
+const axesError = shallowRef('')
+const variantFormError = shallowRef('')
+const activeVariantSchema = computed(() => (hasAxes.value ? axesVariantSchema(axisNames.value) : variantSchema))
+// The next product answer comes from an axes endpoint: it changes no form field, so unsaved edits stay.
+const keepFormOnProductReplace = shallowRef(false)
+const productAxes = useProductAxes({
+  productId: productIdOrEmpty,
+  tenantId,
+  toast: (options) => toast.add(options),
+  beforeReplace: () => {
+    keepFormOnProductReplace.value = true
+  },
+})
+const axisAddModal = reactive({ open: false, name: '' })
+const axisAddRows = computed<AxisAddVariantRow[]>(() =>
+  variantsList.value.map((variant) => ({
+    id: variant.id,
+    label: variantDisplayName(variant),
+    currentValues: hasAxes.value ? variantValuesFor(variant, axisNames.value) : [],
+    // The first axis of a names-only product replaces each name: start from it.
+    prefill: hasAxes.value ? '' : variant.name,
+  })),
+)
+
 // WU4/WU5: pristine advanced snapshot from the authoritative server response.
 const pristineAdvanced = computed(() => {
   const pristine = product.value
@@ -566,6 +645,17 @@ const availablePriceListOptions = computed(() => {
 
 const variantGroups = computed(() => {
   const grouped = new Map<string, { option: string; values: string[] }>()
+
+  // With axes, a card per axis with its distinct values (T3: options, not the first-axis option/value).
+  if (hasAxes.value) {
+    const rows = variantTableRows.value
+    return axisNames.value
+      .map((axis, index) => ({
+        option: axis,
+        values: [...new Set(rows.map((row) => row.options?.[index]?.trim() ?? '').filter(Boolean))],
+      }))
+      .filter((group) => group.values.length > 0)
+  }
 
   // Use pending variants in create mode, backend variants in edit mode
   const items = isCreateMode.value
@@ -779,6 +869,8 @@ function snapshotForm() {
 function resetCreateState() {
   Object.assign(formState, getDefaultFormState())
   pendingVariants.value = []
+  pendingAxes.value = []
+  axesError.value = ''
   pendingLots.value = []
   pendingPriceLists.value = []
   isAddPriceListPickerOpen.value = false
@@ -798,8 +890,18 @@ watch(
 
 watch(
   () => product.value,
-  (productValue) => {
+  (productValue, previousValue) => {
     if (!productValue || isCreateMode.value) return
+    if (keepFormOnProductReplace.value) {
+      keepFormOnProductReplace.value = false
+      const sameForm =
+        previousValue != null &&
+        JSON.stringify(visibleFormInput(productValue)) === JSON.stringify(visibleFormInput(previousValue))
+      if (sameForm) {
+        savedAt.value = productValue.updatedAt ?? null
+        return
+      }
+    }
     Object.assign(formState, visibleFormInput(productValue))
     savedAt.value = productValue.updatedAt ?? null
     snapshotForm()
@@ -814,7 +916,7 @@ const dirtyCount = computed(() => {
   const keys = new Set([...Object.keys(pristine), ...Object.keys(current)])
   let changed = [...keys].filter((key) => JSON.stringify(current[key]) !== JSON.stringify(pristine[key])).length
   if (isCreateMode.value) {
-    changed += pendingVariants.value.length + pendingLots.value.length
+    changed += pendingVariants.value.length + pendingLots.value.length + pendingAxes.value.length
     // Only priced lists reach the payload (buildFullCreatePayload); the auto-attached zero lists are no change.
     changed += pendingPriceLists.value.filter((pl) => pl.priceCents > 0 || (pl.tierPrices?.length ?? 0) > 0).length
   }
@@ -968,6 +1070,8 @@ function mapDomainError(error: AxiosError<DomainApiError>): string {
   if (backorderMessage) return backorderMessage
   const variantDeleteMessage = backorderVariantDeleteMessage(error)
   if (variantDeleteMessage) return variantDeleteMessage
+  const axisMessage = variantAxisErrorMessage(error)
+  if (axisMessage) return axisMessage
   return response.message
     ? translateServerMessage(response.message)
     : 'No pudimos completar la operación. Reintenta en unos segundos.'
@@ -990,10 +1094,12 @@ function resetBrandForm() {
 }
 
 function resetVariantForm() {
+  variantFormError.value = ''
   Object.assign(variantState, {
     option: '',
     customOption: '',
     value: '',
+    axisValues: axisNames.value.map(() => ''),
     sku: '',
     barcode: '',
     quantity: 0,
@@ -1043,12 +1149,20 @@ function buildFullCreatePayload(formValues: MainFormValues): CreateProductPayloa
     base.priceCents = publicoPriceList.priceCents
   }
 
+  // Handoff 68: the axes in order, and one option per axis on every variant (the name is composed).
+  const withAxes = formValues.hasVariants && pendingAxes.value.length > 0
+  if (withAxes) base.axes = pendingAxes.value.map((axis) => ({ name: axis.name }))
+
   // Inline variants
   if (formValues.hasVariants && pendingVariants.value.length > 0) {
     const showInventory = inventoryFieldsVisible(formValues.type)
     base.variants = pendingVariants.value.map((v) => ({
-      option: v.option || undefined,
-      value: v.value || undefined,
+      ...(withAxes
+        ? { options: pendingAxes.value.map((axis) => ({ axis: axis.name, value: (v.axisValues?.[axis.key] ?? '').trim() })) }
+        : v.option
+          ? { option: v.option, value: v.value || undefined }
+          : // D1: a variant without option (its last axis removed) is created by its name.
+            { name: v.value.trim() }),
       ...(showInventory && v.sku ? { sku: v.sku } : {}),
       ...(showInventory && v.barcode ? { barcode: v.barcode } : {}),
       quantity: showInventory ? v.quantity : 0,
@@ -1470,7 +1584,28 @@ function closeCreateBrandModal() {
   resetBrandForm()
 }
 
-function openAddVariantModal() {
+/**
+ * New product: adding a variant or an axis turns variants on, like the «Tiene variantes» switch (whose
+ * watcher zeroes the stock). With stock typed, it asks first, as the first variant of a saved product does.
+ */
+async function ensureVariantsOn(): Promise<boolean> {
+  if (!isCreateMode.value || formState.hasVariants) return true
+  if (formState.useStock && formState.quantity > 0) {
+    const ok = await useConfirm().confirm({
+      title: '¿Activar variantes?',
+      description: 'El stock actual pasa a 0.',
+      confirmLabel: 'Activar variantes',
+      cancelLabel: 'Cancelar',
+      tone: 'danger',
+    })
+    if (!ok) return false
+  }
+  formState.hasVariants = true
+  return true
+}
+
+async function openAddVariantModal() {
+  if (!(await ensureVariantsOn())) return
   resetVariantForm()
   isVariantModalOpen.value = true
 }
@@ -1486,6 +1621,7 @@ function openEditVariantModal(variantId: string) {
       option,
       customOption,
       value: pending.value,
+      axisValues: editorAxes.value.map((axis) => pending.axisValues?.[axis.key] ?? ''),
       sku: pending.sku,
       barcode: pending.barcode,
       quantity: pending.quantity,
@@ -1508,6 +1644,7 @@ function openEditVariantModal(variantId: string) {
     option,
     customOption,
     value: variant.value ?? variant.name,
+    axisValues: variantValuesFor(variant, axisNames.value),
     sku: variant.sku ?? '',
     barcode: variant.barcode ?? '',
     quantity: variant.quantity,
@@ -1827,6 +1964,13 @@ function handleSubmitMainForm(event: FormSubmitEvent<MainFormValues>) {
   if (!canSubmitMainForm.value) return
 
   if (isCreateMode.value) {
+    const blocker = pendingAxesBlocker()
+    if (blocker) {
+      saveError.value = blocker
+      activeTask.value = 'presentations'
+      toast.add({ title: 'Revisa las variantes', description: blocker, color: 'error' })
+      return
+    }
     createMutation.mutate(event.data)
     return
   }
@@ -1919,7 +2063,223 @@ function handleCreateLot(event: FormSubmitEvent<LotFormState>) {
   })
 }
 
+/** Handoff 68: the values per axis of the other variants, to refuse a repeated combination. */
+function otherCombinations(exceptId: string | null): string[][] {
+  if (isCreateMode.value) {
+    return pendingVariants.value
+      .filter((pv) => pv._localId !== exceptId)
+      .map((pv) => editorAxes.value.map((axis) => pv.axisValues?.[axis.key] ?? ''))
+  }
+  return variantsList.value
+    .filter((variant) => variant.id !== exceptId)
+    .map((variant) => variantValuesFor(variant, axisNames.value))
+}
+
+function pendingAxisValues(values: readonly string[]): Record<string, string> {
+  return Object.fromEntries(editorAxes.value.map((axis, index) => [axis.key, values[index] ?? '']))
+}
+
+/** The pending name follows its values (only the filled ones while a cell is still empty). */
+function syncPendingName(pending: PendingVariant) {
+  if (pendingAxes.value.length === 0) return
+  pending.value = composeVariantName(
+    pendingAxes.value.map((axis) => pending.axisValues?.[axis.key] ?? '').filter((value) => value.trim()),
+  )
+}
+
+function submitAxesVariant(data: VariantFormState) {
+  const showInventory = inventoryFieldsVisible(formState.type)
+  const values = variantState.axisValues.slice(0, axisNames.value.length).map((value) => value.trim())
+  if (isDuplicateCombination(values, otherCombinations(editingVariantId.value))) {
+    variantFormError.value = COMBINATION_DUPLICATE_MESSAGE
+    return
+  }
+  variantFormError.value = ''
+
+  if (isCreateMode.value) {
+    const costCents = moneyTextToCents(data.purchaseCost)
+    const axisValues = pendingAxisValues(values)
+    const name = composeVariantName(values)
+    const index = editingVariantId.value
+      ? pendingVariants.value.findIndex((v) => v._localId === editingVariantId.value)
+      : -1
+    if (index !== -1) {
+      pendingVariants.value[index] = {
+        ...pendingVariants.value[index]!,
+        option: '',
+        value: name,
+        axisValues,
+        ...(showInventory ? { sku: data.sku, barcode: data.barcode } : {}),
+        quantity: showInventory ? data.quantity : 0,
+        minQuantity: showInventory ? data.minQuantity : 0,
+        purchaseNetCostCents: costCents,
+      }
+    } else if (!editingVariantId.value) {
+      pendingVariants.value.push({
+        _localId: nextLocalId(),
+        option: '',
+        value: name,
+        axisValues,
+        sku: showInventory ? data.sku : '',
+        barcode: showInventory ? data.barcode : '',
+        quantity: showInventory ? data.quantity : 0,
+        minQuantity: showInventory ? data.minQuantity : 0,
+        purchaseNetCostCents: costCents,
+        publicPriceCents: 0,
+        variantPrices: pendingPriceLists.value.map((pl) => ({
+          priceListId: pl.priceListId,
+          priceListName: pl.priceListName,
+          priceCents: 0,
+          tierPrices: [],
+        })),
+      })
+    }
+    resetVariantForm()
+    isVariantModalOpen.value = false
+    return
+  }
+
+  const costCentsEdit = moneyTextToCents(data.purchaseCost) ?? undefined
+  // The server composes the name from the options and ignores any name sent.
+  const payload: UpdateVariantPayload = {
+    options: axisNames.value.map((axis, index) => ({ axis, value: values[index] ?? '' })),
+    ...(showInventory && data.sku ? { sku: data.sku } : {}),
+    ...(showInventory && data.barcode ? { barcode: data.barcode } : {}),
+    ...(showInventory ? { minQuantity: data.minQuantity } : {}),
+    ...(costCentsEdit != null ? { purchaseNetCostCents: costCentsEdit } : {}),
+  }
+  if (editingVariantId.value) {
+    updateVariantMutation.mutate({ variantId: editingVariantId.value, values: payload })
+    return
+  }
+  const createPayload: CreateVariantPayload = { ...payload, quantity: showInventory ? data.quantity : 0 }
+  if (firstVariantZeroesStock.value) {
+    firstVariantConfirm.value = { open: true, payload: createPayload }
+    return
+  }
+  createVariantMutation.mutate(createPayload)
+}
+
+// ── Axes actions: local while creating, the axes endpoints for a saved product ──
+
+function addPendingAxis(name: string) {
+  const key = nextLocalId()
+  const isFirst = pendingAxes.value.length === 0
+  pendingAxes.value = [...pendingAxes.value, { key, name }]
+  for (const pending of pendingVariants.value) {
+    // Like the backend's first axis on a names-only product: each variant starts from its name.
+    pending.axisValues = { ...(pending.axisValues ?? {}), [key]: isFirst ? pending.value || pending.option : '' }
+    if (isFirst) pending.option = ''
+    syncPendingName(pending)
+  }
+}
+
+function removePendingAxis(key: string) {
+  const remaining = pendingAxes.value.filter((axis) => axis.key !== key)
+  if (
+    remaining.length > 0 &&
+    hasDuplicateCombination(
+      pendingVariants.value.map((pv) => remaining.map((axis) => pv.axisValues?.[axis.key] ?? '')),
+    )
+  ) {
+    axesError.value = COMBINATION_DUPLICATE_MESSAGE
+    toast.add({ title: 'No se pudo quitar el eje', description: COMBINATION_DUPLICATE_MESSAGE, color: 'error' })
+    return
+  }
+  pendingAxes.value = remaining
+  for (const pending of pendingVariants.value) {
+    if (remaining.length === 0) {
+      // Without axes the variant keeps its composed name.
+      delete pending.axisValues
+      continue
+    }
+    const { [key]: _removed, ...rest } = pending.axisValues ?? {}
+    pending.axisValues = rest
+    syncPendingName(pending)
+  }
+}
+
+async function handleAxisAdd(name: string) {
+  axesError.value = ''
+  if (isCreateMode.value) {
+    if (await ensureVariantsOn()) addPendingAxis(name)
+    return
+  }
+  if (addAxisDisabledReason.value) return
+  productAxes.clearError()
+  if (variantsList.value.length === 0) {
+    void productAxes.addAxis({ name })
+    return
+  }
+  axisAddModal.name = name
+  axisAddModal.open = true
+}
+
+async function submitAxisAdd(payload: { name: string; values: { variantId: string; value: string }[] }) {
+  if (await productAxes.addAxis(payload)) axisAddModal.open = false
+}
+
+function handleAxisRename(key: string, name: string) {
+  axesError.value = ''
+  if (isCreateMode.value) {
+    pendingAxes.value = pendingAxes.value.map((axis) => (axis.key === key ? { ...axis, name } : axis))
+    return
+  }
+  const axis = savedAxes.value.find((item) => item.id === key)
+  if (axis) void productAxes.renameAxis(axis, name)
+}
+
+function handleAxisReorder(keys: string[]) {
+  axesError.value = ''
+  if (isCreateMode.value) {
+    const byKey = new Map(pendingAxes.value.map((axis) => [axis.key, axis]))
+    pendingAxes.value = keys.map((key) => byKey.get(key)).filter((axis): axis is AxisItem => axis !== undefined)
+    for (const pending of pendingVariants.value) syncPendingName(pending)
+    return
+  }
+  void productAxes.reorderAxes(keys)
+}
+
+function handleAxisRemove(key: string) {
+  axesError.value = ''
+  if (isCreateMode.value) {
+    removePendingAxis(key)
+    return
+  }
+  const axis = savedAxes.value.find((item) => item.id === key)
+  if (axis) void productAxes.removeAxis(axis, savedAxes.value.length === 1)
+}
+
+/** A pending variant's axis cell (create mode). */
+function handleVariantOptionUpdate(id: string, axisIndex: number, value: string) {
+  if (!isCreateMode.value) return
+  const pending = pendingVariants.value.find((pv) => pv._localId === id)
+  const axis = pendingAxes.value[axisIndex]
+  if (!pending || !axis) return
+  pending.axisValues = { ...(pending.axisValues ?? {}), [axis.key]: value }
+  syncPendingName(pending)
+}
+
+/** What keeps the new product from being created with its axes: a missing value or a repeated combination. */
+function pendingAxesBlocker(): string | null {
+  if (!formState.hasVariants) return null
+  if (pendingAxes.value.length === 0) {
+    const nameless = pendingVariants.value.some((pv) => !pv.option && !pv.value.trim())
+    return nameless ? 'Escribe el nombre de cada variante' : null
+  }
+  for (const pending of pendingVariants.value) {
+    const missing = pendingAxes.value.find((axis) => !(pending.axisValues?.[axis.key] ?? '').trim())
+    if (missing) return missingAxisValueMessage(missing.name)
+  }
+  const combinations = pendingVariants.value.map((pv) => pendingAxes.value.map((axis) => pv.axisValues?.[axis.key] ?? ''))
+  return hasDuplicateCombination(combinations) ? COMBINATION_DUPLICATE_MESSAGE : null
+}
+
 function handleSubmitVariant(event: FormSubmitEvent<VariantFormState>) {
+  if (hasAxes.value) {
+    submitAxesVariant(event.data)
+    return
+  }
   const showInventory = inventoryFieldsVisible(formState.type)
   const option = resolveVariantOption(event.data.option, event.data.customOption)
   if (!option) {
@@ -2080,12 +2440,9 @@ async function handleDeleteVariant(variantId: string, variantName: string) {
   })
 }
 
+/** T3: the composed name for a variant with axes; «Opción: valor» or the name otherwise. */
 function getVariantLabel(variant: ProductVariant): string {
-  const option = variant.option?.trim()
-  const value = variant.value?.trim() || variant.name
-
-  if (!option) return value
-  return `${option}: ${value}`
+  return variantDisplayName(variant)
 }
 
 async function handleDeleteLot(lotId: string, lotNumber: string) {
@@ -2117,7 +2474,8 @@ const variantTableRows = computed<ProductVariantRow[]>(() =>
   isCreateMode.value
     ? pendingVariants.value.map((pv) => ({
         id: pv._localId,
-        label: pv.option ? `${pv.option}: ${pv.value}` : pv.value,
+        label: hasAxes.value || !pv.option ? pv.value : `${pv.option}: ${pv.value}`,
+        options: hasAxes.value ? editorAxes.value.map((axis) => pv.axisValues?.[axis.key] ?? '') : undefined,
         sku: pv.sku,
         barcode: pv.barcode,
         quantity: pv.quantity,
@@ -2133,6 +2491,7 @@ const variantTableRows = computed<ProductVariantRow[]>(() =>
         reservedForBackorders: variant.reservedForBackorders,
         priceCents: getPublicPrice(variant)?.priceCents ?? 0,
         deleteName: variant.name,
+        options: hasAxes.value ? variantValuesFor(variant, axisNames.value) : undefined,
       })),
 )
 
@@ -2756,6 +3115,21 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
               />
             </div>
 
+            <ProductAxesEditor
+              v-if="showAxesEditor"
+              :axes="editorAxes"
+              :suggestions="axisSuggestions"
+              :disabled="!isCreateMode && !canUpdateProduct"
+              :save-order="!isCreateMode"
+              :busy="productAxes.isPending.value"
+              :error="axesError || productAxes.error.value"
+              :add-disabled-reason="addAxisDisabledReason"
+              @add="handleAxisAdd"
+              @rename="handleAxisRename"
+              @reorder="handleAxisReorder"
+              @remove="handleAxisRemove"
+            />
+
             <dl v-if="variantGroups.length > 0" class="product-variant-groups">
               <div v-for="group in variantGroups" :key="group.option">
                 <dt>{{ group.option }}</dt>
@@ -2781,6 +3155,8 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
               :can-delete="canDeleteProduct"
 :packaging="showPackaging"
               :inherited-price-cents="previewPublicPriceCents"
+              :axes="hasAxes ? axisNames : undefined"
+              @update-option="handleVariantOptionUpdate"
               @update-quantity="handleVariantQuantityUpdate"
               @commit-price="handleVariantPriceCommit"
               @action="handleVariantAction"
@@ -3376,11 +3752,36 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       <template #body>
         <UForm
           id="variant-modal-form"
-          :schema="variantSchema"
+          :schema="activeVariantSchema"
           :state="variantState"
           class="grid grid-cols-1 gap-4 md:grid-cols-2"
           @submit="handleSubmitVariant"
         >
+          <template v-if="hasAxes">
+            <UFormField
+              v-for="(axis, axisIndex) in axisNames"
+              :key="axis"
+              :label="axis"
+              :name="`axisValues.${axisIndex}`"
+              required
+            >
+              <UInput v-model="variantState.axisValues[axisIndex]" :maxlength="100" class="w-full" />
+            </UFormField>
+            <p class="text-sm text-muted md:col-span-2" data-testid="variant-composed-name">
+              Nombre de la variante:
+              <span class="font-semibold text-highlighted">{{ composeVariantName(variantState.axisValues.filter((value) => value.trim())) || '—' }}</span>
+              · se arma solo con los valores
+            </p>
+            <p
+              v-if="variantFormError"
+              class="text-sm text-[var(--hf-danger)] md:col-span-2"
+              role="alert"
+              data-testid="variant-form-error"
+            >
+              {{ variantFormError }}
+            </p>
+          </template>
+          <template v-else>
           <UFormField label="Opción" name="option">
             <div class="space-y-2">
               <USelect
@@ -3402,6 +3803,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
           <UFormField label="Valor" name="value">
             <UInput v-model="variantState.value" placeholder="Ej: Mediano" />
           </UFormField>
+          </template>
 
           <UFormField v-if="inventoryFieldsVisible(formState.type)" label="SKU" name="sku">
             <UInput v-model="variantState.sku" placeholder="Opcional" />
@@ -3470,6 +3872,17 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
         </div>
       </template>
     </UModal>
+
+    <ProductAxisAddModal
+      v-if="!isCreateMode"
+      v-model:open="axisAddModal.open"
+      :initial-name="axisAddModal.name"
+      :existing-names="axisNames"
+      :variants="axisAddRows"
+      :pending="productAxes.isPending.value"
+      :error="productAxes.error.value"
+      @submit="submitAxisAdd"
+    />
 
     <!-- Mobile: the single primary lives in the bottom bar. -->
     <template #footer>

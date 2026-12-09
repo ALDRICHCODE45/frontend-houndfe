@@ -124,6 +124,68 @@
   line-height: 1.4;
 }
 
+/* ---------- Presentations by axis (handoff 68): one row of choices per axis ---------- */
+.catalog-pdp-axes {
+  display: grid;
+  gap: 14px;
+}
+
+.catalog-pdp-axes > .catalog-pdp-presentations-hint {
+  margin: 0;
+}
+
+.catalog-pdp-axis legend {
+  margin-bottom: 8px;
+}
+
+.catalog-pdp-axis-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.catalog-pdp-axis-value {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--catalog-border-strong);
+  border-radius: var(--catalog-control-radius);
+  background: var(--catalog-surface);
+  color: var(--catalog-title);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.catalog-pdp-axis-value:has(input:checked) {
+  border-color: var(--catalog-action);
+  background: var(--catalog-active-soft);
+  box-shadow: inset 0 0 0 1px var(--catalog-action);
+  color: var(--catalog-action);
+}
+
+.catalog-pdp-axis-value:has(input:focus-visible) {
+  outline: 2px solid var(--catalog-action);
+  outline-offset: 2px;
+}
+
+/* No such combination: still listed, struck through and not selectable. */
+.catalog-pdp-axis-value.is-disabled {
+  border-color: var(--catalog-border);
+  background: var(--catalog-page);
+  color: var(--catalog-muted);
+  cursor: not-allowed;
+  text-decoration: line-through;
+}
+
+@media (hover: hover) {
+  .catalog-pdp-axis-value:not(.is-disabled):not(:has(input:checked)):hover {
+    background: color-mix(in srgb, var(--catalog-soft) 45%, var(--catalog-surface));
+  }
+}
+
 /* ---------- Branch block ---------- */
 .catalog-branch-block {
   display: grid;

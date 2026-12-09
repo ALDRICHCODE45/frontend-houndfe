@@ -1023,4 +1023,158 @@ describe('CatalogProductView v0 extras', () => {
       )
     })
   })
+  describe('presentations by axis', () => {
+    const variant = (
+      id: string,
+      values: [string, string],
+      priceCents: number,
+      status: 'available' | 'low_stock' | 'out_of_stock',
+      image: string | null = null,
+    ) => ({
+      id,
+      name: values.join(' / '),
+      option: 'Tamaño',
+      value: values[0],
+      options: [
+        { axis: 'Tamaño', value: values[0] },
+        { axis: 'Color', value: values[1] },
+      ],
+      image: image ? { url: image } : null,
+      price: { priceCents, hidden: false },
+      availabilityByBranch: branchEntry(status),
+      stockPresentation: systemStatus(status),
+    })
+    /** «Grande / Rojo» does not exist; «Chico / Azul» is sold out. */
+    const axisFixture = (): PublicCatalogProductDetailDto => ({
+      ...detailFixture(),
+      name: 'Collar',
+      attributes: [],
+      axes: [
+        { name: 'Tamaño', position: 0 },
+        { name: 'Color', position: 1 },
+      ],
+      variants: [
+        variant('v-ca', ['Chico', 'Azul'], 10000, 'out_of_stock'),
+        variant('v-cr', ['Chico', 'Rojo'], 11000, 'available'),
+        variant('v-ga', ['Grande', 'Azul'], 15000, 'low_stock', 'https://example.test/grande-azul.jpg'),
+      ],
+    })
+    const axisGroups = () => findAll('[data-testid="catalog-detail-axis"]')
+    const axisInput = (axis: string, value: string) => {
+      const group = axisGroups().find((entry) => entry.get('legend').text() === axis)
+      if (!group) throw new Error(`Missing axis ${axis}`)
+      const label = group
+        .findAll('[data-testid="catalog-detail-axis-value"]')
+        .find((entry) => entry.text() === value)
+      if (!label) throw new Error(`Missing value ${value} in ${axis}`)
+      return label.get('input[type="radio"]')
+    }
+    const pick = async (axis: string, value: string) => {
+      await axisInput(axis, value).setValue(true)
+      await nextTick()
+    }
+    const isChecked = (axis: string, value: string) =>
+      (axisInput(axis, value).element as HTMLInputElement).checked
+    const isDisabled = (axis: string, value: string) =>
+      (axisInput(axis, value).element as HTMLInputElement).disabled
+
+    it('shows one selector per axis in axis order instead of the list by name', async () => {
+      fake.detail.value = axisFixture()
+      await mountPage()
+
+      expect(axisGroups().map((group) => group.get('legend').text())).toEqual(['Tamaño', 'Color'])
+      expect(
+        axisGroups().map((group) =>
+          group.findAll('[data-testid="catalog-detail-axis-value"]').map((entry) => entry.text()),
+        ),
+      ).toEqual([
+        ['Chico', 'Grande'],
+        ['Azul', 'Rojo'],
+      ])
+      expect(find('[data-testid="catalog-detail-presentation"]').exists()).toBe(false)
+      // Each axis is its own native radio group, reachable with Tab and the arrows.
+      expect(axisGroups().every((group) => group.element.tagName === 'FIELDSET')).toBe(true)
+      const names = axisGroups().map(
+        (group) => new Set(group.findAll('input[type="radio"]').map((input) => input.attributes('name'))),
+      )
+      expect(names.every((set) => set.size === 1)).toBe(true)
+      expect([...names[0]!][0]).not.toBe([...names[1]!][0])
+    })
+
+    it('starts on the first variant in stock', async () => {
+      fake.detail.value = axisFixture()
+      await mountPage()
+
+      expect(isChecked('Tamaño', 'Chico')).toBe(true)
+      expect(isChecked('Color', 'Rojo')).toBe(true)
+      expect(get('[data-testid="catalog-detail-price"]').text()).toContain(formatCentsMXN(11000))
+      expect(get('[data-testid="catalog-detail-meta"]').text()).toBe('Presentación Chico / Rojo')
+    })
+
+    it('follows the variant that matches the selection: price, stock and image', async () => {
+      fake.detail.value = axisFixture()
+      await mountPage()
+
+      await pick('Color', 'Azul')
+      expect(get('[data-testid="catalog-detail-price"]').text()).toContain(formatCentsMXN(10000))
+      expect(get('[data-testid="catalog-detail-availability"]').text()).toBe(
+        'Agotado en Sucursal Centro',
+      )
+
+      await pick('Tamaño', 'Grande')
+      expect(isChecked('Color', 'Azul')).toBe(true)
+      expect(get('[data-testid="catalog-detail-price"]').text()).toContain(formatCentsMXN(15000))
+      expect(get('[data-testid="catalog-detail-availability"]').text()).toBe(
+        'Pocas piezas en Sucursal Centro',
+      )
+      expect(get('[data-testid="catalog-detail-main-image"]').attributes('src')).toBe(
+        'https://example.test/grande-azul.jpg',
+      )
+      expect(get('[data-testid="catalog-detail-gallery-caption"]').text()).toBe(
+        'Presentación Grande / Azul',
+      )
+    })
+
+    it('disables the values that lead to a combination that does not exist', async () => {
+      fake.detail.value = axisFixture()
+      await mountPage()
+
+      // From «Chico / Rojo», «Grande» moves to the only «Grande» there is.
+      expect(isDisabled('Tamaño', 'Grande')).toBe(false)
+      expect(isDisabled('Color', 'Azul')).toBe(false)
+      await pick('Tamaño', 'Grande')
+      expect(isChecked('Color', 'Azul')).toBe(true)
+      expect(isDisabled('Color', 'Rojo')).toBe(true)
+      expect(isDisabled('Tamaño', 'Chico')).toBe(false)
+      expect(get('[data-testid="catalog-detail-price"]').text()).toContain(formatCentsMXN(15000))
+
+      await pick('Tamaño', 'Chico')
+      expect(isDisabled('Color', 'Rojo')).toBe(false)
+    })
+
+    it('keeps the list by name for a product without axes', async () => {
+      const detail = detailFixture()
+      fake.detail.value = {
+        ...detail,
+        axes: [],
+        variants: detail.variants.map((entry) => ({ ...entry, options: [] })),
+      }
+      await mountPage()
+
+      expect(find('[data-testid="catalog-detail-axis"]').exists()).toBe(false)
+      expect(
+        findAll('[data-testid="catalog-detail-presentation-name"]').map((entry) => entry.text()),
+      ).toEqual(['2 kg', '8 kg', '20 kg'])
+    })
+
+    it('falls back to the list by name when a variant lacks the value of an axis', async () => {
+      const detail = axisFixture()
+      detail.variants[2]!.options = [{ axis: 'Tamaño', value: 'Grande' }]
+      fake.detail.value = detail
+      await mountPage()
+
+      expect(find('[data-testid="catalog-detail-axis"]').exists()).toBe(false)
+      expect(findAll('[data-testid="catalog-detail-presentation"]')).toHaveLength(3)
+    })
+  })
 })

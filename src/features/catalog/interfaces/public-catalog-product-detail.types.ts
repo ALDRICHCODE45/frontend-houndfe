@@ -76,11 +76,27 @@ export interface PublicProductAttribute {
   display: string
 }
 
+/** Handoff 68: one free-named axis of the product, in `position` order. No `id` in the public catalog. */
+export interface PublicCatalogProductAxisDto {
+  name: string
+  position: number
+}
+
+/** Handoff 68: the value of one axis on a variant. */
+export interface PublicCatalogVariantOptionDto {
+  axis: string
+  value: string
+}
+
 interface PublicCatalogProductDetailVariantDto {
   id: string
+  /** With axes, the values in axis order joined by « / » («Chico / Azul»). */
   name: string
+  /** First axis only (compatibility); prefer `options` or `name`. */
   option: string | null
   value: string | null
+  /** Handoff 68: one value per axis in axis order; `[]` without axes, absent on older data. */
+  options?: PublicCatalogVariantOptionDto[]
   image: { url: string } | null
   price: PublicCatalogProductDetailPriceDto
   availabilityByBranch: PublicCatalogProductDetailVariantAvailabilityDto[]
@@ -106,6 +122,8 @@ export interface PublicCatalogProductDetailDto {
   availability: PublicCatalogProductDetailAvailability
   stockPresentation: PublicCatalogProductDetailStockPresentationDto
   hasVariants: boolean
+  /** Handoff 68: ordered axes; `[]` without axes, absent on older data. */
+  axes?: PublicCatalogProductAxisDto[]
   variants: PublicCatalogProductDetailVariantDto[]
   rating: null
   featuredLabel: null

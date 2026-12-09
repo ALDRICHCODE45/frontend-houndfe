@@ -6,12 +6,20 @@ import CatalogDetailGallery, { type CatalogDetailGalleryImage } from './CatalogD
 import CatalogDetailPresentations, {
   type CatalogDetailPresentationOption,
 } from './CatalogDetailPresentations.vue'
+import CatalogDetailAxisSelector, {
+  type CatalogDetailAxisChoice,
+} from './CatalogDetailAxisSelector.vue'
 import CatalogBranchBlock from './CatalogBranchBlock.vue'
 import CatalogDetailShareButton from './CatalogDetailShareButton.vue'
 import CatalogDetailStickyBar from './CatalogDetailStickyBar.vue'
 import CatalogWhatsappLink from './CatalogWhatsappLink.vue'
 import CatalogDetailSpecs from './CatalogDetailSpecs.vue'
 import { sortVariantsBySize } from '../utils/variant-order'
+import {
+  buildVariantAxisModel,
+  isAxisValueAvailable,
+  variantForAxisChoice,
+} from '../utils/variant-axes'
 import { presentationLabel } from '../utils/presentation-label'
 import { computeUnitPrices } from '../utils/unit-price'
 import { normalizeWhatsappNumber, productInquiryMessage } from '../utils/whatsapp'
@@ -136,6 +144,45 @@ watch(
 const selected = computed(
   () => variants.value.find((entry) => entry.variant.id === selectedId.value) ?? null,
 )
+
+/**
+ * With axes (handoff 68) the same selection is picked one value per axis; without them, or with
+ * data that does not give every variant one value per axis, the list by name stays.
+ */
+const axisModel = computed(() =>
+  buildVariantAxisModel(
+    props.detail.axes,
+    variants.value.map((entry) => entry.variant),
+  ),
+)
+const axisSelection = computed(() =>
+  axisModel.value && selectedId.value !== null
+    ? (axisModel.value.keysByVariant.get(selectedId.value) ?? [])
+    : [],
+)
+const axisChoices = computed<CatalogDetailAxisChoice[]>(() => {
+  const model = axisModel.value
+  if (!model) return []
+  return model.axes.map((axis, axisIndex) => ({
+    name: axis.name,
+    values: axis.values.map((value) => ({
+      ...value,
+      disabled: !isAxisValueAvailable(model, axisSelection.value, axisIndex, value.key),
+    })),
+  }))
+})
+function selectAxisValue(axisIndex: number, key: string) {
+  const model = axisModel.value
+  if (!model) return
+  const next = variantForAxisChoice(
+    model,
+    axisSelection.value,
+    axisIndex,
+    key,
+    (id) => !(options.value.find((option) => option.id === id)?.availability?.isOut ?? false),
+  )
+  if (next !== null) selectedId.value = next
+}
 
 const price = computed(() =>
   selected.value ? selected.value.option.price : displayPrice(props.detail.price),
@@ -304,8 +351,15 @@ const showEmptyNote = computed(
         </p>
       </div>
 
+      <CatalogDetailAxisSelector
+        v-if="axisModel"
+        ref="presentations"
+        :axes="axisChoices"
+        :selection="axisSelection"
+        @select="selectAxisValue"
+      />
       <CatalogDetailPresentations
-        v-if="options.length > 0"
+        v-else-if="options.length > 0"
         ref="presentations"
         v-model="selectedId"
         :options="options"
