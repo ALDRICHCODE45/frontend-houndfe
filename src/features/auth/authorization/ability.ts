@@ -135,6 +135,11 @@ const APP_SUBJECTS: AppSubject[] = [
   'PriceOverride',
   // reserved-stock T2 (handoff 70 §8.2): selling stock held by deferred sales with a manager PIN.
   'ReservedStockOverride',
+  // bot-cancellations-refunds T0 (handoff 74 §10): without them these codes drop silently.
+  'SaleCancellation',
+  'RefundBankDetails',
+  'RefundDeduction',
+  'CustomerStoreCredit',
   // customer-credit T1 (handoff 72 §8): without them the credit codes drop silently.
   'CustomerCredit',
   'CreditLimitOverride',
