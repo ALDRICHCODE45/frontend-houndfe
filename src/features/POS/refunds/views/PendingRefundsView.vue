@@ -153,25 +153,28 @@ const centsSum = (value: (row: RefundView) => number) => ({ kind: 'sum', value, 
 const columns: TableColumn<RefundView>[] = [
   // Live check T3 #1: the folio, the channel badge and the destination are never cut at 1440. Each
   // has a floor the table never shrinks it below (a user can still resize: then `title` keeps the text).
+  // Live check T4 D3: at 1440 with the sidebar open the surface is 1022px. The floors add up to
+  // 1020 (actions included), so the table fits without a side scroll; «Cliente» keeps ≥ 140px and
+  // «Antigüedad» its whole header.
   {
     id: 'folio',
     header: 'Folio',
-    size: 208,
-    minSize: 176,
+    size: 184,
+    minSize: 160,
     meta: { total: { kind: 'count', label: (n) => `${n} ${n === 1 ? 'reembolso' : 'reembolsos'}` } },
   },
-  { id: 'customer', header: 'Cliente', size: 176 },
-  { id: 'channel', header: 'Canal', size: 136, minSize: 128 },
-  { id: 'destination', header: 'Destino', size: 240, minSize: 200 },
-  { id: 'netCents', header: 'Neto', size: 120, meta: { class: right, total: centsSum((row) => row.netCents) } },
-  { id: 'settledCents', header: 'Pagado', size: 120, meta: { class: right, total: centsSum((row) => row.settledCents) } },
+  { id: 'customer', header: 'Cliente', size: 184, minSize: 140 },
+  { id: 'channel', header: 'Canal', size: 128, minSize: 120 },
+  { id: 'destination', header: 'Destino', size: 216, minSize: 152 },
+  { id: 'netCents', header: 'Neto', size: 112, meta: { class: right, total: centsSum((row) => row.netCents) } },
+  { id: 'settledCents', header: 'Pagado', size: 112, meta: { class: right, total: centsSum((row) => row.settledCents) } },
   {
     id: 'remainingCents',
     header: 'Pendiente',
-    size: 120,
+    size: 112,
     meta: { class: right, total: centsSum((row) => row.remainingCents) },
   },
-  { id: 'age', header: 'Antigüedad', size: 120 },
+  { id: 'age', header: 'Antigüedad', size: 104, minSize: 96 },
   { id: 'actions', header: 'Acciones', meta: { class: { th: 'w-16', td: 'w-16 text-right' } } },
 ]
 
@@ -260,7 +263,7 @@ const isPartial = (row: RefundView) => row.status === 'PARTIALLY_SETTLED'
         />
       </div>
       <p class="hf-page-subtitle">
-        Dinero por devolver de ventas canceladas, los más antiguos primero.
+        Dinero por devolver a clientes: ventas canceladas y saldo a favor pasado a transferencia.
       </p>
     </header>
 
@@ -346,6 +349,7 @@ const isPartial = (row: RefundView) => row.status === 'PARTIALLY_SETTLED'
                 <button
                   type="button"
                   class="hf-row-primary refund-folio text-left"
+                  :class="{ 'refund-folio--label': row.original.originLabel }"
                   :title="row.original.folioLabel"
                   data-testid="refund-folio"
                   @click="openDetail(row.original)"
@@ -358,7 +362,12 @@ const isPartial = (row: RefundView) => row.status === 'PARTIALLY_SETTLED'
 
             <template #customer-cell="{ row }">
               <span class="hf-row-primary" :title="row.original.customerLabel" data-testid="refund-customer">{{ row.original.customerLabel }}</span>
-              <span v-if="row.original.customer?.phone" class="hf-row-secondary">{{ row.original.customer.phone }}</span>
+              <span
+                v-if="row.original.customer?.phone"
+                class="hf-row-secondary"
+                :title="row.original.customer.phone"
+                data-testid="refund-customer-phone"
+              >{{ row.original.customer.phone }}</span>
             </template>
 
             <template #channel-cell="{ row }">

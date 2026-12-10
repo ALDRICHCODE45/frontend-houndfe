@@ -304,3 +304,39 @@ describe('CustomerStoreCreditCard — «Pasar a transferencia» (§8.3)', () => 
     expect(text('[data-testid="store-credit-payout-error"]')).toBe('El saldo a favor disponible es $20.00.')
   })
 })
+
+// Live check T4 D1 (owner S3: staff may add store credit): with update:CustomerStoreCredit the card is
+// always there, compact at $0, so «Ajustar saldo» is reachable; without it nothing at $0 as before.
+describe('CustomerStoreCreditCard — $0 with no movements (live check T4 D1)', () => {
+  it('with update:CustomerStoreCredit: «Saldo a favor: $0.00» with «Ajustar saldo», no «Pasar a transferencia»', async () => {
+    await mountCard(0, ['update:CustomerStoreCredit'])
+    expect(text('[data-testid="customer-store-credit-compact"]')).toBe('Saldo a favor: $0.00')
+    expect(q('[data-testid="customer-store-credit-adjust"]')).not.toBeNull()
+    expect(q('[data-testid="customer-store-credit-payout"]')).toBeNull()
+    // Compact: not the full card (no big balance line, no explanation).
+    expect(q('[data-testid="customer-store-credit-balance"]')).toBeNull()
+  })
+
+  it('with read and update, still compact while there are no movements', async () => {
+    await mountCard(0, ['read:CustomerStoreCredit', 'update:CustomerStoreCredit'])
+    expect(q('[data-testid="customer-store-credit-compact"]')).not.toBeNull()
+    expect(q('[data-testid="customer-store-credit-adjust"]')).not.toBeNull()
+  })
+
+  it('«Ajustar saldo» from $0 adds store credit', async () => {
+    api.adjust.mockResolvedValue({ balanceCents: 5000, movement: movement({ kind: 'MANUAL_ADD', amountCents: 5000 }) })
+    await mountCard(0, ['update:CustomerStoreCredit'])
+    await click('[data-testid="customer-store-credit-adjust"]')
+    await type('[data-testid="store-credit-adjust-amount"]', '50')
+    await type('[data-testid="store-credit-adjust-reason"]', 'Cortesía')
+    await click('[data-testid="store-credit-adjust-save"]')
+    expect(api.adjust.mock.calls[0]![1]).toEqual({ amountCents: 5000, reason: 'Cortesía' })
+  })
+
+  it('without update:CustomerStoreCredit it stays hidden at $0 with no movements', async () => {
+    await mountCard(0, ['read:CustomerStoreCredit'])
+    expect(q('[data-testid="customer-store-credit"]')).toBeNull()
+    await mountCard(0, [])
+    expect(q('[data-testid="customer-store-credit"]')).toBeNull()
+  })
+})

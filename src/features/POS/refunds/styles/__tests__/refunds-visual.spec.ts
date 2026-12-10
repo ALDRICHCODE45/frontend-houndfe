@@ -34,9 +34,10 @@ describe('refunds presentation', () => {
   // Handoff 74 §5.7: the masked destination («•••• 7891 · banco · titular») has a 15rem default
   // column (resizable) and stays on one line with an ellipsis; the column order is the contract's.
   // Live check T3 #1 replaced the one-line ellipsis («•••• 6788 · BANA…»): two lines in a 15rem column.
-  it('puts the masked destination in a 15rem column (12.5rem floor), on two lines', () => {
+  // Live check T4 D3: 216px (152px floor) so the whole table fits 1022px at 1440 with the sidebar open.
+  it('puts the masked destination in a 13.5rem column (9.5rem floor), on two lines', () => {
     const view = readFileSync('src/features/POS/refunds/views/PendingRefundsView.vue', 'utf8')
-    expect(view).toMatch(/id: 'destination',[^}]*size: 240, minSize: 200/)
+    expect(view).toMatch(/id: 'destination',[^}]*size: 216, minSize: 152/)
     const cell = rule('.hf-ui .refund-destination-cell')
     expect(cell).toContain('flex-direction: column')
     expect(cell).toContain('min-width: 0')

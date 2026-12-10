@@ -224,10 +224,61 @@ describe('PendingRefundsView', () => {
     const columnsOf = () => mountView().getComponent({ name: 'AppDataTable' }).props('columns') as Col[]
     const col = (id: string) => columnsOf().find((column) => column.id === id)!
 
-    it('gives the folio, the channel and the destination floors they never shrink below', () => {
-      expect(col('folio')).toMatchObject({ size: 208, minSize: 176 })
-      expect(col('channel')).toMatchObject({ size: 136, minSize: 128 })
-      expect(col('destination')).toMatchObject({ size: 240, minSize: 200 })
+    it('gives the folio, the customer, the channel and the destination floors they never shrink below', () => {
+      expect(col('folio')).toMatchObject({ size: 184, minSize: 160 })
+      expect(col('customer')).toMatchObject({ size: 184, minSize: 140 })
+      expect(col('channel')).toMatchObject({ size: 128, minSize: 120 })
+      expect(col('destination')).toMatchObject({ size: 216, minSize: 152 })
+    })
+
+    // Live check T4 D3: at 1440 with the sidebar open the surface is 1022px; the floors added up to
+    // 1048 (Cliente at 96px, ~72px of text) so the table scrolled and «Antigüedad» was cut.
+    describe('fits 1022px at 1440 with the sidebar open (live check T4 D3)', () => {
+      const SURFACE = 1022
+      const SHRINK_FLOOR = 96
+      const ACTIONS = 64
+      // AppDataTable's rule: an unsized column shrinks toward max(its minimum, min(96, its size)).
+      const floorOf = (column: Col) => {
+        const size = column.size ?? 128
+        const min = column.minSize ?? Math.min(80, size)
+        return Math.max(min, Math.min(SHRINK_FLOOR, size))
+      }
+      const data = () => columnsOf().filter((column) => column.id !== 'actions')
+
+      it('the floors fit the surface, so it never scrolls sideways', () => {
+        const floors = data().reduce((sum, column) => sum + floorOf(column), 0) + ACTIONS
+        expect(floors).toBeLessThanOrEqual(SURFACE)
+      })
+
+      it('after shrinking to 1022px, «Cliente» keeps at least 140px and every column stays at or above its floor', () => {
+        const columns = data()
+        const sizes = columns.map((column) => column.size ?? 128)
+        const overflow = sizes.reduce((sum, size) => sum + size, 0) + ACTIONS - SURFACE
+        const rooms = columns.map((column, index) => sizes[index]! - floorOf(column))
+        const room = rooms.reduce((sum, value) => sum + value, 0)
+        expect(room).toBeGreaterThanOrEqual(overflow)
+        const widths = columns.map((_, index) => sizes[index]! - Math.ceil((Math.max(0, overflow) * rooms[index]!) / room))
+        const byId = Object.fromEntries(columns.map((column, index) => [column.id, widths[index]!]))
+        expect(byId.customer).toBeGreaterThanOrEqual(140)
+        columns.forEach((column, index) => expect(widths[index]!).toBeGreaterThanOrEqual(floorOf(column)))
+      })
+
+      it('the customer name is the first line with its title; the phone goes under it', () => {
+        const row = mountView().get('[data-testid="row"]')
+        const name = row.get('[data-testid="refund-customer"]')
+        expect(name.attributes('title')).toBe('Juan Pérez')
+        expect(name.classes()).toContain('hf-row-primary')
+        const phone = row.get('[data-testid="refund-customer-phone"]')
+        expect(phone.text()).toBe('55 **** 9901')
+        expect(phone.classes()).toContain('hf-row-secondary')
+      })
+
+      it('«Pase de saldo a favor» (a payout, no folio) wraps instead of overflowing the folio column', () => {
+        list.rows = ref([view({ origin: 'STORE_CREDIT_PAYOUT', sale: null, saleId: null, canceledVia: null })])
+        const folio = mountView().get('[data-testid="refund-folio"]')
+        expect(folio.text()).toBe('Pase de saldo a favor')
+        expect(folio.classes()).toContain('refund-folio--label')
+      })
     })
 
     it('the folio stays whole with its title; «Parcial» and «WhatsApp» wrap, each with its title', () => {
@@ -367,5 +418,13 @@ describe('PendingRefundsView — page size and layout', () => {
     expect(JSON.parse(localStorage.getItem('table-preferences-pos-pending-refunds') ?? '{}')).toMatchObject({
       visibility: { channel: false },
     })
+  })
+})
+
+// Live check T4 D4: the list also holds store credit passed to a transfer (no sale).
+describe('PendingRefundsView — subtitle (live check T4 D4)', () => {
+  it('names both origins, short', () => {
+    const subtitle = mountView().get('.hf-page-subtitle').text()
+    expect(subtitle).toBe('Dinero por devolver a clientes: ventas canceladas y saldo a favor pasado a transferencia.')
   })
 })

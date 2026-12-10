@@ -7,6 +7,8 @@
  * update:CustomerStoreCredit. Each write answers with the new balance, which replaces the customer
  * page cache at once; the movements and the customer list refresh by prefix.
  */
+import { readStoreCreditError } from '@/core/shared/payments/storeCredit'
+import { refreshStoreCreditReadings } from '../utils/storeCreditReadings'
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import { customerQueryKeys, saleQueryKeys } from '@/core/shared/constants/query-keys'
@@ -84,10 +86,22 @@ export function useStoreCreditWrites(customerId: MaybeRefOrGetter<string>) {
     void queryClient.invalidateQueries({ queryKey: customerQueryKeys.paginated(tenantId.value) })
   }
 
+  /**
+   * Live check T4 D2: a STORE_CREDIT_INSUFFICIENT {availableCents} means the cached balance was old.
+   * The cached customer takes the available balance at once (card, dialog header and error agree)
+   * and refreshes; nothing was written.
+   */
+  function onRefused(error: unknown) {
+    const refusal = readStoreCreditError(error)
+    if (refusal?.code !== 'STORE_CREDIT_INSUFFICIENT' || refusal.availableCents === undefined) return
+    refreshStoreCreditReadings(queryClient, tenantId.value, toValue(customerId), refusal.availableCents)
+  }
+
   const adjustment = useMutation({
     mutationFn: ({ payload, key }: { payload: StoreCreditAdjustmentPayload; key: string }) =>
       customerStoreCreditApi.adjust(toValue(customerId), payload, key),
     onSuccess: (result) => applyBalance(result.balanceCents),
+    onError: onRefused,
   })
 
   const payout = useMutation({
@@ -99,6 +113,7 @@ export function useStoreCreditWrites(customerId: MaybeRefOrGetter<string>) {
       // the pending-refunds prefix (refunds/composables/refundQueryKeys.ts).
       void queryClient.invalidateQueries({ queryKey: saleQueryKeys.pendingRefundsPrefix(tenantId.value) })
     },
+    onError: onRefused,
   })
 
   return {
