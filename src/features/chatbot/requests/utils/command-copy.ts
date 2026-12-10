@@ -12,6 +12,7 @@
 import type { ChatbotRequestAction, ChatbotRequestStaffCancelReason } from '../interfaces/chatbot-request.types'
 import { zoneImpactText } from './detail-format'
 import {
+  deductionsExceedGrossMessage,
   requestErrorMessage,
   shippingChargeOutOfRangeMessage,
   type ChatbotRequestError,
@@ -75,6 +76,17 @@ const STATE_CHANGING_CODES: ReadonlySet<string> = new Set([
   'RESCHEDULE_NOT_ALLOWED',
   'NOT_SCHEDULED',
   'SCHEDULED_TOO_EARLY',
+  // A CANCELLATION whose sale can no longer be cancelled: the detail now shows `cancellable: false`.
+  'SALE_NOT_CANCELLABLE',
+  'SALE_DELIVERED_CANNOT_CANCEL',
+  'SHIPMENT_ACTIVE',
+])
+
+/** Handoff 74 §4.2: the approval failed because of the sale; nothing was written. */
+const SALE_NOT_CANCELLABLE_CODES: ReadonlySet<string> = new Set([
+  'SALE_NOT_CANCELLABLE',
+  'SALE_DELIVERED_CANNOT_CANCEL',
+  'SHIPMENT_ACTIVE',
 ])
 
 export function isStateChangingError(error: ChatbotRequestError): boolean {
@@ -94,6 +106,9 @@ export function commandFieldErrors(error: ChatbotRequestError): Record<string, s
   if (error.code === 'SHIPPING_CHARGE_OUT_OF_RANGE') {
     return { customerChargeCents: shippingChargeOutOfRangeMessage(error.costCents) }
   }
+  // Handoff 74 L2 / §11: a rejection of the whole deductions list lands under the editor.
+  if (error.code === 'REFUND_DEDUCTION_REASON_REQUIRED') return { deductions: requestErrorMessage(error) }
+  if (error.code === 'DEDUCTIONS_EXCEED_GROSS') return { deductions: deductionsExceedGrossMessage(error.grossCents) }
   if (error.status !== 400 && error.status !== 422) return {}
   const errors: Record<string, string> = {}
   for (const property of Object.keys(error.fieldErrors)) {
@@ -176,6 +191,8 @@ export function commandNotice(
       )
     case 'INSUFFICIENT_PERMISSIONS':
       return make('No tienes permiso para hacer esto', requestErrorMessage(error), ['dismiss'])
+    case 'REFUND_DEDUCTION_FORBIDDEN':
+      return make('No se aprobó la cancelación', requestErrorMessage(error), ['dismiss'])
     case 'SCHEDULED_TOO_EARLY': {
       const from = formatAvailableFrom(error.claimableAt, options)
       return make(
@@ -209,6 +226,9 @@ export function commandNotice(
     default:
   }
 
+  if (code !== null && SALE_NOT_CANCELLABLE_CODES.has(code)) {
+    return make('No se puede cancelar el pedido', `${requestErrorMessage(error)} ${REFRESH_DETAIL}`, ['refresh'])
+  }
   if (code !== null && FIELD_ONLY_CODES.has(code)) return null
   if (Object.keys(commandFieldErrors(error)).length > 0) return null
   if (isStateChangingError(error)) {

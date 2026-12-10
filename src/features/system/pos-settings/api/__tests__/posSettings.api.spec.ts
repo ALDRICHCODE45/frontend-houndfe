@@ -22,6 +22,10 @@ describe('posSettingsApi', () => {
       creditOverduePolicy: 'OFF',
       creditRemindersEnabled: false,
       creditReminderOffsetsDays: [-3, 0, 7],
+      botCancelMode: 'INSTANT',
+      botCancelApprovalThresholdCents: null,
+      botCancelApprovalReminderHours: 24,
+      refundDeductionPolicy: { type: 'NONE', percent: null },
       updatedAt: null,
     })
     expect(http.get).toHaveBeenCalledWith('/tenants/tenant-1/pos-settings')
@@ -64,6 +68,10 @@ describe('posSettingsApi', () => {
       creditOverduePolicy: 'OFF',
       creditRemindersEnabled: false,
       creditReminderOffsetsDays: [-3, 0, 7],
+      botCancelMode: 'INSTANT',
+      botCancelApprovalThresholdCents: null,
+      botCancelApprovalReminderHours: 24,
+      refundDeductionPolicy: { type: 'NONE', percent: null },
       updatedAt: null,
     })
   })
@@ -151,5 +159,73 @@ describe('posSettingsApi', () => {
       creditReminderOffsetsDays: null,
     } as never)
     expect(http.put).toHaveBeenLastCalledWith('/tenants/tenant-1/pos-settings', { manualPriceManagerApprovalPercent: 15 })
+  })
+
+  // bot-cancellations T2 (handoff 74 §2): the four cancellation and refund fields.
+  it('reads the cancellation fields as the server sends them', async () => {
+    vi.mocked(http.get).mockResolvedValue({
+      data: {
+        manualPriceManagerApprovalPercent: null,
+        botCancelMode: 'APPROVAL_ABOVE_THRESHOLD',
+        botCancelApprovalThresholdCents: 150000,
+        botCancelApprovalReminderHours: 6,
+        refundDeductionPolicy: { type: 'PERCENT', percent: 12.5 },
+        updatedAt: null,
+      },
+    })
+    await expect(posSettingsApi.get('tenant-1')).resolves.toMatchObject({
+      botCancelMode: 'APPROVAL_ABOVE_THRESHOLD',
+      botCancelApprovalThresholdCents: 150000,
+      botCancelApprovalReminderHours: 6,
+      refundDeductionPolicy: { type: 'PERCENT', percent: 12.5 },
+    })
+  })
+
+  it('rejects an unknown cancel mode or deduction type', async () => {
+    vi.mocked(http.get).mockResolvedValue({ data: { manualPriceManagerApprovalPercent: null, botCancelMode: 'LATER', updatedAt: null } })
+    await expect(posSettingsApi.get('tenant-1')).rejects.toThrow()
+    vi.mocked(http.get).mockResolvedValue({
+      data: { manualPriceManagerApprovalPercent: null, refundDeductionPolicy: { type: 'FEE', percent: null }, updatedAt: null },
+    })
+    await expect(posSettingsApi.get('tenant-1')).rejects.toThrow()
+  })
+
+  it('PUTs the cancellation fields when given; a null threshold is sent (removes it), a null mode/hours/policy never', async () => {
+    vi.mocked(http.put).mockResolvedValue({ data: { manualPriceManagerApprovalPercent: 15, updatedAt: null } })
+    await posSettingsApi.put('tenant-1', {
+      manualPriceManagerApprovalPercent: 15,
+      botCancelMode: 'APPROVAL_ABOVE_THRESHOLD',
+      botCancelApprovalThresholdCents: 0,
+      botCancelApprovalReminderHours: 168,
+      refundDeductionPolicy: { type: 'SHIPPING', percent: null },
+    })
+    expect(http.put).toHaveBeenLastCalledWith('/tenants/tenant-1/pos-settings', {
+      manualPriceManagerApprovalPercent: 15,
+      botCancelMode: 'APPROVAL_ABOVE_THRESHOLD',
+      botCancelApprovalThresholdCents: 0,
+      botCancelApprovalReminderHours: 168,
+      refundDeductionPolicy: { type: 'SHIPPING', percent: null },
+    })
+
+    await posSettingsApi.put('tenant-1', {
+      manualPriceManagerApprovalPercent: 15,
+      botCancelApprovalThresholdCents: null,
+      botCancelMode: null,
+      botCancelApprovalReminderHours: null,
+      refundDeductionPolicy: null,
+    } as never)
+    expect(http.put).toHaveBeenLastCalledWith('/tenants/tenant-1/pos-settings', {
+      manualPriceManagerApprovalPercent: 15,
+      botCancelApprovalThresholdCents: null,
+    })
+  })
+
+  it('PUTs only the cancellation keys it is given (absent = kept)', async () => {
+    vi.mocked(http.put).mockResolvedValue({ data: { manualPriceManagerApprovalPercent: 15, updatedAt: null } })
+    await posSettingsApi.put('tenant-1', { manualPriceManagerApprovalPercent: 15, botCancelApprovalReminderHours: 12 })
+    expect(http.put).toHaveBeenLastCalledWith('/tenants/tenant-1/pos-settings', {
+      manualPriceManagerApprovalPercent: 15,
+      botCancelApprovalReminderHours: 12,
+    })
   })
 })

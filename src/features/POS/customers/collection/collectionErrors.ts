@@ -5,6 +5,7 @@
  * `message`. The backend `message` is never shown: the English sentence of the CASH_* codes in
  * particular must not reach the cashier.
  */
+import { readStoreCreditError, storeCreditErrorMessage } from '@/core/shared/payments/storeCredit'
 import type { CollectionPreview } from './collection.types'
 
 export interface CollectionFailure {
@@ -18,6 +19,8 @@ export interface CollectionFailure {
   hasBody?: boolean
   /** The current preview carried by `409 COLLECTION_DEBT_CHANGED`. */
   preview?: CollectionPreview
+  /** Doc 30 §5.3: the customer's balance carried by `422 STORE_CREDIT_INSUFFICIENT`. */
+  availableCents?: number
 }
 
 const DEFAULT_MESSAGE = 'No se pudo completar el cobro. Intenta de nuevo.'
@@ -51,6 +54,10 @@ const MESSAGES: Record<string, string> = {
   VALIDATION: 'Revisa los montos y las referencias de los pagos.',
   FORBIDDEN: 'No tienes permiso para cobrar ventas.',
   NETWORK: 'No hubo conexión con el servidor. Reintenta: el cobro no se duplicará.',
+  // Doc 30 §5.3, §8 (store credit): the exact copy comes from the shared store-credit reader.
+  STORE_CREDIT_INSUFFICIENT: 'El saldo a favor ya no alcanza. Revisa el monto e intenta de nuevo.',
+  STORE_CREDIT_CUSTOMER_REQUIRED: 'Para cobrar con saldo a favor, asigna un cliente a la venta.',
+  PAYMENT_METHOD_NOT_SUPPORTED: 'Ese método de pago no se acepta aquí. Quítalo e intenta de nuevo.',
 }
 
 /** Codes the backend sends in `message` with `error: "Bad Request"`. */
@@ -94,6 +101,13 @@ export function readCollectionError(error: unknown): CollectionFailure {
     status,
     network: false,
     hasBody: body !== undefined,
+  }
+  const storeCredit = readStoreCreditError(error)
+  if (storeCredit) {
+    failure.message = storeCreditErrorMessage(storeCredit)
+    if (storeCredit.code === 'STORE_CREDIT_INSUFFICIENT' && storeCredit.availableCents !== undefined) {
+      failure.availableCents = storeCredit.availableCents
+    }
   }
   if (
     code === 'COLLECTION_DEBT_CHANGED' &&

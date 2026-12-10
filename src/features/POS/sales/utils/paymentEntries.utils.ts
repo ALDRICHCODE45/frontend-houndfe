@@ -1,4 +1,10 @@
-import type { CollectionPaymentMethod, PaymentEntry } from '../interfaces/sale.types'
+import type { ChargePaymentEntry, NonCreditPaymentMethod } from '../interfaces/sale.types'
+
+/**
+ * bot-cancellations-refunds T11 (doc 74 «Diferencias (T4)» 5): «Registrar pago» and «Cobrar todo» also
+ * take the fixed `store_credit` tender, so the entries are the charge's (`ChargePaymentEntry`).
+ */
+type PaymentEntry = ChargePaymentEntry
 
 export const MAX_PAYMENT_ENTRIES = 5
 
@@ -16,7 +22,7 @@ type PaymentEntryValidation = Partial<Record<'amountCents' | 'reference', string
  * (the idempotency hash must not change for fixed-only charges).
  */
 export function createEntry(
-  method: CollectionPaymentMethod,
+  method: NonCreditPaymentMethod,
   remainingCents: number,
   paymentMethodId?: string,
 ): PaymentEntry {
@@ -34,7 +40,7 @@ export function createEntry(
 
 export function addEntry(
   entries: PaymentEntry[],
-  method: CollectionPaymentMethod,
+  method: NonCreditPaymentMethod,
   debtCents: number,
   paymentMethodId?: string,
 ): PaymentEntry[] {

@@ -4,7 +4,8 @@
  *
  * The whole row leads to the request (`/chatbot/solicitudes/:requestId`), for a sale notice
  * (SALE_HOLD_REVIEW, BE handoff 24 §5) to the sale (`/pos/ventas/:saleId`), or for a BACKORDER_*
- * notice to the backorder (`/pos/pedidos-reposicion/:backorderId`); with none it is a button. A plain click emits `open` (the panel marks it read, navigates and closes); a modified
+ * notice to the backorder (`/pos/pedidos-reposicion/:backorderId`), for `refund.bot_cancel_pending`
+ * to the refunds screen at that refund (`/pos/reembolsos?reembolso=:refundId`); with none it is a button. A plain click emits `open` (the panel marks it read, navigates and closes); a modified
  * click (new tab) lets the browser follow the link and emits `mark` so it still counts as read.
  * `title` and `body` come from the server as plain text and are rendered as text, never HTML.
  * The structured fields (folio, subtype, cause, reason, requestOpen) are optional: a backend that
@@ -15,6 +16,7 @@ import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import type { NotificationItem } from '../interfaces/notifications.types'
 import {
   fullTime,
+  notificationAmountText,
   isClosedNotice,
   notificationCauseText,
   notificationMeta,
@@ -31,6 +33,8 @@ const meta = computed(() => notificationMeta(props.item.type, props.item.level))
 const ref = computed(() => notificationRef(props.item))
 const reasonLabel = computed(() => notificationReasonLabel(props.item))
 const causeText = computed(() => notificationCauseText(props.item))
+// Handoff 74 §9: the amount of a bot cancellation notice, only when the body does not say it.
+const amountText = computed(() => notificationAmountText(props.item))
 const closed = computed(() => isClosedNotice(props.item))
 const path = computed(() => notificationTargetPath(props.item))
 const unread = computed(() => props.item.readAt === null)
@@ -65,6 +69,7 @@ function onClick(event: MouseEvent) {
         </span>
         <span class="nt-body">{{ item.body }}</span>
         <span v-if="causeText" data-testid="notification-cause" class="nt-cause">{{ causeText }}</span>
+        <span v-if="amountText" data-testid="notification-amount" class="nt-ref hf-figure">{{ amountText }}</span>
         <span v-if="ref" data-testid="notification-ref" class="nt-ref">{{ ref }}</span>
         <span class="nt-chips">
           <StatusBadge

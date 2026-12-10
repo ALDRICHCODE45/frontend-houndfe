@@ -1,4 +1,5 @@
-import { computed, toValue, type MaybeRefOrGetter } from 'vue'
+import { storeCreditCreditedText } from '@/core/shared/payments/storeCredit'
+import { computed, readonly, shallowRef, toValue, type MaybeRefOrGetter } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import type { AxiosError } from 'axios'
 import { saleApi } from '../api/sale.api'
@@ -12,7 +13,14 @@ import type {
   SaleCancellationReason,
   SaleCancellationRequest,
   SaleCancellationResponse,
+  SaleCancelRefundChoice,
 } from '../interfaces/sale.types'
+import {
+  cancelDestinationValidationError,
+  cancelRefundDestinationText,
+  cancelRefundError,
+  type CancelRefundError,
+} from '../utils/saleCancelRefund.utils'
 import { formatCentsMXN } from '../utils/currency.utils'
 import { lineStockUnit, lineUnitCount, type BulkLineFields } from '../utils/bulkLine.utils'
 
@@ -117,7 +125,19 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: S
   // nothing has been handed back yet, so the copy never says «reembolsados».
   function buildSuccessDescription(data: SaleCancellationResponse): string {
     const parts: string[] = []
-    if (data.refundedCents > 0) parts.push(`Reembolso pendiente: ${formatCentsMXN(data.refundedCents)}`)
+    // Handoff 74 §3 (T1+): with the refund summary, its net and where it goes (store credit is paid
+    // at once, so it is not «pendiente»); without it (older backend), the gross as before.
+    const refund = data.refund
+    if (refund && refund.grossCents > 0) {
+      const net = formatCentsMXN(refund.netCents)
+      const where = refund.destination?.type === 'BANK_TRANSFER' ? 'Transferencia' : cancelRefundDestinationText(refund.destination)
+      // Doc 74 «Diferencias (T4)» 6: STORE_CREDIT is credited at once (the refund is SETTLED).
+      parts.push(
+        refund.destination?.type === 'STORE_CREDIT'
+          ? storeCreditCreditedText(refund.netCents, cachedCustomerName())
+          : `Reembolso pendiente: ${net} · ${where}`,
+      )
+    } else if (!refund && data.refundedCents > 0) parts.push(`Reembolso pendiente: ${formatCentsMXN(data.refundedCents)}`)
     // The authoritative restored quantity is the SUM of each returned line's
     // `quantity`, never the number of restocked rows.
     const restoredUnits = restoredPieces(data)
@@ -126,6 +146,14 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: S
       parts.push(`${restoredUnits} ${noun}`)
     }
     return parts.length > 0 ? parts.join(' · ') : 'No había pagos que devolver.'
+  }
+
+  /** The customer of the cached sale detail, for the store-credit line. */
+  function cachedCustomerName(): string | null {
+    const detail = queryClient.getQueryData<{ customer?: { name?: unknown } | null }>(
+      saleQueryKeys.detail(tenantId.value, toValue(saleId)),
+    )
+    return typeof detail?.customer?.name === 'string' ? detail.customer.name : null
   }
 
   /**
@@ -143,6 +171,9 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: S
       return total + (line && lineStockUnit(line) ? lineUnitCount(line) : restocked.quantity)
     }, 0)
   }
+
+  /** Handoff 74 §11 refund errors of the last attempt, for the dialog to show in place. */
+  const refundError = shallowRef<CancelRefundError | null>(null)
 
   const mutation = useMutation<SaleCancellationResponse, unknown, SaleCancellationRequest>({
     mutationFn: (request: SaleCancellationRequest) => saleApi.cancelSale(toValue(saleId), request),
@@ -195,6 +226,25 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: S
         return
       }
 
+      // Handoff 74 §3.2 / §5.5 / §11: deductions, CLABE and store credit refusals. Nothing was
+      // cancelled; the dialog stays open and shows the message where it belongs.
+      const refundIssue = cancelRefundError(data) ?? cancelDestinationValidationError(error)
+      if (refundIssue) {
+        refundError.value = refundIssue
+        toast.add({ title: 'No se pudo cancelar la venta', description: refundIssue.message, color: 'error' })
+        return
+      }
+
+      if (code === 'SALE_NOT_CANCELLABLE') {
+        refreshSaleState()
+        toast.add({
+          title: 'No se pudo cancelar la venta',
+          description: 'Esta venta ya no se puede cancelar. Actualizamos el estado de la venta.',
+          color: 'error',
+        })
+        return
+      }
+
       if (code === 'SALE_NOT_FOUND') {
         refreshSaleState()
         toast.add({
@@ -229,9 +279,16 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: S
     reason: SaleCancellationReason,
     // D8 (handoff 58): optional note; sent only when it has text.
     cancelNote?: string | null,
+    // Handoff 74 §3, §3.2, L3 (T5): the refund choices of the dialog; each only when chosen.
+    refund: SaleCancelRefundChoice = {},
   ): Promise<SaleCancellationResponse | undefined> {
+    refundError.value = null
+    const request: SaleCancellationRequest = cancelNote?.trim() ? { reason, cancelNote: cancelNote.trim() } : { reason }
+    if (refund.deductions) request.deductions = refund.deductions
+    if (refund.removedDeductions?.length) request.removedDeductions = refund.removedDeductions
+    if (refund.refundDestination) request.refundDestination = refund.refundDestination
     try {
-      return await mutation.mutateAsync(cancelNote?.trim() ? { reason, cancelNote: cancelNote.trim() } : { reason })
+      return await mutation.mutateAsync(request)
     } catch {
       // Error already handled by onError — swallow rejection so callers keep
       // the confirmation modal open without a try/catch of their own.
@@ -242,5 +299,9 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: S
   return {
     cancelSale,
     isPending: computed(() => mutation.isPending.value),
+    refundError: readonly(refundError),
+    clearRefundError: () => {
+      refundError.value = null
+    },
   }
 }

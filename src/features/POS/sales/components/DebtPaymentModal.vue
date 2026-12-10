@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { formatCentsMXN } from '../utils/currency.utils'
 import { useDebtPayment } from '../composables/useDebtPayment'
 import { useSalePaymentMethods } from '../composables/useSalePaymentMethods'
-import type { CollectionPaymentMethod, PaymentEntry } from '../interfaces/sale.types'
+import type { ChargePaymentEntry, NonCreditPaymentMethod } from '../interfaces/sale.types'
 import { PAYMENT_METHOD } from '../constants/sale.constants' // sdd/magic-string-constants slice 3 — lowercase contract.
 import {
   MAX_PAYMENT_ENTRIES,
@@ -23,9 +23,17 @@ import {
   paymentEntryKey,
   paymentMethodTileKey,
   resolveEntryDisplay,
-  type PaymentMethodTile,
+  tenderIcon,
+  withStoreCreditTile,
+  type ChargePaymentMethodTile,
 } from '../utils/paymentMethodTile.utils'
-import { PAYMENT_METHOD_CATEGORY_ICONS } from '@/core/shared/constants/payment-method-category'
+import {
+  parseStoreCreditBalance,
+  storeCreditErrorMessage,
+  storeCreditSuggestionCents,
+  storeCreditTenderErrors,
+  withoutStoreCreditCatalogId,
+} from '@/core/shared/payments/storeCredit'
 // payment-split T2 (S2-S5, S7): the shared split helper and controls, target = `debtCents`.
 import TenderSplitControl from '@/core/shared/components/payments/TenderSplitControl.vue'
 import TenderRemainingButton from '@/core/shared/components/payments/TenderRemainingButton.vue'
@@ -55,7 +63,17 @@ const props = defineProps<{
    * `ui` value and every existing consumer's presentation.
    */
   portalClass?: string
+  /**
+   * bot-cancellations-refunds T11 (doc 74 «Diferencias (T4)» 5, owner §13-12): the sale customer's
+   * «Saldo a favor» (`storeCreditBalanceCents`; absent or no customer = 0). With a balance the fixed
+   * «Saldo a favor» tile appears; otherwise the sheet is exactly as before.
+   */
+  storeCreditBalanceCents?: number | null
+  /** The sale's customer: its cached balance and movements refresh after paying with store credit. */
+  customerId?: string | null
 }>()
+
+type PaymentEntry = ChargePaymentEntry
 
 const emit = defineEmits<{
   'update:open': [value: boolean]
@@ -70,7 +88,7 @@ const blankKeys = ref<ReadonlySet<string>>(new Set())
 const idempotencyKey = ref('')
 const inlineAggregateError = ref<string | null>(null)
 
-const CARD_METHODS: CollectionPaymentMethod[] = [
+const CARD_METHODS: NonCreditPaymentMethod[] = [
   PAYMENT_METHOD.CARD_CREDIT,
   PAYMENT_METHOD.CARD_DEBIT,
   PAYMENT_METHOD.TRANSFER,
@@ -82,9 +100,17 @@ const CARD_METHODS: CollectionPaymentMethod[] = [
 // fixed tile beside them (no duplicated «Efectivo»); «Vales» / «Otro» rows appear on their own.
 // Empty / failed projection degrades to the fixed tiles (REQ-PT-005 / 006).
 const { data: projection } = useSalePaymentMethods()
-const methodOptions = computed<PaymentMethodTile[]>(() => buildCatalogMethodOptions(projection.value ?? []))
+// Doc 74 §8.4 / «Diferencias (T4)» 5: the balance the sheet trusts. A server STORE_CREDIT_INSUFFICIENT
+// {availableCents} replaces it until the sheet reopens (the sale detail is re-read meanwhile).
+const availableOverride = ref<number | null>(null)
+const storeCreditBalance = computed(() =>
+  availableOverride.value ?? parseStoreCreditBalance(props.storeCreditBalanceCents),
+)
+const methodOptions = computed<ChargePaymentMethodTile[]>(() =>
+  withStoreCreditTile(buildCatalogMethodOptions(projection.value ?? []), storeCreditBalance.value),
+)
 
-function tileTestId(tile: PaymentMethodTile): string {
+function tileTestId(tile: ChargePaymentMethodTile): string {
   if (tile.kind === 'custom') return `payment-method-tile-custom-${tile.paymentMethodId}`
   // Debt modal legacy testids: every fixed tile keeps
   // `payment-method-tile-${value}` (design §1.4 — no testid drift).
@@ -101,7 +127,18 @@ const {
   // clear-selection signal — incremented by useDebtPayment.onError on
   // catalog errors; the watch below drops custom entries.
   catalogClearSignal,
-} = useDebtPayment(props.saleId)
+  storeCreditError: debtStoreCreditError,
+} = useDebtPayment(props.saleId, { customerId: () => props.customerId })
+// Older test doubles of the composable may not carry it.
+const storeCreditError = debtStoreCreditError ?? ref(null)
+const storeCreditRefusal = computed(() =>
+  storeCreditError.value ? storeCreditErrorMessage(storeCreditError.value) : null,
+)
+watch(storeCreditError, (error) => {
+  if (error?.code === 'STORE_CREDIT_INSUFFICIENT' && error.availableCents !== undefined) {
+    availableOverride.value = error.availableCents
+  }
+})
 
 // BE handoff 24 §3: a CASH payment without `cashSessionId` is outside every till (the drawer shows
 // it as a surplus at close), so CASH goes into the user's OPEN session, read from the same source
@@ -148,6 +185,10 @@ const remainingCents = computed(() => Math.max(0, props.debtCents - receivedCent
 const aggregateError = computed(() => inlineAggregateError.value ?? validateAggregate(entries.value, props.debtCents) ?? null)
 const entryErrors = computed(() => entries.value.map((entry) => validateEntry(entry)))
 const hasEntryErrors = computed(() => entryErrors.value.some((errors) => Object.keys(errors).length > 0))
+// Doc 74 §8.4: a store-credit tender takes at most min(saldo, what the other non-cash ones leave).
+const storeCreditErrors = computed(() =>
+  storeCreditTenderErrors(entries.value, { balanceCents: storeCreditBalance.value, targetCents: props.debtCents }),
+)
 const isBlank = (entry: PaymentEntry) => blankKeys.value.has(paymentEntryKey(entry))
 /** What each entry shows: a blank tender (S5) hides its amount error, the gate does not. */
 const shownEntryErrors = computed(() =>
@@ -184,6 +225,7 @@ const canSubmit = computed(
     !aggregateError.value &&
     !hasEntryErrors.value &&
     !hasAmountTextErrors.value &&
+    !storeCreditErrors.value.some(Boolean) &&
     !cashSessionBlocks.value &&
     !isSubmitting.value,
 )
@@ -208,7 +250,7 @@ const slideoverUi = computed(() => ({
   body: 'p-0 flex flex-col h-full',
 }))
 
-function entryNeedsReference(method: CollectionPaymentMethod): boolean {
+function entryNeedsReference(method: NonCreditPaymentMethod): boolean {
   return CARD_METHODS.includes(method)
 }
 
@@ -218,6 +260,7 @@ function resetState() {
   blankKeys.value = new Set()
   idempotencyKey.value = newIdempotencyKey()
   inlineAggregateError.value = null
+  availableOverride.value = null
   cashSaleSession.clearSelection()
   resetError()
 }
@@ -231,13 +274,21 @@ function close() {
 // `paymentMethodId ?? method` and addEntry threads the UUID for customs, so a
 // fixed tile never toggles a custom entry of the same category and two customs
 // of the same category never collide (REQ-PT-001).
-function handleMethodToggle(tile: PaymentMethodTile): void {
+function handleMethodToggle(tile: ChargePaymentMethodTile): void {
   const existingIndex = findEntryIndex(entries.value, tile)
   if (existingIndex >= 0) {
     entries.value = removeEntry(entries.value, existingIndex)
   } else {
     // payment-split S5: the new method takes what is still due (never more, S7); blank when covered.
-    const next = addEntry(entries.value, tile.value, props.debtCents, tile.paymentMethodId)
+    // Doc 74 §8.4: store credit suggests min(saldo, what is still due).
+    const suggestion =
+      tile.value === PAYMENT_METHOD.STORE_CREDIT
+        ? storeCreditSuggestionCents(entries.value, { balanceCents: storeCreditBalance.value, targetCents: props.debtCents })
+        : null
+    let next = addEntry(entries.value, tile.value, props.debtCents, tile.paymentMethodId)
+    if (suggestion !== null && next.length > entries.value.length) {
+      next = updateEntry(next, next.length - 1, { amountCents: suggestion })
+    }
     const added = next.length > entries.value.length ? next[next.length - 1] : undefined
     if (added && added.amountCents === 0) blankKeys.value = new Set([...blankKeys.value, paymentEntryKey(added)])
     entries.value = next
@@ -277,7 +328,7 @@ async function handleSubmit() {
   // sales-pos-charge WU-C.3 (REQ-NEW-10): normalize each entry's reference
   // before crossing the wire — empty/whitespace becomes "omit the key" so
   // the backend defaults to null instead of receiving `reference: ''`.
-  const normalizedPayments = entries.value.map((entry) => {
+  const normalizedPayments = entries.value.map(withoutStoreCreditCatalogId).map((entry) => {
     const normalized = normalizeReferenceInput(entry.reference ?? undefined)
     // Treat null and undefined the same: omit the key entirely so the
     // backend never receives `reference: null` (spec REQ-NEW-10).
@@ -323,6 +374,11 @@ watch(shouldClose, (value) => {
   if (!value) return
   close()
 })
+
+// A changed tender clears the store-credit refusal of the previous attempt.
+watch(entries, () => {
+  if (storeCreditError.value) storeCreditError.value = null
+}, { deep: true })
 
 watch(externalErrorCode, (code) => {
   if (code === 'PAYMENT_EXCEEDS_DEBT') {
@@ -439,7 +495,7 @@ watch(catalogClearSignal, () => {
                 class="hf-pay-entry"
               >
                 <div class="hf-pay-entry-head">
-                  <UIcon :name="PAYMENT_METHOD_CATEGORY_ICONS[entry.method]" class="hf-pay-entry-icon" />
+                  <UIcon :name="tenderIcon(entry.method)" class="hf-pay-entry-icon" />
 
                   <p class="hf-pay-entry-label">
                     {{ entryLabels[index] }}
@@ -478,6 +534,14 @@ watch(catalogClearSignal, () => {
                     @validation="handleAmountValidation(entry, $event)"
                   />
                 </UFormField>
+                <p
+                  v-if="storeCreditErrors[index]"
+                  :data-testid="`debt-store-credit-error-${index}`"
+                  role="alert"
+                  class="text-xs text-(--hf-danger)"
+                >
+                  {{ storeCreditErrors[index] }}
+                </p>
 
                 <UFormField
                   v-if="entryNeedsReference(entry.method)"
@@ -575,6 +639,9 @@ watch(catalogClearSignal, () => {
           </div>
 
           <!-- Aggregate / inline error -->
+          <p v-if="storeCreditRefusal" data-testid="debt-store-credit-refusal" role="alert" class="text-sm text-(--hf-danger)">
+            {{ storeCreditRefusal }}
+          </p>
           <p v-if="aggregateError" class="text-sm text-(--hf-danger)">{{ aggregateError }}</p>
           <p v-else-if="blankOnlyBlocks" class="text-xs text-muted" data-testid="debt-blank-tender-hint">
             Escribe un monto o quita el método vacío.

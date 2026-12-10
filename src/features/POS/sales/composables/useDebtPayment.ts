@@ -13,6 +13,8 @@ import type {
 import { SALE_PAYMENT_STATUS } from '../constants/sale.constants' // sdd/magic-string-constants slice 3
 import { getSalePaymentErrorAction } from '../utils/salePaymentErrors.utils'
 import { applyCatalogChargeErrorAction } from '../utils/paymentMethodChargeErrors.utils' // sdd custom-payment-methods S5A
+import { readStoreCreditError, type StoreCreditError } from '@/core/shared/payments/storeCredit'
+import { refreshStoreCreditReadings, usesStoreCredit } from '@/features/POS/customers/utils/storeCreditReadings'
 
 // useToast is auto-imported by @nuxt/ui/vite plugin (unplugin-auto-import).
 // In tests, stub via vi.stubGlobal('useToast', () => ({ add: mockFn })).
@@ -48,7 +50,12 @@ const REFETCH_DETAIL_CODES: ReadonlySet<string> = new Set([
 
 const INVALIDATE_LIST_CODES: ReadonlySet<string> = new Set(['SALE_NOT_FOUND'])
 
-export function useDebtPayment(saleId: string) {
+export interface UseDebtPaymentOptions {
+  /** The sale's customer, whose store-credit readings refresh after paying with it. */
+  customerId?: () => string | null | undefined
+}
+
+export function useDebtPayment(saleId: string, options: UseDebtPaymentOptions = {}) {
   const tenantId = useSafeTenantId()
   const queryClient = useQueryClient()
   const toast = useToast()
@@ -61,13 +68,23 @@ export function useDebtPayment(saleId: string) {
 
   const externalErrorCode = ref<DebtPaymentDomainErrorCode | null>(null)
   const shouldClose = ref(false)
+  /**
+   * bot-cancellations-refunds T11 (doc 74 «Diferencias (T4)» 5): the store-credit refusal of the last
+   * attempt (STORE_CREDIT_INSUFFICIENT {availableCents}, STORE_CREDIT_CUSTOMER_REQUIRED,
+   * PAYMENT_METHOD_NOT_SUPPORTED). The sheet shows it in place; nothing was written.
+   */
+  const storeCreditError = ref<StoreCreditError | null>(null)
 
   const mutation = useMutation({
     mutationFn: async (input: DebtPaymentMutationInput) => {
       return await saleApi.registerDebtPayment(saleId, input.payload, input.idempotencyKey)
     },
-    onSuccess: (data: DebtPaymentResponse) => {
+    onSuccess: (data: DebtPaymentResponse, input: DebtPaymentMutationInput) => {
       void queryClient.invalidateQueries({ queryKey: saleQueryKeys.detail(tenantId.value, saleId) })
+      // T11 verify finding 1: store credit was spent; the customer's balance and movements changed.
+      if (usesStoreCredit(input.payload.payments) || typeof data.storeCreditAppliedCents === 'number') {
+        refreshStoreCreditReadings(queryClient, tenantId.value, options.customerId?.(), data.storeCreditBalanceCents)
+      }
       void queryClient.invalidateQueries({ queryKey: saleQueryKeys.confirmed(tenantId.value) })
       // ODD branch-sales-summary A4: a registered debt payment changes the
       // branch totals for every date range. Tenant-scoped prefix only.
@@ -87,6 +104,15 @@ export function useDebtPayment(saleId: string) {
         applyCatalogChargeErrorAction(error, { queryClient, tenantId, toast, catalogClearSignal })
           .handled
       ) {
+        return
+      }
+
+      const storeCredit = readStoreCreditError(error)
+      if (storeCredit) {
+        storeCreditError.value = storeCredit
+        shouldClose.value = false
+        // The balance or the customer changed under the sheet: re-read the sale.
+        void queryClient.invalidateQueries({ queryKey: saleQueryKeys.detail(tenantId.value, saleId) })
         return
       }
 
@@ -137,6 +163,7 @@ export function useDebtPayment(saleId: string) {
   function resetError() {
     externalErrorCode.value = null
     shouldClose.value = false
+    storeCreditError.value = null
   }
 
   async function submitSafe(
@@ -157,6 +184,7 @@ export function useDebtPayment(saleId: string) {
     externalErrorCode,
     shouldClose,
     resetError,
+    storeCreditError,
     // sdd custom-payment-methods S5A (design §8.3): consumed by
     // DebtPaymentModal's watch to drop custom entries after a catalog error.
     catalogClearSignal,

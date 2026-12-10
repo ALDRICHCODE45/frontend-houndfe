@@ -22,6 +22,7 @@ import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import type { TableMobileField } from '@/core/shared/types/table.types'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import DebtPaymentModal from '@/features/POS/sales/components/DebtPaymentModal.vue'
+import { storeCreditBalanceOf } from '@/core/shared/payments/storeCredit'
 import { extractFolioNumber } from '@/features/POS/sales/utils/saleFolio.utils'
 import OrderHandoverDialog from '../components/OrderHandoverDialog.vue'
 import OrderRowLabelHost from '../components/OrderRowLabelHost.vue'
@@ -507,6 +508,7 @@ const handoverTitle = computed(() => {
         v-model:open="collectOpen"
         :sale-id="collectRow.id"
         :debt-cents="openDebt(collectRow)"
+        :store-credit-balance-cents="storeCreditBalanceOf(collectRow.customer)"
         :portal-class="`${PORTAL} hf-form-overlay`"
         @success="collectOpen = false"
       />

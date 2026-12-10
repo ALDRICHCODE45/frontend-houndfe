@@ -29,6 +29,11 @@ export type NotificationType =
   | 'credit.overdue'
   /** Handoff 72 §9.2: a bot sale left the customer over the limit, with overdue debt or without credit. */
   | 'credit.bot_over_limit'
+  /** Handoff 74 §9 (T1): the bot cancelled a sale and money is still owed to the customer. */
+  | 'refund.bot_cancel_pending'
+  /** Handoff 74 §9 (T2): a CANCELLATION request waits for approval, and its repeating reminder. */
+  | 'sale.cancel_approval_pending'
+  | 'sale.cancel_approval_reminder'
 
 /** Close causes of a REQUEST_CANCELLED notice (13 §2). A future cause still renders (no cause line). */
 export type NotificationCause =
@@ -46,7 +51,10 @@ export interface NotificationItem {
   type: NotificationType | (string & {})
   title: string
   body: string
-  /** `null` for notices that are not about a request (SALE_HOLD_REVIEW). */
+  /**
+   * `null` for notices that are not about a request (SALE_HOLD_REVIEW, refund.bot_cancel_pending);
+   * on `sale.cancel_approval_*` it is the CANCELLATION request (handoff 74 §9).
+   */
   requestId: string | null
   /**
    * BE handoff 24 §5: the sale a notice is about (SALE_HOLD_REVIEW); `null` on request notices.
@@ -68,6 +76,18 @@ export interface NotificationItem {
    * a backend before handoff 72 omits it.
    */
   customerId?: string | null
+  /**
+   * Handoff 74 §9: the refund a `refund.bot_cancel_pending` notice is about; `null` on every other
+   * notice. Optional: a backend before handoff 74 omits it.
+   */
+  refundId?: string | null
+  /**
+   * Handoff 74 §9: the amount of a bot cancellation notice (pending refund, or paid on
+   * `sale.cancel_approval_*`); `null` on every other notice. Optional: older backends omit it.
+   */
+  amountCents?: number | null
+  /** Handoff 74 §9: the cancellation channel on `refund.bot_cancel_pending`; `null` elsewhere. Optional. */
+  canceledVia?: 'BOT' | 'POS' | 'SYSTEM' | null
   /** ISO instant. For a notice held out of hours, the instant it was released. */
   createdAt: string
   /** ISO instant, `null` while unread. */

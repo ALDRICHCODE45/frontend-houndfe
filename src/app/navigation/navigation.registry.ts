@@ -17,6 +17,8 @@ export const PENDING_REFUNDS_PATH = '/pos/reembolsos'
 // ODD shipping-settings T1 (S2): Envíos tabs and the zone validations queue.
 export const SHIPPING_SETTINGS_PATH = '/sistema/envios'
 export const ZONE_VALIDATIONS_PATH = '/sistema/envios/validaciones'
+/** «Solicitudes»; the shell decorates it with the pending CANCELLATION approvals (handoff 74 §4.3). */
+export const CHATBOT_REQUESTS_PATH = '/chatbot/solicitudes'
 
 export const navigationGroups: NavGroup[] = [
   {
@@ -128,7 +130,7 @@ export const navigationGroups: NavGroup[] = [
         id: 'chatbot-requests',
         label: 'Solicitudes',
         icon: 'i-lucide-inbox',
-        to: '/chatbot/solicitudes',
+        to: CHATBOT_REQUESTS_PATH,
         permission: ['read', 'ChatbotRequest'],
       },
     ],

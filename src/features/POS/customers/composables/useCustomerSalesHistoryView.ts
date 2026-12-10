@@ -7,6 +7,7 @@
  * `active` gates every request (the slideover's `open`, the page's open «Ventas» tab). A 403 shows
  * the «Sin permiso» toast once and calls `onForbidden` (the slideover closes itself).
  */
+import { refreshStoreCreditReadings } from '../utils/storeCreditReadings'
 import { computed, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import { breakpointsTailwind, useBreakpoints, watchDebounced } from '@vueuse/core'
 import { useQueryClient } from '@tanstack/vue-query'
@@ -268,6 +269,8 @@ export function useCustomerSalesHistoryView(options: UseCustomerSalesHistoryView
     void queryClient.invalidateQueries({
       queryKey: saleQueryKeys.customerHistoryPrefix(authStore.currentTenantId, id),
     })
+    // T11 verify finding 1: a payment with store credit changed the balance and the movements.
+    refreshStoreCreditReadings(queryClient, authStore.currentTenantId ?? '', id)
   }
 
   function refetchMonthly() {

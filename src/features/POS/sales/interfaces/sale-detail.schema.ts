@@ -3,17 +3,19 @@ import { SALE_CANCELLATION_REASON } from '../constants/sale.constants'
 import { PENDING_REFUND_METHODS, PENDING_REFUND_REASONS } from './pending-refund.types'
 import {
   SALE_HOLD_EXPIRED_REASON,
+  type SaleCanceledVia,
   type SaleDetail,
   type SaleDetailCancelReason,
   type SaleHold,
 } from './sale.types'
 import { SaleShippingAddressSnapshotSchema } from './sale-shipping-address.schema'
+import { parseStoreCreditBalance } from '@/core/shared/payments/storeCredit'
 
 /**
  * `GET /sales/:id` decoder (odd/handoff/06-refund-settlements.md, «Cancelled sale detail»).
  *
- * Non-strict on purpose: it checks only the cancellation fields, the shipping address and the
- * pay-in-store `hold` (BE handoff 24; null when absent or malformed), and passes every other key
+ * Non-strict on purpose: it checks only the cancellation fields (`canceledVia` from handoff 74 §3
+ * included), the shipping address and the pay-in-store `hold` (BE handoff 24; null when absent or malformed), and passes every other key
  * through as received. A payload from before BE ae0e951 (no such fields)
  * reads as a confirmed sale: `null` and `refunds: []`; one without `shippingAddress` reads null.
  */
@@ -62,6 +64,26 @@ export function parseQuotationFolio(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null
 }
 
+const CANCELED_VIA: readonly SaleCanceledVia[] = ['BOT', 'POS', 'SYSTEM']
+
+/**
+ * Handoff 74 §3: `canceledVia` of a sale detail or list row. Null when absent (older payload),
+ * null (not cancelled, cancelled before T1) and unknown: a new channel only hides the «Canal» row.
+ */
+export function parseSaleCanceledVia(value: unknown): SaleCanceledVia | null {
+  return CANCELED_VIA.find((via) => via === value) ?? null
+}
+
+/**
+ * Handoff 74 §7: the sale's customer may carry `storeCreditBalanceCents`. Only that key is touched:
+ * present → a valid balance or 0; absent → left absent (reads 0). Everything else passes through.
+ */
+export function parseSaleDetailCustomer(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || !('storeCreditBalanceCents' in value)) return value
+  const customer = value as Record<string, unknown>
+  return { ...customer, storeCreditBalanceCents: parseStoreCreditBalance(customer.storeCreditBalanceCents) }
+}
+
 const saleDetailSchema = z
   .object({
     canceledAt: z.string().nullish().transform((value) => value ?? null),
@@ -72,6 +94,7 @@ const saleDetailSchema = z
       .object({ id: z.string(), name: z.string() })
       .nullish()
       .transform((value) => value ?? null),
+    canceledVia: z.unknown().transform(parseSaleCanceledVia),
     refunds: z.array(refundSchema).nullish().transform((value) => value ?? []),
     // odd sale-address-change-notice: the sale's own address (never the live one); null before
     // the field existed or for a sale without address.
@@ -82,6 +105,7 @@ const saleDetailSchema = z
     // (absent, null for a legacy quotation, junk) reads null, so the card falls back to its plain label.
     quotationFolio: z.unknown().transform(parseQuotationFolio),
     hold: z.unknown().transform(parseSaleHold),
+    customer: z.unknown().transform(parseSaleDetailCustomer),
   })
   .passthrough()
 

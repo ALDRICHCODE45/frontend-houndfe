@@ -10,7 +10,12 @@ import type {
   SALE_STATUS,
   SALE_TIMELINE_EVENT_TYPE,
 } from '../constants/sale.constants'
-import type { PendingRefundRow } from './pending-refund.types'
+import type {
+  PendingRefundRow,
+  RefundDeductionEntry,
+  RefundDestination,
+  RefundDestinationInput,
+} from './pending-refund.types'
 import type { ManualPriceApprovalFields } from './approval.types'
 import type { BulkLineFields, LineQuantityBody } from '../utils/bulkLine.utils'
 import type { BulkDisplayUnit, ProductPresentation } from '@/features/POS/products/interfaces/bulk.types'
@@ -36,8 +41,15 @@ export type SaleStatus = (typeof SALE_STATUS)[keyof typeof SALE_STATUS]
 export type SaleCurrency = 'MXN'
 export type PriceSource = 'default' | 'price_list' | 'custom'
 export type PaymentMethod = (typeof PAYMENT_METHOD)[keyof typeof PAYMENT_METHOD]
+/** What the POS charge may send as a tender: every method but `credit` (debt is what stays unpaid). */
 export type NonCreditPaymentMethod = Exclude<PaymentMethod, 'credit'>
-export type CollectionPaymentMethod = NonCreditPaymentMethod
+/**
+ * Catalog categories (and the delivery-stop tenders). Handoff 74 §8.4: `store_credit` is a fixed
+ * tender, never a catalog category, so it stays out of here. The owner said yes to it in abonos
+ * (§13-12, «Diferencias (T4)» 5) and it is implemented: «Registrar pago» and «Cobrar todo» use
+ * `ChargePaymentEntry` / `NonCreditPaymentMethod`; only the delivery stop refuses it.
+ */
+export type CollectionPaymentMethod = Exclude<NonCreditPaymentMethod, 'store_credit'>
 export type SalePaymentStatus = (typeof SALE_PAYMENT_STATUS)[keyof typeof SALE_PAYMENT_STATUS]
 export type SaleDeliveryStatus =
   // sdd delivery-routes S1a — REQ-SALES-DR-001: derived from the matching
@@ -117,6 +129,8 @@ export interface ConfirmedSaleRow {
   channel?: SaleChannel
   /** BE handoff 24 §1 (T5): `null` unless cancelled; HOLD_EXPIRED is the deadline sweep's cancel. */
   cancelReason?: SaleDetailCancelReason | null
+  /** Handoff 74 §3 (T1): who cancelled it; `null` unless cancelled or cancelled before T1, absent on older payloads. */
+  canceledVia?: SaleCanceledVia | null
   /**
    * Handoff 28 §2.1: at most 3 lines in creation order. Optional so older payloads and fixtures
    * still type-check; absent → no preview.
@@ -399,6 +413,11 @@ export class SaleCommentError extends Error {
   }
 }
 
+/** Handoff 74 §7: the sale's customer also carries «Saldo a favor» (absent = 0). */
+export interface SaleDetailCustomer extends SaleActorRef {
+  storeCreditBalanceCents?: number
+}
+
 export interface SaleDetail {
   id: string
   folio: string
@@ -415,7 +434,7 @@ export interface SaleDetail {
   changeDueCents: number
   paymentStatus: SalePaymentStatus
   deliveryStatus: SaleDeliveryStatus
-  customer: SaleActorRef | null
+  customer: SaleDetailCustomer | null
   cashier: SaleActorRef
   seller: SaleActorRef | null
   items: SaleDetailItem[]
@@ -438,6 +457,11 @@ export interface SaleDetail {
    * system cancelled it: show «Sistema», see `saleCanceledByLabel`).
    */
   canceledBy?: SaleActorRef | null
+  /**
+   * Handoff 74 §3 (T1): the channel that cancelled the sale. `parseSaleDetail` fills null when
+   * absent, unknown, not cancelled or cancelled before T1; optional so older fixtures type-check.
+   */
+  canceledVia?: SaleCanceledVia | null
   /** Oldest first, fully returned ones (`outstandingCents: 0`) included. */
   refunds?: SaleDetailRefund[]
   // odd sale-address-change-notice: sale-time snapshot with its source status. `parseSaleDetail`
@@ -485,10 +509,59 @@ export const SALE_HOLD_EXPIRED_REASON = 'HOLD_EXPIRED' as const
 /** Every reason a read sale can carry: the staff ones plus the system HOLD_EXPIRED. */
 export type SaleDetailCancelReason = SaleCancellationReason | typeof SALE_HOLD_EXPIRED_REASON
 
-export interface SaleCancellationRequest {
+/** Handoff 74 §3.2 kinds of `deductions[]` (never «descuentos» in the API). */
+export type SaleRefundDeductionKind = 'SHIPPING' | 'PERCENT' | 'MANUAL'
+
+/**
+ * Handoff 74 §3.2 / L2: one item of `deductions[]` in `POST /sales/:id/cancel`. Sent only when the
+ * list differs from the expected one; each changed or added item carries its `reason` (1–500).
+ * Doc 74 «Diferencias (T2)» #2: SHIPPING and PERCENT amounts are always computed by the server (a
+ * sent amount is ignored), so they carry none; MANUAL carries its amount (≥ 1) and an optional note.
+ */
+export type SaleCancelDeductionInput =
+  | { kind: 'SHIPPING'; reason?: string }
+  | { kind: 'PERCENT'; percent: number; reason?: string }
+  | { kind: 'MANUAL'; amountCents: number; note?: string; reason?: string }
+
+/** L3: an expected deduction removed when cancelling, with its reason. */
+export interface SaleCancelRemovedDeduction {
+  kind: SaleRefundDeductionKind
+  reason: string
+}
+
+/** The refund choices of the cancel dialog (handoff 74 §3, §3.2, L3). Each is optional. */
+export interface SaleCancelRefundChoice {
+  deductions?: SaleCancelDeductionInput[]
+  removedDeductions?: SaleCancelRemovedDeduction[]
+  /** §3 / §5.5: absent = no destination, paid at the counter. */
+  refundDestination?: RefundDestinationInput | null
+}
+
+export interface SaleCancellationRequest extends SaleCancelRefundChoice {
   reason: SaleCancellationReason
   /** D8 (handoff 58): optional free text, ≤ 500 characters; a blank note is never sent. */
   cancelNote?: string | null
+}
+
+/** Handoff 74 §3.2 / §4.1: why `POST /sales/:id/cancel` would refuse now. */
+export type SaleCancelBlockReason = 'CANCELED' | 'NOT_CONFIRMED' | 'SHIPPED' | 'DELIVERED' | 'SHIPMENT_ACTIVE'
+
+/** What the branch policy suggests (`expectedDeductions[]`). */
+export interface SaleCancelExpectedDeduction {
+  kind: 'SHIPPING' | 'PERCENT'
+  amountCents: number
+  percent: number | null
+}
+
+/** Handoff 74 §3.2: `GET /sales/:id/cancel-preview` (permission `delete:Sale`). */
+export interface SaleCancelPreview {
+  cancellable: boolean
+  /** An unknown future value is kept as a string and read as a generic block. */
+  cancelBlockReason: SaleCancelBlockReason | (string & {}) | null
+  paidCents: number
+  expectedDeductions: SaleCancelExpectedDeduction[]
+  expectedNetCents: number
+  policy: { type: 'NONE' | 'SHIPPING' | 'PERCENT'; percent: number | null } | null
 }
 
 interface SaleCancellationRestockedItem {
@@ -497,12 +570,44 @@ interface SaleCancellationRestockedItem {
   quantity: number
 }
 
+/**
+ * Handoff 74 §1/§3: `BOT` the customer by WhatsApp (also when their request is approved), `POS`
+ * the staff (also «Vencer apartado ahora»), `SYSTEM` the hold deadline sweep.
+ */
+export type SaleCanceledVia = 'BOT' | 'POS' | 'SYSTEM'
+
+/**
+ * Handoff 74 §5.1: one source for the refund types, `pending-refund.types.ts` (the §5.1 object);
+ * these names stay for the cancel response. `byUser: null` = the branch policy, applied when
+ * cancelling. The destination never carries the full CLABE; `null` = paid at the counter.
+ */
+export type SaleRefundDeduction = RefundDeductionEntry
+export type SaleRefundDestination = RefundDestination
+
+/** Handoff 74 §3: the refund the cancellation created (one per sale since T1). */
+export interface SaleCancellationRefund {
+  refundId: string
+  grossCents: number
+  deductions: SaleRefundDeduction[]
+  netCents: number
+  remainingCents: number
+  destination: SaleRefundDestination | null
+}
+
 export interface SaleCancellationResponse {
   saleId: string
   status: 'CANCELED'
+  /** Handoff 74 §3: stays, `= refund.grossCents`. */
   refundedCents: number
   restockedItems: SaleCancellationRestockedItem[]
   canceledAt: string
+  /** Handoff 74 §3 (T1): `POS` for a staff cancellation. Optional: absent before T1. */
+  canceledVia?: SaleCanceledVia
+  /**
+   * Handoff 74 §3 (T1): the refund summary. Optional (absent before T1); `null` assumed when
+   * nothing was paid (the contract does not say; see the T1 report).
+   */
+  refund?: SaleCancellationRefund | null
 }
 
 export interface ListSalesParams {
@@ -568,8 +673,17 @@ export interface PaymentEntry {
   paymentMethodId?: string
 }
 
+/**
+ * Handoff 74 §8.4: a tender of the POS charge (`POST /sales/drafts/:id/charge`), which may also be the
+ * fixed `store_credit` (never with a paymentMethodId). Debt payments and collections keep
+ * `PaymentEntry` (store credit in abonos is still «a confirmar», §13-12).
+ */
+export interface ChargePaymentEntry extends Omit<PaymentEntry, 'method'> {
+  method: NonCreditPaymentMethod
+}
+
 interface MultiPaymentChargePayload {
-  payments: PaymentEntry[]
+  payments: ChargePaymentEntry[]
   /** Optional ISO date string for debt due date (per backend §8). */
   dueDate?: string
   /** Charge-time "para entrega" flag (pos-sale-delivery CAP-DLV-1). Same
@@ -646,7 +760,8 @@ export interface UpdatedPaymentReference {
 }
 
 export interface DebtPaymentPayload {
-  payments: PaymentEntry[]
+  /** Doc 74 «Diferencias (T4)» 5: may carry `store_credit` (never with a paymentMethodId). */
+  payments: ChargePaymentEntry[]
   /**
    * BE handoff 24 §3: the caller's OPEN cash session the money goes into. Sent with CASH so the
    * payment counts in that drawer; omitted (no key) for money that enters no drawer.
@@ -661,6 +776,9 @@ export interface DebtPaymentResponse {
   totalCents: number
   paymentStatus: SalePaymentStatus
   paymentIds: string[]
+  /** Doc 74 «Diferencias (T4)» 5: only when `store_credit` was sent — what it took and the balance left. */
+  storeCreditAppliedCents?: number
+  storeCreditBalanceCents?: number
 }
 
 export type DebtPaymentDomainErrorCode =
@@ -671,6 +789,10 @@ export type DebtPaymentDomainErrorCode =
   | 'IDEMPOTENCY_KEY_CONFLICT'
   | 'IDEMPOTENCY_KEY_IN_FLIGHT'
   | 'IDEMPOTENCY_KEY_REQUIRED'
+  // Doc 74 «Diferencias (T4)» 5: «Registrar pago» with store credit.
+  | 'STORE_CREDIT_INSUFFICIENT'
+  | 'STORE_CREDIT_CUSTOMER_REQUIRED'
+  | 'PAYMENT_METHOD_NOT_SUPPORTED'
 
 /**
  * Handoff 36 §1: an order adds `shippingChargeCents`, `deliveryMethod`,
@@ -818,6 +940,11 @@ export interface SaleDraftCustomer {
   id: string
   firstName: string
   lastName: string | null
+  /**
+   * Handoff 74 §7: «Saldo a favor» of the customer (drafts, PUT …/customer). Absent = 0; read it
+   * through `storeCreditBalanceOf` (never trusted raw).
+   */
+  storeCreditBalanceCents?: number
 }
 
 export interface AssignCustomerPayload {

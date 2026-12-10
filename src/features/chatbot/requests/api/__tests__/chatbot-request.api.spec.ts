@@ -457,6 +457,52 @@ describe('chatbotRequestApi commands', () => {
     expect(post.mock.calls[2]![1]).toEqual({ expectedVersion: 4, action: 'REJECT_SHIPPING_CHARGE' })
   })
 
+  // Handoff 74 §4.2 + L3: the approval carries `deductions[]` and `removedDeductions[]` through the
+  // allow-list; the rejection only its reasons (pick() is exercised: only `http` is mocked).
+  it('resolve: APPROVE_CANCELLATION keeps reason, deductions and removedDeductions; REJECT_CANCELLATION its reasons', async () => {
+    await chatbotRequestApi.resolve(
+      'req-1',
+      {
+        expectedVersion: 3,
+        action: 'APPROVE_CANCELLATION',
+        reason: 'Nota',
+        deductions: [{ kind: 'MANUAL', amountCents: 2000, reason: 'Bolsa abierta' }],
+        removedDeductions: [{ kind: 'SHIPPING', reason: 'No se cobra el envío' }],
+        customerReason: 'x',
+      } as never,
+      KEY,
+    )
+    expect(post).toHaveBeenLastCalledWith(
+      '/chatbot-requests/req-1/resolve',
+      {
+        expectedVersion: 3,
+        action: 'APPROVE_CANCELLATION',
+        reason: 'Nota',
+        deductions: [{ kind: 'MANUAL', amountCents: 2000, reason: 'Bolsa abierta' }],
+        removedDeductions: [{ kind: 'SHIPPING', reason: 'No se cobra el envío' }],
+      },
+      { headers: { 'Idempotency-Key': KEY } },
+    )
+    await chatbotRequestApi.resolve(
+      'req-1',
+      {
+        expectedVersion: 3,
+        action: 'REJECT_CANCELLATION',
+        reason: 'Ya salió',
+        customerReason: 'Tu pedido ya va en camino.',
+        removedDeductions: [{ kind: 'SHIPPING', reason: 'x' }],
+        deductions: [],
+      } as never,
+      KEY,
+    )
+    expect(post.mock.calls[1]![1]).toEqual({
+      expectedVersion: 3,
+      action: 'REJECT_CANCELLATION',
+      reason: 'Ya salió',
+      customerReason: 'Tu pedido ya va en camino.',
+    })
+  })
+
   it('every command sends the exact key it was given, one header, nothing else', async () => {
     const other = '11111111-2222-4333-8444-555555555555'
     await chatbotRequestApi.claim('r', { expectedVersion: 1 }, other)

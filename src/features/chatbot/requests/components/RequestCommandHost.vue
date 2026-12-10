@@ -12,6 +12,7 @@
  * the new impact and asks for a new confirmation. Success: toast and the detail refetches.
  */
 import { computed, ref, watch } from 'vue'
+import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import type {
   ChatbotRequestAction,
   ChatbotRequestCommandResponse,
@@ -46,7 +47,16 @@ import {
   type ReplyDraft,
   type ResolveDraft,
 } from '../utils/command-forms'
+import {
+  approvedStoreCreditText,
+  buildCancellationBody,
+  cancellationClosedNotice,
+  cancellationDecisionOf,
+  cancellationFieldErrors,
+  type CancellationDraft,
+} from '../utils/cancellation'
 import { subtypeLabel } from '../utils/requestLabels'
+import RequestCommandCancellationForm from './cancellation/RequestCommandCancellationForm.vue'
 import RequestCommandCancelForm from './RequestCommandCancelForm.vue'
 import RequestCommandFinishForm from './RequestCommandFinishForm.vue'
 import RequestCommandNotice from './RequestCommandNotice.vue'
@@ -109,10 +119,21 @@ watch(pendingAction, (action) => emit('update:pendingAction', action))
 let lastRun: (() => Promise<void>) | null = null
 
 // ─── Failure state ────────────────────────────────────────────────────────────
-const notice = computed(() =>
-  command.error.value ? commandNotice(command.error.value, lastAction.value) : null,
+/** CANCELLATION (doc 74 «Diferencias (T2)» #6): an invalid deduction lands under the editor. */
+const cancellationOption = ref<CancellationDraft['option'] | null>(null)
+const cancellationErrors = computed(() =>
+  command.error.value && props.detail.subtype === 'CANCELLATION'
+    ? cancellationFieldErrors(command.error.value, cancellationOption.value)
+    : {},
 )
-const fieldErrors = computed(() => (command.error.value ? commandFieldErrors(command.error.value) : {}))
+const notice = computed(() =>
+  command.error.value && Object.keys(cancellationErrors.value).length === 0
+    ? commandNotice(command.error.value, lastAction.value)
+    : null,
+)
+const fieldErrors = computed(() =>
+  command.error.value ? { ...commandFieldErrors(command.error.value), ...cancellationErrors.value } : {},
+)
 /** Same notice, without the button the form itself plays (the submit becomes the new confirmation). */
 const noticeActions = computed(() => notice.value?.actions.filter((action) => action !== 'reconfirm') ?? [])
 
@@ -153,6 +174,17 @@ const linkItems = computed(() =>
 )
 const heldByOther = computed(() => !!props.detail.assignee)
 
+// ─── CANCELLATION (handoff 74 §4.2, L2): its own form and permission gates ─────
+const auth = useAuthStore()
+const isCancellation = computed(() => props.detail.subtype === 'CANCELLATION')
+const cancellation = computed(() => cancellationDecisionOf(props.detail))
+/** Resolving needs `approve:SaleCancellation` on top of the inbox permissions. */
+const canResolveCancellation = computed(
+  () => auth.userCan('approve', 'SaleCancellation') && auth.userCan('update', 'ChatbotRequest'),
+)
+/** Editing the expected deductions needs `update:RefundDeduction`; without it they are read-only. */
+const canEditDeductions = computed(() => auth.userCan('update', 'RefundDeduction'))
+
 // ─── Sending ──────────────────────────────────────────────────────────────────
 function closeSheet(): void {
   openForm.value = null
@@ -163,13 +195,29 @@ async function execute(
   action: ChatbotRequestAction,
   send: () => Promise<RequestCommandOutcome>,
   toastContext: (response: ChatbotRequestCommandResponse) => CommandToastContext,
+  /** A success line that replaces the generic one (an approval credited to store credit). */
+  successTitle: string | null = null,
 ): Promise<void> {
   lastAction.value = action
-  lastRun = () => execute(action, send, toastContext)
+  lastRun = () => execute(action, send, toastContext, successTitle)
   const outcome = await send()
   if (outcome.status === 'ignored') return
   if (outcome.status === 'done') {
     lastRun = null
+    // Doc 74 «Diferencias (T2)» #14: the sale was cancelled elsewhere and the request closed instead
+    // (200, CANCELLED / SALE_CANCELED). Nothing was approved or rejected: a neutral notice. The
+    // command already refreshed the request and the counts.
+    const closed = isCancellation.value && action === 'RESOLVE' ? cancellationClosedNotice(outcome.response) : null
+    if (closed) {
+      toast.add({ title: closed, color: 'neutral' })
+      closeSheet()
+      return
+    }
+    if (successTitle) {
+      toast.add({ title: successTitle, color: 'success' })
+      closeSheet()
+      return
+    }
     const done = commandSuccessToast(action, toastContext(outcome.response))
     toast.add({ ...done, color: done.color ?? 'success' })
     closeSheet()
@@ -255,6 +303,21 @@ function onResolve(draft: ResolveDraft): void {
     folio: folio.value,
     siblings: isZone.value && sentImpact ? Math.max(sentImpact.requests - 1, 0) : 0,
   }))
+}
+
+function onResolveCancellation(draft: CancellationDraft): void {
+  if (!canResolveCancellation.value) return
+  const body = buildCancellationBody(draft, props.detail.version, { canEditDeductions: canEditDeductions.value })
+  if (!body) return
+  cancellationOption.value = draft.option
+  // Doc 74 «Diferencias (T4)» 6–7: a STORE_CREDIT approval is credited at once; say how much and to whom.
+  const credited = approvedStoreCreditText(
+    cancellation.value,
+    draft,
+    { canEditDeductions: canEditDeductions.value },
+    props.detail.customer?.displayName ?? null,
+  )
+  void execute('RESOLVE', () => command.resolve(id.value, body), () => ({ folio: folio.value }), credited)
 }
 
 function onMerge(targetId: string): void {
@@ -398,6 +461,18 @@ defineExpose({ start, pendingAction })
         :pending="command.isPending.value"
         :server-errors="fieldErrors"
         @submit="onFinish"
+        @back="closeSheet"
+      />
+
+      <RequestCommandCancellationForm
+        v-else-if="openForm === 'RESOLVE' && isCancellation"
+        :decision="cancellation"
+        :claims-on-resolve="detail.status === 'NEW'"
+        :can-resolve="canResolveCancellation"
+        :can-edit-deductions="canEditDeductions"
+        :pending="command.isPending.value"
+        :server-errors="fieldErrors"
+        @submit="onResolveCancellation"
         @back="closeSheet"
       />
 

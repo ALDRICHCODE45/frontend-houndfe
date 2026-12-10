@@ -129,6 +129,8 @@ const RESOLUTION_LABELS: Record<string, string> = {
   REJECT_RECEIPT: 'Rechazó el comprobante',
   APPROVE_SHIPPING_CHARGE: 'Aprobó el cobro de envío',
   REJECT_SHIPPING_CHARGE: 'Rechazó el cobro de envío',
+  APPROVE_CANCELLATION: 'Aprobó la cancelación',
+  REJECT_CANCELLATION: 'Rechazó la cancelación',
   SIBLING_RESOLVED: 'Se resolvió al resolver otra del mismo código postal',
 }
 

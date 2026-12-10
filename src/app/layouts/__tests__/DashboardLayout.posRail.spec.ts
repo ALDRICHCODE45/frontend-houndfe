@@ -50,6 +50,10 @@ vi.mock('@/features/shipping/delivery-zones/composables/usePendingZoneValidation
   const { ref } = await vi.importActual<typeof import('vue')>('vue')
   return { usePendingZoneValidationsCount: () => ({ count: ref(0) }) }
 })
+vi.mock('@/features/chatbot/requests/composables/usePendingCancellationsCount', async () => {
+  const { ref } = await vi.importActual<typeof import('vue')>('vue')
+  return { usePendingCancellationsCount: () => ({ count: ref(0) }) }
+})
 vi.mock('@/features/notifications/components/NotificationsHost.vue', () => ({
   default: { name: 'NotificationsHost', template: '<span />' },
 }))

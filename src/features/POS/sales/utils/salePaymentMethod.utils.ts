@@ -6,6 +6,8 @@ const paymentMethodLabels: Record<string, string> = {
   VOUCHER: 'Vales',
   OTHER: 'Otro',
   CREDIT: 'Crédito',
+  // Handoff 74 §8.4.
+  STORE_CREDIT: 'Saldo a favor',
 }
 
 export function formatPaymentMethod(method: string): string {

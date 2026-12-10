@@ -136,6 +136,10 @@ const SUBJECT_LABELS: Record<string, string> = {
   ProductBarcode: 'Códigos de barras',
   Quotation: 'Cotizaciones',
   SaleRefund: 'Reembolsos de ventas',
+  SaleCancellation: 'Cancelaciones por WhatsApp',
+  RefundBankDetails: 'Datos bancarios de reembolsos',
+  RefundDeduction: 'Deducciones de reembolsos',
+  CustomerStoreCredit: 'Saldo a favor de clientes',
 }
 
 export function getSubjectLabel(subject: string): string {
@@ -191,9 +195,9 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
   { id: 'sale-comments', label: 'Comentarios en ventas', area: 'sales', subjects: ['SaleComment'] },
   { id: 'quotations', label: 'Cotizaciones', area: 'sales', subjects: ['Quotation'] },
   { id: 'promotions', label: 'Promociones', area: 'sales', subjects: ['Promotion'] },
-  { id: 'customers', label: 'Clientes', area: 'sales', subjects: ['Customer', 'CustomerPhone', 'CustomerCredit'] },
+  { id: 'customers', label: 'Clientes', area: 'sales', subjects: ['Customer', 'CustomerPhone', 'CustomerCredit', 'CustomerStoreCredit'] },
   { id: 'receipts', label: 'Comprobantes de pago', area: 'sales', subjects: ['ReceiptEvidence'] },
-  { id: 'refunds', label: 'Reembolsos', area: 'sales', subjects: ['SaleRefund'] },
+  { id: 'refunds', label: 'Reembolsos', area: 'sales', subjects: ['SaleRefund', 'RefundDeduction', 'RefundBankDetails', 'SaleCancellation'] },
   { id: 'backorders', label: 'Pedidos por reposición', area: 'sales', subjects: ['Backorder'] },
 
   { id: 'products', label: 'Productos', area: 'catalog', subjects: ['Product', 'ProductBarcode', 'ProductCost'] },
@@ -1467,6 +1471,38 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
     },
   },
 
+  SaleCancellation: {
+    approve: {
+      label: 'Aprobar cancelaciones por WhatsApp',
+      description:
+        'Aprobar o rechazar las cancelaciones que un cliente pide por WhatsApp cuando la sucursal exige aprobación. También recibe los avisos y recordatorios de esas solicitudes.',
+    },
+  },
+  RefundBankDetails: {
+    read: {
+      label: 'Ver la CLABE completa',
+      description:
+        'Ver la CLABE completa del cliente para hacerle la transferencia del reembolso. Sin este permiso solo se ven los últimos 4 dígitos, el banco y el titular.',
+    },
+  },
+  RefundDeduction: {
+    update: {
+      label: 'Cambiar las deducciones de un reembolso',
+      description:
+        'Cambiar o quitar el descuento que calcula la sucursal al cancelar (envío o porcentaje) y agregar otros, siempre con motivo. Aplica al cancelar en el POS, al aprobar una cancelación y en el reembolso.',
+    },
+  },
+  CustomerStoreCredit: {
+    read: {
+      label: 'Ver los movimientos del saldo a favor',
+      description: 'Consultar de dónde viene y en qué se usó el saldo a favor de cada cliente. El saldo en sí se ve sin este permiso.',
+    },
+    update: {
+      label: 'Ajustar el saldo a favor',
+      description:
+        'Sumar o restar saldo a favor a mano, o pasarlo a una transferencia, siempre con motivo. Cada cambio queda en los movimientos del cliente.',
+    },
+  },
   SaleRefund: {
     read: {
       label: 'Ver reembolsos pendientes',

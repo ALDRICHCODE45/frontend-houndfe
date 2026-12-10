@@ -85,4 +85,23 @@ describe('SaleDetailCancellationCard', () => {
     const wrapper = mountWithUApp(SaleDetailCancellationCard, { props: { sale: sale({ cancelNote: null }) } })
     expect(wrapper.find('[data-testid="sale-detail-cancel-note"]').exists()).toBe(false)
   })
+  // Bot cancellations T1 (handoff 74 §3): a «Canal» row from canceledVia.
+  it.each([
+    ['BOT', 'Cancelada por el cliente (WhatsApp)'],
+    ['POS', 'Cancelada en el POS'],
+    ['SYSTEM', 'Cancelada por el sistema'],
+  ] as const)('shows the channel row for %s', (via, label) => {
+    const wrapper = mountWithUApp(SaleDetailCancellationCard, { props: { sale: sale({ canceledVia: via }) } })
+    const row = wrapper.get('[data-testid="sale-detail-canceled-via"]')
+    expect(row.get('dt').text()).toBe('Canal')
+    expect(row.get('dd').text()).toBe(label)
+  })
+
+  it('has no channel row without canceledVia (cancelled before T1)', () => {
+    for (const over of [{}, { canceledVia: null }]) {
+      const wrapper = mountWithUApp(SaleDetailCancellationCard, { props: { sale: sale(over) } })
+      expect(wrapper.find('[data-testid="sale-detail-canceled-via"]').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Canal')
+    }
+  })
 })

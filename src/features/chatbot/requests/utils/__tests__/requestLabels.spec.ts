@@ -29,6 +29,7 @@ describe('requestLabels (copy from design/chatbot-requests)', () => {
       UNKNOWN_QUESTION: 'Pregunta del bot',
       DISCOUNT: 'Descuento',
       SHIPPING_CHARGE: 'Revisión de cobro de envío',
+      CANCELLATION: 'Cancelación de pedido',
     })
   })
 
@@ -48,8 +49,10 @@ describe('requestLabels (copy from design/chatbot-requests)', () => {
 
   it('labels every cancelReason and staffCancelReason', () => {
     expect(Object.keys(CANCEL_REASON_LABELS).sort()).toEqual(
-      ['AUTO_RESOLVED', 'CUSTOMER_WITHDREW', 'STAFF', 'SUPERSEDED'],
+      ['AUTO_RESOLVED', 'CUSTOMER_WITHDREW', 'SALE_CANCELED', 'STAFF', 'SUPERSEDED'],
     )
+    // T9 / doc 74 «Diferencias (T2)» #13–#14: a CANCELLATION closed because the sale was cancelled.
+    expect(CANCEL_REASON_LABELS.SALE_CANCELED).toBe('La venta ya se canceló')
     expect(CANCEL_REASON_LABELS.CUSTOMER_WITHDREW).toBe('El cliente la retiró')
     expect(CANCEL_REASON_LABELS.AUTO_RESOLVED).toBe('El chatbot la cerró solo')
     expect(Object.keys(STAFF_CANCEL_REASON_LABELS).sort()).toEqual(

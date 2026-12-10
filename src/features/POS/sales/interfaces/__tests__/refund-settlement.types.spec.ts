@@ -55,6 +55,12 @@ describe('parseRefundSettlementResponse', () => {
     expect(parseRefundSettlementResponse({ ...PARTIAL, method }, expected).method).toBe(method)
   })
 
+  // F4 (§5.1): a STORE_CREDIT_PAYOUT refund has no sale, so its settlement echoes `saleId: null`.
+  it('accepts saleId null (store-credit payout refund) and still rejects an empty saleId', () => {
+    expect(parseRefundSettlementResponse({ ...PARTIAL, saleId: null }, expected).saleId).toBeNull()
+    expect(() => parseRefundSettlementResponse({ ...PARTIAL, saleId: '' }, expected)).toThrow(ZodError)
+  })
+
   it('rejects an unknown key (strict)', () => {
     expect(() => parseRefundSettlementResponse({ ...PARTIAL, note: 'x' }, expected)).toThrow(ZodError)
   })

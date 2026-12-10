@@ -3,6 +3,7 @@
  * text; the label, icon and tone below are derived on the client from `type` (design 02-panel-lateral).
  */
 import { BACKORDERS_PATH } from '@/features/POS/backorders/constants'
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { SUBTYPE_LABELS } from '@/features/chatbot/requests/utils/requestLabels'
 import type {
   NotificationCause,
@@ -39,6 +40,38 @@ const TYPE_META: Record<string, NotificationMeta> = {
   // Handoff 72 §9: credit notices ask the staff to act (collect, review), never danger red.
   'credit.overdue': { icon: 'i-lucide-calendar-clock', tone: 'warning', label: 'Deuda vencida' },
   'credit.bot_over_limit': { icon: 'i-lucide-hand-coins', tone: 'warning', label: 'Venta fuera del crédito' },
+  // Handoff 74 §9: money owed or a decision waiting; they ask the staff to act, never danger red.
+  'refund.bot_cancel_pending': { icon: 'i-lucide-rotate-ccw', tone: 'warning', label: 'Reembolso pendiente' },
+  'sale.cancel_approval_pending': { icon: 'i-lucide-shield-question', tone: 'warning', label: 'Aprobación pendiente' },
+  'sale.cancel_approval_reminder': { icon: 'i-lucide-alarm-clock', tone: 'warning', label: 'Cancelación sin decidir' },
+}
+
+/** Handoff 74 §9: server titles of the bot cancellation notices (the server sends them; kept for tests and fallbacks). */
+export const BOT_CANCEL_NOTICE_COPY = {
+  'refund.bot_cancel_pending': 'Cliente canceló por WhatsApp',
+  'sale.cancel_approval_pending': 'Aprobación de cancelación pendiente',
+  'sale.cancel_approval_reminder': 'Cancelación sin decidir',
+} as const
+
+/** What `amountCents` means on each bot cancellation notice (§9): the pending refund, or what was paid. */
+const AMOUNT_PREFIX: Record<string, string> = {
+  'refund.bot_cancel_pending': 'Reembolso pendiente',
+  'sale.cancel_approval_pending': 'Pagado',
+  'sale.cancel_approval_reminder': 'Pagado',
+}
+
+/**
+ * «Reembolso pendiente $799.00» / «Pagado $898.00» for a bot cancellation notice (§9). With the
+ * server title it reads «Cliente canceló por WhatsApp · reembolso pendiente $799.00». `null` on
+ * other types, without an amount, or when the server `body` already shows it (no repeated line).
+ */
+export function notificationAmountText(
+  item: Pick<NotificationItem, 'type'> & { amountCents?: number | null; body?: string | null },
+): string | null {
+  const prefix = AMOUNT_PREFIX[item.type]
+  if (!prefix || item.amountCents == null) return null
+  const amount = formatCentsMXN(item.amountCents)
+  return (item.body ?? '').includes(amount) ? null : `${prefix} ${amount}`
 }
 
 /** Server copy of the BACKORDER_* notices (the server sends it; kept for tests and fallbacks). */
@@ -171,21 +204,34 @@ export function notificationTransferPath(transferId: string | null | undefined):
   return transferId ? `/inventory/transfers?traspaso=${encodeURIComponent(transferId)}` : null
 }
 
+/** Refunds screen at one refund (handoff 74 §9, `refund.bot_cancel_pending`); `null` without a refund. */
+export function notificationRefundPath(refundId: string | null | undefined): string | null {
+  return refundId ? `/pos/reembolsos?reembolso=${encodeURIComponent(refundId)}` : null
+}
+
+/** Notices about a request that also carry the sale (handoff 74 §9): the request wins. */
+const REQUEST_FIRST_TYPES = new Set(['sale.cancel_approval_pending', 'sale.cancel_approval_reminder'])
+
 /** Customer page of a credit notice (handoff 72 §9.1); `null` without a customer. */
 export function notificationCustomerPath(customerId: string | null | undefined): string | null {
   return customerId ? `/pos/customers/${encodeURIComponent(customerId)}` : null
 }
 
 /**
- * Where any notice leads: the transfer when it carries `transferId`, else the backorder
+ * Where any notice leads. A `sale.cancel_approval_*` notice opens its request (`requestId`) and a
+ * refund notice the refund (`refundId`), both before the sale they also carry (handoff 74 §9).
+ * Every other notice keeps its order: the transfer when it carries `transferId`, else the backorder
  * (`backorderId`), else the sale (`saleId`, SALE_HOLD_REVIEW, credit.bot_over_limit), else the
  * customer (`customerId`, credit.overdue), else its request.
  */
 export function notificationTargetPath(
   item: Pick<NotificationItem, 'requestId'> &
-    Partial<Pick<NotificationItem, 'saleId' | 'backorderId' | 'transferId' | 'customerId'>>,
+    Partial<Pick<NotificationItem, 'type' | 'saleId' | 'backorderId' | 'transferId' | 'customerId' | 'refundId'>>,
 ): string | null {
+  const requestFirst = item.type && REQUEST_FIRST_TYPES.has(item.type) ? notificationDetailPath(item.requestId) : null
   return (
+    requestFirst ??
+    notificationRefundPath(item.refundId) ??
     notificationTransferPath(item.transferId) ??
     notificationBackorderPath(item.backorderId) ??
     notificationSalePath(item.saleId) ??

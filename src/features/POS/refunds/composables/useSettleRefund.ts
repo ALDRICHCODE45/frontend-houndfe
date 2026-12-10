@@ -13,6 +13,8 @@ import {
   formSignature,
   type SettlementFormValues,
 } from '../utils/settlementForm'
+import type { RefundDetail } from '@/features/POS/sales/interfaces/pending-refund.types'
+import { refundQueryKeys } from './refundQueryKeys'
 import {
   mapSettlementError,
   type SettlementErrorCode,
@@ -82,6 +84,28 @@ export function useSettleRefund(options: UseSettleRefundOptions = {}) {
     }
   }
 
+  /**
+   * Doc 74 «Diferencias (T2)» #11: each settlement raises the refund `version`. The answer's version
+   * and balance go into the cached detail at once, so a deductions PATCH right after never sends the
+   * old version (the invalidation refetches the rest).
+   */
+  function adoptBalance(response: RefundSettlementResponse) {
+    if (typeof response.version !== 'number') return
+    const version = response.version
+    queryClient.setQueryData<RefundDetail | null>(refundQueryKeys.detail(tenantId.value, response.refundId), (old) =>
+      old
+        ? {
+            ...old,
+            version,
+            ...(response.status ? { status: response.status } : {}),
+            settledCents: response.settledCents,
+            outstandingCents: response.outstandingCents,
+            remainingCents: response.outstandingCents,
+          }
+        : old,
+    )
+  }
+
   async function send(refundId: string, current: Attempt): Promise<RefundSettlementResponse> {
     for (let retry = 0; ; retry += 1) {
       try {
@@ -101,21 +125,16 @@ export function useSettleRefund(options: UseSettleRefundOptions = {}) {
   ): Promise<SettleOutcome> {
     if (isSubmitting.value) return { status: 'ignored' }
 
-    const signature = formSignature(refundId, values)
-    if (!attempt || attempt.signature !== signature) {
-      attempt = {
-        signature,
-        key: newIdempotencyKey(),
-        request: buildSettlementRequest(values, { now: now(), cashSessionId: context.cashSessionId }),
-      }
-    }
-    const current = attempt
+    prepare(refundId, values, context)
+    const current = attempt!
 
     isSubmitting.value = true
     try {
       const response = await send(refundId, current)
       attempt = null
-      refreshPending(response.saleId)
+      adoptBalance(response)
+      // A store-credit payout refund has no sale (§5.1): only the refunds slots refresh.
+      refreshPending(response.saleId ?? undefined)
       return { status: 'settled', response, request: current.request }
     } catch (caught) {
       const error = mapSettlementError(caught)
@@ -127,10 +146,31 @@ export function useSettleRefund(options: UseSettleRefundOptions = {}) {
     }
   }
 
+  /**
+   * Handoff 74 §5.7: open the attempt when the confirmation opens, so its `Idempotency-Key` exists
+   * before the user confirms. The same answers keep the open attempt (and its key); other answers
+   * open a new one. Returns the key.
+   */
+  function prepare(
+    refundId: string,
+    values: SettlementFormValues,
+    context: { cashSessionId: string | null },
+  ): string {
+    const signature = formSignature(refundId, values)
+    if (!attempt || attempt.signature !== signature) {
+      attempt = {
+        signature,
+        key: newIdempotencyKey(),
+        request: buildSettlementRequest(values, { now: now(), cashSessionId: context.cashSessionId }),
+      }
+    }
+    return attempt.key
+  }
+
   /** Forget the open attempt (the panel closed or moved to another refund). */
   function reset() {
     attempt = null
   }
 
-  return { submit, reset, isSubmitting: readonly(isSubmitting) }
+  return { prepare, submit, reset, isSubmitting: readonly(isSubmitting) }
 }

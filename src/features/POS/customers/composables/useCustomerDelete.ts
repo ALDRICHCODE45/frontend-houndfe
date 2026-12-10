@@ -20,6 +20,7 @@ import { customerApi } from '../api/customer.api'
 import { mapCustomerDomainError } from '../utils/customerFormError'
 import {
   CUSTOMER_HAS_ACTIVE_BACKORDERS_MESSAGE,
+  customerStoreCreditBlock,
   isCustomerHasActiveBackordersError,
   isCustomerHasOpenDebtError,
 } from '../utils/customerDeleteError'
@@ -122,6 +123,13 @@ export function useCustomerDelete(
       // D14: the server knows of a debt this screen did not (no read:Sale, or a sale just now).
       if (isCustomerHasOpenDebtError(error)) {
         openBlocked(customer, null)
+        return
+      }
+      // Doc 74 «Diferencias (T4)» 13: a customer with store credit is never deleted; say the balance
+      // and the way out (payout to transfer or an adjustment to $0, on the customer page).
+      const storeCredit = customerStoreCreditBlock(error)
+      if (storeCredit) {
+        toast.add({ title: 'Cliente con saldo a favor', description: storeCredit.message, color: 'warning' })
         return
       }
       // S10: the customer has a backorder WAITING or RESERVED; say what to do and keep it in the list.

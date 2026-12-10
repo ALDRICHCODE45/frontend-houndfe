@@ -24,6 +24,8 @@ const props = withDefaults(
     history: CustomerSalesHistoryView
     /** The metric strip; the customer page hides it because its KPI strip already says it. */
     showMetrics?: boolean
+    /** Doc 74 «Diferencias (T4)» 5: the customer's «Saldo a favor», for «Registrar pago». */
+    storeCreditBalanceCents?: number | null
   }>(),
   { showMetrics: true },
 )
@@ -290,6 +292,8 @@ const {
       v-model:open="chargeOpen"
       :sale-id="chargeRequest.saleId"
       :debt-cents="chargeRequest.debtCents"
+      :store-credit-balance-cents="storeCreditBalanceCents ?? 0"
+      :customer-id="customer?.id ?? null"
       portal-class="hf-theme hf-ui hf-form-overlay"
       @success="onChargeSuccess"
     />

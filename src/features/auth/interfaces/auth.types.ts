@@ -194,6 +194,13 @@ export type AppSubject =
   | 'PriceOverride'
   // reserved-stock T2 (handoff 70 §8.2): approve:ReservedStockOverride. Runtime half in ability.ts.
   | 'ReservedStockOverride'
+  // bot-cancellations-refunds T0 (handoff 74 §10): approve:SaleCancellation (CANCELLATION requests),
+  // read:RefundBankDetails (full CLABE), update:RefundDeduction (edit expected deductions),
+  // read/update:CustomerStoreCredit (movements, adjustments, payouts). Runtime half in ability.ts.
+  | 'SaleCancellation'
+  | 'RefundBankDetails'
+  | 'RefundDeduction'
+  | 'CustomerStoreCredit'
   // customer-credit T1 (handoff 72 §8): read/update:CustomerCredit (the customer's credit block and
   // its fields) and approve:CreditLimitOverride (manager PIN over the limit or with overdue debt).
   // Runtime half in ability.ts.

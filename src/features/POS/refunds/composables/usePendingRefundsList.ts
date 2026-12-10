@@ -14,7 +14,7 @@ const SALE_FALLBACK_FOLIO = 'Venta cancelada'
 const SALE_FALLBACK_CUSTOMER = 'Sin datos de la venta'
 const WALK_IN_CUSTOMER = 'Público general'
 
-interface SaleRef {
+export interface SaleRef {
   folio: string | null
   customerName: string | null
 }
@@ -44,7 +44,7 @@ const normalize = (text: string) =>
  * Folio and customer of the given sales, read from `GET /sales?status=CANCELED` (newest first)
  * because the pending list carries neither (handoff 06 §3). Pages are scanned until every sale is found or the cap is reached.
  */
-async function loadCanceledSales(
+export async function loadCanceledSales(
   saleIds: readonly string[],
   signal: AbortSignal | undefined,
 ): Promise<Record<string, SaleRef>> {

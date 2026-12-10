@@ -31,22 +31,38 @@ describe('refunds presentation', () => {
     expect(rule('.hf-ui .refund-amount__all')).toContain('flex-shrink: 0')
   })
 
-  it('lets «Motivo» wrap to two lines in an 11rem column, the cancellation age on one line', () => {
-    // The 11rem is the column's default size (premium tables): the user can still resize it, so
-    // the stylesheet pins no width. 7 columns at 1440 with the sidebar open fit the 1022px card.
+  // Handoff 74 §5.7: the masked destination («•••• 7891 · banco · titular») has a 15rem default
+  // column (resizable) and stays on one line with an ellipsis; the column order is the contract's.
+  // Live check T3 #1 replaced the one-line ellipsis («•••• 6788 · BANA…»): two lines in a 15rem column.
+  // Live check T4 D3: 216px (140px floor; the 12px went to «Antigüedad», recheck T4) so the whole table fits 1022px at 1440 with the sidebar open.
+  it('puts the masked destination in a 13.5rem column (8.75rem floor), on two lines', () => {
     const view = readFileSync('src/features/POS/refunds/views/PendingRefundsView.vue', 'utf8')
-    expect(view).toMatch(/id: 'reason',[^}]*size: 176/)
-    const column = rule(".hf-ui .hf-data-table :is(td[data-slot='td'], th[data-slot='th']).refund-col-reason")
-    expect(column).toContain('white-space: normal')
-    expect(column).not.toMatch(/(^|[^-])width:/)
-    const reason = rule('.hf-ui .refund-reason')
-    expect(reason).toContain('white-space: normal')
-    expect(reason).not.toContain('text-overflow: ellipsis')
-    expect(rule('.hf-ui .refund-reason-when')).toContain('white-space: nowrap')
+    expect(view).toMatch(/id: 'destination',[^}]*size: 216, minSize: 140/)
+    const cell = rule('.hf-ui .refund-destination-cell')
+    expect(cell).toContain('flex-direction: column')
+    expect(cell).toContain('min-width: 0')
   })
 
   it('declares no palette of its own', () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i)
     expect(css).not.toContain('!important')
+  })
+
+  // Live check T3 #1: folio whole; badges move under it instead of being cut; the destination wraps.
+  it('keeps the folio whole and lets the badges and the destination wrap', () => {
+    expect(rule('.hf-ui .refund-folio')).toContain('white-space: nowrap')
+    expect(rule('.hf-ui .refund-primary-line--wrap')).toContain('flex-wrap: wrap')
+    const cell = rule('.hf-ui .refund-destination-cell')
+    expect(cell).toContain('white-space: normal')
+    expect(cell).not.toContain('text-overflow: ellipsis')
+    expect(rule('.hf-ui .refund-destination-cell__number')).toContain('white-space: nowrap')
+    expect(rule('.hf-ui .refund-destination-cell__owner')).toContain('overflow-wrap: anywhere')
+  })
+
+  // Live check T3 #3: the detail's inline actions keep their own width and a 44px target at 390.
+  it('sizes the detail inline actions alike: auto width, 44px', () => {
+    const action = rule('.hf-ui .refund-detail__inline-action')
+    expect(action).toContain('justify-self: start')
+    expect(action).toContain('min-height: 44px')
   })
 })

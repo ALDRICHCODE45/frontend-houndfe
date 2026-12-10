@@ -25,6 +25,11 @@ export type ChatbotRequestSubtype =
   | 'DISCOUNT'
   /** Handoff 42 §6 (T5b): the bot's shipping-charge review, a wrapped decision like DELIVERY_ZONE. */
   | 'SHIPPING_CHARGE'
+  /**
+   * Handoff 74 §4: approval of a paid bot cancellation. No SLA clock (never EXPIRED), never cancellable
+   * nor mergeable by staff; resolved with `approve:SaleCancellation` on top of the inbox permissions.
+   */
+  | 'CANCELLATION'
 
 export type ChatbotRequestStatus = 'NEW' | 'IN_PROGRESS' | 'RESOLVED' | 'CANCELLED'
 
@@ -35,6 +40,8 @@ export type ChatbotRequestDisplayStatus = ChatbotRequestStatus | 'EXPIRED'
 export type ChatbotRequestSlaLevel = 'OK' | 'HALF' | 'ESCALATION' | 'OVERDUE'
 
 export type ChatbotRequestCancelReason =
+  /** Doc 74 §4.1 / «Diferencias (T2)» #13–#14: the sale of a CANCELLATION was cancelled elsewhere. */
+  | 'SALE_CANCELED'
   | 'CUSTOMER_WITHDREW'
   | 'SUPERSEDED'
   | 'AUTO_RESOLVED'
@@ -237,6 +244,8 @@ export interface ChatbotRequestCounts {
   openGroups: number
   /** Open requests with no assignee, per request. Absent on a backend before 269804ce. */
   unassigned?: number
+  /** Handoff 74 §4.3 / L3: open requests per subtype (`CANCELLATION` feeds the nav badge). Absent before backend T2. */
+  bySubtype?: Partial<Record<ChatbotRequestSubtype, number>>
 }
 
 // ─── Query params (only these keys are ever sent) ─────────────────────────────
@@ -530,6 +539,108 @@ export interface ShippingChargeDecision {
   resolution: ShippingChargeResolution | null
 }
 
+// ─── CANCELLATION (handoff 74 §4.1, L2) ──────────────────────────────────────
+
+/** `deductions[]` kinds (never «descuentos» in the API). MANUAL is only ever added by staff. */
+export type RefundDeductionKind = 'SHIPPING' | 'PERCENT' | 'MANUAL'
+
+/** What the branch policy suggests, computed on read (`expectedDeductions`). */
+export interface ExpectedRefundDeduction {
+  kind: 'SHIPPING' | 'PERCENT'
+  amountCents: number
+  /** Only with `PERCENT`. */
+  percent?: number | null
+}
+
+/**
+ * One item of the `deductions[]` sent with an approval (L2). Sent only when the list differs from the
+ * expected one; each changed or added item carries a `reason` (`update:RefundDeduction`). Doc 74
+ * «Diferencias (T2)» #2: SHIPPING and PERCENT amounts are the server's; only MANUAL has one (+ note).
+ */
+export type RefundDeductionInput =
+  | { kind: 'SHIPPING'; reason?: string }
+  | { kind: 'PERCENT'; percent: number; reason?: string }
+  | { kind: 'MANUAL'; amountCents: number; note?: string; reason?: string }
+
+/** L3: an expected deduction removed on approval, with its reason (`removedDeductions[]`). */
+export interface RemovedRefundDeductionInput {
+  kind: RefundDeductionKind
+  reason: string
+}
+
+/** The refund destination the customer chose. The full CLABE never comes here (§5.1). */
+export type RefundDestinationSummary =
+  | { type: 'BANK_TRANSFER'; holderName: string | null; bankName: string | null; clabeLast4: string | null }
+  | { type: 'STORE_CREDIT' }
+
+export type CancelBlockReason = 'SHIPPED' | 'DELIVERED' | 'SHIPMENT_ACTIVE' | 'CANCELED' | 'NOT_CONFIRMED'
+
+/**
+ * Computed on read. L2 names the suggestion `expectedDeductions` (and the cancel-preview names the net
+ * `expectedNetCents`); §4.1 of the copied doc still says `deductions` / `netCents`. Both are read.
+ */
+export interface CancellationRefundPreview {
+  grossCents: number
+  expectedDeductions?: ExpectedRefundDeduction[]
+  /**
+   * Pre-L2 name of `expectedDeductions`. Doc 74 «Diferencias (T2)» #7: on T2 it is the applied list,
+   * `null` before approval (there is no edit before approving).
+   */
+  deductions?: ExpectedRefundDeduction[] | null
+  expectedNetCents?: number
+  /** Pre-L2 name of `expectedNetCents`; `null` before approval on T2 (#7). */
+  netCents?: number | null
+  destination: RefundDestinationSummary | null
+}
+
+export interface CancellationDecision {
+  subtype: 'CANCELLATION'
+  saleId: string
+  saleFolio: string | null
+  /** `CUSTOMER_REQUEST` (the channel `BOT` tells it apart). */
+  reason: string
+  saleTotalCents: number
+  salePaidCents: number
+  saleStatus: string
+  deliveryStatus: string | null
+  deliveryMethod: string | null
+  fulfillmentMode: string | null
+  /** With `false` only rejecting makes sense. */
+  cancellable: boolean
+  cancelBlockReason: CancelBlockReason | null
+  refundPreview: CancellationRefundPreview | null
+  /**
+   * Last approval reminder of the copied §4.1. Doc 74 «Diferencias (T2)» #7: T2 sends
+   * `reminderCount` + `lastReminderAt` instead, so it is optional.
+   */
+  reminderSentAt?: string | null
+  /** L3 (backend T2): staff reminders sent so far (repeated every X hours until someone decides). */
+  reminderCount?: number | null
+  /** L3 (backend T2): when the last staff reminder went out. */
+  lastReminderAt?: string | null
+  resolution: ChatbotRequestResolution
+}
+
+/**
+ * Doc 74 «Diferencias (T2)» #6: what a resolved CANCELLATION keeps in `resolution`, besides the
+ * `action`, `resolvedBy` and `resolvedAt` of every decision. Each part is optional.
+ */
+export interface CancellationResolutionParts {
+  reason?: string | null
+  customerReason?: string | null
+  deductions?: ReadonlyArray<Partial<RefundDeductionInputEcho>> | null
+  removedDeductions?: ReadonlyArray<Partial<RemovedRefundDeductionInput>> | null
+}
+
+/** One deduction as the resolution echoes it (the approval body item; an amount only on MANUAL). */
+export interface RefundDeductionInputEcho {
+  kind: RefundDeductionKind
+  amountCents: number
+  percent: number | null
+  note: string | null
+  reason: string | null
+}
+
 /** `null` on the request for CLARIFICATION and CONVERSATION; discriminated by `subtype`. */
 export type ChatbotRequestDecision =
   | RestockDecision
@@ -537,6 +648,7 @@ export type ChatbotRequestDecision =
   | DeliveryZoneDecision
   | TransferReceiptDecision
   | ShippingChargeDecision
+  | CancellationDecision
 
 export type ChatbotRequestDeliveryOutcome =
   | 'PENDING'
@@ -769,6 +881,21 @@ export type ResolveRequestBody =
   /** Handoff 42 §6: the FE always sends the customer charge (never `supportCents`), integer ≥ 0. */
   | (ChatbotRequestVersionedBody & { action: 'APPROVE_SHIPPING_CHARGE'; customerChargeCents: number })
   | (ChatbotRequestVersionedBody & { action: 'REJECT_SHIPPING_CHARGE' })
+  /** Handoff 74 §4.2: `reason` is an optional internal note; `deductions` only when they differ from the expected (L2). */
+  | (ChatbotRequestVersionedBody & {
+      action: 'APPROVE_CANCELLATION'
+      reason?: string
+      deductions?: RefundDeductionInput[]
+      /** L3: only when an expected deduction was removed. */
+      removedDeductions?: RemovedRefundDeductionInput[]
+    })
+  | (ChatbotRequestVersionedBody & {
+      action: 'REJECT_CANCELLATION'
+      /** Internal, 1..1000 chars. */
+      reason: string
+      /** Sent to the customer, 1..300 chars after trimming; required. */
+      customerReason: string
+    })
   | (ChatbotRequestVersionedBody & {
       action: 'REJECT_RECEIPT'
       /** Internal, 1..1000 chars. */
@@ -792,6 +919,12 @@ export interface ChatbotRequestCommandSummary {
   claimedAt: string | null
   overdueAt: string | null
   closedAt: string | null
+  /**
+   * Why a CANCELLED request closed. Doc 74 «Diferencias (T2)» #14: a CANCELLATION resolve on a sale
+   * already cancelled elsewhere answers `200` with the request `CANCELLED` / `SALE_CANCELED`.
+   * Optional: older answers omit it.
+   */
+  cancelReason?: ChatbotRequestCancelReason | null
   /** Only on the answer of a reschedule (handoff 21 §3). */
   scheduledFor?: string | null
   previousScheduledFor?: string | null
@@ -846,6 +979,13 @@ export type ChatbotRequestErrorCode =
   | 'RESCHEDULE_NOT_ALLOWED'
   | 'NOT_SCHEDULED'
   | 'SCHEDULING_DISABLED'
+  // CANCELLATION approvals (handoff 74 §11, L2).
+  | 'SALE_NOT_CANCELLABLE'
+  | 'SALE_DELIVERED_CANNOT_CANCEL'
+  | 'SHIPMENT_ACTIVE'
+  | 'REFUND_DEDUCTION_FORBIDDEN'
+  | 'REFUND_DEDUCTION_REASON_REQUIRED'
+  | 'DEDUCTIONS_EXCEED_GROSS'
 
 /** The `current` of a typed error: enough to patch the row without reloading. */
 export interface ChatbotRequestErrorCurrent {

@@ -4,10 +4,17 @@ import { ref } from 'vue'
 import { CalendarDate, CalendarDateTime } from '@internationalized/date'
 import type { PendingRefundListRow } from '../../composables/usePendingRefundsList'
 
-const settle = vi.hoisted(() => ({ submit: vi.fn(), reset: vi.fn() }))
+const settle = vi.hoisted(() => ({ submit: vi.fn(), reset: vi.fn(), prepare: vi.fn() }))
 vi.mock('../../composables/useSettleRefund', async () => {
   const { ref } = await vi.importActual<typeof import('vue')>('vue')
-  return { useSettleRefund: () => ({ submit: settle.submit, reset: settle.reset, isSubmitting: ref(false) }) }
+  return {
+    useSettleRefund: () => ({
+      submit: settle.submit,
+      reset: settle.reset,
+      prepare: settle.prepare,
+      isSubmitting: ref(false),
+    }),
+  }
 })
 
 const cash = vi.hoisted(() => ({ sessions: [] as { id: string }[] }))
@@ -71,6 +78,14 @@ function mountPanel(row = refund()) {
   return { wrapper, open }
 }
 
+/** «Liquidar» then, when the confirmation opens (§5.7), «Confirmar». */
+async function send(w: ReturnType<typeof mountPanel>['wrapper']) {
+  await w.get('form').trigger('submit')
+  await flushPromises()
+  const confirm = w.find('[data-testid="settle-confirm"]')
+  if (confirm.exists()) await confirm.trigger('click')
+}
+
 const amountInput = (w: ReturnType<typeof mountPanel>['wrapper']) => w.get<HTMLInputElement>('#settle-amount')
 const primary = (w: ReturnType<typeof mountPanel>['wrapper']) => w.get('[data-testid="settle-submit"]')
 
@@ -96,6 +111,7 @@ describe('SettleRefundSlideover', () => {
   beforeEach(() => {
     settle.submit.mockReset()
     settle.reset.mockReset()
+    settle.prepare.mockReset()
     confirmLeave.mockReset()
     cash.sessions = []
     toastAdd.mockReset()
@@ -139,7 +155,7 @@ describe('SettleRefundSlideover', () => {
   it('validates the amount before sending', async () => {
     const { wrapper } = mountPanel()
     await amountInput(wrapper).setValue('45.56')
-    await wrapper.get('form').trigger('submit')
+    await send(wrapper)
     expect(settle.submit).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('No puede ser mayor que lo pendiente ($45.55).')
 
@@ -151,7 +167,7 @@ describe('SettleRefundSlideover', () => {
     settle.submit.mockResolvedValueOnce(settledResponse(2555, 2000))
     const { wrapper, open } = mountPanel()
     await amountInput(wrapper).setValue('20')
-    await wrapper.get('form').trigger('submit')
+    await send(wrapper)
     await flushPromises()
 
     expect(settle.submit).toHaveBeenCalledWith(
@@ -170,7 +186,7 @@ describe('SettleRefundSlideover', () => {
   it('a full return closes the panel without asking', async () => {
     settle.submit.mockResolvedValueOnce(settledResponse(0, 4555))
     const { wrapper, open } = mountPanel()
-    await wrapper.get('form').trigger('submit')
+    await send(wrapper)
     await flushPromises()
 
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Devolución completada.' }))
@@ -184,7 +200,7 @@ describe('SettleRefundSlideover', () => {
       error: { code: 'SETTLEMENT_EXCEEDS_REFUND', message: 'El monto es mayor que lo pendiente. Actualizamos el saldo; revisa el monto.', fieldErrors: {} },
     })
     const { wrapper } = mountPanel()
-    await wrapper.get('form').trigger('submit')
+    await send(wrapper)
     await flushPromises()
 
     expect(wrapper.get('[role="alert"]').text()).toContain('El monto es mayor que lo pendiente.')
@@ -201,7 +217,7 @@ describe('SettleRefundSlideover', () => {
       error: { code: 'REFUND_ALREADY_SETTLED', message: 'Este reembolso ya se completó.', fieldErrors: {} },
     })
     const { wrapper } = mountPanel()
-    await wrapper.get('form').trigger('submit')
+    await send(wrapper)
     await flushPromises()
 
     expect(wrapper.get('[role="alert"]').text()).toContain('Este reembolso ya se completó.')
@@ -227,7 +243,7 @@ describe('SettleRefundSlideover', () => {
     expect(row.text()).toContain('Registrar como salida de mi caja')
     // VENTAS-18: a cash return with my open till is linked by default (handoff 06 §7).
     expect(row.attributes('aria-checked')).toBe('true')
-    await wrapper.get('form').trigger('submit')
+    await send(wrapper)
     await flushPromises()
     expect(settle.submit).toHaveBeenCalledWith(
       expect.any(String),
@@ -252,7 +268,7 @@ describe('SettleRefundSlideover', () => {
     cash.sessions = [{ id: SESSION }]
     settle.submit.mockResolvedValueOnce(settledResponse(2555, 2000))
     const { wrapper } = mountPanel()
-    await wrapper.get('form').trigger('submit')
+    await send(wrapper)
     await flushPromises()
 
     expect(
@@ -302,7 +318,7 @@ describe('SettleRefundSlideover', () => {
 
       field.vm.$emit('update:modelValue', new CalendarDateTime(2026, 11, 4, 18, 30))
       await flushPromises()
-      await wrapper.get('form').trigger('submit')
+      await send(wrapper)
       await flushPromises()
       expect(settle.submit).toHaveBeenCalledWith(
         expect.any(String),
@@ -350,7 +366,7 @@ describe('SettleRefundSlideover', () => {
       await wrapper.get('[data-testid="settle-date-change"]').trigger('click')
       dateField(wrapper).vm.$emit('update:modelValue', new CalendarDateTime(2026, 11, 7, 9, 0))
       await flushPromises()
-      await wrapper.get('form').trigger('submit')
+      await send(wrapper)
       expect(settle.submit).not.toHaveBeenCalled()
       expect(wrapper.text()).toContain('La fecha no puede ser posterior a este momento.')
 
@@ -361,6 +377,72 @@ describe('SettleRefundSlideover', () => {
       await wrapper.findAll('button').find((item) => item.text() === 'Usar ahora')!.trigger('click')
       expect(dateField(wrapper).exists()).toBe(false)
       expect(wrapper.text()).toContain('Ahora')
+    })
+  })
+
+  describe('handoff 74 §5.6–§5.7', () => {
+    const BANK = { type: 'BANK_TRANSFER', holderName: 'Juan Pérez López', bankName: 'BBVA MEXICO', clabeLast4: '7891' } as const
+
+    it('defaults to bank_transfer for a BANK_TRANSFER destination and asks for the SPEI reference', async () => {
+      const { wrapper } = mountPanel(refund({ method: 'transfer', destination: BANK }))
+      expect(wrapper.text()).toContain('Folio o clave de rastreo SPEI')
+      await wrapper.get('form').trigger('submit')
+      expect(settle.prepare).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Escribe el folio o la clave de rastreo SPEI.')
+
+      settle.submit.mockResolvedValueOnce(settledResponse(0, 4555))
+      await wrapper.get('#settle-reference').setValue('SPEI 0012345601')
+      await send(wrapper)
+      await flushPromises()
+      expect(settle.submit).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ method: 'bank_transfer', reference: 'SPEI 0012345601', amount: '45.55' }),
+        expect.anything(),
+      )
+    })
+
+    it('opens a confirmation that generates the Idempotency-Key before anything is sent', async () => {
+      const { wrapper } = mountPanel()
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+
+      expect(settle.prepare).toHaveBeenCalledWith(
+        'cmw2iwsa00000r965efhf292s',
+        expect.objectContaining({ amount: '45.55', method: 'cash' }),
+        { cashSessionId: null },
+      )
+      expect(settle.submit).not.toHaveBeenCalled()
+      const confirmation = wrapper.get('[data-testid="settle-confirmation"]').text()
+      expect(confirmation).toContain('$45.55')
+      expect(confirmation).toContain('Efectivo')
+
+      await wrapper.get('[data-testid="settle-back"]').trigger('click')
+      expect(wrapper.find('[data-testid="settle-confirmation"]').exists()).toBe(false)
+      expect(settle.submit).not.toHaveBeenCalled()
+    })
+
+    it('never offers store_credit as a method, and a store_credit original falls back to cash', () => {
+      const { wrapper } = mountPanel(refund({ method: 'store_credit' }))
+      expect(wrapper.findComponent({ name: 'HfCombobox' }).props('items').map((item: { value: string }) => item.value)).not.toContain('store_credit')
+      expect(wrapper.findComponent({ name: 'HfCombobox' }).props('modelValue')).toBe('cash')
+    })
+
+    it('SETTLEMENT_EXCEEDS_REFUND shows the remainingCents and takes it as the balance', async () => {
+      settle.submit.mockResolvedValueOnce({
+        status: 'failed',
+        error: {
+          code: 'SETTLEMENT_EXCEEDS_REFUND',
+          message: 'El monto es mayor que lo pendiente ($10.00). Revisa el monto.',
+          fieldErrors: {},
+          remainingCents: 1000,
+        },
+      })
+      const { wrapper } = mountPanel()
+      await send(wrapper)
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toContain('($10.00)')
+      expect(wrapper.get('[data-testid="settle-summary"]').text()).toContain('$10.00')
+      expect(wrapper.text()).toContain('No puede ser mayor que lo pendiente ($10.00).')
     })
   })
 })

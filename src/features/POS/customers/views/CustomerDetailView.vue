@@ -33,6 +33,7 @@ import CustomerSalesHistoryPager from '../components/CustomerSalesHistoryPager.v
 import CustomerStatementDownload from '../components/CustomerStatementDownload.vue'
 import CustomerUpsertSlideover from '../components/CustomerUpsertSlideover.vue'
 import CustomerCreditCard from '../components/detail/CustomerCreditCard.vue'
+import CustomerStoreCreditCard from '../components/detail/CustomerStoreCreditCard.vue'
 import CustomerDataTab from '../components/detail/CustomerDataTab.vue'
 import CustomerKpiStrip from '../components/detail/CustomerKpiStrip.vue'
 import CustomerPaymentsTab from '../components/detail/CustomerPaymentsTab.vue'
@@ -446,6 +447,9 @@ const showMobileBar = computed(
           :can-edit="creditAccess.canEdit.value"
         />
 
+        <!-- Handoff 74 §7–§8 (T6): «Saldo a favor»; renders nothing at 0 without movements. -->
+        <CustomerStoreCreditCard :key="customer.id" :customer="customer" />
+
         <div class="customer-page-tabs-scroll">
           <div class="customer-page-tabs" role="tablist" aria-label="Secciones del cliente">
             <button
@@ -490,6 +494,7 @@ const showMobileBar = computed(
             <CustomerSalesHistoryBody
               :history="salesHistory"
               :show-metrics="false"
+              :store-credit-balance-cents="customer.storeCreditBalanceCents ?? 0"
               @collect="collectionOpen = true"
             />
             <CustomerSalesHistoryPager :history="salesHistory" variant="page" />
@@ -553,6 +558,7 @@ const showMobileBar = computed(
       v-model:open="collectionOpen"
       :customer-id="customer.id"
       :customer-name="customer.fullName"
+      :store-credit-balance-cents="customer.storeCreditBalanceCents ?? 0"
     />
 
     <CustomerUpsertSlideover

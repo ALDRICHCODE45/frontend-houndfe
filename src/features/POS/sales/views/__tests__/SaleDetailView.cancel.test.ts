@@ -218,7 +218,7 @@ function confirmModalStub() {
 function cancelDialogStub() {
   return {
     name: 'SaleCancelDialog',
-    props: ['open', 'paidCents', 'loading'],
+    props: ['open', 'paidCents', 'loading', 'saleId', 'hasCustomer', 'canEditDeductions', 'refundError', 'result'],
     emits: ['update:open', 'confirm'],
     template: `
       <div
@@ -226,7 +226,12 @@ function cancelDialogStub() {
         :data-open="open ? 'true' : 'false'"
         :data-paid="paidCents"
         :data-loading="loading ? 'true' : 'false'"
+        :data-sale-id="saleId"
+        :data-has-customer="hasCustomer ? 'true' : 'false'"
+        :data-can-edit-deductions="canEditDeductions ? 'true' : 'false'"
+        :data-result="result ? result.refund?.refundId ?? 'none' : ''"
       >
+        <button data-testid="cancel-dialog-confirm-refund" @click="$emit('confirm', 'OTHER', null, { refundDestination: { type: 'STORE_CREDIT' } })">confirm with refund</button>
         <button data-testid="cancel-dialog-confirm" @click="$emit('confirm', 'ORDER_ERROR', null)">confirm</button>
         <button data-testid="cancel-dialog-confirm-note" @click="$emit('confirm', 'OTHER', 'Se llevó otro modelo')">confirm with note</button>
         <button data-testid="cancel-dialog-dismiss" @click="$emit('update:open', false)">dismiss</button>
@@ -408,6 +413,45 @@ describe('SaleDetailView cancellation (PCA-3)', () => {
     await nextTick()
 
     expect(addToast).not.toHaveBeenCalled()
+  })
+
+  // bot-cancellations-refunds T5 (handoff 74 §3.2): the dialog previews and edits the refund.
+  describe('refund preview and choices', () => {
+    it('passes the sale id, whether it has a customer and update:RefundDeduction to the dialog', async () => {
+      userCanMock.mockImplementation((action: string, subject: string) => !(action === 'update' && subject === 'RefundDeduction'))
+      const wrapper = mountView('CONFIRMED')
+      const modal = wrapper.get('[data-testid="cancel-dialog"]')
+      expect(modal.attributes('data-sale-id')).toBe('sale-1')
+      expect(modal.attributes('data-has-customer')).toBe('false')
+      expect(modal.attributes('data-can-edit-deductions')).toBe('false')
+      expect(userCanMock).toHaveBeenCalledWith('update', 'RefundDeduction')
+    })
+
+    it('forwards the refund choices and keeps the dialog open on the refund summary', async () => {
+      cancelSaleMock.mockResolvedValue({
+        saleId: 'sale-1',
+        status: 'CANCELED',
+        refundedCents: 127000,
+        restockedItems: [],
+        canceledAt: '2026-12-10T18:00:00.000Z',
+        refund: { refundId: 'r-1', grossCents: 127000, deductions: [], netCents: 127000, remainingCents: 0, destination: { type: 'STORE_CREDIT' } },
+      })
+      const wrapper = mountView('CONFIRMED')
+      await openCancelModal(wrapper)
+      await wrapper.get('[data-testid="cancel-dialog-confirm-refund"]').trigger('click')
+      await Promise.resolve()
+      await Promise.resolve()
+      await nextTick()
+
+      expect(cancelSaleMock.mock.calls[0]).toEqual(['OTHER', null, { refundDestination: { type: 'STORE_CREDIT' } }])
+      const modal = wrapper.get('[data-testid="cancel-dialog"]')
+      expect(modal.attributes('data-open')).toBe('true')
+      expect(modal.attributes('data-result')).toBe('r-1')
+
+      await wrapper.get('[data-testid="cancel-dialog-dismiss"]').trigger('click')
+      await nextTick()
+      expect(wrapper.get('[data-testid="cancel-dialog"]').attributes('data-result')).toBe('')
+    })
   })
 
   // ODD pos-orders-shipping T7 (handoff 39 §3).

@@ -23,11 +23,12 @@ import DebtPaymentModal from '../components/DebtPaymentModal.vue'
 import AssignSellerSlideover from '../components/AssignSellerSlideover.vue'
 import SaleDetailCancellationCard from '../components/SaleDetailCancellationCard.vue'
 import SaleCancelDialog from '../components/SaleCancelDialog.vue'
-import type { SaleCancellationReason } from '../interfaces/sale.types'
+import type { SaleCancellationReason, SaleCancellationResponse, SaleCancelRefundChoice } from '../interfaces/sale.types'
 import {
   SALE_HOLD_EXPIRED_EXPLANATION,
   SALE_HOLD_EXPIRED_ICON,
   SALE_HOLD_EXPIRED_TAG,
+  SALE_CANCELED_VIA_BOT_TAG,
   isSaleHoldExpiredCancel,
 } from '../utils/saleCancellation.utils'
 import SaleDetailRefundsCard from '../components/SaleDetailRefundsCard.vue'
@@ -53,6 +54,7 @@ import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActi
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { useSaleCancellation } from '../composables/useSaleCancellation'
 import { useSaleHoldExpire } from '../composables/useSaleHoldExpire'
+import { storeCreditBalanceOf } from '@/core/shared/payments/storeCredit'
 import '../styles/sales-detail-visual.css'
 
 declare const useToast: () => {
@@ -86,7 +88,13 @@ const cancelModalOpen = ref(false)
 // order block's «Cancelar guía». Every other sale behaves exactly as before.
 const shipmentGuard = ref<{ shipmentId: string | null } | null>(null)
 const orderBlock = ref<{ revealCancelLabel: () => boolean } | null>(null)
-const { cancelSale, isPending: cancellationPending } = useSaleCancellation(saleId, {
+// Handoff 74 §3 (T5): a cancel that created a refund keeps the dialog open on its summary.
+const cancelResult = ref<SaleCancellationResponse | null>(null)
+const {
+  cancelSale,
+  isPending: cancellationPending,
+  refundError: cancelRefundError,
+} = useSaleCancellation(saleId, {
   onShipmentActive: (shipmentId) => {
     cancelModalOpen.value = false
     shipmentGuard.value = { shipmentId }
@@ -100,6 +108,13 @@ function goToCancelLabel() {
 const canCancelSale = computed(
   () => sale.value?.status === SALE_STATUS.CONFIRMED && authStore.userCan('delete', 'Sale'),
 )
+// Handoff 74 §3.2: changing the expected deductions when cancelling needs its own permission.
+const canEditCancelDeductions = computed(() => authStore.userCan('update', 'RefundDeduction'))
+
+function onCancelDialogOpen(open: boolean) {
+  cancelModalOpen.value = open
+  if (!open) cancelResult.value = null
+}
 // sales-pos-charge WU-B.7: PaymentsListSection emits `submit`; the view owns
 // the mutation per design D6 so the section stays presentational and the
 // slideover can be tested in isolation. The composable handles its own
@@ -190,6 +205,8 @@ async function handleConfirmExpire() {
 // T20: a cancelled sale opens read-only, with its cancellation and refunds.
 const isCanceled = computed(() => sale.value?.status === SALE_STATUS.CANCELED)
 const isHoldExpiredCancel = computed(() => !!sale.value && isSaleHoldExpiredCancel(sale.value))
+// Handoff 74 §3: the customer cancelled it by WhatsApp; the card's «Canal» row says it in full.
+const isBotCancel = computed(() => isCanceled.value && sale.value?.canceledVia === 'BOT')
 // Handoff 36 §3: `order` is null for counter and bot sales; the block decodes the rest itself.
 const isOrder = computed(() => (sale.value as { order?: unknown } | null | undefined)?.order != null)
 const canSettleRefunds = computed(() => authStore.userCan('update', 'SaleRefund'))
@@ -322,12 +339,19 @@ function onSaleAction(key: string) {
 // PCA-3: success closes the modal; failure keeps it open so the user can
 // recover (retry) or dismiss without losing context. The composable owns the
 // success/error toasts and the cache invalidation.
-async function handleConfirmCancellation(reason: SaleCancellationReason, cancelNote: string | null = null) {
+async function handleConfirmCancellation(
+  reason: SaleCancellationReason,
+  cancelNote: string | null = null,
+  refund?: SaleCancelRefundChoice,
+) {
   shipmentGuard.value = null
   guardCanReveal.value = true
-  // D8 (handoff 58): the optional note travels with the reason.
-  const result = await cancelSale(reason, cancelNote)
-  if (result) cancelModalOpen.value = false
+  // D8 (handoff 58): the optional note travels with the reason; handoff 74 §3.2 (T5): and the refund
+  // choices when the dialog previewed the refund.
+  const result = refund ? await cancelSale(reason, cancelNote, refund) : await cancelSale(reason, cancelNote)
+  if (!result) return
+  if (result.refund) cancelResult.value = result
+  else cancelModalOpen.value = false
 }
 
 // sales-pdf-download: show the dropdown whenever there are items, regardless
@@ -492,6 +516,13 @@ watch(
                     :icon="SALE_HOLD_EXPIRED_ICON"
                     :aria-label="SALE_HOLD_EXPIRED_EXPLANATION"
                     data-testid="badge-hold-expired"
+                  />
+                  <StatusBadge
+                    v-if="isBotCancel"
+                    :label="SALE_CANCELED_VIA_BOT_TAG"
+                    tone="neutral"
+                    aria-prefix="Canal:"
+                    data-testid="badge-canceled-via-bot"
                   />
                   <StatusBadge
                     v-if="!isCanceled"
@@ -828,6 +859,8 @@ watch(
         v-model:open="debtModalOpen"
         :sale-id="sale.id"
         :debt-cents="sale.debtCents"
+        :store-credit-balance-cents="storeCreditBalanceOf(sale.customer)"
+        :customer-id="sale.customer?.id ?? null"
         portal-class="hf-theme hf-ui hf-form-overlay sales-detail-portal"
         @success="debtModalOpen = false"
       />
@@ -847,8 +880,14 @@ watch(
         :open="cancelModalOpen"
         :paid-cents="sale.paidCents ?? 0"
         :loading="cancellationPending"
+        :sale-id="sale.id"
+        :has-customer="Boolean(sale.customer)"
+        :customer-name="sale.customer?.name ?? null"
+        :can-edit-deductions="canEditCancelDeductions"
+        :refund-error="cancelRefundError"
+        :result="cancelResult"
         :ui="{ content: 'hf-theme hf-ui hf-form-overlay sales-detail-portal' }"
-        @update:open="cancelModalOpen = $event"
+        @update:open="onCancelDialogOpen"
         @confirm="handleConfirmCancellation"
       />
       <ConfirmModal class="hf-dialog"

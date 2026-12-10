@@ -4,11 +4,69 @@
  */
 import { makeRow } from '../interfaces/__tests__/chatbot-request.fixture'
 import type {
+  CancellationDecision,
   ChatbotRequestAuditItem,
   ChatbotRequestDetail,
   ChatbotRequestDetailCustomer,
   ShippingChargeDecision,
 } from '../interfaces/chatbot-request.types'
+
+/**
+ * An open `CANCELLATION` decision as handoff 74 §4.1 (with the L2 `expectedDeductions`) shows it:
+ * A-2612-000031, paid $898.00, a $99.00 shipping deduction, refund to a BBVA account.
+ */
+export function makeCancellationDecision(
+  overrides: Partial<CancellationDecision> = {},
+): CancellationDecision {
+  return {
+    subtype: 'CANCELLATION',
+    saleId: 'sale-31',
+    saleFolio: 'A-2612-000031',
+    reason: 'CUSTOMER_REQUEST',
+    saleTotalCents: 89800,
+    salePaidCents: 89800,
+    saleStatus: 'CONFIRMED',
+    deliveryStatus: 'PENDING',
+    deliveryMethod: 'OWN_ROUTE',
+    fulfillmentMode: 'DELIVERY',
+    cancellable: true,
+    cancelBlockReason: null,
+    refundPreview: {
+      grossCents: 89800,
+      expectedDeductions: [{ kind: 'SHIPPING', amountCents: 9900, percent: null }],
+      expectedNetCents: 79900,
+      destination: { type: 'BANK_TRANSFER', holderName: 'Juan Pérez López', bankName: 'BBVA MEXICO', clabeLast4: '7891' },
+    },
+    reminderSentAt: null,
+    resolution: null,
+    ...overrides,
+  }
+}
+
+/** An IN_PROGRESS `CANCELLATION` request held by `u-1` (no SLA clock), with {@link makeCancellationDecision}. */
+export function makeCancellationDetail(
+  decision: Partial<CancellationDecision> = {},
+  overrides: Partial<ChatbotRequestDetail> = {},
+): ChatbotRequestDetail {
+  return makeDetail({
+    subtype: 'CANCELLATION',
+    summary: 'Cancelación de A-2612-000031 · pagado $898.00',
+    needs: null,
+    status: 'IN_PROGRESS',
+    displayStatus: 'IN_PROGRESS',
+    assignee: { id: 'u-1', displayName: 'Laura' },
+    version: 3,
+    claimDeadlineAt: null,
+    resolveDeadlineAt: null,
+    overdueAt: null,
+    slaLevel: null,
+    allowedActions: ['RELEASE', 'RESOLVE', 'REASSIGN'],
+    deniedActions: [],
+    decision: makeCancellationDecision(decision),
+    zoneImpact: null,
+    ...overrides,
+  })
+}
 
 /**
  * A PENDING `SHIPPING_CHARGE` decision as handoff 42 §4/§6 shows it (`subtype` instead of `type`).

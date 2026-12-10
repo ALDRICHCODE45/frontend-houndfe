@@ -256,4 +256,52 @@ describe('NotificationRow', () => {
       expect(wrapper.findAll('.hf-status-badge')).toHaveLength(1)
     })
   })
+  // Bot cancellations T1 (handoff 74 §9).
+  describe('bot cancellation notices', () => {
+    const refund = {
+      type: 'refund.bot_cancel_pending',
+      title: 'Cliente canceló por WhatsApp',
+      body: 'A-2612-000031 · Juan Pérez · reembolso pendiente $799.00',
+      refundId: 'rf-1',
+      saleId: 'sale-31',
+      folio: 'A-2612-000031',
+      amountCents: 79900,
+      canceledVia: 'BOT' as const,
+      requestId: null,
+    }
+
+    it('the refund notice links to the refunds screen at that refund', () => {
+      const wrapper = mountRow(refund)
+      expect(wrapper.get('a').attributes('href')).toBe('/pos/reembolsos?reembolso=rf-1')
+      expect(wrapper.get('[data-testid="notification-type"]').text()).toBe('Reembolso pendiente')
+    })
+
+    it('no amount line when the server body already says the amount', () => {
+      expect(mountRow(refund).find('[data-testid="notification-amount"]').exists()).toBe(false)
+    })
+
+    it('adds the amount line when the body does not carry it', () => {
+      const wrapper = mountRow({ ...refund, body: 'A-2612-000031 · Juan Pérez' })
+      expect(wrapper.get('[data-testid="notification-amount"]').text()).toBe('Reembolso pendiente $799.00')
+    })
+
+    it('the approval reminder links to the request and shows what was paid', () => {
+      const wrapper = mountRow({
+        ...refund,
+        type: 'sale.cancel_approval_reminder',
+        title: 'Cancelación sin decidir',
+        body: 'A-2612-000031 · Juan Pérez · esperando desde hace 24 h',
+        refundId: null,
+        requestId: 'req-9',
+        amountCents: 89800,
+      })
+      expect(wrapper.get('a').attributes('href')).toBe('/chatbot/solicitudes/req-9')
+      expect(wrapper.get('[data-testid="notification-type"]').text()).toBe('Cancelación sin decidir')
+      expect(wrapper.get('[data-testid="notification-amount"]').text()).toBe('Pagado $898.00')
+    })
+
+    it('older notices get no amount line', () => {
+      expect(mountRow({ amountCents: 500 }).find('[data-testid="notification-amount"]').exists()).toBe(false)
+    })
+  })
 })

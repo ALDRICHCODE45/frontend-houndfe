@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { navCountBadge, withNavBadges } from '../navBadges'
+import { navCountBadge, navErrorBadge, withNavBadges } from '../navBadges'
 
 const items = [
   {
@@ -30,6 +30,19 @@ describe('withNavBadges', () => {
     expect(sistema!.badge).toEqual(navCountBadge(3))
     expect(sistema!.children![0]!.badge).toEqual(navCountBadge(2))
     expect(sistema!.children![1]!.badge).toEqual(navCountBadge(1))
+  })
+
+  // F2: `null` = the count could not be loaded: an error chip with a Spanish accessible label.
+  it('shows an error chip for a null count, and on its group when nothing else counts', () => {
+    const [pos] = withNavBadges(items, { '/pos/reembolsos': null })
+    expect(pos!.children![1]!.badge).toEqual(navErrorBadge())
+    expect(pos!.badge).toEqual(navErrorBadge())
+    expect(navErrorBadge()).toMatchObject({ label: '!', 'aria-label': 'No se pudo cargar el conteo' })
+
+    const group = [{ label: 'G', children: [{ label: 'A', to: '/a' }, { label: 'B', to: '/b' }] }]
+    const [g] = withNavBadges(group, { '/a': 2, '/b': null })
+    expect(g!.badge).toEqual(navCountBadge(2))
+    expect(g!.children![1]!.badge).toEqual(navErrorBadge())
   })
 
   it('caps a long count at 99+', () => {

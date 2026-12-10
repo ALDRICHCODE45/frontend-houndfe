@@ -1,6 +1,10 @@
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { parseMoneyInput } from '@/core/shared/utils/money-input.utils'
 import type {
+  PendingRefundMethod,
+  RefundDestination,
+} from '@/features/POS/sales/interfaces/pending-refund.types'
+import type {
   RefundSettlementMethod,
   RefundSettlementRequest,
 } from '@/features/POS/sales/interfaces/refund-settlement.types'
@@ -20,6 +24,25 @@ export interface SettlementFormValues {
 export interface SettlementFormErrors {
   amount?: string
   settledAt?: string
+  reference?: string
+}
+
+/**
+ * Handoff 74 §5.7: a BANK_TRANSFER destination is paid by `bank_transfer`; otherwise the original
+ * method, except `store_credit` (never a manual settlement, §5.6), which falls back to cash.
+ */
+export function defaultSettlementMethod(refund: {
+  method?: PendingRefundMethod | null
+  destination?: RefundDestination | null
+}): RefundSettlementMethod {
+  if (refund.destination?.type === 'BANK_TRANSFER') return 'bank_transfer'
+  if (!refund.method || refund.method === 'store_credit') return 'cash'
+  return refund.method
+}
+
+/** §5.6: «Pedir la referencia en bank_transfer». */
+export function referenceLabel(method: RefundSettlementMethod): string {
+  return method === 'bank_transfer' ? 'Folio o clave de rastreo SPEI' : 'Referencia (opcional)'
 }
 
 /** Read a typed MXN amount (`$1,234.50`, `20`, `70,55`) as integer cents, with the app-wide money
@@ -72,6 +95,10 @@ export function validateSettlementForm(
   if ('error' in amount) errors.amount = amount.error
   else if (amount.cents > context.outstandingCents) {
     errors.amount = `No puede ser mayor que lo pendiente (${formatCentsMXN(context.outstandingCents)}).`
+  }
+
+  if (values.method === 'bank_transfer' && !values.reference.trim()) {
+    errors.reference = 'Escribe el folio o la clave de rastreo SPEI.'
   }
 
   if (values.settledAt !== null) {

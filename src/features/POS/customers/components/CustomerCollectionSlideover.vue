@@ -23,7 +23,7 @@
  * reaches the composable's debounced preview through the same watcher.
  */
 import { computed, ref, watch } from 'vue'
-import type { PaymentEntry } from '@/features/POS/sales/interfaces/sale.types'
+import type { ChargePaymentEntry } from '@/features/POS/sales/interfaces/sale.types'
 import { PAYMENT_METHOD } from '@/features/POS/sales/constants/sale.constants'
 import {
   MAX_PAYMENT_ENTRIES,
@@ -40,14 +40,21 @@ import {
   paymentEntryKey,
   paymentMethodTileKey,
   resolveEntryDisplay,
-  type PaymentMethodTile,
+  tenderIcon,
+  withStoreCreditTile,
+  type ChargePaymentMethodTile,
 } from '@/features/POS/sales/utils/paymentMethodTile.utils'
 import { useSalePaymentMethods } from '@/features/POS/sales/composables/useSalePaymentMethods'
 import { useCashRegisterNames } from '@/features/POS/sales/composables/useCashRegisterNames'
 import CashSaleSessionPicker from '@/features/POS/sales/components/CashSaleSessionPicker.vue'
 import { useCashSaleSession } from '@/features/POS/cash-register/composables/useCashSaleSession'
 import { useCashAccess } from '@/features/POS/cash-register/composables/useCashAccess'
-import { PAYMENT_METHOD_CATEGORY_ICONS } from '@/core/shared/constants/payment-method-category'
+import {
+  parseStoreCreditBalance,
+  storeCreditSuggestionCents,
+  storeCreditTenderErrors,
+  withoutStoreCreditCatalogId,
+} from '@/core/shared/payments/storeCredit'
 import HfMoneyInput from '@/core/shared/components/form/HfMoneyInput.vue'
 import TenderSplitControl from '@/core/shared/components/payments/TenderSplitControl.vue'
 import TenderRemainingButton from '@/core/shared/components/payments/TenderRemainingButton.vue'
@@ -67,11 +74,18 @@ const props = withDefaults(
     customerId: string
     customerName: string
     portalClass?: string
+    /**
+     * bot-cancellations-refunds T11 (doc 30 §5.3, owner §13-12): the customer's «Saldo a favor»
+     * (`storeCreditBalanceCents`; absent = 0). With a balance the fixed «Saldo a favor» tile appears.
+     */
+    storeCreditBalanceCents?: number | null
   }>(),
   { portalClass: 'hf-theme hf-ui hf-form-overlay' },
 )
 
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
+
+type PaymentEntry = ChargePaymentEntry
 
 const REFERENCE_MAX_LENGTH = 120
 const CAJA_PATH = '/pos/caja'
@@ -91,8 +105,14 @@ const catalogNotice = ref<string | null>(null)
 const closeConfirmOpen = ref(false)
 
 const { data: projection, refetch: refetchMethods } = useSalePaymentMethods()
-const methodOptions = computed<PaymentMethodTile[]>(() =>
-  buildCatalogMethodOptions(projection.value ?? []),
+// Doc 30 §5.3: the balance the sheet trusts; a STORE_CREDIT_INSUFFICIENT {availableCents} of the
+// preview or the apply replaces it until the sheet reopens.
+const availableOverride = ref<number | null>(null)
+const storeCreditBalance = computed(() =>
+  availableOverride.value ?? parseStoreCreditBalance(props.storeCreditBalanceCents),
+)
+const methodOptions = computed<ChargePaymentMethodTile[]>(() =>
+  withStoreCreditTile(buildCatalogMethodOptions(projection.value ?? []), storeCreditBalance.value),
 )
 
 const cashSaleSession = useCashSaleSession()
@@ -190,7 +210,13 @@ const hasAmountTextErrors = computed(() =>
   entries.value.some((entry) => amountTextErrors.value[paymentEntryKey(entry)]),
 )
 const canAddEntry = computed(() => entries.value.length < MAX_PAYMENT_ENTRIES)
-const canConfirm = computed(() => collection.canConfirm.value && !hasAmountTextErrors.value)
+// Doc 30 §5.3: store credit at most min(saldo, what the other non-cash tenders leave of the debt).
+const storeCreditErrors = computed(() =>
+  storeCreditTenderErrors(entries.value, { balanceCents: storeCreditBalance.value, targetCents: debtCents.value }),
+)
+const canConfirm = computed(
+  () => collection.canConfirm.value && !hasAmountTextErrors.value && !storeCreditErrors.value.some(Boolean),
+)
 const confirmLabel = computed(() => `Cobrar ${formatCentsMXN(preview.value?.appliedCents ?? 0)}`)
 
 const slideoverUi = computed(() => ({
@@ -201,9 +227,10 @@ const slideoverUi = computed(() => ({
 function toTender(entry: PaymentEntry): CollectionTender {
   const tender: CollectionTender = { method: entry.method, amountCents: entry.amountCents }
   if (entry.paymentMethodId !== undefined) tender.paymentMethodId = entry.paymentMethodId
-  const reference = normalizeReferenceInput(entry.reference ?? undefined)
+  // Doc 30 §5.3: store credit carries no reference (nothing to trace) and never a paymentMethodId.
+  const reference = entry.method === PAYMENT_METHOD.STORE_CREDIT ? undefined : normalizeReferenceInput(entry.reference ?? undefined)
   if (typeof reference === 'string') tender.reference = reference.slice(0, REFERENCE_MAX_LENGTH)
-  return tender
+  return withoutStoreCreditCatalogId(tender)
 }
 
 watch(
@@ -232,11 +259,19 @@ watch(
     revealedBlankKeys.value = new Set()
     catalogNotice.value = null
     closeConfirmOpen.value = false
+    availableOverride.value = null
     cashSaleSession.clearSelection()
     // Fresh own/OPEN sessions each time the sheet opens (a till may have opened meanwhile).
     void cashSaleSession.refetch()
   },
   { immediate: true },
+)
+
+watch(
+  () => applyError.value?.availableCents ?? previewError.value?.availableCents,
+  (available) => {
+    if (typeof available === 'number') availableOverride.value = available
+  },
 )
 
 watch(
@@ -280,7 +315,7 @@ async function dropUnavailableCatalogTenders(code: string): Promise<void> {
   entries.value = entries.value.filter((entry) => !isGone(entry))
 }
 
-function handleMethodToggle(tile: PaymentMethodTile) {
+function handleMethodToggle(tile: ChargePaymentMethodTile) {
   if (inputsDisabled.value) return
   catalogNotice.value = null
   const index = findEntryIndex(entries.value, tile)
@@ -290,10 +325,14 @@ function handleMethodToggle(tile: PaymentMethodTile) {
   }
   if (!canAddEntry.value) return
   // S5: the new method takes what is still due (never more, S7); blank when all is covered.
-  const amountCents = remainingDueCents(
-    debtCents.value,
-    entries.value.map((entry) => entry.amountCents),
-  )
+  // Store credit suggests min(saldo, what is still due) (doc 30 §5.3).
+  const amountCents =
+    tile.value === PAYMENT_METHOD.STORE_CREDIT
+      ? storeCreditSuggestionCents(entries.value, { balanceCents: storeCreditBalance.value, targetCents: debtCents.value })
+      : remainingDueCents(
+          debtCents.value,
+          entries.value.map((entry) => entry.amountCents),
+        )
   const entry: PaymentEntry = { method: tile.value, amountCents }
   if (tile.paymentMethodId !== undefined) entry.paymentMethodId = tile.paymentMethodId
   if (amountCents === 0) blankKeys.value = new Set([...blankKeys.value, paymentEntryKey(entry)])
@@ -616,7 +655,7 @@ function closeAnyway() {
             >
               <div class="hf-pay-entry-head">
                 <UIcon
-                  :name="PAYMENT_METHOD_CATEGORY_ICONS[entry.method]"
+                  :name="tenderIcon(entry.method)"
                   class="hf-pay-entry-icon"
                   aria-hidden="true"
                 />
@@ -654,7 +693,18 @@ function closeAnyway() {
                   @validation="handleAmountValidation(entry, $event)"
                 />
               </UFormField>
-              <UFormField v-if="entry.method !== PAYMENT_METHOD.CASH" label="Referencia (opcional)">
+              <p
+                v-if="storeCreditErrors[index]"
+                :data-testid="`collection-store-credit-error-${index}`"
+                role="alert"
+                class="text-xs text-(--hf-danger)"
+              >
+                {{ storeCreditErrors[index] }}
+              </p>
+              <UFormField
+                v-if="entry.method !== PAYMENT_METHOD.CASH && entry.method !== PAYMENT_METHOD.STORE_CREDIT"
+                label="Referencia (opcional)"
+              >
                 <UInput
                   :data-testid="`collection-reference-${index}`"
                   :model-value="entry.reference ?? ''"

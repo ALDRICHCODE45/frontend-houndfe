@@ -10,6 +10,7 @@ import {
 import type { CustomerStatementRange } from '../statement/customerStatementPeriod'
 import { parseContentDispositionFileName } from '@/core/shared/utils/downloadFile'
 import { mexicoCityToday } from '@/core/shared/utils/mexicoCityCalendar'
+import { parseStoreCreditBalance } from '@/core/shared/payments/storeCredit'
 import type { CustomerBulkSelection } from '../bulk/customerBulkSelection'
 import type {
   CreateCustomerAddressPayload,
@@ -103,6 +104,8 @@ function mapListingRow(item: CustomerListingBackendRow): CustomerListingRow {
   // Handoff 72 §4: like `metrics`, the credit block stays absent without access.
   const credit = mapCreditBlock(item.credit)
   if (credit) row.credit = credit
+  // Handoff 74 §7: every row carries the balance, no extra permission; absent = 0.
+  row.storeCreditBalanceCents = parseStoreCreditBalance(item.storeCreditBalanceCents)
   return row
 }
 
@@ -190,6 +193,8 @@ function mapCustomerDetail(item: CustomerBackendResponse): CustomerDetail {
     archivedBy: item.archivedBy ?? null,
     ...(credit ? { credit } : {}),
     ...(creditSettings ? { creditSettings } : {}),
+    // Handoff 74 §7: «Saldo a favor», no extra permission; absent or malformed = 0.
+    storeCreditBalanceCents: parseStoreCreditBalance(item.storeCreditBalanceCents),
   }
 }
 

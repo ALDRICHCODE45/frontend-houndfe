@@ -1,5 +1,6 @@
 import { isAxiosError } from 'axios'
 import { ZodError } from 'zod'
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 
 /**
  * Errors of `POST /sales/refunds/:refundId/settlements` (odd/handoff/06-refund-settlements.md §6)
@@ -34,6 +35,8 @@ export interface SettlementErrorInfo {
   code: SettlementErrorCode
   message: string
   fieldErrors: Partial<Record<SettlementField, string>>
+  /** Handoff 74 §5.6: `SETTLEMENT_EXCEEDS_REFUND {remainingCents}`, what is still owed now. */
+  remainingCents?: number
 }
 
 const CASH_UNUSABLE = 'No puedes registrar movimientos en esta caja. Registra la devolución sin caja.'
@@ -73,6 +76,8 @@ const UNEXPECTED_MESSAGE =
 interface ErrorBody {
   error?: unknown
   message?: unknown
+  remainingCents?: unknown
+  details?: { remainingCents?: unknown } | null
 }
 
 function info(
@@ -96,6 +101,15 @@ export function mapSettlementError(error: unknown): SettlementErrorInfo {
   const body = (error.response.data ?? {}) as ErrorBody
   const code = typeof body.error === 'string' ? body.error : undefined
 
+  if (code === 'SETTLEMENT_EXCEEDS_REFUND') {
+    const remaining = body.remainingCents ?? body.details?.remainingCents
+    if (typeof remaining === 'number' && Number.isInteger(remaining) && remaining >= 0) {
+      return {
+        ...info(code, `El monto es mayor que lo pendiente (${formatCentsMXN(remaining)}). Revisa el monto.`),
+        remainingCents: remaining,
+      }
+    }
+  }
   if (code && code in DOMAIN_MESSAGES) {
     return info(code as SettlementErrorCode, DOMAIN_MESSAGES[code]!)
   }

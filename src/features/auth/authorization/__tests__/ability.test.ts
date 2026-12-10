@@ -1083,3 +1083,18 @@ describe('owner decisions permissions (handoffs 59 and 63)', () => {
     expect(subjects).toHaveLength(3)
   })
 })
+
+// bot-cancellations-refunds T0 (handoff 74 §10): the new subjects must parse, or the codes drop silently.
+describe('handoff 74 permissions', () => {
+  it.each([
+    ['approve:SaleCancellation', 'approve', 'SaleCancellation'],
+    ['read:RefundBankDetails', 'read', 'RefundBankDetails'],
+    ['update:RefundDeduction', 'update', 'RefundDeduction'],
+    ['read:CustomerStoreCredit', 'read', 'CustomerStoreCredit'],
+    ['update:CustomerStoreCredit', 'update', 'CustomerStoreCredit'],
+  ] as const)('grants %s', (code, action, subject) => {
+    updateAbilityFromPermissionCodes([code])
+    expect(ability.can(action, subject)).toBe(true)
+    expect(ability.rules).toEqual([{ action, subject }])
+  })
+})
