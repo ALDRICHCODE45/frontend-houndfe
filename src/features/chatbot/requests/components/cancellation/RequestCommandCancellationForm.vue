@@ -87,7 +87,7 @@ function submit(): void {
     <p v-if="!canResolve" class="rc-hint rc-hint--warn" role="note" data-testid="cancellation-forbidden">
       <UIcon name="i-lucide-lock" aria-hidden="true" />
       <span class="rc-hint__text">
-        No tienes permiso para aprobar o rechazar cancelaciones. Pide a un administrador el permiso «Aprobar cancelaciones».
+        No tienes permiso para aprobar o rechazar cancelaciones. Pide a un administrador el permiso «Aprobar cancelaciones por WhatsApp».
       </span>
     </p>
 
