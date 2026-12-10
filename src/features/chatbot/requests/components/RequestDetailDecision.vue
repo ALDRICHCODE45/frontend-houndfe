@@ -2,13 +2,15 @@
 /**
  * RequestDetailDecision — read view of the per-subtype decision data (RESTOCK, EXPIRATION,
  * DELIVERY_ZONE with its impact, TRANSFER_RECEIPT with the file preview, SHIPPING_CHARGE with the
- * cart, destination, cost and what the policy would give). Read side only: the
+ * cart, destination, cost and what the policy would give, CANCELLATION with the sale, destination and
+ * refund preview — `cancellation/RequestDetailCancellation.vue`). Read side only: the
  * resolve forms are unit 4. Every field is optional on purpose: a snapshot the server left
  * incomplete, a shape a later unit adds, or a hostile URL must never crash or inject the page.
  */
 import { computed, ref, useId } from 'vue'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import ReceiptSaleSummaryModal from './ReceiptSaleSummaryModal.vue'
+import RequestDetailCancellation from './cancellation/RequestDetailCancellation.vue'
 import type { ChatbotRequestDetail, ShippingChargeDecision } from '../interfaces/chatbot-request.types'
 import {
   customerChargeText,
@@ -57,8 +59,12 @@ const receipt = computed(() =>
 const shipping = computed(() =>
   decision.value?.subtype === 'SHIPPING_CHARGE' ? decision.value : null,
 )
+const cancellation = computed(() =>
+  decision.value?.subtype === 'CANCELLATION' ? decision.value : null,
+)
 const known = computed(
-  () => !!(restock.value || expiration.value || zone.value || receipt.value || shipping.value),
+  () =>
+    !!(restock.value || expiration.value || zone.value || receipt.value || shipping.value || cancellation.value),
 )
 
 const title = computed(() => {
@@ -428,6 +434,13 @@ const resolution = computed(() => {
         </div>
       </div>
     </template>
+
+    <RequestDetailCancellation
+      v-else-if="cancellation"
+      :decision="cancellation"
+      :customer-name="request.customer?.displayName ?? null"
+      :open="isOpen"
+    />
 
     <p v-else class="rd-sub">Esta solicitud trae datos que esta versión no sabe mostrar.</p>
 

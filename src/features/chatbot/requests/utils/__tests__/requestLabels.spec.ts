@@ -29,6 +29,7 @@ describe('requestLabels (copy from design/chatbot-requests)', () => {
       UNKNOWN_QUESTION: 'Pregunta del bot',
       DISCOUNT: 'Descuento',
       SHIPPING_CHARGE: 'Revisión de cobro de envío',
+      CANCELLATION: 'Cancelación de pedido',
     })
   })
 

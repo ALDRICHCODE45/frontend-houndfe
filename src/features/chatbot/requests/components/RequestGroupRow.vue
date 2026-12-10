@@ -12,7 +12,13 @@ import { RouterLink, useRouter } from 'vue-router'
 import type { ChatbotRequestRow } from '../interfaces/chatbot-request.types'
 import { closedLine, formatAge } from '../utils/list-format'
 import type { RequestsListTab } from '../utils/list-query'
-import { SUBTYPE_ICONS, SUBTYPE_LABELS, rescheduleMarkerLabel, windowClosingTag } from '../utils/requestLabels'
+import {
+  SUBTYPE_ICONS,
+  SUBTYPE_LABELS,
+  hasSlaClock,
+  rescheduleMarkerLabel,
+  windowClosingTag,
+} from '../utils/requestLabels'
 import RequestStatusBadge from './RequestStatusBadge.vue'
 import SlaIndicator from './SlaIndicator.vue'
 import SubtypeTag from './SubtypeTag.vue'
@@ -37,6 +43,8 @@ const router = useRouter()
 
 const detailTo = computed(() => ({ name: 'chatbot-request-detail', params: { id: props.row.id } }))
 const isOpen = computed(() => props.row.status === 'NEW' || props.row.status === 'IN_PROGRESS')
+/** Handoff 74 §13-2: a CANCELLATION approval has no SLA light; it waits until someone decides. */
+const clock = computed(() => hasSlaClock(props.row.subtype))
 const subtypeLabel = computed(() => SUBTYPE_LABELS[props.row.subtype] ?? 'Solicitud')
 const subtypeIcon = computed(() => SUBTYPE_ICONS[props.row.subtype] ?? 'i-lucide-inbox')
 const age = computed(() => formatAge(props.row.createdAt, props.now))
@@ -107,7 +115,10 @@ function openDetailFromKey(event: KeyboardEvent) {
     </td>
     <td><RequestStatusBadge :row="row" :current-user-id="currentUserId" lifecycle /></td>
     <td>
-      <SlaIndicator v-if="isOpen" :row="row" :now="now" :time-zone="timeZone" />
+      <SlaIndicator v-if="isOpen && clock" :row="row" :now="now" :time-zone="timeZone" />
+      <div v-else-if="isOpen" class="chatbot-sla" data-tone="none" data-testid="no-clock">
+        <span class="chatbot-sla__text"><b>Sin tiempo límite</b><small>Espera una decisión</small></span>
+      </div>
       <div v-else-if="closed" class="chatbot-closed" :data-tone="closed.tone" data-testid="closed-line">
         <b>{{ closed.title }}</b>
         <small v-if="closed.detail">{{ closed.detail }}</small>
@@ -138,7 +149,10 @@ function openDetailFromKey(event: KeyboardEvent) {
       </span>
     </div>
     <div class="chatbot-card__foot" data-testid="card-foot">
-      <SlaIndicator v-if="isOpen" :row="row" compact :now="now" :time-zone="timeZone" />
+      <SlaIndicator v-if="isOpen && clock" :row="row" compact :now="now" :time-zone="timeZone" />
+      <div v-else-if="isOpen" class="chatbot-sla" data-tone="none" data-testid="no-clock">
+        <span class="chatbot-sla__text"><b>Sin tiempo límite</b></span>
+      </div>
       <div v-else-if="closed" class="chatbot-closed" :data-tone="closed.tone" data-testid="closed-line">
         <b>{{ closed.title }}</b>
         <small v-if="closed.detail">{{ closed.detail }}</small>

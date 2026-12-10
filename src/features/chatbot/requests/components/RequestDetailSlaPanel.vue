@@ -3,10 +3,14 @@
  * RequestDetailSlaPanel — «Tiempo límite» of the rail: the backend traffic light, the absolute
  * deadlines (already net of closed time), when it expired, and the pause («se reanuda …») — all
  * as the server sent them; nothing is computed here — plus who holds the request.
+ *
+ * A CANCELLATION approval has no clock (handoff 74 §4.1, §13-2): the panel says so, since when it
+ * waits and when the last staff reminder went out (§9, repeated every X hours until someone decides).
  */
 import { computed, useId } from 'vue'
 import type { ChatbotRequestDetail } from '../interfaces/chatbot-request.types'
-import { formatWhen } from '../utils/requestLabels'
+import { formatAge } from '../utils/list-format'
+import { formatWhen, hasSlaClock } from '../utils/requestLabels'
 import SlaIndicator from './SlaIndicator.vue'
 
 const props = defineProps<{
@@ -23,6 +27,17 @@ const open = computed(() => props.request.status === 'NEW' || props.request.stat
 const claimDeadline = computed(() => (props.request.status === 'NEW' ? when(props.request.claimDeadlineAt) : null))
 const resolveDeadline = computed(() => when(props.request.resolveDeadlineAt))
 const overdueAt = computed(() => (open.value ? when(props.request.overdueAt) : null))
+const clock = computed(() => hasSlaClock(props.request.subtype))
+const waitingSince = computed(() => {
+  if (clock.value) return null
+  const at = when(props.request.createdAt)
+  const age = formatAge(props.request.createdAt, props.now)
+  return at ? `Esperando desde ${at}${age && age !== '—' ? ` (${age})` : ''}` : null
+})
+const reminderAt = computed(() => {
+  const d = props.request.decision
+  return !clock.value && d?.subtype === 'CANCELLATION' ? when(d.reminderSentAt) : null
+})
 const assignee = computed(() => {
   const who = props.request.assignee
   if (!who) return 'Sin responsable'
@@ -32,9 +47,20 @@ const assignee = computed(() => {
 
 <template>
   <section class="rd-panel" :aria-labelledby="headingId" data-testid="sla-panel">
-    <h2 :id="headingId">Tiempo límite</h2>
+    <h2 :id="headingId">{{ clock ? 'Tiempo límite' : 'Espera' }}</h2>
 
     <p v-if="!open" class="rd-sub">La solicitud ya se cerró.</p>
+    <template v-else-if="!clock">
+      <p class="rd-sub" data-testid="no-clock">
+        Sin tiempo límite: queda pendiente hasta que alguien decida.
+      </p>
+      <p v-if="waitingSince" class="rd-help" data-testid="waiting-since">{{ waitingSince }}</p>
+      <p v-if="reminderAt" class="rd-help" data-testid="reminder-sent">
+        <UIcon name="i-lucide-bell" aria-hidden="true" />
+        Se envió un recordatorio al equipo {{ reminderAt }}. Se repite hasta que alguien decida.
+      </p>
+      <p class="rd-assignee" data-testid="assignee">{{ assignee }}</p>
+    </template>
     <template v-else>
       <div class="rd-slabox">
         <SlaIndicator :row="request" :now="now" :time-zone="timeZone" />

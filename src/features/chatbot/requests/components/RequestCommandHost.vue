@@ -12,6 +12,7 @@
  * the new impact and asks for a new confirmation. Success: toast and the detail refetches.
  */
 import { computed, ref, watch } from 'vue'
+import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import type {
   ChatbotRequestAction,
   ChatbotRequestCommandResponse,
@@ -46,7 +47,9 @@ import {
   type ReplyDraft,
   type ResolveDraft,
 } from '../utils/command-forms'
+import { buildCancellationBody, cancellationDecisionOf, type CancellationDraft } from '../utils/cancellation'
 import { subtypeLabel } from '../utils/requestLabels'
+import RequestCommandCancellationForm from './cancellation/RequestCommandCancellationForm.vue'
 import RequestCommandCancelForm from './RequestCommandCancelForm.vue'
 import RequestCommandFinishForm from './RequestCommandFinishForm.vue'
 import RequestCommandNotice from './RequestCommandNotice.vue'
@@ -153,6 +156,17 @@ const linkItems = computed(() =>
 )
 const heldByOther = computed(() => !!props.detail.assignee)
 
+// ─── CANCELLATION (handoff 74 §4.2, L2): its own form and permission gates ─────
+const auth = useAuthStore()
+const isCancellation = computed(() => props.detail.subtype === 'CANCELLATION')
+const cancellation = computed(() => cancellationDecisionOf(props.detail))
+/** Resolving needs `approve:SaleCancellation` on top of the inbox permissions. */
+const canResolveCancellation = computed(
+  () => auth.userCan('approve', 'SaleCancellation') && auth.userCan('update', 'ChatbotRequest'),
+)
+/** Editing the expected deductions needs `update:RefundDeduction`; without it they are read-only. */
+const canEditDeductions = computed(() => auth.userCan('update', 'RefundDeduction'))
+
 // ─── Sending ──────────────────────────────────────────────────────────────────
 function closeSheet(): void {
   openForm.value = null
@@ -255,6 +269,13 @@ function onResolve(draft: ResolveDraft): void {
     folio: folio.value,
     siblings: isZone.value && sentImpact ? Math.max(sentImpact.requests - 1, 0) : 0,
   }))
+}
+
+function onResolveCancellation(draft: CancellationDraft): void {
+  if (!canResolveCancellation.value) return
+  const body = buildCancellationBody(draft, props.detail.version, { canEditDeductions: canEditDeductions.value })
+  if (!body) return
+  void execute('RESOLVE', () => command.resolve(id.value, body), () => ({ folio: folio.value }))
 }
 
 function onMerge(targetId: string): void {
@@ -398,6 +419,18 @@ defineExpose({ start, pendingAction })
         :pending="command.isPending.value"
         :server-errors="fieldErrors"
         @submit="onFinish"
+        @back="closeSheet"
+      />
+
+      <RequestCommandCancellationForm
+        v-else-if="openForm === 'RESOLVE' && isCancellation"
+        :decision="cancellation"
+        :claims-on-resolve="detail.status === 'NEW'"
+        :can-resolve="canResolveCancellation"
+        :can-edit-deductions="canEditDeductions"
+        :pending="command.isPending.value"
+        :server-errors="fieldErrors"
+        @submit="onResolveCancellation"
         @back="closeSheet"
       />
 

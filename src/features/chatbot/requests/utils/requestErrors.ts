@@ -33,6 +33,8 @@ export interface ChatbotRequestError extends ApiErrorEnvelope {
   costCents?: number | null
   /** `422 EXPECTED_TOTAL_MISMATCH` (handoff 42 §6): the cart's merchandise total now. */
   currentTotalCents?: number | null
+  /** `422 DEDUCTIONS_EXCEED_GROSS` (handoff 74 §11): the refund's gross, the highest total of deductions. */
+  grossCents?: number | null
 }
 
 const centsOrNull = (value: unknown): number | null =>
@@ -134,6 +136,7 @@ export function readRequestError(err: unknown): ChatbotRequestError {
     slotsUpdate: readSlotsUpdate(body),
     costCents: centsOrNull(body?.costCents),
     currentTotalCents: centsOrNull(body?.currentTotalCents),
+    grossCents: centsOrNull(body?.grossCents),
   }
 }
 
@@ -199,6 +202,21 @@ const CODE_COPY: Record<string, string> = {
     'A un producto del carrito le faltan medidas o peso para cotizar el envío. Complétalos en el catálogo o recházala.',
   NO_SHIPPING_BOX_FITS: 'Ninguna caja configurada alcanza para este pedido. Revisa las cajas en Envíos o recházala.',
   SHIPPING_QUOTE_UNAVAILABLE: 'No se pudo cotizar el envío en este momento. Reintenta en unos minutos.',
+  // CANCELLATION approvals (handoff 74 §4.2, §11, L2): nothing was written and the request stays open.
+  SALE_NOT_CANCELLABLE: 'La venta ya no se puede cancelar. Actualiza la solicitud y recházala para explicarle al cliente.',
+  SALE_DELIVERED_CANNOT_CANCEL: 'El pedido ya se entregó: no se puede cancelar. Recházala y explícale al cliente.',
+  SHIPMENT_ACTIVE: 'El pedido tiene un envío en curso: no se puede cancelar. Recházala y explícale al cliente.',
+  REFUND_DEDUCTION_FORBIDDEN:
+    'No tienes permiso para cambiar las deducciones. Aprueba con las deducciones esperadas o pide el permiso «Editar deducciones».',
+  REFUND_DEDUCTION_REASON_REQUIRED: 'Escribe el motivo de cada deducción que cambiaste o agregaste.',
+  DEDUCTIONS_EXCEED_GROSS: 'Las deducciones no pueden pasar de lo pagado.',
+}
+
+/** `422 DEDUCTIONS_EXCEED_GROSS` with the gross the backend sent. */
+export function deductionsExceedGrossMessage(grossCents: number | null | undefined): string {
+  return typeof grossCents === 'number' && Number.isFinite(grossCents)
+    ? `Las deducciones no pueden pasar de lo pagado (${formatCentsMXN(grossCents)}).`
+    : CODE_COPY.DEDUCTIONS_EXCEED_GROSS!
 }
 
 /** `422 SHIPPING_CHARGE_OUT_OF_RANGE` under the amount: the current cost is the new maximum. */
@@ -236,6 +254,7 @@ export function requestErrorMessage(err: unknown, options: ErrorCopyOptions = {}
       : 'Cambiaron los clientes de este código postal. Revisa y confirma con los datos nuevos.'
   }
   if (code === 'SHIPPING_CHARGE_OUT_OF_RANGE') return shippingChargeOutOfRangeMessage(error.costCents)
+  if (code === 'DEDUCTIONS_EXCEED_GROSS') return deductionsExceedGrossMessage(error.grossCents)
   if (code && CODE_COPY[code]) return CODE_COPY[code]!
 
   if (status >= 500) return 'No se pudo confirmar la acción. Reintenta: se envía la misma acción.'

@@ -37,6 +37,7 @@ import { useRequestAccess } from '../composables/useRequestAccess'
 import { useRequestAudit } from '../composables/useRequestAudit'
 import { useRequestDetail } from '../composables/useRequestDetail'
 import type { ChatbotRequestAction } from '../interfaces/chatbot-request.types'
+import { gateRequestActions } from '../utils/cancellation'
 import { isAttendee } from '../utils/live-session'
 import { readRequestError } from '../utils/requestErrors'
 import '../styles/chatbot-request-detail.css'
@@ -80,6 +81,19 @@ const limitedParts = computed(() => {
   if (!canSeeConversation.value) missing.push('conversación')
   return missing
 })
+
+/**
+ * Handoff 74 §4.2 / §11: a CANCELLATION never shows «Cancelar solicitud» nor «Unir», and «Resolver»
+ * needs `approve:SaleCancellation` too. Every other subtype keeps exactly what the server listed.
+ */
+const actions = computed(() =>
+  detail.value
+    ? gateRequestActions(
+        detail.value,
+        auth.userCan('approve', 'SaleCancellation') && auth.userCan('update', 'ChatbotRequest'),
+      )
+    : { allowed: [], denied: [] },
+)
 
 // ─── States ───────────────────────────────────────────────────────────────────
 const isForbidden = computed(
@@ -274,8 +288,8 @@ function onAction(action: ChatbotRequestAction): void {
           <section class="rd-panel rd-rail__actions" aria-labelledby="rd-actions-title">
             <h2 id="rd-actions-title">Qué hacer</h2>
             <RequestDetailActionPanel
-              :allowed="detail.allowedActions"
-              :denied="detail.deniedActions"
+              :allowed="actions.allowed"
+              :denied="actions.denied"
               :assignee="detail.assignee"
               :status="detail.status"
               :version="detail.version"
@@ -297,8 +311,8 @@ function onAction(action: ChatbotRequestAction): void {
       <div v-if="detail && pageState === 'content'" class="rd-footer">
         <RequestDetailActionPanel
           variant="bar"
-          :allowed="detail.allowedActions"
-          :denied="detail.deniedActions"
+          :allowed="actions.allowed"
+          :denied="actions.denied"
           :assignee="detail.assignee"
           :status="detail.status"
           :version="detail.version"

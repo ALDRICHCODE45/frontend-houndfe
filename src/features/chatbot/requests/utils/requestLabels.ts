@@ -25,6 +25,7 @@ export const SUBTYPE_LABELS: Record<ChatbotRequestSubtype, string> = {
   UNKNOWN_QUESTION: 'Pregunta del bot',
   DISCOUNT: 'Descuento',
   SHIPPING_CHARGE: 'Revisión de cobro de envío',
+  CANCELLATION: 'Cancelación de pedido',
 }
 
 /** What a subtype reads as; an unknown one (a later backend unit) is «Solicitud», never the raw code. */
@@ -43,6 +44,15 @@ export const SUBTYPE_ICONS: Record<ChatbotRequestSubtype, string> = {
   UNKNOWN_QUESTION: 'i-lucide-circle-help',
   DISCOUNT: 'i-lucide-receipt',
   SHIPPING_CHARGE: 'i-lucide-truck',
+  CANCELLATION: 'i-lucide-ban',
+}
+
+/**
+ * Handoff 74 §4.1 / §13-2: a CANCELLATION approval has no SLA clock (no deadlines, never «Vencida»); it
+ * waits until someone decides and the staff reminders of §9 replace the SLA notices.
+ */
+export function hasSlaClock(subtype: string): boolean {
+  return subtype !== 'CANCELLATION'
 }
 
 export const DISPLAY_STATUS_LABELS: Record<ChatbotRequestDisplayStatus, string> = {
