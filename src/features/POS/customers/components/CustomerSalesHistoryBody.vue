@@ -293,6 +293,7 @@ const {
       :sale-id="chargeRequest.saleId"
       :debt-cents="chargeRequest.debtCents"
       :store-credit-balance-cents="storeCreditBalanceCents ?? 0"
+      :customer-id="customer?.id ?? null"
       portal-class="hf-theme hf-ui hf-form-overlay"
       @success="onChargeSuccess"
     />

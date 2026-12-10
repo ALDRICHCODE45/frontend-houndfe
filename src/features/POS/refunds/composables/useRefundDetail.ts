@@ -97,6 +97,11 @@ export function useRefundDetail(options: UseRefundDetailOptions) {
             ...(saved.grossCents !== undefined ? { grossCents: saved.grossCents } : {}),
             ...(saved.netCents !== undefined ? { netCents: saved.netCents } : {}),
             ...(saved.remainingCents !== undefined ? { remainingCents: saved.remainingCents } : {}),
+            // T3 #7 / T4 #7: PATCH …/destination answers the full object; a STORE_CREDIT change comes
+            // back SETTLED with the new destination and its automatic settlement.
+            ...(saved.destination !== undefined ? { destination: saved.destination } : {}),
+            ...(saved.settledAt !== undefined ? { settledAt: saved.settledAt } : {}),
+            ...(saved.settlements !== undefined ? { settlements: saved.settlements } : {}),
             settledCents: saved.settledCents,
             amountCents: saved.amountCents,
             outstandingCents: saved.outstandingCents,

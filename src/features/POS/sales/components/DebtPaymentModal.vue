@@ -69,6 +69,8 @@ const props = defineProps<{
    * «Saldo a favor» tile appears; otherwise the sheet is exactly as before.
    */
   storeCreditBalanceCents?: number | null
+  /** The sale's customer: its cached balance and movements refresh after paying with store credit. */
+  customerId?: string | null
 }>()
 
 type PaymentEntry = ChargePaymentEntry
@@ -126,7 +128,7 @@ const {
   // catalog errors; the watch below drops custom entries.
   catalogClearSignal,
   storeCreditError: debtStoreCreditError,
-} = useDebtPayment(props.saleId)
+} = useDebtPayment(props.saleId, { customerId: () => props.customerId })
 // Older test doubles of the composable may not carry it.
 const storeCreditError = debtStoreCreditError ?? ref(null)
 const storeCreditRefusal = computed(() =>

@@ -860,6 +860,7 @@ watch(
         :sale-id="sale.id"
         :debt-cents="sale.debtCents"
         :store-credit-balance-cents="storeCreditBalanceOf(sale.customer)"
+        :customer-id="sale.customer?.id ?? null"
         portal-class="hf-theme hf-ui hf-form-overlay sales-detail-portal"
         @success="debtModalOpen = false"
       />

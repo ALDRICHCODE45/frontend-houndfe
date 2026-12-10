@@ -148,6 +148,7 @@ import {
   type ExcludedPromotionLabel,
   type PromotionCapacityReQuoteError,
 } from '../utils/promotionCapacityChargeErrors.utils' // PCA-2 capacity-safe charge
+import { refreshStoreCreditReadings, usesStoreCredit } from '@/features/POS/customers/utils/storeCreditReadings'
 import {
   readStoreCreditError,
   storeCreditBalanceOf,
@@ -1434,9 +1435,10 @@ async function sendChargeApproval(
   ) as ChargeSalePayload
   let failure: unknown
   try {
+    const storeCreditCustomer = storeCreditCustomerOf(saleId, sent)
     const response = await chargeDraft(saleId, sent, newIdempotencyKey())
     forgetCharge(saleId)
-    await applyChargeSuccess(saleId, response, chargingOrder)
+    await applyChargeSuccess(saleId, response, chargingOrder, storeCreditCustomer)
     if (sent.reservedStockApproval) {
       // Another deferred sale lost units: its «Falta stock» and every stock reading changed.
       void queryClient.invalidateQueries({ queryKey: saleQueryKeys.confirmedPrefix(tenantId.value) })
@@ -1598,7 +1600,22 @@ function isKnownZeroTotal(saleId: string): boolean {
   return draft?.totalCents === 0
 }
 
-async function applyChargeSuccess(saleId: string, response: ChargeSaleResponse, chargingOrder: boolean) {
+/**
+ * T11 verify finding 1: the customer whose store credit a charge spends (read before the charge: the
+ * charged draft leaves the cache), or `null` when the charge does not use store credit.
+ */
+function storeCreditCustomerOf(saleId: string, payload: ChargeSalePayload): { id: string | null } | null {
+  const spends = payload.method === 'store_credit' || usesStoreCredit(payload.payments)
+  if (!spends) return null
+  return { id: drafts.value.find((draft) => draft.id === saleId)?.customer?.id ?? null }
+}
+
+async function applyChargeSuccess(
+  saleId: string,
+  response: ChargeSaleResponse,
+  chargingOrder: boolean,
+  storeCreditCustomer: { id: string | null } | null = null,
+) {
   unpricedLineApprovals.forgetSale(saleId)
   lineStockNotices.forgetSale(saleId)
   forgetCharge(saleId)
@@ -1616,6 +1633,9 @@ async function applyChargeSuccess(saleId: string, response: ChargeSaleResponse, 
   if (response.debtCents > 0) {
     void queryClient.invalidateQueries({ queryKey: ['customers', tenantId.value, 'detail'] })
   }
+  // The charge spent store credit: the customer's balance and movements changed (and the next sheet
+  // of that customer reads them).
+  if (storeCreditCustomer) refreshStoreCreditReadings(queryClient, tenantId.value, storeCreditCustomer.id)
   if (chargingOrder || response.deliveryMethod) notifyOrderCharged(saleId, response)
 
   // The charged draft is already evicted from cache by useSalesDrafts. Close local tab state too.
@@ -1653,8 +1673,9 @@ async function handleChargeDraft(
   const sent = chargeApprovals.attach(saleId, unpricedLineApprovals.withLineApprovals(saleId, payload)) as ChargeSalePayload
   let failure: unknown
   try {
+    const storeCreditCustomer = storeCreditCustomerOf(saleId, sent)
     const response = await chargeDraft(saleId, sent, idempotencyKey)
-    await applyChargeSuccess(saleId, response, chargingOrder)
+    await applyChargeSuccess(saleId, response, chargingOrder, storeCreditCustomer)
   } catch (error) {
     failure = error
     if ((error as AxiosError | null)?.response?.data && readChargeCode(error) === 'ZERO_TOTAL_APPROVAL_REQUIRED') {

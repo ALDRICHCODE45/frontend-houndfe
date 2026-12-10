@@ -44,9 +44,10 @@ export type PaymentMethod = (typeof PAYMENT_METHOD)[keyof typeof PAYMENT_METHOD]
 /** What the POS charge may send as a tender: every method but `credit` (debt is what stays unpaid). */
 export type NonCreditPaymentMethod = Exclude<PaymentMethod, 'credit'>
 /**
- * Catalog categories and the collection / debt-payment tenders. Handoff 74 §8.4: `store_credit` is
- * a fixed charge tender, never a catalog category; its use in abonos (`POST /sales/:id/payments`)
- * is still «a confirmar» (§13-12), so it stays out of here.
+ * Catalog categories (and the delivery-stop tenders). Handoff 74 §8.4: `store_credit` is a fixed
+ * tender, never a catalog category, so it stays out of here. The owner said yes to it in abonos
+ * (§13-12, «Diferencias (T4)» 5) and it is implemented: «Registrar pago» and «Cobrar todo» use
+ * `ChargePaymentEntry` / `NonCreditPaymentMethod`; only the delivery stop refuses it.
  */
 export type CollectionPaymentMethod = Exclude<NonCreditPaymentMethod, 'store_credit'>
 export type SalePaymentStatus = (typeof SALE_PAYMENT_STATUS)[keyof typeof SALE_PAYMENT_STATUS]
@@ -775,6 +776,9 @@ export interface DebtPaymentResponse {
   totalCents: number
   paymentStatus: SalePaymentStatus
   paymentIds: string[]
+  /** Doc 74 «Diferencias (T4)» 5: only when `store_credit` was sent — what it took and the balance left. */
+  storeCreditAppliedCents?: number
+  storeCreditBalanceCents?: number
 }
 
 export type DebtPaymentDomainErrorCode =

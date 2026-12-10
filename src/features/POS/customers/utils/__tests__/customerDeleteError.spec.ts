@@ -65,19 +65,20 @@ describe('isCustomerHasOpenDebtError', () => {
 })
 
 // bot-cancellations-refunds T11 (doc 74 «Diferencias (T4)» 13): 409 CUSTOMER_HAS_STORE_CREDIT.
+// Verify note 4: the suggested text of doc 74 «Diferencias (T4)» 13, which names «Archivar».
 describe('customerStoreCreditBlock', () => {
   it('reads details.balanceCents (root as fallback) and says what to do', () => {
     const body = { statusCode: 409, error: 'CUSTOMER_HAS_STORE_CREDIT', message: 'x', timestamp: 't', balanceCents: 12500, details: { balanceCents: 12500 } }
     expect(customerStoreCreditBlock(http(409, body))).toEqual({
       balanceCents: 12500,
-      message: 'Este cliente tiene $125.00 de saldo a favor. Pásalo a transferencia o ajústalo a $0 antes de eliminarlo.',
+      message: 'El cliente tiene saldo a favor de $125.00; no se puede eliminar. Archívalo o deja su saldo en cero.',
     })
     expect(customerStoreCreditBlock(http(409, { error: 'CUSTOMER_HAS_STORE_CREDIT', balanceCents: 900 }))?.balanceCents).toBe(900)
   })
 
   it('without the amount it still explains', () => {
     expect(customerStoreCreditBlock(http(409, { error: 'CUSTOMER_HAS_STORE_CREDIT' }))?.message).toBe(
-      'Este cliente tiene saldo a favor. Pásalo a transferencia o ajústalo a $0 antes de eliminarlo.',
+      'El cliente tiene saldo a favor; no se puede eliminar. Archívalo o deja su saldo en cero.',
     )
   })
 

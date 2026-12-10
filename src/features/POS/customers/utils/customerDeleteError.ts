@@ -39,9 +39,11 @@ export function customerStoreCreditBlock(error: unknown): { balanceCents: number
   const details = body.details && typeof body.details === 'object' ? (body.details as Record<string, unknown>) : {}
   const raw = details.balanceCents ?? body.balanceCents
   const balanceCents = typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 0 ? raw : null
-  const amount = balanceCents === null ? 'saldo a favor' : `${formatCentsMXN(balanceCents)} de saldo a favor`
+  // The suggested text of doc 74 «Diferencias (T4)» 13: archiving is always allowed, or the balance
+  // goes to $0 (an adjustment or a payout to a transfer on the customer page).
+  const balance = balanceCents === null ? '' : ` de ${formatCentsMXN(balanceCents)}`
   return {
     balanceCents,
-    message: `Este cliente tiene ${amount}. Pásalo a transferencia o ajústalo a $0 antes de eliminarlo.`,
+    message: `El cliente tiene saldo a favor${balance}; no se puede eliminar. Archívalo o deja su saldo en cero.`,
   }
 }

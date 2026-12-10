@@ -35,6 +35,7 @@ import { analyticsQueryKeys, saleQueryKeys } from '@/core/shared/constants/query
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { newIdempotencyKey } from '@/features/POS/sales/utils/idempotency.utils'
 import { MAX_PAYMENT_ENTRIES } from '@/features/POS/sales/utils/paymentEntries.utils'
+import { refreshStoreCreditReadings } from '../utils/storeCreditReadings'
 import { customerCollectionApi } from './collection.api'
 import { readCollectionError, type CollectionFailure } from './collectionErrors'
 import type {
@@ -266,6 +267,9 @@ export function useCustomerCollection(options: UseCustomerCollectionOptions) {
       ...collection.sales.map((sale) => saleQueryKeys.detail(tenantId, sale.saleId)),
     ]
     for (const queryKey of keys) void queryClient.invalidateQueries({ queryKey })
+    // T11 verify finding 1: the collection may have spent store credit (doc 30 §5.3; its answer
+    // carries no balance), so the customer that feeds the next sheet and its movements refresh.
+    refreshStoreCreditReadings(queryClient, tenantId, customerId)
   }
 
   function refreshHistory(customerId: string) {

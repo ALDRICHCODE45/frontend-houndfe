@@ -184,6 +184,30 @@ describe('RefundDetailSlideover — STORE_CREDIT destination (T4)', () => {
     )
   })
 
+  // Verify note 2: the PATCH answer is SETTLED and the panel shows it at once, before the refetch lands.
+  it('renders the SETTLED answer: «Pagado», nothing pending, no «Registrar pago» nor «Cambiar destino»', async () => {
+    // The refetch after the save never lands here: what shows is the PATCH answer itself.
+    getRefund.mockReset()
+    getRefund.mockResolvedValueOnce(refundDetail() as never).mockReturnValue(new Promise(() => {}) as never)
+    patchDestination.mockResolvedValue(
+      newRefund({ version: 4, status: 'SETTLED', destination: { type: 'STORE_CREDIT' }, settledCents: 79900, remainingCents: 0, outstandingCents: 0, settledAt: '2026-12-12T09:00:00.000Z' }) as never,
+    )
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(byTestId(wrapper, 'register-settlement').exists()).toBe(true)
+    await byTestId(wrapper, 'change-destination').trigger('click')
+    await storeCreditRadio(wrapper).trigger('click')
+    await byTestId(wrapper, 'destination-reason').setValue('Prefiere saldo a favor')
+    await byTestId(wrapper, 'save-destination').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.refund-settle__facts').text()).toContain('Pagado')
+    expect(wrapper.get('.refund-settle__facts').text()).not.toContain('Parcial')
+    expect(byTestId(wrapper, 'refund-summary').text()).toMatch(/Pendiente\s*\$0\.00/)
+    expect(byTestId(wrapper, 'refund-destination').text()).toContain('Saldo a favor')
+    expect(byTestId(wrapper, 'register-settlement').exists()).toBe(false)
+    expect(byTestId(wrapper, 'change-destination').exists()).toBe(false)
+  })
+
   it('history shows STORE_CREDITED with its amount (T4 after shape)', async () => {
     getRefund.mockResolvedValue(
       refundDetail({

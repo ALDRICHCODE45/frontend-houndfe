@@ -276,4 +276,17 @@ describe('store credit in the POS charge (handoff 74 §7, §8.4)', () => {
     expect(wrapper.get('[data-testid="payment-open"]').text()).toBe('true')
     expect(wrapper.get('[data-testid="payment-error"]').text()).toBe(message)
   })
+
+  // Verify finding 1: a charge that spent store credit refreshes the customer readings even without debt.
+  it('a successful charge with store credit refreshes the customer detail and its movements', async () => {
+    recordPosts(() => ({
+      saleId: 'sale-1', folio: 'A-202612-000060', subtotalCents: 10000, discountCents: 0, totalCents: 10000, paidCents: 10000,
+      debtCents: 0, changeDueCents: 0, paymentStatus: 'PAID', confirmedAt: '2026-12-10T18:00:00.000Z',
+    }))
+    const wrapper = await mountView([priced], 10000)
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    await charge(wrapper)
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey)
+    expect(keys).toEqual(expect.arrayContaining([['customers', 'tenant-1', 'detail', 'c-1'], ['customer-store-credit', 'tenant-1', 'c-1']]))
+  })
 })

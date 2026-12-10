@@ -14,6 +14,7 @@ import { SALE_PAYMENT_STATUS } from '../constants/sale.constants' // sdd/magic-s
 import { getSalePaymentErrorAction } from '../utils/salePaymentErrors.utils'
 import { applyCatalogChargeErrorAction } from '../utils/paymentMethodChargeErrors.utils' // sdd custom-payment-methods S5A
 import { readStoreCreditError, type StoreCreditError } from '@/core/shared/payments/storeCredit'
+import { refreshStoreCreditReadings, usesStoreCredit } from '@/features/POS/customers/utils/storeCreditReadings'
 
 // useToast is auto-imported by @nuxt/ui/vite plugin (unplugin-auto-import).
 // In tests, stub via vi.stubGlobal('useToast', () => ({ add: mockFn })).
@@ -49,7 +50,12 @@ const REFETCH_DETAIL_CODES: ReadonlySet<string> = new Set([
 
 const INVALIDATE_LIST_CODES: ReadonlySet<string> = new Set(['SALE_NOT_FOUND'])
 
-export function useDebtPayment(saleId: string) {
+export interface UseDebtPaymentOptions {
+  /** The sale's customer, whose store-credit readings refresh after paying with it. */
+  customerId?: () => string | null | undefined
+}
+
+export function useDebtPayment(saleId: string, options: UseDebtPaymentOptions = {}) {
   const tenantId = useSafeTenantId()
   const queryClient = useQueryClient()
   const toast = useToast()
@@ -73,8 +79,12 @@ export function useDebtPayment(saleId: string) {
     mutationFn: async (input: DebtPaymentMutationInput) => {
       return await saleApi.registerDebtPayment(saleId, input.payload, input.idempotencyKey)
     },
-    onSuccess: (data: DebtPaymentResponse) => {
+    onSuccess: (data: DebtPaymentResponse, input: DebtPaymentMutationInput) => {
       void queryClient.invalidateQueries({ queryKey: saleQueryKeys.detail(tenantId.value, saleId) })
+      // T11 verify finding 1: store credit was spent; the customer's balance and movements changed.
+      if (usesStoreCredit(input.payload.payments) || typeof data.storeCreditAppliedCents === 'number') {
+        refreshStoreCreditReadings(queryClient, tenantId.value, options.customerId?.(), data.storeCreditBalanceCents)
+      }
       void queryClient.invalidateQueries({ queryKey: saleQueryKeys.confirmed(tenantId.value) })
       // ODD branch-sales-summary A4: a registered debt payment changes the
       // branch totals for every date range. Tenant-scoped prefix only.

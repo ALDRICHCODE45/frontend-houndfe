@@ -131,7 +131,7 @@ describe('CustomersView — delete a customer with store credit (T4)', () => {
     expect(toast.add).toHaveBeenCalledTimes(1)
     const notice = toast.add.mock.calls[0]![0]
     expect(notice.description).toBe(
-      'Este cliente tiene $125.00 de saldo a favor. Pásalo a transferencia o ajústalo a $0 antes de eliminarlo.',
+      'El cliente tiene saldo a favor de $125.00; no se puede eliminar. Archívalo o deja su saldo en cero.',
     )
     expect(notice.color).toBe('warning')
     expect(notice.title).not.toBe('Error al eliminar cliente')
