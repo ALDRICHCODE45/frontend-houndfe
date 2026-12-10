@@ -40,6 +40,11 @@ export interface OrderRowBlock {
 export interface OrderActorRef {
   id: string
   name: string
+  /**
+   * Doc 74 §7: «Saldo a favor». «Diferencias (T4)» 8 lists it on GET /sales/:id, not on GET /sales
+   * rows, so today a row does not carry it (absent = 0); read when present.
+   */
+  storeCreditBalanceCents?: number
 }
 
 /** One GET /sales row as the «Pedidos» list reads it. */

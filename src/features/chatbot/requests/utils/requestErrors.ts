@@ -218,6 +218,9 @@ const CODE_COPY: Record<string, string> = {
   REFUND_DEDUCTION_REASON_REQUIRED: 'Escribe el motivo de cada deducción que cambiaste o agregaste.',
   DEDUCTIONS_EXCEED_GROSS: 'Las deducciones no pueden pasar de lo pagado.',
   REFUND_DEDUCTION_INVALID: DEDUCTION_INVALID_MESSAGE,
+  // Doc 74 §11 + «Diferencias (T4)» 7: approving with destination STORE_CREDIT. Nothing was written.
+  STORE_CREDIT_CUSTOMER_REQUIRED: 'La venta ya no tiene cliente: no se puede abonar a saldo a favor. No se aprobó nada.',
+  CONCURRENT_UPDATE_CONFLICT: 'El cliente de la venta cambió en ese momento. No se aprobó nada: vuelve a intentarlo.',
 }
 
 /** `422 DEDUCTIONS_EXCEED_GROSS` with the gross the backend sent. */

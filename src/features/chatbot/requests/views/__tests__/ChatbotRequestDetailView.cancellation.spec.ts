@@ -341,3 +341,30 @@ describe('CANCELLATION detail — actions', () => {
     expect(panel(wrapper).find('[data-testid="action-RESOLVE"]').attributes('disabled')).toBeUndefined()
   })
 })
+
+// T11 gap 1 (doc 74 «Diferencias (T4)» 6–7): an approved STORE_CREDIT request was credited at once.
+describe('CANCELLATION detail — approved to store credit (T4)', () => {
+  const approved = (destination: Record<string, unknown> | null) =>
+    makeCancellationDetail(
+      {
+        refundPreview: { grossCents: 89800, expectedDeductions: [], expectedNetCents: 89800, destination } as CancellationDecision['refundPreview'],
+        resolution: { action: 'APPROVE_CANCELLATION', resolvedBy: { id: 'u-2', displayName: 'Ana' }, resolvedAt: '2026-12-11T18:00:00.000Z' } as CancellationDecision['resolution'],
+      },
+      { status: 'RESOLVED', displayStatus: 'RESOLVED', allowedActions: [] },
+    )
+
+  it('shows the resolved destination as «Saldo a favor», credited when approving', async () => {
+    const wrapper = await mountView(approved({ type: 'STORE_CREDIT' }))
+    expect(wrapper.get('[data-testid="cancellation-destination"]').text()).toBe('Saldo a favor')
+    expect(wrapper.get('[data-testid="cancellation-resolution-destination"]').text()).toBe(
+      'Saldo a favor · se abonó al aprobar',
+    )
+  })
+
+  it('a bank-transfer approval shows no credited line', async () => {
+    const wrapper = await mountView(
+      approved({ type: 'BANK_TRANSFER', holderName: 'Juan Pérez López', bankName: 'BBVA MEXICO', clabeLast4: '7891' }),
+    )
+    expect(wrapper.find('[data-testid="cancellation-resolution-destination"]').exists()).toBe(false)
+  })
+})

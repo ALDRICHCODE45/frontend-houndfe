@@ -48,6 +48,7 @@ import {
   type ResolveDraft,
 } from '../utils/command-forms'
 import {
+  approvedStoreCreditText,
   buildCancellationBody,
   cancellationClosedNotice,
   cancellationDecisionOf,
@@ -194,9 +195,11 @@ async function execute(
   action: ChatbotRequestAction,
   send: () => Promise<RequestCommandOutcome>,
   toastContext: (response: ChatbotRequestCommandResponse) => CommandToastContext,
+  /** A success line that replaces the generic one (an approval credited to store credit). */
+  successTitle: string | null = null,
 ): Promise<void> {
   lastAction.value = action
-  lastRun = () => execute(action, send, toastContext)
+  lastRun = () => execute(action, send, toastContext, successTitle)
   const outcome = await send()
   if (outcome.status === 'ignored') return
   if (outcome.status === 'done') {
@@ -207,6 +210,11 @@ async function execute(
     const closed = isCancellation.value && action === 'RESOLVE' ? cancellationClosedNotice(outcome.response) : null
     if (closed) {
       toast.add({ title: closed, color: 'neutral' })
+      closeSheet()
+      return
+    }
+    if (successTitle) {
+      toast.add({ title: successTitle, color: 'success' })
       closeSheet()
       return
     }
@@ -302,7 +310,14 @@ function onResolveCancellation(draft: CancellationDraft): void {
   const body = buildCancellationBody(draft, props.detail.version, { canEditDeductions: canEditDeductions.value })
   if (!body) return
   cancellationOption.value = draft.option
-  void execute('RESOLVE', () => command.resolve(id.value, body), () => ({ folio: folio.value }))
+  // Doc 74 «Diferencias (T4)» 6–7: a STORE_CREDIT approval is credited at once; say how much and to whom.
+  const credited = approvedStoreCreditText(
+    cancellation.value,
+    draft,
+    { canEditDeductions: canEditDeductions.value },
+    props.detail.customer?.displayName ?? null,
+  )
+  void execute('RESOLVE', () => command.resolve(id.value, body), () => ({ folio: folio.value }), credited)
 }
 
 function onMerge(targetId: string): void {

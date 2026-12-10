@@ -29,6 +29,7 @@ import {
   type DeductionKind,
   type DeductionsEditResult,
 } from '@/core/shared/refunds/deductions'
+import { storeCreditCreditedText } from '@/core/shared/payments/storeCredit'
 import type { FieldErrors } from './command-forms'
 import type { ChatbotRequestError } from './requestErrors'
 
@@ -272,6 +273,38 @@ export function buildCancellationBody(
 }
 
 // ─── Resolve answers ──────────────────────────────────────────────────────────
+
+/** The net of the preview: L2 `expectedNetCents`, else pre-L2 `netCents`, else gross − expected. */
+export function expectedNetOf(decision: CancellationDecision | null): number {
+  const preview = decision?.refundPreview
+  if (validCents(preview?.expectedNetCents)) return preview!.expectedNetCents!
+  if (validCents(preview?.netCents)) return preview!.netCents!
+  const deducted = expectedDeductionsOf(decision).reduce((sum, item) => sum + item.amountCents, 0)
+  return Math.max(0, refundGrossOf(decision) - deducted)
+}
+
+/**
+ * Doc 74 «Diferencias (T4)» 6–7: approving a CANCELLATION whose destination is STORE_CREDIT credits the
+ * approved net at once (the refund is SETTLED). The success line «Se abonaron $X al saldo a favor de
+ * <cliente>», X = the edited net when the deductions were changed (and may be), else the expected one.
+ * `null` for a rejection, another destination or a $0.00 net.
+ */
+export function approvedStoreCreditText(
+  decision: CancellationDecision | null,
+  draft: CancellationDraft,
+  context: CancellationContext,
+  customerName: string | null | undefined,
+): string | null {
+  if (draft.option !== 'APPROVE' || decision?.refundPreview?.destination?.type !== 'STORE_CREDIT') return null
+  const edited = context.canEditDeductions && draft.deductions?.changed ? draft.deductions : null
+  const net = edited ? edited.netCents : expectedNetOf(decision)
+  return net > 0 ? storeCreditCreditedText(net, customerName) : null
+}
+
+/** Resolved detail: the approval sent the money to store credit at once. */
+export function creditedOnApproval(decision: CancellationDecision | null): boolean {
+  return cancellationResolutionOf(decision)?.approved === true && decision?.refundPreview?.destination?.type === 'STORE_CREDIT'
+}
 
 export const SALE_ALREADY_CANCELED_NOTICE = 'La venta ya se canceló por otro lado; la solicitud se cerró.'
 const REQUEST_CLOSED_NOTICE = 'La solicitud ya se cerró; no se aplicó tu decisión.'

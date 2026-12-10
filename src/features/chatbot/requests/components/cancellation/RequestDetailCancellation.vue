@@ -16,6 +16,7 @@ import {
   cancelBlockedText,
   cancellationReasonLabel,
   cancellationResolutionOf,
+  creditedOnApproval,
   expectedDeductionsOf,
   refundDestinationLabel,
   refundGrossOf,
@@ -42,6 +43,8 @@ const expected = computed(() => expectedDeductionsOf(props.decision))
 const destination = computed(() => refundDestinationLabel(props.decision.refundPreview?.destination))
 const blocked = computed(() => props.open && props.decision.cancellable === false)
 const resolution = computed(() => (props.open ? null : cancellationResolutionOf(props.decision)))
+// Doc 74 «Diferencias (T4)» 6–7: an approval to store credit was credited (and settled) at once.
+const credited = computed(() => !props.open && creditedOnApproval(props.decision))
 </script>
 
 <template>
@@ -79,6 +82,10 @@ const resolution = computed(() => (props.open ? null : cancellationResolutionOf(
         <template v-if="resolution.note">
           <dt>{{ resolution.approved ? 'Nota interna' : 'Motivo interno' }}</dt>
           <dd data-testid="cancellation-resolution-note">{{ resolution.note }}</dd>
+        </template>
+        <template v-if="credited">
+          <dt>Destino</dt>
+          <dd data-testid="cancellation-resolution-destination">Saldo a favor · se abonó al aprobar</dd>
         </template>
         <template v-if="resolution.customerReason">
           <dt>Mensaje al cliente</dt>
