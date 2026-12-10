@@ -17,6 +17,7 @@ import { POS_SIDEBAR_EXPANDED_STORAGE_KEY } from '../usePosSidebarRail'
  * sidebar preference untouched.
  */
 
+vi.mock('@/features/auth/composables/usePermissionsFreshness', () => ({ usePermissionsFreshness: vi.fn() }))
 vi.mock('@/app/composables/useSidebar', async () => {
   const { ref } = await vi.importActual<typeof import('vue')>('vue')
   return {
