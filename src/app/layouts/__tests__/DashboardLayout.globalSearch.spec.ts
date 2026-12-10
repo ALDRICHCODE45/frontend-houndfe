@@ -21,6 +21,7 @@ const searchSources = vi.hoisted(() => ({
   remote: { available: true, searchRemote: vi.fn(async () => ({ groups: [], exact: null })) },
   recents: { list: vi.fn(async () => []), add: vi.fn(async () => {}), clear: vi.fn(async () => {}) },
 }))
+vi.mock('@/features/auth/composables/usePermissionsFreshness', () => ({ usePermissionsFreshness: vi.fn() }))
 vi.mock('@/features/global-search/remote/httpRemoteSource', () => ({
   createHttpSearchSources: () => searchSources,
 }))

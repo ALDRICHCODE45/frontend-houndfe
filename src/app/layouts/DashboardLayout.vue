@@ -12,6 +12,7 @@ import { defineShortcuts } from '@nuxt/ui/runtime/composables/defineShortcuts.js
 import { CHATBOT_REQUESTS_PATH, PENDING_REFUNDS_PATH, ZONE_VALIDATIONS_PATH } from '@/app/navigation/navigation.registry'
 import { usePendingCancellationsCount } from '@/features/chatbot/requests/composables/usePendingCancellationsCount'
 import { usePendingRefundsCount } from '@/features/POS/refunds/composables/usePendingRefundsCount'
+import { usePermissionsFreshness } from '@/features/auth/composables/usePermissionsFreshness'
 import { BACKORDERS_PATH, useReservedBackordersCount } from '@/features/POS/backorders'
 import { usePendingZoneValidationsCount } from '@/features/shipping/delivery-zones/composables/usePendingZoneValidationsCount'
 import NotificationsHost from '@/features/notifications/components/NotificationsHost.vue'
@@ -78,6 +79,9 @@ const workspaceBodyClass = computed(() =>
     ? 'overflow-x-hidden hf-shell-workspace hf-shell-workspace--flush'
     : 'overflow-x-hidden hf-shell-workspace',
 )
+
+// A permission granted or revoked by an administrator reaches this open session on its own.
+usePermissionsFreshness()
 
 // Pending refunds count on its nav entry; no request without SaleRefund read.
 const { count: pendingRefundsCount } = usePendingRefundsCount()

@@ -10,6 +10,7 @@ import { mountWithUApp } from '@/test/mountWithUApp'
 import DashboardLayout from '../DashboardLayout.vue'
 import { useSidebar } from '@/app/composables/useSidebar'
 import { useDashboard } from '@/app/composables/useDashboard'
+import { usePermissionsFreshness } from '@/features/auth/composables/usePermissionsFreshness'
 
 /**
  * Unified shell — DashboardLayout contract (odd/tasks/unified-shell-v0.md).
@@ -36,6 +37,7 @@ import { useDashboard } from '@/app/composables/useDashboard'
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 
+vi.mock('@/features/auth/composables/usePermissionsFreshness', () => ({ usePermissionsFreshness: vi.fn() }))
 vi.mock('@/app/composables/useSidebar', async () => {
   const { ref } = await vi.importActual<typeof import('vue')>('vue')
 
@@ -301,6 +303,14 @@ describe('DashboardLayout — unified shell hooks and scoped palette (S1–S3)',
     // `hf-ui` override across routed pages.
     expect(sfc).toMatch(/<UDashboardGroup[\s\S]*?class="[^"]*hf-shell/)
     expect(sfc).not.toMatch(/hf-ui/)
+  })
+})
+
+describe('DashboardLayout — permissions stay fresh', () => {
+  it('keeps the session permissions fresh while the shell is mounted', () => {
+    vi.mocked(usePermissionsFreshness).mockClear()
+    mountLayout()
+    expect(usePermissionsFreshness).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -13,6 +13,7 @@ import DashboardLayout from '../DashboardLayout.vue'
  * only for an authenticated user with a tenant.
  */
 
+vi.mock('@/features/auth/composables/usePermissionsFreshness', () => ({ usePermissionsFreshness: vi.fn() }))
 vi.mock('@/app/composables/useSidebar', () => ({
   useSidebar: () => ({
     tenants: ref([]),
