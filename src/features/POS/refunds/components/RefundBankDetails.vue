@@ -84,6 +84,7 @@ async function copy() {
       variant="outline"
       size="sm"
       icon="i-lucide-eye"
+      class="refund-detail__inline-action"
       data-testid="reveal-clabe"
       :loading="isRevealing"
       @click="emit('reveal')"

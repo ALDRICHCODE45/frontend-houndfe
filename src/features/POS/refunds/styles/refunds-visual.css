@@ -403,13 +403,36 @@
 }
 
 /* ── Handoff 74: list destination, detail panel, deductions, confirmation ── */
+/* Live check T3 #1: the masked number on one line, «bank · holder» under it, wrapping instead of
+ * being cut (design/system.md «Labels wrap, never ellipsis»); the full label is the cell's title. */
 .hf-ui .refund-destination-cell {
-  display: block;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
   font-size: 0.875rem;
+  line-height: 1.25;
+}
+
+.hf-ui .refund-destination-cell__number {
+  white-space: nowrap;
+}
+
+.hf-ui .refund-destination-cell__owner {
+  color: var(--hf-muted);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+/* The folio never shrinks into an ellipsis; its badge moves under it when the column is narrow. */
+.hf-ui .refund-folio {
+  flex: none;
+  white-space: nowrap;
+}
+
+.hf-ui .refund-primary-line--wrap {
+  flex-wrap: wrap;
+  row-gap: 0.25rem;
 }
 
 .hf-ui .refund-detail__amounts {
@@ -441,8 +464,11 @@
   justify-content: flex-end;
 }
 
+/* «Ver CLABE» and «Cambiar destino» (live check T3 #3): auto width at every size, never one stretched
+ * and one not; a 44px target. */
 .hf-ui .refund-detail__inline-action {
   justify-self: start;
+  min-height: 44px;
 }
 
 .hf-ui .refund-detail__destination {

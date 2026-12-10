@@ -37,6 +37,7 @@ import {
   canceledViaLabel,
   canRegisterSettlement,
   destinationLabel,
+  destinationLines,
   toSettleableRefund,
   type RefundView,
   type SettleableRefund,
@@ -150,14 +151,18 @@ const emptyState = computed(() =>
 const right = { th: 'text-right', td: 'text-right' }
 const centsSum = (value: (row: RefundView) => number) => ({ kind: 'sum', value, format: formatCentsMXN }) as const
 const columns: TableColumn<RefundView>[] = [
+  // Live check T3 #1: the folio, the channel badge and the destination are never cut at 1440. Each
+  // has a floor the table never shrinks it below (a user can still resize: then `title` keeps the text).
   {
     id: 'folio',
     header: 'Folio',
+    size: 208,
+    minSize: 176,
     meta: { total: { kind: 'count', label: (n) => `${n} ${n === 1 ? 'reembolso' : 'reembolsos'}` } },
   },
   { id: 'customer', header: 'Cliente', size: 176 },
-  { id: 'channel', header: 'Canal', size: 120 },
-  { id: 'destination', header: 'Destino', size: 240 },
+  { id: 'channel', header: 'Canal', size: 136, minSize: 128 },
+  { id: 'destination', header: 'Destino', size: 240, minSize: 200 },
   { id: 'netCents', header: 'Neto', size: 120, meta: { class: right, total: centsSum((row) => row.netCents) } },
   { id: 'settledCents', header: 'Pagado', size: 120, meta: { class: right, total: centsSum((row) => row.settledCents) } },
   {
@@ -337,26 +342,41 @@ const isPartial = (row: RefundView) => row.status === 'PARTIALLY_SETTLED'
             </template>
 
             <template #folio-cell="{ row }">
-              <span class="refund-primary-line">
-                <button type="button" class="hf-row-primary text-left" @click="openDetail(row.original)">
+              <span class="refund-primary-line refund-primary-line--wrap">
+                <button
+                  type="button"
+                  class="hf-row-primary refund-folio text-left"
+                  :title="row.original.folioLabel"
+                  data-testid="refund-folio"
+                  @click="openDetail(row.original)"
+                >
                   {{ row.original.folioLabel }}
                 </button>
-                <StatusBadge v-if="isPartial(row.original)" label="Parcial" tone="info" />
+                <StatusBadge v-if="isPartial(row.original)" label="Parcial" tone="info" wrap title="Parcial" />
               </span>
             </template>
 
             <template #customer-cell="{ row }">
-              <span class="hf-row-primary">{{ row.original.customerLabel }}</span>
+              <span class="hf-row-primary" :title="row.original.customerLabel" data-testid="refund-customer">{{ row.original.customerLabel }}</span>
               <span v-if="row.original.customer?.phone" class="hf-row-secondary">{{ row.original.customer.phone }}</span>
             </template>
 
             <template #channel-cell="{ row }">
-              <StatusBadge v-if="row.original.canceledVia === 'BOT'" label="WhatsApp" tone="neutral" aria-prefix="Canal:" />
+              <StatusBadge v-if="row.original.canceledVia === 'BOT'" label="WhatsApp" tone="neutral" aria-prefix="Canal:" wrap title="WhatsApp" />
               <span v-else class="hf-row-secondary">{{ canceledViaLabel(row.original.canceledVia) }}</span>
             </template>
 
             <template #destination-cell="{ row }">
-              <span class="refund-destination-cell">{{ destinationLabel(row.original.destination) }}</span>
+              <span
+                class="refund-destination-cell"
+                :title="destinationLabel(row.original.destination)"
+                data-testid="refund-destination"
+              >
+                <span class="refund-destination-cell__number">{{ destinationLines(row.original.destination).first }}</span>
+                <span v-if="destinationLines(row.original.destination).second" class="refund-destination-cell__owner">
+                  {{ destinationLines(row.original.destination).second }}
+                </span>
+              </span>
             </template>
 
             <template #netCents-cell="{ row }">

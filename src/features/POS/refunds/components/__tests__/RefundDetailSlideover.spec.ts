@@ -390,9 +390,21 @@ describe('RefundDetailSlideover', () => {
     expect(items[3]).toContain('Destino cambiado: •••• 7891 → •••• 1234')
     expect(items[3]).toContain('El cliente mandó otra cuenta')
     expect(items[4]).toContain('Deducciones cambiadas')
+    // Live check T3 #2: the per-item reason of each removed deduction (`after.removed[]`).
+    expect(byTestId(wrapper, 'refund-history').get('[data-testid="refund-history-removed"]').text()).toBe('Quitó Envío pagado: Cortesía de envío')
     expect(items[5]).toContain('Creado')
     expect(items.every((text) => /\d{1,2} dic/.test(text))).toBe(true)
     expect(wrapper.text()).not.toMatch(/\d{18}/)
+  })
+
+  // Live check T3 #3: at 390 «Ver CLABE» stretched full width while «Cambiar destino» did not. Both
+  // share one inline-action class (auto width, 44px target).
+  it('«Ver CLABE» and «Cambiar destino» use the same inline action layout', async () => {
+    auth.grants = new Set(['read:SaleRefund', 'update:SaleRefund', 'read:RefundBankDetails'])
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(byTestId(wrapper, 'reveal-clabe').classes()).toContain('refund-detail__inline-action')
+    expect(byTestId(wrapper, 'change-destination').classes()).toContain('refund-detail__inline-action')
   })
 
   it('a missing refund says so', async () => {

@@ -33,17 +33,35 @@ describe('refunds presentation', () => {
 
   // Handoff 74 §5.7: the masked destination («•••• 7891 · banco · titular») has a 15rem default
   // column (resizable) and stays on one line with an ellipsis; the column order is the contract's.
-  it('keeps the masked destination on one line in a 15rem column', () => {
+  // Live check T3 #1 replaced the one-line ellipsis («•••• 6788 · BANA…»): two lines in a 15rem column.
+  it('puts the masked destination in a 15rem column (12.5rem floor), on two lines', () => {
     const view = readFileSync('src/features/POS/refunds/views/PendingRefundsView.vue', 'utf8')
-    expect(view).toMatch(/id: 'destination',[^}]*size: 240/)
+    expect(view).toMatch(/id: 'destination',[^}]*size: 240, minSize: 200/)
     const cell = rule('.hf-ui .refund-destination-cell')
-    expect(cell).toContain('white-space: nowrap')
-    expect(cell).toContain('text-overflow: ellipsis')
+    expect(cell).toContain('flex-direction: column')
     expect(cell).toContain('min-width: 0')
   })
 
   it('declares no palette of its own', () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i)
     expect(css).not.toContain('!important')
+  })
+
+  // Live check T3 #1: folio whole; badges move under it instead of being cut; the destination wraps.
+  it('keeps the folio whole and lets the badges and the destination wrap', () => {
+    expect(rule('.hf-ui .refund-folio')).toContain('white-space: nowrap')
+    expect(rule('.hf-ui .refund-primary-line--wrap')).toContain('flex-wrap: wrap')
+    const cell = rule('.hf-ui .refund-destination-cell')
+    expect(cell).toContain('white-space: normal')
+    expect(cell).not.toContain('text-overflow: ellipsis')
+    expect(rule('.hf-ui .refund-destination-cell__number')).toContain('white-space: nowrap')
+    expect(rule('.hf-ui .refund-destination-cell__owner')).toContain('overflow-wrap: anywhere')
+  })
+
+  // Live check T3 #3: the detail's inline actions keep their own width and a 44px target at 390.
+  it('sizes the detail inline actions alike: auto width, 44px', () => {
+    const action = rule('.hf-ui .refund-detail__inline-action')
+    expect(action).toContain('justify-self: start')
+    expect(action).toContain('min-height: 44px')
   })
 })

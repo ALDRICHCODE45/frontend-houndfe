@@ -6,6 +6,7 @@ import {
   destinationLabel,
   historyActionLabel,
   historyEntryText,
+  historyRemovedLines,
   toRefundView,
 } from '../refundView'
 import type { RefundHistoryEntry } from '@/features/POS/sales/interfaces/pending-refund.types'
@@ -105,6 +106,31 @@ describe('historyEntryText (T3)', () => {
       ({ ...destination!, before: { destination: before }, after: { destination: after } }) as RefundHistoryEntry
     expect(historyEntryText(entry(null, { type: 'BANK_TRANSFER', clabeLast4: '1234' }))).toBe('Destino cambiado: Sin destino → •••• 1234')
     expect(historyEntryText(entry({ type: 'BANK_TRANSFER', clabeLast4: '7891' }, { type: 'STORE_CREDIT' }))).toBe('Destino cambiado: •••• 7891 → Saldo a favor')
+  })
+})
+
+// Live check T3 #2: DEDUCTIONS_CHANGED `after.removed[]` {kind, amountCents, percent, reason} (doc 74
+// §5.4, «Diferencias (T3)» #8) gives one line per removed item with its own reason.
+describe('historyRemovedLines', () => {
+  const changed = (removed: unknown): RefundHistoryEntry =>
+    ({ at: '2026-12-11T09:10:00.000Z', byUser: { id: 'u1', name: 'Laura' }, action: 'DEDUCTIONS_CHANGED', reason: 'Acuerdo con el cliente',
+      before: { deductions: [], netCents: 0 }, after: { deductions: [], netCents: 89800, removed } }) as RefundHistoryEntry
+
+  it('names each removed deduction with its reason', () => {
+    expect(
+      historyRemovedLines(
+        changed([
+          { kind: 'PERCENT', amountCents: 8980, percent: 10, reason: 'Cortesía por la demora' },
+          { kind: 'SHIPPING', amountCents: 9900, percent: null, reason: 'Cortesía de envío' },
+        ]),
+      ),
+    ).toEqual(['Quitó Cargo por cancelación (10 %): Cortesía por la demora', 'Quitó Envío pagado: Cortesía de envío'])
+  })
+
+  it('is empty without removed items, on other entries, and skips malformed ones', () => {
+    expect(historyRemovedLines(changed(undefined))).toEqual([])
+    expect(historyRemovedLines(changed([{ kind: 'NOPE', reason: 'x' }, { kind: 'MANUAL', amountCents: 100, percent: null, reason: '' }]))).toEqual(['Quitó Ajuste manual'])
+    expect(historyRemovedLines({ ...changed([{ kind: 'SHIPPING', reason: 'x' }]), action: 'SETTLEMENT' })).toEqual([])
   })
 })
 

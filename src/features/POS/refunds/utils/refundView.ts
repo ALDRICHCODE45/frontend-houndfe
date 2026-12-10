@@ -1,6 +1,7 @@
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { PENDING_REFUND_METHODS } from '@/features/POS/sales/interfaces/pending-refund.types'
 import { refundMethodLabel } from './refundLabels'
+import { deductionLabel } from '@/core/shared/refunds/deductions'
 import type {
   PendingRefundMethod,
   PendingRefundReason,
@@ -182,6 +183,16 @@ export function destinationLabel(destination: RefundDestination | null): string 
     .join(' · ')
 }
 
+/**
+ * The masked destination on two lines for a narrow table cell (live check T3 #1): the masked number
+ * («•••• 7891»), then «bank · holder». Without a bank account, one line («Saldo a favor», «Sin destino»).
+ */
+export function destinationLines(destination: RefundDestination | null): { first: string; second: string | null } {
+  if (!destination || destination.type === 'STORE_CREDIT') return { first: destinationLabel(destination), second: null }
+  const owner = [destination.bankName, destination.holderName].filter((part): part is string => Boolean(part && part.trim()))
+  return { first: `•••• ${destination.clabeLast4}`, second: owner.length ? owner.join(' · ') : null }
+}
+
 const CANCELED_VIA_LABELS: Record<RefundCanceledVia, string> = {
   BOT: 'WhatsApp',
   POS: 'POS',
@@ -239,6 +250,24 @@ function snapshotDestination(snapshot: Record<string, unknown> | null): string {
   if (!destination) return 'Sin destino'
   if (destination.type === 'STORE_CREDIT') return 'Saldo a favor'
   return typeof destination.clabeLast4 === 'string' ? `•••• ${destination.clabeLast4}` : 'Transferencia'
+}
+
+/**
+ * DEDUCTIONS_CHANGED `after.removed[]` `{kind, amountCents, percent, reason}` (doc 74 §5.4,
+ * «Diferencias (T3)» #8): one line per removed item with its own reason, «Quitó Envío pagado:
+ * Cortesía de envío». Empty for any other entry or without removed items; unknown kinds are skipped.
+ */
+export function historyRemovedLines(entry: RefundHistoryEntry): string[] {
+  if (entry.action !== 'DEDUCTIONS_CHANGED') return []
+  const removed = entry.after?.removed
+  if (!Array.isArray(removed)) return []
+  return removed.flatMap((raw) => {
+    const item = asRecord(raw)
+    if (!item || (item.kind !== 'SHIPPING' && item.kind !== 'PERCENT' && item.kind !== 'MANUAL')) return []
+    const label = deductionLabel({ kind: item.kind, percent: typeof item.percent === 'number' ? item.percent : null })
+    const reason = typeof item.reason === 'string' ? item.reason.trim() : ''
+    return [reason ? `Quitó ${label}: ${reason}` : `Quitó ${label}`]
+  })
 }
 
 /**

@@ -11,7 +11,7 @@ import type {
   RefundSettlementEntry,
 } from '@/features/POS/sales/interfaces/pending-refund.types'
 import { refundMethodLabel } from '../utils/refundLabels'
-import { historyEntryText } from '../utils/refundView'
+import { historyEntryText, historyRemovedLines } from '../utils/refundView'
 
 const props = defineProps<{
   settlements: readonly RefundSettlementEntry[]
@@ -58,6 +58,7 @@ const entries = computed(() =>
   props.history.map((entry, index) => ({
     key: `${entry.at}-${index}`,
     title: historyEntryText(entry),
+    removed: historyRemovedLines(entry),
     who: entry.byUser?.name ?? 'Sistema',
     when: formatShortDateTime(entry.at),
     reason: entry.reason,
@@ -94,6 +95,7 @@ const entries = computed(() =>
           <span v-if="entry.summary" class="hf-figure">{{ entry.summary }}</span>
         </span>
         <span v-if="entry.reason">{{ entry.reason }}</span>
+        <span v-for="line in entry.removed" :key="line" data-testid="refund-history-removed">{{ line }}</span>
         <span class="refund-detail__muted">{{ entry.who }} · {{ entry.when }}</span>
       </li>
     </ol>

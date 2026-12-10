@@ -100,6 +100,7 @@ vi.mock('@/core/shared/components/DataTable/AppDataTable.vue', () => ({
         <div v-else-if="data.length === 0" data-testid="table-empty">{{ emptyState && emptyState.title }}</div>
         <div v-for="row in data" v-else :key="row.id" data-testid="row">
           <slot name="folio-cell" :row="{ original: row }" />
+          <slot name="customer-cell" :row="{ original: row }" />
           <slot name="channel-cell" :row="{ original: row }" />
           <slot name="destination-cell" :row="{ original: row }" />
           <slot name="remainingCents-cell" :row="{ original: row }" />
@@ -208,10 +209,62 @@ describe('PendingRefundsView', () => {
     const rows = mountView().findAll('[data-testid="row"]')
     expect(rows[0]!.text()).toContain('Parcial')
     expect(rows[0]!.text()).toContain('WhatsApp')
-    expect(rows[0]!.text()).toContain('•••• 7891 · BBVA MEXICO · Juan Pérez López')
+    expect(rows[0]!.get('[data-testid="refund-destination"]').attributes('title')).toBe('•••• 7891 · BBVA MEXICO · Juan Pérez López')
+    expect(rows[0]!.text()).toContain('•••• 7891')
+    expect(rows[0]!.text()).toContain('BBVA MEXICO · Juan Pérez López')
     expect(rows[1]!.text()).not.toContain('Parcial')
     expect(rows[1]!.text()).not.toContain('WhatsApp')
     expect(rows[1]!.text()).toContain('Sin destino')
+  })
+
+  // Live check T3 #1: at 1440 the folio, the «Parcial» / «WhatsApp» badges and the destination
+  // were cut with no tooltip (design/system.md «Status badge in a narrow column», «Labels wrap»).
+  describe('cells are never cut (live check T3 #1)', () => {
+    type Col = { id: string; size?: number; minSize?: number }
+    const columnsOf = () => mountView().getComponent({ name: 'AppDataTable' }).props('columns') as Col[]
+    const col = (id: string) => columnsOf().find((column) => column.id === id)!
+
+    it('gives the folio, the channel and the destination floors they never shrink below', () => {
+      expect(col('folio')).toMatchObject({ size: 208, minSize: 176 })
+      expect(col('channel')).toMatchObject({ size: 136, minSize: 128 })
+      expect(col('destination')).toMatchObject({ size: 240, minSize: 200 })
+    })
+
+    it('the folio stays whole with its title; «Parcial» and «WhatsApp» wrap, each with its title', () => {
+      list.rows = ref([view({ sale: { id: 'sale-1', folio: 'A-202612-000031', deliveryMethod: 'OWN_ROUTE' } })])
+      const row = mountView().get('[data-testid="row"]')
+      const folio = row.get('[data-testid="refund-folio"]')
+      expect(folio.text()).toBe('A-202612-000031')
+      expect(folio.attributes('title')).toBe('A-202612-000031')
+      expect(folio.classes()).toContain('refund-folio')
+      const badges = row.findAll('.hf-status-badge')
+      expect(badges.map((badge) => [badge.text(), badge.attributes('data-wrap'), badge.attributes('title')])).toEqual([
+        ['Parcial', 'true', 'Parcial'],
+        ['WhatsApp', 'true', 'WhatsApp'],
+      ])
+      expect(row.get('.refund-primary-line').classes()).toContain('refund-primary-line--wrap')
+    })
+
+    it('shows the destination on two lines (masked number, then bank · holder) with the full label as title', () => {
+      list.rows = ref([view({ destination: { type: 'BANK_TRANSFER', holderName: 'Juan Pérez López', bankName: 'BANAMEX', clabeLast4: '6788' } })])
+      const cell = mountView().get('[data-testid="refund-destination"]')
+      expect(cell.attributes('title')).toBe('•••• 6788 · BANAMEX · Juan Pérez López')
+      expect(cell.get('.refund-destination-cell__number').text()).toBe('•••• 6788')
+      expect(cell.get('.refund-destination-cell__owner').text()).toBe('BANAMEX · Juan Pérez López')
+    })
+
+    it('a destination without a bank account is one line with its title', () => {
+      list.rows = ref([view({ destination: null })])
+      const cell = mountView().get('[data-testid="refund-destination"]')
+      expect(cell.text()).toBe('Sin destino')
+      expect(cell.attributes('title')).toBe('Sin destino')
+      expect(cell.find('.refund-destination-cell__owner').exists()).toBe(false)
+    })
+
+    it('the customer name keeps its full text as title (a resized column can still cut it)', () => {
+      const row = mountView().get('[data-testid="row"]')
+      expect(row.get('[data-testid="refund-customer"]').attributes('title')).toBe('Juan Pérez')
+    })
   })
 
   it('opens the detail from ?reembolso=<id> and clears it on close', async () => {
