@@ -560,6 +560,12 @@ export interface RefundDeductionInput {
   reason?: string
 }
 
+/** L3: an expected deduction removed on approval, with its reason (`removedDeductions[]`). */
+export interface RemovedRefundDeductionInput {
+  kind: RefundDeductionKind
+  reason: string
+}
+
 /** The refund destination the customer chose. The full CLABE never comes here (§5.1). */
 export type RefundDestinationSummary =
   | { type: 'BANK_TRANSFER'; holderName: string | null; bankName: string | null; clabeLast4: string | null }
@@ -848,6 +854,8 @@ export type ResolveRequestBody =
       action: 'APPROVE_CANCELLATION'
       reason?: string
       deductions?: RefundDeductionInput[]
+      /** L3: only when an expected deduction was removed. */
+      removedDeductions?: RemovedRefundDeductionInput[]
     })
   | (ChatbotRequestVersionedBody & {
       action: 'REJECT_CANCELLATION'

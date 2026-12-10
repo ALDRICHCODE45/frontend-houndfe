@@ -154,18 +154,22 @@ describe('RefundDetailSlideover', () => {
       await flushPromises()
       await byTestId(wrapper, 'edit-deductions').trigger('click')
 
-      await byTestId(wrapper, 'deduction-remove').trigger('click')
+      await byTestId(wrapper, 'deduction-remove-0').trigger('click')
       await byTestId(wrapper, 'save-deductions').trigger('click')
       expect(patchDeductions).not.toHaveBeenCalled()
       expect(wrapper.text()).toContain('Escribe el motivo del cambio.')
+      // L3: a removed applied deduction asks its own reason (`removedDeductions[]`).
+      expect(wrapper.text()).toContain('Escribe por qué la quitas.')
 
       await byTestId(wrapper, 'deductions-reason').setValue('Se acordó no cobrar el envío')
+      await byTestId(wrapper, 'deduction-removed-reason-0').setValue('El cliente recogió en tienda')
       await byTestId(wrapper, 'save-deductions').trigger('click')
       await flushPromises()
       expect(patchDeductions).toHaveBeenCalledWith(REFUND_ID, {
         expectedVersion: 3,
         reason: 'Se acordó no cobrar el envío',
         deductions: [],
+        removedDeductions: [{ kind: 'SHIPPING', reason: 'El cliente recogió en tienda' }],
       })
       expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Deducciones actualizadas.' }))
     })
@@ -176,7 +180,8 @@ describe('RefundDetailSlideover', () => {
       const wrapper = mountPanel()
       await flushPromises()
       await byTestId(wrapper, 'edit-deductions').trigger('click')
-      await byTestId(wrapper, 'deduction-remove').trigger('click')
+      await byTestId(wrapper, 'deduction-remove-0').trigger('click')
+      await byTestId(wrapper, 'deduction-removed-reason-0').setValue('Sin envío')
       await byTestId(wrapper, 'deductions-reason').setValue('Sin envío')
       getRefund.mockResolvedValue(refundDetail({ version: 4 }) as never)
       await byTestId(wrapper, 'save-deductions').trigger('click')

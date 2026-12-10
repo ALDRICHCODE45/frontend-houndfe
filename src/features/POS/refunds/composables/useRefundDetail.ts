@@ -5,6 +5,7 @@ import { saleApi } from '@/features/POS/sales/api/sale.api'
 import type {
   RefundBankDetails,
   RefundDeductionInput,
+  RefundRemovedDeductionInput,
   RefundDestinationInput,
   RefundHistoryEntry,
 } from '@/features/POS/sales/interfaces/pending-refund.types'
@@ -96,9 +97,19 @@ export function useRefundDetail(options: UseRefundDetailOptions) {
     }
   }
 
-  function saveDeductions(input: { reason: string; deductions: RefundDeductionInput[] }) {
+  /** §5.4 + L3: `removedDeductions` only when an applied deduction was removed. */
+  function saveDeductions(input: {
+    reason: string
+    deductions: RefundDeductionInput[]
+    removedDeductions?: RefundRemovedDeductionInput[]
+  }) {
     return save((id, expectedVersion) =>
-      saleApi.updateRefundDeductions(id, { expectedVersion, reason: input.reason, deductions: input.deductions }),
+      saleApi.updateRefundDeductions(id, {
+        expectedVersion,
+        reason: input.reason,
+        deductions: input.deductions,
+        ...(input.removedDeductions?.length ? { removedDeductions: input.removedDeductions } : {}),
+      }),
     )
   }
 

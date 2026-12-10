@@ -4,12 +4,33 @@
  * system-only HOLD_EXPIRED is never offered) and says that the paid money becomes a pending
  * refund, settled later in «Reembolsos». No reason is preselected: the cashier must choose one.
  * D8 (handoff 58): an optional free-text note for every reason (≤ 500, trimmed; blank = no note).
+ *
+ * Handoff 74 §3, §3.2 (S4, T5): a sale with payments previews the refund when the dialog opens
+ * (`GET /sales/:id/cancel-preview`): paid, expected deductions and net. With
+ * `update:RefundDeduction` the deductions can be edited (a reason per changed, added or removed
+ * item); a not-cancellable sale says why and cannot be confirmed; the cashier picks where the money
+ * goes (segmented: counter, transfer, store credit). `confirm` then carries a third argument with the
+ * refund choices (`{}` = expected deductions, paid at the counter). A sale without payments, or a
+ * preview that fails (an older backend answers 404), keeps the dialog of today and its 2-argument
+ * `confirm`. After success the parent passes `result` and the dialog shows the refund.
  */
 import { computed, ref, watch } from 'vue'
 import { SALE_CANCELLATION_REASON } from '../constants/sale.constants'
-import type { SaleCancellationReason } from '../interfaces/sale.types'
+import type { SaleCancellationReason, SaleCancellationResponse, SaleCancelRefundChoice } from '../interfaces/sale.types'
 import { saleCancelReasonLabel } from '../utils/saleCancellation.utils'
 import { formatCentsMXN } from '../utils/currency.utils'
+import { toCancellationDeductions, type DeductionsEditResult } from '@/core/shared/refunds/deductions'
+import { useSaleCancelPreview } from '../composables/useSaleCancelPreview'
+import {
+  emptyCancelDestination,
+  toRefundDestinationInput,
+  validateCancelDestination,
+  type CancelDestinationDraft,
+  type CancelRefundError,
+} from '../utils/saleCancelRefund.utils'
+import SaleCancelRefundSection from './SaleCancelRefundSection.vue'
+import SaleCancelDestinationField from './SaleCancelDestinationField.vue'
+import SaleCancelRefundSummary from './SaleCancelRefundSummary.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -18,13 +39,32 @@ const props = withDefaults(
     paidCents?: number
     loading?: boolean
     ui?: Record<string, unknown>
+    /** The sale to preview; without it (or without payments) there is no preview. */
+    saleId?: string
+    /** «Saldo a favor» needs a customer on the sale. */
+    hasCustomer?: boolean
+    /** `update:RefundDeduction`. */
+    canEditDeductions?: boolean
+    /** A refund error of the last attempt (§11), shown where it belongs. */
+    refundError?: CancelRefundError | null
+    /** The cancel response; with a `refund` the dialog shows it instead of the form. */
+    result?: SaleCancellationResponse | null
   }>(),
-  { paidCents: 0, loading: false, ui: undefined },
+  {
+    paidCents: 0,
+    loading: false,
+    ui: undefined,
+    saleId: undefined,
+    hasCustomer: false,
+    canEditDeductions: false,
+    refundError: null,
+    result: null,
+  },
 )
 
 const emit = defineEmits<{
   'update:open': [open: boolean]
-  confirm: [reason: SaleCancellationReason, cancelNote: string | null]
+  confirm: [reason: SaleCancellationReason, cancelNote: string | null, refund?: SaleCancelRefundChoice]
 }>()
 
 const CANCEL_NOTE_MAX = 500
@@ -32,45 +72,81 @@ const CANCEL_NOTE_MAX = 500
 const REASONS = Object.values(SALE_CANCELLATION_REASON) as SaleCancellationReason[]
 const reason = ref<SaleCancellationReason | null>(null)
 const note = ref('')
+const destination = ref<CancelDestinationDraft>(emptyCancelDestination())
+const deductions = ref<DeductionsEditResult | null>(null)
+const tried = ref(false)
+
+const previewState = useSaleCancelPreview()
+const previewStatus = previewState.status
+const preview = previewState.preview
 
 watch(
   () => props.open,
   (open) => {
-    if (open) {
-      reason.value = null
-      note.value = ''
-    }
+    if (!open) return
+    reason.value = null
+    note.value = ''
+    destination.value = emptyCancelDestination()
+    deductions.value = null
+    tried.value = false
+    if (props.paidCents > 0 && props.saleId) void previewState.load(props.saleId)
+    else previewState.reset()
   },
+  { immediate: true },
 )
 
+/** The preview answered: the refund block and the destination replace the note of today. */
+const refundMode = computed(() => previewStatus.value === 'ready' && preview.value !== null)
+const blocked = computed(() => refundMode.value && preview.value?.cancellable === false)
+const summaryRefund = computed(() => props.result?.refund ?? null)
+
 const refundNote = computed(() =>
-  props.paidCents > 0
+  props.paidCents > 0 && (previewStatus.value === 'idle' || previewStatus.value === 'unavailable')
     ? `Lo pagado (${formatCentsMXN(props.paidCents)}) queda como reembolso pendiente en «Reembolsos».`
     : null,
 )
 
+const confirmDisabled = computed(() => reason.value === null || previewStatus.value === 'loading' || blocked.value)
+const deductionsServerError = computed(() =>
+  props.refundError?.field === 'deductions' ? props.refundError.message : undefined,
+)
+
 function confirm() {
-  if (reason.value === null || props.loading) return
+  if (reason.value === null || props.loading || confirmDisabled.value) return
   const trimmed = note.value.trim().slice(0, CANCEL_NOTE_MAX)
-  emit('confirm', reason.value, trimmed.length > 0 ? trimmed : null)
+  const cancelNote = trimmed.length > 0 ? trimmed : null
+  if (!refundMode.value) {
+    emit('confirm', reason.value, cancelNote)
+    return
+  }
+  tried.value = true
+  const edited = props.canEditDeductions && deductions.value?.changed ? deductions.value : null
+  if (edited && !edited.valid) return
+  if (Object.keys(validateCancelDestination(destination.value, props.hasCustomer)).length > 0) return
+  const choice: SaleCancelRefundChoice = edited ? { ...toCancellationDeductions(edited) } : {}
+  const refundDestination = toRefundDestinationInput(destination.value)
+  if (refundDestination) choice.refundDestination = refundDestination
+  emit('confirm', reason.value, cancelNote, choice)
 }
 </script>
 
 <template>
   <UModal class="hf-dialog"
     :open="open"
-    title="Cancelar venta"
+    :title="summaryRefund ? 'Venta cancelada' : 'Cancelar venta'"
     :dismissible="!loading"
     :close="loading ? false : { class: 'size-11 justify-center' }"
     :ui="ui"
     @update:open="emit('update:open', $event)"
   >
     <template #description>
-      <span class="sr-only">Elige el motivo de la cancelación.</span>
+      <span class="sr-only">{{ summaryRefund ? 'El reembolso de la venta cancelada.' : 'Elige el motivo de la cancelación.' }}</span>
     </template>
 
     <template #body>
-      <div class="space-y-4" data-testid="sale-cancel-dialog">
+      <SaleCancelRefundSummary v-if="summaryRefund" :refund="summaryRefund" />
+
+      <div v-else class="space-y-4" data-testid="sale-cancel-dialog">
         <div class="space-y-1 text-sm text-muted">
           <p>
             Se cancela la venta completa: el stock de los productos y el cupo de las promociones se
@@ -79,7 +155,30 @@ function confirm() {
           <p v-if="refundNote" data-testid="sale-cancel-refund-note" class="font-medium text-highlighted">
             {{ refundNote }}
           </p>
+          <p v-if="previewStatus === 'unavailable'" class="text-xs" data-testid="sale-cancel-preview-unavailable">
+            No pudimos calcular las deducciones; el reembolso queda por lo pagado como siempre.
+          </p>
         </div>
+
+        <SaleCancelRefundSection
+          v-if="previewStatus === 'loading' || refundMode"
+          :status="previewStatus"
+          :preview="preview"
+          :can-edit-deductions="canEditDeductions"
+          :show-errors="tried"
+          :disabled="loading"
+          :server-error="deductionsServerError"
+          @change="deductions = $event"
+        />
+
+        <SaleCancelDestinationField
+          v-if="refundMode && !blocked"
+          v-model="destination"
+          :has-customer="hasCustomer"
+          :show-errors="tried"
+          :disabled="loading"
+          :server-error="refundError"
+        />
 
         <fieldset class="space-y-2">
           <legend class="mb-1 text-sm font-semibold text-highlighted">Motivo</legend>
@@ -119,7 +218,17 @@ function confirm() {
     </template>
 
     <template #footer>
-      <div class="flex w-full flex-col gap-2 sm:flex-row sm:justify-end sm:gap-3">
+      <div v-if="summaryRefund" class="flex w-full justify-end">
+        <UButton
+          data-testid="sale-cancel-summary-close"
+          label="Cerrar"
+          color="neutral"
+          variant="outline"
+          class="min-h-11 w-full justify-center sm:w-auto"
+          @click="emit('update:open', false)"
+        />
+      </div>
+      <div v-else class="flex w-full flex-col gap-2 sm:flex-row sm:justify-end sm:gap-3">
         <UButton
           label="Volver"
           color="neutral"
@@ -133,7 +242,7 @@ function confirm() {
           label="Cancelar venta"
           color="error"
           :loading="loading"
-          :disabled="reason === null"
+          :disabled="confirmDisabled"
           class="min-h-11 w-full justify-center sm:w-auto"
           @click="confirm"
         />

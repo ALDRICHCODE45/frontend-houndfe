@@ -16,7 +16,7 @@ import {
   refundDestinationLabel,
   refundGrossOf,
 } from '../../utils/cancellation'
-import DeductionsEditor from './DeductionsEditor.vue'
+import DeductionsEditor from '@/core/shared/components/refunds/DeductionsEditor.vue'
 
 const props = defineProps<{
   decision: CancellationDecision

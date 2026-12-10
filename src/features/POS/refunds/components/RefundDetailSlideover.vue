@@ -15,21 +15,15 @@
  * A save error shows in place; a VERSION_CONFLICT refetches the refund and keeps the form and its
  * edits open, so the next save goes with the new version.
  */
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import type { RefundDestinationInput } from '@/features/POS/sales/interfaces/pending-refund.types'
 import { useBankDetailsReveal, useRefundDetail } from '../composables/useRefundDetail'
-import {
-  buildDeductionsPatch,
-  hasDeductionErrors,
-  toEditableDeductions,
-  validateDeductions,
-  type DeductionErrors,
-  type EditableDeduction,
-} from '../utils/deductions'
+import DeductionsEditor from '@/core/shared/components/refunds/DeductionsEditor.vue'
+import { toRefundPatchDeductions, type DeductionsEditResult } from '@/core/shared/refunds/deductions'
 import {
   canceledViaLongLabel,
   canRegisterSettlement,
@@ -38,7 +32,6 @@ import {
 } from '../utils/refundView'
 import RefundActivity from './RefundActivity.vue'
 import RefundBankDetails from './RefundBankDetails.vue'
-import RefundDeductionsEditor from './RefundDeductionsEditor.vue'
 import RefundDestinationForm from './RefundDestinationForm.vue'
 import '../styles/refunds-visual.css'
 
@@ -77,7 +70,9 @@ type Mode = 'view' | 'deductions' | 'destination'
 const mode = shallowRef<Mode>('view')
 const alert = shallowRef<{ tone: 'danger' | 'success'; message: string } | null>(null)
 
-const editItems = ref<EditableDeduction[]>([])
+/** The editor's last result while editing; a new session (key) discards the edits. */
+const editResult = shallowRef<DeductionsEditResult | null>(null)
+const editSession = shallowRef(0)
 const deductionsReason = shallowRef('')
 const deductionsTried = shallowRef(false)
 const serverClabeError = shallowRef<string | null>(null)
@@ -103,22 +98,30 @@ const showRegisterSettlement = computed(
   () => canUpdate.value && Boolean(refund.value && canRegisterSettlement(refund.value)),
 )
 
-const viewDeductions = computed(() => toEditableDeductions(refund.value?.deductions ?? []))
-const editorItems = computed(() => (mode.value === 'deductions' ? editItems.value : viewDeductions.value))
+const editorDeductions = computed(() => refund.value?.deductions ?? [])
 const editorEditable = computed(() => mode.value === 'deductions' && canEditDeductionItems.value)
 
-const deductionErrors = computed<DeductionErrors>(() => {
-  if (!refund.value || !deductionsTried.value) return { items: {} }
-  return validateDeductions(editItems.value, {
-    grossCents: refund.value.grossCents,
-    settledCents: refund.value.settledCents,
-    reason: deductionsReason.value,
-    original: refund.value.deductions,
-  })
+/**
+ * The PATCH's own checks: the general reason (§5.4, 1–500) and something to change. The list rules
+ * (a reason per changed, added or removed item, gross, settled, five at most) live in the editor.
+ */
+const deductionErrors = computed<{ reason?: string; form?: string }>(() => {
+  if (!deductionsTried.value) return {}
+  const errors: { reason?: string; form?: string } = {}
+  const reason = deductionsReason.value.trim()
+  if (!reason) errors.reason = 'Escribe el motivo del cambio.'
+  else if (reason.length > 500) errors.reason = 'El motivo admite hasta 500 caracteres.'
+  if (editResult.value && !editResult.value.changed) errors.form = 'No hay cambios en las deducciones.'
+  return errors
 })
 
+function onDeductionsChange(result: DeductionsEditResult) {
+  if (mode.value === 'deductions') editResult.value = result
+}
+
 function startDeductions() {
-  editItems.value = toEditableDeductions(refund.value?.deductions ?? [])
+  editResult.value = null
+  editSession.value += 1
   deductionsReason.value = ''
   deductionsTried.value = false
   alert.value = null
@@ -132,6 +135,7 @@ function startDestination() {
 }
 
 function backToView() {
+  if (mode.value === 'deductions') editSession.value += 1
   mode.value = 'view'
   alert.value = null
 }
@@ -140,10 +144,10 @@ async function saveDeductions() {
   const current = refund.value
   if (!current || current.version === null || !canEditDeductionItems.value) return
   deductionsTried.value = true
-  if (hasDeductionErrors(deductionErrors.value)) return
-  const body = buildDeductionsPatch(editItems.value, { expectedVersion: current.version, reason: deductionsReason.value })
+  const result = editResult.value
+  if (!result || !result.valid || Object.keys(deductionErrors.value).length > 0) return
   alert.value = null
-  const outcome = await detail.saveDeductions({ reason: body.reason, deductions: body.deductions })
+  const outcome = await detail.saveDeductions({ reason: deductionsReason.value.trim(), ...toRefundPatchDeductions(result) })
   if (outcome.status === 'saved') {
     toast.add({ title: 'Deducciones actualizadas.', color: 'success' })
     mode.value = 'view'
@@ -265,12 +269,17 @@ const customerPhone = computed(() => refund.value?.customer?.phone ?? null)
               >
                 No tienes permiso para cambiar las deducciones. Pide a un administrador el permiso «Deducciones de reembolsos».
               </p>
-              <RefundDeductionsEditor
+              <DeductionsEditor
+                :key="editSession"
                 :gross="refund.grossCents"
-                :deductions="editorItems"
+                :deductions="editorDeductions"
                 :editable="editorEditable"
-                :errors="deductionErrors.items"
-                @update:deductions="editItems = $event"
+                :show-errors="deductionsTried"
+                :disabled="detail.isSaving.value"
+                :shipping-editable="false"
+                notes
+                :settled-cents="refund.settledCents"
+                @change="onDeductionsChange"
               />
               <template v-if="mode === 'deductions'">
                 <template v-if="canEditDeductionItems">

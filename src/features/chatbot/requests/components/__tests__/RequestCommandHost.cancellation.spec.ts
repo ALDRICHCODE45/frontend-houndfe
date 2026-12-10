@@ -171,7 +171,9 @@ describe('CANCELLATION resolve — bodies', () => {
     })
   })
 
-  it('removing every deduction sends `deductions: []` and asks for the internal note', async () => {
+  // L3: a removed expected deduction travels as `removedDeductions[] {kind, reason}`; the internal
+  // note stays optional (it replaced the earlier «note required on removal» workaround).
+  it('removing every deduction sends `deductions: []` and `removedDeductions` with the removal reason', async () => {
     auth.perms = new Set([...APPROVER, 'update:RefundDeduction'])
     api.resolve.mockResolvedValue(ok())
     const wrapper = mountHost()
@@ -180,15 +182,15 @@ describe('CANCELLATION resolve — bodies', () => {
 
     await submit(wrapper)
     expect(api.resolve).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('Escribe por qué quitas deducciones.')
+    expect(wrapper.text()).toContain('Escribe por qué la quitas.')
 
-    await byId(wrapper, 'cancellation-note').setValue('No se cobra el envío')
+    await byId(wrapper, 'deduction-removed-reason-0').setValue('No se cobra el envío')
     await submit(wrapper)
     expect(body()).toEqual({
       expectedVersion: 3,
       action: 'APPROVE_CANCELLATION',
-      reason: 'No se cobra el envío',
       deductions: [],
+      removedDeductions: [{ kind: 'SHIPPING', reason: 'No se cobra el envío' }],
     })
   })
 
@@ -326,6 +328,14 @@ describe('CANCELLATION resolve — errors in es-MX', () => {
     const wrapper = await failWith(422, { code: 'DEDUCTIONS_EXCEED_GROSS', grossCents: 80000 }, true)
     expect(byId(wrapper, 'deductions-server-error').text()).toBe(
       'Las deducciones no pueden pasar de lo pagado ($800.00).',
+    )
+  })
+
+  // L3: error details always come under `details`, read first.
+  it('422 DEDUCTIONS_EXCEED_GROSS reads the gross under `details` first', async () => {
+    const wrapper = await failWith(422, { code: 'DEDUCTIONS_EXCEED_GROSS', grossCents: 1, details: { grossCents: 70000 } }, true)
+    expect(byId(wrapper, 'deductions-server-error').text()).toBe(
+      'Las deducciones no pueden pasar de lo pagado ($700.00).',
     )
   })
 })

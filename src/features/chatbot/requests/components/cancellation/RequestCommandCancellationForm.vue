@@ -3,7 +3,7 @@
  * RequestCommandCancellationForm — resolve a CANCELLATION approval (handoff 74 §4.2, L2).
  *
  * «Aprobar cancelación» shows the refund with the expected deductions preloaded (editable only with
- * `update:RefundDeduction`, a reason per changed or added item) and an optional internal note.
+ * `update:RefundDeduction`, a reason per changed, added or removed item) and an optional internal note.
  * «Rechazar» asks for the internal reason and the message the bot sends to the customer. A sale that
  * can no longer be cancelled only offers to reject. Without `approve:SaleCancellation` nothing can be
  * sent. Validation runs here; the host builds the body.
@@ -24,8 +24,8 @@ import {
 import RequestCommandField from '../RequestCommandField.vue'
 import RequestCommandFooter from '../RequestCommandFooter.vue'
 import RequestCommandRadioGroup, { type RadioItem } from '../RequestCommandRadioGroup.vue'
-import DeductionsEditor from './DeductionsEditor.vue'
-import type { DeductionsEditResult } from './deductions'
+import DeductionsEditor from '@/core/shared/components/refunds/DeductionsEditor.vue'
+import type { DeductionsEditResult } from '@/core/shared/refunds/deductions'
 
 const props = defineProps<{
   decision: CancellationDecision | null
@@ -126,7 +126,7 @@ function submit(): void {
           v-model="draft.note"
           label="Nota interna"
           multiline
-          :optional="!(canEditDeductions && (draft.deductions?.removedCount ?? 0) > 0)"
+          optional
           :maxlength="CANCELLATION_NOTE_MAX"
           help="Solo la ve el personal."
           :error="errors.reason"

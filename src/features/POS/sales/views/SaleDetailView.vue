@@ -23,7 +23,7 @@ import DebtPaymentModal from '../components/DebtPaymentModal.vue'
 import AssignSellerSlideover from '../components/AssignSellerSlideover.vue'
 import SaleDetailCancellationCard from '../components/SaleDetailCancellationCard.vue'
 import SaleCancelDialog from '../components/SaleCancelDialog.vue'
-import type { SaleCancellationReason } from '../interfaces/sale.types'
+import type { SaleCancellationReason, SaleCancellationResponse, SaleCancelRefundChoice } from '../interfaces/sale.types'
 import {
   SALE_HOLD_EXPIRED_EXPLANATION,
   SALE_HOLD_EXPIRED_ICON,
@@ -87,7 +87,13 @@ const cancelModalOpen = ref(false)
 // order block's «Cancelar guía». Every other sale behaves exactly as before.
 const shipmentGuard = ref<{ shipmentId: string | null } | null>(null)
 const orderBlock = ref<{ revealCancelLabel: () => boolean } | null>(null)
-const { cancelSale, isPending: cancellationPending } = useSaleCancellation(saleId, {
+// Handoff 74 §3 (T5): a cancel that created a refund keeps the dialog open on its summary.
+const cancelResult = ref<SaleCancellationResponse | null>(null)
+const {
+  cancelSale,
+  isPending: cancellationPending,
+  refundError: cancelRefundError,
+} = useSaleCancellation(saleId, {
   onShipmentActive: (shipmentId) => {
     cancelModalOpen.value = false
     shipmentGuard.value = { shipmentId }
@@ -101,6 +107,13 @@ function goToCancelLabel() {
 const canCancelSale = computed(
   () => sale.value?.status === SALE_STATUS.CONFIRMED && authStore.userCan('delete', 'Sale'),
 )
+// Handoff 74 §3.2: changing the expected deductions when cancelling needs its own permission.
+const canEditCancelDeductions = computed(() => authStore.userCan('update', 'RefundDeduction'))
+
+function onCancelDialogOpen(open: boolean) {
+  cancelModalOpen.value = open
+  if (!open) cancelResult.value = null
+}
 // sales-pos-charge WU-B.7: PaymentsListSection emits `submit`; the view owns
 // the mutation per design D6 so the section stays presentational and the
 // slideover can be tested in isolation. The composable handles its own
@@ -325,12 +338,19 @@ function onSaleAction(key: string) {
 // PCA-3: success closes the modal; failure keeps it open so the user can
 // recover (retry) or dismiss without losing context. The composable owns the
 // success/error toasts and the cache invalidation.
-async function handleConfirmCancellation(reason: SaleCancellationReason, cancelNote: string | null = null) {
+async function handleConfirmCancellation(
+  reason: SaleCancellationReason,
+  cancelNote: string | null = null,
+  refund?: SaleCancelRefundChoice,
+) {
   shipmentGuard.value = null
   guardCanReveal.value = true
-  // D8 (handoff 58): the optional note travels with the reason.
-  const result = await cancelSale(reason, cancelNote)
-  if (result) cancelModalOpen.value = false
+  // D8 (handoff 58): the optional note travels with the reason; handoff 74 §3.2 (T5): and the refund
+  // choices when the dialog previewed the refund.
+  const result = refund ? await cancelSale(reason, cancelNote, refund) : await cancelSale(reason, cancelNote)
+  if (!result) return
+  if (result.refund) cancelResult.value = result
+  else cancelModalOpen.value = false
 }
 
 // sales-pdf-download: show the dropdown whenever there are items, regardless
@@ -857,8 +877,13 @@ watch(
         :open="cancelModalOpen"
         :paid-cents="sale.paidCents ?? 0"
         :loading="cancellationPending"
+        :sale-id="sale.id"
+        :has-customer="Boolean(sale.customer)"
+        :can-edit-deductions="canEditCancelDeductions"
+        :refund-error="cancelRefundError"
+        :result="cancelResult"
         :ui="{ content: 'hf-theme hf-ui hf-form-overlay sales-detail-portal' }"
-        @update:open="cancelModalOpen = $event"
+        @update:open="onCancelDialogOpen"
         @confirm="handleConfirmCancellation"
       />
       <ConfirmModal class="hf-dialog"

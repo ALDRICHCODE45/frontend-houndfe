@@ -1,27 +1,48 @@
 /**
- * DeductionsEditor — the reusable refund deductions editor (handoff 74 L2): expected deductions
- * preloaded, read-only without permission, editable with a reason per changed or added item, and a
- * net that can never go below 0. Mounted through its public props and its `change` event only.
+ * DeductionsEditor — the one refund deductions editor (handoff 74 L2/L3), moved here from the chatbot
+ * (`DeductionsEditor.spec`) and the refunds screen (`RefundDeductionsEditor.spec`): expected deductions
+ * preloaded, read-only without permission, editable with a reason per changed, added or removed item,
+ * and a net that can never go below 0 nor below what was already returned. Mounted through its public
+ * props and its `change` event only.
  */
 import { describe, expect, it } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import DeductionsEditor from '../DeductionsEditor.vue'
-import type { Deduction, DeductionsEditResult } from '../deductions'
-
-const STUBS = {
-  UIcon: { template: '<span />' },
-  UButton: {
-    props: ['label', 'disabled'],
-    emits: ['click'],
-    template: '<button type="button" :disabled="disabled" @click="$emit(\'click\')"><slot>{{ label }}</slot></button>',
-  },
-}
+import type { Deduction, DeductionsEditResult } from '@/core/shared/refunds/deductions'
 
 const SHIPPING: Deduction = { kind: 'SHIPPING', amountCents: 9900, percent: null }
 const PERCENT: Deduction = { kind: 'PERCENT', amountCents: 8980, percent: 10 }
 
-function mountEditor(props: { gross: number; deductions: Deduction[]; editable: boolean; showErrors?: boolean }) {
-  return mount(DeductionsEditor, { props, global: { stubs: STUBS } })
+/** Applied deductions of a refund (§5.1): reason, who and when. */
+const APPLIED_SHIPPING: Deduction = {
+  kind: 'SHIPPING',
+  amountCents: 9900,
+  percent: null,
+  reason: 'Política de la sucursal',
+  byUser: null,
+  at: '2026-12-10T18:02:11.000Z',
+}
+const APPLIED_PERCENT: Deduction = {
+  kind: 'PERCENT',
+  amountCents: 4490,
+  percent: 5,
+  reason: 'Bolsa abierta',
+  byUser: { id: 'u1', name: 'Laura' },
+  at: '2026-12-11T09:10:00.000Z',
+}
+
+interface Props {
+  gross: number
+  deductions: Deduction[]
+  editable: boolean
+  showErrors?: boolean
+  shippingEditable?: boolean
+  notes?: boolean
+  settledCents?: number
+}
+
+function mountEditor(props: Props) {
+  return mount(DeductionsEditor, { props })
 }
 
 const byId = (wrapper: VueWrapper, id: string) => wrapper.get(`[data-testid="${id}"]`)
@@ -54,10 +75,21 @@ describe('DeductionsEditor — read-only', () => {
     expect(byId(none, 'deductions-net').text()).toContain('$898.00')
   })
 
+  it('shows each applied deduction with its reason, who and when (refunds)', () => {
+    const wrapper = mountEditor({ gross: 89800, deductions: [APPLIED_SHIPPING, APPLIED_PERCENT], editable: false })
+    const rows = wrapper.findAll('[data-testid="deduction-row"]')
+    expect(rows[0]!.text()).toContain('Política de la sucursal')
+    expect(rows[0]!.text()).toContain('Automática')
+    expect(rows[1]!.text()).toContain('5 %')
+    expect(rows[1]!.text()).toContain('Laura')
+    expect(byId(wrapper, 'deductions-net').text()).toContain('$754.10')
+  })
+
   it('emits the unchanged list at once, valid', () => {
     const wrapper = mountEditor({ gross: 89800, deductions: [SHIPPING], editable: false })
     expect(last(wrapper)).toEqual({
       deductions: [{ kind: 'SHIPPING', amountCents: 9900, percent: null }],
+      removed: [],
       changed: false,
       removedCount: 0,
       valid: true,
@@ -81,6 +113,7 @@ describe('DeductionsEditor — editable', () => {
     await byId(wrapper, 'deduction-reason-0').setValue('  Se acordó cobrar la mitad  ')
     expect(last(wrapper)).toEqual({
       deductions: [{ kind: 'SHIPPING', amountCents: 5000, percent: null, reason: 'Se acordó cobrar la mitad' }],
+      removed: [],
       changed: true,
       removedCount: 0,
       valid: true,
@@ -90,27 +123,48 @@ describe('DeductionsEditor — editable', () => {
     expect(byId(wrapper, 'deductions-net').text()).toContain('$848.00')
   })
 
-  it('a percent deduction edits its percent and recomputes the amount (half up)', async () => {
+  it('a percent deduction edits its percent, previews the amount half up and says the server sets it', async () => {
     const wrapper = mountEditor({ gross: 89800, deductions: [PERCENT], editable: true })
     expect((byId(wrapper, 'deduction-percent-0').element as HTMLInputElement).value).toBe('10')
+    expect(wrapper.find('[data-testid="deduction-percent-hint-0"]').exists()).toBe(false)
 
     await byId(wrapper, 'deduction-percent-0').setValue('5.5')
     await byId(wrapper, 'deduction-reason-0').setValue('Cliente frecuente')
     expect(last(wrapper).deductions).toEqual([
       { kind: 'PERCENT', amountCents: 4939, percent: 5.5, reason: 'Cliente frecuente' },
     ])
+    expect(byId(wrapper, 'deduction-percent-hint-0').text()).toContain('El sistema calcula el monto final')
   })
 
-  it('removing one leaves the rest, counts the removal and needs no item reason', async () => {
-    const wrapper = mountEditor({ gross: 89800, deductions: [SHIPPING, PERCENT], editable: true })
+  it('removing an expected one asks why, emits it as removed and can be undone', async () => {
+    const wrapper = mountEditor({ gross: 89800, deductions: [SHIPPING, PERCENT], editable: true, showErrors: true })
     await byId(wrapper, 'deduction-remove-0').trigger('click')
 
-    const result = last(wrapper)
+    let result = last(wrapper)
     expect(result.deductions).toEqual([{ kind: 'PERCENT', amountCents: 8980, percent: 10 }])
     expect(result.changed).toBe(true)
     expect(result.removedCount).toBe(1)
-    expect(result.valid).toBe(true)
+    expect(result.valid).toBe(false)
     expect(result.netCents).toBe(80820)
+    expect(wrapper.text()).toContain('Escribe por qué la quitas.')
+
+    await byId(wrapper, 'deduction-removed-reason-0').setValue('  No se cobra el envío ')
+    result = last(wrapper)
+    expect(result.removed).toEqual([{ kind: 'SHIPPING', reason: 'No se cobra el envío' }])
+    expect(result.valid).toBe(true)
+
+    await byId(wrapper, 'deduction-restore-0').trigger('click')
+    expect(last(wrapper).changed).toBe(false)
+    expect(last(wrapper).removed).toEqual([])
+    expect(wrapper.findAll('[data-testid="deduction-row"]')).toHaveLength(2)
+  })
+
+  it('removing an added one just drops it (no reason)', async () => {
+    const wrapper = mountEditor({ gross: 89800, deductions: [], editable: true })
+    await byId(wrapper, 'deduction-add').trigger('click')
+    await byId(wrapper, 'deduction-remove-0').trigger('click')
+    expect(last(wrapper)).toMatchObject({ deductions: [], removed: [], changed: false, valid: true })
+    expect(wrapper.find('[data-testid="deduction-removed"]').exists()).toBe(false)
   })
 
   it('adds a MANUAL one that needs an amount and a reason', async () => {
@@ -141,6 +195,17 @@ describe('DeductionsEditor — editable', () => {
     expect(byId(wrapper, 'deductions-net').text()).toContain('$0.00')
   })
 
+  it('the net can never go below what was already returned (refunds)', async () => {
+    const wrapper = mountEditor({ gross: 89800, deductions: [], editable: true, showErrors: true, settledCents: 40000 })
+    await byId(wrapper, 'deduction-add').trigger('click')
+    await byId(wrapper, 'deduction-amount-0').setValue('600')
+    await byId(wrapper, 'deduction-reason-0').setValue('x')
+    expect(last(wrapper).valid).toBe(false)
+    expect(byId(wrapper, 'deductions-total-error').text()).toBe(
+      'Ya se devolvieron $400.00; las deducciones no pueden dejar menos que eso.',
+    )
+  })
+
   it('stops adding at five and can go back to the expected ones', async () => {
     const wrapper = mountEditor({ gross: 89800, deductions: [SHIPPING], editable: true })
     for (let i = 0; i < 4; i += 1) await byId(wrapper, 'deduction-add').trigger('click')
@@ -158,5 +223,23 @@ describe('DeductionsEditor — editable', () => {
     await byId(wrapper, 'deduction-amount-0').setValue('99')
     expect(last(wrapper).changed).toBe(false)
     expect(wrapper.find('[data-testid="deduction-reason-0"]').exists()).toBe(false)
+  })
+
+  it('with a server-computed shipping (§5.4) the shipping amount cannot be typed', () => {
+    const wrapper = mountEditor({ gross: 89800, deductions: [APPLIED_SHIPPING], editable: true, shippingEditable: false })
+    expect(wrapper.find('[data-testid="deduction-amount-0"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('El monto lo calcula el sistema con el envío cobrado.')
+    expect(wrapper.find('[data-testid="deduction-remove-0"]').exists()).toBe(true)
+  })
+
+  it('with notes, a MANUAL carries its note and a changed note is a change', async () => {
+    const wrapper = mountEditor({ gross: 89800, deductions: [], editable: true, notes: true })
+    await byId(wrapper, 'deduction-add').trigger('click')
+    await byId(wrapper, 'deduction-amount-0').setValue('20.50')
+    await byId(wrapper, 'deduction-note-0').setValue(' Bolsa abierta ')
+    await byId(wrapper, 'deduction-reason-0').setValue('Ajuste')
+    expect(last(wrapper).deductions).toEqual([
+      { kind: 'MANUAL', amountCents: 2050, percent: null, note: 'Bolsa abierta', reason: 'Ajuste' },
+    ])
   })
 })

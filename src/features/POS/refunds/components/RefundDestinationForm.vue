@@ -14,7 +14,7 @@ import type {
   RefundDestinationInput,
   RefundDestinationType,
 } from '@/features/POS/sales/interfaces/pending-refund.types'
-import { clabeDigits, validateClabe } from '../utils/clabe'
+import { clabeDigits, validateClabe } from '@/core/shared/payments/clabe'
 
 const props = defineProps<{
   current: RefundDestination | null

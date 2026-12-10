@@ -7,8 +7,8 @@ import { readApiErrorEnvelope } from '@/core/shared/utils/api-error-envelope'
  * Refund errors of handoff 74 §11 (plus Log L2) mapped to es-MX copy, for the detail, the CLABE
  * reveal and the deductions and destination PATCHes. Switches on `error`, never on `message`; a
  * server string is never shown. Detail values (`currentVersion`, `grossCents`, `settledCents`,
- * `remainingCents`, `availableCents`) are read at the top level of the body, or under `details` /
- * `current` (the contract does not pin the envelope).
+ * `remainingCents`, `availableCents`) are read under `details` first (L3: always there), then
+ * `current`, and the top level of the body only as a fallback.
  */
 export type RefundErrorCode =
   | 'REFUND_NOT_FOUND'
@@ -102,10 +102,10 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null
 }
 
-/** The body with its detail values flattened from `details` / `current` when present. */
+/** The body with its detail values flattened; `details` wins (L3), then `current`, then the top level. */
 function flatBody(error: unknown): Record<string, unknown> {
   const body = asRecord(asRecord(asRecord(error)?.response)?.data) ?? {}
-  return { ...asRecord(body.current), ...asRecord(body.details), ...body }
+  return { ...body, ...asRecord(body.current), ...asRecord(body.details) }
 }
 
 function info(

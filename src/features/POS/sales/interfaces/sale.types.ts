@@ -10,7 +10,12 @@ import type {
   SALE_STATUS,
   SALE_TIMELINE_EVENT_TYPE,
 } from '../constants/sale.constants'
-import type { PendingRefundRow } from './pending-refund.types'
+import type {
+  PendingRefundRow,
+  RefundDeductionEntry,
+  RefundDestination,
+  RefundDestinationInput,
+} from './pending-refund.types'
 import type { ManualPriceApprovalFields } from './approval.types'
 import type { BulkLineFields, LineQuantityBody } from '../utils/bulkLine.utils'
 import type { BulkDisplayUnit, ProductPresentation } from '@/features/POS/products/interfaces/bulk.types'
@@ -503,10 +508,60 @@ export const SALE_HOLD_EXPIRED_REASON = 'HOLD_EXPIRED' as const
 /** Every reason a read sale can carry: the staff ones plus the system HOLD_EXPIRED. */
 export type SaleDetailCancelReason = SaleCancellationReason | typeof SALE_HOLD_EXPIRED_REASON
 
-export interface SaleCancellationRequest {
+/** Handoff 74 §3.2 kinds of `deductions[]` (never «descuentos» in the API). */
+export type SaleRefundDeductionKind = 'SHIPPING' | 'PERCENT' | 'MANUAL'
+
+/**
+ * Handoff 74 §3.2 / L2: one item of `deductions[]` in `POST /sales/:id/cancel`. Sent only when the
+ * list differs from the expected one; each changed or added item carries its `reason` (1–500). For an
+ * edited PERCENT the server recomputes `amountCents` from `percent` (L3).
+ */
+export interface SaleCancelDeductionInput {
+  kind: SaleRefundDeductionKind
+  amountCents: number
+  percent?: number
+  reason?: string
+}
+
+/** L3: an expected deduction removed when cancelling, with its reason. */
+export interface SaleCancelRemovedDeduction {
+  kind: SaleRefundDeductionKind
+  reason: string
+}
+
+/** The refund choices of the cancel dialog (handoff 74 §3, §3.2, L3). Each is optional. */
+export interface SaleCancelRefundChoice {
+  deductions?: SaleCancelDeductionInput[]
+  removedDeductions?: SaleCancelRemovedDeduction[]
+  /** §3 / §5.5: absent = no destination, paid at the counter. */
+  refundDestination?: RefundDestinationInput | null
+}
+
+export interface SaleCancellationRequest extends SaleCancelRefundChoice {
   reason: SaleCancellationReason
   /** D8 (handoff 58): optional free text, ≤ 500 characters; a blank note is never sent. */
   cancelNote?: string | null
+}
+
+/** Handoff 74 §3.2 / §4.1: why `POST /sales/:id/cancel` would refuse now. */
+export type SaleCancelBlockReason = 'CANCELED' | 'NOT_CONFIRMED' | 'SHIPPED' | 'DELIVERED' | 'SHIPMENT_ACTIVE'
+
+/** What the branch policy suggests (`expectedDeductions[]`). */
+export interface SaleCancelExpectedDeduction {
+  kind: 'SHIPPING' | 'PERCENT'
+  amountCents: number
+  percent: number | null
+}
+
+/** Handoff 74 §3.2: `GET /sales/:id/cancel-preview` (permission `delete:Sale`). */
+export interface SaleCancelPreview {
+  cancellable: boolean
+  /** An unknown future value is kept as a string and read as a generic block. */
+  cancelBlockReason: SaleCancelBlockReason | (string & {}) | null
+  paidCents: number
+  expectedDeductions: SaleCancelExpectedDeduction[]
+  expectedNetCents: number
+  policy: { type: 'NONE' | 'SHIPPING' | 'PERCENT'; percent: number | null } | null
 }
 
 interface SaleCancellationRestockedItem {
@@ -521,20 +576,13 @@ interface SaleCancellationRestockedItem {
  */
 export type SaleCanceledVia = 'BOT' | 'POS' | 'SYSTEM'
 
-/** Handoff 74 §5.1: `byUser: null` = the branch policy, applied when cancelling. */
-export interface SaleRefundDeduction {
-  kind: 'SHIPPING' | 'PERCENT' | 'MANUAL'
-  amountCents: number
-  percent: number | null
-  reason: string | null
-  byUser: SaleActorRef | null
-  at: string
-}
-
-/** Handoff 74 §5.1: where the money goes; the full CLABE never comes here. `null` = paid at the counter. */
-export type SaleRefundDestination =
-  | { type: 'BANK_TRANSFER'; holderName: string; bankName: string | null; clabeLast4: string }
-  | { type: 'STORE_CREDIT' }
+/**
+ * Handoff 74 §5.1: one source for the refund types, `pending-refund.types.ts` (the §5.1 object);
+ * these names stay for the cancel response. `byUser: null` = the branch policy, applied when
+ * cancelling. The destination never carries the full CLABE; `null` = paid at the counter.
+ */
+export type SaleRefundDeduction = RefundDeductionEntry
+export type SaleRefundDestination = RefundDestination
 
 /** Handoff 74 §3: the refund the cancellation created (one per sale since T1). */
 export interface SaleCancellationRefund {

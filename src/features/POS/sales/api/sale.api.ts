@@ -42,6 +42,8 @@ import type {
 } from '../interfaces/sale.types'
 import { CustomerSalesMonthlyResponseSchema, SaleCommentError } from '../interfaces/sale.types'
 import { parseSaleDetail } from '../interfaces/sale-detail.schema'
+import type { SaleCancelPreview } from '../interfaces/sale.types'
+import { parseSaleCancelPreview, toCancelRefundBody } from '../utils/saleCancelRefund.utils'
 import type { SaleStockReReserveResponse } from '../interfaces/sale.types'
 import {
   parsePendingRefundsResponse,
@@ -666,8 +668,18 @@ export const saleApi = {
     const { data } = await http.post<SaleCancellationResponse>(`/sales/${saleId}/cancel`, {
       reason: payload.reason,
       ...(cancelNote ? { cancelNote } : {}),
+      // Handoff 74 §3, §3.2, L3: deductions[], removedDeductions[], refundDestination, each rebuilt
+      // and only when the dialog chose them (omitted = expected deductions, paid at the counter).
+      ...toCancelRefundBody(payload),
     })
     return data
+  },
+
+  // Handoff 74 §3.2 (T5): the refund the cancel would create, to prefill the dialog. Same permission
+  // as cancelling (`delete:Sale`). An older backend answers 404; the dialog then falls back.
+  async getCancelPreview(saleId: string): Promise<SaleCancelPreview> {
+    const { data } = await http.get<unknown>(`/sales/${saleId}/cancel-preview`)
+    return parseSaleCancelPreview(data)
   },
 
   // sales-pdf-download: download the PDF receipt for a confirmed sale.

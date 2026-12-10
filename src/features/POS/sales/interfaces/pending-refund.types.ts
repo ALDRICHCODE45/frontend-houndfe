@@ -238,10 +238,18 @@ export type RefundDeductionInput =
   | { kind: 'PERCENT'; percent: number; reason?: string }
   | { kind: 'MANUAL'; amountCents: number; note?: string; reason?: string }
 
+/** L3: an applied deduction removed, with its own reason. */
+export interface RefundRemovedDeductionInput {
+  kind: RefundDeductionKind
+  reason: string
+}
+
 export interface RefundDeductionsPatch {
   expectedVersion: number
   reason: string
   deductions: RefundDeductionInput[]
+  /** L3: only when an applied deduction was removed. */
+  removedDeductions?: RefundRemovedDeductionInput[]
 }
 
 export type RefundDestinationInput =
@@ -682,6 +690,9 @@ export function toRefundDeductionsBody(patch: RefundDeductionsPatch): RefundDedu
       }
       return { kind: 'SHIPPING', ...withReason }
     }),
+    ...(patch.removedDeductions?.length
+      ? { removedDeductions: patch.removedDeductions.map((item) => ({ kind: item.kind, reason: item.reason.trim() })) }
+      : {}),
   }
 }
 

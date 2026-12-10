@@ -56,7 +56,8 @@ export type StoreCreditError =
 
 function readAvailable(data: Record<string, unknown>): number | undefined {
   const details = data.details && typeof data.details === 'object' ? (data.details as Record<string, unknown>) : {}
-  const raw = data.availableCents ?? details.availableCents
+  // Handoff 74 L3: details always come under `details`; the top level is a fallback.
+  const raw = details.availableCents ?? data.availableCents
   return typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 0 ? raw : undefined
 }
 

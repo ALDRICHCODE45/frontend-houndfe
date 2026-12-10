@@ -1,36 +1,44 @@
 <script setup lang="ts">
 /**
- * DeductionsEditor — the deductions of a refund (handoff 74 §1, §5.4, L2): the paid amount, each
- * deduction, the total and the net, which never goes below 0.
+ * DeductionsEditor — the one refund deductions editor (handoff 74 §1, §3.2, §4.2, §5.4, Log L2/L3),
+ * used by the POS cancel dialog, the chatbot CANCELLATION approval and the refunds detail: the paid
+ * amount, each deduction (with its reason, who and when once applied), the total and the net, which
+ * never goes below 0 (nor below what was already returned).
  *
  * `editable` (the caller decides it with `update:RefundDeduction`) lets the user change an amount (a
- * percent for a percent deduction), remove one or add a manual one; each changed or added item asks
- * for its reason. Without it the list is read-only. Every edit emits `change` with the edited list.
+ * percent for a percent deduction), remove one or add a manual one. Each changed or added item asks
+ * for its reason, and so does each removed expected one (sent as `removedDeductions[]`, L3); a
+ * removed one can be put back. Without it the list is read-only. Every edit emits `change`.
  *
- * Reusable: no chatbot imports (the refunds screen and the POS cancel dialog will use it too).
+ * Rules and bodies live in `@/core/shared/refunds/deductions`.
  */
 import { computed, ref, useId, watch } from 'vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
+import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import {
+  DEDUCTION_NOTE_MAX,
   DEDUCTION_REASON_MAX,
   DEDUCTIONS_MAX,
+  activeRows,
   deductionLabel,
   evaluateRows,
   minusMoney,
   newManualRow,
   rowAmountCents,
+  rowIsServerComputed,
   rowNeedsReason,
   rowsFrom,
   type Deduction,
   type DeductionRow,
   type DeductionsEditResult,
-} from './deductions'
+  type DeductionsOptions,
+} from '@/core/shared/refunds/deductions'
 
 const props = withDefaults(
   defineProps<{
     /** What was paid, in cents. */
     gross: number
-    /** The starting list (the expected deductions). A new list resets the edits. */
+    /** The starting list (expected or applied deductions). A different list resets the edits. */
     deductions: readonly Deduction[]
     editable: boolean
     /** Show the field errors (after a submit attempt). */
@@ -38,43 +46,74 @@ const props = withDefaults(
     disabled?: boolean
     /** A server rejection of the whole list (400/422), shown under it. */
     serverError?: string
+    /** SHIPPING amount can be typed; the refund PATCH computes it (§5.4) and passes false. */
+    shippingEditable?: boolean
+    /** MANUAL items carry an optional note (§5.4). */
+    notes?: boolean
+    /** Already returned: the net can never go below it. */
+    settledCents?: number
   }>(),
-  { showErrors: false, disabled: false, serverError: undefined },
+  { showErrors: false, disabled: false, serverError: undefined, shippingEditable: true, notes: false, settledCents: 0 },
 )
 const emit = defineEmits<{ change: [result: DeductionsEditResult] }>()
 
 const uid = useId()
 const rows = ref<DeductionRow[]>(rowsFrom(props.deductions))
-const initialCount = ref(props.deductions.length)
 
 watch(
   () => JSON.stringify(props.deductions),
   () => {
     rows.value = rowsFrom(props.deductions)
-    initialCount.value = props.deductions.length
   },
 )
 
-const evaluation = computed(() => evaluateRows(props.gross, rows.value, initialCount.value))
+const options = computed<DeductionsOptions>(() => ({
+  shippingEditable: props.shippingEditable,
+  notes: props.notes,
+  settledCents: props.settledCents,
+}))
+const evaluation = computed(() => evaluateRows(props.gross, rows.value, options.value))
 watch(evaluation, (value) => emit('change', value.result), { immediate: true })
 
 const result = computed(() => evaluation.value.result)
-const canAdd = computed(() => props.editable && !props.disabled && rows.value.length < DEDUCTIONS_MAX)
+const active = computed(() => activeRows(rows.value))
+const removedRows = computed(() => rows.value.filter((row) => row.removed))
+const canAdd = computed(() => props.editable && !props.disabled && active.value.length < DEDUCTIONS_MAX)
 
 function errorsOf(row: DeductionRow) {
   return props.showErrors ? (evaluation.value.rowErrors[row.key] ?? {}) : {}
 }
 function needsReason(row: DeductionRow): boolean {
-  return props.editable && rowNeedsReason(row, props.gross)
+  return props.editable && rowNeedsReason(row, props.gross, options.value)
+}
+function serverComputed(row: DeductionRow): boolean {
+  return props.editable && rowIsServerComputed(row, props.gross, options.value)
+}
+function amountEditable(row: DeductionRow): boolean {
+  return row.kind === 'MANUAL' || (row.kind === 'SHIPPING' && props.shippingEditable)
 }
 /** The line amount as it stands now (an invalid entry shows «—»). */
 function amountOf(row: DeductionRow): string {
-  const cents = rowAmountCents(row, props.gross)
+  const cents = rowAmountCents(row, props.gross, options.value)
   return cents === null ? '—' : minusMoney(cents)
 }
+function labelOf(row: DeductionRow): string {
+  return deductionLabel({ kind: row.kind, percent: row.original?.percent })
+}
+function appliedLine(row: DeductionRow): string | null {
+  if (!row.applied) return null
+  const who = row.applied.byUser?.name ?? 'Automática'
+  const when = row.applied.at ? formatShortDateTime(row.applied.at) : ''
+  return when ? `${who} · ${when}` : who
+}
 
-function remove(index: number): void {
-  rows.value = rows.value.filter((_, i) => i !== index)
+function remove(row: DeductionRow): void {
+  rows.value = row.original
+    ? rows.value.map((item) => (item.key === row.key ? { ...item, removed: true, removalReason: '' } : item))
+    : rows.value.filter((item) => item.key !== row.key)
+}
+function restore(row: DeductionRow): void {
+  rows.value = rows.value.map((item) => (item.key === row.key ? { ...item, removed: false } : item))
 }
 function add(): void {
   if (!canAdd.value) return
@@ -93,12 +132,17 @@ const fieldId = (row: DeductionRow, part: string) => `${uid}-${row.key}-${part}`
       <dd data-testid="deductions-gross">{{ formatCentsMXN(gross) }}</dd>
     </dl>
 
-    <ul v-if="rows.length" class="hf-deductions__list" aria-label="Deducciones">
-      <li v-for="(row, index) in rows" :key="row.key" class="hf-deductions__item" data-testid="deduction-row">
+    <ul v-if="active.length" class="hf-deductions__list" aria-label="Deducciones">
+      <li v-for="(row, index) in active" :key="row.key" class="hf-deductions__item" data-testid="deduction-row">
         <div class="hf-deductions__head">
-          <span class="hf-deductions__label">{{ deductionLabel({ kind: row.kind, percent: row.original?.percent }) }}</span>
+          <span class="hf-deductions__label">{{ labelOf(row) }}</span>
           <span class="hf-deductions__amount">{{ amountOf(row) }}</span>
         </div>
+        <p v-if="row.applied" class="hf-deductions__meta">
+          <span v-if="row.applied.reason">{{ row.applied.reason }}</span>
+          <span>{{ appliedLine(row) }}</span>
+        </p>
+        <p v-if="!editable && row.noteText" class="hf-deductions__meta">{{ row.noteText }}</p>
 
         <div v-if="editable" class="hf-deductions__fields">
           <div v-if="row.kind === 'PERCENT'" class="hf-deductions__field">
@@ -121,8 +165,11 @@ const fieldId = (row: DeductionRow, part: string) => `${uid}-${row.key}-${part}`
             <p v-if="errorsOf(row).percent" :id="fieldId(row, 'percent-error')" class="hf-deductions__error" role="alert">
               {{ errorsOf(row).percent }}
             </p>
+            <p v-else-if="serverComputed(row)" class="hf-deductions__help" :data-testid="`deduction-percent-hint-${index}`">
+              Monto estimado. El sistema calcula el monto final con este porcentaje.
+            </p>
           </div>
-          <div v-else class="hf-deductions__field">
+          <div v-else-if="amountEditable(row)" class="hf-deductions__field">
             <label class="hf-deductions__field-label" :for="fieldId(row, 'amount')">Monto (MXN)</label>
             <div class="hf-deductions__control">
               <span class="hf-deductions__prefix" aria-hidden="true">$</span>
@@ -142,6 +189,23 @@ const fieldId = (row: DeductionRow, part: string) => `${uid}-${row.key}-${part}`
             <p v-if="errorsOf(row).amount" :id="fieldId(row, 'amount-error')" class="hf-deductions__error" role="alert">
               {{ errorsOf(row).amount }}
             </p>
+          </div>
+          <p v-else class="hf-deductions__help hf-deductions__field">El monto lo calcula el sistema con el envío cobrado.</p>
+
+          <div v-if="notes && row.kind === 'MANUAL'" class="hf-deductions__field hf-deductions__field--wide">
+            <label class="hf-deductions__field-label" :for="fieldId(row, 'note')">Nota (opcional)</label>
+            <input
+              :id="fieldId(row, 'note')"
+              v-model="row.noteText"
+              class="hf-deductions__input"
+              type="text"
+              autocomplete="off"
+              :maxlength="DEDUCTION_NOTE_MAX"
+              :disabled="disabled"
+              :aria-invalid="errorsOf(row).note ? 'true' : undefined"
+              :data-testid="`deduction-note-${index}`"
+            />
+            <p v-if="errorsOf(row).note" class="hf-deductions__error" role="alert">{{ errorsOf(row).note }}</p>
           </div>
 
           <div v-if="needsReason(row)" class="hf-deductions__field hf-deductions__field--wide">
@@ -169,9 +233,9 @@ const fieldId = (row: DeductionRow, part: string) => `${uid}-${row.key}-${part}`
             type="button"
             class="hf-deductions__remove"
             :disabled="disabled"
-            :aria-label="`Quitar ${deductionLabel({ kind: row.kind, percent: row.original?.percent })}`"
+            :aria-label="`Quitar ${labelOf(row)}`"
             :data-testid="`deduction-remove-${index}`"
-            @click="remove(index)"
+            @click="remove(row)"
           >
             Quitar
           </button>
@@ -179,6 +243,45 @@ const fieldId = (row: DeductionRow, part: string) => `${uid}-${row.key}-${part}`
       </li>
     </ul>
     <p v-else class="hf-deductions__empty" data-testid="deductions-empty">Sin deducciones.</p>
+
+    <ul v-if="editable && removedRows.length" class="hf-deductions__list" aria-label="Deducciones quitadas">
+      <li v-for="(row, index) in removedRows" :key="row.key" class="hf-deductions__item" data-testid="deduction-removed">
+        <div class="hf-deductions__head">
+          <span class="hf-deductions__label hf-deductions__label--removed">{{ labelOf(row) }}</span>
+          <span class="hf-deductions__muted">Quitada</span>
+        </div>
+        <div class="hf-deductions__fields">
+          <div class="hf-deductions__field">
+            <label class="hf-deductions__field-label" :for="fieldId(row, 'removal')">Motivo para quitarla</label>
+            <input
+              :id="fieldId(row, 'removal')"
+              v-model="row.removalReason"
+              class="hf-deductions__input"
+              type="text"
+              autocomplete="off"
+              :maxlength="DEDUCTION_REASON_MAX"
+              :disabled="disabled"
+              :aria-invalid="errorsOf(row).reason ? 'true' : undefined"
+              :aria-describedby="errorsOf(row).reason ? fieldId(row, 'removal-error') : undefined"
+              :data-testid="`deduction-removed-reason-${index}`"
+            />
+            <p v-if="errorsOf(row).reason" :id="fieldId(row, 'removal-error')" class="hf-deductions__error" role="alert">
+              {{ errorsOf(row).reason }}
+            </p>
+          </div>
+          <button
+            type="button"
+            class="hf-deductions__tool"
+            :disabled="disabled"
+            :aria-label="`Volver a aplicar ${labelOf(row)}`"
+            :data-testid="`deduction-restore-${index}`"
+            @click="restore(row)"
+          >
+            Deshacer
+          </button>
+        </div>
+      </li>
+    </ul>
 
     <div v-if="editable" class="hf-deductions__tools">
       <button type="button" class="hf-deductions__tool" :disabled="!canAdd" data-testid="deduction-add" @click="add">
@@ -278,8 +381,29 @@ const fieldId = (row: DeductionRow, part: string) => `${uid}-${row.key}-${part}`
   color: var(--hf-heading);
 }
 
+.hf-deductions__label--removed {
+  text-decoration: line-through;
+  color: var(--hf-muted);
+}
+
 .hf-deductions__amount {
   font-variant-numeric: tabular-nums;
+}
+
+.hf-deductions__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--hf-muted);
+}
+
+.hf-deductions__muted,
+.hf-deductions__help {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--hf-muted);
 }
 
 .hf-deductions__fields {

@@ -73,6 +73,11 @@ describe('charge errors (§11)', () => {
     const error = axiosError(422, { error: 'STORE_CREDIT_INSUFFICIENT', details: { availableCents: 100 } })
     expect(readStoreCreditError(error)).toEqual({ code: 'STORE_CREDIT_INSUFFICIENT', availableCents: 100 })
   })
+  // Handoff 74 L3: details always come under `details`; the top level is only a fallback.
+  it('reads `details` first when both carry the amount', () => {
+    const error = axiosError(422, { error: 'STORE_CREDIT_INSUFFICIENT', availableCents: 1, details: { availableCents: 2500 } })
+    expect(readStoreCreditError(error)).toEqual({ code: 'STORE_CREDIT_INSUFFICIENT', availableCents: 2500 })
+  })
   it('without the amount it still explains', () => {
     const error = axiosError(422, { error: 'STORE_CREDIT_INSUFFICIENT' })
     expect(storeCreditErrorMessage(readStoreCreditError(error)!)).toBe(

@@ -9,7 +9,7 @@
  */
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
-import { customerQueryKeys } from '@/core/shared/constants/query-keys'
+import { customerQueryKeys, saleQueryKeys } from '@/core/shared/constants/query-keys'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import {
   customerStoreCreditApi,
@@ -93,7 +93,12 @@ export function useStoreCreditWrites(customerId: MaybeRefOrGetter<string>) {
   const payout = useMutation({
     mutationFn: ({ payload, key }: { payload: StoreCreditPayoutPayload; key: string }) =>
       customerStoreCreditApi.payout(toValue(customerId), payload, key),
-    onSuccess: (result) => applyBalance(result.balanceCents),
+    onSuccess: (result) => {
+      applyBalance(result.balanceCents)
+      // §8.3: the payout creates a refund in «Reembolsos»; its list, counts and detail live under
+      // the pending-refunds prefix (refunds/composables/refundQueryKeys.ts).
+      void queryClient.invalidateQueries({ queryKey: saleQueryKeys.pendingRefundsPrefix(tenantId.value) })
+    },
   })
 
   return {

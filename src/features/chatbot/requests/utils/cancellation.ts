@@ -4,7 +4,8 @@
  *
  * - Approve: `reason` is an optional internal note; `deductions` goes only when the list differs from
  *   the expected one (omitted = expected applied as is), each changed or added item with its reason.
- *   Removing a deduction carries no item, so the internal note is asked then (owner: «con motivo»).
+ *   A removed expected deduction goes in `removedDeductions[] {kind, reason}` (L3), with its own reason
+ *   asked in the editor (the internal note stays optional).
  * - Reject: internal `reason` (1–1000) and `customerReason` (1–300 after trimming) are required.
  */
 import type {
@@ -14,11 +15,10 @@ import type {
   ChatbotRequestDeniedAction,
   ChatbotRequestDetail,
   ExpectedRefundDeduction,
-  RefundDeductionInput,
   RefundDestinationSummary,
   ResolveRequestBody,
 } from '../interfaces/chatbot-request.types'
-import type { DeductionsEditResult } from '../components/cancellation/deductions'
+import { toCancellationDeductions, type DeductionsEditResult } from '@/core/shared/refunds/deductions'
 import type { FieldErrors } from './command-forms'
 
 export const CANCELLATION_NOTE_MAX = 1000
@@ -161,18 +161,8 @@ export function validateCancellation(draft: CancellationDraft, context: Cancella
   const note = draft.note.trim()
   const edited = context.canEditDeductions ? draft.deductions : null
   if (characters(note) > CANCELLATION_NOTE_MAX) errors.reason = tooLong(CANCELLATION_NOTE_MAX)
-  else if (edited && edited.removedCount > 0 && note === '') errors.reason = 'Escribe por qué quitas deducciones.'
   if (edited && edited.changed && !edited.valid) errors.deductions = 'Revisa las deducciones.'
   return errors
-}
-
-function deductionsBody(result: DeductionsEditResult): RefundDeductionInput[] {
-  return result.deductions.map((item) => {
-    const out: RefundDeductionInput = { kind: item.kind, amountCents: item.amountCents }
-    if (item.kind === 'PERCENT' && typeof item.percent === 'number') out.percent = item.percent
-    if (item.reason) out.reason = item.reason
-    return out
-  })
 }
 
 /** The flat body of the chosen action, or `null` for an invalid draft. */
@@ -197,6 +187,6 @@ export function buildCancellationBody(
   const note = draft.note.trim()
   if (note !== '') body.reason = note
   const edited = context.canEditDeductions ? draft.deductions : null
-  if (edited?.changed) body.deductions = deductionsBody(edited)
+  if (edited?.changed) Object.assign(body, toCancellationDeductions(edited))
   return body
 }

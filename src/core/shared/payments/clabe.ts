@@ -3,8 +3,8 @@
  * (422 CLABE_INVALID): 18 digits, weights 3, 7, 1 repeated over the first 17, check digit =
  * (10 − Σ(digit × weight mod 10) mod 10) mod 10.
  *
- * Shared home for the customer payout (T6). The refunds screen (T4) has the same rule in
- * `features/POS/refunds/utils/clabe.ts`; same messages, so both can converge here.
+ * The one CLABE check: the customer payout (T6), the refunds destination form (T4) and the POS
+ * cancel dialog (T5) all use it.
  */
 
 const WEIGHTS = [3, 7, 1] as const

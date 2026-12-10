@@ -32,6 +32,17 @@ describe('mapRefundError (§11)', () => {
     ).toBe(100)
   })
 
+  // Handoff 74 L3: error details always come under `details`; the top level is only a fallback.
+  it('reads `details` first when both carry a value', () => {
+    const info = mapRefundError(
+      apiError(409, { error: 'VERSION_CONFLICT', currentVersion: 1, details: { currentVersion: 7 } }),
+    )
+    expect(info.currentVersion).toBe(7)
+    expect(
+      mapRefundError(apiError(422, { error: 'DEDUCTIONS_EXCEED_GROSS', grossCents: 1, details: { grossCents: 89800 } })).message,
+    ).toBe('Las deducciones no pueden sumar más que lo pagado ($898.00).')
+  })
+
   it('refetches after a conflict, a settled refund, a gone refund or a lowered balance', () => {
     for (const code of ['VERSION_CONFLICT', 'REFUND_ALREADY_SETTLED', 'REFUND_NOT_FOUND', 'REFUND_NET_BELOW_SETTLED']) {
       expect(mapRefundError(apiError(409, { error: code })).refetch).toBe(true)

@@ -136,7 +136,8 @@ export function readRequestError(err: unknown): ChatbotRequestError {
     slotsUpdate: readSlotsUpdate(body),
     costCents: centsOrNull(body?.costCents),
     currentTotalCents: centsOrNull(body?.currentTotalCents),
-    grossCents: centsOrNull(body?.grossCents),
+    // Handoff 74 L3: error details always come under `details`; the top level is a fallback.
+    grossCents: centsOrNull(asRecord(body?.details)?.grossCents ?? body?.grossCents),
   }
 }
 
