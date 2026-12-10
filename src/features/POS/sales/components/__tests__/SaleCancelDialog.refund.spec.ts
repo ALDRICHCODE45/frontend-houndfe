@@ -281,11 +281,14 @@ describe('SaleCancelDialog — where the money goes', () => {
     getPreview.mockReset()
   })
 
-  it('offers three segments, «Pagar en mostrador» chosen, and sends no destination by default', async () => {
+  // Live check (Norte) #3: at 390px «Pagar en mostrador» was cut to «Pagar en mo…». Short labels,
+  // and the segments wrap instead of ellipsis (design/system.md «Labels wrap, never ellipsis»).
+  it('offers three short segments, «Mostrador» chosen, and sends no destination by default', async () => {
     const wrapper = await mountReady()
     const labels = wrapper.findAll('[data-testid="sale-cancel-destination"] [role="radio"]').map((radio) => radio.text())
-    expect(labels).toEqual(['Pagar en mostrador', 'Transferencia', 'Saldo a favor'])
-    expect(segment(wrapper, 'Pagar en mostrador').attributes('aria-checked')).toBe('true')
+    expect(labels).toEqual(['Mostrador', 'Transferencia', 'Saldo a favor'])
+    expect(segment(wrapper, 'Mostrador').attributes('aria-checked')).toBe('true')
+    expect(wrapper.get('[data-testid="sale-cancel-destination"] .hf-segmented').classes()).toContain('sale-cancel-destination-choices')
     expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
     await confirmWith(wrapper)
     expect(wrapper.emitted('confirm')![0]![2]).toEqual({})
@@ -328,7 +331,7 @@ describe('SaleCancelDialog — where the money goes', () => {
     expect(clabe.text()).toContain('La CLABE no es válida; revisa los 18 dígitos.')
 
     const credit = await mountReady({
-      refundError: { code: 'STORE_CREDIT_NOT_AVAILABLE', field: 'destination', message: 'El saldo a favor todavía no está disponible. Elige «Pagar en mostrador» o «Transferencia».' },
+      refundError: { code: 'STORE_CREDIT_NOT_AVAILABLE', field: 'destination', message: 'El saldo a favor todavía no está disponible. Elige «Mostrador» o «Transferencia».' },
     })
     expect(byId(credit, 'sale-cancel-destination-error').text()).toContain('El saldo a favor todavía no está disponible.')
   })

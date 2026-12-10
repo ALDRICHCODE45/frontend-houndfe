@@ -177,6 +177,18 @@ describe('DeductionsEditor — editable', () => {
     expect(byId(wrapper, 'deduction-percent-hint-0').text()).toContain('El sistema calcula el monto final')
   })
 
+  // Live check (Norte) #2: the row label follows the percent being typed, not the original one.
+  it('names an edited percent deduction with the percent typed, and the original while the entry is invalid', async () => {
+    const wrapper = mountEditor({ gross: 35000, deductions: [{ kind: 'PERCENT', amountCents: 3500, percent: 10 }], editable: true })
+    await byId(wrapper, 'deduction-percent-0').setValue('5')
+    const row = wrapper.get('[data-testid="deduction-row"]')
+    expect(row.text()).toContain('Cargo por cancelación (5 %)')
+    expect(row.text()).toContain('−$17.50')
+    expect(row.text()).not.toContain('(10 %)')
+    await byId(wrapper, 'deduction-percent-0').setValue('')
+    expect(wrapper.get('[data-testid="deduction-row"]').text()).toContain('Cargo por cancelación (10 %)')
+  })
+
   it('removing an expected one asks why, emits it as removed and can be undone', async () => {
     const wrapper = mountEditor({ gross: 89800, deductions: [SHIPPING, PERCENT], editable: true, showErrors: true })
     await byId(wrapper, 'deduction-remove-0').trigger('click')

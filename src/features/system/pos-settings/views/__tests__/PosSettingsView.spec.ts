@@ -390,8 +390,12 @@ describe('PosSettingsView', () => {
       await flushPromises()
       await radio(wrapper, 'pos-cancel-mode', 'Pedir aprobación desde un monto').trigger('click')
       expect(card(wrapper).text()).toContain('Monto pagado desde el que se pide aprobación')
+      // Live check (Norte) #4: no error before the field is touched or a save is tried.
+      expect(card(wrapper).text()).not.toContain('Escribe el monto pagado desde el que se pide aprobación.')
+      await cancelSave(wrapper).trigger('click')
+      await flushPromises()
+      expect(api.put).not.toHaveBeenCalled()
       expect(card(wrapper).text()).toContain('Escribe el monto pagado desde el que se pide aprobación.')
-      expect(cancelSave(wrapper).attributes('disabled')).toBeDefined()
       await input(wrapper, 'pos-cancel-threshold').setValue('1500')
       expect(card(wrapper).text()).not.toContain('Escribe el monto pagado desde el que se pide aprobación.')
       await input(wrapper, 'pos-cancel-reminder-hours').setValue('12')
@@ -409,7 +413,17 @@ describe('PosSettingsView', () => {
       const wrapper = await mountWith({ botCancelMode: 'ALWAYS_APPROVAL' })
       await input(wrapper, 'pos-cancel-reminder-hours').setValue('169')
       expect(card(wrapper).text()).toContain('Escribe un número entero de horas de 1 a 168.')
-      expect(cancelSave(wrapper).attributes('disabled')).toBeDefined()
+      await cancelSave(wrapper).trigger('click')
+      await flushPromises()
+      expect(api.put).not.toHaveBeenCalled()
+    })
+
+    it('an empty percent field left without typing shows its error once left', async () => {
+      const wrapper = mountView()
+      await flushPromises()
+      await radio(wrapper, 'pos-cancel-deduction', 'Descontar un porcentaje').trigger('click')
+      await input(wrapper, 'pos-cancel-percent').trigger('focusout') // what a blur fires, bubbling
+      expect(card(wrapper).text()).toContain('Escribe un porcentaje de 0.01 a 100')
     })
 
     it('dims the reminder hours with a reason while cancelling at once', async () => {
@@ -425,10 +439,13 @@ describe('PosSettingsView', () => {
       const wrapper = mountView()
       await flushPromises()
       await radio(wrapper, 'pos-cancel-deduction', 'Descontar un porcentaje').trigger('click')
-      expect(card(wrapper).text()).toContain('Escribe un porcentaje de 0.01 a 100')
-      expect(cancelSave(wrapper).attributes('disabled')).toBeDefined()
+      // Live check (Norte) #4: the empty percent says nothing until it is touched or a save is tried.
+      expect(card(wrapper).text()).not.toContain('Escribe un porcentaje de 0.01 a 100')
       await input(wrapper, 'pos-cancel-percent').setValue('101')
-      expect(cancelSave(wrapper).attributes('disabled')).toBeDefined()
+      expect(card(wrapper).text()).toContain('Escribe un porcentaje de 0.01 a 100')
+      await cancelSave(wrapper).trigger('click')
+      await flushPromises()
+      expect(api.put).not.toHaveBeenCalled()
       await input(wrapper, 'pos-cancel-percent').setValue('10')
       await cancelSave(wrapper).trigger('click')
       await flushPromises()

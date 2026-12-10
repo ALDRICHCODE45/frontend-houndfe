@@ -91,7 +91,7 @@ describe('useSaleCancellation — refund choices', () => {
     // T9 / doc 74 «Diferencias (T2)» #3: MANUAL without an amount ≥ 1 or an invalid percent.
     [400, { statusCode: 400, error: 'REFUND_DEDUCTION_INVALID', message: 'REFUND_DEDUCTION_INVALID' }, 'deductions', 'Revisa las deducciones: un ajuste manual necesita un monto de al menos $0.01 y el porcentaje va de 0.01 a 100.'],
     [422, { error: 'CLABE_INVALID' }, 'clabe', 'La CLABE no es válida; revisa los 18 dígitos.'],
-    [422, { error: 'STORE_CREDIT_NOT_AVAILABLE' }, 'destination', 'El saldo a favor todavía no está disponible. Elige «Pagar en mostrador» o «Transferencia».'],
+    [422, { error: 'STORE_CREDIT_NOT_AVAILABLE' }, 'destination', 'El saldo a favor todavía no está disponible. Elige «Mostrador» o «Transferencia».'],
     [422, { error: 'STORE_CREDIT_CUSTOMER_REQUIRED' }, 'destination', 'Para abonar a saldo a favor, la venta necesita un cliente.'],
   ])('%i %o → in place (%s) and in the toast', async (status, data, field, message) => {
     reject(status, data)

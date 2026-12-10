@@ -3,7 +3,8 @@
  * RequestDetailCancellation — read view of a CANCELLATION approval (handoff 74 §4.1): the sale (with
  * a link to it under `read:Sale`), the customer, what was paid, why, where the refund goes (bank
  * account masked, never the full CLABE) and the refund preview with the expected deductions and the
- * expected net. The preview is computed on read: it can change until someone decides. Once resolved,
+ * expected net. The preview is computed on read: it can change until someone decides, and only shows
+ * while the request is open (a cancelled sale previews $0.00, doc 74 «Diferencias (T2)» #5). Once resolved,
  * what was decided (doc 74 «Diferencias (T2)» #6): the internal note, the customer message of a
  * rejection, and the deductions an approval applied or removed (each with its reason).
  */
@@ -88,20 +89,41 @@ const resolution = computed(() => (props.open ? null : cancellationResolutionOf(
         <p v-if="resolution.deductions === null && resolution.removed.length === 0" class="rd-sub">
           Se aplicaron las deducciones de la sucursal.
         </p>
-        <ul v-else class="rd-kv" aria-label="Deducciones al aprobar">
-          <li v-for="line in resolution.deductions ?? []" :key="line.key" data-testid="cancellation-resolution-deduction">
-            <b>{{ line.label }}</b><span v-if="line.amount" class="rd-fig"> {{ line.amount }}</span>
-            <span v-if="line.detail"> · {{ line.detail }}</span>
+        <ul
+          v-else
+          class="rd-deduction-list"
+          aria-label="Deducciones al aprobar"
+          data-testid="cancellation-resolution-list"
+        >
+          <li
+            v-for="line in resolution.deductions ?? []"
+            :key="line.key"
+            class="rd-deduction"
+            data-testid="cancellation-resolution-deduction"
+          >
+            <span class="rd-deduction__label">{{ line.label }}</span>
+            <span v-if="line.amount" class="rd-deduction__amount rd-fig" data-testid="cancellation-resolution-amount">
+              {{ line.amount }}
+            </span>
+            <span v-if="line.detail" class="rd-deduction__detail">{{ line.detail }}</span>
           </li>
-          <li v-for="line in resolution.removed" :key="line.key" data-testid="cancellation-resolution-removed">
-            <b>Quitada: {{ line.label }}</b><span v-if="line.detail"> · {{ line.detail }}</span>
+          <li
+            v-for="line in resolution.removed"
+            :key="line.key"
+            class="rd-deduction"
+            data-testid="cancellation-resolution-removed"
+          >
+            <span class="rd-deduction__label">Quitada: {{ line.label }}</span>
+            <span v-if="line.detail" class="rd-deduction__detail">{{ line.detail }}</span>
           </li>
         </ul>
       </template>
     </section>
 
-    <h3 class="rd-subhead">Reembolso esperado</h3>
-    <DeductionsEditor :gross="gross" :deductions="expected" :editable="false" />
-    <p v-if="open" class="rd-sub">Se calcula con la política vigente de la sucursal y puede cambiar hasta que alguien decida.</p>
+    <section v-if="open" data-testid="cancellation-expected-refund" aria-labelledby="cancellation-expected-title">
+      <h3 id="cancellation-expected-title" class="rd-subhead">Reembolso esperado</h3>
+      <DeductionsEditor :gross="gross" :deductions="expected" :editable="false" />
+      <p class="rd-sub">Se calcula con la política vigente de la sucursal y puede cambiar hasta que alguien decida.</p>
+    </section>
   </div>
 </template>

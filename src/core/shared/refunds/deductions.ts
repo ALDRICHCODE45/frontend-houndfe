@@ -252,6 +252,19 @@ function isRowChanged(row: DeductionRow, value: { amountCents: number; percent: 
   return row.original.amountCents !== value.amountCents
 }
 
+/**
+ * The percent a row names now: the typed one when it is valid (0.01–100, two decimals), else the
+ * original. The row label follows the edit (live check Norte #2); `null` off PERCENT rows.
+ */
+export function rowPercent(row: DeductionRow): number | null {
+  if (row.kind !== 'PERCENT') return null
+  const parsed = parseDecimalInput(row.percentText, { maxFractionDigits: 2 })
+  if ('error' in parsed || parsed.scaled < PERCENT_MIN_SCALED || parsed.scaled > PERCENT_MAX_SCALED) {
+    return row.original?.percent ?? null
+  }
+  return parsed.scaled / 100
+}
+
 /** The row's amount as typed now, or `null` while the entry is invalid. */
 export function rowAmountCents(row: DeductionRow, grossCents: number, options: DeductionsOptions = {}): number | null {
   const value = rowValue(row, grossCents, options)

@@ -279,6 +279,47 @@
   overflow-wrap: anywhere;
 }
 
+/* CANCELLATION decision: one full-width row per deduction (label · amount, then its reason), never in
+   the narrow label column of .rd-kv (live check Norte #1). */
+.chatbot-request-detail .rd-deduction-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.chatbot-request-detail .rd-deduction {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  min-width: 0;
+}
+
+.chatbot-request-detail .rd-deduction__label {
+  min-width: 0;
+  font-weight: 600;
+  color: var(--hf-ink);
+  overflow-wrap: anywhere;
+}
+
+.chatbot-request-detail .rd-deduction__amount {
+  flex: none;
+  color: var(--hf-ink);
+  white-space: nowrap;
+}
+
+.chatbot-request-detail .rd-deduction__detail {
+  flex-basis: 100%;
+  min-width: 0;
+  color: var(--hf-muted);
+  overflow-wrap: anywhere;
+}
+
 /* ── Customer ──────────────────────────────────────────────────────────────── */
 
 .chatbot-request-detail .rd-person {

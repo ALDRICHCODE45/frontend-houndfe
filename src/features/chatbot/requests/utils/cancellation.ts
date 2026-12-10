@@ -24,6 +24,7 @@ import {
   DEDUCTION_INVALID_MESSAGE,
   deductionLabel,
   minusMoney,
+  percentText,
   toCancellationDeductions,
   type DeductionKind,
   type DeductionsEditResult,
@@ -107,7 +108,7 @@ export function cancelBlockedText(reason: CancelBlockReason | null | undefined):
 export interface CancellationResolutionLine {
   key: string
   label: string
-  /** «−$20.00» when the echo carries an amount (MANUAL); SHIPPING / PERCENT are the server's. */
+  /** «−$20.00» when the line carries an amount; «5 %» for a PERCENT without one; else `null`. */
   amount: string | null
   /** The MANUAL note and the reason of the change, joined. */
   detail: string | null
@@ -149,7 +150,7 @@ export function cancellationResolutionOf(decision: CancellationDecision | null):
         return {
           key: `d-${index}`,
           label: deductionLabel({ kind, percent }),
-          amount: kind === 'MANUAL' && cents !== null ? minusMoney(cents) : null,
+          amount: cents !== null ? minusMoney(cents) : kind === 'PERCENT' && percent !== null ? percentText(percent) : null,
           detail: detail || null,
         }
       })

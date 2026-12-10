@@ -194,7 +194,7 @@ const REFUND_ERRORS: Record<string, { field: CancelRefundErrorField; message: (d
   CLABE_INVALID: { field: 'clabe', message: () => 'La CLABE no es válida; revisa los 18 dígitos.' },
   STORE_CREDIT_NOT_AVAILABLE: {
     field: 'destination',
-    message: () => 'El saldo a favor todavía no está disponible. Elige «Pagar en mostrador» o «Transferencia».',
+    message: () => 'El saldo a favor todavía no está disponible. Elige «Mostrador» o «Transferencia».',
   },
   STORE_CREDIT_CUSTOMER_REQUIRED: {
     field: 'destination',

@@ -6,9 +6,11 @@
  * it is pending (owner S4: it repeats until resolved), and the deduction the branch computes on every
  * cancellation (owner S4). Segmented radio groups, never checkboxes. «Guardar» sends only the changed
  * keys plus the saved manager threshold (the PUT needs it); going back to the saved values disables it.
+ * A field error shows once the field was touched (typed in or left) or a save was tried, never just
+ * because an option was picked (live check Norte #4); a save with an error sends nothing.
  * Without `update:PosSettings` it is read-only.
  */
-import { computed, shallowRef, useId, watch } from 'vue'
+import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import HfMoneyInput from '@/core/shared/components/form/HfMoneyInput.vue'
 import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
@@ -68,6 +70,12 @@ const saveState = shallowRef<'idle' | 'saved' | 'error'>('idle')
 const saveError = shallowRef('')
 /** L3 field errors of the last 400, shown under each field until the form changes. */
 const serverErrors = shallowRef<CancellationFieldErrors>({})
+/** Fields typed in or left, and whether a save was tried: only then a local error shows. */
+const touched = ref({ threshold: false, hours: false, percent: false })
+const tried = shallowRef(false)
+function touch(field: keyof typeof touched.value) {
+  touched.value = { ...touched.value, [field]: true }
+}
 
 function loadSaved(saved: PosSettings) {
   mode.value = saved.botCancelMode
@@ -76,6 +84,8 @@ function loadSaved(saved: PosSettings) {
   reminderHoursText.value = String(saved.botCancelApprovalReminderHours)
   deductionType.value = saved.refundDeductionPolicy.type
   percentText.value = formatPercent(saved.refundDeductionPolicy.percent)
+  touched.value = { threshold: false, hours: false, percent: false }
+  tried.value = false
 }
 
 // Only these keys reload the form: saving another card never drops unsaved edits here.
@@ -93,6 +103,9 @@ watch(
   () => loadSaved(props.settings),
   { immediate: true },
 )
+watch(thresholdCents, () => touch('threshold'))
+watch(reminderHoursText, () => touch('hours'))
+watch(percentText, () => touch('percent'))
 watch([mode, thresholdCents, reminderHoursText, deductionType, percentText], () => {
   if (saveState.value !== 'idle') saveState.value = 'idle'
   serverErrors.value = {}
@@ -107,10 +120,12 @@ const draft = computed(() => ({
 }))
 const localErrors = computed(() => validateCancellationDraft(draft.value))
 /** Local checks first; a server field error shows where nothing local is wrong. */
+const shown = (field: keyof typeof touched.value, error: string | null) =>
+  tried.value || touched.value[field] ? error : null
 const errors = computed(() => ({
-  thresholdError: localErrors.value.thresholdError ?? serverErrors.value.thresholdError ?? null,
-  reminderHoursError: localErrors.value.reminderHoursError ?? serverErrors.value.reminderHoursError ?? null,
-  percentError: localErrors.value.percentError ?? serverErrors.value.percentError ?? null,
+  thresholdError: shown('threshold', localErrors.value.thresholdError) ?? serverErrors.value.thresholdError ?? null,
+  reminderHoursError: shown('hours', localErrors.value.reminderHoursError) ?? serverErrors.value.reminderHoursError ?? null,
+  percentError: shown('percent', localErrors.value.percentError) ?? serverErrors.value.percentError ?? null,
 }))
 const showsThreshold = computed(() => mode.value === 'APPROVAL_ABOVE_THRESHOLD')
 const remindsTeam = computed(() => mode.value !== 'INSTANT')
@@ -124,7 +139,8 @@ const valid = computed(
 )
 const changes = computed(() => cancellationChanges(props.settings, draft.value))
 const changed = computed(() => Object.keys(changes.value).length > 0)
-const canSave = computed(() => props.canUpdate && valid.value && changed.value && !props.saving)
+/** Enabled with any change: a save with an error shows the errors instead of sending (Norte #4). */
+const canSave = computed(() => props.canUpdate && changed.value && !props.saving)
 
 function onMode(value: string) {
   const match = BOT_CANCEL_MODES.find((option) => option === value)
@@ -137,6 +153,8 @@ function onDeduction(value: string) {
 
 async function onSave() {
   if (!canSave.value) return
+  tried.value = true
+  if (!valid.value) return
   try {
     await props.save({
       manualPriceManagerApprovalPercent: props.settings.manualPriceManagerApprovalPercent,
@@ -172,7 +190,7 @@ async function onSave() {
         <p class="text-[13px] text-(--hf-muted)">{{ BOT_CANCEL_SCOPE_NOTE }}</p>
       </div>
 
-      <div v-if="showsThreshold" class="space-y-1.5">
+      <div v-if="showsThreshold" class="space-y-1.5" @focusout="touch('threshold')">
         <label :for="ids.threshold" class="block text-[13px] font-semibold text-(--hf-ink)">
           Monto pagado desde el que se pide aprobación
         </label>
@@ -236,7 +254,7 @@ async function onSave() {
         <p class="text-[13px] text-(--hf-muted)" data-testid="pos-cancel-deduction-help">{{ deductionHelp(deductionType) }}</p>
       </div>
 
-      <div v-if="showsPercent" class="space-y-1.5">
+      <div v-if="showsPercent" class="space-y-1.5" @focusout="touch('percent')">
         <label :for="ids.percent" class="block text-[13px] font-semibold text-(--hf-ink)">Porcentaje a descontar</label>
         <div class="flex items-center gap-2">
           <UInput

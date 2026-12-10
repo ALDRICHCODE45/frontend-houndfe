@@ -1,0 +1,13 @@
+/*
+ * Refund destination of the POS cancel dialog (live check Norte #3). design/system.md «Segmented
+ * control»: labels wrap, never ellipsis; the 44px target stays at every width (the dialog is a
+ * phone sheet at 390px, where three labels share about 110px each).
+ */
+.hf-ui .sale-cancel-destination-choices .hf-segmented__segment {
+  min-height: 44px;
+  padding: 6px 8px;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: normal;
+  text-overflow: clip;
+}

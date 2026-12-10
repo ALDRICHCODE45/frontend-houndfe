@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * SaleCancelDestinationField — where the refund of a POS cancel goes (handoff 74 §3, §5.5; T5), as a
- * segmented control (no checkboxes): «Pagar en mostrador» (default, no destination), «Transferencia»
+ * segmented control (no checkboxes): «Mostrador» (default, no destination: paid at the counter; short
+ * so it reads whole at 390px, live check Norte #3), «Transferencia»
  * (CLABE checked here with the backend rule, and the holder) or «Saldo a favor» (only with a
  * customer; before backend T4 the server answers STORE_CREDIT_NOT_AVAILABLE). A server CLABE_INVALID
  * lands on the CLABE field, a STORE_CREDIT_* refusal under the choice.
@@ -16,6 +17,7 @@ import {
   type CancelDestinationType,
   type CancelRefundError,
 } from '../utils/saleCancelRefund.utils'
+import '../styles/sale-cancel-destination.css'
 
 const props = withDefaults(
   defineProps<{
@@ -30,7 +32,7 @@ const props = withDefaults(
 const emit = defineEmits<{ 'update:modelValue': [value: CancelDestinationDraft] }>()
 
 const items = computed(() => [
-  { value: 'COUNTER', label: 'Pagar en mostrador' },
+  { value: 'COUNTER', label: 'Mostrador' },
   { value: 'BANK_TRANSFER', label: 'Transferencia' },
   { value: 'STORE_CREDIT', label: 'Saldo a favor', disabled: !props.hasCustomer },
 ])
@@ -62,6 +64,7 @@ function pick(value: string) {
   <section class="space-y-3" data-testid="sale-cancel-destination">
     <p id="sale-cancel-destination-label" class="text-sm font-semibold text-highlighted">¿Cómo se devuelve el dinero?</p>
     <HfSegmented
+      class="sale-cancel-destination-choices"
       :items="items"
       :model-value="modelValue.type"
       labelledby="sale-cancel-destination-label"

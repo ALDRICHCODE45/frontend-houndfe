@@ -201,6 +201,57 @@ describe('CANCELLATION detail — the resolution', () => {
     expect(block.find('[data-testid="cancellation-resolution-deduction"]').exists()).toBe(false)
   })
 
+  // Live check (Norte) #1: on read, a resolved request's preview is recomputed on a cancelled sale
+  // (paid 0, T2 #5): «Reembolso esperado: Pagado $0.00» is misleading, so it is hidden.
+  it.each([
+    ['resolved', { status: 'RESOLVED', displayStatus: 'RESOLVED' }],
+    ['cancelled', { status: 'CANCELLED', displayStatus: 'CANCELLED', cancelReason: 'SALE_CANCELED' }],
+  ])('a %s request hides the expected refund block', async (_label, state) => {
+    const wrapper = await mountView(
+      makeCancellationDetail(
+        {
+          salePaidCents: 0,
+          refundPreview: { grossCents: 0, expectedDeductions: [], expectedNetCents: 0, deductions: null, netCents: null, destination: null },
+          resolution: state.status === 'RESOLVED'
+            ? ({ action: 'APPROVE_CANCELLATION', resolvedBy: { id: 'u-2', displayName: 'Ana' }, resolvedAt: '2026-12-11T18:00:00.000Z' } as CancellationDecision['resolution'])
+            : null,
+        },
+        { ...state, allowedActions: [] } as Partial<ChatbotRequestDetail>,
+      ),
+    )
+    const decision = wrapper.get('[data-testid="cancellation-decision"]')
+    expect(decision.text()).not.toContain('Reembolso esperado')
+    expect(decision.find('[data-testid="deductions-editor"]').exists()).toBe(false)
+    expect(decision.find('[data-testid="cancellation-expected-refund"]').exists()).toBe(false)
+  })
+
+  it('an open request keeps the expected refund block', async () => {
+    const wrapper = await mountView(makeCancellationDetail())
+    expect(wrapper.get('[data-testid="cancellation-expected-refund"]').text()).toContain('Reembolso esperado')
+  })
+
+  // Live check (Norte) #1: each applied line shows its amount (or «x %» for a PERCENT without one), in
+  // its own row list, never inside the narrow label column of the key/value grid.
+  it('shows the amount of each applied deduction, or the percent, in a row list outside the key/value grid', async () => {
+    const wrapper = await mountView(
+      resolved({
+        action: 'APPROVE_CANCELLATION',
+        deductions: [
+          { kind: 'SHIPPING', amountCents: 9900, reason: null },
+          { kind: 'PERCENT', percent: 5, reason: 'Se acordó 5 %' },
+          { kind: 'MANUAL', amountCents: 2000, note: 'Bolsa abierta', reason: 'Bolsa de regalo abierta' },
+        ],
+        removedDeductions: [{ kind: 'SHIPPING', reason: 'Recogió en tienda' }],
+      }),
+    )
+    const rows = wrapper.findAll('[data-testid="cancellation-resolution-deduction"]')
+    const amounts = rows.map((row) => row.get('[data-testid="cancellation-resolution-amount"]').text())
+    expect(amounts).toEqual(['−$99.00', '5 %', '−$20.00'])
+    const list = wrapper.get('[data-testid="cancellation-resolution-list"]')
+    expect(list.classes()).not.toContain('rd-kv')
+    expect(list.classes()).toContain('rd-deduction-list')
+  })
+
   it('an open request has no resolution block', async () => {
     const wrapper = await mountView(makeCancellationDetail())
     expect(wrapper.find('[data-testid="cancellation-resolution"]').exists()).toBe(false)

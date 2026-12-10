@@ -34,6 +34,7 @@ import {
   rowAmountCents,
   rowIsServerComputed,
   rowNeedsReason,
+  rowPercent,
   rowsFrom,
   type Deduction,
   type DeductionRow,
@@ -106,7 +107,7 @@ function amountOf(row: DeductionRow): string {
   return cents === null ? '—' : minusMoney(cents)
 }
 function labelOf(row: DeductionRow): string {
-  return deductionLabel({ kind: row.kind, percent: row.original?.percent })
+  return deductionLabel({ kind: row.kind, percent: rowPercent(row) })
 }
 function appliedLine(row: DeductionRow): string | null {
   return row.applied ? appliedDeductionLine(row.applied, formatShortDateTime) : null
