@@ -35,6 +35,12 @@ const CREDIT_DEFAULTS = {
   creditRemindersEnabled: false,
   creditReminderOffsetsDays: [-3, 0, 7],
 }
+const CANCEL_DEFAULTS = {
+  botCancelMode: 'INSTANT' as const,
+  botCancelApprovalThresholdCents: null,
+  botCancelApprovalReminderHours: 24,
+  refundDeductionPolicy: { type: 'NONE' as const, percent: null },
+}
 const mounted: VueWrapper[] = []
 
 function mountView() {
@@ -59,12 +65,14 @@ beforeEach(() => {
     stockDeductionMode: 'AT_SALE',
     reservedStockPolicy: 'BLOCK',
     ...CREDIT_DEFAULTS,
+    ...CANCEL_DEFAULTS,
     updatedAt: '2026-12-05T16:20:11.512Z',
   })
   api.put.mockImplementation(async (_tenant, body) => ({
     stockDeductionMode: 'AT_SALE' as const,
     reservedStockPolicy: 'BLOCK' as const,
     ...CREDIT_DEFAULTS,
+    ...CANCEL_DEFAULTS,
     ...body,
     updatedAt: '2026-12-06T10:00:00.000Z',
   }))
@@ -265,6 +273,7 @@ describe('PosSettingsView', () => {
         stockDeductionMode: 'AT_SALE',
         reservedStockPolicy: 'BLOCK',
         ...CREDIT_DEFAULTS,
+        ...CANCEL_DEFAULTS,
         defaultCreditLimitCents: 50000,
         updatedAt: null,
       })
@@ -317,6 +326,169 @@ describe('PosSettingsView', () => {
     })
   })
 
+  // bot-cancellations T2 (handoff 74 §2): «Cancelaciones y reembolsos».
+  describe('cancellations and refunds', () => {
+    const card = (wrapper: VueWrapper) => wrapper.get('[data-testid="pos-cancel-rules"]')
+    const radio = (wrapper: VueWrapper, group: string, label: string) =>
+      wrapper.get(`[data-testid="${group}"]`).findAll('[role="radio"]').find((node) => node.text() === label)!
+    const cancelSave = (wrapper: VueWrapper) => wrapper.get('[data-testid="pos-cancel-save"]')
+    const input = (wrapper: VueWrapper, id: string) => wrapper.get(`[data-testid="${id}"]`)
+    const mountWith = async (overrides: Record<string, unknown>) => {
+      api.get.mockResolvedValueOnce({
+        manualPriceManagerApprovalPercent: 15,
+        stockDeductionMode: 'AT_SALE',
+        reservedStockPolicy: 'BLOCK',
+        ...CREDIT_DEFAULTS,
+        ...CANCEL_DEFAULTS,
+        ...overrides,
+        updatedAt: null,
+      } as never)
+      const wrapper = mountView()
+      await flushPromises()
+      return wrapper
+    }
+
+    it('shows the owner wording with the saved values, the WhatsApp scope and no checkboxes', async () => {
+      const wrapper = mountView()
+      await flushPromises()
+      const text = card(wrapper).text()
+      expect(text).toContain('Cancelaciones y reembolsos')
+      expect(text).toContain('WhatsApp')
+      expect(radio(wrapper, 'pos-cancel-mode', 'Cancelar al momento').attributes('aria-checked')).toBe('true')
+      expect(radio(wrapper, 'pos-cancel-mode', 'Pedir aprobación desde un monto').attributes('aria-checked')).toBe('false')
+      expect(radio(wrapper, 'pos-cancel-mode', 'Pedir siempre aprobación').attributes('aria-checked')).toBe('false')
+      expect(radio(wrapper, 'pos-cancel-deduction', 'No descontar').attributes('aria-checked')).toBe('true')
+      expect(text).toContain('Descontar el envío pagado')
+      expect(text).toContain('Descontar un porcentaje')
+      expect(text).toContain('Recordar al equipo cada')
+      expect(text).toContain('horas mientras siga pendiente')
+      // Owner S4: the expected deduction applies to every cancellation and can be edited with a reason.
+      expect(input(wrapper, 'pos-cancel-deduction-note').text()).toContain('POS')
+      expect(input(wrapper, 'pos-cancel-deduction-note').text()).toContain('motivo')
+      expect(wrapper.find('[data-testid="pos-cancel-threshold"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="pos-cancel-percent"]').exists()).toBe(false)
+      expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
+      expect(cancelSave(wrapper).attributes('disabled')).toBeDefined()
+    })
+
+    it('PUTs only the changed keys with the saved manager threshold', async () => {
+      const wrapper = mountView()
+      await flushPromises()
+      await radio(wrapper, 'pos-cancel-mode', 'Pedir siempre aprobación').trigger('click')
+      await cancelSave(wrapper).trigger('click')
+      await flushPromises()
+      expect(api.put).toHaveBeenCalledTimes(1)
+      expect(api.put).toHaveBeenCalledWith('tenant-1', {
+        manualPriceManagerApprovalPercent: 15,
+        botCancelMode: 'ALWAYS_APPROVAL',
+      })
+      expect(card(wrapper).text()).toContain('Guardado')
+    })
+
+    it('shows the threshold only with «desde un monto», requires it and sends it in cents', async () => {
+      const wrapper = mountView()
+      await flushPromises()
+      await radio(wrapper, 'pos-cancel-mode', 'Pedir aprobación desde un monto').trigger('click')
+      expect(card(wrapper).text()).toContain('Monto pagado desde el que se pide aprobación')
+      expect(card(wrapper).text()).toContain('Escribe el monto pagado desde el que se pide aprobación.')
+      expect(cancelSave(wrapper).attributes('disabled')).toBeDefined()
+      await input(wrapper, 'pos-cancel-threshold').setValue('1500')
+      expect(card(wrapper).text()).not.toContain('Escribe el monto pagado desde el que se pide aprobación.')
+      await input(wrapper, 'pos-cancel-reminder-hours').setValue('12')
+      await cancelSave(wrapper).trigger('click')
+      await flushPromises()
+      expect(api.put).toHaveBeenCalledWith('tenant-1', {
+        manualPriceManagerApprovalPercent: 15,
+        botCancelMode: 'APPROVAL_ABOVE_THRESHOLD',
+        botCancelApprovalThresholdCents: 150000,
+        botCancelApprovalReminderHours: 12,
+      })
+    })
+
+    it('blocks reminder hours outside 1–168', async () => {
+      const wrapper = await mountWith({ botCancelMode: 'ALWAYS_APPROVAL' })
+      await input(wrapper, 'pos-cancel-reminder-hours').setValue('169')
+      expect(card(wrapper).text()).toContain('Escribe un número entero de horas de 1 a 168.')
+      expect(cancelSave(wrapper).attributes('disabled')).toBeDefined()
+    })
+
+    it('dims the reminder hours with a reason while cancelling at once', async () => {
+      const wrapper = mountView()
+      await flushPromises()
+      expect(input(wrapper, 'pos-cancel-reminder-hours').attributes('disabled')).toBeDefined()
+      expect(input(wrapper, 'pos-cancel-reminder-off').text()).toContain('aprobación')
+      await radio(wrapper, 'pos-cancel-mode', 'Pedir siempre aprobación').trigger('click')
+      expect(input(wrapper, 'pos-cancel-reminder-hours').attributes('disabled')).toBeUndefined()
+    })
+
+    it('asks the percent only with «Descontar un porcentaje» and validates 0.01–100', async () => {
+      const wrapper = mountView()
+      await flushPromises()
+      await radio(wrapper, 'pos-cancel-deduction', 'Descontar un porcentaje').trigger('click')
+      expect(card(wrapper).text()).toContain('Escribe un porcentaje de 0.01 a 100')
+      expect(cancelSave(wrapper).attributes('disabled')).toBeDefined()
+      await input(wrapper, 'pos-cancel-percent').setValue('101')
+      expect(cancelSave(wrapper).attributes('disabled')).toBeDefined()
+      await input(wrapper, 'pos-cancel-percent').setValue('10')
+      await cancelSave(wrapper).trigger('click')
+      await flushPromises()
+      expect(api.put).toHaveBeenCalledWith('tenant-1', {
+        manualPriceManagerApprovalPercent: 15,
+        refundDeductionPolicy: { type: 'PERCENT', percent: 10 },
+      })
+    })
+
+    it('loads a saved threshold and percent, and going back to them disables Guardar', async () => {
+      const wrapper = await mountWith({
+        botCancelMode: 'APPROVAL_ABOVE_THRESHOLD',
+        botCancelApprovalThresholdCents: 50000,
+        refundDeductionPolicy: { type: 'PERCENT', percent: 12.5 },
+      })
+      expect((input(wrapper, 'pos-cancel-threshold').element as HTMLInputElement).value).toBe('500.00')
+      expect((input(wrapper, 'pos-cancel-percent').element as HTMLInputElement).value).toBe('12.5')
+      await radio(wrapper, 'pos-cancel-deduction', 'Descontar el envío pagado').trigger('click')
+      expect(cancelSave(wrapper).attributes('disabled')).toBeUndefined()
+      await radio(wrapper, 'pos-cancel-deduction', 'Descontar un porcentaje').trigger('click')
+      expect(cancelSave(wrapper).attributes('disabled')).toBeDefined()
+    })
+
+    it('maps a 400 to Spanish', async () => {
+      api.put.mockRejectedValueOnce({
+        response: { status: 400, data: { statusCode: 400, message: 'botCancelApprovalThresholdCents is required' } },
+      })
+      const wrapper = await mountWith({ botCancelApprovalThresholdCents: 50000 })
+      await radio(wrapper, 'pos-cancel-mode', 'Pedir aprobación desde un monto').trigger('click')
+      await cancelSave(wrapper).trigger('click')
+      await flushPromises()
+      expect(card(wrapper).text()).toContain('Escribe el monto pagado desde el que se pide aprobación.')
+      expect(card(wrapper).text()).not.toContain('Guardado')
+    })
+
+    it('saving it keeps an unsaved edit in another card, and the other cards never send its keys', async () => {
+      const wrapper = mountView()
+      await flushPromises()
+      await input(wrapper, 'pos-credit-days').setValue('30')
+      await radio(wrapper, 'pos-cancel-deduction', 'Descontar el envío pagado').trigger('click')
+      await cancelSave(wrapper).trigger('click')
+      await flushPromises()
+      expect((input(wrapper, 'pos-credit-days').element as HTMLInputElement).value).toBe('30')
+      await wrapper.get('[data-testid="pos-credit-save"]').trigger('click')
+      await flushPromises()
+      expect(Object.keys(api.put.mock.calls[1]![1]).some((key) => key.startsWith('botCancel') || key === 'refundDeductionPolicy')).toBe(false)
+    })
+
+    it('is read-only without update:PosSettings', async () => {
+      auth.codes = new Set(['read:PosSettings'])
+      const wrapper = await mountWith({ botCancelMode: 'APPROVAL_ABOVE_THRESHOLD', botCancelApprovalThresholdCents: 50000 })
+      expect(radio(wrapper, 'pos-cancel-mode', 'Pedir siempre aprobación').attributes('disabled')).toBeDefined()
+      expect(radio(wrapper, 'pos-cancel-deduction', 'No descontar').attributes('disabled')).toBeDefined()
+      expect(input(wrapper, 'pos-cancel-threshold').attributes('disabled')).toBeDefined()
+      expect(input(wrapper, 'pos-cancel-reminder-hours').attributes('disabled')).toBeDefined()
+      expect(wrapper.find('[data-testid="pos-cancel-save"]').exists()).toBe(false)
+      expect(card(wrapper).text()).toContain('Solo lectura')
+    })
+  })
+
   // Live audit H3, L4, M6: readable choices on a phone, one PIN label, the note under both groups, the
   // reminder days off while reminders are off, 44px «Guardar».
   describe('live audit', () => {
@@ -366,7 +538,7 @@ describe('PosSettingsView', () => {
     it('«Guardar» of each card is a 44px control', async () => {
       const wrapper = mountView()
       await flushPromises()
-      for (const id of ['pos-settings-save', 'pos-stock-save', 'pos-credit-save']) {
+      for (const id of ['pos-settings-save', 'pos-stock-save', 'pos-credit-save', 'pos-cancel-save']) {
         expect(wrapper.get(`[data-testid="${id}"]`).classes()).toContain('min-h-11')
       }
     })
