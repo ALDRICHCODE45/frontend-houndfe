@@ -204,6 +204,23 @@ describe('saleApi.updateRefundDeductions (§5.4)', () => {
     })
     expect(result.version).toBe(4)
   })
+
+  // Backend T2 (dev): the PATCH is a full replace {expectedVersion, reason, deductions} and rejects
+  // unknown keys; `removedDeductions` arrives optional in backend T3. Until then it never goes out.
+  it('never sends removedDeductions (backend T2 rejects unknown keys)', async () => {
+    patch.mockResolvedValue({ data: newRefund({ version: 4 }) })
+    await saleApi.updateRefundDeductions(REFUND_ID, {
+      expectedVersion: 3,
+      reason: 'Recogió en tienda',
+      deductions: [],
+      removedDeductions: [{ kind: 'SHIPPING', reason: 'Recogió en tienda' }],
+    })
+    expect(patch).toHaveBeenCalledWith(`/sales/refunds/${REFUND_ID}/deductions`, {
+      expectedVersion: 3,
+      reason: 'Recogió en tienda',
+      deductions: [],
+    })
+  })
 })
 
 // T9 / doc 74 «Diferencias (T2)» #10: backend T2 answers a partial refund until T3.

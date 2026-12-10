@@ -760,9 +760,9 @@ export function toRefundDeductionsBody(patch: RefundDeductionsPatch): RefundDedu
       }
       return { kind: 'SHIPPING', ...withReason }
     }),
-    ...(patch.removedDeductions?.length
-      ? { removedDeductions: patch.removedDeductions.map((item) => ({ kind: item.kind, reason: item.reason.trim() })) }
-      : {}),
+    // Backend T2 (dev): a full replace that rejects unknown keys; removing a policy deduction is the
+    // new list without it plus the general `reason`. `removedDeductions` arrives optional in backend
+    // T3; the UI still collects the per-item reasons, but they do not go out until then.
   }
 }
 
