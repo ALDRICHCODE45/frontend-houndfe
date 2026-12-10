@@ -226,9 +226,11 @@ describe('PendingRefundsView', () => {
 
     it('gives the folio, the customer, the channel and the destination floors they never shrink below', () => {
       expect(col('folio')).toMatchObject({ size: 184, minSize: 160 })
-      expect(col('customer')).toMatchObject({ size: 184, minSize: 140 })
+      expect(col('customer')).toMatchObject({ size: 184, minSize: 144 })
       expect(col('channel')).toMatchObject({ size: 128, minSize: 120 })
-      expect(col('destination')).toMatchObject({ size: 216, minSize: 152 })
+      expect(col('destination')).toMatchObject({ size: 216, minSize: 140 })
+      // T4 recheck: the «Antigüedad» header needs ~75px of text after padding, grip and menu.
+      expect(col('age')).toMatchObject({ size: 112, minSize: 104 })
     })
 
     // Live check T4 D3: at 1440 with the sidebar open the surface is 1022px; the floors added up to
@@ -259,7 +261,8 @@ describe('PendingRefundsView', () => {
         expect(room).toBeGreaterThanOrEqual(overflow)
         const widths = columns.map((_, index) => sizes[index]! - Math.ceil((Math.max(0, overflow) * rooms[index]!) / room))
         const byId = Object.fromEntries(columns.map((column, index) => [column.id, widths[index]!]))
-        expect(byId.customer).toBeGreaterThanOrEqual(140)
+        expect(byId.customer).toBeGreaterThanOrEqual(144)
+        expect(byId.age).toBeGreaterThanOrEqual(104)
         columns.forEach((column, index) => expect(widths[index]!).toBeGreaterThanOrEqual(floorOf(column)))
       })
 

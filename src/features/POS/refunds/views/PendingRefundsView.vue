@@ -163,9 +163,9 @@ const columns: TableColumn<RefundView>[] = [
     minSize: 160,
     meta: { total: { kind: 'count', label: (n) => `${n} ${n === 1 ? 'reembolso' : 'reembolsos'}` } },
   },
-  { id: 'customer', header: 'Cliente', size: 184, minSize: 140 },
+  { id: 'customer', header: 'Cliente', size: 184, minSize: 144 },
   { id: 'channel', header: 'Canal', size: 128, minSize: 120 },
-  { id: 'destination', header: 'Destino', size: 216, minSize: 152 },
+  { id: 'destination', header: 'Destino', size: 216, minSize: 140 },
   { id: 'netCents', header: 'Neto', size: 112, meta: { class: right, total: centsSum((row) => row.netCents) } },
   { id: 'settledCents', header: 'Pagado', size: 112, meta: { class: right, total: centsSum((row) => row.settledCents) } },
   {
@@ -174,7 +174,7 @@ const columns: TableColumn<RefundView>[] = [
     size: 112,
     meta: { class: right, total: centsSum((row) => row.remainingCents) },
   },
-  { id: 'age', header: 'Antigüedad', size: 104, minSize: 96 },
+  { id: 'age', header: 'Antigüedad', size: 112, minSize: 104 },
   { id: 'actions', header: 'Acciones', meta: { class: { th: 'w-16', td: 'w-16 text-right' } } },
 ]
 
