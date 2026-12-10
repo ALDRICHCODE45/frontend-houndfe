@@ -108,7 +108,8 @@ export function useSettleRefund(options: UseSettleRefundOptions = {}) {
     try {
       const response = await send(refundId, current)
       attempt = null
-      refreshPending(response.saleId)
+      // A store-credit payout refund has no sale (§5.1): only the refunds slots refresh.
+      refreshPending(response.saleId ?? undefined)
       return { status: 'settled', response, request: current.request }
     } catch (caught) {
       const error = mapSettlementError(caught)

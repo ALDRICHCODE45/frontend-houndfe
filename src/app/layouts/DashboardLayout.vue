@@ -9,7 +9,8 @@ import { useSidebar } from '@/app/composables/useSidebar'
 import { useDashboard } from '@/app/composables/useDashboard'
 import { useBreadcrumb } from '@/app/composables/useBreadcrumb'
 import { defineShortcuts } from '@nuxt/ui/runtime/composables/defineShortcuts.js'
-import { PENDING_REFUNDS_PATH, ZONE_VALIDATIONS_PATH } from '@/app/navigation/navigation.registry'
+import { CHATBOT_REQUESTS_PATH, PENDING_REFUNDS_PATH, ZONE_VALIDATIONS_PATH } from '@/app/navigation/navigation.registry'
+import { usePendingCancellationsCount } from '@/features/chatbot/requests/composables/usePendingCancellationsCount'
 import { usePendingRefundsCount } from '@/features/POS/refunds/composables/usePendingRefundsCount'
 import { BACKORDERS_PATH, useReservedBackordersCount } from '@/features/POS/backorders'
 import { usePendingZoneValidationsCount } from '@/features/shipping/delivery-zones/composables/usePendingZoneValidationsCount'
@@ -84,6 +85,8 @@ const { count: pendingRefundsCount } = usePendingRefundsCount()
 const { count: reservedBackordersCount } = useReservedBackordersCount()
 // Pending chatbot zone validations; no request without validate:DeliveryZone.
 const { count: pendingZoneValidationsCount } = usePendingZoneValidationsCount()
+// Pending CANCELLATION approvals on «Solicitudes»; only with approve:SaleCancellation (0 otherwise).
+const { count: pendingCancellationsCount } = usePendingCancellationsCount()
 
 // First LETTER of the label: the super-admin scope is "(Global)", whose first
 // character is a parenthesis.
@@ -120,6 +123,7 @@ function navigationFor(collapsed: boolean): NavigationMenuItem[] {
     [PENDING_REFUNDS_PATH]: pendingRefundsCount.value,
     [BACKORDERS_PATH]: reservedBackordersCount.value,
     [ZONE_VALIDATIONS_PATH]: pendingZoneValidationsCount.value,
+    [CHATBOT_REQUESTS_PATH]: pendingCancellationsCount.value,
   })
 
   return items.map((item) => {

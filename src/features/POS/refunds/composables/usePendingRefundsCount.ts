@@ -10,7 +10,8 @@ import { refundQueryKeys } from './refundQueryKeys'
  * the lightest `GET /sales/refunds?limit=1` page (branch-wide, without filters). Before backend T3
  * the endpoint does not exist yet and the badge reads `pagination.total` of `/pending` (§12).
  * Under the pending-refunds prefix, so a settlement refreshes it with the list. No request without
- * `SaleRefund` read.
+ * `SaleRefund` read. A failure (also a payload the FE cannot read) is `null`: the menu shows an
+ * error chip, never a silent 0.
  */
 async function loadOpenCount(signal: AbortSignal | undefined): Promise<number> {
   try {
@@ -39,6 +40,10 @@ export function usePendingRefundsCount() {
   })
 
   return {
-    count: computed(() => (enabled.value ? (query.data.value ?? 0) : 0)),
+    count: computed<number | null>(() => {
+      if (!enabled.value) return 0
+      if (query.isError.value) return null
+      return query.data.value ?? 0
+    }),
   }
 }

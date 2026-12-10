@@ -12,6 +12,7 @@ const list = vi.hoisted(() => ({
   error: null as unknown as import('vue').Ref<boolean>,
   mode: null as unknown as import('vue').Ref<'full' | 'legacy'>,
   openCount: null as unknown as import('vue').Ref<number>,
+  settledCount: null as unknown as import('vue').Ref<number | null>,
   refetch: vi.fn(),
   lastOptions: null as null | {
     enabled: () => boolean
@@ -31,6 +32,7 @@ vi.mock('../../composables/useRefundsList', async () => {
         rows: list.rows,
         mode: list.mode,
         openCount: list.openCount,
+        settledCount: list.settledCount,
         total: computed(() => list.rows.value.length),
         totalPages: computed(() => 1),
         isInitialLoading: list.loading,
@@ -145,6 +147,7 @@ function resetState() {
   list.error = ref(false)
   list.mode = ref('full')
   list.openCount = ref(7)
+  list.settledCount = ref(null)
   list.refetch.mockReset()
   router.push.mockReset()
   router.replace.mockReset()
@@ -167,6 +170,15 @@ describe('PendingRefundsView', () => {
     await tabs[1]!.trigger('click')
     expect(list.lastOptions!.filters.value.tab).toBe('SETTLED')
     expect(list.lastOptions!.page()).toBe(1)
+  })
+
+  // L3: counts.settled shows on «Pagados»; a backend without it shows no count there.
+  it('shows counts.settled on «Pagados» when the backend sends it', async () => {
+    list.settledCount = ref(31)
+    const wrapper = mountView()
+    const tabs = wrapper.findAll('[role="tab"]')
+    expect(tabs[1]!.get('.hf-views__count').text()).toBe('31')
+    expect(tabs[0]!.get('.hf-views__count').text()).toBe('7')
   })
 
   it('filters by destination and channel and searches on the server', async () => {

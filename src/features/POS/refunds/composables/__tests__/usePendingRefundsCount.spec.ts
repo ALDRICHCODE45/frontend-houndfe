@@ -55,6 +55,16 @@ describe('usePendingRefundsCount (nav badge)', () => {
     expect(result.count.value).toBe(4)
   })
 
+  // F2: a payload the FE cannot read (ZodError) is an error state (null), never a silent 0.
+  it('reads null (error) when the list cannot be read, instead of 0', async () => {
+    const { ZodError } = await import('zod')
+    listRefunds.mockRejectedValue(new ZodError([]))
+    const { result } = withQuery(() => usePendingRefundsCount())
+    await flushPromises()
+    expect(listPending).not.toHaveBeenCalled()
+    expect(result.count.value).toBeNull()
+  })
+
   it('does not fire without SaleRefund read and reads 0', async () => {
     auth.canRead = false
     const { result } = withQuery(() => usePendingRefundsCount())

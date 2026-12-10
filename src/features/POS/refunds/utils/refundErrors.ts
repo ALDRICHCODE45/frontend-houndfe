@@ -28,6 +28,7 @@ export type RefundErrorCode =
   | 'VALIDATION'
   | 'RESPONSE_INVALID'
   | 'NETWORK'
+  | 'SERVER'
   | 'UNEXPECTED'
 
 export interface RefundErrorInfo {
@@ -93,6 +94,7 @@ const MESSAGES: Record<string, (body: Record<string, unknown>) => string> = {
 
 const VALIDATION_MESSAGE = 'Revisa los datos marcados e intenta de nuevo.'
 const NETWORK_MESSAGE = 'No pudimos conectar. Revisa tu conexión e intenta de nuevo.'
+const SERVER_MESSAGE = 'El servidor no pudo completar la operación. Intenta de nuevo en unos minutos.'
 const UNEXPECTED_MESSAGE = 'No pudimos guardar el cambio. Recarga la página e intenta de nuevo.'
 const RESPONSE_MESSAGE = 'Guardamos el cambio, pero no pudimos leer la respuesta. Actualizamos los datos.'
 
@@ -145,6 +147,9 @@ export function mapRefundError(error: unknown): RefundErrorInfo {
     return info('UNEXPECTED', UNEXPECTED_MESSAGE, body)
   }
   if (envelope.status === 404) return info('REFUND_NOT_FOUND', MESSAGES.REFUND_NOT_FOUND!(body), body)
+  // A 5xx is the server's fault; «No pudimos conectar» stays for answers that never came (F6).
+  if (typeof envelope.status === 'number' && envelope.status >= 500) return info('SERVER', SERVER_MESSAGE, body)
+  if (typeof envelope.status === 'number') return info('UNEXPECTED', UNEXPECTED_MESSAGE, body)
   return info('NETWORK', NETWORK_MESSAGE, body)
 }
 

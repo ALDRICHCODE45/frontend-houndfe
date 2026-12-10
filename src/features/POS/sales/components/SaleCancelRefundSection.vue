@@ -60,7 +60,7 @@ const policyLine = computed(() => {
     <template v-else-if="status === 'ready' && preview">
       <p v-if="policyLine" class="text-sm text-muted" data-testid="sale-cancel-policy">{{ policyLine }}</p>
       <p v-if="!canEditDeductions" class="text-sm text-muted" data-testid="sale-cancel-deductions-readonly">
-        Se aplican las deducciones sugeridas. Para cambiarlas necesitas el permiso «Deducciones de reembolsos».
+        Se aplican las deducciones sugeridas. Para cambiarlas necesitas el permiso «Cambiar las deducciones de un reembolso».
       </p>
       <DeductionsEditor
         :gross="preview.paidCents"

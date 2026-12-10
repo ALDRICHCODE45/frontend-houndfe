@@ -81,7 +81,7 @@ vi.mock('@/app/composables/useSidebar', async () => {
   }
 })
 
-const pendingRefunds = vi.hoisted(() => ({ count: null as unknown as Ref<number> }))
+const pendingRefunds = vi.hoisted(() => ({ count: null as unknown as Ref<number | null> }))
 vi.mock('@/features/POS/refunds/composables/usePendingRefundsCount', async () => {
   const { ref } = await vi.importActual<typeof import('vue')>('vue')
   pendingRefunds.count = ref(0)
@@ -93,6 +93,13 @@ vi.mock('@/features/POS/backorders/composables/useReservedBackordersCount', asyn
   const { ref } = await vi.importActual<typeof import('vue')>('vue')
   reservedBackorders.count = ref(0)
   return { useReservedBackordersCount: () => ({ count: reservedBackorders.count }) }
+})
+
+const pendingCancellations = vi.hoisted(() => ({ count: null as unknown as Ref<number | null> }))
+vi.mock('@/features/chatbot/requests/composables/usePendingCancellationsCount', async () => {
+  const { ref } = await vi.importActual<typeof import('vue')>('vue')
+  pendingCancellations.count = ref(0)
+  return { usePendingCancellationsCount: () => ({ count: pendingCancellations.count }) }
 })
 
 const pendingZoneValidations = vi.hoisted(() => ({ count: null as unknown as Ref<number> }))
@@ -848,5 +855,44 @@ describe('DashboardLayout — zone validations badge (ODD shipping-settings T2, 
     const wrapper = await mountLayoutAt('/sistema/envios/validaciones')
     expect(navLink(wrapper, 'Validaciones de zona')?.classes()).toContain('hf-shell-nav-active')
     expect(navLink(wrapper, 'Envíos')?.classes()).not.toContain('hf-shell-nav-active')
+  })
+})
+
+// T8 (Log L3, handoff 74 §4.3): pending CANCELLATION approvals on «Solicitudes» (the composable gates
+// it on approve:SaleCancellation; 0 without it, so nothing changes for the others).
+describe('DashboardLayout — CANCELLATION approvals badge (bot-cancellations T8)', () => {
+  const chatbot = {
+    label: 'Chatbot',
+    icon: 'i-lucide-bot',
+    defaultOpen: false,
+    children: [{ label: 'Solicitudes', icon: 'i-lucide-inbox', to: '/chatbot/solicitudes' }],
+  }
+  const navLink = (wrapper: ReturnType<typeof mountWithUApp>, label: string) =>
+    wrapper.findAll('.hf-shell-nav [data-slot="link"]').find((link) => link.text().includes(label))
+
+  beforeEach(() => {
+    vi.mocked(useSidebar().getNavigationItems).mockImplementation(() => [chatbot] as never)
+  })
+  afterEach(() => {
+    pendingCancellations.count.value = 0
+    vi.mocked(useSidebar().getNavigationItems).mockReset()
+  })
+
+  it('shows the pending CANCELLATION count on «Solicitudes» and hides it at 0', async () => {
+    pendingCancellations.count.value = 2
+    const wrapper = await mountLayoutAt('/chatbot/solicitudes')
+    expect(navLink(wrapper, 'Solicitudes')?.find('.hf-shell-nav-count').text()).toBe('2')
+
+    pendingCancellations.count.value = 0
+    await nextTick()
+    expect(navLink(wrapper, 'Solicitudes')?.find('.hf-shell-nav-count').exists()).toBe(false)
+  })
+
+  // F2: a count that could not be loaded is an error chip, never a silent 0.
+  it('shows an error chip with a Spanish label when the count failed', async () => {
+    pendingCancellations.count.value = null
+    const wrapper = await mountLayoutAt('/chatbot/solicitudes')
+    const chip = navLink(wrapper, 'Solicitudes')?.find('[aria-label="No se pudo cargar el conteo"]')
+    expect(chip?.exists()).toBe(true)
   })
 })

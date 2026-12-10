@@ -5,7 +5,9 @@
  * as the server sent them; nothing is computed here — plus who holds the request.
  *
  * A CANCELLATION approval has no clock (handoff 74 §4.1, §13-2): the panel says so, since when it
- * waits and when the last staff reminder went out (§9, repeated every X hours until someone decides).
+ * waits and the staff reminders (§9, repeated every X hours until someone decides): «Se recordó 3 veces
+ * · último hace 2 h» from `reminderCount` + `lastReminderAt` (L3, backend T2), or the older
+ * `reminderSentAt` line as the fallback.
  */
 import { computed, useId } from 'vue'
 import type { ChatbotRequestDetail } from '../interfaces/chatbot-request.types'
@@ -34,9 +36,23 @@ const waitingSince = computed(() => {
   const age = formatAge(props.request.createdAt, props.now)
   return at ? `Esperando desde ${at}${age && age !== '—' ? ` (${age})` : ''}` : null
 })
-const reminderAt = computed(() => {
+const cancellation = computed(() => {
   const d = props.request.decision
-  return !clock.value && d?.subtype === 'CANCELLATION' ? when(d.reminderSentAt) : null
+  return !clock.value && d?.subtype === 'CANCELLATION' ? d : null
+})
+/** L3: how many reminders and how long ago the last one; null without the new fields. */
+const reminderSummary = computed(() => {
+  const d = cancellation.value
+  const count = d?.reminderCount
+  if (!d || typeof count !== 'number' || !Number.isSafeInteger(count) || count < 1 || !d.lastReminderAt) return null
+  const age = formatAge(d.lastReminderAt, props.now)
+  if (age === '—') return null
+  return `Se recordó ${count} ${count === 1 ? 'vez' : 'veces'} · último hace ${age}`
+})
+const reminderAt = computed(() => {
+  const d = cancellation.value
+  if (!d || d.reminderCount === 0) return null
+  return when(d.reminderSentAt)
 })
 const assignee = computed(() => {
   const who = props.request.assignee
@@ -55,7 +71,11 @@ const assignee = computed(() => {
         Sin tiempo límite: queda pendiente hasta que alguien decida.
       </p>
       <p v-if="waitingSince" class="rd-help" data-testid="waiting-since">{{ waitingSince }}</p>
-      <p v-if="reminderAt" class="rd-help" data-testid="reminder-sent">
+      <p v-if="reminderSummary" class="rd-help" data-testid="reminder-sent">
+        <UIcon name="i-lucide-bell" aria-hidden="true" />
+        {{ reminderSummary }}. Se repite hasta que alguien decida.
+      </p>
+      <p v-else-if="reminderAt" class="rd-help" data-testid="reminder-sent">
         <UIcon name="i-lucide-bell" aria-hidden="true" />
         Se envió un recordatorio al equipo {{ reminderAt }}. Se repite hasta que alguien decida.
       </p>

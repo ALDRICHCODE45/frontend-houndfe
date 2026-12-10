@@ -9,6 +9,7 @@ import {
   REMINDER_HOURS_ERROR,
   THRESHOLD_REQUIRED_ERROR,
   cancellationChanges,
+  cancellationFieldErrors,
   cancellationSaveError,
   formatPercent,
   parsePercentInput,
@@ -131,6 +132,43 @@ describe('cancellationChanges', () => {
 
   it('ignores the reminder hours with INSTANT (not editable there)', () => {
     expect(cancellationChanges(saved, { ...draft, reminderHoursText: '48' })).toEqual({})
+  })
+})
+
+// T8 / F7 (Log L3): the settings 400 names each field with a code.
+describe('cancellationFieldErrors (400 VALIDATION fields)', () => {
+  const validation = (fields: Record<string, string>, nested = false) => ({
+    response: { status: 400, data: nested ? { error: 'VALIDATION', details: { fields } } : { error: 'VALIDATION', fields } },
+  })
+
+  it('maps each code to Spanish under its field', () => {
+    expect(
+      cancellationFieldErrors(
+        validation({
+          botCancelApprovalThresholdCents: 'THRESHOLD_REQUIRED',
+          botCancelApprovalReminderHours: 'REMINDER_HOURS_OUT_OF_RANGE',
+          'refundDeductionPolicy.percent': 'PERCENT_REQUIRED',
+        }),
+      ),
+    ).toEqual({
+      thresholdError: THRESHOLD_REQUIRED_ERROR,
+      reminderHoursError: REMINDER_HOURS_ERROR,
+      percentError: 'Escribe el porcentaje que se descuenta.',
+    })
+    expect(cancellationFieldErrors(validation({ refundDeductionPolicy: 'PERCENT_OUT_OF_RANGE' }))).toEqual({
+      percentError: PERCENT_ERROR,
+    })
+  })
+
+  it('reads the fields under details too, and a summary for the save line', () => {
+    const err = validation({ botCancelApprovalThresholdCents: 'THRESHOLD_REQUIRED' }, true)
+    expect(cancellationFieldErrors(err)).toEqual({ thresholdError: THRESHOLD_REQUIRED_ERROR })
+    expect(cancellationSaveError(err)).toBe('Revisa los campos marcados.')
+  })
+
+  it('is null for an older backend 400 (the regex fallback answers) and for other statuses', () => {
+    expect(cancellationFieldErrors({ response: { status: 400, data: { statusCode: 400, message: 'botCancelApprovalThresholdCents is required' } } })).toBeNull()
+    expect(cancellationFieldErrors({ response: { status: 500, data: {} } })).toBeNull()
   })
 })
 

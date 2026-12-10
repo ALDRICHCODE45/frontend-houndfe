@@ -48,6 +48,9 @@ vi.mock('@/features/POS/backorders/composables/useReservedBackordersCount', () =
 vi.mock('@/features/shipping/delivery-zones/composables/usePendingZoneValidationsCount', () => ({
   usePendingZoneValidationsCount: () => ({ count: ref(0) }),
 }))
+vi.mock('@/features/chatbot/requests/composables/usePendingCancellationsCount', () => ({
+  usePendingCancellationsCount: () => ({ count: ref(0) }),
+}))
 vi.mock('@/features/notifications/api/notifications.api', () => ({
   notificationsApi: { unreadCount: vi.fn(), list: vi.fn(), getPreferences: vi.fn() },
 }))

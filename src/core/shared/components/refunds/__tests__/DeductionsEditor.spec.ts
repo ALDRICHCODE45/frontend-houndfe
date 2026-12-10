@@ -232,6 +232,30 @@ describe('DeductionsEditor — editable', () => {
     expect(wrapper.find('[data-testid="deduction-remove-0"]').exists()).toBe(true)
   })
 
+  // F5: new server deductions never wipe local edits silently.
+  it('keeps the local edits when the server deductions change, says so and can load them', async () => {
+    const wrapper = mountEditor({ gross: 89800, deductions: [SHIPPING], editable: true })
+    await byId(wrapper, 'deduction-amount-0').setValue('50')
+    await wrapper.setProps({ deductions: [PERCENT] })
+
+    expect(byId(wrapper, 'deductions-server-changed').text()).toContain(
+      'Otra persona cambió las deducciones; revisa antes de guardar',
+    )
+    expect((byId(wrapper, 'deduction-amount-0').element as HTMLInputElement).value).toBe('50')
+
+    await byId(wrapper, 'deductions-load-server').trigger('click')
+    expect(wrapper.find('[data-testid="deductions-server-changed"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Cargo por cancelación (10 %)')
+    expect(last(wrapper).changed).toBe(false)
+  })
+
+  it('without local edits, new server deductions just replace the list', async () => {
+    const wrapper = mountEditor({ gross: 89800, deductions: [SHIPPING], editable: true })
+    await wrapper.setProps({ deductions: [PERCENT] })
+    expect(wrapper.find('[data-testid="deductions-server-changed"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Cargo por cancelación (10 %)')
+  })
+
   it('with notes, a MANUAL carries its note and a changed note is a change', async () => {
     const wrapper = mountEditor({ gross: 89800, deductions: [], editable: true, notes: true })
     await byId(wrapper, 'deduction-add').trigger('click')

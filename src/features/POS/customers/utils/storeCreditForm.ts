@@ -117,7 +117,7 @@ export function storeCreditWriteErrorMessage(error: unknown, action: 'adjust' | 
   if (code === 'CLABE_INVALID') return 'La CLABE no es válida; revisa los 18 dígitos.'
   if (code === 'IDEMPOTENCY_KEY_CONFLICT') return 'Cambiaste los datos de un intento anterior. Revisa y vuelve a intentar.'
   const status = statusOf(error)
-  if (status === 403) return 'Tu rol no puede cambiar el saldo a favor. Pide acceso a quien administra tu cuenta.'
+  if (status === 403) return 'No tienes permiso para cambiar el saldo a favor. Pide a quien administra tu cuenta el permiso «Ajustar el saldo a favor».'
   if (status === 400) return 'Revisa los datos: monto, motivo y, si aplica, la cuenta.'
   return action === 'adjust'
     ? 'No se pudo ajustar el saldo. Revisa tu conexión e intenta de nuevo.'

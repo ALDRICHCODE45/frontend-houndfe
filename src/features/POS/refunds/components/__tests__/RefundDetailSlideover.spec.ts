@@ -137,17 +137,68 @@ describe('RefundDetailSlideover', () => {
   })
 
   describe('«Editar deducciones»', () => {
-    it('with update:SaleRefund only, the deductions are view only', async () => {
+    // F3 (§5.4, §10 after L6): the PATCH is gated on update:RefundDeduction alone.
+    it('with update:SaleRefund only, there is no «Editar deducciones» and the deductions are view only', async () => {
       auth.grants.add('update:SaleRefund')
       const wrapper = mountPanel()
       await flushPromises()
-      await byTestId(wrapper, 'edit-deductions').trigger('click')
-      expect(byTestId(wrapper, 'deductions-forbidden').text()).toContain('No tienes permiso para cambiar las deducciones')
+      expect(byTestId(wrapper, 'edit-deductions').exists()).toBe(false)
       expect(byTestId(wrapper, 'deductions-editor').find('input').exists()).toBe(false)
-      expect(byTestId(wrapper, 'save-deductions').exists()).toBe(false)
+      // update:SaleRefund still changes the destination and registers payments.
+      expect(byTestId(wrapper, 'change-destination').exists()).toBe(true)
     })
 
-    it('with update:RefundDeduction too, removes one with a reason and PATCHes with expectedVersion', async () => {
+    it('with update:RefundDeduction only, edits and PATCHes the deductions (no destination change)', async () => {
+      auth.grants.add('update:RefundDeduction')
+      patchDeductions.mockResolvedValue(newRefund({ version: 4 }) as never)
+      const wrapper = mountPanel()
+      await flushPromises()
+      expect(byTestId(wrapper, 'change-destination').exists()).toBe(false)
+      await byTestId(wrapper, 'edit-deductions').trigger('click')
+      await byTestId(wrapper, 'deduction-remove-0').trigger('click')
+      await byTestId(wrapper, 'deduction-removed-reason-0').setValue('Recogió en tienda')
+      await byTestId(wrapper, 'deductions-reason').setValue('Sin envío')
+      await byTestId(wrapper, 'save-deductions').trigger('click')
+      await flushPromises()
+      expect(patchDeductions).toHaveBeenCalledWith(REFUND_ID, {
+        expectedVersion: 3,
+        reason: 'Sin envío',
+        deductions: [],
+        removedDeductions: [{ kind: 'SHIPPING', reason: 'Recogió en tienda' }],
+      })
+    })
+
+    // F5: another user's edit arrives with the refetch after a VERSION_CONFLICT: keep ours, say so.
+    it('a VERSION_CONFLICT that brings other deductions keeps the local edits and offers the server ones', async () => {
+      auth.grants.add('update:RefundDeduction')
+      patchDeductions.mockRejectedValue(apiError(409, { error: 'VERSION_CONFLICT', details: { currentVersion: 4 } }))
+      const wrapper = mountPanel()
+      await flushPromises()
+      await byTestId(wrapper, 'edit-deductions').trigger('click')
+      await byTestId(wrapper, 'deduction-remove-0').trigger('click')
+      await byTestId(wrapper, 'deduction-removed-reason-0').setValue('Sin envío')
+      await byTestId(wrapper, 'deductions-reason').setValue('Sin envío')
+      getRefund.mockResolvedValue(
+        refundDetail({
+          version: 4,
+          deductions: [{ kind: 'MANUAL', amountCents: 1000, percent: null, reason: 'Otro', byUser: { id: 'u9', name: 'Ana' }, at: '2026-12-11T10:00:00.000Z' }],
+          netCents: 88800,
+          amountCents: 88800,
+          remainingCents: 48800,
+          outstandingCents: 48800,
+        }) as never,
+      )
+      await byTestId(wrapper, 'save-deductions').trigger('click')
+      await flushPromises()
+
+      expect(byTestId(wrapper, 'deductions-server-changed').text()).toContain('Otra persona cambió las deducciones; revisa antes de guardar')
+      expect(byTestId(wrapper, 'deduction-removed-reason-0').exists()).toBe(true)
+      await byTestId(wrapper, 'deductions-load-server').trigger('click')
+      expect(byTestId(wrapper, 'deductions-server-changed').exists()).toBe(false)
+      expect(byTestId(wrapper, 'deductions-editor').text()).toContain('Ajuste manual')
+    })
+
+    it('with update:SaleRefund and update:RefundDeduction, removes one with a reason and PATCHes with expectedVersion', async () => {
       auth.grants.add('update:SaleRefund').add('update:RefundDeduction')
       patchDeductions.mockResolvedValue(newRefund({ version: 4, deductions: [], netCents: 89800, remainingCents: 49800, outstandingCents: 49800, amountCents: 89800 }) as never)
       const wrapper = mountPanel()

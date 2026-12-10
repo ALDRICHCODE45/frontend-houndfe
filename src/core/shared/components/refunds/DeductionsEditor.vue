@@ -10,6 +10,9 @@
  * for its reason, and so does each removed expected one (sent as `removedDeductions[]`, L3); a
  * removed one can be put back. Without it the list is read-only. Every edit emits `change`.
  *
+ * New deductions from the server (a refetch after another user's edit) replace the list only while
+ * nothing was edited here; otherwise the local edits stay and a notice offers the server version.
+ *
  * Rules and bodies live in `@/core/shared/refunds/deductions`.
  */
 import { computed, ref, useId, watch } from 'vue'
@@ -59,13 +62,8 @@ const emit = defineEmits<{ change: [result: DeductionsEditResult] }>()
 
 const uid = useId()
 const rows = ref<DeductionRow[]>(rowsFrom(props.deductions))
-
-watch(
-  () => JSON.stringify(props.deductions),
-  () => {
-    rows.value = rowsFrom(props.deductions)
-  },
-)
+/** The server list changed under local edits (F5): kept, with a notice to load the server one. */
+const serverChanged = ref(false)
 
 const options = computed<DeductionsOptions>(() => ({
   shippingEditable: props.shippingEditable,
@@ -74,6 +72,19 @@ const options = computed<DeductionsOptions>(() => ({
 }))
 const evaluation = computed(() => evaluateRows(props.gross, rows.value, options.value))
 watch(evaluation, (value) => emit('change', value.result), { immediate: true })
+
+watch(
+  () => JSON.stringify(props.deductions),
+  () => {
+    if (evaluation.value.result.changed) serverChanged.value = true
+    else loadServer()
+  },
+)
+
+function loadServer(): void {
+  rows.value = rowsFrom(props.deductions)
+  serverChanged.value = false
+}
 
 const result = computed(() => evaluation.value.result)
 const active = computed(() => activeRows(rows.value))
@@ -120,13 +131,26 @@ function add(): void {
   rows.value = [...rows.value, newManualRow()]
 }
 function reset(): void {
-  rows.value = rowsFrom(props.deductions)
+  loadServer()
 }
 const fieldId = (row: DeductionRow, part: string) => `${uid}-${row.key}-${part}`
 </script>
 
 <template>
   <div class="hf-deductions" data-testid="deductions-editor">
+    <div v-if="serverChanged" class="hf-deductions__notice" role="status" data-testid="deductions-server-changed">
+      <p>Otra persona cambió las deducciones; revisa antes de guardar.</p>
+      <button
+        type="button"
+        class="hf-deductions__tool"
+        :disabled="disabled"
+        data-testid="deductions-load-server"
+        @click="loadServer"
+      >
+        Cargar las deducciones actuales
+      </button>
+    </div>
+
     <dl class="hf-deductions__line">
       <dt>Pagado</dt>
       <dd data-testid="deductions-gross">{{ formatCentsMXN(gross) }}</dd>
@@ -500,6 +524,20 @@ const fieldId = (row: DeductionRow, part: string) => `${uid}-${row.key}-${part}`
 .hf-deductions__empty {
   margin: 0;
   color: var(--hf-muted);
+}
+
+.hf-deductions__notice {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--hf-warning);
+  border-radius: 12px;
+  background: var(--hf-warning-soft);
+  color: var(--hf-heading);
+}
+
+.hf-deductions__notice p {
+  margin: 0;
 }
 
 .hf-deductions__error {

@@ -82,6 +82,12 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+// The emitted DOM events carry timestamps (`_vts`, `timeStamp`) that can contain the PIN digits by
+// chance; leave them out so the check only looks at what the dialog emits.
+function emittedText(wrapper: { emitted: () => Record<string, unknown[]> }): string {
+  return JSON.stringify(wrapper.emitted(), (key, value) => (key === '_vts' || key === 'timeStamp' ? undefined : value))
+}
+
 describe('ManagerApprovalDialog — reserved stock', () => {
   it('asks for RESERVED_STOCK approvers, explains the figures and has no reason field', async () => {
     const { wrapper } = await openDialog()
@@ -112,7 +118,7 @@ describe('ManagerApprovalDialog — reserved stock', () => {
     })
     expect(body).toEqual({ method: 'cash', amountCents: 6000 })
     expect(JSON.stringify(send.mock.calls)).not.toContain(PIN)
-    expect(JSON.stringify(wrapper.emitted())).not.toContain(PIN)
+    expect(emittedText(wrapper)).not.toContain(PIN)
     expect(wrapper.emitted('approved')).toHaveLength(1)
   })
 

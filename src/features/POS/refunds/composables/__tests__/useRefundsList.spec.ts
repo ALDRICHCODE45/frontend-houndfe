@@ -52,6 +52,19 @@ describe('useRefundsList (GET /sales/refunds, §5.2)', () => {
     expect(result.rows.value[0]).toMatchObject({ folioLabel: 'A-2612-000031', customerLabel: 'Juan Pérez' })
   })
 
+  // L3: counts.settled feeds the «Pagados» tab; absent (older backend) it is unknown, never 0.
+  it('reads counts.settled, and null without it', async () => {
+    listRefunds.mockResolvedValue(listResponse(undefined, { counts: { pending: 5, partiallySettled: 2, settled: 31 } }) as never)
+    const { result } = setup()
+    await flushPromises()
+    expect(result.settledCount.value).toBe(31)
+
+    listRefunds.mockResolvedValue(listResponse() as never)
+    const second = setup({ tab: 'SETTLED' })
+    await flushPromises()
+    expect(second.result.settledCount.value).toBeNull()
+  })
+
   it('sends the tab, the destination and channel filters and the server search q', async () => {
     const { filters, search } = setup()
     await flushPromises()

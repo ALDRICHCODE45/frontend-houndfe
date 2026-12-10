@@ -68,6 +68,16 @@ describe('mapRefundError (§11)', () => {
     expect(mapRefundError(new ZodError([])).code).toBe('RESPONSE_INVALID')
     expect(mapRefundError(new Error('offline')).code).toBe('NETWORK')
   })
+
+  // F6: a 5xx is the server's fault, not the connection's.
+  it('reads a 5xx as a server error and keeps «No pudimos conectar» for network failures', () => {
+    const server = mapRefundError(apiError(503, {}))
+    expect(server.code).toBe('SERVER')
+    expect(server.message).toBe('El servidor no pudo completar la operación. Intenta de nuevo en unos minutos.')
+    expect(server.message).not.toContain('conectar')
+    expect(mapRefundError(apiError(500, { message: 'Internal' })).code).toBe('SERVER')
+    expect(mapRefundError(new Error('offline')).message).toBe('No pudimos conectar. Revisa tu conexión e intenta de nuevo.')
+  })
 })
 
 describe('isRefundsEndpointMissing (phase fallback, §12)', () => {

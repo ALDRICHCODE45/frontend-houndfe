@@ -464,6 +464,27 @@ describe('PosSettingsView', () => {
       expect(card(wrapper).text()).not.toContain('Guardado')
     })
 
+    // T8 / F7 (Log L3): 400 {error: VALIDATION, fields: {<field>: <code>}} shows under each field.
+    it('shows a structured 400 under each field until it is edited', async () => {
+      api.put.mockRejectedValueOnce({
+        response: {
+          status: 400,
+          data: { error: 'VALIDATION', fields: { botCancelApprovalReminderHours: 'REMINDER_HOURS_OUT_OF_RANGE', refundDeductionPolicy: 'PERCENT_OUT_OF_RANGE' } },
+        },
+      })
+      const wrapper = await mountWith({ botCancelMode: 'ALWAYS_APPROVAL', refundDeductionPolicy: { type: 'PERCENT', percent: 10 } })
+      await input(wrapper, 'pos-cancel-reminder-hours').setValue('48')
+      await cancelSave(wrapper).trigger('click')
+      await flushPromises()
+      expect(card(wrapper).text()).toContain('Escribe un número entero de horas de 1 a 168.')
+      expect(card(wrapper).text()).toContain('Escribe un porcentaje de 0.01 a 100, con hasta dos decimales.')
+      expect(card(wrapper).text()).toContain('Revisa los campos marcados.')
+      expect(input(wrapper, 'pos-cancel-percent').attributes('aria-invalid')).toBe('true')
+
+      await input(wrapper, 'pos-cancel-percent').setValue('12')
+      expect(card(wrapper).text()).not.toContain('Escribe un porcentaje de 0.01 a 100, con hasta dos decimales.')
+    })
+
     it('saving it keeps an unsaved edit in another card, and the other cards never send its keys', async () => {
       const wrapper = mountView()
       await flushPromises()

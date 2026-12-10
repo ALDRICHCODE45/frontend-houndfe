@@ -5,7 +5,15 @@
  */
 import type { RefundsTab } from '../composables/useRefundsList'
 
-const props = defineProps<{ openCount: number; controls: string }>()
+const props = withDefaults(defineProps<{ openCount: number; settledCount?: number | null; controls: string }>(), {
+  settledCount: null,
+})
+
+/** «Pendientes» shows the open count; «Pagados» the L3 `counts.settled` when the backend sends it. */
+function countOf(value: RefundsTab): number | null {
+  const count = value === 'OPEN' ? props.openCount : props.settledCount
+  return typeof count === 'number' && count > 0 ? count : null
+}
 const tab = defineModel<RefundsTab>({ required: true })
 
 const tabs: { value: RefundsTab; label: string }[] = [
@@ -39,7 +47,7 @@ function onKey(event: KeyboardEvent) {
         @click="tab = item.value"
       >
         <span class="hf-views__name">{{ item.label }}</span>
-        <span v-if="item.value === 'OPEN' && openCount > 0" class="hf-views__count">{{ openCount }}</span>
+        <span v-if="countOf(item.value) !== null" class="hf-views__count">{{ countOf(item.value) }}</span>
       </button>
     </div>
   </div>

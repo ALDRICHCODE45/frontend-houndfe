@@ -267,7 +267,13 @@ const isPartial = (row: RefundView) => row.status === 'PARTIALLY_SETTLED'
     />
 
     <template v-else>
-      <RefundsTabs v-if="!legacy" v-model="tab" :open-count="openCount" controls="refunds-list" />
+      <RefundsTabs
+        v-if="!legacy"
+        v-model="tab"
+        :open-count="openCount"
+        :settled-count="list.settledCount.value"
+        controls="refunds-list"
+      />
       <p v-else class="refund-detail__notice" data-testid="refunds-legacy-note" role="status">
         Por ahora ves solo los reembolsos pendientes. La pestaña «Pagados», los filtros y la búsqueda en toda la
         sucursal llegan con la próxima actualización del sistema.

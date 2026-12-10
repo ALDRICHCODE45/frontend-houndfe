@@ -160,11 +160,19 @@ export function useRefundsList(options: UseRefundsListOptions) {
     return current.response.counts.pending + current.response.counts.partiallySettled
   })
 
+  /** L3 `counts.settled` for the «Pagados» tab; `null` when the backend does not send it. */
+  const settledCount = computed<number | null>(() => {
+    const current = payload.value
+    if (!current || current.kind === 'legacy') return null
+    return current.response.counts.settled ?? null
+  })
+
   return {
     rows,
     mode,
     /** Open refunds of the whole branch (tab count and menu badge). */
     openCount,
+    settledCount,
     total: computed(() => pagination.value?.total ?? 0),
     totalPages: computed(() => pagination.value?.totalPages ?? 0),
     isInitialLoading: computed(

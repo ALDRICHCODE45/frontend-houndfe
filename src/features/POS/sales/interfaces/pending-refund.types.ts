@@ -217,6 +217,8 @@ export interface RefundsListQuery {
 export interface RefundsCounts {
   pending: number
   partiallySettled: number
+  /** Log L3: settled refunds of the branch; absent on an older backend. */
+  settled?: number
 }
 
 export interface RefundsListResponse {
@@ -616,9 +618,13 @@ const refundsListResponseSchema: z.ZodType<RefundsListResponse> = z
   .object({
     data: z.array(refundSchema),
     pagination: pendingRefundsPaginationSchema,
-    counts: z
-      .object({ pending: pendingRefundMoneySchema, partiallySettled: pendingRefundMoneySchema })
-      .strict(),
+    // L3 adds `settled`. Not strict on purpose: a count key the FE does not know yet is dropped
+    // (Zod strips it) instead of rejecting the whole page and zeroing the badge.
+    counts: z.object({
+      pending: pendingRefundMoneySchema,
+      partiallySettled: pendingRefundMoneySchema,
+      settled: pendingRefundMoneySchema.optional(),
+    }),
   })
   .strict()
 

@@ -70,6 +70,14 @@ describe('saleApi.listRefunds (GET /sales/refunds, §5.2)', () => {
     })
   })
 
+  // L3: counts add `settled`; a count key the FE does not know yet never breaks the page.
+  it('reads counts.settled and drops unknown count keys instead of rejecting the page', async () => {
+    get.mockResolvedValue({ data: listResponse(undefined, { counts: { pending: 5, partiallySettled: 2, settled: 31, overdue: 4 } }) })
+    const result = await saleApi.listRefunds({ page: 1, limit: 20, status: 'OPEN' })
+    expect(result.counts).toEqual({ pending: 5, partiallySettled: 2, settled: 31 })
+    expect(result.data).toHaveLength(1)
+  })
+
   it('accepts STORE_CREDIT and null destinations, SETTLED rows and a store-credit payout', async () => {
     get.mockResolvedValue({
       data: listResponse([

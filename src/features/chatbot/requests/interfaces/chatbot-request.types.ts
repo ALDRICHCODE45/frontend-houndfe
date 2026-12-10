@@ -242,6 +242,8 @@ export interface ChatbotRequestCounts {
   openGroups: number
   /** Open requests with no assignee, per request. Absent on a backend before 269804ce. */
   unassigned?: number
+  /** Handoff 74 §4.3 / L3: open requests per subtype (`CANCELLATION` feeds the nav badge). Absent before backend T2. */
+  bySubtype?: Partial<Record<ChatbotRequestSubtype, number>>
 }
 
 // ─── Query params (only these keys are ever sent) ─────────────────────────────
@@ -606,6 +608,10 @@ export interface CancellationDecision {
   refundPreview: CancellationRefundPreview | null
   /** Last approval reminder sent to the staff (S4: repeated every X hours until resolved). */
   reminderSentAt: string | null
+  /** L3 (backend T2): staff reminders sent so far (repeated every X hours until someone decides). */
+  reminderCount?: number | null
+  /** L3 (backend T2): when the last staff reminder went out. */
+  lastReminderAt?: string | null
   resolution: ChatbotRequestResolution
 }
 

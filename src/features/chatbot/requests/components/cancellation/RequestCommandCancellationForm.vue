@@ -111,7 +111,7 @@ function submit(): void {
       <template v-if="draft.option === 'APPROVE'">
         <p class="rc-lead" data-testid="cancellation-destination-line">Destino del reembolso: {{ destination }}</p>
         <p v-if="!canEditDeductions" class="rc-help" data-testid="deductions-readonly-hint">
-          Se aplican las deducciones esperadas. Para cambiarlas necesitas el permiso «Editar deducciones».
+          Se aplican las deducciones esperadas. Para cambiarlas necesitas el permiso «Cambiar las deducciones de un reembolso».
         </p>
         <DeductionsEditor
           :gross="gross"

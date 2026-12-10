@@ -56,6 +56,8 @@ export const REMINDER_HOURS_OFF_REASON = 'Solo aplica cuando se pide aprobación
 export const THRESHOLD_REQUIRED_ERROR = 'Escribe el monto pagado desde el que se pide aprobación.'
 export const REMINDER_HOURS_ERROR = 'Escribe un número entero de horas de 1 a 168.'
 export const PERCENT_ERROR = 'Escribe un porcentaje de 0.01 a 100, con hasta dos decimales.'
+export const PERCENT_REQUIRED_ERROR = 'Escribe el porcentaje que se descuenta.'
+export const CANCEL_FIELDS_SUMMARY = 'Revisa los campos marcados.'
 export const CANCEL_SAVE_FALLBACK = 'No se pudo guardar. Intenta de nuevo.'
 export const CANCEL_VALIDATION_FALLBACK = 'Revisa los datos de cancelaciones y reembolsos e intenta de nuevo.'
 
@@ -125,14 +127,55 @@ function draftPolicy(draft: CancellationDraft): RefundDeductionPolicy | null {
   return 'value' in percent ? { type: 'PERCENT', percent: percent.value } : null
 }
 
+/** The field errors of the card, as `validateCancellationDraft` names them. */
+export interface CancellationFieldErrors {
+  thresholdError?: string
+  reminderHoursError?: string
+  percentError?: string
+}
+
+const FIELD_CODE_COPY: Record<string, string> = {
+  THRESHOLD_REQUIRED: THRESHOLD_REQUIRED_ERROR,
+  PERCENT_REQUIRED: PERCENT_REQUIRED_ERROR,
+  PERCENT_OUT_OF_RANGE: PERCENT_ERROR,
+  REMINDER_HOURS_OUT_OF_RANGE: REMINDER_HOURS_ERROR,
+}
+
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+
 /**
- * Handoff 74 §11: the settings 400 is a plain validation error. It is matched by the field it names
- * (validation pipe property or message), never shown in English.
+ * Log L3 (backend T2): the settings 400 is `{error: "VALIDATION", fields: {<field>: <code>}}` (read
+ * under `details` first, L3). Each known field gets its Spanish message by code (an unknown code on
+ * a known field gets that field's generic text). `null` when the 400 has no such `fields` (an older
+ * backend: {@link cancellationSaveError} keeps its regex fallback) or for any other status.
+ */
+export function cancellationFieldErrors(err: unknown): CancellationFieldErrors | null {
+  const envelope = readApiErrorEnvelope(err)
+  if (envelope.status !== 400) return null
+  const body = asRecord(asRecord(asRecord(err)?.response)?.data)
+  const fields = asRecord(asRecord(body?.details)?.fields) ?? asRecord(body?.fields)
+  if (!fields) return null
+  const errors: CancellationFieldErrors = {}
+  for (const [field, rawCode] of Object.entries(fields)) {
+    const copy = typeof rawCode === 'string' ? FIELD_CODE_COPY[rawCode] : undefined
+    if (field.startsWith('botCancelApprovalThresholdCents')) errors.thresholdError = copy ?? THRESHOLD_REQUIRED_ERROR
+    else if (field.startsWith('botCancelApprovalReminderHours')) errors.reminderHoursError = copy ?? REMINDER_HOURS_ERROR
+    else if (field.startsWith('refundDeductionPolicy')) errors.percentError = copy ?? PERCENT_ERROR
+  }
+  return Object.keys(errors).length > 0 ? errors : null
+}
+
+/**
+ * Handoff 74 §11: the settings 400. With L3 `fields` the messages go under each field and this line
+ * only says so; an older backend is matched by the field it names (validation pipe property or
+ * message), never shown in English.
  */
 export function cancellationSaveError(err: unknown): string {
   const envelope = readApiErrorEnvelope(err)
   if (envelope.status === 403) return PERMISSION_DENIED_MESSAGE
   if (envelope.status !== 400) return CANCEL_SAVE_FALLBACK
+  if (cancellationFieldErrors(err)) return CANCEL_FIELDS_SUMMARY
   const named = [...Object.keys(envelope.fieldErrors), envelope.message ?? ''].join(' ')
   if (/refundDeductionPolicy|percent/.test(named)) return PERCENT_ERROR
   if (/botCancelApprovalThresholdCents/.test(named)) return THRESHOLD_REQUIRED_ERROR

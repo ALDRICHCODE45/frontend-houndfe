@@ -6,8 +6,8 @@
  *
  *   - «Ver CLABE»: `read:RefundBankDetails` and a BANK_TRANSFER destination. The full CLABE lives
  *     only in memory while the panel is open and is dropped on close or on another refund.
- *   - «Editar deducciones»: `update:SaleRefund`. Changing, removing or adding one also needs
- *     `update:RefundDeduction` and a reason per changed or added item (Log L2); without it, view only.
+ *   - «Editar deducciones»: `update:RefundDeduction` alone (§5.4, §10 after L6), with a reason per
+ *     changed, added or removed item (Log L2/L3); without it the deductions are view only.
  *   - «Cambiar destino»: `update:SaleRefund` (§5.5).
  *   - «Registrar pago»: `update:SaleRefund`, something pending and not a store-credit destination;
  *     emits `settle` so the page opens the settle panel.
@@ -89,7 +89,11 @@ watch(
 )
 
 const showEditDeductions = computed(
-  () => canUpdate.value && !isSettled.value && Boolean(refund.value?.capabilities.deductions) && refund.value?.version !== null,
+  () =>
+    canEditDeductionItems.value &&
+    !isSettled.value &&
+    Boolean(refund.value?.capabilities.deductions) &&
+    refund.value?.version !== null,
 )
 const showChangeDestination = computed(
   () => canUpdate.value && !isSettled.value && Boolean(refund.value?.capabilities.destination) && refund.value?.version !== null,
@@ -150,6 +154,8 @@ async function saveDeductions() {
   const outcome = await detail.saveDeductions({ reason: deductionsReason.value.trim(), ...toRefundPatchDeductions(result) })
   if (outcome.status === 'saved') {
     toast.add({ title: 'Deducciones actualizadas.', color: 'success' })
+    // A fresh editor shows the saved list (the old one still holds the local edits).
+    editSession.value += 1
     mode.value = 'view'
   } else if (outcome.status === 'failed') {
     alert.value = { tone: 'danger', message: outcome.error.message }
@@ -262,13 +268,6 @@ const customerPhone = computed(() => refund.value?.customer?.phone ?? null)
                   Editar deducciones
                 </UButton>
               </div>
-              <p
-                v-if="mode === 'deductions' && !canEditDeductionItems"
-                class="refund-detail__notice"
-                data-testid="deductions-forbidden"
-              >
-                No tienes permiso para cambiar las deducciones. Pide a un administrador el permiso «Deducciones de reembolsos».
-              </p>
               <DeductionsEditor
                 :key="editSession"
                 :gross="refund.grossCents"

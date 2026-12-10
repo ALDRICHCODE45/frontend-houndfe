@@ -260,6 +260,8 @@ describe('CANCELLATION resolve — permission gates', () => {
     expect(wrapper.find('[data-testid="deduction-amount-0"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="deduction-add"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('−$99.00')
+    // F6: the permission as the role screen names it.
+    expect(byId(wrapper, 'deductions-readonly-hint').text()).toContain('«Cambiar las deducciones de un reembolso»')
   })
 
   it('with update:RefundDeduction they are editable', async () => {
@@ -314,6 +316,9 @@ describe('CANCELLATION resolve — errors in es-MX', () => {
   it('403 REFUND_DEDUCTION_FORBIDDEN says the deductions cannot be changed', async () => {
     const wrapper = await failWith(403, { code: 'REFUND_DEDUCTION_FORBIDDEN' }, true)
     expect(byId(wrapper, 'command-notice').text()).toContain('No tienes permiso para cambiar las deducciones.')
+    // F6: the permission as the role screen names it.
+    expect(byId(wrapper, 'command-notice').text()).toContain('«Cambiar las deducciones de un reembolso»')
+    expect(byId(wrapper, 'command-notice').text()).not.toContain('«Editar deducciones»')
   })
 
   it('400 REFUND_DEDUCTION_REASON_REQUIRED lands on the deductions', async () => {

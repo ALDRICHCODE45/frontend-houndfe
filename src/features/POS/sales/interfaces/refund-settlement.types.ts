@@ -49,7 +49,8 @@ export interface RefundSettlementRequest {
 export interface RefundSettlementResponse {
   settlementId: string
   refundId: string
-  saleId: string
+  /** Handoff 74 §5.1: `null` for a STORE_CREDIT_PAYOUT refund (no sale). */
+  saleId: string | null
   amountCents: number
   method: RefundSettlementMethod
   reference: string | null
@@ -84,7 +85,7 @@ const refundSettlementResponseSchema: z.ZodType<RefundSettlementResponse> = z
   .object({
     settlementId: z.string().min(1),
     refundId: z.string().min(1),
-    saleId: z.string().min(1),
+    saleId: z.string().min(1).nullable(),
     amountCents: centsSchema.min(1),
     method: z.enum(REFUND_SETTLEMENT_METHODS),
     reference: z.string().nullable(),

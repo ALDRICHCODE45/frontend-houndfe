@@ -142,7 +142,7 @@ describe('SaleCancelDialog — deductions', () => {
     const wrapper = await mountReady({ canEditDeductions: false })
     expect(byId(wrapper, 'sale-cancel-refund').find('input').exists()).toBe(false)
     expect(wrapper.find('[data-testid="deduction-add"]').exists()).toBe(false)
-    expect(byId(wrapper, 'sale-cancel-deductions-readonly').text()).toContain('«Deducciones de reembolsos»')
+    expect(byId(wrapper, 'sale-cancel-deductions-readonly').text()).toContain('«Cambiar las deducciones de un reembolso»')
     await confirmWith(wrapper)
     expect(wrapper.emitted('confirm')).toEqual([['CUSTOMER_REQUEST', null, {}]])
   })

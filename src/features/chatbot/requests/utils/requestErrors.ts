@@ -208,7 +208,7 @@ const CODE_COPY: Record<string, string> = {
   SALE_DELIVERED_CANNOT_CANCEL: 'El pedido ya se entregó: no se puede cancelar. Recházala y explícale al cliente.',
   SHIPMENT_ACTIVE: 'El pedido tiene un envío en curso: no se puede cancelar. Recházala y explícale al cliente.',
   REFUND_DEDUCTION_FORBIDDEN:
-    'No tienes permiso para cambiar las deducciones. Aprueba con las deducciones esperadas o pide el permiso «Editar deducciones».',
+    'No tienes permiso para cambiar las deducciones. Aprueba con las deducciones esperadas o pide el permiso «Cambiar las deducciones de un reembolso».',
   REFUND_DEDUCTION_REASON_REQUIRED: 'Escribe el motivo de cada deducción que cambiaste o agregaste.',
   DEDUCTIONS_EXCEED_GROSS: 'Las deducciones no pueden pasar de lo pagado.',
 }

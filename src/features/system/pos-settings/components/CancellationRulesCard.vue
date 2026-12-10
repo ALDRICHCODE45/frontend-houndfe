@@ -29,7 +29,9 @@ import {
   REMINDER_HOURS_OFF_REASON,
   botCancelModeHelp,
   cancellationChanges,
+  cancellationFieldErrors,
   cancellationSaveError,
+  type CancellationFieldErrors,
   deductionHelp,
   formatPercent,
   validateCancellationDraft,
@@ -64,6 +66,8 @@ const deductionType = shallowRef<RefundDeductionType>('NONE')
 const percentText = shallowRef('')
 const saveState = shallowRef<'idle' | 'saved' | 'error'>('idle')
 const saveError = shallowRef('')
+/** L3 field errors of the last 400, shown under each field until the form changes. */
+const serverErrors = shallowRef<CancellationFieldErrors>({})
 
 function loadSaved(saved: PosSettings) {
   mode.value = saved.botCancelMode
@@ -91,6 +95,7 @@ watch(
 )
 watch([mode, thresholdCents, reminderHoursText, deductionType, percentText], () => {
   if (saveState.value !== 'idle') saveState.value = 'idle'
+  serverErrors.value = {}
 })
 
 const draft = computed(() => ({
@@ -100,15 +105,21 @@ const draft = computed(() => ({
   deductionType: deductionType.value,
   percentText: percentText.value,
 }))
-const errors = computed(() => validateCancellationDraft(draft.value))
+const localErrors = computed(() => validateCancellationDraft(draft.value))
+/** Local checks first; a server field error shows where nothing local is wrong. */
+const errors = computed(() => ({
+  thresholdError: localErrors.value.thresholdError ?? serverErrors.value.thresholdError ?? null,
+  reminderHoursError: localErrors.value.reminderHoursError ?? serverErrors.value.reminderHoursError ?? null,
+  percentError: localErrors.value.percentError ?? serverErrors.value.percentError ?? null,
+}))
 const showsThreshold = computed(() => mode.value === 'APPROVAL_ABOVE_THRESHOLD')
 const remindsTeam = computed(() => mode.value !== 'INSTANT')
 const showsPercent = computed(() => deductionType.value === 'PERCENT')
 const valid = computed(
   () =>
-    !errors.value.thresholdError &&
-    !errors.value.reminderHoursError &&
-    !errors.value.percentError &&
+    !localErrors.value.thresholdError &&
+    !localErrors.value.reminderHoursError &&
+    !localErrors.value.percentError &&
     !(showsThreshold.value && thresholdParseError.value),
 )
 const changes = computed(() => cancellationChanges(props.settings, draft.value))
@@ -133,6 +144,7 @@ async function onSave() {
     })
     saveState.value = 'saved'
   } catch (err) {
+    serverErrors.value = cancellationFieldErrors(err) ?? {}
     saveError.value = cancellationSaveError(err)
     saveState.value = 'error'
   }
