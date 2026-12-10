@@ -1,9 +1,12 @@
 import type {
   ActivePaymentMethodProjection,
+  ChargePaymentEntry,
   CollectionPaymentMethod,
-  PaymentEntry,
+  NonCreditPaymentMethod,
 } from '../interfaces/sale.types'
 import { PAYMENT_METHOD_CATEGORY_ICONS } from '@/core/shared/constants/payment-method-category'
+import { STORE_CREDIT_LABEL } from '@/core/shared/payments/storeCredit'
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 
 /**
  * paymentMethodTile.utils.ts — sdd custom-payment-methods S4A (design §1.2)
@@ -44,8 +47,25 @@ export interface CustomPaymentMethodTile {
 
 export type PaymentMethodTile = FixedPaymentMethodTile | CustomPaymentMethodTile
 
+/**
+ * Handoff 74 §8.4: «Saldo a favor», a fixed tile of the POS charge only (never a catalog row, never in
+ * the debt payment or «Cobrar todo» while §13-12 is open). It matches like any fixed tile.
+ */
+export interface StoreCreditPaymentMethodTile extends Omit<FixedPaymentMethodTile, 'value'> {
+  value: 'store_credit'
+}
+
+/** The tiles of the POS charge: the catalog/fixed tiles plus, with a balance, «Saldo a favor». */
+export type ChargePaymentMethodTile = PaymentMethodTile | StoreCreditPaymentMethodTile
+
+/** Handoff 74 §8.4: the «Saldo a favor» icon (tile, entry and the sale-detail chip). */
+export const STORE_CREDIT_TILE_ICON = 'i-lucide-piggy-bank'
+
 /** D31 (handoff 58): the shared category icons cover `voucher` («Vales») and `other` («Otro») too. */
-const TENDER_ICONS: Record<CollectionPaymentMethod, string> = PAYMENT_METHOD_CATEGORY_ICONS
+const TENDER_ICONS: Record<NonCreditPaymentMethod, string> = {
+  ...PAYMENT_METHOD_CATEGORY_ICONS,
+  store_credit: STORE_CREDIT_TILE_ICON,
+}
 
 const UNKNOWN_TENDER_ICON = 'i-lucide-circle-help'
 
@@ -114,6 +134,33 @@ export function buildCatalogMethodOptions(
   return validCustoms.map(toCustomTile)
 }
 
+// ── Store credit (handoff 74 §8.4) ────────────────────────────────────────────
+
+/**
+ * storeCreditTile — the fixed «Saldo a favor · $125.00 disponible» tile. It matches entries like any
+ * fixed tile (`method === 'store_credit'`, no `paymentMethodId`).
+ */
+export function storeCreditTile(balanceCents: number): StoreCreditPaymentMethodTile {
+  return {
+    kind: 'fixed',
+    value: 'store_credit',
+    label: `${STORE_CREDIT_LABEL} · ${formatCentsMXN(balanceCents)} disponible`,
+    icon: STORE_CREDIT_TILE_ICON,
+    paymentMethodId: undefined,
+  }
+}
+
+/**
+ * withStoreCreditTile — the charge tiles plus «Saldo a favor» at the end, only with a balance > 0
+ * (the caller passes 0 without a customer). The other tiles are returned untouched.
+ */
+export function withStoreCreditTile(
+  tiles: readonly ChargePaymentMethodTile[],
+  balanceCents: number,
+): ChargePaymentMethodTile[] {
+  return balanceCents > 0 ? [...tiles, storeCreditTile(balanceCents)] : [...tiles]
+}
+
 // ── THE key derivation (single source) ────────────────────────────────────────
 
 /**
@@ -121,7 +168,7 @@ export function buildCatalogMethodOptions(
  * Used for the grid `:key`, the entries-list `:key`, and the matcher's
  * "find" semantics.
  */
-export function paymentMethodTileKey(tile: PaymentMethodTile): string {
+export function paymentMethodTileKey(tile: ChargePaymentMethodTile): string {
   return tile.paymentMethodId ?? tile.value
 }
 
@@ -129,7 +176,7 @@ export function paymentMethodTileKey(tile: PaymentMethodTile): string {
  * paymentEntryKey — entry identity key. Mirror of `paymentMethodTileKey`:
  * `paymentMethodId ?? entry.method`.
  */
-export function paymentEntryKey(entry: PaymentEntry): string {
+export function paymentEntryKey(entry: ChargePaymentEntry): string {
   return entry.paymentMethodId ?? entry.method
 }
 
@@ -157,7 +204,7 @@ export function isUuidString(value: string): boolean {
  *     `method === tile.value`. This guarantees a custom `transfer` entry
  *     never matches the fixed `Transferencia` tile.
  */
-export function entryMatchesTile(entry: PaymentEntry, tile: PaymentMethodTile): boolean {
+export function entryMatchesTile(entry: ChargePaymentEntry, tile: ChargePaymentMethodTile): boolean {
   if (tile.kind === 'custom') {
     return entry.paymentMethodId === tile.paymentMethodId
   }
@@ -165,15 +212,15 @@ export function entryMatchesTile(entry: PaymentEntry, tile: PaymentMethodTile): 
 }
 
 export function findEntryIndex(
-  entries: readonly PaymentEntry[],
-  tile: PaymentMethodTile,
+  entries: readonly ChargePaymentEntry[],
+  tile: ChargePaymentMethodTile,
 ): number {
   return entries.findIndex((e) => entryMatchesTile(e, tile))
 }
 
 export function getMethodCount(
-  entries: readonly PaymentEntry[],
-  tile: PaymentMethodTile,
+  entries: readonly ChargePaymentEntry[],
+  tile: ChargePaymentMethodTile,
 ): number {
   // Each identity maps to at most one entry → 0 or 1 (equivalent to legacy
   // for fixed tiles).
@@ -181,9 +228,9 @@ export function getMethodCount(
 }
 
 export function findTileForEntry(
-  tiles: readonly PaymentMethodTile[],
-  entry: PaymentEntry,
-): PaymentMethodTile | undefined {
+  tiles: readonly ChargePaymentMethodTile[],
+  entry: ChargePaymentEntry,
+): ChargePaymentMethodTile | undefined {
   return tiles.find((t) => entryMatchesTile(entry, t))
 }
 
@@ -194,13 +241,14 @@ export interface EntryDisplay {
   subtitle: string | null
 }
 
-const BASE_LABELS: Record<CollectionPaymentMethod, string> = {
+const BASE_LABELS: Record<NonCreditPaymentMethod, string> = {
   cash: 'Efectivo',
   card_credit: 'Tarjeta crédito',
   card_debit: 'Tarjeta débito',
   transfer: 'Transferencia',
   voucher: 'Vales',
   other: 'Otro',
+  store_credit: STORE_CREDIT_LABEL,
 }
 
 /** Spanish label of a tender (`voucher` → «Vales», `other` → «Otro»); the raw code when unknown. */
@@ -219,8 +267,8 @@ export function tenderLabel(method: string): string {
  * Pure. Tests cover both branches + the trim semantics.
  */
 export function resolveEntryDisplay(
-  entry: PaymentEntry,
-  tiles: readonly PaymentMethodTile[],
+  entry: ChargePaymentEntry,
+  tiles: readonly ChargePaymentMethodTile[],
   fallbackSubtitle?: string | null,
 ): EntryDisplay {
   const tile = findTileForEntry(tiles, entry)

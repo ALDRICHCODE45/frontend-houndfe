@@ -36,8 +36,14 @@ export type SaleStatus = (typeof SALE_STATUS)[keyof typeof SALE_STATUS]
 export type SaleCurrency = 'MXN'
 export type PriceSource = 'default' | 'price_list' | 'custom'
 export type PaymentMethod = (typeof PAYMENT_METHOD)[keyof typeof PAYMENT_METHOD]
+/** What the POS charge may send as a tender: every method but `credit` (debt is what stays unpaid). */
 export type NonCreditPaymentMethod = Exclude<PaymentMethod, 'credit'>
-export type CollectionPaymentMethod = NonCreditPaymentMethod
+/**
+ * Catalog categories and the collection / debt-payment tenders. Handoff 74 §8.4: `store_credit` is
+ * a fixed charge tender, never a catalog category; its use in abonos (`POST /sales/:id/payments`)
+ * is still «a confirmar» (§13-12), so it stays out of here.
+ */
+export type CollectionPaymentMethod = Exclude<NonCreditPaymentMethod, 'store_credit'>
 export type SalePaymentStatus = (typeof SALE_PAYMENT_STATUS)[keyof typeof SALE_PAYMENT_STATUS]
 export type SaleDeliveryStatus =
   // sdd delivery-routes S1a — REQ-SALES-DR-001: derived from the matching
@@ -401,6 +407,11 @@ export class SaleCommentError extends Error {
   }
 }
 
+/** Handoff 74 §7: the sale's customer also carries «Saldo a favor» (absent = 0). */
+export interface SaleDetailCustomer extends SaleActorRef {
+  storeCreditBalanceCents?: number
+}
+
 export interface SaleDetail {
   id: string
   folio: string
@@ -417,7 +428,7 @@ export interface SaleDetail {
   changeDueCents: number
   paymentStatus: SalePaymentStatus
   deliveryStatus: SaleDeliveryStatus
-  customer: SaleActorRef | null
+  customer: SaleDetailCustomer | null
   cashier: SaleActorRef
   seller: SaleActorRef | null
   items: SaleDetailItem[]
@@ -614,8 +625,17 @@ export interface PaymentEntry {
   paymentMethodId?: string
 }
 
+/**
+ * Handoff 74 §8.4: a tender of the POS charge (`POST /sales/drafts/:id/charge`), which may also be the
+ * fixed `store_credit` (never with a paymentMethodId). Debt payments and collections keep
+ * `PaymentEntry` (store credit in abonos is still «a confirmar», §13-12).
+ */
+export interface ChargePaymentEntry extends Omit<PaymentEntry, 'method'> {
+  method: NonCreditPaymentMethod
+}
+
 interface MultiPaymentChargePayload {
-  payments: PaymentEntry[]
+  payments: ChargePaymentEntry[]
   /** Optional ISO date string for debt due date (per backend §8). */
   dueDate?: string
   /** Charge-time "para entrega" flag (pos-sale-delivery CAP-DLV-1). Same
@@ -864,6 +884,11 @@ export interface SaleDraftCustomer {
   id: string
   firstName: string
   lastName: string | null
+  /**
+   * Handoff 74 §7: «Saldo a favor» of the customer (drafts, PUT …/customer). Absent = 0; read it
+   * through `storeCreditBalanceOf` (never trusted raw).
+   */
+  storeCreditBalanceCents?: number
 }
 
 export interface AssignCustomerPayload {

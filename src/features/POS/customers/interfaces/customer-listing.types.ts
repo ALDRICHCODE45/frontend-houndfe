@@ -71,6 +71,8 @@ export interface CustomerListingBackendRow {
   metrics?: CustomerSalesMetrics
   /** Handoff 72 §4: absent without read:Sale nor read:CustomerCredit. */
   credit?: CustomerCreditBlock
+  /** Handoff 74 §7: «Saldo a favor» in cents; absent = 0. */
+  storeCreditBalanceCents?: number
 }
 
 /** Totals of every matching customer. Without read:Sale only `count`. */
@@ -111,6 +113,8 @@ export interface CustomerListingRow {
   matchedAddressId?: string
   metrics?: CustomerSalesMetrics
   credit?: CustomerCreditBlock
+  /** Handoff 74 §7: «Saldo a favor» in cents; absent = 0. */
+  storeCreditBalanceCents?: number
 }
 
 /**

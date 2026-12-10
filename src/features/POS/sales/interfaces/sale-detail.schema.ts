@@ -9,6 +9,7 @@ import {
   type SaleHold,
 } from './sale.types'
 import { SaleShippingAddressSnapshotSchema } from './sale-shipping-address.schema'
+import { parseStoreCreditBalance } from '@/core/shared/payments/storeCredit'
 
 /**
  * `GET /sales/:id` decoder (odd/handoff/06-refund-settlements.md, «Cancelled sale detail»).
@@ -73,6 +74,16 @@ export function parseSaleCanceledVia(value: unknown): SaleCanceledVia | null {
   return CANCELED_VIA.find((via) => via === value) ?? null
 }
 
+/**
+ * Handoff 74 §7: the sale's customer may carry `storeCreditBalanceCents`. Only that key is touched:
+ * present → a valid balance or 0; absent → left absent (reads 0). Everything else passes through.
+ */
+export function parseSaleDetailCustomer(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || !('storeCreditBalanceCents' in value)) return value
+  const customer = value as Record<string, unknown>
+  return { ...customer, storeCreditBalanceCents: parseStoreCreditBalance(customer.storeCreditBalanceCents) }
+}
+
 const saleDetailSchema = z
   .object({
     canceledAt: z.string().nullish().transform((value) => value ?? null),
@@ -94,6 +105,7 @@ const saleDetailSchema = z
     // (absent, null for a legacy quotation, junk) reads null, so the card falls back to its plain label.
     quotationFolio: z.unknown().transform(parseQuotationFolio),
     hold: z.unknown().transform(parseSaleHold),
+    customer: z.unknown().transform(parseSaleDetailCustomer),
   })
   .passthrough()
 

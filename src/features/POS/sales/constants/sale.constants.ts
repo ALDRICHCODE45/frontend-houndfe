@@ -95,6 +95,9 @@ export const PAYMENT_METHOD = {
   VOUCHER: 'voucher',
   OTHER: 'other',
   CREDIT: 'credit',
+  // Handoff 74 §8.4: «Saldo a favor», a FIXED tender like `credit` (never in the catalog, no
+  // paymentMethodId). Only with a customer; never cash, never change.
+  STORE_CREDIT: 'store_credit',
 } as const
 
 // ─── SALE_DETAIL_PAYMENT_METHOD (UPPERCASE — confirmed sale + filter) ────────
@@ -115,6 +118,8 @@ export const SALE_DETAIL_PAYMENT_METHOD = {
   VOUCHER: 'VOUCHER',
   OTHER: 'OTHER',
   CREDIT: 'CREDIT',
+  // Handoff 74 §8.4: a sale payment made with «Saldo a favor».
+  STORE_CREDIT: 'STORE_CREDIT',
 } as const
 
 // ─── SALE_TIMELINE_EVENT_TYPE (UPPERCASE, backend v1) ────────────────────────

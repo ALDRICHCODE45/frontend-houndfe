@@ -12,6 +12,8 @@ const METHOD_META = {
   VOUCHER: { label: 'Vales', icon: 'i-lucide-ticket' },
   OTHER: { label: 'Otro', icon: 'i-lucide-circle-ellipsis' },
   CREDIT: { label: 'Crédito', icon: 'i-lucide-hand-coins' },
+  // Handoff 74 §8.4: a payment made with the customer's «Saldo a favor».
+  STORE_CREDIT: { label: 'Saldo a favor', icon: 'i-lucide-piggy-bank' },
 } as const satisfies Record<string, MethodMeta>
 
 const FALLBACK_META: MethodMeta = {

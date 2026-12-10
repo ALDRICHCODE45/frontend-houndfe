@@ -1,0 +1,83 @@
+/**
+ * storeCredit.ts — the customer's «Saldo a favor» (handoff 74 §7, §8, §11; bot-cancellations-refunds T6).
+ *
+ * Pure and framework-free, shared by the customer page (balance, adjustments, payouts) and the POS
+ * charge (the fixed `store_credit` tender):
+ * - `storeCreditBalanceCents` comes on the customer (detail, listing rows, draft and sale customer)
+ *   with no extra permission; absent or malformed reads 0 (§7). It never expires: there is no date.
+ * - A store-credit tender never gives change: at most `min(saldo, lo que falta)` where «lo que falta»
+ *   is the total minus the other NON-cash tenders (cash may still go over and give change) (§8.4).
+ * - The server's `STORE_CREDIT_INSUFFICIENT {availableCents}` and `STORE_CREDIT_CUSTOMER_REQUIRED`
+ *   (§11) are read here once so every surface says the same thing.
+ */
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
+
+export const STORE_CREDIT_LABEL = 'Saldo a favor'
+
+/** §7: a non-negative safe integer of cents, else 0 (absent means 0, never «unknown»). */
+export function parseStoreCreditBalance(value: unknown): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0
+}
+
+/** The balance of a customer reading (draft, sale or customer page); 0 without customer. */
+export function storeCreditBalanceOf(customer: { storeCreditBalanceCents?: unknown } | null | undefined): number {
+  return parseStoreCreditBalance(customer?.storeCreditBalanceCents)
+}
+
+/** «El saldo a favor disponible es $30.00.» — the wording of §11 for every over-balance case. */
+export function storeCreditAvailableMessage(availableCents: number): string {
+  return `El saldo a favor disponible es ${formatCentsMXN(availableCents)}.`
+}
+
+/** §8.4: the most a store-credit tender may take: the balance and what the non-cash rest leaves. */
+export function storeCreditMaxCents(input: {
+  balanceCents: number
+  totalCents: number
+  otherNonCashCents: number
+}): number {
+  const left = Math.max(0, input.totalCents - Math.max(0, input.otherNonCashCents))
+  return Math.max(0, Math.min(parseStoreCreditBalance(input.balanceCents), left))
+}
+
+/** The field message of a store-credit amount, `null` when it fits. */
+export function storeCreditAmountError(
+  amountCents: number | null | undefined,
+  limits: { balanceCents: number; maxCents: number },
+): string | null {
+  const amount = typeof amountCents === 'number' && Number.isFinite(amountCents) ? amountCents : 0
+  if (amount > limits.balanceCents) return storeCreditAvailableMessage(limits.balanceCents)
+  if (amount > limits.maxCents) return `El saldo a favor no da cambio: usa hasta ${formatCentsMXN(limits.maxCents)}.`
+  return null
+}
+
+export type StoreCreditError =
+  | { code: 'STORE_CREDIT_INSUFFICIENT'; availableCents?: number }
+  | { code: 'STORE_CREDIT_CUSTOMER_REQUIRED' }
+
+function readAvailable(data: Record<string, unknown>): number | undefined {
+  const details = data.details && typeof data.details === 'object' ? (data.details as Record<string, unknown>) : {}
+  const raw = data.availableCents ?? details.availableCents
+  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 0 ? raw : undefined
+}
+
+/** The store-credit refusal of a charge, abono, adjustment or payout; `null` for anything else. */
+export function readStoreCreditError(error: unknown): StoreCreditError | null {
+  const data = (error as { response?: { data?: unknown } } | null)?.response?.data
+  if (!data || typeof data !== 'object') return null
+  const body = data as Record<string, unknown>
+  if (body.error === 'STORE_CREDIT_CUSTOMER_REQUIRED') return { code: 'STORE_CREDIT_CUSTOMER_REQUIRED' }
+  if (body.error !== 'STORE_CREDIT_INSUFFICIENT') return null
+  const availableCents = readAvailable(body)
+  return availableCents === undefined
+    ? { code: 'STORE_CREDIT_INSUFFICIENT' }
+    : { code: 'STORE_CREDIT_INSUFFICIENT', availableCents }
+}
+
+export function storeCreditErrorMessage(error: StoreCreditError): string {
+  if (error.code === 'STORE_CREDIT_CUSTOMER_REQUIRED') {
+    return 'Para cobrar con saldo a favor, asigna un cliente a la venta.'
+  }
+  return error.availableCents === undefined
+    ? 'El saldo a favor ya no alcanza. Revisa el monto e intenta de nuevo.'
+    : storeCreditAvailableMessage(error.availableCents)
+}

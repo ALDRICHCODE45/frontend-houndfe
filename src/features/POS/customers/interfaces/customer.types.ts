@@ -71,6 +71,8 @@ export interface CustomerBackendResponse {
   creditDays?: number | null
   creditNote?: string | null
   credit?: CustomerCreditBlock
+  // Handoff 74 §7: on GET /customers/:id and POST/PATCH answers, no extra permission. Absent = 0.
+  storeCreditBalanceCents?: number
   createdAt: string
   updatedAt: string
 }
@@ -155,6 +157,11 @@ export interface CustomerDetail extends Customer {
   credit?: CustomerCreditBlock
   /** Handoff 72 §3: the customer's own values, when the response carries them. */
   creditSettings?: CustomerCreditSettings
+  /**
+   * Handoff 74 §7: «Saldo a favor» in cents (never expires). `mapCustomerDetail` always sets it (absent
+   * on the wire = 0); optional in the type only so hand-built fixtures stay valid.
+   */
+  storeCreditBalanceCents?: number
 }
 
 export interface CustomerAddress {

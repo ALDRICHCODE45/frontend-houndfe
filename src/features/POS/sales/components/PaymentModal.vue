@@ -4,7 +4,7 @@ import type {
   ChargeSalePayload,
   LegacyChargePayload,
   NonCreditPaymentMethod,
-  PaymentEntry,
+  ChargePaymentEntry,
   SaleDraftCustomer,
   SaleShippingAddress,
 } from '../interfaces/sale.types'
@@ -33,10 +33,16 @@ import {
   paymentEntryKey,
   paymentMethodTileKey,
   resolveEntryDisplay,
+  tenderIcon,
+  withStoreCreditTile,
+  type ChargePaymentMethodTile,
   type EntryDisplay,
-  type PaymentMethodTile,
 } from '../utils/paymentMethodTile.utils'
-import { PAYMENT_METHOD_CATEGORY_ICONS } from '@/core/shared/constants/payment-method-category'
+import {
+  parseStoreCreditBalance,
+  storeCreditAmountError,
+  storeCreditMaxCents,
+} from '@/core/shared/payments/storeCredit'
 // payment-split T2 (S2-S5, S7): the shared split helper and controls. The target is the sale
 // total (what is due now); whatever stays unpaid is the debt to generate, never a bigger split.
 import TenderSplitControl from '@/core/shared/components/payments/TenderSplitControl.vue'
@@ -108,6 +114,12 @@ const props = defineProps<{
    */
   customerCredit?: CustomerCreditBlock | null
   creditDaysSource?: 'CUSTOMER' | 'BRANCH' | null
+  /**
+   * bot-cancellations-refunds T6 (handoff 74 §7, §8.4): the picked customer's «Saldo a favor»
+   * (`storeCreditBalanceCents` of the draft customer; absent = 0). With a customer and a balance the
+   * fixed «Saldo a favor» tile appears; otherwise the sheet is exactly as before.
+   */
+  storeCreditBalanceCents?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -189,11 +201,18 @@ const isDueDateValid = computed(() => {
 // fixed tile beside them (no duplicated «Efectivo»); «Vales» / «Otro» rows appear on their own.
 // Empty / failed projection degrades to the fixed tiles (REQ-PT-005 / 006).
 const { data: projection } = useSalePaymentMethods()
-const methodOptions = computed<PaymentMethodTile[]>(() =>
-  buildCatalogMethodOptions(projection.value ?? []),
+// Handoff 74 §8.4: «Saldo a favor» only with a customer on the sale and a balance > 0.
+const storeCreditBalance = computed(() =>
+  props.customer ? parseStoreCreditBalance(props.storeCreditBalanceCents) : 0,
+)
+const methodOptions = computed<ChargePaymentMethodTile[]>(() =>
+  withStoreCreditTile(buildCatalogMethodOptions(projection.value ?? []), storeCreditBalance.value),
+)
+const customerName = computed(() =>
+  props.customer ? [props.customer.firstName, props.customer.lastName].filter(Boolean).join(' ') : '',
 )
 
-function tileTestId(tile: PaymentMethodTile): string {
+function tileTestId(tile: ChargePaymentMethodTile): string {
   if (tile.kind === 'custom') return `payment-method-tile-custom-${tile.paymentMethodId}`
   // Legacy testids: cash keeps `add-payment-entry`, the other fixed tiles
   // keep `payment-method-tile-${value}` (design §1.4 — no testid drift).
@@ -290,10 +309,39 @@ const cashSessionUnbound = computed(
 const nonCashExceedsTotal = computed(
   () => !hasCashPayment.value && paidSumCents.value - cashTenderedCents.value > props.totalCents,
 )
+// Handoff 74 §8.4: a store-credit tender takes at most min(saldo, what the other NON-cash tenders
+// leave of the total): it never gives change (cash beside it still may).
+function nonCashCentsExcept(index: number): number {
+  return entries.value.reduce(
+    (sum, entry, current) =>
+      current === index || entry.method === PAYMENT_METHOD.CASH
+        ? sum
+        : sum + Math.max(0, entry.amountCents ?? 0),
+    0,
+  )
+}
+function storeCreditCapCents(index: number): number {
+  return storeCreditMaxCents({
+    balanceCents: storeCreditBalance.value,
+    totalCents: props.totalCents,
+    otherNonCashCents: nonCashCentsExcept(index),
+  })
+}
+const storeCreditErrors = computed<(string | null)[]>(() =>
+  entries.value.map((entry, index) =>
+    entry.method === PAYMENT_METHOD.STORE_CREDIT
+      ? storeCreditAmountError(entry.amountCents, {
+          balanceCents: storeCreditBalance.value,
+          maxCents: storeCreditCapCents(index),
+        })
+      : null,
+  ),
+)
 const canAddEntry = computed(() => entries.value.length < MAX_ENTRIES)
 const canSubmit = computed(
   () =>
     !props.isSubmitting &&
+    !storeCreditErrors.value.some(Boolean) &&
     (entries.value.length === 0 ? hasCustomer.value : !isPartial.value || canSubmitPartial.value) &&
     !inlineError.value &&
     !bindingError.value &&
@@ -319,10 +367,10 @@ function entryNeedsReference(method: NonCreditPaymentMethod): boolean {
 // ── sdd custom-payment-methods S4B — wire projection helpers ────────────────────
 //
 // `toWireEntry` is THE single normalization from a form row to the wire
-// `PaymentEntry` shape. It forwards `paymentMethodId` ONLY when present
+// `ChargePaymentEntry` shape. It forwards `paymentMethodId` ONLY when present
 // (custom tiles), so fixed entries stay byte-identical (REQ-CAT-001 / §1.3).
-function toWireEntry(entry: PaymentEntryForm): PaymentEntry {
-  const payment: PaymentEntry = {
+function toWireEntry(entry: PaymentEntryForm): ChargePaymentEntry {
+  const payment: ChargePaymentEntry = {
     method: entry.method,
     amountCents: Math.max(0, entry.amountCents ?? 0),
   }
@@ -336,7 +384,7 @@ function toWireEntry(entry: PaymentEntryForm): PaymentEntry {
 
 // Wire projection of the current form rows — single source for tile matching
 // (toggle / count badge / entries-list key), 1:1 with `entries`.
-const wireEntries = computed<PaymentEntry[]>(() => entries.value.map(toWireEntry))
+const wireEntries = computed<ChargePaymentEntry[]>(() => entries.value.map(toWireEntry))
 
 // Entries-list display labels: catalog name for custom entries, base category
 // label for fixed entries (design §1.4 — resolveEntryDisplay, single source).
@@ -357,14 +405,19 @@ const splitTenders = computed<SplitControlTender[]>(() =>
 // payment-split S5: a new method enters with what the other rows leave pending of the total
 // (the whole total for the first one). When the total is already covered — cash over included —
 // it enters blank (`null`, counts as 0 and is never charged) with no error until typed.
-function createDefaultEntry(tile: PaymentMethodTile): PaymentEntryForm {
+function createDefaultEntry(tile: ChargePaymentMethodTile): PaymentEntryForm {
   const pending = remainingDueCents(
     props.totalCents,
     entries.value.map((row) => row.amountCents),
   )
+  // Handoff 74 §8.4: store credit suggests min(saldo, total pendiente).
+  const suggested =
+    tile.value === PAYMENT_METHOD.STORE_CREDIT
+      ? Math.min(pending, storeCreditCapCents(entries.value.length))
+      : pending
   const entry: PaymentEntryForm = {
     method: tile.value,
-    amountCents: pending > 0 ? pending : null,
+    amountCents: suggested > 0 ? suggested : null,
     reference: '',
   }
 
@@ -376,7 +429,7 @@ function createDefaultEntry(tile: PaymentMethodTile): PaymentEntryForm {
   return entry
 }
 
-function normalizeEntries(): PaymentEntry[] {
+function normalizeEntries(): ChargePaymentEntry[] {
   // sales-pos-charge WU-C.2 (REQ-NEW-9): reference is optional for non-CASH
   // entries. `normalizeReferenceInput` trims; an empty/whitespace input
   // becomes `undefined`, which we treat as "omit the key" — the backend
@@ -475,7 +528,7 @@ watch(
 // passes the WHOLE tile; the matcher resolves the selection key as
 // `paymentMethodId ?? method`, so a fixed tile never toggles a custom entry of
 // the same category and two customs of the same category never collide.
-function toggleMethod(tile: PaymentMethodTile) {
+function toggleMethod(tile: ChargePaymentMethodTile) {
   const existingIndex = findEntryIndex(wireEntries.value, tile)
 
   if (existingIndex >= 0) {
@@ -495,6 +548,16 @@ function setEntryAmount(index: number, amountCents: number) {
   if (props.isSubmitting) return
   const entry = entries.value[index]
   if (entry) entry.amountCents = amountCents
+}
+
+// «Cobrar lo que falta» on a store-credit row fills up to its cap (balance, no change).
+function fillEntry(index: number, amountCents: number) {
+  const entry = entries.value[index]
+  const capped =
+    entry?.method === PAYMENT_METHOD.STORE_CREDIT
+      ? Math.min(amountCents, storeCreditCapCents(index))
+      : amountCents
+  setEntryAmount(index, capped)
 }
 
 function applySplit(amounts: number[]) {
@@ -554,7 +617,8 @@ function buildPayload(): ChargeSalePayload {
       ? { cashSessionId: cashSaleSession.selectedId.value }
       : {}
 
-  if (payments.length === 1) {
+  // Handoff 74 §8.4 documents `store_credit` only inside `payments[]`: alone it keeps that shape.
+  if (payments.length === 1 && payments[0]?.method !== PAYMENT_METHOD.STORE_CREDIT) {
     const single = payments[0]
     if (!single) {
       return dueDate
@@ -701,6 +765,14 @@ watch(entries, (next) => {
   entries.value = next.slice(0, MAX_ENTRIES)
 })
 
+// Handoff 74 §8.4: without a customer or balance the tile goes away, and so does its entry (the
+// server would refuse it with STORE_CREDIT_CUSTOMER_REQUIRED). The deep watcher mints a new key.
+watch(storeCreditBalance, (balance) => {
+  if (balance > 0) return
+  if (!entries.value.some((entry) => entry.method === PAYMENT_METHOD.STORE_CREDIT)) return
+  entries.value = entries.value.filter((entry) => entry.method !== PAYMENT_METHOD.STORE_CREDIT)
+})
+
 // pos-sale-delivery S2 (CAP-DLV-1, design §2/Q7): when the shipping address
 // is cleared reactively (e.g. customer reassign → backend clears it →
 // activeDraft.shippingAddress becomes null → prop goes null → gate closes),
@@ -782,6 +854,18 @@ const slideoverUi = computed(() => ({
             />
           </div>
 
+          <!-- Handoff 74 §7: «Saldo a favor: $125.00» next to the customer; nothing at 0. -->
+          <p
+            v-if="storeCreditBalance > 0"
+            data-testid="payment-customer-store-credit"
+            class="flex flex-wrap items-center gap-x-1.5 text-xs text-muted"
+          >
+            <UIcon name="i-lucide-user" class="size-3.5" aria-hidden="true" />
+            <span class="font-medium text-highlighted">{{ customerName }}</span>
+            <span aria-hidden="true">·</span>
+            <span class="hf-figure">Saldo a favor: {{ formatCentsMXN(storeCreditBalance) }}</span>
+          </p>
+
           <div class="hf-pay-total">
             <p class="hf-pay-total-label">Total a cobrar</p>
             <p class="hf-figure hf-pay-total-value">{{ totalFormatted }}</p>
@@ -850,7 +934,7 @@ const slideoverUi = computed(() => ({
                 class="hf-pay-entry"
               >
                 <div class="hf-pay-entry-head">
-                  <UIcon :name="PAYMENT_METHOD_CATEGORY_ICONS[entry.method]" class="hf-pay-entry-icon" />
+                  <UIcon :name="tenderIcon(entry.method)" class="hf-pay-entry-icon" />
 
                   <p :data-testid="`payment-method-${index}`" class="hf-pay-entry-label">
                     {{ entryDisplays[index]?.label }}
@@ -863,7 +947,7 @@ const slideoverUi = computed(() => ({
                     :target-cents="totalCents"
                     :label="entryDisplays[index]?.label ?? ''"
                     :disabled="isSubmitting"
-                    @fill="setEntryAmount(index, $event)"
+                    @fill="fillEntry(index, $event)"
                   />
 
                   <UButton
@@ -889,6 +973,14 @@ const slideoverUi = computed(() => ({
                     @validation="entry.amountError = $event"
                   />
                 </UFormField>
+                <p
+                  v-if="storeCreditErrors[index]"
+                  :data-testid="`payment-store-credit-error-${index}`"
+                  role="alert"
+                  class="text-xs text-error"
+                >
+                  {{ storeCreditErrors[index] }}
+                </p>
 
                 <UFormField v-if="entryNeedsReference(entry.method)" label="Referencia (opcional)">
                   <UInput
