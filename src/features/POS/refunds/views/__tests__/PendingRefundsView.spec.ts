@@ -1,33 +1,38 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { nextTick, ref } from 'vue'
+import { nextTick, reactive, ref } from 'vue'
 import { columnLabel } from '@/core/shared/components/DataTable/columnLayout.utils'
-import type { PendingRefundListRow } from '../../composables/usePendingRefundsList'
+import type { Refund } from '@/features/POS/sales/interfaces/pending-refund.types'
+import { newRefund } from '../../__tests__/fixtures'
+import { toRefundView, type RefundView } from '../../utils/refundView'
 
 const list = vi.hoisted(() => ({
-  rows: null as unknown as import('vue').Ref<PendingRefundListRow[]>,
+  rows: null as unknown as import('vue').Ref<RefundView[]>,
   loading: null as unknown as import('vue').Ref<boolean>,
   error: null as unknown as import('vue').Ref<boolean>,
+  mode: null as unknown as import('vue').Ref<'full' | 'legacy'>,
+  openCount: null as unknown as import('vue').Ref<number>,
   refetch: vi.fn(),
   lastOptions: null as null | {
     enabled: () => boolean
+    filters: { value: { tab: string; destination: string | null; canceledVia: string | null } }
     search: { value: string }
     page: () => number
     limit: () => number
   },
 }))
 
-vi.mock('../../composables/usePendingRefundsList', async () => {
+vi.mock('../../composables/useRefundsList', async () => {
   const { computed } = await vi.importActual<typeof import('vue')>('vue')
   return {
-    usePendingRefundsList: (options: never) => {
+    useRefundsList: (options: never) => {
       list.lastOptions = options
       return {
         rows: list.rows,
-        visibleRows: list.rows,
+        mode: list.mode,
+        openCount: list.openCount,
         total: computed(() => list.rows.value.length),
         totalPages: computed(() => 1),
-        outstandingOnPage: computed(() => list.rows.value.reduce((s, r) => s + r.outstandingCents, 0)),
         isInitialLoading: list.loading,
         isFetching: computed(() => false),
         isError: list.error,
@@ -45,11 +50,15 @@ vi.mock('@/features/auth/stores/useAuthStore', () => ({
   }),
 }))
 
-const routerPush = vi.hoisted(() => vi.fn())
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: routerPush }) }))
-
-const toastAdd = vi.hoisted(() => vi.fn())
-vi.mock('@nuxt/ui/runtime/composables/useToast', () => ({ useToast: () => ({ add: toastAdd }) }))
+const router = vi.hoisted(() => ({
+  push: vi.fn(),
+  replace: vi.fn(),
+  route: null as unknown as { query: Record<string, string | undefined> },
+}))
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: router.push, replace: router.replace }),
+  useRoute: () => router.route,
+}))
 
 vi.mock('../../components/SettleRefundSlideover.vue', () => ({
   default: {
@@ -59,53 +68,52 @@ vi.mock('../../components/SettleRefundSlideover.vue', () => ({
   },
 }))
 
+vi.mock('../../components/RefundDetailSlideover.vue', () => ({
+  default: {
+    name: 'RefundDetailSlideover',
+    props: ['open', 'refundId', 'fallback'],
+    emits: ['update:open', 'settle'],
+    template: '<div v-if="open" data-testid="detail-panel">{{ refundId }}</div>',
+  },
+}))
+
 vi.mock('@/core/shared/components/DataTable/AppDataTable.vue', () => ({
   default: {
     name: 'AppDataTable',
     props: [
-      'data',
-      'loading',
-      'error',
-      'errorMessage',
-      'emptyState',
-      'filtered',
-      'rowOpen',
-      'columns',
-      'totalCount',
-      'columnOrder',
-      'columnPinning',
-      'columnSizing',
-      'columnVisibility',
-      'density',
-      'persistLayout',
-      'pagination',
-      'pageSizeOptions',
+      'data', 'loading', 'error', 'errorMessage', 'emptyState', 'filtered', 'rowOpen', 'columns', 'totalCount',
+      'columnOrder', 'columnPinning', 'columnSizing', 'columnVisibility', 'density', 'persistLayout', 'pagination',
+      'pageSizeOptions', 'globalFilter', 'searchPlaceholder',
     ],
     emits: [
-      'refresh',
-      'update:pagination',
-      'clear-filters',
-      'reset-columns',
-      'update:columnOrder',
-      'update:columnPinning',
-      'update:columnSizing',
-      'update:columnVisibility',
-      'update:density',
+      'refresh', 'update:pagination', 'update:globalFilter', 'clear-filters', 'reset-columns', 'update:columnOrder',
+      'update:columnPinning', 'update:columnSizing', 'update:columnVisibility', 'update:density',
     ],
     template: `
       <div data-testid="table">
         <span v-for="c in columns" :key="c.id" data-testid="column-header" :data-column="c.id">{{ c.header }}</span>
-        <slot name="actions" />
+        <slot name="filters" />
         <div v-if="loading" data-testid="table-skeleton" />
         <div v-else-if="error" data-testid="table-error-state" role="alert">{{ errorMessage }}<button data-testid="retry" @click="$emit('refresh')">Reintentar</button></div>
         <div v-else-if="data.length === 0" data-testid="table-empty">{{ emptyState && emptyState.title }}</div>
         <div v-for="row in data" v-else :key="row.id" data-testid="row">
-          <slot name="sale-cell" :row="{ original: row }" />
-          <slot name="reason-cell" :row="{ original: row }" />
-          <slot name="outstandingCents-cell" :row="{ original: row }" />
+          <slot name="folio-cell" :row="{ original: row }" />
+          <slot name="channel-cell" :row="{ original: row }" />
+          <slot name="destination-cell" :row="{ original: row }" />
+          <slot name="remainingCents-cell" :row="{ original: row }" />
+          <slot name="age-cell" :row="{ original: row }" />
           <slot name="actions-cell" :row="{ original: row }" />
         </div>
       </div>`,
+  },
+}))
+
+vi.mock('@/core/shared/components/DataTable/ToolbarSelectFilter.vue', () => ({
+  default: {
+    name: 'ToolbarSelectFilter',
+    props: ['modelValue', 'items', 'label', 'testId'],
+    emits: ['update:modelValue'],
+    template: `<select :data-testid="testId" :value="modelValue" @change="$emit('update:modelValue', $event.target.value)"><option v-for="i in items" :key="i.value" :value="i.value">{{ i.label }}</option></select>`,
   },
 }))
 
@@ -120,255 +128,179 @@ vi.mock('@/core/shared/components/RowActionsMenu.vue', () => ({
 
 import PendingRefundsView from '../PendingRefundsView.vue'
 
-function row(id: string, patch: Partial<PendingRefundListRow> = {}): PendingRefundListRow {
-  return {
-    id,
-    saleId: `s-${id}`,
-    method: 'cash',
-    amountCents: 6555,
-    settledCents: 2000,
-    outstandingCents: 4555,
-    reason: 'CUSTOMER_REQUEST',
-    status: 'PENDING',
-    createdAt: '2026-10-21T20:42:00.000Z',
-    folioLabel: `A-${id}`,
-    customerLabel: 'María López',
-    saleFound: true,
-    ...patch,
-  }
+function view(patch: Record<string, unknown> = {}): RefundView {
+  return toRefundView(newRefund(patch) as unknown as Refund)
 }
 
 function mountView() {
   return mount(PendingRefundsView, { attachTo: document.body })
 }
 
+function resetState() {
+  list.rows = ref([
+    view(),
+    view({ id: 'r2', status: 'PENDING', settledCents: 0, remainingCents: 79900, outstandingCents: 79900, canceledVia: 'POS', destination: null, settlements: [] }),
+  ])
+  list.loading = ref(false)
+  list.error = ref(false)
+  list.mode = ref('full')
+  list.openCount = ref(7)
+  list.refetch.mockReset()
+  router.push.mockReset()
+  router.replace.mockReset()
+  router.route = reactive({ query: {} })
+  auth.grants = new Set(['read:SaleRefund', 'update:SaleRefund'])
+}
+
 describe('PendingRefundsView', () => {
-  beforeEach(() => {
-    list.rows = ref([row('1'), row('2', { settledCents: 0, outstandingCents: 6555 })])
-    list.loading = ref(false)
-    list.error = ref(false)
-    list.refetch.mockReset()
-    toastAdd.mockReset()
-    routerPush.mockReset()
-    auth.grants = new Set(['read:SaleRefund', 'update:SaleRefund'])
+  beforeEach(resetState)
+
+  it('has the Pendientes and Pagados tabs, with the open count from the list response', async () => {
+    const wrapper = mountView()
+    const tabs = wrapper.findAll('[role="tab"]')
+    expect(tabs.map((tab) => tab.find('.hf-views__name').text())).toEqual(['Pendientes', 'Pagados'])
+    expect(tabs[0]!.get('.hf-views__count').text()).toBe('7')
+    expect(tabs[1]!.find('.hf-views__count').exists()).toBe(false)
+    expect(tabs[0]!.attributes('aria-selected')).toBe('true')
+    expect(list.lastOptions!.filters.value.tab).toBe('OPEN')
+
+    await tabs[1]!.trigger('click')
+    expect(list.lastOptions!.filters.value.tab).toBe('SETTLED')
+    expect(list.lastOptions!.page()).toBe(1)
   })
 
-  it('titles the page with the pending count and what is still owed', () => {
+  it('filters by destination and channel and searches on the server', async () => {
     const wrapper = mountView()
-    expect(wrapper.get('h1').text()).toBe('Reembolsos pendientes')
-    expect(wrapper.get('[data-testid="refunds-count"]').text()).toBe('2 pendientes')
-    expect(wrapper.get('[data-testid="refunds-owed"]').text()).toBe('Por devolver: $111.10')
+    await wrapper.get('[data-testid="refunds-destination-filter"]').setValue('BANK_TRANSFER')
+    await wrapper.get('[data-testid="refunds-channel-filter"]').setValue('BOT')
+    expect(list.lastOptions!.filters.value).toMatchObject({ destination: 'BANK_TRANSFER', canceledVia: 'BOT' })
+
+    await wrapper.get('[data-testid="refunds-destination-filter"]').setValue('ALL')
+    expect(list.lastOptions!.filters.value.destination).toBeNull()
+
+    wrapper.findComponent({ name: 'AppDataTable' }).vm.$emit('update:globalFilter', 'Juan')
+    await nextTick()
+    expect(list.lastOptions!.search.value).toBe('Juan')
   })
 
-  it('marks a partially returned refund «Parcial» and shows what is pending', () => {
-    const wrapper = mountView()
-    const rows = wrapper.findAll('[data-testid="row"]')
-    expect(rows[0]!.text()).toContain('A-1')
+  it('has the §5.7 columns', () => {
+    const headers = mountView().findAll('[data-testid="column-header"]')
+    expect(headers.map((h) => h.attributes('data-column'))).toEqual([
+      'folio', 'customer', 'channel', 'destination', 'netCents', 'settledCents', 'remainingCents', 'age', 'actions',
+    ])
+    const labels = (mountView().getComponent({ name: 'AppDataTable' }).props('columns') as Parameters<typeof columnLabel>[0][]).map(columnLabel)
+    expect(labels).toEqual(['Folio', 'Cliente', 'Canal', 'Destino', 'Neto', 'Pagado', 'Pendiente', 'Antigüedad', 'Acciones'])
+  })
+
+  it('marks «Parcial» and «WhatsApp», and masks the destination', () => {
+    const rows = mountView().findAll('[data-testid="row"]')
     expect(rows[0]!.text()).toContain('Parcial')
+    expect(rows[0]!.text()).toContain('WhatsApp')
+    expect(rows[0]!.text()).toContain('•••• 7891 · BBVA MEXICO · Juan Pérez López')
     expect(rows[1]!.text()).not.toContain('Parcial')
-    expect(rows[1]!.text()).toContain('$65.55')
+    expect(rows[1]!.text()).not.toContain('WhatsApp')
+    expect(rows[1]!.text()).toContain('Sin destino')
   })
 
-  it('loading shows the skeleton', () => {
-    list.loading.value = true
-    expect(mountView().find('[data-testid="table-skeleton"]').exists()).toBe(true)
-  })
-
-  it('empty says there is nothing pending', () => {
-    list.rows.value = []
+  it('opens the detail from ?reembolso=<id> and clears it on close', async () => {
+    router.route.query = { reembolso: 'r2' }
     const wrapper = mountView()
-    expect(wrapper.get('[data-testid="table-empty"]').text()).toBe('No hay reembolsos pendientes')
-    expect(wrapper.find('[data-testid="refunds-count"]').exists()).toBe(false)
+    await flushPromises()
+    expect(wrapper.get('[data-testid="detail-panel"]').text()).toBe('r2')
+
+    wrapper.findComponent({ name: 'RefundDetailSlideover' }).vm.$emit('update:open', false)
+    await flushPromises()
+    expect(router.replace).toHaveBeenCalledWith({ query: {} })
   })
 
-  it('error offers Reintentar, which refetches', async () => {
-    list.error.value = true
+  it('a row opens its detail through the query', async () => {
     const wrapper = mountView()
-    expect(wrapper.get('[role="alert"]').text()).toContain('No se pudieron cargar los reembolsos')
-    await wrapper.get('[data-testid="retry"]').trigger('click')
-    expect(list.refetch).toHaveBeenCalled()
+    await wrapper.findAll('[data-action="detail"]')[0]!.trigger('click')
+    expect(router.replace).toHaveBeenCalledWith({ query: { reembolso: 'cmw4k2a0b0000r9a1x2y3z4w5' } })
+    expect(wrapper.findComponent({ name: 'AppDataTable' }).props('rowOpen')).toBeTypeOf('function')
   })
 
-  it('forbidden without SaleRefund read, and no request', () => {
-    auth.grants = new Set()
-    const wrapper = mountView()
-    expect(wrapper.find('[data-testid="table"]').exists()).toBe(false)
-    expect(wrapper.get('.hf-empty-state').attributes('data-kind')).toBe('forbidden')
-    expect(list.lastOptions!.enabled()).toBe(false)
-  })
-
-  it('«Liquidar…» opens the settle panel for the row', async () => {
+  it('«Registrar pago» opens the settle panel; never without update:SaleRefund', async () => {
     const wrapper = mountView()
     await wrapper.findAll('[data-action="settle"]')[0]!.trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-testid="settle-panel"]').text()).toBe('A-1')
-  })
+    expect(wrapper.get('[data-testid="settle-panel"]').text()).toBe('A-2612-000031')
 
-  it('without SaleRefund update there is no «Liquidar…» and rows do not open', () => {
     auth.grants = new Set(['read:SaleRefund'])
-    const wrapper = mountView()
-    expect(wrapper.find('[data-action="settle"]').exists()).toBe(false)
-    expect(wrapper.find('[data-action="sale"]').exists()).toBe(true)
-    expect(wrapper.findComponent({ name: 'AppDataTable' }).props('rowOpen')).toBeUndefined()
+    const readOnly = mountView()
+    expect(readOnly.find('[data-action="settle"]').exists()).toBe(false)
+    expect(readOnly.find('[data-action="detail"]').exists()).toBe(true)
   })
 
-  it('«Ver venta» opens the detail of the cancelled sale, with no toast', async () => {
+  it('the detail «settle» event opens the settle panel', async () => {
+    router.route.query = { reembolso: 'r2' }
+    const wrapper = mountView()
+    await flushPromises()
+    wrapper.findComponent({ name: 'RefundDetailSlideover' }).vm.$emit('settle', list.rows.value[1])
+    await flushPromises()
+    expect(wrapper.find('[data-testid="settle-panel"]').exists()).toBe(true)
+  })
+
+  it('before backend T3 (legacy list) hides the tabs and filters and says why', () => {
+    list.mode.value = 'legacy'
+    const wrapper = mountView()
+    expect(wrapper.find('[role="tab"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="refunds-destination-filter"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="refunds-legacy-note"]').text()).toContain('Pagados')
+  })
+
+  it('loading, empty, error and forbidden states', async () => {
+    list.loading.value = true
+    expect(mountView().find('[data-testid="table-skeleton"]').exists()).toBe(true)
+    list.loading.value = false
+
+    list.rows.value = []
+    expect(mountView().get('[data-testid="table-empty"]').text()).toBe('No hay reembolsos pendientes')
+
+    list.error.value = true
+    const failed = mountView()
+    await failed.get('[data-testid="retry"]').trigger('click')
+    expect(list.refetch).toHaveBeenCalled()
+
+    auth.grants = new Set()
+    const forbidden = mountView()
+    expect(forbidden.find('[data-testid="table"]').exists()).toBe(false)
+    expect(forbidden.get('.hf-empty-state').attributes('data-kind')).toBe('forbidden')
+    expect(list.lastOptions!.enabled()).toBe(false)
+  })
+
+  it('«Ver venta» opens the cancelled sale', async () => {
     const wrapper = mountView()
     await wrapper.findAll('[data-action="sale"]')[0]!.trigger('click')
-    expect(routerPush).toHaveBeenCalledWith('/pos/ventas/s-1')
-    expect(toastAdd).not.toHaveBeenCalled()
-  })
-
-  it('shows the whole reason (it wraps, never truncates) and how long ago the sale was cancelled', () => {
-    vi.useFakeTimers({ now: new Date('2026-11-05T17:05:00.000Z'), toFake: ['Date'] })
-    list.rows.value = [row('1', { reason: 'ORDER_ERROR', createdAt: '2026-10-25T20:42:00.000Z' })]
-    const wrapper = mountView()
-    vi.useRealTimers()
-    const reason = wrapper.get('.refund-reason')
-    expect(reason.text()).toBe('Error en el pedido')
-    expect(reason.classes()).not.toContain('truncate')
-    const when = wrapper.get('.refund-reason-when')
-    expect(when.text()).toBe('Cancelada hace 10 días')
-    expect(when.attributes('title')).toBe('Cancelada el 25 oct')
-  })
-
-  it('fits seven columns at 1440: the age rides under Motivo, the method header is short', () => {
-    const headers = mountView().findAll('[data-testid="column-header"]')
-    const byId = Object.fromEntries(headers.map((h) => [h.attributes('data-column'), h.text()]))
-    expect(Object.keys(byId)).toEqual([
-      'sale',
-      'reason',
-      'method',
-      'amountCents',
-      'settledCents',
-      'outstandingCents',
-      'actions',
-    ])
-    expect(byId.method).toBe('Pagó con')
-    expect(byId.amountCents).toBe('Total')
-    expect(byId.settledCents).toBe('Devuelto')
-    expect(byId.outstandingCents).toBe('Pendiente')
-  })
-
-  it('searches over the loaded page through the list composable', async () => {
-    const wrapper = mountView()
-    expect(list.lastOptions!.search.value).toBe('')
-    wrapper.findComponent({ name: 'AppDataTable' }).vm.$emit('clear-filters')
-    expect(list.lastOptions!.search.value).toBe('')
-  })
-
-  // Premium tables T7 (S5): the totals row counts the refunds and adds up Total, Devuelto and
-  // Pendiente in cents with the same formatter as their cells.
-  describe('totals row', () => {
-    type Total = { kind: string; label?: (n: number) => string; value?: (r: PendingRefundListRow) => number; format?: (n: number) => string }
-    const totalOf = (wrapper: ReturnType<typeof mountView>, id: string) =>
-      (wrapper.findComponent({ name: 'AppDataTable' }).props('columns') as Array<{ id: string; meta?: { total?: Total } }>)
-        .find(column => column.id === id)?.meta?.total
-    const sum = (total: Total, rows: PendingRefundListRow[]) => total.format!(rows.reduce((acc, r) => acc + total.value!(r), 0))
-    const rows = [row('1'), row('2', { amountCents: 100_000, settledCents: 0, outstandingCents: 100_000 })]
-
-    it('counts the refunds in the label', () => {
-      const count = totalOf(mountView(), 'sale')!
-      expect(count.kind).toBe('count')
-      expect(count.label!(1)).toBe('1 reembolso')
-      expect(count.label!(3)).toBe('3 reembolsos')
-    })
-
-    it('sums Total, Devuelto and Pendiente from their cents fields', () => {
-      const wrapper = mountView()
-      expect(sum(totalOf(wrapper, 'amountCents')!, rows)).toBe('$1,065.55')
-      expect(sum(totalOf(wrapper, 'settledCents')!, rows)).toBe('$20.00')
-      expect(sum(totalOf(wrapper, 'outstandingCents')!, rows)).toBe('$1,045.55')
-    })
-
-    it('adds nothing up in the other columns', () => {
-      const wrapper = mountView()
-      for (const id of ['reason', 'method', 'actions']) expect(totalOf(wrapper, id)).toBeUndefined()
-    })
+    expect(router.push).toHaveBeenCalledWith('/pos/ventas/6f1d2c3b-4a5e-4f60-8172-93a4b5c6d7e8')
   })
 })
 
-describe('PendingRefundsView — column layout (premium tables T9)', () => {
-  const STORAGE_KEY = 'table-preferences-pos-pending-refunds'
+describe('PendingRefundsView — page size and layout', () => {
   beforeEach(() => {
     localStorage.clear()
-    list.rows = ref([row('1')])
-    list.loading = ref(false)
-    list.error = ref(false)
-    auth.grants = new Set(['read:SaleRefund', 'update:SaleRefund'])
+    resetState()
   })
   afterEach(() => localStorage.clear())
 
-  it('persists order, pins, widths, visibility and density under pos-pending-refunds', async () => {
-    const wrapper = mountView()
-    const table = wrapper.getComponent({ name: 'AppDataTable' })
-    expect(table.props('persistLayout')).toBe(true)
-
-    table.vm.$emit('update:columnOrder', ['sale', 'amountCents', 'reason', 'method', 'settledCents', 'outstandingCents', 'actions'])
-    table.vm.$emit('update:columnPinning', { left: ['sale'], right: ['actions'] })
-    table.vm.$emit('update:columnSizing', { reason: 200 })
-    table.vm.$emit('update:columnVisibility', { method: false })
-    table.vm.$emit('update:density', 'normal')
-    await nextTick()
-
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')).toMatchObject({
-      pinning: { left: ['sale'], right: ['actions'] },
-      sizing: { reason: 200 },
-      visibility: { method: false },
-      density: 'normal',
-    })
-    expect(table.props('columnVisibility')).toEqual({ method: false })
-
-    table.vm.$emit('reset-columns')
-    await nextTick()
-    expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
-    expect(table.props('columnVisibility')).toEqual({})
-    wrapper.unmount()
-  })
-
-  it('names every column for the «Columnas» panel, never with its id', () => {
-    const table = mountView().getComponent({ name: 'AppDataTable' })
-    const labels = (table.props('columns') as Parameters<typeof columnLabel>[0][]).map(columnLabel)
-    expect(labels).toEqual(['Venta', 'Motivo', 'Pagó con', 'Total', 'Devuelto', 'Pendiente', 'Acciones'])
-  })
-})
-
-describe('PendingRefundsView — page size (page-size-memory T1b)', () => {
-  const SIZE_KEY = 'table-page-size-pos-pending-refunds'
-  beforeEach(() => {
-    localStorage.clear()
-    list.rows = ref([row('1')])
-    list.loading = ref(false)
-    list.error = ref(false)
-    auth.grants = new Set(['read:SaleRefund', 'update:SaleRefund'])
-  })
-  afterEach(() => localStorage.clear())
-
-  it('offers 5 to 50 in steps of 5 and starts at 20', () => {
-    const table = mountView().getComponent({ name: 'AppDataTable' })
-    // No own list: AppDataTable offers TABLE_PAGE_SIZE_OPTIONS (5..50) by default.
-    expect(table.props('pageSizeOptions')).toBeUndefined()
-    expect(table.props('pagination')).toEqual({ pageIndex: 0, pageSize: 20 })
-    expect(list.lastOptions!.limit()).toBe(20)
-  })
-
-  it('remembers a chosen size: a remount requests it from the first fetch', async () => {
+  it('remembers a chosen size under pos-pending-refunds', async () => {
     const first = mountView()
+    expect(list.lastOptions!.limit()).toBe(20)
     first.getComponent({ name: 'AppDataTable' }).vm.$emit('update:pagination', { pageIndex: 0, pageSize: 35 })
     await nextTick()
-    expect(list.lastOptions!.limit()).toBe(35)
-    expect(localStorage.getItem(SIZE_KEY)).toBe('35')
+    expect(localStorage.getItem('table-page-size-pos-pending-refunds')).toBe('35')
     first.unmount()
-
-    const second = mountView()
+    mountView()
     expect(list.lastOptions!.limit()).toBe(35)
-    expect(list.lastOptions!.page()).toBe(1)
-    expect(second.getComponent({ name: 'AppDataTable' }).props('pagination')).toEqual({ pageIndex: 0, pageSize: 35 })
   })
 
-  it.each([['100'], ['7'], ['"abc"']])('falls back to 20 for an invalid stored size %s', (stored) => {
-    localStorage.setItem(SIZE_KEY, stored)
-    mountView()
-    expect(list.lastOptions!.limit()).toBe(20)
+  it('persists the column layout', async () => {
+    const table = mountView().getComponent({ name: 'AppDataTable' })
+    expect(table.props('persistLayout')).toBe(true)
+    table.vm.$emit('update:columnVisibility', { channel: false })
+    await nextTick()
+    expect(JSON.parse(localStorage.getItem('table-preferences-pos-pending-refunds') ?? '{}')).toMatchObject({
+      visibility: { channel: false },
+    })
   })
 })

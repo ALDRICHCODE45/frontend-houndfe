@@ -33,6 +33,7 @@ describe('refund labels (contract copy hints, es-MX)', () => {
       'voucher',
       'other',
       'credit',
+      'bank_transfer',
     ])
   })
 

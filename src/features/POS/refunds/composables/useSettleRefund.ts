@@ -101,15 +101,8 @@ export function useSettleRefund(options: UseSettleRefundOptions = {}) {
   ): Promise<SettleOutcome> {
     if (isSubmitting.value) return { status: 'ignored' }
 
-    const signature = formSignature(refundId, values)
-    if (!attempt || attempt.signature !== signature) {
-      attempt = {
-        signature,
-        key: newIdempotencyKey(),
-        request: buildSettlementRequest(values, { now: now(), cashSessionId: context.cashSessionId }),
-      }
-    }
-    const current = attempt
+    prepare(refundId, values, context)
+    const current = attempt!
 
     isSubmitting.value = true
     try {
@@ -127,10 +120,31 @@ export function useSettleRefund(options: UseSettleRefundOptions = {}) {
     }
   }
 
+  /**
+   * Handoff 74 §5.7: open the attempt when the confirmation opens, so its `Idempotency-Key` exists
+   * before the user confirms. The same answers keep the open attempt (and its key); other answers
+   * open a new one. Returns the key.
+   */
+  function prepare(
+    refundId: string,
+    values: SettlementFormValues,
+    context: { cashSessionId: string | null },
+  ): string {
+    const signature = formSignature(refundId, values)
+    if (!attempt || attempt.signature !== signature) {
+      attempt = {
+        signature,
+        key: newIdempotencyKey(),
+        request: buildSettlementRequest(values, { now: now(), cashSessionId: context.cashSessionId }),
+      }
+    }
+    return attempt.key
+  }
+
   /** Forget the open attempt (the panel closed or moved to another refund). */
   function reset() {
     attempt = null
   }
 
-  return { submit, reset, isSubmitting: readonly(isSubmitting) }
+  return { prepare, submit, reset, isSubmitting: readonly(isSubmitting) }
 }

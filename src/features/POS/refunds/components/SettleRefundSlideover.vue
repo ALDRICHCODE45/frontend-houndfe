@@ -8,6 +8,11 @@
  * open cash session, «Registrar como salida de mi caja» (never for credit,
  * CASH_SESSION_CREDIT_NOT_ALLOWED).
  *
+ * Handoff 74 §5.6–§5.7: a BANK_TRANSFER destination defaults to «Transferencia a la cuenta del
+ * cliente» (`bank_transfer`) and asks for the SPEI reference; «Liquidar» first opens a confirmation,
+ * and opening it generates the `Idempotency-Key` (`useSettleRefund.prepare`); «Confirmar» sends it.
+ * SETTLEMENT_EXCEEDS_REFUND shows the `remainingCents` the server sent and takes it as the balance.
+ *
  * The idempotency rules live in `useSettleRefund`. Here: a partial return keeps the panel open
  * with the new balance, a full one closes it; 422 and 404/409 show in place while the list
  * refetches. A dirty form asks before closing (`confirmLeave`) and before leaving the route.
@@ -23,12 +28,14 @@ import { calendarPartsToDateString } from '@/core/shared/utils/mexicoCityCalenda
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import { useCashSaleSession } from '@/features/POS/cash-register/composables/useCashSaleSession'
 import type { RefundSettlementMethod } from '@/features/POS/sales/interfaces/refund-settlement.types'
-import type { PendingRefundListRow } from '../composables/usePendingRefundsList'
 import { useSettleRefund } from '../composables/useSettleRefund'
+import type { SettleableRefund } from '../utils/refundView'
 import { refundMethodLabel, refundReasonLabel, SETTLEMENT_METHOD_ITEMS } from '../utils/refundLabels'
 import {
   centsToAmountInput,
+  defaultSettlementMethod,
   parseAmountInput,
+  referenceLabel,
   toZonedIso,
   validateSettlementForm,
   type SettlementFormValues,
@@ -45,7 +52,8 @@ declare const useToast: () => {
 }
 
 const props = defineProps<{
-  refund: PendingRefundListRow | null
+  /** A list row of this page, or the sale detail's `PendingRefundListRow` (same fields). */
+  refund: SettleableRefund | null
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
@@ -80,6 +88,8 @@ const serverFieldErrors = ref<Partial<Record<SettlementField, string>>>({})
 const alert = ref<{ tone: 'danger' | 'success'; message: string } | null>(null)
 /** The refund can take no more returns (already finished or gone): only «Cerrar» remains. */
 const gone = ref(false)
+/** §5.7: the confirmation is open; its Idempotency-Key already exists. */
+const confirming = ref(false)
 
 const snapshot = () => JSON.stringify({ ...form })
 
@@ -91,11 +101,12 @@ function defaultUseCashSession(method: RefundSettlementMethod): boolean {
 
 function resetForm(outstandingCents: number) {
   form.amount = centsToAmountInput(outstandingCents)
-  form.method = props.refund?.method ?? 'cash'
+  form.method = props.refund ? defaultSettlementMethod(props.refund) : 'cash'
   form.reference = ''
   form.settledAt = null
   form.useCashSession = defaultUseCashSession(form.method)
   tried.value = false
+  confirming.value = false
   serverFieldErrors.value = {}
   initial.value = snapshot()
 }
@@ -168,7 +179,7 @@ const errors = computed(() => {
     amount: local.amount ?? serverFieldErrors.value.amount,
     settledAt: local.settledAt ?? serverFieldErrors.value.settledAt,
     method: serverFieldErrors.value.method,
-    reference: serverFieldErrors.value.reference,
+    reference: local.reference ?? serverFieldErrors.value.reference,
   }
 })
 // Field errors show once the user tried to send. The amount also speaks live while typed, so
@@ -202,6 +213,31 @@ watch(
     serverFieldErrors.value = {}
   },
 )
+
+const referenceFieldLabel = computed(() => referenceLabel(form.method))
+const referenceHelp = computed(() =>
+  form.method === 'bank_transfer'
+    ? 'El folio o la clave de rastreo del SPEI que enviaste.'
+    : 'Ej. folio de transferencia o de la terminal',
+)
+const originalMethodLabel = computed(() =>
+  props.refund?.method ? refundMethodLabel(props.refund.method).toLocaleLowerCase('es-MX') : null,
+)
+const reasonLabel = computed(() => (props.refund?.reason ? refundReasonLabel(props.refund.reason) : null))
+const methodHelp = computed(() =>
+  originalMethodLabel.value
+    ? `El pago original fue con ${originalMethodLabel.value}. Puedes devolver por otro método.`
+    : 'Elige cómo devolviste el dinero.',
+)
+const confirmLines = computed(() => {
+  const parsed = parseAmountInput(form.amount)
+  return {
+    amount: 'cents' in parsed ? formatCentsMXN(parsed.cents) : '',
+    method: refundMethodLabel(form.method),
+    reference: form.reference.trim(),
+    when: form.settledAt === null ? 'Ahora' : formatShortDateTime(new Date(form.settledAt)),
+  }
+})
 
 function returnAll() {
   form.amount = centsToAmountInput(balance.value.outstandingCents)
@@ -261,7 +297,8 @@ const canceledAt = computed(() =>
   props.refund ? formatShortDateTime(props.refund.createdAt) : '',
 )
 
-async function submit() {
+/** «Liquidar»: a valid form opens the confirmation, which generates the Idempotency-Key (§5.7). */
+function submit() {
   const refund = props.refund
   if (!refund || gone.value || isSubmitting.value) return
   tried.value = true
@@ -269,12 +306,23 @@ async function submit() {
     outstandingCents: balance.value.outstandingCents,
     now: now(),
   })
-  if (local.amount || local.settledAt) return
+  if (local.amount || local.settledAt || local.reference) return
+  settleRefund.prepare(refund.id, { ...form }, { cashSessionId: cashSessionId.value })
+  alert.value = null
+  confirming.value = true
+}
 
+function backToForm() {
+  if (!isSubmitting.value) confirming.value = false
+}
+
+async function confirm() {
+  const refund = props.refund
+  if (!refund || gone.value || isSubmitting.value) return
   alert.value = null
   const outcome = await settleRefund.submit(refund.id, { ...form }, {
     cashSessionId: cashSessionId.value,
-    saleId: refund.saleId,
+    saleId: refund.saleId ?? undefined,
   })
   if (outcome.status === 'ignored') return
 
@@ -294,8 +342,16 @@ async function submit() {
   }
 
   const { error } = outcome
+  confirming.value = false
   alert.value = { tone: 'danger', message: error.message }
   serverFieldErrors.value = error.fieldErrors
+  // §5.6: the server says what is still owed; show it until the refetched row lands.
+  if (error.code === 'SETTLEMENT_EXCEEDS_REFUND' && error.remainingCents !== undefined) {
+    balanceOverride.value = {
+      settledCents: Math.max(0, balance.value.amountCents - error.remainingCents),
+      outstandingCents: error.remainingCents,
+    }
+  }
   if (error.code === 'REFUND_ALREADY_SETTLED' || error.code === 'REFUND_NOT_FOUND') {
     gone.value = true
   }
@@ -343,8 +399,8 @@ async function requestClose() {
         <div class="refund-settle__body">
           <p class="refund-settle__facts">
             <span><UIcon name="i-lucide-calendar" aria-hidden="true" />Cancelada el {{ canceledAt }}</span>
-            <span>{{ refundReasonLabel(refund.reason) }}</span>
-            <span>Pagó con {{ refundMethodLabel(refund.method).toLocaleLowerCase('es-MX') }}</span>
+            <span v-if="reasonLabel">{{ reasonLabel }}</span>
+            <span v-if="originalMethodLabel">Pagó con {{ originalMethodLabel }}</span>
           </p>
 
           <section class="refund-settle__summary" data-testid="settle-summary" aria-label="Saldo del reembolso">
@@ -393,8 +449,24 @@ async function requestClose() {
             <span>{{ alert.message }}</span>
           </div>
 
+          <section
+            v-if="!gone && confirming"
+            class="refund-settle__confirm"
+            data-testid="settle-confirmation"
+            aria-labelledby="settle-confirm-title"
+          >
+            <h3 id="settle-confirm-title" class="refund-settle__section">Confirma el pago</h3>
+            <dl class="refund-settle__confirm-list">
+              <div><dt>Monto</dt><dd class="hf-figure">{{ confirmLines.amount }}</dd></div>
+              <div><dt>Método</dt><dd>{{ confirmLines.method }}</dd></div>
+              <div v-if="confirmLines.reference"><dt>Referencia</dt><dd>{{ confirmLines.reference }}</dd></div>
+              <div><dt>Fecha</dt><dd>{{ confirmLines.when }}</dd></div>
+            </dl>
+          </section>
+
           <form
             v-if="!gone"
+            v-show="!confirming"
             id="settle-form"
             class="refund-settle__form"
             novalidate
@@ -436,7 +508,7 @@ async function requestClose() {
             <HfFormField
               label="Método de devolución"
               label-id="settle-method-label"
-              :help="`El pago original fue con ${refundMethodLabel(refund.method).toLocaleLowerCase('es-MX')}. Puedes devolver por otro método.`"
+              :help="methodHelp"
               :error="shownErrors.method"
             >
               <HfCombobox
@@ -450,9 +522,9 @@ async function requestClose() {
             </HfFormField>
 
             <HfFormField
-              label="Referencia (opcional)"
+              :label="referenceFieldLabel"
               for="settle-reference"
-              help="Ej. folio de transferencia o de la terminal"
+              :help="referenceHelp"
               :error="shownErrors.reference"
             >
               <UInput
@@ -542,6 +614,27 @@ async function requestClose() {
         <footer class="refund-settle__foot">
           <template v-if="gone">
             <UButton color="neutral" variant="outline" label="Cerrar" class="refund-settle__btn" @click="open = false" />
+          </template>
+          <template v-else-if="confirming">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Volver"
+              class="refund-settle__btn"
+              data-testid="settle-back"
+              :disabled="isSubmitting"
+              @click="backToForm"
+            />
+            <UButton
+              type="button"
+              class="refund-settle__btn hf-primary-control"
+              data-testid="settle-confirm"
+              :loading="isSubmitting"
+              :disabled="isSubmitting"
+              @click="confirm"
+            >
+              {{ isSubmitting ? 'Registrando…' : `Confirmar ${confirmLines.amount}` }}
+            </UButton>
           </template>
           <template v-else>
             <UButton

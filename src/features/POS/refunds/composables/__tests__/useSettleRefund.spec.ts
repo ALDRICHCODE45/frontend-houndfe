@@ -184,4 +184,32 @@ describe('useSettleRefund', () => {
 
     expect(settle.mock.calls[0]![1]).toMatchObject({ cashSessionId: session, settledAt: expect.stringMatching(/[+-]\d{2}:\d{2}$|Z$/) })
   })
+  // §5.7: the Idempotency-Key is generated when the confirmation opens; confirming sends that key.
+  it('prepare() opens the attempt (its key) and the confirmed submit reuses it', async () => {
+    const { result } = setup()
+    settle.mockResolvedValueOnce(response(2555))
+
+    const key = result.prepare(REFUND_ID, values(), { cashSessionId: null })
+    expect(key).toBe('key-1')
+    expect(settle).not.toHaveBeenCalled()
+    // Reopening the confirmation with the same answers keeps the key (a retry of the same body).
+    expect(result.prepare(REFUND_ID, values(), { cashSessionId: null })).toBe('key-1')
+    await result.submit(REFUND_ID, values(), { cashSessionId: null })
+    expect(keyOf(0)).toBe('key-1')
+
+    // Other answers open a new attempt.
+    expect(result.prepare(REFUND_ID, values({ amount: '10.00' }), { cashSessionId: null })).toBe('key-2')
+  })
+
+  it('maps SETTLEMENT_EXCEEDS_REFUND with the remainingCents of the body', async () => {
+    const { result } = setup()
+    const error = domainError(422, 'SETTLEMENT_EXCEEDS_REFUND')
+    ;(error.response!.data as Record<string, unknown>).remainingCents = 1500
+    settle.mockRejectedValueOnce(error)
+    const outcome = await result.submit(REFUND_ID, values(), { cashSessionId: null })
+    expect(outcome).toMatchObject({
+      status: 'failed',
+      error: { code: 'SETTLEMENT_EXCEEDS_REFUND', remainingCents: 1500, message: 'El monto es mayor que lo pendiente ($15.00). Revisa el monto.' },
+    })
+  })
 })

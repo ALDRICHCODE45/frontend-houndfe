@@ -1,0 +1,226 @@
+import type {
+  PendingRefundMethod,
+  PendingRefundReason,
+  PendingRefundRow,
+  Refund,
+  RefundCanceledVia,
+  RefundCustomer,
+  RefundDeductionEntry,
+  RefundDeductionKind,
+  RefundDestination,
+  RefundHistoryAction,
+  RefundOrigin,
+  RefundSale,
+  RefundSettlementEntry,
+  RefundStatus,
+} from '@/features/POS/sales/interfaces/pending-refund.types'
+
+/**
+ * One refund as the screen shows it, whatever the backend phase (handoff 74 §12): a §5.1 refund
+ * reads as is; an old queue row (one refund per payment, doc 06) takes the contract defaults of
+ * §5.1 («los viejos salen con grossCents = amountCents, deductions: [], destination: null»).
+ */
+export interface RefundView {
+  id: string
+  /** `null` before backend T2: deductions cannot be edited yet. */
+  version: number | null
+  status: RefundStatus
+  origin: RefundOrigin
+  grossCents: number
+  deductions: RefundDeductionEntry[]
+  netCents: number
+  settledCents: number
+  remainingCents: number
+  canceledVia: RefundCanceledVia | null
+  cancelReason: PendingRefundReason | null
+  sale: RefundSale | null
+  saleId: string | null
+  customer: RefundCustomer | null
+  destination: RefundDestination | null
+  originalMethods: PendingRefundMethod[]
+  /** Method of the first original payment (doc 06). */
+  method: PendingRefundMethod | null
+  settlements: RefundSettlementEntry[]
+  createdAt: string
+  settledAt: string | null
+  folioLabel: string
+  customerLabel: string
+  /** What the backend of this row already supports (§12). */
+  capabilities: { deductions: boolean; destination: boolean; history: boolean }
+}
+
+/** What the settle panel needs. A `PendingRefundListRow` (sale detail) satisfies it too. */
+export interface SettleableRefund {
+  id: string
+  amountCents: number
+  settledCents: number
+  outstandingCents: number
+  createdAt: string
+  folioLabel: string
+  customerLabel: string
+  saleId?: string | null
+  method?: PendingRefundMethod | null
+  reason?: PendingRefundReason | null
+  destination?: RefundDestination | null
+}
+
+/** Folio and customer found for an old row by joining the cancelled sales. */
+export interface SaleJoin {
+  folio: string | null
+  customerName: string | null
+}
+
+const SALE_FALLBACK_FOLIO = 'Venta cancelada'
+const SALE_FALLBACK_CUSTOMER = 'Sin datos de la venta'
+const WALK_IN_CUSTOMER = 'Público general'
+const PAYOUT_FOLIO = 'Conversión de saldo a favor'
+
+function openStatus(settledCents: number, remainingCents: number): RefundStatus {
+  if (remainingCents === 0) return 'SETTLED'
+  return settledCents > 0 ? 'PARTIALLY_SETTLED' : 'PENDING'
+}
+
+export function toRefundView(row: Refund | PendingRefundRow, join?: SaleJoin | null): RefundView {
+  const grossCents = row.grossCents ?? row.amountCents
+  const netCents = row.netCents ?? row.amountCents
+  const remainingCents = row.remainingCents ?? row.outstandingCents
+  const sale = row.sale ?? null
+  const customer = row.customer ?? null
+  const origin = row.origin ?? 'SALE_CANCEL'
+  const hasSaleData = row.sale !== undefined
+
+  let folioLabel: string
+  let customerLabel: string
+  if (origin === 'STORE_CREDIT_PAYOUT' && !sale) {
+    folioLabel = PAYOUT_FOLIO
+    customerLabel = customer?.name ?? WALK_IN_CUSTOMER
+  } else if (hasSaleData) {
+    folioLabel = sale?.folio || SALE_FALLBACK_FOLIO
+    customerLabel = customer?.name ?? WALK_IN_CUSTOMER
+  } else if (join) {
+    folioLabel = join.folio || SALE_FALLBACK_FOLIO
+    customerLabel = join.customerName ?? WALK_IN_CUSTOMER
+  } else {
+    folioLabel = SALE_FALLBACK_FOLIO
+    customerLabel = SALE_FALLBACK_CUSTOMER
+  }
+
+  // An old queue row says `PENDING` even after a partial return; derive the shown status.
+  const status = row.status === 'SETTLED' ? 'SETTLED' : openStatus(row.settledCents, remainingCents)
+
+  return {
+    id: row.id,
+    version: row.version ?? null,
+    status,
+    origin,
+    grossCents,
+    deductions: row.deductions ?? [],
+    netCents,
+    settledCents: row.settledCents,
+    remainingCents,
+    canceledVia: row.canceledVia ?? null,
+    cancelReason: row.cancelReason ?? row.reason ?? null,
+    sale,
+    saleId: row.saleId ?? sale?.id ?? null,
+    customer,
+    destination: row.destination ?? null,
+    originalMethods: row.originalMethods ?? (row.method ? [row.method] : []),
+    method: row.method ?? null,
+    settlements: row.settlements ?? [],
+    createdAt: row.createdAt,
+    settledAt: row.settledAt ?? null,
+    folioLabel,
+    customerLabel,
+    capabilities: {
+      deductions: row.version !== undefined,
+      destination: row.destination !== undefined,
+      history: row.destination !== undefined,
+    },
+  }
+}
+
+/** The settle panel input for a refund view (doc 06 names: amount = net, outstanding = remaining). */
+export function toSettleableRefund(view: RefundView): SettleableRefund {
+  return {
+    id: view.id,
+    amountCents: view.netCents,
+    settledCents: view.settledCents,
+    outstandingCents: view.remainingCents,
+    createdAt: view.createdAt,
+    folioLabel: view.folioLabel,
+    customerLabel: view.customerLabel,
+    saleId: view.saleId,
+    method: view.method,
+    reason: view.cancelReason,
+    destination: view.destination,
+  }
+}
+
+/** A manual settlement is possible: something is owed and the money does not go to store credit. */
+export function canRegisterSettlement(view: RefundView): boolean {
+  return view.remainingCents > 0 && view.destination?.type !== 'STORE_CREDIT'
+}
+
+/** S6 masked label: «•••• 7891 · BBVA MEXICO · Juan Pérez López» (the unknown bank is skipped). */
+export function destinationLabel(destination: RefundDestination | null): string {
+  if (!destination) return 'Sin destino'
+  if (destination.type === 'STORE_CREDIT') return 'Saldo a favor'
+  return [`•••• ${destination.clabeLast4}`, destination.bankName, destination.holderName]
+    .filter((part): part is string => Boolean(part && part.trim()))
+    .join(' · ')
+}
+
+const CANCELED_VIA_LABELS: Record<RefundCanceledVia, string> = {
+  BOT: 'WhatsApp',
+  POS: 'POS',
+  SYSTEM: 'Sistema',
+}
+
+/** Short channel label for the table and the badge. */
+export function canceledViaLabel(via: RefundCanceledVia | null): string {
+  return via ? CANCELED_VIA_LABELS[via] : '—'
+}
+
+const CANCELED_VIA_LONG: Record<RefundCanceledVia, string> = {
+  BOT: 'Cancelada por el cliente (WhatsApp)',
+  POS: 'Cancelada en el POS',
+  SYSTEM: 'Cancelada por el sistema',
+}
+
+/** §3 labels for the detail. */
+export function canceledViaLongLabel(via: RefundCanceledVia | null): string | null {
+  return via ? CANCELED_VIA_LONG[via] : null
+}
+
+const DEDUCTION_LABELS: Record<RefundDeductionKind, string> = {
+  SHIPPING: 'Envío pagado',
+  PERCENT: 'Porcentaje de cancelación',
+  MANUAL: 'Ajuste manual',
+}
+
+export function deductionKindLabel(kind: RefundDeductionKind): string {
+  return DEDUCTION_LABELS[kind]
+}
+
+const HISTORY_LABELS: Record<RefundHistoryAction, string> = {
+  CREATED: 'Reembolso creado',
+  DEDUCTIONS_CHANGED: 'Deducciones cambiadas',
+  DESTINATION_CHANGED: 'Destino cambiado',
+  SETTLEMENT: 'Pago registrado',
+  STORE_CREDITED: 'Abonado a saldo a favor',
+  BANK_DETAILS_REVEALED: 'Se consultó la CLABE completa',
+}
+
+export function historyActionLabel(action: RefundHistoryAction): string {
+  return HISTORY_LABELS[action]
+}
+
+const STATUS_LABELS: Record<RefundStatus, string> = {
+  PENDING: 'Pendiente',
+  PARTIALLY_SETTLED: 'Parcial',
+  SETTLED: 'Pagado',
+}
+
+export function refundStatusLabel(status: RefundStatus): string {
+  return STATUS_LABELS[status]
+}

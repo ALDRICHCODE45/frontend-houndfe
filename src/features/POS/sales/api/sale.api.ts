@@ -45,8 +45,22 @@ import { parseSaleDetail } from '../interfaces/sale-detail.schema'
 import type { SaleStockReReserveResponse } from '../interfaces/sale.types'
 import {
   parsePendingRefundsResponse,
+  parseRefund,
+  parseRefundBankDetails,
+  parseRefundDetail,
+  parseRefundsListResponse,
+  toRefundDeductionsBody,
+  toRefundDestinationBody,
+  toRefundsListParams,
   type PendingRefundsQuery,
   type PendingRefundsResponse,
+  type Refund,
+  type RefundBankDetails,
+  type RefundDeductionsPatch,
+  type RefundDestinationPatch,
+  type RefundDetail,
+  type RefundsListQuery,
+  type RefundsListResponse,
 } from '../interfaces/pending-refund.types'
 import {
   parseRefundSettlementResponse,
@@ -431,6 +445,55 @@ export const saleApi = {
     })
 
     return parsePendingRefundsResponse(data, { page: params.page, limit: params.limit })
+  },
+
+  // Handoff 74 §5.2 (backend T3): refunds by status, destination, channel and server search `q`,
+  // oldest first, with the branch-wide `counts`. The params are rebuilt (an unknown value is a 400).
+  async listRefunds(
+    query: RefundsListQuery,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<RefundsListResponse> {
+    const { data } = await http.get<unknown>('/sales/refunds', {
+      params: toRefundsListParams(query),
+      signal: options.signal,
+    })
+    return parseRefundsListResponse(data, { page: query.page, limit: query.limit })
+  },
+
+  // Handoff 74 §5.3: the refund with its history (newest first).
+  async getRefund(refundId: string, options: { signal?: AbortSignal } = {}): Promise<RefundDetail> {
+    const { data } = await http.get<unknown>(`/sales/refunds/${encodeURIComponent(refundId)}`, {
+      signal: options.signal,
+    })
+    return parseRefundDetail(data, { refundId })
+  },
+
+  // Handoff 74 §5.3: the full CLABE (`read:RefundBankDetails`). A POST without body so no cache or
+  // history keeps it; the caller holds it in memory only while the panel is open.
+  async revealRefundBankDetails(refundId: string): Promise<RefundBankDetails> {
+    const { data } = await http.post<unknown>(
+      `/sales/refunds/${encodeURIComponent(refundId)}/bank-details/reveal`,
+    )
+    return parseRefundBankDetails(data)
+  },
+
+  // Handoff 74 §5.4: replaces the whole deduction list (`expectedVersion`, a reason; Log L2: a
+  // reason per changed or added item).
+  async updateRefundDeductions(refundId: string, patch: RefundDeductionsPatch): Promise<Refund> {
+    const { data } = await http.patch<unknown>(
+      `/sales/refunds/${encodeURIComponent(refundId)}/deductions`,
+      toRefundDeductionsBody(patch),
+    )
+    return parseRefund(data, { refundId })
+  },
+
+  // Handoff 74 §5.5: BANK_TRANSFER (CLABE + holder) or STORE_CREDIT, with `expectedVersion`.
+  async updateRefundDestination(refundId: string, patch: RefundDestinationPatch): Promise<Refund> {
+    const { data } = await http.patch<unknown>(
+      `/sales/refunds/${encodeURIComponent(refundId)}/destination`,
+      toRefundDestinationBody(patch),
+    )
+    return parseRefund(data, { refundId })
   },
 
   // odd/handoff/06-refund-settlements.md §4: records one return of money against a refund.

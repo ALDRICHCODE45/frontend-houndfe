@@ -401,3 +401,266 @@
   min-height: 44px;
   justify-content: center;
 }
+
+/* ── Handoff 74: list destination, detail panel, deductions, confirmation ── */
+.hf-ui .refund-destination-cell {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+}
+
+.hf-ui .refund-detail__amounts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (min-width: 640px) {
+  .hf-ui .refund-settle__summary .refund-detail__amounts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.hf-ui .refund-detail__block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.hf-ui .refund-detail__block-head,
+.hf-ui .refund-detail__form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.hf-ui .refund-detail__form-actions {
+  justify-content: flex-end;
+}
+
+.hf-ui .refund-detail__inline-action {
+  justify-self: start;
+}
+
+.hf-ui .refund-detail__destination {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.hf-ui .refund-detail__clabe {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  padding: 0.75rem;
+  border: 1px solid var(--hf-border);
+  border-radius: var(--hf-radius-control);
+  background: var(--hf-surface-muted);
+}
+
+.hf-ui .refund-detail__clabe-label,
+.hf-ui .refund-detail__clabe-holder {
+  grid-column: 1;
+  font-size: 0.75rem;
+  color: var(--hf-muted);
+}
+
+.hf-ui .refund-detail__clabe-value {
+  grid-column: 1;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--hf-heading);
+}
+
+.hf-ui .refund-detail__clabe > :last-child {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+}
+
+.hf-ui .refund-detail__muted {
+  font-size: 0.8125rem;
+  color: var(--hf-muted);
+}
+
+.hf-ui .refund-detail__notice {
+  padding: 0.75rem;
+  border: 1px solid var(--hf-border);
+  border-radius: var(--hf-radius-control);
+  background: var(--hf-surface-muted);
+  font-size: 0.8125rem;
+  color: var(--hf-ink);
+}
+
+.hf-ui .refund-detail__inline-error,
+.hf-ui .refund-deductions__error {
+  font-size: 0.8125rem;
+  color: var(--hf-danger);
+}
+
+.hf-ui .refund-detail__list {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.hf-ui .refund-detail__item {
+  display: grid;
+  gap: 0.125rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--hf-border);
+  font-size: 0.875rem;
+}
+
+.hf-ui .refund-detail__item:last-child {
+  border-bottom: 0;
+}
+
+.hf-ui .refund-detail__item-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+
+.hf-ui .refund-detail__textarea {
+  min-height: 4rem;
+  padding: 0.5rem 0.75rem;
+  resize: vertical;
+}
+
+.hf-ui .refund-deductions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.hf-ui .refund-deductions__empty {
+  font-size: 0.8125rem;
+  color: var(--hf-muted);
+}
+
+.hf-ui .refund-deductions__list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.hf-ui .refund-deductions__row {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--hf-border);
+  border-radius: var(--hf-radius-control);
+}
+
+.hf-ui .refund-deductions__line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.hf-ui .refund-deductions__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.hf-ui .refund-deductions__amount {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--hf-heading);
+}
+
+.hf-ui .refund-deductions__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--hf-muted);
+}
+
+.hf-ui .refund-deductions__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.5rem 0.75rem;
+}
+
+.hf-ui .refund-deductions__fields .refund-deductions__error {
+  grid-column: 1 / -1;
+}
+
+.hf-ui .refund-deductions__field {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.hf-ui .refund-deductions__input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 0.75rem;
+}
+
+.hf-ui .refund-deductions__add {
+  justify-self: start;
+}
+
+.hf-ui .refund-deductions__totals {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+}
+
+.hf-ui .refund-deductions__totals > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.hf-ui .refund-deductions__totals dt {
+  color: var(--hf-muted);
+}
+
+.hf-ui .refund-deductions__totals > div:last-child {
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--hf-border);
+  font-weight: 600;
+  color: var(--hf-heading);
+}
+
+.hf-ui .refund-settle__confirm {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--hf-border);
+  border-radius: var(--hf-radius-card);
+}
+
+.hf-ui .refund-settle__confirm-list {
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.hf-ui .refund-settle__confirm-list > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.hf-ui .refund-settle__confirm-list dt {
+  color: var(--hf-muted);
+}
+
+.hf-ui .refund-settle__confirm-list dd {
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}

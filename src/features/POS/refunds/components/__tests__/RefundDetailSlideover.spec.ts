@@ -1,0 +1,281 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
+import { apiError, newRefund, REFUND_ID, refundDetail } from '../../__tests__/fixtures'
+
+vi.mock('@/features/POS/sales/api/sale.api', () => ({
+  saleApi: {
+    getRefund: vi.fn(),
+    updateRefundDeductions: vi.fn(),
+    updateRefundDestination: vi.fn(),
+    revealRefundBankDetails: vi.fn(),
+  },
+}))
+
+const auth = vi.hoisted(() => ({ grants: new Set<string>() }))
+vi.mock('@/features/auth/stores/useAuthStore', () => ({
+  useAuthStore: () => ({
+    currentTenantId: 'tenant-1',
+    userCan: (action: string, subject: string) => auth.grants.has(`${action}:${subject}`),
+  }),
+}))
+
+const toastAdd = vi.hoisted(() => vi.fn())
+vi.mock('@nuxt/ui/runtime/composables/useToast', () => ({ useToast: () => ({ add: toastAdd }) }))
+
+import { saleApi } from '@/features/POS/sales/api/sale.api'
+import RefundDetailSlideover from '../RefundDetailSlideover.vue'
+
+const getRefund = vi.mocked(saleApi.getRefund)
+const patchDeductions = vi.mocked(saleApi.updateRefundDeductions)
+const patchDestination = vi.mocked(saleApi.updateRefundDestination)
+const reveal = vi.mocked(saleApi.revealRefundBankDetails)
+
+const USlideover = {
+  name: 'USlideover',
+  props: ['open'],
+  emits: ['update:open', 'close:prevent'],
+  template: '<div v-if="open" data-testid="slideover"><slot name="content" /></div>',
+}
+
+const FULL_CLABE = '012180001234567891'
+
+function mountPanel() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const wrapper = mount(RefundDetailSlideover, {
+    attachTo: document.body,
+    props: {
+      open: true,
+      refundId: REFUND_ID,
+      fallback: null,
+      'onUpdate:open': (value: boolean) => void wrapper.setProps({ open: value }),
+    },
+    global: {
+      plugins: [[VueQueryPlugin, { queryClient: client }]],
+      stubs: { USlideover, Slideover: USlideover },
+    },
+  })
+  return wrapper
+}
+
+const byTestId = (wrapper: ReturnType<typeof mountPanel>, id: string) => wrapper.find(`[data-testid="${id}"]`)
+const storeCreditRadio = (wrapper: ReturnType<typeof mountPanel>) =>
+  wrapper.findAll('[role="radio"]').find((radio) => radio.text().includes('Saldo a favor'))!
+
+describe('RefundDetailSlideover', () => {
+  beforeEach(() => {
+    getRefund.mockReset()
+    patchDeductions.mockReset()
+    patchDestination.mockReset()
+    reveal.mockReset()
+    toastAdd.mockReset()
+    getRefund.mockResolvedValue(refundDetail() as never)
+    auth.grants = new Set(['read:SaleRefund'])
+  })
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('shows gross, deductions with reason, who and when, net, settlements and history', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const summary = byTestId(wrapper, 'refund-summary').text()
+    expect(summary).toContain('$898.00')
+    expect(summary).toContain('$799.00')
+    expect(summary).toContain('$400.00')
+    expect(summary).toContain('$399.00')
+    expect(byTestId(wrapper, 'deductions-editor').text()).toContain('Política de la sucursal')
+    expect(byTestId(wrapper, 'refund-settlements').text()).toContain('SPEI 0012345601')
+    expect(byTestId(wrapper, 'refund-settlements').text()).toContain('Laura')
+    const history = byTestId(wrapper, 'refund-history').text()
+    expect(history).toContain('Deducciones cambiadas')
+    expect(history).toContain('Se acordó no cobrar el envío')
+    expect(wrapper.text()).toContain('WhatsApp')
+  })
+
+  it('shows the masked destination and no actions with read only', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(byTestId(wrapper, 'refund-destination').text()).toContain('•••• 7891 · BBVA MEXICO · Juan Pérez López')
+    expect(wrapper.text()).not.toContain(FULL_CLABE)
+    for (const id of ['reveal-clabe', 'edit-deductions', 'change-destination', 'register-settlement']) {
+      expect(byTestId(wrapper, id).exists()).toBe(false)
+    }
+  })
+
+  describe('«Ver CLABE» (read:RefundBankDetails)', () => {
+    it('reveals the full CLABE and hides it again when the panel closes', async () => {
+      auth.grants.add('read:RefundBankDetails')
+      reveal.mockResolvedValue({ clabe: FULL_CLABE, holderName: 'Juan Pérez López', bankName: 'BBVA MEXICO' })
+      const wrapper = mountPanel()
+      await flushPromises()
+
+      await byTestId(wrapper, 'reveal-clabe').trigger('click')
+      await flushPromises()
+      expect(reveal).toHaveBeenCalledWith(REFUND_ID)
+      // Read in groups (bank, place, account, check digit); «Copiar» copies the 18 digits.
+      expect(byTestId(wrapper, 'revealed-clabe').text()).toContain('012 180 00123456789 1')
+      expect(byTestId(wrapper, 'copy-clabe').exists()).toBe(true)
+
+      await wrapper.setProps({ open: false })
+      await wrapper.setProps({ open: true })
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('00123456789')
+      expect(byTestId(wrapper, 'revealed-clabe').exists()).toBe(false)
+      expect(byTestId(wrapper, 'reveal-clabe').exists()).toBe(true)
+    })
+
+    it('is not offered without a BANK_TRANSFER destination', async () => {
+      auth.grants.add('read:RefundBankDetails')
+      getRefund.mockResolvedValue(refundDetail({ destination: null }) as never)
+      const wrapper = mountPanel()
+      await flushPromises()
+      expect(byTestId(wrapper, 'reveal-clabe').exists()).toBe(false)
+      expect(byTestId(wrapper, 'refund-destination').text()).toContain('Sin destino')
+    })
+  })
+
+  describe('«Editar deducciones»', () => {
+    it('with update:SaleRefund only, the deductions are view only', async () => {
+      auth.grants.add('update:SaleRefund')
+      const wrapper = mountPanel()
+      await flushPromises()
+      await byTestId(wrapper, 'edit-deductions').trigger('click')
+      expect(byTestId(wrapper, 'deductions-forbidden').text()).toContain('No tienes permiso para cambiar las deducciones')
+      expect(byTestId(wrapper, 'deductions-editor').find('input').exists()).toBe(false)
+      expect(byTestId(wrapper, 'save-deductions').exists()).toBe(false)
+    })
+
+    it('with update:RefundDeduction too, removes one with a reason and PATCHes with expectedVersion', async () => {
+      auth.grants.add('update:SaleRefund').add('update:RefundDeduction')
+      patchDeductions.mockResolvedValue(newRefund({ version: 4, deductions: [], netCents: 89800, remainingCents: 49800, outstandingCents: 49800, amountCents: 89800 }) as never)
+      const wrapper = mountPanel()
+      await flushPromises()
+      await byTestId(wrapper, 'edit-deductions').trigger('click')
+
+      await byTestId(wrapper, 'deduction-remove').trigger('click')
+      await byTestId(wrapper, 'save-deductions').trigger('click')
+      expect(patchDeductions).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Escribe el motivo del cambio.')
+
+      await byTestId(wrapper, 'deductions-reason').setValue('Se acordó no cobrar el envío')
+      await byTestId(wrapper, 'save-deductions').trigger('click')
+      await flushPromises()
+      expect(patchDeductions).toHaveBeenCalledWith(REFUND_ID, {
+        expectedVersion: 3,
+        reason: 'Se acordó no cobrar el envío',
+        deductions: [],
+      })
+      expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Deducciones actualizadas.' }))
+    })
+
+    it('a VERSION_CONFLICT refetches and keeps the form open with the edits', async () => {
+      auth.grants.add('update:SaleRefund').add('update:RefundDeduction')
+      patchDeductions.mockRejectedValue(apiError(409, { error: 'VERSION_CONFLICT', currentVersion: 4 }))
+      const wrapper = mountPanel()
+      await flushPromises()
+      await byTestId(wrapper, 'edit-deductions').trigger('click')
+      await byTestId(wrapper, 'deduction-remove').trigger('click')
+      await byTestId(wrapper, 'deductions-reason').setValue('Sin envío')
+      getRefund.mockResolvedValue(refundDetail({ version: 4 }) as never)
+      await byTestId(wrapper, 'save-deductions').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.get('[role="alert"]').text()).toContain('Otra persona cambió este reembolso.')
+      expect(getRefund).toHaveBeenCalledTimes(2)
+      expect(byTestId(wrapper, 'save-deductions').exists()).toBe(true)
+      expect((byTestId(wrapper, 'deductions-reason').element as HTMLTextAreaElement).value).toBe('Sin envío')
+
+      patchDeductions.mockResolvedValue(newRefund({ version: 5 }) as never)
+      await byTestId(wrapper, 'save-deductions').trigger('click')
+      await flushPromises()
+      expect(patchDeductions.mock.lastCall![1]).toMatchObject({ expectedVersion: 4 })
+    })
+  })
+
+  describe('«Cambiar destino»', () => {
+    beforeEach(() => {
+      auth.grants.add('update:SaleRefund')
+    })
+
+    it('validates the CLABE locally before the PATCH, then sends it with expectedVersion', async () => {
+      patchDestination.mockResolvedValue(newRefund({ version: 4 }) as never)
+      const wrapper = mountPanel()
+      await flushPromises()
+      await byTestId(wrapper, 'change-destination').trigger('click')
+
+      await byTestId(wrapper, 'destination-clabe').setValue('002180700123456780')
+      await byTestId(wrapper, 'destination-holder').setValue('Juan Pérez López')
+      await byTestId(wrapper, 'destination-reason').setValue('El cliente mandó otra cuenta')
+      await byTestId(wrapper, 'save-destination').trigger('click')
+      expect(patchDestination).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('La CLABE no es válida; revisa los 18 dígitos.')
+
+      await byTestId(wrapper, 'destination-clabe').setValue('002180700123456788')
+      await byTestId(wrapper, 'save-destination').trigger('click')
+      await flushPromises()
+      expect(patchDestination).toHaveBeenCalledWith(REFUND_ID, {
+        expectedVersion: 3,
+        reason: 'El cliente mandó otra cuenta',
+        destination: { type: 'BANK_TRANSFER', clabe: '002180700123456788', holderName: 'Juan Pérez López' },
+      })
+    })
+
+    it('shows the server CLABE_INVALID and STORE_CREDIT_NOT_AVAILABLE in place', async () => {
+      patchDestination.mockRejectedValueOnce(apiError(422, { error: 'STORE_CREDIT_NOT_AVAILABLE' }))
+      const wrapper = mountPanel()
+      await flushPromises()
+      await byTestId(wrapper, 'change-destination').trigger('click')
+      await storeCreditRadio(wrapper).trigger('click')
+      await byTestId(wrapper, 'destination-reason').setValue('Prefiere saldo a favor')
+      await byTestId(wrapper, 'save-destination').trigger('click')
+      await flushPromises()
+      expect(patchDestination.mock.calls[0]![1]).toEqual({
+        expectedVersion: 3,
+        reason: 'Prefiere saldo a favor',
+        destination: { type: 'STORE_CREDIT' },
+      })
+      expect(wrapper.get('[role="alert"]').text()).toContain('El saldo a favor todavía no está disponible.')
+      expect(byTestId(wrapper, 'save-destination').exists()).toBe(true)
+    })
+
+    it('STORE_CREDIT needs a customer', async () => {
+      getRefund.mockResolvedValue(refundDetail({ customer: null }) as never)
+      const wrapper = mountPanel()
+      await flushPromises()
+      await byTestId(wrapper, 'change-destination').trigger('click')
+      expect(storeCreditRadio(wrapper).attributes('aria-disabled')).toBe('true')
+      expect(wrapper.text()).toContain('Para abonar a saldo a favor, la venta necesita un cliente.')
+    })
+  })
+
+  describe('«Registrar pago»', () => {
+    it('emits settle with the refund when something is pending', async () => {
+      auth.grants.add('update:SaleRefund')
+      const wrapper = mountPanel()
+      await flushPromises()
+      await byTestId(wrapper, 'register-settlement').trigger('click')
+      expect(wrapper.emitted('settle')![0]![0]).toMatchObject({ id: REFUND_ID, remainingCents: 39900 })
+    })
+
+    it('is not offered on a settled refund, and nothing is editable', async () => {
+      auth.grants.add('update:SaleRefund').add('update:RefundDeduction')
+      getRefund.mockResolvedValue(
+        refundDetail({ status: 'SETTLED', settledCents: 79900, remainingCents: 0, outstandingCents: 0, settledAt: '2026-12-11T10:00:00.000Z' }) as never,
+      )
+      const wrapper = mountPanel()
+      await flushPromises()
+      for (const id of ['register-settlement', 'edit-deductions', 'change-destination']) {
+        expect(byTestId(wrapper, id).exists()).toBe(false)
+      }
+    })
+  })
+
+  it('a missing refund says so', async () => {
+    getRefund.mockRejectedValue(apiError(404, { error: 'REFUND_NOT_FOUND' }))
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(byTestId(wrapper, 'refund-not-found').text()).toContain('No encontramos este reembolso')
+  })
+})

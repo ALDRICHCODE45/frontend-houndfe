@@ -31,18 +31,15 @@ describe('refunds presentation', () => {
     expect(rule('.hf-ui .refund-amount__all')).toContain('flex-shrink: 0')
   })
 
-  it('lets «Motivo» wrap to two lines in an 11rem column, the cancellation age on one line', () => {
-    // The 11rem is the column's default size (premium tables): the user can still resize it, so
-    // the stylesheet pins no width. 7 columns at 1440 with the sidebar open fit the 1022px card.
+  // Handoff 74 §5.7: the masked destination («•••• 7891 · banco · titular») has a 15rem default
+  // column (resizable) and stays on one line with an ellipsis; the column order is the contract's.
+  it('keeps the masked destination on one line in a 15rem column', () => {
     const view = readFileSync('src/features/POS/refunds/views/PendingRefundsView.vue', 'utf8')
-    expect(view).toMatch(/id: 'reason',[^}]*size: 176/)
-    const column = rule(".hf-ui .hf-data-table :is(td[data-slot='td'], th[data-slot='th']).refund-col-reason")
-    expect(column).toContain('white-space: normal')
-    expect(column).not.toMatch(/(^|[^-])width:/)
-    const reason = rule('.hf-ui .refund-reason')
-    expect(reason).toContain('white-space: normal')
-    expect(reason).not.toContain('text-overflow: ellipsis')
-    expect(rule('.hf-ui .refund-reason-when')).toContain('white-space: nowrap')
+    expect(view).toMatch(/id: 'destination',[^}]*size: 240/)
+    const cell = rule('.hf-ui .refund-destination-cell')
+    expect(cell).toContain('white-space: nowrap')
+    expect(cell).toContain('text-overflow: ellipsis')
+    expect(cell).toContain('min-width: 0')
   })
 
   it('declares no palette of its own', () => {

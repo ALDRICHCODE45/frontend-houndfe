@@ -2,7 +2,10 @@ import type {
   PendingRefundMethod,
   PendingRefundReason,
 } from '@/features/POS/sales/interfaces/pending-refund.types'
-import { PENDING_REFUND_METHODS } from '@/features/POS/sales/interfaces/pending-refund.types'
+import {
+  REFUND_SETTLEMENT_METHODS,
+  type RefundSettlementMethod,
+} from '@/features/POS/sales/interfaces/refund-settlement.types'
 
 // Copy hints of odd/handoff/06-refund-settlements.md §7. «Reembolso» names the debt and
 // «devolución» each return of money (user decision, T19).
@@ -14,6 +17,9 @@ const METHOD_LABELS: Record<PendingRefundMethod, string> = {
   voucher: 'Vales',
   other: 'Otro',
   credit: 'Saldo a favor / crédito',
+  // Handoff 74 §5.6 labels.
+  bank_transfer: 'Transferencia a la cuenta del cliente',
+  store_credit: 'Saldo a favor',
 }
 
 const REASON_LABELS: Record<PendingRefundReason, string> = {
@@ -32,9 +38,9 @@ export function refundReasonLabel(reason: PendingRefundReason): string {
   return REASON_LABELS[reason]
 }
 
-/** Options of the «Método de devolución» combobox, in contract order. */
-export const SETTLEMENT_METHOD_ITEMS: { label: string; value: PendingRefundMethod }[] =
-  PENDING_REFUND_METHODS.map((value) => ({ value, label: METHOD_LABELS[value] }))
+/** Options of the «Método de devolución» combobox, in contract order (never `store_credit`, §5.6). */
+export const SETTLEMENT_METHOD_ITEMS: { label: string; value: RefundSettlementMethod }[] =
+  REFUND_SETTLEMENT_METHODS.map((value) => ({ value, label: METHOD_LABELS[value] }))
 
 const DAY_MS = 24 * 60 * 60 * 1000
 

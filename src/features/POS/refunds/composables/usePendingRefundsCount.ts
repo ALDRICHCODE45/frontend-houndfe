@@ -1,16 +1,28 @@
 import { computed } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { saleQueryKeys } from '@/core/shared/constants/query-keys'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { saleApi } from '@/features/POS/sales/api/sale.api'
-
-const COUNT_PARAMS = { page: 1, limit: 1 } as const
+import { isRefundsEndpointMissing } from '../utils/refundErrors'
+import { refundQueryKeys } from './refundQueryKeys'
 
 /**
- * Number of pending refunds for the nav badge: the lightest page (`limit: 1`) through the
- * strict decoder, read from `pagination.total`. Under the pending-refunds prefix, so a
- * settlement refreshes it with the list. No request without `SaleRefund` read.
+ * Open refunds for the nav badge (handoff 74 §5.2): `counts.pending + counts.partiallySettled` of
+ * the lightest `GET /sales/refunds?limit=1` page (branch-wide, without filters). Before backend T3
+ * the endpoint does not exist yet and the badge reads `pagination.total` of `/pending` (§12).
+ * Under the pending-refunds prefix, so a settlement refreshes it with the list. No request without
+ * `SaleRefund` read.
  */
+async function loadOpenCount(signal: AbortSignal | undefined): Promise<number> {
+  try {
+    const { counts } = await saleApi.listRefunds({ page: 1, limit: 1, status: 'OPEN' }, { signal })
+    return counts.pending + counts.partiallySettled
+  } catch (error) {
+    if (!isRefundsEndpointMissing(error)) throw error
+    const { pagination } = await saleApi.listPendingRefunds({ page: 1, limit: 1 }, { signal })
+    return pagination.total
+  }
+}
+
 export function usePendingRefundsCount() {
   const authStore = useAuthStore()
   const tenantId = computed(() => authStore.currentTenantId?.trim() ?? '')
@@ -19,14 +31,14 @@ export function usePendingRefundsCount() {
   )
 
   const query = useQuery({
-    queryKey: computed(() => saleQueryKeys.pendingRefunds(tenantId.value, COUNT_PARAMS)),
-    queryFn: ({ signal }) => saleApi.listPendingRefunds(COUNT_PARAMS, { signal }),
+    queryKey: computed(() => refundQueryKeys.count(tenantId.value)),
+    queryFn: ({ signal }) => loadOpenCount(signal),
     enabled,
     staleTime: 60_000,
     retry: false,
   })
 
   return {
-    count: computed(() => (enabled.value ? (query.data.value?.pagination.total ?? 0) : 0)),
+    count: computed(() => (enabled.value ? (query.data.value ?? 0) : 0)),
   }
 }

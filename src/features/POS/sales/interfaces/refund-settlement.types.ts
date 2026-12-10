@@ -1,5 +1,10 @@
 import { z } from 'zod'
-import { PENDING_REFUND_METHODS, type PendingRefundMethod } from './pending-refund.types'
+import {
+  PENDING_REFUND_METHODS,
+  REFUND_STATUSES,
+  type PendingRefundMethod,
+  type RefundStatus,
+} from './pending-refund.types'
 
 /**
  * refund-settlement.types.ts — wire contract of
@@ -13,10 +18,19 @@ import { PENDING_REFUND_METHODS, type PendingRefundMethod } from './pending-refu
  *     (other key order, balances as a snapshot), so the response is compared by field and the
  *     list is refetched after every settlement.
  *   - The response crosses a network boundary: it is validated strictly and never repaired.
+ *
+ * Handoff 74 §5.6: `bank_transfer` is accepted (SPEI to the customer's CLABE); `store_credit` is
+ * refused with a 400 (change the destination instead), so it is not a request method. The
+ * response adds the refund's `status` and `version` (optional: older backends omit them).
  */
 
-/** Return method of one settlement; the same set as the refund's original method. */
-export type RefundSettlementMethod = PendingRefundMethod
+/** Return method of one settlement: the refund methods except the automatic `store_credit`. */
+export type RefundSettlementMethod = Exclude<PendingRefundMethod, 'store_credit'>
+
+/** The settlement methods in contract order (the refund methods without `store_credit`). */
+export const REFUND_SETTLEMENT_METHODS = PENDING_REFUND_METHODS.filter(
+  (method): method is RefundSettlementMethod => method !== 'store_credit',
+) as [RefundSettlementMethod, ...RefundSettlementMethod[]]
 
 /** Request body, exactly the fields the backend accepts. */
 export interface RefundSettlementRequest {
@@ -45,6 +59,10 @@ export interface RefundSettlementResponse {
   settledCents: number
   /** Still owed after this settlement; `0` means the refund is finished. */
   outstandingCents: number
+  /** Handoff 74 §5.6: the refund status after this settlement. */
+  status?: RefundStatus
+  /** Handoff 74 §5.6: the refund version after this settlement. */
+  version?: number
 }
 
 /** What the response must echo back to be trusted. */
@@ -68,11 +86,13 @@ const refundSettlementResponseSchema: z.ZodType<RefundSettlementResponse> = z
     refundId: z.string().min(1),
     saleId: z.string().min(1),
     amountCents: centsSchema.min(1),
-    method: z.enum(PENDING_REFUND_METHODS),
+    method: z.enum(REFUND_SETTLEMENT_METHODS),
     reference: z.string().nullable(),
     settledAt: isoInstantSchema,
     settledCents: centsSchema,
     outstandingCents: centsSchema,
+    status: z.enum(REFUND_STATUSES).optional(),
+    version: z.number().int().min(1).safe().optional(),
   })
   .strict()
 
