@@ -237,4 +237,20 @@ describe('parseSaleDetail', () => {
     expect(sale.hold).toBeNull()
     expect(sale.folio).toBe('A-202611-000022')
   })
+  // Bot cancellations T1 (handoff 74 §3): GET /sales/:id gains `canceledVia`.
+  it.each(['BOT', 'POS', 'SYSTEM'] as const)('keeps canceledVia %s', (via) => {
+    expect(parseSaleDetail({ ...canceled, canceledVia: via }).canceledVia).toBe(via)
+  })
+
+  it('reads a missing or null canceledVia as null (confirmed sale, cancelled before T1)', () => {
+    expect(parseSaleDetail(base).canceledVia).toBeNull()
+    expect(parseSaleDetail(canceled).canceledVia).toBeNull()
+    expect(parseSaleDetail({ ...canceled, canceledVia: null }).canceledVia).toBeNull()
+  })
+
+  it('reads an unknown canceledVia as null instead of breaking the detail', () => {
+    const sale = parseSaleDetail({ ...canceled, canceledVia: 'EMAIL' })
+    expect(sale.canceledVia).toBeNull()
+    expect(sale.cancelReason).toBe('CUSTOMER_REQUEST')
+  })
 })

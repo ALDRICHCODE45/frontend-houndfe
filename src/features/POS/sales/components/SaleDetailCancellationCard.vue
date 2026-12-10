@@ -7,6 +7,7 @@ import {
   isSaleHoldExpiredCancel,
   saleCancelReasonLabel,
   saleCanceledByLabel,
+  saleCanceledViaLabel,
 } from '../utils/saleCancellation.utils'
 import { saleHoldExpiredLine } from '../utils/saleHold.utils'
 import type { SaleDetail } from '../interfaces/sale.types'
@@ -16,6 +17,8 @@ import type { SaleDetail } from '../interfaces/sale.types'
 // expire); hold-expire-now S3 explains it in a sentence.
 const props = defineProps<{ sale: SaleDetail }>()
 const canceledBy = computed(() => saleCanceledByLabel(props.sale))
+// Handoff 74 §3: the channel; null before T1, so the card reads as it always did.
+const canceledVia = computed(() => saleCanceledViaLabel(props.sale.canceledVia))
 const holdExpired = computed(() => isSaleHoldExpiredCancel(props.sale))
 // hold-expire-now L5: `hold.expiredAt` (= canceledAt) only when the expiry cancelled the sale.
 const expiredLine = computed(() => saleHoldExpiredLine(props.sale.hold))
@@ -31,6 +34,10 @@ const expiredLine = computed(() => saleHoldExpiredLine(props.sale.hold))
       <div v-if="sale.cancelReason">
         <dt class="sale-detail-fact-label">Motivo</dt>
         <dd class="sale-detail-fact-value">{{ saleCancelReasonLabel(sale.cancelReason) }}</dd>
+      </div>
+      <div v-if="canceledVia" data-testid="sale-detail-canceled-via">
+        <dt class="sale-detail-fact-label">Canal</dt>
+        <dd class="sale-detail-fact-value">{{ canceledVia }}</dd>
       </div>
       <!-- D8 (handoff 58): the note written when cancelling. -->
       <div v-if="sale.cancelNote" class="sm:col-span-2" data-testid="sale-detail-cancel-note">

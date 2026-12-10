@@ -28,6 +28,7 @@ import {
   SALE_HOLD_EXPIRED_EXPLANATION,
   SALE_HOLD_EXPIRED_ICON,
   SALE_HOLD_EXPIRED_TAG,
+  SALE_CANCELED_VIA_BOT_TAG,
   isSaleHoldExpiredCancel,
 } from '../utils/saleCancellation.utils'
 import SaleDetailRefundsCard from '../components/SaleDetailRefundsCard.vue'
@@ -190,6 +191,8 @@ async function handleConfirmExpire() {
 // T20: a cancelled sale opens read-only, with its cancellation and refunds.
 const isCanceled = computed(() => sale.value?.status === SALE_STATUS.CANCELED)
 const isHoldExpiredCancel = computed(() => !!sale.value && isSaleHoldExpiredCancel(sale.value))
+// Handoff 74 §3: the customer cancelled it by WhatsApp; the card's «Canal» row says it in full.
+const isBotCancel = computed(() => isCanceled.value && sale.value?.canceledVia === 'BOT')
 // Handoff 36 §3: `order` is null for counter and bot sales; the block decodes the rest itself.
 const isOrder = computed(() => (sale.value as { order?: unknown } | null | undefined)?.order != null)
 const canSettleRefunds = computed(() => authStore.userCan('update', 'SaleRefund'))
@@ -492,6 +495,13 @@ watch(
                     :icon="SALE_HOLD_EXPIRED_ICON"
                     :aria-label="SALE_HOLD_EXPIRED_EXPLANATION"
                     data-testid="badge-hold-expired"
+                  />
+                  <StatusBadge
+                    v-if="isBotCancel"
+                    :label="SALE_CANCELED_VIA_BOT_TAG"
+                    tone="neutral"
+                    aria-prefix="Canal:"
+                    data-testid="badge-canceled-via-bot"
                   />
                   <StatusBadge
                     v-if="!isCanceled"

@@ -3,6 +3,7 @@ import { SALE_CANCELLATION_REASON } from '../constants/sale.constants'
 import { PENDING_REFUND_METHODS, PENDING_REFUND_REASONS } from './pending-refund.types'
 import {
   SALE_HOLD_EXPIRED_REASON,
+  type SaleCanceledVia,
   type SaleDetail,
   type SaleDetailCancelReason,
   type SaleHold,
@@ -12,8 +13,8 @@ import { SaleShippingAddressSnapshotSchema } from './sale-shipping-address.schem
 /**
  * `GET /sales/:id` decoder (odd/handoff/06-refund-settlements.md, «Cancelled sale detail»).
  *
- * Non-strict on purpose: it checks only the cancellation fields, the shipping address and the
- * pay-in-store `hold` (BE handoff 24; null when absent or malformed), and passes every other key
+ * Non-strict on purpose: it checks only the cancellation fields (`canceledVia` from handoff 74 §3
+ * included), the shipping address and the pay-in-store `hold` (BE handoff 24; null when absent or malformed), and passes every other key
  * through as received. A payload from before BE ae0e951 (no such fields)
  * reads as a confirmed sale: `null` and `refunds: []`; one without `shippingAddress` reads null.
  */
@@ -62,6 +63,16 @@ export function parseQuotationFolio(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null
 }
 
+const CANCELED_VIA: readonly SaleCanceledVia[] = ['BOT', 'POS', 'SYSTEM']
+
+/**
+ * Handoff 74 §3: `canceledVia` of a sale detail or list row. Null when absent (older payload),
+ * null (not cancelled, cancelled before T1) and unknown: a new channel only hides the «Canal» row.
+ */
+export function parseSaleCanceledVia(value: unknown): SaleCanceledVia | null {
+  return CANCELED_VIA.find((via) => via === value) ?? null
+}
+
 const saleDetailSchema = z
   .object({
     canceledAt: z.string().nullish().transform((value) => value ?? null),
@@ -72,6 +83,7 @@ const saleDetailSchema = z
       .object({ id: z.string(), name: z.string() })
       .nullish()
       .transform((value) => value ?? null),
+    canceledVia: z.unknown().transform(parseSaleCanceledVia),
     refunds: z.array(refundSchema).nullish().transform((value) => value ?? []),
     // odd sale-address-change-notice: the sale's own address (never the live one); null before
     // the field existed or for a sale without address.

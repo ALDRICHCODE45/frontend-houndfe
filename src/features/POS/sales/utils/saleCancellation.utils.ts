@@ -1,6 +1,7 @@
 import {
   SALE_HOLD_EXPIRED_REASON,
   type ConfirmedSaleRow,
+  type SaleCanceledVia,
   type SaleDetail,
   type SaleDetailCancelReason,
 } from '../interfaces/sale.types'
@@ -21,6 +22,21 @@ const CANCEL_REASON_LABELS: Record<SaleDetailCancelReason, string> = {
 export function saleCancelReasonLabel(reason: SaleDetailCancelReason): string {
   return CANCEL_REASON_LABELS[reason]
 }
+
+// Handoff 74 §3: the labels of the channel that cancelled the sale.
+const CANCELED_VIA_LABELS: Record<SaleCanceledVia, string> = {
+  BOT: 'Cancelada por el cliente (WhatsApp)',
+  POS: 'Cancelada en el POS',
+  SYSTEM: 'Cancelada por el sistema',
+}
+
+/** Spanish label of `canceledVia`; null without a channel (not cancelled, or cancelled before T1). */
+export function saleCanceledViaLabel(via: SaleCanceledVia | null | undefined): string | null {
+  return via ? CANCELED_VIA_LABELS[via] : null
+}
+
+/** The header tag of a sale the customer cancelled by WhatsApp (handoff 74 §3). */
+export const SALE_CANCELED_VIA_BOT_TAG = 'WhatsApp'
 
 /** What the system shows as the canceller of a HOLD_EXPIRED sale (no person, BE handoff 24 §4). */
 export const SALE_SYSTEM_ACTOR_LABEL = 'Sistema'

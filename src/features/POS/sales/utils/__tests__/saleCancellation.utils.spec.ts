@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { saleCancelReasonLabel, saleCanceledByLabel, saleRowCancelNote } from '../saleCancellation.utils'
+import {
+  saleCancelReasonLabel,
+  saleCanceledByLabel,
+  saleCanceledViaLabel,
+  saleRowCancelNote,
+} from '../saleCancellation.utils'
 
 // BE handoff 24 §4: HOLD_EXPIRED is cancelled by the system (canceledBy null → «Sistema»).
 describe('saleCancelReasonLabel', () => {
@@ -42,5 +47,21 @@ describe('saleRowCancelNote', () => {
   it('stays silent for staff reasons and confirmed sales', () => {
     expect(saleRowCancelNote({ status: 'CANCELED', cancelReason: 'OTHER' })).toBeNull()
     expect(saleRowCancelNote({ status: 'CONFIRMED', cancelReason: null })).toBeNull()
+  })
+})
+
+// Bot cancellations T1 (handoff 74 §3): the channel that cancelled the sale.
+describe('saleCanceledViaLabel', () => {
+  it.each([
+    ['BOT', 'Cancelada por el cliente (WhatsApp)'],
+    ['POS', 'Cancelada en el POS'],
+    ['SYSTEM', 'Cancelada por el sistema'],
+  ] as const)('%s → %s', (via, label) => {
+    expect(saleCanceledViaLabel(via)).toBe(label)
+  })
+
+  it('is null without a channel (cancelled before T1, or not cancelled)', () => {
+    expect(saleCanceledViaLabel(null)).toBeNull()
+    expect(saleCanceledViaLabel(undefined)).toBeNull()
   })
 })

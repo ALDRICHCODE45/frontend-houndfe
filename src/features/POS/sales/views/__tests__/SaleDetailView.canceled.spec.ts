@@ -283,4 +283,20 @@ describe('SaleDetailView — cancelled sale', () => {
     const block = mountView({ ...canceled, refunds: [] }).get('[data-testid="sale-detail-refunds"]')
     expect(block.text()).toContain('No hay dinero por devolver.')
   })
+  // Bot cancellations T1 (handoff 74 §3): a sale the customer cancelled by WhatsApp says so in the header.
+  it('a bot cancellation adds a neutral «WhatsApp» badge next to «Cancelada» and the channel row', () => {
+    const wrapper = mountView({ ...canceled, canceledVia: 'BOT', canceledBy: null, cancelReason: 'CUSTOMER_REQUEST' })
+    const badges = wrapper.findAll('[data-testid="sale-detail-header"] .hf-status-badge')
+    expect(badges.map((badge) => badge.text())).toEqual(['Cancelada', 'WhatsApp'])
+    const whatsapp = wrapper.get('[data-testid="badge-canceled-via-bot"]')
+    expect(whatsapp.attributes('data-tone')).toBe('neutral')
+    expect(wrapper.get('[data-testid="sale-detail-canceled-via"]').text()).toContain('Cancelada por el cliente (WhatsApp)')
+  })
+
+  it.each(['POS', 'SYSTEM'] as const)('a %s cancellation has no «WhatsApp» badge', (via) => {
+    const wrapper = mountView({ ...canceled, canceledVia: via })
+    expect(wrapper.find('[data-testid="badge-canceled-via-bot"]').exists()).toBe(false)
+    const badges = wrapper.findAll('[data-testid="sale-detail-header"] .hf-status-badge')
+    expect(badges.map((badge) => badge.text())).toEqual(['Cancelada'])
+  })
 })

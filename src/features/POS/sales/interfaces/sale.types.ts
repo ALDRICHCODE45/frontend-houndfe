@@ -117,6 +117,8 @@ export interface ConfirmedSaleRow {
   channel?: SaleChannel
   /** BE handoff 24 §1 (T5): `null` unless cancelled; HOLD_EXPIRED is the deadline sweep's cancel. */
   cancelReason?: SaleDetailCancelReason | null
+  /** Handoff 74 §3 (T1): who cancelled it; `null` unless cancelled or cancelled before T1, absent on older payloads. */
+  canceledVia?: SaleCanceledVia | null
   /**
    * Handoff 28 §2.1: at most 3 lines in creation order. Optional so older payloads and fixtures
    * still type-check; absent → no preview.
@@ -438,6 +440,11 @@ export interface SaleDetail {
    * system cancelled it: show «Sistema», see `saleCanceledByLabel`).
    */
   canceledBy?: SaleActorRef | null
+  /**
+   * Handoff 74 §3 (T1): the channel that cancelled the sale. `parseSaleDetail` fills null when
+   * absent, unknown, not cancelled or cancelled before T1; optional so older fixtures type-check.
+   */
+  canceledVia?: SaleCanceledVia | null
   /** Oldest first, fully returned ones (`outstandingCents: 0`) included. */
   refunds?: SaleDetailRefund[]
   // odd sale-address-change-notice: sale-time snapshot with its source status. `parseSaleDetail`
@@ -497,12 +504,51 @@ interface SaleCancellationRestockedItem {
   quantity: number
 }
 
+/**
+ * Handoff 74 §1/§3: `BOT` the customer by WhatsApp (also when their request is approved), `POS`
+ * the staff (also «Vencer apartado ahora»), `SYSTEM` the hold deadline sweep.
+ */
+export type SaleCanceledVia = 'BOT' | 'POS' | 'SYSTEM'
+
+/** Handoff 74 §5.1: `byUser: null` = the branch policy, applied when cancelling. */
+export interface SaleRefundDeduction {
+  kind: 'SHIPPING' | 'PERCENT' | 'MANUAL'
+  amountCents: number
+  percent: number | null
+  reason: string | null
+  byUser: SaleActorRef | null
+  at: string
+}
+
+/** Handoff 74 §5.1: where the money goes; the full CLABE never comes here. `null` = paid at the counter. */
+export type SaleRefundDestination =
+  | { type: 'BANK_TRANSFER'; holderName: string; bankName: string | null; clabeLast4: string }
+  | { type: 'STORE_CREDIT' }
+
+/** Handoff 74 §3: the refund the cancellation created (one per sale since T1). */
+export interface SaleCancellationRefund {
+  refundId: string
+  grossCents: number
+  deductions: SaleRefundDeduction[]
+  netCents: number
+  remainingCents: number
+  destination: SaleRefundDestination | null
+}
+
 export interface SaleCancellationResponse {
   saleId: string
   status: 'CANCELED'
+  /** Handoff 74 §3: stays, `= refund.grossCents`. */
   refundedCents: number
   restockedItems: SaleCancellationRestockedItem[]
   canceledAt: string
+  /** Handoff 74 §3 (T1): `POS` for a staff cancellation. Optional: absent before T1. */
+  canceledVia?: SaleCanceledVia
+  /**
+   * Handoff 74 §3 (T1): the refund summary. Optional (absent before T1); `null` assumed when
+   * nothing was paid (the contract does not say; see the T1 report).
+   */
+  refund?: SaleCancellationRefund | null
 }
 
 export interface ListSalesParams {
