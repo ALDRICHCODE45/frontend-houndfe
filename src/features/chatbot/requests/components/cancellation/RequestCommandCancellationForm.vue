@@ -68,6 +68,15 @@ const choices = computed<RadioItem[]>(() => [
 const gross = computed(() => refundGrossOf(props.decision))
 const expected = computed(() => expectedDeductionsOf(props.decision))
 const destination = computed(() => refundDestinationLabel(props.decision?.refundPreview?.destination))
+/**
+ * Doc 74 «Diferencias (T3)» #16: approving without a destination the customer gave, with money left
+ * to return (the editor's live net), creates a refund with no destination.
+ */
+const noDestinationNote = computed(() => {
+  if (props.decision?.refundPreview?.destination) return false
+  const net = draft.deductions?.netCents ?? props.decision?.refundPreview?.expectedNetCents ?? gross.value
+  return net > 0
+})
 const submitLabel = computed(() => (draft.option === 'REJECT' ? 'Rechazar cancelación' : 'Aprobar cancelación'))
 
 function onDeductions(result: DeductionsEditResult): void {
@@ -110,6 +119,9 @@ function submit(): void {
 
       <template v-if="draft.option === 'APPROVE'">
         <p class="rc-lead" data-testid="cancellation-destination-line">Destino del reembolso: {{ destination }}</p>
+        <p v-if="noDestinationNote" class="rc-help" role="note" data-testid="cancellation-no-destination">
+          El cliente no dio destino; el reembolso quedará para pagar en mostrador o cambiarle el destino después.
+        </p>
         <p v-if="!canEditDeductions" class="rc-help" data-testid="deductions-readonly-hint">
           Se aplican las deducciones esperadas. Para cambiarlas necesitas el permiso «Cambiar las deducciones de un reembolso».
         </p>

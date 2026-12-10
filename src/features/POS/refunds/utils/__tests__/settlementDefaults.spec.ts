@@ -2,7 +2,7 @@
 // the SPEI reference) and the method list (bank_transfer yes, store_credit never).
 import { describe, expect, it } from 'vitest'
 import { refundMethodLabel, SETTLEMENT_METHOD_ITEMS } from '../refundLabels'
-import { defaultSettlementMethod, referenceLabel, validateSettlementForm } from '../settlementForm'
+import { buildSettlementRequest, defaultSettlementMethod, referenceLabel, validateSettlementForm } from '../settlementForm'
 
 const BANK = { type: 'BANK_TRANSFER', holderName: 'Juan', bankName: 'BBVA MEXICO', clabeLast4: '7891' } as const
 
@@ -35,5 +35,17 @@ describe('settlement defaults', () => {
     expect(values).not.toContain('store_credit')
     expect(refundMethodLabel('bank_transfer')).toBe('Transferencia a la cuenta del cliente')
     expect(refundMethodLabel('store_credit')).toBe('Saldo a favor')
+  })
+})
+
+// T10 / doc 74 «Diferencias (T3)» #12: a bank_transfer linked to a cash session is accepted (it
+// enters the cut as a transfer, never as cash), so the binding goes out with it.
+describe('bank_transfer and the cash session (T3 #12)', () => {
+  it('sends cashSessionId with a bank_transfer when the till option is on', () => {
+    const request = buildSettlementRequest(
+      { amount: '100.00', method: 'bank_transfer', reference: 'SPEI 1', settledAt: null, useCashSession: true },
+      { now: new Date('2026-12-11T10:00:00.000Z'), cashSessionId: 'cs-1' },
+    )
+    expect(request).toMatchObject({ amountCents: 10000, method: 'bank_transfer', reference: 'SPEI 1', cashSessionId: 'cs-1' })
   })
 })

@@ -15,6 +15,9 @@ import {
   REFUND_ID,
   refundDetail,
   t2PatchResponse,
+  t3History,
+  t3SettledRow,
+  t3ZeroNetRow,
 } from '@/features/POS/refunds/__tests__/fixtures'
 
 const get = vi.mocked(http.get)
@@ -207,19 +210,59 @@ describe('saleApi.updateRefundDeductions (§5.4)', () => {
 
   // Backend T2 (dev): the PATCH is a full replace {expectedVersion, reason, deductions} and rejects
   // unknown keys; `removedDeductions` arrives optional in backend T3. Until then it never goes out.
-  it('never sends removedDeductions (backend T2 rejects unknown keys)', async () => {
+  // T10 / doc 74 §5.4 + «Diferencias (T3)»: `removedDeductions[]` {kind, reason} is optional again
+  // (8bf3abf4 held it back for T2). The exact §5.4 sample.
+  it('sends removedDeductions {kind, reason} (trimmed) when one was removed, and omits an empty one', async () => {
     patch.mockResolvedValue({ data: newRefund({ version: 4 }) })
     await saleApi.updateRefundDeductions(REFUND_ID, {
       expectedVersion: 3,
-      reason: 'Recogió en tienda',
-      deductions: [],
-      removedDeductions: [{ kind: 'SHIPPING', reason: 'Recogió en tienda' }],
+      reason: 'Acuerdo con el cliente',
+      deductions: [{ kind: 'MANUAL', amountCents: 1000, note: 'Bolsa' }],
+      removedDeductions: [{ kind: 'SHIPPING', reason: ' Cortesía de envío ' }],
     })
     expect(patch).toHaveBeenCalledWith(`/sales/refunds/${REFUND_ID}/deductions`, {
       expectedVersion: 3,
-      reason: 'Recogió en tienda',
-      deductions: [],
+      reason: 'Acuerdo con el cliente',
+      deductions: [{ kind: 'MANUAL', amountCents: 1000, note: 'Bolsa' }],
+      removedDeductions: [{ kind: 'SHIPPING', reason: 'Cortesía de envío' }],
     })
+
+    await saleApi.updateRefundDeductions(REFUND_ID, { expectedVersion: 3, reason: 'x', deductions: [], removedDeductions: [] })
+    expect(patch.mock.calls[1]![1]).toEqual({ expectedVersion: 3, reason: 'x', deductions: [] })
+  })
+})
+
+// T10 / doc 74 «Diferencias (T3)» #5–#8: the exact T3 shapes parse through the strict schemas.
+describe('refunds v2 shapes (T3)', () => {
+  it('a page with counts {pending, partiallySettled, settled}, full phone, byUser null, settledAt and a net-0 SETTLED row', async () => {
+    get.mockResolvedValue({
+      data: listResponse([t3SettledRow(), t3ZeroNetRow()], { counts: { pending: 4, partiallySettled: 1, settled: 12 } }),
+    })
+    const page = await saleApi.listRefunds({ page: 1, limit: 20, status: 'SETTLED' })
+    expect(page.counts).toEqual({ pending: 4, partiallySettled: 1, settled: 12 })
+    expect(page.data[0]).toMatchObject({ customer: { phone: '+525512349931' }, originalMethods: ['transfer', 'cash'], settledAt: '2026-12-11T10:00:00.000Z' })
+    expect(page.data[0]!.settlements[0]!.byUser).toBeNull()
+    expect(page.data[1]).toMatchObject({ status: 'SETTLED', netCents: 0, settledCents: 0, settledAt: '2026-12-10T18:02:11.000Z' })
+  })
+
+  it('a detail with one history entry of each type (STORE_CREDITED of T4 included)', async () => {
+    get.mockResolvedValue({ data: refundDetail({ history: t3History() }) })
+    const detail = await saleApi.getRefund(REFUND_ID)
+    expect(detail.history.map((entry) => entry.action)).toEqual([
+      'STORE_CREDITED', 'BANK_DETAILS_REVEALED', 'SETTLEMENT', 'DESTINATION_CHANGED', 'DEDUCTIONS_CHANGED', 'CREATED',
+    ])
+  })
+
+  it('PATCH deductions and PATCH destination answer the full §5.1 object without history', async () => {
+    patch.mockResolvedValue({ data: t3SettledRow({ id: REFUND_ID }) })
+    expect((await saleApi.updateRefundDeductions(REFUND_ID, { expectedVersion: 4, reason: 'x', deductions: [] })).version).toBe(5)
+    patch.mockResolvedValue({ data: newRefund({ version: 5, destination: { type: 'BANK_TRANSFER', holderName: 'Juan Pérez López', bankName: null, clabeLast4: '1234' } }) })
+    const changed = await saleApi.updateRefundDestination(REFUND_ID, {
+      expectedVersion: 4,
+      reason: 'Otra cuenta',
+      destination: { type: 'BANK_TRANSFER', clabe: '002180700123456788', holderName: 'Juan Pérez López' },
+    })
+    expect(changed.destination).toEqual({ type: 'BANK_TRANSFER', holderName: 'Juan Pérez López', bankName: null, clabeLast4: '1234' })
   })
 })
 

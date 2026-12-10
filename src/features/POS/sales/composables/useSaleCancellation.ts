@@ -14,7 +14,12 @@ import type {
   SaleCancellationResponse,
   SaleCancelRefundChoice,
 } from '../interfaces/sale.types'
-import { cancelRefundDestinationText, cancelRefundError, type CancelRefundError } from '../utils/saleCancelRefund.utils'
+import {
+  cancelDestinationValidationError,
+  cancelRefundDestinationText,
+  cancelRefundError,
+  type CancelRefundError,
+} from '../utils/saleCancelRefund.utils'
 import { formatCentsMXN } from '../utils/currency.utils'
 import { lineStockUnit, lineUnitCount, type BulkLineFields } from '../utils/bulkLine.utils'
 
@@ -209,7 +214,7 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: S
 
       // Handoff 74 §3.2 / §5.5 / §11: deductions, CLABE and store credit refusals. Nothing was
       // cancelled; the dialog stays open and shows the message where it belongs.
-      const refundIssue = cancelRefundError(data)
+      const refundIssue = cancelRefundError(data) ?? cancelDestinationValidationError(error)
       if (refundIssue) {
         refundError.value = refundIssue
         toast.add({ title: 'No se pudo cancelar la venta', description: refundIssue.message, color: 'error' })

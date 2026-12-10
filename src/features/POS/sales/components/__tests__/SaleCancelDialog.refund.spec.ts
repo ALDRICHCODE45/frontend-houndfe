@@ -95,6 +95,8 @@ describe('SaleCancelDialog — refund preview', () => {
     await flushPromises()
     expect(getPreview).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="sale-cancel-refund"]').exists()).toBe(false)
+    // T10 / doc 74 «Diferencias (T3)» #4: a destination is ignored without payments, so none is offered.
+    expect(wrapper.find('[data-testid="sale-cancel-destination"]').exists()).toBe(false)
     await confirmWith(wrapper, 'ORDER_ERROR')
     expect(wrapper.emitted('confirm')).toEqual([['ORDER_ERROR', null]])
   })

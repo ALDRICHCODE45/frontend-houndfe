@@ -121,6 +121,16 @@ describe('useRefundsList (GET /sales/refunds, §5.2)', () => {
     expect(result.rows.value[0]).toMatchObject({ folioLabel: 'A-1', customerLabel: 'María' })
   })
 
+  // T10 / T3 #5: an unknown filter value answers a validation 400; it is an error, never /pending.
+  it('a 400 from GET /sales/refunds is an error and never switches to the /pending fallback', async () => {
+    listRefunds.mockRejectedValue(apiError(400, { statusCode: 400, error: 'Bad Request', message: 'q must be shorter than or equal to 100 characters' }))
+    const { result } = setup()
+    await flushPromises()
+    expect(listPending).not.toHaveBeenCalled()
+    expect(result.mode.value).toBe('full')
+    expect(result.isError.value).toBe(true)
+  })
+
   it('shows the error state for any other failure', async () => {
     listRefunds.mockRejectedValue(apiError(500, {}))
     const { result } = setup()

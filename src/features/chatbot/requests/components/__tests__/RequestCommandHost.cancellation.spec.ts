@@ -418,3 +418,43 @@ describe('CANCELLATION resolve — the sale was already cancelled elsewhere', ()
     expect(toastAdd.mock.calls[0]![0].title).toBe('Solicitud resuelta')
   })
 })
+
+// T10 / doc 74 «Diferencias (T3)» #16: the masked destination the customer gave; without one, an
+// approval that leaves a net > 0 creates a refund with no destination, and the form says so.
+describe('CANCELLATION resolve — refund without a destination', () => {
+  const NOTE = 'El cliente no dio destino; el reembolso quedará para pagar en mostrador o cambiarle el destino después.'
+  const noDestination = (expectedDeductions: { kind: 'SHIPPING' | 'PERCENT'; amountCents: number; percent: number | null }[], net: number) =>
+    makeCancellationDetail({
+      salePaidCents: 9900,
+      refundPreview: { grossCents: 9900, expectedDeductions, expectedNetCents: net, deductions: null, netCents: null, destination: null },
+    })
+
+  it('shows the masked destination when the customer gave one, and no note', async () => {
+    const wrapper = mountHost()
+    await start(wrapper, 'RESOLVE')
+    expect(byId(wrapper, 'cancellation-destination-line').text()).toContain('•••• 7891 · BBVA MEXICO · Juan Pérez López')
+    expect(wrapper.find('[data-testid="cancellation-no-destination"]').exists()).toBe(false)
+  })
+
+  it('without a destination and a net > 0, says the refund will have none', async () => {
+    const wrapper = mountHost(noDestination([], 9900))
+    await start(wrapper, 'RESOLVE')
+    expect(byId(wrapper, 'cancellation-no-destination').text()).toBe(NOTE)
+  })
+
+  it('without a destination and a net of 0, says nothing until an edit leaves money to return', async () => {
+    auth.perms = new Set([...APPROVER, 'update:RefundDeduction'])
+    const wrapper = mountHost(noDestination([{ kind: 'SHIPPING', amountCents: 9900, percent: null }], 0))
+    await start(wrapper, 'RESOLVE')
+    expect(wrapper.find('[data-testid="cancellation-no-destination"]').exists()).toBe(false)
+    await byId(wrapper, 'deduction-remove-0').trigger('click')
+    expect(byId(wrapper, 'cancellation-no-destination').text()).toBe(NOTE)
+  })
+
+  it('the reject option never shows the note', async () => {
+    const wrapper = mountHost(noDestination([], 9900))
+    await start(wrapper, 'RESOLVE')
+    await pick(wrapper, 'REJECT')
+    expect(wrapper.find('[data-testid="cancellation-no-destination"]').exists()).toBe(false)
+  })
+})

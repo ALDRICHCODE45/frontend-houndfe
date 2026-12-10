@@ -101,6 +101,24 @@ describe('useSaleCancellation — refund choices', () => {
     expect(toastAdd).toHaveBeenCalledExactlyOnceWith({ title: 'No se pudo cancelar la venta', description: message, color: 'error' })
   })
 
+  // T10 / doc 74 «Diferencias (T3)» #4: `refundDestination` is validated first; a missing holder is a
+  // plain validation 400 (no own code). It lands on the destination in Spanish, never in English.
+  it('a 400 validation on refundDestination.holderName lands on the destination in Spanish', async () => {
+    reject(400, {
+      statusCode: 400,
+      error: 'Bad Request',
+      message: [{ property: 'refundDestination', children: [{ property: 'holderName', constraints: { isNotEmpty: 'holderName should not be empty' } }] }],
+    })
+    const composable = mountComposable()
+    await composable.cancelSale('OTHER', null, { refundDestination: { type: 'BANK_TRANSFER', clabe: '002180700123456788', holderName: '' } })
+    expect(composable.refundError.value).toEqual({
+      code: 'VALIDATION',
+      field: 'destination',
+      message: 'Escribe el nombre del titular (2 a 120 caracteres).',
+    })
+    expect(JSON.stringify(toastAdd.mock.calls)).not.toContain('should not be empty')
+  })
+
   it('a new attempt clears the previous refund error', async () => {
     reject(422, { error: 'CLABE_INVALID' })
     const composable = mountComposable()

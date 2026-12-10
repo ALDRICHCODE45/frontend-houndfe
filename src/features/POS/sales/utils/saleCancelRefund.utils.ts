@@ -6,6 +6,7 @@
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { clabeDigits, validateClabe } from '@/core/shared/payments/clabe'
 import { DEDUCTION_INVALID_MESSAGE } from '@/core/shared/refunds/deductions'
+import { readApiErrorEnvelope } from '@/core/shared/utils/api-error-envelope'
 import type { RefundDestinationInput } from '../interfaces/pending-refund.types'
 import type {
   SaleCancelDeductionInput,
@@ -220,6 +221,27 @@ export function cancelRefundError(data: unknown): CancelRefundError | null {
   if (!code || !entry) return null
   const details = { ...data, ...(isRecord(data.details) ? data.details : {}) }
   return { code, field: entry.field, message: entry.message(details) }
+}
+
+/**
+ * Doc 74 «Diferencias (T3)» #4: `refundDestination` is validated before anything else; a missing or
+ * bad holder (or an unknown member) is a validation 400 without an own code. Read from the
+ * validation-pipe paths so it lands on the destination in Spanish; `null` for anything else.
+ */
+export function cancelDestinationValidationError(err: unknown): CancelRefundError | null {
+  const envelope = readApiErrorEnvelope(err)
+  if (envelope.status !== 400) return null
+  const paths = Object.keys(envelope.fieldErrors).filter((path) => path.startsWith('refundDestination'))
+  if (paths.length === 0) return null
+  if (paths.some((path) => path.endsWith('clabe'))) {
+    return { code: 'VALIDATION', field: 'clabe', message: 'La CLABE no es válida; revisa los 18 dígitos.' }
+  }
+  const holder = paths.some((path) => path.endsWith('holderName'))
+  return {
+    code: 'VALIDATION',
+    field: 'destination',
+    message: holder ? 'Escribe el nombre del titular (2 a 120 caracteres).' : 'Revisa el destino del reembolso e intenta de nuevo.',
+  }
 }
 
 // ─── Summary ──────────────────────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
-import { apiError, legacyRow, newRefund, REFUND_ID, refundDetail } from '../../__tests__/fixtures'
+import { apiError, legacyRow, newRefund, REFUND_ID, refundDetail, t3History } from '../../__tests__/fixtures'
 import { toRefundView, type RefundView } from '../../utils/refundView'
 
 vi.mock('@/features/POS/sales/api/sale.api', () => ({
@@ -280,6 +280,37 @@ describe('RefundDetailSlideover', () => {
       })
     })
 
+    // T10 / doc 74 «Diferencias (T3)» #10: holder 2–120 checked here; a partially paid refund can
+    // still change its destination; the validation 400 and REFUND_ALREADY_SETTLED read in Spanish.
+    it('checks the holder 2–120 locally, on a partially paid refund, and reads the server 400 and REFUND_ALREADY_SETTLED', async () => {
+      const wrapper = mountPanel()
+      await flushPromises()
+      expect(byTestId(wrapper, 'change-destination').exists()).toBe(true) // PARTIALLY_SETTLED fixture
+      await byTestId(wrapper, 'change-destination').trigger('click')
+      await byTestId(wrapper, 'destination-clabe').setValue('002180700123456788')
+      await byTestId(wrapper, 'destination-reason').setValue('Otra cuenta')
+      await byTestId(wrapper, 'destination-holder').setValue('J')
+      await byTestId(wrapper, 'save-destination').trigger('click')
+      expect(patchDestination).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Escribe el nombre del titular (2 a 120 caracteres).')
+      await byTestId(wrapper, 'destination-holder').setValue('x'.repeat(121))
+      await byTestId(wrapper, 'save-destination').trigger('click')
+      expect(patchDestination).not.toHaveBeenCalled()
+
+      await byTestId(wrapper, 'destination-holder').setValue('Juan Pérez López')
+      patchDestination.mockRejectedValueOnce(
+        apiError(400, { statusCode: 400, error: 'Bad Request', message: [{ property: 'reason', constraints: { maxLength: 'reason must be shorter' } }] }),
+      )
+      await byTestId(wrapper, 'save-destination').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('Escribe el motivo del cambio (1 a 500 caracteres).')
+
+      patchDestination.mockRejectedValueOnce(apiError(409, { statusCode: 409, error: 'REFUND_ALREADY_SETTLED', message: 'x', details: {} }))
+      await byTestId(wrapper, 'save-destination').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('Este reembolso ya se pagó completo; ya no se puede cambiar.')
+    })
+
     it('shows the server CLABE_INVALID and STORE_CREDIT_NOT_AVAILABLE in place', async () => {
       patchDestination.mockRejectedValueOnce(apiError(422, { error: 'STORE_CREDIT_NOT_AVAILABLE' }))
       const wrapper = mountPanel()
@@ -342,6 +373,26 @@ describe('RefundDetailSlideover', () => {
     expect(summary).toContain('$799.00')
     expect(summary).not.toContain('Pagado')
     expect(byTestId(wrapper, 'deductions-gross').exists()).toBe(false)
+  })
+
+  // T10 / doc 74 «Diferencias (T3)» #8: every history entry type as one Spanish line, with who and when.
+  it('shows each T3 history entry in Spanish with who and when', async () => {
+    getRefund.mockResolvedValue(refundDetail({ history: t3History() }) as never)
+    const wrapper = mountPanel()
+    await flushPromises()
+    const items = byTestId(wrapper, 'refund-history').findAll('li').map((li) => li.text())
+    expect(items).toHaveLength(6)
+    expect(items[0]).toContain('Abonado a saldo a favor')
+    expect(items[0]).toContain('Sistema')
+    expect(items[1]).toContain('Vio la CLABE')
+    expect(items[1]).toContain('Laura')
+    expect(items[2]).toContain('Pago registrado $400.00 · Transferencia · SPEI 0012345601')
+    expect(items[3]).toContain('Destino cambiado: •••• 7891 → •••• 1234')
+    expect(items[3]).toContain('El cliente mandó otra cuenta')
+    expect(items[4]).toContain('Deducciones cambiadas')
+    expect(items[5]).toContain('Creado')
+    expect(items.every((text) => /\d{1,2} dic/.test(text))).toBe(true)
+    expect(wrapper.text()).not.toMatch(/\d{18}/)
   })
 
   it('a missing refund says so', async () => {

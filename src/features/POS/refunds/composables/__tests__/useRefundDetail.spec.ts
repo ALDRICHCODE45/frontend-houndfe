@@ -130,4 +130,15 @@ describe('useBankDetailsReveal (§5.3)', () => {
     expect(result.revealed.value).toBeNull()
     expect(result.error.value).toBe('Este reembolso no tiene una cuenta bancaria registrada.')
   })
+  // T10 / doc 74 «Diferencias (T3)» #9: both 404s of the reveal, in the T3 envelope (details + root).
+  it.each([
+    ['REFUND_NOT_FOUND', 'No encontramos este reembolso en esta sucursal.'],
+    ['BANK_DETAILS_NOT_FOUND', 'Este reembolso no tiene una cuenta bancaria registrada.'],
+  ])('reveal 404 %s says it in Spanish and keeps nothing', async (code, message) => {
+    reveal.mockRejectedValue(apiError(404, { statusCode: 404, error: code, message: code, details: {} }))
+    const { result } = withQuery(() => useBankDetailsReveal())
+    await result.reveal(REFUND_ID)
+    expect(result.revealed.value).toBeNull()
+    expect(result.error.value).toBe(message)
+  })
 })

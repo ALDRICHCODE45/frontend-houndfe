@@ -121,6 +121,64 @@ export function t2PatchResponse(patch: Record<string, unknown> = {}): Record<str
   }
 }
 
+/**
+ * Doc 74 «Diferencias (T3)» #5/#7: a T3 list row with the full phone (`read:CustomerPhone`), the
+ * original methods in payment order without repeats, a settlement whose user was deleted
+ * (`byUser: null`) and `settledAt` = the last payment's date.
+ */
+export function t3SettledRow(patch: Record<string, unknown> = {}): Record<string, unknown> {
+  return newRefund({
+    id: 'cmw4k2a0b0000r9a1x2y3z4w6',
+    version: 5,
+    status: 'SETTLED',
+    settledCents: 79900,
+    remainingCents: 0,
+    outstandingCents: 0,
+    customer: { id: 'c1d2e3f4-0000-4000-8000-000000000001', name: 'Juan Pérez', phone: '+525512349931' },
+    originalMethods: ['transfer', 'cash'],
+    settledAt: '2026-12-11T10:00:00.000Z',
+    settlements: [
+      { id: 'a1b2c3d4-0000-4000-8000-000000000002', amountCents: 40000, method: 'bank_transfer', reference: 'SPEI 0012345601', byUser: null, at: '2026-12-10T22:00:00.000Z' },
+      { id: 'a1b2c3d4-0000-4000-8000-000000000003', amountCents: 39900, method: 'cash', reference: null, byUser: { id: 'u1', name: 'Laura' }, at: '2026-12-11T10:00:00.000Z' },
+    ],
+    ...patch,
+  })
+}
+
+/** T3 #5/#7: a net of 0 with no payments is SETTLED, with `settledAt` = `createdAt`. */
+export function t3ZeroNetRow(patch: Record<string, unknown> = {}): Record<string, unknown> {
+  return newRefund({
+    id: 'cmw4k2a0b0000r9a1x2y3z4w7',
+    version: 1,
+    status: 'SETTLED',
+    grossCents: 9900,
+    deductions: [{ kind: 'SHIPPING', amountCents: 9900, percent: null, reason: null, byUser: null, at: '2026-12-10T18:02:11.000Z' }],
+    netCents: 0,
+    settledCents: 0,
+    remainingCents: 0,
+    amountCents: 0,
+    outstandingCents: 0,
+    customer: { id: 'c1d2e3f4-0000-4000-8000-000000000001', name: 'Juan Pérez', phone: '55 **** 9931' },
+    destination: null,
+    settledAt: '2026-12-10T18:02:11.000Z',
+    settlements: [],
+    ...patch,
+  })
+}
+
+/** T3 #8: one history entry of each type, with the exact before/after shapes. */
+export function t3History(): Record<string, unknown>[] {
+  const laura = { id: 'u1', name: 'Laura' }
+  return [
+    { at: '2026-12-12T09:00:00.000Z', byUser: null, action: 'STORE_CREDITED', reason: null, before: null, after: { amountCents: 39900, method: 'store_credit', reference: null } },
+    { at: '2026-12-11T12:00:00.000Z', byUser: laura, action: 'BANK_DETAILS_REVEALED', reason: null, before: null, after: { clabeLast4: '1234' } },
+    { at: '2026-12-11T11:00:00.000Z', byUser: laura, action: 'SETTLEMENT', reason: null, before: null, after: { amountCents: 40000, method: 'transfer', reference: 'SPEI 0012345601' } },
+    { at: '2026-12-11T10:30:00.000Z', byUser: laura, action: 'DESTINATION_CHANGED', reason: 'El cliente mandó otra cuenta', before: { destination: { type: 'BANK_TRANSFER', clabeLast4: '7891' } }, after: { destination: { type: 'BANK_TRANSFER', clabeLast4: '1234' } } },
+    { at: '2026-12-11T09:10:00.000Z', byUser: laura, action: 'DEDUCTIONS_CHANGED', reason: 'Acuerdo con el cliente', before: { deductions: [{ kind: 'SHIPPING', amountCents: 9900 }], netCents: 79900 }, after: { deductions: [], netCents: 89800, removed: [{ kind: 'SHIPPING', amountCents: 9900, percent: null, reason: 'Cortesía de envío' }] } },
+    { at: '2026-12-10T18:02:11.000Z', byUser: null, action: 'CREATED', reason: null, before: null, after: { grossCents: 89800, netCents: 79900, destination: null } },
+  ]
+}
+
 /** A pre-T1 refund (one per payment), exactly as handoff 06 serializes it. */
 export function legacyRow(patch: Record<string, unknown> = {}): Record<string, unknown> {
   return {

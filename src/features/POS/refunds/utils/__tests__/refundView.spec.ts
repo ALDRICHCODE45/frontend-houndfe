@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { PendingRefundRow, Refund } from '@/features/POS/sales/interfaces/pending-refund.types'
-import { legacyRow, newRefund } from '../../__tests__/fixtures'
+import { legacyRow, newRefund, t3History } from '../../__tests__/fixtures'
 import {
   canceledViaLabel,
   destinationLabel,
   historyActionLabel,
+  historyEntryText,
   toRefundView,
 } from '../refundView'
+import type { RefundHistoryEntry } from '@/features/POS/sales/interfaces/pending-refund.types'
 
 describe('toRefundView', () => {
   it('reads a §5.1 refund as is', () => {
@@ -84,13 +86,35 @@ describe('masked destination (S6)', () => {
   })
 })
 
+// T10 / doc 74 «Diferencias (T3)» #8: each history entry as one Spanish line, from its before/after.
+describe('historyEntryText (T3)', () => {
+  const [storeCredited, revealed, settlement, destination, deductions, created] = t3History() as unknown as RefundHistoryEntry[]
+  it.each([
+    ['CREATED', () => created!, 'Creado'],
+    ['DEDUCTIONS_CHANGED', () => deductions!, 'Deducciones cambiadas'],
+    ['DESTINATION_CHANGED', () => destination!, 'Destino cambiado: •••• 7891 → •••• 1234'],
+    ['SETTLEMENT', () => settlement!, 'Pago registrado $400.00 · Transferencia · SPEI 0012345601'],
+    ['BANK_DETAILS_REVEALED', () => revealed!, 'Vio la CLABE'],
+    ['STORE_CREDITED', () => storeCredited!, 'Abonado a saldo a favor'],
+  ])('%s', (_action, entry, text) => {
+    expect(historyEntryText(entry())).toBe(text)
+  })
+
+  it('a destination from or to nothing, or store credit, reads «Sin destino» / «Saldo a favor»', () => {
+    const entry = (before: unknown, after: unknown) =>
+      ({ ...destination!, before: { destination: before }, after: { destination: after } }) as RefundHistoryEntry
+    expect(historyEntryText(entry(null, { type: 'BANK_TRANSFER', clabeLast4: '1234' }))).toBe('Destino cambiado: Sin destino → •••• 1234')
+    expect(historyEntryText(entry({ type: 'BANK_TRANSFER', clabeLast4: '7891' }, { type: 'STORE_CREDIT' }))).toBe('Destino cambiado: •••• 7891 → Saldo a favor')
+  })
+})
+
 describe('labels', () => {
   it('names the channel and history actions in Spanish', () => {
     expect(canceledViaLabel('BOT')).toBe('WhatsApp')
     expect(canceledViaLabel('POS')).toBe('POS')
     expect(canceledViaLabel('SYSTEM')).toBe('Sistema')
     expect(canceledViaLabel(null)).toBe('—')
-    expect(historyActionLabel('BANK_DETAILS_REVEALED')).toBe('Se consultó la CLABE completa')
+    expect(historyActionLabel('BANK_DETAILS_REVEALED')).toBe('Vio la CLABE')
     expect(historyActionLabel('DEDUCTIONS_CHANGED')).toBe('Deducciones cambiadas')
   })
 })

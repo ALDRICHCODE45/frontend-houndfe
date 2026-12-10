@@ -7,12 +7,11 @@ import { computed } from 'vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import type {
-  PendingRefundMethod,
   RefundHistoryEntry,
   RefundSettlementEntry,
 } from '@/features/POS/sales/interfaces/pending-refund.types'
 import { refundMethodLabel } from '../utils/refundLabels'
-import { historyActionLabel } from '../utils/refundView'
+import { historyEntryText } from '../utils/refundView'
 
 const props = defineProps<{
   settlements: readonly RefundSettlementEntry[]
@@ -36,17 +35,13 @@ function money(value: unknown): string | null {
   return typeof value === 'number' ? formatCentsMXN(value) : null
 }
 
-/** One short line from the entry's snapshots (`after` amounts, the net change). */
+/**
+ * The net change under the line, for the entries that move money owed (doc 74 §5.3). Destination,
+ * payment and reveal entries say everything in their own line ({@link historyEntryText}).
+ */
 function summary(entry: RefundHistoryEntry): string | null {
   const after = entry.after ?? {}
   const before = entry.before ?? {}
-  if (entry.action === 'SETTLEMENT' || entry.action === 'STORE_CREDITED') {
-    const amount = money(after.amountCents)
-    const method = typeof after.method === 'string' ? after.method : null
-    return [amount, method ? (refundMethodLabel(method as PendingRefundMethod) ?? method) : null, after.reference]
-      .filter((part): part is string => typeof part === 'string' && part.length > 0)
-      .join(' · ') || null
-  }
   if (entry.action === 'DEDUCTIONS_CHANGED') {
     const from = money(before.netCents)
     const to = money(after.netCents)
@@ -62,7 +57,7 @@ function summary(entry: RefundHistoryEntry): string | null {
 const entries = computed(() =>
   props.history.map((entry, index) => ({
     key: `${entry.at}-${index}`,
-    title: historyActionLabel(entry.action),
+    title: historyEntryText(entry),
     who: entry.byUser?.name ?? 'Sistema',
     when: formatShortDateTime(entry.at),
     reason: entry.reason,

@@ -61,7 +61,8 @@ describe('mapRefundError (§11)', () => {
       }),
     )
     expect(info.code).toBe('VALIDATION')
-    expect(info.message).toBe('Revisa los datos marcados e intenta de nuevo.')
+    // T10 / T3 #10: the holder 400 has no own code; the field names the Spanish copy.
+    expect(info.message).toBe('Escribe el nombre del titular (2 a 120 caracteres).')
     expect(info.fieldErrors.holderName).toBe('Revisa este dato.')
   })
 
@@ -82,11 +83,39 @@ describe('mapRefundError (§11)', () => {
   })
 })
 
+// T10 / doc 74 «Diferencias (T3)» #10/#11: the destination 400 has no own code; details win.
+describe('mapRefundError — T3', () => {
+  it('a 400 REFUND_DEDUCTION_INVALID with details.removedKind names the deduction', () => {
+    const info = mapRefundError(apiError(400, { statusCode: 400, error: 'REFUND_DEDUCTION_INVALID', message: 'x', removedKind: 'PERCENT', details: { removedKind: 'SHIPPING' } }))
+    expect(info.code).toBe('REFUND_DEDUCTION_INVALID')
+    expect(info.message).toBe('La deducción que quitaste (Envío pagado) no está en el reembolso o sigue en la lista. Actualiza y vuelve a intentar.')
+  })
+
+  it('a validation 400 on the destination names the holder or the reason in Spanish', () => {
+    const holder = mapRefundError(apiError(400, { statusCode: 400, error: 'Bad Request', message: [{ property: 'destination', children: [{ property: 'holderName', constraints: { length: 'holderName must be longer than or equal to 2 characters' } }] }] }))
+    expect(holder.code).toBe('VALIDATION')
+    expect(holder.message).toBe('Escribe el nombre del titular (2 a 120 caracteres).')
+    const reason = mapRefundError(apiError(400, { statusCode: 400, error: 'Bad Request', message: [{ property: 'reason', constraints: { isNotEmpty: 'reason should not be empty' } }] }))
+    expect(reason.message).toBe('Escribe el motivo del cambio (1 a 500 caracteres).')
+  })
+
+  it('a 400 with only an English string (unknown member) is still a validation error, never «recarga»', () => {
+    const info = mapRefundError(apiError(400, { statusCode: 400, error: 'Bad Request', message: 'property foo should not exist' }))
+    expect(info.code).toBe('VALIDATION')
+    expect(info.message).toBe('Revisa los datos marcados e intenta de nuevo.')
+  })
+})
+
 describe('isRefundsEndpointMissing (phase fallback, §12)', () => {
-  it('is true for a route-level 404 or a 400 without a domain code (GET /sales/:id caught it)', () => {
+  it('is true for a route-level 404', () => {
     expect(isRefundsEndpointMissing(apiError(404, { statusCode: 404, error: 'Not Found', message: 'Cannot GET' }))).toBe(true)
     expect(isRefundsEndpointMissing(apiError(404, { error: 'SALE_NOT_FOUND' }))).toBe(true)
-    expect(isRefundsEndpointMissing(apiError(400, { statusCode: 400, error: 'Bad Request', message: 'uuid is expected' }))).toBe(true)
+  })
+
+  // T10 / T3 #5: an unknown filter value is a real 400 now; it must never send the screen to /pending.
+  it('is false for a 400 (backend T3 validation), whatever its shape', () => {
+    expect(isRefundsEndpointMissing(apiError(400, { statusCode: 400, error: 'Bad Request', message: 'status must be one of …' }))).toBe(false)
+    expect(isRefundsEndpointMissing(apiError(400, { statusCode: 400, error: 'Bad Request', message: [{ property: 'status', constraints: { isEnum: 'x' } }] }))).toBe(false)
   })
 
   it('is false for REFUND_NOT_FOUND, other statuses, network errors and bad payloads', () => {

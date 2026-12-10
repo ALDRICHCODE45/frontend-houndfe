@@ -92,11 +92,23 @@ const MESSAGES: Record<string, (body: Record<string, unknown>) => string> = {
   REFUND_DEDUCTION_FORBIDDEN: () => 'No tienes permiso para cambiar las deducciones.',
   REFUND_DEDUCTION_REASON_REQUIRED: () => 'Escribe el motivo de cada deducción que cambies o agregues.',
   // Doc 74 «Diferencias (T2)» #3: MANUAL without an amount ≥ 1 or an invalid percent.
-  REFUND_DEDUCTION_INVALID: () => DEDUCTION_INVALID_MESSAGE,
+  REFUND_DEDUCTION_INVALID: (body) => deductionInvalidMessage(body),
   INSUFFICIENT_PERMISSIONS: () => 'No tienes permiso para hacer este cambio.',
 }
 
 const VALIDATION_MESSAGE = 'Revisa los datos marcados e intenta de nuevo.'
+const HOLDER_MESSAGE = 'Escribe el nombre del titular (2 a 120 caracteres).'
+const REASON_MESSAGE = 'Escribe el motivo del cambio (1 a 500 caracteres).'
+
+const KIND_LABELS: Record<string, string> = { SHIPPING: 'Envío pagado', PERCENT: 'Cargo por cancelación', MANUAL: 'Ajuste manual' }
+
+/** Doc 74 §5.4 + «Diferencias (T3)» #11: a removed item that was not there, named by `details.removedKind`. */
+function deductionInvalidMessage(body: Record<string, unknown>): string {
+  const label = typeof body.removedKind === 'string' ? KIND_LABELS[body.removedKind] : undefined
+  return label
+    ? `La deducción que quitaste (${label}) no está en el reembolso o sigue en la lista. Actualiza y vuelve a intentar.`
+    : DEDUCTION_INVALID_MESSAGE
+}
 const NETWORK_MESSAGE = 'No pudimos conectar. Revisa tu conexión e intenta de nuevo.'
 const SERVER_MESSAGE = 'El servidor no pudo completar la operación. Intenta de nuevo en unos minutos.'
 const UNEXPECTED_MESSAGE = 'No pudimos guardar el cambio. Recarga la página e intenta de nuevo.'
@@ -142,13 +154,17 @@ export function mapRefundError(error: unknown): RefundErrorInfo {
   if (envelope.status === 403) {
     return info('INSUFFICIENT_PERMISSIONS', MESSAGES.INSUFFICIENT_PERMISSIONS!(body), body)
   }
+  // Doc 74 «Diferencias (T3)» #10: the PATCH validation 400 has no own code (reason, holderName
+  // 2–120, unknown members). Named fields get their own copy; any other 400 is still a validation.
   if (envelope.status === 400) {
     const fields = Object.keys(envelope.fieldErrors)
-    if (fields.length > 0) {
-      const fieldErrors = Object.fromEntries(fields.map((field) => [field, 'Revisa este dato.']))
-      return info('VALIDATION', VALIDATION_MESSAGE, body, fieldErrors)
-    }
-    return info('UNEXPECTED', UNEXPECTED_MESSAGE, body)
+    const fieldErrors = Object.fromEntries(fields.map((field) => [field, 'Revisa este dato.']))
+    const message = fields.some((field) => field.endsWith('holderName'))
+      ? HOLDER_MESSAGE
+      : fields.includes('reason')
+        ? REASON_MESSAGE
+        : VALIDATION_MESSAGE
+    return info('VALIDATION', message, body, fieldErrors)
   }
   if (envelope.status === 404) return info('REFUND_NOT_FOUND', MESSAGES.REFUND_NOT_FOUND!(body), body)
   // A 5xx is the server's fault; «No pudimos conectar» stays for answers that never came (F6).
@@ -158,15 +174,14 @@ export function mapRefundError(error: unknown): RefundErrorInfo {
 }
 
 /**
- * The phase fallback of §12: before backend T3, `GET /sales/refunds` (and `/:id`) do not exist,
- * so Nest answers a route 404, or `GET /sales/:id` catches `refunds` as an id (404 of the sale, or
- * a 400 of its id pipe). A refund-domain answer, another status, a network failure or a bad
- * payload is not that.
+ * The phase fallback of §12: a backend before T3 has no `GET /sales/refunds` (nor `/:id`), so it
+ * answers a route 404 (or `GET /sales/:id` catches `refunds` as an id: a sale 404). A refund-domain
+ * answer, another status, a network failure or a bad payload is not that. Doc 74 «Diferencias (T3)»
+ * #5: a 400 is now a real validation answer (an unknown filter value, `q` > 100), so it never sends
+ * the screen to `/pending`.
  */
 export function isRefundsEndpointMissing(error: unknown): boolean {
   if (error instanceof ZodError) return false
   const envelope = readApiErrorEnvelope(error)
-  if (envelope.status === 404) return envelope.code !== 'REFUND_NOT_FOUND'
-  if (envelope.status === 400) return envelope.code === null && Object.keys(envelope.fieldErrors).length === 0
-  return false
+  return envelope.status === 404 && envelope.code !== 'REFUND_NOT_FOUND'
 }

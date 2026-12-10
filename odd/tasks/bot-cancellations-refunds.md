@@ -18,7 +18,7 @@ Branch feat/bot-cancellations-refunds in worktree ../frontend-houndfe-worktrees/
 - T5 S4, S5 POS cancel dialog: GET /sales/:id/cancel-preview expectedDeductions preloaded, editable with update:RefundDeduction and a reason per changed item, deductions[] and refundDestination in POST /sales/:id/cancel — worker E (wave 2, after T4 shares the deductions editor)
 - T6 S2, S3, S5 store credit: customer card, movements, adjustments, payout; store_credit payment in the POS and debt payments — wave 2
 - T7 live checks per backend phase
-- T10 S2, S4, S5, S6 align with backend T3 «Diferencias con el contrato (T3)» (refunds v2, detail history, reveal, destination PATCH, removedDeductions back in PATCH deductions, settlements) and live check T3 incl. the reject path — after the live-check fixes
+- T10 S2, S4, S5, S6 align with backend T3 «Diferencias con el contrato (T3)» (refunds v2, detail history, reveal, destination PATCH, removedDeductions back in PATCH deductions, settlements) and live check T3 incl. the reject path — code done, live check pending
 - T9 S5 align with backend T2 «Diferencias con el contrato (T2)» (doc 74 end): settings codes, cancel body, REFUND_DEDUCTION_INVALID, policy deductions without reason/byUser, inbox error envelope, PATCH deductions T2 response shape — worker
 - T8 S5 follow the L3 contract answers: pos-settings 400 fields codes; request reminderCount/lastReminderAt and counts.bySubtype.CANCELLATION badge; error details always under `details`; refunds counts.settled; PERCENT amount recomputed by backend — done
 

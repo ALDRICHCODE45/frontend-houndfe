@@ -1,3 +1,6 @@
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
+import { PENDING_REFUND_METHODS } from '@/features/POS/sales/interfaces/pending-refund.types'
+import { refundMethodLabel } from './refundLabels'
 import type {
   PendingRefundMethod,
   PendingRefundReason,
@@ -9,6 +12,7 @@ import type {
   RefundDeductionKind,
   RefundDestination,
   RefundHistoryAction,
+  RefundHistoryEntry,
   RefundOrigin,
   RefundSale,
   RefundSettlementEntry,
@@ -211,16 +215,52 @@ export function deductionKindLabel(kind: RefundDeductionKind): string {
 }
 
 const HISTORY_LABELS: Record<RefundHistoryAction, string> = {
-  CREATED: 'Reembolso creado',
+  CREATED: 'Creado',
   DEDUCTIONS_CHANGED: 'Deducciones cambiadas',
   DESTINATION_CHANGED: 'Destino cambiado',
   SETTLEMENT: 'Pago registrado',
   STORE_CREDITED: 'Abonado a saldo a favor',
-  BANK_DETAILS_REVEALED: 'Se consultó la CLABE completa',
+  BANK_DETAILS_REVEALED: 'Vio la CLABE',
 }
 
 export function historyActionLabel(action: RefundHistoryAction): string {
   return HISTORY_LABELS[action]
+}
+
+const isRefundMethod = (value: string): value is PendingRefundMethod =>
+  (PENDING_REFUND_METHODS as readonly string[]).includes(value)
+
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+
+/** A history destination snapshot `{type, clabeLast4} | null` (T3 #8), masked: never the full CLABE. */
+function snapshotDestination(snapshot: Record<string, unknown> | null): string {
+  const destination = asRecord(snapshot?.destination)
+  if (!destination) return 'Sin destino'
+  if (destination.type === 'STORE_CREDIT') return 'Saldo a favor'
+  return typeof destination.clabeLast4 === 'string' ? `•••• ${destination.clabeLast4}` : 'Transferencia'
+}
+
+/**
+ * One history entry as a Spanish line (doc 74 §5.3 + «Diferencias (T3)» #8), from its before/after:
+ * «Creado», «Deducciones cambiadas», «Destino cambiado: •••• 7891 → •••• 1234», «Pago registrado
+ * $400.00 · Transferencia · SPEI 001…», «Vio la CLABE», «Abonado a saldo a favor» (T4). Who and when
+ * are shown apart.
+ */
+export function historyEntryText(entry: RefundHistoryEntry): string {
+  const label = historyActionLabel(entry.action)
+  if (entry.action === 'DESTINATION_CHANGED') {
+    return `${label}: ${snapshotDestination(entry.before)} → ${snapshotDestination(entry.after)}`
+  }
+  if (entry.action === 'SETTLEMENT') {
+    const after = entry.after ?? {}
+    const amount = typeof after.amountCents === 'number' ? formatCentsMXN(after.amountCents) : null
+    const method = typeof after.method === 'string' && isRefundMethod(after.method) ? refundMethodLabel(after.method) : null
+    const reference = typeof after.reference === 'string' && after.reference.trim() ? after.reference.trim() : null
+    const parts = [amount, method, reference].filter((part): part is string => !!part)
+    return parts.length ? `${label} ${parts.join(' · ')}` : label
+  }
+  return label
 }
 
 const STATUS_LABELS: Record<RefundStatus, string> = {
