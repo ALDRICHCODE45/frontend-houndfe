@@ -23,6 +23,9 @@ export type RefundErrorCode =
   | 'STORE_CREDIT_INSUFFICIENT'
   | 'STORE_CREDIT_CUSTOMER_REQUIRED'
   | 'STORE_CREDIT_NOT_AVAILABLE'
+  | 'REFUND_DESTINATION_NOT_ALLOWED'
+  | 'REFUND_DEDUCTIONS_NOT_APPLICABLE'
+  | 'CONCURRENT_UPDATE_CONFLICT'
   | 'REFUND_DEDUCTION_FORBIDDEN'
   | 'REFUND_DEDUCTION_REASON_REQUIRED'
   | 'REFUND_DEDUCTION_INVALID'
@@ -51,6 +54,7 @@ const REFETCH: ReadonlySet<RefundErrorCode> = new Set([
   'REFUND_NET_BELOW_SETTLED',
   'SETTLEMENT_EXCEEDS_REFUND',
   'RESPONSE_INVALID',
+  'CONCURRENT_UPDATE_CONFLICT',
 ])
 
 const money = (cents: unknown) => (typeof cents === 'number' ? formatCentsMXN(cents) : null)
@@ -89,6 +93,12 @@ const MESSAGES: Record<string, (body: Record<string, unknown>) => string> = {
   STORE_CREDIT_CUSTOMER_REQUIRED: () => 'Para abonar a saldo a favor, la venta necesita un cliente.',
   STORE_CREDIT_NOT_AVAILABLE: () =>
     'El saldo a favor todavía no está disponible. Elige transferencia a la cuenta del cliente.',
+  // Doc 74 «Diferencias (T4)» 3: a store-credit payout refund.
+  REFUND_DESTINATION_NOT_ALLOWED: () =>
+    'Un pase de saldo a favor no puede volver al saldo desde aquí. Para devolverlo, ajusta el saldo del cliente.',
+  REFUND_DEDUCTIONS_NOT_APPLICABLE: () => 'Un pase de saldo a favor no lleva deducciones.',
+  // Doc 74 «Diferencias (T4)» 7: the sale's customer changed while crediting.
+  CONCURRENT_UPDATE_CONFLICT: () => 'El cliente de la venta cambió en ese momento. No se cambió nada: vuelve a intentarlo.',
   REFUND_DEDUCTION_FORBIDDEN: () => 'No tienes permiso para cambiar las deducciones.',
   REFUND_DEDUCTION_REASON_REQUIRED: () => 'Escribe el motivo de cada deducción que cambies o agregues.',
   // Doc 74 «Diferencias (T2)» #3: MANUAL without an amount ≥ 1 or an invalid percent.

@@ -13,6 +13,7 @@ import type {
 import { SALE_PAYMENT_STATUS } from '../constants/sale.constants' // sdd/magic-string-constants slice 3
 import { getSalePaymentErrorAction } from '../utils/salePaymentErrors.utils'
 import { applyCatalogChargeErrorAction } from '../utils/paymentMethodChargeErrors.utils' // sdd custom-payment-methods S5A
+import { readStoreCreditError, type StoreCreditError } from '@/core/shared/payments/storeCredit'
 
 // useToast is auto-imported by @nuxt/ui/vite plugin (unplugin-auto-import).
 // In tests, stub via vi.stubGlobal('useToast', () => ({ add: mockFn })).
@@ -61,6 +62,12 @@ export function useDebtPayment(saleId: string) {
 
   const externalErrorCode = ref<DebtPaymentDomainErrorCode | null>(null)
   const shouldClose = ref(false)
+  /**
+   * bot-cancellations-refunds T11 (doc 74 «Diferencias (T4)» 5): the store-credit refusal of the last
+   * attempt (STORE_CREDIT_INSUFFICIENT {availableCents}, STORE_CREDIT_CUSTOMER_REQUIRED,
+   * PAYMENT_METHOD_NOT_SUPPORTED). The sheet shows it in place; nothing was written.
+   */
+  const storeCreditError = ref<StoreCreditError | null>(null)
 
   const mutation = useMutation({
     mutationFn: async (input: DebtPaymentMutationInput) => {
@@ -87,6 +94,15 @@ export function useDebtPayment(saleId: string) {
         applyCatalogChargeErrorAction(error, { queryClient, tenantId, toast, catalogClearSignal })
           .handled
       ) {
+        return
+      }
+
+      const storeCredit = readStoreCreditError(error)
+      if (storeCredit) {
+        storeCreditError.value = storeCredit
+        shouldClose.value = false
+        // The balance or the customer changed under the sheet: re-read the sale.
+        void queryClient.invalidateQueries({ queryKey: saleQueryKeys.detail(tenantId.value, saleId) })
         return
       }
 
@@ -137,6 +153,7 @@ export function useDebtPayment(saleId: string) {
   function resetError() {
     externalErrorCode.value = null
     shouldClose.value = false
+    storeCreditError.value = null
   }
 
   async function submitSafe(
@@ -157,6 +174,7 @@ export function useDebtPayment(saleId: string) {
     externalErrorCode,
     shouldClose,
     resetError,
+    storeCreditError,
     // sdd custom-payment-methods S5A (design §8.3): consumed by
     // DebtPaymentModal's watch to drop custom entries after a catalog error.
     catalogClearSignal,

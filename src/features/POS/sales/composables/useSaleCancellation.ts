@@ -1,3 +1,4 @@
+import { storeCreditCreditedText } from '@/core/shared/payments/storeCredit'
 import { computed, readonly, shallowRef, toValue, type MaybeRefOrGetter } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import type { AxiosError } from 'axios'
@@ -130,7 +131,12 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: S
     if (refund && refund.grossCents > 0) {
       const net = formatCentsMXN(refund.netCents)
       const where = refund.destination?.type === 'BANK_TRANSFER' ? 'Transferencia' : cancelRefundDestinationText(refund.destination)
-      parts.push(refund.destination?.type === 'STORE_CREDIT' ? `Reembolso: ${net} · ${where}` : `Reembolso pendiente: ${net} · ${where}`)
+      // Doc 74 «Diferencias (T4)» 6: STORE_CREDIT is credited at once (the refund is SETTLED).
+      parts.push(
+        refund.destination?.type === 'STORE_CREDIT'
+          ? storeCreditCreditedText(refund.netCents, cachedCustomerName())
+          : `Reembolso pendiente: ${net} · ${where}`,
+      )
     } else if (!refund && data.refundedCents > 0) parts.push(`Reembolso pendiente: ${formatCentsMXN(data.refundedCents)}`)
     // The authoritative restored quantity is the SUM of each returned line's
     // `quantity`, never the number of restocked rows.
@@ -140,6 +146,14 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: S
       parts.push(`${restoredUnits} ${noun}`)
     }
     return parts.length > 0 ? parts.join(' · ') : 'No había pagos que devolver.'
+  }
+
+  /** The customer of the cached sale detail, for the store-credit line. */
+  function cachedCustomerName(): string | null {
+    const detail = queryClient.getQueryData<{ customer?: { name?: unknown } | null }>(
+      saleQueryKeys.detail(tenantId.value, toValue(saleId)),
+    )
+    return typeof detail?.customer?.name === 'string' ? detail.customer.name : null
   }
 
   /**

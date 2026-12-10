@@ -81,7 +81,8 @@ describe('useSaleCancellation — refund choices', () => {
     const composable = mountComposable()
     await composable.cancelSale('OTHER')
     const toast = toastAdd.mock.calls[0]![0] as { description: string }
-    expect(toast.description).toContain('Reembolso: $799.00 · Saldo a favor')
+    // T11 (doc 74 «Diferencias (T4)» 6): store credit is credited at once.
+    expect(toast.description).toContain('Se abonaron $799.00 al saldo a favor')
   })
 
   it.each([

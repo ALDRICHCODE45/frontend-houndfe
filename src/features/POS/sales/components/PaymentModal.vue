@@ -375,7 +375,8 @@ function toWireEntry(entry: PaymentEntryForm): ChargePaymentEntry {
     amountCents: Math.max(0, entry.amountCents ?? 0),
   }
 
-  if (entry.paymentMethodId !== undefined) {
+  // Doc 74 «Diferencias (T4)» 4: store credit never travels with a paymentMethodId.
+  if (entry.paymentMethodId !== undefined && entry.method !== PAYMENT_METHOD.STORE_CREDIT) {
     payment.paymentMethodId = entry.paymentMethodId
   }
 

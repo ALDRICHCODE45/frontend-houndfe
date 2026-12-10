@@ -263,4 +263,17 @@ describe('store credit in the POS charge (handoff 74 §7, §8.4)', () => {
       'Para cobrar con saldo a favor, asigna un cliente a la venta.',
     )
   })
+
+  // T11 (doc 74 «Diferencias (T4)» 4).
+  it.each([
+    [{ statusCode: 422, error: 'STORE_CREDIT_EXCEEDS_TOTAL', totalCents: 10000, details: { totalCents: 10000 } }, 'El saldo a favor no puede pasar del total a cobrar ($100.00).'],
+    [{ statusCode: 422, error: 'STORE_CREDIT_INSUFFICIENT', availableCents: 3000, details: { availableCents: 3000 } }, 'El saldo a favor disponible es $30.00.'],
+    [{ statusCode: 422, error: 'PAYMENT_METHOD_NOT_SUPPORTED' }, 'Ese método de pago no se acepta aquí. Quítalo e intenta de nuevo.'],
+  ])('%j explains in the open sheet', async (data, message) => {
+    recordPosts((_n, body) => axiosFailure(422, data, body))
+    const wrapper = await mountView([priced], 10000)
+    await charge(wrapper)
+    expect(wrapper.get('[data-testid="payment-open"]').text()).toBe('true')
+    expect(wrapper.get('[data-testid="payment-error"]').text()).toBe(message)
+  })
 })

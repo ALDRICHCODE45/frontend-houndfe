@@ -5,13 +5,16 @@
  * covers every sale of the customer with open debt, oldest due day first.
  */
 import type {
-  CollectionPaymentMethod,
+  NonCreditPaymentMethod,
   SalePaymentStatus,
 } from '@/features/POS/sales/interfaces/sale.types'
 
-/** One tender as it travels: `cash`, `card_credit`, `card_debit`, `transfer`, `voucher` or `other` (never `credit`). */
+/**
+ * One tender as it travels: `cash`, `card_credit`, `card_debit`, `transfer`, `voucher`, `other` or
+ * `store_credit` (doc 30 §5.3: never with `paymentMethodId`), never `credit`.
+ */
 export interface CollectionTender {
-  method: CollectionPaymentMethod
+  method: NonCreditPaymentMethod
   amountCents: number
   paymentMethodId?: string
   /** At most 120 characters; omitted when blank. */
@@ -31,7 +34,7 @@ export interface CollectionApplyBody {
 }
 
 export interface CollectionTenderEcho {
-  method: CollectionPaymentMethod
+  method: NonCreditPaymentMethod
   /** Tendered amount (cash includes the change). */
   amountCents: number
   catalog: { paymentMethodId: string; name: string; subtitle?: string | null } | null

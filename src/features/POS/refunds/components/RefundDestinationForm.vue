@@ -2,7 +2,8 @@
 /**
  * RefundDestinationForm — «Cambiar destino» (handoff 74 §5.5): transfer to the customer's account
  * (CLABE + holder, checked here with the backend rule: 18 digits and the check digit) or store
- * credit (needs a customer; before backend T4 the server answers STORE_CREDIT_NOT_AVAILABLE).
+ * credit (needs a customer; credited at once and SETTLED, doc 74 «Diferencias (T4)» 7). A store-credit
+ * payout refund cannot go back to store credit (`allowStoreCredit: false`, REFUND_DESTINATION_NOT_ALLOWED).
  * A reason is asked for the history. The parent sends the PATCH with `expectedVersion` and shows
  * server errors; a server `CLABE_INVALID` lands on the CLABE field through `serverClabeError`.
  */
@@ -16,12 +17,14 @@ import type {
 } from '@/features/POS/sales/interfaces/pending-refund.types'
 import { clabeDigits, validateClabe } from '@/core/shared/payments/clabe'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   current: RefundDestination | null
   hasCustomer: boolean
+  /** False for a STORE_CREDIT_PAYOUT refund: only another account is offered. */
+  allowStoreCredit?: boolean
   saving: boolean
   serverClabeError?: string | null
-}>()
+}>(), { allowStoreCredit: true, serverClabeError: null })
 
 const emit = defineEmits<{
   submit: [value: { reason: string; destination: RefundDestinationInput }]
@@ -31,7 +34,7 @@ const emit = defineEmits<{
 const STORE_CREDIT_NEEDS_CUSTOMER = 'Para abonar a saldo a favor, la venta necesita un cliente.'
 
 const form = reactive({
-  type: (props.current?.type === 'STORE_CREDIT' && props.hasCustomer
+  type: (props.current?.type === 'STORE_CREDIT' && props.hasCustomer && props.allowStoreCredit
     ? 'STORE_CREDIT'
     : 'BANK_TRANSFER') as RefundDestinationType,
   clabe: '',
@@ -46,14 +49,18 @@ const typeItems = computed(() => [
     label: 'Transferencia a su cuenta',
     description: 'Le devuelves por SPEI a la CLABE del cliente.',
   },
-  {
-    value: 'STORE_CREDIT',
-    label: 'Saldo a favor',
-    description: props.hasCustomer
-      ? 'Se abona todo lo pendiente a su saldo para su próxima compra.'
-      : STORE_CREDIT_NEEDS_CUSTOMER,
-    disabled: !props.hasCustomer,
-  },
+  ...(props.allowStoreCredit
+    ? [
+        {
+          value: 'STORE_CREDIT',
+          label: 'Saldo a favor',
+          description: props.hasCustomer
+            ? 'Se abona todo lo pendiente a su saldo al momento y el reembolso queda pagado.'
+            : STORE_CREDIT_NEEDS_CUSTOMER,
+          disabled: !props.hasCustomer,
+        },
+      ]
+    : []),
 ])
 const typeModel = computed({
   get: () => form.type,

@@ -15,6 +15,7 @@
  * A save error shows in place; a VERSION_CONFLICT refetches the refund and keeps the form and its
  * edits open, so the next save goes with the new version.
  */
+import { storeCreditCreditedText } from '@/core/shared/payments/storeCredit'
 import { computed, shallowRef, watch } from 'vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
@@ -165,10 +166,16 @@ async function saveDeductions() {
 async function saveDestination(value: { reason: string; destination: RefundDestinationInput }) {
   alert.value = null
   serverClabeError.value = null
+  // Doc 74 «Diferencias (T4)» 7: STORE_CREDIT credits everything pending at once (then SETTLED).
+  const pendingBefore = refund.value?.remainingCents ?? 0
+  const customerName = refund.value?.customer?.name ?? null
   const outcome = await detail.saveDestination(value)
   if (outcome.status === 'saved') {
     toast.add({
-      title: value.destination.type === 'STORE_CREDIT' ? 'Se abonó al saldo a favor del cliente.' : 'Destino actualizado.',
+      title:
+        value.destination.type === 'STORE_CREDIT'
+          ? storeCreditCreditedText(pendingBefore, customerName)
+          : 'Destino actualizado.',
       color: 'success',
     })
     mode.value = 'view'
@@ -231,6 +238,7 @@ const customerPhone = computed(() => refund.value?.customer?.phone ?? null)
           </p>
 
           <template v-if="refund">
+            <p v-if="refund.originLabel" class="refund-detail__muted" data-testid="refund-origin">Origen: {{ refund.originLabel }}</p>
             <p class="refund-settle__facts">
               <StatusBadge :label="refundStatusLabel(refund.status)" :tone="statusTone" aria-prefix="Estado:" />
               <StatusBadge v-if="refund.canceledVia === 'BOT'" label="WhatsApp" tone="neutral" aria-prefix="Canal:" />
@@ -326,6 +334,7 @@ const customerPhone = computed(() => refund.value?.customer?.phone ?? null)
               v-if="mode === 'destination'"
               :current="refund.destination"
               :has-customer="Boolean(refund.customer)"
+              :allow-store-credit="refund.capabilities.storeCreditDestination"
               :saving="detail.isSaving.value"
               :server-clabe-error="serverClabeError"
               @submit="saveDestination"

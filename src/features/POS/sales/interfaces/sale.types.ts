@@ -759,7 +759,8 @@ export interface UpdatedPaymentReference {
 }
 
 export interface DebtPaymentPayload {
-  payments: PaymentEntry[]
+  /** Doc 74 «Diferencias (T4)» 5: may carry `store_credit` (never with a paymentMethodId). */
+  payments: ChargePaymentEntry[]
   /**
    * BE handoff 24 §3: the caller's OPEN cash session the money goes into. Sent with CASH so the
    * payment counts in that drawer; omitted (no key) for money that enters no drawer.
@@ -784,6 +785,10 @@ export type DebtPaymentDomainErrorCode =
   | 'IDEMPOTENCY_KEY_CONFLICT'
   | 'IDEMPOTENCY_KEY_IN_FLIGHT'
   | 'IDEMPOTENCY_KEY_REQUIRED'
+  // Doc 74 «Diferencias (T4)» 5: «Registrar pago» with store credit.
+  | 'STORE_CREDIT_INSUFFICIENT'
+  | 'STORE_CREDIT_CUSTOMER_REQUIRED'
+  | 'PAYMENT_METHOD_NOT_SUPPORTED'
 
 /**
  * Handoff 36 §1: an order adds `shippingChargeCents`, `deliveryMethod`,

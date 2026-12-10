@@ -57,8 +57,13 @@ export interface RefundView {
   settledAt: string | null
   folioLabel: string
   customerLabel: string
-  /** What the backend of this row already supports (§12). */
-  capabilities: { deductions: boolean; destination: boolean; history: boolean }
+  /** «Pase de saldo a favor» for a store-credit payout (doc 74 «Diferencias (T4)» 3); `null` for a sale. */
+  originLabel: string | null
+  /**
+   * What the backend of this row already supports (§12). A store-credit payout takes no deductions
+   * (REFUND_DEDUCTIONS_NOT_APPLICABLE) and cannot go back to STORE_CREDIT (REFUND_DESTINATION_NOT_ALLOWED).
+   */
+  capabilities: { deductions: boolean; destination: boolean; history: boolean; storeCreditDestination: boolean }
 }
 
 /** What the settle panel needs. A `PendingRefundListRow` (sale detail) satisfies it too. */
@@ -85,7 +90,9 @@ export interface SaleJoin {
 const SALE_FALLBACK_FOLIO = 'Venta cancelada'
 const SALE_FALLBACK_CUSTOMER = 'Sin datos de la venta'
 const WALK_IN_CUSTOMER = 'Público general'
-const PAYOUT_FOLIO = 'Conversión de saldo a favor'
+/** Doc 74 «Diferencias (T4)» 3 (T11): a payout has no sale, so no folio; it reads as its origin. */
+export const PAYOUT_ORIGIN_LABEL = 'Pase de saldo a favor'
+const PAYOUT_FOLIO = PAYOUT_ORIGIN_LABEL
 
 function openStatus(settledCents: number, remainingCents: number): RefundStatus {
   if (remainingCents === 0) return 'SETTLED'
@@ -144,10 +151,12 @@ export function toRefundView(row: Refund | PendingRefundRow | RefundT2PatchResul
     settledAt: row.settledAt ?? null,
     folioLabel,
     customerLabel,
+    originLabel: origin === 'STORE_CREDIT_PAYOUT' ? PAYOUT_ORIGIN_LABEL : null,
     capabilities: {
-      deductions: row.version !== undefined,
+      deductions: row.version !== undefined && origin !== 'STORE_CREDIT_PAYOUT',
       destination: row.destination !== undefined,
       history: row.destination !== undefined,
+      storeCreditDestination: origin !== 'STORE_CREDIT_PAYOUT',
     },
   }
 }
@@ -288,6 +297,10 @@ export function historyEntryText(entry: RefundHistoryEntry): string {
     const reference = typeof after.reference === 'string' && after.reference.trim() ? after.reference.trim() : null
     const parts = [amount, method, reference].filter((part): part is string => !!part)
     return parts.length ? `${label} ${parts.join(' · ')}` : label
+  }
+  // Doc 74 «Diferencias (T4)» 6: `after: {amountCents, movement, movementId, balanceAfterCents}`.
+  if (entry.action === 'STORE_CREDITED' && typeof entry.after?.amountCents === 'number') {
+    return `${label} ${formatCentsMXN(entry.after.amountCents)}`
   }
   return label
 }

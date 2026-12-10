@@ -6,6 +6,7 @@
  * and code, never on the server `message`.
  */
 import { readApiErrorEnvelope } from '@/core/shared/utils/api-error-envelope'
+import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 
 export const CUSTOMER_HAS_ACTIVE_BACKORDERS_CODE = 'CUSTOMER_HAS_ACTIVE_BACKORDERS'
 
@@ -23,4 +24,24 @@ export function isCustomerHasOpenDebtError(error: unknown): boolean {
 export function isCustomerHasActiveBackordersError(error: unknown): boolean {
   const { status, code } = readApiErrorEnvelope(error)
   return status === 409 && code === CUSTOMER_HAS_ACTIVE_BACKORDERS_CODE
+}
+
+/**
+ * Doc 74 «Diferencias (T4)» 13 (owner §13-16): `409 CUSTOMER_HAS_STORE_CREDIT` with `balanceCents` in
+ * `details` (and the root); nothing was deleted. `null` for any other answer.
+ */
+export const CUSTOMER_HAS_STORE_CREDIT_CODE = 'CUSTOMER_HAS_STORE_CREDIT'
+
+export function customerStoreCreditBlock(error: unknown): { balanceCents: number | null; message: string } | null {
+  const { status, code } = readApiErrorEnvelope(error)
+  if (status !== 409 || code !== CUSTOMER_HAS_STORE_CREDIT_CODE) return null
+  const body = (error as { response?: { data?: Record<string, unknown> } } | null)?.response?.data ?? {}
+  const details = body.details && typeof body.details === 'object' ? (body.details as Record<string, unknown>) : {}
+  const raw = details.balanceCents ?? body.balanceCents
+  const balanceCents = typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 0 ? raw : null
+  const amount = balanceCents === null ? 'saldo a favor' : `${formatCentsMXN(balanceCents)} de saldo a favor`
+  return {
+    balanceCents,
+    message: `Este cliente tiene ${amount}. Pásalo a transferencia o ajústalo a $0 antes de eliminarlo.`,
+  }
 }

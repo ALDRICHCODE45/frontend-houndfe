@@ -123,3 +123,26 @@ describe('readCollectionError', () => {
     expect(readCollectionError({ message: 'Network Error' }).hasBody).toBeUndefined()
   })
 })
+
+// bot-cancellations-refunds T11 (doc 30 §5.3, §8): the store-credit refusals of «Cobrar todo».
+describe('readCollectionError — store credit', () => {
+  it('STORE_CREDIT_INSUFFICIENT names the available balance (details first)', () => {
+    const failure = readCollectionError(
+      httpError(422, {
+        statusCode: 422,
+        error: 'STORE_CREDIT_INSUFFICIENT',
+        message: 'STORE_CREDIT_INSUFFICIENT',
+        availableCents: 30000,
+        details: { availableCents: 30000 },
+      }),
+    )
+    expect(failure.code).toBe('STORE_CREDIT_INSUFFICIENT')
+    expect(failure.message).toBe('El saldo a favor disponible es $300.00.')
+    expect(failure.availableCents).toBe(30000)
+  })
+
+  it('PAYMENT_METHOD_NOT_SUPPORTED', () => {
+    const failure = readCollectionError(httpError(422, { statusCode: 422, error: 'PAYMENT_METHOD_NOT_SUPPORTED', message: 'x' }))
+    expect(failure.message).toBe('Ese método de pago no se acepta aquí. Quítalo e intenta de nuevo.')
+  })
+})

@@ -494,6 +494,7 @@ const showMobileBar = computed(
             <CustomerSalesHistoryBody
               :history="salesHistory"
               :show-metrics="false"
+              :store-credit-balance-cents="customer.storeCreditBalanceCents ?? 0"
               @collect="collectionOpen = true"
             />
             <CustomerSalesHistoryPager :history="salesHistory" variant="page" />
@@ -557,6 +558,7 @@ const showMobileBar = computed(
       v-model:open="collectionOpen"
       :customer-id="customer.id"
       :customer-name="customer.fullName"
+      :store-credit-balance-cents="customer.storeCreditBalanceCents ?? 0"
     />
 
     <CustomerUpsertSlideover

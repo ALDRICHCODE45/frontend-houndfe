@@ -43,6 +43,8 @@ const props = withDefaults(
     saleId?: string
     /** «Saldo a favor» needs a customer on the sale. */
     hasCustomer?: boolean
+    /** Doc 74 «Diferencias (T4)» 6: named in «Se abonaron $X al saldo a favor de <cliente>». */
+    customerName?: string | null
     /** `update:RefundDeduction`. */
     canEditDeductions?: boolean
     /** A refund error of the last attempt (§11), shown where it belongs. */
@@ -149,7 +151,7 @@ function confirm() {
     </template>
 
     <template #body>
-      <SaleCancelRefundSummary v-if="summaryRefund" :refund="summaryRefund" />
+      <SaleCancelRefundSummary v-if="summaryRefund" :refund="summaryRefund" :customer-name="customerName" />
 
       <div v-else class="space-y-4" data-testid="sale-cancel-dialog">
         <div class="space-y-1 text-sm text-muted">

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  customerStoreCreditBlock,
   CUSTOMER_HAS_ACTIVE_BACKORDERS_MESSAGE,
   isCustomerHasActiveBackordersError,
   isCustomerHasOpenDebtError,
@@ -60,5 +61,28 @@ describe('isCustomerHasOpenDebtError', () => {
     expect(isCustomerHasOpenDebtError(http(409, { error: 'CUSTOMER_HAS_ACTIVE_BACKORDERS' }))).toBe(false)
     expect(isCustomerHasOpenDebtError(http(400, { error: 'CUSTOMER_HAS_OPEN_DEBT' }))).toBe(false)
     expect(isCustomerHasOpenDebtError(new Error('Network Error'))).toBe(false)
+  })
+})
+
+// bot-cancellations-refunds T11 (doc 74 «Diferencias (T4)» 13): 409 CUSTOMER_HAS_STORE_CREDIT.
+describe('customerStoreCreditBlock', () => {
+  it('reads details.balanceCents (root as fallback) and says what to do', () => {
+    const body = { statusCode: 409, error: 'CUSTOMER_HAS_STORE_CREDIT', message: 'x', timestamp: 't', balanceCents: 12500, details: { balanceCents: 12500 } }
+    expect(customerStoreCreditBlock(http(409, body))).toEqual({
+      balanceCents: 12500,
+      message: 'Este cliente tiene $125.00 de saldo a favor. Pásalo a transferencia o ajústalo a $0 antes de eliminarlo.',
+    })
+    expect(customerStoreCreditBlock(http(409, { error: 'CUSTOMER_HAS_STORE_CREDIT', balanceCents: 900 }))?.balanceCents).toBe(900)
+  })
+
+  it('without the amount it still explains', () => {
+    expect(customerStoreCreditBlock(http(409, { error: 'CUSTOMER_HAS_STORE_CREDIT' }))?.message).toBe(
+      'Este cliente tiene saldo a favor. Pásalo a transferencia o ajústalo a $0 antes de eliminarlo.',
+    )
+  })
+
+  it('null for any other answer', () => {
+    expect(customerStoreCreditBlock(http(409, { error: 'CUSTOMER_HAS_OPEN_DEBT' }))).toBeNull()
+    expect(customerStoreCreditBlock(http(422, { error: 'CUSTOMER_HAS_STORE_CREDIT' }))).toBeNull()
   })
 })

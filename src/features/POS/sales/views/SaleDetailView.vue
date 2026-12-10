@@ -54,6 +54,7 @@ import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActi
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { useSaleCancellation } from '../composables/useSaleCancellation'
 import { useSaleHoldExpire } from '../composables/useSaleHoldExpire'
+import { storeCreditBalanceOf } from '@/core/shared/payments/storeCredit'
 import '../styles/sales-detail-visual.css'
 
 declare const useToast: () => {
@@ -858,6 +859,7 @@ watch(
         v-model:open="debtModalOpen"
         :sale-id="sale.id"
         :debt-cents="sale.debtCents"
+        :store-credit-balance-cents="storeCreditBalanceOf(sale.customer)"
         portal-class="hf-theme hf-ui hf-form-overlay sales-detail-portal"
         @success="debtModalOpen = false"
       />
@@ -879,6 +881,7 @@ watch(
         :loading="cancellationPending"
         :sale-id="sale.id"
         :has-customer="Boolean(sale.customer)"
+        :customer-name="sale.customer?.name ?? null"
         :can-edit-deductions="canEditCancelDeductions"
         :refund-error="cancelRefundError"
         :result="cancelResult"

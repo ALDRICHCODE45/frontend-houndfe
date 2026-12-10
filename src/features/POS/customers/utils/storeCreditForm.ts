@@ -116,6 +116,12 @@ export function storeCreditWriteErrorMessage(error: unknown, action: 'adjust' | 
   const code = codeOf(error)
   if (code === 'CLABE_INVALID') return 'La CLABE no es válida; revisa los 18 dígitos.'
   if (code === 'IDEMPOTENCY_KEY_CONFLICT') return 'Cambiaste los datos de un intento anterior. Revisa y vuelve a intentar.'
+  // Doc 74 «Diferencias (T4)» 2–3.
+  if (code === 'CUSTOMER_NOT_FOUND') return 'El cliente ya no existe en esta sucursal.'
+  const message = (error as { response?: { data?: { message?: unknown } } } | null)?.response?.data?.message
+  if (code === 'IDEMPOTENCY_KEY_REQUIRED' || message === 'IDEMPOTENCY_KEY_REQUIRED') {
+    return 'No se pudo enviar el cambio. Vuelve a intentarlo.'
+  }
   const status = statusOf(error)
   if (status === 403) return 'No tienes permiso para cambiar el saldo a favor. Pide a quien administra tu cuenta el permiso «Ajustar el saldo a favor».'
   if (status === 400) return 'Revisa los datos: monto, motivo y, si aplica, la cuenta.'

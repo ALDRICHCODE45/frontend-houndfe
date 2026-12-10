@@ -59,11 +59,11 @@ describe('toRefundView', () => {
     expect(joined).toMatchObject({ folioLabel: 'A-1', customerLabel: 'Público general' })
   })
 
-  it('a store-credit payout reads «Conversión de saldo a favor»', () => {
+  it('a store-credit payout reads «Pase de saldo a favor» (T11)', () => {
     const view = toRefundView(
       newRefund({ origin: 'STORE_CREDIT_PAYOUT', sale: null, saleId: null }) as unknown as Refund,
     )
-    expect(view.folioLabel).toBe('Conversión de saldo a favor')
+    expect(view.folioLabel).toBe('Pase de saldo a favor')
   })
 })
 
@@ -96,7 +96,8 @@ describe('historyEntryText (T3)', () => {
     ['DESTINATION_CHANGED', () => destination!, 'Destino cambiado: •••• 7891 → •••• 1234'],
     ['SETTLEMENT', () => settlement!, 'Pago registrado $400.00 · Transferencia · SPEI 0012345601'],
     ['BANK_DETAILS_REVEALED', () => revealed!, 'Vio la CLABE'],
-    ['STORE_CREDITED', () => storeCredited!, 'Abonado a saldo a favor'],
+    // T11 (doc 74 «Diferencias (T4)» 6): the credited amount comes with it.
+    ['STORE_CREDITED', () => storeCredited!, 'Abonado a saldo a favor $399.00'],
   ])('%s', (_action, entry, text) => {
     expect(historyEntryText(entry())).toBe(text)
   })

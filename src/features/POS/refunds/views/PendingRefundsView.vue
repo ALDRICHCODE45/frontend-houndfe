@@ -397,7 +397,7 @@ const isPartial = (row: RefundView) => row.status === 'PARTIALLY_SETTLED'
             </template>
 
             <template #age-cell="{ row }">
-              <span :title="`Cancelada el ${refundCanceledDay(row.original.createdAt)}`">{{ refundAgeLabel(row.original.createdAt) }}</span>
+              <span :title="`${row.original.originLabel ? 'Creado' : 'Cancelada'} el ${refundCanceledDay(row.original.createdAt)}`">{{ refundAgeLabel(row.original.createdAt) }}</span>
             </template>
 
             <template #actions-header><span class="sr-only">Acciones</span></template>
