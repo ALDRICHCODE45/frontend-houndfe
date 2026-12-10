@@ -95,9 +95,14 @@ watch(
   { immediate: true },
 )
 
-/** The preview answered: the refund block and the destination replace the note of today. */
-const refundMode = computed(() => previewStatus.value === 'ready' && preview.value !== null)
-const blocked = computed(() => refundMode.value && preview.value?.cancellable === false)
+/**
+ * The preview answered with something paid: the refund block and the destination replace the note
+ * of today. Doc 74 «Diferencias (T2)» #5: a cancelled sale answers `paidCents: 0` and no deductions;
+ * nothing paid means nothing extra to show (a block reason still shows).
+ */
+const previewReady = computed(() => previewStatus.value === 'ready' && preview.value !== null)
+const blocked = computed(() => previewReady.value && preview.value?.cancellable === false)
+const refundMode = computed(() => previewReady.value && !blocked.value && (preview.value?.paidCents ?? 0) > 0)
 const summaryRefund = computed(() => props.result?.refund ?? null)
 
 const refundNote = computed(() =>
@@ -161,7 +166,7 @@ function confirm() {
         </div>
 
         <SaleCancelRefundSection
-          v-if="previewStatus === 'loading' || refundMode"
+          v-if="previewStatus === 'loading' || refundMode || blocked"
           :status="previewStatus"
           :preview="preview"
           :can-edit-deductions="canEditDeductions"
@@ -172,7 +177,7 @@ function confirm() {
         />
 
         <SaleCancelDestinationField
-          v-if="refundMode && !blocked"
+          v-if="refundMode"
           v-model="destination"
           :has-customer="hasCustomer"
           :show-errors="tried"

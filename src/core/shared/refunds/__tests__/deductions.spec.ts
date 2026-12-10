@@ -50,6 +50,17 @@ describe('evaluateRows', () => {
     expect(evaluateRows(GROSS, many).totalError).toBe('Puedes registrar hasta 5 deducciones.')
   })
 
+  // T9 / doc 74 «Diferencias (T2)» #2: SHIPPING is always the server's; it can only be kept or removed.
+  it('keeps an expected SHIPPING as the server sent it (even $0): never changed, never invalid', () => {
+    const rows = rowsFrom([{ kind: 'SHIPPING', amountCents: 0, percent: null }])
+    rows[0]!.amountText = '50'
+    expect(evaluateRows(GROSS, rows).result).toMatchObject({
+      changed: false,
+      valid: true,
+      deductions: [{ kind: 'SHIPPING', amountCents: 0, percent: null }],
+    })
+  })
+
   it('an edited percent previews its amount; an untouched one keeps the server amount', () => {
     const rows = rowsFrom([{ kind: 'PERCENT', amountCents: 4491, percent: 5 }])
     expect(evaluateRows(GROSS, rows).result.deductions[0]!.amountCents).toBe(4491)
@@ -63,23 +74,25 @@ function edited(overrides: Partial<DeductionsEditResult>): DeductionsEditResult 
   return { deductions: [], removed: [], changed: true, removedCount: 0, valid: true, totalCents: 0, netCents: GROSS, ...overrides }
 }
 
-describe('toCancellationDeductions (§3.2 / §4.2)', () => {
-  it('sends kind and amount, percent only on PERCENT, reasons only on changed or added items', () => {
+describe('toCancellationDeductions (§3.2 / §4.2, T2 #2)', () => {
+  // T2 #2: SHIPPING and PERCENT amounts are always the server's (a sent amount is ignored), so none
+  // is sent; only MANUAL carries its amount (≥ 1) and its optional note.
+  it('sends SHIPPING bare, PERCENT with its percent, MANUAL with amount and note; reasons only on changes', () => {
     expect(
       toCancellationDeductions(
         edited({
           deductions: [
-            { kind: 'SHIPPING', amountCents: 5000, percent: null, reason: 'Se acordó la mitad' },
-            { kind: 'PERCENT', amountCents: 4490, percent: 5 },
-            { kind: 'MANUAL', amountCents: 2000, percent: null, reason: 'Bolsa abierta' },
+            { kind: 'SHIPPING', amountCents: 9900, percent: null },
+            { kind: 'PERCENT', amountCents: 4490, percent: 5, reason: 'Se acordó 5 %' },
+            { kind: 'MANUAL', amountCents: 2000, percent: null, note: 'Bolsa abierta', reason: 'Bolsa de regalo abierta' },
           ],
         }),
       ),
     ).toEqual({
       deductions: [
-        { kind: 'SHIPPING', amountCents: 5000, reason: 'Se acordó la mitad' },
-        { kind: 'PERCENT', amountCents: 4490, percent: 5 },
-        { kind: 'MANUAL', amountCents: 2000, reason: 'Bolsa abierta' },
+        { kind: 'SHIPPING' },
+        { kind: 'PERCENT', percent: 5, reason: 'Se acordó 5 %' },
+        { kind: 'MANUAL', amountCents: 2000, note: 'Bolsa abierta', reason: 'Bolsa de regalo abierta' },
       ],
     })
   })

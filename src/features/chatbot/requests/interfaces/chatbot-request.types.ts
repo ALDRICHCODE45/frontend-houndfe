@@ -40,6 +40,8 @@ export type ChatbotRequestDisplayStatus = ChatbotRequestStatus | 'EXPIRED'
 export type ChatbotRequestSlaLevel = 'OK' | 'HALF' | 'ESCALATION' | 'OVERDUE'
 
 export type ChatbotRequestCancelReason =
+  /** Doc 74 §4.1 / «Diferencias (T2)» #13–#14: the sale of a CANCELLATION was cancelled elsewhere. */
+  | 'SALE_CANCELED'
   | 'CUSTOMER_WITHDREW'
   | 'SUPERSEDED'
   | 'AUTO_RESOLVED'
@@ -552,15 +554,13 @@ export interface ExpectedRefundDeduction {
 
 /**
  * One item of the `deductions[]` sent with an approval (L2). Sent only when the list differs from the
- * expected one; each changed or added item carries a `reason` (`update:RefundDeduction`).
+ * expected one; each changed or added item carries a `reason` (`update:RefundDeduction`). Doc 74
+ * «Diferencias (T2)» #2: SHIPPING and PERCENT amounts are the server's; only MANUAL has one (+ note).
  */
-export interface RefundDeductionInput {
-  kind: RefundDeductionKind
-  amountCents: number
-  /** Only with `PERCENT`. */
-  percent?: number
-  reason?: string
-}
+export type RefundDeductionInput =
+  | { kind: 'SHIPPING'; reason?: string }
+  | { kind: 'PERCENT'; percent: number; reason?: string }
+  | { kind: 'MANUAL'; amountCents: number; note?: string; reason?: string }
 
 /** L3: an expected deduction removed on approval, with its reason (`removedDeductions[]`). */
 export interface RemovedRefundDeductionInput {
@@ -582,11 +582,14 @@ export type CancelBlockReason = 'SHIPPED' | 'DELIVERED' | 'SHIPMENT_ACTIVE' | 'C
 export interface CancellationRefundPreview {
   grossCents: number
   expectedDeductions?: ExpectedRefundDeduction[]
-  /** Pre-L2 name of `expectedDeductions`. */
-  deductions?: ExpectedRefundDeduction[]
+  /**
+   * Pre-L2 name of `expectedDeductions`. Doc 74 «Diferencias (T2)» #7: on T2 it is the applied list,
+   * `null` before approval (there is no edit before approving).
+   */
+  deductions?: ExpectedRefundDeduction[] | null
   expectedNetCents?: number
-  /** Pre-L2 name of `expectedNetCents`. */
-  netCents?: number
+  /** Pre-L2 name of `expectedNetCents`; `null` before approval on T2 (#7). */
+  netCents?: number | null
   destination: RefundDestinationSummary | null
 }
 
@@ -606,13 +609,36 @@ export interface CancellationDecision {
   cancellable: boolean
   cancelBlockReason: CancelBlockReason | null
   refundPreview: CancellationRefundPreview | null
-  /** Last approval reminder sent to the staff (S4: repeated every X hours until resolved). */
-  reminderSentAt: string | null
+  /**
+   * Last approval reminder of the copied §4.1. Doc 74 «Diferencias (T2)» #7: T2 sends
+   * `reminderCount` + `lastReminderAt` instead, so it is optional.
+   */
+  reminderSentAt?: string | null
   /** L3 (backend T2): staff reminders sent so far (repeated every X hours until someone decides). */
   reminderCount?: number | null
   /** L3 (backend T2): when the last staff reminder went out. */
   lastReminderAt?: string | null
   resolution: ChatbotRequestResolution
+}
+
+/**
+ * Doc 74 «Diferencias (T2)» #6: what a resolved CANCELLATION keeps in `resolution`, besides the
+ * `action`, `resolvedBy` and `resolvedAt` of every decision. Each part is optional.
+ */
+export interface CancellationResolutionParts {
+  reason?: string | null
+  customerReason?: string | null
+  deductions?: ReadonlyArray<Partial<RefundDeductionInputEcho>> | null
+  removedDeductions?: ReadonlyArray<Partial<RemovedRefundDeductionInput>> | null
+}
+
+/** One deduction as the resolution echoes it (the approval body item; an amount only on MANUAL). */
+export interface RefundDeductionInputEcho {
+  kind: RefundDeductionKind
+  amountCents: number
+  percent: number | null
+  note: string | null
+  reason: string | null
 }
 
 /** `null` on the request for CLARIFICATION and CONVERSATION; discriminated by `subtype`. */
@@ -893,6 +919,12 @@ export interface ChatbotRequestCommandSummary {
   claimedAt: string | null
   overdueAt: string | null
   closedAt: string | null
+  /**
+   * Why a CANCELLED request closed. Doc 74 «Diferencias (T2)» #14: a CANCELLATION resolve on a sale
+   * already cancelled elsewhere answers `200` with the request `CANCELLED` / `SALE_CANCELED`.
+   * Optional: older answers omit it.
+   */
+  cancelReason?: ChatbotRequestCancelReason | null
   /** Only on the answer of a reschedule (handoff 21 §3). */
   scheduledFor?: string | null
   previousScheduledFor?: string | null

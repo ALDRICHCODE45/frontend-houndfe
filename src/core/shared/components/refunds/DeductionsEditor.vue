@@ -5,8 +5,10 @@
  * amount, each deduction (with its reason, who and when once applied), the total and the net, which
  * never goes below 0 (nor below what was already returned).
  *
- * `editable` (the caller decides it with `update:RefundDeduction`) lets the user change an amount (a
- * percent for a percent deduction), remove one or add a manual one. Each changed or added item asks
+ * `editable` (the caller decides it with `update:RefundDeduction`) lets the user change a percent or a
+ * manual amount and note, remove one or add a manual one. A shipping amount is never typed: the server
+ * always computes SHIPPING and PERCENT amounts (doc 74 «Diferencias (T2)» #2). An applied deduction of
+ * the branch policy (`byUser: null`) reads «Automática · Según la configuración de la sucursal» (#4). Each changed or added item asks
  * for its reason, and so does each removed expected one (sent as `removedDeductions[]`, L3); a
  * removed one can be put back. Without it the list is read-only. Every edit emits `change`.
  *
@@ -23,6 +25,8 @@ import {
   DEDUCTION_REASON_MAX,
   DEDUCTIONS_MAX,
   activeRows,
+  appliedDeductionLine,
+  appliedDeductionReason,
   deductionLabel,
   evaluateRows,
   minusMoney,
@@ -49,14 +53,10 @@ const props = withDefaults(
     disabled?: boolean
     /** A server rejection of the whole list (400/422), shown under it. */
     serverError?: string
-    /** SHIPPING amount can be typed; the refund PATCH computes it (§5.4) and passes false. */
-    shippingEditable?: boolean
-    /** MANUAL items carry an optional note (§5.4). */
-    notes?: boolean
     /** Already returned: the net can never go below it. */
     settledCents?: number
   }>(),
-  { showErrors: false, disabled: false, serverError: undefined, shippingEditable: true, notes: false, settledCents: 0 },
+  { showErrors: false, disabled: false, serverError: undefined, settledCents: 0 },
 )
 const emit = defineEmits<{ change: [result: DeductionsEditResult] }>()
 
@@ -65,11 +65,7 @@ const rows = ref<DeductionRow[]>(rowsFrom(props.deductions))
 /** The server list changed under local edits (F5): kept, with a notice to load the server one. */
 const serverChanged = ref(false)
 
-const options = computed<DeductionsOptions>(() => ({
-  shippingEditable: props.shippingEditable,
-  notes: props.notes,
-  settledCents: props.settledCents,
-}))
+const options = computed<DeductionsOptions>(() => ({ settledCents: props.settledCents }))
 const evaluation = computed(() => evaluateRows(props.gross, rows.value, options.value))
 watch(evaluation, (value) => emit('change', value.result), { immediate: true })
 
@@ -100,8 +96,9 @@ function needsReason(row: DeductionRow): boolean {
 function serverComputed(row: DeductionRow): boolean {
   return props.editable && rowIsServerComputed(row, props.gross, options.value)
 }
+/** T2 #2: only MANUAL has a typed amount; SHIPPING and PERCENT amounts are the server's. */
 function amountEditable(row: DeductionRow): boolean {
-  return row.kind === 'MANUAL' || (row.kind === 'SHIPPING' && props.shippingEditable)
+  return row.kind === 'MANUAL'
 }
 /** The line amount as it stands now (an invalid entry shows «—»). */
 function amountOf(row: DeductionRow): string {
@@ -112,10 +109,10 @@ function labelOf(row: DeductionRow): string {
   return deductionLabel({ kind: row.kind, percent: row.original?.percent })
 }
 function appliedLine(row: DeductionRow): string | null {
-  if (!row.applied) return null
-  const who = row.applied.byUser?.name ?? 'Automática'
-  const when = row.applied.at ? formatShortDateTime(row.applied.at) : ''
-  return when ? `${who} · ${when}` : who
+  return row.applied ? appliedDeductionLine(row.applied, formatShortDateTime) : null
+}
+function appliedReason(row: DeductionRow): string | null {
+  return row.applied ? appliedDeductionReason(row.applied) : null
 }
 
 function remove(row: DeductionRow): void {
@@ -163,7 +160,7 @@ const fieldId = (row: DeductionRow, part: string) => `${uid}-${row.key}-${part}`
           <span class="hf-deductions__amount">{{ amountOf(row) }}</span>
         </div>
         <p v-if="row.applied" class="hf-deductions__meta">
-          <span v-if="row.applied.reason">{{ row.applied.reason }}</span>
+          <span v-if="appliedReason(row)">{{ appliedReason(row) }}</span>
           <span>{{ appliedLine(row) }}</span>
         </p>
         <p v-if="!editable && row.noteText" class="hf-deductions__meta">{{ row.noteText }}</p>
@@ -216,7 +213,7 @@ const fieldId = (row: DeductionRow, part: string) => `${uid}-${row.key}-${part}`
           </div>
           <p v-else class="hf-deductions__help hf-deductions__field">El monto lo calcula el sistema con el envío cobrado.</p>
 
-          <div v-if="notes && row.kind === 'MANUAL'" class="hf-deductions__field hf-deductions__field--wide">
+          <div v-if="row.kind === 'MANUAL'" class="hf-deductions__field hf-deductions__field--wide">
             <label class="hf-deductions__field-label" :for="fieldId(row, 'note')">Nota (opcional)</label>
             <input
               :id="fieldId(row, 'note')"

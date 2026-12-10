@@ -3,7 +3,9 @@
  * RequestDetailCancellation — read view of a CANCELLATION approval (handoff 74 §4.1): the sale (with
  * a link to it under `read:Sale`), the customer, what was paid, why, where the refund goes (bank
  * account masked, never the full CLABE) and the refund preview with the expected deductions and the
- * expected net. The preview is computed on read: it can change until someone decides.
+ * expected net. The preview is computed on read: it can change until someone decides. Once resolved,
+ * what was decided (doc 74 «Diferencias (T2)» #6): the internal note, the customer message of a
+ * rejection, and the deductions an approval applied or removed (each with its reason).
  */
 import { computed } from 'vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
@@ -12,6 +14,7 @@ import type { CancellationDecision } from '../../interfaces/chatbot-request.type
 import {
   cancelBlockedText,
   cancellationReasonLabel,
+  cancellationResolutionOf,
   expectedDeductionsOf,
   refundDestinationLabel,
   refundGrossOf,
@@ -37,6 +40,7 @@ const gross = computed(() => refundGrossOf(props.decision))
 const expected = computed(() => expectedDeductionsOf(props.decision))
 const destination = computed(() => refundDestinationLabel(props.decision.refundPreview?.destination))
 const blocked = computed(() => props.open && props.decision.cancellable === false)
+const resolution = computed(() => (props.open ? null : cancellationResolutionOf(props.decision)))
 </script>
 
 <template>
@@ -65,6 +69,36 @@ const blocked = computed(() => props.open && props.decision.cancellable === fals
       <UIcon name="i-lucide-triangle-alert" aria-hidden="true" />
       <div>{{ cancelBlockedText(decision.cancelBlockReason) }}</div>
     </div>
+
+    <section v-if="resolution" data-testid="cancellation-resolution" aria-labelledby="cancellation-resolution-title">
+      <h3 id="cancellation-resolution-title" class="rd-subhead">
+        {{ resolution.approved ? 'Cancelación aprobada' : 'Cancelación rechazada' }}
+      </h3>
+      <dl class="rd-kv">
+        <template v-if="resolution.note">
+          <dt>{{ resolution.approved ? 'Nota interna' : 'Motivo interno' }}</dt>
+          <dd data-testid="cancellation-resolution-note">{{ resolution.note }}</dd>
+        </template>
+        <template v-if="resolution.customerReason">
+          <dt>Mensaje al cliente</dt>
+          <dd data-testid="cancellation-resolution-customer">{{ resolution.customerReason }}</dd>
+        </template>
+      </dl>
+      <template v-if="resolution.approved">
+        <p v-if="resolution.deductions === null && resolution.removed.length === 0" class="rd-sub">
+          Se aplicaron las deducciones de la sucursal.
+        </p>
+        <ul v-else class="rd-kv" aria-label="Deducciones al aprobar">
+          <li v-for="line in resolution.deductions ?? []" :key="line.key" data-testid="cancellation-resolution-deduction">
+            <b>{{ line.label }}</b><span v-if="line.amount" class="rd-fig"> {{ line.amount }}</span>
+            <span v-if="line.detail"> · {{ line.detail }}</span>
+          </li>
+          <li v-for="line in resolution.removed" :key="line.key" data-testid="cancellation-resolution-removed">
+            <b>Quitada: {{ line.label }}</b><span v-if="line.detail"> · {{ line.detail }}</span>
+          </li>
+        </ul>
+      </template>
+    </section>
 
     <h3 class="rd-subhead">Reembolso esperado</h3>
     <DeductionsEditor :gross="gross" :deductions="expected" :editable="false" />

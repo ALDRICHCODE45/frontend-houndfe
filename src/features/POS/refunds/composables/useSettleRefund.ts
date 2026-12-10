@@ -13,6 +13,8 @@ import {
   formSignature,
   type SettlementFormValues,
 } from '../utils/settlementForm'
+import type { RefundDetail } from '@/features/POS/sales/interfaces/pending-refund.types'
+import { refundQueryKeys } from './refundQueryKeys'
 import {
   mapSettlementError,
   type SettlementErrorCode,
@@ -82,6 +84,28 @@ export function useSettleRefund(options: UseSettleRefundOptions = {}) {
     }
   }
 
+  /**
+   * Doc 74 «Diferencias (T2)» #11: each settlement raises the refund `version`. The answer's version
+   * and balance go into the cached detail at once, so a deductions PATCH right after never sends the
+   * old version (the invalidation refetches the rest).
+   */
+  function adoptBalance(response: RefundSettlementResponse) {
+    if (typeof response.version !== 'number') return
+    const version = response.version
+    queryClient.setQueryData<RefundDetail | null>(refundQueryKeys.detail(tenantId.value, response.refundId), (old) =>
+      old
+        ? {
+            ...old,
+            version,
+            ...(response.status ? { status: response.status } : {}),
+            settledCents: response.settledCents,
+            outstandingCents: response.outstandingCents,
+            remainingCents: response.outstandingCents,
+          }
+        : old,
+    )
+  }
+
   async function send(refundId: string, current: Attempt): Promise<RefundSettlementResponse> {
     for (let retry = 0; ; retry += 1) {
       try {
@@ -108,6 +132,7 @@ export function useSettleRefund(options: UseSettleRefundOptions = {}) {
     try {
       const response = await send(refundId, current)
       attempt = null
+      adoptBalance(response)
       // A store-credit payout refund has no sale (§5.1): only the refunds slots refresh.
       refreshPending(response.saleId ?? undefined)
       return { status: 'settled', response, request: current.request }

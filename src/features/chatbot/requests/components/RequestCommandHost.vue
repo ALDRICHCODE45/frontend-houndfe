@@ -47,7 +47,13 @@ import {
   type ReplyDraft,
   type ResolveDraft,
 } from '../utils/command-forms'
-import { buildCancellationBody, cancellationDecisionOf, type CancellationDraft } from '../utils/cancellation'
+import {
+  buildCancellationBody,
+  cancellationClosedNotice,
+  cancellationDecisionOf,
+  cancellationFieldErrors,
+  type CancellationDraft,
+} from '../utils/cancellation'
 import { subtypeLabel } from '../utils/requestLabels'
 import RequestCommandCancellationForm from './cancellation/RequestCommandCancellationForm.vue'
 import RequestCommandCancelForm from './RequestCommandCancelForm.vue'
@@ -112,10 +118,21 @@ watch(pendingAction, (action) => emit('update:pendingAction', action))
 let lastRun: (() => Promise<void>) | null = null
 
 // ─── Failure state ────────────────────────────────────────────────────────────
-const notice = computed(() =>
-  command.error.value ? commandNotice(command.error.value, lastAction.value) : null,
+/** CANCELLATION (doc 74 «Diferencias (T2)» #6): an invalid deduction lands under the editor. */
+const cancellationOption = ref<CancellationDraft['option'] | null>(null)
+const cancellationErrors = computed(() =>
+  command.error.value && props.detail.subtype === 'CANCELLATION'
+    ? cancellationFieldErrors(command.error.value, cancellationOption.value)
+    : {},
 )
-const fieldErrors = computed(() => (command.error.value ? commandFieldErrors(command.error.value) : {}))
+const notice = computed(() =>
+  command.error.value && Object.keys(cancellationErrors.value).length === 0
+    ? commandNotice(command.error.value, lastAction.value)
+    : null,
+)
+const fieldErrors = computed(() =>
+  command.error.value ? { ...commandFieldErrors(command.error.value), ...cancellationErrors.value } : {},
+)
 /** Same notice, without the button the form itself plays (the submit becomes the new confirmation). */
 const noticeActions = computed(() => notice.value?.actions.filter((action) => action !== 'reconfirm') ?? [])
 
@@ -184,6 +201,15 @@ async function execute(
   if (outcome.status === 'ignored') return
   if (outcome.status === 'done') {
     lastRun = null
+    // Doc 74 «Diferencias (T2)» #14: the sale was cancelled elsewhere and the request closed instead
+    // (200, CANCELLED / SALE_CANCELED). Nothing was approved or rejected: a neutral notice. The
+    // command already refreshed the request and the counts.
+    const closed = isCancellation.value && action === 'RESOLVE' ? cancellationClosedNotice(outcome.response) : null
+    if (closed) {
+      toast.add({ title: closed, color: 'neutral' })
+      closeSheet()
+      return
+    }
     const done = commandSuccessToast(action, toastContext(outcome.response))
     toast.add({ ...done, color: done.color ?? 'success' })
     closeSheet()
@@ -275,6 +301,7 @@ function onResolveCancellation(draft: CancellationDraft): void {
   if (!canResolveCancellation.value) return
   const body = buildCancellationBody(draft, props.detail.version, { canEditDeductions: canEditDeductions.value })
   if (!body) return
+  cancellationOption.value = draft.option
   void execute('RESOLVE', () => command.resolve(id.value, body), () => ({ folio: folio.value }))
 }
 

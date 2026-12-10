@@ -49,6 +49,7 @@ import {
   parsePendingRefundsResponse,
   parseRefund,
   parseRefundBankDetails,
+  parseRefundPatchResult,
   parseRefundDetail,
   parseRefundsListResponse,
   toRefundDeductionsBody,
@@ -58,6 +59,7 @@ import {
   type PendingRefundsResponse,
   type Refund,
   type RefundBankDetails,
+  type RefundPatchResult,
   type RefundDeductionsPatch,
   type RefundDestinationPatch,
   type RefundDetail,
@@ -480,13 +482,14 @@ export const saleApi = {
   },
 
   // Handoff 74 §5.4: replaces the whole deduction list (`expectedVersion`, a reason; Log L2: a
-  // reason per changed or added item).
-  async updateRefundDeductions(refundId: string, patch: RefundDeductionsPatch): Promise<Refund> {
+  // reason per changed or added item). Doc 74 «Diferencias (T2)» #10: backend T2 answers a partial
+  // refund (the full §5.1 object arrives with T3); both parse.
+  async updateRefundDeductions(refundId: string, patch: RefundDeductionsPatch): Promise<RefundPatchResult> {
     const { data } = await http.patch<unknown>(
       `/sales/refunds/${encodeURIComponent(refundId)}/deductions`,
       toRefundDeductionsBody(patch),
     )
-    return parseRefund(data, { refundId })
+    return parseRefundPatchResult(data, { refundId })
   },
 
   // Handoff 74 §5.5: BANK_TRANSFER (CLABE + holder) or STORE_CREDIT, with `expectedVersion`.

@@ -317,3 +317,33 @@ describe('shipping codes of the SHIPPING_CHARGE resolve (handoff 42 §6)', () =>
     expect(readRequestError(axiosError(422, { code: 'X', costCents: 'a' })).costCents).toBeNull()
   })
 })
+
+// T9 / doc 74 «Diferencias (T2)» #6: the CANCELLATION resolve errors in the inbox envelope.
+describe('readRequestError — CANCELLATION resolve envelope', () => {
+  const inbox = (status: number, body: Record<string, unknown>) => ({
+    response: { status, data: { statusCode: status, message: body.code, current: { version: 3, status: 'IN_PROGRESS', claimedBy: null }, ...body } },
+  })
+
+  it('reads SHIPMENT_ACTIVE with its shipmentId at the root', () => {
+    const error = readRequestError(inbox(409, { code: 'SHIPMENT_ACTIVE', shipmentId: 'sh-1' }))
+    expect(error).toMatchObject({ status: 409, code: 'SHIPMENT_ACTIVE', shipmentId: 'sh-1', current: { version: 3, status: 'IN_PROGRESS' } })
+  })
+
+  it('reads the gross of DEDUCTIONS_EXCEED_GROSS at the root and under details (details first)', () => {
+    expect(readRequestError(inbox(422, { code: 'DEDUCTIONS_EXCEED_GROSS', grossCents: 89800 })).grossCents).toBe(89800)
+    expect(readRequestError(inbox(422, { code: 'DEDUCTIONS_EXCEED_GROSS', details: { grossCents: 70000 } })).grossCents).toBe(70000)
+  })
+
+  it.each([
+    ['REFUND_DEDUCTION_FORBIDDEN', 403],
+    ['REFUND_DEDUCTION_REASON_REQUIRED', 400],
+    ['VALIDATION_ERROR', 400],
+    ['SALE_NOT_CANCELLABLE', 409],
+    ['SALE_DELIVERED_CANNOT_CANCEL', 409],
+  ])('reads %s from `code` (never `error`) and says it in Spanish', (code, status) => {
+    const error = readRequestError(inbox(status, { code }))
+    expect(error.code).toBe(code)
+    expect(requestErrorMessage(error)).not.toContain(code)
+    expect(requestErrorMessage(error)).not.toBe('No se pudo completar la acción. Intenta de nuevo.')
+  })
+})

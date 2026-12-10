@@ -18,6 +18,8 @@ describe('mapRefundError (§11)', () => {
     [422, { error: 'STORE_CREDIT_NOT_AVAILABLE' }, 'STORE_CREDIT_NOT_AVAILABLE', 'El saldo a favor todavía no está disponible. Elige transferencia a la cuenta del cliente.'],
     [403, { error: 'REFUND_DEDUCTION_FORBIDDEN' }, 'REFUND_DEDUCTION_FORBIDDEN', 'No tienes permiso para cambiar las deducciones.'],
     [400, { error: 'REFUND_DEDUCTION_REASON_REQUIRED' }, 'REFUND_DEDUCTION_REASON_REQUIRED', 'Escribe el motivo de cada deducción que cambies o agregues.'],
+    // T9 / doc 74 «Diferencias (T2)» #3.
+    [400, { statusCode: 400, error: 'REFUND_DEDUCTION_INVALID', message: 'REFUND_DEDUCTION_INVALID' }, 'REFUND_DEDUCTION_INVALID', 'Revisa las deducciones: un ajuste manual necesita un monto de al menos $0.01 y el porcentaje va de 0.01 a 100.'],
     [403, { error: 'INSUFFICIENT_PERMISSIONS' }, 'INSUFFICIENT_PERMISSIONS', 'No tienes permiso para hacer este cambio.'],
   ])('%i %o → %s', (status, body, code, message) => {
     const info = mapRefundError(apiError(status, body))

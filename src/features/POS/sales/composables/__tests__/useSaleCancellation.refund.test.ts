@@ -52,14 +52,14 @@ describe('useSaleCancellation — refund choices', () => {
     vi.mocked(saleApi.cancelSale).mockResolvedValue(RESPONSE)
     const composable = mountComposable()
     const result = await composable.cancelSale('OTHER', 'Nota', {
-      deductions: [{ kind: 'SHIPPING', amountCents: 5000, reason: 'Mitad' }],
+      deductions: [{ kind: 'MANUAL', amountCents: 5000, reason: 'Mitad' }],
       removedDeductions: [{ kind: 'PERCENT', reason: 'No aplica' }],
       refundDestination: { type: 'STORE_CREDIT' },
     })
     expect(saleApi.cancelSale).toHaveBeenCalledWith('sale-1', {
       reason: 'OTHER',
       cancelNote: 'Nota',
-      deductions: [{ kind: 'SHIPPING', amountCents: 5000, reason: 'Mitad' }],
+      deductions: [{ kind: 'MANUAL', amountCents: 5000, reason: 'Mitad' }],
       removedDeductions: [{ kind: 'PERCENT', reason: 'No aplica' }],
       refundDestination: { type: 'STORE_CREDIT' },
     })
@@ -88,6 +88,8 @@ describe('useSaleCancellation — refund choices', () => {
     [403, { error: 'REFUND_DEDUCTION_FORBIDDEN' }, 'deductions', 'No tienes permiso para cambiar las deducciones. Vuelve a las esperadas e intenta de nuevo.'],
     [400, { error: 'REFUND_DEDUCTION_REASON_REQUIRED' }, 'deductions', 'Escribe el motivo de cada deducción que cambies, agregues o quites.'],
     [422, { error: 'DEDUCTIONS_EXCEED_GROSS', details: { grossCents: 89800 } }, 'deductions', 'Las deducciones no pueden pasar de lo pagado ($898.00).'],
+    // T9 / doc 74 «Diferencias (T2)» #3: MANUAL without an amount ≥ 1 or an invalid percent.
+    [400, { statusCode: 400, error: 'REFUND_DEDUCTION_INVALID', message: 'REFUND_DEDUCTION_INVALID' }, 'deductions', 'Revisa las deducciones: un ajuste manual necesita un monto de al menos $0.01 y el porcentaje va de 0.01 a 100.'],
     [422, { error: 'CLABE_INVALID' }, 'clabe', 'La CLABE no es válida; revisa los 18 dígitos.'],
     [422, { error: 'STORE_CREDIT_NOT_AVAILABLE' }, 'destination', 'El saldo a favor todavía no está disponible. Elige «Pagar en mostrador» o «Transferencia».'],
     [422, { error: 'STORE_CREDIT_CUSTOMER_REQUIRED' }, 'destination', 'Para abonar a saldo a favor, la venta necesita un cliente.'],
@@ -106,6 +108,22 @@ describe('useSaleCancellation — refund choices', () => {
     expect(composable.refundError.value?.code).toBe('CLABE_INVALID')
     vi.mocked(saleApi.cancelSale).mockResolvedValue(RESPONSE)
     await composable.cancelSale('OTHER')
+    expect(composable.refundError.value).toBeNull()
+  })
+
+  // T2 #3: «Un rechazo no deja la venta bloqueada: el reintento corregido se ejecuta.»
+  it('after REFUND_DEDUCTION_INVALID the corrected retry is sent and succeeds', async () => {
+    reject(400, { error: 'REFUND_DEDUCTION_INVALID' })
+    const composable = mountComposable()
+    expect(await composable.cancelSale('OTHER', null, { deductions: [{ kind: 'MANUAL', amountCents: 0, reason: 'x' }] })).toBeUndefined()
+    expect(composable.refundError.value?.code).toBe('REFUND_DEDUCTION_INVALID')
+    vi.mocked(saleApi.cancelSale).mockResolvedValue(RESPONSE)
+    expect(await composable.cancelSale('OTHER', null, { deductions: [{ kind: 'MANUAL', amountCents: 100, reason: 'x' }] })).toEqual(RESPONSE)
+    expect(saleApi.cancelSale).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(saleApi.cancelSale).mock.calls[1]![1]).toEqual({
+      reason: 'OTHER',
+      deductions: [{ kind: 'MANUAL', amountCents: 100, reason: 'x' }],
+    })
     expect(composable.refundError.value).toBeNull()
   })
 

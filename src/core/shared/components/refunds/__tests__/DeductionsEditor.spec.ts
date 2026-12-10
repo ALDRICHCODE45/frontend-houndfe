@@ -22,6 +22,23 @@ const APPLIED_SHIPPING: Deduction = {
   byUser: null,
   at: '2026-12-10T18:02:11.000Z',
 }
+/** T2 #4: a deduction the branch policy applied has no reason and no user. */
+const POLICY_SHIPPING: Deduction = {
+  kind: 'SHIPPING',
+  amountCents: 9900,
+  percent: null,
+  reason: null,
+  byUser: null,
+  at: '2026-12-10T18:02:11.000Z',
+}
+const APPLIED_MANUAL: Deduction = {
+  kind: 'MANUAL',
+  amountCents: 2000,
+  percent: null,
+  reason: 'Bolsa de regalo abierta',
+  byUser: { id: 'u1', name: 'Laura' },
+  at: '2026-12-11T09:10:00.000Z',
+}
 const APPLIED_PERCENT: Deduction = {
   kind: 'PERCENT',
   amountCents: 4490,
@@ -36,8 +53,6 @@ interface Props {
   deductions: Deduction[]
   editable: boolean
   showErrors?: boolean
-  shippingEditable?: boolean
-  notes?: boolean
   settledCents?: number
 }
 
@@ -78,11 +93,22 @@ describe('DeductionsEditor — read-only', () => {
   it('shows each applied deduction with its reason, who and when (refunds)', () => {
     const wrapper = mountEditor({ gross: 89800, deductions: [APPLIED_SHIPPING, APPLIED_PERCENT], editable: false })
     const rows = wrapper.findAll('[data-testid="deduction-row"]')
-    expect(rows[0]!.text()).toContain('Política de la sucursal')
-    expect(rows[0]!.text()).toContain('Automática')
+    // T2 #4: `byUser: null` is the branch policy; an old «Política de la sucursal» reason is not repeated.
+    expect(rows[0]!.text()).toContain('Automática · Según la configuración de la sucursal')
+    expect(rows[0]!.text()).not.toContain('Política de la sucursal')
     expect(rows[1]!.text()).toContain('5 %')
     expect(rows[1]!.text()).toContain('Laura')
     expect(byId(wrapper, 'deductions-net').text()).toContain('$754.10')
+  })
+
+  // T9 / doc 74 «Diferencias (T2)» #4: policy deductions come with `reason: null`, `byUser: null`.
+  it('shows a policy deduction as automatic, per the branch settings; a changed one says who, why and when', () => {
+    const wrapper = mountEditor({ gross: 89800, deductions: [POLICY_SHIPPING, APPLIED_PERCENT], editable: false })
+    const rows = wrapper.findAll('[data-testid="deduction-row"]')
+    expect(rows[0]!.text()).toContain('Automática · Según la configuración de la sucursal')
+    expect(rows[1]!.text()).toContain('Bolsa abierta')
+    expect(rows[1]!.text()).toContain('Laura')
+    expect(rows[1]!.text()).toMatch(/11 dic/)
   })
 
   it('emits the unchanged list at once, valid', () => {
@@ -100,9 +126,9 @@ describe('DeductionsEditor — read-only', () => {
 })
 
 describe('DeductionsEditor — editable', () => {
-  it('changing an amount asks for its reason and emits the item with it', async () => {
-    const wrapper = mountEditor({ gross: 89800, deductions: [SHIPPING], editable: true, showErrors: true })
-    expect((byId(wrapper, 'deduction-amount-0').element as HTMLInputElement).value).toBe('99.00')
+  it('changing a manual amount asks for its reason and emits the item with it', async () => {
+    const wrapper = mountEditor({ gross: 89800, deductions: [APPLIED_MANUAL], editable: true, showErrors: true })
+    expect((byId(wrapper, 'deduction-amount-0').element as HTMLInputElement).value).toBe('20.00')
     expect(wrapper.find('[data-testid="deduction-reason-0"]').exists()).toBe(false)
 
     await byId(wrapper, 'deduction-amount-0').setValue('50')
@@ -110,9 +136,9 @@ describe('DeductionsEditor — editable', () => {
     expect(last(wrapper).valid).toBe(false)
     expect(wrapper.text()).toContain('Escribe el motivo del cambio.')
 
-    await byId(wrapper, 'deduction-reason-0').setValue('  Se acordó cobrar la mitad  ')
+    await byId(wrapper, 'deduction-reason-0').setValue('  Se acordó cobrar más  ')
     expect(last(wrapper)).toEqual({
-      deductions: [{ kind: 'SHIPPING', amountCents: 5000, percent: null, reason: 'Se acordó cobrar la mitad' }],
+      deductions: [{ kind: 'MANUAL', amountCents: 5000, percent: null, reason: 'Se acordó cobrar más' }],
       removed: [],
       changed: true,
       removedCount: 0,
@@ -121,6 +147,21 @@ describe('DeductionsEditor — editable', () => {
       netCents: 84800,
     })
     expect(byId(wrapper, 'deductions-net').text()).toContain('$848.00')
+  })
+
+  // T9 / doc 74 «Diferencias (T2)» #2: the server always computes SHIPPING (and PERCENT) amounts.
+  it('an expected SHIPPING amount can never be typed, even with the permission: keep it or remove it', () => {
+    const wrapper = mountEditor({ gross: 89800, deductions: [SHIPPING], editable: true })
+    expect(wrapper.find('[data-testid="deduction-amount-0"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('El monto lo calcula el sistema con el envío cobrado.')
+    expect(wrapper.find('[data-testid="deduction-remove-0"]').exists()).toBe(true)
+    expect(last(wrapper).changed).toBe(false)
+  })
+
+  it('a MANUAL one always has its optional note (≤ 200)', async () => {
+    const wrapper = mountEditor({ gross: 89800, deductions: [], editable: true })
+    await byId(wrapper, 'deduction-add').trigger('click')
+    expect(wrapper.find('[data-testid="deduction-note-0"]').exists()).toBe(true)
   })
 
   it('a percent deduction edits its percent, previews the amount half up and says the server sets it', async () => {
@@ -185,7 +226,8 @@ describe('DeductionsEditor — editable', () => {
   })
 
   it('the net can never go below 0: deductions above the paid amount are invalid', async () => {
-    const wrapper = mountEditor({ gross: 10000, deductions: [SHIPPING], editable: true, showErrors: true })
+    const wrapper = mountEditor({ gross: 10000, deductions: [], editable: true, showErrors: true })
+    await byId(wrapper, 'deduction-add').trigger('click')
     await byId(wrapper, 'deduction-amount-0').setValue('101')
     await byId(wrapper, 'deduction-reason-0').setValue('Error de captura')
 
@@ -218,15 +260,15 @@ describe('DeductionsEditor — editable', () => {
   })
 
   it('typing the original amount back is not a change', async () => {
-    const wrapper = mountEditor({ gross: 89800, deductions: [SHIPPING], editable: true })
+    const wrapper = mountEditor({ gross: 89800, deductions: [APPLIED_MANUAL], editable: true })
     await byId(wrapper, 'deduction-amount-0').setValue('50')
-    await byId(wrapper, 'deduction-amount-0').setValue('99')
+    await byId(wrapper, 'deduction-amount-0').setValue('20')
     expect(last(wrapper).changed).toBe(false)
     expect(wrapper.find('[data-testid="deduction-reason-0"]').exists()).toBe(false)
   })
 
   it('with a server-computed shipping (§5.4) the shipping amount cannot be typed', () => {
-    const wrapper = mountEditor({ gross: 89800, deductions: [APPLIED_SHIPPING], editable: true, shippingEditable: false })
+    const wrapper = mountEditor({ gross: 89800, deductions: [APPLIED_SHIPPING], editable: true })
     expect(wrapper.find('[data-testid="deduction-amount-0"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('El monto lo calcula el sistema con el envío cobrado.')
     expect(wrapper.find('[data-testid="deduction-remove-0"]').exists()).toBe(true)
@@ -234,18 +276,18 @@ describe('DeductionsEditor — editable', () => {
 
   // F5: new server deductions never wipe local edits silently.
   it('keeps the local edits when the server deductions change, says so and can load them', async () => {
-    const wrapper = mountEditor({ gross: 89800, deductions: [SHIPPING], editable: true })
-    await byId(wrapper, 'deduction-amount-0').setValue('50')
-    await wrapper.setProps({ deductions: [PERCENT] })
+    const wrapper = mountEditor({ gross: 89800, deductions: [PERCENT], editable: true })
+    await byId(wrapper, 'deduction-percent-0').setValue('5')
+    await wrapper.setProps({ deductions: [SHIPPING] })
 
     expect(byId(wrapper, 'deductions-server-changed').text()).toContain(
       'Otra persona cambió las deducciones; revisa antes de guardar',
     )
-    expect((byId(wrapper, 'deduction-amount-0').element as HTMLInputElement).value).toBe('50')
+    expect((byId(wrapper, 'deduction-percent-0').element as HTMLInputElement).value).toBe('5')
 
     await byId(wrapper, 'deductions-load-server').trigger('click')
     expect(wrapper.find('[data-testid="deductions-server-changed"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('Cargo por cancelación (10 %)')
+    expect(wrapper.text()).toContain('Envío pagado')
     expect(last(wrapper).changed).toBe(false)
   })
 
@@ -256,8 +298,8 @@ describe('DeductionsEditor — editable', () => {
     expect(wrapper.text()).toContain('Cargo por cancelación (10 %)')
   })
 
-  it('with notes, a MANUAL carries its note and a changed note is a change', async () => {
-    const wrapper = mountEditor({ gross: 89800, deductions: [], editable: true, notes: true })
+  it('a MANUAL carries its note and a changed note is a change', async () => {
+    const wrapper = mountEditor({ gross: 89800, deductions: [], editable: true })
     await byId(wrapper, 'deduction-add').trigger('click')
     await byId(wrapper, 'deduction-amount-0').setValue('20.50')
     await byId(wrapper, 'deduction-note-0').setValue(' Bolsa abierta ')

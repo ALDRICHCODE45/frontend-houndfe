@@ -2,6 +2,7 @@ import { isAxiosError } from 'axios'
 import { ZodError } from 'zod'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { readApiErrorEnvelope } from '@/core/shared/utils/api-error-envelope'
+import { DEDUCTION_INVALID_MESSAGE } from '@/core/shared/refunds/deductions'
 
 /**
  * Refund errors of handoff 74 §11 (plus Log L2) mapped to es-MX copy, for the detail, the CLABE
@@ -24,6 +25,7 @@ export type RefundErrorCode =
   | 'STORE_CREDIT_NOT_AVAILABLE'
   | 'REFUND_DEDUCTION_FORBIDDEN'
   | 'REFUND_DEDUCTION_REASON_REQUIRED'
+  | 'REFUND_DEDUCTION_INVALID'
   | 'INSUFFICIENT_PERMISSIONS'
   | 'VALIDATION'
   | 'RESPONSE_INVALID'
@@ -89,6 +91,8 @@ const MESSAGES: Record<string, (body: Record<string, unknown>) => string> = {
     'El saldo a favor todavía no está disponible. Elige transferencia a la cuenta del cliente.',
   REFUND_DEDUCTION_FORBIDDEN: () => 'No tienes permiso para cambiar las deducciones.',
   REFUND_DEDUCTION_REASON_REQUIRED: () => 'Escribe el motivo de cada deducción que cambies o agregues.',
+  // Doc 74 «Diferencias (T2)» #3: MANUAL without an amount ≥ 1 or an invalid percent.
+  REFUND_DEDUCTION_INVALID: () => DEDUCTION_INVALID_MESSAGE,
   INSUFFICIENT_PERMISSIONS: () => 'No tienes permiso para hacer este cambio.',
 }
 

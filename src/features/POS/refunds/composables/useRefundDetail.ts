@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { saleQueryKeys } from '@/core/shared/constants/query-keys'
 import { saleApi } from '@/features/POS/sales/api/sale.api'
 import type {
+  RefundDetail,
   RefundBankDetails,
   RefundDeductionInput,
   RefundRemovedDeductionInput,
@@ -78,6 +79,32 @@ export function useRefundDetail(options: UseRefundDetailOptions) {
     if (saleId) void queryClient.invalidateQueries({ queryKey: saleQueryKeys.detail(tenantId.value, saleId) })
   }
 
+  /**
+   * Doc 74 «Diferencias (T2)» #10/#11: a save answers the refund's new `version` (and balance). It is
+   * written into the cached detail at once, so a next PATCH before the refetch lands never sends the
+   * old version; the refetch then brings everything else (history, settlements…).
+   */
+  function adoptSaved(saved: Parameters<typeof toRefundView>[0]) {
+    if (typeof saved.version !== 'number') return
+    const key = refundQueryKeys.detail(tenantId.value, saved.id)
+    queryClient.setQueryData<RefundDetail | null>(key, (old) =>
+      old
+        ? {
+            ...old,
+            version: saved.version!,
+            status: saved.status,
+            ...(saved.deductions ? { deductions: saved.deductions } : {}),
+            ...(saved.grossCents !== undefined ? { grossCents: saved.grossCents } : {}),
+            ...(saved.netCents !== undefined ? { netCents: saved.netCents } : {}),
+            ...(saved.remainingCents !== undefined ? { remainingCents: saved.remainingCents } : {}),
+            settledCents: saved.settledCents,
+            amountCents: saved.amountCents,
+            outstandingCents: saved.outstandingCents,
+          }
+        : old,
+    )
+  }
+
   async function save(
     send: (id: string, expectedVersion: number) => Promise<Parameters<typeof toRefundView>[0]>,
   ): Promise<RefundSaveOutcome> {
@@ -85,7 +112,9 @@ export function useRefundDetail(options: UseRefundDetailOptions) {
     if (isSaving.value || !current || current.version === null) return { status: 'ignored' }
     isSaving.value = true
     try {
-      const updated = toRefundView(await send(current.id, current.version))
+      const saved = await send(current.id, current.version)
+      const updated = toRefundView(saved)
+      adoptSaved(saved)
       refresh()
       return { status: 'saved', refund: updated }
     } catch (caught) {

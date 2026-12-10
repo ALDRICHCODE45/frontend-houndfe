@@ -182,6 +182,32 @@ export interface Refund extends RefundContractFields {
   reason: PendingRefundReason | null
 }
 
+/**
+ * Doc 74 «Diferencias (T2)» #10: what `PATCH /sales/refunds/:id/deductions` answers on backend T2, a
+ * partial refund plus the legacy fields (`amountCents` = net, `outstandingCents` = remaining). The
+ * rest of §5.1 arrives with T3, when the PATCH answers the full {@link Refund}.
+ */
+export interface RefundT2PatchResult extends Partial<RefundContractFields> {
+  id: string
+  version: number
+  origin: RefundOrigin
+  status: RefundStatus
+  grossCents: number
+  deductions: RefundDeductionEntry[]
+  netCents: number
+  settledCents: number
+  remainingCents: number
+  createdAt: string
+  saleId: string | null
+  method: PendingRefundMethod | null
+  amountCents: number
+  outstandingCents: number
+  reason: PendingRefundReason | null
+}
+
+/** A deductions PATCH answer: the T2 partial refund or, from T3, the full one. */
+export type RefundPatchResult = Refund | RefundT2PatchResult
+
 /** §5.3 history entry; `before` / `after` are free snapshots without the full CLABE. */
 export interface RefundHistoryEntry {
   at: string
@@ -583,7 +609,10 @@ const refundObjectShape = {
   ...refundContractShape,
 }
 
-function refundRefinements(refund: Refund, ctx: z.RefinementCtx): void {
+function refundRefinements(
+  refund: RefundMoney & { status: RefundStatus; netCents: number; remainingCents: number },
+  ctx: z.RefinementCtx,
+): void {
   refundMoneyRefinements(refund, ctx)
   if (refund.remainingCents !== refund.netCents - refund.settledCents) {
     addIssue(ctx, ['remainingCents'], 'remainingCents must equal netCents - settledCents')
@@ -595,6 +624,28 @@ function refundRefinements(refund: Refund, ctx: z.RefinementCtx): void {
 
 const refundSchema: z.ZodType<Refund> = z
   .object(refundObjectShape)
+  .strict()
+  .superRefine(refundRefinements)
+
+/** The exact T2 keys (`.strict()`): one more key means the contract moved. */
+const refundT2PatchSchema: z.ZodType<RefundT2PatchResult> = z
+  .object({
+    id: refundObjectShape.id,
+    version: refundContractShape.version,
+    origin: refundContractShape.origin,
+    status: refundObjectShape.status,
+    grossCents: refundContractShape.grossCents,
+    deductions: refundContractShape.deductions,
+    netCents: refundContractShape.netCents,
+    settledCents: refundObjectShape.settledCents,
+    remainingCents: refundContractShape.remainingCents,
+    createdAt: refundObjectShape.createdAt,
+    saleId: refundObjectShape.saleId,
+    method: refundObjectShape.method,
+    amountCents: refundObjectShape.amountCents,
+    outstandingCents: refundObjectShape.outstandingCents,
+    reason: refundObjectShape.reason,
+  })
   .strict()
   .superRefine(refundRefinements)
 
@@ -653,6 +704,19 @@ export function parseRefund(value: unknown, expected: { refundId: string }): Ref
       if (refund.id !== expected.refundId) addIssue(ctx, ['id'], 'The response belongs to another refund')
     })
     .parse(value)
+}
+
+/**
+ * Validate a deductions PATCH answer: the full §5.1 refund (T3) or, on backend T2, the exact partial
+ * one (doc 74 «Diferencias (T2)» #10). Either is strict and must be the refund that was changed.
+ */
+export function parseRefundPatchResult(value: unknown, expected: { refundId: string }): RefundPatchResult {
+  const full = refundSchema.safeParse(value)
+  const parsed: RefundPatchResult = full.success ? full.data : refundT2PatchSchema.parse(value)
+  if (parsed.id !== expected.refundId) {
+    throw new z.ZodError([{ code: z.ZodIssueCode.custom, path: ['id'], message: 'The response belongs to another refund' }])
+  }
+  return parsed
 }
 
 /** Validate a §5.3 detail; it must be the refund that was asked for. */

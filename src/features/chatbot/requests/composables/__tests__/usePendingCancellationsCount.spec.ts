@@ -37,6 +37,27 @@ describe('usePendingCancellationsCount', () => {
     expect(client.getQueryData(chatbotRequestKeys.counts('tenant-1'))).toBeDefined()
   })
 
+  // T9 / doc 74 «Diferencias (T2)» #8: bySubtype maps every subtype (0 when none is open).
+  it('reads CANCELLATION from the full T2 map of every subtype', async () => {
+    getCounts.mockResolvedValue({
+      ...countsFixture,
+      bySubtype: {
+        RESTOCK: 4, EXPIRATION: 0, DELIVERY_ZONE: 1, TRANSFER_RECEIPT: 0, TALK_TO_HUMAN: 2, COMPLAINT: 0,
+        UNKNOWN_QUESTION: 5, DISCOUNT: 0, SHIPPING_CHARGE: 0, CANCELLATION: 2,
+      },
+    } as never)
+    const { result } = withQuery(() => usePendingCancellationsCount())
+    await flushPromises()
+    expect(result.count.value).toBe(2)
+  })
+
+  it('reads 0 when the T2 map says no CANCELLATION is open', async () => {
+    getCounts.mockResolvedValue({ ...countsFixture, bySubtype: { RESTOCK: 4, CANCELLATION: 0 } } as never)
+    const { result } = withQuery(() => usePendingCancellationsCount())
+    await flushPromises()
+    expect(result.count.value).toBe(0)
+  })
+
   it('reads 0 on a backend without bySubtype', async () => {
     getCounts.mockResolvedValue(countsFixture)
     const { result } = withQuery(() => usePendingCancellationsCount())

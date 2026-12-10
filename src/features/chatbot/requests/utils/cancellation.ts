@@ -11,15 +11,25 @@
 import type {
   CancelBlockReason,
   CancellationDecision,
+  CancellationResolutionParts,
   ChatbotRequestAction,
+  ChatbotRequestCommandResponse,
   ChatbotRequestDeniedAction,
   ChatbotRequestDetail,
   ExpectedRefundDeduction,
   RefundDestinationSummary,
   ResolveRequestBody,
 } from '../interfaces/chatbot-request.types'
-import { toCancellationDeductions, type DeductionsEditResult } from '@/core/shared/refunds/deductions'
+import {
+  DEDUCTION_INVALID_MESSAGE,
+  deductionLabel,
+  minusMoney,
+  toCancellationDeductions,
+  type DeductionKind,
+  type DeductionsEditResult,
+} from '@/core/shared/refunds/deductions'
 import type { FieldErrors } from './command-forms'
+import type { ChatbotRequestError } from './requestErrors'
 
 export const CANCELLATION_NOTE_MAX = 1000
 export const CANCELLATION_CUSTOMER_REASON_MAX = 300
@@ -89,6 +99,75 @@ export function cancelBlockedText(reason: CancelBlockReason | null | undefined):
       return 'La venta no está confirmada: no se puede cancelar desde aquí. Recházala y explícale al cliente.'
     default:
       return 'El pedido ya se envió o se entregó: no se puede cancelar. Recházala y explícale al cliente.'
+  }
+}
+
+// ─── Resolution (doc 74 «Diferencias (T2)» #6) ────────────────────────────────
+
+export interface CancellationResolutionLine {
+  key: string
+  label: string
+  /** «−$20.00» when the echo carries an amount (MANUAL); SHIPPING / PERCENT are the server's. */
+  amount: string | null
+  /** The MANUAL note and the reason of the change, joined. */
+  detail: string | null
+}
+
+export interface CancellationResolutionView {
+  approved: boolean
+  /** The internal note (approve) or reason (reject). */
+  note: string | null
+  /** Reject: what the bot sent to the customer. */
+  customerReason: string | null
+  /** Approve: the deductions it applied when edited; `null` = the branch's expected ones. */
+  deductions: CancellationResolutionLine[] | null
+  removed: CancellationResolutionLine[]
+}
+
+const KINDS = new Set(['SHIPPING', 'PERCENT', 'MANUAL'])
+const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null)
+const asItems = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value)
+    ? value.filter((item): item is Record<string, unknown> => !!item && typeof item === 'object' && KINDS.has((item as { kind?: unknown }).kind as string))
+    : []
+
+/**
+ * `resolution` of a resolved CANCELLATION: `{action, reason?, customerReason?, deductions?,
+ * removedDeductions?}` (plus resolvedBy/resolvedAt, shown by the decision line). `null` while open
+ * or for another action.
+ */
+export function cancellationResolutionOf(decision: CancellationDecision | null): CancellationResolutionView | null {
+  const resolution = decision?.resolution as (Record<string, unknown> & CancellationResolutionParts) | null | undefined
+  if (!resolution || (resolution.action !== 'APPROVE_CANCELLATION' && resolution.action !== 'REJECT_CANCELLATION')) return null
+  const approved = resolution.action === 'APPROVE_CANCELLATION'
+  const deductions = approved && Array.isArray(resolution.deductions)
+    ? asItems(resolution.deductions).map((item, index): CancellationResolutionLine => {
+        const kind = item.kind as DeductionKind
+        const percent = typeof item.percent === 'number' ? item.percent : null
+        const cents = typeof item.amountCents === 'number' && Number.isSafeInteger(item.amountCents) && item.amountCents >= 0 ? item.amountCents : null
+        const detail = [text(item.note), text(item.reason)].filter((part): part is string => !!part).join(' · ')
+        return {
+          key: `d-${index}`,
+          label: deductionLabel({ kind, percent }),
+          amount: kind === 'MANUAL' && cents !== null ? minusMoney(cents) : null,
+          detail: detail || null,
+        }
+      })
+    : null
+  const removed = approved
+    ? asItems(resolution.removedDeductions).map((item, index): CancellationResolutionLine => ({
+        key: `r-${index}`,
+        label: deductionLabel({ kind: item.kind as DeductionKind, percent: null }),
+        amount: null,
+        detail: text(item.reason),
+      }))
+    : []
+  return {
+    approved,
+    note: text(resolution.reason),
+    customerReason: approved ? null : text(resolution.customerReason),
+    deductions,
+    removed,
   }
 }
 
@@ -189,4 +268,40 @@ export function buildCancellationBody(
   const edited = context.canEditDeductions ? draft.deductions : null
   if (edited?.changed) Object.assign(body, toCancellationDeductions(edited))
   return body
+}
+
+// ─── Resolve answers ──────────────────────────────────────────────────────────
+
+export const SALE_ALREADY_CANCELED_NOTICE = 'La venta ya se canceló por otro lado; la solicitud se cerró.'
+const REQUEST_CLOSED_NOTICE = 'La solicitud ya se cerró; no se aplicó tu decisión.'
+
+/**
+ * Doc 74 «Diferencias (T2)» #14: approving or rejecting a CANCELLATION whose sale was cancelled
+ * elsewhere answers `200` with the request `CANCELLED` (`SALE_CANCELED`), not a `409`: nothing was
+ * approved or rejected. The neutral notice to show instead of the success toast; `null` for a real
+ * resolution.
+ */
+export function cancellationClosedNotice(response: ChatbotRequestCommandResponse): string | null {
+  if (response.request.status !== 'CANCELLED') return null
+  const reason = response.request.cancelReason
+  return !reason || reason === 'SALE_CANCELED' ? SALE_ALREADY_CANCELED_NOTICE : REQUEST_CLOSED_NOTICE
+}
+
+// ─── Resolve errors ───────────────────────────────────────────────────────────
+
+/** Body properties of an approval that are not the deductions (the form checks them locally). */
+const NOT_DEDUCTION_FIELDS = new Set(['reason', 'customerReason', 'expectedVersion', 'action'])
+
+/**
+ * Doc 74 «Diferencias (T2)» #6: an approval answers the inbox envelope `{statusCode, code, message,
+ * current}`, and an invalid deduction (backend `REFUND_DEDUCTION_INVALID`) comes as `400
+ * VALIDATION_ERROR`. On an approval that is the deductions list: its message goes under the editor
+ * (no notice), unless the 400 points at another property. `{}` for anything else.
+ */
+export function cancellationFieldErrors(error: ChatbotRequestError, option: CancellationOption | null): FieldErrors {
+  if (option !== 'APPROVE' || error.status !== 400) return {}
+  if (error.code !== 'VALIDATION_ERROR' && error.code !== 'REFUND_DEDUCTION_INVALID') return {}
+  const fields = Object.keys(error.fieldErrors)
+  if (fields.length > 0 && fields.every((field) => NOT_DEDUCTION_FIELDS.has(field))) return {}
+  return { deductions: DEDUCTION_INVALID_MESSAGE }
 }

@@ -7,6 +7,7 @@
  */
 import { readApiErrorEnvelope, type ApiErrorEnvelope } from '@/core/shared/utils/api-error-envelope'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
+import { DEDUCTION_INVALID_MESSAGE } from '@/core/shared/refunds/deductions'
 import type {
   ChatbotRequestDeniedCode,
   ChatbotSchedulingSlot,
@@ -35,10 +36,13 @@ export interface ChatbotRequestError extends ApiErrorEnvelope {
   currentTotalCents?: number | null
   /** `422 DEDUCTIONS_EXCEED_GROSS` (handoff 74 §11): the refund's gross, the highest total of deductions. */
   grossCents?: number | null
+  /** `409 SHIPMENT_ACTIVE` of a CANCELLATION approval (doc 74 «Diferencias (T2)» #6: at the root). */
+  shipmentId?: string | null
 }
 
 const centsOrNull = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null
+const stringOrNull = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
 
 const STATUSES: ReadonlySet<string> = new Set<ChatbotRequestStatus>([
   'NEW',
@@ -136,8 +140,10 @@ export function readRequestError(err: unknown): ChatbotRequestError {
     slotsUpdate: readSlotsUpdate(body),
     costCents: centsOrNull(body?.costCents),
     currentTotalCents: centsOrNull(body?.currentTotalCents),
-    // Handoff 74 L3: error details always come under `details`; the top level is a fallback.
+    // Doc 74 «Diferencias (T2)» #6: the inbox envelope `{statusCode, code, message, current}` carries
+    // `grossCents` and `shipmentId` at the root; `details` (L3) is read first in case it comes there.
     grossCents: centsOrNull(asRecord(body?.details)?.grossCents ?? body?.grossCents),
+    shipmentId: stringOrNull(asRecord(body?.details)?.shipmentId ?? body?.shipmentId),
   }
 }
 
@@ -211,6 +217,7 @@ const CODE_COPY: Record<string, string> = {
     'No tienes permiso para cambiar las deducciones. Aprueba con las deducciones esperadas o pide el permiso «Cambiar las deducciones de un reembolso».',
   REFUND_DEDUCTION_REASON_REQUIRED: 'Escribe el motivo de cada deducción que cambiaste o agregaste.',
   DEDUCTIONS_EXCEED_GROSS: 'Las deducciones no pueden pasar de lo pagado.',
+  REFUND_DEDUCTION_INVALID: DEDUCTION_INVALID_MESSAGE,
 }
 
 /** `422 DEDUCTIONS_EXCEED_GROSS` with the gross the backend sent. */

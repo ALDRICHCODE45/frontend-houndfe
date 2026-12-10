@@ -11,15 +11,14 @@
  *     {kind, reason}` (L3). An added item that is removed simply disappears.
  *   - At most 5 deductions; the total can never pass the gross (net never below 0), nor leave less
  *     than what was already returned (`settledCents`, refunds only).
- *   - PERCENT is previewed half up to the cent from the percent; an edited one is recomputed by the
- *     server, which ignores the sent amount (L3), so the editor says so. An untouched one keeps the
- *     server's amount.
- *   - SHIPPING has a typed amount on a cancellation / approval, but not on the refund PATCH (§5.4:
- *     the server computes it), so a caller can lock it (`shippingEditable: false`).
- *   - MANUAL may carry a note (≤ 200) where the body has one (§5.4, `notes: true`).
+ *   - SHIPPING and PERCENT amounts are always computed by the server (doc 74 «Diferencias (T2)» #2):
+ *     a sent amount is ignored, so none is sent. SHIPPING can only be kept or removed; PERCENT
+ *     edits its percent (previewed half up to the cent; an untouched one keeps the server's amount).
+ *   - MANUAL carries its amount (≥ 1) and an optional note (≤ 200), on every body (§5.4, T2 #2).
+ *   - An applied deduction with `byUser: null` is the branch policy (T2 #4: `reason: null` too).
  *
- * Free of feature imports: only `core` money helpers. The wire bodies are built at the end
- * ({@link toCancellationDeductions} for §3.2/§4.2, {@link toRefundPatchDeductions} for §5.4).
+ * Free of feature imports: only `core` money helpers. The wire bodies are built at the end: one
+ * item shape for the cancel (§3.2), the approval (§4.2) and the refund PATCH (§5.4).
  */
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { centsToMoneyInput, parseDecimalInput, parseMoneyInput } from '@/core/shared/utils/money-input.utils'
@@ -57,7 +56,7 @@ export interface RemovedDeduction {
 
 /** What the editor emits on every edit. */
 export interface DeductionsEditResult {
-  /** The list as edited, in order; `reason` only on changed or added items, `note` only with notes. */
+  /** The list as edited, in order; `reason` only on changed or added items, `note` only on MANUAL. */
   deductions: Deduction[]
   /** Initial items the user removed, each with its (trimmed) reason. */
   removed: RemovedDeduction[]
@@ -71,10 +70,6 @@ export interface DeductionsEditResult {
 }
 
 export interface DeductionsOptions {
-  /** SHIPPING amount can be typed (cancel, approve). The refund PATCH computes it (§5.4): false. */
-  shippingEditable?: boolean
-  /** MANUAL items carry an optional note (§5.4). */
-  notes?: boolean
   /** Already returned: the net can never go below it (refunds, `REFUND_NET_BELOW_SETTLED`). */
   settledCents?: number
 }
@@ -93,6 +88,36 @@ export function minusMoney(cents: number): string {
 /** «10 %», «5.5 %» (no trailing zeros). */
 export function percentText(percent: number): string {
   return `${Number(percent.toFixed(2))} %`
+}
+
+/**
+ * `REFUND_DEDUCTION_INVALID` (doc 74 «Diferencias (T2)» #3: a MANUAL without an amount ≥ 1 or an
+ * invalid percent), for the cancel, the refund PATCH and the approval (there as `VALIDATION_ERROR`).
+ */
+export const DEDUCTION_INVALID_MESSAGE =
+  'Revisa las deducciones: un ajuste manual necesita un monto de al menos $0.01 y el porcentaje va de 0.01 a 100.'
+
+/** T2 #4: what a deduction applied by the branch policy (`byUser: null`) says instead of who. */
+export const POLICY_DEDUCTION_TEXT = 'Automática · Según la configuración de la sucursal'
+
+/**
+ * Who applied a deduction and when, for every place that lists applied deductions: the branch policy
+ * (`byUser: null`) reads {@link POLICY_DEDUCTION_TEXT}; a changed one «Laura · 11 dic 09:10».
+ * Its reason is shown apart, and only for a changed one ({@link appliedDeductionReason}).
+ */
+export function appliedDeductionLine(
+  deduction: Pick<Deduction, 'byUser' | 'at'>,
+  formatWhen: (iso: string) => string,
+): string {
+  if (!deduction.byUser) return POLICY_DEDUCTION_TEXT
+  const when = deduction.at ? formatWhen(deduction.at) : ''
+  return when ? `${deduction.byUser.name} · ${when}` : deduction.byUser.name
+}
+
+/** The reason of a changed deduction; the policy's has none worth showing (T2 #4). */
+export function appliedDeductionReason(deduction: Pick<Deduction, 'byUser' | 'reason'>): string | null {
+  const reason = deduction.byUser ? deduction.reason?.trim() : ''
+  return reason ? reason : null
 }
 
 export function deductionLabel(deduction: Pick<Deduction, 'kind' | 'percent'>): string {
@@ -212,22 +237,18 @@ function rowValue(row: DeductionRow, grossCents: number, options: DeductionsOpti
     if (row.original && row.original.percent === percent) return { amountCents: row.original.amountCents, percent }
     return { amountCents: percentAmountCents(grossCents, parsed.scaled), percent }
   }
-  if (row.kind === 'SHIPPING' && options.shippingEditable === false && row.original) {
-    return { amountCents: row.original.amountCents, percent: null }
-  }
+  // T2 #2: the server always computes SHIPPING; an expected one keeps its amount (even $0).
+  if (row.kind === 'SHIPPING' && row.original) return { amountCents: row.original.amountCents, percent: null }
   const parsed = parseMoneyInput(row.amountText, { minCents: 1 })
   if ('error' in parsed) return { error: { amount: parsed.error } }
   return { amountCents: parsed.cents, percent: null }
 }
 
-function isRowChanged(
-  row: DeductionRow,
-  value: { amountCents: number; percent: number | null },
-  options: DeductionsOptions,
-): boolean {
+function isRowChanged(row: DeductionRow, value: { amountCents: number; percent: number | null }): boolean {
   if (!row.original) return true
   if (row.kind === 'PERCENT') return row.original.percent !== value.percent
-  if (row.kind === 'MANUAL' && options.notes && row.noteText.trim() !== row.original.note.trim()) return true
+  if (row.kind === 'SHIPPING') return false
+  if (row.kind === 'MANUAL' && row.noteText.trim() !== row.original.note.trim()) return true
   return row.original.amountCents !== value.amountCents
 }
 
@@ -240,7 +261,7 @@ export function rowAmountCents(row: DeductionRow, grossCents: number, options: D
 /** Whether the row differs from its initial value as typed (an invalid entry counts as a change). */
 export function rowNeedsReason(row: DeductionRow, grossCents: number, options: DeductionsOptions = {}): boolean {
   const value = rowValue(row, grossCents, options)
-  return 'error' in value ? true : isRowChanged(row, value, options)
+  return 'error' in value ? true : isRowChanged(row, value)
 }
 
 /** An edited percent: the amount shown is a preview; the server recomputes it (L3). */
@@ -276,7 +297,7 @@ export function evaluateRows(
     }
     const value = rowValue(row, gross, options)
     const errors: DeductionRowErrors = 'error' in value ? { ...value.error } : {}
-    const changed = 'error' in value ? true : isRowChanged(row, value, options)
+    const changed = 'error' in value ? true : isRowChanged(row, value)
     if (changed) anyChanged = true
     const reason = row.reason.trim()
     if (changed) {
@@ -284,13 +305,13 @@ export function evaluateRows(
       if (error) errors.reason = error
     }
     const note = row.noteText.trim()
-    if (options.notes && row.kind === 'MANUAL' && note.length > DEDUCTION_NOTE_MAX) {
+    if (row.kind === 'MANUAL' && note.length > DEDUCTION_NOTE_MAX) {
       errors.note = `Máximo ${DEDUCTION_NOTE_MAX} caracteres.`
     }
     if (Object.keys(errors).length > 0) rowErrors[row.key] = errors
     if (!('error' in value)) {
       const item: Deduction = { kind: row.kind, amountCents: value.amountCents, percent: value.percent }
-      if (options.notes && row.kind === 'MANUAL' && note !== '') item.note = note
+      if (row.kind === 'MANUAL' && note !== '') item.note = note
       if (changed && reason !== '') item.reason = reason
       deductions.push(item)
     }
@@ -322,20 +343,22 @@ export function evaluateRows(
 
 // ─── Wire bodies ──────────────────────────────────────────────────────────────
 
-/** §3.2 / §4.2 item: `POST /sales/:id/cancel` and `APPROVE_CANCELLATION`. */
-export interface CancellationDeductionItem {
-  kind: DeductionKind
-  /** For an edited PERCENT the server recomputes it from `percent` (L3). */
-  amountCents: number
-  percent?: number
-  reason?: string
-}
-
-/** §5.4 item: SHIPPING without amount (the server computes it), PERCENT, MANUAL. */
-export type RefundPatchDeductionItem =
+/**
+ * One deduction on the wire, the same on `POST /sales/:id/cancel` (§3.2), `APPROVE_CANCELLATION`
+ * (§4.2) and `PATCH /sales/refunds/:id/deductions` (§5.4). Doc 74 «Diferencias (T2)» #2: SHIPPING
+ * and PERCENT amounts are always computed by the server (a sent `amountCents` is ignored), so none
+ * goes; only MANUAL carries its amount (≥ 1) and its optional note (≤ 200). `reason` only on a
+ * changed or added item.
+ */
+export type DeductionWireItem =
   | { kind: 'SHIPPING'; reason?: string }
   | { kind: 'PERCENT'; percent: number; reason?: string }
   | { kind: 'MANUAL'; amountCents: number; note?: string; reason?: string }
+
+/** §3.2 / §4.2 item (`POST /sales/:id/cancel`, `APPROVE_CANCELLATION`). */
+export type CancellationDeductionItem = DeductionWireItem
+/** §5.4 item. */
+export type RefundPatchDeductionItem = DeductionWireItem
 
 export interface DeductionsBody<Item> {
   deductions: Item[]
@@ -343,7 +366,17 @@ export interface DeductionsBody<Item> {
   removedDeductions?: RemovedDeduction[]
 }
 
-function withRemoved<Item>(deductions: Item[], result: DeductionsEditResult): DeductionsBody<Item> {
+function toWireItem(item: Deduction): DeductionWireItem {
+  const withReason = item.reason ? { reason: item.reason } : {}
+  if (item.kind === 'PERCENT') return { kind: 'PERCENT', percent: item.percent ?? 0, ...withReason }
+  if (item.kind === 'MANUAL') {
+    return { kind: 'MANUAL', amountCents: item.amountCents, ...(item.note ? { note: item.note } : {}), ...withReason }
+  }
+  return { kind: 'SHIPPING', ...withReason }
+}
+
+function toBody(result: DeductionsEditResult): DeductionsBody<DeductionWireItem> {
+  const deductions = result.deductions.map(toWireItem)
   return result.removed.length > 0
     ? { deductions, removedDeductions: result.removed.map(({ kind, reason }) => ({ kind, reason })) }
     : { deductions }
@@ -351,24 +384,10 @@ function withRemoved<Item>(deductions: Item[], result: DeductionsEditResult): De
 
 /** The whole edited list for a cancellation or an approval, each changed or added item with its reason. */
 export function toCancellationDeductions(result: DeductionsEditResult): DeductionsBody<CancellationDeductionItem> {
-  const deductions = result.deductions.map((item) => {
-    const out: CancellationDeductionItem = { kind: item.kind, amountCents: item.amountCents }
-    if (item.kind === 'PERCENT' && typeof item.percent === 'number') out.percent = item.percent
-    if (item.reason) out.reason = item.reason
-    return out
-  })
-  return withRemoved(deductions, result)
+  return toBody(result)
 }
 
 /** The whole edited list for `PATCH /sales/refunds/:id/deductions` (§5.4). */
 export function toRefundPatchDeductions(result: DeductionsEditResult): DeductionsBody<RefundPatchDeductionItem> {
-  const deductions = result.deductions.map((item): RefundPatchDeductionItem => {
-    const withReason = item.reason ? { reason: item.reason } : {}
-    if (item.kind === 'PERCENT') return { kind: 'PERCENT', percent: item.percent ?? 0, ...withReason }
-    if (item.kind === 'MANUAL') {
-      return { kind: 'MANUAL', amountCents: item.amountCents, ...(item.note ? { note: item.note } : {}), ...withReason }
-    }
-    return { kind: 'SHIPPING', ...withReason }
-  })
-  return withRemoved(deductions, result)
+  return toBody(result)
 }

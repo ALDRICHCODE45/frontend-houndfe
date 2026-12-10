@@ -14,6 +14,7 @@ import {
   newRefund,
   REFUND_ID,
   refundDetail,
+  t2PatchResponse,
 } from '@/features/POS/refunds/__tests__/fixtures'
 
 const get = vi.mocked(http.get)
@@ -202,6 +203,29 @@ describe('saleApi.updateRefundDeductions (§5.4)', () => {
       ],
     })
     expect(result.version).toBe(4)
+  })
+})
+
+// T9 / doc 74 «Diferencias (T2)» #10: backend T2 answers a partial refund until T3.
+describe('saleApi.updateRefundDeductions — the T2 answer', () => {
+  it('parses the exact T2 partial refund (strict: no other §5.1 field)', async () => {
+    patch.mockResolvedValue({ data: t2PatchResponse() })
+    const result = await saleApi.updateRefundDeductions(REFUND_ID, { expectedVersion: 3, reason: 'Acuerdo', deductions: [{ kind: 'PERCENT', percent: 5, reason: 'Acuerdo' }] })
+    expect(result).toMatchObject({ id: REFUND_ID, version: 4, netCents: 85310, amountCents: 85310, remainingCents: 45310 })
+  })
+
+  it('still rejects an unknown key, another refund or broken money', async () => {
+    patch.mockResolvedValue({ data: t2PatchResponse({ clabe: '012180001234567891' }) })
+    await expect(saleApi.updateRefundDeductions(REFUND_ID, { expectedVersion: 3, reason: 'x', deductions: [] })).rejects.toThrow()
+    patch.mockResolvedValue({ data: t2PatchResponse({ id: 'other' }) })
+    await expect(saleApi.updateRefundDeductions(REFUND_ID, { expectedVersion: 3, reason: 'x', deductions: [] })).rejects.toThrow()
+    patch.mockResolvedValue({ data: t2PatchResponse({ amountCents: 1 }) })
+    await expect(saleApi.updateRefundDeductions(REFUND_ID, { expectedVersion: 3, reason: 'x', deductions: [] })).rejects.toThrow()
+  })
+
+  it('still parses the full §5.1 refund (T3)', async () => {
+    patch.mockResolvedValue({ data: newRefund({ version: 4 }) })
+    expect((await saleApi.updateRefundDeductions(REFUND_ID, { expectedVersion: 3, reason: 'x', deductions: [] })).version).toBe(4)
   })
 })
 

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
-import { apiError, newRefund, REFUND_ID, refundDetail } from '../../__tests__/fixtures'
+import { apiError, legacyRow, newRefund, REFUND_ID, refundDetail } from '../../__tests__/fixtures'
+import { toRefundView, type RefundView } from '../../utils/refundView'
 
 vi.mock('@/features/POS/sales/api/sale.api', () => ({
   saleApi: {
@@ -40,14 +41,14 @@ const USlideover = {
 
 const FULL_CLABE = '012180001234567891'
 
-function mountPanel() {
+function mountPanel(fallback: RefundView | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const wrapper = mount(RefundDetailSlideover, {
     attachTo: document.body,
     props: {
       open: true,
       refundId: REFUND_ID,
-      fallback: null,
+      fallback,
       'onUpdate:open': (value: boolean) => void wrapper.setProps({ open: value }),
     },
     global: {
@@ -85,7 +86,8 @@ describe('RefundDetailSlideover', () => {
     expect(summary).toContain('$799.00')
     expect(summary).toContain('$400.00')
     expect(summary).toContain('$399.00')
-    expect(byTestId(wrapper, 'deductions-editor').text()).toContain('Política de la sucursal')
+    // T2 #4: the policy deduction reads as automatic, per the branch settings.
+    expect(byTestId(wrapper, 'deductions-editor').text()).toContain('Automática · Según la configuración de la sucursal')
     expect(byTestId(wrapper, 'refund-settlements').text()).toContain('SPEI 0012345601')
     expect(byTestId(wrapper, 'refund-settlements').text()).toContain('Laura')
     const history = byTestId(wrapper, 'refund-history').text()
@@ -326,6 +328,20 @@ describe('RefundDetailSlideover', () => {
         expect(byTestId(wrapper, id).exists()).toBe(false)
       }
     })
+  })
+
+  // T9 / doc 74 «Diferencias (T1)» #1 and (T2) #10: before T3 there is no detail endpoint and the
+  // /pending row keeps the doc 06 shape, whose `amountCents` is now the NET. Never call it «Pagado».
+  it('before T3 (detail 404) shows the /pending row: its amount as «A devolver (neto)», never as paid', async () => {
+    getRefund.mockRejectedValue(apiError(404, { statusCode: 404, message: 'Cannot GET /sales/refunds/x' }))
+    const row = legacyRow({ id: REFUND_ID, amountCents: 79900, settledCents: 0, outstandingCents: 79900 })
+    const wrapper = mountPanel(toRefundView(row as never))
+    await flushPromises()
+    const summary = byTestId(wrapper, 'refund-summary').text()
+    expect(summary).toContain('A devolver (neto)')
+    expect(summary).toContain('$799.00')
+    expect(summary).not.toContain('Pagado')
+    expect(byTestId(wrapper, 'deductions-gross').exists()).toBe(false)
   })
 
   it('a missing refund says so', async () => {

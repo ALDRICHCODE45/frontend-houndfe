@@ -31,7 +31,7 @@ export type NotificationType =
   | 'credit.bot_over_limit'
   /** Handoff 74 §9 (T1): the bot cancelled a sale and money is still owed to the customer. */
   | 'refund.bot_cancel_pending'
-  /** Handoff 74 §9 (T2): a CANCELLATION request waits for approval, and its one-time reminder. */
+  /** Handoff 74 §9 (T2): a CANCELLATION request waits for approval, and its repeating reminder. */
   | 'sale.cancel_approval_pending'
   | 'sale.cancel_approval_reminder'
 

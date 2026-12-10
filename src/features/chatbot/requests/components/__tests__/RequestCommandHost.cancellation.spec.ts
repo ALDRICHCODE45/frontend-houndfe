@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
+import { chatbotRequestKeys } from '../../constants/queryKeys'
 import { axiosError } from '../../composables/__tests__/withQuery'
 import { makeCancellationDetail } from '../../utils/detail-fixture'
 import type {
@@ -82,8 +83,7 @@ const STUBS = {
   },
 }
 
-function mountHost(detail: ChatbotRequestDetail = makeCancellationDetail()) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function mountHost(detail: ChatbotRequestDetail = makeCancellationDetail(), client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return mount(RequestCommandHost, {
     props: { detail },
     global: { plugins: [[VueQueryPlugin, { queryClient: client }]], stubs: STUBS },
@@ -148,16 +148,17 @@ describe('CANCELLATION resolve — bodies', () => {
     const wrapper = mountHost()
     await start(wrapper, 'RESOLVE')
 
-    await byId(wrapper, 'deduction-amount-0').setValue('50')
+    // T9 / doc 74 «Diferencias (T2)» #2: SHIPPING is the server's (bare, no amount); MANUAL carries
+    // its amount and optional note.
+    expect(wrapper.find('[data-testid="deduction-amount-0"]').exists()).toBe(false)
     await byId(wrapper, 'deduction-add').trigger('click')
     await byId(wrapper, 'deduction-amount-1').setValue('20')
+    await byId(wrapper, 'deduction-note-1').setValue('Bolsa abierta')
 
     await submit(wrapper)
     expect(api.resolve).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('Escribe el motivo del cambio.')
     expect(wrapper.text()).toContain('Escribe el motivo del ajuste.')
 
-    await byId(wrapper, 'deduction-reason-0').setValue('Se acordó cobrar la mitad')
     await byId(wrapper, 'deduction-reason-1').setValue('Bolsa de regalo abierta')
     await submit(wrapper)
 
@@ -165,8 +166,8 @@ describe('CANCELLATION resolve — bodies', () => {
       expectedVersion: 3,
       action: 'APPROVE_CANCELLATION',
       deductions: [
-        { kind: 'SHIPPING', amountCents: 5000, reason: 'Se acordó cobrar la mitad' },
-        { kind: 'MANUAL', amountCents: 2000, reason: 'Bolsa de regalo abierta' },
+        { kind: 'SHIPPING' },
+        { kind: 'MANUAL', amountCents: 2000, note: 'Bolsa abierta', reason: 'Bolsa de regalo abierta' },
       ],
     })
   })
@@ -198,8 +199,9 @@ describe('CANCELLATION resolve — bodies', () => {
     auth.perms = new Set([...APPROVER, 'update:RefundDeduction'])
     const wrapper = mountHost()
     await start(wrapper, 'RESOLVE')
-    await byId(wrapper, 'deduction-amount-0').setValue('900')
-    await byId(wrapper, 'deduction-reason-0').setValue('Error')
+    await byId(wrapper, 'deduction-add').trigger('click')
+    await byId(wrapper, 'deduction-amount-1').setValue('900')
+    await byId(wrapper, 'deduction-reason-1').setValue('Error')
     await submit(wrapper)
 
     expect(api.resolve).not.toHaveBeenCalled()
@@ -268,7 +270,7 @@ describe('CANCELLATION resolve — permission gates', () => {
     auth.perms = new Set([...APPROVER, 'update:RefundDeduction'])
     const wrapper = mountHost()
     await start(wrapper, 'RESOLVE')
-    expect(wrapper.find('[data-testid="deduction-amount-0"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="deduction-remove-0"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="deduction-add"]').exists()).toBe(true)
   })
 
@@ -290,8 +292,9 @@ describe('CANCELLATION resolve — errors in es-MX', () => {
     const wrapper = mountHost()
     await start(wrapper, 'RESOLVE')
     if (edit) {
-      await byId(wrapper, 'deduction-amount-0').setValue('50')
-      await byId(wrapper, 'deduction-reason-0').setValue('Motivo')
+      await byId(wrapper, 'deduction-add').trigger('click')
+      await byId(wrapper, 'deduction-amount-1').setValue('50')
+      await byId(wrapper, 'deduction-reason-1').setValue('Motivo')
     }
     await submit(wrapper)
     return wrapper
@@ -342,5 +345,76 @@ describe('CANCELLATION resolve — errors in es-MX', () => {
     expect(byId(wrapper, 'deductions-server-error').text()).toBe(
       'Las deducciones no pueden pasar de lo pagado ($700.00).',
     )
+  })
+
+  // T9 / doc 74 «Diferencias (T2)» #6: resolve errors use the inbox envelope {statusCode, code, message, current}.
+  const CURRENT = { version: 3, status: 'IN_PROGRESS', claimedBy: { id: 'u-1', displayName: 'Laura' } }
+
+  it('400 VALIDATION_ERROR on an approval (an invalid deduction) lands on the deductions, without a notice', async () => {
+    const wrapper = await failWith(400, { code: 'VALIDATION_ERROR', message: 'VALIDATION_ERROR', current: CURRENT }, true)
+    expect(byId(wrapper, 'deductions-server-error').text()).toBe(
+      'Revisa las deducciones: un ajuste manual necesita un monto de al menos $0.01 y el porcentaje va de 0.01 a 100.',
+    )
+    expect(wrapper.find('[data-testid="command-notice"]').exists()).toBe(false)
+  })
+
+  it('after a rejection, the corrected retry is sent with a new Idempotency-Key', async () => {
+    const wrapper = await failWith(400, { code: 'VALIDATION_ERROR', message: 'VALIDATION_ERROR', current: CURRENT }, true)
+    api.resolve.mockResolvedValueOnce(ok())
+    await byId(wrapper, 'deduction-amount-1').setValue('60')
+    await submit(wrapper)
+    expect(api.resolve).toHaveBeenCalledTimes(2)
+    expect(api.resolve.mock.calls[1]![1]).toMatchObject({
+      deductions: [{ kind: 'SHIPPING' }, { kind: 'MANUAL', amountCents: 6000, reason: 'Motivo' }],
+    })
+    expect(api.resolve.mock.calls[1]![2]).not.toBe(api.resolve.mock.calls[0]![2])
+    expect(toastAdd.mock.calls[toastAdd.mock.calls.length - 1]![0].title).toBe('Solicitud resuelta')
+  })
+
+  it.each([
+    [403, 'REFUND_DEDUCTION_FORBIDDEN', 'command-notice', 'No tienes permiso para cambiar las deducciones.'],
+    [400, 'REFUND_DEDUCTION_REASON_REQUIRED', 'deductions-server-error', 'Escribe el motivo de cada deducción que cambiaste o agregaste.'],
+    [422, 'DEDUCTIONS_EXCEED_GROSS', 'deductions-server-error', 'Las deducciones no pueden pasar de lo pagado ($898.00).'],
+  ])('the exact inbox envelope %i %s is read by its code', async (status, code, where, copy) => {
+    const wrapper = await failWith(status, { code, message: code, current: CURRENT, grossCents: 89800 }, true)
+    expect(byId(wrapper, where).text()).toContain(copy)
+  })
+})
+
+// T9 / doc 74 «Diferencias (T2)» #14: approving or rejecting a request whose sale was already
+// cancelled elsewhere answers 200 with the request CANCELLED (SALE_CANCELED), not a 409.
+describe('CANCELLATION resolve — the sale was already cancelled elsewhere', () => {
+  const closedBySystem = (): ChatbotRequestCommandResponse => ({
+    request: { ...ok().request, status: 'CANCELLED', displayStatus: 'CANCELLED', cancelReason: 'SALE_CANCELED' },
+  })
+
+  it.each(['APPROVE', 'REJECT'])('%s: a neutral notice, never «resuelta», and the request and counts refresh', async (option) => {
+    api.resolve.mockResolvedValue(closedBySystem())
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(chatbotRequestKeys.counts('tenant-1'), { open: 1 })
+    const wrapper = mountHost(makeCancellationDetail(), client)
+    await start(wrapper, 'RESOLVE')
+    if (option === 'REJECT') {
+      await pick(wrapper, 'REJECT')
+      await byId(wrapper, 'cancellation-reason').setValue('Ya salió')
+      await byId(wrapper, 'cancellation-customer-reason').setValue('Tu pedido va en camino.')
+    }
+    await submit(wrapper)
+
+    expect(toastAdd).toHaveBeenCalledExactlyOnceWith({
+      title: 'La venta ya se canceló por otro lado; la solicitud se cerró.',
+      color: 'neutral',
+    })
+    expect(JSON.stringify(toastAdd.mock.calls)).not.toMatch(/resuelta|aprob|rechaz/i)
+    expect(client.getQueryState(chatbotRequestKeys.counts('tenant-1'))?.isInvalidated).toBe(true)
+    expect(wrapper.find('[data-testid="cancellation-form"]').exists()).toBe(false)
+  })
+
+  it('a RESOLVED answer keeps the success toast', async () => {
+    api.resolve.mockResolvedValue(ok())
+    const wrapper = mountHost()
+    await start(wrapper, 'RESOLVE')
+    await submit(wrapper)
+    expect(toastAdd.mock.calls[0]![0].title).toBe('Solicitud resuelta')
   })
 })

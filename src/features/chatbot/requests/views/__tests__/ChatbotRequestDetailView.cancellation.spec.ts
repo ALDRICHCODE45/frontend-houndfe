@@ -7,8 +7,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
-import { DETAIL_STUBS, makeCancellationDetail, makeDetail } from '../../utils/detail-fixture'
-import type { ChatbotRequestDetail } from '../../interfaces/chatbot-request.types'
+import { DETAIL_STUBS, makeCancellationDecision, makeCancellationDetail, makeDetail } from '../../utils/detail-fixture'
+import type { CancellationDecision, ChatbotRequestDetail } from '../../interfaces/chatbot-request.types'
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: 'req-1' } }),
@@ -148,6 +148,89 @@ describe('CANCELLATION detail — what it shows', () => {
       ),
     )
     expect(wrapper.get('[data-testid="decision-resolution"]').text()).toContain('Aprobó la cancelación')
+  })
+})
+
+// T9 / doc 74 «Diferencias (T2)» #6: `resolution` = {action, reason?, customerReason?, deductions?,
+// removedDeductions?} plus resolvedBy/resolvedAt; the resolved detail shows each part.
+describe('CANCELLATION detail — the resolution', () => {
+  const resolved = (resolution: Record<string, unknown>) =>
+    makeCancellationDetail(
+      { resolution: { resolvedBy: { id: 'u-2', displayName: 'Ana' }, resolvedAt: '2026-12-11T18:00:00.000Z', ...resolution } as CancellationDecision['resolution'] },
+      { status: 'RESOLVED', displayStatus: 'RESOLVED', allowedActions: [] },
+    )
+
+  it('an approval with edited deductions shows the note, each deduction and each removed one with its reason', async () => {
+    const wrapper = await mountView(
+      resolved({
+        action: 'APPROVE_CANCELLATION',
+        reason: 'Todo en orden',
+        deductions: [
+          { kind: 'PERCENT', percent: 5, reason: 'Se acordó 5 %' },
+          { kind: 'MANUAL', amountCents: 2000, note: 'Bolsa abierta', reason: 'Bolsa de regalo abierta' },
+        ],
+        removedDeductions: [{ kind: 'SHIPPING', reason: 'Recogió en tienda' }],
+      }),
+    )
+    const block = wrapper.get('[data-testid="cancellation-resolution"]')
+    expect(block.get('[data-testid="cancellation-resolution-note"]').text()).toContain('Todo en orden')
+    const rows = block.findAll('[data-testid="cancellation-resolution-deduction"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.text()).toContain('Cargo por cancelación (5 %)')
+    expect(rows[0]!.text()).toContain('Se acordó 5 %')
+    expect(rows[1]!.text()).toContain('Ajuste manual')
+    expect(rows[1]!.text()).toContain('−$20.00')
+    expect(rows[1]!.text()).toContain('Bolsa abierta')
+    expect(block.get('[data-testid="cancellation-resolution-removed"]').text()).toContain('Envío pagado')
+    expect(block.get('[data-testid="cancellation-resolution-removed"]').text()).toContain('Recogió en tienda')
+    expect(wrapper.get('[data-testid="decision-resolution"]').text()).toContain('Ana')
+  })
+
+  it('an approval without edits says the branch deductions applied', async () => {
+    const wrapper = await mountView(resolved({ action: 'APPROVE_CANCELLATION' }))
+    expect(wrapper.get('[data-testid="cancellation-resolution"]').text()).toContain('Se aplicaron las deducciones de la sucursal.')
+  })
+
+  it('a rejection shows the internal reason and the message sent to the customer', async () => {
+    const wrapper = await mountView(
+      resolved({ action: 'REJECT_CANCELLATION', reason: 'Ya salió a ruta', customerReason: 'Tu pedido ya está en camino; te llega hoy.' }),
+    )
+    const block = wrapper.get('[data-testid="cancellation-resolution"]')
+    expect(block.get('[data-testid="cancellation-resolution-note"]').text()).toContain('Ya salió a ruta')
+    expect(block.get('[data-testid="cancellation-resolution-customer"]').text()).toContain('Tu pedido ya está en camino; te llega hoy.')
+    expect(block.find('[data-testid="cancellation-resolution-deduction"]').exists()).toBe(false)
+  })
+
+  it('an open request has no resolution block', async () => {
+    const wrapper = await mountView(makeCancellationDetail())
+    expect(wrapper.find('[data-testid="cancellation-resolution"]').exists()).toBe(false)
+  })
+})
+
+// T9 / doc 74 «Diferencias (T2)» #7: the exact T2 decision (reminderCount/lastReminderAt instead of
+// reminderSentAt; `deductions` / `netCents` null before approval; no overdueAt).
+describe('CANCELLATION detail — the T2 decision', () => {
+  it('reads the expected deductions and net, and the reminders, with deductions/netCents null', async () => {
+    const { reminderSentAt: _omitted, ...base } = makeCancellationDecision()
+    const decision: CancellationDecision = {
+      ...base,
+      refundPreview: {
+        grossCents: 89800,
+        expectedDeductions: [{ kind: 'SHIPPING', amountCents: 9900, percent: null }],
+        expectedNetCents: 79900,
+        deductions: null,
+        netCents: null,
+        destination: { type: 'BANK_TRANSFER', holderName: 'Juan Pérez López', bankName: 'BBVA MEXICO', clabeLast4: '7899' },
+      },
+      reminderCount: 2,
+      lastReminderAt: '2026-11-12T17:00:00.000Z',
+    }
+    const wrapper = await mountView(makeCancellationDetail(decision, { overdueAt: null, createdAt: '2026-11-11T17:00:00.000Z' }))
+    const preview = wrapper.get('[data-testid="cancellation-decision"]').get('[data-testid="deductions-editor"]')
+    expect(preview.text()).toContain('Envío pagado')
+    expect(preview.get('[data-testid="deductions-net"]').text()).toContain('$799.00')
+    expect(wrapper.get('[data-testid="sla-panel"]').get('[data-testid="no-clock"]').text()).toContain('Sin tiempo límite')
+    expect(wrapper.get('[data-testid="sla-panel"]').text()).toContain('Se recordó 2 veces')
   })
 })
 

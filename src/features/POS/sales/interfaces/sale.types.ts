@@ -513,15 +513,14 @@ export type SaleRefundDeductionKind = 'SHIPPING' | 'PERCENT' | 'MANUAL'
 
 /**
  * Handoff 74 §3.2 / L2: one item of `deductions[]` in `POST /sales/:id/cancel`. Sent only when the
- * list differs from the expected one; each changed or added item carries its `reason` (1–500). For an
- * edited PERCENT the server recomputes `amountCents` from `percent` (L3).
+ * list differs from the expected one; each changed or added item carries its `reason` (1–500).
+ * Doc 74 «Diferencias (T2)» #2: SHIPPING and PERCENT amounts are always computed by the server (a
+ * sent amount is ignored), so they carry none; MANUAL carries its amount (≥ 1) and an optional note.
  */
-export interface SaleCancelDeductionInput {
-  kind: SaleRefundDeductionKind
-  amountCents: number
-  percent?: number
-  reason?: string
-}
+export type SaleCancelDeductionInput =
+  | { kind: 'SHIPPING'; reason?: string }
+  | { kind: 'PERCENT'; percent: number; reason?: string }
+  | { kind: 'MANUAL'; amountCents: number; note?: string; reason?: string }
 
 /** L3: an expected deduction removed when cancelling, with its reason. */
 export interface SaleCancelRemovedDeduction {

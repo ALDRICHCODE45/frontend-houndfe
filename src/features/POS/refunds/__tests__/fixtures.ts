@@ -19,7 +19,8 @@ export function newRefund(patch: Record<string, unknown> = {}): Record<string, u
         kind: 'SHIPPING',
         amountCents: 9900,
         percent: null,
-        reason: 'Política de la sucursal',
+        // Doc 74 «Diferencias (T2)» #4: a policy deduction has no reason and no user.
+        reason: null,
         byUser: null,
         at: '2026-12-10T18:02:11.000Z',
       },
@@ -89,6 +90,33 @@ export function refundDetail(patch: Record<string, unknown> = {}): Record<string
         after: { grossCents: 89800, netCents: 79900, destination: { type: 'BANK_TRANSFER', clabeLast4: '7891' } },
       },
     ],
+    ...patch,
+  }
+}
+
+/**
+ * Doc 74 «Diferencias (T2)» #10: the exact `PATCH /sales/refunds/:id/deductions` answer of backend T2,
+ * a partial refund (the rest of §5.1 comes with T3) plus the legacy fields (`amountCents` = net).
+ */
+export function t2PatchResponse(patch: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: REFUND_ID,
+    version: 4,
+    origin: 'SALE_CANCEL',
+    status: 'PARTIALLY_SETTLED',
+    grossCents: 89800,
+    deductions: [
+      { kind: 'PERCENT', amountCents: 4490, percent: 5, reason: 'Se acordó cobrar solo el 5 %', byUser: { id: 'u1', name: 'Laura' }, at: '2026-12-11T09:10:00.000Z' },
+    ],
+    netCents: 85310,
+    settledCents: 40000,
+    remainingCents: 45310,
+    createdAt: '2026-12-10T18:02:11.000Z',
+    saleId: SALE_ID,
+    method: 'transfer',
+    amountCents: 85310,
+    outstandingCents: 45310,
+    reason: 'CUSTOMER_REQUEST',
     ...patch,
   }
 }

@@ -134,6 +134,14 @@ describe('Sale detail sections use the shared section card', () => {
     expect(refunds.get('[data-testid="sale-detail-refunds"]').element.tagName).toBe('SECTION')
   })
 
+  // T9 / doc 74 «Diferencias (T1)» #1: a refund's `amountCents` is now the net to return, not what
+  // was paid, so it reads «A devolver», never «Total».
+  it('labels a refund amount as what is to be returned', () => {
+    const refunds = mountWithUApp(SaleDetailRefundsCard, { props: { refunds: [refund], canSettle: true } })
+    const terms = refunds.findAll('dt').map((dt) => dt.text())
+    expect(terms).toEqual(['A devolver', 'Devuelto', 'Pendiente'])
+  })
+
   it('puts the item count in the section meta, not in a second header', () => {
     const wrapper = cases[0]!.mount()
     expect(wrapper.get('.hf-section-card__meta [data-testid="items-count"]').text()).toBe('1 producto · 1 unidad')

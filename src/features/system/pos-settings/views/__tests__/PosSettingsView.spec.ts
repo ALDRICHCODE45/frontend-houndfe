@@ -485,6 +485,34 @@ describe('PosSettingsView', () => {
       expect(card(wrapper).text()).not.toContain('Escribe un porcentaje de 0.01 a 100, con hasta dos decimales.')
     })
 
+    // T9 (doc 74 «Diferencias (T2)» #1): the exact T2 body, percent key `refundDeductionPolicy.percent`.
+    it('shows the exact T2 400 (root fields) under the percent input', async () => {
+      api.put.mockRejectedValueOnce({
+        response: {
+          status: 400,
+          data: { statusCode: 400, error: 'VALIDATION', message: 'VALIDATION', fields: { 'refundDeductionPolicy.percent': 'PERCENT_OUT_OF_RANGE' } },
+        },
+      })
+      const wrapper = await mountWith({ refundDeductionPolicy: { type: 'PERCENT', percent: 10 } })
+      await input(wrapper, 'pos-cancel-percent').setValue('12')
+      await cancelSave(wrapper).trigger('click')
+      await flushPromises()
+      expect(card(wrapper).text()).toContain('Escribe un porcentaje de 0.01 a 100, con hasta dos decimales.')
+      expect(input(wrapper, 'pos-cancel-percent').attributes('aria-invalid')).toBe('true')
+      expect(card(wrapper).text()).toContain('Revisa los campos marcados.')
+    })
+
+    it('says an INVALID mode on the save line', async () => {
+      api.put.mockRejectedValueOnce({
+        response: { status: 400, data: { statusCode: 400, error: 'VALIDATION', message: 'VALIDATION', fields: { botCancelMode: 'INVALID' } } },
+      })
+      const wrapper = await mountWith({})
+      await radio(wrapper, 'pos-cancel-mode', 'Pedir siempre aprobación').trigger('click')
+      await cancelSave(wrapper).trigger('click')
+      await flushPromises()
+      expect(card(wrapper).text()).toContain('Elige una opción válida para las cancelaciones por WhatsApp.')
+    })
+
     it('saving it keeps an unsaved edit in another card, and the other cards never send its keys', async () => {
       const wrapper = mountView()
       await flushPromises()

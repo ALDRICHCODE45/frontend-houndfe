@@ -134,36 +134,64 @@ export interface CancellationFieldErrors {
   percentError?: string
 }
 
-const FIELD_CODE_COPY: Record<string, string> = {
-  THRESHOLD_REQUIRED: THRESHOLD_REQUIRED_ERROR,
+export const THRESHOLD_INVALID_ERROR = 'Escribe un monto válido, de $0.00 en adelante.'
+export const PERCENT_NOT_ALLOWED_ERROR = 'El porcentaje solo aplica con «Descontar un porcentaje».'
+export const MODE_INVALID_ERROR = 'Elige una opción válida para las cancelaciones por WhatsApp.'
+export const POLICY_INVALID_ERROR = 'Elige una opción válida en «Al reembolsar».'
+
+/** Doc 74 «Diferencias (T2)» #1: the code of each field key, in Spanish. */
+const THRESHOLD_COPY: Record<string, string> = { THRESHOLD_REQUIRED: THRESHOLD_REQUIRED_ERROR, INVALID: THRESHOLD_INVALID_ERROR }
+const PERCENT_COPY: Record<string, string> = {
   PERCENT_REQUIRED: PERCENT_REQUIRED_ERROR,
   PERCENT_OUT_OF_RANGE: PERCENT_ERROR,
-  REMINDER_HOURS_OUT_OF_RANGE: REMINDER_HOURS_ERROR,
+  PERCENT_NOT_ALLOWED: PERCENT_NOT_ALLOWED_ERROR,
+  INVALID: PERCENT_ERROR,
 }
 
 const asRecord = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
 
 /**
- * Log L3 (backend T2): the settings 400 is `{error: "VALIDATION", fields: {<field>: <code>}}` (read
- * under `details` first, L3). Each known field gets its Spanish message by code (an unknown code on
- * a known field gets that field's generic text). `null` when the 400 has no such `fields` (an older
- * backend: {@link cancellationSaveError} keeps its regex fallback) or for any other status.
+ * Doc 74 «Diferencias (T2)» #1: only the four new fields answer `{statusCode: 400, error: "VALIDATION",
+ * message, fields: {<field>: <code>}}` at the root (also read under `details`, L3). `null` for any
+ * other status or an older 400 (the fields of docs 70/72 keep their validation-pipe 400).
+ */
+function validationFields(err: unknown): Record<string, string> | null {
+  if (readApiErrorEnvelope(err).status !== 400) return null
+  const body = asRecord(asRecord(asRecord(err)?.response)?.data)
+  const fields = asRecord(body?.fields) ?? asRecord(asRecord(body?.details)?.fields)
+  if (!fields) return null
+  const codes: Record<string, string> = {}
+  for (const [field, code] of Object.entries(fields)) codes[field] = typeof code === 'string' ? code : 'INVALID'
+  return codes
+}
+
+/** `refundDeductionPolicy` alone or `.type` is the choice itself; anything with a percent code is the percent. */
+const isPolicyChoice = (field: string, code: string) =>
+  (field === 'refundDeductionPolicy' || field === 'refundDeductionPolicy.type') && !code.startsWith('PERCENT_')
+
+/**
+ * The field errors the card shows under its inputs. The mode and the policy type have no input of
+ * their own: {@link cancellationSaveError} names them. `null` when no field of the card is marked.
  */
 export function cancellationFieldErrors(err: unknown): CancellationFieldErrors | null {
-  const envelope = readApiErrorEnvelope(err)
-  if (envelope.status !== 400) return null
-  const body = asRecord(asRecord(asRecord(err)?.response)?.data)
-  const fields = asRecord(asRecord(body?.details)?.fields) ?? asRecord(body?.fields)
+  const fields = validationFields(err)
   if (!fields) return null
   const errors: CancellationFieldErrors = {}
-  for (const [field, rawCode] of Object.entries(fields)) {
-    const copy = typeof rawCode === 'string' ? FIELD_CODE_COPY[rawCode] : undefined
-    if (field.startsWith('botCancelApprovalThresholdCents')) errors.thresholdError = copy ?? THRESHOLD_REQUIRED_ERROR
-    else if (field.startsWith('botCancelApprovalReminderHours')) errors.reminderHoursError = copy ?? REMINDER_HOURS_ERROR
-    else if (field.startsWith('refundDeductionPolicy')) errors.percentError = copy ?? PERCENT_ERROR
+  for (const [field, code] of Object.entries(fields)) {
+    if (field === 'botCancelApprovalThresholdCents') errors.thresholdError = THRESHOLD_COPY[code] ?? THRESHOLD_REQUIRED_ERROR
+    else if (field === 'botCancelApprovalReminderHours') errors.reminderHoursError = REMINDER_HOURS_ERROR
+    else if (field.startsWith('refundDeductionPolicy') && !isPolicyChoice(field, code)) errors.percentError = PERCENT_COPY[code] ?? PERCENT_ERROR
   }
   return Object.keys(errors).length > 0 ? errors : null
+}
+
+/** What only the save line can say: a choice without an input, or a percent the hidden input cannot show. */
+function saveLineOnly(fields: Record<string, string>): string | null {
+  if (fields.botCancelMode) return MODE_INVALID_ERROR
+  if (Object.entries(fields).some(([field, code]) => isPolicyChoice(field, code))) return POLICY_INVALID_ERROR
+  if (Object.values(fields).includes('PERCENT_NOT_ALLOWED')) return PERCENT_NOT_ALLOWED_ERROR
+  return null
 }
 
 /**
@@ -175,7 +203,12 @@ export function cancellationSaveError(err: unknown): string {
   const envelope = readApiErrorEnvelope(err)
   if (envelope.status === 403) return PERMISSION_DENIED_MESSAGE
   if (envelope.status !== 400) return CANCEL_SAVE_FALLBACK
-  if (cancellationFieldErrors(err)) return CANCEL_FIELDS_SUMMARY
+  const fields = validationFields(err)
+  if (fields) {
+    const only = saveLineOnly(fields)
+    if (only) return only
+    if (cancellationFieldErrors(err)) return CANCEL_FIELDS_SUMMARY
+  }
   const named = [...Object.keys(envelope.fieldErrors), envelope.message ?? ''].join(' ')
   if (/refundDeductionPolicy|percent/.test(named)) return PERCENT_ERROR
   if (/botCancelApprovalThresholdCents/.test(named)) return THRESHOLD_REQUIRED_ERROR

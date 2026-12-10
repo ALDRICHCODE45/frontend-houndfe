@@ -52,7 +52,7 @@ const reminderSummary = computed(() => {
 const reminderAt = computed(() => {
   const d = cancellation.value
   if (!d || d.reminderCount === 0) return null
-  return when(d.reminderSentAt)
+  return when(d.reminderSentAt ?? null)
 })
 const assignee = computed(() => {
   const who = props.request.assignee

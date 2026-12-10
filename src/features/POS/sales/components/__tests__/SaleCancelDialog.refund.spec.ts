@@ -116,6 +116,31 @@ describe('SaleCancelDialog — refund preview', () => {
     expect(wrapper.emitted('confirm')).toBeUndefined()
   })
 
+  // T9 / doc 74 «Diferencias (T2)» #5: on a cancelled sale the preview has paidCents 0 and no deductions.
+  it('a preview of a cancelled sale (paid 0, no deductions) only says why: no refund block, no destination', async () => {
+    const wrapper = await mountReady(
+      {},
+      { cancellable: false, cancelBlockReason: 'CANCELED', paidCents: 0, expectedDeductions: [], expectedNetCents: 0, policy: { type: 'SHIPPING', percent: null } },
+    )
+    expect(byId(wrapper, 'sale-cancel-blocked').text()).toBe('La venta ya está cancelada.')
+    expect(wrapper.find('[data-testid="deductions-editor"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="sale-cancel-policy"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="sale-cancel-destination"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="sale-cancel-refund-note"]').exists()).toBe(false)
+  })
+
+  it('a preview with nothing paid shows nothing extra and confirms like a sale without payments', async () => {
+    const wrapper = await mountReady(
+      {},
+      { cancellable: true, cancelBlockReason: null, paidCents: 0, expectedDeductions: [], expectedNetCents: 0, policy: { type: 'NONE', percent: null } },
+    )
+    expect(wrapper.find('[data-testid="sale-cancel-refund"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="sale-cancel-destination"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="sale-cancel-refund-note"]').exists()).toBe(false)
+    await confirmWith(wrapper, 'ORDER_ERROR')
+    expect(wrapper.emitted('confirm')).toEqual([['ORDER_ERROR', null]])
+  })
+
   it.each([
     ['endpoint missing (older backend)', { response: { status: 404, data: { statusCode: 404, message: 'Cannot GET' } } }],
     ['any other failure', new Error('boom')],
@@ -153,17 +178,18 @@ describe('SaleCancelDialog — deductions', () => {
     expect(wrapper.emitted('confirm')).toEqual([['CUSTOMER_REQUEST', null, {}]])
   })
 
-  it('an edited amount needs its reason, then sends the whole list with it', async () => {
+  // T9 / doc 74 «Diferencias (T2)» #2: SHIPPING and PERCENT amounts are the server's; only MANUAL
+  // carries its amount (≥ 1) and its optional note (≤ 200).
+  it('an added manual deduction needs its reason, then sends the whole list (SHIPPING bare, MANUAL with note)', async () => {
     const wrapper = await mountReady({ canEditDeductions: true })
-    await byId(wrapper, 'deduction-amount-0').setValue('50')
+    expect(wrapper.find('[data-testid="deduction-amount-0"]').exists()).toBe(false)
     await byId(wrapper, 'deduction-add').trigger('click')
     await byId(wrapper, 'deduction-amount-1').setValue('20')
+    await byId(wrapper, 'deduction-note-1').setValue(' Bolsa abierta ')
     await confirmWith(wrapper)
     expect(wrapper.emitted('confirm')).toBeUndefined()
-    expect(wrapper.text()).toContain('Escribe el motivo del cambio.')
     expect(wrapper.text()).toContain('Escribe el motivo del ajuste.')
 
-    await byId(wrapper, 'deduction-reason-0').setValue('Se acordó cobrar la mitad')
     await byId(wrapper, 'deduction-reason-1').setValue('Bolsa de regalo abierta')
     await byId(wrapper, 'sale-cancel-confirm').trigger('click')
     expect(wrapper.emitted('confirm')).toEqual([
@@ -172,12 +198,29 @@ describe('SaleCancelDialog — deductions', () => {
         null,
         {
           deductions: [
-            { kind: 'SHIPPING', amountCents: 5000, reason: 'Se acordó cobrar la mitad' },
-            { kind: 'MANUAL', amountCents: 2000, reason: 'Bolsa de regalo abierta' },
+            { kind: 'SHIPPING' },
+            { kind: 'MANUAL', amountCents: 2000, note: 'Bolsa abierta', reason: 'Bolsa de regalo abierta' },
           ],
         },
       ],
     ])
+  })
+
+  it('an unedited dialog never sends deductions (no permission gate), whatever the expected values', async () => {
+    const wrapper = await mountReady(
+      { canEditDeductions: true },
+      {
+        ...PREVIEW,
+        expectedDeductions: [
+          { kind: 'SHIPPING', amountCents: 0, percent: null },
+          { kind: 'PERCENT', amountCents: 2604, percent: 2.9 },
+        ],
+        expectedNetCents: 87196,
+        policy: { type: 'PERCENT', percent: 2.9 },
+      },
+    )
+    await confirmWith(wrapper)
+    expect(wrapper.emitted('confirm')).toEqual([['CUSTOMER_REQUEST', null, {}]])
   })
 
   it('removing an expected deduction sends removedDeductions with its reason (L3)', async () => {
@@ -192,7 +235,7 @@ describe('SaleCancelDialog — deductions', () => {
     ])
   })
 
-  it('an edited percent sends the percent and the local half-up preview', async () => {
+  it('a percent-only edit sends the percent with its reason, never an amount', async () => {
     const wrapper = await mountReady(
       { canEditDeductions: true },
       { ...PREVIEW, expectedDeductions: [{ kind: 'PERCENT', amountCents: 8980, percent: 10 }], expectedNetCents: 80820, policy: { type: 'PERCENT', percent: 10 } },
@@ -201,7 +244,26 @@ describe('SaleCancelDialog — deductions', () => {
     await byId(wrapper, 'deduction-reason-0').setValue('Cliente frecuente')
     await confirmWith(wrapper)
     expect(wrapper.emitted('confirm')![0]![2]).toEqual({
-      deductions: [{ kind: 'PERCENT', amountCents: 4939, percent: 5.5, reason: 'Cliente frecuente' }],
+      deductions: [{ kind: 'PERCENT', percent: 5.5, reason: 'Cliente frecuente' }],
+    })
+  })
+
+  // T2 #3: after a rejection the corrected retry goes through (the dialog never locks).
+  it('after a server rejection, a corrected retry emits again', async () => {
+    const wrapper = await mountReady({ canEditDeductions: true })
+    await byId(wrapper, 'deduction-add').trigger('click')
+    await byId(wrapper, 'deduction-amount-1').setValue('20')
+    await byId(wrapper, 'deduction-reason-1').setValue('Ajuste')
+    await confirmWith(wrapper)
+    await wrapper.setProps({
+      refundError: { code: 'REFUND_DEDUCTION_INVALID', field: 'deductions', message: 'Revisa las deducciones.' },
+    })
+    expect(byId(wrapper, 'deductions-server-error').text()).toBe('Revisa las deducciones.')
+    await byId(wrapper, 'deduction-amount-1').setValue('25')
+    await byId(wrapper, 'sale-cancel-confirm').trigger('click')
+    expect(wrapper.emitted('confirm')).toHaveLength(2)
+    expect(wrapper.emitted('confirm')![1]![2]).toEqual({
+      deductions: [{ kind: 'SHIPPING' }, { kind: 'MANUAL', amountCents: 2500, reason: 'Ajuste' }],
     })
   })
 
@@ -303,6 +365,42 @@ describe('SaleCancelDialog — after success', () => {
     expect(wrapper.find('[data-testid="sale-cancel-confirm"]').exists()).toBe(false)
     await byId(wrapper, 'sale-cancel-summary-close').trigger('click')
     expect(wrapper.emitted('update:open')).toEqual([[false]])
+  })
+
+  // T2 #4: the cancel response brings full deduction objects; a policy one reads as automatic.
+  it('lists each deduction: the policy one as automatic, a changed one with who and why', async () => {
+    const wrapper = await mountReady({
+      result: {
+        ...RESULT,
+        refund: {
+          ...RESULT.refund!,
+          deductions: [
+            { kind: 'SHIPPING', amountCents: 9900, percent: null, reason: null, byUser: null, at: '2026-12-10T18:00:00.000Z' },
+            { kind: 'MANUAL', amountCents: 2000, percent: null, reason: 'Bolsa abierta', byUser: { id: 'u1', name: 'Laura' }, at: '2026-12-10T18:00:00.000Z' },
+          ],
+          netCents: 77900,
+          remainingCents: 77900,
+        },
+      },
+    })
+    const rows = wrapper.findAll('[data-testid="sale-cancel-summary-deduction"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.text()).toContain('Envío pagado')
+    expect(rows[0]!.text()).toContain('−$99.00')
+    expect(rows[0]!.text()).toContain('Automática · Según la configuración de la sucursal')
+    expect(rows[1]!.text()).toContain('Ajuste manual')
+    expect(rows[1]!.text()).toContain('Bolsa abierta')
+    expect(rows[1]!.text()).toContain('Laura')
+  })
+
+  // T1 #3: the T1 response carries `deductions: []` and `destination: null`.
+  it('a T1 refund (no deductions, no destination) shows the net and the counter', async () => {
+    const wrapper = await mountReady({
+      result: { ...RESULT, refund: { refundId: 'r-9', grossCents: 89800, deductions: [], netCents: 89800, remainingCents: 89800, destination: null } },
+    })
+    expect(byId(wrapper, 'sale-cancel-summary-net').text()).toBe('$898.00')
+    expect(wrapper.find('[data-testid="sale-cancel-summary-deduction"]').exists()).toBe(false)
+    expect(byId(wrapper, 'sale-cancel-summary-destination').text()).toBe('Pagar en mostrador')
   })
 
   it('a refund paid at the counter says so', async () => {

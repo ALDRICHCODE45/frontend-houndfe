@@ -5,13 +5,13 @@
  */
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { clabeDigits, validateClabe } from '@/core/shared/payments/clabe'
+import { DEDUCTION_INVALID_MESSAGE } from '@/core/shared/refunds/deductions'
 import type { RefundDestinationInput } from '../interfaces/pending-refund.types'
 import type {
   SaleCancelDeductionInput,
   SaleCancelExpectedDeduction,
   SaleCancelPreview,
   SaleCancelRefundChoice,
-  SaleRefundDeductionKind,
   SaleRefundDestination,
 } from '../interfaces/sale.types'
 
@@ -69,26 +69,36 @@ export function cancelBlockReasonText(reason: string | null | undefined): string
 
 // ─── Wire ─────────────────────────────────────────────────────────────────────
 
-const KINDS: readonly SaleRefundDeductionKind[] = ['SHIPPING', 'PERCENT', 'MANUAL']
+/**
+ * One deduction item of `POST /sales/:id/cancel`, rebuilt so only contract keys reach the wire.
+ * Doc 74 «Diferencias (T2)» #2: SHIPPING and PERCENT amounts are always computed by the server (a
+ * sent `amountCents` is ignored), so none is sent; MANUAL carries its amount (≥ 1) and an optional
+ * note (≤ 200). `reason` only when given (a changed or added item). Unknown kinds are dropped.
+ */
+function toCancelDeduction(item: SaleCancelDeductionInput): SaleCancelDeductionInput | null {
+  const reason = item.reason?.trim()
+  const withReason = reason ? { reason } : {}
+  if (item.kind === 'SHIPPING') return { kind: 'SHIPPING', ...withReason }
+  if (item.kind === 'PERCENT') return { kind: 'PERCENT', percent: item.percent, ...withReason }
+  if (item.kind === 'MANUAL') {
+    const note = item.note?.trim()
+    return { kind: 'MANUAL', amountCents: item.amountCents, ...(note ? { note } : {}), ...withReason }
+  }
+  return null
+}
 
 /**
  * The optional refund fields of `POST /sales/:id/cancel`, rebuilt so only contract keys reach the
- * wire: `deductions[]` (kind, amountCents, percent on PERCENT, trimmed reason when given),
- * `removedDeductions[]` (kind, trimmed reason; only when not empty) and `refundDestination`
- * (18 CLABE digits and the trimmed holder, or a bare STORE_CREDIT; absent = paid at the counter).
+ * wire: `deductions[]` (see {@link toCancelDeduction}), `removedDeductions[]` (kind, trimmed reason;
+ * only when not empty) and `refundDestination` (18 CLABE digits and the trimmed holder, or a bare
+ * STORE_CREDIT; absent = paid at the counter).
  */
 export function toCancelRefundBody(choice: SaleCancelRefundChoice): SaleCancelRefundChoice {
   const body: SaleCancelRefundChoice = {}
   if (choice.deductions) {
     body.deductions = choice.deductions
-      .filter((item) => KINDS.includes(item.kind))
-      .map((item) => {
-        const out: SaleCancelDeductionInput = { kind: item.kind, amountCents: item.amountCents }
-        if (item.kind === 'PERCENT' && typeof item.percent === 'number') out.percent = item.percent
-        const reason = item.reason?.trim()
-        if (reason) out.reason = reason
-        return out
-      })
+      .map(toCancelDeduction)
+      .filter((item): item is SaleCancelDeductionInput => item !== null)
   }
   if (choice.removedDeductions?.length) {
     body.removedDeductions = choice.removedDeductions.map((item) => ({ kind: item.kind, reason: item.reason.trim() }))
@@ -168,6 +178,11 @@ const REFUND_ERRORS: Record<string, { field: CancelRefundErrorField; message: (d
   REFUND_DEDUCTION_REASON_REQUIRED: {
     field: 'deductions',
     message: () => 'Escribe el motivo de cada deducción que cambies, agregues o quites.',
+  },
+  // Doc 74 «Diferencias (T2)» #3: MANUAL without an amount ≥ 1 or an invalid percent.
+  REFUND_DEDUCTION_INVALID: {
+    field: 'deductions',
+    message: () => DEDUCTION_INVALID_MESSAGE,
   },
   DEDUCTIONS_EXCEED_GROSS: {
     field: 'deductions',

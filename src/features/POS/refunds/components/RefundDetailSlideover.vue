@@ -240,8 +240,12 @@ const customerPhone = computed(() => refund.value?.customer?.phone ?? null)
 
             <section class="refund-settle__summary" data-testid="refund-summary" aria-label="Montos del reembolso">
               <dl class="refund-detail__amounts">
-                <div><dt>Pagado (bruto)</dt><dd class="hf-figure">{{ formatCentsMXN(refund.grossCents) }}</dd></div>
-                <div><dt>Neto</dt><dd class="hf-figure">{{ formatCentsMXN(refund.netCents) }}</dd></div>
+                <template v-if="refund.grossKnown">
+                  <div><dt>Pagado (bruto)</dt><dd class="hf-figure">{{ formatCentsMXN(refund.grossCents) }}</dd></div>
+                  <div><dt>Neto</dt><dd class="hf-figure">{{ formatCentsMXN(refund.netCents) }}</dd></div>
+                </template>
+                <!-- Doc 74 «Diferencias (T1)» #1: a /pending row only brings the net (`amountCents`). -->
+                <div v-else><dt>A devolver (neto)</dt><dd class="hf-figure">{{ formatCentsMXN(refund.netCents) }}</dd></div>
                 <div><dt>Devuelto</dt><dd class="hf-figure">{{ refund.settledCents ? formatCentsMXN(refund.settledCents) : '—' }}</dd></div>
                 <div><dt>Pendiente</dt><dd class="hf-figure refund-owe">{{ formatCentsMXN(refund.remainingCents) }}</dd></div>
               </dl>
@@ -268,15 +272,17 @@ const customerPhone = computed(() => refund.value?.customer?.phone ?? null)
                   Editar deducciones
                 </UButton>
               </div>
+              <p v-if="!refund.grossKnown" class="refund-detail__muted" data-testid="refund-deductions-unknown">
+                Este reembolso todavía no muestra lo pagado ni sus deducciones; el monto a devolver ya las descuenta.
+              </p>
               <DeductionsEditor
+                v-else
                 :key="editSession"
                 :gross="refund.grossCents"
                 :deductions="editorDeductions"
                 :editable="editorEditable"
                 :show-errors="deductionsTried"
                 :disabled="detail.isSaving.value"
-                :shipping-editable="false"
-                notes
                 :settled-cents="refund.settledCents"
                 @change="onDeductionsChange"
               />

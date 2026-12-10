@@ -51,7 +51,8 @@ const progress = (refund: SaleDetailRefund) =>
 
         <dl class="sale-detail-refund__figures">
           <div>
-            <dt>Total</dt>
+            <!-- Doc 74 «Diferencias (T1)» #1: `amountCents` is the net to return (after deductions). -->
+            <dt>A devolver</dt>
             <dd class="hf-figure">{{ formatCentsMXN(refund.amountCents) }}</dd>
           </div>
           <div>

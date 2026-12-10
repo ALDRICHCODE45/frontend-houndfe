@@ -13,6 +13,7 @@ import type {
   RefundSale,
   RefundSettlementEntry,
   RefundStatus,
+  RefundT2PatchResult,
 } from '@/features/POS/sales/interfaces/pending-refund.types'
 
 /**
@@ -27,6 +28,12 @@ export interface RefundView {
   status: RefundStatus
   origin: RefundOrigin
   grossCents: number
+  /**
+   * The row says what was paid (`grossCents`). A doc 06 row of `/sales/refunds/pending` does not
+   * (doc 74 «Diferencias (T1)» #1, until T3): its `amountCents` is the NET, so `grossCents` here is
+   * only that net and must never be labelled as paid.
+   */
+  grossKnown: boolean
   deductions: RefundDeductionEntry[]
   netCents: number
   settledCents: number
@@ -80,7 +87,7 @@ function openStatus(settledCents: number, remainingCents: number): RefundStatus 
   return settledCents > 0 ? 'PARTIALLY_SETTLED' : 'PENDING'
 }
 
-export function toRefundView(row: Refund | PendingRefundRow, join?: SaleJoin | null): RefundView {
+export function toRefundView(row: Refund | PendingRefundRow | RefundT2PatchResult, join?: SaleJoin | null): RefundView {
   const grossCents = row.grossCents ?? row.amountCents
   const netCents = row.netCents ?? row.amountCents
   const remainingCents = row.remainingCents ?? row.outstandingCents
@@ -114,6 +121,7 @@ export function toRefundView(row: Refund | PendingRefundRow, join?: SaleJoin | n
     status,
     origin,
     grossCents,
+    grossKnown: row.grossCents !== undefined,
     deductions: row.deductions ?? [],
     netCents,
     settledCents: row.settledCents,

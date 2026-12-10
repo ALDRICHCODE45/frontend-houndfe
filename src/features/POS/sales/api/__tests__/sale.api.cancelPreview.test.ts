@@ -53,14 +53,16 @@ describe('saleApi.getCancelPreview (§3.2)', () => {
 describe('saleApi.cancelSale — refund fields (§3, §3.2, L3)', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('sends deductions[] rebuilt: kind, amountCents, percent only on PERCENT, reason only when given', async () => {
+  // T9 / doc 74 «Diferencias (T2)» #2: SHIPPING and PERCENT amounts are always the server's (a sent
+  // amount is ignored), so none goes; MANUAL carries its amount and an optional note (≤ 200).
+  it('sends deductions[] rebuilt: SHIPPING bare, PERCENT with percent, MANUAL with amount and note; reason only when given', async () => {
     vi.mocked(http.post).mockResolvedValue({ data: CANCELLED })
     await saleApi.cancelSale('sale-1', {
       reason: 'CUSTOMER_REQUEST',
       deductions: [
-        { kind: 'SHIPPING', amountCents: 5000, reason: ' Se acordó la mitad ' },
-        { kind: 'PERCENT', amountCents: 4490, percent: 5 },
-        { kind: 'MANUAL', amountCents: 2000, reason: 'Bolsa abierta', extra: 1 } as never,
+        { kind: 'SHIPPING', amountCents: 9900 } as never,
+        { kind: 'PERCENT', amountCents: 4490, percent: 5, reason: ' Se acordó 5 % ' } as never,
+        { kind: 'MANUAL', amountCents: 2000, note: ' Bolsa abierta ', reason: 'Bolsa de regalo abierta', extra: 1 } as never,
       ],
     })
     expect(vi.mocked(http.post).mock.calls[0]).toEqual([
@@ -68,9 +70,9 @@ describe('saleApi.cancelSale — refund fields (§3, §3.2, L3)', () => {
       {
         reason: 'CUSTOMER_REQUEST',
         deductions: [
-          { kind: 'SHIPPING', amountCents: 5000, reason: 'Se acordó la mitad' },
-          { kind: 'PERCENT', amountCents: 4490, percent: 5 },
-          { kind: 'MANUAL', amountCents: 2000, reason: 'Bolsa abierta' },
+          { kind: 'SHIPPING' },
+          { kind: 'PERCENT', percent: 5, reason: 'Se acordó 5 %' },
+          { kind: 'MANUAL', amountCents: 2000, note: 'Bolsa abierta', reason: 'Bolsa de regalo abierta' },
         ],
       },
     ])

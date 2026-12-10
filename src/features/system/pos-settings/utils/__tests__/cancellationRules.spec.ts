@@ -5,8 +5,12 @@ import { posSettingsSchema } from '../../interfaces/pos-settings.types'
 import {
   BOT_CANCEL_MODE_ITEMS,
   DEDUCTION_TYPE_ITEMS,
+  MODE_INVALID_ERROR,
   PERCENT_ERROR,
+  PERCENT_NOT_ALLOWED_ERROR,
+  POLICY_INVALID_ERROR,
   REMINDER_HOURS_ERROR,
+  THRESHOLD_INVALID_ERROR,
   THRESHOLD_REQUIRED_ERROR,
   cancellationChanges,
   cancellationFieldErrors,
@@ -169,6 +173,50 @@ describe('cancellationFieldErrors (400 VALIDATION fields)', () => {
   it('is null for an older backend 400 (the regex fallback answers) and for other statuses', () => {
     expect(cancellationFieldErrors({ response: { status: 400, data: { statusCode: 400, message: 'botCancelApprovalThresholdCents is required' } } })).toBeNull()
     expect(cancellationFieldErrors({ response: { status: 500, data: {} } })).toBeNull()
+  })
+})
+
+// T9 (doc 74 «Diferencias (T2)» #1): the exact T2 400 at the root, with INVALID and PERCENT_NOT_ALLOWED.
+describe('T2 settings 400 (root VALIDATION fields)', () => {
+  const t2 = (fields: Record<string, string>) => ({
+    response: { status: 400, data: { statusCode: 400, error: 'VALIDATION', message: 'VALIDATION', fields } },
+  })
+
+  it('maps refundDeductionPolicy.percent codes to the percent input', () => {
+    expect(cancellationFieldErrors(t2({ 'refundDeductionPolicy.percent': 'PERCENT_REQUIRED' }))).toEqual({
+      percentError: 'Escribe el porcentaje que se descuenta.',
+    })
+    expect(cancellationFieldErrors(t2({ 'refundDeductionPolicy.percent': 'PERCENT_OUT_OF_RANGE' }))).toEqual({ percentError: PERCENT_ERROR })
+    expect(cancellationFieldErrors(t2({ 'refundDeductionPolicy.percent': 'INVALID' }))).toEqual({ percentError: PERCENT_ERROR })
+    expect(cancellationFieldErrors(t2({ 'refundDeductionPolicy.percent': 'PERCENT_NOT_ALLOWED' }))).toEqual({
+      percentError: PERCENT_NOT_ALLOWED_ERROR,
+    })
+  })
+
+  it('PERCENT_NOT_ALLOWED is also said on the save line (the percent input is hidden then)', () => {
+    expect(cancellationSaveError(t2({ 'refundDeductionPolicy.percent': 'PERCENT_NOT_ALLOWED' }))).toBe(PERCENT_NOT_ALLOWED_ERROR)
+  })
+
+  it('maps INVALID on the threshold and the hours under their fields', () => {
+    expect(cancellationFieldErrors(t2({ botCancelApprovalThresholdCents: 'INVALID', botCancelApprovalReminderHours: 'INVALID' }))).toEqual({
+      thresholdError: THRESHOLD_INVALID_ERROR,
+      reminderHoursError: REMINDER_HOURS_ERROR,
+    })
+    expect(cancellationSaveError(t2({ botCancelApprovalThresholdCents: 'THRESHOLD_REQUIRED' }))).toBe('Revisa los campos marcados.')
+  })
+
+  it('INVALID on the mode or the policy type has no input: the save line names the choice', () => {
+    expect(cancellationFieldErrors(t2({ botCancelMode: 'INVALID' }))).toBeNull()
+    expect(cancellationSaveError(t2({ botCancelMode: 'INVALID' }))).toBe(MODE_INVALID_ERROR)
+    expect(cancellationFieldErrors(t2({ refundDeductionPolicy: 'INVALID' }))).toBeNull()
+    expect(cancellationSaveError(t2({ refundDeductionPolicy: 'INVALID' }))).toBe(POLICY_INVALID_ERROR)
+    expect(cancellationSaveError(t2({ 'refundDeductionPolicy.type': 'INVALID' }))).toBe(POLICY_INVALID_ERROR)
+  })
+
+  it('an older field keeps the old 400 (validation pipe), read by the regex fallback', () => {
+    const old = { response: { status: 400, data: { statusCode: 400, error: 'Bad Request', message: ['manualPriceManagerApprovalPercent must not be greater than 100'] } } }
+    expect(cancellationFieldErrors(old)).toBeNull()
+    expect(cancellationSaveError(old)).toBe('Revisa los datos de cancelaciones y reembolsos e intenta de nuevo.')
   })
 })
 

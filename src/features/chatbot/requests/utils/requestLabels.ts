@@ -88,6 +88,8 @@ export const CANCEL_REASON_LABELS: Record<ChatbotRequestCancelReason, string> = 
   SUPERSEDED: 'Unida con otra solicitud',
   AUTO_RESOLVED: 'El chatbot la cerró solo',
   STAFF: 'Cancelada por el personal',
+  // Doc 74 §4.1 / «Diferencias (T2)» #13–#14: the sale of a CANCELLATION was cancelled elsewhere.
+  SALE_CANCELED: 'La venta ya se canceló',
 }
 
 export const STAFF_CANCEL_REASON_LABELS: Record<ChatbotRequestStaffCancelReason, string> = {
