@@ -851,6 +851,8 @@ const createModeSubmitLabel = computed(() => {
 // The other branches are copied AFTER the alta (POST /product-links/copies), not with
 // `alsoCreateIn`: this editor writes the variant prices after POST /products, and a copy taken
 // inside that request would miss them. Same per-branch results and retry as the slideover.
+// Only for who works in more than one branch: a single-branch user sends no extra request (S1).
+const worksInSeveralBranches = computed(() => (authStore.memberships?.length ?? 0) > 1)
 const linkedBranches = useLinkedBranches()
 const linkedDrafts = ref<LinkedBranchDraft[]>([])
 const linkedErrors = ref<Record<string, string>>({})
@@ -875,7 +877,7 @@ const linkedInherited = computed(() => ({
   location: formState.location,
 }))
 watch(
-  isCreateMode,
+  () => isCreateMode.value && worksInSeveralBranches.value,
   (creating) => {
     linkedDrafts.value = []
     linkedErrors.value = {}
@@ -1107,8 +1109,10 @@ useLeaveGuard(() => dirtyCount.value > 0 && !leaveAllowed.value, {
 
 // ── linked-products T3 (S1, S5; handoff 75 §3.3): «En N sucursales», «Varía por sucursal», the jump ──
 // GET /products/:id does not carry `linkedBranchCount`, so the detail reads /linked (shared with the
-// header popover). A product without a group answers `branches: []` and shows nothing.
-const linkedProducts = useLinkedProducts(productId, () => !isCreateMode.value)
+// header popover). A product without a group answers `branches: []` and shows nothing. A
+// single-branch user never reads it (S1): every linked read/write below depends on it.
+const linkedEnabled = computed(() => !isCreateMode.value && worksInSeveralBranches.value)
+const linkedProducts = useLinkedProducts(productId, linkedEnabled)
 const linkedOthers = computed(() => linkedProducts.data.value?.branches ?? [])
 /** linked-products T4: variant link key → its name here (GET /products/:id `variantLinkKey`). */
 function variantNameByLinkKey(linkKey: string): string | null {
@@ -1146,7 +1150,17 @@ function variesValues(...keys: string[]): string[] {
 // that is not linked saves exactly as before. Sections reach it with inject.
 const linkedApply = useLinkedApply({
   productId: () => productIdOrEmpty.value,
-  isLinked: () => !isCreateMode.value && linkedOthers.value.length > 0,
+  // Not known yet (/linked loading or failed): the save waits for it, bounded, so the ask is
+  // never skipped silently; when it cannot be checked the flow saves here with a notice.
+  isLinked: () => {
+    if (!linkedEnabled.value) return false
+    const known = linkedProducts.data.value
+    if (known) return known.branches.length > 0
+    return linkedProducts.check().then(
+      (linked) => linked.branches.length > 0,
+      () => null,
+    )
+  },
   currentBranchName: () => currentBranchName.value || 'esta sucursal',
   canReadCost: () => canViewCost.value,
   context: () => linkedFieldContext,
@@ -1237,7 +1251,6 @@ const linkedCancelTick = ref(0)
 // ── linked-products T5 (S5; handoff 75 §6.3–§6.5): unlink, pair variants, «No son el mismo» ──
 // From the «En N sucursales» panel. Unlinking needs update:Product here; pairing needs it here and
 // there (branches with EDIT access). Dismissals are read only for who works in several branches.
-const worksInSeveralBranches = computed(() => (authStore.memberships?.length ?? 0) > 1)
 const linkedOtherNames = computed(() => linkedOthers.value.map((branch) => branch.name))
 const canUnlinkHere = computed(() => !isCreateMode.value && canUpdateProduct.value && linkedOthers.value.length > 0)
 const unlinkOpen = ref(false)
@@ -3938,14 +3951,11 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             v-model:drafts="linkedDrafts"
             class="hf-section-card"
             :branches="linkedBranches.branches.value"
-            :loading="linkedBranches.loading.value"
-            :load-error="linkedBranches.error.value"
             :current-branch-name="currentBranchName"
             :source="linkedContext"
             :inherited="linkedInherited"
             :variant-labels="linkedVariantLabels"
             :errors="linkedErrors"
-            @reload="linkedBranches.load"
           />
 
           <!-- Edit mode: full price list management -->

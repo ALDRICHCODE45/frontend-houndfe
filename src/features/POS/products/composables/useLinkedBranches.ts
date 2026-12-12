@@ -2,7 +2,7 @@
  * linked-products T2 (handoff 75 §3.1): the other branches offered by «También crear en», loaded
  * when an alta opens (and reusable by «Copiar a…» in T3). Plain refs instead of a query: the list
  * is small, depends on the session branch and must be fresh each time the form opens. A failed
- * load never blocks the alta: the section says so and offers «Reintentar».
+ * load never blocks the alta: `branches` stays null and «También crear en» simply does not show.
  */
 import { ref } from 'vue'
 import { productLinksApi } from '../api/product-links.api'

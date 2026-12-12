@@ -10,6 +10,8 @@
  *
  * The source save is never undone or blocked by the other branches; apply runs only after it
  * succeeded. A product that is not linked saves exactly as before (no preference, no preview).
+ * When the view does not know yet whether it is linked, the save waits for it (bounded); if it
+ * cannot be checked, it saves here only and says so — the ask is never skipped silently.
  * Without the dialog a compact toast reports what was skipped or failed, with «Ver detalle».
  * Views mount one `ProductLinkedApplyDialog` and `provideLinkedApply()` it to child sections.
  */
@@ -104,7 +106,14 @@ export interface LinkedApplyState {
 
 export interface LinkedApplyOptions {
   productId: () => string
-  isLinked: () => boolean
+  /**
+   * Whether the product is linked. A promise when the view does not know yet (/linked still
+   * loading): the save waits for it, bounded by `linkedCheckTimeoutMs`. `null` = it could not be
+   * checked: the source saves here only, with a notice (never blocked, never a silent skip).
+   */
+  isLinked: () => boolean | Promise<boolean | null>
+  /** How long a save waits for an unknown link state (default 5 s). */
+  linkedCheckTimeoutMs?: number
   currentBranchName: () => string
   /** `read:ProductCost` here: without it no cost key is ever sent (403 LINKED_COST_NOT_READABLE). */
   canReadCost: () => boolean
@@ -113,6 +122,7 @@ export interface LinkedApplyOptions {
   onApplied?: () => void
 }
 
+const LINKED_CHECK_TIMEOUT_MS = 5_000
 const COST_NOTICE = 'El costo no se aplicó en otras sucursales: no tienes permiso para ver el costo aquí.'
 const DEFAULT_TITLE = '¿Aplicar también en otras sucursales?'
 
@@ -338,12 +348,33 @@ export function useLinkedApply(options: LinkedApplyOptions) {
     state.open = true
   }
 
+  /** The pending link state, or null when it failed or took longer than the bound. */
+  function boundedLinkCheck(pending: Promise<boolean | null>): Promise<boolean | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), options.linkedCheckTimeoutMs ?? LINKED_CHECK_TIMEOUT_MS)
+    })
+    return Promise.race([pending.catch(() => null), timeout]).finally(() => clearTimeout(timer))
+  }
+
   async function execute(request: LinkedSaveRequest): Promise<LinkedRunOutcome> {
     const save = request.save ?? (async () => true)
     const afterSave = !request.save
     const saveHere = async (): Promise<LinkedRunOutcome> => ((await save()) ? 'saved' : 'failed')
     let changes = sanitizeLinkedChanges(request.changes)
-    if (changes.length === 0 || !options.isLinked()) return saveHere()
+    if (changes.length === 0) return saveHere()
+    // Known and not linked: saves at once, exactly as before (no wait, no preference read).
+    const linkedNow = options.isLinked()
+    if (linkedNow === false) return saveHere()
+    const linked = linkedNow === true ? true : await boundedLinkCheck(linkedNow)
+    if (linked === false) return saveHere()
+    if (linked === null) {
+      const outcome = await saveHere()
+      if (outcome === 'saved') {
+        toast.add({ title: `Se guardó solo en ${here()}: no se pudo revisar las sucursales vinculadas.`, color: 'warning' })
+      }
+      return outcome
+    }
 
     const mode = await preference.read()
     if (mode === 'NEVER' && !request.explicit) return saveHere()

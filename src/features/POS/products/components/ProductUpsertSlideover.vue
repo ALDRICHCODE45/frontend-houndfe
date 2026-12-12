@@ -50,10 +50,11 @@ const props = withDefaults(
     errors?: Partial<Record<keyof ProductFormValues, string>>
     createdCategoryId?: string | null
     createdBrandId?: string | null
-    /** linked-products T2 (create only): other branches; `null` until loaded. */
+    /**
+     * linked-products T2 (create only): other branches; `null` until loaded, when the load failed
+     * or for a single-branch user. «También crear en» shows only with at least one.
+     */
     linkedBranches?: LinkableBranch[] | null
-    linkedBranchesLoading?: boolean
-    linkedBranchesError?: boolean
     currentBranchName?: string
     /** After creating with «También crear en»: the per-branch results replace the form. */
     linkedResult?: LinkedCreateResult | null
@@ -67,8 +68,6 @@ const props = withDefaults(
     createdCategoryId: null,
     createdBrandId: null,
     linkedBranches: null,
-    linkedBranchesLoading: false,
-    linkedBranchesError: false,
     currentBranchName: '',
     linkedResult: null,
   },
@@ -82,7 +81,6 @@ const emit = defineEmits<{
   edit: [payload: UpdateProductPayload, linked: { changes: string[]; after: Record<string, unknown> }]
   'request-create-category': []
   'request-create-brand': []
-  'reload-linked-branches': []
   'view-product': [productId: string]
   'linked-changed': []
   close: []
@@ -139,12 +137,15 @@ const title = computed(() => {
   return props.mode === 'create' ? 'Nuevo producto' : 'Editar producto'
 })
 
+/** «También crear en» is in the form only with another branch to offer. */
+const alsoCreateInVisible = computed(() => props.mode === 'create' && (props.linkedBranches?.length ?? 0) > 0)
+
 const description = computed(() => {
   if (showingResult.value) return props.currentBranchName || undefined
-  if (props.mode === 'create' && props.currentBranchName) return `Se crea en ${props.currentBranchName}.`
-  return props.mode === 'create'
-    ? 'Completa los datos básicos del producto para POS.'
-    : 'Actualiza los datos base del producto.'
+  if (props.mode !== 'create') return 'Actualiza los datos base del producto.'
+  // origin/main text; the branch line only next to «También crear en».
+  const base = 'Completa los datos básicos del producto para POS.'
+  return alsoCreateInVisible.value && props.currentBranchName ? `${base} Se crea en ${props.currentBranchName}.` : base
 })
 
 // ── linked-products T2: «También crear en» (create mode only) ──
@@ -433,17 +434,14 @@ function onSubmit(event: FormSubmitEvent<ProductFormValues>) {
 
         <!-- linked-products T2 (S3): also create in other branches, alta only. -->
         <ProductAlsoCreateIn
-          v-if="mode === 'create'"
+          v-if="alsoCreateInVisible"
           v-model:drafts="linkedDrafts"
           class="border-t border-[var(--hf-border)] pt-5"
           :branches="linkedBranches"
-          :loading="linkedBranchesLoading"
-          :load-error="linkedBranchesError"
           :current-branch-name="currentBranchName"
           :source="linkedContext"
           :inherited="linkedInherited"
           :errors="linkedErrors"
-          @reload="emit('reload-linked-branches')"
         />
 
         <!-- Más Opciones -->

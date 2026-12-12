@@ -2,7 +2,7 @@
 import '../styles/products-plain-table.css'
 import '@/core/shared/components/form/hf-form.css'
 import type { AxiosError } from 'axios'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { productApi } from '../api/product.api'
 import { currencyFormatter } from '@/core/shared/utils/currency.utils'
@@ -111,6 +111,12 @@ const upsertVariantPriceMutation = useMutation({
 // «¿Aplicar también en…?»; cancelling saves nothing and drops the inline draft.
 const linkedApply = useInjectedLinkedApply()
 const inlineResetTick = ref(0)
+// Like `mutate(…, { onSuccess })` before: a per-save callback (e.g. closing the tier modal) never
+// runs once this section is gone.
+let unmounted = false
+onBeforeUnmount(() => {
+  unmounted = true
+})
 async function saveVariantPrice(variantPrice: VariantPrice, payload: UpsertVariantPricePayload, onSaved?: () => void) {
   const key = props.variantLinkKey ? `variant:${props.variantLinkKey}:price:${variantPrice.priceListId}` : null
   const outcome = await saveWithLinkedApply(linkedApply, {
@@ -121,7 +127,7 @@ async function saveVariantPrice(variantPrice: VariantPrice, payload: UpsertVaria
     save: () =>
       upsertVariantPriceMutation.mutateAsync({ priceListId: variantPrice.priceListId, payload }).then(
         () => {
-          onSaved?.()
+          if (!unmounted) onSaved?.()
           return true
         },
         () => false,

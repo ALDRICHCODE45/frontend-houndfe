@@ -25,6 +25,8 @@ vi.mock('@/features/auth/stores/useAuthStore', () => ({
     userCan: (action: string, resource: string) => !(resource === 'TenantCatalogSettings' && action === 'read'),
     currentTenantId: 'tenant-1',
     currentTenant: { id: 'tenant-1', name: 'Sucursal Centro', slug: 'centro' },
+    // «También crear en» is only for who works in more than one branch (risk item 3).
+    memberships: [{ id: 'tenant-1' }, { id: 'norte' }],
   })),
 }))
 

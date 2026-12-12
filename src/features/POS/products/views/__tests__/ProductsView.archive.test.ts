@@ -101,7 +101,8 @@ vi.mock('@/core/shared/composables/useServerTable', () => ({
 }))
 
 vi.mock('@/features/auth/stores/useAuthStore', () => ({
-  useAuthStore: () => ({ currentTenantId: 'tenant-1', userCan }),
+  // Linked products ask only for who works in more than one branch (risk item 3).
+  useAuthStore: () => ({ currentTenantId: 'tenant-1', userCan, memberships: [{ id: 'tenant-1' }, { id: 'norte' }] }),
 }))
 
 vi.mock('../../api/product.api', () => ({

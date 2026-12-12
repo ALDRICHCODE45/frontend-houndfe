@@ -27,6 +27,8 @@ vi.mock('@/features/auth/stores/useAuthStore', () => ({
   useAuthStore: () => ({
     user: { id: 'user-1' },
     currentTenantId: 'tenant-1',
+    // /linked is read only for who works in more than one branch (risk item 3).
+    memberships: [{ id: 'tenant-1' }, { id: 'norte' }],
     userCan: (_action: string, resource: string) => resource !== 'TenantCatalogSettings',
   }),
 }))

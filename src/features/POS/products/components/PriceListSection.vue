@@ -10,7 +10,7 @@ import '@/core/shared/components/form/hf-form.css'
  */
 import type { FormSubmitEvent } from '@nuxt/ui'
 import type { AxiosError } from 'axios'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { z } from 'zod'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
@@ -115,11 +115,17 @@ function linkedValuesOf(list: PriceList): readonly string[] {
 // asks «¿Aplicar también en…?»; cancelling saves nothing and drops the inline draft.
 const linkedApply = useInjectedLinkedApply()
 const inlineResetTick = ref(0)
+// Like `mutate(…, { onSuccess })` before: a per-save callback (e.g. closing the tier modal) never
+// runs once this section is gone.
+let unmounted = false
+onBeforeUnmount(() => {
+  unmounted = true
+})
 async function savePriceList(list: PriceList, payload: UpdatePriceListPayload, onSaved?: () => void) {
   const save = () =>
     updateMutation.mutateAsync({ priceListId: list.id, payload }).then(
       () => {
-        onSaved?.()
+        if (!unmounted) onSaved?.()
         return true
       },
       () => false,

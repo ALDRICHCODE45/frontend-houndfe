@@ -20,6 +20,7 @@ import { useLinkedBranches } from '../composables/useLinkedBranches'
 import { useLinkedApply } from '../composables/useLinkedApply'
 import ProductLinkedApplyDialog from '../components/ProductLinkedApplyDialog.vue'
 import { canReadProductCost } from '../authorization/product-cost-access'
+import { linkedBranchesLabel } from '../utils/linkedBranches'
 import { productStockError } from '../utils/productStockErrors'
 import { productDuplicateCodeError } from '../utils/productCodeErrors'
 import { existingCatalogNameError } from '../utils/productCatalogNameErrors'
@@ -141,14 +142,15 @@ const { data: brandsList = [] } = useQuery({
 
 const isCreateOpen = ref(false)
 const isEditOpen = ref(false)
-// linked-products T2: «También crear en» — the other branches load each time the alta opens.
+// linked-products T2: «También crear en» — the other branches load each time the alta opens, only
+// for who works in more than one branch (a single-branch user sends no extra request).
 const linkedBranches = useLinkedBranches()
 const linkedCreateResult = ref<LinkedCreateResult | null>(null)
 const currentBranchName = computed(() => authStore.currentTenant?.name ?? '')
 watch(isCreateOpen, (isOpen) => {
   if (isOpen) {
     linkedCreateResult.value = null
-    void linkedBranches.load()
+    if (worksInSeveralBranches.value) void linkedBranches.load()
   }
 })
 const selectedProduct = ref<ProductDetail | null>(null)
@@ -160,7 +162,7 @@ const selectedProductId = ref<string | null>(null)
 const linkedSubject = ref<{ id: string; linkedBranchCount: number } | null>(null)
 const linkedApply = useLinkedApply({
   productId: () => linkedSubject.value?.id ?? '',
-  isLinked: () => (linkedSubject.value?.linkedBranchCount ?? 0) > 0,
+  isLinked: () => worksInSeveralBranches.value && (linkedSubject.value?.linkedBranchCount ?? 0) > 0,
   currentBranchName: () => currentBranchName.value || 'esta sucursal',
   canReadCost: () => canReadProductCost(authStore.permissionCodes ?? []),
   context: () => ({
@@ -426,6 +428,14 @@ const createMutation = useMutation({
         targets: payload.alsoCreateIn,
         codes: { sku: createdProduct.sku, barcode: createdProduct.barcode },
       }
+    } else if (payload.alsoCreateIn?.length) {
+      // Sent to other branches but the answer confirms none: say so instead of a plain success.
+      isCreateOpen.value = false
+      toast.add({
+        title: 'Producto creado',
+        description: `No se pudo confirmar la copia en otras sucursales: revisa en «${linkedBranchesLabel(payload.alsoCreateIn.length)}».`,
+        color: 'warning',
+      })
     } else {
       isCreateOpen.value = false
       toast.add({
@@ -745,14 +755,11 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
       :created-category-id="createdCategoryId"
       :created-brand-id="createdBrandId"
       :linked-branches="linkedBranches.branches.value"
-      :linked-branches-loading="linkedBranches.loading.value"
-      :linked-branches-error="linkedBranches.error.value"
       :current-branch-name="currentBranchName"
       :linked-result="linkedCreateResult"
       @create="createMutation.mutate"
       @request-create-category="openCreateCategoryModal"
       @request-create-brand="openCreateBrandModal"
-      @reload-linked-branches="linkedBranches.load"
       @view-product="viewCreatedProduct"
       @linked-changed="refreshLinked"
       @close="clearFormContext(); linkedCreateResult = null"
@@ -891,7 +898,8 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
     <header class="hf-page-header">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h1 class="hf-page-title">Productos</h1>
-        <div v-if="canLoadBarcodes || canOpenLinkSuggestions" class="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>*]:flex-1 max-sm:[&>*]:justify-center">
+        <!-- linked-products T5: the wrapper only with the link entry; otherwise the origin/main markup. -->
+        <div v-if="canOpenLinkSuggestions" class="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>*]:flex-1 max-sm:[&>*]:justify-center">
         <UButton
           v-if="canLoadBarcodes"
           to="/pos/products/barcodes"
@@ -903,7 +911,6 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
           data-testid="product-barcodes-entry"
         />
         <UButton
-          v-if="canOpenLinkSuggestions"
           to="/pos/products/vincular"
           color="neutral"
           variant="outline"
@@ -913,6 +920,16 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
           data-testid="product-links-entry"
         />
         </div>
+        <UButton
+          v-else-if="canLoadBarcodes"
+          to="/pos/products/barcodes"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-scan-barcode"
+          label="Cargar códigos de barras"
+          class="min-h-(--hf-control-height)"
+          data-testid="product-barcodes-entry"
+        />
       </div>
     </header>
 

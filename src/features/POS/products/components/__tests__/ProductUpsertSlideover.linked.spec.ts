@@ -98,6 +98,31 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+const ORIGINAL_CREATE_DESCRIPTION = 'Completa los datos básicos del producto para POS.'
+
+describe('ProductUpsertSlideover — create description (fix unit, risk item 3)', () => {
+  it('a single-branch user (no branches): exactly the origin/main description', async () => {
+    mountSlide('create', { linkedBranches: null })
+    await flushPromises()
+    expect(document.body.textContent).toContain(ORIGINAL_CREATE_DESCRIPTION)
+    expect(document.body.textContent).not.toContain('Se crea en')
+  })
+
+  it('no other branch offered: exactly the origin/main description', async () => {
+    mountSlide('create', { linkedBranches: [] })
+    await flushPromises()
+    expect(document.body.textContent).toContain(ORIGINAL_CREATE_DESCRIPTION)
+    expect(document.body.textContent).not.toContain('Se crea en')
+  })
+
+  it('with «También crear en» visible: the original text plus the branch line', async () => {
+    mountSlide('create', { linkedBranches: [norte] })
+    await flushPromises()
+    expect(document.body.textContent).toContain(ORIGINAL_CREATE_DESCRIPTION)
+    expect(document.body.textContent).toContain('Se crea en Sucursal Centro.')
+  })
+})
+
 describe('ProductUpsertSlideover — «También crear en»', () => {
   it('hides the section with no other branch and keeps «Crear producto»', async () => {
     mountSlide('create', { linkedBranches: [] })

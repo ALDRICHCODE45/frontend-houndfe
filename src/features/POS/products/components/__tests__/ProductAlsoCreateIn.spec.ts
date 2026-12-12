@@ -58,11 +58,22 @@ describe('ProductAlsoCreateIn', () => {
     expect(document.body.textContent).not.toContain('También crear en')
   })
 
-  it('says it is looking for the branches while loading', async () => {
+  // Fix unit (risk item 3): no loading row that later disappears, no space reserved.
+  it('renders nothing (no element at all) until the branches are loaded', async () => {
     mountSection({ branches: null, loading: true })
     await flushPromises()
-    expect(document.body.textContent).toContain('También crear en')
-    expect(document.body.textContent).toContain('Buscando tus sucursales…')
+    expect(document.querySelector('[data-testid="also-create-in"]')).toBeNull()
+    expect(document.body.textContent).not.toContain('También crear en')
+    expect(document.body.textContent).not.toContain('Buscando tus sucursales')
+  })
+
+  // Creation must never look broken: a failed load shows nothing in the form.
+  it('renders nothing when the branches could not be loaded', async () => {
+    mountSection({ branches: null, loadError: true })
+    await flushPromises()
+    expect(document.querySelector('[data-testid="also-create-in"]')).toBeNull()
+    expect(document.body.textContent).not.toContain('Reintentar')
+    expect(document.body.textContent).not.toContain('No se pudieron cargar')
   })
 
   it('shows a branch without create permission disabled with the reason, never hidden', async () => {
