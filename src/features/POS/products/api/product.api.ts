@@ -45,6 +45,8 @@ import type {
   VariantPrice,
 } from '../interfaces/product.types'
 import type { ProductBulkFields } from '../interfaces/bulk.types'
+import type { LinkedCopiesOutcome } from '../interfaces/product-links.types'
+import { parseLinkedCopiesOutcome } from './product-links.api'
 
 // ── List query params ─────────────────────────────────────────────────────────
 
@@ -186,6 +188,8 @@ function mapProduct(item: ProductBackendResponse): Product {
     ...archiveFields(item),
     ...fromProductRawAdvancedCatalog(item),
     status: mapStatus(item),
+    linkedBranchCount:
+      typeof item.linkedBranchCount === 'number' && item.linkedBranchCount > 0 ? item.linkedBranchCount : 0,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
   }
@@ -524,13 +528,19 @@ export const productApi = {
     return mapProductDetail(data)
   },
 
-  async create(payload: CreateProductPayload): Promise<ProductDetail & { _raw?: Record<string, unknown> }> {
+  async create(
+    payload: CreateProductPayload,
+  ): Promise<ProductDetail & { _raw?: Record<string, unknown>; linkedCopies: LinkedCopiesOutcome | null }> {
     const { data } = await http.post<ProductBackendResponse>('/products', payload)
     const mapped = mapProductDetail(data)
     // Preserve raw response for post-creation variant price updates
     // SAFETY: the raw POST body is intentionally surfaced verbatim for
     // post-creation variant price updates; no member access is performed.
-    return Object.assign(mapped, { _raw: data as unknown as Record<string, unknown> })
+    // Handoff 75 §4.1: per-branch results of `alsoCreateIn` (null when it was not sent).
+    return Object.assign(mapped, {
+      _raw: data as unknown as Record<string, unknown>,
+      linkedCopies: parseLinkedCopiesOutcome(data.linkedCopies),
+    })
   },
 
   async update(productId: string, payload: UpdateProductPayload): Promise<ProductDetail> {

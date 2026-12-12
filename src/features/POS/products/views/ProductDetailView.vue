@@ -13,6 +13,19 @@ import { useRoute, useRouter } from 'vue-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { z } from 'zod'
 import { productApi } from '../api/product.api'
+import { productLinksApi } from '../api/product-links.api'
+import { useLinkedBranches } from '../composables/useLinkedBranches'
+import ProductAlsoCreateIn from '../components/ProductAlsoCreateIn.vue'
+import ProductLinkedCopyResults from '../components/ProductLinkedCopyResults.vue'
+import type { LinkedCreateResult } from '../components/ProductUpsertSlideover.vue'
+import type { LinkedCopiesOutcome } from '../interfaces/product-links.types'
+import {
+  buildLinkedTargets,
+  linkedDraftErrors,
+  matchCreatedVariantIds,
+  type LinkedBranchDraft,
+  type LinkedSourceContext,
+} from '../utils/linkedCreate'
 import ProductCatalogSettingsSection from '../components/ProductCatalogSettingsSection.vue'
 import ProductPackagingSection from '../components/ProductPackagingSection.vue'
 import VariantPackagingModal from '../components/VariantPackagingModal.vue'
@@ -808,9 +821,88 @@ const productStatus = computed(() => {
   return product.value.archivedAt ? ({ label: 'Archivado', tone: 'neutral' } as const) : productStatusConfig[product.value.status]
 })
 const createModeTitle = computed(() => (isService(formState.type) ? 'Nuevo servicio' : 'Nuevo producto'))
-const createModeSubmitLabel = computed(() =>
-  isService(formState.type) ? 'Crear servicio' : 'Crear producto',
+const createModeSubmitLabel = computed(() => {
+  if (linkedDrafts.value.length > 0) return `Crear en ${linkedDrafts.value.length + 1} sucursales`
+  return isService(formState.type) ? 'Crear servicio' : 'Crear producto'
+})
+
+// ── linked-products T2 (S3, handoff 75 §4): «También crear en», alta only ──
+// The other branches are copied AFTER the alta (POST /product-links/copies), not with
+// `alsoCreateIn`: this editor writes the variant prices after POST /products, and a copy taken
+// inside that request would miss them. Same per-branch results and retry as the slideover.
+const linkedBranches = useLinkedBranches()
+const linkedDrafts = ref<LinkedBranchDraft[]>([])
+const linkedErrors = ref<Record<string, string>>({})
+const linkedCreateResult = ref<LinkedCreateResult | null>(null)
+const currentBranchName = computed(() => authStore.currentTenant?.name ?? '')
+const linkedContext = computed<LinkedSourceContext>(() => ({
+  useStock: formState.useStock && inventoryFieldsVisible(formState.type),
+  hasVariants: formState.hasVariants && pendingVariants.value.length > 0,
+  variantCount: formState.hasVariants ? pendingVariants.value.length : 0,
+  useLots: formState.useLotsAndExpirations,
+  bulk: false,
+  sellInPos: formState.sellInPos,
+  includeInOnlineCatalog: formState.includeInOnlineCatalog,
+}))
+const linkedVariantLabels = computed(() => pendingVariants.value.map((pv) => pv.value || pv.option || 'Variante'))
+const linkedInherited = computed(() => ({
+  priceCents: previewPublicPriceCents.value,
+  minQuantity: formState.minQuantity,
+  name: formState.name,
+  sku: formState.sku,
+  barcode: formState.barcode,
+  location: formState.location,
+}))
+watch(
+  isCreateMode,
+  (creating) => {
+    linkedDrafts.value = []
+    linkedErrors.value = {}
+    if (creating) void linkedBranches.load()
+  },
+  { immediate: true },
 )
+watch(linkedDrafts, () => {
+  if (Object.keys(linkedErrors.value).length) linkedErrors.value = {}
+})
+
+async function copyToLinkedBranches(
+  created: ProductDetail & { _raw?: Record<string, unknown> },
+  body: CreateProductPayload,
+): Promise<LinkedCreateResult | null> {
+  if (linkedDrafts.value.length === 0) return null
+  const rawVariants = Array.isArray(created._raw?.variants) ? (created._raw.variants as unknown[]) : []
+  const variantIds = matchCreatedVariantIds(body.variants ?? [], rawVariants)
+  const { targets } = buildLinkedTargets(linkedDrafts.value, linkedContext.value, {
+    variantRef: (index) => (variantIds[index] ? { sourceVariantId: variantIds[index]! } : null),
+  })
+  if (targets.length === 0) return null
+  let outcome: LinkedCopiesOutcome
+  try {
+    const [item] = await productLinksApi.copy([{ sourceProductId: created.id, targets }])
+    outcome = item && !item.error ? { groupId: item.groupId, results: item.results } : { groupId: null, results: [] }
+  } catch {
+    outcome = { groupId: null, results: [] }
+  }
+  // A branch without an answer is reported as failed (retry never duplicates), never dropped.
+  const answered = new Set(outcome.results.map((result) => result.tenantId))
+  for (const target of targets) {
+    if (!answered.has(target.tenantId)) outcome.results.push({ tenantId: target.tenantId, status: 'FAILED', reason: 'UNEXPECTED' })
+  }
+  return {
+    productId: created.id,
+    productName: created.name,
+    outcome,
+    targets,
+    codes: { sku: created.sku, barcode: created.barcode },
+  }
+}
+
+function viewCreatedProduct() {
+  const productIdToOpen = linkedCreateResult.value?.productId
+  linkedCreateResult.value = null
+  if (productIdToOpen) void router.push(`/pos/products/${productIdToOpen}`)
+}
 const showManualStockFields = computed(
   () => formState.useStock && !formState.useLotsAndExpirations && !formState.hasVariants,
 )
@@ -1263,6 +1355,7 @@ const createMutation = useMutation({
   mutationFn: async (payload: MainFormValues) => {
     const fullPayload = buildFullCreatePayload(payload)
     const createdProduct = await productApi.create(fullPayload)
+    linkedCreateResult.value = null
 
     // Step 4 (per backend guide): update variant prices after creation.
     // The backend auto-creates variantPrices at 0 for each variant × price list.
@@ -1328,6 +1421,9 @@ const createMutation = useMutation({
       }
     }
 
+    // linked-products T2: the source is saved (with its variant prices); now the other branches.
+    linkedCreateResult.value = await copyToLinkedBranches(createdProduct, fullPayload)
+
     return createdProduct
   },
   onMutate: () => {
@@ -1347,6 +1443,8 @@ const createMutation = useMutation({
     })
 
     await queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId.value) })
+    // With other branches the per-branch results open first; «Ver producto» continues.
+    if (linkedCreateResult.value) return
     await router.push(`/pos/products/${createdProduct.id}`)
   },
   onError: (error) => {
@@ -2029,6 +2127,12 @@ function handleSubmitMainForm(event: FormSubmitEvent<MainFormValues>) {
       saveError.value = blocker
       activeTask.value = 'presentations'
       toast.add({ title: 'Revisa las variantes', description: blocker, color: 'error' })
+      return
+    }
+    const branchErrors = linkedDraftErrors(linkedDrafts.value, linkedContext.value)
+    if (Object.keys(branchErrors).length > 0) {
+      linkedErrors.value = branchErrors
+      toast.add({ title: 'Revisa «También crear en»', description: Object.values(branchErrors)[0], color: 'error' })
       return
     }
     createMutation.mutate(event.data)
@@ -3399,6 +3503,23 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             </div>
           </HfSectionCard>
 
+          <!-- linked-products T2 (S3): also create in other branches (alta only). -->
+          <ProductAlsoCreateIn
+            v-if="isCreateMode"
+            id="product-also-create-in"
+            v-model:drafts="linkedDrafts"
+            class="hf-section-card"
+            :branches="linkedBranches.branches.value"
+            :loading="linkedBranches.loading.value"
+            :load-error="linkedBranches.error.value"
+            :current-branch-name="currentBranchName"
+            :source="linkedContext"
+            :inherited="linkedInherited"
+            :variant-labels="linkedVariantLabels"
+            :errors="linkedErrors"
+            @reload="linkedBranches.load"
+          />
+
           <!-- Edit mode: full price list management -->
           <PriceListSection
             v-if="!isCreateMode"
@@ -4029,6 +4150,35 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       :error="productAxes.error.value"
       @submit="submitAxisAdd"
     />
+
+    <!-- linked-products T2: per-branch results after an alta in several branches. -->
+    <UModal
+      class="hf-dialog"
+      :open="linkedCreateResult !== null"
+      title="Producto creado"
+      :description="currentBranchName || undefined"
+      :content="{ class: 'hf-theme hf-ui sm:max-w-xl' }"
+      @update:open="(isOpen: boolean) => { if (!isOpen) viewCreatedProduct() }"
+    >
+      <template #body>
+        <ProductLinkedCopyResults
+          v-if="linkedCreateResult"
+          :product-id="linkedCreateResult.productId"
+          :product-name="linkedCreateResult.productName"
+          :current-branch-name="currentBranchName || 'Esta sucursal'"
+          :branches="linkedBranches.branches.value ?? []"
+          :outcome="linkedCreateResult.outcome"
+          :targets="linkedCreateResult.targets"
+          :codes="linkedCreateResult.codes"
+          @changed="queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId) })"
+        />
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end">
+          <UButton label="Ver producto" color="primary" class="hf-primary-control w-full justify-center sm:w-auto" @click="viewCreatedProduct" />
+        </div>
+      </template>
+    </UModal>
 
     <!-- Mobile: the single primary lives in the bottom bar. -->
     <template #footer>

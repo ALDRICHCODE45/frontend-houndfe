@@ -14,7 +14,8 @@ import { translateServerMessage, type DomainApiError } from '@/core/shared/utils
 import { productApi } from '../api/product.api'
 import { canAssignBarcodes } from '../authorization/barcode-assign-access'
 import ProductList from '../components/ProductList.vue'
-import ProductUpsertSlideover from '../components/ProductUpsertSlideover.vue'
+import ProductUpsertSlideover, { type LinkedCreateResult } from '../components/ProductUpsertSlideover.vue'
+import { useLinkedBranches } from '../composables/useLinkedBranches'
 import { productStockError } from '../utils/productStockErrors'
 import { productDuplicateCodeError } from '../utils/productCodeErrors'
 import { existingCatalogNameError } from '../utils/productCatalogNameErrors'
@@ -136,6 +137,16 @@ const { data: brandsList = [] } = useQuery({
 
 const isCreateOpen = ref(false)
 const isEditOpen = ref(false)
+// linked-products T2: «También crear en» — the other branches load each time the alta opens.
+const linkedBranches = useLinkedBranches()
+const linkedCreateResult = ref<LinkedCreateResult | null>(null)
+const currentBranchName = computed(() => authStore.currentTenant?.name ?? '')
+watch(isCreateOpen, (isOpen) => {
+  if (isOpen) {
+    linkedCreateResult.value = null
+    void linkedBranches.load()
+  }
+})
 const selectedProduct = ref<ProductDetail | null>(null)
 const selectedProductId = ref<string | null>(null)
 const formErrors = ref<ProductFormErrors>({})
@@ -332,15 +343,28 @@ function mapDomainError(error: AxiosError<DomainApiError>): {
 
 const createMutation = useMutation({
   mutationFn: (payload: CreateProductPayload) => productApi.create(payload),
-  onSuccess: async (createdProduct) => {
-    isCreateOpen.value = false
+  onSuccess: async (createdProduct, payload) => {
     resetVisibilityContextAfterCreate(createdProduct)
     clearFormContext()
-    toast.add({
-      title: 'Producto creado',
-      description: 'El producto se creó correctamente.',
-      color: 'success',
-    })
+    // linked-products T2: with other branches the slideover stays open on their results
+    // (this branch is already saved; the others never undo it).
+    const outcome = createdProduct.linkedCopies
+    if (payload.alsoCreateIn?.length && outcome && outcome.results.length > 0) {
+      linkedCreateResult.value = {
+        productId: createdProduct.id,
+        productName: createdProduct.name,
+        outcome,
+        targets: payload.alsoCreateIn,
+        codes: { sku: createdProduct.sku, barcode: createdProduct.barcode },
+      }
+    } else {
+      isCreateOpen.value = false
+      toast.add({
+        title: 'Producto creado',
+        description: 'El producto se creó correctamente.',
+        color: 'success',
+      })
+    }
 
     await queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId.value) })
     await queryClient.refetchQueries({
@@ -599,6 +623,11 @@ async function handleDelete(product: Product) {
   })
 }
 
+function viewCreatedProduct(productId: string) {
+  isCreateOpen.value = false
+  void router.push(`/pos/products/${productId}`)
+}
+
 function openDetails(product: Product) {
   if (!canReadProduct.value) return
   void router.push(`/pos/products/${product.id}`)
@@ -624,10 +653,18 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
       :errors="formErrors"
       :created-category-id="createdCategoryId"
       :created-brand-id="createdBrandId"
+      :linked-branches="linkedBranches.branches.value"
+      :linked-branches-loading="linkedBranches.loading.value"
+      :linked-branches-error="linkedBranches.error.value"
+      :current-branch-name="currentBranchName"
+      :linked-result="linkedCreateResult"
       @create="createMutation.mutate"
       @request-create-category="openCreateCategoryModal"
       @request-create-brand="openCreateBrandModal"
-      @close="clearFormContext"
+      @reload-linked-branches="linkedBranches.load"
+      @view-product="viewCreatedProduct"
+      @linked-changed="queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId) })"
+      @close="clearFormContext(); linkedCreateResult = null"
     />
 
     <ProductUpsertSlideover
