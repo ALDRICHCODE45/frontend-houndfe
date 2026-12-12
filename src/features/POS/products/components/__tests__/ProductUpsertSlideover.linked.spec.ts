@@ -146,6 +146,16 @@ describe('ProductUpsertSlideover — footer markup (re-verify finding 1, risk it
 })
 
 describe('ProductUpsertSlideover — «También crear en»', () => {
+  it('with a summary in the footer, the submit is a full-width 44px bar on phones (390px live audit)', async () => {
+    mountSlide('create', { linkedBranches: [norte] })
+    await flushPromises()
+    chip('Sucursal Norte').click()
+    await flushPromises()
+    const submitButton = findButton('Crear en 2 sucursales')!
+    expect(submitButton.className).toContain('max-sm:w-full')
+    expect(submitButton.className).toContain('justify-center')
+  })
+
   it('hides the section with no other branch and keeps «Crear producto»', async () => {
     mountSlide('create', { linkedBranches: [] })
     await flushPromises()

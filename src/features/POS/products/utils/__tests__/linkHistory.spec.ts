@@ -162,10 +162,10 @@ describe('PAIR_VARIANTS', () => {
 
 describe('DISMISS / UNDISMISS', () => {
   it('marked «No son el mismo» with the other product', () => {
-    expect(view({ op: 'DISMISS', status: 'DISMISSED' }).title).toBe('Marcó “No son el mismo” con Croquetas 2 kg (Sucursal Norte)')
+    expect(view({ op: 'DISMISS', status: 'DISMISSED' }).title).toBe('Marcó «No son el mismo» con Croquetas 2 kg (Sucursal Norte)')
   })
   it('undid it', () => {
-    expect(view({ op: 'UNDISMISS', status: 'UNDISMISSED', target: norteHidden }).title).toBe('Deshizo “No son el mismo” con Sucursal Norte')
+    expect(view({ op: 'UNDISMISS', status: 'UNDISMISSED', target: norteHidden }).title).toBe('Deshizo «No son el mismo» con Sucursal Norte')
   })
 })
 

@@ -80,11 +80,13 @@ const isOn = (tenantId: string, key: string) => !(state.value.excluded[tenantId]
 
 const resultSummary = computed(() => {
   const results = state.value.results
-  const done = results.filter((row) => row.view.tone === 'success').length
+  const done = results.filter((row) => row.view.tone === 'success' && !row.view.unchanged).length
+  const same = results.filter((row) => row.view.unchanged).length
   const failed = results.filter((row) => row.view.tone === 'danger').map((row) => row.name)
   const start = state.value.afterSave ? `${here.value} ya estaba guardado.` : `${here.value} quedó guardado.`
+  const sameText = same > 0 ? `; ${same === 1 ? '1 ya tenía' : `${same} ya tenían`} esos mismos valores` : ''
   const failedText = failed.length > 0 ? `; ${failed.join(', ')} ${failed.length === 1 ? 'falló' : 'fallaron'}` : ''
-  return `${start} Se aplicó en ${done} de ${branchesWord(results.length)}${failedText}.`
+  return `${start} Se aplicó en ${done} de ${branchesWord(results.length)}${sameText}${failedText}.`
 })
 
 const ICONS: Record<LinkedApplyTone, string> = {
@@ -99,6 +101,9 @@ const TONE_CLASS: Record<LinkedApplyTone, string> = {
   danger: 'text-[var(--hf-danger)]',
   neutral: 'text-[var(--hf-muted)]',
 }
+
+/** An already-saved change has no «antes» of its own (images, «Revisar»): show only «Ahora». */
+const showBefore = computed(() => state.value.changeRows.some((row) => row.before !== row.after))
 
 function confirm() {
   expanded.value = []
@@ -119,7 +124,7 @@ function onlyHere() {
     :dismissible="state.phase !== 'working'"
     :close="state.phase !== 'working'"
     :content="{ class: 'hf-theme hf-ui sm:max-w-2xl' }"
-    :ui="{ header: 'pe-14 sm:pe-14' }"
+    :ui="{ header: 'shrink-0 pe-14 sm:pe-14' }"
   >
     <template #body>
       <div data-testid="linked-apply-dialog" class="flex flex-col gap-5 text-sm">
@@ -210,21 +215,39 @@ function onlyHere() {
               </span>
             </h3>
             <div class="overflow-x-auto rounded-[var(--hf-radius-card)] border border-[var(--hf-border)]" data-testid="linked-apply-changes">
-              <table class="w-full text-left text-[13px]">
+              <!-- Phones: one block per change, so a long value wraps at words instead of squeezing a
+                   four-column table into 326px. -->
+              <ul class="divide-y divide-[var(--hf-border)] text-[13px] sm:hidden" aria-label="Cambios">
+                <li v-for="change in state.changeRows" :key="change.key" class="flex flex-col gap-0.5 px-3 py-2">
+                  <span class="font-medium text-[var(--hf-heading)]">{{ change.label }}</span>
+                  <span class="hf-figure break-words">
+                    <template v-if="showBefore">
+                      <span class="text-[var(--hf-muted)] line-through decoration-[var(--hf-border)]">{{ change.before }}</span>
+                      <span class="text-[var(--hf-muted)]" aria-hidden="true"> → </span><span class="sr-only"> cambia a </span>
+                    </template>
+                    <span class="font-semibold text-[var(--hf-ink)]">{{ change.after }}</span>
+                  </span>
+                </li>
+              </ul>
+              <table class="w-full text-left text-[13px] max-sm:hidden">
                 <thead class="bg-[var(--hf-table-head,var(--hf-surface-muted))] text-[var(--hf-muted)]">
                   <tr>
                     <th scope="col" class="px-3 py-2 font-semibold">Campo</th>
-                    <th scope="col" class="px-3 py-2 font-semibold">Antes</th>
-                    <th scope="col" class="px-3 py-2 font-semibold"><span class="sr-only">cambia a</span></th>
+                    <template v-if="showBefore">
+                      <th scope="col" class="px-3 py-2 font-semibold">Antes</th>
+                      <th scope="col" class="px-3 py-2 font-semibold"><span class="sr-only">cambia a</span></th>
+                    </template>
                     <th scope="col" class="px-3 py-2 font-semibold">Ahora</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-[var(--hf-border)]">
                   <tr v-for="change in state.changeRows" :key="change.key">
                     <th scope="row" class="px-3 py-2 font-medium text-[var(--hf-heading)]">{{ change.label }}</th>
-                    <td class="hf-figure px-3 py-2 text-[var(--hf-muted)] line-through decoration-[var(--hf-border)]">{{ change.before }}</td>
-                    <td class="px-1 py-2 text-[var(--hf-muted)]" aria-hidden="true">→</td>
-                    <td class="hf-figure px-3 py-2 font-semibold text-[var(--hf-ink)]">{{ change.after }}</td>
+                    <template v-if="showBefore">
+                      <td class="hf-figure px-3 py-2 text-[var(--hf-muted)] line-through decoration-[var(--hf-border)] [overflow-wrap:anywhere]">{{ change.before }}</td>
+                      <td class="px-1 py-2 text-[var(--hf-muted)]" aria-hidden="true">→</td>
+                    </template>
+                    <td class="hf-figure px-3 py-2 font-semibold text-[var(--hf-ink)] [overflow-wrap:anywhere]">{{ change.after }}</td>
                   </tr>
                 </tbody>
               </table>

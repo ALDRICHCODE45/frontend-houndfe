@@ -168,10 +168,10 @@ export function linkHistoryEventView(event: LinkHistoryEvent, context: LinkHisto
       details.push(variantsText(event.keys.applied, context))
       break
     case 'DISMISS':
-      title = `Marcó “No son el mismo” con ${productAt(other)}`
+      title = `Marcó «No son el mismo» con ${productAt(other)}`
       break
     case 'UNDISMISS':
-      title = `Deshizo “No son el mismo” con ${productAt(other)}`
+      title = `Deshizo «No son el mismo» con ${productAt(other)}`
       break
     default:
       title = `Movimiento con ${productAt(other)}`

@@ -151,7 +151,29 @@ const money = (cents: number) => currencyFormatter.format(cents / 100)
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const numberOr = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
-const clip = (text: string) => (text.length > 40 ? `${text.slice(0, 39).trimEnd()}…` : text)
+const CLIP = 40
+const clip = (text: string) => (text.length > CLIP ? `${text.slice(0, CLIP - 1).trimEnd()}…` : text)
+
+/**
+ * Two texts of one change, each at most ~40 characters. When they share a long start (a name
+ * edited at its end), both are cut from a little before where they first differ, at a word if one
+ * is close, so the change stays visible: «…20261212100100 paginado 3» → «…20261212100100 paginado light-1440».
+ */
+export function clipChangePair(before: string, after: string): [string, string] {
+  if (before.length <= CLIP && after.length <= CLIP) return [before, after]
+  let shared = 0
+  while (shared < before.length && shared < after.length && before[shared] === after[shared]) shared += 1
+  if (shared < CLIP - 15) return [clip(before), clip(after)]
+  let start = shared - 15
+  const space = before.lastIndexOf(' ', start)
+  if (space >= 0 && space > shared - 30) start = space + 1
+  // A word joiner keeps the leading «…» on the same line as the text it cuts.
+  const windowOf = (text: string) => {
+    const rest = text.slice(start)
+    return rest.length > CLIP - 1 ? `…\u2060${rest.slice(0, CLIP - 2).trimEnd()}…` : `…\u2060${rest}`
+  }
+  return [windowOf(before), windowOf(after)]
+}
 
 function priceText(value: unknown): string {
   if (!isRecord(value)) return typeof value === 'number' ? money(value) : 'Sin precio'
@@ -176,6 +198,15 @@ const RATE_LABELS: Record<string, string> = Object.fromEntries(
 
 /** A §5.1 key's value (preview shape) in words. */
 export function linkedValueText(key: string, value: unknown, context: LinkedValueContext = {}): string {
+  return valueText(key, value, context, clip)
+}
+
+/** Like `linkedValueText`, but a plain text value is not cut: for `clipChangePair`. */
+function fullValueText(key: string, value: unknown, context: LinkedValueContext = {}): string {
+  return valueText(key, value, context, (text) => text)
+}
+
+function valueText(key: string, value: unknown, context: LinkedValueContext, cut: (text: string) => string): string {
   const field = /^variant:[^:]+:(.+)$/.exec(key)?.[1] ?? key
   if (key === 'archiveProduct' || key === 'restoreProduct') return value === true ? 'Archivado' : 'Activo'
   if (key.startsWith('removeVariant:')) return isRecord(value) && typeof value.name === 'string' ? value.name : 'Eliminada'
@@ -207,7 +238,7 @@ export function linkedValueText(key: string, value: unknown, context: LinkedValu
   }
   if (isRecord(value) && typeof value.name === 'string') return value.name
   if (typeof value === 'number') return String(value)
-  if (typeof value === 'string') return clip(value)
+  if (typeof value === 'string') return cut(value)
   return '—'
 }
 
@@ -248,12 +279,12 @@ export function linkedChangeRows(
     const next = afterValueOf(key, after, source, options.afterSave ?? false)
     const hidden = source.redacted.includes(key)
     const beforeValue = options.before && key in options.before ? options.before[key] : source.values[key]
-    return {
-      key,
-      label,
-      before: hidden ? 'Oculto' : key.startsWith('addVariant:') ? '—' : linkedValueText(key, beforeValue, context),
-      after: hidden ? 'Oculto' : next.known ? linkedValueText(key, next.value, context) : '—',
-    }
+    if (hidden) return { key, label, before: 'Oculto', after: 'Oculto' }
+    const [before, afterText] = clipChangePair(
+      key.startsWith('addVariant:') ? '—' : fullValueText(key, beforeValue, context),
+      next.known ? fullValueText(key, next.value, context) : '—',
+    )
+    return { key, label, before, after: afterText }
   })
 }
 
@@ -392,13 +423,15 @@ export function buildLinkedApplyRows(preview: LinkedPreview, input: LinkedRowsIn
         keys.push({ key, label, text: nextText ? `Quedará ${nextText}` : 'Se aplica', ownValue: false, toggleable: true })
         continue
       }
-      const there = linkedValueText(key, field.value, context)
+      const [there, nextClipped] = nextText === null
+        ? [linkedValueText(key, field.value, context), null]
+        : clipChangePair(fullValueText(key, field.value, context), fullValueText(key, next.value, context))
       const hasBefore = input.before !== undefined && key in input.before
       const sameBefore = hasBefore && linkedValuesEqual(key, field.value, input.before![key])
       const ownValue = field.sameAsSource === false && !sameBefore && !OPERATION_KEY.test(key)
       if (field.sameAsSource !== true && !sameBefore) allSame = false
-      if (ownValue) warnings.push(ownValueWarning(branch.name, key, label, there, nextText))
-      keys.push({ key, label, text: nextText ? `${there} → ${nextText}` : there, ownValue, toggleable: true })
+      if (ownValue) warnings.push(ownValueWarning(branch.name, key, label, there, nextClipped))
+      keys.push({ key, label, text: nextClipped ? `${there} → ${nextClipped}` : there, ownValue, toggleable: true })
     }
     const effective = keys.filter((key) => !forcedExcluded.includes(key.key))
     const nothingLeft = reason === null && effective.length === 0
@@ -485,6 +518,8 @@ export interface LinkedApplyResultView {
   action: LinkedApplyAction
   /** With `exclude`: the field left out («Aplicar sin el SKU» / «Aplicar sin el código»). */
   excludeField?: LinkedExcludableField
+  /** `UNCHANGED`: it already had those values (success, but nothing was written). */
+  unchanged?: true
 }
 
 export const LINKED_EXCLUDE_LABELS: Record<LinkedExcludableField, string> = {
@@ -531,7 +566,7 @@ export function linkedApplyResultView(result: LinkedApplyResult, name: string, c
       }
     }
     case 'UNCHANGED':
-      return view('success', 'Sin cambios', 'Ya tenía esos mismos valores.')
+      return { ...view('success', 'Sin cambios', 'Ya tenía esos mismos valores.'), unchanged: true }
     case 'FAILED':
       return view('danger', 'Falló', `No se pudo aplicar. No se cambió nada en ${name}. Reintentar es seguro.`, 'retry')
     case 'SKIPPED':

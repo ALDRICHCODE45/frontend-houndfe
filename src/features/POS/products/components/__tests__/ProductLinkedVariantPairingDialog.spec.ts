@@ -55,6 +55,14 @@ afterEach(() => {
 })
 
 describe('ProductLinkedVariantPairingDialog', () => {
+
+  it('the header never shrinks and leaves room for ✕ (390px live audit)', async () => {
+    mountDialog()
+    await flushPromises()
+    const header = document.querySelector<HTMLElement>('[role="dialog"] [data-slot="header"]')!
+    expect(header.className).toContain('shrink-0')
+    expect(header.className).toContain('pe-14')
+  })
   it('lists each variant here with its current pair there and the second line', async () => {
     mountDialog()
     await flushPromises()

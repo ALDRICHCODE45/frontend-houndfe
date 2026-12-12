@@ -28,6 +28,14 @@ afterEach(() => {
 })
 
 describe('ProductLinkedUnlinkDialog', () => {
+
+  it('the header never shrinks and leaves room for ✕ (390px live audit)', async () => {
+    mountDialog(['Sucursal Norte'])
+    await flushPromises()
+    const header = document.querySelector<HTMLElement>('[role="dialog"] [data-slot="header"]')!
+    expect(header.className).toContain('shrink-0')
+    expect(header.className).toContain('pe-14')
+  })
   it('says nothing is deleted or changed in either product and that the others stay linked', async () => {
     mountDialog(['Sucursal Norte', 'Sucursal Sur'])
     await flushPromises()

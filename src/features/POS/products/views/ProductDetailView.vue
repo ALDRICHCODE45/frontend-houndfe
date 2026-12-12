@@ -3168,9 +3168,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                         <span class="text-[var(--hf-muted)]">Al guardar cambios:</span>{{ ' ' }}<span class="font-semibold text-[var(--hf-heading)]">{{ linkedPreferenceLabel }}</span>
                       </p>
                       <UButton
-                        variant="ghost"
-                        color="neutral"
-                        class="min-h-11"
+                        variant="link"
+                        color="primary"
+                        class="min-h-11 px-0 font-semibold"
                         label="Cambiar"
                         aria-label="Cambiar qué pasa al guardar un producto vinculado"
                         @click="close(); linkedPreferenceOpen = true"

@@ -149,6 +149,7 @@ function retry() {
     :description="productName"
     :dismissible="!saving"
     :content="{ class: 'hf-theme hf-ui sm:max-w-2xl' }"
+    :ui="{ header: 'shrink-0 pe-14 sm:pe-14' }"
   >
     <template #body>
       <div class="flex flex-col gap-4" data-testid="variant-pairing">

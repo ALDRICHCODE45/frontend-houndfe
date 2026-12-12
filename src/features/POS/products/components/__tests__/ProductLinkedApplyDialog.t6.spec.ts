@@ -116,4 +116,29 @@ describe('ProductLinkedApplyDialog · T6', () => {
     expect(buttonByText('Aplicar sin el SKU')).toBeUndefined()
     expect(buttonByText('Aplicar sin el código')).toBeDefined()
   })
+
+  it('an already-saved edit without a known «antes» shows only «Ahora» (no «1 imagen → 1 imagen»)', async () => {
+    mountDialog()
+    void flow.run({ changes, applyVerb: 'Aplicar en' })
+    await flushPromises()
+    const table = document.querySelector<HTMLElement>('[data-testid="linked-apply-changes"]')!
+    expect(table.querySelector('thead')!.textContent).not.toContain('Antes')
+    expect(table.textContent).not.toContain('→')
+    expect(table.textContent).toContain('S-NEW')
+  })
+
+  it('UNCHANGED is not counted as applied: the summary says they already had those values', async () => {
+    api.apply.mockReset().mockResolvedValueOnce([
+      { tenantId: 'norte', status: 'UNCHANGED' },
+      { tenantId: 'sur', status: 'UNCHANGED' },
+    ])
+    mountDialog()
+    const run = flow.run({ changes, applyVerb: 'Aplicar en' })
+    await flushPromises()
+    buttonByText('Aplicar en 2 sucursales')!.click()
+    await run
+    await flushPromises()
+    const results = document.querySelector<HTMLElement>('[data-testid="linked-apply-results"]')!
+    expect(results.textContent).toContain('Centro ya estaba guardado. Se aplicó en 0 de 2 sucursales; 2 ya tenían esos mismos valores.')
+  })
 })

@@ -415,6 +415,17 @@ const noOtherBranch = computed(() => linkedBranches.branches.value !== null && b
       />
 
       <EmptyState
+        v-else-if="state === 'empty' && q"
+        kind="no-match"
+        :title="`Sin resultados para «${q}»`"
+        :description="
+          includePossible
+            ? 'Prueba con otro nombre, SKU o código.'
+            : 'Prueba con otro nombre, SKU o código, o activa «Incluir coincidencias por nombre».'
+        "
+      />
+
+      <EmptyState
         v-else-if="state === 'empty'"
         title="No encontramos productos parecidos"
         :description="

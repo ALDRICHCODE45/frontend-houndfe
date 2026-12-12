@@ -53,7 +53,7 @@ async function save() {
     title="Cuando guardes un producto vinculado"
     description="Es tu preferencia: te sigue en todas tus sucursales y dispositivos."
     :content="{ class: 'hf-theme hf-ui sm:max-w-lg' }"
-    :ui="{ header: 'pe-14 sm:pe-14' }"
+    :ui="{ header: 'shrink-0 pe-14 sm:pe-14' }"
   >
     <template #body>
       <div class="flex flex-col gap-3" data-testid="linked-preference-dialog">

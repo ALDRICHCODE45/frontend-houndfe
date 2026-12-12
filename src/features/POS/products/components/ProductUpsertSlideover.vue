@@ -487,7 +487,7 @@ function onSubmit(event: FormSubmitEvent<ProductFormValues>) {
             type="submit"
             :form="formId"
             color="primary"
-            class="hf-primary-control"
+            class="hf-primary-control justify-center max-sm:w-full"
           />
         </div>
       </div>
