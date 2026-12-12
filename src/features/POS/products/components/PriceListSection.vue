@@ -30,6 +30,7 @@ import {
   type TierRowInput,
 } from '../composables/useProductForm'
 import InlinePriceInput from './InlinePriceInput.vue'
+import ProductLinkedVariesMarker from './ProductLinkedVariesMarker.vue'
 import type { GlobalPriceList, PriceList, TierPriceInput, UpdatePriceListPayload } from '../interfaces/product.types'
 import { computeProductMargin, type MarginTaxes, type ProductMargin } from '../utils/productMargin'
 
@@ -53,11 +54,14 @@ const props = withDefaults(defineProps<{
   showMargin?: boolean
   /** D33: may edit a list's «Nombre para clientes» (`update:GlobalPriceList`). */
   canNameLists?: boolean
+  /** linked-products T3: global list id → linked branches where its price is their own («Varía por sucursal»). */
+  linkedVaries?: Record<string, readonly string[]>
 }>(), {
   costCents: 0,
   taxes: () => ({ chargeProductTaxes: false, ivaRate: 'IVA_0', iepsRate: 'NO_APLICA' }),
   showMargin: true,
   canNameLists: false,
+  linkedVaries: () => ({}),
 })
 
 const toast = useToast()
@@ -93,6 +97,12 @@ const customerNameOf = (list: PriceList) => globalListOf(list)?.customerFacingNa
  * list's price (the sale says «Sin precio en Mayoreo: se usa PUBLICO»), so its field stays empty with
  * that price as placeholder and a note; leaving it blank saves nothing.
  */
+/** linked-products T3: branches where this list's price is their own. */
+function linkedVariesOf(list: PriceList): readonly string[] {
+  const id = list.globalPriceListId ?? globalListOf(list)?.id
+  return id ? props.linkedVaries[id] ?? [] : []
+}
+
 const defaultList = computed(() => lists.value.find((list) => globalListOf(list)?.isDefault) ?? null)
 function inheritedFrom(list: PriceList): PriceList | null {
   const fallback = defaultList.value
@@ -602,6 +612,13 @@ function onAction(key: string, list: PriceList) {
                   {{ list.name }}
                   <span v-if="customerNameOf(list)" class="block text-xs font-normal text-(--hf-muted)">
                     En la tienda: {{ customerNameOf(list) }}
+                  </span>
+                  <span v-if="linkedVariesOf(list).length > 0" class="mt-1 block">
+                    <ProductLinkedVariesMarker
+                      :label="`Precio en ${list.name}`"
+                      :field="`priceList:${list.globalPriceListId ?? globalListOf(list)?.id ?? ''}`"
+                      :branch-names="linkedVariesOf(list)"
+                    />
                   </span>
                 </td>
 

@@ -30,6 +30,9 @@ export const productQueryKeys = {
   // ODD barcode-assignment T3 (handoff 65 §7): lines without a barcode, per filter set.
   barcodeQueue: (tenantId: string, filters: { search: string; categoryId: string | null }) =>
     ['products', tenantId, 'barcode-queue', filters] as const,
+  // linked-products T3 (handoff 75 §3.3): the product in the other branches of its link group.
+  linkedAll: (tenantId: string) => ['products', tenantId, 'linked'] as const,
+  linked: (tenantId: string, productId: string) => ['products', tenantId, 'linked', productId] as const,
 }
 
 /**

@@ -15,6 +15,7 @@ import { productApi } from '../api/product.api'
 import { canAssignBarcodes } from '../authorization/barcode-assign-access'
 import ProductList from '../components/ProductList.vue'
 import ProductUpsertSlideover, { type LinkedCreateResult } from '../components/ProductUpsertSlideover.vue'
+import ProductCopyToBranchesDialog from '../components/ProductCopyToBranchesDialog.vue'
 import { useLinkedBranches } from '../composables/useLinkedBranches'
 import { productStockError } from '../utils/productStockErrors'
 import { productDuplicateCodeError } from '../utils/productCodeErrors'
@@ -217,6 +218,36 @@ const canDeleteProduct = computed(() => authStore.userCan('delete', 'Product'))
 // ODD barcode-assignment T3 (S4): read:Product AND (update:ProductBarcode OR update:Product).
 const canLoadBarcodes = computed(() => canAssignBarcodes((action, subject) => authStore.userCan(action, subject)))
 
+// ── linked-products T3 (S5, handoff 75 §3.2, §4.2): «En N sucursales» and «Copiar a sucursales…» ──
+// Copying reads the product here (read:Product); each branch authorizes `create:Product` itself and
+// the dialog says which ones cannot. Only for who works in more than one branch.
+const worksInSeveralBranches = computed(() => (authStore.memberships?.length ?? 0) > 1)
+const canCopyToBranches = computed(() => canReadProduct.value && worksInSeveralBranches.value)
+const copyProducts = ref<Product[]>([])
+const isCopyOpen = ref(false)
+let copiedSinceOpen = false
+function openCopy(products: Product[]) {
+  if (!canCopyToBranches.value || products.length === 0) return
+  copyProducts.value = products
+  copiedSinceOpen = false
+  isCopyOpen.value = true
+}
+/** After a create or a copy: the list badges and every «En N sucursales» popover. */
+async function refreshLinked() {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId.value) }),
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.linkedAll(tenantId.value) }),
+  ])
+}
+function onCopied() {
+  copiedSinceOpen = true
+  void refreshLinked()
+}
+watch(isCopyOpen, (isOpen) => {
+  // A finished copy clears the selection it came from; a cancelled one keeps it.
+  if (!isOpen && copiedSinceOpen) rowSelection.value = {}
+})
+
 // ── Reset pagination + clear selection when filterType changes ────────
 //
 // products-list REQ-3: switching PRODUCT/SERVICE/TODOS must reset to page 0
@@ -367,6 +398,7 @@ const createMutation = useMutation({
     }
 
     await queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId.value) })
+    if (payload.alsoCreateIn?.length) await queryClient.invalidateQueries({ queryKey: productQueryKeys.linkedAll(tenantId.value) })
     await queryClient.refetchQueries({
       queryKey: productQueryKeys.paginated(tenantId.value),
       type: 'active',
@@ -663,7 +695,7 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
       @request-create-brand="openCreateBrandModal"
       @reload-linked-branches="linkedBranches.load"
       @view-product="viewCreatedProduct"
-      @linked-changed="queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId) })"
+      @linked-changed="refreshLinked"
       @close="clearFormContext(); linkedCreateResult = null"
     />
 
@@ -775,6 +807,14 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
       </template>
     </UModal>
 
+    <ProductCopyToBranchesDialog
+      v-if="canCopyToBranches"
+      v-model:open="isCopyOpen"
+      :products="copyProducts"
+      :current-branch-name="currentBranchName"
+      @copied="onCopied"
+    />
+
     <ConfirmModal class="hf-dialog"
       :open="confirmState.open"
       :title="confirmState.title"
@@ -818,12 +858,15 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
           v-model:column-order="columnOrder"
           v-model:column-sizing="columnSizing"
           v-model:density="density"
+          v-model:row-selection="rowSelection"
           :persist-layout="true"
           :items="data"
           :can-read="canReadProduct"
           :can-update="canUpdateProduct"
           :can-delete="canDeleteProduct"
           :can-create="canCreateProduct"
+          :can-copy="canCopyToBranches"
+          :current-branch-name="currentBranchName"
           :loading="isLoading"
           :fetching="isFetching"
           :error="isError"
@@ -841,6 +884,7 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
           @delete="handleDelete"
           @archive="handleArchive"
           @restore="handleRestore"
+          @copy="openCopy"
           @add="handleAdd"
           @refresh="refresh"
           @clear-filters="clearFilters"

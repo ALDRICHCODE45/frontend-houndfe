@@ -314,14 +314,14 @@ export function linkedResultView(
       return skipped('neutral', 'Omitido', `${branchName} está desactivada.`, 'none')
     case 'SKU_TAKEN': {
       const sku = codes.sku ? ` ${codes.sku}` : ''
-      return skipped('warning', 'SKU ya usado', `Otro producto de ${branchName} ya usa el SKU${sku}. Dale a ${branchName} otro SKU y reintenta.`, 'sku')
+      return skipped('warning', 'SKU ya usado', `Otro producto de ${branchName} ya usa el SKU${sku}. Dale a ${branchName} otro SKU y vuelve a intentarlo.`, 'sku')
     }
     case 'BARCODE_TAKEN': {
       const barcode = codes.barcode ? ` ${codes.barcode}` : ''
       return skipped(
         'warning',
         'Código ya usado',
-        `Otro producto de ${branchName} ya usa el código de barras${barcode}. Dale a ${branchName} otro código y reintenta.`,
+        `Otro producto de ${branchName} ya usa el código de barras${barcode}. Dale a ${branchName} otro código y vuelve a intentarlo.`,
         'barcode',
       )
     }
@@ -330,8 +330,8 @@ export function linkedResultView(
         'warning',
         'Omitido',
         result.message?.startsWith(CATALOG_LIST_MESSAGE)
-          ? `${branchName} no tiene habilitadas en su catálogo las listas de precios que elegiste. Habilítalas allí y reintenta.`
-          : `${branchName} no aceptó los datos del producto. Revísalos y reintenta.`,
+          ? `${branchName} no tiene habilitadas en su catálogo las listas de precios que elegiste. Habilítalas allí y vuelve a intentarlo.`
+          : `${branchName} no aceptó los datos del producto. Revísalos y vuelve a intentarlo.`,
         'plain',
       )
   }

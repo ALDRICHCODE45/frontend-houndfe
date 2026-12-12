@@ -126,18 +126,18 @@ describe('linkedResultView (§4.3 reasons in words)', () => {
     expect(skipped('SKU_TAKEN')).toMatchObject({
       tone: 'warning',
       badge: 'SKU ya usado',
-      text: 'Otro producto de Sucursal Norte ya usa el SKU HIL-GA-18. Dale a Sucursal Norte otro SKU y reintenta.',
+      text: 'Otro producto de Sucursal Norte ya usa el SKU HIL-GA-18. Dale a Sucursal Norte otro SKU y vuelve a intentarlo.',
       retry: 'sku',
     })
     expect(skipped('BARCODE_TAKEN')).toMatchObject({ badge: 'Código ya usado', retry: 'barcode' })
     expect(skipped('VALIDATION', { message: 'Catalog price list selection is invalid' })).toMatchObject({
       tone: 'warning',
       badge: 'Omitido',
-      text: 'Sucursal Norte no tiene habilitadas en su catálogo las listas de precios que elegiste. Habilítalas allí y reintenta.',
+      text: 'Sucursal Norte no tiene habilitadas en su catálogo las listas de precios que elegiste. Habilítalas allí y vuelve a intentarlo.',
       retry: 'plain',
     })
     expect(skipped('VALIDATION', { message: 'something odd' }).text).toBe(
-      'Sucursal Norte no aceptó los datos del producto. Revísalos y reintenta.',
+      'Sucursal Norte no aceptó los datos del producto. Revísalos y vuelve a intentarlo.',
     )
   })
 

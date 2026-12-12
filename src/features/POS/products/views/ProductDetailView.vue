@@ -15,6 +15,12 @@ import { z } from 'zod'
 import { productApi } from '../api/product.api'
 import { productLinksApi } from '../api/product-links.api'
 import { useLinkedBranches } from '../composables/useLinkedBranches'
+import { useLinkedProducts } from '../composables/useLinkedProducts'
+import { useOpenInBranch } from '../composables/useOpenInBranch'
+import ProductLinkedBranchesBadge from '../components/ProductLinkedBranchesBadge.vue'
+import ProductLinkedVariesMarker from '../components/ProductLinkedVariesMarker.vue'
+import ProductLinkedJumpNotice from '../components/ProductLinkedJumpNotice.vue'
+import { branchesDifferingIn, differingSummary, type LinkedFieldContext } from '../utils/linkedBranches'
 import ProductAlsoCreateIn from '../components/ProductAlsoCreateIn.vue'
 import ProductLinkedCopyResults from '../components/ProductLinkedCopyResults.vue'
 import type { LinkedCreateResult } from '../components/ProductUpsertSlideover.vue'
@@ -76,7 +82,7 @@ import {
   variantDisplayName,
   variantValuesFor,
 } from '../utils/variantAxes'
-import { productStatusConfig } from '../utils/productStatusConfig.utils'
+import { getProductStockNote, productStatusConfig } from '../utils/productStatusConfig.utils'
 import { productStockTotal } from '../utils/productStockTotal'
 import {
   backorderVariantBlockMessage,
@@ -95,7 +101,7 @@ import HfSegmented from '@/core/shared/components/form/HfSegmented.vue'
 import { HfSwitchRow } from '@/core/shared/components/selection'
 import '../styles/product-detail.css'
 import { useConfirm } from '@/core/shared/composables/useConfirm'
-import { useLeaveGuard } from '@/core/shared/composables/useLeaveGuard'
+import { confirmLeave, useLeaveGuard } from '@/core/shared/composables/useLeaveGuard'
 import SatKeySelect from '../components/SatKeySelect.vue'
 import VariantDetailModal from '../components/VariantDetailModal.vue'
 import VariantImagesPopover from '../components/VariantImagesPopover.vue'
@@ -1083,6 +1089,56 @@ const headerSaveDisabled = computed(
 useLeaveGuard(() => dirtyCount.value > 0 && !leaveAllowed.value, {
   description: 'Tienes cambios sin guardar en el producto.',
 })
+
+// ── linked-products T3 (S1, S5; handoff 75 §3.3): «En N sucursales», «Varía por sucursal», the jump ──
+// GET /products/:id does not carry `linkedBranchCount`, so the detail reads /linked (shared with the
+// header popover). A product without a group answers `branches: []` and shows nothing.
+const linkedProducts = useLinkedProducts(productId, () => !isCreateMode.value)
+const linkedOthers = computed(() => linkedProducts.data.value?.branches ?? [])
+const linkedFieldContext: LinkedFieldContext = {
+  priceListName: (id) => globalPriceListOptions.value.find((list) => list.id === id)?.name ?? null,
+}
+const linkedSummary = (keys: readonly string[]) => differingSummary(keys, linkedFieldContext)
+/** Names of the linked branches where any of `keys` has its own value. */
+function variesIn(...keys: string[]): string[] {
+  return branchesDifferingIn(linkedOthers.value, keys).map((branch) => branch.name)
+}
+const linkedPriceListVaries = computed<Record<string, string[]>>(() => {
+  const byList: Record<string, string[]> = {}
+  for (const list of globalPriceListOptions.value) {
+    const keys = [`priceList:${list.id}`, ...(list.isDefault ? ['priceCents'] : [])]
+    const names = variesIn(...keys)
+    if (names.length > 0) byList[list.id] = names
+  }
+  return byList
+})
+/** Unsaved changes are lost when the working branch changes: ask first, like leaving the page. */
+async function confirmBranchSwitch(): Promise<boolean> {
+  if (dirtyCount.value === 0) return true
+  return confirmLeave({
+    title: '¿Cambiar de sucursal sin guardar?',
+    description: 'Tienes cambios sin guardar en el producto. Si cambias de sucursal, se pierden.',
+    confirmLabel: 'Cambiar sin guardar',
+  })
+}
+const tenantName = (id: string) => authStore.memberships?.find((tenant) => tenant.id === id)?.name ?? ''
+const jumpFrom = computed(() => {
+  const query = route.query ?? {}
+  const from = typeof query.desde === 'string' ? query.desde : ''
+  const fromProductId = typeof query.desdeProducto === 'string' ? query.desdeProducto : ''
+  if (!from || !fromProductId || from === tenantId.value || !tenantName(from)) return null
+  return { tenantId: from, productId: fromProductId, name: tenantName(from) }
+})
+const jumpDismissed = ref(false)
+watch(productId, () => {
+  jumpDismissed.value = false
+})
+const jumpBack = useOpenInBranch()
+function goBackToBranch() {
+  const from = jumpFrom.value
+  if (!from) return
+  void jumpBack.openInBranch({ tenantId: from.tenantId, productId: from.productId }, { replace: true, beforeSwitch: confirmBranchSwitch })
+}
 
 watch(
   () => variantsList.value,
@@ -2806,6 +2862,17 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                 class="product-header-meta mb-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted"
               >
                 <StatusBadge :label="productStatus.label" :tone="productStatus.tone" />
+                <ProductLinkedBranchesBadge
+                  v-if="linkedOthers.length > 0"
+                  :product-id="productIdOrEmpty"
+                  :product-name="product?.name ?? formState.name"
+                  :linked-branch-count="linkedOthers.length"
+                  :current-branch-name="currentBranchName || 'Esta sucursal'"
+                  :here-note="product ? getProductStockNote(product) : null"
+                  :field-label="linkedSummary"
+                  :before-switch="confirmBranchSwitch"
+                  replace
+                />
                 <span v-if="product?.updatedAt">Actualizado {{ formatShortDateTime(product.updatedAt) }}</span>
               </div>
               <h1 class="product-detail-title line-clamp-2 break-words">
@@ -2834,6 +2901,15 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       class="mx-auto flex min-h-full w-full min-w-0 max-w-[1480px] flex-col gap-6 px-4 pt-6 sm:px-6 lg:px-10"
       :class="isEditorialTask || showIdentitySaveBar ? 'pb-0' : 'pb-6'"
     >
+      <ProductLinkedJumpNotice
+        v-if="jumpFrom && !jumpDismissed"
+        :here-name="currentBranchName || 'esta sucursal'"
+        :from-name="jumpFrom.name"
+        :busy="jumpBack.switching.value !== null"
+        @back="goBackToBranch"
+        @dismiss="jumpDismissed = true"
+      />
+
       <div
         v-if="showWorkspace && isArchived"
         data-testid="product-archived-banner"
@@ -2931,6 +3007,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                     help="Un servicio no lleva inventario."
                     :error="fieldError(error)"
                   >
+                    <template v-if="variesIn('type').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Tipo" field="type" :branch-names="variesIn('type')" />
+                    </template>
                     <HfSegmented
                       :items="TYPE_ITEMS"
                       :model-value="formState.type"
@@ -2952,12 +3031,18 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
 
                 <UFormField v-slot="{ error }" name="name" :error="false" span="full">
                   <HfFormField label="Nombre" for="product-name" required required-label="Obligatorio" :error="fieldError(error)">
+                    <template v-if="variesIn('name').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Nombre" field="name" :branch-names="variesIn('name')" />
+                    </template>
                     <UInput v-model="formState.name" class="w-full" id="product-name" placeholder="Ej: Jabón de mano" />
                   </HfFormField>
                 </UFormField>
 
                 <UFormField v-slot="{ error }" name="unit" :error="false">
                   <HfFormField label="Unidad" label-id="product-unit-label" :error="fieldError(error)">
+                    <template v-if="variesIn('unit').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Unidad" field="unit" :branch-names="variesIn('unit')" />
+                    </template>
                     <HfCombobox
                       id="product-unit"
                       label="Unidad"
@@ -2978,6 +3063,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
 
                 <UFormField v-slot="{ error }" name="categoryId" :error="false">
                   <HfFormField label="Categoría" label-id="product-category-label" :error="fieldError(error)">
+                    <template v-if="variesIn('categoryId').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Categoría" field="categoryId" :branch-names="variesIn('categoryId')" />
+                    </template>
                     <HfCombobox
                       id="product-category"
                       label="Categoría"
@@ -2995,6 +3083,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
 
                 <UFormField v-if="showInventoryFields" v-slot="{ error }" name="brandId" :error="false">
                   <HfFormField label="Marca" label-id="product-brand-label" :error="fieldError(error)">
+                    <template v-if="variesIn('brandId').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Marca" field="brandId" :branch-names="variesIn('brandId')" />
+                    </template>
                     <HfCombobox
                       id="product-brand"
                       label="Marca"
@@ -3012,6 +3103,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
 
                 <UFormField v-slot="{ error }" name="location" :error="false">
                   <HfFormField :label="locationFieldLabel" for="product-location" :error="fieldError(error)">
+                    <template v-if="variesIn('location').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Ubicación" field="location" :branch-names="variesIn('location')" />
+                    </template>
                     <UInput
                       v-model="formState.location"
                       class="w-full"
@@ -3028,6 +3122,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                     :hint="`${formState.description.length} de 2000`"
                     :error="fieldError(error)"
                   >
+                    <template v-if="variesIn('description').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Descripción" field="description" :branch-names="variesIn('description')" />
+                    </template>
                     <UTextarea
                       v-model="formState.description"
                       id="product-description"
@@ -3044,18 +3141,27 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
               <HfFieldGrid>
                 <UFormField v-if="showInventoryFields" v-slot="{ error }" name="barcode" :error="false">
                   <HfFormField label="Código de barras" for="product-barcode" :error="fieldError(error) ?? (codeErrors.barcode || undefined)">
+                    <template v-if="variesIn('barcode').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Código de barras" field="barcode" :branch-names="variesIn('barcode')" />
+                    </template>
                     <UInput v-model="formState.barcode" class="w-full" id="product-barcode" placeholder="Opcional" />
                   </HfFormField>
                 </UFormField>
 
                 <UFormField v-if="showInventoryFields" v-slot="{ error }" name="sku" :error="false">
                   <HfFormField label="SKU" for="product-sku" :error="fieldError(error) ?? (codeErrors.sku || undefined)">
+                    <template v-if="variesIn('sku').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="SKU" field="sku" :branch-names="variesIn('sku')" />
+                    </template>
                     <UInput v-model="formState.sku" class="w-full" id="product-sku" placeholder="Opcional" />
                   </HfFormField>
                 </UFormField>
 
                 <UFormField name="satKey" :error="false" span="full">
                   <HfFormField label="Clave SAT" for="product-sat-key">
+                    <template v-if="variesIn('satKey').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Clave SAT" field="satKey" :branch-names="variesIn('satKey')" />
+                    </template>
                     <SatKeySelect id="product-sat-key" v-model="formState.satKey" :error="satKeyError" :known-description="knownSatKey" />
                   </HfFormField>
                 </UFormField>
@@ -3071,6 +3177,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                     :description="toggle.description"
                     :test-id="`product-${toggle.key}`"
                   />
+                  <p v-if="variesIn(toggle.key).length > 0" class="product-linked-varies-row">
+                    <ProductLinkedVariesMarker :label="toggle.label" :field="toggle.key" :branch-names="variesIn(toggle.key)" />
+                  </p>
                 </li>
               </ul>
             </HfSectionCard>
@@ -3107,6 +3216,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
 
                 <UFormField v-slot="{ error }" name="purchaseCost" :error="false">
                   <HfFormField label="Costo" for="product-purchase-cost" :error="fieldError(error)">
+                    <template v-if="variesIn('purchaseCost').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Costo" field="purchaseCost" :branch-names="variesIn('purchaseCost')" />
+                    </template>
                     <div class="relative w-full">
                       <span
                         class="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-sm text-muted"
@@ -3140,10 +3252,16 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                   label="Cobrar impuestos"
                   description="Aplicar IVA e IEPS a este producto"
                 />
+                <p v-if="variesIn('chargeProductTaxes').length > 0" class="product-linked-varies-row">
+                  <ProductLinkedVariesMarker label="Cobrar impuestos" field="chargeProductTaxes" :branch-names="variesIn('chargeProductTaxes')" />
+                </p>
               </div>
 
               <HfFieldGrid v-if="formState.chargeProductTaxes">
                 <UFormField label="IVA" name="ivaRate">
+                  <template v-if="variesIn('ivaRate').length > 0" #hint>
+                    <ProductLinkedVariesMarker label="IVA" field="ivaRate" :branch-names="variesIn('ivaRate')" />
+                  </template>
                   <USelect
                     v-model="formState.ivaRate"
                     :items="IVA_OPTIONS"
@@ -3153,6 +3271,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                 </UFormField>
 
                 <UFormField label="IEPS" name="iepsRate">
+                  <template v-if="variesIn('iepsRate').length > 0" #hint>
+                    <ProductLinkedVariesMarker label="IEPS" field="iepsRate" :branch-names="variesIn('iepsRate')" />
+                  </template>
                   <USelect
                     v-model="formState.iepsRate"
                     :items="IEPS_OPTIONS"
@@ -3205,6 +3326,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                   label="Controlar inventario"
                   description="Activar seguimiento de existencias y cantidad mínima"
                 />
+                <p v-if="variesIn('useStock').length > 0" class="product-linked-varies-row">
+                  <ProductLinkedVariesMarker label="Controlar inventario" field="useStock" :branch-names="variesIn('useStock')" />
+                </p>
                 <p
                   v-if="useStockLocked"
                   class="product-switch-note"
@@ -3247,6 +3371,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                 </UFormField>
 
                 <UFormField label="Existencias mínimas" name="minQuantity">
+                  <template v-if="variesIn('minQuantity').length > 0" #hint>
+                    <ProductLinkedVariesMarker label="Existencias mínimas" field="minQuantity" :branch-names="variesIn('minQuantity')" />
+                  </template>
                   <UInput
                     v-if="isBulkProduct"
                     data-testid="min-quantity-kg"
@@ -3530,6 +3657,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             :cost-cents="formNetCostCents"
             :taxes="marginTaxes"
             :show-margin="canViewCost"
+            :linked-varies="linkedPriceListVaries"
           />
 
           <ProductImageGallery
@@ -4202,6 +4330,8 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
 
 <style scoped>
 .product-workspace { background: var(--hf-page); }
+/* linked-products T3: «Varía por sucursal» under a switch row, aligned with its label. */
+.product-linked-varies-row { margin: -4px 16px 8px; }
 .product-workspace-header { background: var(--hf-surface); }
 .product-workspace-grid {
   display: grid;
