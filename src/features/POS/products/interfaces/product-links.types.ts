@@ -156,12 +156,92 @@ export interface LinkedBranchProduct {
   stock: LinkedBranchStock | null
   /** §5.1 keys whose value there differs from here; empty with `NONE`. */
   differingFields: string[]
+  /**
+   * Phase 2: the value THERE of exactly each differing key, in the preview's value shape (§5.2):
+   * scalars as they are, `purchaseCost` `{ mode, netCents, grossCents }`, prices
+   * `{ priceCents, tiers }` or null. Empty with `NONE` or from an older backend.
+   */
+  differingValues: Record<string, unknown>
 }
 
 export interface LinkedProducts {
   groupId: string | null
   branches: LinkedBranchProduct[]
 }
+
+// ── §5.2 POST /products/:id/linked/preview ───────────────────────────────────
+
+/** One key in one branch: its value there (and whether it equals the saved source), not linked, or hidden. */
+export type LinkedFieldPreview =
+  | { kind: 'value'; value: unknown; sameAsSource: boolean | null }
+  | { kind: 'missing' }
+  | { kind: 'redacted' }
+
+/** Why apply would skip (or skipped) a branch (§5.3). */
+export type LinkedApplySkipReason =
+  | 'NOT_A_MEMBER'
+  | 'NO_PERMISSION'
+  | 'TENANT_INACTIVE'
+  | 'NOT_LINKED'
+  | 'CONFLICT'
+  | 'VARIANT_NOT_LINKED'
+  | 'SKU_TAKEN'
+  | 'BARCODE_TAKEN'
+  | 'VALIDATION'
+
+export interface LinkedPreviewBranch {
+  tenantId: string
+  name: string
+  productId: string | null
+  access: LinkedBranchAccess
+  /** Opaque; summarises that branch's current values of exactly the asked keys. */
+  token: string | null
+  skipReason: LinkedApplySkipReason | null
+  /** Empty with `NONE`. */
+  fields: Record<string, LinkedFieldPreview>
+}
+
+export interface LinkedPreview {
+  groupId: string | null
+  source: {
+    /** The SAVED source values (before the edit when called before saving). */
+    values: Record<string, unknown>
+    /** Cost keys hidden without `read:ProductCost` here. */
+    redacted: string[]
+  }
+  branches: LinkedPreviewBranch[]
+}
+
+// ── §5.3 POST /products/:id/linked/apply ─────────────────────────────────────
+
+export interface LinkedApplyTarget {
+  tenantId: string
+  /** From the preview; omitted on a retry. */
+  token?: string
+  excludeChanges?: string[]
+}
+
+export interface LinkedApplyRequest {
+  changes: string[]
+  targets: LinkedApplyTarget[]
+}
+
+export type LinkedApplyWarning = 'COST_NOT_COPIED' | 'IMAGES_NOT_COPIED'
+
+export type LinkedApplyResult =
+  | { tenantId: string; status: 'APPLIED'; applied: string[]; excluded: string[]; warnings: LinkedApplyWarning[] }
+  | { tenantId: string; status: 'UNCHANGED' }
+  | {
+      tenantId: string
+      status: 'SKIPPED'
+      reason: LinkedApplySkipReason
+      /** VALIDATION: what that edit would answer there. */
+      code: string | null
+      message: string | null
+      /** CONFLICT, only with `read:Product` there: the current values. */
+      fields: Record<string, LinkedFieldPreview> | null
+    }
+  | { tenantId: string; status: 'FAILED' }
 
 // ── §7 preference ────────────────────────────────────────────────────────────
 

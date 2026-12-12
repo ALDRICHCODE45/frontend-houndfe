@@ -217,7 +217,20 @@ function mapProductDetail(item: ProductBackendResponse): ProductDetail {
     serviceDetail: normalizeServiceDetail(item.serviceDetail),
     axes: sortAxes(item.axes),
     ...(Array.isArray(item.presentations) ? { presentations: item.presentations } : {}),
+    ...variantLinkKeysOf(item),
   }
+}
+
+/** Handoff 75 §3.3: GET /products/:id variants carry `variantLinkKey` (null when not linked). */
+function variantLinkKeysOf(item: ProductBackendResponse): { variantLinkKeys?: Record<string, string> } {
+  if (!Array.isArray(item.variants)) return {}
+  const keys: Record<string, string> = {}
+  for (const variant of item.variants) {
+    if (variant && typeof variant.id === 'string' && typeof variant.variantLinkKey === 'string' && variant.variantLinkKey) {
+      keys[variant.id] = variant.variantLinkKey
+    }
+  }
+  return { variantLinkKeys: keys }
 }
 
 /** The detail mapper for sibling transports (bulk conversion answers the same shape, handoff 73 §3). */

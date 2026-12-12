@@ -131,6 +131,8 @@ export interface ProductDetail extends Product {
   serviceDetail: ServiceDetail | null
   /** Handoff 73 §4.2: the active presentations of a bulk product, in position order. */
   presentations?: ProductPresentation[]
+  /** Handoff 75 §3.3 (linked products): variant id → its `variantLinkKey`, only the linked ones. */
+  variantLinkKeys?: Record<string, string>
 }
 
 interface VariantPriceMargin {
@@ -302,6 +304,8 @@ export type ProductDetailWithVariants = ProductDetail & { variants?: ProductVari
 
 export interface ProductVariantBackendResponse extends ProductBulkFields {
   id: string
+  /** Handoff 75 §3.3: only on GET /products/:id; null when not linked. */
+  variantLinkKey?: string | null
   productId?: string
   name: string
   option?: string | null

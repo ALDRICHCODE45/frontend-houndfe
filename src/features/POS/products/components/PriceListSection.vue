@@ -31,6 +31,7 @@ import {
 } from '../composables/useProductForm'
 import InlinePriceInput from './InlinePriceInput.vue'
 import ProductLinkedVariesMarker from './ProductLinkedVariesMarker.vue'
+import { saveWithLinkedApply, useInjectedLinkedApply } from '../composables/useLinkedApply'
 import type { GlobalPriceList, PriceList, TierPriceInput, UpdatePriceListPayload } from '../interfaces/product.types'
 import { computeProductMargin, type MarginTaxes, type ProductMargin } from '../utils/productMargin'
 
@@ -56,12 +57,15 @@ const props = withDefaults(defineProps<{
   canNameLists?: boolean
   /** linked-products T3: global list id → linked branches where its price is their own («Varía por sucursal»). */
   linkedVaries?: Record<string, readonly string[]>
+  /** linked-products T4: global list id → «Norte: $720.00» per branch (`differingValues`). */
+  linkedVariesValues?: Record<string, readonly string[]>
 }>(), {
   costCents: 0,
   taxes: () => ({ chargeProductTaxes: false, ivaRate: 'IVA_0', iepsRate: 'NO_APLICA' }),
   showMargin: true,
   canNameLists: false,
   linkedVaries: () => ({}),
+  linkedVariesValues: () => ({}),
 })
 
 const toast = useToast()
@@ -101,6 +105,37 @@ const customerNameOf = (list: PriceList) => globalListOf(list)?.customerFacingNa
 function linkedVariesOf(list: PriceList): readonly string[] {
   const id = list.globalPriceListId ?? globalListOf(list)?.id
   return id ? props.linkedVaries[id] ?? [] : []
+}
+function linkedValuesOf(list: PriceList): readonly string[] {
+  const id = list.globalPriceListId ?? globalListOf(list)?.id
+  return id ? props.linkedVariesValues[id] ?? [] : []
+}
+
+// linked-products T4 (handoff 75 §5.1 `priceList:<globalId>`): a price list save of a linked product
+// asks «¿Aplicar también en…?»; cancelling saves nothing and drops the inline draft.
+const linkedApply = useInjectedLinkedApply()
+const inlineResetTick = ref(0)
+async function savePriceList(list: PriceList, payload: UpdatePriceListPayload, onSaved?: () => void) {
+  const save = () =>
+    updateMutation.mutateAsync({ priceListId: list.id, payload }).then(
+      () => {
+        onSaved?.()
+        return true
+      },
+      () => false,
+    )
+  const globalId = list.globalPriceListId ?? globalListOf(list)?.id
+  const key = globalId ? `priceList:${globalId}` : null
+  const tiers = payload.tierPrices ?? list.tierPrices.map((tier) => ({ minQuantity: tier.minQuantity, priceCents: tier.priceCents }))
+  const outcome = await saveWithLinkedApply(linkedApply, {
+    changes: key ? [key] : [],
+    after: key ? { [key]: { priceCents: payload.priceCents ?? list.priceCents, tiers } } : {},
+    save,
+  })
+  if (outcome === 'cancelled') {
+    inlinePriceCents[list.id] = list.priceCents
+    inlineResetTick.value += 1
+  }
 }
 
 const defaultList = computed(() => lists.value.find((list) => globalListOf(list)?.isDefault) ?? null)
@@ -339,12 +374,9 @@ function handleSubmit(event: FormSubmitEvent<FormState>) {
   const priceCents = moneyTextToCents(event.data.price) ?? 0
 
   if (isEditing.value && editingList.value) {
-    updateMutation.mutate({
-      priceListId: editingList.value.id,
-      payload: {
-        priceCents,
-        ...(tiers.length > 0 ? { tierPrices: tiers } : { tierPrices: [] }),
-      },
+    void savePriceList(editingList.value, {
+      priceCents,
+      ...(tiers.length > 0 ? { tierPrices: tiers } : { tierPrices: [] }),
     })
   } else {
     createMutation.mutate({ name: event.data.name.trim(), customerFacingName: (event.data.customerFacingName ?? '').trim() })
@@ -361,12 +393,9 @@ function handleInlinePriceSave(list: PriceList, nextPriceCents: number) {
       ? list.tierPrices.map((t) => ({ minQuantity: t.minQuantity, priceCents: t.priceCents }))
       : undefined
 
-  updateMutation.mutate({
-    priceListId: list.id,
-    payload: {
-      priceCents: nextPriceCents,
-      ...(tierPricesPayload ? { tierPrices: tierPricesPayload } : {}),
-    },
+  void savePriceList(list, {
+    priceCents: nextPriceCents,
+    ...(tierPricesPayload ? { tierPrices: tierPricesPayload } : {}),
   })
 }
 
@@ -503,15 +532,13 @@ function handleSaveTierModal() {
     return
   }
 
-  updateMutation.mutate(
+  void savePriceList(
+    selectedList.value,
     {
-      priceListId: selectedList.value.id,
-      payload: {
-        priceCents: inlinePriceCents[selectedList.value.id] ?? selectedList.value.priceCents,
-        tierPrices: filledRows,
-      },
+      priceCents: inlinePriceCents[selectedList.value.id] ?? selectedList.value.priceCents,
+      tierPrices: filledRows,
     },
-    { onSuccess: () => closeTierModal() },
+    () => closeTierModal(),
   )
 }
 
@@ -618,12 +645,14 @@ function onAction(key: string, list: PriceList) {
                       :label="`Precio en ${list.name}`"
                       :field="`priceList:${list.globalPriceListId ?? globalListOf(list)?.id ?? ''}`"
                       :branch-names="linkedVariesOf(list)"
+                      :values="linkedValuesOf(list)"
                     />
                   </span>
                 </td>
 
                 <td class="px-4 py-3 text-right" data-area="price" data-label="Precio de venta con impuestos">
                   <InlinePriceInput
+                    :key="`${list.id}-${inlineResetTick}`"
                     class="ml-auto max-w-xs"
                     :price-cents="list.priceCents"
                     :inherited-cents="inheritedFrom(list)?.priceCents"

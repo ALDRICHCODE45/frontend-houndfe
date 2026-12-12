@@ -81,12 +81,32 @@ export interface LinkedFieldContext {
   priceListName?: (globalPriceListId: string) => string | null
   /** Name of a variant here by its link key (null when unknown). */
   variantName?: (variantLinkKey: string) => string | null
+  /** Name of a variant here by its id (`addVariant:<variantId>`; null when unknown). */
+  variantNameById?: (variantId: string) => string | null
+  /** Names of a category / brand here by id (values in words). */
+  categoryName?: (id: string) => string | null
+  brandName?: (id: string) => string | null
+}
+
+const OPERATION_LABELS: Record<string, string> = {
+  images: 'Imágenes',
+  archiveProduct: 'Archivar el producto',
+  restoreProduct: 'Restaurar el producto',
 }
 
 /** A §5.1 key in words: «Precio de venta», «Precio en Mayoreo», «Chico / Azul: precio». */
 export function linkedFieldLabel(key: string, context: LinkedFieldContext = {}): string {
   const listName = (id: string) => context.priceListName?.(id) ?? 'otra lista'
   if (key.startsWith('priceList:')) return `Precio en ${listName(key.slice('priceList:'.length))}`
+  if (OPERATION_LABELS[key]) return OPERATION_LABELS[key]
+  if (key.startsWith('addVariant:')) {
+    const name = context.variantNameById?.(key.slice('addVariant:'.length))
+    return name ? `Agregar la variante ${name}` : 'Agregar una variante'
+  }
+  if (key.startsWith('removeVariant:')) {
+    const name = context.variantName?.(key.slice('removeVariant:'.length))
+    return name ? `Eliminar la variante ${name}` : 'Eliminar una variante'
+  }
   const variant = /^variant:([^:]+):(.+)$/.exec(key)
   if (variant) {
     const [, linkKey, field] = variant as unknown as [string, string, string]

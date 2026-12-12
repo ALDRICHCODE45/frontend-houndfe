@@ -72,7 +72,11 @@ async function openBranch(branch: LinkedBranchProduct) {
         :switching-tenant-id="switching"
         @open="openBranch"
         @retry="linked.refetch()"
-      />
+      >
+        <template v-if="$slots.footer" #footer>
+          <slot name="footer" :close="() => (open = false)" />
+        </template>
+      </ProductLinkedBranchesPanel>
     </DefinePanel>
 
     <UDrawer

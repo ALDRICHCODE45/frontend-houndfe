@@ -11,6 +11,8 @@ import '@/core/shared/components/form/hf-form.css'
 import '../styles/product-detail.css'
 import { centsToDecimalInput } from '../composables/useProductForm'
 import VariantPricingTable from './VariantPricingTable.vue'
+import { saveWithLinkedApply, useInjectedLinkedApply } from '../composables/useLinkedApply'
+import { variantPatchChangeKeys } from '../utils/linkedApply'
 import type { MarginTaxes } from '../utils/productMargin'
 import type {
   ProductType,
@@ -50,7 +52,9 @@ const props = withDefaults(defineProps<{
   costWriteOnly?: boolean
   /** D15: the product's price per price list id, for a variant without its own price. */
   inheritedPrices?: Record<string, number>
-}>(), { productType: undefined, taxes: undefined, showCost: true, costWriteOnly: false, inheritedPrices: undefined })
+  /** linked-products T4: the variant's `variantLinkKey` here (null when not linked). */
+  variantLinkKey?: string | null
+}>(), { productType: undefined, taxes: undefined, showCost: true, costWriteOnly: false, inheritedPrices: undefined, variantLinkKey: null })
 
 const emit = defineEmits<{
   (event: 'update:open', value: boolean): void
@@ -289,9 +293,42 @@ async function persistChanges(
     return
   }
 
+  // linked-products T4: a linked variant asks «¿Aplicar también en…?» (`variant:<key>:<field>`);
+  // cancelling saves nothing and puts the fields back.
+  const variantId = props.variant.id
+  const linkKey = props.variantLinkKey
+  const after: Record<string, unknown> = {}
+  if (linkKey) {
+    if (changes.sku !== undefined) after[`variant:${linkKey}:sku`] = changes.sku
+    if (changes.barcode !== undefined) after[`variant:${linkKey}:barcode`] = changes.barcode
+    if (changes.minQuantity !== undefined) after[`variant:${linkKey}:minQuantity`] = changes.minQuantity
+    if (changes.purchaseNetCostCents !== undefined) after[`variant:${linkKey}:purchaseCost`] = changes.purchaseNetCostCents
+  }
+  const outcome = await saveWithLinkedApply(linkedApply, {
+    changes: linkKey ? variantPatchChangeKeys(linkKey, changes) : [],
+    after,
+    save: () => saveVariantChanges(variantId, changes, includeCatalogKeys, successMessage, closeAfterSave),
+  })
+  if (outcome === 'cancelled') {
+    formState.sku = initialState.sku
+    formState.barcode = initialState.barcode
+    formState.minQuantity = initialState.minQuantity
+    formState.purchaseCost = initialState.purchaseCost
+  }
+}
+
+const linkedApply = useInjectedLinkedApply()
+
+async function saveVariantChanges(
+  variantId: string,
+  changes: UpdateVariantPayload & VariantPatchCatalogPayload,
+  includeCatalogKeys: boolean,
+  successMessage: string,
+  closeAfterSave: boolean,
+): Promise<boolean> {
   try {
     await updateVariantMutation.mutateAsync({
-      variantId: props.variant.id,
+      variantId,
       values: changes,
     })
 
@@ -320,12 +357,14 @@ async function persistChanges(
     if (closeAfterSave) {
       modalOpen.value = false
     }
+    return true
   } catch (error) {
     toast.add({
       title: 'Error al actualizar variante',
       description: mapDomainError(error as AxiosError<DomainApiError>),
       color: 'error',
     })
+    return false
   }
 }
 
@@ -467,6 +506,7 @@ function handleCancel() {
             :taxes="taxes"
             :show-margin="showCost && !costWriteOnly"
             :inherited-prices="inheritedPrices"
+            :variant-link-key="variantLinkKey"
           />
         </section>
       </div>

@@ -107,6 +107,8 @@ const busy = computed(() => props.switchingTenantId !== null)
         <UIcon name="i-lucide-info" class="mt-px size-3.5 shrink-0" aria-hidden="true" />
         «Abrir en…» cambia tu sucursal de trabajo; desde ahí puedes volver a {{ currentBranchName }}.
       </p>
+      <!-- linked-products T4: e.g. the «¿Aplicar también en…?» preference of the detail. -->
+      <slot name="footer" />
     </template>
   </div>
 </template>

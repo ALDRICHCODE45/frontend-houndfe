@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { FormSubmitEvent } from '@nuxt/ui'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, unref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { AxiosError } from 'axios'
@@ -17,6 +17,9 @@ import ProductList from '../components/ProductList.vue'
 import ProductUpsertSlideover, { type LinkedCreateResult } from '../components/ProductUpsertSlideover.vue'
 import ProductCopyToBranchesDialog from '../components/ProductCopyToBranchesDialog.vue'
 import { useLinkedBranches } from '../composables/useLinkedBranches'
+import { useLinkedApply } from '../composables/useLinkedApply'
+import ProductLinkedApplyDialog from '../components/ProductLinkedApplyDialog.vue'
+import { canReadProductCost } from '../authorization/product-cost-access'
 import { productStockError } from '../utils/productStockErrors'
 import { productDuplicateCodeError } from '../utils/productCodeErrors'
 import { existingCatalogNameError } from '../utils/productCatalogNameErrors'
@@ -150,6 +153,25 @@ watch(isCreateOpen, (isOpen) => {
 })
 const selectedProduct = ref<ProductDetail | null>(null)
 const selectedProductId = ref<string | null>(null)
+
+// linked-products T4 (S4, handoff 75 §5, §7): editing (slideover), archiving or restoring a linked
+// product asks «¿Aplicar también en…?». The list row carries `linkedBranchCount`; a product that is
+// not linked saves exactly as before.
+const linkedSubject = ref<{ id: string; linkedBranchCount: number } | null>(null)
+const linkedApply = useLinkedApply({
+  productId: () => linkedSubject.value?.id ?? '',
+  isLinked: () => (linkedSubject.value?.linkedBranchCount ?? 0) > 0,
+  currentBranchName: () => currentBranchName.value || 'esta sucursal',
+  canReadCost: () => canReadProductCost(authStore.permissionCodes ?? []),
+  context: () => ({
+    categoryName: (id: string) => (unref(categories) ?? []).find((item: { id: string; name: string }) => item.id === id)?.name ?? null,
+    brandName: (id: string) => (unref(brandsList) ?? []).find((item: { id: string; name: string }) => item.id === id)?.name ?? null,
+  }),
+  onApplied: () => {
+    void queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId.value) })
+  },
+})
+const asSaved = (promise: Promise<unknown>) => promise.then(() => true, () => false)
 const formErrors = ref<ProductFormErrors>({})
 const createdCategoryId = ref<string | null>(null)
 const categoryCreateError = ref('')
@@ -601,12 +623,26 @@ const restoreMutation = useMutation({
 
 function handleArchive(product: Product) {
   if (!canUpdateProduct.value) return
-  void archiveMutation.mutateAsync(product).catch(() => {})
+  linkedSubject.value = { id: product.id, linkedBranchCount: product.linkedBranchCount ?? 0 }
+  void linkedApply.run({
+    changes: ['archiveProduct'],
+    title: '¿Archivar también en otras sucursales?',
+    hereVerb: 'Archivar solo en',
+    applyVerb: 'Archivar también en',
+    save: () => asSaved(archiveMutation.mutateAsync(product)),
+  })
 }
 
 function handleRestore(product: Product) {
   if (!canUpdateProduct.value) return
-  void restoreMutation.mutateAsync(product).catch(() => {})
+  linkedSubject.value = { id: product.id, linkedBranchCount: product.linkedBranchCount ?? 0 }
+  void linkedApply.run({
+    changes: ['restoreProduct'],
+    title: '¿Restaurar también en otras sucursales?',
+    hereVerb: 'Restaurar solo en',
+    applyVerb: 'Restaurar también en',
+    save: () => asSaved(restoreMutation.mutateAsync(product)),
+  })
 }
 
 const isSubmitting = computed(
@@ -633,6 +669,7 @@ async function handleOpenEdit(product: Product) {
     formErrors.value = {}
     selectedProduct.value = await productApi.getById(product.id)
     selectedProductId.value = product.id
+    linkedSubject.value = { id: product.id, linkedBranchCount: product.linkedBranchCount ?? 0 }
     isEditOpen.value = true
   } catch {
     toast.add({
@@ -665,9 +702,15 @@ function openDetails(product: Product) {
   void router.push(`/pos/products/${product.id}`)
 }
 
-function handleEditSubmit(values: UpdateProductPayload) {
-  if (!selectedProductId.value) return
-  updateMutation.mutate({ productId: selectedProductId.value, values })
+function handleEditSubmit(values: UpdateProductPayload, linked?: { changes: string[]; after: Record<string, unknown> }) {
+  const productId = selectedProductId.value
+  if (!productId) return
+  if (linkedSubject.value?.id !== productId) linkedSubject.value = { id: productId, linkedBranchCount: 0 }
+  void linkedApply.run({
+    changes: linked?.changes ?? [],
+    after: linked?.after ?? {},
+    save: () => asSaved(updateMutation.mutateAsync({ productId, values })),
+  })
 }
 
 // Error title of the products table: a human sentence, never the server message.
@@ -710,6 +753,8 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
       @edit="handleEditSubmit"
       @close="clearFormContext"
     />
+
+    <ProductLinkedApplyDialog :flow="linkedApply" />
 
     <UModal class="hf-dialog"
       v-model:open="isCreateCategoryModalOpen"

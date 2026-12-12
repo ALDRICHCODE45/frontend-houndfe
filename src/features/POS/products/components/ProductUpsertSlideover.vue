@@ -17,8 +17,10 @@ import type {
   CategoryOption,
   CreateProductPayload,
   ProductDetail,
+  ProductFormInput,
   UpdateProductPayload,
 } from '../interfaces/product.types'
+import { productFormChangeKeys, productFormLinkedValues } from '../utils/linkedApply'
 import CategorySelect, { type CategorySelectItem } from './CategorySelect.vue'
 import { hasStockOnHand } from '../utils/productStockErrors'
 import ReadOnlyStock from './ReadOnlyStock.vue'
@@ -76,7 +78,8 @@ const open = defineModel<boolean>('open', { required: true })
 
 const emit = defineEmits<{
   create: [payload: CreateProductPayload]
-  edit: [payload: UpdateProductPayload]
+  /** `linked`: the §5.1 keys this edit changes and their new values (linked-products T4). */
+  edit: [payload: UpdateProductPayload, linked: { changes: string[]; after: Record<string, unknown> }]
   'request-create-category': []
   'request-create-brand': []
   'reload-linked-branches': []
@@ -258,7 +261,11 @@ function onSubmit(event: FormSubmitEvent<ProductFormValues>) {
     return
   }
 
-  emit('edit', toUpdatePayload(event.data))
+  const current = event.data as unknown as ProductFormInput
+  emit('edit', toUpdatePayload(event.data), {
+    changes: props.product ? productFormChangeKeys(productToFormInput(props.product), current) : [],
+    after: productFormLinkedValues(current),
+  })
 }
 
 </script>

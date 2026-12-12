@@ -2,8 +2,8 @@
 /**
  * linked-products T3 (S5, artboard 05 «Varía por sucursal»; handoff 75 §3.3 `differingFields`):
  * a small marker next to a field whose value is different in some linked branch. It opens a
- * popover naming those branches. /linked says only THAT it differs, not the value there, so the
- * popover names the branches and points to «Abrir en …» in the header. Renders nothing without them.
+ * popover naming those branches. T4: with `differingValues` it also says the value there
+ * («Norte: $720.00»). Renders nothing without branches.
  */
 import { computed } from 'vue'
 import { joinBranchNames } from '../utils/linkedCreate'
@@ -14,6 +14,8 @@ const props = defineProps<{
   /** §5.1 key(s) this marker stands for (only for tests and debugging). */
   field: string
   branchNames: readonly string[]
+  /** T4: «Norte: $720.00», one per branch (from `differingValues`); without them only the names. */
+  values?: readonly string[]
 }>()
 
 const names = computed(() => joinBranchNames(props.branchNames))
@@ -42,7 +44,11 @@ const names = computed(() => joinBranchNames(props.branchNames))
         <p class="text-[var(--hf-ink)]">
           Tiene su propio valor en {{ names }}. Aquí solo cambias el de esta sucursal.
         </p>
-        <p class="text-[var(--hf-muted)]">Para ver su valor, abre el producto allí desde el indicador de sucursales de arriba.</p>
+        <ul v-if="values && values.length > 0" class="flex flex-col gap-0.5" data-testid="linked-varies-values">
+          <li v-for="line in values" :key="line" class="hf-figure font-medium text-[var(--hf-heading)]">{{ line }}</li>
+        </ul>
+        <p v-else class="text-[var(--hf-muted)]">Para ver su valor, abre el producto allí desde el indicador de sucursales de arriba.</p>
+        <p v-if="values && values.length > 0" class="text-[var(--hf-muted)]">Al guardar puedes elegir si tu cambio se aplica también allí.</p>
       </div>
     </template>
   </UPopover>

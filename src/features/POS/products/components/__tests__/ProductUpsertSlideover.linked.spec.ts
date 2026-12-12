@@ -160,6 +160,26 @@ describe('ProductUpsertSlideover — «También crear en»', () => {
     expect(payload.name).toBe('Croquetas')
     expect('alsoCreateIn' in payload).toBe(false)
     expect('quantity' in payload).toBe(false)
+    // linked-products T4: an untouched form changes no §5.1 key.
+    expect(onEdit.mock.calls[0]![1]).toMatchObject({ changes: [] })
+  })
+
+  it('edit mode tells which §5.1 keys changed (price and name), never stock', async () => {
+    mountSlide('edit')
+    await flushPromises()
+    const type = (from: string, to: string) => {
+      const input = [...document.querySelectorAll<HTMLInputElement>('input')].find((el) => el.value === from)!
+      input.value = to
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    type('Croquetas', 'Croquetas premium')
+    type('199.00', '210.00')
+    await flushPromises()
+    await submit('edit-product-form')
+    await vi.waitFor(() => expect(onEdit).toHaveBeenCalledTimes(1))
+    const linked = onEdit.mock.calls[0]![1] as { changes: string[]; after: Record<string, unknown> }
+    expect([...linked.changes].sort()).toEqual(['name', 'priceCents'])
+    expect(linked.after).toMatchObject({ name: 'Croquetas premium', priceCents: 21000 })
   })
 
   it('after creating, shows the per-branch results instead of the form', async () => {

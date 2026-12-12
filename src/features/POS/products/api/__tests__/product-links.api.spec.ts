@@ -167,6 +167,7 @@ describe('GET /products/:id/linked (§3.3)', () => {
               variants: [{ variantLinkKey: null, variantId: 'v1', stockOnHand: 4, availableToSell: 4, stockOnHandDisplay: '4', availableToSellDisplay: '4' }],
             },
             differingFields: ['priceCents', 7],
+            differingValues: { priceCents: 72000 },
           },
           { tenantId: 's', name: 'Sur', access: 'NONE', productId: null, productName: null, archived: null, stock: { stockOnHand: 1 } },
           { tenantId: 'x', name: 'Raro', access: 'ADMIN' },
@@ -192,8 +193,9 @@ describe('GET /products/:id/linked (§3.3)', () => {
         variants: [{ variantLinkKey: null, variantId: 'v1', stockOnHand: 4, availableToSell: 4, stockOnHandDisplay: '4', availableToSellDisplay: '4' }],
       },
       differingFields: ['priceCents'],
+      differingValues: { priceCents: 72000 },
     })
-    expect(linked.branches[1]).toMatchObject({ access: 'NONE', stock: null, differingFields: [] })
+    expect(linked.branches[1]).toMatchObject({ access: 'NONE', stock: null, differingFields: [], differingValues: {} })
     // An unknown access is read as the least privilege.
     expect(linked.branches[2]).toMatchObject({ access: 'NONE', productId: null, stock: null })
   })
