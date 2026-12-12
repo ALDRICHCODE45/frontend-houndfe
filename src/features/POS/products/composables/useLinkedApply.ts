@@ -252,9 +252,12 @@ export function useLinkedApply(options: LinkedApplyOptions) {
   }
 
   async function invalidateLinked() {
-    await queryClient.invalidateQueries({
-      queryKey: productQueryKeys.linked(authStore.currentTenantId ?? '', options.productId()),
-    })
+    const tenant = authStore.currentTenantId ?? ''
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: productQueryKeys.linked(tenant, options.productId()) }),
+      // linked-products T7: the apply wrote history events; «Historial de sucursales» reads them on open.
+      queryClient.invalidateQueries({ queryKey: productQueryKeys.linkHistory(tenant, options.productId()), refetchType: 'none' }),
+    ])
   }
 
   /** POST apply; a 403 LINKED_COST_NOT_READABLE drops the cost keys and tries once more (no tokens). */
