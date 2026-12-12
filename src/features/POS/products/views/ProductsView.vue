@@ -270,6 +270,22 @@ watch(isCopyOpen, (isOpen) => {
   if (!isOpen && copiedSinceOpen) rowSelection.value = {}
 })
 
+// ── linked-products T5 (S5, handoff 75 §6): «Vincular con otras sucursales» ──
+// Only for who works in several branches AND has another one offered by GET /product-links/branches
+// (an inactive branch is not offered). A single-branch user sends no extra request and sees the page
+// as before. A failed load just hides the entry.
+const linkEntryBranches = useLinkedBranches()
+const canOpenLinkSuggestions = computed(
+  () => canReadProduct.value && worksInSeveralBranches.value && (linkEntryBranches.branches.value?.length ?? 0) > 0,
+)
+watch(
+  () => canReadProduct.value && worksInSeveralBranches.value,
+  (eligible) => {
+    if (eligible) void linkEntryBranches.load()
+  },
+  { immediate: true },
+)
+
 // ── Reset pagination + clear selection when filterType changes ────────
 //
 // products-list REQ-3: switching PRODUCT/SERVICE/TODOS must reset to page 0
@@ -875,6 +891,7 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
     <header class="hf-page-header">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h1 class="hf-page-title">Productos</h1>
+        <div v-if="canLoadBarcodes || canOpenLinkSuggestions" class="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>*]:flex-1 max-sm:[&>*]:justify-center">
         <UButton
           v-if="canLoadBarcodes"
           to="/pos/products/barcodes"
@@ -885,6 +902,17 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
           class="min-h-(--hf-control-height)"
           data-testid="product-barcodes-entry"
         />
+        <UButton
+          v-if="canOpenLinkSuggestions"
+          to="/pos/products/vincular"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-link"
+          label="Vincular con otras sucursales"
+          class="min-h-(--hf-control-height)"
+          data-testid="product-links-entry"
+        />
+        </div>
       </div>
     </header>
 

@@ -36,6 +36,14 @@ export const productQueryKeys = {
   // linked-products T4 (handoff 75 §7): the user's «¿Aplicar también en…?» preference. Per user and
   // for every branch (server-side), so no tenant in the key.
   linkedPreference: (userId: string) => ['me', userId, 'preferences', 'linked-products'] as const,
+  // linked-products T5 (handoff 75 §6.1, §6.5): «Vincular con otras sucursales» suggestions (one
+  // infinite query per filter set) and the «No son el mismo» dismissals of one product.
+  linkSuggestionsAll: (tenantId: string) => ['products', tenantId, 'link-suggestions'] as const,
+  linkSuggestions: (
+    tenantId: string,
+    filters: { q: string; tenantIds: readonly string[]; includePossible: boolean; includeDismissed: boolean },
+  ) => ['products', tenantId, 'link-suggestions', filters] as const,
+  linkDismissals: (tenantId: string, productId: string) => ['products', tenantId, 'link-dismissals', productId] as const,
 }
 
 /**

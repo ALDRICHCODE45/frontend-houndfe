@@ -226,6 +226,17 @@ const router = createRouter({
         barcodeAssign: true,
       },
     },
+    // linked-products T5 (S5; handoff 75 §6.1): «Vincular con otras sucursales». read:Product like the
+    // list; each branch authorizes linking (update:Product) itself and the results say where it cannot.
+    {
+      path: '/pos/products/vincular',
+      name: 'pos-product-links',
+      component: () => import('@/features/POS/products/views/ProductLinkSuggestionsView.vue'),
+      meta: {
+        layout: 'dashboard',
+        permission: ['read', 'Product'] as RoutePermission,
+      },
+    },
     {
       path: '/pos/products/:id',
       name: 'pos-product-detail',

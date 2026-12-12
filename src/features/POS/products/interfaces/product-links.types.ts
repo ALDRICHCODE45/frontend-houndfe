@@ -130,6 +130,10 @@ export type LinkedBranchAccess = 'EDIT' | 'READ' | 'NONE'
 export interface LinkedVariantStock {
   variantLinkKey: string | null
   variantId: string
+  /** T5 follow-up (optional on the backend): to tell the variants there apart when pairing. */
+  name: string | null
+  sku: string | null
+  barcode: string | null
   stockOnHand: number
   availableToSell: number
   stockOnHandDisplay: string
@@ -250,4 +254,156 @@ export type LinkedApplyMode = (typeof LINKED_APPLY_MODES)[number]
 
 export interface LinkedProductsPreference {
   applyMode: LinkedApplyMode
+}
+
+// ── §6.1 GET /product-links/suggestions (phase 3) ────────────────────────────
+
+/** Why a candidate matches. `BARCODE_TWIN` = UPC-A ↔ EAN-13 with a leading zero. */
+export type LinkMatchReason = 'SKU' | 'BARCODE' | 'BARCODE_TWIN' | 'NAME'
+/** `EXACT` = at least one code matches; `POSSIBLE` = only the name. */
+export type LinkConfidence = 'EXACT' | 'POSSIBLE'
+
+export interface LinkSuggestionProduct {
+  productId: string
+  productName: string
+  sku: string | null
+  barcode: string | null
+  groupId: string | null
+  linkedBranchCount: number
+}
+
+export interface LinkSuggestionDismissal {
+  id: string
+  byName: string | null
+  at: string | null
+}
+
+export interface LinkSuggestionCandidate {
+  tenantId: string
+  branchName: string
+  productId: string
+  productName: string
+  sku: string | null
+  barcode: string | null
+  groupId: string | null
+  reasons: LinkMatchReason[]
+  confidence: LinkConfidence
+  /** Only with `includeDismissed`: who said «No son el mismo», and when. */
+  dismissed: LinkSuggestionDismissal | null
+}
+
+/** One proposed group: a product of the current branch and its candidates in other branches. */
+export interface LinkSuggestion {
+  product: LinkSuggestionProduct
+  candidates: LinkSuggestionCandidate[]
+  /** Branches with more than one candidate: the person picks one, never the front end. */
+  ambiguousBranches: string[]
+}
+
+export interface LinkSuggestionsPage {
+  items: LinkSuggestion[]
+  /** Opaque; null at the end. A page may hold fewer than `limit` while this is set. */
+  nextCursor: string | null
+}
+
+export interface LinkSuggestionsQuery {
+  tenantIds?: readonly string[]
+  includePossible?: boolean
+  includeDismissed?: boolean
+  q?: string
+  cursor?: string | null
+  limit?: number
+}
+
+// ── §6.2 POST /product-links ─────────────────────────────────────────────────
+
+export interface LinkMember {
+  tenantId: string
+  productId: string
+}
+
+export interface LinkGroupRequest {
+  members: LinkMember[]
+}
+
+export type LinkSkipReason =
+  | 'NOT_A_MEMBER'
+  | 'TENANT_INACTIVE'
+  | 'NO_PERMISSION'
+  | 'NOT_FOUND'
+  | 'BRANCH_TWICE'
+  | 'TOO_FEW_MEMBERS'
+  | 'GROUP_CONFLICT'
+  | 'ALREADY_LINKED'
+
+export type VariantMatchedBy = 'BARCODE' | 'SKU' | 'COMBINATION'
+
+export interface LinkVariantRef {
+  tenantId: string
+  variantId: string
+  name: string
+}
+
+export interface LinkVariantMatch {
+  variantLinkKey: string | null
+  matchedBy: VariantMatchedBy
+  variants: LinkVariantRef[]
+}
+
+export interface LinkVariantMatches {
+  matched: LinkVariantMatch[]
+  unmatched: LinkVariantRef[]
+}
+
+export type LinkGroupResult =
+  | {
+      status: 'LINKED' | 'WOULD_LINK'
+      /** dryRun: null when a new group would be created; the surviving group on a join or merge. */
+      groupId: string | null
+      merged: boolean
+      variantMatches: LinkVariantMatches
+    }
+  | { status: 'SKIPPED'; reason: LinkSkipReason; groupId: string | null }
+  | { status: 'FAILED' }
+
+// ── §6.3 PUT /products/:id/linked/variants ───────────────────────────────────
+
+export interface VariantPairLink {
+  /** A variant of this product (current branch). */
+  variantId: string
+  tenantId: string
+  /** A variant of the linked product there, or null to unpair. */
+  targetVariantId: string | null
+}
+
+export interface LinkedVariantMapItem {
+  variantId: string
+  name: string
+  variantLinkKey: string | null
+  linkedIn: Array<{ tenantId: string; variantId: string }>
+}
+
+export interface LinkedVariantMap {
+  variants: LinkedVariantMapItem[]
+}
+
+// ── §6.5 «No son el mismo» ───────────────────────────────────────────────────
+
+export interface DismissalPair {
+  a: LinkMember
+  b: LinkMember
+}
+
+export type DismissalSkipReason = 'NOT_A_MEMBER' | 'NO_PERMISSION' | 'NOT_FOUND' | 'SAME_BRANCH' | 'NOT_SESSION_BRANCH'
+
+export type DismissalResult =
+  | { status: 'DISMISSED' | 'ALREADY_DISMISSED'; id: string }
+  | { status: 'SKIPPED'; reason: DismissalSkipReason }
+
+export interface ProductDismissal {
+  id: string
+  /** Without `read:Product` there only the branch is known. */
+  other: { tenantId: string; branchName: string; productId: string | null; productName: string | null }
+  byName: string | null
+  at: string | null
 }

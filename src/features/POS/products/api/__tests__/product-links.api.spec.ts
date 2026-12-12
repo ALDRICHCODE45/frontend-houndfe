@@ -190,7 +190,7 @@ describe('GET /products/:id/linked (§3.3)', () => {
         stockOnHandDisplay: '12',
         availableToSellDisplay: '10',
         displayUnit: null,
-        variants: [{ variantLinkKey: null, variantId: 'v1', stockOnHand: 4, availableToSell: 4, stockOnHandDisplay: '4', availableToSellDisplay: '4' }],
+        variants: [{ variantLinkKey: null, variantId: 'v1', name: null, sku: null, barcode: null, stockOnHand: 4, availableToSell: 4, stockOnHandDisplay: '4', availableToSellDisplay: '4' }],
       },
       differingFields: ['priceCents'],
       differingValues: { priceCents: 72000 },

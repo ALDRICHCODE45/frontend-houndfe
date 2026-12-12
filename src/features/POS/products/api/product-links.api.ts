@@ -8,6 +8,11 @@
  *   PUT  /me/preferences/linked-products
  *   POST /products/:id/linked/preview         §5.2 phase 2: what an edit would change there
  *   POST /products/:id/linked/apply           §5.3 phase 2: apply it (and «Reintentar» one branch)
+ *   GET  /product-links/suggestions           §6.1 phase 3: grouped suggestions with reasons
+ *   POST /product-links                       §6.2 link existing (dryRun first), ≤200 groups
+ *   PUT  /products/:id/linked/variants        §6.3 pair / unpair variants by hand
+ *   DELETE /products/:id/link                 §6.4 unlink this product from the others
+ *   POST|GET|DELETE /product-links/dismissals §6.5 «No son el mismo»
  *
  * `alsoCreateIn` travels on POST /products (`productApi.create`), whose `linkedCopies` is parsed
  * here (`parseLinkedCopiesOutcome`). Every reader is defensive: a malformed item is dropped, an
@@ -36,6 +41,27 @@ import {
   type LinkedProducts,
   type LinkedProductsPreference,
   type LinkedVariantStock,
+  type DismissalPair,
+  type DismissalResult,
+  type DismissalSkipReason,
+  type LinkConfidence,
+  type LinkGroupRequest,
+  type LinkGroupResult,
+  type LinkMatchReason,
+  type LinkSkipReason,
+  type LinkSuggestion,
+  type LinkSuggestionCandidate,
+  type LinkSuggestionDismissal,
+  type LinkSuggestionsPage,
+  type LinkSuggestionsQuery,
+  type LinkVariantMatch,
+  type LinkVariantMatches,
+  type LinkVariantRef,
+  type LinkedVariantMap,
+  type LinkedVariantMapItem,
+  type ProductDismissal,
+  type VariantMatchedBy,
+  type VariantPairLink,
 } from '../interfaces/product-links.types'
 
 type Raw = Record<string, unknown>
@@ -126,6 +152,9 @@ function parseVariantStock(raw: unknown): LinkedVariantStock | null {
   return {
     variantLinkKey: text(raw.variantLinkKey),
     variantId,
+    name: text(raw.name),
+    sku: text(raw.sku),
+    barcode: text(raw.barcode),
     stockOnHand: num(raw.stockOnHand),
     availableToSell: num(raw.availableToSell),
     stockOnHandDisplay: text(raw.stockOnHandDisplay) ?? String(num(raw.stockOnHand)),
@@ -253,6 +282,182 @@ function parseApplyMode(value: unknown): LinkedApplyMode {
   return LINKED_APPLY_MODES.find((mode) => mode === value) ?? 'ASK'
 }
 
+// ── §6 phase 3 ───────────────────────────────────────────────────────────────
+
+/** §6.2: at most 200 groups per call; the caller chunks. */
+export const LINK_GROUPS_PER_CALL = 200
+const SUGGESTIONS_LIMIT = 50
+
+const MATCH_REASONS: readonly LinkMatchReason[] = ['SKU', 'BARCODE', 'BARCODE_TWIN', 'NAME']
+const CODE_REASONS: readonly LinkMatchReason[] = ['SKU', 'BARCODE', 'BARCODE_TWIN']
+const LINK_SKIP_REASONS: readonly LinkSkipReason[] = [
+  'NOT_A_MEMBER',
+  'TENANT_INACTIVE',
+  'NO_PERMISSION',
+  'NOT_FOUND',
+  'BRANCH_TWICE',
+  'TOO_FEW_MEMBERS',
+  'GROUP_CONFLICT',
+  'ALREADY_LINKED',
+]
+const MATCHED_BY: readonly VariantMatchedBy[] = ['BARCODE', 'SKU', 'COMBINATION']
+const DISMISSAL_SKIP_REASONS: readonly DismissalSkipReason[] = [
+  'NOT_A_MEMBER',
+  'NO_PERMISSION',
+  'NOT_FOUND',
+  'SAME_BRANCH',
+  'NOT_SESSION_BRANCH',
+]
+
+const strings = (value: unknown) => list(value).filter((item): item is string => typeof item === 'string' && item.length > 0)
+
+function parseDismissedMark(raw: unknown): LinkSuggestionDismissal | null {
+  if (!isRecord(raw)) return null
+  const id = text(raw.id)
+  if (!id) return null
+  return { id, byName: isRecord(raw.by) ? text(raw.by.name) : null, at: text(raw.at) }
+}
+
+function parseCandidate(raw: unknown): LinkSuggestionCandidate | null {
+  if (!isRecord(raw)) return null
+  const tenantId = text(raw.tenantId)
+  const productId = text(raw.productId)
+  if (!tenantId || !productId) return null
+  // Server order (strongest first), unknown reasons dropped, each once.
+  const reasons = [...new Set(list(raw.reasons))].filter((reason): reason is LinkMatchReason => MATCH_REASONS.includes(reason as LinkMatchReason))
+  if (reasons.length === 0) return null
+  // EXACT needs a code match (§6.1): a name-only candidate is POSSIBLE whatever the label says.
+  const hasCode = reasons.some((reason) => CODE_REASONS.includes(reason))
+  const confidence: LinkConfidence = hasCode && raw.confidence !== 'POSSIBLE' ? 'EXACT' : 'POSSIBLE'
+  return {
+    tenantId,
+    branchName: text(raw.name) ?? 'Otra sucursal',
+    productId,
+    productName: text(raw.productName) ?? 'Producto',
+    sku: text(raw.sku),
+    barcode: text(raw.barcode),
+    groupId: text(raw.groupId),
+    reasons,
+    confidence,
+    dismissed: parseDismissedMark(raw.dismissed),
+  }
+}
+
+function parseSuggestion(raw: unknown): LinkSuggestion | null {
+  if (!isRecord(raw) || !isRecord(raw.product)) return null
+  const productId = text(raw.product.productId)
+  if (!productId) return null
+  const candidates = list(raw.candidates)
+    .map(parseCandidate)
+    .filter((candidate): candidate is LinkSuggestionCandidate => candidate !== null)
+  if (candidates.length === 0) return null
+  return {
+    product: {
+      productId,
+      productName: text(raw.product.productName) ?? 'Producto',
+      sku: text(raw.product.sku),
+      barcode: text(raw.product.barcode),
+      groupId: text(raw.product.groupId),
+      linkedBranchCount: num(raw.product.linkedBranchCount),
+    },
+    candidates,
+    ambiguousBranches: strings(raw.ambiguousBranches),
+  }
+}
+
+function parseVariantRef(raw: unknown): LinkVariantRef | null {
+  if (!isRecord(raw)) return null
+  const tenantId = text(raw.tenantId)
+  const variantId = text(raw.variantId)
+  if (!tenantId || !variantId) return null
+  return { tenantId, variantId, name: text(raw.name) ?? 'Variante' }
+}
+
+const variantRefs = (value: unknown) =>
+  list(value)
+    .map(parseVariantRef)
+    .filter((ref): ref is LinkVariantRef => ref !== null)
+
+function parseVariantMatch(raw: unknown): LinkVariantMatch | null {
+  if (!isRecord(raw)) return null
+  const variants = variantRefs(raw.variants)
+  if (variants.length < 2) return null
+  return {
+    variantLinkKey: text(raw.variantLinkKey),
+    matchedBy: MATCHED_BY.find((known) => known === raw.matchedBy) ?? 'COMBINATION',
+    variants,
+  }
+}
+
+function parseVariantMatches(raw: unknown): LinkVariantMatches {
+  if (!isRecord(raw)) return { matched: [], unmatched: [] }
+  return {
+    matched: list(raw.matched)
+      .map(parseVariantMatch)
+      .filter((match): match is LinkVariantMatch => match !== null),
+    unmatched: variantRefs(raw.unmatched),
+  }
+}
+
+function parseLinkResult(raw: unknown): LinkGroupResult {
+  if (!isRecord(raw)) return { status: 'FAILED' }
+  if (raw.status === 'LINKED' || raw.status === 'WOULD_LINK') {
+    return { status: raw.status, groupId: text(raw.groupId), merged: raw.merged === true, variantMatches: parseVariantMatches(raw.variantMatches) }
+  }
+  if (raw.status === 'SKIPPED') {
+    // An unknown reason still reports the group as not linked: read it as the least privilege.
+    const reason = LINK_SKIP_REASONS.find((known) => known === raw.reason) ?? 'NO_PERMISSION'
+    return { status: 'SKIPPED', reason, groupId: text(raw.groupId) }
+  }
+  // FAILED, or a status this client does not know: nothing linked, may be retried.
+  return { status: 'FAILED' }
+}
+
+function parseVariantMapItem(raw: unknown): LinkedVariantMapItem | null {
+  if (!isRecord(raw)) return null
+  const variantId = text(raw.variantId)
+  if (!variantId) return null
+  return {
+    variantId,
+    name: text(raw.name) ?? 'Variante',
+    variantLinkKey: text(raw.variantLinkKey),
+    linkedIn: list(raw.linkedIn).flatMap((entry) => {
+      if (!isRecord(entry)) return []
+      const tenantId = text(entry.tenantId)
+      const target = text(entry.variantId)
+      return tenantId && target ? [{ tenantId, variantId: target }] : []
+    }),
+  }
+}
+
+function parseDismissalResult(raw: unknown): DismissalResult {
+  if (isRecord(raw) && (raw.status === 'DISMISSED' || raw.status === 'ALREADY_DISMISSED')) {
+    const id = text(raw.id)
+    if (id) return { status: raw.status, id }
+    return { status: 'SKIPPED', reason: 'NOT_FOUND' }
+  }
+  const reason = isRecord(raw) ? DISMISSAL_SKIP_REASONS.find((known) => known === raw.reason) : undefined
+  return { status: 'SKIPPED', reason: reason ?? 'NO_PERMISSION' }
+}
+
+function parseProductDismissal(raw: unknown): ProductDismissal | null {
+  if (!isRecord(raw) || !isRecord(raw.other)) return null
+  const id = text(raw.id)
+  const tenantId = text(raw.other.tenantId)
+  if (!id || !tenantId) return null
+  return {
+    id,
+    other: {
+      tenantId,
+      branchName: text(raw.other.name) ?? 'Otra sucursal',
+      productId: text(raw.other.productId),
+      productName: text(raw.other.productName),
+    },
+    byName: isRecord(raw.by) ? text(raw.by.name) : null,
+    at: text(raw.at),
+  }
+}
+
 export const productLinksApi = {
   /** §3.1: other active branches of the user (never the current one). */
   async listBranches(): Promise<LinkableBranch[]> {
@@ -316,5 +521,66 @@ export const productLinksApi = {
   async setPreference(applyMode: LinkedApplyMode): Promise<LinkedProductsPreference> {
     const { data } = await http.put<unknown>('/me/preferences/linked-products', { applyMode })
     return { applyMode: isRecord(data) ? parseApplyMode(data.applyMode) : applyMode }
+  },
+
+  /** §6.1: one row per proposed group. Unset filters are not sent (server defaults). */
+  async suggestions(query: LinkSuggestionsQuery): Promise<LinkSuggestionsPage> {
+    const params: Record<string, string | number | boolean> = {
+      includePossible: query.includePossible === true,
+      includeDismissed: query.includeDismissed === true,
+      limit: query.limit ?? SUGGESTIONS_LIMIT,
+    }
+    const q = query.q?.trim()
+    if (q) params.q = q
+    if (query.tenantIds?.length) params.tenantIds = query.tenantIds.join(',')
+    if (query.cursor) params.cursor = query.cursor
+    const { data } = await http.get<unknown>('/product-links/suggestions', { params })
+    const body = isRecord(data) ? data : {}
+    return {
+      items: list(body.items)
+        .map(parseSuggestion)
+        .filter((item): item is LinkSuggestion => item !== null),
+      nextCursor: text(body.nextCursor),
+    }
+  },
+
+  /** §6.2: one result per group, in order. 200 even when nothing links. */
+  async link(groups: readonly LinkGroupRequest[], options: { dryRun: boolean }): Promise<LinkGroupResult[]> {
+    if (groups.length > LINK_GROUPS_PER_CALL) throw new Error(`At most ${LINK_GROUPS_PER_CALL} groups per call`)
+    const { data } = await http.post<unknown>('/product-links', { dryRun: options.dryRun, groups })
+    return list(isRecord(data) ? data.results : null).map(parseLinkResult)
+  },
+
+  /** §6.3: all or nothing; 409 LINKED_CONCURRENT_UPDATE may be sent again as is. */
+  async pairVariants(productId: string, links: readonly VariantPairLink[]): Promise<LinkedVariantMap> {
+    const { data } = await http.put<unknown>(`/products/${productId}/linked/variants`, { links })
+    return {
+      variants: list(isRecord(data) ? data.variants : null)
+        .map(parseVariantMapItem)
+        .filter((item): item is LinkedVariantMapItem => item !== null),
+    }
+  },
+
+  /** §6.4: 204; 404 PRODUCT_NOT_LINKED when it has no group. */
+  async unlink(productId: string): Promise<void> {
+    await http.delete(`/products/${productId}/link`)
+  },
+
+  /** §6.5: one result per pair, in order. */
+  async dismiss(pairs: readonly DismissalPair[]): Promise<DismissalResult[]> {
+    const { data } = await http.post<unknown>('/product-links/dismissals', { pairs })
+    return list(isRecord(data) ? data.results : null).map(parseDismissalResult)
+  },
+
+  async listDismissals(productId: string): Promise<ProductDismissal[]> {
+    const { data } = await http.get<unknown>('/product-links/dismissals', { params: { productId } })
+    return list(isRecord(data) ? data.items : null)
+      .map(parseProductDismissal)
+      .filter((item): item is ProductDismissal => item !== null)
+  },
+
+  /** 204; 404 when it no longer exists (already undone). */
+  async undoDismissal(id: string): Promise<void> {
+    await http.delete(`/product-links/dismissals/${id}`)
   },
 }

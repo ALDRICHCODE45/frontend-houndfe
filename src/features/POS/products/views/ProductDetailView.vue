@@ -25,6 +25,10 @@ import ProductAlsoCreateIn from '../components/ProductAlsoCreateIn.vue'
 import ProductLinkedCopyResults from '../components/ProductLinkedCopyResults.vue'
 import ProductLinkedApplyDialog from '../components/ProductLinkedApplyDialog.vue'
 import ProductLinkedPreferenceDialog from '../components/ProductLinkedPreferenceDialog.vue'
+import ProductLinkedUnlinkDialog from '../components/ProductLinkedUnlinkDialog.vue'
+import ProductLinkedVariantPairingDialog, { type PairingBranch } from '../components/ProductLinkedVariantPairingDialog.vue'
+import ProductLinkDismissals from '../components/ProductLinkDismissals.vue'
+import { pairingFromLinked } from '../utils/linkedVariantPairing'
 import { provideLinkedApply, useLinkedApply, useLinkedApplyPreference } from '../composables/useLinkedApply'
 import {
   LINKED_APPLY_MODE_LABELS,
@@ -1229,6 +1233,54 @@ watch(
 )
 /** Bumped when a linked save is cancelled, so inline price inputs drop the unsaved draft. */
 const linkedCancelTick = ref(0)
+
+// ── linked-products T5 (S5; handoff 75 §6.3–§6.5): unlink, pair variants, «No son el mismo» ──
+// From the «En N sucursales» panel. Unlinking needs update:Product here; pairing needs it here and
+// there (branches with EDIT access). Dismissals are read only for who works in several branches.
+const worksInSeveralBranches = computed(() => (authStore.memberships?.length ?? 0) > 1)
+const linkedOtherNames = computed(() => linkedOthers.value.map((branch) => branch.name))
+const canUnlinkHere = computed(() => !isCreateMode.value && canUpdateProduct.value && linkedOthers.value.length > 0)
+const unlinkOpen = ref(false)
+async function refreshAfterLinkChange() {
+  const tenant = tenantId.value
+  const id = productIdOrEmpty.value
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.linkedAll(tenant) }),
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.detail(tenant, id) }),
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.variants(tenant, id) }),
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenant) }),
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.linkSuggestionsAll(tenant), refetchType: 'none' }),
+  ])
+}
+function onUnlinked(outcome: { alreadyUnlinked: boolean }) {
+  void refreshAfterLinkChange()
+  // 404 PRODUCT_NOT_LINKED: it was already out; the refresh says so without a message.
+  if (!outcome.alreadyUnlinked) {
+    toast.add({ title: 'Se desvinculó de las demás sucursales', description: 'No cambió ningún dato en ninguna sucursal.', color: 'success' })
+  }
+}
+const pairingOpen = ref(false)
+const pairingBranches = computed<PairingBranch[]>(() => {
+  if (!product.value?.hasVariants) return []
+  const keys = product.value.variantLinkKeys ?? {}
+  const here = variantsList.value.map((variant) => ({
+    id: variant.id,
+    name: getVariantLabel(variant),
+    sku: variant.sku,
+    barcode: variant.barcode,
+    variantLinkKey: keys[variant.id] ?? null,
+  }))
+  if (here.length === 0) return []
+  return linkedOthers.value
+    .filter((branch) => branch.access === 'EDIT' && (branch.stock?.variants.length ?? 0) > 0)
+    .map((branch) => ({ tenantId: branch.tenantId, name: branch.name, model: pairingFromLinked(here, branch) }))
+})
+const canPairVariants = computed(() => !isCreateMode.value && canUpdateProduct.value && pairingBranches.value.length > 0)
+function onPaired(pairedTenantId: string) {
+  void refreshAfterLinkChange()
+  const name = linkedOthers.value.find((branch) => branch.tenantId === pairedTenantId)?.name ?? 'la otra sucursal'
+  toast.add({ title: `Parejas guardadas con ${name}`, color: 'success' })
+}
 const asSaved = (promise: Promise<unknown>) => promise.then(() => true, () => false)
 const linkedPriceListVaries = computed<Record<string, string[]>>(() => {
   const byList: Record<string, string[]> = {}
@@ -3095,6 +3147,30 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                         @click="close(); linkedPreferenceOpen = true"
                       />
                     </div>
+                    <div
+                      v-if="canPairVariants || canUnlinkHere"
+                      class="mt-3 flex flex-wrap gap-2 border-t border-[var(--hf-border)] pt-3"
+                      data-testid="linked-panel-actions"
+                    >
+                      <UButton
+                        v-if="canPairVariants"
+                        variant="outline"
+                        color="neutral"
+                        icon="i-lucide-link-2"
+                        class="min-h-11 justify-center max-sm:w-full"
+                        label="Emparejar variantes…"
+                        @click="close(); pairingOpen = true"
+                      />
+                      <UButton
+                        v-if="canUnlinkHere"
+                        variant="ghost"
+                        color="neutral"
+                        icon="i-lucide-unlink"
+                        class="min-h-11 justify-center max-sm:w-full"
+                        label="Desvincular de las demás sucursales…"
+                        @click="close(); unlinkOpen = true"
+                      />
+                    </div>
                   </template>
                 </ProductLinkedBranchesBadge>
                 <span v-if="product?.updatedAt">Actualizado {{ formatShortDateTime(product.updatedAt) }}</span>
@@ -3917,6 +3993,13 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             @changed="refreshAfterBulkChange"
           />
         </ProductBulkSection>
+        <!-- linked-products T5 (handoff 75 §6.5): «No son el mismo» decisions, only when there are some. -->
+        <ProductLinkDismissals
+          v-if="!isCreateMode && product && worksInSeveralBranches"
+          v-show="activeTask === 'identity'"
+          class="mt-6"
+          :product-id="product.id"
+        />
         </div>
 
         <ProductSummaryPanel
@@ -4224,6 +4307,24 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
 
     <ProductLinkedApplyDialog :flow="linkedApply" />
     <ProductLinkedPreferenceDialog v-if="!isCreateMode" v-model:open="linkedPreferenceOpen" />
+    <ProductLinkedUnlinkDialog
+      v-if="canUnlinkHere"
+      v-model:open="unlinkOpen"
+      :product-id="productIdOrEmpty"
+      :product-name="product?.name ?? formState.name"
+      :current-branch-name="currentBranchName || 'esta sucursal'"
+      :others="linkedOtherNames"
+      @unlinked="onUnlinked"
+    />
+    <ProductLinkedVariantPairingDialog
+      v-if="canPairVariants"
+      v-model:open="pairingOpen"
+      :product-id="productIdOrEmpty"
+      :product-name="product?.name ?? formState.name"
+      :current-branch-name="currentBranchName || 'esta sucursal'"
+      :branches="pairingBranches"
+      @saved="onPaired"
+    />
 
     <ConfirmModal class="hf-dialog"
       :open="confirmState.open"
