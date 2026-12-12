@@ -116,6 +116,8 @@ async function saveVariantPrice(variantPrice: VariantPrice, payload: UpsertVaria
   const outcome = await saveWithLinkedApply(linkedApply, {
     changes: key ? [key] : [],
     after: key ? { [key]: { priceCents: payload.priceCents, tiers: payload.tierPrices ?? getTierPricesPayload(variantPrice) } } : {},
+    // T6: the price before this save (inside the variant modal the ask comes after saving).
+    before: key ? { [key]: { priceCents: variantPrice.priceCents, tiers: getTierPricesPayload(variantPrice) } } : {},
     save: () =>
       upsertVariantPriceMutation.mutateAsync({ priceListId: variantPrice.priceListId, payload }).then(
         () => {

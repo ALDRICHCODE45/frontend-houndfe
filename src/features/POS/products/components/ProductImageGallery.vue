@@ -12,6 +12,10 @@ import '../styles/product-images.css'
  * T6e: the card is an HfSectionCard sibling of the Presentaciones section cards
  * (count and «Solo lectura» beside the title, the chips as the first body row);
  * the drop zone wraps it so the overlay covers the whole card.
+ *
+ * linked-products T6 (owner L9): photos keep saving at once, never asking. On a linked product the
+ * view passes `linkedApply` and the card ends with the outline «Aplicar imágenes en…» (and, after
+ * a photo change in this visit, «Cambiaste imágenes: aplícalas en otras sucursales»).
  */
 import { computed, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
@@ -33,7 +37,11 @@ const props = defineProps<{
   variants: ProductVariant[]
   canUpdate: boolean
   canDelete: boolean
+  /** linked-products T6: shown only with a linked branch the user can edit (null: no button). */
+  linkedApply?: { changed: boolean; busy: boolean } | null
 }>()
+
+const emit = defineEmits<{ (event: 'apply-linked'): void }>()
 
 const tenantId = useSafeTenantId()
 const productId = computed(() => props.productId)
@@ -310,6 +318,24 @@ function capitalize(text: string): string {
           @replace="replace"
           @discard="discard"
         />
+
+        <div v-if="linkedApply" class="product-images-linked" data-testid="product-images-linked">
+          <p v-if="linkedApply.changed" class="product-images-linked__hint" role="status">
+            <UIcon name="i-lucide-info" class="size-4 shrink-0" aria-hidden="true" />
+            Cambiaste imágenes: aplícalas en otras sucursales
+          </p>
+          <UButton
+            type="button"
+            label="Aplicar imágenes en…"
+            icon="i-lucide-images"
+            color="neutral"
+            variant="outline"
+            class="min-h-11 justify-center max-sm:w-full"
+            :loading="linkedApply.busy"
+            data-testid="product-images-linked-apply"
+            @click="emit('apply-linked')"
+          />
+        </div>
       </template>
     </HfSectionCard>
 

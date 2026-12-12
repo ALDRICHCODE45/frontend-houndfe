@@ -1151,6 +1151,71 @@ const linkedApply = useLinkedApply({
   },
 })
 provideLinkedApply(linkedApply)
+// ── linked-products T6 (owner L9): «Aplicar imágenes en…» ──
+// Photos keep saving at once; the button applies only `images`, as an already-saved, explicit edit
+// (with «No preguntar» it still opens the dialog). The images before any change of this visit are
+// read once (preview of `images`, read-only) so a branch that still has them is not «own».
+const canApplyLinkedImages = computed(
+  () => !isCreateMode.value && linkedOthers.value.some((branch) => branch.access === 'EDIT'),
+)
+const linkedImagesChanged = ref(false)
+const linkedImagesBusy = ref(false)
+const linkedImagesBefore = shallowRef<unknown>(undefined)
+let linkedImagesBeforeLoading = false
+const imagesFingerprint = computed(() =>
+  productImages.value
+    ? JSON.stringify(productImages.value.map((image) => [image.id, image.variantId, image.isMain, image.sortOrder]))
+    : null,
+)
+watch(imagesFingerprint, (next, previous) => {
+  if (previous != null && next != null && next !== previous) linkedImagesChanged.value = true
+})
+async function loadLinkedImagesBefore() {
+  if (linkedImagesBefore.value !== undefined || linkedImagesBeforeLoading || linkedImagesChanged.value) return
+  linkedImagesBeforeLoading = true
+  try {
+    const preview = await productLinksApi.preview(productIdOrEmpty.value, ['images'])
+    if (!linkedImagesChanged.value && 'images' in preview.source.values) linkedImagesBefore.value = preview.source.values.images
+  } catch {
+    // Without it the dialog still works: every branch with other photos reads as its own.
+  } finally {
+    linkedImagesBeforeLoading = false
+  }
+}
+watch(
+  () => canApplyLinkedImages.value && activeTask.value === 'presentations',
+  (ready) => {
+    if (ready) void loadLinkedImagesBefore()
+  },
+  { immediate: true },
+)
+async function applyLinkedImages() {
+  if (linkedImagesBusy.value) return
+  linkedImagesBusy.value = true
+  const previousResults = linkedApply.state.results
+  try {
+    await linkedApply.run({
+      changes: ['images'],
+      explicit: true,
+      title: '¿Aplicar las imágenes también en otras sucursales?',
+      applyVerb: 'Aplicar en',
+      ...(linkedImagesBefore.value !== undefined ? { before: { images: linkedImagesBefore.value } } : {}),
+    })
+  } finally {
+    linkedImagesBusy.value = false
+  }
+  // Applied somewhere: these photos are now the shared ones.
+  const results = linkedApply.state.results
+  if (results !== previousResults && results.some((row) => row.view.tone === 'success')) {
+    linkedImagesChanged.value = false
+    linkedImagesBefore.value = undefined
+    void loadLinkedImagesBefore()
+  }
+}
+const linkedImagesProps = computed(() =>
+  canApplyLinkedImages.value ? { changed: linkedImagesChanged.value, busy: linkedImagesBusy.value } : null,
+)
+
 /** The preference line of the «En N sucursales» panel, and its dialog. */
 const linkedPreference = useLinkedApplyPreference(false)
 const linkedPreferenceOpen = ref(false)
@@ -3827,6 +3892,8 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             :variants="variantsList"
             :can-update="canUpdateProduct"
             :can-delete="canDeleteProduct"
+            :linked-apply="linkedImagesProps"
+            @apply-linked="applyLinkedImages"
           />
           </div>
         </fieldset>

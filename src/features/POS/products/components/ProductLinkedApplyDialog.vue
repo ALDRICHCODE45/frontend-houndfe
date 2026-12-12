@@ -10,8 +10,9 @@
  * the preference as radio cards. Footer: «Guardar solo en <actual>» (outline) and the one primary
  * «Guardar y aplicar en N sucursales». ✕ / Esc saves nothing.
  *
- * Result: <actual> «Guardado», then each branch in words with «Reintentar en …» (FAILED) or
- * «Revisar de nuevo» (CONFLICT) for that branch only.
+ * Result: <actual> «Guardado», then each branch in words with «Reintentar en …» (FAILED),
+ * «Revisar de nuevo» (CONFLICT) or, T6, «Aplicar sin el SKU / el código» (SKU_TAKEN /
+ * BARCODE_TAKEN) for that branch only.
  */
 import { computed, ref, useId } from 'vue'
 import HfRadioCards, { type HfRadioCardItem } from '@/core/shared/components/selection/HfRadioCards.vue'
@@ -22,6 +23,7 @@ import type { LinkedApplyFlow } from '../composables/useLinkedApply'
 import {
   LINKED_APPLY_MODE_DESCRIPTIONS,
   LINKED_APPLY_MODE_LABELS,
+  LINKED_EXCLUDE_LABELS,
   linkedTargetsFor,
   type LinkedApplyTone,
 } from '../utils/linkedApply'
@@ -161,6 +163,17 @@ function onlyHere() {
                     :loading="state.busy[row.tenantId]"
                     :label="`Reintentar en ${row.name}`"
                     @click="flow.retry(row.tenantId)"
+                  />
+                  <UButton
+                    v-else-if="row.view.action === 'exclude' && row.view.excludeField"
+                    variant="outline"
+                    color="neutral"
+                    class="min-h-11 justify-center max-sm:w-full"
+                    icon="i-lucide-list-x"
+                    :loading="state.busy[row.tenantId]"
+                    :label="LINKED_EXCLUDE_LABELS[row.view.excludeField]"
+                    :aria-label="`${LINKED_EXCLUDE_LABELS[row.view.excludeField]} en ${row.name}`"
+                    @click="flow.applyWithout(row.tenantId)"
                   />
                   <UButton
                     v-else

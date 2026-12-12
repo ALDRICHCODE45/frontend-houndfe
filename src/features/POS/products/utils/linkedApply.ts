@@ -292,6 +292,32 @@ export interface LinkedRowsInput {
   context?: LinkedValueContext
   /** The source is already saved (add variant, «Revisar de nuevo»): «ahora» = the saved source. */
   afterSave?: boolean
+  /**
+   * T6: the source values before the change (preview shape), when the source is already saved. A
+   * branch that still has that value is not «own»: it just has not received the change yet.
+   */
+  before?: Readonly<Record<string, unknown>>
+}
+
+function normalizedLinkedValue(key: string, value: unknown): unknown {
+  if (value === undefined || value === '') return null
+  if (typeof value === 'string') return value.trim() === '' ? null : value.trim()
+  // A variant price of 0 without tiers is «no own price» (null in the preview).
+  if (PRICE_KEY.test(key) && isRecord(value)) {
+    const tiers = Array.isArray(value.tiers) ? value.tiers : []
+    if ((numberOr(value.priceCents) ?? 0) === 0 && tiers.length === 0) return null
+    return { priceCents: numberOr(value.priceCents) ?? 0, tiers: tiers.map((tier) => (isRecord(tier) ? { minQuantity: tier.minQuantity, priceCents: tier.priceCents } : tier)) }
+  }
+  return value
+}
+
+/** T6: two values of a §5.1 key (preview shape) are the same, ignoring blanks and key order. */
+export function linkedValuesEqual(key: string, a: unknown, b: unknown): boolean {
+  const stable = (value: unknown): string =>
+    JSON.stringify(value, (_k, item: unknown) =>
+      isRecord(item) ? Object.fromEntries(Object.keys(item).sort().map((name) => [name, item[name]])) : item,
+    )
+  return stable(normalizedLinkedValue(key, a)) === stable(normalizedLinkedValue(key, b))
 }
 
 const PRICE_KEY = /^(priceCents|priceList:.+|variant:[^:]+:(priceCents|price:.+))$/
@@ -367,8 +393,10 @@ export function buildLinkedApplyRows(preview: LinkedPreview, input: LinkedRowsIn
         continue
       }
       const there = linkedValueText(key, field.value, context)
-      const ownValue = field.sameAsSource === false && !OPERATION_KEY.test(key)
-      if (field.sameAsSource !== true) allSame = false
+      const hasBefore = input.before !== undefined && key in input.before
+      const sameBefore = hasBefore && linkedValuesEqual(key, field.value, input.before![key])
+      const ownValue = field.sameAsSource === false && !sameBefore && !OPERATION_KEY.test(key)
+      if (field.sameAsSource !== true && !sameBefore) allSame = false
       if (ownValue) warnings.push(ownValueWarning(branch.name, key, label, there, nextText))
       keys.push({ key, label, text: nextText ? `${there} → ${nextText}` : there, ownValue, toggleable: true })
     }
@@ -441,8 +469,13 @@ export const LINKED_APPLY_MODE_DESCRIPTIONS: Record<LinkedApplyMode, string> = {
 // ── Results (§5.3) ───────────────────────────────────────────────────────────
 
 export type LinkedApplyTone = 'success' | 'warning' | 'danger' | 'neutral'
-/** `retry`: apply again to that branch only (no token); `review`: preview again, then apply. */
-export type LinkedApplyAction = 'none' | 'retry' | 'review'
+/**
+ * `retry`: apply again to that branch only (no token); `review`: preview again, then apply;
+ * `exclude` (T6, SKU_TAKEN / BARCODE_TAKEN): apply again to that branch without that field.
+ */
+export type LinkedApplyAction = 'none' | 'retry' | 'review' | 'exclude'
+
+export type LinkedExcludableField = 'sku' | 'barcode'
 
 export interface LinkedApplyResultView {
   tone: LinkedApplyTone
@@ -450,6 +483,18 @@ export interface LinkedApplyResultView {
   text: string
   notes: string[]
   action: LinkedApplyAction
+  /** With `exclude`: the field left out («Aplicar sin el SKU» / «Aplicar sin el código»). */
+  excludeField?: LinkedExcludableField
+}
+
+export const LINKED_EXCLUDE_LABELS: Record<LinkedExcludableField, string> = {
+  sku: 'Aplicar sin el SKU',
+  barcode: 'Aplicar sin el código',
+}
+
+/** T6: the keys of `changes` that are that field (`sku`, `variant:<k>:sku`…). */
+export function linkedFieldKeys(changes: readonly string[], field: LinkedExcludableField): string[] {
+  return changes.filter((key) => key === field || new RegExp(`^variant:[^:]+:${field}$`).test(key))
 }
 
 const labelsOf = (keys: readonly string[], context: LinkedValueContext) =>
@@ -506,9 +551,15 @@ export function linkedApplyResultView(result: LinkedApplyResult, name: string, c
     case 'VARIANT_NOT_LINKED':
       return view('warning', 'Variante no vinculada', `Una variante de este cambio no está vinculada en ${name}. No se cambió nada en ${name}.`)
     case 'SKU_TAKEN':
-      return view('warning', 'SKU ya usado', `Otro producto de ${name} ya usa ese SKU. No se cambió nada en ${name}.`)
+      return {
+        ...view('warning', 'SKU ya usado', `Otro producto de ${name} ya usa ese SKU. No se cambió nada en ${name}.`, 'exclude'),
+        excludeField: 'sku',
+      }
     case 'BARCODE_TAKEN':
-      return view('warning', 'Código ya usado', `Otro producto de ${name} ya usa ese código de barras. No se cambió nada en ${name}.`)
+      return {
+        ...view('warning', 'Código ya usado', `Otro producto de ${name} ya usa ese código de barras. No se cambió nada en ${name}.`, 'exclude'),
+        excludeField: 'barcode',
+      }
     default:
       break
   }

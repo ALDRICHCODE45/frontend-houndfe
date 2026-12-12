@@ -27,6 +27,7 @@ import type {
 import {
   buildLinkedApplyRows,
   isLinkedCostKey,
+  linkedFieldKeys,
   linkedApplyResultView,
   linkedAutoTargets,
   linkedChangeRows,
@@ -62,6 +63,11 @@ export interface LinkedSaveRequest {
   /** Footer verbs: «<hereVerb> <actual>» and «<applyVerb> N sucursales» (default «Guardar solo en» / «Guardar y aplicar en»). */
   hereVerb?: string
   applyVerb?: string
+  /**
+   * T6: an explicit action of the user («Aplicar imágenes en…»). The preference only decides whether
+   * the dialog shows: with `NEVER` it still opens it instead of doing nothing.
+   */
+  explicit?: boolean
 }
 
 export type LinkedRunOutcome = 'saved' | 'cancelled' | 'failed'
@@ -193,10 +199,25 @@ export function useLinkedApply(options: LinkedApplyOptions) {
   const keptOwn = new Set<string>()
   const branchesWord = (count: number) => (count === 1 ? '1 sucursal' : `${count} sucursales`)
 
+  /** T6: the keys «Aplicar sin el SKU / el código» leaves out there; empty when it cannot help. */
+  function excludableKeys(tenantId: string, view: LinkedApplyResultView): string[] {
+    if (view.action !== 'exclude' || !view.excludeField) return []
+    const already = askedTargets.get(tenantId)?.excludeChanges ?? []
+    const keys = linkedFieldKeys(state.changes, view.excludeField).filter((key) => !already.includes(key))
+    const left = state.changes.filter((key) => !already.includes(key) && !keys.includes(key))
+    return left.length > 0 ? keys : []
+  }
+
+  function resultView(tenantId: string, result: LinkedApplyResult, name: string): LinkedApplyResultView {
+    const view = linkedApplyResultView(result, name, context())
+    if (view.action === 'exclude' && excludableKeys(tenantId, view).length === 0) return { ...view, action: 'none' }
+    return view
+  }
+
   function rebuildResults() {
     state.results = allRows.map((row) => {
       const result = resultsByTenant.get(row.tenantId)
-      if (result) return { tenantId: row.tenantId, name: row.name, view: linkedApplyResultView(result, row.name, context()) }
+      if (result) return { tenantId: row.tenantId, name: row.name, view: resultView(row.tenantId, result, row.name) }
       if (!row.selectable) return { tenantId: row.tenantId, name: row.name, view: linkedSkippedRowView(row) }
       if (keptOwn.has(row.tenantId)) {
         const own = row.keys.filter((key) => key.ownValue).map((key) => key.label)
@@ -325,7 +346,8 @@ export function useLinkedApply(options: LinkedApplyOptions) {
     if (changes.length === 0 || !options.isLinked()) return saveHere()
 
     const mode = await preference.read()
-    if (mode === 'NEVER') return saveHere()
+    if (mode === 'NEVER' && !request.explicit) return saveHere()
+    const ask = mode === 'ASK' || mode === 'NEVER'
 
     state.notice = null
     if (!options.canReadCost()) {
@@ -349,7 +371,7 @@ export function useLinkedApply(options: LinkedApplyOptions) {
     if (!preview.groupId || preview.branches.length === 0) return saveHere()
 
     const after = request.after ?? {}
-    const rows = buildLinkedApplyRows(preview, { changes, after, context: context(), afterSave })
+    const rows = buildLinkedApplyRows(preview, { changes, after, context: context(), afterSave, before: request.before })
     const changeRows = linkedChangeRows(changes, preview.source, after, context(), { before: request.before, afterSave })
     allRows = rows
     resultsByTenant.clear()
@@ -366,7 +388,7 @@ export function useLinkedApply(options: LinkedApplyOptions) {
     state.applyVerb = request.applyVerb ?? (afterSave ? 'Aplicar en' : 'Guardar y aplicar en')
 
     let targets: LinkedApplyTarget[]
-    if (mode === 'ASK') {
+    if (ask) {
       const decision = await openAsk({ title: request.title ?? DEFAULT_TITLE, changeRows, rows, afterSave })
       decide = null
       if (decision === 'cancel') {
@@ -381,7 +403,7 @@ export function useLinkedApply(options: LinkedApplyOptions) {
       targets = linkedTargetsFor(rows, state.selected, state.excluded)
       state.phase = 'working'
     } else {
-      targets = linkedAutoTargets(rows, mode)
+      targets = linkedAutoTargets(rows, mode as 'ALL' | 'ALL_EXCEPT_OWN')
       for (const row of rows) {
         if (row.selectable && !targets.some((target) => target.tenantId === row.tenantId)) keptOwn.add(row.tenantId)
       }
@@ -393,7 +415,7 @@ export function useLinkedApply(options: LinkedApplyOptions) {
     }
     await apply(changes, targets)
     rebuildResults()
-    if (mode === 'ASK') state.phase = 'result'
+    if (ask) state.phase = 'result'
     else summaryToast()
     return 'saved'
   }
@@ -447,6 +469,23 @@ export function useLinkedApply(options: LinkedApplyOptions) {
     }
   }
 
+  /** T6 «Aplicar sin el SKU / el código»: apply again to that branch only, without that field. */
+  async function applyWithout(tenantId: string) {
+    if (state.busy[tenantId]) return
+    const row = state.results.find((item) => item.tenantId === tenantId)
+    const keys = row ? excludableKeys(tenantId, row.view) : []
+    if (keys.length === 0) return
+    const asked = askedTargets.get(tenantId) ?? { tenantId }
+    const { token: _token, ...target } = asked
+    const excludeChanges = [...new Set([...(target.excludeChanges ?? []), ...keys])]
+    state.busy[tenantId] = true
+    try {
+      await apply(state.changes, [{ ...target, excludeChanges }])
+    } finally {
+      state.busy[tenantId] = false
+    }
+  }
+
   /** «Revisar de nuevo» (CONFLICT): a new preview, the dialog for that branch only, then apply. */
   async function review(tenantId: string) {
     if (state.busy[tenantId]) return
@@ -489,26 +528,111 @@ export function useLinkedApply(options: LinkedApplyOptions) {
     state.open = false
   }
 
-  return { state, run, confirm, saveHereOnly, cancel, close, toggleKey, retry, review, openResults, currentBranchName: here }
+  return {
+    state,
+    run,
+    confirm,
+    saveHereOnly,
+    cancel,
+    close,
+    toggleKey,
+    retry,
+    applyWithout,
+    review,
+    openResults,
+    currentBranchName: here,
+  }
 }
 
 export type LinkedApplyFlow = ReturnType<typeof useLinkedApply>
 
-const LINKED_APPLY_KEY: InjectionKey<LinkedApplyFlow> = Symbol('linked-apply')
+/** What a section needs: run one save through «¿Aplicar también en…?» (the flow, or a session). */
+export interface LinkedSaveRunner {
+  run: (request: LinkedSaveRequest) => Promise<LinkedRunOutcome>
+}
 
-/** The detail shares its flow with its sections (prices, variants…). */
-export function provideLinkedApply(flow: LinkedApplyFlow) {
+const LINKED_APPLY_KEY: InjectionKey<LinkedSaveRunner> = Symbol('linked-apply')
+
+/** The detail shares its flow with its sections (prices, variants…); a modal may share a session. */
+export function provideLinkedApply(flow: LinkedSaveRunner) {
   provide(LINKED_APPLY_KEY, flow)
 }
 
 /** The flow of the surrounding view, or null outside one (then a section saves as always). */
-export function useInjectedLinkedApply(): LinkedApplyFlow | null {
+export function useInjectedLinkedApply(): LinkedSaveRunner | null {
   return inject(LINKED_APPLY_KEY, null)
 }
 
 /** Runs `request` through the injected flow, or just saves when there is none. */
-export async function saveWithLinkedApply(flow: LinkedApplyFlow | null, request: LinkedSaveRequest): Promise<LinkedRunOutcome> {
+export async function saveWithLinkedApply(flow: LinkedSaveRunner | null, request: LinkedSaveRequest): Promise<LinkedRunOutcome> {
   if (flow) return flow.run(request)
   if (!request.save) return 'saved'
   return (await request.save()) ? 'saved' : 'failed'
+}
+
+export interface LinkedApplySessionOptions {
+  /** The dialog title when the session ends (e.g. «¿Aplicar los cambios de Chico…?»). */
+  title: () => string
+}
+
+/**
+ * T6: one ask per modal session. Each change saves at once (autosave, no dialog) and its keys are
+ * collected; `finish()` (the modal closes) runs the flow ONCE with every key, as an already-saved
+ * edit: «Antes» is the value when the session started, the footer reads «Ahora no» / «Aplicar en N
+ * sucursales», and the preference works as for any save. Without a flow it just saves.
+ */
+export function useLinkedApplySession(flow: LinkedSaveRunner | null, options: LinkedApplySessionOptions) {
+  let changes: string[] = []
+  let before: Record<string, unknown> = {}
+  let after: Record<string, unknown> = {}
+  const pending = new Set<Promise<unknown>>()
+
+  function reset() {
+    changes = []
+    before = {}
+    after = {}
+  }
+
+  async function record(request: LinkedSaveRequest): Promise<LinkedRunOutcome> {
+    const saved = request.save ? await request.save() : true
+    if (!saved) return 'failed'
+    for (const key of sanitizeLinkedChanges(request.changes)) {
+      if (!changes.includes(key)) {
+        changes.push(key)
+        if (request.before && key in request.before) before[key] = request.before[key]
+      }
+      if (request.after && key in request.after) after[key] = request.after[key]
+    }
+    return 'saved'
+  }
+
+  const runner: LinkedSaveRunner = {
+    run(request) {
+      if (!flow) return saveWithLinkedApply(null, request)
+      const promise = record(request)
+      pending.add(promise)
+      void promise.finally(() => pending.delete(promise)).catch(() => undefined)
+      return promise
+    },
+  }
+
+  /** Waits for the saves still running, then asks once; null when there was nothing to ask. */
+  async function finish(): Promise<LinkedRunOutcome | null> {
+    await Promise.allSettled([...pending])
+    if (!flow || changes.length === 0) {
+      reset()
+      return null
+    }
+    const request: LinkedSaveRequest = {
+      changes: [...changes],
+      before: { ...before },
+      after: { ...after },
+      title: options.title(),
+      applyVerb: 'Aplicar en',
+    }
+    reset()
+    return flow.run(request)
+  }
+
+  return { runner, finish, reset }
 }

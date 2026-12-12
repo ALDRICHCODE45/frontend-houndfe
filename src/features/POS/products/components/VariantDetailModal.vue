@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AxiosError } from 'axios'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { productApi, fromVariantRawCatalog, toVariantPatchCatalogPayload } from '../api/product.api'
 import { mapDomainError, type DomainApiError } from '@/core/shared/utils/error.utils'
@@ -11,7 +11,12 @@ import '@/core/shared/components/form/hf-form.css'
 import '../styles/product-detail.css'
 import { centsToDecimalInput } from '../composables/useProductForm'
 import VariantPricingTable from './VariantPricingTable.vue'
-import { saveWithLinkedApply, useInjectedLinkedApply } from '../composables/useLinkedApply'
+import {
+  provideLinkedApply,
+  saveWithLinkedApply,
+  useInjectedLinkedApply,
+  useLinkedApplySession,
+} from '../composables/useLinkedApply'
 import { variantPatchChangeKeys } from '../utils/linkedApply'
 import type { MarginTaxes } from '../utils/productMargin'
 import type {
@@ -293,31 +298,68 @@ async function persistChanges(
     return
   }
 
-  // linked-products T4: a linked variant asks «¿Aplicar también en…?» (`variant:<key>:<field>`);
-  // cancelling saves nothing and puts the fields back.
+  // linked-products T6: a linked variant saves at once (autosave) and its keys
+  // (`variant:<key>:<field>`) are asked once, when the modal closes (`linkedSession`).
   const variantId = props.variant.id
   const linkKey = props.variantLinkKey
   const after: Record<string, unknown> = {}
+  const before: Record<string, unknown> = {}
   if (linkKey) {
-    if (changes.sku !== undefined) after[`variant:${linkKey}:sku`] = changes.sku
-    if (changes.barcode !== undefined) after[`variant:${linkKey}:barcode`] = changes.barcode
-    if (changes.minQuantity !== undefined) after[`variant:${linkKey}:minQuantity`] = changes.minQuantity
-    if (changes.purchaseNetCostCents !== undefined) after[`variant:${linkKey}:purchaseCost`] = changes.purchaseNetCostCents
+    const pair = (field: string, next: unknown, previous: unknown) => {
+      after[`variant:${linkKey}:${field}`] = next
+      before[`variant:${linkKey}:${field}`] = previous
+    }
+    if (changes.sku !== undefined) pair('sku', changes.sku, initialState.sku)
+    if (changes.barcode !== undefined) pair('barcode', changes.barcode, initialState.barcode)
+    if (changes.minQuantity !== undefined) pair('minQuantity', changes.minQuantity, initialState.minQuantity)
+    if (changes.purchaseNetCostCents !== undefined) {
+      pair('purchaseCost', changes.purchaseNetCostCents, props.variant.purchaseNetCostCents ?? null)
+    }
   }
-  const outcome = await saveWithLinkedApply(linkedApply, {
+  noteSessionVariant()
+  await saveWithLinkedApply(linkedSession.runner, {
     changes: linkKey ? variantPatchChangeKeys(linkKey, changes) : [],
     after,
+    before,
     save: () => saveVariantChanges(variantId, changes, includeCatalogKeys, successMessage, closeAfterSave),
   })
-  if (outcome === 'cancelled') {
-    formState.sku = initialState.sku
-    formState.barcode = initialState.barcode
-    formState.minQuantity = initialState.minQuantity
-    formState.purchaseCost = initialState.purchaseCost
-  }
 }
 
+// linked-products T6: one «¿Aplicar también en…?» per modal session instead of one per blur. The
+// session is shared with the prices table below; it asks once when the modal closes.
 const linkedApply = useInjectedLinkedApply()
+const sessionVariantName = ref('')
+function noteSessionVariant() {
+  if (props.variant) sessionVariantName.value = props.variant.name
+}
+const linkedSession = useLinkedApplySession(linkedApply, {
+  title: () =>
+    sessionVariantName.value
+      ? `¿Aplicar los cambios de ${sessionVariantName.value} también en otras sucursales?`
+      : '¿Aplicar los cambios de la variante también en otras sucursales?',
+})
+provideLinkedApply({
+  run: (request) => {
+    noteSessionVariant()
+    return linkedSession.runner.run(request)
+  },
+})
+watch(
+  () => props.open,
+  (isOpen, wasOpen) => {
+    if (wasOpen && !isOpen) void linkedSession.finish()
+  },
+)
+// Another variant in the same open modal starts its own session.
+watch(
+  () => props.variant?.id,
+  (next, previous) => {
+    if (props.open && previous && next !== previous) void linkedSession.finish()
+  },
+)
+onBeforeUnmount(() => {
+  if (props.open) void linkedSession.finish()
+})
 
 async function saveVariantChanges(
   variantId: string,
