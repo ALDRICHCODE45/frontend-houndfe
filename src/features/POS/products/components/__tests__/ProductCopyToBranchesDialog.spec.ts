@@ -60,6 +60,22 @@ afterEach(() => {
 })
 
 describe('ProductCopyToBranchesDialog', () => {
+  it('one product to one branch reads in the singular, without «hasta»', async () => {
+    mountDialog([arena])
+    await flushPromises()
+    option('Sucursal Norte').click()
+    await flushPromises()
+    expect(document.body.textContent).toContain('Se creará 1 producto en Sucursal Norte. Si ya está vinculado allí, se omite sin duplicarlo.')
+    expect(document.body.textContent).not.toContain('hasta 1 producto')
+  })
+
+  it('the header never shrinks and leaves room for ✕ (390px live audit)', async () => {
+    mountDialog([arena])
+    await flushPromises()
+    const header = document.querySelector<HTMLElement>('[role="dialog"] [data-slot="header"]')!
+    expect(header.className).toContain('shrink-0')
+    expect(header.className).toContain('pe-14')
+  })
   it('offers the branches, disabling the ones without permission and saying why', async () => {
     mountDialog([arena, shampoo])
     await flushPromises()

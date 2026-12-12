@@ -99,8 +99,9 @@ const preview = computed(() => {
   const count = selected.value.length
   if (count === 0) return ''
   const total = count * props.products.length
-  const products = total === 1 ? '1 producto' : `${total} productos`
-  return `Se crearán hasta ${products} en ${joinBranchNames(selected.value.map(branchName))}. Si alguno ya está vinculado allí, se omite sin duplicarlo.`
+  const where = joinBranchNames(selected.value.map(branchName))
+  if (total === 1) return `Se creará 1 producto en ${where}. Si ya está vinculado allí, se omite sin duplicarlo.`
+  return `Se crearán hasta ${total} productos en ${where}. Si alguno ya está vinculado allí, se omite sin duplicarlo.`
 })
 
 watch(selected, () => {
@@ -199,6 +200,7 @@ async function retry(productId: string, result: LinkedCopyResult) {
     :description="outcomes ? currentBranchName : description"
     :dismissible="!submitting"
     :content="{ class: 'hf-theme hf-ui sm:max-w-xl' }"
+    :ui="{ header: 'shrink-0 pe-14 sm:pe-14' }"
   >
     <template #body>
       <!-- Results: one group per product, one row per branch. -->

@@ -8,7 +8,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import type { LinkedApplyMode, LinkedPreview } from '../../interfaces/product-links.types'
-import { useLinkedApply, type LinkedApplyFlow } from '../useLinkedApply'
+import { keptOwnText, useLinkedApply, type LinkedApplyFlow } from '../useLinkedApply'
 
 const toastAdd = vi.hoisted(() => vi.fn())
 vi.mock('@nuxt/ui/runtime/composables/useToast', async (importOriginal) => ({
@@ -280,6 +280,37 @@ describe('preference modes without the dialog', () => {
         { tenantId: 'sur', token: 'v1.s' },
       ],
     })
+  })
+
+  it('a branch that already had the values is not counted as applied in the toast (verify acff63a9 #1)', async () => {
+    mode('ALL')
+    api.apply.mockImplementationOnce(async () => [
+      { tenantId: 'norte', status: 'APPLIED', applied: ['priceCents'], excluded: [], warnings: [] },
+      { tenantId: 'sur', status: 'UNCHANGED', applied: [], excluded: [], warnings: [] },
+    ])
+    await flow.run(request())
+    const call = toastAdd.mock.calls.map(([arg]) => arg).find((arg) => String(arg.description ?? '').includes('ya tenía'))
+    expect(call.description).not.toMatch(/Norte, Sur|Sur, Norte/)
+    expect(call.description).toMatch(/Se aplicó en 1 de|^Sucursal Norte\.|^Norte\./)
+    expect(call.description).toContain('Sur ya tenía esos mismos valores')
+  })
+
+  it('only unchanged branches: says so instead of «También se aplicó»', async () => {
+    mode('ALL')
+    api.apply.mockImplementationOnce(async () => [
+      { tenantId: 'norte', status: 'UNCHANGED', applied: [], excluded: [], warnings: [] },
+      { tenantId: 'sur', status: 'UNCHANGED', applied: [], excluded: [], warnings: [] },
+    ])
+    await flow.run(request())
+    const titles = toastAdd.mock.calls.map(([arg]) => arg.title)
+    expect(titles).not.toContain('También se aplicó en otras sucursales')
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining('ya tenían esos mismos valores') }))
+  })
+
+  it('two branches that keep their own value read in plural («conservan»)', () => {
+    expect(keptOwnText(['Sucursal Norte', 'Sucursal Sur'])).toBe(' Sucursal Norte, Sucursal Sur conservan su valor propio.')
+    expect(keptOwnText(['Sucursal Norte'])).toBe(' Sucursal Norte conserva su valor propio.')
+    expect(keptOwnText([])).toBe('')
   })
 
   it('reports skipped branches in a compact toast with «Ver detalle»', async () => {

@@ -296,6 +296,33 @@ describe('ProductLinkSuggestionsView', () => {
     expect(button('Cargar más')).toBeUndefined()
   })
 
+  it('with a search and no result, says it is the search (no-match), not that nothing looks alike', async () => {
+    api.suggestions.mockResolvedValue({ items: [], nextCursor: null })
+    mountView()
+    await flushPromises()
+    const search = document.querySelector<HTMLInputElement>('input[aria-label="Buscar productos de esta sucursal"]')!
+    search.value = 'collar rojo'
+    search.dispatchEvent(new Event('input'))
+    await new Promise((resolve) => setTimeout(resolve, 350))
+    await flushPromises()
+    expect(lastQuery()).toMatchObject({ q: 'collar rojo' })
+    expect(text()).toContain('Sin resultados para «collar rojo»')
+    expect(text()).not.toContain('No encontramos productos parecidos')
+  })
+
+  it('the link confirmation header never shrinks and leaves room for ✕ (390px live audit)', async () => {
+    api.link.mockResolvedValueOnce([{ status: 'WOULD_LINK', groupId: null, merged: false, variantMatches: { matched: [], unmatched: [] } }])
+    mountView()
+    await flushPromises()
+    byLabel('Seleccionar Arena aglutinante Ever Clean 9 kg')!.click()
+    await flushPromises()
+    button('Vincular 1')!.click()
+    await flushPromises()
+    const header = document.querySelector<HTMLElement>('[role="dialog"] [data-slot="header"]')!
+    expect(header.className).toContain('shrink-0')
+    expect(header.className).toContain('pe-14')
+  })
+
   it('an empty page with a cursor keeps going instead of saying there is nothing', async () => {
     api.suggestions.mockImplementation(async (query: LinkSuggestionsQuery) =>
       query.cursor ? { items: [collar], nextCursor: null } : { items: [], nextCursor: 'c2' },

@@ -66,6 +66,7 @@ async function confirm() {
     :description="`${productName} de ${currentBranchName}.`"
     :dismissible="!busy"
     :content="{ class: 'hf-theme hf-ui sm:max-w-lg' }"
+    :ui="{ header: 'shrink-0 pe-14 sm:pe-14' }"
   >
     <template #body>
       <div class="flex flex-col gap-3 text-sm text-[var(--hf-ink)]" data-testid="unlink-dialog">

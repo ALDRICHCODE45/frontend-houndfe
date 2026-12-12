@@ -100,6 +100,17 @@ describe('ProductAlsoCreateIn', () => {
     expect(document.body.textContent).toContain('Vacío = 0')
   })
 
+  it('«Igual que aquí / Personalizar» has a visible label like the stock beside it, so both controls start on one line', async () => {
+    mountSection()
+    await flushPromises()
+    chip('Sucursal Norte').click()
+    await flushPromises()
+    const label = [...document.querySelectorAll('span')].find((el) => el.textContent?.trim() === 'Datos en Norte')
+    expect(label).toBeDefined()
+    const row = [...document.querySelectorAll<HTMLElement>('[data-tenant="t-norte"] .grid')].find((el) => el.className.includes('@md:grid-cols'))!
+    expect(row.className).toContain('@md:items-start')
+  })
+
   it('«Personalizar» offers fields; an added field shows the value from here as its guide', async () => {
     const { drafts } = mountSection({ drafts: [{ ...emptyLinkedDraft('t-norte', source), mode: 'CUSTOM' }] })
     await flushPromises()

@@ -28,6 +28,8 @@ import ProductLinkedPreferenceDialog from '../components/ProductLinkedPreference
 import ProductLinkedUnlinkDialog from '../components/ProductLinkedUnlinkDialog.vue'
 import ProductLinkedVariantPairingDialog, { type PairingBranch } from '../components/ProductLinkedVariantPairingDialog.vue'
 import ProductLinkDismissals from '../components/ProductLinkDismissals.vue'
+import ProductLinkHistory from '../components/ProductLinkHistory.vue'
+import { useLinkHistory } from '../composables/useLinkHistory'
 import { pairingFromLinked } from '../utils/linkedVariantPairing'
 import { provideLinkedApply, useLinkedApply, useLinkedApplyPreference } from '../composables/useLinkedApply'
 import {
@@ -1132,6 +1134,19 @@ const linkedFieldContext: LinkedFieldContext & LinkedValueContext = {
   brandName: (id) => brandsList.value.find((item) => item.id === id)?.name ?? null,
 }
 const linkedSummary = (keys: readonly string[]) => differingSummary(keys, linkedFieldContext)
+// ── linked-products T7 (S5; handoff 75 §8.1): «Historial de sucursales» ──
+// Read with the same gate as /linked (a single-branch user never asks, S1). A linked product opens it
+// from the «En N sucursales» panel; an unlinked one only shows the header link when it has history.
+const linkHistory = useLinkHistory(productId, linkedEnabled)
+const linkHistoryOpen = ref(false)
+const showLinkHistoryEntry = computed(
+  // Only once /linked answered: a linked product still loading must not flash the header link.
+  () =>
+    linkedEnabled.value &&
+    linkedProducts.isSuccess.value &&
+    linkedOthers.value.length === 0 &&
+    linkHistory.events.value.length > 0,
+)
 /** Names of the linked branches where any of `keys` has its own value. */
 function variesIn(...keys: string[]): string[] {
   return branchesDifferingIn(linkedOthers.value, keys).map((branch) => branch.name)
@@ -1263,6 +1278,7 @@ async function refreshAfterLinkChange() {
     queryClient.invalidateQueries({ queryKey: productQueryKeys.variants(tenant, id) }),
     queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenant) }),
     queryClient.invalidateQueries({ queryKey: productQueryKeys.linkSuggestionsAll(tenant), refetchType: 'none' }),
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.linkHistory(tenant, id) }),
   ])
 }
 function onUnlinked(outcome: { alreadyUnlinked: boolean }) {
@@ -3152,19 +3168,28 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                         <span class="text-[var(--hf-muted)]">Al guardar cambios:</span>{{ ' ' }}<span class="font-semibold text-[var(--hf-heading)]">{{ linkedPreferenceLabel }}</span>
                       </p>
                       <UButton
-                        variant="ghost"
-                        color="neutral"
-                        class="min-h-11"
+                        variant="link"
+                        color="primary"
+                        class="min-h-11 px-0 font-semibold"
                         label="Cambiar"
                         aria-label="Cambiar qué pasa al guardar un producto vinculado"
                         @click="close(); linkedPreferenceOpen = true"
                       />
                     </div>
                     <div
-                      v-if="canPairVariants || canUnlinkHere"
                       class="mt-3 flex flex-wrap gap-2 border-t border-[var(--hf-border)] pt-3"
                       data-testid="linked-panel-actions"
                     >
+                      <UButton
+                        variant="ghost"
+                        color="neutral"
+                        icon="i-lucide-history"
+                        class="min-h-11 justify-center max-sm:w-full"
+                        label="Ver historial"
+                        aria-label="Ver el historial de este producto entre sucursales"
+                        data-testid="linked-history-open"
+                        @click="close(); linkHistoryOpen = true"
+                      />
                       <UButton
                         v-if="canPairVariants"
                         variant="outline"
@@ -3187,6 +3212,16 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                   </template>
                 </ProductLinkedBranchesBadge>
                 <span v-if="product?.updatedAt">Actualizado {{ formatShortDateTime(product.updatedAt) }}</span>
+                <button
+                  v-if="showLinkHistoryEntry"
+                  type="button"
+                  class="product-link-history-entry"
+                  data-testid="link-history-entry"
+                  @click="linkHistoryOpen = true"
+                >
+                  <UIcon name="i-lucide-history" class="size-4 shrink-0" aria-hidden="true" />
+                  Historial de sucursales
+                </button>
               </div>
               <h1 class="product-detail-title line-clamp-2 break-words">
                 {{ isCreateMode ? createModeTitle : showWorkspace ? formState.name || 'Producto' : 'Producto' }}
@@ -4317,6 +4352,13 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
 
     <ProductLinkedApplyDialog :flow="linkedApply" />
     <ProductLinkedPreferenceDialog v-if="!isCreateMode" v-model:open="linkedPreferenceOpen" />
+    <ProductLinkHistory
+      v-if="linkedEnabled && product"
+      v-model:open="linkHistoryOpen"
+      :product-id="product.id"
+      :product-name="product.name || formState.name"
+      :field-context="linkedFieldContext"
+    />
     <ProductLinkedUnlinkDialog
       v-if="canUnlinkHere"
       v-model:open="unlinkOpen"
@@ -4675,6 +4717,19 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
 .product-workspace { background: var(--hf-page); }
 /* linked-products T3: «Varía por sucursal» under a switch row, aligned with its label. */
 .product-linked-varies-row { margin: -4px 16px 8px; }
+/* linked-products T7: «Historial de sucursales» of an unlinked product, a link in the meta line
+ * (44px target like every header button; text in the action color, never a second primary). */
+.product-link-history-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--hf-radius-control);
+  color: var(--hf-action);
+  font-weight: 500;
+  cursor: pointer;
+}
+.product-link-history-entry:hover { text-decoration: underline; }
+.product-link-history-entry:focus-visible { outline: 2px solid var(--hf-focus); outline-offset: 2px; }
 .product-workspace-header { background: var(--hf-surface); }
 .product-workspace-grid {
   display: grid;

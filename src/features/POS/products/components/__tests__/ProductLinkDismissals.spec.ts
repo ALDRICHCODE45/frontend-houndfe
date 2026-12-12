@@ -14,8 +14,9 @@ vi.mock('@/features/auth/stores/useAuthStore', () => ({ useAuthStore: () => ({ c
 
 const api = vi.mocked(productLinksApi)
 
+let client: QueryClient
 function mountSection() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return mountWithUApp(ProductLinkDismissals, {
     props: { productId: 'p1' },
     attachTo: document.body,
@@ -70,6 +71,19 @@ describe('ProductLinkDismissals', () => {
     expect(api.undoDismissal).toHaveBeenCalledWith('d1')
     expect(api.listDismissals).toHaveBeenCalledTimes(2)
     expect(document.querySelector('[data-testid="link-dismissals"]')).toBeNull()
+  })
+
+  it('«Deshacer» marks the branch link history stale (T7 verify L3)', async () => {
+    api.listDismissals
+      .mockResolvedValueOnce([{ id: 'd1', other: { tenantId: 'norte', branchName: 'Sucursal Norte', productId: 'n1', productName: 'Arena 9kg' }, byName: null, at: null }])
+      .mockResolvedValueOnce([])
+    api.undoDismissal.mockResolvedValue()
+    mountSection()
+    const spy = vi.spyOn(client, 'invalidateQueries')
+    await flushPromises()
+    button('Deshacer')!.click()
+    await flushPromises()
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['products', 'centro', 'link-history'] }))
   })
 
   it('403 on undo says which permission is missing', async () => {

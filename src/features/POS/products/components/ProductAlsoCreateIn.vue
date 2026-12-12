@@ -222,13 +222,16 @@ const shortName = (name: string) => name.replace(/^Sucursal\s+/i, '') || name
           </span>
         </div>
 
-        <div class="grid gap-3 @md:grid-cols-[minmax(0,1fr)_11rem] @md:items-end">
-          <HfSegmented
-            :items="MODE_ITEMS"
-            :model-value="draft.mode"
-            :label="`Datos en ${branchName(draft.tenantId)}`"
-            @update:model-value="patch(draft.tenantId, { mode: $event === 'CUSTOM' ? 'CUSTOM' : 'SAME' })"
-          />
+        <div class="grid gap-3 @md:grid-cols-[minmax(0,1fr)_11rem] @md:items-start">
+          <div class="flex flex-col gap-1">
+            <span class="text-sm font-medium text-[var(--hf-ink)]" aria-hidden="true">Datos en {{ shortName(branchName(draft.tenantId)) }}</span>
+            <HfSegmented
+              :items="MODE_ITEMS"
+              :model-value="draft.mode"
+              :label="`Datos en ${branchName(draft.tenantId)}`"
+              @update:model-value="patch(draft.tenantId, { mode: $event === 'CUSTOM' ? 'CUSTOM' : 'SAME' })"
+            />
+          </div>
           <label v-if="productStock" class="flex flex-col gap-1">
             <span class="text-sm font-medium text-[var(--hf-ink)]">Stock inicial en {{ shortName(branchName(draft.tenantId)) }}</span>
             <UInput

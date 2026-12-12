@@ -54,6 +54,7 @@ const links = vi.hoisted(() => ({
   getPreference: vi.fn(),
   setPreference: vi.fn(),
   listDismissals: vi.fn(),
+  linkHistory: vi.fn(),
 }))
 vi.mock('../../api/product-links.api', () => ({ productLinksApi: links }))
 
@@ -192,6 +193,7 @@ beforeEach(() => {
   links.getLinked.mockResolvedValue({ groupId: null, branches: [] })
   links.listBranches.mockResolvedValue([{ tenantId: 'norte', name: 'Sucursal Norte', canRead: true, canCreate: true, canEdit: true }])
   links.listDismissals.mockResolvedValue([])
+  links.linkHistory.mockResolvedValue({ items: [], nextCursor: null })
   links.getPreference.mockResolvedValue({ applyMode: 'ASK' })
   for (const fn of Object.values(api)) fn.mockReset()
   api.getById.mockResolvedValue(baseProduct)
@@ -221,6 +223,8 @@ describe('ProductDetailView — single-branch user (S1: as on origin/main)', () 
     expect(links.getLinked).not.toHaveBeenCalled()
     expect(links.getPreference).not.toHaveBeenCalled()
     expect(links.listBranches).not.toHaveBeenCalled()
+    // linked-products T7: nor GET /products/:id/link-history.
+    expect(links.linkHistory).not.toHaveBeenCalled()
   })
 
   it('the full editor alta makes no /product-links/branches request and shows no section', async () => {

@@ -114,6 +114,13 @@ afterEach(() => {
 })
 
 describe('ProductLinkedApplyDialog · ask', () => {
+  it('the header never shrinks under a long body and leaves room for ✕ (390px live audit)', async () => {
+    await openAsk()
+    const header = document.querySelector<HTMLElement>('[role="dialog"] [data-slot="header"]')!
+    expect(header.className).toContain('shrink-0')
+    expect(header.className).toContain('pe-14')
+  })
+
   it('shows the changes with antes → ahora and the stock note', async () => {
     await openAsk()
     expect(document.body.textContent).toContain('¿Aplicar también en otras sucursales?')

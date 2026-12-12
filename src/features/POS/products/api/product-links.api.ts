@@ -13,6 +13,7 @@
  *   PUT  /products/:id/linked/variants        §6.3 pair / unpair variants by hand
  *   DELETE /products/:id/link                 §6.4 unlink this product from the others
  *   POST|GET|DELETE /product-links/dismissals §6.5 «No son el mismo»
+ *   GET  /products/:id/link-history           §8.1 phase 4: link history of a product, by cursor
  *
  * `alsoCreateIn` travels on POST /products (`productApi.create`), whose `linkedCopies` is parsed
  * here (`parseLinkedCopiesOutcome`). Every reader is defensive: a malformed item is dropped, an
@@ -58,6 +59,11 @@ import {
   type LinkVariantMatches,
   type LinkVariantRef,
   type LinkedVariantMap,
+  LINK_HISTORY_OPS,
+  LINK_HISTORY_STATUSES,
+  type LinkHistoryEvent,
+  type LinkHistoryPage,
+  type LinkHistorySide,
   type LinkedVariantMapItem,
   type ProductDismissal,
   type VariantMatchedBy,
@@ -458,6 +464,54 @@ function parseProductDismissal(raw: unknown): ProductDismissal | null {
   }
 }
 
+// ── §8.1 phase 4 ─────────────────────────────────────────────────────────────
+
+/** §8.1: `limit` 1–50; the screen always asks the most. */
+export const LINK_HISTORY_PAGE_SIZE = 50
+
+function parseHistorySide(raw: unknown): LinkHistorySide | null {
+  if (!isRecord(raw)) return null
+  const tenantId = text(raw.tenantId)
+  if (!tenantId) return null
+  return { tenantId, name: text(raw.name) ?? 'Sucursal', productId: text(raw.productId), productName: text(raw.productName) }
+}
+
+function parseHistoryEvent(raw: unknown): LinkHistoryEvent | null {
+  if (!isRecord(raw)) return null
+  const id = text(raw.id)
+  const at = text(raw.at)
+  const source = parseHistorySide(raw.source)
+  if (!id || !at || !source) return null
+  const keys = isRecord(raw.keys) ? raw.keys : {}
+  return {
+    id,
+    at,
+    // An operation or status this client does not know yet is still an event: shown generically.
+    op: LINK_HISTORY_OPS.find((known) => known === raw.op) ?? 'UNKNOWN',
+    status: LINK_HISTORY_STATUSES.find((known) => known === raw.status) ?? 'UNKNOWN',
+    reason: text(raw.reason),
+    code: text(raw.code),
+    by: isRecord(raw.by) ? { userId: text(raw.by.userId), name: text(raw.by.name) } : null,
+    source,
+    target: parseHistorySide(raw.target),
+    keys: { applied: strings(keys.applied), excluded: strings(keys.excluded) },
+    warnings: [...new Set(list(raw.warnings))].filter((warning): warning is LinkedApplyWarning =>
+      APPLY_WARNINGS.some((known) => known === warning),
+    ),
+  }
+}
+
+/** §8.1 body; anything malformed reads as an empty last page. */
+export function parseLinkHistoryPage(raw: unknown): LinkHistoryPage {
+  const body = isRecord(raw) ? raw : {}
+  return {
+    items: list(body.items)
+      .map(parseHistoryEvent)
+      .filter((item): item is LinkHistoryEvent => item !== null),
+    nextCursor: text(body.nextCursor),
+  }
+}
+
 export const productLinksApi = {
   /** §3.1: other active branches of the user (never the current one). */
   async listBranches(): Promise<LinkableBranch[]> {
@@ -582,5 +636,13 @@ export const productLinksApi = {
   /** 204; 404 when it no longer exists (already undone). */
   async undoDismissal(id: string): Promise<void> {
     await http.delete(`/product-links/dismissals/${id}`)
+  },
+
+  /** §8.1: newest first, ≤50 per page; keep asking while `nextCursor` is set. */
+  async linkHistory(productId: string, cursor?: string | null): Promise<LinkHistoryPage> {
+    const params: Record<string, string | number> = { limit: LINK_HISTORY_PAGE_SIZE }
+    if (cursor) params.cursor = cursor
+    const { data } = await http.get<unknown>(`/products/${productId}/link-history`, { params })
+    return parseLinkHistoryPage(data)
   },
 }

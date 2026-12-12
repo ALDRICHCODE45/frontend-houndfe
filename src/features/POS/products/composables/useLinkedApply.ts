@@ -135,6 +135,12 @@ function errorCode(error: unknown): string | null {
 }
 
 /** `load`: read it on mount (the preference control); the save flow reads it only when needed. */
+/** « Norte conserva su valor propio.» / « Norte, Sur conservan su valor propio.» (empty when none). */
+export function keptOwnText(names: readonly string[]): string {
+  if (names.length === 0) return ''
+  return ` ${names.join(', ')} ${names.length === 1 ? 'conserva' : 'conservan'} su valor propio.`
+}
+
 export function useLinkedApplyPreference(load = false) {
   const authStore = useAuthStore()
   const queryClient = useQueryClient()
@@ -252,9 +258,12 @@ export function useLinkedApply(options: LinkedApplyOptions) {
   }
 
   async function invalidateLinked() {
-    await queryClient.invalidateQueries({
-      queryKey: productQueryKeys.linked(authStore.currentTenantId ?? '', options.productId()),
-    })
+    const tenant = authStore.currentTenantId ?? ''
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: productQueryKeys.linked(tenant, options.productId()) }),
+      // linked-products T7: the apply wrote history events; «Historial de sucursales» reads them on open.
+      queryClient.invalidateQueries({ queryKey: productQueryKeys.linkHistory(tenant, options.productId()), refetchType: 'none' }),
+    ])
   }
 
   /** POST apply; a 403 LINKED_COST_NOT_READABLE drops the cost keys and tries once more (no tokens). */
@@ -319,9 +328,15 @@ export function useLinkedApply(options: LinkedApplyOptions) {
   function summaryToast() {
     if (state.results.length === 0) return
     const kept = state.results.filter((row) => keptOwn.has(row.tenantId))
-    const done = state.results.filter((row) => row.view.tone === 'success')
+    // «Sin cambios» is never counted as applied (design/system.md, per-branch result list).
+    const same = state.results.filter((row) => row.view.unchanged)
+    const done = state.results.filter((row) => row.view.tone === 'success' && !row.view.unchanged)
     const problems = state.results.filter((row) => row.view.tone !== 'success' && !keptOwn.has(row.tenantId))
-    const keptText = kept.length > 0 ? ` ${kept.map((row) => row.name).join(', ')} conserva su valor propio.` : ''
+    const sameText =
+      same.length === 0
+        ? ''
+        : ` ${same.map((row) => row.name).join(', ')} ${same.length === 1 ? 'ya tenía' : 'ya tenían'} esos mismos valores.`
+    const keptText = `${sameText}${keptOwnText(kept.map((row) => row.name))}`
     const details = [{ label: 'Ver detalle', color: 'neutral', variant: 'outline', onClick: openResults }]
     if (problems.length > 0) {
       toast.add({
@@ -330,6 +345,10 @@ export function useLinkedApply(options: LinkedApplyOptions) {
         color: 'warning',
         actions: details,
       })
+      return
+    }
+    if (done.length === 0 && same.length > 0 && kept.length === 0) {
+      toast.add({ title: `${here()} quedó guardado`, description: sameText.trim(), color: 'neutral' })
       return
     }
     if (done.length > 0) {

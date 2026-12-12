@@ -407,3 +407,56 @@ export interface ProductDismissal {
   byName: string | null
   at: string | null
 }
+
+// ── §8.1 link history (phase 4) ──────────────────────────────────────────────
+
+export const LINK_HISTORY_OPS = ['COPY', 'APPLY', 'LINK', 'UNLINK', 'PAIR_VARIANTS', 'DISMISS', 'UNDISMISS'] as const
+/** `UNKNOWN`: an operation this client does not know yet (read safely, shown generically). */
+export type LinkHistoryOp = (typeof LINK_HISTORY_OPS)[number] | 'UNKNOWN'
+
+export const LINK_HISTORY_STATUSES = [
+  'CREATED',
+  'APPLIED',
+  'UNCHANGED',
+  'LINKED',
+  'UNLINKED',
+  'PAIRED',
+  'DISMISSED',
+  'UNDISMISSED',
+  'SKIPPED',
+  'FAILED',
+] as const
+/** `UNKNOWN`: a status this client does not know yet. */
+export type LinkHistoryStatus = (typeof LINK_HISTORY_STATUSES)[number] | 'UNKNOWN'
+
+/** One side of an event. `productId` / `productName` are null without `read:Product` there. */
+export interface LinkHistorySide {
+  tenantId: string
+  name: string
+  productId: string | null
+  productName: string | null
+}
+
+export interface LinkHistoryEvent {
+  id: string
+  at: string
+  op: LinkHistoryOp
+  status: LinkHistoryStatus
+  /** Skip reason as the operation returned it (`SKU_TAKEN`, `CONFLICT`, `VALIDATION`…); unknown values kept as text. */
+  reason: string | null
+  code: string | null
+  /** Who did it; the client tolerates null. */
+  by: { userId: string | null; name: string | null } | null
+  source: LinkHistorySide
+  /** Null in events without a target branch. */
+  target: LinkHistorySide | null
+  /** APPLY: §5.1 keys; PAIR_VARIANTS: `applied` = variant link keys. Empty otherwise. */
+  keys: { applied: string[]; excluded: string[] }
+  /** Only the warnings this client knows. */
+  warnings: LinkedApplyWarning[]
+}
+
+export interface LinkHistoryPage {
+  items: LinkHistoryEvent[]
+  nextCursor: string | null
+}
