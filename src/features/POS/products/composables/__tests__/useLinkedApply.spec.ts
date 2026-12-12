@@ -8,7 +8,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import type { LinkedApplyMode, LinkedPreview } from '../../interfaces/product-links.types'
-import { useLinkedApply, type LinkedApplyFlow } from '../useLinkedApply'
+import { keptOwnText, useLinkedApply, type LinkedApplyFlow } from '../useLinkedApply'
 
 const toastAdd = vi.hoisted(() => vi.fn())
 vi.mock('@nuxt/ui/runtime/composables/useToast', async (importOriginal) => ({
@@ -305,6 +305,12 @@ describe('preference modes without the dialog', () => {
     const titles = toastAdd.mock.calls.map(([arg]) => arg.title)
     expect(titles).not.toContain('También se aplicó en otras sucursales')
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining('ya tenían esos mismos valores') }))
+  })
+
+  it('two branches that keep their own value read in plural («conservan»)', () => {
+    expect(keptOwnText(['Sucursal Norte', 'Sucursal Sur'])).toBe(' Sucursal Norte, Sucursal Sur conservan su valor propio.')
+    expect(keptOwnText(['Sucursal Norte'])).toBe(' Sucursal Norte conserva su valor propio.')
+    expect(keptOwnText([])).toBe('')
   })
 
   it('reports skipped branches in a compact toast with «Ver detalle»', async () => {

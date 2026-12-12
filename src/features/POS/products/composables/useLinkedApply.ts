@@ -135,6 +135,12 @@ function errorCode(error: unknown): string | null {
 }
 
 /** `load`: read it on mount (the preference control); the save flow reads it only when needed. */
+/** « Norte conserva su valor propio.» / « Norte, Sur conservan su valor propio.» (empty when none). */
+export function keptOwnText(names: readonly string[]): string {
+  if (names.length === 0) return ''
+  return ` ${names.join(', ')} ${names.length === 1 ? 'conserva' : 'conservan'} su valor propio.`
+}
+
 export function useLinkedApplyPreference(load = false) {
   const authStore = useAuthStore()
   const queryClient = useQueryClient()
@@ -330,7 +336,7 @@ export function useLinkedApply(options: LinkedApplyOptions) {
       same.length === 0
         ? ''
         : ` ${same.map((row) => row.name).join(', ')} ${same.length === 1 ? 'ya tenía' : 'ya tenían'} esos mismos valores.`
-    const keptText = `${sameText}${kept.length > 0 ? ` ${kept.map((row) => row.name).join(', ')} conserva su valor propio.` : ''}`
+    const keptText = `${sameText}${keptOwnText(kept.map((row) => row.name))}`
     const details = [{ label: 'Ver detalle', color: 'neutral', variant: 'outline', onClick: openResults }]
     if (problems.length > 0) {
       toast.add({
