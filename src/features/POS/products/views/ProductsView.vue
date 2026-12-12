@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { FormSubmitEvent } from '@nuxt/ui'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, unref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { AxiosError } from 'axios'
@@ -14,7 +14,13 @@ import { translateServerMessage, type DomainApiError } from '@/core/shared/utils
 import { productApi } from '../api/product.api'
 import { canAssignBarcodes } from '../authorization/barcode-assign-access'
 import ProductList from '../components/ProductList.vue'
-import ProductUpsertSlideover from '../components/ProductUpsertSlideover.vue'
+import ProductUpsertSlideover, { type LinkedCreateResult } from '../components/ProductUpsertSlideover.vue'
+import ProductCopyToBranchesDialog from '../components/ProductCopyToBranchesDialog.vue'
+import { useLinkedBranches } from '../composables/useLinkedBranches'
+import { useLinkedApply } from '../composables/useLinkedApply'
+import ProductLinkedApplyDialog from '../components/ProductLinkedApplyDialog.vue'
+import { canReadProductCost } from '../authorization/product-cost-access'
+import { linkedBranchesLabel } from '../utils/linkedBranches'
 import { productStockError } from '../utils/productStockErrors'
 import { productDuplicateCodeError } from '../utils/productCodeErrors'
 import { existingCatalogNameError } from '../utils/productCatalogNameErrors'
@@ -136,8 +142,38 @@ const { data: brandsList = [] } = useQuery({
 
 const isCreateOpen = ref(false)
 const isEditOpen = ref(false)
+// linked-products T2: «También crear en» — the other branches load each time the alta opens, only
+// for who works in more than one branch (a single-branch user sends no extra request).
+const linkedBranches = useLinkedBranches()
+const linkedCreateResult = ref<LinkedCreateResult | null>(null)
+const currentBranchName = computed(() => authStore.currentTenant?.name ?? '')
+watch(isCreateOpen, (isOpen) => {
+  if (isOpen) {
+    linkedCreateResult.value = null
+    if (worksInSeveralBranches.value) void linkedBranches.load()
+  }
+})
 const selectedProduct = ref<ProductDetail | null>(null)
 const selectedProductId = ref<string | null>(null)
+
+// linked-products T4 (S4, handoff 75 §5, §7): editing (slideover), archiving or restoring a linked
+// product asks «¿Aplicar también en…?». The list row carries `linkedBranchCount`; a product that is
+// not linked saves exactly as before.
+const linkedSubject = ref<{ id: string; linkedBranchCount: number } | null>(null)
+const linkedApply = useLinkedApply({
+  productId: () => linkedSubject.value?.id ?? '',
+  isLinked: () => worksInSeveralBranches.value && (linkedSubject.value?.linkedBranchCount ?? 0) > 0,
+  currentBranchName: () => currentBranchName.value || 'esta sucursal',
+  canReadCost: () => canReadProductCost(authStore.permissionCodes ?? []),
+  context: () => ({
+    categoryName: (id: string) => (unref(categories) ?? []).find((item: { id: string; name: string }) => item.id === id)?.name ?? null,
+    brandName: (id: string) => (unref(brandsList) ?? []).find((item: { id: string; name: string }) => item.id === id)?.name ?? null,
+  }),
+  onApplied: () => {
+    void queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId.value) })
+  },
+})
+const asSaved = (promise: Promise<unknown>) => promise.then(() => true, () => false)
 const formErrors = ref<ProductFormErrors>({})
 const createdCategoryId = ref<string | null>(null)
 const categoryCreateError = ref('')
@@ -205,6 +241,52 @@ const canUpdateProduct = computed(() => authStore.userCan('update', 'Product'))
 const canDeleteProduct = computed(() => authStore.userCan('delete', 'Product'))
 // ODD barcode-assignment T3 (S4): read:Product AND (update:ProductBarcode OR update:Product).
 const canLoadBarcodes = computed(() => canAssignBarcodes((action, subject) => authStore.userCan(action, subject)))
+
+// ── linked-products T3 (S5, handoff 75 §3.2, §4.2): «En N sucursales» and «Copiar a sucursales…» ──
+// Copying reads the product here (read:Product); each branch authorizes `create:Product` itself and
+// the dialog says which ones cannot. Only for who works in more than one branch.
+const worksInSeveralBranches = computed(() => (authStore.memberships?.length ?? 0) > 1)
+const canCopyToBranches = computed(() => canReadProduct.value && worksInSeveralBranches.value)
+const copyProducts = ref<Product[]>([])
+const isCopyOpen = ref(false)
+let copiedSinceOpen = false
+function openCopy(products: Product[]) {
+  if (!canCopyToBranches.value || products.length === 0) return
+  copyProducts.value = products
+  copiedSinceOpen = false
+  isCopyOpen.value = true
+}
+/** After a create or a copy: the list badges and every «En N sucursales» popover. */
+async function refreshLinked() {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId.value) }),
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.linkedAll(tenantId.value) }),
+  ])
+}
+function onCopied() {
+  copiedSinceOpen = true
+  void refreshLinked()
+}
+watch(isCopyOpen, (isOpen) => {
+  // A finished copy clears the selection it came from; a cancelled one keeps it.
+  if (!isOpen && copiedSinceOpen) rowSelection.value = {}
+})
+
+// ── linked-products T5 (S5, handoff 75 §6): «Vincular con otras sucursales» ──
+// Only for who works in several branches AND has another one offered by GET /product-links/branches
+// (an inactive branch is not offered). A single-branch user sends no extra request and sees the page
+// as before. A failed load just hides the entry.
+const linkEntryBranches = useLinkedBranches()
+const canOpenLinkSuggestions = computed(
+  () => canReadProduct.value && worksInSeveralBranches.value && (linkEntryBranches.branches.value?.length ?? 0) > 0,
+)
+watch(
+  () => canReadProduct.value && worksInSeveralBranches.value,
+  (eligible) => {
+    if (eligible) void linkEntryBranches.load()
+  },
+  { immediate: true },
+)
 
 // ── Reset pagination + clear selection when filterType changes ────────
 //
@@ -332,17 +414,39 @@ function mapDomainError(error: AxiosError<DomainApiError>): {
 
 const createMutation = useMutation({
   mutationFn: (payload: CreateProductPayload) => productApi.create(payload),
-  onSuccess: async (createdProduct) => {
-    isCreateOpen.value = false
+  onSuccess: async (createdProduct, payload) => {
     resetVisibilityContextAfterCreate(createdProduct)
     clearFormContext()
-    toast.add({
-      title: 'Producto creado',
-      description: 'El producto se creó correctamente.',
-      color: 'success',
-    })
+    // linked-products T2: with other branches the slideover stays open on their results
+    // (this branch is already saved; the others never undo it).
+    const outcome = createdProduct.linkedCopies
+    if (payload.alsoCreateIn?.length && outcome && outcome.results.length > 0) {
+      linkedCreateResult.value = {
+        productId: createdProduct.id,
+        productName: createdProduct.name,
+        outcome,
+        targets: payload.alsoCreateIn,
+        codes: { sku: createdProduct.sku, barcode: createdProduct.barcode },
+      }
+    } else if (payload.alsoCreateIn?.length) {
+      // Sent to other branches but the answer confirms none: say so instead of a plain success.
+      isCreateOpen.value = false
+      toast.add({
+        title: 'Producto creado',
+        description: `No se pudo confirmar la copia en otras sucursales: revisa en «${linkedBranchesLabel(payload.alsoCreateIn.length)}».`,
+        color: 'warning',
+      })
+    } else {
+      isCreateOpen.value = false
+      toast.add({
+        title: 'Producto creado',
+        description: 'El producto se creó correctamente.',
+        color: 'success',
+      })
+    }
 
     await queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId.value) })
+    if (payload.alsoCreateIn?.length) await queryClient.invalidateQueries({ queryKey: productQueryKeys.linkedAll(tenantId.value) })
     await queryClient.refetchQueries({
       queryKey: productQueryKeys.paginated(tenantId.value),
       type: 'active',
@@ -545,12 +649,26 @@ const restoreMutation = useMutation({
 
 function handleArchive(product: Product) {
   if (!canUpdateProduct.value) return
-  void archiveMutation.mutateAsync(product).catch(() => {})
+  linkedSubject.value = { id: product.id, linkedBranchCount: product.linkedBranchCount ?? 0 }
+  void linkedApply.run({
+    changes: ['archiveProduct'],
+    title: '¿Archivar también en otras sucursales?',
+    hereVerb: 'Archivar solo en',
+    applyVerb: 'Archivar también en',
+    save: () => asSaved(archiveMutation.mutateAsync(product)),
+  })
 }
 
 function handleRestore(product: Product) {
   if (!canUpdateProduct.value) return
-  void restoreMutation.mutateAsync(product).catch(() => {})
+  linkedSubject.value = { id: product.id, linkedBranchCount: product.linkedBranchCount ?? 0 }
+  void linkedApply.run({
+    changes: ['restoreProduct'],
+    title: '¿Restaurar también en otras sucursales?',
+    hereVerb: 'Restaurar solo en',
+    applyVerb: 'Restaurar también en',
+    save: () => asSaved(restoreMutation.mutateAsync(product)),
+  })
 }
 
 const isSubmitting = computed(
@@ -577,6 +695,7 @@ async function handleOpenEdit(product: Product) {
     formErrors.value = {}
     selectedProduct.value = await productApi.getById(product.id)
     selectedProductId.value = product.id
+    linkedSubject.value = { id: product.id, linkedBranchCount: product.linkedBranchCount ?? 0 }
     isEditOpen.value = true
   } catch {
     toast.add({
@@ -599,14 +718,25 @@ async function handleDelete(product: Product) {
   })
 }
 
+function viewCreatedProduct(productId: string) {
+  isCreateOpen.value = false
+  void router.push(`/pos/products/${productId}`)
+}
+
 function openDetails(product: Product) {
   if (!canReadProduct.value) return
   void router.push(`/pos/products/${product.id}`)
 }
 
-function handleEditSubmit(values: UpdateProductPayload) {
-  if (!selectedProductId.value) return
-  updateMutation.mutate({ productId: selectedProductId.value, values })
+function handleEditSubmit(values: UpdateProductPayload, linked?: { changes: string[]; after: Record<string, unknown> }) {
+  const productId = selectedProductId.value
+  if (!productId) return
+  if (linkedSubject.value?.id !== productId) linkedSubject.value = { id: productId, linkedBranchCount: 0 }
+  void linkedApply.run({
+    changes: linked?.changes ?? [],
+    after: linked?.after ?? {},
+    save: () => asSaved(updateMutation.mutateAsync({ productId, values })),
+  })
 }
 
 // Error title of the products table: a human sentence, never the server message.
@@ -624,10 +754,15 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
       :errors="formErrors"
       :created-category-id="createdCategoryId"
       :created-brand-id="createdBrandId"
+      :linked-branches="linkedBranches.branches.value"
+      :current-branch-name="currentBranchName"
+      :linked-result="linkedCreateResult"
       @create="createMutation.mutate"
       @request-create-category="openCreateCategoryModal"
       @request-create-brand="openCreateBrandModal"
-      @close="clearFormContext"
+      @view-product="viewCreatedProduct"
+      @linked-changed="refreshLinked"
+      @close="clearFormContext(); linkedCreateResult = null"
     />
 
     <ProductUpsertSlideover
@@ -641,6 +776,8 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
       @edit="handleEditSubmit"
       @close="clearFormContext"
     />
+
+    <ProductLinkedApplyDialog :flow="linkedApply" />
 
     <UModal class="hf-dialog"
       v-model:open="isCreateCategoryModalOpen"
@@ -738,6 +875,14 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
       </template>
     </UModal>
 
+    <ProductCopyToBranchesDialog
+      v-if="canCopyToBranches"
+      v-model:open="isCopyOpen"
+      :products="copyProducts"
+      :current-branch-name="currentBranchName"
+      @copied="onCopied"
+    />
+
     <ConfirmModal class="hf-dialog"
       :open="confirmState.open"
       :title="confirmState.title"
@@ -753,8 +898,30 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
     <header class="hf-page-header">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h1 class="hf-page-title">Productos</h1>
+        <!-- linked-products T5: the wrapper only with the link entry; otherwise the origin/main markup. -->
+        <div v-if="canOpenLinkSuggestions" class="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>*]:flex-1 max-sm:[&>*]:justify-center">
         <UButton
           v-if="canLoadBarcodes"
+          to="/pos/products/barcodes"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-scan-barcode"
+          label="Cargar códigos de barras"
+          class="min-h-(--hf-control-height)"
+          data-testid="product-barcodes-entry"
+        />
+        <UButton
+          to="/pos/products/vincular"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-link"
+          label="Vincular con otras sucursales"
+          class="min-h-(--hf-control-height)"
+          data-testid="product-links-entry"
+        />
+        </div>
+        <UButton
+          v-else-if="canLoadBarcodes"
           to="/pos/products/barcodes"
           color="neutral"
           variant="outline"
@@ -781,12 +948,15 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
           v-model:column-order="columnOrder"
           v-model:column-sizing="columnSizing"
           v-model:density="density"
+          v-model:row-selection="rowSelection"
           :persist-layout="true"
           :items="data"
           :can-read="canReadProduct"
           :can-update="canUpdateProduct"
           :can-delete="canDeleteProduct"
           :can-create="canCreateProduct"
+          :can-copy="canCopyToBranches"
+          :current-branch-name="currentBranchName"
           :loading="isLoading"
           :fetching="isFetching"
           :error="isError"
@@ -804,6 +974,7 @@ const productsErrorMessage = 'No se pudieron cargar los productos'
           @delete="handleDelete"
           @archive="handleArchive"
           @restore="handleRestore"
+          @copy="openCopy"
           @add="handleAdd"
           @refresh="refresh"
           @clear-filters="clearFilters"

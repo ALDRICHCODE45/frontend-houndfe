@@ -1,0 +1,56 @@
+{
+  "title": "Productos en varias sucursales",
+  "brief": "Productos vinculados entre sucursales (S1–S6 de odd/tasks/multi-branch-products.md; contrato backend 75-productos-vinculados). Cada sucursal sigue aislada; encima se agregan acciones de baja fricción: crear el mismo producto en varias sucursales con «Igual que aquí» o «Personalizar» y stock inicial por sucursal (vacío = 0), preguntar «¿Aplicar también en…?» al guardar un producto vinculado (antes de guardar: diff antes → ahora, aviso de valor propio, exclusión por campo, preferencia Preguntar / Aplicar siempre / No preguntar; luego Centro se guarda primero y el resultado es por sucursal, todo o nada), indicador «En N sucursales» con salto explícito, vincular existentes por código de barras y SKU, «Copiar a» masivo, desvincular, eliminar variante y archivar. Tres direcciones para el alta (A sección, B tabla, C por campo) y cuatro tableros del flujo recomendado sobre A, incluido móvil 390 con estados. Sucursal actual Centro; Norte y Sur con permisos; Poniente sin membresía (solo el nombre). Español neutro de México con tú, permisos y no roles, sin checkboxes clásicos, solo tokens de design/system.md.",
+  "feature": "odd/tasks/multi-branch-products.md",
+  "artboards": [
+    {
+      "file": "01-a-seccion-sucursales.html",
+      "title": "01 · A · Sección «También crear en» (recomendada)",
+      "tradeoff": "El alta de siempre con una sección más: chips por sucursal, una fila por sucursal con «Igual que aquí» / «Personalizar» y su stock inicial; «Personalizar» abre solo los campos propios con el valor de Centro como guía y «Usar el de Centro». Lo más fácil de aprender y con defaults seguros. Pierde: con muchas sucursales y muchos campos propios crece hacia abajo y comparar sucursales lado a lado cuesta más que en la 02.",
+      "width": 1440,
+      "height": 1126
+    },
+    {
+      "file": "02-b-tabla-por-sucursal.html",
+      "title": "02 · B · Tabla comparativa por sucursal",
+      "tradeoff": "Campos × sucursales: celdas punteadas «Igual» heredan de Centro, las cambiadas dicen «Propio», cada columna se incluye con un interruptor; la tabla es la vista previa. Lo mejor para comparar y detectar diferencias. Pierde: densa, pide pantalla completa, los campos largos no caben en una celda, con 6+ sucursales hay scroll lateral y en teléfono hay que volverla tarjetas.",
+      "width": 1440,
+      "height": 1093
+    },
+    {
+      "file": "03-c-por-campo.html",
+      "title": "03 · C · Por campo, como Square",
+      "tradeoff": "«Disponible en» arriba y el formulario de hoy; cada campo puede «Personalizar por sucursal» desde su ⋯ y muestra un editor por sucursal con «Varía por sucursal». Lo más limpio cuando el producto es igual en todas. Pierde: lo propio de una sucursal queda repartido entre campos, el ⋯ se descubre menos y una sucursal muy distinta cuesta muchos clics.",
+      "width": 1440,
+      "height": 1112
+    },
+    {
+      "file": "04-aplicar-tambien-en.html",
+      "title": "04 · «¿Aplicar también en…?» y resultado",
+      "tradeoff": "Se abre al presionar Guardar, antes de guardar: cambios antes → ahora, una fila por sucursal vinculada con cuenta en vivo, aviso de valor propio («quedará $749.00»), «Ver detalle» para excluir campos, costo sin permiso excluido solo, Poniente deshabilitada con motivo, nota de stock y preferencia. Footer «Guardar solo en Centro» / «Guardar y aplicar en 2 sucursales». Luego el resultado por sucursal y el catálogo de todos los estados (Aplicado, Sin cambios, Omitido con cada motivo, Falló con «Reintentar»). Pierde: un paso más en cada guardado, salvo con la preferencia.",
+      "width": 1440,
+      "height": 2420
+    },
+    {
+      "file": "05-indicadores-y-saltos.html",
+      "title": "05 · Indicadores «En N sucursales» y saltos",
+      "tradeoff": "Columna «Sucursales» con botón «En 3 sucursales» que abre las vinculadas con su stock y «Abrir en Norte»; detalle con el mismo indicador, «Varía por sucursal» junto a los campos que difieren y la tarjeta «En otras sucursales»; el salto cambia la sucursal de trabajo y ofrece «Volver a Centro». Pierde: una columna más en la lista; el stock de otras sucursales aún no está en el contrato 75 (pedido).",
+      "width": 1440,
+      "height": 2331
+    },
+    {
+      "file": "06-vincular-y-copiar.html",
+      "title": "06 · Vincular existentes, «Copiar a», desvincular y variantes",
+      "tradeoff": "Sugerencias por código de barras y SKU con el porqué, comparación corta, «No son el mismo» y «Vincular 12 seleccionados» (pensado para la importación desde Pulpos); «Copiar a sucursales…» desde la selección con «Igual que aquí» y stock en 0 o por sucursal; confirmaciones de desvincular (nada se borra), eliminar variante (rojo, no se archiva) y archivar el producto. Pierde: no encuentra productos que solo se parecen por nombre; los de solo SKU quedan para revisión manual.",
+      "width": 1440,
+      "height": 2753
+    },
+    {
+      "file": "07-movil-y-estados.html",
+      "title": "07 · Móvil 390 y estados (de la A)",
+      "tradeoff": "La A en una hoja de pantalla completa con secciones con título, chips de 44 px, tarjeta por sucursal y barra fija; estados: cargando sucursales, resultado parcial (Creado / Falló → «Reintentar» / SKU ya usado → «Vincular con ese»), una sola sucursal (la sección no aparece, con anotación), sin permiso en ninguna otra y sin conexión conservando lo escrito. Pierde: la tarjeta personalizada es larga y con muchas sucursales hay más desplazamiento.",
+      "width": 1320,
+      "height": 2086
+    }
+  ]
+}

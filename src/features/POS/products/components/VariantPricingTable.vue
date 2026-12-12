@@ -2,7 +2,7 @@
 import '../styles/products-plain-table.css'
 import '@/core/shared/components/form/hf-form.css'
 import type { AxiosError } from 'axios'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { productApi } from '../api/product.api'
 import { currencyFormatter } from '@/core/shared/utils/currency.utils'
@@ -12,6 +12,7 @@ import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
 import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActionsMenu.vue'
 import { centsToDecimalInput, readTierRows, type TierRowInput } from '../composables/useProductForm'
 import InlinePriceInput from './InlinePriceInput.vue'
+import { saveWithLinkedApply, useInjectedLinkedApply } from '../composables/useLinkedApply'
 import { computeProductMargin, type MarginTaxes, type ProductMargin } from '../utils/productMargin'
 import type {
   ProductVariant,
@@ -39,7 +40,10 @@ const props = withDefaults(defineProps<{
   showMargin?: boolean
   /** D15: the product's price per price list id, used when the variant has no own price. */
   inheritedPrices?: Record<string, number>
+  /** linked-products T4: the variant's `variantLinkKey` here (null when not linked). */
+  variantLinkKey?: string | null
 }>(), {
+  variantLinkKey: null,
   netCostCents: 0,
   taxes: () => ({ chargeProductTaxes: false, ivaRate: 'IVA_0', iepsRate: 'NO_APLICA' }),
   showMargin: true,
@@ -103,6 +107,38 @@ const upsertVariantPriceMutation = useMutation({
   },
 })
 
+// linked-products T4 (`variant:<key>:price:<globalPriceListId>`): a linked variant's price asks
+// «¿Aplicar también en…?»; cancelling saves nothing and drops the inline draft.
+const linkedApply = useInjectedLinkedApply()
+const inlineResetTick = ref(0)
+// Like `mutate(…, { onSuccess })` before: a per-save callback (e.g. closing the tier modal) never
+// runs once this section is gone.
+let unmounted = false
+onBeforeUnmount(() => {
+  unmounted = true
+})
+async function saveVariantPrice(variantPrice: VariantPrice, payload: UpsertVariantPricePayload, onSaved?: () => void) {
+  const key = props.variantLinkKey ? `variant:${props.variantLinkKey}:price:${variantPrice.priceListId}` : null
+  const outcome = await saveWithLinkedApply(linkedApply, {
+    changes: key ? [key] : [],
+    after: key ? { [key]: { priceCents: payload.priceCents, tiers: payload.tierPrices ?? getTierPricesPayload(variantPrice) } } : {},
+    // T6: the price before this save (inside the variant modal the ask comes after saving).
+    before: key ? { [key]: { priceCents: variantPrice.priceCents, tiers: getTierPricesPayload(variantPrice) } } : {},
+    save: () =>
+      upsertVariantPriceMutation.mutateAsync({ priceListId: variantPrice.priceListId, payload }).then(
+        () => {
+          if (!unmounted) onSaved?.()
+          return true
+        },
+        () => false,
+      ),
+  })
+  if (outcome === 'cancelled') {
+    salePriceCents[variantPrice.priceListId] = variantPrice.priceCents
+    inlineResetTick.value += 1
+  }
+}
+
 function getTierPricesPayload(variantPrice: VariantPrice) {
   return variantPrice.tierPrices.map((tier) => ({
     minQuantity: tier.minQuantity,
@@ -116,14 +152,11 @@ function handleInlinePriceSave(variantPrice: VariantPrice, nextPriceCents: numbe
   salePriceCents[variantPrice.priceListId] = nextPriceCents
   if (nextPriceCents === variantPrice.priceCents) return
 
-  upsertVariantPriceMutation.mutate({
-    priceListId: variantPrice.priceListId,
-    payload: {
-      priceCents: nextPriceCents,
-      ...(variantPrice.tierPrices.length > 0
-        ? { tierPrices: getTierPricesPayload(variantPrice) }
-        : {}),
-    },
+  void saveVariantPrice(variantPrice, {
+    priceCents: nextPriceCents,
+    ...(variantPrice.tierPrices.length > 0
+      ? { tierPrices: getTierPricesPayload(variantPrice) }
+      : {}),
   })
 }
 
@@ -269,19 +302,13 @@ function handleSaveTierPrices() {
 
   const currentPrice = selectedVariantPrice.value
 
-  upsertVariantPriceMutation.mutate(
+  void saveVariantPrice(
+    currentPrice,
     {
-      priceListId: currentPrice.priceListId,
-      payload: {
-        priceCents: salePriceCents[currentPrice.priceListId] ?? currentPrice.priceCents,
-        tierPrices: filledRows,
-      },
+      priceCents: salePriceCents[currentPrice.priceListId] ?? currentPrice.priceCents,
+      tierPrices: filledRows,
     },
-    {
-      onSuccess: () => {
-        closeTierPricesModal()
-      },
-    },
+    () => closeTierPricesModal(),
   )
 }
 </script>
@@ -324,6 +351,7 @@ function handleSaveTierPrices() {
 
             <td class="px-4 py-3 text-right">
               <InlinePriceInput
+                :key="`${variantPrice.priceListId}-${inlineResetTick}`"
                 class="ml-auto max-w-xs"
                 :price-cents="variantPrice.priceCents"
                 :disabled="!canUpdate"

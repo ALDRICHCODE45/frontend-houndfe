@@ -13,6 +13,40 @@ import { useRoute, useRouter } from 'vue-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { z } from 'zod'
 import { productApi } from '../api/product.api'
+import { productLinksApi } from '../api/product-links.api'
+import { useLinkedBranches } from '../composables/useLinkedBranches'
+import { useLinkedProducts } from '../composables/useLinkedProducts'
+import { useOpenInBranch } from '../composables/useOpenInBranch'
+import ProductLinkedBranchesBadge from '../components/ProductLinkedBranchesBadge.vue'
+import ProductLinkedVariesMarker from '../components/ProductLinkedVariesMarker.vue'
+import ProductLinkedJumpNotice from '../components/ProductLinkedJumpNotice.vue'
+import { branchesDifferingIn, differingSummary, type LinkedFieldContext } from '../utils/linkedBranches'
+import ProductAlsoCreateIn from '../components/ProductAlsoCreateIn.vue'
+import ProductLinkedCopyResults from '../components/ProductLinkedCopyResults.vue'
+import ProductLinkedApplyDialog from '../components/ProductLinkedApplyDialog.vue'
+import ProductLinkedPreferenceDialog from '../components/ProductLinkedPreferenceDialog.vue'
+import ProductLinkedUnlinkDialog from '../components/ProductLinkedUnlinkDialog.vue'
+import ProductLinkedVariantPairingDialog, { type PairingBranch } from '../components/ProductLinkedVariantPairingDialog.vue'
+import ProductLinkDismissals from '../components/ProductLinkDismissals.vue'
+import { pairingFromLinked } from '../utils/linkedVariantPairing'
+import { provideLinkedApply, useLinkedApply, useLinkedApplyPreference } from '../composables/useLinkedApply'
+import {
+  LINKED_APPLY_MODE_LABELS,
+  linkedValueText,
+  productFormChangeKeys,
+  productFormLinkedValues,
+  variantPatchChangeKeys,
+  type LinkedValueContext,
+} from '../utils/linkedApply'
+import type { LinkedCreateResult } from '../components/ProductUpsertSlideover.vue'
+import type { LinkedCopiesOutcome } from '../interfaces/product-links.types'
+import {
+  buildLinkedTargets,
+  linkedDraftErrors,
+  matchCreatedVariantIds,
+  type LinkedBranchDraft,
+  type LinkedSourceContext,
+} from '../utils/linkedCreate'
 import ProductCatalogSettingsSection from '../components/ProductCatalogSettingsSection.vue'
 import ProductPackagingSection from '../components/ProductPackagingSection.vue'
 import VariantPackagingModal from '../components/VariantPackagingModal.vue'
@@ -63,7 +97,7 @@ import {
   variantDisplayName,
   variantValuesFor,
 } from '../utils/variantAxes'
-import { productStatusConfig } from '../utils/productStatusConfig.utils'
+import { getProductStockNote, productStatusConfig } from '../utils/productStatusConfig.utils'
 import { productStockTotal } from '../utils/productStockTotal'
 import {
   backorderVariantBlockMessage,
@@ -82,7 +116,7 @@ import HfSegmented from '@/core/shared/components/form/HfSegmented.vue'
 import { HfSwitchRow } from '@/core/shared/components/selection'
 import '../styles/product-detail.css'
 import { useConfirm } from '@/core/shared/composables/useConfirm'
-import { useLeaveGuard } from '@/core/shared/composables/useLeaveGuard'
+import { confirmLeave, useLeaveGuard } from '@/core/shared/composables/useLeaveGuard'
 import SatKeySelect from '../components/SatKeySelect.vue'
 import VariantDetailModal from '../components/VariantDetailModal.vue'
 import VariantImagesPopover from '../components/VariantImagesPopover.vue'
@@ -808,9 +842,90 @@ const productStatus = computed(() => {
   return product.value.archivedAt ? ({ label: 'Archivado', tone: 'neutral' } as const) : productStatusConfig[product.value.status]
 })
 const createModeTitle = computed(() => (isService(formState.type) ? 'Nuevo servicio' : 'Nuevo producto'))
-const createModeSubmitLabel = computed(() =>
-  isService(formState.type) ? 'Crear servicio' : 'Crear producto',
+const createModeSubmitLabel = computed(() => {
+  if (linkedDrafts.value.length > 0) return `Crear en ${linkedDrafts.value.length + 1} sucursales`
+  return isService(formState.type) ? 'Crear servicio' : 'Crear producto'
+})
+
+// ── linked-products T2 (S3, handoff 75 §4): «También crear en», alta only ──
+// The other branches are copied AFTER the alta (POST /product-links/copies), not with
+// `alsoCreateIn`: this editor writes the variant prices after POST /products, and a copy taken
+// inside that request would miss them. Same per-branch results and retry as the slideover.
+// Only for who works in more than one branch: a single-branch user sends no extra request (S1).
+const worksInSeveralBranches = computed(() => (authStore.memberships?.length ?? 0) > 1)
+const linkedBranches = useLinkedBranches()
+const linkedDrafts = ref<LinkedBranchDraft[]>([])
+const linkedErrors = ref<Record<string, string>>({})
+const linkedCreateResult = ref<LinkedCreateResult | null>(null)
+const currentBranchName = computed(() => authStore.currentTenant?.name ?? '')
+const linkedContext = computed<LinkedSourceContext>(() => ({
+  useStock: formState.useStock && inventoryFieldsVisible(formState.type),
+  hasVariants: formState.hasVariants && pendingVariants.value.length > 0,
+  variantCount: formState.hasVariants ? pendingVariants.value.length : 0,
+  useLots: formState.useLotsAndExpirations,
+  bulk: false,
+  sellInPos: formState.sellInPos,
+  includeInOnlineCatalog: formState.includeInOnlineCatalog,
+}))
+const linkedVariantLabels = computed(() => pendingVariants.value.map((pv) => pv.value || pv.option || 'Variante'))
+const linkedInherited = computed(() => ({
+  priceCents: previewPublicPriceCents.value,
+  minQuantity: formState.minQuantity,
+  name: formState.name,
+  sku: formState.sku,
+  barcode: formState.barcode,
+  location: formState.location,
+}))
+watch(
+  () => isCreateMode.value && worksInSeveralBranches.value,
+  (creating) => {
+    linkedDrafts.value = []
+    linkedErrors.value = {}
+    if (creating) void linkedBranches.load()
+  },
+  { immediate: true },
 )
+watch(linkedDrafts, () => {
+  if (Object.keys(linkedErrors.value).length) linkedErrors.value = {}
+})
+
+async function copyToLinkedBranches(
+  created: ProductDetail & { _raw?: Record<string, unknown> },
+  body: CreateProductPayload,
+): Promise<LinkedCreateResult | null> {
+  if (linkedDrafts.value.length === 0) return null
+  const rawVariants = Array.isArray(created._raw?.variants) ? (created._raw.variants as unknown[]) : []
+  const variantIds = matchCreatedVariantIds(body.variants ?? [], rawVariants)
+  const { targets } = buildLinkedTargets(linkedDrafts.value, linkedContext.value, {
+    variantRef: (index) => (variantIds[index] ? { sourceVariantId: variantIds[index]! } : null),
+  })
+  if (targets.length === 0) return null
+  let outcome: LinkedCopiesOutcome
+  try {
+    const [item] = await productLinksApi.copy([{ sourceProductId: created.id, targets }])
+    outcome = item && !item.error ? { groupId: item.groupId, results: item.results } : { groupId: null, results: [] }
+  } catch {
+    outcome = { groupId: null, results: [] }
+  }
+  // A branch without an answer is reported as failed (retry never duplicates), never dropped.
+  const answered = new Set(outcome.results.map((result) => result.tenantId))
+  for (const target of targets) {
+    if (!answered.has(target.tenantId)) outcome.results.push({ tenantId: target.tenantId, status: 'FAILED', reason: 'UNEXPECTED' })
+  }
+  return {
+    productId: created.id,
+    productName: created.name,
+    outcome,
+    targets,
+    codes: { sku: created.sku, barcode: created.barcode },
+  }
+}
+
+function viewCreatedProduct() {
+  const productIdToOpen = linkedCreateResult.value?.productId
+  linkedCreateResult.value = null
+  if (productIdToOpen) void router.push(`/pos/products/${productIdToOpen}`)
+}
 const showManualStockFields = computed(
   () => formState.useStock && !formState.useLotsAndExpirations && !formState.hasVariants,
 )
@@ -991,6 +1106,239 @@ const headerSaveDisabled = computed(
 useLeaveGuard(() => dirtyCount.value > 0 && !leaveAllowed.value, {
   description: 'Tienes cambios sin guardar en el producto.',
 })
+
+// ── linked-products T3 (S1, S5; handoff 75 §3.3): «En N sucursales», «Varía por sucursal», the jump ──
+// GET /products/:id does not carry `linkedBranchCount`, so the detail reads /linked (shared with the
+// header popover). A product without a group answers `branches: []` and shows nothing. A
+// single-branch user never reads it (S1): every linked read/write below depends on it.
+const linkedEnabled = computed(() => !isCreateMode.value && worksInSeveralBranches.value)
+const linkedProducts = useLinkedProducts(productId, linkedEnabled)
+const linkedOthers = computed(() => linkedProducts.data.value?.branches ?? [])
+/** linked-products T4: variant link key → its name here (GET /products/:id `variantLinkKey`). */
+function variantNameByLinkKey(linkKey: string): string | null {
+  const keys = product.value?.variantLinkKeys ?? {}
+  const variantId = Object.keys(keys).find((id) => keys[id] === linkKey)
+  const variant = variantId ? variantsList.value.find((item) => item.id === variantId) : undefined
+  return variant ? getVariantLabel(variant) : null
+}
+const linkedFieldContext: LinkedFieldContext & LinkedValueContext = {
+  priceListName: (id) => globalPriceListOptions.value.find((list) => list.id === id)?.name ?? null,
+  variantName: variantNameByLinkKey,
+  variantNameById: (id) => {
+    const variant = variantsList.value.find((item) => item.id === id)
+    return variant ? getVariantLabel(variant) : null
+  },
+  categoryName: (id) => categoriesList.value.find((item) => item.id === id)?.name ?? null,
+  brandName: (id) => brandsList.value.find((item) => item.id === id)?.name ?? null,
+}
+const linkedSummary = (keys: readonly string[]) => differingSummary(keys, linkedFieldContext)
+/** Names of the linked branches where any of `keys` has its own value. */
+function variesIn(...keys: string[]): string[] {
+  return branchesDifferingIn(linkedOthers.value, keys).map((branch) => branch.name)
+}
+/** T4 (`differingValues`): «Norte: $720.00» for each branch where any of `keys` has its own value. */
+function variesValues(...keys: string[]): string[] {
+  return branchesDifferingIn(linkedOthers.value, keys).flatMap((branch) => {
+    const values = branch.differingValues ?? {}
+    const key = keys.find((item) => branch.differingFields.includes(item) && item in values)
+    return key ? [`${branch.name}: ${linkedValueText(key, values[key], linkedFieldContext)}`] : []
+  })
+}
+
+// ── linked-products T4 (S4, handoff 75 §5, §7): «¿Aplicar también en otras sucursales?» ──
+// Every save of this product (fields, prices, variants, archive) goes through the flow; a product
+// that is not linked saves exactly as before. Sections reach it with inject.
+const linkedApply = useLinkedApply({
+  productId: () => productIdOrEmpty.value,
+  // Not known yet (/linked loading or failed): the save waits for it, bounded, so the ask is
+  // never skipped silently; when it cannot be checked the flow saves here with a notice.
+  isLinked: () => {
+    if (!linkedEnabled.value) return false
+    const known = linkedProducts.data.value
+    if (known) return known.branches.length > 0
+    return linkedProducts.check().then(
+      (linked) => linked.branches.length > 0,
+      () => null,
+    )
+  },
+  currentBranchName: () => currentBranchName.value || 'esta sucursal',
+  canReadCost: () => canViewCost.value,
+  context: () => linkedFieldContext,
+  onApplied: () => {
+    void queryClient.invalidateQueries({ queryKey: productQueryKeys.detail(tenantId.value, productIdOrEmpty.value) })
+  },
+})
+provideLinkedApply(linkedApply)
+// ── linked-products T6 (owner L9): «Aplicar imágenes en…» ──
+// Photos keep saving at once; the button applies only `images`, as an already-saved, explicit edit
+// (with «No preguntar» it still opens the dialog). The images before any change of this visit are
+// read once (preview of `images`, read-only) so a branch that still has them is not «own».
+const canApplyLinkedImages = computed(
+  () => !isCreateMode.value && linkedOthers.value.some((branch) => branch.access === 'EDIT'),
+)
+const linkedImagesChanged = ref(false)
+const linkedImagesBusy = ref(false)
+const linkedImagesBefore = shallowRef<unknown>(undefined)
+let linkedImagesBeforeLoading = false
+const imagesFingerprint = computed(() =>
+  productImages.value
+    ? JSON.stringify(productImages.value.map((image) => [image.id, image.variantId, image.isMain, image.sortOrder]))
+    : null,
+)
+watch(imagesFingerprint, (next, previous) => {
+  if (previous != null && next != null && next !== previous) linkedImagesChanged.value = true
+})
+async function loadLinkedImagesBefore() {
+  if (linkedImagesBefore.value !== undefined || linkedImagesBeforeLoading || linkedImagesChanged.value) return
+  linkedImagesBeforeLoading = true
+  try {
+    const preview = await productLinksApi.preview(productIdOrEmpty.value, ['images'])
+    if (!linkedImagesChanged.value && 'images' in preview.source.values) linkedImagesBefore.value = preview.source.values.images
+  } catch {
+    // Without it the dialog still works: every branch with other photos reads as its own.
+  } finally {
+    linkedImagesBeforeLoading = false
+  }
+}
+watch(
+  () => canApplyLinkedImages.value && activeTask.value === 'presentations',
+  (ready) => {
+    if (ready) void loadLinkedImagesBefore()
+  },
+  { immediate: true },
+)
+async function applyLinkedImages() {
+  if (linkedImagesBusy.value) return
+  linkedImagesBusy.value = true
+  const previousResults = linkedApply.state.results
+  try {
+    await linkedApply.run({
+      changes: ['images'],
+      explicit: true,
+      title: '¿Aplicar las imágenes también en otras sucursales?',
+      applyVerb: 'Aplicar en',
+      ...(linkedImagesBefore.value !== undefined ? { before: { images: linkedImagesBefore.value } } : {}),
+    })
+  } finally {
+    linkedImagesBusy.value = false
+  }
+  // Applied somewhere: these photos are now the shared ones.
+  const results = linkedApply.state.results
+  if (results !== previousResults && results.some((row) => row.view.tone === 'success')) {
+    linkedImagesChanged.value = false
+    linkedImagesBefore.value = undefined
+    void loadLinkedImagesBefore()
+  }
+}
+const linkedImagesProps = computed(() =>
+  canApplyLinkedImages.value ? { changed: linkedImagesChanged.value, busy: linkedImagesBusy.value } : null,
+)
+
+/** The preference line of the «En N sucursales» panel, and its dialog. */
+const linkedPreference = useLinkedApplyPreference(false)
+const linkedPreferenceOpen = ref(false)
+const linkedPreferenceLabel = computed(() => LINKED_APPLY_MODE_LABELS[linkedPreference.query.data.value?.applyMode ?? 'ASK'])
+watch(
+  () => linkedOthers.value.length > 0,
+  (linked) => {
+    if (linked) void linkedPreference.read()
+  },
+  { immediate: true },
+)
+/** Bumped when a linked save is cancelled, so inline price inputs drop the unsaved draft. */
+const linkedCancelTick = ref(0)
+
+// ── linked-products T5 (S5; handoff 75 §6.3–§6.5): unlink, pair variants, «No son el mismo» ──
+// From the «En N sucursales» panel. Unlinking needs update:Product here; pairing needs it here and
+// there (branches with EDIT access). Dismissals are read only for who works in several branches.
+const linkedOtherNames = computed(() => linkedOthers.value.map((branch) => branch.name))
+const canUnlinkHere = computed(() => !isCreateMode.value && canUpdateProduct.value && linkedOthers.value.length > 0)
+const unlinkOpen = ref(false)
+async function refreshAfterLinkChange() {
+  const tenant = tenantId.value
+  const id = productIdOrEmpty.value
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.linkedAll(tenant) }),
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.detail(tenant, id) }),
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.variants(tenant, id) }),
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenant) }),
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.linkSuggestionsAll(tenant), refetchType: 'none' }),
+  ])
+}
+function onUnlinked(outcome: { alreadyUnlinked: boolean }) {
+  void refreshAfterLinkChange()
+  // 404 PRODUCT_NOT_LINKED: it was already out; the refresh says so without a message.
+  if (!outcome.alreadyUnlinked) {
+    toast.add({ title: 'Se desvinculó de las demás sucursales', description: 'No cambió ningún dato en ninguna sucursal.', color: 'success' })
+  }
+}
+const pairingOpen = ref(false)
+const pairingBranches = computed<PairingBranch[]>(() => {
+  if (!product.value?.hasVariants) return []
+  const keys = product.value.variantLinkKeys ?? {}
+  const here = variantsList.value.map((variant) => ({
+    id: variant.id,
+    name: getVariantLabel(variant),
+    sku: variant.sku,
+    barcode: variant.barcode,
+    variantLinkKey: keys[variant.id] ?? null,
+  }))
+  if (here.length === 0) return []
+  return linkedOthers.value
+    .filter((branch) => branch.access === 'EDIT' && (branch.stock?.variants.length ?? 0) > 0)
+    .map((branch) => ({ tenantId: branch.tenantId, name: branch.name, model: pairingFromLinked(here, branch) }))
+})
+const canPairVariants = computed(() => !isCreateMode.value && canUpdateProduct.value && pairingBranches.value.length > 0)
+function onPaired(pairedTenantId: string) {
+  void refreshAfterLinkChange()
+  const name = linkedOthers.value.find((branch) => branch.tenantId === pairedTenantId)?.name ?? 'la otra sucursal'
+  toast.add({ title: `Parejas guardadas con ${name}`, color: 'success' })
+}
+const asSaved = (promise: Promise<unknown>) => promise.then(() => true, () => false)
+const linkedPriceListVaries = computed<Record<string, string[]>>(() => {
+  const byList: Record<string, string[]> = {}
+  for (const list of globalPriceListOptions.value) {
+    const keys = [`priceList:${list.id}`, ...(list.isDefault ? ['priceCents'] : [])]
+    const names = variesIn(...keys)
+    if (names.length > 0) byList[list.id] = names
+  }
+  return byList
+})
+const linkedPriceListValues = computed<Record<string, string[]>>(() => {
+  const byList: Record<string, string[]> = {}
+  for (const list of globalPriceListOptions.value) {
+    const values = variesValues(`priceList:${list.id}`, ...(list.isDefault ? ['priceCents'] : []))
+    if (values.length > 0) byList[list.id] = values
+  }
+  return byList
+})
+/** Unsaved changes are lost when the working branch changes: ask first, like leaving the page. */
+async function confirmBranchSwitch(): Promise<boolean> {
+  if (dirtyCount.value === 0) return true
+  return confirmLeave({
+    title: '¿Cambiar de sucursal sin guardar?',
+    description: 'Tienes cambios sin guardar en el producto. Si cambias de sucursal, se pierden.',
+    confirmLabel: 'Cambiar sin guardar',
+  })
+}
+const tenantName = (id: string) => authStore.memberships?.find((tenant) => tenant.id === id)?.name ?? ''
+const jumpFrom = computed(() => {
+  const query = route.query ?? {}
+  const from = typeof query.desde === 'string' ? query.desde : ''
+  const fromProductId = typeof query.desdeProducto === 'string' ? query.desdeProducto : ''
+  if (!from || !fromProductId || from === tenantId.value || !tenantName(from)) return null
+  return { tenantId: from, productId: fromProductId, name: tenantName(from) }
+})
+const jumpDismissed = ref(false)
+watch(productId, () => {
+  jumpDismissed.value = false
+})
+const jumpBack = useOpenInBranch()
+function goBackToBranch() {
+  const from = jumpFrom.value
+  if (!from) return
+  void jumpBack.openInBranch({ tenantId: from.tenantId, productId: from.productId }, { replace: true, beforeSwitch: confirmBranchSwitch })
+}
 
 watch(
   () => variantsList.value,
@@ -1263,6 +1611,7 @@ const createMutation = useMutation({
   mutationFn: async (payload: MainFormValues) => {
     const fullPayload = buildFullCreatePayload(payload)
     const createdProduct = await productApi.create(fullPayload)
+    linkedCreateResult.value = null
 
     // Step 4 (per backend guide): update variant prices after creation.
     // The backend auto-creates variantPrices at 0 for each variant × price list.
@@ -1328,6 +1677,9 @@ const createMutation = useMutation({
       }
     }
 
+    // linked-products T2: the source is saved (with its variant prices); now the other branches.
+    linkedCreateResult.value = await copyToLinkedBranches(createdProduct, fullPayload)
+
     return createdProduct
   },
   onMutate: () => {
@@ -1347,6 +1699,8 @@ const createMutation = useMutation({
     })
 
     await queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId.value) })
+    // With other branches the per-branch results open first; «Ver producto» continues.
+    if (linkedCreateResult.value) return
     await router.push(`/pos/products/${createdProduct.id}`)
   },
   onError: (error) => {
@@ -1482,9 +1836,18 @@ function pickExistingBrand() {
 const createVariantMutation = useMutation({
   mutationFn: (payload: CreateVariantPayload) =>
     productApi.createVariant(productIdOrEmpty.value, payload),
-  onSuccess: async () => {
+  onSuccess: async (created) => {
     resetVariantForm()
     isVariantModalOpen.value = false
+    // linked-products T4: a new variant exists only after saving, so `addVariant` asks afterwards
+    // (stock 0 there; «Ahora no» keeps it only here).
+    if (created?.id) {
+      void linkedApply.run({
+        changes: [`addVariant:${created.id}`],
+        title: `¿Agregar la variante ${created.name} también en otras sucursales?`,
+        applyVerb: 'Agregar en',
+      })
+    }
 
     toast.add({
       title: 'Variante creada',
@@ -2031,6 +2394,12 @@ function handleSubmitMainForm(event: FormSubmitEvent<MainFormValues>) {
       toast.add({ title: 'Revisa las variantes', description: blocker, color: 'error' })
       return
     }
+    const branchErrors = linkedDraftErrors(linkedDrafts.value, linkedContext.value)
+    if (Object.keys(branchErrors).length > 0) {
+      linkedErrors.value = branchErrors
+      toast.add({ title: 'Revisa «También crear en»', description: Object.values(branchErrors)[0], color: 'error' })
+      return
+    }
     createMutation.mutate(event.data)
     return
   }
@@ -2039,7 +2408,14 @@ function handleSubmitMainForm(event: FormSubmitEvent<MainFormValues>) {
   delete payload.priceCents
   // WU5 REQ-18: drives the surgical invalidation branch in updateMutation.
   lastSaveCatalogOnly.value = isCatalogOnlySave(event.data)
-  updateMutation.mutate(payload)
+  // linked-products T4: the form diff as §5.1 keys (the price is saved by «Precios de venta»).
+  const pristine = pristineForm.value ? (JSON.parse(pristineForm.value) as ProductFormInput) : null
+  const current = JSON.parse(JSON.stringify(formState)) as ProductFormInput
+  void linkedApply.run({
+    changes: pristine ? productFormChangeKeys(pristine, current, { ignore: ['priceCents'] }) : [],
+    after: productFormLinkedValues(current),
+    save: () => asSaved(updateMutation.mutateAsync(payload)),
+  })
 }
 
 // WU5 (REQ-15): granular supported-contexts intent from the advanced section.
@@ -2209,7 +2585,12 @@ function submitAxesVariant(data: VariantFormState) {
     ...(costCentsEdit != null ? { purchaseNetCostCents: costCentsEdit } : {}),
   }
   if (editingVariantId.value) {
-    updateVariantMutation.mutate({ variantId: editingVariantId.value, values: payload })
+    const variantId = editingVariantId.value
+    const linkKey = product.value?.variantLinkKeys?.[variantId]
+    void linkedApply.run({
+      changes: linkKey ? variantChangeKeys(linkKey, variantId, payload) : [],
+      save: () => asSaved(updateVariantMutation.mutateAsync({ variantId, values: payload })),
+    })
     return
   }
   const createPayload: CreateVariantPayload = { ...payload, quantity: showInventory ? data.quantity : 0 }
@@ -2437,6 +2818,21 @@ function handleSubmitVariant(event: FormSubmitEvent<VariantFormState>) {
   createVariantMutation.mutate(createPayload)
 }
 
+/** linked-products T4: only the variant fields this edit really changes, as `variant:<key>:<field>`. */
+function variantChangeKeys(linkKey: string, variantId: string, payload: UpdateVariantPayload): string[] {
+  const before = variantsList.value.find((item) => item.id === variantId)
+  if (!before) return []
+  const changed: UpdateVariantPayload = {}
+  if ((payload.sku ?? null) !== (before.sku ?? null) && payload.sku !== undefined) changed.sku = payload.sku
+  if ((payload.barcode ?? null) !== (before.barcode ?? null) && payload.barcode !== undefined) changed.barcode = payload.barcode
+  if (payload.minQuantity !== undefined && payload.minQuantity !== before.minQuantity) changed.minQuantity = payload.minQuantity
+  if (payload.purchaseNetCostCents !== undefined && payload.purchaseNetCostCents !== (before.purchaseNetCostCents ?? 0)) {
+    changed.purchaseNetCostCents = payload.purchaseNetCostCents
+  }
+  if ((payload.option ?? before.option) !== before.option || (payload.value ?? before.value) !== before.value) changed.name = before.name
+  return variantPatchChangeKeys(linkKey, changed)
+}
+
 function handleOpenVariantDetailModal(variant: ProductVariant) {
   variantDetailModalVariant.value = variant
   isVariantDetailModalOpen.value = true
@@ -2467,28 +2863,50 @@ function handleInlineVariantPublicPriceBlur(variant: ProductVariant, nextPriceCe
         }))
       : undefined
 
-  productApi
-    .upsertVariantPrice(productIdOrEmpty.value, variant.id, publicPrice.priceListId, {
-      priceCents: nextPriceCents,
-      ...(tierPricesPayload ? { tierPrices: tierPricesPayload } : {}),
-    })
-    .then(async () => {
-      toast.add({
-        title: 'Precio actualizado',
-        description: 'El precio público se guardó correctamente.',
-        color: 'success',
+  const save = () =>
+    productApi
+      .upsertVariantPrice(productIdOrEmpty.value, variant.id, publicPrice.priceListId, {
+        priceCents: nextPriceCents,
+        ...(tierPricesPayload ? { tierPrices: tierPricesPayload } : {}),
       })
-      await queryClient.invalidateQueries({
-        queryKey: productQueryKeys.variants(tenantId.value, productIdOrEmpty.value),
+      .then(async () => {
+        toast.add({
+          title: 'Precio actualizado',
+          description: 'El precio público se guardó correctamente.',
+          color: 'success',
+        })
+        await queryClient.invalidateQueries({
+          queryKey: productQueryKeys.variants(tenantId.value, productIdOrEmpty.value),
+        })
+        return true
       })
-    })
-    .catch((error: unknown) => {
-      toast.add({
-        title: 'Error al guardar precio',
-        description: mapDomainError(error as AxiosError<DomainApiError>),
-        color: 'error',
+      .catch((error: unknown) => {
+        toast.add({
+          title: 'Error al guardar precio',
+          description: mapDomainError(error as AxiosError<DomainApiError>),
+          color: 'error',
+        })
+        return false
       })
+  // linked-products T4: the public price of a linked variant (`variant:<key>:priceCents`).
+  const linkKey = product.value?.variantLinkKeys?.[variant.id]
+  const key = linkKey ? `variant:${linkKey}:priceCents` : null
+  void linkedApply
+    .run({ changes: key ? [key] : [], after: key ? { [key]: nextPriceCents } : {}, save })
+    .then((outcome) => {
+      if (outcome === 'cancelled') linkedCancelTick.value += 1
     })
+}
+
+/** linked-products T4: «Restaurar» of a linked product asks like an edit (`restoreProduct`). */
+function restoreProduct() {
+  void linkedApply.run({
+    changes: ['restoreProduct'],
+    title: '¿Restaurar también en otras sucursales?',
+    hereVerb: 'Restaurar solo en',
+    applyVerb: 'Restaurar también en',
+    save: () => asSaved(restoreMutation.mutateAsync()),
+  })
 }
 
 async function handleDeleteVariant(variantId: string, variantName: string) {
@@ -2502,16 +2920,28 @@ async function handleDeleteVariant(variantId: string, variantName: string) {
   if (!canDeleteProduct.value) return
 
   openConfirm(`¿Quieres eliminar la variante ${variantName}?`, () => {
-    void deleteVariantMutation
-      .mutateAsync(variantId)
-      .then(() => {
-        if (variantDetailModalVariant.value?.id === variantId) {
-          isVariantDetailModalOpen.value = false
-          variantDetailModalVariant.value = null
-        }
-      })
-      // The mutation's onError already tells the user; the variant stays.
-      .catch(() => undefined)
+    const linkKey = product.value?.variantLinkKeys?.[variantId]
+    const remove = () =>
+      deleteVariantMutation
+        .mutateAsync(variantId)
+        .then(() => {
+          if (variantDetailModalVariant.value?.id === variantId) {
+            isVariantDetailModalOpen.value = false
+            variantDetailModalVariant.value = null
+          }
+          return true
+        })
+        // The mutation's onError already tells the user; the variant stays.
+        .catch(() => false)
+    // linked-products T4: «Eliminar variante» (a delete, never an archive) asks like an edit.
+    void linkedApply.run({
+      changes: linkKey ? [`removeVariant:${linkKey}`] : [],
+      before: linkKey ? { [`removeVariant:${linkKey}`]: { name: variantName } } : {},
+      title: '¿Eliminar la variante también en otras sucursales?',
+      hereVerb: 'Eliminar solo en',
+      applyVerb: 'Eliminar también en',
+      save: remove,
+    })
   })
 }
 
@@ -2702,6 +3132,60 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                 class="product-header-meta mb-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted"
               >
                 <StatusBadge :label="productStatus.label" :tone="productStatus.tone" />
+                <ProductLinkedBranchesBadge
+                  v-if="linkedOthers.length > 0"
+                  :product-id="productIdOrEmpty"
+                  :product-name="product?.name ?? formState.name"
+                  :linked-branch-count="linkedOthers.length"
+                  :current-branch-name="currentBranchName || 'Esta sucursal'"
+                  :here-note="product ? getProductStockNote(product) : null"
+                  :field-label="linkedSummary"
+                  :before-switch="confirmBranchSwitch"
+                  replace
+                >
+                  <template #footer="{ close }">
+                    <div
+                      class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-[var(--hf-border)] pt-3 text-[13px]"
+                      data-testid="linked-preference-line"
+                    >
+                      <p class="min-w-0">
+                        <span class="text-[var(--hf-muted)]">Al guardar cambios:</span>{{ ' ' }}<span class="font-semibold text-[var(--hf-heading)]">{{ linkedPreferenceLabel }}</span>
+                      </p>
+                      <UButton
+                        variant="ghost"
+                        color="neutral"
+                        class="min-h-11"
+                        label="Cambiar"
+                        aria-label="Cambiar qué pasa al guardar un producto vinculado"
+                        @click="close(); linkedPreferenceOpen = true"
+                      />
+                    </div>
+                    <div
+                      v-if="canPairVariants || canUnlinkHere"
+                      class="mt-3 flex flex-wrap gap-2 border-t border-[var(--hf-border)] pt-3"
+                      data-testid="linked-panel-actions"
+                    >
+                      <UButton
+                        v-if="canPairVariants"
+                        variant="outline"
+                        color="neutral"
+                        icon="i-lucide-link-2"
+                        class="min-h-11 justify-center max-sm:w-full"
+                        label="Emparejar variantes…"
+                        @click="close(); pairingOpen = true"
+                      />
+                      <UButton
+                        v-if="canUnlinkHere"
+                        variant="ghost"
+                        color="neutral"
+                        icon="i-lucide-unlink"
+                        class="min-h-11 justify-center max-sm:w-full"
+                        label="Desvincular de las demás sucursales…"
+                        @click="close(); unlinkOpen = true"
+                      />
+                    </div>
+                  </template>
+                </ProductLinkedBranchesBadge>
                 <span v-if="product?.updatedAt">Actualizado {{ formatShortDateTime(product.updatedAt) }}</span>
               </div>
               <h1 class="product-detail-title line-clamp-2 break-words">
@@ -2730,6 +3214,15 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       class="mx-auto flex min-h-full w-full min-w-0 max-w-[1480px] flex-col gap-6 px-4 pt-6 sm:px-6 lg:px-10"
       :class="isEditorialTask || showIdentitySaveBar ? 'pb-0' : 'pb-6'"
     >
+      <ProductLinkedJumpNotice
+        v-if="jumpFrom && !jumpDismissed"
+        :here-name="currentBranchName || 'esta sucursal'"
+        :from-name="jumpFrom.name"
+        :busy="jumpBack.switching.value !== null"
+        @back="goBackToBranch"
+        @dismiss="jumpDismissed = true"
+      />
+
       <div
         v-if="showWorkspace && isArchived"
         data-testid="product-archived-banner"
@@ -2752,7 +3245,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
           variant="outline"
           size="sm"
           :loading="restoreMutation.isPending.value"
-          @click="restoreMutation.mutate()"
+          @click="restoreProduct()"
         />
       </div>
 
@@ -2827,6 +3320,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                     help="Un servicio no lleva inventario."
                     :error="fieldError(error)"
                   >
+                    <template v-if="variesIn('type').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Tipo" field="type" :branch-names="variesIn('type')" :values="variesValues('type')" />
+                    </template>
                     <HfSegmented
                       :items="TYPE_ITEMS"
                       :model-value="formState.type"
@@ -2848,12 +3344,18 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
 
                 <UFormField v-slot="{ error }" name="name" :error="false" span="full">
                   <HfFormField label="Nombre" for="product-name" required required-label="Obligatorio" :error="fieldError(error)">
+                    <template v-if="variesIn('name').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Nombre" field="name" :branch-names="variesIn('name')" :values="variesValues('name')" />
+                    </template>
                     <UInput v-model="formState.name" class="w-full" id="product-name" placeholder="Ej: Jabón de mano" />
                   </HfFormField>
                 </UFormField>
 
                 <UFormField v-slot="{ error }" name="unit" :error="false">
                   <HfFormField label="Unidad" label-id="product-unit-label" :error="fieldError(error)">
+                    <template v-if="variesIn('unit').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Unidad" field="unit" :branch-names="variesIn('unit')" :values="variesValues('unit')" />
+                    </template>
                     <HfCombobox
                       id="product-unit"
                       label="Unidad"
@@ -2874,6 +3376,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
 
                 <UFormField v-slot="{ error }" name="categoryId" :error="false">
                   <HfFormField label="Categoría" label-id="product-category-label" :error="fieldError(error)">
+                    <template v-if="variesIn('categoryId').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Categoría" field="categoryId" :branch-names="variesIn('categoryId')" :values="variesValues('categoryId')" />
+                    </template>
                     <HfCombobox
                       id="product-category"
                       label="Categoría"
@@ -2891,6 +3396,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
 
                 <UFormField v-if="showInventoryFields" v-slot="{ error }" name="brandId" :error="false">
                   <HfFormField label="Marca" label-id="product-brand-label" :error="fieldError(error)">
+                    <template v-if="variesIn('brandId').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Marca" field="brandId" :branch-names="variesIn('brandId')" :values="variesValues('brandId')" />
+                    </template>
                     <HfCombobox
                       id="product-brand"
                       label="Marca"
@@ -2908,6 +3416,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
 
                 <UFormField v-slot="{ error }" name="location" :error="false">
                   <HfFormField :label="locationFieldLabel" for="product-location" :error="fieldError(error)">
+                    <template v-if="variesIn('location').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Ubicación" field="location" :branch-names="variesIn('location')" :values="variesValues('location')" />
+                    </template>
                     <UInput
                       v-model="formState.location"
                       class="w-full"
@@ -2924,6 +3435,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                     :hint="`${formState.description.length} de 2000`"
                     :error="fieldError(error)"
                   >
+                    <template v-if="variesIn('description').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Descripción" field="description" :branch-names="variesIn('description')" :values="variesValues('description')" />
+                    </template>
                     <UTextarea
                       v-model="formState.description"
                       id="product-description"
@@ -2940,18 +3454,27 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
               <HfFieldGrid>
                 <UFormField v-if="showInventoryFields" v-slot="{ error }" name="barcode" :error="false">
                   <HfFormField label="Código de barras" for="product-barcode" :error="fieldError(error) ?? (codeErrors.barcode || undefined)">
+                    <template v-if="variesIn('barcode').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Código de barras" field="barcode" :branch-names="variesIn('barcode')" :values="variesValues('barcode')" />
+                    </template>
                     <UInput v-model="formState.barcode" class="w-full" id="product-barcode" placeholder="Opcional" />
                   </HfFormField>
                 </UFormField>
 
                 <UFormField v-if="showInventoryFields" v-slot="{ error }" name="sku" :error="false">
                   <HfFormField label="SKU" for="product-sku" :error="fieldError(error) ?? (codeErrors.sku || undefined)">
+                    <template v-if="variesIn('sku').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="SKU" field="sku" :branch-names="variesIn('sku')" :values="variesValues('sku')" />
+                    </template>
                     <UInput v-model="formState.sku" class="w-full" id="product-sku" placeholder="Opcional" />
                   </HfFormField>
                 </UFormField>
 
                 <UFormField name="satKey" :error="false" span="full">
                   <HfFormField label="Clave SAT" for="product-sat-key">
+                    <template v-if="variesIn('satKey').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Clave SAT" field="satKey" :branch-names="variesIn('satKey')" :values="variesValues('satKey')" />
+                    </template>
                     <SatKeySelect id="product-sat-key" v-model="formState.satKey" :error="satKeyError" :known-description="knownSatKey" />
                   </HfFormField>
                 </UFormField>
@@ -2967,6 +3490,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                     :description="toggle.description"
                     :test-id="`product-${toggle.key}`"
                   />
+                  <p v-if="variesIn(toggle.key).length > 0" class="product-linked-varies-row">
+                    <ProductLinkedVariesMarker :label="toggle.label" :field="toggle.key" :branch-names="variesIn(toggle.key)" :values="variesValues(toggle.key)" />
+                  </p>
                 </li>
               </ul>
             </HfSectionCard>
@@ -3003,6 +3529,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
 
                 <UFormField v-slot="{ error }" name="purchaseCost" :error="false">
                   <HfFormField label="Costo" for="product-purchase-cost" :error="fieldError(error)">
+                    <template v-if="variesIn('purchaseCost').length > 0" #actions>
+                      <ProductLinkedVariesMarker label="Costo" field="purchaseCost" :branch-names="variesIn('purchaseCost')" :values="variesValues('purchaseCost')" />
+                    </template>
                     <div class="relative w-full">
                       <span
                         class="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-sm text-muted"
@@ -3036,10 +3565,16 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                   label="Cobrar impuestos"
                   description="Aplicar IVA e IEPS a este producto"
                 />
+                <p v-if="variesIn('chargeProductTaxes').length > 0" class="product-linked-varies-row">
+                  <ProductLinkedVariesMarker label="Cobrar impuestos" field="chargeProductTaxes" :branch-names="variesIn('chargeProductTaxes')" :values="variesValues('chargeProductTaxes')" />
+                </p>
               </div>
 
               <HfFieldGrid v-if="formState.chargeProductTaxes">
                 <UFormField label="IVA" name="ivaRate">
+                  <template v-if="variesIn('ivaRate').length > 0" #hint>
+                    <ProductLinkedVariesMarker label="IVA" field="ivaRate" :branch-names="variesIn('ivaRate')" :values="variesValues('ivaRate')" />
+                  </template>
                   <USelect
                     v-model="formState.ivaRate"
                     :items="IVA_OPTIONS"
@@ -3049,6 +3584,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                 </UFormField>
 
                 <UFormField label="IEPS" name="iepsRate">
+                  <template v-if="variesIn('iepsRate').length > 0" #hint>
+                    <ProductLinkedVariesMarker label="IEPS" field="iepsRate" :branch-names="variesIn('iepsRate')" :values="variesValues('iepsRate')" />
+                  </template>
                   <USelect
                     v-model="formState.iepsRate"
                     :items="IEPS_OPTIONS"
@@ -3101,6 +3639,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                   label="Controlar inventario"
                   description="Activar seguimiento de existencias y cantidad mínima"
                 />
+                <p v-if="variesIn('useStock').length > 0" class="product-linked-varies-row">
+                  <ProductLinkedVariesMarker label="Controlar inventario" field="useStock" :branch-names="variesIn('useStock')" :values="variesValues('useStock')" />
+                </p>
                 <p
                   v-if="useStockLocked"
                   class="product-switch-note"
@@ -3143,6 +3684,9 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
                 </UFormField>
 
                 <UFormField label="Existencias mínimas" name="minQuantity">
+                  <template v-if="variesIn('minQuantity').length > 0" #hint>
+                    <ProductLinkedVariesMarker label="Existencias mínimas" field="minQuantity" :branch-names="variesIn('minQuantity')" :values="variesValues('minQuantity')" />
+                  </template>
                   <UInput
                     v-if="isBulkProduct"
                     data-testid="min-quantity-kg"
@@ -3257,6 +3801,7 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             </dl>
 
             <ProductVariantsTable
+              :key="`variants-${linkedCancelTick}`"
               :rows="variantTableRows"
               :pending="isCreateMode"
               :show-stock="formState.useStock"
@@ -3399,6 +3944,20 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             </div>
           </HfSectionCard>
 
+          <!-- linked-products T2 (S3): also create in other branches (alta only). -->
+          <ProductAlsoCreateIn
+            v-if="isCreateMode"
+            id="product-also-create-in"
+            v-model:drafts="linkedDrafts"
+            class="hf-section-card"
+            :branches="linkedBranches.branches.value"
+            :current-branch-name="currentBranchName"
+            :source="linkedContext"
+            :inherited="linkedInherited"
+            :variant-labels="linkedVariantLabels"
+            :errors="linkedErrors"
+          />
+
           <!-- Edit mode: full price list management -->
           <PriceListSection
             v-if="!isCreateMode"
@@ -3409,6 +3968,8 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             :cost-cents="formNetCostCents"
             :taxes="marginTaxes"
             :show-margin="canViewCost"
+            :linked-varies="linkedPriceListVaries"
+            :linked-varies-values="linkedPriceListValues"
           />
 
           <ProductImageGallery
@@ -3417,6 +3978,8 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             :variants="variantsList"
             :can-update="canUpdateProduct"
             :can-delete="canDeleteProduct"
+            :linked-apply="linkedImagesProps"
+            @apply-linked="applyLinkedImages"
           />
           </div>
         </fieldset>
@@ -3440,6 +4003,13 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
             @changed="refreshAfterBulkChange"
           />
         </ProductBulkSection>
+        <!-- linked-products T5 (handoff 75 §6.5): «No son el mismo» decisions, only when there are some. -->
+        <ProductLinkDismissals
+          v-if="!isCreateMode && product && worksInSeveralBranches"
+          v-show="activeTask === 'identity'"
+          class="mt-6"
+          :product-id="product.id"
+        />
         </div>
 
         <ProductSummaryPanel
@@ -3741,7 +4311,29 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       :show-cost="canEnterCost"
       :cost-write-only="!canViewCost"
       :inherited-prices="inheritedVariantPrices"
+      :variant-link-key="variantDetailModalVariant ? product?.variantLinkKeys?.[variantDetailModalVariant.id] ?? null : null"
       @update:open="handleVariantDetailModalOpenChange"
+    />
+
+    <ProductLinkedApplyDialog :flow="linkedApply" />
+    <ProductLinkedPreferenceDialog v-if="!isCreateMode" v-model:open="linkedPreferenceOpen" />
+    <ProductLinkedUnlinkDialog
+      v-if="canUnlinkHere"
+      v-model:open="unlinkOpen"
+      :product-id="productIdOrEmpty"
+      :product-name="product?.name ?? formState.name"
+      :current-branch-name="currentBranchName || 'esta sucursal'"
+      :others="linkedOtherNames"
+      @unlinked="onUnlinked"
+    />
+    <ProductLinkedVariantPairingDialog
+      v-if="canPairVariants"
+      v-model:open="pairingOpen"
+      :product-id="productIdOrEmpty"
+      :product-name="product?.name ?? formState.name"
+      :current-branch-name="currentBranchName || 'esta sucursal'"
+      :branches="pairingBranches"
+      @saved="onPaired"
     />
 
     <ConfirmModal class="hf-dialog"
@@ -4030,6 +4622,35 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
       @submit="submitAxisAdd"
     />
 
+    <!-- linked-products T2: per-branch results after an alta in several branches. -->
+    <UModal
+      class="hf-dialog"
+      :open="linkedCreateResult !== null"
+      title="Producto creado"
+      :description="currentBranchName || undefined"
+      :content="{ class: 'hf-theme hf-ui sm:max-w-xl' }"
+      @update:open="(isOpen: boolean) => { if (!isOpen) viewCreatedProduct() }"
+    >
+      <template #body>
+        <ProductLinkedCopyResults
+          v-if="linkedCreateResult"
+          :product-id="linkedCreateResult.productId"
+          :product-name="linkedCreateResult.productName"
+          :current-branch-name="currentBranchName || 'Esta sucursal'"
+          :branches="linkedBranches.branches.value ?? []"
+          :outcome="linkedCreateResult.outcome"
+          :targets="linkedCreateResult.targets"
+          :codes="linkedCreateResult.codes"
+          @changed="queryClient.invalidateQueries({ queryKey: productQueryKeys.paginated(tenantId) })"
+        />
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end">
+          <UButton label="Ver producto" color="primary" class="hf-primary-control w-full justify-center sm:w-auto" @click="viewCreatedProduct" />
+        </div>
+      </template>
+    </UModal>
+
     <!-- Mobile: the single primary lives in the bottom bar. -->
     <template #footer>
       <div
@@ -4052,6 +4673,8 @@ function handlePendingVariantPriceAction(key: string, priceListId: string) {
 
 <style scoped>
 .product-workspace { background: var(--hf-page); }
+/* linked-products T3: «Varía por sucursal» under a switch row, aligned with its label. */
+.product-linked-varies-row { margin: -4px 16px 8px; }
 .product-workspace-header { background: var(--hf-surface); }
 .product-workspace-grid {
   display: grid;

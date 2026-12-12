@@ -31,6 +31,18 @@ const api = vi.hoisted(() => ({
   getPaginated: vi.fn(),
 }))
 
+// linked-products T4: archiving a linked product asks like an edit (`archiveProduct`).
+const links = vi.hoisted(() => ({
+  preview: vi.fn(),
+  apply: vi.fn(),
+  getPreference: vi.fn(),
+  setPreference: vi.fn(),
+  listBranches: vi.fn(async () => []),
+  copy: vi.fn(),
+  getLinked: vi.fn(),
+}))
+vi.mock('../../api/product-links.api', () => ({ productLinksApi: links }))
+
 const product: Product = {
   id: 'prod-1',
   name: 'Croquetas',
@@ -89,7 +101,8 @@ vi.mock('@/core/shared/composables/useServerTable', () => ({
 }))
 
 vi.mock('@/features/auth/stores/useAuthStore', () => ({
-  useAuthStore: () => ({ currentTenantId: 'tenant-1', userCan }),
+  // Linked products ask only for who works in more than one branch (risk item 3).
+  useAuthStore: () => ({ currentTenantId: 'tenant-1', userCan, memberships: [{ id: 'tenant-1' }, { id: 'norte' }] }),
 }))
 
 vi.mock('../../api/product.api', () => ({
@@ -151,6 +164,7 @@ function mountView() {
 
 beforeEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset())
+  Object.values(links).forEach((fn) => fn.mockReset())
   replace.mockReset()
   toastAdd.mockReset()
   userCan.mockReset()
@@ -175,6 +189,53 @@ describe('ProductsView — archive (PRODUCTOS-08, handoff 58)', () => {
     await flushPromises()
     expect(api.restore).toHaveBeenCalledWith('prod-1')
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Producto restaurado', color: 'success' }))
+  })
+
+  it('a linked product archives here first, then in the other branches (preference ALL, no dialog)', async () => {
+    const order: string[] = []
+    links.getPreference.mockResolvedValue({ applyMode: 'ALL' })
+    links.preview.mockImplementation(async () => {
+      order.push('preview')
+      return {
+        groupId: 'g1',
+        source: { values: { archiveProduct: true }, redacted: [] },
+        branches: [
+          {
+            tenantId: 'n',
+            name: 'Norte',
+            productId: 'p-n',
+            access: 'EDIT',
+            token: 't-n',
+            skipReason: null,
+            fields: { archiveProduct: { kind: 'value', value: false, sameAsSource: false } },
+          },
+        ],
+      }
+    })
+    links.apply.mockImplementation(async () => {
+      order.push('apply')
+      return [{ tenantId: 'n', status: 'APPLIED', applied: ['archiveProduct'], excluded: [], warnings: [] }]
+    })
+    api.archive.mockImplementation(async () => {
+      order.push('archive')
+      return { ...product, archivedAt: '2026-12-01T10:00:00.000Z' }
+    })
+    const wrapper = mountView()
+    wrapper.getComponent(ProductListStub).vm.$emit('archive', { ...product, linkedBranchCount: 1 })
+    await flushPromises()
+    expect(order).toEqual(['preview', 'archive', 'apply'])
+    expect(links.preview).toHaveBeenCalledWith('prod-1', ['archiveProduct'])
+    expect(links.apply).toHaveBeenCalledWith('prod-1', { changes: ['archiveProduct'], targets: [{ tenantId: 'n', token: 't-n' }] })
+  })
+
+  it('a product that is not linked archives exactly as before (no preview)', async () => {
+    api.archive.mockResolvedValue({ ...product, archivedAt: '2026-12-01T10:00:00.000Z' })
+    const wrapper = mountView()
+    wrapper.getComponent(ProductListStub).vm.$emit('archive', product)
+    await flushPromises()
+    expect(api.archive).toHaveBeenCalledWith('prod-1')
+    expect(links.preview).not.toHaveBeenCalled()
+    expect(links.getPreference).not.toHaveBeenCalled()
   })
 
   it('offers «Archivar» when the delete is refused because the product has sales', async () => {

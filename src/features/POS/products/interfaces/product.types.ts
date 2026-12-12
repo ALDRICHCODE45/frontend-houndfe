@@ -1,5 +1,6 @@
 import type { ReservedBreakdown } from '../utils/stockReading'
 import type { ProductBulkFields, ProductPresentation } from './bulk.types'
+import type { LinkedCopyTarget } from './product-links.types'
 type ProductStatus = 'active' | 'inactive' | 'out_of_stock'
 
 // WU4: the advanced catalog vocabulary is owned by the WU2 catalog-settings module.
@@ -73,6 +74,8 @@ export interface Product extends ProductBulkFields {
   /** The id of the user who archived it. */
   archivedBy?: string | null
   status: ProductStatus
+  /** Handoff 75 §3.2: how many OTHER branches share this product's link group (0 when unlinked). */
+  linkedBranchCount: number
   createdAt: string
   updatedAt: string
 }
@@ -128,6 +131,8 @@ export interface ProductDetail extends Product {
   serviceDetail: ServiceDetail | null
   /** Handoff 73 §4.2: the active presentations of a bulk product, in position order. */
   presentations?: ProductPresentation[]
+  /** Handoff 75 §3.3 (linked products): variant id → its `variantLinkKey`, only the linked ones. */
+  variantLinkKeys?: Record<string, string>
 }
 
 interface VariantPriceMargin {
@@ -238,6 +243,10 @@ export interface ProductBackendResponse extends ProductBulkFields {
     name: string
   } | null
   brandName?: string | null
+  /** Handoff 75 §3.2 (list rows). */
+  linkedBranchCount?: number
+  /** Handoff 75 §4.1 (POST /products with `alsoCreateIn`). */
+  linkedCopies?: unknown
   quantity?: number
   minQuantity?: number
   useStock?: boolean
@@ -295,6 +304,8 @@ export type ProductDetailWithVariants = ProductDetail & { variants?: ProductVari
 
 export interface ProductVariantBackendResponse extends ProductBulkFields {
   id: string
+  /** Handoff 75 §3.3: only on GET /products/:id; null when not linked. */
+  variantLinkKey?: string | null
   productId?: string
   name: string
   option?: string | null
@@ -386,6 +397,11 @@ export interface CreateProductPayload {
   supportedCatalogPriceListIds?: string[]
   onlineStockPresentation?: OnlineStockPresentationMode | null
   onlineStockPresentationCustomQty?: number | null
+  /**
+   * Handoff 75 §4.1: also create this product in other branches. Omit it to create only here:
+   * `alsoCreateIn: null` is a 400.
+   */
+  alsoCreateIn?: LinkedCopyTarget[]
 }
 
 // ── Inline sub-resources for atomic product creation ─────────

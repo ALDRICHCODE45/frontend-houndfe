@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { FormSubmitEvent } from '@nuxt/ui'
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   inventoryFieldsVisible,
   locationLabelFor,
+  moneyTextToCents,
   productToFormInput,
   toCreatePayload,
   toUpdatePayload,
@@ -16,13 +17,28 @@ import type {
   CategoryOption,
   CreateProductPayload,
   ProductDetail,
+  ProductFormInput,
   UpdateProductPayload,
 } from '../interfaces/product.types'
+import { productFormChangeKeys, productFormLinkedValues } from '../utils/linkedApply'
 import CategorySelect, { type CategorySelectItem } from './CategorySelect.vue'
 import { hasStockOnHand } from '../utils/productStockErrors'
 import ReadOnlyStock from './ReadOnlyStock.vue'
 import SatKeySelect from './SatKeySelect.vue'
+import ProductAlsoCreateIn from './ProductAlsoCreateIn.vue'
+import ProductLinkedCopyResults from './ProductLinkedCopyResults.vue'
 import { HfSwitchRow } from '@/core/shared/components/selection'
+import type { LinkableBranch, LinkedCopiesOutcome, LinkedCopyTarget } from '../interfaces/product-links.types'
+import { buildLinkedTargets, joinBranchNames, type LinkedBranchDraft, type LinkedSourceContext } from '../utils/linkedCreate'
+
+/** linked-products T2: what the parent shows after an alta that also created in other branches. */
+export interface LinkedCreateResult {
+  productId: string
+  productName: string
+  outcome: LinkedCopiesOutcome
+  targets: LinkedCopyTarget[]
+  codes: { sku: string | null; barcode: string | null }
+}
 
 const props = withDefaults(
   defineProps<{
@@ -34,6 +50,14 @@ const props = withDefaults(
     errors?: Partial<Record<keyof ProductFormValues, string>>
     createdCategoryId?: string | null
     createdBrandId?: string | null
+    /**
+     * linked-products T2 (create only): other branches; `null` until loaded, when the load failed
+     * or for a single-branch user. «También crear en» shows only with at least one.
+     */
+    linkedBranches?: LinkableBranch[] | null
+    currentBranchName?: string
+    /** After creating with «También crear en»: the per-branch results replace the form. */
+    linkedResult?: LinkedCreateResult | null
   }>(),
   {
     loading: false,
@@ -43,6 +67,9 @@ const props = withDefaults(
     errors: () => ({}),
     createdCategoryId: null,
     createdBrandId: null,
+    linkedBranches: null,
+    currentBranchName: '',
+    linkedResult: null,
   },
 )
 
@@ -50,9 +77,12 @@ const open = defineModel<boolean>('open', { required: true })
 
 const emit = defineEmits<{
   create: [payload: CreateProductPayload]
-  edit: [payload: UpdateProductPayload]
+  /** `linked`: the §5.1 keys this edit changes and their new values (linked-products T4). */
+  edit: [payload: UpdateProductPayload, linked: { changes: string[]; after: Record<string, unknown> }]
   'request-create-category': []
   'request-create-brand': []
+  'view-product': [productId: string]
+  'linked-changed': []
   close: []
 }>()
 
@@ -100,13 +130,64 @@ const brandItems = computed<CategorySelectItem[]>(() => [
   ...props.brands.map((b) => ({ label: b.name, value: b.id, icon: 'i-lucide-tag' })),
 ])
 
-const title = computed(() => (props.mode === 'create' ? 'Nuevo producto' : 'Editar producto'))
+const showingResult = computed(() => props.mode === 'create' && props.linkedResult != null)
 
-const description = computed(() =>
-  props.mode === 'create'
-    ? 'Completa los datos básicos del producto para POS.'
-    : 'Actualiza los datos base del producto.',
+const title = computed(() => {
+  if (showingResult.value) return 'Producto creado'
+  return props.mode === 'create' ? 'Nuevo producto' : 'Editar producto'
+})
+
+/** «También crear en» is in the form only with another branch to offer. */
+const alsoCreateInVisible = computed(() => props.mode === 'create' && (props.linkedBranches?.length ?? 0) > 0)
+
+const description = computed(() => {
+  if (showingResult.value) return props.currentBranchName || undefined
+  if (props.mode !== 'create') return 'Actualiza los datos base del producto.'
+  // origin/main text; the branch line only next to «También crear en».
+  const base = 'Completa los datos básicos del producto para POS.'
+  return alsoCreateInVisible.value && props.currentBranchName ? `${base} Se crea en ${props.currentBranchName}.` : base
+})
+
+// ── linked-products T2: «También crear en» (create mode only) ──
+const linkedDrafts = ref<LinkedBranchDraft[]>([])
+const linkedErrors = ref<Record<string, string>>({})
+const linkedContext = computed<LinkedSourceContext>(() => ({
+  useStock: state.useStock,
+  hasVariants: false,
+  variantCount: 0,
+  useLots: state.useStock && state.useLotsAndExpirations,
+  bulk: false,
+  sellInPos: state.sellInPos,
+  includeInOnlineCatalog: state.includeInOnlineCatalog,
+}))
+const linkedInherited = computed(() => ({
+  priceCents: moneyTextToCents(state.price ?? ''),
+  minQuantity: state.minQuantity,
+  name: state.name,
+  sku: state.sku,
+  barcode: state.barcode,
+  location: state.location,
+}))
+const linkedNames = computed(() =>
+  linkedDrafts.value.map((draft) => props.linkedBranches?.find((branch) => branch.tenantId === draft.tenantId)?.name ?? ''),
 )
+const branchTotal = computed(() => linkedDrafts.value.length + 1)
+const submitLabel = computed(() => {
+  if (props.mode !== 'create') return 'Guardar cambios'
+  return branchTotal.value > 1 ? `Crear en ${branchTotal.value} sucursales` : 'Crear producto'
+})
+const linkedSummary = computed(() => {
+  const here = props.currentBranchName || 'esta sucursal'
+  if (branchTotal.value === 1) return null
+  return `Se creará en ${branchTotal.value} sucursales: ${joinBranchNames([here, ...linkedNames.value])}. Quedarán vinculadas.`
+})
+watch(linkedDrafts, () => {
+  if (Object.keys(linkedErrors.value).length) linkedErrors.value = {}
+})
+function resetLinked() {
+  linkedDrafts.value = []
+  linkedErrors.value = {}
+}
 
 // D1: editing SERVICE hides backend-rejected fields. Matrix comes from the
 // shared helper so it can never drift from ProductDetailView / variants.
@@ -131,6 +212,7 @@ watch(
     }
 
     resetForm()
+    resetLinked()
   },
   { immediate: true },
 )
@@ -166,11 +248,25 @@ watch(
 
 function onSubmit(event: FormSubmitEvent<ProductFormValues>) {
   if (props.mode === 'create') {
-    emit('create', toCreatePayload(event.data))
+    const payload = toCreatePayload(event.data)
+    if (linkedDrafts.value.length > 0) {
+      const { targets, errors } = buildLinkedTargets(linkedDrafts.value, linkedContext.value)
+      if (Object.keys(errors).length > 0) {
+        linkedErrors.value = errors
+        return
+      }
+      // Never `alsoCreateIn: null` (a 400): without a branch the key is simply absent.
+      if (targets.length > 0) payload.alsoCreateIn = targets
+    }
+    emit('create', payload)
     return
   }
 
-  emit('edit', toUpdatePayload(event.data))
+  const current = event.data as unknown as ProductFormInput
+  emit('edit', toUpdatePayload(event.data), {
+    changes: props.product ? productFormChangeKeys(productToFormInput(props.product), current) : [],
+    after: productFormLinkedValues(current),
+  })
 }
 
 </script>
@@ -183,10 +279,22 @@ function onSubmit(event: FormSubmitEvent<ProductFormValues>) {
     side="right"
     inset
     :ui="{ content: 'hf-theme hf-ui hf-form-overlay products-visual hf-shell-products-portal' }"
-    @after-leave="resetForm"
+    @after-leave="resetForm(); resetLinked()"
   >
     <template #body>
+      <ProductLinkedCopyResults
+        v-if="showingResult && linkedResult"
+        :product-id="linkedResult.productId"
+        :product-name="linkedResult.productName"
+        :current-branch-name="currentBranchName || 'Esta sucursal'"
+        :branches="linkedBranches ?? []"
+        :outcome="linkedResult.outcome"
+        :targets="linkedResult.targets"
+        :codes="linkedResult.codes"
+        @changed="emit('linked-changed')"
+      />
       <UForm
+        v-else
         :id="formId"
         :schema="schema"
         :state="state"
@@ -324,6 +432,18 @@ function onSubmit(event: FormSubmitEvent<ProductFormValues>) {
           <HfSwitchRow v-model="state.chargeProductTaxes" label="Cobrar impuestos" />
         </div>
 
+        <!-- linked-products T2 (S3): also create in other branches, alta only. -->
+        <ProductAlsoCreateIn
+          v-if="alsoCreateInVisible"
+          v-model:drafts="linkedDrafts"
+          class="border-t border-[var(--hf-border)] pt-5"
+          :branches="linkedBranches"
+          :current-branch-name="currentBranchName"
+          :source="linkedContext"
+          :inherited="linkedInherited"
+          :errors="linkedErrors"
+        />
+
         <!-- Más Opciones -->
         <div v-if="mode === 'create'" class="rounded-lg border border-default bg-elevated/30 p-4">
           <p class="font-semibold">Más opciones</p>
@@ -342,9 +462,38 @@ function onSubmit(event: FormSubmitEvent<ProductFormValues>) {
     </template>
 
     <template #footer>
-      <div class="flex justify-end gap-3">
+      <div v-if="showingResult && linkedResult" class="grid w-full grid-cols-2 gap-2 sm:flex sm:justify-end sm:gap-3">
+        <UButton label="Cerrar" variant="outline" color="neutral" class="min-h-11 justify-center" @click="open = false" />
         <UButton
-          :label="mode === 'create' ? 'Crear producto' : 'Guardar cambios'"
+          label="Ver producto"
+          color="primary"
+          class="hf-primary-control justify-center"
+          @click="emit('view-product', linkedResult.productId)"
+        />
+      </div>
+      <div v-else-if="mode === 'create' && linkedSummary" class="flex w-full flex-col gap-2">
+        <p
+          class="flex items-start gap-1.5 text-[13px] text-[var(--hf-ink)]"
+          aria-live="polite"
+          data-testid="linked-summary"
+        >
+          <UIcon name="i-lucide-store" class="mt-px size-4 shrink-0 text-[var(--hf-muted)]" aria-hidden="true" />
+          {{ linkedSummary }}
+        </p>
+        <div class="flex justify-end gap-3">
+          <UButton
+            :label="submitLabel"
+            :loading="loading"
+            type="submit"
+            :form="formId"
+            color="primary"
+            class="hf-primary-control"
+          />
+        </div>
+      </div>
+      <div v-else class="flex justify-end gap-3">
+        <UButton
+          :label="submitLabel"
           :loading="loading"
           type="submit"
           :form="formId"

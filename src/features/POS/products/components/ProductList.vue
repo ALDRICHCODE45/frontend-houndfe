@@ -3,14 +3,17 @@ import { computed } from 'vue'
 import {
   AppDataTable,
   DEFAULT_TABLE_DENSITY,
+  SelectColumn,
   SortableHeader,
   type TableDensity,
 } from '@/core/shared/components/DataTable'
 import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActionsMenu.vue'
 import StockReadingLabel from './StockReadingLabel.vue'
+import ProductLinkedBranchesBadge from './ProductLinkedBranchesBadge.vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
-import type { ColumnOrderState, ColumnSizingState } from '@tanstack/vue-table'
+import type { ColumnOrderState, ColumnSizingState, RowSelectionState } from '@tanstack/vue-table'
 import type {
+  BulkAction,
   ColumnPinningState,
   PaginationState,
   SortingState,
@@ -53,6 +56,10 @@ const props = defineProps<{
   pageSizeOptions?: number[]
   /** The bound layout is persisted (ProductsView's `persistKey`): confirms «Guardado en tu vista». */
   persistLayout?: boolean
+  /** linked-products T3: «Copiar a sucursales…» (bulk bar and row menu) and the row selection it needs. */
+  canCopy?: boolean
+  /** The working branch, named in the «En N sucursales» popover. */
+  currentBranchName?: string
 }>()
 
 const emit = defineEmits<{
@@ -61,6 +68,8 @@ const emit = defineEmits<{
   delete: [product: Product]
   archive: [product: Product]
   restore: [product: Product]
+  /** linked-products T3: copy these products to other branches. */
+  copy: [products: Product[]]
   add: []
   refresh: []
   'clear-filters': []
@@ -81,6 +90,7 @@ const columnVisibility = defineModel<VisibilityState>('columnVisibility', {
 const columnOrder = defineModel<ColumnOrderState>('columnOrder', { default: () => [] })
 const columnSizing = defineModel<ColumnSizingState>('columnSizing', { default: () => ({}) })
 const density = defineModel<TableDensity>('density', { default: DEFAULT_TABLE_DENSITY })
+const rowSelection = defineModel<RowSelectionState>('rowSelection', { default: () => ({}) })
 
 // Phones (mobile-tables S4, A · Lista densa): type icon · full name · SKU and category · the price
 // with the stock under it (a warning when it runs low). Desktop ignores `meta.mobile`.
@@ -102,11 +112,20 @@ function stockNoteTone(product: Product) {
   if (tone === 'error') return 'danger' as const
   return tone === 'warning' ? ('warning' as const) : undefined
 }
-const columns = useProductColumns().columns.map((column) => {
+const baseColumns = useProductColumns().columns.map((column) => {
   const id = column.id ?? ('accessorKey' in column ? String(column.accessorKey) : '')
   const mobile = PRODUCT_MOBILE[id]
   return mobile ? { ...column, meta: { ...column.meta, mobile } } : column
 })
+// linked-products T3: the locked selection column backs «Copiar a sucursales…» only (no empty
+// gutter without it). «En N sucursales» rides in the Estado cell: the list keeps its 8 data columns.
+const SELECT_COLUMN = { id: 'select', header: 'Selección', enableSorting: false, enableHiding: false }
+const columns = computed(() => (props.canCopy ? [SELECT_COLUMN, ...baseColumns] : baseColumns))
+const bulkActions = computed<BulkAction<Product>[]>(() =>
+  props.canCopy
+    ? [{ id: 'copy', label: 'Copiar a sucursales…', icon: 'i-lucide-copy-plus', onClick: (rows) => emit('copy', [...rows]) }]
+    : [],
+)
 
 // The phone «Ordenar» menu: the orderings of the sortable columns.
 const SORT_OPTIONS: TableSortOption[] = [
@@ -139,6 +158,7 @@ function actionsFor(product: Product): RowAction[] {
   return [
     ...(props.canRead ? [{ key: 'open', label: 'Ver detalles', icon: 'i-lucide-eye' }] : []),
     ...(props.canUpdate ? [{ key: 'edit', label: 'Editar', icon: 'i-lucide-pencil' }] : []),
+    ...(props.canCopy ? [{ key: 'copy', label: 'Copiar a sucursales…', icon: 'i-lucide-copy-plus' }] : []),
     // PRODUCTOS-08 (handoff 58): archiving is an edit (update:Product) and can be undone.
     ...(props.canUpdate
       ? [product.archivedAt
@@ -154,6 +174,7 @@ function actionsFor(product: Product): RowAction[] {
 function onAction(key: string, product: Product) {
   if (key === 'open') emit('open', product)
   else if (key === 'edit') emit('edit', product)
+  else if (key === 'copy') emit('copy', [product])
   else if (key === 'delete') emit('delete', product)
   else if (key === 'archive') emit('archive', product)
   else if (key === 'restore') emit('restore', product)
@@ -177,6 +198,7 @@ const rowOpen = computed(() => (props.canRead ? open : undefined))
     v-model:column-order="columnOrder"
     v-model:column-sizing="columnSizing"
     v-model:density="density"
+    v-model:row-selection="rowSelection"
     :persist-layout="persistLayout"
     :columns="columns"
     :data="items"
@@ -195,6 +217,11 @@ const rowOpen = computed(() => (props.canRead ? open : undefined))
     :page-size-options="pageSizeOptions"
     :show-add-button="canCreate"
     :row-open="rowOpen"
+    :enable-row-selection="canCopy"
+    :bulk-actions="bulkActions"
+    :selected-label="{ one: 'seleccionado', other: 'seleccionados' }"
+    :row-mark-label="(product: Product) => `Seleccionar ${product.name}`"
+    select-all-label="Seleccionar todos los productos de la página"
     display-mode="auto"
     mobile-render="rows"
     :sort-options="SORT_OPTIONS"
@@ -212,6 +239,13 @@ const rowOpen = computed(() => (props.canRead ? open : undefined))
     @reset-columns="emit('reset-columns')"
   >
     <template #filters><slot name="filters" /></template>
+
+    <template #select-header="{ table }">
+      <SelectColumn mode="header" :table="table" header-label="Seleccionar todos los productos de la página" />
+    </template>
+    <template #select-cell="{ row }">
+      <SelectColumn mode="cell" :row="row" :label="(product: Product) => `Seleccionar ${product.name}`" />
+    </template>
 
     <template #name-header="{ column }">
       <SortableHeader :column="column" label="Nombre" />
@@ -245,10 +279,21 @@ const rowOpen = computed(() => (props.canRead ? open : undefined))
     </template>
 
     <template #status-cell="{ row }">
-      <StatusBadge
-        :label="statusOf(row.original).label"
-        :tone="statusOf(row.original).tone"
-      />
+      <span class="flex flex-wrap items-center gap-x-2">
+        <StatusBadge
+          :label="statusOf(row.original).label"
+          :tone="statusOf(row.original).tone"
+        />
+        <!-- linked-products T3 (handoff 75 §3.2): where else it is, only when it is linked. -->
+        <ProductLinkedBranchesBadge
+          v-if="row.original.linkedBranchCount > 0"
+          :product-id="row.original.id"
+          :product-name="row.original.name"
+          :linked-branch-count="row.original.linkedBranchCount"
+          :current-branch-name="currentBranchName || 'Esta sucursal'"
+          :here-note="stockNote(row.original)"
+        />
+      </span>
     </template>
 
     <template #type-cell="{ row }">
@@ -293,9 +338,18 @@ const rowOpen = computed(() => (props.canRead ? open : undefined))
       />
     </template>
 
-    <!-- Phone row (A): only what the price column cannot say — an inactive or out-of-stock status
-         and the reserved split. No ⋮: the product's actions live in its detail. -->
+    <!-- Phone row (A): only what the price column cannot say — where else it is («En N sucursales»),
+         an inactive or out-of-stock status and the reserved split. No ⋮: the product's actions live in
+         its detail; «Copiar a sucursales…» comes from the selection mode's bar. -->
     <template #mobile-status="{ row }">
+      <ProductLinkedBranchesBadge
+        v-if="row.linkedBranchCount > 0"
+        :product-id="row.id"
+        :product-name="row.name"
+        :linked-branch-count="row.linkedBranchCount"
+        :current-branch-name="currentBranchName || 'Esta sucursal'"
+        :here-note="stockNote(row)"
+      />
       <StatusBadge
         v-if="row.status !== 'active' || row.archivedAt"
         :label="statusOf(row).label"
