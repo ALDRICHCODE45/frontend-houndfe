@@ -232,6 +232,14 @@ describe('ProductDetailView · «Historial de sucursales» (T7)', () => {
     expect(entry()).toBeNull()
   })
 
+  it('linked product while /linked is still loading: no header link flash (T7 verify L1)', async () => {
+    getLinked.mockReturnValue(new Promise(() => {}))
+    linkHistory.mockResolvedValue({ items: [historyEvent], nextCursor: null })
+    await mountView()
+    expect(linkHistory).toHaveBeenCalled()
+    expect(entry()).toBeNull()
+  })
+
   it('a single-branch user makes no history request and sees no entry (S1)', async () => {
     store.memberships = [{ id: 'norte', name: 'Sucursal Norte', slug: 'norte' }]
     getLinked.mockResolvedValue({ groupId: null, branches: [] })

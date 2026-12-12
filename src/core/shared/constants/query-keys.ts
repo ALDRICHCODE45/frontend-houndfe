@@ -45,6 +45,7 @@ export const productQueryKeys = {
   ) => ['products', tenantId, 'link-suggestions', filters] as const,
   linkDismissals: (tenantId: string, productId: string) => ['products', tenantId, 'link-dismissals', productId] as const,
   // linked-products T7 (handoff 75 §8.1): the link history of one product (infinite, by cursor).
+  linkHistoryAll: (tenantId: string) => ['products', tenantId, 'link-history'] as const,
   linkHistory: (tenantId: string, productId: string) => ['products', tenantId, 'link-history', productId] as const,
 }
 

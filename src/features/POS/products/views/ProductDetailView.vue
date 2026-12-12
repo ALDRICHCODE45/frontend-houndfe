@@ -1140,7 +1140,12 @@ const linkedSummary = (keys: readonly string[]) => differingSummary(keys, linked
 const linkHistory = useLinkHistory(productId, linkedEnabled)
 const linkHistoryOpen = ref(false)
 const showLinkHistoryEntry = computed(
-  () => linkedEnabled.value && linkedOthers.value.length === 0 && linkHistory.events.value.length > 0,
+  // Only once /linked answered: a linked product still loading must not flash the header link.
+  () =>
+    linkedEnabled.value &&
+    linkedProducts.isSuccess.value &&
+    linkedOthers.value.length === 0 &&
+    linkHistory.events.value.length > 0,
 )
 /** Names of the linked branches where any of `keys` has its own value. */
 function variesIn(...keys: string[]): string[] {

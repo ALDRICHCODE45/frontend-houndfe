@@ -63,6 +63,7 @@ async function undo(item: ProductDismissal) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: queryKey.value }),
     queryClient.invalidateQueries({ queryKey: productQueryKeys.linkSuggestionsAll(tenantId.value), refetchType: 'none' }),
+    queryClient.invalidateQueries({ queryKey: productQueryKeys.linkHistoryAll(tenantId.value) }),
   ])
 }
 </script>

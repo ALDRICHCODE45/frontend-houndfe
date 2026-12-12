@@ -205,6 +205,7 @@ async function onDismiss(row: LinkSuggestion, candidate: LinkSuggestionCandidate
       dropCandidate(rowId, candidate.productId)
       // Next visit reads fresh suggestions; this one keeps the row so «Deshacer» stays at hand.
       void queryClient.invalidateQueries({ queryKey: productQueryKeys.linkSuggestionsAll(tenantId.value), refetchType: 'none' })
+      void queryClient.invalidateQueries({ queryKey: productQueryKeys.linkHistoryAll(tenantId.value), refetchType: 'none' })
     } else {
       setNotice(rowId, candidate.productId, { state: 'error', text: view.text })
     }
@@ -221,6 +222,7 @@ async function onUndo(row: LinkSuggestion, candidate: LinkSuggestionCandidate, d
     await productLinksApi.undoDismissal(dismissalId)
     undone.add(dismissalId)
     setNotice(rowId, candidate.productId, null)
+    void queryClient.invalidateQueries({ queryKey: productQueryKeys.linkHistoryAll(tenantId.value), refetchType: 'none' })
   } catch (error) {
     const status = (error as { response?: { status?: number } })?.response?.status
     if (status === 404) {
