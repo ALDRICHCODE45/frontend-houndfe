@@ -134,13 +134,13 @@ function errorCode(error: unknown): string | null {
   return typeof code === 'string' ? code : null
 }
 
-/** `load`: read it on mount (the preference control); the save flow reads it only when needed. */
 /** « Norte conserva su valor propio.» / « Norte, Sur conservan su valor propio.» (empty when none). */
 export function keptOwnText(names: readonly string[]): string {
   if (names.length === 0) return ''
   return ` ${names.join(', ')} ${names.length === 1 ? 'conserva' : 'conservan'} su valor propio.`
 }
 
+/** `load`: read it on mount (the preference control); the save flow reads it only when needed. */
 export function useLinkedApplyPreference(load = false) {
   const authStore = useAuthStore()
   const queryClient = useQueryClient()
