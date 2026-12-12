@@ -282,6 +282,31 @@ describe('preference modes without the dialog', () => {
     })
   })
 
+  it('a branch that already had the values is not counted as applied in the toast (verify acff63a9 #1)', async () => {
+    mode('ALL')
+    api.apply.mockImplementationOnce(async () => [
+      { tenantId: 'norte', status: 'APPLIED', applied: ['priceCents'], excluded: [], warnings: [] },
+      { tenantId: 'sur', status: 'UNCHANGED', applied: [], excluded: [], warnings: [] },
+    ])
+    await flow.run(request())
+    const call = toastAdd.mock.calls.map(([arg]) => arg).find((arg) => String(arg.description ?? '').includes('ya tenía'))
+    expect(call.description).not.toMatch(/Norte, Sur|Sur, Norte/)
+    expect(call.description).toMatch(/Se aplicó en 1 de|^Sucursal Norte\.|^Norte\./)
+    expect(call.description).toContain('Sur ya tenía esos mismos valores')
+  })
+
+  it('only unchanged branches: says so instead of «También se aplicó»', async () => {
+    mode('ALL')
+    api.apply.mockImplementationOnce(async () => [
+      { tenantId: 'norte', status: 'UNCHANGED', applied: [], excluded: [], warnings: [] },
+      { tenantId: 'sur', status: 'UNCHANGED', applied: [], excluded: [], warnings: [] },
+    ])
+    await flow.run(request())
+    const titles = toastAdd.mock.calls.map(([arg]) => arg.title)
+    expect(titles).not.toContain('También se aplicó en otras sucursales')
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining('ya tenían esos mismos valores') }))
+  })
+
   it('reports skipped branches in a compact toast with «Ver detalle»', async () => {
     mode('ALL')
     await flow.run(request())

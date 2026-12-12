@@ -322,9 +322,15 @@ export function useLinkedApply(options: LinkedApplyOptions) {
   function summaryToast() {
     if (state.results.length === 0) return
     const kept = state.results.filter((row) => keptOwn.has(row.tenantId))
-    const done = state.results.filter((row) => row.view.tone === 'success')
+    // «Sin cambios» is never counted as applied (design/system.md, per-branch result list).
+    const same = state.results.filter((row) => row.view.unchanged)
+    const done = state.results.filter((row) => row.view.tone === 'success' && !row.view.unchanged)
     const problems = state.results.filter((row) => row.view.tone !== 'success' && !keptOwn.has(row.tenantId))
-    const keptText = kept.length > 0 ? ` ${kept.map((row) => row.name).join(', ')} conserva su valor propio.` : ''
+    const sameText =
+      same.length === 0
+        ? ''
+        : ` ${same.map((row) => row.name).join(', ')} ${same.length === 1 ? 'ya tenía' : 'ya tenían'} esos mismos valores.`
+    const keptText = `${sameText}${kept.length > 0 ? ` ${kept.map((row) => row.name).join(', ')} conserva su valor propio.` : ''}`
     const details = [{ label: 'Ver detalle', color: 'neutral', variant: 'outline', onClick: openResults }]
     if (problems.length > 0) {
       toast.add({
@@ -333,6 +339,10 @@ export function useLinkedApply(options: LinkedApplyOptions) {
         color: 'warning',
         actions: details,
       })
+      return
+    }
+    if (done.length === 0 && same.length > 0 && kept.length === 0) {
+      toast.add({ title: `${here()} quedó guardado`, description: sameText.trim(), color: 'neutral' })
       return
     }
     if (done.length > 0) {

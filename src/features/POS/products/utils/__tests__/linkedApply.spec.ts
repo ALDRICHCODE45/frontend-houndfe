@@ -8,6 +8,7 @@ import type { LinkedApplyResult, LinkedPreview } from '../../interfaces/product-
 import type { ProductFormInput } from '../../interfaces/product.types'
 import { productToFormInput } from '../../composables/useProductForm'
 import {
+  clipChangePair,
   buildLinkedApplyRows,
   linkedApplyResultView,
   linkedAutoTargets,
@@ -352,5 +353,14 @@ describe('long values keep the change visible (live audit 2026-12-12)', () => {
       { changes: ['name'], after: { name: after }, before: { name: before } },
     )
     expect(rows[0]!.keys[0]!.text).toBe('…\u206020261212100100 paginado 3 → …\u206020261212100100 paginado light-1440')
+  })
+})
+
+describe('clipChangePair with equal long values (verify acff63a9 #4)', () => {
+  it('shows the start of the value, not only its tail', () => {
+    const value = 'Croqueta Hill\'s Science Diet Gato Adulto Pollo 1.8 kg edición limitada'
+    const [before, after] = clipChangePair(value, value)
+    expect(after.startsWith('Croqueta')).toBe(true)
+    expect(before).toBe(after)
   })
 })

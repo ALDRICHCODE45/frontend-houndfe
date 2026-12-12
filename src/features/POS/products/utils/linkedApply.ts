@@ -161,6 +161,8 @@ const clip = (text: string) => (text.length > CLIP ? `${text.slice(0, CLIP - 1).
  */
 export function clipChangePair(before: string, after: string): [string, string] {
   if (before.length <= CLIP && after.length <= CLIP) return [before, after]
+  // Equal values have no difference to centre on: show their start.
+  if (before === after) return [clip(before), clip(after)]
   let shared = 0
   while (shared < before.length && shared < after.length && before[shared] === after[shared]) shared += 1
   if (shared < CLIP - 15) return [clip(before), clip(after)]
