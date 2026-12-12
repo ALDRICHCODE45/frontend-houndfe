@@ -123,6 +123,28 @@ describe('ProductUpsertSlideover — create description (fix unit, risk item 3)'
   })
 })
 
+describe('ProductUpsertSlideover — footer markup (re-verify finding 1, risk item 3)', () => {
+  // origin/main: the footer's only child is `div.flex.justify-end.gap-3` holding the submit button,
+  // which the shared phone rule `[data-slot=footer] > div:only-child` turns into a full-width bar.
+  const footerOnlyChild = () => {
+    const footer = document.querySelector('[data-slot="footer"]')!
+    expect(footer.children).toHaveLength(1)
+    return footer.children[0] as HTMLElement
+  }
+
+  it.each([
+    ['create without other branches', 'create', { linkedBranches: null }],
+    ['create with branches but none selected', 'create', { linkedBranches: [norte] }],
+    ['edit', 'edit', {}],
+  ] as const)('%s: the footer keeps the origin/main wrapper', async (_label, mode, props) => {
+    mountSlide(mode, props)
+    await flushPromises()
+    const child = footerOnlyChild()
+    expect(child.className).toBe('flex justify-end gap-3')
+    expect([...child.children].every((el) => el.tagName === 'BUTTON')).toBe(true)
+  })
+})
+
 describe('ProductUpsertSlideover — «También crear en»', () => {
   it('hides the section with no other branch and keeps «Crear producto»', async () => {
     mountSlide('create', { linkedBranches: [] })

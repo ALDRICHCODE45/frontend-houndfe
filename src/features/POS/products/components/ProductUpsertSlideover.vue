@@ -471,9 +471,8 @@ function onSubmit(event: FormSubmitEvent<ProductFormValues>) {
           @click="emit('view-product', linkedResult.productId)"
         />
       </div>
-      <div v-else class="flex w-full flex-col gap-2">
+      <div v-else-if="mode === 'create' && linkedSummary" class="flex w-full flex-col gap-2">
         <p
-          v-if="mode === 'create' && linkedSummary"
           class="flex items-start gap-1.5 text-[13px] text-[var(--hf-ink)]"
           aria-live="polite"
           data-testid="linked-summary"
@@ -491,6 +490,16 @@ function onSubmit(event: FormSubmitEvent<ProductFormValues>) {
             class="hf-primary-control"
           />
         </div>
+      </div>
+      <div v-else class="flex justify-end gap-3">
+        <UButton
+          :label="submitLabel"
+          :loading="loading"
+          type="submit"
+          :form="formId"
+          color="primary"
+          class="hf-primary-control"
+        />
       </div>
     </template>
   </USlideover>
