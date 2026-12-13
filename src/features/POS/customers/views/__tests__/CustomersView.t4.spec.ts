@@ -65,9 +65,13 @@ vi.mock('../../api/customer.api', () => ({
     listCustomerListingOptions: (...args: unknown[]) => listCustomerListingOptions(...args),
     getById: vi.fn(),
     create: (...args: unknown[]) => createCustomer(...args),
+    archive: (...args: unknown[]) => archiveCustomer(...args),
+    restore: (...args: unknown[]) => restoreCustomer(...args),
   },
 }))
 const createCustomer = vi.fn()
+const archiveCustomer = vi.fn()
+const restoreCustomer = vi.fn()
 
 const authMock = {
   userCan: vi.fn((_a: string, _s: string) => true),
@@ -303,6 +307,63 @@ describe('CustomersView T4 — entries', () => {
     expect(wrapper.find('[data-testid="apply-dialog"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="mobile-status-slot"]').exists()).toBe(false)
     expect(forms(wrapper).map((form) => form.props('linkedAnswers'))).toEqual([false, false])
+    for (const fn of Object.values(linksApi)) expect(fn).not.toHaveBeenCalled()
+  })
+})
+
+// L10 M1 (T3b part A): «Archivar» / «Restaurar» from the row menu go through useCustomerArchive's onDone,
+// which asks «¿Archivar también en otras sucursales?» for a linked customer of a multi-branch user.
+describe('CustomersView — archive / restore through the linked flow (L10 M1)', () => {
+  const selectRowAction = async (wrapper: ReturnType<typeof mount>, key: string) => {
+    wrapper.findAllComponents({ name: 'RowActionsMenu' })[0]!.vm.$emit('select', key)
+    await flushPromises()
+  }
+
+  beforeEach(() => {
+    archiveCustomer.mockReset().mockResolvedValue({ id: 'c-1', fullName: 'Ana Treviño', archivedAt: '2026-12-13T10:00:00.000Z' })
+    restoreCustomer.mockReset().mockResolvedValue({ id: 'c-1', fullName: 'Ana Treviño', archivedAt: null })
+    linksApi.getPreference.mockResolvedValue({ mode: 'ASK' })
+    linksApi.preview.mockResolvedValue({ groupId: null, source: { values: {}, redacted: [] }, branches: [] })
+  })
+
+  it('multi-branch, linked row: archiving asks to archive it in the other branches too', async () => {
+    mockState.data.value = [row({ id: 'c-1', linkedBranchCount: 1 })]
+    const wrapper = mountView()
+    await flushPromises()
+    await selectRowAction(wrapper, 'archive')
+    expect(archiveCustomer).toHaveBeenCalledWith('c-1')
+    expect(linksApi.preview).toHaveBeenCalledWith('c-1', ['archiveCustomer'])
+  })
+
+  it('multi-branch, linked row: restoring asks with restoreCustomer', async () => {
+    mockState.data.value = [row({ id: 'c-1', linkedBranchCount: 1, archivedAt: '2026-12-01T10:00:00.000Z' })]
+    const wrapper = mountView()
+    await flushPromises()
+    await selectRowAction(wrapper, 'restore')
+    expect(restoreCustomer).toHaveBeenCalledWith('c-1')
+    expect(linksApi.preview).toHaveBeenCalledWith('c-1', ['restoreCustomer'])
+  })
+
+  it('multi-branch, unlinked row: archives here only, no preview', async () => {
+    mockState.data.value = [row({ id: 'c-1', linkedBranchCount: 0 })]
+    const wrapper = mountView()
+    await flushPromises()
+    await selectRowAction(wrapper, 'archive')
+    expect(archiveCustomer).toHaveBeenCalledWith('c-1')
+    expect(linksApi.preview).not.toHaveBeenCalled()
+  })
+
+  it('single-branch: archive and restore make no customer-links request', async () => {
+    authMock.memberships = [CENTRO]
+    mockState.data.value = [row({ id: 'c-1', linkedBranchCount: 1 })]
+    const wrapper = mountView()
+    await flushPromises()
+    await selectRowAction(wrapper, 'archive')
+    expect(archiveCustomer).toHaveBeenCalledWith('c-1')
+    mockState.data.value = [row({ id: 'c-1', linkedBranchCount: 1, archivedAt: '2026-12-01T10:00:00.000Z' })]
+    await flushPromises()
+    await selectRowAction(wrapper, 'restore')
+    expect(restoreCustomer).toHaveBeenCalledWith('c-1')
     for (const fn of Object.values(linksApi)) expect(fn).not.toHaveBeenCalled()
   })
 })

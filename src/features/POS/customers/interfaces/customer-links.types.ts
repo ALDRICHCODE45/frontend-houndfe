@@ -280,6 +280,47 @@ export interface InboxPage {
   nextCursor: string | null
 }
 
+/** §5.4 compare: a phone readable there, hidden (no read:CustomerPhone there) or absent (`null`). */
+export type CompareSidePhone = { kind: 'value'; phoneCountryCode: string | null; phone: string } | { kind: 'redacted' }
+
+export interface CompareSideAddress {
+  street: string | null
+  exteriorNumber: string | null
+  neighborhood: string | null
+  city: string | null
+  state: string | null
+  zipCode: string | null
+}
+
+/** §5.4 compare `fields`: only with `READ` there; never money, `isTrusted` or sale amounts. */
+export interface CompareSideFields {
+  phone: CompareSidePhone | null
+  email: string | null
+  rfc: string | null
+  firstAddress: CompareSideAddress | null
+  petsCount: number | null
+  createdAt: string | null
+  lastPurchaseAt: string | null
+}
+
+export interface DecisionCompareSide {
+  tenantId: string
+  branchName: string
+  /** `READ` = member with read:Customer there (this branch always); `NONE` = name and branch only. */
+  access: 'READ' | 'NONE'
+  customerId: string | null
+  customerName: string
+  fields: CompareSideFields | null
+}
+
+/** `GET /customer-links/decisions/:id/compare`: always two sides, this branch first. */
+export interface DecisionCompare {
+  decisionId: string
+  status: InboxStatus
+  matchedBy: MatchedBy[]
+  sides: [DecisionCompareSide, DecisionCompareSide]
+}
+
 // ── §6 Linked edits: preview / apply / preference (T4) ───────────────────────
 
 /** One key in one branch: its value there (and whether it equals the saved source), or hidden. */

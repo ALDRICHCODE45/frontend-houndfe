@@ -1363,6 +1363,9 @@ describe('PaymentModal S2 — delivery toggle (pos-sale-delivery, CAP-DLV-1)', (
     await wrapper.get('[data-testid="payment-amount-0"]').setValue('150')
     await wrapper.get('[data-testid="confirm-charge"]').trigger('click')
     const firstKey = emittedSubmit(wrapper, 0).idempotencyKey
+    // T3b (one click, one charge): the parent answered the first attempt before the retry.
+    await wrapper.setProps({ isSubmitting: true })
+    await wrapper.setProps({ isSubmitting: false })
 
     // No state change (no entry edit, no toggle flip) — the key MUST stay stable.
     // Asserting equality locks "no spurious regeneration on idle submits"
@@ -1557,6 +1560,9 @@ describe('PaymentModal PCA-2 — capacity re-quote acceptance signal', () => {
 
     await wrapper.get('[data-testid="confirm-charge"]').trigger('click')
     const firstKey = emittedSubmit(wrapper, 0).idempotencyKey
+    // T3b (one click, one charge): the parent answered the first attempt before the retry.
+    await wrapper.setProps({ isSubmitting: true })
+    await wrapper.setProps({ isSubmitting: false })
 
     await wrapper.get('[data-testid="confirm-charge"]').trigger('click')
     const secondKey = emittedSubmit(wrapper, 1).idempotencyKey
@@ -1815,6 +1821,9 @@ describe('PaymentModal T6 — explicit Caja session binding (cash-register-pesos
 
     await wrapper.get('[data-testid="confirm-charge"]').trigger('click')
     const first = wrapper.emitted('submit')?.[0]?.[0] as PaymentModalSubmitEvent | undefined
+    // T3b (one click, one charge): the parent answered the first attempt before the retry.
+    await wrapper.setProps({ isSubmitting: true })
+    await wrapper.setProps({ isSubmitting: false })
 
     await wrapper.get('[data-testid="confirm-charge"]').trigger('click')
     const second = wrapper.emitted('submit')?.[1]?.[0] as PaymentModalSubmitEvent | undefined

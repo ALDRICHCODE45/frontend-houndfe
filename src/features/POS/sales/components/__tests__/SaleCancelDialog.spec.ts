@@ -121,3 +121,17 @@ describe('SaleCancelDialog', () => {
     expect(wrapper.get('[data-testid="sale-cancel-confirm"]').attributes('disabled')).toBeDefined()
   })
 })
+
+// linked-customers T3b (handoff 76 §9.7): each store-credit part goes back to the branch it came from.
+describe('SaleCancelDialog — store credit of linked branches', () => {
+  it('says the store credit returns to each source branch when asked', () => {
+    const wrapper = mountDialog({ storeCreditReturnNote: true })
+    expect(wrapper.get('[data-testid="sale-cancel-store-credit-sources"]').text()).toBe(
+      'Lo pagado con saldo a favor vuelve al saldo de la sucursal de donde salió, aunque sea otra sucursal.',
+    )
+  })
+
+  it('says nothing new by default (main)', () => {
+    expect(mountDialog().find('[data-testid="sale-cancel-store-credit-sources"]').exists()).toBe(false)
+  })
+})

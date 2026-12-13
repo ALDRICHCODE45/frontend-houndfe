@@ -21,6 +21,9 @@ vi.mock('@nuxt/ui/runtime/composables/useToast', async (importOriginal) => ({
 vi.mock('../../api/customer.api', () => ({
   customerApi: { getById: vi.fn(), update: vi.fn(), createAddress: vi.fn(), updateAddress: vi.fn(), removeAddress: vi.fn() },
 }))
+// L10 L4: every customer-links route is a spy, so «no cross-branch request» is asserted, not assumed.
+const linksApi = vi.hoisted(() => ({ getLinked: vi.fn(), preview: vi.fn(), apply: vi.fn(), getPreference: vi.fn(), setPreference: vi.fn(), duplicateCheck: vi.fn(), decide: vi.fn() }))
+vi.mock('../../api/customer-links.api', async (importOriginal) => ({ ...(await importOriginal<object>()), customerLinksApi: linksApi }))
 vi.mock('@/features/auth/stores/useAuthStore', () => ({
   useAuthStore: () => ({ currentTenantId: 'centro', userCan: () => true }),
 }))
@@ -119,5 +122,19 @@ describe('useCustomerEditor — «¿Aplicar también en…?» (§6)', () => {
       title: '¿Agregar esta dirección también en otras sucursales?',
       applyVerb: 'Agregar en',
     })
+  })
+})
+
+// L10 L4 (T3b part A): without `linkedApply` (single-branch user, or a screen that does not provide
+// it) adding an address saves as on main and makes no customer-links call.
+describe('useCustomerEditor — address add without linkedApply (L10 L4)', () => {
+  it('creates the address and calls no customer-links route', async () => {
+    setup()
+    await editor.openEdit('c1')
+    vi.mocked(customerApi.createAddress).mockResolvedValueOnce({ id: 'a1', customerId: 'c1', street: 'Cerro 88' } as never)
+    await editor.createAddress('c1', { street: 'Cerro 88' } as never)
+    await flushPromises()
+    expect(customerApi.createAddress).toHaveBeenCalledTimes(1)
+    for (const fn of Object.values(linksApi)) expect(fn).not.toHaveBeenCalled()
   })
 })

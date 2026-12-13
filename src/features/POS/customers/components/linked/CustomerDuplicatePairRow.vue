@@ -3,14 +3,13 @@
  * linked-customers T4 (board 06 pair row; handoff 76 §5.4; S3, S5): one possible-duplicate pair —
  * this branch's customer («Aquí · Sucursal Centro»), why it matches in words, the other customer
  * (name and branch; «sin acceso» when it cannot be read), then «Son el mismo» / «Son distintos»,
- * «Comparar» (side by side, only readable data) and «Abrir». Once answered, the row says the result
+ * «Comparar» (both sides from the compare endpoint, only readable data) and «Abrir». Once answered, the row says the result
  * in words in place; a refusal is said without «Reintentar». The «Marcados como distintos» tab shows
  * «A ≠ B» with who marked it and «Deshacer».
  */
 import { computed, ref, useId } from 'vue'
-import { customerApi } from '../../api/customer.api'
-import type { CustomerDetail } from '../../interfaces/customer.types'
-import type { InboxPair } from '../../interfaces/customer-links.types'
+import { customerLinksApi } from '../../api/customer-links.api'
+import type { DecisionCompare, InboxPair } from '../../interfaces/customer-links.types'
 import type { InboxOutcome } from '../../composables/useDuplicatesInbox'
 import { compareRows, inboxReasonChips } from '../../utils/duplicatesInbox'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
@@ -38,14 +37,15 @@ const busy = computed(() => props.outcome?.state === 'busy')
 const settled = computed(() => props.outcome?.state === 'done')
 const initial = (name: string) => name.replace(/^sucursal\s+/i, '').trim().charAt(0).toUpperCase() || 'S'
 
-// «Comparar»: this branch's customer is read on first open (GET /customers/:id, read:Customer here).
+// «Comparar» (T3b part A, §5.4): both customers from GET /customer-links/decisions/:id/compare, read
+// on first open (read:Customer here). Each side shows only what its branch lets this user read (S5).
 const compareOpen = ref(false)
-const here = ref<CustomerDetail | null>(null)
+const compared = ref<DecisionCompare | null>(null)
 const compareState = ref<'idle' | 'loading' | 'error' | 'ready'>('idle')
-async function loadHere() {
+async function loadCompare() {
   compareState.value = 'loading'
   try {
-    here.value = await customerApi.getById(props.pair.customer.customerId)
+    compared.value = await customerLinksApi.compareDecision(props.pair.id)
     compareState.value = 'ready'
   } catch {
     compareState.value = 'error'
@@ -53,9 +53,12 @@ async function loadHere() {
 }
 function toggleCompare() {
   compareOpen.value = !compareOpen.value
-  if (compareOpen.value && compareState.value !== 'ready') void loadHere()
+  if (compareOpen.value && compareState.value !== 'ready') void loadCompare()
 }
-const rows = computed(() => (here.value ? compareRows(here.value, props.pair) : []))
+const rows = computed(() => (compared.value ? compareRows(compared.value) : []))
+const otherSide = computed(() => compared.value?.sides[1] ?? null)
+const otherReadable = computed(() => otherSide.value?.access === 'READ')
+const otherBranchName = computed(() => otherSide.value?.branchName ?? props.pair.other.name)
 const markedLine = computed(() => {
   const when = props.pair.at ? formatShortDateTime(props.pair.at) : ''
   const by = props.pair.byName ? `marcado por ${props.pair.byName}` : 'marcado'
@@ -165,17 +168,17 @@ const markedLine = computed(() => {
         </div>
         <p v-else-if="compareState === 'error'" class="flex items-start gap-1.5 text-[13px] font-medium text-[var(--hf-danger)]" role="alert">
           <UIcon name="i-lucide-circle-alert" class="mt-px size-4 shrink-0" aria-hidden="true" />
-          <span>No se pudieron cargar los datos de {{ pair.customer.customerName }}.
-            <button type="button" class="dup-pair__link" @click="loadHere">Reintentar</button></span>
+          <span>No se pudo cargar la comparación.
+            <button type="button" class="dup-pair__link" @click="loadCompare">Reintentar</button></span>
         </p>
-        <template v-else-if="here">
+        <template v-else-if="compared">
           <table class="hf-plain-table dup-pair__table">
             <caption class="sr-only">Comparación de {{ pair.customer.customerName }} y {{ pair.other.customerName }}</caption>
             <thead>
               <tr>
                 <th scope="col" class="dup-pair__col-field">Campo</th>
                 <th scope="col">Aquí · {{ hereName }}</th>
-                <th scope="col">{{ pair.other.name }}</th>
+                <th scope="col">{{ otherBranchName }}</th>
                 <th scope="col" class="dup-pair__col-same">¿Igual?</th>
               </tr>
             </thead>
@@ -183,7 +186,7 @@ const markedLine = computed(() => {
               <tr v-for="row in rows" :key="row.label">
                 <th scope="row">{{ row.label }}</th>
                 <td>{{ row.here }}</td>
-                <td :class="{ 'dup-pair__muted': row.other === 'No visible desde aquí' }">{{ row.other }}</td>
+                <td :class="{ 'dup-pair__muted': row.otherHidden }">{{ row.other }}</td>
                 <td :data-same="row.same">{{ row.same }}</td>
               </tr>
             </tbody>
@@ -192,15 +195,16 @@ const markedLine = computed(() => {
             <div v-for="row in rows" :key="row.label" class="dup-pair__card">
               <dt>{{ row.label }} <span v-if="row.same !== '—'" class="hf-status-badge" :data-tone="row.same === 'Igual' ? 'success' : 'neutral'">{{ row.same }}</span></dt>
               <dd><span class="dup-pair__muted">Aquí:</span> {{ row.here }}</dd>
-              <dd><span class="dup-pair__muted">{{ pair.other.name }}:</span> {{ row.other }}</dd>
+              <dd><span class="dup-pair__muted">{{ otherBranchName }}:</span> <span :class="{ 'dup-pair__muted': row.otherHidden }">{{ row.other }}</span></dd>
             </div>
           </dl>
           <p class="dup-pair__note">
             <UIcon name="i-lucide-info" class="mt-px size-3.5 shrink-0" aria-hidden="true" />
-            <span>Del otro cliente solo ves su nombre y lo que coincide; sus demás datos están en {{ pair.other.name }}.</span>
+            <span v-if="otherReadable">Cada lado muestra lo que guarda su sucursal. Saldos, crédito y ventas no se comparan aquí.</span>
+            <span v-else>Del otro cliente solo ves su nombre y lo que coincide; sus demás datos están en {{ otherBranchName }}.</span>
           </p>
           <UButton
-            v-if="!hidden"
+            v-if="otherReadable && !hidden"
             color="neutral"
             variant="outline"
             icon="i-lucide-arrow-right-left"

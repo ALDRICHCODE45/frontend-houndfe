@@ -122,6 +122,22 @@ describe('CustomerStoreCreditMovements — another branch sale (§9.7)', () => {
     expect(row.querySelector('a')).toBeNull()
   })
 
+  // T3b live: the return of a cancelled sale of another branch carries that branch's refund; its page
+  // lives there, so «Ver reembolso» would open a refund this branch cannot find.
+  it('a return from another branch\'s sale has no «Ver reembolso» link', async () => {
+    await mount(CustomerStoreCreditMovements, props([
+      movement({ kind: 'SALE_PAYMENT_RETURN', amountCents: 13000, refundId: 'r-9', sale: { id: 's-9', folio: 'N-12', branch: { tenantId: 'norte', name: 'Sucursal Norte' } } }),
+    ]))
+    const row = q('[data-testid="store-credit-movement"]')!
+    expect(row.textContent).toContain('Venta N-12 de Sucursal Norte')
+    expect(row.textContent).not.toContain('Ver reembolso')
+  })
+
+  it('an own sale\'s return keeps «Ver reembolso», as before', async () => {
+    await mount(CustomerStoreCreditMovements, props([movement({ kind: 'SALE_PAYMENT_RETURN', amountCents: 13000, refundId: 'r-1' })]))
+    expect(q('[data-testid="store-credit-movement"]')!.textContent).toContain('Ver reembolso')
+  })
+
   it('keeps an own sale as a link to the sale, as before', async () => {
     await mount(CustomerStoreCreditMovements, props([movement({})]))
     const link = q('[data-testid="store-credit-movement"] a')!

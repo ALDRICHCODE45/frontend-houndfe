@@ -133,7 +133,7 @@ import { useDraftCustomerAssignment } from '../composables/useDraftCustomerAssig
 import { mapCustomerAssignmentErrorMessage } from '../utils/customerAssignmentErrors'
 import { useDraftLinePets } from '../composables/useDraftLinePets'
 import { normalizeApiError, type DomainApiError } from '@/core/shared/utils/error.utils'
-import { productQueryKeys, promotionQueryKeys, saleQueryKeys } from '@/core/shared/constants/query-keys'
+import { interBranchQueryKeys, productQueryKeys, promotionQueryKeys, saleQueryKeys } from '@/core/shared/constants/query-keys'
 import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
 import { getSalePaymentErrorAction } from '../utils/salePaymentErrors.utils'
 import {
@@ -154,6 +154,17 @@ import {
   storeCreditBalanceOf,
   storeCreditErrorMessage,
 } from '@/core/shared/payments/storeCredit'
+// linked-customers T3b (handoff 76 §9.7): store credit of linked branches in the charge.
+import { mapLinkedStoreCredit } from '@/features/POS/customers/api/customer.api'
+import { worksInSeveralBranches } from '@/features/POS/customers/utils/linkedCustomers'
+import { useAuthStore } from '@/features/auth/stores/useAuthStore'
+import {
+  readLinkedStoreCreditError,
+  storeCreditPartLabel,
+  storeCreditSourcesOf,
+  usesOtherBranchStoreCredit,
+  type StoreCreditSource,
+} from '@/core/shared/components/payments/linkedStoreCredit'
 import { POS_ACTIVE_TAB_STORAGE_KEY } from '../constants/sale.constants' // sdd/magic-string-constants slice 3: the ONLY raw localStorage key left in the project.
 
 declare const useToast: () => {
@@ -237,6 +248,27 @@ const {
 const draftCustomerCredit = useDraftCustomerCredit(() => activeDraft.value?.customer?.id ?? null)
 // Handoff 74 §7: «Saldo a favor» of the draft's customer (absent = 0), for the charge sheet.
 const draftStoreCreditCents = computed(() => storeCreditBalanceOf(activeDraft.value?.customer))
+// linked-customers T3b (§9.7): the draft customer's per-branch store credit (switch on + real group);
+// absent → the sheet keeps main's tender.
+// A single-branch user keeps main's tender (design/system.md «Single-branch users»).
+// Read like `useSafeTenantId` (a context without Pinia reads as single-branch: main's tender).
+const multiBranchUser = computed(() => {
+  try {
+    return worksInSeveralBranches(useAuthStore().memberships)
+  } catch {
+    return false
+  }
+})
+const draftLinkedStoreCredit = computed(() =>
+  multiBranchUser.value ? (mapLinkedStoreCredit(activeDraft.value?.customer?.linkedStoreCredit) ?? null) : null,
+)
+/** The store-credit sources of a draft's customer, `null` without `linkedStoreCredit` (or for a single-branch user). */
+function linkedSourcesOf(saleId: string): StoreCreditSource[] | null {
+  if (!multiBranchUser.value) return null
+  return storeCreditSourcesOf(mapLinkedStoreCredit(drafts.value.find((draft) => draft.id === saleId)?.customer?.linkedStoreCredit))
+}
+/** §9.7: what the receipt says of each store-credit part, only when one came from another branch. */
+const latestChargeStoreCreditParts = ref<string[]>([])
 
 // Live audit H1 (handoff 70 §2, §8.1): the catalog cards may add units held by deferred sales when the
 // branch allows them with a manager PIN (the charge asks for it).
@@ -1604,23 +1636,37 @@ function isKnownZeroTotal(saleId: string): boolean {
  * T11 verify finding 1: the customer whose store credit a charge spends (read before the charge: the
  * charged draft leaves the cache), or `null` when the charge does not use store credit.
  */
-function storeCreditCustomerOf(saleId: string, payload: ChargeSalePayload): { id: string | null } | null {
+function storeCreditCustomerOf(
+  saleId: string,
+  payload: ChargeSalePayload,
+): { id: string | null; otherBranches?: boolean; parts?: string[] } | null {
   const spends = payload.method === 'store_credit' || usesStoreCredit(payload.payments)
   if (!spends) return null
-  return { id: drafts.value.find((draft) => draft.id === saleId)?.customer?.id ?? null }
+  const id = drafts.value.find((draft) => draft.id === saleId)?.customer?.id ?? null
+  // linked-customers T3b (§9.7): a part from another branch names every part on the receipt.
+  if (!usesOtherBranchStoreCredit(payload.payments)) return { id }
+  const sources = linkedSourcesOf(saleId) ?? []
+  const nameOf = (tenantId: string | undefined) =>
+    sources.find((source) => (tenantId ? source.tenantId === tenantId : source.current))?.name ??
+    (tenantId ? 'otra sucursal' : 'esta sucursal')
+  const parts = (payload.payments ?? [])
+    .filter((payment) => payment.method === 'store_credit')
+    .map((payment) => storeCreditPartLabel(nameOf((payment as { sourceTenantId?: string }).sourceTenantId), payment.amountCents))
+  return { id, otherBranches: true, parts }
 }
 
 async function applyChargeSuccess(
   saleId: string,
   response: ChargeSaleResponse,
   chargingOrder: boolean,
-  storeCreditCustomer: { id: string | null } | null = null,
+  storeCreditCustomer: { id: string | null; otherBranches?: boolean; parts?: string[] } | null = null,
 ) {
   unpricedLineApprovals.forgetSale(saleId)
   lineStockNotices.forgetSale(saleId)
   forgetCharge(saleId)
   paymentModalOpen.value = false
   latestChargeSuccess.value = response
+  latestChargeStoreCreditParts.value = storeCreditCustomer?.parts ?? []
   successModalOpen.value = true
   // customer-credit T1 (handoff 72 §5.1, §6): the WARN policy and a due day past the credit term.
   if (response.creditWarning) {
@@ -1636,6 +1682,12 @@ async function applyChargeSuccess(
   // The charge spent store credit: the customer's balance and movements changed (and the next sheet
   // of that customer reads them).
   if (storeCreditCustomer) refreshStoreCreditReadings(queryClient, tenantId.value, storeCreditCustomer.id)
+  // §9.7: another branch's balance moved too (its customer page, every linked balance) and the
+  // inter-branch account changed («Centro le debe a Norte»).
+  if (storeCreditCustomer?.otherBranches) {
+    void queryClient.invalidateQueries({ queryKey: ['customers'] })
+    void queryClient.invalidateQueries({ queryKey: interBranchQueryKeys.all(tenantId.value) })
+  }
   if (chargingOrder || response.deliveryMethod) notifyOrderCharged(saleId, response)
 
   // The charged draft is already evicted from cache by useSalesDrafts. Close local tab state too.
@@ -1720,6 +1772,19 @@ async function handleChargeError(saleId: string, error: unknown, sentBody?: obje
   if ((error as AxiosError | null)?.response?.status === 422) freshKeySignal.value += 1
   // customer-credit T1 (handoff 72 §10): the charge collided with another operation on the same
   // customer. Nothing was saved: the sheet stays open and the next attempt goes with a NEW key.
+  // linked-customers T3b (§9.7): with linked store credit, every refusal is said in the open sheet,
+  // the drafts reload (fresh per-branch balances) and the next confirm goes with a new key. Nothing is
+  // re-sent here: the cashier adjusts and confirms again.
+  const sentPayload = sentBody as ChargeSalePayload | undefined
+  const spentStoreCredit = sentPayload?.method === 'store_credit' || usesStoreCredit(sentPayload?.payments)
+  const linkedSources = spentStoreCredit ? linkedSourcesOf(saleId) : null
+  const linkedRefusal = linkedSources ? readLinkedStoreCreditError(error, linkedSources) : null
+  if (linkedRefusal) {
+    freshKeySignal.value += 1
+    inlineAmountError.value = linkedRefusal.message
+    await queryClient.invalidateQueries({ queryKey: saleQueryKeys.drafts(tenantId.value) })
+    return
+  }
   if (isConcurrentUpdateConflict(error)) {
     freshKeySignal.value += 1
     toast.add({ title: 'Cobro no completado', description: CONCURRENT_UPDATE_CONFLICT_MESSAGE, color: 'warning' })
@@ -2801,6 +2866,7 @@ useGlobalSearchContext({
       :customer-credit="draftCustomerCredit.credit.value"
       :credit-days-source="draftCustomerCredit.daysSource.value"
       :store-credit-balance-cents="draftStoreCreditCents"
+      :linked-store-credit="draftLinkedStoreCredit"
       :shipping-address="activeDraft.shippingAddress ?? null"
       :total-cents="paymentTotalCents"
       :order-method="paymentOrderMethod"
@@ -2844,6 +2910,7 @@ useGlobalSearchContext({
       :payment-status="latestChargeSuccess.paymentStatus"
       :confirmed-at="latestChargeSuccess.confirmedAt"
       :sale-id="latestChargeSuccess.saleId"
+      :store-credit-parts="latestChargeStoreCreditParts"
       @print-ticket="handlePrintTicket"
       :portal-class="ENTRY_PORTAL_CLASS"
     />

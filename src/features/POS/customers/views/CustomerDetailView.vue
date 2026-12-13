@@ -757,6 +757,7 @@ const showMobileBar = computed(
               :history="salesHistory"
               :show-metrics="false"
               :store-credit-balance-cents="customer.storeCreditBalanceCents ?? 0"
+              :linked-store-credit="multiBranch ? (customer.linkedStoreCredit ?? null) : null"
               @collect="collectionOpen = true"
             />
             <CustomerSalesHistoryPager :history="salesHistory" variant="page" />
@@ -823,6 +824,7 @@ const showMobileBar = computed(
       :customer-id="customer.id"
       :customer-name="customer.fullName"
       :store-credit-balance-cents="customer.storeCreditBalanceCents ?? 0"
+      :linked-store-credit="multiBranch ? (customer.linkedStoreCredit ?? null) : null"
     />
 
     <CustomerUpsertSlideover

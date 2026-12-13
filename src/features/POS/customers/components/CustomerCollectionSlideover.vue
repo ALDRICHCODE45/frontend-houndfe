@@ -61,6 +61,17 @@ import TenderRemainingButton from '@/core/shared/components/payments/TenderRemai
 import type { SplitControlTender } from '@/core/shared/components/payments/splitControl.types'
 import { applyTenderAmounts, remainingDueCents } from '@/core/shared/payments/tenderSplit'
 import { formatCentsMXN } from '@/features/POS/sales/utils/currency.utils'
+// linked-customers T3b (handoff 76 §9.7): store credit of several linked branches, only with
+// `linkedStoreCredit`; without it the tenders stay exactly as on main.
+import StoreCreditSourcesField from '@/core/shared/components/payments/StoreCreditSourcesField.vue'
+import { useStoreCreditSources } from '@/core/shared/components/payments/useStoreCreditSources'
+import {
+  describeLinkedStoreCreditRefusal,
+  isLinkedStoreCreditCode,
+  storeCreditPartLabel,
+} from '@/core/shared/components/payments/linkedStoreCredit'
+import { mapLinkedStoreCredit } from '../api/customer.api'
+import type { LinkedStoreCredit } from '../interfaces/customer.types'
 import { useCustomerCollection } from '../collection/useCustomerCollection'
 import { useCollectionReceiptDownload } from '../collection/useCollectionReceiptDownload'
 import type { CollectionTender } from '../collection/collection.types'
@@ -79,6 +90,11 @@ const props = withDefaults(
      * (`storeCreditBalanceCents`; absent = 0). With a balance the fixed «Saldo a favor» tile appears.
      */
     storeCreditBalanceCents?: number | null
+    /**
+     * linked-customers T3b (handoff 76 §9.7): the customer's per-branch store credit from its page. The
+     * preview's customer block, when it carries one, is fresher and wins.
+     */
+    linkedStoreCredit?: LinkedStoreCredit | null
   }>(),
   { portalClass: 'hf-theme hf-ui hf-form-overlay' },
 )
@@ -108,9 +124,14 @@ const { data: projection, refetch: refetchMethods } = useSalePaymentMethods()
 // Doc 30 §5.3: the balance the sheet trusts; a STORE_CREDIT_INSUFFICIENT {availableCents} of the
 // preview or the apply replaces it until the sheet reopens.
 const availableOverride = ref<number | null>(null)
-const storeCreditBalance = computed(() =>
-  availableOverride.value ?? parseStoreCreditBalance(props.storeCreditBalanceCents),
-)
+// §9.7: the per-branch parts of the one store-credit tender; inactive without `linkedStoreCredit`.
+// Declared before the collection flow, whose preview feeds it through `previewLinked` below.
+const previewLinked = ref<LinkedStoreCredit | null>(null)
+const linkedSources = useStoreCreditSources(() => previewLinked.value ?? props.linkedStoreCredit)
+const storeCreditBalance = computed(() => {
+  if (linkedSources.active.value) return linkedSources.totalCents.value
+  return availableOverride.value ?? parseStoreCreditBalance(props.storeCreditBalanceCents)
+})
 const methodOptions = computed<ChargePaymentMethodTile[]>(() =>
   withStoreCreditTile(buildCatalogMethodOptions(projection.value ?? []), storeCreditBalance.value),
 )
@@ -157,12 +178,51 @@ const {
   pendingCashSessionId,
 } = collection
 
+watch(
+  () => preview.value?.customer?.linkedStoreCredit,
+  (raw) => {
+    previewLinked.value = mapLinkedStoreCredit(raw) ?? null
+  },
+  { immediate: true },
+)
+/** §9.7: a linked refusal of the preview or the apply, in words with the branch's name. */
+const linkedRefusal = computed(() => {
+  const failure = applyError.value ?? previewError.value
+  const sources = linkedSources.sources.value
+  if (!failure || !sources || !isLinkedStoreCreditCode(failure.code)) return null
+  return describeLinkedStoreCreditRefusal(
+    { code: failure.code, tenantId: failure.storeCreditTenantId, availableCents: failure.availableCents },
+    sources,
+  )
+})
+const applyErrorMessage = computed(() =>
+  applyError.value && linkedRefusal.value ? linkedRefusal.value.message : (applyError.value?.message ?? ''),
+)
+/** «Saldo a favor · Sucursal Centro $130.00» of each store-credit part of the result (§9.7), only when one came from another branch. */
+const resultStoreCreditParts = computed(() => {
+  const payments = result.value?.payments ?? []
+  if (!payments.some((payment) => typeof payment.sourceTenantId === 'string')) return []
+  return payments
+    .filter((payment) => payment.method === PAYMENT_METHOD.STORE_CREDIT)
+    .map((payment) =>
+      storeCreditPartLabel(
+        (payment.sourceTenantId
+          ? linkedSources.nameOf(payment.sourceTenantId)
+          : linkedSources.sources.value?.find((source) => source.current)?.name) ?? (payment.sourceTenantId ? 'otra sucursal' : 'esta sucursal'),
+        payment.amountCents,
+      ),
+    )
+})
+
 /** An unresolved submission: nothing may change until it is retried or answered. */
 const locked = computed(() => uncertain.value && !result.value)
 const inputsDisabled = computed(() => isSubmitting.value || locked.value)
 const pendingTenders = computed(() =>
   (pendingPayments.value ?? []).map((tender) => ({
-    label: resolveEntryDisplay(tender, methodOptions.value).label,
+    // §9.7: a store-credit part of another branch names it.
+    label: tender.sourceTenantId
+      ? `${resolveEntryDisplay(tender, methodOptions.value).label} · ${linkedSources.nameOf(tender.sourceTenantId) ?? 'otra sucursal'}`
+      : resolveEntryDisplay(tender, methodOptions.value).label,
     amountCents: tender.amountCents,
   })),
 )
@@ -215,7 +275,11 @@ const storeCreditErrors = computed(() =>
   storeCreditTenderErrors(entries.value, { balanceCents: storeCreditBalance.value, targetCents: debtCents.value }),
 )
 const canConfirm = computed(
-  () => collection.canConfirm.value && !hasAmountTextErrors.value && !storeCreditErrors.value.some(Boolean),
+  () =>
+    collection.canConfirm.value &&
+    !hasAmountTextErrors.value &&
+    !storeCreditErrors.value.some(Boolean) &&
+    !linkedSources.hasErrors.value,
 )
 const confirmLabel = computed(() => `Cobrar ${formatCentsMXN(preview.value?.appliedCents ?? 0)}`)
 
@@ -233,9 +297,15 @@ function toTender(entry: PaymentEntry): CollectionTender {
   return withoutStoreCreditCatalogId(tender)
 }
 
+/** §9.7: the linked store-credit tender travels as one part per branch (`sourceTenantId` only for the others). */
+function toTenders(entry: PaymentEntry): CollectionTender[] {
+  if (entry.method === PAYMENT_METHOD.STORE_CREDIT && linkedSources.active.value) return linkedSources.tenders()
+  return [toTender(entry)]
+}
+
 watch(
-  entries,
-  (current) => {
+  [entries, linkedSources.parts],
+  ([current]) => {
     const live = new Set(current.map(paymentEntryKey))
     const kept = Object.fromEntries(
       Object.entries(amountTextErrors.value).filter(([key]) => live.has(key)),
@@ -243,7 +313,10 @@ watch(
     if (Object.keys(kept).length !== Object.keys(amountTextErrors.value).length)
       amountTextErrors.value = kept
     unmarkBlank([...blankKeys.value].filter((key) => !live.has(key)))
-    collection.setPayments(current.map(toTender))
+    if (!linkedSources.active.value || !current.some((entry) => entry.method === PAYMENT_METHOD.STORE_CREDIT)) {
+      linkedSources.clear()
+    }
+    collection.setPayments(current.flatMap(toTenders))
   },
   { deep: true },
 )
@@ -260,6 +333,7 @@ watch(
     catalogNotice.value = null
     closeConfirmOpen.value = false
     availableOverride.value = null
+    linkedSources.clear()
     cashSaleSession.clearSelection()
     // Fresh own/OPEN sessions each time the sheet opens (a till may have opened meanwhile).
     void cashSaleSession.refetch()
@@ -270,7 +344,14 @@ watch(
 watch(
   () => applyError.value?.availableCents ?? previewError.value?.availableCents,
   (available) => {
-    if (typeof available === 'number') availableOverride.value = available
+    if (typeof available !== 'number') return
+    // §9.7: with linked branches only that branch's available is lowered.
+    if (linkedSources.active.value) {
+      const tenantId = applyError.value?.storeCreditTenantId ?? previewError.value?.storeCreditTenantId
+      if (tenantId) linkedSources.applyAvailable(tenantId, available)
+      return
+    }
+    availableOverride.value = available
   },
 )
 
@@ -326,17 +407,25 @@ function handleMethodToggle(tile: ChargePaymentMethodTile) {
   if (!canAddEntry.value) return
   // S5: the new method takes what is still due (never more, S7); blank when all is covered.
   // Store credit suggests min(saldo, what is still due) (doc 30 §5.3).
-  const amountCents =
+  const suggested =
     tile.value === PAYMENT_METHOD.STORE_CREDIT
       ? storeCreditSuggestionCents(entries.value, { balanceCents: storeCreditBalance.value, targetCents: debtCents.value })
       : remainingDueCents(
           debtCents.value,
           entries.value.map((entry) => entry.amountCents),
         )
+  // §9.7: with linked branches the suggestion is split this branch first.
+  const amountCents =
+    tile.value === PAYMENT_METHOD.STORE_CREDIT && linkedSources.active.value ? linkedSources.fill(suggested) : suggested
   const entry: PaymentEntry = { method: tile.value, amountCents }
   if (tile.paymentMethodId !== undefined) entry.paymentMethodId = tile.paymentMethodId
   if (amountCents === 0) blankKeys.value = new Set([...blankKeys.value, paymentEntryKey(entry)])
   entries.value = [...entries.value, entry]
+}
+
+/** §9.7: a helper amount on the linked store-credit tender is split this branch first. */
+function linkedAmount(entry: PaymentEntry | undefined, amountCents: number): number {
+  return entry?.method === PAYMENT_METHOD.STORE_CREDIT && linkedSources.active.value ? linkedSources.fill(amountCents) : amountCents
 }
 
 function handleAmountChange(index: number, amountCents: number | null) {
@@ -344,7 +433,16 @@ function handleAmountChange(index: number, amountCents: number | null) {
   catalogNotice.value = null
   const entry = entries.value[index]
   if (entry) unmarkBlank([paymentEntryKey(entry)])
-  entries.value = updateEntry(entries.value, index, { amountCents: Math.max(0, amountCents ?? 0) })
+  entries.value = updateEntry(entries.value, index, { amountCents: linkedAmount(entry, Math.max(0, amountCents ?? 0)) })
+}
+
+/** §9.7: the amount typed for one branch; the tender is the sum of its parts. */
+function handleSourcePart(index: number, tenantId: string, amountCents: number | null) {
+  if (inputsDisabled.value) return
+  catalogNotice.value = null
+  const entry = entries.value[index]
+  if (entry) unmarkBlank([paymentEntryKey(entry)])
+  entries.value = updateEntry(entries.value, index, { amountCents: linkedSources.setPart(tenantId, amountCents) })
 }
 
 /** Amounts from the split helpers, one per tender: written exactly like typed amounts. */
@@ -352,7 +450,7 @@ function handleSplitApply(amounts: number[]) {
   if (inputsDisabled.value || amounts.length !== entries.value.length) return
   catalogNotice.value = null
   unmarkBlank(entries.value.map(paymentEntryKey))
-  entries.value = applyTenderAmounts(entries.value, amounts)
+  entries.value = applyTenderAmounts(entries.value, amounts.map((amount, index) => linkedAmount(entries.value[index], amount)))
 }
 
 function handleAmountValidation(entry: PaymentEntry, error: string | null) {
@@ -469,6 +567,13 @@ function closeAnyway() {
             :sales="result.sales"
             caption="Ventas abonadas en este cobro"
           />
+          <ul
+            v-if="resultStoreCreditParts.length > 0"
+            class="grid gap-1 text-sm tabular-nums text-(--hf-ink)"
+            aria-label="Saldo a favor usado por sucursal"
+          >
+            <li v-for="part in resultStoreCreditParts" :key="part" data-testid="collection-result-store-credit-part">{{ part }}</li>
+          </ul>
           <dl class="hf-pay-summary">
             <div class="hf-pay-summary-row">
               <dt>Recibido</dt>
@@ -555,7 +660,7 @@ function closeAnyway() {
               <UIcon name="i-lucide-triangle-alert" class="size-5 shrink-0" aria-hidden="true" />
               Cobro sin confirmar
             </p>
-            <p v-if="applyError">{{ applyError.message }}</p>
+            <p v-if="applyError">{{ applyErrorMessage }}</p>
             <p class="text-(--hf-muted)">
               Reintenta con los mismos datos: si ya se registró, no se cobra dos veces. También
               puedes revisar el historial del cliente: si la deuda bajó, el cobro sí entró.
@@ -577,7 +682,7 @@ function closeAnyway() {
             color="error"
             variant="subtle"
             icon="i-lucide-circle-alert"
-            :description="applyError.message"
+            :description="applyErrorMessage"
             role="alert"
           />
 
@@ -682,7 +787,16 @@ function closeAnyway() {
                   @click="handleRemove(index)"
                 />
               </div>
-              <UFormField label="Monto" :error="entryErrors[index]?.amountCents">
+              <StoreCreditSourcesField
+                v-if="entry.method === PAYMENT_METHOD.STORE_CREDIT && linkedSources.sources.value"
+                :sources="linkedSources.sources.value"
+                :parts="linkedSources.parts.value"
+                :errors="linkedSources.errors.value"
+                :disabled="inputsDisabled"
+                id-prefix="collection-store-credit-source"
+                @update="(tenantId, cents) => handleSourcePart(index, tenantId, cents)"
+              />
+              <UFormField v-else label="Monto" :error="entryErrors[index]?.amountCents">
                 <HfMoneyInput
                   :id="`collection-amount-${index}`"
                   :data-testid="`collection-amount-${index}`"

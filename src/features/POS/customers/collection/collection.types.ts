@@ -16,6 +16,8 @@ import type {
 export interface CollectionTender {
   method: NonCreditPaymentMethod
   amountCents: number
+  /** Handoff 76 §9.7: a `store_credit` part of another linked branch (absent for this branch). */
+  sourceTenantId?: string
   paymentMethodId?: string
   /** At most 120 characters; omitted when blank. */
   reference?: string
@@ -38,11 +40,15 @@ export interface CollectionTenderEcho {
   /** Tendered amount (cash includes the change). */
   amountCents: number
   catalog: { paymentMethodId: string; name: string; subtitle?: string | null } | null
+  /** Handoff 76 §9.7: «Cobrar todo» echoes the branch of each store-credit part of another branch. */
+  sourceTenantId?: string
 }
 
 export interface CollectionCustomer {
   id: string
   name: string
+  /** Handoff 76 §9.7: per-branch store credit on the preview's customer (switch on + real group). */
+  linkedStoreCredit?: unknown
 }
 
 export interface CollectionSaleAllocation {

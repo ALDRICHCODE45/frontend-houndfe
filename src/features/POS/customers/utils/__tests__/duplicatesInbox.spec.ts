@@ -4,8 +4,7 @@
  * words, the compare rows with only readable data (S5) and each result in words.
  */
 import { describe, expect, it } from 'vitest'
-import type { CustomerDetail } from '../../interfaces/customer.types'
-import type { InboxPair } from '../../interfaces/customer-links.types'
+import type { DecisionCompare, DecisionCompareSide, InboxPair } from '../../interfaces/customer-links.types'
 import { compareRows, groupInboxPairs, inboxDoneText, inboxReasonChips, inboxResolvedText } from '../duplicatesInbox'
 
 const pair = (id: string, matchedBy: InboxPair['matchedBy'], over: Partial<InboxPair> = {}): InboxPair => ({
@@ -45,27 +44,59 @@ describe('reasons and results in words', () => {
   })
 })
 
-describe('compareRows (only readable data, S5)', () => {
-  const here = {
-    id: 'c-1', fullName: 'Patricia Gómez Ibarra', phoneCountryCode: '52', phone: '5533017789', email: 'patricia.gi@gmail.com',
-    addresses: [{ id: 'a', street: 'Cerro San Andrés', exteriorNumber: '88', neighborhood: 'Campestre Churubusco' }],
-    activePetsCount: 1, createdAt: '2024-06-02T00:00:00.000Z',
-  } as unknown as CustomerDetail
-
-  it('the matched fields read «Igual» on both sides; the other side shows nothing it cannot read', () => {
-    const rows = compareRows(here, pair('1', ['PHONE'], { other: { tenantId: 'n', name: 'Sucursal Norte', customerId: 'o-1', customerName: 'Fernando Gómez Ibarra' } }))
-    expect(rows.map((row) => [row.label, row.here, row.other, row.same])).toEqual([
-      ['Nombre', 'Patricia Gómez Ibarra', 'Fernando Gómez Ibarra', 'Distinto'],
-      ['Teléfono', '+52 55 3301 7789', 'El mismo', 'Igual'],
-      ['Correo', 'patricia.gi@gmail.com', 'No visible desde aquí', '—'],
-      ['Dirección principal', 'Cerro San Andrés #88, Campestre Churubusco', 'No visible desde aquí', '—'],
-      ['Mascotas', '1 activa', 'No visible desde aquí', '—'],
-    ])
+describe('compareRows (§5.4 compare: both sides, only readable data, S5)', () => {
+  const read = (over: Partial<DecisionCompareSide> = {}): DecisionCompareSide => ({
+    tenantId: 'centro', branchName: 'Sucursal Centro', access: 'READ', customerId: 'c-1', customerName: 'Patricia Gómez Ibarra',
+    fields: {
+      phone: { kind: 'value', phoneCountryCode: '52', phone: '5533017789' }, email: 'patricia.gi@gmail.com', rfc: 'GOIP800101AB1',
+      firstAddress: { street: 'Cerro San Andrés', exteriorNumber: '88', neighborhood: 'Campestre Churubusco', city: 'CDMX', state: 'CDMX', zipCode: '04200' },
+      petsCount: 1, createdAt: '2024-06-02T18:00:00.000Z', lastPurchaseAt: '2026-11-20T18:00:00.000Z',
+    },
+    ...over,
+  })
+  const compare = (sides: [DecisionCompareSide, DecisionCompareSide], matchedBy: DecisionCompare['matchedBy'] = ['PHONE']): DecisionCompare => ({
+    decisionId: 'd', status: 'PENDING', matchedBy, sides,
   })
 
-  it('a branch without access (NONE) shows only the name', () => {
-    const rows = compareRows(here, pair('1', ['EMAIL'], { other: { tenantId: 'p', name: 'Sucursal Poniente', customerId: null, customerName: 'Pati G.' } }))
-    expect(rows.find((row) => row.label === 'Correo')).toMatchObject({ other: 'El mismo', same: 'Igual' })
-    expect(rows.find((row) => row.label === 'Teléfono')).toMatchObject({ other: 'No visible desde aquí' })
+  it('both readable: every field side by side, short dates, «Igual» / «Distinto»', () => {
+    const other = read({
+      tenantId: 'norte', branchName: 'Sucursal Norte', customerId: 'o-1', customerName: 'Fernando Gómez Ibarra',
+      fields: { ...read().fields!, email: 'fer@gmail.com', petsCount: 0, lastPurchaseAt: null, firstAddress: null },
+    })
+    const rows = compareRows(compare([read(), other]))
+    expect(rows.map((row) => [row.label, row.here, row.other, row.same])).toEqual([
+      ['Nombre', 'Patricia Gómez Ibarra', 'Fernando Gómez Ibarra', 'Distinto'],
+      ['Teléfono', '+52 55 3301 7789', '+52 55 3301 7789', 'Igual'],
+      ['Correo', 'patricia.gi@gmail.com', 'fer@gmail.com', 'Distinto'],
+      ['RFC', 'GOIP800101AB1', 'GOIP800101AB1', 'Igual'],
+      ['Dirección principal', 'Cerro San Andrés #88, Campestre Churubusco, CDMX, CDMX, CP 04200', '—', 'Distinto'],
+      ['Mascotas', '1 activa', 'Sin mascotas', 'Distinto'],
+      ['Cliente desde', '2 jun 2024', '2 jun 2024', '—'],
+      ['Última compra aquí', '20 nov 2026', 'Sin compras', '—'],
+    ])
+    expect(rows.every((row) => row.otherHidden === false)).toBe(true)
+  })
+
+  it('NONE: only the name and the branch; the rest stays «No visible desde aquí»', () => {
+    const none: DecisionCompareSide = { tenantId: 'poniente', branchName: 'Sucursal Poniente', access: 'NONE', customerId: null, customerName: 'Pati G.', fields: null }
+    const rows = compareRows(compare([read(), none], ['EMAIL']))
+    expect(rows[0]).toMatchObject({ label: 'Nombre', other: 'Pati G.', same: 'Distinto', otherHidden: false })
+    // The match itself proves the matched field, even without access there.
+    expect(rows.find((row) => row.label === 'Correo')).toMatchObject({ other: 'El mismo', same: 'Igual', otherHidden: false })
+    for (const label of ['Teléfono', 'RFC', 'Dirección principal', 'Mascotas', 'Cliente desde', 'Última compra aquí']) {
+      expect(rows.find((row) => row.label === label)).toMatchObject({ other: 'No visible desde aquí', same: '—', otherHidden: true })
+    }
+  })
+
+  it('a phone without read:CustomerPhone there says so in words; never compared', () => {
+    const other = read({ tenantId: 'norte', branchName: 'Sucursal Norte', customerName: 'Patricia Gómez Ibarra', fields: { ...read().fields!, phone: { kind: 'redacted' } } })
+    const rows = compareRows(compare([read(), other]))
+    expect(rows.find((row) => row.label === 'Teléfono')).toMatchObject({ other: 'Sin permiso para ver el teléfono', same: '—' })
+    expect(rows[0]).toMatchObject({ same: 'Igual' })
+  })
+
+  it('never shows money', () => {
+    const rows = compareRows(compare([read(), read({ tenantId: 'norte', branchName: 'Sucursal Norte' })]))
+    expect(JSON.stringify(rows)).not.toMatch(/\$|saldo|crédito/i)
   })
 })

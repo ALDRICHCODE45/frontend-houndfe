@@ -236,8 +236,13 @@ export function useCustomerEditor(options: CustomerEditorOptions = {}) {
     },
   })
 
+  // L10 L1: a linked save is in flight (preview → ask → save → apply): «Guardar» stays loading and a
+  // second click starts nothing, so a double click runs one flow.
+  const linkedSaveRunning = ref(false)
+
   const isPending = computed(
     () =>
+      linkedSaveRunning.value ||
       updateMutation.isPending.value ||
       createAddressMutation.isPending.value ||
       updateAddressMutation.isPending.value ||
@@ -275,6 +280,7 @@ export function useCustomerEditor(options: CustomerEditorOptions = {}) {
 
   function submitEdit(values: UpdateCustomerPayload, linked?: LinkedDecisionDraft[]) {
     if (!selectedCustomerId.value || !isEditOpen.value) return
+    if (linkedSaveRunning.value) return
     const variables = {
       customerId: selectedCustomerId.value,
       values,
@@ -288,19 +294,25 @@ export function useCustomerEditor(options: CustomerEditorOptions = {}) {
     }
     // T4: preview → (ask) → save here → apply. Cancel saves nothing and keeps the editor open.
     const { changes, after } = customerEditChanges(before, values)
-    void options.linkedApply.run({
-      customerId: variables.customerId,
-      changes,
-      after,
-      save: async () => {
-        try {
-          await updateMutation.mutateAsync(variables)
-          return true
-        } catch {
-          return false
-        }
-      },
-    })
+    linkedSaveRunning.value = true
+    void options.linkedApply
+      .run({
+        customerId: variables.customerId,
+        changes,
+        after,
+        save: async () => {
+          try {
+            await updateMutation.mutateAsync(variables)
+            return true
+          } catch {
+            return false
+          }
+        },
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        linkedSaveRunning.value = false
+      })
   }
 
   async function createAddress(

@@ -13,7 +13,7 @@ import { formatCentsMXN } from '../utils/currency.utils'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import { saleApprovalEvents } from '../utils/zeroPrice.utils'
 import { getDeliveryStatusBadge, getPaymentStatusBadge, saleBadgeTone } from '../utils/saleStatus.utils'
-import { SALE_PAYMENT_STATUS, SALE_STATUS } from '../constants/sale.constants'
+import { SALE_DETAIL_PAYMENT_METHOD, SALE_PAYMENT_STATUS, SALE_STATUS } from '../constants/sale.constants'
 import SaleDetailItemsList from '../components/SaleDetailItemsList.vue'
 import SaleDetailTotalsCard from '../components/SaleDetailTotalsCard.vue'
 import SaleDetailSalesDataCard from '../components/SaleDetailSalesDataCard.vue'
@@ -55,6 +55,8 @@ import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { useSaleCancellation } from '../composables/useSaleCancellation'
 import { useSaleHoldExpire } from '../composables/useSaleHoldExpire'
 import { storeCreditBalanceOf } from '@/core/shared/payments/storeCredit'
+// linked-customers T3b (handoff 76 §9.7): «Registrar pago» with store credit of linked branches.
+import { mapLinkedStoreCredit } from '@/features/POS/customers/api/customer.api'
 import '../styles/sales-detail-visual.css'
 
 declare const useToast: () => {
@@ -110,6 +112,16 @@ const canCancelSale = computed(
 )
 // Handoff 74 §3.2: changing the expected deductions when cancelling needs its own permission.
 const canEditCancelDeductions = computed(() => authStore.userCan('update', 'RefundDeduction'))
+// §9.7: the sale customer's per-branch store credit (switch on + real group), for «Registrar pago».
+// A single-branch user keeps main's tender (design/system.md «Single-branch users»).
+const saleLinkedStoreCredit = computed(() =>
+  (authStore.memberships?.length ?? 0) > 1 ? (mapLinkedStoreCredit(sale.value?.customer?.linkedStoreCredit) ?? null) : null,
+)
+// §9.7: a cancel returns each store-credit part to the branch it came from; said only to a user who
+// works in several branches (a single-branch user sees the dialog as before).
+const cancelStoreCreditNote = computed(
+  () => (authStore.memberships?.length ?? 0) > 1 && !!sale.value?.payments?.some((payment) => payment.method === SALE_DETAIL_PAYMENT_METHOD.STORE_CREDIT),
+)
 
 function onCancelDialogOpen(open: boolean) {
   cancelModalOpen.value = open
@@ -860,6 +872,7 @@ watch(
         :sale-id="sale.id"
         :debt-cents="sale.debtCents"
         :store-credit-balance-cents="storeCreditBalanceOf(sale.customer)"
+        :linked-store-credit="saleLinkedStoreCredit"
         :customer-id="sale.customer?.id ?? null"
         portal-class="hf-theme hf-ui hf-form-overlay sales-detail-portal"
         @success="debtModalOpen = false"
@@ -886,6 +899,7 @@ watch(
         :can-edit-deductions="canEditCancelDeductions"
         :refund-error="cancelRefundError"
         :result="cancelResult"
+        :store-credit-return-note="cancelStoreCreditNote"
         :ui="{ content: 'hf-theme hf-ui hf-form-overlay sales-detail-portal' }"
         @update:open="onCancelDialogOpen"
         @confirm="handleConfirmCancellation"

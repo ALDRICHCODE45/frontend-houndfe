@@ -19,6 +19,9 @@ const api = vi.hoisted(() => ({
 }))
 const grants = vi.hoisted(() => ({ value: new Set<string>() }))
 vi.mock('../../pets/pet.api', () => ({ petApi: api }))
+// L10 L4: every customer-links route is a spy, so «no cross-branch request» is asserted, not assumed.
+const linksApi = vi.hoisted(() => ({ getLinked: vi.fn(), preview: vi.fn(), apply: vi.fn(), getPreference: vi.fn(), setPreference: vi.fn() }))
+vi.mock('../../api/customer-links.api', async (importOriginal) => ({ ...(await importOriginal<object>()), customerLinksApi: linksApi }))
 vi.mock('@/features/auth/stores/useAuthStore', () => ({
   useAuthStore: () => ({
     currentTenantId: 't1',
@@ -402,5 +405,21 @@ describe('CustomerPetsSection · linked customers', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(run).not.toHaveBeenCalled()
+  })
+})
+
+// L10 L4 (T3b part A): without the linked-apply provider (single-branch user, or a screen without the
+// flow) a new pet saves as on main and no customer-links route is called.
+describe('CustomerPetsSection · without the linked provider (L10 L4)', () => {
+  it('creates the pet and calls no customer-links route', async () => {
+    api.create.mockResolvedValue({ ...makePet({ id: 'p9', name: 'Bruno' }), warnings: [] })
+    const wrapper = mountSection()
+    await flushPromises()
+    await wrapper.get('[data-testid="pets-add"]').trigger('click')
+    await wrapper.get('[data-testid="pet-form-name"]').setValue('Bruno')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.create).toHaveBeenCalledTimes(1)
+    for (const fn of Object.values(linksApi)) expect(fn).not.toHaveBeenCalled()
   })
 })

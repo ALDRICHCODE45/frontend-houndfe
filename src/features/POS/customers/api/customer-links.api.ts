@@ -14,6 +14,7 @@
  * T4 (phases 2-4):
  *   GET    /customer-links/decisions                §5.4 the possible-duplicates inbox (by cursor)
  *   POST   /customer-links/decisions/:id/resolve    §5.4 «Son el mismo» / «Son distintos»
+ *   GET    /customer-links/decisions/:id/compare    §5.4 «Comparar» (T3b part A; read only)
  *   POST   /customers/:id/linked/preview            §6   what an edit would change there
  *   POST   /customers/:id/linked/apply              §6   apply it (and «Reintentar» one branch)
  *   GET|PUT /me/preferences/linked-customers        §6   «¿Aplicar también en…?» preference
@@ -38,6 +39,11 @@ import {
   type CustomerLinkedPreview,
   type CustomerPreviewBranch,
   type CustomerPreviewSkipReason,
+  type CompareSideAddress,
+  type CompareSideFields,
+  type CompareSidePhone,
+  type DecisionCompare,
+  type DecisionCompareSide,
   type InboxPage,
   type InboxPair,
   type InboxStatus,
@@ -400,6 +406,50 @@ function parseInboxPair(raw: unknown, status: InboxStatus): InboxPair | null {
   }
 }
 
+function parseComparePhone(raw: unknown): CompareSidePhone | null {
+  if (!isRecord(raw)) return null
+  if (raw.redacted === true) return { kind: 'redacted' }
+  const phone = text(raw.phone)
+  return phone ? { kind: 'value', phoneCountryCode: text(raw.phoneCountryCode), phone } : null
+}
+
+function parseCompareAddress(raw: unknown): CompareSideAddress | null {
+  if (!isRecord(raw)) return null
+  return {
+    street: text(raw.street),
+    exteriorNumber: text(raw.exteriorNumber),
+    neighborhood: text(raw.neighborhood),
+    city: text(raw.city),
+    state: text(raw.state),
+    zipCode: text(raw.zipCode),
+  }
+}
+
+/** §5.4: only the documented fields survive (never money, even if a future server sent some). */
+function parseCompareFields(raw: unknown): CompareSideFields {
+  const fields = isRecord(raw) ? raw : {}
+  const pets = numOrNull(fields.petsCount)
+  return {
+    phone: parseComparePhone(fields.phone),
+    email: text(fields.email),
+    rfc: text(fields.rfc),
+    firstAddress: parseCompareAddress(fields.firstAddress),
+    petsCount: pets !== null && Number.isInteger(pets) && pets >= 0 ? pets : null,
+    createdAt: text(fields.createdAt),
+    lastPurchaseAt: text(fields.lastPurchaseAt),
+  }
+}
+
+function parseCompareSide(raw: unknown): DecisionCompareSide | null {
+  if (!isRecord(raw)) return null
+  const tenantId = text(raw.tenantId)
+  if (!tenantId) return null
+  const base = { tenantId, branchName: text(raw.branchName) ?? 'Otra sucursal', customerName: text(raw.customerName) ?? 'Cliente' }
+  // S5: anything but READ is name and branch only (no id, no fields), whatever else came.
+  if (raw.access !== 'READ') return { ...base, access: 'NONE', customerId: null, fields: null }
+  return { ...base, access: 'READ', customerId: text(raw.customerId), fields: parseCompareFields(raw.fields) }
+}
+
 function parseFieldPreview(raw: unknown): CustomerFieldPreview | null {
   if (!isRecord(raw)) return null
   if (raw.redacted === true) return { kind: 'redacted' }
@@ -603,6 +653,21 @@ export const customerLinksApi = {
         .map((item) => parseInboxPair(item, query.status))
         .filter((item): item is InboxPair => item !== null),
       nextCursor: text(body.nextCursor),
+    }
+  },
+
+  /** §5.4: both customers of a pair, this branch first; read only (`Cache-Control: no-store`). */
+  async compareDecision(decisionId: string): Promise<DecisionCompare> {
+    const { data } = await http.get<unknown>(`/customer-links/decisions/${decisionId}/compare`)
+    const body = isRecord(data) ? data : {}
+    const sides = list(body.sides).map(parseCompareSide)
+    const [here, other] = sides
+    if (sides.length !== 2 || !here || !other) throw new Error('COMPARE_MALFORMED')
+    return {
+      decisionId: text(body.decisionId) ?? decisionId,
+      status: body.status === 'DISTINCT' ? 'DISTINCT' : 'PENDING',
+      matchedBy: parseMatchedBy(body.matchedBy),
+      sides: [here, other],
     }
   },
 

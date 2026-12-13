@@ -12,7 +12,7 @@ import { mountWithUApp } from '@/test/mountWithUApp'
 import CustomerDuplicatesView from '../CustomerDuplicatesView.vue'
 import type { InboxPair } from '../../interfaces/customer-links.types'
 
-const api = vi.hoisted(() => ({ listDecisions: vi.fn(), resolveDecision: vi.fn(), undoDecision: vi.fn() }))
+const api = vi.hoisted(() => ({ listDecisions: vi.fn(), resolveDecision: vi.fn(), undoDecision: vi.fn(), compareDecision: vi.fn() }))
 vi.mock('../../api/customer-links.api', async (importOriginal) => ({ ...(await importOriginal<object>()), customerLinksApi: api }))
 const customerApi = vi.hoisted(() => ({ getById: vi.fn() }))
 vi.mock('../../api/customer.api', () => ({ customerApi }))
@@ -131,18 +131,70 @@ describe('CustomerDuplicatesView · Por revisar', () => {
     expect(inRow('3', 'Reintentar')).toBeDefined()
   })
 
-  it('«Comparar» shows this branch\'s data and, for the other, only what can be read', async () => {
-    customerApi.getById.mockResolvedValue({
-      id: 'c-3', fullName: 'Prueba LC 3', phoneCountryCode: '52', phone: '5533017789', email: 'p@mail.mx', addresses: [], activePetsCount: 0,
+  it('«Comparar» reads the compare endpoint: both sides\' fields, short dates, no money', async () => {
+    api.compareDecision.mockResolvedValue({
+      decisionId: '3', status: 'PENDING', matchedBy: ['PHONE'],
+      sides: [
+        { tenantId: 'centro', branchName: 'Sucursal Centro', access: 'READ', customerId: 'c-3', customerName: 'Prueba LC 3',
+          fields: { phone: { kind: 'value', phoneCountryCode: '52', phone: '5533017789' }, email: 'p@mail.mx', rfc: null, firstAddress: null, petsCount: 0, createdAt: '2024-06-02T18:00:00.000Z', lastPurchaseAt: null } },
+        { tenantId: 'n', branchName: 'Sucursal Norte', access: 'READ', customerId: 'o-3', customerName: 'Otro 3',
+          fields: { phone: { kind: 'redacted' }, email: 'otro@mail.mx', rfc: 'XAXX010101000', firstAddress: null, petsCount: 2, createdAt: '2025-01-10T18:00:00.000Z', lastPurchaseAt: '2026-11-20T18:00:00.000Z' } },
+      ],
     })
     await mountView()
     inRow('3', 'Comparar').click()
     await flushPromises()
-    expect(customerApi.getById).toHaveBeenCalledWith('c-3')
+    expect(api.compareDecision).toHaveBeenCalledWith('3')
+    expect(customerApi.getById).not.toHaveBeenCalled()
     const compare = rowOf('3').querySelector<HTMLElement>('[data-testid="duplicate-compare"]')!
     expect(compare.textContent).toContain('+52 55 3301 7789')
-    expect(compare.textContent).toContain('El mismo')
+    expect(compare.textContent).toContain('Sin permiso para ver el teléfono')
+    expect(compare.textContent).toContain('otro@mail.mx')
+    expect(compare.textContent).toContain('XAXX010101000')
+    expect(compare.textContent).toContain('2 activas')
+    expect(compare.textContent).toContain('10 ene 2025')
+    expect(compare.textContent).toContain('20 nov 2026')
+    expect(compare.textContent).not.toContain('No visible desde aquí')
+    expect(compare.textContent).not.toMatch(/\$/)
+    expect(inRow('3', 'Abrir en Sucursal Norte')).toBeDefined()
+  })
+
+  it('«Comparar» with NONE there: name and branch only, the rest «No visible desde aquí»', async () => {
+    api.compareDecision.mockResolvedValue({
+      decisionId: '2', status: 'PENDING', matchedBy: ['PHONE', 'EMAIL'],
+      sides: [
+        { tenantId: 'centro', branchName: 'Sucursal Centro', access: 'READ', customerId: 'c-2', customerName: 'Prueba LC 2',
+          fields: { phone: null, email: 'l@mail.mx', rfc: null, firstAddress: null, petsCount: null, createdAt: null, lastPurchaseAt: null } },
+        { tenantId: 'p', branchName: 'Sucursal Poniente', access: 'NONE', customerId: null, customerName: 'Lucía F.', fields: null },
+      ],
+    })
+    await mountView()
+    inRow('2', 'Comparar').click()
+    await flushPromises()
+    const compare = rowOf('2').querySelector<HTMLElement>('[data-testid="duplicate-compare"]')!
+    expect(compare.textContent).toContain('Lucía F.')
     expect(compare.textContent).toContain('No visible desde aquí')
+    expect(compare.textContent).toContain('El mismo')
+    expect([...rowOf('2').querySelectorAll('button')].some((el) => el.textContent?.includes('Abrir en'))).toBe(false)
+  })
+
+  it('a failed compare says so in words with «Reintentar»', async () => {
+    api.compareDecision.mockRejectedValueOnce({ response: { status: 500 } })
+    await mountView()
+    inRow('3', 'Comparar').click()
+    await flushPromises()
+    expect(rowOf('3').textContent).toContain('No se pudo cargar la comparación')
+    api.compareDecision.mockResolvedValueOnce({
+      decisionId: '3', status: 'PENDING', matchedBy: ['PHONE'],
+      sides: [
+        { tenantId: 'centro', branchName: 'Sucursal Centro', access: 'READ', customerId: 'c-3', customerName: 'Prueba LC 3', fields: null },
+        { tenantId: 'n', branchName: 'Sucursal Norte', access: 'NONE', customerId: null, customerName: 'Otro 3', fields: null },
+      ],
+    })
+    inRow('3', 'Reintentar').click()
+    await flushPromises()
+    expect(api.compareDecision).toHaveBeenCalledTimes(2)
+    expect(rowOf('3').querySelector('table')).not.toBeNull()
   })
 
   it('«Abrir» opens this branch\'s customer', async () => {

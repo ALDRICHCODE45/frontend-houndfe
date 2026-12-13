@@ -13,6 +13,7 @@ import SalesHistoryMetrics from './SalesHistoryMetrics.vue'
 import SalesHistoryMonthlyChart from './SalesHistoryMonthlyChart.vue'
 import SalesHistoryPetFilter from './SalesHistoryPetFilter.vue'
 import SalesHistoryStatusFilter from './SalesHistoryStatusFilter.vue'
+import type { LinkedStoreCredit } from '../interfaces/customer.types'
 import { formatCentsMXN } from '@/features/POS/sales/utils/currency.utils'
 import {
   STATUS_EMPTY_COPY,
@@ -26,6 +27,8 @@ const props = withDefaults(
     showMetrics?: boolean
     /** Doc 74 «Diferencias (T4)» 5: the customer's «Saldo a favor», for «Registrar pago». */
     storeCreditBalanceCents?: number | null
+    /** Handoff 76 §9.7 (linked-customers T3b): per-branch store credit, for «Registrar pago». */
+    linkedStoreCredit?: LinkedStoreCredit | null
   }>(),
   { showMetrics: true },
 )
@@ -293,6 +296,7 @@ const {
       :sale-id="chargeRequest.saleId"
       :debt-cents="chargeRequest.debtCents"
       :store-credit-balance-cents="storeCreditBalanceCents ?? 0"
+      :linked-store-credit="linkedStoreCredit ?? null"
       :customer-id="customer?.id ?? null"
       portal-class="hf-theme hf-ui hf-form-overlay"
       @success="onChargeSuccess"

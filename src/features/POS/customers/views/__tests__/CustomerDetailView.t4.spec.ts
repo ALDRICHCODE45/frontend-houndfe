@@ -408,3 +408,87 @@ describe('CustomerDetailView T4 — linked customer (board 05)', () => {
     expect(linksApi.preview).not.toHaveBeenCalled()
   })
 })
+
+// L10 M1 (T3b part A): «Archivar» (header ⋮) and «Restaurar» (archived banner) go through
+// useCustomerArchive's onDone; a linked customer of a multi-branch user is then asked about the others.
+describe('CustomerDetailView — archive / restore through the linked flow (L10 M1)', () => {
+  const linked = {
+    groupId: 'g',
+    branches: [{ tenantId: 'n', name: 'Sucursal Norte', access: 'EDIT', customerId: 'c-n', customerName: 'Ana', archived: false, differingFields: [], differingValues: {} }],
+    decisions: [],
+  }
+  const menuSelect = async (key: string) => {
+    ;(wrapper!.findComponent({ name: 'RowActionsMenu' }).vm as unknown as { $emit: (e: string, k: string) => void }).$emit('select', key)
+    await flushPromises()
+  }
+  beforeEach(() => {
+    api.archive.mockReset().mockResolvedValue(detail({ archivedAt: '2026-12-13T10:00:00.000Z' } as Partial<CustomerDetail>))
+    api.restore.mockReset().mockResolvedValue(detail())
+  })
+
+  it('linked: archiving asks to archive it in the other branches too', async () => {
+    setMemberships([CENTRO, NORTE])
+    linksApi.getLinked.mockResolvedValue(linked)
+    await mountPage()
+    await menuSelect('archive')
+    expect(api.archive).toHaveBeenCalledWith('c-1')
+    expect(linksApi.preview).toHaveBeenCalledWith('c-1', ['archiveCustomer'])
+    expect(document.body.textContent).toContain('¿Archivar también en otras sucursales?')
+  })
+
+  it('linked: «Restaurar» on an archived customer asks with restoreCustomer', async () => {
+    setMemberships([CENTRO, NORTE])
+    linksApi.getLinked.mockResolvedValue(linked)
+    api.getById.mockResolvedValue(detail({ archivedAt: '2026-12-01T10:00:00.000Z' } as Partial<CustomerDetail>))
+    await mountPage()
+    q('[data-testid="customer-detail-restore"]')!.click()
+    await flushPromises()
+    expect(api.restore).toHaveBeenCalledWith('c-1')
+    expect(linksApi.preview).toHaveBeenCalledWith('c-1', ['restoreCustomer'])
+  })
+
+  it('unlinked (multi-branch): archives here only, no preview', async () => {
+    setMemberships([CENTRO, NORTE])
+    await mountPage()
+    await menuSelect('archive')
+    expect(api.archive).toHaveBeenCalledWith('c-1')
+    expect(linksApi.preview).not.toHaveBeenCalled()
+  })
+
+  it('single-branch: archive and restore make no customer-links request', async () => {
+    setMemberships([CENTRO])
+    await mountPage()
+    await menuSelect('archive')
+    expect(api.archive).toHaveBeenCalledWith('c-1')
+    q('[data-testid="customer-detail-restore"]')?.click()
+    await flushPromises()
+    for (const fn of Object.values(linksApi)) expect(fn).not.toHaveBeenCalled()
+  })
+})
+
+// L10 L1 (T3b part A): while the edit preview of a linked customer is in flight, «Guardar» shows its
+// loading state and a second «Guardar» starts nothing (one flow, one preview).
+describe('CustomerDetailView — Save while the edit preview is in flight (L10 L1)', () => {
+  it('a double click starts one flow; the editor is loading until the preview answers', async () => {
+    setMemberships([CENTRO, NORTE])
+    linksApi.getLinked.mockResolvedValue({
+      groupId: 'g',
+      branches: [{ tenantId: 'n', name: 'Sucursal Norte', access: 'EDIT', customerId: 'c-n', customerName: 'Ana', archived: false, differingFields: [], differingValues: {} }],
+      decisions: [],
+    })
+    let answer!: (value: unknown) => void
+    linksApi.preview.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    await mountPage()
+    editor().vm.$emit('update:open', true)
+    ;(wrapper!.findComponent({ name: 'RowActionsMenu' }).vm as unknown as { $emit: (e: string, k: string) => void }).$emit('select', 'edit')
+    await flushPromises()
+    editor().vm.$emit('edit', { firstName: 'Ana Sofía', comments: 'Nueva nota' })
+    editor().vm.$emit('edit', { firstName: 'Ana Sofía', comments: 'Nueva nota' })
+    await flushPromises()
+    expect(linksApi.preview).toHaveBeenCalledTimes(1)
+    expect(editor().props('loading')).toBe(true)
+    answer(previewNorte)
+    await flushPromises()
+    expect(document.body.textContent).toContain('¿Aplicar también en otras sucursales?')
+  })
+})

@@ -416,6 +416,8 @@ export class SaleCommentError extends Error {
 /** Handoff 74 §7: the sale's customer also carries «Saldo a favor» (absent = 0). */
 export interface SaleDetailCustomer extends SaleActorRef {
   storeCreditBalanceCents?: number
+  /** Handoff 76 §9.7: per-branch store credit (switch on + real group). Raw: `mapLinkedStoreCredit`. */
+  linkedStoreCredit?: unknown
 }
 
 export interface SaleDetail {
@@ -680,6 +682,12 @@ export interface PaymentEntry {
  */
 export interface ChargePaymentEntry extends Omit<PaymentEntry, 'method'> {
   method: NonCreditPaymentMethod
+  /**
+   * Handoff 76 §9.7 (linked-customers T3b): a `store_credit` part taken from another linked branch.
+   * Only on store credit, only for another branch (this branch's part goes without it), each branch
+   * at most once. Absent on every other tender: the body stays as before.
+   */
+  sourceTenantId?: string
 }
 
 interface MultiPaymentChargePayload {
@@ -779,6 +787,8 @@ export interface DebtPaymentResponse {
   /** Doc 74 «Diferencias (T4)» 5: only when `store_credit` was sent — what it took and the balance left. */
   storeCreditAppliedCents?: number
   storeCreditBalanceCents?: number
+  /** Handoff 76 §9.7: only when store credit of another branch was used, one row per such branch. */
+  storeCreditSources?: Array<{ tenantId: string; appliedCents: number; balanceAfterCents: number }>
 }
 
 export type DebtPaymentDomainErrorCode =
@@ -945,6 +955,11 @@ export interface SaleDraftCustomer {
    * through `storeCreditBalanceOf` (never trusted raw).
    */
   storeCreditBalanceCents?: number
+  /**
+   * Handoff 76 §9.7 (linked-customers T3b): the per-branch store credit, only with «Saldo a favor
+   * compartido» on and a real link group. Raw: read it through `mapLinkedStoreCredit`.
+   */
+  linkedStoreCredit?: unknown
 }
 
 export interface AssignCustomerPayload {

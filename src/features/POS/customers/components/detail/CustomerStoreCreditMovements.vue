@@ -94,8 +94,9 @@ const emit = defineEmits<{
               >
                 {{ movement.sale.folio }}
               </RouterLink>
+              <!-- T3b: another branch's refund lives in that branch; no link that would not find it. -->
               <RouterLink
-                v-if="movement.refundId"
+                v-if="movement.refundId && !otherBranchSaleText(movement.sale)"
                 :to="refundLink(movement.refundId)"
                 class="font-medium text-(--hf-action) underline-offset-2 hover:underline"
               >
