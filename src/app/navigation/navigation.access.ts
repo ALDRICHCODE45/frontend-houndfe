@@ -6,6 +6,7 @@ import type {
   PermissionRequirement,
   PermissionTuple,
 } from './navigation.types'
+import { serverAccessFor } from './navigation.serverAccess'
 
 /**
  * Access guard predicate. Consumers build this once from the auth store and
@@ -22,6 +23,12 @@ export type CanAccess = (permission?: PermissionRequirement, requiresSuperAdmin?
 export interface AccessAuthStore {
   readonly isSuperAdmin: boolean
   userCan: (action: PermissionTuple[0], subject: PermissionTuple[1]) => boolean
+  /**
+   * The session branch (linked-customers L13-F1): with it, the few tuples the server answers for every
+   * branch (`navigation.serverAccess.ts`) use that answer; without it, the session check only.
+   */
+  readonly currentTenantId?: string | null
+  readonly currentTenant?: { readonly id: string } | null
 }
 
 /** Whether a requirement is the «any of» form (an array of tuples) rather than one tuple. */
@@ -56,7 +63,12 @@ export function buildCanAccess(authStore: AccessAuthStore): CanAccess {
   return (permission, requiresSuperAdmin) => {
     if (requiresSuperAdmin && !authStore.isSuperAdmin) return false
     if (!permission) return true
-    return satisfiesPermission(permission, (action, subject) => authStore.userCan(action, subject))
+    return satisfiesPermission(
+      permission,
+      (action, subject) =>
+        serverAccessFor(action, subject, authStore.currentTenantId || authStore.currentTenant?.id) ??
+        authStore.userCan(action, subject),
+    )
   }
 }
 

@@ -67,6 +67,33 @@ describe('sharedCreditView (§9.6)', () => {
   })
 })
 
+// L13-F4: the available is the server's (§9.6: this branch's limit − the group debt, computed there).
+// The fixtures below make the server's value differ from limit − debt on purpose: the FE must show
+// the server's, never recompute it; an unknown available reads «—», never $0.00.
+describe('sharedCreditView — the available is the server\'s (L13-F4)', () => {
+  it('shows the server available even when it differs from limit − debt', () => {
+    // limit $2,000.00 − debt $1,500.00 would be $500.00; the server says $123.45.
+    const shared = { ...credit().shared!, availableCents: 12345 }
+    expect(sharedCreditView(credit({ shared }), 'Sucursal Norte')!.available).toBe('Disponible: $123.45 de $2,000.00')
+  })
+
+  it('an unknown available (null) reads «—», not $0.00, and claims no excess', () => {
+    const shared = { ...credit().shared!, availableCents: null }
+    const view = sharedCreditView(credit({ shared }), 'Sucursal Norte')!
+    expect(view.available).toBe('Disponible: — de $2,000.00')
+    expect(view.available).not.toContain('$0.00')
+    expect(view.overLimit).toBeNull()
+  })
+
+  it('the excess over the limit comes from the server available, not from debt − limit', () => {
+    // debt $1,500.00 is under the $2,000.00 limit, but the server says the group is $75.00 over.
+    const shared = { ...credit().shared!, availableCents: -7500 }
+    expect(sharedCreditView(credit({ shared }), 'Sucursal Norte')!.overLimit).toBe(
+      'La deuda total pasa el límite de esta sucursal por $75.00',
+    )
+  })
+})
+
 describe('linkedStoreCreditView (§9.7)', () => {
   const linked: LinkedStoreCredit = {
     totalAvailableCents: 30000,

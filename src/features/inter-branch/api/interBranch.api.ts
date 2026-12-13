@@ -5,11 +5,14 @@
  * - `GET /inter-branch/store-credit/movements?tenantId=&cursor=&limit=` → newest first, opaque cursor.
  * - `POST /inter-branch/store-credit/settlements` → records that the debtor paid the creditor (201). It
  *   moves no cash and no store credit.
+ * - `GET /inter-branch/store-credit/access` → `{ canRead, readableTenantIds, canSettleIn }` (never 403);
+ *   a malformed answer is a failure, so callers keep the session-permission check.
  * Visibility is the server's: branches where the user is a member with read:InterBranchBalance (the
  * session branch neither is needed nor enough). Malformed rows are dropped, never invented.
  */
 import { http } from '@/core/shared/api/http'
 import type {
+  InterBranchAccess,
   InterBranchBalance,
   InterBranchMovement,
   InterBranchMovementsPage,
@@ -22,6 +25,20 @@ export const INTER_BRANCH_MOVEMENTS_PAGE_SIZE = 50
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object'
 const isCents = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+
+const ids = (value: unknown[]): string[] => value.filter((id): id is string => typeof id === 'string' && id.length > 0)
+
+function mapAccess(data: unknown): InterBranchAccess {
+  if (
+    !isRecord(data) ||
+    typeof data.canRead !== 'boolean' ||
+    !Array.isArray(data.readableTenantIds) ||
+    !Array.isArray(data.canSettleIn)
+  ) {
+    throw new Error('INTER_BRANCH_ACCESS_MALFORMED')
+  }
+  return { canRead: data.canRead, readableTenantIds: ids(data.readableTenantIds), canSettleIn: ids(data.canSettleIn) }
+}
 
 function mapRef(value: unknown): InterBranchRef | null {
   if (!isRecord(value) || typeof value.tenantId !== 'string' || typeof value.name !== 'string' || !value.name) return null
@@ -65,6 +82,11 @@ export function mapInterBranchMovement(raw: unknown): InterBranchMovement | null
 }
 
 export const interBranchApi = {
+  async access(): Promise<InterBranchAccess> {
+    const { data } = await http.get<unknown>('/inter-branch/store-credit/access')
+    return mapAccess(data)
+  },
+
   async balances(): Promise<InterBranchBalance[]> {
     const { data } = await http.get<unknown>('/inter-branch/store-credit/balances')
     const items = isRecord(data) && Array.isArray(data.items) ? data.items : []
@@ -96,7 +118,7 @@ export const interBranchApi = {
     const answer = isRecord(data) ? data : {}
     return {
       movement: mapInterBranchMovement(answer.movement),
-      netCents: isCents(answer.netCents) ? answer.netCents : 0,
+      netCents: isCents(answer.netCents) ? answer.netCents : null,
     }
   },
 }

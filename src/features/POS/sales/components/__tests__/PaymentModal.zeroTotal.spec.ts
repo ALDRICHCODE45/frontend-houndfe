@@ -68,3 +68,37 @@ describe('PaymentModal (real slideover) — a $0.00 total', () => {
     expect(submits).toEqual([{ method: 'transfer', amountCents: 0 }])
   })
 })
+
+// linked-customers fix unit (L15-L2): the one-click latch must not swallow a click when the parent never
+// starts submitting — a $0.00 total opens the zero-total approval dialog instead of charging, and the
+// cashier may close it and confirm again at once.
+describe('PaymentModal — the one-click latch and the zero-total approval (L15-L2)', () => {
+  it('a second «Confirmar cobro» right after the parent opened the approval (never submitting) is emitted', async () => {
+    const submits: unknown[] = []
+    const Host = defineComponent({
+      setup: () => () =>
+        h(UApp, null, {
+          default: () =>
+            h(PaymentModal, {
+              open: true,
+              totalCents: 0,
+              saleId: 'sale-1',
+              isSubmitting: false,
+              onSubmit: (event: { payload: unknown }) => submits.push(event.payload),
+            }),
+        }),
+    })
+    mounted.push(
+      mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }]] }, attachTo: document.body }),
+    )
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('[data-method="transfer"]')!.click()
+    await flushPromises()
+    const confirm = () => document.querySelector<HTMLButtonElement>('[data-testid="confirm-charge"]')!
+    confirm().click()
+    await flushPromises()
+    confirm().click()
+    await flushPromises()
+    expect(submits).toHaveLength(2)
+  })
+})

@@ -40,13 +40,15 @@ export function sharedCreditView(credit: CustomerCreditBlock, hereName: string):
   const shared = credit.shared
   if (!shared) return null
   const limit = credit.enabled ? credit.limitCents : null
+  // L13-F4: the available is the server's (this limit − the group debt, computed there), never
+  // recomputed here; unknown (`null`) reads «—», never $0.00. A negative one is the excess.
+  const serverAvailable = shared.availableCents
   let available = NO_CREDIT_TEXT
   if (credit.enabled) {
-    available = limit === null
-      ? NO_LIMIT_TEXT
-      : `Disponible: ${formatCentsMXN(Math.max(0, shared.availableCents ?? 0))} de ${formatCentsMXN(limit)}`
+    const amount = serverAvailable === null ? '—' : formatCentsMXN(Math.max(0, serverAvailable))
+    available = limit === null ? NO_LIMIT_TEXT : `Disponible: ${amount} de ${formatCentsMXN(limit)}`
   }
-  const over = limit === null ? 0 : shared.openDebtCents - limit
+  const over = limit === null || serverAvailable === null ? 0 : -serverAvailable
   return {
     title: SHARED_CREDIT_TITLE,
     debt: formatCentsMXN(shared.openDebtCents),

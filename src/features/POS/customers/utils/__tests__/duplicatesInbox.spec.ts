@@ -72,7 +72,8 @@ describe('compareRows (§5.4 compare: both sides, only readable data, S5)', () =
       ['Dirección principal', 'Cerro San Andrés #88, Campestre Churubusco, CDMX, CDMX, CP 04200', '—', 'Distinto'],
       ['Mascotas', '1 activa', 'Sin mascotas', 'Distinto'],
       ['Cliente desde', '2 jun 2024', '2 jun 2024', '—'],
-      ['Última compra aquí', '20 nov 2026', 'Sin compras', '—'],
+      // Info finding (L15): each side's last purchase is in its own branch, said per side.
+      ['Última compra', '20 nov 2026 en Sucursal Centro', 'Sin compras en Sucursal Norte', '—'],
     ])
     expect(rows.every((row) => row.otherHidden === false)).toBe(true)
   })
@@ -83,7 +84,7 @@ describe('compareRows (§5.4 compare: both sides, only readable data, S5)', () =
     expect(rows[0]).toMatchObject({ label: 'Nombre', other: 'Pati G.', same: 'Distinto', otherHidden: false })
     // The match itself proves the matched field, even without access there.
     expect(rows.find((row) => row.label === 'Correo')).toMatchObject({ other: 'El mismo', same: 'Igual', otherHidden: false })
-    for (const label of ['Teléfono', 'RFC', 'Dirección principal', 'Mascotas', 'Cliente desde', 'Última compra aquí']) {
+    for (const label of ['Teléfono', 'RFC', 'Dirección principal', 'Mascotas', 'Cliente desde', 'Última compra']) {
       expect(rows.find((row) => row.label === label)).toMatchObject({ other: 'No visible desde aquí', same: '—', otherHidden: true })
     }
   })
@@ -93,6 +94,14 @@ describe('compareRows (§5.4 compare: both sides, only readable data, S5)', () =
     const rows = compareRows(compare([read(), other]))
     expect(rows.find((row) => row.label === 'Teléfono')).toMatchObject({ other: 'Sin permiso para ver el teléfono', same: '—' })
     expect(rows[0]).toMatchObject({ same: 'Igual' })
+  })
+
+  it('never says «aquí» for the other side\'s last purchase', () => {
+    const rows = compareRows(compare([read(), read({ tenantId: 'norte', branchName: 'Sucursal Norte' })]))
+    const last = rows.find((row) => row.label === 'Última compra')!
+    expect(last.here).toBe('20 nov 2026 en Sucursal Centro')
+    expect(last.other).toBe('20 nov 2026 en Sucursal Norte')
+    expect(JSON.stringify(rows)).not.toContain('aquí')
   })
 
   it('never shows money', () => {

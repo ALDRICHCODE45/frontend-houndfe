@@ -52,6 +52,18 @@ export interface InterBranchSettlementPayload {
 
 export interface InterBranchSettlementResult {
   movement: InterBranchMovement | null
-  /** What the debtor still owes after it. */
-  netCents: number
+  /** What the debtor still owes after it; `null` when the answer did not say (never read as 0). */
+  netCents: number | null
+}
+
+/**
+ * GET /inter-branch/store-credit/access (§9.8): the signal for the report's menu entry and route. The
+ * session permissions (`/auth/me`) are the session branch's only and cannot answer it. `canRead` ⇔
+ * balances / movements do not answer 403; a settlement passes when its debtor OR creditor is in
+ * `canSettleIn`. A snapshot: the routes stay the authority.
+ */
+export interface InterBranchAccess {
+  canRead: boolean
+  readableTenantIds: string[]
+  canSettleIn: string[]
 }

@@ -131,8 +131,8 @@ function mountList() {
         OrderHandoverDialog: { props: ['open', 'saleId', 'openDebtCents', 'title'], template: '<div data-testid="handover-dialog-stub" :data-open="String(open)" :data-sale="saleId" :data-debt="openDebtCents" :data-title="title" />' },
         OrderRowLabelHost: { props: ['open', 'saleId', 'action'], template: '<div data-testid="label-host-stub" :data-open="String(open)" :data-sale="saleId" :data-action="action" />' },
         DebtPaymentModal: {
-          props: ['open', 'saleId', 'debtCents', 'storeCreditBalanceCents'],
-          template: '<div data-testid="debt-modal-stub" :data-open="String(open)" :data-sale="saleId" :data-balance="String(storeCreditBalanceCents)" />',
+          props: ['open', 'saleId', 'debtCents', 'storeCreditBalanceCents', 'linkedStoreCredit'],
+          template: '<div data-testid="debt-modal-stub" :data-open="String(open)" :data-sale="saleId" :data-balance="String(storeCreditBalanceCents)" :data-linked="linkedStoreCredit === undefined ? \'undefined\' : linkedStoreCredit === null ? \'null\' : linkedStoreCredit.branches.map((b) => b.tenantId + \':\' + b.balanceCents).join(\',\')" />',
         },
       },
     },
@@ -192,5 +192,43 @@ describe('OrdersListView — «Cobrar saldo» and store credit', () => {
     const wrapper = mountList()
     await flushPromises()
     expect((await openCollect(wrapper)).attributes('data-balance')).toBe('0')
+  })
+})
+
+// linked-customers fix unit (fix 7, handoff 76 §9.7; L14 decision): «Cobrar saldo» from «Pedidos» uses the
+// per-branch store credit when the row's customer carries `linkedStoreCredit` (§9.7 lists it on the sale
+// detail and drafts, not on GET /sales rows, so today a row rarely has it). Without it: as on main.
+describe('OrdersListView — «Cobrar saldo» with store credit of linked branches', () => {
+  const LINKED = {
+    totalAvailableCents: 52000,
+    branches: [
+      { tenantId: 'tenant-1', name: 'Sucursal Norte', balanceCents: 17000, current: true },
+      { tenantId: 'centro', name: 'Sucursal Centro', balanceCents: 35000, current: false },
+    ],
+  }
+
+  it('a row whose customer carries linkedStoreCredit hands the branches to the sheet (also for a single-branch user)', async () => {
+    state.data.value = [{ ...pickupRow, customer: { id: 'c-1', name: 'Prueba LC', storeCreditBalanceCents: 17000, linkedStoreCredit: LINKED } as never }]
+    const wrapper = mountList()
+    await flushPromises()
+    const debt = await openCollect(wrapper)
+    expect(debt.attributes('data-linked')).toBe('tenant-1:17000,centro:35000')
+    expect(debt.attributes('data-balance')).toBe('17000')
+  })
+
+  it('without the block the sheet gets null (main\'s tender) and nothing extra is asked', async () => {
+    state.data.value = [pickupRow]
+    const wrapper = mountList()
+    await flushPromises()
+    const debt = await openCollect(wrapper)
+    expect(debt.attributes('data-linked')).toBe('null')
+    expect(http.get).not.toHaveBeenCalled()
+  })
+
+  it('a malformed block is ignored (null)', async () => {
+    state.data.value = [{ ...pickupRow, customer: { id: 'c-1', name: 'Prueba LC', linkedStoreCredit: { branches: 'x' } } as never }]
+    const wrapper = mountList()
+    await flushPromises()
+    expect((await openCollect(wrapper)).attributes('data-linked')).toBe('null')
   })
 })

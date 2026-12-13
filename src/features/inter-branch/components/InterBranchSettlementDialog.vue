@@ -5,6 +5,8 @@
  * Records that the debtor paid the creditor. It moves no cash and no store credit, and the dialog says
  * so before the button. The amount starts at the whole net and cannot pass it (the server also refuses
  * with 422 SETTLEMENT_EXCEEDS_BALANCE, said in words in the right direction). Optional note ≤ 500.
+ * L13-F2: after that 422 the dialog takes the server's current net (`netCents`): the debt line,
+ * «Hasta $…» and the cap follow it, and with nothing owed the submit stays off.
  */
 import { computed, ref, useId, watch } from 'vue'
 import HfMoneyInput from '@/core/shared/components/form/HfMoneyInput.vue'
@@ -15,6 +17,7 @@ import {
   settlementAmountError,
   settlementDialogCopy,
   settlementErrorMessage,
+  settlementExceededNet,
 } from '../utils/interBranchCopy'
 
 const props = defineProps<{
@@ -27,7 +30,12 @@ const emit = defineEmits<{ settled: [amountCents: number, result: InterBranchSet
 
 const uid = useId()
 const ids = { amount: `${uid}-amount`, note: `${uid}-note`, hint: `${uid}-hint` }
-const copy = computed(() => settlementDialogCopy(props.balance))
+// The net the dialog trusts: the list's, until a 422 says what is owed today.
+const serverNet = ref<number | null>(null)
+const current = computed<InterBranchBalance>(() =>
+  serverNet.value === null ? props.balance : { ...props.balance, netCents: serverNet.value },
+)
+const copy = computed(() => settlementDialogCopy(current.value))
 const amountCents = ref<number | null>(props.balance.netCents)
 const note = ref('')
 const parseError = ref<string | null>(null)
@@ -37,6 +45,7 @@ const saveError = ref<string | null>(null)
 watch(
   () => props.balance,
   (balance) => {
+    serverNet.value = null
     amountCents.value = balance.netCents
     note.value = ''
     touched.value = false
@@ -44,9 +53,16 @@ watch(
   },
 )
 
-const amountError = computed(() => settlementAmountError(amountCents.value, props.balance))
-const shownAmountError = computed(() => (touched.value || amountCents.value !== props.balance.netCents ? amountError.value : null))
-const canSubmit = computed(() => !amountError.value && !parseError.value && !props.saving && note.value.trim().length <= SETTLEMENT_NOTE_MAX)
+const amountError = computed(() => settlementAmountError(amountCents.value, current.value))
+const shownAmountError = computed(() => (touched.value || amountCents.value !== current.value.netCents ? amountError.value : null))
+const canSubmit = computed(
+  () =>
+    current.value.netCents > 0 &&
+    !amountError.value &&
+    !parseError.value &&
+    !props.saving &&
+    note.value.trim().length <= SETTLEMENT_NOTE_MAX,
+)
 
 async function submit() {
   touched.value = true
@@ -64,6 +80,8 @@ async function submit() {
     open.value = false
   } catch (error) {
     saveError.value = settlementErrorMessage(error, props.balance)
+    const net = settlementExceededNet(error)
+    if (net !== null) serverNet.value = net
   }
 }
 </script>
@@ -98,7 +116,7 @@ async function submit() {
             @blur="touched = true"
           />
           <p v-if="!shownAmountError" :id="ids.hint" class="hf-figure text-[13px] text-(--hf-muted)">
-            Hasta {{ formatCentsMXN(balance.netCents) }}.
+            Hasta {{ formatCentsMXN(current.netCents) }}.
           </p>
         </div>
 

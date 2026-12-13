@@ -156,8 +156,6 @@ import {
 } from '@/core/shared/payments/storeCredit'
 // linked-customers T3b (handoff 76 §9.7): store credit of linked branches in the charge.
 import { mapLinkedStoreCredit } from '@/features/POS/customers/api/customer.api'
-import { worksInSeveralBranches } from '@/features/POS/customers/utils/linkedCustomers'
-import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import {
   readLinkedStoreCreditError,
   storeCreditPartLabel,
@@ -249,26 +247,20 @@ const draftCustomerCredit = useDraftCustomerCredit(() => activeDraft.value?.cust
 // Handoff 74 §7: «Saldo a favor» of the draft's customer (absent = 0), for the charge sheet.
 const draftStoreCreditCents = computed(() => storeCreditBalanceOf(activeDraft.value?.customer))
 // linked-customers T3b (§9.7): the draft customer's per-branch store credit (switch on + real group);
-// absent → the sheet keeps main's tender.
-// A single-branch user keeps main's tender (design/system.md «Single-branch users»).
-// Read like `useSafeTenantId` (a context without Pinia reads as single-branch: main's tender).
-const multiBranchUser = computed(() => {
-  try {
-    return worksInSeveralBranches(useAuthStore().memberships)
-  } catch {
-    return false
-  }
-})
-const draftLinkedStoreCredit = computed(() =>
-  multiBranchUser.value ? (mapLinkedStoreCredit(activeDraft.value?.customer?.linkedStoreCredit) ?? null) : null,
-)
-/** The store-credit sources of a draft's customer, `null` without `linkedStoreCredit` (or for a single-branch user). */
+// absent → the sheet keeps main's tender. L15-M1 / L14 decision: the business switch is the authority
+// (the server sends the block only with it on), so a single-branch cashier sees the rows too.
+const draftLinkedStoreCredit = computed(() => mapLinkedStoreCredit(activeDraft.value?.customer?.linkedStoreCredit) ?? null)
+/** The store-credit sources of a draft's customer, `null` without `linkedStoreCredit`. */
 function linkedSourcesOf(saleId: string): StoreCreditSource[] | null {
-  if (!multiBranchUser.value) return null
   return storeCreditSourcesOf(mapLinkedStoreCredit(drafts.value.find((draft) => draft.id === saleId)?.customer?.linkedStoreCredit))
 }
 /** §9.7: what the receipt says of each store-credit part, only when one came from another branch. */
 const latestChargeStoreCreditParts = ref<string[]>([])
+/**
+ * L15-L3: the branch whose available the last 422 STORE_CREDIT_INSUFFICIENT said, handed to the sheet so
+ * it lowers that branch at once (like «Registrar pago» and «Cobrar todo») until fresh drafts arrive.
+ */
+const chargeStoreCreditRefusal = shallowRef<{ tenantId: string; availableCents: number } | null>(null)
 
 // Live audit H1 (handoff 70 §2, §8.1): the catalog cards may add units held by deferred sales when the
 // branch allows them with a manager PIN (the charge asks for it).
@@ -1706,6 +1698,7 @@ async function handleChargeDraft(
   idempotencyKey: string,
 ) {
   inlineAmountError.value = null
+  chargeStoreCreditRefusal.value = null
   // Handoff 67 order: LINE_PRICE_MISSING is checked before the $0.00 total, so with a line still
   // without approval the charge goes out as is (no manager PIN asked for nothing). S5 (owner decision
   // 2026-12-09): when every line is a gift or an approved line without price, no total PIN either.
@@ -1782,6 +1775,9 @@ async function handleChargeError(saleId: string, error: unknown, sentBody?: obje
   if (linkedRefusal) {
     freshKeySignal.value += 1
     inlineAmountError.value = linkedRefusal.message
+    if (linkedRefusal.code === 'STORE_CREDIT_INSUFFICIENT' && linkedRefusal.tenantId && linkedRefusal.availableCents !== undefined) {
+      chargeStoreCreditRefusal.value = { tenantId: linkedRefusal.tenantId, availableCents: linkedRefusal.availableCents }
+    }
     await queryClient.invalidateQueries({ queryKey: saleQueryKeys.drafts(tenantId.value) })
     return
   }
@@ -2867,6 +2863,7 @@ useGlobalSearchContext({
       :credit-days-source="draftCustomerCredit.daysSource.value"
       :store-credit-balance-cents="draftStoreCreditCents"
       :linked-store-credit="draftLinkedStoreCredit"
+      :store-credit-refusal="chargeStoreCreditRefusal"
       :shipping-address="activeDraft.shippingAddress ?? null"
       :total-cents="paymentTotalCents"
       :order-method="paymentOrderMethod"

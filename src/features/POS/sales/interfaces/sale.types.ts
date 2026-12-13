@@ -355,6 +355,11 @@ export interface SaleDetailPayment {
   paymentMethodId?: string
   paymentMethodName?: string
   paymentMethodSubtitle?: string | null
+  /**
+   * Handoff 76 §9.7 (linked-customers L15-L4): the branch a `store_credit` row came from, when the
+   * server says it (GET /sales/:id does not carry it today; asked to the backend). Absent = unknown.
+   */
+  sourceTenantId?: string
 }
 
 export type SaleTimelineEvent =

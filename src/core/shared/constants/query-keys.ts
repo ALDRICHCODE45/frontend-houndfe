@@ -426,6 +426,11 @@ export const linkedMoneySettingsQueryKeys = {
 export const interBranchQueryKeys = {
   all: (tenantId: string) => ['inter-branch', tenantId] as const,
   balances: (tenantId: string) => ['inter-branch', tenantId, 'balances'] as const,
+  /**
+   * GET …/access (§9.8, L13-F1): cached for the session; the shared cache is cleared on a branch
+   * switch, so the next read asks again.
+   */
+  access: (tenantId: string) => ['inter-branch', tenantId, 'access'] as const,
   /** `branchTenantId` null = every pair the user can see. */
   movements: (tenantId: string, branchTenantId: string | null) =>
     ['inter-branch', tenantId, 'movements', branchTenantId ?? 'all'] as const,

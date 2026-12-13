@@ -237,6 +237,59 @@ describe('DebtPaymentModal — without linkedStoreCredit (byte-identical to main
   })
 })
 
+// L15-L5: transfer, card «crédito», a partial abono (the rest stays on account) and a split, with and
+// without `linkedStoreCredit`; each body pinned as main sends it (captured by running these scenarios
+// against main's DebtPaymentModal.vue). The block changes nothing when store credit is not used.
+describe('DebtPaymentModal — transfer, credit card, partial and split stay as on main (L15-L5)', () => {
+  const MAIN_BODIES: Record<string, unknown> = {
+    transfer: { payments: [{ method: 'transfer', amountCents: 20000, reference: 'SPEI-778' }] },
+    cardCredit: { payments: [{ method: 'card_credit', amountCents: 20000 }] },
+    partial: { payments: [{ method: 'cash', amountCents: 5000 }], cashSessionId: 'sess-1' },
+    split: {
+      payments: [
+        { method: 'cash', amountCents: 8000 },
+        { method: 'transfer', amountCents: 12000, reference: 'SPEI-778' },
+      ],
+      cashSessionId: 'sess-1',
+    },
+  }
+
+  async function scenario(name: string, linked: unknown) {
+    submitSafeMock.mockClear()
+    const wrapper = mountModal({ storeCreditBalanceCents: 17000, linkedStoreCredit: linked })
+    if (name === 'transfer') {
+      await wrapper.get('[data-testid="payment-method-tile-transfer"]').trigger('click')
+      await wrapper.get('[data-testid="payment-reference-0"]').setValue('SPEI-778')
+    } else if (name === 'cardCredit') {
+      await wrapper.get('[data-testid="payment-method-tile-card_credit"]').trigger('click')
+    } else if (name === 'partial') {
+      await wrapper.get('[data-testid="payment-method-tile-cash"]').trigger('click')
+      await wrapper.get('[data-testid="payment-amount-0"]').setValue('50')
+      await wrapper.get('[data-testid="payment-amount-0"]').trigger('blur')
+    } else {
+      await wrapper.get('[data-testid="payment-method-tile-cash"]').trigger('click')
+      await wrapper.get('[data-testid="payment-amount-0"]').setValue('80')
+      await wrapper.get('[data-testid="payment-amount-0"]').trigger('blur')
+      await wrapper.get('[data-testid="payment-method-tile-transfer"]').trigger('click')
+      await wrapper.get('[data-testid="payment-amount-1"]').setValue('120')
+      await wrapper.get('[data-testid="payment-amount-1"]').trigger('blur')
+      await wrapper.get('[data-testid="payment-reference-1"]').setValue('SPEI-778')
+    }
+    await flushPromises()
+    await confirm(wrapper).trigger('click')
+    await flushPromises()
+    const body = submitted()[0]?.payload
+    wrapper.unmount()
+    return body
+  }
+
+  it.each(['transfer', 'cardCredit', 'partial', 'split'])('%s: the same body without the block, with null and with it', async (name) => {
+    for (const linked of [undefined, null, LINKED]) {
+      expect(await scenario(name, linked)).toEqual(MAIN_BODIES[name])
+    }
+  })
+})
+
 describe('DebtPaymentModal — store credit from linked branches', () => {
   it('fills this branch first, then the next; one part per branch; the sources reach the composable', async () => {
     const wrapper = mountModal({ storeCreditBalanceCents: 17000, linkedStoreCredit: LINKED, debtCents: 30000 })

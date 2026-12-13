@@ -268,6 +268,66 @@ describe('CustomerCollectionSlideover — without linkedStoreCredit (byte-identi
   })
 })
 
+// L15-L5: transfer, card «crédito», a partial collection (the rest stays on account) and a split, with
+// and without `linkedStoreCredit`; each tender list pinned as main builds it (captured by running these
+// scenarios against main's CustomerCollectionSlideover.vue). The block changes nothing without store credit.
+describe('CustomerCollectionSlideover — transfer, credit card, partial and split stay as on main (L15-L5)', () => {
+  const MAIN_TENDERS: Record<string, unknown> = {
+    transfer: [{ method: 'transfer', amountCents: 100000, reference: 'SPEI-778' }],
+    cardCredit: [{ method: 'card_credit', amountCents: 100000 }],
+    partial: [{ method: 'cash', amountCents: 10000 }],
+    split: [
+      { method: 'cash', amountCents: 40000 },
+      { method: 'transfer', amountCents: 60000, reference: 'SPEI-778' },
+    ],
+  }
+
+  async function typeReference(index: number, value: string) {
+    const input = (q(`input[data-testid="collection-reference-${index}"]`) ?? q(`[data-testid="collection-reference-${index}"] input`)) as HTMLInputElement
+    input.value = value
+    input.dispatchEvent(new Event('input'))
+    input.dispatchEvent(new Event('blur'))
+    await flushPromises()
+  }
+
+  async function scenario(name: string, linked: unknown) {
+    fake.setPayments.mockReset()
+    fake.preview.value = makePreview({ debtCents: 100000 })
+    mountSheet({ storeCreditBalanceCents: 17000, linkedStoreCredit: linked })
+    await flushPromises()
+    if (name === 'transfer') {
+      q('[data-testid="collection-method-transfer"]')!.click()
+      await flushPromises()
+      await typeReference(0, 'SPEI-778')
+    } else if (name === 'cardCredit') {
+      q('[data-testid="collection-method-card_credit"]')!.click()
+      await flushPromises()
+    } else if (name === 'partial') {
+      q('[data-testid="collection-method-cash"]')!.click()
+      await flushPromises()
+      await typeAmount(0, '100')
+    } else {
+      q('[data-testid="collection-method-cash"]')!.click()
+      await flushPromises()
+      await typeAmount(0, '400')
+      q('[data-testid="collection-method-transfer"]')!.click()
+      await flushPromises()
+      await typeReference(1, 'SPEI-778')
+    }
+    const tenders = fake.setPayments.mock.lastCall?.[0]
+    wrapper?.vm.$root?.$?.appContext.app.unmount()
+    wrapper = undefined
+    document.body.innerHTML = ''
+    return JSON.parse(JSON.stringify(tenders ?? null))
+  }
+
+  it.each(['transfer', 'cardCredit', 'partial', 'split'])('%s: the same tenders without the block, with null and with it', async (name) => {
+    for (const linked of [undefined, null, LINKED]) {
+      expect(await scenario(name, linked)).toEqual(MAIN_TENDERS[name])
+    }
+  })
+})
+
 describe('CustomerCollectionSlideover — store credit from linked branches', () => {
   it('fills this branch first, then the next; one tender part per branch', async () => {
     fake.preview.value = makePreview({ debtCents: 30000 })

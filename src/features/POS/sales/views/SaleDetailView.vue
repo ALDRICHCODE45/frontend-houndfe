@@ -13,7 +13,8 @@ import { formatCentsMXN } from '../utils/currency.utils'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import { saleApprovalEvents } from '../utils/zeroPrice.utils'
 import { getDeliveryStatusBadge, getPaymentStatusBadge, saleBadgeTone } from '../utils/saleStatus.utils'
-import { SALE_DETAIL_PAYMENT_METHOD, SALE_PAYMENT_STATUS, SALE_STATUS } from '../constants/sale.constants'
+import { SALE_PAYMENT_STATUS, SALE_STATUS } from '../constants/sale.constants'
+import { usedOtherBranchStoreCredit } from '../utils/saleCancelRefund.utils'
 import SaleDetailItemsList from '../components/SaleDetailItemsList.vue'
 import SaleDetailTotalsCard from '../components/SaleDetailTotalsCard.vue'
 import SaleDetailSalesDataCard from '../components/SaleDetailSalesDataCard.vue'
@@ -113,14 +114,14 @@ const canCancelSale = computed(
 // Handoff 74 §3.2: changing the expected deductions when cancelling needs its own permission.
 const canEditCancelDeductions = computed(() => authStore.userCan('update', 'RefundDeduction'))
 // §9.7: the sale customer's per-branch store credit (switch on + real group), for «Registrar pago».
-// A single-branch user keeps main's tender (design/system.md «Single-branch users»).
-const saleLinkedStoreCredit = computed(() =>
-  (authStore.memberships?.length ?? 0) > 1 ? (mapLinkedStoreCredit(sale.value?.customer?.linkedStoreCredit) ?? null) : null,
-)
-// §9.7: a cancel returns each store-credit part to the branch it came from; said only to a user who
-// works in several branches (a single-branch user sees the dialog as before).
-const cancelStoreCreditNote = computed(
-  () => (authStore.memberships?.length ?? 0) > 1 && !!sale.value?.payments?.some((payment) => payment.method === SALE_DETAIL_PAYMENT_METHOD.STORE_CREDIT),
+// L15-M1 / L14 decision: shown whenever the server sends it (the business switch is the authority),
+// also to a single-branch cashier.
+const saleLinkedStoreCredit = computed(() => mapLinkedStoreCredit(sale.value?.customer?.linkedStoreCredit) ?? null)
+// §9.7: a cancel returns each store-credit part to the branch it came from. L15-L4: said only when the
+// sale used another branch's store credit AND the rows say where each part came from; otherwise the
+// summary keeps the plain wording.
+const cancelStoreCreditNote = computed(() =>
+  usedOtherBranchStoreCredit(sale.value?.payments, authStore.currentTenantId),
 )
 
 function onCancelDialogOpen(open: boolean) {

@@ -1,9 +1,10 @@
 /**
  * useInterBranchAccounts — «Cuentas entre sucursales» (handoff 76 §9.8, linked-customers T3a).
  *
- * Permissions, never roles: read:InterBranchBalance opens it (the server shows pairs that touch any
- * branch where the user has it). A settlement needs create:InterBranchSettlement in the debtor OR the
- * creditor branch, which the session cannot tell, so the server decides and a 403 is said in words.
+ * Permissions, never roles: read:InterBranchBalance in ANY branch opens it, as answered by GET
+ * /inter-branch/store-credit/access (L13-F1; the session check while it loads or failed). A settlement
+ * needs create:InterBranchSettlement in the debtor OR the creditor branch: `canSettlePair` follows the
+ * signal's `canSettleIn` (unknown → shown as before); the server still decides and a 403 is said in words.
  *
  * Movements come newest first by cursor. «Ver movimientos» of a pair filters the stream to that pair
  * (either direction); when a loaded page has none of the pair it keeps reading pages until it finds one
@@ -16,6 +17,7 @@ import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { interBranchApi } from '../api/interBranch.api'
 import type { InterBranchMovement, InterBranchRef, InterBranchSettlementPayload } from '../interfaces/interBranch.types'
 import { movementInPair } from '../utils/interBranchCopy'
+import { useInterBranchAccess } from './interBranchAccess'
 
 export interface InterBranchPair {
   a: InterBranchRef
@@ -26,7 +28,8 @@ export function useInterBranchAccounts() {
   const auth = useAuthStore()
   const queryClient = useQueryClient()
   const tenantId = computed(() => auth.currentTenantId ?? '')
-  const canRead = computed(() => auth.userCan('read', 'InterBranchBalance'))
+  const access = useInterBranchAccess()
+  const canRead = access.canRead
   const enabled = computed(() => canRead.value && tenantId.value.length > 0)
 
   const balances = useQuery({
@@ -77,6 +80,7 @@ export function useInterBranchAccounts() {
 
   return {
     canRead,
+    canSettlePair: access.canSettlePair,
     currentTenantId: tenantId,
     balances: computed(() => (enabled.value ? (balances.data.value ?? []) : [])),
     balancesLoading: computed(() => enabled.value && balances.isLoading.value),

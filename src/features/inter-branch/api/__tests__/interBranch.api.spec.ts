@@ -70,3 +70,17 @@ describe('POST /inter-branch/store-credit/settlements', () => {
     })
   })
 })
+
+// L13-F3: a missing or malformed `netCents` is unknown (`null`), never 0 («Ya no le debe nada»).
+describe('POST …/settlements without a readable netCents', () => {
+  it.each([[undefined], [null], ['15'], [-1], [1.5]])('netCents %j → null', async (netCents) => {
+    httpPost.mockResolvedValue({ data: { movement: null, netCents } })
+    const result = await interBranchApi.settle({ debtorTenantId: 'centro', creditorTenantId: 'norte', amountCents: 500 })
+    expect(result.netCents).toBeNull()
+  })
+
+  it('0 stays 0 (nothing owed any more)', async () => {
+    httpPost.mockResolvedValue({ data: { movement: null, netCents: 0 } })
+    expect((await interBranchApi.settle({ debtorTenantId: 'centro', creditorTenantId: 'norte', amountCents: 500 })).netCents).toBe(0)
+  })
+})

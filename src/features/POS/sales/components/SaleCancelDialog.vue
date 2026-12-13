@@ -52,8 +52,8 @@ const props = withDefaults(
     /** The cancel response; with a `refund` the dialog shows it instead of the form. */
     result?: SaleCancellationResponse | null
     /**
-     * linked-customers T3b (handoff 76 §9.7): the sale was paid with store credit and the user works
-     * in several branches; each part goes back to the branch it came from. Off: as before.
+     * linked-customers T3b (handoff 76 §9.7): each store-credit part goes back to the branch it came
+     * from. L15-L4: on only when the sale used another branch's credit and the sources are known.
      */
     storeCreditReturnNote?: boolean
   }>(),
@@ -173,7 +173,7 @@ function confirm() {
             {{ refundNote }}
           </p>
           <p v-if="storeCreditReturnNote" data-testid="sale-cancel-store-credit-sources">
-            Lo pagado con saldo a favor vuelve al saldo de la sucursal de donde salió, aunque sea otra sucursal.
+            Lo pagado con saldo a favor vuelve a su sucursal; si el cliente ya no existe allá, queda en el saldo a favor de este cliente aquí.
           </p>
           <p v-if="previewStatus === 'unavailable'" class="text-xs" data-testid="sale-cancel-preview-unavailable">
             No pudimos calcular las deducciones; el reembolso queda por lo pagado como siempre.

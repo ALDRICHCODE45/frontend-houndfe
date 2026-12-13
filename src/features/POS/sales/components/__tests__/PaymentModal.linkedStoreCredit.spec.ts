@@ -120,6 +120,52 @@ describe('PaymentModal — without linkedStoreCredit (byte-identical to main)', 
   })
 })
 
+// L15-L5: more tenders with and without `linkedStoreCredit`, each body pinned as main sends it (the
+// literals were captured by running these same scenarios against main's PaymentModal.vue). The block
+// being present must change nothing when store credit is not used.
+describe('PaymentModal — transfer, on account and split stay as on main (L15-L5)', () => {
+  const MAIN_BODIES = {
+    transfer: { method: 'transfer', amountCents: 30000 },
+    onAccount: { payments: [] },
+    partial: { method: 'cash', amountCents: 10000 },
+    split: {
+      payments: [
+        { method: 'card_credit', amountCents: 12000 },
+        { method: 'transfer', amountCents: 18000, reference: 'SPEI-778' },
+      ],
+    },
+  }
+
+  async function scenario(name: keyof typeof MAIN_BODIES, linked: unknown) {
+    const sheet = mountSheet({ storeCreditBalanceCents: 17000, linkedStoreCredit: linked })
+    await sheet.ready
+    if (name === 'transfer') {
+      await click('[data-method="transfer"]')
+      // Main's single-payment shape carries no reference (pinned below as captured).
+      await typeInto('input[data-testid="payment-reference-0"]', 'SPEI-778')
+    } else if (name === 'partial') {
+      await click('[data-method="cash"]')
+      await typeInto('input[data-testid="payment-amount-0"]', '100')
+    } else if (name === 'split') {
+      await click('[data-method="card_credit"]')
+      await typeInto('input[data-testid="payment-amount-0"]', '120')
+      await click('[data-method="transfer"]')
+      await typeInto('input[data-testid="payment-reference-1"]', 'SPEI-778')
+    }
+    await click('[data-testid="confirm-charge"]')
+    const body = sheet.submits[0]?.payload
+    mounted.splice(0).forEach((wrapper) => wrapper.unmount())
+    document.body.innerHTML = ''
+    return body
+  }
+
+  it.each(['transfer', 'onAccount', 'partial', 'split'] as const)('%s: the same body without the block, with null and with it', async (name) => {
+    for (const linked of [undefined, null, LINKED]) {
+      expect(await scenario(name, linked)).toEqual(MAIN_BODIES[name])
+    }
+  })
+})
+
 describe('PaymentModal — store credit from linked branches', () => {
   it('shows each branch (this one first, «Aquí») and fills this branch first, then the next', async () => {
     const { ready, submits } = mountSheet({ storeCreditBalanceCents: 17000, linkedStoreCredit: LINKED })
@@ -231,6 +277,45 @@ describe('PaymentModal — store credit from linked branches', () => {
   })
 })
 
+// L15-L3: after 422 STORE_CREDIT_INSUFFICIENT {tenantId, availableCents} the parent hands the refusal
+// over; that branch's available drops here at once (like «Registrar pago» and «Cobrar todo») until fresh
+// server data arrives, so the part over it is flagged and the confirm stays off.
+describe('PaymentModal — a refused branch available (L15-L3)', () => {
+  it('lowers that branch to the server available, flags the part and blocks the confirm', async () => {
+    const { ready, props, submits } = mountSheet({ storeCreditBalanceCents: 17000, linkedStoreCredit: LINKED })
+    await ready
+    await click('[data-method="store_credit"]')
+    expect(sourceInput('centro')!.value).toBe('130.00')
+    props.storeCreditRefusal = { tenantId: 'centro', availableCents: 9000 }
+    await flushPromises()
+    expect(document.body.textContent).toContain('Sucursal Centro tiene $90.00 disponibles.')
+    expect(confirmDisabled()).toBe(true)
+    await click('[data-testid="confirm-charge"]')
+    expect(submits).toHaveLength(0)
+  })
+
+  it('fresh server balances replace the lowered available', async () => {
+    const { ready, props } = mountSheet({ storeCreditBalanceCents: 17000, linkedStoreCredit: LINKED })
+    await ready
+    await click('[data-method="store_credit"]')
+    props.storeCreditRefusal = { tenantId: 'centro', availableCents: 9000 }
+    await flushPromises()
+    props.linkedStoreCredit = { ...LINKED, branches: [LINKED.branches[0]!, { ...LINKED.branches[1]!, balanceCents: 20000 }] }
+    await flushPromises()
+    expect(document.body.textContent).not.toContain('Sucursal Centro tiene $90.00 disponibles.')
+  })
+
+  it('without linkedStoreCredit the prop does nothing (main)', async () => {
+    const { ready, props, submits } = mountSheet({ storeCreditBalanceCents: 50000 })
+    await ready
+    await click('[data-method="store_credit"]')
+    props.storeCreditRefusal = { tenantId: 'norte', availableCents: 100 }
+    await flushPromises()
+    await click('[data-testid="confirm-charge"]')
+    expect(submits[0]!.payload).toEqual({ payments: [{ method: 'store_credit', amountCents: 30000 }] })
+  })
+})
+
 describe('PaymentModal — one click, one charge', () => {
   it('a double click on «Confirmar cobro» emits one submit', async () => {
     const { ready, submits } = mountSheet({ storeCreditBalanceCents: 17000, linkedStoreCredit: LINKED })
@@ -241,6 +326,34 @@ describe('PaymentModal — one click, one charge', () => {
     button.click()
     await flushPromises()
     expect(submits).toHaveLength(1)
+  })
+
+  // L15-L2: the latch is the store-credit path's; other tenders never wait for it.
+  it('a cash-only charge is never latched (a second click is the parent\'s to ignore)', async () => {
+    const { ready, submits } = mountSheet({ linkedStoreCredit: LINKED })
+    await ready
+    await click('[data-method="cash"]')
+    const button = q('[data-testid="confirm-charge"]')!
+    button.click()
+    button.click()
+    await flushPromises()
+    expect(submits).toHaveLength(2)
+  })
+
+  it('store credit: a refusal in the sheet (externalError) releases the latch at once', async () => {
+    const { ready, submits, props } = mountSheet({ storeCreditBalanceCents: 17000, linkedStoreCredit: LINKED })
+    await ready
+    await click('[data-method="store_credit"]')
+    q('[data-testid="confirm-charge"]')!.click()
+    await flushPromises()
+    q('[data-testid="confirm-charge"]')!.click()
+    await flushPromises()
+    expect(submits).toHaveLength(1)
+    props.externalError = 'Sucursal Centro ya no tiene ese saldo a favor.'
+    await flushPromises()
+    q('[data-testid="confirm-charge"]')!.click()
+    await flushPromises()
+    expect(submits).toHaveLength(2)
   })
 
   it('after the parent answered (no longer submitting) the cashier may confirm again, with the same key', async () => {

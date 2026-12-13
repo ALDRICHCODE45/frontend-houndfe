@@ -173,11 +173,12 @@ const stubs: Record<string, Exclude<Stubs, string[]>[string]> = {
   },
   // The sheet mints its key from the fresh-key signal, like the real one (handoff 52 §2).
   PaymentModal: {
-    props: ['open', 'saleId', 'totalCents', 'externalError', 'freshKeySignal', 'customerCredit', 'creditDaysSource', 'storeCreditBalanceCents', 'linkedStoreCredit'],
+    props: ['open', 'saleId', 'totalCents', 'externalError', 'freshKeySignal', 'customerCredit', 'creditDaysSource', 'storeCreditBalanceCents', 'linkedStoreCredit', 'storeCreditRefusal'],
     emits: ['submit'],
     setup: () => ({ payload: () => sheetPayload }),
     template:
       '<div><p data-testid="payment-open">{{ open }}</p><p data-testid="payment-error">{{ externalError }}</p>' +
+      '<p data-testid="payment-refusal">{{ storeCreditRefusal ? storeCreditRefusal.tenantId + ":" + storeCreditRefusal.availableCents : "none" }}</p>' +
       '<p data-testid="payment-linked">{{ linkedStoreCredit ? linkedStoreCredit.branches.map((b) => b.tenantId + ":" + b.balanceCents).join(",") : "none" }}</p>' +
       '<button data-testid="submit-charge" @click="$emit(\'submit\', { saleId, payload: payload(), idempotencyKey: \'idem-\' + (freshKeySignal ?? 0) })">s</button></div>',
   },
@@ -263,10 +264,25 @@ describe('linked store credit in the POS charge (handoff 76 §9.7)', () => {
     expect(without.get('[data-testid="payment-linked"]').text()).toBe('none')
   })
 
-  it('a single-branch user (cashier) keeps main\'s tender: no linkedStoreCredit to the sheet', async () => {
+  // L15-M1 / L14 decision: the business switch (the server sending the block) decides, not how many
+  // branches the cashier works in.
+  it('a single-branch user (cashier) gets the branch rows when the server sends linkedStoreCredit; main\'s tender without it', async () => {
     memberships.list = [{ id: 'tenant-1', name: 'Sucursal Norte' }]
     const wrapper = await mountView([priced], 30000)
-    expect(wrapper.get('[data-testid="payment-linked"]').text()).toBe('none')
+    expect(wrapper.get('[data-testid="payment-linked"]').text()).toBe('tenant-1:17000,centro:35000')
+    mounted.splice(0).forEach((w) => w.unmount())
+    const without = await mountView([priced], 30000, { id: 'c-1', firstName: 'Ana', lastName: 'López', storeCreditBalanceCents: 100 } as Sale['customer'])
+    expect(without.get('[data-testid="payment-linked"]').text()).toBe('none')
+  })
+
+  it('a single-branch cashier\'s 422 from another branch is said with that branch\'s name', async () => {
+    memberships.list = [{ id: 'tenant-1', name: 'Sucursal Norte' }]
+    recordPosts((_n, body) =>
+      axiosFailure(422, { statusCode: 422, error: 'STORE_CREDIT_INSUFFICIENT', details: { tenantId: 'centro', availableCents: 9000 } }, body),
+    )
+    const wrapper = await mountView([priced], 30000)
+    await charge(wrapper)
+    expect(wrapper.get('[data-testid="payment-error"]').text()).toContain('Sucursal Centro ya no tiene ese saldo a favor')
   })
 
   it('422 STORE_CREDIT_INSUFFICIENT {tenantId, availableCents}: the branch and its real available, fresh balances, no resend', async () => {
@@ -283,6 +299,8 @@ describe('linked store credit in the POS charge (handoff 76 §9.7)', () => {
       'Sucursal Centro ya no tiene ese saldo a favor: tiene $90.00 disponibles. Ajusta el monto y vuelve a confirmar.',
     )
     expect(draftReads()).toBeGreaterThan(readsBefore)
+    // L15-L3: the sheet lowers that branch's available until fresh data arrives.
+    expect(wrapper.get('[data-testid="payment-refusal"]').text()).toBe('centro:9000')
     await new Promise((resolve) => setTimeout(resolve, 20))
     await flushPromises()
     expect(sent).toHaveLength(1)
@@ -295,6 +313,7 @@ describe('linked store credit in the POS charge (handoff 76 §9.7)', () => {
   it('409 CONCURRENT_UPDATE_CONFLICT: said in words, balances refreshed, never re-sent by itself; the next confirm has a new key', async () => {
     const sent = recordPosts((_n, body) => axiosFailure(409, { statusCode: 409, error: 'CONCURRENT_UPDATE_CONFLICT' }, body))
     const wrapper = await mountView([priced], 30000)
+    expect(wrapper.get('[data-testid="payment-refusal"]').text()).toBe('none')
     const readsBefore = draftReads()
     await charge(wrapper)
     await new Promise((resolve) => setTimeout(resolve, 20))

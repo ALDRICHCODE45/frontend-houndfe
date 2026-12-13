@@ -80,6 +80,16 @@ export function settlementDialogCopy(row: InterBranchBalance) {
   }
 }
 
+/**
+ * The line after a settlement. L13-F3: a missing net (`null`) is unknown — said neutrally, never as
+ * «Ya no le debe nada».
+ */
+export function settledSentence(row: Pair, amountCents: number, netCents: number | null): string {
+  const head = `Se registró: ${row.debtor.name} le pagó ${formatCentsMXN(amountCents)} a ${row.creditor.name}.`
+  if (netCents === null) return `${head} Revisa arriba lo que queda pendiente.`
+  return `${head} ${netCents > 0 ? `Todavía le debe ${formatCentsMXN(netCents)}.` : 'Ya no le debe nada.'}`
+}
+
 export function settlementAmountError(amountCents: number | null, row: InterBranchBalance): string | null {
   if (amountCents === null || amountCents <= 0) return 'Escribe un monto mayor a $0.00.'
   if (amountCents > row.netCents) {

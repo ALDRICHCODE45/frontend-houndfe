@@ -124,7 +124,8 @@ function sideValues(side: DecisionCompareSide): Record<CompareField, SideValue> 
     address: { text: address || EMPTY, norm: address ? address.toLowerCase() : null, hidden: false },
     pets: { text: petsText(fields.petsCount), norm: fields.petsCount === null ? null : String(fields.petsCount), hidden: false },
     since: { text: compareShortDate(fields.createdAt) ?? EMPTY, norm: null, hidden: false },
-    last: { text: compareShortDate(fields.lastPurchaseAt) ?? 'Sin compras', norm: null, hidden: false },
+    // Each side's last purchase is in its own branch (L15 info): said per side, never «aquí».
+    last: { text: `${compareShortDate(fields.lastPurchaseAt) ?? 'Sin compras'} en ${side.branchName}`, norm: null, hidden: false },
   }
 }
 
@@ -162,6 +163,6 @@ export function compareRows(compare: DecisionCompare): CompareRow[] {
     row('Dirección principal', 'address'),
     row('Mascotas', 'pets'),
     row('Cliente desde', 'since', false),
-    row('Última compra aquí', 'last', false),
+    row('Última compra', 'last', false),
   ]
 }

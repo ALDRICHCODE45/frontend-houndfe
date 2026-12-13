@@ -124,11 +124,11 @@ vi.mock('@/features/POS/sales/composables/useStartSaleForCustomer', async () => 
 // ── Heavy children (their own specs cover them) ──────────────────────────────
 const stub = vi.hoisted(() => (name: string, testid: string, props: string[] = []) =>
   defineComponent({ name, props, setup: (_, { attrs }) => () => h('div', { 'data-testid': testid, ...attrs }) }))
-vi.mock('../../components/CustomerSalesHistoryBody.vue', () => ({ default: stub('CustomerSalesHistoryBody', 'sales-body', ['history', 'showMetrics']) }))
+vi.mock('../../components/CustomerSalesHistoryBody.vue', () => ({ default: stub('CustomerSalesHistoryBody', 'sales-body', ['history', 'showMetrics', 'linkedStoreCredit']) }))
 vi.mock('../../components/CustomerSalesHistoryPager.vue', () => ({ default: stub('CustomerSalesHistoryPager', 'sales-pager', ['history', 'variant']) }))
 vi.mock('../../components/CustomerPetsSection.vue', () => ({ default: stub('CustomerPetsSection', 'pets-section', ['customerId', 'activePetsCount']) }))
 vi.mock('../../components/CustomerStatementDownload.vue', () => ({ default: stub('CustomerStatementDownload', 'statement-download', ['customerId']) }))
-vi.mock('../../components/CustomerCollectionSlideover.vue', () => ({ default: stub('CustomerCollectionSlideover', 'collection-sheet', ['open', 'customerId', 'customerName']) }))
+vi.mock('../../components/CustomerCollectionSlideover.vue', () => ({ default: stub('CustomerCollectionSlideover', 'collection-sheet', ['open', 'customerId', 'customerName', 'linkedStoreCredit']) }))
 vi.mock('../../components/CustomerUpsertSlideover.vue', () => ({ default: stub('CustomerUpsertSlideover', 'customer-editor', ['open', 'mode', 'customer', 'loading', 'errors', 'globalPriceLists', 'showPets', 'linkedChecks', 'linkedAnswers']) }))
 const linksApi = vi.hoisted(() => ({
   getLinked: vi.fn(), undoDecision: vi.fn(), unlink: vi.fn(), listBranches: vi.fn(), copy: vi.fn(), decide: vi.fn(), prefill: vi.fn(),
@@ -490,5 +490,49 @@ describe('CustomerDetailView — Save while the edit preview is in flight (L10 L
     answer(previewNorte)
     await flushPromises()
     expect(document.body.textContent).toContain('¿Aplicar también en otras sucursales?')
+  })
+})
+
+// linked-customers fix unit (L15-M1 / L14 decision): «Registrar pago» (Ventas tab) and «Cobrar todo» get
+// the per-branch store credit whenever the server sends `linkedStoreCredit` (the business switch is the
+// authority), whatever the cashier's memberships; without it, exactly main (null).
+describe('CustomerDetailView — store credit of linked branches on both charge sheets (L15-M1)', () => {
+  const LINKED = {
+    totalAvailableCents: 52000,
+    branches: [
+      { tenantId: 'tenant-1', name: 'Sucursal Centro', balanceCents: 17000, current: true },
+      { tenantId: 'n', name: 'Sucursal Norte', balanceCents: 35000, current: false },
+    ],
+  }
+  afterEach(() => {
+    route.query = {}
+  })
+  async function sheetsGet(linkedStoreCredit: typeof LINKED | undefined) {
+    api.getById.mockResolvedValue(detail(linkedStoreCredit ? ({ storeCreditBalanceCents: 17000, linkedStoreCredit } as Partial<CustomerDetail>) : {}))
+    route.query = { tab: 'ventas' }
+    await mountPage()
+    q('[data-testid="customer-detail-collect"]')!.click()
+    await flushPromises()
+    return {
+      payment: wrapper!.findComponent({ name: 'CustomerSalesHistoryBody' }).props('linkedStoreCredit'),
+      collection: wrapper!.findComponent({ name: 'CustomerCollectionSlideover' }).props('linkedStoreCredit'),
+    }
+  }
+
+  it.each([
+    ['single-branch cashier', [CENTRO]],
+    ['multi-branch user', [CENTRO, NORTE]],
+  ])('%s: the block reaches «Registrar pago» and «Cobrar todo»', async (_who, list) => {
+    setMemberships(list)
+    const sheets = await sheetsGet(LINKED)
+    expect(sheets.payment).toEqual(LINKED)
+    expect(sheets.collection).toEqual(LINKED)
+  })
+
+  it('no block: both sheets as on main (null), also for a multi-branch user', async () => {
+    setMemberships([CENTRO, NORTE])
+    const sheets = await sheetsGet(undefined)
+    expect(sheets.payment).toBeNull()
+    expect(sheets.collection).toBeNull()
   })
 })

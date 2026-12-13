@@ -22,6 +22,9 @@ const mockAuthStore = {
 }
 
 vi.mock('@/features/auth/stores/useAuthStore', () => ({ useAuthStore: () => mockAuthStore }))
+// L13-F1: GET /inter-branch/store-credit/access decides the report's route (§9.8).
+const httpGet = vi.hoisted(() => vi.fn())
+vi.mock('@/core/shared/api/http', () => ({ http: { get: (...args: unknown[]) => httpGet(...args), post: vi.fn() } }))
 vi.mock('@/features/auth/login/views/LoginView.vue', () => ({ default: { name: 'LoginView' } }))
 vi.mock('@/features/errors/views/ForbiddenView.vue', () => ({ default: { name: 'ForbiddenView' } }))
 vi.mock('@/features/errors/views/NotFoundView.vue', () => ({ default: { name: 'NotFoundView' } }))
@@ -61,6 +64,8 @@ beforeEach(() => {
   mockAuthStore.currentTenant = null
   mockAuthStore.memberships = []
   mockAuthStore.userCan.mockReturnValue(false)
+  // Without an answer of the signal the session check applies (as before L13-F1).
+  httpGet.mockRejectedValue(Object.assign(new Error('offline'), { response: { status: 500 } }))
 })
 
 describe('router — /pos/cuentas-entre-sucursales', () => {
@@ -72,6 +77,33 @@ describe('router — /pos/cuentas-entre-sucursales', () => {
 
   it('sends a user without it to /403 (create:InterBranchSettlement alone is not enough)', async () => {
     authenticate(['create', 'InterBranchSettlement'], ['read', 'Customer'])
+    expect((await visit('/pos/cuentas-entre-sucursales')).path).toBe('/403')
+  })
+})
+
+describe('router — /pos/cuentas-entre-sucursales by the access signal (L13-F1, §9.8)', () => {
+  const access = (canRead: boolean) =>
+    httpGet.mockImplementation(async (url: string) => {
+      if (url === '/inter-branch/store-credit/access') return { data: { canRead, readableTenantIds: canRead ? ['n'] : [], canSettleIn: [] } }
+      throw new Error(`unexpected GET ${url}`)
+    })
+
+  it('opens when canRead is true although the session branch lacks read:InterBranchBalance', async () => {
+    authenticate(['read', 'Customer'])
+    mockAuthStore.memberships = [CENTRO, NORTE]
+    access(true)
+    expect((await visit('/pos/cuentas-entre-sucursales')).name).toBe('pos-inter-branch-accounts')
+  })
+
+  it('sends to /403 when canRead is false although the session branch has the permission', async () => {
+    authenticate(['read', 'InterBranchBalance'])
+    mockAuthStore.memberships = [CENTRO, NORTE]
+    access(false)
+    expect((await visit('/pos/cuentas-entre-sucursales')).path).toBe('/403')
+  })
+
+  it('a failed signal keeps the session check', async () => {
+    authenticate(['read', 'Customer'])
     expect((await visit('/pos/cuentas-entre-sucursales')).path).toBe('/403')
   })
 })

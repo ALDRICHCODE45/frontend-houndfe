@@ -262,3 +262,22 @@ export function cancelRefundDestinationText(destination: SaleRefundDestination |
 export function refundDetailLink(refundId: string): string {
   return `/pos/reembolsos?reembolso=${encodeURIComponent(refundId)}`
 }
+
+/**
+ * Handoff 76 §9.7 (linked-customers L15-L4): whether a sale used another branch's store credit, as far
+ * as its payment rows say (`sourceTenantId` on a store-credit row). Rows without it are unknown, so the
+ * cancel keeps the plain wording and never claims another branch.
+ */
+export function usedOtherBranchStoreCredit(
+  payments: ReadonlyArray<{ method: string; sourceTenantId?: string }> | null | undefined,
+  currentTenantId: string | null | undefined,
+): boolean {
+  if (!currentTenantId || !payments) return false
+  return payments.some(
+    (payment) =>
+      payment.method.toUpperCase() === 'STORE_CREDIT' &&
+      typeof payment.sourceTenantId === 'string' &&
+      payment.sourceTenantId.length > 0 &&
+      payment.sourceTenantId !== currentTenantId,
+  )
+}

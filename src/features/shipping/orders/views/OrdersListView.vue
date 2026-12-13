@@ -23,6 +23,8 @@ import type { TableMobileField } from '@/core/shared/types/table.types'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import DebtPaymentModal from '@/features/POS/sales/components/DebtPaymentModal.vue'
 import { storeCreditBalanceOf } from '@/core/shared/payments/storeCredit'
+// linked-customers fix 7 (handoff 76 §9.7): store credit of linked branches when the row carries it.
+import { mapLinkedStoreCredit } from '@/features/POS/customers/api/customer.api'
 import { extractFolioNumber } from '@/features/POS/sales/utils/saleFolio.utils'
 import OrderHandoverDialog from '../components/OrderHandoverDialog.vue'
 import OrderRowLabelHost from '../components/OrderRowLabelHost.vue'
@@ -509,6 +511,7 @@ const handoverTitle = computed(() => {
         :sale-id="collectRow.id"
         :debt-cents="openDebt(collectRow)"
         :store-credit-balance-cents="storeCreditBalanceOf(collectRow.customer)"
+        :linked-store-credit="mapLinkedStoreCredit(collectRow.customer?.linkedStoreCredit) ?? null"
         :portal-class="`${PORTAL} hf-form-overlay`"
         @success="collectOpen = false"
       />

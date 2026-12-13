@@ -13,6 +13,7 @@ import {
   type LandingRouteMeta,
 } from '@/app/navigation/navigation.landing'
 import { buildCanAccess, type CanAccess } from '@/app/navigation/navigation.access'
+import { ensureServerAccess } from '@/app/navigation/navigation.serverAccess'
 import {
   clearRememberedLanding,
   readRememberedLanding,
@@ -363,7 +364,8 @@ const router = createRouter({
       },
     },
     // linked-customers T3a (handoff 76 §9.8): «Cuentas entre sucursales», next to «Reembolsos pendientes»
-    // (money owed that comes from sales). read:InterBranchBalance; settling is decided by the server
+    // (money owed that comes from sales). read:InterBranchBalance as answered by GET …/access in ANY
+    // branch (L13-F1, `navigation.serverAccess.ts`); settling is decided by the server
     // (create:InterBranchSettlement in the debtor or the creditor branch).
     {
       path: '/pos/cuentas-entre-sucursales',
@@ -958,6 +960,10 @@ router.beforeEach(async (to) => {
 
   // One tuple keeps its exact meaning; an array of tuples is «any of» (shared canAccess predicate).
   const requiredPermission = to.meta.permission as RoutePermission | RoutePermissionAnyOf | undefined
+  // linked-customers L13-F1 (handoff 76 §9.8): a tuple the server answers for every branch (e.g.
+  // read:InterBranchBalance → GET /inter-branch/store-credit/access) is waited for (bounded) so a
+  // direct URL is decided by it; a failed answer keeps the session check.
+  await ensureServerAccess(requiredPermission, authStore.currentTenantId || authStore.currentTenant?.id)
   if (requiredPermission && !canAccess(requiredPermission)) {
     return '/403'
   }

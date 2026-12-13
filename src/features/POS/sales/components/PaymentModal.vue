@@ -131,6 +131,11 @@ const props = defineProps<{
    * branches; absent or null, the tender is exactly as before.
    */
   linkedStoreCredit?: LinkedStoreCredit | null
+  /**
+   * L15-L3: the last 422 STORE_CREDIT_INSUFFICIENT {tenantId, availableCents} of this charge. That
+   * branch's available drops to it at once (a new object each refusal) until fresh server data.
+   */
+  storeCreditRefusal?: { tenantId: string; availableCents: number } | null
 }>()
 
 const emit = defineEmits<{
@@ -181,9 +186,10 @@ const isDueDateExpanded = ref(false)
 // ON state cannot leak into a subsequent buildPayload().
 const delivery = ref(false)
 
-// One click, one charge: a second click before the parent shows «submitting» emits nothing. The
-// latch opens when the parent answered (submitting → idle), the body changed (new key), the sheet
-// reopened, or after a short fallback (a path that never shows «submitting»).
+// One click, one charge (store credit only, L15-L2): a second click before the parent shows
+// «submitting» emits nothing. The latch opens when the parent answered (submitting → idle), said
+// anything in the sheet (a refusal), the body changed (new key), the sheet reopened, or after a short
+// fallback (a path that never shows «submitting»).
 const submitLatched = ref(false)
 let latchTimer: ReturnType<typeof setTimeout> | null = null
 function releaseSubmitLatch() {
@@ -198,6 +204,16 @@ watch(
   },
 )
 watch(idempotencyKey, releaseSubmitLatch, { flush: 'sync' })
+watch(
+  () => props.externalError,
+  (error) => {
+    if (error) releaseSubmitLatch()
+  },
+)
+function spendsStoreCredit(payload: ChargeSalePayload): boolean {
+  const body = payload as { method?: string; payments?: Array<{ method: string }> }
+  return body.method === PAYMENT_METHOD.STORE_CREDIT || !!body.payments?.some((payment) => payment.method === PAYMENT_METHOD.STORE_CREDIT)
+}
 onBeforeUnmount(releaseSubmitLatch)
 
 
@@ -235,6 +251,12 @@ const { data: projection } = useSalePaymentMethods()
 // linked-customers T3b (§9.7): the per-branch parts of the one store-credit tender; inactive (no-op)
 // without `linkedStoreCredit`.
 const linkedSources = useStoreCreditSources(() => (props.customer ? props.linkedStoreCredit : null))
+watch(
+  () => props.storeCreditRefusal,
+  (refusal) => {
+    if (refusal && linkedSources.active.value) linkedSources.applyAvailable(refusal.tenantId, refusal.availableCents)
+  },
+)
 // Handoff 74 §8.4: «Saldo a favor» only with a customer on the sale and a balance > 0. With linked
 // branches (§9.7) the usable balance is every branch's.
 const storeCreditBalance = computed(() => {
@@ -749,12 +771,17 @@ function handleSubmit() {
   }
 
   bindingError.value = null
-  submitLatched.value = true
-  if (latchTimer !== null) clearTimeout(latchTimer)
-  latchTimer = setTimeout(releaseSubmitLatch, 3000)
+  const payload = buildPayload()
+  // L15-L2: only a charge that spends store credit is latched (the money a double charge would take
+  // twice); any other charge goes out as on main, and the parent's own guards apply.
+  if (spendsStoreCredit(payload)) {
+    submitLatched.value = true
+    if (latchTimer !== null) clearTimeout(latchTimer)
+    latchTimer = setTimeout(releaseSubmitLatch, 3000)
+  }
   emit('submit', {
     saleId: props.saleId,
-    payload: buildPayload(),
+    payload,
     idempotencyKey: idempotencyKey.value,
   })
 }

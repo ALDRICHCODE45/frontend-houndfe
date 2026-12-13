@@ -9,7 +9,7 @@ import { mountWithUApp } from '@/test/mountWithUApp'
 import type { InterBranchMovement } from '../../interfaces/interBranch.types'
 import InterBranchAccountsView from '../InterBranchAccountsView.vue'
 
-const api = vi.hoisted(() => ({ balances: vi.fn(), movements: vi.fn(), settle: vi.fn() }))
+const api = vi.hoisted(() => ({ balances: vi.fn(), movements: vi.fn(), settle: vi.fn(), access: vi.fn() }))
 vi.mock('../../api/interBranch.api', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   interBranchApi: api,
@@ -71,6 +71,8 @@ beforeEach(() => {
   api.balances.mockReset().mockResolvedValue([BALANCE])
   api.movements.mockReset().mockResolvedValue({ items: [movement()], nextCursor: null })
   api.settle.mockReset()
+  // L13-F1: without an answer of GET …/access the session check stays (as before).
+  api.access.mockReset().mockRejectedValue(new Error('offline'))
   settings.get.mockReset().mockResolvedValue({ sharedStoreCredit: true, sharedCredit: false, updatedAt: null, updatedBy: null })
 })
 afterEach(() => {
@@ -217,5 +219,104 @@ describe('«Registrar liquidación»', () => {
     expect(text('[data-testid="inter-branch-settle-error"]')).toBe(
       'No se registró: necesitas el permiso «Registrar liquidaciones entre sucursales» en Sucursal Centro o en Sucursal Norte.',
     )
+  })
+})
+
+// linked-customers fix unit (L13-F1, handoff 76 §9.8): the access signal opens the report (not the
+// session branch's permission) and «Registrar liquidación» shows only for pairs whose debtor or
+// creditor is in `canSettleIn`; the server stays the authority (its 403 is still said in words).
+describe('access signal (GET /inter-branch/store-credit/access)', () => {
+  const SUR_NORTE = { debtor: SUR, creditor: NORTE, netCents: 7000 }
+
+  it('canRead true opens the report although the session branch lacks read:InterBranchBalance', async () => {
+    perms.codes = new Set(['read:Customer'])
+    api.access.mockResolvedValue({ canRead: true, readableTenantIds: ['centro'], canSettleIn: [] })
+    await mountView()
+    expect(text('[data-testid="inter-branch-balance-sentence"]')).toBe('Sucursal Centro le debe $200.00 a Sucursal Norte')
+    expect(text('[data-testid="inter-branch-view"]')).not.toContain('No tienes acceso')
+  })
+
+  it('canRead false shows the forbidden state although the session branch has the permission', async () => {
+    api.access.mockResolvedValue({ canRead: false, readableTenantIds: [], canSettleIn: ['norte'] })
+    await mountView()
+    expect(text('[data-testid="inter-branch-view"]')).toContain('No tienes acceso a las cuentas entre sucursales')
+  })
+
+  it('«Registrar liquidación» only on pairs whose debtor or creditor is in canSettleIn', async () => {
+    api.balances.mockResolvedValue([BALANCE, SUR_NORTE])
+    api.access.mockResolvedValue({ canRead: true, readableTenantIds: ['norte', 'centro'], canSettleIn: ['centro'] })
+    await mountView()
+    const rows = qa('[data-testid="inter-branch-balance"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.querySelector('[data-testid="inter-branch-balance-settle"]')).not.toBeNull()
+    expect(rows[1]!.querySelector('[data-testid="inter-branch-balance-settle"]')).toBeNull()
+  })
+
+  it('the creditor alone in canSettleIn is enough', async () => {
+    api.access.mockResolvedValue({ canRead: true, readableTenantIds: ['norte'], canSettleIn: ['norte'] })
+    await mountView()
+    expect(q('[data-testid="inter-branch-balance-settle"]')).not.toBeNull()
+  })
+
+  it('an empty canSettleIn hides it everywhere', async () => {
+    api.access.mockResolvedValue({ canRead: true, readableTenantIds: ['norte'], canSettleIn: [] })
+    await mountView()
+    expect(q('[data-testid="inter-branch-balance-settle"]')).toBeNull()
+  })
+
+  it('without the signal (failed) it shows as before and the server decides (403 in words)', async () => {
+    api.settle.mockRejectedValue(fail(403, { error: 'INSUFFICIENT_PERMISSIONS' }))
+    await mountView()
+    await click('[data-testid="inter-branch-balance-settle"]')
+    await click('[data-testid="inter-branch-settle-submit"]')
+    expect(text('[data-testid="inter-branch-settle-error"]')).toContain('necesitas el permiso')
+  })
+})
+
+// L13-F2: after 422 SETTLEMENT_EXCEEDS_BALANCE the dialog takes the server's current net: «Hasta $…»
+// and the cap follow it (never the stale net the list had).
+describe('«Registrar liquidación» after the server says less is owed (L13-F2)', () => {
+  it('refreshes «Hasta» and the cap from the 422 netCents', async () => {
+    api.settle.mockRejectedValueOnce(fail(422, { error: 'SETTLEMENT_EXCEEDS_BALANCE', netCents: 5000, details: { netCents: 5000 } }))
+    await mountView()
+    await click('[data-testid="inter-branch-balance-settle"]')
+    expect(text('[data-testid="inter-branch-settle-dialog"]')).toContain('Hasta $200.00.')
+    await click('[data-testid="inter-branch-settle-submit"]')
+    const dialog = text('[data-testid="inter-branch-settle-dialog"]')
+    expect(dialog).toContain('Hoy Sucursal Centro le debe $50.00 a Sucursal Norte.')
+    await type('input[data-testid="inter-branch-settle-amount"]', '50')
+    expect(text('[data-testid="inter-branch-settle-dialog"]')).toContain('Hasta $50.00.')
+    await type('input[data-testid="inter-branch-settle-amount"]', '60')
+    expect(text('[data-testid="inter-branch-settle-dialog"]')).toContain('No puede pasar de $50.00')
+    api.settle.mockResolvedValue({ movement: null, netCents: 0 })
+    await type('input[data-testid="inter-branch-settle-amount"]', '50')
+    await click('[data-testid="inter-branch-settle-submit"]')
+    expect(api.settle).toHaveBeenLastCalledWith(expect.objectContaining({ amountCents: 5000 }))
+  })
+
+  it('a 422 that says nothing is owed any more blocks the submit', async () => {
+    api.settle.mockRejectedValueOnce(fail(422, { error: 'SETTLEMENT_EXCEEDS_BALANCE', netCents: 0, details: { netCents: 0 } }))
+    await mountView()
+    await click('[data-testid="inter-branch-balance-settle"]')
+    await click('[data-testid="inter-branch-settle-submit"]')
+    expect(text('[data-testid="inter-branch-settle-error"]')).toBe('No se registró: hoy Sucursal Centro no le debe nada a Sucursal Norte.')
+    await click('[data-testid="inter-branch-settle-submit"]')
+    expect(api.settle).toHaveBeenCalledTimes(1)
+  })
+})
+
+// L13-F3: a settle answer without a readable `netCents` never reads «Ya no le debe nada».
+describe('settle answer without netCents (L13-F3)', () => {
+  it('says what was recorded in neutral words and reloads the balances', async () => {
+    api.settle.mockResolvedValue({ movement: null, netCents: null })
+    await mountView()
+    const balanceReads = api.balances.mock.calls.length
+    await click('[data-testid="inter-branch-balance-settle"]')
+    await type('input[data-testid="inter-branch-settle-amount"]', '150')
+    await click('[data-testid="inter-branch-settle-submit"]')
+    const said = text('[data-testid="inter-branch-settled"]')
+    expect(said).toBe('Se registró: Sucursal Centro le pagó $150.00 a Sucursal Norte. Revisa arriba lo que queda pendiente.')
+    expect(said).not.toContain('Ya no le debe nada')
+    expect(api.balances.mock.calls.length).toBeGreaterThan(balanceReads)
   })
 })

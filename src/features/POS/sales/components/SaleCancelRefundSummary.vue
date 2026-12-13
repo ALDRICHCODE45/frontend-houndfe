@@ -17,7 +17,10 @@ import { storeCreditCreditedText } from '@/core/shared/payments/storeCredit'
 const props = defineProps<{
   refund: SaleCancellationRefund
   customerName?: string | null
-  /** linked-customers T3b (handoff 76 §9.7): say that each store-credit part went back to its branch. */
+  /**
+   * linked-customers T3b (handoff 76 §9.7): say that each store-credit part went back to its branch.
+   * L15-L4: only when another branch's credit was used and the sources are known.
+   */
   storeCreditSources?: boolean
 }>()
 
@@ -44,7 +47,12 @@ const returnedNowCents = computed(() =>
 )
 const returnedText = computed(() => {
   if (returnedNowCents.value <= 0) return null
-  const where = props.storeCreditSources ? ', cada parte a la sucursal de donde salió' : ''
+  // L15-L4: «a su sucursal» only when the parent knows another branch's credit was used (sources known);
+  // a source customer deleted since keeps that part here, in this customer's balance (§9.7).
+  const who = props.customerName ? props.customerName : 'este cliente'
+  const where = props.storeCreditSources
+    ? `, cada parte a su sucursal; si el cliente ya no existe allá, al saldo a favor de ${who} aquí`
+    : ''
   return `Volvieron ${formatCentsMXN(returnedNowCents.value)} al saldo a favor${where}.`
 })
 const pendingCents = computed(() => (returnedNowCents.value > 0 ? Math.max(0, props.refund.remainingCents) : props.refund.netCents))

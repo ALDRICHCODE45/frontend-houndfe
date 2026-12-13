@@ -18,13 +18,15 @@ describe('orders navigation (removed)', () => {
   it('keeps the neighbouring POS entries in order', () => {
     const pos = navigationGroups.find((group) => group.id === 'pos')
 
-    expect(pos?.children.slice(0, 5).map((child) => child.id)).toEqual([
+    // L13-F5: six entries, so «Clientes» keeps its place after «Productos».
+    expect(pos?.children.slice(0, 6).map((child) => child.id)).toEqual([
       'pos-sales',
       'pos-orders',
       'pos-refunds',
       // linked-customers T3a: «Cuentas entre sucursales» sits right after «Reembolsos pendientes».
       'pos-inter-branch-accounts',
       'pos-products',
+      'pos-customers',
     ])
   })
 })

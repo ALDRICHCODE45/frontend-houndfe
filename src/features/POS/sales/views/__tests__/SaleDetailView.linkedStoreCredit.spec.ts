@@ -1,6 +1,8 @@
 // linked-customers T3b (handoff 76 §9.7): the sale detail hands the customer's per-branch store credit
-// to «Registrar pago», and the cancel dialog says each store-credit part returns to its source branch
-// — only for a user of several branches and a sale paid with store credit (single-branch: as before).
+// to «Registrar pago». Fix unit L15-M1 / L14 decision: whenever the server sends `linkedStoreCredit`
+// (the business switch is the authority), for any user, also a single-branch cashier. L15-L4: the
+// cancel dialog says each store-credit part returns «a su sucursal» only when the sale used another
+// branch's credit and its sources are known (payment rows with `sourceTenantId`); otherwise as before.
 // Harness of SaleDetailView.cancel.test.ts.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { computed, nextTick, ref } from 'vue'
@@ -146,7 +148,7 @@ const userCanMock = vi.hoisted(() =>
 )
 const memberships = vi.hoisted(() => ({ list: [] as Array<{ id: string; name: string }> }))
 vi.mock('@/features/auth/stores/useAuthStore', () => ({
-  useAuthStore: () => ({ userCan: userCanMock, memberships: memberships.list }),
+  useAuthStore: () => ({ userCan: userCanMock, memberships: memberships.list, currentTenantId: 'norte' }),
 }))
 
 const defaultSale = {
@@ -212,19 +214,32 @@ describe('SaleDetailView — store credit of linked branches', () => {
     expect(plain.find('[data-testid="debt-modal"]').attributes('data-linked')).toBe('none')
   })
 
-  it('a multi-branch user cancelling a sale paid with store credit is told it returns to each source branch', async () => {
-    const wrapper = mountWith({ payments: [STORE_PAYMENT] })
+  // L15-M1 / L14 decision: the business switch decides, not the cashier's memberships.
+  it('a single-branch user (cashier) also gets the branch rows when the server sends the block; none without it', async () => {
+    memberships.list = [{ id: 'norte', name: 'Sucursal Norte' }]
+    const linked = mountWith({ debtCents: 5000, paymentStatus: 'PARTIAL', customer: { id: 'c-1', name: 'Prueba LC', storeCreditBalanceCents: 17000, linkedStoreCredit: LINKED } })
+    await nextTick()
+    expect(linked.find('[data-testid="debt-modal"]').attributes('data-linked')).toBe('2')
+    const plain = mountWith({ debtCents: 5000, paymentStatus: 'PARTIAL', customer: { id: 'c-1', name: 'Ana', storeCreditBalanceCents: 100 } })
+    await nextTick()
+    expect(plain.find('[data-testid="debt-modal"]').attributes('data-linked')).toBe('none')
+  })
+
+  it('cancel: «a su sucursal» only when a store-credit row names another branch as its source', async () => {
+    const wrapper = mountWith({ payments: [STORE_PAYMENT, { ...STORE_PAYMENT, id: 'p2', sourceTenantId: 'centro' }] })
     await nextTick()
     expect(wrapper.find('[data-testid="cancel-dialog"]').attributes('data-note')).toBe('yes')
   })
 
-  it('no store-credit payment, or a single-branch user: nothing new', async () => {
+  it('cancel: store credit without known sources (GET /sales/:id today), this branch only, or no store credit: as before', async () => {
+    const unknown = mountWith({ payments: [STORE_PAYMENT] })
+    await nextTick()
+    expect(unknown.find('[data-testid="cancel-dialog"]').attributes('data-note')).toBe('no')
+    const own = mountWith({ payments: [{ ...STORE_PAYMENT, sourceTenantId: 'norte' }] })
+    await nextTick()
+    expect(own.find('[data-testid="cancel-dialog"]').attributes('data-note')).toBe('no')
     const noStore = mountWith({ payments: [{ ...STORE_PAYMENT, method: 'CASH' }] })
     await nextTick()
     expect(noStore.find('[data-testid="cancel-dialog"]').attributes('data-note')).toBe('no')
-    memberships.list = [{ id: 'norte', name: 'Sucursal Norte' }]
-    const single = mountWith({ payments: [STORE_PAYMENT] })
-    await nextTick()
-    expect(single.find('[data-testid="cancel-dialog"]').attributes('data-note')).toBe('no')
   })
 })

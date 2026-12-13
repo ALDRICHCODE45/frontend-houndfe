@@ -19,7 +19,7 @@ import InterBranchMovementList from '../components/InterBranchMovementList.vue'
 import InterBranchSettlementDialog from '../components/InterBranchSettlementDialog.vue'
 import { useInterBranchAccounts } from '../composables/useInterBranchAccounts'
 import type { InterBranchBalance, InterBranchSettlementResult } from '../interfaces/interBranch.types'
-import { BALANCES_PERMISSION_LABEL, pairKey } from '../utils/interBranchCopy'
+import { BALANCES_PERMISSION_LABEL, pairKey, settledSentence } from '../utils/interBranchCopy'
 
 const accounts = useInterBranchAccounts()
 const settings = useLinkedMoneySettings()
@@ -36,8 +36,9 @@ const settleOpen = computed({
 const settledText = ref<string | null>(null)
 
 function onSettled(balance: InterBranchBalance, amountCents: number, result: InterBranchSettlementResult) {
-  const after = result.netCents > 0 ? `Todavía le debe ${formatCentsMXN(result.netCents)}.` : 'Ya no le debe nada.'
-  settledText.value = `Se registró: ${balance.debtor.name} le pagó ${formatCentsMXN(amountCents)} a ${balance.creditor.name}. ${after}`
+  settledText.value = settledSentence(balance, amountCents, result.netCents)
+  // L13-F3: without a readable net the list is the source of what is left.
+  if (result.netCents === null) void accounts.reloadBalances()
 }
 
 function showPair(balance: InterBranchBalance) {
@@ -124,6 +125,7 @@ const pairLabel = computed(() => (accounts.pair.value ? `${accounts.pair.value.a
                 @click="showPair(balance)"
               />
               <UButton
+                v-if="accounts.canSettlePair(balance.debtor.tenantId, balance.creditor.tenantId)"
                 type="button"
                 color="neutral"
                 variant="outline"
