@@ -22,8 +22,9 @@ describe('orders navigation (removed)', () => {
       'pos-sales',
       'pos-orders',
       'pos-refunds',
+      // linked-customers T3a: «Cuentas entre sucursales» sits right after «Reembolsos pendientes».
+      'pos-inter-branch-accounts',
       'pos-products',
-      'pos-customers',
     ])
   })
 })

@@ -1098,3 +1098,40 @@ describe('handoff 74 permissions', () => {
     expect(ability.rules).toEqual([{ action, subject }])
   })
 })
+
+// linked-customers T3a (handoff 76 §8, §9.4, §9.8): the three phase-5 money keys. Without the registry
+// entries parsePermissionCode returns null and the grants drop silently: the business switch, the
+// «Cuentas entre sucursales» report and «Registrar liquidación» would never open.
+describe('linked-customer money permission registration (handoff 76 phase 5)', () => {
+  beforeEach(() => {
+    resetAbility()
+  })
+  afterEach(() => {
+    resetAbility()
+  })
+
+  it('grants update:LinkedCustomerMoneySettings, read:InterBranchBalance and create:InterBranchSettlement', () => {
+    updateAbilityFromPermissionCodes([
+      'update:LinkedCustomerMoneySettings',
+      'read:InterBranchBalance',
+      'create:InterBranchSettlement',
+    ])
+    expect(ability.can('update', 'LinkedCustomerMoneySettings')).toBe(true)
+    expect(ability.can('read', 'InterBranchBalance')).toBe(true)
+    expect(ability.can('create', 'InterBranchSettlement')).toBe(true)
+    expect(ability.rules).toHaveLength(3)
+  })
+
+  it('grants only the exact verb of each key', () => {
+    updateAbilityFromPermissionCodes(['read:InterBranchBalance'])
+    expect(ability.can('create', 'InterBranchSettlement')).toBe(false)
+    expect(ability.can('update', 'LinkedCustomerMoneySettings')).toBe(false)
+    expect(ability.can('update', 'InterBranchBalance')).toBe(false)
+  })
+
+  it('still drops an unknown subject exactly as before, keeping the valid siblings', () => {
+    updateAbilityFromPermissionCodes(['read:InterBranchBalances', 'read:InterBranchBalance'])
+    expect(ability.rules).toEqual([{ action: 'read', subject: 'InterBranchBalance' }])
+    expect(ability.can('read', 'InterBranchBalances' as AppSubject)).toBe(false)
+  })
+})

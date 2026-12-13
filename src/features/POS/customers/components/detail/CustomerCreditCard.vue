@@ -6,6 +6,11 @@
  * «Editar crédito» opens the credit fields: credit on/off (switch row), limit and days each «De la
  * sucursal» / «Propio» (segmented), and the note. «Guardar» PATCHes only what changed; a 403
  * CUSTOMER_CREDIT_FORBIDDEN is explained and nothing is saved. Rendered only when the block came.
+ *
+ * Linked customers T3a (handoff 76 §9.6): with `credit.shared` («Crédito compartido» on and a real link
+ * group) the reading is the debt in every linked branch, the overdue of any of them and the available
+ * against THIS branch's limit («Límite de esta sucursal»), plus the per-branch breakdown. Without it the
+ * card is exactly as before. Editing always changes this branch's values only.
  */
 import { computed, reactive, ref, shallowRef, useId } from 'vue'
 import HfMoneyInput from '@/core/shared/components/form/HfMoneyInput.vue'
@@ -13,8 +18,10 @@ import HfSegmented from '@/core/shared/components/form/HfSegmented.vue'
 import HfSwitchRow from '@/core/shared/components/selection/HfSwitchRow.vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import type { CustomerCreditBlock, CustomerDetail } from '../../interfaces/customer.types'
+import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { useCustomerCreditEditor } from '../../composables/useCustomerCreditEditor'
 import { daysLabel, describeCustomerCredit } from '../../utils/customerCredit'
+import { sharedCreditView } from '../../utils/sharedCustomerMoney'
 import {
   CREDIT_MODE_ITEMS,
   CREDIT_NOTE_MAX,
@@ -48,7 +55,10 @@ const ids = {
 }
 
 const editor = useCustomerCreditEditor()
+const auth = useAuthStore()
 const summary = computed(() => describeCustomerCredit(credit.value))
+/** Handoff 76 §9.6: `null` without `credit.shared` (the per-branch reading below stays as before). */
+const shared = computed(() => sharedCreditView(credit.value, auth.currentTenant?.name || 'Esta sucursal'))
 const debtText = computed(() => `Debe ${formatCentsMXN(credit.value.openDebtCents)}`)
 // Live audit L1: say where the values come from when they follow the branch.
 const termText = computed(() => {
@@ -127,7 +137,76 @@ async function save() {
     :aria-labelledby="ids.heading"
     data-testid="customer-credit"
   >
-    <div class="flex flex-wrap items-start justify-between gap-2">
+    <template v-if="shared">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div class="grid min-w-0 gap-1">
+          <h2 :id="ids.heading" class="text-[15px] font-semibold text-(--hf-heading)">Crédito</h2>
+          <div class="grid gap-0.5" data-testid="customer-credit-shared">
+            <p class="flex items-center gap-1.5 text-[13px] text-(--hf-muted)">
+              <UIcon name="i-lucide-link" class="size-3.5 shrink-0" aria-hidden="true" />
+              {{ shared.title }}
+            </p>
+            <p class="flex flex-wrap items-baseline gap-x-3">
+              <span class="hf-figure text-base font-semibold text-(--hf-heading)">{{ shared.debt }}</span>
+              <span
+                v-if="shared.overdue"
+                class="hf-figure text-[13px] font-semibold text-(--hf-danger)"
+                data-testid="customer-credit-shared-overdue"
+              >{{ shared.overdue }}</span>
+            </p>
+          </div>
+          <p class="text-sm text-(--hf-ink)" data-testid="customer-credit-available">
+            <span class="hf-figure">{{ shared.available }}</span>
+            <span v-if="shared.limitNote" class="text-(--hf-muted)"> · {{ shared.limitNote }}</span>
+          </p>
+          <p v-if="credit.enabled" class="text-[13px] text-(--hf-muted)">{{ shared.term }}</p>
+          <p
+            v-if="shared.overLimit"
+            class="text-[13px] font-semibold text-(--hf-warning)"
+            data-testid="customer-credit-over-limit"
+          >
+            <span class="hf-figure">{{ shared.overLimit }}</span>
+          </p>
+        </div>
+        <UButton
+          v-if="editable && !editing"
+          type="button"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-pencil"
+          label="Editar crédito"
+          class="min-h-11"
+          data-testid="customer-credit-edit"
+          @click="startEdit"
+        />
+      </div>
+      <ul
+        class="w-full max-w-xl divide-y divide-(--hf-border) rounded-xl border border-(--hf-border)"
+        aria-label="Deuda por sucursal"
+        data-testid="customer-credit-shared-list"
+      >
+        <li
+          v-for="row in shared.rows"
+          :key="row.key"
+          class="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-[13px]"
+          data-testid="customer-credit-shared-row"
+        >
+          <span class="flex min-w-0 items-center gap-2">
+            <span class="min-w-0 font-medium text-(--hf-ink) [overflow-wrap:anywhere]">{{ row.name }}</span>
+            <span v-if="row.here" class="hf-status-badge shrink-0" data-tone="neutral">Aquí</span>
+          </span>
+          <span class="ms-auto flex flex-wrap items-baseline justify-end gap-x-2">
+            <span class="hf-figure font-semibold text-(--hf-heading)">{{ row.debt }}</span>
+            <span v-if="row.overdue" class="hf-figure font-semibold text-(--hf-danger)">{{ row.overdue }}</span>
+          </span>
+        </li>
+      </ul>
+      <p class="text-[13px] text-(--hf-muted)">Los abonos siguen siendo por sucursal: un abono aquí paga ventas de esta sucursal.</p>
+      <p v-if="credit.note" class="text-[13px] text-(--hf-ink)" data-testid="customer-credit-note-text">
+        Nota: {{ credit.note }}
+      </p>
+    </template>
+    <div v-else class="flex flex-wrap items-start justify-between gap-2">
       <div class="grid min-w-0 gap-1">
         <h2 :id="ids.heading" class="text-[15px] font-semibold text-(--hf-heading)">Crédito</h2>
         <p class="text-sm text-(--hf-ink)" data-testid="customer-credit-available">

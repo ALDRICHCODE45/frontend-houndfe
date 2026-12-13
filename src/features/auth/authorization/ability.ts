@@ -155,6 +155,11 @@ const APP_SUBJECTS: AppSubject[] = [
   // ODD barcode-assignment (handoff 65 §2): without this entry update:ProductBarcode drops silently and
   // «Asignar a un producto» / «Cargar códigos de barras» would never open for a Cajero.
   'ProductBarcode',
+  // linked-customers T3a (handoff 76 §8): without these entries the phase-5 money keys drop silently
+  // and the business switch, «Cuentas entre sucursales» and «Registrar liquidación» never open.
+  'LinkedCustomerMoneySettings',
+  'InterBranchBalance',
+  'InterBranchSettlement',
   'all',
 ]
 

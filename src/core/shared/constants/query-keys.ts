@@ -412,3 +412,21 @@ export const backorderQueryKeys = {
   reservedCount: (tenantId: string) => ['backorders', tenantId, 'reserved-count'] as const,
   detail: (tenantId: string, id: string) => ['backorders', tenantId, 'detail', id] as const,
 }
+
+// ─── Linked customers money (linked-customers T3a, handoff 76 §9.4, §9.8) ────────
+//
+// The business switch is one row for the whole business; the tenant is cache isolation only (the GET
+// needs read:Customer in the session branch). «Cuentas entre sucursales» shows what the user can see
+// in ANY branch (read:InterBranchBalance), still cached per session; balances and movements share the
+// prefix so a settlement refreshes both.
+export const linkedMoneySettingsQueryKeys = {
+  detail: (tenantId: string) => ['business-settings', tenantId, 'linked-customers'] as const,
+}
+
+export const interBranchQueryKeys = {
+  all: (tenantId: string) => ['inter-branch', tenantId] as const,
+  balances: (tenantId: string) => ['inter-branch', tenantId, 'balances'] as const,
+  /** `branchTenantId` null = every pair the user can see. */
+  movements: (tenantId: string, branchTenantId: string | null) =>
+    ['inter-branch', tenantId, 'movements', branchTenantId ?? 'all'] as const,
+}

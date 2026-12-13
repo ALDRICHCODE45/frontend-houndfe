@@ -13,6 +13,50 @@ export interface CustomerCreditBlock {
   overdueDebtCents: number
   availableCents: number | null
   source: 'CUSTOMER' | 'BRANCH'
+  /**
+   * Handoff 76 §9.6 (linked-customers T3a): only with the business switch «Crédito compartido» on and a
+   * real link group, only on the customer detail. Absent = per branch, exactly as before.
+   */
+  shared?: SharedCreditBlock
+}
+
+/**
+ * Handoff 76 §9.6: one OTHER branch of the group (this branch is the block itself). The branches the
+ * user cannot read are summed in one row `{ tenantId: null, name: 'Otras sucursales' }`.
+ */
+export interface SharedCreditBranch {
+  tenantId: string | null
+  name: string
+  openDebtCents: number
+  overdueDebtCents: number
+}
+
+/**
+ * Handoff 76 §9.6: the debt that counts = this branch plus its linked customers in the other branches;
+ * `availableCents` = THIS branch's limit − that total (`null` without a limit).
+ */
+export interface SharedCreditBlock {
+  openDebtCents: number
+  overdueDebtCents: number
+  availableCents: number | null
+  branches: SharedCreditBranch[]
+}
+
+/** Handoff 76 §9.7: one branch of the group with the customer's store credit there. */
+export interface LinkedStoreCreditBranch {
+  tenantId: string
+  name: string
+  balanceCents: number
+  current: boolean
+}
+
+/**
+ * Handoff 76 §9.7: only with «Saldo a favor compartido» on and a real group. Every branch of the group
+ * (the current one first, `current: true`); the total is usable in this branch's POS.
+ */
+export interface LinkedStoreCredit {
+  totalAvailableCents: number
+  branches: LinkedStoreCreditBranch[]
 }
 
 /**
@@ -75,6 +119,8 @@ export interface CustomerBackendResponse {
   credit?: CustomerCreditBlock
   // Handoff 74 §7: on GET /customers/:id and POST/PATCH answers, no extra permission. Absent = 0.
   storeCreditBalanceCents?: number
+  // Handoff 76 §9.7: only with «Saldo a favor compartido» on and a real link group.
+  linkedStoreCredit?: unknown
   createdAt: string
   updatedAt: string
 }
@@ -169,6 +215,8 @@ export interface CustomerDetail extends Customer {
    * on the wire = 0); optional in the type only so hand-built fixtures stay valid.
    */
   storeCreditBalanceCents?: number
+  /** Handoff 76 §9.7: absent = per branch (the card is exactly as before the feature). */
+  linkedStoreCredit?: LinkedStoreCredit
 }
 
 export interface CustomerAddress {

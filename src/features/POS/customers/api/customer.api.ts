@@ -22,6 +22,10 @@ import type {
   CustomerBackendResponse,
   CustomerCreditBlock,
   CustomerCreditSettings,
+  LinkedStoreCredit,
+  LinkedStoreCreditBranch,
+  SharedCreditBlock,
+  SharedCreditBranch,
   CustomerDetail,
   UpdateCustomerAddressPayload,
   UpdateCustomerCreditPayload,
@@ -145,11 +149,57 @@ function mapAddress(item: CustomerAddressBackendResponse): CustomerAddress {
 const intOrNull = (value: unknown): number | null =>
   typeof value === 'number' && Number.isInteger(value) ? value : null
 
+const isCents = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+
+function mapSharedCreditBranch(raw: unknown): SharedCreditBranch | null {
+  if (!raw || typeof raw !== 'object') return null
+  const row = raw as Record<string, unknown>
+  if (typeof row.name !== 'string' || !row.name) return null
+  if (row.tenantId !== null && typeof row.tenantId !== 'string') return null
+  if (!isCents(row.openDebtCents) || !isCents(row.overdueDebtCents)) return null
+  return { tenantId: row.tenantId, name: row.name, openDebtCents: row.openDebtCents, overdueDebtCents: row.overdueDebtCents }
+}
+
+/** Handoff 76 §9.6: the group totals, or `undefined` when absent or malformed (never invented). */
+function mapSharedCredit(raw: unknown): SharedCreditBlock | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const shared = raw as Record<string, unknown>
+  if (!isCents(shared.openDebtCents) || !isCents(shared.overdueDebtCents)) return undefined
+  const available = shared.availableCents
+  if (available !== null && !(typeof available === 'number' && Number.isSafeInteger(available))) return undefined
+  const branches = Array.isArray(shared.branches) ? shared.branches : []
+  return {
+    openDebtCents: shared.openDebtCents,
+    overdueDebtCents: shared.overdueDebtCents,
+    availableCents: available,
+    branches: branches.map(mapSharedCreditBranch).filter((row): row is SharedCreditBranch => row !== null),
+  }
+}
+
+/** Handoff 76 §9.7: the per-branch store credit, or `undefined` when absent or malformed. */
+export function mapLinkedStoreCredit(raw: unknown): LinkedStoreCredit | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const block = raw as Record<string, unknown>
+  if (!isCents(block.totalAvailableCents) || !Array.isArray(block.branches)) return undefined
+  const branches: LinkedStoreCreditBranch[] = []
+  for (const item of block.branches) {
+    if (!item || typeof item !== 'object') continue
+    const row = item as Record<string, unknown>
+    if (typeof row.tenantId !== 'string' || typeof row.name !== 'string' || !isCents(row.balanceCents)) continue
+    branches.push({ tenantId: row.tenantId, name: row.name, balanceCents: row.balanceCents, current: row.current === true })
+  }
+  if (branches.length === 0) return undefined
+  return { totalAvailableCents: block.totalAvailableCents, branches }
+}
+
 /** Handoff 72 §4: the credit block, or `undefined` when absent or malformed (never invented). */
 export function mapCreditBlock(raw: unknown): CustomerCreditBlock | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const block = raw as Record<string, unknown>
   if (typeof block.enabled !== 'boolean' || typeof block.days !== 'number') return undefined
+  // Handoff 76 §9.6: only when the server sends it; absent keeps the block exactly as before.
+  const shared = mapSharedCredit(block.shared)
   return {
     enabled: block.enabled,
     limitCents: intOrNull(block.limitCents),
@@ -159,6 +209,7 @@ export function mapCreditBlock(raw: unknown): CustomerCreditBlock | undefined {
     overdueDebtCents: intOrNull(block.overdueDebtCents) ?? 0,
     availableCents: intOrNull(block.availableCents),
     source: block.source === 'CUSTOMER' ? 'CUSTOMER' : 'BRANCH',
+    ...(shared ? { shared } : {}),
   }
 }
 
@@ -177,6 +228,7 @@ function mapCreditSettings(item: CustomerBackendResponse): CustomerCreditSetting
 function mapCustomerDetail(item: CustomerBackendResponse): CustomerDetail {
   const credit = mapCreditBlock(item.credit)
   const creditSettings = mapCreditSettings(item)
+  const linkedStoreCredit = mapLinkedStoreCredit(item.linkedStoreCredit)
   return {
     ...mapCustomer(item),
     businessName: item.businessName ?? null,
@@ -202,6 +254,8 @@ function mapCustomerDetail(item: CustomerBackendResponse): CustomerDetail {
     ...(creditSettings ? { creditSettings } : {}),
     // Handoff 74 §7: «Saldo a favor», no extra permission; absent or malformed = 0.
     storeCreditBalanceCents: parseStoreCreditBalance(item.storeCreditBalanceCents),
+    // Handoff 76 §9.7: only with «Saldo a favor compartido» on and a real group; absent = as before.
+    ...(linkedStoreCredit ? { linkedStoreCredit } : {}),
   }
 }
 

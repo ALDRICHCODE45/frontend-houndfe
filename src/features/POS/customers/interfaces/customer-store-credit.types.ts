@@ -22,7 +22,11 @@ export interface StoreCreditMovement {
   amountCents: number
   balanceAfterCents: number
   reason: string | null
-  sale: { id: string; folio: string } | null
+  /**
+   * Handoff 76 §9.7: a use from (or its return to) another branch carries that branch's sale with
+   * `branch`; own sales stay `{ id, folio }` without the key.
+   */
+  sale: { id: string; folio: string; branch?: { tenantId: string; name: string } } | null
   refundId: string | null
   /** `null` = automatic (a refund, a charge, a cancellation). */
   byUser: { id: string; name: string } | null

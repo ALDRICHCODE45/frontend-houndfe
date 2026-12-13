@@ -362,6 +362,19 @@ const router = createRouter({
         permission: ['read', 'SaleRefund'] as RoutePermission,
       },
     },
+    // linked-customers T3a (handoff 76 §9.8): «Cuentas entre sucursales», next to «Reembolsos pendientes»
+    // (money owed that comes from sales). read:InterBranchBalance; settling is decided by the server
+    // (create:InterBranchSettlement in the debtor or the creditor branch).
+    {
+      path: '/pos/cuentas-entre-sucursales',
+      name: 'pos-inter-branch-accounts',
+      component: () => import('@/features/inter-branch/views/InterBranchAccountsView.vue'),
+      meta: {
+        layout: 'dashboard',
+        rememberAsLanding: true,
+        permission: ['read', 'InterBranchBalance'] as RoutePermission,
+      },
+    },
     // ─── Pedidos por reposición (ODD restock-backorder T1, S1-S2) ─────────────
     // Both need read:Backorder; cancelling (update:Backorder) is gated inside the detail.
     {
@@ -707,6 +720,19 @@ const router = createRouter({
         rememberAsLanding: true,
         permission: ['read', 'PosSettings'] as RoutePermission,
       },
+    },
+    // linked-customers T3a (handoff 76 §9.4): the business switch «Clientes vinculados: crédito y saldo a
+    // favor». read:Customer (the GET's own rule); editing is gated inside the view by
+    // update:LinkedCustomerMoneySettings. A single-branch user has no linked customers (S1): back to Clientes.
+    {
+      path: '/sistema/clientes-vinculados',
+      name: 'sistema-linked-customers',
+      component: () => import('@/features/system/linked-customers-settings/views/LinkedCustomerMoneySettingsView.vue'),
+      meta: {
+        layout: 'dashboard',
+        permission: ['read', 'Customer'] as RoutePermission,
+      },
+      beforeEnter: () => ((useAuthStore().memberships?.length ?? 0) > 1 ? true : { name: 'pos-customers' }),
     },
     // ─── Shipping settings (ODD shipping-settings T1, S2) ────────────────────
     {
