@@ -73,6 +73,8 @@ export interface CustomerListingBackendRow {
   credit?: CustomerCreditBlock
   /** Handoff 74 §7: «Saldo a favor» in cents; absent = 0. */
   storeCreditBalanceCents?: number
+  /** Handoff 76 §3.2: OTHER branches of its link group; absent = 0. */
+  linkedBranchCount?: number
 }
 
 /** Totals of every matching customer. Without read:Sale only `count`. */
@@ -115,6 +117,11 @@ export interface CustomerListingRow {
   credit?: CustomerCreditBlock
   /** Handoff 74 §7: «Saldo a favor» in cents; absent = 0. */
   storeCreditBalanceCents?: number
+  /**
+   * Handoff 76 §3.2: OTHER branches of its link group («En N sucursales» = N + 1); 0 without a
+   * real group. Always mapped; optional in the type so hand-built fixtures stay valid.
+   */
+  linkedBranchCount?: number
 }
 
 /**

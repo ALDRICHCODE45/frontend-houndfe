@@ -106,7 +106,14 @@ function mapListingRow(item: CustomerListingBackendRow): CustomerListingRow {
   if (credit) row.credit = credit
   // Handoff 74 §7: every row carries the balance, no extra permission; absent = 0.
   row.storeCreditBalanceCents = parseStoreCreditBalance(item.storeCreditBalanceCents)
+  // Handoff 76 §3.2: «En N sucursales»; absent or malformed = not linked.
+  row.linkedBranchCount = parseLinkedBranchCount(item.linkedBranchCount)
   return row
+}
+
+/** Handoff 76 §3.2: a non-negative integer, else 0 (not linked). */
+function parseLinkedBranchCount(value: unknown): number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0
 }
 
 function mapAddress(item: CustomerAddressBackendResponse): CustomerAddress {
@@ -267,14 +274,19 @@ export const customerApi = {
       },
     )
 
+    // Handoff 76 §3.2: these rows carry `linkedBranchCount` too.
+    const mapItem = (item: CustomerBackendResponse): Customer => ({
+      ...mapCustomer(item),
+      linkedBranchCount: parseLinkedBranchCount(item.linkedBranchCount),
+    })
     if (isPaginatedResponse(data)) {
       return {
-        data: data.data.map(mapCustomer),
+        data: data.data.map(mapItem),
         pagination: mapPagination(data.meta),
       }
     }
 
-    const rows = data.map(mapCustomer)
+    const rows = data.map(mapItem)
     const filteredRows = applyLocalSorting(rows, params)
     const totalCount = filteredRows.length
     const pageCount = Math.ceil(totalCount / params.pageSize) || 1

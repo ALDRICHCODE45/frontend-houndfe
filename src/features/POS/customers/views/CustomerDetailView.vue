@@ -10,9 +10,9 @@
  * row «Cobrar» inside the history), unchanged; the summary and the payments feed live under the
  * customer history key, so the refresh those flows already do covers them.
  */
-import { computed, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { useQuery } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import DetailPageFrame from '@/core/shared/components/DetailPageFrame.vue'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
@@ -20,7 +20,9 @@ import EntityAvatar from '@/core/shared/components/EntityAvatar.vue'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActionsMenu.vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
-import { productQueryKeys } from '@/core/shared/constants/query-keys'
+import { customerQueryKeys, productQueryKeys } from '@/core/shared/constants/query-keys'
+import { useConfirm } from '@/core/shared/composables/useConfirm'
+import { confirmLeave } from '@/core/shared/composables/useLeaveGuard'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { productApi } from '@/features/POS/products/api/product.api'
 import { useCustomerSalesHistory } from '@/features/POS/sales/composables/useCustomerSalesHistory'
@@ -39,6 +41,18 @@ import CustomerKpiStrip from '../components/detail/CustomerKpiStrip.vue'
 import CustomerPaymentsTab from '../components/detail/CustomerPaymentsTab.vue'
 import CustomerQuotationsTab from '../components/detail/CustomerQuotationsTab.vue'
 import CustomerSummaryTab from '../components/detail/CustomerSummaryTab.vue'
+import CustomerCopyToBranchesDialog from '../components/linked/CustomerCopyToBranchesDialog.vue'
+import CustomerLinkDecisionsDialog from '../components/linked/CustomerLinkDecisionsDialog.vue'
+import CustomerLinkedBranchesBadge from '../components/linked/CustomerLinkedBranchesBadge.vue'
+import CustomerLinkedJumpNotice from '../components/linked/CustomerLinkedJumpNotice.vue'
+import CustomerLinkedLines from '../components/linked/CustomerLinkedLines.vue'
+import CustomerLinkedPrefillDialog from '../components/linked/CustomerLinkedPrefillDialog.vue'
+import { customerLinksApi, linkErrorCode } from '../api/customer-links.api'
+import { useCustomerLinkDecisions, type LinkDecisionOutcome } from '../composables/useCustomerLinkDecisions'
+import { useLinkedCustomers } from '../composables/useLinkedCustomers'
+import { useOpenCustomerInBranch } from '../composables/useOpenCustomerInBranch'
+import type { CustomerPairDecision, LinkedCustomerBranch, LinkedDecisionDraft } from '../interfaces/customer-links.types'
+import { joinNames, worksInSeveralBranches } from '../utils/linkedCustomers'
 import { useCustomerArchive } from '../composables/useCustomerArchive'
 import { useCustomerCreditAccess } from '../composables/useCustomerCreditEditor'
 import { useCustomerDelete } from '../composables/useCustomerDelete'
@@ -175,14 +189,148 @@ function startNewSale() {
 }
 const newSaleInMobileBar = computed(() => canStartSale.value && !showCollect.value)
 
+// ── linked-customers T2 (board 03 minus money; handoff 76 §3.3, §5.3–§5.5) ──────────────────
+// Only a user with more than one membership reads /linked (S1): a single-branch user's page is
+// exactly as before, without any cross-branch request.
+declare const useToast: () => {
+  add: (options: { title: string; description?: string; color?: 'success' | 'error' | 'warning' | 'primary' | 'neutral' }) => void
+}
+const toast = useToast()
+const queryClient = useQueryClient()
+const multiBranch = computed(() => worksInSeveralBranches(authStore.memberships))
+const tenantId = computed(() => authStore.currentTenantId ?? '')
+const tenantName = (id: string) => authStore.memberships?.find((tenant: { id: string }) => tenant.id === id)?.name ?? ''
+const currentBranchName = computed(() => tenantName(tenantId.value) || 'esta sucursal')
+const linkedEnabled = computed(() => multiBranch.value && canRead.value && !!customer.value)
+const linkedQuery = useLinkedCustomers(customerId, linkedEnabled)
+const linkedBranches = computed<LinkedCustomerBranch[]>(() => (linkedEnabled.value ? (linkedQuery.data.value?.branches ?? []) : []))
+const linkedDecisions = computed<CustomerPairDecision[]>(() => (linkedEnabled.value ? (linkedQuery.data.value?.decisions ?? []) : []))
+const isLinked = computed(() => linkedBranches.value.length > 0)
+const canCopyToBranches = computed(() => multiBranch.value)
+async function invalidateLinked() {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: customerQueryKeys.linkedAll(tenantId.value) }),
+    queryClient.invalidateQueries({ queryKey: customerQueryKeys.paginated(tenantId.value) }),
+  ])
+}
+const linkedContext = {
+  priceListName: (id: string) => globalPriceLists.value?.find((list) => list.id === id)?.name ?? null,
+}
+
+// «Deshacer» a «Distinto de …» (§5.4): the pair may be asked again.
+const undoingId = ref<string | null>(null)
+async function undoDecision(decision: CustomerPairDecision) {
+  if (undoingId.value) return
+  undoingId.value = decision.id
+  try {
+    await customerLinksApi.undoDecision(decision.id)
+    toast.add({
+      title: 'Se deshizo «Es otro cliente»',
+      description: `Si ${decision.other.customerName} (${decision.other.name}) vuelve a coincidir, se te preguntará otra vez.`,
+      color: 'success',
+    })
+  } catch (error) {
+    toast.add({
+      title: 'No se pudo deshacer',
+      description: linkErrorCode(error) === 'DECISION_NOT_FOUND' ? 'Ya se había deshecho.' : 'Inténtalo de nuevo en un momento.',
+      color: 'error',
+    })
+  } finally {
+    undoingId.value = null
+    await invalidateLinked()
+  }
+}
+
+// «Copiar a sucursales…» (board 04).
+const copyOpen = ref(false)
+
+// «Desvincular de las demás sucursales…» (§5.5): asks first and says nothing is deleted.
+const { confirm } = useConfirm()
+const unlinking = ref(false)
+async function unlinkCustomer() {
+  const current = customer.value
+  if (!current || unlinking.value) return
+  const others = joinNames(linkedBranches.value.map((branch) => branch.name))
+  const go = await confirm({
+    title: '¿Desvincular de las demás sucursales?',
+    description: `${current.fullName} deja de estar vinculado con ${others}. No se borra nada: este cliente y los de las otras sucursales siguen con sus datos, ventas y saldos.`,
+    confirmLabel: 'Desvincular',
+    cancelLabel: 'Cancelar',
+    dialogClass: 'hf-dialog',
+  })
+  if (!go) return
+  unlinking.value = true
+  try {
+    await customerLinksApi.unlink(current.id)
+    toast.add({ title: 'Cliente desvinculado', description: `Ya no está vinculado con ${others}. No se borró nada.`, color: 'success' })
+  } catch (error) {
+    toast.add({
+      title: 'No se pudo desvincular',
+      description: linkErrorCode(error) === 'CUSTOMER_NOT_LINKED' ? 'Ya no estaba vinculado.' : 'Inténtalo de nuevo en un momento.',
+      color: 'error',
+    })
+  } finally {
+    unlinking.value = false
+    await invalidateLinked()
+  }
+}
+
+// «Traer sus datos» (§5.3) from the panel or after an answer saved in the editor.
+const prefillTarget = shallowRef<{ tenantId: string; branchName: string; otherName: string } | null>(null)
+const prefillOpen = ref(false)
+function bringFrom(branch: { tenantId: string; name: string; customerName: string }) {
+  prefillTarget.value = { tenantId: branch.tenantId, branchName: branch.name, otherName: branch.customerName }
+  prefillOpen.value = true
+}
+async function onPrefillSaved() {
+  await Promise.all([refetch(), invalidateLinked()])
+}
+
+// The answers to the duplicate check of an edit (board 01), sent after saving.
+const linkDecisions = useCustomerLinkDecisions({ toast, onChanged: () => void invalidateLinked() })
+function bringFromDecision(outcome: LinkDecisionOutcome) {
+  linkDecisions.open.value = false
+  bringFrom({ tenantId: outcome.draft.match.tenantId, name: outcome.draft.match.branchName, customerName: outcome.draft.match.customerName })
+}
+
+// «Abrir en …» and «Volver a …» (system.md «Branch-switch banner»): unsaved edits are lost on switch.
+async function confirmBranchSwitch(): Promise<boolean> {
+  if (!editor.isEditOpen.value) return true
+  return confirmLeave({
+    title: '¿Cambiar de sucursal sin guardar?',
+    description: 'Tienes el editor del cliente abierto. Si cambias de sucursal, los cambios sin guardar se pierden.',
+    confirmLabel: 'Cambiar sin guardar',
+  })
+}
+const jumpFrom = computed(() => {
+  const query = route.query ?? {}
+  const from = typeof query.desde === 'string' ? query.desde : ''
+  const fromCustomerId = typeof query.desdeCliente === 'string' ? query.desdeCliente : ''
+  if (!multiBranch.value || !from || !fromCustomerId || from === tenantId.value || !tenantName(from)) return null
+  return { tenantId: from, customerId: fromCustomerId, name: tenantName(from) }
+})
+const jumpDismissed = ref(false)
+watch(customerId, () => {
+  jumpDismissed.value = false
+})
+const jumpBack = useOpenCustomerInBranch()
+function goBackToBranch() {
+  const from = jumpFrom.value
+  if (!from) return
+  void jumpBack.openInBranch({ tenantId: from.tenantId, customerId: from.customerId }, { beforeSwitch: confirmBranchSwitch })
+}
+
 // ── ⋮ menu: Editar, WhatsApp, Eliminar… ──────────────────────────────────────
-const editor = useCustomerEditor()
+const editor = useCustomerEditor({
+  onLinkedSaved: (id, linked: LinkedDecisionDraft[]) => void linkDecisions.send(id, linked, customer.value?.fullName),
+})
 const { isEditOpen, selectedCustomer, formErrors } = editor
 const { data: globalPriceLists } = useQuery({
   queryKey: productQueryKeys.globalPriceLists(),
   queryFn: productApi.getGlobalPriceLists,
   refetchOnWindowFocus: false,
-  enabled: computed(() => isEditOpen.value),
+  // linked-customers T2: also to name a differing price list («Varía por sucursal», «Traer sus datos»).
+  enabled: computed(() => isEditOpen.value || prefillOpen.value || (isLinked.value && activeTab.value === 'datos')),
 })
 // Handoff 49 §1 (D14): «Archivar» / «Restaurar» (update:Customer); the answer refreshes the page.
 const customerArchive = useCustomerArchive()
@@ -218,12 +366,18 @@ const menuActions = computed<RowAction[]>(() => [
   ...(whatsAppHref.value
     ? [{ key: 'whatsapp', label: 'Escribir por WhatsApp', icon: 'i-lucide-message-circle' }]
     : []),
+  ...(canCopyToBranches.value
+    ? [{ key: 'copy', label: 'Copiar a sucursales…', icon: 'i-lucide-copy' }]
+    : []),
   ...(customerArchive.canArchive.value
     ? [
         isArchived.value
           ? { key: 'restore', label: 'Restaurar', icon: 'i-lucide-archive-restore' }
           : { key: 'archive', label: 'Archivar', icon: 'i-lucide-archive' },
       ]
+    : []),
+  ...(isLinked.value && canUpdate.value
+    ? [{ key: 'unlink', label: 'Desvincular de las demás sucursales…', icon: 'i-lucide-unlink', destructive: true }]
     : []),
   ...(canDelete.value
     ? [{ key: 'delete', label: 'Eliminar…', icon: 'i-lucide-trash-2', destructive: true }]
@@ -241,6 +395,8 @@ function onMenu(key: string) {
   else if (key === 'whatsapp' && whatsAppHref.value) window.open(whatsAppHref.value, '_blank', 'noopener')
   else if (key === 'archive') customerArchive.archive(current)
   else if (key === 'restore') customerArchive.restore(current)
+  else if (key === 'copy') copyOpen.value = true
+  else if (key === 'unlink') void unlinkCustomer()
   else if (key === 'delete') {
     customerDelete.requestDelete({
       id: current.id,
@@ -280,14 +436,57 @@ const showMobileBar = computed(
             </template>
           </nav>
 
+          <CustomerLinkedJumpNotice
+            v-if="jumpFrom && !jumpDismissed && customer"
+            class="mb-2"
+            :here-name="currentBranchName"
+            :from-name="jumpFrom.name"
+            :customer-name="customer.fullName"
+            :busy="jumpBack.switching.value !== null"
+            @back="goBackToBranch"
+            @dismiss="jumpDismissed = true"
+          />
           <div v-if="pageState === 'content' && customer" class="flex min-w-0 items-start gap-3">
             <EntityAvatar :name="customer.fullName" size="lg" class="hidden sm:inline-flex" aria-hidden="true" />
             <div class="grid min-w-0 flex-1 gap-0.5">
               <p
-                v-if="metaParts.length || customer.isTrusted === true"
+                v-if="metaParts.length || customer.isTrusted === true || isLinked"
                 class="customer-detail-meta flex flex-wrap items-center gap-x-2 gap-y-1"
                 data-testid="customer-detail-meta"
               >
+                <!-- linked-customers T2: «En N sucursales» and its panel (board 03). -->
+                <CustomerLinkedBranchesBadge
+                  v-if="isLinked"
+                  :customer-id="customer.id"
+                  :customer-name="customer.fullName"
+                  :linked-branch-count="linkedBranches.length"
+                  :current-branch-name="currentBranchName"
+                  :before-switch="confirmBranchSwitch"
+                  :can-bring="canUpdate"
+                  @bring="bringFrom"
+                >
+                  <template #footer="{ close }">
+                    <div class="customer-linked-footer">
+                      <UButton
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-copy"
+                        class="min-h-11 justify-start"
+                        label="Copiar a otra sucursal…"
+                        @click="close(); copyOpen = true"
+                      />
+                      <UButton
+                        v-if="canUpdate"
+                        color="error"
+                        variant="ghost"
+                        icon="i-lucide-unlink"
+                        class="min-h-11 justify-start"
+                        label="Desvincular…"
+                        @click="close(); unlinkCustomer()"
+                      />
+                    </div>
+                  </template>
+                </CustomerLinkedBranchesBadge>
                 <StatusBadge
                   v-if="customer.isTrusted === true"
                   label="De confianza"
@@ -311,6 +510,14 @@ const showMobileBar = computed(
                 <span v-if="phone && customer.email" aria-hidden="true">·</span>
                 <span v-if="customer.email" class="min-w-0 truncate">{{ customer.email }}</span>
               </p>
+              <CustomerLinkedLines
+                v-if="linkedEnabled"
+                :branches="linkedBranches"
+                :decisions="linkedDecisions"
+                :can-undo="canUpdate"
+                :undoing-id="undoingId"
+                @undo="undoDecision"
+              />
             </div>
             <div class="flex shrink-0 items-center gap-2">
               <UButton
@@ -519,6 +726,8 @@ const showMobileBar = computed(
             v-else-if="activeTab === 'datos'"
             :customer="customer"
             :can-edit="canUpdate"
+            :linked-branches="linkedBranches"
+            :linked-context="linkedContext"
             @edit="openEditor"
           />
         </div>
@@ -569,12 +778,42 @@ const showMobileBar = computed(
       :errors="formErrors"
       :customer="selectedCustomer"
       :show-pets="true"
+      :linked-checks="multiBranch && canUpdate"
       @edit="editor.submitEdit"
       @create-address="editor.createAddress"
       @update-address="editor.updateAddress"
       @remove-address="editor.removeAddress"
       @close="editor.onClosed()"
     />
+
+    <template v-if="multiBranch && customer">
+      <CustomerCopyToBranchesDialog
+        v-if="copyOpen"
+        v-model:open="copyOpen"
+        :customers="[{ id: customer.id, fullName: customer.fullName }]"
+        :current-branch-name="currentBranchName"
+        @copied="invalidateLinked"
+      />
+      <CustomerLinkedPrefillDialog
+        v-if="prefillTarget && prefillOpen"
+        v-model:open="prefillOpen"
+        :customer-id="customer.id"
+        :tenant-id="prefillTarget.tenantId"
+        :branch-name="prefillTarget.branchName"
+        :other-name="prefillTarget.otherName"
+        :context="linkedContext"
+        @saved="onPrefillSaved"
+      />
+      <CustomerLinkDecisionsDialog
+        v-model:open="linkDecisions.open.value"
+        :customer-name="linkDecisions.customerName.value"
+        :branch-name="currentBranchName"
+        :outcomes="linkDecisions.outcomes.value"
+        :summary="linkDecisions.summary.value"
+        @retry="linkDecisions.retry"
+        @bring="bringFromDecision"
+      />
+    </template>
 
     <ConfirmModal
       :open="confirmState.open"

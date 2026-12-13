@@ -29,6 +29,13 @@ import { useCustomerBulkDownload } from '../bulk/useCustomerBulkDownload'
 import type { CustomerStatementRange } from '../statement/customerStatementPeriod'
 import CustomerPetsSlideover from '../components/CustomerPetsSlideover.vue'
 import CustomerUpsertSlideover from '../components/CustomerUpsertSlideover.vue'
+import CustomerCopyToBranchesDialog from '../components/linked/CustomerCopyToBranchesDialog.vue'
+import CustomerLinkDecisionsDialog from '../components/linked/CustomerLinkDecisionsDialog.vue'
+import CustomerLinkedBranchesBadge from '../components/linked/CustomerLinkedBranchesBadge.vue'
+import CustomerLinkedPrefillDialog from '../components/linked/CustomerLinkedPrefillDialog.vue'
+import { useCustomerLinkDecisions, type LinkDecisionOutcome } from '../composables/useCustomerLinkDecisions'
+import { worksInSeveralBranches } from '../utils/linkedCustomers'
+import type { LinkedDecisionDraft } from '../interfaces/customer-links.types'
 import { createCustomersFiltersSchema } from '../config/customersFiltersSchema'
 import { formatListingDay, formatListingInstant } from '../config/customersListingFormat'
 import { formatPetMatchHint, useCustomerColumns } from '../composables/useCustomerColumns'
@@ -89,9 +96,18 @@ const canExportCsv = computed(() =>
     userCan: (action, subject) => authStore.userCan(action, subject),
   }),
 )
-const bulkEnabled = computed(() => canBulkStatementsAccess.value || canExportCsv.value)
+const bulkEnabled = computed(() => canBulkStatementsAccess.value || canExportCsv.value || canCopyToBranches.value)
 
 const isMobile = useBreakpoints(breakpointsTailwind).smaller('md')
+
+// ── linked-customers T2 (handoff 76): only a user with more than one membership sees or asks anything
+// across branches (S1); a single-branch user keeps this screen exactly as before. ──
+const multiBranch = computed(() => worksInSeveralBranches(authStore.memberships))
+const currentBranchName = computed(
+  () => authStore.memberships?.find((tenant: { id: string }) => tenant.id === tenantId.value)?.name ?? 'esta sucursal',
+)
+const linkedChecks = computed(() => multiBranch.value && (canCreate.value || canUpdate.value))
+const canCopyToBranches = computed(() => multiBranch.value && canReadCustomer.value)
 
 // ── Filter sources: price lists and the values of GET /customers/listing/options ─────────
 // Reuse globalPriceLists from products endpoint (same endpoint)
@@ -339,8 +355,12 @@ const csvCap = computed(() => bulkCapReason('csv', bulkSelection.count.value))
 // A 429 wait outlives the dialog: both actions stay disabled with the countdown as the reason.
 const bulkWaitReason = computed(() => bulkDownload.waitReason.value)
 const bulkBlocked = computed(() => bulkDownload.isRunning.value || bulkWaitReason.value !== null)
+const copyFilterReason = computed(() =>
+  canCopyToBranches.value && bulkSelection.mode.value === 'filter' ? 'Para copiar a sucursales, marca los clientes uno por uno' : null,
+)
 const bulkCapReasons = computed(() => [
   ...(bulkWaitReason.value ? [bulkWaitReason.value] : []),
+  ...(copyFilterReason.value ? [copyFilterReason.value] : []),
   ...(canBulkStatementsAccess.value && statementsCap.value ? [statementsCap.value] : []),
   ...(canExportCsv.value && csvCap.value ? [csvCap.value] : []),
 ])
@@ -401,11 +421,30 @@ const bulkActions = computed<BulkAction<CustomerListingRow>[]>(() => [
         },
       ]
     : []),
+  // linked-customers T2 (board 04): the same dialog for the marked customers (ids only, ≤1,000).
+  ...(canCopyToBranches.value
+    ? [
+        {
+          id: 'copy',
+          label: 'Copiar a sucursales…',
+          icon: 'i-lucide-copy',
+          disabled: bulkSelection.mode.value === 'filter',
+          onClick: openBulkCopy,
+        },
+      ]
+    : []),
 ])
 const formatBulkCount = (value: number) => value.toLocaleString('en-US')
 
 // customers-module T4: the edit session and the delete flow are shared with the customer page.
-const editor = useCustomerEditor()
+const linkDecisions = useCustomerLinkDecisions({
+  toast,
+  onChanged: () => void invalidateLinked(),
+})
+const editor = useCustomerEditor({
+  onLinkedSaved: (customerId, linked) =>
+    void linkDecisions.send(customerId, linked, data.value.find((row) => row.id === customerId)?.fullName),
+})
 const { isEditOpen, selectedCustomer, selectedCustomerId, formErrors } = editor
 // Handoff 49 §1 (D14): «Archivar» / «Restaurar» (update:Customer), in the row menu and in the refusal.
 const customerArchive = useCustomerArchive()
@@ -453,9 +492,11 @@ function resetVisibilityContextAfterCreate(created: Customer) {
 }
 
 const createMutation = useMutation({
-  mutationFn: ({ values }: { values: CreateCustomerPayload; session: number }) =>
+  mutationFn: ({ values }: { values: CreateCustomerPayload; session: number; linked?: LinkedDecisionDraft[] }) =>
     customerApi.create(values),
-  onSuccess: async (created: Customer, { session }) => {
+  onSuccess: async (created: Customer, { session, linked }) => {
+    // linked-customers T2: the answers need the new customer's id (handoff 76 §5.2).
+    if (linked?.length) void linkDecisions.send(created.id, linked, created.fullName)
     if (editor.isSession(session) && isCreateOpen.value) {
       isCreateOpen.value = false
       editor.clearFormContext()
@@ -514,17 +555,55 @@ function handleConfirm() {
   customerDelete.confirm()
 }
 
-function handleEditSubmit(values: UpdateCustomerPayload) {
+function handleEditSubmit(values: UpdateCustomerPayload, linked?: LinkedDecisionDraft[]) {
   if (!selectedCustomerId.value || !isEditOpen.value) return
-  editor.submitEdit(values)
+  editor.submitEdit(values, linked)
 }
 const handleCreateAddress = editor.createAddress
 const handleUpdateAddress = editor.updateAddress
 const handleRemoveAddress = editor.removeAddress
 
-function handleCreateSubmit(values: CreateCustomerPayload) {
+function handleCreateSubmit(values: CreateCustomerPayload, linked?: LinkedDecisionDraft[]) {
   if (!isCreateOpen.value) return
-  createMutation.mutate({ values, session: editor.currentSession() })
+  createMutation.mutate({ values, session: editor.currentSession(), ...(linked?.length ? { linked } : {}) })
+}
+
+// ── linked-customers T2: «Copiar a sucursales…» (board 04) and «Traer sus datos» (board 01) ──
+const copyOpen = ref(false)
+const copyCustomers = shallowRef<Array<{ id: string; fullName: string }>>([])
+function openCopy(customers: Array<{ id: string; fullName: string }>) {
+  if (!canCopyToBranches.value || customers.length === 0) return
+  copyCustomers.value = customers
+  copyOpen.value = true
+}
+function openBulkCopy() {
+  const selection = bulkSelection.toSelection()
+  if (!selection || selection.mode !== 'ids') return
+  const names = new Map(data.value.map((row) => [row.id, row.fullName]))
+  openCopy(selection.customerIds.map((id) => ({ id, fullName: names.get(id) ?? 'Cliente' })))
+}
+async function invalidateLinked() {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: customerQueryKeys.paginated(tenantId.value ?? '') }),
+    queryClient.invalidateQueries({ queryKey: customerQueryKeys.linkedAll(tenantId.value ?? '') }),
+  ])
+}
+const prefillTarget = shallowRef<{ customerId: string; tenantId: string; branchName: string; otherName: string } | null>(null)
+const prefillOpen = ref(false)
+function bringFromDecision(outcome: LinkDecisionOutcome) {
+  const customerId = linkDecisions.customerId.value
+  if (!customerId) return
+  linkDecisions.open.value = false
+  prefillTarget.value = {
+    customerId,
+    tenantId: outcome.draft.match.tenantId,
+    branchName: outcome.draft.match.branchName,
+    otherName: outcome.draft.match.customerName,
+  }
+  prefillOpen.value = true
+}
+const linkedContext = {
+  priceListName: (id: string) => globalPriceLists.value.find((list) => list.id === id)?.name ?? null,
 }
 
 // ── customers-module T4: the customer page (row click, name, «Ver historial de ventas») ──
@@ -576,6 +655,9 @@ function actionsFor(customer: Pick<CustomerListingRow, 'archivedAt'>): RowAction
     ...(canReadSales.value
       ? [{ key: 'history', label: 'Ver historial de ventas', icon: 'i-lucide-receipt-text' }]
       : []),
+    ...(canCopyToBranches.value
+      ? [{ key: 'copy', label: 'Copiar a sucursales…', icon: 'i-lucide-copy' }]
+      : []),
     ...(customerArchive.canArchive.value
       ? [
           archived
@@ -593,6 +675,7 @@ function handleRowAction(key: string, customer: CustomerListingRow) {
   if (key === 'edit') void handleOpenEdit(customer)
   else if (key === 'pets') handleOpenPets(customer)
   else if (key === 'history') openCustomer(customer, 'ventas')
+  else if (key === 'copy') openCopy([{ id: customer.id, fullName: customer.fullName }])
   else if (key === 'archive') customerArchive.archive(customer)
   else if (key === 'restore') customerArchive.restore(customer)
   else if (key === 'delete') handleDelete(customer)
@@ -650,6 +733,7 @@ function clearFilters() {
       :global-price-lists="globalPriceLists"
       :loading="isSubmitting"
       :errors="formErrors"
+      :linked-checks="linkedChecks"
       @create="handleCreateSubmit"
       @close="handleSlideoverClose"
     />
@@ -662,6 +746,7 @@ function clearFilters() {
       :errors="formErrors"
       :customer="selectedCustomer"
       :show-pets="true"
+      :linked-checks="linkedChecks"
       @edit="handleEditSubmit"
       @create-address="handleCreateAddress"
       @update-address="handleUpdateAddress"
@@ -683,6 +768,35 @@ function clearFilters() {
     />
 
     <CustomerPetsSlideover v-model:open="isPetsOpen" :customer="petsCustomer" />
+
+    <template v-if="multiBranch">
+      <CustomerCopyToBranchesDialog
+        v-if="copyOpen"
+        v-model:open="copyOpen"
+        :customers="copyCustomers"
+        :current-branch-name="currentBranchName"
+        @copied="invalidateLinked"
+      />
+      <CustomerLinkDecisionsDialog
+        v-model:open="linkDecisions.open.value"
+        :customer-name="linkDecisions.customerName.value"
+        :branch-name="currentBranchName"
+        :outcomes="linkDecisions.outcomes.value"
+        :summary="linkDecisions.summary.value"
+        @retry="linkDecisions.retry"
+        @bring="bringFromDecision"
+      />
+      <CustomerLinkedPrefillDialog
+        v-if="prefillTarget && prefillOpen"
+        v-model:open="prefillOpen"
+        :customer-id="prefillTarget.customerId"
+        :tenant-id="prefillTarget.tenantId"
+        :branch-name="prefillTarget.branchName"
+        :other-name="prefillTarget.otherName"
+        :context="linkedContext"
+        @saved="invalidateLinked"
+      />
+    </template>
 
     <CustomerBulkDownloadDialog
       :open="bulkDialogOpen"
@@ -914,6 +1028,14 @@ function clearFilters() {
                     label="Archivado"
                     aria-prefix="Cliente:"
                   />
+                  <!-- linked-customers T2 (handoff 76 §3.2): where else it is, only when linked. -->
+                  <CustomerLinkedBranchesBadge
+                    v-if="multiBranch && (row.original.linkedBranchCount ?? 0) > 0"
+                    :customer-id="row.original.id"
+                    :customer-name="row.original.fullName"
+                    :linked-branch-count="row.original.linkedBranchCount ?? 0"
+                    :current-branch-name="currentBranchName"
+                  />
                   <span
                     v-if="phoneOf(row.original)"
                     class="hf-figure clients-cell-secondary"
@@ -1030,6 +1152,24 @@ function clearFilters() {
                 :row-label="row.original.fullName"
                 portal-class="clients-list-portal"
                 @select="handleRowAction($event, row.original)"
+              />
+            </template>
+
+            <!-- linked-customers T2: phones show «En N sucursales» on the right, like products; only
+                 for a multi-branch user (a single-branch user keeps the stock status zone). -->
+            <template v-if="multiBranch" #mobile-status="slot">
+              <CustomerLinkedBranchesBadge
+                v-if="(slot.row.linkedBranchCount ?? 0) > 0"
+                :customer-id="slot.row.id"
+                :customer-name="slot.row.fullName"
+                :linked-branch-count="slot.row.linkedBranchCount ?? 0"
+                :current-branch-name="currentBranchName"
+              />
+              <StatusBadge
+                v-for="field in ('fields' in slot ? slot.fields : [])"
+                :key="field.id"
+                :label="field.text"
+                tone="neutral"
               />
             </template>
 

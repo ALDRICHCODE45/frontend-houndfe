@@ -317,3 +317,12 @@
   background-color: var(--hf-active-soft);
   color: var(--hf-active);
 }
+
+/* linked-customers T2 (board 03 panel footer): the panel's own actions, ghost, one per line, split
+ * from the branches by a hairline; «Desvincular…» last in the danger role. */
+.customer-linked-footer {
+  display: grid;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hf-border);
+}

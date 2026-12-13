@@ -9,9 +9,34 @@ import { formatAddress } from '@/core/shared/utils/formatAddress'
 import type { CustomerDetail } from '../../interfaces/customer.types'
 import { formatCustomerPhone } from '../../utils/customerPhone.utils'
 import { FISCAL_REGIMES } from '../../composables/useCustomerForm'
+import type { LinkedCustomerBranch, LinkedCustomerField } from '../../interfaces/customer-links.types'
+import { differingValueText, type LinkedValueContext } from '../../utils/linkedCustomers'
+import CustomerLinkedVariesMarker from '../linked/CustomerLinkedVariesMarker.vue'
 
-const props = defineProps<{ customer: CustomerDetail; canEdit: boolean }>()
+const props = withDefaults(
+  defineProps<{
+    customer: CustomerDetail
+    canEdit: boolean
+    /** linked-customers T2: the linked branches (GET /customers/:id/linked), for «Varía por sucursal». */
+    linkedBranches?: readonly LinkedCustomerBranch[]
+    linkedContext?: LinkedValueContext
+  }>(),
+  { linkedBranches: () => [], linkedContext: () => ({}) },
+)
 const emit = defineEmits<{ edit: [] }>()
+
+/** «Sucursal Norte: rperez.gomez@hotmail.com» for each linked branch whose value differs (board 03). */
+function varies(...keys: LinkedCustomerField[]): string[] {
+  return props.linkedBranches.flatMap((branch) => {
+    if (branch.access === 'NONE') return []
+    const differing = keys.filter((key) => branch.differingFields.includes(key))
+    if (!differing.length) return []
+    // The name reads whole («Roberto Pérez Gómez»), not just the part that differs.
+    if (keys.includes('firstName')) return [`${branch.name}: ${branch.customerName}`]
+    const text = differing.map((key) => differingValueText(key, branch.differingValues[key], props.linkedContext)).join(' ')
+    return [`${branch.name}: ${text}`]
+  })
+}
 
 const EMPTY = '—'
 const show = (value: string | null | undefined) => value?.trim() || EMPTY
@@ -67,10 +92,10 @@ const addresses = computed(() =>
         </UButton>
       </div>
       <dl class="customer-dl">
-        <div><dt>Nombre</dt><dd>{{ customer.fullName }}</dd></div>
-        <div><dt>Teléfono</dt><dd class="hf-figure">{{ phone }}</dd></div>
-        <div><dt>Correo electrónico</dt><dd>{{ show(customer.email) }}</dd></div>
-        <div><dt>Lista de precios</dt><dd>{{ show(customer.globalPriceListName) }}</dd></div>
+        <div><dt>Nombre<CustomerLinkedVariesMarker label="Nombre" field="firstName,lastName" :values="varies('firstName', 'lastName')" /></dt><dd>{{ customer.fullName }}</dd></div>
+        <div><dt>Teléfono<CustomerLinkedVariesMarker label="Teléfono" field="phone" :values="varies('phone')" /></dt><dd class="hf-figure">{{ phone }}</dd></div>
+        <div><dt>Correo electrónico<CustomerLinkedVariesMarker label="Correo electrónico" field="email" :values="varies('email')" /></dt><dd>{{ show(customer.email) }}</dd></div>
+        <div><dt>Lista de precios<CustomerLinkedVariesMarker label="Lista de precios" field="globalPriceListId" :values="varies('globalPriceListId')" /></dt><dd>{{ show(customer.globalPriceListName) }}</dd></div>
         <div v-if="typeof customer.isTrusted === 'boolean'" data-testid="customer-data-trusted">
           <dt>Cliente de confianza</dt>
           <dd>{{ customer.isTrusted ? 'Sí' : 'No' }}</dd>
@@ -81,11 +106,11 @@ const addresses = computed(() =>
     <section class="customer-section" aria-labelledby="customer-fiscal-title">
       <h2 id="customer-fiscal-title" class="customer-section-title">Datos fiscales</h2>
       <dl v-if="hasFiscal" class="customer-dl">
-        <div><dt>Razón social</dt><dd>{{ show(customer.businessName) }}</dd></div>
-        <div><dt>RFC</dt><dd class="hf-figure">{{ show(customer.rfc) }}</dd></div>
-        <div><dt>Régimen fiscal</dt><dd>{{ fiscalRegime }}</dd></div>
-        <div><dt>Código postal fiscal</dt><dd class="hf-figure">{{ show(customer.fiscalZipCode) }}</dd></div>
-        <div class="md:col-span-2"><dt>Dirección de facturación</dt><dd>{{ billingAddress || EMPTY }}</dd></div>
+        <div><dt>Razón social<CustomerLinkedVariesMarker label="Razón social" field="businessName" :values="varies('businessName')" /></dt><dd>{{ show(customer.businessName) }}</dd></div>
+        <div><dt>RFC<CustomerLinkedVariesMarker label="RFC" field="rfc" :values="varies('rfc')" /></dt><dd class="hf-figure">{{ show(customer.rfc) }}</dd></div>
+        <div><dt>Régimen fiscal<CustomerLinkedVariesMarker label="Régimen fiscal" field="fiscalRegime" :values="varies('fiscalRegime')" /></dt><dd>{{ fiscalRegime }}</dd></div>
+        <div><dt>Código postal fiscal<CustomerLinkedVariesMarker label="Código postal fiscal" field="fiscalZipCode" :values="varies('fiscalZipCode')" /></dt><dd class="hf-figure">{{ show(customer.fiscalZipCode) }}</dd></div>
+        <div class="md:col-span-2"><dt>Dirección de facturación<CustomerLinkedVariesMarker label="Dirección de facturación" field="billingAddress" :values="varies('billingAddress')" /></dt><dd>{{ billingAddress || EMPTY }}</dd></div>
       </dl>
       <p v-else class="text-[13px] text-[var(--hf-muted)]">Sin datos fiscales.</p>
     </section>
@@ -107,7 +132,7 @@ const addresses = computed(() =>
     </section>
 
     <section class="customer-section" aria-labelledby="customer-notes-title">
-      <h2 id="customer-notes-title" class="customer-section-title">Notas</h2>
+      <h2 id="customer-notes-title" class="customer-section-title">Notas<CustomerLinkedVariesMarker label="Notas" field="comments" :values="varies('comments')" /></h2>
       <p v-if="customer.comments?.trim()" class="whitespace-pre-line text-sm text-[var(--hf-ink)]">{{ customer.comments }}</p>
       <p v-else class="text-[13px] text-[var(--hf-muted)]">Sin notas.</p>
     </section>

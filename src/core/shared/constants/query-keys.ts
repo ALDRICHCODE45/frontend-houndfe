@@ -79,6 +79,11 @@ export const customerQueryKeys = {
     ['customers', tenantId, 'detail', customerId] as const,
   addresses: (tenantId: string, customerId: string) =>
     ['customers', tenantId, 'addresses', customerId] as const,
+  // linked-customers T2 (handoff 76 §3.3): the customer in the other branches of its link group,
+  // plus its «mismo / distinto» decisions. `linkedAll` refreshes every customer's after a copy.
+  linkedAll: (tenantId: string) => ['customers', tenantId, 'linked'] as const,
+  linked: (tenantId: string, customerId: string) =>
+    ['customers', tenantId, 'linked', customerId] as const,
 }
 
 export const promotionQueryKeys = {

@@ -18,6 +18,7 @@ import type {
   CustomerDetail,
   UpdateCustomerPayload,
 } from '../interfaces/customer.types'
+import type { LinkedDecisionDraft } from '../interfaces/customer-links.types'
 
 declare const useToast: () => {
   add: (options: {
@@ -27,7 +28,15 @@ declare const useToast: () => {
   }) => void
 }
 
-export function useCustomerEditor() {
+export interface CustomerEditorOptions {
+  /**
+   * linked-customers T2: the answers to the duplicate check of an edit, once the save succeeded
+   * (they need the saved customer; handoff 76 §5.2).
+   */
+  onLinkedSaved?: (customerId: string, linked: LinkedDecisionDraft[]) => void
+}
+
+export function useCustomerEditor(options: CustomerEditorOptions = {}) {
   const queryClient = useQueryClient()
   const toast = useToast()
   const authStore = useAuthStore()
@@ -76,9 +85,14 @@ export function useCustomerEditor() {
   }
 
   const updateMutation = useMutation({
-    mutationFn: (payload: { customerId: string; values: UpdateCustomerPayload; session: number }) =>
-      customerApi.update(payload.customerId, payload.values),
+    mutationFn: (payload: {
+      customerId: string
+      values: UpdateCustomerPayload
+      session: number
+      linked?: LinkedDecisionDraft[]
+    }) => customerApi.update(payload.customerId, payload.values),
     onSuccess: async (_, variables) => {
+      if (variables.linked?.length) options.onLinkedSaved?.(variables.customerId, variables.linked)
       if (isCurrentEdit(variables.customerId, variables.session)) {
         isEditOpen.value = false
         clearFormContext()
@@ -251,9 +265,14 @@ export function useCustomerEditor() {
     }
   }
 
-  function submitEdit(values: UpdateCustomerPayload) {
+  function submitEdit(values: UpdateCustomerPayload, linked?: LinkedDecisionDraft[]) {
     if (!selectedCustomerId.value || !isEditOpen.value) return
-    updateMutation.mutate({ customerId: selectedCustomerId.value, values, session: editSession })
+    updateMutation.mutate({
+      customerId: selectedCustomerId.value,
+      values,
+      session: editSession,
+      ...(linked?.length ? { linked } : {}),
+    })
   }
 
   async function createAddress(
