@@ -7,6 +7,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import CustomerPetsSection from '../CustomerPetsSection.vue'
 import { makePet } from '../../pets/__tests__/pet.fixture'
+import { CUSTOMER_LINKED_APPLY_KEY } from '../../composables/useCustomerLinkedApply'
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -85,11 +86,15 @@ const stubs = Object.fromEntries(
 
 const ALL = ['read:Customer', 'update:Customer', 'delete:Customer']
 
-function mountSection() {
+function mountSection(linkedRun?: ReturnType<typeof vi.fn>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return mount(CustomerPetsSection, {
     props: { customerId: 'c1' },
-    global: { plugins: [[VueQueryPlugin, { queryClient: client }]], stubs },
+    global: {
+      plugins: [[VueQueryPlugin, { queryClient: client }]],
+      stubs,
+      ...(linkedRun ? { provide: { [CUSTOMER_LINKED_APPLY_KEY as symbol]: { run: linkedRun } } } : {}),
+    },
   })
 }
 
@@ -367,3 +372,35 @@ function fieldError(property: string) {
     },
   }
 }
+
+// linked-customers T4 (handoff 76 §6.1 addPet): a pet added to a linked customer asks after saving.
+describe('CustomerPetsSection · linked customers', () => {
+  it('a new pet asks «¿Agregar también en…?» through the view flow', async () => {
+    api.create.mockResolvedValue({ ...makePet({ id: 'p9', name: 'Bruno' }), warnings: [] })
+    const run = vi.fn(async () => 'saved')
+    const wrapper = mountSection(run)
+    await flushPromises()
+    await wrapper.get('[data-testid="pets-add"]').trigger('click')
+    await wrapper.get('[data-testid="pet-form-name"]').setValue('Bruno')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(run).toHaveBeenCalledWith({
+      customerId: 'c1',
+      changes: ['addPet:p9'],
+      title: '¿Agregar esta mascota también en otras sucursales?',
+      applyVerb: 'Agregar en',
+    })
+  })
+
+  it('a failed pet create asks nothing', async () => {
+    api.create.mockRejectedValue({ response: { status: 500, data: {} } })
+    const run = vi.fn(async () => 'saved')
+    const wrapper = mountSection(run)
+    await flushPromises()
+    await wrapper.get('[data-testid="pets-add"]').trigger('click')
+    await wrapper.get('[data-testid="pet-form-name"]').setValue('Bruno')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(run).not.toHaveBeenCalled()
+  })
+})

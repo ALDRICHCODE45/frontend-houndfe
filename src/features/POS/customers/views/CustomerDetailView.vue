@@ -47,8 +47,14 @@ import CustomerLinkedBranchesBadge from '../components/linked/CustomerLinkedBran
 import CustomerLinkedJumpNotice from '../components/linked/CustomerLinkedJumpNotice.vue'
 import CustomerLinkedLines from '../components/linked/CustomerLinkedLines.vue'
 import CustomerLinkedPrefillDialog from '../components/linked/CustomerLinkedPrefillDialog.vue'
+import CustomerLinkedApplyDialog from '../components/linked/CustomerLinkedApplyDialog.vue'
+import CustomerLinkedPreferenceDialog from '../components/linked/CustomerLinkedPreferenceDialog.vue'
+import CustomerLinkedPanelFooter from '../components/linked/CustomerLinkedPanelFooter.vue'
+import CustomerLinkHistory from '../components/linked/CustomerLinkHistory.vue'
 import { customerLinksApi, linkErrorCode } from '../api/customer-links.api'
 import { useCustomerLinkDecisions, type LinkDecisionOutcome } from '../composables/useCustomerLinkDecisions'
+import { provideCustomerLinkedApply, useCustomerLinkedApply } from '../composables/useCustomerLinkedApply'
+import { useCustomerLinkHistory } from '../composables/useCustomerLinkHistory'
 import { useLinkedCustomers } from '../composables/useLinkedCustomers'
 import { useOpenCustomerInBranch } from '../composables/useOpenCustomerInBranch'
 import type { CustomerPairDecision, LinkedCustomerBranch, LinkedDecisionDraft } from '../interfaces/customer-links.types'
@@ -206,6 +212,43 @@ const linkedQuery = useLinkedCustomers(customerId, linkedEnabled)
 const linkedBranches = computed<LinkedCustomerBranch[]>(() => (linkedEnabled.value ? (linkedQuery.data.value?.branches ?? []) : []))
 const linkedDecisions = computed<CustomerPairDecision[]>(() => (linkedEnabled.value ? (linkedQuery.data.value?.decisions ?? []) : []))
 const isLinked = computed(() => linkedBranches.value.length > 0)
+
+// ── linked-customers T4 (board 05, handoff 76 §6, §7.1) ─────────────────────────────────────
+// «¿Aplicar también en…?»: whether this customer is linked comes from /linked; while it loads, a
+// save waits for it (bounded), and a failed read saves here only and says so.
+function linkedState(): boolean | Promise<boolean | null> {
+  if (linkedQuery.data.value) return linkedQuery.data.value.branches.length > 0
+  if (linkedQuery.isError.value) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    const stop = watch(
+      () => [linkedQuery.data.value, linkedQuery.isError.value] as const,
+      ([data, failed]) => {
+        if (!data && !failed) return
+        stop()
+        resolve(data ? data.branches.length > 0 : null)
+      },
+    )
+  })
+}
+const linkedApply = useCustomerLinkedApply({
+  isLinked: (id) => (id === customerId.value ? linkedState() : Promise.resolve(null)),
+  currentBranchName: () => currentBranchName.value,
+  context: () => linkedContext,
+  onApplied: () => void Promise.all([refetch(), invalidateLinked()]),
+})
+const linkedRunner = multiBranch.value ? linkedApply : undefined
+if (linkedRunner) provideCustomerLinkedApply(linkedRunner)
+const preferenceOpen = ref(false)
+
+// «Historial de sucursales» (§7.1): from the panel when linked; for an unlinked customer a header link
+// only once /linked answered «not linked» and the history has events (never a flash while it loads).
+const historyOpen = ref(false)
+const linkedSettled = computed(() => linkedEnabled.value && !!linkedQuery.data.value)
+const historyProbe = useCustomerLinkHistory(customerId, computed(() => linkedSettled.value && !isLinked.value))
+const showHistoryLink = computed(() => linkedSettled.value && !isLinked.value && historyProbe.events.value.length > 0)
+watch(customerId, () => {
+  historyOpen.value = false
+})
 const canCopyToBranches = computed(() => multiBranch.value)
 async function invalidateLinked() {
   await Promise.all([
@@ -322,7 +365,13 @@ function goBackToBranch() {
 
 // ── ⋮ menu: Editar, WhatsApp, Eliminar… ──────────────────────────────────────
 const editor = useCustomerEditor({
-  onLinkedSaved: (id, linked: LinkedDecisionDraft[]) => void linkDecisions.send(id, linked, customer.value?.fullName),
+  onLinkedSaved: (id, linked: LinkedDecisionDraft[], values) =>
+    void linkDecisions.send(id, linked, customer.value?.fullName, {
+      phoneCountryCode: values.phoneCountryCode ?? '',
+      phone: values.phone ?? '',
+      email: values.email ?? '',
+    }),
+  ...(linkedRunner ? { linkedApply: linkedRunner } : {}),
 })
 const { isEditOpen, selectedCustomer, formErrors } = editor
 const { data: globalPriceLists } = useQuery({
@@ -333,7 +382,18 @@ const { data: globalPriceLists } = useQuery({
   enabled: computed(() => isEditOpen.value || prefillOpen.value || (isLinked.value && activeTab.value === 'datos')),
 })
 // Handoff 49 §1 (D14): «Archivar» / «Restaurar» (update:Customer); the answer refreshes the page.
-const customerArchive = useCustomerArchive()
+// T4 (§6.1): archiving or restoring a linked customer then asks whether to do it in the other branches.
+const customerArchive = useCustomerArchive({
+  onDone: (kind, saved) => {
+    if (!linkedRunner) return
+    void linkedRunner.run({
+      customerId: saved.id,
+      changes: [kind === 'archive' ? 'archiveCustomer' : 'restoreCustomer'],
+      title: kind === 'archive' ? '¿Archivar también en otras sucursales?' : '¿Restaurar también en otras sucursales?',
+      applyVerb: kind === 'archive' ? 'Archivar en' : 'Restaurar en',
+    })
+  },
+})
 const { isRestoring } = customerArchive
 const isArchived = computed(() => !!customer.value?.archivedAt)
 // «Archivado el 5 dic 2026», plus «por ti» when it was this user (`archivedBy` is a user id: another
@@ -466,25 +526,13 @@ const showMobileBar = computed(
                   @bring="bringFrom"
                 >
                   <template #footer="{ close }">
-                    <div class="customer-linked-footer">
-                      <UButton
-                        color="neutral"
-                        variant="ghost"
-                        icon="i-lucide-copy"
-                        class="min-h-11 justify-start"
-                        label="Copiar a otra sucursal…"
-                        @click="close(); copyOpen = true"
-                      />
-                      <UButton
-                        v-if="canUpdate"
-                        color="error"
-                        variant="ghost"
-                        icon="i-lucide-unlink"
-                        class="min-h-11 justify-start"
-                        label="Desvincular…"
-                        @click="close(); unlinkCustomer()"
-                      />
-                    </div>
+                    <CustomerLinkedPanelFooter
+                      :can-update="canUpdate"
+                      @preference="close(); preferenceOpen = true"
+                      @history="close(); historyOpen = true"
+                      @copy="close(); copyOpen = true"
+                      @unlink="close(); unlinkCustomer()"
+                    />
                   </template>
                 </CustomerLinkedBranchesBadge>
                 <StatusBadge
@@ -518,6 +566,13 @@ const showMobileBar = computed(
                 :undoing-id="undoingId"
                 @undo="undoDecision"
               />
+              <!-- T4: an unlinked customer with history (§7.1); never while /linked loads. -->
+              <p v-if="showHistoryLink" class="customer-linked-history-line">
+                <UIcon name="i-lucide-history" class="customer-linked-history-line__icon" aria-hidden="true" />
+                <button type="button" class="customer-linked-history-line__link" data-testid="customer-history-link" @click="historyOpen = true">
+                  Historial de sucursales
+                </button>
+              </p>
             </div>
             <div class="flex shrink-0 items-center gap-2">
               <UButton
@@ -779,6 +834,7 @@ const showMobileBar = computed(
       :customer="selectedCustomer"
       :show-pets="true"
       :linked-checks="multiBranch && canUpdate"
+      :linked-answers="multiBranch && canUpdate"
       @edit="editor.submitEdit"
       @create-address="editor.createAddress"
       @update-address="editor.updateAddress"
@@ -811,8 +867,13 @@ const showMobileBar = computed(
         :outcomes="linkDecisions.outcomes.value"
         :summary="linkDecisions.summary.value"
         @retry="linkDecisions.retry"
+        @recheck="linkDecisions.recheck"
+        @answer="linkDecisions.answer"
         @bring="bringFromDecision"
       />
+      <CustomerLinkedApplyDialog :flow="linkedApply" />
+      <CustomerLinkedPreferenceDialog v-if="preferenceOpen" v-model:open="preferenceOpen" />
+      <CustomerLinkHistory v-if="historyOpen" v-model:open="historyOpen" :customer-id="customer.id" :customer-name="customer.fullName" />
     </template>
 
     <ConfirmModal

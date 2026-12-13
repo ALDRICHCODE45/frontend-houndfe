@@ -52,6 +52,11 @@ const props = withDefaults(
      * than one membership (S1): without it the form is exactly as before and asks nothing.
      */
     linkedChecks?: boolean
+    /**
+     * linked-customers T4 (L8 M1; handoff 76 §5.2, §8): the answers need update:Customer here.
+     * Without it the matches show as information only and nothing is sent after saving.
+     */
+    linkedAnswers?: boolean
   }>(),
   {
     loading: false,
@@ -61,6 +66,7 @@ const props = withDefaults(
     portalClass: undefined,
     showPets: false,
     linkedChecks: false,
+    linkedAnswers: false,
   },
 )
 
@@ -129,7 +135,11 @@ const sameCount = computed(() => duplicateCheck.decisions.value.filter((decision
 const linkedSummary = computed(() => {
   const total = duplicateMatches.value.length
   if (!props.linkedChecks || total === 0) return ''
-  const undecided = duplicateCheck.undecidedCount.value
+  if (!props.linkedAnswers) {
+    return `${total === 1 ? '1 coincidencia' : `${total} coincidencias`} en otras sucursales. Puedes ${props.mode === 'create' ? 'crear' : 'guardar'} igual; no se vincula nada.`
+  }
+  // A hidden match without a token is never sent (L8 L4): it does not count as «queda en Posibles duplicados».
+  const undecided = duplicateMatches.value.filter((match) => !duplicateCheck.choiceOf(match) && (match.customerId || match.matchToken)).length
   const verb = props.mode === 'create' ? 'creas' : 'guardas'
   if (undecided > 0) {
     const count = undecided === 1 ? '1 coincidencia' : `${undecided} coincidencias`
@@ -145,8 +155,10 @@ const linkedSummary = computed(() => {
  * «Si creas así, quedan en Posibles duplicados»), except a pair already pending.
  */
 function linkedDrafts(): LinkedDecisionDraft[] {
-  if (!props.linkedChecks) return []
+  if (!props.linkedChecks || !props.linkedAnswers) return []
   return duplicateMatches.value.flatMap((match) => {
+    // L8 L4: a hidden match without a token cannot be named in §5.2: skipped (the panel says so).
+    if (!match.customerId && !match.matchToken) return []
     const answer = duplicateCheck.choiceOf(match)
     if (answer) return [{ match, answer }]
     return match.decision === 'PENDING' ? [] : [{ match, answer: 'LATER' as const }]
@@ -504,6 +516,7 @@ function handleCancel() {
                         :mode="mode"
                         :matches="phoneMatches"
                         :choice-of="duplicateCheck.choiceOf"
+                        :can-answer="linkedAnswers"
                         @choose="duplicateCheck.choose"
                       />
                     </template>
@@ -544,6 +557,7 @@ function handleCancel() {
                         :mode="mode"
                         :matches="emailMatches"
                         :choice-of="duplicateCheck.choiceOf"
+                        :can-answer="linkedAnswers"
                         @choose="duplicateCheck.choose"
                       />
                     </template>

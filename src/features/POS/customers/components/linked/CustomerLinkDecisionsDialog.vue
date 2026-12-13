@@ -4,8 +4,13 @@
  * happened with each answer after saving the customer. Shown when one failed (with «Reintentar»)
  * or when a link can bring the other customer's data («Traer sus datos», read access there only).
  * The customer is already saved; nothing here undoes it.
+ *
+ * T4 (L8 L4, L5): a missing or expired match token offers «Revisar de nuevo» (the check runs again
+ * for this customer); when it still matches the three answers come back on that row («Es el mismo»
+ * disabled with the reason when it cannot be linked); when it no longer matches it says so.
  */
 import type { LinkDecisionOutcome } from '../../composables/useCustomerLinkDecisions'
+import type { DecisionAnswer } from '../../interfaces/customer-links.types'
 
 defineProps<{
   customerName: string
@@ -15,21 +20,53 @@ defineProps<{
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
-const emit = defineEmits<{ retry: [key: string]; bring: [outcome: LinkDecisionOutcome] }>()
+const emit = defineEmits<{
+  retry: [key: string]
+  bring: [outcome: LinkDecisionOutcome]
+  recheck: [key: string]
+  answer: [key: string, answer: DecisionAnswer]
+}>()
 
 const BADGE = {
   done: { SAME: 'Vinculado', DISTINCT: 'Otro cliente', LATER: 'Para después' },
 } as const
-const icon = (outcome: LinkDecisionOutcome) =>
-  outcome.state === 'failed' ? 'i-lucide-circle-x' : outcome.state === 'sending' ? 'i-lucide-loader-circle' : 'i-lucide-circle-check'
-const tone = (outcome: LinkDecisionOutcome) => (outcome.state === 'failed' ? 'danger' : outcome.state === 'sending' ? 'neutral' : 'success')
-const badge = (outcome: LinkDecisionOutcome) =>
-  outcome.state === 'failed' ? 'Falló' : outcome.state === 'sending' ? 'Guardando…' : BADGE.done[outcome.draft.answer]
+const ICON: Record<LinkDecisionOutcome['state'], string> = {
+  failed: 'i-lucide-circle-x',
+  sending: 'i-lucide-loader-circle',
+  checking: 'i-lucide-loader-circle',
+  done: 'i-lucide-circle-check',
+  ask: 'i-lucide-circle-help',
+  gone: 'i-lucide-circle-minus',
+}
+const TONE: Record<LinkDecisionOutcome['state'], 'success' | 'danger' | 'neutral' | 'warning'> = {
+  failed: 'danger',
+  sending: 'neutral',
+  checking: 'neutral',
+  done: 'success',
+  ask: 'warning',
+  gone: 'neutral',
+}
+const icon = (outcome: LinkDecisionOutcome) => ICON[outcome.state]
+const tone = (outcome: LinkDecisionOutcome) => TONE[outcome.state]
+const busy = (outcome: LinkDecisionOutcome) => outcome.state === 'sending' || outcome.state === 'checking'
+function badge(outcome: LinkDecisionOutcome): string {
+  if (outcome.state === 'failed') return 'Falló'
+  if (outcome.state === 'sending') return 'Guardando…'
+  if (outcome.state === 'checking') return 'Revisando…'
+  if (outcome.state === 'ask') return 'Por decidir'
+  if (outcome.state === 'gone') return 'Ya no coincide'
+  return BADGE.done[outcome.draft.answer]
+}
 const TONE_CLASS = {
   success: 'text-[var(--hf-success)]',
   danger: 'text-[var(--hf-danger)]',
+  warning: 'text-[var(--hf-warning)]',
   neutral: 'text-[var(--hf-muted)]',
 } as const
+const answerWith = (outcome: LinkDecisionOutcome, answer: DecisionAnswer) => emit('answer', outcome.key, answer)
+const recheckOf = (outcome: LinkDecisionOutcome) => emit('recheck', outcome.key)
+const answerLabel = (outcome: LinkDecisionOutcome) =>
+  `¿${outcome.draft.match.customerName} de ${outcome.draft.match.branchName} es la misma persona?`
 </script>
 
 <template>
@@ -55,7 +92,7 @@ const TONE_CLASS = {
             <UIcon
               :name="icon(outcome)"
               class="mt-0.5 size-5"
-              :class="[TONE_CLASS[tone(outcome)], { 'animate-spin motion-reduce:animate-none': outcome.state === 'sending' }]"
+              :class="[TONE_CLASS[tone(outcome)], { 'animate-spin motion-reduce:animate-none': busy(outcome) }]"
               aria-hidden="true"
             />
             <div class="flex min-w-0 flex-col gap-1">
@@ -64,7 +101,48 @@ const TONE_CLASS = {
                 <span class="hf-status-badge" :data-tone="tone(outcome)">{{ badge(outcome) }}</span>
               </p>
               <p class="text-[13px] text-[var(--hf-ink)]">{{ outcome.text }}</p>
-              <div v-if="(outcome.state === 'failed' && outcome.retryable) || outcome.canBring" class="mt-1 flex flex-wrap gap-2">
+              <div v-if="outcome.state === 'ask'" class="mt-1 grid gap-2 sm:flex sm:flex-wrap" role="group" :aria-label="answerLabel(outcome)">
+                <UButton
+                  variant="outline"
+                  color="neutral"
+                  icon="i-lucide-user-check"
+                  class="min-h-11 justify-center"
+                  label="Es el mismo"
+                  :disabled="!outcome.draft.match.linkable"
+                  @click="answerWith(outcome, 'SAME')"
+                />
+                <UButton
+                  variant="outline"
+                  color="neutral"
+                  icon="i-lucide-user-x"
+                  class="min-h-11 justify-center"
+                  label="Es otro cliente"
+                  @click="answerWith(outcome, 'DISTINCT')"
+                />
+                <UButton
+                  variant="ghost"
+                  color="neutral"
+                  icon="i-lucide-clock"
+                  class="min-h-11 justify-center"
+                  label="Decidir después"
+                  @click="answerWith(outcome, 'LATER')"
+                />
+                <p v-if="!outcome.draft.match.linkable" class="flex items-start gap-1.5 text-xs text-[var(--hf-muted)] sm:basis-full">
+                  <UIcon name="i-lucide-lock" class="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                  Ya está vinculado con otro cliente de esta sucursal: no se puede marcar como el mismo.
+                </p>
+              </div>
+              <div v-if="(outcome.state === 'failed' && (outcome.retryable || outcome.recheck)) || outcome.canBring" class="mt-1 flex flex-wrap gap-2">
+                <UButton
+                  v-if="outcome.state === 'failed' && outcome.recheck"
+                  variant="outline"
+                  color="neutral"
+                  class="min-h-11 justify-center max-sm:w-full"
+                  icon="i-lucide-search-check"
+                  label="Revisar de nuevo"
+                  :aria-label="`Revisar de nuevo la coincidencia con ${outcome.draft.match.customerName} de ${outcome.draft.match.branchName}`"
+                  @click="recheckOf(outcome)"
+                />
                 <UButton
                   v-if="outcome.state === 'failed' && outcome.retryable"
                   variant="outline"

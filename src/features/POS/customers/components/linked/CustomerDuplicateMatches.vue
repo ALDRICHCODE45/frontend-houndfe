@@ -6,8 +6,13 @@
  * «Es el mismo» · «Es otro cliente» · «Decidir después». A branch without read access shows only the
  * name and the branch (S5): it can be linked, never its data. Chosen answers turn into one line
  * with «Cambiar» / «Deshacer»; they are sent after saving (they need the customer's id).
+ *
+ * T4 (L8 M1, L4; §5.1 `linkable`): answering needs update:Customer (`canAnswer`): without it the
+ * matches are information only, with one line that says why. A hidden match without a token cannot
+ * be answered (it says so). A match that cannot be linked (`linkable: false`, GROUP_CONFLICT) keeps
+ * «Es otro cliente» and «Decidir después», and «Es el mismo» is disabled with the reason in words.
  */
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import type { CustomerDuplicateMatch, DecisionAnswer } from '../../interfaces/customer-links.types'
 import { matchReason } from '../../utils/linkedCustomers'
 import { matchKey } from '../../composables/useCustomerDuplicateCheck'
@@ -18,6 +23,8 @@ const props = defineProps<{
   choiceOf: (match: CustomerDuplicateMatch) => DecisionAnswer | null
   /** «al crear» / «al guardar». */
   mode: 'create' | 'edit'
+  /** update:Customer here (§5.2): without it nothing can be answered. */
+  canAnswer?: boolean
 }>()
 
 const emit = defineEmits<{ choose: [match: CustomerDuplicateMatch, answer: DecisionAnswer | null] }>()
@@ -28,8 +35,15 @@ const branchCount = computed(() => new Set(props.matches.map((match) => match.te
 const allHidden = computed(() => props.matches.every((match) => match.access === 'NONE'))
 const undecided = computed(() => props.matches.filter((match) => !props.choiceOf(match)))
 
+const uid = useId()
+const answerable = (match: CustomerDuplicateMatch) => !!(match.customerId || match.matchToken)
+const canAnswer = computed(() => props.canAnswer !== false)
+
 const heading = computed(() => {
   const where = branchCount.value === 1 ? 'otra sucursal' : `${branchCount.value} sucursales`
+  if (!canAnswer.value) {
+    return { title: `Este ${what.value} ya está en ${where}.`, text: `Puedes ${props.mode === 'create' ? 'crear' : 'guardar'} igual.` }
+  }
   if (allHidden.value) {
     return {
       title: `Este ${what.value} ya está en ${where} cuyos clientes no puedes ver.`,
@@ -60,6 +74,10 @@ const who = (match: CustomerDuplicateMatch) => `${match.customerName} (${match.b
     <p v-if="undecided.length" class="customer-dup__head">
       <UIcon name="i-lucide-users" class="customer-dup__head-icon" aria-hidden="true" />
       <span><b>{{ heading.title }}</b> {{ heading.text }}</span>
+    </p>
+    <p v-if="!canAnswer" class="customer-dup__readonly" data-testid="customer-duplicate-readonly">
+      <UIcon name="i-lucide-lock" class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+      <span>Para decir si es la misma persona hace falta el permiso «Editar clientes»: no se vincula ni se guarda nada.</span>
     </p>
     <ul>
       <li
@@ -121,7 +139,16 @@ const who = (match: CustomerDuplicateMatch) => `${match.customerName} (${match.b
               <p v-else-if="match.decision === 'PENDING'" class="customer-dup__sub">Ya estaba en Posibles duplicados, sin decidir.</p>
             </div>
           </div>
-          <div class="customer-dup__ask" role="group" :aria-label="`¿${who(match)} es la misma persona?`">
+          <p v-if="canAnswer && !answerable(match)" class="customer-dup__lock customer-dup__indent" data-testid="duplicate-unanswerable">
+            <UIcon name="i-lucide-circle-alert" class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span>No se puede responder sobre esta coincidencia: la revisión no trajo cómo identificarla. Vuelve a escribir el dato para revisar otra vez.</span>
+          </p>
+          <div
+            v-else-if="canAnswer"
+            class="customer-dup__ask"
+            role="group"
+            :aria-label="`¿${who(match)} es la misma persona?`"
+          >
             <span class="customer-dup__q">¿Es la misma persona?</span>
             <UButton
               color="neutral"
@@ -129,6 +156,8 @@ const who = (match: CustomerDuplicateMatch) => `${match.customerName} (${match.b
               icon="i-lucide-user-check"
               class="min-h-11 justify-center max-sm:whitespace-normal max-sm:px-2"
               data-testid="duplicate-same"
+              :disabled="!match.linkable"
+              :aria-describedby="match.linkable ? undefined : `${uid}-${matchKey(match)}-nolink`"
               @click="emit('choose', match, 'SAME')"
             >Es el mismo</UButton>
             <UButton
@@ -147,6 +176,15 @@ const who = (match: CustomerDuplicateMatch) => `${match.customerName} (${match.b
               data-testid="duplicate-later"
               @click="emit('choose', match, 'LATER')"
             >Decidir después</UButton>
+            <p
+              v-if="!match.linkable"
+              :id="`${uid}-${matchKey(match)}-nolink`"
+              class="customer-dup__lock customer-dup__wide"
+              data-testid="duplicate-not-linkable"
+            >
+              <UIcon name="i-lucide-lock" class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <span>Ya está vinculado con otro cliente de esta sucursal: no se puede marcar como el mismo. Puedes marcarlo como otro cliente o decidir después.</span>
+            </p>
           </div>
         </template>
       </li>
@@ -246,6 +284,24 @@ const who = (match: CustomerDuplicateMatch) => `${match.customerName} (${match.b
   color: var(--hf-muted);
 }
 
+.customer-dup__readonly {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--hf-border);
+  font-size: 12px;
+  color: var(--hf-muted);
+}
+
+.customer-dup__indent {
+  padding-left: 42px;
+}
+
+.customer-dup__ask > .customer-dup__lock {
+  flex-basis: 100%;
+}
+
 .customer-dup__ask {
   display: flex;
   flex-wrap: wrap;
@@ -323,8 +379,13 @@ const who = (match: CustomerDuplicateMatch) => `${match.customerName} (${match.b
   }
 
   .customer-dup__q,
-  .customer-dup__ask > :deep(.customer-dup__wide) {
+  .customer-dup__ask > :deep(.customer-dup__wide),
+  .customer-dup__ask > .customer-dup__wide {
     grid-column: 1 / -1;
+  }
+
+  .customer-dup__indent {
+    padding-left: 0;
   }
 }
 </style>

@@ -84,6 +84,16 @@ export const customerQueryKeys = {
   linkedAll: (tenantId: string) => ['customers', tenantId, 'linked'] as const,
   linked: (tenantId: string, customerId: string) =>
     ['customers', tenantId, 'linked', customerId] as const,
+  // linked-customers T4 (handoff 76 §6): the user's «¿Aplicar también en…?» preference for customers.
+  // Per user and server-side (it follows the person to every branch and device).
+  linkedPreference: (userId: string) => ['me', userId, 'preferences', 'linked-customers'] as const,
+  // linked-customers T4 (handoff 76 §7.1): «Historial de sucursales» of one customer (infinite, by cursor).
+  linkHistory: (tenantId: string, customerId: string) =>
+    ['customers', tenantId, 'link-history', customerId] as const,
+  // linked-customers T4 (handoff 76 §5.4): the possible-duplicates inbox of the branch, per tab.
+  duplicatesInboxAll: (tenantId: string) => ['customers', tenantId, 'duplicates-inbox'] as const,
+  duplicatesInbox: (tenantId: string, status: 'PENDING' | 'DISTINCT') =>
+    ['customers', tenantId, 'duplicates-inbox', status] as const,
 }
 
 export const promotionQueryKeys = {

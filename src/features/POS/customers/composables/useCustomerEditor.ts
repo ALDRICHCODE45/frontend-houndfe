@@ -19,6 +19,8 @@ import type {
   UpdateCustomerPayload,
 } from '../interfaces/customer.types'
 import type { LinkedDecisionDraft } from '../interfaces/customer-links.types'
+import { customerEditChanges } from '../utils/customerLinkedApply'
+import type { CustomerLinkedSaveRunner } from './useCustomerLinkedApply'
 
 declare const useToast: () => {
   add: (options: {
@@ -33,7 +35,13 @@ export interface CustomerEditorOptions {
    * linked-customers T2: the answers to the duplicate check of an edit, once the save succeeded
    * (they need the saved customer; handoff 76 §5.2).
    */
-  onLinkedSaved?: (customerId: string, linked: LinkedDecisionDraft[]) => void
+  onLinkedSaved?: (customerId: string, linked: LinkedDecisionDraft[], values: UpdateCustomerPayload) => void
+  /**
+   * linked-customers T4 (handoff 76 §6, board 05): «¿Aplicar también en…?». Only a multi-branch
+   * view passes it; an edit then saves through it (an unlinked customer saves exactly as before),
+   * and an address added to a linked customer asks after it is saved. Without it nothing changes.
+   */
+  linkedApply?: CustomerLinkedSaveRunner
 }
 
 export function useCustomerEditor(options: CustomerEditorOptions = {}) {
@@ -92,7 +100,7 @@ export function useCustomerEditor(options: CustomerEditorOptions = {}) {
       linked?: LinkedDecisionDraft[]
     }) => customerApi.update(payload.customerId, payload.values),
     onSuccess: async (_, variables) => {
-      if (variables.linked?.length) options.onLinkedSaved?.(variables.customerId, variables.linked)
+      if (variables.linked?.length) options.onLinkedSaved?.(variables.customerId, variables.linked, variables.values)
       if (isCurrentEdit(variables.customerId, variables.session)) {
         isEditOpen.value = false
         clearFormContext()
@@ -267,11 +275,31 @@ export function useCustomerEditor(options: CustomerEditorOptions = {}) {
 
   function submitEdit(values: UpdateCustomerPayload, linked?: LinkedDecisionDraft[]) {
     if (!selectedCustomerId.value || !isEditOpen.value) return
-    updateMutation.mutate({
+    const variables = {
       customerId: selectedCustomerId.value,
       values,
       session: editSession,
       ...(linked?.length ? { linked } : {}),
+    }
+    const before = selectedCustomer.value
+    if (!options.linkedApply || !before) {
+      updateMutation.mutate(variables)
+      return
+    }
+    // T4: preview → (ask) → save here → apply. Cancel saves nothing and keeps the editor open.
+    const { changes, after } = customerEditChanges(before, values)
+    void options.linkedApply.run({
+      customerId: variables.customerId,
+      changes,
+      after,
+      save: async () => {
+        try {
+          await updateMutation.mutateAsync(variables)
+          return true
+        } catch {
+          return false
+        }
+      },
     })
   }
 
@@ -282,11 +310,22 @@ export function useCustomerEditor(options: CustomerEditorOptions = {}) {
   ) {
     if (!isCurrentEdit(customerId, editSession)) return
     const session = editSession
+    let created: { id: string } | null = null
     try {
-      await createAddressMutation.mutateAsync({ customerId, payload, session })
+      created = await createAddressMutation.mutateAsync({ customerId, payload, session })
       acknowledge?.(true)
     } catch {
       acknowledge?.(false)
+      return
+    }
+    // T4 (§6.1 add-only): a new address of a linked customer may be added in the other branches too.
+    if (options.linkedApply && created?.id) {
+      void options.linkedApply.run({
+        customerId,
+        changes: [`addAddress:${created.id}`],
+        title: '¿Agregar esta dirección también en otras sucursales?',
+        applyVerb: 'Agregar en',
+      })
     }
   }
 

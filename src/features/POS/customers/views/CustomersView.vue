@@ -33,7 +33,10 @@ import CustomerCopyToBranchesDialog from '../components/linked/CustomerCopyToBra
 import CustomerLinkDecisionsDialog from '../components/linked/CustomerLinkDecisionsDialog.vue'
 import CustomerLinkedBranchesBadge from '../components/linked/CustomerLinkedBranchesBadge.vue'
 import CustomerLinkedPrefillDialog from '../components/linked/CustomerLinkedPrefillDialog.vue'
-import { useCustomerLinkDecisions, type LinkDecisionOutcome } from '../composables/useCustomerLinkDecisions'
+import CustomerLinkedApplyDialog from '../components/linked/CustomerLinkedApplyDialog.vue'
+import { customerLinksApi } from '../api/customer-links.api'
+import { useCustomerLinkDecisions, type LinkDecisionContact, type LinkDecisionOutcome } from '../composables/useCustomerLinkDecisions'
+import { provideCustomerLinkedApply, useCustomerLinkedApply } from '../composables/useCustomerLinkedApply'
 import { worksInSeveralBranches } from '../utils/linkedCustomers'
 import type { LinkedDecisionDraft } from '../interfaces/customer-links.types'
 import { createCustomersFiltersSchema } from '../config/customersFiltersSchema'
@@ -107,6 +110,11 @@ const currentBranchName = computed(
   () => authStore.memberships?.find((tenant: { id: string }) => tenant.id === tenantId.value)?.name ?? 'esta sucursal',
 )
 const linkedChecks = computed(() => multiBranch.value && (canCreate.value || canUpdate.value))
+// linked-customers T4 (L8 M1; handoff 76 §5.2, §8): answering «¿es el mismo?» needs update:Customer.
+const linkedAnswers = computed(() => multiBranch.value && canUpdate.value)
+// T4 (L8 L6): the phone «En N sucursales» zone only when this page has a linked row, so rows without
+// metrics keep main's markup (no empty figure cell).
+const showMobileLinked = computed(() => multiBranch.value && data.value.some((row) => (row.linkedBranchCount ?? 0) > 0))
 const canCopyToBranches = computed(() => multiBranch.value && canReadCustomer.value)
 
 // ── Filter sources: price lists and the values of GET /customers/listing/options ─────────
@@ -436,18 +444,57 @@ const bulkActions = computed<BulkAction<CustomerListingRow>[]>(() => [
 ])
 const formatBulkCount = (value: number) => value.toLocaleString('en-US')
 
+/** The saved phone and email, for «Revisar de nuevo» after an expired match token (L8 L5). */
+function contactOf(values: { phoneCountryCode?: string | null; phone?: string | null; email?: string | null }): LinkDecisionContact {
+  return { phoneCountryCode: values.phoneCountryCode ?? '', phone: values.phone ?? '', email: values.email ?? '' }
+}
+
+// linked-customers T4 (board 05, handoff 76 §6): «¿Aplicar también en…?» for a multi-branch user. A
+// row of this page knows whether it is linked; another customer asks /linked once.
+const linkedApply = useCustomerLinkedApply({
+  isLinked: (customerId) => {
+    const listed = data.value.find((row) => row.id === customerId)
+    if (listed && typeof listed.linkedBranchCount === 'number') return listed.linkedBranchCount > 0
+    return queryClient
+      .fetchQuery({
+        queryKey: customerQueryKeys.linked(tenantId.value ?? '', customerId),
+        queryFn: () => customerLinksApi.getLinked(customerId),
+        staleTime: 30_000,
+      })
+      .then((linked) => linked.branches.length > 0)
+      .catch(() => null)
+  },
+  currentBranchName: () => currentBranchName.value,
+  context: () => linkedContext,
+  onApplied: () => void invalidateLinked(),
+})
+const linkedRunner = multiBranch.value ? linkedApply : undefined
+if (linkedRunner) provideCustomerLinkedApply(linkedRunner)
+
 // customers-module T4: the edit session and the delete flow are shared with the customer page.
 const linkDecisions = useCustomerLinkDecisions({
   toast,
   onChanged: () => void invalidateLinked(),
 })
 const editor = useCustomerEditor({
-  onLinkedSaved: (customerId, linked) =>
-    void linkDecisions.send(customerId, linked, data.value.find((row) => row.id === customerId)?.fullName),
+  onLinkedSaved: (customerId, linked, values) =>
+    void linkDecisions.send(customerId, linked, data.value.find((row) => row.id === customerId)?.fullName, contactOf(values)),
+  ...(linkedRunner ? { linkedApply: linkedRunner } : {}),
 })
 const { isEditOpen, selectedCustomer, selectedCustomerId, formErrors } = editor
 // Handoff 49 §1 (D14): «Archivar» / «Restaurar» (update:Customer), in the row menu and in the refusal.
-const customerArchive = useCustomerArchive()
+// T4 (§6.1): on a linked customer it then asks whether to archive / restore it in the other branches.
+const customerArchive = useCustomerArchive({
+  onDone: (kind, saved) => {
+    if (!linkedRunner) return
+    void linkedRunner.run({
+      customerId: saved.id,
+      changes: [kind === 'archive' ? 'archiveCustomer' : 'restoreCustomer'],
+      title: kind === 'archive' ? '¿Archivar también en otras sucursales?' : '¿Restaurar también en otras sucursales?',
+      applyVerb: kind === 'archive' ? 'Archivar en' : 'Restaurar en',
+    })
+  },
+})
 // CLIENTES-01: a customer with debt cannot be deleted; the refusal offers «Archivar», or without
 // update:Customer opens their page («Cobrar todo»).
 const customerDelete = useCustomerDelete({
@@ -494,9 +541,10 @@ function resetVisibilityContextAfterCreate(created: Customer) {
 const createMutation = useMutation({
   mutationFn: ({ values }: { values: CreateCustomerPayload; session: number; linked?: LinkedDecisionDraft[] }) =>
     customerApi.create(values),
-  onSuccess: async (created: Customer, { session, linked }) => {
+  onSuccess: async (created: Customer, variables) => {
+    const { session, linked } = variables
     // linked-customers T2: the answers need the new customer's id (handoff 76 §5.2).
-    if (linked?.length) void linkDecisions.send(created.id, linked, created.fullName)
+    if (linked?.length) void linkDecisions.send(created.id, linked, created.fullName, contactOf(variables.values))
     if (editor.isSession(session) && isCreateOpen.value) {
       isCreateOpen.value = false
       editor.clearFormContext()
@@ -734,6 +782,7 @@ function clearFilters() {
       :loading="isSubmitting"
       :errors="formErrors"
       :linked-checks="linkedChecks"
+      :linked-answers="linkedAnswers"
       @create="handleCreateSubmit"
       @close="handleSlideoverClose"
     />
@@ -747,6 +796,7 @@ function clearFilters() {
       :customer="selectedCustomer"
       :show-pets="true"
       :linked-checks="linkedChecks"
+      :linked-answers="linkedAnswers"
       @edit="handleEditSubmit"
       @create-address="handleCreateAddress"
       @update-address="handleUpdateAddress"
@@ -784,8 +834,11 @@ function clearFilters() {
         :outcomes="linkDecisions.outcomes.value"
         :summary="linkDecisions.summary.value"
         @retry="linkDecisions.retry"
+        @recheck="linkDecisions.recheck"
+        @answer="linkDecisions.answer"
         @bring="bringFromDecision"
       />
+      <CustomerLinkedApplyDialog :flow="linkedApply" />
       <CustomerLinkedPrefillDialog
         v-if="prefillTarget && prefillOpen"
         v-model:open="prefillOpen"
@@ -819,7 +872,21 @@ function clearFilters() {
       aria-labelledby="clients-title"
     >
       <header class="hf-page-header">
-        <h1 id="clients-title" class="hf-page-title">Clientes</h1>
+        <!-- linked-customers T4 (board 06, handoff 76 §5.4): the inbox lives under Clientes, only for a
+             user with more than one branch (S1); otherwise the origin/main markup. -->
+        <div v-if="multiBranch && canReadCustomer" class="flex flex-wrap items-center justify-between gap-3">
+          <h1 id="clients-title" class="hf-page-title">Clientes</h1>
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-users"
+            label="Posibles duplicados"
+            class="min-h-(--hf-control-height) max-sm:w-full max-sm:justify-center"
+            data-testid="customers-duplicates-link"
+            @click="router.push({ name: 'pos-customer-duplicates' })"
+          />
+        </div>
+        <h1 v-else id="clients-title" class="hf-page-title">Clientes</h1>
       </header>
       <UCard
         :ui="{ body: 'p-0 sm:p-0' }"
@@ -1157,7 +1224,7 @@ function clearFilters() {
 
             <!-- linked-customers T2: phones show «En N sucursales» on the right, like products; only
                  for a multi-branch user (a single-branch user keeps the stock status zone). -->
-            <template v-if="multiBranch" #mobile-status="slot">
+            <template v-if="showMobileLinked" #mobile-status="slot">
               <CustomerLinkedBranchesBadge
                 v-if="(slot.row.linkedBranchCount ?? 0) > 0"
                 :customer-id="slot.row.id"

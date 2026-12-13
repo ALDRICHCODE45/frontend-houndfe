@@ -174,3 +174,24 @@ describe('CustomerCopyToBranchesDialog', () => {
     expect(document.body.textContent).toContain('Solo perteneces a Sucursal Centro, así que no hay a dónde copiar.')
   })
 })
+
+// linked-customers T4 · L8 M3 (§4.1: at most 200 customers per request).
+describe('CustomerCopyToBranchesDialog · large selections', () => {
+  it('splits 450 customers into calls of 200, 200 and 50, in order, and shows every result', async () => {
+    const many = Array.from({ length: 450 }, (_, index) => ({ id: `c-${index}`, fullName: `Cliente ${index}` }))
+    vi.mocked(customerLinksApi.copy).mockImplementation(async (items) =>
+      items.map((item) => ({ sourceCustomerId: item.sourceCustomerId, groupId: 'g', error: null, results: [{ tenantId: 'n', status: 'CREATED' as const, customerId: `${item.sourceCustomerId}-n` }] })),
+    )
+    mountDialog(many)
+    await flushPromises()
+    option('Sucursal Norte').click()
+    await flushPromises()
+    button('Copiar a 1 sucursal')!.click()
+    await flushPromises()
+    const calls = vi.mocked(customerLinksApi.copy).mock.calls.map(([items]) => items)
+    expect(calls.map((items) => items.length)).toEqual([200, 200, 50])
+    expect(calls.flat().map((item) => item.sourceCustomerId)).toEqual(many.map((customer) => customer.id))
+    expect(result('n', 'c-0')).toBeTruthy()
+    expect(result('n', 'c-449')).toBeTruthy()
+  })
+})

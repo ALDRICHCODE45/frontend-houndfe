@@ -182,11 +182,11 @@ describe('POST /customers/duplicate-check (§5.1)', () => {
     expect(matches).toEqual([
       {
         tenantId: 'n', branchName: 'Sucursal Norte', customerId: 'c-n', customerName: 'Roberto Pérez Gómez',
-        matchedBy: ['PHONE'], access: 'EDIT', decision: null, matchToken: 'tok-1',
+        matchedBy: ['PHONE'], access: 'EDIT', decision: null, matchToken: 'tok-1', linkable: true, linkReason: null,
       },
       {
         tenantId: 'p', branchName: 'Sucursal Poniente', customerId: null, customerName: 'Roberto Pérez',
-        matchedBy: ['EMAIL'], access: 'NONE', decision: 'PENDING', matchToken: 'tok-2',
+        matchedBy: ['EMAIL'], access: 'NONE', decision: 'PENDING', matchToken: 'tok-2', linkable: true, linkReason: null,
       },
     ])
   })

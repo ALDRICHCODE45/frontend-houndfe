@@ -18,6 +18,7 @@ import CustomerPetRow from './CustomerPetRow.vue'
 import CustomerPetFormModal from './CustomerPetFormModal.vue'
 import CustomerPetArchiveModal from './CustomerPetArchiveModal.vue'
 import CustomerPetEraseModal from './CustomerPetEraseModal.vue'
+import { useInjectedCustomerLinkedApply } from '../composables/useCustomerLinkedApply'
 
 declare const useToast: () => {
   add: (options: {
@@ -33,6 +34,9 @@ const props = withDefaults(defineProps<{ customerId: string; activePetsCount?: n
 const emit = defineEmits<{ 'update:activeCount': [count: number] }>()
 
 const toast = useToast()
+// linked-customers T4 (handoff 76 §6.1 addPet): the customers screens of a multi-branch user provide
+// «¿Aplicar también en…?»; elsewhere (the sale path) it is null and nothing changes.
+const linkedApply = useInjectedCustomerLinkedApply()
 const { canRead, canUpdate, canDelete } = usePetAccess()
 const showArchived = ref(false)
 const active = usePetsList(() => props.customerId, 'ACTIVE')
@@ -140,6 +144,14 @@ async function submitForm(values: PetFormValues) {
     ? await mutations.update(pet, toUpdatePetPayload(pet, values))
     : await mutations.create(toCreatePetPayload(values))
   if (report(outcome, pet ? 'Cambios guardados' : 'Mascota añadida')) formOpen.value = false
+  if (!pet && linkedApply && outcome.status === 'saved') {
+    void linkedApply.run({
+      customerId: props.customerId,
+      changes: [`addPet:${outcome.pet.id}`],
+      title: '¿Agregar esta mascota también en otras sucursales?',
+      applyVerb: 'Agregar en',
+    })
+  }
 }
 
 async function confirmArchive(reason: string) {

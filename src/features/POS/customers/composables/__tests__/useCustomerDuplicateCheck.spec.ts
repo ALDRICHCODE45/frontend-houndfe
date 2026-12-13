@@ -14,11 +14,11 @@ vi.mock('../../api/customer-links.api', () => ({ customerLinksApi: { duplicateCh
 
 const norte: CustomerDuplicateMatch = {
   tenantId: 'n', branchName: 'Sucursal Norte', customerId: 'c-n', customerName: 'Roberto Pérez Gómez',
-  matchedBy: ['PHONE'], access: 'EDIT', decision: null, matchToken: 'tok-n',
+  matchedBy: ['PHONE'], access: 'EDIT', decision: null, matchToken: 'tok-n', linkable: true, linkReason: null,
 }
 const poniente: CustomerDuplicateMatch = {
   tenantId: 'p', branchName: 'Sucursal Poniente', customerId: null, customerName: 'Roberto Pérez',
-  matchedBy: ['EMAIL'], access: 'NONE', decision: null, matchToken: 'tok-p',
+  matchedBy: ['EMAIL'], access: 'NONE', decision: null, matchToken: 'tok-p', linkable: true, linkReason: null,
 }
 
 function setup(options: { enabled?: boolean; customerId?: string | null; baseline?: { phoneCountryCode: string; phone: string; email: string } | null } = {}) {

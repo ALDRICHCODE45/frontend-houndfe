@@ -165,6 +165,13 @@ export interface CustomerDuplicateMatch {
   /** `PENDING` only when editing (`customerId` sent). */
   decision: 'PENDING' | null
   matchToken: string | null
+  /**
+   * T4 (§5.1): «Es el mismo» can be answered. False = linking would put two customers of one branch
+   * in the group (`SAME` would answer 409 GROUP_CONFLICT); «Es otro cliente» and «Decidir después»
+   * still work. An answer without the flag (older server) reads as true.
+   */
+  linkable: boolean
+  linkReason: 'GROUP_CONFLICT' | null
 }
 
 // ── §5.2 POST /customer-links/decisions ──────────────────────────────────────
@@ -244,6 +251,154 @@ export type CustomerLinkResult =
   | { status: 'LINKED' | 'WOULD_LINK'; groupId: string | null; merged: boolean }
   | { status: 'SKIPPED'; reason: CustomerLinkSkipReason; groupId: string | null }
   | { status: 'FAILED' }
+
+// ── §5.4 Possible-duplicates inbox (T4) ──────────────────────────────────────
+
+export type InboxStatus = 'PENDING' | 'DISTINCT'
+
+export interface InboxPair {
+  id: string
+  status: InboxStatus
+  matchedBy: MatchedBy[]
+  /** The customer of this branch. */
+  customer: { customerId: string; customerName: string }
+  other: {
+    tenantId: string
+    /** Branch name. */
+    name: string
+    /** Only with `read:Customer` there. */
+    customerId: string | null
+    customerName: string
+  }
+  byName: string | null
+  /** Resolution date, else creation date. */
+  at: string | null
+}
+
+export interface InboxPage {
+  items: InboxPair[]
+  nextCursor: string | null
+}
+
+// ── §6 Linked edits: preview / apply / preference (T4) ───────────────────────
+
+/** One key in one branch: its value there (and whether it equals the saved source), or hidden. */
+export type CustomerFieldPreview =
+  | { kind: 'value'; value: unknown; sameAsSource: boolean | null }
+  | { kind: 'redacted' }
+
+export type CustomerPreviewSkipReason = 'NOT_A_MEMBER' | 'TENANT_INACTIVE' | 'NO_PERMISSION'
+
+export interface CustomerPreviewBranch {
+  tenantId: string
+  name: string
+  access: LinkedCustomerAccess
+  /** Null with `NONE`. */
+  customerId: string | null
+  customerName: string
+  /** Null with `NONE`. */
+  token: string | null
+  /** Why apply would skip it; null when apply would write there. */
+  skipReason: CustomerPreviewSkipReason | null
+  /** Empty with `NONE`. */
+  fields: Record<string, CustomerFieldPreview>
+}
+
+export interface CustomerLinkedPreview {
+  groupId: string | null
+  source: {
+    /** The SAVED source values (before the edit when called before saving). */
+    values: Record<string, unknown>
+    /** `phone` without `read:CustomerPhone` here. */
+    redacted: string[]
+  }
+  branches: CustomerPreviewBranch[]
+}
+
+export interface CustomerApplyTarget {
+  tenantId: string
+  /** From the preview; omitted on a retry. */
+  token?: string
+  excludeChanges?: string[]
+}
+
+export interface CustomerApplyRequest {
+  changes: string[]
+  targets: CustomerApplyTarget[]
+}
+
+export type CustomerApplySkipReason = 'NOT_A_MEMBER' | 'TENANT_INACTIVE' | 'NOT_LINKED' | 'NO_PERMISSION' | 'CONFLICT' | 'VALIDATION'
+
+export type CustomerApplyWarning = 'POSSIBLE_DUPLICATE_THERE'
+
+export type CustomerApplyResult =
+  | { tenantId: string; status: 'APPLIED'; applied: string[]; excluded: string[]; warnings: CustomerApplyWarning[] }
+  | { tenantId: string; status: 'UNCHANGED' }
+  | {
+      tenantId: string
+      status: 'SKIPPED'
+      reason: CustomerApplySkipReason
+      code: string | null
+      /** CONFLICT, only with `read:Customer` there: the current values. */
+      fields: Record<string, CustomerFieldPreview> | null
+    }
+  | { tenantId: string; status: 'FAILED' }
+
+export const LINKED_CUSTOMER_APPLY_MODES = ['ASK', 'ALL_EXCEPT_OWN', 'ALL', 'NEVER'] as const
+export type LinkedCustomerApplyMode = (typeof LINKED_CUSTOMER_APPLY_MODES)[number]
+
+export interface LinkedCustomersPreference {
+  applyMode: LinkedCustomerApplyMode
+}
+
+// ── §7.1 GET /customers/:id/link-history (T4) ────────────────────────────────
+
+export const CUSTOMER_HISTORY_OPS = ['COPY', 'APPLY', 'LINK', 'UNLINK', 'DECISION'] as const
+export type CustomerHistoryOp = (typeof CUSTOMER_HISTORY_OPS)[number] | 'UNKNOWN'
+
+export const CUSTOMER_HISTORY_STATUSES = [
+  'CREATED',
+  'LINKED',
+  'SKIPPED',
+  'FAILED',
+  'APPLIED',
+  'UNCHANGED',
+  'UNLINKED',
+  'DISTINCT',
+  'PENDING',
+  'RESOLVED_SAME',
+  'UNDONE',
+] as const
+export type CustomerHistoryStatus = (typeof CUSTOMER_HISTORY_STATUSES)[number] | 'UNKNOWN'
+
+export interface CustomerHistorySide {
+  tenantId: string
+  /** Branch name, always. */
+  name: string
+  /** Only as a member with `read:Customer` there (always here). */
+  customerId: string | null
+  /** Null when that side has no customer (a copy not created) or it was deleted. */
+  customerName: string | null
+}
+
+export interface CustomerHistoryEvent {
+  id: string
+  at: string
+  op: CustomerHistoryOp
+  status: CustomerHistoryStatus
+  reason: string | null
+  code: string | null
+  byName: string | null
+  source: CustomerHistorySide
+  target: CustomerHistorySide | null
+  keys: { applied: string[]; excluded: string[] }
+  warnings: CustomerApplyWarning[]
+}
+
+export interface CustomerHistoryPage {
+  items: CustomerHistoryEvent[]
+  nextCursor: string | null
+}
 
 // ── Form → save: the answers to the duplicate check (sent after the customer exists) ──
 

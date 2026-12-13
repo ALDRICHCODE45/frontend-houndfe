@@ -10,12 +10,12 @@ import type { CustomerDuplicateMatch, LinkedDecisionDraft } from '../../interfac
 
 vi.mock('../../api/customer-links.api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/customer-links.api')>()
-  return { ...actual, customerLinksApi: { decide: vi.fn() } }
+  return { ...actual, customerLinksApi: { decide: vi.fn(), duplicateCheck: vi.fn() } }
 })
 
 const match = (over: Partial<CustomerDuplicateMatch>): CustomerDuplicateMatch => ({
   tenantId: 'n', branchName: 'Sucursal Norte', customerId: 'c-n', customerName: 'Roberto Pérez Gómez',
-  matchedBy: ['PHONE'], access: 'EDIT', decision: null, matchToken: 'tok-n', ...over,
+  matchedBy: ['PHONE'], access: 'EDIT', decision: null, matchToken: 'tok-n', linkable: true, linkReason: null, ...over,
 })
 const norte = match({})
 const sur = match({ tenantId: 's', branchName: 'Sucursal Sur', customerId: 'c-s', customerName: 'Roberto Pérez Ruiz', matchToken: 'tok-s' })
@@ -26,6 +26,7 @@ const onChanged = vi.fn()
 
 beforeEach(() => {
   vi.mocked(customerLinksApi.decide).mockReset()
+  vi.mocked(customerLinksApi.duplicateCheck).mockReset()
   toast.add.mockReset()
   onChanged.mockReset()
 })
@@ -108,4 +109,60 @@ describe('useCustomerLinkDecisions', () => {
     expect(toast.add).not.toHaveBeenCalled()
     expect(onChanged).not.toHaveBeenCalled()
   })
+
+  // T4 · L8 L4: never an empty matchToken.
+  it('a hidden match without a token is not sent: it says so and offers «Revisar de nuevo»', async () => {
+    const decisions = useCustomerLinkDecisions({ toast, onChanged })
+    await decisions.send('c-1', [{ match: { ...poniente, matchToken: null }, answer: 'LATER' }], 'Roberto', contact)
+    expect(customerLinksApi.decide).not.toHaveBeenCalled()
+    expect(decisions.open.value).toBe(true)
+    expect(decisions.outcomes.value[0]).toMatchObject({ state: 'failed', retryable: false, recheck: true })
+    expect(decisions.outcomes.value[0]!.text).toBe('No se envió tu respuesta sobre Roberto P. (Sucursal Poniente): la revisión no trajo cómo identificarlo. Revisa de nuevo para responder.')
+  })
+
+  // T4 · L8 L5: 410 MATCH_TOKEN_EXPIRED → a direct «Revisar de nuevo» for that customer, then answer again.
+  it('an expired token re-runs the check for the saved customer and lets the person answer again', async () => {
+    vi.mocked(customerLinksApi.decide)
+      .mockRejectedValueOnce({ response: { status: 410, data: { code: 'MATCH_TOKEN_EXPIRED' } } })
+      .mockResolvedValueOnce({ status: 'DISTINCT', groupId: null, decisionId: 'd' })
+    const fresh = { ...poniente, matchToken: 'tok-fresh' }
+    vi.mocked(customerLinksApi.duplicateCheck).mockResolvedValue([sur, fresh])
+    const decisions = useCustomerLinkDecisions({ toast, onChanged })
+    await decisions.send('c-1', [{ match: poniente, answer: 'DISTINCT' }], 'Roberto', contact)
+    const [expired] = decisions.outcomes.value
+    expect(expired).toMatchObject({ state: 'failed', recheck: true, retryable: false, text: 'La revisión venció. Revisa de nuevo para responder.' })
+
+    await decisions.recheck(expired!.key)
+    expect(customerLinksApi.duplicateCheck).toHaveBeenCalledWith({ ...contact, customerId: 'c-1' })
+    expect(decisions.outcomes.value[0]).toMatchObject({ state: 'ask', text: 'Sigue coincidiendo con Roberto P. (Sucursal Poniente). ¿Es la misma persona?' })
+    expect(decisions.outcomes.value[0]!.draft.match.matchToken).toBe('tok-fresh')
+
+    await decisions.answer(decisions.outcomes.value[0]!.key, 'DISTINCT')
+    expect(vi.mocked(customerLinksApi.decide).mock.calls[1]![0]).toEqual({
+      customerId: 'c-1', other: { tenantId: 'p', matchToken: 'tok-fresh' }, answer: 'DISTINCT',
+    })
+    expect(decisions.outcomes.value[0]).toMatchObject({ state: 'done', text: 'Roberto P. (Sucursal Poniente) quedó como otro cliente.' })
+    expect(onChanged).toHaveBeenCalledTimes(2)
+  })
+
+  it('«Revisar de nuevo» says when they no longer match, and when the check fails', async () => {
+    vi.mocked(customerLinksApi.decide).mockRejectedValue({ response: { status: 410, data: { code: 'MATCH_TOKEN_EXPIRED' } } })
+    vi.mocked(customerLinksApi.duplicateCheck).mockRejectedValueOnce(new Error('500')).mockResolvedValueOnce([])
+    const decisions = useCustomerLinkDecisions({ toast, onChanged })
+    await decisions.send('c-1', [{ match: poniente, answer: 'LATER' }], 'Roberto', contact)
+    const key = decisions.outcomes.value[0]!.key
+    await decisions.recheck(key)
+    expect(decisions.outcomes.value[0]).toMatchObject({ state: 'failed', recheck: true, text: 'No se pudo revisar de nuevo. Inténtalo en un momento.' })
+    await decisions.recheck(key)
+    expect(decisions.outcomes.value[0]).toMatchObject({ state: 'gone', recheck: false, text: 'Roberto P. (Sucursal Poniente) ya no coincide: no hay nada que decidir.' })
+  })
+
+  it('without the saved contact there is no «Revisar de nuevo»', async () => {
+    vi.mocked(customerLinksApi.decide).mockRejectedValue({ response: { status: 410, data: { code: 'MATCH_TOKEN_EXPIRED' } } })
+    const decisions = useCustomerLinkDecisions({ toast, onChanged })
+    await decisions.send('c-1', [{ match: poniente, answer: 'LATER' }])
+    expect(decisions.outcomes.value[0]).toMatchObject({ state: 'failed', recheck: false })
+  })
 })
+
+const contact = { phoneCountryCode: '+52', phone: '5512345678', email: 'roberto@mail.mx' }

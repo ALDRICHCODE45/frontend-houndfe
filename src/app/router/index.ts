@@ -262,6 +262,19 @@ const router = createRouter({
         permission: ['read', 'Customer'] as RoutePermission,
       },
     },
+    // linked-customers T4 (board 06; handoff 76 §5.4): «Posibles duplicados» under Clientes. read:Customer
+    // like the list (deciding needs update:Customer, the page says so); only for a user with more than
+    // one branch (S1): a single-branch user goes back to the list.
+    {
+      path: '/pos/customers/duplicados',
+      name: 'pos-customer-duplicates',
+      component: () => import('@/features/POS/customers/views/CustomerDuplicatesView.vue'),
+      meta: {
+        layout: 'dashboard',
+        permission: ['read', 'Customer'] as RoutePermission,
+      },
+      beforeEnter: () => ((useAuthStore().memberships?.length ?? 0) > 1 ? true : { name: 'pos-customers' }),
+    },
     // customers-module T4 (S4): the customer page sits under the list (like products and sales), so
     // the shell breadcrumb and the sidebar keep «Clientes» active. The Spanish link of the spec
     // redirects to it with its query (`?tab=`). Sales data inside it also needs read:Sale.

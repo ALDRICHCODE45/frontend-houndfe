@@ -43,17 +43,22 @@ for (const [key, stub] of Object.entries({ ...stubs })) {
 
 const norte: CustomerDuplicateMatch = {
   tenantId: 'n', branchName: 'Sucursal Norte', customerId: 'c-n', customerName: 'Roberto Pérez Gómez',
-  matchedBy: ['PHONE'], access: 'EDIT', decision: null, matchToken: 'tok-n',
+  matchedBy: ['PHONE'], access: 'EDIT', decision: null, matchToken: 'tok-n', linkable: true, linkReason: null,
 }
 const poniente: CustomerDuplicateMatch = {
   tenantId: 'p', branchName: 'Sucursal Poniente', customerId: null, customerName: 'Roberto Pérez',
-  matchedBy: ['EMAIL'], access: 'NONE', decision: null, matchToken: 'tok-p',
+  matchedBy: ['EMAIL'], access: 'NONE', decision: null, matchToken: 'tok-p', linkable: true, linkReason: null,
 }
 
 let wrapper: VueWrapper | undefined
-function mountForm(linkedChecks?: boolean) {
+function mountForm(linkedChecks?: boolean, linkedAnswers = linkedChecks) {
   wrapper = mount(CustomerUpsertSlideover, {
-    props: { open: true, mode: 'create', ...(linkedChecks === undefined ? {} : { linkedChecks }) },
+    props: {
+      open: true,
+      mode: 'create',
+      ...(linkedChecks === undefined ? {} : { linkedChecks }),
+      ...(linkedAnswers === undefined ? {} : { linkedAnswers }),
+    },
     global: { stubs },
   })
   return wrapper
@@ -152,5 +157,48 @@ describe('CustomerUpsertSlideover · duplicate check (board 01)', () => {
     await wrapper!.find('form').trigger('submit')
     expect(wrapper!.emitted('create')).toHaveLength(1)
     expect(wrapper!.emitted('create')![0]).toHaveLength(1)
+  })
+
+  // T4 · L8 M1: answering needs update:Customer (handoff 76 §5.2, §8); create:Customer alone checks only.
+  it('with create permission only, shows the matches as information, no answer buttons and sends nothing', async () => {
+    mountForm(true, false)
+    await nameInput().setValue('Roberto')
+    await typeAndWait(phoneInput(), '5512345678')
+    const panel = wrapper!.get('[data-testid="customer-duplicate-matches"]')
+    expect(panel.text()).toContain('Mismo teléfono que Roberto Pérez Gómez en Sucursal Norte')
+    expect(wrapper!.find('[data-testid="duplicate-same"]').exists()).toBe(false)
+    expect(wrapper!.find('[data-testid="duplicate-distinct"]').exists()).toBe(false)
+    expect(wrapper!.find('[data-testid="duplicate-later"]').exists()).toBe(false)
+    expect(wrapper!.get('[data-testid="customer-duplicate-readonly"]').text()).toContain('Para decir si es la misma persona hace falta el permiso «Editar clientes»')
+    expect(wrapper!.get('[data-testid="customer-duplicate-summary"]').text()).not.toContain('Posibles duplicados')
+    await wrapper!.find('form').trigger('submit')
+    expect(wrapper!.emitted('create')![0]).toHaveLength(1)
+  })
+
+  // T4 · L8 L4: never an empty matchToken.
+  it('a hidden match without a token cannot be answered: it says so and is not sent', async () => {
+    vi.mocked(customerLinksApi.duplicateCheck).mockResolvedValue([{ ...poniente, matchToken: null }, norte])
+    mountForm(true)
+    await nameInput().setValue('Roberto')
+    await typeAndWait(phoneInput(), '5512345678')
+    const items = wrapper!.findAll('[data-testid="customer-duplicate-match"]')
+    const hidden = items.find((item) => item.attributes('data-tenant') === 'p')!
+    expect(hidden.find('[data-testid="duplicate-same"]').exists()).toBe(false)
+    expect(hidden.text()).toContain('No se puede responder sobre esta coincidencia')
+    await wrapper!.find('form').trigger('submit')
+    expect(wrapper!.emitted('create')![0]![1]).toEqual([{ match: norte, answer: 'LATER' }])
+  })
+
+  // Backend §5.1 `linkable: false` (GROUP_CONFLICT): «Es el mismo» is disabled with the reason in words.
+  it('a match that cannot be linked disables «Es el mismo» with the reason and keeps the other answers', async () => {
+    vi.mocked(customerLinksApi.duplicateCheck).mockResolvedValue([{ ...norte, linkable: false, linkReason: 'GROUP_CONFLICT' }])
+    mountForm(true)
+    await typeAndWait(phoneInput(), '5512345678')
+    const same = wrapper!.get('[data-testid="duplicate-same"]')
+    expect(same.attributes('disabled')).toBeDefined()
+    expect(wrapper!.get('[data-testid="duplicate-not-linkable"]').text()).toContain('Ya está vinculado con otro cliente de esta sucursal')
+    expect(same.attributes('aria-describedby')).toBe(wrapper!.get('[data-testid="duplicate-not-linkable"]').attributes('id'))
+    expect(wrapper!.get('[data-testid="duplicate-distinct"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper!.get('[data-testid="duplicate-later"]').attributes('disabled')).toBeUndefined()
   })
 })
