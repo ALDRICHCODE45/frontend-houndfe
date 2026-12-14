@@ -6,7 +6,7 @@ import type {
   PermissionRequirement,
   PermissionTuple,
 } from './navigation.types'
-import { serverAccessFor } from './navigation.serverAccess'
+import { serverAccessFor, serverAccessScopeOf } from './navigation.serverAccess'
 
 /**
  * Access guard predicate. Consumers build this once from the auth store and
@@ -29,6 +29,13 @@ export interface AccessAuthStore {
    */
   readonly currentTenantId?: string | null
   readonly currentTenant?: { readonly id: string } | null
+  /**
+   * linked-customers S6: the server's answer is per user (a shared terminal never hands one user's
+   * answer to the next); without a user id the session check only.
+   */
+  readonly user?: { readonly id: string } | null
+  /** linked-customers S6: when known, one branch or none never asks the server (session check). */
+  readonly memberships?: readonly unknown[] | null
 }
 
 /** Whether a requirement is the «any of» form (an array of tuples) rather than one tuple. */
@@ -66,7 +73,7 @@ export function buildCanAccess(authStore: AccessAuthStore): CanAccess {
     return satisfiesPermission(
       permission,
       (action, subject) =>
-        serverAccessFor(action, subject, authStore.currentTenantId || authStore.currentTenant?.id) ??
+        serverAccessFor(action, subject, serverAccessScopeOf(authStore)) ??
         authStore.userCan(action, subject),
     )
   }

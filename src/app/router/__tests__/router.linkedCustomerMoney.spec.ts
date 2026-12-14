@@ -1,7 +1,7 @@
 // linked-customers T3a (handoff 76 §9.4, §9.8): the REAL global guard for «Cuentas entre sucursales»
 // (read:InterBranchBalance) and «Clientes vinculados» (read:Customer, the GET's own rule, and more than
 // one branch; editing is gated inside the view by update:LinkedCustomerMoneySettings).
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockAuthStore = {
   accessToken: null as string | null,
@@ -105,6 +105,70 @@ describe('router — /pos/cuentas-entre-sucursales by the access signal (L13-F1,
   it('a failed signal keeps the session check', async () => {
     authenticate(['read', 'Customer'])
     expect((await visit('/pos/cuentas-entre-sucursales')).path).toBe('/403')
+  })
+})
+
+// linked-customers S6 (verification of 44973fa7): the answer belongs to one user on one branch, a
+// single-branch user never asks, and a signal that never answers lets the session check decide after
+// the bounded wait (4 s).
+describe('router — /pos/cuentas-entre-sucursales: per user, single branch, timeout (S6)', () => {
+  const accessCalls = () => httpGet.mock.calls.filter(([url]) => url === '/inter-branch/store-credit/access').length
+  const answerFor = (byUser: Record<string, boolean>) =>
+    httpGet.mockImplementation(async (url: string) => {
+      if (url !== '/inter-branch/store-credit/access') throw new Error(`unexpected GET ${url}`)
+      const canRead = byUser[mockAuthStore.user?.id ?? ''] ?? false
+      return { data: { canRead, readableTenantIds: canRead ? ['n'] : [], canSettleIn: [] } }
+    })
+
+  afterEach(() => vi.useRealTimers())
+
+  it("user A's answer is never used for user B on the same branch", async () => {
+    authenticate(['read', 'Customer'])
+    mockAuthStore.memberships = [CENTRO, NORTE]
+    answerFor({ 'user-1': true, 'user-2': false })
+    expect((await visit('/pos/cuentas-entre-sucursales')).name).toBe('pos-inter-branch-accounts')
+
+    mockAuthStore.user = { id: 'user-2' }
+    expect((await visit('/pos/cuentas-entre-sucursales')).path).toBe('/403')
+    expect(accessCalls()).toBe(2)
+  })
+
+  it('a single-branch user is decided by the session check with zero requests', async () => {
+    authenticate(['read', 'InterBranchBalance'])
+    mockAuthStore.memberships = [CENTRO]
+    answerFor({ 'user-1': false })
+    expect((await visit('/pos/cuentas-entre-sucursales')).name).toBe('pos-inter-branch-accounts')
+
+    authenticate(['read', 'Customer'])
+    answerFor({ 'user-1': true })
+    expect((await visit('/pos/cuentas-entre-sucursales')).path).toBe('/403')
+    expect(accessCalls()).toBe(0)
+  })
+
+  it.each([
+    ['grants', [['read', 'InterBranchBalance']] as Array<[string, string]>, 'pos-inter-branch-accounts'],
+    ['denies', [['read', 'Customer']] as Array<[string, string]>, '/403'],
+  ])('a signal that never answers: after 4 s the session check %s', async (_label, granted, expected) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    authenticate(...granted)
+    mockAuthStore.memberships = [CENTRO, NORTE]
+    httpGet.mockImplementation(() => new Promise(() => {}))
+    const { default: router } = await import('../index')
+    await router.push('/403')
+    await router.isReady()
+
+    let settled = false
+    const navigation = router.push('/pos/cuentas-entre-sucursales').then(() => {
+      settled = true
+    })
+    await vi.advanceTimersByTimeAsync(3999)
+    expect(settled).toBe(false) // still waiting for the signal
+    await vi.advanceTimersByTimeAsync(1)
+    await navigation
+    expect(settled).toBe(true)
+    expect(accessCalls()).toBe(1)
+    const current = router.currentRoute.value
+    expect(expected.startsWith('/') ? current.path : current.name).toBe(expected)
   })
 })
 

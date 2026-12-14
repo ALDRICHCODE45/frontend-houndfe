@@ -7,7 +7,8 @@ import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import { getMethodMeta, paymentMethodDisplayLabel } from '../utils/paymentMethodMeta'
 import { shouldShowEditReference } from '../utils/referenceEditAffordance'
 import EditReferenceSlideover from './EditReferenceSlideover.vue'
-import { storeCreditSourceLabel, storeCreditSourceOf } from '../utils/saleCancelRefund.utils'
+import { otherBranchStoreCreditSourceOf, storeCreditSourceLabel } from '../utils/saleCancelRefund.utils'
+import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 
 /**
  * sales-pos-charge WU-B.4 — presentational list of the payments attached to
@@ -63,11 +64,13 @@ const editingPayment = computed(() =>
 // computed once per payments change instead of re-deriving in the template.
 // linked-customers fix 13 (handoff 76 §9.7): another branch's store-credit part names its branch
 // («Saldo a favor · Sucursal Norte»); this branch's part and every other row read as before.
+// S6: «another» is decided against the current branch, the same rule as the cancel summary.
+const authStore = useAuthStore()
 const paymentDisplays = computed(() =>
   new Map(
     props.payments.map((payment) => {
       const display = paymentMethodDisplayLabel(payment, getMethodMeta(payment.method).label)
-      const source = storeCreditSourceOf(payment)
+      const source = otherBranchStoreCreditSourceOf(payment, authStore.currentTenantId)
       return [payment.paymentId, source ? { ...display, label: storeCreditSourceLabel(source.branchName) } : display]
     }),
   ),

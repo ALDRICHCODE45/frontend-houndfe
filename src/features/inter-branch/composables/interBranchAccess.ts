@@ -4,9 +4,12 @@
  *
  * GET /inter-branch/store-credit/access answers whether the user can read the report in ANY branch
  * (`canRead`) and where they can record settlements (`canSettleIn`). The session permissions are the
- * session branch's only, so they cannot answer it. One vue-query entry per session branch:
- * - cached for the session (`staleTime: Infinity`); a branch switch clears the shared cache
- *   (`useAuthStore.switchTenant`), so the next read asks again;
+ * session branch's only, so they cannot answer it. One vue-query entry per session branch AND user (S6:
+ * a shared terminal never hands one user's answer to the next):
+ * - cached for the session (`staleTime: Infinity`) for the menu and the route guard; a branch switch
+ *   clears the shared cache (`useAuthStore.switchTenant`), so the next read asks again; the report view
+ *   asks again every time it opens (`refetchOnMount: 'always'`);
+ * - no user id, or a single-branch user (memberships known, ≤ 1), never asks: the session check;
  * - while it loads or when it failed, callers keep the session-permission check (never more than
  *   before); the routes stay the authority (a later 403 is still said in words).
  *
@@ -26,9 +29,33 @@ import type { InterBranchAccess } from '../interfaces/interBranch.types'
 /** How long the route guard waits for the signal before keeping the session check. */
 export const INTER_BRANCH_ACCESS_GUARD_WAIT_MS = 4000
 
-export function interBranchAccessQueryOptions(tenantId: string) {
+/**
+ * Whose answer it is (linked-customers S6): the session branch AND the user, so on a shared terminal a
+ * cashier never inherits a manager's `canRead` (nor the reverse) even before the cache is cleared.
+ */
+export interface InterBranchAccessScope {
+  readonly tenantId: string
+  readonly userId: string
+}
+
+/**
+ * The scope to ask for, or `null` to keep the session check without asking:
+ * - no session branch or no user id (logged out, expired session, global mode);
+ * - a user with one branch or none, when the branch list is known (nothing beyond the session).
+ */
+export function interBranchAccessScope(input: {
+  tenantId?: string | null
+  userId?: string | null
+  memberships?: readonly unknown[] | null
+}): InterBranchAccessScope | null {
+  if (!input.tenantId || !input.userId) return null
+  if (Array.isArray(input.memberships) && input.memberships.length <= 1) return null
+  return { tenantId: input.tenantId, userId: input.userId }
+}
+
+export function interBranchAccessQueryOptions(scope: InterBranchAccessScope) {
   return {
-    queryKey: interBranchQueryKeys.access(tenantId),
+    queryKey: interBranchQueryKeys.access(scope.tenantId, scope.userId),
     queryFn: () => interBranchApi.access(),
     staleTime: Infinity,
     gcTime: Infinity,
@@ -51,21 +78,22 @@ function track() {
   return version.value
 }
 
-function ask(tenantId: string) {
-  return queryClient.prefetchQuery(interBranchAccessQueryOptions(tenantId))
+function ask(scope: InterBranchAccessScope) {
+  return queryClient.prefetchQuery(interBranchAccessQueryOptions(scope))
 }
 
 /**
- * The cached signal for `tenantId`, `undefined` while it loads or after it failed. Reactive. A missing
- * entry is asked once, off the current evaluation (a microtask), so reading never writes during a render.
+ * The cached signal for this user on this branch, `undefined` while it loads or after it failed.
+ * Reactive. A missing entry is asked once, off the current evaluation (a microtask), so reading never
+ * writes during a render.
  */
-export function peekInterBranchAccess(tenantId: string): InterBranchAccess | undefined {
+export function peekInterBranchAccess(scope: InterBranchAccessScope): InterBranchAccess | undefined {
   track()
-  const key = interBranchQueryKeys.access(tenantId)
+  const key = interBranchQueryKeys.access(scope.tenantId, scope.userId)
   const state = queryClient.getQueryState<InterBranchAccess>(key)
   if (!state) {
     queueMicrotask(() => {
-      if (!queryClient.getQueryState(key)) void ask(tenantId)
+      if (!queryClient.getQueryState(key)) void ask(scope)
     })
     return undefined
   }
@@ -74,14 +102,14 @@ export function peekInterBranchAccess(tenantId: string): InterBranchAccess | und
 
 /** For the route guard: the signal once it settles (bounded wait), `undefined` when it failed or took too long. */
 export async function loadInterBranchAccess(
-  tenantId: string,
+  scope: InterBranchAccessScope,
   waitMs = INTER_BRANCH_ACCESS_GUARD_WAIT_MS,
 ): Promise<InterBranchAccess | undefined> {
-  const key = interBranchQueryKeys.access(tenantId)
+  const key = interBranchQueryKeys.access(scope.tenantId, scope.userId)
   if (queryClient.getQueryState(key)?.status !== 'success') {
     let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([
-      ask(tenantId),
+      ask(scope),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, waitMs)
       }),
@@ -98,11 +126,25 @@ export async function loadInterBranchAccess(
  */
 export function useInterBranchAccess() {
   const auth = useAuthStore()
-  const tenantId = computed(() => auth.currentTenantId ?? '')
-  const query = useQuery(
-    computed(() => ({ ...interBranchAccessQueryOptions(tenantId.value), enabled: tenantId.value.length > 0 })),
+  const scope = computed(() =>
+    interBranchAccessScope({
+      tenantId: auth.currentTenantId,
+      userId: auth.user?.id,
+      memberships: auth.memberships,
+    }),
   )
-  const access = computed<InterBranchAccess | undefined>(() => (query.isSuccess.value ? query.data.value : undefined))
+  // The menu keeps its session answer; opening the report asks again (§9.8: a permission changed
+  // mid-session shows here), keeping the cached answer on screen while it does.
+  const query = useQuery(
+    computed(() => ({
+      ...interBranchAccessQueryOptions(scope.value ?? { tenantId: '', userId: '' }),
+      enabled: scope.value !== null,
+      refetchOnMount: 'always' as const,
+    })),
+  )
+  const access = computed<InterBranchAccess | undefined>(() =>
+    scope.value !== null && query.isSuccess.value ? query.data.value : undefined,
+  )
   const canRead = computed(() => access.value?.canRead ?? auth.userCan('read', 'InterBranchBalance'))
   const canSettlePair = (debtorTenantId: string, creditorTenantId: string): boolean => {
     const settleIn = access.value?.canSettleIn

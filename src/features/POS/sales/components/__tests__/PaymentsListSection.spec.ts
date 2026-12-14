@@ -5,6 +5,10 @@ import { mountWithUApp } from '@/test/mountWithUApp'
 import PaymentsListSection from '../PaymentsListSection.vue'
 import type { SaleDetailPayment } from '../../interfaces/sale.types'
 
+// S6: a store-credit row names its branch only when that branch is not the current one.
+const auth = vi.hoisted(() => ({ currentTenantId: 'centro' as string }))
+vi.mock('@/features/auth/stores/useAuthStore', () => ({ useAuthStore: () => auth }))
+
 function makePayment(overrides: Partial<SaleDetailPayment> = {}): SaleDetailPayment {
   return {
     paymentId: 'pay-1',
@@ -331,6 +335,7 @@ describe('PaymentsListSection', () => {
 describe('PaymentsListSection — store credit of another branch (fix 13)', () => {
   beforeEach(() => {
     document.body.innerHTML = ''
+    auth.currentTenantId = 'centro'
   })
   const label = (id: string) => document.querySelector(`[data-testid="payment-label-${id}"]`)?.textContent?.trim()
 
@@ -365,5 +370,27 @@ describe('PaymentsListSection — store credit of another branch (fix 13)', () =
     await flushPromises()
     expect(label('p-bad')).toBe('Saldo a favor')
     expect(label('p-cash')).toBe('Efectivo')
+  })
+
+  it('a source whose branch is the current one keeps the plain label (same rule as the cancel)', async () => {
+    auth.currentTenantId = 'norte'
+    mountSection({
+      payments: [
+        makePayment({ paymentId: 'p-own', method: 'STORE_CREDIT', reference: null, storeCreditSource: { tenantId: 'norte', branchName: 'Sucursal Norte' } }),
+        makePayment({ paymentId: 'p-sur', method: 'STORE_CREDIT', reference: null, storeCreditSource: { tenantId: 'sur', branchName: 'Sucursal Sur' } }),
+      ],
+    })
+    await flushPromises()
+    expect(label('p-own')).toBe('Saldo a favor')
+    expect(label('p-sur')).toBe('Saldo a favor · Sucursal Sur')
+  })
+
+  it('without a current branch nothing claims another branch (plain label)', async () => {
+    auth.currentTenantId = ''
+    mountSection({
+      payments: [makePayment({ paymentId: 'p-x', method: 'STORE_CREDIT', reference: null, storeCreditSource: { tenantId: 'norte', branchName: 'Sucursal Norte' } })],
+    })
+    await flushPromises()
+    expect(label('p-x')).toBe('Saldo a favor')
   })
 })

@@ -13,7 +13,7 @@ import {
   type LandingRouteMeta,
 } from '@/app/navigation/navigation.landing'
 import { buildCanAccess, type CanAccess } from '@/app/navigation/navigation.access'
-import { ensureServerAccess } from '@/app/navigation/navigation.serverAccess'
+import { ensureServerAccess, serverAccessScopeOf } from '@/app/navigation/navigation.serverAccess'
 import {
   clearRememberedLanding,
   readRememberedLanding,
@@ -963,7 +963,8 @@ router.beforeEach(async (to) => {
   // linked-customers L13-F1 (handoff 76 §9.8): a tuple the server answers for every branch (e.g.
   // read:InterBranchBalance → GET /inter-branch/store-credit/access) is waited for (bounded) so a
   // direct URL is decided by it; a failed answer keeps the session check.
-  await ensureServerAccess(requiredPermission, authStore.currentTenantId || authStore.currentTenant?.id)
+  // S6: the answer is per user and branch; no user id or a single-branch user asks nothing.
+  await ensureServerAccess(requiredPermission, serverAccessScopeOf(authStore))
   if (requiredPermission && !canAccess(requiredPermission)) {
     return '/403'
   }

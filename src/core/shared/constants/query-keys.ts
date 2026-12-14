@@ -430,7 +430,8 @@ export const interBranchQueryKeys = {
    * GET …/access (§9.8, L13-F1): cached for the session; the shared cache is cleared on a branch
    * switch, so the next read asks again.
    */
-  access: (tenantId: string) => ['inter-branch', tenantId, 'access'] as const,
+  /** Per user too: on a shared terminal one user's answer is never another's (linked-customers S6). */
+  access: (tenantId: string, userId: string) => ['inter-branch', tenantId, 'access', userId] as const,
   /** `branchTenantId` null = every pair the user can see. */
   movements: (tenantId: string, branchTenantId: string | null) =>
     ['inter-branch', tenantId, 'movements', branchTenantId ?? 'all'] as const,

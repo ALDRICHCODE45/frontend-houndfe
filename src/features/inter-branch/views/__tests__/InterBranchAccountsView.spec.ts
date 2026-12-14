@@ -23,6 +23,7 @@ const perms = vi.hoisted(() => ({ codes: new Set<string>() }))
 vi.mock('@/features/auth/stores/useAuthStore', () => ({
   useAuthStore: () => ({
     currentTenantId: 'norte',
+    user: { id: 'user-1' },
     currentTenant: { id: 'norte', name: 'Sucursal Norte' },
     memberships: [{ id: 'norte', name: 'Sucursal Norte' }, { id: 'centro', name: 'Sucursal Centro' }],
     userCan: (action: string, subject: string) => perms.codes.has(`${action}:${subject}`),
@@ -41,8 +42,8 @@ const movement = (over: Partial<InterBranchMovement> = {}): InterBranchMovement 
 })
 
 let wrapper: VueWrapper | undefined
-async function mountView() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+async function mountView(queryClient = newClient()) {
   wrapper = mountWithUApp(InterBranchAccountsView, {
     attachTo: document.body,
     global: { plugins: [[VueQueryPlugin, { queryClient }]], stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
@@ -262,6 +263,23 @@ describe('access signal (GET /inter-branch/store-credit/access)', () => {
     api.access.mockResolvedValue({ canRead: true, readableTenantIds: ['norte'], canSettleIn: [] })
     await mountView()
     expect(q('[data-testid="inter-branch-balance-settle"]')).toBeNull()
+  })
+
+  // S6 (handoff 76 §9.8): a permission changed mid-session is seen when the report opens again; the
+  // menu may keep its session answer, the view asks every time it opens.
+  it('opening the view asks again (no session-long answer for the report)', async () => {
+    const client = newClient()
+    api.access.mockResolvedValue({ canRead: true, readableTenantIds: ['norte'], canSettleIn: [] })
+    await mountView(client)
+    expect(api.access).toHaveBeenCalledTimes(1)
+    expect(text('[data-testid="inter-branch-view"]')).not.toContain('No tienes acceso')
+    wrapper?.vm.$root?.$?.appContext.app.unmount()
+    document.body.innerHTML = ''
+
+    api.access.mockResolvedValue({ canRead: false, readableTenantIds: [], canSettleIn: [] })
+    await mountView(client)
+    expect(api.access).toHaveBeenCalledTimes(2)
+    expect(text('[data-testid="inter-branch-view"]')).toContain('No tienes acceso a las cuentas entre sucursales')
   })
 
   it('without the signal (failed) it shows as before and the server decides (403 in words)', async () => {

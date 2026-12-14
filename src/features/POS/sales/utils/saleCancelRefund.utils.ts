@@ -277,6 +277,20 @@ export function storeCreditSourceOf(
   return { tenantId: source.tenantId, branchName: source.branchName }
 }
 
+/**
+ * The source of a store-credit part that belongs to ANOTHER branch than `currentTenantId` (S6), `null`
+ * for this branch's part, an unknown current branch, or anything `storeCreditSourceOf` rejects. The one
+ * rule shared by the sale detail rows and the cancel summary.
+ */
+export function otherBranchStoreCreditSourceOf(
+  payment: { method: string; storeCreditSource?: unknown },
+  currentTenantId: string | null | undefined,
+): { tenantId: string; branchName: string } | null {
+  if (!currentTenantId) return null
+  const source = storeCreditSourceOf(payment)
+  return source !== null && source.tenantId !== currentTenantId ? source : null
+}
+
 /** «Saldo a favor · Sucursal Norte» for another branch's part (a branch gone reads «otra sucursal»). */
 export function storeCreditSourceLabel(branchName: string): string {
   return `Saldo a favor · ${branchName.trim() || 'otra sucursal'}`
@@ -292,8 +306,5 @@ export function usedOtherBranchStoreCredit(
   currentTenantId: string | null | undefined,
 ): boolean {
   if (!currentTenantId || !payments) return false
-  return payments.some((payment) => {
-    const source = storeCreditSourceOf(payment)
-    return source !== null && source.tenantId !== currentTenantId
-  })
+  return payments.some((payment) => otherBranchStoreCreditSourceOf(payment, currentTenantId) !== null)
 }
