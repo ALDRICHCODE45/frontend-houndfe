@@ -32,7 +32,15 @@ function plural(count: number, one: string, many: string) {
   return `${count} ${count === 1 ? one : many}`
 }
 
-export function buildCustomerKpis(metrics: CustomerSalesMetrics): CustomerKpi[] {
+/**
+ * `sharedCredit`: the customer page also shows the debt of every linked branch (handoff 76 §9.6, the
+ * credit block carries `shared`). The strip stays this branch's numbers, so it says so («Deuda aquí»).
+ */
+export function buildCustomerKpis(
+  metrics: CustomerSalesMetrics,
+  options: { sharedCredit?: boolean } = {},
+): CustomerKpi[] {
+  const here = options.sharedCredit === true ? ' aquí' : ''
   const hasDebt = metrics.openDebtCents > 0
   const isOverdue = metrics.overdueDebtCents > 0 || metrics.overdueCount > 0
   const overdueNote = isOverdue
@@ -49,14 +57,14 @@ export function buildCustomerKpis(metrics: CustomerSalesMetrics): CustomerKpi[] 
   return [
     {
       key: 'debt',
-      label: 'Deuda',
+      label: `Deuda${here}`,
       value: formatCentsMXN(metrics.openDebtCents),
       note: hasDebt ? 'Por cobrar' : 'Al corriente',
       tone: hasDebt ? 'warning' : 'success',
     },
     {
       key: 'overdue',
-      label: 'Vencido',
+      label: `Vencido${here}`,
       value: formatCentsMXN(metrics.overdueDebtCents),
       note: overdueNote,
       tone: isOverdue ? 'warning' : 'neutral',

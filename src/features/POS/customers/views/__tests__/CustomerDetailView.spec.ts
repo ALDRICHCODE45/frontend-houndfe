@@ -491,6 +491,21 @@ describe('CustomerDetailView — KPI strip (T5: GET /customers/:id/sales-summary
     expect(kpi('last')).toContain('22 nov 2026')
   })
 
+  // linked-customers final live check: with shared credit the strip names its scope (credit card shows all branches).
+  it('says «Deuda aquí» / «Vencido aquí» only when the credit block carries the debt of linked branches', async () => {
+    const shared = { openDebtCents: 30000, overdueDebtCents: 0, availableCents: 70000, branches: [{ tenantId: 'norte', name: 'Sucursal Norte', openDebtCents: 30000, overdueDebtCents: 0 }] }
+    api.getById.mockResolvedValue({ ...detail(), credit: { enabled: true, limitCents: 100000, days: 15, note: null, openDebtCents: 0, overdueDebtCents: 0, availableCents: 70000, source: 'CUSTOMER', shared } })
+    await mountPage()
+    expect(kpi('debt')).toContain('Deuda aquí')
+    expect(kpi('overdue')).toContain('Vencido aquí')
+  })
+
+  it('keeps «Deuda» / «Vencido» without shared credit', async () => {
+    await mountPage()
+    expect(kpi('debt')).not.toContain('aquí')
+    expect(kpi('overdue')).not.toContain('aquí')
+  })
+
   it('reads the summary, not the sales list: a null average is «—» and no sales is «Sin compras»', async () => {
     detailApi.getSalesSummary.mockResolvedValue(summaryMetrics({
       openDebtCents: 0, overdueDebtCents: 0, overdueCount: 0, oldestOverdueDueDate: null,

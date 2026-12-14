@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { formatCentsMXN } from '../utils/currency.utils'
 import { useDebtPayment } from '../composables/useDebtPayment'
 import { useSalePaymentMethods } from '../composables/useSalePaymentMethods'
@@ -263,6 +263,10 @@ const canAddEntry = computed(() => entries.value.length < MAX_PAYMENT_ENTRIES)
  * confirm, a short hint near it says why (the field error still waits for the cashier to type).
  */
 const entryHasErrors = (index: number) => Object.keys(entryErrors.value[index] ?? {}).length > 0
+// The empty-sheet hint says why «Confirmar cobro» is disabled (design/system.md, aria-describedby).
+const emptyHintId = `debt-empty-hint-${useId()}`
+const showEmptyHint = computed(() => !!aggregateError.value && !inlineAggregateError.value && entries.value.length === 0)
+
 const blankOnlyBlocks = computed(() => {
   if (canSubmit.value || aggregateError.value || hasAmountTextErrors.value) return false
   if (cashSessionBlocks.value || isSubmitting.value) return false
@@ -722,7 +726,9 @@ watch(catalogClearSignal, () => {
           >
             {{ linkedStoreCreditError.message }}
           </p>
-          <p v-if="aggregateError" class="text-sm text-(--hf-danger)">{{ aggregateError }}</p>
+          <!-- No payment yet is what is missing, not an error: plain muted ink (design/system.md). -->
+          <p v-if="showEmptyHint" :id="emptyHintId" class="text-xs text-muted" data-testid="debt-empty-hint">{{ aggregateError }}</p>
+          <p v-else-if="aggregateError" class="text-sm text-(--hf-danger)">{{ aggregateError }}</p>
           <p v-else-if="blankOnlyBlocks" class="text-xs text-muted" data-testid="debt-blank-tender-hint">
             Escribe un monto o quita el método vacío.
           </p>
@@ -736,6 +742,7 @@ watch(catalogClearSignal, () => {
               data-testid="confirm-debt-payment"
               :loading="isSubmitting"
               :disabled="!canSubmit"
+              :aria-describedby="showEmptyHint ? emptyHintId : undefined"
               class="hf-primary-control sales-detail-primary-action"
               @click="handleSubmit"
             >

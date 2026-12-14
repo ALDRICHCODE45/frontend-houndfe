@@ -923,9 +923,11 @@ function closeAnyway() {
               </div>
               <div class="hf-pay-summary-row">
                 <dt>Queda debiendo</dt>
+                <!-- Warning ink only while something stays owed; $0.00 is not pending. -->
                 <dd
                   data-testid="collection-remaining"
-                  class="hf-figure hf-pay-summary-value text-(--hf-warning)"
+                  class="hf-figure hf-pay-summary-value"
+                  :class="(preview?.remainingCustomerDebtCents ?? 0) > 0 ? 'text-(--hf-warning)' : undefined"
                 >
                   {{ formatCentsMXN(preview?.remainingCustomerDebtCents ?? 0) }}
                 </dd>

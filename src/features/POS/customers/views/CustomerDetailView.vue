@@ -129,7 +129,8 @@ const salesSummary = useCustomerSalesSummary({
 })
 const kpis = computed(() => {
   const metrics = salesSummary.metrics.value
-  return metrics ? buildCustomerKpis(metrics) : null
+  // Handoff 76 §9.6: with the debt of linked branches on the credit card, the strip names its scope.
+  return metrics ? buildCustomerKpis(metrics, { sharedCredit: !!customer.value?.credit?.shared }) : null
 })
 const showKpis = computed(
   () => canReadSales.value && !salesSummary.isHidden.value &&

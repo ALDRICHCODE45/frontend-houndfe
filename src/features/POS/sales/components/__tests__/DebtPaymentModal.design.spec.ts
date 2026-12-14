@@ -142,3 +142,27 @@ describe('DebtPaymentModal — shared payment sheet look (U2)', () => {
     expect(declarations).not.toMatch(/\brgba?\(/)
   })
 })
+
+// linked-customers final audit (design/system.md «Primary disabled until there is something to do», receiving
+// checklist «Don't: paint red before the user did anything»): a sheet that just opened has no payment yet;
+// that is what is missing, not an error, so it reads in plain muted ink, never in --hf-danger.
+describe('DebtPaymentModal — empty sheet hint', () => {
+  it('says «Debes agregar al menos un pago» as a muted hint, not in the danger tone', async () => {
+    await mountWithoutPortalClass()
+    const nodes = [...document.body.querySelectorAll<HTMLElement>('p')].filter((node) => node.textContent?.trim() === 'Debes agregar al menos un pago')
+    expect(nodes).toHaveLength(1)
+    const hint = nodes[0]!
+    expect(hint.getAttribute('data-testid')).toBe('debt-empty-hint')
+    expect(hint.className).not.toContain('hf-danger')
+    expect(hint.className).toContain('text-muted')
+  })
+
+  it('ties the disabled «Confirmar cobro» to that hint (aria-describedby)', async () => {
+    await mountWithoutPortalClass()
+    const hint = q('[data-testid="debt-empty-hint"]')!
+    const confirm = q<HTMLButtonElement>('[data-testid="confirm-debt-payment"]')!
+    expect(confirm.disabled).toBe(true)
+    expect(hint.id).not.toBe('')
+    expect(confirm.getAttribute('aria-describedby')).toBe(hint.id)
+  })
+})
