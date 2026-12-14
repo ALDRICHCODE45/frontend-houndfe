@@ -27,6 +27,9 @@ import AddressModal from './AddressModal.vue'
 import CustomerPetsSection from './CustomerPetsSection.vue'
 import AddressLocationStatus from '@/core/shared/components/AddressLocationStatus.vue'
 import { formatAddress } from '@/core/shared/utils/formatAddress'
+import CustomerDuplicateMatches from './linked/CustomerDuplicateMatches.vue'
+import { useCustomerDuplicateCheck } from '../composables/useCustomerDuplicateCheck'
+import type { LinkedDecisionDraft } from '../interfaces/customer-links.types'
 
 const props = withDefaults(
   defineProps<{
@@ -43,6 +46,17 @@ const props = withDefaults(
     portalClass?: string
     /** Opt-in «Mascotas» tab (edit mode only); the sale path does not pass it. */
     showPets?: boolean
+    /**
+     * linked-customers T2 (board 01): look for the same phone or email in the user's other
+     * branches while typing. Only the customers screens pass it, and only for a user with more
+     * than one membership (S1): without it the form is exactly as before and asks nothing.
+     */
+    linkedChecks?: boolean
+    /**
+     * linked-customers T4 (L8 M1; handoff 76 §5.2, §8): the answers need update:Customer here.
+     * Without it the matches show as information only and nothing is sent after saving.
+     */
+    linkedAnswers?: boolean
   }>(),
   {
     loading: false,
@@ -51,6 +65,8 @@ const props = withDefaults(
     errors: () => ({}),
     portalClass: undefined,
     showPets: false,
+    linkedChecks: false,
+    linkedAnswers: false,
   },
 )
 
@@ -80,8 +96,9 @@ const selectContentClass = computed(() =>
 const open = defineModel<boolean>('open', { required: true })
 
 const emit = defineEmits<{
-  create: [payload: CreateCustomerPayload]
-  edit: [payload: UpdateCustomerPayload]
+  /** `linked`: the answers to the duplicate check, sent once the customer exists (handoff 76 §5.2). */
+  create: [payload: CreateCustomerPayload, linked?: LinkedDecisionDraft[]]
+  edit: [payload: UpdateCustomerPayload, linked?: LinkedDecisionDraft[]]
   close: []
   'create-address': [
     customerId: string,
@@ -98,6 +115,59 @@ const emit = defineEmits<{
 }>()
 
 const { schema, state, resetForm, setState } = useCustomerForm()
+
+// ── linked-customers T2: same phone or email in another branch (board 01) ──
+const duplicateCheck = useCustomerDuplicateCheck({
+  enabled: () => props.linkedChecks && open.value,
+  values: () => ({ phoneCountryCode: state.phoneCountryCode, phone: state.phone, email: state.email }),
+  customerId: () => (props.mode === 'edit' ? (props.customer?.id ?? null) : null),
+  baseline: () => {
+    if (props.mode !== 'edit' || !props.customer) return null
+    const saved = customerToFormInput(props.customer)
+    return { phoneCountryCode: saved.phoneCountryCode, phone: saved.phone, email: saved.email }
+  },
+})
+const duplicateMatches = duplicateCheck.matches
+/** Phone matches (also by email) under the phone; email-only ones under the email. */
+const phoneMatches = computed(() => duplicateMatches.value.filter((match) => match.matchedBy.includes('PHONE')))
+const emailMatches = computed(() => duplicateMatches.value.filter((match) => !match.matchedBy.includes('PHONE')))
+const sameCount = computed(() => duplicateCheck.decisions.value.filter((decision) => decision.answer === 'SAME').length)
+const linkedSummary = computed(() => {
+  const total = duplicateMatches.value.length
+  if (!props.linkedChecks || total === 0) return ''
+  if (!props.linkedAnswers) {
+    return `${total === 1 ? '1 coincidencia' : `${total} coincidencias`} en otras sucursales. Puedes ${props.mode === 'create' ? 'crear' : 'guardar'} igual; no se vincula nada.`
+  }
+  // A hidden match without a token is never sent (L8 L4): it does not count as «queda en Posibles duplicados».
+  const undecided = duplicateMatches.value.filter((match) => !duplicateCheck.choiceOf(match) && (match.customerId || match.matchToken)).length
+  const verb = props.mode === 'create' ? 'creas' : 'guardas'
+  if (undecided > 0) {
+    const count = undecided === 1 ? '1 coincidencia' : `${undecided} coincidencias`
+    return `${count} en otras sucursales sin decidir. Si ${verb} así, ${undecided === 1 ? 'queda' : 'quedan'} en Posibles duplicados.`
+  }
+  const linked = sameCount.value
+  return linked > 0
+    ? `Al ${props.mode === 'create' ? 'crear' : 'guardar'}: se vincula con ${linked === 1 ? '1 cliente' : `${linked} clientes`} de otra sucursal. Ventas, saldos y crédito siguen separados.`
+    : `Decidido. Al ${props.mode === 'create' ? 'crear' : 'guardar'} se guardan tus respuestas.`
+})
+/**
+ * What is sent after saving: each answer, and «Decidir después» for the ones left open (board 01:
+ * «Si creas así, quedan en Posibles duplicados»), except a pair already pending.
+ */
+function linkedDrafts(): LinkedDecisionDraft[] {
+  if (!props.linkedChecks || !props.linkedAnswers) return []
+  return duplicateMatches.value.flatMap((match) => {
+    // L8 L4: a hidden match without a token cannot be named in §5.2: skipped (the panel says so).
+    if (!match.customerId && !match.matchToken) return []
+    const answer = duplicateCheck.choiceOf(match)
+    if (answer) return [{ match, answer }]
+    return match.decision === 'PENDING' ? [] : [{ match, answer: 'LATER' as const }]
+  })
+}
+const submitLabel = computed(() => {
+  if (props.mode === 'create') return sameCount.value > 0 ? 'Crear y vincular' : 'Crear cliente'
+  return sameCount.value > 0 ? 'Guardar y vincular' : 'Guardar cambios'
+})
 
 // ── Tabs ───────────────────────────────────────────────────
 const activeTab = ref('basic')
@@ -185,6 +255,7 @@ watch(
     if (!isOpen) return
 
     activeTab.value = 'basic'
+    duplicateCheck.reset()
     pendingAddresses.value = []
     addressToRemove.value = null
     liveActivePets.value = null
@@ -298,13 +369,18 @@ function removeExistingAddress(address: CustomerAddress) {
 }
 
 function onSubmit(event: FormSubmitEvent<CustomerFormValues>) {
+  const linked = linkedDrafts()
   if (props.mode === 'create') {
-    emit('create', toCreatePayload(event.data, pendingAddresses.value))
+    const payload = toCreatePayload(event.data, pendingAddresses.value)
+    if (linked.length) emit('create', payload, linked)
+    else emit('create', payload)
     return
   }
 
   if (submitDisabled.value) return
-  emit('edit', toUpdatePayload(event.data))
+  const payload = toUpdatePayload(event.data)
+  if (linked.length) emit('edit', payload, linked)
+  else emit('edit', payload)
 }
 
 /** Fields of «Datos de facturación»; every other schema field lives on «Datos básicos». */
@@ -413,6 +489,37 @@ function handleCancel() {
                         />
                       </UFormField>
                     </div>
+                    <template v-if="linkedChecks">
+                      <p
+                        v-if="duplicateCheck.status.value === 'checking' && duplicateCheck.trigger.value === 'phone'"
+                        class="customer-dup-note"
+                        role="status"
+                        data-testid="customer-duplicate-checking"
+                      >
+                        <UIcon name="i-lucide-loader-circle" class="customer-dup-note__icon animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                        Buscando este teléfono en tus otras sucursales…
+                      </p>
+                      <p
+                        v-else-if="duplicateCheck.status.value === 'failed' && duplicateCheck.trigger.value === 'phone'"
+                        class="customer-dup-note"
+                        role="status"
+                        data-testid="customer-duplicate-failed"
+                      >
+                        <UIcon name="i-lucide-wifi-off" class="customer-dup-note__icon" aria-hidden="true" />
+                        <span>
+                          <b>No pudimos revisar otras sucursales; puedes {{ mode === 'create' ? 'crear' : 'guardar' }} igual.</b>
+                          <button type="button" class="customer-dup-note__retry" @click="duplicateCheck.retry()">Reintentar</button>
+                        </span>
+                      </p>
+                      <CustomerDuplicateMatches
+                        field="phone"
+                        :mode="mode"
+                        :matches="phoneMatches"
+                        :choice-of="duplicateCheck.choiceOf"
+                        :can-answer="linkedAnswers"
+                        @choose="duplicateCheck.choose"
+                      />
+                    </template>
                   </div>
 
                   <UFormField label="Correo electrónico" name="email" :error="errors.email">
@@ -423,6 +530,37 @@ function handleCancel() {
                       placeholder="juan@ejemplo.com"
                       type="email"
                     />
+                    <template v-if="linkedChecks">
+                      <p
+                        v-if="duplicateCheck.status.value === 'checking' && duplicateCheck.trigger.value === 'email'"
+                        class="customer-dup-note"
+                        role="status"
+                        data-testid="customer-duplicate-checking"
+                      >
+                        <UIcon name="i-lucide-loader-circle" class="customer-dup-note__icon animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                        Buscando este correo en tus otras sucursales…
+                      </p>
+                      <p
+                        v-else-if="duplicateCheck.status.value === 'failed' && duplicateCheck.trigger.value === 'email'"
+                        class="customer-dup-note"
+                        role="status"
+                        data-testid="customer-duplicate-failed"
+                      >
+                        <UIcon name="i-lucide-wifi-off" class="customer-dup-note__icon" aria-hidden="true" />
+                        <span>
+                          <b>No pudimos revisar otras sucursales; puedes {{ mode === 'create' ? 'crear' : 'guardar' }} igual.</b>
+                          <button type="button" class="customer-dup-note__retry" @click="duplicateCheck.retry()">Reintentar</button>
+                        </span>
+                      </p>
+                      <CustomerDuplicateMatches
+                        field="email"
+                        :mode="mode"
+                        :matches="emailMatches"
+                        :choice-of="duplicateCheck.choiceOf"
+                        :can-answer="linkedAnswers"
+                        @choose="duplicateCheck.choose"
+                      />
+                    </template>
                   </UFormField>
                 </div>
               </HfSectionCard>
@@ -767,7 +905,17 @@ function handleCancel() {
     </template>
 
     <template #footer>
-      <div class="sales-pos-customer-form-footer flex justify-end gap-3">
+      <!-- With the sentence the buttons keep the place they have without it (no jump while typing). -->
+      <div
+        class="sales-pos-customer-form-footer flex gap-3"
+        :class="linkedSummary ? 'customer-dup-footer flex-wrap justify-start' : 'justify-end'"
+      >
+        <!-- linked-customers T2: what happens with the matches, said before saving (board 01 footer).
+             Only with matches, so a single-branch user keeps the buttons-only footer. -->
+        <p v-if="linkedSummary" class="customer-dup-summary" aria-live="polite" data-testid="customer-duplicate-summary">
+          <UIcon :name="sameCount > 0 ? 'i-lucide-link' : 'i-lucide-users'" class="customer-dup-note__icon" aria-hidden="true" />
+          <span>{{ linkedSummary }}</span>
+        </p>
         <UButton
           label="Cancelar"
           class="sales-pos-customer-form-action"
@@ -776,7 +924,7 @@ function handleCancel() {
           @click="handleCancel"
         />
         <UButton
-          :label="mode === 'create' ? 'Crear cliente' : 'Guardar cambios'"
+          :label="submitLabel"
           :loading="loading"
           :disabled="submitDisabled"
           type="submit"
@@ -814,6 +962,87 @@ function handleCancel() {
 </template>
 
 <style scoped>
+/* linked-customers T2 (board 01, board 08 states): the checking / failed line under a field, and the
+ * footer sentence. 13px, 14px icon on the first line (system.md «Inline notice with icon»). */
+.customer-dup-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--hf-muted);
+}
+
+.customer-dup-note b {
+  font-weight: 600;
+  color: var(--hf-ink);
+}
+
+.customer-dup-note__icon {
+  margin-top: 2px;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.customer-dup-note__retry {
+  position: relative;
+  margin-left: 6px;
+  color: var(--hf-action);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.customer-dup-note__retry::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+
+.customer-dup-note__retry:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: 2px;
+}
+
+.customer-dup-summary {
+  display: flex;
+  flex-basis: 100%;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--hf-ink);
+}
+
+.customer-dup-summary .customer-dup-note__icon {
+  color: var(--hf-active);
+}
+
+/* With the sentence the footer is no longer buttons-only, so the shared phone rule (equal 44px
+ * columns) is applied here. */
+@media (max-width: 639px) {
+  .customer-dup-footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    width: 100%;
+  }
+
+  .customer-dup-footer > .customer-dup-summary {
+    grid-column: 1 / -1;
+  }
+
+  .customer-dup-footer > :deep(button) {
+    justify-content: center;
+    min-height: 44px;
+  }
+}
+
 .customer-tabs :deep([role='tablist']) {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);

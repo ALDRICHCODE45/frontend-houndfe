@@ -121,3 +121,19 @@ describe('SaleCancelDialog', () => {
     expect(wrapper.get('[data-testid="sale-cancel-confirm"]').attributes('disabled')).toBeDefined()
   })
 })
+
+// linked-customers T3b (handoff 76 §9.7): each store-credit part goes back to the branch it came from.
+// L15-L4: the parent asks only when another branch's credit was used and the sources are known; the
+// note also covers a source customer deleted since (§9.7: that part stays here, in this customer's balance).
+describe('SaleCancelDialog — store credit of linked branches', () => {
+  it('says each part returns «a su sucursal», or here when that customer no longer exists', () => {
+    const wrapper = mountDialog({ storeCreditReturnNote: true })
+    expect(wrapper.get('[data-testid="sale-cancel-store-credit-sources"]').text()).toBe(
+      'Lo pagado con saldo a favor vuelve a su sucursal; si el cliente ya no existe allá, queda en el saldo a favor de este cliente aquí.',
+    )
+  })
+
+  it('says nothing new by default (main)', () => {
+    expect(mountDialog().find('[data-testid="sale-cancel-store-credit-sources"]').exists()).toBe(false)
+  })
+})

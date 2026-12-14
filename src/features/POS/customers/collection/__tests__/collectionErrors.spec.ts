@@ -146,3 +146,22 @@ describe('readCollectionError — store credit', () => {
     expect(failure.message).toBe('Ese método de pago no se acepta aquí. Quítalo e intenta de nuevo.')
   })
 })
+
+// linked-customers T3b (handoff 76 §9.7): the branch of a store-credit refusal travels with it, so the
+// sheet can name it and lower that branch's available.
+describe('readCollectionError — store credit of linked branches', () => {
+  const http = (status: number, data: Record<string, unknown>) => ({ response: { status, data } })
+  it('STORE_CREDIT_INSUFFICIENT {tenantId, availableCents} keeps both', () => {
+    expect(readCollectionError(http(422, { error: 'STORE_CREDIT_INSUFFICIENT', details: { tenantId: 'centro', availableCents: 9000 } }))).toMatchObject({
+      code: 'STORE_CREDIT_INSUFFICIENT', availableCents: 9000, storeCreditTenantId: 'centro', status: 422,
+    })
+  })
+  it('the source refusals and the 409 keep their code (definitive 4xx with a body)', () => {
+    for (const [status, code] of [[409, 'CONCURRENT_UPDATE_CONFLICT'], [422, 'SHARED_STORE_CREDIT_DISABLED'], [400, 'STORE_CREDIT_SOURCE_INVALID']] as const) {
+      expect(readCollectionError(http(status, { error: code }))).toMatchObject({ code, status, hasBody: true })
+    }
+  })
+  it('without a tenant nothing new is added', () => {
+    expect(readCollectionError(http(422, { error: 'STORE_CREDIT_INSUFFICIENT', details: { availableCents: 100 } }))).not.toHaveProperty('storeCreditTenantId')
+  })
+})

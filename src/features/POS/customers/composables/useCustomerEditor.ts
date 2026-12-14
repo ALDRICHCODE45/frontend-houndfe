@@ -18,6 +18,9 @@ import type {
   CustomerDetail,
   UpdateCustomerPayload,
 } from '../interfaces/customer.types'
+import type { LinkedDecisionDraft } from '../interfaces/customer-links.types'
+import { customerEditChanges } from '../utils/customerLinkedApply'
+import type { CustomerLinkedSaveRunner } from './useCustomerLinkedApply'
 
 declare const useToast: () => {
   add: (options: {
@@ -27,7 +30,21 @@ declare const useToast: () => {
   }) => void
 }
 
-export function useCustomerEditor() {
+export interface CustomerEditorOptions {
+  /**
+   * linked-customers T2: the answers to the duplicate check of an edit, once the save succeeded
+   * (they need the saved customer; handoff 76 §5.2).
+   */
+  onLinkedSaved?: (customerId: string, linked: LinkedDecisionDraft[], values: UpdateCustomerPayload) => void
+  /**
+   * linked-customers T4 (handoff 76 §6, board 05): «¿Aplicar también en…?». Only a multi-branch
+   * view passes it; an edit then saves through it (an unlinked customer saves exactly as before),
+   * and an address added to a linked customer asks after it is saved. Without it nothing changes.
+   */
+  linkedApply?: CustomerLinkedSaveRunner
+}
+
+export function useCustomerEditor(options: CustomerEditorOptions = {}) {
   const queryClient = useQueryClient()
   const toast = useToast()
   const authStore = useAuthStore()
@@ -76,9 +93,14 @@ export function useCustomerEditor() {
   }
 
   const updateMutation = useMutation({
-    mutationFn: (payload: { customerId: string; values: UpdateCustomerPayload; session: number }) =>
-      customerApi.update(payload.customerId, payload.values),
+    mutationFn: (payload: {
+      customerId: string
+      values: UpdateCustomerPayload
+      session: number
+      linked?: LinkedDecisionDraft[]
+    }) => customerApi.update(payload.customerId, payload.values),
     onSuccess: async (_, variables) => {
+      if (variables.linked?.length) options.onLinkedSaved?.(variables.customerId, variables.linked, variables.values)
       if (isCurrentEdit(variables.customerId, variables.session)) {
         isEditOpen.value = false
         clearFormContext()
@@ -214,8 +236,13 @@ export function useCustomerEditor() {
     },
   })
 
+  // L10 L1: a linked save is in flight (preview → ask → save → apply): «Guardar» stays loading and a
+  // second click starts nothing, so a double click runs one flow.
+  const linkedSaveRunning = ref(false)
+
   const isPending = computed(
     () =>
+      linkedSaveRunning.value ||
       updateMutation.isPending.value ||
       createAddressMutation.isPending.value ||
       updateAddressMutation.isPending.value ||
@@ -251,9 +278,41 @@ export function useCustomerEditor() {
     }
   }
 
-  function submitEdit(values: UpdateCustomerPayload) {
+  function submitEdit(values: UpdateCustomerPayload, linked?: LinkedDecisionDraft[]) {
     if (!selectedCustomerId.value || !isEditOpen.value) return
-    updateMutation.mutate({ customerId: selectedCustomerId.value, values, session: editSession })
+    if (linkedSaveRunning.value) return
+    const variables = {
+      customerId: selectedCustomerId.value,
+      values,
+      session: editSession,
+      ...(linked?.length ? { linked } : {}),
+    }
+    const before = selectedCustomer.value
+    if (!options.linkedApply || !before) {
+      updateMutation.mutate(variables)
+      return
+    }
+    // T4: preview → (ask) → save here → apply. Cancel saves nothing and keeps the editor open.
+    const { changes, after } = customerEditChanges(before, values)
+    linkedSaveRunning.value = true
+    void options.linkedApply
+      .run({
+        customerId: variables.customerId,
+        changes,
+        after,
+        save: async () => {
+          try {
+            await updateMutation.mutateAsync(variables)
+            return true
+          } catch {
+            return false
+          }
+        },
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        linkedSaveRunning.value = false
+      })
   }
 
   async function createAddress(
@@ -263,11 +322,22 @@ export function useCustomerEditor() {
   ) {
     if (!isCurrentEdit(customerId, editSession)) return
     const session = editSession
+    let created: { id: string } | null = null
     try {
-      await createAddressMutation.mutateAsync({ customerId, payload, session })
+      created = await createAddressMutation.mutateAsync({ customerId, payload, session })
       acknowledge?.(true)
     } catch {
       acknowledge?.(false)
+      return
+    }
+    // T4 (§6.1 add-only): a new address of a linked customer may be added in the other branches too.
+    if (options.linkedApply && created?.id) {
+      void options.linkedApply.run({
+        customerId,
+        changes: [`addAddress:${created.id}`],
+        title: '¿Agregar esta dirección también en otras sucursales?',
+        applyVerb: 'Agregar en',
+      })
     }
   }
 

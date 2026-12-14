@@ -300,6 +300,24 @@ describe('CustomerCollectionSlideover — preview', () => {
     expect(text('[data-testid="collection-remaining"]')).toContain('500.00')
   })
 
+  // linked-customers final audit (design/system.md «Cards and balance», «Warning ink»): «Queda debiendo» is
+  // pending money only while something stays owed; $0.00 reads in plain ink (it was always --hf-warning).
+  it('paints «Queda debiendo» in the warning ink only while some debt stays', async () => {
+    fake.preview.value = makePreview({ remainingCustomerDebtCents: 50000 })
+    mountSheet()
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="collection-remaining"]')?.className).toContain('text-(--hf-warning)')
+  })
+
+  it('«Queda debiendo $0.00» is not painted as pending', async () => {
+    fake.preview.value = makePreview({ remainingCustomerDebtCents: 0 })
+    mountSheet()
+    await flushPromises()
+    const remaining = document.body.querySelector('[data-testid="collection-remaining"]')
+    expect(remaining?.textContent).toContain('0.00')
+    expect(remaining?.className).not.toContain('hf-warning')
+  })
+
   it('shows a preview error inline', async () => {
     fake.previewError.value = {
       code: 'COLLECTION_EXCEEDS_DEBT',

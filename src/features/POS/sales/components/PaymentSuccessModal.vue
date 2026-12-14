@@ -18,6 +18,11 @@ const props = withDefaults(defineProps<{
   confirmedAt: string
   /** Teleport boundary marker forwarded to the Modal's `ui.content` (Venta passes the sales entry portal). */
   portalClass?: string
+  /**
+   * linked-customers T3b (handoff 76 §9.7): when store credit of another branch paid part of the sale,
+   * each part in words («Saldo a favor · Sucursal Centro $130.00»). Empty: the receipt is as before.
+   */
+  storeCreditParts?: readonly string[]
 }>(), {
   debtCents: 0,
   paymentStatus: SALE_PAYMENT_STATUS.PAID,
@@ -92,6 +97,15 @@ const modalUi = computed(() => ({
             </dd>
           </div>
         </dl>
+
+        <ul
+          v-if="storeCreditParts && storeCreditParts.length > 0"
+          data-testid="success-store-credit-parts"
+          class="space-y-1 text-sm tabular-nums text-(--hf-ink)"
+          aria-label="Saldo a favor usado por sucursal"
+        >
+          <li v-for="part in storeCreditParts" :key="part">{{ part }}</li>
+        </ul>
 
         <p class="text-xs text-muted">Confirmado: {{ formatDate(confirmedAt) }}</p>
       </div>

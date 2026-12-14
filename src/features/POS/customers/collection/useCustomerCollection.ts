@@ -31,7 +31,7 @@ import {
 } from 'vue'
 import type { MaybeRefOrGetter, Ref, ShallowRef } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
-import { analyticsQueryKeys, saleQueryKeys } from '@/core/shared/constants/query-keys'
+import { analyticsQueryKeys, interBranchQueryKeys, saleQueryKeys } from '@/core/shared/constants/query-keys'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { newIdempotencyKey } from '@/features/POS/sales/utils/idempotency.utils'
 import { MAX_PAYMENT_ENTRIES } from '@/features/POS/sales/utils/paymentEntries.utils'
@@ -270,6 +270,12 @@ export function useCustomerCollection(options: UseCustomerCollectionOptions) {
     // T11 verify finding 1: the collection may have spent store credit (doc 30 §5.3; its answer
     // carries no balance), so the customer that feeds the next sheet and its movements refresh.
     refreshStoreCreditReadings(queryClient, tenantId, customerId)
+    // linked-customers T3b (§9.7): store credit of another branch was used — that branch's customer
+    // readings and the inter-branch account («Centro le debe a Norte») changed too.
+    if (collection.payments.some((payment) => typeof payment.sourceTenantId === 'string')) {
+      void queryClient.invalidateQueries({ queryKey: ['customers'] })
+      void queryClient.invalidateQueries({ queryKey: interBranchQueryKeys.all(tenantId) })
+    }
   }
 
   function refreshHistory(customerId: string) {

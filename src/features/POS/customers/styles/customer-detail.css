@@ -317,3 +317,56 @@
   background-color: var(--hf-active-soft);
   color: var(--hf-active);
 }
+
+/* linked-customers T2 (board 03 panel footer): the panel's own actions, ghost, one per line, split
+ * from the branches by a hairline; «Desvincular…» last in the danger role. */
+.customer-linked-footer {
+  display: grid;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hf-border);
+}
+
+/* linked-customers T4 (§7.1): «Historial de sucursales» for an unlinked customer with history, as one
+ * more header line (icon on the first line, 44px hit area without growing the line). */
+.customer-linked-history-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.customer-linked-history-line__icon {
+  margin-top: 2px;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--hf-muted);
+}
+
+.customer-linked-history-line__link {
+  position: relative;
+  color: var(--hf-action);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.customer-linked-history-line__link::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+
+.customer-linked-history-line__link:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: 2px;
+  border-radius: var(--hf-radius-control);
+}

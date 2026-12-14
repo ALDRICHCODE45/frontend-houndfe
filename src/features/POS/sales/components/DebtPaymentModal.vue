@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { formatCentsMXN } from '../utils/currency.utils'
 import { useDebtPayment } from '../composables/useDebtPayment'
 import { useSalePaymentMethods } from '../composables/useSalePaymentMethods'
@@ -40,6 +40,11 @@ import TenderRemainingButton from '@/core/shared/components/payments/TenderRemai
 import type { SplitControlTender } from '@/core/shared/components/payments/splitControl.types'
 import { applyTenderAmounts } from '@/core/shared/payments/tenderSplit'
 import HfMoneyInput from '@/core/shared/components/form/HfMoneyInput.vue'
+// linked-customers T3b (handoff 76 §9.7): store credit of several linked branches, only with
+// `linkedStoreCredit`; without it the tender stays exactly as on main.
+import StoreCreditSourcesField from '@/core/shared/components/payments/StoreCreditSourcesField.vue'
+import { useStoreCreditSources } from '@/core/shared/components/payments/useStoreCreditSources'
+import type { LinkedStoreCredit } from '@/features/POS/customers/interfaces/customer.types'
 import { useCashSaleSession } from '@/features/POS/cash-register/composables/useCashSaleSession'
 import { useCashAccess } from '@/features/POS/cash-register/composables/useCashAccess'
 import { useCashRegisterNames } from '../composables/useCashRegisterNames'
@@ -71,6 +76,11 @@ const props = defineProps<{
   storeCreditBalanceCents?: number | null
   /** The sale's customer: its cached balance and movements refresh after paying with store credit. */
   customerId?: string | null
+  /**
+   * linked-customers T3b (handoff 76 §9.7): the sale customer's per-branch store credit (switch on and
+   * a real link group). With it «Saldo a favor» takes from one or several branches; absent, as before.
+   */
+  linkedStoreCredit?: LinkedStoreCredit | null
 }>()
 
 type PaymentEntry = ChargePaymentEntry
@@ -103,9 +113,12 @@ const { data: projection } = useSalePaymentMethods()
 // Doc 74 §8.4 / «Diferencias (T4)» 5: the balance the sheet trusts. A server STORE_CREDIT_INSUFFICIENT
 // {availableCents} replaces it until the sheet reopens (the sale detail is re-read meanwhile).
 const availableOverride = ref<number | null>(null)
-const storeCreditBalance = computed(() =>
-  availableOverride.value ?? parseStoreCreditBalance(props.storeCreditBalanceCents),
-)
+// §9.7: the per-branch parts of the one store-credit tender; inactive without `linkedStoreCredit`.
+const linkedSources = useStoreCreditSources(() => props.linkedStoreCredit)
+const storeCreditBalance = computed(() => {
+  if (linkedSources.active.value) return linkedSources.totalCents.value
+  return availableOverride.value ?? parseStoreCreditBalance(props.storeCreditBalanceCents)
+})
 const methodOptions = computed<ChargePaymentMethodTile[]>(() =>
   withStoreCreditTile(buildCatalogMethodOptions(projection.value ?? []), storeCreditBalance.value),
 )
@@ -128,9 +141,20 @@ const {
   // catalog errors; the watch below drops custom entries.
   catalogClearSignal,
   storeCreditError: debtStoreCreditError,
-} = useDebtPayment(props.saleId, { customerId: () => props.customerId })
-// Older test doubles of the composable may not carry it.
+  linkedStoreCreditError: debtLinkedStoreCreditError,
+} = useDebtPayment(props.saleId, { customerId: () => props.customerId, linkedSources: () => linkedSources.sources.value })
+// Older test doubles of the composable may not carry them.
 const storeCreditError = debtStoreCreditError ?? ref(null)
+const linkedStoreCreditError = debtLinkedStoreCreditError ?? ref(null)
+// §9.7: a linked refusal lowers that branch's available (until fresh data) and the next confirm, even
+// unchanged, goes with a new key (nothing was written; nothing is re-sent by itself).
+watch(linkedStoreCreditError, (error) => {
+  if (!error) return
+  if (error.code === 'STORE_CREDIT_INSUFFICIENT' && error.tenantId && error.availableCents !== undefined) {
+    linkedSources.applyAvailable(error.tenantId, error.availableCents)
+  }
+  idempotencyKey.value = newIdempotencyKey()
+})
 const storeCreditRefusal = computed(() =>
   storeCreditError.value ? storeCreditErrorMessage(storeCreditError.value) : null,
 )
@@ -219,8 +243,12 @@ watch(entries, (current) => {
   if (Object.keys(kept).length !== Object.keys(amountTextErrors.value).length) amountTextErrors.value = kept
   unmarkBlank([...blankKeys.value].filter((key) => !live.has(key)))
 })
+// One click, one request: the confirm is off from the click until the request answered.
+const sending = ref(false)
 const canSubmit = computed(
   () =>
+    !sending.value &&
+    !linkedSources.hasErrors.value &&
     entries.value.length > 0 &&
     !aggregateError.value &&
     !hasEntryErrors.value &&
@@ -235,6 +263,10 @@ const canAddEntry = computed(() => entries.value.length < MAX_PAYMENT_ENTRIES)
  * confirm, a short hint near it says why (the field error still waits for the cashier to type).
  */
 const entryHasErrors = (index: number) => Object.keys(entryErrors.value[index] ?? {}).length > 0
+// The empty-sheet hint says why «Confirmar cobro» is disabled (design/system.md, aria-describedby).
+const emptyHintId = `debt-empty-hint-${useId()}`
+const showEmptyHint = computed(() => !!aggregateError.value && !inlineAggregateError.value && entries.value.length === 0)
+
 const blankOnlyBlocks = computed(() => {
   if (canSubmit.value || aggregateError.value || hasAmountTextErrors.value) return false
   if (cashSessionBlocks.value || isSubmitting.value) return false
@@ -261,6 +293,7 @@ function resetState() {
   idempotencyKey.value = newIdempotencyKey()
   inlineAggregateError.value = null
   availableOverride.value = null
+  linkedSources.clear()
   cashSaleSession.clearSelection()
   resetError()
 }
@@ -287,7 +320,9 @@ function handleMethodToggle(tile: ChargePaymentMethodTile): void {
         : null
     let next = addEntry(entries.value, tile.value, props.debtCents, tile.paymentMethodId)
     if (suggestion !== null && next.length > entries.value.length) {
-      next = updateEntry(next, next.length - 1, { amountCents: suggestion })
+      // §9.7: with linked branches the suggestion is split this branch first.
+      const amountCents = linkedSources.active.value ? linkedSources.fill(suggestion) : suggestion
+      next = updateEntry(next, next.length - 1, { amountCents })
     }
     const added = next.length > entries.value.length ? next[next.length - 1] : undefined
     if (added && added.amountCents === 0) blankKeys.value = new Set([...blankKeys.value, paymentEntryKey(added)])
@@ -295,17 +330,29 @@ function handleMethodToggle(tile: ChargePaymentMethodTile): void {
   }
 }
 
+/** §9.7: a helper amount on the linked store-credit tender is split this branch first. */
+function linkedAmount(entry: PaymentEntry | undefined, amountCents: number): number {
+  return entry?.method === PAYMENT_METHOD.STORE_CREDIT && linkedSources.active.value ? linkedSources.fill(amountCents) : amountCents
+}
+
 function handleAmountChange(index: number, amountCents: number | null): void {
   const entry = entries.value[index]
   if (entry) unmarkBlank([paymentEntryKey(entry)])
-  entries.value = updateEntry(entries.value, index, { amountCents: Math.max(0, amountCents ?? 0) })
+  entries.value = updateEntry(entries.value, index, { amountCents: linkedAmount(entry, Math.max(0, amountCents ?? 0)) })
+}
+
+/** §9.7: the amount typed for one branch; the tender is the sum of its parts. */
+function handleSourcePart(index: number, tenantId: string, amountCents: number | null): void {
+  const entry = entries.value[index]
+  if (entry) unmarkBlank([paymentEntryKey(entry)])
+  entries.value = updateEntry(entries.value, index, { amountCents: linkedSources.setPart(tenantId, amountCents) })
 }
 
 /** Amounts from the split helpers, one per tender: written exactly like typed amounts. */
 function handleSplitApply(amounts: number[]): void {
   if (isSubmitting.value || amounts.length !== entries.value.length) return
   unmarkBlank(entries.value.map(paymentEntryKey))
-  entries.value = applyTenderAmounts(entries.value, amounts)
+  entries.value = applyTenderAmounts(entries.value, amounts.map((amount, index) => linkedAmount(entries.value[index], amount)))
 }
 
 function handleAmountValidation(entry: PaymentEntry, error: string | null): void {
@@ -324,11 +371,23 @@ function handleEntryRemove(index: number): void {
 
 async function handleSubmit() {
   if (!canSubmit.value) return
+  sending.value = true
+  try {
+    await submit()
+  } finally {
+    sending.value = false
+  }
+}
+
+async function submit() {
 
   // sales-pos-charge WU-C.3 (REQ-NEW-10): normalize each entry's reference
   // before crossing the wire — empty/whitespace becomes "omit the key" so
   // the backend defaults to null instead of receiving `reference: ''`.
-  const normalizedPayments = entries.value.map(withoutStoreCreditCatalogId).map((entry) => {
+  const normalizedPayments = entries.value.flatMap((entry): PaymentEntry[] =>
+    // §9.7: one part per branch (`sourceTenantId` only for the others); never with a reference.
+    entry.method === PAYMENT_METHOD.STORE_CREDIT && linkedSources.active.value ? linkedSources.tenders() : [entry],
+  ).map(withoutStoreCreditCatalogId).map((entry) => {
     const normalized = normalizeReferenceInput(entry.reference ?? undefined)
     // Treat null and undefined the same: omit the key entirely so the
     // backend never receives `reference: null` (spec REQ-NEW-10).
@@ -364,10 +423,17 @@ watch(
   },
 )
 
-watch(entries, () => {
+watch([entries, linkedSources.parts], () => {
   if (!props.open) return
   idempotencyKey.value = newIdempotencyKey()
   inlineAggregateError.value = null
+}, { deep: true })
+
+// §9.7: no store-credit tender (removed, or the linked block left) → no parts.
+watch([entries, linkedSources.active], () => {
+  if (!linkedSources.active.value || !entries.value.some((entry) => entry.method === PAYMENT_METHOD.STORE_CREDIT)) {
+    linkedSources.clear()
+  }
 }, { deep: true })
 
 watch(shouldClose, (value) => {
@@ -376,8 +442,9 @@ watch(shouldClose, (value) => {
 })
 
 // A changed tender clears the store-credit refusal of the previous attempt.
-watch(entries, () => {
+watch([entries, linkedSources.parts], () => {
   if (storeCreditError.value) storeCreditError.value = null
+  if (linkedStoreCreditError.value) linkedStoreCreditError.value = null
 }, { deep: true })
 
 watch(externalErrorCode, (code) => {
@@ -523,7 +590,16 @@ watch(catalogClearSignal, () => {
                   />
                 </div>
 
-                <UFormField label="Monto" :error="shownEntryErrors[index]?.amountCents">
+                <StoreCreditSourcesField
+                  v-if="entry.method === PAYMENT_METHOD.STORE_CREDIT && linkedSources.sources.value"
+                  :sources="linkedSources.sources.value"
+                  :parts="linkedSources.parts.value"
+                  :errors="linkedSources.errors.value"
+                  :disabled="isSubmitting"
+                  id-prefix="debt-store-credit-source"
+                  @update="(tenantId, cents) => handleSourcePart(index, tenantId, cents)"
+                />
+                <UFormField v-else label="Monto" :error="shownEntryErrors[index]?.amountCents">
                   <HfMoneyInput
                     :id="`debt-payment-amount-${index}`"
                     :data-testid="`payment-amount-${index}`"
@@ -642,7 +718,17 @@ watch(catalogClearSignal, () => {
           <p v-if="storeCreditRefusal" data-testid="debt-store-credit-refusal" role="alert" class="text-sm text-(--hf-danger)">
             {{ storeCreditRefusal }}
           </p>
-          <p v-if="aggregateError" class="text-sm text-(--hf-danger)">{{ aggregateError }}</p>
+          <p
+            v-if="linkedStoreCreditError"
+            data-testid="debt-linked-store-credit-refusal"
+            role="alert"
+            class="text-sm text-(--hf-danger)"
+          >
+            {{ linkedStoreCreditError.message }}
+          </p>
+          <!-- No payment yet is what is missing, not an error: plain muted ink (design/system.md). -->
+          <p v-if="showEmptyHint" :id="emptyHintId" class="text-xs text-muted" data-testid="debt-empty-hint">{{ aggregateError }}</p>
+          <p v-else-if="aggregateError" class="text-sm text-(--hf-danger)">{{ aggregateError }}</p>
           <p v-else-if="blankOnlyBlocks" class="text-xs text-muted" data-testid="debt-blank-tender-hint">
             Escribe un monto o quita el método vacío.
           </p>
@@ -656,6 +742,7 @@ watch(catalogClearSignal, () => {
               data-testid="confirm-debt-payment"
               :loading="isSubmitting"
               :disabled="!canSubmit"
+              :aria-describedby="showEmptyHint ? emptyHintId : undefined"
               class="hf-primary-control sales-detail-primary-action"
               @click="handleSubmit"
             >

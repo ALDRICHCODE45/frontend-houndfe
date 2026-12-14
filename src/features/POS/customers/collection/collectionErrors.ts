@@ -21,6 +21,8 @@ export interface CollectionFailure {
   preview?: CollectionPreview
   /** Doc 30 §5.3: the customer's balance carried by `422 STORE_CREDIT_INSUFFICIENT`. */
   availableCents?: number
+  /** Handoff 76 §9.7 (linked-customers T3b): the branch whose store credit fell short. */
+  storeCreditTenantId?: string
 }
 
 const DEFAULT_MESSAGE = 'No se pudo completar el cobro. Intenta de nuevo.'
@@ -67,6 +69,7 @@ interface ErrorBody {
   error?: unknown
   message?: unknown
   preview?: unknown
+  details?: unknown
 }
 
 function responseOf(value: unknown): { status?: unknown; data?: unknown } | null {
@@ -107,6 +110,12 @@ export function readCollectionError(error: unknown): CollectionFailure {
     failure.message = storeCreditErrorMessage(storeCredit)
     if (storeCredit.code === 'STORE_CREDIT_INSUFFICIENT' && storeCredit.availableCents !== undefined) {
       failure.availableCents = storeCredit.availableCents
+    }
+    // §9.7: with linked branches the refusal names the branch (`details.tenantId`).
+    const details = body?.details && typeof body.details === 'object' ? (body.details as Record<string, unknown>) : {}
+    const tenant = details.tenantId ?? (body as Record<string, unknown> | undefined)?.tenantId
+    if (storeCredit.code === 'STORE_CREDIT_INSUFFICIENT' && typeof tenant === 'string' && tenant.length > 0) {
+      failure.storeCreditTenantId = tenant
     }
   }
   if (

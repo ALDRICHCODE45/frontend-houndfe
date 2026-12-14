@@ -11,6 +11,7 @@
 import { computed, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
+import { useQueryClient } from '@tanstack/vue-query'
 import type { TableColumn } from '@nuxt/ui'
 import { AppDataTable, DataTableViews, createSimpleHeader } from '@/core/shared/components/DataTable'
 import { DataTableFilters, useDataTableFilters, useFiltersUrlAdapter } from '@/core/shared/data-table-filters'
@@ -20,9 +21,15 @@ import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import type { TableMobileField } from '@/core/shared/types/table.types'
+import { linkedMoneySettingsQueryKeys } from '@/core/shared/constants/query-keys'
+import { linkedMoneySettingsApi } from '@/features/system/linked-customers-settings/api/linkedMoneySettings.api'
+import type { LinkedMoneySettings } from '@/features/system/linked-customers-settings/interfaces/linkedMoneySettings.types'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import DebtPaymentModal from '@/features/POS/sales/components/DebtPaymentModal.vue'
 import { storeCreditBalanceOf } from '@/core/shared/payments/storeCredit'
+// linked-customers (handoff 76 §9.7): «Cobrar saldo» reads the customer for the store credit of linked branches.
+import { customerApi, mapLinkedStoreCredit } from '@/features/POS/customers/api/customer.api'
+import type { LinkedStoreCredit } from '@/features/POS/customers/interfaces/customer.types'
 import { extractFolioNumber } from '@/features/POS/sales/utils/saleFolio.utils'
 import OrderHandoverDialog from '../components/OrderHandoverDialog.vue'
 import OrderRowLabelHost from '../components/OrderRowLabelHost.vue'
@@ -280,8 +287,7 @@ function onRowAction(key: string, row: OrderListRow) {
     handoverRow.value = row
     handoverOpen.value = true
   } else if (key === 'collect_balance') {
-    collectRow.value = row
-    collectOpen.value = true
+    void openCollect(row)
   } else if (key === 'buy_label' || key === 'reconcile' || key === 'cancel_label' || key === 'request_pickup') {
     labelRow.value = row
     labelAction.value = key
@@ -305,6 +311,46 @@ async function refreshTracking(row: OrderListRow) {
 function collectFromLabel() {
   const row = labelRow.value
   if (!row) return
+  void openCollect(row)
+}
+
+// Handoff 76 §9.7: GET /sales rows never carry `linkedStoreCredit` (and their balance may be stale). Only
+// when the business switch «Saldo a favor compartido» is ON (§9.4) does «Cobrar saldo» read the customer
+// first (the same block as the customer page and the sale detail) and open the sheet once that settles; a
+// failed read falls back to what the row has. OFF, unknown (not read yet), or a failed/forbidden settings
+// read: the sheet opens at once with the row's data, exactly as on main.
+// The switch is read once per session and branch (shared cache with the settings page, which refreshes it
+// on save), when the list mounts, never per click.
+const queryClient = useQueryClient()
+const settingsKey = computed(() => linkedMoneySettingsQueryKeys.detail(authStore.currentTenantId ?? ''))
+const canReadSettings = computed(() => !!authStore.currentTenantId && authStore.userCan('read', 'Customer'))
+if (canReadSettings.value) {
+  void queryClient
+    .prefetchQuery({ queryKey: settingsKey.value, queryFn: () => linkedMoneySettingsApi.get(), staleTime: Infinity, gcTime: Infinity, retry: false })
+    .catch(() => undefined)
+}
+function sharedStoreCreditOn(): boolean {
+  if (!canReadSettings.value) return false
+  return queryClient.getQueryData<LinkedMoneySettings>(settingsKey.value)?.sharedStoreCredit === true
+}
+
+const collectBalanceCents = ref(0)
+const collectLinked = ref<LinkedStoreCredit | null>(null)
+let collectTicket = 0
+
+async function openCollect(row: OrderListRow) {
+  const ticket = ++collectTicket
+  let customer: { storeCreditBalanceCents?: unknown; linkedStoreCredit?: unknown } | null = row.customer
+  if (row.customer?.id && sharedStoreCreditOn()) {
+    try {
+      customer = await customerApi.getById(row.customer.id)
+    } catch {
+      // Keep the row's customer.
+    }
+  }
+  if (ticket !== collectTicket) return
+  collectBalanceCents.value = storeCreditBalanceOf(customer)
+  collectLinked.value = mapLinkedStoreCredit(customer?.linkedStoreCredit) ?? null
   collectRow.value = row
   collectOpen.value = true
 }
@@ -508,7 +554,8 @@ const handoverTitle = computed(() => {
         v-model:open="collectOpen"
         :sale-id="collectRow.id"
         :debt-cents="openDebt(collectRow)"
-        :store-credit-balance-cents="storeCreditBalanceOf(collectRow.customer)"
+        :store-credit-balance-cents="collectBalanceCents"
+        :linked-store-credit="collectLinked"
         :portal-class="`${PORTAL} hf-form-overlay`"
         @success="collectOpen = false"
       />

@@ -171,3 +171,45 @@ describe('useCustomerCollection — store credit readings after success', () => 
     )
   })
 })
+
+// linked-customers T3b (handoff 76 §9.7): a part of another branch also moves that branch's balance and
+// the inter-branch account; a 409 CONCURRENT_UPDATE_CONFLICT is definitive (nothing written, never re-sent).
+describe('useCustomerCollection — store credit of linked branches', () => {
+  it('a part of another branch refreshes every branch\'s customer and the inter-branch report', async () => {
+    const api = await ready()
+    apply.mockResolvedValue({
+      ...makeResult(),
+      payments: [
+        { method: 'store_credit', amountCents: 17000, catalog: null },
+        { method: 'store_credit', amountCents: 13000, catalog: null, sourceTenantId: 'centro' },
+      ],
+    })
+    await api.confirm()
+    const keys = vi.mocked(queryClient.invalidateQueries).mock.calls.map(([filters]) => filters?.queryKey)
+    expect(keys).toEqual(expect.arrayContaining([['customers'], ['inter-branch', 'tenant-1']]))
+  })
+
+  it('this branch only: no cross-branch refresh', async () => {
+    const api = await ready()
+    apply.mockResolvedValue({ ...makeResult(), payments: [{ method: 'store_credit', amountCents: 30000, catalog: null }] })
+    await api.confirm()
+    const keys = vi.mocked(queryClient.invalidateQueries).mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey))
+    expect(keys).not.toContain(JSON.stringify(['inter-branch', 'tenant-1']))
+  })
+
+  it('409 CONCURRENT_UPDATE_CONFLICT: one request, not uncertain, the next confirm has a new key', async () => {
+    const api = await ready()
+    apply.mockRejectedValueOnce({ response: { status: 409, data: { error: 'CONCURRENT_UPDATE_CONFLICT' } } })
+    preview.mockResolvedValue(makePreview({ tenderedCents: 30000, appliedCents: 30000 }))
+    await api.confirm()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(apply).toHaveBeenCalledTimes(1)
+    expect(api.uncertain.value).toBe(false)
+    expect(api.applyError.value?.code).toBe('CONCURRENT_UPDATE_CONFLICT')
+    await flushPromises()
+    apply.mockResolvedValueOnce(makeResult())
+    await api.confirm()
+    expect(apply).toHaveBeenCalledTimes(2)
+    expect(apply.mock.calls[1]![2]).not.toBe(apply.mock.calls[0]![2])
+  })
+})

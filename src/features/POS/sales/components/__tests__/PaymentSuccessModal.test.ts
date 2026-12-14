@@ -116,3 +116,18 @@ describe('PaymentSuccessModal date format (VENTAS-24)', () => {
     expect(wrapper.text()).toMatch(/Confirmado: Hoy a las \d{2}:\d{2}(?!:)/)
   })
 })
+
+// linked-customers T3b (handoff 76 §9.7): the receipt names each store-credit part by branch.
+describe('PaymentSuccessModal — store credit of linked branches', () => {
+  it('lists each part in words', () => {
+    const wrapper = mountModal({ storeCreditParts: ['Saldo a favor · Sucursal Norte $170.00', 'Saldo a favor · Sucursal Centro $130.00'] })
+    expect(wrapper.findAll('[data-testid="success-store-credit-parts"] li').map((li) => li.text())).toEqual([
+      'Saldo a favor · Sucursal Norte $170.00',
+      'Saldo a favor · Sucursal Centro $130.00',
+    ])
+  })
+  it('nothing new without parts (main)', () => {
+    expect(mountModal().find('[data-testid="success-store-credit-parts"]').exists()).toBe(false)
+    expect(mountModal({ storeCreditParts: [] }).find('[data-testid="success-store-credit-parts"]').exists()).toBe(false)
+  })
+})

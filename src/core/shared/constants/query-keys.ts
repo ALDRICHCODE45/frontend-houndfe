@@ -79,6 +79,21 @@ export const customerQueryKeys = {
     ['customers', tenantId, 'detail', customerId] as const,
   addresses: (tenantId: string, customerId: string) =>
     ['customers', tenantId, 'addresses', customerId] as const,
+  // linked-customers T2 (handoff 76 §3.3): the customer in the other branches of its link group,
+  // plus its «mismo / distinto» decisions. `linkedAll` refreshes every customer's after a copy.
+  linkedAll: (tenantId: string) => ['customers', tenantId, 'linked'] as const,
+  linked: (tenantId: string, customerId: string) =>
+    ['customers', tenantId, 'linked', customerId] as const,
+  // linked-customers T4 (handoff 76 §6): the user's «¿Aplicar también en…?» preference for customers.
+  // Per user and server-side (it follows the person to every branch and device).
+  linkedPreference: (userId: string) => ['me', userId, 'preferences', 'linked-customers'] as const,
+  // linked-customers T4 (handoff 76 §7.1): «Historial de sucursales» of one customer (infinite, by cursor).
+  linkHistory: (tenantId: string, customerId: string) =>
+    ['customers', tenantId, 'link-history', customerId] as const,
+  // linked-customers T4 (handoff 76 §5.4): the possible-duplicates inbox of the branch, per tab.
+  duplicatesInboxAll: (tenantId: string) => ['customers', tenantId, 'duplicates-inbox'] as const,
+  duplicatesInbox: (tenantId: string, status: 'PENDING' | 'DISTINCT') =>
+    ['customers', tenantId, 'duplicates-inbox', status] as const,
 }
 
 export const promotionQueryKeys = {
@@ -396,4 +411,28 @@ export const backorderQueryKeys = {
     ['backorders', tenantId, 'list', params] as const,
   reservedCount: (tenantId: string) => ['backorders', tenantId, 'reserved-count'] as const,
   detail: (tenantId: string, id: string) => ['backorders', tenantId, 'detail', id] as const,
+}
+
+// ─── Linked customers money (linked-customers T3a, handoff 76 §9.4, §9.8) ────────
+//
+// The business switch is one row for the whole business; the tenant is cache isolation only (the GET
+// needs read:Customer in the session branch). «Cuentas entre sucursales» shows what the user can see
+// in ANY branch (read:InterBranchBalance), still cached per session; balances and movements share the
+// prefix so a settlement refreshes both.
+export const linkedMoneySettingsQueryKeys = {
+  detail: (tenantId: string) => ['business-settings', tenantId, 'linked-customers'] as const,
+}
+
+export const interBranchQueryKeys = {
+  all: (tenantId: string) => ['inter-branch', tenantId] as const,
+  balances: (tenantId: string) => ['inter-branch', tenantId, 'balances'] as const,
+  /**
+   * GET …/access (§9.8, L13-F1): cached for the session; the shared cache is cleared on a branch
+   * switch, so the next read asks again.
+   */
+  /** Per user too: on a shared terminal one user's answer is never another's (linked-customers S6). */
+  access: (tenantId: string, userId: string) => ['inter-branch', tenantId, 'access', userId] as const,
+  /** `branchTenantId` null = every pair the user can see. */
+  movements: (tenantId: string, branchTenantId: string | null) =>
+    ['inter-branch', tenantId, 'movements', branchTenantId ?? 'all'] as const,
 }

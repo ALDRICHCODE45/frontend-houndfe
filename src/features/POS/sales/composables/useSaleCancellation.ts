@@ -132,11 +132,14 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: S
       const net = formatCentsMXN(refund.netCents)
       const where = refund.destination?.type === 'BANK_TRANSFER' ? 'Transferencia' : cancelRefundDestinationText(refund.destination)
       // Doc 74 «Diferencias (T4)» 6: STORE_CREDIT is credited at once (the refund is SETTLED).
-      parts.push(
-        refund.destination?.type === 'STORE_CREDIT'
-          ? storeCreditCreditedText(refund.netCents, cachedCustomerName())
-          : `Reembolso pendiente: ${net} · ${where}`,
-      )
+      // Handoff 76 §9.7 / doc 74 «Diferencias (T4)» 6: what was paid with store credit went back at
+      // once (`remainingCents` below `netCents`); only the rest is pending.
+      const returned = Math.max(0, refund.netCents - Math.max(0, refund.remainingCents))
+      if (refund.destination?.type === 'STORE_CREDIT') parts.push(storeCreditCreditedText(refund.netCents, cachedCustomerName()))
+      else if (returned > 0) {
+        parts.push(`Volvieron ${formatCentsMXN(returned)} al saldo a favor`)
+        if (refund.remainingCents > 0) parts.push(`Reembolso pendiente: ${formatCentsMXN(refund.remainingCents)} · ${where}`)
+      } else parts.push(`Reembolso pendiente: ${net} · ${where}`)
     } else if (!refund && data.refundedCents > 0) parts.push(`Reembolso pendiente: ${formatCentsMXN(data.refundedCents)}`)
     // The authoritative restored quantity is the SUM of each returned line's
     // `quantity`, never the number of restocked rows.

@@ -44,7 +44,9 @@ vi.mock('@/features/auth/stores/useAuthStore', () => ({
         subject === 'ShippingSupport' ||
         subject === 'DeliveryZone' ||
         subject === 'PosSettings' ||
-        subject === 'ChatbotSettings'
+        subject === 'ChatbotSettings' ||
+        subject === 'LinkedCustomerMoneySettings' ||
+        subject === 'InterBranchBalance'
       ) {
         return state.tenantCatalogReturn
       }

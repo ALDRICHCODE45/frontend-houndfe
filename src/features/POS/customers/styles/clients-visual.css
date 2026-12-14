@@ -205,3 +205,9 @@
   gap: 3px;
   white-space: nowrap;
 }
+
+/* linked-customers T4 (L8 L6): on a page with a linked row the phone status zone is a slot; a row
+ * without metrics and without the badge renders it empty, so it is hidden like main's markup (no cell). */
+.clients-visual .hf-mrow__fig:empty {
+  display: none;
+}

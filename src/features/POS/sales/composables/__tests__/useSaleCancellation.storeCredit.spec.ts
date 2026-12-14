@@ -73,3 +73,32 @@ describe('useSaleCancellation — STORE_CREDIT destination (T4)', () => {
     expect((toastAdd.mock.calls[0]![0] as { description: string }).description).toContain('Reembolso pendiente: $898.00 · Transferencia')
   })
 })
+
+// linked-customers T3b (handoff 76 §9.7; doc 74 «Diferencias (T4)» 6): what was paid with store credit
+// went back at once; the toast says so instead of «Reembolso pendiente» for the whole amount.
+describe('useSaleCancellation — store credit returned at cancel', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('paid only with store credit: «Volvieron $300.00 al saldo a favor», nothing pending', async () => {
+    vi.mocked(saleApi.cancelSale).mockResolvedValue({
+      ...RESPONSE,
+      refundedCents: 30000,
+      refund: { refundId: 'r-2', grossCents: 30000, deductions: [], netCents: 30000, remainingCents: 0, destination: null },
+    })
+    await mountComposable('Prueba LC').cancelSale('ORDER_ERROR')
+    const description = (toastAdd.mock.calls[0]![0] as { description: string }).description
+    expect(description).toContain('Volvieron $300.00 al saldo a favor')
+    expect(description).not.toContain('pendiente')
+  })
+
+  it('part store credit, part pending: both', async () => {
+    vi.mocked(saleApi.cancelSale).mockResolvedValue({
+      ...RESPONSE,
+      refundedCents: 50000,
+      refund: { refundId: 'r-3', grossCents: 50000, deductions: [], netCents: 50000, remainingCents: 20000, destination: null },
+    })
+    await mountComposable('Prueba LC').cancelSale('ORDER_ERROR')
+    const description = (toastAdd.mock.calls[0]![0] as { description: string }).description
+    expect(description).toContain('Volvieron $300.00 al saldo a favor · Reembolso pendiente: $200.00 · Pagar en mostrador')
+  })
+})

@@ -12,6 +12,7 @@ import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import type { StoreCreditMovement } from '../../interfaces/customer-store-credit.types'
 import { movementActor, movementLabel, refundLink, signedAmount } from '../../utils/storeCreditForm'
+import { otherBranchSaleText } from '../../utils/sharedCustomerMoney'
 
 defineProps<{
   open: boolean
@@ -80,15 +81,22 @@ const emit = defineEmits<{
             </div>
             <p v-if="movement.reason" class="text-[13px] text-(--hf-ink)">{{ movement.reason }}</p>
             <p class="flex flex-wrap items-center gap-x-2 text-[13px] text-(--hf-muted)">
+              <!-- Handoff 76 §9.7: another branch's sale is named in words; its page lives in that branch. -->
+              <span
+                v-if="otherBranchSaleText(movement.sale)"
+                class="font-medium text-(--hf-ink)"
+                data-testid="store-credit-movement-branch"
+              >{{ otherBranchSaleText(movement.sale) }}</span>
               <RouterLink
-                v-if="movement.sale"
+                v-else-if="movement.sale"
                 :to="`/pos/ventas/${encodeURIComponent(movement.sale.id)}`"
                 class="font-medium text-(--hf-action) underline-offset-2 hover:underline"
               >
                 {{ movement.sale.folio }}
               </RouterLink>
+              <!-- T3b: another branch's refund lives in that branch; no link that would not find it. -->
               <RouterLink
-                v-if="movement.refundId"
+                v-if="movement.refundId && !otherBranchSaleText(movement.sale)"
                 :to="refundLink(movement.refundId)"
                 class="font-medium text-(--hf-action) underline-offset-2 hover:underline"
               >

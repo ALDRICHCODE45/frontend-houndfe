@@ -140,6 +140,10 @@ const SUBJECT_LABELS: Record<string, string> = {
   RefundBankDetails: 'Datos bancarios de reembolsos',
   RefundDeduction: 'Deducciones de reembolsos',
   CustomerStoreCredit: 'Saldo a favor de clientes',
+  // linked-customers T3a (handoff 76 §8). Must stay in sync with auth.types.ts AppSubject + ability.ts.
+  LinkedCustomerMoneySettings: 'Crédito y saldo a favor compartidos',
+  InterBranchBalance: 'Cuentas entre sucursales',
+  InterBranchSettlement: 'Liquidaciones entre sucursales',
 }
 
 export function getSubjectLabel(subject: string): string {
@@ -195,7 +199,9 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
   { id: 'sale-comments', label: 'Comentarios en ventas', area: 'sales', subjects: ['SaleComment'] },
   { id: 'quotations', label: 'Cotizaciones', area: 'sales', subjects: ['Quotation'] },
   { id: 'promotions', label: 'Promociones', area: 'sales', subjects: ['Promotion'] },
-  { id: 'customers', label: 'Clientes', area: 'sales', subjects: ['Customer', 'CustomerPhone', 'CustomerCredit', 'CustomerStoreCredit'] },
+  { id: 'customers', label: 'Clientes', area: 'sales', subjects: ['Customer', 'CustomerPhone', 'CustomerCredit', 'CustomerStoreCredit', 'LinkedCustomerMoneySettings'] },
+  // Handoff 76 §9.8: what one branch owes another for store credit used across branches.
+  { id: 'inter-branch-accounts', label: 'Cuentas entre sucursales', area: 'sales', subjects: ['InterBranchBalance', 'InterBranchSettlement'] },
   { id: 'receipts', label: 'Comprobantes de pago', area: 'sales', subjects: ['ReceiptEvidence'] },
   { id: 'refunds', label: 'Reembolsos', area: 'sales', subjects: ['SaleRefund', 'RefundDeduction', 'RefundBankDetails', 'SaleCancellation'] },
   { id: 'backorders', label: 'Pedidos por reposición', area: 'sales', subjects: ['Backorder'] },
@@ -1501,6 +1507,28 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       label: 'Ajustar el saldo a favor',
       description:
         'Sumar o restar saldo a favor a mano, o pasarlo a una transferencia, siempre con motivo. Cada cambio queda en los movimientos del cliente.',
+    },
+  },
+  // linked-customers T3a (handoff 76 §9.4, §9.8).
+  LinkedCustomerMoneySettings: {
+    update: {
+      label: 'Cambiar si el crédito y el saldo a favor se comparten',
+      description:
+        'Prender o apagar el crédito compartido y el saldo a favor compartido entre clientes vinculados de varias sucursales. Hace falta en todas las sucursales activas; cambiarlo no mueve dinero.',
+    },
+  },
+  InterBranchBalance: {
+    read: {
+      label: 'Ver lo que se deben las sucursales',
+      description:
+        'Consultar cuánto le debe una sucursal a otra porque un cliente usó en una el saldo a favor de la otra, con sus movimientos. Solo de las sucursales donde se tiene este permiso.',
+    },
+  },
+  InterBranchSettlement: {
+    create: {
+      label: 'Registrar liquidaciones entre sucursales',
+      description:
+        'Dejar registrado que una sucursal ya le pagó a otra lo que le debía. Es solo el registro: no mueve caja ni saldo a favor.',
     },
   },
   SaleRefund: {

@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { computed, ref } from 'vue'
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import OrdersListView from '../OrdersListView.vue'
 import type { OrderListRow } from '../../interfaces/orders.types'
 
@@ -25,6 +26,12 @@ vi.mock('vue-router', () => ({
 
 const authMock = { userCan: vi.fn((_action: string, _subject?: string) => true), currentTenantId: 'tenant-1' }
 vi.mock('@/features/auth/stores/useAuthStore', () => ({ useAuthStore: () => authMock }))
+
+// The business switch «Saldo a favor compartido» stays OFF (the default): «Cobrar saldo» opens as on main.
+// OrdersListView.storeCredit.spec.ts covers the switch ON.
+vi.mock('@/features/system/linked-customers-settings/api/linkedMoneySettings.api', () => ({
+  linkedMoneySettingsApi: { get: vi.fn(async () => ({ sharedStoreCredit: false, sharedCredit: false, updatedAt: null, updatedBy: null })), put: vi.fn() },
+}))
 
 const pickupRow: OrderListRow = {
   id: 'sale-1',
@@ -119,6 +126,7 @@ function mountList() {
   const wrapper = mount(OrdersListView, {
     attachTo: document.body,
     global: {
+      plugins: [[VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
       stubs: {
         DataTableToolbar: { template: '<div data-testid="toolbar"><slot name="filters" /></div>' },
         DataTablePagination: { template: '<div data-testid="pagination" />' },

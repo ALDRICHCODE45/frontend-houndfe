@@ -223,6 +223,11 @@ export type AppSubject =
   // only the barcode endpoints (with read:Product). Not implied by manage:Product. The runtime half is
   // APP_SUBJECTS in authorization/ability.ts.
   | 'ProductBarcode'
+  // linked-customers T3a (handoff 76 §8, §9.4, §9.8): the business money switch (update), the
+  // inter-branch balances report (read) and recording a settlement (create). Runtime half in ability.ts.
+  | 'LinkedCustomerMoneySettings'
+  | 'InterBranchBalance'
+  | 'InterBranchSettlement'
   | 'all'
 
 interface EffectivePermission {

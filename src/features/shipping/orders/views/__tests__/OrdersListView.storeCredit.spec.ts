@@ -3,10 +3,14 @@
  * hands the debt payment the customer's «Saldo a favor» from what the list already has (the row's
  * customer), with no extra request. Doc 74 «Diferencias (T4)» 8 lists the balance on GET /sales/:id,
  * not on GET /sales rows, so today the row carries none and the tile stays hidden (balance 0).
+ *
+ * linked-customers (handoff 76 §9.4, §9.7): only with the business switch «Saldo a favor compartido» ON does
+ * «Cobrar saldo» read GET /customers/:id first; OFF (the default), unknown, or unreadable: as on main.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { computed, ref } from 'vue'
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import OrdersListView from '../OrdersListView.vue'
 import type { OrderListRow } from '../../interfaces/orders.types'
 
@@ -119,11 +123,25 @@ vi.mock('../../composables/useTrackingRefresh', () => ({
 
 const ROW_MENU = 'button[aria-haspopup="menu"]:not([aria-label^="Opciones de la columna"])'
 
+// The business switch «Saldo a favor compartido» (GET /business-settings/linked-customers, handoff 76 §9.4).
+// Every GET goes through `http.get`, routed by URL: the switch, then GET /customers/:id.
+const SETTINGS_PATH = '/business-settings/linked-customers'
+const routes = {
+  settings: (): Promise<unknown> => Promise.resolve({ data: { sharedStoreCredit: false, sharedCredit: false } }),
+  customer: (_url: string): Promise<unknown> => Promise.reject(new Error('not stubbed')),
+}
+function switchOn() {
+  routes.settings = () => Promise.resolve({ data: { sharedStoreCredit: true, sharedCredit: false } })
+}
+const settingsCalls = () => http.get.mock.calls.filter(([url]) => url === SETTINGS_PATH).length
+const customerCalls = () => http.get.mock.calls.filter(([url]) => String(url).startsWith('/customers/')).length
+
 const mounted: VueWrapper[] = []
-function mountList() {
+function mountList(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   const wrapper = mount(OrdersListView, {
     attachTo: document.body,
     global: {
+      plugins: [[VueQueryPlugin, { queryClient }]],
       stubs: {
         DataTableToolbar: { template: '<div data-testid="toolbar"><slot name="filters" /></div>' },
         DataTablePagination: { template: '<div data-testid="pagination" />' },
@@ -131,8 +149,8 @@ function mountList() {
         OrderHandoverDialog: { props: ['open', 'saleId', 'openDebtCents', 'title'], template: '<div data-testid="handover-dialog-stub" :data-open="String(open)" :data-sale="saleId" :data-debt="openDebtCents" :data-title="title" />' },
         OrderRowLabelHost: { props: ['open', 'saleId', 'action'], template: '<div data-testid="label-host-stub" :data-open="String(open)" :data-sale="saleId" :data-action="action" />' },
         DebtPaymentModal: {
-          props: ['open', 'saleId', 'debtCents', 'storeCreditBalanceCents'],
-          template: '<div data-testid="debt-modal-stub" :data-open="String(open)" :data-sale="saleId" :data-balance="String(storeCreditBalanceCents)" />',
+          props: ['open', 'saleId', 'debtCents', 'storeCreditBalanceCents', 'linkedStoreCredit'],
+          template: '<div data-testid="debt-modal-stub" :data-open="String(open)" :data-sale="saleId" :data-balance="String(storeCreditBalanceCents)" :data-linked="linkedStoreCredit === undefined ? \'undefined\' : linkedStoreCredit === null ? \'null\' : linkedStoreCredit.branches.map((b) => b.tenantId + \':\' + b.balanceCents).join(\',\')" />',
         },
       },
     },
@@ -151,6 +169,9 @@ beforeEach(() => {
   state.isError.value = false
   state.globalFilter.value = ''
   tracking.seconds = 0
+  routes.settings = () => Promise.resolve({ data: { sharedStoreCredit: false, sharedCredit: false } })
+  routes.customer = () => Promise.reject(new Error('not stubbed'))
+  http.get.mockImplementation((url: string) => (url === SETTINGS_PATH ? routes.settings() : routes.customer(url)))
 })
 
 afterEach(() => {
@@ -168,6 +189,8 @@ async function openCollect(wrapper: VueWrapper) {
   return wrapper.get('[data-testid="debt-modal-stub"]')
 }
 
+// Switch «Saldo a favor compartido» OFF (the default): exactly as on main — the sheet opens at once with
+// what the row has, and «Cobrar saldo» sends no customer read.
 describe('OrdersListView — «Cobrar saldo» and store credit', () => {
   it('a GET /sales row without the balance (the T4 contract) passes 0 and sends no extra request', async () => {
     state.data.value = [pickupRow]
@@ -176,7 +199,7 @@ describe('OrdersListView — «Cobrar saldo» and store credit', () => {
     const debt = await openCollect(wrapper)
     expect(debt.attributes('data-sale')).toBe('sale-1')
     expect(debt.attributes('data-balance')).toBe('0')
-    expect(http.get).not.toHaveBeenCalled()
+    expect(customerCalls()).toBe(0)
   })
 
   it('a row whose customer carries storeCreditBalanceCents hands it over', async () => {
@@ -185,6 +208,7 @@ describe('OrdersListView — «Cobrar saldo» and store credit', () => {
     await flushPromises()
     const debt = await openCollect(wrapper)
     expect(debt.attributes('data-balance')).toBe('12500')
+    expect(customerCalls()).toBe(0)
   })
 
   it('a malformed balance reads 0', async () => {
@@ -192,5 +216,208 @@ describe('OrdersListView — «Cobrar saldo» and store credit', () => {
     const wrapper = mountList()
     await flushPromises()
     expect((await openCollect(wrapper)).attributes('data-balance')).toBe('0')
+  })
+
+  it('opens the sheet in the same tick as the click, with no wait', async () => {
+    state.data.value = [{ ...pickupRow, customer: { id: 'c-1', name: 'Jorge Gutiérrez', storeCreditBalanceCents: 12500 } }]
+    const wrapper = mountList()
+    await flushPromises()
+    await wrapper.get(`tbody tr ${ROW_MENU}`).trigger('click')
+    await flushPromises()
+    ;[...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((node) => node.textContent?.trim() === 'Cobrar saldo')!.click()
+    await wrapper.vm.$nextTick()
+    const debt = wrapper.get('[data-testid="debt-modal-stub"]')
+    expect(debt.attributes('data-open')).toBe('true')
+    expect(debt.attributes('data-balance')).toBe('12500')
+    expect(customerCalls()).toBe(0)
+  })
+
+  it('a failed or forbidden switch read behaves as on main', async () => {
+    routes.settings = () => Promise.reject(Object.assign(new Error('forbidden'), { response: { status: 403 } }))
+    routes.customer = () => Promise.resolve({ data: { id: 'c-1', firstName: 'Jorge', storeCreditBalanceCents: 99900 } })
+    state.data.value = [{ ...pickupRow, customer: { id: 'c-1', name: 'Jorge Gutiérrez', storeCreditBalanceCents: 12500 } }]
+    const wrapper = mountList()
+    await flushPromises()
+    const debt = await openCollect(wrapper)
+    expect(debt.attributes('data-open')).toBe('true')
+    expect(debt.attributes('data-balance')).toBe('12500')
+    expect(debt.attributes('data-linked')).toBe('null')
+    expect(customerCalls()).toBe(0)
+  })
+
+  it('a switch still unknown (its read has not settled) behaves as on main: no wait for it', async () => {
+    routes.settings = () => new Promise(() => undefined)
+    routes.customer = () => Promise.resolve({ data: { id: 'c-1', firstName: 'Jorge', storeCreditBalanceCents: 99900 } })
+    state.data.value = [{ ...pickupRow, customer: { id: 'c-1', name: 'Jorge Gutiérrez', storeCreditBalanceCents: 12500 } }]
+    const wrapper = mountList()
+    await flushPromises()
+    const debt = await openCollect(wrapper)
+    expect(debt.attributes('data-open')).toBe('true')
+    expect(debt.attributes('data-balance')).toBe('12500')
+    expect(customerCalls()).toBe(0)
+  })
+
+  it('without read:Customer the switch is not read and the sheet opens as on main', async () => {
+    authMock.userCan.mockImplementation((action: string, subject?: string) => !(action === 'read' && subject === 'Customer'))
+    state.data.value = [{ ...pickupRow, customer: { id: 'c-1', name: 'Jorge Gutiérrez', storeCreditBalanceCents: 12500 } }]
+    const wrapper = mountList()
+    await flushPromises()
+    const debt = await openCollect(wrapper)
+    expect(debt.attributes('data-balance')).toBe('12500')
+    expect(settingsCalls()).toBe(0)
+    expect(customerCalls()).toBe(0)
+  })
+
+  it('reads the switch once per session, not per «Cobrar saldo» click (nor per visit)', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    state.data.value = [pickupRow]
+    const first = mountList(queryClient)
+    await flushPromises()
+    await openCollect(first)
+    await openCollect(first)
+    first.unmount()
+    mounted.splice(mounted.indexOf(first), 1)
+    const second = mountList(queryClient)
+    await flushPromises()
+    await openCollect(second)
+    expect(settingsCalls()).toBe(1)
+    expect(customerCalls()).toBe(0)
+  })
+})
+
+// linked-customers fix unit (fix 7, handoff 76 §9.7; L14 decision): «Cobrar saldo» from «Pedidos» uses the
+// per-branch store credit when the row's customer carries `linkedStoreCredit` (§9.7 lists it on the sale
+// detail and drafts, not on GET /sales rows, so today a row rarely has it). Without it: as on main.
+describe('OrdersListView — «Cobrar saldo» with store credit of linked branches', () => {
+  const LINKED = {
+    totalAvailableCents: 52000,
+    branches: [
+      { tenantId: 'tenant-1', name: 'Sucursal Norte', balanceCents: 17000, current: true },
+      { tenantId: 'centro', name: 'Sucursal Centro', balanceCents: 35000, current: false },
+    ],
+  }
+
+  it('a row whose customer carries linkedStoreCredit hands the branches to the sheet (also for a single-branch user)', async () => {
+    state.data.value = [{ ...pickupRow, customer: { id: 'c-1', name: 'Prueba LC', storeCreditBalanceCents: 17000, linkedStoreCredit: LINKED } as never }]
+    const wrapper = mountList()
+    await flushPromises()
+    const debt = await openCollect(wrapper)
+    expect(debt.attributes('data-linked')).toBe('tenant-1:17000,centro:35000')
+    expect(debt.attributes('data-balance')).toBe('17000')
+  })
+
+  it('without the block the sheet gets null (main\'s tender) and nothing extra is asked', async () => {
+    state.data.value = [pickupRow]
+    const wrapper = mountList()
+    await flushPromises()
+    const debt = await openCollect(wrapper)
+    expect(debt.attributes('data-linked')).toBe('null')
+    expect(customerCalls()).toBe(0)
+  })
+
+  it('a malformed block is ignored (null)', async () => {
+    state.data.value = [{ ...pickupRow, customer: { id: 'c-1', name: 'Prueba LC', linkedStoreCredit: { branches: 'x' } } as never }]
+    const wrapper = mountList()
+    await flushPromises()
+    expect((await openCollect(wrapper)).attributes('data-linked')).toBe('null')
+  })
+})
+
+// linked-customers final live check (L20 gap, handoff 76 §9.7): GET /sales rows carry the customer's balance
+// here but never `linkedStoreCredit`, so «Cobrar saldo» from «Pedidos» offered only this branch's store credit
+// ($350.00) while the same order's detail offered every branch ($520.00). With the switch «Saldo a favor
+// compartido» ON, the list reads the customer (GET /customers/:id, the same block the customer page and the
+// sale detail use) before opening the sheet. With it OFF there is nothing of other branches to offer.
+describe('OrdersListView — switch ON: «Cobrar saldo» reads the customer for store credit of linked branches', () => {
+  const LINKED_RAW = {
+    totalAvailableCents: 52000,
+    branches: [
+      { tenantId: 'tenant-1', name: 'Sucursal Centro', balanceCents: 35000, current: true },
+      { tenantId: 'norte', name: 'Sucursal Norte', balanceCents: 17000, current: false },
+    ],
+  }
+  const rowWithBalance = { ...pickupRow, customer: { id: 'c-1', name: 'Prueba LC', storeCreditBalanceCents: 35000 } }
+
+  beforeEach(() => switchOn())
+
+  it('hands the per-branch store credit of GET /customers/:id to the sheet', async () => {
+    routes.customer = () => Promise.resolve({ data: { id: 'c-1', firstName: 'Prueba LC', storeCreditBalanceCents: 35000, linkedStoreCredit: LINKED_RAW } })
+    state.data.value = [rowWithBalance]
+    const wrapper = mountList()
+    await flushPromises()
+    const debt = await openCollect(wrapper)
+    expect(http.get).toHaveBeenCalledWith('/customers/c-1')
+    expect(debt.attributes('data-open')).toBe('true')
+    expect(debt.attributes('data-linked')).toBe('tenant-1:35000,norte:17000')
+    expect(debt.attributes('data-balance')).toBe('35000')
+  })
+
+  it('uses the fresh balance of the customer over the row', async () => {
+    routes.customer = () => Promise.resolve({ data: { id: 'c-1', firstName: 'Prueba LC', storeCreditBalanceCents: 20000 } })
+    state.data.value = [rowWithBalance]
+    const wrapper = mountList()
+    await flushPromises()
+    const debt = await openCollect(wrapper)
+    expect(debt.attributes('data-balance')).toBe('20000')
+    expect(debt.attributes('data-linked')).toBe('null')
+  })
+
+  it('opens the sheet only after the read settles, so this branch\'s tender never shows first', async () => {
+    let resolve!: (value: unknown) => void
+    routes.customer = () => new Promise((done) => { resolve = done })
+    state.data.value = [rowWithBalance]
+    const wrapper = mountList()
+    await flushPromises()
+    await wrapper.get(`tbody tr ${ROW_MENU}`).trigger('click')
+    await flushPromises()
+    ;[...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((node) => node.textContent?.trim() === 'Cobrar saldo')!.click()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="debt-modal-stub"]').exists()).toBe(false)
+    resolve({ data: { id: 'c-1', firstName: 'Prueba LC', storeCreditBalanceCents: 35000, linkedStoreCredit: LINKED_RAW } })
+    await flushPromises()
+    const debt = wrapper.get('[data-testid="debt-modal-stub"]')
+    expect(debt.attributes('data-open')).toBe('true')
+    expect(debt.attributes('data-linked')).toBe('tenant-1:35000,norte:17000')
+  })
+
+  it('a failed read falls back to what the row has (as before)', async () => {
+    routes.customer = () => Promise.reject(Object.assign(new Error('forbidden'), { response: { status: 403 } }))
+    state.data.value = [rowWithBalance]
+    const wrapper = mountList()
+    await flushPromises()
+    const debt = await openCollect(wrapper)
+    expect(debt.attributes('data-open')).toBe('true')
+    expect(debt.attributes('data-balance')).toBe('35000')
+    expect(debt.attributes('data-linked')).toBe('null')
+  })
+
+  it('a row without customer opens at once and asks nothing', async () => {
+    state.data.value = [{ ...pickupRow, customer: null }]
+    const wrapper = mountList()
+    await flushPromises()
+    const debt = await openCollect(wrapper)
+    expect(debt.attributes('data-open')).toBe('true')
+    expect(customerCalls()).toBe(0)
+  })
+
+  it('keeps the switch after idle minutes: the prefetched entry is never garbage-collected (verify L21 M1)', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    state.data.value = [rowWithBalance]
+    mountList(queryClient)
+    await flushPromises()
+    const entry = queryClient.getQueryCache().find({ queryKey: ['business-settings'], exact: false })
+    expect(entry?.options.gcTime).toBe(Infinity)
+  })
+
+  it('reads the switch once across several «Cobrar saldo» clicks (the customer, each time)', async () => {
+    routes.customer = () => Promise.resolve({ data: { id: 'c-1', firstName: 'Prueba LC', storeCreditBalanceCents: 35000, linkedStoreCredit: LINKED_RAW } })
+    state.data.value = [rowWithBalance]
+    const wrapper = mountList()
+    await flushPromises()
+    await openCollect(wrapper)
+    await openCollect(wrapper)
+    await openCollect(wrapper)
+    expect(settingsCalls()).toBe(1)
+    expect(customerCalls()).toBe(3)
   })
 })

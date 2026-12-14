@@ -1,0 +1,63 @@
+{
+  "title": "Clientes en varias sucursales",
+  "brief": "Clientes vinculados entre sucursales (S1–S7 de odd/tasks/linked-customers.md; contrato backend 76-clientes-vinculados, pendiente). Cada sucursal sigue con sus propios clientes; encima: revisión de duplicados por teléfono o correo al crear, con el porqué y tres decisiones («Es el mismo» con «Traer sus datos» y vista previa, «Es otro cliente» visible y sin volver a preguntar, «Decidir después»); ficha con «En N sucursales», «Mismo cliente que en…», «Distinto de… · Deshacer», «Varía por sucursal» y el alcance de cada saldo; «Copiar a sucursales…» uno o en bloque sin copiar ventas ni saldos; «¿Aplicar también en…?» al editar; bandeja «Posibles duplicados» en Clientes; ajuste del negocio para compartir crédito y saldo a favor (texto provisional, pendiente de backend). Reutiliza los patrones de productos vinculados de design/system.md. Sucursal actual Centro; Norte y Sur con acceso; Poniente sin membresía (solo el nombre). Español neutro de México con tú, permisos y no roles, sin checkboxes clásicos, solo tokens del sistema.",
+  "feature": "odd/tasks/linked-customers.md",
+  "artboards": [
+    {
+      "file": "01-revision-al-crear.html",
+      "title": "01 · Revisión de duplicados al crear (recomendada)",
+      "tradeoff": "La coincidencia aparece bajo el teléfono o el correo en cuanto se escribe, sin modal: dice por qué y con quién, y ofrece «Es el mismo», «Es otro cliente» o «Decidir después»; «Es el mismo» propone traer sus datos con una vista previa que nunca pisa lo escrito sin elegirlo. Varias coincidencias (Norte por teléfono, Sur y Poniente por correo, Poniente sin acceso). Pierde: el formulario crece mientras escribes y con varias coincidencias hay más que leer; crear nunca se bloquea.",
+      "width": 1440,
+      "height": 3381
+    },
+    {
+      "file": "02-paso-revisa-antes-de-crear.html",
+      "title": "02 · Alternativa: paso «Revisa antes de crear»",
+      "tradeoff": "Nada interrumpe al escribir; al presionar «Crear cliente» un diálogo junta las coincidencias con una comparación corta y las mismas tres decisiones. Pierde frente a la 01: se entera tarde (quizá ya capturaste lo que traería Norte) y un paso al final invita a pasarlo de largo; por eso «Decidir después» es lo elegido por defecto.",
+      "width": 1440,
+      "height": 1956
+    },
+    {
+      "file": "03-ficha-vinculada.html",
+      "title": "03 · Ficha del cliente vinculado",
+      "tradeoff": "La ficha de siempre con «En 3 sucursales» (el panel de productos, sin saldos de otras), «Distinto de Roberto Pérez Ruiz (Sucursal Sur) · Deshacer», «Mismo cliente que en Sucursal Centro» en la copia, «Varía por sucursal» en los datos y el alcance de cada número: «Saldo de esta sucursal» o «Saldo compartido entre 3 sucursales». Pierde: una línea más en el encabezado; ver datos de otra sucursal pide abrir el panel o el marcador.",
+      "width": 1440,
+      "height": 3148
+    },
+    {
+      "file": "04-copiar-a-sucursales.html",
+      "title": "04 · «Copiar a sucursales…» uno o varios",
+      "tradeoff": "Un solo diálogo desde la fila o la selección: sucursales (sin acceso deshabilitada con el motivo), qué se copia con chips, aviso de que ventas, saldos y crédito nunca se copian, los que ya existen ahí se ofrecen vincular, vista previa en el pie y resultado por sucursal con «Reintentar». Pierde: con muchas coincidencias en la selección el bloque «Ya existe» crece.",
+      "width": 1440,
+      "height": 3270
+    },
+    {
+      "file": "05-aplicar-tambien-en.html",
+      "title": "05 · «¿Aplicar también en…?» y resultado",
+      "tradeoff": "El diálogo de productos para clientes: antes → ahora, una fila por sucursal vinculada con aviso de valor propio, «Ver detalle» para excluir campos, Poniente deshabilitada, preferencia por persona; luego resultado por sucursal y catálogo de estados. Pierde: un paso más en cada guardado, salvo con la preferencia.",
+      "width": 1440,
+      "height": 2111
+    },
+    {
+      "file": "06-bandeja-posibles-duplicados.html",
+      "title": "06 · Bandeja «Posibles duplicados»",
+      "tradeoff": "Pares agrupados por fuerza de coincidencia con el motivo en palabras, «Comparar» lado a lado (nunca saldos), «Son el mismo» / «Son distintos», «Vincular los 3…» solo para exactas y con confirmación, «Marcados como distintos» con «Deshacer», estados vacío, revisado, cargando y sin resultados. Pierde: una pantalla más bajo Clientes; un par sin acceso solo se decide, no se compara.",
+      "width": 1440,
+      "height": 2737
+    },
+    {
+      "file": "07-ajuste-saldo-compartido.html",
+      "title": "07 · Ajuste «Crédito y saldo a favor de clientes vinculados»",
+      "tradeoff": "Dos tarjetas de radio («Cada sucursal lleva su propio saldo», recomendado; «Compartido entre sucursales vinculadas») con consecuencias y un ejemplo con números; al guardar, un diálogo antes → después de los saldos existentes, cuántos clientes afecta y cómo regresar. Pierde: las reglas exactas dependen del backend; el texto está marcado como pendiente.",
+      "width": 1440,
+      "height": 1926
+    },
+    {
+      "file": "08-movil-y-estados.html",
+      "title": "08 · Móvil 390 y estados",
+      "tradeoff": "01, 03 y 06 en el teléfono (decisiones de 44 px en dos columnas, panel como hoja inferior, pares como tarjetas) y estados: revisando, revisión fallida que no bloquea crear, usuario de una sola sucursal (nada nuevo) y todas las coincidencias sin acceso. Pierde: con varias coincidencias hay que desplazarse más para llegar al correo.",
+      "width": 1320,
+      "height": 2132
+    }
+  ]
+}

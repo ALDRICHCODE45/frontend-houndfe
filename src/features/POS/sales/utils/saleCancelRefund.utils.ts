@@ -262,3 +262,49 @@ export function cancelRefundDestinationText(destination: SaleRefundDestination |
 export function refundDetailLink(refundId: string): string {
   return `/pos/reembolsos?reembolso=${encodeURIComponent(refundId)}`
 }
+
+/**
+ * Handoff 76 §9.7 «Detalle de venta»: the branch of another branch's store-credit part, `null` for this
+ * branch's part, any other method, a missing key (older backend) or a malformed value.
+ */
+export function storeCreditSourceOf(
+  payment: { method: string; storeCreditSource?: unknown },
+): { tenantId: string; branchName: string } | null {
+  if (payment.method.toUpperCase() !== 'STORE_CREDIT') return null
+  const source = payment.storeCreditSource as { tenantId?: unknown; branchName?: unknown } | null | undefined
+  if (!source || typeof source !== 'object') return null
+  if (typeof source.tenantId !== 'string' || !source.tenantId || typeof source.branchName !== 'string') return null
+  return { tenantId: source.tenantId, branchName: source.branchName }
+}
+
+/**
+ * The source of a store-credit part that belongs to ANOTHER branch than `currentTenantId` (S6), `null`
+ * for this branch's part, an unknown current branch, or anything `storeCreditSourceOf` rejects. The one
+ * rule shared by the sale detail rows and the cancel summary.
+ */
+export function otherBranchStoreCreditSourceOf(
+  payment: { method: string; storeCreditSource?: unknown },
+  currentTenantId: string | null | undefined,
+): { tenantId: string; branchName: string } | null {
+  if (!currentTenantId) return null
+  const source = storeCreditSourceOf(payment)
+  return source !== null && source.tenantId !== currentTenantId ? source : null
+}
+
+/** «Saldo a favor · Sucursal Norte» for another branch's part (a branch gone reads «otra sucursal»). */
+export function storeCreditSourceLabel(branchName: string): string {
+  return `Saldo a favor · ${branchName.trim() || 'otra sucursal'}`
+}
+
+/**
+ * Handoff 76 §9.7 (linked-customers L15-L4): whether a sale used another branch's store credit, as its
+ * payment rows say (`storeCreditSource`). Without the key (older backend) it is unknown, so the cancel
+ * keeps the plain wording and never claims another branch.
+ */
+export function usedOtherBranchStoreCredit(
+  payments: ReadonlyArray<{ method: string; storeCreditSource?: unknown }> | null | undefined,
+  currentTenantId: string | null | undefined,
+): boolean {
+  if (!currentTenantId || !payments) return false
+  return payments.some((payment) => otherBranchStoreCreditSourceOf(payment, currentTenantId) !== null)
+}

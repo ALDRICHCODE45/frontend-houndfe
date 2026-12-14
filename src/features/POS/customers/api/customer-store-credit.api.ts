@@ -33,6 +33,11 @@ const isInt = (value: unknown): value is number => typeof value === 'number' && 
 
 function mapSale(value: unknown): StoreCreditMovement['sale'] {
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.folio !== 'string') return null
+  const branch = value.branch
+  // Handoff 76 §9.7: the sale of another branch says which one; own sales keep their old shape.
+  if (isRecord(branch) && typeof branch.tenantId === 'string' && typeof branch.name === 'string' && branch.name) {
+    return { id: value.id, folio: value.folio, branch: { tenantId: branch.tenantId, name: branch.name } }
+  }
   return { id: value.id, folio: value.folio }
 }
 

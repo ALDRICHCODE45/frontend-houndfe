@@ -45,6 +45,11 @@ export interface OrderActorRef {
    * rows, so today a row does not carry it (absent = 0); read when present.
    */
   storeCreditBalanceCents?: number
+  /**
+   * Handoff 76 §9.7 (linked-customers fix 7): the per-branch store credit, when the row carries it
+   * (§9.7 lists it on GET /sales/:id and drafts, not on GET /sales rows). Raw: `mapLinkedStoreCredit`.
+   */
+  linkedStoreCredit?: unknown
 }
 
 /** One GET /sales row as the «Pedidos» list reads it. */

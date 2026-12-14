@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type {
   ChargeSalePayload,
   LegacyChargePayload,
@@ -48,6 +48,11 @@ import {
 import TenderSplitControl from '@/core/shared/components/payments/TenderSplitControl.vue'
 import TenderRemainingButton from '@/core/shared/components/payments/TenderRemainingButton.vue'
 import type { SplitControlTender } from '@/core/shared/components/payments/splitControl.types'
+// linked-customers T3b (handoff 76 §9.7): store credit of several linked branches, only with
+// `linkedStoreCredit`; without it the tender stays exactly as on main.
+import StoreCreditSourcesField from '@/core/shared/components/payments/StoreCreditSourcesField.vue'
+import { useStoreCreditSources } from '@/core/shared/components/payments/useStoreCreditSources'
+import type { LinkedStoreCredit } from '@/features/POS/customers/interfaces/customer.types'
 import type { DeliveryMethod } from '@/features/shipping/pos-order/interfaces/pos-order.types'
 import { remainingDueCents } from '@/core/shared/payments/tenderSplit'
 // T3 (checkout composition): the owned checkout/support-window adapter (sheet,
@@ -120,6 +125,17 @@ const props = defineProps<{
    * fixed «Saldo a favor» tile appears; otherwise the sheet is exactly as before.
    */
   storeCreditBalanceCents?: number | null
+  /**
+   * linked-customers T3b (handoff 76 §9.7): the draft customer's per-branch store credit (business
+   * switch on and a real link group). With it the «Saldo a favor» entry takes from one or several
+   * branches; absent or null, the tender is exactly as before.
+   */
+  linkedStoreCredit?: LinkedStoreCredit | null
+  /**
+   * L15-L3: the last 422 STORE_CREDIT_INSUFFICIENT {tenantId, availableCents} of this charge. That
+   * branch's available drops to it at once (a new object each refusal) until fresh server data.
+   */
+  storeCreditRefusal?: { tenantId: string; availableCents: number } | null
 }>()
 
 const emit = defineEmits<{
@@ -170,6 +186,37 @@ const isDueDateExpanded = ref(false)
 // ON state cannot leak into a subsequent buildPayload().
 const delivery = ref(false)
 
+// One click, one charge (store credit only, L15-L2): a second click before the parent shows
+// «submitting» emits nothing. The latch opens when the parent answered (submitting → idle), said
+// anything in the sheet (a refusal), the body changed (new key), the sheet reopened, or after a short
+// fallback (a path that never shows «submitting»).
+const submitLatched = ref(false)
+let latchTimer: ReturnType<typeof setTimeout> | null = null
+function releaseSubmitLatch() {
+  submitLatched.value = false
+  if (latchTimer !== null) clearTimeout(latchTimer)
+  latchTimer = null
+}
+watch(
+  () => props.isSubmitting,
+  (submitting, was) => {
+    if (was && !submitting) releaseSubmitLatch()
+  },
+)
+watch(idempotencyKey, releaseSubmitLatch, { flush: 'sync' })
+watch(
+  () => props.externalError,
+  (error) => {
+    if (error) releaseSubmitLatch()
+  },
+)
+function spendsStoreCredit(payload: ChargeSalePayload): boolean {
+  const body = payload as { method?: string; payments?: Array<{ method: string }> }
+  return body.method === PAYMENT_METHOD.STORE_CREDIT || !!body.payments?.some((payment) => payment.method === PAYMENT_METHOD.STORE_CREDIT)
+}
+onBeforeUnmount(releaseSubmitLatch)
+
+
 function todayISODate(): string {
   const t = new Date()
   const yyyy = t.getFullYear()
@@ -201,9 +248,26 @@ const isDueDateValid = computed(() => {
 // fixed tile beside them (no duplicated «Efectivo»); «Vales» / «Otro» rows appear on their own.
 // Empty / failed projection degrades to the fixed tiles (REQ-PT-005 / 006).
 const { data: projection } = useSalePaymentMethods()
-// Handoff 74 §8.4: «Saldo a favor» only with a customer on the sale and a balance > 0.
-const storeCreditBalance = computed(() =>
-  props.customer ? parseStoreCreditBalance(props.storeCreditBalanceCents) : 0,
+// linked-customers T3b (§9.7): the per-branch parts of the one store-credit tender; inactive (no-op)
+// without `linkedStoreCredit`.
+const linkedSources = useStoreCreditSources(() => (props.customer ? props.linkedStoreCredit : null))
+watch(
+  () => props.storeCreditRefusal,
+  (refusal) => {
+    if (refusal && linkedSources.active.value) linkedSources.applyAvailable(refusal.tenantId, refusal.availableCents)
+  },
+)
+// Handoff 74 §8.4: «Saldo a favor» only with a customer on the sale and a balance > 0. With linked
+// branches (§9.7) the usable balance is every branch's.
+const storeCreditBalance = computed(() => {
+  if (!props.customer) return 0
+  return linkedSources.active.value ? linkedSources.totalCents.value : parseStoreCreditBalance(props.storeCreditBalanceCents)
+})
+/** «(Aquí $170.00 · Sucursal Centro $350.00)» next to the customer, only with linked branches. */
+const storeCreditBreakdown = computed(() =>
+  linkedSources.sources.value
+    ?.map((source) => `${source.current ? 'Aquí' : source.name} ${formatCentsMXN(source.balanceCents)}`)
+    .join(' · ') ?? null,
 )
 const methodOptions = computed<ChargePaymentMethodTile[]>(() =>
   withStoreCreditTile(buildCatalogMethodOptions(projection.value ?? []), storeCreditBalance.value),
@@ -342,6 +406,7 @@ const canSubmit = computed(
   () =>
     !props.isSubmitting &&
     !storeCreditErrors.value.some(Boolean) &&
+    !linkedSources.hasErrors.value &&
     (entries.value.length === 0 ? hasCustomer.value : !isPartial.value || canSubmitPartial.value) &&
     !inlineError.value &&
     !bindingError.value &&
@@ -416,9 +481,14 @@ function createDefaultEntry(tile: ChargePaymentMethodTile): PaymentEntryForm {
     tile.value === PAYMENT_METHOD.STORE_CREDIT
       ? Math.min(pending, storeCreditCapCents(entries.value.length))
       : pending
+  // §9.7: with linked branches the suggestion is split this branch first, then the next ones.
+  const amount =
+    tile.value === PAYMENT_METHOD.STORE_CREDIT && linkedSources.active.value
+      ? linkedSources.fill(suggested)
+      : suggested
   const entry: PaymentEntryForm = {
     method: tile.value,
-    amountCents: suggested > 0 ? suggested : null,
+    amountCents: amount > 0 ? amount : null,
     reference: '',
   }
 
@@ -437,7 +507,9 @@ function normalizeEntries(): ChargePaymentEntry[] {
   // defaults the reference to null on save. A non-empty trimmed string is
   // passed through verbatim.
   return entries.value
-    .map((entry) => {
+    .flatMap((entry): ChargePaymentEntry[] => {
+      // §9.7: one part per branch (`sourceTenantId` only for the others); never with a reference.
+      if (entry.method === PAYMENT_METHOD.STORE_CREDIT && linkedSources.active.value) return linkedSources.tenders()
       const payment = toWireEntry(entry)
 
       if (entryNeedsReference(entry.method)) {
@@ -450,7 +522,7 @@ function normalizeEntries(): ChargePaymentEntry[] {
         }
       }
 
-      return payment
+      return [payment]
     })
     .filter((payment) => payment.amountCents > 0) // Filter out zero-amount entries
 }
@@ -458,6 +530,7 @@ function normalizeEntries(): ChargePaymentEntry[] {
 watch(
   () => props.open,
   (open) => {
+    releaseSubmitLatch()
     if (!open) return
     entries.value = [] // Start with empty list, no preselected payment
     inlineError.value = null
@@ -548,7 +621,19 @@ function toggleMethod(tile: ChargePaymentMethodTile) {
 function setEntryAmount(index: number, amountCents: number) {
   if (props.isSubmitting) return
   const entry = entries.value[index]
-  if (entry) entry.amountCents = amountCents
+  if (!entry) return
+  // §9.7: a helper amount on the linked store-credit tender is split this branch first.
+  entry.amountCents =
+    entry.method === PAYMENT_METHOD.STORE_CREDIT && linkedSources.active.value
+      ? linkedSources.fill(amountCents)
+      : amountCents
+}
+
+/** §9.7: the amount typed for one branch; the tender is the sum of its parts. */
+function setSourcePart(index: number, tenantId: string, amountCents: number | null) {
+  if (props.isSubmitting) return
+  const entry = entries.value[index]
+  if (entry) entry.amountCents = linkedSources.setPart(tenantId, amountCents)
 }
 
 // «Cobrar lo que falta» on a store-credit row fills up to its cap (balance, no change).
@@ -652,6 +737,7 @@ function buildPayload(): ChargeSalePayload {
 }
 
 function handleSubmit() {
+  if (submitLatched.value) return
   if (!validate()) return
   if (!canSubmit.value) return
 
@@ -685,9 +771,17 @@ function handleSubmit() {
   }
 
   bindingError.value = null
+  const payload = buildPayload()
+  // L15-L2: only a charge that spends store credit is latched (the money a double charge would take
+  // twice); any other charge goes out as on main, and the parent's own guards apply.
+  if (spendsStoreCredit(payload)) {
+    submitLatched.value = true
+    if (latchTimer !== null) clearTimeout(latchTimer)
+    latchTimer = setTimeout(releaseSubmitLatch, 3000)
+  }
   emit('submit', {
     saleId: props.saleId,
-    payload: buildPayload(),
+    payload,
     idempotencyKey: idempotencyKey.value,
   })
 }
@@ -696,9 +790,13 @@ watch(
   () => props.totalCents,
   () => {
     if (!props.open || entries.value.length !== 1) return
-    if (entries.value[0]) {
-      entries.value[0].amountCents = props.totalCents
-    }
+    const only = entries.value[0]
+    if (!only) return
+    // §9.7: the linked store-credit tender is re-split (never above the branches' availables).
+    only.amountCents =
+      only.method === PAYMENT_METHOD.STORE_CREDIT && linkedSources.active.value
+        ? linkedSources.fill(props.totalCents)
+        : props.totalCents
   },
 )
 
@@ -711,10 +809,21 @@ watch(
 // is a primitive `ref<boolean>`, so the `{ deep: true }` flag is a no-op
 // for it and remains correct for the `entries` array source.
 watch(
-  [entries, delivery],
+  [entries, delivery, linkedSources.parts],
   () => {
     if (!props.open) return
     idempotencyKey.value = newIdempotencyKey()
+  },
+  { deep: true },
+)
+
+// §9.7: no store-credit tender (removed, or the linked block left) → no parts.
+watch(
+  [entries, linkedSources.active],
+  () => {
+    if (!linkedSources.active.value || !entries.value.some((entry) => entry.method === PAYMENT_METHOD.STORE_CREDIT)) {
+      linkedSources.clear()
+    }
   },
   { deep: true },
 )
@@ -865,6 +974,7 @@ const slideoverUi = computed(() => ({
             <span class="font-medium text-highlighted">{{ customerName }}</span>
             <span aria-hidden="true">·</span>
             <span class="hf-figure">Saldo a favor: {{ formatCentsMXN(storeCreditBalance) }}</span>
+            <span v-if="storeCreditBreakdown" class="hf-figure" data-testid="payment-customer-store-credit-branches">({{ storeCreditBreakdown }})</span>
           </p>
 
           <div class="hf-pay-total">
@@ -964,7 +1074,16 @@ const slideoverUi = computed(() => ({
                   />
                 </div>
 
-                <UFormField label="Monto recibido">
+                <StoreCreditSourcesField
+                  v-if="entry.method === PAYMENT_METHOD.STORE_CREDIT && linkedSources.sources.value"
+                  :sources="linkedSources.sources.value"
+                  :parts="linkedSources.parts.value"
+                  :errors="linkedSources.errors.value"
+                  :disabled="isSubmitting"
+                  id-prefix="payment-store-credit-source"
+                  @update="(tenantId, cents) => setSourcePart(index, tenantId, cents)"
+                />
+                <UFormField v-else label="Monto recibido">
                   <HfMoneyInput
                     :id="`payment-amount-${index}`"
                     v-model="entry.amountCents"

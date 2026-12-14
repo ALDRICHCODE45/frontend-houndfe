@@ -51,6 +51,15 @@ export const navigationGroups: NavGroup[] = [
         to: PENDING_REFUNDS_PATH,
         permission: ['read', 'SaleRefund'],
       },
+      // linked-customers T3a (handoff 76 §9.8): what one branch owes another for store credit used across
+      // branches; next to «Reembolsos pendientes» (money owed that comes from sales).
+      {
+        id: 'pos-inter-branch-accounts',
+        label: 'Cuentas entre sucursales',
+        icon: 'i-lucide-scale',
+        to: '/pos/cuentas-entre-sucursales',
+        permission: ['read', 'InterBranchBalance'],
+      },
       {
         id: 'pos-products',
         label: 'Productos',
@@ -299,6 +308,19 @@ export const navigationGroups: NavGroup[] = [
         icon: 'i-lucide-store',
         to: '/sistema/punto-de-venta',
         permission: ['read', 'PosSettings'],
+      },
+      // linked-customers T3a (handoff 76 §9.4): shared credit and store credit for linked customers. The
+      // route opens with read:Customer (read only); the entry shows to whoever can change the switch or
+      // read the inter-branch report, so a cashier's menu does not grow.
+      {
+        id: 'sistema-linked-customers',
+        label: 'Clientes vinculados',
+        icon: 'i-lucide-link',
+        to: '/sistema/clientes-vinculados',
+        permission: [
+          ['update', 'LinkedCustomerMoneySettings'],
+          ['read', 'InterBranchBalance'],
+        ],
       },
       // ODD shipping-settings T1 (S2 «Envíos + Validaciones aparte»): the route
       // guards repeat both checks; the Zonas tab also needs read:DeliveryZone.

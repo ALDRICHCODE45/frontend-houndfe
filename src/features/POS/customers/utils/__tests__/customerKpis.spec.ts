@@ -61,3 +61,23 @@ describe('buildCustomerKpis — straight from GET /customers/:id/sales-summary m
     expect(kpis.last).toMatchObject({ value: '—', note: 'Sin compras' })
   })
 })
+
+// linked-customers final live check (S6, design/system.md «The limit line names its scope»): with shared credit
+// on, the credit card shows «Deuda en todas las sucursales vinculadas $300.00» while the strip read
+// «Deuda $0.00 · Al corriente» for this branch only. The strip names its scope then; off, it stays as before.
+describe('buildCustomerKpis — scope when the credit is shared between linked branches', () => {
+  it('names the debt and the overdue «aquí» when the debt of linked branches is shown elsewhere', () => {
+    const kpis = byKey(buildCustomerKpis(metrics({ openDebtCents: 0, overdueDebtCents: 0, overdueCount: 0, oldestOverdueDueDate: null }), { sharedCredit: true }))
+    expect(kpis.debt).toMatchObject({ label: 'Deuda aquí', value: '$0.00', note: 'Al corriente', tone: 'success' })
+    expect(kpis.overdue).toMatchObject({ label: 'Vencido aquí', value: '$0.00', note: 'Nada vencido' })
+    expect(kpis.total!.label).toBe('Total comprado')
+  })
+
+  it('keeps the labels exactly as before without the option or with it off', () => {
+    for (const kpis of [buildCustomerKpis(metrics()), buildCustomerKpis(metrics(), { sharedCredit: false })]) {
+      const map = byKey(kpis)
+      expect(map.debt!.label).toBe('Deuda')
+      expect(map.overdue!.label).toBe('Vencido')
+    }
+  })
+})

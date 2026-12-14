@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import type { AxiosError } from 'axios'
 import { saleApi } from '../api/sale.api'
-import { analyticsQueryKeys, saleQueryKeys } from '@/core/shared/constants/query-keys'
+import { analyticsQueryKeys, interBranchQueryKeys, saleQueryKeys } from '@/core/shared/constants/query-keys'
 import { useSafeTenantId } from '@/features/auth/composables/useSafeTenantId'
 import type {
   DebtPaymentDomainErrorCode,
@@ -15,6 +15,13 @@ import { getSalePaymentErrorAction } from '../utils/salePaymentErrors.utils'
 import { applyCatalogChargeErrorAction } from '../utils/paymentMethodChargeErrors.utils' // sdd custom-payment-methods S5A
 import { readStoreCreditError, type StoreCreditError } from '@/core/shared/payments/storeCredit'
 import { refreshStoreCreditReadings, usesStoreCredit } from '@/features/POS/customers/utils/storeCreditReadings'
+import {
+  readLinkedStoreCreditError,
+  storeCreditPartLabel,
+  usesOtherBranchStoreCredit,
+  type LinkedStoreCreditError,
+  type StoreCreditSource,
+} from '@/core/shared/components/payments/linkedStoreCredit'
 
 // useToast is auto-imported by @nuxt/ui/vite plugin (unplugin-auto-import).
 // In tests, stub via vi.stubGlobal('useToast', () => ({ add: mockFn })).
@@ -53,6 +60,22 @@ const INVALIDATE_LIST_CODES: ReadonlySet<string> = new Set(['SALE_NOT_FOUND'])
 export interface UseDebtPaymentOptions {
   /** The sale's customer, whose store-credit readings refresh after paying with it. */
   customerId?: () => string | null | undefined
+  /**
+   * linked-customers T3b (handoff 76 §9.7): the sheet's store-credit sources (`null` without
+   * `linkedStoreCredit`). With them the linked refusals are read in words and a success names each part.
+   */
+  linkedSources?: () => readonly StoreCreditSource[] | null | undefined
+}
+
+/** «Saldo a favor · Sucursal Norte $170.00 · Saldo a favor · Sucursal Centro $130.00» of an abono. */
+function storeCreditPartsText(payload: DebtPaymentPayload, sources: readonly StoreCreditSource[]): string {
+  const nameOf = (tenantId: string | undefined) =>
+    sources.find((source) => (tenantId ? source.tenantId === tenantId : source.current))?.name ??
+    (tenantId ? 'otra sucursal' : 'esta sucursal')
+  return payload.payments
+    .filter((payment) => payment.method === 'store_credit')
+    .map((payment) => storeCreditPartLabel(nameOf(payment.sourceTenantId), payment.amountCents))
+    .join(' · ')
 }
 
 export function useDebtPayment(saleId: string, options: UseDebtPaymentOptions = {}) {
@@ -74,6 +97,12 @@ export function useDebtPayment(saleId: string, options: UseDebtPaymentOptions = 
    * PAYMENT_METHOD_NOT_SUPPORTED). The sheet shows it in place; nothing was written.
    */
   const storeCreditError = ref<StoreCreditError | null>(null)
+  /**
+   * linked-customers T3b (§9.7): the linked store-credit refusal of the last attempt, in words
+   * (STORE_CREDIT_INSUFFICIENT {tenantId, availableCents}, CONCURRENT_UPDATE_CONFLICT, the source
+   * refusals). Nothing was written and nothing is re-sent: the cashier adjusts and confirms again.
+   */
+  const linkedStoreCreditError = ref<LinkedStoreCreditError | null>(null)
 
   const mutation = useMutation({
     mutationFn: async (input: DebtPaymentMutationInput) => {
@@ -94,6 +123,16 @@ export function useDebtPayment(saleId: string, options: UseDebtPaymentOptions = 
 
       const title =
         data.paymentStatus === SALE_PAYMENT_STATUS.PAID ? 'Venta pagada' : 'Pago parcial registrado'
+      // §9.7: store credit of another branch was used — say each part, and refresh that branch's
+      // customer readings and the inter-branch account («Centro le debe a Norte»).
+      const otherBranches =
+        (data.storeCreditSources?.length ?? 0) > 0 || usesOtherBranchStoreCredit(input.payload.payments)
+      if (otherBranches) {
+        void queryClient.invalidateQueries({ queryKey: ['customers'] })
+        void queryClient.invalidateQueries({ queryKey: interBranchQueryKeys.all(tenantId.value) })
+        toast.add({ title, description: storeCreditPartsText(input.payload, options.linkedSources?.() ?? []), color: 'success' })
+        return
+      }
       toast.add({ title, color: 'success' })
     },
     onError: (error: AxiosError<DomainErrorResponse>) => {
@@ -104,6 +143,16 @@ export function useDebtPayment(saleId: string, options: UseDebtPaymentOptions = 
         applyCatalogChargeErrorAction(error, { queryClient, tenantId, toast, catalogClearSignal })
           .handled
       ) {
+        return
+      }
+
+      const sources = options.linkedSources?.()
+      const linkedRefusal = sources ? readLinkedStoreCreditError(error, sources) : null
+      if (linkedRefusal) {
+        linkedStoreCreditError.value = linkedRefusal
+        shouldClose.value = false
+        // Fresh per-branch balances (the sale detail carries the customer's linkedStoreCredit).
+        void queryClient.invalidateQueries({ queryKey: saleQueryKeys.detail(tenantId.value, saleId) })
         return
       }
 
@@ -164,6 +213,7 @@ export function useDebtPayment(saleId: string, options: UseDebtPaymentOptions = 
     externalErrorCode.value = null
     shouldClose.value = false
     storeCreditError.value = null
+    linkedStoreCreditError.value = null
   }
 
   async function submitSafe(
@@ -185,6 +235,7 @@ export function useDebtPayment(saleId: string, options: UseDebtPaymentOptions = 
     shouldClose,
     resetError,
     storeCreditError,
+    linkedStoreCreditError,
     // sdd custom-payment-methods S5A (design §8.3): consumed by
     // DebtPaymentModal's watch to drop custom entries after a catalog error.
     catalogClearSignal,

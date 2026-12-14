@@ -47,7 +47,9 @@ vi.mock('vue-router', () => ({
   }),
   useRoute: () => route,
 }))
-vi.mock('@tanstack/vue-query', () => ({
+// Partial mock: the shared query client (imported through the navigation access chain) stays real.
+vi.mock('@tanstack/vue-query', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/vue-query')>()),
   useMutation: ({ mutationFn }: { mutationFn: unknown }) => ({ mutateAsync: mutationFn }),
 }))
 vi.mock('@/features/auth/stores/useAuthStore', () => ({ useAuthStore: () => store }))

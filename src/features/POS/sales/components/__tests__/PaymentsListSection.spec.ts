@@ -5,6 +5,10 @@ import { mountWithUApp } from '@/test/mountWithUApp'
 import PaymentsListSection from '../PaymentsListSection.vue'
 import type { SaleDetailPayment } from '../../interfaces/sale.types'
 
+// S6: a store-credit row names its branch only when that branch is not the current one.
+const auth = vi.hoisted(() => ({ currentTenantId: 'centro' as string }))
+vi.mock('@/features/auth/stores/useAuthStore', () => ({ useAuthStore: () => auth }))
+
 function makePayment(overrides: Partial<SaleDetailPayment> = {}): SaleDetailPayment {
   return {
     paymentId: 'pay-1',
@@ -323,5 +327,70 @@ describe('PaymentsListSection', () => {
       expect(document.querySelector('[data-testid="payment-label-pay-2"]')?.textContent?.trim()).toBe('Débito')
       expect(document.querySelector('[data-testid="payment-subtitle-pay-2"]')).toBeNull()
     })
+  })
+})
+// linked-customers fix 13 (handoff 76 §9.7 «Detalle de venta», backend fb1d54d7): each store-credit row
+// of GET /sales/:id carries `storeCreditSource` ({ tenantId, branchName } for another branch's part,
+// `null` for this branch's and every other method). The row names the branch of another branch's part.
+describe('PaymentsListSection — store credit of another branch (fix 13)', () => {
+  beforeEach(() => {
+    document.body.innerHTML = ''
+    auth.currentTenantId = 'centro'
+  })
+  const label = (id: string) => document.querySelector(`[data-testid="payment-label-${id}"]`)?.textContent?.trim()
+
+  it('«Saldo a favor · Sucursal Norte» for another branch\'s part; this branch\'s part reads as on main', async () => {
+    mountSection({
+      payments: [
+        makePayment({ paymentId: 'p-norte', method: 'STORE_CREDIT', amountCents: 13000, tenderedCents: 13000, reference: null, storeCreditSource: { tenantId: 'norte', branchName: 'Sucursal Norte' } }),
+        makePayment({ paymentId: 'p-aqui', method: 'STORE_CREDIT', amountCents: 17000, tenderedCents: 17000, reference: null, storeCreditSource: null }),
+      ],
+    })
+    await flushPromises()
+    expect(label('p-norte')).toBe('Saldo a favor · Sucursal Norte')
+    expect(document.querySelector('[data-testid="payment-amount-p-norte"]')?.textContent?.trim()).toBe('$130.00')
+    expect(label('p-aqui')).toBe('Saldo a favor')
+  })
+
+  it('a branch that no longer exists (branchName "") reads «otra sucursal»', async () => {
+    mountSection({
+      payments: [makePayment({ paymentId: 'p-gone', method: 'STORE_CREDIT', reference: null, storeCreditSource: { tenantId: 'gone', branchName: '' } })],
+    })
+    await flushPromises()
+    expect(label('p-gone')).toBe('Saldo a favor · otra sucursal')
+  })
+
+  it('a malformed source, or a source on another method, changes nothing', async () => {
+    mountSection({
+      payments: [
+        makePayment({ paymentId: 'p-bad', method: 'STORE_CREDIT', reference: null, storeCreditSource: { tenantId: 3 } as never }),
+        makePayment({ paymentId: 'p-cash', method: 'CASH', reference: null, storeCreditSource: { tenantId: 'norte', branchName: 'Sucursal Norte' } }),
+      ],
+    })
+    await flushPromises()
+    expect(label('p-bad')).toBe('Saldo a favor')
+    expect(label('p-cash')).toBe('Efectivo')
+  })
+
+  it('a source whose branch is the current one keeps the plain label (same rule as the cancel)', async () => {
+    auth.currentTenantId = 'norte'
+    mountSection({
+      payments: [
+        makePayment({ paymentId: 'p-own', method: 'STORE_CREDIT', reference: null, storeCreditSource: { tenantId: 'norte', branchName: 'Sucursal Norte' } }),
+        makePayment({ paymentId: 'p-sur', method: 'STORE_CREDIT', reference: null, storeCreditSource: { tenantId: 'sur', branchName: 'Sucursal Sur' } }),
+      ],
+    })
+    await flushPromises()
+    expect(label('p-own')).toBe('Saldo a favor')
+    expect(label('p-sur')).toBe('Saldo a favor · Sucursal Sur')
+  })
+
+  it('without a current branch nothing claims another branch (plain label)', async () => {
+    auth.currentTenantId = ''
+    mountSection({
+      payments: [makePayment({ paymentId: 'p-x', method: 'STORE_CREDIT', reference: null, storeCreditSource: { tenantId: 'norte', branchName: 'Sucursal Norte' } })],
+    })
+    await flushPromises()
+    expect(label('p-x')).toBe('Saldo a favor')
   })
 })

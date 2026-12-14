@@ -13,6 +13,7 @@ import {
   type LandingRouteMeta,
 } from '@/app/navigation/navigation.landing'
 import { buildCanAccess, type CanAccess } from '@/app/navigation/navigation.access'
+import { ensureServerAccess, serverAccessScopeOf } from '@/app/navigation/navigation.serverAccess'
 import {
   clearRememberedLanding,
   readRememberedLanding,
@@ -262,6 +263,19 @@ const router = createRouter({
         permission: ['read', 'Customer'] as RoutePermission,
       },
     },
+    // linked-customers T4 (board 06; handoff 76 §5.4): «Posibles duplicados» under Clientes. read:Customer
+    // like the list (deciding needs update:Customer, the page says so); only for a user with more than
+    // one branch (S1): a single-branch user goes back to the list.
+    {
+      path: '/pos/customers/duplicados',
+      name: 'pos-customer-duplicates',
+      component: () => import('@/features/POS/customers/views/CustomerDuplicatesView.vue'),
+      meta: {
+        layout: 'dashboard',
+        permission: ['read', 'Customer'] as RoutePermission,
+      },
+      beforeEnter: () => ((useAuthStore().memberships?.length ?? 0) > 1 ? true : { name: 'pos-customers' }),
+    },
     // customers-module T4 (S4): the customer page sits under the list (like products and sales), so
     // the shell breadcrumb and the sidebar keep «Clientes» active. The Spanish link of the spec
     // redirects to it with its query (`?tab=`). Sales data inside it also needs read:Sale.
@@ -347,6 +361,20 @@ const router = createRouter({
         layout: 'dashboard',
         rememberAsLanding: true,
         permission: ['read', 'SaleRefund'] as RoutePermission,
+      },
+    },
+    // linked-customers T3a (handoff 76 §9.8): «Cuentas entre sucursales», next to «Reembolsos pendientes»
+    // (money owed that comes from sales). read:InterBranchBalance as answered by GET …/access in ANY
+    // branch (L13-F1, `navigation.serverAccess.ts`); settling is decided by the server
+    // (create:InterBranchSettlement in the debtor or the creditor branch).
+    {
+      path: '/pos/cuentas-entre-sucursales',
+      name: 'pos-inter-branch-accounts',
+      component: () => import('@/features/inter-branch/views/InterBranchAccountsView.vue'),
+      meta: {
+        layout: 'dashboard',
+        rememberAsLanding: true,
+        permission: ['read', 'InterBranchBalance'] as RoutePermission,
       },
     },
     // ─── Pedidos por reposición (ODD restock-backorder T1, S1-S2) ─────────────
@@ -695,6 +723,19 @@ const router = createRouter({
         permission: ['read', 'PosSettings'] as RoutePermission,
       },
     },
+    // linked-customers T3a (handoff 76 §9.4): the business switch «Clientes vinculados: crédito y saldo a
+    // favor». read:Customer (the GET's own rule); editing is gated inside the view by
+    // update:LinkedCustomerMoneySettings. A single-branch user has no linked customers (S1): back to Clientes.
+    {
+      path: '/sistema/clientes-vinculados',
+      name: 'sistema-linked-customers',
+      component: () => import('@/features/system/linked-customers-settings/views/LinkedCustomerMoneySettingsView.vue'),
+      meta: {
+        layout: 'dashboard',
+        permission: ['read', 'Customer'] as RoutePermission,
+      },
+      beforeEnter: () => ((useAuthStore().memberships?.length ?? 0) > 1 ? true : { name: 'pos-customers' }),
+    },
     // ─── Shipping settings (ODD shipping-settings T1, S2) ────────────────────
     {
       path: '/sistema/envios',
@@ -919,6 +960,11 @@ router.beforeEach(async (to) => {
 
   // One tuple keeps its exact meaning; an array of tuples is «any of» (shared canAccess predicate).
   const requiredPermission = to.meta.permission as RoutePermission | RoutePermissionAnyOf | undefined
+  // linked-customers L13-F1 (handoff 76 §9.8): a tuple the server answers for every branch (e.g.
+  // read:InterBranchBalance → GET /inter-branch/store-credit/access) is waited for (bounded) so a
+  // direct URL is decided by it; a failed answer keeps the session check.
+  // S6: the answer is per user and branch; no user id or a single-branch user asks nothing.
+  await ensureServerAccess(requiredPermission, serverAccessScopeOf(authStore))
   if (requiredPermission && !canAccess(requiredPermission)) {
     return '/403'
   }

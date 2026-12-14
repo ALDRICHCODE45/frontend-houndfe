@@ -37,6 +37,9 @@ const useDebtPaymentMock = {
   catalogClearSignal: ref(0),
 }
 
+// linked-customers S6: PaymentsListSection reads the current branch (store-credit source labels).
+vi.mock('@/features/auth/stores/useAuthStore', () => ({ useAuthStore: () => ({ currentTenantId: 'centro' }) }))
+
 vi.mock('../../composables/useDebtPayment', () => ({
   useDebtPayment: () => useDebtPaymentMock,
 }))
