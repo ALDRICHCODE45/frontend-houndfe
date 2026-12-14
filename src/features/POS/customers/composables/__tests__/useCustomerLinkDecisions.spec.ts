@@ -95,7 +95,7 @@ describe('useCustomerLinkDecisions', () => {
     await decisions.send('c-1', [{ match: poniente, answer: 'SAME' }])
     expect(decisions.open.value).toBe(true)
     const [failed] = decisions.outcomes.value
-    expect(failed).toMatchObject({ state: 'failed', retryable: true, text: 'Otra persona estaba cambiando estos clientes al mismo tiempo. Reintenta.' })
+    expect(failed).toMatchObject({ state: 'failed', retryable: true, text: 'Otra persona estaba cambiando estos clientes al mismo tiempo. No se guardó nada.' })
     expect(decisions.summary.value).toBe('Se guardó el cliente. 1 respuesta no se pudo guardar; puedes reintentar.')
     await decisions.retry(failed!.key)
     expect(decisions.outcomes.value[0]).toMatchObject({ state: 'done', canBring: false })

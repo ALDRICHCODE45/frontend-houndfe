@@ -215,7 +215,7 @@ describe('POST /customer-links/decisions (§5.2)', () => {
     expect(words(403, 'TENANT_INACTIVE')).toBe('Esa sucursal está inactiva.')
     expect(words(403, 'NO_PERMISSION')).toBe('Te falta el permiso «Editar clientes» en esta sucursal.')
     expect(words(403)).toBe('Te falta el permiso «Editar clientes» en esta sucursal.')
-    expect(words(409, 'LINKED_CONCURRENT_UPDATE')).toBe('Otra persona estaba cambiando estos clientes al mismo tiempo. Reintenta.')
+    expect(words(409, 'LINKED_CONCURRENT_UPDATE')).toBe('Otra persona estaba cambiando estos clientes al mismo tiempo. No se guardó nada.')
     expect(words(409, 'ALREADY_LINKED')).toBe('Ya estaban vinculados.')
     expect(words(409, 'GROUP_CONFLICT')).toBe('No se pudo vincular: quedarían dos clientes de la misma sucursal juntos.')
     expect(words(400, 'CUSTOMERS_DO_NOT_MATCH')).toBe('Ya no comparten teléfono ni correo, así que no hay nada que decidir.')

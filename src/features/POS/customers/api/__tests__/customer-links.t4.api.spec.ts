@@ -98,7 +98,7 @@ describe('Possible duplicates inbox (§5.4)', () => {
     expect(inboxErrorMessage(httpError(400, 'CUSTOMERS_DO_NOT_MATCH'))).toMatch(/Ya no comparten/)
     expect(inboxErrorMessage(httpError(404, 'DECISION_NOT_FOUND'))).toMatch(/Otra persona ya lo resolvió|ya no está/)
     expect(inboxErrorMessage(httpError(409, 'ALREADY_LINKED'))).toMatch(/Ya estaban vinculados/)
-    expect(inboxErrorMessage(httpError(409))).toMatch(/cambió al mismo tiempo|Reintenta/)
+    expect(inboxErrorMessage(httpError(409))).toBe('Uno de los dos clientes cambió al mismo tiempo. No se guardó nada.')
     expect(inboxErrorMessage(httpError(500))).toMatch(/No se pudo/)
     // The §5.2 words stay as they were.
     expect(decisionErrorMessage(httpError(410, 'MATCH_TOKEN_EXPIRED'))).toMatch(/venció/)

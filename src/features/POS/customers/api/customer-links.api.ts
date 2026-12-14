@@ -340,7 +340,7 @@ const DECISION_ERRORS: Record<string, string> = {
   NOT_A_MEMBER: 'Ya no perteneces a esa sucursal.',
   TENANT_INACTIVE: 'Esa sucursal está inactiva.',
   NO_PERMISSION: 'Te falta el permiso «Editar clientes» en esta sucursal.',
-  LINKED_CONCURRENT_UPDATE: 'Otra persona estaba cambiando estos clientes al mismo tiempo. Reintenta.',
+  LINKED_CONCURRENT_UPDATE: 'Otra persona estaba cambiando estos clientes al mismo tiempo. No se guardó nada.',
   ALREADY_LINKED: 'Ya estaban vinculados.',
   GROUP_CONFLICT: 'No se pudo vincular: quedarían dos clientes de la misma sucursal juntos.',
   CUSTOMERS_DO_NOT_MATCH: 'Ya no comparten teléfono ni correo, así que no hay nada que decidir.',
@@ -372,7 +372,7 @@ export function inboxErrorMessage(error: unknown): string {
   const status = errorStatus(error)
   if (status === 403) return INBOX_ERRORS.NO_PERMISSION!
   if (status === 404) return INBOX_ERRORS.DECISION_NOT_FOUND!
-  if (status === 409) return 'Uno de los dos clientes cambió al mismo tiempo. Reintenta.'
+  if (status === 409) return 'Uno de los dos clientes cambió al mismo tiempo. No se guardó nada.'
   return 'No se pudo guardar. Reintenta en un momento.'
 }
 
