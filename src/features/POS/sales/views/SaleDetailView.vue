@@ -58,6 +58,8 @@ import { useSaleHoldExpire } from '../composables/useSaleHoldExpire'
 import { storeCreditBalanceOf } from '@/core/shared/payments/storeCredit'
 // linked-customers T3b (handoff 76 §9.7): «Registrar pago» with store credit of linked branches.
 import { mapLinkedStoreCredit } from '@/features/POS/customers/api/customer.api'
+// ODD move-sale T2 (doc 79): «Mover a otra sucursal…»; the panel loads only when opened.
+import SaleMovePanel from '../components/move/SaleMovePanel.vue'
 import '../styles/sales-detail-visual.css'
 
 declare const useToast: () => {
@@ -111,6 +113,18 @@ function goToCancelLabel() {
 const canCancelSale = computed(
   () => sale.value?.status === SALE_STATUS.CONFIRMED && authStore.userCan('delete', 'Sale'),
 )
+// ODD move-sale T2 (S7, doc 79 §8): move:Sale here AND a membership in another branch. A single-branch
+// user (or one without the key) sees the exact main menu and the panel never mounts, so no request.
+const canOfferMove = computed(
+  () =>
+    !!sale.value
+    && sale.value.status !== SALE_STATUS.DRAFT
+    && (authStore.memberships?.length ?? 0) > 1
+    && authStore.userCan('move', 'Sale'),
+)
+const moveOpen = ref(false)
+// Mounted on the first opening and kept, so closing still animates.
+const moveMounted = ref(false)
 // Handoff 74 §3.2: changing the expected deductions when cancelling needs its own permission.
 const canEditCancelDeductions = computed(() => authStore.userCan('update', 'RefundDeduction'))
 // §9.7: the sale customer's per-branch store credit (switch on + real group), for «Registrar pago».
@@ -321,6 +335,20 @@ const actionItems = computed(() => {
       disabled: false,
       onSelect: () => {
         sellerSlideoverOpen.value = true
+      },
+    })
+  }
+
+  // ODD move-sale T2 (board 02-b «Entrada»): before the separator; «Cancelar venta…» stays last.
+  if (canOfferMove.value) {
+    items.push({
+      key: 'move-sale',
+      label: 'Mover a otra sucursal…',
+      icon: 'i-lucide-arrow-left-right',
+      disabled: false,
+      onSelect: () => {
+        moveMounted.value = true
+        moveOpen.value = true
       },
     })
   }
@@ -889,6 +917,15 @@ watch(
         v-model:open="sellerSlideoverOpen"
         :sale-id="sale.id"
         portal-class="hf-theme hf-ui hf-form-overlay sales-detail-portal"
+      />
+      <SaleMovePanel
+        v-if="canOfferMove && moveMounted"
+        v-model:open="moveOpen"
+        :sale-id="sale.id"
+        :folio="sale.folio ?? null"
+        :total-cents="sale.totalCents"
+        :confirmed-at="sale.confirmedAt ?? null"
+        portal-class="sales-detail-portal"
       />
       <SaleCancelDialog
         :open="cancelModalOpen"

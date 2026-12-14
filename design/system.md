@@ -275,6 +275,15 @@ Source: `src/features/POS/customers/components/linked/` (feature `odd/tasks/link
 - **One click, one charge.** A charge confirm locks until the parent answers, the idempotency key changes or the sheet reopens (3 s fallback); a refusal is shown in words in the open sheet, balances are re-read, and nothing is re-sent by itself — the next confirm goes out with a new key.
 - **Cancel summary with store credit:** «Volvieron $X al saldo a favor, cada parte a la sucursal de donde salió.» and $0 pending when everything was paid with store credit.
 
+## Patterns from moving a sale (2026-12-14)
+Source: `src/features/POS/sales/components/move/` (feature `odd/tasks/move-sale.md`, handoff 79), live-checked in light and dark at 1440 and 390.
+
+- **Review slideover with numbered sections** (`SaleMovePanel.vue`). *What:* for one consequential action with several effects: 22px number tiles, sections split by hairlines, a «Qué va a pasar» summary list on `--hf-page`, and one sticky footer with the pending count («Falta 1 decisión»), a «Resolver» link (44px hit area) that focuses the first open item, a note tied to the disabled primary with `aria-describedby`, and the single primary named by its effect («Mover a Sucursal Norte»). Phones: full-height sheet; the footer keeps only what is missing (or «Todo listo») and the note.
+- **Inline resolution under a row** (`SaleMoveProducts.vue`, `SaleMoveCustomer.vue`). *What:* a row waiting for a decision gets the `--hf-warning-soft` tint and a «Falta elegir» badge; its radio cards sit in a bordered box under it; once resolved the badge turns info («Se copia» / «Se vincula») and the row title states the choice. An unavailable choice stays visible, disabled, with its reason («Sin coincidencias en Norte»). Reason chips inside a selected card keep a border (the selected fill is the same soft colour).
+- **Disabled destination card.** One sentence with the reason and the next step («Abre tu caja en Sucursal Norte para mover esta venta.»); a message explains when every destination is blocked.
+- **Expiring preview.** When the review expires (server `expiresAt`), an alert says so, the primary becomes an enabled «Revisar de nuevo», and the reason and choices are kept across the new preview. Times read in 24 h («15:21»).
+- **Expected-cash sentence.** When money moves between branches, one sentence names both branches and tills and what the person must check: «Centro esperará $300.00 menos en su caja y tu Caja 1 de Norte $300.00 más: asegúrate de que el efectivo esté ahí.» A closed origin cut reads «quedará como corrección después del corte».
+
 ## Counts
 HF color roles 23 (x2 themes, unchanged in this sync and in the overnight-features section); derived mixes 6; Nuxt role mappings 4; `--ui-*` aliases 17; Coco shades 44; font families 1 (3 declarations: `--hf-font`, `--font-sans`, `--shell-font`); weights 4 loaded, 3 in use; sizes 9; spacing steps 6; radius 3 HF plus 8 scale; shadows 3 plus 2 shell shadow values plus focus ring.
 

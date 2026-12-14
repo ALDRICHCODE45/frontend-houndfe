@@ -19,6 +19,8 @@ const APP_ACTIONS: AppAction[] = [
   'resolve',
   // reserved-stock T2 (handoff 70 §8.2): approve:ReservedStockOverride would drop silently without it.
   'approve',
+  // ODD move-sale T2 (doc 79 §8): move:Sale would drop silently without it.
+  'move',
   'manage',
 ]
 const APP_SUBJECTS: AppSubject[] = [

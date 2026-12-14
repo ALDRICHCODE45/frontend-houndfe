@@ -436,3 +436,14 @@ export const interBranchQueryKeys = {
   movements: (tenantId: string, branchTenantId: string | null) =>
     ['inter-branch', tenantId, 'movements', branchTenantId ?? 'all'] as const,
 }
+
+// ODD move-sale T2 (doc 79 §2, §3): per branch, person and sale; the preview also per target.
+// Outside the 'sales' prefix on purpose: a broad sales invalidation must not re-run a preview
+// (a new token) while the person is reviewing it.
+export const saleMoveQueryKeys = {
+  sale: (tenantId: string, userId: string, saleId: string) => ['sale-move', tenantId, userId, saleId] as const,
+  eligibility: (tenantId: string, userId: string, saleId: string) =>
+    ['sale-move', tenantId, userId, saleId, 'eligibility'] as const,
+  preview: (tenantId: string, userId: string, saleId: string, targetTenantId: string) =>
+    ['sale-move', tenantId, userId, saleId, 'preview', targetTenantId] as const,
+}

@@ -601,6 +601,12 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
       description:
         'Registrar, ver, editar y eliminar ventas sin restricciones, incluyendo pagos y vendedores.',
     },
+    // ODD move-sale T2 (doc 79 §8): needed in the two branches, plus being a member of both.
+    move: {
+      label: 'Mover ventas a otra sucursal',
+      description:
+        'Corregir una venta registrada en la sucursal equivocada: pasa su stock, dinero, folio y cliente a otra sucursal. Se necesita en las dos sucursales.',
+    },
   },
 
   SaleComment: {
