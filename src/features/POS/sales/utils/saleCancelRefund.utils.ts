@@ -264,20 +264,36 @@ export function refundDetailLink(refundId: string): string {
 }
 
 /**
- * Handoff 76 §9.7 (linked-customers L15-L4): whether a sale used another branch's store credit, as far
- * as its payment rows say (`sourceTenantId` on a store-credit row). Rows without it are unknown, so the
- * cancel keeps the plain wording and never claims another branch.
+ * Handoff 76 §9.7 «Detalle de venta»: the branch of another branch's store-credit part, `null` for this
+ * branch's part, any other method, a missing key (older backend) or a malformed value.
+ */
+export function storeCreditSourceOf(
+  payment: { method: string; storeCreditSource?: unknown },
+): { tenantId: string; branchName: string } | null {
+  if (payment.method.toUpperCase() !== 'STORE_CREDIT') return null
+  const source = payment.storeCreditSource as { tenantId?: unknown; branchName?: unknown } | null | undefined
+  if (!source || typeof source !== 'object') return null
+  if (typeof source.tenantId !== 'string' || !source.tenantId || typeof source.branchName !== 'string') return null
+  return { tenantId: source.tenantId, branchName: source.branchName }
+}
+
+/** «Saldo a favor · Sucursal Norte» for another branch's part (a branch gone reads «otra sucursal»). */
+export function storeCreditSourceLabel(branchName: string): string {
+  return `Saldo a favor · ${branchName.trim() || 'otra sucursal'}`
+}
+
+/**
+ * Handoff 76 §9.7 (linked-customers L15-L4): whether a sale used another branch's store credit, as its
+ * payment rows say (`storeCreditSource`). Without the key (older backend) it is unknown, so the cancel
+ * keeps the plain wording and never claims another branch.
  */
 export function usedOtherBranchStoreCredit(
-  payments: ReadonlyArray<{ method: string; sourceTenantId?: string }> | null | undefined,
+  payments: ReadonlyArray<{ method: string; storeCreditSource?: unknown }> | null | undefined,
   currentTenantId: string | null | undefined,
 ): boolean {
   if (!currentTenantId || !payments) return false
-  return payments.some(
-    (payment) =>
-      payment.method.toUpperCase() === 'STORE_CREDIT' &&
-      typeof payment.sourceTenantId === 'string' &&
-      payment.sourceTenantId.length > 0 &&
-      payment.sourceTenantId !== currentTenantId,
-  )
+  return payments.some((payment) => {
+    const source = storeCreditSourceOf(payment)
+    return source !== null && source.tenantId !== currentTenantId
+  })
 }

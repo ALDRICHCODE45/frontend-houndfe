@@ -225,17 +225,17 @@ describe('SaleDetailView — store credit of linked branches', () => {
     expect(plain.find('[data-testid="debt-modal"]').attributes('data-linked')).toBe('none')
   })
 
-  it('cancel: «a su sucursal» only when a store-credit row names another branch as its source', async () => {
-    const wrapper = mountWith({ payments: [STORE_PAYMENT, { ...STORE_PAYMENT, id: 'p2', sourceTenantId: 'centro' }] })
+  it('cancel: «a su sucursal» only when a store-credit row names another branch as its source (storeCreditSource)', async () => {
+    const wrapper = mountWith({ payments: [{ ...STORE_PAYMENT, storeCreditSource: null }, { ...STORE_PAYMENT, id: 'p2', storeCreditSource: { tenantId: 'centro', branchName: 'Sucursal Centro' } }] })
     await nextTick()
     expect(wrapper.find('[data-testid="cancel-dialog"]').attributes('data-note')).toBe('yes')
   })
 
-  it('cancel: store credit without known sources (GET /sales/:id today), this branch only, or no store credit: as before', async () => {
+  it('cancel: store credit without the key (older backend), this branch only (null), or no store credit: as before', async () => {
     const unknown = mountWith({ payments: [STORE_PAYMENT] })
     await nextTick()
     expect(unknown.find('[data-testid="cancel-dialog"]').attributes('data-note')).toBe('no')
-    const own = mountWith({ payments: [{ ...STORE_PAYMENT, sourceTenantId: 'norte' }] })
+    const own = mountWith({ payments: [{ ...STORE_PAYMENT, storeCreditSource: null }] })
     await nextTick()
     expect(own.find('[data-testid="cancel-dialog"]').attributes('data-note')).toBe('no')
     const noStore = mountWith({ payments: [{ ...STORE_PAYMENT, method: 'CASH' }] })

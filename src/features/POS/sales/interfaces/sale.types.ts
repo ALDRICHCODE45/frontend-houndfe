@@ -356,10 +356,11 @@ export interface SaleDetailPayment {
   paymentMethodName?: string
   paymentMethodSubtitle?: string | null
   /**
-   * Handoff 76 §9.7 (linked-customers L15-L4): the branch a `store_credit` row came from, when the
-   * server says it (GET /sales/:id does not carry it today; asked to the backend). Absent = unknown.
+   * Handoff 76 §9.7 «Detalle de venta» (backend fb1d54d7): another branch's store-credit part names its
+   * branch (`branchName` "" when that branch no longer exists); `null` for this branch's part and every
+   * other method. Absent on an older backend (= unknown). Read it through `storeCreditSourceOf`.
    */
-  sourceTenantId?: string
+  storeCreditSource?: { tenantId: string; branchName: string } | null
 }
 
 export type SaleTimelineEvent =
