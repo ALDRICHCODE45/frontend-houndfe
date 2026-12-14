@@ -19,6 +19,9 @@ const TYPE_LABELS: Record<MovementType, string> = {
   SALE_RESERVE: 'Apartado por venta',
   SALE_RELEASE: 'Liberación de apartado',
   UNIT_CONVERSION: 'Cambio de unidad',
+  // ODD move-sale T3 (doc 79 §5): without `move` the other branch is not named.
+  SALE_MOVE_RETURN: 'Venta movida a otra sucursal',
+  SALE_MOVE_SALE: 'Venta movida desde otra sucursal',
 }
 const REMOVAL_LABELS: Record<RemovalCause, string> = {
   PRODUCT_DELETED: 'Producto eliminado',
@@ -28,6 +31,24 @@ const REMOVAL_LABELS: Record<RemovalCause, string> = {
 const reasonLabel = (reason: AdjustmentReason) => ADJUSTMENT_REASONS.find(item => item.value === reason)?.label ?? ''
 
 export const movementTypeLabel = (type: MovementType) => TYPE_LABELS[type] ?? type
+
+const shortBranch = (name: string | null | undefined) => (name ?? '').trim().replace(/^sucursal\s+/i, '') || 'la otra sucursal'
+
+/**
+ * ODD move-sale T3 (doc 79 §5, §11; board 06): a moved sale's row names the other branch, and its
+ * detail the folio in the other one («Folio en Norte: A-31»); this branch's folio is the row's
+ * «Venta A-157» link, so it is not repeated.
+ */
+function moveRowText(movement: StockMovement): { label: string; detail: string } | null {
+  const move = movement.move
+  if (!move || (movement.type !== 'SALE_MOVE_RETURN' && movement.type !== 'SALE_MOVE_SALE')) return null
+  const out = movement.type === 'SALE_MOVE_RETURN'
+  const otherName = out ? move.targetBranchName : move.originBranchName
+  const there = out ? move.targetFolio : move.originFolio
+  const label = out ? `Venta movida a ${otherName ?? 'otra sucursal'}` : `Venta movida desde ${otherName ?? 'otra sucursal'}`
+  const detail = there ? `Folio en ${shortBranch(otherName)}: ${there}` : ''
+  return { label, detail }
+}
 
 /**
  * Handoff 73 §3.2 — a kardex figure without a server text (the delta always; balances on an older
@@ -100,10 +121,13 @@ function rowOf(
   untracked?: string,
   unit?: string | null,
 ): KardexRow {
+  const moved = moveRowText(movement)
   return {
-    key, kind, typeLabel: movementTypeLabel(movement.type), createdAt: movement.createdAt,
+    key, kind, typeLabel: moved?.label ?? movementTypeLabel(movement.type), createdAt: movement.createdAt,
     // A transfer row's note is its folio, already in its «Ver T4» link.
-    location: movementLocation(movement, untracked), detail: movement.group?.type === 'TRANSFER' && kind !== 'child' ? '' : movementDetail(movement), delta: movement.delta,
+    location: movementLocation(movement, untracked),
+    detail: moved && kind !== 'child' ? moved.detail : movement.group?.type === 'TRANSFER' && kind !== 'child' ? '' : movementDetail(movement),
+    delta: movement.delta,
     balanceAfter: movement.balanceAfter, productBalanceAfter: movement.productBalanceAfter,
     actor: actorOf(movement), parts: 1,
     // Handoff 50 §10: the server says which sale (and folio) a movement belongs to; split rows sit under the operation.

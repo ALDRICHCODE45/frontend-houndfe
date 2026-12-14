@@ -421,4 +421,17 @@ describe('useSaleCancellation — bulk lines in the restored count', () => {
     expect(toast.description).toContain('5 unidades restauradas')
     expect(toast.description).not.toContain('1202')
   })
+
+  // ODD move-sale T3 (doc 79 §11): the sale was moved meanwhile.
+  it('422 SALE_MOVED says it in words and re-reads the sale', async () => {
+    vi.mocked(saleApi.cancelSale).mockRejectedValue({ response: { status: 422, data: { statusCode: 422, error: 'SALE_MOVED', message: 'SALE_MOVED' } } })
+    const { composable, invalidateQueries } = mountComposable(() => 'sale-1')
+    expect(await composable.cancelSale('CUSTOMER_REQUEST')).toBeUndefined()
+    expect(toastAddMock).toHaveBeenCalledExactlyOnceWith({
+      title: 'Esta venta se movió a otra sucursal',
+      description: 'Quedó solo para consulta: ya no se puede cambiar aquí. No se cambió nada.',
+      color: 'warning',
+    })
+    expect(invalidatedKeys(invalidateQueries)).toContainEqual(saleQueryKeys.detail('tenant-1', 'sale-1'))
+  })
 })

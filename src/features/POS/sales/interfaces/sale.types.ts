@@ -1,3 +1,4 @@
+import type { SaleMoveLink } from './sale-move.types'
 import type { CustomerAddress } from '@/features/POS/customers/interfaces/customer.types'
 import type { PetSpecies, PetStatus } from '@/features/POS/customers/pets/pet.types'
 
@@ -265,6 +266,8 @@ export type SaleCommentErrorCode =
   | 'COMMENT_NOT_FOUND'
   | 'COMMENT_AUTHOR_FORBIDDEN'
   | 'SALE_NOT_FOUND'
+  // ODD move-sale T3 (doc 79 §11): 422, a MOVED sale takes no comments.
+  | 'SALE_MOVED'
 
 /** Handoff 73 §9.2: detail lines carry the bulk fields too (`quantity` in grams on a weight line). */
 export interface SaleDetailItem extends Omit<BulkLineFields, 'quantity' | 'unitPriceCents'> {
@@ -430,6 +433,10 @@ export interface SaleDetail {
   id: string
   folio: string
   status: SaleStatus
+  /** ODD move-sale T3 (doc 79 §7, phase 4): on the origin (MOVED), where it went; null otherwise. */
+  movedTo?: SaleMoveLink | null
+  /** On the new sale, where it came from; null otherwise. */
+  movedFrom?: SaleMoveLink | null
   channel: string
   register: string
   confirmedAt: string
@@ -1000,6 +1007,8 @@ export type SellerAssignmentErrorCode =
   | 'SALE_UPDATE_FORBIDDEN'
   // 422: the sale was cancelled meanwhile; nothing was written.
   | 'SALE_CANCELED'
+  // ODD move-sale T3 (doc 79 §11): 422, the sale was moved to another branch (read-only).
+  | 'SALE_MOVED'
 
 export class SellerAssignmentError extends Error {
   constructor(

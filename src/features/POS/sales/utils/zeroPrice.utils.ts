@@ -101,7 +101,8 @@ export function zeroPriceApprovalNote(flag: unknown): ZeroPriceApprovalNote | nu
 /** UX audit 4.3: one history entry per line a manager authorized at $0.00. */
 export interface SaleApprovalEvent {
   id: string
-  kind: 'gift' | 'unpriced_approved'
+  /** ODD move-sale T3: `move` is a «Movida a / Movida desde» entry (doc 79 §7), not an approval. */
+  kind: 'gift' | 'unpriced_approved' | 'move'
   /** The sale's confirmation time: line approvals are sent with the charge. */
   at: string
   /** «Autorizó regalo · Arnés · Chico» or «Autorizó vender sin precio · Collar». */

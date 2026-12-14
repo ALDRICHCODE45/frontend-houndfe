@@ -6,28 +6,39 @@
  *
  * Every reader is defensive: a malformed row is dropped, an unknown enum is dropped or falls back
  * to the safest value (a blocked target never reads as movable), an id the person may not see stays
- * null. The commit (`POST /sales/:id/move`) arrives with phase 2 (T3).
+ * null.
+ *
+ *   POST /sales/:id/move (Idempotency-Key)              §4, §11 phase 2 (T3): the move itself
  */
 import { http } from '@/core/shared/api/http'
 import type {
   SaleMoveBlocker,
+  SaleMoveChangedPart,
   SaleMoveCustomer,
   SaleMoveCustomerCandidate,
   SaleMoveCustomerOption,
   SaleMoveEligibility,
   SaleMoveLine,
   SaleMoveLineTarget,
+  SaleMoveLink,
   SaleMoveMethodOption,
+  SaleMoveMissing,
   SaleMoveOriginTill,
   SaleMovePayment,
   SaleMovePreview,
   SaleMoveProductCandidate,
   SaleMoveProductMatch,
   SaleMoveProductResolution,
+  SaleMoveRequest,
+  SaleMoveResult,
   SaleMoveTarget,
+  SaleMoveTargetProduct,
+  SaleMoveTargetProductPage,
   SaleMoveTargetTill,
   SaleMoveTotals,
+  SaleMoveWarning,
 } from '../interfaces/sale-move.types'
+import { SALE_MOVE_CHANGED_PARTS, SALE_MOVE_WARNINGS } from '../interfaces/sale-move.types'
 
 type Raw = Record<string, unknown>
 
@@ -53,16 +64,48 @@ export class SaleMoveBlockedError extends Error {
   }
 }
 
-/** Any other failure: the HTTP status (null = no answer, e.g. network) and the server code. */
+/** Extra fields of a refused move (§11): what changed, what is missing, which resolution is invalid. */
+export interface SaleMoveErrorDetails {
+  changed?: SaleMoveChangedPart[]
+  missing?: SaleMoveMissing
+  field?: string | null
+  reason?: string | null
+}
+
+/**
+ * Any other failure: the HTTP status (null = no answer, e.g. network) and the server code, plus the
+ * details a move refusal carries (empty for the reads).
+ */
 export class SaleMoveRequestError extends Error {
   readonly status: number | null
   readonly code: string | null
+  readonly changed: SaleMoveChangedPart[]
+  readonly missing: SaleMoveMissing | null
+  readonly field: string | null
+  readonly reason: string | null
 
-  constructor(status: number | null, code: string | null, message = 'SALE_MOVE_REQUEST_FAILED') {
+  constructor(status: number | null, code: string | null, message = 'SALE_MOVE_REQUEST_FAILED', details: SaleMoveErrorDetails = {}) {
     super(message)
     this.name = 'SaleMoveRequestError'
     this.status = status
     this.code = code
+    this.changed = details.changed ?? []
+    this.missing = details.missing ?? null
+    this.field = details.field ?? null
+    this.reason = details.reason ?? null
+  }
+}
+
+const strings = (value: unknown): string[] => list(value).filter((item): item is string => typeof item === 'string' && item.length > 0)
+
+function errorDetails(data: Raw | null): SaleMoveErrorDetails {
+  if (!data) return {}
+  const missingRaw = isRecord(data.missing) ? data.missing : null
+  return {
+    changed: list(data.changed).filter((part): part is SaleMoveChangedPart => oneOf(SALE_MOVE_CHANGED_PARTS, part)),
+    missing: missingRaw ? { lines: strings(missingRaw.lines), customer: missingRaw.customer === true, payments: strings(missingRaw.payments) } : undefined,
+    field: text(data.field),
+    reason: text(data.reason),
   }
 }
 
@@ -102,7 +145,7 @@ export function saleMoveErrorOf(error: unknown): SaleMoveBlockedError | SaleMove
     const all = [...blockers, ...fromCodes]
     return new SaleMoveBlockedError(all.map((blocker) => blocker.code), all)
   }
-  return new SaleMoveRequestError(status, code)
+  return new SaleMoveRequestError(status, code, 'SALE_MOVE_REQUEST_FAILED', errorDetails(data))
 }
 
 const PRODUCT_MATCHES: readonly SaleMoveProductMatch[] = ['SKU', 'BARCODE', 'BARCODE_TWIN', 'NAME']
@@ -271,6 +314,52 @@ export function parseSaleMovePreview(raw: unknown): SaleMovePreview {
   }
 }
 
+/** The 201 of the move. Without the new sale it is not a usable success (the caller confirms through the sale). */
+export function parseSaleMoveResult(raw: unknown): SaleMoveResult {
+  const body = isRecord(raw) ? raw : {}
+  const originSaleId = text(body.originSaleId)
+  const targetSaleId = text(body.targetSaleId)
+  if (!originSaleId || !targetSaleId) throw new SaleMoveRequestError(201, 'MOVE_RESULT_MALFORMED')
+  return {
+    originSaleId,
+    targetSaleId,
+    targetFolio: text(body.targetFolio),
+    warnings: list(body.warnings).filter((item): item is SaleMoveWarning => oneOf(SALE_MOVE_WARNINGS, item)),
+  }
+}
+
+/** §7 `movedTo` / `movedFrom` of `GET /sales/:id` (phase 4); null when absent or unusable. */
+export function parseSaleMoveLink(raw: unknown): SaleMoveLink | null {
+  if (!isRecord(raw)) return null
+  const by = isRecord(raw.by) ? { userId: text(raw.by.userId), name: text(raw.by.name) } : null
+  const link: SaleMoveLink = {
+    tenantId: text(raw.tenantId),
+    branchName: text(raw.branchName),
+    saleId: text(raw.saleId),
+    folio: text(raw.folio),
+    by,
+    at: text(raw.at),
+    reason: text(raw.reason),
+  }
+  return link.branchName || link.folio || link.tenantId ? link : null
+}
+
+function parseTargetProduct(raw: unknown): SaleMoveTargetProduct | null {
+  if (!isRecord(raw)) return null
+  const productId = text(raw.productId)
+  if (!productId) return null
+  return {
+    productId,
+    name: text(raw.name) ?? 'Producto',
+    variantId: text(raw.variantId),
+    variantName: text(raw.variantName),
+    sku: text(raw.sku),
+    barcode: text(raw.barcode),
+    linked: raw.linked === true,
+    stock: intOrNull(raw.stock),
+  }
+}
+
 export const saleMoveApi = {
   /** §2: without a target, the sale's own blockers and every possible target with its blockers. */
   async eligibility(saleId: string, targetTenantId?: string): Promise<SaleMoveEligibility> {
@@ -303,5 +392,33 @@ export const saleMoveApi = {
       throw saleMoveErrorOf(error)
     }
     return parseSaleMovePreview(data)
+  },
+
+  /** §3.1: products (one row per variant) of the destination that a LINK_EXISTING accepts. Read only. */
+  async targetProducts(saleId: string, targetTenantId: string, q: string, cursor?: string | null, limit = 20): Promise<SaleMoveTargetProductPage> {
+    const params: Record<string, string | number> = { targetTenantId, q: q.trim(), limit }
+    if (cursor) params.cursor = cursor
+    let data: unknown
+    try {
+      ;({ data } = await http.get<unknown>(`/sales/${saleId}/move/target-products`, { params }))
+    } catch (error) {
+      throw saleMoveErrorOf(error)
+    }
+    const body = isRecord(data) ? data : {}
+    return { items: compact(list(body.items).map(parseTargetProduct)), nextCursor: text(body.nextCursor) }
+  },
+
+  /**
+   * §4, §11: the move, all or nothing. ONE request per call: nothing here retries. The caller owns
+   * the Idempotency-Key (the same key with the same body replays the same 201).
+   */
+  async move(saleId: string, body: SaleMoveRequest, idempotencyKey: string): Promise<SaleMoveResult> {
+    let data: unknown
+    try {
+      ;({ data } = await http.post<unknown>(`/sales/${saleId}/move`, body, { headers: { 'Idempotency-Key': idempotencyKey } }))
+    } catch (error) {
+      throw saleMoveErrorOf(error)
+    }
+    return parseSaleMoveResult(data)
   },
 }

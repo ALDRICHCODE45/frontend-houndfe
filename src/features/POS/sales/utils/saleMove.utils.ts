@@ -76,6 +76,70 @@ export function cashMovedCents(preview: Pick<SaleMovePreview, 'payments' | 'tota
   return Math.max(0, cash - Math.max(0, preview.totals.changeDueCents))
 }
 
+export interface CashSplit {
+  tenderedCents: number
+  changeCents: number
+  movedCents: number
+}
+
+/**
+ * L7-L1 (doc 79 §11): per cash payment, what was tendered, the change it gave back and what stayed
+ * in the drawer (and therefore moves). The change comes back from the cash payments in order, like
+ * the server (`move-command.ts`). Keyed by payment id; non-cash payments are absent.
+ */
+export function cashPaymentSplits(preview: Pick<SaleMovePreview, 'payments' | 'totals'>): Map<string, CashSplit> {
+  let change = Math.max(0, preview.totals.changeDueCents)
+  const splits = new Map<string, CashSplit>()
+  for (const payment of preview.payments) {
+    if (payment.method !== 'CASH') continue
+    const back = Math.min(change, payment.amountCents)
+    change -= back
+    splits.set(payment.paymentId, { tenderedCents: payment.amountCents, changeCents: back, movedCents: payment.amountCents - back })
+  }
+  return splits
+}
+
+/** «Recibido $500.00 · cambio $200.00 · se mueve $300.00»; null without change (the amount is what moves). */
+export function cashSplitText(split: CashSplit): string | null {
+  if (split.changeCents <= 0) return null
+  return `Recibido ${formatCentsMXN(split.tenderedCents)} · cambio ${formatCentsMXN(split.changeCents)} · se mueve ${formatCentsMXN(split.movedCents)}`
+}
+
+/** The phase-3 sentence for a closed (or counting) origin cut: the move is refused for now. */
+export function originClosedText(preview: Pick<SaleMovePreview, 'originTill'>, originName: string | null): string {
+  const till = preview.originTill?.registerName
+  const origin = branchShortName(originName)
+  return `El corte de ${till ? `${till} de ${origin}` : origin} ya se cerró: por ahora no se puede mover; pronto se podrá como corrección después del corte.`
+}
+
+/**
+ * L7-L2: the summary «Dinero» line. It only claims what the preview says leaves the origin till
+ * (per method, cash net of the change) and says in words that a payment not recorded in that till
+ * moves no till money; never the tendered sum or the sale total.
+ */
+export function moneySummary(
+  preview: SaleMovePreview,
+  context: { originName: string | null; tillName: string | null },
+): string {
+  const origin = branchShortName(context.originName)
+  const target = branchShortName(preview.targetName)
+  const till = context.tillName ? `tu ${context.tillName} de ${target}` : `tu caja de ${target}`
+  if (!preview.originTill) {
+    return `Esta venta no dejó movimientos en ninguna caja de ${origin}: los pagos quedan registrados en ${till} sin mover dinero de caja.`
+  }
+  if (preview.originTill.status === 'CLOSED') return originClosedText(preview, context.originName)
+  const splits = cashPaymentSplits(preview)
+  const byMethod = new Map<string, number>()
+  for (const payment of preview.payments) {
+    const amount = splits.get(payment.paymentId)?.movedCents ?? payment.amountCents
+    if (amount <= 0) continue
+    const label = formatPaymentMethod(payment.method)
+    byMethod.set(label, (byMethod.get(label) ?? 0) + amount)
+  }
+  const parts = [...byMethod].map(([label, cents]) => `${label} ${formatCentsMXN(cents)}`).join(', ')
+  return `Lo que esta venta dejó en ${preview.originTill.registerName} de ${origin}${parts ? ` (${parts})` : ''} sale de su registro y entra al de ${till}. Un pago que no quedó registrado en esa caja no mueve dinero de caja.`
+}
+
 export interface CashNotice {
   tone: 'warning' | 'neutral'
   text: string
@@ -298,7 +362,11 @@ export function reconcileMoveChoices(preview: SaleMovePreview, previous: MoveCho
     if (!choice || !line.target.options.includes(choice.mode)) continue
     if (choice.mode === 'LINK_EXISTING') {
       const stillThere = line.target.candidates.some((candidate) => candidate.productId === choice.targetProductId)
-      lines[line.lineId] = { mode: 'LINK_EXISTING', targetProductId: stillThere ? choice.targetProductId : null }
+      // T3 item 8 (§3): a product found with «Buscar uno de …» is any readable product there; the
+      // server validates it at the move (RESOLUTION_INVALID with the reason).
+      if (!stillThere && choice.targetProductId && choice.targetName)
+        lines[line.lineId] = { mode: 'LINK_EXISTING', targetProductId: choice.targetProductId, targetName: choice.targetName }
+      else lines[line.lineId] = { mode: 'LINK_EXISTING', targetProductId: stillThere ? choice.targetProductId : null }
     } else {
       lines[line.lineId] = { mode: choice.mode, targetProductId: null }
     }
@@ -354,7 +422,7 @@ export interface MovePendingItem {
 }
 
 /** What is still missing before the move, in the panel's order (footer «N por resolver»). */
-export function movePending(preview: SaleMovePreview, choices: MoveChoices, reason: ReasonState): MovePendingItem[] {
+export function movePending(preview: SaleMovePreview, choices: MoveChoices, reason: ReasonState, originName: string | null = null): MovePendingItem[] {
   const items: MovePendingItem[] = []
   const target = branchShortName(preview.targetName)
   if (!reason.valid) items.push({ key: 'reason', label: 'Falta el motivo', anchor: 'reason', blocking: false })
@@ -379,6 +447,9 @@ export function movePending(preview: SaleMovePreview, choices: MoveChoices, reas
     else if (!choices.methods[payment.paymentId])
       items.push({ key: `pay-${payment.paymentId}`, label: `Falta elegir el método de ${target} para ${label}`, anchor: `pay-${payment.paymentId}`, blocking: false })
   }
+  // Doc 79 §11 phase 2: a closed or counting origin cut is refused (ORIGIN_TILL_CLOSED_NOT_YET_SUPPORTED).
+  if (preview.originTill?.status === 'CLOSED')
+    items.push({ key: 'origin-closed', label: originClosedText(preview, originName).split(';')[0]!, anchor: 'till', blocking: true })
   if (preview.targetTills.length === 0)
     items.push({ key: 'till', label: `Abre tu caja en ${fullName(preview.targetName)} para mover esta venta`, anchor: 'till', blocking: true })
   else if (!choices.tillId)

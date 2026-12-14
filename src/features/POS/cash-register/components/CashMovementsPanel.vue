@@ -93,6 +93,9 @@ const MOVEMENT_LABELS: Record<CashMovementKind, string> = {
   SALE_CHANGE: 'Cambio de venta',
   REFUND_SETTLEMENT: 'Liquidación de reembolso',
   DRIVER_HANDOVER: 'Efectivo de repartidor',
+  // ODD move-sale T3 (doc 79 §6): the row does not carry the other branch, so it is not named.
+  SALE_MOVED_OUT: 'Venta movida a otra sucursal',
+  SALE_MOVED_IN: 'Venta movida desde otra sucursal',
 }
 
 const right = { class: { th: 'text-right', td: 'text-right' } }

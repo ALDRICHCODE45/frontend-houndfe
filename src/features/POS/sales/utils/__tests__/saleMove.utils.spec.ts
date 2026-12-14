@@ -7,6 +7,9 @@ import {
   branchShortName,
   cashMovedCents,
   cashNotice,
+  cashPaymentSplits,
+  cashSplitText,
+  moneySummary,
   moveBlockerCopy,
   movePending,
   previewDeadline,
@@ -234,6 +237,14 @@ describe('pending items (footer, «Resolver»)', () => {
     ])
   })
 
+  it('phase 2: a closed origin cut blocks the move, said in words', () => {
+    const choices: MoveChoices = { ...reconcileMoveChoices(base, empty()), lines: { l2: { mode: 'COPY', targetProductId: null } }, customer: { mode: 'NO_CUSTOMER', targetCustomerId: null, matchToken: null } }
+    const closed = { ...base, originTill: { cashSessionId: 'o', status: 'CLOSED' as const, registerName: 'Caja 1' } }
+    expect(movePending(closed, choices, reasonState('Error de sucursal'), 'Sucursal Centro')).toEqual([
+      { key: 'origin-closed', label: 'El corte de Caja 1 de Centro ya se cerró: por ahora no se puede mover', anchor: 'till', blocking: true },
+    ])
+  })
+
   it('nothing pending when everything is chosen', () => {
     const choices: MoveChoices = { ...reconcileMoveChoices(base, empty()), lines: { l2: { mode: 'COPY', targetProductId: null } }, customer: { mode: 'NO_CUSTOMER', targetCustomerId: null, matchToken: null } }
     expect(movePending(base, choices, reasonState('Error de sucursal'))).toEqual([])
@@ -249,5 +260,69 @@ describe('preview expiry (15 min, expiresAt)', () => {
     expect(previewDeadline(null, received)).toBe(received + 15 * 60_000)
     expect(previewDeadline('2026-12-14T19:00:00.000Z', received)).toBe(received + 15 * 60_000)
     expect(previewDeadline('2026-12-15T19:00:00.000Z', received)).toBe(received + 15 * 60_000)
+  })
+})
+
+// ODD move-sale T3 Part A (L7 findings L1, L2).
+describe('L1: what each cash payment moves (tendered, change, moves)', () => {
+  it('a cash payment with change says the tendered amount AND what moves', () => {
+    const splits = cashPaymentSplits(base)
+    expect(splits.get('cash')).toEqual({ tenderedCents: 50000, changeCents: 20000, movedCents: 30000 })
+    expect(splits.has('card')).toBe(false)
+    expect(cashSplitText(splits.get('cash')!)).toBe('Recibido $500.00 · cambio $200.00 · se mueve $300.00')
+  })
+
+  it('the change comes back from the cash payments in order (like the server)', () => {
+    const two = {
+      ...base,
+      payments: [
+        { paymentId: 'c1', method: 'CASH', amountCents: 30000, originMethodName: null, targetMethodOptions: null },
+        { paymentId: 'c2', method: 'CASH', amountCents: 20000, originMethodName: null, targetMethodOptions: null },
+      ],
+      totals: { ...base.totals, changeDueCents: 40000 },
+    }
+    const splits = cashPaymentSplits(two)
+    expect(splits.get('c1')).toEqual({ tenderedCents: 30000, changeCents: 30000, movedCents: 0 })
+    expect(splits.get('c2')).toEqual({ tenderedCents: 20000, changeCents: 10000, movedCents: 10000 })
+  })
+
+  it('without change there is no extra line (the amount is what moves)', () => {
+    const splits = cashPaymentSplits({ ...base, totals: { ...base.totals, changeDueCents: 0 } })
+    expect(cashSplitText(splits.get('cash')!)).toBeNull()
+  })
+})
+
+describe('L2: the «Dinero» line only claims what leaves the origin till', () => {
+  const ctx = { originName: 'Sucursal Centro', tillName: 'Caja 1' }
+  it('open origin till: per method, cash net of the change, never the tendered sum', () => {
+    const text = moneySummary(base, ctx)
+    expect(text).toBe(
+      'Lo que esta venta dejó en Caja 1 de Centro (Efectivo $300.00, Tarjeta de débito $189.00) sale de su registro y entra al de tu Caja 1 de Norte. Un pago que no quedó registrado en esa caja no mueve dinero de caja.',
+    )
+    expect(text).not.toContain('$689.00')
+  })
+
+  it('no till movement: said in words, no amount claimed', () => {
+    expect(moneySummary({ ...base, originTill: null }, ctx)).toBe(
+      'Esta venta no dejó movimientos en ninguna caja de Centro: los pagos quedan registrados en tu Caja 1 de Norte sin mover dinero de caja.',
+    )
+  })
+
+  it('closed origin cut: says it cannot move yet (phase 3)', () => {
+    expect(moneySummary({ ...base, originTill: { cashSessionId: 'o', status: 'CLOSED', registerName: 'Caja 1' } }, ctx)).toBe(
+      'El corte de Caja 1 de Centro ya se cerró: por ahora no se puede mover; pronto se podrá como corrección después del corte.',
+    )
+  })
+})
+
+// ODD move-sale T3 item 8 (doc 79 §3, §3.1): LINK_EXISTING accepts any readable product of the destination.
+describe('a product found by search survives a new preview', () => {
+  it('keeps a searched pick (with its name) even when it is not a candidate', () => {
+    const previous: MoveChoices = { ...empty(), lines: { l2: { mode: 'LINK_EXISTING', targetProductId: 'p-searched', targetName: 'Collar Kong · M' } } }
+    expect(reconcileMoveChoices(base, previous).lines.l2).toEqual({ mode: 'LINK_EXISTING', targetProductId: 'p-searched', targetName: 'Collar Kong · M' })
+  })
+  it('an unknown id without a name (not from search) is still dropped', () => {
+    const previous: MoveChoices = { ...empty(), lines: { l2: { mode: 'LINK_EXISTING', targetProductId: 'gone' } } }
+    expect(reconcileMoveChoices(base, previous).lines.l2).toEqual({ mode: 'LINK_EXISTING', targetProductId: null })
   })
 })

@@ -49,6 +49,8 @@ export const SALE_STATUS = {
   DRAFT: 'DRAFT',
   CONFIRMED: 'CONFIRMED',
   CANCELED: 'CANCELED',
+  // ODD move-sale T3 (doc 79 §7): the origin of a move; read-only, out of the origin totals.
+  MOVED: 'MOVED',
 } as const
 
 // ─── SALE_PAYMENT_STATUS (UPPERCASE, backend v1) ─────────────────────────────

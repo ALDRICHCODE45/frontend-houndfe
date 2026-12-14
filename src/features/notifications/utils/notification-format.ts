@@ -44,6 +44,8 @@ const TYPE_META: Record<string, NotificationMeta> = {
   'refund.bot_cancel_pending': { icon: 'i-lucide-rotate-ccw', tone: 'warning', label: 'Reembolso pendiente' },
   'sale.cancel_approval_pending': { icon: 'i-lucide-shield-question', tone: 'warning', label: 'Aprobación pendiente' },
   'sale.cancel_approval_reminder': { icon: 'i-lucide-alarm-clock', tone: 'warning', label: 'Cancelación sin decidir' },
+  // ODD move-sale T3 (doc 79 §7): a sale of this branch was moved to / from another one. Informative.
+  SALE_MOVED: { icon: 'i-lucide-arrow-left-right', tone: 'info', label: 'Venta movida' },
 }
 
 /** Handoff 74 §9: server titles of the bot cancellation notices (the server sends them; kept for tests and fallbacks). */

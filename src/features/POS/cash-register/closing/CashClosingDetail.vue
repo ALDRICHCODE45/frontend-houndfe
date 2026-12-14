@@ -124,6 +124,12 @@ const manualMovements = computed(() => {
 })
 const saleRoute = (saleId: string) => ({ name: 'pos-sale-detail', params: { id: saleId } })
 const isCanceledSale = (sale: CashClosingSale) => sale.saleStatus === 'CANCELED'
+// ODD move-sale T3 (doc 79 §11): money moved out of this till (origin, MOVED) or into it (destination).
+function movedNote(sale: CashClosingSale): string | null {
+  if (typeof sale.movedOutCents === 'number' && sale.movedOutCents > 0) return `Movida a otra sucursal · salieron ${money(sale.movedOutCents)}`
+  if (typeof sale.movedInCents === 'number' && sale.movedInCents > 0) return `Movida desde otra sucursal · entraron ${money(sale.movedInCents)}`
+  return sale.saleStatus === 'MOVED' ? 'Movida a otra sucursal' : null
+}
 const pendingRefund = (sale: CashClosingSale) =>
   typeof sale.pendingRefundCents === 'number' && sale.pendingRefundCents > 0 ? sale.pendingRefundCents : 0
 const hasPendingRefunds = computed(() => (sales.value ?? []).some((sale) => pendingRefund(sale) > 0))
@@ -355,6 +361,7 @@ async function runPdf(mode: 'view' | 'download') {
                     >{{ saleFolioLabel(sale.saleFolio) }}</RouterLink>
                     <span v-else>{{ saleFolioLabel(sale.saleFolio) }}</span>
                     <span v-if="isCanceledSale(sale)" class="cd-badge" data-testid="cash-closing-sale-canceled">Cancelada</span>
+                    <span v-if="movedNote(sale)" class="cd-badge" data-testid="cash-closing-sale-moved">{{ movedNote(sale) }}</span>
                   </td>
                   <td class="cd-num" data-label="Cobrado">{{ money(sale.paymentsCents) }}</td>
                   <td class="cd-num" data-label="Cambio">{{ money(sale.changeCents) }}</td>

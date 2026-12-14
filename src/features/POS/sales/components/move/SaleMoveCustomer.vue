@@ -12,6 +12,8 @@ import { branchShortName } from '../../utils/saleMove.utils'
 import type { SaleMoveCustomer, SaleMoveCustomerChoice } from '../../interfaces/sale-move.types'
 
 const props = defineProps<{
+  /** T3: a 409 CONFLICT said this part changed since the preview the person reviewed. */
+  changed?: boolean
   customer: SaleMoveCustomer
   choice: SaleMoveCustomerChoice | null
   originName: string | null
@@ -91,6 +93,7 @@ function chooseCandidate(customerId: string) {
     <div class="sale-move-sech">
       <span class="sale-move-secnum" aria-hidden="true">3</span>
       <h3 id="sale-move-customer-title">Cliente</h3>
+      <StatusBadge v-if="changed" label="Cambió" tone="warning" aria-prefix="Sección:" data-testid="sale-move-changed" />
     </div>
 
     <div v-if="customer.status === 'NONE'" class="sale-move-pnl">

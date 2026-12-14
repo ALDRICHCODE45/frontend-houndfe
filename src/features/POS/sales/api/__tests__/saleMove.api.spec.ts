@@ -203,3 +203,89 @@ describe('saleMoveApi.preview (§3, §11)', () => {
     expect(network).toMatchObject({ status: null, code: null })
   })
 })
+
+// ODD move-sale T3 (doc 79 §4, §11): the commit.
+describe('saleMoveApi.move (§4, §11)', () => {
+  beforeEach(() => vi.mocked(http.post).mockReset())
+
+  const BODY = {
+    targetTenantId: 'norte',
+    targetCashSessionId: 'cs-n',
+    reason: 'Se registró en Centro por error',
+    token: 'tok-1',
+    productResolutions: [{ lineId: 'l2', mode: 'COPY' as const }],
+    customerResolution: { mode: 'NO_CUSTOMER' as const },
+    paymentMethodResolutions: [{ paymentId: 'pay-card', targetPaymentMethodId: 'pm-1' }],
+  }
+
+  it('POSTs /sales/:id/move with the Idempotency-Key header and parses the 201', async () => {
+    vi.mocked(http.post).mockResolvedValueOnce({
+      data: { originSaleId: 'sale-1', targetSaleId: 'sale-n', targetFolio: 'A-202612-000031', warnings: ['IMAGES_NOT_COPIED', 'NEGATIVE_STOCK', 3] },
+    })
+    const result = await saleMoveApi.move('sale-1', BODY, 'key-1')
+    expect(http.post).toHaveBeenCalledTimes(1)
+    expect(http.post).toHaveBeenCalledWith('/sales/sale-1/move', BODY, { headers: { 'Idempotency-Key': 'key-1' } })
+    expect(result).toEqual({ originSaleId: 'sale-1', targetSaleId: 'sale-n', targetFolio: 'A-202612-000031', warnings: ['IMAGES_NOT_COPIED', 'NEGATIVE_STOCK'] })
+  })
+
+  it('a refusal keeps its details: changed[], missing{}, field/reason', async () => {
+    vi.mocked(http.post).mockRejectedValueOnce(axiosError(409, { code: 'CONFLICT', changed: ['STOCK', 'TILLS', 'NOPE'] }))
+    const conflict = await saleMoveApi.move('sale-1', BODY, 'k').catch((error) => error)
+    expect(conflict).toBeInstanceOf(SaleMoveRequestError)
+    expect(conflict).toMatchObject({ status: 409, code: 'CONFLICT', changed: ['STOCK', 'TILLS'] })
+
+    vi.mocked(http.post).mockRejectedValueOnce(
+      axiosError(400, { code: 'RESOLUTION_REQUIRED', missing: { lines: ['l2', 4], customer: true, payments: ['pay-card'] } }),
+    )
+    const missing = await saleMoveApi.move('sale-1', BODY, 'k').catch((error) => error)
+    expect(missing).toMatchObject({ status: 400, code: 'RESOLUTION_REQUIRED', missing: { lines: ['l2'], customer: true, payments: ['pay-card'] } })
+
+    vi.mocked(http.post).mockRejectedValueOnce(axiosError(400, { error: 'RESOLUTION_INVALID', field: 'productResolutions', reason: 'SKU_TAKEN' }))
+    const invalid = await saleMoveApi.move('sale-1', BODY, 'k').catch((error) => error)
+    expect(invalid).toMatchObject({ status: 400, code: 'RESOLUTION_INVALID', field: 'productResolutions', reason: 'SKU_TAKEN' })
+  })
+
+  it('a network failure has no status (the caller must confirm through the sale)', async () => {
+    vi.mocked(http.post).mockRejectedValueOnce(Object.assign(new Error('Network Error'), { isAxiosError: true }))
+    const error = await saleMoveApi.move('sale-1', BODY, 'k').catch((caught) => caught)
+    expect(error).toMatchObject({ status: null, code: null })
+  })
+
+  it('a 201 without the new sale is read as malformed (never as a success)', async () => {
+    vi.mocked(http.post).mockResolvedValueOnce({ data: { originSaleId: 'sale-1' } })
+    const error = await saleMoveApi.move('sale-1', BODY, 'k').catch((caught) => caught)
+    expect(error).toMatchObject({ status: 201, code: 'MOVE_RESULT_MALFORMED' })
+  })
+})
+
+// ODD move-sale T3 item 8 (doc 79 §3.1): search a product of the destination for LINK_EXISTING.
+describe('saleMoveApi.targetProducts (§3.1)', () => {
+  beforeEach(() => vi.mocked(http.get).mockReset())
+
+  it('GETs with the target, the trimmed text and the cursor; keeps only well-formed rows', async () => {
+    vi.mocked(http.get).mockResolvedValueOnce({
+      data: {
+        items: [
+          { productId: 'p1', name: 'Croquetas 2kg', variantId: null, variantName: null, sku: 'CRO-2', barcode: '750', linked: true, stock: -1 },
+          { productId: 'p2', name: 'Collar', variantId: 'v1', variantName: 'M', sku: null, barcode: null, linked: false, stock: null },
+          { name: 'sin id' },
+        ],
+        nextCursor: 'c2',
+      },
+    })
+    const page = await saleMoveApi.targetProducts('sale-1', 'norte', '  croq ', 'c1')
+    expect(http.get).toHaveBeenCalledWith('/sales/sale-1/move/target-products', { params: { targetTenantId: 'norte', q: 'croq', limit: 20, cursor: 'c1' } })
+    expect(page).toEqual({
+      items: [
+        { productId: 'p1', name: 'Croquetas 2kg', variantId: null, variantName: null, sku: 'CRO-2', barcode: '750', linked: true, stock: -1 },
+        { productId: 'p2', name: 'Collar', variantId: 'v1', variantName: 'M', sku: null, barcode: null, linked: false, stock: null },
+      ],
+      nextCursor: 'c2',
+    })
+  })
+
+  it('a refusal keeps status and code', async () => {
+    vi.mocked(http.get).mockRejectedValueOnce(axiosError(403, { code: 'NO_PERMISSION' }))
+    await expect(saleMoveApi.targetProducts('sale-1', 'norte', 'x')).rejects.toMatchObject({ status: 403, code: 'NO_PERMISSION' })
+  })
+})

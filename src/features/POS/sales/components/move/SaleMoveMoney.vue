@@ -7,14 +7,17 @@
  * arrived where it was charged (owner decision 2026-12-14). Moving cash changes the expected cash of
  * both tills (§6), and the sentence says so.
  */
+import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { computed } from 'vue'
 import { HfRadioCards, type HfRadioCardItem } from '@/core/shared/components/selection'
 import { formatCentsMXN } from '../../utils/currency.utils'
 import { formatPaymentMethod } from '../../utils/salePaymentMethod.utils'
-import { branchShortName, cashNotice } from '../../utils/saleMove.utils'
+import { branchShortName, cashNotice, cashPaymentSplits, cashSplitText, originClosedText } from '../../utils/saleMove.utils'
 import type { SaleMovePayment, SaleMovePreview } from '../../interfaces/sale-move.types'
 
 const props = defineProps<{
+  /** T3: a 409 CONFLICT said this part changed since the preview the person reviewed. */
+  changed?: boolean
   preview: SaleMovePreview
   methods: Readonly<Record<string, string>>
   tillId: string | null
@@ -32,7 +35,19 @@ const short = computed(() => branchShortName(props.preview.targetName))
 const full = computed(() => props.preview.targetName ?? 'la otra sucursal')
 const originShort = computed(() => branchShortName(props.originName))
 const chosenTill = computed(() => props.preview.targetTills.find((till) => till.cashSessionId === props.tillId) ?? null)
-const notice = computed(() => cashNotice(props.preview, { originName: props.originName, tillName: chosenTill.value?.registerName ?? null }))
+// Phase 2 (doc 79 §11): a closed or counting origin cut cannot be moved yet (409 ORIGIN_TILL_CLOSED_NOT_YET_SUPPORTED).
+const notice = computed(() =>
+  props.preview.originTill?.status === 'CLOSED'
+    ? { tone: 'warning' as const, text: originClosedText(props.preview, props.originName) }
+    : cashNotice(props.preview, { originName: props.originName, tillName: chosenTill.value?.registerName ?? null }),
+)
+// L7-L1: per cash payment, the tendered amount, the change and what moves.
+const splits = computed(() => cashPaymentSplits(props.preview))
+const movedAmount = (payment: SaleMovePayment) => splits.value.get(payment.paymentId)?.movedCents ?? payment.amountCents
+function splitText(payment: SaleMovePayment): string | null {
+  const split = splits.value.get(payment.paymentId)
+  return split ? cashSplitText(split) : null
+}
 
 const tillItems = computed<HfRadioCardItem[]>(() =>
   props.preview.targetTills.map((till) => ({
@@ -50,7 +65,7 @@ function originLine(payment: SaleMovePayment): string {
   if (till)
     parts.push(
       till.status === 'CLOSED'
-        ? `Corrección después del corte de ${till.registerName} de ${originShort.value}`
+        ? `Corte de ${till.registerName} de ${originShort.value} ya cerrado`
         : `Sale del registro de ${till.registerName} de ${originShort.value}`,
     )
   return parts.join(' · ')
@@ -70,10 +85,11 @@ function chosenIsSuggested(payment: SaleMovePayment): boolean {
 </script>
 
 <template>
-  <section class="sale-move-sec" aria-labelledby="sale-move-money-title" data-testid="sale-move-money">
+  <section id="sale-move-money" class="sale-move-sec" aria-labelledby="sale-move-money-title" data-testid="sale-move-money">
     <div class="sale-move-sech">
       <span class="sale-move-secnum" aria-hidden="true">4</span>
       <h3 id="sale-move-money-title">Dinero y caja</h3>
+      <StatusBadge v-if="changed" label="Cambió" tone="warning" aria-prefix="Sección:" data-testid="sale-move-changed" />
       <span class="sale-move-count hf-figure"><b>{{ formatCentsMXN(preview.totals.totalCents) }}</b></span>
     </div>
     <p class="sale-move-d">Los pagos se registran en {{ full }} con los mismos montos.</p>
@@ -81,15 +97,16 @@ function chosenIsSuggested(payment: SaleMovePayment): boolean {
     <div class="sale-move-pays" role="table" :aria-label="`Pagos y a dónde van en ${short}`">
       <div class="sale-move-payh" role="row">
         <span role="columnheader">Pago</span>
-        <span role="columnheader" class="sale-move-r">Monto</span>
+        <span role="columnheader" class="sale-move-r">Se mueve</span>
         <span role="columnheader">En {{ full }}</span>
       </div>
       <div v-for="payment in preview.payments" :id="`sale-move-pay-${payment.paymentId}`" :key="payment.paymentId" class="sale-move-pay" role="row">
         <span role="cell">
           <span class="sale-move-nm">{{ formatPaymentMethod(payment.method) }}</span>
+          <span v-if="splitText(payment)" class="sale-move-sub hf-figure" :data-testid="`sale-move-cash-split-${payment.paymentId}`">{{ splitText(payment) }}</span>
           <span v-if="originLine(payment)" class="sale-move-sub">{{ originLine(payment) }}</span>
         </span>
-        <span role="cell" class="sale-move-amt">{{ formatCentsMXN(payment.amountCents) }}</span>
+        <span role="cell" class="sale-move-amt">{{ formatCentsMXN(movedAmount(payment)) }}</span>
         <span role="cell" class="sale-move-pay-to">
           <template v-if="payment.targetMethodOptions === null">
             <span>Efectivo de {{ chosenTill ? `tu ${chosenTill.registerName}` : 'tu caja' }} de {{ short }}</span>

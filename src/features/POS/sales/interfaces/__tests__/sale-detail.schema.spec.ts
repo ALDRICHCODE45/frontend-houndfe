@@ -254,3 +254,18 @@ describe('parseSaleDetail', () => {
     expect(sale.cancelReason).toBe('CUSTOMER_REQUEST')
   })
 })
+
+// ODD move-sale T3 (doc 79 §7, phase 4): the trail of a move, read defensively.
+describe('parseSaleDetail — movedTo / movedFrom', () => {
+  it('reads both links; junk or absence reads null', () => {
+    const sale = parseSaleDetail({
+      ...base,
+      status: 'MOVED',
+      movedTo: { tenantId: 'norte', branchName: 'Sucursal Norte', saleId: null, folio: 'A-31', by: { userId: 'u', name: 'Ana' }, at: '2026-12-14T16:16:00.000Z', reason: 'Error' },
+      movedFrom: 'nope',
+    })
+    expect(sale.movedTo).toEqual({ tenantId: 'norte', branchName: 'Sucursal Norte', saleId: null, folio: 'A-31', by: { userId: 'u', name: 'Ana' }, at: '2026-12-14T16:16:00.000Z', reason: 'Error' })
+    expect(sale.movedFrom).toBeNull()
+    expect(parseSaleDetail(base).movedTo).toBeNull()
+  })
+})

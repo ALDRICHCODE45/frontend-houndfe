@@ -196,10 +196,80 @@ export interface SaleMovePreview {
 export interface SaleMoveLineChoice {
   mode: SaleMoveProductResolution
   targetProductId: string | null
+  /** T3 item 8: the name of a product found with «Buscar uno de …» (not a candidate). */
+  targetName?: string | null
 }
 
 export interface SaleMoveCustomerChoice {
   mode: SaleMoveCustomerOption
   targetCustomerId: string | null
   matchToken: string | null
+}
+
+// ─── Phase 2: the move itself (doc 79 §4, §11; ODD move-sale T3) ───────────────────────────────
+
+/** `POST /sales/:id/move` body. LINKED lines and cash payments carry no resolution (§11). */
+export interface SaleMoveRequest {
+  targetTenantId: string
+  targetCashSessionId: string
+  reason: string
+  token: string
+  productResolutions: Array<{ lineId: string; mode: SaleMoveProductResolution; targetProductId?: string }>
+  customerResolution?: { mode: SaleMoveCustomerOption; targetCustomerId?: string; matchToken?: string }
+  paymentMethodResolutions: Array<{ paymentId: string; targetPaymentMethodId: string }>
+}
+
+export const SALE_MOVE_WARNINGS = ['IMAGES_NOT_COPIED', 'NEGATIVE_STOCK'] as const
+export type SaleMoveWarning = (typeof SALE_MOVE_WARNINGS)[number]
+
+/** `201` of the move (the same body on an idempotent replay). */
+export interface SaleMoveResult {
+  originSaleId: string
+  targetSaleId: string
+  targetFolio: string | null
+  warnings: SaleMoveWarning[]
+}
+
+/** §4: the parts a 409 CONFLICT says changed since the preview. */
+export const SALE_MOVE_CHANGED_PARTS = ['SALE', 'STOCK', 'LINKS', 'CUSTOMER', 'TILLS', 'METHODS'] as const
+export type SaleMoveChangedPart = (typeof SALE_MOVE_CHANGED_PARTS)[number]
+
+/** §11 400 RESOLUTION_REQUIRED: everything still missing, at once. */
+export interface SaleMoveMissing {
+  lines: string[]
+  customer: boolean
+  payments: string[]
+}
+
+/**
+ * Doc 79 §7 (phase 4): `GET /sales/:id` → `movedTo` on the origin, `movedFrom` on the new sale.
+ * `saleId` only with read:Sale in that branch.
+ */
+export interface SaleMoveLink {
+  tenantId: string | null
+  branchName: string | null
+  saleId: string | null
+  folio: string | null
+  by: { userId: string | null; name: string | null } | null
+  at: string | null
+  reason: string | null
+}
+
+/** §3.1 `GET /sales/:id/move/target-products`: a product (or one variant) of the destination. */
+export interface SaleMoveTargetProduct {
+  productId: string
+  name: string
+  variantId: string | null
+  variantName: string | null
+  sku: string | null
+  barcode: string | null
+  /** Already in a link group: choosing it may be refused at the move (GROUP_CONFLICT / ALREADY_LINKED). */
+  linked: boolean
+  /** Signed; null when it does not track stock. */
+  stock: number | null
+}
+
+export interface SaleMoveTargetProductPage {
+  items: SaleMoveTargetProduct[]
+  nextCursor: string | null
 }

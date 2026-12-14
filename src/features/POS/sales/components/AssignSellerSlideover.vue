@@ -80,6 +80,9 @@ function resolveErrorMessage(error: unknown): string {
       return 'No tienes permisos para modificar esta venta.'
     case 'SALE_CANCELED':
       return 'La venta está cancelada.'
+    // ODD move-sale T3 (doc 79 §11).
+    case 'SALE_MOVED':
+      return 'La venta se movió a otra sucursal: quedó solo para consulta.'
     default:
       return 'No se pudo asignar el vendedor.'
   }

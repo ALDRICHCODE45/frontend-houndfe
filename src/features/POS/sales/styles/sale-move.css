@@ -625,3 +625,106 @@
     width: 100%;
   }
 }
+
+/* T3: the panel body is a fieldset, so «Moviendo…» disables every control inside at once. */
+fieldset.sale-move {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* T3: a failure message takes the focus (board 04): the ring stays visible on it. */
+.sale-move-notice:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: 2px;
+}
+
+/* T3: «Cambió» under the summary after a 409 CONFLICT. */
+.sale-move-changed-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  color: var(--hf-ink);
+  font-size: 13px;
+}
+
+/* T3 item 8: «Buscar uno de Norte» (doc 79 §3.1). Field like `.hf-field-control`; results as an inline
+   listbox (system.md «Picker result row as a listbox», inline inside the panel). */
+.sale-move-search {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.sale-move-search-field {
+  position: relative;
+}
+.sale-move-search-icon {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  width: 16px;
+  height: 16px;
+  color: var(--hf-muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.sale-move-search-input {
+  width: 100%;
+  min-height: var(--hf-control-height);
+  padding: 0 12px 0 36px;
+  border: 1px solid var(--hf-border);
+  border-radius: var(--hf-radius-control);
+  background: var(--hf-field);
+  color: var(--hf-ink);
+  font: inherit;
+  font-size: 14px;
+}
+.sale-move-search-input::placeholder {
+  color: var(--hf-muted);
+  opacity: 1;
+}
+.sale-move-search-input:hover {
+  border-color: var(--hf-field-border);
+}
+.sale-move-search-input:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: 0;
+  border-color: transparent;
+}
+.sale-move-search-results {
+  display: grid;
+  gap: 2px;
+  max-height: 280px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--hf-border);
+  border-radius: var(--hf-radius-card);
+  background: var(--hf-surface);
+  list-style: none;
+}
+.sale-move-search-result {
+  display: grid;
+  gap: 2px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: var(--hf-radius-control);
+  cursor: pointer;
+}
+.sale-move-search-result:hover,
+.sale-move-search-result[aria-selected='true'] {
+  background: var(--hf-active-soft);
+}
+.sale-move-search-result[aria-selected='true'] {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: -2px;
+}
+
+/* T3: «Moviendo…» and a failure take the whole width of the footer, above the summary and buttons. */
+.sale-move-foot > .sale-move-notice {
+  flex-basis: 100%;
+}

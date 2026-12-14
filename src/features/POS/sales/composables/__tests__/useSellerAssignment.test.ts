@@ -146,4 +146,12 @@ describe('useSellerAssignment', () => {
 
     expect(composable.isPending.value).toBe(false)
   })
+
+  // ODD move-sale T3 (doc 79 §11).
+  it('maps SALE_MOVED and refreshes the detail', async () => {
+    const { composable, invalidateQueries } = mountComposable('sale-1')
+    vi.mocked(saleApi.assignSeller).mockRejectedValueOnce({ response: { status: 422, data: { error: 'SALE_MOVED' } } })
+    await expect(composable.assignSeller('u-x')).rejects.toMatchObject({ code: 'SALE_MOVED' })
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: saleQueryKeys.detail('tenant-1', 'sale-1') })
+  })
 })

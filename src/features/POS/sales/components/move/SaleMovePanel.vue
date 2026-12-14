@@ -5,18 +5,26 @@
  *
  * 1 A dónde y por qué · impact summary · 2 Productos · 3 Cliente · 4 Dinero y caja · 5 Folio y rastro.
  * Sale blockers replace the preview with every reason in words (board 05). The preview expires at
- * `expiresAt`: the single primary becomes «Revisar de nuevo». Phase 1: «Mover a Sucursal Norte» is
- * shown DISABLED with «Disponible pronto»; nothing calls the move (T3).
+ * `expiresAt`: the single primary becomes «Revisar de nuevo».
+ *
+ * T3 (doc 79 §4, §11; boards 04 states 11–17, 07 states 4–6): «Mover a Sucursal Norte» once
+ * everything is resolved. One click = one request (useSaleMoveCommit); «Moviendo…» locks the whole
+ * panel (no ✕, no closing); a refusal stays in the panel in words, focused, with its own recovery and
+ * nothing resent; a 409 CONFLICT marks the changed sections «Cambió». Success emits `moved`.
  */
-import { computed, nextTick, toRef } from 'vue'
+import { computed, nextTick, ref, toRef, watch } from 'vue'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
+import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { HfRadioCards, type HfRadioCardItem } from '@/core/shared/components/selection'
 import { formatCentsMXN } from '../../utils/currency.utils'
-import { branchShortName, MOVE_REASON_MAX, targetBlockerReason } from '../../utils/saleMove.utils'
+import { branchShortName, moneySummary, MOVE_REASON_MAX, targetBlockerReason } from '../../utils/saleMove.utils'
 import { SaleMoveBlockedError, SaleMoveRequestError } from '../../api/saleMove.api'
 import { useSaleMove } from '../../composables/useSaleMove'
+import { useSaleMoveCommit, type SaleMoveOutcome } from '../../composables/useSaleMoveCommit'
+import { buildMoveRequest } from '../../utils/saleMoveCommit.utils'
+import type { SaleMoveChangedPart } from '../../interfaces/sale-move.types'
 import SaleMoveBlockers from './SaleMoveBlockers.vue'
 import SaleMoveProducts from './SaleMoveProducts.vue'
 import SaleMoveCustomer from './SaleMoveCustomer.vue'
@@ -32,7 +40,13 @@ const props = defineProps<{
   portalClass?: string
 }>()
 
-const emit = defineEmits<{ 'update:open': [open: boolean] }>()
+/** The move happened: what the person needs to open the new sale. */
+export interface SaleMoveDone extends SaleMoveOutcome {
+  targetTenantId: string
+  targetName: string | null
+}
+
+const emit = defineEmits<{ 'update:open': [open: boolean]; moved: [done: SaleMoveDone] }>()
 
 const auth = useAuthStore()
 const move = useSaleMove(toRef(props, 'saleId'), toRef(props, 'open'))
@@ -104,6 +118,17 @@ const previewFailedText = computed(() => {
   return 'Intenta de nuevo en un momento. No se cambió nada.'
 })
 
+// L7-I1: the eligibility failure says why, in the same words as the preview's.
+const eligibilityFailedText = computed(() => {
+  const error = eligibilityQuery.error.value
+  if (error instanceof SaleMoveRequestError) {
+    if (error.status === 403) return 'No tienes permiso para revisar si esta venta se puede mover. Pídelo a quien administra los permisos de esta sucursal.'
+    if (error.status === 404) return 'Esta venta ya no está en esta sucursal. No se cambió nada.'
+    if (error.status === null) return 'Revisa tu conexión e intenta de nuevo. No se cambió nada.'
+  }
+  return 'Intenta de nuevo en un momento. No se cambió nada.'
+})
+
 const previewTime = computed(() => {
   if (receivedAt.value === null) return ''
   // 24-hour clock, like every short date of the sale detail («3 nov, 20:43»).
@@ -118,8 +143,82 @@ const confirmedShort = computed(() => (props.confirmedAt ? formatShortDateTime(p
 
 const blockingCount = computed(() => pending.value.filter((item) => item.blocking).length)
 
-function close() {
+// ── T3: the move itself ─────────────────────────────────────────────────────────────────────────
+const commit = useSaleMoveCommit(toRef(props, 'saleId'))
+const { phase, failure } = commit
+const busy = computed(() => phase.value === 'moving' || phase.value === 'checking')
+const failureContext = () => ({ originName: originName.value, targetName: targetName.value, preview: preview.value, tillId: choices.value.tillId })
+/** The primary: review again (expired or refused for a stale preview), confirm (lost answer), or move. */
+const primaryMode = computed<'recheck' | 'confirm' | 'move'>(() => {
+  if (phase.value === 'unknown') return 'confirm'
+  if (expired.value || failure.value?.action === 'recheck') return 'recheck'
+  return 'move'
+})
+const moveBlocked = computed(() => failure.value?.blocksMove === true)
+const canMove = computed(
+  () => showPreview.value && !!preview.value && pending.value.length === 0 && !busy.value && !moveBlocked.value && !!targetTenantId.value,
+)
+/** 409 CONFLICT: the sections that changed since the preview the person reviewed. */
+const changedParts = computed(() => new Set<SaleMoveChangedPart>(commit.changed.value))
+const changedSale = computed(() => changedParts.value.has('SALE'))
+const changedProducts = computed(() => changedParts.value.has('STOCK') || changedParts.value.has('LINKS'))
+const changedCustomer = computed(() => changedParts.value.has('CUSTOMER'))
+const changedMoney = computed(() => changedParts.value.has('TILLS') || changedParts.value.has('METHODS'))
+
+const failureEl = ref<HTMLElement | null>(null)
+
+async function onMove() {
+  if (!canMove.value || !preview.value || !targetTenantId.value) return
+  const body = buildMoveRequest(preview.value, choices.value, reason.value, targetTenantId.value)
+  await commit.submit(body, failureContext())
+}
+
+async function onRecheck() {
+  commit.clearFailure()
+  await move.recheck()
+}
+
+async function onPrimary() {
+  if (primaryMode.value === 'confirm') return commit.confirm(failureContext())
+  if (primaryMode.value === 'recheck') return onRecheck()
+  return onMove()
+}
+
+// A refusal: the message takes the focus (board 04 «con foco»); a decision to fix focuses its section;
+// closed tills are re-read at once (a read, never the move).
+watch(failure, async (value) => {
+  if (!value) return
+  await nextTick()
+  if (value.action === 'refresh') void move.recheck()
+  if (value.action === 'focus' && value.focus) {
+    await goTo(value.focus)
+    return
+  }
+  failureEl.value?.focus()
+})
+
+watch(phase, (value) => {
+  const done = commit.outcome.value
+  if (value !== 'done' || !done || !targetTenantId.value) return
+  emit('moved', { ...done, targetTenantId: targetTenantId.value, targetName: targetName.value })
   emit('update:open', false)
+})
+
+watch(
+  () => props.open,
+  (isOpen) => {
+    if (!isOpen) commit.reset()
+  },
+)
+
+function close() {
+  if (busy.value) return
+  emit('update:open', false)
+}
+
+function onOpenChange(value: boolean) {
+  if (!value && busy.value) return
+  emit('update:open', value)
 }
 
 async function goTo(anchor: string) {
@@ -146,15 +245,16 @@ function onReasonInput(event: Event) {
     inset
     title="Mover venta a otra sucursal"
     :description="meta"
-    :close="{ 'aria-label': 'Cerrar sin mover', class: 'min-h-11 min-w-11 justify-center' }"
+    :close="busy ? false : { 'aria-label': 'Cerrar sin mover', class: 'min-h-11 min-w-11 justify-center' }"
+    :dismissible="!busy"
     :ui="{
       content: ['hf-theme hf-ui hf-form-overlay w-full sm:max-w-3xl', portalClass].filter(Boolean).join(' '),
       body: 'bg-[var(--hf-surface)]',
     }"
-    @update:open="emit('update:open', $event)"
+    @update:open="onOpenChange"
   >
     <template #body>
-      <div class="sale-move" data-testid="sale-move-panel">
+      <fieldset class="sale-move" data-testid="sale-move-panel" :disabled="busy" :aria-busy="busy ? 'true' : undefined">
         <!-- Eligibility loading: the shape of the panel, and what is being checked. -->
         <div v-if="view === 'loading'" class="sale-move-sec" aria-busy="true">
           <p class="sale-move-hint" role="status">Revisando a qué sucursales puedes moverla…</p>
@@ -167,7 +267,7 @@ function onReasonInput(event: Event) {
           <EmptyState
             kind="error"
             title="No se pudo revisar si esta venta se puede mover"
-            description="Intenta de nuevo en un momento. No se cambió nada."
+            :description="eligibilityFailedText"
             action-label="Reintentar"
             :action-loading="eligibilityQuery.isFetching.value"
             @action="eligibilityQuery.refetch()"
@@ -283,6 +383,10 @@ function onReasonInput(event: Event) {
           <template v-else-if="showPreview && preview">
             <section class="sale-move-sec" aria-labelledby="sale-move-impact-title">
               <h3 id="sale-move-impact-title" class="sr-only">Resumen de lo que va a pasar</h3>
+              <p v-if="changedSale" class="sale-move-changed-line" data-testid="sale-move-changed-sale">
+                <StatusBadge label="Cambió" tone="warning" aria-prefix="Venta:" />
+                <span>La venta cambió desde la vista previa anterior: revisa el resumen.</span>
+              </p>
               <div v-if="expired" class="sale-move-notice" data-tone="warning" role="alert" data-testid="sale-move-expired">
                 <UIcon name="i-lucide-clock-alert" class="size-4" aria-hidden="true" />
                 <span>
@@ -301,9 +405,7 @@ function onReasonInput(event: Event) {
                 </li>
                 <li>
                   <UIcon name="i-lucide-arrow-left-right" class="size-4" aria-hidden="true" />
-                  <span v-if="preview.originTill?.status === 'CLOSED'"><b>Dinero:</b> el corte de {{ preview.originTill.registerName }} de {{ originShort }} ya se cerró y no se reabre: la salida de {{ formatCentsMXN(preview.totals.totalCents) }} queda como corrección después del corte y entra al registro de {{ targetTillWords }}.</span>
-                  <span v-else-if="preview.originTill"><b>Dinero:</b> {{ formatCentsMXN(preview.totals.totalCents) }} salen del registro de {{ preview.originTill.registerName }} de {{ originShort }} y entran al de {{ targetTillWords }}.</span>
-                  <span v-else><b>Dinero:</b> los pagos quedan registrados en {{ targetTillWords }}; esta venta no dejó movimientos en ninguna caja de {{ originShort }}.</span>
+                  <span><b>Dinero:</b> {{ moneySummary(preview, { originName, tillName: chosenTill?.registerName ?? null }) }}</span>
                 </li>
               </ul>
               <p class="sale-move-hint">
@@ -312,6 +414,9 @@ function onReasonInput(event: Event) {
             </section>
 
             <SaleMoveProducts
+              :changed="changedProducts"
+              :sale-id="saleId"
+              :target-tenant-id="targetTenantId"
               :lines="preview.lines"
               :choices="choices.lines"
               :target-name="targetName"
@@ -319,6 +424,7 @@ function onReasonInput(event: Event) {
             />
 
             <SaleMoveCustomer
+              :changed="changedCustomer"
               :customer="preview.customer"
               :choice="choices.customer"
               :origin-name="originName"
@@ -327,6 +433,7 @@ function onReasonInput(event: Event) {
             />
 
             <SaleMoveMoney
+              :changed="changedMoney"
               :preview="preview"
               :methods="choices.methods"
               :till-id="choices.tillId"
@@ -366,17 +473,45 @@ function onReasonInput(event: Event) {
             </section>
           </template>
         </template>
-      </div>
+      </fieldset>
     </template>
 
     <template #footer>
       <div class="sale-move-foot" data-testid="sale-move-footer">
         <template v-if="view === 'ready'">
+          <!-- Board 07 state 4: while moving, the panel says so and nothing else can be touched. -->
+          <div v-if="busy" class="sale-move-notice" data-tone="info" role="status" data-testid="sale-move-moving">
+            <UIcon name="i-lucide-loader-circle" class="size-4 motion-safe:animate-spin" aria-hidden="true" />
+            <span v-if="phase === 'moving'">
+              <b>Moviendo la venta a {{ targetName }}</b>
+              Tarda unos segundos. No cierres esta pantalla; si se cierra, no se mueve dos veces.
+            </span>
+            <span v-else>
+              <b>Revisando si la venta se movió…</b>
+              Se perdió la respuesta; leemos la venta antes de decirte nada. No se vuelve a enviar.
+            </span>
+          </div>
+          <!-- Board 04 states 11–17: above the buttons, focused, with what to do; nothing is resent. -->
+          <div
+            v-else-if="failure"
+            ref="failureEl"
+            tabindex="-1"
+            class="sale-move-notice"
+            :data-tone="failure.action === 'confirm' ? 'warning' : 'danger'"
+            role="alert"
+            data-testid="sale-move-failure"
+          >
+            <UIcon :name="failure.action === 'confirm' ? 'i-lucide-circle-help' : 'i-lucide-circle-alert'" class="size-4" aria-hidden="true" />
+            <span>
+              <b>{{ failure.title }}</b>
+              {{ failure.text }}
+            </span>
+          </div>
           <div id="sale-move-summary" class="sale-move-sum" aria-live="polite">
             <span v-if="showPreview && pending.length > 0" class="sale-move-issue" data-tone="warning">
               <span class="sale-move-w">{{ pending.length }} por resolver</span>
               <span>{{ pending[0]!.label }}{{ blockingCount > 0 && !pending[0]!.blocking ? ` · ${blockingCount} necesita algo fuera de aquí` : '' }}</span>
-              <button type="button" class="sale-move-link" @click="goTo(pending[0]!.anchor)">Resolver</button>
+              <button type="button" class="sale-move-link" :disabled="busy" @click="goTo(pending[0]!.anchor)">Resolver</button>
             </span>
             <span v-else-if="showPreview" class="sale-move-issue" data-tone="success">
               <span class="sale-move-w">Todo listo</span>
@@ -384,30 +519,44 @@ function onReasonInput(event: Event) {
             </span>
             <span id="sale-move-soon" class="sale-move-ft-note" :data-tone="expired ? 'warning' : undefined">
               <template v-if="expired">La vista previa venció: revisa de nuevo antes de mover.</template>
-              <template v-else>Disponible pronto: por ahora solo puedes revisar; no se mueve nada.</template>
+              <template v-else>Todo o nada: si algo falla, no cambia nada en ninguna sucursal.</template>
             </span>
           </div>
           <div class="sale-move-actions">
-            <UButton color="neutral" variant="outline" class="min-h-11" @click="close">Cancelar</UButton>
+            <UButton color="neutral" variant="outline" class="min-h-11" :disabled="busy" data-testid="sale-move-cancel" @click="close">Cancelar</UButton>
             <UButton
-              v-if="expired"
+              v-if="primaryMode === 'confirm'"
+              class="hf-primary-control min-h-11"
+              icon="i-lucide-search-check"
+              :loading="busy"
+              :disabled="busy"
+              data-testid="sale-move-primary"
+              @click="onPrimary"
+            >
+              Comprobar si se movió
+            </UButton>
+            <UButton
+              v-else-if="primaryMode === 'recheck'"
               class="hf-primary-control min-h-11"
               icon="i-lucide-refresh-cw"
               :loading="rechecking"
+              :disabled="busy"
               data-testid="sale-move-primary"
               aria-describedby="sale-move-soon"
-              @click="move.recheck()"
+              @click="onPrimary"
             >
               Revisar de nuevo
             </UButton>
             <UButton
               v-else
               class="hf-primary-control min-h-11"
-              disabled
+              :disabled="!canMove"
+              :loading="phase === 'moving' || phase === 'checking'"
               data-testid="sale-move-primary"
               aria-describedby="sale-move-soon sale-move-summary"
+              @click="onPrimary"
             >
-              Mover a {{ targetName ?? 'otra sucursal' }}
+              {{ busy ? 'Moviendo…' : `Mover a ${targetName ?? 'otra sucursal'}` }}
             </UButton>
           </div>
         </template>

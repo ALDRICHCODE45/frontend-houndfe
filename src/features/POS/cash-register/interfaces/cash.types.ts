@@ -39,9 +39,13 @@ export type CashMovementKind =
   | 'REFUND_SETTLEMENT'
   // Handoff 63 §3.5: a driver's handover received into this till, for what the cashier counted.
   | 'DRIVER_HANDOVER'
+  // ODD move-sale T3 (doc 79 §6, §11): a sale moved to / from another branch, one row per payment
+  // (cash net of the change); `reason` is the move reason, `saleFolio` the sale in THIS branch.
+  | 'SALE_MOVED_OUT'
+  | 'SALE_MOVED_IN'
 
 /** Origin of a ledger movement. */
-type CashMovementSourceType = 'MANUAL' | 'PAYMENT' | 'SALE' | 'REFUND' | 'DRIVER_HANDOVER'
+type CashMovementSourceType = 'MANUAL' | 'PAYMENT' | 'SALE' | 'REFUND' | 'DRIVER_HANDOVER' | 'SALE_MOVE_OUT' | 'SALE_MOVE_IN'
 
 /** Count revisions: the cashier declaration and the verifier recount. */
 type CashCountKind = 'DECLARATION' | 'VERIFICATION'
@@ -548,7 +552,10 @@ export interface CashClosingSale {
    * Sale status frozen at close (handoff 53 §6, SMOKE-03). Absent on cortes closed
    * before it existed: render as before, never assume CONFIRMED.
    */
-  saleStatus?: 'CONFIRMED' | 'CANCELED' | 'DRAFT' | (string & {})
+  saleStatus?: 'CONFIRMED' | 'CANCELED' | 'DRAFT' | 'MOVED' | (string & {})
+  /** ODD move-sale T3 (doc 79 §11): money that left this till (origin) / entered it (destination) by a move. */
+  movedOutCents?: number
+  movedInCents?: number
   /**
    * Refund still owed to the customer at close (frozen; informative only, not
    * subtracted from the drawer). Absent on older cortes.

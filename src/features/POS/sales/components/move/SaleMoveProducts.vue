@@ -4,19 +4,27 @@
  * Linked lines are used as they are, with the destination stock before → after (negative allowed,
  * said in words). A line not linked there asks — never chosen for the person — «Crear copia en …»
  * (linked copy without stock) or «Vincular con uno existente» with the candidates and why they match.
+ * T3 item 8 (doc 79 §3.1): «Buscar uno de Norte» finds any product there that a link accepts, also
+ * when no candidate came.
  */
-import { computed } from 'vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
+import { computed } from 'vue'
 import { HfRadioCards, type HfRadioCardItem } from '@/core/shared/components/selection'
+import SaleMoveTargetSearch from './SaleMoveTargetSearch.vue'
 import { matchReasonLabel } from '@/features/POS/products/utils/linkSuggestions'
 import { formatCentsMXN } from '../../utils/currency.utils'
 import { branchShortName, signedCount, stockLine } from '../../utils/saleMove.utils'
 import type { SaleMoveLine, SaleMoveLineChoice, SaleMoveProductCandidate } from '../../interfaces/sale-move.types'
 
 const props = defineProps<{
+  /** T3: a 409 CONFLICT said this part changed since the preview the person reviewed. */
+  changed?: boolean
   lines: readonly SaleMoveLine[]
   choices: Readonly<Record<string, SaleMoveLineChoice>>
   targetName: string | null
+  /** T3 item 8: for «Buscar uno de …» (null: no search, e.g. no destination yet). */
+  saleId?: string | null
+  targetTenantId?: string | null
 }>()
 
 const emit = defineEmits<{ choose: [lineId: string, choice: SaleMoveLineChoice] }>()
@@ -38,8 +46,10 @@ const quantityText = (line: SaleMoveLine) => `Cantidad: ${line.quantity}`
 /** «Mismo SKU» → «mismo SKU»: only the first letter, so acronyms stay. */
 const lowerFirst = (value: string) => value.charAt(0).toLowerCase() + value.slice(1)
 
+const canSearch = computed(() => !!props.saleId && !!props.targetTenantId)
+
 function candidateWords(candidates: readonly SaleMoveProductCandidate[]): string {
-  if (candidates.length === 0) return `Sin coincidencias en ${short.value}.`
+  if (candidates.length === 0) return canSearch.value ? `Sin coincidencias automáticas: búscalo en ${short.value}.` : `Sin coincidencias en ${short.value}.`
   const first = candidates[0]!
   const reasons = first.matchedBy.map((reason) => lowerFirst(matchReasonLabel(reason))).join(' y ')
   if (candidates.length === 1) return `1 coincidencia: «${first.name}»${reasons ? `, ${reasons}` : ''}.`
@@ -65,7 +75,7 @@ function optionItems(line: SaleMoveLine): HfRadioCardItem[] {
         value: 'LINK_EXISTING',
         label: 'Vincular con uno existente',
         description: candidateWords(candidates),
-        disabled: candidates.length === 0,
+        disabled: candidates.length === 0 && !canSearch.value,
       })
     }
   }
@@ -92,7 +102,8 @@ function resolvedTitle(line: SaleMoveLine): string {
   if (!choice) return `Este producto no está en ${full.value}. Elige qué hacer:`
   if (choice.mode === 'COPY') return `En ${full.value}: crear una copia, sin stock`
   const candidate = choice.targetProductId ? candidateOf(line, choice.targetProductId) : undefined
-  return candidate ? `En ${full.value}: vincular con «${candidate.name}»` : `Elige el producto de ${full.value} para vincular:`
+  const name = candidate?.name ?? (choice.targetProductId ? choice.targetName : null)
+  return name ? `En ${full.value}: vincular con «${name}»` : `Elige el producto de ${full.value} para vincular:`
 }
 
 function chooseMode(line: SaleMoveLine, mode: string) {
@@ -108,13 +119,19 @@ function chooseMode(line: SaleMoveLine, mode: string) {
 function chooseCandidate(line: SaleMoveLine, productId: string) {
   emit('choose', line.lineId, { mode: 'LINK_EXISTING', targetProductId: productId })
 }
+
+function chooseFound(line: SaleMoveLine, product: { productId: string; name: string }) {
+  const candidate = candidateOf(line, product.productId)
+  emit('choose', line.lineId, candidate ? { mode: 'LINK_EXISTING', targetProductId: product.productId } : { mode: 'LINK_EXISTING', targetProductId: product.productId, targetName: product.name })
+}
 </script>
 
 <template>
-  <section class="sale-move-sec" aria-labelledby="sale-move-products-title" data-testid="sale-move-products">
+  <section id="sale-move-products" class="sale-move-sec" aria-labelledby="sale-move-products-title" data-testid="sale-move-products">
     <div class="sale-move-sech">
       <span class="sale-move-secnum" aria-hidden="true">2</span>
       <h3 id="sale-move-products-title">Productos en {{ full }}</h3>
+      <StatusBadge v-if="changed" label="Cambió" tone="warning" aria-prefix="Sección:" data-testid="sale-move-changed" />
       <span class="sale-move-count"><b>{{ readyCount }} de {{ lines.length }}</b> listos</span>
     </div>
     <p class="sale-move-d">Los vinculados se usan tal cual. Precios y descuentos se conservan como se cobraron.</p>
@@ -189,8 +206,9 @@ function chooseCandidate(line: SaleMoveLine, productId: string) {
             selected-label=""
             @update:model-value="chooseMode(line, $event)"
           />
-          <template v-if="choices[line.lineId]?.mode === 'LINK_EXISTING' && line.target.candidates.length > 0">
+          <template v-if="choices[line.lineId]?.mode === 'LINK_EXISTING'">
             <HfRadioCards
+              v-if="line.target.candidates.length > 0"
               :items="candidateItems(line)"
               :model-value="choices[line.lineId]?.targetProductId ?? null"
               :label="`Producto de ${short} para vincular`"
@@ -203,6 +221,14 @@ function chooseCandidate(line: SaleMoveLine, productId: string) {
                 </span>
               </template>
             </HfRadioCards>
+            <SaleMoveTargetSearch
+              v-if="canSearch"
+              :sale-id="saleId!"
+              :target-tenant-id="targetTenantId!"
+              :target-name="targetName"
+              :line-name="lineName(line)"
+              @pick="chooseFound(line, $event)"
+            />
             <p class="sale-move-hint">Se vinculan para siempre: al editar uno te preguntaremos si aplicar el cambio en el otro.</p>
           </template>
         </div>

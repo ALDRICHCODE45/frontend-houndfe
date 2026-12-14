@@ -167,12 +167,12 @@ async function deleteCommentForEvent(event: SaleTimelineEvent) {
       <!-- An authorization (system «Línea de atribución»): shield, never the success tone. -->
       <template v-if="row.kind === 'approval'">
         <div class="flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center relative text-(--hf-muted) bg-(--hf-surface-muted)">
-          <UIcon :name="row.approval.kind === 'gift' ? 'i-lucide-gift' : 'i-lucide-shield-check'" class="size-5" />
+          <UIcon :name="row.approval.kind === 'gift' ? 'i-lucide-gift' : row.approval.kind === 'move' ? 'i-lucide-arrow-left-right' : 'i-lucide-shield-check'" class="size-5" />
         </div>
         <div class="flex-1 min-w-0">
           <p class="font-medium text-(--hf-heading)">{{ row.approval.label }}</p>
           <div class="flex flex-wrap items-center justify-between gap-x-3">
-            <p class="text-sm text-(--hf-muted)">{{ row.approval.actor }}</p>
+            <p class="text-sm text-(--hf-muted)">{{ row.approval.kind === 'move' && row.approval.actor ? `por ${row.approval.actor}` : row.approval.actor }}</p>
             <UTooltip :text="formatSaleDate(row.at)" :ui="{ content: 'hf-theme hf-ui sales-detail-portal' }">
               <p class="text-sm text-(--hf-muted) tabular-nums" data-testid="timeline-date">{{ shortDate(row.at) }}</p>
             </UTooltip>

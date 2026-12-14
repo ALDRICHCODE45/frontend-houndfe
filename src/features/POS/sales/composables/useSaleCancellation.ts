@@ -1,3 +1,4 @@
+import { isSaleMovedError, SALE_MOVED_TEXT, SALE_MOVED_TITLE } from '../utils/saleMoveTrail.utils'
 import { storeCreditCreditedText } from '@/core/shared/payments/storeCredit'
 import { computed, readonly, shallowRef, toValue, type MaybeRefOrGetter } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
@@ -191,6 +192,13 @@ export function useSaleCancellation(saleId: MaybeRefOrGetter<string>, options: S
     onError: (error: unknown) => {
       const data = (error as AxiosError<DomainErrorResponse>)?.response?.data
       const code = data?.error
+
+      // ODD move-sale T3 (doc 79 §11): the sale was moved meanwhile; re-read it (read-only now).
+      if (isSaleMovedError(error)) {
+        refreshSaleState()
+        toast.add({ title: SALE_MOVED_TITLE, description: SALE_MOVED_TEXT, color: 'warning' })
+        return
+      }
 
       if (code === 'SHIPMENT_ACTIVE' || data?.code === 'SHIPMENT_ACTIVE') {
         // Nothing was cancelled (stock and promotions untouched): re-read only the sale, whose label

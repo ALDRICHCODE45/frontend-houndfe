@@ -31,6 +31,9 @@ export function useSaleMove(saleId: Ref<string>, open: Ref<boolean>) {
   const auth = useAuthStore()
   const tenantId = computed(() => auth.currentTenantId ?? '')
   const userId = computed(() => (auth.user as { id?: string } | null | undefined)?.id ?? '')
+  const originName = computed(
+    () => (auth.memberships as Array<{ id: string; name: string }> | undefined)?.find((tenant) => tenant.id === auth.currentTenantId)?.name ?? null,
+  )
 
   const targetTenantId = ref<string | null>(null)
   const reason = ref('')
@@ -135,7 +138,7 @@ export function useSaleMove(saleId: Ref<string>, open: Ref<boolean>) {
   onScopeDispose(clearTimer)
 
   const reasonInfo = computed(() => reasonState(reason.value))
-  const pending = computed(() => (preview.value ? movePending(preview.value, choices.value, reasonInfo.value) : []))
+  const pending = computed(() => (preview.value ? movePending(preview.value, choices.value, reasonInfo.value, originName.value) : []))
 
   function chooseTarget(tenant: string) {
     const item = targets.value.find((candidate) => candidate.tenantId === tenant)

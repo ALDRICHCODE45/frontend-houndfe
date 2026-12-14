@@ -37,6 +37,8 @@ const groups: Array<[group: string, cases: PinRow[]]> = [
       // widens `SaleStatus | 'CANCELED'`. Sales uses ONE L (the employees
       // module uses TWO L's). Pin tests guard the spelling.
       [SALE_STATUS.CANCELED, 'CANCELED'],
+      // ODD move-sale T3 (doc 79 §7): the origin of a move, read-only.
+      [SALE_STATUS.MOVED, 'MOVED'],
     ],
   ],
   [
