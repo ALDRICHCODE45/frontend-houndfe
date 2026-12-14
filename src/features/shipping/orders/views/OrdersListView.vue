@@ -326,7 +326,7 @@ const settingsKey = computed(() => linkedMoneySettingsQueryKeys.detail(authStore
 const canReadSettings = computed(() => !!authStore.currentTenantId && authStore.userCan('read', 'Customer'))
 if (canReadSettings.value) {
   void queryClient
-    .prefetchQuery({ queryKey: settingsKey.value, queryFn: () => linkedMoneySettingsApi.get(), staleTime: Infinity, retry: false })
+    .prefetchQuery({ queryKey: settingsKey.value, queryFn: () => linkedMoneySettingsApi.get(), staleTime: Infinity, gcTime: Infinity, retry: false })
     .catch(() => undefined)
 }
 function sharedStoreCreditOn(): boolean {

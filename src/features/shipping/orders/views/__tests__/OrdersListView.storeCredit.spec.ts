@@ -400,6 +400,15 @@ describe('OrdersListView — switch ON: «Cobrar saldo» reads the customer for 
     expect(customerCalls()).toBe(0)
   })
 
+  it('keeps the switch after idle minutes: the prefetched entry is never garbage-collected (verify L21 M1)', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    state.data.value = [rowWithBalance]
+    mountList(queryClient)
+    await flushPromises()
+    const entry = queryClient.getQueryCache().find({ queryKey: ['business-settings'], exact: false })
+    expect(entry?.options.gcTime).toBe(Infinity)
+  })
+
   it('reads the switch once across several «Cobrar saldo» clicks (the customer, each time)', async () => {
     routes.customer = () => Promise.resolve({ data: { id: 'c-1', firstName: 'Prueba LC', storeCreditBalanceCents: 35000, linkedStoreCredit: LINKED_RAW } })
     state.data.value = [rowWithBalance]
