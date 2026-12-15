@@ -126,7 +126,7 @@ const intro = computed(() =>
       <span class="staff-move-secnum" aria-hidden="true">3</span>
       <h3 id="staff-move-work-title">Trabajo pendiente en {{ ctx.originName }}</h3>
       <StatusBadge v-if="changed" label="Cambió" tone="warning" aria-prefix="Trabajo pendiente:" />
-      <span v-if="total > 0" class="staff-move-count"><b>{{ total }} pendientes</b> · {{ reassignedTotal }} se reasignan</span>
+      <span v-if="total > 0" class="staff-move-count"><b>{{ total === 1 ? '1 pendiente' : `${total} pendientes` }}</b> · {{ reassignedTotal }} {{ reassignedTotal === 1 ? 'se reasigna' : 'se reasignan' }}</span>
     </div>
 
     <p v-if="total === 0" class="staff-move-d" data-testid="staff-move-no-work">

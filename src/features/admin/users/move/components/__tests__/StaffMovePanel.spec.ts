@@ -247,3 +247,41 @@ describe('StaffMovePanel — a lost answer', () => {
     expect(api.moves).not.toHaveBeenCalled()
   })
 })
+
+describe('StaffMovePanel — counts and «Resolver»', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    document.body.innerHTML = ''
+    api.eligibility.mockResolvedValue(ELIGIBLE)
+  })
+
+  // Live: «1 pendientes · 0 se reasignan».
+  it('says «1 pendiente» in the singular', async () => {
+    api.preview.mockResolvedValue({ ...PREVIEW, openWork: PREVIEW.openWork.map((group) => (group.kind === 'DELIVERY_ROUTE' ? { ...group, items: [] } : group)) })
+    await mountPanel()
+    expect(text()).toContain('1 pendiente ·')
+    expect(text()).not.toContain('1 pendientes')
+    workPicker('DRAFT_SALE').vm.$emit('update:modelValue', 'ana')
+    await flushPromises()
+    expect(text()).toContain('1 pendiente · 1 se reasigna')
+    expect(text()).not.toContain('1 se reasignan')
+  })
+
+  // The work pickers are menu buttons (aria-haspopup="listbox"); «Resolver» focuses the one missing.
+  it('«Resolver» focuses the picker of the active route', async () => {
+    api.preview.mockResolvedValue(PREVIEW)
+    await mountPanel()
+    const roles = [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+    roles.find((row) => row.textContent?.includes('Cajero'))!.click()
+    const reason = q('#staff-move-reason') as HTMLTextAreaElement
+    reason.value = 'Lo dimos de alta en Centro por error'
+    reason.dispatchEvent(new Event('input'))
+    await flushPromises()
+
+    const resolve = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === 'Resolver')!
+    resolve.click()
+    await flushPromises()
+
+    expect(document.activeElement?.id).toBe('staff-move-sel-DELIVERY_ROUTE')
+  })
+})
