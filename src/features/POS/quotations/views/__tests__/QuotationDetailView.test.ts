@@ -3467,3 +3467,30 @@ describe('QuotationDetailView — CUSTOMER_MOVED', () => {
     expect(wrapper.find('[data-testid="detail-error"]').exists()).toBe(true)
   })
 })
+
+// ODD move-user-customer T4 (backend 95b46574): a quotation cancelled by a customer move carries
+// `cancelNote` («Movida a Norte — C-…»); the cancelled banner shows it. Null/absent → as before.
+describe('QuotationDetailView — cancelNote', () => {
+  it('the cancelled banner shows the note under the reason', () => {
+    state.quotation.value = makeQuotation({
+      status: 'CANCELLED',
+      cancelReason: 'OTHER',
+      canceledAt: '2026-12-15T21:59:08.276Z',
+      cancelNote: 'Movida a Sucursal Norte — C-202612-000002',
+    })
+    const wrapper = mountView()
+    const note = wrapper.get('[data-testid="cancel-note"]')
+    expect(note.text()).toBe('Movida a Sucursal Norte — C-202612-000002')
+    expect(wrapper.get('[data-testid="cancel-reason-banner"]').text()).toContain('Movida a Sucursal Norte — C-202612-000002')
+  })
+
+  it('pins: without a note (null or absent) the banner is as before', () => {
+    for (const cancelNote of [null, undefined, '  ']) {
+      state.quotation.value = makeQuotation({ status: 'CANCELLED', cancelReason: 'OTHER', canceledAt: '2026-12-15T21:59:08.276Z', ...(cancelNote === undefined ? {} : { cancelNote }) })
+      const wrapper = mountView()
+      expect(wrapper.find('[data-testid="cancel-reason-banner"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="cancel-note"]').exists()).toBe(false)
+      wrapper.unmount()
+    }
+  })
+})

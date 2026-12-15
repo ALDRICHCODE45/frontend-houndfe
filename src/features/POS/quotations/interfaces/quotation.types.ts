@@ -196,6 +196,11 @@ export interface QuotationResponseDto {
   expiresAt: string | null
   cancelReason: CancelReason | null
   canceledAt: string | null
+  /**
+   * Backend 95b46574: free text of the cancellation, e.g. «Movida a Norte — C-…» when a customer move
+   * cancelled it. Optional: absent on older answers (read as no note).
+   */
+  cancelNote?: string | null
   subtotalCents: number
   discountCents: number
   totalCents: number

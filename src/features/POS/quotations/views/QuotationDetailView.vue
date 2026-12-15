@@ -282,6 +282,9 @@ const cancelReasonLabel = computed<string | null>(() => {
   return CANCEL_REASON_LABEL[reason] ?? null
 })
 
+// ODD move-user-customer T4 (backend 95b46574): «Movida a Norte — C-…»; blank or absent = no line.
+const cancelNote = computed<string | null>(() => quotation.value?.cancelNote?.trim() || null)
+
 const canceledAtFormatted = computed<string | null>(() => {
   const at = quotation.value?.canceledAt
   if (!at) return null
@@ -1700,6 +1703,7 @@ function onHeaderAction(key: string): void {
                   {{ cancelReasonLabel
                   }}<span v-if="canceledAtFormatted"> · {{ canceledAtFormatted }}</span>
                 </p>
+                <p v-if="cancelNote" class="mt-1" data-testid="cancel-note">{{ cancelNote }}</p>
               </section>
 
               <!-- S8 — lazy EXPIRED banner (REQ-QTN-008 / backend §7.4). Shown when
