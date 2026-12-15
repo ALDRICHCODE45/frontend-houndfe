@@ -28,6 +28,11 @@ import { copyResultView, joinNames, matchedByShort } from '../../utils/linkedCus
 const props = defineProps<{
   customers: ReadonlyArray<{ id: string; fullName: string }>
   currentBranchName: string
+  /**
+   * ODD move-user-customer T4 (board 05 caso 2): «Copiar a Norte y vincular» opens it with that
+   * branch chosen; one where the person cannot create customers is dropped once the list arrives.
+   */
+  preselect?: readonly string[]
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
@@ -67,7 +72,10 @@ async function loadBranches() {
   branchesError.value = false
   try {
     const items = await customerLinksApi.listBranches()
-    if (current === loadRequest) branches.value = items
+    if (current === loadRequest) {
+      branches.value = items
+      selected.value = selected.value.filter((tenantId) => items.some((branch) => branch.tenantId === tenantId && branch.canCreate))
+    }
   } catch {
     if (current === loadRequest) {
       branches.value = null
@@ -82,7 +90,7 @@ watch(
   open,
   (isOpen) => {
     if (!isOpen) return
-    selected.value = []
+    selected.value = [...(props.preselect ?? [])]
     groups.value = [...DEFAULT_GROUPS]
     selectError.value = ''
     submitError.value = ''
