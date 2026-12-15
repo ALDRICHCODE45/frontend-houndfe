@@ -23,4 +23,4 @@ Setup: FE `feat/move-user-customer`. Vite ran from the repo root on 127.0.0.1:51
 ## Screenshots
 - `s8-create-{dark,light}-{1440,390}.png`, `s11-moved-{dark,light}-{1440,390}.png` and `s6-menu-{dark,light}-{1440,390}.png` are the light/dark × 1440/390 sweep.
 - The `s8-create-*` sweep files were taken before fc39a7f0, so they do not show the missing-roles message after a first attempt with profile errors.
-- These five were captured in LIGHT theme despite the «dark» in their names (the theme key was not set yet): `s2-panel-phase2-not-live-dark-1440.png`, `s6-row-menu-dark-1440.png`, `s8-create-missing-roles-dark-1440.png`, `s8-create-two-branches-dark-1440.png`, `s11-moved-filter-not-live-dark-1440.png`.
+- Five screenshots that were captured in light theme had "dark" in their names and were renamed to `-light-`: `s2-panel-phase2-not-live`, `s6-row-menu`, `s8-create-missing-roles`, `s8-create-two-branches` and `s11-moved-filter-not-live`, all at 1440. Screenshots are gitignored (`*.png`) and stay local; only this note is versioned.
