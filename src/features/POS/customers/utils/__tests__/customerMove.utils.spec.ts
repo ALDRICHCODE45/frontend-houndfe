@@ -1,4 +1,4 @@
-// ODD move-user-customer T4 (doc 80 §4; boards 03, 05, 07, 08): the rules of «Mover cliente», one per test.
+// ODD move-user-customer T4 (doc 80 §4; boards 03, 05, 07, 08): the rules of «Mover clientes a otra sucursal», one per test.
 import { describe, expect, it } from 'vitest'
 import { CustomerMoveBlockedError, CustomerMoveRequestError } from '../../api/customer-move.api'
 import type { CustomerMoveEligibility, CustomerMovePreview } from '../../interfaces/customer-move.types'
@@ -116,7 +116,7 @@ describe('blockers in words (board 03)', () => {
     for (const code of ['NOT_A_MEMBER', 'NO_PERMISSION', 'TARGET_INACTIVE', 'SAME_BRANCH', 'OTHER']) {
       expect(targetBlockerText([{ code, message: null, cents: null, movedTo: null }], 'Sucursal Sur')).toMatch(/Sur|sucursal/)
     }
-    expect(targetBlockerText([{ code: 'NO_PERMISSION', message: null, cents: null, movedTo: null }], 'Sucursal Sur')).toBe('Te falta el permiso «Mover cliente» en Sucursal Sur.')
+    expect(targetBlockerText([{ code: 'NO_PERMISSION', message: null, cents: null, movedTo: null }], 'Sucursal Sur')).toBe('Te falta el permiso «Mover clientes a otra sucursal» en Sucursal Sur.')
   })
 })
 
@@ -153,7 +153,7 @@ describe('customerMoveFailureOf (every error code in words)', () => {
   })
   it('the blocking ones stop the move from this panel', () => {
     expect(customerMoveFailureOf(err(409, 'ALREADY_MOVED'), CTX).blocksMove).toBe(true)
-    expect(customerMoveFailureOf(err(403, 'NO_PERMISSION'), CTX).text).toContain('«Mover cliente»')
+    expect(customerMoveFailureOf(err(403, 'NO_PERMISSION'), CTX).text).toContain('«Mover clientes a otra sucursal»')
   })
   it('INVALID_ARGUMENT points at the reason', () => {
     expect(customerMoveFailureOf(err(400, 'INVALID_ARGUMENT'), CTX).focus).toBe('reason')

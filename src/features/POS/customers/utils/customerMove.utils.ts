@@ -102,7 +102,7 @@ export function customerBlockerText(blocker: CustomerMoveBlocker, ctx: Pick<Cust
   const origin = ctx.originName?.trim() || 'esta sucursal'
   switch (blocker.code) {
     case 'NO_PERMISSION':
-      return `Te falta el permiso «Mover cliente» en ${origin}. Pídelo a quien administra los permisos.`
+      return `Te falta el permiso «Mover clientes a otra sucursal» en ${origin}. Pídelo a quien administra los permisos.`
     case 'ARCHIVED':
       return 'Está archivado. Restáuralo antes de moverlo.'
     case 'ALREADY_MOVED':
@@ -124,7 +124,7 @@ export function targetBlockerText(blockers: readonly CustomerMoveBlocker[], targ
     case 'NOT_A_MEMBER':
       return `No eres miembro de ${name}.`
     case 'NO_PERMISSION':
-      return `Te falta el permiso «Mover cliente» en ${name}.`
+      return `Te falta el permiso «Mover clientes a otra sucursal» en ${name}.`
     case 'TARGET_INACTIVE':
       return `${name} está desactivada.`
     case 'SAME_BRANCH':
@@ -272,7 +272,7 @@ export function customerMoveFailureOf(error: unknown, ctx: CustomerMoveContext):
       title: notMember ? `Ya no eres miembro de ${target}` : 'No tienes permiso para mover este cliente',
       text: notMember
         ? `${NOTHING} Elige otra sucursal o pide que te agreguen a ${targetShort}.`
-        : `Mover pide el permiso «Mover cliente» en ${originShort} y en ${targetShort}. ${NOTHING}`,
+        : `Mover pide el permiso «Mover clientes a otra sucursal» en ${originShort} y en ${targetShort}. ${NOTHING}`,
       action: 'none',
       blocksMove: true,
     })

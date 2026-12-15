@@ -27,7 +27,7 @@ export const customerMoveQueryKeys = {
     ['customer-move', tenantId, userId, customerId, 'preview', targetTenantId] as const,
 }
 
-/** Blockers of a destination that stop a copy too (a missing «Mover cliente» there does not). */
+/** Blockers of a destination that stop a copy too (a missing «Mover clientes a otra sucursal» there does not). */
 const COPY_STOPPERS = new Set(['NOT_A_MEMBER', 'TARGET_INACTIVE', 'SAME_BRANCH'])
 
 export function useCustomerMove(customerId: Ref<string>, open: Ref<boolean>) {

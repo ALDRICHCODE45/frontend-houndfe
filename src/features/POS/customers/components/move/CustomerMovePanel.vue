@@ -83,7 +83,7 @@ const targetItems = computed<HfRadioCardItem[]>(() =>
           ? `Se crea una copia vinculada en ${item.name ?? 'esa sucursal'}`
           : item.linkedCustomerId || item.mode === 'USE_LINKED'
             ? 'Ya tiene su ficha vinculada aquí'
-            : 'Tienes «Mover cliente» aquí'
+            : 'Tienes «Mover clientes a otra sucursal» aquí'
         : targetBlockerText(item.blockers, item.name),
       disabled: !ok,
     }
@@ -242,7 +242,7 @@ async function goTo(anchor: 'reason' | 'duplicate') {
             <UIcon name="i-lucide-triangle-alert" class="size-4" aria-hidden="true" />
             <span>
               <b>No hay una sucursal a la que puedas moverlo</b>
-              {{ targets.length > 0 ? 'Cada una dice por qué.' : '' }} Mover un cliente pide el permiso «Mover cliente» aquí y en la otra sucursal.
+              {{ targets.length > 0 ? 'Cada una dice por qué.' : '' }} Mover un cliente pide el permiso «Mover clientes a otra sucursal» aquí y en la otra sucursal.
             </span>
           </div>
           <HfRadioCards v-if="targetItems.length > 0" :items="targetItems" :model-value="null" label="Sucursal destino" selected-label="" />
@@ -358,7 +358,7 @@ async function goTo(anchor: 'reason' | 'duplicate') {
               <ul class="sale-move-impact" aria-label="Qué va a pasar">
                 <li><UIcon name="i-lucide-archive" class="size-4" aria-hidden="true" /><span><b>{{ originShort }}:</b> {{ customerName }} queda archivado como «Movido a {{ targetShort }}»; ya no se le puede vender aquí. {{ salesStay === 0 ? 'No tiene ventas aquí.' : salesStay === 1 ? 'Su venta sigue aquí.' : `Sus ${salesStay} ventas siguen aquí.` }}</span></li>
                 <li><UIcon name="i-lucide-arrow-left-right" class="size-4" aria-hidden="true" /><span><b>{{ targetShort }}:</b> {{ targetImpact }}</span></li>
-                <li><UIcon name="i-lucide-bell" class="size-4" aria-hidden="true" /><span>Se avisa a quienes tienen «Mover cliente» en las dos sucursales.</span></li>
+                <li><UIcon name="i-lucide-bell" class="size-4" aria-hidden="true" /><span>Se avisa a quienes tienen «Mover clientes a otra sucursal» en las dos sucursales.</span></li>
               </ul>
               <p class="sale-move-hint">Vista previa de las {{ previewTime }}. Si pasan 10 minutos o cambia su deuda o su saldo, te pediremos revisar de nuevo.</p>
             </section>

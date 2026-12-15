@@ -105,7 +105,7 @@ describe('CustomerMovePanel — MOVE (board 05 caso 1)', () => {
     expect(api.preview).toHaveBeenCalledWith('c-1', 'norte')
     expect(radio('Sucursal Norte')?.getAttribute('aria-checked')).toBe('true')
     expect(radio('Sucursal Sur')?.getAttribute('aria-disabled')).toBe('true')
-    expect(radio('Sucursal Sur')?.textContent).toContain('Te falta el permiso «Mover cliente» en Sucursal Sur.')
+    expect(radio('Sucursal Sur')?.textContent).toContain('Te falta el permiso «Mover clientes a otra sucursal» en Sucursal Sur.')
   })
 
   it('says what is copied, which quotations pass (new folio) or stay (with the reason), and that sales stay', async () => {
@@ -216,7 +216,7 @@ describe('CustomerMovePanel — COPY_AND_LINK (board 05 caso 2)', () => {
     expect(text()).toContain('No se puede mover: tiene dinero en Centro')
     expect(text()).toContain('Debe $450.00 y tiene $80.00 de saldo a favor aquí')
     expect(text()).toContain('El dinero se queda en Centro.')
-    // A missing «Mover cliente» in Sur does not stop a copy (the copy asks for «Crear clientes» itself).
+    // A missing «Mover clientes a otra sucursal» in Sur does not stop a copy (the copy asks for «Crear clientes» itself).
     expect(radio('Sucursal Sur')?.getAttribute('aria-disabled')).not.toBe('true')
     radio('Sucursal Norte')!.click()
     await flushPromises()
