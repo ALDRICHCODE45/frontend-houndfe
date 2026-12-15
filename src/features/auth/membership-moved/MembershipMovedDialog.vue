@@ -18,10 +18,12 @@ import { useAuthStore } from '../stores/useAuthStore'
 import { markVoluntaryLogout } from '@/app/composables/useSessionExpiry'
 import { settleMembershipMoved, type MembershipMovedInfo } from '../services/membership-moved'
 import { movedNoticeText, shortBranch, useMembershipMovedSwitch } from './useMembershipMovedSwitch'
+import { useSingleInstance } from './useSingleInstance'
 
 const props = defineProps<{ info: MembershipMovedInfo }>()
 const emit = defineEmits<{ close: [] }>()
 
+const shown = useSingleInstance('membership-moved')
 const auth = useAuthStore()
 const router = useRouter()
 
@@ -74,6 +76,7 @@ async function logout(query?: Record<string, string>) {
 
 <template>
   <UModal
+    v-if="shown"
     :open="true"
     :dismissible="false"
     :close="false"

@@ -5,7 +5,10 @@
  * branch-switch banners, without «Volver a …» (they no longer belong there). Rendered through the
  * overlay layer UApp already mounts, pinned under the top bar, until the person closes it.
  */
+import { useSingleInstance } from './useSingleInstance'
+
 defineProps<{ title: string; text: string; open?: boolean }>()
+const shown = useSingleInstance('moved-arrival')
 const emit = defineEmits<{ close: []; 'after:leave': [] }>()
 
 function dismiss() {
@@ -16,7 +19,7 @@ function dismiss() {
 
 <template>
   <div
-    v-if="open !== false"
+    v-if="shown && open !== false"
     class="hf-theme hf-ui fixed inset-x-3 top-[72px] z-[60] mx-auto flex max-w-2xl items-start gap-3 rounded-[var(--hf-radius-card)] border border-[var(--hf-border)] bg-[var(--hf-active-soft)] px-4 py-3 text-sm shadow-sm"
     role="status"
     data-testid="moved-arrival-banner"

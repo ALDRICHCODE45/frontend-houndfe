@@ -3,9 +3,11 @@
  * switches with `POST /auth/refresh { refreshToken, targetTenantId }` (works with an expired access
  * token too), a failure offers «Reintentar» or «Cerrar sesión», and a move to nowhere sends to login.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
-import { mountWithUApp } from '@/test/mountWithUApp'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { defineComponent, h } from 'vue'
+import UApp from '@nuxt/ui/runtime/components/App.vue'
 import MembershipMovedDialog from '../MembershipMovedDialog.vue'
 import { authApi } from '../../api/auth.api'
 import { authStorage } from '../../services/auth-storage'
@@ -29,12 +31,21 @@ const store = vi.hoisted(() => ({
 vi.mock('../../stores/useAuthStore', () => ({ useAuthStore: () => store }))
 
 const info = { tenantId: 'norte', tenantName: 'Sucursal Norte', roleNames: ['Cajero'], movedAt: null, movedByName: 'Laura Méndez' }
+// Each notice under its own UApp, unmounted from its root after every test.
+const roots: VueWrapper[] = []
+function mountWithUApp(_component: unknown, options: { props: Record<string, unknown>; attachTo?: Element }) {
+  const Root = defineComponent({ setup: () => () => h(UApp, null, { default: () => h(MembershipMovedDialog, options.props) }) })
+  const wrapper = mount(Root, { attachTo: options.attachTo })
+  roots.push(wrapper)
+  return wrapper
+}
+afterEach(() => roots.splice(0).forEach((wrapper) => wrapper.unmount()))
+
 const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 
 describe('MembershipMovedDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    document.body.innerHTML = ''
   })
 
   it('says where they were moved, with no close button, and switches through the refresh with the target branch', async () => {
@@ -85,5 +96,21 @@ describe('MembershipMovedDialog', () => {
     expect(store.logout).toHaveBeenCalledOnce()
     expect(replace).toHaveBeenCalledWith({ path: '/login', query: { notice: 'sin-sucursal' } })
     expect(authApi.refreshToTenant).not.toHaveBeenCalled()
+  })
+})
+
+// Live (backend e358d02d): on a page with the auth layout UApp is nested, so the overlay layer
+// renders every overlay twice. Only one notice may show.
+describe('MembershipMovedDialog — a nested overlay layer', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('renders a single notice when the same overlay is rendered twice', async () => {
+    mountWithUApp(MembershipMovedDialog, { props: { info }, attachTo: document.body })
+    mountWithUApp(MembershipMovedDialog, { props: { info }, attachTo: document.body })
+    await flushPromises()
+
+    expect(document.querySelectorAll('[data-testid="membership-moved-continue"]')).toHaveLength(1)
   })
 })
