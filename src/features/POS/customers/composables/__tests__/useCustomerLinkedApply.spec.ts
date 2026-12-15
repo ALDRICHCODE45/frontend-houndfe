@@ -328,3 +328,30 @@ describe('useCustomerLinkedApply — results', () => {
     expect(api.apply).toHaveBeenCalledWith('c1', { changes: ['addAddress:a1'], targets: [{ tenantId: 'norte', token: 'v1.n' }] })
   })
 })
+
+// ODD move-user-customer T4 (backend 2cd79164..d3087167): when THIS customer was moved, linked preview and
+// apply answer 409 CUSTOMER_MOVED. The detail is read only, but if it is reached it is said in words.
+describe('useCustomerLinkedApply — the source customer moved (409 CUSTOMER_MOVED)', () => {
+  const moved = { isAxiosError: true, response: { status: 409, data: { statusCode: 409, error: 'CUSTOMER_MOVED', movedTo: { tenantId: 'n', name: 'Sucursal Norte', customerId: 'c-n' } } } }
+
+  it('preview: says it moved and saves nothing here (no «No se pudo revisar…»)', async () => {
+    api.preview.mockRejectedValue(moved)
+    const req = request()
+    const outcome = await flow.run(req)
+    expect(outcome).toBe('failed')
+    expect(req.save).not.toHaveBeenCalled()
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Este cliente se movió a Sucursal Norte',
+      description: 'Ya no se edita aquí ni se aplica en otras sucursales. Trabaja con su ficha de allá.',
+    }))
+  })
+
+  it('apply: the rows never say «Falló … Reintentar es seguro»', async () => {
+    mode('ALL')
+    api.apply.mockRejectedValue(moved)
+    await flow.run(request({ save: undefined }))
+    await flushPromises()
+    expect(flow.state.results.every((row) => row.view.action !== 'retry')).toBe(true)
+    expect(flow.state.notice).toBe('Este cliente se movió a Sucursal Norte: ya no se aplica en otras sucursales desde aquí.')
+  })
+})

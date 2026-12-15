@@ -22,6 +22,7 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { customerQueryKeys } from '@/core/shared/constants/query-keys'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { customerLinksApi, linkErrorCode } from '../api/customer-links.api'
+import { readCustomerMoved } from '@/features/POS/sales/utils/customerMovedError'
 import type {
   CustomerApplyResult,
   CustomerApplyTarget,
@@ -233,6 +234,13 @@ export function useCustomerLinkedApply(options: CustomerLinkedApplyOptions) {
     try {
       results = await customerLinksApi.apply(customerId, { changes, targets })
     } catch (error) {
+      // move-user-customer T4: THIS customer moved (409): nothing to retry; say it instead of «Falló».
+      const moved = readCustomerMoved(error)
+      if (moved) {
+        state.notice = `Este cliente se movió a ${moved.branchName ?? 'otra sucursal'}: ya no se aplica en otras sucursales desde aquí.`
+        toast.add({ title: state.notice, color: 'warning' })
+        return
+      }
       if (linkErrorCode(error) !== 'LINKED_PHONE_NOT_READABLE') {
         results = targets.map((target) => ({ tenantId: target.tenantId, status: 'FAILED' as const }))
       } else {
@@ -361,7 +369,17 @@ export function useCustomerLinkedApply(options: CustomerLinkedApplyOptions) {
     let preview: CustomerLinkedPreview
     try {
       preview = await customerLinksApi.preview(request.customerId, changes)
-    } catch {
+    } catch (error) {
+      // move-user-customer T4: THIS customer moved (409): read only here; nothing is saved here.
+      const moved = readCustomerMoved(error)
+      if (moved) {
+        toast.add({
+          title: `Este cliente se movió a ${moved.branchName ?? 'otra sucursal'}`,
+          description: 'Ya no se edita aquí ni se aplica en otras sucursales. Trabaja con su ficha de allá.',
+          color: 'warning',
+        })
+        return afterSave ? 'saved' : 'failed'
+      }
       toast.add({
         title: 'No se pudo revisar las otras sucursales',
         description: afterSave ? `Se guardó solo en ${here()}.` : `Se guarda solo en ${here()}.`,

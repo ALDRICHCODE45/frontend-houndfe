@@ -271,6 +271,9 @@ function rowReason(branch: CustomerPreviewBranch): string | null {
       return `${branch.name} está inactiva: se queda como está.`
     case 'NO_PERMISSION':
       return `No tienes permiso para editar clientes en ${branch.name}: se queda como está.`
+    // move-user-customer T4: the customer there was moved away; it is worked in its new branch.
+    case 'CUSTOMER_MOVED':
+      return `En ${branch.name} este cliente se movió a otra sucursal: no se edita allí y se queda como está.`
     default:
       return null
   }
@@ -455,6 +458,8 @@ export function customerApplyResultView(result: CustomerApplyResult, name: strin
       return view('neutral', 'Sin permiso', `No tienes permiso para editar clientes en ${name}. Pídelo a quien administra tu negocio.`)
     case 'TENANT_INACTIVE':
       return view('neutral', 'Sucursal inactiva', `${name} está inactiva; no se cambió.`)
+    case 'CUSTOMER_MOVED':
+      return view('neutral', 'Se movió', `En ${name} este cliente se movió a otra sucursal; no se cambió allí.`)
     case 'NOT_LINKED':
       return view('neutral', 'Ya no vinculado', `Este cliente ya no está vinculado en ${name}; no se cambió.`)
     case 'CONFLICT':
