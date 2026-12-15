@@ -366,9 +366,6 @@ function onSubmit(event: FormSubmitEvent<CreateUserFormValues | EditUserFormValu
             name="email"
             :error="visibleEmailError"
           >
-            <template #error="{ error }">
-              {{ error }}<template v-if="branchMode">. Si es la misma persona, agrégala como miembro desde Sucursales › Miembros.</template>
-            </template>
             <UInput
               v-model="createState.email"
               class="w-full"
@@ -377,6 +374,9 @@ function onSubmit(event: FormSubmitEvent<CreateUserFormValues | EditUserFormValu
               placeholder="rodrigo@empresa.com"
             />
           </UFormField>
+          <p v-if="visibleEmailError && branchMode" class="-mt-2 text-[13px] text-[var(--hf-muted)]" data-testid="user-create-email-hint">
+            Si es la misma persona, agrégala como miembro desde Sucursales › Miembros.
+          </p>
 
           <UFormField label="Contraseña" name="password">
             <UInput
