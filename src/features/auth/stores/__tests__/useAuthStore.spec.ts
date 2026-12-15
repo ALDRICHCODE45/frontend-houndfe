@@ -1188,3 +1188,54 @@ describe('login — 403 no active tenants', () => {
     expect(store.authError).toBe('Tu cuenta está desactivada. Habla con tu administrador para reactivarla.')
   })
 })
+
+// ODD move-user-customer T3 live (backend e358d02d): /auth/me/permissions answers 200 with no
+// permissions for a moved person (it is not one of the MEMBERSHIP_MOVED routes). An empty list
+// for someone who is not a super admin is probed with /auth/me, whose 403 MEMBERSHIP_MOVED opens
+// «Te movieron a …» through http.ts; the probe never fails the permissions read.
+describe('fetchPermissions — empty permissions probe /auth/me', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    vi.mocked(decodeJwtClaims).mockReturnValue({
+      sub: 'user-1', email: 'u@hound.test', tenantId: 'centro', tenantSlug: 'centro', isSuperAdmin: false, iat: 1, exp: 9999999999,
+    })
+  })
+
+  it('asks /auth/me when the branch gave no permissions, and keeps the answer even if that fails', async () => {
+    vi.mocked(authApi.mePermissions).mockResolvedValueOnce({ permissions: [], permissionCodes: [] })
+    vi.mocked(authApi.me).mockRejectedValueOnce({ response: { status: 403, data: { code: 'MEMBERSHIP_MOVED' } } })
+    const store = useAuthStore()
+    store.setSessionFromTokens('access-token', 'refresh-token')
+
+    await expect(store.fetchPermissions()).resolves.toEqual({ permissions: [], permissionCodes: [] })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(authApi.me).toHaveBeenCalledOnce()
+  })
+
+  it('does not ask when there are permissions', async () => {
+    vi.mocked(authApi.mePermissions).mockResolvedValueOnce({ permissions: [], permissionCodes: ['read:Sale'] })
+    const store = useAuthStore()
+    store.setSessionFromTokens('access-token', 'refresh-token')
+
+    await store.fetchPermissions()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(authApi.me).not.toHaveBeenCalled()
+  })
+
+  it('does not ask for a super admin', async () => {
+    vi.mocked(decodeJwtClaims).mockReturnValue({
+      sub: 'user-1', email: 'u@hound.test', tenantId: null, tenantSlug: null, isSuperAdmin: true, iat: 1, exp: 9999999999,
+    })
+    vi.mocked(authApi.mePermissions).mockResolvedValueOnce({ permissions: [], permissionCodes: [] })
+    const store = useAuthStore()
+    store.setSessionFromTokens('access-token', 'refresh-token')
+
+    await store.fetchPermissions()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(authApi.me).not.toHaveBeenCalled()
+  })
+})

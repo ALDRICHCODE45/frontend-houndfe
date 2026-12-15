@@ -13,6 +13,7 @@ const mockAuthStore = {
   currentTenant: null as { id: string; name: string; slug: string } | null,
   tempToken: null as string | null,
   isSuperAdmin: false,
+  permissionCodes: [] as string[],
   hydrateFromStorage: vi.fn(),
   fetchMe: vi.fn(),
   fetchPermissions: vi.fn(),
@@ -47,6 +48,7 @@ function freshLoad() {
   mockAuthStore.permissionsLoaded = false
   mockAuthStore.authPhase = 'authenticated'
   mockAuthStore.currentTenant = { id: 'centro', name: 'Centro', slug: 'centro' }
+  mockAuthStore.permissionCodes = ['read:Sale']
   mockAuthStore.clearSession.mockImplementation(() => {
     mockAuthStore.accessToken = null
     mockAuthStore.isAuthenticated = false
@@ -104,5 +106,57 @@ describe('router guard — MEMBERSHIP_MOVED on a fresh load', () => {
     expect(mockAuthStore.clearSession).toHaveBeenCalledOnce()
     expect(reportMembershipMoved).not.toHaveBeenCalled()
     expect(router.currentRoute.value.path).toBe('/login')
+  })
+})
+
+// Live with backend e358d02d: a reload after the move finds the stored, empty permission list
+// (/auth/me/permissions answers 200 [] to a moved person) and reads nothing else. The guard asks
+// /auth/me once for an identity with no permission at all, so the notice opens instead of a bare 403.
+describe('router guard — a stored empty permission list', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    freshLoad()
+    mockAuthStore.user = { id: 'user-1' }
+    mockAuthStore.permissionsLoaded = true
+  })
+
+  it('asks /auth/me and hands MEMBERSHIP_MOVED to the notice, without ending the session', async () => {
+    mockAuthStore.permissionCodes = []
+    mockAuthStore.accessToken = 'access-empty-1'
+    mockAuthStore.fetchMe.mockRejectedValueOnce(MOVED)
+    const { default: router } = await import('../index')
+
+    await router.push(target())
+
+    expect(mockAuthStore.fetchMe).toHaveBeenCalledOnce()
+    expect(reportMembershipMoved).toHaveBeenCalledOnce()
+    expect(mockAuthStore.clearSession).not.toHaveBeenCalled()
+  })
+
+  it('asks only once per session token, and any other answer changes nothing', async () => {
+    mockAuthStore.permissionCodes = []
+    mockAuthStore.accessToken = 'access-empty-2'
+    mockAuthStore.fetchMe.mockRejectedValue(ORDINARY)
+    const { default: router } = await import('../index')
+
+    await router.push(target())
+    await router.push(target())
+
+    expect(mockAuthStore.fetchMe).toHaveBeenCalledOnce()
+    expect(reportMembershipMoved).not.toHaveBeenCalled()
+    expect(mockAuthStore.clearSession).not.toHaveBeenCalled()
+    mockAuthStore.fetchMe.mockReset()
+  })
+
+  it('never asks with permissions, or for a super admin', async () => {
+    const { default: router } = await import('../index')
+    await router.push(target())
+    mockAuthStore.permissionCodes = []
+    mockAuthStore.isSuperAdmin = true
+    mockAuthStore.accessToken = 'access-empty-3'
+    await router.push(target())
+    mockAuthStore.isSuperAdmin = false
+
+    expect(mockAuthStore.fetchMe).not.toHaveBeenCalled()
   })
 })

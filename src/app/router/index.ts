@@ -864,6 +864,28 @@ function handOverMembershipMoved(error: unknown): boolean {
   return true
 }
 
+/** The session token the empty-permissions probe already ran for. */
+let probedEmptyPermissionsFor: string | null = null
+
+/**
+ * S7 live (backend e358d02d): `/auth/me/permissions` answers 200 with no permission to a moved
+ * person, and a reload with that stored list reads nothing else. An identity with no permission
+ * at all (never a super admin) asks /auth/me once per session token; its 403 MEMBERSHIP_MOVED goes
+ * to the notice. Any other answer changes nothing here.
+ */
+async function probeMovedWithoutPermissions(authStore: ReturnType<typeof useAuthStore>) {
+  const token = authStore.accessToken
+  if (!token || !authStore.permissionsLoaded || authStore.isSuperAdmin) return
+  if (!Array.isArray(authStore.permissionCodes) || authStore.permissionCodes.length > 0) return
+  if (probedEmptyPermissionsFor === token) return
+  probedEmptyPermissionsFor = token
+  try {
+    await authStore.fetchMe()
+  } catch (error) {
+    handOverMembershipMoved(error)
+  }
+}
+
 router.beforeEach(async (to) => {
   if (to.name === 'public-catalog' || to.name === 'public-catalog-product') return true
 
@@ -935,6 +957,8 @@ router.beforeEach(async (to) => {
       }
     }
   }
+
+  await probeMovedWithoutPermissions(authStore)
 
   const canAccess = buildCanAccess(authStore)
 

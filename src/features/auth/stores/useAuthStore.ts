@@ -649,6 +649,14 @@ export const useAuthStore = defineStore('auth', () => {
       const response = await authApi.mePermissions()
       if (generation !== loginGeneration || !accessToken.value) return null
       setPermissionCodes(response.permissionCodes)
+      // S7 (doc 80 §3.4; live with backend e358d02d): a moved person gets 200 with no permissions
+      // here; /auth/me answers 403 MEMBERSHIP_MOVED and http.ts opens «Te movieron a …». The probe
+      // never changes this result.
+      if (response.permissionCodes.length === 0 && !isSuperAdmin.value) {
+        void Promise.resolve()
+          .then(() => authApi.me())
+          .catch(() => undefined)
+      }
       return response
     } catch (error) {
       if (generation !== loginGeneration || !accessToken.value) return null
