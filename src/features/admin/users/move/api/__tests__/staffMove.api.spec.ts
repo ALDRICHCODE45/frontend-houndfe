@@ -194,6 +194,16 @@ describe('staffMoveApi.movedOut', () => {
     })
   })
 
+  // Phase 4: the moved list searches only by name and email (`search`, at least 2 characters).
+  it('sends the search text by name or email, from 2 characters', async () => {
+    get.mockResolvedValue({ data: { data: [], meta: {} } })
+    await staffMoveApi.movedOut('  ana ')
+    expect(get).toHaveBeenLastCalledWith('/admin/users', { params: { moved: 'out', page: 1, limit: 50, search: 'ana' } })
+    await staffMoveApi.movedOut('a')
+    expect(get).toHaveBeenLastCalledWith('/admin/users', { params: { moved: 'out', page: 1, limit: 50 } })
+    get.mockReset()
+  })
+
   it('a backend that ignores the filter (rows without movedTo) reads as not supported yet', async () => {
     get.mockResolvedValueOnce({ data: { data: [{ id: 'u2', name: 'Activo', email: 'a@x.mx' }], meta: {} } })
     expect(await staffMoveApi.movedOut()).toEqual({ supported: false, rows: [] })

@@ -41,4 +41,18 @@ describe('MovedUsersList', () => {
     expect(wrapper.find('[data-testid="moved-users-unsupported"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('Este filtro todavía no está disponible')
   })
+  // Phase 4: only name and email are searchable here, and the screen says so.
+  it('searches by name or email only, and says so', async () => {
+    api.movedOut.mockResolvedValue({ supported: true, rows: [] })
+    const wrapper = await mountList()
+    const input = wrapper.find('input[type="search"]')
+    expect(input.attributes('placeholder')).toBe('Buscar por nombre o correo…')
+    expect(wrapper.text()).toContain('Aquí solo se busca por nombre o correo.')
+
+    await input.setValue('prueba')
+    await new Promise((resolve) => setTimeout(resolve, 350))
+    await flushPromises()
+
+    expect(api.movedOut).toHaveBeenLastCalledWith('prueba')
+  })
 })

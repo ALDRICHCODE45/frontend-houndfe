@@ -5,6 +5,7 @@
  * read-only history. A server that does not know the filter yet is said in words, never as an error.
  */
 import { computed, ref } from 'vue'
+import { refDebounced } from '@vueuse/core'
 import { useQuery } from '@tanstack/vue-query'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
@@ -15,9 +16,15 @@ import type { MovedOutUser } from '../interfaces/staff-move.types'
 import MovedUserHistory from './MovedUserHistory.vue'
 
 const auth = useAuthStore()
+/** Phase 4: the server searches this list only by name and email. */
+const search = ref('')
+const term = refDebounced(computed(() => {
+  const value = search.value.trim()
+  return value.length >= 2 ? value : ''
+}), 300)
 const listQuery = useQuery({
-  queryKey: computed(() => ['staff-move', 'moved-out', auth.currentTenantId ?? '']),
-  queryFn: () => staffMoveApi.movedOut(),
+  queryKey: computed(() => ['staff-move', 'moved-out', auth.currentTenantId ?? '', term.value]),
+  queryFn: () => staffMoveApi.movedOut(term.value),
   retry: false,
   refetchOnWindowFocus: false,
 })
@@ -45,6 +52,18 @@ function openHistory(row: MovedOutUser) {
 
 <template>
   <div class="flex flex-col gap-3 px-3 py-3 sm:px-4 sm:py-4" data-testid="moved-users-list">
+    <div class="flex flex-col gap-1">
+      <UInput
+        v-model="search"
+        type="search"
+        icon="i-lucide-search"
+        placeholder="Buscar por nombre o correo…"
+        aria-describedby="moved-users-search-hint"
+        class="w-full sm:max-w-sm"
+        size="lg"
+      />
+      <p id="moved-users-search-hint" class="text-[13px] text-[var(--hf-muted)]">Aquí solo se busca por nombre o correo.</p>
+    </div>
     <div v-if="listQuery.isPending.value" class="flex flex-col gap-2" aria-busy="true">
       <span class="sr-only" role="status">Cargando movidos…</span>
       <USkeleton v-for="index in 3" :key="index" class="h-14 w-full rounded-xl" />
@@ -64,6 +83,12 @@ function openHistory(row: MovedOutUser) {
       title="Este filtro todavía no está disponible"
       description="Pronto verás aquí a quienes se movieron a otra sucursal. Su historial también llega por la notificación del movimiento."
       data-testid="moved-users-unsupported"
+    />
+    <EmptyState
+      v-else-if="rows.length === 0 && term"
+      kind="no-match"
+      :title="`Nadie movido coincide con «${term}»`"
+      description="Revisa el nombre o el correo."
     />
     <EmptyState
       v-else-if="rows.length === 0"

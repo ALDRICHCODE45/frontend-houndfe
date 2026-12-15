@@ -313,10 +313,14 @@ export const staffMoveApi = {
    * §3.5 «Movidos a otra sucursal». A server that rejects the parameter (400) or ignores it (rows
    * without `movedTo`) is reported as not supported, so the screen can say so instead of failing.
    */
-  async movedOut(): Promise<MovedOutList> {
+  async movedOut(search = ''): Promise<MovedOutList> {
+    // Phase 4: only name and email are searched; the server asks for at least 2 characters.
+    const params: Record<string, string | number> = { moved: 'out', page: 1, limit: 50 }
+    const term = search.trim()
+    if (term.length >= 2) params.search = term
     let data: unknown
     try {
-      ;({ data } = await http.get<unknown>('/admin/users', { params: { moved: 'out', page: 1, limit: 50 } }))
+      ;({ data } = await http.get<unknown>('/admin/users', { params }))
     } catch (error) {
       const failure = staffMoveErrorOf(error)
       if (failure instanceof StaffMoveRequestError && failure.status === 400) return { supported: false, rows: [] }
