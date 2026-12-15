@@ -455,7 +455,7 @@ function onReasonInput(event: Event) {
                 <li>
                   <UIcon name="i-lucide-arrow-left-right" class="size-4" aria-hidden="true" />
                   <span v-if="keepOrigin"><b>{{ firstName }}:</b> su sesión no cambia; recibe el aviso de que ahora también trabaja en {{ destination }}.</span>
-                  <span v-else><b>{{ firstName }}:</b> si tiene la sesión abierta, en su siguiente acción verá «Te movieron a {{ targetName }}» y pasa a {{ destination }} sin perder lo que estaba haciendo.</span>
+                  <span v-else><b>{{ firstName }}:</b> si tiene la sesión abierta, en su siguiente acción verá «Te movieron a {{ targetName }}» y pasa a {{ destination }}; lo que ya guardó se conserva.</span>
                 </li>
               </ul>
               <p class="staff-move-hint">

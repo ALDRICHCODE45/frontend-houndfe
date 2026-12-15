@@ -125,6 +125,9 @@ describe('StaffMovePanel', () => {
     expect(text()).toContain('Diego atiende 1 chat en vivo; se cerrará al moverlo.')
     expect(q('[data-testid="staff-move-primary"]')?.hasAttribute('disabled')).toBe(true)
     expect(text()).toContain('Falta elegir al menos un rol en Norte')
+    // Verify: the switch reloads, so only what was saved is kept.
+    expect(text()).not.toContain('sin perder lo que estaba haciendo')
+    expect(text()).toContain('y pasa a Norte; lo que ya guardó se conserva.')
   })
 
   it('an active route cannot be left as it is', async () => {

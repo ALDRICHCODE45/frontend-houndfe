@@ -56,6 +56,9 @@ describe('MembershipMovedDialog', () => {
 
     expect(document.body.textContent).toContain('Te movieron a Sucursal Norte')
     expect(document.body.textContent).toContain('Laura Méndez te movió. Desde ahora trabajas en Norte.')
+    // Verify: «Continuar» reloads, so nothing unsaved survives; the notice says so.
+    expect(document.body.textContent).not.toContain('se queda en tu navegador')
+    expect(document.body.textContent).toContain('Lo que ya guardaste se conserva. Los cambios sin guardar en esta pantalla se pierden al continuar.')
     expect(document.querySelector('[aria-label="Cerrar"], [aria-label="Close"]')).toBeNull()
     expect(q('membership-moved-continue')!.textContent).toContain('Continuar en Sucursal Norte')
 
@@ -106,6 +109,7 @@ describe('MembershipMovedDialog', () => {
     await flushPromises()
 
     expect(document.body.textContent).toContain('Ya no estás en ninguna sucursal')
+    expect(document.body.textContent).toContain('Los cambios sin guardar en esta pantalla se pierden al salir.')
     expect(q('membership-moved-continue')).toBeNull()
 
     q('membership-moved-login')!.click()

@@ -94,8 +94,9 @@ async function logout(query?: Record<string, string>) {
 
     <template #body>
       <div class="flex flex-col gap-3 text-sm" data-testid="membership-moved-dialog">
+        <!-- «Continuar» reloads and «Ir a iniciar sesión» ends the session: unsaved changes do not survive. -->
         <p v-if="phase !== 'failed' || nowhere" class="text-[var(--hf-muted)]">
-          Lo que tenías sin guardar en esta pantalla se queda en tu navegador.
+          Lo que ya guardaste se conserva. Los cambios sin guardar en esta pantalla se pierden al {{ nowhere ? 'salir' : 'continuar' }}.
         </p>
         <p v-if="phase === 'switching'" role="status" class="flex items-center gap-2 text-[var(--hf-ink)]">
           <UIcon name="i-lucide-loader-circle" class="size-4 motion-safe:animate-spin" aria-hidden="true" />
