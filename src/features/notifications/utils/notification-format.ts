@@ -46,6 +46,10 @@ const TYPE_META: Record<string, NotificationMeta> = {
   'sale.cancel_approval_reminder': { icon: 'i-lucide-alarm-clock', tone: 'warning', label: 'Cancelación sin decidir' },
   // ODD move-sale T3 (doc 79 §7): a sale of this branch was moved to / from another one. Informative.
   SALE_MOVED: { icon: 'i-lucide-arrow-left-right', tone: 'info', label: 'Venta movida' },
+  // ODD move-user-customer (doc 80 §3.5, §4.3 step 6): a person or a customer moved between branches.
+  // Informative; STAFF_MOVED carries no ids (opens nothing), CUSTOMER_MOVED the customer of this branch.
+  STAFF_MOVED: { icon: 'i-lucide-user-round-cog', tone: 'info', label: 'Empleado movido' },
+  CUSTOMER_MOVED: { icon: 'i-lucide-arrow-left-right', tone: 'info', label: 'Cliente movido' },
 }
 
 /** Handoff 74 §9: server titles of the bot cancellation notices (the server sends them; kept for tests and fallbacks). */
