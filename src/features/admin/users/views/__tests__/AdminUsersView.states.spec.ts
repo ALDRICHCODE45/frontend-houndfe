@@ -311,3 +311,54 @@ describe('AdminUsersView — premium table layout', () => {
     await expectLayoutBound(wrapper, { ...tableState, reset: tableState.resetLayout })
   })
 })
+
+// ODD move-user-customer T3 (S6; doc 80 §2; board 01 «Entrada»): permissions, never roles.
+describe('AdminUsersView — «Mover a otra sucursal…»', () => {
+  const twoBranches = [
+    { id: 'tenant-1', name: 'Sucursal Centro' },
+    { id: 'norte', name: 'Sucursal Norte' },
+  ]
+  const openMenu = async (wrapper: ReturnType<typeof mountView>) => {
+    await wrapper.get('[aria-label="Acciones de Juan Pérez"]').trigger('click')
+    await flushPromises()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    return Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent?.trim())
+  }
+  afterEach(() => {
+    delete (authMock as Record<string, unknown>).memberships
+    delete (authMock as Record<string, unknown>).user
+  })
+
+  it('appears before «Desactivar…» with move:User here and another branch', async () => {
+    Object.assign(authMock, { memberships: twoBranches })
+    allow(...ALL, 'move:User')
+    tableState.data.value = [makeUser()]
+    expect(await openMenu(mountView())).toEqual([
+      'Editar',
+      'Cambiar contraseña…',
+      'Ver reporte de ventas',
+      'Mover a otra sucursal…',
+      'Desactivar…',
+    ])
+  })
+
+  it('is not offered with a single branch', async () => {
+    Object.assign(authMock, { memberships: [twoBranches[0]] })
+    allow(...ALL, 'move:User')
+    tableState.data.value = [makeUser()]
+    expect(await openMenu(mountView())).not.toContain('Mover a otra sucursal…')
+  })
+
+  it('is not offered without move:User', async () => {
+    Object.assign(authMock, { memberships: twoBranches })
+    tableState.data.value = [makeUser()]
+    expect(await openMenu(mountView())).not.toContain('Mover a otra sucursal…')
+  })
+
+  it('is not offered on your own account', async () => {
+    Object.assign(authMock, { memberships: twoBranches, user: { id: 'user-1' } })
+    allow(...ALL, 'move:User')
+    tableState.data.value = [makeUser()]
+    expect(await openMenu(mountView())).not.toContain('Mover a otra sucursal…')
+  })
+})

@@ -20,6 +20,8 @@ import UserPasswordModal from '../components/UserPasswordModal.vue'
 import AdminMobileCard from '../../shared/components/AdminMobileCard.vue'
 import { noMatchTitleFor } from '../../shared/utils/list-state.utils'
 import SellerSalesReportDrawer from '../seller-report/components/SellerSalesReportDrawer.vue'
+import StaffMovePanel, { type StaffMoveDone } from '../move/components/StaffMovePanel.vue'
+import { shortBranch } from '../move/utils/staffMove.utils'
 import { branchCreateError, branchShort } from '../utils/userCreateBranches.utils'
 import { CREATE_EMAIL_TAKEN, isEmailTaken, userSaveError } from '../utils/user-feedback.utils'
 import { useAdminRolesQuery } from '../composables/useAdminRolesQuery'
@@ -402,6 +404,38 @@ const createOptionsLoading = computed(
 const canUpdateUser = computed(() => authStore.userCan('update', 'User'))
 const canDeleteUser = computed(() => authStore.userCan('delete', 'User'))
 const canReactivateUser = computed(() => canUpdateUser.value && canDeleteUser.value)
+/**
+ * ODD move-user-customer T3 (S6, doc 80 §2): «Mover empleado» here AND a membership in another
+ * branch. Whether the destination allows it is said by the panel (its cards), never guessed here.
+ */
+const canMoveUser = computed(() => authStore.userCan('move', 'User') && (authStore.memberships?.length ?? 0) > 1)
+const moveTarget = ref<UserTableRow | null>(null)
+const isMoveOpen = ref(false)
+/** Mounted on the first opening and kept, so closing still animates. */
+const moveMounted = ref(false)
+
+function openMove(user: UserTableRow) {
+  if (!canMoveUser.value || isSelf(user)) return
+  moveTarget.value = user
+  moveMounted.value = true
+  isMoveOpen.value = true
+}
+
+function movedWords(done: StaffMoveDone): string {
+  const origin = shortBranch(done.originName)
+  if (done.keepOrigin) return `Sigue en ${origin} y ahora también entra a ${shortBranch(done.targetName)}.`
+  if (done.reassigned === null || done.kept === null) return `Salió de ${origin}.`
+  const parts = [
+    done.reassigned ? `${done.reassigned} ${done.reassigned === 1 ? 'pendiente se reasignó' : 'pendientes se reasignaron'}` : null,
+    done.kept ? `${done.kept} ${done.kept === 1 ? 'se quedó' : 'se quedaron'} a su nombre` : null,
+  ].filter((part): part is string => !!part)
+  return `Salió de ${origin}.${parts.length ? ` ${parts.join(' y ')}.` : ''}`
+}
+
+async function onMoved(done: StaffMoveDone) {
+  toast.add({ title: `${done.personName} quedó en ${done.targetName ?? 'la otra sucursal'}`, description: movedWords(done), color: 'success' })
+  await queryClient.invalidateQueries({ queryKey: adminUserQueryKeys.paginated(tenantId.value) })
+}
 /** Your own account: the backend refuses self-deactivation; your password lives in «Mi perfil». */
 function isSelf(user?: UserTableRow) {
   return !!user && !!authStore.user?.id && authStore.user.id === user.id
@@ -568,6 +602,9 @@ function actionsFor(user?: UserTableRow): RowAction[] {
     ...(canReadSalesReport.value
       ? [{ key: 'report', label: 'Ver reporte de ventas', icon: 'i-lucide-chart-no-axes-column' }]
       : []),
+    ...(canMoveUser.value && user && !self && !locked
+      ? [{ key: 'move', label: 'Mover a otra sucursal…', icon: 'i-lucide-arrow-right-left' }]
+      : []),
     ...(canReactivateUser.value && user?.isActive === false && !locked
       ? [{ key: 'reactivate', label: 'Reactivar', icon: 'i-lucide-user-check' }]
       : []),
@@ -583,6 +620,7 @@ function handleRowAction(key: string, user: UserTableRow) {
   if (key === 'edit') openEdit(user)
   else if (key === 'password') openPassword(user)
   else if (key === 'report') openReport(user)
+  else if (key === 'move') openMove(user)
   else if (key === 'reactivate') handleReactivate(user)
   else if (key === 'delete') void handleDelete(user)
 }
@@ -669,6 +707,14 @@ function clearFilters() {
       :tenant-id="tenantId"
       :seller="reportSeller"
       :can-read="canReadSalesReport"
+    />
+
+    <StaffMovePanel
+      v-if="moveMounted"
+      v-model:open="isMoveOpen"
+      :user="moveTarget"
+      portal-class="users-form-portal"
+      @moved="onMoved"
     />
 
     <header class="hf-page-header">
