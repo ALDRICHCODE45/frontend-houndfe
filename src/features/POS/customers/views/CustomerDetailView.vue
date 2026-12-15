@@ -318,7 +318,8 @@ watch(customerId, () => {
 function onCustomerMoved(done: CustomerMoveDone) {
   const name = customer.value?.fullName ?? 'El cliente'
   const copy = moveDoneCopy({ customerName: name, targetName: done.targetName, moved: done.quotationsMoved, kept: done.quotationsKept })
-  moveQuotationsLine.value = done.confirmedByRead ? null : copy.description
+  // Only when quotations passed or stayed: the banner already says the sales stay (live 2026-12-15).
+  moveQuotationsLine.value = done.confirmedByRead || done.quotationsMoved + done.quotationsKept === 0 ? null : copy.description
   toast.add({ title: copy.title, description: copy.description, color: 'success' })
   void Promise.all([refetch(), invalidateLinked()])
 }

@@ -399,6 +399,24 @@ describe('CustomerDetailView — «Mover a otra sucursal…» (S6)', () => {
   })
 })
 
+describe('CustomerDetailView — live fix: a move without quotations repeats nothing (dev :3003)', () => {
+  it('the banner adds no quotation line when none passed or stayed', async () => {
+    grants.set = new Set(MOVE)
+    setMemberships([CENTRO, NORTE])
+    await mountPage()
+    wrapper!.findComponent({ name: 'RowActionsMenu' }).vm.$emit('select', 'move')
+    await flushPromises()
+    api.getById.mockResolvedValue(detail({ archivedAt: '2026-12-15T17:07:00.000Z', movedTo: MOVED_TO }))
+    wrapper!.findComponent({ name: 'CustomerMovePanel' }).vm.$emit('moved', {
+      targetTenantId: 'n', targetName: 'Sucursal Norte', toCustomerId: 'c-n', quotationsMoved: 0, quotationsKept: 0, confirmedByRead: false,
+    })
+    await flushPromises()
+    const banner = q('[data-testid="customer-moved-banner"]')!.textContent ?? ''
+    expect(banner).not.toContain('Aquí queda archivado y sus ventas siguen aquí.')
+    expect(banner.match(/ventas siguen aquí/g)).toHaveLength(1)
+  })
+})
+
 describe('CustomerDetailView — the archived origin of a move (board 07)', () => {
   beforeEach(() => {
     grants.set = new Set(MOVE)
