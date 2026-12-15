@@ -112,6 +112,8 @@ export function useMembershipMovedSwitch(info: MembershipMovedInfo, deps: MovedS
     }
     busy = true
     phase.value = 'switching'
+    // Read before the switch: afterwards the session already names the new branch.
+    const fromName = deps.originName()
     try {
       const tokens = await deps.switchTenant(target)
       deps.applyTokens(tokens.accessToken, tokens.refreshToken)
@@ -120,7 +122,7 @@ export function useMembershipMovedSwitch(info: MembershipMovedInfo, deps: MovedS
       } catch {
         /* the reload reads the session again; the names can wait */
       }
-      writeMovedArrival(deps.storage, { fromName: deps.originName(), toName: info.tenantName, roleNames: info.roleNames })
+      writeMovedArrival(deps.storage, { fromName, toName: info.tenantName, roleNames: info.roleNames })
       deps.reload()
     } catch {
       phase.value = 'failed'

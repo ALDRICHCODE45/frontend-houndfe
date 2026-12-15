@@ -63,6 +63,17 @@ describe('useMembershipMovedSwitch (S7)', () => {
     expect(order).toEqual(['tokens', 'me', 'reload'])
   })
 
+  // Live: the origin was read after the new tokens, so the banner said «desde Sucursal Norte».
+  it('remembers the branch they came from as it was before the switch', async () => {
+    let switched = false
+    const deps = makeDeps({
+      applyTokens: vi.fn(() => void (switched = true)),
+      originName: () => (switched ? 'Sucursal Norte' : 'Sucursal Centro'),
+    })
+    await useMembershipMovedSwitch(info, deps).continueToDestination()
+    expect(readMovedArrival(window.sessionStorage)?.fromName).toBe('Sucursal Centro')
+  })
+
   it('one click is one switch: a second click while switching sends nothing', async () => {
     const pending = deferred<{ accessToken: string; refreshToken: string }>()
     const deps = makeDeps({ switchTenant: vi.fn(() => pending.promise) })
