@@ -81,3 +81,22 @@ The same setup as the phase 2 check. Screenshots are in `live4/` (`live4/duplica
 Response shapes on :3003 match the readers: `/users/:id/moves`, the `moved=out` rows and the read-only detail (`readOnly: true`, `roles: []`).
 
 New dev leftover: Prueba Muc Siete (prueba.muc.siete@huellitas.test / PruebaMuc123!), moved from Centro to Norte as Cajero, with its STAFF_MOVED notices.
+
+# Independent-verify fixes (2026-12-15)
+
+Screenshots are in `verify/`.
+
+- **HIGH, logout from the notice (dbba1c3f):**
+  - Live: Prueba Muc Siete was moved back from Norte to Centro with an open session. The access token was set to an expired one, and the switch request with the target branch was blocked so the switch failed. «Cerrar sesión» then ran a renewal that answered 403 MEMBERSHIP_MOVED.
+  - Result: `/login`, with access token, refresh token and user all `null` in storage, still on `/login` 3 s later. No loop. PASS (`03`, `04`).
+  - The ordinary refresh-failure logout is unchanged (pinned in logout-fence.spec).
+- **Copy:** the notice now says «Lo que ya guardaste se conserva. Los cambios sin guardar en esta pantalla se pierden al continuar.» («…al salir.» for the move to nowhere). The panel says «…pasa a Norte; lo que ya guardó se conserva.» (822354a8).
+- **Notice drawn over/through:** it was a capture taken mid-fade, with the dialog at opacity 0.84 while 3 animations were still running (`01`). Once the animations finish: opacity 1, z-index 111, and the dialog is the top element at its center (`02`). Not a stacking bug.
+- **Router (a2d80302):** a MEMBERSHIP_MOVED permissions failure no longer renders the protected page. An in-app navigation stays where it was; the first navigation of a fresh load lands on /403. Unit-tested only.
+- **Permission name (e0bd6b00):** taken from the roles screen label of move:User, «Mover empleados a otra sucursal».
+- **/auth/me probe (1231f1f3):** once per session token.
+- **Native select (b4f3d46d, then fd follow-up):** the pending-work pickers are now HfCombobox. The native-controls guard passes. Live at dark 1440 and light 390: the list opens on top of the panel with the server's candidates, and picking one updates «1 pendiente · 1 se reasigna» (`05`).
+
+Dev leftovers from this round:
+- Prueba Muc Siete moved back from Norte to Centro, which adds one StaffMove row and its STAFF_MOVED notices.
+- No move committed from the Prueba Muc Uno panel; it was only opened.
