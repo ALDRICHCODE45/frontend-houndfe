@@ -34,6 +34,8 @@ import { cashErrorInfo } from '../composables/cashErrorCopy'
 import { useCashAccess } from '../composables/useCashAccess'
 import { useCashSessionDetail } from '../composables/useCashSessions'
 import { useCashClosingDetail } from './useCashClosing'
+import CashPostCloseCorrections from './CashPostCloseCorrections.vue'
+import { parseDifferenceWithCorrections, parsePostCloseCorrections } from '../utils/postCloseCorrections'
 import { closingPdfFileName, downloadClosingPdf, normalizeBlobError, showClosingPdf } from './closingPdf'
 import {
   CASH_HANDOVER_KIND_LABELS,
@@ -97,6 +99,12 @@ const facts = computed(() => {
 })
 
 const handovers = computed(() => (snapshot.value ? sortedClosingHandovers(snapshot.value.handovers) : []))
+
+// ODD move-sale T4 (doc 79 §7.1): corrections after the cut, beside the snapshot (which never changes).
+const corrections = computed(() => parsePostCloseCorrections(closing.value?.postCloseCorrections))
+const differenceWithCorrections = computed(() =>
+  corrections.value.length > 0 ? parseDifferenceWithCorrections(closing.value?.differenceWithCorrections) : null,
+)
 
 // CAJA-08: every noted revision when the corte has the history; else the latest note.
 const noteRevisions = computed(() => declarationNoteRevisions(snapshot.value?.declarationNoteHistory))
@@ -270,6 +278,10 @@ async function runPdf(mode: 'view' | 'download') {
               {{ differenceLabel(snapshot.comparison.declarationDifferenceCents) }}
             </dd>
           </div>
+          <div v-if="differenceWithCorrections" class="cd-fact" data-testid="cash-closing-difference-with-corrections">
+            <dt>Diferencia con correcciones (informativa)</dt>
+            <dd class="cd-num">{{ differenceLabel(differenceWithCorrections.differenceWithCorrectionsCents) }}</dd>
+          </div>
           <div class="cd-fact">
             <dt>Verificado vs declarado</dt>
             <dd class="cd-num" :class="signedTone(snapshot.comparison.verificationDifferenceCents)">
@@ -278,6 +290,9 @@ async function runPdf(mode: 'view' | 'download') {
           </div>
         </dl>
         <p class="cd-meta">Los totales son solo efectivo; los demás canales van aparte.</p>
+        <p v-if="differenceWithCorrections" class="cd-meta">
+          La diferencia oficial del corte no cambia; «con correcciones» suma las salidas registradas después de cerrarlo.
+        </p>
       </section>
 
       <section class="cd-section" aria-labelledby="cd-channels-title">
@@ -306,6 +321,13 @@ async function runPdf(mode: 'view' | 'download') {
         </div>
         <p class="cd-meta">Diferencia por canal = declarado − esperado.</p>
       </section>
+
+      <CashPostCloseCorrections
+        v-if="corrections.length > 0"
+        :corrections="corrections"
+        :difference="differenceWithCorrections"
+        :can-open-sales="access.canReadSales.value"
+      />
 
       <section class="cd-section" aria-labelledby="cd-handovers-title">
         <h4 id="cd-handovers-title" class="cd-h">Entregas</h4>
@@ -361,7 +383,7 @@ async function runPdf(mode: 'view' | 'download') {
                     >{{ saleFolioLabel(sale.saleFolio) }}</RouterLink>
                     <span v-else>{{ saleFolioLabel(sale.saleFolio) }}</span>
                     <span v-if="isCanceledSale(sale)" class="cd-badge" data-testid="cash-closing-sale-canceled">Cancelada</span>
-                    <span v-if="movedNote(sale)" class="cd-badge" data-testid="cash-closing-sale-moved">{{ movedNote(sale) }}</span>
+                    <span v-if="movedNote(sale)" class="cd-badge" data-tone="neutral" data-testid="cash-closing-sale-moved">{{ movedNote(sale) }}</span>
                   </td>
                   <td class="cd-num" data-label="Cobrado">{{ money(sale.paymentsCents) }}</td>
                   <td class="cd-num" data-label="Cambio">{{ money(sale.changeCents) }}</td>
@@ -563,6 +585,11 @@ async function runPdf(mode: 'view' | 'download') {
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+}
+.cd-badge[data-tone='neutral'] {
+  border-color: var(--hf-border);
+  background: var(--hf-surface-muted);
+  color: var(--hf-muted);
 }
 .cd-pending {
   display: block;

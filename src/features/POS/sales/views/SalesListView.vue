@@ -23,7 +23,7 @@ import PaymentMethodPills from '../components/PaymentMethodPills.vue'
 import { createSalesFiltersSchema } from '../config/salesFiltersSchema'
 import { formatSaleDueDate } from '../utils/saleDate.utils'
 import { formatCentsMXN } from '../utils/currency.utils'
-import { isCanceledSale, saleDeliveryBadge, saleOpenDebtCents, salePaymentBadge } from '../utils/saleStatus.utils'
+import { isCanceledSale, isMovedSale, saleDeliveryBadge, saleOpenDebtCents, salePaymentBadge } from '../utils/saleStatus.utils'
 import { saleHoldLine } from '../utils/saleHold.utils'
 import { SALE_HOLD_EXPIRED_ICON, saleRowCancelNote } from '../utils/saleCancellation.utils'
 import type { ConfirmedSaleRow } from '../interfaces/sale.types'
@@ -228,6 +228,14 @@ function openSale(sale: ConfirmedSaleRow) {
 }
 
 // No ⋮ menu: its only item would be "Ver venta", which the row click already does.
+
+// ODD move-sale T4 (doc 79 §7.2): a MOVED row reads like a CANCELED one (its own neutral status, no
+// delivery, debt or stock marker).
+const isClosedRow = (sale: ConfirmedSaleRow) => isCanceledSale(sale) || isMovedSale(sale)
+function statusTestId(sale: ConfirmedSaleRow): string {
+  if (isCanceledSale(sale)) return 'sale-canceled-status'
+  return isMovedSale(sale) ? 'sale-moved-status' : 'sale-payment-status'
+}
 
 // Saved views (premium tables S6): «Todas», «Cobranza», «Entregas» and the user's own. Each carries
 // the status filter the old status tabs set, so the list has one row of tabs. The status lives here
@@ -447,7 +455,7 @@ const STOCK_SHORTAGE_BADGE = {
           <template #paymentStatus-cell="{ row }">
             <div class="sale-pay-cell">
               <StatusBadge
-                :data-testid="isCanceledSale(row.original) ? 'sale-canceled-status' : 'sale-payment-status'"
+                :data-testid="statusTestId(row.original)"
                 v-bind="salePaymentBadge(row.original)"
               />
               <StatusBadge
@@ -498,7 +506,7 @@ const STOCK_SHORTAGE_BADGE = {
               <!-- An empty slot lets the table render the raw accessor value («PENDING»). -->
               <span v-else data-testid="sale-delivery-none" class="text-muted">—</span>
               <StatusBadge
-                v-if="row.original.hasStockShortage && !isCanceledSale(row.original)"
+                v-if="row.original.hasStockShortage && !isClosedRow(row.original)"
                 v-bind="STOCK_SHORTAGE_BADGE"
                 data-testid="sale-stock-shortage"
               />
@@ -530,7 +538,7 @@ const STOCK_SHORTAGE_BADGE = {
 
           <template #mobile-status="{ row }">
             <StatusBadge
-              :data-testid="isCanceledSale(row) ? 'sale-canceled-status' : 'sale-payment-status'"
+              :data-testid="statusTestId(row)"
               v-bind="salePaymentBadge(row)"
             />
             <StatusBadge
@@ -549,7 +557,7 @@ const STOCK_SHORTAGE_BADGE = {
               v-bind="saleDeliveryBadge(row)!"
             />
             <StatusBadge
-              v-if="row.hasStockShortage && !isCanceledSale(row)"
+              v-if="row.hasStockShortage && !isClosedRow(row)"
               v-bind="STOCK_SHORTAGE_BADGE"
               data-testid="sale-stock-shortage"
             />

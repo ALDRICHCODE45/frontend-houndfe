@@ -163,11 +163,20 @@ describe('folio filter placeholder (VENTAS-08)', () => {
 // VENTAS-10: drafts are not sales of the history (their rows were empty and opened «No encontramos
 // la venta»), so the status filter offers only confirmed and cancelled sales.
 describe('status filter (VENTAS-10)', () => {
-  it('offers Confirmada and Cancelada, never Borrador', () => {
+  it('offers Confirmada, Cancelada and Movida, never Borrador', () => {
     const schema = createSalesFiltersSchema(baseSources)
     const status = schema.fields.find((field) => field.id === 'status') as {
       options: { value: string; label: string }[]
     }
-    expect(status.options.map((option) => option.label)).toEqual(['Confirmada', 'Cancelada'])
+    expect(status.options.map((option) => option.label)).toEqual(['Confirmada', 'Cancelada', 'Movida'])
+  })
+
+  // ODD move-sale T4 (doc 79 §7.2): MOVED is its own status filter (`status=MOVED`), like CANCELED.
+  it('offers «Movida» (status=MOVED) after «Cancelada»', () => {
+    const schema = createSalesFiltersSchema(baseSources)
+    const status = schema.fields.find((field) => field.id === 'status') as {
+      options: { value: string; label: string }[]
+    }
+    expect(status.options.at(-1)).toEqual({ value: 'MOVED', label: 'Movida' })
   })
 })

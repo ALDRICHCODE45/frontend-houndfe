@@ -5,7 +5,7 @@
  */
 import { SaleMoveBlockedError, SaleMoveRequestError } from '../api/saleMove.api'
 import type { SaleMoveChangedPart, SaleMovePreview, SaleMoveRequest } from '../interfaces/sale-move.types'
-import { branchShortName, moveBlockerCopy, originClosedText, type MoveChoices } from './saleMove.utils'
+import { branchShortName, moveBlockerCopy, type MoveChoices } from './saleMove.utils'
 import { formatPaymentMethod } from './salePaymentMethod.utils'
 
 /**
@@ -23,9 +23,16 @@ export function buildMoveRequest(
     if (line.target.status !== 'NOT_LINKED') continue
     const choice = choices.lines[line.lineId]
     if (!choice) continue
+    // T4 (M1, §11): a variant pick pairs the line's variant with that destination variant; only with
+    // LINK_EXISTING (COPY never carries it: ONLY_WITH_LINK_EXISTING).
     productResolutions.push(
       choice.mode === 'LINK_EXISTING' && choice.targetProductId
-        ? { lineId: line.lineId, mode: 'LINK_EXISTING', targetProductId: choice.targetProductId }
+        ? {
+            lineId: line.lineId,
+            mode: 'LINK_EXISTING',
+            targetProductId: choice.targetProductId,
+            ...(choice.targetVariantId ? { targetVariantId: choice.targetVariantId } : {}),
+          }
         : { lineId: line.lineId, mode: choice.mode },
     )
   }
@@ -138,6 +145,34 @@ const INVALID_FIELD: Record<string, { title: string; focus: string }> = {
   productResolutions: { title: 'No se pudo usar lo que elegiste para un producto', focus: 'products' },
   customerResolution: { title: 'No se pudo usar lo que elegiste para el cliente', focus: 'customer' },
   paymentMethodResolutions: { title: 'No se pudo usar el método que elegiste para un pago', focus: 'money' },
+  // T4 (M1, §11): the destination variant picked by hand for a variant line.
+  targetVariantId: { title: 'No se pudo usar la variante que elegiste', focus: 'products' },
+}
+
+/** T4 (M1, doc 79 §11 «Variante elegida a mano»): every refusal of `targetVariantId`, in words. */
+function variantInvalidReason(reason: string | null, target: string): string {
+  switch (reason) {
+    case 'NOT_A_VARIANT_OF_TARGET':
+      return `Esa variante no es del producto de ${target} que elegiste: elige otra de la lista.`
+    case 'VARIANT_ALREADY_LINKED_ELSEWHERE':
+      return `Esa variante de ${target} ya está emparejada con otra variante: elige otra o copia el producto.`
+    case 'NOT_A_VARIANT_LINE':
+      return 'Esta línea no es una variante: elige un producto sin variantes.'
+    case 'ONLY_WITH_LINK_EXISTING':
+      return 'Una copia no lleva variante elegida: elige «Vincular con uno existente» o deja que se copie tal cual.'
+    case 'CONFLICTING':
+      return 'Dos líneas de la misma variante quedaron con variantes distintas: elige la misma para las dos.'
+    case 'INVALID':
+      return 'Falta la variante elegida: vuelve a elegirla.'
+    case 'NO_PERMISSION':
+      return 'Emparejar variantes pide el permiso «Editar productos» en las dos sucursales.'
+    case 'NOT_LINKED':
+      return `Los productos no quedaron vinculados en ${target}: revisa de nuevo y vuelve a elegir.`
+    case 'INVALID_PAIRING':
+      return 'Esas variantes no se pueden emparejar: elige otra variante o copia el producto.'
+    default:
+      return 'Esa variante ya no es válida: elige otra.'
+  }
 }
 
 function invalidReason(reason: string | null, target: string): string {
@@ -146,6 +181,23 @@ function invalidReason(reason: string | null, target: string): string {
       return `No tienes el permiso que pide esa elección en ${target}.`
     case 'SKU_TAKEN':
       return `${target} ya tiene un producto con ese SKU: vincúlalo en lugar de copiarlo.`
+    // T4 (L10 L1): the rest of the known reasons (§11, doc 75 §4.3, §6.2) in their own words.
+    case 'BARCODE_TAKEN':
+      return `${target} ya tiene un producto con ese código de barras: vincúlalo en lugar de copiarlo.`
+    case 'HAS_VARIANTS':
+      return `Ese producto de ${target} tiene variantes y esta línea no: elige un producto sin variantes o cópialo.`
+    case 'NOT_FOUND':
+      return `El producto que elegiste ya no está en ${target}: elige otro.`
+    case 'VARIANT_NOT_COPIED':
+      return `No se pudo copiar su variante a ${target}: vincúlalo con uno existente.`
+    case 'NOT_A_MEMBER':
+      return `Ya no eres miembro de ${target}: no se puede copiar ni vincular ahí.`
+    case 'TENANT_INACTIVE':
+      return `${target} está desactivada: no recibe copias ni vínculos.`
+    case 'NOT_SUPPORTED':
+      return `Ese producto no se puede copiar a ${target}: vincúlalo con uno existente.`
+    case 'VALIDATION':
+      return `Los datos del producto no pasan las reglas de ${target}: vincúlalo con uno existente.`
     case 'GROUP_CONFLICT':
       return 'Ese producto ya está vinculado con otros productos: elige otro o cópialo.'
     case 'ALREADY_LINKED':
@@ -247,7 +299,7 @@ export function moveFailureOf(error: unknown, ctx: MoveFailureContext): MoveFail
       return failure({
         code: request.code,
         title: field.title,
-        text: `${invalidReason(request.reason, target)} ${NOTHING}`,
+        text: `${request.field === 'targetVariantId' ? variantInvalidReason(request.reason, target) : invalidReason(request.reason, target)} ${NOTHING}`,
         action: request.reason === 'MATCH_TOKEN_EXPIRED' || request.reason === 'ALREADY_LINKED' ? 'recheck' : 'focus',
         focus: field.focus,
       })
@@ -263,14 +315,6 @@ export function moveFailureOf(error: unknown, ctx: MoveFailureContext): MoveFail
         focus: 'till',
       })
     }
-    case 'ORIGIN_TILL_CLOSED_NOT_YET_SUPPORTED':
-      return failure({
-        code: request.code,
-        title: `El corte de ${originShort} ya se cerró`,
-        text: `${originClosedText({ originTill: null }, ctx.originName)} ${NOTHING}`,
-        action: 'none',
-        blocksMove: true,
-      })
     case 'CONCURRENT_UPDATE_CONFLICT':
       return failure({
         code: request.code,
@@ -328,13 +372,17 @@ export function moveFailureOf(error: unknown, ctx: MoveFailureContext): MoveFail
   })
 }
 
-/** Confirmed through the sale: the server did not move it (the key stays, it was never used). */
-export function notMovedFailure(ctx: MoveFailureContext): MoveFailure {
+/**
+ * T4 (L10 L2): the answer was lost (no answer, 5xx, timeout) and the sale still reads unmoved. The
+ * server may still be finishing, so this is never «No se movió»: the person checks again (a read);
+ * nothing is resent from here. Closing the panel starts over (a new review, a new key).
+ */
+export function notSeenYetFailure(ctx: MoveFailureContext): MoveFailure {
   return failure({
-    code: 'NOT_MOVED',
-    title: 'No se movió la venta',
-    text: `Se perdió la respuesta al mover y revisamos: la venta sigue en ${branchShortName(ctx.originName)}. ${KEPT} Puedes intentarlo de nuevo.`,
-    action: 'retry',
+    code: 'NOT_SEEN_YET',
+    title: 'Todavía no se ve movida',
+    text: `Se perdió la respuesta al mover y la venta todavía se ve en ${branchShortName(ctx.originName)}. Todavía no se ve movida; vuelve a comprobar en un momento. No se vuelve a enviar nada.`,
+    action: 'confirm',
     refused: false,
   })
 }

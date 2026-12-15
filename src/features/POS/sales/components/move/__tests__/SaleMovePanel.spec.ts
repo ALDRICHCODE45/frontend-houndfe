@@ -275,14 +275,15 @@ describe('SaleMovePanel — preview sections', () => {
     expect(text()).not.toContain('el efectivo ya está donde se cobró')
   })
 
-  it('a closed origin cut: phase 2 cannot move it yet, said up front and counted as blocking', async () => {
-    api.preview.mockResolvedValueOnce(preview({ originTill: { cashSessionId: 'cs-o', status: 'CLOSED', registerName: 'Caja 1' } }))
+  it('a closed origin cut (T4 B1, phase 3): a correction after the cut, said up front, never a block', async () => {
+    api.preview.mockResolvedValueOnce(preview({ warnings: ['NEGATIVE_STOCK', 'POST_CLOSE_CORRECTION'], originTill: { cashSessionId: 'cs-o', status: 'CLOSED', registerName: 'Caja 1' } }))
     mountPanel()
     await flushPromises()
-    expect(text()).toContain('El corte de Caja 1 de Centro ya se cerró: por ahora no se puede mover; pronto se podrá como corrección después del corte.')
+    expect(text()).toContain('El corte de Centro ya se cerró: la salida quedará como corrección después del corte; el corte original no cambia.')
     // Never claims the cut reopens.
     expect(text()).not.toContain('se reabre:')
-    expect(text()).toContain('Corte de Caja 1 de Centro ya cerrado')
+    expect(text()).not.toContain('por ahora no se puede mover')
+    expect(text()).toContain('Sale de Caja 1 de Centro como corrección después del corte')
   })
 
   // ODD move-sale T3 Part A (L7-L1): the tendered cash and what moves, consistent with the sentence.
@@ -469,12 +470,14 @@ describe('SaleMovePanel — moving (T3)', () => {
     await flushPromises()
     expect(text()).toContain('No sabemos si la venta se movió')
     expect(primary().textContent).toContain('Comprobar si se movió')
+    // T4 (L10 L2): the read still shows it unmoved → softened, and «Comprobar» stays (never a resend).
     getSale.mockResolvedValueOnce({ id: 'sale-1', status: 'CONFIRMED' } as never)
     primary().click()
     await flushPromises()
     expect(api.move).toHaveBeenCalledTimes(1)
-    expect(text()).toContain('No se movió la venta')
-    expect(primary().textContent).toContain('Mover a Sucursal Norte')
+    expect(text()).toContain('Todavía no se ve movida; vuelve a comprobar en un momento')
+    expect(text()).not.toContain('No se movió la venta')
+    expect(primary().textContent).toContain('Comprobar si se movió')
   })
 
   it('TARGET_TILL_CLOSED re-reads the tills at once (a preview, not the move)', async () => {
@@ -485,15 +488,6 @@ describe('SaleMovePanel — moving (T3)', () => {
     expect(text()).toContain('Caja 1 de Norte se cerró mientras revisabas')
     expect(api.preview).toHaveBeenCalledTimes(2)
     expect(api.move).toHaveBeenCalledTimes(1)
-  })
-
-  it('ORIGIN_TILL_CLOSED_NOT_YET_SUPPORTED: said in words and the move stays disabled', async () => {
-    api.move.mockRejectedValueOnce(new SaleMoveRequestError(409, 'ORIGIN_TILL_CLOSED_NOT_YET_SUPPORTED'))
-    await readyPanel()
-    primary().click()
-    await flushPromises()
-    expect(text()).toContain('El corte de Centro ya se cerró: por ahora no se puede mover; pronto se podrá como corrección después del corte')
-    expect(primary().disabled).toBe(true)
   })
 
   it('RESOLUTION_REQUIRED focuses what is missing', async () => {
@@ -510,7 +504,14 @@ describe('SaleMovePanel — moving (T3)', () => {
     const noCandidates = preview().lines.map((line) =>
       line.target.status === 'NOT_LINKED' ? { ...line, target: { ...line.target, candidates: [] } } : line,
     )
-    api.targetProducts.mockResolvedValue({ items: [{ productId: 'p-found', name: 'Collar Kong', variantId: null, variantName: null, sku: 'K-1', barcode: null, linked: false, stock: 3 }], nextCursor: null })
+    // T4 (M1): «Collar Prueba MV · Chico» is a variant line: a plain row is never offered, the variant row is.
+    api.targetProducts.mockResolvedValue({
+      items: [
+        { productId: 'p-plain', name: 'Collar liso', variantId: null, variantName: null, sku: 'K-0', barcode: null, linked: false, stock: 3 },
+        { productId: 'p-found', name: 'Collar Kong', variantId: 'v-found', variantName: 'Chico', sku: 'K-1', barcode: null, linked: false, stock: 3 },
+      ],
+      nextCursor: null,
+    })
     api.move.mockResolvedValueOnce({ originSaleId: 'sale-1', targetSaleId: 'sale-n', targetFolio: 'A-31', warnings: [] })
     await readyPanel({ lines: noCandidates })
     const link = radio('Vincular con uno existente')!
@@ -524,18 +525,25 @@ describe('SaleMovePanel — moving (T3)', () => {
     await new Promise((resolve) => setTimeout(resolve, 350))
     await flushPromises()
     expect(api.targetProducts).toHaveBeenCalledWith('sale-1', 'norte', 'kong', null)
+    expect(document.querySelectorAll('[data-testid="sale-move-target-result"]')).toHaveLength(1)
     q('[data-testid="sale-move-target-result"]')!.click()
     await flushPromises()
-    expect(text()).toContain('En Sucursal Norte: vincular con «Collar Kong»')
+    expect(text()).toContain('En Sucursal Norte: vincular con «Collar Kong · Chico»')
     primary().click()
     await flushPromises()
-    expect(api.move.mock.calls[0]![1].productResolutions).toEqual([{ lineId: 'l3', mode: 'LINK_EXISTING', targetProductId: 'p-found' }])
+    expect(api.move.mock.calls[0]![1].productResolutions).toEqual([
+      { lineId: 'l3', mode: 'LINK_EXISTING', targetProductId: 'p-found', targetVariantId: 'v-found' },
+    ])
   })
 
-  it('a closed origin cut is blocking before any click', async () => {
+  it('a closed origin cut no longer blocks (T4 B1): the move goes as a correction after the cut', async () => {
+    api.move.mockResolvedValueOnce({ originSaleId: 'sale-1', targetSaleId: 'sale-n', targetFolio: 'A-31', warnings: [] })
     await readyPanel({ originTill: { cashSessionId: 'cs-o', status: 'CLOSED', registerName: 'Caja 1' } })
-    expect(primary().disabled).toBe(true)
-    expect(text()).toContain('1 por resolver')
+    expect(primary().disabled).toBe(false)
+    expect(text()).toContain('Todo listo')
+    primary().click()
+    await flushPromises()
+    expect(api.move).toHaveBeenCalledTimes(1)
   })
 })
 

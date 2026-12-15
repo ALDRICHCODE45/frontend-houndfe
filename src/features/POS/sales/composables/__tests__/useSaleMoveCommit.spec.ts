@@ -62,20 +62,21 @@ describe('useSaleMoveCommit', () => {
     expect(keyOf(1)).not.toBe(keyOf(0))
   })
 
-  it('the same body keeps its key; a changed body gets a new one; the token alone does not count', async () => {
-    move.mockRejectedValueOnce(new SaleMoveRequestError(null, null))
+  it('a changed body gets a new key; a lost answer still unmoved offers only a read (T4 L2, never a resend)', async () => {
+    move.mockRejectedValueOnce(new SaleMoveRequestError(504, null))
     getById.mockResolvedValueOnce({ id: 's1', status: 'CONFIRMED' } as never)
     const commit = useSaleMoveCommit(ref('s1'))
     await commit.submit(BODY, CTX)
-    expect(commit.failure.value).toMatchObject({ code: 'NOT_MOVED', action: 'retry' })
-    // The server never used the key: the retry by hand repeats it (safe replay).
-    move.mockRejectedValueOnce(new SaleMoveRequestError(null, null))
-    getById.mockResolvedValueOnce({ id: 's1', status: 'CONFIRMED' } as never)
+    expect(commit.failure.value).toMatchObject({ code: 'NOT_SEEN_YET', action: 'confirm' })
     await commit.submit({ ...BODY, token: 'tok-2' }, CTX)
-    expect(keyOf(1)).toBe(keyOf(0))
+    expect(move).toHaveBeenCalledTimes(1)
+    commit.reset()
+    move.mockRejectedValueOnce(new SaleMoveRequestError(409, 'CONCURRENT_UPDATE_CONFLICT'))
+    await commit.submit(BODY, CTX)
     move.mockResolvedValueOnce(RESULT)
     await commit.submit({ ...BODY, reason: 'Otro motivo' }, CTX)
     expect(keyOf(2)).not.toBe(keyOf(1))
+    expect(keyOf(1)).not.toBe(keyOf(0))
   })
 
   it('network failure after the server moved it: the sale says MOVED → success, nothing resent', async () => {

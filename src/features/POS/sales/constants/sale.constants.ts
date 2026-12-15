@@ -138,6 +138,9 @@ export const SALE_TIMELINE_EVENT_TYPE = {
   PAYMENT_RECEIVED: 'PAYMENT_RECEIVED',
   PRODUCTS_DELIVERED: 'PRODUCTS_DELIVERED',
   COMMENT: 'COMMENT',
+  // ODD move-sale T4 (doc 79 §7.2): the move, on each sale (who in `by`, not `actor`).
+  SALE_MOVED_OUT: 'SALE_MOVED_OUT',
+  SALE_MOVED_IN: 'SALE_MOVED_IN',
 } as const
 
 // ─── SALE_CANCELLATION_REASON (UPPERCASE, backend v1) ────────────────────────

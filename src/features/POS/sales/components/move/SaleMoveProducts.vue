@@ -6,6 +6,8 @@
  * (linked copy without stock) or «Vincular con uno existente» with the candidates and why they match.
  * T3 item 8 (doc 79 §3.1): «Buscar uno de Norte» finds any product there that a link accepts, also
  * when no candidate came.
+ * T4 (L10 M1, doc 79 §4/§11): a variant line links to a destination VARIANT (candidate or searched
+ * row, sent as `targetVariantId`); two variants of one product are two choices.
  */
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
 import { computed } from 'vue'
@@ -13,7 +15,7 @@ import { HfRadioCards, type HfRadioCardItem } from '@/core/shared/components/sel
 import SaleMoveTargetSearch from './SaleMoveTargetSearch.vue'
 import { matchReasonLabel } from '@/features/POS/products/utils/linkSuggestions'
 import { formatCentsMXN } from '../../utils/currency.utils'
-import { branchShortName, signedCount, stockLine } from '../../utils/saleMove.utils'
+import { branchShortName, isVariantLine, signedCount, stockLine } from '../../utils/saleMove.utils'
 import type { SaleMoveLine, SaleMoveLineChoice, SaleMoveProductCandidate } from '../../interfaces/sale-move.types'
 
 const props = defineProps<{
@@ -82,10 +84,19 @@ function optionItems(line: SaleMoveLine): HfRadioCardItem[] {
   return items
 }
 
+/** T4 (M1): a candidate is a product, or one variant of it: the radio value names both. */
+const candidateKey = (candidate: Pick<SaleMoveProductCandidate, 'productId' | 'variantId'>) =>
+  candidate.variantId ? `${candidate.productId}:${candidate.variantId}` : candidate.productId
+
+function choiceKey(choice: SaleMoveLineChoice | undefined): string | null {
+  if (!choice?.targetProductId) return null
+  return candidateKey({ productId: choice.targetProductId, variantId: choice.targetVariantId ?? null })
+}
+
 function candidateItems(line: SaleMoveLine): HfRadioCardItem[] {
   if (line.target.status !== 'NOT_LINKED') return []
   return line.target.candidates.map((candidate) => ({
-    value: candidate.productId,
+    value: candidateKey(candidate),
     label: candidate.name,
     description: [candidate.sku ? `SKU ${candidate.sku}` : null, candidate.barcode ? `Código ${candidate.barcode}` : null, candidate.linked ? 'Ya está vinculado con otras sucursales' : null]
       .filter(Boolean)
@@ -93,15 +104,23 @@ function candidateItems(line: SaleMoveLine): HfRadioCardItem[] {
   }))
 }
 
-function candidateOf(line: SaleMoveLine, productId: string): SaleMoveProductCandidate | undefined {
-  return line.target.status === 'NOT_LINKED' ? line.target.candidates.find((candidate) => candidate.productId === productId) : undefined
+function candidateOf(line: SaleMoveLine, key: string): SaleMoveProductCandidate | undefined {
+  return line.target.status === 'NOT_LINKED' ? line.target.candidates.find((candidate) => candidateKey(candidate) === key) : undefined
+}
+
+/** The choice a candidate makes: its product and, for a variant line, its variant. */
+function candidateChoice(candidate: SaleMoveProductCandidate): SaleMoveLineChoice {
+  return candidate.variantId
+    ? { mode: 'LINK_EXISTING', targetProductId: candidate.productId, targetVariantId: candidate.variantId }
+    : { mode: 'LINK_EXISTING', targetProductId: candidate.productId }
 }
 
 function resolvedTitle(line: SaleMoveLine): string {
   const choice = props.choices[line.lineId]
   if (!choice) return `Este producto no está en ${full.value}. Elige qué hacer:`
   if (choice.mode === 'COPY') return `En ${full.value}: crear una copia, sin stock`
-  const candidate = choice.targetProductId ? candidateOf(line, choice.targetProductId) : undefined
+  const key = choiceKey(choice)
+  const candidate = key ? candidateOf(line, key) : undefined
   const name = candidate?.name ?? (choice.targetProductId ? choice.targetName : null)
   return name ? `En ${full.value}: vincular con «${name}»` : `Elige el producto de ${full.value} para vincular:`
 }
@@ -111,18 +130,29 @@ function chooseMode(line: SaleMoveLine, mode: string) {
   if (mode === 'COPY') emit('choose', line.lineId, { mode: 'COPY', targetProductId: null })
   else if (mode === 'LINK_EXISTING') {
     const candidates = line.target.status === 'NOT_LINKED' ? line.target.candidates : []
-    const keep = current?.mode === 'LINK_EXISTING' ? current.targetProductId : null
-    emit('choose', line.lineId, { mode: 'LINK_EXISTING', targetProductId: keep ?? (candidates.length === 1 ? candidates[0]!.productId : null) })
+    if (current?.mode === 'LINK_EXISTING' && current.targetProductId) emit('choose', line.lineId, current)
+    else if (candidates.length === 1) emit('choose', line.lineId, candidateChoice(candidates[0]!))
+    else emit('choose', line.lineId, { mode: 'LINK_EXISTING', targetProductId: null })
   }
 }
 
-function chooseCandidate(line: SaleMoveLine, productId: string) {
-  emit('choose', line.lineId, { mode: 'LINK_EXISTING', targetProductId: productId })
+function chooseCandidate(line: SaleMoveLine, key: string) {
+  const candidate = candidateOf(line, key)
+  if (candidate) emit('choose', line.lineId, candidateChoice(candidate))
 }
 
-function chooseFound(line: SaleMoveLine, product: { productId: string; name: string }) {
-  const candidate = candidateOf(line, product.productId)
-  emit('choose', line.lineId, candidate ? { mode: 'LINK_EXISTING', targetProductId: product.productId } : { mode: 'LINK_EXISTING', targetProductId: product.productId, targetName: product.name })
+function chooseFound(line: SaleMoveLine, product: { productId: string; variantId: string | null; name: string }) {
+  const candidate = candidateOf(line, candidateKey(product))
+  if (candidate) {
+    emit('choose', line.lineId, candidateChoice(candidate))
+    return
+  }
+  emit('choose', line.lineId, {
+    mode: 'LINK_EXISTING',
+    targetProductId: product.productId,
+    ...(product.variantId ? { targetVariantId: product.variantId } : {}),
+    targetName: product.name,
+  })
 }
 </script>
 
@@ -210,7 +240,7 @@ function chooseFound(line: SaleMoveLine, product: { productId: string; name: str
             <HfRadioCards
               v-if="line.target.candidates.length > 0"
               :items="candidateItems(line)"
-              :model-value="choices[line.lineId]?.targetProductId ?? null"
+              :model-value="choiceKey(choices[line.lineId])"
               :label="`Producto de ${short} para vincular`"
               selected-label=""
               @update:model-value="chooseCandidate(line, $event)"
@@ -227,6 +257,7 @@ function chooseFound(line: SaleMoveLine, product: { productId: string; name: str
               :target-tenant-id="targetTenantId!"
               :target-name="targetName"
               :line-name="lineName(line)"
+              :variant-line="isVariantLine(line)"
               @pick="chooseFound(line, $event)"
             />
             <p class="sale-move-hint">Se vinculan para siempre: al editar uno te preguntaremos si aplicar el cambio en el otro.</p>

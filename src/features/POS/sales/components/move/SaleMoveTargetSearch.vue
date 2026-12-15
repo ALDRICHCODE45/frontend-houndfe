@@ -5,20 +5,25 @@
  * Read only (`GET /sales/:id/move/target-products`). A list answers one text: while the answer is for
  * an older text nothing is listed. The list sits inline under the field (inside the review panel a
  * floating popover would be clipped by the scrolling body).
+ *
+ * T4 (L10 M1, doc 79 §4/§11): the list is variant-aware — plain products for a plain line, variants
+ * for a variant line — and a pick carries the variant, so the row shown is exactly what the move uses.
  */
 import { computed, onBeforeUnmount, ref, shallowRef, useId } from 'vue'
 import { saleMoveApi, SaleMoveRequestError } from '../../api/saleMove.api'
 import type { SaleMoveTargetProduct } from '../../interfaces/sale-move.types'
-import { branchShortName, signedCount } from '../../utils/saleMove.utils'
+import { branchShortName, signedCount, targetRowFitsLine } from '../../utils/saleMove.utils'
 
 const props = defineProps<{
   saleId: string
   targetTenantId: string
   targetName: string | null
   lineName: string
+  /** T4 (M1): the line is a variant: only destination variants can take it. */
+  variantLine?: boolean
 }>()
 
-const emit = defineEmits<{ pick: [product: { productId: string; name: string }] }>()
+const emit = defineEmits<{ pick: [product: { productId: string; variantId: string | null; name: string }] }>()
 
 const uid = useId()
 const short = computed(() => branchShortName(props.targetName))
@@ -37,7 +42,13 @@ let seq = 0
 let timer: ReturnType<typeof setTimeout> | null = null
 
 const resolved = computed(() => term.value !== '' && answered.value === term.value && !loading.value)
-const results = computed(() => (resolved.value ? items.value : []))
+const results = computed(() => (resolved.value ? items.value.filter((row) => targetRowFitsLine(row, props.variantLine === true)) : []))
+/** T4 (M1): what one row is called in the status line. */
+const kind = computed(() =>
+  props.variantLine === true
+    ? { one: 'variante', many: 'variantes', none: `Ninguna variante de ${short.value}`, pick: 'Elige una de la lista.' }
+    : { one: 'producto', many: 'productos', none: `Ningún producto sin variantes de ${short.value}`, pick: 'Elige uno de la lista.' },
+)
 
 const rowName = (row: SaleMoveTargetProduct) => (row.variantName ? `${row.name} · ${row.variantName}` : row.name)
 const rowDetail = (row: SaleMoveTargetProduct) =>
@@ -49,9 +60,13 @@ const status = computed(() => {
   if (!term.value) return ''
   if (failure.value && answered.value === term.value) return failure.value
   if (!resolved.value) return `Buscando «${term.value}» en ${short.value}…`
-  if (results.value.length === 0) return `Ningún producto de ${short.value} coincide con «${term.value}».`
-  const count = results.value.length === 1 ? '1 producto' : `${results.value.length} productos`
-  return `${count} para «${term.value}». Elige uno de la lista.`
+  if (results.value.length === 0) {
+    // Rows came, but none of the kind this line takes (or more pages may still have some).
+    if (items.value.length > 0 || nextCursor.value) return `${kind.value.none} coincide con «${term.value}» en esta página.`
+    return `Ningún producto de ${short.value} coincide con «${term.value}».`
+  }
+  const count = results.value.length === 1 ? `1 ${kind.value.one}` : `${results.value.length} ${kind.value.many}`
+  return `${count} para «${term.value}». ${kind.value.pick}`
 })
 
 function failureText(error: unknown): string {
@@ -110,7 +125,7 @@ function more() {
 }
 
 function pick(row: SaleMoveTargetProduct) {
-  emit('pick', { productId: row.productId, name: rowName(row) })
+  emit('pick', { productId: row.productId, variantId: row.variantId, name: rowName(row) })
 }
 
 function moveActive(step: number) {
@@ -156,6 +171,7 @@ onBeforeUnmount(() => {
         @keydown.up.prevent="moveActive(-1)"
       />
     </div>
+    <p v-if="variantLine" class="sale-move-hint" data-testid="sale-move-target-variant-hint">Esta línea es una variante: solo se muestran variantes de {{ short }}.</p>
     <p :id="`${uid}-status`" class="sale-move-hint" role="status" aria-live="polite">{{ status }}</p>
     <ul
       v-if="results.length > 0"

@@ -43,13 +43,20 @@ const EVENT_COLORS: Readonly<Record<SaleTimelineEventType, { text: string; bg: s
   [SALE_TIMELINE_EVENT_TYPE.PAYMENT_RECEIVED]: { text: 'text-(--hf-success)', bg: 'bg-(--hf-surface-muted)' },
   [SALE_TIMELINE_EVENT_TYPE.PRODUCTS_DELIVERED]: { text: 'text-(--hf-action)', bg: 'bg-(--hf-active-soft)' },
   [SALE_TIMELINE_EVENT_TYPE.COMMENT]: { text: 'text-(--hf-muted)', bg: 'bg-(--hf-surface-muted)' },
+  // ODD move-sale T4: a move is neutral (like the «Movida» badge), never a success or a warning.
+  [SALE_TIMELINE_EVENT_TYPE.SALE_MOVED_OUT]: { text: 'text-(--hf-muted)', bg: 'bg-(--hf-surface-muted)' },
+  [SALE_TIMELINE_EVENT_TYPE.SALE_MOVED_IN]: { text: 'text-(--hf-muted)', bg: 'bg-(--hf-surface-muted)' },
 }
 
 type TimelineRow =
   | { kind: 'event'; key: string; at: string; event: SaleTimelineEvent }
   | { kind: 'approval'; key: string; at: string; approval: SaleApprovalEvent }
 
+const isMoveIn = (row: TimelineRow) => row.kind === 'event' && row.event.type === SALE_TIMELINE_EVENT_TYPE.SALE_MOVED_IN
+
 // Newest first; an approval shares the registration time and is listed right after it (stable sort).
+// ODD move-sale T4 (doc 79 §7.2): an arrival that shares the registration time happened after it, so in
+// a newest-first list it sits above it.
 const orderedTimeline = computed<TimelineRow[]>(() =>
   [
     ...props.timeline.map((event): TimelineRow => ({
@@ -59,7 +66,7 @@ const orderedTimeline = computed<TimelineRow[]>(() =>
       event,
     })),
     ...(props.approvals ?? []).map((approval): TimelineRow => ({ kind: 'approval', key: approval.id, at: approval.at, approval })),
-  ].sort((a, b) => b.at.localeCompare(a.at)),
+  ].sort((a, b) => b.at.localeCompare(a.at) || Number(isMoveIn(b)) - Number(isMoveIn(a))),
 )
 
 /** UX audit 4.3: one short format in the history («3 nov, 20:43»); the full date stays in the tooltip. */
@@ -71,6 +78,13 @@ function eventLabel(event: SaleTimelineEvent): string {
   if (event.type === SALE_TIMELINE_EVENT_TYPE.SALE_REGISTERED) return 'Venta registrada'
   if (event.type === SALE_TIMELINE_EVENT_TYPE.PRODUCTS_DELIVERED) return 'Entrega de productos'
   if (event.type === SALE_TIMELINE_EVENT_TYPE.COMMENT) return 'Comentario'
+  // ODD move-sale T4 (doc 79 §7.2): where it went / came from, with the other folio.
+  if (event.type === SALE_TIMELINE_EVENT_TYPE.SALE_MOVED_OUT)
+    return `Movió la venta a ${event.to?.branchName ?? 'otra sucursal'}${event.to?.folio ? ` · ahora ${event.to.folio}` : ''}`
+  if (event.type === SALE_TIMELINE_EVENT_TYPE.SALE_MOVED_IN)
+    return `Llegó movida desde ${event.from?.branchName ?? 'otra sucursal'}${event.from?.folio ? ` · era ${event.from.folio}` : ''}`
+  // A type this screen does not know yet is never read as a payment.
+  if (event.type !== SALE_TIMELINE_EVENT_TYPE.PAYMENT_RECEIVED) return 'Actividad de la venta'
 
   // custom-payment-methods S5B (REQ-CAT-005): the PAYMENT_RECEIVED label
   // prefers the catalog snapshot name; the legacy `formatPaymentMethod` label
@@ -87,6 +101,9 @@ function paymentSubtitle(event: SaleTimelineEvent): string | null {
 
 function actorLabel(event: SaleTimelineEvent): string | null {
   if (event.type === SALE_TIMELINE_EVENT_TYPE.COMMENT) return event.actor.name
+  // ODD move-sale T4: who moved it travels in `by` (a null name is never invented).
+  if (event.type === SALE_TIMELINE_EVENT_TYPE.SALE_MOVED_OUT || event.type === SALE_TIMELINE_EVENT_TYPE.SALE_MOVED_IN)
+    return event.by?.name ? `por ${event.by.name}` : null
   return event.actor?.name ?? null
 }
 
@@ -95,12 +112,20 @@ function eventIcon(event: SaleTimelineEvent): string {
   if (event.type === SALE_TIMELINE_EVENT_TYPE.PAYMENT_RECEIVED) return 'i-lucide-circle-dollar-sign'
   if (event.type === SALE_TIMELINE_EVENT_TYPE.PRODUCTS_DELIVERED) return 'i-lucide-shopping-cart'
   if (event.type === SALE_TIMELINE_EVENT_TYPE.COMMENT) return 'i-lucide-message-circle'
+  if (event.type === SALE_TIMELINE_EVENT_TYPE.SALE_MOVED_OUT || event.type === SALE_TIMELINE_EVENT_TYPE.SALE_MOVED_IN)
+    return 'i-lucide-arrow-left-right'
   return 'i-lucide-circle'
 }
 
 function eventIconColor(event: SaleTimelineEvent): string {
   const colors = EVENT_COLORS[event.type] ?? { text: 'text-(--hf-muted)', bg: 'bg-(--hf-surface-muted)' }
   return `${colors.text} ${colors.bg}`
+}
+
+/** ODD move-sale T4: the reason of a move, as the history says it. */
+function moveReason(event: SaleTimelineEvent): string | null {
+  if (event.type !== SALE_TIMELINE_EVENT_TYPE.SALE_MOVED_OUT && event.type !== SALE_TIMELINE_EVENT_TYPE.SALE_MOVED_IN) return null
+  return event.reason ? `Motivo: ${event.reason}` : null
 }
 
 function canManageComment(event: SaleTimelineEvent): boolean {
@@ -210,6 +235,8 @@ async function deleteCommentForEvent(event: SaleTimelineEvent) {
             <p class="text-sm text-(--hf-muted) tabular-nums" data-testid="timeline-date">{{ shortDate(row.event.at) }}</p>
           </UTooltip>
         </div>
+
+        <p v-if="moveReason(row.event)" class="mt-1 text-sm text-(--hf-ink) break-words" data-testid="timeline-move-reason">{{ moveReason(row.event) }}</p>
 
         <p v-if="row.event.type === SALE_TIMELINE_EVENT_TYPE.COMMENT" class="mt-2 text-sm text-(--hf-ink)" data-testid="timeline-comment-body">
           {{ row.event.body }}

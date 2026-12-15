@@ -387,14 +387,15 @@ describe('SaleDetailView — a MOVED origin is read-only (T3)', () => {
     expect(history.props('onUpdateComment')).toBeUndefined()
   })
 
-  it('a receipt the server cannot print yet for a moved sale says so (never «intenta nuevamente»)', async () => {
+  // T4 B4: the server prints a moved sale now; a refusal is said in words, never «todavía no está disponible».
+  it('a receipt that fails for a moved sale is said in words (never «intenta nuevamente»)', async () => {
     vi.mocked(saleApi.getPdfBlob).mockRejectedValueOnce({ response: { status: 400, data: new Blob(['{}']) } })
     const wrapper = mountView('MOVED')
     actionItems(wrapper).find((item) => item.key === 'receipt-ticket')?.onSelect?.()
     await new Promise((resolve) => setTimeout(resolve, 0))
     await nextTick()
     expect(addToast).toHaveBeenCalledWith(expect.objectContaining({
-      description: 'El recibo de una venta movida todavía no está disponible; pronto se podrá imprimir con la marca «Movida a …».',
+      description: 'No se pudo generar el recibo de esta venta movida. Intenta de nuevo en un momento.',
     }))
   })
 
@@ -502,5 +503,82 @@ describe('SaleDetailView — the sale that arrived (movedFrom) and the branch ju
     expect(wrapper.find('[data-testid="sale-move-trail"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="sale-branch-jump-notice"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="badge-moved"]').exists()).toBe(false)
+  })
+})
+
+// ODD move-sale T4 Part B items 3 and 4 (doc 79 §7.2): the trail comes from the server (`movedTo` / `movedFrom`
+// banners, `timeline` events) and a MOVED origin prints its receipt (the server marks it).
+describe('SaleDetailView — trail from the server and receipts (T4)', () => {
+  const MOVED_OUT_EVENT = {
+    type: 'SALE_MOVED_OUT',
+    at: MOVED_TO.at,
+    by: { userId: 'u-1', name: 'Laura Méndez' },
+    reason: MOVED_TO.reason,
+    to: { tenantId: 'norte', branchName: 'Sucursal Norte', folio: MOVED_TO.folio, saleId: 'sale-n' },
+  }
+  const MOVED_FROM = { ...MOVED_TO, tenantId: 'centro', branchName: 'Sucursal Centro', saleId: 'sale-c', folio: 'A-202612-000159', at: '2026-12-14T15:00:00.000Z' }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    userCanMock.mockImplementation(() => true)
+    memberships.value = [CENTRO, NORTE]
+    authState.tenant = 'centro'
+    routeState.query = {}
+    sessionStorage.clear()
+  })
+
+  it('the server timeline carries the move: no second, synthesized entry', () => {
+    const wrapper = mountView('MOVED', true, { movedTo: MOVED_TO, timeline: [MOVED_OUT_EVENT] })
+    const history = wrapper.findComponent({ name: 'SaleDetailHistoryCard' })
+    expect(history.props('approvals')).toEqual([])
+    expect(history.props('timeline')).toEqual([MOVED_OUT_EVENT])
+  })
+
+  it('a chain middle (arrived moved, moved again) shows where it went AND where it came from', () => {
+    const wrapper = mountView('MOVED', true, { movedTo: MOVED_TO, movedFrom: MOVED_FROM })
+    const trails = wrapper.findAll('[data-testid="sale-move-trail"]').map((trail) => trail.text())
+    expect(trails).toHaveLength(2)
+    expect(trails[0]).toContain('Esta venta se movió a Sucursal Norte')
+    expect(trails[1]).toContain('Movida desde Sucursal Centro')
+    expect(trails[1]).toContain('A-202612-000159')
+    // Two buttons to the same branch name their own folio.
+    expect(wrapper.findAll('[data-testid="sale-move-trail-open"]').map((button) => button.text())).toEqual([
+      'Ver A-202612-000031 en Norte',
+      'Ver A-202612-000159 en Centro',
+    ])
+  })
+
+  it('saleId null (no read:Sale there) → names the branch and folio, no «Ver en …»', () => {
+    const wrapper = mountView('MOVED', true, { movedTo: { ...MOVED_TO, saleId: null } })
+    expect(wrapper.get('[data-testid="sale-move-trail"]').text()).toContain('Ahora es A-202612-000031 en Norte.')
+    expect(wrapper.find('[data-testid="sale-move-trail-open"]').exists()).toBe(false)
+  })
+
+  it('B4: a MOVED receipt that prints opens it, with no «can’t print» message', async () => {
+    vi.mocked(saleApi.getPdfBlob).mockResolvedValueOnce(new Blob(['%PDF'], { type: 'application/pdf' }))
+    URL.createObjectURL = vi.fn(() => 'blob:ticket')
+    URL.revokeObjectURL = vi.fn()
+    const open = vi.spyOn(window, 'open').mockReturnValue({} as Window)
+    const wrapper = mountView('MOVED', true, { movedTo: MOVED_TO })
+    const ticket = actionItems(wrapper).find((item) => item.key === 'receipt-ticket')!
+    expect(ticket.disabled).toBe(false)
+    ticket.onSelect?.()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+    expect(open).toHaveBeenCalled()
+    expect(addToast).not.toHaveBeenCalledWith(expect.objectContaining({ color: 'error' }))
+    open.mockRestore()
+  })
+
+  it('B4: a MOVED receipt that fails keeps the error in words (never «todavía no está disponible»)', async () => {
+    vi.mocked(saleApi.getPdfBlob).mockRejectedValueOnce({ response: { status: 400, data: new Blob(['{}']) } })
+    const wrapper = mountView('MOVED', true, { movedTo: MOVED_TO })
+    actionItems(wrapper).find((item) => item.key === 'receipt-ticket')?.onSelect?.()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+    const call = addToast.mock.calls.find(([toast]) => toast.color === 'error')?.[0]
+    expect(call).toBeDefined()
+    expect(call.description).not.toContain('todavía no está disponible')
+    expect(call.description).toBe('No se pudo generar el recibo de esta venta movida. Intenta de nuevo en un momento.')
   })
 })

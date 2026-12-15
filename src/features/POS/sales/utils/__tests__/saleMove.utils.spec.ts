@@ -105,7 +105,8 @@ describe('cash (doc 79 §6)', () => {
   it('closed origin till: a correction after the cut, never a reopened cut', () => {
     expect(cashNotice({ ...base, originTill: { cashSessionId: 'o', status: 'CLOSED', registerName: 'Caja 1' } }, { originName: 'Sucursal Centro', tillName: 'Caja 1' })).toEqual({
       tone: 'warning',
-      text: 'El corte de Centro ya se cerró: quedará como corrección después del corte. Tu Caja 1 de Norte esperará $300.00 más: asegúrate de que el efectivo esté ahí.',
+      // T4 B1: the phase-3 sentence (the original cut never changes).
+      text: 'El corte de Centro ya se cerró: la salida quedará como corrección después del corte; el corte original no cambia. Tu Caja 1 de Norte esperará $300.00 más: asegúrate de que el efectivo esté ahí.',
     })
   })
 
@@ -237,12 +238,10 @@ describe('pending items (footer, «Resolver»)', () => {
     ])
   })
 
-  it('phase 2: a closed origin cut blocks the move, said in words', () => {
+  it('T4 B1 (phase 3): a closed origin cut no longer blocks the move', () => {
     const choices: MoveChoices = { ...reconcileMoveChoices(base, empty()), lines: { l2: { mode: 'COPY', targetProductId: null } }, customer: { mode: 'NO_CUSTOMER', targetCustomerId: null, matchToken: null } }
     const closed = { ...base, originTill: { cashSessionId: 'o', status: 'CLOSED' as const, registerName: 'Caja 1' } }
-    expect(movePending(closed, choices, reasonState('Error de sucursal'), 'Sucursal Centro')).toEqual([
-      { key: 'origin-closed', label: 'El corte de Caja 1 de Centro ya se cerró: por ahora no se puede mover', anchor: 'till', blocking: true },
-    ])
+    expect(movePending(closed, choices, reasonState('Error de sucursal'), 'Sucursal Centro')).toEqual([])
   })
 
   it('nothing pending when everything is chosen', () => {
@@ -308,9 +307,9 @@ describe('L2: the «Dinero» line only claims what leaves the origin till', () =
     )
   })
 
-  it('closed origin cut: says it cannot move yet (phase 3)', () => {
+  it('closed origin cut (T4 B1, phase 3): a correction after the cut, with what leaves the till', () => {
     expect(moneySummary({ ...base, originTill: { cashSessionId: 'o', status: 'CLOSED', registerName: 'Caja 1' } }, ctx)).toBe(
-      'El corte de Caja 1 de Centro ya se cerró: por ahora no se puede mover; pronto se podrá como corrección después del corte.',
+      'Lo que esta venta dejó en Caja 1 de Centro (Efectivo $300.00, Tarjeta de débito $189.00) sale como corrección después del corte y entra al registro de tu Caja 1 de Norte. El corte de Centro ya se cerró: la salida quedará como corrección después del corte; el corte original no cambia.',
     )
   })
 })

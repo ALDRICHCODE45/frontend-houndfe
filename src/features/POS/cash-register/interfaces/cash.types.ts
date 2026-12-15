@@ -229,6 +229,14 @@ interface CashMovement {
   saleId?: string | null
   /** May be `null` even with `saleId` (a sale without folio): print «Venta sin folio». */
   saleFolio?: string | null
+  /**
+   * ODD move-sale T4 (doc 79 §7.1): `true` on a correction after the cut (a `SALE_MOVED_OUT` written
+   * once the till was counting or closed); absent on every other row.
+   */
+  afterClose?: boolean
+  /** ODD move-sale T4 (doc 79 §7.2): on SALE_MOVED_OUT / IN, the other branch and its folio; `null` if unresolved. */
+  otherBranch?: { tenantId: string | null; name: string | null } | null
+  otherFolio?: string | null
 }
 
 // ─── Comparisons (declare normal/fallback union) ─────────────────────────────
@@ -439,6 +447,11 @@ export interface CashSessionDetail {
    * could not compute it): show nothing. Absent on older servers.
    */
   pendingDriverCashCents?: number | null
+  /**
+   * ODD move-sale T4 (doc 79 §7.1): corrections after the cut of this till (`[]` in the cashier's blind
+   * view and on an open till). Raw: read it through `parsePostCloseCorrections`.
+   */
+  postCloseCorrections?: unknown
 }
 
 // ─── Received handovers (handoff 53, CAJA-14) ───────────────────────────────────
@@ -629,6 +642,12 @@ export interface CashClosingSnapshot {
 /** `POST /cash-sessions/:id/close` (201) and `GET /cash-closings/:id`. */
 export interface CashClosing extends CashClosingReference {
   snapshot: CashClosingSnapshot
+  /**
+   * ODD move-sale T4 (doc 79 §7.1): beside the snapshot (never inside it). Raw: read them through
+   * `parsePostCloseCorrections` / `parseDifferenceWithCorrections`. Absent on an older backend.
+   */
+  postCloseCorrections?: unknown
+  differenceWithCorrections?: unknown
 }
 
 /**

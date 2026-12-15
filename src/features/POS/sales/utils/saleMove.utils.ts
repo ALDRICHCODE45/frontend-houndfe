@@ -8,9 +8,11 @@ import { formatPaymentMethod } from './salePaymentMethod.utils'
 import type {
   SaleMoveBlocker,
   SaleMoveCustomerChoice,
+  SaleMoveLine,
   SaleMoveLineChoice,
   SaleMoveLineTarget,
   SaleMovePreview,
+  SaleMoveTargetProduct,
 } from '../interfaces/sale-move.types'
 
 export const MOVE_REASON_MIN = 3
@@ -105,11 +107,20 @@ export function cashSplitText(split: CashSplit): string | null {
   return `Recibido ${formatCentsMXN(split.tenderedCents)} · cambio ${formatCentsMXN(split.changeCents)} · se mueve ${formatCentsMXN(split.movedCents)}`
 }
 
-/** The phase-3 sentence for a closed (or counting) origin cut: the move is refused for now. */
-export function originClosedText(preview: Pick<SaleMovePreview, 'originTill'>, originName: string | null): string {
-  const till = preview.originTill?.registerName
-  const origin = branchShortName(originName)
-  return `El corte de ${till ? `${till} de ${origin}` : origin} ya se cerró: por ahora no se puede mover; pronto se podrá como corrección después del corte.`
+/**
+ * T4 B1 (doc 79 §6, phase 3): a closed (or counting) origin cut is never reopened — the money leaves it
+ * as a correction after the cut and the cut's snapshot stays as it was.
+ */
+export function originClosedText(originName: string | null): string {
+  return `El corte de ${branchShortName(originName)} ya se cerró: la salida quedará como corrección después del corte; el corte original no cambia.`
+}
+
+/**
+ * T4 B1 (doc 79 §3 `warnings`): some till holding the sale's money is counting or closed (the origin
+ * till, or another one when the money sits in two). Never a block.
+ */
+export function hasPostCloseCorrection(preview: Pick<SaleMovePreview, 'warnings' | 'originTill'>): boolean {
+  return preview.warnings.includes('POST_CLOSE_CORRECTION') || preview.originTill?.status === 'CLOSED'
 }
 
 /**
@@ -127,7 +138,6 @@ export function moneySummary(
   if (!preview.originTill) {
     return `Esta venta no dejó movimientos en ninguna caja de ${origin}: los pagos quedan registrados en ${till} sin mover dinero de caja.`
   }
-  if (preview.originTill.status === 'CLOSED') return originClosedText(preview, context.originName)
   const splits = cashPaymentSplits(preview)
   const byMethod = new Map<string, number>()
   for (const payment of preview.payments) {
@@ -137,7 +147,13 @@ export function moneySummary(
     byMethod.set(label, (byMethod.get(label) ?? 0) + amount)
   }
   const parts = [...byMethod].map(([label, cents]) => `${label} ${formatCentsMXN(cents)}`).join(', ')
-  return `Lo que esta venta dejó en ${preview.originTill.registerName} de ${origin}${parts ? ` (${parts})` : ''} sale de su registro y entra al de ${till}. Un pago que no quedó registrado en esa caja no mueve dinero de caja.`
+  const left = `Lo que esta venta dejó en ${preview.originTill.registerName} de ${origin}${parts ? ` (${parts})` : ''}`
+  // T4 B1: a closed origin cut is a correction after the cut, never a block.
+  if (preview.originTill.status === 'CLOSED')
+    return `${left} sale como corrección después del corte y entra al registro de ${till}. ${originClosedText(context.originName)}`
+  const sentence = `${left} sale de su registro y entra al de ${till}. Un pago que no quedó registrado en esa caja no mueve dinero de caja.`
+  // The money also sits in another till that is already counting or closed (§3 warnings).
+  return hasPostCloseCorrection(preview) ? `${sentence} ${originClosedText(context.originName)}` : sentence
 }
 
 export interface CashNotice {
@@ -157,7 +173,7 @@ export function cashNotice(
   if (!preview.originTill) {
     return { tone: 'neutral', text: 'Esta venta no dejó movimientos en ninguna caja: no se mueve dinero de caja.' }
   }
-  if (moved === 0) return null
+  if (moved === 0) return hasPostCloseCorrection(preview) ? { tone: 'warning', text: originClosedText(context.originName) } : null
   const amount = formatCentsMXN(moved)
   const origin = branchShortName(context.originName)
   const target = branchShortName(preview.targetName)
@@ -166,13 +182,11 @@ export function cashNotice(
     const tillCap = till.charAt(0).toUpperCase() + till.slice(1)
     return {
       tone: 'warning',
-      text: `El corte de ${origin} ya se cerró: quedará como corrección después del corte. ${tillCap} esperará ${amount} más: asegúrate de que el efectivo esté ahí.`,
+      text: `${originClosedText(context.originName)} ${tillCap} esperará ${amount} más: asegúrate de que el efectivo esté ahí.`,
     }
   }
-  return {
-    tone: 'warning',
-    text: `${origin} esperará ${amount} menos en su caja y ${till} ${amount} más: asegúrate de que el efectivo esté ahí.`,
-  }
+  const open = `${origin} esperará ${amount} menos en su caja y ${till} ${amount} más: asegúrate de que el efectivo esté ahí.`
+  return { tone: 'warning', text: hasPostCloseCorrection(preview) ? `${open} ${originClosedText(context.originName)}` : open }
 }
 
 export interface BlockerCopy {
@@ -181,11 +195,52 @@ export interface BlockerCopy {
   next: string
 }
 
-type BlockerContext = { originName: string | null; targetName: string | null }
+type BlockerContext = {
+  originName: string | null
+  targetName: string | null
+  /** T4 B1: the origin branch's `saleMoveClosedTillCorrectionMaxDays`, when the person can read it. */
+  closedTillMaxDays?: number | null
+}
+
+/**
+ * T4 B1 (doc 79 §2, §7.2): the days a closed cut can still be corrected — the branch setting when the
+ * person can read it, else the number in the server's sentence, else unknown (null).
+ */
+export function closedTillLimitDays(blocker: SaleMoveBlocker, setting: number | null | undefined): number | null {
+  if (typeof setting === 'number' && Number.isInteger(setting) && setting >= 0) return setting
+  const match = /más de (\d+) d[ií]as?/i.exec(blocker.message ?? '')
+  return match ? Number(match[1]) : null
+}
+
+const daysWord = (days: number) => (days === 1 ? '1 día' : `${days} días`)
+
+function closedTillTooOldCopy(ctx: BlockerContext, blocker: SaleMoveBlocker): BlockerCopy {
+  const days = closedTillLimitDays(blocker, ctx.closedTillMaxDays)
+  const branch = fullName(ctx.originName)
+  const next = `Quien administra ${branch} puede cambiar ese límite en Sistema › Punto de venta, o cancela esta venta aquí y regístrala en la sucursal correcta.`
+  if (days === 0)
+    return {
+      title: 'El corte ya se cerró y esta sucursal no permite corregir cortes cerrados: no se puede mover',
+      why: `${branch} no permite corregir un corte después de cerrarlo.`,
+      next,
+    }
+  if (days === null)
+    return {
+      title: 'El corte se cerró hace más días de los que permite la sucursal: no se puede mover',
+      why: `${branch} limita cuántos días después del corte se puede corregir moviendo una venta.`,
+      next,
+    }
+  return {
+    title: `El corte se cerró hace más de ${daysWord(days)}: no se puede mover`,
+    why: `${branch} permite corregir un corte cerrado hasta ${daysWord(days)} después; esta venta quedó en un corte más viejo.`,
+    next,
+  }
+}
 
 const CANCEL_AND_REDO = 'Cancela esta venta aquí y regístrala de nuevo en la sucursal correcta.'
 
-const SALE_COPY: Record<string, (ctx: BlockerContext) => BlockerCopy> = {
+const SALE_COPY: Record<string, (ctx: BlockerContext, blocker: SaleMoveBlocker) => BlockerCopy> = {
+  CLOSED_TILL_TOO_OLD: closedTillTooOldCopy,
   NOT_CONFIRMED: () => ({
     title: 'Es un borrador',
     why: 'Solo se mueven ventas cobradas.',
@@ -310,7 +365,7 @@ export function moveBlockerCopy(blocker: SaleMoveBlocker, scope: 'sale' | 'targe
   const target = TARGET_COPY[blocker.code]
   const sale = SALE_COPY[blocker.code]
   if (scope === 'target' && target) return target(ctx, blocker.message)
-  if (sale) return sale(ctx)
+  if (sale) return sale(ctx, blocker)
   if (target) return target(ctx, blocker.message)
   return {
     title: 'No se puede mover por ahora',
@@ -339,6 +394,22 @@ export function targetBlockerReason(blockers: readonly SaleMoveBlocker[], target
   }
 }
 
+/**
+ * T4 (L10 M1): a sale line sold as a variant. The preview names the variant of a variant line
+ * (`variantName`) and never of a plain one, like the server's own split of candidates (§3, §3.1).
+ */
+export function isVariantLine(line: Pick<SaleMoveLine, 'variantName'>): boolean {
+  return typeof line.variantName === 'string' && line.variantName.trim() !== ''
+}
+
+/**
+ * T4 (L10 M1, doc 79 §3.1): the destination rows a line can use — plain products for a plain line,
+ * variants for a variant line — so the row shown is exactly what the move uses.
+ */
+export function targetRowFitsLine(row: Pick<SaleMoveTargetProduct, 'variantId'>, variantLine: boolean): boolean {
+  return variantLine ? row.variantId !== null : row.variantId === null
+}
+
 export interface MoveChoices {
   lines: Record<string, SaleMoveLineChoice>
   customer: SaleMoveCustomerChoice | null
@@ -361,12 +432,18 @@ export function reconcileMoveChoices(preview: SaleMovePreview, previous: MoveCho
     const choice = previous.lines[line.lineId]
     if (!choice || !line.target.options.includes(choice.mode)) continue
     if (choice.mode === 'LINK_EXISTING') {
-      const stillThere = line.target.candidates.some((candidate) => candidate.productId === choice.targetProductId)
+      const variantId = choice.targetVariantId ?? null
+      // T4 (M1): a variant candidate is the product AND its variant.
+      const stillThere = line.target.candidates.some(
+        (candidate) => candidate.productId === choice.targetProductId && (candidate.variantId ?? null) === variantId,
+      )
+      const variant = variantId ? { targetVariantId: variantId } : {}
       // T3 item 8 (§3): a product found with «Buscar uno de …» is any readable product there; the
       // server validates it at the move (RESOLUTION_INVALID with the reason).
       if (!stillThere && choice.targetProductId && choice.targetName)
-        lines[line.lineId] = { mode: 'LINK_EXISTING', targetProductId: choice.targetProductId, targetName: choice.targetName }
-      else lines[line.lineId] = { mode: 'LINK_EXISTING', targetProductId: stillThere ? choice.targetProductId : null }
+        lines[line.lineId] = { mode: 'LINK_EXISTING', targetProductId: choice.targetProductId, ...variant, targetName: choice.targetName }
+      else if (stillThere) lines[line.lineId] = { mode: 'LINK_EXISTING', targetProductId: choice.targetProductId, ...variant }
+      else lines[line.lineId] = { mode: 'LINK_EXISTING', targetProductId: null }
     } else {
       lines[line.lineId] = { mode: choice.mode, targetProductId: null }
     }
@@ -422,7 +499,7 @@ export interface MovePendingItem {
 }
 
 /** What is still missing before the move, in the panel's order (footer «N por resolver»). */
-export function movePending(preview: SaleMovePreview, choices: MoveChoices, reason: ReasonState, originName: string | null = null): MovePendingItem[] {
+export function movePending(preview: SaleMovePreview, choices: MoveChoices, reason: ReasonState, _originName: string | null = null): MovePendingItem[] {
   const items: MovePendingItem[] = []
   const target = branchShortName(preview.targetName)
   if (!reason.valid) items.push({ key: 'reason', label: 'Falta el motivo', anchor: 'reason', blocking: false })
@@ -447,9 +524,6 @@ export function movePending(preview: SaleMovePreview, choices: MoveChoices, reas
     else if (!choices.methods[payment.paymentId])
       items.push({ key: `pay-${payment.paymentId}`, label: `Falta elegir el método de ${target} para ${label}`, anchor: `pay-${payment.paymentId}`, blocking: false })
   }
-  // Doc 79 §11 phase 2: a closed or counting origin cut is refused (ORIGIN_TILL_CLOSED_NOT_YET_SUPPORTED).
-  if (preview.originTill?.status === 'CLOSED')
-    items.push({ key: 'origin-closed', label: originClosedText(preview, originName).split(';')[0]!, anchor: 'till', blocking: true })
   if (preview.targetTills.length === 0)
     items.push({ key: 'till', label: `Abre tu caja en ${fullName(preview.targetName)} para mover esta venta`, anchor: 'till', blocking: true })
   else if (!choices.tillId)

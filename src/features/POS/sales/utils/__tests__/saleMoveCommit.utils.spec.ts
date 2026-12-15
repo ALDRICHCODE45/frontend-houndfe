@@ -97,14 +97,13 @@ describe('refusals in words, never a resend (board 04/07)', () => {
     expect(failure(new SaleMoveRequestError(400, 'RESOLUTION_INVALID', 'x', { field: 'customerResolution', reason: 'MATCH_TOKEN_EXPIRED' }))).toMatchObject({ focus: 'customer', action: 'recheck' })
   })
 
-  it('TARGET_TILL_CLOSED refreshes the tills; the origin closed cut cannot move yet', () => {
+  it('TARGET_TILL_CLOSED refreshes the tills', () => {
     expect(failure(new SaleMoveRequestError(409, 'TARGET_TILL_CLOSED'))).toMatchObject({
       action: 'refresh',
       title: 'Caja 2 de Norte se cerró mientras revisabas',
     })
-    const origin = failure(new SaleMoveRequestError(409, 'ORIGIN_TILL_CLOSED_NOT_YET_SUPPORTED'))
-    expect(origin).toMatchObject({ action: 'none', blocksMove: true })
-    expect(origin.text).toContain('El corte de Centro ya se cerró: por ahora no se puede mover; pronto se podrá como corrección después del corte')
+    // T4 B1: phase 3 removed ORIGIN_TILL_CLOSED_NOT_YET_SUPPORTED (doc 79 §11); an unknown code is generic, never «por ahora».
+    expect(failure(new SaleMoveRequestError(409, 'ORIGIN_TILL_CLOSED_NOT_YET_SUPPORTED')).text).not.toContain('por ahora no se puede mover')
   })
 
   it('CONCURRENT_UPDATE_CONFLICT and IDEMPOTENCY_* are a new attempt by hand', () => {

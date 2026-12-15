@@ -12,7 +12,7 @@ import { computed } from 'vue'
 import { HfRadioCards, type HfRadioCardItem } from '@/core/shared/components/selection'
 import { formatCentsMXN } from '../../utils/currency.utils'
 import { formatPaymentMethod } from '../../utils/salePaymentMethod.utils'
-import { branchShortName, cashNotice, cashPaymentSplits, cashSplitText, originClosedText } from '../../utils/saleMove.utils'
+import { branchShortName, cashNotice, cashPaymentSplits, cashSplitText } from '../../utils/saleMove.utils'
 import type { SaleMovePayment, SaleMovePreview } from '../../interfaces/sale-move.types'
 
 const props = defineProps<{
@@ -35,12 +35,8 @@ const short = computed(() => branchShortName(props.preview.targetName))
 const full = computed(() => props.preview.targetName ?? 'la otra sucursal')
 const originShort = computed(() => branchShortName(props.originName))
 const chosenTill = computed(() => props.preview.targetTills.find((till) => till.cashSessionId === props.tillId) ?? null)
-// Phase 2 (doc 79 §11): a closed or counting origin cut cannot be moved yet (409 ORIGIN_TILL_CLOSED_NOT_YET_SUPPORTED).
-const notice = computed(() =>
-  props.preview.originTill?.status === 'CLOSED'
-    ? { tone: 'warning' as const, text: originClosedText(props.preview, props.originName) }
-    : cashNotice(props.preview, { originName: props.originName, tillName: chosenTill.value?.registerName ?? null }),
-)
+// T4 B1 (doc 79 §6, phase 3): a closed or counting origin cut is a correction after the cut, said here.
+const notice = computed(() => cashNotice(props.preview, { originName: props.originName, tillName: chosenTill.value?.registerName ?? null }))
 // L7-L1: per cash payment, the tendered amount, the change and what moves.
 const splits = computed(() => cashPaymentSplits(props.preview))
 const movedAmount = (payment: SaleMovePayment) => splits.value.get(payment.paymentId)?.movedCents ?? payment.amountCents
@@ -65,7 +61,7 @@ function originLine(payment: SaleMovePayment): string {
   if (till)
     parts.push(
       till.status === 'CLOSED'
-        ? `Corte de ${till.registerName} de ${originShort.value} ya cerrado`
+        ? `Sale de ${till.registerName} de ${originShort.value} como corrección después del corte`
         : `Sale del registro de ${till.registerName} de ${originShort.value}`,
     )
   return parts.join(' · ')

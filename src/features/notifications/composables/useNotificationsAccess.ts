@@ -19,3 +19,15 @@ export function useNotificationsAccess() {
   const enabled = computed(() => tenantId.value.length > 0 && isAuthenticated.value)
   return { tenantId, isAuthenticated, enabled }
 }
+
+/**
+ * ODD move-sale T4: whether a sale notice may open the sale (`read:Sale` here). Outside a store (a bare
+ * component test) it keeps today's behavior: the link stays.
+ */
+export function canOpenSaleNotices(): boolean {
+  try {
+    return useAuthStore().userCan('read', 'Sale')
+  } catch {
+    return true
+  }
+}

@@ -96,10 +96,17 @@ const { sale, isLoading, isError, isNotFound, refetch } = useSaleDetail(saleId)
 // ODD move-sale T3 (doc 79 §7): the origin of a move is MOVED and read-only.
 const isMoved = computed(() => sale.value?.status === SALE_STATUS.MOVED)
 // UX audit 4.3: the line authorizations (gift, sold without price) also go to the history; T3: and
-// the move, on each side that knows it (`movedTo` / `movedFrom`, phase 4).
+// the move, on each side that knows it (`movedTo` / `movedFrom`). T4 (doc 79 §7.2): the server's
+// timeline carries SALE_MOVED_OUT / SALE_MOVED_IN; then nothing is synthesized (never twice).
+const timelineHasMoves = computed(() =>
+  (sale.value?.timeline ?? []).some((event) => event.type === 'SALE_MOVED_OUT' || event.type === 'SALE_MOVED_IN'),
+)
 const approvalEvents = computed(() =>
   sale.value
-    ? [...saleApprovalEvents(sale.value.items, sale.value.confirmedAt), ...moveHistoryEvents(sale.value.movedTo ?? null, sale.value.movedFrom ?? null)]
+    ? [
+        ...saleApprovalEvents(sale.value.items, sale.value.confirmedAt),
+        ...(timelineHasMoves.value ? [] : moveHistoryEvents(sale.value.movedTo ?? null, sale.value.movedFrom ?? null)),
+      ]
     : [],
 )
 // Below md the one primary action moves to the sticky bottom bar.
@@ -201,6 +208,25 @@ const trail = computed(() => {
   if (current.movedFrom) return { copy: movedFromBanner(current.movedFrom), extra: [] as Array<{ text: string; warning: boolean }> }
   return null
 })
+// T4 (doc 79 §7.2): a sale that arrived moved and was moved again (chain middle) also says where it came from.
+// Two «Ver en …» buttons can point at the same branch: each names its own folio then.
+const arrivalTrail = computed(() => {
+  const current = sale.value
+  if (!current || current.status !== SALE_STATUS.MOVED || !current.movedFrom) return null
+  const copy = movedFromBanner(current.movedFrom)
+  const folio = current.movedFrom.folio
+  return copy.open && folio ? { ...copy, open: { ...copy.open, label: copy.open.label.replace(/^Ver en /, `Ver ${folio} en `) } } : copy
+})
+const departureTrail = computed(() => {
+  const value = trail.value
+  const folio = sale.value?.movedTo?.folio
+  if (!value || !arrivalTrail.value || !value.copy.open || !folio) return value
+  return { ...value, copy: { ...value.copy, open: { ...value.copy.open, label: value.copy.open.label.replace(/^Ver (venta )?en /, `Ver ${folio} en `) } } }
+})
+function openArrival() {
+  const target = arrivalTrail.value?.open
+  if (target) void openSale.openInBranch({ tenantId: target.tenantId, saleId: target.saleId }, saleId.value)
+}
 const movedBadge = computed(() => (isMoved.value ? movedBadgeLabel(sale.value?.movedTo ?? null, moveDone.value) : null))
 const openSale = useOpenSaleInBranch()
 function openTrail() {
@@ -535,6 +561,8 @@ function mapCommentErrorMessage(code?: string | null): string {
   return 'No se pudo guardar el comentario'
 }
 
+const MOVED_RECEIPT_FAILED = 'No se pudo generar el recibo de esta venta movida. Intenta de nuevo en un momento.'
+
 // sales-pdf-download: error → toast mapping (R3). Centralised so the view
 // handler stays focused on flow control.
 function mapPdfError(err: unknown): { description: string; color: 'error' } {
@@ -542,10 +570,8 @@ function mapPdfError(err: unknown): { description: string; color: 'error' } {
     if (err.code === 'INVALID_FORMAT') return { description: 'Formato de recibo no válido', color: 'error' }
     if (err.code === 'SALE_NOT_CONFIRMED')
       return {
-        // T3: until the server prints a moved sale (doc 79 §7 «Movida a …»), say so instead of «solo confirmadas».
-        description: isMoved.value
-          ? 'El recibo de una venta movida todavía no está disponible; pronto se podrá imprimir con la marca «Movida a …».'
-          : 'Solo ventas confirmadas pueden descargar recibo',
+        // T4 B4 (doc 79 §7.2): the server prints a moved sale; a refusal is still said in words.
+        description: isMoved.value ? MOVED_RECEIPT_FAILED : 'Solo ventas confirmadas pueden descargar recibo',
         color: 'error',
       }
     if (err.code === 'PDF_GENERATION_FAILED')
@@ -555,12 +581,9 @@ function mapPdfError(err: unknown): { description: string; color: 'error' } {
   if (status === 401) return { description: 'Sesión expirada. Inicia sesión nuevamente', color: 'error' }
   if (status === 403) return { description: 'No tienes permiso para descargar este recibo', color: 'error' }
   if (status === 404) return { description: 'Venta no encontrada', color: 'error' }
-  // T3: the server does not print a MOVED sale yet (doc 79 §7, phase 4): say so, never «intenta nuevamente».
+  // T4 B4: a moved sale's receipt that fails is said in words (the server prints it since phase 4).
   if (isMoved.value && typeof status === 'number' && status >= 400 && status < 500)
-    return {
-      description: 'El recibo de una venta movida todavía no está disponible; pronto se podrá imprimir con la marca «Movida a …».',
-      color: 'error',
-    }
+    return { description: MOVED_RECEIPT_FAILED, color: 'error' }
   // Network failure (no HTTP response at all).
   if (!(err as AxiosError)?.response)
     return { description: 'Error de conexión. Verifica tu red', color: 'error' }
@@ -880,12 +903,19 @@ watch(
         @dismiss="jumpDismissed = true"
       />
       <SaleMoveTrailBanner
-        v-if="trail"
-        :copy="trail.copy"
-        :extra="trail.extra"
-        :can-open="!!trail.copy.open && isMemberOf(trail.copy.open.tenantId)"
+        v-if="departureTrail"
+        :copy="departureTrail.copy"
+        :extra="departureTrail.extra"
+        :can-open="!!departureTrail.copy.open && isMemberOf(departureTrail.copy.open.tenantId)"
         :busy="openSale.switching.value !== null"
         @open="openTrail"
+      />
+      <SaleMoveTrailBanner
+        v-if="arrivalTrail"
+        :copy="arrivalTrail"
+        :can-open="!!arrivalTrail.open && isMemberOf(arrivalTrail.open.tenantId)"
+        :busy="openSale.switching.value !== null"
+        @open="openArrival"
       />
       <div
         class="grid gap-6 lg:grid-cols-[1fr_360px]"

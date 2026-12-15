@@ -101,6 +101,8 @@ export function blindSafeDetail(
     counts: detail.counts ?? [],
     handovers: detail.handovers ?? [],
     channelSnapshot: null,
+    // ODD move-sale T4 (doc 79 §7.1): never in the blind window, whatever a payload carries.
+    ...('postCloseCorrections' in detail ? { postCloseCorrections: [] } : {}),
   }
 }
 

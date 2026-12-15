@@ -13,12 +13,18 @@ const props = defineProps<{
   scope: 'sale' | 'target'
   originName: string | null
   targetName: string | null
+  /** T4 B1: the origin branch's closed-till limit (CLOSED_TILL_TOO_OLD), when readable. */
+  closedTillMaxDays?: number | null
 }>()
 
 const rows = computed(() =>
   props.blockers.map((blocker, index) => ({
     key: `${blocker.code}-${index}`,
-    ...moveBlockerCopy(blocker, props.scope, { originName: props.originName, targetName: props.targetName }),
+    ...moveBlockerCopy(blocker, props.scope, {
+      originName: props.originName,
+      targetName: props.targetName,
+      closedTillMaxDays: props.closedTillMaxDays,
+    }),
   })),
 )
 </script>

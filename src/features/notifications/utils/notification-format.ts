@@ -229,7 +229,11 @@ export function notificationCustomerPath(customerId: string | null | undefined):
 export function notificationTargetPath(
   item: Pick<NotificationItem, 'requestId'> &
     Partial<Pick<NotificationItem, 'type' | 'saleId' | 'backorderId' | 'transferId' | 'customerId' | 'refundId'>>,
+  options: { canReadSales?: boolean } = {},
 ): string | null {
+  // ODD move-sale T4 (doc 79 §7.2): a SALE_MOVED notice may reach a till owner who cannot read sales;
+  // then it leads nowhere (never to a page that refuses them). Every other notice is unchanged.
+  if (item.type === 'SALE_MOVED' && options.canReadSales === false) return null
   const requestFirst = item.type && REQUEST_FIRST_TYPES.has(item.type) ? notificationDetailPath(item.requestId) : null
   return (
     requestFirst ??
@@ -288,4 +292,23 @@ export function groupByDay(items: NotificationItem[], now: Date): NotificationGr
     { key: 'before', label: 'Antes', items: before },
   ]
   return groups.filter((group) => group.items.length > 0)
+}
+
+/**
+ * ODD move-sale T4 (doc 79 §7.2): the SALE_MOVED body ends, for the owner of the till the money left,
+ * with « · El dinero salió de tu caja.» or the post-close correction sentence. That line goes on its own
+ * (the correction one in the warning ink); the rest keeps the server's words. Other notices: untouched.
+ */
+const TILL_OWNER_LINE = ' · El dinero salió de tu caja'
+
+export function saleMovedNoticeParts(item: Pick<NotificationItem, 'type' | 'body'>): {
+  body: string
+  extra: string | null
+  tone: 'warning' | 'neutral'
+} {
+  const body = item.body ?? ''
+  const at = item.type === 'SALE_MOVED' ? body.indexOf(TILL_OWNER_LINE) : -1
+  if (at < 0) return { body, extra: null, tone: 'neutral' }
+  const extra = body.slice(at + 3)
+  return { body: body.slice(0, at), extra, tone: extra.includes('corrección posterior al corte') ? 'warning' : 'neutral' }
 }

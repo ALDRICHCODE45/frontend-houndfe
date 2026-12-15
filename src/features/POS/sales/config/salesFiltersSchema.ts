@@ -21,6 +21,8 @@ export function createSalesFiltersSchema(sources: SalesFilterSchemaSources) {
     filter.multiEnum({ id: 'status', section: 'Estado', label: 'Estado de la venta', param: 'status', options: [
         { value: SALE_STATUS.CONFIRMED, label: 'Confirmada' },
         { value: SALE_STATUS.CANCELED, label: 'Cancelada' },
+        // ODD move-sale T4 (doc 79 §7.2): moved sales leave the default list like cancelled ones.
+        { value: SALE_STATUS.MOVED, label: 'Movida' },
       ] }),
     filter.multiEnum({ id: 'paymentStatus', section: 'Estado', label: 'Estado de pago', param: 'paymentStatus', options: [
         { value: SALE_PAYMENT_STATUS.PAID, label: 'Pagada' },

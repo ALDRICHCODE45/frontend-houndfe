@@ -13,7 +13,10 @@
  * nothing resent; a 409 CONFLICT marks the changed sections «Cambió». Success emits `moved`.
  */
 import { computed, nextTick, ref, toRef, watch } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
+import { posSettingsApi } from '@/features/system/pos-settings/api/posSettings.api'
+import { posSettingsKeys } from '@/features/system/pos-settings/constants/queryKeys'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
@@ -104,6 +107,23 @@ const previewBlocked = computed(() =>
   previewQuery.isError.value && previewQuery.error.value instanceof SaleMoveBlockedError ? previewQuery.error.value : null,
 )
 const previewFailed = computed(() => previewQuery.isError.value && !previewBlocked.value)
+
+// T4 B1 (doc 79 §2, §7.2): CLOSED_TILL_TOO_OLD says the branch limit. The setting is read only when that
+// blocker shows and the person may read it (`read:PosSettings`); otherwise the server's number is used.
+const closedTillTooOld = computed(() =>
+  [...saleBlockers.value, ...(previewBlocked.value?.blockers ?? [])].some((blocker) => blocker.code === 'CLOSED_TILL_TOO_OLD'),
+)
+const settingsTenantId = computed(() => auth.currentTenantId ?? '')
+const limitQuery = useQuery({
+  queryKey: computed(() => posSettingsKeys.detail(settingsTenantId.value)),
+  queryFn: () => posSettingsApi.get(settingsTenantId.value),
+  enabled: computed(() => closedTillTooOld.value && settingsTenantId.value !== '' && auth.userCan('read', 'PosSettings')),
+  retry: false,
+  refetchOnWindowFocus: false,
+})
+const closedTillMaxDays = computed(() =>
+  closedTillTooOld.value ? (limitQuery.data.value?.saleMoveClosedTillCorrectionMaxDays ?? undefined) : undefined,
+)
 const previewLoading = computed(() => move.previewEnabled.value && (previewQuery.isPending.value || previewQuery.isFetching.value) && !previewQuery.isError.value)
 const showPreview = computed(() => !!preview.value && !previewQuery.isError.value && !previewQuery.isFetching.value)
 const rechecking = computed(() => eligibilityQuery.isFetching.value || previewQuery.isFetching.value)
@@ -283,7 +303,7 @@ function onReasonInput(event: Event) {
               {{ saleBlockers.length === 1 ? 'Tiene 1 motivo' : `Tiene ${saleBlockers.length} motivos` }}. Mientras sigan, no hay vista previa; no se cambió nada.
             </span>
           </div>
-          <SaleMoveBlockers :blockers="saleBlockers" scope="sale" :origin-name="originName" :target-name="null" />
+          <SaleMoveBlockers :blockers="saleBlockers" scope="sale" :origin-name="originName" :target-name="null" :closed-till-max-days="closedTillMaxDays" />
           <p class="sale-move-hint">¿Crees que es un error? Alguien que administre esta sucursal puede revisarlo contigo; estos motivos protegen cortes, devoluciones y saldos que ya se cerraron.</p>
         </div>
 
@@ -361,7 +381,7 @@ function onReasonInput(event: Event) {
                 Revisa los motivos; no se cambió nada.
               </span>
             </div>
-            <SaleMoveBlockers :blockers="previewBlocked.blockers" scope="target" :origin-name="originName" :target-name="targetName" />
+            <SaleMoveBlockers :blockers="previewBlocked.blockers" scope="target" :origin-name="originName" :target-name="targetName" :closed-till-max-days="closedTillMaxDays" />
             <div class="sale-move-notice-actions">
               <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" class="min-h-11" :loading="rechecking" data-testid="sale-move-recheck" @click="move.recheck()">
                 Revisar de nuevo

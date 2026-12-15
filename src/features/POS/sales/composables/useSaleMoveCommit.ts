@@ -7,8 +7,9 @@
  *   changed decision or a refusal gets a new one. A lost answer keeps it (the server may have used
  *   it, and the same key with the same body replays the same 201).
  * - No answer, a 5xx or an unreadable 201: the sale is read (`GET /sales/:id`) before saying
- *   anything. MOVED → success; still there → «No se movió»; unreadable → «No sabemos si se movió»,
- *   and only «Comprobar si se movió» (a read) is offered.
+ *   anything. MOVED → success; still there → «Todavía no se ve movida» (T4 L2: the server may still
+ *   be finishing); unreadable → «No sabemos si se movió». In both only «Comprobar si se movió» (a
+ *   read) is offered; closing the panel starts over.
  */
 import { ref, type Ref } from 'vue'
 import { parseSaleMoveLink, saleMoveApi } from '../api/saleMove.api'
@@ -19,7 +20,7 @@ import {
   moveFingerprint,
   needsSaleCheck,
   newMoveKey,
-  notMovedFailure,
+  notSeenYetFailure,
   unknownMoveFailure,
   type MoveFailure,
   type MoveFailureContext,
@@ -62,8 +63,9 @@ export function useSaleMoveCommit(saleId: Ref<string>) {
         phase.value = 'done'
         return
       }
-      failure.value = notMovedFailure(ctx)
-      phase.value = 'idle'
+      // L2: not «No se movió» — the server may still be finishing; only «Comprobar» (a read).
+      failure.value = notSeenYetFailure(ctx)
+      phase.value = 'unknown'
     } catch {
       failure.value = unknownMoveFailure()
       phase.value = 'unknown'

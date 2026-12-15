@@ -26,6 +26,8 @@ describe('posSettingsApi', () => {
       botCancelApprovalThresholdCents: null,
       botCancelApprovalReminderHours: 24,
       refundDeductionPolicy: { type: 'NONE', percent: null },
+      // ODD move-sale T4: the only new key (30 by default).
+      saleMoveClosedTillCorrectionMaxDays: 30,
       updatedAt: null,
     })
     expect(http.get).toHaveBeenCalledWith('/tenants/tenant-1/pos-settings')
@@ -72,6 +74,8 @@ describe('posSettingsApi', () => {
       botCancelApprovalThresholdCents: null,
       botCancelApprovalReminderHours: 24,
       refundDeductionPolicy: { type: 'NONE', percent: null },
+      // ODD move-sale T4: the only new key (30 by default).
+      saleMoveClosedTillCorrectionMaxDays: 30,
       updatedAt: null,
     })
   })

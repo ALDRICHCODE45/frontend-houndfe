@@ -13,11 +13,12 @@ vi.mock('../../../api/saleMove.api', async (importOriginal) => {
 const search = vi.mocked(saleMoveApi.targetProducts)
 
 const ROW = { productId: 'p1', name: 'Collar Kong', variantId: 'v1', variantName: 'M', sku: 'KNG-M', barcode: '750', linked: false, stock: -1 }
-const LINKED = { ...ROW, productId: 'p2', name: 'Collar Rogz', variantId: null, variantName: null, linked: true, stock: null }
+// T4 (M1): the line is a variant line, so both rows are variants (plain rows are tested in .variant.spec).
+const LINKED = { ...ROW, productId: 'p2', name: 'Collar Rogz', variantId: 'v2', variantName: 'L', linked: true, stock: null }
 
 function mountSearch() {
   return mountWithUApp(SaleMoveTargetSearch, {
-    props: { saleId: 'sale-1', targetTenantId: 'norte', targetName: 'Sucursal Norte', lineName: 'Collar Prueba MV' },
+    props: { saleId: 'sale-1', targetTenantId: 'norte', targetName: 'Sucursal Norte', lineName: 'Collar Prueba MV · M', variantLine: true },
     attachTo: document.body,
   })
 }
@@ -52,9 +53,9 @@ describe('SaleMoveTargetSearch', () => {
     expect(options[0]!.textContent).toContain('Collar Kong · M')
     expect(options[0]!.textContent).toContain('SKU KNG-M · Código 750 · Stock −1')
     expect(options[1]!.textContent).toContain('Ya está vinculado con otras sucursales')
-    expect(document.body.textContent).toContain('2 productos para «collar». Elige uno de la lista.')
+    expect(document.body.textContent).toContain('2 variantes para «collar». Elige una de la lista.')
     ;(options[0] as HTMLElement).click()
-    expect(wrapper.emitted('pick')?.[0]?.[0]).toEqual({ productId: 'p1', name: 'Collar Kong · M' })
+    expect(wrapper.emitted('pick')?.[0]?.[0]).toEqual({ productId: 'p1', variantId: 'v1', name: 'Collar Kong · M' })
   })
 
   it('shows only the answer to the text on screen (a stale answer is never listed)', async () => {

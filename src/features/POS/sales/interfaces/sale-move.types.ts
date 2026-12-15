@@ -198,6 +198,11 @@ export interface SaleMoveLineChoice {
   targetProductId: string | null
   /** T3 item 8: the name of a product found with «Buscar uno de …» (not a candidate). */
   targetName?: string | null
+  /**
+   * T4 (L10 M1, doc 79 §4/§11): the destination VARIANT a variant line is paired with (a candidate or a
+   * searched variant row). Sent as `targetVariantId` with LINK_EXISTING only.
+   */
+  targetVariantId?: string | null
 }
 
 export interface SaleMoveCustomerChoice {
@@ -214,7 +219,7 @@ export interface SaleMoveRequest {
   targetCashSessionId: string
   reason: string
   token: string
-  productResolutions: Array<{ lineId: string; mode: SaleMoveProductResolution; targetProductId?: string }>
+  productResolutions: Array<{ lineId: string; mode: SaleMoveProductResolution; targetProductId?: string; targetVariantId?: string }>
   customerResolution?: { mode: SaleMoveCustomerOption; targetCustomerId?: string; matchToken?: string }
   paymentMethodResolutions: Array<{ paymentId: string; targetPaymentMethodId: string }>
 }
