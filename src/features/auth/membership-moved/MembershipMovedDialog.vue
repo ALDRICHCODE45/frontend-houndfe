@@ -17,7 +17,7 @@ import { MOVED_NOWHERE_NOTICE_QUERY } from './movedNowhere'
 import { useAuthStore } from '../stores/useAuthStore'
 import { markVoluntaryLogout } from '@/app/composables/useSessionExpiry'
 import { activeMembershipMovedRef, settleMembershipMoved, type MembershipMovedInfo } from '../services/membership-moved'
-import { movedNoticeText, shortBranch, useMembershipMovedSwitch } from './useMembershipMovedSwitch'
+import { movedNoticeText, safeSessionStorage, shortBranch, useMembershipMovedSwitch } from './useMembershipMovedSwitch'
 import { useSingleInstance } from './useSingleInstance'
 
 const props = defineProps<{ info: MembershipMovedInfo }>()
@@ -46,7 +46,7 @@ const flow = useMembershipMovedSwitch(() => info.value, {
   originName,
   // The same view again; from /403 (nothing left in the old branch) the start page of the new one.
   reload: () => (window.location.pathname === '/403' ? window.location.assign('/') : window.location.reload()),
-  storage: typeof window !== 'undefined' ? window.sessionStorage : null,
+  storage: safeSessionStorage(),
 })
 const { phase } = flow
 

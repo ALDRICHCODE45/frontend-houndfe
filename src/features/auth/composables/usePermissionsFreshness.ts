@@ -2,6 +2,7 @@ import { onScopeDispose } from 'vue'
 import { http as defaultHttp } from '@/core/shared/api/http'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { announceMovedArrival } from '@/features/auth/membership-moved/announceMovedArrival'
+import { safeSessionStorage } from '@/features/auth/membership-moved/useMembershipMovedSwitch'
 
 /**
  * Keeps the session's permissions fresh, so a permission granted or revoked by an administrator
@@ -46,10 +47,12 @@ export function usePermissionsFreshness(
   ;(
     options.announceArrival ??
     (() =>
-      announceMovedArrival({
-        storage: window.sessionStorage,
+      void announceMovedArrival({
+        // Review R3-004: never throws where storage is blocked. R4-004: a failed banner import is
+        // caught inside announceMovedArrival, which then keeps the arrival for the next screen.
+        storage: safeSessionStorage(),
         show: (notice) =>
-          void import('@/features/auth/membership-moved/openMembershipMovedNotice').then(({ openMovedArrivalBanner }) =>
+          import('@/features/auth/membership-moved/openMembershipMovedNotice').then(({ openMovedArrivalBanner }) =>
             openMovedArrivalBanner(notice),
           ),
       }))

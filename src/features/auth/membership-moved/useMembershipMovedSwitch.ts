@@ -55,15 +55,22 @@ export function readMovedArrival(storage: MovedSwitchDeps['storage']): MovedArri
   }
 }
 
-/** Reads and forgets the arrival (it is shown once). */
-export function takeMovedArrival(storage: MovedSwitchDeps['storage']): MovedArrival | null {
-  const arrival = readMovedArrival(storage)
+/** Forgets the arrival (it was shown). */
+export function forgetMovedArrival(storage: MovedSwitchDeps['storage']): void {
   try {
     storage?.removeItem(ARRIVAL_KEY)
   } catch {
     /* ignore */
   }
-  return arrival
+}
+
+/** Review R3-004: `window.sessionStorage` itself throws where the browser blocks storage. */
+export function safeSessionStorage(): MovedSwitchDeps['storage'] {
+  try {
+    return typeof window !== 'undefined' ? window.sessionStorage : null
+  } catch {
+    return null
+  }
 }
 
 /** «Cajero», «Cajero y Vendedor», «A, B y C». */

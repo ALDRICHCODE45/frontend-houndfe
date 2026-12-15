@@ -145,3 +145,16 @@ describe('usePermissionsFreshness', () => {
     expect(auth.fetchPermissions).not.toHaveBeenCalled()
   })
 })
+
+// Review R3-004: where the browser blocks sessionStorage, reading it throws; setup must not.
+describe('usePermissionsFreshness — blocked storage', () => {
+  it('starts without throwing when window.sessionStorage itself throws', () => {
+    const spy = vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError')
+    })
+    const scope = effectScope()
+    expect(() => scope.run(() => usePermissionsFreshness({ auth, http: fakeHttp() }))).not.toThrow()
+    scope.stop()
+    spy.mockRestore()
+  })
+})
