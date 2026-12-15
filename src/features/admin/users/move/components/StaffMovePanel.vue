@@ -127,7 +127,9 @@ const rechecking = computed(() => eligibilityQuery.isFetching.value || previewQu
 function failedText(error: unknown): string {
   if (error instanceof StaffMoveRequestError) {
     if (error.status === 403) return 'No tienes permiso para revisar este movimiento. Pídelo a quien administra los roles.'
-    if (error.status === 404) return `${personName.value} ya no está en ${origin.value}. Actualiza la lista de Usuarios.`
+    // A 404 with a domain code is the person; a bare 404 is a server without this feature yet.
+    if (error.status === 404 && error.code) return `${personName.value} ya no está en ${origin.value}. Actualiza la lista de Usuarios.`
+    if (error.status === 404) return 'Mover empleados todavía no está disponible en el servidor. No se cambió nada.'
     if (error.status === null) return 'Revisa tu conexión e intenta de nuevo. No se cambió nada.'
   }
   return 'Intenta de nuevo en un momento. No se cambió nada.'
@@ -263,7 +265,7 @@ function onReasonInput(event: Event) {
     <template #body>
       <fieldset class="staff-move" data-testid="staff-move-panel" :disabled="busy" :aria-busy="busy ? 'true' : undefined">
         <div v-if="view === 'loading'" class="staff-move-sec" aria-busy="true">
-          <p class="staff-move-hint" role="status">Revisando a {{ firstName }}…</p>
+          <p class="staff-move-hint" role="status">Revisando a {{ personName }}…</p>
           <div class="staff-move-sk">
             <USkeleton v-for="index in 3" :key="index" class="h-14 w-full rounded-xl" />
           </div>
@@ -272,7 +274,7 @@ function onReasonInput(event: Event) {
         <div v-else-if="view === 'eligibility-error'" class="staff-move-sec">
           <EmptyState
             kind="error"
-            :title="`No pudimos revisar a ${firstName}`"
+            :title="`No pudimos revisar a ${personName}`"
             :description="failedText(eligibilityQuery.error.value)"
             action-label="Reintentar"
             :action-loading="eligibilityQuery.isFetching.value"

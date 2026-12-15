@@ -228,6 +228,11 @@ function handleClose() {
   open.value = false
 }
 
+/** A first attempt with profile errors also says what is missing in «Sucursal» (board 06 A). */
+function onFormError() {
+  if (branchMode.value) branchAttempted.value = true
+}
+
 function onSubmit(event: FormSubmitEvent<CreateUserFormValues | EditUserFormValues>) {
   if (props.mode === 'create') {
     if (branchMode.value) {
@@ -302,6 +307,7 @@ function onSubmit(event: FormSubmitEvent<CreateUserFormValues | EditUserFormValu
         :disabled="loading || (mode === 'edit' && (!editReady || locked))"
         class="space-y-4"
         @submit="onSubmit"
+        @error="onFormError"
       >
         <UFormField label="Nombre" name="name">
           <UInput

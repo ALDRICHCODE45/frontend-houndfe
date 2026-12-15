@@ -94,3 +94,12 @@ describe('UserUpsertSlideover — «Sucursal»', () => {
     expect(wrapper.html()).toContain('data-testid="user-create-fixed-branch"')
   })
 })
+
+describe('UserUpsertSlideover — «Sucursal» on a first attempt with profile errors', () => {
+  it('also says which branch is missing roles', async () => {
+    const { wrapper, vm } = mountCreate()
+    ;(vm as unknown as { onFormError: () => void }).onFormError()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findComponent(UserCreateBranchField).props('errors')).toEqual({ centro: 'Elige al menos un rol en Centro.' })
+  })
+})

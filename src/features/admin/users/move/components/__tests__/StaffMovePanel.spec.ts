@@ -181,3 +181,23 @@ describe('StaffMovePanel', () => {
     expect(api.move).toHaveBeenCalledOnce()
   })
 })
+
+describe('StaffMovePanel — a server without the feature yet', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    document.body.innerHTML = ''
+  })
+
+  it('a bare 404 says the feature is not available yet, never that the person left', async () => {
+    api.eligibility.mockRejectedValueOnce(new StaffMoveRequestError(404, null))
+    await mountPanel()
+    expect(text()).toContain('Mover empleados todavía no está disponible en el servidor.')
+    expect(text()).not.toContain('ya no está en Centro')
+  })
+
+  it('a 404 with a code says the person is no longer in the branch', async () => {
+    api.eligibility.mockRejectedValueOnce(new StaffMoveRequestError(404, 'USER_NOT_FOUND'))
+    await mountPanel()
+    expect(text()).toContain('Diego Ramírez ya no está en Centro.')
+  })
+})
