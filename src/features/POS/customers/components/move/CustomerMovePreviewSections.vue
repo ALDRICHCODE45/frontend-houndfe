@@ -37,10 +37,12 @@ const matchWords = (matchedBy: readonly string[]) =>
   matchedBy.includes('phone') && matchedBy.includes('email') ? 'Mismo teléfono y correo' : matchedBy.includes('email') ? 'Mismo correo' : 'Mismo teléfono'
 
 const duplicateItems = computed<HfRadioCardItem[]>(() => [
-  ...matches.value.map((match) => ({
-    value: match.customerId,
+  ...matches.value.map((match, index) => ({
+    value: match.customerId ?? `hidden-${index}`,
     label: `Usar «${match.name}» de ${targetShort.value}`,
     description: `${matchWords(match.matchedBy)}. No se copia nada: se vincula con este cliente, pasan las cotizaciones y ${originShort.value} queda archivado.`,
+    // Phase 3: without read:Customer there the id is not sent, so it cannot be linked.
+    ...(match.customerId ? {} : { preview: `No puedes ver los clientes de ${targetShort.value}, así que no puedes usar este.`, disabled: true }),
   })),
   {
     value: NEW,
@@ -54,7 +56,9 @@ const duplicateValue = computed(() => {
 })
 
 function chooseDuplicate(value: string) {
-  emit('duplicate', value === NEW ? { action: 'CREATE_NEW' } : { action: 'LINK_EXISTING', customerId: value })
+  if (value === NEW) return emit('duplicate', { action: 'CREATE_NEW' })
+  // LINK_EXISTING only accepts a readable match of the preview (phase 3).
+  if (matches.value.some((match) => match.customerId === value)) emit('duplicate', { action: 'LINK_EXISTING', customerId: value })
 }
 
 const copyRows = computed(() => {
@@ -138,6 +142,8 @@ const numbers = computed(() => {
       selected-label=""
       @update:model-value="chooseDuplicate"
     />
+    <!-- Phase 3: onDuplicate is required with matches; the disabled «Mover» points here. -->
+    <p v-if="!duplicate" id="customer-move-duplicate-hint" class="sale-move-hint">Elige una opción para poder mover a {{ targetShort }}.</p>
   </section>
 
   <section v-if="showCopies" class="sale-move-sec" aria-labelledby="customer-move-copies-title" data-testid="customer-move-copies">

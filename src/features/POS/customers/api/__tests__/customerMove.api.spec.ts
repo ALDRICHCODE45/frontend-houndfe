@@ -85,7 +85,11 @@ describe('customerMoveApi.preview (§4.2)', () => {
     expect(post).toHaveBeenCalledWith('/customers/c-1/move/preview', { targetTenantId: 'norte' })
     expect(result.token).toBe('tok-1')
     expect(result.copies).toEqual({ data: true, fiscal: true, commercial: true, notes: false, addresses: 2, pets: 1 })
-    expect(result.targetMatches).toEqual([{ customerId: 'n-1', name: 'Mariana Torres A.', matchedBy: ['phone'] }])
+    // Phase 3 (98cff68d): a match without id keeps its name (customerId null); only empty rows drop.
+    expect(result.targetMatches).toEqual([
+      { customerId: 'n-1', name: 'Mariana Torres A.', matchedBy: ['phone'] },
+      { customerId: null, name: 'sin id', matchedBy: [] },
+    ])
     expect(result.quotations.map((quote) => [quote.id, quote.movable, quote.reason?.code ?? null])).toEqual([
       ['q1', true, null],
       ['q2', false, 'PRODUCT_NOT_IN_TARGET'],

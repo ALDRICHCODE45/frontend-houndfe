@@ -142,6 +142,7 @@ const canMove = computed(
   () => showPreview.value && pending.value.length === 0 && !busy.value && failure.value?.blocksMove !== true && !!targetTenantId.value,
 )
 const failureEl = ref<HTMLElement | null>(null)
+const duplicatePending = computed(() => pending.value.some((item) => item.anchor === 'duplicate'))
 
 async function onPrimary() {
   if (primaryMode.value === 'copy') {
@@ -407,7 +408,7 @@ async function goTo(anchor: 'reason' | 'duplicate') {
               :disabled="primaryMode === 'move' ? !canMove : primaryMode === 'copy' ? !targetTenantId : busy"
               :loading="busy || (primaryMode === 'recheck' && rechecking)"
               data-testid="customer-move-primary"
-              aria-describedby="customer-move-note customer-move-summary"
+              :aria-describedby="duplicatePending ? 'customer-move-note customer-move-summary customer-move-duplicate-hint' : 'customer-move-note customer-move-summary'"
               @click="onPrimary"
             >
               <template v-if="primaryMode === 'copy'">Copiar a {{ targetShort }} y vincular</template>

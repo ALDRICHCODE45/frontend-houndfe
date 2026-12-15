@@ -58,7 +58,7 @@ export function useCustomerMove(customerId: Ref<string>, open: Ref<boolean>) {
   const choosable = (item: CustomerMoveTarget) => (copyMode.value ? !item.blockers.some((blocker) => COPY_STOPPERS.has(blocker.code)) : item.canMoveHere)
   const choosableTargets = computed(() => targets.value.filter(choosable))
   const target = computed(() => targets.value.find((item) => item.tenantId === targetTenantId.value) ?? null)
-  const mode = computed(() => (eligibility.value ? effectiveMoveMode(eligibility.value, target.value) : 'MOVE'))
+  const targetMode = computed(() => (eligibility.value ? effectiveMoveMode(eligibility.value, target.value) : 'MOVE'))
 
   watch(
     eligibility,
@@ -94,6 +94,8 @@ export function useCustomerMove(customerId: Ref<string>, open: Ref<boolean>) {
   })
 
   const preview = computed<CustomerMovePreview | null>(() => (previewEnabled.value ? (previewQuery.data.value ?? null) : null))
+  /** Phase 3: the preview says its own mode (MOVE or USE_LINKED); it wins over the destination's. */
+  const mode = computed(() => (targetMode.value !== 'COPY_AND_LINK' && preview.value?.mode ? preview.value.mode : targetMode.value))
   const receivedAt = ref<number | null>(null)
 
   let timer: ReturnType<typeof setTimeout> | null = null

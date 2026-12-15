@@ -282,3 +282,51 @@ describe('CustomerMovePanel — blockers, expiry and refusals (boards 03, 08)', 
     expect(api.move).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('CustomerMovePanel — backend phase 3 (98cff68d)', () => {
+  it('onDuplicate is required: «Mover» stays disabled with a hint tied to it until one is chosen', async () => {
+    api.eligibility.mockResolvedValue(ELIGIBLE)
+    api.preview.mockResolvedValue(preview({ targetMatches: [{ customerId: 'n-1', name: 'Prueba Uno', matchedBy: ['phone'] }] }))
+    mountPanel()
+    await flushPromises()
+    await typeReason('Se registró en Centro por error')
+    const hint = q('#customer-move-duplicate-hint')!
+    expect(hint.textContent).toContain('Elige una opción para poder mover a Norte.')
+    expect(primary().disabled).toBe(true)
+    expect(primary().getAttribute('aria-describedby')).toContain('customer-move-duplicate-hint')
+    radio('Crear uno nuevo en Norte')!.click()
+    await flushPromises()
+    expect(q('#customer-move-duplicate-hint')).toBeNull()
+    expect(primary().disabled).toBe(false)
+  })
+
+  it('a match you cannot read stays visible, «Usar este» disabled with the reason; «Crear uno nuevo» works', async () => {
+    api.eligibility.mockResolvedValue(ELIGIBLE)
+    api.preview.mockResolvedValue(preview({ targetMatches: [{ customerId: null, name: 'Prueba Oculta', matchedBy: ['email'] }] }))
+    api.move.mockResolvedValue(RESULT)
+    mountPanel()
+    await flushPromises()
+    await typeReason('Se registró en Centro por error')
+    const hidden = radio('Usar «Prueba Oculta» de Norte')!
+    expect(hidden.getAttribute('aria-disabled')).toBe('true')
+    expect(hidden.textContent).toContain('No puedes ver los clientes de Norte, así que no puedes usar este.')
+    radio('Crear uno nuevo en Norte')!.click()
+    await flushPromises()
+    primary().click()
+    await flushPromises()
+    expect(api.move.mock.calls[0]![1]).toMatchObject({ onDuplicate: { action: 'CREATE_NEW' } })
+  })
+
+  it('the preview mode wins: USE_LINKED from the preview never sends onDuplicate', async () => {
+    api.eligibility.mockResolvedValue(ELIGIBLE)
+    api.preview.mockResolvedValue(preview({ mode: 'USE_LINKED', linkedCustomerId: 'c-n' }))
+    api.move.mockResolvedValue(RESULT)
+    mountPanel()
+    await flushPromises()
+    expect(text()).toContain('Ya tiene su ficha vinculada en Sucursal Norte')
+    await typeReason('Ya compraba en Norte')
+    primary().click()
+    await flushPromises()
+    expect('onDuplicate' in api.move.mock.calls[0]![1]).toBe(false)
+  })
+})

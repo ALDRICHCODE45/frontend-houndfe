@@ -65,7 +65,8 @@ export type CustomerMoveMatchedBy = 'phone' | 'email'
 
 /** §4.2 `targetMatches`: a possible duplicate in the destination (doc 76 §5.1 visibility). */
 export interface CustomerMoveMatch {
-  customerId: string
+  /** Phase 3: null when you cannot read customers there («Usar este» is then not possible). */
+  customerId: string | null
   name: string
   matchedBy: CustomerMoveMatchedBy[]
 }
@@ -97,6 +98,10 @@ export interface CustomerMoveWarning {
 export interface CustomerMovePreview {
   token: string
   expiresAt: string | null
+  /** Phase 3: the mode of this destination (MOVE or USE_LINKED); null when absent. */
+  mode?: 'MOVE' | 'USE_LINKED' | null
+  /** Phase 3: the destination record in USE_LINKED. */
+  linkedCustomerId?: string | null
   copies: CustomerMoveCopies
   targetMatches: CustomerMoveMatch[]
   quotations: CustomerMoveQuotation[]

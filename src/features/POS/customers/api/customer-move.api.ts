@@ -77,7 +77,9 @@ function parseBlocker(raw: unknown): CustomerMoveBlocker | null {
   if (!isRecord(raw)) return null
   const code = text(raw.code)
   if (!code) return null
-  return { code, message: text(raw.message), cents: intOrNull(raw.cents), movedTo: parseBranchRef(raw.movedTo) }
+  // Phase 3 (98cff68d): `cents` and `movedTo` live in `ref`; the top level is still read.
+  const ref = isRecord(raw.ref) ? raw.ref : {}
+  return { code, message: text(raw.message), cents: intOrNull(ref.cents) ?? intOrNull(raw.cents), movedTo: parseBranchRef(ref.movedTo) ?? parseBranchRef(raw.movedTo) }
 }
 
 const parseBlockers = (value: unknown) => compact(list(value).map(parseBlocker))
@@ -143,8 +145,10 @@ function parseCopies(raw: unknown): CustomerMoveCopies {
 
 function parseMatch(raw: unknown): CustomerMoveMatch | null {
   if (!isRecord(raw)) return null
+  // Phase 3: `customerId` is null without read:Customer there; the name and the reason still show.
   const customerId = text(raw.customerId)
-  if (!customerId) return null
+  const name = text(raw.name)
+  if (!customerId && !name) return null
   return {
     customerId,
     name: text(raw.name) ?? 'Cliente',
@@ -177,6 +181,8 @@ export function parseCustomerMovePreview(raw: unknown): CustomerMovePreview {
   return {
     token,
     expiresAt: text(body.expiresAt),
+    mode: body.mode === 'MOVE' || body.mode === 'USE_LINKED' ? body.mode : null,
+    linkedCustomerId: text(body.linkedCustomerId),
     copies: parseCopies(body.copies),
     targetMatches: compact(list(body.targetMatches).map(parseMatch)),
     quotations: compact(list(body.quotations).map(parseQuotation)),

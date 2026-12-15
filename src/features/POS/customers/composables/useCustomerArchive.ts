@@ -11,6 +11,7 @@ import { computed } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { customerQueryKeys } from '@/core/shared/constants/query-keys'
 import { readApiErrorEnvelope } from '@/core/shared/utils/api-error-envelope'
+import { readCustomerMoved } from '@/features/POS/sales/utils/customerMovedError'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { customerApi } from '../api/customer.api'
 import type { CustomerDetail } from '../interfaces/customer.types'
@@ -34,6 +35,9 @@ const VERB: Record<ArchiveKind, string> = { archive: 'archivar', restore: 'resta
 
 /** Spanish reason of a failed archive/restore, by status — never the server message. */
 export function customerArchiveErrorMessage(error: unknown, kind: ArchiveKind): string {
+  // ODD move-user-customer T4 (doc 80 §4.4): a moved customer is restored nowhere but worked there.
+  const moved = kind === 'restore' ? readCustomerMoved(error) : null
+  if (moved) return `Este cliente se movió a ${moved.branchName ?? 'otra sucursal'}: no se restaura aquí. Trabaja con su ficha de allá.`
   const { status } = readApiErrorEnvelope(error)
   if (status === 403) return `Tu rol no puede ${VERB[kind]} clientes. Pide acceso a quien administra tu cuenta.`
   if (status === 404) return 'El cliente ya no existe o es de otra sucursal.'

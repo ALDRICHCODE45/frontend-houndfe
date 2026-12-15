@@ -129,6 +129,9 @@ export function targetBlockerText(blockers: readonly CustomerMoveBlocker[], targ
       return `${name} está desactivada.`
     case 'SAME_BRANCH':
       return 'Es la sucursal en la que estás.'
+    // Phase 3 (98cff68d): the quotations would go to an archived record.
+    case 'LINKED_CUSTOMER_ARCHIVED':
+      return `Su ficha vinculada en ${name} está archivada: restáurala allá y vuelve a revisar.`
     default:
       return first?.message ?? `No se puede mover a ${name} ahora.`
   }
@@ -170,6 +173,7 @@ const CHANGED_WORDS: Record<string, string> = {
   debt: 'su deuda',
   storeCredit: 'su saldo a favor',
   quotations: 'sus cotizaciones',
+  copies: 'lo que se copia',
   targetMatches: 'los clientes parecidos de la otra sucursal',
   matches: 'los clientes parecidos de la otra sucursal',
   links: 'sus vínculos',
@@ -241,6 +245,14 @@ export function customerMoveFailureOf(error: unknown, ctx: CustomerMoveContext):
         code: request.code,
         title: 'Este cliente ya se movió',
         text: 'Alguien lo movió mientras revisabas (o desde otra pestaña). Cierra este panel para ver cómo quedó.',
+        action: 'none',
+        blocksMove: true,
+      })
+    case 'CUSTOMER_COPY_INVALID':
+      return failure({
+        code: request.code,
+        title: `Los datos de ${ctx.customerName ?? 'este cliente'} no se pueden copiar a ${target}`,
+        text: `Algún dato no pasa las reglas del alta de ${targetShort}. ${NOTHING} Corrige sus datos en esta ficha y vuelve a intentar.`,
         action: 'none',
         blocksMove: true,
       })
