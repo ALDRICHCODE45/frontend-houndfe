@@ -201,3 +201,37 @@ describe('StaffMovePanel — a server without the feature yet', () => {
     expect(text()).toContain('Diego Ramírez ya no está en Centro.')
   })
 })
+
+describe('StaffMovePanel — a lost answer', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    document.body.innerHTML = ''
+    api.eligibility.mockResolvedValue(ELIGIBLE)
+    api.preview.mockResolvedValue(PREVIEW)
+  })
+
+  it('after the automatic replay is lost too, «Reintentar» sends the identical request', async () => {
+    api.move
+      .mockRejectedValueOnce(new StaffMoveRequestError(null, null))
+      .mockRejectedValueOnce(new StaffMoveRequestError(502, null))
+      .mockResolvedValueOnce({ moveId: 'm', fromTenantId: 'centro', toTenantId: 'norte', keepOrigin: false, reassigned: 1, kept: 1, movedAt: 'x' })
+    await mountPanel()
+    await fill()
+
+    q('[data-testid="staff-move-primary"]')!.click()
+    await flushPromises()
+
+    expect(api.move).toHaveBeenCalledTimes(2)
+    expect(q('[data-testid="staff-move-failure"]')?.textContent).toContain('No sabemos si se movió')
+    const primary = q('[data-testid="staff-move-primary"]')!
+    expect(primary.textContent).toContain('Reintentar')
+
+    primary.click()
+    await flushPromises()
+
+    expect(api.move).toHaveBeenCalledTimes(3)
+    expect(new Set(api.move.mock.calls.map((call) => call[2])).size).toBe(1)
+    expect(api.move.mock.calls[2]![1]).toEqual(api.move.mock.calls[0]![1])
+    expect(api.moves).not.toHaveBeenCalled()
+  })
+})

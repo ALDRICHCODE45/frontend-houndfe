@@ -103,7 +103,7 @@ export interface StaffMoveResult {
   movedAt: string | null
 }
 
-/** One row of `GET /users/:userId/moves` (§3.5). */
+/** One item of `GET /users/:userId/moves` → `{ items: [...] }` (§3.5, backend shape 2026-12-15). */
 export interface StaffMoveRecord {
   id: string
   fromTenantId: string | null
@@ -114,9 +114,10 @@ export interface StaffMoveRecord {
   fromRoleNames: string[]
   toRoleNames: string[]
   reason: string | null
+  reassigned: number
+  kept: number
   movedAt: string | null
   movedByName: string | null
-  idempotencyKey: string | null
 }
 
 export const STAFF_MOVE_CHANGED_PARTS = ['blockers', 'openWork', 'targetRoles'] as const
@@ -125,12 +126,14 @@ export type StaffMoveChangedPart = (typeof STAFF_MOVE_CHANGED_PARTS)[number]
 /** A row of «Movidos a otra sucursal» (`GET /admin/users?moved=out`, §3.5). */
 export interface MovedOutUser {
   id: string
+  moveId: string | null
   name: string
   email: string | null
   movedToName: string | null
   movedToTenantId: string | null
   movedAt: string | null
   movedByName: string | null
+  readOnly: boolean
 }
 
 export interface MovedOutList {

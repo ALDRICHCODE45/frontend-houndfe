@@ -193,7 +193,7 @@ async function onRecheck() {
 }
 
 async function onPrimary() {
-  if (primaryMode.value === 'confirm') return commit.confirm(ctx.value)
+  if (primaryMode.value === 'confirm') return commit.confirm(ctx.value, preview.value)
   if (primaryMode.value === 'recheck') return onRecheck()
   return onMove()
 }
@@ -480,8 +480,8 @@ function onReasonInput(event: Event) {
               No cierres esta pantalla; si se cierra, no se mueve dos veces.
             </span>
             <span v-else>
-              <b>Revisando si {{ firstName }} se movió…</b>
-              Se perdió la respuesta; leemos su historial antes de decirte nada. No se vuelve a enviar.
+              <b>Confirmando el movimiento de {{ firstName }}…</b>
+              Se perdió la respuesta; volvemos a mandar exactamente lo mismo. Nunca se mueve dos veces.
             </span>
           </div>
           <div
@@ -518,13 +518,13 @@ function onReasonInput(event: Event) {
             <UButton
               v-if="primaryMode === 'confirm'"
               class="hf-primary-control min-h-11"
-              icon="i-lucide-search-check"
+              icon="i-lucide-refresh-cw"
               :loading="busy"
               :disabled="busy"
               data-testid="staff-move-primary"
               @click="onPrimary"
             >
-              Comprobar si se movió
+              Reintentar
             </UButton>
             <UButton
               v-else-if="primaryMode === 'recheck'"

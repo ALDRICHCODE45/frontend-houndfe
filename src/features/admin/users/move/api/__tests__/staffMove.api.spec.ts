@@ -136,25 +136,33 @@ describe('staffMoveErrorOf', () => {
   })
 })
 
-describe('staffMoveApi.moves (§3.5)', () => {
-  it('reads the trail of the person, newest first as sent', async () => {
+describe('staffMoveApi.moves (§3.5, backend shape 2026-12-15)', () => {
+  it('reads {items:[…]} with from/to, the reassigned and kept counts and who moved', async () => {
     get.mockResolvedValueOnce({
-      data: [
-        {
-          id: 'm1', fromTenantId: 'centro', toTenantId: 'norte', fromTenantName: 'Sucursal Centro', toTenantName: 'Sucursal Norte',
-          keepOrigin: false, fromRoleNames: ['Cajero'], toRoleNames: ['Vendedor'], reason: 'Error', movedAt: 't', movedBy: { name: 'Laura' }, idempotencyKey: 'k',
-        },
-        { nope: 1 },
-      ],
+      data: {
+        items: [
+          {
+            id: 'm1', from: { tenantId: 'centro', name: 'Sucursal Centro' }, to: { tenantId: 'norte', name: 'Sucursal Norte' },
+            keepOrigin: false, fromRoleNames: ['Cajero'], toRoleNames: ['Vendedor'], reason: 'Error', reassigned: 2, kept: 1,
+            movedAt: 't', movedBy: { id: 'laura', name: 'Laura' },
+          },
+          { nope: 1 },
+        ],
+      },
     })
     const moves = await staffMoveApi.moves('u1')
     expect(get).toHaveBeenCalledWith('/users/u1/moves')
     expect(moves).toEqual([
       {
         id: 'm1', fromTenantId: 'centro', fromName: 'Sucursal Centro', toTenantId: 'norte', toName: 'Sucursal Norte', keepOrigin: false,
-        fromRoleNames: ['Cajero'], toRoleNames: ['Vendedor'], reason: 'Error', movedAt: 't', movedByName: 'Laura', idempotencyKey: 'k',
+        fromRoleNames: ['Cajero'], toRoleNames: ['Vendedor'], reason: 'Error', reassigned: 2, kept: 1, movedAt: 't', movedByName: 'Laura',
       },
     ])
+  })
+
+  it('a bare array is not the contract: nothing is read from it', async () => {
+    get.mockResolvedValueOnce({ data: [{ id: 'm1', from: { tenantId: 'c' }, to: { tenantId: 'n' } }] })
+    expect(await staffMoveApi.moves('u1')).toEqual([])
   })
 })
 
@@ -168,7 +176,7 @@ describe('staffMoveApi.movedOut', () => {
         data: [
           {
             id: 'u1', name: 'Diego Ramírez', email: 'd@x.mx', isActive: true, createdAt: 'c', roles: [],
-            movedTo: { tenantId: 'norte', name: 'Sucursal Norte' }, movedAt: 't', movedBy: { id: 'm', name: 'Laura' },
+            moveId: 'mv1', movedTo: { tenantId: 'norte', name: 'Sucursal Norte' }, movedAt: 't', movedBy: { id: 'm', name: 'Laura' }, readOnly: true,
           },
         ],
         meta: { total: 1, page: 1, limit: 50, totalPages: 1 },
@@ -180,7 +188,9 @@ describe('staffMoveApi.movedOut', () => {
     expect(get).toHaveBeenCalledWith('/admin/users', { params: { moved: 'out', page: 1, limit: 50 } })
     expect(result).toEqual({
       supported: true,
-      rows: [{ id: 'u1', name: 'Diego Ramírez', email: 'd@x.mx', movedToName: 'Sucursal Norte', movedToTenantId: 'norte', movedAt: 't', movedByName: 'Laura' }],
+      rows: [
+        { id: 'u1', moveId: 'mv1', name: 'Diego Ramírez', email: 'd@x.mx', movedToName: 'Sucursal Norte', movedToTenantId: 'norte', movedAt: 't', movedByName: 'Laura', readOnly: true },
+      ],
     })
   })
 

@@ -37,7 +37,7 @@ describe('useStaffMoveCommit', () => {
 
     expect(api.move).toHaveBeenCalledOnce()
     expect(commit.phase.value).toBe('done')
-    expect(commit.outcome.value).toMatchObject({ reassigned: 2, kept: 1, confirmedByRead: false })
+    expect(commit.outcome.value).toMatchObject({ reassigned: 2, kept: 1 })
   })
 
   it('a retry of the same decisions after CONCURRENT_UPDATE_CONFLICT keeps the key; a refusal gets a new one', async () => {
@@ -68,38 +68,54 @@ describe('useStaffMoveCommit', () => {
     expect(commit.phase.value).toBe('idle')
   })
 
-  it('a lost answer reads GET /users/:id/moves and confirms the move made with this key, never resending', async () => {
-    api.move.mockRejectedValueOnce(new StaffMoveRequestError(null, null))
-    api.moves.mockImplementationOnce(async () => [
-      {
-        id: 'm1', fromTenantId: 'centro', fromName: 'Sucursal Centro', toTenantId: 'norte', toName: 'Sucursal Norte', keepOrigin: false,
-        fromRoleNames: [], toRoleNames: ['Cajero'], reason: 'Error de alta', movedAt: 'x', movedByName: 'Laura',
-        idempotencyKey: api.move.mock.calls[0]![2],
-      },
-    ])
+  // Backend decision 2026-12-15: the same Idempotency-Key with the same body replays the same 201.
+  it('a lost answer is replayed once, by itself, with the same key and the same body', async () => {
+    api.move.mockRejectedValueOnce(new StaffMoveRequestError(null, null)).mockResolvedValueOnce(result)
     const commit = useStaffMoveCommit(ref('u1'))
 
     await commit.submit(body, ctx, preview)
 
-    expect(api.move).toHaveBeenCalledOnce()
-    expect(api.moves).toHaveBeenCalledWith('u1')
+    expect(api.move).toHaveBeenCalledTimes(2)
+    expect(api.move.mock.calls[1]![1]).toEqual(api.move.mock.calls[0]![1])
+    expect(api.move.mock.calls[1]![2]).toBe(api.move.mock.calls[0]![2])
+    expect(api.moves).not.toHaveBeenCalled()
     expect(commit.phase.value).toBe('done')
-    expect(commit.outcome.value?.confirmedByRead).toBe(true)
+    expect(commit.outcome.value).toMatchObject({ reassigned: 2, kept: 1 })
   })
 
-  it('a lost answer with no matching move only offers another read («Comprobar»)', async () => {
-    api.move.mockRejectedValueOnce(new StaffMoveRequestError(503, null))
-    api.moves.mockResolvedValueOnce([]).mockRejectedValueOnce(new StaffMoveRequestError(null, null))
+  it('a 5xx is replayed once too; a refusal never is', async () => {
+    api.move.mockRejectedValueOnce(new StaffMoveRequestError(503, null)).mockResolvedValueOnce(result)
+    const commit = useStaffMoveCommit(ref('u1'))
+    await commit.submit(body, ctx, preview)
+    expect(api.move).toHaveBeenCalledTimes(2)
+
+    api.move.mockClear()
+    api.move.mockRejectedValueOnce(new StaffMoveRequestError(403, 'ROLE_NOT_GRANTABLE'))
+    const refused = useStaffMoveCommit(ref('u1'))
+    await refused.submit(body, ctx, preview)
+    expect(api.move).toHaveBeenCalledOnce()
+  })
+
+  it('when the replay is lost too, it says so and «Reintentar» resends the same key and the same body', async () => {
+    api.move
+      .mockRejectedValueOnce(new StaffMoveRequestError(null, null))
+      .mockRejectedValueOnce(new StaffMoveRequestError(504, null))
+      .mockResolvedValueOnce(result)
     const commit = useStaffMoveCommit(ref('u1'))
 
     await commit.submit(body, ctx, preview)
+    expect(api.move).toHaveBeenCalledTimes(2)
     expect(commit.phase.value).toBe('unknown')
-    expect(commit.failure.value).toMatchObject({ action: 'confirm', title: 'Todavía no se ve movido' })
+    expect(commit.failure.value).toMatchObject({ action: 'confirm', title: 'No sabemos si se movió' })
 
-    await commit.submit(body, ctx, preview)
-    expect(api.move).toHaveBeenCalledOnce()
+    // A different body after the loss cannot slip in: the retry is the identical request.
+    await commit.submit({ ...body, reason: 'otro motivo' }, ctx, preview)
+    expect(api.move).toHaveBeenCalledTimes(2)
 
     await commit.confirm(ctx)
-    expect(commit.failure.value).toMatchObject({ action: 'confirm', title: 'No sabemos si se movió' })
+    expect(api.move).toHaveBeenCalledTimes(3)
+    expect(api.move.mock.calls[2]![1]).toEqual(body)
+    expect(api.move.mock.calls[2]![2]).toBe(api.move.mock.calls[0]![2])
+    expect(commit.phase.value).toBe('done')
   })
 })

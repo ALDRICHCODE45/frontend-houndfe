@@ -27,7 +27,7 @@ describe('MovedUsersList', () => {
   it('says where each person went, when and by whom', async () => {
     api.movedOut.mockResolvedValueOnce({
       supported: true,
-      rows: [{ id: 'u1', name: 'Diego Ramírez', email: null, movedToName: 'Sucursal Norte', movedToTenantId: 'norte', movedAt: null, movedByName: 'Laura Méndez' }],
+      rows: [{ id: 'u1', moveId: 'mv1', name: 'Diego Ramírez', email: null, movedToName: 'Sucursal Norte', movedToTenantId: 'norte', movedAt: null, movedByName: 'Laura Méndez', readOnly: true }],
     })
     const wrapper = await mountList()
     expect(wrapper.text()).toContain('Diego Ramírez')

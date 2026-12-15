@@ -1,21 +1,21 @@
 /**
- * ODD move-user-customer T3 (doc 80 §3.3, §3.5): the move itself, one request per click.
+ * ODD move-user-customer T3 (doc 80 §3.3; backend decision 2026-12-15): the move itself, one
+ * request per click.
  *
- * - A click while a request (or the read after it) is running does nothing: one click = one POST.
- * - Nothing is ever resent by itself; a refusal is said in words and the next attempt is a click.
- * - The Idempotency-Key follows the body without the token: same decisions keep the key, a changed
- *   decision or a refusal gets a new one. A lost answer keeps it (the server may have used it).
- * - No answer, a 5xx or an unreadable 201: the trail (`GET /users/:id/moves`) is read before saying
- *   anything. The move made with this key → success; none yet → «Todavía no se ve movido»;
- *   unreadable → «No sabemos si se movió». Then only «Comprobar si se movió» (a read) is offered.
+ * - A click while a request is running does nothing: one click = one POST.
+ * - A refusal is said in words and never resent; the next attempt is a click (a new key when the
+ *   server said no, the same key while the decisions are the same).
+ * - No answer (network, timeout) or a 5xx: the server may have moved the person. The identical
+ *   request (same Idempotency-Key, same body) is replayed ONCE by itself — the server answers the
+ *   same 201 if it already moved. If that is lost too, the panel says so and «Reintentar» sends the
+ *   identical request again; never a new key, never another body.
  */
 import { ref, type Ref } from 'vue'
 import { staffMoveApi } from '../api/staffMove.api'
-import type { StaffMoveChangedPart, StaffMovePreview, StaffMoveRecord, StaffMoveRequest } from '../interfaces/staff-move.types'
+import type { StaffMoveChangedPart, StaffMovePreview, StaffMoveRequest } from '../interfaces/staff-move.types'
 import {
   needsStaffMoveCheck,
   newStaffMoveKey,
-  shortBranch,
   staffMoveFailureOf,
   staffMoveFingerprint,
   type StaffMoveContext,
@@ -29,28 +29,13 @@ export interface StaffMoveOutcome {
   keepOrigin: boolean
   reassigned: number | null
   kept: number | null
-  /** The answer was lost and the trail said it moved. */
-  confirmedByRead: boolean
 }
 
-function notSeenYet(ctx: StaffMoveContext): StaffMoveFailure {
-  return {
-    code: 'NOT_SEEN_YET',
-    title: 'Todavía no se ve movido',
-    text: `Se perdió la respuesta y su historial aún no muestra el cambio a ${shortBranch(ctx.targetName)}. Vuelve a comprobar en un momento; no se vuelve a enviar nada.`,
-    action: 'confirm',
-    focus: null,
-    changed: [],
-    refused: false,
-    blocksMove: false,
-  }
-}
-
-function unknownMove(): StaffMoveFailure {
+function lostTwice(): StaffMoveFailure {
   return {
     code: 'UNKNOWN_OUTCOME',
     title: 'No sabemos si se movió',
-    text: 'No pudimos leer su historial. Revisa tu conexión y comprueba de nuevo; no se vuelve a enviar nada.',
+    text: 'No llegó la respuesta. «Reintentar» manda exactamente lo mismo: si ya se movió, solo te confirma el resultado; nunca se mueve dos veces.',
     action: 'confirm',
     focus: null,
     changed: [],
@@ -73,62 +58,54 @@ export function useStaffMoveCommit(userId: Ref<string>) {
     return attempt.key
   }
 
-  function matches(record: StaffMoveRecord): boolean {
-    if (!attempt) return false
-    if (record.idempotencyKey) return record.idempotencyKey === attempt.key
-    return record.toTenantId === attempt.body.targetTenantId && record.reason?.trim() === attempt.body.reason
-  }
-
-  async function readTrail(ctx: StaffMoveContext) {
-    phase.value = 'checking'
+  /** One POST of the current attempt (its key and its body, exactly). */
+  async function send(ctx: StaffMoveContext, preview: StaffMovePreview | null, replayOnLoss: boolean): Promise<void> {
+    if (!attempt) return
+    const { key, body } = attempt
     try {
-      const moves = await staffMoveApi.moves(userId.value)
-      const made = moves.find(matches)
-      if (made && attempt) {
-        outcome.value = { toTenantId: attempt.body.targetTenantId, keepOrigin: made.keepOrigin, reassigned: null, kept: null, confirmedByRead: true }
-        failure.value = null
-        phase.value = 'done'
+      const result = await staffMoveApi.move(userId.value, body, key)
+      outcome.value = { toTenantId: result.toTenantId, keepOrigin: result.keepOrigin, reassigned: result.reassigned, kept: result.kept }
+      failure.value = null
+      phase.value = 'done'
+    } catch (error) {
+      if (needsStaffMoveCheck(error)) {
+        if (replayOnLoss) {
+          phase.value = 'checking'
+          return send(ctx, preview, false)
+        }
+        failure.value = lostTwice()
+        phase.value = 'unknown'
         return
       }
-      failure.value = notSeenYet(ctx)
-      phase.value = 'unknown'
-    } catch {
-      failure.value = unknownMove()
-      phase.value = 'unknown'
+      const refusal = staffMoveFailureOf(error, ctx, preview)
+      if (refusal.refused) attempt.refused = true
+      failure.value = refusal
+      changed.value = refusal.changed
+      phase.value = 'idle'
     }
   }
 
   async function submit(body: StaffMoveRequest, ctx: StaffMoveContext, preview: StaffMovePreview | null): Promise<void> {
     if (busy || phase.value === 'done' || phase.value === 'unknown') return
     busy = true
-    const key = keyFor(body)
+    keyFor(body)
     phase.value = 'moving'
     failure.value = null
     changed.value = []
     try {
-      const result = await staffMoveApi.move(userId.value, body, key)
-      outcome.value = { toTenantId: result.toTenantId, keepOrigin: result.keepOrigin, reassigned: result.reassigned, kept: result.kept, confirmedByRead: false }
-      phase.value = 'done'
-    } catch (error) {
-      if (needsStaffMoveCheck(error)) await readTrail(ctx)
-      else {
-        const refusal = staffMoveFailureOf(error, ctx, preview)
-        if (attempt && refusal.refused) attempt.refused = true
-        failure.value = refusal
-        changed.value = refusal.changed
-        phase.value = 'idle'
-      }
+      await send(ctx, preview, true)
     } finally {
       busy = false
     }
   }
 
-  /** «Comprobar si se movió»: only a read. */
-  async function confirm(ctx: StaffMoveContext): Promise<void> {
-    if (busy || phase.value !== 'unknown') return
+  /** «Reintentar» after a lost answer: the identical request again (same key, same body). */
+  async function confirm(ctx: StaffMoveContext, preview: StaffMovePreview | null = null): Promise<void> {
+    if (busy || phase.value !== 'unknown' || !attempt) return
     busy = true
+    phase.value = 'checking'
     try {
-      await readTrail(ctx)
+      await send(ctx, preview, false)
     } finally {
       busy = false
     }

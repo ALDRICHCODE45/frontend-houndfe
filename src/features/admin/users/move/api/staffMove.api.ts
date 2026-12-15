@@ -233,25 +233,27 @@ function parseResult(raw: unknown): StaffMoveResult {
   }
 }
 
+/** §3.5 item, exact backend shape: `from`/`to` objects, counts, `movedBy {id, name}`. */
 function parseRecord(raw: unknown): StaffMoveRecord | null {
   if (!isRecord(raw)) return null
-  const id = text(raw.id) ?? text(raw.moveId)
+  const id = text(raw.id)
   if (!id) return null
   const from = isRecord(raw.from) ? raw.from : {}
   const to = isRecord(raw.to) ? raw.to : {}
   return {
     id,
-    fromTenantId: text(raw.fromTenantId) ?? text(from.tenantId),
-    fromName: text(raw.fromTenantName) ?? text(raw.fromName) ?? text(from.name),
-    toTenantId: text(raw.toTenantId) ?? text(to.tenantId),
-    toName: text(raw.toTenantName) ?? text(raw.toName) ?? text(to.name),
+    fromTenantId: text(from.tenantId),
+    fromName: text(from.name),
+    toTenantId: text(to.tenantId),
+    toName: text(to.name),
     keepOrigin: raw.keepOrigin === true,
     fromRoleNames: strings(raw.fromRoleNames),
     toRoleNames: strings(raw.toRoleNames),
     reason: text(raw.reason),
+    reassigned: intOrNull(raw.reassigned) ?? 0,
+    kept: intOrNull(raw.kept) ?? 0,
     movedAt: text(raw.movedAt),
-    movedByName: (isRecord(raw.movedBy) ? text(raw.movedBy.name) : null) ?? text(raw.movedByName),
-    idempotencyKey: text(raw.idempotencyKey),
+    movedByName: isRecord(raw.movedBy) ? text(raw.movedBy.name) : null,
   }
 }
 
@@ -261,12 +263,14 @@ function parseMovedOut(raw: unknown): MovedOutUser | null {
   if (!id || !isRecord(raw.movedTo)) return null
   return {
     id,
+    moveId: text(raw.moveId),
     name: text(raw.name) ?? 'Usuario',
     email: text(raw.email),
     movedToName: text(raw.movedTo.name),
     movedToTenantId: text(raw.movedTo.tenantId),
     movedAt: text(raw.movedAt),
     movedByName: isRecord(raw.movedBy) ? text(raw.movedBy.name) : null,
+    readOnly: raw.readOnly === true,
   }
 }
 
@@ -350,7 +354,6 @@ export const staffMoveApi = {
     } catch (error) {
       throw staffMoveErrorOf(error)
     }
-    const rows = Array.isArray(data) ? data : isRecord(data) ? list(data.data ?? data.items) : []
-    return compact(rows.map(parseRecord))
+    return compact(list(isRecord(data) ? data.items : null).map(parseRecord))
   },
 }
