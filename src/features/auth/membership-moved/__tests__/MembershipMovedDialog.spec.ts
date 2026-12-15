@@ -83,6 +83,23 @@ describe('MembershipMovedDialog', () => {
     vi.unstubAllGlobals()
   })
 
+  // Live: the person was on /403 (no permission left in the old branch); reloading it kept them there.
+  it('from /403 it lands on the start page of the new branch instead of reloading /403', async () => {
+    vi.mocked(authApi.refreshToTenant).mockResolvedValueOnce({ accessToken: 'a-norte', refreshToken: 'r-norte' })
+    const reload = vi.fn()
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, pathname: '/403', reload, assign })
+    mountWithUApp(MembershipMovedDialog, { props: { info }, attachTo: document.body })
+    await flushPromises()
+
+    q('membership-moved-continue')!.click()
+    await flushPromises()
+
+    expect(assign).toHaveBeenCalledWith('/')
+    expect(reload).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
   it('a move to nowhere (movedTo: null) says so and only offers going to log in', async () => {
     mountWithUApp(MembershipMovedDialog, { props: { info: { ...info, tenantId: null, tenantName: null, roleNames: [] } }, attachTo: document.body })
     await flushPromises()

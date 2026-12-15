@@ -41,7 +41,8 @@ const flow = useMembershipMovedSwitch(props.info, {
   applyTokens: (access, refresh) => auth.setSessionFromTokens(access, refresh),
   refreshProfile: () => auth.fetchMe(),
   originName,
-  reload: () => window.location.reload(),
+  // The same view again; from /403 (nothing left in the old branch) the start page of the new one.
+  reload: () => (window.location.pathname === '/403' ? window.location.assign('/') : window.location.reload()),
   storage: typeof window !== 'undefined' ? window.sessionStorage : null,
 })
 const { phase } = flow
