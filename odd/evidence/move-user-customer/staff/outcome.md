@@ -95,7 +95,7 @@ Screenshots are in `verify/`.
 - **Router (a2d80302):** a MEMBERSHIP_MOVED permissions failure no longer renders the protected page. An in-app navigation stays where it was; the first navigation of a fresh load lands on /403. Unit-tested only.
 - **Permission name (e0bd6b00):** taken from the roles screen label of move:User, «Mover empleados a otra sucursal».
 - **/auth/me probe (1231f1f3):** once per session token.
-- **Native select (b4f3d46d, then fd follow-up):** the pending-work pickers are now HfCombobox. The native-controls guard passes. Live at dark 1440 and light 390: the list opens on top of the panel with the server's candidates, and picking one updates «1 pendiente · 1 se reasigna» (`05`).
+- **Native select (b4f3d46d, 8bff1b2b):** the pending-work pickers are now HfCombobox. The native-controls guard passes. Live at dark 1440 and light 390: the list opens on top of the panel with the server's candidates, and picking one updates «1 pendiente · 1 se reasigna» (`05`).
 
 Dev leftovers from this round:
 - Prueba Muc Siete moved back from Norte to Centro, which adds one StaffMove row and its STAFF_MOVED notices.
