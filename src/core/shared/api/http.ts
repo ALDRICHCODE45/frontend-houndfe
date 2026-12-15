@@ -8,6 +8,7 @@ import { authStorage, type SessionRotationReceipt } from '@/features/auth/servic
 import { decodeJwtClaims } from '@/features/auth/services/jwt.utils'
 import { isSessionSealed } from '@/features/auth/services/session-seal'
 import { emitSessionExpired } from '@/features/auth/services/session-events'
+import { readMembershipMoved, reportMembershipMoved } from '@/features/auth/services/membership-moved'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { csvParamsSerializer } from './paramsSerializer'
 
@@ -169,7 +170,11 @@ function refreshSession(
         return receipt
       })
       .catch((refreshError: unknown) => {
-        if (isCurrent()) {
+        // S7 (doc 80 §3.4): moved to another branch. The session stays; the notice switches it.
+        const moved = readMembershipMoved(refreshError)
+        if (moved) {
+          if (isCurrent()) reportMembershipMoved(moved)
+        } else if (isCurrent()) {
           authStorage.clear()
           emitSessionExpired('refresh-failed')
         }
@@ -287,6 +292,13 @@ http.interceptors.response.use(
     const generation = originalRequest?._sessionGeneration ?? authStorage.getSessionGeneration()
     const isCurrent = () => generation === authStorage.getSessionGeneration()
     if (!isCurrent() || isSessionSealed() || originalRequest?.signal?.aborted) {
+      return Promise.reject(error)
+    }
+
+    // S7 (doc 80 §3.4): only a 403 MEMBERSHIP_MOVED; every other answer continues unchanged.
+    const moved = readMembershipMoved(error)
+    if (moved) {
+      reportMembershipMoved(moved)
       return Promise.reject(error)
     }
 

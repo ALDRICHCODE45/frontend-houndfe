@@ -1,6 +1,8 @@
 import { onScopeDispose } from 'vue'
 import { http as defaultHttp } from '@/core/shared/api/http'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
+import { useToast } from '@nuxt/ui/composables/useToast'
+import { announceMovedArrival } from '@/features/auth/membership-moved/announceMovedArrival'
 
 /**
  * Keeps the session's permissions fresh, so a permission granted or revoked by an administrator
@@ -37,8 +39,12 @@ interface ForbiddenLike {
   config?: { url?: string }
 }
 
-export function usePermissionsFreshness(options: { auth?: FreshnessAuth; http?: FreshnessHttp } = {}) {
+export function usePermissionsFreshness(
+  options: { auth?: FreshnessAuth; http?: FreshnessHttp; announceArrival?: () => void } = {},
+) {
   const auth: FreshnessAuth = options.auth ?? useAuthStore()
+  // S7 (doc 80 §3.4): the session that just switched after «Te movieron a …» says where it is now.
+  ;(options.announceArrival ?? (() => announceMovedArrival({ storage: window.sessionStorage, toast: useToast() })))()
   const http = (options.http ?? defaultHttp) as unknown as FreshnessHttp
 
   // The permissions were just loaded with the session (router guard), so the clock starts now.

@@ -1,0 +1,128 @@
+<script setup lang="ts">
+/**
+ * S7 (doc 80 §3.4; board 07 states 1–2, board 08 state 8): «Te movieron a Sucursal Norte».
+ *
+ * No ✕ and no «Cancelar»: in the old branch there is nothing left to do. «Continuar en …» switches
+ * (one click = one request) and reloads; a failure says so and offers «Reintentar» or «Cerrar
+ * sesión» (board 07 «No pudimos llevarte a Norte»).
+ */
+import { computed, nextTick, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { authApi } from '../api/auth.api'
+import { useAuthStore } from '../stores/useAuthStore'
+import { markVoluntaryLogout } from '@/app/composables/useSessionExpiry'
+import { settleMembershipMoved, type MembershipMovedInfo } from '../services/membership-moved'
+import { movedNoticeText, shortBranch, useMembershipMovedSwitch } from './useMembershipMovedSwitch'
+
+const props = defineProps<{ info: MembershipMovedInfo }>()
+const emit = defineEmits<{ close: [] }>()
+
+const auth = useAuthStore()
+const router = useRouter()
+
+const originName = () =>
+  (auth.memberships as Array<{ id: string; name: string }> | undefined)?.find((tenant) => tenant.id === auth.currentTenantId)?.name
+  ?? auth.currentTenant?.name
+  ?? null
+
+const flow = useMembershipMovedSwitch(props.info, {
+  switchTenant: (tenantId) => authApi.switchTenant({ tenantId }),
+  applyTokens: (access, refresh) => auth.setSessionFromTokens(access, refresh),
+  refreshProfile: () => auth.fetchMe(),
+  originName,
+  reload: () => window.location.reload(),
+  storage: typeof window !== 'undefined' ? window.sessionStorage : null,
+})
+const { phase } = flow
+
+const destination = computed(() => props.info.tenantName ?? `Sucursal ${shortBranch(null)}`)
+const destinationShort = computed(() => shortBranch(props.info.tenantName))
+const text = computed(() => movedNoticeText(props.info))
+const loggingOut = ref(false)
+const failureEl = ref<HTMLElement | null>(null)
+
+watch(phase, async (value) => {
+  if (value !== 'failed') return
+  await nextTick()
+  failureEl.value?.focus()
+})
+
+async function logout() {
+  if (loggingOut.value) return
+  loggingOut.value = true
+  const done = markVoluntaryLogout()
+  try {
+    await auth.logout()
+  } finally {
+    done()
+    settleMembershipMoved()
+    emit('close')
+    await router.replace({ path: '/login' }).catch(() => undefined)
+  }
+}
+</script>
+
+<template>
+  <UModal
+    :open="true"
+    :dismissible="false"
+    :close="false"
+    :title="`Te movieron a ${destination}`"
+    :ui="{ overlay: 'z-[110]', content: 'hf-theme hf-ui hf-form-overlay z-[111] sm:max-w-md' }"
+  >
+    <template #description>
+      <span data-testid="membership-moved-text">{{ text }}</span>
+    </template>
+
+    <template #body>
+      <div class="flex flex-col gap-3 text-sm" data-testid="membership-moved-dialog">
+        <p v-if="phase !== 'failed'" class="text-[var(--hf-muted)]">
+          Lo que tenías sin guardar en esta pantalla se queda en tu navegador.
+        </p>
+        <p v-if="phase === 'switching'" role="status" class="flex items-center gap-2 text-[var(--hf-ink)]">
+          <UIcon name="i-lucide-loader-circle" class="size-4 motion-safe:animate-spin" aria-hidden="true" />
+          Cambiando a {{ destination }}…
+        </p>
+        <div
+          v-if="phase === 'failed'"
+          ref="failureEl"
+          tabindex="-1"
+          role="alert"
+          class="flex items-start gap-2 rounded-[var(--hf-radius-card)] border border-[var(--hf-border)] bg-[var(--hf-danger-soft)] px-3 py-2.5 text-[var(--hf-ink)]"
+          data-testid="membership-moved-failed"
+        >
+          <UIcon name="i-lucide-circle-alert" class="mt-0.5 size-4 shrink-0 text-[var(--hf-danger)]" aria-hidden="true" />
+          <span>
+            <b class="block text-[var(--hf-heading)]">No pudimos llevarte a {{ destinationShort }}</b>
+            Revisa tu conexión e inténtalo de nuevo. Tu cuenta ya está en {{ destinationShort }}; no se perdió nada.
+          </span>
+        </div>
+      </div>
+    </template>
+
+    <template #footer>
+      <div class="flex w-full flex-col gap-2 sm:flex-row sm:justify-end sm:gap-3">
+        <UButton
+          v-if="phase === 'failed'"
+          color="neutral"
+          variant="outline"
+          class="min-h-11 w-full justify-center sm:w-auto"
+          :loading="loggingOut"
+          data-testid="membership-moved-logout"
+          @click="logout"
+        >
+          Cerrar sesión
+        </UButton>
+        <UButton
+          class="hf-primary-control min-h-11 w-full justify-center sm:w-auto"
+          :loading="phase === 'switching'"
+          :disabled="phase === 'switching' || loggingOut"
+          data-testid="membership-moved-continue"
+          @click="flow.continueToDestination()"
+        >
+          {{ phase === 'failed' ? 'Reintentar' : `Continuar en ${destination}` }}
+        </UButton>
+      </div>
+    </template>
+  </UModal>
+</template>

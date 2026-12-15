@@ -1,0 +1,108 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  movedNoticeText,
+  readMovedArrival,
+  useMembershipMovedSwitch,
+  type MovedSwitchDeps,
+} from '../useMembershipMovedSwitch'
+
+const info = {
+  tenantId: 'norte',
+  tenantName: 'Sucursal Norte',
+  movedAt: '2026-12-15T16:42:00.000Z',
+  movedByName: 'Laura Méndez',
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+function makeDeps(overrides: Partial<MovedSwitchDeps> = {}): MovedSwitchDeps {
+  return {
+    switchTenant: vi.fn(async () => ({ accessToken: 'a-norte', refreshToken: 'r-norte' })),
+    applyTokens: vi.fn(),
+    refreshProfile: vi.fn(async () => undefined),
+    originName: () => 'Sucursal Centro',
+    reload: vi.fn(),
+    storage: window.sessionStorage,
+    ...overrides,
+  }
+}
+
+describe('useMembershipMovedSwitch (S7)', () => {
+  beforeEach(() => window.sessionStorage.clear())
+
+  it('switches to the destination with POST /auth/switch-tenant, keeps the new tokens and reloads', async () => {
+    const deps = makeDeps()
+    const flow = useMembershipMovedSwitch(info, deps)
+
+    await flow.continueToDestination()
+
+    expect(deps.switchTenant).toHaveBeenCalledWith('norte')
+    expect(deps.applyTokens).toHaveBeenCalledWith('a-norte', 'r-norte')
+    expect(deps.reload).toHaveBeenCalledOnce()
+    expect(readMovedArrival(window.sessionStorage)).toEqual({ fromName: 'Sucursal Centro', toName: 'Sucursal Norte' })
+  })
+
+  it('one click is one switch: a second click while switching sends nothing', async () => {
+    const pending = deferred<{ accessToken: string; refreshToken: string }>()
+    const deps = makeDeps({ switchTenant: vi.fn(() => pending.promise) })
+    const flow = useMembershipMovedSwitch(info, deps)
+
+    const first = flow.continueToDestination()
+    expect(flow.phase.value).toBe('switching')
+    await flow.continueToDestination()
+    pending.resolve({ accessToken: 'a', refreshToken: 'r' })
+    await first
+
+    expect(deps.switchTenant).toHaveBeenCalledOnce()
+  })
+
+  it('a failed switch keeps the session, does not reload and offers a retry', async () => {
+    const deps = makeDeps({
+      switchTenant: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('Network Error'))
+        .mockResolvedValueOnce({ accessToken: 'a', refreshToken: 'r' }),
+    })
+    const flow = useMembershipMovedSwitch(info, deps)
+
+    await flow.continueToDestination()
+
+    expect(flow.phase.value).toBe('failed')
+    expect(deps.applyTokens).not.toHaveBeenCalled()
+    expect(deps.reload).not.toHaveBeenCalled()
+
+    await flow.continueToDestination()
+    expect(deps.switchTenant).toHaveBeenCalledTimes(2)
+    expect(deps.reload).toHaveBeenCalledOnce()
+  })
+
+  it('a profile refresh that fails never blocks the arrival', async () => {
+    const deps = makeDeps({ refreshProfile: vi.fn().mockRejectedValue(new Error('x')) })
+    const flow = useMembershipMovedSwitch(info, deps)
+
+    await flow.continueToDestination()
+
+    expect(deps.reload).toHaveBeenCalledOnce()
+  })
+})
+
+describe('movedNoticeText', () => {
+  it('names who moved them and when, in 24 h', () => {
+    const now = new Date('2026-12-15T18:00:00.000Z')
+    expect(movedNoticeText(info, now)).toBe('Laura Méndez te movió hoy a las 10:42. Desde ahora trabajas en Norte.')
+  })
+
+  it('reads without an author or a date', () => {
+    expect(movedNoticeText({ tenantId: 'n', tenantName: null, movedAt: null, movedByName: null })).toBe(
+      'Desde ahora trabajas en la otra sucursal.',
+    )
+  })
+})
