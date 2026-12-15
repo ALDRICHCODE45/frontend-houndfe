@@ -60,3 +60,11 @@ Dev :3003, Vite :5199 (stopped afterwards), `manager@houndfe.com`, headless Chro
   - Norte: C-202612-000002/03/04 (two DRAFT, one SENT, customer `ee631a69-…`).
 - «Prueba Mover Uno» `effe1752-…`: an accidental PATCH (`comments: "x"`) while probing the not-yet-live 409 was reverted to `null` right away.
 - Everything listed in T4-live-phase3.md is still there.
+
+## Follow-up: cancelNote and store credit (backend 95b46574), live 2026-12-15
+- 0aef3298: the cancelled-quotation banner shows `cancelNote`. RED observed (1 failing, pin passing). The list shows no cancel reason, so it gets no hint.
+- a5034e44: the «Saldo a favor» card takes `readOnly` on a moved customer (no «Ajustar saldo» — also not the $0 compact line — and no «Pasar a transferencia»), and a 409 `CUSTOMER_MOVED` on a store-credit write is said in words. RED observed (5 failing).
+- Live (`live/cancel-note.mjs`, reads only, light/dark × 1440/390):
+  - C-202612-000017 (`918ce0ae-…`): the API returns `cancelNote: "Movida a Sucursal Norte — C-202612-000002"`, and the banner reads «Cotización cancelada · Otro motivo · 15 dic 2026, 3:59 p.m. · Movida a Sucursal Norte — C-202612-000002». No overflow and no console errors. PASS.
+  - «Prueba Mover Uno» (archived by a move): no store-credit write is offered (0 adjust, 0 compact). PASS.
+- Note: at 390 px the folio in the note can wrap at its hyphen («C-202612-␤000002»).
