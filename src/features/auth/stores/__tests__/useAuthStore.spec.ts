@@ -1214,6 +1214,24 @@ describe('fetchPermissions — empty permissions probe /auth/me', () => {
     expect(authApi.me).toHaveBeenCalledOnce()
   })
 
+  // Verify (optional low): one /auth/me per session token, not one per permissions read.
+  it('asks only once per session token', async () => {
+    vi.mocked(authApi.mePermissions).mockResolvedValue({ permissions: [], permissionCodes: [] })
+    vi.mocked(authApi.me).mockResolvedValue({} as never)
+    const store = useAuthStore()
+    store.setSessionFromTokens('access-token', 'refresh-token')
+
+    await store.fetchPermissions()
+    await store.fetchPermissions()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(authApi.me).toHaveBeenCalledOnce()
+
+    store.setSessionFromTokens('access-token-2', 'refresh-token-2')
+    await store.fetchPermissions()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(authApi.me).toHaveBeenCalledTimes(2)
+  })
+
   it('does not ask when there are permissions', async () => {
     vi.mocked(authApi.mePermissions).mockResolvedValueOnce({ permissions: [], permissionCodes: ['read:Sale'] })
     const store = useAuthStore()

@@ -641,6 +641,9 @@ export const useAuthStore = defineStore('auth', () => {
     return me
   }
 
+  /** The session token the empty-permissions probe of /auth/me already ran for (once per token). */
+  let probedEmptyFor: string | null = null
+
   async function fetchPermissions(): Promise<UserPermissionsResponse | null> {
     if (!accessToken.value) return null
 
@@ -652,7 +655,8 @@ export const useAuthStore = defineStore('auth', () => {
       // S7 (doc 80 §3.4; live with backend e358d02d): a moved person gets 200 with no permissions
       // here; /auth/me answers 403 MEMBERSHIP_MOVED and http.ts opens «Te movieron a …». The probe
       // never changes this result.
-      if (response.permissionCodes.length === 0 && !isSuperAdmin.value) {
+      if (response.permissionCodes.length === 0 && !isSuperAdmin.value && probedEmptyFor !== accessToken.value) {
+        probedEmptyFor = accessToken.value
         void Promise.resolve()
           .then(() => authApi.me())
           .catch(() => undefined)
