@@ -296,9 +296,13 @@ http.interceptors.response.use(
     }
 
     // S7 (doc 80 §3.4): only a 403 MEMBERSHIP_MOVED; every other answer continues unchanged.
+    // Review R3-003: only for the session still stored, sent with its current token (a late 403
+    // of an ended or replaced session never reopens the notice).
     const moved = readMembershipMoved(error)
     if (moved) {
-      reportMembershipMoved(moved)
+      const stored = authStorage.getAccessToken()
+      const sent = bearerToken(originalRequest)
+      if (stored && (!sent || sent === stored)) reportMembershipMoved(moved)
       return Promise.reject(error)
     }
 

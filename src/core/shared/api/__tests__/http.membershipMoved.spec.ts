@@ -85,6 +85,28 @@ describe('http: 403 MEMBERSHIP_MOVED', () => {
     expect(emitSessionExpired).not.toHaveBeenCalled()
   })
 
+  // Review R3-003: a late 403 of a session that already ended (logout, the notice settled) or of a
+  // token that was replaced must not open the notice again (for example on /login).
+  it('ignores a MEMBERSHIP_MOVED 403 when no session is stored any more', async () => {
+    vi.mocked(authStorage.getAccessToken).mockReturnValueOnce(null)
+    const error = forbidden('/sales/abc', MOVED_BODY)
+
+    await expect(responseRejected(error)).rejects.toBe(error)
+
+    expect(reportMembershipMoved).not.toHaveBeenCalled()
+  })
+
+  it('ignores a MEMBERSHIP_MOVED 403 sent with a token that is no longer the stored one', async () => {
+    const error = {
+      response: { status: 403, data: MOVED_BODY },
+      config: { url: '/sales/abc', method: 'get', headers: { Authorization: 'Bearer old-token' } },
+    } as unknown as AxiosError
+
+    await expect(responseRejected(error)).rejects.toBe(error)
+
+    expect(reportMembershipMoved).not.toHaveBeenCalled()
+  })
+
   it('leaves an ordinary 403 exactly as before: rejected untouched, no refresh, no logout, no notice', async () => {
     const error = forbidden('/sales/abc', { code: 'INSUFFICIENT_PERMISSIONS', message: 'Forbidden' })
 
