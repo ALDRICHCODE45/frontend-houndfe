@@ -429,6 +429,8 @@ describe('CustomerDetailView — the moved origin offers no linked or pet writes
     route.query = { tab: 'mascotas' }
     await mountPage()
     expect(wrapper!.findComponent({ name: 'CustomerPetsSection' }).props('readOnly')).toBe(true)
+    // Backend 95b46574: store-credit writes on a moved customer answer 409; the card offers none.
+    expect(wrapper!.findComponent({ name: 'CustomerStoreCreditCard' }).props('readOnly')).toBe(true)
     expect(wrapper!.findComponent({ name: 'CustomerLinkedBranchesBadge' }).props('canBring')).toBe(false)
     expect(wrapper!.findComponent({ name: 'CustomerLinkedLines' }).props('canUndo')).toBe(false)
     // No «Desvincular…» nor «Copiar a sucursales…» in the ⋮ either: only contact stays.
@@ -441,6 +443,7 @@ describe('CustomerDetailView — the moved origin offers no linked or pet writes
     route.query = { tab: 'mascotas' }
     await mountPage()
     expect(wrapper!.findComponent({ name: 'CustomerPetsSection' }).props('readOnly')).toBe(false)
+    expect(wrapper!.findComponent({ name: 'CustomerStoreCreditCard' }).props('readOnly')).toBe(false)
     expect(wrapper!.findComponent({ name: 'CustomerLinkedBranchesBadge' }).props('canBring')).toBe(true)
   })
 })

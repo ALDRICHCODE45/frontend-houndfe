@@ -340,3 +340,35 @@ describe('CustomerStoreCreditCard — $0 with no movements (live check T4 D1)', 
     expect(q('[data-testid="customer-store-credit"]')).toBeNull()
   })
 })
+
+// ODD move-user-customer T4 (backend 95b46574): store-credit writes on a moved customer answer 409
+// CUSTOMER_MOVED. The read-only origin offers none (`readOnly`); the balance and movements still read.
+describe('CustomerStoreCreditCard — read only (moved customer)', () => {
+  async function mountReadOnly(balance: number) {
+    perms.codes = new Set(['read:CustomerStoreCredit', 'update:CustomerStoreCredit'])
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    wrapper = mountWithUApp(CustomerStoreCreditCard, {
+      props: { customer: customer(balance), readOnly: true },
+      attachTo: document.body,
+      global: { plugins: [[VueQueryPlugin, { queryClient }]], stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+    })
+    await flushPromises()
+  }
+  it('no «Ajustar saldo» nor «Pasar a transferencia»; movements stay readable', async () => {
+    api.getMovements.mockResolvedValue({ items: [movement()], nextCursor: null })
+    await mountReadOnly(12500)
+    expect(q('[data-testid="customer-store-credit-adjust"]')).toBeNull()
+    expect(q('[data-testid="customer-store-credit-payout"]')).toBeNull()
+    expect(q('[data-testid="customer-store-credit-movements"]')).not.toBeNull()
+  })
+  it('at $0 without movements the compact «Ajustar saldo» line is not shown', async () => {
+    await mountReadOnly(0)
+    expect(q('[data-testid="customer-store-credit-compact"]')).toBeNull()
+    expect(q('[data-testid="customer-store-credit-adjust"]')).toBeNull()
+  })
+  it('pins: without readOnly the writes are offered as before', async () => {
+    await mountCard(12500, ['read:CustomerStoreCredit', 'update:CustomerStoreCredit'])
+    expect(q('[data-testid="customer-store-credit-adjust"]')).not.toBeNull()
+    expect(q('[data-testid="customer-store-credit-payout"]')).not.toBeNull()
+  })
+})

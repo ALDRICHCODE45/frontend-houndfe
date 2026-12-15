@@ -782,7 +782,7 @@ const showMobileBar = computed(
         />
 
         <!-- Handoff 74 §7–§8 (T6): «Saldo a favor»; renders nothing at 0 without movements. -->
-        <CustomerStoreCreditCard :key="customer.id" :customer="customer" />
+        <CustomerStoreCreditCard :key="customer.id" :customer="customer" :read-only="movedAway" />
 
         <!-- T4 (doc 80 §4.4, board 07): the sales that stayed in the origin, read only. -->
         <CustomerLinkedBranchSales

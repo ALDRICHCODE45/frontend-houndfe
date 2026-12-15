@@ -26,7 +26,8 @@ import CustomerStoreCreditAdjustDialog from './CustomerStoreCreditAdjustDialog.v
 import CustomerStoreCreditMovements from './CustomerStoreCreditMovements.vue'
 import CustomerStoreCreditPayoutDialog from './CustomerStoreCreditPayoutDialog.vue'
 
-const props = defineProps<{ customer: CustomerDetail }>()
+// move-user-customer T4 (backend 95b46574): `readOnly` on the archived origin of a move (writes → 409).
+const props = withDefaults(defineProps<{ customer: CustomerDetail; readOnly?: boolean }>(), { readOnly: false })
 
 const headingId = `${useId()}-heading`
 const access = useCustomerStoreCreditAccess()
@@ -36,7 +37,9 @@ const linked = computed(() => (props.customer.linkedStoreCredit ? linkedStoreCre
 const linkedTotalCents = computed(() => props.customer.linkedStoreCredit?.totalAvailableCents ?? 0)
 const hasActivity = computed(() => balanceCents.value > 0 || linkedTotalCents.value > 0 || movements.hasAny.value)
 /** $0 and no movements: only staff who may add store credit see it, as a compact line. */
-const compact = computed(() => !hasActivity.value && access.canUpdate.value)
+/** Writes (adjust, payout): update:CustomerStoreCredit and not a moved customer. */
+const canWrite = computed(() => access.canUpdate.value && !props.readOnly)
+const compact = computed(() => !hasActivity.value && canWrite.value)
 const visible = computed(() => hasActivity.value || compact.value)
 
 const movementsOpen = shallowRef(false)
@@ -91,7 +94,7 @@ const payoutOpen = shallowRef(false)
             @click="movementsOpen = true"
           />
           <UButton
-            v-if="access.canUpdate.value"
+            v-if="canWrite"
             type="button"
             color="neutral"
             variant="outline"
@@ -102,7 +105,7 @@ const payoutOpen = shallowRef(false)
             @click="adjustOpen = true"
           />
           <UButton
-            v-if="access.canUpdate.value && balanceCents > 0"
+            v-if="canWrite && balanceCents > 0"
             type="button"
             color="neutral"
             variant="outline"
@@ -136,7 +139,7 @@ const payoutOpen = shallowRef(false)
         Se puede usar completo al cobrar en el punto de venta de esta sucursal. En pedidos de WhatsApp solo se usa
         el saldo de esta sucursal.
       </p>
-      <p v-if="access.canUpdate.value" class="text-[13px] text-(--hf-muted)">
+      <p v-if="canWrite" class="text-[13px] text-(--hf-muted)">
         Ajustar y pasar a transferencia cambian solo el saldo de esta sucursal.
       </p>
     </template>
@@ -161,7 +164,7 @@ const payoutOpen = shallowRef(false)
           @click="movementsOpen = true"
         />
         <UButton
-          v-if="access.canUpdate.value"
+          v-if="canWrite"
           type="button"
           color="neutral"
           variant="outline"
@@ -172,7 +175,7 @@ const payoutOpen = shallowRef(false)
           @click="adjustOpen = true"
         />
         <UButton
-          v-if="access.canUpdate.value && balanceCents > 0"
+          v-if="canWrite && balanceCents > 0"
           type="button"
           color="neutral"
           variant="outline"
