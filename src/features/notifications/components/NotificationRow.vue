@@ -24,7 +24,9 @@ import {
   notificationRef,
   notificationTargetPath,
   relativeTime,
+  saleMovedNoticeParts,
 } from '../utils/notification-format'
+import { canOpenSaleNotices } from '../composables/useNotificationsAccess'
 
 const props = defineProps<{ item: NotificationItem; now: Date }>()
 const emit = defineEmits<{ open: [item: NotificationItem]; mark: [item: NotificationItem] }>()
@@ -36,7 +38,9 @@ const causeText = computed(() => notificationCauseText(props.item))
 // Handoff 74 §9: the amount of a bot cancellation notice, only when the body does not say it.
 const amountText = computed(() => notificationAmountText(props.item))
 const closed = computed(() => isClosedNotice(props.item))
-const path = computed(() => notificationTargetPath(props.item))
+const path = computed(() => notificationTargetPath(props.item, { canReadSales: canOpenSaleNotices() }))
+// ODD move-sale T4 (doc 79 §7.2): the till owner's line of a SALE_MOVED notice, on its own line.
+const moved = computed(() => saleMovedNoticeParts(props.item))
 const unread = computed(() => props.item.readAt === null)
 const when = computed(() => relativeTime(props.item.createdAt, props.now))
 
@@ -67,7 +71,13 @@ function onClick(event: MouseEvent) {
         <span class="nt-title">
           <span v-if="unread" class="sr-only">Sin leer. </span>{{ item.title }}
         </span>
-        <span class="nt-body">{{ item.body }}</span>
+        <span class="nt-body">{{ moved.body }}</span>
+        <span
+          v-if="moved.extra"
+          data-testid="notification-sale-moved-extra"
+          class="nt-extra"
+          :data-tone="moved.tone"
+        >{{ moved.extra }}</span>
         <span v-if="causeText" data-testid="notification-cause" class="nt-cause">{{ causeText }}</span>
         <span v-if="amountText" data-testid="notification-amount" class="nt-ref hf-figure">{{ amountText }}</span>
         <span v-if="ref" data-testid="notification-ref" class="nt-ref">{{ ref }}</span>

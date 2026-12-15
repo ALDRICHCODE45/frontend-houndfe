@@ -273,7 +273,8 @@ const BACKEND_PERMISSION_REGISTRY: Record<string, readonly string[]> = {
   Tenant: ['create', 'read', 'update', 'delete'],
   Promotion: ['create', 'read', 'update', 'delete', 'manage'],
   Customer: ['create', 'read', 'update', 'delete', 'manage', 'export'],
-  Sale: ['create', 'read', 'update', 'delete', 'manage'],
+  // ODD move-sale T2 (doc 79 §8): move:Sale.
+  Sale: ['create', 'read', 'update', 'delete', 'manage', 'move'],
   SatKey: ['read'],
   ReceiptEvidence: ['read', 'update', 'manage'],
   SaleComment: ['create', 'read', 'update', 'delete', 'manage'],
@@ -1038,5 +1039,19 @@ describe('permissions i18n — ProductBarcode (barcode assignment)', () => {
     expect(getPermissionDescription('ProductBarcode', 'update')).toBe(
       'Asignar o cambiar el código de barras de un producto sin editar el resto del producto.',
     )
+  })
+})
+
+// ODD move-sale T2 (doc 79 §8): move:Sale, in «Ventas», named by what it lets you do.
+describe('permissions i18n — move:Sale (move a sale to another branch)', () => {
+  it('names move:Sale «Mover ventas a otra sucursal» and explains both branches', () => {
+    expect(getPermissionLabel('Sale', 'move')).toBe('Mover ventas a otra sucursal')
+    expect(getPermissionDescription('Sale', 'move')).toContain('las dos sucursales')
+    expect(getPermissionModule('Sale').label).toBe('Ventas')
+  })
+
+  it('keeps the other Sale labels unchanged', () => {
+    expect(getPermissionLabel('Sale', 'read')).toBe('Ver ventas')
+    expect(getPermissionLabel('Sale', 'delete')).toBe('Eliminar ventas')
   })
 })

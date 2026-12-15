@@ -416,4 +416,15 @@ describe('useDebtPayment S5A — catalog charge error dispatch (REQ-CAT-007..011
       }),
     )
   })
+
+  // ODD move-sale T3 (doc 79 §11): the sale was moved meanwhile.
+  it('422 SALE_MOVED closes the sheet, says it in words and re-reads the sale', async () => {
+    vi.mocked(saleApi.registerDebtPayment).mockRejectedValueOnce({ response: { status: 422, data: { error: 'SALE_MOVED' } } })
+    const composable = mountComposable()
+    await composable.submitSafe({ payload: MULTI_PAYLOAD, idempotencyKey: 'key-moved' })
+    await flushPromises()
+    expect(composable.shouldClose.value).toBe(true)
+    expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Esta venta se movió a otra sucursal', color: 'warning' }))
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['sales', 'tenant-1', 'detail', 'sale-1'] })
+  })
 })

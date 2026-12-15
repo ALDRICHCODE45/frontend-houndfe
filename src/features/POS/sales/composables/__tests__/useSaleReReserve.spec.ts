@@ -59,4 +59,13 @@ describe('useSaleReReserve', () => {
     await composable.reReserve()
     expect(composable.errorMessage.value).toBe('No se pudo volver a apartar. Revisa tu conexión e intenta de nuevo.')
   })
+
+  // ODD move-sale T3 (doc 79 §11).
+  it('on 422 SALE_MOVED says the sale moved and reloads it', async () => {
+    vi.mocked(saleApi.reReserveStock).mockRejectedValueOnce(httpError(422, { error: 'SALE_MOVED' }))
+    const { composable, keys } = mountComposable()
+    await expect(composable.reReserve()).resolves.toBe(false)
+    expect(composable.errorMessage.value).toBe('Esta venta se movió a otra sucursal. Quedó solo para consulta: ya no se puede cambiar aquí. No se cambió nada.')
+    expect(keys()).toContainEqual(['sales', 'tenant-1', 'detail', 'sale-1'])
+  })
 })

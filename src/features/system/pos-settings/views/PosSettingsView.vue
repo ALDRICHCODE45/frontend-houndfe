@@ -8,7 +8,8 @@
  * leaves inventory and whether reserved stock can be sold with a manager PIN. Handoff 72 §2: the
  * «Crédito a clientes» card (CreditRulesCard) sets the branch credit defaults. Handoff 74 §2: the
  * «Cancelaciones y reembolsos» card (CancellationRulesCard) sets the WhatsApp cancellation approval and
- * the refund deduction policy. `read:PosSettings`
+ * the refund deduction policy. ODD move-sale T4 (doc 79 §7.2): the «Mover ventas a otra sucursal» card
+ * (SaleMoveRulesCard) sets how many days after its cut a closed till can still be corrected. `read:PosSettings`
  * opens it, `update:PosSettings` edits it.
  */
 import { computed, ref, useId, watch } from 'vue'
@@ -17,6 +18,7 @@ import HfSectionCard from '@/core/shared/components/form/HfSectionCard.vue'
 import StockRulesCard from '../components/StockRulesCard.vue'
 import CreditRulesCard from '../components/CreditRulesCard.vue'
 import CancellationRulesCard from '../components/CancellationRulesCard.vue'
+import SaleMoveRulesCard from '../components/SaleMoveRulesCard.vue'
 import { usePosSettings } from '../composables/usePosSettings'
 import { describeThreshold, parseThresholdInput } from '../utils/posSettingsForm'
 
@@ -150,6 +152,14 @@ async function onSave() {
     />
 
     <CancellationRulesCard
+      v-if="access.canRead.value && !isLoading && !isError && settings"
+      :settings="settings"
+      :can-update="access.canUpdate.value"
+      :saving="saving"
+      :save="save"
+    />
+
+    <SaleMoveRulesCard
       v-if="access.canRead.value && !isLoading && !isError && settings"
       :settings="settings"
       :can-update="access.canUpdate.value"

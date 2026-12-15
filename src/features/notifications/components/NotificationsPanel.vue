@@ -16,6 +16,7 @@ import { useMarkAllRead } from '../composables/useMarkAllRead'
 import { useMarkRead } from '../composables/useMarkRead'
 import { useNotifications } from '../composables/useNotifications'
 import { countLabel, notificationTargetPath } from '../utils/notification-format'
+import { canOpenSaleNotices } from '../composables/useNotificationsAccess'
 import NotificationsList from './NotificationsList.vue'
 
 const props = defineProps<{
@@ -59,7 +60,7 @@ function markIfUnread(item: NotificationItem) {
 
 function openItem(item: NotificationItem) {
   markIfUnread(item)
-  const path = notificationTargetPath(item)
+  const path = notificationTargetPath(item, { canReadSales: canOpenSaleNotices() })
   if (path) void router.push(path)
   close()
 }

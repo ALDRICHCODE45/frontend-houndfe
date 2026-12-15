@@ -4,6 +4,7 @@ import { notificationsApi } from '../api/notifications.api'
 import { notificationKeys } from '../constants/queryKeys'
 import type { NotificationItem } from '../interfaces/notifications.types'
 import { notificationTargetPath } from '../utils/notification-format'
+import { canOpenSaleNotices } from './useNotificationsAccess'
 import { playNotificationSound } from '../utils/notification-sound'
 
 export interface UseNotificationAlertsOptions {
@@ -85,7 +86,7 @@ export function useNotificationAlerts(options: UseNotificationAlertsOptions) {
       notice.onclick = () => {
         window.focus()
         notice.close()
-        const path = latest ? notificationTargetPath(latest) : null
+        const path = latest ? notificationTargetPath(latest, { canReadSales: canOpenSaleNotices() }) : null
         if (path) options.onOpen?.(path)
       }
     } catch {

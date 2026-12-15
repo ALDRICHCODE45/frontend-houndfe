@@ -64,9 +64,22 @@ export function isCanceledSale(sale: Pick<ConfirmedSaleRow, 'status'>): boolean 
   return sale.status === SALE_STATUS.CANCELED
 }
 
-/** Payment badge of a sale row; «Cancelada» for a canceled sale. */
+/** ODD move-sale T3 (doc 79 §7): the origin of a move; read-only, out of the origin totals. */
+export function isMovedSale(sale: { status: string }): boolean {
+  return sale.status === SALE_STATUS.MOVED
+}
+
+/** «Movida», or «Movida a Norte» when the row names the destination (phase 4 `movedTo`). Neutral, with words. */
+function movedSaleBadge(sale: object): SaleRowBadge {
+  const movedTo = (sale as { movedTo?: { branchName?: unknown } | null }).movedTo
+  const branch = typeof movedTo?.branchName === 'string' ? movedTo.branchName.trim().replace(/^sucursal\s+/i, '') : ''
+  return { label: branch ? `Movida a ${branch}` : 'Movida', tone: 'neutral', ariaPrefix: 'Estado:' }
+}
+
+/** Payment badge of a sale row; «Cancelada» for a canceled sale, «Movida» for a moved one. */
 export function salePaymentBadge(sale: Pick<ConfirmedSaleRow, 'status' | 'paymentStatus'>): SaleRowBadge {
   if (isCanceledSale(sale)) return canceledSaleBadge
+  if (isMovedSale(sale)) return movedSaleBadge(sale)
   if (sale.paymentStatus == null) return { label: 'Sin estado', tone: 'neutral', ariaPrefix: 'Pago:' }
   const badge = getPaymentStatusBadge(sale.paymentStatus)
   return { label: badge.label, tone: saleBadgeTone(badge.color), ariaPrefix: 'Pago:' }
@@ -74,7 +87,7 @@ export function salePaymentBadge(sale: Pick<ConfirmedSaleRow, 'status' | 'paymen
 
 /** Delivery badge of a sale row; none for a canceled sale. */
 export function saleDeliveryBadge(sale: Pick<ConfirmedSaleRow, 'status' | 'deliveryStatus'>): SaleRowBadge | null {
-  if (isCanceledSale(sale)) return null
+  if (isCanceledSale(sale) || isMovedSale(sale)) return null
   const badge = getDeliveryStatusBadge(sale.deliveryStatus)
   // VENTAS-26: the badge tells the delivery state, so it is announced as «Entrega».
   return { label: badge.label, tone: saleBadgeTone(badge.color), ariaPrefix: 'Entrega:' }
@@ -82,5 +95,5 @@ export function saleDeliveryBadge(sale: Pick<ConfirmedSaleRow, 'status' | 'deliv
 
 /** Debt a sale row shows; a canceled sale owes nothing. */
 export function saleOpenDebtCents(sale: Pick<ConfirmedSaleRow, 'status' | 'debtCents'>): number {
-  return isCanceledSale(sale) ? 0 : sale.debtCents
+  return isCanceledSale(sale) || isMovedSale(sale) ? 0 : sale.debtCents
 }

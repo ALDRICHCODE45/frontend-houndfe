@@ -1,3 +1,4 @@
+import { isSaleMovedError, SALE_MOVED_TEXT, SALE_MOVED_TITLE } from '../utils/saleMoveTrail.utils'
 import { normalizeApiError } from '@/core/shared/utils/error.utils'
 import { computed, ref } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
@@ -166,6 +167,14 @@ export function useDebtPayment(saleId: string, options: UseDebtPaymentOptions = 
       }
 
       const code = error.response?.data?.error
+
+      // ODD move-sale T3 (doc 79 §11): the sale was moved meanwhile; close, say it, re-read it.
+      if (isSaleMovedError(error)) {
+        shouldClose.value = true
+        void queryClient.invalidateQueries({ queryKey: saleQueryKeys.detail(tenantId.value, saleId) })
+        toast.add({ title: SALE_MOVED_TITLE, description: SALE_MOVED_TEXT, color: 'warning' })
+        return
+      }
 
       if (code && REFETCH_DETAIL_CODES.has(code)) {
         void queryClient.invalidateQueries({

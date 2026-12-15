@@ -65,6 +65,9 @@ export type AppAction =
   // reserved-stock T2 (handoff 70 §8.2): approve:ReservedStockOverride, a manager authorizes with
   // a PIN the sale of stock held by deferred sales. Never implied by validate:PriceOverride.
   | 'approve'
+  // ODD move-sale T2 (doc 79 §8): move:Sale, move a paid sale to another branch. New on the existing
+  // `Sale` subject; never implied by create/read/update/delete.
+  | 'move'
   | 'manage'
 export type AppSubject =
   | 'Product'

@@ -58,6 +58,24 @@ import { useSaleHoldExpire } from '../composables/useSaleHoldExpire'
 import { storeCreditBalanceOf } from '@/core/shared/payments/storeCredit'
 // linked-customers T3b (handoff 76 §9.7): «Registrar pago» with store credit of linked branches.
 import { mapLinkedStoreCredit } from '@/features/POS/customers/api/customer.api'
+// ODD move-sale T2 (doc 79): «Mover a otra sucursal…»; the panel loads only when opened.
+import SaleMovePanel, { type SaleMoveDone } from '../components/move/SaleMovePanel.vue'
+// ODD move-sale T3 (doc 79 §7, §11; board 06): the trail, the result and the branch jump.
+import SaleMoveTrailBanner from '../components/move/SaleMoveTrailBanner.vue'
+import SaleBranchJumpNotice from '../components/move/SaleBranchJumpNotice.vue'
+import { useOpenSaleInBranch } from '../composables/useOpenSaleInBranch'
+import {
+  SALE_MOVED_TEXT,
+  SALE_MOVED_TITLE,
+  moveDoneCopy,
+  moveHistoryEvents,
+  movedBadgeLabel,
+  movedFromBanner,
+  movedToBanner,
+  readMoveDone,
+  rememberMoveDone,
+  type SaleMoveDoneRecord,
+} from '../utils/saleMoveTrail.utils'
 import '../styles/sales-detail-visual.css'
 
 declare const useToast: () => {
@@ -75,8 +93,22 @@ const authStore = useAuthStore()
 const saleId = computed(() => String(route.params.id ?? ''))
 const canReadSales = computed(() => authStore.userCan('read', 'Sale'))
 const { sale, isLoading, isError, isNotFound, refetch } = useSaleDetail(saleId)
-// UX audit 4.3: the line authorizations (gift, sold without price) also go to the history.
-const approvalEvents = computed(() => (sale.value ? saleApprovalEvents(sale.value.items, sale.value.confirmedAt) : []))
+// ODD move-sale T3 (doc 79 §7): the origin of a move is MOVED and read-only.
+const isMoved = computed(() => sale.value?.status === SALE_STATUS.MOVED)
+// UX audit 4.3: the line authorizations (gift, sold without price) also go to the history; T3: and
+// the move, on each side that knows it (`movedTo` / `movedFrom`). T4 (doc 79 §7.2): the server's
+// timeline carries SALE_MOVED_OUT / SALE_MOVED_IN; then nothing is synthesized (never twice).
+const timelineHasMoves = computed(() =>
+  (sale.value?.timeline ?? []).some((event) => event.type === 'SALE_MOVED_OUT' || event.type === 'SALE_MOVED_IN'),
+)
+const approvalEvents = computed(() =>
+  sale.value
+    ? [
+        ...saleApprovalEvents(sale.value.items, sale.value.confirmedAt),
+        ...(timelineHasMoves.value ? [] : moveHistoryEvents(sale.value.movedTo ?? null, sale.value.movedFrom ?? null)),
+      ]
+    : [],
+)
 // Below md the one primary action moves to the sticky bottom bar.
 const mobile = useBreakpoints(breakpointsTailwind).smaller('md')
 const { addComment, updateComment, deleteComment, isPending: commentsPending, lastError } = useSaleComments(saleId)
@@ -111,6 +143,114 @@ function goToCancelLabel() {
 const canCancelSale = computed(
   () => sale.value?.status === SALE_STATUS.CONFIRMED && authStore.userCan('delete', 'Sale'),
 )
+// ODD move-sale T2 (S7, doc 79 §8): move:Sale here AND a membership in another branch. A single-branch
+// user (or one without the key) sees the exact main menu and the panel never mounts, so no request.
+const canOfferMove = computed(
+  () =>
+    !!sale.value
+    && sale.value.status !== SALE_STATUS.DRAFT
+    // T3: a MOVED origin is read-only; its banner says why (doc 79 §7).
+    && sale.value.status !== SALE_STATUS.MOVED
+    && (authStore.memberships?.length ?? 0) > 1
+    && authStore.userCan('move', 'Sale'),
+)
+const moveOpen = ref(false)
+// Mounted on the first opening and kept, so closing still animates.
+const moveMounted = ref(false)
+
+// ── T3: after moving, the trail and the branch jump ──────────────────────────────────────────────
+const tenantName = (tenantId: string | null | undefined) =>
+  (authStore.memberships as Array<{ id: string; name: string }> | undefined)?.find((tenant) => tenant.id === tenantId)?.name ?? null
+const hereName = computed(() => tenantName(authStore.currentTenantId))
+const isMemberOf = (tenantId: string) => (authStore.memberships as Array<{ id: string }> | undefined)?.some((tenant) => tenant.id === tenantId) === true
+/** What this tab just moved (kept in sessionStorage, so a reload still offers «Ver venta en …»). */
+const moveDone = ref<SaleMoveDoneRecord | null>(null)
+watch(
+  [saleId, () => authStore.currentTenantId],
+  () => {
+    moveDone.value = authStore.currentTenantId ? readMoveDone(authStore.currentTenantId, saleId.value) : null
+  },
+  { immediate: true },
+)
+
+function onSaleMoved(done: SaleMoveDone) {
+  const record: SaleMoveDoneRecord = {
+    targetTenantId: done.targetTenantId,
+    targetName: done.targetName,
+    targetSaleId: done.targetSaleId,
+    targetFolio: done.targetFolio,
+    warnings: done.warnings,
+    confirmedByRead: done.confirmedByRead,
+  }
+  moveDone.value = record
+  if (authStore.currentTenantId) rememberMoveDone(authStore.currentTenantId, saleId.value, record)
+  const copy = moveDoneCopy(record)
+  useToast().add({ title: copy.title, description: copy.lines[0], color: 'success' })
+  void refetch()
+}
+
+const trail = computed(() => {
+  const current = sale.value
+  if (!current) return null
+  if (current.status === SALE_STATUS.MOVED) {
+    const copy = movedToBanner(current.movedTo ?? null, moveDone.value, hereName.value)
+    const fresh = moveDone.value
+    // Right after moving, the button names the result (board 06 «Ver venta en Norte»).
+    const open = copy.open && fresh && !current.movedTo ? { ...copy.open, label: copy.open.label.replace(/^Ver en /, 'Ver venta en ') } : copy.open
+    // The result lines this tab knows and the banner does not say yet (no folio known → where to find it).
+    // The first line says where it is; the rest are warnings (negative stock, images).
+    const doneLines = fresh ? moveDoneCopy(fresh).lines : []
+    const extra = doneLines
+      .map((text, index) => ({ text, warning: index > 0 }))
+      .filter((line) => !copy.lines.includes(line.text))
+    return { copy: { ...copy, open }, extra }
+  }
+  if (current.movedFrom) return { copy: movedFromBanner(current.movedFrom), extra: [] as Array<{ text: string; warning: boolean }> }
+  return null
+})
+// T4 (doc 79 §7.2): a sale that arrived moved and was moved again (chain middle) also says where it came from.
+// Two «Ver en …» buttons can point at the same branch: each names its own folio then.
+const arrivalTrail = computed(() => {
+  const current = sale.value
+  if (!current || current.status !== SALE_STATUS.MOVED || !current.movedFrom) return null
+  const copy = movedFromBanner(current.movedFrom)
+  const folio = current.movedFrom.folio
+  return copy.open && folio ? { ...copy, open: { ...copy.open, label: copy.open.label.replace(/^Ver en /, `Ver ${folio} en `) } } : copy
+})
+const departureTrail = computed(() => {
+  const value = trail.value
+  const folio = sale.value?.movedTo?.folio
+  if (!value || !arrivalTrail.value || !value.copy.open || !folio) return value
+  return { ...value, copy: { ...value.copy, open: { ...value.copy.open, label: value.copy.open.label.replace(/^Ver (venta )?en /, `Ver ${folio} en `) } } }
+})
+function openArrival() {
+  const target = arrivalTrail.value?.open
+  if (target) void openSale.openInBranch({ tenantId: target.tenantId, saleId: target.saleId }, saleId.value)
+}
+const movedBadge = computed(() => (isMoved.value ? movedBadgeLabel(sale.value?.movedTo ?? null, moveDone.value) : null))
+const openSale = useOpenSaleInBranch()
+function openTrail() {
+  const target = trail.value?.copy.open
+  if (target) void openSale.openInBranch({ tenantId: target.tenantId, saleId: target.saleId }, saleId.value)
+}
+
+// «Ahora estás en …» after «Ver en …» (system.md «Branch-switch banner»).
+const jumpFrom = computed(() => {
+  const query = (route.query ?? {}) as Record<string, unknown>
+  const from = typeof query.desde === 'string' ? query.desde : ''
+  const fromSaleId = typeof query.desdeVenta === 'string' ? query.desdeVenta : ''
+  if (!from || !fromSaleId || from === authStore.currentTenantId || !tenantName(from)) return null
+  return { tenantId: from, saleId: fromSaleId, name: tenantName(from)! }
+})
+const jumpDismissed = ref(false)
+watch(saleId, () => {
+  jumpDismissed.value = false
+})
+const jumpBack = useOpenSaleInBranch()
+function goBackToBranch() {
+  const from = jumpFrom.value
+  if (from) void jumpBack.openInBranch({ tenantId: from.tenantId, saleId: from.saleId })
+}
 // Handoff 74 §3.2: changing the expected deductions when cancelling needs its own permission.
 const canEditCancelDeductions = computed(() => authStore.userCan('update', 'RefundDeduction'))
 // §9.7: the sale customer's per-branch store credit (switch on + real group), for «Registrar pago».
@@ -180,19 +320,19 @@ const liveHold = computed(() => (sale.value && isSaleHoldLive(sale.value) ? sale
 // editable (§2: CONFIRMED + CREDIT; a PARTIAL sale gets SALE_HOLD_NOT_EDITABLE).
 // hold-expire-now T2 (§6): «Vencer apartado ahora» while CONFIRMED, stage < 2 and not fully paid,
 // so a partly paid hold (no badge after a payment) still shows the card to whoever can expire it.
-const canExpireHold = computed(() => !!sale.value && canExpireSaleHold(sale.value) && canUpdateSale.value)
+const canExpireHold = computed(() => !!sale.value && !isMoved.value && canExpireSaleHold(sale.value) && canUpdateSale.value)
 const showHoldCard = computed(
-  () => (sale.value ? saleHoldLine(sale.value) !== null : false) || canExpireHold.value,
+  () => !isMoved.value && ((sale.value ? saleHoldLine(sale.value) !== null : false) || canExpireHold.value),
 )
 const canEditHold = computed(() => liveHold.value !== null && canUpdateSale.value)
 
 // reserved-stock T1/T2 (handoff 70 §3, §8.3, §8.5): «Descuenta al entregar», «Falta stock» and
 // «Volver a apartar» (`update:Sale`). The section mounts only when it has something to say.
 const showStockCard = computed(
-  () => !!sale.value && (sale.value.stockMode === 'AT_DELIVERY' || sale.value.hasStockShortage === true),
+  () => !!sale.value && !isMoved.value && (sale.value.stockMode === 'AT_DELIVERY' || sale.value.hasStockShortage === true),
 )
 // Handoff 70 §8.6: a bot «recoger en tienda» order is handed over at the counter like a POS one.
-const showPickupCard = computed(() => !!sale.value && isBotPickupAwaitingHandover(sale.value))
+const showPickupCard = computed(() => !!sale.value && !isMoved.value && isBotPickupAwaitingHandover(sale.value))
 const holdDialogOpen = ref(false)
 
 const { expireHold, resetAttempt: resetExpireAttempt, isPending: expirePending } = useSaleHoldExpire(saleId)
@@ -278,7 +418,9 @@ const actionItems = computed(() => {
   // R7: CANCELED sales MUST NOT display PDF format options at all.
   // DRAFT keeps them visible-but-disabled so the header can render the
   // "Solo disponible para ventas confirmadas" tooltip (R1).
-  const showPdfEntries = status === SALE_STATUS.CONFIRMED || status === SALE_STATUS.DRAFT
+  // ODD move-sale T3 (doc 79 §7): a MOVED origin keeps its receipts (marked «Movida a …» by the server).
+  const isMovedSale = status === SALE_STATUS.MOVED
+  const showPdfEntries = status === SALE_STATUS.CONFIRMED || status === SALE_STATUS.DRAFT || isMovedSale
   const generating = generatingPdfFormat.value
 
   const items: Array<RowAction & {
@@ -295,7 +437,7 @@ const actionItems = computed(() => {
         key: 'receipt-a4',
         label: generating === 'receipt-a4' ? 'Generando recibo A4…' : 'Recibo A4',
         icon: 'i-lucide-download',
-        disabled: !isConfirmed || generating !== null,
+        disabled: !(isConfirmed || isMovedSale) || generating !== null,
         loading: generating === 'receipt-a4',
         onSelect: () => void handlePreviewPdf('receipt-a4'),
       },
@@ -303,7 +445,7 @@ const actionItems = computed(() => {
         key: 'receipt-ticket',
         label: generating === 'receipt-ticket' ? 'Generando recibo ticket…' : 'Recibo ticket',
         icon: 'i-lucide-download',
-        disabled: !isConfirmed || generating !== null,
+        disabled: !(isConfirmed || isMovedSale) || generating !== null,
         loading: generating === 'receipt-ticket',
         onSelect: () => void handlePreviewPdf('receipt-ticket'),
       },
@@ -321,6 +463,20 @@ const actionItems = computed(() => {
       disabled: false,
       onSelect: () => {
         sellerSlideoverOpen.value = true
+      },
+    })
+  }
+
+  // ODD move-sale T2 (board 02-b «Entrada»): before the separator; «Cancelar venta…» stays last.
+  if (canOfferMove.value) {
+    items.push({
+      key: 'move-sale',
+      label: 'Mover a otra sucursal…',
+      icon: 'i-lucide-arrow-left-right',
+      disabled: false,
+      onSelect: () => {
+        moveMounted.value = true
+        moveOpen.value = true
       },
     })
   }
@@ -398,11 +554,14 @@ function goBack() {
 }
 
 function mapCommentErrorMessage(code?: string | null): string {
+  if (code === 'SALE_MOVED') return SALE_MOVED_TEXT
   if (code === 'COMMENT_AUTHOR_FORBIDDEN') return 'Solo el autor puede editar o eliminar este comentario'
   if (code === 'COMMENT_NOT_FOUND') return 'Comentario no encontrado'
   if (code === 'SALE_NOT_FOUND') return 'Venta no encontrada'
   return 'No se pudo guardar el comentario'
 }
+
+const MOVED_RECEIPT_FAILED = 'No se pudo generar el recibo de esta venta movida. Intenta de nuevo en un momento.'
 
 // sales-pdf-download: error → toast mapping (R3). Centralised so the view
 // handler stays focused on flow control.
@@ -410,7 +569,11 @@ function mapPdfError(err: unknown): { description: string; color: 'error' } {
   if (err instanceof SalePdfError) {
     if (err.code === 'INVALID_FORMAT') return { description: 'Formato de recibo no válido', color: 'error' }
     if (err.code === 'SALE_NOT_CONFIRMED')
-      return { description: 'Solo ventas confirmadas pueden descargar recibo', color: 'error' }
+      return {
+        // T4 B4 (doc 79 §7.2): the server prints a moved sale; a refusal is still said in words.
+        description: isMoved.value ? MOVED_RECEIPT_FAILED : 'Solo ventas confirmadas pueden descargar recibo',
+        color: 'error',
+      }
     if (err.code === 'PDF_GENERATION_FAILED')
       return { description: 'Error al generar el PDF. Intenta nuevamente', color: 'error' }
   }
@@ -418,6 +581,9 @@ function mapPdfError(err: unknown): { description: string; color: 'error' } {
   if (status === 401) return { description: 'Sesión expirada. Inicia sesión nuevamente', color: 'error' }
   if (status === 403) return { description: 'No tienes permiso para descargar este recibo', color: 'error' }
   if (status === 404) return { description: 'Venta no encontrada', color: 'error' }
+  // T4 B4: a moved sale's receipt that fails is said in words (the server prints it since phase 4).
+  if (isMoved.value && typeof status === 'number' && status >= 400 && status < 500)
+    return { description: MOVED_RECEIPT_FAILED, color: 'error' }
   // Network failure (no HTTP response at all).
   if (!(err as AxiosError)?.response)
     return { description: 'Error de conexión. Verifica tu red', color: 'error' }
@@ -476,6 +642,12 @@ watch(
   () => lastError.value,
   (error) => {
     if (!error) return
+    if (error.code === 'SALE_MOVED') {
+      // T3 (doc 79 §11): the sale was moved meanwhile; re-read it so the page shows it read-only.
+      useToast().add({ title: SALE_MOVED_TITLE, description: SALE_MOVED_TEXT, color: 'warning' })
+      void refetch()
+      return
+    }
     useToast().add({ title: 'Error', description: mapCommentErrorMessage(error.code), color: 'error' })
   },
 )
@@ -537,21 +709,29 @@ watch(
                     aria-prefix="Canal:"
                     data-testid="badge-canceled-via-bot"
                   />
+                  <!-- ODD move-sale T3: a moved origin is neutral, with where it went in words. -->
                   <StatusBadge
-                    v-if="!isCanceled"
+                    v-if="movedBadge"
+                    :label="movedBadge"
+                    tone="neutral"
+                    aria-prefix="Venta:"
+                    data-testid="badge-moved"
+                  />
+                  <StatusBadge
+                    v-if="!isCanceled && !isMoved"
                     v-bind="deliveryBadge"
                     aria-prefix="Productos:"
                     data-testid="badge"
                   />
                   <StatusBadge
-                    v-if="paymentBadge && !isCanceled"
+                    v-if="paymentBadge && !isCanceled && !isMoved"
                     v-bind="paymentBadge"
                     aria-prefix="Pago:"
                     data-testid="badge"
                   />
                   <!-- Live audit M3 (handoff 70 §8.3): «Falta stock» in the header too. -->
                   <StatusBadge
-                    v-if="sale.hasStockShortage && !isCanceled"
+                    v-if="sale.hasStockShortage && !isCanceled && !isMoved"
                     label="Falta stock"
                     tone="warning"
                     icon="i-lucide-package-x"
@@ -713,6 +893,30 @@ watch(
 
     <!-- Flat two-column body — replaces the previous UTabs workbench. -->
     <div v-else class="mx-auto w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6">
+      <SaleBranchJumpNotice
+        v-if="jumpFrom && !jumpDismissed && hereName"
+        class="mb-4"
+        :here-name="hereName"
+        :from-name="jumpFrom.name"
+        :busy="jumpBack.switching.value !== null"
+        @back="goBackToBranch"
+        @dismiss="jumpDismissed = true"
+      />
+      <SaleMoveTrailBanner
+        v-if="departureTrail"
+        :copy="departureTrail.copy"
+        :extra="departureTrail.extra"
+        :can-open="!!departureTrail.copy.open && isMemberOf(departureTrail.copy.open.tenantId)"
+        :busy="openSale.switching.value !== null"
+        @open="openTrail"
+      />
+      <SaleMoveTrailBanner
+        v-if="arrivalTrail"
+        :copy="arrivalTrail"
+        :can-open="!!arrivalTrail.open && isMemberOf(arrivalTrail.open.tenantId)"
+        :busy="openSale.switching.value !== null"
+        @open="openArrival"
+      />
       <div
         class="grid gap-6 lg:grid-cols-[1fr_360px]"
         data-testid="sale-detail-layout-body"
@@ -779,7 +983,8 @@ watch(
           <div :class="sectionOrder.data" class="lg:order-none" data-testid="sale-detail-section-data">
             <SaleDetailSalesDataCard
               :sale="sale"
-              :locked="isCanceled"
+              :locked="isCanceled || isMoved"
+              :locked-reason="isMoved ? 'La venta se movió a otra sucursal.' : undefined"
               :can-assign-seller="canUpdateSale"
               @assign-seller="sellerSlideoverOpen = true"
               @open-quotation="(quotationId: string) => router.push(`/pos/cotizaciones/${quotationId}`)"
@@ -791,11 +996,12 @@ watch(
               :approvals="approvalEvents"
               :current-user-id="authStore.user?.id ?? null"
               :comments-pending="commentsPending"
-              :on-update-comment="updateComment"
-              :on-delete-comment="deleteComment"
+              :on-update-comment="isMoved ? undefined : updateComment"
+              :on-delete-comment="isMoved ? undefined : deleteComment"
               :on-submit-comment="addComment"
               :can-read-comments="canReadSaleComments"
-              :can-create-comments="canCreateSaleComments"
+              :can-create-comments="canCreateSaleComments && !isMoved"
+              :comments-locked-reason="isMoved ? 'Esta venta se movió: ya no admite comentarios.' : null"
               portal-class="hf-theme hf-ui hf-form-overlay sales-detail-portal"
             />
           </div>
@@ -859,7 +1065,7 @@ watch(
               :payments="sale.payments"
               :change-due-cents="sale.changeDueCents ?? 0"
               :loading="referencePending"
-              :readonly="isCanceled"
+              :readonly="isCanceled || isMoved"
               data-testid="sale-detail-payments-list"
               portal-class="hf-theme hf-ui hf-form-overlay sales-detail-portal"
               @submit="handleReferenceSubmit"
@@ -889,6 +1095,16 @@ watch(
         v-model:open="sellerSlideoverOpen"
         :sale-id="sale.id"
         portal-class="hf-theme hf-ui hf-form-overlay sales-detail-portal"
+      />
+      <SaleMovePanel
+        v-if="canOfferMove && moveMounted"
+        v-model:open="moveOpen"
+        :sale-id="sale.id"
+        :folio="sale.folio ?? null"
+        :total-cents="sale.totalCents"
+        :confirmed-at="sale.confirmedAt ?? null"
+        portal-class="sales-detail-portal"
+        @moved="onSaleMoved"
       />
       <SaleCancelDialog
         :open="cancelModalOpen"

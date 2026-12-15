@@ -6,6 +6,7 @@
  * limit, WARN, overdue not checked, reminders off at [-3, 0, 7]), with the same «absent = default».
  * Handoff 74 §2 adds the bot cancellation approval and the refund deduction policy (INSTANT, no
  * threshold, 24 h reminder, no deduction): an older backend that omits them changes nothing.
+ * ODD move-sale T4 adds `saleMoveClosedTillCorrectionMaxDays` (30 by default, `null` = no limit).
  */
 import { z } from 'zod'
 
@@ -52,6 +53,9 @@ export const posSettingsSchema = z.object({
   botCancelApprovalThresholdCents: z.number().int().min(0).nullable().default(null),
   botCancelApprovalReminderHours: z.number().int().min(1).max(168).default(24),
   refundDeductionPolicy: refundDeductionPolicySchema.default({ type: 'NONE', percent: null }),
+  // ODD move-sale T4 (doc 79 §6, §7.2): days after its cut a closed till can still be corrected by
+  // moving a sale; `null` = no limit, 30 when the server omits it.
+  saleMoveClosedTillCorrectionMaxDays: z.number().int().min(0).max(3650).nullable().default(30).catch(30),
   updatedAt: z.string().nullable(),
 })
 
@@ -83,4 +87,6 @@ export interface PosSettingsPutBody {
   botCancelApprovalThresholdCents?: number | null
   botCancelApprovalReminderHours?: number
   refundDeductionPolicy?: RefundDeductionPolicy
+  /** ODD move-sale T4 (doc 79 §7.2): 0–3650, or `null` = no limit; absent keeps the saved value. */
+  saleMoveClosedTillCorrectionMaxDays?: number | null
 }

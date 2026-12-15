@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>05 · Ventas bloqueadas · Mover venta a otra sucursal</title>
+<style>
+:root{
+  --hf-page:#f5f6f8;--hf-surface:#ffffff;--hf-surface-muted:#e7eef7;--hf-field:#ffffff;--hf-field-border:#8593a3;
+  --hf-ink:#24313d;--hf-heading:#173968;--hf-muted:#576574;--hf-border:#dce2e8;
+  --hf-action:#2442f6;--hf-on-action:#ffffff;--hf-active:#2442f6;--hf-active-soft:#edf0ff;--hf-focus:#2442f6;
+  --hf-gold:#f6bb13;--hf-gold-soft:#fff5d6;--hf-gold-ink:#443218;
+  --hf-warning:#805511;--hf-warning-soft:#fff5d6;--hf-success:#236044;
+  --hf-danger:#b42318;--hf-danger-soft:#fef3f2;--hf-danger-border:#f4b8b2;
+  --hf-radius-card:12px;--hf-radius-control:6px;--hf-radius-sheet:16px;--hf-control-height:44px;
+  --hf-font:'Geist',ui-sans-serif,system-ui,sans-serif;
+  --hf-table-head:color-mix(in srgb,var(--hf-ink) 4%,var(--hf-surface));
+}
+[data-theme="dark"]{
+  --hf-page:#0e1520;--hf-surface:#192332;--hf-surface-muted:#202e43;--hf-field:#121d2c;--hf-field-border:#64758d;
+  --hf-ink:#edf2fa;--hf-heading:#edf2fa;--hf-muted:#adbcd0;--hf-border:#354459;
+  --hf-action:#91b0ff;--hf-on-action:#132344;--hf-active:#b3caff;--hf-active-soft:#223555;--hf-focus:#a6c1ff;
+  --hf-gold:#f2c456;--hf-gold-soft:#3b311d;--hf-gold-ink:#f2cb71;
+  --hf-warning:#f2cb71;--hf-warning-soft:#3b311d;--hf-success:#a2d9b9;
+  --hf-danger:#ffb4ab;--hf-danger-soft:#3d2220;--hf-danger-border:#7a3f3b;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:var(--hf-font);font-size:14px;line-height:1.5;color:var(--hf-ink);background:var(--hf-page);-webkit-font-smoothing:antialiased;font-feature-settings:"cv11","ss01","tnum"}
+h1,h2,h3,h4,p,ul,ol{margin:0;padding:0}
+ul,ol{list-style:none}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--hf-action)}
+:focus-visible{outline:2px solid var(--hf-focus);outline-offset:2px}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.tnum,.fig{font-variant-numeric:tabular-nums}
+.grow{flex:1;min-width:0}
+.muted{color:var(--hf-muted)}
+svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+svg.i.sm{width:16px;height:16px}
+svg.i.xs{width:14px;height:14px}
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:var(--hf-control-height);padding:0 16px;border-radius:var(--hf-radius-control);border:1px solid transparent;font-size:14px;font-weight:600;background:transparent;color:var(--hf-ink);text-align:center;line-height:1.2}
+.btn-primary{background:var(--hf-action);color:var(--hf-on-action)}
+.btn-primary:hover{background:color-mix(in srgb,var(--hf-action) 88%,var(--hf-ink))}
+.btn-outline{background:var(--hf-surface);border-color:var(--hf-field-border)}
+.btn-outline:hover,.btn-ghost:hover{background:var(--hf-surface-muted)}
+.btn-danger{background:var(--hf-danger);color:var(--hf-surface)}
+.btn:disabled{background:var(--hf-page);color:var(--hf-muted);border-color:var(--hf-border);cursor:not-allowed}
+[data-theme="dark"] .btn:disabled{color:color-mix(in srgb,var(--hf-muted) 60%,var(--hf-page))}
+.btn-icon{width:var(--hf-control-height);padding:0}
+.link{position:relative;border:0;background:none;padding:0;color:var(--hf-action);font-weight:600;text-decoration:underline;text-underline-offset:2px;font-size:13px;display:inline-flex;align-items:center;gap:4px}
+.link::after{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:44px;transform:translate(-50%,-50%)}
+/* fields */
+.fl{display:block;min-width:0}
+.lbl{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--hf-ink);margin-bottom:6px;min-height:20px}
+.lbl small{font-weight:400;color:var(--hf-muted);font-size:13px}
+.field{display:block;width:100%;min-height:var(--hf-control-height);padding:0 12px;background:var(--hf-field);border:1px solid var(--hf-border);border-radius:var(--hf-radius-control);font-size:14px}
+textarea.field{padding:10px 12px;min-height:72px;resize:vertical}
+select.field{appearance:none;padding-right:36px;background-image:none}
+.field:hover{border-color:var(--hf-field-border)}
+.field:focus-visible{outline:2px solid var(--hf-focus);outline-offset:-1px}
+.field::placeholder{color:var(--hf-muted);opacity:1}
+.field[aria-invalid="true"]{border-color:var(--hf-danger)}
+.field[readonly]{background:var(--hf-page);color:var(--hf-ink)}
+.money{position:relative}
+.money>span{position:absolute;left:12px;top:0;line-height:44px;color:var(--hf-muted);pointer-events:none}
+.money>.field{padding-left:24px;font-variant-numeric:tabular-nums}
+.selwrap{position:relative}
+.selwrap svg{position:absolute;right:12px;top:13px;color:var(--hf-muted);pointer-events:none}
+.hint{display:flex;align-items:flex-start;gap:6px;font-size:12px;color:var(--hf-muted);margin-top:4px;line-height:1.4}
+.hint svg{margin-top:1px}
+.hint.w{color:var(--hf-warning);font-weight:600}
+.hint.d{color:var(--hf-danger);font-weight:500;font-size:13px}
+.hint.ok{color:var(--hf-success);font-weight:600}
+/* badges */
+.badge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:var(--hf-radius-control);font-size:12px;font-weight:600;white-space:nowrap;line-height:1}
+.badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+.badge.nodot::before{display:none}
+.t-ok{background:color-mix(in srgb,var(--hf-success) 12%,var(--hf-surface));color:var(--hf-success)}
+.t-warn{background:var(--hf-warning-soft);color:var(--hf-warning)}
+.t-info{background:var(--hf-active-soft);color:var(--hf-active)}
+.t-neutral{background:var(--hf-surface-muted);color:var(--hf-muted)}
+.t-danger{background:var(--hf-danger-soft);color:var(--hf-danger)}
+button.badge{border:0;cursor:pointer;height:28px}
+button.badge:hover{background:color-mix(in srgb,var(--hf-active) 16%,var(--hf-surface))}
+/* segmented */
+.seg{display:inline-flex;padding:2px;background:var(--hf-surface-muted);border:1px solid var(--hf-border);border-radius:8px;gap:2px}
+.seg [role="radio"]{min-height:38px;padding:4px 12px;border:1px solid transparent;border-radius:6px;background:transparent;font-size:13px;font-weight:500;color:var(--hf-muted);white-space:normal;line-height:1.2}
+.seg [role="radio"][aria-checked="true"]{background:var(--hf-surface);border-color:var(--hf-border);color:var(--hf-heading);font-weight:600}
+[data-theme="dark"] .seg [role="radio"][aria-checked="true"]{background:var(--hf-active-soft);border-color:var(--hf-active);color:var(--hf-active)}
+.seg [role="radio"]:focus-visible{outline-offset:-2px}
+.seg.full{display:flex}.seg.full [role="radio"]{flex:1}
+/* toggle chips */
+.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 14px;border:1px solid var(--hf-muted);border-radius:18px;background:var(--hf-surface);font-size:13px;font-weight:500;color:var(--hf-ink);line-height:1.2}
+.chip:hover{background:var(--hf-surface-muted)}
+.chip[aria-pressed="true"]{background:var(--hf-active-soft);border-color:var(--hf-active);color:var(--hf-active);font-weight:600}
+.chip .ck{display:none}
+.chip[aria-pressed="true"] .ck{display:inline}
+.chip[aria-disabled="true"]{border-color:var(--hf-border);background:var(--hf-page);color:var(--hf-muted);cursor:not-allowed}
+.chip.add{border-style:solid;border-color:var(--hf-border);color:var(--hf-action);font-weight:600}
+.chip.fixed{background:var(--hf-surface-muted);border-color:var(--hf-border);color:var(--hf-heading);font-weight:600;cursor:default}
+/* switch row */
+.swr{display:flex;align-items:center;gap:16px;min-height:48px;padding:12px 16px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);width:100%;background:var(--hf-surface);text-align:left}
+.swr .t{flex:1;min-width:0}
+.swr .t b{display:block;font-size:14px;font-weight:500;color:var(--hf-ink)}
+.swr .t span{display:block;font-size:13px;color:var(--hf-muted);line-height:1.4}
+.swr .st{font-size:12px;font-weight:600;color:var(--hf-muted);min-width:76px;text-align:right}
+.swr[aria-checked="true"] .st{color:var(--hf-active)}
+.trk{width:44px;height:24px;border-radius:12px;background:var(--hf-surface-muted);box-shadow:inset 0 0 0 1px var(--hf-muted);position:relative;flex:none}
+.trk::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--hf-muted)}
+[aria-checked="true"]>.trk{background:var(--hf-action);box-shadow:none}
+[aria-checked="true"]>.trk::after{left:23px;background:var(--hf-on-action)}
+.swr[aria-disabled="true"]{cursor:not-allowed}
+.swr[aria-disabled="true"] .t,.swr[aria-disabled="true"] .trk{opacity:.6}
+/* round mark */
+.mk{width:24px;height:24px;border-radius:50%;border:1.5px solid var(--hf-muted);flex:none;display:grid;place-items:center;color:transparent}
+[aria-checked="true"]>.mk,[aria-checked="true"] .mk,.mk.on{background:var(--hf-active);border-color:var(--hf-active);color:var(--hf-on-action)}
+.mk svg{width:14px;height:14px;stroke-width:3}
+[aria-disabled="true"] .mk{border-color:var(--hf-border);background:var(--hf-page)}
+/* selectable rows */
+.sl{border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);overflow:hidden;background:var(--hf-surface)}
+.sl>li+li{border-top:1px solid var(--hf-border)}
+.sel{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:10px 16px;border:0;background:transparent;text-align:left}
+.sel[aria-checked="true"]{background:var(--hf-active-soft)}
+.sel[aria-checked="true"] .nm{font-weight:600}
+.sel[aria-disabled="true"]{cursor:not-allowed}
+.sel:focus-visible{outline-offset:-2px}
+.sel .nm{display:block;color:var(--hf-heading);font-weight:500}
+.sel .sub{display:block;font-size:13px;color:var(--hf-muted);line-height:1.4}
+.count{font-size:13px;color:var(--hf-muted)}
+.count b{color:var(--hf-ink);font-weight:600}
+/* radio cards */
+.rcards{display:grid;gap:8px}
+.rcard{display:flex;gap:12px;align-items:flex-start;text-align:left;padding:12px 14px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);background:var(--hf-surface);min-height:56px;width:100%}
+.rcard:hover{border-color:var(--hf-field-border)}
+.rcard[aria-checked="true"]{background:var(--hf-active-soft);border-color:var(--hf-active)}
+.rcard b{display:block;font-weight:600;color:var(--hf-heading);font-size:14px}
+.rcard[aria-checked="true"] b{color:var(--hf-active)}
+.rcard span.d{display:block;font-size:13px;color:var(--hf-muted);margin-top:2px;line-height:1.4}
+/* panels */
+.pnl{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:var(--hf-radius-card);border:1px solid var(--hf-border);background:var(--hf-surface-muted);font-size:13px;line-height:1.45}
+.pnl svg{margin-top:1px;color:var(--hf-muted)}
+.pnl b{color:var(--hf-heading);font-weight:600}
+.pnl.w{background:var(--hf-warning-soft);border-color:transparent}
+.pnl.w svg,.pnl.w b{color:var(--hf-warning)}
+.pnl.d{background:var(--hf-danger-soft);border-color:var(--hf-danger-border)}
+.pnl.d svg,.pnl.d b{color:var(--hf-danger)}
+.pnl.ok{background:color-mix(in srgb,var(--hf-success) 12%,var(--hf-surface));border-color:transparent}
+.pnl.ok svg,.pnl.ok b{color:var(--hf-success)}
+/* plain table */
+.pt{width:100%;border-collapse:collapse;font-size:13px}
+.pt th{height:36px;padding:0 12px;background:var(--hf-table-head);color:var(--hf-muted);font-weight:600;text-align:left;border-bottom:1px solid var(--hf-border)}
+.pt td{padding:8px 12px;border-bottom:1px solid var(--hf-border);vertical-align:middle}
+.pt tr:last-child td{border-bottom:0}
+.pt .num{text-align:right;font-variant-numeric:tabular-nums}
+.pt .old{color:var(--hf-muted);text-decoration:line-through}
+.pt .new{color:var(--hf-heading);font-weight:600}
+.boxed{border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);overflow:hidden}
+/* shell */
+.frame{position:relative;width:1440px;height:900px;overflow:hidden;background:var(--hf-page)}
+.app{display:grid;grid-template-columns:240px minmax(0,1fr);height:100%}
+.side{display:flex;flex-direction:column;gap:4px;background:var(--hf-surface);border-right:1px solid var(--hf-border);padding:16px}
+.brand{display:flex;align-items:center;gap:10px;height:48px;margin-bottom:8px;font-weight:600;color:var(--hf-heading);font-size:16px}
+.branch{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:8px 12px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);background:var(--hf-surface);text-align:left;margin-bottom:12px}
+.branch:hover{border-color:var(--hf-field-border)}
+.branch .av,.bav{width:32px;height:32px;border-radius:var(--hf-radius-control);background:var(--hf-active-soft);color:var(--hf-active);display:grid;place-items:center;font-weight:600;flex:none;font-size:13px}
+.branch .bt{flex:1;min-width:0;line-height:1.25}
+.branch small{display:block;font-size:12px;color:var(--hf-muted)}
+.branch b{display:block;font-weight:600;color:var(--hf-heading)}
+.navgroup{display:flex;align-items:center;height:32px;padding:0 8px;font-size:12px;font-weight:600;letter-spacing:.06em;color:var(--hf-muted)}
+.navitem{display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;border-radius:var(--hf-radius-control);color:var(--hf-ink);font-weight:500;text-decoration:none}
+.navitem:hover{background:var(--hf-surface-muted)}
+.navitem[aria-current]{background:var(--hf-active-soft);color:var(--hf-active);font-weight:600}
+.sidefoot{display:flex;align-items:center;gap:12px;padding:16px 16px 0;border-top:1px solid var(--hf-border);margin:auto -16px 0;font-weight:600;color:var(--hf-heading)}
+.mg{width:32px;height:32px;border-radius:50%;background:var(--hf-surface-muted);display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--hf-ink)}
+.mainarea{display:flex;flex-direction:column;min-width:0;height:100%;position:relative;overflow:hidden}
+.top{display:flex;align-items:center;gap:12px;height:64px;padding:0 24px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border);flex:none}
+.crumbs{display:flex;align-items:center;gap:10px;color:var(--hf-muted);font-size:14px}
+.crumbs b{color:var(--hf-ink);font-weight:600}
+.top .sp{margin-left:auto;display:flex;gap:8px;align-items:center}
+.ctx{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--hf-muted)}
+.ctx b{color:var(--hf-heading);font-weight:600}
+.page{flex:1;overflow:auto;padding:24px}
+.ph{display:flex;align-items:flex-end;gap:12px;margin-bottom:24px}
+.ph .t{flex:1;min-width:0}
+.ph h1{font-size:2rem;line-height:1.25;font-weight:600;letter-spacing:-.045em;color:var(--hf-heading)}
+.ph p{font-size:.875rem;color:var(--hf-muted);max-width:62ch;margin-top:.35rem}
+.dim{position:absolute;inset:0;background:color-mix(in srgb,var(--hf-page) 72%,transparent);z-index:40}
+/* list table */
+.surface{background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);box-shadow:0 1px 2px color-mix(in srgb,var(--hf-ink) 5%,transparent);overflow:hidden}
+.toolbar{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--hf-border)}
+.search{position:relative;width:320px}
+.search svg{position:absolute;left:12px;top:13px;color:var(--hf-muted)}
+.search input{padding-left:40px}
+table.lt{width:100%;border-collapse:collapse;table-layout:fixed}
+.lt thead th{height:40px;padding:0 12px;background:var(--hf-table-head);font-size:13px;font-weight:600;color:var(--hf-muted);text-align:left;border-bottom:1px solid var(--hf-border)}
+.lt th.num,.lt td.num{text-align:right}
+.lt th.c,.lt td.c{text-align:center}
+.lt tbody td{padding:10px 12px;border-bottom:1px solid var(--hf-border);vertical-align:middle;height:64px}
+.lt tbody tr:last-child td{border-bottom:0}
+.lt tbody tr:hover td{background:color-mix(in srgb,var(--hf-surface-muted) 45%,var(--hf-surface))}
+.lt tbody tr.on td{background:var(--hf-active-soft)}
+.pn{font-weight:600;color:var(--hf-heading);display:block;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ps{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--hf-muted);margin-top:2px;white-space:nowrap}
+.figc{font-weight:600;color:var(--hf-heading);font-variant-numeric:tabular-nums}
+.rowact{width:44px;height:44px;border:0;background:transparent;border-radius:var(--hf-radius-control);display:inline-grid;place-items:center;color:var(--hf-muted)}
+.rowact:hover{background:var(--hf-surface-muted)}
+.rowmk{width:44px;height:44px;border:0;background:transparent;display:inline-grid;place-items:center;border-radius:var(--hf-radius-control)}
+.thumb{width:40px;height:40px;border-radius:8px;background:var(--hf-surface-muted);display:grid;place-items:center;color:var(--hf-muted);flex:none}
+.pcell{display:flex;align-items:center;gap:12px;min-width:0}
+/* slideover + sections */
+.slide{position:absolute;top:0;right:0;bottom:0;width:var(--w,820px);display:flex;flex-direction:column;background:var(--hf-surface);border-left:1px solid var(--hf-border);z-index:50;box-shadow:0 12px 32px color-mix(in srgb,var(--hf-ink) 16%,transparent);overflow:hidden}
+.hd{display:flex;align-items:flex-start;gap:8px;padding:20px 24px 16px;border-bottom:1px solid var(--hf-border);flex:none}
+.hd .ttl{flex:1;min-width:0}
+.meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--hf-muted);margin-bottom:4px}
+.meta b{color:var(--hf-heading);font-weight:600}
+.hd h2{font-size:22px;line-height:1.25;font-weight:600;letter-spacing:-.02em;color:var(--hf-heading)}
+.body{flex:1;min-height:0;overflow:auto;padding:4px 24px 24px}
+.sec{padding:20px 0;border-bottom:1px solid var(--hf-border)}
+.sec:last-child{border-bottom:0}
+.sech{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.sec h3{font-size:16px;font-weight:600;color:var(--hf-heading)}
+.sec>p.d,.sech+p.d{font-size:13px;color:var(--hf-muted);margin-bottom:12px;max-width:68ch}
+.g{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.span2{grid-column:span 2}.span3{grid-column:span 3}.span4{grid-column:1/-1}
+.foot{flex:none;display:flex;align-items:center;gap:12px;padding:12px 24px;border-top:1px solid var(--hf-border);background:var(--hf-surface)}
+.foot .sum{flex:1;min-width:0;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--hf-ink)}
+.foot .sum b{font-weight:600;color:var(--hf-heading)}
+/* dialog */
+.dlg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:var(--w,640px);max-height:calc(100% - 48px);display:flex;flex-direction:column;background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);box-shadow:0 12px 32px color-mix(in srgb,var(--hf-ink) 16%,transparent);z-index:60;overflow:hidden}
+.dlg.static{position:relative;left:auto;top:auto;transform:none;max-height:none}
+.dlg-hd{display:flex;align-items:flex-start;gap:12px;padding:20px 16px 8px 24px}
+.dlg-hd .ttl{flex:1;min-width:0;padding-top:4px}
+.dlg-hd h2{font-size:18px;line-height:1.3;font-weight:600;color:var(--hf-heading)}
+.dlg-hd p{font-size:13px;color:var(--hf-muted);margin-top:4px;line-height:1.45}
+.dlg-bd{padding:8px 24px 20px;overflow:auto;display:grid;gap:16px;align-content:start}
+.dlg-ft{display:flex;justify-content:flex-end;align-items:center;gap:12px;padding:16px 24px;border-top:1px solid var(--hf-border)}
+.dlg-ft .sum{margin-right:auto;font-size:13px;color:var(--hf-muted)}
+.x{width:44px;height:44px;border:0;background:transparent;border-radius:var(--hf-radius-control);display:grid;place-items:center;color:var(--hf-muted);flex:none}
+.x:hover{background:var(--hf-surface-muted)}
+.blk h4{font-size:13px;font-weight:600;color:var(--hf-heading);margin-bottom:8px;display:flex;align-items:center;gap:8px}
+.blk h4 .count{margin-left:auto;font-weight:400}
+/* popover + menu */
+.pop{position:absolute;z-index:45;background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);box-shadow:0 12px 32px color-mix(in srgb,var(--hf-ink) 16%,transparent);padding:4px}
+.menu li button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:0 12px;border:0;background:transparent;border-radius:var(--hf-radius-control);text-align:left;font-weight:500;color:var(--hf-ink)}
+.menu li button:hover{background:var(--hf-surface-muted)}
+.menu li button:disabled{color:var(--hf-muted);cursor:not-allowed}
+.menu .sepr{height:1px;background:var(--hf-border);margin:4px 0}
+.menu .danger{color:var(--hf-danger)}
+/* result list */
+.res{border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);overflow:hidden}
+.res>li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:4px 12px;align-items:start;padding:12px 16px}
+.res>li+li{border-top:1px solid var(--hf-border)}
+.res .ri{margin-top:2px}
+.res [data-tone="ok"] .ri{color:var(--hf-success)}
+.res [data-tone="warn"] .ri{color:var(--hf-warning)}
+.res [data-tone="danger"] .ri{color:var(--hf-danger)}
+.res [data-tone="muted"] .ri{color:var(--hf-muted)}
+.res .rt{font-weight:600;color:var(--hf-heading);display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
+.res .rx{font-size:13px;color:var(--hf-muted);line-height:1.45;margin-top:2px}
+.res .ra{display:flex;gap:8px;align-items:center;align-self:center}
+/* skeleton */
+.sk{background:color-mix(in srgb,var(--hf-ink) 16%,var(--hf-surface));border-radius:var(--hf-radius-control)}
+/* board strip */
+.strip{display:grid;grid-template-columns:minmax(0,440px) minmax(0,1fr) auto;gap:24px;align-items:start;padding:16px 24px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border)}
+.strip .k{font-size:12px;font-weight:600;color:var(--hf-muted);letter-spacing:.04em}
+.strip h1{font-size:18px;line-height:1.3;font-weight:600;color:var(--hf-heading);margin:2px 0 4px}
+.strip .to{font-size:13px;color:var(--hf-ink);line-height:1.45}
+.strip .to b{font-weight:600}
+.why h2{font-size:12px;font-weight:600;color:var(--hf-muted);letter-spacing:.04em;margin-bottom:4px}
+.why ul{columns:2;column-gap:24px;font-size:12.5px;line-height:1.45;color:var(--hf-ink)}
+.why li{break-inside:avoid;padding-left:14px;position:relative;margin-bottom:4px}
+.why li::before{content:"";position:absolute;left:2px;top:7px;width:5px;height:5px;border-radius:50%;background:var(--hf-gold)}
+.why li b{font-weight:600;color:var(--hf-heading)}
+.flabel{display:flex;align-items:baseline;gap:12px;padding:16px 24px 8px;font-size:13px;color:var(--hf-muted)}
+.flabel b{font-size:14px;color:var(--hf-heading);font-weight:600}
+.note{background:var(--hf-gold-soft);color:var(--hf-gold-ink);border:1px dashed var(--hf-gold-ink);border-radius:var(--hf-radius-card);padding:10px 12px;font-size:12.5px;line-height:1.45}
+.note b{font-weight:600}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+.brl{border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);overflow:hidden;margin-top:16px}
+.brh{display:grid;grid-template-columns:minmax(0,1fr) 300px 148px;gap:16px;align-items:center;height:36px;padding:0 16px;background:var(--hf-table-head);font-size:13px;font-weight:600;color:var(--hf-muted);border-bottom:1px solid var(--hf-border)}
+.br{border-bottom:1px solid var(--hf-border)}
+.br:last-child{border-bottom:0}
+.brr{display:grid;grid-template-columns:minmax(0,1fr) 300px 148px;gap:16px;align-items:center;padding:12px 16px}
+.brn{display:flex;align-items:center;gap:10px;min-width:0}
+.brn b{display:block;font-weight:600;color:var(--hf-heading)}
+.brn small{display:block;font-size:12px;color:var(--hf-muted);line-height:1.35}
+.stockin .field{text-align:right;font-variant-numeric:tabular-nums}
+.ovr{margin:0 16px 16px 58px;padding:16px;border-left:3px solid var(--hf-active);background:color-mix(in srgb,var(--hf-surface-muted) 45%,var(--hf-surface));border-radius:0 var(--hf-radius-card) var(--hf-radius-card) 0}
+.ovr h4{font-size:13px;font-weight:600;color:var(--hf-heading);margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.own{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;border-radius:var(--hf-radius-control);background:var(--hf-active-soft);color:var(--hf-active);font-size:12px;font-weight:600}
+.inhrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.addf{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px}
+.addf>span{font-size:13px;color:var(--hf-muted);margin-right:4px}
+.scrollhint{font-size:12px}
+
+.frame{height:auto}
+.brtag{display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--hf-heading);white-space:nowrap}
+.brtag .t{width:20px;height:20px;border-radius:4px;background:var(--hf-active-soft);color:var(--hf-active);display:inline-grid;place-items:center;font-size:11px;font-weight:600}
+.brtag.n .t{background:var(--hf-surface-muted);color:var(--hf-heading)}
+.fig{font-variant-numeric:tabular-nums}
+.r{text-align:right}
+.neg{color:var(--hf-warning);font-weight:600}
+.arr{color:var(--hf-muted);display:inline-flex;vertical-align:middle}
+/* sale detail */
+.sdh{display:flex;align-items:center;gap:12px;padding:12px 24px;background:var(--hf-surface);border-bottom:1px solid var(--hf-border);flex:none}
+.sdh .id{flex:1;min-width:0}
+.sdt{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.sdt h1,.sdt .tt{font-size:22px;line-height:1.25;font-weight:600;letter-spacing:-.02em;color:var(--hf-heading)}
+.sdmeta{font-size:13px;color:var(--hf-muted);margin-top:2px}
+.sdtot{text-align:right;margin-right:4px}
+.sdtot small{display:block;font-size:12px;color:var(--hf-muted)}
+.sdtot b{display:block;font-size:20px;font-weight:600;color:var(--hf-heading);font-variant-numeric:tabular-nums;line-height:1.2}
+.sdb{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:24px;padding:24px;max-width:1180px;margin:0 auto;width:100%}
+.sdb .col{display:grid;gap:24px;align-content:start}
+.card{background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);padding:16px}
+.card>h3,.card .ch{font-size:16px;font-weight:600;color:var(--hf-heading);margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;font-size:14px;margin:0}
+.kv dt{color:var(--hf-muted);font-size:13px}
+.kv dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;color:var(--hf-ink)}
+.kv dd.b{font-weight:600;color:var(--hf-heading)}
+.il>li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;padding:10px 0;border-top:1px solid var(--hf-border)}
+.il>li:first-child{border-top:0;padding-top:0}
+.il .nm{display:block;font-weight:600;color:var(--hf-heading)}
+.il .sub{display:block;font-size:13px;color:var(--hf-muted)}
+.il .amt{font-weight:600;color:var(--hf-heading);text-align:right;font-variant-numeric:tabular-nums}
+.tl>li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px;padding:8px 0;position:relative}
+.tl>li:not(:last-child)::before{content:"";position:absolute;left:15.5px;top:40px;bottom:-8px;width:1px;background:var(--hf-border)}
+.tl .tile{width:32px;height:32px;border-radius:50%;background:var(--hf-active-soft);color:var(--hf-active);display:grid;place-items:center}
+.tl .tile.mu{background:var(--hf-surface-muted);color:var(--hf-muted)}
+.tl b{display:block;font-size:14px;font-weight:500;color:var(--hf-heading)}
+.tl p{font-size:13px;color:var(--hf-ink);line-height:1.45}
+.tl small{display:block;font-size:13px;color:var(--hf-muted)}
+/* banner */
+.bnr{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);background:var(--hf-active-soft)}
+.bnr>svg{color:var(--hf-active);margin-top:2px}
+.bnr .tx{flex:1;min-width:0}
+.bnr b{display:block;font-weight:600;color:var(--hf-heading)}
+.bnr p{font-size:13px;color:var(--hf-ink);line-height:1.45;margin-top:2px}
+/* preview */
+.impact{display:grid;gap:10px;padding:14px 16px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);background:var(--hf-page)}
+.impact li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:10px;font-size:13px;line-height:1.45}
+.impact li>svg{color:var(--hf-active);margin-top:1px}
+.impact li.mu>svg{color:var(--hf-muted)}
+.impact b{color:var(--hf-heading);font-weight:600}
+.lines{border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);overflow:hidden;background:var(--hf-surface)}
+.lnh,.ln{display:grid;grid-template-columns:minmax(0,1fr) 118px 196px;gap:16px;align-items:start;padding:12px 16px}
+.lnh{padding-top:0;padding-bottom:0;height:36px;align-items:center;background:var(--hf-table-head);font-size:13px;font-weight:600;color:var(--hf-muted);border-bottom:1px solid var(--hf-border)}
+.lnw+.lnw{border-top:1px solid var(--hf-border)}
+.lnw.pend{background:var(--hf-warning-soft)}
+.ln .nm{display:block;font-weight:600;color:var(--hf-heading);line-height:1.35;overflow-wrap:anywhere}
+.ln .sub{display:block;font-size:13px;color:var(--hf-muted);line-height:1.4;margin-top:2px}
+.ln .amt{text-align:right;font-weight:600;color:var(--hf-heading);font-variant-numeric:tabular-nums}
+.ln .amt small{display:block;font-weight:400;font-size:12px;color:var(--hf-muted)}
+.ln .dst{display:grid;gap:4px;justify-items:end;text-align:right}
+.stk{font-size:13px;color:var(--hf-ink);font-variant-numeric:tabular-nums;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.stk.w{color:var(--hf-warning);font-weight:600}
+.rsv{margin:0 16px 14px;padding:14px 16px;border-left:3px solid var(--hf-warning);background:var(--hf-surface);border-radius:0 var(--hf-radius-card) var(--hf-radius-card) 0;display:grid;gap:12px}
+.rsv.done{border-left-color:var(--hf-border)}
+.rsv h4{font-size:13px;font-weight:600;color:var(--hf-heading)}
+.cands{border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);overflow:hidden}
+.cands>li+li{border-top:1px solid var(--hf-border)}
+.why2{display:inline-flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.pays{border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);overflow:hidden}
+.payh,.pay{display:grid;grid-template-columns:minmax(0,1fr) 110px minmax(0,260px);gap:16px;align-items:center;padding:12px 16px}
+.payh{height:36px;padding-top:0;padding-bottom:0;background:var(--hf-table-head);font-size:13px;font-weight:600;color:var(--hf-muted);border-bottom:1px solid var(--hf-border)}
+.pay+.pay{border-top:1px solid var(--hf-border)}
+.pay .m{display:flex;gap:10px;align-items:flex-start}
+.pay .m>svg{color:var(--hf-muted);margin-top:2px}
+.pay .m b{display:block;font-weight:600;color:var(--hf-heading)}
+.pay .m small{display:block;font-size:13px;color:var(--hf-muted)}
+.pay .a{text-align:right;font-weight:600;color:var(--hf-heading);font-variant-numeric:tabular-nums}
+.pay .to{font-size:13px;color:var(--hf-ink)}
+.tills{display:grid;gap:8px}
+.lbl-row{display:flex;align-items:baseline;gap:8px;justify-content:space-between}
+.counter{font-size:12px;color:var(--hf-muted);font-variant-numeric:tabular-nums}
+.ft-note{display:flex;align-items:flex-start;gap:6px;font-size:12px;color:var(--hf-muted);line-height:1.4}
+.ft-note svg{margin-top:1px}
+.issue{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);background:var(--hf-surface-muted);font-size:13px}
+.issue .w{color:var(--hf-warning);font-weight:600;display:inline-flex;gap:6px;align-items:center}
+.issue.ok .w{color:var(--hf-success)}
+.alert{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:var(--hf-radius-card);border:1px solid var(--hf-danger-border);background:var(--hf-danger-soft);font-size:13px;line-height:1.45;color:var(--hf-ink)}
+.alert>svg{color:var(--hf-danger);margin-top:1px}
+.alert b{display:block;color:var(--hf-danger);font-weight:600;font-size:14px}
+.alert .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.secnum{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--hf-surface-muted);color:var(--hf-heading);font-size:12px;font-weight:600;flex:none}
+.sech .count{margin-left:auto}
+/* step strip */
+.steps{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.steps li{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--hf-muted)}
+.steps li+li::before{content:"";width:24px;height:1px;background:var(--hf-border);margin-right:0}
+.steps .c{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--hf-muted);font-size:12px;flex:none}
+.steps [data-s="done"] .c{background:var(--hf-success);border-color:var(--hf-success);color:var(--hf-surface)}
+.steps [data-s="done"]{color:var(--hf-ink)}
+.steps [data-s="cur"] .c{background:var(--hf-action);border-color:var(--hf-action);color:var(--hf-on-action)}
+.steps [data-s="cur"]{color:var(--hf-heading)}
+.steps .c svg{width:12px;height:12px;stroke-width:3}
+/* check list */
+.chk{border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);overflow:hidden}
+.chk>div{display:grid;grid-template-columns:180px minmax(0,1fr) auto;gap:16px;align-items:start;padding:12px 16px;font-size:14px}
+.chk>div+div{border-top:1px solid var(--hf-border)}
+.chk dt{font-size:13px;font-weight:600;color:var(--hf-muted)}
+.chk dd{margin:0;line-height:1.45}
+.chk dd small{display:block;font-size:13px;color:var(--hf-muted)}
+/* toast */
+.toast{display:grid;grid-template-columns:36px minmax(0,1fr) 44px;gap:12px;align-items:start;width:360px;padding:16px;background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);box-shadow:0 12px 32px -12px color-mix(in srgb,var(--hf-ink) 28%,transparent),0 2px 6px color-mix(in srgb,var(--hf-ink) 6%,transparent);position:relative;overflow:hidden}
+.toast .tt{width:36px;height:36px;border-radius:var(--hf-radius-control);display:grid;place-items:center;background:color-mix(in srgb,var(--hf-success) 12%,var(--hf-surface));color:var(--hf-success)}
+.toast b{display:block;font-size:14px;font-weight:600;color:var(--hf-heading)}
+.toast p{font-size:13px;color:var(--hf-ink);line-height:1.45;margin-top:2px}
+.toast .x{margin:-10px -10px 0 0}
+.toast .bar{position:absolute;left:0;bottom:0;height:3px;width:62%;background:var(--hf-success)}
+.toast .acts{margin-top:8px;display:flex;gap:8px}
+/* section label inside boards */
+.zone{padding:24px;display:grid;gap:16px}
+.zone>h2{font-size:16px;font-weight:600;color:var(--hf-heading);display:flex;gap:8px;align-items:center}
+.zone>p.d{font-size:13px;color:var(--hf-muted);max-width:90ch;margin-top:-8px}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:var(--hf-radius-control);background:var(--hf-surface-muted);color:var(--hf-heading);font-size:12px;font-weight:600}
+.state{background:var(--hf-surface);border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);overflow:hidden;display:flex;flex-direction:column}
+.state>header{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--hf-border);background:var(--hf-table-head);font-size:13px;font-weight:600;color:var(--hf-muted)}
+.state>header b{color:var(--hf-heading)}
+.state>.in{padding:16px;display:grid;gap:12px;align-content:start}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;align-items:start}
+.spin{animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+.bl{border:1px solid var(--hf-border);border-radius:var(--hf-radius-card);overflow:hidden;background:var(--hf-surface)}
+.bl>li{display:grid;grid-template-columns:20px minmax(0,1fr);gap:4px 12px;padding:14px 16px}
+.bl>li+li{border-top:1px solid var(--hf-border)}
+.bl .ri{color:var(--hf-warning);margin-top:2px}
+.bl b{font-weight:600;color:var(--hf-heading)}
+.bl p{font-size:13px;color:var(--hf-ink);line-height:1.45;margin-top:2px}
+.bl .nx{font-size:13px;color:var(--hf-muted);margin-top:4px}
+.bl .nx strong{color:var(--hf-ink);font-weight:600}
+.bl .ac{margin-top:8px;display:flex;gap:8px;flex-wrap:wrap}
+.cat{width:100%;border-collapse:collapse;font-size:13px;background:var(--hf-surface)}
+.cat th,.cat td{padding:10px 12px;border-bottom:1px solid var(--hf-border);text-align:left;vertical-align:top;line-height:1.45}
+.cat thead th{background:var(--hf-table-head);color:var(--hf-muted);font-weight:600;height:40px}
+.cat tbody tr:last-child>*{border-bottom:0}
+.cat td.c{color:var(--hf-muted);font-size:12px;font-weight:600;white-space:nowrap}
+.cat td b{display:flex;gap:6px;align-items:flex-start;color:var(--hf-heading);font-weight:600}
+.cat td b svg{color:var(--hf-warning);margin-top:2px}
+
+</style>
+</head>
+<body>
+<header class="strip" aria-label="Acerca de este tablero">
+  <div><p class="k">MOVER VENTA A OTRA SUCURSAL · 05 · VENTAS BLOQUEADAS · S7</p><h1>Cuando no se puede mover: cada motivo en palabras y qué hacer</h1><p class="to"><b>Gana:</b> el mismo panel abre siempre y explica en vez de esconder: todos los motivos a la vez (no uno por intento), cada uno con su siguiente paso; los bloqueos del destino viven en la tarjeta de esa sucursal. <b>Pierde:</b> abrir el panel para descubrir que no se puede cuesta un clic; a cambio, el ⋮ no necesita consultar la elegibilidad de cada venta antes de abrirse.</p></div>
+  <section class="why" aria-label="Por qué"><h2>POR QUÉ · fuentes en odd/research/move-sale.md</h2><ul><li><b>Business Central (R7):</b> no deja corregir una factura pagada y manda a otro camino; aquí cada bloqueo nombra su camino.</li><li><b>Loyverse (R5):</b> no cancela un recibo con devolución activa hasta cancelar la devolución; mismo principio con devoluciones y abonos.</li><li><b>NetSuite (R9):</b> una línea ya surtida queda atada a su ubicación; aquí los pedidos con entrega se bloquean en v1.</li><li><b>NN/g errores (U4):</b> en palabras, precisos y con consejo útil; nunca un código suelto.</li><li><b>Jira (R11):</b> mover pide permisos en los dos proyectos; aquí «Mover ventas» en Centro y en Norte, y ser miembro de las dos.</li></ul></section>
+  <button class="btn btn-outline" type="button" data-theme-toggle aria-pressed="false"><svg class="i sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>Tema oscuro</button>
+</header>
+<section class="frame" aria-label="Maqueta: panel con una venta que no se puede mover" style="height:900px">
+<div class="app"><aside class="side" aria-label="Navegación principal">
+  <div class="brand"><svg viewBox="0 0 48 48" width="36" height="36" role="img" aria-label="HoundFe"><rect width="48" height="48" rx="12" fill="var(--hf-heading)"/><g fill="var(--hf-gold)"><ellipse cx="24" cy="31" rx="8" ry="6.5"/><ellipse cx="14" cy="22" rx="3.6" ry="4.6"/><ellipse cx="22" cy="15" rx="3.6" ry="4.6"/><ellipse cx="30" cy="15" rx="3.6" ry="4.6"/><ellipse cx="38" cy="22" rx="3.6" ry="4.6"/></g></svg><span>HoundFe</span></div>
+  <button class="branch" type="button" aria-label="Sucursal de trabajo: Sucursal Centro. Cambiar de sucursal"><span class="av" aria-hidden="true">C</span><span class="bt"><small>Sucursal de trabajo</small><b>Sucursal Centro</b></span><svg class="i sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
+  <nav aria-label="Módulos"><div class="navgroup">VENTAS</div><a class="navitem" href="#pos">Punto de venta</a><a class="navitem" href="#ventas" aria-current="page">Ventas</a><a class="navitem" href="#caja">Caja</a><div class="navgroup">INVENTARIO</div><a class="navitem" href="#productos">Productos</a><a class="navitem" href="#kardex">Kardex</a><div class="navgroup">CLIENTES</div><a class="navitem" href="#clientes">Clientes</a></nav>
+  <div class="sidefoot"><span class="mg" aria-hidden="true">LM</span>Laura Méndez</div>
+</aside><div class="mainarea"><header class="top"><nav class="crumbs" aria-label="Ruta"><span>Ventas</span><span aria-hidden="true">›</span><b>Venta A-202612-000149</b></nav><span class="sp ctx"><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9 4.5 4h15L21 9"/><path d="M3 9h18v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M5 13v7h14v-7"/><path d="M10 20v-4h4v4"/></svg>Estás en <b>Sucursal Centro</b></span></header>
+<header class="sdh">
+  <button class="btn btn-ghost btn-icon" type="button" aria-label="Volver a ventas"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button>
+  <div class="id"><div class="sdt"><span class="tt">Venta A-202612-000149</span><span class="badge t-ok">Pagada</span><span class="badge t-ok">Entregada</span></div><p class="sdmeta">Sucursal Centro · 13 dic, 18:42</p></div>
+  <div class="sdtot"><small>Total</small><b>$742.00</b></div>
+  <button class="btn btn-ghost btn-icon" type="button" aria-label="Más acciones de la venta" aria-haspopup="menu"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg></button>
+</header>
+<main class="page" style="padding:0"><div class="sdb"><div class="col"><section class="card" aria-label="Productos"><h3>Productos <span class="count">· 3</span></h3><ul class="il">
+<li><span><span class="nm">Croqueta Pro Plan Perro Adulto Raza Mediana 2 kg</span><span class="sub">1 × $229.00</span></span><span class="amt">$229.00</span></li><li><span><span class="nm">Shampoo de avena Bio-Groom 355 ml</span><span class="sub">1 × $149.00</span></span><span class="amt">$149.00</span></li><li><span><span class="nm">Collar ajustable Kong Chico</span><span class="sub">1 × $129.00 · Promoción −$18.00</span></span><span class="amt">$111.00</span></li>
+</ul></section><section class="card" aria-label="Datos de la venta"><h3>Datos de la venta</h3><dl class="kv"><dt>Cajero</dt><dd>Laura Méndez</dd><dt>Vendedor</dt><dd>—</dd><dt>Cliente</dt><dd class="b">Roberto Pérez Gómez</dd><dt>Lista de precios</dt><dd>Público</dd><dt>Métodos de pago</dt><dd>Efectivo, Tarjeta</dd></dl></section></div><div class="col"><section class="card" aria-label="Totales"><h3>Totales</h3><dl class="kv"><dt>Subtotal</dt><dd>$507.00</dd><dt>Descuentos</dt><dd>−$18.00</dd><dt>Total</dt><dd class="b">$489.00</dd><dt>Pagado</dt><dd>$489.00</dd></dl></section><section class="card" aria-label="Pagos"><h3>Pagos</h3><ul class="il">
+<li><span><span class="nm">Efectivo</span><span class="sub">13 dic, 18:42 · Caja 1</span></span><span class="amt">$300.00</span></li>
+<li><span><span class="nm">Tarjeta de débito</span><span class="sub">Terminal BBVA · ref. 482913</span></span><span class="amt">$189.00</span></li></ul></section></div></div></main><div class="dim"></div>
+<section class="slide" role="dialog" aria-modal="true" aria-labelledby="x-t" style="--w:720px">
+  <header class="hd"><div class="ttl"><p class="meta">Venta <b>A-202612-000149</b> · Sucursal Centro · 12 dic, 13:05 · <b>$742.00</b></p><h2 id="x-t">Mover venta a otra sucursal</h2></div><button class="x" type="button" aria-label="Cerrar"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></header>
+  <div class="body"><section class="sec"><div class="pnl w" role="status"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span><b>Esta venta no se puede mover</b><br>Tiene 2 motivos. Mientras sigan, no hay vista previa; no se cambió nada.</span></div>
+  <ul class="bl" style="margin-top:16px" aria-label="Motivos">
+  <li><span class="ri"><svg class="i sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></span><div><b>Tiene una devolución</b><p>El 13 dic se devolvió «Arnés acolchado Ruffwear M» ($380.00) en Centro. Moverla separaría la venta de su devolución.</p><p class="nx"><strong>Qué hacer:</strong> cancela esta venta en Centro y regístrala de nuevo en Norte.</p><div class="ac"><button class="btn btn-outline" type="button">Ver devolución</button></div></div></li>
+  <li><span class="ri"><svg class="i sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg></span><div><b>Se pagó en parte con saldo a favor</b><p>$100.00 salieron del saldo a favor de Roberto Pérez Gómez en Centro.</p><p class="nx"><strong>Qué hacer:</strong> al cancelar, el saldo vuelve a Centro; después regístrala en Norte.</p></div></li>
+  </ul>
+  <p class="hint" style="margin-top:12px"><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>¿Crees que es un error? Un gerente de Centro puede revisarlo contigo; estos motivos protegen cortes, devoluciones y saldos que ya se cerraron.</p></section></div>
+  <footer class="foot"><span class="grow"></span><button class="btn btn-outline" type="button">Cerrar</button></footer>
+</section></div></div>
+</section>
+<section class="zone" aria-labelledby="z-dst"><h2 id="z-dst"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9 4.5 4h15L21 9"/><path d="M3 9h18v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M5 13v7h14v-7"/><path d="M10 20v-4h4v4"/></svg>Bloqueos del destino: en la tarjeta de cada sucursal</h2>
+<p class="d">La venta sí se puede mover, pero no a cualquier lado. Una sucursal bloqueada sigue visible, deshabilitada, con el motivo y el arreglo. Si ninguna sirve, el panel lo dice arriba y no muestra vista previa.</p>
+<div class="grid2"><article class="state"><header><b>Destinos con un bloqueo</b></header><div class="in">
+  <div class="rcards" role="radiogroup" aria-label="Sucursal destino">
+  <button class="rcard" type="button" role="radio" aria-checked="true"><span class="mk" aria-hidden="true"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg></span><span><b>Sucursal Norte</b><span class="d">Caja 1 abierta · puedes mover ventas aquí</span></span></button>
+  <button class="rcard" type="button" role="radio" aria-checked="false" aria-disabled="true" tabindex="-1" aria-describedby="d-sur"><span class="mk" aria-hidden="true"></span><span><b style="color:var(--hf-muted)">Sucursal Sur</b><span class="d" id="d-sur"><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Sin caja abierta donde puedas registrar. Que alguien de Sur abra una; luego «Revisar de nuevo».</span></span></button>
+  </div><p class="hint"><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>Solo aparecen las sucursales donde eres miembro y tienes «Mover ventas». ¿Falta una? Pide la membresía o el permiso allá.</p></div></article>
+<article class="state"><header><b>Ninguna sucursal disponible</b></header><div class="in">
+  <div class="pnl w" role="status"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span><b>No hay una sucursal a la que puedas moverla</b><br>Sur es tu única otra sucursal con «Mover ventas» y no tiene caja abierta. Las sucursales donde no eres miembro o no tienes el permiso no aparecen.</span></div>
+  <p class="hint">Footer: solo «Cerrar». Sin botón principal deshabilitado que no explique nada.</p>
+  <div class="pnl" style="background:var(--hf-surface)"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m17 8 5 5"/><path d="m22 8-5 5"/></svg><span><b>Quien pertenece a una sola sucursal</b> no ve «Mover a otra sucursal…» en el ⋮: no hace ninguna consulta entre sucursales (regla del sistema).</span></div></div></article></div>
+</section>
+<section class="zone" aria-labelledby="z-cat"><h2 id="z-cat"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Catálogo de motivos (doc 79 §2)</h2>
+<p class="d">El texto sale del código, nunca del mensaje del servidor tal cual. Los montos, fechas y productos vienen de la venta. «SAME_BRANCH» nunca se ve: la sucursal actual no aparece como destino. Como la lista de destinos ya excluye sucursales sin membresía, sin permiso o desactivadas, esos tres llegan solo si cambian mientras revisas (respuesta 422 al mover) y se muestran como error del paso «Mover», con «Revisar de nuevo».</p>
+<div class="boxed"><table class="cat"><caption class="sr">Motivos de bloqueo con su texto y el siguiente paso</caption><colgroup><col style="width:110px"><col style="width:200px"><col style="width:360px"><col><col></colgroup>
+<thead><tr><th scope="col">Dónde</th><th scope="col">Código</th><th scope="col">Título</th><th scope="col">Por qué</th><th scope="col">Qué hacer</th></tr></thead><tbody>
+<tr><td>Venta</td><td class="c">INVOICED</td><td><b><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>Tiene factura</b></td><td>Una venta facturada no se mueve: el CFDI dice Sucursal Centro.</td><td>Quien factura cancela la factura; después puedes moverla y facturar en Norte.</td></tr><tr><td>Venta</td><td class="c">HAS_REFUNDS</td><td><b><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>Tiene una devolución o reembolso</b></td><td>La devolución del 13 dic quedó en Centro y moverla la separaría de su venta.</td><td>Cancela esta venta en Centro y regístrala de nuevo en Norte.</td></tr><tr><td>Venta</td><td class="c">NOT_FULLY_PAID</td><td><b><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>Tiene saldo pendiente: $189.00</b></td><td>Solo se mueven ventas pagadas completas.</td><td>Registra el pago que falta y vuelve a intentar.</td></tr><tr><td>Venta</td><td class="c">HAS_LATER_PAYMENTS</td><td><b><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>Tiene abonos posteriores</b></td><td>El abono del 15 dic se cobró en otra caja; moverla descuadraría ese corte.</td><td>Cancela esta venta en Centro y regístrala de nuevo en Norte.</td></tr><tr><td>Venta</td><td class="c">STORE_CREDIT_PAID</td><td><b><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>Se pagó en parte con saldo a favor</b></td><td>$100.00 salieron del saldo a favor de Centro; moverla cambiaría lo que una sucursal le debe a la otra.</td><td>Cancela esta venta (el saldo vuelve a Centro) y regístrala en Norte.</td></tr><tr><td>Venta</td><td class="c">IN_FULFILLMENT</td><td><b><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>Es un pedido con entrega</b></td><td>Envíos, entrega a domicilio, rutas, «recoger en tienda» y apartados no se mueven en esta versión, aunque no tengan guía.</td><td>Si el pedido aún no sale, cancélalo y créalo en Norte.</td></tr><tr><td>Venta</td><td class="c">HAS_LOTS · HAS_BULK</td><td><b><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>Lleva productos con lote o a granel</b></td><td>«Alimento Nupec a granel» se vende por peso y su lote no existe en Norte.</td><td>Cancela esta venta y regístrala en Norte.</td></tr><tr><td>Venta</td><td class="c">HAS_BACKORDERS</td><td><b><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>Usó pedidos por reposición</b></td><td>Parte de la venta espera mercancía pedida para Centro.</td><td>Espera a que se entregue o cancela la reposición.</td></tr><tr><td>Venta</td><td class="c">PENDING_REQUESTS</td><td><b><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>Tiene solicitudes del bot sin resolver</b></td><td>Hay un comprobante de pago esperando revisión.</td><td>Resuelve la solicitud y vuelve a intentar.</td></tr><tr><td>Venta</td><td class="c">CANCELED</td><td><b><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>Está cancelada</b></td><td>Ya devolvió su stock y su dinero; no queda nada que mover.</td><td>Si la venta sí ocurrió, regístrala en Norte.</td></tr><tr><td>Venta</td><td class="c">ALREADY_MOVED</td><td><b><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg>Ya se movió a Sucursal Norte</b></td><td>Ahora es A-202612-000031 en Norte.</td><td>Para moverla otra vez, hazlo desde la venta de Norte.</td></tr><tr><td>Venta</td><td class="c">NOT_CONFIRMED</td><td><b><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg>Es un borrador</b></td><td>Solo se mueven ventas cobradas. (El ⋮ de un borrador no ofrece moverla.)</td><td>Cobra el borrador o ábrelo en la sucursal correcta.</td></tr><tr><td>Tú, aquí</td><td class="c">NO_PERMISSION</td><td><b><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>No tienes permiso para mover ventas en Sucursal Centro</b></td><td>Mover pide el permiso «Mover ventas» en las dos sucursales.</td><td>Pídelo a quien administra los permisos de Centro.</td></tr><tr><td>Destino</td><td class="c">NO_PERMISSION</td><td><b><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>No tienes permiso para mover ventas en Sucursal Norte</b></td><td>Eres miembro de Norte, pero sin «Mover ventas» allá.</td><td>Pídelo a quien administra los permisos de Norte.</td></tr><tr><td>Destino</td><td class="c">NOT_A_MEMBER</td><td><b><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m17 8 5 5"/><path d="m22 8-5 5"/></svg>No eres miembro de Sucursal Norte</b></td><td>Solo puedes mover a sucursales donde eres miembro.</td><td>Pide que te agreguen a Norte, o que la mueva alguien que sea miembro de las dos.</td></tr><tr><td>Destino</td><td class="c">NO_OPEN_TILL_AT_TARGET</td><td><b><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>Norte no tiene una caja abierta donde puedas registrar</b></td><td>El dinero solo entra a una caja abierta.</td><td>Que alguien de Norte abra una caja; luego «Revisar de nuevo».</td></tr><tr><td>Destino</td><td class="c">TARGET_INACTIVE</td><td><b><svg class="i xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>Sucursal Poniente está desactivada</b></td><td>No recibe ventas.</td><td>Elige otra sucursal o pide que la reactiven.</td></tr>
+</tbody></table></div></section>
+<script>
+(function(){
+const fire=(el)=>el.dispatchEvent(new CustomEvent('hf-change',{bubbles:true}));
+document.addEventListener('click',function(e){
+  const t=e.target;
+  const th=t.closest('[data-theme-toggle]');
+  if(th){const d=document.documentElement;const dark=d.getAttribute('data-theme')==='dark';if(dark)d.removeAttribute('data-theme');else d.setAttribute('data-theme','dark');document.querySelectorAll('[data-theme-toggle]').forEach(function(b){b.setAttribute('aria-pressed',String(!dark))});return}
+  const chip=t.closest('.chip[aria-pressed]');
+  if(chip){if(chip.getAttribute('aria-disabled')==='true')return;const g=chip.closest('[data-single]');if(g){g.querySelectorAll('.chip[aria-pressed]').forEach(function(c){c.setAttribute('aria-pressed',String(c===chip))})}else chip.setAttribute('aria-pressed',String(chip.getAttribute('aria-pressed')!=='true'));fire(chip);return}
+  const rad=t.closest('[role="radio"]');
+  if(rad){const g=rad.closest('[role="radiogroup"]');if(!g||rad.getAttribute('aria-disabled')==='true')return;g.querySelectorAll('[role="radio"]').forEach(function(b){if(b.closest('[role="radiogroup"]')!==g)return;b.setAttribute('aria-checked',String(b===rad));b.tabIndex=b===rad?0:-1});fire(rad);return}
+  const ex=t.closest('[aria-expanded][aria-controls]');
+  if(ex){const tg=document.getElementById(ex.getAttribute('aria-controls'));const o=ex.getAttribute('aria-expanded')!=='true';ex.setAttribute('aria-expanded',String(o));if(tg)tg.hidden=!o;fire(ex);return}
+});
+document.addEventListener('keydown',function(e){
+  const rad=e.target.closest&&e.target.closest('[role="radio"]');
+  if(rad&&['ArrowRight','ArrowDown','ArrowLeft','ArrowUp'].indexOf(e.key)>-1){const g=rad.closest('[role="radiogroup"]');const all=Array.prototype.filter.call(g.querySelectorAll('[role="radio"]'),function(b){return b.getAttribute('aria-disabled')!=='true'&&b.closest('[role="radiogroup"]')===g});const i=all.indexOf(rad);const n=all[(i+(e.key==='ArrowRight'||e.key==='ArrowDown'?1:all.length-1))%all.length];n.focus();n.click();e.preventDefault()}
+});
+document.querySelectorAll('textarea[data-count]').forEach(function(ta){const out=document.getElementById(ta.dataset.count);const upd=function(){out.textContent=ta.value.length+' / 500'};ta.addEventListener('input',upd);upd()});
+})();
+
+</script>
+</body>
+</html>

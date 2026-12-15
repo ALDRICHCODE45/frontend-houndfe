@@ -32,6 +32,8 @@ const props = defineProps<{
   canCreateComments?: boolean
   /** UX audit 4.3: the line authorizations (gift, sold without price) shown in the history. */
   approvals?: SaleApprovalEvent[]
+  /** ODD move-sale T3: why the composer is gone (a MOVED sale takes no comments, 422 SALE_MOVED). */
+  commentsLockedReason?: string | null
 }>()
 
 const visibleTimeline = computed(() =>
@@ -53,7 +55,15 @@ const showComposer = computed(() => props.canReadComments === true && props.canC
     />
 
     <!-- SaleCommentInput brings its own 12px top margin: 4 + 12 = 16px under the hairline. -->
-    <div v-if="showComposer" class="mt-4 border-t border-(--hf-border) pt-1">
+    <p
+      v-if="commentsLockedReason && canReadComments"
+      class="mt-4 flex items-start gap-1.5 border-t border-(--hf-border) pt-3 text-[13px] text-(--hf-muted)"
+      data-testid="sale-moved-comments-locked"
+    >
+      <UIcon name="i-lucide-lock" class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+      <span>{{ commentsLockedReason }}</span>
+    </p>
+    <div v-else-if="showComposer" class="mt-4 border-t border-(--hf-border) pt-1">
       <SaleCommentInput
         :is-pending="commentsPending"
         :portal-class="portalClass"

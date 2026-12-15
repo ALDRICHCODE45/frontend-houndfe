@@ -1,0 +1,56 @@
+{
+  "title": "Mover venta a otra sucursal",
+  "brief": "Corregir una venta registrada en la sucursal equivocada (S1–S8 de odd/tasks/move-sale.md; contrato backend 79-mover-venta). La venta original no cambia de sucursal: queda en estado «Movida a Norte» y en el destino se crea una venta nueva con folio del destino, mismos precios, descuentos y pagos, y la fecha original; todo o nada, con motivo obligatorio (3–500). Vista previa con token de 15 min: productos vinculados o no (copiar o vincular uno existente), stock que puede quedar negativo con aviso, cliente vinculado / copiar / sin cliente, cada pago con tarjeta o transferencia a un método del destino (sugerido), el efectivo a la caja abierta elegida en Norte; una caja de origen ya cortada no se reabre (corrección después del corte). Solo se corrige el registro: no se mueve efectivo físico. Bloqueos en palabras con el siguiente paso. Tres direcciones (A asistente, B panel único, C página de corrección) y cuatro tableros de la recomendada (B): estados de resolución, bloqueos, después de mover (venta, lista, kardex, corte) y móvil 390. Datos: Sucursal Centro → Sucursal Norte, venta A-202612-000157 → A-202612-000031, cliente Roberto Pérez Gómez, efectivo $300.00 + tarjeta $189.00. Investigación: odd/research/move-sale.md. Español neutro de México con tú, permisos y no roles, solo tokens de design/system.md.",
+  "feature": "odd/tasks/move-sale.md",
+  "artboards": [
+    {
+      "file": "01-a-asistente-en-pasos.html",
+      "title": "01 · A · Asistente en cuatro pasos",
+      "tradeoff": "Destino y motivo → productos y cliente → dinero y caja → confirmar (con «Cambiar» por fila). Cada decisión sola, fácil la primera vez. Pierde: cuatro pantallas cuando casi todo ya viene resuelto; no se ven juntos el aviso de stock, el dinero y el folio, y si la vista previa vence hay que recorrer pasos.",
+      "width": 1440,
+      "height": 2970
+    },
+    {
+      "file": "02-b-vista-previa-un-panel.html",
+      "title": "02 · B · Vista previa en un solo panel (recomendada)",
+      "tradeoff": "Panel lateral desde el ⋮ de la venta: destino y motivo, resumen de lo que pasa en cada sucursal, productos con stock antes → después y la única decisión pendiente en su línea, cliente, dinero por método con caja de Norte, folio y rastro; un solo «Mover a Sucursal Norte». Todo el efecto se lee junto. Pierde: panel largo que se desplaza; con muchas líneas por resolver se vuelve denso.",
+      "width": 1440,
+      "height": 2860
+    },
+    {
+      "file": "03-c-pagina-de-correccion.html",
+      "title": "03 · C · Página de corrección (antes y después)",
+      "tradeoff": "Página propia con una tabla Centro antes/después y Norte antes/después por concepto (venta, cada producto, cliente, efectivo, tarjeta, reportes); la decisión del collar vive en su celda. Ideal para auditar o explicar la corrección. Pierde: sale del detalle, la tabla de 5 columnas es densa para mostrador y en teléfono se vuelve una lista larga.",
+      "width": 1440,
+      "height": 1557
+    },
+    {
+      "file": "04-estados-de-resolucion.html",
+      "title": "04 · Estados de resolución (B)",
+      "tradeoff": "Producto no vinculado (sin elegir, vincular con candidato y por qué coincide, copiar sin stock, sin coincidencias), stock insuficiente como aviso, cliente no vinculado (copiar / sin cliente), dinero por método con caja, caja de origen abierta o cortada, Norte sin caja abierta, método de tarjeta sin sugerencia, motivo corto y cada error al mover (CONFLICT, token vencido, TARGET_TILL_CLOSED, RESOLUTION_REQUIRED, CONCURRENT_UPDATE_CONFLICT, red). Siempre «no cambió nada» y se conserva lo elegido. Pierde: varios casos juntos alargan el panel.",
+      "width": 1440,
+      "height": 3841
+    },
+    {
+      "file": "05-ventas-bloqueadas.html",
+      "title": "05 · Ventas bloqueadas",
+      "tradeoff": "El panel abre siempre y muestra todos los motivos a la vez con su siguiente paso (ejemplo: devolución y saldo a favor); los bloqueos del destino viven en su tarjeta; catálogo de los 17 códigos del doc 79 §2 con título, por qué y qué hacer. Pierde: abrir para descubrir que no se puede cuesta un clic, a cambio de no consultar la elegibilidad antes de abrir el ⋮.",
+      "width": 1440,
+      "height": 2693
+    },
+    {
+      "file": "06-despues-de-mover.html",
+      "title": "06 · Después de mover",
+      "tradeoff": "Venta de Centro «Movida a Norte» con aviso, historial y enlace; venta de Norte «Movida desde Centro» tras el salto explícito; lista con estado y filtro «Movidas»; kardex «Venta movida a Norte» / «Venta movida desde Centro»; corte cerrado de Caja 1 de Centro con su foto original más «Correcciones después del corte»; caja de Norte, aviso a gerentes y el toast. Pierde: la venta movida sigue en la lista (atenuada) y el corte muestra un faltante que solo la sección de correcciones explica.",
+      "width": 1440,
+      "height": 3846
+    },
+    {
+      "file": "07-movil-y-estados.html",
+      "title": "07 · Móvil 390 y estados",
+      "tradeoff": "La dirección B en teléfono: entrada por la hoja del ⋮, carga de la vista previa, la vista previa completa en hoja de pantalla completa con el botón fijo, «Moviendo…» sin ✕, fallo con «no cambió nada» y el resultado con aviso. Pierde: la vista previa completa es larga; el resumen de arriba y el pie con «1 por resolver» cargan la orientación.",
+      "width": 1440,
+      "height": 3173
+    }
+  ]
+}

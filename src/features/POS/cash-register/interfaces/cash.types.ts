@@ -39,9 +39,13 @@ export type CashMovementKind =
   | 'REFUND_SETTLEMENT'
   // Handoff 63 §3.5: a driver's handover received into this till, for what the cashier counted.
   | 'DRIVER_HANDOVER'
+  // ODD move-sale T3 (doc 79 §6, §11): a sale moved to / from another branch, one row per payment
+  // (cash net of the change); `reason` is the move reason, `saleFolio` the sale in THIS branch.
+  | 'SALE_MOVED_OUT'
+  | 'SALE_MOVED_IN'
 
 /** Origin of a ledger movement. */
-type CashMovementSourceType = 'MANUAL' | 'PAYMENT' | 'SALE' | 'REFUND' | 'DRIVER_HANDOVER'
+type CashMovementSourceType = 'MANUAL' | 'PAYMENT' | 'SALE' | 'REFUND' | 'DRIVER_HANDOVER' | 'SALE_MOVE_OUT' | 'SALE_MOVE_IN'
 
 /** Count revisions: the cashier declaration and the verifier recount. */
 type CashCountKind = 'DECLARATION' | 'VERIFICATION'
@@ -225,6 +229,14 @@ interface CashMovement {
   saleId?: string | null
   /** May be `null` even with `saleId` (a sale without folio): print «Venta sin folio». */
   saleFolio?: string | null
+  /**
+   * ODD move-sale T4 (doc 79 §7.1): `true` on a correction after the cut (a `SALE_MOVED_OUT` written
+   * once the till was counting or closed); absent on every other row.
+   */
+  afterClose?: boolean
+  /** ODD move-sale T4 (doc 79 §7.2): on SALE_MOVED_OUT / IN, the other branch and its folio; `null` if unresolved. */
+  otherBranch?: { tenantId: string | null; name: string | null } | null
+  otherFolio?: string | null
 }
 
 // ─── Comparisons (declare normal/fallback union) ─────────────────────────────
@@ -435,6 +447,11 @@ export interface CashSessionDetail {
    * could not compute it): show nothing. Absent on older servers.
    */
   pendingDriverCashCents?: number | null
+  /**
+   * ODD move-sale T4 (doc 79 §7.1): corrections after the cut of this till (`[]` in the cashier's blind
+   * view and on an open till). Raw: read it through `parsePostCloseCorrections`.
+   */
+  postCloseCorrections?: unknown
 }
 
 // ─── Received handovers (handoff 53, CAJA-14) ───────────────────────────────────
@@ -548,7 +565,10 @@ export interface CashClosingSale {
    * Sale status frozen at close (handoff 53 §6, SMOKE-03). Absent on cortes closed
    * before it existed: render as before, never assume CONFIRMED.
    */
-  saleStatus?: 'CONFIRMED' | 'CANCELED' | 'DRAFT' | (string & {})
+  saleStatus?: 'CONFIRMED' | 'CANCELED' | 'DRAFT' | 'MOVED' | (string & {})
+  /** ODD move-sale T3 (doc 79 §11): money that left this till (origin) / entered it (destination) by a move. */
+  movedOutCents?: number
+  movedInCents?: number
   /**
    * Refund still owed to the customer at close (frozen; informative only, not
    * subtracted from the drawer). Absent on older cortes.
@@ -622,6 +642,12 @@ export interface CashClosingSnapshot {
 /** `POST /cash-sessions/:id/close` (201) and `GET /cash-closings/:id`. */
 export interface CashClosing extends CashClosingReference {
   snapshot: CashClosingSnapshot
+  /**
+   * ODD move-sale T4 (doc 79 §7.1): beside the snapshot (never inside it). Raw: read them through
+   * `parsePostCloseCorrections` / `parseDifferenceWithCorrections`. Absent on an older backend.
+   */
+  postCloseCorrections?: unknown
+  differenceWithCorrections?: unknown
 }
 
 /**

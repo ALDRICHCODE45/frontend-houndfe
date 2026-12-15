@@ -286,6 +286,21 @@ describe('CashClosingDetail', () => {
     expect(wrapper.get('[data-testid="cash-closing-sales"]').text()).toContain('El reembolso pendiente no se resta del efectivo')
   })
 
+  // ODD move-sale T3 (doc 79 §11): the corte line of a moved sale says it moved, with the amount.
+  it('a moved sale says «Movida a otra sucursal» (origin) / «Movida desde otra sucursal» (destination) with what moved', () => {
+    withSnapshot({
+      sales: [
+        { ...SALES[0], saleStatus: 'MOVED', movedOutCents: 30000 },
+        { ...SALES[1], saleStatus: 'CONFIRMED', movedInCents: 18900 },
+      ],
+    })
+    const wrapper = mountDetail()
+    const rows = wrapper.findAll('[data-testid="cash-closing-sale"]')
+    expect(rows[0].get('[data-testid="cash-closing-sale-moved"]').text()).toBe('Movida a otra sucursal · salieron $300.00')
+    expect(rows[1].get('[data-testid="cash-closing-sale-moved"]').text()).toBe('Movida desde otra sucursal · entraron $189.00')
+    expect(rows[0].find('[data-testid="cash-closing-sale-canceled"]').exists()).toBe(false)
+  })
+
   it('SMOKE-03: lines of an older corte without saleStatus/pendingRefundCents render as before', () => {
     withSnapshot({ sales: SALES })
     const wrapper = mountDetail()

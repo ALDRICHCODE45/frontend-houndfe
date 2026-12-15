@@ -259,6 +259,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* ODD move-sale T4: the till owner's line of a SALE_MOVED notice (correction after the cut = warning ink). */
+.notifications-panel .nt-extra {
+  color: var(--hf-ink);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.notifications-panel .nt-extra[data-tone='warning'] {
+  color: var(--hf-warning);
+  font-weight: 600;
+}
+
 .notifications-panel .nt-chips {
   display: flex;
   flex-wrap: wrap;

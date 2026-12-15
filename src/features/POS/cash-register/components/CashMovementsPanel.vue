@@ -26,6 +26,11 @@
  *      which is a payment/settlement id — to `/pos/ventas/:id` only with
  *      `read:Sale` (`canOpenSales`); otherwise plain text. Manual movements and
  *      older payloads without the keys show nothing.
+ *
+ *   5. MOVED SALES (ODD move-sale T4, doc 79 §7.1, §7.2). SALE_MOVED_OUT / IN rows name the other
+ *      branch and its folio («Folio en Norte: A-…»); a correction after the cut (`afterClose: true`) is
+ *      marked «Corrección después del corte» and left out of the cash total (the cut's expected cash
+ *      is frozen); the session's `postCloseCorrections` show as their own section, never while blind.
  */
 import { computed, ref } from 'vue'
 import AppDataTable from '@/core/shared/components/DataTable/AppDataTable.vue'
@@ -38,6 +43,9 @@ import { blindSafeDetail, isCashSessionWritable } from '../composables/cashRules
 import type { CashMovementKind, CashSessionDetail } from '../interfaces/cash.types'
 import { CASH_SESSION_STATUS_LABELS } from '../utils/cash-status'
 import { saleFolioLabel } from '../closing/closingView'
+import StatusBadge from '@/core/shared/components/StatusBadge.vue'
+import CashPostCloseCorrections from '../closing/CashPostCloseCorrections.vue'
+import { movementOtherBranchLine, movementTitle, parsePostCloseCorrections } from '../utils/postCloseCorrections'
 
 type CashMovement = CashSessionDetail['movements'][number]
 
@@ -86,6 +94,8 @@ const emit = defineEmits<{
   refresh: []
 }>()
 
+// The words of each kind (also kept for the exhaustiveness of CashMovementKind); moved rows read
+// through `movementTitle`, which names the other branch when the row carries it.
 const MOVEMENT_LABELS: Record<CashMovementKind, string> = {
   CASH_IN: 'Entrada manual',
   CASH_OUT: 'Salida manual',
@@ -93,6 +103,9 @@ const MOVEMENT_LABELS: Record<CashMovementKind, string> = {
   SALE_CHANGE: 'Cambio de venta',
   REFUND_SETTLEMENT: 'Liquidación de reembolso',
   DRIVER_HANDOVER: 'Efectivo de repartidor',
+  // ODD move-sale T3 (doc 79 §6): without `otherBranch` the row does not name it.
+  SALE_MOVED_OUT: 'Venta movida a otra sucursal',
+  SALE_MOVED_IN: 'Venta movida desde otra sucursal',
 }
 
 const right = { class: { th: 'text-right', td: 'text-right' } }
@@ -116,9 +129,10 @@ const columns: TableColumn<CashMovement, unknown>[] = [
       ...right,
       total: {
         kind: 'custom',
+        // ODD move-sale T4: a correction after the cut never changed the cut's expected cash.
         compute: (rows) =>
           `Efectivo: ${formatCentsMXN(
-            rows.reduce((sum, movement) => sum + (movement.method === 'CASH' ? movement.deltaCents : 0), 0),
+            rows.reduce((sum, movement) => sum + (movement.method === 'CASH' && movement.afterClose !== true ? movement.deltaCents : 0), 0),
           )}`,
       },
     },
@@ -138,7 +152,9 @@ const emptyState = {
   description: 'Las ventas y las entradas o salidas de esta sesión aparecerán aquí.',
 }
 
-const movementLabel = (movement: CashMovement) => MOVEMENT_LABELS[movement.kind]
+const movementLabel = (movement: CashMovement) =>
+  movement.kind === 'SALE_MOVED_OUT' || movement.kind === 'SALE_MOVED_IN' ? movementTitle(movement) : MOVEMENT_LABELS[movement.kind]
+const isAfterClose = (movement: CashMovement) => movement.afterClose === true
 
 /** The sale a movement belongs to, or `null` (manual / unattributed / older backend). */
 function movementSale(movement: CashMovement): { id: string | null; label: string } | null {
@@ -153,6 +169,9 @@ const session = computed(() => safeDetail.value?.session ?? null)
 const blind = computed(() => session.value?.blind === true)
 const writable = computed(() => isCashSessionWritable(session.value))
 const movements = computed(() => [...(safeDetail.value?.movements ?? [])])
+// ODD move-sale T4 (doc 79 §7.1): `[]` in the blind window (blindSafeDetail) and on an open till.
+const corrections = computed(() => (blind.value ? [] : parsePostCloseCorrections(safeDetail.value?.postCloseCorrections)))
+const hasAfterCloseRows = computed(() => movements.value.some(isAfterClose))
 /** The history area is a table state of its own while loading, failing or open. */
 const showHistory = computed(
   () => props.loading || props.error || (Boolean(safeDetail.value) && !blind.value),
@@ -317,6 +336,20 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
               >
               <template v-else>{{ movementSale(row.original)!.label }}</template>
             </span>
+            <span
+              v-if="movementOtherBranchLine(row.original)"
+              class="hf-row-secondary movement-other"
+              :data-testid="`cash-movement-other-${row.original.id}`"
+              >{{ movementOtherBranchLine(row.original) }}</span
+            >
+            <StatusBadge
+              v-if="isAfterClose(row.original)"
+              class="movement-after-close"
+              label="Corrección después del corte"
+              tone="info"
+              aria-prefix="Movimiento:"
+              :data-testid="`cash-movement-after-close-${row.original.id}`"
+            />
           </template>
           <template #time-cell="{ row }">
             <time
@@ -339,7 +372,11 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
           <template #mobile-card="{ row }">
             <article class="cash-card" :data-testid="`cash-movement-card-${row.id}`">
               <div class="cash-card-heading">
-                <span class="hf-row-primary cash-row-link">{{ movementLabel(row) }}</span>
+                <span
+                  class="hf-row-primary cash-row-link"
+                  :class="{ 'movement-title-wrap': movementOtherBranchLine(row) || isAfterClose(row) || row.kind === 'SALE_MOVED_OUT' || row.kind === 'SALE_MOVED_IN' }"
+                  >{{ movementLabel(row) }}</span
+                >
                 <span class="hf-figure font-semibold text-highlighted">{{
                   formatCentsMXN(row.deltaCents)
                 }}</span>
@@ -358,6 +395,16 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
                 >
                 <template v-else>{{ movementSale(row)!.label }}</template>
               </span>
+              <span v-if="movementOtherBranchLine(row)" class="hf-row-secondary movement-other">{{
+                movementOtherBranchLine(row)
+              }}</span>
+              <StatusBadge
+                v-if="isAfterClose(row)"
+                class="movement-after-close"
+                label="Corrección después del corte"
+                tone="info"
+                aria-prefix="Movimiento:"
+              />
               <span v-if="row.reason" class="hf-row-secondary movement-history-reason">{{
                 row.reason
               }}</span>
@@ -375,7 +422,17 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
         >
           Todavía no hay movimientos en esta sesión.
         </p>
+        <p v-if="hasAfterCloseRows" class="cash-note movement-after-close-note" data-testid="cash-movements-after-close-note">
+          El total no incluye las correcciones después del corte.
+        </p>
       </div>
+
+      <CashPostCloseCorrections
+        v-if="showHistory && !blind && corrections.length > 0"
+        class="movement-corrections"
+        :corrections="corrections"
+        :can-open-sales="canOpenSales"
+      />
 
       <!-- COMMANDS: writable AND owned by the caller; nothing while the detail is unknown. -->
       <p
@@ -481,6 +538,25 @@ function submit(kind: 'CASH_IN' | 'CASH_OUT') {
   outline: 2px solid var(--hf-focus);
   outline-offset: 2px;
   border-radius: 4px;
+}
+/* A moved row names the other branch: on a phone card the title wraps instead of cutting the branch. */
+.cash-card .movement-title-wrap {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.movement-other {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.movement-after-close {
+  margin-top: 4px;
+}
+.movement-after-close-note {
+  margin-top: 8px;
+}
+.movement-corrections {
+  margin-top: 16px;
 }
 .movement-history-reason {
   white-space: pre-wrap;

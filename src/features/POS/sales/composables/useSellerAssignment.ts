@@ -17,6 +17,8 @@ const KNOWN_CODES: SellerAssignmentErrorCode[] = [
   'SALE_NOT_FOUND',
   'SALE_UPDATE_FORBIDDEN',
   'SALE_CANCELED',
+  // ODD move-sale T3 (doc 79 §11): a MOVED sale is read-only.
+  'SALE_MOVED',
 ]
 
 function parseSellerError(error: unknown): SellerAssignmentError | null {
@@ -43,7 +45,7 @@ export function useSellerAssignment(saleId: MaybeRefOrGetter<string>) {
 
   // The sale was cancelled meanwhile: reload it so the detail shows it read-only.
   const refreshIfCanceled = async () => {
-    if (lastError.value?.code === 'SALE_CANCELED') await invalidateDetail()
+    if (lastError.value?.code === 'SALE_CANCELED' || lastError.value?.code === 'SALE_MOVED') await invalidateDetail()
   }
 
   const assignSellerMutation = useMutation({

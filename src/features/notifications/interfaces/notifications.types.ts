@@ -34,6 +34,8 @@ export type NotificationType =
   /** Handoff 74 §9 (T2): a CANCELLATION request waits for approval, and its repeating reminder. */
   | 'sale.cancel_approval_pending'
   | 'sale.cancel_approval_reminder'
+  /** ODD move-sale T3 (doc 79 §7, phase 4): a sale was moved between branches (to move:Sale holders of both). */
+  | 'SALE_MOVED'
 
 /** Close causes of a REQUEST_CANCELLED notice (13 §2). A future cause still renders (no cause line). */
 export type NotificationCause =

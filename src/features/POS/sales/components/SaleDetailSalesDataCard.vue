@@ -15,8 +15,10 @@ const props = withDefaults(
     locked?: boolean
     /** ROLES-07: `update:Sale`; without it the seller is shown but not offered to change. */
     canAssignSeller?: boolean
+    /** ODD move-sale T3: the words of a locked seller (a moved sale is not a cancelled one). */
+    lockedReason?: string
   }>(),
-  { locked: false, canAssignSeller: true },
+  { locked: false, canAssignSeller: true, lockedReason: 'La venta está cancelada.' },
 )
 const emit = defineEmits<{
   'assign-seller': []
@@ -100,7 +102,7 @@ function openQuotation(quotationId: string) {
         <dd class="sale-detail-fact-value flex flex-wrap items-center gap-x-2">
           <span v-if="sale.seller">{{ sale.seller.name }}</span>
           <span v-else class="text-(--hf-muted)">Sin asignar</span>
-          <span v-if="locked" class="sale-detail-fact-note" data-testid="seller-locked">La venta está cancelada.</span>
+          <span v-if="locked" class="sale-detail-fact-note" data-testid="seller-locked">{{ lockedReason }}</span>
           <UButton
             v-else-if="canAssignSeller"
             variant="link"

@@ -1,3 +1,4 @@
+import { isSaleMovedError, SALE_MOVED_TEXT, SALE_MOVED_TITLE } from '../utils/saleMoveTrail.utils'
 import { computed, shallowRef, toValue, type MaybeRefOrGetter } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { saleQueryKeys } from '@/core/shared/constants/query-keys'
@@ -50,7 +51,11 @@ export function useSaleReReserve(saleId: MaybeRefOrGetter<string>, lines: MaybeR
       return true
     } catch (error) {
       const shortage = readStockShortage(error)
-      if (shortage) {
+      if (isSaleMovedError(error)) {
+        // ODD move-sale T3 (doc 79 §11): moved meanwhile; reload it so the page shows it read-only.
+        errorMessage.value = `${SALE_MOVED_TITLE}. ${SALE_MOVED_TEXT}`
+        refresh()
+      } else if (shortage) {
         const resolve = shortageNameFromLines(toValue(lines), shortage)
         errorMessage.value = stockShortageMessage(shortage, resolve, 'No se pudo volver a apartar')
       } else if (statusOf(error) === 404) {

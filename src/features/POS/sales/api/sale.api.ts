@@ -123,6 +123,7 @@ function parseCommentError(error: unknown): SaleCommentError | null {
     'COMMENT_NOT_FOUND',
     'COMMENT_AUTHOR_FORBIDDEN',
     'SALE_NOT_FOUND',
+    'SALE_MOVED',
   ]
   if (code && knownCodes.includes(code as SaleCommentErrorCode)) {
     return new SaleCommentError(code as SaleCommentErrorCode)

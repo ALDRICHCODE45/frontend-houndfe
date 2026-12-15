@@ -187,4 +187,14 @@ describe('useUpdatePaymentReference', () => {
     await promise
     expect(composable.isPending.value).toBe(false)
   })
+
+  // ODD move-sale T3 (doc 79 §11).
+  it('422 SALE_MOVED: says the sale moved, no retry, re-reads the sale', async () => {
+    vi.mocked(saleApi.updatePaymentReference).mockRejectedValueOnce({ response: { status: 422, data: { error: 'SALE_MOVED' } } })
+    const { composable, invalidateQueries } = mountComposable(() => 'sale-1')
+    await expect(composable.updateReference({ paymentId: 'pay-1', payload: { reference: 'X' } })).rejects.toBeTruthy()
+    expect(saleApi.updatePaymentReference).toHaveBeenCalledTimes(1)
+    expect(toastAddMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Esta venta se movió a otra sucursal', color: 'warning' }))
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: saleQueryKeys.detail('tenant-1', 'sale-1') })
+  })
 })

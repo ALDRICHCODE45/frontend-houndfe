@@ -21,6 +21,7 @@ import {
   getDeliveryStatusBadge,
   saleBadgeTone,
   isCanceledSale,
+  isMovedSale,
   salePaymentBadge,
   saleDeliveryBadge,
   saleOpenDebtCents,
@@ -164,5 +165,30 @@ describe('saleStatus.utils — canceled sale row badges', () => {
       tone: 'neutral',
       ariaPrefix: 'Pago:',
     })
+  })
+})
+
+// ODD move-sale T3 (doc 79 §7): a MOVED sale is neither paid nor pending; it says where it went.
+describe('saleStatus.utils — moved sale row badges', () => {
+  const moved = { status: 'MOVED', paymentStatus: 'PAID', deliveryStatus: 'DELIVERED', debtCents: 0 } as const
+
+  it('one neutral «Movida» badge with words, no delivery badge, no debt', () => {
+    expect(isMovedSale(moved)).toBe(true)
+    expect(salePaymentBadge(moved)).toEqual({ label: 'Movida', tone: 'neutral', ariaPrefix: 'Estado:' })
+    expect(saleDeliveryBadge(moved)).toBeNull()
+    expect(saleOpenDebtCents({ ...moved, debtCents: 300 })).toBe(0)
+  })
+
+  it('names the destination when the row says it (doc 79 §7, phase 4)', () => {
+    expect(salePaymentBadge({ ...moved, movedTo: { branchName: 'Sucursal Norte', folio: 'A-31' } } as never)).toEqual({
+      label: 'Movida a Norte',
+      tone: 'neutral',
+      ariaPrefix: 'Estado:',
+    })
+  })
+
+  it('a confirmed or canceled sale is never moved', () => {
+    expect(isMovedSale({ status: 'CONFIRMED' })).toBe(false)
+    expect(isMovedSale({ status: 'CANCELED' })).toBe(false)
   })
 })

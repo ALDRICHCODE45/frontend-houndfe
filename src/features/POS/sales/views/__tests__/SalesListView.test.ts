@@ -1432,3 +1432,30 @@ describe('SalesListView — totals row (premium tables S5)', () => {
     }
   })
 })
+
+// ODD move-sale T4 Part B item 5 (doc 79 §7.2): a MOVED row reads like a CANCELED one (one neutral status,
+// no delivery, debt or stock marker), in the desktop cells and the phone card; the counts are the server's.
+describe('SalesListView — moved sale row (T4)', () => {
+  const movedRow: ConfirmedSaleRow = { ...initialRow, status: 'MOVED' as ConfirmedSaleRow['status'], deliveryStatus: 'DELIVERED', hasStockShortage: true, debtCents: 0 }
+
+  it('one neutral «Movida» and no delivery, debt or stock marker (desktop and card)', () => {
+    mockState.data.value = [movedRow]
+    const wrapper = mountSalesList()
+    expect(wrapper.find('[data-testid="sale-stock-shortage"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="sale-delivery-status"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="sale-debt"]').exists()).toBe(false)
+    const badge = wrapper.get('[data-testid="sale-moved-status"]')
+    expect(badge.text()).toBe('Movida')
+    expect(badge.attributes('data-tone')).toBe('neutral')
+    expect(badge.attributes('aria-label')).toBe('Estado: Movida')
+    const card = wrapper.get('[data-testid="sale-card"]')
+    expect(card.findAll('.hf-status-badge').map((b) => b.text())).toEqual(['Movida'])
+  })
+
+  it('regression: a confirmed row keeps its payment badge test id', () => {
+    mockState.data.value = [initialRow]
+    const wrapper = mountSalesList()
+    expect(wrapper.find('[data-testid="sale-moved-status"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="sale-payment-status"]').exists()).toBe(true)
+  })
+})

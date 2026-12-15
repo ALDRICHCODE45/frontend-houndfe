@@ -1,3 +1,4 @@
+import { parseSaleMoveLink } from '../api/saleMove.api'
 import { z } from 'zod'
 import { SALE_CANCELLATION_REASON } from '../constants/sale.constants'
 import { PENDING_REFUND_METHODS, PENDING_REFUND_REASONS } from './pending-refund.types'
@@ -106,6 +107,9 @@ const saleDetailSchema = z
     quotationFolio: z.unknown().transform(parseQuotationFolio),
     hold: z.unknown().transform(parseSaleHold),
     customer: z.unknown().transform(parseSaleDetailCustomer),
+    // ODD move-sale T3 (doc 79 §7, phase 4): the two ends of a move; null when absent or unusable.
+    movedTo: z.unknown().transform(parseSaleMoveLink),
+    movedFrom: z.unknown().transform(parseSaleMoveLink),
   })
   .passthrough()
 

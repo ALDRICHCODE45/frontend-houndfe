@@ -61,8 +61,20 @@ export type MovementType =
   | 'TRANSFER_OUT' | 'TRANSFER_IN' | 'TRANSFER_OUT_REVERSAL' | 'TRANSFER_SHORTAGE_RETURN'
   | 'SALE_RESERVE' | 'SALE_RELEASE'
   | 'UNIT_CONVERSION'
+  // ODD move-sale T3 (doc 79 §5): the stock of a sale moved to another branch, back at the origin and
+  // out at the destination (SALE group, with `move`).
+  | 'SALE_MOVE_RETURN' | 'SALE_MOVE_SALE'
 export type RemovalCause = 'PRODUCT_DELETED' | 'VARIANT_DELETED' | 'FIRST_VARIANT_ZEROING'
 export type AdjustmentReason = 'PHYSICAL_COUNT' | 'DAMAGE' | 'EXPIRED' | 'THEFT_LOSS' | 'DATA_ENTRY_CORRECTION' | 'OTHER'
+
+export interface StockMovementMove {
+  originTenantId: string
+  originBranchName: string | null
+  originFolio: string | null
+  targetTenantId: string
+  targetBranchName: string | null
+  targetFolio: string | null
+}
 
 export interface StockMovement {
   id: string
@@ -85,6 +97,8 @@ export interface StockMovement {
   saleId?: string | null
   /** The sale's full folio (A-202612-000018); null for non-sale movements or a sale without a readable folio. */
   saleFolio?: string | null
+  /** ODD move-sale T3 (doc 79 §5, §11): both ends of the move of this row; only on SALE_MOVE_* rows. */
+  move?: StockMovementMove
   /** Handoff 73 §3.2: the product's scale when written (1000 = grams of a bulk product). Absent before the field. */
   quantityScale?: number
   /** Handoff 73 §3.2: balance texts by the movement's own scale («4.600» / «9»). */

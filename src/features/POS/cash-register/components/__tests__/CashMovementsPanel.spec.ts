@@ -305,6 +305,33 @@ describe('CashMovementsPanel · readable history', () => {
   })
 })
 
+// ODD move-sale T3 (doc 79 §6, §11): a moved sale's money leaves the origin till and enters the
+// destination's, one row per payment (cash net of the change), with the sale folio and the reason.
+describe('CashMovementsPanel · moved sale rows', () => {
+  it('SALE_MOVED_OUT / SALE_MOVED_IN read in words with the folio link and the move reason, one row per payment', () => {
+    const wrapper = mountWithUApp(CashMovementsPanel, {
+      props: {
+        detail: makeDetail({
+          movements: [
+            { ...ONE_MOVEMENT, id: 'm-out-cash', kind: 'SALE_MOVED_OUT', sourceType: 'SALE_MOVE_OUT', deltaCents: -30000, reason: 'Se registró en Centro por error', saleId: 'sale-c', saleFolio: 'A-202612-000157' },
+            { ...ONE_MOVEMENT, id: 'm-out-card', kind: 'SALE_MOVED_OUT', sourceType: 'SALE_MOVE_OUT', method: 'CARD_DEBIT', channelLabel: 'Terminal BBVA', deltaCents: -18900, reason: 'Se registró en Centro por error', saleId: 'sale-c', saleFolio: 'A-202612-000157' },
+            { ...ONE_MOVEMENT, id: 'm-in', kind: 'SALE_MOVED_IN', sourceType: 'SALE_MOVE_IN', deltaCents: 30000, reason: 'Se registró en Centro por error', saleId: 'sale-n', saleFolio: 'A-202612-000031' },
+          ],
+        }),
+        currentUserId: 'cashier-1',
+        canOpenSales: true,
+      },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+    expect(wrapper.get('[data-testid="cash-movement-m-out-cash"]').text()).toBe('Venta movida a otra sucursal')
+    expect(wrapper.get('[data-testid="cash-movement-m-out-card"]').text()).toBe('Venta movida a otra sucursal')
+    expect(wrapper.get('[data-testid="cash-movement-m-in"]').text()).toBe('Venta movida desde otra sucursal')
+    expect(wrapper.get('[data-testid="cash-movement-sale-m-in"]').text()).toContain('A-202612-000031')
+    expect(wrapper.text()).toContain('Se registró en Centro por error')
+    expect(wrapper.text()).not.toMatch(/SALE_MOVED|SALE_MOVE_/)
+  })
+})
+
 describe('CashMovementsPanel · four states (S10)', () => {
   const props = { currentUserId: 'cashier-1', canCashIn: true, canCashOut: true }
 
