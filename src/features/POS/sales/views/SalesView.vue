@@ -18,6 +18,7 @@ import PaymentModal from '../components/PaymentModal.vue'
 import PromotionCapacityRequoteModal from '../components/PromotionCapacityRequoteModal.vue'
 import PaymentSuccessModal from '../components/PaymentSuccessModal.vue'
 import AssignCustomerSlideover from '../components/AssignCustomerSlideover.vue'
+import SaleCustomerMovedDialog from '../components/SaleCustomerMovedDialog.vue'
 import SaleToQuotationModal from '../components/SaleToQuotationModal.vue'
 import { useSaleToQuotationPermission } from '../composables/useSaleToQuotation'
 import type { CreateQuotationFromSaleResponse } from '@/features/POS/quotations/interfaces/quotation.types'
@@ -131,6 +132,7 @@ import type {
 } from '../interfaces/sale.types'
 import { useDraftCustomerAssignment } from '../composables/useDraftCustomerAssignment'
 import { mapCustomerAssignmentErrorMessage } from '../utils/customerAssignmentErrors'
+import { readCustomerMoved } from '../utils/customerMovedError'
 import { useDraftLinePets } from '../composables/useDraftLinePets'
 import { normalizeApiError, type DomainApiError } from '@/core/shared/utils/error.utils'
 import { interBranchQueryKeys, productQueryKeys, promotionQueryKeys, saleQueryKeys } from '@/core/shared/constants/query-keys'
@@ -1763,6 +1765,22 @@ function readChargeCode(error: unknown): string | undefined {
 async function handleChargeError(saleId: string, error: unknown, sentBody?: object) {
   // Backend handoff 52 §2: after a 422 the next attempt must carry a NEW Idempotency-Key.
   if ((error as AxiosError | null)?.response?.status === 422) freshKeySignal.value += 1
+  // ODD move-user-customer T4 (doc 80 §4.4): the draft's customer moved to another branch. Nothing was
+  // charged; the sheet closes and the notice offers «Cambiar cliente» / «Quitar cliente» on this
+  // draft. The next charge carries another customer, so it goes with a NEW key.
+  const moved = readCustomerMoved(error)
+  if (moved) {
+    freshKeySignal.value += 1
+    forgetCharge(saleId)
+    paymentModalOpen.value = false
+    const customer = drafts.value.find((draft) => draft.id === saleId)?.customer
+    customerMoved.value = {
+      saleId,
+      branchName: moved.branchName,
+      customerName: customer ? [customer.firstName, customer.lastName].filter(Boolean).join(' ') : null,
+    }
+    return
+  }
   // customer-credit T1 (handoff 72 §10): the charge collided with another operation on the same
   // customer. Nothing was saved: the sheet stays open and the next attempt goes with a NEW key.
   // linked-customers T3b (§9.7): with linked store credit, every refusal is said in the open sheet,
@@ -2076,6 +2094,28 @@ function handleSwitchTab(saleId: string) {
 function handleOpenCustomerAssignment() {
   if (!activeDraft.value) return
   assignCustomerSlideoverOpen.value = true
+}
+
+// ── ODD move-user-customer T4: the notice after a 409 CUSTOMER_MOVED on charge ───────────────────
+const customerMoved = ref<{ saleId: string; branchName: string | null; customerName: string | null } | null>(null)
+const customerMovedOpen = computed(() => !!customerMoved.value && customerMoved.value.saleId === activeDraft.value?.id)
+const removingMovedCustomer = ref(false)
+function closeCustomerMoved(open: boolean) {
+  if (!open && !removingMovedCustomer.value) customerMoved.value = null
+}
+function changeMovedCustomer() {
+  customerMoved.value = null
+  handleOpenCustomerAssignment()
+}
+async function removeMovedCustomer() {
+  if (removingMovedCustomer.value) return
+  removingMovedCustomer.value = true
+  try {
+    await handleUnassignCustomer()
+  } finally {
+    removingMovedCustomer.value = false
+    customerMoved.value = null
+  }
 }
 
 function handleRequestAssignCustomerFromPayment() {
@@ -2852,6 +2892,16 @@ useGlobalSearchContext({
       v-model:open="assignCustomerSlideoverOpen"
       :sale-id="activeDraft.id"
       :portal-class="CUSTOMER_PORTAL_CLASS"
+    />
+
+    <SaleCustomerMovedDialog
+      :open="customerMovedOpen"
+      :customer-name="customerMoved?.customerName ?? null"
+      :branch-name="customerMoved?.branchName ?? null"
+      :busy="removingMovedCustomer"
+      @update:open="closeCustomerMoved"
+      @change="changeMovedCustomer"
+      @remove="removeMovedCustomer"
     />
 
     <PaymentModal

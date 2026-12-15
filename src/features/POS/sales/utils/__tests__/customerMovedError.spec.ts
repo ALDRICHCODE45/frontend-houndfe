@@ -32,8 +32,8 @@ describe('readCustomerMoved (doc 80 §4.4 @ 7cef17cf: the code is in `error`)', 
 
 describe('customerMovedMessage', () => {
   it('says where it went and what to do', () => {
-    expect(customerMovedMessage({ branchName: 'Sucursal Norte', tenantId: 'n', customerId: 'c-n' })).toBe('Este cliente se movió a Sucursal Norte: ya no se le puede vender aquí. Trabaja con su ficha de allá.')
-    expect(customerMovedMessage({ branchName: null, tenantId: null, customerId: null })).toBe('Este cliente se movió a otra sucursal: ya no se le puede vender aquí. Trabaja con su ficha de allá.')
+    expect(customerMovedMessage({ branchName: 'Sucursal Norte' })).toBe('Este cliente se movió a Sucursal Norte: ya no se le puede vender aquí. Trabaja con su ficha de allá.')
+    expect(customerMovedMessage({ branchName: null })).toBe('Este cliente se movió a otra sucursal: ya no se le puede vender aquí. Trabaja con su ficha de allá.')
   })
 })
 
