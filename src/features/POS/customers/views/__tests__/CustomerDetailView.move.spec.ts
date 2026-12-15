@@ -483,6 +483,16 @@ describe('CustomerDetailView — «Ventas en Centro» on the destination (doc 80
     expect(q('[data-testid="customer-linked-sales-more"]')).toBeNull()
   })
 
+  it('403 TENANT_INACTIVE: says the other branch is inactive, not a missing access (backend 80335f2c)', async () => {
+    const { CustomerMoveRequestError } = await import('../../api/customer-move.api')
+    api.getById.mockResolvedValue(detail({ movedFrom: MOVED_FROM }))
+    moveApi.linkedSales.mockRejectedValue(new CustomerMoveRequestError(403, 'TENANT_INACTIVE'))
+    await mountPage()
+    const card = q('[data-testid="customer-linked-sales"]')!
+    expect(card.textContent).toContain('Sucursal Centro está desactivada, así que sus ventas no se pueden ver.')
+    expect(card.textContent).not.toContain('Necesitas acceso')
+  })
+
   it('without access there (403) it says what is needed instead of a list', async () => {
     const { CustomerMoveRequestError } = await import('../../api/customer-move.api')
     api.getById.mockResolvedValue(detail({ movedFrom: MOVED_FROM }))

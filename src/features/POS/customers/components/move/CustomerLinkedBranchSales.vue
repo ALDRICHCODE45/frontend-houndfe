@@ -38,7 +38,9 @@ const query = useInfiniteQuery({
 
 const sales = computed<LinkedBranchSale[]>(() => query.data.value?.pages.flatMap((page) => page.items) ?? [])
 const total = computed(() => query.data.value?.pages[0]?.total ?? null)
-const forbidden = computed(() => query.error.value instanceof CustomerMoveRequestError && query.error.value.status === 403)
+// Backend 80335f2c: 403 TENANT_INACTIVE is not a missing access; it says the other branch is off.
+const inactive = computed(() => query.error.value instanceof CustomerMoveRequestError && query.error.value.status === 403 && query.error.value.code === 'TENANT_INACTIVE')
+const forbidden = computed(() => query.error.value instanceof CustomerMoveRequestError && query.error.value.status === 403 && !inactive.value)
 // Live 2026-12-15: before backend phase 4 the read answers 404; that is not a connection problem.
 const unavailable = computed(() => query.error.value instanceof CustomerMoveRequestError && query.error.value.status === 404 && sales.value.length === 0)
 const fromLine = computed(() => ['Movido desde ' + props.branchName, props.movedAt ? formatShortDateTime(props.movedAt) : null].filter(Boolean).join(' · '))
@@ -69,6 +71,10 @@ function statusWord(sale: LinkedBranchSale): string {
       <span class="sr-only" role="status">Cargando las ventas de {{ branchName }}…</span>
       <USkeleton v-for="index in 3" :key="index" class="h-14 w-full !rounded" />
     </div>
+
+    <p v-else-if="inactive" class="text-[13px] text-(--hf-muted)" data-testid="customer-linked-sales-inactive">
+      {{ branchName }} está desactivada, así que sus ventas no se pueden ver.
+    </p>
 
     <p v-else-if="forbidden" class="text-[13px] text-(--hf-muted)" data-testid="customer-linked-sales-forbidden">
       Necesitas acceso a ventas de {{ branchShortName(branchName) }}.
