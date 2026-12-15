@@ -9,6 +9,7 @@ import {
 const info = {
   tenantId: 'norte',
   tenantName: 'Sucursal Norte',
+  roleNames: ['Cajero', 'Vendedor'],
   movedAt: '2026-12-15T16:42:00.000Z',
   movedByName: 'Laura Méndez',
 }
@@ -38,7 +39,7 @@ function makeDeps(overrides: Partial<MovedSwitchDeps> = {}): MovedSwitchDeps {
 describe('useMembershipMovedSwitch (S7)', () => {
   beforeEach(() => window.sessionStorage.clear())
 
-  it('switches to the destination with POST /auth/switch-tenant, keeps the new tokens and reloads', async () => {
+  it('switches to the destination, keeps the new tokens and reloads', async () => {
     const deps = makeDeps()
     const flow = useMembershipMovedSwitch(info, deps)
 
@@ -47,7 +48,7 @@ describe('useMembershipMovedSwitch (S7)', () => {
     expect(deps.switchTenant).toHaveBeenCalledWith('norte')
     expect(deps.applyTokens).toHaveBeenCalledWith('a-norte', 'r-norte')
     expect(deps.reload).toHaveBeenCalledOnce()
-    expect(readMovedArrival(window.sessionStorage)).toEqual({ fromName: 'Sucursal Centro', toName: 'Sucursal Norte' })
+    expect(readMovedArrival(window.sessionStorage)).toEqual({ fromName: 'Sucursal Centro', toName: 'Sucursal Norte', roleNames: ['Cajero', 'Vendedor'] })
   })
 
   it('one click is one switch: a second click while switching sends nothing', async () => {
@@ -94,6 +95,18 @@ describe('useMembershipMovedSwitch (S7)', () => {
   })
 })
 
+describe('useMembershipMovedSwitch — a move to nowhere', () => {
+  it('never tries to switch when there is no destination', async () => {
+    const deps = makeDeps()
+    const flow = useMembershipMovedSwitch({ ...info, tenantId: null }, deps)
+
+    await flow.continueToDestination()
+
+    expect(deps.switchTenant).not.toHaveBeenCalled()
+    expect(flow.phase.value).toBe('failed')
+  })
+})
+
 describe('movedNoticeText', () => {
   it('names who moved them and when, in 24 h', () => {
     const now = new Date('2026-12-15T18:00:00.000Z')
@@ -101,7 +114,7 @@ describe('movedNoticeText', () => {
   })
 
   it('reads without an author or a date', () => {
-    expect(movedNoticeText({ tenantId: 'n', tenantName: null, movedAt: null, movedByName: null })).toBe(
+    expect(movedNoticeText({ tenantId: 'n', tenantName: null, roleNames: [], movedAt: null, movedByName: null })).toBe(
       'Desde ahora trabajas en la otra sucursal.',
     )
   })

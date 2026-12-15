@@ -36,7 +36,7 @@ vi.mock('@/features/auth/services/membership-moved', async (importOriginal) => {
 const MOVED_BODY = {
   code: 'MEMBERSHIP_MOVED',
   message: 'Te movieron a Norte.',
-  movedTo: { tenantId: 'norte', name: 'Sucursal Norte' },
+  movedTo: { tenantId: 'norte', name: 'Sucursal Norte', roleNames: ['Cajero', 'Vendedor'] },
   movedAt: '2026-12-15T16:42:00.000Z',
   movedBy: { name: 'Laura Méndez' },
 }
@@ -44,6 +44,7 @@ const MOVED_BODY = {
 const MOVED_INFO = {
   tenantId: 'norte',
   tenantName: 'Sucursal Norte',
+  roleNames: ['Cajero', 'Vendedor'],
   movedAt: '2026-12-15T16:42:00.000Z',
   movedByName: 'Laura Méndez',
 }
@@ -95,12 +96,28 @@ describe('http: 403 MEMBERSHIP_MOVED', () => {
     expect(emitSessionExpired).not.toHaveBeenCalled()
   })
 
-  it('ignores a MEMBERSHIP_MOVED code without a destination (nothing to switch to)', async () => {
+  it('ignores a MEMBERSHIP_MOVED body without the movedTo field at all', async () => {
     const error = forbidden('/sales/abc', { code: 'MEMBERSHIP_MOVED' })
 
     await expect(responseRejected(error)).rejects.toBe(error)
 
     expect(reportMembershipMoved).not.toHaveBeenCalled()
+  })
+
+  // Backend decision 2026-12-15: `movedTo: null` — in no branch any more: the notice sends to login.
+  it('hands a move to nowhere (movedTo: null) to the notice too, keeping the session for it to end', async () => {
+    const refreshError = { response: { status: 403, data: { ...MOVED_BODY, movedTo: null } } }
+    vi.mocked(axios.post).mockRejectedValueOnce(refreshError)
+    const error = {
+      config: { url: '/protected', headers: {}, adapter: vi.fn() },
+      response: { status: 401, data: {} },
+    } as unknown as AxiosError
+
+    await expect(responseRejected(error)).rejects.toBe(refreshError)
+
+    expect(reportMembershipMoved).toHaveBeenCalledWith(expect.objectContaining({ tenantId: null }))
+    expect(authStorage.clear).not.toHaveBeenCalled()
+    expect(emitSessionExpired).not.toHaveBeenCalled()
   })
 
   it('ignores the code on any status other than 403', async () => {

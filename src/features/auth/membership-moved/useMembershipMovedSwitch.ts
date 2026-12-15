@@ -1,9 +1,11 @@
 /**
  * S7 (doc 80 §3.4; board 07 states 1–3): «Continuar en Sucursal Norte».
  *
- * - One click = one `POST /auth/switch-tenant`; a click while it runs does nothing.
- * - The switch is called directly (not the store's switchTenant, which ends the session on a
- *   network error): a failure keeps the session untouched so «Reintentar» works.
+ * - One click = one `POST /auth/refresh { refreshToken, targetTenantId }` (backend decision
+ *   2026-12-15: it works even when the access token already expired, unlike switch-tenant); a
+ *   click while it runs does nothing.
+ * - Called directly (not through the store, which ends the session on a network error): a failure
+ *   keeps the session untouched so «Reintentar» works. A move to nowhere never switches.
  * - On success the new tokens are kept, the memberships are re-read (the destination may be new for
  *   this session; best effort) and the page reloads. The arrival is remembered for the notice
  *   «Ahora estás en Norte» after the reload.
@@ -14,6 +16,7 @@ import type { MembershipMovedInfo } from '../services/membership-moved'
 export type MovedSwitchPhase = 'notice' | 'switching' | 'failed'
 
 export interface MovedSwitchDeps {
+  /** Exchanges the session for the target branch (the refresh with `targetTenantId`). */
   switchTenant: (tenantId: string) => Promise<{ accessToken: string; refreshToken: string }>
   applyTokens: (accessToken: string, refreshToken: string) => void
   refreshProfile: () => Promise<unknown>
@@ -25,6 +28,7 @@ export interface MovedSwitchDeps {
 export interface MovedArrival {
   fromName: string | null
   toName: string | null
+  roleNames: string[]
 }
 
 const ARRIVAL_KEY = 'hf:membership-moved-arrival'
@@ -44,7 +48,8 @@ export function readMovedArrival(storage: MovedSwitchDeps['storage']): MovedArri
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<MovedArrival>
     const name = (value: unknown) => (typeof value === 'string' && value.trim() ? value : null)
-    return { fromName: name(parsed.fromName), toName: name(parsed.toName) }
+    const roles = Array.isArray(parsed.roleNames) ? parsed.roleNames.filter((role): role is string => typeof role === 'string' && role.trim().length > 0) : []
+    return { fromName: name(parsed.fromName), toName: name(parsed.toName), roleNames: roles }
   } catch {
     return null
   }
@@ -59,6 +64,12 @@ export function takeMovedArrival(storage: MovedSwitchDeps['storage']): MovedArri
     /* ignore */
   }
   return arrival
+}
+
+/** «Cajero», «Cajero y Vendedor», «A, B y C». */
+export function joinRoleNames(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? ''
+  return `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`
 }
 
 /** «Sucursal Norte» → «Norte». */
@@ -94,17 +105,22 @@ export function useMembershipMovedSwitch(info: MembershipMovedInfo, deps: MovedS
 
   async function continueToDestination(): Promise<void> {
     if (busy) return
+    const target = info.tenantId
+    if (!target) {
+      phase.value = 'failed'
+      return
+    }
     busy = true
     phase.value = 'switching'
     try {
-      const tokens = await deps.switchTenant(info.tenantId)
+      const tokens = await deps.switchTenant(target)
       deps.applyTokens(tokens.accessToken, tokens.refreshToken)
       try {
         await deps.refreshProfile()
       } catch {
         /* the reload reads the session again; the names can wait */
       }
-      writeMovedArrival(deps.storage, { fromName: deps.originName(), toName: info.tenantName })
+      writeMovedArrival(deps.storage, { fromName: deps.originName(), toName: info.tenantName, roleNames: info.roleNames })
       deps.reload()
     } catch {
       phase.value = 'failed'

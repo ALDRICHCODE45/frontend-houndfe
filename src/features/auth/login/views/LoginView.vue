@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, shallowRef } from 'vue'
+import { MOVED_NOWHERE_NOTICE, MOVED_NOWHERE_NOTICE_QUERY } from '@/features/auth/membership-moved/movedNowhere'
 import { useRouter, useRoute } from 'vue-router'
 import LoginForm from '@/features/auth/login/components/LoginForm.vue'
 import LoginOtpForm from '@/features/auth/login/components/LoginOtpForm.vue'
@@ -29,6 +30,8 @@ const resendSeconds = computed(() => secondsUntil(authStore.otpChallenge?.resend
 const expiresSeconds = computed(() => secondsUntil(authStore.otpChallenge?.expiresAt ?? 0))
 // D23: after a reset the reset page lands here with `?notice=password-reset`.
 const showResetNotice = computed(() => route.query.notice === PASSWORD_RESET_NOTICE_QUERY)
+// S7 (doc 80 §3.4): «Te movieron…» to no branch at all ends here with `?notice=sin-sucursal`.
+const showMovedNowhere = computed(() => route.query.notice === MOVED_NOWHERE_NOTICE_QUERY)
 const retrySeconds = computed(() => secondsUntil(authStore.otpRetryAt))
 const clock = setInterval(() => {
   now.value = Date.now()
@@ -157,6 +160,13 @@ async function navigateAfterLogin() {
               variant="subtle"
               icon="i-lucide-triangle-alert"
               :title="loginError"
+            />
+            <UAlert
+              v-else-if="showMovedNowhere"
+              color="warning"
+              variant="subtle"
+              icon="i-lucide-circle-alert"
+              :title="MOVED_NOWHERE_NOTICE"
             />
             <UAlert
               v-else-if="showResetNotice"

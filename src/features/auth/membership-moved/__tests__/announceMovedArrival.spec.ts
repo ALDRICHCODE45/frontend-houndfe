@@ -6,25 +6,31 @@ import { writeMovedArrival } from '../useMembershipMovedSwitch'
 describe('announceMovedArrival', () => {
   beforeEach(() => window.sessionStorage.clear())
 
-  it('says «Ahora estás en …» with the branch they came from, only once', () => {
-    const add = vi.fn()
-    writeMovedArrival(window.sessionStorage, { fromName: 'Sucursal Centro', toName: 'Sucursal Norte' })
+  // Board 07 state 3: the branch-switch banner, without «Volver a …», with what they can do there.
+  it('opens the banner «Ahora estás en …» with where they came from and their roles, only once', () => {
+    const show = vi.fn()
+    writeMovedArrival(window.sessionStorage, { fromName: 'Sucursal Centro', toName: 'Sucursal Norte', roleNames: ['Cajero', 'Vendedor'] })
 
-    announceMovedArrival({ storage: window.sessionStorage, toast: { add } })
-    announceMovedArrival({ storage: window.sessionStorage, toast: { add } })
+    announceMovedArrival({ storage: window.sessionStorage, show })
+    announceMovedArrival({ storage: window.sessionStorage, show })
 
-    expect(add).toHaveBeenCalledOnce()
-    expect(add).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: 'Ahora estás en Sucursal Norte',
-        description: 'Te movieron desde Sucursal Centro. Tu correo y tu contraseña no cambian.',
-      }),
-    )
+    expect(show).toHaveBeenCalledOnce()
+    expect(show).toHaveBeenCalledWith({
+      title: 'Ahora estás en Sucursal Norte',
+      text: 'Te movieron desde Sucursal Centro. Aquí puedes: Cajero y Vendedor.',
+    })
+  })
+
+  it('without roles it still says where they came from', () => {
+    const show = vi.fn()
+    writeMovedArrival(window.sessionStorage, { fromName: 'Sucursal Centro', toName: 'Sucursal Norte', roleNames: [] })
+    announceMovedArrival({ storage: window.sessionStorage, show })
+    expect(show).toHaveBeenCalledWith({ title: 'Ahora estás en Sucursal Norte', text: 'Te movieron desde Sucursal Centro.' })
   })
 
   it('says nothing without a pending arrival', () => {
-    const add = vi.fn()
-    announceMovedArrival({ storage: window.sessionStorage, toast: { add } })
-    expect(add).not.toHaveBeenCalled()
+    const show = vi.fn()
+    announceMovedArrival({ storage: window.sessionStorage, show })
+    expect(show).not.toHaveBeenCalled()
   })
 })

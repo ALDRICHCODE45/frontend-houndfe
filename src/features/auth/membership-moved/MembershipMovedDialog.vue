@@ -1,6 +1,9 @@
 <script setup lang="ts">
 /**
  * S7 (doc 80 §3.4; board 07 states 1–2, board 08 state 8): «Te movieron a Sucursal Norte».
+ * The switch is `POST /auth/refresh { refreshToken, targetTenantId }` (backend decision
+ * 2026-12-15), so it also works when the access token already expired. `movedTo: null` (no branch
+ * left) says so and only offers going to log in, where the login says why.
  *
  * No ✕ and no «Cancelar»: in the old branch there is nothing left to do. «Continuar en …» switches
  * (one click = one request) and reloads; a failure says so and offers «Reintentar» or «Cerrar
@@ -9,6 +12,8 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { authApi } from '../api/auth.api'
+import { authStorage } from '../services/auth-storage'
+import { MOVED_NOWHERE_NOTICE_QUERY } from './movedNowhere'
 import { useAuthStore } from '../stores/useAuthStore'
 import { markVoluntaryLogout } from '@/app/composables/useSessionExpiry'
 import { settleMembershipMoved, type MembershipMovedInfo } from '../services/membership-moved'
@@ -26,7 +31,11 @@ const originName = () =>
   ?? null
 
 const flow = useMembershipMovedSwitch(props.info, {
-  switchTenant: (tenantId) => authApi.switchTenant({ tenantId }),
+  switchTenant: (tenantId) => {
+    const refreshToken = authStorage.getRefreshToken()
+    if (!refreshToken) return Promise.reject(new Error('No refresh token'))
+    return authApi.refreshToTenant(refreshToken, tenantId)
+  },
   applyTokens: (access, refresh) => auth.setSessionFromTokens(access, refresh),
   refreshProfile: () => auth.fetchMe(),
   originName,
@@ -35,6 +44,7 @@ const flow = useMembershipMovedSwitch(props.info, {
 })
 const { phase } = flow
 
+const nowhere = computed(() => props.info.tenantId === null)
 const destination = computed(() => props.info.tenantName ?? `Sucursal ${shortBranch(null)}`)
 const destinationShort = computed(() => shortBranch(props.info.tenantName))
 const text = computed(() => movedNoticeText(props.info))
@@ -47,7 +57,7 @@ watch(phase, async (value) => {
   failureEl.value?.focus()
 })
 
-async function logout() {
+async function logout(query?: Record<string, string>) {
   if (loggingOut.value) return
   loggingOut.value = true
   const done = markVoluntaryLogout()
@@ -57,7 +67,7 @@ async function logout() {
     done()
     settleMembershipMoved()
     emit('close')
-    await router.replace({ path: '/login' }).catch(() => undefined)
+    await router.replace(query ? { path: '/login', query } : { path: '/login' }).catch(() => undefined)
   }
 }
 </script>
@@ -67,16 +77,20 @@ async function logout() {
     :open="true"
     :dismissible="false"
     :close="false"
-    :title="`Te movieron a ${destination}`"
+    :title="nowhere ? 'Ya no estás en ninguna sucursal' : `Te movieron a ${destination}`"
     :ui="{ overlay: 'z-[110]', content: 'hf-theme hf-ui hf-form-overlay z-[111] sm:max-w-md' }"
   >
     <template #description>
-      <span data-testid="membership-moved-text">{{ text }}</span>
+      <span v-if="nowhere" data-testid="membership-moved-text">
+        {{ info.movedByName ? `${info.movedByName} te quitó de esta sucursal y` : 'Te quitaron de esta sucursal y' }} no tienes otra.
+        Pide a quien administra los usuarios que te agregue a una.
+      </span>
+      <span v-else data-testid="membership-moved-text">{{ text }}</span>
     </template>
 
     <template #body>
       <div class="flex flex-col gap-3 text-sm" data-testid="membership-moved-dialog">
-        <p v-if="phase !== 'failed'" class="text-[var(--hf-muted)]">
+        <p v-if="phase !== 'failed' || nowhere" class="text-[var(--hf-muted)]">
           Lo que tenías sin guardar en esta pantalla se queda en tu navegador.
         </p>
         <p v-if="phase === 'switching'" role="status" class="flex items-center gap-2 text-[var(--hf-ink)]">
@@ -84,7 +98,7 @@ async function logout() {
           Cambiando a {{ destination }}…
         </p>
         <div
-          v-if="phase === 'failed'"
+          v-if="phase === 'failed' && !nowhere"
           ref="failureEl"
           tabindex="-1"
           role="alert"
@@ -101,7 +115,17 @@ async function logout() {
     </template>
 
     <template #footer>
-      <div class="flex w-full flex-col gap-2 sm:flex-row sm:justify-end sm:gap-3">
+      <div v-if="nowhere" class="flex w-full flex-col gap-2 sm:flex-row sm:justify-end sm:gap-3">
+        <UButton
+          class="hf-primary-control min-h-11 w-full justify-center sm:w-auto"
+          :loading="loggingOut"
+          data-testid="membership-moved-login"
+          @click="logout({ notice: MOVED_NOWHERE_NOTICE_QUERY })"
+        >
+          Ir a iniciar sesión
+        </UButton>
+      </div>
+      <div v-else class="flex w-full flex-col gap-2 sm:flex-row sm:justify-end sm:gap-3">
         <UButton
           v-if="phase === 'failed'"
           color="neutral"
@@ -109,7 +133,7 @@ async function logout() {
           class="min-h-11 w-full justify-center sm:w-auto"
           :loading="loggingOut"
           data-testid="membership-moved-logout"
-          @click="logout"
+          @click="logout()"
         >
           Cerrar sesión
         </UButton>

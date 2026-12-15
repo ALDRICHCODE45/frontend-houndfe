@@ -41,6 +41,16 @@ export const authApi = {
     return data
   },
 
+  /**
+   * S7 (doc 80 §3.4, backend decision 2026-12-15): a moved person's refresh token, exchanged for
+   * tokens of the branch they were moved to. Only valid when the plain refresh would answer
+   * MEMBERSHIP_MOVED; 403 TENANT_ACCESS_DENIED otherwise. Same shape as switch-tenant.
+   */
+  async refreshToTenant(refreshToken: string, targetTenantId: string) {
+    const { data } = await http.post<SwitchTenantResponse>('/auth/refresh', { refreshToken, targetTenantId })
+    return data
+  },
+
   async switchTenant(payload: SwitchTenantRequest) {
     const { data } = await http.post<SwitchTenantResponse>('/auth/switch-tenant', payload)
     return data
