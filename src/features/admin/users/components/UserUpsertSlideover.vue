@@ -4,13 +4,23 @@ import { computed, ref, watch } from 'vue'
 import {
   useUserForm,
   sameRoleIds,
+  createUserBranchSchema,
   type CreateUserFormValues,
   type EditUserFormValues,
 } from '../composables/useUserForm'
 import { useAdminRolesQuery } from '../composables/useAdminRolesQuery'
 import EmptyState from '@/core/shared/components/EmptyState.vue'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
-import type { UserTableRow } from '../interfaces/user.types'
+import type { CreateUserRequest, UserTableRow } from '../interfaces/user.types'
+import UserCreateBranchField from './UserCreateBranchField.vue'
+import {
+  buildCreateMemberships,
+  createBranchPending,
+  createButtonLabel,
+  initialCreateBranches,
+  type CreateBranchChoices,
+  type CreateOptionBranch,
+} from '../utils/userCreateBranches.utils'
 import type { UserWithRolesResponse } from '../../shared/interfaces/rbac.types'
 import '../styles/users-visual.css'
 
@@ -30,6 +40,14 @@ const props = withDefaults(
     session?: number
     /** Handoff 51 §4e: why this account cannot be changed by you (strict rank). */
     lockedReason?: string
+    /**
+     * S8 (doc 80 §5.1): branches where you can create members. `null` = not available (older
+     * backend or a failed read): the form keeps the single `roleId` of today.
+     */
+    branchOptions?: readonly CreateOptionBranch[] | null
+    branchOptionsLoading?: boolean
+    /** Doc 80 §5.2: a refusal of the server, on the row of its branch. */
+    branchErrors?: Record<string, string>
   }>(),
   {
     loading: false,
@@ -40,18 +58,50 @@ const props = withDefaults(
     emailError: '',
     session: 0,
     lockedReason: '',
+    branchOptions: null,
+    branchOptionsLoading: false,
+    branchErrors: () => ({}),
   },
 )
 
 const open = defineModel<boolean>('open', { required: true })
 
 const emit = defineEmits<{
-  create: [payload: CreateUserFormValues]
+  create: [payload: CreateUserRequest]
   edit: [payload: EditUserFormValues, session: number]
   retry: []
 }>()
 
-const { schema, createState, editState, resetForm } = useUserForm(props.mode)
+const { schema: baseSchema, createState, editState, resetForm } = useUserForm(props.mode)
+
+// ── S8: «Sucursal» ───────────────────────────────────────────────────────────────────────────────
+const branchMode = computed(() => props.mode === 'create' && (props.branchOptions?.length ?? 0) > 0)
+const branchChoices = ref<CreateBranchChoices>({ selected: [], roles: {} })
+/** Missing roles or branches are only said after the first attempt (board 06 A). */
+const branchAttempted = ref(false)
+watch(
+  [() => props.branchOptions, () => open.value],
+  () => {
+    branchChoices.value = initialCreateBranches(props.branchOptions ?? [])
+    branchAttempted.value = false
+  },
+  { immediate: true },
+)
+const branchPending = computed(() => createBranchPending(props.branchOptions ?? [], branchChoices.value))
+const branchFieldErrors = computed(() => ({
+  ...(branchAttempted.value ? branchPending.value.roles : {}),
+  ...props.branchErrors,
+}))
+const createLabel = computed(() => (branchMode.value ? createButtonLabel(branchChoices.value.selected.length) : 'Crear usuario'))
+const authStoreForBranch = useAuthStore()
+const currentBranchName = computed(
+  () =>
+    (authStoreForBranch.memberships as Array<{ id: string; name: string }> | undefined)?.find(
+      (tenant) => tenant.id === authStoreForBranch.currentTenantId,
+    )?.name ?? null,
+)
+/** In branch mode the role is chosen per branch: the profile fields are the only schema left. */
+const schema = computed(() => (branchMode.value ? createUserBranchSchema : baseSchema))
 
 const authStore = useAuthStore()
 const canReadRoles = computed(() => authStore.userCan('read', 'Role'))
@@ -180,11 +230,19 @@ function handleClose() {
 
 function onSubmit(event: FormSubmitEvent<CreateUserFormValues | EditUserFormValues>) {
   if (props.mode === 'create') {
+    if (branchMode.value) {
+      branchAttempted.value = true
+      const pending = branchPending.value
+      if (pending.branches || Object.keys(pending.roles).length > 0) return
+      const { name, email, password } = event.data as CreateUserFormValues
+      emit('create', { name, email, password, memberships: buildCreateMemberships(props.branchOptions ?? [], branchChoices.value) })
+      return
+    }
     emit('create', event.data as CreateUserFormValues)
     return
   }
   if (!editReady.value || props.loading || locked.value) return
-  const result = schema.safeParse(activeState.value)
+  const result = schema.value.safeParse(activeState.value)
   if (!result.success) return
   const payload: EditUserFormValues = { name: editState.name }
   if (!isSelf.value && editState.email !== initialDetail.value?.user.email) {
@@ -303,7 +361,14 @@ function onSubmit(event: FormSubmitEvent<CreateUserFormValues | EditUserFormValu
         </template>
 
         <template v-if="mode === 'create'">
-          <UFormField label="Correo electrónico" name="email" :error="visibleEmailError">
+          <UFormField
+            label="Correo electrónico"
+            name="email"
+            :error="visibleEmailError"
+          >
+            <template #error="{ error }">
+              {{ error }}<template v-if="branchMode">. Si es la misma persona, agrégala como miembro desde Sucursales › Miembros.</template>
+            </template>
             <UInput
               v-model="createState.email"
               class="w-full"
@@ -323,35 +388,52 @@ function onSubmit(event: FormSubmitEvent<CreateUserFormValues | EditUserFormValu
             />
           </UFormField>
 
-          <!-- Creation takes one role; «Editar» adds more (ROLES-16). -->
-          <UFormField
-            label="Rol"
-            name="roleId"
-            :help="
-              hasUngrantableRoles
-                ? `${UNGRANTABLE_ROLES_HINT} Después de crear el usuario puedes darle más roles desde «Editar».`
-                : 'Después de crear el usuario puedes darle más roles desde «Editar».'
-            "
-          >
-            <USelectMenu
-              :ui="{ content: 'hf-theme hf-ui hf-form-overlay users-form-portal' }"
-              v-model="createState.roleId"
-              :items="roleOptions"
-              value-key="value"
-              label-key="label"
-              placeholder="Selecciona un rol"
-              :loading="isLoadingRoles"
-              :disabled="!canReadRoles || isRolesError"
-              class="w-full"
-              size="lg"
+          <!-- S8 (doc 80 §5): the branch is chosen here, with roles per branch picked by hand. -->
+          <UserCreateBranchField
+            v-if="branchMode"
+            v-model="branchChoices"
+            :options="branchOptions ?? []"
+            :errors="branchFieldErrors"
+            :branch-error="branchAttempted ? branchPending.branches : null"
+            :disabled="loading"
+          />
+          <template v-else>
+            <div v-if="!branchOptionsLoading" class="flex flex-col gap-1 text-sm" data-testid="user-create-fixed-branch">
+              <span class="font-medium text-[var(--hf-heading)]">Sucursal</span>
+              <span>{{ currentBranchName ?? 'La sucursal en la que estás' }}</span>
+              <span class="text-[13px] text-[var(--hf-muted)]">Se crea en la sucursal en la que estás.</span>
+            </div>
+            <USkeleton v-else class="h-14 w-full" />
+            <!-- Creation takes one role; «Editar» adds more (ROLES-16). -->
+            <UFormField
+              label="Rol"
+              name="roleId"
+              :help="
+                hasUngrantableRoles
+                  ? `${UNGRANTABLE_ROLES_HINT} Después de crear el usuario puedes darle más roles desde «Editar».`
+                  : 'Después de crear el usuario puedes darle más roles desde «Editar».'
+              "
             >
-              <template #empty>
-                <span v-if="!canReadRoles">No tienes permisos para listar roles.</span>
-                <span v-else-if="isRolesError">No pudimos cargar los roles.</span>
-                <span v-else>No hay roles disponibles.</span>
-              </template>
-            </USelectMenu>
-          </UFormField>
+              <USelectMenu
+                :ui="{ content: 'hf-theme hf-ui hf-form-overlay users-form-portal' }"
+                v-model="createState.roleId"
+                :items="roleOptions"
+                value-key="value"
+                label-key="label"
+                placeholder="Selecciona un rol"
+                :loading="isLoadingRoles"
+                :disabled="!canReadRoles || isRolesError"
+                class="w-full"
+                size="lg"
+              >
+                <template #empty>
+                  <span v-if="!canReadRoles">No tienes permisos para listar roles.</span>
+                  <span v-else-if="isRolesError">No pudimos cargar los roles.</span>
+                  <span v-else>No hay roles disponibles.</span>
+                </template>
+              </USelectMenu>
+            </UFormField>
+          </template>
         </template>
       </UForm>
     </template>
@@ -360,7 +442,7 @@ function onSubmit(event: FormSubmitEvent<CreateUserFormValues | EditUserFormValu
       <div class="flex justify-end gap-3">
         <UButton label="Cancelar" color="neutral" variant="outline" @click="handleClose" />
         <UButton
-          :label="mode === 'create' ? 'Crear usuario' : 'Guardar cambios'"
+          :label="mode === 'create' ? createLabel : 'Guardar cambios'"
           :loading="loading"
           :disabled="loading || (mode === 'edit' && (!editReady || locked))"
           type="submit"

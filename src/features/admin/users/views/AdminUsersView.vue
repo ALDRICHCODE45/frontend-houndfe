@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch, onScopeDispose } from 'vue'
-import { useMutation, useQueryClient } from '@tanstack/vue-query'
+import { computed, ref, unref, watch, onScopeDispose } from 'vue'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { AppDataTable, SortableHeader } from '@/core/shared/components/DataTable'
 import ConfirmModal from '@/core/shared/components/ConfirmModal.vue'
 import EntityAvatar from '@/core/shared/components/EntityAvatar.vue'
@@ -12,7 +12,7 @@ import { adminUserQueryKeys } from '@/core/shared/constants/query-keys'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { usersApi } from '../api/users.api'
 import { useUserColumns } from '../composables/useUserColumns'
-import type { UserTableRow, UpdateUserRequest } from '../interfaces/user.types'
+import type { CreateUserRequest, UserTableRow, UpdateUserRequest } from '../interfaces/user.types'
 import type { UserWithRolesResponse } from '../../shared/interfaces/rbac.types'
 import { editUserSchema, sameRoleIds } from '../composables/useUserForm'
 import UserUpsertSlideover from '../components/UserUpsertSlideover.vue'
@@ -20,7 +20,7 @@ import UserPasswordModal from '../components/UserPasswordModal.vue'
 import AdminMobileCard from '../../shared/components/AdminMobileCard.vue'
 import { noMatchTitleFor } from '../../shared/utils/list-state.utils'
 import SellerSalesReportDrawer from '../seller-report/components/SellerSalesReportDrawer.vue'
-import type { CreateUserFormValues } from '../composables/useUserForm'
+import { branchCreateError, branchShort } from '../utils/userCreateBranches.utils'
 import { CREATE_EMAIL_TAKEN, isEmailTaken, userSaveError } from '../utils/user-feedback.utils'
 import { useAdminRolesQuery } from '../composables/useAdminRolesQuery'
 import {
@@ -92,6 +92,8 @@ const editError = ref('')
 const createError = ref('')
 /** 409 EMAIL_ALREADY_EXISTS: shown on the email field, the typed values stay. */
 const createEmailError = ref('')
+/** S8 (doc 80 §5.2): a refusal of one branch, shown on its row; nothing was created anywhere. */
+const createBranchErrors = ref<Record<string, string>>({})
 /** «Cambiar contraseña…» (ADMIN-SISTEMA-03): the user it is for and its error. */
 const passwordTarget = ref<UserTableRow | null>(null)
 const isPasswordOpen = ref(false)
@@ -161,18 +163,32 @@ function handleConfirm() {
 // TanStack's cache (variables and an AxiosError's config.data) — security re-verification.
 const createPending = ref(false)
 
-async function createUser(values: CreateUserFormValues) {
+function createdWhere(values: CreateUserRequest): string {
+  if (!('memberships' in values) || values.memberships.length < 2) return values.email
+  const names = values.memberships.map(
+    (membership) => branchShort(createOptions.value?.find((branch) => branch.tenantId === membership.tenantId)?.name),
+  )
+  return `${values.email} · en ${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`
+}
+
+async function createUser(values: CreateUserRequest) {
   createPending.value = true
   try {
     await usersApi.create(values)
     createError.value = ''
     createEmailError.value = ''
+    createBranchErrors.value = {}
     isCreateOpen.value = false
-    toast.add({ title: 'Usuario creado', description: values.email, color: 'success' })
+    toast.add({ title: 'Usuario creado', description: createdWhere(values), color: 'success' })
     await queryClient.invalidateQueries({ queryKey: adminUserQueryKeys.paginated(tenantId.value) })
   } catch (error) {
+    const branchError = 'memberships' in values ? branchCreateError(error, createOptions.value ?? []) : null
     if (isEmailTaken(error)) {
       createEmailError.value = CREATE_EMAIL_TAKEN
+    } else if (branchError) {
+      createBranchErrors.value = { [branchError.tenantId]: branchError.text }
+      const where = branchShort(createOptions.value?.find((branch) => branch.tenantId === branchError.tenantId)?.name)
+      createError.value = `No se creó a ${values.name} en ninguna sucursal. Corrige ${where} y vuelve a crear.`
     } else {
       createError.value = userSaveError(error, 'No se pudo crear el usuario.')
     }
@@ -184,13 +200,15 @@ async function createUser(values: CreateUserFormValues) {
 function openCreate() {
   createError.value = ''
   createEmailError.value = ''
+  createBranchErrors.value = {}
   isCreateOpen.value = true
 }
 
-function submitCreate(values: CreateUserFormValues) {
+function submitCreate(values: CreateUserRequest) {
   if (createPending.value) return
   createError.value = ''
   createEmailError.value = ''
+  createBranchErrors.value = {}
   void createUser(values)
 }
 
@@ -364,6 +382,23 @@ const isSubmitting = computed(
 )
 
 const canCreateUser = computed(() => authStore.userCan('create', 'User'))
+
+// S8 (doc 80 §5.1): read each time «Crear usuario» opens. A failure (or an older backend) leaves
+// the form on the single-branch `roleId` of today, still naming the branch.
+const createOptionsQuery = useQuery({
+  queryKey: computed(() => ['admin-users', 'create-options', tenantId.value ?? '', authStore.user?.id ?? '']),
+  queryFn: () => usersApi.createOptions(),
+  enabled: computed(() => isCreateOpen.value && canCreateUser.value && !!tenantId.value),
+  retry: false,
+  staleTime: 0,
+  gcTime: 0,
+  refetchOnWindowFocus: false,
+})
+// `unref`: some view tests stub useQuery with only `data`.
+const createOptions = computed(() => (unref(createOptionsQuery.isError) ? null : (unref(createOptionsQuery.data) ?? null)))
+const createOptionsLoading = computed(
+  () => isCreateOpen.value && unref(createOptionsQuery.isPending) === true && !unref(createOptionsQuery.isError),
+)
 const canUpdateUser = computed(() => authStore.userCan('update', 'User'))
 const canDeleteUser = computed(() => authStore.userCan('delete', 'User'))
 const canReactivateUser = computed(() => canUpdateUser.value && canDeleteUser.value)
@@ -579,6 +614,9 @@ function clearFilters() {
       :loading="isSubmitting"
       :error-message="createError"
       :email-error="createEmailError"
+      :branch-options="createOptions"
+      :branch-options-loading="createOptionsLoading"
+      :branch-errors="createBranchErrors"
       @create="submitCreate"
     />
 

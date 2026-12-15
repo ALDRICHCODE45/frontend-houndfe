@@ -237,3 +237,42 @@ describe('usersApi edit contract', () => {
     expect(await usersApi.getById('user-1')).toEqual(detail)
   })
 })
+
+// ODD move-user-customer T3 (S8; doc 80 §5): branches where you can create members, and the new body.
+describe('usersApi «Crear usuario» with branches', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('reads GET /admin/users/create-options, current branch first', async () => {
+    vi.mocked(http.get).mockResolvedValueOnce({
+      data: {
+        branches: [
+          { tenantId: 'norte', name: 'Sucursal Norte', isCurrent: false, roles: [] },
+          { tenantId: 'centro', name: 'Sucursal Centro', isCurrent: true, roles: [{ id: 'r', name: 'Cajero', grantable: true }] },
+        ],
+      },
+    })
+
+    const options = await usersApi.createOptions()
+
+    expect(http.get).toHaveBeenCalledWith('/admin/users/create-options')
+    expect(options.map((branch) => branch.tenantId)).toEqual(['centro', 'norte'])
+  })
+
+  it('posts memberships[] when branches were chosen', async () => {
+    vi.mocked(http.post).mockResolvedValueOnce({ data: { id: 'u' } })
+    const body = { email: 'a@b.mx', name: 'Prueba', password: 'secreta123', memberships: [{ tenantId: 'centro', roleIds: ['r'] }] }
+
+    await usersApi.create(body)
+
+    expect(http.post).toHaveBeenCalledWith('/admin/users', body)
+  })
+
+  it('keeps the single-branch roleId body exactly as before', async () => {
+    vi.mocked(http.post).mockResolvedValueOnce({ data: { id: 'u' } })
+    const body = { email: 'a@b.mx', name: 'Prueba', password: 'secreta123', roleId: 'r' }
+
+    await usersApi.create(body)
+
+    expect(http.post).toHaveBeenCalledWith('/admin/users', { email: 'a@b.mx', name: 'Prueba', password: 'secreta123', roleId: 'r' })
+  })
+})

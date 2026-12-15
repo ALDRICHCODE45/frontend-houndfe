@@ -23,6 +23,9 @@ const createUserSchema = z.object({
   roleId: z.string({ required_error: 'Elige un rol' }).uuid('Elige un rol'),
 })
 
+/** S8 (doc 80 §5): with «Sucursal» the roles are picked per branch, outside this schema. */
+export const createUserBranchSchema = createUserSchema.omit({ roleId: true })
+
 export const editUserSchema = z.object({
   name: nameField,
   email: z.string().trim().email(INVALID_EMAIL).optional(),
