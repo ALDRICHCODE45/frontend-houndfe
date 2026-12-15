@@ -1,3 +1,4 @@
+import { readMembershipMoved, reportMembershipMoved } from '@/features/auth/services/membership-moved'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import type { AppAction, AppSubject } from '@/features/auth/interfaces/auth.types'
 import { defineComponent } from 'vue'
@@ -852,6 +853,17 @@ function resolveRootLandingTarget(
   return resolveLandingDestination(canAccess)
 }
 
+/**
+ * S7 (doc 80 §3.4): a 403 MEMBERSHIP_MOVED on a fresh load is handed to the «Te movieron a …»
+ * notice (the same one http.ts opens; it shows once). True when it was that failure.
+ */
+function handOverMembershipMoved(error: unknown): boolean {
+  const moved = readMembershipMoved(error)
+  if (!moved) return false
+  reportMembershipMoved(moved)
+  return true
+}
+
 router.beforeEach(async (to) => {
   if (to.name === 'public-catalog' || to.name === 'public-catalog-product') return true
 
@@ -869,8 +881,9 @@ router.beforeEach(async (to) => {
   if (authStore.accessToken && !authStore.user) {
     try {
       await authStore.fetchMe()
-    } catch {
-      authStore.clearSession()
+    } catch (error) {
+      // S7 (doc 80 §3.4): moved to another branch — «Te movieron a …» switches the session.
+      if (!handOverMembershipMoved(error)) authStore.clearSession()
     }
   }
 
@@ -911,7 +924,9 @@ router.beforeEach(async (to) => {
   if (authStore.isAuthenticated && !authStore.permissionsLoaded) {
     try {
       await authStore.fetchPermissions()
-    } catch {
+    } catch (error) {
+      // S7: the notice takes over (it switches and reloads); the session is not ended here.
+      if (handOverMembershipMoved(error)) return true
       authStore.clearSession()
 
       return {
