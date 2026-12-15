@@ -330,3 +330,26 @@ describe('CustomerMovePanel — backend phase 3 (98cff68d)', () => {
     expect('onDuplicate' in api.move.mock.calls[0]![1]).toBe(false)
   })
 })
+
+describe('CustomerMovePanel — live copy fixes (dev :3003, 2026-12-15)', () => {
+  it('a server reason ending in a period reads as one sentence («Norte, así que…», never «Norte., así»)', async () => {
+    api.eligibility.mockResolvedValue(ELIGIBLE)
+    api.preview.mockResolvedValue(preview({
+      quotations: [{ id: 'q2', folio: 'C-1', status: 'DRAFT', totalCents: 100, movable: false, reason: { code: 'PRODUCT_NOT_IN_TARGET', message: '«Prueba LC» no está vinculada en Sucursal Norte.' } }],
+    }))
+    mountPanel()
+    await flushPromises()
+    expect(text()).toContain('«Prueba LC» no está vinculada en Sucursal Norte, así que esta se queda en Centro')
+    expect(text()).not.toContain('Norte.,')
+  })
+
+  it('without sales it never says «Sus 0 ventas» and lists only what stays', async () => {
+    api.eligibility.mockResolvedValue(ELIGIBLE)
+    api.preview.mockResolvedValue(preview({ staysInOrigin: { sales: 0, drafts: 0, openOrders: 0, backorders: 0, chatbotRequests: 0 }, warnings: [] }))
+    mountPanel()
+    await flushPromises()
+    expect(text()).not.toMatch(/\b0 (ventas|borradores|pedidos)/)
+    expect(text()).toContain('No tiene ventas aquí.')
+    expect(text()).toContain('Sin ventas, borradores ni pedidos')
+  })
+})

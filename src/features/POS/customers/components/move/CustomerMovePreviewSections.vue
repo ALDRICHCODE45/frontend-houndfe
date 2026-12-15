@@ -81,16 +81,23 @@ const quotationsSummary = computed(() => {
 })
 const receiver = computed(() => (props.mode === 'USE_LINKED' && props.linkedName ? `a «${props.linkedName}» de ${targetShort.value}` : `a ${targetShort.value}`))
 
+/** The server's sentence without its closing period, so it reads «…en Norte, así que…» (live 2026-12-15). */
+function stayReason(message: string | null | undefined): string {
+  return (message ?? `Tiene un producto que no está vinculado en ${targetShort.value}`).trim().replace(/[.。]+$/, '')
+}
+
 const stays = computed(() => {
   const counts = props.preview.staysInOrigin
   const plural = (count: number, one: string, many: string) => (count === 1 ? `1 ${one}` : `${count} ${many}`)
-  return [
-    plural(counts.sales, 'venta y sus cobros', 'ventas y sus cobros'),
-    plural(counts.drafts, 'borrador', 'borradores'),
-    plural(counts.openOrders, 'pedido por entregar', 'pedidos por entregar'),
-    ...(counts.backorders > 0 ? [plural(counts.backorders, 'pendiente de surtir', 'pendientes de surtir')] : []),
-    ...(counts.chatbotRequests > 0 ? [plural(counts.chatbotRequests, 'solicitud del bot', 'solicitudes del bot')] : []),
-  ]
+  const rows = [
+    counts.sales > 0 ? plural(counts.sales, 'venta y sus cobros', 'ventas y sus cobros') : null,
+    counts.drafts > 0 ? plural(counts.drafts, 'borrador', 'borradores') : null,
+    counts.openOrders > 0 ? plural(counts.openOrders, 'pedido por entregar', 'pedidos por entregar') : null,
+    counts.backorders > 0 ? plural(counts.backorders, 'pendiente de surtir', 'pendientes de surtir') : null,
+    counts.chatbotRequests > 0 ? plural(counts.chatbotRequests, 'solicitud del bot', 'solicitudes del bot') : null,
+  ].filter((row): row is string => row !== null)
+  // Never «0 ventas»: only what really stays, or one line saying there is nothing.
+  return rows.length > 0 ? rows : ['Sin ventas, borradores ni pedidos']
 })
 
 /** A warning in words; the server's own sentence first (doc 80 §4.2 OPEN_DRAFTS_STAY). */
@@ -171,7 +178,7 @@ const numbers = computed(() => {
           <span class="sale-move-nm">{{ quote.folio ?? 'Cotización' }} <span class="text-(--hf-muted) font-normal">{{ quote.status === 'SENT' ? 'Enviada' : 'Borrador' }}</span></span>
           <span class="sale-move-sub">
             <template v-if="quote.movable">Pasa {{ receiver }} con folio nuevo de allá, mismas líneas y precios. Aquí queda cancelada con «Movida a {{ targetShort }}».</template>
-            <template v-else>{{ quote.reason?.message ?? `Tiene un producto que no está vinculado en ${targetShort}` }}, así que esta se queda en {{ originShort }} a nombre del cliente archivado.</template>
+            <template v-else>{{ stayReason(quote.reason?.message) }}, así que esta se queda en {{ originShort }} a nombre del cliente archivado.</template>
           </span>
         </span>
         <span class="customer-move-quote-end">

@@ -356,7 +356,7 @@ async function goTo(anchor: 'reason' | 'duplicate') {
                 </span>
               </div>
               <ul class="sale-move-impact" aria-label="Qué va a pasar">
-                <li><UIcon name="i-lucide-archive" class="size-4" aria-hidden="true" /><span><b>{{ originShort }}:</b> {{ customerName }} queda archivado como «Movido a {{ targetShort }}»; ya no se le puede vender aquí. {{ salesStay === 1 ? 'Su venta sigue' : `Sus ${salesStay} ventas siguen` }} aquí.</span></li>
+                <li><UIcon name="i-lucide-archive" class="size-4" aria-hidden="true" /><span><b>{{ originShort }}:</b> {{ customerName }} queda archivado como «Movido a {{ targetShort }}»; ya no se le puede vender aquí. {{ salesStay === 0 ? 'No tiene ventas aquí.' : salesStay === 1 ? 'Su venta sigue aquí.' : `Sus ${salesStay} ventas siguen aquí.` }}</span></li>
                 <li><UIcon name="i-lucide-arrow-left-right" class="size-4" aria-hidden="true" /><span><b>{{ targetShort }}:</b> {{ targetImpact }}</span></li>
                 <li><UIcon name="i-lucide-bell" class="size-4" aria-hidden="true" /><span>Se avisa a quienes tienen «Mover cliente» en las dos sucursales.</span></li>
               </ul>
