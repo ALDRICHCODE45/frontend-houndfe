@@ -100,6 +100,8 @@ describe('targetBlockerReason (board 03: on its card, the permission named)', ()
     ['NOT_A_MEMBER', 'No eres miembro de Sur.'],
     ['TARGET_INACTIVE', 'Sucursal Sur está desactivada.'],
     ['SAME_BRANCH', 'Es la sucursal en la que ya está.'],
+    // Backend e358d02d: INSUFFICIENT_RANK also comes per destination.
+    ['INSUFFICIENT_RANK', 'Tiene permisos en Sur que tú no tienes: no puedes cambiarlo allá.'],
   ])('%s', (code, text) => {
     expect(targetBlockerReason([blocker(code)], 'Sucursal Sur')).toBe(text)
   })

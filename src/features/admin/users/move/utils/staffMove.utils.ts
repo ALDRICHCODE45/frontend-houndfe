@@ -119,6 +119,8 @@ export function targetBlockerReason(blockers: readonly StaffMoveBlocker[], targe
       return `${name} está desactivada.`
     case 'SAME_BRANCH':
       return 'Es la sucursal en la que ya está.'
+    case 'INSUFFICIENT_RANK':
+      return `Tiene permisos en ${short} que tú no tienes: no puedes cambiarlo allá.`
     default:
       return first?.message ?? `No se puede mover a ${short} ahora.`
   }

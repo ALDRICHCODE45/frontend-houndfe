@@ -51,6 +51,18 @@ describe('useMembershipMovedSwitch (S7)', () => {
     expect(readMovedArrival(window.sessionStorage)).toEqual({ fromName: 'Sucursal Centro', toName: 'Sucursal Norte', roleNames: ['Cajero', 'Vendedor'] })
   })
 
+  // Backend e358d02d: the refresh to the target returns only the tokens; /auth/me comes after them.
+  it('reads /auth/me after keeping the new tokens, before reloading', async () => {
+    const order: string[] = []
+    const deps = makeDeps({
+      applyTokens: vi.fn(() => void order.push('tokens')),
+      refreshProfile: vi.fn(async () => void order.push('me')),
+      reload: vi.fn(() => void order.push('reload')),
+    })
+    await useMembershipMovedSwitch(info, deps).continueToDestination()
+    expect(order).toEqual(['tokens', 'me', 'reload'])
+  })
+
   it('one click is one switch: a second click while switching sends nothing', async () => {
     const pending = deferred<{ accessToken: string; refreshToken: string }>()
     const deps = makeDeps({ switchTenant: vi.fn(() => pending.promise) })
