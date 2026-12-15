@@ -7,7 +7,8 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     await page.goto(`${BASE}/pos/customers/${process.env.N1}`, { waitUntil: 'networkidle' })
     await page.waitForTimeout(1200)
     await page.getByTestId('customer-linked-sales').scrollIntoViewIfNeeded()
-    await shot(page, `norte-moved-from-fixed-${tag(width, theme)}`)
+    out[tag(width, theme) + '-moreButton'] = await page.getByTestId('customer-linked-sales-more').count()
+    await shot(page, `${process.env.NAME ?? 'norte-moved-from-fixed'}-${tag(width, theme)}`)
     out[tag(width, theme)] = { card: (await page.getByTestId('customer-linked-sales').textContent())?.replace(/\s+/g, ' '), overflow: await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), errors: errors.filter((e) => !e.includes('404')) }
     await browser.close()
   }
