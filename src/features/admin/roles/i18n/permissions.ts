@@ -377,6 +377,8 @@ const ACTION_ORDER = [
   'update',
   'validate',
   'approve',
+  // ODD move-user-customer: «Mover … a otra sucursal» right after the editing verbs.
+  'move',
   'publish',
   'export',
   'delete',
@@ -452,7 +454,15 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
     },
     manage: {
       label: 'Acceso total a usuarios',
-      description: 'Crear, ver, editar y desactivar cualquier usuario sin restricciones.',
+      // S10 #5 (doc 80 §7.5): `manage` includes every action, moving included.
+      description:
+        'Crear, ver, editar y desactivar cualquier usuario sin restricciones. Incluye moverlos a otra sucursal («Mover empleados a otra sucursal»).',
+    },
+    // ODD move-user-customer (doc 80 §2): needed in the two branches.
+    move: {
+      label: 'Mover empleados a otra sucursal',
+      description:
+        'Corregir a un empleado registrado en la sucursal equivocada: pasa sus roles a otra sucursal y reasigna su trabajo pendiente. Se necesita en las dos sucursales.',
     },
   },
 
@@ -653,7 +663,15 @@ const PERMISSION_COPY: Record<string, Record<string, PermissionCopy>> = {
     },
     manage: {
       label: 'Acceso total a clientes',
-      description: 'Crear, ver, editar y eliminar clientes y sus direcciones.',
+      // S10 #5 (doc 80 §7.5): `manage` includes every action, moving included (export is apart).
+      description:
+        'Crear, ver, editar y eliminar clientes y sus direcciones. Incluye moverlos a otra sucursal («Mover clientes a otra sucursal»).',
+    },
+    // ODD move-user-customer (doc 80 §2): needed in the two branches.
+    move: {
+      label: 'Mover clientes a otra sucursal',
+      description:
+        'Corregir a un cliente registrado en la sucursal equivocada: lo pasa a otra sucursal con sus datos y cotizaciones abiertas; sus ventas se quedan donde se hicieron. Se necesita en las dos sucursales.',
     },
     // customers-bulk-actions: explicit permission; `manage:Customer` does not include it.
     export: {
@@ -1600,6 +1618,7 @@ const ACTION_FALLBACK_LABELS: Record<string, string> = {
   receive: 'Recibir',
   resolve: 'Resolver',
   cancel: 'Cancelar',
+  move: 'Mover',
 }
 
 export function getPermissionLabel(subject: string, action: string): string {

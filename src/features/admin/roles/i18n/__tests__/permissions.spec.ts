@@ -268,11 +268,12 @@ const BACKEND_PERMISSION_REGISTRY: Record<string, readonly string[]> = {
   all: ['manage'],
   Product: ['create', 'read', 'update', 'delete', 'manage'],
   Order: ['create', 'read', 'update', 'delete', 'manage'],
-  User: ['create', 'read', 'update', 'delete', 'manage'],
+  // ODD move-user-customer (doc 80 §2): move:User and move:Customer.
+  User: ['create', 'read', 'update', 'delete', 'manage', 'move'],
   Role: ['create', 'read', 'update', 'delete', 'manage'],
   Tenant: ['create', 'read', 'update', 'delete'],
   Promotion: ['create', 'read', 'update', 'delete', 'manage'],
-  Customer: ['create', 'read', 'update', 'delete', 'manage', 'export'],
+  Customer: ['create', 'read', 'update', 'delete', 'manage', 'export', 'move'],
   // ODD move-sale T2 (doc 79 §8): move:Sale.
   Sale: ['create', 'read', 'update', 'delete', 'manage', 'move'],
   SatKey: ['read'],
@@ -1053,5 +1054,30 @@ describe('permissions i18n — move:Sale (move a sale to another branch)', () =>
   it('keeps the other Sale labels unchanged', () => {
     expect(getPermissionLabel('Sale', 'read')).toBe('Ver ventas')
     expect(getPermissionLabel('Sale', 'delete')).toBe('Eliminar ventas')
+  })
+})
+
+// ODD move-user-customer T3 (S6, S10 #5; doc 80 §2, §7.5): «Mover empleado» and «Mover cliente»,
+// and the roles screen says that «Acceso total» (manage) already includes moving.
+describe('permissions i18n — move:User and move:Customer', () => {
+  it('names them by what they let you do and says both branches are needed', () => {
+    expect(getPermissionLabel('User', 'move')).toBe('Mover empleados a otra sucursal')
+    expect(getPermissionDescription('User', 'move')).toContain('las dos sucursales')
+    expect(getPermissionLabel('Customer', 'move')).toBe('Mover clientes a otra sucursal')
+    expect(getPermissionDescription('Customer', 'move')).toContain('las dos sucursales')
+  })
+
+  it('«Acceso total a usuarios / clientes» says it includes moving them', () => {
+    expect(getPermissionDescription('User', 'manage')).toContain('moverlos a otra sucursal')
+    expect(getPermissionDescription('Customer', 'manage')).toContain('moverlos a otra sucursal')
+  })
+
+  it('an unknown subject with move reads «Mover», never the raw verb', () => {
+    expect(getPermissionLabel('Quotation', 'move')).toMatch(/^Mover/)
+  })
+
+  it('orders move after update and before delete', () => {
+    expect(comparePermissionActions('move', 'update')).toBeGreaterThan(0)
+    expect(comparePermissionActions('move', 'delete')).toBeLessThan(0)
   })
 })
