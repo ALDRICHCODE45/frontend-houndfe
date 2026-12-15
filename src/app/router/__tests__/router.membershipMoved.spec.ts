@@ -30,6 +30,7 @@ vi.mock('@/features/auth/login/views/LoginView.vue', () => ({ default: { name: '
 vi.mock('@/features/errors/views/ForbiddenView.vue', () => ({ default: { name: 'ForbiddenView' } }))
 vi.mock('@/features/errors/views/NotFoundView.vue', () => ({ default: { name: 'NotFoundView' } }))
 vi.mock('@/features/profile/views/ProfileView.vue', () => ({ default: { name: 'ProfileView' } }))
+vi.mock('@/features/admin/users/views/AdminUsersView.vue', () => ({ default: { name: 'AdminUsersView' } }))
 
 import { reportMembershipMoved } from '@/features/auth/services/membership-moved'
 
@@ -158,5 +159,37 @@ describe('router guard — a stored empty permission list', () => {
     mockAuthStore.isSuperAdmin = false
 
     expect(mockAuthStore.fetchMe).not.toHaveBeenCalled()
+  })
+})
+
+// Verify: a permissions failure with MEMBERSHIP_MOVED must not let that navigation skip the route
+// permission check; the protected page is never drawn behind the notice.
+describe('router guard — the protected page stays out while the notice is open', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    freshLoad()
+    mockAuthStore.user = { id: 'user-1' }
+  })
+
+  it('an in-app navigation stays where it was', async () => {
+    const { default: router } = await import('../index')
+    mockAuthStore.permissionsLoaded = true
+    const before = target()
+    await router.push(before)
+    mockAuthStore.permissionsLoaded = false
+    mockAuthStore.fetchPermissions.mockRejectedValueOnce(MOVED)
+
+    await router.push('/admin/users')
+
+    expect(reportMembershipMoved).toHaveBeenCalledOnce()
+    expect(router.currentRoute.value.fullPath).toBe(before)
+    expect(mockAuthStore.clearSession).not.toHaveBeenCalled()
+  })
+
+  it('the first navigation of a fresh load lands on the neutral /403, never on the protected page', async () => {
+    const { movedNavigationResult } = await import('../index')
+    const { START_LOCATION } = await import('vue-router')
+    expect(movedNavigationResult(START_LOCATION)).toBe('/403')
+    expect(movedNavigationResult({ ...START_LOCATION, path: '/perfil', matched: [{}] } as never)).toBe(false)
   })
 })

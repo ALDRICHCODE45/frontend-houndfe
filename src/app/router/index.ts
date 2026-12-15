@@ -2,7 +2,7 @@ import { readMembershipMoved, reportMembershipMoved } from '@/features/auth/serv
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import type { AppAction, AppSubject } from '@/features/auth/interfaces/auth.types'
 import { defineComponent } from 'vue'
-import { createRouter, createWebHistory, type RouteMeta } from 'vue-router'
+import { createRouter, createWebHistory, START_LOCATION, type RouteLocationNormalized, type RouteMeta } from 'vue-router'
 import { browserRouterErrorDeps, handleRouterError } from './chunkErrorRecovery'
 import {
   isRememberableLandingLocation,
@@ -886,7 +886,16 @@ async function probeMovedWithoutPermissions(authStore: ReturnType<typeof useAuth
   }
 }
 
-router.beforeEach(async (to) => {
+/**
+ * S7 verify: where a navigation goes when its permissions read answered MEMBERSHIP_MOVED. The
+ * protected page is never drawn behind «Te movieron a …»: an in-app navigation stays where it was;
+ * the first one of a fresh load (nothing to stay on) lands on the neutral /403.
+ */
+export function movedNavigationResult(from: RouteLocationNormalized): '/403' | false {
+  return from === START_LOCATION || from.matched.length === 0 ? '/403' : false
+}
+
+router.beforeEach(async (to, from) => {
   if (to.name === 'public-catalog' || to.name === 'public-catalog-product') return true
 
   // D23: the reset token leaves the URL (history replaced) before any session work, so no
@@ -948,7 +957,7 @@ router.beforeEach(async (to) => {
       await authStore.fetchPermissions()
     } catch (error) {
       // S7: the notice takes over (it switches and reloads); the session is not ended here.
-      if (handOverMembershipMoved(error)) return true
+      if (handOverMembershipMoved(error)) return to.path === '/403' ? true : movedNavigationResult(from)
       authStore.clearSession()
 
       return {
