@@ -22,6 +22,7 @@ import {
   buildStaffMoveRequest,
   joinWords,
   shortBranch,
+  STAFF_MOVE_PERMISSION,
   STAFF_REASON_MAX,
   staffMovePending,
   targetBlockerReason,
@@ -83,7 +84,7 @@ const targetItems = computed<HfRadioCardItem[]>(() =>
       ? targetBlockerReason(item.blockers, item.name)
       : item.isMemberAlready
         ? `Ya está en ${shortBranch(item.name)}: los roles que elijas reemplazan los de allá.`
-        : 'Tienes «Mover empleado» aquí.',
+        : `Tienes «${STAFF_MOVE_PERMISSION}» aquí.`,
     disabled: !item.canMoveHere,
   })),
 )
@@ -302,7 +303,7 @@ function onReasonInput(event: Event) {
           <EmptyState
             kind="empty"
             title="No hay a dónde moverlo"
-            description="Necesitas «Mover empleado» en otra sucursal donde seas miembro. Pídelo a quien administra los roles."
+            :description="`Necesitas «${STAFF_MOVE_PERMISSION}» en otra sucursal donde seas miembro. Pídelo a quien administra los roles.`"
           />
           <HfRadioCards v-if="targetItems.length > 0" :items="targetItems" :model-value="null" label="Sucursal destino" selected-label="" />
         </div>
@@ -459,7 +460,7 @@ function onReasonInput(event: Event) {
                 </li>
               </ul>
               <p class="staff-move-hint">
-                Queda en el historial de {{ firstName }} en las dos sucursales (quién, cuándo y por qué). Se avisa a {{ firstName }} y a quienes tienen «Mover empleado» en {{ origin }} y en {{ destination }}.
+                Queda en el historial de {{ firstName }} en las dos sucursales (quién, cuándo y por qué). Se avisa a {{ firstName }} y a quienes tienen «{{ STAFF_MOVE_PERMISSION }}» en {{ origin }} y en {{ destination }}.
               </p>
               <p class="staff-move-hint">
                 Vista previa de las {{ previewTime }}. Si pasan 10 minutos o algo cambia (otra caja, un borrador nuevo, un rol), te pediremos revisar de nuevo; lo que elegiste se conserva.

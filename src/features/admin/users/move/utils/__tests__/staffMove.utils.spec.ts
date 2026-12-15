@@ -2,7 +2,9 @@
 import { describe, expect, it } from 'vitest'
 import type { StaffMoveBlocker, StaffMovePreview, StaffWorkGroup } from '../../interfaces/staff-move.types'
 import { StaffMoveBlockedError, StaffMoveRequestError } from '../../api/staffMove.api'
+import { getPermissionLabel } from '@/features/admin/roles/i18n/permissions'
 import {
+  STAFF_MOVE_PERMISSION,
   buildStaffMoveRequest,
   emptyStaffChoices,
   groupChoice,
@@ -73,7 +75,7 @@ describe('personBlockerCopy (board 03: every code in words, title + what to do)'
     ['SELF', 'No puedes moverte a ti', 'Pídeselo a otra persona'],
     ['SUPER_ADMIN', 'Es una cuenta general', 'No hace falta moverla'],
     ['NOT_IN_BRANCH', 'Ya no está en Centro', 'Actualiza la lista de Usuarios'],
-    ['NO_PERMISSION', 'Te falta «Mover empleado» en Centro', 'Pide el permiso'],
+    ['NO_PERMISSION', 'Te falta «Mover empleados a otra sucursal» en Centro', 'Pide el permiso'],
   ])('%s', (code, title, next) => {
     const copy = personBlockerCopy(blocker(code), ctx)
     expect(copy.title).toBe(title)
@@ -94,9 +96,22 @@ describe('personBlockerCopy (board 03: every code in words, title + what to do)'
   })
 })
 
+// Verify: the permission is named exactly as the roles screen labels it.
+describe('the permission name', () => {
+  it('is the roles-screen label of move:User, everywhere it is named', () => {
+    expect(STAFF_MOVE_PERMISSION).toBe(getPermissionLabel('User', 'move'))
+    const texts = ['NO_PERMISSION', 'SELF', 'ACCOUNT_MANAGED_ELSEWHERE'].map((code) => {
+      const copy = personBlockerCopy(blocker(code, { branchNames: ['Sucursal Sur'] }), ctx)
+      return `${copy.title} ${copy.text} ${copy.next}`
+    })
+    texts.forEach((text) => expect(text).toContain(`«${STAFF_MOVE_PERMISSION}»`))
+    expect(JSON.stringify(texts)).not.toMatch(/«Mover empleado»/)
+  })
+})
+
 describe('targetBlockerReason (board 03: on its card, the permission named)', () => {
   it.each([
-    ['NO_PERMISSION', 'Te falta el permiso «Mover empleado» en Sur.'],
+    ['NO_PERMISSION', 'Te falta el permiso «Mover empleados a otra sucursal» en Sur.'],
     ['NOT_A_MEMBER', 'No eres miembro de Sur.'],
     ['TARGET_INACTIVE', 'Sucursal Sur está desactivada.'],
     ['SAME_BRANCH', 'Es la sucursal en la que ya está.'],

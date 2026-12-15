@@ -8,7 +8,7 @@ export interface StaffMoveBlocker {
   message: string | null
   /** `OPEN_TILL`: the till to close. */
   cashSessionId: string | null
-  /** `ACCOUNT_MANAGED_ELSEWHERE`: the branches where you lack «Mover empleado». */
+  /** `ACCOUNT_MANAGED_ELSEWHERE`: the branches where you lack «Mover empleados a otra sucursal». */
   branchNames: string[]
 }
 

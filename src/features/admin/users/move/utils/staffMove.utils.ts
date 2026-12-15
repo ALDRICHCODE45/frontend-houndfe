@@ -3,6 +3,7 @@
  * of «Mover a otra sucursal». Neutral Mexican Spanish with «tú»; a server code is never shown.
  * Nothing here sends anything.
  */
+import { getPermissionLabel } from '@/features/admin/roles/i18n/permissions'
 import { StaffMoveBlockedError, StaffMoveRequestError } from '../api/staffMove.api'
 import type {
   StaffMoveBlocker,
@@ -14,6 +15,9 @@ import type {
   StaffWorkKind,
   StaffWorkResolution,
 } from '../interfaces/staff-move.types'
+
+/** The permission, named exactly as the roles screen labels move:User. */
+export const STAFF_MOVE_PERMISSION = getPermissionLabel('User', 'move')
 
 export const STAFF_REASON_MIN = 3
 export const STAFF_REASON_MAX = 500
@@ -88,18 +92,18 @@ export function personBlockerCopy(blocker: StaffMoveBlocker, ctx: StaffMoveConte
       const names = blocker.branchNames.length > 0 ? blocker.branchNames : ['otra sucursal']
       return copy(
         `También trabaja en ${joinWords(names)}`,
-        'Ahí no tienes el permiso «Mover empleado», así que no puedes cambiar su cuenta.',
+        `Ahí no tienes el permiso «${STAFF_MOVE_PERMISSION}», así que no puedes cambiar su cuenta.`,
         `Pídeselo a alguien con ese permiso en ${joinWords(names.map(shortBranch))}, o a un administrador general.`,
       )
     }
     case 'SELF':
-      return copy('No puedes moverte a ti', 'Te quedarías sin permisos a mitad del movimiento.', 'Pídeselo a otra persona con «Mover empleado» en las dos sucursales.')
+      return copy('No puedes moverte a ti', 'Te quedarías sin permisos a mitad del movimiento.', `Pídeselo a otra persona con «${STAFF_MOVE_PERMISSION}» en las dos sucursales.`)
     case 'SUPER_ADMIN':
       return copy('Es una cuenta general', 'Las cuentas de administrador general entran a todas las sucursales y no se mueven.', 'No hace falta moverla.')
     case 'NOT_IN_BRANCH':
       return copy(`Ya no está en ${origin}`, 'Alguien la quitó o la movió mientras tenías la lista abierta.', 'Actualiza la lista de Usuarios.')
     case 'NO_PERMISSION':
-      return copy(`Te falta «Mover empleado» en ${origin}`, 'Te quitaron el permiso mientras tenías esto abierto.', 'Pide el permiso a quien administra los roles.')
+      return copy(`Te falta «${STAFF_MOVE_PERMISSION}» en ${origin}`, 'Te quitaron el permiso mientras tenías esto abierto.', 'Pide el permiso a quien administra los roles.')
     default:
       return copy('No se puede mover ahora', blocker.message ?? `Hay algo en ${origin} que impide moverla.`, 'Vuelve a revisar en un momento.')
   }
@@ -112,7 +116,7 @@ export function targetBlockerReason(blockers: readonly StaffMoveBlocker[], targe
   const first = blockers[0]
   switch (first?.code) {
     case 'NO_PERMISSION':
-      return `Te falta el permiso «Mover empleado» en ${short}.`
+      return `Te falta el permiso «${STAFF_MOVE_PERMISSION}» en ${short}.`
     case 'NOT_A_MEMBER':
       return `No eres miembro de ${short}.`
     case 'TARGET_INACTIVE':

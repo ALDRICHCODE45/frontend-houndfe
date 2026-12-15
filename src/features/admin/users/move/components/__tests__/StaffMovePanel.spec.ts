@@ -117,7 +117,7 @@ describe('StaffMovePanel', () => {
   it('says why a destination cannot be chosen, comes with «Sale de Centro» and no role chosen', async () => {
     await mountPanel()
 
-    expect(text()).toContain('Te falta el permiso «Mover empleado» en Sur.')
+    expect(text()).toContain('Te falta el permiso «Mover empleados a otra sucursal» en Sur.')
     expect(text()).toContain('Sale de Centro')
     expect(text()).toContain('Se queda en las dos')
     expect(document.querySelectorAll('[role="option"][aria-selected="true"]')).toHaveLength(0)
