@@ -7,6 +7,8 @@
  * an axios error lives in `response.data.error` (its own `code` is the transport one).
  */
 
+import { customerMovedMessage, readCustomerMoved } from './customerMovedError'
+
 export const CUSTOMER_ASSIGNMENT_FALLBACK_MESSAGE = 'No se pudo completar la operación'
 
 function assignmentErrorCode(error: unknown): string | undefined {
@@ -17,6 +19,9 @@ function assignmentErrorCode(error: unknown): string | undefined {
 }
 
 export function mapCustomerAssignmentErrorMessage(error: unknown): string {
+  // ODD move-user-customer T4 (doc 80 §4.4): it moved to another branch; every other code is as before.
+  const moved = readCustomerMoved(error)
+  if (moved) return customerMovedMessage(moved)
   switch (assignmentErrorCode(error)) {
     case 'CUSTOMER_NOT_FOUND':
       return 'No se encontró el cliente. Recarga la lista.'
