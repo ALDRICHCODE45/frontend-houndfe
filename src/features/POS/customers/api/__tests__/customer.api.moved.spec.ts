@@ -53,7 +53,7 @@ describe('GET /customers search rows (§4.4 «Búsqueda del POS»)', () => {
       },
     })
     const page = await customerApi.getPaginated({ pageIndex: 0, pageSize: 100, globalFilter: 'mar' })
-    expect(page.data[0]!.movedTo).toEqual({ tenantId: 'norte', name: 'Sucursal Norte' })
-    expect('movedTo' in page.data[1]!).toBe(false)
+    expect(page.data[0]!.movedToBranch).toEqual({ tenantId: 'norte', name: 'Sucursal Norte' })
+    expect('movedToBranch' in page.data[1]!).toBe(false)
   })
 })

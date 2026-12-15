@@ -177,9 +177,10 @@ export interface Customer {
   linkedBranchCount?: number
   /**
    * Doc 80 §4.4 (move-user-customer T4): on the POS search of the origin, a customer archived BY A
-   * MOVE comes back with where it went («Se movió a Norte»); it cannot be assigned. Absent otherwise.
+   * MOVE comes back with where it went («Se movió a Norte»; wire `movedTo`); it cannot be assigned.
+   * Absent otherwise.
    */
-  movedTo?: { tenantId: string | null; name: string | null }
+  movedToBranch?: { tenantId: string | null; name: string | null }
   createdAt: string
   updatedAt: string
 }

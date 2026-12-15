@@ -350,7 +350,7 @@ export const customerApi = {
       return {
         ...mapCustomer(item),
         linkedBranchCount: parseLinkedBranchCount(item.linkedBranchCount),
-        ...(movedTo ? { movedTo } : {}),
+        ...(movedTo ? { movedToBranch: movedTo } : {}),
       }
     }
     if (isPaginatedResponse(data)) {
