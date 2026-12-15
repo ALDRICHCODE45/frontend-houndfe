@@ -121,3 +121,28 @@ export interface StaffMoveRecord {
 
 export const STAFF_MOVE_CHANGED_PARTS = ['blockers', 'openWork', 'targetRoles'] as const
 export type StaffMoveChangedPart = (typeof STAFF_MOVE_CHANGED_PARTS)[number]
+
+/** A row of «Movidos a otra sucursal» (`GET /admin/users?moved=out`, §3.5). */
+export interface MovedOutUser {
+  id: string
+  name: string
+  email: string | null
+  movedToName: string | null
+  movedToTenantId: string | null
+  movedAt: string | null
+  movedByName: string | null
+}
+
+export interface MovedOutList {
+  /** False when the server does not know the filter yet (rejects it, or ignores it). */
+  supported: boolean
+  rows: MovedOutUser[]
+}
+
+/** `GET /admin/users/:id` of a moved person (§3.5): read only. */
+export interface MovedUserDetail {
+  readOnly: boolean
+  movedToName: string | null
+  movedAt: string | null
+  movedByName: string | null
+}

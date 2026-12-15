@@ -21,6 +21,9 @@ import AdminMobileCard from '../../shared/components/AdminMobileCard.vue'
 import { noMatchTitleFor } from '../../shared/utils/list-state.utils'
 import SellerSalesReportDrawer from '../seller-report/components/SellerSalesReportDrawer.vue'
 import StaffMovePanel, { type StaffMoveDone } from '../move/components/StaffMovePanel.vue'
+import StaffMoveTrail from '../move/components/StaffMoveTrail.vue'
+import MovedUsersList from '../move/components/MovedUsersList.vue'
+import HfSegmented from '@/core/shared/components/form/HfSegmented.vue'
 import { shortBranch } from '../move/utils/staffMove.utils'
 import { branchCreateError, branchShort } from '../utils/userCreateBranches.utils'
 import { CREATE_EMAIL_TAKEN, isEmailTaken, userSaveError } from '../utils/user-feedback.utils'
@@ -409,6 +412,12 @@ const canReactivateUser = computed(() => canUpdateUser.value && canDeleteUser.va
  * branch. Whether the destination allows it is said by the panel (its cards), never guessed here.
  */
 const canMoveUser = computed(() => authStore.userCan('move', 'User') && (authStore.memberships?.length ?? 0) > 1)
+/** S11 (doc 80 §3.5): «Activos» or «Movidos a otra sucursal». */
+const listView = ref<'active' | 'moved'>('active')
+const LIST_VIEWS = [
+  { value: 'active', label: 'Activos' },
+  { value: 'moved', label: 'Movidos a otra sucursal' },
+]
 const moveTarget = ref<UserTableRow | null>(null)
 const isMoveOpen = ref(false)
 /** Mounted on the first opening and kept, so closing still animates. */
@@ -682,7 +691,11 @@ function clearFilters() {
       :locked-reason="editLockedReason"
       @edit="handleEdit"
       @retry="loadEditDetail"
-    />
+    >
+      <template v-if="selectedUser && (authStore.memberships?.length ?? 0) > 1" #after>
+        <StaffMoveTrail :user-id="selectedUser.id" />
+      </template>
+    </UserUpsertSlideover>
 
     <ConfirmModal
       :open="confirmState.open"
@@ -721,7 +734,25 @@ function clearFilters() {
       <h1 class="hf-page-title">Usuarios</h1>
     </header>
 
+    <HfSegmented
+      :model-value="listView"
+      :items="LIST_VIEWS"
+      label="Qué usuarios ver"
+      class="self-start max-sm:w-full"
+      data-testid="users-list-view"
+      @update:model-value="listView = $event as 'active' | 'moved'"
+    />
+
     <UCard
+      v-if="listView === 'moved'"
+      :ui="{ body: 'p-0 sm:p-0' }"
+      class="hf-table-surface w-full min-w-0 max-w-full overflow-hidden shadow-sm"
+    >
+      <MovedUsersList />
+    </UCard>
+
+    <UCard
+      v-else
       :ui="{ body: 'p-0 sm:p-0' }"
       class="hf-table-surface w-full min-w-0 max-w-full overflow-hidden shadow-sm"
     >

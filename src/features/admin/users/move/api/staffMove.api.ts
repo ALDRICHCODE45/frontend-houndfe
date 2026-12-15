@@ -14,6 +14,9 @@ import { http } from '@/core/shared/api/http'
 import {
   STAFF_MOVE_CHANGED_PARTS,
   STAFF_WORK_KINDS,
+  type MovedOutList,
+  type MovedOutUser,
+  type MovedUserDetail,
   type StaffMoveBlocker,
   type StaffMoveChangedPart,
   type StaffMoveEligibility,
@@ -252,6 +255,21 @@ function parseRecord(raw: unknown): StaffMoveRecord | null {
   }
 }
 
+function parseMovedOut(raw: unknown): MovedOutUser | null {
+  if (!isRecord(raw)) return null
+  const id = text(raw.id)
+  if (!id || !isRecord(raw.movedTo)) return null
+  return {
+    id,
+    name: text(raw.name) ?? 'Usuario',
+    email: text(raw.email),
+    movedToName: text(raw.movedTo.name),
+    movedToTenantId: text(raw.movedTo.tenantId),
+    movedAt: text(raw.movedAt),
+    movedByName: isRecord(raw.movedBy) ? text(raw.movedBy.name) : null,
+  }
+}
+
 export const staffMoveApi = {
   /** §3.1: without a target, the person's own blockers and every destination with its blockers. */
   async eligibility(userId: string, targetTenantId?: string): Promise<StaffMoveEligibility> {
@@ -285,6 +303,43 @@ export const staffMoveApi = {
       throw staffMoveErrorOf(error)
     }
     return parseResult(data)
+  },
+
+  /**
+   * §3.5 «Movidos a otra sucursal». A server that rejects the parameter (400) or ignores it (rows
+   * without `movedTo`) is reported as not supported, so the screen can say so instead of failing.
+   */
+  async movedOut(): Promise<MovedOutList> {
+    let data: unknown
+    try {
+      ;({ data } = await http.get<unknown>('/admin/users', { params: { moved: 'out', page: 1, limit: 50 } }))
+    } catch (error) {
+      const failure = staffMoveErrorOf(error)
+      if (failure instanceof StaffMoveRequestError && failure.status === 400) return { supported: false, rows: [] }
+      throw failure
+    }
+    const rows = list(isRecord(data) ? data.data : data)
+    const parsed = rows.map(parseMovedOut)
+    if (parsed.some((row) => row === null)) return { supported: false, rows: [] }
+    return { supported: true, rows: compact(parsed) }
+  },
+
+  /** §3.5: the detail of a moved person, read only. */
+  async movedDetail(userId: string): Promise<MovedUserDetail> {
+    let data: unknown
+    try {
+      ;({ data } = await http.get<unknown>(`/admin/users/${userId}`))
+    } catch (error) {
+      throw staffMoveErrorOf(error)
+    }
+    const body = isRecord(data) ? data : {}
+    const movedTo = isRecord(body.movedTo) ? body.movedTo : {}
+    return {
+      readOnly: body.readOnly === true,
+      movedToName: text(movedTo.name),
+      movedAt: text(body.movedAt),
+      movedByName: isRecord(body.movedBy) ? text(body.movedBy.name) : null,
+    }
   },
 
   /** §3.5: the moves of this person that touch the current branch, newest first. */

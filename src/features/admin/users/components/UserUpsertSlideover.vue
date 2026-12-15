@@ -436,6 +436,10 @@ function onSubmit(event: FormSubmitEvent<CreateUserFormValues | EditUserFormValu
           </template>
         </template>
       </UForm>
+      <!-- S11 (doc 80 §3.5): the view adds the branch-move trail of the person being edited. -->
+      <div v-if="mode === 'edit' && !showDetailPlaceholder && $slots.after" class="mt-6">
+        <slot name="after" />
+      </div>
     </template>
 
     <template #footer>

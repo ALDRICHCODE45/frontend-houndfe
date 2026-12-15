@@ -157,3 +157,55 @@ describe('staffMoveApi.moves (§3.5)', () => {
     ])
   })
 })
+
+// S11 (doc 80 §3.5): «Movidos a otra sucursal» and the read-only detail.
+describe('staffMoveApi.movedOut', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('asks GET /admin/users?moved=out and reads where each one went', async () => {
+    get.mockResolvedValueOnce({
+      data: {
+        data: [
+          {
+            id: 'u1', name: 'Diego Ramírez', email: 'd@x.mx', isActive: true, createdAt: 'c', roles: [],
+            movedTo: { tenantId: 'norte', name: 'Sucursal Norte' }, movedAt: 't', movedBy: { id: 'm', name: 'Laura' },
+          },
+        ],
+        meta: { total: 1, page: 1, limit: 50, totalPages: 1 },
+      },
+    })
+
+    const result = await staffMoveApi.movedOut()
+
+    expect(get).toHaveBeenCalledWith('/admin/users', { params: { moved: 'out', page: 1, limit: 50 } })
+    expect(result).toEqual({
+      supported: true,
+      rows: [{ id: 'u1', name: 'Diego Ramírez', email: 'd@x.mx', movedToName: 'Sucursal Norte', movedToTenantId: 'norte', movedAt: 't', movedByName: 'Laura' }],
+    })
+  })
+
+  it('a backend that ignores the filter (rows without movedTo) reads as not supported yet', async () => {
+    get.mockResolvedValueOnce({ data: { data: [{ id: 'u2', name: 'Activo', email: 'a@x.mx' }], meta: {} } })
+    expect(await staffMoveApi.movedOut()).toEqual({ supported: false, rows: [] })
+  })
+
+  it('a backend that rejects the parameter (400) reads as not supported yet', async () => {
+    get.mockRejectedValueOnce({ response: { status: 400, data: { message: [{ property: 'moved' }] } } })
+    expect(await staffMoveApi.movedOut()).toEqual({ supported: false, rows: [] })
+  })
+
+  it('any other failure is a failure', async () => {
+    get.mockRejectedValueOnce({ response: { status: 500, data: {} } })
+    await expect(staffMoveApi.movedOut()).rejects.toBeInstanceOf(StaffMoveRequestError)
+  })
+})
+
+describe('staffMoveApi.movedDetail', () => {
+  it('reads readOnly and where the person went', async () => {
+    get.mockResolvedValueOnce({
+      data: { user: { id: 'u1', name: 'Diego' }, roles: [], readOnly: true, movedTo: { tenantId: 'norte', name: 'Sucursal Norte' }, movedAt: 't', movedBy: { name: 'Laura' } },
+    })
+    expect(await staffMoveApi.movedDetail('u1')).toEqual({ readOnly: true, movedToName: 'Sucursal Norte', movedAt: 't', movedByName: 'Laura' })
+    expect(get).toHaveBeenLastCalledWith('/admin/users/u1')
+  })
+})
