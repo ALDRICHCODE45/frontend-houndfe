@@ -24,11 +24,14 @@ describe('posSettingsApi · closed-till correction limit', () => {
     await expect(posSettingsApi.get('t')).resolves.toMatchObject({ saleMoveClosedTillCorrectionMaxDays: null })
   })
 
-  it('rejects a drifted value (out of 0–3650 or not an integer)', async () => {
-    vi.mocked(http.get).mockResolvedValueOnce({ data: { manualPriceManagerApprovalPercent: null, saleMoveClosedTillCorrectionMaxDays: 4000, updatedAt: null } })
-    await expect(posSettingsApi.get('t')).rejects.toThrow()
-    vi.mocked(http.get).mockResolvedValueOnce({ data: { manualPriceManagerApprovalPercent: null, saleMoveClosedTillCorrectionMaxDays: 2.5, updatedAt: null } })
-    await expect(posSettingsApi.get('t')).rejects.toThrow()
+  // The selling flow (useReservedStockPolicy) parses this same response: a drifted value of this one
+  // key must never break the read of the other settings (verify T4 L3). It reads as the server
+  // default (30); the backend enforces 0–3650 on save.
+  it('a drifted value (out of 0–3650 or not an integer) reads as 30 and never breaks the other settings', async () => {
+    vi.mocked(http.get).mockResolvedValueOnce({ data: { manualPriceManagerApprovalPercent: 15, saleMoveClosedTillCorrectionMaxDays: 4000, updatedAt: null } })
+    await expect(posSettingsApi.get('t')).resolves.toMatchObject({ manualPriceManagerApprovalPercent: 15, saleMoveClosedTillCorrectionMaxDays: 30 })
+    vi.mocked(http.get).mockResolvedValueOnce({ data: { manualPriceManagerApprovalPercent: 15, saleMoveClosedTillCorrectionMaxDays: 2.5, updatedAt: null } })
+    await expect(posSettingsApi.get('t')).resolves.toMatchObject({ manualPriceManagerApprovalPercent: 15, saleMoveClosedTillCorrectionMaxDays: 30 })
   })
 
   it('PUT sends the key only when given, null included', async () => {

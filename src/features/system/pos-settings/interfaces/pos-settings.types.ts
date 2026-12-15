@@ -55,7 +55,7 @@ export const posSettingsSchema = z.object({
   refundDeductionPolicy: refundDeductionPolicySchema.default({ type: 'NONE', percent: null }),
   // ODD move-sale T4 (doc 79 §6, §7.2): days after its cut a closed till can still be corrected by
   // moving a sale; `null` = no limit, 30 when the server omits it.
-  saleMoveClosedTillCorrectionMaxDays: z.number().int().min(0).max(3650).nullable().default(30),
+  saleMoveClosedTillCorrectionMaxDays: z.number().int().min(0).max(3650).nullable().default(30).catch(30),
   updatedAt: z.string().nullable(),
 })
 
