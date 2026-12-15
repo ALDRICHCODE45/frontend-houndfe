@@ -1,0 +1,63 @@
+{
+  "title": "Mover empleado o cliente a otra sucursal",
+  "brief": "Corregir a una persona registrada en la sucursal equivocada (S1–S9 de odd/tasks/move-user-customer.md; contrato backend 80-mover-empleado-y-cliente). Empleado: membresías, no la cuenta; destino con permiso «Mover empleado» en las dos; «Sale de Centro» (por omisión) o «Se queda en las dos»; roles del destino elegidos a mano (targetRoles con grantable, nada preseleccionado); caja abierta y efectivo de reparto en mano bloquean; borradores, cotizaciones, rutas y solicitudes del bot se reasignan a un candidato o se dejan (KEEP por omisión, avisos ORPHANED_WORK y LIVE_CHAT_WILL_END); vista previa de 10 minutos; todo o nada con motivo 3–500. La persona movida ve «Te movieron a Norte» (403 MEMBERSHIP_MOVED) y pasa a Norte. Cliente: las ventas nunca se mueven; sin deuda ni saldo se crea vinculado en Norte con datos, direcciones, mascotas y crédito, Centro queda archivado «Movida a Norte», cotizaciones DRAFT/SENT pasan con folio nuevo salvo producto no vinculado, Norte ve sus ventas de Centro en solo lectura, posible duplicado «Crear nuevo» / «Usar este»; con deuda o saldo, «Copiar a Norte y vincular». «Crear usuario» con campo Sucursal: actual preseleccionada, varias a la vez, roles por sucursal a mano, una sola transacción. Dos direcciones para el diálogo del empleado (A panel de revisión, recomendada; B asistente en pasos) y seis tableros de la recomendada. Datos: Sucursal Centro → Sucursal Norte, Diego Ramírez Soto (Cajero, Vendedor), Laura Méndez mueve; clientes Mariana Torres Aguilar (mueve) y Roberto Pérez Gómez (debe $450.00, saldo $80.00). Investigación: odd/research/move-user-customer.md. Español neutro de México con tú, permisos y no roles, sin casillas, solo tokens de design/system.md.",
+  "feature": "odd/tasks/move-user-customer.md",
+  "artboards": [
+    {
+      "file": "01-a-panel-de-revision.html",
+      "title": "01 · A · Panel de revisión (recomendada)",
+      "tradeoff": "Panel lateral desde el ⋮ de Usuarios, igual que «Mover venta»: destino y «sale / se queda» y motivo, roles de Norte a mano, trabajo pendiente por grupo con su candidato y avisos, «Qué va a pasar» y un solo «Mover a Sucursal Norte». Todo el efecto se lee junto. Pierde: panel largo; con mucho trabajo pendiente la sección 3 se alarga.",
+      "width": 1440,
+      "height": 2891
+    },
+    {
+      "file": "02-b-asistente-en-pasos.html",
+      "title": "02 · B · Asistente en cuatro pasos",
+      "tradeoff": "Destino → roles → pendientes → revisar, en un diálogo angosto; una decisión por pantalla. Pierde: no se ven juntos roles, trabajo y efecto; cambiar el destino cuesta dos pasos y si la vista previa vence (10 min) hay que recorrerlos.",
+      "width": 1440,
+      "height": 1592
+    },
+    {
+      "file": "03-bloqueos.html",
+      "title": "03 · Bloqueos en palabras",
+      "tradeoff": "El panel abre siempre y nombra todos los bloqueos con su siguiente paso (caja abierta, efectivo en mano), los del destino en su tarjeta y «Revisar de nuevo» como principal; catálogo de cada código del doc 80 (persona, destino, al mover, cliente). Pierde: descubrir que no se puede cuesta abrir el panel.",
+      "width": 1440,
+      "height": 2753
+    },
+    {
+      "file": "04-trabajo-pendiente.html",
+      "title": "04 · Trabajo pendiente: estados",
+      "tradeoff": "Ítem por ítem dentro de un grupo, el selector con solo candidatos del servidor, grupos vacíos y nadie que pueda recibir, sin trabajo pendiente, «Se queda en las dos» y el 409 con «Cambió» e INVALID_REASSIGNEE. Pierde: el detalle por ítem alarga la sección.",
+      "width": 1440,
+      "height": 1556
+    },
+    {
+      "file": "05-mover-cliente.html",
+      "title": "05 · Mover cliente: mover o copiar y vincular",
+      "tradeoff": "Caso MOVE: qué se copia, posible duplicado («Usar este» / «Crear uno nuevo», sin preelegir), cotizaciones que pasan con folio nuevo o se quedan con su motivo, lo que se queda en Centro (sus ventas siempre). Caso COPY_AND_LINK con deuda y saldo: la copia es la principal y el dinero se queda; ya vinculado en Norte. Pierde: «Mover» y «Copiar» se parecen y la diferencia se lee en «Qué va a pasar».",
+      "width": 1440,
+      "height": 2843
+    },
+    {
+      "file": "06-crear-usuario-sucursal.html",
+      "title": "06 · «Crear usuario» con Sucursal",
+      "tradeoff": "Chips por sucursal (la actual elegida y marcada «Aquí»), una fila «Roles en <sucursal>» por cada una sin roles preelegidos, «Crear en 2 sucursales», errores por sucursal sin crear nada, una sola sucursal como texto fijo, correo existente. Pierde: un campo más en un formulario corto.",
+      "width": 1440,
+      "height": 1373
+    },
+    {
+      "file": "07-despues-de-mover.html",
+      "title": "07 · Después de mover: «Te movieron» y el rastro",
+      "tradeoff": "Aviso a la persona movida (sin ✕), cambio de sucursal y su error, banner «Ahora estás en Sucursal Norte», toast para quien movió, historial en Norte y propuesta de filtro en Centro; cliente archivado con su rastro, búsqueda en el punto de venta y «Ventas en Centro» en solo lectura en Norte. Pierde: en Centro la persona movida desaparece de Usuarios.",
+      "width": 1440,
+      "height": 1791
+    },
+    {
+      "file": "08-movil-y-estados.html",
+      "title": "08 · Móvil 390 y estados",
+      "tradeoff": "Hoja de pantalla completa para mover empleado (arriba y trabajo pendiente), cargando, error, vacío, «Moviendo…», rechazo «No se movió nada», «Te movieron» en teléfono, «Crear usuario» con Sucursal, cliente con deuda y resultado del cliente movido. Pierde: la revisión completa es larga en teléfono.",
+      "width": 1440,
+      "height": 2946
+    }
+  ]
+}
