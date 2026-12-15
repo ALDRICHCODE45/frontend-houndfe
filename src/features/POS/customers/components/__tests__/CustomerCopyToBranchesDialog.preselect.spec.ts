@@ -44,3 +44,20 @@ describe('CustomerCopyToBranchesDialog — preselect', () => {
     expect(document.body.textContent).not.toContain('Se creará 1 cliente')
   })
 })
+
+// Backend after 80335f2c: «Copiar a» of a moved customer answers 409 CUSTOMER_MOVED (whole request).
+describe('CustomerCopyToBranchesDialog — CUSTOMER_MOVED', () => {
+  it('says the customer moved instead of «inténtalo de nuevo»', async () => {
+    vi.mocked(customerLinksApi.copy).mockReset().mockRejectedValue({ isAxiosError: true, response: { status: 409, data: { error: 'CUSTOMER_MOVED', movedTo: { tenantId: 'n', name: 'Sucursal Norte', customerId: 'c-n' } } } })
+    mountWithUApp(CustomerCopyToBranchesDialog, {
+      props: { open: true, customers: [{ id: 'c-1', fullName: 'Prueba' }], currentBranchName: 'Sucursal Centro', preselect: ['n'] },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    ;[...document.querySelectorAll<HTMLButtonElement>('button')].find((el) => el.textContent?.trim() === 'Copiar a 1 sucursal')!.click()
+    await flushPromises()
+    const alert = document.querySelector('[role="alert"]')!
+    expect(alert.textContent).toContain('Este cliente se movió a Sucursal Norte: ya no se copia desde aquí.')
+    expect(alert.textContent).not.toContain('Inténtalo de nuevo')
+  })
+})

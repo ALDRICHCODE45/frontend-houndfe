@@ -113,6 +113,9 @@ function mapListingRow(item: CustomerListingBackendRow): CustomerListingRow {
   row.storeCreditBalanceCents = parseStoreCreditBalance(item.storeCreditBalanceCents)
   // Handoff 76 §3.2: «En N sucursales»; absent or malformed = not linked.
   row.linkedBranchCount = parseLinkedBranchCount(item.linkedBranchCount)
+  // ODD move-user-customer T4: a row moved to another branch; absent or null = as before.
+  const movedTo = parseRowMovedTo(item.movedTo)
+  if (movedTo) row.movedToBranch = movedTo
   return row
 }
 

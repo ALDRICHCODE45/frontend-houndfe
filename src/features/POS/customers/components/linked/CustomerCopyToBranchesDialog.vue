@@ -13,6 +13,7 @@ import EmptyState from '@/core/shared/components/EmptyState.vue'
 import HfSelectableRows from '@/core/shared/components/selection/HfSelectableRows.vue'
 import HfToggleChips from '@/core/shared/components/selection/HfToggleChips.vue'
 import { customerLinksApi, decisionErrorMessage } from '../../api/customer-links.api'
+import { readCustomerMoved } from '@/features/POS/sales/utils/customerMovedError'
 import {
   COPY_INCLUDE_GROUPS,
   type CopyInclude,
@@ -174,8 +175,12 @@ async function submit() {
     askedInclude.value = asked
     outcomes.value = result
     if (result.some((item) => item.results.some((entry) => entry.status === 'CREATED' || entry.status === 'LINKED'))) emit('copied')
-  } catch {
-    submitError.value = 'No se pudo copiar. Inténtalo de nuevo en un momento; reintentar no duplica nada.'
+  } catch (error) {
+    // ODD move-user-customer T4 (backend after 80335f2c): a moved customer is not copied from here.
+    const moved = readCustomerMoved(error)
+    submitError.value = moved
+      ? `Este cliente se movió a ${moved.branchName ?? 'otra sucursal'}: ya no se copia desde aquí. Trabaja con su ficha de allá.`
+      : 'No se pudo copiar. Inténtalo de nuevo en un momento; reintentar no duplica nada.'
   } finally {
     submitting.value = false
   }
