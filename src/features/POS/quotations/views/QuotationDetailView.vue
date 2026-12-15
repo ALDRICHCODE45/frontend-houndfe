@@ -12,6 +12,7 @@ import EmptyState from '@/core/shared/components/EmptyState.vue'
 import DetailPageFrame from '@/core/shared/components/DetailPageFrame.vue'
 import RowActionsMenu, { type RowAction } from '@/core/shared/components/RowActionsMenu.vue'
 import AssignCustomerSlideover from '@/features/POS/sales/components/AssignCustomerSlideover.vue'
+import { customerMovedMessage, readCustomerMoved } from '@/features/POS/sales/utils/customerMovedError'
 import PriceListSelector from '@/features/POS/sales/components/PriceListSelector.vue'
 import ProductSearchPanel from '@/features/POS/sales/components/ProductSearchPanel.vue'
 import BulkQuantityDialog from '@/features/POS/sales/components/bulk/BulkQuantityDialog.vue'
@@ -313,8 +314,22 @@ async function handleCustomerSelected(customerId: string): Promise<void> {
     return
   }
   if (!isDraft.value) return // defense-in-depth — UI also hides the button
-  await assignCustomer(customerId)
+  try {
+    await assignCustomer(customerId)
+  } catch (caught) {
+    // ODD move-user-customer T4 (doc 80 §4.4): said in words; every other failure is as before.
+    if (!toastCustomerMoved(caught)) throw caught
+    return
+  }
   isAssignCustomerOpen.value = false
+}
+
+/** 409 CUSTOMER_MOVED → a toast; `false` for any other failure (left to its own path). */
+function toastCustomerMoved(caught: unknown): boolean {
+  const moved = readCustomerMoved(caught)
+  if (!moved) return false
+  useToast().add({ title: 'No se pudo asignar el cliente', description: customerMovedMessage(moved), color: 'error' })
+  return true
 }
 
 async function handlePriceListChange(globalPriceListId: string | null): Promise<void> {
@@ -964,7 +979,8 @@ async function saveNewQuotation(customerId?: string): Promise<QuotationResponseD
     createdQuotationId.value = created.id
     return created
   } catch (caught) {
-    createError.value = caught
+    // T4 move: a moved customer creates nothing and keeps the unsaved start (no error page).
+    if (!toastCustomerMoved(caught)) createError.value = caught
     return null
   } finally {
     isCreating.value = false

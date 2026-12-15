@@ -420,6 +420,8 @@ export type QuotationConversionFailure =
   | { code: 'NETWORK' }
   /** 2xx whose body broke the contract (ZodError): the conversion happened; reload. */
   | { code: 'RESPONSE_INVALID' }
+  /** ODD move-user-customer T4 (doc 80 §4.4): 409, its customer moved to another branch. */
+  | { code: 'CUSTOMER_MOVED'; branchName: string | null }
   | { code: 'UNKNOWN'; status: number | null; error: string | null }
 
 export type QuotationConversionFailureCode = QuotationConversionFailure['code']

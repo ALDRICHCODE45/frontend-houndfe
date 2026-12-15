@@ -3417,3 +3417,53 @@ describe('QuotationDetailView — promotions the quotation leaves out (D16 / D18
     )
   })
 })
+
+// ODD move-user-customer T4 (doc 80 §4.4): a customer that moved to another branch cannot be put on a
+// quotation; the 409 CUSTOMER_MOVED is said in words and nothing else changes. Other failures keep
+// their paths (pinned).
+describe('QuotationDetailView — CUSTOMER_MOVED', () => {
+  function openNew() {
+    route.path = '/pos/cotizaciones/nueva'
+    route.params = {}
+    route.query = {}
+    state.quotation.value = undefined
+  }
+  const movedError = () =>
+    Object.assign(new Error('HTTP 409'), { isAxiosError: true, response: { status: 409, data: { error: 'CUSTOMER_MOVED', movedTo: { name: 'Sucursal Norte' } } } })
+
+  it('assigning a moved customer to a draft: a toast in words, the picker stays open', async () => {
+    state.assignCustomer.mockRejectedValueOnce(movedError())
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="change-customer-button"]').trigger('click')
+    wrapper.findComponent({ name: 'AssignCustomerSlideover' }).vm.$emit('customer-selected', 'customer-moved')
+    await flushPromises()
+    expect(toastCalls).toContainEqual(expect.objectContaining({
+      title: 'No se pudo asignar el cliente',
+      description: 'Este cliente se movió a Sucursal Norte: ya no se le puede vender aquí. Trabaja con su ficha de allá.',
+      color: 'error',
+    }))
+    expect(wrapper.find('[data-testid="customer-slideover"]').exists()).toBe(true)
+  })
+
+  it('the first save with a moved customer: a toast, no error page, nothing created', async () => {
+    openNew()
+    state.createDraft.mockRejectedValueOnce(movedError())
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="new-quotation-assign-customer"]').trigger('click')
+    wrapper.findComponent({ name: 'AssignCustomerSlideover' }).vm.$emit('customer-selected', 'customer-moved')
+    await flushPromises()
+    expect(toastCalls).toContainEqual(expect.objectContaining({ description: expect.stringContaining('se movió a Sucursal Norte') }))
+    expect(wrapper.find('[data-testid="detail-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="new-quotation-start"]').exists()).toBe(true)
+  })
+
+  it('pins: any other first-save failure still shows the error page with Reintentar', async () => {
+    openNew()
+    state.createDraft.mockRejectedValueOnce(new Error('boom'))
+    const wrapper = mountView()
+    await wrapper.get('[data-testid="new-quotation-assign-customer"]').trigger('click')
+    wrapper.findComponent({ name: 'AssignCustomerSlideover' }).vm.$emit('customer-selected', 'customer-3')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="detail-error"]').exists()).toBe(true)
+  })
+})

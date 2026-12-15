@@ -1,3 +1,4 @@
+import { customerMovedMessage } from '../utils/customerMovedError'
 import { computed, ref } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import { quotationQueryKeys, saleQueryKeys } from '@/core/shared/constants/query-keys'
@@ -192,6 +193,9 @@ export function saleToQuotationFailureMessage(failure: QuotationConversionFailur
       )
     case 'RESPONSE_INVALID':
       return plain('La cotización se creó, pero no pudimos leer la respuesta. Búscala en Cotizaciones.')
+    // ODD move-user-customer T4 (doc 80 §4.4).
+    case 'CUSTOMER_MOVED':
+      return plain(customerMovedMessage(failure))
     default:
       // IDEMPOTENCY_KEY_REQUIRED (a client bug), UNKNOWN and the quotation → sale codes.
       return plain(GENERIC_FAILURE)

@@ -1,6 +1,7 @@
 import { isAxiosError } from 'axios'
 import { ZodError } from 'zod'
 import { parseUnavailableLines } from '../interfaces/quotation-conversion.schema'
+import { readCustomerMoved } from '@/features/POS/sales/utils/customerMovedError'
 import type {
   ExpiredPromotion,
   QuotationConversionFailure,
@@ -17,6 +18,7 @@ type PlainCode = Exclude<
   | 'QUOTATION_ALREADY_CONVERTED'
   | 'QUOTATION_LINES_UNAVAILABLE'
   | 'SALE_LINES_UNAVAILABLE'
+  | 'CUSTOMER_MOVED'
   | 'VALIDATION'
   | 'FORBIDDEN'
   | 'NETWORK'
@@ -67,6 +69,9 @@ export function decodeQuotationConversionError(error: unknown): QuotationConvers
   if (code === 'QUOTATION_LINES_UNAVAILABLE' || code === 'SALE_LINES_UNAVAILABLE') {
     return { code, lines: parseUnavailableLines(body.lines) }
   }
+  // ODD move-user-customer T4 (doc 80 §4.4): the customer moved (code in `error` or `code`).
+  const moved = readCustomerMoved(error)
+  if (moved) return { code: 'CUSTOMER_MOVED', branchName: moved.branchName }
   if (isPlainCode(code)) return { code }
   // The idempotency guard puts its code in `message` (400 IDEMPOTENCY_KEY_REQUIRED).
   if (isPlainCode(body.message) && body.message.startsWith('IDEMPOTENCY_KEY_')) {
