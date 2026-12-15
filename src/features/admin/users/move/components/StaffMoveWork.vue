@@ -8,6 +8,7 @@
  */
 import { computed, ref } from 'vue'
 import StatusBadge from '@/core/shared/components/StatusBadge.vue'
+import HfCombobox, { type HfComboboxItem } from '@/core/shared/components/form/HfCombobox.vue'
 import type { StaffMovePreview, StaffWorkGroup, StaffWorkKind, StaffWorkResolution } from '../interfaces/staff-move.types'
 import { groupChoice, shortBranch, warningSentence, workGroupStatus, workKey, type StaffMoveChoices, type StaffMoveContext } from '../utils/staffMove.utils'
 
@@ -68,15 +69,32 @@ function itemValue(group: StaffWorkGroup, id: string): string {
 const toResolution = (value: string): StaffWorkResolution | null =>
   value === KEEP ? { action: 'KEEP' } : value === MIXED || value === NONE ? null : { action: 'REASSIGN', toUserId: value }
 
-function onGroup(group: StaffWorkGroup, event: Event) {
-  const resolution = toResolution((event.target as HTMLSelectElement).value)
+function onGroup(group: StaffWorkGroup, value: string | string[] | null) {
+  const resolution = typeof value === 'string' ? toResolution(value) : null
   if (resolution) emit('group', group, resolution)
 }
 
-function onItem(group: StaffWorkGroup, id: string, event: Event) {
-  const resolution = toResolution((event.target as HTMLSelectElement).value)
+function onItem(group: StaffWorkGroup, id: string, value: string | string[] | null) {
+  const resolution = typeof value === 'string' ? toResolution(value) : null
   if (resolution) emit('item', group.kind, id, resolution)
 }
+
+/** «Dejar como está» (disabled with the reason on an active route) and the server's candidates. */
+function options(group: StaffWorkGroup, required: boolean, withOwner: boolean): HfComboboxItem[] {
+  return [
+    {
+      value: KEEP,
+      label: required
+        ? 'Dejar como está (no se puede: está en curso)'
+        : `Dejar como está${withOwner && !props.preview.keepOrigin ? ` · a nombre de ${first.value}` : ''}`,
+      disabled: required,
+    },
+    ...group.candidates.map((candidate) => ({ value: candidate.userId, label: candidate.name })),
+  ]
+}
+
+/** The shown value: none for «Varias personas» or a decision still missing (the placeholder says which). */
+const shown = (value: string) => (value === MIXED || value === NONE ? null : value)
 
 function badge(group: StaffWorkGroup): { label: string; tone: 'warning' | 'info' | 'neutral' } {
   const choice = groupChoice(group, props.choices)
@@ -135,21 +153,15 @@ const intro = computed(() =>
               <UIcon name="i-lucide-triangle-alert" class="size-4" aria-hidden="true" />
               {{ flaggedText }}
             </p>
-            <label class="sr-only" :for="`staff-move-sel-${group.kind}`">Quién se queda con {{ title(group) }}</label>
-            <select
+            <HfCombobox
               :id="`staff-move-sel-${group.kind}`"
-              class="staff-move-select"
-              :value="selectValue(group)"
+              :items="options(group, hasRequired(group), true)"
+              :model-value="shown(selectValue(group))"
+              :label="`Quién se queda con ${title(group)}`"
+              :placeholder="selectValue(group) === MIXED ? 'Varias personas' : `Elige quién se queda con ${group.items.length > 1 ? 'ellas' : 'ella'}`"
               :data-testid="`staff-move-select-${group.kind}`"
-              @change="onGroup(group, $event)"
-            >
-              <option v-if="selectValue(group) === NONE" :value="NONE" disabled>Elige quién se queda con {{ group.items.length > 1 ? 'ellas' : 'ella' }}</option>
-              <option v-if="selectValue(group) === MIXED" :value="MIXED" disabled>Varias personas</option>
-              <option :value="KEEP" :disabled="hasRequired(group)">
-                {{ hasRequired(group) ? 'Dejar como está (no se puede: está en curso)' : `Dejar como está${preview.keepOrigin ? '' : ` · a nombre de ${first}`}` }}
-              </option>
-              <option v-for="candidate in group.candidates" :key="candidate.userId" :value="candidate.userId">{{ candidate.name }}</option>
-            </select>
+              @update:model-value="onGroup(group, $event)"
+            />
             <p v-if="group.candidates.length === 0" class="staff-move-hint">No hay a quién reasignarlo en {{ origin }}.</p>
             <template v-if="group.items.length > 1 || group.items[0]!.subtitle">
               <button
@@ -168,17 +180,14 @@ const intro = computed(() =>
                     <span v-if="item.subtitle" class="staff-move-sub">{{ item.subtitle }}</span>
                   </span>
                   <template v-if="group.items.length > 1">
-                    <label class="sr-only" :for="`staff-move-sel-${group.kind}-${item.id}`">Quién se queda con {{ item.title }}</label>
-                    <select
+                    <HfCombobox
                       :id="`staff-move-sel-${group.kind}-${item.id}`"
-                      class="staff-move-select"
-                      :value="itemValue(group, item.id)"
-                      @change="onItem(group, item.id, $event)"
-                    >
-                      <option v-if="itemValue(group, item.id) === NONE" :value="NONE" disabled>Elige quién se queda con ella</option>
-                      <option :value="KEEP" :disabled="item.required">{{ item.required ? 'Dejar como está (no se puede: está en curso)' : 'Dejar como está' }}</option>
-                      <option v-for="candidate in group.candidates" :key="candidate.userId" :value="candidate.userId">{{ candidate.name }}</option>
-                    </select>
+                      :items="options(group, item.required, false)"
+                      :model-value="shown(itemValue(group, item.id))"
+                      :label="`Quién se queda con ${item.title}`"
+                      placeholder="Elige quién se queda con ella"
+                      @update:model-value="onItem(group, item.id, $event)"
+                    />
                   </template>
                 </li>
               </ul>

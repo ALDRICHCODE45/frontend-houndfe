@@ -237,9 +237,9 @@ async function goTo(anchor: string) {
   const element = document.getElementById(anchor === 'reason' ? 'staff-move-reason' : `staff-move-${anchor}`)
   if (!element) return
   element.scrollIntoView?.({ block: 'center' })
-  const focusable = element.matches('textarea, select, button, [tabindex]')
+  const focusable = element.matches('textarea, [role="combobox"], button, [tabindex]')
     ? element
-    : element.querySelector<HTMLElement>('select, [role="option"][tabindex="0"], textarea, button:not([disabled]), [tabindex="0"]')
+    : element.querySelector<HTMLElement>('[role="combobox"]:not([disabled]), [role="option"][tabindex="0"], textarea, button:not([disabled]), [tabindex="0"]')
   focusable?.focus()
 }
 

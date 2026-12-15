@@ -8,6 +8,7 @@ import { flushPromises } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { mountWithUApp } from '@/test/mountWithUApp'
 import StaffMovePanel from '../StaffMovePanel.vue'
+import HfCombobox, { type HfComboboxItem } from '@/core/shared/components/form/HfCombobox.vue'
 import { staffMoveApi, StaffMoveRequestError } from '../../api/staffMove.api'
 import type { StaffMoveEligibility, StaffMovePreview } from '../../interfaces/staff-move.types'
 
@@ -63,6 +64,12 @@ const q = (selector: string) => document.querySelector<HTMLElement>(selector)
 const text = () => document.body.textContent ?? ''
 
 const onMoved = vi.fn()
+let current: ReturnType<typeof mountWithUApp> | null = null
+
+/** The «Quién se queda con …» picker of a work group (the design-system combobox, never a native select). */
+function workPicker(kind: string) {
+  return current!.findAllComponents(HfCombobox).find((picker) => picker.attributes('data-testid') === `staff-move-select-${kind}` || picker.props('id') === `staff-move-sel-${kind}`)!
+}
 
 async function mountPanel() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -72,15 +79,14 @@ async function mountPanel() {
     global: { plugins: [[VueQueryPlugin, { queryClient: client }]], stubs: { RouterLink: { template: '<a><slot /></a>' } } },
   })
   await flushPromises()
+  current = wrapper
   return wrapper
 }
 
 async function fill() {
   const roles = [...document.querySelectorAll<HTMLElement>('[role="option"]')]
   roles.find((row) => row.textContent?.includes('Cajero'))!.click()
-  const route = q('[data-testid="staff-move-select-DELIVERY_ROUTE"]') as HTMLSelectElement
-  route.value = 'jorge'
-  route.dispatchEvent(new Event('change'))
+  workPicker('DELIVERY_ROUTE').vm.$emit('update:modelValue', 'jorge')
   const reason = q('#staff-move-reason') as HTMLTextAreaElement
   reason.value = 'Lo dimos de alta en Centro por error'
   reason.dispatchEvent(new Event('input'))
@@ -132,8 +138,11 @@ describe('StaffMovePanel', () => {
 
   it('an active route cannot be left as it is', async () => {
     await mountPanel()
-    const keep = [...(q('[data-testid="staff-move-select-DELIVERY_ROUTE"]') as HTMLSelectElement).options].find((option) => option.textContent?.includes('Dejar como está'))!
+    const keep = (workPicker('DELIVERY_ROUTE').props('items') as readonly HfComboboxItem[]).find((option) => option.label.includes('Dejar como está'))!
     expect(keep.disabled).toBe(true)
+    expect(keep.label).toBe('Dejar como está (no se puede: está en curso)')
+    expect(workPicker('DELIVERY_ROUTE').props('label')).toBe('Quién se queda con 1 ruta de reparto')
+    expect(document.querySelector('[data-testid="staff-move-panel"] select')).toBeNull()
     expect(text()).toContain('hay que reasignarla')
   })
 
