@@ -420,6 +420,8 @@ export type QuotationConversionFailure =
   | { code: 'NETWORK' }
   /** 2xx whose body broke the contract (ZodError): the conversion happened; reload. */
   | { code: 'RESPONSE_INVALID' }
+  /** Backend 80335f2c: 409, the conversion crossed another operation; nothing changed, retryable. */
+  | { code: 'CONCURRENT_UPDATE_CONFLICT' }
   /** ODD move-user-customer T4 (doc 80 §4.4): 409, its customer moved to another branch. */
   | { code: 'CUSTOMER_MOVED'; branchName: string | null }
   | { code: 'UNKNOWN'; status: number | null; error: string | null }

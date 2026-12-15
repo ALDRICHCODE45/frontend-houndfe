@@ -41,6 +41,8 @@ const PLAIN_CODES = new Set<string>([
   'IDEMPOTENCY_KEY_REQUIRED',
   'IDEMPOTENCY_KEY_CONFLICT',
   'IDEMPOTENCY_KEY_IN_FLIGHT',
+  // Backend 80335f2c: a conversion deadlock; nothing changed, retryable.
+  'CONCURRENT_UPDATE_CONFLICT',
 ])
 
 interface ErrorBody {
