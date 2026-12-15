@@ -790,6 +790,7 @@ const showMobileBar = computed(
           :customer-id="customer.id"
           :tenant-id="movedFrom.tenantId"
           :branch-name="movedFrom.tenantName ?? 'la otra sucursal'"
+          :moved-at="movedFrom.movedAt"
         />
 
         <div class="customer-page-tabs-scroll">

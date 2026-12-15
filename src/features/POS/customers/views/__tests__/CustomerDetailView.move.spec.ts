@@ -493,6 +493,23 @@ describe('CustomerDetailView — «Ventas en Centro» on the destination (doc 80
     expect(q('[data-testid="customer-linked-sales"]')!.textContent).not.toMatch(/\d+ · solo lectura/)
   })
 
+  it('says where it came from and when («Movido desde Sucursal Centro · …»)', async () => {
+    api.getById.mockResolvedValue(detail({ movedFrom: MOVED_FROM }))
+    moveApi.linkedSales.mockResolvedValue({ items: [], nextCursor: null, total: 0 })
+    await mountPage()
+    expect(q('[data-testid="customer-linked-sales-from"]')?.textContent?.replace(/\s+/g, ' ').trim()).toMatch(/^Movido desde Sucursal Centro · 15 dic/)
+  })
+
+  it('a 404 (the read is not available yet, phase 4) is a calm line, never a connection error', async () => {
+    const { CustomerMoveRequestError } = await import('../../api/customer-move.api')
+    api.getById.mockResolvedValue(detail({ movedFrom: MOVED_FROM }))
+    moveApi.linkedSales.mockRejectedValue(new CustomerMoveRequestError(404, null))
+    await mountPage()
+    const card = q('[data-testid="customer-linked-sales"]')!
+    expect(card.textContent).toContain('Todavía no se pueden ver aquí las ventas de Centro.')
+    expect(card.textContent).not.toContain('problema temporal de conexión')
+  })
+
   it('a customer without a move trail reads nothing of the kind', async () => {
     await mountPage()
     expect(moveApi.linkedSales).not.toHaveBeenCalled()

@@ -3,7 +3,7 @@
  * ODD move-user-customer T4 (doc 80 §4.4; board 07 «Norte · Ventas en Centro»; S5): on the record a
  * customer was moved to, the sales that stayed in the origin, read only and paginated
  * (`GET /customers/:id/linked/:tenantId/sales?cursor=`). Without membership there with read:Sale
- * (403 NOT_A_MEMBER / NO_PERMISSION) it says only the missing access (no count, backend 7cef17cf);
+ * (403 NOT_A_MEMBER / NO_PERMISSION) it says only the missing access; a 404 (read not live yet) is a calm line (no count, backend 7cef17cf);
  * nothing here can be changed.
  */
 import { computed } from 'vue'
@@ -21,6 +21,8 @@ const props = defineProps<{
   customerId: string
   tenantId: string
   branchName: string
+  /** The move that brought it here (`movedFrom.movedAt`), for «Movido desde Centro · 15 dic». */
+  movedAt?: string | null
 }>()
 
 const auth = useAuthStore()
@@ -37,6 +39,9 @@ const query = useInfiniteQuery({
 const sales = computed<LinkedBranchSale[]>(() => query.data.value?.pages.flatMap((page) => page.items) ?? [])
 const total = computed(() => query.data.value?.pages[0]?.total ?? null)
 const forbidden = computed(() => query.error.value instanceof CustomerMoveRequestError && query.error.value.status === 403)
+// Live 2026-12-15: before backend phase 4 the read answers 404; that is not a connection problem.
+const unavailable = computed(() => query.error.value instanceof CustomerMoveRequestError && query.error.value.status === 404 && sales.value.length === 0)
+const fromLine = computed(() => ['Movido desde ' + props.branchName, props.movedAt ? formatShortDateTime(props.movedAt) : null].filter(Boolean).join(' · '))
 
 function statusWord(sale: LinkedBranchSale): string {
   if (sale.status === 'CANCELLED' || sale.status === 'CANCELED') return 'Cancelada'
@@ -55,6 +60,9 @@ function statusWord(sale: LinkedBranchSale): string {
       <span class="text-[13px] text-(--hf-muted)">
         <template v-if="total !== null">{{ total }} · </template>solo lectura
       </span>
+      <p class="w-full text-[13px] text-(--hf-muted)" data-testid="customer-linked-sales-from">
+        <UIcon name="i-lucide-arrow-left-right" class="me-1 inline size-3.5 align-[-2px]" aria-hidden="true" />{{ fromLine }}
+      </p>
     </div>
 
     <div v-if="query.isPending.value" class="grid gap-2" aria-busy="true">
@@ -64,6 +72,10 @@ function statusWord(sale: LinkedBranchSale): string {
 
     <p v-else-if="forbidden" class="text-[13px] text-(--hf-muted)" data-testid="customer-linked-sales-forbidden">
       Necesitas acceso a ventas de {{ branchShortName(branchName) }}.
+    </p>
+
+    <p v-else-if="unavailable" class="text-[13px] text-(--hf-muted)" data-testid="customer-linked-sales-unavailable">
+      Todavía no se pueden ver aquí las ventas de {{ branchShortName(branchName) }}.
     </p>
 
     <EmptyState
