@@ -99,12 +99,15 @@ export function movedNoticeText(info: MembershipMovedInfo, now = new Date()): st
   return `${first}Desde ahora trabajas en ${shortBranch(info.tenantName)}.`
 }
 
-export function useMembershipMovedSwitch(info: MembershipMovedInfo, deps: MovedSwitchDeps) {
+/** `source` may be a getter: the open notice follows a newer destination (review R4-003). */
+export function useMembershipMovedSwitch(source: MembershipMovedInfo | (() => MembershipMovedInfo), deps: MovedSwitchDeps) {
+  const current = () => (typeof source === 'function' ? source() : source)
   const phase = ref<MovedSwitchPhase>('notice')
   let busy = false
 
   async function continueToDestination(): Promise<void> {
     if (busy) return
+    const info = current()
     const target = info.tenantId
     if (!target) {
       phase.value = 'failed'

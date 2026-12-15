@@ -74,6 +74,19 @@ describe('useMembershipMovedSwitch (S7)', () => {
     expect(readMovedArrival(window.sessionStorage)?.fromName).toBe('Sucursal Centro')
   })
 
+  // Review R4-003: the destination can change while the notice is open (a chain of moves).
+  it('switches to the destination of the moment it is clicked', async () => {
+    let current = info
+    const deps = makeDeps()
+    const flow = useMembershipMovedSwitch(() => current, deps)
+    current = { ...info, tenantId: 'sur', tenantName: 'Sucursal Sur', roleNames: ['Vendedor'] }
+
+    await flow.continueToDestination()
+
+    expect(deps.switchTenant).toHaveBeenCalledWith('sur')
+    expect(readMovedArrival(window.sessionStorage)).toEqual({ fromName: 'Sucursal Centro', toName: 'Sucursal Sur', roleNames: ['Vendedor'] })
+  })
+
   it('one click is one switch: a second click while switching sends nothing', async () => {
     const pending = deferred<{ accessToken: string; refreshToken: string }>()
     const deps = makeDeps({ switchTenant: vi.fn(() => pending.promise) })

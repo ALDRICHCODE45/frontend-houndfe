@@ -8,6 +8,7 @@ import { flushPromises } from '@vue/test-utils'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import UApp from '@nuxt/ui/runtime/components/App.vue'
+import { reportMembershipMoved, setMembershipMovedHandler, settleMembershipMoved } from '../../services/membership-moved'
 import type { MembershipMovedInfo } from '../../services/membership-moved'
 import MembershipMovedDialog from '../MembershipMovedDialog.vue'
 import { authApi } from '../../api/auth.api'
@@ -134,5 +135,27 @@ describe('MembershipMovedDialog — a nested overlay layer', () => {
     await flushPromises()
 
     expect(document.querySelectorAll('[data-testid="membership-moved-continue"]')).toHaveLength(1)
+  })
+})
+
+describe('MembershipMovedDialog — a newer destination while open (review R4-003)', () => {
+  beforeEach(() => vi.clearAllMocks())
+  afterEach(() => settleMembershipMoved())
+
+  it('shows and switches to the destination reported last', async () => {
+    vi.mocked(authApi.refreshToTenant).mockRejectedValueOnce(new Error('Network Error'))
+    setMembershipMovedHandler(() => undefined)
+    reportMembershipMoved(info)
+    mountWithUApp(MembershipMovedDialog, { props: { info }, attachTo: document.body })
+    await flushPromises()
+
+    reportMembershipMoved({ ...info, tenantId: 'sur', tenantName: 'Sucursal Sur' })
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('Te movieron a Sucursal Sur')
+    q('membership-moved-continue')!.click()
+    await flushPromises()
+    expect(authApi.refreshToTenant).toHaveBeenCalledWith('refresh-centro', 'sur')
+    setMembershipMovedHandler(null)
   })
 })

@@ -16,7 +16,7 @@ import { authStorage } from '../services/auth-storage'
 import { MOVED_NOWHERE_NOTICE_QUERY } from './movedNowhere'
 import { useAuthStore } from '../stores/useAuthStore'
 import { markVoluntaryLogout } from '@/app/composables/useSessionExpiry'
-import { settleMembershipMoved, type MembershipMovedInfo } from '../services/membership-moved'
+import { activeMembershipMovedRef, settleMembershipMoved, type MembershipMovedInfo } from '../services/membership-moved'
 import { movedNoticeText, shortBranch, useMembershipMovedSwitch } from './useMembershipMovedSwitch'
 import { useSingleInstance } from './useSingleInstance'
 
@@ -32,7 +32,10 @@ const originName = () =>
   ?? auth.currentTenant?.name
   ?? null
 
-const flow = useMembershipMovedSwitch(props.info, {
+/** Review R4-003: the move reported last (a chain of moves) wins over the one that opened the notice. */
+const info = computed<MembershipMovedInfo>(() => activeMembershipMovedRef.value ?? props.info)
+
+const flow = useMembershipMovedSwitch(() => info.value, {
   switchTenant: (tenantId) => {
     const refreshToken = authStorage.getRefreshToken()
     if (!refreshToken) return Promise.reject(new Error('No refresh token'))
@@ -47,10 +50,10 @@ const flow = useMembershipMovedSwitch(props.info, {
 })
 const { phase } = flow
 
-const nowhere = computed(() => props.info.tenantId === null)
-const destination = computed(() => props.info.tenantName ?? `Sucursal ${shortBranch(null)}`)
-const destinationShort = computed(() => shortBranch(props.info.tenantName))
-const text = computed(() => movedNoticeText(props.info))
+const nowhere = computed(() => info.value.tenantId === null)
+const destination = computed(() => info.value.tenantName ?? `Sucursal ${shortBranch(null)}`)
+const destinationShort = computed(() => shortBranch(info.value.tenantName))
+const text = computed(() => movedNoticeText(info.value))
 const loggingOut = ref(false)
 const failureEl = ref<HTMLElement | null>(null)
 

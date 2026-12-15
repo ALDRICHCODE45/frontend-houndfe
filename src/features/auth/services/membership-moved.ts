@@ -6,6 +6,9 @@
  *
  * Pure TypeScript (http.ts imports it): the dialog is loaded lazily, only when it is needed.
  */
+import { shallowRef } from 'vue'
+import { authStorage } from './auth-storage'
+import { emitSessionExpired } from './session-events'
 
 export interface MembershipMovedInfo {
   /** The branch the person works in now (the end of a chain of moves); null = no branch at all. */
@@ -47,41 +50,61 @@ export function readMembershipMoved(error: unknown): MembershipMovedInfo | null 
 }
 
 type MovedHandler = (info: MembershipMovedInfo) => void
+type NoticeLoader = () => Promise<{ openMembershipMovedNotice: (info: MembershipMovedInfo) => void }>
+
+const defaultLoader: NoticeLoader = () => import('../membership-moved/openMembershipMovedNotice')
 
 let handler: MovedHandler | null = null
-let active: MembershipMovedInfo | null = null
+let loader: NoticeLoader = defaultLoader
+
+/** The move being shown, reactive so the open notice follows a newer destination (review R4-003). */
+export const activeMembershipMovedRef = shallowRef<MembershipMovedInfo | null>(null)
 
 function openNotice(info: MembershipMovedInfo) {
-  void import('../membership-moved/openMembershipMovedNotice')
+  void loader()
     .then(({ openMembershipMovedNotice }) => openMembershipMovedNotice(info))
     .catch(() => {
-      // The chunk could not load: let a later call try again.
-      active = null
+      // Review R4-001: without the notice the session would stay dead (tokens kept, every request
+      // 401 → refresh → 403). End it as a failed refresh always did: the login says why.
+      activeMembershipMovedRef.value = null
+      authStorage.clear()
+      emitSessionExpired('refresh-failed')
     })
 }
 
 /**
  * Shows the notice once: while it is open, the 403s of the other calls still in flight (polls,
- * the permissions refresh) are the same news and are dropped.
+ * the permissions refresh) are the same news and are dropped. A report with ANOTHER destination
+ * (a chain of moves) updates the open notice, so «Reintentar» targets the branch of now.
  */
 export function reportMembershipMoved(info: MembershipMovedInfo): void {
-  if (active) return
-  active = info
+  const active = activeMembershipMovedRef.value
+  if (active) {
+    if (active.tenantId !== info.tenantId) activeMembershipMovedRef.value = info
+    return
+  }
+  activeMembershipMovedRef.value = info
   ;(handler ?? openNotice)(info)
 }
 
 /** The notice was closed (logout or reload): a new move may be reported again. */
 export function settleMembershipMoved(): void {
-  active = null
+  activeMembershipMovedRef.value = null
 }
 
 /** The move being shown, if any. */
 export function activeMembershipMoved(): MembershipMovedInfo | null {
-  return active
+  return activeMembershipMovedRef.value
 }
 
 /** Tests only: replaces the dialog opener. */
 export function setMembershipMovedHandler(next: MovedHandler | null): void {
   handler = next
-  active = null
+  activeMembershipMovedRef.value = null
+}
+
+/** Tests only: replaces the lazy loader of the notice chunk. */
+export function setMembershipMovedLoader(next: NoticeLoader | null): void {
+  loader = next ?? defaultLoader
+  activeMembershipMovedRef.value = null
 }
