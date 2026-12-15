@@ -8,6 +8,7 @@ import { authStorage } from '../services/auth-storage'
 import { isSessionSealed } from '../services/session-seal'
 import { onSessionExpired } from '../services/session-events'
 import { ability, resetAbility } from '../authorization/ability'
+import { setMembershipMovedHandler } from '../services/membership-moved'
 
 const { clearCache } = vi.hoisted(() => ({ clearCache: vi.fn() }))
 vi.mock('@/core/shared/api/queryClient', () => ({ queryClient: { clear: clearCache } }))
@@ -342,6 +343,31 @@ describe('logout fences the session before awaiting the API', () => {
       expect(store.permissionCodes).toEqual([])
       expect(ability.can('read', 'Order')).toBe(false)
       expect(clearCache).toHaveBeenCalledOnce()
+      expect(isSessionSealed()).toBe(false)
+    })
+  })
+
+  // ODD move-user-customer verify (HIGH): a refresh answered 403 MEMBERSHIP_MOVED keeps storage for
+  // the «Te movieron a …» notice. Logging out from that notice («Cerrar sesión», «Ir a iniciar
+  // sesión») must still clear both stored tokens, or /login finds a session again.
+  describe('logout after a refresh answered MEMBERSHIP_MOVED', () => {
+    beforeEach(() => setMembershipMovedHandler(() => undefined))
+    afterEach(() => setMembershipMovedHandler(null))
+
+    it('clears both stored tokens even though the failed renewal left them', async () => {
+      const store = useAuthStore()
+      const expiring = `e30.${btoa(JSON.stringify({ sub: 'u', tenantId: 'a', isSuperAdmin: false, exp: Math.floor(Date.now() / 1000) - 60 }))}.sig`
+      store.setSession({ ...session, accessToken: expiring })
+      refresh.mockRejectedValue({
+        response: { status: 403, data: { code: 'MEMBERSHIP_MOVED', movedTo: { tenantId: 'b', name: 'Norte', roleNames: [] } } },
+      })
+      vi.spyOn(authApi, 'logout').mockResolvedValue({ message: 'ok' })
+
+      await store.logout()
+
+      expect(authStorage.getAccessToken()).toBeNull()
+      expect(authStorage.getRefreshToken()).toBeNull()
+      expect(store.accessToken).toBeNull()
       expect(isSessionSealed()).toBe(false)
     })
   })

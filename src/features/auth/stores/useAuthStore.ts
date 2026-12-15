@@ -683,6 +683,8 @@ export const useAuthStore = defineStore('auth', () => {
     cancelLogin()
     let token = accessToken.value ? (authStorage.getAccessToken() ?? accessToken.value) : null
     let renewalFailed = false
+    // The refresh token stored when the logout started (to tell whether a failed renewal cleared it).
+    const storedRefreshAtStart = authStorage.getRefreshToken()
     // Who owned the session when it started; a failed renewal cannot rotate it.
     let startedWith = accessToken.value
     if (token && isAccessTokenExpiring(token)) {
@@ -716,8 +718,11 @@ export const useAuthStore = defineStore('auth', () => {
         (accessToken.value !== startedWith ||
           (fence !== null && fence !== authStorage.getSessionGeneration()))
       if (replaced) return
-      // A failed renewal already cleared storage; do not clear it a second time.
-      resetSession({ storage: !renewalFailed })
+      // A failed renewal usually cleared storage already; do not clear it a second time. A refresh
+      // answered 403 MEMBERSHIP_MOVED keeps it for the «Te movieron a …» notice: when the same
+      // tokens are still stored, this logout is the one that must clear them.
+      const storageStillOurs = storedRefreshAtStart !== null && authStorage.getRefreshToken() === storedRefreshAtStart
+      resetSession({ storage: !renewalFailed || storageStillOurs })
       queryClient.clear()
     } finally {
       if (fence !== null) releaseSeal(fence)
