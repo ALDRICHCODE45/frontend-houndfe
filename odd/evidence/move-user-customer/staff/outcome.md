@@ -63,3 +63,21 @@ Leftovers on dev:
   - Prueba Muc Seis: in both Centro and Norte (Receptor).
 - Draft sales: the empty «Prueba» drafts listed above, all in Centro.
 - StaffMove rows for those moves.
+
+# Phase 4 live check (2026-12-15, backend 80335f2c)
+
+The same setup as the phase 2 check. Screenshots are in `live4/` (`live4/duplicates/` holds earlier captures of the same views).
+
+| S# | Check | Result |
+|---|---|---|
+| S11 | «Movidos a otra sucursal» lists Cinco, Cuatro, Dos and Tres (and Siete after its move) with «Movido a Sucursal Norte · fecha · por Manager Centro»; light/dark × 1440/390; no overflow (`01-*`) | PASS |
+| S11 | Search by name or email only: a field «Buscar por nombre o correo…» with the hint «Aquí solo se busca por nombre o correo.»; «muc.tres» left only Prueba Muc Tres. The rest of the table's filters do not appear in this view (`01-*`) | PASS (feature added test-first, 5215761e) |
+| S11 | Read-only history of a moved person: «Movido a Sucursal Norte · por … · fecha», «Solo lectura: ya no es miembro…», then «Historial de sucursales»: «Movido de Sucursal Centro a Sucursal Norte · Salió de Centro. Roles: Vendedor → Cajero. · Motivo: …» (`02-*`) | PASS |
+| S11 | «Historial de sucursales» in the edit panel of Prueba Muc Seis: «Se quedó en las dos. Roles en Norte: Receptor.» (`03-*`) | PASS |
+| S7 | A new move (Prueba Muc Siete, through the panel, one POST with 201). In the second context: notice → `POST /auth/refresh` with the target branch → `/auth/me` → `/auth/me/permissions` 200 → banner «Te movieron desde Sucursal Centro. Aquí puedes: Cajero.» (`04`, `05`). The empty-list fallback and its tests stay. | PASS |
+| — | STAFF_MOVED: the manager sees «Empleado movido a otra sucursal · Prueba Muc Siete: de Sucursal Centro a Sucursal Norte, por Manager Centro · Motivo: …» labeled «Empleado movido», as a button that opens nothing (no ids). Siete sees «Te movieron a Sucursal Norte» in Norte (`06`, `07`) | PASS (94ad0b64) |
+| — | CUSTOMER_MOVED (produced by the customer writer's move, only read here): «Cliente movido a otra sucursal · … 3 cotizaciones pasaron con folio nuevo …», labeled «Cliente movido», links to `/pos/customers/<id>` (`07`) | PASS (94ad0b64) |
+
+Response shapes on :3003 match the readers: `/users/:id/moves`, the `moved=out` rows and the read-only detail (`readOnly: true`, `roles: []`).
+
+New dev leftover: Prueba Muc Siete (prueba.muc.siete@huellitas.test / PruebaMuc123!), moved from Centro to Norte as Cajero, with its STAFF_MOVED notices.
