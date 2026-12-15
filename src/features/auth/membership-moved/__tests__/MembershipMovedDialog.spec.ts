@@ -8,6 +8,7 @@ import { flushPromises } from '@vue/test-utils'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import UApp from '@nuxt/ui/runtime/components/App.vue'
+import type { MembershipMovedInfo } from '../../services/membership-moved'
 import MembershipMovedDialog from '../MembershipMovedDialog.vue'
 import { authApi } from '../../api/auth.api'
 import { authStorage } from '../../services/auth-storage'
@@ -33,7 +34,7 @@ vi.mock('../../stores/useAuthStore', () => ({ useAuthStore: () => store }))
 const info = { tenantId: 'norte', tenantName: 'Sucursal Norte', roleNames: ['Cajero'], movedAt: null, movedByName: 'Laura Méndez' }
 // Each notice under its own UApp, unmounted from its root after every test.
 const roots: VueWrapper[] = []
-function mountWithUApp(_component: unknown, options: { props: Record<string, unknown>; attachTo?: Element }) {
+function mountWithUApp(_component: unknown, options: { props: { info: MembershipMovedInfo }; attachTo?: Element }) {
   const Root = defineComponent({ setup: () => () => h(UApp, null, { default: () => h(MembershipMovedDialog, options.props) }) })
   const wrapper = mount(Root, { attachTo: options.attachTo })
   roots.push(wrapper)

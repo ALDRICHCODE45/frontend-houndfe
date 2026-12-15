@@ -24,3 +24,42 @@ Setup: FE `feat/move-user-customer`. Vite ran from the repo root on 127.0.0.1:51
 - `s8-create-{dark,light}-{1440,390}.png`, `s11-moved-{dark,light}-{1440,390}.png` and `s6-menu-{dark,light}-{1440,390}.png` are the light/dark × 1440/390 sweep.
 - The `s8-create-*` sweep files were taken before fc39a7f0, so they do not show the missing-roles message after a first attempt with profile errors.
 - Five screenshots that were captured in light theme had "dark" in their names and were renamed to `-light-`: `s2-panel-phase2-not-live`, `s6-row-menu`, `s8-create-missing-roles`, `s8-create-two-branches` and `s11-moved-filter-not-live`, all at 1440. Screenshots are excluded from git (`.git/info/exclude: odd/evidence/**/*.png`) and stay local; only this note is versioned.
+
+# Phase 2 live check (2026-12-15, backend e358d02d)
+
+Setup: the same Vite (127.0.0.1:5194 → :3003), with manager@houndfe.com acting from Centro. A second browser context (390 wide) was logged in as the «Prueba» user who was moved. Screenshots are in `live2/`.
+
+| S# | Check | Result |
+|---|---|---|
+| S6 | ⋮ «Mover a otra sucursal…»; eligibility asked once when the panel opens (`01`) | PASS |
+| S6/S4 | Person blockers in words on Super Admin, read only: SUPER_ADMIN, INSUFFICIENT_RANK, OPEN_TILL with «Ir a Caja»; per-destination INSUFFICIENT_RANK on its card; primary «Revisar de nuevo» (`17`) | PASS, after fix c3d27ea9 (the destination INSUFFICIENT_RANK was not in words before) |
+| S3 | Roles picked by hand, none preselected; «Ya está en Norte … reemplazan» and «Hoy en Norte tiene Cajero» (`02`, `20`) | PASS |
+| S4 | 2 and then 3 «Prueba» drafts; per-group and per-item selectors; one draft reassigned to Prueba Muc Uno; ORPHANED_WORK shown as a sentence (`03`, `05`) | PASS |
+| S2 | «Sale de Centro» (default) and «Se queda en las dos» previews; a stay commit keeps the person in the Centro list, toast «Sigue en Centro y ahora también entra a Norte» (`04`, `18`, `19`) | PASS |
+| S2 | Commit: one POST `/users/:id/move` with an `Idempotency-Key`, 201; the person leaves the list; toast «Prueba Muc Tres quedó en Sucursal Norte · Salió de Centro. 3 se quedaron a su nombre.» (`07`, `12`) | PASS |
+| S11 | 409 CONFLICT `changed:["openWork"]` (a new draft created after the preview): «No se movió nada … Cambió el trabajo pendiente», «Cambió» on section 3; «Revisar de nuevo» kept the reason and roles and showed 3 drafts (`11`) | PASS |
+| S7 | MEMBERSHIP_MOVED → «Te movieron a Sucursal Norte» → `POST /auth/refresh {refreshToken, targetTenantId}` 200 → `GET /auth/me` 200 → reload → banner «Ahora estás en Sucursal Norte · Te movieron desde Sucursal Centro. Aquí puedes: Cajero y Receptor.» (`08`, `09`, `14`) | PASS after 4 fixes (below) |
+| S7 | Expired access token: a forged expired JWT went through the proactive refresh, which answered 403 MEMBERSHIP_MOVED, then the notice, the switch and the banner (`13`, `14`) | PASS |
+| S7 | Move to nowhere: moved Centro→Norte, then the Norte membership removed; `movedTo: null` → «Ya no estás en ninguna sucursal» → `/login?notice=sin-sucursal` with the sentence (`15`, `16`) | PASS |
+
+Fixes found live:
+- ec6cc77c: `/auth/me/permissions` answers 200 `[]` to a moved person, so the session ended on /403 with no notice. An empty permission list now probes `/auth/me` (in the store and once per token in the router guard).
+- 5f6151f2: the auth layout nests a second UApp, which drew the notice twice. Now only one instance shows.
+- 7f3770f4: after «Continuar» from /403, the app goes to `/` of the new branch instead of reloading /403. The banner only mounts in the dashboard layout.
+- 17b6cd02: the banner said «desde Sucursal Norte». The origin is now read before the switch.
+
+Notes:
+- Some backend `message` texts use voseo, for example «Super tiene permisos que vos no tenés.» and «No te podés mover a vos.». The FE shows its own copy for every known code. It shows the server text only for OPEN_TILL / CASH_IN_HANDS details and for unknown codes.
+- `/users/:id/moves` and `moved=out` are phase 4 and were not checked.
+- A notice that appeared late during the expired-token run was a test artifact: a synthetic `focus` event does not trigger refetches, so the notice waited for the next poll.
+
+Leftovers on dev:
+- Users, all `@huellitas.test`, password PruebaMuc123!:
+  - Prueba Muc Uno: Centro and Norte.
+  - Prueba Muc Dos: moved to Norte; drafts 89f8b47e… (reassigned to Prueba Muc Uno), e0adf7b9…
+  - Prueba Muc Tres: moved to Norte; 3 drafts 7f64138a…, 8e145857…, ba0827b3…
+  - Prueba Muc Cuatro: moved to Norte, then its Norte membership was removed; it belongs to no branch.
+  - Prueba Muc Cinco: moved to Norte with Cajero and Receptor.
+  - Prueba Muc Seis: in both Centro and Norte (Receptor).
+- Draft sales: the empty «Prueba» drafts listed above, all in Centro.
+- StaffMove rows for those moves.
