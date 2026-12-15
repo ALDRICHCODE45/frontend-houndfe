@@ -864,26 +864,18 @@ function handOverMembershipMoved(error: unknown): boolean {
   return true
 }
 
-/** The session token the empty-permissions probe already ran for. */
-let probedEmptyPermissionsFor: string | null = null
-
 /**
- * S7 live (backend e358d02d): `/auth/me/permissions` answers 200 with no permission to a moved
- * person, and a reload with that stored list reads nothing else. An identity with no permission
- * at all (never a super admin) asks /auth/me once per session token; its 403 MEMBERSHIP_MOVED goes
- * to the notice. Any other answer changes nothing here.
+ * S7 live (backend e358d02d): a moved person may hold a stored, empty permission list. For an
+ * identity with no permission at all (never a super admin) the guard asks the store's probe — the
+ * one shared once-per-token /auth/me (review R3-001 / R4-002) — and never waits for it (review
+ * R3-002): a MEMBERSHIP_MOVED answer opens the notice through http.ts; anything else changes nothing.
  */
-async function probeMovedWithoutPermissions(authStore: ReturnType<typeof useAuthStore>) {
-  const token = authStore.accessToken
-  if (!token || !authStore.permissionsLoaded || authStore.isSuperAdmin) return
+function probeMovedWithoutPermissions(authStore: ReturnType<typeof useAuthStore>) {
+  if (!authStore.accessToken || !authStore.permissionsLoaded || authStore.isSuperAdmin) return
   if (!Array.isArray(authStore.permissionCodes) || authStore.permissionCodes.length > 0) return
-  if (probedEmptyPermissionsFor === token) return
-  probedEmptyPermissionsFor = token
-  try {
-    await authStore.fetchMe()
-  } catch (error) {
-    handOverMembershipMoved(error)
-  }
+  void Promise.resolve()
+    .then(() => authStore.probeMovedWithoutPermissions())
+    .catch(() => undefined)
 }
 
 /**
@@ -967,7 +959,7 @@ router.beforeEach(async (to, from) => {
     }
   }
 
-  await probeMovedWithoutPermissions(authStore)
+  probeMovedWithoutPermissions(authStore)
 
   const canAccess = buildCanAccess(authStore)
 

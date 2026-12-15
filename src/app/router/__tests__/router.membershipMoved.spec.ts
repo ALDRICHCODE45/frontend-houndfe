@@ -2,7 +2,7 @@
 // /auth/me/permissions. A 403 MEMBERSHIP_MOVED there goes to «Te movieron a …» (its switch flow)
 // instead of ending the session; every other failure still ends it as before.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockAuthStore = {
   accessToken: null as string | null,
@@ -18,6 +18,7 @@ const mockAuthStore = {
   fetchMe: vi.fn(),
   fetchPermissions: vi.fn(),
   clearSession: vi.fn(),
+  probeMovedWithoutPermissions: vi.fn(),
   userCan: vi.fn().mockReturnValue(true),
 }
 
@@ -33,6 +34,13 @@ vi.mock('@/features/profile/views/ProfileView.vue', () => ({ default: { name: 'P
 vi.mock('@/features/admin/users/views/AdminUsersView.vue', () => ({ default: { name: 'AdminUsersView' } }))
 
 import { reportMembershipMoved } from '@/features/auth/services/membership-moved'
+
+// Review R3-005: no mock answer survives its test.
+afterEach(() => {
+  mockAuthStore.fetchMe.mockReset()
+  mockAuthStore.fetchPermissions.mockReset()
+  mockAuthStore.probeMovedWithoutPermissions.mockReset()
+})
 
 const MOVED = {
   response: { status: 403, data: { code: 'MEMBERSHIP_MOVED', movedTo: { tenantId: 'norte', name: 'Sucursal Norte', roleNames: ['Cajero'] } } },
@@ -121,32 +129,32 @@ describe('router guard — a stored empty permission list', () => {
     mockAuthStore.permissionsLoaded = true
   })
 
-  it('asks /auth/me and hands MEMBERSHIP_MOVED to the notice, without ending the session', async () => {
+  // Review R3-001 / R4-002: ONE probe site (the store's, once per token) — the guard asks the store,
+  // never /auth/me on its own, so a token gets at most one /auth/me. A real MEMBERSHIP_MOVED still
+  // opens the notice (through http.ts, which sees that /auth/me answer).
+  it('asks the store probe, never /auth/me by itself', async () => {
     mockAuthStore.permissionCodes = []
-    mockAuthStore.accessToken = 'access-empty-1'
-    mockAuthStore.fetchMe.mockRejectedValueOnce(MOVED)
     const { default: router } = await import('../index')
 
     await router.push(target())
 
-    expect(mockAuthStore.fetchMe).toHaveBeenCalledOnce()
-    expect(reportMembershipMoved).toHaveBeenCalledOnce()
-    expect(mockAuthStore.clearSession).not.toHaveBeenCalled()
+    expect(mockAuthStore.probeMovedWithoutPermissions).toHaveBeenCalledOnce()
+    expect(mockAuthStore.fetchMe).not.toHaveBeenCalled()
   })
 
-  it('asks only once per session token, and any other answer changes nothing', async () => {
+  // Review R3-002: a stalled or failed probe never holds the navigation nor ends the session.
+  it('does not wait for the probe, and a probe that fails changes nothing', async () => {
     mockAuthStore.permissionCodes = []
-    mockAuthStore.accessToken = 'access-empty-2'
-    mockAuthStore.fetchMe.mockRejectedValue(ORDINARY)
+    mockAuthStore.probeMovedWithoutPermissions.mockReturnValueOnce(new Promise(() => undefined))
     const { default: router } = await import('../index')
+    const to = target()
 
-    await router.push(target())
-    await router.push(target())
+    await router.push(to)
 
-    expect(mockAuthStore.fetchMe).toHaveBeenCalledOnce()
-    expect(reportMembershipMoved).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.fullPath).toBe(to)
+    mockAuthStore.probeMovedWithoutPermissions.mockRejectedValueOnce(ORDINARY)
+    await router.push(target())
     expect(mockAuthStore.clearSession).not.toHaveBeenCalled()
-    mockAuthStore.fetchMe.mockReset()
   })
 
   it('never asks with permissions, or for a super admin', async () => {
@@ -154,11 +162,10 @@ describe('router guard — a stored empty permission list', () => {
     await router.push(target())
     mockAuthStore.permissionCodes = []
     mockAuthStore.isSuperAdmin = true
-    mockAuthStore.accessToken = 'access-empty-3'
     await router.push(target())
     mockAuthStore.isSuperAdmin = false
 
-    expect(mockAuthStore.fetchMe).not.toHaveBeenCalled()
+    expect(mockAuthStore.probeMovedWithoutPermissions).not.toHaveBeenCalled()
   })
 })
 

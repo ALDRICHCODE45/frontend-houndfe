@@ -1232,6 +1232,38 @@ describe('fetchPermissions — empty permissions probe /auth/me', () => {
     expect(authApi.me).toHaveBeenCalledTimes(2)
   })
 
+  // Review R3-001 / R4-002: the router guard and the permissions read share ONE memo per token.
+  it('shares the once-per-token memo with the guard probe', async () => {
+    vi.mocked(authApi.mePermissions).mockResolvedValue({ permissions: [], permissionCodes: [] })
+    vi.mocked(authApi.me).mockResolvedValue({} as never)
+    const store = useAuthStore()
+    store.setSessionFromTokens('access-token', 'refresh-token')
+
+    await store.fetchPermissions()
+    store.probeMovedWithoutPermissions()
+    store.probeMovedWithoutPermissions()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(authApi.me).toHaveBeenCalledOnce()
+  })
+
+  it('the guard probe alone asks once, and never with permissions', async () => {
+    vi.mocked(authApi.me).mockRejectedValue(new Error('Network Error'))
+    const store = useAuthStore()
+    store.setSessionFromTokens('access-token', 'refresh-token')
+
+    await expect(store.probeMovedWithoutPermissions()).resolves.toBeUndefined()
+    store.probeMovedWithoutPermissions()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(authApi.me).toHaveBeenCalledOnce()
+
+    store.setSessionFromTokens('access-token-2', 'refresh-token-2')
+    store.setPermissionCodes(['read:Sale'])
+    store.probeMovedWithoutPermissions()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(authApi.me).toHaveBeenCalledOnce()
+  })
+
   it('does not ask when there are permissions', async () => {
     vi.mocked(authApi.mePermissions).mockResolvedValueOnce({ permissions: [], permissionCodes: ['read:Sale'] })
     const store = useAuthStore()

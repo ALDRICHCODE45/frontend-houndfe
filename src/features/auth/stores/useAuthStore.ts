@@ -644,6 +644,26 @@ export const useAuthStore = defineStore('auth', () => {
   /** The session token the empty-permissions probe of /auth/me already ran for (once per token). */
   let probedEmptyFor: string | null = null
 
+  /**
+   * S7 (doc 80 §3.4): an identity with no permission at all (never a super admin) may be a moved
+   * person. /auth/me is asked ONCE per session token, shared by the permissions read and the router
+   * guard (review R3-001 / R4-002); its 403 MEMBERSHIP_MOVED opens the notice through http.ts. Never
+   * rejects and nobody has to wait for it (review R3-002).
+   */
+  function probeMovedWithoutPermissions(): Promise<void> {
+    const token = accessToken.value
+    if (!token || isSuperAdmin.value || permissionCodes.value.length > 0 || probedEmptyFor === token) {
+      return Promise.resolve()
+    }
+    probedEmptyFor = token
+    return Promise.resolve()
+      .then(() => authApi.me())
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+  }
+
   async function fetchPermissions(): Promise<UserPermissionsResponse | null> {
     if (!accessToken.value) return null
 
@@ -655,12 +675,7 @@ export const useAuthStore = defineStore('auth', () => {
       // S7 (doc 80 §3.4; live with backend e358d02d): a moved person gets 200 with no permissions
       // here; /auth/me answers 403 MEMBERSHIP_MOVED and http.ts opens «Te movieron a …». The probe
       // never changes this result.
-      if (response.permissionCodes.length === 0 && !isSuperAdmin.value && probedEmptyFor !== accessToken.value) {
-        probedEmptyFor = accessToken.value
-        void Promise.resolve()
-          .then(() => authApi.me())
-          .catch(() => undefined)
-      }
+      void probeMovedWithoutPermissions()
       return response
     } catch (error) {
       if (generation !== loginGeneration || !accessToken.value) return null
@@ -759,6 +774,7 @@ export const useAuthStore = defineStore('auth', () => {
     isAuthenticated,
     hydrateFromStorage,
     hydrateTenantFromStorage,
+    probeMovedWithoutPermissions,
     setSession,
     setSessionFromTokens,
     applySessionRotation,
