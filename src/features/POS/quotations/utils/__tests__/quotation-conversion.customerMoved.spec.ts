@@ -12,9 +12,9 @@ function httpError(status: number, data: unknown): AxiosError {
 }
 
 describe('CUSTOMER_MOVED in conversions', () => {
-  it('decodes from `error` or `code`, with the branch', () => {
-    expect(decodeQuotationConversionError(httpError(409, { error: 'CUSTOMER_MOVED', movedTo: { name: 'Sucursal Norte' } }))).toEqual({ code: 'CUSTOMER_MOVED', branchName: 'Sucursal Norte' })
-    expect(decodeQuotationConversionError(httpError(409, { code: 'CUSTOMER_MOVED' }))).toEqual({ code: 'CUSTOMER_MOVED', branchName: null })
+  it('decodes the 409 body (code in `error`), with the branch', () => {
+    expect(decodeQuotationConversionError(httpError(409, { statusCode: 409, error: 'CUSTOMER_MOVED', message: 'Este cliente se movió a Norte.', movedTo: { tenantId: 'n', name: 'Sucursal Norte', customerId: 'c-n' } }))).toEqual({ code: 'CUSTOMER_MOVED', branchName: 'Sucursal Norte' })
+    expect(decodeQuotationConversionError(httpError(409, { error: 'CUSTOMER_MOVED', movedTo: null }))).toEqual({ code: 'CUSTOMER_MOVED', branchName: null })
   })
 
   it('quotation → sale says it in words', () => {

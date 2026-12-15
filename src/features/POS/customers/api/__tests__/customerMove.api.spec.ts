@@ -169,6 +169,14 @@ describe('customerMoveApi.linkedSales (§4.4)', () => {
     })
   })
 
+  it('a null confirmedAt falls back to createdAt (backend 7cef17cf)', async () => {
+    get.mockResolvedValue({ data: { items: [{ id: 's9', folio: 'A-1', status: 'CONFIRMED', paymentStatus: 'PAID', totalCents: 100, confirmedAt: null, createdAt: '2026-12-01T10:00:00.000Z' }], nextCursor: null, total: 1 } })
+    const page = await customerMoveApi.linkedSales('n-9', 'centro')
+    expect(get).toHaveBeenCalledWith('/customers/n-9/linked/centro/sales', { params: {} })
+    expect(page.items[0]!.at).toBe('2026-12-01T10:00:00.000Z')
+    expect(page.nextCursor).toBeNull()
+  })
+
   it('403 NOT_A_MEMBER / NO_PERMISSION comes back as a typed error', async () => {
     get.mockRejectedValue(axiosError(403, { code: 'NOT_A_MEMBER' }))
     const error = await customerMoveApi.linkedSales('n-9', 'centro').catch((value: unknown) => value)

@@ -180,7 +180,7 @@ export interface Customer {
    * MOVE comes back with where it went («Se movió a Norte»; wire `movedTo`); it cannot be assigned.
    * Absent otherwise.
    */
-  movedToBranch?: { tenantId: string | null; name: string | null }
+  movedToBranch?: { tenantId: string | null; name: string | null; customerId: string | null }
   createdAt: string
   updatedAt: string
 }

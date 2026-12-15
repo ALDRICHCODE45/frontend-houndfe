@@ -470,7 +470,9 @@ describe('CustomerDetailView — «Ventas en Centro» on the destination (doc 80
     api.getById.mockResolvedValue(detail({ movedFrom: MOVED_FROM }))
     moveApi.linkedSales.mockRejectedValue(new CustomerMoveRequestError(403, 'NOT_A_MEMBER'))
     await mountPage()
-    expect(q('[data-testid="customer-linked-sales-forbidden"]')?.textContent).toContain('necesitas ser miembro de esa sucursal con permiso para ver ventas')
+    // Backend 7cef17cf: no count on a 403; only the missing access, with «tú».
+    expect(q('[data-testid="customer-linked-sales-forbidden"]')?.textContent?.trim()).toBe('Necesitas acceso a ventas de Centro.')
+    expect(q('[data-testid="customer-linked-sales"]')!.textContent).not.toMatch(/\d+ · solo lectura/)
   })
 
   it('a customer without a move trail reads nothing of the kind', async () => {

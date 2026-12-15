@@ -46,14 +46,14 @@ describe('GET /customers search rows (§4.4 «Búsqueda del POS»)', () => {
     get.mockResolvedValue({
       data: {
         data: [
-          { ...BASE, movedTo: { tenantId: 'norte', name: 'Sucursal Norte' } },
-          { ...BASE, id: 'c-2', firstName: 'Roberto' },
+          { ...BASE, movedTo: { tenantId: 'norte', name: 'Sucursal Norte', customerId: 'n-9' } },
+          { ...BASE, id: 'c-2', firstName: 'Roberto', movedTo: null },
         ],
         meta: { page: 1, limit: 100, total: 2, totalPages: 1 },
       },
     })
     const page = await customerApi.getPaginated({ pageIndex: 0, pageSize: 100, globalFilter: 'mar' })
-    expect(page.data[0]!.movedToBranch).toEqual({ tenantId: 'norte', name: 'Sucursal Norte' })
+    expect(page.data[0]!.movedToBranch).toEqual({ tenantId: 'norte', name: 'Sucursal Norte', customerId: 'n-9' })
     expect('movedToBranch' in page.data[1]!).toBe(false)
   })
 })

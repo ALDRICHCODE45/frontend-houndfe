@@ -265,14 +265,17 @@ function mapCustomerDetail(item: CustomerBackendResponse): CustomerDetail {
   }
 }
 
-/** Doc 80 §4.4: `movedTo { tenantId, name }` of a POS search row; null when absent or unusable. */
-function parseRowMovedTo(raw: unknown): { tenantId: string | null; name: string | null } | null {
+/**
+ * Doc 80 §4.4 (backend 7cef17cf): `movedTo { tenantId, name, customerId }` or null on each
+ * `GET /customers?search=` row (moved-archived rows only come with a search); null when unusable.
+ */
+function parseRowMovedTo(raw: unknown): { tenantId: string | null; name: string | null; customerId: string | null } | null {
   if (!raw || typeof raw !== 'object') return null
   const value = raw as Record<string, unknown>
-  const tenantId = typeof value.tenantId === 'string' && value.tenantId ? value.tenantId : null
-  const nameRaw = value.name ?? value.tenantName
-  const name = typeof nameRaw === 'string' && nameRaw ? nameRaw : null
-  return tenantId || name ? { tenantId, name } : null
+  const str = (field: unknown) => (typeof field === 'string' && field ? field : null)
+  const tenantId = str(value.tenantId)
+  const name = str(value.name)
+  return tenantId || name ? { tenantId, name, customerId: str(value.customerId) } : null
 }
 
 function mapPagination(meta: CustomerPaginationMeta): PaginatedResponse<Customer>['pagination'] {

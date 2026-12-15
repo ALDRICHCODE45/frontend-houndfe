@@ -174,7 +174,7 @@ function mountSlideover(saleId: string | null = 'sale-1') {
  * customer archived by a move shows «Se movió a Norte» and cannot be assigned (sale or quotation);
  * every other row is picked exactly as before.
  */
-const moved = makeCustomer({ id: 'moved-1', fullName: 'Mariana Prueba', movedToBranch: { tenantId: 'n', name: 'Sucursal Norte' } })
+const moved = makeCustomer({ id: 'moved-1', fullName: 'Mariana Prueba', movedToBranch: { tenantId: 'n', name: 'Sucursal Norte', customerId: 'c-n' } })
 const active = makeCustomer({ id: 'customer-1' })
 
 beforeEach(() => {

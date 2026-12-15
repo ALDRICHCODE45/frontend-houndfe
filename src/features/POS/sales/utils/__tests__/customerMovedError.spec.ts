@@ -12,11 +12,16 @@ function axiosError(status: number, data: unknown) {
   return Object.assign(new Error(`HTTP ${status}`), { code: 'ERR_BAD_REQUEST', isAxiosError: true, response: { status, data } })
 }
 
-describe('readCustomerMoved', () => {
-  it('reads CUSTOMER_MOVED from `error` or `code`, with where it went', () => {
-    expect(readCustomerMoved(axiosError(409, { error: 'CUSTOMER_MOVED', movedTo: { tenantId: 'n', name: 'Sucursal Norte' } }))).toEqual({ branchName: 'Sucursal Norte' })
-    expect(readCustomerMoved(axiosError(409, { code: 'CUSTOMER_MOVED', movedTo: { tenantName: 'Sucursal Norte' } }))).toEqual({ branchName: 'Sucursal Norte' })
-    expect(readCustomerMoved(axiosError(409, { code: 'CUSTOMER_MOVED' }))).toEqual({ branchName: null })
+describe('readCustomerMoved (doc 80 §4.4 @ 7cef17cf: the code is in `error`)', () => {
+  const BODY = { statusCode: 409, error: 'CUSTOMER_MOVED', message: 'Este cliente se movió a Norte.', movedTo: { tenantId: 'n', name: 'Sucursal Norte', customerId: 'c-n' }, timestamp: 'now' }
+  it('reads the real 409 body with where it went and the record there', () => {
+    expect(readCustomerMoved(axiosError(409, BODY))).toEqual({ branchName: 'Sucursal Norte', tenantId: 'n', customerId: 'c-n' })
+  })
+  it('without movedTo it still says it moved', () => {
+    expect(readCustomerMoved(axiosError(409, { ...BODY, movedTo: null }))).toEqual({ branchName: null, tenantId: null, customerId: null })
+  })
+  it('a blocker-style `code` is not a domain error (tightened)', () => {
+    expect(readCustomerMoved(axiosError(409, { code: 'CUSTOMER_MOVED' }))).toBeNull()
   })
   it('anything else is not a moved customer', () => {
     expect(readCustomerMoved(axiosError(409, { error: 'CUSTOMER_ARCHIVED' }))).toBeNull()
@@ -27,8 +32,8 @@ describe('readCustomerMoved', () => {
 
 describe('customerMovedMessage', () => {
   it('says where it went and what to do', () => {
-    expect(customerMovedMessage({ branchName: 'Sucursal Norte' })).toBe('Este cliente se movió a Sucursal Norte: ya no se le puede vender aquí. Trabaja con su ficha de allá.')
-    expect(customerMovedMessage({ branchName: null })).toBe('Este cliente se movió a otra sucursal: ya no se le puede vender aquí. Trabaja con su ficha de allá.')
+    expect(customerMovedMessage({ branchName: 'Sucursal Norte', tenantId: 'n', customerId: 'c-n' })).toBe('Este cliente se movió a Sucursal Norte: ya no se le puede vender aquí. Trabaja con su ficha de allá.')
+    expect(customerMovedMessage({ branchName: null, tenantId: null, customerId: null })).toBe('Este cliente se movió a otra sucursal: ya no se le puede vender aquí. Trabaja con su ficha de allá.')
   })
 })
 
@@ -37,7 +42,7 @@ describe('mapCustomerAssignmentErrorMessage — CUSTOMER_MOVED (sale draft, «Nu
     expect(mapCustomerAssignmentErrorMessage(axiosError(409, { error: 'CUSTOMER_MOVED', movedTo: { name: 'Sucursal Norte' } }))).toBe(
       'Este cliente se movió a Sucursal Norte: ya no se le puede vender aquí. Trabaja con su ficha de allá.',
     )
-    expect(mapCustomerAssignmentErrorMessage(axiosError(409, { code: 'CUSTOMER_MOVED' }))).toContain('se movió a otra sucursal')
+    expect(mapCustomerAssignmentErrorMessage(axiosError(409, { error: 'CUSTOMER_MOVED', movedTo: null }))).toContain('se movió a otra sucursal')
   })
 
   it('pins every other path unchanged', () => {

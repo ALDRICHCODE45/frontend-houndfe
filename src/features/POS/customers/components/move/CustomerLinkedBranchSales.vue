@@ -3,7 +3,8 @@
  * ODD move-user-customer T4 (doc 80 §4.4; board 07 «Norte · Ventas en Centro»; S5): on the record a
  * customer was moved to, the sales that stayed in the origin, read only and paginated
  * (`GET /customers/:id/linked/:tenantId/sales?cursor=`). Without membership there with read:Sale
- * (403 NOT_A_MEMBER / NO_PERMISSION) it says so instead of a list; nothing here can be changed.
+ * (403 NOT_A_MEMBER / NO_PERMISSION) it says only the missing access (no count, backend 7cef17cf);
+ * nothing here can be changed.
  */
 import { computed } from 'vue'
 import { useInfiniteQuery } from '@tanstack/vue-query'
@@ -11,6 +12,7 @@ import EmptyState from '@/core/shared/components/EmptyState.vue'
 import { formatShortDateTime } from '@/core/shared/utils/dateTime.utils'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { formatCentsMXN } from '@/features/POS/sales/utils/currency.utils'
+import { branchShortName } from '@/features/POS/sales/utils/saleMove.utils'
 import { CustomerMoveRequestError, customerMoveApi } from '../../api/customer-move.api'
 import type { LinkedBranchSale } from '../../interfaces/customer-move.types'
 import '../../styles/customer-move.css'
@@ -61,7 +63,7 @@ function statusWord(sale: LinkedBranchSale): string {
     </div>
 
     <p v-else-if="forbidden" class="text-[13px] text-(--hf-muted)" data-testid="customer-linked-sales-forbidden">
-      Para ver sus ventas de {{ branchName }} necesitas ser miembro de esa sucursal con permiso para ver ventas.
+      Necesitas acceso a ventas de {{ branchShortName(branchName) }}.
     </p>
 
     <EmptyState
