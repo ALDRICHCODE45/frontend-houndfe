@@ -125,7 +125,7 @@ const stub = vi.hoisted(() => (name: string, testid: string, props: string[] = [
   defineComponent({ name, props, setup: (_, { attrs }) => () => h('div', { 'data-testid': testid, ...attrs }) }))
 vi.mock('../../components/CustomerSalesHistoryBody.vue', () => ({ default: stub('CustomerSalesHistoryBody', 'sales-body', ['history', 'showMetrics']) }))
 vi.mock('../../components/CustomerSalesHistoryPager.vue', () => ({ default: stub('CustomerSalesHistoryPager', 'sales-pager', ['history', 'variant']) }))
-vi.mock('../../components/CustomerPetsSection.vue', () => ({ default: stub('CustomerPetsSection', 'pets-section', ['customerId', 'activePetsCount']) }))
+vi.mock('../../components/CustomerPetsSection.vue', () => ({ default: stub('CustomerPetsSection', 'pets-section', ['customerId', 'activePetsCount', 'readOnly']) }))
 vi.mock('../../components/CustomerStatementDownload.vue', () => ({ default: stub('CustomerStatementDownload', 'statement-download', ['customerId']) }))
 vi.mock('../../components/CustomerCollectionSlideover.vue', () => ({ default: stub('CustomerCollectionSlideover', 'collection-sheet', ['open', 'customerId', 'customerName']) }))
 vi.mock('../../components/CustomerUpsertSlideover.vue', () => ({ default: stub('CustomerUpsertSlideover', 'customer-editor', ['open', 'mode', 'customer', 'loading', 'errors', 'globalPriceLists', 'showPets', 'linkedChecks']) }))
@@ -414,6 +414,34 @@ describe('CustomerDetailView — live fix: a move without quotations repeats not
     const banner = q('[data-testid="customer-moved-banner"]')!.textContent ?? ''
     expect(banner).not.toContain('Aquí queda archivado y sus ventas siguen aquí.')
     expect(banner.match(/ventas siguen aquí/g)).toHaveLength(1)
+  })
+})
+
+// ODD move-user-customer T4 (backend 2cd79164..d3087167): addresses, pets and unlink are not refused by
+// the server for a moved customer yet, so the read-only origin must not offer them.
+describe('CustomerDetailView — the moved origin offers no linked or pet writes', () => {
+  const NORTE_LINK = { tenantId: 'n', name: 'Sucursal Norte', access: 'EDIT' as const, customerId: 'c-n', customerName: 'Ana', archived: false, differingFields: [], differingValues: {} }
+  it('pets read only; «Traer sus datos», «Deshacer», «Desvincular…» and «Copiar» not offered', async () => {
+    grants.set = new Set(MOVE)
+    setMemberships([CENTRO, NORTE])
+    linksApi.getLinked.mockResolvedValue({ groupId: 'g', branches: [NORTE_LINK], decisions: [] })
+    api.getById.mockResolvedValue(detail({ archivedAt: '2026-12-15T17:07:00.000Z', movedTo: MOVED_TO }))
+    route.query = { tab: 'mascotas' }
+    await mountPage()
+    expect(wrapper!.findComponent({ name: 'CustomerPetsSection' }).props('readOnly')).toBe(true)
+    expect(wrapper!.findComponent({ name: 'CustomerLinkedBranchesBadge' }).props('canBring')).toBe(false)
+    expect(wrapper!.findComponent({ name: 'CustomerLinkedLines' }).props('canUndo')).toBe(false)
+    // No «Desvincular…» nor «Copiar a sucursales…» in the ⋮ either: only contact stays.
+    expect(menuKeys()).toEqual(['whatsapp'])
+  })
+  it('pins: a customer that did not move keeps pets and linked writes', async () => {
+    grants.set = new Set(MOVE)
+    setMemberships([CENTRO, NORTE])
+    linksApi.getLinked.mockResolvedValue({ groupId: 'g', branches: [NORTE_LINK], decisions: [] })
+    route.query = { tab: 'mascotas' }
+    await mountPage()
+    expect(wrapper!.findComponent({ name: 'CustomerPetsSection' }).props('readOnly')).toBe(false)
+    expect(wrapper!.findComponent({ name: 'CustomerLinkedBranchesBadge' }).props('canBring')).toBe(true)
   })
 })
 

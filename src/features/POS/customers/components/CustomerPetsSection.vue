@@ -28,16 +28,25 @@ declare const useToast: () => {
   }) => void
 }
 
-const props = withDefaults(defineProps<{ customerId: string; activePetsCount?: number | null }>(), {
-  activePetsCount: null,
-})
+const props = withDefaults(
+  defineProps<{
+    customerId: string
+    activePetsCount?: number | null
+    /** move-user-customer T4: the archived origin of a move offers no pet writes (list only). */
+    readOnly?: boolean
+  }>(),
+  { activePetsCount: null, readOnly: false },
+)
 const emit = defineEmits<{ 'update:activeCount': [count: number] }>()
 
 const toast = useToast()
 // linked-customers T4 (handoff 76 §6.1 addPet): the customers screens of a multi-branch user provide
 // «¿Aplicar también en…?»; elsewhere (the sale path) it is null and nothing changes.
 const linkedApply = useInjectedCustomerLinkedApply()
-const { canRead, canUpdate, canDelete } = usePetAccess()
+const access = usePetAccess()
+const canRead = access.canRead
+const canUpdate = computed(() => access.canUpdate.value && !props.readOnly)
+const canDelete = computed(() => access.canDelete.value && !props.readOnly)
 const showArchived = ref(false)
 const active = usePetsList(() => props.customerId, 'ACTIVE')
 const archived = usePetsList(() => props.customerId, 'ARCHIVED', showArchived)

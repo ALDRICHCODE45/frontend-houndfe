@@ -423,3 +423,22 @@ describe('CustomerPetsSection · without the linked provider (L10 L4)', () => {
     for (const fn of Object.values(linksApi)) expect(fn).not.toHaveBeenCalled()
   })
 })
+
+// ODD move-user-customer T4: the archived origin of a move is read only. The backend does not refuse
+// pet writes there yet, so the section must not offer them (`readOnly`); without it, as before.
+describe('CustomerPetsSection — read only (moved customer)', () => {
+  it('offers no «Añadir mascota» and no row actions', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = mount(CustomerPetsSection, { props: { customerId: 'c1', readOnly: true }, global: { plugins: [[VueQueryPlugin, { queryClient: client }]], stubs } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="pets-add"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-action]')).toHaveLength(0)
+    expect(wrapper.text()).toContain('Bruno')
+  })
+  it('pins: without readOnly the actions are as before', async () => {
+    const wrapper = mountSection()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="pets-add"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-action]').length).toBeGreaterThan(0)
+  })
+})

@@ -585,12 +585,13 @@ const showMobileBar = computed(
                   :linked-branch-count="linkedBranches.length"
                   :current-branch-name="currentBranchName"
                   :before-switch="confirmBranchSwitch"
-                  :can-bring="canUpdate"
+                  :can-bring="canEditHere"
                   @bring="bringFrom"
                 >
                   <template #footer="{ close }">
                     <CustomerLinkedPanelFooter
-                      :can-update="canUpdate"
+                      :can-update="canEditHere"
+                      :can-copy="!movedAway"
                       @preference="close(); preferenceOpen = true"
                       @history="close(); historyOpen = true"
                       @copy="close(); copyOpen = true"
@@ -625,7 +626,7 @@ const showMobileBar = computed(
                 v-if="linkedEnabled"
                 :branches="linkedBranches"
                 :decisions="linkedDecisions"
-                :can-undo="canUpdate"
+                :can-undo="canEditHere"
                 :undoing-id="undoingId"
                 @undo="undoDecision"
               />
@@ -854,6 +855,7 @@ const showMobileBar = computed(
             v-else-if="activeTab === 'mascotas'"
             :customer-id="customer.id"
             :active-pets-count="activePetsCount ?? customer.activePetsCount ?? null"
+            :read-only="movedAway"
             @update:active-count="activePetsCount = $event"
           />
 

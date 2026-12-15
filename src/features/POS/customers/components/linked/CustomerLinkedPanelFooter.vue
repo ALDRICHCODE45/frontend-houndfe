@@ -12,7 +12,8 @@ import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import { customerLinksApi } from '../../api/customer-links.api'
 import { CUSTOMER_APPLY_MODE_LABELS } from '../../utils/customerLinkedApply'
 
-const props = withDefaults(defineProps<{ canUpdate?: boolean }>(), { canUpdate: false })
+// move-user-customer T4: `canCopy` false on the read-only origin of a move.
+const props = withDefaults(defineProps<{ canUpdate?: boolean; canCopy?: boolean }>(), { canUpdate: false, canCopy: true })
 const emit = defineEmits<{ preference: []; history: []; copy: []; unlink: [] }>()
 
 const authStore = useAuthStore()
@@ -33,7 +34,7 @@ const modeLabel = computed(() => (preference.data.value ? CUSTOMER_APPLY_MODE_LA
       <button type="button" class="customer-linked-footer__change" @click="emit('preference')">Cambiar</button>
     </p>
     <UButton color="neutral" variant="ghost" icon="i-lucide-history" class="min-h-11 justify-start" label="Ver historial" @click="emit('history')" />
-    <UButton color="neutral" variant="ghost" icon="i-lucide-copy" class="min-h-11 justify-start" label="Copiar a otra sucursal…" @click="emit('copy')" />
+    <UButton v-if="canCopy" color="neutral" variant="ghost" icon="i-lucide-copy" class="min-h-11 justify-start" label="Copiar a otra sucursal…" @click="emit('copy')" />
     <UButton
       v-if="canUpdate"
       color="error"
