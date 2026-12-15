@@ -27,3 +27,11 @@ Branch `feat/move-user-customer`. Contract: backend doc 80 @ 833a99b8 §2, §4 (
 
 ## Live checks
 Not done: the customer move endpoints are not live on :3003 (404).
+
+## Follow-up: backend answers (doc 80 §4.4 @ 7cef17cf)
+- f76b3ce7 `CUSTOMER_MOVED` read only from `error` (blockers keep `code`), with `movedTo { tenantId, name, customerId }`; search rows map `movedTo` with `customerId` (null = not moved); null `confirmedAt` → `createdAt`; a 403 on «Ventas en Centro» says only «Necesitas acceso a ventas de Centro.» (no count).
+  - RED observed: 4 failing (real 409 body, `movedTo: null`, `code` no longer read, row `customerId`), and the 403 copy test failing; then GREEN.
+- a03e51d8 charge of a draft whose customer moved: the payment sheet closes, `SaleCustomerMovedDialog` names the customer and the branch, «Cambiar cliente» / «Quitar cliente» on that draft, and a new Idempotency-Key for the next charge.
+  - RED observed: 5 failing in `SalesView.test.ts` (the pin failed only because the notice did not exist yet); then 145/145 GREEN. `SaleCustomerMovedDialog.spec.ts` (3) was written after the component.
+- `pnpm test:related` on the changed files: 144 files, 2346 tests passed. `pnpm type-check`: no errors in files touched here (the remaining errors are pre-existing ones plus the other writer's in-progress `features/auth/membership-moved`).
+- Live checks are still not done.
