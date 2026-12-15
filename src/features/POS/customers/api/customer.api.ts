@@ -11,6 +11,7 @@ import type { CustomerStatementRange } from '../statement/customerStatementPerio
 import { parseContentDispositionFileName } from '@/core/shared/utils/downloadFile'
 import { mexicoCityToday } from '@/core/shared/utils/mexicoCityCalendar'
 import { parseStoreCreditBalance } from '@/core/shared/payments/storeCredit'
+import { parseCustomerMoveLink } from './customer-move.api'
 import type { CustomerBulkSelection } from '../bulk/customerBulkSelection'
 import type {
   CreateCustomerAddressPayload,
@@ -229,6 +230,8 @@ function mapCustomerDetail(item: CustomerBackendResponse): CustomerDetail {
   const credit = mapCreditBlock(item.credit)
   const creditSettings = mapCreditSettings(item)
   const linkedStoreCredit = mapLinkedStoreCredit(item.linkedStoreCredit)
+  const movedTo = parseCustomerMoveLink(item.movedTo)
+  const movedFrom = parseCustomerMoveLink(item.movedFrom)
   return {
     ...mapCustomer(item),
     businessName: item.businessName ?? null,
@@ -256,7 +259,20 @@ function mapCustomerDetail(item: CustomerBackendResponse): CustomerDetail {
     storeCreditBalanceCents: parseStoreCreditBalance(item.storeCreditBalanceCents),
     // Handoff 76 §9.7: only with «Saldo a favor compartido» on and a real group; absent = as before.
     ...(linkedStoreCredit ? { linkedStoreCredit } : {}),
+    // Doc 80 §4.4: the move trail; absent or unusable = no keys (exactly as before).
+    ...(movedTo ? { movedTo } : {}),
+    ...(movedFrom ? { movedFrom } : {}),
   }
+}
+
+/** Doc 80 §4.4: `movedTo { tenantId, name }` of a POS search row; null when absent or unusable. */
+function parseRowMovedTo(raw: unknown): { tenantId: string | null; name: string | null } | null {
+  if (!raw || typeof raw !== 'object') return null
+  const value = raw as Record<string, unknown>
+  const tenantId = typeof value.tenantId === 'string' && value.tenantId ? value.tenantId : null
+  const nameRaw = value.name ?? value.tenantName
+  const name = typeof nameRaw === 'string' && nameRaw ? nameRaw : null
+  return tenantId || name ? { tenantId, name } : null
 }
 
 function mapPagination(meta: CustomerPaginationMeta): PaginatedResponse<Customer>['pagination'] {
@@ -329,10 +345,14 @@ export const customerApi = {
     )
 
     // Handoff 76 §3.2: these rows carry `linkedBranchCount` too.
-    const mapItem = (item: CustomerBackendResponse): Customer => ({
-      ...mapCustomer(item),
-      linkedBranchCount: parseLinkedBranchCount(item.linkedBranchCount),
-    })
+    const mapItem = (item: CustomerBackendResponse): Customer => {
+      const movedTo = parseRowMovedTo(item.movedTo)
+      return {
+        ...mapCustomer(item),
+        linkedBranchCount: parseLinkedBranchCount(item.linkedBranchCount),
+        ...(movedTo ? { movedTo } : {}),
+      }
+    }
     if (isPaginatedResponse(data)) {
       return {
         data: data.data.map(mapItem),
