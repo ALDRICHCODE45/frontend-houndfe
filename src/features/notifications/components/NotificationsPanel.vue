@@ -70,7 +70,7 @@ function openItem(item: NotificationItem) {
   <USlideover
     :open="open"
     title="Notificaciones"
-    description="Tus avisos de solicitudes del chatbot y de ventas"
+    description="Tus avisos de ventas, clientes, empleados y solicitudes del chatbot"
     side="right"
     :close="{ 'aria-label': 'Cerrar notificaciones' }"
     :ui="{
