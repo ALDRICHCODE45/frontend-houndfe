@@ -4,6 +4,7 @@
  * the field errors and the server messages.
  */
 import { formatCentsMXN } from '@/core/shared/utils/currency.utils'
+import { readCustomerMoved } from '@/features/POS/sales/utils/customerMovedError'
 import { clabeDigits, validateClabe } from '@/core/shared/payments/clabe'
 import {
   readStoreCreditError,
@@ -113,6 +114,9 @@ export function isUnanswered(error: unknown): boolean {
 export function storeCreditWriteErrorMessage(error: unknown, action: 'adjust' | 'payout'): string {
   const storeCredit = readStoreCreditError(error)
   if (storeCredit) return storeCreditErrorMessage(storeCredit)
+  // ODD move-user-customer T4 (backend 95b46574): the customer moved; its balance is worked there.
+  const moved = readCustomerMoved(error)
+  if (moved) return `Este cliente se movió a ${moved.branchName ?? 'otra sucursal'}: su saldo a favor ya no se cambia aquí. Trabaja con su ficha de allá.`
   const code = codeOf(error)
   if (code === 'CLABE_INVALID') return 'La CLABE no es válida; revisa los 18 dígitos.'
   if (code === 'IDEMPOTENCY_KEY_CONFLICT') return 'Cambiaste los datos de un intento anterior. Revisa y vuelve a intentar.'

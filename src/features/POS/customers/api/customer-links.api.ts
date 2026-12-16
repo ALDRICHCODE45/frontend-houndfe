@@ -467,7 +467,7 @@ function parseFieldPreviews(raw: unknown): Record<string, CustomerFieldPreview> 
   return out
 }
 
-const PREVIEW_SKIPS: readonly CustomerPreviewSkipReason[] = ['NOT_A_MEMBER', 'TENANT_INACTIVE', 'NO_PERMISSION']
+const PREVIEW_SKIPS: readonly CustomerPreviewSkipReason[] = ['NOT_A_MEMBER', 'TENANT_INACTIVE', 'NO_PERMISSION', 'CUSTOMER_MOVED']
 
 function parsePreviewBranch(raw: unknown): CustomerPreviewBranch | null {
   if (!isRecord(raw)) return null
@@ -488,7 +488,7 @@ function parsePreviewBranch(raw: unknown): CustomerPreviewBranch | null {
   }
 }
 
-const APPLY_SKIPS: readonly CustomerApplySkipReason[] = ['NOT_A_MEMBER', 'TENANT_INACTIVE', 'NOT_LINKED', 'NO_PERMISSION', 'CONFLICT', 'VALIDATION']
+const APPLY_SKIPS: readonly CustomerApplySkipReason[] = ['NOT_A_MEMBER', 'TENANT_INACTIVE', 'NOT_LINKED', 'NO_PERMISSION', 'CONFLICT', 'VALIDATION', 'CUSTOMER_MOVED']
 
 function parseApplyResult(raw: unknown): CustomerApplyResult | null {
   if (!isRecord(raw)) return null

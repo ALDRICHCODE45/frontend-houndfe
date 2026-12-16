@@ -693,7 +693,15 @@ function handleOpenPets(customer: CustomerListingRow) {
 }
 
 // ── Row actions (⋮ menu in the table, same menu on the mobile card) ──────────
-function actionsFor(customer: Pick<CustomerListingRow, 'archivedAt'>): RowAction[] {
+// ODD move-user-customer T4: a row moved to another branch is read only here (the server answers 409
+// CUSTOMER_MOVED to edit, copy, restore and delete); without movedTo the menu is as before.
+const MOVED_HIDDEN = new Set(['edit', 'copy', 'restore', 'archive', 'delete'])
+function actionsFor(customer: Pick<CustomerListingRow, 'archivedAt' | 'movedToBranch'>): RowAction[] {
+  const actions = baseActionsFor(customer)
+  return customer.movedToBranch ? actions.filter((action) => !MOVED_HIDDEN.has(action.key)) : actions
+}
+
+function baseActionsFor(customer: Pick<CustomerListingRow, 'archivedAt'>): RowAction[] {
   const archived = !!customer.archivedAt
   return [
     ...(canUpdate.value ? [{ key: 'edit', label: 'Editar', icon: 'i-lucide-pencil' }] : []),

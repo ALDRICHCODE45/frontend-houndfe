@@ -196,6 +196,11 @@ export interface QuotationResponseDto {
   expiresAt: string | null
   cancelReason: CancelReason | null
   canceledAt: string | null
+  /**
+   * Backend 95b46574: free text of the cancellation, e.g. «Movida a Norte — C-…» when a customer move
+   * cancelled it. Optional: absent on older answers (read as no note).
+   */
+  cancelNote?: string | null
   subtotalCents: number
   discountCents: number
   totalCents: number
@@ -420,6 +425,10 @@ export type QuotationConversionFailure =
   | { code: 'NETWORK' }
   /** 2xx whose body broke the contract (ZodError): the conversion happened; reload. */
   | { code: 'RESPONSE_INVALID' }
+  /** Backend 80335f2c: 409, the conversion crossed another operation; nothing changed, retryable. */
+  | { code: 'CONCURRENT_UPDATE_CONFLICT' }
+  /** ODD move-user-customer T4 (doc 80 §4.4): 409, its customer moved to another branch. */
+  | { code: 'CUSTOMER_MOVED'; branchName: string | null }
   | { code: 'UNKNOWN'; status: number | null; error: string | null }
 
 export type QuotationConversionFailureCode = QuotationConversionFailure['code']

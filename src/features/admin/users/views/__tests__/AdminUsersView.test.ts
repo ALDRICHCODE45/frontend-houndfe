@@ -111,6 +111,9 @@ vi.mock('../../components/UserUpsertSlideover.vue', () => ({
       'session',
       'emailError',
       'lockedReason',
+      'branchOptions',
+      'branchOptionsLoading',
+      'branchErrors',
     ],
     emits: ['create', 'edit', 'update:open', 'retry'],
   },
@@ -1220,5 +1223,79 @@ describe('AdminUsersView — strict rank', () => {
     await flushPromises()
 
     expect(labels(wrapper)).toContain('Cambiar contraseña…')
+  })
+})
+
+// ODD move-user-customer T3 (S8; doc 80 §5): «Crear usuario» with «Sucursal».
+describe('AdminUsersView — create in several branches', () => {
+  const creator = (wrapper: VueWrapper) =>
+    wrapper.findAllComponents({ name: 'UserUpsertSlideover' }).find((child) => child.props('mode') === 'create')!
+  const OPTIONS = [
+    { tenantId: 'tenant-1', name: 'Sucursal Centro', isCurrent: true, roles: [{ id: roleA, name: 'Cajero', grantable: true }] },
+    { tenantId: 'norte', name: 'Sucursal Norte', isCurrent: false, roles: [{ id: roleB, name: 'Repartidor', grantable: true }] },
+  ]
+  const values = {
+    name: 'Prueba Paola',
+    email: 'prueba.paola@test.com',
+    password: 'secreto123',
+    memberships: [
+      { tenantId: 'tenant-1', roleIds: [roleA] },
+      { tenantId: 'norte', roleIds: [roleB] },
+    ],
+  }
+
+  afterEach(() => {
+    delete (apiMock as Record<string, unknown>).createOptions
+  })
+
+  async function open() {
+    ;(apiMock as Record<string, unknown>).createOptions = vi.fn(async () => OPTIONS)
+    authMock.userCan.mockImplementation(() => true)
+    const wrapper = mountView()
+    creator(wrapper).vm.$emit('update:open', true)
+    await flushPromises()
+    return wrapper
+  }
+
+  it('hands the branches where you can create members to the form', async () => {
+    const wrapper = await open()
+    expect(creator(wrapper).props('branchOptions')).toEqual(OPTIONS)
+  })
+
+  it('shows a refused branch on its row and says nothing was created', async () => {
+    apiMock.create.mockRejectedValueOnce({ response: { status: 403, data: { code: 'ROLE_NOT_GRANTABLE', tenantId: 'norte', roleId: roleB } } })
+    const wrapper = await open()
+
+    creator(wrapper).vm.$emit('create', values)
+    await flushPromises()
+
+    expect(apiMock.create).toHaveBeenCalledWith(values)
+    expect(creator(wrapper).props('open')).toBe(true)
+    expect(creator(wrapper).props('branchErrors')).toEqual({ norte: 'Ya no puedes dar «Repartidor» en Norte. Quítalo o elige otro.' })
+    expect(creator(wrapper).props('errorMessage')).toBe('No se creó a Prueba Paola en ninguna sucursal. Corrige Norte y vuelve a crear.')
+  })
+
+  it('names both branches when it is created in two', async () => {
+    apiMock.create.mockResolvedValueOnce({ id: 'u-9' })
+    const wrapper = await open()
+
+    creator(wrapper).vm.$emit('create', values)
+    await flushPromises()
+
+    expect(toastMock.add).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Usuario creado', description: 'prueba.paola@test.com · en Centro y Norte' }),
+    )
+  })
+
+  it('falls back to the single-branch form when the options cannot be read', async () => {
+    ;(apiMock as Record<string, unknown>).createOptions = vi.fn(async () => {
+      throw { response: { status: 400, data: { message: 'Validation failed (uuid is expected)' } } }
+    })
+    authMock.userCan.mockImplementation(() => true)
+    const wrapper = mountView()
+    creator(wrapper).vm.$emit('update:open', true)
+    await flushPromises()
+
+    expect(creator(wrapper).props('branchOptions')).toBeNull()
   })
 })

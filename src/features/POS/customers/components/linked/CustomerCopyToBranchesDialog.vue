@@ -13,6 +13,7 @@ import EmptyState from '@/core/shared/components/EmptyState.vue'
 import HfSelectableRows from '@/core/shared/components/selection/HfSelectableRows.vue'
 import HfToggleChips from '@/core/shared/components/selection/HfToggleChips.vue'
 import { customerLinksApi, decisionErrorMessage } from '../../api/customer-links.api'
+import { readCustomerMoved } from '@/features/POS/sales/utils/customerMovedError'
 import {
   COPY_INCLUDE_GROUPS,
   type CopyInclude,
@@ -28,6 +29,11 @@ import { copyResultView, joinNames, matchedByShort } from '../../utils/linkedCus
 const props = defineProps<{
   customers: ReadonlyArray<{ id: string; fullName: string }>
   currentBranchName: string
+  /**
+   * ODD move-user-customer T4 (board 05 caso 2): «Copiar a Norte y vincular» opens it with that
+   * branch chosen; one where the person cannot create customers is dropped once the list arrives.
+   */
+  preselect?: readonly string[]
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
@@ -67,7 +73,10 @@ async function loadBranches() {
   branchesError.value = false
   try {
     const items = await customerLinksApi.listBranches()
-    if (current === loadRequest) branches.value = items
+    if (current === loadRequest) {
+      branches.value = items
+      selected.value = selected.value.filter((tenantId) => items.some((branch) => branch.tenantId === tenantId && branch.canCreate))
+    }
   } catch {
     if (current === loadRequest) {
       branches.value = null
@@ -82,7 +91,7 @@ watch(
   open,
   (isOpen) => {
     if (!isOpen) return
-    selected.value = []
+    selected.value = [...(props.preselect ?? [])]
     groups.value = [...DEFAULT_GROUPS]
     selectError.value = ''
     submitError.value = ''
@@ -166,8 +175,12 @@ async function submit() {
     askedInclude.value = asked
     outcomes.value = result
     if (result.some((item) => item.results.some((entry) => entry.status === 'CREATED' || entry.status === 'LINKED'))) emit('copied')
-  } catch {
-    submitError.value = 'No se pudo copiar. Inténtalo de nuevo en un momento; reintentar no duplica nada.'
+  } catch (error) {
+    // ODD move-user-customer T4 (backend after 80335f2c): a moved customer is not copied from here.
+    const moved = readCustomerMoved(error)
+    submitError.value = moved
+      ? `Este cliente se movió a ${moved.branchName ?? 'otra sucursal'}: ya no se copia desde aquí. Trabaja con su ficha de allá.`
+      : 'No se pudo copiar. Inténtalo de nuevo en un momento; reintentar no duplica nada.'
   } finally {
     submitting.value = false
   }

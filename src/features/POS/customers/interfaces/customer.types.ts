@@ -1,3 +1,5 @@
+import type { CustomerMoveLink } from './customer-move.types'
+
 /**
  * Handoff 72 §4: the customer's credit as the server computes it. `limitCents` and `days` are the
  * EFFECTIVE values (customer's own, else the branch's); `source` tells where the LIMIT comes from
@@ -121,6 +123,9 @@ export interface CustomerBackendResponse {
   storeCreditBalanceCents?: number
   // Handoff 76 §9.7: only with «Saldo a favor compartido» on and a real link group.
   linkedStoreCredit?: unknown
+  // Doc 80 §4.4: the move trail (detail), and `movedTo { tenantId, name }` on POS search rows.
+  movedTo?: unknown
+  movedFrom?: unknown
   createdAt: string
   updatedAt: string
 }
@@ -170,6 +175,12 @@ export interface Customer {
    * 0 without a real group. Optional in the type so hand-built fixtures stay valid.
    */
   linkedBranchCount?: number
+  /**
+   * Doc 80 §4.4 (move-user-customer T4): on the POS search of the origin, a customer archived BY A
+   * MOVE comes back with where it went («Se movió a Norte»; wire `movedTo`); it cannot be assigned.
+   * Absent otherwise.
+   */
+  movedToBranch?: { tenantId: string | null; name: string | null; customerId: string | null }
   createdAt: string
   updatedAt: string
 }
@@ -217,6 +228,10 @@ export interface CustomerDetail extends Customer {
   storeCreditBalanceCents?: number
   /** Handoff 76 §9.7: absent = per branch (the card is exactly as before the feature). */
   linkedStoreCredit?: LinkedStoreCredit
+  /** Doc 80 §4.4: the archived origin of a move (read only, cannot sell). Absent otherwise. */
+  movedTo?: CustomerMoveLink
+  /** Doc 80 §4.4: the destination of a move («Ventas en Centro»). Absent otherwise. */
+  movedFrom?: CustomerMoveLink
 }
 
 export interface CustomerAddress {

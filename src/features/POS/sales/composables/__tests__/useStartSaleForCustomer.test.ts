@@ -211,3 +211,18 @@ describe('useStartSaleForCustomer — failures', () => {
     expect(createDraft).toHaveBeenCalledTimes(2)
   })
 })
+
+// ODD move-user-customer T4 (doc 80 §4.4): «Nueva venta» with a customer that moved to another branch.
+describe('useStartSaleForCustomer — CUSTOMER_MOVED', () => {
+  it('the empty draft is deleted and the toast says where the customer went', async () => {
+    grants.set.add('delete:Sale')
+    assignCustomer.mockRejectedValue(axiosRejection(409, 'CUSTOMER_MOVED'))
+    const { start } = useStartSaleForCustomer()
+    await expect(start('c-1')).resolves.toBe(false)
+    expect(closeDraft).toHaveBeenCalledWith('sale-new')
+    expect(routerPush).not.toHaveBeenCalled()
+    expect(toastAdd.mock.calls[0]![0].description).toBe(
+      'Este cliente se movió a otra sucursal: ya no se le puede vender aquí. Trabaja con su ficha de allá.',
+    )
+  })
+})

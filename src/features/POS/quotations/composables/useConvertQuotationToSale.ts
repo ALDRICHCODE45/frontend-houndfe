@@ -34,6 +34,7 @@
  * step), a toast says so (T7 / L11): the total may have gone up and the user must know why.
  * Respecting the quoted price shows nothing new.
  */
+import { customerMovedMessage } from '@/features/POS/sales/utils/customerMovedError'
 import { computed, ref, shallowRef } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useRouter } from 'vue-router'
@@ -174,6 +175,12 @@ export function conversionFailureCopy(failure: QuotationConversionFailure): Conv
         'No encontramos la cotización',
         'Pudo haberse eliminado o pertenece a otra sucursal.',
       )
+    case 'CONCURRENT_UPDATE_CONFLICT':
+      return copy('Otra operación usaba esta cotización', 'No se creó la venta. Inténtalo de nuevo: nunca se crea una venta doble.', {
+        retryable: true,
+      })
+    case 'CUSTOMER_MOVED':
+      return copy('El cliente se movió a otra sucursal', customerMovedMessage(failure))
     case 'RESPONSE_INVALID':
       return copy(
         'La venta se creó, pero no pudimos mostrarla',

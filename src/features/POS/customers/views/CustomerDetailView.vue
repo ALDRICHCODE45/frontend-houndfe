@@ -51,6 +51,11 @@ import CustomerLinkedApplyDialog from '../components/linked/CustomerLinkedApplyD
 import CustomerLinkedPreferenceDialog from '../components/linked/CustomerLinkedPreferenceDialog.vue'
 import CustomerLinkedPanelFooter from '../components/linked/CustomerLinkedPanelFooter.vue'
 import CustomerLinkHistory from '../components/linked/CustomerLinkHistory.vue'
+// ODD move-user-customer T4 (doc 80 §4): «Mover a otra sucursal…» and what a move leaves behind.
+import CustomerMovePanel, { type CustomerMoveDone } from '../components/move/CustomerMovePanel.vue'
+import CustomerMovedBanner from '../components/move/CustomerMovedBanner.vue'
+import CustomerLinkedBranchSales from '../components/move/CustomerLinkedBranchSales.vue'
+import { moveDoneCopy } from '../utils/customerMove.utils'
 import { customerLinksApi, linkErrorCode } from '../api/customer-links.api'
 import { useCustomerLinkDecisions, type LinkDecisionOutcome } from '../composables/useCustomerLinkDecisions'
 import { provideCustomerLinkedApply, useCustomerLinkedApply } from '../composables/useCustomerLinkedApply'
@@ -186,8 +191,14 @@ watch(customerId, () => {
 // (artboard 02); «Cobrar todo» then turns secondary outline. On a phone the sticky bar keeps
 // «Cobrar todo» while there is debt («Nueva venta» becomes a compact header icon button), and
 // offers «Nueva venta» otherwise.
+// ODD move-user-customer T4 (doc 80 §4.4, board 07): the archived origin of a move is read only and
+// cannot sell; the destination shows where it came from.
+const movedTo = computed(() => customer.value?.movedTo ?? null)
+const movedFrom = computed(() => customer.value?.movedFrom ?? null)
+const movedAway = computed(() => !!movedTo.value)
+const canEditHere = computed(() => canUpdate.value && !movedAway.value)
 const canStartSale = computed(
-  () => canReadSales.value && canCollect.value && authStore.userCan('create', 'Sale'),
+  () => canReadSales.value && canCollect.value && authStore.userCan('create', 'Sale') && !movedAway.value,
 )
 const startSale = useStartSaleForCustomer()
 const isStartingSale = startSale.isPending
@@ -285,8 +296,48 @@ async function undoDecision(decision: CustomerPairDecision) {
   }
 }
 
-// «Copiar a sucursales…» (board 04).
+// «Copiar a sucursales…» (board 04). T4 move: COPY_AND_LINK opens it with that branch chosen.
 const copyOpen = ref(false)
+const copyPreselect = ref<string[]>([])
+watch(copyOpen, (isOpen) => {
+  if (!isOpen) copyPreselect.value = []
+})
+
+// ── ODD move-user-customer T4 (S6, doc 80 §2): move:Customer here AND another membership; the
+// destination permission is checked by the eligibility. The panel mounts on the first opening only.
+const canOfferMove = computed(
+  () => multiBranch.value && authStore.userCan('move', 'Customer') && !!customer.value && !isArchived.value && !movedAway.value,
+)
+const moveOpen = ref(false)
+const moveMounted = ref(false)
+const moveQuotationsLine = ref<string | null>(null)
+watch(customerId, () => {
+  moveOpen.value = false
+  moveQuotationsLine.value = null
+})
+function onCustomerMoved(done: CustomerMoveDone) {
+  const name = customer.value?.fullName ?? 'El cliente'
+  const copy = moveDoneCopy({ customerName: name, targetName: done.targetName, moved: done.quotationsMoved, kept: done.quotationsKept })
+  // Only when quotations passed or stayed: the banner already says the sales stay (live 2026-12-15).
+  moveQuotationsLine.value = done.confirmedByRead || done.quotationsMoved + done.quotationsKept === 0 ? null : copy.description
+  toast.add({ title: copy.title, description: copy.description, color: 'success' })
+  void Promise.all([refetch(), invalidateLinked()])
+}
+function onMoveCopy(targetTenantId: string) {
+  moveOpen.value = false
+  copyPreselect.value = [targetTenantId]
+  copyOpen.value = true
+}
+const movedJump = useOpenCustomerInBranch()
+const canOpenMovedTo = computed(() => {
+  const link = movedTo.value
+  return !!link?.customerId && !!link.tenantId && !!tenantName(link.tenantId)
+})
+function openMovedTo() {
+  const link = movedTo.value
+  if (!link?.customerId || !link.tenantId) return
+  void movedJump.openInBranch({ tenantId: link.tenantId, customerId: link.customerId }, { fromCustomerId: customerId.value })
+}
 
 // «Desvincular de las demás sucursales…» (§5.5): asks first and says nothing is deleted.
 const { confirm } = useConfirm()
@@ -422,13 +473,20 @@ const customerDelete = useCustomerDelete({
 })
 const { confirmState, isDeleting } = customerDelete
 
-const menuActions = computed<RowAction[]>(() => [
+const menuActions = computed<RowAction[]>(() => movedAway.value
+  // T4 (board 07): a moved customer is read only here; only contact stays.
+  ? (whatsAppHref.value ? [{ key: 'whatsapp', label: 'Escribir por WhatsApp', icon: 'i-lucide-message-circle' }] : [])
+  : [
   ...(canUpdate.value ? [{ key: 'edit', label: 'Editar', icon: 'i-lucide-pencil' }] : []),
   ...(whatsAppHref.value
     ? [{ key: 'whatsapp', label: 'Escribir por WhatsApp', icon: 'i-lucide-message-circle' }]
     : []),
   ...(canCopyToBranches.value
     ? [{ key: 'copy', label: 'Copiar a sucursales…', icon: 'i-lucide-copy' }]
+    : []),
+  // Board 05: after «Copiar» and before «Archivar».
+  ...(canOfferMove.value
+    ? [{ key: 'move', label: 'Mover a otra sucursal…', icon: 'i-lucide-arrow-left-right' }]
     : []),
   ...(customerArchive.canArchive.value
     ? [
@@ -457,6 +515,10 @@ function onMenu(key: string) {
   else if (key === 'archive') customerArchive.archive(current)
   else if (key === 'restore') customerArchive.restore(current)
   else if (key === 'copy') copyOpen.value = true
+  else if (key === 'move') {
+    moveMounted.value = true
+    moveOpen.value = true
+  }
   else if (key === 'unlink') void unlinkCustomer()
   else if (key === 'delete') {
     customerDelete.requestDelete({
@@ -523,12 +585,13 @@ const showMobileBar = computed(
                   :linked-branch-count="linkedBranches.length"
                   :current-branch-name="currentBranchName"
                   :before-switch="confirmBranchSwitch"
-                  :can-bring="canUpdate"
+                  :can-bring="canEditHere"
                   @bring="bringFrom"
                 >
                   <template #footer="{ close }">
                     <CustomerLinkedPanelFooter
-                      :can-update="canUpdate"
+                      :can-update="canEditHere"
+                      :can-copy="!movedAway"
                       @preference="close(); preferenceOpen = true"
                       @history="close(); historyOpen = true"
                       @copy="close(); copyOpen = true"
@@ -563,7 +626,7 @@ const showMobileBar = computed(
                 v-if="linkedEnabled"
                 :branches="linkedBranches"
                 :decisions="linkedDecisions"
-                :can-undo="canUpdate"
+                :can-undo="canEditHere"
                 :undoing-id="undoingId"
                 @undo="undoDecision"
               />
@@ -669,8 +732,16 @@ const showMobileBar = computed(
       </div>
 
       <template v-else-if="customer">
+        <CustomerMovedBanner
+          v-if="movedTo"
+          :moved-to="movedTo"
+          :can-open="canOpenMovedTo"
+          :opening="movedJump.switching.value !== null"
+          :quotations-line="moveQuotationsLine"
+          @open="openMovedTo"
+        />
         <div
-          v-if="isArchived"
+          v-else-if="isArchived"
           class="customer-archived-banner"
           role="status"
           data-testid="customer-detail-archived"
@@ -707,11 +778,21 @@ const showMobileBar = computed(
         <CustomerCreditCard
           v-if="customer.credit"
           :customer="customer"
-          :can-edit="creditAccess.canEdit.value"
+          :can-edit="creditAccess.canEdit.value && !movedAway"
         />
 
         <!-- Handoff 74 §7–§8 (T6): «Saldo a favor»; renders nothing at 0 without movements. -->
-        <CustomerStoreCreditCard :key="customer.id" :customer="customer" />
+        <CustomerStoreCreditCard :key="customer.id" :customer="customer" :read-only="movedAway" />
+
+        <!-- T4 (doc 80 §4.4, board 07): the sales that stayed in the origin, read only. -->
+        <CustomerLinkedBranchSales
+          v-if="movedFrom?.tenantId"
+          :key="`${customer.id}-${movedFrom.tenantId}`"
+          :customer-id="customer.id"
+          :tenant-id="movedFrom.tenantId"
+          :branch-name="movedFrom.tenantName ?? 'la otra sucursal'"
+          :moved-at="movedFrom.movedAt"
+        />
 
         <div class="customer-page-tabs-scroll">
           <div class="customer-page-tabs" role="tablist" aria-label="Secciones del cliente">
@@ -774,6 +855,7 @@ const showMobileBar = computed(
             v-else-if="activeTab === 'mascotas'"
             :customer-id="customer.id"
             :active-pets-count="activePetsCount ?? customer.activePetsCount ?? null"
+            :read-only="movedAway"
             @update:active-count="activePetsCount = $event"
           />
 
@@ -782,7 +864,7 @@ const showMobileBar = computed(
           <CustomerDataTab
             v-else-if="activeTab === 'datos'"
             :customer="customer"
-            :can-edit="canUpdate"
+            :can-edit="canEditHere"
             :linked-branches="linkedBranches"
             :linked-context="linkedContext"
             @edit="openEditor"
@@ -851,7 +933,19 @@ const showMobileBar = computed(
         v-model:open="copyOpen"
         :customers="[{ id: customer.id, fullName: customer.fullName }]"
         :current-branch-name="currentBranchName"
+        :preselect="copyPreselect"
         @copied="invalidateLinked"
+      />
+      <CustomerMovePanel
+        v-if="moveMounted"
+        v-model:open="moveOpen"
+        :customer-id="customer.id"
+        :customer-name="customer.fullName"
+        :meta="[phone?.label, `cliente de ${currentBranchName}${customerSince ? ` desde ${customerSince}` : ''}`].filter(Boolean).join(' · ')"
+        :linked-branches="linkedBranches"
+        portal-class="clients-list-portal"
+        @moved="onCustomerMoved"
+        @copy="onMoveCopy"
       />
       <CustomerLinkedPrefillDialog
         v-if="prefillTarget && prefillOpen"

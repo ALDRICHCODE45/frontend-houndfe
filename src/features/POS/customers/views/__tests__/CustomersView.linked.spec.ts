@@ -267,3 +267,21 @@ describe('CustomersView — multi-branch user', () => {
     expect(forms(wrapper).map((form) => form.props('linkedChecks'))).toEqual([false, false])
   })
 })
+
+// ODD move-user-customer T4 (backend in progress after 80335f2c): a row moved to another branch is read
+// only here — no «Editar», «Copiar a sucursales…», «Restaurar»/«Archivar» or «Eliminar…».
+describe('CustomersView — moved rows', () => {
+  it('hides the write actions on a row with movedTo; the other rows keep theirs', async () => {
+    authMock.memberships = [CENTRO, NORTE]
+    mockState.data.value = [
+      row({ id: 'c-1', archivedAt: '2026-12-15T00:00:00Z', movedToBranch: { tenantId: 'n', name: 'Sucursal Norte', customerId: 'c-n' } }),
+      row({ id: 'c-2', archivedAt: '2026-12-15T00:00:00Z' }),
+    ]
+    const wrapper = mount(CustomersView)
+    await flushPromises()
+    const [movedRow, archivedRow] = rowMenus(wrapper)
+    for (const key of ['edit', 'copy', 'restore', 'archive', 'delete']) expect(movedRow).not.toContain(key)
+    expect(movedRow).toContain('pets')
+    expect(archivedRow).toEqual(expect.arrayContaining(['edit', 'copy', 'restore', 'delete']))
+  })
+})

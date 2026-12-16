@@ -1,7 +1,8 @@
+import { readMembershipMoved, reportMembershipMoved } from '@/features/auth/services/membership-moved'
 import { useAuthStore } from '@/features/auth/stores/useAuthStore'
 import type { AppAction, AppSubject } from '@/features/auth/interfaces/auth.types'
 import { defineComponent } from 'vue'
-import { createRouter, createWebHistory, type RouteMeta } from 'vue-router'
+import { createRouter, createWebHistory, START_LOCATION, type RouteLocationNormalized, type RouteMeta } from 'vue-router'
 import { browserRouterErrorDeps, handleRouterError } from './chunkErrorRecovery'
 import {
   isRememberableLandingLocation,
@@ -852,7 +853,41 @@ function resolveRootLandingTarget(
   return resolveLandingDestination(canAccess)
 }
 
-router.beforeEach(async (to) => {
+/**
+ * S7 (doc 80 §3.4): a 403 MEMBERSHIP_MOVED on a fresh load is handed to the «Te movieron a …»
+ * notice (the same one http.ts opens; it shows once). True when it was that failure.
+ */
+function handOverMembershipMoved(error: unknown): boolean {
+  const moved = readMembershipMoved(error)
+  if (!moved) return false
+  reportMembershipMoved(moved)
+  return true
+}
+
+/**
+ * S7 live (backend e358d02d): a moved person may hold a stored, empty permission list. For an
+ * identity with no permission at all (never a super admin) the guard asks the store's probe — the
+ * one shared once-per-token /auth/me (review R3-001 / R4-002) — and never waits for it (review
+ * R3-002): a MEMBERSHIP_MOVED answer opens the notice through http.ts; anything else changes nothing.
+ */
+function probeMovedWithoutPermissions(authStore: ReturnType<typeof useAuthStore>) {
+  if (!authStore.accessToken || !authStore.permissionsLoaded || authStore.isSuperAdmin) return
+  if (!Array.isArray(authStore.permissionCodes) || authStore.permissionCodes.length > 0) return
+  void Promise.resolve()
+    .then(() => authStore.probeMovedWithoutPermissions())
+    .catch(() => undefined)
+}
+
+/**
+ * S7 verify: where a navigation goes when its permissions read answered MEMBERSHIP_MOVED. The
+ * protected page is never drawn behind «Te movieron a …»: an in-app navigation stays where it was;
+ * the first one of a fresh load (nothing to stay on) lands on the neutral /403.
+ */
+export function movedNavigationResult(from: RouteLocationNormalized): '/403' | false {
+  return from === START_LOCATION || from.matched.length === 0 ? '/403' : false
+}
+
+router.beforeEach(async (to, from) => {
   if (to.name === 'public-catalog' || to.name === 'public-catalog-product') return true
 
   // D23: the reset token leaves the URL (history replaced) before any session work, so no
@@ -869,8 +904,9 @@ router.beforeEach(async (to) => {
   if (authStore.accessToken && !authStore.user) {
     try {
       await authStore.fetchMe()
-    } catch {
-      authStore.clearSession()
+    } catch (error) {
+      // S7 (doc 80 §3.4): moved to another branch — «Te movieron a …» switches the session.
+      if (!handOverMembershipMoved(error)) authStore.clearSession()
     }
   }
 
@@ -911,7 +947,9 @@ router.beforeEach(async (to) => {
   if (authStore.isAuthenticated && !authStore.permissionsLoaded) {
     try {
       await authStore.fetchPermissions()
-    } catch {
+    } catch (error) {
+      // S7: the notice takes over (it switches and reloads); the session is not ended here.
+      if (handOverMembershipMoved(error)) return to.path === '/403' ? true : movedNavigationResult(from)
       authStore.clearSession()
 
       return {
@@ -920,6 +958,8 @@ router.beforeEach(async (to) => {
       }
     }
   }
+
+  probeMovedWithoutPermissions(authStore)
 
   const canAccess = buildCanAccess(authStore)
 

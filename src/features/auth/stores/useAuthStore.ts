@@ -641,6 +641,29 @@ export const useAuthStore = defineStore('auth', () => {
     return me
   }
 
+  /** The session token the empty-permissions probe of /auth/me already ran for (once per token). */
+  let probedEmptyFor: string | null = null
+
+  /**
+   * S7 (doc 80 §3.4): an identity with no permission at all (never a super admin) may be a moved
+   * person. /auth/me is asked ONCE per session token, shared by the permissions read and the router
+   * guard (review R3-001 / R4-002); its 403 MEMBERSHIP_MOVED opens the notice through http.ts. Never
+   * rejects and nobody has to wait for it (review R3-002).
+   */
+  function probeMovedWithoutPermissions(): Promise<void> {
+    const token = accessToken.value
+    if (!token || isSuperAdmin.value || permissionCodes.value.length > 0 || probedEmptyFor === token) {
+      return Promise.resolve()
+    }
+    probedEmptyFor = token
+    return Promise.resolve()
+      .then(() => authApi.me())
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+  }
+
   async function fetchPermissions(): Promise<UserPermissionsResponse | null> {
     if (!accessToken.value) return null
 
@@ -649,6 +672,10 @@ export const useAuthStore = defineStore('auth', () => {
       const response = await authApi.mePermissions()
       if (generation !== loginGeneration || !accessToken.value) return null
       setPermissionCodes(response.permissionCodes)
+      // S7 (doc 80 §3.4; live with backend e358d02d): a moved person gets 200 with no permissions
+      // here; /auth/me answers 403 MEMBERSHIP_MOVED and http.ts opens «Te movieron a …». The probe
+      // never changes this result.
+      void probeMovedWithoutPermissions()
       return response
     } catch (error) {
       if (generation !== loginGeneration || !accessToken.value) return null
@@ -675,6 +702,8 @@ export const useAuthStore = defineStore('auth', () => {
     cancelLogin()
     let token = accessToken.value ? (authStorage.getAccessToken() ?? accessToken.value) : null
     let renewalFailed = false
+    // The refresh token stored when the logout started (to tell whether a failed renewal cleared it).
+    const storedRefreshAtStart = authStorage.getRefreshToken()
     // Who owned the session when it started; a failed renewal cannot rotate it.
     let startedWith = accessToken.value
     if (token && isAccessTokenExpiring(token)) {
@@ -708,8 +737,11 @@ export const useAuthStore = defineStore('auth', () => {
         (accessToken.value !== startedWith ||
           (fence !== null && fence !== authStorage.getSessionGeneration()))
       if (replaced) return
-      // A failed renewal already cleared storage; do not clear it a second time.
-      resetSession({ storage: !renewalFailed })
+      // A failed renewal usually cleared storage already; do not clear it a second time. A refresh
+      // answered 403 MEMBERSHIP_MOVED keeps it for the «Te movieron a …» notice: when the same
+      // tokens are still stored, this logout is the one that must clear them.
+      const storageStillOurs = storedRefreshAtStart !== null && authStorage.getRefreshToken() === storedRefreshAtStart
+      resetSession({ storage: !renewalFailed || storageStillOurs })
       queryClient.clear()
     } finally {
       if (fence !== null) releaseSeal(fence)
@@ -742,6 +774,7 @@ export const useAuthStore = defineStore('auth', () => {
     isAuthenticated,
     hydrateFromStorage,
     hydrateTenantFromStorage,
+    probeMovedWithoutPermissions,
     setSession,
     setSessionFromTokens,
     applySessionRotation,

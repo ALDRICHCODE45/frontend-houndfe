@@ -3869,3 +3869,90 @@ describe('SalesView zero-price lines (handoff 67)', () => {
     })
   })
 })
+
+// ODD move-user-customer T4 (doc 80 §4.4 @ backend 7cef17cf): charging a draft whose customer moved to
+// another branch answers 409 CUSTOMER_MOVED. The POS says where it went and offers «Cambiar cliente» /
+// «Quitar cliente» on that draft; then the cashier charges again. Every other charge error is unchanged.
+describe('SalesView — charge with a customer that moved (CUSTOMER_MOVED)', () => {
+  const MOVED = {
+    response: {
+      status: 409,
+      data: { statusCode: 409, error: 'CUSTOMER_MOVED', message: 'Este cliente se movió a Norte.', movedTo: { tenantId: 'n', name: 'Sucursal Norte', customerId: 'c-n' }, timestamp: 'now' },
+    },
+  }
+  const dialogStub = {
+    name: 'SaleCustomerMovedDialog',
+    props: ['open', 'customerName', 'branchName', 'busy', 'portalClass'],
+    emits: ['update:open', 'change', 'remove'],
+    template:
+      '<div data-testid="moved-dialog"><p data-testid="moved-open">{{ open }}</p><p data-testid="moved-branch">{{ branchName }}</p><p data-testid="moved-name">{{ customerName }}</p>' +
+      '<button data-testid="moved-change" @click="$emit(\'change\')">c</button><button data-testid="moved-remove" @click="$emit(\'remove\')">r</button></div>',
+  }
+  function mountWithDialog() {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    return mount(SalesView, { global: { plugins: [[VueQueryPlugin, { queryClient }]], stubs: { ...globalStubs, SaleCustomerMovedDialog: dialogStub } } })
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    drafts.value = [{ ...drafts.value[0]!, items: [chargeableItem], customer: { id: 'c-1', firstName: 'Mariana', lastName: 'Prueba' } }]
+    activeTabId.value = 'sale-1'
+    isMutating.value = false
+    unassignCustomerMock.mockReset().mockResolvedValue(undefined)
+    clearShippingAddressMock.mockReset().mockResolvedValue(undefined)
+  })
+
+  async function chargeAndRefuse(wrapper: ReturnType<typeof mount>) {
+    chargeDraft.mockRejectedValueOnce(MOVED)
+    await wrapper.get('[data-testid="charge-click"]').trigger('click')
+    await wrapper.get('[data-testid="submit-charge"]').trigger('click')
+    await flushPromises()
+  }
+
+  it('closes the payment sheet and says where the customer went, nothing charged twice', async () => {
+    const wrapper = mountWithDialog()
+    await chargeAndRefuse(wrapper)
+    expect(chargeDraft).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-testid="payment-modal-open"]').text()).toBe('false')
+    expect(wrapper.get('[data-testid="moved-open"]').text()).toBe('true')
+    expect(wrapper.get('[data-testid="moved-branch"]').text()).toBe('Sucursal Norte')
+    expect(wrapper.get('[data-testid="moved-name"]').text()).toBe('Mariana Prueba')
+    expect(addToast).not.toHaveBeenCalled()
+  })
+
+  it('the next charge goes with a NEW Idempotency-Key (the body changes with the customer)', async () => {
+    const wrapper = mountWithDialog()
+    const before = Number(wrapper.get('[data-testid="payment-modal-fresh-key-signal"]').text())
+    await chargeAndRefuse(wrapper)
+    expect(Number(wrapper.get('[data-testid="payment-modal-fresh-key-signal"]').text())).toBe(before + 1)
+  })
+
+  it('«Quitar cliente» removes it from this draft (and its shipping address) and closes the notice', async () => {
+    const wrapper = mountWithDialog()
+    await chargeAndRefuse(wrapper)
+    await wrapper.get('[data-testid="moved-remove"]').trigger('click')
+    await flushPromises()
+    expect(unassignCustomerMock).toHaveBeenCalledTimes(1)
+    expect(clearShippingAddressMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-testid="moved-open"]').text()).toBe('false')
+  })
+
+  it('«Cambiar cliente» opens the customer picker for this draft and closes the notice', async () => {
+    const wrapper = mountWithDialog()
+    await chargeAndRefuse(wrapper)
+    await wrapper.get('[data-testid="moved-change"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="assign-slideover-open"]').text()).toBe('true')
+    expect(wrapper.get('[data-testid="moved-open"]').text()).toBe('false')
+  })
+
+  it('pins: any other charge error keeps its path and never opens the notice', async () => {
+    chargeDraft.mockRejectedValueOnce({ response: { data: { error: 'PAYMENT_AMOUNT_INVALID' } } })
+    const wrapper = mountWithDialog()
+    await wrapper.get('[data-testid="charge-click"]').trigger('click')
+    await wrapper.get('[data-testid="submit-charge"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="external-error"]').text()).toContain('Monto inválido. Revisa los importes ingresados.')
+    expect(wrapper.get('[data-testid="moved-open"]').text()).toBe('false')
+  })
+})

@@ -328,7 +328,8 @@ export type CustomerFieldPreview =
   | { kind: 'value'; value: unknown; sameAsSource: boolean | null }
   | { kind: 'redacted' }
 
-export type CustomerPreviewSkipReason = 'NOT_A_MEMBER' | 'TENANT_INACTIVE' | 'NO_PERMISSION'
+/** `CUSTOMER_MOVED` (move-user-customer, backend 2cd79164): the customer there was moved to another branch. */
+export type CustomerPreviewSkipReason = 'NOT_A_MEMBER' | 'TENANT_INACTIVE' | 'NO_PERMISSION' | 'CUSTOMER_MOVED'
 
 export interface CustomerPreviewBranch {
   tenantId: string
@@ -368,7 +369,7 @@ export interface CustomerApplyRequest {
   targets: CustomerApplyTarget[]
 }
 
-export type CustomerApplySkipReason = 'NOT_A_MEMBER' | 'TENANT_INACTIVE' | 'NOT_LINKED' | 'NO_PERMISSION' | 'CONFLICT' | 'VALIDATION'
+export type CustomerApplySkipReason = 'NOT_A_MEMBER' | 'TENANT_INACTIVE' | 'NOT_LINKED' | 'NO_PERMISSION' | 'CONFLICT' | 'VALIDATION' | 'CUSTOMER_MOVED'
 
 export type CustomerApplyWarning = 'POSSIBLE_DUPLICATE_THERE'
 

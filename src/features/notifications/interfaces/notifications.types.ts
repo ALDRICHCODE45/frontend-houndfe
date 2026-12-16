@@ -36,6 +36,10 @@ export type NotificationType =
   | 'sale.cancel_approval_reminder'
   /** ODD move-sale T3 (doc 79 §7, phase 4): a sale was moved between branches (to move:Sale holders of both). */
   | 'SALE_MOVED'
+  /** ODD move-user-customer (doc 80 §3.5, phase 4): an employee was moved (to move:User holders and the person). */
+  | 'STAFF_MOVED'
+  /** ODD move-user-customer (doc 80 §4.3 step 6, phase 4): a customer was moved (to move:Customer holders); carries `customerId`. */
+  | 'CUSTOMER_MOVED'
 
 /** Close causes of a REQUEST_CANCELLED notice (13 §2). A future cause still renders (no cause line). */
 export type NotificationCause =

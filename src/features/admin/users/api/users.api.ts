@@ -8,6 +8,7 @@ import type {
   UsersBackendListItem,
   UsersBackendListResponse,
 } from '../interfaces/user.types'
+import { parseCreateOptions, type CreateOptionBranch } from '../utils/userCreateBranches.utils'
 
 // Backend whitelist for `sortBy` on GET /admin/users — the table may sort by
 // other columns, so only map the ids the backend accepts.
@@ -69,6 +70,13 @@ export const usersApi = {
     return data
   },
 
+  /** S8 (doc 80 §5.1): the active branches where you can create members, with their roles. */
+  async createOptions(): Promise<CreateOptionBranch[]> {
+    const { data } = await http.get<unknown>('/admin/users/create-options')
+    return parseCreateOptions(data)
+  },
+
+  /** `roleId` (one role in the current branch, as before) or `memberships[]` (doc 80 §5.2). */
   async create(payload: CreateUserRequest) {
     const { data } = await http.post('/admin/users', payload)
     return data

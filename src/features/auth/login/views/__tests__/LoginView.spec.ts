@@ -428,6 +428,17 @@ describe('LoginView password recovery', () => {
     wrapper.unmount()
   })
 
+  // S7 (backend decision 2026-12-15): moved out to no branch at all.
+  it('says why after a move left the person in no branch', () => {
+    route.query = { notice: 'sin-sucursal' }
+    const wrapper = mount(LoginView, { global: { stubs } })
+
+    expect(wrapper.get('[data-testid="login-feedback"]').text()).toBe(
+      'Ya no estás en ninguna sucursal. Pide a quien administra los usuarios que te agregue a una.',
+    )
+    wrapper.unmount()
+  })
+
   it('shows no notice for any other query', () => {
     route.query = { notice: 'other' }
     const wrapper = mount(LoginView, { global: { stubs } })

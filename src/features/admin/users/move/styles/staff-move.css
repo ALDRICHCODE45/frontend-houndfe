@@ -1,0 +1,492 @@
+/*
+ * ODD move-user-customer T3 — «Mover a otra sucursal» (board design/move-user-customer/01, 03, 04, 08).
+ * The review-panel pattern of «Mover venta» (design/system.md «Patterns from moving a sale»), same
+ * tokens and measures: 22px number tiles, hairline sections, one sticky footer, 44px targets.
+ */
+.staff-move {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  color: var(--hf-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.staff-move-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 0;
+  border-top: 1px solid var(--hf-border);
+}
+
+.staff-move-sec:first-child {
+  padding-top: 4px;
+  border-top: 0;
+}
+
+.staff-move-sech {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.staff-move-secnum {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 9999px;
+  background: var(--hf-surface-muted);
+  color: var(--hf-heading);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.staff-move-sech h3 {
+  margin: 0;
+  color: var(--hf-heading);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.staff-move-count {
+  margin-inline-start: auto;
+  color: var(--hf-muted);
+  font-size: 13px;
+}
+
+.staff-move-count b {
+  color: var(--hf-ink);
+  font-weight: 600;
+}
+
+.staff-move-d,
+.staff-move-hint {
+  margin: 0;
+  color: var(--hf-muted);
+  font-size: 13px;
+}
+
+.staff-move-hint--warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--hf-warning);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.staff-move-hint--warn .iconify,
+.staff-move-notice .iconify {
+  flex: none;
+  margin-top: 1px;
+}
+
+.staff-move-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.staff-move-label {
+  color: var(--hf-ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.staff-move-label small {
+  color: var(--hf-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.staff-move-counter {
+  color: var(--hf-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.staff-move-textarea {
+  width: 100%;
+  min-height: 88px;
+  padding: 10px 12px;
+  border: 1px solid var(--hf-border);
+  border-radius: var(--hf-radius-control);
+  background: var(--hf-field);
+  color: var(--hf-ink);
+  font: inherit;
+  resize: vertical;
+}
+
+.staff-move-textarea::placeholder {
+  color: var(--hf-muted);
+  opacity: 1;
+}
+
+.staff-move-textarea:hover {
+  border-color: var(--hf-field-border);
+}
+
+.staff-move-textarea:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: 0;
+  border-color: var(--hf-focus);
+}
+
+/* What will happen (board 02-b «impact»). */
+.staff-move-impact {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 16px;
+  list-style: none;
+  border-radius: var(--hf-radius-card);
+  background: var(--hf-page);
+  font-size: 13px;
+}
+
+.staff-move-impact li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.staff-move-impact .iconify {
+  flex: none;
+  margin-top: 2px;
+  color: var(--hf-active);
+}
+
+.staff-move-impact b {
+  color: var(--hf-heading);
+  font-weight: 600;
+}
+
+/* Product lines. */
+
+.staff-move-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: var(--hf-radius-card);
+  font-size: 13px;
+}
+
+.staff-move-notice[data-tone='warning'] {
+  border: 1px solid color-mix(in srgb, var(--hf-warning) 30%, var(--hf-warning-soft));
+  background: var(--hf-warning-soft);
+  color: var(--hf-ink);
+}
+
+.staff-move-notice[data-tone='warning'] .iconify {
+  color: var(--hf-warning);
+}
+
+.staff-move-notice[data-tone='neutral'] {
+  background: var(--hf-page);
+  color: var(--hf-ink);
+}
+
+.staff-move-notice[data-tone='neutral'] .iconify {
+  color: var(--hf-muted);
+}
+
+.staff-move-notice[data-tone='danger'] {
+  border: 1px solid var(--hf-danger-border);
+  background: var(--hf-danger-soft);
+  color: var(--hf-ink);
+}
+
+.staff-move-notice[data-tone='danger'] .iconify {
+  color: var(--hf-danger);
+}
+
+.staff-move-notice[data-tone='info'] {
+  border: 1px solid var(--hf-border);
+  background: var(--hf-active-soft);
+  color: var(--hf-ink);
+}
+
+.staff-move-notice[data-tone='info'] .iconify {
+  color: var(--hf-active);
+}
+
+.staff-move-notice b {
+  display: block;
+  color: var(--hf-heading);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.staff-move-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+
+.staff-move-blockers {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--hf-border);
+  border-radius: var(--hf-radius-card);
+}
+
+.staff-move-blockers li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.staff-move-blockers li + li {
+  border-top: 1px solid var(--hf-border);
+}
+
+.staff-move-blockers .iconify {
+  margin-top: 2px;
+  color: var(--hf-danger);
+}
+
+.staff-move-blockers b {
+  display: block;
+  color: var(--hf-heading);
+  font-weight: 600;
+}
+
+.staff-move-blockers p {
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+
+.staff-move-blockers p strong {
+  color: var(--hf-heading);
+  font-weight: 600;
+}
+
+/* Skeleton. */
+.staff-move-sk {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Footer (board 02-b «foot»). */
+.staff-move-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  width: 100%;
+}
+
+.staff-move-sum {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.staff-move-issue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.staff-move-issue .staff-move-w {
+  color: var(--hf-warning);
+  font-weight: 600;
+}
+
+.staff-move-issue[data-tone='success'] .staff-move-w {
+  color: var(--hf-success);
+}
+
+.staff-move-link {
+  position: relative;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--hf-action);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* 44px hit area without growing the line (system.md «Link buttons in a table cell»). */
+.staff-move-link::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 44px);
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+
+.staff-move-link:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.staff-move-ft-note {
+  color: var(--hf-muted);
+}
+
+.staff-move-ft-note[data-tone='warning'] {
+  color: var(--hf-warning);
+  font-weight: 600;
+}
+
+.staff-move-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.staff-move-actions > button {
+  min-height: var(--hf-control-height);
+  justify-content: center;
+}
+
+fieldset.staff-move {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* a failure message takes the focus (board 04): the ring stays visible on it. */
+.staff-move-notice:focus-visible {
+  outline: 2px solid var(--hf-focus);
+  outline-offset: 2px;
+}
+
+/* «Cambió» under the summary after a 409 CONFLICT. */
+.staff-move-changed-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  color: var(--hf-ink);
+  font-size: 13px;
+}
+
+/* «Moviendo…» and a failure take the whole width of the footer, above the summary and buttons. */
+.staff-move-foot > .staff-move-notice {
+  flex-basis: 100%;
+}
+
+/* Section 3: one row per work group (board 04). */
+.staff-move-work {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--hf-border);
+  border-radius: var(--hf-radius-card);
+  background: var(--hf-surface);
+}
+
+.staff-move-work > li {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+.staff-move-work > li + li {
+  border-top: 1px solid var(--hf-border);
+}
+
+.staff-move-work > li[data-pending='true'] {
+  background: var(--hf-warning-soft);
+}
+
+.staff-move-work-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.staff-move-work-head b {
+  color: var(--hf-heading);
+  font-weight: 600;
+}
+
+.staff-move-work-empty {
+  color: var(--hf-muted);
+  font-size: 13px;
+}
+
+
+.staff-move-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 0 0;
+  list-style: none;
+}
+
+.staff-move-items li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 220px);
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.staff-move-sub {
+  display: block;
+  color: var(--hf-muted);
+  font-size: 13px;
+}
+
+.staff-move-roles-ref {
+  margin: 0;
+  color: var(--hf-muted);
+  font-size: 13px;
+}
+
+@media (max-width: 639px) {
+  .staff-move-items li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .staff-move-sum {
+    flex-basis: 100%;
+  }
+
+  .staff-move-actions {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    width: 100%;
+  }
+}
+
+.staff-move-nm {
+  display: block;
+  color: var(--hf-heading);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}

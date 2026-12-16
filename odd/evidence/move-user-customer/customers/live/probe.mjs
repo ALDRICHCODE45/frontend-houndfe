@@ -1,0 +1,10 @@
+import { open, BASE, shot } from './lib.mjs'
+const { browser, page, errors } = await open()
+console.log('url', page.url())
+await page.goto(`${BASE}/pos/customers/${process.env.C1}`, { waitUntil: 'networkidle' })
+await shot(page, 'probe-detail')
+await page.getByRole('button', { name: /Más acciones del cliente/ }).click()
+await page.waitForTimeout(500)
+console.log((await page.getByRole('menuitem').allTextContents()).join(' | '))
+console.log('errors', errors.slice(0, 5))
+await browser.close()

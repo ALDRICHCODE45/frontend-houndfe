@@ -149,6 +149,8 @@ const showAddressPicker = computed(() => addresses.value.length > 0)
 const resolveErrorMessage = mapCustomerAssignmentErrorMessage
 
 async function handleSelectCustomer(customer: Customer) {
+  // ODD move-user-customer T4 (doc 80 §4.4): shown so nobody creates it again, never assigned.
+  if (customer.movedToBranch) return
   if (!props.saleId) {
     emit('customer-selected', customer.id)
     emit('update:open', false)
@@ -363,9 +365,12 @@ async function handleCreateAddress(payload: CreateCustomerAddressPayload) {
                 v-for="customer in filteredCustomers"
                 :key="customer.id"
                 :data-testid="`customer-row-${customer.id}`"
-                class="sales-pos-customer-card flex min-h-14 cursor-pointer items-center gap-3 px-4 py-3 transition-colors hover:bg-(--hf-surface-muted)"
+                class="sales-pos-customer-card flex min-h-14 items-center gap-3 px-4 py-3 transition-colors"
+                :class="customer.movedToBranch ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-(--hf-surface-muted)'"
                 :role="isSaleCustomerPortal ? 'button' : undefined"
                 :tabindex="isSaleCustomerPortal ? 0 : undefined"
+                :aria-disabled="customer.movedToBranch ? 'true' : undefined"
+                :aria-describedby="customer.movedToBranch ? `customer-moved-${customer.id}` : undefined"
                 @click="handleSelectCustomer(customer)"
                 @keydown.enter.prevent="handleSelectCustomer(customer)"
                 @keydown.space.prevent="handleSelectCustomer(customer)"
@@ -385,8 +390,18 @@ async function handleCreateAddress(payload: CreateCustomerAddressPayload) {
                   <p class="sales-pos-customer-card-meta truncate text-[13px] text-(--hf-muted)">
                     {{ customer.email ?? 'Sin email' }} · {{ formatCustomerPhone(customer) || 'Sin teléfono' }}
                   </p>
+                  <!-- ODD move-user-customer T4 (doc 80 §4.4, board 07): archived by a move; never assignable. -->
+                  <p
+                    v-if="customer.movedToBranch"
+                    :id="`customer-moved-${customer.id}`"
+                    data-testid="customer-moved-hint"
+                    class="flex items-start gap-1 text-[13px] font-semibold text-(--hf-warning)"
+                  >
+                    <UIcon name="i-lucide-arrow-left-right" class="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                    <span>Se movió a {{ customer.movedToBranch.name ?? 'otra sucursal' }}: ya no se le puede vender aquí.</span>
+                  </p>
                 </div>
-                <UIcon name="i-lucide-chevron-right" class="size-4 shrink-0 text-(--hf-muted)" aria-hidden="true" />
+                <UIcon v-if="!customer.movedToBranch" name="i-lucide-chevron-right" class="size-4 shrink-0 text-(--hf-muted)" aria-hidden="true" />
               </div>
             </div>
           </template>
