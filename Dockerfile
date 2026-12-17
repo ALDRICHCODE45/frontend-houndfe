@@ -23,8 +23,11 @@ ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 ARG VITE_REALTIME_SSE=false
 ENV VITE_REALTIME_SSE=$VITE_REALTIME_SSE
 
-# 4. Production build (type-check + vite build)
-RUN pnpm build
+# 4. Production build: type-check only the shipped app code, then vite build, one after the
+#    other so their memory never adds up. The test files are type-checked locally with
+#    `pnpm type-check`; checking them here (~1,700 specs) ran the build out of memory.
+#    The app check alone needs ~3 GB, above Node's default heap in small containers.
+RUN NODE_OPTIONS=--max-old-space-size=6144 pnpm build:prod
 
 # ---------- Stage 2: runtime ----------
 FROM nginx:1.27-alpine AS runtime

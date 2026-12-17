@@ -19,6 +19,8 @@
     "type-check:responsive": "tsc --noEmit -p tsconfig.responsive.json",
     "build-only": "vite build",
     "type-check": "vue-tsc --build",
+    "type-check:app": "vue-tsc --noEmit -p tsconfig.app.json",
+    "build:prod": "pnpm type-check:app && pnpm build-only",
     "lint": "run-s lint:*",
     "lint:oxlint": "oxlint . --fix",
     "lint:eslint": "eslint . --fix --cache",
